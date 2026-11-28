@@ -213,15 +213,17 @@ impl FaultSchedule {
                 .filter(|id| !crashed_nodes.contains(id))
                 .collect();
             if !live_nodes.is_empty() {
-                let node_id = live_nodes[rng.next_usize(live_nodes.len())];
-                events.push(FaultEvent {
-                    step,
-                    kind: FaultKind::NodeCrash,
-                    node_id,
-                    peer_node_id: None,
-                    skew_delta_ms: 0,
-                    delay_steps: 0,
-                });
+                let idx = rng.next_usize(live_nodes.len());
+                if let Some(&node_id) = live_nodes.get(idx) {
+                    events.push(FaultEvent {
+                        step,
+                        kind: FaultKind::NodeCrash,
+                        node_id,
+                        peer_node_id: None,
+                        skew_delta_ms: 0,
+                        delay_steps: 0,
+                    });
+                }
             }
         }
 
@@ -668,17 +670,19 @@ pub fn run_single_seed(
                     })
                     .collect();
                 if !committed_ids.is_empty() {
-                    let (voucher_id, tier) = committed_ids[rng.next_usize(committed_ids.len())];
-                    if rng.next_range(5) == 0 {
-                        let conflict_rcpt = format!("rcpt-conflict-{seed:016x}-{step:08x}");
-                        let _ = ledger.apply_readonly_probe(
-                            voucher_id,
-                            ProbeResult::ConfirmedCommitted {
-                                receipt_hash: conflict_rcpt,
-                            },
-                        );
-                    } else if tier != EffectTier::OpaqueIrreversible {
-                        let _ = ledger.attempt_ctd_compensation(voucher_id);
+                    let idx = rng.next_usize(committed_ids.len());
+                    if let Some(&(voucher_id, tier)) = committed_ids.get(idx) {
+                        if rng.next_range(5) == 0 {
+                            let conflict_rcpt = format!("rcpt-conflict-{seed:016x}-{step:08x}");
+                            let _ = ledger.apply_readonly_probe(
+                                voucher_id,
+                                ProbeResult::ConfirmedCommitted {
+                                    receipt_hash: conflict_rcpt,
+                                },
+                            );
+                        } else if tier != EffectTier::OpaqueIrreversible {
+                            let _ = ledger.attempt_ctd_compensation(voucher_id);
+                        }
                     }
                 }
             }

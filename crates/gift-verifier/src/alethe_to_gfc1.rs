@@ -322,11 +322,17 @@ fn tokenize_sexpr(input: &str, limits: AletheLimits) -> Result<Vec<&str>, Alethe
             }
             '(' => {
                 chars.next();
-                push_bounded_token(&mut tokens, &input[start..start + 1], limits.max_alethe_tokens)?;
+                let tok = input.get(start..start + 1).ok_or_else(|| {
+                    AletheError::SyntaxError("invalid '(' token slice".to_owned())
+                })?;
+                push_bounded_token(&mut tokens, tok, limits.max_alethe_tokens)?;
             }
             ')' => {
                 chars.next();
-                push_bounded_token(&mut tokens, &input[start..start + 1], limits.max_alethe_tokens)?;
+                let tok = input.get(start..start + 1).ok_or_else(|| {
+                    AletheError::SyntaxError("invalid ')' token slice".to_owned())
+                })?;
+                push_bounded_token(&mut tokens, tok, limits.max_alethe_tokens)?;
             }
             '"' => {
                 chars.next();
@@ -347,7 +353,10 @@ fn tokenize_sexpr(input: &str, limits: AletheLimits) -> Result<Vec<&str>, Alethe
                         "unterminated string literal".to_owned(),
                     ));
                 };
-                push_bounded_token(&mut tokens, &input[start..end], limits.max_alethe_tokens)?;
+                let tok = input.get(start..end).ok_or_else(|| {
+                    AletheError::SyntaxError("invalid string literal slice".to_owned())
+                })?;
+                push_bounded_token(&mut tokens, tok, limits.max_alethe_tokens)?;
             }
             _ => {
                 let mut end = start + ch.len_utf8();
@@ -359,7 +368,10 @@ fn tokenize_sexpr(input: &str, limits: AletheLimits) -> Result<Vec<&str>, Alethe
                     end = idx + c.len_utf8();
                     chars.next();
                 }
-                push_bounded_token(&mut tokens, &input[start..end], limits.max_alethe_tokens)?;
+                let tok = input.get(start..end).ok_or_else(|| {
+                    AletheError::SyntaxError("invalid atom token slice".to_owned())
+                })?;
+                push_bounded_token(&mut tokens, tok, limits.max_alethe_tokens)?;
             }
         }
     }
@@ -759,7 +771,7 @@ fn split_sexpr_list(s: &str) -> Option<Vec<&str>> {
             }
             b if b.is_ascii_whitespace() && depth == 0 => {
                 if let Some(st) = start.take() {
-                    parts.push(&inner[st..i]);
+                    parts.push(inner.get(st..i)?);
                 }
             }
             _ => {
@@ -773,7 +785,7 @@ fn split_sexpr_list(s: &str) -> Option<Vec<&str>> {
         return None;
     }
     if let Some(st) = start {
-        parts.push(&inner[st..]);
+        parts.push(inner.get(st..)?);
     }
     Some(parts)
 }
@@ -1020,7 +1032,7 @@ fn extract_and_conjuncts(formula: &str) -> Option<Vec<&str>> {
             }
             c if c.is_whitespace() && depth == 0 => {
                 if let Some(st) = start.take() {
-                    out.push(&rest[st..idx]);
+                    out.push(rest.get(st..idx)?);
                 }
             }
             _ => {
@@ -1031,7 +1043,7 @@ fn extract_and_conjuncts(formula: &str) -> Option<Vec<&str>> {
         }
     }
     if let Some(st) = start {
-        out.push(&rest[st..]);
+        out.push(rest.get(st..)?);
     }
     if out.is_empty() { None } else { Some(out) }
 }

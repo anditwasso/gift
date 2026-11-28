@@ -514,7 +514,10 @@ mod safe_host_compat {
                 return Err(ChannelError::OutOfBounds);
             }
             self.input_gate.try_begin_write()?;
-            self.input_buf[..bytes.len()].copy_from_slice(bytes);
+            let Some(dst) = self.input_buf.get_mut(..bytes.len()) else {
+                return Err(ChannelError::OutOfBounds);
+            };
+            dst.copy_from_slice(bytes);
             self.input_gate.commit_write(bytes.len())
         }
 
@@ -575,7 +578,10 @@ mod safe_host_compat {
                 command_fp,
                 client_nonce,
             );
-            self.output_buf[..hex.len()].copy_from_slice(&hex);
+            let Some(dst) = self.output_buf.get_mut(..hex.len()) else {
+                return Err(ChannelError::OutOfBounds);
+            };
+            dst.copy_from_slice(&hex);
             self.output_gate.commit_write(hex.len())?;
             Ok(hex.len())
         }
@@ -588,8 +594,12 @@ mod safe_host_compat {
                 self.output_gate.finish_consume();
                 return Err(ChannelError::OutOfBounds);
             }
+            let Some(src) = self.output_buf.get(..32) else {
+                self.output_gate.finish_consume();
+                return Err(ChannelError::OutOfBounds);
+            };
             let mut out = [0u8; 32];
-            out.copy_from_slice(&self.output_buf[..32]);
+            out.copy_from_slice(src);
             self.output_gate.finish_consume();
             Ok(out)
         }

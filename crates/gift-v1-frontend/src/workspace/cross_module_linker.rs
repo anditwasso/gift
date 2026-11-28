@@ -32,6 +32,12 @@ pub const ERR_PKG_PRIVATE_ACCESS: &str = "E-PKG-PRIVATE-ACCESS";
 pub const ERR_PKG_AMBIGUOUS_IMPORT: &str = "E-PKG-AMBIGUOUS-IMPORT";
 /// Canonical error code for cyclic inter-module dependencies.
 pub const ERR_PKG_CYCLE: &str = "E-PKG-CYCLE";
+/// Canonical error code for cyclic package/module dependency graphs.
+pub const ERR_PKG_CYCLIC_DEPENDENCY: &str = "E-PKG-CYCLIC-DEPENDENCY";
+/// Canonical error code for forbidden wildcard imports (`use foo::*` / `use foo.*`).
+pub const ERR_MOD_WILDCARD_IMPORT_FORBIDDEN: &str = "E-MOD-WILDCARD-IMPORT-FORBIDDEN";
+/// Canonical error code for a private/lower-visibility type escaping a public signature.
+pub const ERR_VIS_ESCAPE: &str = "E-VIS-ESCAPE";
 
 // ============================================================================
 // Core Types
@@ -610,6 +616,329 @@ fn extract_deterministic_cycle(
     remaining.iter().cloned().collect()
 }
 
+/// Structured diagnostic for a lower-visibility type escaping a higher-visibility signature.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct VisibilityEscapeError {
+    pub module: String,
+    pub public_symbol: String,
+    pub public_visibility: Visibility,
+    pub leaked_type: String,
+    pub leaked_visibility: Visibility,
+    pub signature: String,
+}
+
+impl VisibilityEscapeError {
+    /// Returns the canonical `E-VIS-ESCAPE` diagnostic code.
+    pub const fn code(&self) -> &'static str {
+        "E-VIS-ESCAPE"
+    }
+}
+
+impl fmt::Display for VisibilityEscapeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "[E-VIS-ESCAPE] {} symbol `{}::{}` exposes {} type `{}` in signature `{}`",
+            self.public_visibility,
+            self.module,
+            self.public_symbol,
+            self.leaked_visibility,
+            self.leaked_type,
+            self.signature
+        )
+    }
+}
+
+impl std::error::Error for VisibilityEscapeError {}
+
+fn is_builtin_or_keyword_type_token(tok: &str) -> bool {
+    matches!(
+        tok,
+        "fn"
+            | "pub"
+            | "type"
+            | "struct"
+            | "enum"
+            | "design"
+            | "state"
+            | "with"
+            | "where"
+            | "mut"
+            | "self"
+            | "Self"
+            | "Int"
+            | "Bool"
+            | "Str"
+            | "String"
+            | "Decimal"
+            | "Duration"
+            | "Unit"
+            | "Outcome"
+            | "Option"
+            | "Result"
+            | "Vec"
+            | "BTreeMap"
+            | "BTreeSet"
+            | "i64"
+            | "u64"
+            | "i32"
+            | "u32"
+            | "bool"
+    )
+}
+
+/// Checks every exported symbol signature across all [`ModuleUnit`]s to ensure no
+/// lower-visibility (`Private` or `PubPkg`) type escapes through a higher-visibility
+/// (`Pub` or `PubPkg`) signature (`SPEC-M3` visibility non-escape axiom, `E-VIS-ESCAPE`).
+pub fn check_visibility_escapes(units: &[ModuleUnit]) -> Result<(), Vec<VisibilityEscapeError>> {
+    // Index declared type visibilities per module (`Struct`, `Enum`, `Design`, `TypeAlias`).
+    let mut type_vis_by_mod: BTreeMap<String, BTreeMap<String, Visibility>> = BTreeMap::new();
+    for unit in units {
+        let mod_types = type_vis_by_mod.entry(unit.name.clone()).or_default();
+        for sym in &unit.symbols {
+            if matches!(
+                sym.kind,
+                SymbolKind::Struct | SymbolKind::Enum | SymbolKind::Design | SymbolKind::TypeAlias
+            ) {
+                let effective_vis = if sym.name.starts_with('_') {
+                    Visibility::Private
+                } else {
+                    sym.visibility
+                };
+                mod_types.insert(sym.name.clone(), effective_vis);
+            }
+        }
+    }
+
+    let mut errors: Vec<VisibilityEscapeError> = Vec::new();
+    let mut seen: BTreeSet<VisibilityEscapeError> = BTreeSet::new();
+
+    for unit in units {
+        let local_types = type_vis_by_mod.get(&unit.name);
+
+        for sym in &unit.symbols {
+            let sym_vis = if sym.name.starts_with('_') {
+                Visibility::Private
+            } else {
+                sym.visibility
+            };
+            if sym_vis == Visibility::Private {
+                continue;
+            }
+
+            for tok in sym
+                .signature
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            {
+                if tok.is_empty()
+                    || tok == sym.name
+                    || is_builtin_or_keyword_type_token(tok)
+                    || tok.bytes().next().is_some_and(|b| b.is_ascii_digit())
+                {
+                    continue;
+                }
+
+                // 1. Check local type declarations in the same module.
+                let mut leaked_vis: Option<Visibility> =
+                    local_types.and_then(|tbl| tbl.get(tok)).copied();
+
+                // 2. Check imported types from upstream modules.
+                if leaked_vis.is_none() {
+                    for (target_mod, imp_sym) in &unit.imports {
+                        if imp_sym == tok
+                            && let Some(vis) = type_vis_by_mod
+                                .get(target_mod)
+                                .and_then(|tbl| tbl.get(tok))
+                                .copied()
+                        {
+                            leaked_vis = Some(vis);
+                            break;
+                        }
+                    }
+                }
+
+                // 3. Lexical `_UpperIdent` private type escape check (`SPEC-M3`).
+                if leaked_vis.is_none()
+                    && tok.starts_with('_')
+                    && tok.chars().nth(1).is_some_and(|c| c.is_ascii_uppercase())
+                {
+                    leaked_vis = Some(Visibility::Private);
+                }
+
+                if let Some(t_vis) = leaked_vis
+                    && t_vis < sym_vis
+                {
+                    let err = VisibilityEscapeError {
+                        module: unit.name.clone(),
+                        public_symbol: sym.name.clone(),
+                        public_visibility: sym_vis,
+                        leaked_type: tok.to_string(),
+                        leaked_visibility: t_vis,
+                        signature: sym.signature.clone(),
+                    };
+                    if seen.insert(err.clone()) {
+                        errors.push(err);
+                    }
+                }
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Rejects wildcard imports (`use foo::*` / `use foo.*`) across all [`ModuleUnit`]s
+/// with canonical `E-MOD-WILDCARD-IMPORT-FORBIDDEN` diagnostics.
+pub fn check_wildcard_imports(units: &[ModuleUnit]) -> Result<(), Vec<String>> {
+    let mut errors = Vec::new();
+    for unit in units {
+        for (target_mod, sym_name) in &unit.imports {
+            let t = target_mod.trim();
+            let s = sym_name.trim();
+            if s == "*" || s.contains('*') || t.ends_with("::*") || t.ends_with(".*") {
+                errors.push(format!(
+                    "E-MOD-WILDCARD-IMPORT-FORBIDDEN: module `{}` forbids wildcard import `{}::{}`",
+                    unit.name, target_mod, sym_name
+                ));
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Verifies that a package-level dependency graph (`pkg -> {dep_pkgs}`) is acyclic
+/// using deterministic Kahn's topological sort, emitting `E-PKG-CYCLIC-DEPENDENCY`
+/// with a deterministic closed cycle path on failure.
+pub fn validate_package_dependency_dag(
+    pkg_edges: &BTreeMap<String, BTreeSet<String>>,
+) -> Result<Vec<String>, String> {
+    let mut all_nodes: BTreeSet<String> = BTreeSet::new();
+    for (pkg, deps) in pkg_edges {
+        all_nodes.insert(pkg.clone());
+        for dep in deps {
+            all_nodes.insert(dep.clone());
+        }
+    }
+
+    let mut normalized_deps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut in_degree: BTreeMap<String, usize> = BTreeMap::new();
+    let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+    for node in &all_nodes {
+        normalized_deps.insert(node.clone(), BTreeSet::new());
+        in_degree.insert(node.clone(), 0);
+        dependents.insert(node.clone(), BTreeSet::new());
+    }
+
+    for (pkg, deps) in pkg_edges {
+        for dep in deps {
+            if normalized_deps
+                .entry(pkg.clone())
+                .or_default()
+                .insert(dep.clone())
+            {
+                dependents
+                    .entry(dep.clone())
+                    .or_default()
+                    .insert(pkg.clone());
+                if let Some(deg) = in_degree.get_mut(pkg) {
+                    *deg += 1;
+                }
+            }
+        }
+    }
+
+    let mut ready: BTreeSet<String> = in_degree
+        .iter()
+        .filter_map(|(name, &deg)| if deg == 0 { Some(name.clone()) } else { None })
+        .collect();
+    let mut topo_order: Vec<String> = Vec::with_capacity(all_nodes.len());
+
+    while let Some(current) = ready.pop_first() {
+        topo_order.push(current.clone());
+        if let Some(children) = dependents.get(&current) {
+            for child in children {
+                if let Some(deg) = in_degree.get_mut(child) {
+                    *deg -= 1;
+                    if *deg == 0 {
+                        ready.insert(child.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    if topo_order.len() < all_nodes.len() {
+        let remaining: BTreeSet<String> = in_degree
+            .iter()
+            .filter_map(|(name, &deg)| if deg > 0 { Some(name.clone()) } else { None })
+            .collect();
+        let cycle = extract_deterministic_cycle(&remaining, &normalized_deps);
+        return Err(format!(
+            "E-PKG-CYCLIC-DEPENDENCY: cyclic package dependency detected: {}",
+            cycle.join(" -> ")
+        ));
+    }
+
+    Ok(topo_order)
+}
+
+/// Runs full strict linking over [`ModuleUnit`]s: wildcard import rejection
+/// (`E-MOD-WILDCARD-IMPORT-FORBIDDEN`), cross-module linking (`link_modules`),
+/// visibility escape checking (`E-VIS-ESCAPE`), and cross-package acyclic DAG
+/// verification (`E-PKG-CYCLIC-DEPENDENCY`).
+pub fn link_modules_strict(units: &[ModuleUnit]) -> Result<LinkedWorkspace, Vec<String>> {
+    check_wildcard_imports(units)?;
+
+    let linked = link_modules(units).map_err(|errs| {
+        errs.into_iter()
+            .map(|err| match err {
+                LinkError::CyclicDependency { cycle } => format!(
+                    "E-PKG-CYCLIC-DEPENDENCY: cyclic module dependency detected: {}",
+                    cycle.join(" -> ")
+                ),
+                other => other.to_string(),
+            })
+            .collect::<Vec<_>>()
+    })?;
+
+    if let Err(escapes) = check_visibility_escapes(units) {
+        return Err(escapes.into_iter().map(|e| e.to_string()).collect());
+    }
+
+    let pkg_by_mod: BTreeMap<&str, &str> = units
+        .iter()
+        .map(|u| (u.name.as_str(), u.pkg.as_str()))
+        .collect();
+    let mut pkg_edges: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for unit in units {
+        pkg_edges.entry(unit.pkg.clone()).or_default();
+        for (target_mod, _) in &unit.imports {
+            if let Some(&target_pkg) = pkg_by_mod.get(target_mod.as_str())
+                && target_pkg != unit.pkg
+            {
+                pkg_edges
+                    .entry(unit.pkg.clone())
+                    .or_default()
+                    .insert(target_pkg.to_string());
+            }
+        }
+    }
+    if let Err(cycle_err) = validate_package_dependency_dag(&pkg_edges) {
+        return Err(vec![cycle_err]);
+    }
+
+    Ok(linked)
+}
+
 // ============================================================================
 // Unit Tests
 // ============================================================================
@@ -990,5 +1319,65 @@ mod tests {
             Visibility::PubPkg
         );
         assert_eq!(Visibility::PubPkg.join(Visibility::Pub), Visibility::Pub);
+    }
+
+    #[test]
+    fn test_visibility_escape_rejection() {
+        let leaky = ModuleUnit {
+            name: "vault::api".to_string(),
+            pkg: "vault_pkg".to_string(),
+            imports: vec![],
+            symbols: vec![
+                make_symbol(
+                    "vault::api",
+                    "_InternalSecret",
+                    SymbolKind::Struct,
+                    Visibility::Private,
+                    "struct _InternalSecret",
+                ),
+                make_symbol(
+                    "vault::api",
+                    "export_secret",
+                    SymbolKind::Function,
+                    Visibility::Pub,
+                    "fn(x: _InternalSecret) -> Int",
+                ),
+            ],
+            references: vec![],
+        };
+
+        let errs = check_visibility_escapes(&[leaky])
+            .expect_err("public function exposing private type must fail with E-VIS-ESCAPE");
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code(), "E-VIS-ESCAPE");
+        assert!(errs[0].to_string().contains("E-VIS-ESCAPE"));
+        assert_eq!(errs[0].leaked_type, "_InternalSecret");
+    }
+
+    #[test]
+    fn test_wildcard_import_and_package_cycle_rejection() {
+        let wild_mod = ModuleUnit {
+            name: "app::main".to_string(),
+            pkg: "app_pkg".to_string(),
+            imports: vec![("ledger".to_string(), "*".to_string())],
+            symbols: vec![],
+            references: vec![],
+        };
+        let wild_errs = check_wildcard_imports(&[wild_mod])
+            .expect_err("wildcard import must fail with E-MOD-WILDCARD-IMPORT-FORBIDDEN");
+        assert!(wild_errs[0].contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"));
+
+        let mut pkg_edges: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        pkg_edges
+            .entry("pkg_a".to_string())
+            .or_default()
+            .insert("pkg_b".to_string());
+        pkg_edges
+            .entry("pkg_b".to_string())
+            .or_default()
+            .insert("pkg_a".to_string());
+        let cyc_err = validate_package_dependency_dag(&pkg_edges)
+            .expect_err("cyclic package graph must fail with E-PKG-CYCLIC-DEPENDENCY");
+        assert!(cyc_err.contains("E-PKG-CYCLIC-DEPENDENCY"));
     }
 }

@@ -40,7 +40,11 @@ highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
 allow = []
-deny = []
+deny = [
+    # Wall 2 TCB rule: gift-verifier MUST remain pure SHA-256 ({syn, sha2}) and must never depend on blake3.
+    # Only the listed non-TCB workspace crates are permitted as direct wrappers of blake3.
+    { crate = "blake3", wrappers = ["gift-cli", "gift-codec", "gift-ops", "gift-runtime-ledger", "gift-vm"], reason = "Wall 2 TCB (gift-verifier) forbids blake3; only non-TCB crates may depend on blake3" },
+]
 skip = []
 skip-tree = []
 

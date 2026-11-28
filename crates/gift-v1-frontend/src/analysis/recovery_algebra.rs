@@ -4,6 +4,8 @@
 //!
 //! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-v1-frontend/src/analysis/recovery_algebra.rs`
 
+use std::collections::{BTreeMap, BTreeSet};
+
 pub const E_REC_RETRY_NON_IDEMPOTENT: &str = "E-REC-RETRY-NON-IDEMPOTENT";
 pub const E_REC_COMPENSATE_NON_IDEMPOTENT: &str = "E-REC-COMPENSATE-NON-IDEMPOTENT";
 pub const E_EFF_CPS_IN_NONCPS: &str = "E-EFF-CPS-IN-NONCPS";
@@ -435,9 +437,22 @@ impl RecoveryStaticChecker {
                 span,
             } => {
                 self.record_nesting_if_denied(stack, RecoveryConstruct::Within, in_non_cps, *span);
-                // R6：单调紧缩有效截止时间
+                // R6：单调紧缩有效截止时间（嵌套 within 超时不得大于父级预算）
                 let effective = match outer_deadline {
-                    Some(parent) => parent.min(*deadline_ms),
+                    Some(parent) => {
+                        if *deadline_ms > parent {
+                            self.diagnostics.push(RecoveryDiagnostic {
+                                code: "E-REC-NON-MONOTONIC-DEADLINE",
+                                span: *span,
+                                outer: stack.last().copied(),
+                                inner: RecoveryConstruct::Within,
+                                message: format!(
+                                    "nested within deadline ({deadline_ms}ms) exceeds parent deadline budget ({parent}ms); Law R6 requires monotonic tightening"
+                                ),
+                            });
+                        }
+                        parent.min(*deadline_ms)
+                    }
                     None => *deadline_ms,
                 };
                 self.clamped_deadlines.push(effective);
@@ -476,6 +491,98 @@ impl RecoveryStaticChecker {
             }
         }
     }
+}
+
+/// R1 & R2：静态校验自动重试触发态。
+///
+/// 仅 `Outcome4::Fail` 允许触发自动重试（`Outcome4::Ok` 无需重试）；对 `Outcome4::Cancel`
+/// （不确定提交态）或 `Outcome4::Halt` 绑定自动重试均静态拒绝并报告
+/// `"E-REC-FORBIDDEN-AUTO-RETRY"`。
+pub fn validate_auto_retry_trigger(
+    trigger: Outcome4,
+    span: Span,
+) -> Result<(), RecoveryDiagnostic> {
+    match trigger {
+        Outcome4::Ok | Outcome4::Fail => Ok(()),
+        Outcome4::Cancel | Outcome4::Halt => Err(RecoveryDiagnostic {
+            code: "E-REC-FORBIDDEN-AUTO-RETRY",
+            span,
+            outer: None,
+            inner: RecoveryConstruct::Retry,
+            message: format!(
+                "automatic retry is forbidden on Outcome4::{trigger:?}; only Outcome4::Fail may trigger auto-retry (Laws R1/R2)"
+            ),
+        }),
+    }
+}
+
+/// 批量校验自动重试策略声明的全部触发态。
+pub fn check_auto_retry_triggers(triggers: &[Outcome4], span: Span) -> Vec<RecoveryDiagnostic> {
+    triggers
+        .iter()
+        .filter_map(|&t| validate_auto_retry_trigger(t, span).err())
+        .collect()
+}
+
+/// 调用图中的递归节点描述，用于静态检查直接或互递归的递减度量。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecursionNode {
+    pub fn_name: String,
+    pub callees: Vec<String>,
+    pub has_decreasing_measure: bool,
+    pub span: Span,
+}
+
+/// 静态检查直接递归与互递归循环是否具备已验证的递减度量（decreasing measure）。
+///
+/// 若某函数位于调用图中的直接或互递归环上，且该环上不存在任何带有已验证递减度量的节点，
+/// 则静态拒绝并报告 `"E-REC-UNBOUNDED-RECURSION"`。
+pub fn check_recursion_termination(nodes: &[RecursionNode]) -> Vec<RecoveryDiagnostic> {
+    let node_map: BTreeMap<&str, &RecursionNode> =
+        nodes.iter().map(|n| (n.fn_name.as_str(), n)).collect();
+    let mut diagnostics = Vec::new();
+
+    for node in nodes {
+        if node.has_decreasing_measure {
+            continue;
+        }
+        let target = node.fn_name.as_str();
+        let mut visited: BTreeSet<&str> = BTreeSet::new();
+        let mut stack: Vec<&str> = node.callees.iter().map(String::as_str).collect();
+        let mut unbounded_cycle = false;
+
+        while let Some(callee) = stack.pop() {
+            if callee == target {
+                unbounded_cycle = true;
+                break;
+            }
+            if !visited.insert(callee) {
+                continue;
+            }
+            if let Some(callee_node) = node_map.get(callee)
+                && !callee_node.has_decreasing_measure
+            {
+                for next in &callee_node.callees {
+                    stack.push(next.as_str());
+                }
+            }
+        }
+
+        if unbounded_cycle {
+            diagnostics.push(RecoveryDiagnostic {
+                code: "E-REC-UNBOUNDED-RECURSION",
+                span: node.span,
+                outer: None,
+                inner: RecoveryConstruct::Retry,
+                message: format!(
+                    "function `{}` participates in direct or mutual recursion without a statically verified decreasing measure",
+                    node.fn_name
+                ),
+            });
+        }
+    }
+
+    diagnostics
 }
 
 // ============================================================================
@@ -768,6 +875,115 @@ mod tests {
         };
         let diags = RecoveryStaticChecker::check(&valid_ast);
         assert!(diags.is_empty(), "Expected no diagnostics, got: {diags:?}");
+    }
+
+    #[test]
+    fn test_error_forbidden_auto_retry_on_cancel_and_halt() {
+        let cancel_err = validate_auto_retry_trigger(Outcome4::Cancel, sp(60))
+            .expect_err("Cancel must not allow automatic retry");
+        assert_eq!(cancel_err.code, "E-REC-FORBIDDEN-AUTO-RETRY");
+
+        let halt_err = validate_auto_retry_trigger(Outcome4::Halt, sp(61))
+            .expect_err("Halt must not allow automatic retry");
+        assert_eq!(halt_err.code, "E-REC-FORBIDDEN-AUTO-RETRY");
+
+        assert!(validate_auto_retry_trigger(Outcome4::Fail, sp(62)).is_ok());
+        assert!(validate_auto_retry_trigger(Outcome4::Ok, sp(63)).is_ok());
+
+        let batch = check_auto_retry_triggers(
+            &[Outcome4::Fail, Outcome4::Cancel, Outcome4::Halt],
+            sp(64),
+        );
+        assert_eq!(batch.len(), 2);
+        assert!(batch.iter().all(|d| d.code == "E-REC-FORBIDDEN-AUTO-RETRY"));
+    }
+
+    #[test]
+    fn test_error_non_monotonic_nested_within_deadline() {
+        let bad_nested = RecoveryExpr::Within {
+            deadline_ms: 1_000,
+            span: sp(70),
+            body: Box::new(RecoveryExpr::Within {
+                deadline_ms: 2_500,
+                span: sp(71),
+                body: Box::new(RecoveryExpr::Op {
+                    name: "remote_rpc".into(),
+                    idempotency: IdempotencyLevel::L4PureReadOnly,
+                    span: sp(72),
+                }),
+            }),
+        };
+        let diags = RecoveryStaticChecker::check(&bad_nested);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, "E-REC-NON-MONOTONIC-DEADLINE");
+
+        let good_nested = RecoveryExpr::Within {
+            deadline_ms: 1_000,
+            span: sp(73),
+            body: Box::new(RecoveryExpr::Within {
+                deadline_ms: 500,
+                span: sp(74),
+                body: Box::new(RecoveryExpr::Op {
+                    name: "remote_rpc".into(),
+                    idempotency: IdempotencyLevel::L4PureReadOnly,
+                    span: sp(75),
+                }),
+            }),
+        };
+        let clean = RecoveryStaticChecker::check(&good_nested);
+        assert!(clean.is_empty(), "Expected clean monotonic deadlines, got: {clean:?}");
+    }
+
+    #[test]
+    fn test_error_unbounded_direct_and_mutual_recursion() {
+        let direct_unbounded = vec![RecursionNode {
+            fn_name: "spin".into(),
+            callees: vec!["spin".into()],
+            has_decreasing_measure: false,
+            span: sp(80),
+        }];
+        let diags_direct = check_recursion_termination(&direct_unbounded);
+        assert_eq!(diags_direct.len(), 1);
+        assert_eq!(diags_direct[0].code, "E-REC-UNBOUNDED-RECURSION");
+
+        let mutual_unbounded = vec![
+            RecursionNode {
+                fn_name: "even".into(),
+                callees: vec!["odd".into()],
+                has_decreasing_measure: false,
+                span: sp(81),
+            },
+            RecursionNode {
+                fn_name: "odd".into(),
+                callees: vec!["even".into()],
+                has_decreasing_measure: false,
+                span: sp(82),
+            },
+        ];
+        let diags_mutual = check_recursion_termination(&mutual_unbounded);
+        assert_eq!(diags_mutual.len(), 2);
+        assert!(
+            diags_mutual
+                .iter()
+                .all(|d| d.code == "E-REC-UNBOUNDED-RECURSION")
+        );
+
+        let bounded_recursion = vec![
+            RecursionNode {
+                fn_name: "countdown".into(),
+                callees: vec!["countdown".into()],
+                has_decreasing_measure: true,
+                span: sp(83),
+            },
+            RecursionNode {
+                fn_name: "helper".into(),
+                callees: vec!["countdown".into()],
+                has_decreasing_measure: false,
+                span: sp(84),
+            },
+        ];
+        let clean = check_recursion_termination(&bounded_recursion);
+        assert!(clean.is_empty(), "Expected bounded recursion to pass, got: {clean:?}");
     }
 }
 /// 两处 `Outcome4` 定义的**格序一致性**守门测试。

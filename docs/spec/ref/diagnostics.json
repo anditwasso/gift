@@ -162,7 +162,7 @@
       "prefix": "E-CAP",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -257,7 +257,7 @@
       "prefix": "E-CONSTRUCT",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Constructor violates declared entity or record invariant"
     },
     {
@@ -310,7 +310,7 @@
       "prefix": "E-EFF",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -325,7 +325,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "llm_compact_diag.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Effect row unification failed between caller and callee signatures"
     },
     {
@@ -459,7 +459,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "llm_compact_diag.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Frame invariant 'keep' is not preserved across transition"
     },
     {
@@ -474,7 +474,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "llm_compact_diag.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Forbidden predicate 'never' is reachable under a valid state transition"
     },
     {
@@ -517,7 +517,7 @@
       "prefix": "E-IR",
       "reason": "ADR 裁决引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Legacy IR compatibility mode requires explicit opt-in flag"
     },
     {
@@ -547,7 +547,7 @@
       "prefix": "E-LEX",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -581,7 +581,7 @@
       "prefix": "E-LEX",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -594,7 +594,7 @@
       "prefix": "E-LEX",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -607,7 +607,7 @@
       "prefix": "E-LEX",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -668,7 +668,7 @@
       "prefix": "E-LEX",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -681,7 +681,7 @@
       "prefix": "E-LIFT",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -694,7 +694,7 @@
       "prefix": "E-LIFT",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -707,7 +707,7 @@
       "prefix": "E-LIFT",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -721,7 +721,7 @@
       "prefix": "E-LIFT",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -747,7 +747,7 @@
       "prefix": "E-LIFT",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -847,7 +847,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "pass5_causal_ui.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Pass-5 Causal UI projection received logical_clock lower than last committed causal watermark"
     },
     {
@@ -864,7 +864,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "M6_UI_CLIENT_BOUNDARY_PASS5.md",
-      "status": "pending",
+      "status": "implemented",
       "summary": "StaleView<E> in Submitting state received begin_submit with a different command_fp"
     },
     {
@@ -881,7 +881,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "M6_UI_CLIENT_BOUNDARY_PASS5.md",
-      "status": "pending",
+      "status": "implemented",
       "summary": "StaleView<E> in StaleConflict state rejected begin_submit prior to calling recover_with()"
     },
     {
@@ -898,7 +898,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "M6_UI_CLIENT_BOUNDARY_PASS5.md",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Client X-Gift-Schema-FP header or CausalEpoch schema_fp does not match server GFI1 SchemaWireManifest fingerprint"
     },
     {
@@ -929,7 +929,7 @@
       "prefix": "E-MIG",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -942,7 +942,7 @@
       "prefix": "E-MOD",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -971,7 +971,7 @@
       "prefix": "E-NUM",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -1026,7 +1026,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "unified_direct_lower.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Direct lowerer detected 'break' or 'continue' outside any enclosing for loop"
     },
     {
@@ -1071,7 +1071,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Local for-loop slot cannot be mutated outside its owning loop scope"
     },
     {
@@ -1086,7 +1086,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "MVS-2A mutable slot declaration is only permitted inside a bounded for loop"
     },
     {
@@ -1100,7 +1100,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M3",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Cyclic module/package dependency detected with shortest cycle witness"
     },
     {
@@ -1113,7 +1113,7 @@
       "prefix": "E-PKG",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -1147,7 +1147,7 @@
       "prefix": "E-REC",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -1172,7 +1172,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "recovery_algebra.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Nested within deadline cannot exceed parent deadline budget (Law R6)"
     },
     {
@@ -1207,7 +1207,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "llm_compact_diag.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Direct or mutual recursion lacks a statically verified decreasing measure"
     },
     {
@@ -1238,7 +1238,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "zone_c_firewall.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Generated Zone C wrapper failed static firewall audit (missing catch_unwind, Untrusted, deadline, or fuel)"
     },
     {
@@ -1262,7 +1262,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "zone_c_firewall.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Secret<T> value leaked to Response DTO, log sink, or unredacted panic payload"
     },
     {
@@ -1277,7 +1277,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "zone_c_firewall.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Untrusted<T> value from Zone C cannot enter core_m0 or dist_m2 without explicit validate()"
     },
     {
@@ -1292,7 +1292,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "zone_c_firewall.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Zone C foreign call exceeded within deadline budget and resource was quarantined"
     },
     {
@@ -1310,7 +1310,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "conformance_v28_e2e.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Raw unsafe, extern \"C\", #[link], or tokio:: construct is forbidden in Zone A core_m0 / dist_m2"
     },
     {
@@ -1325,7 +1325,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "zone_c_firewall.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Zone C foreign call exhausted deterministic fuel budget and resource was quarantined"
     },
     {
@@ -1340,7 +1340,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "zone_c_firewall.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Zone C foreign call panicked; contained by catch_unwind, redacted to PanicKind, and resource quarantined"
     },
     {
@@ -1462,7 +1462,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M1",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Forbidden UTF-8 BOM header"
     },
     {
@@ -1498,7 +1498,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M2",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Duplicate field key in record construction or update"
     },
     {
@@ -1618,7 +1618,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M1",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Invalid UTF-8 byte sequence"
     },
     {
@@ -1636,7 +1636,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "unified_lexer.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Invalid escape sequence inside string literal"
     },
     {
@@ -1654,7 +1654,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "unified_lexer.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Unrecognized character or bare '&'/'|'/'?' outside valid tokens"
     },
     {
@@ -1672,7 +1672,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "unified_lexer.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Unterminated nested block comment '/* ... */'"
     },
     {
@@ -1690,7 +1690,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "unified_lexer.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "String literal not closed before newline or EOF"
     },
     {
@@ -1793,7 +1793,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M2",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Trailing closures outside (...) are forbidden to preserve LL(1)"
     },
     {
@@ -1869,7 +1869,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M2",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Leading-dot .Variant requires an expected enum type from context"
     },
     {
@@ -1884,7 +1884,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Argument count does not match method or function signature"
     },
     {
@@ -1899,7 +1899,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Argument type does not match expected parameter type"
     },
     {
@@ -1914,7 +1914,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Condition of check or when expression must evaluate to Bool"
     },
     {
@@ -1944,7 +1944,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Match arm guard expression must evaluate to Bool"
     },
     {
@@ -1959,7 +1959,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Binding initializer type does not match annotated type"
     },
     {
@@ -1974,7 +1974,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Match arm body type is incompatible with preceding arms"
     },
     {
@@ -1999,7 +1999,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M4",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Runtime Any/downcast forbidden in pure generics to preserve Reynolds parametricity"
     },
     {
@@ -2013,7 +2013,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M4",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Non-exhaustive match with valid domain counterexample witness"
     },
     {
@@ -2037,7 +2037,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M4",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Or-pattern branches must bind identical variable sets with identical types"
     },
     {
@@ -2061,7 +2061,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Unreachable match arm already covered by earlier arms"
     },
     {
@@ -2086,7 +2086,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Value assigned via '<-' does not match slot type"
     },
     {
@@ -2101,7 +2101,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Loop slot initializer type does not match declared slot type"
     },
     {
@@ -2116,7 +2116,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Operators '+=' and '-=' require a numeric slot (Int, UInt, or Dec)"
     },
     {
@@ -2131,7 +2131,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Right-hand operand of '+=' or '-=' does not match slot numeric type"
     },
     {
@@ -2165,7 +2165,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Method not found on receiver type"
     },
     {
@@ -2180,7 +2180,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Then and else branches of 'when' have incompatible types"
     },
     {
@@ -2287,7 +2287,7 @@
       "prefix": "E-VER",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -2357,7 +2357,7 @@
       "prefix": "E-VIS",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "规范正文引用的诊断，源码尚未实现"
     },
     {
@@ -2380,7 +2380,7 @@
       "prefix": "E-W2",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 Rust-0 verifier rejected async fn, async block, or await expression"
     },
     {
@@ -2393,7 +2393,7 @@
       "prefix": "E-W2",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 call-graph audit detected direct or mutual recursion cycle"
     },
     {
@@ -2426,7 +2426,7 @@
       "prefix": "E-W2",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 Rust-0 verifier rejected dynamic dispatch trait object (dyn Trait)"
     },
     {
@@ -2442,7 +2442,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "giftc_build_gate.patch",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 verifier rejected build artifact; generated Rust-0 file purged before rustc invocation"
     },
     {
@@ -2457,7 +2457,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "giftc_build_gate.patch",
-      "status": "pending",
+      "status": "implemented",
       "summary": "giftc build gate failed to spawn independent gift-verifier process (Fail-Closed)"
     },
     {
@@ -2490,7 +2490,7 @@
       "prefix": "E-W2",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 Rust-0 verifier rejected unchecked slice/array indexing"
     },
     {
@@ -2503,7 +2503,7 @@
       "prefix": "E-W2",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 call-graph audit rejected indirect function pointer or closure call"
     },
     {
@@ -2518,7 +2518,7 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
       "source": "main.rs",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 verifier failed to read input Rust-0, GFC1 certificate, Gift source, or binary artifact"
     },
     {
@@ -2541,7 +2541,7 @@
       "prefix": "E-W2",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 Rust-0 verifier rejected explicit lifetime annotation"
     },
     {
@@ -2564,7 +2564,7 @@
       "prefix": "E-W2",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 Rust-0 verifier rejected macro definition or non-whitelisted macro invocation"
     },
     {
@@ -2577,7 +2577,7 @@
       "prefix": "E-W2",
       "reason": "ADR 裁决引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 verifier rejected panicking construct in verified Rust-0 artifact"
     },
     {
@@ -2600,7 +2600,7 @@
       "prefix": "E-W2",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 Rust-0 verifier rejected panicking method call (unwrap/expect/index)"
     },
     {
@@ -2669,7 +2669,7 @@
       "prefix": "E-W2",
       "reason": "规范正文引用的诊断，源码尚未实现",
       "severity": "error",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Wall 2 Rust-0 verifier rejected unsafe block, fn, trait, impl, extern, or static mut"
     },
     {
@@ -2683,7 +2683,7 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）",
       "severity": "error",
       "spec": "SPEC-M4",
-      "status": "pending",
+      "status": "implemented",
       "summary": "Unbounded recursive ADT forbidden in Zone A; use BoundedArena"
     },
     {

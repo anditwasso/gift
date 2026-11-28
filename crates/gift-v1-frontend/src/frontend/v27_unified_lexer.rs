@@ -24,6 +24,8 @@
 //!
 //!   Hard-rejects `?.` optional chaining and `@` attribute prefixes.
 
+use unicode_normalization::UnicodeNormalization;
+
 /// Legacy compatibility subset (14 keywords) retained for downstream compatibility;
 /// the active P-1 22-keyword SSOT is `16 global + 4 contextual + 2 loop-domain`
 /// (`P1_GLOBAL_KEYWORDS` + `P1_CONTEXTUAL_KEYWORDS` + `P1_LOOP_DOMAIN_KEYWORDS`).
@@ -164,6 +166,7 @@ pub enum TokenKind {
     IntLit,
     FloatLit,
     DurationLit,
+    UnitLit,
     StrLit,
     // ADR-074 7 extended literal classes (aligned with docs/spec/ref/tokens.json & grammar.ebnf)
     HexLit,
@@ -237,6 +240,53 @@ pub struct LexOutput {
 /// Hard upper bound on lexer input size (16 MiB) to prevent memory/CPU DoS.
 pub const MAX_LEX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 
+/// Hard upper bound on consecutive Unicode combining marks (UAX #15 Stream-Safe K = 30).
+pub const MAX_STREAM_SAFE_COMBINING_MARKS: usize = 30;
+
+/// Returns `true` if `ch` is a Unicode combining mark (non-starter) tracked by UAX #15 Stream-Safe.
+fn is_combining_mark(ch: char) -> bool {
+    let cp = ch as u32;
+    matches!(
+        cp,
+        0x0300..=0x036F
+            | 0x0483..=0x0489
+            | 0x0591..=0x05BD
+            | 0x05BF
+            | 0x05C1..=0x05C2
+            | 0x05C4..=0x05C5
+            | 0x05C7
+            | 0x0610..=0x061A
+            | 0x064B..=0x065F
+            | 0x0670
+            | 0x06D6..=0x06ED
+            | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF
+            | 0x20D0..=0x20FF
+            | 0x3099..=0x309A
+            | 0xFE20..=0xFE2F
+    )
+}
+
+/// Locates the first source span where `source` diverges from its Unicode NFC form.
+fn first_non_nfc_span(source: &str) -> (Span, char) {
+    let mut line: u32 = 1;
+    let mut col: u32 = 1;
+    let mut nfc_iter = source.nfc();
+    for (byte_idx, ch) in source.char_indices() {
+        if nfc_iter.next() != Some(ch) {
+            let end = byte_idx.saturating_add(ch.len_utf8());
+            return (Span::new(byte_idx as u32, end as u32, line, col), ch);
+        }
+        if ch == '\n' {
+            line = line.saturating_add(1);
+            col = 1;
+        } else {
+            col = col.saturating_add(1);
+        }
+    }
+    (Span::new(0, 0, 1, 1), '\0')
+}
+
 /// Returns `true` if `ch` is a Unicode Bidirectional control character used in Trojan Source attacks.
 fn is_bidi_control(ch: char) -> bool {
     matches!(
@@ -260,6 +310,39 @@ pub fn lex_strict_p1(src: &str) -> LexOutput {
     lex_with_mode(src, true)
 }
 
+/// Validates raw UTF-8 source bytes and runs lexical scanning, emitting `"E-SYN-INVALID-UTF8"`
+/// when the byte stream is not valid UTF-8.
+pub fn lex_bytes(bytes: &[u8]) -> LexOutput {
+    lex_bytes_with_mode(bytes, false)
+}
+
+/// Validates raw UTF-8 source bytes and runs strict Gift P-1 lexical scanning, emitting
+/// `"E-SYN-INVALID-UTF8"` on invalid UTF-8 sequences.
+pub fn lex_bytes_strict_p1(bytes: &[u8]) -> LexOutput {
+    lex_bytes_with_mode(bytes, true)
+}
+
+fn lex_bytes_with_mode(bytes: &[u8], strict_p1: bool) -> LexOutput {
+    match std::str::from_utf8(bytes) {
+        Ok(source) => lex_with_mode(source, strict_p1),
+        Err(err) => {
+            let offset = err.valid_up_to() as u32;
+            LexOutput {
+                tokens: vec![Token {
+                    kind: TokenKind::Eof,
+                    lexeme: String::new(),
+                    span: Span::new(offset, offset, 1, 1),
+                }],
+                diagnostics: vec![LexDiagnostic {
+                    code: "E-SYN-INVALID-UTF8",
+                    message: format!("输入字节流在偏移 {} 处包含非法 UTF-8 序列: {}", offset, err),
+                    span: Span::new(offset, offset.saturating_add(1), 1, 1),
+                }],
+            }
+        }
+    }
+}
+
 fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
     if source.len() > MAX_LEX_INPUT_BYTES {
         return LexOutput {
@@ -281,13 +364,15 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
     }
 
     if !source.is_ascii() {
-        let mut bidi_diagnostics = Vec::new();
+        let mut unicode_diagnostics = Vec::new();
         let mut line: u32 = 1;
         let mut col: u32 = 1;
+        let mut combining_run: usize = 0;
+        let mut stream_safe_overflowed = false;
         for (byte_idx, ch) in source.char_indices() {
             if is_bidi_control(ch) {
                 let end = byte_idx.saturating_add(ch.len_utf8());
-                bidi_diagnostics.push(LexDiagnostic {
+                unicode_diagnostics.push(LexDiagnostic {
                     code: "E-SYN-BIDI-TROJAN",
                     message: format!(
                         "检测到非法 Unicode 双向控制字符 U+{:04X}（Trojan Source 拒绝）",
@@ -296,6 +381,23 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
                     span: Span::new(byte_idx as u32, end as u32, line, col),
                 });
             }
+            if is_combining_mark(ch) {
+                combining_run = combining_run.saturating_add(1);
+                if combining_run == MAX_STREAM_SAFE_COMBINING_MARKS + 1 {
+                    stream_safe_overflowed = true;
+                    let end = byte_idx.saturating_add(ch.len_utf8());
+                    unicode_diagnostics.push(LexDiagnostic {
+                        code: "E-SYN-STREAM-SAFE-OVERFLOW",
+                        message: format!(
+                            "连续 Unicode 组合标记数超过 UAX #15 Stream-Safe 上限 (K={})",
+                            MAX_STREAM_SAFE_COMBINING_MARKS
+                        ),
+                        span: Span::new(byte_idx as u32, end as u32, line, col),
+                    });
+                }
+            } else {
+                combining_run = 0;
+            }
             if ch == '\n' {
                 line = line.saturating_add(1);
                 col = 1;
@@ -303,14 +405,25 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
                 col = col.saturating_add(1);
             }
         }
-        if !bidi_diagnostics.is_empty() {
+        if !stream_safe_overflowed && !source.nfc().eq(source.chars()) {
+            let (nfc_span, found_ch) = first_non_nfc_span(source);
+            unicode_diagnostics.push(LexDiagnostic {
+                code: "E-SYN-NON-NFC",
+                message: format!(
+                    "源文本未满足 Unicode NFC 规范化形式 (首处非 NFC 字符 U+{:04X})",
+                    found_ch as u32
+                ),
+                span: nfc_span,
+            });
+        }
+        if !unicode_diagnostics.is_empty() {
             return LexOutput {
                 tokens: vec![Token {
                     kind: TokenKind::Eof,
                     lexeme: String::new(),
                     span: Span::new(0, 0, 1, 1),
                 }],
-                diagnostics: bidi_diagnostics,
+                diagnostics: unicode_diagnostics,
             };
         }
     }
@@ -336,6 +449,7 @@ struct Lexer<'a> {
     pos: usize,
     line: u32,
     col: u32,
+    brace_depth: u32,
     strict_p1: bool,
     tokens: Vec<Token>,
     diagnostics: Vec<LexDiagnostic>,
@@ -349,6 +463,7 @@ impl<'a> Lexer<'a> {
             pos: 0,
             line: 1,
             col: 1,
+            brace_depth: 0,
             strict_p1,
             tokens: Vec::with_capacity(src.len() / 4 + 1),
             diagnostics: Vec::new(),
@@ -356,6 +471,15 @@ impl<'a> Lexer<'a> {
     }
 
     fn run(&mut self) {
+        if self.src.starts_with('\u{FEFF}') {
+            self.diagnostics.push(LexDiagnostic {
+                code: "E-SYN-BOM",
+                message: "源文本禁止包含 UTF-8 BOM (U+FEFF)".to_string(),
+                span: Span::new(0, 3, 1, 1),
+            });
+            self.pos = 3;
+            self.col = 2;
+        }
         while !self.is_eof() {
             self.skip_whitespace_and_comments();
             if self.is_eof() {
@@ -363,6 +487,7 @@ impl<'a> Lexer<'a> {
             }
             self.scan_token();
         }
+        self.validate_ctor_syntax();
         let eof_pos = self.pos as u32;
         self.tokens.push(Token {
             kind: TokenKind::Eof,
@@ -442,8 +567,13 @@ impl<'a> Lexer<'a> {
                     });
                 }
                 if depth > 0 {
+                    let code = if self.strict_p1 {
+                        "E-SYN-LEX-UNTERMINATED-COMMENT"
+                    } else {
+                        "E-LEX-UNTERMINATED-COMMENT"
+                    };
                     self.diagnostics.push(LexDiagnostic {
-                        code: "E-LEX-UNTERMINATED-COMMENT",
+                        code,
                         message: "未闭合的块注释 `/* ... */`".to_string(),
                         span: Span::new(start, self.pos as u32, line, col),
                     });
@@ -465,8 +595,24 @@ impl<'a> Lexer<'a> {
         match b {
             b'(' => self.push(TokenKind::LParen, start, line, col),
             b')' => self.push(TokenKind::RParen, start, line, col),
-            b'{' => self.push(TokenKind::LBrace, start, line, col),
-            b'}' => self.push(TokenKind::RBrace, start, line, col),
+            b'{' => {
+                self.brace_depth = self.brace_depth.saturating_add(1);
+                self.push(TokenKind::LBrace, start, line, col);
+            }
+            b'}' => {
+                if self.brace_depth == 0 {
+                    if self.strict_p1 {
+                        self.diagnostics.push(LexDiagnostic {
+                            code: "E-LEX-DEDENT-UNDERFLOW",
+                            message: "块缩进/花括号层级下溢：遇到多余的 `}`".to_string(),
+                            span: Span::new(start as u32, self.pos as u32, line, col),
+                        });
+                    }
+                } else {
+                    self.brace_depth -= 1;
+                }
+                self.push(TokenKind::RBrace, start, line, col);
+            }
             b'[' => self.push(TokenKind::LBracket, start, line, col),
             b']' => self.push(TokenKind::RBracket, start, line, col),
             b',' => self.push(TokenKind::Comma, start, line, col),
@@ -560,8 +706,13 @@ impl<'a> Lexer<'a> {
                     self.advance();
                     self.push(TokenKind::AndAnd, start, line, col);
                 } else {
+                    let code = if self.strict_p1 {
+                        "E-SYN-LEX-UNEXPECTED-CHAR"
+                    } else {
+                        "E-LEX-UNEXPECTED-CHAR"
+                    };
                     self.diagnostics.push(LexDiagnostic {
-                        code: "E-LEX-UNEXPECTED-CHAR",
+                        code,
                         message: "不支持单独的 `&`，逻辑与请使用 `&&`".to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
@@ -589,8 +740,13 @@ impl<'a> Lexer<'a> {
                 }
             }
             b'@' => {
+                let code = if self.strict_p1 {
+                    "E-LEX-FORBIDDEN-AT"
+                } else {
+                    "E-SYN-NO-AT-ATTR"
+                };
                 self.diagnostics.push(LexDiagnostic {
-                    code: "E-SYN-NO-AT-ATTR",
+                    code,
                     message: "Gift v2.4+ 禁止 `@` 属性前缀语法".to_string(),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
@@ -628,8 +784,41 @@ impl<'a> Lexer<'a> {
             }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.scan_ident_or_keyword(start, line, col),
             other => {
+                if !other.is_ascii() {
+                    if let Some(ch) = self.src[start..].chars().next() {
+                        let extra = ch.len_utf8().saturating_sub(1);
+                        for _ in 0..extra {
+                            self.advance();
+                        }
+                        if ch.is_alphabetic() {
+                            while let Some(next_ch) = self.src[self.pos..].chars().next() {
+                                if next_ch.is_alphanumeric() || next_ch == '_' {
+                                    for _ in 0..next_ch.len_utf8() {
+                                        self.advance();
+                                    }
+                                } else {
+                                    break;
+                                }
+                            }
+                            self.diagnostics.push(LexDiagnostic {
+                                code: "E-LEX-NON-ASCII-IDENT",
+                                message: format!(
+                                    "Gift 标识符仅允许 ASCII 字母数字与下划线，检测到非 ASCII 标识符 `{}`",
+                                    &self.src[start..self.pos]
+                                ),
+                                span: Span::new(start as u32, self.pos as u32, line, col),
+                            });
+                            return;
+                        }
+                    }
+                }
+                let code = if self.strict_p1 {
+                    "E-SYN-LEX-UNEXPECTED-CHAR"
+                } else {
+                    "E-LEX-UNEXPECTED-CHAR"
+                };
                 self.diagnostics.push(LexDiagnostic {
-                    code: "E-LEX-UNEXPECTED-CHAR",
+                    code,
                     message: format!("非法字符 `{}` (0x{:02X})", other as char, other),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
@@ -660,8 +849,13 @@ impl<'a> Lexer<'a> {
                         b'"' => value.push('"'),
                         b'\\' => value.push('\\'),
                         other => {
+                            let code = if self.strict_p1 {
+                                "E-SYN-LEX-INVALID-ESCAPE"
+                            } else {
+                                "E-LEX-INVALID-ESCAPE"
+                            };
                             self.diagnostics.push(LexDiagnostic {
-                                code: "E-LEX-INVALID-ESCAPE",
+                                code,
                                 message: format!("无效的字符串转义 `\\{}`", other as char),
                                 span: Span::new(start as u32, self.pos as u32, line, col),
                             });
@@ -670,8 +864,13 @@ impl<'a> Lexer<'a> {
                     }
                 }
                 b'\n' => {
+                    let code = if self.strict_p1 {
+                        "E-SYN-LEX-UNTERMINATED-STRING"
+                    } else {
+                        "E-LEX-UNTERMINATED-STRING"
+                    };
                     self.diagnostics.push(LexDiagnostic {
-                        code: "E-LEX-UNTERMINATED-STRING",
+                        code,
                         message: "字符串字面量未闭合".to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
@@ -680,8 +879,13 @@ impl<'a> Lexer<'a> {
                 other => value.push(other as char),
             }
         }
+        let code = if self.strict_p1 {
+            "E-SYN-LEX-UNTERMINATED-STRING"
+        } else {
+            "E-LEX-UNTERMINATED-STRING"
+        };
         self.diagnostics.push(LexDiagnostic {
-            code: "E-LEX-UNTERMINATED-STRING",
+            code,
             message: "字符串字面量在文件末尾未闭合".to_string(),
             span: Span::new(start as u32, self.pos as u32, line, col),
         });
@@ -986,7 +1190,10 @@ impl<'a> Lexer<'a> {
         }
 
         // ADR-074: scientific-notation exponent suffix `[eE][+-]?[0-9][0-9_]*`
-        if matches!(self.peek(), Some(b'e' | b'E')) {
+        // Guard against currency/unit suffixes starting with `E`/`e` followed by letters (e.g. `100EUR`).
+        if matches!(self.peek(), Some(b'e' | b'E'))
+            && !self.peek_next().is_some_and(|n| n.is_ascii_alphabetic())
+        {
             self.advance();
             if matches!(self.peek(), Some(b'+' | b'-')) {
                 self.advance();
@@ -1015,6 +1222,39 @@ impl<'a> Lexer<'a> {
         }
 
         if has_fraction {
+            // Exact fixed-point decimal literal suffix `d` (e.g. `10.50d`)
+            if self.bytes.get(self.pos) == Some(&b'd')
+                && !self
+                    .bytes
+                    .get(self.pos + 1)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            {
+                self.advance();
+                self.push(TokenKind::UnitLit, start, line, col);
+                return;
+            }
+            // Unit-suffixed decimal literal (e.g. `10.50USD`, `2.50bps`, `10.50EUR`)
+            if self.scan_unit_suffix_if_valid() {
+                self.push(TokenKind::UnitLit, start, line, col);
+                return;
+            }
+            if self.peek().is_some_and(|b| b.is_ascii_alphabetic()) {
+                while self
+                    .peek()
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+                {
+                    self.advance();
+                }
+                self.diagnostics.push(LexDiagnostic {
+                    code: "E-LEX-INVALID-IDENT",
+                    message: format!(
+                        "非法数字前缀标识符或未识别单位后缀 `{}`",
+                        &self.src[start..self.pos]
+                    ),
+                    span: Span::new(start as u32, self.pos as u32, line, col),
+                });
+                return;
+            }
             if self.strict_p1 {
                 self.diagnostics.push(LexDiagnostic {
                     code: "E-SYN-FORBIDDEN-RAW-FLOAT",
@@ -1027,7 +1267,7 @@ impl<'a> Lexer<'a> {
             return;
         }
 
-        // Check timeout/duration unit suffix: ns / us / ms / s / m
+        // Check timeout/duration unit suffix: ns / us / ms / s / m / h
         if let Some(suffix_len) = self.match_duration_suffix() {
             for _ in 0..suffix_len {
                 self.advance();
@@ -1054,12 +1294,67 @@ impl<'a> Lexer<'a> {
             return;
         }
 
+        // Unit-suffixed integer literal (e.g. `100USD`, `2000bps`, `45Bps`, `1000PwmUs`)
+        if self.scan_unit_suffix_if_valid() {
+            self.push(TokenKind::UnitLit, start, line, col);
+            return;
+        }
+
+        if self.peek().is_some_and(|b| b.is_ascii_alphabetic()) {
+            while self
+                .peek()
+                .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                self.advance();
+            }
+            self.diagnostics.push(LexDiagnostic {
+                code: "E-LEX-INVALID-IDENT",
+                message: format!(
+                    "非法数字前缀标识符或未识别单位后缀 `{}`",
+                    &self.src[start..self.pos]
+                ),
+                span: Span::new(start as u32, self.pos as u32, line, col),
+            });
+            return;
+        }
+
         self.push(TokenKind::IntLit, start, line, col);
+    }
+
+    fn scan_unit_suffix_if_valid(&mut self) -> bool {
+        if self.peek().is_some_and(|b| b.is_ascii_uppercase()) {
+            while self
+                .peek()
+                .is_some_and(|b| b.is_ascii_alphanumeric())
+            {
+                self.advance();
+            }
+            return true;
+        }
+        let rest = &self.bytes[self.pos..];
+        let known_lower: [&[u8]; 19] = [
+            b"bps", b"pct", b"usd", b"eur", b"gbp", b"jpy", b"cny", b"sgd", b"kg", b"km", b"cm",
+            b"mm", b"px", b"ms", b"us", b"ns", b"s", b"m", b"h",
+        ];
+        for cand in known_lower {
+            if rest.starts_with(cand) {
+                let boundary = rest
+                    .get(cand.len())
+                    .is_none_or(|b| !(b.is_ascii_alphanumeric() || *b == b'_'));
+                if boundary {
+                    for _ in 0..cand.len() {
+                        self.advance();
+                    }
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     fn match_duration_suffix(&self) -> Option<usize> {
         let rest = &self.bytes[self.pos..];
-        let candidates: [&[u8]; 5] = [b"ms", b"us", b"ns", b"s", b"m"];
+        let candidates: [&[u8]; 6] = [b"ms", b"us", b"ns", b"s", b"m", b"h"];
         for cand in candidates {
             if rest.starts_with(cand) {
                 let next_idx = cand.len();
@@ -1106,6 +1401,74 @@ impl<'a> Lexer<'a> {
             _ => TokenKind::Ident,
         };
         self.push(kind, start, line, col);
+    }
+
+    fn validate_ctor_syntax(&mut self) {
+        let len = self.tokens.len();
+        for i in 0..len {
+            let tok = &self.tokens[i];
+            if tok.kind != TokenKind::Ident {
+                continue;
+            }
+            if !tok
+                .lexeme
+                .as_bytes()
+                .first()
+                .is_some_and(|b| b.is_ascii_uppercase())
+            {
+                continue;
+            }
+            let Some(lbrace) = self.tokens.get(i + 1) else {
+                continue;
+            };
+            if lbrace.kind != TokenKind::LBrace {
+                continue;
+            }
+            let prev_kind = i.checked_sub(1).map(|p| self.tokens[p].kind);
+            let is_named_field_ctor = matches!(
+                (
+                    self.tokens.get(i + 2).map(|t| t.kind),
+                    self.tokens.get(i + 3).map(|t| t.kind),
+                ),
+                (Some(TokenKind::Ident), Some(TokenKind::Colon))
+            ) && matches!(
+                prev_kind,
+                None | Some(
+                    TokenKind::Eq
+                        | TokenKind::LParen
+                        | TokenKind::LBracket
+                        | TokenKind::LBrace
+                        | TokenKind::FatArrow
+                        | TokenKind::ArrowLeft
+                        | TokenKind::Comma
+                )
+            );
+            let is_empty_brace_ctor = self
+                .tokens
+                .get(i + 2)
+                .is_some_and(|t| t.kind == TokenKind::RBrace)
+                && matches!(
+                    prev_kind,
+                    None | Some(
+                        TokenKind::Eq
+                            | TokenKind::LParen
+                            | TokenKind::LBracket
+                            | TokenKind::FatArrow
+                            | TokenKind::ArrowLeft
+                    )
+                );
+            if is_named_field_ctor || is_empty_brace_ctor {
+                let name = tok.lexeme.clone();
+                let span = tok.span.merge(lbrace.span);
+                self.diagnostics.push(LexDiagnostic {
+                    code: "E-SYN-CTOR-REQUIRES-PARENS",
+                    message: format!(
+                        "FE-01: 命名构造器 `{name}` 必须使用圆括号 `{name}(k: v)`，禁止使用花括号 `{name} {{ ... }}`"
+                    ),
+                    span,
+                });
+            }
+        }
     }
 
     fn push(&mut self, kind: TokenKind, start: usize, line: u32, col: u32) {
@@ -1692,6 +2055,211 @@ mod strict_p1_constitution_tests {
                 .any(|d| d.code == "E-SYN-FORBIDDEN-OPT-CHAIN"),
             "expected E-SYN-FORBIDDEN-OPT-CHAIN, got {:?}",
             bad_out.diagnostics
+        );
+    }
+}
+
+#[cfg(test)]
+mod gap01_unit_literal_and_diag_tests {
+    use super::{TokenKind, lex, lex_bytes, lex_strict_p1};
+
+    #[test]
+    fn lex_unit_suffixed_integer_and_decimal_literals() {
+        let cases: [(&str, TokenKind); 8] = [
+            ("100USD", TokenKind::UnitLit),
+            ("10.50d", TokenKind::UnitLit),
+            ("500ms", TokenKind::DurationLit),
+            ("2000bps", TokenKind::UnitLit),
+            ("10.50USD", TokenKind::UnitLit),
+            ("100EUR", TokenKind::UnitLit),
+            ("45Bps", TokenKind::UnitLit),
+            ("1000PwmUs", TokenKind::UnitLit),
+        ];
+        for (src, expected) in cases {
+            let out = lex(src);
+            assert!(
+                out.diagnostics.is_empty(),
+                "unit literal `{src}` should lex cleanly, got {:?}",
+                out.diagnostics
+            );
+            assert_eq!(out.tokens.len(), 2, "expected 1 token + Eof for `{src}`");
+            assert_eq!(out.tokens[0].kind, expected, "wrong kind for `{src}`");
+            assert_eq!(out.tokens[0].lexeme, src);
+        }
+        // `10.50d` is allowed even in strict_p1 mode (not a raw float)
+        let strict_dec = lex_strict_p1("bind amt = 10.50d");
+        assert!(strict_dec.diagnostics.is_empty(), "{:?}", strict_dec.diagnostics);
+    }
+
+    #[test]
+    fn lex_emits_canonical_bom_utf8_ident_and_strict_diagnostics() {
+        let bom = lex("\u{FEFF}bind x = 1");
+        assert!(bom.diagnostics.iter().any(|d| d.code == "E-SYN-BOM"));
+
+        let bad_utf8 = lex_bytes(&[0xFF, 0xFE, 0xFD]);
+        assert!(
+            bad_utf8
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-INVALID-UTF8")
+        );
+
+        let non_ascii = lex("bind 金额 = 100USD");
+        assert!(
+            non_ascii
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-LEX-NON-ASCII-IDENT")
+        );
+
+        let bad_ident = lex("bind x = 123foo");
+        assert!(
+            bad_ident
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-LEX-INVALID-IDENT")
+        );
+
+        let dedent = lex_strict_p1("}");
+        assert!(
+            dedent
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-LEX-DEDENT-UNDERFLOW")
+        );
+
+        let bad_esc = lex_strict_p1(r#""\q""#);
+        assert!(
+            bad_esc
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-LEX-INVALID-ESCAPE")
+        );
+
+        let bad_char = lex_strict_p1("a & b");
+        assert!(
+            bad_char
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-LEX-UNEXPECTED-CHAR")
+        );
+
+        let unclosed_comment = lex_strict_p1("/* unclosed");
+        assert!(
+            unclosed_comment
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-LEX-UNTERMINATED-COMMENT")
+        );
+
+        let unclosed_str = lex_strict_p1("\"unterminated");
+        assert!(
+            unclosed_str
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-LEX-UNTERMINATED-STRING")
+        );
+    }
+}
+
+#[cfg(test)]
+mod wave4_w42_diag_tests {
+    use super::{MAX_STREAM_SAFE_COMBINING_MARKS, lex, lex_strict_p1};
+
+    #[test]
+    fn lex_strict_p1_emits_forbidden_at_and_preserves_compat_code() {
+        let strict_out = lex_strict_p1("@inline fn main() -> Int { 0 }");
+        assert!(
+            strict_out
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-LEX-FORBIDDEN-AT"),
+            "expected E-LEX-FORBIDDEN-AT, got {:?}",
+            strict_out.diagnostics
+        );
+
+        let compat_out = lex("@inline fn main() -> Int { 0 }");
+        assert!(
+            compat_out
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-NO-AT-ATTR"),
+            "expected legacy E-SYN-NO-AT-ATTR, got {:?}",
+            compat_out.diagnostics
+        );
+    }
+
+    #[test]
+    fn lex_emits_ctor_requires_parens_and_allows_valid_declarations() {
+        let brace_ctor = lex("bind v = Vault { balance: 100 }");
+        assert!(
+            brace_ctor
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-CTOR-REQUIRES-PARENS"),
+            "expected E-SYN-CTOR-REQUIRES-PARENS, got {:?}",
+            brace_ctor.diagnostics
+        );
+
+        let empty_brace_ctor = lex("bind v = Vault {}");
+        assert!(
+            empty_brace_ctor
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-CTOR-REQUIRES-PARENS"),
+            "expected E-SYN-CTOR-REQUIRES-PARENS on empty braces, got {:?}",
+            empty_brace_ctor.diagnostics
+        );
+
+        let valid_src = "type Vault { balance: Int }\nport Ledger { fn pay() -> Int }\nfn make() -> Vault { Vault(balance: 0) }";
+        let valid_out = lex_strict_p1(valid_src);
+        assert!(
+            valid_out.diagnostics.is_empty(),
+            "valid declarations and paren constructors must lex cleanly: {:?}",
+            valid_out.diagnostics
+        );
+    }
+
+    #[test]
+    fn lex_emits_non_nfc_and_accepts_canonical_nfc() {
+        let nfd_src = "bind label = \"caf\u{0065}\u{0301}\"";
+        let nfd_out = lex(nfd_src);
+        assert!(
+            nfd_out.diagnostics.iter().any(|d| d.code == "E-SYN-NON-NFC"),
+            "expected E-SYN-NON-NFC, got {:?}",
+            nfd_out.diagnostics
+        );
+
+        let nfc_src = "bind label = \"caf\u{00E9}\"";
+        let nfc_out = lex_strict_p1(nfc_src);
+        assert!(
+            nfc_out.diagnostics.is_empty(),
+            "NFC source must lex cleanly: {:?}",
+            nfc_out.diagnostics
+        );
+    }
+
+    #[test]
+    fn lex_emits_stream_safe_overflow_above_limit() {
+        let ok_marks = "\u{0301}".repeat(MAX_STREAM_SAFE_COMBINING_MARKS);
+        let ok_src = format!("bind s = \"x{ok_marks}\"");
+        let ok_out = lex_strict_p1(&ok_src);
+        assert!(
+            ok_out.diagnostics.is_empty(),
+            "exactly K=30 combining marks must be accepted: {:?}",
+            ok_out.diagnostics
+        );
+
+        let overflow_marks = "\u{0301}".repeat(MAX_STREAM_SAFE_COMBINING_MARKS + 1);
+        let overflow_src = format!("bind s = \"x{overflow_marks}\"");
+        let overflow_out = lex(&overflow_src);
+        assert!(
+            overflow_out
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-STREAM-SAFE-OVERFLOW"),
+            "expected E-SYN-STREAM-SAFE-OVERFLOW, got {:?}",
+            overflow_out.diagnostics
         );
     }
 }

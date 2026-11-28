@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 // @spec(SPEC-M4)
 
 //! Canonical deterministic `GFCBOR1` wire codec and permanent-tombstone
@@ -46,23 +47,47 @@ pub const TAG_SEQ: u8 = 0x04;
 /// Wire type tag for `WireVal::Map` (4-byte big-endian entry count + strictly ascending `(u32, WireVal)` pairs).
 pub const TAG_MAP: u8 = 0x05;
 
-/// Compile-time 256-entry lookup table for reflected Castagnoli CRC-32C.
-const CRC32C_TABLE: [u32; 256] = {
-    let mut table = [0u32; 256];
-    let mut i = 0usize;
-    while i < 256 {
-        let mut crc = i as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (CRC32C_POLY_REVERSED & mask);
-            bit += 1;
-        }
-        table[i] = crc;
-        i += 1;
+/// Computes a single entry of the reflected Castagnoli CRC-32C lookup table.
+const fn crc32c_entry(base: u32, offset: u32) -> u32 {
+    let mut crc = base + offset;
+    let mut bit = 0;
+    while bit < 8 {
+        let mask = (crc & 1).wrapping_neg();
+        crc = (crc >> 1) ^ (CRC32C_POLY_REVERSED & mask);
+        bit += 1;
     }
-    table
-};
+    crc
+}
+
+macro_rules! crc32c_table_256 {
+    ($($base:expr),* $(,)?) => {
+        [
+            $(
+                crc32c_entry($base, 0),
+                crc32c_entry($base, 1),
+                crc32c_entry($base, 2),
+                crc32c_entry($base, 3),
+                crc32c_entry($base, 4),
+                crc32c_entry($base, 5),
+                crc32c_entry($base, 6),
+                crc32c_entry($base, 7),
+                crc32c_entry($base, 8),
+                crc32c_entry($base, 9),
+                crc32c_entry($base, 10),
+                crc32c_entry($base, 11),
+                crc32c_entry($base, 12),
+                crc32c_entry($base, 13),
+                crc32c_entry($base, 14),
+                crc32c_entry($base, 15),
+            )*
+        ]
+    };
+}
+
+/// Compile-time 256-entry lookup table for reflected Castagnoli CRC-32C.
+const CRC32C_TABLE: [u32; 256] = crc32c_table_256!(
+    0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240
+);
 
 /// Computes the standard Castagnoli CRC-32C checksum over `data` in pure safe Rust.
 #[inline]
@@ -75,7 +100,8 @@ pub fn crc32c(data: &[u8]) -> u32 {
 fn crc32c_update(mut crc: u32, data: &[u8]) -> u32 {
     for &byte in data {
         let idx = ((crc ^ u32::from(byte)) & 0xFF) as usize;
-        crc = (crc >> 8) ^ CRC32C_TABLE[idx];
+        let entry = CRC32C_TABLE.get(idx).copied().unwrap_or(0);
+        crc = (crc >> 8) ^ entry;
     }
     crc
 }
@@ -282,26 +308,45 @@ pub fn encode_gfcbor1_framed(v: &WireVal, limits: &CodecLimits) -> Result<Vec<u8
         .saturating_add(estimate_wire_val_len(v))
         .min(limits.max_bytes);
     let mut out = Vec::with_capacity(init_cap);
-    out.extend_from_slice(&[0u8; GFCBOR1_FRAME_HEADER_LEN]);
-    out[0..8].copy_from_slice(GFCBOR1_MAGIC);
+    out.extend_from_slice(GFCBOR1_MAGIC);
+    out.extend_from_slice(&[0u8; GFCBOR1_FRAME_HEADER_LEN - 8]);
 
     let mut item_count = 0usize;
     encode_val(v, 0, &mut item_count, limits, &mut out)?;
 
-    let payload_len = out.len() - GFCBOR1_FRAME_HEADER_LEN;
+    let payload_len = out
+        .len()
+        .checked_sub(GFCBOR1_FRAME_HEADER_LEN)
+        .ok_or(CodecError::LengthOverflow)?;
     let payload_len_u32 = u32::try_from(payload_len).map_err(|_| CodecError::LengthOverflow)?;
-    out[8..12].copy_from_slice(&payload_len_u32.to_be_bytes());
+    out.get_mut(8..12)
+        .ok_or(CodecError::LengthOverflow)?
+        .copy_from_slice(&payload_len_u32.to_be_bytes());
 
-    let mut crc_state = crc32c_update(0xFFFF_FFFF, &out[0..12]);
-    crc_state = crc32c_update(crc_state, &out[GFCBOR1_FRAME_HEADER_LEN..]);
+    let mut crc_state = crc32c_update(
+        0xFFFF_FFFF,
+        out.get(..12).ok_or(CodecError::LengthOverflow)?,
+    );
+    crc_state = crc32c_update(
+        crc_state,
+        out.get(GFCBOR1_FRAME_HEADER_LEN..)
+            .ok_or(CodecError::LengthOverflow)?,
+    );
     let checksum = crc_state ^ 0xFFFF_FFFF;
-    out[12..16].copy_from_slice(&checksum.to_be_bytes());
+    out.get_mut(12..16)
+        .ok_or(CodecError::LengthOverflow)?
+        .copy_from_slice(&checksum.to_be_bytes());
 
     let mut hasher = blake3::Hasher::new();
-    hasher.update(&out[0..16]);
-    hasher.update(&out[GFCBOR1_FRAME_HEADER_LEN..]);
+    hasher.update(out.get(..16).ok_or(CodecError::LengthOverflow)?);
+    hasher.update(
+        out.get(GFCBOR1_FRAME_HEADER_LEN..)
+            .ok_or(CodecError::LengthOverflow)?,
+    );
     let digest = hasher.finalize();
-    out[16..48].copy_from_slice(digest.as_bytes());
+    out.get_mut(16..48)
+        .ok_or(CodecError::LengthOverflow)?
+        .copy_from_slice(digest.as_bytes());
     Ok(out)
 }
 
@@ -317,21 +362,26 @@ pub fn decode_gfcbor1_framed(bytes: &[u8], limits: &CodecLimits) -> Result<WireV
     if bytes.len() < GFCBOR1_FRAME_HEADER_LEN {
         return Err(CodecError::UnexpectedEof);
     }
-    if &bytes[0..8] != GFCBOR1_MAGIC {
+    let magic = bytes.get(..8).ok_or(CodecError::UnexpectedEof)?;
+    if magic != GFCBOR1_MAGIC {
         return Err(CodecError::InvalidMagic);
     }
 
-    let len_arr: [u8; 4] = bytes[8..12]
+    let len_arr: [u8; 4] = bytes
+        .get(8..12)
+        .ok_or(CodecError::UnexpectedEof)?
         .try_into()
         .map_err(|_| CodecError::UnexpectedEof)?;
     let payload_len =
         usize::try_from(u32::from_be_bytes(len_arr)).map_err(|_| CodecError::LengthOverflow)?;
 
-    let crc_arr: [u8; 4] = bytes[12..16]
+    let crc_arr: [u8; 4] = bytes
+        .get(12..16)
+        .ok_or(CodecError::UnexpectedEof)?
         .try_into()
         .map_err(|_| CodecError::UnexpectedEof)?;
     let expected_crc = u32::from_be_bytes(crc_arr);
-    let expected_digest = &bytes[16..48];
+    let expected_digest = bytes.get(16..48).ok_or(CodecError::UnexpectedEof)?;
 
     let expected_total = GFCBOR1_FRAME_HEADER_LEN
         .checked_add(payload_len)
@@ -345,9 +395,14 @@ pub fn decode_gfcbor1_framed(bytes: &[u8], limits: &CodecLimits) -> Result<WireV
         });
     }
 
-    let payload = &bytes[GFCBOR1_FRAME_HEADER_LEN..expected_total];
+    let payload = bytes
+        .get(GFCBOR1_FRAME_HEADER_LEN..expected_total)
+        .ok_or(CodecError::UnexpectedEof)?;
 
-    let mut crc_state = crc32c_update(0xFFFF_FFFF, &bytes[0..12]);
+    let mut crc_state = crc32c_update(
+        0xFFFF_FFFF,
+        bytes.get(..12).ok_or(CodecError::UnexpectedEof)?,
+    );
     crc_state = crc32c_update(crc_state, payload);
     let actual_crc = crc_state ^ 0xFFFF_FFFF;
     if actual_crc != expected_crc {
@@ -358,7 +413,7 @@ pub fn decode_gfcbor1_framed(bytes: &[u8], limits: &CodecLimits) -> Result<WireV
     }
 
     let mut hasher = blake3::Hasher::new();
-    hasher.update(&bytes[0..16]);
+    hasher.update(bytes.get(..16).ok_or(CodecError::UnexpectedEof)?);
     hasher.update(payload);
     let actual_digest = hasher.finalize();
     if actual_digest.as_bytes() != expected_digest {
@@ -554,10 +609,10 @@ impl<'a> Cursor<'a> {
             .pos
             .checked_add(len)
             .ok_or(CodecError::LengthOverflow)?;
-        if end > self.bytes.len() {
-            return Err(CodecError::UnexpectedEof);
-        }
-        let slice = &self.bytes[self.pos..end];
+        let slice = self
+            .bytes
+            .get(self.pos..end)
+            .ok_or(CodecError::UnexpectedEof)?;
         self.pos = end;
         Ok(slice)
     }

@@ -988,7 +988,85 @@ theorem pure_never_fails {e e' : Expr} {T : Ty}
   have hty' := multi_step_preservation hty hms
   exact nomatch (inv_fail hty')
 
+/-! ## 13. Shared-Core Rust–Lean Parity Anchor -/
+
+/-- Canonical Rust–Lean shared contract constants anchored in Core λ_Gift.
+    Mirrors the frozen Gift v1.0 Rust workspace contract:
+    - `surfaceKeywordCount = 22` (frozen surface keyword budget)
+    - `gfc1OpcodeCount = 22` (Wall 2 GFC1 proof-certificate opcode table)
+    - `cryptoDomainCount = 22` (BLAKE3 domain-separation tag registry)
+    - `stackBoundDivisor = 4` (static stack-frame safety divisor) -/
+structure SharedCoreParityAnchor where
+  surfaceKeywordCount : Nat
+  gfc1OpcodeCount     : Nat
+  cryptoDomainCount   : Nat
+  stackBoundDivisor   : Nat
+  deriving DecidableEq, Repr
+
+/-- The canonical frozen Gift v1.0 Rust–Lean parity anchor instance. -/
+def canonicalParityAnchor : SharedCoreParityAnchor :=
+  { surfaceKeywordCount := 22
+    gfc1OpcodeCount     := 22
+    cryptoDomainCount   := 22
+    stackBoundDivisor   := 4 }
+
+/-- Well-formedness predicate for a Rust–Lean shared-core parity anchor:
+    all four contract parameters match the frozen Gift v1.0 Rust constants,
+    are strictly positive, the three 22-entry registries agree in cardinality,
+    and `stackBoundDivisor` evenly divides the 16 KiB (`16384`-byte) static
+    stack budget. -/
+def SharedCoreParityAnchor.WellFormed (a : SharedCoreParityAnchor) : Prop :=
+  a.surfaceKeywordCount = 22 ∧
+  a.gfc1OpcodeCount = 22 ∧
+  a.cryptoDomainCount = 22 ∧
+  a.stackBoundDivisor = 4 ∧
+  a.surfaceKeywordCount > 0 ∧
+  a.gfc1OpcodeCount > 0 ∧
+  a.cryptoDomainCount > 0 ∧
+  a.stackBoundDivisor > 0 ∧
+  a.surfaceKeywordCount = a.gfc1OpcodeCount ∧
+  a.gfc1OpcodeCount = a.cryptoDomainCount ∧
+  16384 % a.stackBoundDivisor = 0
+
+/-- Constructive proof that `canonicalParityAnchor` satisfies every field of
+    the shared-core parity contract. -/
+theorem canonicalParityAnchor_wellFormed :
+    canonicalParityAnchor.WellFormed :=
+  ⟨rfl, rfl, rfl, rfl,
+   by omega, by omega, by omega, by omega,
+   rfl, rfl, rfl⟩
+
+/-- Zero-drift uniqueness: any well-formed `SharedCoreParityAnchor` is
+    equal to `canonicalParityAnchor`. -/
+theorem SharedCoreParityAnchor.eq_canonical {a : SharedCoreParityAnchor}
+    (hwf : a.WellFormed) : a = canonicalParityAnchor := by
+  cases a with
+  | mk sk op cd sd =>
+    unfold WellFormed at hwf
+    rcases hwf with ⟨hsk, hop, hcd, hsd, _⟩
+    subst hsk
+    subst hop
+    subst hcd
+    subst hsd
+    rfl
+
+/-- Constructive stack-frame safety bound: dividing any stack `budget` by
+    `canonicalParityAnchor.stackBoundDivisor` never exceeds `budget`, and for
+    the canonical 16 KiB (`16384`-byte) budget yields `4096` bytes. -/
+theorem canonicalParityAnchor_stack_frame_bound (budget : Nat) :
+    budget / canonicalParityAnchor.stackBoundDivisor ≤ budget ∧
+    16384 / canonicalParityAnchor.stackBoundDivisor = 4096 :=
+  ⟨by unfold canonicalParityAnchor; omega, rfl⟩
+
+/-- Three-way registry cardinality lock: surface keywords, GFC1 opcodes, and
+    crypto domain-separation tags share the exact frozen count (`22`). -/
+theorem canonicalParityAnchor_tri_registry_lock :
+    canonicalParityAnchor.surfaceKeywordCount = canonicalParityAnchor.gfc1OpcodeCount ∧
+    canonicalParityAnchor.gfc1OpcodeCount = canonicalParityAnchor.cryptoDomainCount ∧
+    canonicalParityAnchor.surfaceKeywordCount = 22 :=
+  ⟨rfl, rfl, rfl⟩
+
 end GiftCore
 
-/-! ## 13. Axiom Audit -/
+/-! ## 14. Axiom Audit -/
 

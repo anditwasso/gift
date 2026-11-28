@@ -581,8 +581,8 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
                             let fn_end_line = line;
                             push_interface_token(&mut interface_tokens, b"}");
 
-                            if fn_start_byte >= non_fn_cursor {
-                                non_fn_header.push_str(&src[non_fn_cursor..fn_start_byte]);
+                            if let Some(seg) = src.get(non_fn_cursor..fn_start_byte) {
+                                non_fn_header.push_str(seg);
                             }
                             non_fn_cursor = fn_end_byte;
 
@@ -603,7 +603,10 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
                                 name: key,
                                 start_line: fn_start_line,
                                 end_line: fn_end_line,
-                                full_source: src[fn_start_byte..fn_end_byte].to_string(),
+                                full_source: src
+                                    .get(fn_start_byte..fn_end_byte)
+                                    .unwrap_or("")
+                                    .to_string(),
                                 body_digest,
                             });
                         } else {
@@ -633,8 +636,10 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
         push_interface_token(&mut interface_tokens, b"<UNBALANCED_TOP_LEVEL>");
     }
 
-    if non_fn_cursor < len {
-        non_fn_header.push_str(&src[non_fn_cursor..len]);
+    if non_fn_cursor < len
+        && let Some(tail) = src.get(non_fn_cursor..len)
+    {
+        non_fn_header.push_str(tail);
     }
     let trimmed_header = non_fn_header.trim();
     let (clean_header, header_lines) = if trimmed_header.is_empty() {
@@ -1970,7 +1975,9 @@ fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
         ("E-P1-CHECK".to_string(), trimmed.to_string())
     };
     if let Some(open_paren) = rest.rfind('(')
-        && let Some(inner) = rest[open_paren + 1..].strip_suffix(')')
+        && let Some(inner) = rest
+            .get(open_paren + 1..)
+            .and_then(|s| s.strip_suffix(')'))
         && let Some((l_str, c_str)) = inner.split_once(':')
         && let (Ok(l), Ok(c)) = (l_str.parse::<usize>(), c_str.parse::<usize>())
     {
@@ -3097,7 +3104,7 @@ fn extract_trailing_expr(s: &str) -> &str {
         break;
     }
 
-    trimmed[i..].trim()
+    trimmed.get(i..).unwrap_or("").trim()
 }
 
 fn ends_with_keyword(s: &str, kw: &str) -> bool {
@@ -3944,7 +3951,9 @@ fn extract_word_range_at(
         Position::new(line as u32, start_utf16),
         Position::new(line as u32, end_utf16),
     );
-    Some((target_line[start..end].to_string(), range, start))
+    target_line
+        .get(start..end)
+        .map(|word| (word.to_string(), range, start))
 }
 
 fn extract_word_at(src: &str, line: usize, character: usize) -> Option<String> {
@@ -4080,7 +4089,10 @@ fn line_delete_range(lines: &[&str], line_idx: usize) -> Range {
     } else {
         Range::new(
             Position::new(line_idx as u32, 0),
-            Position::new(line_idx as u32, lines[line_idx].len() as u32),
+            Position::new(
+                line_idx as u32,
+                lines.get(line_idx).map_or(0, |l| l.len()) as u32,
+            ),
         )
     }
 }
@@ -4290,12 +4302,17 @@ fn extract_inline_record_fields(
     let Some(open_pos) = code_part.find(open_delim) else {
         return Vec::new();
     };
-    let after_open = &code_part[open_pos + 1..];
+    let delim_len = open_delim.len_utf8();
+    let Some(after_open) = code_part.get(open_pos + delim_len..) else {
+        return Vec::new();
+    };
     let Some(rel_close) = after_open.rfind(close_delim) else {
         return Vec::new();
     };
-    let inner = &after_open[..rel_close];
-    let inner_base = open_pos + 1;
+    let Some(inner) = after_open.get(..rel_close) else {
+        return Vec::new();
+    };
+    let inner_base = open_pos + delim_len;
     let mut fields = Vec::new();
     let mut seg_start = 0usize;
     let mut paren_depth = 0usize;
@@ -4312,7 +4329,7 @@ fn extract_inline_record_fields(
                     raw_line,
                     line_idx,
                     inner_base + seg_start,
-                    &inner[seg_start..idx],
+                    inner.get(seg_start..idx).unwrap_or(""),
                 ) {
                     fields.push(sym);
                 }
@@ -4326,7 +4343,7 @@ fn extract_inline_record_fields(
             raw_line,
             line_idx,
             inner_base + seg_start,
-            &inner[seg_start..],
+            inner.get(seg_start..).unwrap_or(""),
         )
     {
         fields.push(sym);
@@ -4397,12 +4414,18 @@ fn scan_block_end(lines: &[&str], line_idx: usize, opens: usize, closes: usize) 
         let mut scan_line = line_idx;
         while local_depth > 0 && scan_line + 1 < lines.len() {
             scan_line += 1;
-            let (o2, c2) = count_code_braces(lines[scan_line]);
+            let (o2, c2) = count_code_braces(lines.get(scan_line).copied().unwrap_or(""));
             local_depth = local_depth.saturating_add(o2).saturating_sub(c2);
         }
-        (scan_line, lines[scan_line].trim_end().len())
+        (
+            scan_line,
+            lines.get(scan_line).map_or(0, |l| l.trim_end().len()),
+        )
     } else {
-        (line_idx, lines[line_idx].trim_end().len())
+        (
+            line_idx,
+            lines.get(line_idx).map_or(0, |l| l.trim_end().len()),
+        )
     }
 }
 
@@ -4450,7 +4473,7 @@ pub fn compute_document_symbols(src: &str) -> Vec<GiftDocumentSymbol> {
         let trimmed = code_part.trim();
         if !trimmed.is_empty() {
             let indent = raw_line.len() - raw_line.trim_start().len();
-            let rest = &code_part[indent.min(code_part.len())..];
+            let rest = code_part.get(indent..).unwrap_or(trimmed);
             let (after_pub, pub_len) = match rest.strip_prefix("pub ") {
                 Some(s) => (s, 4usize),
                 None => (rest, 0usize),
@@ -4480,7 +4503,7 @@ pub fn compute_document_symbols(src: &str) -> Vec<GiftDocumentSymbol> {
 
                         let (end_line, end_col_bytes) =
                             scan_block_end(&lines, line_idx, opens, closes);
-                        let end_line_str = lines[end_line];
+                        let end_line_str = lines.get(end_line).copied().unwrap_or("");
                         let range = Range::new(
                             Position::new(
                                 line_idx as u32,
@@ -4556,7 +4579,7 @@ pub fn compute_document_symbols(src: &str) -> Vec<GiftDocumentSymbol> {
                             let name_col = indent + pub_len + kw.len() + ws_after_kw;
                             let (end_line, end_col_bytes) =
                                 scan_block_end(&lines, line_idx, opens, closes);
-                            let end_line_str = lines[end_line];
+                            let end_line_str = lines.get(end_line).copied().unwrap_or("");
                             let range = Range::new(
                                 Position::new(
                                     line_idx as u32,
@@ -4737,7 +4760,10 @@ fn is_declaration_site(raw_line: &str, ident_start: usize) -> bool {
     const DECL_KWS: [&str; 9] = [
         "fn", "type", "port", "unit", "bind", "decide", "effect", "design", "spec",
     ];
-    let prefix = raw_line[..ident_start].trim_end();
+    let Some(prefix_raw) = raw_line.get(..ident_start) else {
+        return false;
+    };
+    let prefix = prefix_raw.trim_end();
     for kw in DECL_KWS {
         if let Some(before) = prefix.strip_suffix(kw) {
             let boundary_ok =
@@ -5114,7 +5140,7 @@ fn cursor_byte_offset(src: &str, target_line: usize, target_col: usize) -> Optio
 
 fn find_active_call_at_position(src: &str, line: usize, character: usize) -> Option<(String, u32)> {
     let end_byte = cursor_byte_offset(src, line, character)?;
-    let prefix = &src[..end_byte];
+    let prefix = src.get(..end_byte)?;
     let bytes = prefix.as_bytes();
     let len = bytes.len();
 
@@ -5461,7 +5487,9 @@ fn compute_diagnostic_utf16_range(source: Option<&str>, line: usize, byte_col: u
                 }
                 e
             } else {
-                let ch_len = line_str[start_byte..]
+                let ch_len = line_str
+                    .get(start_byte..)
+                    .unwrap_or("")
                     .chars()
                     .next()
                     .map(char::len_utf8)
@@ -5531,7 +5559,10 @@ fn format_publish_diagnostics(uri: &str, source: Option<&str>, diags: &[LspDiagn
 /// Escapes a Rust string into a valid JSON string literal body (without outer quotes) via `serde_json`.
 pub fn escape_json_string(input: &str) -> String {
     match serde_json::to_string(input) {
-        Ok(quoted) if quoted.len() >= 2 => quoted[1..quoted.len() - 1].to_string(),
+        Ok(quoted) if quoted.len() >= 2 => quoted
+            .get(1..quoted.len() - 1)
+            .unwrap_or("")
+            .to_string(),
         _ => String::new(),
     }
 }
@@ -5578,18 +5609,18 @@ fn p1_parse_json_string_at(s: &str, start: usize) -> Option<(String, usize)> {
             b'\x22' => return Some((out, i + 1)),
             b'\\' => {
                 i += 1;
-                let esc = *bytes.get(i)?;
-                i += 1;
+                let esc = s.get(i..)?.chars().next()?;
+                i += esc.len_utf8();
                 match esc {
-                    b'\x22' => out.push('\x22'),
-                    b'\\' => out.push('\\'),
-                    b'/' => out.push('/'),
-                    b'b' => out.push('\u{0008}'),
-                    b'f' => out.push('\u{000c}'),
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'u' => {
+                    '\x22' => out.push('\x22'),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'b' => out.push('\u{0008}'),
+                    'f' => out.push('\u{000c}'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    'u' => {
                         let hex = s.get(i..i + 4)?;
                         let code = u32::from_str_radix(hex, 16).ok()?;
                         if let Some(ch) = char::from_u32(code) {
@@ -5597,11 +5628,11 @@ fn p1_parse_json_string_at(s: &str, start: usize) -> Option<(String, usize)> {
                         }
                         i += 4;
                     }
-                    other => out.push(other as char),
+                    other => out.push(other),
                 }
             }
             _ => {
-                let ch = s[i..].chars().next()?;
+                let ch = s.get(i..)?.chars().next()?;
                 out.push(ch);
                 i += ch.len_utf8();
             }
@@ -5613,7 +5644,10 @@ fn p1_parse_json_string_at(s: &str, start: usize) -> Option<(String, usize)> {
 fn p1_parse_json_string_value(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     let (val, end) = p1_parse_json_string_at(trimmed, 0)?;
-    if trimmed[end..].trim().is_empty() {
+    if trimmed
+        .get(end..)
+        .is_some_and(|rest| rest.trim().is_empty())
+    {
         Some(val)
     } else {
         None
@@ -5695,7 +5729,7 @@ fn p1_find_top_level_field<'a>(obj_json: &'a str, target_key: &str) -> Option<&'
         let val_start = i;
         let val_end = p1_skip_json_value(obj_json, val_start)?;
         if key == target_key {
-            return Some(&obj_json[val_start..val_end]);
+            return obj_json.get(val_start..val_end);
         }
         i = p1_skip_ws(bytes, val_end);
         match bytes.get(i) {

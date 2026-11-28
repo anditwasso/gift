@@ -40,11 +40,11 @@ pub fn hash_leaf(data: &[u8]) -> Digest32 {
 /// Computes the domain-separated internal node digest `SHA256(0x01 || left || right)`.
 #[inline]
 pub fn hash_node(left: &Digest32, right: &Digest32) -> Digest32 {
-    let mut buf = [0u8; 65];
-    buf[0] = NODE_DOMAIN_TAG;
-    buf[1..33].copy_from_slice(left);
-    buf[33..65].copy_from_slice(right);
-    Sha256::digest(buf).into()
+    let mut hasher = Sha256::new();
+    hasher.update([NODE_DOMAIN_TAG]);
+    hasher.update(left);
+    hasher.update(right);
+    hasher.finalize().into()
 }
 
 /// Formats a 32-byte digest as a lowercase 64-character hexadecimal string.
@@ -53,8 +53,12 @@ pub fn digest_to_hex(digest: &Digest32) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(64);
     for &byte in digest {
-        out.push(HEX[(byte >> 4) as usize] as char);
-        out.push(HEX[(byte & 0x0f) as usize] as char);
+        if let Some(&hi) = HEX.get(usize::from(byte >> 4)) {
+            out.push(char::from(hi));
+        }
+        if let Some(&lo) = HEX.get(usize::from(byte & 0x0f)) {
+            out.push(char::from(lo));
+        }
     }
     out
 }
@@ -227,7 +231,7 @@ impl MerkleTree {
         let mut leaf_paths = BTreeMap::new();
         let max_depth = (usize::BITS - leaves.len().saturating_sub(1).leading_zeros()) as usize;
         let mut current_path = Vec::with_capacity(max_depth);
-        let root = build_node(leaves, 0, &mut current_path, &mut leaf_paths);
+        let root = build_node(leaves, 0, &mut current_path, &mut leaf_paths)?;
         Some(Self {
             root,
             leaf_paths: Arc::new(leaf_paths),
@@ -321,28 +325,34 @@ fn build_node<T: AsRef<[u8]>>(
     base_index: usize,
     current_path: &mut Vec<bool>,
     leaf_paths: &mut BTreeMap<usize, Vec<bool>>,
-) -> Arc<MerkleNode> {
-    debug_assert!(!leaves.is_empty());
-    if leaves.len() == 1 {
-        let bytes = leaves[0].as_ref();
-        leaf_paths.insert(base_index, current_path.clone());
-        return Arc::new(MerkleNode::Leaf {
-            data: bytes.to_vec(),
-            hash: hash_leaf(bytes),
-        });
+) -> Option<Arc<MerkleNode>> {
+    match leaves {
+        [] => None,
+        [single] => {
+            let bytes = single.as_ref();
+            leaf_paths.insert(base_index, current_path.clone());
+            Some(Arc::new(MerkleNode::Leaf {
+                data: bytes.to_vec(),
+                hash: hash_leaf(bytes),
+            }))
+        }
+        _ => {
+            let mid = leaves.len().div_ceil(2);
+            let left_leaves = leaves.get(..mid)?;
+            let right_leaves = leaves.get(mid..)?;
+
+            current_path.push(false);
+            let left = build_node(left_leaves, base_index, current_path, leaf_paths)?;
+            current_path.pop();
+
+            current_path.push(true);
+            let right = build_node(right_leaves, base_index + mid, current_path, leaf_paths)?;
+            current_path.pop();
+
+            let hash = hash_node(left.hash_ref(), right.hash_ref());
+            Some(Arc::new(MerkleNode::Internal { left, right, hash }))
+        }
     }
-
-    let mid = leaves.len().div_ceil(2);
-    current_path.push(false);
-    let left = build_node(&leaves[..mid], base_index, current_path, leaf_paths);
-    current_path.pop();
-
-    current_path.push(true);
-    let right = build_node(&leaves[mid..], base_index + mid, current_path, leaf_paths);
-    current_path.pop();
-
-    let hash = hash_node(left.hash_ref(), right.hash_ref());
-    Arc::new(MerkleNode::Internal { left, right, hash })
 }
 
 /// SLSA Level 4 build provenance envelope (1:1 with Lean 4 `Gift44.SlsaProvenance`):

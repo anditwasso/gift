@@ -6,11 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Expr, ExprAsync, ExprAwait, ExprCall, ExprForLoop, ExprIndex, ExprLoop,
-    ExprMethodCall, ExprUnsafe, ExprWhile, Fields, FnArg, ImplItemFn, Item, ItemEnum, ItemFn,
-    ItemForeignMod, ItemImpl, ItemMacro, ItemStatic, ItemStruct, ItemTrait, ItemUnion, Lifetime,
-    Macro, Pat, Path, ReceiverKind, ReturnType, Signature, StaticMutability, Stmt, TraitItemFn,
-    Type, TypeTraitObject, UseName, UseRename,
+    Attribute, Expr, ExprAsync, ExprAwait, ExprCall, ExprClosure, ExprForLoop, ExprIndex,
+    ExprLoop, ExprMethodCall, ExprUnsafe, ExprWhile, Fields, FnArg, ImplItemFn, Item, ItemEnum,
+    ItemFn, ItemForeignMod, ItemImpl, ItemMacro, ItemStatic, ItemStruct, ItemTrait, ItemUnion,
+    Lifetime, Macro, Pat, Path, ReceiverKind, ReturnType, Signature, StaticMutability, Stmt,
+    TraitItemFn, Type, TypeFnPtr, TypeTraitObject, UseName, UseRename,
 };
 
 /// Default embedded `core_m0` thread stack size (64 KiB), yielding a 16 KiB
@@ -26,6 +26,17 @@ const MAX_TYPE_DEPTH: usize = 16;
 
 /// Allowlist of pure compile-time, panic-free macros permitted in Rust-0.
 const ALLOWED_MACROS: &[&str] = &["matches", "cfg", "stringify"];
+
+/// Panicking macro names explicitly flagged with `E-W2-PANIC` in addition to `E-W2-MACRO-FORBIDDEN`.
+const PANIC_MACROS: &[&str] = &[
+    "panic",
+    "todo",
+    "unimplemented",
+    "unreachable",
+    "assert",
+    "assert_eq",
+    "assert_ne",
+];
 
 /// Sole certified bounds-erased indexing primitive path in Wall 2 (`C-17` / `SH-3`).
 pub const CERTIFIED_INDEX_PRIMITIVE: &str = "core_m0::verified_index";
@@ -382,22 +393,19 @@ impl Rust0Visitor {
     #[inline]
     fn check_sig(&mut self, sig: &Signature) {
         if matches!(sig.safety, syn::Safety::Unsafe(_)) {
-            self.push(
-                "E-W2-UNSAFE",
-                format!("unsafe fn `{}` is forbidden", sig.ident),
-            );
+            let detail = format!("unsafe fn `{}` is forbidden", sig.ident);
+            self.push("E-W2-UNSAFE", detail.clone());
+            self.push("E-W2-UNSAFE-FORBIDDEN", detail);
         }
         if sig.asyncness.is_some() {
-            self.push(
-                "E-W2-ASYNC",
-                format!("async fn `{}` is forbidden", sig.ident),
-            );
+            let detail = format!("async fn `{}` is forbidden", sig.ident);
+            self.push("E-W2-ASYNC", detail.clone());
+            self.push("E-W2-ASYNC-FORBIDDEN", detail);
         }
         if sig.abi.is_some() {
-            self.push(
-                "E-W2-UNSAFE",
-                format!("extern ABI on fn `{}` is forbidden", sig.ident),
-            );
+            let detail = format!("extern ABI on fn `{}` is forbidden", sig.ident);
+            self.push("E-W2-UNSAFE", detail.clone());
+            self.push("E-W2-UNSAFE-FORBIDDEN", detail);
         }
     }
 
@@ -721,10 +729,9 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
 
     fn visit_item_trait(&mut self, i: &'ast ItemTrait) {
         if i.unsafety.is_some() {
-            self.push(
-                "E-W2-UNSAFE",
-                format!("unsafe trait `{}` is forbidden", i.ident),
-            );
+            let detail = format!("unsafe trait `{}` is forbidden", i.ident);
+            self.push("E-W2-UNSAFE", detail.clone());
+            self.push("E-W2-UNSAFE-FORBIDDEN", detail);
         }
         visit::visit_item_trait(self, i);
     }
@@ -732,35 +739,42 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     fn visit_item_impl(&mut self, i: &'ast ItemImpl) {
         if i.unsafety.is_some() {
             self.push("E-W2-UNSAFE", "unsafe impl block is forbidden");
+            self.push("E-W2-UNSAFE-FORBIDDEN", "unsafe impl block is forbidden");
         }
         visit::visit_item_impl(self, i);
     }
 
     fn visit_item_union(&mut self, i: &'ast ItemUnion) {
-        self.push(
-            "E-W2-UNSAFE",
-            format!("union `{}` is forbidden in Rust-0", i.ident),
-        );
+        let detail = format!("union `{}` is forbidden in Rust-0", i.ident);
+        self.push("E-W2-UNSAFE", detail.clone());
+        self.push("E-W2-UNSAFE-FORBIDDEN", detail);
         visit::visit_item_union(self, i);
     }
 
     fn visit_item_foreign_mod(&mut self, i: &'ast ItemForeignMod) {
         self.push("E-W2-UNSAFE", "extern foreign block is forbidden in Rust-0");
+        self.push(
+            "E-W2-UNSAFE-FORBIDDEN",
+            "extern foreign block is forbidden in Rust-0",
+        );
         visit::visit_item_foreign_mod(self, i);
     }
 
     fn visit_item_static(&mut self, i: &'ast ItemStatic) {
         if matches!(i.mutability, StaticMutability::Mut(_)) {
-            self.push(
-                "E-W2-UNSAFE",
-                format!("static mut `{}` is forbidden", i.ident),
-            );
+            let detail = format!("static mut `{}` is forbidden", i.ident);
+            self.push("E-W2-UNSAFE", detail.clone());
+            self.push("E-W2-UNSAFE-FORBIDDEN", detail);
         }
         visit::visit_item_static(self, i);
     }
 
     fn visit_expr_unsafe(&mut self, i: &'ast ExprUnsafe) {
         self.push("E-W2-UNSAFE", "unsafe { ... } block is forbidden in Rust-0");
+        self.push(
+            "E-W2-UNSAFE-FORBIDDEN",
+            "unsafe { ... } block is forbidden in Rust-0",
+        );
         visit::visit_expr_unsafe(self, i);
     }
 
@@ -768,20 +782,18 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
         if let Some(first) = i.path().segments.first()
             && FORBIDDEN_ATTRS.iter().any(|&a| first.ident == a)
         {
-            self.push(
-                "E-W2-UNSAFE",
-                format!("forbidden attribute `#[{}(...)]` in Rust-0", first.ident),
-            );
+            let detail = format!("forbidden attribute `#[{}(...)]` in Rust-0", first.ident);
+            self.push("E-W2-UNSAFE", detail.clone());
+            self.push("E-W2-UNSAFE-FORBIDDEN", detail);
         }
         visit::visit_attribute(self, i);
     }
 
     fn visit_item_macro(&mut self, i: &'ast ItemMacro) {
         if i.ident.is_some() || i.mac.path.is_ident("macro_rules") {
-            self.push(
-                "E-W2-MACRO",
-                "custom macro_rules! definition is forbidden in Rust-0",
-            );
+            let detail = "custom macro_rules! definition is forbidden in Rust-0";
+            self.push("E-W2-MACRO", detail);
+            self.push("E-W2-MACRO-FORBIDDEN", detail);
             return;
         }
         visit::visit_item_macro(self, i);
@@ -800,28 +812,47 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
                 .last()
                 .map(|s| s.ident.to_string())
                 .unwrap_or_default();
-            self.push(
-                "E-W2-MACRO",
-                format!("macro invocation `{name}!` is not in Rust-0 whitelist"),
-            );
+            let detail = format!("macro invocation `{name}!` is not in Rust-0 whitelist");
+            self.push("E-W2-MACRO", detail.clone());
+            self.push("E-W2-MACRO-FORBIDDEN", detail);
+            if PANIC_MACROS.iter().any(|&p| name == p) {
+                self.push(
+                    "E-W2-PANIC",
+                    format!("panicking macro `{name}!` is forbidden in Rust-0"),
+                );
+            }
         }
         visit::visit_macro(self, i);
     }
 
     fn visit_lifetime(&mut self, i: &'ast Lifetime) {
-        self.push(
-            "E-W2-LIFETIME",
-            format!("explicit lifetime `'{}` is forbidden in Rust-0", i.ident),
-        );
+        let detail = format!("explicit lifetime `'{}` is forbidden in Rust-0", i.ident);
+        self.push("E-W2-LIFETIME", detail.clone());
+        self.push("E-W2-LIFETIME-FORBIDDEN", detail);
         visit::visit_lifetime(self, i);
     }
 
     fn visit_type_trait_object(&mut self, i: &'ast TypeTraitObject) {
-        self.push(
-            "E-W2-DYN",
-            "dynamic dispatch `dyn Trait` is forbidden in Rust-0",
-        );
+        let detail = "dynamic dispatch `dyn Trait` is forbidden in Rust-0";
+        self.push("E-W2-DYN", detail);
+        self.push("E-W2-DYN-TRAIT-FORBIDDEN", detail);
         visit::visit_type_trait_object(self, i);
+    }
+
+    fn visit_type_fn_ptr(&mut self, i: &'ast TypeFnPtr) {
+        self.push(
+            "E-W2-INDIRECT-CALL",
+            "function pointer type `fn(...)` is forbidden in Rust-0 (static call-graph bound)",
+        );
+        visit::visit_type_fn_ptr(self, i);
+    }
+
+    fn visit_expr_closure(&mut self, i: &'ast ExprClosure) {
+        self.push(
+            "E-W2-INDIRECT-CALL",
+            "closure expression is forbidden in Rust-0 (static call-graph bound)",
+        );
+        visit::visit_expr_closure(self, i);
     }
 
     fn visit_path(&mut self, i: &'ast Path) {
@@ -860,20 +891,23 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     }
 
     fn visit_expr_async(&mut self, i: &'ast ExprAsync) {
-        self.push("E-W2-ASYNC", "async block is forbidden in Rust-0");
+        let detail = "async block is forbidden in Rust-0";
+        self.push("E-W2-ASYNC", detail);
+        self.push("E-W2-ASYNC-FORBIDDEN", detail);
         visit::visit_expr_async(self, i);
     }
 
     fn visit_expr_await(&mut self, i: &'ast ExprAwait) {
-        self.push("E-W2-ASYNC", "`.await` expression is forbidden in Rust-0");
+        let detail = "`.await` expression is forbidden in Rust-0";
+        self.push("E-W2-ASYNC", detail);
+        self.push("E-W2-ASYNC-FORBIDDEN", detail);
         visit::visit_expr_await(self, i);
     }
 
     fn visit_expr_index(&mut self, i: &'ast ExprIndex) {
-        self.push(
-            "E-W2-INDEX",
-            "raw slice/array indexing `x[i]` is forbidden in Rust-0; use `core_m0::verified_index(&x, i)` or `.get(i)` (Wall 2 C-17)",
-        );
+        let detail = "raw slice/array indexing `x[i]` is forbidden in Rust-0; use `core_m0::verified_index(&x, i)` or `.get(i)` (Wall 2 C-17)";
+        self.push("E-W2-INDEX", detail);
+        self.push("E-W2-INDEXING-FORBIDDEN", detail);
         visit::visit_expr_index(self, i);
     }
 
@@ -881,34 +915,47 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
         if let Expr::Path(ep) = i.func.as_ref() {
             if is_certified_verified_index_path(&ep.path) {
                 if i.args.len() < 2 || i.args.len() > 3 {
-                    self.push(
-                        "E-W2-INDEX",
-                        format!(
-                            "`{CERTIFIED_INDEX_PRIMITIVE}` requires 2 or 3 arguments (`(&buf, idx)` or `(&buf, idx, proof_witness)`), got {} (Wall 2 C-17)",
-                            i.args.len()
-                        ),
+                    let detail = format!(
+                        "`{CERTIFIED_INDEX_PRIMITIVE}` requires 2 or 3 arguments (`(&buf, idx)` or `(&buf, idx, proof_witness)`), got {} (Wall 2 C-17)",
+                        i.args.len()
                     );
+                    self.push("E-W2-INDEX", detail.clone());
+                    self.push("E-W2-INDEXING-FORBIDDEN", detail);
                 } else {
                     self.verified_index_calls = self.verified_index_calls.saturating_add(1);
                 }
             } else if let Some(last) = ep.path.segments.last() {
                 if last.ident == "verified_index" {
-                    self.push(
-                        "E-W2-INDEX",
-                        format!(
-                            "unqualified or non-`core_m0` call to `verified_index` is forbidden; only `{CERTIFIED_INDEX_PRIMITIVE}` is certified in Wall 2 (C-17)"
-                        ),
+                    let detail = format!(
+                        "unqualified or non-`core_m0` call to `verified_index` is forbidden; only `{CERTIFIED_INDEX_PRIMITIVE}` is certified in Wall 2 (C-17)"
                     );
+                    self.push("E-W2-INDEX", detail.clone());
+                    self.push("E-W2-INDEXING-FORBIDDEN", detail);
                 } else if last.ident == "get_unchecked" || last.ident == "get_unchecked_mut" {
-                    self.push(
-                        "E-W2-INDEX",
-                        format!(
-                            "unchecked indexing call `{}` is forbidden in Rust-0; use `{CERTIFIED_INDEX_PRIMITIVE}` (Wall 2 C-17)",
-                            last.ident
-                        ),
+                    let detail = format!(
+                        "unchecked indexing call `{}` is forbidden in Rust-0; use `{CERTIFIED_INDEX_PRIMITIVE}` (Wall 2 C-17)",
+                        last.ident
                     );
+                    self.push("E-W2-INDEX", detail.clone());
+                    self.push("E-W2-INDEXING-FORBIDDEN", detail);
+                } else if last.ident == "panic_any"
+                    || last.ident == "begin_panic"
+                    || ep.path.segments.iter().any(|seg| seg.ident == "panicking")
+                {
+                    let detail = format!(
+                        "panicking function call `{}` is forbidden in Rust-0",
+                        last.ident
+                    );
+                    self.push("E-W2-PANIC", detail.clone());
+                    self.push("E-W2-PANIC-CALL", detail.clone());
+                    self.push("E-W2-PANIC-CALL-FORBIDDEN", detail);
                 }
             }
+        } else {
+            self.push(
+                "E-W2-INDIRECT-CALL",
+                "indirect function pointer or closure call expression is forbidden in Rust-0",
+            );
         }
         visit::visit_expr_call(self, i);
     }
@@ -969,13 +1016,13 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
             );
         }
         if FORBIDDEN_METHODS.iter().any(|&m| i.method == m) {
-            self.push(
-                "E-W2-PANIC-CALL",
-                format!(
-                    "potentially panicking method `.{}()` is forbidden in Rust-0",
-                    i.method
-                ),
+            let detail = format!(
+                "potentially panicking method `.{}()` is forbidden in Rust-0",
+                i.method
             );
+            self.push("E-W2-PANIC-CALL", detail.clone());
+            self.push("E-W2-PANIC-CALL-FORBIDDEN", detail.clone());
+            self.push("E-W2-PANIC", detail);
         }
         visit::visit_expr_method_call(self, i);
     }
@@ -1287,12 +1334,9 @@ fn dfs_stack_inner<'a>(
         return cached;
     }
     if !visiting.insert(node) {
-        push_violation(
-            violations,
-            node,
-            "E-W2-RECURSION",
-            format!("recursive call cycle detected involving `{node}` (unbounded stack)"),
-        );
+        let detail = format!("recursive call cycle detected involving `{node}` (unbounded stack)");
+        push_violation(violations, node, "E-W2-RECURSION", detail.clone());
+        push_violation(violations, node, "E-W2-CALL-CYCLE", detail);
         return max_stack_limit.saturating_add(1);
     }
 
@@ -1676,4 +1720,80 @@ mod wall2_ast_verifier_tests {
             assert_rejected_with(src, Rust0Config::strict_core_m0(), "E-W2-INDEX");
         }
     }
+    #[test]
+    fn rejects_all_canonical_wall2_ast_codes_and_accepts_valid_rust0() {
+        let canonical_cases: &[(&str, &str)] = &[
+            (
+                "pub async fn f() -> u64 { 1 }",
+                "E-W2-ASYNC-FORBIDDEN",
+            ),
+            (
+                "pub fn f() { let _fut = async { 1u64 }; }",
+                "E-W2-ASYNC-FORBIDDEN",
+            ),
+            (
+                "pub fn rec(n: u64) -> u64 { if n == 0 { 0 } else { rec(n - 1) } }",
+                "E-W2-CALL-CYCLE",
+            ),
+            (
+                "pub fn f(x: &dyn core::fmt::Debug) { let _ = x; }",
+                "E-W2-DYN-TRAIT-FORBIDDEN",
+            ),
+            (
+                "pub fn f(xs: &[u64], i: usize) -> u64 { xs[i] }",
+                "E-W2-INDEXING-FORBIDDEN",
+            ),
+            (
+                "pub fn f(cb: fn(u64) -> u64, x: u64) -> u64 { cb(x) }",
+                "E-W2-INDIRECT-CALL",
+            ),
+            (
+                "pub fn f(x: u64) -> u64 { (|v: u64| v.saturating_add(1))(x) }",
+                "E-W2-INDIRECT-CALL",
+            ),
+            (
+                "pub fn f<'a>(x: &'a u64) -> &'a u64 { x }",
+                "E-W2-LIFETIME-FORBIDDEN",
+            ),
+            (
+                "macro_rules! m { () => {}; } pub fn f() {}",
+                "E-W2-MACRO-FORBIDDEN",
+            ),
+            (
+                r#"pub fn f() { panic!("boom"); }"#,
+                "E-W2-PANIC",
+            ),
+            (
+                "pub fn f(x: Option<u64>) -> u64 { x.unwrap() }",
+                "E-W2-PANIC-CALL-FORBIDDEN",
+            ),
+            (
+                "pub fn f() { unsafe { let _x: u64 = 1; } }",
+                "E-W2-UNSAFE-FORBIDDEN",
+            ),
+        ];
+
+        for &(src, expected_code) in canonical_cases {
+            assert_rejected_with(src, Rust0Config::strict_core_m0(), expected_code);
+        }
+
+        let valid = r#"
+            pub struct Balance { pub units: u64 }
+            pub fn add_bounded(b: Balance, delta: u64) -> Balance {
+                let mut acc = b.units;
+                for _i in 0..4 {
+                    acc = acc.saturating_add(delta);
+                }
+                Balance { units: acc }
+            }
+        "#;
+        match verify_rust0_source(valid, Rust0Config::strict_core_m0()) {
+            Ok(report) => {
+                assert_eq!(report.function_count, 1);
+                assert!(report.max_call_chain_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
+            }
+            Err(errs) => panic!("valid Rust-0 must pass Wall 2, got: {errs:?}"),
+        }
+    }
 }
+

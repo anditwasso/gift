@@ -381,8 +381,45 @@ pub enum Literal {
     Int(String),
     Float(String),
     Duration(String),
+    Unit {
+        raw: String,
+        value: String,
+        unit: String,
+        scale: u8,
+    },
     Str(String),
     Bool(bool),
+}
+
+/// Parses a unit-suffixed integer or fixed-point decimal lexeme into `Literal::Unit`.
+pub fn parse_cst_unit_literal(raw: &str) -> Literal {
+    if let Ok(parsed) = crate::decimal_units_lowering::parse_unit_literal(raw) {
+        let value = raw
+            .strip_suffix(parsed.unit.as_str())
+            .unwrap_or(raw)
+            .to_string();
+        Literal::Unit {
+            raw: raw.to_string(),
+            value,
+            unit: parsed.unit,
+            scale: parsed.scale,
+        }
+    } else {
+        let split_idx = raw
+            .find(|c: char| !c.is_ascii_digit() && c != '_' && c != '.' && c != '-' && c != '+')
+            .unwrap_or(raw.len());
+        let (val, unit) = raw.split_at(split_idx);
+        let scale = val
+            .split_once('.')
+            .map(|(_, frac)| frac.bytes().filter(|b| b.is_ascii_digit()).count() as u8)
+            .unwrap_or(0);
+        Literal::Unit {
+            raw: raw.to_string(),
+            value: val.to_string(),
+            unit: unit.to_string(),
+            scale,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -830,6 +867,16 @@ impl<'a> Parser<'a> {
                 let mut fields = Vec::new();
                 let mut variants = Vec::new();
                 let close_span = self.parse_type_body_members(&mut fields, &mut variants)?;
+                let mut seen_fields: BTreeSet<String> = BTreeSet::new();
+                for (fname, _) in &fields {
+                    if !seen_fields.insert(fname.clone()) {
+                        self.error(
+                            "E-SYN-DUP-FIELD",
+                            format!("类型 `{name}` 中重复声明字段 `{fname}`"),
+                            kw.span.merge(close_span),
+                        );
+                    }
+                }
                 Some(CstTypeDecl {
                     name,
                     type_params,
@@ -844,11 +891,19 @@ impl<'a> Parser<'a> {
             TokenKind::LParen => {
                 self.bump();
                 let mut fields = Vec::new();
+                let mut seen_fields: BTreeSet<String> = BTreeSet::new();
                 while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
                     let before = self.pos;
-                    let Some((fname, _)) = self.expect_ident("字段") else {
+                    let Some((fname, fspan)) = self.expect_ident("字段") else {
                         break;
                     };
+                    if !seen_fields.insert(fname.clone()) {
+                        self.error(
+                            "E-SYN-DUP-FIELD",
+                            format!("类型 `{name}` 中重复声明字段 `{fname}`"),
+                            fspan,
+                        );
+                    }
                     if self.expect_token(TokenKind::Colon, "`:`").is_none() {
                         break;
                     }
@@ -1230,6 +1285,7 @@ impl<'a> Parser<'a> {
 
     fn parse_field_list(&mut self, closing: TokenKind) -> Vec<FieldDecl> {
         let mut fields = Vec::with_capacity(if self.peek_kind() == closing { 0 } else { 4 });
+        let mut seen_fields: BTreeSet<String> = BTreeSet::new();
         while self.peek_kind() != closing && self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
             if closing == TokenKind::RBrace {
@@ -1252,6 +1308,13 @@ impl<'a> Parser<'a> {
             let Some((name, start)) = self.expect_ident("字段") else {
                 break;
             };
+            if !seen_fields.insert(name.clone()) {
+                self.error(
+                    "E-SYN-DUP-FIELD",
+                    format!("重复声明字段 `{name}`"),
+                    start,
+                );
+            }
             if self.expect_token(TokenKind::Colon, "`:`").is_none() {
                 break;
             }
@@ -1618,6 +1681,14 @@ impl<'a> Parser<'a> {
                         elem: Box::new(first),
                         span: open.span.merge(close.span),
                     }
+                }
+            }
+            TokenKind::IntLit => {
+                let tok = self.bump();
+                CstType::Named {
+                    name: tok.lexeme.clone(),
+                    args: Vec::new(),
+                    span: tok.span,
                 }
             }
             TokenKind::LParen => {
@@ -2083,6 +2154,20 @@ impl<'a> Parser<'a> {
                 let tok = self.bump();
                 Some(Pattern::Literal(
                     Literal::Float(tok.lexeme.clone()),
+                    tok.span,
+                ))
+            }
+            TokenKind::DurationLit => {
+                let tok = self.bump();
+                Some(Pattern::Literal(
+                    Literal::Duration(tok.lexeme.clone()),
+                    tok.span,
+                ))
+            }
+            TokenKind::UnitLit => {
+                let tok = self.bump();
+                Some(Pattern::Literal(
+                    parse_cst_unit_literal(&tok.lexeme),
                     tok.span,
                 ))
             }
@@ -2575,6 +2660,11 @@ impl<'a> Parser<'a> {
         if !self.in_header_expr && self.peek_kind() == TokenKind::LBrace {
             let tok = self.peek();
             self.error(
+                "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
+                "Gift P-1 禁止尾随闭包 `{ ... }` 语法",
+                tok.span,
+            );
+            self.error(
                 "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
                 "Gift v2.4+ 禁止尾随闭包 `{ ... }` 语法",
                 tok.span,
@@ -2598,6 +2688,8 @@ impl<'a> Parser<'a> {
                 {
                     let unit_tok = self.bump();
                     span = span.merge(unit_tok.span);
+                    let combined = format!("{}{}", tok.lexeme, unit_tok.lexeme);
+                    return Some(Expr::Literal(parse_cst_unit_literal(&combined), span));
                 }
                 Some(Expr::Literal(Literal::Int(tok.lexeme.clone()), span))
             }
@@ -2609,6 +2701,13 @@ impl<'a> Parser<'a> {
                 let tok = self.bump();
                 Some(Expr::Literal(
                     Literal::Duration(tok.lexeme.clone()),
+                    tok.span,
+                ))
+            }
+            TokenKind::UnitLit => {
+                let tok = self.bump();
+                Some(Expr::Literal(
+                    parse_cst_unit_literal(&tok.lexeme),
                     tok.span,
                 ))
             }
@@ -2673,7 +2772,10 @@ impl<'a> Parser<'a> {
                     && self.peek().span.line == tok.span.line
                     && matches!(
                         self.peek_kind(),
-                        TokenKind::DurationLit | TokenKind::IntLit | TokenKind::Ident
+                        TokenKind::DurationLit
+                            | TokenKind::UnitLit
+                            | TokenKind::IntLit
+                            | TokenKind::Ident
                     )
                 {
                     let prev = self.in_header_expr;
@@ -2857,6 +2959,15 @@ impl<'a> Parser<'a> {
                 };
                 match first {
                     Expr::Ident { name, span } => {
+                        if args.iter().any(|arg| {
+                            matches!(arg, CallArg::Named { name: existing, .. } if existing == &name)
+                        }) {
+                            self.error(
+                                "E-SYN-DUP-FIELD",
+                                format!("重复的具名字段实参 `{name}`"),
+                                span,
+                            );
+                        }
                         let full = span.merge(val.span());
                         args.push(CallArg::Named {
                             name,
@@ -4534,6 +4645,99 @@ fn main() -> Int {
             impure_count, 2,
             "expected 2 E-EFF-CORE-M0-IMPURE diagnostics, got {:?}",
             cst.diagnostics
+        );
+    }
+}
+
+#[cfg(test)]
+mod gap01_cst_unit_and_diag_tests {
+    use super::{CstItem, Expr, Literal, Stmt, parse};
+    use crate::v27_unified_lexer::lex;
+
+    #[test]
+    fn parses_unit_suffixed_literals_into_cst() {
+        let src = "decide main() -> Decimal<USD, 2> {\n  bind a = 100USD\n  bind b = 10.50USD\n  bind c = 10.50d\n  bind d = 2000bps\n  a + b\n}";
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        let CstItem::Decide(dec) = &cst.items[0] else {
+            panic!("expected Decide item");
+        };
+        let Stmt::Bind(b1) = &dec.body.stmts[0] else {
+            panic!("expected bind");
+        };
+        assert!(matches!(
+            &b1.value,
+            Expr::Literal(Literal::Unit { unit, scale: 0, .. }, _) if unit == "USD"
+        ));
+        let Stmt::Bind(b2) = &dec.body.stmts[1] else {
+            panic!("expected bind");
+        };
+        assert!(matches!(
+            &b2.value,
+            Expr::Literal(Literal::Unit { unit, scale: 2, .. }, _) if unit == "USD"
+        ));
+        let Stmt::Bind(b3) = &dec.body.stmts[2] else {
+            panic!("expected bind");
+        };
+        assert!(matches!(
+            &b3.value,
+            Expr::Literal(Literal::Unit { unit, scale: 2, .. }, _) if unit == "d"
+        ));
+        let Stmt::Bind(b4) = &dec.body.stmts[3] else {
+            panic!("expected bind");
+        };
+        assert!(matches!(
+            &b4.value,
+            Expr::Literal(Literal::Unit { unit, scale: 0, .. }, _) if unit == "bps"
+        ));
+    }
+
+    #[test]
+    fn rejects_duplicate_fields_and_trailing_closures_with_canonical_codes() {
+        let dup_unit = lex("unit Vault(balance: Int, balance: Int)");
+        let cst_dup_unit = parse(&dup_unit.tokens);
+        assert!(
+            cst_dup_unit
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-DUP-FIELD"),
+            "expected E-SYN-DUP-FIELD on duplicate unit field, got {:?}",
+            cst_dup_unit.diagnostics
+        );
+
+        let dup_type = lex("type Account { id: Int, id: Int }");
+        let cst_dup_type = parse(&dup_type.tokens);
+        assert!(
+            cst_dup_type
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-DUP-FIELD"),
+            "expected E-SYN-DUP-FIELD on duplicate type field, got {:?}",
+            cst_dup_type.diagnostics
+        );
+
+        let dup_ctor = lex("decide f() -> Int { Vault(a: 1, a: 2) }");
+        let cst_dup_ctor = parse(&dup_ctor.tokens);
+        assert!(
+            cst_dup_ctor
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-DUP-FIELD"),
+            "expected E-SYN-DUP-FIELD on duplicate named arg, got {:?}",
+            cst_dup_ctor.diagnostics
+        );
+
+        let trailing = lex("decide f() -> () { run(1) { 2 } }");
+        let cst_trailing = parse(&trailing.tokens);
+        assert!(
+            cst_trailing
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-TRAILING-CLOSURE-FORBIDDEN"),
+            "expected E-SYN-TRAILING-CLOSURE-FORBIDDEN, got {:?}",
+            cst_trailing.diagnostics
         );
     }
 }

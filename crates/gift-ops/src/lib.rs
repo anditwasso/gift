@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 
 //! Pure Rust Day-2 operations and control-plane crate.
 //!

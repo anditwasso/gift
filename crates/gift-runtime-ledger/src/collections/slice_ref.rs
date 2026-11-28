@@ -276,7 +276,7 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
 
     /// Writes read-only data and returns a lifetime-free `SliceRef<T>` handle.
     pub fn alloc_slice(&mut self, data: &[T]) -> Result<SliceRef<T>, SliceError> {
-        let available = CAP - self.len;
+        let available = CAP.saturating_sub(self.len);
         if data.len() > available {
             return Err(SliceError::CapacityExceeded {
                 requested: data.len(),
@@ -284,8 +284,22 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
             });
         }
         let start = self.len;
-        let end = start + data.len();
-        self.buf[start..end].copy_from_slice(data);
+        let end = start
+            .checked_add(data.len())
+            .ok_or(SliceError::CapacityExceeded {
+                requested: data.len(),
+                available,
+            })?;
+        let dst = self
+            .buf
+            .get_mut(start..end)
+            .ok_or(SliceError::CapacityExceeded {
+                requested: data.len(),
+                available,
+            })?;
+        for (slot, &val) in dst.iter_mut().zip(data.iter()) {
+            *slot = val;
+        }
         self.len = end;
 
         let offset_u32 = u32::try_from(start).map_err(|_| SliceError::CapacityExceeded {
@@ -333,7 +347,11 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
                 limit: self.len,
             });
         }
-        Ok(&self.buf[start..end])
+        self.buf.get(start..end).ok_or(SliceError::OutOfBounds {
+            offset: start,
+            len,
+            limit: self.len,
+        })
     }
 }
 
@@ -392,8 +410,8 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
 
     /// Drops active slots and increments generation, immediately invalidating prior `SliceRef<T>` handles.
     pub fn reset(&mut self) {
-        for i in 0..self.len {
-            self.slots[i] = None;
+        for slot in self.slots.iter_mut().take(self.len) {
+            *slot = None;
         }
         self.len = 0;
         self.generation = self.generation.wrapping_add(1);
@@ -410,18 +428,20 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
         let start = self.len;
         let mut count = 0usize;
         for item in iter {
-            if self.len >= CAP {
+            let Some(slot) = self.slots.get_mut(self.len) else {
                 // Roll back partially written records to preserve atomicity.
-                for i in start..self.len {
-                    self.slots[i] = None;
+                if let Some(written) = self.slots.get_mut(start..self.len) {
+                    for s in written {
+                        *s = None;
+                    }
                 }
                 self.len = start;
                 return Err(SliceError::CapacityExceeded {
                     requested: count + 1,
-                    available: CAP - start,
+                    available: CAP.saturating_sub(start),
                 });
-            }
-            self.slots[self.len] = Some(item);
+            };
+            *slot = Some(item);
             self.len += 1;
             count += 1;
         }
@@ -486,18 +506,26 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
                 limit: end,
             });
         }
-        self.slots[abs_idx].as_ref().ok_or(SliceError::OutOfBounds {
-            offset: abs_idx,
-            len: 1,
-            limit: self.len,
-        })
+        self.slots
+            .get(abs_idx)
+            .and_then(Option::as_ref)
+            .ok_or(SliceError::OutOfBounds {
+                offset: abs_idx,
+                len: 1,
+                limit: self.len,
+            })
     }
 
     /// Zero-copy read-only window iterator (borrow lifetime stays local and never leaks into `SliceRef<T>`).
     pub fn iter(&self, handle: SliceRef<T>) -> Result<RecordSliceIter<'_, T>, SliceError> {
         let (start, end) = self.validate_bounds(handle)?;
+        let slice = self.slots.get(start..end).ok_or(SliceError::OutOfBounds {
+            offset: start,
+            len: end.saturating_sub(start),
+            limit: self.len,
+        })?;
         Ok(RecordSliceIter {
-            inner: self.slots[start..end].iter(),
+            inner: slice.iter(),
         })
     }
 }

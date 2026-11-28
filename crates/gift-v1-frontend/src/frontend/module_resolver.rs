@@ -39,6 +39,57 @@ pub const ERR_MOD_DUPLICATE_MODULE: &str = "E-MOD-DUPLICATE-MODULE";
 /// Error code for duplicate exported item names within the same module.
 pub const ERR_MOD_DUPLICATE_EXPORT: &str = "E-MOD-DUPLICATE-EXPORT";
 
+/// Error code for forbidden wildcard imports (`use foo::*` / `use foo.*`).
+pub const ERR_MOD_WILDCARD_IMPORT_FORBIDDEN: &str = "E-MOD-WILDCARD-IMPORT-FORBIDDEN";
+
+/// Derives a canonical dot-separated module name from a relative `.gift` file path
+/// following Gift's file-is-module rule (`src/ledger/account.gift` -> `ledger.account`).
+pub fn derive_module_name_from_path(rel_path: &str) -> String {
+    let normalized = rel_path.trim().replace('\\', "/");
+    let no_dot = normalized.trim_start_matches("./");
+    let stripped = no_dot.strip_prefix("src/").unwrap_or(no_dot);
+    let without_ext = stripped.strip_suffix(".gift").unwrap_or(stripped);
+    let segments: Vec<&str> = without_ext
+        .split('/')
+        .filter(|seg| !seg.is_empty() && *seg != ".")
+        .collect();
+    if segments.is_empty() {
+        "main".to_string()
+    } else {
+        segments.join(".")
+    }
+}
+
+/// Returns `true` iff `name` uses Gift's lexical module-private `_` prefix (`SPEC-M3`).
+pub fn is_private_ident(name: &str) -> bool {
+    name.starts_with('_')
+}
+
+/// Returns `true` iff `rel_path` is a companion white-box test or DST file
+/// (`*.test.gift` / `*.dst.gift`) excluded from production workspace builds.
+pub fn is_companion_test_file(rel_path: &str) -> bool {
+    let normalized = rel_path.trim().replace('\\', "/");
+    normalized.ends_with(".test.gift") || normalized.ends_with(".dst.gift")
+}
+
+/// Validates that an import statement or path does not contain a wildcard (`*`),
+/// rejecting `use foo::*`, `use foo.*`, or `*` with `E-MOD-WILDCARD-IMPORT-FORBIDDEN`.
+pub fn validate_no_wildcard_import(module_name: &str, import_path: &str) -> Result<(), String> {
+    let trimmed = import_path.trim().trim_end_matches(';').trim();
+    let has_wildcard = trimmed == "*"
+        || trimmed.ends_with("::*")
+        || trimmed.ends_with(".*")
+        || trimmed
+            .split(|c: char| c.is_whitespace() || c == '{' || c == '}' || c == ',')
+            .any(|tok| tok == "*" || tok.ends_with("::*") || tok.ends_with(".*"));
+    if has_wildcard {
+        return Err(format!(
+            "E-MOD-WILDCARD-IMPORT-FORBIDDEN: module '{module_name}' uses forbidden wildcard import '{trimmed}'"
+        ));
+    }
+    Ok(())
+}
+
 /// 4-tier export visibility lattice for Gift v1.0 modules:
 /// `Private < PubSuper < PubPkg < Public`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -150,6 +201,14 @@ pub fn resolve_workspace_modules(mods: &[ModuleUnit]) -> Result<Vec<String>, Str
             }
         }
         exports_by_mod.insert(unit.name.as_str(), item_map);
+    }
+
+    // 1.5. Reject wildcard imports (`use foo::*` / `use foo.*`) fail-closed.
+    for (&mod_name, &unit) in &modules {
+        for (target_mod, item_name) in &unit.imports {
+            validate_no_wildcard_import(mod_name, target_mod)?;
+            validate_no_wildcard_import(mod_name, item_name)?;
+        }
     }
 
     // 2. Build deterministic dependency adjacency structures.
@@ -553,5 +612,51 @@ mod tests {
             err.starts_with(ERR_MOD_UNKNOWN_ITEM),
             "unexpected error: {err}"
         );
+    }
+
+    #[test]
+    fn rejects_wildcard_imports_with_canonical_code() {
+        let wildcard_item = vec![
+            module("foo", "pkg", &[], vec![item("bar", Visibility::Public)]),
+            module("consumer", "pkg", &[("foo", "*")], vec![]),
+        ];
+        let err = resolve_workspace_modules(&wildcard_item)
+            .expect_err("wildcard item import must be rejected");
+        assert!(
+            err.contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"),
+            "unexpected error: {err}"
+        );
+
+        let err_colon = validate_no_wildcard_import("main", "use foo::*")
+            .expect_err("use foo::* must be rejected");
+        assert!(
+            err_colon.contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"),
+            "unexpected error: {err_colon}"
+        );
+
+        let err_dot = validate_no_wildcard_import("main", "use foo.*")
+            .expect_err("use foo.* must be rejected");
+        assert!(
+            err_dot.contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"),
+            "unexpected error: {err_dot}"
+        );
+
+        assert!(validate_no_wildcard_import("main", "use foo.bar").is_ok());
+    }
+
+    #[test]
+    fn derives_file_is_module_names_and_lexical_visibility() {
+        assert_eq!(derive_module_name_from_path("src/ledger.gift"), "ledger");
+        assert_eq!(
+            derive_module_name_from_path("src/ledger/account.gift"),
+            "ledger.account"
+        );
+        assert_eq!(derive_module_name_from_path("./src/main.gift"), "main");
+        assert!(is_private_ident("_SecretKey"));
+        assert!(is_private_ident("_helper"));
+        assert!(!is_private_ident("Vault"));
+        assert!(is_companion_test_file("src/vault.test.gift"));
+        assert!(is_companion_test_file("src/vault.dst.gift"));
+        assert!(!is_companion_test_file("src/vault.gift"));
     }
 }

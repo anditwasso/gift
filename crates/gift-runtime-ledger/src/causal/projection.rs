@@ -183,17 +183,17 @@ impl<T> GenArena<T> {
     /// if available (preserving its strictly incremented generation stamp), or
     /// appending a brand-new slot with generation `0`.
     pub fn alloc(&mut self, value: T) -> GenKey {
-        if let Some(idx) = self.free_slots.pop_first() {
-            let slot = &mut self.slots[idx];
-            debug_assert!(slot.val.is_none());
-            slot.val = Some(value);
-            GenKey {
-                idx,
-                r#gen: slot.r#gen,
+        while let Some(idx) = self.free_slots.pop_first() {
+            if let Some(slot) = self.slots.get_mut(idx) {
+                debug_assert!(slot.val.is_none());
+                slot.val = Some(value);
+                return GenKey {
+                    idx,
+                    r#gen: slot.r#gen,
+                };
             }
-        } else {
-            self.alloc_fresh(value)
         }
+        self.alloc_fresh(value)
     }
 
     /// Allocates a brand-new slot at the end of the arena with generation `0`.
@@ -590,7 +590,7 @@ impl CausalUiDag {
             let rank_u = match self.nodes.get(&u) {
                 Some(NodeKind::Input) => 0,
                 Some(NodeKind::Derived(_)) => {
-                    let deps = &node_deps[&u];
+                    let deps = node_deps.get(&u).ok_or(CausalDagError::UnknownNode(u))?;
                     deps.iter()
                         .filter_map(|d| ranks.get(d).copied())
                         .max()
@@ -632,7 +632,8 @@ impl CausalUiDag {
         let mut by_rank: BTreeMap<(usize, NodeId), ()> = BTreeMap::new();
         for (&id, kind) in &self.nodes {
             if matches!(kind, NodeKind::Derived(_)) {
-                by_rank.insert((ranks[&id], id), ());
+                let rank = *ranks.get(&id).ok_or(CausalDagError::UnknownNode(id))?;
+                by_rank.insert((rank, id), ());
             }
         }
         Ok(by_rank.into_keys().map(|(_, id)| id).collect())
@@ -695,7 +696,7 @@ impl CausalUiDag {
                     "duplicate node {id} in topological order"
                 )));
             }
-            let r = ranks[&id];
+            let r = *ranks.get(&id).ok_or(CausalDagError::UnknownNode(id))?;
             if let Some(pr) = prev_rank
                 && r < pr
             {

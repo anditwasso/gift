@@ -659,6 +659,14 @@ pub enum MigrationError {
     BreakingSchemaDiff(SchemaDiffReport),
     /// Bidirectional `SchemaLens` failed VWB lens laws (`GetPut`, `PutGet`, `PutPut`).
     LensLawFailure(LensLawReport),
+    /// Post-migration semantic digest or invariant projection drifted unexpectedly (`E-MIG-SEMANTIC-DRIFT`).
+    SemanticDrift {
+        code: String,
+        entity_id: String,
+        before_digest: String,
+        after_digest: String,
+        detail: String,
+    },
 }
 
 impl fmt::Display for MigrationError {
@@ -707,11 +715,135 @@ impl fmt::Display for MigrationError {
                 report.lens_name,
                 report.violations.len()
             ),
+            Self::SemanticDrift {
+                code,
+                entity_id,
+                before_digest,
+                after_digest,
+                detail,
+            } => write!(
+                f,
+                "[{code}] semantic drift on entity '{entity_id}': before={before_digest}, after={after_digest} ({detail})"
+            ),
         }
     }
 }
 
 impl std::error::Error for MigrationError {}
+
+/// Deterministic proof receipt emitted when a migration preserves post-migration
+/// canonical digest and invariant semantics without drift.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SemanticEquivalenceReceipt {
+    pub entity_id: String,
+    pub from_epoch: u64,
+    pub to_epoch: u64,
+    pub before_digest: String,
+    pub restored_digest: String,
+    pub after_digest: String,
+    pub invariant_before: Option<i128>,
+    pub invariant_after: Option<i128>,
+}
+
+/// Computes a deterministic, domain-separated BLAKE3 canonical digest over a `FieldMap`.
+pub fn field_map_semantic_digest(fields: &FieldMap) -> String {
+    let mut canonical = Vec::new();
+    canonical.extend_from_slice(&(fields.len() as u64).to_le_bytes());
+    for (key, val) in fields {
+        canonical.extend_from_slice(&(key.len() as u64).to_le_bytes());
+        canonical.extend_from_slice(key.as_bytes());
+        canonical.extend_from_slice(&val.to_le_bytes());
+    }
+    crate::gftrec01_replay::blake3_hex("gift.mig.semantic_digest.v1", &canonical)
+}
+
+/// Verifies that migrating `before` (`Epoch N`) to `after` (`Epoch N+1`) via `lens`
+/// preserves canonical state digest semantics on round-trip (`lens.put(before, after)`)
+/// and preserves an optional domain invariant projector `invariant_fn`.
+///
+/// Emits `MigrationError::SemanticDrift` with diagnostic code `"E-MIG-SEMANTIC-DRIFT"`
+/// if either the restored canonical digest or the projected invariant value diverges.
+pub fn verify_migration_semantic_equivalence(
+    before: &Record4D,
+    after: &Record4D,
+    lens: &SchemaLens,
+    invariant_fn: Option<fn(&FieldMap) -> i128>,
+) -> Result<SemanticEquivalenceReceipt, MigrationError> {
+    let before_digest = field_map_semantic_digest(&before.fields);
+    let after_digest = field_map_semantic_digest(&after.fields);
+    let restored_fields = lens.put(&before.fields, &after.fields);
+    let restored_digest = field_map_semantic_digest(&restored_fields);
+
+    if restored_digest != before_digest {
+        return Err(MigrationError::SemanticDrift {
+            code: "E-MIG-SEMANTIC-DRIFT".to_owned(),
+            entity_id: before.entity_id.clone(),
+            before_digest,
+            after_digest: restored_digest,
+            detail: format!(
+                "round-trip digest mismatch across epoch {} -> {} via lens '{}'",
+                before.epoch_id, after.epoch_id, lens.name
+            ),
+        });
+    }
+
+    let (invariant_before, invariant_after) = if let Some(project_invariant) = invariant_fn {
+        let inv_before = project_invariant(&before.fields);
+        let inv_after = project_invariant(&after.fields);
+        if inv_before != inv_after {
+            return Err(MigrationError::SemanticDrift {
+                code: "E-MIG-SEMANTIC-DRIFT".to_owned(),
+                entity_id: before.entity_id.clone(),
+                before_digest,
+                after_digest,
+                detail: format!(
+                    "post-migration invariant drifted across epoch {} -> {}: before={inv_before}, after={inv_after}",
+                    before.epoch_id, after.epoch_id
+                ),
+            });
+        }
+        (Some(inv_before), Some(inv_after))
+    } else {
+        (None, None)
+    };
+
+    Ok(SemanticEquivalenceReceipt {
+        entity_id: before.entity_id.clone(),
+        from_epoch: before.epoch_id,
+        to_epoch: after.epoch_id,
+        before_digest,
+        restored_digest,
+        after_digest,
+        invariant_before,
+        invariant_after,
+    })
+}
+
+/// Verifies that a replayed post-migration record matches the deterministic canonical
+/// digest of migrating `before` through `lens`, emitting `"E-MIG-SEMANTIC-DRIFT"` on
+/// any unexpected post-migration state divergence.
+pub fn verify_replay_migration_digest(
+    before: &Record4D,
+    replayed_after: &Record4D,
+    lens: &SchemaLens,
+) -> Result<String, MigrationError> {
+    let expected_fields = lens.get(&before.fields);
+    let expected_digest = field_map_semantic_digest(&expected_fields);
+    let actual_digest = field_map_semantic_digest(&replayed_after.fields);
+    if actual_digest != expected_digest {
+        return Err(MigrationError::SemanticDrift {
+            code: "E-MIG-SEMANTIC-DRIFT".to_owned(),
+            entity_id: before.entity_id.clone(),
+            before_digest: expected_digest,
+            after_digest: actual_digest,
+            detail: format!(
+                "replayed post-migration digest diverged for epoch {} -> {} via lens '{}'",
+                before.epoch_id, replayed_after.epoch_id, lens.name
+            ),
+        });
+    }
+    Ok(actual_digest)
+}
 
 /// Result of migrating a `Clean` 4D record from `Epoch N` to `Epoch N+1`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -833,13 +965,38 @@ impl RainbowEpochRouter {
 
     /// Migrates a single `Record4D` from `Epoch N` to `Epoch N+1` using `lens`.
     ///
-    /// **Hard Block**: Refuses to migrate any entity in `PinnedInFlight` or `UnknownPending`.
+    /// **Hard Block**: Refuses to migrate any entity in `PinnedInFlight` or `UnknownPending`,
+    /// and rejects migrations whose round-trip canonical digest drifts (`E-MIG-SEMANTIC-DRIFT`).
     pub fn migrate_record(
         &mut self,
         record: &Record4D,
         migration_system_time: i64,
         lens: &SchemaLens,
     ) -> Result<MigrationOutcome, MigrationError> {
+        self.migrate_record_checked(record, migration_system_time, lens, None)
+            .map(|(outcome, _)| outcome)
+    }
+
+    /// Migrates a single `Record4D` from `Epoch N` to `Epoch N+1` using `lens`,
+    /// enforcing both canonical round-trip digest preservation and `invariant_fn`
+    /// before committing to the bitemporal ledger.
+    pub fn migrate_record_with_invariant(
+        &mut self,
+        record: &Record4D,
+        migration_system_time: i64,
+        lens: &SchemaLens,
+        invariant_fn: fn(&FieldMap) -> i128,
+    ) -> Result<(MigrationOutcome, SemanticEquivalenceReceipt), MigrationError> {
+        self.migrate_record_checked(record, migration_system_time, lens, Some(invariant_fn))
+    }
+
+    fn migrate_record_checked(
+        &mut self,
+        record: &Record4D,
+        migration_system_time: i64,
+        lens: &SchemaLens,
+        invariant_fn: Option<fn(&FieldMap) -> i128>,
+    ) -> Result<(MigrationOutcome, SemanticEquivalenceReceipt), MigrationError> {
         match record.status {
             EntityMigrateState::PinnedInFlight => {
                 return Err(MigrationError::PinnedInFlightBlocked {
@@ -891,6 +1048,13 @@ impl RainbowEpochRouter {
             fields: lens.get(&record.fields),
         };
 
+        let receipt = verify_migration_semantic_equivalence(
+            record,
+            &active_epoch_n_plus_1,
+            lens,
+            invariant_fn,
+        )?;
+
         let entry = self.ledger.entry(record.entity_id.clone()).or_default();
         entry.push(closed_epoch_n.clone());
         if let Some(hist) = historical_epoch_n {
@@ -898,10 +1062,13 @@ impl RainbowEpochRouter {
         }
         entry.push(active_epoch_n_plus_1.clone());
 
-        Ok(MigrationOutcome {
-            closed_epoch_n,
-            active_epoch_n_plus_1,
-        })
+        Ok((
+            MigrationOutcome {
+                closed_epoch_n,
+                active_epoch_n_plus_1,
+            },
+            receipt,
+        ))
     }
 
     /// Runs the full pre-migration gate:
@@ -942,5 +1109,163 @@ impl RainbowEpochRouter {
         }
 
         Ok(BatchMigrationReport { migrated, blocked })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_clean_record(entity_id: &str, epoch_id: u64) -> Record4D {
+        let mut fields = FieldMap::new();
+        fields.insert("amount".to_owned(), 500);
+        fields.insert("fee".to_owned(), 25);
+        Record4D {
+            entity_id: entity_id.to_owned(),
+            epoch_id,
+            system_from: 10,
+            system_to: None,
+            valid_from: 10,
+            valid_to: None,
+            status: EntityMigrateState::Clean,
+            fields,
+        }
+    }
+
+    fn total_balance_invariant(fields: &FieldMap) -> i128 {
+        fields.values().copied().sum()
+    }
+
+    #[test]
+    fn test_clean_rename_migration_preserves_semantic_digest_and_invariant() {
+        let mut router = RainbowEpochRouter::new(1, 2, 50).expect("valid epoch order");
+        let rec = sample_clean_record("acct-clean", 1);
+        let lens = SchemaLens::rename_field("rename_amount", 1, 2, "amount", "amount_minor");
+
+        let (outcome, receipt) = router
+            .migrate_record_with_invariant(&rec, 100, &lens, total_balance_invariant)
+            .expect("clean bijective rename must preserve digest and invariant");
+
+        assert_eq!(receipt.entity_id, "acct-clean");
+        assert_eq!(receipt.from_epoch, 1);
+        assert_eq!(receipt.to_epoch, 2);
+        assert_eq!(receipt.before_digest, receipt.restored_digest);
+        assert_eq!(receipt.invariant_before, Some(525));
+        assert_eq!(receipt.invariant_after, Some(525));
+        assert_eq!(
+            outcome.active_epoch_n_plus_1.fields.get("amount_minor"),
+            Some(&500)
+        );
+        assert_eq!(router.history("acct-clean").len(), 3);
+
+        let replayed_digest =
+            verify_replay_migration_digest(&rec, &outcome.active_epoch_n_plus_1, &lens)
+                .expect("untampered replay must match post-migration digest");
+        assert_eq!(replayed_digest, receipt.after_digest);
+    }
+
+    #[test]
+    fn test_drifting_lens_emits_e_mig_semantic_drift_and_blocks_ledger_write() {
+        fn drifting_get(s: &FieldMap) -> FieldMap {
+            let mut out = s.clone();
+            if let Some(v) = out.get_mut("amount") {
+                *v += 1;
+            }
+            out
+        }
+        fn identity_put(_s: &FieldMap, v: &FieldMap) -> FieldMap {
+            v.clone()
+        }
+
+        let mut router = RainbowEpochRouter::new(1, 2, 50).expect("valid epoch order");
+        let rec = sample_clean_record("acct-drift", 1);
+        let drifting_lens =
+            SchemaLens::from_fns("drifting_lens", 1, 2, drifting_get, identity_put);
+
+        let err = router
+            .migrate_record(&rec, 100, &drifting_lens)
+            .expect_err("drifting lens must be rejected with E-MIG-SEMANTIC-DRIFT");
+
+        assert!(err.to_string().contains("E-MIG-SEMANTIC-DRIFT"));
+        match err {
+            MigrationError::SemanticDrift {
+                code,
+                entity_id,
+                before_digest,
+                after_digest,
+                ..
+            } => {
+                assert_eq!(code, "E-MIG-SEMANTIC-DRIFT");
+                assert_eq!(entity_id, "acct-drift");
+                assert_ne!(before_digest, after_digest);
+            }
+            other => panic!("expected SemanticDrift, got {other:?}"),
+        }
+        assert!(
+            router.history("acct-drift").is_empty(),
+            "drifting migration must not commit to the bitemporal ledger"
+        );
+    }
+
+    #[test]
+    fn test_invariant_drift_emits_e_mig_semantic_drift() {
+        let mut router = RainbowEpochRouter::new(1, 2, 50).expect("valid epoch order");
+        let rec = sample_clean_record("acct-inv-drift", 1);
+        // Bijective affine shift passes VWB round-trip, but violates total-balance conservation.
+        let shift_lens = SchemaLens::affine_shift("shift_amount", 1, 2, "amount", 10);
+
+        let err = router
+            .migrate_record_with_invariant(&rec, 100, &shift_lens, total_balance_invariant)
+            .expect_err("invariant drift must emit E-MIG-SEMANTIC-DRIFT");
+
+        assert!(err.to_string().contains("E-MIG-SEMANTIC-DRIFT"));
+        match err {
+            MigrationError::SemanticDrift {
+                code,
+                entity_id,
+                detail,
+                ..
+            } => {
+                assert_eq!(code, "E-MIG-SEMANTIC-DRIFT");
+                assert_eq!(entity_id, "acct-inv-drift");
+                assert!(detail.contains("before=525"));
+                assert!(detail.contains("after=535"));
+            }
+            other => panic!("expected SemanticDrift, got {other:?}"),
+        }
+        assert!(router.history("acct-inv-drift").is_empty());
+    }
+
+    #[test]
+    fn test_replay_tampered_post_migration_state_emits_e_mig_semantic_drift() {
+        let mut router = RainbowEpochRouter::new(1, 2, 50).expect("valid epoch order");
+        let rec = sample_clean_record("acct-replay", 1);
+        let lens = SchemaLens::rename_field("rename_amount", 1, 2, "amount", "amount_minor");
+
+        let outcome = router
+            .migrate_record(&rec, 100, &lens)
+            .expect("clean rename migration should succeed");
+
+        let mut tampered_replay = outcome.active_epoch_n_plus_1.clone();
+        tampered_replay.fields.insert("amount_minor".to_owned(), 999);
+
+        let err = verify_replay_migration_digest(&rec, &tampered_replay, &lens)
+            .expect_err("tampered replay state must emit E-MIG-SEMANTIC-DRIFT");
+
+        assert!(err.to_string().contains("E-MIG-SEMANTIC-DRIFT"));
+        match err {
+            MigrationError::SemanticDrift {
+                code,
+                entity_id,
+                before_digest,
+                after_digest,
+                ..
+            } => {
+                assert_eq!(code, "E-MIG-SEMANTIC-DRIFT");
+                assert_eq!(entity_id, "acct-replay");
+                assert_ne!(before_digest, after_digest);
+            }
+            other => panic!("expected SemanticDrift, got {other:?}"),
+        }
     }
 }

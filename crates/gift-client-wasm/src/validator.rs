@@ -14,6 +14,26 @@ pub enum ValidationErrorCode {
     ScaledBoundsViolation = 1006,
     CrossFieldOrderViolation = 1007,
     InvalidUtf8 = 1008,
+    SchemaDrift = 1009,
+}
+
+impl ValidationErrorCode {
+    /// Returns the canonical SPEC-M6 diagnostic code for schema-level validation errors.
+    #[inline]
+    pub const fn canonical_diagnostic_code(self) -> Option<&'static str> {
+        match self {
+            Self::SchemaDrift => Some("E-M6-SCHEMA-DRIFT"),
+            _ => None,
+        }
+    }
+}
+
+/// Structured `#![no_std]` diagnostic emitted when client and server schema fingerprints diverge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SchemaDriftDiagnostic {
+    pub code: &'static str,
+    pub expected_schema_fp: u64,
+    pub observed_schema_fp: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,8 +60,8 @@ impl<const MAX_ERRS: usize> ValidationReport<MAX_ERRS> {
     }
 
     pub fn push(&mut self, field_tag: u32, code: ValidationErrorCode) {
-        if self.len < MAX_ERRS {
-            self.errors[self.len] = Some(FieldError { field_tag, code });
+        if let Some(slot) = self.errors.get_mut(self.len) {
+            *slot = Some(FieldError { field_tag, code });
             self.len += 1;
         } else {
             self.overflowed = true;
@@ -70,7 +90,7 @@ impl<const MAX_ERRS: usize> ValidationReport<MAX_ERRS> {
 
     pub fn get(&self, idx: usize) -> Option<FieldError> {
         if idx < self.len {
-            self.errors[idx]
+            self.errors.get(idx).copied().flatten()
         } else {
             None
         }
@@ -147,13 +167,8 @@ pub fn validate_field<const MAX_ERRS: usize>(
                 report.push(field_tag, ValidationErrorCode::StrTooLong);
                 return;
             }
-            let mut i = 0;
-            while i < bytes.len() {
-                if !bytes[i].is_ascii_alphanumeric() {
-                    report.push(field_tag, ValidationErrorCode::InvalidAsciiAlnum);
-                    return;
-                }
-                i += 1;
+            if bytes.iter().any(|b| !b.is_ascii_alphanumeric()) {
+                report.push(field_tag, ValidationErrorCode::InvalidAsciiAlnum);
             }
         }
         _ => {
@@ -172,6 +187,106 @@ pub fn validate_le_invariant<const MAX_ERRS: usize>(
     if lhs > rhs {
         report.push(rhs_field_tag, ValidationErrorCode::CrossFieldOrderViolation);
     }
+}
+
+/// Parses an exact 16-character hexadecimal `X-Gift-Schema-FP` fingerprint without heap allocation.
+const fn parse_schema_fp_hex(hex: &str) -> Option<u64> {
+    let mut rest = hex.as_bytes();
+    if rest.len() != 16 {
+        return None;
+    }
+    let mut acc: u64 = 0;
+    while let [b, tail @ ..] = rest {
+        let nibble = match *b {
+            b'0'..=b'9' => (*b - b'0') as u64,
+            b'a'..=b'f' => (*b - b'a' + 10) as u64,
+            b'A'..=b'F' => (*b - b'A' + 10) as u64,
+            _ => return None,
+        };
+        acc = (acc << 4) | nibble;
+        rest = tail;
+    }
+    Some(acc)
+}
+
+/// Validates a 64-bit client/server schema fingerprint (`X-Gift-Schema-FP` / `CausalEpoch.schema_fp`),
+/// emitting `E-M6-SCHEMA-DRIFT` on mismatch.
+pub const fn validate_schema_fingerprint(
+    expected_schema_fp: u64,
+    observed_schema_fp: u64,
+) -> Result<(), SchemaDriftDiagnostic> {
+    if expected_schema_fp != observed_schema_fp {
+        return Err(SchemaDriftDiagnostic {
+            code: "E-M6-SCHEMA-DRIFT",
+            expected_schema_fp,
+            observed_schema_fp,
+        });
+    }
+    Ok(())
+}
+
+/// Validates a 32-byte client/server schema digest in constant time,
+/// emitting `E-M6-SCHEMA-DRIFT` on any byte mismatch.
+pub const fn validate_schema_hash_bytes(
+    expected_hash: &[u8; 32],
+    observed_hash: &[u8; 32],
+) -> Result<(), SchemaDriftDiagnostic> {
+    let mut diff = 0u8;
+    let mut exp_rest: &[u8] = expected_hash;
+    let mut obs_rest: &[u8] = observed_hash;
+    while let ([e, e_tail @ ..], [o, o_tail @ ..]) = (exp_rest, obs_rest) {
+        diff |= *e ^ *o;
+        exp_rest = e_tail;
+        obs_rest = o_tail;
+    }
+    if diff != 0 {
+        let [e0, e1, e2, e3, e4, e5, e6, e7, ..] = *expected_hash;
+        let [o0, o1, o2, o3, o4, o5, o6, o7, ..] = *observed_hash;
+        let expected_schema_fp = u64::from_be_bytes([e0, e1, e2, e3, e4, e5, e6, e7]);
+        let observed_schema_fp = u64::from_be_bytes([o0, o1, o2, o3, o4, o5, o6, o7]);
+        return Err(SchemaDriftDiagnostic {
+            code: "E-M6-SCHEMA-DRIFT",
+            expected_schema_fp,
+            observed_schema_fp,
+        });
+    }
+    Ok(())
+}
+
+/// Validates an `X-Gift-Schema-FP: <16-hex>` header value against the expected 64-bit fingerprint,
+/// emitting `E-M6-SCHEMA-DRIFT` if malformed or mismatched.
+pub const fn validate_schema_fp_header(
+    expected_schema_fp: u64,
+    header_hex: &str,
+) -> Result<(), SchemaDriftDiagnostic> {
+    match parse_schema_fp_hex(header_hex) {
+        Some(observed) if observed == expected_schema_fp => Ok(()),
+        Some(observed) => Err(SchemaDriftDiagnostic {
+            code: "E-M6-SCHEMA-DRIFT",
+            expected_schema_fp,
+            observed_schema_fp: observed,
+        }),
+        None => Err(SchemaDriftDiagnostic {
+            code: "E-M6-SCHEMA-DRIFT",
+            expected_schema_fp,
+            observed_schema_fp: 0,
+        }),
+    }
+}
+
+/// Records a schema fingerprint mismatch into a fixed-capacity `ValidationReport`
+/// and returns `Err("E-M6-SCHEMA-DRIFT")` on drift.
+pub fn validate_schema_fp_into_report<const MAX_ERRS: usize>(
+    field_tag: u32,
+    expected_schema_fp: u64,
+    observed_schema_fp: u64,
+    report: &mut ValidationReport<MAX_ERRS>,
+) -> Result<(), &'static str> {
+    if expected_schema_fp != observed_schema_fp {
+        report.push(field_tag, ValidationErrorCode::SchemaDrift);
+        return Err("E-M6-SCHEMA-DRIFT");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -239,6 +354,55 @@ mod tests {
                 field_tag: 3,
                 code: ValidationErrorCode::CrossFieldOrderViolation
             })
+        );
+    }
+
+    #[test]
+    fn schema_drift_checks_emit_canonical_diagnostic_code() {
+        let expected_fp = 0x0123_4567_89ab_cdef;
+        assert_eq!(validate_schema_fingerprint(expected_fp, expected_fp), Ok(()));
+        assert_eq!(
+            validate_schema_fingerprint(expected_fp, 0xfedc_ba98_7654_3210),
+            Err(SchemaDriftDiagnostic {
+                code: "E-M6-SCHEMA-DRIFT",
+                expected_schema_fp: expected_fp,
+                observed_schema_fp: 0xfedc_ba98_7654_3210,
+            })
+        );
+
+        assert_eq!(
+            validate_schema_fp_header(expected_fp, "0123456789abcdef"),
+            Ok(())
+        );
+        let bad_header = validate_schema_fp_header(expected_fp, "0123456789abcde0").unwrap_err();
+        assert_eq!(bad_header.code, "E-M6-SCHEMA-DRIFT");
+        assert_eq!(bad_header.observed_schema_fp, 0x0123_4567_89ab_cde0);
+
+        let malformed = validate_schema_fp_header(expected_fp, "not-a-hex-fp").unwrap_err();
+        assert_eq!(malformed.code, "E-M6-SCHEMA-DRIFT");
+
+        let expected_hash = [0x11u8; 32];
+        let mut drifted_hash = [0x11u8; 32];
+        drifted_hash[31] = 0x12;
+        assert_eq!(validate_schema_hash_bytes(&expected_hash, &expected_hash), Ok(()));
+        let hash_err = validate_schema_hash_bytes(&expected_hash, &drifted_hash).unwrap_err();
+        assert_eq!(hash_err.code, "E-M6-SCHEMA-DRIFT");
+
+        let mut report = ValidationReport::<4>::new();
+        assert_eq!(
+            validate_schema_fp_into_report(99, expected_fp, 0xdead_beef, &mut report),
+            Err("E-M6-SCHEMA-DRIFT")
+        );
+        assert_eq!(
+            report.get(0),
+            Some(FieldError {
+                field_tag: 99,
+                code: ValidationErrorCode::SchemaDrift,
+            })
+        );
+        assert_eq!(
+            ValidationErrorCode::SchemaDrift.canonical_diagnostic_code(),
+            Some("E-M6-SCHEMA-DRIFT")
         );
     }
 }

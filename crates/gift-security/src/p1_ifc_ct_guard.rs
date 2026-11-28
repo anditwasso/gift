@@ -730,12 +730,14 @@ impl IfcCtAnalyzer {
                     return;
                 }
                 if arms.len() == 1 {
-                    let mut merged = self.env.clone();
-                    for s in &arms[0] {
-                        self.analyze_stmt(s, branch_pc);
+                    if let Some(only_arm) = arms.first() {
+                        let mut merged = self.env.clone();
+                        for s in only_arm {
+                            self.analyze_stmt(s, branch_pc);
+                        }
+                        merge_outer_env(&mut merged, &self.env);
+                        self.env = merged;
                     }
-                    merge_outer_env(&mut merged, &self.env);
-                    self.env = merged;
                 } else {
                     let mut saved_env = Some(self.env.clone());
                     let mut merged = self.env.clone();

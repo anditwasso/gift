@@ -2104,13 +2104,13 @@ fn write_escaped_lock_str(out: &mut String, s: &str) {
 }
 
 fn parse_quoted_str(raw: &str, line: usize) -> Result<String, PkgError> {
-    if raw.len() < 2 || !raw.starts_with('"') || !raw.ends_with('"') {
-        return Err(PkgError::LockfileParseError {
+    let inner = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .ok_or_else(|| PkgError::LockfileParseError {
             line,
             reason: format!("expected quoted string, got `{raw}`"),
-        });
-    }
-    let inner = &raw[1..raw.len() - 1];
+        })?;
     let mut out = String::with_capacity(inner.len());
     let mut chars = inner.chars();
     while let Some(c) = chars.next() {
@@ -2139,13 +2139,14 @@ fn parse_quoted_str(raw: &str, line: usize) -> Result<String, PkgError> {
 }
 
 fn parse_deps_array(raw: &str, line: usize) -> Result<BTreeMap<String, String>, PkgError> {
-    if !raw.starts_with('[') || !raw.ends_with(']') {
-        return Err(PkgError::LockfileParseError {
+    let inner = raw
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .ok_or_else(|| PkgError::LockfileParseError {
             line,
             reason: format!("expected array `[...]`, got `{raw}`"),
-        });
-    }
-    let inner = raw[1..raw.len() - 1].trim();
+        })?
+        .trim();
     let mut deps = BTreeMap::new();
     if inner.is_empty() {
         return Ok(deps);
@@ -2501,7 +2502,8 @@ impl ZeroRceBuildSandbox {
                 let lower_name = file_name.to_ascii_lowercase();
                 if lower_name
                     .rfind('.')
-                    .is_some_and(|dot_idx| self.banned_extensions.contains(&lower_name[dot_idx..]))
+                    .and_then(|dot_idx| lower_name.get(dot_idx..))
+                    .is_some_and(|ext| self.banned_extensions.contains(ext))
                 {
                     push_violation(
                         &mut violations,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 // @spec(SPEC-M4)
 
 //! `gift-numerics`: Pure `std` deterministic numerics aligned 1:1 with
@@ -55,16 +56,6 @@ impl std::error::Error for NumericError {}
 // 1. Exact Fixed-Point Decimal<const SCALE: u8>
 // ============================================================================
 
-const POW10_TABLE: [u128; 39] = {
-    let mut table = [1u128; 39];
-    let mut i = 1usize;
-    while i <= MAX_SCALE as usize {
-        table[i] = table[i - 1] * 10;
-        i += 1;
-    }
-    table
-};
-
 /// Computes `10^scale` as `u128`, rejecting scales greater than [`MAX_SCALE`].
 #[inline]
 pub const fn pow10_u128(scale: u8) -> Result<u128, NumericError> {
@@ -74,7 +65,10 @@ pub const fn pow10_u128(scale: u8) -> Result<u128, NumericError> {
             max_scale: MAX_SCALE,
         });
     }
-    Ok(POW10_TABLE[scale as usize])
+    match 10u128.checked_pow(scale as u32) {
+        Some(v) => Ok(v),
+        None => Err(NumericError::Overflow),
+    }
 }
 
 #[inline]
@@ -319,16 +313,19 @@ impl<const SCALE: u8> fmt::Display for Decimal<SCALE> {
         let mut pos = buf.len();
         let mut n = abs;
         if n == 0 {
-            pos -= 1;
-            buf[pos] = b'0';
+            pos = pos.checked_sub(1).ok_or(fmt::Error)?;
+            let slot = buf.get_mut(pos).ok_or(fmt::Error)?;
+            *slot = b'0';
         } else {
             while n > 0 {
-                pos -= 1;
-                buf[pos] = b'0' + (n % 10) as u8;
+                pos = pos.checked_sub(1).ok_or(fmt::Error)?;
+                let slot = buf.get_mut(pos).ok_or(fmt::Error)?;
+                *slot = b'0' + (n % 10) as u8;
                 n /= 10;
             }
         }
-        let Ok(digits) = std::str::from_utf8(&buf[pos..]) else {
+        let digit_bytes = buf.get(pos..).ok_or(fmt::Error)?;
+        let Ok(digits) = std::str::from_utf8(digit_bytes) else {
             return Err(fmt::Error);
         };
         if neg {
@@ -336,18 +333,21 @@ impl<const SCALE: u8> fmt::Display for Decimal<SCALE> {
         }
         if digits.len() <= scale_usize {
             f.write_str("0.")?;
-            let mut remaining = scale_usize - digits.len();
+            let mut remaining = scale_usize.saturating_sub(digits.len());
             while remaining > 0 {
                 let chunk = remaining.min(ZEROS.len());
-                f.write_str(&ZEROS[..chunk])?;
-                remaining -= chunk;
+                let zeros_slice = ZEROS.get(..chunk).ok_or(fmt::Error)?;
+                f.write_str(zeros_slice)?;
+                remaining = remaining.saturating_sub(chunk);
             }
             f.write_str(digits)
         } else {
-            let split = digits.len() - scale_usize;
-            f.write_str(&digits[..split])?;
+            let split = digits.len().saturating_sub(scale_usize);
+            let int_part = digits.get(..split).ok_or(fmt::Error)?;
+            let frac_part = digits.get(split..).ok_or(fmt::Error)?;
+            f.write_str(int_part)?;
             f.write_str(".")?;
-            f.write_str(&digits[split..])
+            f.write_str(frac_part)
         }
     }
 }

@@ -1,6 +1,6 @@
 # 信任边界与安全审计复核手册（`<10` 分钟计时指南）
 
-> **适用基线**：提交 `f066e76a`（Gift `v0.1.0`）  
+> **适用基线**：Gift `v0.1.0`（`26/26` SSOT 机械化门禁）  
 > **目标读者**：独立安全审计师、形式化方法评审员、供应链安全工程师  
 > **复核模式**：全部命令均为只读静态核验与离线校验脚本，可在不触发全量编译与网络访问的前提下完成核心信任边界复核。权威架构边界与实时指标另见 [`ARCHITECTURE.md`](ARCHITECTURE.md)、[`BOUNDARY_MANIFEST.json`](BOUNDARY_MANIFEST.json) 与 [`docs/MASTER_STATUS_TABLE.md`](docs/MASTER_STATUS_TABLE.md)。
 
@@ -19,15 +19,16 @@ Gift 采用双墙隔离架构，将复杂且易错的编译/求解前端与极�
 
 ---
 
-## Step 1（0–2 min）：全仓 `unsafe` 边界与 `wasm32` 例外复核
+## Step 1（0–2 min）：全仓 `unsafe`、核心确定性零 Panic 门禁与 `wasm32` 例外复核
 
 ### 审计目标
 
-核实活跃工作区全部 11 个 crate 的 `unsafe_code` 策略：
+核实活跃工作区全部 11 个 crate 的 `unsafe_code` 与无 panic/无越界静态 lint 策略：
 - **10 / 11 个 crate** 在入口（`src/lib.rs` 及存在的 `src/main.rs`）无条件声明 `#![forbid(unsafe_code)]`：`gift-cli`、`gift-codec`、`gift-kernel-checker`、`gift-numerics`、`gift-ops`、`gift-runtime-ledger`、`gift-security`、`gift-v1-frontend`、`gift-verifier`、`gift-vm`。
 - **唯一条件例外（1 / 11）**：`crates/gift-client-wasm/`。
   - [`crates/gift-client-wasm/src/lib.rs`](crates/gift-client-wasm/src/lib.rs) 在所有非 `wasm32` 目标上强制 `#![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]`，在 `wasm32` 目标上默认 `#![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]`。
   - 仅 [`crates/gift-client-wasm/src/wasm_abi.rs`](crates/gift-client-wasm/src/wasm_abi.rs) 在单线程 `wasm32`（`all(target_arch = "wasm32", not(target_feature = "atomics"))`）的线性内存 `extern "C"` ABI 边界上使用窄范围条目级 `#[allow(unsafe_code)]`，且每个线性 I/O 缓冲区（`IO_BUF_LEN = 2048`）均由原子状态机 `LinearChannelGate`（`Empty -> Writing -> Ready -> Consuming -> Consumed`）保护。在所有非 `wasm32` 目标及启用 `atomics` 的 `wasm32` 构建中，该路径被完全编译剔除，由零 `unsafe` 的 `SafeAbiSession` 替代。
+- **7 个核心确定性 Crate 非测试零 Panic / 零切片越界门禁**：`gift-numerics`、`gift-codec`、`gift-security`、`gift-kernel-checker`、`gift-vm`、`gift-runtime-ledger`、`gift-verifier` 均在非测试构建中强制 `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]`，配合根 [`Cargo.toml`](Cargo.toml) 的 `[workspace.lints.clippy]` 基线（`undocumented_unsafe_blocks`、`todo`、`unimplemented`、`dbg_macro`、`mem_forget` 全量 `deny`），由 [`scripts/check_ssot.py`](scripts/check_ssot.py) Check 25 持续审计。
 
 ### 只读复核命令
 
@@ -36,11 +37,19 @@ Gift 采用双墙隔离架构，将复杂且易错的编译/求解前端与极�
 grep -rnE "forbid\(unsafe_code\)|deny\(unsafe_code\)" \
   crates/*/src/lib.rs crates/*/src/main.rs
 
-# 2. 核验全仓所有 #[allow(unsafe_code)] 出现位置（必须仅限于 gift-client-wasm/src/wasm_abi.rs；
+# 2. 核验 7 个核心确定性 crate 的非测试零 unwrap/expect/panic/indexing_slicing 策略与根 workspace.lints
+grep -rnE "clippy::(unwrap_used|expect_used|panic|indexing_slicing)" \
+  crates/gift-numerics/src/lib.rs crates/gift-codec/src/lib.rs \
+  crates/gift-security/src/lib.rs crates/gift-kernel-checker/src/lib.rs \
+  crates/gift-vm/src/lib.rs crates/gift-runtime-ledger/src/lib.rs \
+  crates/gift-verifier/src/lib.rs
+grep -n -A 15 "\[workspace\.lints\.clippy\]" Cargo.toml
+
+# 3. 核验全仓所有 #[allow(unsafe_code)] 出现位置（必须仅限于 gift-client-wasm/src/wasm_abi.rs；
 #    p1_rust0_workspace_emitter.rs 中的字符串字面量仅为代码生成拒绝列表）
 grep -rn "allow(unsafe_code)" crates/ --include="*.rs"
 
-# 3. 核验 wasm_abi.rs 的目标架构门控注释与条件编译守卫
+# 4. 核验 wasm_abi.rs 的目标架构门控注释与条件编译守卫
 sed -n '1,25p' crates/gift-client-wasm/src/wasm_abi.rs
 grep -n 'target_arch = "wasm32"' crates/gift-client-wasm/src/lib.rs crates/gift-client-wasm/src/wasm_abi.rs
 ```
@@ -48,7 +57,8 @@ grep -n 'target_arch = "wasm32"' crates/gift-client-wasm/src/lib.rs crates/gift-
 ### 通过判据
 
 1. 10 个非 Wasm crate 的 `src/lib.rs`（以及 `gift-cli`、`gift-verifier` 的 `src/main.rs`）顶部均存在无条件 `#![forbid(unsafe_code)]`。
-2. 全仓真实属性 `#[allow(unsafe_code)]` 仅出现在 `crates/gift-client-wasm/src/wasm_abi.rs` 且受 `wasm32` 单线程目标守卫约束，Wall 2 验证器与其他 10 个 crate 保持零 `unsafe`。
+2. 全部 7 个核心确定性 crate 非测试构建均强制 `clippy::unwrap_used`、`clippy::expect_used`、`clippy::panic` 与 `clippy::indexing_slicing` 拒绝，根 `Cargo.toml` 存在 `[workspace.lints.clippy]` 拒绝基线。
+3. 全仓真实属性 `#[allow(unsafe_code)]` 仅出现在 `crates/gift-client-wasm/src/wasm_abi.rs` 且受 `wasm32` 单线程目标守卫约束，Wall 2 验证器与其他 10 个 crate 保持零 `unsafe`。
 
 ---
 
@@ -137,11 +147,11 @@ python3 scripts/check_lean_rust_parity.py
 
 ---
 
-## Step 4（8–10 min）：供应链 SLSA L4 溯源与 PQC 密码敏捷性复核
+## Step 4（8–10 min）：供应链 SLSA L4 溯源、PQC 密码敏捷性与 `26/26` SSOT 门禁复核
 
 ### 审计目标
 
-核实供应链完整性、构建隔离门禁、SLSA L4 溯源原语与后量子密码（PQC）敏捷信封的实现与诚实边界：
+核实供应链完整性、构建隔离门禁、SLSA L4 溯源原语、后量子密码（PQC）敏捷信封及全仓 `26/26` SSOT 机械化棘轮的实现与诚实边界：
 1. **域分离 SHA-256 Merkle 与 SLSA L4 溯源原语（[`crates/gift-security/src/merkle_slsa.rs`](crates/gift-security/src/merkle_slsa.rs)）**：
    - 叶节点域分离 `SHA256(0x00 || data)`（`LEAF_DOMAIN_TAG = 0x00`），内部节点域分离 `SHA256(0x01 || left || right)`（`NODE_DOMAIN_TAG = 0x01`），与 Lean 4 模块 `Gift44_MerkleTreeBlake3AndSlsaBinding.lean` 对齐。
    - 提供确定性包含证明校验（`MerkleProof`、`verify_inclusion_proof`）、`SlsaProvenance` 三树绑定（`source_tree`、`recipe_tree`、`artifact_tree`）及基于 `BTreeMap` 的内容寻址存储 `ContentAddressedStore`（`GFCAS2`）。
@@ -150,12 +160,14 @@ python3 scripts/check_lean_rust_parity.py
    - Zone C Zero-RCE 构建隔离策略（`ZoneCBuildPolicy`、`audit_zero_rce_build_policy`），拦截未经 SHA-256 钉扎的 `build.rs` 与越权过程宏。
    - in-toto Statement v1 / SLSA Provenance v1.0（`SlsaProvenanceV1`）、DSSE v1.0 信封（`DsseEnvelope`）与 CycloneDX 1.5 SBOM（`CycloneDxSbom`）的确定性构造。
    - 密码敏捷二进制信封 `CryptoAgileEnvelope`（魔数 `GFTAGL01`），以不可变 `u16` `AlgId` 标识支持混合 PQC 与对称算法切换（`MlKem768X25519`、`MlDsa65Ed25519`、`Aes256GcmHkdfSha384`、`Blake3Keyed`）。
-3. **依赖与来源硬门禁（[`deny.toml`](deny.toml)）**：`cargo-deny` v2 配置禁止已撤回版本（`yanked = "deny"`）、禁止通配符依赖（`wildcards = "deny"`）、禁止未知注册表与任意 Git 依赖（`unknown-registry = "deny"`、`unknown-git = "deny"`、`allow-git = []`），并限制许可证白名单。
+3. **依赖来源硬门禁与 `26/26` SSOT 棘轮（[`deny.toml`](deny.toml)、[`scripts/check_ssot.py`](scripts/check_ssot.py)）**：
+   - `cargo-deny` v2 配置禁止已撤回版本（`yanked = "deny"`）、禁止通配符依赖（`wildcards = "deny"`）、禁止未知注册表与任意 Git 依赖（`unknown-registry = "deny"`、`unknown-git = "deny"`、`allow-git = []`），并限制许可证白名单。
+   - `scripts/check_ssot.py` 执行全量 **26/26** 项机械化静态门禁，其中 Check 25 强制 7 个核心确定性 Crate 非测试零 panic/越界 lint、根 `deny.toml` 与 `[workspace.lints.clippy]` 基线，Check 26 强制 [`docs/spec/ref/diagnostics.json`](docs/spec/ref/diagnostics.json) 保持 `216 implemented / 0 pending / 4 deprecated` 零待实现覆盖率。
 
 ### 诚实边界披露
 
 > **已实现确定性验证原语与静态门禁，未托管外部硬件 HSM/Sigstore 线上签发。**  
-> 本仓库在代码层实现了域分离 Merkle 证明、SLSA L4 / DSSE / CycloneDX 规范化结构与校验原语、PQC `AlgId` 敏捷信封格式以及 `deny.toml` 静态门禁；但**不托管**外部硬件安全模块（HSM/KMS）、在线 Sigstore/Cosign 密钥签发服务或 Rekor 透明日志托管节点。生产发布场景下的私钥托管与在线签发必须由部署方自身的安全发布基础设施接入完成。
+> 本仓库在代码层实现了域分离 Merkle 证明、SLSA L4 / DSSE / CycloneDX 规范化结构与校验原语、PQC `AlgId` 敏捷信封格式以及 `deny.toml` 静态门禁；但**不托管**外部硬件安全模块（HSM/KMS）、在线 Sigstore/Cosign 密钥签发服务或 Rekor 透明日志托管节点（归属 [`ROADMAP.md`](ROADMAP.md) To-Be 演进项）。生产发布场景下的私钥托管与在线签发必须由部署方自身的安全发布基础设施接入完成。
 
 ### 只读复核命令
 
@@ -171,6 +183,9 @@ grep -nE "^pub (enum|struct|fn) .*(DepEffect|ZoneCBuild|Slsa|Dsse|CycloneDx|AlgI
 
 # 3. 核验 deny.toml 的依赖来源、通配符、撤回版本与许可证门禁
 cat deny.toml
+
+# 4. 运行 26/26 SSOT 机械化门禁（含 Check 25 核心零 panic/lint 门禁与 Check 26 诊断零 pending 门禁）
+python3 scripts/check_ssot.py
 ```
 
 ### 通过判据
@@ -178,6 +193,7 @@ cat deny.toml
 1. `merkle_slsa.rs` 顶部声明 `#![forbid(unsafe_code)]`，明确分离 `0x00` 叶节点与 `0x01` 内部节点哈希域，使用 `BTreeMap` 保证确定性序列化。
 2. `p1_supply_chain_pqc.rs` 完整定义依赖效应预算校验、Zero-RCE 构建策略、`SlsaProvenanceV1`/`DsseEnvelope`/`CycloneDxSbom` 与 `AlgId`/`CryptoAgileEnvelope`。
 3. `deny.toml` 强制 `yanked = "deny"`、`wildcards = "deny"`、`unknown-registry = "deny"`、`unknown-git = "deny"` 与 `allow-git = []`。
+4. `python3 scripts/check_ssot.py` 输出 `26/26` 全部 `[PASS]` 并以退出码 `0` 结束。
 
 ---
 
@@ -185,7 +201,7 @@ cat deny.toml
 
 | 步骤 | 时间窗 | 复核对象 | 关键判据 | 实态说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Step 1** | 0–2 min | 全仓 `unsafe` 与 `wasm32` 例外 | 10/11 crate 无条件 `#![forbid(unsafe_code)]`；`wasm_abi.rs` 仅限单线程 `wasm32` | 唯一例外已显式隔离并由 `LinearChannelGate` 保护 |
+| **Step 1** | 0–2 min | 全仓 `unsafe`、7 核心 Crate 零 panic 与 `wasm32` 例外 | 10/11 crate 无条件 `#![forbid(unsafe_code)]`；7 核心 crate 非测试 `deny(unwrap_used/expect_used/panic/indexing_slicing)`；`[workspace.lints.clippy]`；`wasm_abi.rs` 仅限单线程 `wasm32` | 唯一 `unsafe` 例外已显式隔离并由 `LinearChannelGate` 保护 |
 | **Step 2** | 2–5 min | `crates/gift-verifier/`（Wall 2） | 严格 `{syn, sha2}`、22 操作码（`0x00` fail-closed、`0xFF` `--strict` 硬拒）、`<= thread_stack_bytes / 4`、`Wall2VerifiedReceipt` | 零 `blake3`、零 `serde`、零 `unsafe`、零任意 LOC 上限 |
 | **Step 3** | 5–8 min | `proofs/lean4/`（Lean 4.36.0） | `v4.36.0`、零外部网络依赖、公理白名单 `[propext, Classical.choice, Quot.sound]`、68 模块 / 1,925 定理 / 0 `sorry` | `verify_lean_zero_sorry.sh` 与 `check_lean_rust_parity.py` 可离线复核 |
-| **Step 4** | 8–10 min | 供应链 SLSA L4 与 PQC 敏捷性 | `merkle_slsa.rs`、`p1_supply_chain_pqc.rs`、`deny.toml` | 已实现确定性验证原语与静态门禁，未托管外部硬件 HSM/Sigstore 线上签发 |
+| **Step 4** | 8–10 min | 供应链 SLSA L4、PQC 敏捷性与 `26/26` SSOT 门禁 | `merkle_slsa.rs`、`p1_supply_chain_pqc.rs`、`deny.toml`、`scripts/check_ssot.py`（Check 25–26） | 已实现确定性验证原语、静态门禁与 `216/0/4` 诊断覆盖；未托管外部硬件 HSM/Sigstore 线上签发（To-Be） |

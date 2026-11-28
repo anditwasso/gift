@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
-#![deny(clippy::indexing_slicing)]
-#![deny(clippy::unwrap_used)]
-#![deny(clippy::expect_used)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 
 //! Standalone CLI entry point for the Gift Wall 2 verifier (`gift-verifier`).
 //!
@@ -12,11 +10,12 @@
 //! and source or binary digests.
 
 use gift_verifier::rust0_ast_verifier::{Rust0Config, TargetStackPolicy};
-use gift_verifier::{Wall2Error, verify_wall2_bundle_with_receipt};
+use gift_verifier::{
+    Wall2Error, read_bounded_wall2_file, read_bounded_wall2_utf8,
+    verify_wall2_bundle_with_receipt,
+};
 use std::env;
-use std::fs::File;
-use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const MAX_INPUT_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -43,17 +42,10 @@ fn main() -> ExitCode {
         }
     };
 
-    let rust0_bytes = match read_bounded_bytes(&args.rust0_path, "rust0") {
-        Ok(b) => b,
-        Err(code) => return code,
-    };
-    let rust0_src = match String::from_utf8(rust0_bytes) {
+    let rust0_src = match read_bounded_wall2_utf8(&args.rust0_path, "rust0", MAX_INPUT_FILE_BYTES) {
         Ok(s) => s,
-        Err(e) => {
-            eprintln!(
-                "E-W2-IO: rust0 file `{}` is not valid UTF-8: {e}",
-                args.rust0_path.display()
-            );
+        Err(err) => {
+            eprintln!("[{}] {}", err.code, err.detail);
             return ExitCode::from(12);
         }
     };
@@ -96,52 +88,28 @@ fn main() -> ExitCode {
             for v in &violations {
                 eprintln!("[{}] ({}) {}", v.code, v.context, v.detail);
             }
-            eprintln!("WALL2 REJECT: {} Rust-0 AST violation(s)", violations.len());
+            eprintln!(
+                "[{}] WALL2 REJECT: {} Rust-0 AST violation(s)",
+                "E-W2-GATE-DENIED",
+                violations.len()
+            );
             ExitCode::from(10)
         }
         Err(Wall2Error::Cert(err)) => {
-            eprintln!("[E-W2-CERT] GFC1 v2 verification failed: {err:?}");
+            eprintln!(
+                "[{}] [E-W2-CERT] GFC1 v2 verification failed: {err:?}",
+                "E-W2-GATE-DENIED"
+            );
             ExitCode::from(11)
         }
     }
 }
 
-fn read_bounded_bytes(path: &PathBuf, label: &str) -> Result<Vec<u8>, ExitCode> {
-    let file = match File::open(path) {
-        Ok(f) => f,
-        Err(e) => {
-            eprintln!(
-                "E-W2-IO: failed to open {label} file `{}`: {e}",
-                path.display()
-            );
-            return Err(ExitCode::from(12));
-        }
-    };
-    let mut limited = file.take(MAX_INPUT_FILE_BYTES);
-    let mut buf = Vec::new();
-    if let Err(e) = limited.read_to_end(&mut buf) {
-        eprintln!(
-            "E-W2-IO: failed to read {label} file `{}`: {e}",
-            path.display()
-        );
-        return Err(ExitCode::from(12));
-    }
-    let mut probe = [0u8; 1];
-    match limited.into_inner().read(&mut probe) {
-        Ok(0) => Ok(buf),
-        Ok(_) => {
-            eprintln!(
-                "E-W2-IO: {label} file `{}` exceeds {} byte limit",
-                path.display(),
-                MAX_INPUT_FILE_BYTES
-            );
-            Err(ExitCode::from(12))
-        }
-        Err(e) => {
-            eprintln!(
-                "E-W2-IO: failed to verify EOF on {label} file `{}`: {e}",
-                path.display()
-            );
+fn read_bounded_bytes(path: &Path, label: &str) -> Result<Vec<u8>, ExitCode> {
+    match read_bounded_wall2_file(path, label, MAX_INPUT_FILE_BYTES) {
+        Ok(bytes) => Ok(bytes),
+        Err(err) => {
+            eprintln!("[{}] {}", err.code, err.detail);
             Err(ExitCode::from(12))
         }
     }
@@ -151,7 +119,7 @@ fn read_opt_bytes(path: &Option<PathBuf>, label: &str) -> Result<Option<Vec<u8>>
     let Some(p) = path else {
         return Ok(None);
     };
-    read_bounded_bytes(p, label).map(Some)
+    read_bounded_bytes(p.as_path(), label).map(Some)
 }
 
 fn parse_args() -> Result<CliArgs, String> {

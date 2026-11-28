@@ -669,8 +669,10 @@ impl FixedDecimal {
             let zeros = "0".repeat(scale_usize - digits.len());
             format!("{sign}0.{zeros}{digits}")
         } else {
-            let split = digits.len() - scale_usize;
-            format!("{sign}{}.{}", &digits[..split], &digits[split..])
+            let split = digits.len().saturating_sub(scale_usize);
+            let int_part = digits.get(..split).unwrap_or("");
+            let frac_part = digits.get(split..).unwrap_or("");
+            format!("{sign}{int_part}.{frac_part}")
         }
     }
 }
@@ -739,8 +741,12 @@ impl CryptoDigest {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut out = String::with_capacity(64);
         for b in self.bytes {
-            out.push(HEX[(b >> 4) as usize] as char);
-            out.push(HEX[(b & 0x0f) as usize] as char);
+            if let Some(&hi) = HEX.get(usize::from(b >> 4)) {
+                out.push(char::from(hi));
+            }
+            if let Some(&lo) = HEX.get(usize::from(b & 0x0f)) {
+                out.push(char::from(lo));
+            }
         }
         out
     }
@@ -1354,33 +1360,30 @@ fn sha256_bytes(input: &[u8]) -> [u8; 32] {
 
     for chunk in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for (i, word) in w.iter_mut().take(16).enumerate() {
-            let base = i * 4;
-            *word = u32::from_be_bytes([
-                chunk[base],
-                chunk[base + 1],
-                chunk[base + 2],
-                chunk[base + 3],
-            ]);
+        for (word, &bytes) in w.iter_mut().zip(chunk.as_chunks::<4>().0) {
+            *word = u32::from_be_bytes(bytes);
         }
         for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
+            let w15 = w.get(i - 15).copied().unwrap_or(0);
+            let w2 = w.get(i - 2).copied().unwrap_or(0);
+            let w16 = w.get(i - 16).copied().unwrap_or(0);
+            let w7 = w.get(i - 7).copied().unwrap_or(0);
+            let s0 = w15.rotate_right(7) ^ w15.rotate_right(18) ^ (w15 >> 3);
+            let s1 = w2.rotate_right(17) ^ w2.rotate_right(19) ^ (w2 >> 10);
+            if let Some(slot) = w.get_mut(i) {
+                *slot = w16.wrapping_add(s0).wrapping_add(w7).wrapping_add(s1);
+            }
         }
 
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
-        for i in 0..64 {
+        for (&k_i, &w_i) in K.iter().zip(w.iter()) {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
             let temp1 = h
                 .wrapping_add(s1)
                 .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
+                .wrapping_add(k_i)
+                .wrapping_add(w_i);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = s0.wrapping_add(maj);
@@ -1395,24 +1398,14 @@ fn sha256_bytes(input: &[u8]) -> [u8; 32] {
             a = temp1.wrapping_add(temp2);
         }
 
-        state[0] = state[0].wrapping_add(a);
-        state[1] = state[1].wrapping_add(b);
-        state[2] = state[2].wrapping_add(c);
-        state[3] = state[3].wrapping_add(d);
-        state[4] = state[4].wrapping_add(e);
-        state[5] = state[5].wrapping_add(f);
-        state[6] = state[6].wrapping_add(g);
-        state[7] = state[7].wrapping_add(h);
+        for (s, delta) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *s = s.wrapping_add(delta);
+        }
     }
 
     let mut out = [0u8; 32];
-    for (idx, word) in state.iter().enumerate() {
-        let bytes = word.to_be_bytes();
-        let base = idx * 4;
-        out[base] = bytes[0];
-        out[base + 1] = bytes[1];
-        out[base + 2] = bytes[2];
-        out[base + 3] = bytes[3];
+    for (slot, word) in out.chunks_exact_mut(4).zip(state.iter()) {
+        slot.copy_from_slice(&word.to_be_bytes());
     }
     out
 }
@@ -1675,15 +1668,15 @@ impl SimHostAdapter {
 
 #[inline]
 fn is_blocked_ipv4(ip: std::net::Ipv4Addr) -> bool {
-    let octets = ip.octets();
+    let [o0, o1, ..] = ip.octets();
     ip.is_loopback()
         || ip.is_private()
         || ip.is_link_local()
         || ip.is_unspecified()
         || ip.is_broadcast()
         || ip.is_multicast()
-        || octets[0] == 0
-        || (octets[0] == 100 && (octets[1] & 0b1100_0000) == 64)
+        || o0 == 0
+        || (o0 == 100 && (o1 & 0b1100_0000) == 64)
 }
 
 #[inline]
@@ -1691,21 +1684,20 @@ fn is_blocked_ipv6(ip: std::net::Ipv6Addr) -> bool {
     if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
         return true;
     }
-    let segs = ip.segments();
-    let seg0 = segs[0];
+    let [seg0, seg1, seg2, seg3, seg4, seg5, ..] = ip.segments();
     // Unique local (fc00::/7), link-local (fe80::/10), deprecated site-local (fec0::/10)
     if (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80 || (seg0 & 0xffc0) == 0xfec0 {
         return true;
     }
     // NAT64 well-known prefix (64:ff9b::/96) and local-use prefix (64:ff9b:1::/48)
-    if segs[0] == 0x0064
-        && segs[1] == 0xff9b
-        && ((segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0) || segs[2] == 0x0001)
+    if seg0 == 0x0064
+        && seg1 == 0xff9b
+        && ((seg2 == 0 && seg3 == 0 && seg4 == 0 && seg5 == 0) || seg2 == 0x0001)
     {
         return true;
     }
     // 6to4 (2002::/16) and Teredo (2001::/32)
-    if segs[0] == 0x2002 || (segs[0] == 0x2001 && segs[1] == 0x0000) {
+    if seg0 == 0x2002 || (seg0 == 0x2001 && seg1 == 0x0000) {
         return true;
     }
     if let Some(v4) = ip.to_ipv4_mapped() {
@@ -1753,8 +1745,11 @@ fn eq_or_subdomain_ignore_ascii_case(host: &str, domain: &str) -> bool {
         host.eq_ignore_ascii_case(domain)
     } else if host.len() > domain.len() {
         let split = host.len() - domain.len();
-        host.as_bytes()[split - 1] == b'.'
-            && host.as_bytes()[split..].eq_ignore_ascii_case(domain.as_bytes())
+        host.as_bytes().get(split - 1).copied() == Some(b'.')
+            && host
+                .as_bytes()
+                .get(split..)
+                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(domain.as_bytes()))
     } else {
         false
     }
@@ -1768,10 +1763,16 @@ fn is_ssrf_blocked_url(url: &str) -> bool {
         return true;
     }
     let bytes = url.as_bytes();
-    let after_scheme = if bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"https://") {
-        &url[8..]
-    } else if bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"http://") {
-        &url[7..]
+    let after_scheme = if bytes
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"https://"))
+    {
+        url.get(8..).unwrap_or("")
+    } else if bytes
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"http://"))
+    {
+        url.get(7..).unwrap_or("")
     } else {
         return true;
     };
@@ -1787,8 +1788,12 @@ fn is_ssrf_blocked_url(url: &str) -> bool {
         let Some(close_idx) = authority.find(']') else {
             return true;
         };
-        let ipv6_str = &authority[1..close_idx];
-        let rest = &authority[close_idx + 1..];
+        let Some(ipv6_str) = authority.get(1..close_idx) else {
+            return true;
+        };
+        let Some(rest) = authority.get(close_idx + 1..) else {
+            return true;
+        };
         if !rest.is_empty() {
             match rest.strip_prefix(':') {
                 Some(port_str) if !port_str.is_empty() && port_str.parse::<u16>().is_ok() => {}
@@ -2470,16 +2475,18 @@ impl CryptoHostPort for SimHostAdapter {
                 let mut block_key = [0u8; 64];
                 if key.len() > 64 {
                     let hashed = sha256_bytes(key);
-                    block_key[..32].copy_from_slice(&hashed);
-                } else {
-                    block_key[..key.len()].copy_from_slice(key);
+                    if let Some(dst) = block_key.get_mut(..32) {
+                        dst.copy_from_slice(&hashed);
+                    }
+                } else if let Some(dst) = block_key.get_mut(..key.len()) {
+                    dst.copy_from_slice(key);
                 }
 
                 let mut ipad = [0x36u8; 64];
                 let mut opad = [0x5cu8; 64];
-                for i in 0..64 {
-                    ipad[i] ^= block_key[i];
-                    opad[i] ^= block_key[i];
+                for ((ip, op), &bk) in ipad.iter_mut().zip(opad.iter_mut()).zip(block_key.iter()) {
+                    *ip ^= bk;
+                    *op ^= bk;
                 }
 
                 let mut inner_buf = Vec::with_capacity(64 + data.len());
@@ -2488,8 +2495,12 @@ impl CryptoHostPort for SimHostAdapter {
                 let inner_digest = sha256_bytes(&inner_buf);
 
                 let mut outer_buf = [0u8; 96];
-                outer_buf[..64].copy_from_slice(&opad);
-                outer_buf[64..].copy_from_slice(&inner_digest);
+                if let Some(dst) = outer_buf.get_mut(..64) {
+                    dst.copy_from_slice(&opad);
+                }
+                if let Some(dst) = outer_buf.get_mut(64..) {
+                    dst.copy_from_slice(&inner_digest);
+                }
                 sha256_bytes(&outer_buf)
             }
         };
@@ -3206,15 +3217,19 @@ pub mod sota_production_adapters {
                     let mut block_key = [0u8; 64];
                     if key.len() > 64 {
                         let hashed: [u8; 32] = Sha256::digest(key).into();
-                        block_key[..32].copy_from_slice(&hashed);
-                    } else {
-                        block_key[..key.len()].copy_from_slice(key);
+                        if let Some(dst) = block_key.get_mut(..32) {
+                            dst.copy_from_slice(&hashed);
+                        }
+                    } else if let Some(dst) = block_key.get_mut(..key.len()) {
+                        dst.copy_from_slice(key);
                     }
                     let mut ipad = [0x36u8; 64];
                     let mut opad = [0x5cu8; 64];
-                    for i in 0..64 {
-                        ipad[i] ^= block_key[i];
-                        opad[i] ^= block_key[i];
+                    for ((ip, op), &bk) in
+                        ipad.iter_mut().zip(opad.iter_mut()).zip(block_key.iter())
+                    {
+                        *ip ^= bk;
+                        *op ^= bk;
                     }
                     let mut inner = Sha256::new();
                     inner.update(ipad);
@@ -3526,8 +3541,9 @@ pub mod sota_production_adapters {
 
         #[inline]
         fn starts_with_ignore_ascii_case(s: &str, prefix: &str) -> bool {
-            s.len() >= prefix.len()
-                && s.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+            s.as_bytes()
+                .get(..prefix.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
         }
 
         #[inline]

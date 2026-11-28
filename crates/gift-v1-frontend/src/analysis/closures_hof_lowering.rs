@@ -778,6 +778,113 @@ pub fn lower_hof_pipeline_to_rust(source_expr: &str, ops: &[HofOp]) -> Result<St
     Ok(chain)
 }
 
+/// Validates that no lexically scoped `with_lease` handle escapes via a closure.
+///
+/// Rejects any escaping closure that captures a variable in `scoped_leases`, as well as any
+/// closure that captures a scoped lease by value (`CaptureMode::ByValue`), emitting
+/// `"E-EFF-LEASE-ESCAPE"`.
+pub fn validate_no_lease_escape(
+    spec: &ClosureSpec,
+    scoped_leases: &BTreeSet<String>,
+    closure_escapes_scope: bool,
+) -> Result<(), String> {
+    if scoped_leases.is_empty() {
+        return Ok(());
+    }
+
+    let param_names: Vec<String> = spec.params.iter().map(|(name, _)| name.clone()).collect();
+    let analyzed = analyze_captures(&param_names, &spec.body_expr, scoped_leases);
+
+    for lease in scoped_leases {
+        let mode = match (spec.captured_vars.get(lease), analyzed.get(lease)) {
+            (Some(CaptureMode::ByValue), _) | (_, Some(CaptureMode::ByValue)) => {
+                Some(CaptureMode::ByValue)
+            }
+            (Some(CaptureMode::ByRef), _) | (_, Some(CaptureMode::ByRef)) => {
+                Some(CaptureMode::ByRef)
+            }
+            (None, None) => None,
+        };
+
+        match mode {
+            Some(CaptureMode::ByValue) => {
+                return Err(format!(
+                    "{}: scoped lease `{lease}` cannot be moved by value into closure",
+                    "E-EFF-LEASE-ESCAPE"
+                ));
+            }
+            Some(CaptureMode::ByRef) if closure_escapes_scope => {
+                return Err(format!(
+                    "{}: scoped lease `{lease}` cannot escape lexical `with_lease` region via escaping closure",
+                    "E-EFF-LEASE-ESCAPE"
+                ));
+            }
+            _ => {}
+        }
+    }
+
+    Ok(())
+}
+
+/// Deterministic effect row representation for closure and HOF signature unification.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EffectRow {
+    /// Closed set of concrete effect names (e.g. `"Audit"`, `"Clock"`, `"Db"`).
+    pub effects: BTreeSet<String>,
+    /// Optional row-polymorphism tail variable (e.g. `Some("e")`); `None` denotes a closed row.
+    pub row_var: Option<String>,
+}
+
+/// Unifies a callee/closure effect row against the caller's permitted effect row.
+///
+/// Every concrete effect required by `callee_required` must be permitted by `caller_allowed`
+/// (or absorbed by an open `caller_allowed.row_var`). Open row tail variables must match or
+/// unify with an open caller row; otherwise emits `"E-EFF-ROW-MISMATCH"`.
+pub fn unify_effect_rows(
+    caller_allowed: &EffectRow,
+    callee_required: &EffectRow,
+) -> Result<EffectRow, String> {
+    let missing: Vec<&str> = callee_required
+        .effects
+        .iter()
+        .filter(|eff| !caller_allowed.effects.contains(*eff))
+        .map(String::as_str)
+        .collect();
+
+    if !missing.is_empty() && caller_allowed.row_var.is_none() {
+        return Err(format!(
+            "{}: callee requires unhandled effects [{}] not permitted by closed caller effect row",
+            "E-EFF-ROW-MISMATCH",
+            missing.join(", ")
+        ));
+    }
+
+    if let Some(callee_var) = &callee_required.row_var {
+        match &caller_allowed.row_var {
+            None => {
+                return Err(format!(
+                    "{}: open callee effect row variable `{callee_var}` cannot unify with closed caller effect row",
+                    "E-EFF-ROW-MISMATCH"
+                ));
+            }
+            Some(caller_var) if caller_var != callee_var => {
+                return Err(format!(
+                    "{}: effect row tail mismatch between caller `{caller_var}` and callee `{callee_var}`",
+                    "E-EFF-ROW-MISMATCH"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+
+    let mut unified_effects = caller_allowed.effects.clone();
+    unified_effects.extend(callee_required.effects.iter().cloned());
+    Ok(EffectRow {
+        effects: unified_effects,
+        row_var: caller_allowed.row_var.clone(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1002,5 +1109,84 @@ mod tests {
 
         let bad = parse_gift_closure("x + 1", &outer).expect_err("missing pipes must fail");
         assert!(bad.starts_with(ERR_CLOSURE_SYNTAX));
+    }
+
+    #[test]
+    fn validate_no_lease_escape_rejects_escaping_and_moved_leases() {
+        let leases = scope(&["db_lease"]);
+
+        // Escaping closure borrowing a scoped lease -> E-EFF-LEASE-ESCAPE
+        let escaping_ref =
+            parse_gift_closure("|x: Int| db_lease.read(x)", &leases).expect("should parse");
+        let err_escape = validate_no_lease_escape(&escaping_ref, &leases, true)
+            .expect_err("escaping closure capturing lease must be rejected");
+        assert!(err_escape.starts_with("E-EFF-LEASE-ESCAPE"));
+
+        // Non-escaping closure moving a scoped lease by value -> E-EFF-LEASE-ESCAPE
+        let moved_lease =
+            parse_gift_closure("|x: Int| drop(db_lease); x", &leases).expect("should parse");
+        let err_move = validate_no_lease_escape(&moved_lease, &leases, false)
+            .expect_err("moving lease by value must be rejected");
+        assert!(err_move.starts_with("E-EFF-LEASE-ESCAPE"));
+
+        // Non-escaping lexical closure borrowing lease by ref -> Ok
+        validate_no_lease_escape(&escaping_ref, &leases, false)
+            .expect("non-escaping by-ref borrow of lease should pass");
+
+        // Escaping closure that does not capture any lease -> Ok
+        let clean_escaping = pure_closure("x", "Int", "x + 1");
+        validate_no_lease_escape(&clean_escaping, &leases, true)
+            .expect("escaping closure without lease capture should pass");
+    }
+
+    #[test]
+    fn unify_effect_rows_rejects_mismatches_and_accepts_valid_rows() {
+        let closed_audit = EffectRow {
+            effects: scope(&["Audit"]),
+            row_var: None,
+        };
+        let requires_db = EffectRow {
+            effects: scope(&["Audit", "Db"]),
+            row_var: None,
+        };
+        let err_missing = unify_effect_rows(&closed_audit, &requires_db)
+            .expect_err("unhandled Db effect in closed caller row must fail");
+        assert!(err_missing.starts_with("E-EFF-ROW-MISMATCH"));
+
+        let open_callee = EffectRow {
+            effects: scope(&["Audit"]),
+            row_var: Some("e".to_string()),
+        };
+        let err_open = unify_effect_rows(&closed_audit, &open_callee)
+            .expect_err("open callee row in closed caller row must fail");
+        assert!(err_open.starts_with("E-EFF-ROW-MISMATCH"));
+
+        let open_caller_other = EffectRow {
+            effects: scope(&["Audit"]),
+            row_var: Some("r".to_string()),
+        };
+        let err_tail = unify_effect_rows(&open_caller_other, &open_callee)
+            .expect_err("mismatched row tail variables must fail");
+        assert!(err_tail.starts_with("E-EFF-ROW-MISMATCH"));
+
+        // Clean subset unification (closed caller permits superset)
+        let closed_superset = EffectRow {
+            effects: scope(&["Audit", "Clock", "Db"]),
+            row_var: None,
+        };
+        let unified_closed = unify_effect_rows(&closed_superset, &requires_db)
+            .expect("subset effects must unify cleanly");
+        assert_eq!(unified_closed.effects, scope(&["Audit", "Clock", "Db"]));
+        assert_eq!(unified_closed.row_var, None);
+
+        // Clean polymorphic open caller absorbing concrete callee effect
+        let open_caller = EffectRow {
+            effects: scope(&["Audit"]),
+            row_var: Some("e".to_string()),
+        };
+        let unified_open = unify_effect_rows(&open_caller, &requires_db)
+            .expect("open caller row must absorb concrete callee effects");
+        assert_eq!(unified_open.effects, scope(&["Audit", "Db"]));
+        assert_eq!(unified_open.row_var.as_deref(), Some("e"));
     }
 }

@@ -40,13 +40,12 @@ pub trait DetKeyHash {
 }
 
 #[inline]
-const fn fnv1a_bytes(bytes: &[u8]) -> u64 {
+const fn fnv1a_bytes(mut bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut i = 0;
-    while i < bytes.len() {
-        hash ^= bytes[i] as u64;
+    while let Some((&b, rest)) = bytes.split_first() {
+        hash ^= b as u64;
         hash = hash.wrapping_mul(0x0100_0000_01b3);
-        i += 1;
+        bytes = rest;
     }
     splitmix64(hash)
 }
@@ -149,10 +148,14 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
 
     /// Sparsely clears only active slots in `0..self.len`.
     pub fn clear(&mut self) {
-        for i in 0..self.len {
-            self.keys[i] = None;
-            self.values[i] = None;
-            self.hashes[i] = 0;
+        for key in self.keys.iter_mut().take(self.len) {
+            *key = None;
+        }
+        for val in self.values.iter_mut().take(self.len) {
+            *val = None;
+        }
+        for h in self.hashes.iter_mut().take(self.len) {
+            *h = 0;
         }
         self.index_slots.fill(EMPTY_SLOT);
         self.len = 0;
@@ -172,8 +175,8 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
     pub fn iter_mut(&mut self) -> DetIndexMapIterMut<'_, K, V> {
         let len = self.len;
         DetIndexMapIterMut {
-            keys: self.keys[..len].iter(),
-            values: self.values[..len].iter_mut(),
+            keys: self.keys.get(..len).unwrap_or(&[]).iter(),
+            values: self.values.get_mut(..len).unwrap_or(&mut []).iter_mut(),
         }
     }
 }
@@ -187,12 +190,14 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         let start = (hash as usize) % N;
         for step in 0..N {
             let slot = (start + step) % N;
-            let entry = self.index_slots[slot];
+            let entry = *self.index_slots.get(slot)?;
             if entry == EMPTY_SLOT {
                 return None;
             }
             let idx = entry as usize;
-            if self.hashes[idx] == hash && self.keys[idx].as_ref() == Some(key) {
+            if self.hashes.get(idx).copied() == Some(hash)
+                && self.keys.get(idx).and_then(Option::as_ref) == Some(key)
+            {
                 return Some((slot, idx));
             }
         }
@@ -205,7 +210,7 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     pub fn get(&self, key: &K) -> Option<&V> {
         let hash = key.det_hash();
         let (_, idx) = self.probe_existing(key, hash)?;
-        self.values[idx].as_ref()
+        self.values.get(idx)?.as_ref()
     }
 
     /// Mutable lookup by key.
@@ -214,7 +219,7 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
         let hash = key.det_hash();
         let (_, idx) = self.probe_existing(key, hash)?;
-        self.values[idx].as_mut()
+        self.values.get_mut(idx)?.as_mut()
     }
 
     #[inline]
@@ -231,7 +236,8 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         }
         let hash = key.det_hash();
         if let Some((_, idx)) = self.probe_existing(&key, hash) {
-            return Ok(self.values[idx].replace(value));
+            let val_slot = self.values.get_mut(idx).ok_or(CapacityError { capacity: N })?;
+            return Ok(val_slot.replace(value));
         }
         if self.len >= N {
             return Err(CapacityError { capacity: N });
@@ -241,13 +247,22 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         let start = (hash as usize) % N;
         for step in 0..N {
             let slot = (start + step) % N;
-            if self.index_slots[slot] == EMPTY_SLOT {
-                self.keys[new_idx] = Some(key);
-                self.values[new_idx] = Some(value);
-                self.hashes[new_idx] = hash;
-                self.index_slots[slot] = new_idx as u32;
-                self.len += 1;
-                return Ok(None);
+            if let Some(index_slot) = self.index_slots.get_mut(slot)
+                && *index_slot == EMPTY_SLOT
+            {
+                if let (Some(k_slot), Some(v_slot), Some(h_slot)) = (
+                    self.keys.get_mut(new_idx),
+                    self.values.get_mut(new_idx),
+                    self.hashes.get_mut(new_idx),
+                ) {
+                    *k_slot = Some(key);
+                    *v_slot = Some(value);
+                    *h_slot = hash;
+                    *index_slot = new_idx as u32;
+                    self.len += 1;
+                    return Ok(None);
+                }
+                return Err(CapacityError { capacity: N });
             }
         }
         Err(CapacityError { capacity: N })
@@ -257,16 +272,31 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     pub fn shift_remove(&mut self, key: &K) -> Option<V> {
         let hash = key.det_hash();
         let (_, pos) = self.probe_existing(key, hash)?;
-        let removed_val = self.values[pos].take();
-        self.keys[pos] = None;
-
-        for i in pos..(self.len - 1) {
-            self.keys[i] = self.keys[i + 1].take();
-            self.values[i] = self.values[i + 1].take();
-            self.hashes[i] = self.hashes[i + 1];
+        let removed_val = self.values.get_mut(pos)?.take();
+        if let Some(k_slot) = self.keys.get_mut(pos) {
+            *k_slot = None;
         }
-        self.hashes[self.len - 1] = 0;
-        self.len -= 1;
+
+        let last = self.len.saturating_sub(1);
+        for i in pos..last {
+            let next_k = self.keys.get_mut(i + 1).and_then(Option::take);
+            if let Some(k_slot) = self.keys.get_mut(i) {
+                *k_slot = next_k;
+            }
+            let next_v = self.values.get_mut(i + 1).and_then(Option::take);
+            if let Some(v_slot) = self.values.get_mut(i) {
+                *v_slot = next_v;
+            }
+            if let Some(&next_h) = self.hashes.get(i + 1)
+                && let Some(h_slot) = self.hashes.get_mut(i)
+            {
+                *h_slot = next_h;
+            }
+        }
+        if let Some(h_slot) = self.hashes.get_mut(last) {
+            *h_slot = 0;
+        }
+        self.len = last;
         self.rebuild_index();
         removed_val
     }
@@ -275,43 +305,66 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     pub fn swap_remove(&mut self, key: &K) -> Option<V> {
         let hash = key.det_hash();
         let (slot, pos) = self.probe_existing(key, hash)?;
-        let removed_val = self.values[pos].take();
-        self.keys[pos] = None;
+        let removed_val = self.values.get_mut(pos)?.take();
+        if let Some(k_slot) = self.keys.get_mut(pos) {
+            *k_slot = None;
+        }
         self.remove_index_slot_backward_shift(slot);
 
-        let last = self.len - 1;
+        let last = self.len.saturating_sub(1);
         self.len = last;
         if pos < last {
-            self.keys[pos] = self.keys[last].take();
-            self.values[pos] = self.values[last].take();
-            let moved_hash = self.hashes[last];
-            self.hashes[pos] = moved_hash;
-            self.hashes[last] = 0;
+            let last_k = self.keys.get_mut(last).and_then(Option::take);
+            if let Some(k_slot) = self.keys.get_mut(pos) {
+                *k_slot = last_k;
+            }
+            let last_v = self.values.get_mut(last).and_then(Option::take);
+            if let Some(v_slot) = self.values.get_mut(pos) {
+                *v_slot = last_v;
+            }
+            let moved_hash = self.hashes.get(last).copied().unwrap_or(0);
+            if let Some(h_slot) = self.hashes.get_mut(pos) {
+                *h_slot = moved_hash;
+            }
+            if let Some(h_slot) = self.hashes.get_mut(last) {
+                *h_slot = 0;
+            }
             self.repoint_index_entry(moved_hash, last as u32, pos as u32);
-        } else {
-            self.hashes[pos] = 0;
+        } else if let Some(h_slot) = self.hashes.get_mut(pos) {
+            *h_slot = 0;
         }
         removed_val
     }
 
     /// Tombstone-free backward-shift deletion preserving probe chains (terminates in at most N steps).
     fn remove_index_slot_backward_shift(&mut self, mut hole: usize) {
-        self.index_slots[hole] = EMPTY_SLOT;
+        if let Some(hole_slot) = self.index_slots.get_mut(hole) {
+            *hole_slot = EMPTY_SLOT;
+        }
         if N <= 1 {
             return;
         }
         let mut curr = (hole + 1) % N;
-        loop {
-            let entry = self.index_slots[curr];
+        for _ in 0..N {
+            let Some(&entry) = self.index_slots.get(curr) else {
+                break;
+            };
             if entry == EMPTY_SLOT {
                 break;
             }
-            let ideal = (self.hashes[entry as usize] as usize) % N;
+            let Some(&entry_hash) = self.hashes.get(entry as usize) else {
+                break;
+            };
+            let ideal = (entry_hash as usize) % N;
             let dist_hole = (hole + N - ideal) % N;
             let dist_curr = (curr + N - ideal) % N;
             if dist_hole < dist_curr {
-                self.index_slots[hole] = entry;
-                self.index_slots[curr] = EMPTY_SLOT;
+                if let Some(hole_slot) = self.index_slots.get_mut(hole) {
+                    *hole_slot = entry;
+                }
+                if let Some(curr_slot) = self.index_slots.get_mut(curr) {
+                    *curr_slot = EMPTY_SLOT;
+                }
                 hole = curr;
             }
             curr = (curr + 1) % N;
@@ -319,14 +372,20 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
     fn repoint_index_entry(&mut self, hash: u64, old_entry: u32, new_entry: u32) {
+        if N == 0 {
+            return;
+        }
         let start = (hash as usize) % N;
         for step in 0..N {
             let slot = (start + step) % N;
-            if self.index_slots[slot] == old_entry {
-                self.index_slots[slot] = new_entry;
+            let Some(index_slot) = self.index_slots.get_mut(slot) else {
+                return;
+            };
+            if *index_slot == old_entry {
+                *index_slot = new_entry;
                 return;
             }
-            if self.index_slots[slot] == EMPTY_SLOT {
+            if *index_slot == EMPTY_SLOT {
                 return;
             }
         }
@@ -337,12 +396,14 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         if N == 0 {
             return;
         }
-        for idx in 0..self.len {
-            let start = (self.hashes[idx] as usize) % N;
+        for (idx, &hash) in self.hashes.iter().enumerate().take(self.len) {
+            let start = (hash as usize) % N;
             for step in 0..N {
                 let slot = (start + step) % N;
-                if self.index_slots[slot] == EMPTY_SLOT {
-                    self.index_slots[slot] = idx as u32;
+                if let Some(index_slot) = self.index_slots.get_mut(slot)
+                    && *index_slot == EMPTY_SLOT
+                {
+                    *index_slot = idx as u32;
                     break;
                 }
             }
@@ -361,21 +422,45 @@ impl<K: Clone, V: Clone, const N: usize> Clone for DetIndexMap<K, V, N> {
     fn clone_from(&mut self, source: &Self) {
         let old_len = self.len;
         let new_len = source.len;
-        for i in 0..new_len {
-            match (&mut self.keys[i], &source.keys[i]) {
+        for (dst_k, src_k) in self.keys.iter_mut().zip(source.keys.iter()).take(new_len) {
+            match (dst_k, src_k) {
                 (Some(dst), Some(src)) => dst.clone_from(src),
                 (dst, src) => *dst = src.clone(),
             }
-            match (&mut self.values[i], &source.values[i]) {
-                (Some(dst), Some(src)) => dst.clone_from(src),
-                (dst, src) => *dst = src.clone(),
-            }
-            self.hashes[i] = source.hashes[i];
         }
-        for i in new_len..old_len {
-            self.keys[i] = None;
-            self.values[i] = None;
-            self.hashes[i] = 0;
+        for (dst_v, src_v) in self
+            .values
+            .iter_mut()
+            .zip(source.values.iter())
+            .take(new_len)
+        {
+            match (dst_v, src_v) {
+                (Some(dst), Some(src)) => dst.clone_from(src),
+                (dst, src) => *dst = src.clone(),
+            }
+        }
+        for (dst_h, &src_h) in self
+            .hashes
+            .iter_mut()
+            .zip(source.hashes.iter())
+            .take(new_len)
+        {
+            *dst_h = src_h;
+        }
+        if old_len > new_len {
+            if let Some(tail) = self.keys.get_mut(new_len..old_len) {
+                for slot in tail {
+                    *slot = None;
+                }
+            }
+            if let Some(tail) = self.values.get_mut(new_len..old_len) {
+                for slot in tail {
+                    *slot = None;
+                }
+            }
+            if let Some(tail) = self.hashes.get_mut(new_len..old_len) {
+                tail.fill(0);
+            }
         }
         self.index_slots = source.index_slots;
         self.len = new_len;
@@ -387,12 +472,8 @@ impl<K: PartialEq, V: PartialEq, const N: usize> PartialEq for DetIndexMap<K, V,
         if self.len != other.len {
             return false;
         }
-        for i in 0..self.len {
-            if self.keys[i] != other.keys[i] || self.values[i] != other.values[i] {
-                return false;
-            }
-        }
-        true
+        self.keys.get(..self.len) == other.keys.get(..other.len)
+            && self.values.get(..self.len) == other.values.get(..other.len)
     }
 }
 
@@ -412,8 +493,8 @@ impl<'a, K, V, const N: usize> Iterator for DetIndexMapIter<'a, K, V, N> {
         }
         let idx = self.cursor;
         self.cursor += 1;
-        let k = self.map.keys[idx].as_ref()?;
-        let v = self.map.values[idx].as_ref()?;
+        let k = self.map.keys.get(idx)?.as_ref()?;
+        let v = self.map.values.get(idx)?.as_ref()?;
         Some((k, v))
     }
 
@@ -489,9 +570,11 @@ impl<T, const N: usize> BoundedSet<T, N> {
     }
 
     pub fn clear(&mut self) {
-        for i in 0..self.len {
-            self.items[i] = None;
-            self.hashes[i] = 0;
+        for item in self.items.iter_mut().take(self.len) {
+            *item = None;
+        }
+        for h in self.hashes.iter_mut().take(self.len) {
+            *h = 0;
         }
         self.index_slots.fill(EMPTY_SLOT);
         self.len = 0;
@@ -514,12 +597,14 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
         let start = (hash as usize) % N;
         for step in 0..N {
             let slot = (start + step) % N;
-            let entry = self.index_slots[slot];
+            let entry = *self.index_slots.get(slot)?;
             if entry == EMPTY_SLOT {
                 return None;
             }
             let idx = entry as usize;
-            if self.hashes[idx] == hash && self.items[idx].as_ref() == Some(item) {
+            if self.hashes.get(idx).copied() == Some(hash)
+                && self.items.get(idx).and_then(Option::as_ref) == Some(item)
+            {
                 return Some((slot, idx));
             }
         }
@@ -550,12 +635,19 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
         let start = (hash as usize) % N;
         for step in 0..N {
             let slot = (start + step) % N;
-            if self.index_slots[slot] == EMPTY_SLOT {
-                self.items[new_idx] = Some(item);
-                self.hashes[new_idx] = hash;
-                self.index_slots[slot] = new_idx as u32;
-                self.len += 1;
-                return Ok(true);
+            if let Some(index_slot) = self.index_slots.get_mut(slot)
+                && *index_slot == EMPTY_SLOT
+            {
+                if let (Some(i_slot), Some(h_slot)) =
+                    (self.items.get_mut(new_idx), self.hashes.get_mut(new_idx))
+                {
+                    *i_slot = Some(item);
+                    *h_slot = hash;
+                    *index_slot = new_idx as u32;
+                    self.len += 1;
+                    return Ok(true);
+                }
+                return Err(CapacityError { capacity: N });
             }
         }
         Err(CapacityError { capacity: N })
@@ -567,13 +659,25 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
         let Some((_, pos)) = self.probe_existing(item, hash) else {
             return false;
         };
-        self.items[pos] = None;
-        for i in pos..(self.len - 1) {
-            self.items[i] = self.items[i + 1].take();
-            self.hashes[i] = self.hashes[i + 1];
+        if let Some(slot) = self.items.get_mut(pos) {
+            *slot = None;
         }
-        self.hashes[self.len - 1] = 0;
-        self.len -= 1;
+        let last = self.len.saturating_sub(1);
+        for i in pos..last {
+            let next_item = self.items.get_mut(i + 1).and_then(Option::take);
+            if let Some(slot) = self.items.get_mut(i) {
+                *slot = next_item;
+            }
+            if let Some(&next_h) = self.hashes.get(i + 1)
+                && let Some(h_slot) = self.hashes.get_mut(i)
+            {
+                *h_slot = next_h;
+            }
+        }
+        if let Some(h_slot) = self.hashes.get_mut(last) {
+            *h_slot = 0;
+        }
+        self.len = last;
         self.rebuild_index();
         true
     }
@@ -583,12 +687,14 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
         if N == 0 {
             return;
         }
-        for idx in 0..self.len {
-            let start = (self.hashes[idx] as usize) % N;
+        for (idx, &hash) in self.hashes.iter().enumerate().take(self.len) {
+            let start = (hash as usize) % N;
             for step in 0..N {
                 let slot = (start + step) % N;
-                if self.index_slots[slot] == EMPTY_SLOT {
-                    self.index_slots[slot] = idx as u32;
+                if let Some(index_slot) = self.index_slots.get_mut(slot)
+                    && *index_slot == EMPTY_SLOT
+                {
+                    *index_slot = idx as u32;
                     break;
                 }
             }
@@ -606,16 +712,29 @@ impl<T: Clone, const N: usize> Clone for BoundedSet<T, N> {
     fn clone_from(&mut self, source: &Self) {
         let old_len = self.len;
         let new_len = source.len;
-        for i in 0..new_len {
-            match (&mut self.items[i], &source.items[i]) {
+        for (dst_item, src_item) in self.items.iter_mut().zip(source.items.iter()).take(new_len) {
+            match (dst_item, src_item) {
                 (Some(dst), Some(src)) => dst.clone_from(src),
                 (dst, src) => *dst = src.clone(),
             }
-            self.hashes[i] = source.hashes[i];
         }
-        for i in new_len..old_len {
-            self.items[i] = None;
-            self.hashes[i] = 0;
+        for (dst_h, &src_h) in self
+            .hashes
+            .iter_mut()
+            .zip(source.hashes.iter())
+            .take(new_len)
+        {
+            *dst_h = src_h;
+        }
+        if old_len > new_len {
+            if let Some(tail) = self.items.get_mut(new_len..old_len) {
+                for slot in tail {
+                    *slot = None;
+                }
+            }
+            if let Some(tail) = self.hashes.get_mut(new_len..old_len) {
+                tail.fill(0);
+            }
         }
         self.index_slots = source.index_slots;
         self.len = new_len;
@@ -636,7 +755,7 @@ impl<'a, T, const N: usize> Iterator for BoundedSetIter<'a, T, N> {
         }
         let idx = self.cursor;
         self.cursor += 1;
-        self.set.items[idx].as_ref()
+        self.set.items.get(idx)?.as_ref()
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -688,19 +807,20 @@ impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
     }
 
     pub fn clear_outbox(&mut self) {
-        for i in 0..self.outbox_len {
-            self.outbox[i] = None;
+        for slot in self.outbox.iter_mut().take(self.outbox_len) {
+            *slot = None;
         }
         self.outbox_len = 0;
     }
 
     pub fn try_emit(&mut self, event: E) -> Result<(), CapacityError> {
-        if self.outbox_len >= MAX_OUTBOX {
-            return Err(CapacityError {
+        let slot = self
+            .outbox
+            .get_mut(self.outbox_len)
+            .ok_or(CapacityError {
                 capacity: MAX_OUTBOX,
-            });
-        }
-        self.outbox[self.outbox_len] = Some(event);
+            })?;
+        *slot = Some(event);
         self.outbox_len += 1;
         Ok(())
     }
@@ -717,7 +837,7 @@ impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
         if idx >= self.outbox_len {
             return None;
         }
-        self.outbox[idx].as_ref()
+        self.outbox.get(idx)?.as_ref()
     }
 }
 

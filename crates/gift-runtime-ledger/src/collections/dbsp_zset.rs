@@ -275,12 +275,9 @@ impl<K: Ord + Clone> ZSet<K> {
 /// Unit delay stream operator `z⁻¹` initialized with `ZSet::zero()` at `t = 0` (`delay zZero`).
 pub fn delay_stream<K: Ord + Clone>(stream: &[ZSet<K>]) -> Vec<ZSet<K>> {
     let mut out = Vec::with_capacity(stream.len());
-    for t in 0..stream.len() {
-        if t == 0 {
-            out.push(ZSet::zero());
-        } else {
-            out.push(stream[t - 1].clone());
-        }
+    if !stream.is_empty() {
+        out.push(ZSet::zero());
+        out.extend(stream.iter().take(stream.len().saturating_sub(1)).cloned());
     }
     out
 }

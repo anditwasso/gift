@@ -123,6 +123,52 @@ LEGACY_VERSIONED_CRATE_ALLOWLIST: Set[str] = {"gift-v1-frontend"}
 # WS-41 & WS-42: Build Resource Budget & Stable MSRV Guard
 EXPECTED_MSRV = "1.100"
 
+# Code Wave 2: Check 25 & Check 26 constants
+CORE_DETERMINISTIC_CRATES: Tuple[str, ...] = (
+    "gift-verifier",
+    "gift-codec",
+    "gift-numerics",
+    "gift-vm",
+    "gift-security",
+    "gift-kernel-checker",
+    "gift-client-wasm",
+)
+ZERO_PANIC_DENY_CRATES: Tuple[str, ...] = (
+    "gift-verifier",
+    "gift-codec",
+    "gift-numerics",
+    "gift-vm",
+    "gift-security",
+    "gift-kernel-checker",
+    "gift-client-wasm",
+    "gift-ops",
+    "gift-runtime-ledger",
+)
+REQUIRED_CORE_DENY_LINTS: Tuple[str, ...] = (
+    "clippy::unwrap_used",
+    "clippy::panic",
+    "clippy::indexing_slicing",
+)
+REQUIRED_DENY_TOML_SECTIONS: Tuple[str, ...] = (
+    "advisories",
+    "licenses",
+    "bans",
+    "sources",
+)
+FORBIDDEN_CORE_LAYER_DEPS: Tuple[str, ...] = (
+    "gift-v1-frontend",
+    "gift-cli",
+    "gift-ops",
+    "gift-runtime-ledger",
+)
+FRONTEND_FUZZERS_MAX_RS = 32
+FRONTEND_DIAGRAMS_MAX_RS = 12
+RE_RUST_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+RE_RUST_LINE_COMMENT = re.compile(r"//.*")
+RE_INNER_DENY_ATTR = re.compile(r"#!\[[^\]]*\bdeny\s*\(([^)]*)\)", re.S)
+RE_QUOTED_DIAG_TOKEN = re.compile(r'"([A-Z][A-Z0-9_-]{2,})"')
+RE_DIAG_TOKEN_FULL = re.compile(r"^[A-Z][A-Z0-9_-]{2,}$")
+
 
 @dataclass
 class CheckResult:
@@ -1425,6 +1471,231 @@ def check_24_information_architecture_and_domain_ownership(
     return CheckResult(24, name, not violations, summary, violations)
 
 
+def _extract_cargo_dep_names(cargo_text: str) -> Tuple[Set[str], Optional[str]]:
+    """Extract all dependency crate names from a Cargo.toml (including renamed packages)."""
+    deps: Set[str] = set()
+    if tomllib is not None:
+        try:
+            parsed = tomllib.loads(cargo_text)
+        except Exception as exc:
+            return deps, str(exc)
+        if isinstance(parsed, dict):
+            tables: List[object] = [
+                parsed.get("dependencies"),
+                parsed.get("dev-dependencies"),
+                parsed.get("build-dependencies"),
+            ]
+            target_tbl = parsed.get("target")
+            if isinstance(target_tbl, dict):
+                for t_val in target_tbl.values():
+                    if isinstance(t_val, dict):
+                        tables.extend(
+                            (
+                                t_val.get("dependencies"),
+                                t_val.get("dev-dependencies"),
+                                t_val.get("build-dependencies"),
+                            )
+                        )
+            for tbl in tables:
+                if isinstance(tbl, dict):
+                    for dep_key, dep_spec in tbl.items():
+                        deps.add(str(dep_key))
+                        if isinstance(dep_spec, dict) and isinstance(dep_spec.get("package"), str):
+                            deps.add(dep_spec["package"])
+        return deps, None
+
+    # Regex fallback when tomllib is unavailable
+    for m in re.finditer(r"\b([A-Za-z0-9_-]+)\s*=", cargo_text):
+        deps.add(m.group(1))
+    for m in re.finditer(r'package\s*=\s*"([^"]+)"', cargo_text):
+        deps.add(m.group(1))
+    return deps, None
+
+
+def check_25_world_standard_code_and_supply_chain_ratchet(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "World-Standard Code & Supply-Chain Ratchet"
+    violations: List[str] = []
+
+    # 25a. Verify all 9 non-frontend/CLI crates deny unwrap_used, panic, and indexing_slicing.
+    for crate in ZERO_PANIC_DENY_CRATES:
+        lib_rel = f"crates/{crate}/src/lib.rs"
+        lib_path = root / lib_rel
+        if not lib_path.is_file():
+            violations.append(f"[25a] missing crate entrypoint: {lib_rel}")
+            continue
+        raw = rc.read_text(lib_path)
+        stripped = RE_RUST_LINE_COMMENT.sub("", RE_RUST_BLOCK_COMMENT.sub("", raw))
+        denied_lints: Set[str] = set()
+        for m in RE_INNER_DENY_ATTR.finditer(stripped):
+            for tok in m.group(1).split(","):
+                cleaned = tok.strip()
+                if cleaned:
+                    denied_lints.add(cleaned)
+        missing_lints = [lint for lint in REQUIRED_CORE_DENY_LINTS if lint not in denied_lints]
+        if missing_lints:
+            violations.append(
+                f"[25a] {lib_rel} missing deny(...) lints: {', '.join(missing_lints)}"
+            )
+
+    # 25b. Verify deny.toml exists at repo root and contains required sections.
+    deny_path = root / "deny.toml"
+    if not deny_path.is_file():
+        violations.append("[25b] missing deny.toml at repo root")
+    else:
+        deny_text = rc.read_text(deny_path)
+        if tomllib is not None:
+            try:
+                parsed_deny = tomllib.loads(deny_text)
+            except Exception as exc:
+                violations.append(f"[25b] failed to parse deny.toml: {exc}")
+                parsed_deny = None
+            if isinstance(parsed_deny, dict):
+                for sec in REQUIRED_DENY_TOML_SECTIONS:
+                    if sec not in parsed_deny:
+                        violations.append(f"[25b] deny.toml missing required section [{sec}]")
+        else:
+            for sec in REQUIRED_DENY_TOML_SECTIONS:
+                if not re.search(rf"^\s*\[{re.escape(sec)}\]\s*(?:#.*)?$", deny_text, re.M):
+                    violations.append(f"[25b] deny.toml missing required section [{sec}]")
+
+    # 25c. Verify acyclic crate layering for the 7 core deterministic crates.
+    forbidden_set = set(FORBIDDEN_CORE_LAYER_DEPS)
+    for crate in CORE_DETERMINISTIC_CRATES:
+        cargo_rel = f"crates/{crate}/Cargo.toml"
+        cargo_path = root / cargo_rel
+        if not cargo_path.is_file():
+            violations.append(f"[25c] missing core crate manifest: {cargo_rel}")
+            continue
+        deps, err = _extract_cargo_dep_names(rc.read_text(cargo_path))
+        if err is not None:
+            violations.append(f"[25c] failed to parse {cargo_rel}: {err}")
+            continue
+        for bad_dep in sorted(deps & forbidden_set):
+            violations.append(
+                f"[25c] acyclic layering violation: {cargo_rel} depends on forbidden crate '{bad_dep}'"
+            )
+
+    # 25d. Ratchet anti-bloat ceilings on frontend src/fuzzers/ and src/diagrams/.
+    rs_files = rc.iter_files({".rs"})
+    fuzzer_rs_count = sum(
+        1 for rel, _ in rs_files if rel.startswith("crates/gift-v1-frontend/src/fuzzers/")
+    )
+    diagram_rs_count = sum(
+        1 for rel, _ in rs_files if rel.startswith("crates/gift-v1-frontend/src/diagrams/")
+    )
+    if fuzzer_rs_count > FRONTEND_FUZZERS_MAX_RS:
+        violations.append(
+            f"[25d] crates/gift-v1-frontend/src/fuzzers/ has {fuzzer_rs_count} .rs files "
+            f"(ceiling {FRONTEND_FUZZERS_MAX_RS})"
+        )
+    if diagram_rs_count > FRONTEND_DIAGRAMS_MAX_RS:
+        violations.append(
+            f"[25d] crates/gift-v1-frontend/src/diagrams/ has {diagram_rs_count} .rs files "
+            f"(ceiling {FRONTEND_DIAGRAMS_MAX_RS})"
+        )
+
+    summary = (
+        f"{len(ZERO_PANIC_DENY_CRATES)} zero-panic crates lints, "
+        f"{len(CORE_DETERMINISTIC_CRATES)} core crates layering, deny.toml, "
+        f"fuzzers={fuzzer_rs_count}/{FRONTEND_FUZZERS_MAX_RS}, "
+        f"diagrams={diagram_rs_count}/{FRONTEND_DIAGRAMS_MAX_RS} "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(25, name, not violations, summary, violations)
+
+
+def check_26_zero_pending_diagnostics_closure(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Zero-Pending Diagnostics Closure"
+    violations: List[str] = []
+
+    diag_path = root / "docs/spec/ref/diagnostics.json"
+    if not diag_path.is_file():
+        return CheckResult(
+            26,
+            name,
+            False,
+            "missing docs/spec/ref/diagnostics.json",
+            ["[26a] missing docs/spec/ref/diagnostics.json"],
+        )
+
+    try:
+        data = json.loads(rc.read_text(diag_path))
+    except Exception as exc:
+        return CheckResult(
+            26,
+            name,
+            False,
+            "invalid JSON in diagnostics.json",
+            [f"[26a] failed to parse docs/spec/ref/diagnostics.json: {exc}"],
+        )
+
+    codes = data.get("codes") if isinstance(data, dict) else None
+    if not isinstance(codes, list) or len(codes) == 0:
+        return CheckResult(
+            26,
+            name,
+            False,
+            "diagnostics.json missing non-empty codes list",
+            ["[26a] docs/spec/ref/diagnostics.json must contain a non-empty 'codes' list"],
+        )
+
+    pending_codes: List[str] = []
+    implemented_codes: List[str] = []
+    for idx, entry in enumerate(codes, start=1):
+        if not isinstance(entry, dict):
+            violations.append(f"[26a] diagnostics.json codes[{idx}] is not an object")
+            continue
+        code = entry.get("code")
+        status = entry.get("status")
+        if status == "pending":
+            pending_codes.append(str(code))
+            violations.append(f"[26a] pending diagnostic in docs/spec/ref/diagnostics.json: {code}")
+        elif status == "implemented":
+            if isinstance(code, str) and code.strip():
+                implemented_codes.append(code.strip())
+            else:
+                violations.append(
+                    f"[26a] implemented diagnostic at codes[{idx}] missing non-empty 'code'"
+                )
+
+    crate_rs_files = [(rel, p) for rel, p in rc.iter_files({".rs"}) if rel.startswith("crates/")]
+    if not crate_rs_files:
+        violations.append("[26b] scan guard failed: 0 .rs files found under crates/")
+        missing_in_rust = len(implemented_codes)
+    else:
+        found_literals: Set[str] = set()
+        fallback_needed: Set[str] = {
+            c for c in implemented_codes if not RE_DIAG_TOKEN_FULL.match(c)
+        }
+        for _, rs_path in crate_rs_files:
+            text = rc.read_text(rs_path)
+            found_literals.update(RE_QUOTED_DIAG_TOKEN.findall(text))
+            if fallback_needed:
+                for c in list(fallback_needed):
+                    if f'"{c}"' in text:
+                        found_literals.add(c)
+                        fallback_needed.discard(c)
+
+        missing_codes = [c for c in implemented_codes if c not in found_literals]
+        missing_in_rust = len(missing_codes)
+        for code in missing_codes:
+            violations.append(
+                f'[26b] implemented diagnostic "{code}" not found as double-quoted literal in crates/**/*.rs'
+            )
+
+    summary = (
+        f"pending={len(pending_codes)}, implemented={len(implemented_codes)}, "
+        f"missing_in_rust={missing_in_rust} ({len(violations)} issues)"
+    )
+    return CheckResult(26, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     cache = RepoCache(root)
@@ -1453,6 +1724,8 @@ def main() -> int:
         check_22_monolingual_and_single_diagnostics,
         check_23_lean_rust_parity_and_stack_law,
         check_24_information_architecture_and_domain_ownership,
+        check_25_world_standard_code_and_supply_chain_ratchet,
+        check_26_zero_pending_diagnostics_closure,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
-#![deny(clippy::indexing_slicing)]
-#![deny(clippy::unwrap_used)]
-#![deny(clippy::expect_used)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 
 //! Independent Wall 2 verification library for Gift.
 //!
@@ -23,6 +21,9 @@ use gfc1_cert::{
 };
 use rust0_ast_verifier::{AstViolation, Rust0Config, TargetStackPolicy, verify_rust0_source};
 use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::Path;
 
 const DOMAIN_WALL2_RECEIPT_V2: &[u8] = b"GIFT:WALL2:RECEIPT:V2\0";
 
@@ -250,4 +251,244 @@ pub fn verify_wall2_bundle_with_receipt(
         _sealed: (),
     };
     Ok((report, receipt))
+}
+
+/// Structured fail-closed Wall 2 gate error emitted for I/O failures (`E-W2-IO`),
+/// gate execution failures (`E-W2-GATE-EXEC`), and artifact rejections (`E-W2-GATE-DENIED`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wall2GateError {
+    pub code: &'static str,
+    pub detail: String,
+    pub underlying: Option<Wall2Error>,
+}
+
+/// Reads at most `max_bytes` from `path`, failing closed with `E-W2-IO` on open,
+/// read, EOF-probe, or size-limit errors.
+pub fn read_bounded_wall2_file(
+    path: &Path,
+    label: &str,
+    max_bytes: u64,
+) -> Result<Vec<u8>, Wall2GateError> {
+    let file = File::open(path).map_err(|e| Wall2GateError {
+        code: "E-W2-IO",
+        detail: format!("failed to open {label} file `{}`: {e}", path.display()),
+        underlying: None,
+    })?;
+    let mut limited = file.take(max_bytes);
+    let mut buf = Vec::new();
+    if let Err(e) = limited.read_to_end(&mut buf) {
+        return Err(Wall2GateError {
+            code: "E-W2-IO",
+            detail: format!("failed to read {label} file `{}`: {e}", path.display()),
+            underlying: None,
+        });
+    }
+    let mut probe = [0u8; 1];
+    match limited.into_inner().read(&mut probe) {
+        Ok(0) => Ok(buf),
+        Ok(_) => Err(Wall2GateError {
+            code: "E-W2-IO",
+            detail: format!(
+                "{label} file `{}` exceeds {max_bytes} byte limit",
+                path.display()
+            ),
+            underlying: None,
+        }),
+        Err(e) => Err(Wall2GateError {
+            code: "E-W2-IO",
+            detail: format!(
+                "failed to verify EOF on {label} file `{}`: {e}",
+                path.display()
+            ),
+            underlying: None,
+        }),
+    }
+}
+
+/// Reads a bounded UTF-8 file for Wall 2 verification, returning `E-W2-IO` on I/O or UTF-8 failure.
+pub fn read_bounded_wall2_utf8(
+    path: &Path,
+    label: &str,
+    max_bytes: u64,
+) -> Result<String, Wall2GateError> {
+    let bytes = read_bounded_wall2_file(path, label, max_bytes)?;
+    String::from_utf8(bytes).map_err(|e| Wall2GateError {
+        code: "E-W2-IO",
+        detail: format!("{label} file `{}` is not valid UTF-8: {e}", path.display()),
+        underlying: None,
+    })
+}
+
+/// Executes the fail-closed Wall 2 build gate against a Rust-0 artifact and optional
+/// `GFC1 v2` certificate. On any AST or certificate rejection, purges `purge_on_reject_path`
+/// (when provided) and returns `E-W2-GATE-DENIED`.
+pub fn enforce_wall2_build_gate(
+    rust0_src: &str,
+    ast_cfg: Rust0Config,
+    cert_bytes: Option<&[u8]>,
+    gift_src: Option<&[u8]>,
+    target_bin: Option<&[u8]>,
+    strict: bool,
+    purge_on_reject_path: Option<&Path>,
+) -> Result<(Wall2Report, Wall2VerifiedReceipt), Wall2GateError> {
+    match verify_wall2_bundle_with_receipt(
+        rust0_src, ast_cfg, cert_bytes, gift_src, target_bin, strict,
+    ) {
+        Ok(verified) => Ok(verified),
+        Err(err) => {
+            if let Some(artifact_path) = purge_on_reject_path {
+                let _ = fs::remove_file(artifact_path);
+            }
+            Err(Wall2GateError {
+                code: "E-W2-GATE-DENIED",
+                detail: format!("Wall 2 build gate rejected artifact: {err:?}"),
+                underlying: Some(err),
+            })
+        }
+    }
+}
+
+/// Runs a fail-closed Wall 2 gate invocation via an injected executor closure,
+/// keeping `gift-verifier` free of `std::process` dependencies.
+///
+/// - Executor launch/transport failure -> `E-W2-GATE-EXEC`
+/// - Verifier rejection (`Wall2Error`) -> `E-W2-GATE-DENIED`
+pub fn run_wall2_gate_with_executor<F>(
+    executor: F,
+    purge_on_reject_path: Option<&Path>,
+) -> Result<(Wall2Report, Wall2VerifiedReceipt), Wall2GateError>
+where
+    F: FnOnce() -> Result<Result<(Wall2Report, Wall2VerifiedReceipt), Wall2Error>, String>,
+{
+    match executor() {
+        Err(exec_err) => {
+            if let Some(artifact_path) = purge_on_reject_path {
+                let _ = fs::remove_file(artifact_path);
+            }
+            Err(Wall2GateError {
+                code: "E-W2-GATE-EXEC",
+                detail: format!("failed to execute independent Wall 2 verifier gate: {exec_err}"),
+                underlying: None,
+            })
+        }
+        Ok(Err(wall2_err)) => {
+            if let Some(artifact_path) = purge_on_reject_path {
+                let _ = fs::remove_file(artifact_path);
+            }
+            Err(Wall2GateError {
+                code: "E-W2-GATE-DENIED",
+                detail: format!("Wall 2 verifier gate denied build artifact: {wall2_err:?}"),
+                underlying: Some(wall2_err),
+            })
+        }
+        Ok(Ok(verified)) => Ok(verified),
+    }
+}
+
+#[cfg(test)]
+mod wall2_gate_tests {
+    use super::{
+        Rust0Config, enforce_wall2_build_gate, read_bounded_wall2_file, read_bounded_wall2_utf8,
+        run_wall2_gate_with_executor, verify_wall2_bundle_with_receipt,
+    };
+    use std::env;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn temp_test_path(tag: &str) -> PathBuf {
+        env::temp_dir().join(format!("gift_verifier_wall2_{tag}.tmp"))
+    }
+
+    #[test]
+    fn read_bounded_wall2_emits_e_w2_io_on_missing_oversized_and_invalid_utf8() {
+        let missing = temp_test_path("missing_file_never_exists");
+        let _ = fs::remove_file(&missing);
+        match read_bounded_wall2_file(&missing, "rust0", 64) {
+            Err(err) => assert_eq!(err.code, "E-W2-IO"),
+            Ok(bytes) => panic!("expected E-W2-IO for missing file, got {} bytes", bytes.len()),
+        }
+
+        let oversized = temp_test_path("oversized");
+        if let Err(e) = fs::write(&oversized, b"0123456789abcdef") {
+            panic!("failed to create temp file: {e}");
+        }
+        match read_bounded_wall2_file(&oversized, "rust0", 8) {
+            Err(err) => assert_eq!(err.code, "E-W2-IO"),
+            Ok(bytes) => panic!("expected E-W2-IO for oversized file, got {} bytes", bytes.len()),
+        }
+        let _ = fs::remove_file(&oversized);
+
+        let bad_utf8 = temp_test_path("bad_utf8");
+        if let Err(e) = fs::write(&bad_utf8, [0xFFu8, 0xFEu8, 0xFDu8]) {
+            panic!("failed to create temp file: {e}");
+        }
+        match read_bounded_wall2_utf8(&bad_utf8, "rust0", 64) {
+            Err(err) => assert_eq!(err.code, "E-W2-IO"),
+            Ok(text) => panic!("expected E-W2-IO for invalid UTF-8, got `{text}`"),
+        }
+        let _ = fs::remove_file(&bad_utf8);
+    }
+
+    #[test]
+    fn build_gate_emits_e_w2_gate_denied_and_purges_artifact_on_reject() {
+        let artifact = temp_test_path("denied_artifact");
+        if let Err(e) = fs::write(&artifact, "pub fn bad() { unsafe { let _x = 1; } }") {
+            panic!("failed to write temp artifact: {e}");
+        }
+        assert!(artifact.exists());
+
+        match enforce_wall2_build_gate(
+            "pub fn bad() { unsafe { let _x = 1; } }",
+            Rust0Config::strict_core_m0(),
+            None,
+            None,
+            None,
+            true,
+            Some(artifact.as_path()),
+        ) {
+            Err(err) => {
+                assert_eq!(err.code, "E-W2-GATE-DENIED");
+                assert!(err.underlying.is_some());
+            }
+            Ok(ok) => panic!("expected E-W2-GATE-DENIED, got {ok:?}"),
+        }
+        assert!(!artifact.exists(), "rejected artifact must be purged fail-closed");
+    }
+
+    #[test]
+    fn gate_executor_emits_e_w2_gate_exec_on_launch_failure_and_passes_valid_rust0() {
+        let artifact = temp_test_path("exec_fail_artifact");
+        if let Err(e) = fs::write(&artifact, "pub fn ok() -> u64 { 42 }") {
+            panic!("failed to write temp artifact: {e}");
+        }
+        match run_wall2_gate_with_executor(
+            || Err("verifier binary unavailable".to_owned()),
+            Some(artifact.as_path()),
+        ) {
+            Err(err) => {
+                assert_eq!(err.code, "E-W2-GATE-EXEC");
+                assert!(err.underlying.is_none());
+            }
+            Ok(ok) => panic!("expected E-W2-GATE-EXEC, got {ok:?}"),
+        }
+        assert!(!artifact.exists(), "artifact must be purged when gate execution fails");
+
+        let valid_src = "pub fn safe_add(a: u64, b: u64) -> u64 { a.saturating_add(b) }";
+        match run_wall2_gate_with_executor(
+            || {
+                Ok(verify_wall2_bundle_with_receipt(
+                    valid_src,
+                    Rust0Config::strict_core_m0(),
+                    None,
+                    None,
+                    None,
+                    true,
+                ))
+            },
+            None,
+        ) {
+            Ok((report, _receipt)) => assert_eq!(report.verified_functions, 1),
+            Err(err) => panic!("valid Rust-0 must pass Wall 2 gate, got: {err:?}"),
+        }
+    }
 }

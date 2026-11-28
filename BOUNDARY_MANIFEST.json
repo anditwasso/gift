@@ -18,7 +18,7 @@
     "verify_script": "scripts/verify_all.sh",
     "sync_command": "giftc docs-sync --verify-ssot .",
     "information_architecture": {
-      "model": "Dual-Core Truth (Rust + Lean4) + Thin 3-View (Spec/ADR/Status) + In-Repo Deterministic Projections (llms.txt, MASTER_STATUS_TABLE, docs/generated/) + Anti-Entropy Mechanical Ratchets (scripts/check_ssot.py)",
+      "model": "Dual-Core Truth (Rust + Lean4) + Thin 3-View (Spec/ADR/Status) + In-Repo Deterministic Projections (llms.txt, MASTER_STATUS_TABLE, docs/generated/) + Anti-Entropy Mechanical Ratchets (scripts/check_ssot.py, 26/26 checks)",
       "domain_ownership_registry": "docs/DOMAIN_OWNERSHIP.toml",
       "trust_boundary_handbook": "TRUST_BOUNDARY.md",
       "open_gaps_ledger": "OPEN_GAPS.md",
@@ -42,8 +42,19 @@
       "crates/gift-client-wasm",
       "crates/gift-cli"
     ],
+    "core_deterministic_crates": [
+      "crates/gift-numerics",
+      "crates/gift-codec",
+      "crates/gift-security",
+      "crates/gift-kernel-checker",
+      "crates/gift-vm",
+      "crates/gift-runtime-ledger",
+      "crates/gift-verifier"
+    ],
     "invariants": [
-      "#![forbid(unsafe_code)] across all 11 active workspace crates",
+      "#![forbid(unsafe_code)] across all 11 active workspace crates on non-wasm32 targets (narrow single-thread wasm32 C-ABI shim in crates/gift-client-wasm/src/wasm_abi.rs)",
+      "#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))] across all 7 core deterministic crates, plus root deny.toml and [workspace.lints.clippy] baseline (Check 25)",
+      "diagnostics.json 220 entries: 216 implemented / 0 pending / 4 deprecated (enforced by Check 26)",
       "100% active Rust src @spec(...) traceability",
       "deterministic BTreeMap/BTreeSet serialization",
       "independent 2-dependency Wall 2 verifier (crates/gift-verifier: syn, sha2, SHA-256 ONLY, zero LOC cap)",
@@ -75,10 +86,53 @@
     "governing_adr": "docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md",
     "canonical_surface": "Gift 0.1.0 P-1 (16 global + 4 contextual + 2 loop = 22 keywords, TRAP-1..7, single `{ ... }` block, `=` vs `<-`/`+=`/`-=`, 150 conflict-free LL(1) productions)",
     "canonical_grammar": "docs/spec/ref/grammar.ebnf",
+    "diagnostics_coverage": {
+      "total": 220,
+      "implemented": 216,
+      "pending": 0,
+      "deprecated": 4,
+      "enforced_by": "scripts/check_ssot.py (Check 26)"
+    },
+    "closed_gaps": [
+      {
+        "id": "GAP-01",
+        "title": "Surface unit-quantity literals end-to-end lowering",
+        "status": "closed",
+        "source_anchors": [
+          "crates/gift-v1-frontend/src/analysis/decimal_units_lowering.rs",
+          "crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs",
+          "crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs",
+          "crates/gift-v1-frontend/src/frontend/v27_unified_direct_lower.rs",
+          "crates/gift-v1-frontend/src/codegen/v27_interp.rs"
+        ]
+      },
+      {
+        "id": "GAP-02",
+        "title": "Native HIR -> FinalParadigmChecker pipeline wiring",
+        "status": "closed",
+        "source_anchors": [
+          "crates/gift-v1-frontend/src/fuzzers/v27_final_paradigm_checker.rs",
+          "crates/gift-v1-frontend/src/frontend/unified_check_pipeline.rs",
+          "crates/gift-v1-frontend/src/spine/spine_stage3_thir.rs",
+          "crates/gift-cli/src/cmd/core_cmds.rs"
+        ]
+      },
+      {
+        "id": "GAP-03",
+        "title": "Native multi-file file-is-module workspace assembly",
+        "status": "closed",
+        "source_anchors": [
+          "crates/gift-v1-frontend/src/frontend/module_resolver.rs",
+          "crates/gift-v1-frontend/src/workspace/cross_module_linker.rs",
+          "crates/gift-v1-frontend/src/workspace/workspace_builder.rs",
+          "crates/gift-v1-frontend/src/spine/spine_workspace_compiler.rs"
+        ]
+      }
+    ],
     "open_gaps": [
-      "GAP-01 (surface unit-quantity literals)",
-      "GAP-02 (HIR paradigm type-checker wiring)",
-      "GAP-03 (v2.4 multi-file module assembly)"
+      "Single-thread wasm32 C-ABI unsafe shim in crates/gift-client-wasm/src/wasm_abi.rs (non-wasm32 and atomics builds remain #![forbid(unsafe_code)])",
+      "Offline Lean 4.36.0 lake build and Audit/AxiomCheck.lean kernel verification boundary on hosts without a local lean toolchain",
+      "ROADMAP.md To-Be items (external HSM/Sigstore live SLSA L4 signing infrastructure, production PQC key management, and pre-v1.0.0 wire format stabilization)"
     ]
   }
 }

@@ -1,7 +1,7 @@
 <!-- AUTO-GENERATED HEADER & COUNTS by scripts/gen_ssot_projections.py — DO NOT EDIT COUNTS MANUALLY -->
 # Gift 形式化定理与规范追溯索引
 
-> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **68** 个 Lean 4 叶子证明模块、**1925** 条形式化定理/引理（`1925` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
+> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **68** 个 Lean 4 叶子证明模块、**1929** 条形式化定理/引理（`1929` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
 
 本索引建立 `proofs/lean4/` 下全部 68 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。其中 `Gift59`–`Gift64` 的主要定理均在无限可行语言设计空间（$\forall L$）上基于形式化不可能性下界与选择性控制（Selective Control）约束证明，主定理不包含有限比较评分表。
 
@@ -9,20 +9,20 @@
 
 | 验证域 | 聚合模块 | 模块数量 | 定理数 | 覆盖规范范围 |
 | :--- | :--- | :---: | :---: | :--- |
-| Core | [`Gift/Core.lean`](lean4/Gift/Core.lean) | 14 | 387 | `SPEC-M1`, `SPEC-M2`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
+| Core | [`Gift/Core.lean`](lean4/Gift/Core.lean) | 14 | 391 | `SPEC-M1`, `SPEC-M2`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
 | Frontend | [`Gift/Frontend.lean`](lean4/Gift/Frontend.lean) | 9 | 255 | `SPEC-M1`, `SPEC-M6`, `SPEC-M7`, `SPEC-CONST-00` |
 | Semantics | [`Gift/Semantics.lean`](lean4/Gift/Semantics.lean) | 13 | 373 | `SPEC-M1`, `SPEC-M2`, `SPEC-M3`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
 | Distributed | [`Gift/Distributed.lean`](lean4/Gift/Distributed.lean) | 9 | 293 | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
 | Security | [`Gift/Security.lean`](lean4/Gift/Security.lean) | 7 | 183 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
 | Wall2 | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 8 | 230 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
 | Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 8 | 204 | `SPEC-M1..M8`, `SPEC-CONST-00` |
-| **合计** | [`Gift.lean`](lean4/Gift.lean) | **68** | **1925** | **全规范闭环覆盖** |
+| **合计** | [`Gift.lean`](lean4/Gift.lean) | **68** | **1929** | **全规范闭环覆盖** |
 
-## 1. Core（核心演算、所有权与类型论基础，14 模块，387 定理）
+## 1. Core（核心演算、所有权与类型论基础，14 模块，391 定理）
 
 | 编号 | 模块名称 | 定理数 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :---: | :--- | :--- |
-| 01 | [`Gift01_CoreSoundness`](lean4/Gift/Core/Gift01_CoreSoundness.lean) | 31 | 核心演算 $\lambda_{\text{Gift}}$ 进展性、保持性与类型健全性 | `SPEC-M1`, `SPEC-CONST-00` |
+| 01 | [`Gift01_CoreSoundness`](lean4/Gift/Core/Gift01_CoreSoundness.lean) | 35 | 核心演算 $\lambda_{\text{Gift}}$ 进展性、保持性、类型健全性与 `SharedCoreParityAnchor` Rust–Lean 契约锚定 | `SPEC-M1`, `SPEC-CONST-00` |
 | 03 | [`Gift03_Mvs2aOwnershipPerceus`](lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean) | 27 | MVS-2A 非词法借用所有权与 Perceus 引用计数复用安全 | `SPEC-M2` |
 | 11 | [`Gift11_CoherenceOrphanRuleAndWire`](lean4/Gift/Core/Gift11_CoherenceOrphanRuleAndWire.lean) | 20 | 协议实现一致性、孤儿规则与线格式确定性 | `SPEC-M1`, `SPEC-M6` |
 | 16 | [`Gift16_ErgonomicsAndLanguagePitfallFixes`](lean4/Gift/Core/Gift16_ErgonomicsAndLanguagePitfallFixes.lean) | 52 | 语言人机工程不变量与已知语言陷阱消除证明 | `SPEC-M1`, `SPEC-CONST-00` |
@@ -146,3 +146,31 @@
 | `G-17` | Integration 全栈融合 | `Gift48.gift_whole_stack_end_to_end_theorem` 等 4 项 | 六层端到端保义闭环、AI 策略门禁与非空具体栈实例化 |
 | `G-18` | Integration v3 闭环 | `Gift58_UnifiedV3ClosureAndSoundness.*`（14 项） | ADR-071 五大核心语言机制形式化健全性闭环 |
 | `G-20` | Integration 全域前沿 | `Gift.Pareto.giftOptimal_universal_pareto_optimal` / `giftOptimal_no_feasible_dominator` | 无限可行语言设计空间全域 Pareto 前沿最优性与无可行支配者定理 |
+
+## 9. Proof-Depth & Rust-Binding Classification Table（证明深度与 Rust 绑定分层审计表）
+
+为诚实区分「与 Rust 编译器/内核存在契约锚定的核心不变量」与「无机械提取（No Mechanical Extraction）的抽象数学模型」，下表按 7 个 Lean 4 验证域给出绑定层级、证明深度分布（结构/良基归纳证明 vs 一步有限判定引理 `rfl`/`decide`/`simp`/`omega` vs 分类讨论与组合推导）及独立玩具模型收敛状态（全库 68 模块均维持 `0 sorry`、`0 admit`、`0 custom axiom`、`0 unsafe` 与 7 域无环 DAG）。
+
+| 验证域 | 绑定层级（Tier） | 模块数 | 定理数 | 结构/良基归纳证明 | 一步有限判定引理（`rfl`/`decide`/`simp`/`omega`） | 其余（分类讨论/组合推导） | Rust 绑定与提取状态 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `Core` | **Tier A**（Core Rust-Bound Invariants） | 14 | 391 | 72 | 31 | 288 | 通过 `Gift01_CoreSoundness`（Core $\lambda_{\text{Gift}}$）中的 `SharedCoreParityAnchor`（`surfaceKeywordCount = 22`、`gfc1OpcodeCount = 22`、`cryptoDomainCount = 22`、`stackBoundDivisor = 4`）及 `SharedKernelIr`（有界 `i128`）与 Rust 核心契约锚定 |
+| `Wall2` | **Tier A**（Core Rust-Bound Invariants） | 8 | 230 | 38 | 19 | 173 | 与 `crates/gift-kernel-checker`、`crates/gift-verifier` 的 GFC1 22 操作码证明检查器及 `Rust-0` AST 校验不变量契约对齐 |
+| `Frontend` | **Tier A**（Core Rust-Bound Invariants — Core 子集） | 9 | 255 | 71 | 44 | 140 | 核心前端模块（`Gift14`/`Gift28`/`Gift32`/`Gift49`/`Gift51`/`Gift56`）绑定 `crates/gift-v1-frontend`（22 冻结关键字、44 产生式 LL(1) 表、无损格式化）；`Gift60` 为设计空间 Pareto 界 |
+| `Semantics` | **Tier B**（Abstract Mathematical Models） | 13 | 373 | 74 | 42 | 257 | 抽象语义与编译遍模型（效应行、CPS、DBSP $\mathbb{Z}$-Set、VM 燃料、SSA），**无机械 Lean→Rust 代码提取** |
+| `Distributed` | **Tier B**（Abstract Mathematical Models） | 9 | 293 | 53 | 19 | 221 | 抽象分布式共识与并发协议模型（CALM、MPST、Raft、CAP/BFT $3f+1$、向量时钟），**无机械代码提取** |
+| `Security` | **Tier B**（Abstract Mathematical Models） | 7 | 183 | 32 | 19 | 132 | 抽象安全边界与密码学承诺模型（IFC/TINI、Zone C 防火墙、ReBAC、BLAKE3 Merkle），**无机械代码提取** |
+| `Integration` | **Tier B**（Abstract Mathematical Models） | 8 | 204 | 33 | 6 | 165 | 跨特性与 16 单元端到端组合融合定理，**无机械代码提取** |
+| **合计** | **Tier A（31 模块 / 876 定理） + Tier B（37 模块 / 1053 定理）** | **68** | **1929** | **373** | **180** | **1376** | **Tier A 契约锚定 + Tier B 抽象规范模型（全库无机械提取，诚实披露）** |
+
+### 诚实披露：证明深度与重复玩具模型收敛路线图
+
+1. **证明深度诚实披露（One-Step Decision Lemmas vs Inductive Proofs）**：
+   - 全库 1929 条定理中，约 **373 条（19.3%）** 使用显式结构归纳或良基归纳（`induction` / `termination_by`，例如 `Gift01_CoreSoundness` 的进展性/保持性/确定性、`Gift38` 逻辑关系强规范化、`Gift39` 分离逻辑框架规则、`Gift02` GFC1 内核、`Gift28` Maranget 矩阵、`Gift32` Robinson MGU、`Gift40` Knaster-Tarski CHC）。
+   - 约 **180 条（9.3%）** 属于一步有限判定/定义等式引理（`rfl` / `decide` / `simp` / `omega`，用于冻结常量锁定、有限枚举表无冲突与基数核验），其余约 **1376 条（71.3%）** 为分类讨论（`cases` / `rcases`）与模块化组合推导。
+   - **Rust 绑定边界**：Tier A 域（`Core`、`Wall2`、`Frontend` 核心）通过共享常量契约（`SharedCoreParityAnchor`）与规范测试向量和 Rust crate 保持零漂移对齐，而非由 Lean 自动提取 Rust 源码；Tier B 域（`Semantics`、`Distributed`、`Security`、`Integration`）为独立抽象数学模型，用于证明算法与协议层面的理论不变量，不构成对 Rust 实现的机械等价证明。
+
+2. **重复玩具模型向 `Gift01_CoreSoundness`（Core $\lambda_{\text{Gift}}$）共享核心收敛路线图**：
+   - **现状盘点**：当前约 10 个模块各自声明了局部简化 AST/类型玩具模型（如 `Gift37`、`Gift38`、`Gift02`、`Gift28`、`Gift32`、`Gift04`、`Gift61`、`Gift13` 中重复的 `inductive Ty/Expr/Val`，以及并行演进的 `SharedKernelIr`）。
+   - **Phase 1（已完成 — 共享契约锚定）**：在 [`Gift01_CoreSoundness.lean`](lean4/Gift/Core/Gift01_CoreSoundness.lean)（Core $\lambda_{\text{Gift}}$ 主模块）落地 `GiftCore.SharedCoreParityAnchor`（锁定 `surfaceKeywordCount = 22`、`gfc1OpcodeCount = 22`、`cryptoDomainCount = 22`、`stackBoundDivisor = 4` 及唯一性/栈界构造性证明），并与 [`SharedKernelIr.lean`](lean4/Gift/Core/SharedKernelIr.lean) 共同构成唯一契约根。
+   - **Phase 2（Tier A AST/IR 统一收敛）**：将 `Gift37`、`Gift38`、`Gift02`、`Gift28`、`Gift32`、`Gift49` 的局部 `Ty`/`Expr` 逐步迁移至导入 `Gift01_CoreSoundness` + `SharedKernelIr` 的共享定义，通过保守细化映射消除重复玩具语法，同时严格维持 7 域无环 DAG（`Core` 为最底层被依赖域）。
+   - **Phase 3（Tier B 细化同态与 CI 校验闭环）**：为 Tier B 域模型补齐到共享核心的显式模拟/细化同态（Refinement Homomorphism），并在 CI 中持续将 `SharedCoreParityAnchor` 常量与 Rust 工作区及 `BOUNDARY_MANIFEST.json` 做自动化一致性交叉校验。

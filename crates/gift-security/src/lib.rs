@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 #![deny(missing_debug_implementations)]
 // @spec(SPEC-M4)
 
@@ -48,6 +57,25 @@ pub enum SecurityError {
     HitlApprovalRequired { amount: i128, threshold: i128 },
 }
 
+impl SecurityError {
+    /// Returns the canonical Gift diagnostic code for this security error, if registered.
+    #[must_use]
+    pub const fn diagnostic_code(&self) -> Option<&'static str> {
+        match self {
+            Self::ExplicitIfcLeak { .. }
+            | Self::ImplicitIfcLeak { .. }
+            | Self::CtSelectLeak => Some("E-SEC-SECRET-LEAKAGE"),
+            Self::CapabilityBudgetExceeded { .. } => Some("E-CAP-BUDGET-EXCEEDED"),
+            Self::UnknownVariable { .. }
+            | Self::MissingDependency { .. }
+            | Self::CyclicDependency { .. }
+            | Self::TenantMismatch { .. }
+            | Self::AmountOutOfBounds { .. }
+            | Self::HitlApprovalRequired { .. } => None,
+        }
+    }
+}
+
 impl fmt::Display for SecurityError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -55,19 +83,19 @@ impl fmt::Display for SecurityError {
             Self::ExplicitIfcLeak { var } => {
                 write!(
                     f,
-                    "explicit IFC leak: High expression assigned to Low variable '{var}'"
+                    "[E-SEC-SECRET-LEAKAGE] explicit IFC leak: High expression assigned to Low variable '{var}'"
                 )
             }
             Self::ImplicitIfcLeak { var } => {
                 write!(
                     f,
-                    "implicit IFC leak: write to Low variable '{var}' under High pc"
+                    "[E-SEC-SECRET-LEAKAGE] implicit IFC leak: write to Low variable '{var}' under High pc"
                 )
             }
             Self::CtSelectLeak => {
                 write!(
                     f,
-                    "constant-time select leak: High condition or pc targeting Low sink"
+                    "[E-SEC-SECRET-LEAKAGE] constant-time select leak: High condition or pc targeting Low sink"
                 )
             }
             Self::MissingDependency { pkg, dep } => {
@@ -82,7 +110,7 @@ impl fmt::Display for SecurityError {
                 cap,
             } => write!(
                 f,
-                "package '{pkg}' exceeds capability budget: '{cap:?}' required by '{source_pkg}'"
+                "[E-CAP-BUDGET-EXCEEDED] package '{pkg}' exceeds capability budget: '{cap:?}' required by '{source_pkg}'"
             ),
             Self::TenantMismatch { expected, actual } => {
                 write!(f, "tenant mismatch: expected {expected}, got {actual}")
@@ -667,5 +695,72 @@ mod secret_buf_unit_tests {
         let untrusted_dbg = format!("{proposal:?}");
         assert_eq!(untrusted_dbg, "Untrusted([REDACTED])");
         assert!(!untrusted_dbg.contains("999999"));
+    }
+
+    #[test]
+    fn diagnostic_codes_emitted_for_capability_budget_and_ifc_secret_leakage() {
+        // 1. E-CAP-BUDGET-EXCEEDED via verify_supply_chain_budgets
+        let mut graph = BTreeMap::new();
+        graph.insert(
+            "root".to_owned(),
+            PkgManifest {
+                name: "root".to_owned(),
+                budget: BTreeSet::from([Cap::Pure]),
+                own_caps: BTreeSet::from([Cap::Pure]),
+                deps: vec!["net_leaf".to_owned()],
+            },
+        );
+        graph.insert(
+            "net_leaf".to_owned(),
+            PkgManifest {
+                name: "net_leaf".to_owned(),
+                budget: BTreeSet::from([Cap::Net]),
+                own_caps: BTreeSet::from([Cap::Net]),
+                deps: vec![],
+            },
+        );
+        let cap_err = verify_supply_chain_budgets(&graph).unwrap_err();
+        assert_eq!(cap_err.diagnostic_code(), Some("E-CAP-BUDGET-EXCEEDED"));
+        assert!(cap_err.to_string().contains("E-CAP-BUDGET-EXCEEDED"));
+
+        // 2. E-SEC-SECRET-LEAKAGE via check_ifc_tini (explicit, implicit, ct_select)
+        let mut env = BTreeMap::new();
+        env.insert("pub_sink".to_owned(), SecLevel::Low);
+
+        let explicit_err = check_ifc_tini(
+            &env,
+            SecLevel::Low,
+            &IfcCmd::Assign {
+                var: "pub_sink".to_owned(),
+                expr_level: SecLevel::High,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(explicit_err.diagnostic_code(), Some("E-SEC-SECRET-LEAKAGE"));
+        assert!(explicit_err.to_string().contains("E-SEC-SECRET-LEAKAGE"));
+
+        let implicit_err = check_ifc_tini(
+            &env,
+            SecLevel::High,
+            &IfcCmd::Assign {
+                var: "pub_sink".to_owned(),
+                expr_level: SecLevel::Low,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(implicit_err.diagnostic_code(), Some("E-SEC-SECRET-LEAKAGE"));
+        assert!(implicit_err.to_string().contains("E-SEC-SECRET-LEAKAGE"));
+
+        let ct_err = check_ifc_tini(
+            &env,
+            SecLevel::Low,
+            &IfcCmd::CtSelect {
+                target_level: SecLevel::Low,
+                cond_level: SecLevel::High,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(ct_err.diagnostic_code(), Some("E-SEC-SECRET-LEAKAGE"));
+        assert!(ct_err.to_string().contains("E-SEC-SECRET-LEAKAGE"));
     }
 }

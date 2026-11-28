@@ -40,6 +40,9 @@ pub const ERR_LIT_DURATION_INVALID: &str = "E-LIT-DURATION-INVALID";
 /// Error code for incompatible dimensional exponents in additive or equality operations.
 pub const ERR_DIM_MISMATCH: &str = "E-DIM-MISMATCH";
 
+/// Canonical error code for mismatched unit suffixes in additive, subtractive, remainder, or comparison operations.
+pub const ERR_NUM_UNIT_MISMATCH: &str = "E-NUM-UNIT-MISMATCH";
+
 /// Error code for mismatched `Decimal<S>` scales in unaligned additive operations.
 pub const ERR_DECIMAL_SCALE_MISMATCH: &str = "E-DECIMAL-SCALE-MISMATCH";
 
@@ -756,6 +759,319 @@ impl DimLoweringEnv {
     }
 }
 
+/// Parsed unit-suffixed integer or fixed-point decimal literal (GAP-01).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedUnitLiteral {
+    pub mantissa: i128,
+    pub scale: u8,
+    pub unit: String,
+    pub dim: UnitDim,
+}
+
+/// Maps a unit suffix name to its canonical 4-axis `UnitDim` vector.
+pub fn unit_dim_for_suffix(unit: &str) -> UnitDim {
+    match unit {
+        "USD" | "EUR" | "GBP" | "JPY" | "CNY" | "SGD" | "CHF" | "AUD" | "CAD" | "usd" | "eur"
+        | "gbp" | "jpy" | "cny" | "sgd" => UnitDim::USD,
+        "ns" | "us" | "ms" | "s" | "m" | "min" | "h" => UnitDim::SEC,
+        "meter" | "meters" | "km" | "cm" | "mm" => UnitDim::METER,
+        "B" | "KB" | "MB" | "GB" | "Bytes" => UnitDim::BYTES,
+        _ => UnitDim::DIMENSIONLESS,
+    }
+}
+
+/// Parse a unit-suffixed integer or decimal literal (e.g. `"100USD"`, `"10.50USD"`, `"10.50d"`,
+/// `"2000bps"`, `"45Bps"`, `"500ms"`).
+pub fn parse_unit_literal(raw: &str) -> Result<ParsedUnitLiteral, String> {
+    if raw.is_empty() {
+        return Err(format!(
+            "{ERR_LIT_DECIMAL_INVALID}: empty unit literal"
+        ));
+    }
+
+    let (is_neg, unsigned) = if let Some(rest) = raw.strip_prefix('-') {
+        (true, rest)
+    } else if let Some(rest) = raw.strip_prefix('+') {
+        (false, rest)
+    } else {
+        (false, raw)
+    };
+
+    let split_idx = unsigned
+        .find(|c: char| !c.is_ascii_digit() && c != '_' && c != '.')
+        .ok_or_else(|| {
+            format!("{ERR_LIT_DECIMAL_INVALID}: missing unit suffix in `{raw}`")
+        })?;
+
+    let (num_part, unit_part) = unsigned.split_at(split_idx);
+    if unit_part.is_empty()
+        || !unit_part
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic())
+        || !unit_part
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        return Err(format!(
+            "{ERR_LIT_DECIMAL_INVALID}: invalid unit suffix `{unit_part}` in `{raw}`"
+        ));
+    }
+
+    let mut parts = num_part.split('.');
+    let int_part = parts.next().unwrap_or("");
+    let frac_part = parts.next();
+    if parts.next().is_some() {
+        return Err(format!(
+            "{ERR_LIT_DECIMAL_INVALID}: multiple decimal points in `{raw}`"
+        ));
+    }
+    if !is_valid_digit_segment(int_part) {
+        return Err(format!(
+            "{ERR_LIT_DECIMAL_INVALID}: invalid integer part in `{raw}`"
+        ));
+    }
+    if let Some(frac) = frac_part
+        && !is_valid_digit_segment(frac)
+    {
+        return Err(format!(
+            "{ERR_LIT_DECIMAL_INVALID}: invalid fractional part in `{raw}`"
+        ));
+    }
+
+    let mut mantissa: i128 = 0;
+    for byte in int_part.bytes() {
+        if byte == b'_' {
+            continue;
+        }
+        let digit = i128::from(byte - b'0');
+        mantissa = accumulate_decimal_digit(mantissa, digit, is_neg, raw)?;
+    }
+
+    let mut scale: usize = 0;
+    if let Some(frac) = frac_part {
+        for byte in frac.bytes() {
+            if byte == b'_' {
+                continue;
+            }
+            let digit = i128::from(byte - b'0');
+            mantissa = accumulate_decimal_digit(mantissa, digit, is_neg, raw)?;
+            scale += 1;
+        }
+    }
+
+    let scale_u8 = u8::try_from(scale).map_err(|_| {
+        format!("{ERR_LIT_DECIMAL_INVALID}: decimal scale {scale} exceeds u8::MAX in `{raw}`")
+    })?;
+
+    Ok(ParsedUnitLiteral {
+        mantissa,
+        scale: scale_u8,
+        unit: unit_part.to_string(),
+        dim: unit_dim_for_suffix(unit_part),
+    })
+}
+
+/// Checked power of 10 in `i128` (`10^exp`), returning `None` on overflow.
+pub fn checked_pow10_i128(exp: u8) -> Option<i128> {
+    10_i128.checked_pow(u32::from(exp))
+}
+
+/// Aligns two fixed-point `(mantissa, scale)` operands to their common maximum scale using
+/// checked `i128` multiplication.
+pub fn align_scales_i128(
+    lhs_mantissa: i128,
+    lhs_scale: u8,
+    rhs_mantissa: i128,
+    rhs_scale: u8,
+) -> Result<(i128, i128, u8), String> {
+    if lhs_scale == rhs_scale {
+        return Ok((lhs_mantissa, rhs_mantissa, lhs_scale));
+    }
+    if lhs_scale < rhs_scale {
+        let diff = rhs_scale - lhs_scale;
+        let factor = checked_pow10_i128(diff).ok_or_else(|| {
+            format!("E-VM-OVERFLOW: decimal scale alignment 10^{diff} overflows i128")
+        })?;
+        let scaled_lhs = lhs_mantissa.checked_mul(factor).ok_or_else(|| {
+            format!("E-VM-OVERFLOW: decimal scale alignment overflows i128")
+        })?;
+        Ok((scaled_lhs, rhs_mantissa, rhs_scale))
+    } else {
+        let diff = lhs_scale - rhs_scale;
+        let factor = checked_pow10_i128(diff).ok_or_else(|| {
+            format!("E-VM-OVERFLOW: decimal scale alignment 10^{diff} overflows i128")
+        })?;
+        let scaled_rhs = rhs_mantissa.checked_mul(factor).ok_or_else(|| {
+            format!("E-VM-OVERFLOW: decimal scale alignment overflows i128")
+        })?;
+        Ok((lhs_mantissa, scaled_rhs, lhs_scale))
+    }
+}
+
+/// Enforces unit equality for additive, subtractive, remainder, and comparison operations,
+/// emitting `"E-NUM-UNIT-MISMATCH"` on incompatible units.
+pub fn check_same_unit(lhs_unit: &str, rhs_unit: &str) -> Result<(), String> {
+    if lhs_unit == rhs_unit {
+        Ok(())
+    } else {
+        Err(format!(
+            "E-NUM-UNIT-MISMATCH: incompatible units `{lhs_unit}` and `{rhs_unit}`"
+        ))
+    }
+}
+
+fn is_dimensionless_unit(unit: &str) -> bool {
+    unit.is_empty() || unit == "d"
+}
+
+/// Computes the combined unit tag for multiplication (`lhs_unit * rhs_unit`).
+pub fn combine_units_mul(lhs_unit: &str, rhs_unit: &str) -> String {
+    if is_dimensionless_unit(lhs_unit) {
+        rhs_unit.to_string()
+    } else if is_dimensionless_unit(rhs_unit) {
+        lhs_unit.to_string()
+    } else {
+        format!("{lhs_unit}*{rhs_unit}")
+    }
+}
+
+/// Computes the quotient unit tag for division (`lhs_unit / rhs_unit`), canceling matching
+/// right-hand factors (e.g. `(USD*Bps) / Bps -> USD`, `USD / USD -> d`).
+pub fn combine_units_div(lhs_unit: &str, rhs_unit: &str) -> String {
+    if is_dimensionless_unit(rhs_unit) {
+        lhs_unit.to_string()
+    } else if lhs_unit == rhs_unit {
+        "d".to_string()
+    } else if let Some(prefix) = lhs_unit
+        .strip_suffix(rhs_unit)
+        .and_then(|s| s.strip_suffix('*'))
+    {
+        prefix.to_string()
+    } else if let Some(suffix) = lhs_unit
+        .strip_prefix(rhs_unit)
+        .and_then(|s| s.strip_prefix('*'))
+    {
+        suffix.to_string()
+    } else if is_dimensionless_unit(lhs_unit) {
+        format!("1/{rhs_unit}")
+    } else {
+        format!("{lhs_unit}/{rhs_unit}")
+    }
+}
+
+/// Scale-aligned checked `i128` addition with strict same-unit enforcement (`E-NUM-UNIT-MISMATCH`).
+pub fn checked_unit_add(
+    lhs: (i128, u8, &str),
+    rhs: (i128, u8, &str),
+) -> Result<(i128, u8, String), String> {
+    check_same_unit(lhs.2, rhs.2)?;
+    let (al, ar, scale) = align_scales_i128(lhs.0, lhs.1, rhs.0, rhs.1)?;
+    let sum = al
+        .checked_add(ar)
+        .ok_or_else(|| "E-VM-OVERFLOW: checked decimal addition overflow".to_string())?;
+    Ok((sum, scale, lhs.2.to_string()))
+}
+
+/// Scale-aligned checked `i128` subtraction with strict same-unit enforcement (`E-NUM-UNIT-MISMATCH`).
+pub fn checked_unit_sub(
+    lhs: (i128, u8, &str),
+    rhs: (i128, u8, &str),
+) -> Result<(i128, u8, String), String> {
+    check_same_unit(lhs.2, rhs.2)?;
+    let (al, ar, scale) = align_scales_i128(lhs.0, lhs.1, rhs.0, rhs.1)?;
+    let diff = al
+        .checked_sub(ar)
+        .ok_or_else(|| "E-VM-OVERFLOW: checked decimal subtraction overflow".to_string())?;
+    Ok((diff, scale, lhs.2.to_string()))
+}
+
+/// Scale-aligned comparison with strict same-unit enforcement (`E-NUM-UNIT-MISMATCH`).
+pub fn checked_unit_cmp(
+    lhs: (i128, u8, &str),
+    rhs: (i128, u8, &str),
+) -> Result<std::cmp::Ordering, String> {
+    check_same_unit(lhs.2, rhs.2)?;
+    let (al, ar, _) = align_scales_i128(lhs.0, lhs.1, rhs.0, rhs.1)?;
+    Ok(al.cmp(&ar))
+}
+
+/// Checked `i128` multiplication of unit-annotated decimals.
+pub fn checked_unit_mul(
+    lhs: (i128, u8, &str),
+    rhs: (i128, u8, &str),
+) -> Result<(i128, u8, String), String> {
+    let prod = lhs
+        .0
+        .checked_mul(rhs.0)
+        .ok_or_else(|| "E-VM-OVERFLOW: checked decimal multiplication overflow".to_string())?;
+    let scale = lhs
+        .1
+        .checked_add(rhs.1)
+        .ok_or_else(|| "E-VM-OVERFLOW: decimal scale overflow in multiplication".to_string())?;
+    Ok((prod, scale, combine_units_mul(lhs.2, rhs.2)))
+}
+
+/// Checked `i128` division of unit-annotated decimals with unit cancellation.
+pub fn checked_unit_div(
+    lhs: (i128, u8, &str),
+    rhs: (i128, u8, &str),
+) -> Result<(i128, u8, String), String> {
+    if rhs.0 == 0 {
+        return Err("E-VM-DIV-BY-ZERO: decimal division by zero".to_string());
+    }
+    let (al, ar, result_scale) = if lhs.1 < rhs.1 {
+        let diff = rhs.1 - lhs.1;
+        let factor = checked_pow10_i128(diff).ok_or_else(|| {
+            format!("E-VM-OVERFLOW: decimal division scale alignment 10^{diff} overflows i128")
+        })?;
+        let scaled = lhs
+            .0
+            .checked_mul(factor)
+            .ok_or_else(|| "E-VM-OVERFLOW: decimal division numerator overflow".to_string())?;
+        (scaled, rhs.0, 0)
+    } else {
+        (lhs.0, rhs.0, lhs.1 - rhs.1)
+    };
+    let quot = al
+        .checked_div(ar)
+        .ok_or_else(|| "E-VM-OVERFLOW: checked decimal division overflow".to_string())?;
+    Ok((quot, result_scale, combine_units_div(lhs.2, rhs.2)))
+}
+
+/// Scale-aligned checked `i128` remainder with strict same-unit enforcement (`E-NUM-UNIT-MISMATCH`).
+pub fn checked_unit_rem(
+    lhs: (i128, u8, &str),
+    rhs: (i128, u8, &str),
+) -> Result<(i128, u8, String), String> {
+    check_same_unit(lhs.2, rhs.2)?;
+    let (al, ar, scale) = align_scales_i128(lhs.0, lhs.1, rhs.0, rhs.1)?;
+    if ar == 0 {
+        return Err("E-VM-DIV-BY-ZERO: decimal remainder by zero".to_string());
+    }
+    let rem = al
+        .checked_rem(ar)
+        .ok_or_else(|| "E-VM-OVERFLOW: checked decimal remainder overflow".to_string())?;
+    Ok((rem, scale, lhs.2.to_string()))
+}
+
+/// Formats a fixed-point `(mantissa, scale, unit)` value canonically (e.g. `(1050, 2, "USD")` -> `"10.50USD"`).
+pub fn format_decimal_value(mantissa: i128, scale: u8, unit: &str) -> String {
+    if scale == 0 {
+        return format!("{mantissa}{unit}");
+    }
+    let sign = if mantissa < 0 { "-" } else { "" };
+    let abs_str = mantissa.unsigned_abs().to_string();
+    let scale_usize = usize::from(scale);
+    if abs_str.len() <= scale_usize {
+        let zeros = "0".repeat(scale_usize - abs_str.len());
+        format!("{sign}0.{zeros}{abs_str}{unit}")
+    } else {
+        let split = abs_str.len() - scale_usize;
+        format!("{sign}{}.{}{unit}", &abs_str[..split], &abs_str[split..])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -858,5 +1174,51 @@ mod tests {
         );
         let err = env.lower_expr(&mismatch_expr).unwrap_err();
         assert!(err.contains(ERR_DIM_MISMATCH));
+    }
+
+    #[test]
+    fn parses_unit_suffixed_literals_and_runs_scale_aligned_i128_arithmetic() {
+        let usd_int = parse_unit_literal("100USD").expect("100USD");
+        assert_eq!(usd_int.mantissa, 100);
+        assert_eq!(usd_int.scale, 0);
+        assert_eq!(usd_int.unit, "USD");
+        assert_eq!(usd_int.dim, UnitDim::USD);
+
+        let usd_dec = parse_unit_literal("10.50USD").expect("10.50USD");
+        assert_eq!(usd_dec.mantissa, 1050);
+        assert_eq!(usd_dec.scale, 2);
+        assert_eq!(usd_dec.unit, "USD");
+
+        let plain_dec = parse_unit_literal("10.50d").expect("10.50d");
+        assert_eq!(plain_dec.mantissa, 1050);
+        assert_eq!(plain_dec.scale, 2);
+        assert_eq!(plain_dec.unit, "d");
+
+        let bps = parse_unit_literal("2000bps").expect("2000bps");
+        assert_eq!(bps.mantissa, 2000);
+        assert_eq!(bps.scale, 0);
+        assert_eq!(bps.unit, "bps");
+
+        let sum = checked_unit_add((100, 0, "USD"), (1050, 2, "USD")).expect("scale-aligned add");
+        assert_eq!(sum, (11_050, 2, "USD".to_string()));
+        assert_eq!(format_decimal_value(sum.0, sum.1, &sum.2), "110.50USD");
+
+        let diff = checked_unit_sub((11_050, 2, "USD"), (100, 0, "USD")).expect("scale-aligned sub");
+        assert_eq!(diff, (1050, 2, "USD".to_string()));
+
+        assert_eq!(
+            checked_unit_cmp((100, 0, "USD"), (10_000, 2, "USD")),
+            Ok(std::cmp::Ordering::Equal)
+        );
+
+        let prod = checked_unit_mul((8000, 0, "USD"), (20, 0, "Bps")).expect("mul");
+        assert_eq!(prod, (160_000, 0, "USD*Bps".to_string()));
+        let fee = checked_unit_div((prod.0, prod.1, &prod.2), (10_000, 0, "Bps")).expect("div");
+        assert_eq!(fee, (16, 0, "USD".to_string()));
+
+        let mismatch = checked_unit_add((100, 0, "USD"), (100, 0, "EUR")).unwrap_err();
+        assert!(mismatch.contains(ERR_NUM_UNIT_MISMATCH));
+        let cmp_mismatch = checked_unit_cmp((100, 0, "USD"), (2000, 0, "bps")).unwrap_err();
+        assert!(cmp_mismatch.contains(ERR_NUM_UNIT_MISMATCH));
     }
 }

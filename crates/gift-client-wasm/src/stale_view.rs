@@ -33,46 +33,62 @@ impl IdempotencyToken {
         command_fp: u64,
         client_nonce: u64,
     ) -> Self {
-        const DOMAIN: &[u8; 16] = b"gift.m6.idemp.v1";
-        let b0 = schema_fp.to_be_bytes();
-        let b1 = entity_id.to_be_bytes();
-        let b2 = base_version.to_be_bytes();
-        let b3 = command_fp.to_be_bytes();
-        let b4 = client_nonce.to_be_bytes();
-        let mut buf = [0u8; 56];
-        let mut i = 0;
-        while i < 16 {
-            buf[i] = DOMAIN[i];
-            i += 1;
-        }
-        let mut j = 0;
-        while j < 8 {
-            buf[16 + j] = b0[j];
-            buf[24 + j] = b1[j];
-            buf[32 + j] = b2[j];
-            buf[40 + j] = b3[j];
-            buf[48 + j] = b4[j];
-            j += 1;
-        }
-        let digest = sha256_nostd(&buf);
+        const DOMAIN: [u8; 16] = *b"gift.m6.idemp.v1";
+        let [d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15] = DOMAIN;
+        let [a0, a1, a2, a3, a4, a5, a6, a7] = schema_fp.to_be_bytes();
+        let [b0, b1, b2, b3, b4, b5, b6, b7] = entity_id.to_be_bytes();
+        let [c0, c1, c2, c3, c4, c5, c6, c7] = base_version.to_be_bytes();
+        let [e0, e1, e2, e3, e4, e5, e6, e7] = command_fp.to_be_bytes();
+        let [f0, f1, f2, f3, f4, f5, f6, f7] = client_nonce.to_be_bytes();
+        let buf = [
+            d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15, a0, a1, a2, a3,
+            a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, e0, e1,
+            e2, e3, e4, e5, e6, e7, f0, f1, f2, f3, f4, f5, f6, f7,
+        ];
+        let [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, ..] =
+            sha256_nostd(&buf);
         Self([
-            digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
-            digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14],
-            digest[15],
+            h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
         ])
     }
 
     /// Zero-allocation encoding into 32 lowercase hexadecimal ASCII bytes (suitable for an `Idempotency-Key` HTTP header).
     pub const fn to_hex_bytes(&self) -> [u8; 32] {
-        let mut out = [0u8; 32];
-        let mut i = 0;
-        while i < 16 {
-            let b = self.0[i];
-            out[i * 2] = nibble_to_hex(b >> 4);
-            out[i * 2 + 1] = nibble_to_hex(b & 0x0f);
-            i += 1;
-        }
-        out
+        let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] = self.0;
+        [
+            nibble_to_hex(b0 >> 4),
+            nibble_to_hex(b0 & 0x0f),
+            nibble_to_hex(b1 >> 4),
+            nibble_to_hex(b1 & 0x0f),
+            nibble_to_hex(b2 >> 4),
+            nibble_to_hex(b2 & 0x0f),
+            nibble_to_hex(b3 >> 4),
+            nibble_to_hex(b3 & 0x0f),
+            nibble_to_hex(b4 >> 4),
+            nibble_to_hex(b4 & 0x0f),
+            nibble_to_hex(b5 >> 4),
+            nibble_to_hex(b5 & 0x0f),
+            nibble_to_hex(b6 >> 4),
+            nibble_to_hex(b6 & 0x0f),
+            nibble_to_hex(b7 >> 4),
+            nibble_to_hex(b7 & 0x0f),
+            nibble_to_hex(b8 >> 4),
+            nibble_to_hex(b8 & 0x0f),
+            nibble_to_hex(b9 >> 4),
+            nibble_to_hex(b9 & 0x0f),
+            nibble_to_hex(b10 >> 4),
+            nibble_to_hex(b10 & 0x0f),
+            nibble_to_hex(b11 >> 4),
+            nibble_to_hex(b11 & 0x0f),
+            nibble_to_hex(b12 >> 4),
+            nibble_to_hex(b12 & 0x0f),
+            nibble_to_hex(b13 >> 4),
+            nibble_to_hex(b13 & 0x0f),
+            nibble_to_hex(b14 >> 4),
+            nibble_to_hex(b14 & 0x0f),
+            nibble_to_hex(b15 >> 4),
+            nibble_to_hex(b15 & 0x0f),
+        ]
     }
 }
 
@@ -101,6 +117,100 @@ pub enum TransitionError {
     NotInConflict = 2005,
     /// Missing server conflict snapshot.
     MissingServerSnapshot = 2006,
+    /// Client/server schema fingerprint mismatch (`E-M6-SCHEMA-DRIFT`).
+    SchemaDrift = 2007,
+}
+
+impl TransitionError {
+    /// Maps transition errors to their canonical SPEC-M6 diagnostic codes.
+    #[inline]
+    pub const fn diagnostic_code(self) -> Option<&'static str> {
+        match self {
+            Self::InFlightDifferentCommand => Some("E-M6-INFLIGHT-CONFLICT"),
+            Self::MustRecoverBeforeSubmit => Some("E-M6-MUST-RECOVER"),
+            Self::NonMonotonicVersion => Some("E-M6-CAUSAL-OUT-OF-ORDER"),
+            Self::SchemaDrift => Some("E-M6-SCHEMA-DRIFT"),
+            Self::NotSubmitting | Self::NotInConflict | Self::MissingServerSnapshot => None,
+        }
+    }
+}
+
+/// Pass-5 Causal UI epoch watermark accompanying every server projection or acknowledgement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CausalEpoch {
+    pub logical_clock: u64,
+    pub causal_tx_id: u64,
+    pub schema_fp: u64,
+}
+
+/// Structured `#![no_std]` diagnostic emitted by Pass-5 Causal UI & `StaleView` guards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CausalUiDiagnostic {
+    pub code: &'static str,
+    pub error: TransitionError,
+    pub expected_watermark: u64,
+    pub observed_value: u64,
+}
+
+/// Monotonic Lamport/causal watermark guard enforcing schema alignment and causal ordering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CausalWatermarkGuard {
+    schema_fp: u64,
+    committed_clock: u64,
+    last_tx_id: u64,
+}
+
+impl CausalWatermarkGuard {
+    pub const fn new(schema_fp: u64, initial_clock: u64) -> Self {
+        Self {
+            schema_fp,
+            committed_clock: initial_clock,
+            last_tx_id: 0,
+        }
+    }
+
+    #[inline]
+    pub const fn schema_fp(&self) -> u64 {
+        self.schema_fp
+    }
+
+    #[inline]
+    pub const fn committed_clock(&self) -> u64 {
+        self.committed_clock
+    }
+
+    #[inline]
+    pub const fn last_tx_id(&self) -> u64 {
+        self.last_tx_id
+    }
+
+    /// Validates and advances the causal watermark for an incoming Pass-5 projection epoch:
+    /// - Rejects mismatched `schema_fp` with `E-M6-SCHEMA-DRIFT`.
+    /// - Rejects regressed `logical_clock` (or regressed `causal_tx_id` at the same clock)
+    ///   with `E-M6-CAUSAL-OUT-OF-ORDER`.
+    pub fn apply_epoch(&mut self, epoch: CausalEpoch) -> Result<(), CausalUiDiagnostic> {
+        if epoch.schema_fp != self.schema_fp {
+            return Err(CausalUiDiagnostic {
+                code: "E-M6-SCHEMA-DRIFT",
+                error: TransitionError::SchemaDrift,
+                expected_watermark: self.schema_fp,
+                observed_value: epoch.schema_fp,
+            });
+        }
+        if epoch.logical_clock < self.committed_clock
+            || (epoch.logical_clock == self.committed_clock && epoch.causal_tx_id < self.last_tx_id)
+        {
+            return Err(CausalUiDiagnostic {
+                code: "E-M6-CAUSAL-OUT-OF-ORDER",
+                error: TransitionError::NonMonotonicVersion,
+                expected_watermark: self.committed_clock,
+                observed_value: epoch.logical_clock,
+            });
+        }
+        self.committed_clock = epoch.logical_clock;
+        self.last_tx_id = epoch.causal_tx_id;
+        Ok(())
+    }
 }
 
 /// Non-generic state metadata factored out of `StaleView<E>` so state-machine
@@ -232,6 +342,11 @@ impl<E> StaleView<E> {
     }
 
     #[inline]
+    pub const fn schema_fp(&self) -> u64 {
+        self.meta.schema_fp
+    }
+
+    #[inline]
     pub const fn phase(&self) -> ViewPhase {
         self.meta.phase
     }
@@ -283,6 +398,47 @@ impl<E> StaleView<E> {
         self.meta.begin_submit(command_fp, client_nonce)
     }
 
+    /// Pass-5 checked submission entrypoint emitting canonical `E-M6-*` diagnostics:
+    /// - `E-M6-SCHEMA-DRIFT` when `schema_fp` diverges from the view's manifest fingerprint
+    /// - `E-M6-INFLIGHT-CONFLICT` when a different `command_fp` is submitted while `Submitting`
+    /// - `E-M6-MUST-RECOVER` when submitted while in `StaleConflict` prior to recovery
+    pub fn begin_submit_checked(
+        &mut self,
+        schema_fp: u64,
+        command_fp: u64,
+        client_nonce: u64,
+    ) -> Result<SubmitTicket, CausalUiDiagnostic> {
+        if schema_fp != self.meta.schema_fp {
+            return Err(CausalUiDiagnostic {
+                code: "E-M6-SCHEMA-DRIFT",
+                error: TransitionError::SchemaDrift,
+                expected_watermark: self.meta.schema_fp,
+                observed_value: schema_fp,
+            });
+        }
+        match self.meta.begin_submit(command_fp, client_nonce) {
+            Ok(ticket) => Ok(ticket),
+            Err(TransitionError::InFlightDifferentCommand) => Err(CausalUiDiagnostic {
+                code: "E-M6-INFLIGHT-CONFLICT",
+                error: TransitionError::InFlightDifferentCommand,
+                expected_watermark: self.meta.active_command_fp.unwrap_or(0),
+                observed_value: command_fp,
+            }),
+            Err(TransitionError::MustRecoverBeforeSubmit) => Err(CausalUiDiagnostic {
+                code: "E-M6-MUST-RECOVER",
+                error: TransitionError::MustRecoverBeforeSubmit,
+                expected_watermark: self.meta.server_version,
+                observed_value: self.meta.view_version,
+            }),
+            Err(other) => Err(CausalUiDiagnostic {
+                code: other.diagnostic_code().unwrap_or("E-M6-CAUSAL-OUT-OF-ORDER"),
+                error: other,
+                expected_watermark: self.meta.view_version,
+                observed_value: command_fp,
+            }),
+        }
+    }
+
     /// Server commit acknowledgement (`200`/`201`): `Submitting` -> `Fresh`.
     #[inline]
     pub fn on_commit_ok(&mut self, new_version: u64, committed: E) -> Result<(), TransitionError> {
@@ -290,6 +446,54 @@ impl<E> StaleView<E> {
         self.local_draft = committed;
         self.server_snapshot = None;
         Ok(())
+    }
+
+    /// Pass-5 checked commit acknowledgement enforcing schema alignment, recovery discipline,
+    /// and strict causal monotonicity (`E-M6-SCHEMA-DRIFT`, `E-M6-MUST-RECOVER`, `E-M6-CAUSAL-OUT-OF-ORDER`).
+    pub fn on_commit_ok_checked(
+        &mut self,
+        epoch: CausalEpoch,
+        new_version: u64,
+        committed: E,
+    ) -> Result<(), CausalUiDiagnostic> {
+        if epoch.schema_fp != self.meta.schema_fp {
+            return Err(CausalUiDiagnostic {
+                code: "E-M6-SCHEMA-DRIFT",
+                error: TransitionError::SchemaDrift,
+                expected_watermark: self.meta.schema_fp,
+                observed_value: epoch.schema_fp,
+            });
+        }
+        if self.meta.phase == ViewPhase::StaleConflict {
+            return Err(CausalUiDiagnostic {
+                code: "E-M6-MUST-RECOVER",
+                error: TransitionError::MustRecoverBeforeSubmit,
+                expected_watermark: self.meta.server_version,
+                observed_value: self.meta.view_version,
+            });
+        }
+        if new_version <= self.meta.view_version || epoch.logical_clock < self.meta.view_version {
+            let observed = if new_version <= self.meta.view_version {
+                new_version
+            } else {
+                epoch.logical_clock
+            };
+            return Err(CausalUiDiagnostic {
+                code: "E-M6-CAUSAL-OUT-OF-ORDER",
+                error: TransitionError::NonMonotonicVersion,
+                expected_watermark: self.meta.view_version,
+                observed_value: observed,
+            });
+        }
+        match self.on_commit_ok(new_version, committed) {
+            Ok(()) => Ok(()),
+            Err(err) => Err(CausalUiDiagnostic {
+                code: err.diagnostic_code().unwrap_or("E-M6-CAUSAL-OUT-OF-ORDER"),
+                error: err,
+                expected_watermark: self.meta.view_version,
+                observed_value: new_version,
+            }),
+        }
     }
 
     /// Handles a server version conflict (`409 Conflict`) or stale-view push notification, transitioning to `StaleConflict`.
@@ -302,6 +506,47 @@ impl<E> StaleView<E> {
         self.meta.on_stale_conflict(server_version)?;
         self.server_snapshot = Some(server_snapshot);
         Ok(())
+    }
+
+    /// Pass-5 checked stale-conflict handler enforcing schema alignment and causal monotonicity
+    /// (`E-M6-SCHEMA-DRIFT`, `E-M6-CAUSAL-OUT-OF-ORDER`).
+    pub fn on_stale_conflict_checked(
+        &mut self,
+        epoch: CausalEpoch,
+        server_version: u64,
+        server_snapshot: E,
+    ) -> Result<(), CausalUiDiagnostic> {
+        if epoch.schema_fp != self.meta.schema_fp {
+            return Err(CausalUiDiagnostic {
+                code: "E-M6-SCHEMA-DRIFT",
+                error: TransitionError::SchemaDrift,
+                expected_watermark: self.meta.schema_fp,
+                observed_value: epoch.schema_fp,
+            });
+        }
+        if server_version <= self.meta.view_version || epoch.logical_clock < self.meta.view_version
+        {
+            let observed = if server_version <= self.meta.view_version {
+                server_version
+            } else {
+                epoch.logical_clock
+            };
+            return Err(CausalUiDiagnostic {
+                code: "E-M6-CAUSAL-OUT-OF-ORDER",
+                error: TransitionError::NonMonotonicVersion,
+                expected_watermark: self.meta.view_version,
+                observed_value: observed,
+            });
+        }
+        match self.on_stale_conflict(server_version, server_snapshot) {
+            Ok(()) => Ok(()),
+            Err(err) => Err(CausalUiDiagnostic {
+                code: err.diagnostic_code().unwrap_or("E-M6-CAUSAL-OUT-OF-ORDER"),
+                error: err,
+                expected_watermark: self.meta.view_version,
+                observed_value: server_version,
+            }),
+        }
     }
 
     /// Deterministic rebase recovery: `StaleConflict` -> `Recovered`.
@@ -444,5 +689,123 @@ mod tests {
         let s = core::str::from_utf8(&hex).unwrap();
         assert_eq!(s.len(), 32);
         assert!(s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+    }
+
+    #[test]
+    fn pass5_causal_ui_emits_all_four_canonical_m6_diagnostics() {
+        const SCHEMA_FP: u64 = 0x1122_3344_5566_7788;
+        let mut guard = CausalWatermarkGuard::new(SCHEMA_FP, 10);
+
+        // 1. E-M6-SCHEMA-DRIFT via CausalWatermarkGuard
+        let drift = guard
+            .apply_epoch(CausalEpoch {
+                logical_clock: 11,
+                causal_tx_id: 1,
+                schema_fp: 0xdead_beef,
+            })
+            .unwrap_err();
+        assert_eq!(drift.code, "E-M6-SCHEMA-DRIFT");
+        assert_eq!(drift.error, TransitionError::SchemaDrift);
+        assert_eq!(
+            drift.error.diagnostic_code(),
+            Some("E-M6-SCHEMA-DRIFT")
+        );
+
+        // Valid advance to clock 12, tx 5.
+        guard
+            .apply_epoch(CausalEpoch {
+                logical_clock: 12,
+                causal_tx_id: 5,
+                schema_fp: SCHEMA_FP,
+            })
+            .unwrap();
+        assert_eq!(guard.committed_clock(), 12);
+        assert_eq!(guard.last_tx_id(), 5);
+
+        // 2. E-M6-CAUSAL-OUT-OF-ORDER on Lamport clock regression (and tx_id regression at same clock).
+        let regressed = guard
+            .apply_epoch(CausalEpoch {
+                logical_clock: 11,
+                causal_tx_id: 6,
+                schema_fp: SCHEMA_FP,
+            })
+            .unwrap_err();
+        assert_eq!(regressed.code, "E-M6-CAUSAL-OUT-OF-ORDER");
+        assert_eq!(regressed.error, TransitionError::NonMonotonicVersion);
+        assert_eq!(
+            regressed.error.diagnostic_code(),
+            Some("E-M6-CAUSAL-OUT-OF-ORDER")
+        );
+
+        let same_clock_regressed_tx = guard
+            .apply_epoch(CausalEpoch {
+                logical_clock: 12,
+                causal_tx_id: 4,
+                schema_fp: SCHEMA_FP,
+            })
+            .unwrap_err();
+        assert_eq!(same_clock_regressed_tx.code, "E-M6-CAUSAL-OUT-OF-ORDER");
+
+        // 3. E-M6-INFLIGHT-CONFLICT and E-M6-SCHEMA-DRIFT on StaleView::begin_submit_checked.
+        let mut view = StaleView::new(
+            77,
+            SCHEMA_FP,
+            5,
+            OrderDraft {
+                amount_cents: 2500,
+                note_code: 1,
+            },
+        );
+        assert_eq!(view.schema_fp(), SCHEMA_FP);
+        let submit_drift = view.begin_submit_checked(0x9999, 0xaaaa, 1).unwrap_err();
+        assert_eq!(submit_drift.code, "E-M6-SCHEMA-DRIFT");
+
+        view.begin_submit_checked(SCHEMA_FP, 0xaaaa, 1).unwrap();
+        let inflight = view.begin_submit_checked(SCHEMA_FP, 0xbbbb, 2).unwrap_err();
+        assert_eq!(inflight.code, "E-M6-INFLIGHT-CONFLICT");
+        assert_eq!(inflight.error, TransitionError::InFlightDifferentCommand);
+        assert_eq!(
+            inflight.error.diagnostic_code(),
+            Some("E-M6-INFLIGHT-CONFLICT")
+        );
+
+        // Out-of-order commit ack (version <= view_version) emits E-M6-CAUSAL-OUT-OF-ORDER.
+        let bad_ack = view
+            .on_commit_ok_checked(
+                CausalEpoch {
+                    logical_clock: 5,
+                    causal_tx_id: 1,
+                    schema_fp: SCHEMA_FP,
+                },
+                5,
+                OrderDraft {
+                    amount_cents: 2500,
+                    note_code: 1,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(bad_ack.code, "E-M6-CAUSAL-OUT-OF-ORDER");
+
+        // 4. E-M6-MUST-RECOVER after transitioning to StaleConflict.
+        view.on_stale_conflict_checked(
+            CausalEpoch {
+                logical_clock: 7,
+                causal_tx_id: 2,
+                schema_fp: SCHEMA_FP,
+            },
+            7,
+            OrderDraft {
+                amount_cents: 3000,
+                note_code: 2,
+            },
+        )
+        .unwrap();
+        let must_recover = view.begin_submit_checked(SCHEMA_FP, 0xaaaa, 3).unwrap_err();
+        assert_eq!(must_recover.code, "E-M6-MUST-RECOVER");
+        assert_eq!(must_recover.error, TransitionError::MustRecoverBeforeSubmit);
+        assert_eq!(
+            must_recover.error.diagnostic_code(),
+            Some("E-M6-MUST-RECOVER")
+        );
     }
 }

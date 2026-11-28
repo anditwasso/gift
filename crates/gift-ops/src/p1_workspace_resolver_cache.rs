@@ -180,8 +180,8 @@ impl PackageManifest {
             if line.is_empty() {
                 continue;
             }
-            if line.starts_with('[') && line.ends_with(']') {
-                section = line[1..line.len() - 1].trim().to_string();
+            if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                section = inner.trim().to_string();
                 continue;
             }
             let (raw_key, raw_val) =
@@ -244,11 +244,9 @@ impl PackageManifest {
 }
 
 fn parse_toml_string(raw: &str) -> Option<String> {
-    if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
-        Some(raw[1..raw.len() - 1].to_string())
-    } else {
-        None
-    }
+    raw.strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .map(str::to_string)
 }
 
 /// Errors produced by MVS package resolution and lockfile validation.
@@ -476,8 +474,21 @@ impl MvsResolver {
             let manifest = if current == root.name {
                 root
             } else {
-                let ver = selected[&current];
-                &self.registry[&current][&ver]
+                let ver = *selected.get(&current).ok_or_else(|| {
+                    ResolveError::UnsatisfiedDependency {
+                        requester: root.name.clone(),
+                        dependency: current.clone(),
+                        required: SemVer::new(0, 0, 0),
+                    }
+                })?;
+                self.registry
+                    .get(&current)
+                    .and_then(|versions| versions.get(&ver))
+                    .ok_or_else(|| ResolveError::UnsatisfiedDependency {
+                        requester: root.name.clone(),
+                        dependency: current.clone(),
+                        required: ver,
+                    })?
             };
             let deps_set = adj.entry(current.clone()).or_default();
             for dep_name in manifest.dependencies.keys() {
@@ -502,8 +513,21 @@ impl MvsResolver {
             let manifest = if pkg_name == &root.name {
                 root
             } else {
-                let ver = selected[pkg_name];
-                &self.registry[pkg_name][&ver]
+                let ver = *selected.get(pkg_name).ok_or_else(|| {
+                    ResolveError::UnsatisfiedDependency {
+                        requester: root.name.clone(),
+                        dependency: pkg_name.clone(),
+                        required: SemVer::new(0, 0, 0),
+                    }
+                })?;
+                self.registry
+                    .get(pkg_name)
+                    .and_then(|versions| versions.get(&ver))
+                    .ok_or_else(|| ResolveError::UnsatisfiedDependency {
+                        requester: root.name.clone(),
+                        dependency: pkg_name.clone(),
+                        required: ver,
+                    })?
             };
             let mut resolved_deps = BTreeMap::new();
             for dep_name in manifest.dependencies.keys() {
@@ -590,14 +614,8 @@ fn dfs_visit(
         for next in neighbors {
             match colors.get(next).copied().unwrap_or(DfsColor::Unvisited) {
                 DfsColor::Visiting => {
-                    let mut start_idx = 0;
-                    for (idx, item) in stack.iter().enumerate() {
-                        if item == next {
-                            start_idx = idx;
-                            break;
-                        }
-                    }
-                    let mut cycle = stack[start_idx..].to_vec();
+                    let start_idx = stack.iter().position(|item| item == next).unwrap_or(0);
+                    let mut cycle = stack.get(start_idx..).unwrap_or_default().to_vec();
                     cycle.push(next.clone());
                     return Some(cycle);
                 }
@@ -975,9 +993,15 @@ impl WorkspaceSymbolResolver {
         for (mod_path, module) in &modules {
             let mut refs = Vec::with_capacity(module.imports.len());
             for imp in &module.imports {
-                let target_mod = &modules[&imp.target_module];
-                let target_sym = symbol_index[&imp.target_module]
-                    .get(&imp.symbol_name)
+                let target_mod = modules.get(&imp.target_module).ok_or_else(|| {
+                    WorkspaceSymbolError::UnresolvedModule {
+                        importing_module: mod_path.clone(),
+                        target_module: imp.target_module.clone(),
+                    }
+                })?;
+                let target_sym = symbol_index
+                    .get(&imp.target_module)
+                    .and_then(|mod_syms| mod_syms.get(&imp.symbol_name))
                     .ok_or_else(|| WorkspaceSymbolError::UnresolvedSymbol {
                         importing_module: mod_path.clone(),
                         target_module: imp.target_module.clone(),

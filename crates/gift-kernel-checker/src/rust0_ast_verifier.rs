@@ -78,8 +78,12 @@ pub fn compute_rust0_source_digest(rust0_source: &str) -> String {
     let digest = sha256_bytes(normalized.as_bytes());
     let mut hex = String::with_capacity(64);
     for byte in digest {
-        hex.push(HEX[(byte >> 4) as usize] as char);
-        hex.push(HEX[(byte & 0x0f) as usize] as char);
+        if let Some(&hi) = HEX.get((byte >> 4) as usize) {
+            hex.push(hi as char);
+        }
+        if let Some(&lo) = HEX.get((byte & 0x0f) as usize) {
+            hex.push(lo as char);
+        }
     }
     hex
 }
@@ -91,7 +95,7 @@ fn is_ident_byte(b: u8) -> bool {
 /// Checks if a Rust raw string (`r"..."`, `r#"..."#`, `br#"..."#`, `cr#"..."#`) starts at `idx`.
 /// Returns `Some((prefix_len, hash_count))` where `prefix_len` covers through the opening `"`.
 fn match_raw_string_start(bytes: &[u8], idx: usize) -> Option<(usize, usize)> {
-    if idx > 0 && is_ident_byte(bytes[idx - 1]) {
+    if idx > 0 && bytes.get(idx - 1).is_some_and(|&b| is_ident_byte(b)) {
         return None;
     }
     let r_pos = if bytes.get(idx) == Some(&b'r') {
@@ -121,10 +125,13 @@ fn strip_comments_and_strings(source: &str) -> String {
     let mut out = String::with_capacity(bytes.len());
     let mut i = 0usize;
 
-    while i < bytes.len() {
+    while let Some(&b) = bytes.get(i) {
         // Line comment: `// ...`
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            while i < bytes.len() && bytes[i] != b'\n' {
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            while let Some(&cur) = bytes.get(i) {
+                if cur == b'\n' {
+                    break;
+                }
                 out.push(' ');
                 i += 1;
             }
@@ -132,23 +139,26 @@ fn strip_comments_and_strings(source: &str) -> String {
         }
 
         // Nested block comment: `/* ... */`
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
             let mut depth = 1usize;
             out.push(' ');
             out.push(' ');
             i += 2;
-            while i < bytes.len() && depth > 0 {
-                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            while depth > 0 {
+                let Some(&cur) = bytes.get(i) else {
+                    break;
+                };
+                if cur == b'/' && bytes.get(i + 1) == Some(&b'*') {
                     depth += 1;
                     out.push(' ');
                     out.push(' ');
                     i += 2;
-                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                } else if cur == b'*' && bytes.get(i + 1) == Some(&b'/') {
                     depth -= 1;
                     out.push(' ');
                     out.push(' ');
                     i += 2;
-                } else if bytes[i] == b'\n' {
+                } else if cur == b'\n' {
                     out.push('\n');
                     i += 1;
                 } else {
@@ -165,8 +175,8 @@ fn strip_comments_and_strings(source: &str) -> String {
                 out.push(' ');
             }
             i += prefix_len;
-            while i < bytes.len() {
-                if bytes[i] == b'"' {
+            while let Some(&cur) = bytes.get(i) {
+                if cur == b'"' {
                     let mut matched = 0usize;
                     while matched < hashes && bytes.get(i + 1 + matched) == Some(&b'#') {
                         matched += 1;
@@ -179,7 +189,7 @@ fn strip_comments_and_strings(source: &str) -> String {
                         break;
                     }
                 }
-                if bytes[i] == b'\n' {
+                if cur == b'\n' {
                     out.push('\n');
                 } else {
                     out.push(' ');
@@ -190,26 +200,26 @@ fn strip_comments_and_strings(source: &str) -> String {
         }
 
         // Standard string literal: `"..."` (handles `\"` and `\\` escapes)
-        if bytes[i] == b'"' {
+        if b == b'"' {
             out.push(' ');
             i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
+            while let Some(&cur) = bytes.get(i) {
+                if cur == b'\\' {
                     out.push(' ');
                     i += 1;
-                    if i < bytes.len() {
-                        if bytes[i] == b'\n' {
+                    if let Some(&escaped) = bytes.get(i) {
+                        if escaped == b'\n' {
                             out.push('\n');
                         } else {
                             out.push(' ');
                         }
                         i += 1;
                     }
-                } else if bytes[i] == b'"' {
+                } else if cur == b'"' {
                     out.push(' ');
                     i += 1;
                     break;
-                } else if bytes[i] == b'\n' {
+                } else if cur == b'\n' {
                     out.push('\n');
                     i += 1;
                 } else {
@@ -221,13 +231,13 @@ fn strip_comments_and_strings(source: &str) -> String {
         }
 
         // Character literal: `'"'`, `'\''`, `'\\'` (avoid confusing `'"'` with string start)
-        if bytes[i] == b'\'' {
+        if b == b'\'' {
             if bytes.get(i + 1) == Some(&b'\\') {
                 let mut j = i + 2;
-                if j < bytes.len() && bytes[j] != b'\n' {
+                if bytes.get(j).is_some_and(|&c| c != b'\n') {
                     j += 1;
                 }
-                while j < bytes.len() && bytes[j] != b'\'' && bytes[j] != b'\n' && j - i <= 12 {
+                while bytes.get(j).is_some_and(|&c| c != b'\'' && c != b'\n') && j - i <= 12 {
                     j += 1;
                 }
                 if bytes.get(j) == Some(&b'\'') {
@@ -237,7 +247,7 @@ fn strip_comments_and_strings(source: &str) -> String {
                     i = j + 1;
                     continue;
                 }
-            } else if bytes.get(i + 1).is_some_and(|&b| b != b'\n' && b != b'\'')
+            } else if bytes.get(i + 1).is_some_and(|&c| c != b'\n' && c != b'\'')
                 && bytes.get(i + 2) == Some(&b'\'')
             {
                 out.push(' ');
@@ -248,8 +258,8 @@ fn strip_comments_and_strings(source: &str) -> String {
             }
         }
 
-        if bytes[i].is_ascii() {
-            out.push(bytes[i] as char);
+        if b.is_ascii() {
+            out.push(b as char);
         } else {
             out.push(' ');
         }

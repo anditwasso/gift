@@ -46,10 +46,9 @@ impl BuildKey {
 
 impl fmt::Display for BuildKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
         for &byte in &self.0 {
-            f.write_char(HEX_DIGITS[(byte >> 4) as usize] as char)?;
-            f.write_char(HEX_DIGITS[(byte & 0x0f) as usize] as char)?;
+            f.write_char(nibble_to_hex_char(byte >> 4))?;
+            f.write_char(nibble_to_hex_char(byte & 0x0f))?;
         }
         Ok(())
     }
@@ -528,33 +527,40 @@ fn strip_prefix_case_aware<'a>(path: &'a str, root: &str) -> &'a str {
         return rest.trim_start_matches('/');
     }
     // Handle case-insensitive Windows drive letter (e.g. lowercase vs uppercase drive prefix).
-    if path.len() >= root.len()
-        && path.is_char_boundary(root.len())
-        && path[..root.len()].eq_ignore_ascii_case(root)
+    if let (Some(prefix), Some(rest)) = (path.get(..root.len()), path.get(root.len()..))
+        && prefix.eq_ignore_ascii_case(root)
+        && (rest.is_empty() || rest.starts_with('/'))
     {
-        let rest = &path[root.len()..];
-        if rest.is_empty() || rest.starts_with('/') {
-            return rest.trim_start_matches('/');
-        }
+        return rest.trim_start_matches('/');
     }
     path
 }
 
 fn strip_windows_drive_prefix(path: &str) -> &str {
     let bytes = path.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        &path[2..]
+    if let (Some(&first), Some(&second), Some(rest)) =
+        (bytes.first(), bytes.get(1), path.get(2..))
+        && first.is_ascii_alphabetic()
+        && second == b':'
+    {
+        rest
     } else {
         path
     }
 }
 
+fn nibble_to_hex_char(nibble: u8) -> char {
+    match nibble & 0x0f {
+        d @ 0..=9 => (b'0' + d) as char,
+        d => (b'a' + d.saturating_sub(10)) as char,
+    }
+}
+
 fn bytes_to_hex(bytes: &[u8; 32]) -> String {
-    const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(REPRO_KEY_HEX_LEN);
     for &byte in bytes {
-        out.push(HEX_DIGITS[(byte >> 4) as usize] as char);
-        out.push(HEX_DIGITS[(byte & 0x0f) as usize] as char);
+        out.push(nibble_to_hex_char(byte >> 4));
+        out.push(nibble_to_hex_char(byte & 0x0f));
     }
     out
 }

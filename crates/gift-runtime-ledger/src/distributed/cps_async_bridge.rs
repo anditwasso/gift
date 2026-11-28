@@ -149,9 +149,8 @@ fn blake3_hash_expr(expr: &StraightLineExpr) -> ([u8; 32], u64) {
     let mut hasher = blake3::Hasher::new_derive_key("gift.cps.schema.v1");
     blake3_feed_expr(expr, &mut hasher);
     let digest = *hasher.finalize().as_bytes();
-    let prefix = u64::from_le_bytes([
-        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
-    ]);
+    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
+    let prefix = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]);
     (digest, prefix)
 }
 
@@ -440,11 +439,11 @@ impl LoweredNode {
                 acc,
                 cancelled,
             } => {
-                while *idx < steps.len() {
+                while let Some(step_node) = steps.get_mut(*idx) {
                     if *cancelled {
-                        steps[*idx].request_cancel();
+                        step_node.request_cancel();
                     }
-                    let res = steps[*idx].step(reply.take(), now_ms);
+                    let res = step_node.step(reply.take(), now_ms);
                     match res {
                         StepResult::Yielded(call) => return StepResult::Yielded(call),
                         StepResult::Ready(v) => {
@@ -1112,8 +1111,8 @@ impl<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> EmbassyCpsTask<M, H
                     HostCall::StreamNext { .. } => 2,
                     HostCall::SleepUntil { .. } => 3,
                 };
-                if self.trace_len < TRACE_CAP {
-                    self.trace_ring[self.trace_len] = Some(tag);
+                if let Some(slot) = self.trace_ring.get_mut(self.trace_len) {
+                    *slot = Some(tag);
                     self.trace_len += 1;
                 }
                 let (next_reply, next_now) = self.host.dispatch(call, self.now_ms);

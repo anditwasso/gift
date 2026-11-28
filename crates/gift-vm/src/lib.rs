@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 // @spec(SPEC-M4)
 
 //! `gift-vm`: Register-based typed bytecode VM with weighted fuel metering,
@@ -267,14 +276,18 @@ pub fn decode_gfvm1(bytes: &[u8]) -> Result<Gfvm1Module, VmError> {
         return Err(VmError::UnexpectedEof);
     }
 
-    let body_len = bytes.len() - DIGEST_LEN;
-    let payload = &bytes[..body_len];
-    let expected_digest = &bytes[body_len..];
+    let body_len = bytes
+        .len()
+        .checked_sub(DIGEST_LEN)
+        .ok_or(VmError::UnexpectedEof)?;
+    let payload = bytes.get(..body_len).ok_or(VmError::UnexpectedEof)?;
+    let expected_digest = bytes.get(body_len..).ok_or(VmError::UnexpectedEof)?;
 
-    if &payload[0..5] != GFVM1_MAGIC_BYTES {
+    let magic = payload.get(0..5).ok_or(VmError::UnexpectedEof)?;
+    if magic != GFVM1_MAGIC_BYTES {
         return Err(VmError::InvalidMagic);
     }
-    let version = payload[5];
+    let version = *payload.get(5).ok_or(VmError::UnexpectedEof)?;
     if version != GFVM1_FORMAT_VERSION {
         return Err(VmError::UnsupportedVersion(version));
     }
@@ -284,7 +297,8 @@ pub fn decode_gfvm1(bytes: &[u8]) -> Result<Gfvm1Module, VmError> {
         return Err(VmError::DigestMismatch);
     }
 
-    let mut cursor = BinaryCursor::new(&payload[6..]);
+    let rest = payload.get(6..).ok_or(VmError::UnexpectedEof)?;
+    let mut cursor = BinaryCursor::new(rest);
     let wcf_flag = cursor.read_u8()?;
     let wcf_raw = cursor.read_u64_be()?;
     let wcf_upper_bound = match wcf_flag {
@@ -394,10 +408,10 @@ fn encode_instr(instr: &Instr, out: &mut Vec<u8>) {
 
 #[inline]
 fn encode_rrr(op: u8, dst: u16, r1: u16, r2: u16, out: &mut Vec<u8>) {
-    let d = dst.to_be_bytes();
-    let a = r1.to_be_bytes();
-    let b = r2.to_be_bytes();
-    out.extend_from_slice(&[op, d[0], d[1], a[0], a[1], b[0], b[1]]);
+    let [d0, d1] = dst.to_be_bytes();
+    let [a0, a1] = r1.to_be_bytes();
+    let [b0, b1] = r2.to_be_bytes();
+    out.extend_from_slice(&[op, d0, d1, a0, a1, b0, b1]);
 }
 
 #[inline]
@@ -503,10 +517,7 @@ impl<'a> BinaryCursor<'a> {
     #[inline]
     fn read_exact(&mut self, len: usize) -> Result<&'a [u8], VmError> {
         let end = self.pos.checked_add(len).ok_or(VmError::UnexpectedEof)?;
-        if end > self.bytes.len() {
-            return Err(VmError::UnexpectedEof);
-        }
-        let slice = &self.bytes[self.pos..end];
+        let slice = self.bytes.get(self.pos..end).ok_or(VmError::UnexpectedEof)?;
         self.pos = end;
         Ok(slice)
     }

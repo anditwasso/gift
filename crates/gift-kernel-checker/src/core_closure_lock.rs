@@ -266,16 +266,17 @@ pub fn verify_manifest_core_closure(manifest_json: &[u8]) -> Result<(), Vec<Stri
         .map_err(|e| vec![format!("Invalid BOUNDARY_MANIFEST.json: {e}")])?;
     let mut errors = Vec::new();
 
-    let lock = &manifest["core_closure_lock"];
-    if lock["locked"] != serde_json::json!(true) {
+    let lock = manifest.get("core_closure_lock");
+    if lock.and_then(|v| v.get("locked")) != Some(&serde_json::json!(true)) {
         errors.push("BOUNDARY_MANIFEST.json: core_closure_lock.locked must be true".to_owned());
     }
-    if lock["primitive_count"] != serde_json::json!(5) {
+    if lock.and_then(|v| v.get("primitive_count")) != Some(&serde_json::json!(5)) {
         errors
             .push("BOUNDARY_MANIFEST.json: core_closure_lock.primitive_count must be 5".to_owned());
     }
-    let manifest_prims: Vec<String> = lock["primitives"]
-        .as_array()
+    let manifest_prims: Vec<String> = lock
+        .and_then(|v| v.get("primitives"))
+        .and_then(serde_json::Value::as_array)
         .map(|arr| {
             arr.iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))
@@ -292,24 +293,25 @@ pub fn verify_manifest_core_closure(manifest_json: &[u8]) -> Result<(), Vec<Stri
             manifest_prims, expected_prims
         ));
     }
-    if lock["domain_keywords_in_l1_forbidden"] != serde_json::json!(true) {
+    if lock.and_then(|v| v.get("domain_keywords_in_l1_forbidden")) != Some(&serde_json::json!(true))
+    {
         errors.push("BOUNDARY_MANIFEST.json: core_closure_lock.domain_keywords_in_l1_forbidden must be true".to_owned());
     }
 
-    let policy = &manifest["target_evolution_policy"];
-    if policy["zero_ai_inside_compiler"] != serde_json::json!(true) {
+    let policy = manifest.get("target_evolution_policy");
+    if policy.and_then(|v| v.get("zero_ai_inside_compiler")) != Some(&serde_json::json!(true)) {
         errors.push("BOUNDARY_MANIFEST.json: zero_ai_inside_compiler must be true".to_owned());
     }
-    if policy["ai_role"] != serde_json::json!("EXTERNAL_USER_ONLY") {
+    if policy.and_then(|v| v.get("ai_role")) != Some(&serde_json::json!("EXTERNAL_USER_ONLY")) {
         errors.push("BOUNDARY_MANIFEST.json: ai_role must be EXTERNAL_USER_ONLY".to_owned());
     }
-    if policy["m1_primary_target"] != serde_json::json!("rust_only") {
+    if policy.and_then(|v| v.get("m1_primary_target")) != Some(&serde_json::json!("rust_only")) {
         errors.push("BOUNDARY_MANIFEST.json: m1_primary_target must be rust_only".to_owned());
     }
-    if policy["m0_js_policy"] != serde_json::json!("FROZEN_COMPAT_ONLY") {
+    if policy.and_then(|v| v.get("m0_js_policy")) != Some(&serde_json::json!("FROZEN_COMPAT_ONLY")) {
         errors.push("BOUNDARY_MANIFEST.json: m0_js_policy must be FROZEN_COMPAT_ONLY".to_owned());
     }
-    if policy["m1_js_expansion"] != serde_json::json!("FORBIDDEN") {
+    if policy.and_then(|v| v.get("m1_js_expansion")) != Some(&serde_json::json!("FORBIDDEN")) {
         errors.push("BOUNDARY_MANIFEST.json: m1_js_expansion must be FORBIDDEN".to_owned());
     }
 

@@ -870,7 +870,10 @@ pub fn verify_port_coherence(
             continue;
         }
 
-        let Some(entries) = bindings_by_port.get(port_name) else {
+        let Some(&(_, binding)) = bindings_by_port
+            .get(port_name)
+            .and_then(|entries| entries.first())
+        else {
             errors.push(CoherenceError::MissingBinding {
                 port_name: req.port_name.clone(),
                 capability: req.capability.clone(),
@@ -878,8 +881,6 @@ pub fn verify_port_coherence(
             });
             continue;
         };
-
-        let (_, binding) = entries[0];
         let wheel_spec = lookup_default_wheel(&binding.capability)
             .or_else(|| lookup_default_wheel(&req.capability));
         let wheel_min_zone = wheel_spec.map(|w| w.required_zone);

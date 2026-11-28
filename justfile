@@ -74,6 +74,14 @@ lint:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
+# Run supply-chain license, ban, source & advisory audit (cargo-deny)
+audit:
+    @if command -v cargo-deny >/dev/null 2>&1; then \
+        cargo deny check; \
+    else \
+        echo "cargo-deny not installed; install with: cargo install --locked cargo-deny"; \
+    fi
+
 # Run Lean 4.36.0 zero-sorry check & Lake axiom audit
 proofs:
     bash scripts/verify_lean_zero_sorry.sh

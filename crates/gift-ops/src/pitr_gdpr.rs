@@ -10,6 +10,15 @@ const DOMAIN_NODE: &[u8] = b"gift-ops:merkle-node:v1\0";
 const DOMAIN_EMPTY_ROOT: &[u8] = b"gift-ops:merkle-empty:v1\0";
 const GENESIS_PREV_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
+static EMPTY_TOMBSTONE: ShredTombstone = ShredTombstone {
+    tombstone_id: String::new(),
+    subject_id: String::new(),
+    shredded_at_unix_ms: 0,
+    reason: String::new(),
+    prev_hash: String::new(),
+    entry_hash: String::new(),
+};
+
 /// GDPR cryptographic/physical shred tombstone record.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ShredTombstone {
@@ -59,7 +68,6 @@ impl MerkleLedger {
             &prev_hash,
         );
 
-        let idx = self.tombstones.len();
         self.tombstones.push(ShredTombstone {
             tombstone_id,
             subject_id,
@@ -68,7 +76,7 @@ impl MerkleLedger {
             prev_hash,
             entry_hash,
         });
-        &self.tombstones[idx]
+        self.tombstones.last().unwrap_or(&EMPTY_TOMBSTONE)
     }
 
     /// Computes the binary BLAKE3 Merkle root of the current ledger.
@@ -260,8 +268,10 @@ fn compute_merkle_root(entry_hashes: &[&str]) -> String {
     while level.len() > 1 {
         let mut next = Vec::with_capacity(level.len().div_ceil(2));
         for pair in level.chunks(2) {
-            let left = pair[0];
-            let right = if pair.len() == 2 { pair[1] } else { pair[0] };
+            let Some(&left) = pair.first() else {
+                continue;
+            };
+            let right = pair.get(1).copied().unwrap_or(left);
             let mut h = blake3::Hasher::new();
             h.update(DOMAIN_NODE);
             h.update(left.as_bytes());
@@ -271,7 +281,10 @@ fn compute_merkle_root(entry_hashes: &[&str]) -> String {
         level = next;
     }
 
-    level[0].to_hex().to_string()
+    level
+        .first()
+        .map(|h| h.to_hex().to_string())
+        .unwrap_or_else(|| blake3::hash(DOMAIN_EMPTY_ROOT).to_hex().to_string())
 }
 
 #[cfg(test)]

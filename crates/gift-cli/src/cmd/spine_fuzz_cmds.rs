@@ -31,7 +31,7 @@ fn handle_spine(args: &[String]) -> ExitCode {
         .is_some_and(|a| a == "-h" || a == "--help")
     {
         return match write_stdout_line(
-            "USAGE: giftc spine <check|build|run> <file.gift> [--out <dir>]",
+            "USAGE: giftc spine <check|build|run> <file.gift> [--out <dir>] [--allow-legacy-ir]",
         ) {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
@@ -39,9 +39,12 @@ fn handle_spine(args: &[String]) -> ExitCode {
     }
 
     let (Some(sub), Some(file_arg)) = (args.first().map(String::as_str), args.get(1)) else {
-        write_stderr_line("USAGE: giftc spine <check|build|run> <file.gift> [--out <dir>]");
+        write_stderr_line(
+            "USAGE: giftc spine <check|build|run> <file.gift> [--out <dir>] [--allow-legacy-ir]",
+        );
         return GiftExitCode::UsageOrIo.to_exit_code();
     };
+    let allow_legacy_ir = args.iter().skip(2).any(|a| a == "--allow-legacy-ir");
 
     let path = PathBuf::from(file_arg);
     let file_name = path.display().to_string();
@@ -62,6 +65,25 @@ fn handle_spine(args: &[String]) -> ExitCode {
             );
         }
     };
+
+    if let Err(msg) = guard_legacy_ir_mode(&src, allow_legacy_ir) {
+        return emit_spine_fuzz_envelope(
+            "spine",
+            false,
+            serde_json::json!({
+                "subcommand": sub,
+                "file": file_name,
+                "error_code": "E-IR-LEGACY-REQUIRES-FLAG",
+                "error": msg,
+            }),
+            vec![CliDiagnosticEntry::new(
+                "E-IR-LEGACY-REQUIRES-FLAG",
+                "error",
+                msg,
+            )],
+            GiftExitCode::Failure,
+        );
+    }
 
     match sub {
         "check" => match gift_v1_frontend::spine_driver::spine_check_source(&file_name, &src) {

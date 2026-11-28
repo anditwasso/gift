@@ -17,8 +17,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::wire_contracts::{GiftInterfaceTuple, SpanRecord, SpanTable, sha256_u64};
+use crate::module_resolver::{is_companion_test_file, validate_no_wildcard_import};
+use crate::spine_stage1_cst_hir::SourceFile;
 use crate::workspace_manifest::{
-    DependencySpec, GiftLockfile, GiftManifest, WorkspaceGraph, parse_gift_toml,
+    DependencySpec, ERR_PKG_CYCLE, GiftLockfile, GiftManifest, WorkspaceGraph, parse_gift_toml,
 };
 
 /// Structured output returned by [`build_multi_file_workspace`].
@@ -175,6 +177,341 @@ pub fn verify_workspace_lockfile(
     lockfile
         .verify_lockfile(lock_inputs)
         .map_err(|err| format!("E-PKG-LOCK-INTEGRITY: {err}"))
+}
+
+/// A single package dependency pin participating in diamond-conflict verification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageDepPin {
+    pub requester: String,
+    pub dep_name: String,
+    pub version: Option<String>,
+    pub checksum: Option<String>,
+    pub path: Option<String>,
+}
+
+fn parse_semver_major_minor(raw: &str) -> Option<(u64, u64)> {
+    let trimmed = raw
+        .trim()
+        .trim_start_matches('^')
+        .trim_start_matches('~')
+        .trim_start_matches(">=")
+        .trim_start_matches("<=")
+        .trim_start_matches('=')
+        .trim_start_matches('>')
+        .trim_start_matches('<')
+        .trim();
+    let mut parts = trimmed.split('.');
+    let major: u64 = parts.next()?.parse().ok()?;
+    let minor: u64 = match parts.next() {
+        Some(m) => m
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .unwrap_or("0")
+            .parse()
+            .ok()?,
+        None => 0,
+    };
+    Some((major, minor))
+}
+
+fn versions_are_diamond_compatible(a: &str, b: &str) -> bool {
+    let ta = a.trim();
+    let tb = b.trim();
+    if ta == tb {
+        return true;
+    }
+    match (parse_semver_major_minor(ta), parse_semver_major_minor(tb)) {
+        (Some((maj_a, min_a)), Some((maj_b, min_b))) => {
+            if maj_a != maj_b {
+                false
+            } else if maj_a == 0 {
+                min_a == min_b
+            } else {
+                true
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Validates that no shared dependency in a workspace diamond graph pins
+/// incompatible versions, conflicting checksums, or conflicting local paths,
+/// rejecting violations fail-closed with `E-PKG-DIAMOND-CONFLICT`.
+pub fn validate_diamond_dependencies(pins: &[PackageDepPin]) -> Result<(), String> {
+    let mut by_dep: BTreeMap<&str, Vec<&PackageDepPin>> = BTreeMap::new();
+    for pin in pins {
+        by_dep.entry(pin.dep_name.as_str()).or_default().push(pin);
+    }
+
+    for (dep_name, dep_pins) in by_dep {
+        for i in 0..dep_pins.len() {
+            for j in (i + 1)..dep_pins.len() {
+                let left = dep_pins[i];
+                let right = dep_pins[j];
+
+                if let (Some(v1), Some(v2)) = (&left.version, &right.version)
+                    && !versions_are_diamond_compatible(v1, v2)
+                {
+                    return Err(format!(
+                        "E-PKG-DIAMOND-CONFLICT: conflicting versions for dependency '{dep_name}': '{}' requires '{v1}' while '{}' requires '{v2}'",
+                        left.requester, right.requester
+                    ));
+                }
+
+                if let (Some(c1), Some(c2)) = (&left.checksum, &right.checksum)
+                    && !c1.trim().is_empty()
+                    && !c2.trim().is_empty()
+                    && c1.trim() != c2.trim()
+                {
+                    return Err(format!(
+                        "E-PKG-DIAMOND-CONFLICT: conflicting checksums for dependency '{dep_name}': '{}' pins '{c1}' while '{}' pins '{c2}'",
+                        left.requester, right.requester
+                    ));
+                }
+
+                if let (Some(p1), Some(p2)) = (&left.path, &right.path)
+                    && !p1.trim().is_empty()
+                    && !p2.trim().is_empty()
+                    && p1.trim() != p2.trim()
+                {
+                    return Err(format!(
+                        "E-PKG-DIAMOND-CONFLICT: conflicting paths for dependency '{dep_name}': '{}' uses '{p1}' while '{}' uses '{p2}'",
+                        left.requester, right.requester
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Discovered Gift workspace manifest and file-is-module `.gift` source units ready
+/// for single-spine compilation (`spine_workspace_compiler`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredWorkspace {
+    pub package_name: String,
+    pub package_version: String,
+    pub entry_hint: Option<String>,
+    pub manifest: GiftManifest,
+    pub source_files: Vec<SourceFile>,
+}
+
+fn collect_gift_source_files_recursive(
+    dir: &Path,
+    rel_prefix: &str,
+    out: &mut BTreeMap<String, SourceFile>,
+) -> Result<(), String> {
+    let entries = fs::read_dir(dir)
+        .map_err(|err| format!("failed to read source directory '{}': {err}", dir.display()))?;
+
+    let mut ordered_entries: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for entry_res in entries {
+        let entry = entry_res
+            .map_err(|err| format!("failed to inspect entry in '{}': {err}", dir.display()))?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        ordered_entries.insert(name, entry.path());
+    }
+
+    for (name, path) in ordered_entries {
+        let rel_path = normalize_rel_path(&format!("{rel_prefix}/{name}"));
+        if path.is_dir() {
+            collect_gift_source_files_recursive(&path, &rel_path, out)?;
+        } else if path.is_file()
+            && path.extension().and_then(|s| s.to_str()) == Some("gift")
+            && !is_companion_test_file(&rel_path)
+        {
+            let content = fs::read_to_string(&path).map_err(|err| {
+                format!("failed to read Gift source '{}': {err}", path.display())
+            })?;
+            out.insert(
+                rel_path.clone(),
+                SourceFile {
+                    path: rel_path,
+                    content,
+                },
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Loads `gift.toml` from `dir_or_manifest` (either a workspace directory or a
+/// `gift.toml` path), validates package names, acyclic package dependencies
+/// (`E-PKG-CYCLIC-DEPENDENCY`), and diamond dependency coherence
+/// (`E-PKG-DIAMOND-CONFLICT`), and discovers all production `.gift` source files
+/// in deterministic `BTreeMap` order for single-spine compilation.
+pub fn discover_workspace_from_manifest_dir(
+    dir_or_manifest: &Path,
+) -> Result<DiscoveredWorkspace, String> {
+    let manifest_path = if dir_or_manifest.is_dir() {
+        dir_or_manifest.join("gift.toml")
+    } else {
+        dir_or_manifest.to_path_buf()
+    };
+
+    let manifest_src = fs::read_to_string(&manifest_path).map_err(|err| {
+        format!(
+            "failed to read manifest '{}': {err}",
+            manifest_path.display()
+        )
+    })?;
+    let root_manifest = parse_gift_toml(&manifest_src)
+        .map_err(|err| format!("failed to parse '{}': {err}", manifest_path.display()))?;
+
+    if let Some(pkg) = &root_manifest.package {
+        validate_package_name(&pkg.name)?;
+        if let Some(entry) = &pkg.entry {
+            validate_safe_rel_path(entry)?;
+        }
+    }
+    for dep_name in root_manifest.dependencies.keys() {
+        validate_package_name(dep_name)?;
+    }
+
+    let workspace_root = manifest_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+
+    let mut member_manifests: BTreeMap<String, GiftManifest> = BTreeMap::new();
+    let mut member_dirs: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let has_root_src = workspace_root.join("src").is_dir();
+
+    if let Some(ws) = &root_manifest.workspace {
+        let excluded: BTreeSet<&str> = ws.exclude.iter().map(String::as_str).collect();
+        for member_rel in &ws.members {
+            if excluded.contains(member_rel.as_str()) {
+                continue;
+            }
+            let safe_member_rel = validate_safe_rel_path(member_rel)?;
+            let member_dir = workspace_root.join(&safe_member_rel);
+            let member_manifest_path = member_dir.join("gift.toml");
+            if member_manifest_path.is_file() {
+                let member_src = fs::read_to_string(&member_manifest_path).map_err(|err| {
+                    format!(
+                        "failed to read workspace member manifest '{}': {err}",
+                        member_manifest_path.display()
+                    )
+                })?;
+                let parsed_member = parse_gift_toml(&member_src).map_err(|err| {
+                    format!(
+                        "failed to parse workspace member manifest '{}': {err}",
+                        member_manifest_path.display()
+                    )
+                })?;
+                if let Some(pkg) = &parsed_member.package {
+                    validate_package_name(&pkg.name)?;
+                    if let Some(entry) = &pkg.entry {
+                        validate_safe_rel_path(entry)?;
+                    }
+                    member_dirs.insert(pkg.name.clone(), member_dir);
+                }
+                for dep_name in parsed_member.dependencies.keys() {
+                    validate_package_name(dep_name)?;
+                }
+                member_manifests.insert(safe_member_rel, parsed_member);
+            } else if root_manifest.package.is_some() && has_root_src {
+                // Single-package workspace whose `[workspace] members` lists logical
+                // file-is-module units under `src/` (e.g. `examples/workspaces/vault_ledger`).
+                continue;
+            } else {
+                return Err(format!(
+                    "failed to read workspace member manifest '{}': file not found",
+                    member_manifest_path.display()
+                ));
+            }
+        }
+    }
+
+    let mut graph_root_manifest = root_manifest.clone();
+    if member_manifests.is_empty() {
+        // Logical single-package workspace: clear synthetic member names before graph build.
+        graph_root_manifest.workspace = None;
+        let root_pkg_name = graph_root_manifest.package.as_ref().map(|p| p.name.clone());
+        graph_root_manifest.dependencies.retain(|dep_name, spec| {
+            spec.path.is_none() || root_pkg_name.as_deref() == Some(dep_name.as_str())
+        });
+    }
+
+    let graph = WorkspaceGraph::from_manifests(Some(&graph_root_manifest), &member_manifests)
+        .map_err(|err| format!("workspace graph validation failed: {err}"))?;
+    let package_build_order = graph.resolve_build_order().map_err(|err| {
+        if err.code == ERR_PKG_CYCLE {
+            format!("E-PKG-CYCLIC-DEPENDENCY: workspace dependency resolution failed: {err}")
+        } else {
+            format!("workspace dependency resolution failed: {err}")
+        }
+    })?;
+
+    let mut internal_packages: BTreeSet<String> = BTreeSet::new();
+    if let Some(pkg) = &root_manifest.package {
+        internal_packages.insert(pkg.name.clone());
+    }
+    for pkg_name in member_dirs.keys() {
+        internal_packages.insert(pkg_name.clone());
+    }
+    let _external_deps =
+        collect_external_dependencies(&root_manifest, &member_manifests, &internal_packages)?;
+
+    let (package_name, package_version, entry_hint) = if let Some(pkg) = &root_manifest.package {
+        (pkg.name.clone(), pkg.version.clone(), pkg.entry.clone())
+    } else if let Some(first_pkg) = package_build_order.last() {
+        let meta = graph
+            .packages()
+            .get(first_pkg)
+            .and_then(|m| m.package.as_ref());
+        (
+            first_pkg.clone(),
+            meta.map(|m| m.version.clone())
+                .unwrap_or_else(|| "0.1.0".to_string()),
+            meta.and_then(|m| m.entry.clone()),
+        )
+    } else {
+        ("gift_workspace".to_string(), "0.1.0".to_string(), None)
+    };
+
+    let mut discovered_files: BTreeMap<String, SourceFile> = BTreeMap::new();
+    if root_manifest.package.is_some() || member_dirs.is_empty() {
+        let root_src_dir = workspace_root.join("src");
+        if root_src_dir.is_dir() {
+            collect_gift_source_files_recursive(&root_src_dir, "src", &mut discovered_files)?;
+        }
+    }
+
+    for pkg_name in &package_build_order {
+        if let Some(dir) = member_dirs.get(pkg_name) {
+            let member_src_dir = dir.join("src");
+            if member_src_dir.is_dir() {
+                let rel_prefix = dir
+                    .strip_prefix(workspace_root)
+                    .ok()
+                    .map(|p| format!("{}/src", p.to_string_lossy().replace('\\', "/")))
+                    .unwrap_or_else(|| format!("{pkg_name}/src"));
+                collect_gift_source_files_recursive(
+                    &member_src_dir,
+                    &rel_prefix,
+                    &mut discovered_files,
+                )?;
+            }
+        }
+    }
+
+    if discovered_files.is_empty() {
+        return Err(format!(
+            "no .gift source modules discovered under '{}/src'",
+            workspace_root.display()
+        ));
+    }
+
+    Ok(DiscoveredWorkspace {
+        package_name,
+        package_version,
+        entry_hint,
+        manifest: root_manifest,
+        source_files: discovered_files.into_values().collect(),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -335,9 +672,13 @@ pub fn build_multi_file_workspace(
 
     let graph = WorkspaceGraph::from_manifests(Some(&graph_root_manifest), &member_manifests)
         .map_err(|err| format!("workspace graph validation failed: {err}"))?;
-    let package_build_order = graph
-        .resolve_build_order()
-        .map_err(|err| format!("workspace dependency resolution failed: {err}"))?;
+    let package_build_order = graph.resolve_build_order().map_err(|err| {
+        if err.code == ERR_PKG_CYCLE {
+            format!("E-PKG-CYCLIC-DEPENDENCY: workspace dependency resolution failed: {err}")
+        } else {
+            format!("workspace dependency resolution failed: {err}")
+        }
+    })?;
 
     let (package_name, package_version, entry_hint) = if let Some(pkg) = &root_manifest.package {
         (pkg.name.clone(), pkg.version.clone(), pkg.entry.clone())
@@ -691,7 +1032,7 @@ fn resolve_module_build_order(
             .filter_map(|(k, deg)| if deg > 0 { Some(k) } else { None })
             .collect();
         return Err(format!(
-            "E-MOD-CYCLE: cyclic module dependency detected among: {}",
+            "E-MOD-CYCLE (E-PKG-CYCLIC-DEPENDENCY): cyclic module dependency detected among: {}",
             remaining.join(", ")
         ));
     }
@@ -880,6 +1221,7 @@ fn parse_gift_source(source: &str, rel_path: &str) -> Result<ParsedGiftModule, S
                 .trim()
                 .trim_end_matches(';');
             if !imp.is_empty() {
+                validate_no_wildcard_import(rel_path, imp)?;
                 parsed.imports.push(imp.to_string());
             }
             parsed.spans.push(LocalSpan {
@@ -1228,6 +1570,43 @@ fn collect_external_dependencies(
     member_manifests: &BTreeMap<String, GiftManifest>,
     internal_packages: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, DependencySpec>, String> {
+    let mut diamond_pins: Vec<PackageDepPin> = Vec::new();
+    let root_requester = root_manifest
+        .package
+        .as_ref()
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| "<root>".to_string());
+    for (dep_name, spec) in &root_manifest.dependencies {
+        if !internal_packages.contains(dep_name) {
+            diamond_pins.push(PackageDepPin {
+                requester: root_requester.clone(),
+                dep_name: dep_name.clone(),
+                version: spec.version.clone(),
+                checksum: None,
+                path: spec.path.clone(),
+            });
+        }
+    }
+    for (member_rel, manifest) in member_manifests {
+        let requester = manifest
+            .package
+            .as_ref()
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| member_rel.clone());
+        for (dep_name, spec) in &manifest.dependencies {
+            if !internal_packages.contains(dep_name) {
+                diamond_pins.push(PackageDepPin {
+                    requester: requester.clone(),
+                    dep_name: dep_name.clone(),
+                    version: spec.version.clone(),
+                    checksum: None,
+                    path: spec.path.clone(),
+                });
+            }
+        }
+    }
+    validate_diamond_dependencies(&diamond_pins)?;
+
     let mut merged: BTreeMap<String, DependencySpec> = BTreeMap::new();
 
     let mut ingest = |deps: &BTreeMap<String, DependencySpec>| -> Result<(), String> {
@@ -2825,5 +3204,155 @@ sqlx = { version = "0.8", features = ["runtime-tokio"] }
         assert!(err4.contains("E-PKG-LOCK-INTEGRITY"), "unexpected error: {err4}");
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_diamond_dependency_conflicts_with_canonical_code() {
+        let version_pins = vec![
+            PackageDepPin {
+                requester: "pkg_a".to_string(),
+                dep_name: "serde".to_string(),
+                version: Some("1.0.190".to_string()),
+                checksum: None,
+                path: None,
+            },
+            PackageDepPin {
+                requester: "pkg_b".to_string(),
+                dep_name: "serde".to_string(),
+                version: Some("2.0.0".to_string()),
+                checksum: None,
+                path: None,
+            },
+        ];
+        let err = validate_diamond_dependencies(&version_pins)
+            .expect_err("incompatible major versions must fail with E-PKG-DIAMOND-CONFLICT");
+        assert!(
+            err.contains("E-PKG-DIAMOND-CONFLICT"),
+            "unexpected error: {err}"
+        );
+
+        let checksum_pins = vec![
+            PackageDepPin {
+                requester: "pkg_a".to_string(),
+                dep_name: "blake3".to_string(),
+                version: Some("1.5.0".to_string()),
+                checksum: Some("sha256:aaaa".to_string()),
+                path: None,
+            },
+            PackageDepPin {
+                requester: "pkg_b".to_string(),
+                dep_name: "blake3".to_string(),
+                version: Some("1.5.1".to_string()),
+                checksum: Some("sha256:bbbb".to_string()),
+                path: None,
+            },
+        ];
+        let err_cs = validate_diamond_dependencies(&checksum_pins)
+            .expect_err("conflicting checksums must fail with E-PKG-DIAMOND-CONFLICT");
+        assert!(
+            err_cs.contains("E-PKG-DIAMOND-CONFLICT"),
+            "unexpected error: {err_cs}"
+        );
+    }
+
+    #[test]
+    fn rejects_cyclic_package_and_wildcard_imports_in_workspace_builder() {
+        let root = make_temp_dir("pkg_cycle_and_wildcard");
+        let ws_dir = root.join("ws");
+        fs::create_dir_all(ws_dir.join("crates/a/src")).unwrap();
+        fs::create_dir_all(ws_dir.join("crates/b/src")).unwrap();
+        fs::write(
+            ws_dir.join("gift.toml"),
+            "[workspace]
+members = ["crates/a", "crates/b"]
+",
+        )
+        .unwrap();
+        fs::write(
+            ws_dir.join("crates/a/gift.toml"),
+            "[package]
+name = "pkg_a"
+version = "0.1.0"
+
+[dependencies]
+pkg_b = { path = "../b" }
+",
+        )
+        .unwrap();
+        fs::write(
+            ws_dir.join("crates/b/gift.toml"),
+            "[package]
+name = "pkg_b"
+version = "0.1.0"
+
+[dependencies]
+pkg_a = { path = "../a" }
+",
+        )
+        .unwrap();
+        fs::write(
+            ws_dir.join("crates/a/src/a.gift"),
+            "fn fa(x: i64) -> i64 { return x }
+",
+        )
+        .unwrap();
+        fs::write(
+            ws_dir.join("crates/b/src/b.gift"),
+            "fn fb(x: i64) -> i64 { return x }
+",
+        )
+        .unwrap();
+
+        let cyc_err = discover_workspace_from_manifest_dir(&ws_dir)
+            .expect_err("cyclic packages must fail with E-PKG-CYCLIC-DEPENDENCY");
+        assert!(
+            cyc_err.contains("E-PKG-CYCLIC-DEPENDENCY"),
+            "unexpected error: {cyc_err}"
+        );
+
+        let wild_ws = root.join("wild_ws");
+        fs::create_dir_all(wild_ws.join("src")).unwrap();
+        fs::write(
+            wild_ws.join("gift.toml"),
+            "[package]
+name = "wild_app"
+version = "0.1.0"
+",
+        )
+        .unwrap();
+        fs::write(
+            wild_ws.join("src/main.gift"),
+            "use foo::*
+fn main(x: i64) -> i64 { return x }
+",
+        )
+        .unwrap();
+        let wild_err = build_multi_file_workspace(&wild_ws.join("gift.toml"), &root.join("out"))
+            .expect_err("wildcard import must fail with E-MOD-WILDCARD-IMPORT-FORBIDDEN");
+        assert!(
+            wild_err.contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"),
+            "unexpected error: {wild_err}"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn discovers_vault_ledger_workspace_from_manifest_dir() {
+        let vault_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/workspaces/vault_ledger");
+        let discovered = discover_workspace_from_manifest_dir(&vault_dir)
+            .expect("vault_ledger workspace should discover cleanly");
+        assert_eq!(discovered.package_name, "v1_0_workspace_demo");
+        assert_eq!(discovered.source_files.len(), 3);
+        let paths: Vec<&str> = discovered
+            .source_files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec!["src/ledger.gift", "src/main.gift", "src/vault.gift"]
+        );
     }
 }

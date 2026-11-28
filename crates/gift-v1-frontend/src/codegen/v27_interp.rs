@@ -38,6 +38,11 @@ pub enum Value {
     Bool(bool),
     Str(String),
     Duration(u64),
+    Decimal {
+        mantissa: i128,
+        scale: u8,
+        unit: String,
+    },
     List(Vec<Value>),
     Set(BTreeSet<Value>),
     Map(BTreeMap<Value, Value>),
@@ -57,6 +62,7 @@ impl Value {
             Self::Set(_) => 7,
             Self::Map(_) => 8,
             Self::Record(..) => 9,
+            Self::Decimal { .. } => 10,
         }
     }
 
@@ -67,6 +73,21 @@ impl Value {
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             (Self::Int(a), Self::Int(b)) => a.cmp(b),
             (Self::Duration(a), Self::Duration(b)) => a.cmp(b),
+            (
+                Self::Decimal {
+                    mantissa: a,
+                    scale: sa,
+                    unit: ua,
+                },
+                Self::Decimal {
+                    mantissa: b,
+                    scale: sb,
+                    unit: ub,
+                },
+            ) => ua.cmp(ub).then_with(|| {
+                crate::decimal_units_lowering::checked_unit_cmp((*a, *sa, ua), (*b, *sb, ub))
+                    .unwrap_or_else(|_| a.cmp(b))
+            }),
             (Self::Float(a), Self::Float(b)) => a.total_cmp(b),
             (Self::Str(a), Self::Str(b)) => a.cmp(b),
             (Self::List(a), Self::List(b)) => cmp_seq(a, b),
@@ -90,6 +111,7 @@ impl Value {
             Self::Bool(_) => "Bool",
             Self::Str(_) => "Str",
             Self::Duration(_) => "Duration",
+            Self::Decimal { .. } => "Decimal",
             Self::List(_) => "List",
             Self::Set(_) => "Set",
             Self::Map(_) => "Map",
@@ -643,6 +665,23 @@ impl<'a> Interp<'a> {
                         .map(Value::Int)
                         .ok_or_else(|| Flow::Trap(Trap::new("E-VM-OVERFLOW", "一元取负溢出"))),
                     (UnaryOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
+                    (
+                        UnaryOp::Neg,
+                        Value::Decimal {
+                            mantissa,
+                            scale,
+                            unit,
+                        },
+                    ) => mantissa
+                        .checked_neg()
+                        .map(|m| Value::Decimal {
+                            mantissa: m,
+                            scale,
+                            unit,
+                        })
+                        .ok_or_else(|| {
+                            Flow::Trap(Trap::new("E-VM-OVERFLOW", "定点数值一元取负溢出"))
+                        }),
                     (op, other) => Err(Flow::Trap(Trap::new(
                         "E-INTERP-UNARY-TYPE",
                         format!("`{op:?}` 不适用于 {}", other.type_name()),
@@ -838,6 +877,55 @@ impl<'a> Interp<'a> {
         }
         let l = self.eval_expr(lhs, env)?;
         let r = self.eval_expr(rhs, env)?;
+        if matches!(
+            op,
+            BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        ) && (matches!(l, Value::Decimal { .. }) || matches!(r, Value::Decimal { .. }))
+        {
+            match (&l, &r) {
+                (
+                    Value::Decimal {
+                        mantissa: a,
+                        scale: sa,
+                        unit: ua,
+                    },
+                    Value::Decimal {
+                        mantissa: b,
+                        scale: sb,
+                        unit: ub,
+                    },
+                ) => {
+                    let ord = crate::decimal_units_lowering::checked_unit_cmp(
+                        (*a, *sa, ua),
+                        (*b, *sb, ub),
+                    )
+                    .map_err(|msg| {
+                        let code = if msg.contains("E-NUM-UNIT-MISMATCH") {
+                            "E-NUM-UNIT-MISMATCH"
+                        } else {
+                            "E-VM-OVERFLOW"
+                        };
+                        Flow::Trap(Trap::new(code, msg))
+                    })?;
+                    let result = match op {
+                        BinaryOp::Eq => ord == Ordering::Equal,
+                        BinaryOp::Ne => ord != Ordering::Equal,
+                        BinaryOp::Lt => ord == Ordering::Less,
+                        BinaryOp::Le => ord != Ordering::Greater,
+                        BinaryOp::Gt => ord == Ordering::Greater,
+                        BinaryOp::Ge => ord != Ordering::Less,
+                        _ => false,
+                    };
+                    return Ok(Value::Bool(result));
+                }
+                _ => {
+                    return Err(Flow::Trap(Trap::new(
+                        "E-NUM-UNIT-MISMATCH",
+                        format!("带单位数值不能与 {} 直接比较", if matches!(l, Value::Decimal { .. }) { r.type_name() } else { l.type_name() }),
+                    )));
+                }
+            }
+        }
         match op {
             BinaryOp::Eq => Ok(Value::Bool(l == r)),
             BinaryOp::Ne => Ok(Value::Bool(l != r)),
@@ -923,6 +1011,112 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
             out.map(Value::Duration)
                 .ok_or_else(|| Trap::new("E-VM-OVERFLOW", "`Duration` 运算溢出"))
         }
+        (
+            Value::Decimal {
+                mantissa: a,
+                scale: sa,
+                unit: ua,
+            },
+            Value::Decimal {
+                mantissa: b,
+                scale: sb,
+                unit: ub,
+            },
+        ) => {
+            let res = match op {
+                BinaryOp::Add => {
+                    crate::decimal_units_lowering::checked_unit_add((a, sa, &ua), (b, sb, &ub))
+                }
+                BinaryOp::Sub => {
+                    crate::decimal_units_lowering::checked_unit_sub((a, sa, &ua), (b, sb, &ub))
+                }
+                BinaryOp::Mul => {
+                    crate::decimal_units_lowering::checked_unit_mul((a, sa, &ua), (b, sb, &ub))
+                }
+                BinaryOp::Div => {
+                    crate::decimal_units_lowering::checked_unit_div((a, sa, &ua), (b, sb, &ub))
+                }
+                BinaryOp::Rem => {
+                    crate::decimal_units_lowering::checked_unit_rem((a, sa, &ua), (b, sb, &ub))
+                }
+                other => {
+                    return Err(Trap::new(
+                        "E-INTERP-ARITH-OP",
+                        format!("非算术运算符 `{other:?}`"),
+                    ));
+                }
+            };
+            res.map(|(mantissa, scale, unit)| Value::Decimal {
+                mantissa,
+                scale,
+                unit,
+            })
+            .map_err(|msg| {
+                let code = if msg.contains("E-NUM-UNIT-MISMATCH") {
+                    "E-NUM-UNIT-MISMATCH"
+                } else if msg.contains("E-VM-DIV-BY-ZERO") {
+                    "E-VM-DIV-BY-ZERO"
+                } else {
+                    "E-VM-OVERFLOW"
+                };
+                Trap::new(code, msg)
+            })
+        }
+        (
+            Value::Decimal {
+                mantissa,
+                scale,
+                unit,
+            },
+            Value::Int(k),
+        ) => match op {
+            BinaryOp::Mul => mantissa
+                .checked_mul(i128::from(k))
+                .map(|m| Value::Decimal {
+                    mantissa: m,
+                    scale,
+                    unit,
+                })
+                .ok_or_else(|| Trap::new("E-VM-OVERFLOW", "定点标量乘法溢出")),
+            BinaryOp::Div => {
+                if k == 0 {
+                    return Err(Trap::new("E-VM-DIV-BY-ZERO", "定点标量除以零"));
+                }
+                mantissa
+                    .checked_div(i128::from(k))
+                    .map(|m| Value::Decimal {
+                        mantissa: m,
+                        scale,
+                        unit,
+                    })
+                    .ok_or_else(|| Trap::new("E-VM-OVERFLOW", "定点标量除法溢出"))
+            }
+            _ => Err(Trap::new(
+                "E-NUM-UNIT-MISMATCH",
+                format!("带单位数值 `{unit}` 不能与无单位整数执行 `{op:?}` 运算"),
+            )),
+        },
+        (
+            Value::Int(k),
+            Value::Decimal {
+                mantissa,
+                scale,
+                unit,
+            },
+        ) => match op {
+            BinaryOp::Mul => i128::from(k)
+                .checked_mul(mantissa)
+                .map(|m| Value::Decimal {
+                    mantissa: m,
+                    scale,
+                    unit,
+                })
+                .ok_or_else(|| Trap::new("E-VM-OVERFLOW", "定点标量乘法溢出")),
+            _ => Err(Trap::new(
+                "E-NUM-UNIT-MISMATCH",
+                format!("无单位整数不能与带单位数值 `{unit}` 执行 `{op:?}` 运算"),
+            )),
+        },
         (Value::Str(a), Value::Str(b)) if matches!(op, BinaryOp::Add) => {
             Ok(Value::Str(format!("{a}{b}")))
         }
@@ -995,6 +1189,16 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
         ("to_string", Value::Bool(b)) => Ok(Value::Str(b.to_string())),
         ("to_string", Value::Float(f)) => Ok(Value::Str(f.to_string())),
         ("to_string", Value::Duration(d)) => Ok(Value::Str(format!("{d}ms"))),
+        (
+            "to_string",
+            Value::Decimal {
+                mantissa,
+                scale,
+                unit,
+            },
+        ) => Ok(Value::Str(
+            crate::decimal_units_lowering::format_decimal_value(*mantissa, *scale, unit),
+        )),
         (method, recv) => Err(Trap::new(
             "E-INTERP-METHOD-UNKNOWN",
             format!("方法 `.{method}()` 未在 {} 上定义", recv.type_name()),
@@ -1010,6 +1214,11 @@ fn zero_like(v: &Value) -> Value {
         Value::Bool(_) => Value::Bool(false),
         Value::Str(_) => Value::Str(String::new()),
         Value::Duration(_) => Value::Duration(0),
+        Value::Decimal { scale, unit, .. } => Value::Decimal {
+            mantissa: 0,
+            scale: *scale,
+            unit: unit.clone(),
+        },
         Value::List(_) => Value::List(Vec::new()),
         Value::Set(_) => Value::Set(BTreeSet::new()),
         Value::Map(_) => Value::Map(BTreeMap::new()),
@@ -1027,10 +1236,17 @@ fn zero_value_for(items: &[Value]) -> Value {
     items.first().map(zero_like).unwrap_or(Value::Unit)
 }
 
-fn zero_of(_ty: &HirType) -> Value {
-    // 静态类型在 HIR 中可能为 `Unknown`；此处只在越界路径使用，按 `Unit` 兜底并由
-    // 出发点的静态类型检查保证不会真的取到（`List.get` 的零值由 `zero_value_for` 负责）。
-    Value::Unit
+fn zero_of(ty: &HirType) -> Value {
+    match ty {
+        HirType::Decimal { unit, scale } => Value::Decimal {
+            mantissa: 0,
+            scale: *scale,
+            unit: unit.clone(),
+        },
+        // 静态类型在 HIR 中可能为 `Unknown`；此处只在越界路径使用，按 `Unit` 兜底并由
+        // 出发点的静态类型检查保证不会真的取到（`List.get` 的零值由 `zero_value_for` 负责）。
+        _ => Value::Unit,
+    }
 }
 
 fn literal_value(lit: &Literal) -> Result<Value, Trap> {
@@ -1055,6 +1271,15 @@ fn literal_value(lit: &Literal) -> Result<Value, Trap> {
                 .parse::<u64>()
                 .map(Value::Duration)
                 .map_err(|_| Trap::new("E-INTERP-LITERAL", format!("时长常量 `{raw}` 无法解析")))
+        }
+        Literal::Unit { raw, .. } => {
+            let parsed = crate::decimal_units_lowering::parse_unit_literal(raw)
+                .map_err(|msg| Trap::new("E-INTERP-LITERAL", msg))?;
+            Ok(Value::Decimal {
+                mantissa: parsed.mantissa,
+                scale: parsed.scale,
+                unit: parsed.unit,
+            })
         }
         Literal::Str(s) => Ok(Value::Str(s.clone())),
         Literal::Bool(b) => Ok(Value::Bool(*b)),
@@ -1283,4 +1508,80 @@ fn navigate<'v>(mut cursor: &'v mut Value, segs: &[Seg]) -> Result<&'v mut Value
         }
     }
     Ok(cursor)
+}
+
+#[cfg(test)]
+mod gap01_interp_unit_tests {
+    use super::{Value, run_entry};
+    use crate::v27_unified_cst::parse;
+    use crate::v27_unified_direct_lower::lower_program;
+    use crate::v27_unified_lexer::lex;
+
+    #[test]
+    fn evaluates_unit_suffixed_decimal_literals_and_scale_aligned_arithmetic() {
+        let src = "\
+decide calc_total() -> Decimal<USD, 2> {
+  bind principal = 100USD
+  bind fee = 10.50USD
+  principal + fee
+}
+decide calc_fee() -> Decimal<USD, 0> {
+  bind gross = 8000USD
+  bind rate = 20bps
+  (gross * rate) / 10000bps
+}
+decide cmp_scaled() -> Bool {
+  100USD == 100.00USD && 10.50d > 10.25d
+}
+decide fmt_usd() -> Str {
+  bind price = 10.50USD
+  price.to_string()
+}
+";
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        let hir = lower_program(&cst);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+
+        let total = run_entry(&hir, "calc_total", &[], 10_000).expect("calc_total");
+        assert_eq!(
+            total,
+            Value::Decimal {
+                mantissa: 11_050,
+                scale: 2,
+                unit: "USD".to_string(),
+            }
+        );
+
+        let fee = run_entry(&hir, "calc_fee", &[], 10_000).expect("calc_fee");
+        assert_eq!(
+            fee,
+            Value::Decimal {
+                mantissa: 16,
+                scale: 0,
+                unit: "USD".to_string(),
+            }
+        );
+
+        let cmp = run_entry(&hir, "cmp_scaled", &[], 10_000).expect("cmp_scaled");
+        assert_eq!(cmp, Value::Bool(true));
+
+        let formatted = run_entry(&hir, "fmt_usd", &[], 10_000).expect("fmt_usd");
+        assert_eq!(formatted, Value::Str("10.50USD".to_string()));
+    }
+
+    #[test]
+    fn traps_with_e_num_unit_mismatch_on_incompatible_units() {
+        let add_src = "decide bad_add() -> Decimal<USD, 0> { 100USD + 100EUR }";
+        let hir_add = lower_program(&parse(&lex(add_src).tokens));
+        let err_add = run_entry(&hir_add, "bad_add", &[], 10_000).unwrap_err();
+        assert_eq!(err_add.code, "E-NUM-UNIT-MISMATCH");
+
+        let cmp_src = "decide bad_cmp() -> Bool { 100USD < 100EUR }";
+        let hir_cmp = lower_program(&parse(&lex(cmp_src).tokens));
+        let err_cmp = run_entry(&hir_cmp, "bad_cmp", &[], 10_000).unwrap_err();
+        assert_eq!(err_cmp.code, "E-NUM-UNIT-MISMATCH");
+    }
 }

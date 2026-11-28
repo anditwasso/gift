@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 // @spec(SPEC-M4)
 
 //! Independent Wall 2 Trusted Computing Base (TCB): `GFC1 v2` Proof Kernel.
@@ -17,7 +18,17 @@
 //! - Zero-hole strict mode (`GfcRule::TrustHole` is unconditionally rejected)
 
 pub mod core_closure_lock;
+pub mod obligation_verifier;
 pub mod rust0_ast_verifier;
+
+pub use obligation_verifier::{
+    AlwaysInvariantObligation, ConstructorInvariantObligation, KeepFrameObligation,
+    KernelCheckDiagnostic, NeverInvariantObligation, NonlinearArithmeticObligation,
+    ObligationKind, ObligationReceipt, TerminationObligation, formula_contains_nonlinear_arith,
+    term_contains_nonlinear_arith, term_is_constant, verify_always_invariant,
+    verify_constructor_invariants, verify_keep_frame, verify_never_invariant,
+    verify_nonlinear_arithmetic, verify_termination_measure,
+};
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, btree_map::Entry};
@@ -144,7 +155,10 @@ impl GfcRule {
     /// Stable canonical rule name for receipts and diagnostics.
     #[inline]
     pub fn rule_name(&self) -> &'static str {
-        RULE_NAMES[self.rule_index()]
+        RULE_NAMES
+            .get(self.rule_index())
+            .copied()
+            .unwrap_or("Unknown")
     }
 }
 
@@ -267,7 +281,13 @@ fn lookup_prior_step(
             dep_idx,
         });
     }
-    Ok(&steps[dep_idx].conclusion)
+    steps
+        .get(dep_idx)
+        .map(|step| &step.conclusion)
+        .ok_or(GfcVerifyError::CycleOrForwardRef {
+            step_idx: cur_idx,
+            dep_idx,
+        })
 }
 
 /// Canonical linear combination `constant + sum(coeffs[t] * t)` with checked `i128` arithmetic.
@@ -293,33 +313,43 @@ impl<'a> LinearExpr<'a> {
                 constant: *n,
                 coeffs: BTreeMap::new(),
             }),
-            GfcTerm::App(op, args) if op == "+" && args.len() == 2 => {
-                let mut lhs = Self::from_term(&args[0], step_idx)?;
-                let rhs = Self::from_term(&args[1], step_idx)?;
-                lhs.checked_add_assign(&rhs, step_idx)?;
-                Ok(lhs)
-            }
-            GfcTerm::App(op, args) if op == "-" && args.len() == 2 => {
-                let mut lhs = Self::from_term(&args[0], step_idx)?;
-                let rhs = Self::from_term(&args[1], step_idx)?;
-                lhs.checked_sub_assign(&rhs, step_idx)?;
-                Ok(lhs)
-            }
-            GfcTerm::App(op, args) if op == "-" && args.len() == 1 => {
-                let mut inner = Self::from_term(&args[0], step_idx)?;
-                inner.checked_scale_assign(-1, step_idx)?;
-                Ok(inner)
-            }
-            GfcTerm::App(op, args) if op == "*" && args.len() == 2 => {
-                let mut lhs = Self::from_term(&args[0], step_idx)?;
-                let mut rhs = Self::from_term(&args[1], step_idx)?;
-                if lhs.coeffs.is_empty() {
-                    rhs.checked_scale_assign(lhs.constant, step_idx)?;
-                    Ok(rhs)
-                } else if rhs.coeffs.is_empty() {
-                    lhs.checked_scale_assign(rhs.constant, step_idx)?;
+            GfcTerm::App(op, args) => match (op.as_str(), args.as_slice()) {
+                ("+", [lhs_term, rhs_term]) => {
+                    let mut lhs = Self::from_term(lhs_term, step_idx)?;
+                    let rhs = Self::from_term(rhs_term, step_idx)?;
+                    lhs.checked_add_assign(&rhs, step_idx)?;
                     Ok(lhs)
-                } else {
+                }
+                ("-", [lhs_term, rhs_term]) => {
+                    let mut lhs = Self::from_term(lhs_term, step_idx)?;
+                    let rhs = Self::from_term(rhs_term, step_idx)?;
+                    lhs.checked_sub_assign(&rhs, step_idx)?;
+                    Ok(lhs)
+                }
+                ("-", [inner_term]) => {
+                    let mut inner = Self::from_term(inner_term, step_idx)?;
+                    inner.checked_scale_assign(-1, step_idx)?;
+                    Ok(inner)
+                }
+                ("*", [lhs_term, rhs_term]) => {
+                    let mut lhs = Self::from_term(lhs_term, step_idx)?;
+                    let mut rhs = Self::from_term(rhs_term, step_idx)?;
+                    if lhs.coeffs.is_empty() {
+                        rhs.checked_scale_assign(lhs.constant, step_idx)?;
+                        Ok(rhs)
+                    } else if rhs.coeffs.is_empty() {
+                        lhs.checked_scale_assign(rhs.constant, step_idx)?;
+                        Ok(lhs)
+                    } else {
+                        let mut coeffs = BTreeMap::new();
+                        coeffs.insert(term, 1);
+                        Ok(Self {
+                            constant: 0,
+                            coeffs,
+                        })
+                    }
+                }
+                _ => {
                     let mut coeffs = BTreeMap::new();
                     coeffs.insert(term, 1);
                     Ok(Self {
@@ -327,7 +357,7 @@ impl<'a> LinearExpr<'a> {
                         coeffs,
                     })
                 }
-            }
+            },
             _ => {
                 let mut coeffs = BTreeMap::new();
                 coeffs.insert(term, 1);
@@ -470,7 +500,9 @@ fn verify_step(
     steps: &[GfcStep],
     step_idx: usize,
 ) -> Result<(), GfcVerifyError> {
-    let step = &steps[step_idx];
+    let Some(step) = steps.get(step_idx) else {
+        return Err(GfcVerifyError::EmptyProof);
+    };
     match &step.rule {
         GfcRule::Assume(premise_idx) => {
             let premise = premises
@@ -571,7 +603,7 @@ fn verify_step(
                 };
                 if args_match {
                     match concl_args {
-                        Some((la, ra)) if a != &la[i] || b != &ra[i] => {
+                        Some((la, ra)) if la.get(i) != Some(a) || ra.get(i) != Some(b) => {
                             args_match = false;
                         }
                         _ => {}
@@ -901,18 +933,24 @@ pub fn verify_gfc1_proof(dag: &GfcProofDag) -> Result<GfcVerifyReceipt, GfcVerif
     }
 
     let mut rule_counts_arr = [0usize; 14];
-    for step_idx in 0..dag.steps.len() {
+    for (step_idx, step) in dag.steps.iter().enumerate() {
         verify_step(&dag.premises, &dag.steps, step_idx)?;
-        rule_counts_arr[dag.steps[step_idx].rule.rule_index()] += 1;
+        if let Some(slot) = rule_counts_arr.get_mut(step.rule.rule_index()) {
+            *slot += 1;
+        }
     }
     let mut rule_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for (idx, &count) in rule_counts_arr.iter().enumerate() {
+    for (&name, &count) in RULE_NAMES.iter().zip(rule_counts_arr.iter()) {
         if count > 0 {
-            rule_counts.insert(RULE_NAMES[idx].to_string(), count);
+            rule_counts.insert(name.to_string(), count);
         }
     }
 
-    let last_conclusion = &dag.steps[dag.steps.len() - 1].conclusion;
+    let last_conclusion = &dag
+        .steps
+        .last()
+        .ok_or(GfcVerifyError::EmptyProof)?
+        .conclusion;
     if last_conclusion != &dag.target {
         return Err(GfcVerifyError::TargetMismatch {
             expected: Box::new(dag.target.clone()),

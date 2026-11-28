@@ -658,6 +658,11 @@ fn check_program_thir_internal(
         }
     }
 
+    // 6. Run native HIR -> FinalParadigmChecker bridge for MVS-2A paradigm,
+    //    Maranget exhaustiveness/redundancy, and runtime type-inspection checks.
+    #[cfg(any(test, feature = "fuzz-harness"))]
+    merge_final_paradigm_diagnostics(program, &mut diags);
+
     if diags.is_empty() {
         Ok(ThirProgram {
             functions: thir_functions,
@@ -1365,6 +1370,22 @@ impl<'a> FnLowerCtx<'a> {
                     .collect();
 
                 let Some(scheme) = env.get(name).cloned() else {
+                    if is_forbidden_runtime_type_inspect(name) {
+                        self.diags.push(ThirDiagnostic::new(
+                            "E-TYP-NO-RUNTIME-TYPE-INSPECT",
+                            span,
+                            format!(
+                                "runtime type inspection `{name}` is forbidden in Gift v1.0"
+                            ),
+                            vec![
+                                format!("in function `{}`", self.current_fn.name),
+                                format!("call to forbidden runtime type inspection `{name}`"),
+                            ],
+                            "Use static sum types and exhaustive `match` instead of runtime type inspection."
+                                .to_string(),
+                        ));
+                        return self.engine.fresh_var();
+                    }
                     self.diags.push(ThirDiagnostic::new(
                         "E-NAM-UNDEFINED",
                         span,
@@ -1983,6 +2004,40 @@ fn is_banned_nondeterministic_collection(name: &str) -> bool {
 
 fn is_banned_float_type(name: &str) -> bool {
     matches!(name, "f32" | "f64" | "Float" | "Float32" | "Float64")
+}
+
+fn is_forbidden_runtime_type_inspect(name: &str) -> bool {
+    matches!(
+        name,
+        "typeof" | "instanceof" | "type_id" | "type_name_of_val" | "is_instance"
+    )
+}
+
+#[cfg(any(test, feature = "fuzz-harness"))]
+fn merge_final_paradigm_diagnostics(program: &Program, diags: &mut Vec<ThirDiagnostic>) {
+    let mut seen: BTreeSet<(String, usize, usize)> = diags
+        .iter()
+        .map(|d| (d.code.clone(), d.span.line, d.span.col))
+        .collect();
+    for pdiag in crate::v27_final_paradigm_checker::check_hir_with_final_paradigm("<hir>", program)
+    {
+        let code = pdiag.code.full_code();
+        let line = (pdiag.span.line as usize).max(1);
+        let col = (pdiag.span.col as usize).max(1);
+        if seen.insert((code.clone(), line, col)) {
+            let fix_hint = pdiag
+                .fix_hint
+                .map(|h| h.summary)
+                .unwrap_or_else(|| "Fix the paradigm or type violation at the reported span.".to_string());
+            diags.push(ThirDiagnostic::new(
+                code,
+                Span::new(0, 0, line, col),
+                pdiag.message,
+                vec!["Stage 3 native HIR -> FinalParadigmChecker bridge".to_string()],
+                fix_hint,
+            ));
+        }
+    }
 }
 
 fn validate_ast_type(
@@ -3749,5 +3804,45 @@ mod tests {
             arm_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
             "expected E-TYP-MISMATCH for wrong enum match arm, got: {arm_diags:?}"
         );
+    }
+
+    #[test]
+    fn test_stage3_thir_invokes_native_final_paradigm_bridge() {
+        let rtti_src = r#"
+            fn inspect(x: Int) -> Int {
+                typeof(x)
+            }
+        "#;
+        let rtti_prog = crate::parse(rtti_src).expect("rtti test must parse");
+        let rtti_diags =
+            check_program_to_thir(&rtti_prog).expect_err("typeof must fail Stage 3 THIR");
+        assert!(
+            rtti_diags
+                .iter()
+                .any(|d| d.code == "E-TYP-NO-RUNTIME-TYPE-INSPECT"),
+            "expected E-TYP-NO-RUNTIME-TYPE-INSPECT, got: {rtti_diags:?}"
+        );
+
+        let paradigm_src = r#"
+            type Mode = Fast | Safe | Strict;
+
+            fn bad_paradigm(m: Mode, x: Int) -> Int {
+                let flag: Bool = 1;
+                let v = if x { 1 } else { true };
+                match m {
+                    Mode.Fast => v,
+                    Mode.Fast => 2,
+                }
+            }
+        "#;
+        let paradigm_prog = crate::parse(paradigm_src).expect("paradigm test must parse");
+        let diags =
+            check_program_to_thir(&paradigm_prog).expect_err("paradigm violations must fail THIR");
+        let codes: BTreeSet<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+        assert!(codes.contains("E-TYP-LET-MISMATCH"), "got: {codes:?}");
+        assert!(codes.contains("E-TYP-COND-NOT-BOOL"), "got: {codes:?}");
+        assert!(codes.contains("E-TYP-WHEN-BRANCH-MISMATCH"), "got: {codes:?}");
+        assert!(codes.contains("E-TYP-REDUNDANT-ARM"), "got: {codes:?}");
+        assert!(codes.contains("E-TYP-NON-EXHAUSTIVE"), "got: {codes:?}");
     }
 }

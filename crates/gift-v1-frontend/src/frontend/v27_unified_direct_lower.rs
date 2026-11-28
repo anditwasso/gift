@@ -53,6 +53,10 @@ pub enum HirType {
     Float,
     Str,
     Duration,
+    Decimal {
+        unit: String,
+        scale: u8,
+    },
     List(Box<HirType>),
     Set(Box<HirType>),
     Map(Box<HirType>, Box<HirType>),
@@ -69,6 +73,19 @@ impl HirType {
         match (self, other) {
             (Self::Never, t) | (t, Self::Never) => t.clone(),
             (Self::Unknown, t) | (t, Self::Unknown) => t.clone(),
+            (
+                Self::Decimal {
+                    unit: u1,
+                    scale: s1,
+                },
+                Self::Decimal {
+                    unit: u2,
+                    scale: s2,
+                },
+            ) if u1 == u2 => Self::Decimal {
+                unit: u1.clone(),
+                scale: (*s1).max(*s2),
+            },
             (a, b) if a == b => a.clone(),
             _ => Self::Unknown,
         }
@@ -96,7 +113,13 @@ impl HirType {
     pub fn is_copy(&self) -> bool {
         matches!(
             self,
-            Self::Unit | Self::Never | Self::Bool | Self::Int | Self::Float | Self::Duration
+            Self::Unit
+                | Self::Never
+                | Self::Bool
+                | Self::Int
+                | Self::Float
+                | Self::Duration
+                | Self::Decimal { .. }
         )
     }
 
@@ -109,6 +132,7 @@ impl HirType {
             Self::Float => "f64".to_string(),
             Self::Str => "String".to_string(),
             Self::Duration => "u64".to_string(),
+            Self::Decimal { .. } => "i128".to_string(),
             Self::List(t) => format!("Vec<{}>", t.to_rust0()),
             Self::Set(t) => format!("std::collections::BTreeSet<{}>", t.to_rust0()),
             Self::Map(k, v) => format!(
@@ -163,7 +187,11 @@ fn resolve_pure_method(receiver: &HirType, method: &str, argc: usize) -> Option<
         (Str, "is_empty") if arity_ok(0) => Some(Bool),
         (Str, "len") if arity_ok(0) => Some(Int),
         // String conversion
-        (Int | Bool | Str | Float | Duration, "to_string") if arity_ok(0) => Some(Str),
+        (Int | Bool | Str | Float | Duration | HirType::Decimal { .. }, "to_string")
+            if arity_ok(0) =>
+        {
+            Some(Str)
+        }
         // Treat unknown receiver types as unregistered (prefer reporting an error over emitting suspect code)
         _ => None,
     }
@@ -394,8 +422,8 @@ pub fn lower_program(program: &CstProgram) -> HirModule {
 
 /// Collects undeclared `Named` type names appearing in a module.
 fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
-    const BUILTIN: [&str; 9] = [
-        "Unit", "Never", "Bool", "Int", "Float", "Str", "Duration", "List", "Set",
+    const BUILTIN: [&str; 10] = [
+        "Unit", "Never", "Bool", "Int", "Float", "Str", "Duration", "Decimal", "List", "Set",
     ];
     let mut declared: BTreeSet<String> = BUILTIN.iter().map(|s| (*s).to_string()).collect();
     declared.insert("Map".to_string());
@@ -473,7 +501,7 @@ fn walk_ty(ty: &HirType, declared: &BTreeSet<String>, found: &mut BTreeSet<Strin
     }
     match ty {
         HirType::Named(name, args) => {
-            if !declared.contains(name) {
+            if !declared.contains(name) && !name.chars().all(|c| c.is_ascii_digit()) {
                 found.insert(name.clone());
             }
             for a in args {
@@ -494,6 +522,8 @@ struct DirectLowerer {
     unit_fields: BTreeMap<String, BTreeMap<String, HirType>>,
     /// Declaration order of `unit` fields (used to bind positional arguments; cannot be inferred from `unit_fields` key order).
     unit_field_order: BTreeMap<String, Vec<String>>,
+    /// Standalone dimensional unit declarations (`unit USD`, `unit Bps`) with zero struct fields.
+    dimensional_units: BTreeSet<String>,
     scopes: Vec<BTreeMap<String, HirType>>,
     loop_depth: u32,
     recursion_depth: usize,
@@ -511,6 +541,7 @@ impl DirectLowerer {
             fn_ret_types,
             unit_fields: BTreeMap::new(),
             unit_field_order: BTreeMap::new(),
+            dimensional_units: BTreeSet::new(),
             scopes: vec![BTreeMap::new()],
             loop_depth: 0,
             recursion_depth: 0,
@@ -569,6 +600,9 @@ impl DirectLowerer {
         for item in items {
             match item {
                 CstItem::Unit(u) => {
+                    if u.fields.is_empty() {
+                        self.dimensional_units.insert(u.name.clone());
+                    }
                     let mut fields = BTreeMap::new();
                     for f in &u.fields {
                         fields.insert(f.name.clone(), Self::lower_type(&f.ty));
@@ -647,6 +681,39 @@ impl DirectLowerer {
                 "Float" => HirType::Float,
                 "Str" => HirType::Str,
                 "Duration" => HirType::Duration,
+                "Decimal" => match args.as_slice() {
+                    [] => HirType::Decimal {
+                        unit: "d".to_string(),
+                        scale: 0,
+                    },
+                    [CstType::Named { name: a0, args: inner, .. }] if inner.is_empty() => {
+                        if let Ok(scale) = a0.parse::<u8>() {
+                            HirType::Decimal {
+                                unit: "d".to_string(),
+                                scale,
+                            }
+                        } else {
+                            HirType::Decimal {
+                                unit: a0.clone(),
+                                scale: 0,
+                            }
+                        }
+                    }
+                    [
+                        CstType::Named { name: unit_name, args: u_inner, .. },
+                        CstType::Named { name: scale_str, args: s_inner, .. },
+                    ] if u_inner.is_empty() && s_inner.is_empty() => {
+                        let scale = scale_str.parse::<u8>().unwrap_or(0);
+                        HirType::Decimal {
+                            unit: unit_name.clone(),
+                            scale,
+                        }
+                    }
+                    _ => HirType::Decimal {
+                        unit: "d".to_string(),
+                        scale: 0,
+                    },
+                },
                 "List" if args.len() == 1 => {
                     HirType::List(Box::new(Self::lower_type_depth(&args[0], depth + 1)))
                 }
@@ -1180,6 +1247,10 @@ impl DirectLowerer {
                     Literal::Int(_) => HirType::Int,
                     Literal::Float(_) => HirType::Float,
                     Literal::Duration(_) => HirType::Duration,
+                    Literal::Unit { unit, scale, .. } => HirType::Decimal {
+                        unit: unit.clone(),
+                        scale: *scale,
+                    },
                     Literal::Str(_) => HirType::Str,
                     Literal::Bool(_) => HirType::Bool,
                 };
@@ -1253,6 +1324,168 @@ impl DirectLowerer {
             Expr::Binary { op, lhs, rhs, .. } => {
                 let hl = self.lower_expr(lhs);
                 let hr = self.lower_expr(rhs);
+                let l_unit = self.decimal_unit_and_scale(&hl.ty);
+                let r_unit = self.decimal_unit_and_scale(&hr.ty);
+                if l_unit.is_some() || r_unit.is_some() {
+                    let ty = match (l_unit, r_unit) {
+                        (Some((lu, ls)), Some((ru, rs))) => match op {
+                            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Rem => {
+                                if let Err(msg) =
+                                    crate::decimal_units_lowering::check_same_unit(&lu, &ru)
+                                {
+                                    self.diagnostics.push(LowerDiagnostic {
+                                        code: "E-NUM-UNIT-MISMATCH",
+                                        message: msg,
+                                        span: expr.span(),
+                                    });
+                                }
+                                HirType::Decimal {
+                                    unit: lu,
+                                    scale: ls.max(rs),
+                                }
+                            }
+                            BinaryOp::Eq
+                            | BinaryOp::Ne
+                            | BinaryOp::Lt
+                            | BinaryOp::Le
+                            | BinaryOp::Gt
+                            | BinaryOp::Ge => {
+                                if let Err(msg) =
+                                    crate::decimal_units_lowering::check_same_unit(&lu, &ru)
+                                {
+                                    self.diagnostics.push(LowerDiagnostic {
+                                        code: "E-NUM-UNIT-MISMATCH",
+                                        message: msg,
+                                        span: expr.span(),
+                                    });
+                                }
+                                HirType::Bool
+                            }
+                            BinaryOp::Mul => HirType::Decimal {
+                                unit: crate::decimal_units_lowering::combine_units_mul(&lu, &ru),
+                                scale: ls.saturating_add(rs),
+                            },
+                            BinaryOp::Div => HirType::Decimal {
+                                unit: crate::decimal_units_lowering::combine_units_div(&lu, &ru),
+                                scale: ls.saturating_sub(rs),
+                            },
+                            BinaryOp::Range | BinaryOp::RangeInclusive => {
+                                if let Err(msg) =
+                                    crate::decimal_units_lowering::check_same_unit(&lu, &ru)
+                                {
+                                    self.diagnostics.push(LowerDiagnostic {
+                                        code: "E-NUM-UNIT-MISMATCH",
+                                        message: msg,
+                                        span: expr.span(),
+                                    });
+                                }
+                                HirType::List(Box::new(HirType::Decimal {
+                                    unit: lu,
+                                    scale: ls.max(rs),
+                                }))
+                            }
+                            BinaryOp::Or | BinaryOp::And => {
+                                self.diagnostics.push(LowerDiagnostic {
+                                    code: "E-TYP-MISMATCH",
+                                    message: "逻辑运算符不能用于带单位数值".to_string(),
+                                    span: expr.span(),
+                                });
+                                HirType::Bool
+                            }
+                        },
+                        (Some((u, s)), None) => {
+                            if matches!(op, BinaryOp::Mul | BinaryOp::Div)
+                                && matches!(hr.ty, HirType::Int | HirType::Unknown)
+                            {
+                                HirType::Decimal { unit: u, scale: s }
+                            } else if !matches!(hr.ty, HirType::Unknown | HirType::Never) {
+                                self.diagnostics.push(LowerDiagnostic {
+                                    code: "E-NUM-UNIT-MISMATCH",
+                                    message: format!(
+                                        "带单位数值 `{u}` 不能与无单位类型 `{}` 执行 `{op:?}` 运算",
+                                        hr.ty.to_rust0()
+                                    ),
+                                    span: expr.span(),
+                                });
+                                if matches!(
+                                    op,
+                                    BinaryOp::Eq
+                                        | BinaryOp::Ne
+                                        | BinaryOp::Lt
+                                        | BinaryOp::Le
+                                        | BinaryOp::Gt
+                                        | BinaryOp::Ge
+                                ) {
+                                    HirType::Bool
+                                } else {
+                                    HirType::Decimal { unit: u, scale: s }
+                                }
+                            } else if matches!(
+                                op,
+                                BinaryOp::Eq
+                                    | BinaryOp::Ne
+                                    | BinaryOp::Lt
+                                    | BinaryOp::Le
+                                    | BinaryOp::Gt
+                                    | BinaryOp::Ge
+                            ) {
+                                HirType::Bool
+                            } else {
+                                HirType::Decimal { unit: u, scale: s }
+                            }
+                        }
+                        (None, Some((u, s))) => {
+                            if matches!(op, BinaryOp::Mul)
+                                && matches!(hl.ty, HirType::Int | HirType::Unknown)
+                            {
+                                HirType::Decimal { unit: u, scale: s }
+                            } else if !matches!(hl.ty, HirType::Unknown | HirType::Never) {
+                                self.diagnostics.push(LowerDiagnostic {
+                                    code: "E-NUM-UNIT-MISMATCH",
+                                    message: format!(
+                                        "无单位类型 `{}` 不能与带单位数值 `{u}` 执行 `{op:?}` 运算",
+                                        hl.ty.to_rust0()
+                                    ),
+                                    span: expr.span(),
+                                });
+                                if matches!(
+                                    op,
+                                    BinaryOp::Eq
+                                        | BinaryOp::Ne
+                                        | BinaryOp::Lt
+                                        | BinaryOp::Le
+                                        | BinaryOp::Gt
+                                        | BinaryOp::Ge
+                                ) {
+                                    HirType::Bool
+                                } else {
+                                    HirType::Decimal { unit: u, scale: s }
+                                }
+                            } else if matches!(
+                                op,
+                                BinaryOp::Eq
+                                    | BinaryOp::Ne
+                                    | BinaryOp::Lt
+                                    | BinaryOp::Le
+                                    | BinaryOp::Gt
+                                    | BinaryOp::Ge
+                            ) {
+                                HirType::Bool
+                            } else {
+                                HirType::Decimal { unit: u, scale: s }
+                            }
+                        }
+                        (None, None) => HirType::Unknown,
+                    };
+                    return HirExpr {
+                        kind: HirExprKind::Binary {
+                            op: *op,
+                            lhs: Box::new(hl),
+                            rhs: Box::new(hr),
+                        },
+                        ty,
+                    };
+                }
                 // Operand typing obligations: arithmetic requires matching numeric types (or both `Duration`;
                 // `Str + Str` concatenation is allowed), and comparisons require matching types.
                 let numeric =
@@ -1589,6 +1822,18 @@ impl DirectLowerer {
         }
     }
 
+    fn decimal_unit_and_scale(&self, ty: &HirType) -> Option<(String, u8)> {
+        match ty {
+            HirType::Decimal { unit, scale } => Some((unit.clone(), *scale)),
+            HirType::Named(name, args)
+                if args.is_empty() && self.dimensional_units.contains(name) =>
+            {
+                Some((name.clone(), 0))
+            }
+            _ => None,
+        }
+    }
+
     fn lower_args(&mut self, args: &[CallArg]) -> Vec<(Option<String>, HirExpr)> {
         args.iter()
             .map(|arg| match arg {
@@ -1678,6 +1923,7 @@ fn emit_deterministic_default_expr(
             }
         }
         HirType::Duration => "0u64".to_string(),
+        HirType::Decimal { .. } => "0i128".to_string(),
         HirType::List(_) => "Vec::new()".to_string(),
         HirType::Set(_) => "std::collections::BTreeSet::new()".to_string(),
         HirType::Map(_, _) => "std::collections::BTreeMap::new()".to_string(),
@@ -1783,6 +2029,13 @@ fn hir_type_to_gift_surface(ty: &HirType) -> String {
         HirType::Float => "Float".to_string(),
         HirType::Str => "Str".to_string(),
         HirType::Duration => "Duration".to_string(),
+        HirType::Decimal { unit, scale } => {
+            if unit.is_empty() || unit == "d" {
+                format!("Decimal<{scale}>")
+            } else {
+                format!("Decimal<{unit}, {scale}>")
+            }
+        }
         HirType::List(t) => format!("List<{}>", hir_type_to_gift_surface(t)),
         HirType::Set(t) => format!("Set<{}>", hir_type_to_gift_surface(t)),
         HirType::Map(k, v) => format!(
@@ -1835,6 +2088,9 @@ fn lower_hir_fn_body_to_block(module: &HirModule, f: &HirFnDecl) -> Option<HirBl
     for item in &module.items {
         match item {
             HirItem::Unit(u) => {
+                if u.fields.is_empty() {
+                    lowerer.dimensional_units.insert(u.name.clone());
+                }
                 let mut fields = BTreeMap::new();
                 let mut order = Vec::with_capacity(u.fields.len());
                 for (fname, fty) in &u.fields {
@@ -2319,6 +2575,13 @@ fn fmt_literal(lit: &Literal) -> String {
                 .collect();
             format!("{}u64 /* {} */", digits, s)
         }
+        Literal::Unit { raw, .. } => {
+            if let Ok(parsed) = crate::decimal_units_lowering::parse_unit_literal(raw) {
+                format!("{}i128 /* {} */", parsed.mantissa, raw)
+            } else {
+                format!("0i128 /* {} */", raw)
+            }
+        }
         Literal::Str(s) => format!("{:?}.to_string()", s),
         Literal::Bool(b) => b.to_string(),
     }
@@ -2346,6 +2609,75 @@ fn fmt_expr(expr: &HirExpr) -> String {
             format!("({}{})", s, fmt_expr(expr))
         }
         HirExprKind::Binary { op, lhs, rhs } => {
+            if let (
+                HirType::Decimal { scale: sl, .. },
+                HirType::Decimal { scale: sr, .. },
+            ) = (&lhs.ty, &rhs.ty)
+            {
+                let max_scale = (*sl).max(*sr);
+                let align_operand = |e: &HirExpr, from_scale: u8| -> String {
+                    let rendered = fmt_expr(e);
+                    if from_scale < max_scale {
+                        let diff = max_scale - from_scale;
+                        let factor = crate::decimal_units_lowering::checked_pow10_i128(diff)
+                            .unwrap_or(1);
+                        format!("({rendered}).checked_mul({factor}i128).expect(\"E-VM-OVERFLOW\")")
+                    } else {
+                        rendered
+                    }
+                };
+                return match op {
+                    BinaryOp::Add => format!(
+                        "({}).checked_add({}).expect(\"E-VM-OVERFLOW\")",
+                        align_operand(lhs, *sl),
+                        align_operand(rhs, *sr)
+                    ),
+                    BinaryOp::Sub => format!(
+                        "({}).checked_sub({}).expect(\"E-VM-OVERFLOW\")",
+                        align_operand(lhs, *sl),
+                        align_operand(rhs, *sr)
+                    ),
+                    BinaryOp::Mul => format!(
+                        "({}).checked_mul({}).expect(\"E-VM-OVERFLOW\")",
+                        fmt_expr(lhs),
+                        fmt_expr(rhs)
+                    ),
+                    BinaryOp::Div => format!(
+                        "({}).checked_div({}).expect(\"E-VM-DIV-BY-ZERO\")",
+                        fmt_expr(lhs),
+                        fmt_expr(rhs)
+                    ),
+                    BinaryOp::Rem => format!(
+                        "({}).checked_rem({}).expect(\"E-VM-DIV-BY-ZERO\")",
+                        align_operand(lhs, *sl),
+                        align_operand(rhs, *sr)
+                    ),
+                    BinaryOp::Eq => {
+                        format!("({} == {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                    }
+                    BinaryOp::Ne => {
+                        format!("({} != {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                    }
+                    BinaryOp::Lt => {
+                        format!("({} < {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                    }
+                    BinaryOp::Le => {
+                        format!("({} <= {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                    }
+                    BinaryOp::Gt => {
+                        format!("({} > {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                    }
+                    BinaryOp::Ge => {
+                        format!("({} >= {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                    }
+                    BinaryOp::Range => format!("({} .. {})", fmt_expr(lhs), fmt_expr(rhs)),
+                    BinaryOp::RangeInclusive => {
+                        format!("({} ..= {})", fmt_expr(lhs), fmt_expr(rhs))
+                    }
+                    BinaryOp::Or => format!("({} || {})", fmt_expr(lhs), fmt_expr(rhs)),
+                    BinaryOp::And => format!("({} && {})", fmt_expr(lhs), fmt_expr(rhs)),
+                };
+            }
             let s = match op {
                 BinaryOp::Or => "||",
                 BinaryOp::And => "&&",
@@ -2769,6 +3101,32 @@ fn parse_hir_type_str_depth(raw: &str, depth: usize) -> HirType {
             "Map" if args.len() == 2 => {
                 HirType::Map(Box::new(args[0].clone()), Box::new(args[1].clone()))
             }
+            "Decimal" => {
+                let raw_args = split_top_level_args(&s[lt + 1..gt]);
+                match raw_args.as_slice() {
+                    [a0] => {
+                        if let Ok(scale) = a0.trim().parse::<u8>() {
+                            HirType::Decimal {
+                                unit: "d".to_string(),
+                                scale,
+                            }
+                        } else {
+                            HirType::Decimal {
+                                unit: a0.trim().to_string(),
+                                scale: 0,
+                            }
+                        }
+                    }
+                    [u, sc] => HirType::Decimal {
+                        unit: u.trim().to_string(),
+                        scale: sc.trim().parse::<u8>().unwrap_or(0),
+                    },
+                    _ => HirType::Decimal {
+                        unit: "d".to_string(),
+                        scale: 0,
+                    },
+                }
+            }
             _ => HirType::Named(base.to_string(), args),
         };
     }
@@ -2778,6 +3136,10 @@ fn parse_hir_type_str_depth(raw: &str, depth: usize) -> HirType {
         "Float" => HirType::Float,
         "Str" => HirType::Str,
         "Duration" => HirType::Duration,
+        "Decimal" => HirType::Decimal {
+            unit: "d".to_string(),
+            scale: 0,
+        },
         other => HirType::Named(other.to_string(), Vec::new()),
     }
 }
@@ -2906,6 +3268,13 @@ fn lower_cst_literal_to_core(lit: &Literal) -> crate::Expr {
             raw: s.clone(),
             millis: parse_duration_millis(s),
         },
+        Literal::Unit { raw, .. } => {
+            if let Ok(parsed) = crate::decimal_units_lowering::parse_unit_literal(raw) {
+                crate::Expr::IntLit(parsed.mantissa)
+            } else {
+                crate::Expr::StrLit(raw.clone())
+            }
+        }
         Literal::Str(s) => crate::Expr::StrLit(s.clone()),
         Literal::Bool(b) => crate::Expr::BoolLit(*b),
     }
@@ -4222,5 +4591,75 @@ always plain_inv { true }
             Some("Safety.NoUnderflow")
         );
         assert!(!evidence.contains_key("plain_inv"));
+    }
+}
+
+#[cfg(test)]
+mod gap01_decimal_units_lowering_tests {
+    use super::{HirType, emit_rust0, lower_program};
+    use crate::v27_unified_cst::parse;
+    use crate::v27_unified_lexer::lex;
+
+    #[test]
+    fn lowers_same_unit_scale_aligned_arithmetic_and_emits_checked_i128() {
+        let src = "\
+decide total() -> Decimal<USD, 2> {
+  bind base = 100USD
+  bind tax = 10.50USD
+  base + tax
+}
+";
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        let hir = lower_program(&cst);
+        assert!(
+            hir.diagnostics.is_empty(),
+            "same-unit scale-aligned add must lower cleanly, got {:?}",
+            hir.diagnostics
+        );
+        let rust0 = emit_rust0(&hir);
+        assert!(
+            rust0.contains("i128"),
+            "expected erased i128 in Rust-0 output:\n{rust0}"
+        );
+        assert!(
+            rust0.contains("checked_mul(100i128)") && rust0.contains("checked_add"),
+            "expected scale-aligned checked i128 arithmetic in Rust-0 output:\n{rust0}"
+        );
+    }
+
+    #[test]
+    fn rejects_mismatched_units_in_add_sub_and_cmp_with_e_num_unit_mismatch() {
+        for (label, expr) in [
+            ("add", "100USD + 100EUR"),
+            ("sub", "100USD - 50bps"),
+            ("lt", "100USD < 100EUR"),
+            ("eq", "10.50USD == 10.50d"),
+            ("mixed_int", "100USD + 5"),
+        ] {
+            let src = format!("decide check_{label}() -> Bool {{\n  bind r = {expr}\n  true\n}}");
+            let lex_out = lex(&src);
+            assert!(lex_out.diagnostics.is_empty(), "{label}: {:?}", lex_out.diagnostics);
+            let cst = parse(&lex_out.tokens);
+            assert!(cst.diagnostics.is_empty(), "{label}: {:?}", cst.diagnostics);
+            let hir = lower_program(&cst);
+            assert!(
+                hir.diagnostics
+                    .iter()
+                    .any(|d| d.code == "E-NUM-UNIT-MISMATCH"),
+                "case `{label}` ({expr}) must emit E-NUM-UNIT-MISMATCH, got {:?}",
+                hir.diagnostics
+            );
+        }
+        assert_eq!(
+            HirType::Decimal {
+                unit: "USD".to_string(),
+                scale: 2
+            }
+            .to_rust0(),
+            "i128"
+        );
     }
 }

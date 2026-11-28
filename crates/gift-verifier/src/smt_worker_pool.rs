@@ -418,12 +418,24 @@ fn validate_smt_fragment(
         if awaiting_top_head {
             if ch.is_whitespace() {
                 if let Some(st) = top_head_start.take() {
-                    check_forbidden_top_level_head(&text[st..idx], context, label)?;
+                    let head = text.get(st..idx).ok_or_else(|| {
+                        let ctx = format_smt_context(context, label);
+                        SmtPoolError::ProtocolError(format!(
+                            "invalid SMT-LIB2 head slice in {ctx}"
+                        ))
+                    })?;
+                    check_forbidden_top_level_head(head, context, label)?;
                     awaiting_top_head = false;
                 }
             } else if ch == '(' || ch == ')' || ch == ';' || ch == '\u{22}' {
                 if let Some(st) = top_head_start.take() {
-                    check_forbidden_top_level_head(&text[st..idx], context, label)?;
+                    let head = text.get(st..idx).ok_or_else(|| {
+                        let ctx = format_smt_context(context, label);
+                        SmtPoolError::ProtocolError(format!(
+                            "invalid SMT-LIB2 head slice in {ctx}"
+                        ))
+                    })?;
+                    check_forbidden_top_level_head(head, context, label)?;
                 }
                 awaiting_top_head = false;
             } else if top_head_start.is_none() {
@@ -480,7 +492,11 @@ fn validate_smt_fragment(
     }
 
     if awaiting_top_head && let Some(st) = top_head_start {
-        check_forbidden_top_level_head(&text[st..], context, label)?;
+        let head = text.get(st..).ok_or_else(|| {
+            let ctx = format_smt_context(context, label);
+            SmtPoolError::ProtocolError(format!("invalid SMT-LIB2 head slice in {ctx}"))
+        })?;
+        check_forbidden_top_level_head(head, context, label)?;
     }
     if in_string {
         let ctx = format_smt_context(context, label);
@@ -764,7 +780,9 @@ impl SubprocessWorker {
                             if guard.bytes.len() < max_stderr_bytes {
                                 let remaining = max_stderr_bytes - guard.bytes.len();
                                 let take = n.min(remaining);
-                                guard.bytes.extend_from_slice(&chunk[..take]);
+                                if let Some(slice) = chunk.get(..take) {
+                                    guard.bytes.extend_from_slice(slice);
+                                }
                                 if n > take {
                                     guard.truncated = true;
                                 }
@@ -1432,8 +1450,8 @@ fn split_top_level_sexpr(s: &str) -> Vec<&str> {
                 depth -= 1;
             }
             c if c.is_whitespace() && depth == 0 => {
-                if let Some(st) = start.take() {
-                    out.push(&s[st..idx]);
+                if let Some(part) = start.take().and_then(|st| s.get(st..idx)) {
+                    out.push(part);
                 }
             }
             _ => {
@@ -1443,8 +1461,8 @@ fn split_top_level_sexpr(s: &str) -> Vec<&str> {
             }
         }
     }
-    if let Some(st) = start {
-        out.push(&s[st..]);
+    if let Some(part) = start.and_then(|st| s.get(st..)) {
+        out.push(part);
     }
     out
 }

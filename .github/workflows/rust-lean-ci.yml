@@ -175,6 +175,22 @@ jobs:
           cargo run -p gift-cli --bin giftc --locked -- docs-sync --verify-ssot .
           git diff --exit-code docs/generated
 
+      - name: Deterministic release build & SHA-256 reproducibility check (giftc)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=0
+          cargo build -p gift-cli --bin giftc --release --locked
+          hash1="$(sha256sum target/release/giftc | awk '{print $1}')"
+          echo "giftc release build #1 sha256=${hash1}"
+          cargo clean -p gift-cli --release
+          cargo build -p gift-cli --bin giftc --release --locked
+          hash2="$(sha256sum target/release/giftc | awk '{print $1}')"
+          echo "giftc release build #2 sha256=${hash2}"
+          sha256sum target/release/giftc
+          test "$hash1" = "$hash2"
+
   # =========================================================================
   # Slow/Full Gate (WS-40): Heavy rustc E2E & Fuzzer (--ignored) Tier
   # =========================================================================

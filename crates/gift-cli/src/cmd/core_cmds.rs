@@ -897,9 +897,22 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
     }
 }
 
+/// Enforces explicit opt-in before processing legacy 30-keyword / legacy-IR source
+/// in IR/spine pipelines (`E-IR-LEGACY-REQUIRES-FLAG`).
+pub fn guard_legacy_ir_mode(src: &str, allow_legacy_ir: bool) -> Result<(), String> {
+    if gift_cli::detect_surface(src) == gift_cli::Surface::Legacy && !allow_legacy_ir {
+        return Err(
+            "E-IR-LEGACY-REQUIRES-FLAG: legacy IR compatibility mode requires explicit `--allow-legacy-ir` flag; migrate to canonical P-1 syntax via `giftc migrate`"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 /// Runs the unified P-1 Single-Spine end-to-end pipeline (Stages 1 through 6)
 /// on a P-1 `.gift` source string and returns a deterministic JSON report.
 pub fn cmd_p1_pipeline_check(source: &str) -> Result<String, String> {
+    guard_legacy_ir_mode(source, false)?;
     let report = gift_v1_frontend::spine_driver::spine_p1_run_source("p1_cli_pipeline", source)
         .map_err(|errs| errs.join("\n"))?;
     let payload = serde_json::json!({
@@ -960,5 +973,39 @@ fn settle(o: Order) -> Int {
         let err = cmd_p1_pipeline_check(invalid)
             .expect_err("invalid P-1 source must be rejected by CLI single-spine pipeline");
         assert!(!err.is_empty());
+    }
+
+    #[test]
+    fn legacy_ir_guard_emits_e_ir_legacy_requires_flag_without_opt_in() {
+        let legacy_src = "module legacy;\npub fn main() -> Int { let x = 1 +? 2; return x; }\n";
+        let guard_err = guard_legacy_ir_mode(legacy_src, false)
+            .expect_err("legacy IR without opt-in flag must fail closed");
+        assert!(
+            guard_err.starts_with("E-IR-LEGACY-REQUIRES-FLAG:"),
+            "unexpected guard error: {guard_err}"
+        );
+        assert!(guard_legacy_ir_mode(legacy_src, true).is_ok());
+
+        let pipeline_err = cmd_p1_pipeline_check(legacy_src)
+            .expect_err("p1 pipeline must reject legacy IR without flag");
+        assert!(
+            pipeline_err.starts_with("E-IR-LEGACY-REQUIRES-FLAG:"),
+            "unexpected pipeline error: {pipeline_err}"
+        );
+
+        let dir = std::env::temp_dir().join(format!(
+            "gift_cli_legacy_ir_guard_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let legacy_file = dir.join("legacy.gift");
+        std::fs::write(&legacy_file, legacy_src).expect("write legacy.gift");
+        let lp = legacy_file.to_string_lossy().to_string();
+        assert_eq!(
+            handle_spine(&["check".to_string(), lp]),
+            ExitCode::FAILURE
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

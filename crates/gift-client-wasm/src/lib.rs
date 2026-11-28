@@ -3,6 +3,7 @@
 #![cfg_attr(all(target_arch = "wasm32", not(test)), no_std)]
 #![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
 #![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 
 //! Zero-allocation `#![no_std]` WebAssembly client kernel for Gift.
 //!
@@ -36,42 +37,37 @@ const SHA256_K: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-/// Single-loop 16-word circular-schedule SHA-256 block compression.
+/// Single-loop 16-word shift-register SHA-256 block compression.
 /// Marked `#[inline(never)]` so multi-call sites in `sha256_nostd` share one
 /// compact Wasm function body without duplicating compression code.
 #[inline(never)]
-const fn sha256_compress_at(state: [u32; 8], data: &[u8], offset: usize) -> [u32; 8] {
-    if offset > data.len() || data.len() - offset < 64 {
-        return state;
-    }
+const fn sha256_compress_block(state: [u32; 8], block: &[u8; 64]) -> [u32; 8] {
     let mut w = [0u32; 16];
-    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
-    let mut i = 0;
-    while i < 64 {
-        let wi = if i < 16 {
-            let j = offset + i * 4;
-            let v = u32::from_be_bytes([data[j], data[j + 1], data[j + 2], data[j + 3]]);
-            w[i] = v;
-            v
+    let [s0_init, s1_init, s2_init, s3_init, s4_init, s5_init, s6_init, s7_init] = state;
+    let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h) = (
+        s0_init, s1_init, s2_init, s3_init, s4_init, s5_init, s6_init, s7_init,
+    );
+    let mut block_rest: &[u8] = block;
+    let mut k_rest: &[u32] = &SHA256_K;
+    while let [k, k_tail @ ..] = k_rest {
+        let [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15] = w;
+        let wi = if let [b0, b1, b2, b3, tail @ ..] = block_rest {
+            block_rest = tail;
+            u32::from_be_bytes([*b0, *b1, *b2, *b3])
         } else {
-            let idx = i & 15;
-            let w15 = w[(idx + 1) & 15];
-            let w2 = w[(idx + 14) & 15];
-            let s0 = w15.rotate_right(7) ^ w15.rotate_right(18) ^ (w15 >> 3);
-            let s1 = w2.rotate_right(17) ^ w2.rotate_right(19) ^ (w2 >> 10);
-            let v = w[idx]
-                .wrapping_add(s0)
-                .wrapping_add(w[(idx + 9) & 15])
-                .wrapping_add(s1);
-            w[idx] = v;
-            v
+            let s0 = w1.rotate_right(7) ^ w1.rotate_right(18) ^ (w1 >> 3);
+            let s1 = w14.rotate_right(17) ^ w14.rotate_right(19) ^ (w14 >> 10);
+            w0.wrapping_add(s0).wrapping_add(w9).wrapping_add(s1)
         };
+        w = [
+            w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15, wi,
+        ];
         let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let ch = (e & f) ^ ((!e) & g);
         let t1 = h
             .wrapping_add(s1)
             .wrapping_add(ch)
-            .wrapping_add(SHA256_K[i])
+            .wrapping_add(*k)
             .wrapping_add(wi);
         let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
         let maj = (a & b) ^ (a & c) ^ (b & c);
@@ -84,17 +80,17 @@ const fn sha256_compress_at(state: [u32; 8], data: &[u8], offset: usize) -> [u32
         c = b;
         b = a;
         a = t1.wrapping_add(t2);
-        i += 1;
+        k_rest = k_tail;
     }
     [
-        state[0].wrapping_add(a),
-        state[1].wrapping_add(b),
-        state[2].wrapping_add(c),
-        state[3].wrapping_add(d),
-        state[4].wrapping_add(e),
-        state[5].wrapping_add(f),
-        state[6].wrapping_add(g),
-        state[7].wrapping_add(h),
+        s0_init.wrapping_add(a),
+        s1_init.wrapping_add(b),
+        s2_init.wrapping_add(c),
+        s3_init.wrapping_add(d),
+        s4_init.wrapping_add(e),
+        s5_init.wrapping_add(f),
+        s6_init.wrapping_add(g),
+        s7_init.wrapping_add(h),
     ]
 }
 
@@ -103,41 +99,74 @@ pub const fn sha256_nostd(bytes: &[u8]) -> [u8; 32] {
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
         0x5be0cd19,
     ];
-    let mut idx = 0usize;
-    while bytes.len() - idx >= 64 {
-        state = sha256_compress_at(state, bytes, idx);
-        idx += 64;
+    let mut rest = bytes;
+    while let [
+        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19,
+        b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, b32, b33, b34, b35, b36, b37,
+        b38, b39, b40, b41, b42, b43, b44, b45, b46, b47, b48, b49, b50, b51, b52, b53, b54, b55,
+        b56, b57, b58, b59, b60, b61, b62, b63, tail @ ..,
+    ] = rest
+    {
+        let block = [
+            *b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *b9, *b10, *b11, *b12, *b13, *b14, *b15,
+            *b16, *b17, *b18, *b19, *b20, *b21, *b22, *b23, *b24, *b25, *b26, *b27, *b28, *b29,
+            *b30, *b31, *b32, *b33, *b34, *b35, *b36, *b37, *b38, *b39, *b40, *b41, *b42, *b43,
+            *b44, *b45, *b46, *b47, *b48, *b49, *b50, *b51, *b52, *b53, *b54, *b55, *b56, *b57,
+            *b58, *b59, *b60, *b61, *b62, *b63,
+        ];
+        state = sha256_compress_block(state, &block);
+        rest = tail;
     }
+    let rem = rest.len();
     let mut blk = [0u8; 64];
-    let rem = bytes.len() - idx;
-    let mut j = 0;
-    while j < rem {
-        blk[j] = bytes[idx + j];
-        j += 1;
+    let mut dst: &mut [u8] = &mut blk;
+    loop {
+        match rest {
+            [src_b, src_tail @ ..] => {
+                if let [dst_b, dst_tail @ ..] = dst {
+                    *dst_b = *src_b;
+                    rest = src_tail;
+                    dst = dst_tail;
+                } else {
+                    break;
+                }
+            }
+            [] => {
+                if let [pad, ..] = dst {
+                    *pad = 0x80;
+                }
+                break;
+            }
+        }
     }
-    blk[rem] = 0x80;
     if rem >= 56 {
-        state = sha256_compress_at(state, &blk, 0);
+        state = sha256_compress_block(state, &blk);
         blk = [0u8; 64];
     }
-    let bit_len_bytes = ((bytes.len() as u64).wrapping_mul(8)).to_be_bytes();
-    let mut j = 0;
-    while j < 8 {
-        blk[56 + j] = bit_len_bytes[j];
-        j += 1;
-    }
-    state = sha256_compress_at(state, &blk, 0);
-    let mut out = [0u8; 32];
-    let mut i = 0;
-    while i < 8 {
-        let wb = state[i].to_be_bytes();
-        out[i * 4] = wb[0];
-        out[i * 4 + 1] = wb[1];
-        out[i * 4 + 2] = wb[2];
-        out[i * 4 + 3] = wb[3];
-        i += 1;
-    }
-    out
+    let [l0, l1, l2, l3, l4, l5, l6, l7] = ((bytes.len() as u64).wrapping_mul(8)).to_be_bytes();
+    let [.., p0, p1, p2, p3, p4, p5, p6, p7] = &mut blk;
+    *p0 = l0;
+    *p1 = l1;
+    *p2 = l2;
+    *p3 = l3;
+    *p4 = l4;
+    *p5 = l5;
+    *p6 = l6;
+    *p7 = l7;
+    state = sha256_compress_block(state, &blk);
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = state;
+    let [a0, a1, a2, a3] = s0.to_be_bytes();
+    let [b0, b1, b2, b3] = s1.to_be_bytes();
+    let [c0, c1, c2, c3] = s2.to_be_bytes();
+    let [d0, d1, d2, d3] = s3.to_be_bytes();
+    let [e0, e1, e2, e3] = s4.to_be_bytes();
+    let [f0, f1, f2, f3] = s5.to_be_bytes();
+    let [g0, g1, g2, g3] = s6.to_be_bytes();
+    let [h0, h1, h2, h3] = s7.to_be_bytes();
+    [
+        a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, e0, e1, e2, e3, f0, f1, f2,
+        f3, g0, g1, g2, g3, h0, h1, h2, h3,
+    ]
 }
 
 #[cfg(all(target_arch = "wasm32", not(test)))]

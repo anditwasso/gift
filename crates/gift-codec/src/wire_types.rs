@@ -410,14 +410,12 @@ pub fn is_valid_domain_tag(domain: &[u8]) -> bool {
     const PREFIX: &[u8] = b"GIFT:";
     const SUFFIX: &[u8] = b":V1\0";
 
-    if domain.len() <= PREFIX.len() + SUFFIX.len() {
+    let Some(rest) = domain.strip_prefix(PREFIX) else {
         return false;
-    }
-    if !domain.starts_with(PREFIX) || !domain.ends_with(SUFFIX) {
+    };
+    let Some(mid) = rest.strip_suffix(SUFFIX) else {
         return false;
-    }
-    let mid_end = domain.len() - SUFFIX.len();
-    let mid = &domain[PREFIX.len()..mid_end];
+    };
     if mid.is_empty() || mid.starts_with(b":") || mid.ends_with(b":") {
         return false;
     }

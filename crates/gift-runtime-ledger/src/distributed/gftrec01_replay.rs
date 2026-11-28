@@ -136,36 +136,34 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
 
     for chunk in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for (i, word) in w.iter_mut().take(16).enumerate() {
-            let j = i * 4;
-            *word = u32::from_be_bytes([chunk[j], chunk[j + 1], chunk[j + 2], chunk[j + 3]]);
+        for (word, four) in w.iter_mut().zip(chunk.as_chunks::<4>().0) {
+            *word = u32::from_be_bytes(*four);
         }
         for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
+            let w15 = w.get(i - 15).copied().unwrap_or(0);
+            let w2 = w.get(i - 2).copied().unwrap_or(0);
+            let w16 = w.get(i - 16).copied().unwrap_or(0);
+            let w7 = w.get(i - 7).copied().unwrap_or(0);
+            let s0 = w15.rotate_right(7) ^ w15.rotate_right(18) ^ (w15 >> 3);
+            let s1 = w2.rotate_right(17) ^ w2.rotate_right(19) ^ (w2 >> 10);
+            if let Some(slot) = w.get_mut(i) {
+                *slot = w16
+                    .wrapping_add(s0)
+                    .wrapping_add(w7)
+                    .wrapping_add(s1);
+            }
         }
 
-        let mut a = h[0];
-        let mut b = h[1];
-        let mut c = h[2];
-        let mut d = h[3];
-        let mut e = h[4];
-        let mut f = h[5];
-        let mut g = h[6];
-        let mut hh = h[7];
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
 
-        for i in 0..64 {
+        for (&k, &wi) in SHA256_K.iter().zip(w.iter()) {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
             let temp1 = hh
                 .wrapping_add(s1)
                 .wrapping_add(ch)
-                .wrapping_add(SHA256_K[i])
-                .wrapping_add(w[i]);
+                .wrapping_add(k)
+                .wrapping_add(wi);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = s0.wrapping_add(maj);
@@ -180,19 +178,14 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
             a = temp1.wrapping_add(temp2);
         }
 
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
+        for (slot, delta) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+            *slot = slot.wrapping_add(delta);
+        }
     }
 
     let mut out = [0u8; 32];
-    for (i, chunk) in out.chunks_mut(4).enumerate() {
-        chunk.copy_from_slice(&h[i].to_be_bytes());
+    for (chunk, word) in out.chunks_exact_mut(4).zip(h) {
+        chunk.copy_from_slice(&word.to_be_bytes());
     }
     out
 }
@@ -222,8 +215,12 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for &b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
+        if let Some(&hi) = HEX.get(usize::from(b >> 4)) {
+            out.push(char::from(hi));
+        }
+        if let Some(&lo) = HEX.get(usize::from(b & 0x0f)) {
+            out.push(char::from(lo));
+        }
     }
     out
 }
@@ -1224,7 +1221,8 @@ impl<'a> BinaryReader<'a> {
     }
 
     fn read_u8(&mut self) -> Result<u8, ReplayError> {
-        Ok(self.read_exact_array::<1>()?[0])
+        let [byte] = self.read_exact_array::<1>()?;
+        Ok(byte)
     }
 
     fn read_u16(&mut self) -> Result<u16, ReplayError> {
@@ -1530,11 +1528,26 @@ impl GftRec01Recorder {
             frame_fnv1a,
         };
 
+        static EMPTY_FRAME: RecordedPortFrame = RecordedPortFrame {
+            seq: 0,
+            logical_clock: 0,
+            prio: 0,
+            node: 0,
+            port: HostPortKind::Http,
+            operation: String::new(),
+            direction: PortDirection::Inbound,
+            correlation_id: String::new(),
+            payload: BTreeMap::new(),
+            outcome: PortOutcome::Ok,
+            redacted_field_count: 0,
+            prev_chain_sha256: String::new(),
+            frame_sha256: String::new(),
+            frame_fnv1a: 0,
+        };
         self.trace.chain_sha256 = frame_sha256;
         self.trace.chain_fnv1a = frame_fnv1a;
-        let idx = self.trace.frames.len();
         self.trace.frames.push(frame);
-        &self.trace.frames[idx]
+        self.trace.frames.last().unwrap_or(&EMPTY_FRAME)
     }
 
     /// Returns a read-only reference to the accumulated `GftRec01Trace`.

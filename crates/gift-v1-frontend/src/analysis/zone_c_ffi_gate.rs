@@ -461,6 +461,129 @@ fn sanitize_rust_ident(raw: &str) -> String {
     cleaned
 }
 
+/// Declarative Algebraic Data Type (ADT) definition checked for unbounded recursion in Zone A.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdtTypeDef {
+    pub name: String,
+    pub zone: ExecutionZone,
+    /// Field or variant payload type expressions (e.g. `"Option<Node>"`, `"BoundedArena<Node>"`).
+    pub field_types: Vec<String>,
+}
+
+/// Diagnostic emitted when a Zone A (`core_m0`) ADT exhibits unbounded direct or mutual recursion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoneAAdtDiagnostic {
+    pub code: &'static str,
+    pub type_name: String,
+    pub cycle_path: Vec<String>,
+    pub message: String,
+}
+
+fn is_bounded_arena_indirection(ty: &str) -> bool {
+    let trimmed = ty.trim();
+    trimmed.starts_with("BoundedArena<")
+        || trimmed.starts_with("ArenaIndex<")
+        || trimmed.starts_with("ArenaRef<")
+}
+
+fn extract_type_ident_refs<'a>(ty: &str, known_types: &BTreeSet<&'a str>) -> Vec<&'a str> {
+    if is_bounded_arena_indirection(ty) {
+        return Vec::new();
+    }
+    let mut refs = Vec::new();
+    let bytes = ty.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && is_ident_char(bytes[i]) {
+                i += 1;
+            }
+            let ident = &ty[start..i];
+            if let Some(&known) = known_types.get(ident) {
+                refs.push(known);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    refs
+}
+
+/// Validates ADT definitions for unbounded direct or mutual recursion in Zone A (`core_m0`).
+///
+/// Zone A requires `#![no_std]`, zero-alloc, statically bounded stack layout. Any direct or mutual
+/// type-reference cycle among Zone A ADTs that is not broken by bounded indirection
+/// (`BoundedArena<T>`, `ArenaIndex<T>`, `ArenaRef<T>`) is rejected with
+/// `"E-ZON-RECURSIVE-ADT-ZONE-A"`. Zone B and Zone C ADTs are permitted.
+pub fn verify_zone_a_adt_defs(defs: &[AdtTypeDef]) -> Result<(), Vec<ZoneAAdtDiagnostic>> {
+    let zone_a_names: BTreeSet<&str> = defs
+        .iter()
+        .filter(|d| d.zone == ExecutionZone::ZoneACoreM0)
+        .map(|d| d.name.as_str())
+        .collect();
+
+    let mut edges: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for def in defs {
+        if def.zone != ExecutionZone::ZoneACoreM0 {
+            continue;
+        }
+        let mut targets = Vec::new();
+        for field_ty in &def.field_types {
+            targets.extend(extract_type_ident_refs(field_ty, &zone_a_names));
+        }
+        edges.insert(def.name.as_str(), targets);
+    }
+
+    let mut diagnostics = Vec::new();
+    for def in defs {
+        if def.zone != ExecutionZone::ZoneACoreM0 {
+            continue;
+        }
+        let target = def.name.as_str();
+        let mut visited: BTreeSet<&str> = BTreeSet::new();
+        let mut stack: Vec<(&str, Vec<String>)> = edges
+            .get(target)
+            .into_iter()
+            .flat_map(|nbrs| nbrs.iter())
+            .map(|&nbr| (nbr, vec![target.to_string(), nbr.to_string()]))
+            .collect();
+
+        while let Some((curr, path)) = stack.pop() {
+            if curr == target {
+                diagnostics.push(ZoneAAdtDiagnostic {
+                    code: "E-ZON-RECURSIVE-ADT-ZONE-A",
+                    type_name: def.name.clone(),
+                    cycle_path: path.clone(),
+                    message: format!(
+                        "unbounded recursive ADT `{}` forbidden in Zone A (cycle: {}); use BoundedArena or move to Zone B",
+                        def.name,
+                        path.join(" -> ")
+                    ),
+                });
+                break;
+            }
+            if !visited.insert(curr) {
+                continue;
+            }
+            if let Some(nbrs) = edges.get(curr) {
+                for &next in nbrs {
+                    let mut next_path = path.clone();
+                    next_path.push(next.to_string());
+                    stack.push((next, next_path));
+                }
+            }
+        }
+    }
+
+    if diagnostics.is_empty() {
+        Ok(())
+    } else {
+        Err(diagnostics)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -683,5 +806,60 @@ mod tests {
         let errs_clean =
             scan_surface_source_for_zone_c_violations(ExecutionZone::ZoneACoreM0, clean_zone_a);
         assert!(errs_clean.is_empty());
+    }
+
+    #[test]
+    fn rejects_unbounded_recursive_adt_in_zone_a_and_allows_bounded_or_zone_b() {
+        // Direct recursive ADT in Zone A -> E-ZON-RECURSIVE-ADT-ZONE-A
+        let direct_zone_a = vec![AdtTypeDef {
+            name: "ListNode".to_string(),
+            zone: ExecutionZone::ZoneACoreM0,
+            field_types: vec!["u64".to_string(), "Option<ListNode>".to_string()],
+        }];
+        let errs_direct = verify_zone_a_adt_defs(&direct_zone_a)
+            .expect_err("direct recursive ADT in Zone A must be rejected");
+        assert_eq!(errs_direct.len(), 1);
+        assert_eq!(errs_direct[0].code, "E-ZON-RECURSIVE-ADT-ZONE-A");
+        assert_eq!(errs_direct[0].type_name, "ListNode");
+
+        // Mutual recursive ADTs in Zone A -> E-ZON-RECURSIVE-ADT-ZONE-A
+        let mutual_zone_a = vec![
+            AdtTypeDef {
+                name: "Expr".to_string(),
+                zone: ExecutionZone::ZoneACoreM0,
+                field_types: vec!["Stmt".to_string()],
+            },
+            AdtTypeDef {
+                name: "Stmt".to_string(),
+                zone: ExecutionZone::ZoneACoreM0,
+                field_types: vec!["Expr".to_string()],
+            },
+        ];
+        let errs_mutual = verify_zone_a_adt_defs(&mutual_zone_a)
+            .expect_err("mutual recursive ADTs in Zone A must be rejected");
+        assert_eq!(errs_mutual.len(), 2);
+        assert!(
+            errs_mutual
+                .iter()
+                .all(|d| d.code == "E-ZON-RECURSIVE-ADT-ZONE-A")
+        );
+
+        // Clean: Zone A ADT using BoundedArena indirection
+        let bounded_zone_a = vec![AdtTypeDef {
+            name: "TreeNode".to_string(),
+            zone: ExecutionZone::ZoneACoreM0,
+            field_types: vec!["u64".to_string(), "BoundedArena<TreeNode>".to_string()],
+        }];
+        verify_zone_a_adt_defs(&bounded_zone_a)
+            .expect("BoundedArena indirection in Zone A must pass");
+
+        // Clean: Recursive ADT in Zone B (dist_m2 permits boxed/arena recursion)
+        let recursive_zone_b = vec![AdtTypeDef {
+            name: "WorkflowTree".to_string(),
+            zone: ExecutionZone::ZoneBDistM2,
+            field_types: vec!["Option<WorkflowTree>".to_string()],
+        }];
+        verify_zone_a_adt_defs(&recursive_zone_b)
+            .expect("recursive ADT in Zone B must pass");
     }
 }
