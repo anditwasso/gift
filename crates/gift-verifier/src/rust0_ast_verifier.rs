@@ -1502,6 +1502,7 @@ const fn align8(sz: usize) -> usize {
 
 #[cfg(test)]
 mod wall2_ast_verifier_tests {
+    use crate::error_codes::*;
     use super::{CORE_M0_MAX_STACK_BYTES, Rust0Config, TargetStackPolicy, verify_rust0_source};
 
     fn assert_rejected_with(src: &str, cfg: Rust0Config, expected_code: &str) {

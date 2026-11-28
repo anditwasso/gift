@@ -74,6 +74,7 @@
 //!   restricting recompilation strictly to the edited package and skipping all
 //!   transitive downstream package rebuilds (`O(1)` incremental cost).
 
+const BUF_CAP_16K: u64 = 16_384;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1196,7 +1197,7 @@ pub fn default_one_best_wheel_catalog() -> BTreeMap<String, WheelSpec> {
             &["Observe", "Trace", "Metrics"][..],
             RuntimeTier::Tier3Async,
             115_000,
-            16_384,
+            BUF_CAP_16K,
             true,
             false,
         ),

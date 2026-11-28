@@ -3,24 +3,8 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::diagnostic_catalog_ssot::{ERR_E_EFF_CORE_M0_IMPURE, ERR_E_SYN_CHAINED_COMPARISON, ERR_E_SYN_DUP_FIELD, ERR_E_SYN_LEGACY_IF, ERR_E_SYN_LEGACY_LET, ERR_E_SYN_LEGACY_PRINTLN, ERR_E_SYN_LEGACY_RETURN, ERR_E_SYN_LEGACY_VAR, ERR_E_SYN_LEGACY_WHILE, ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP, ERR_E_SYN_MAX_DEPTH, ERR_E_SYN_TRAILING_CLOSURE_FORBIDDEN, ERR_E_TYP_NON_EXHAUSTIVE_MATCH, ERR_E_W2_ASYNC, ERR_E_W2_LIFETIME};
 
-use crate::diagnostic_catalog_ssot::{
-    ERR_E_EFF_CORE_M0_IMPURE,
-    ERR_E_SYN_CHAINED_COMPARISON,
-    ERR_E_SYN_DUP_FIELD,
-    ERR_E_SYN_LEGACY_IF,
-    ERR_E_SYN_LEGACY_LET,
-    ERR_E_SYN_LEGACY_PRINTLN,
-    ERR_E_SYN_LEGACY_RETURN,
-    ERR_E_SYN_LEGACY_VAR,
-    ERR_E_SYN_LEGACY_WHILE,
-    ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
-    ERR_E_SYN_MAX_DEPTH,
-    ERR_E_SYN_TRAILING_CLOSURE_FORBIDDEN,
-    ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
-    ERR_E_W2_ASYNC,
-    ERR_E_W2_LIFETIME,
-};
 const ERR_E_SYN_INCOMPLETE_LEADING_DOT_VARIANT: &str = "E-SYN-INCOMPLETE-LEADING-DOT-VARIANT";
 const ERR_E_SYN_INCOMPLETE_MEMBER_ACCESS: &str = "E-SYN-INCOMPLETE-MEMBER-ACCESS";
 const ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT: &str = "E-SYN-P1-FORBIDDEN-ASYNC-AWAIT";
@@ -35,6 +19,7 @@ const ERR_E_SYN_PATTERN_REST_NOT_TRAILING: &str = "E-SYN-PATTERN-REST-NOT-TRAILI
 
 #[cfg(test)]
 mod p1_zero_overload_surface_tests {
+    use super::*;
     use super::validate_p1_zero_overload_surface;
 
     #[test]
@@ -296,6 +281,7 @@ pub fn borrow<'a>(x: &'a i64) -> &'a i64 {
 
 #[cfg(test)]
 mod p1_ll1_cst_parser_tests {
+    use super::*;
     use super::{CstFnDecl, CstItem, CstTypeDecl, parse};
     use crate::unified_lexer::lex;
 
@@ -487,6 +473,7 @@ fn bad_continue(x: Int) -> Int {
 }
 #[cfg(test)]
 mod adr074_syntax_and_lsp_recovery_tests {
+    use super::*;
     use super::{BinaryOp, CallArg, CstItem, Expr, InvariantKind, Literal, Pattern, Stmt, parse};
     use crate::unified_lexer::lex;
 
@@ -974,6 +961,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
 
 #[cfg(test)]
 mod p1_generics_and_variant_payload_tests {
+    use super::*;
     use super::{CstFnDecl, CstItem, CstTypeDecl, parse};
     use crate::unified_lexer::lex;
 
@@ -1159,6 +1147,7 @@ fn main() -> Int {
 
 #[cfg(test)]
 mod gap01_cst_unit_and_diag_tests {
+    use super::*;
     use super::{CstItem, Expr, Literal, Stmt, parse};
     use crate::unified_lexer::lex;
 

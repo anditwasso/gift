@@ -511,7 +511,7 @@ impl<'a> VmLowerer<'a> {
     }
 
     fn lower_map_literal(&mut self, args: &[Expr]) -> Result<bool, String> {
-        if args.len() % 2 != 0 {
+        if !args.len().is_multiple_of(2) {
             return Err(format!(
                 "E-VM-MALFORMED-MAP: `__map` requires an even number of key/value arguments, found {}",
                 args.len()
@@ -523,7 +523,7 @@ impl<'a> VmLowerer<'a> {
         field_names.push("__kind".to_string());
         self.builder.emit(VmOp::PushInt(pair_count as i128));
         field_names.push("__len".to_string());
-        for (pair_idx, pair) in args.chunks_exact(2).enumerate() {
+        for (pair_idx, pair) in args.as_chunks::<2>().0.iter().enumerate() {
             let Some(k_expr) = pair.first() else {
                 return Err("E-VM-MALFORMED-MAP: missing map key expression".to_string());
             };

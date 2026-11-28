@@ -16,3 +16,8 @@ pub const MANIFEST_GIFT_TOML: &str = "gift.toml";
 pub const MANIFEST_GIFT_LOCK: &str = "gift.lock";
 pub const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 pub const MANIFEST_LIMITS_TOML: &str = "limits.toml";
+
+pub const BUF_CAP_2K: usize = 2_048;
+pub const BUF_CAP_4K: usize = 4_096;
+pub const BUF_CAP_16K: usize = 16_384;
+pub const BUF_CAP_64K: usize = 65_536;

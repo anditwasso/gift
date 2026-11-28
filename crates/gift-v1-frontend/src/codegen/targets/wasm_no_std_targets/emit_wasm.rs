@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+const BUF_CAP_2K: usize = 2_048;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -25,7 +26,7 @@ pub(super) fn emit_wasm_wit(
 ) -> String {
     let pkg_kebab = to_wit_ident(project_name, "gift-app");
     let world_name = format!("{pkg_kebab}-edge");
-    let mut out = String::with_capacity(2048);
+    let mut out = String::with_capacity(BUF_CAP_2K);
 
     let _ = writeln!(
         out,
@@ -230,7 +231,7 @@ pub(super) fn emit_wasm_policy_json(
         "wasi:random/insecure@0.2.0",
     ];
 
-    let mut out = String::with_capacity(2048);
+    let mut out = String::with_capacity(BUF_CAP_2K);
     let _ = writeln!(out, "{{");
     let _ = writeln!(out, "  \"schema_version\": \"gift.wasm.policy.v1\",");
     let _ = writeln!(out, "  \"target\": \"wasm32-wasip2\",");

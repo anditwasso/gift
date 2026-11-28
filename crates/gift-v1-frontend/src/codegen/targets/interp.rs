@@ -1567,6 +1567,7 @@ fn navigate<'v>(mut cursor: &'v mut Value, segs: &[Seg]) -> Result<&'v mut Value
 
 #[cfg(test)]
 mod gap01_interp_unit_tests {
+    use crate::diagnostic_catalog_ssot::ERR_E_NUM_UNIT_MISMATCH;
     use super::{Value, run_entry};
     use crate::unified_cst::parse;
     use crate::unified_direct_lower::lower_program;

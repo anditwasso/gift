@@ -736,7 +736,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                     let next_non_ws = bytes.get(i..).and_then(|rest| {
                         rest.iter()
                             .copied()
-                            .find(|b| !matches!(b, b' ' | b'	'))
+                            .find(|b| !matches!(b, b' ' | b'\t'))
                     });
                     if next_non_ws != Some(b':')
                         && let Some(code) = p1_newcomer_body_code(ident)

@@ -6,6 +6,7 @@
 //! designs, invariants, and state transitions. Supports `StrictZeroSorry` mode
 //! (parametric proof obligations, zero `sorry`) and `AutoOmega` tactic mode.
 
+const BUF_CAP_4K: usize = 4_096;
 use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
@@ -212,7 +213,7 @@ impl LeanExporter {
             return Err(LeanExportError::EmptyModule);
         }
 
-        let mut out = String::with_capacity(4096);
+        let mut out = String::with_capacity(BUF_CAP_4K);
         let ns = sanitize_lean_type(&module.module_name);
         let safe_banner = sanitize_lean_comment(&self.config.lean_version_banner);
         let safe_module = sanitize_lean_comment(&module.module_name);

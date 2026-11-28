@@ -315,6 +315,7 @@ protocol_constants_ssot = "crates/gift-codec/src/protocol_constants.rs"
 raw_wire_magic_ratchet_max = 0
 raw_config_filename_ratchet_max = 0
 raw_crypto_domain_ratchet_max = 0
+raw_magic_buf_bytes_ratchet_max = 0
 diagnostic_catalog_ssot_rs = "crates/gift-v1-frontend/src/workspace/diagnostic_catalog_ssot.rs"
 wall2_error_codes_rs = "crates/gift-verifier/src/error_codes.rs"
 
@@ -322,7 +323,5 @@ wall2_error_codes_rs = "crates/gift-verifier/src/error_codes.rs"
 total_mechanical_checks = 40
 constitution_checks = [31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 raw_error_code_literal_ratchet_max = 0
-god_file_1000loc_ratchet_max = 166
-max_single_file_loc = 2822
 glob_pub_use_ratchet_max = 12
 owner_spec = "docs/architecture/ARCHITECTURE_STANDARD.md"

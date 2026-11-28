@@ -1,21 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
-/// Default target-derived stack frame bound in bytes (16 KiB compatibility default).
-const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
-use gift_v1_frontend::diagnostic_catalog_ssot::{
-    ERR_E_IO_READ,
-};
-
 const ERR_E_AUDIT_EXTENDED: &str = "E-AUDIT-EXTENDED";
 const ERR_E_AUDIT_STRICT: &str = "E-AUDIT-STRICT";
-const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
 const ERR_E_CROSS_CRATE_DIVERGENCE: &str = "E-CROSS-CRATE-DIVERGENCE";
 const ERR_E_DST_INVARIANT: &str = "E-DST-INVARIANT";
 const ERR_E_NOSTD_CHECK_FAILED: &str = "E-NOSTD-CHECK-FAILED";
 const ERR_E_PERF_FAILED: &str = "E-PERF-FAILED";
 const ERR_E_SELF_HOST_FAILED: &str = "E-SELF-HOST-FAILED";
 
+/// Default target-derived stack frame bound in bytes (16 KiB compatibility default).
 const DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES: usize = 16_384;
 
 /// Configurable I/O and target-derived stack bound parameters for audit/ops commands.

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+const LIMIT_16K_U64: u64 = 16_384;
+const LIMIT_4K_U64: u64 = 4_096;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::parser::{FnDef, ParsedProject, clean_ident, strip_keyword_prefix};
@@ -70,11 +72,11 @@ fn estimate_local_stack_and_fuel(func: &FnDef, record_sizes: &BTreeMap<String, u
 
         // Explicit large buffer annotations (e.g., `[u8; 4096]` or `stack_buf_8192`)
         if trimmed.contains("4096") {
-            stack_bytes = stack_bytes.saturating_add(4_096);
+            stack_bytes = stack_bytes.saturating_add(LIMIT_4K_U64);
         } else if trimmed.contains("8192") {
             stack_bytes = stack_bytes.saturating_add(8_192);
         } else if trimmed.contains("16384") {
-            stack_bytes = stack_bytes.saturating_add(16_384);
+            stack_bytes = stack_bytes.saturating_add(LIMIT_16K_U64);
         }
     }
 

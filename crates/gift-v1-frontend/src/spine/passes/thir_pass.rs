@@ -2119,6 +2119,7 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
 
 #[cfg(test)]
 mod p1_thir_checker_tests {
+    use super::*;
     use super::{
         P1ThirCheckSummary, check_p1_program_to_thir, check_p1_source_to_thir,
         is_unit_zero_identity_compatible,

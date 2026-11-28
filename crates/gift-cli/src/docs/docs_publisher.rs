@@ -17,6 +17,8 @@
 //! - Strictly deterministic ordering via `BTreeMap` / `BTreeSet` (zero `HashMap`/`HashSet`)
 //! - Strict path-containment validation (rejects `..`, absolute paths, and backslashes)
 
+const BUF_CAP_2K: usize = 2_048;
+const BUF_CAP_4K: usize = 4_096;
 use std::collections::BTreeMap;
 
 const ERR_DOCS_JSON: &str = "E-DOCS-JSON";
@@ -669,7 +671,7 @@ fn render_master_readme_md(
     contracts: &[PublishedArtifact],
     emit_html_atlas: bool,
 ) -> String {
-    let mut md = String::with_capacity(4096);
+    let mut md = String::with_capacity(BUF_CAP_4K);
     let _ = writeln!(
         md,
         "# {project_name} — Engineering Documentation & Diagram Atlas"
@@ -803,7 +805,7 @@ fn render_category_index_md(
     artifacts: &[&PublishedArtifact],
     emit_html_atlas: bool,
 ) -> String {
-    let mut md = String::with_capacity(2048);
+    let mut md = String::with_capacity(BUF_CAP_2K);
     let _ = writeln!(md, "# {heading} — {project_name}");
     let _ = writeln!(md);
     // `dir` may be nested (`views/01_architecture`), so the relative path back to

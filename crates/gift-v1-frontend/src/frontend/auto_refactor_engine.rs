@@ -1255,7 +1255,7 @@ fn validate_pure_expression(expr_src: &str) -> Result<(), String> {
                     brace_depth -= 1;
                     if brace_depth < 0 {
                         return Err(
-                            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `}` in extracted expression"),
+                            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `}}` in extracted expression"),
                         );
                     }
                 }

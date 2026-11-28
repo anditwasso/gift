@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+const BUF_CAP_2K: usize = 2_048;
 use super::cargo_gen::{push_endpoint_env_var, push_sanitized_rust_ident};
 use super::port_traits::{
     adapter_max_retries, adapter_timeout_ms, emit_coordinator_report_types,
@@ -18,7 +19,7 @@ pub(super) fn render_host_bind_rs(
 ) -> String {
     let is_no_std = manifest.profile.is_no_std();
     let is_dst = manifest.profile.is_dst();
-    let estimated_cap = 2048
+    let estimated_cap = BUF_CAP_2K
         + active_bindings
             .len()
             .saturating_mul(if is_dst { 1024 } else { 2560 });

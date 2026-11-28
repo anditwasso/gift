@@ -31,6 +31,7 @@
 //!   single `rustc --edition 2024 -C opt-level=3 -D warnings` invocation and checking 100%
 //!   bit-exact parity against `gift-vm`.
 
+const BUF_CAP_2K: usize = 2_048;
 const ERR_PREFIX_ARITH: &str = "E-ARITH-";
 const ERR_E_LIT_ZERO_DIVISOR: &str = "E-LIT-ZERO-DIVISOR";
 const ERR_E_MIR_CONST_DIV_ZERO: &str = "E-MIR-CONST-DIV-ZERO";
@@ -1171,7 +1172,7 @@ pub fn run_totality_loop_live_rustc_batch(
     }
 
     let mut master_rng = SplitMix64::new(base_seed ^ 0x707A_117E_D1FF_2026);
-    let mut bundled_rs = String::with_capacity(valid_count * 2048 + 512);
+    let mut bundled_rs = String::with_capacity(valid_count * BUF_CAP_2K + 512);
     bundled_rs.push_str("#![forbid(unsafe_code)]\n\n");
 
     let mut expected_cases: Vec<(usize, u64, i128, i128)> = Vec::with_capacity(valid_count);

@@ -9,6 +9,8 @@
 //! native inline `<svg>` vector diagram renders immediately in any browser, paired
 //! with pure-HTML `<details>` source drawers and a deterministic JSON index.
 
+const BUF_CAP_16K: usize = 16_384;
+const BUF_CAP_2K: usize = 2_048;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -556,7 +558,7 @@ pub fn compose_master_html_atlas(
     let total_edges: usize = cards.iter().map(|c| c.edge_count).sum();
 
     let safe_project = escape_html(project_name);
-    let mut out = String::with_capacity(16_384 + cards.len() * 2_048);
+    let mut out = String::with_capacity(BUF_CAP_16K + cards.len() * BUF_CAP_2K);
 
     let _ = writeln!(out, "<!DOCTYPE html>");
     let _ = writeln!(out, "<html lang=\"en\">");
@@ -708,7 +710,7 @@ pub fn compose_master_json_index(
     let total_nodes: usize = cards.iter().map(|c| c.node_count).sum();
     let total_edges: usize = cards.iter().map(|c| c.edge_count).sum();
 
-    let mut out = String::with_capacity(2_048 + cards.len() * 384);
+    let mut out = String::with_capacity(BUF_CAP_2K + cards.len() * 384);
     let _ = writeln!(out, "{{");
     let _ = writeln!(out, "  \"schema_version\": \"1.0\",");
     let _ = writeln!(

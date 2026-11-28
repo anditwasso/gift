@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+const BUF_CAP_2K: usize = 2_048;
+const BUF_CAP_4K: usize = 4_096;
 use super::*;
 use crate::Type;
 use std::collections::BTreeMap;
@@ -23,7 +25,7 @@ pub fn emit_p1_wasm_wit_component(module_name: &str, program: &Program) -> P1Was
 
     let known_types = collect_wit_known_types(program);
     let mut imported_ports: Vec<String> = Vec::new();
-    let mut wit = String::with_capacity(4096);
+    let mut wit = String::with_capacity(BUF_CAP_4K);
 
     let _ = writeln!(
         wit,
@@ -292,7 +294,7 @@ fn emit_wasip2_host_glue(
     schema_fp: u64,
     program: &Program,
 ) -> String {
-    let mut out = String::with_capacity(2048);
+    let mut out = String::with_capacity(BUF_CAP_2K);
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
     let _ = writeln!(out);
     let _ = writeln!(

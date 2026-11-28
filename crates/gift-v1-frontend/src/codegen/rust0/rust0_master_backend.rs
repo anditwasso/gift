@@ -18,6 +18,7 @@
 //!
 //!   Extreme release `Cargo.toml` profile emission (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`).
 
+const BUF_CAP_4K: usize = 4_096;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -108,7 +109,7 @@ pub fn emit_master_rust0_crate(spec: &MasterCrateSpec) -> Result<EmittedRustCrat
     validate_crate_spec(spec)?;
 
     let cargo_toml = emit_cargo_toml(&spec.crate_name);
-    let mut lib_rs = String::with_capacity(4096);
+    let mut lib_rs = String::with_capacity(BUF_CAP_4K);
     let mut clones_eliminated: usize = 0;
 
     // Crate header

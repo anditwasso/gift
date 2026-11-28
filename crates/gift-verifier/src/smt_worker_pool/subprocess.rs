@@ -2,6 +2,7 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
+const BUF_CAP_4K: usize = 4_096;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
@@ -69,7 +70,7 @@ impl SubprocessWorker {
         let stderr_state_bg = Arc::clone(&stderr_state);
         let max_stderr_bytes = cfg.max_sexpr_bytes;
         thread::spawn(move || {
-            let mut chunk = [0u8; 4096];
+            let mut chunk = [0u8; BUF_CAP_4K];
             loop {
                 match child_stderr.read(&mut chunk) {
                     Ok(0) | Err(_) => break,

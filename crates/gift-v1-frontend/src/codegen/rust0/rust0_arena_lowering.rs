@@ -29,6 +29,7 @@
 //!   Deterministic `BTreeMap`/`BTreeSet` collections, zero linear iterator find scans,
 //!   zero lint-suppression attributes, zero floats, and zero unimplemented stubs
 
+const BUF_CAP_4K: usize = 4_096;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -633,7 +634,7 @@ pub fn emit_static_arena_rust0(spec: &ArenaSpec) -> Result<ArenaEmission, String
     let idx_alias_name = format!("{alias_stem}Idx");
     let arena_alias_name = format!("{alias_stem}Arena");
 
-    let mut out = String::with_capacity(4096);
+    let mut out = String::with_capacity(BUF_CAP_4K);
     let _ = writeln!(out, "#![no_std]");
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
     let _ = writeln!(out, "// @spec(RUST0-ZERO-ALLOC-ARENA)");

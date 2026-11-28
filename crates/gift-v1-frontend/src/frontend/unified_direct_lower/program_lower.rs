@@ -567,27 +567,42 @@ fn collect_mutated_bindings_when(w: &WhenExpr, out: &mut BTreeSet<String>, depth
 }
 
 fn collect_mutated_bindings_block(block: &Block, out: &mut BTreeSet<String>, depth: usize) {
+    collect_mutated_bindings_block_scoped(block, out, depth, false);
+}
+
+fn collect_mutated_bindings_block_scoped(
+    block: &Block,
+    out: &mut BTreeSet<String>,
+    depth: usize,
+    in_loop: bool,
+) {
     if depth >= MAX_RECURSION_DEPTH {
         return;
     }
     for stmt in &block.stmts {
         match stmt {
-            Stmt::StateTransition { target, .. } => {
-                if let Expr::Ident { name, .. } = target {
+            Stmt::StateTransition { target, op, .. } => {
+                if (in_loop || matches!(op, TransitionOp::AddAssign | TransitionOp::SubAssign))
+                    && let Expr::Ident { name, .. } = target
+                {
                     out.insert(name.clone());
                 }
             }
-            Stmt::For { body, .. } => collect_mutated_bindings_block(body, out, depth + 1),
+            Stmt::For { body, .. } => {
+                collect_mutated_bindings_block_scoped(body, out, depth + 1, true);
+            }
             Stmt::Check { else_block, .. } => {
-                collect_mutated_bindings_block(else_block, out, depth + 1);
+                collect_mutated_bindings_block_scoped(else_block, out, depth + 1, in_loop);
             }
             Stmt::When(w) | Stmt::Expr(Expr::When(w)) => {
-                collect_mutated_bindings_when(w, out, depth + 1);
+                if in_loop {
+                    collect_mutated_bindings_when(w, out, depth + 1);
+                }
             }
             Stmt::Match(m) | Stmt::Expr(Expr::Match(m)) => {
                 for arm in &m.arms {
                     if let MatchArmBody::Block(b) = &arm.body {
-                        collect_mutated_bindings_block(b, out, depth + 1);
+                        collect_mutated_bindings_block_scoped(b, out, depth + 1, in_loop);
                     }
                 }
             }

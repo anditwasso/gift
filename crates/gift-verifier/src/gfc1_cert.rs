@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
+const BUF_CAP_4K: usize = 4_096;
 use sha2::{Digest, Sha256};
 
 pub const GFC1_MAGIC: [u8; 4] = *b"GFC1";
@@ -885,7 +886,7 @@ fn decode_proof_dag_v2(payload: &[u8]) -> Result<Vec<Gfc1ProofStep>, CertError> 
     if count > MAX_PROOF_STEPS {
         return Err(CertError::TooManyProofSteps(count));
     }
-    let mut steps = Vec::with_capacity(count.min(4_096));
+    let mut steps = Vec::with_capacity(count.min(BUF_CAP_4K));
     for _ in 0..count {
         let step_id = cur.read_u32()?;
         let raw_opcode = cur.read_u8()?;

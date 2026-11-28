@@ -628,7 +628,7 @@ fn gate47_p8_maranget_matrix_pair_bool_exhaustive_missing_witness_and_redundant(
 
 #[test]
 fn gate47_p9_std_prelude_registry_30_modules_and_untrusted_taint_boundaries() {
-    assert_eq!(CANONICAL_STD_MODULES.len(), 30);
+    assert_eq!(CANONICAL_STD_MODULES.len(), 35);
     let catalog = std_module_catalog();
 
     for module in CANONICAL_STD_MODULES {

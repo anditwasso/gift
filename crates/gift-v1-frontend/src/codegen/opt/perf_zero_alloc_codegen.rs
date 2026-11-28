@@ -5,6 +5,7 @@
 //! Extreme high-performance Rust 2024 code generation, release-profile emission,
 //! and static zero-allocation hot-path auditing for Gift v1.0.
 
+const BUF_CAP_4K: usize = 4_096;
 use std::fmt::Write as _;
 
 /// Forbidden allocation and cloning patterns inside `#[inline(always)]` hot-path functions.
@@ -132,7 +133,7 @@ pub fn emit_zero_alloc_step_engine_with_options(
         .find(|(_, ty)| ty == "i128")
         .map(|(name, _)| name.as_str());
 
-    let mut out = String::with_capacity(4096);
+    let mut out = String::with_capacity(BUF_CAP_4K);
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
     let _ = writeln!(out);
     let _ = writeln!(

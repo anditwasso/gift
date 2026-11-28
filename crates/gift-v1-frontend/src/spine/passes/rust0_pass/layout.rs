@@ -6,6 +6,7 @@
 //! planning, Copy/borrow/inline analysis, and Wall 2 proof-erasure budgets
 //! for P-1 Rust-0 codegen.
 
+const BUF_CAP_64K: usize = 65_536;
 use super::surface_emit::split_result_type;
 use super::surface_parse::{lower_p1_type_str, split_top_level};
 use super::*;
@@ -733,7 +734,7 @@ impl ProgramIrIndex {
             copy_types.insert(en.name.clone());
             let disc_layout = if en.variants.len() <= 256 {
                 (1, 1)
-            } else if en.variants.len() <= 65_536 {
+            } else if en.variants.len() <= BUF_CAP_64K {
                 (2, 2)
             } else {
                 (4, 4)

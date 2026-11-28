@@ -400,6 +400,7 @@ where
 
 #[cfg(test)]
 mod wall2_gate_tests {
+    use super::{ERR_E_W2_GATE_DENIED, ERR_E_W2_GATE_EXEC, ERR_E_W2_IO};
     use super::{
         Rust0Config, enforce_wall2_build_gate, read_bounded_wall2_file, read_bounded_wall2_utf8,
         run_wall2_gate_with_executor, verify_wall2_bundle_with_receipt,

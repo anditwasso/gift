@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+const BUF_CAP_64K: usize = 65_536;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -317,7 +318,7 @@ const fn select_signed_primitive(lo: i128, hi: i128) -> NicheScalarChoice {
 pub const fn select_compact_enum_repr(variant_count: usize) -> Option<&'static str> {
     match variant_count {
         1..=256 => Some("#[repr(u8)]"),
-        257..=65_536 => Some("#[repr(u16)]"),
+        257..=BUF_CAP_64K => Some("#[repr(u16)]"),
         _ => None,
     }
 }

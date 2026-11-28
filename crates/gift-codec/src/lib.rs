@@ -26,6 +26,7 @@ use std::error::Error;
 use std::fmt;
 
 pub mod protocol_constants;
+use crate::protocol_constants::BUF_CAP_4K;
 pub mod wire_types;
 
 /// Canonical 8-byte wire format magic prefix for `GFCBOR1`.
@@ -300,8 +301,8 @@ fn estimate_wire_val_len(v: &WireVal) -> usize {
         WireVal::Bool(_) => 2,
         WireVal::Int(_) => 17,
         WireVal::Bytes(b) => 5usize.saturating_add(b.len()),
-        WireVal::Seq(items) => 5usize.saturating_add(items.len().min(4096).saturating_mul(4)),
-        WireVal::Map(entries) => 5usize.saturating_add(entries.len().min(4096).saturating_mul(8)),
+        WireVal::Seq(items) => 5usize.saturating_add(items.len().min(BUF_CAP_4K).saturating_mul(4)),
+        WireVal::Map(entries) => 5usize.saturating_add(entries.len().min(BUF_CAP_4K).saturating_mul(8)),
     }
 }
 

@@ -204,7 +204,7 @@ fn spine_preserves_stage1_unterminated_string_code_without_regression() {
 }
 
 mod p1_driver_tests {
-    use super::super::*;
+    use super::*;
 
     const VALID_P1_SOURCE: &str = r#"
 type Order(id: Int, amount: Int)

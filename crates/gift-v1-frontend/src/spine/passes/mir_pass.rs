@@ -1219,6 +1219,7 @@ pub fn lower_p1_source_to_mir(source: &str) -> Result<P1MirLoweringArtifact, Vec
 
 #[cfg(test)]
 mod p1_mir_lowering_tests {
+    use super::*;
     use super::{
         P1_MIR_MAX_STACK_BYTES, P1MirLoweringArtifact, lower_p1_program_to_mir,
         lower_p1_source_to_mir,

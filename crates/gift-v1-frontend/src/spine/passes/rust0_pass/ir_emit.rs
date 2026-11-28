@@ -736,7 +736,7 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                     out.push_str("std::collections::BTreeMap::new()");
                 } else {
                     out.push_str("std::collections::BTreeMap::from([");
-                    for (pair_idx, pair) in args.chunks_exact(2).enumerate() {
+                    for (pair_idx, pair) in args.as_chunks::<2>().0.iter().enumerate() {
                         if pair_idx > 0 {
                             out.push_str(", ");
                         }

@@ -3,8 +3,19 @@
 // @spec(SPEC-INDEX-00)
 #![forbid(unsafe_code)]
 #![cfg_attr(
-const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
-const MANIFEST_GIFT_TOML: &str = "gift.toml";
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
+// @spec(SPEC-M5)
+
+//! `gift-cli`: Unified `giftc` compiler, VM runner, Rust-0 builder, Wall 2 `GFC1`
+//! proof verifier, and 11-crate workspace `doctor` self-verification library (0.1.0).
+
 use gift_v1_frontend::diagnostic_catalog_ssot::{
     ERR_E_IO_PATH,
     ERR_E_IO_READ,
@@ -30,18 +41,9 @@ const ERR_E_VM_FUEL: &str = "E-VM-FUEL";
 const ERR_E_VM_NON_INT: &str = "E-VM-NON-INT";
 const ERR_E_VM_OUTCOME_FAIL: &str = "E-VM-OUTCOME-FAIL";
 
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::indexing_slicing
-    )
-)]
-// @spec(SPEC-M5)
 
-//! `gift-cli`: Unified `giftc` compiler, VM runner, Rust-0 builder, Wall 2 `GFC1`
-//! proof verifier, and 11-crate workspace `doctor` self-verification library (0.1.0).
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
+const MANIFEST_GIFT_TOML: &str = "gift.toml";
 
 use clap as _;
 use tokio as _;

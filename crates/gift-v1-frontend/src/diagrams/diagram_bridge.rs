@@ -16,6 +16,7 @@
 //!   Zero drift between P-1 `Program` IR (`type`, `unit`, `fn`, `port`, `bind`, `decide`,
 //!   `always`/`keep`/`never`, and EB-2 Zone A/B/C boundaries) and the projected SVG / HTML Atlas.
 
+const BUF_CAP_2K: usize = 2_048;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -962,7 +963,7 @@ fn summarize_p1_zones(model: &ProjectModel) -> P1ZoneSummary {
 /// so all 24 existing diagram generators in `graph_projector` reflect every P-1 `type`,
 /// `unit`, `fn`, `port`, `bind`, `always`/`keep`/`never`, and Zone A/B/C boundary with zero drift.
 fn render_model_to_v1_projection_source(model: &ProjectModel) -> String {
-    let mut out = String::with_capacity(2048);
+    let mut out = String::with_capacity(BUF_CAP_2K);
     let Some(m) = model.modules.first() else {
         let _ = writeln!(out, "module {};", model.project_name);
         return out;

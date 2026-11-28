@@ -3,6 +3,7 @@
 //! Incremental LSP query database (`IncrementalLspDb`), document structure
 //! extraction, Gift v1 diagnostics checking, and source formatting.
 
+const BUF_CAP_4K: usize = 4_096;
 const MANIFEST_GIFT_TOML: &str = "gift.toml";
 use std::collections::BTreeSet;
 
@@ -161,7 +162,7 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
     let mut brace_depth: usize = 0;
     let mut balanced = true;
 
-    let mut interface_tokens: Vec<u8> = Vec::with_capacity(src.len().min(4096));
+    let mut interface_tokens: Vec<u8> = Vec::with_capacity(src.len().min(BUF_CAP_4K));
     let mut functions: Vec<ExtractedFunction> = Vec::new();
     let mut fn_body_digests: BTreeMap<String, u64> = BTreeMap::new();
     let mut fn_name_counts: BTreeMap<String, usize> = BTreeMap::new();

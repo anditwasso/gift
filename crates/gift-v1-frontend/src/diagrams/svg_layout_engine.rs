@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M5)
 
+const BUF_CAP_4K: usize = 4_096;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -280,7 +281,7 @@ pub fn render_layered_svg(title: &str, nodes: &[SvgNode], edges: &[SvgEdge]) -> 
     const LEGEND_H: f64 = 38.0;
     const MARGIN_BOTTOM: f64 = 48.0;
 
-    let mut svg = String::with_capacity(4096);
+    let mut svg = String::with_capacity(BUF_CAP_4K);
     let escaped_title = xml_escape(title);
 
     // Deduplicate nodes by id while preserving deterministic input order.
@@ -708,7 +709,7 @@ pub fn render_sequence_svg(
         }
     }
 
-    let mut svg = String::with_capacity(4096);
+    let mut svg = String::with_capacity(BUF_CAP_4K);
     let escaped_title = xml_escape(title);
 
     if ordered_actors.is_empty() {
@@ -936,7 +937,7 @@ pub fn render_bar_heatmap_svg(
     const BAR_H: f64 = 20.0;
     const FOOTER_H: f64 = 64.0;
 
-    let mut svg = String::with_capacity(4096);
+    let mut svg = String::with_capacity(BUF_CAP_4K);
     let escaped_title = xml_escape(title);
     let short_redline = truncate_label(redline_label, 52);
     let escaped_redline_lbl = xml_escape(&short_redline);

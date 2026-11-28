@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::indexing_slicing)]
 
+const BUF_CAP_4K: usize = 4_096;
 use super::cursor::{Cursor, WireError, bounded_cap};
 use super::limits::{
     CBOR_PREALLOC_CAP, MAX_CBOR_DEPTH_ZONE_A, MAX_CBOR_DEPTH_ZONE_C, MAX_CBOR_ITEMS,
@@ -36,7 +37,7 @@ impl CborLimits {
     pub const ZONE_A: Self = Self {
         max_depth: MAX_CBOR_DEPTH_ZONE_A,
         max_bytes: 64 * 1024,
-        max_items: 4_096,
+        max_items: BUF_CAP_4K,
     };
     pub const ZONE_C: Self = Self {
         max_depth: MAX_CBOR_DEPTH_ZONE_C,

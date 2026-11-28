@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+const BUF_CAP_4K: usize = 4_096;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -62,7 +63,7 @@ pub(super) fn emit_embedded_no_std_rs(
         .find(|(_, ty, _)| ty == "i64")
         .map(|(name, _, _)| name.clone());
 
-    let mut out = String::with_capacity(4096);
+    let mut out = String::with_capacity(BUF_CAP_4K);
     let _ = writeln!(out, "#![no_std]");
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
     let _ = writeln!(out);

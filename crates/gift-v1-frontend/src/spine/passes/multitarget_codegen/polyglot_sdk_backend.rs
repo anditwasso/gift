@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+const BUF_CAP_4K: usize = 4_096;
 use super::*;
 use crate::{EffectDecl, Type};
 use std::fmt::Write as _;
@@ -70,7 +71,7 @@ fn emit_typescript_sdk(
     known_enums: &BTreeSet<String>,
     known_records: &BTreeSet<String>,
 ) -> String {
-    let mut out = String::with_capacity(4096);
+    let mut out = String::with_capacity(BUF_CAP_4K);
     let _ = writeln!(
         out,
         "// Auto-emitted P-1 Stage 6 Zero-Drift TypeScript SDK for `{module_name}`"
@@ -332,7 +333,7 @@ fn emit_python_sdk(
     known_enums: &BTreeSet<String>,
     known_records: &BTreeSet<String>,
 ) -> String {
-    let mut out = String::with_capacity(4096);
+    let mut out = String::with_capacity(BUF_CAP_4K);
     let _ = writeln!(
         out,
         "# Auto-emitted P-1 Stage 6 Zero-Drift Python SDK for `{module_name}`"
@@ -575,7 +576,7 @@ fn emit_go_sdk(
     known_records: &BTreeSet<String>,
 ) -> String {
     let pkg = to_go_pkg(module_name);
-    let mut out = String::with_capacity(4096);
+    let mut out = String::with_capacity(BUF_CAP_4K);
     let _ = writeln!(
         out,
         "// Auto-emitted P-1 Stage 6 Zero-Drift Go SDK for `{module_name}`"

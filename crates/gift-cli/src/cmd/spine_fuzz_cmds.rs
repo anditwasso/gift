@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
-use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_IO_READ, ERR_E_IR_LEGACY_REQUIRES_FLAG};
 const ERR_E_CLI_USAGE: &str = "E-CLI-USAGE";
 const ERR_E_FUZZ_CONSTITUTION: &str = "E-FUZZ-CONSTITUTION";
 const ERR_E_FUZZ_ERGONOMIC: &str = "E-FUZZ-ERGONOMIC";

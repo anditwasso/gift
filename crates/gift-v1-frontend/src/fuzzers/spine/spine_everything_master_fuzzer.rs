@@ -50,6 +50,7 @@
 //!
 //!   Zero `rustc --edition 2024 -C opt-level=3 -D warnings` warnings and 10,000 bps quality
 
+const BUF_CAP_4K: usize = 4_096;
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
 use crate::rust_codegen_quality_auditor::audit_emitted_rust_artifact;
 use crate::spine_design_dst_verifier::verify_and_simulate_design_spine;
@@ -792,7 +793,7 @@ pub fn run_everything_at_once_live_rustc_batch(
     }
 
     let mut master_rng = SplitMix64::new(base_seed ^ 0x0E6A_D1FF_A5A5_5A5A);
-    let mut bundled_rs = String::with_capacity(valid_count * 4096 + 1024);
+    let mut bundled_rs = String::with_capacity(valid_count * BUF_CAP_4K + 1024);
     bundled_rs.push_str("#![forbid(unsafe_code)]\n\n");
 
     let mut expected_cases: Vec<(usize, u64, i128, i128, EverythingDesignMeta)> =

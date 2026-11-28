@@ -103,8 +103,8 @@ pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
     let mut invariants_checked: usize = 0;
     let mut value_stack: Vec<i64> = Vec::new();
     let mut loop_stack: Vec<P1LoopFrame> = Vec::new();
-    let mut stdout_lines: Vec<String> = Vec::new();
-    let mut stderr_lines: Vec<String> = Vec::new();
+    let stdout_lines: Vec<String> = Vec::new();
+    let stderr_lines: Vec<String> = Vec::new();
     let mut pc: usize = 0;
 
     while let Some(op) = prog.ops.get(pc) {

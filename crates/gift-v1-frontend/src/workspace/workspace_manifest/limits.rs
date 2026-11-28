@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+const BUF_CAP_16K: usize = 16_384;
+const BUF_CAP_4K: usize = 4_096;
+const BUF_CAP_64K: usize = 65_536;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -26,7 +29,7 @@ impl Default for CoreM0Limits {
         Self {
             max_step_stack_bytes: None,
             max_step_fuel: 1_000_000,
-            max_scratch_bytes: 65_536,
+            max_scratch_bytes: BUF_CAP_64K,
             max_call_depth: 64,
         }
     }
@@ -75,7 +78,7 @@ impl Default for CodecLimits {
             zone_a_max_depth: 32,
             zone_c_max_depth: 256,
             max_payload_bytes: 16_777_216,
-            max_collection_len: 65_536,
+            max_collection_len: BUF_CAP_64K,
         }
     }
 }
@@ -94,8 +97,8 @@ impl Default for WireLimits {
         Self {
             max_frame_bytes: 16_777_216,
             max_gfc1_steps: 1_048_576,
-            max_gfi1_symbols: 65_536,
-            max_header_bytes: 65_536,
+            max_gfi1_symbols: BUF_CAP_64K,
+            max_header_bytes: BUF_CAP_64K,
         }
     }
 }
@@ -134,7 +137,7 @@ impl Default for CompilerLimits {
         Self {
             max_diagnostics: 100,
             max_type_unify_depth: 256,
-            max_mono_instantiations: 65_536,
+            max_mono_instantiations: BUF_CAP_64K,
             max_inline_cost: 256,
         }
     }
@@ -154,8 +157,8 @@ impl Default for LspLimits {
         Self {
             debounce_ms: 50,
             max_completion_items: 200,
-            max_hover_bytes: 16_384,
-            max_open_documents: 4_096,
+            max_hover_bytes: BUF_CAP_16K,
+            max_open_documents: BUF_CAP_4K,
         }
     }
 }
@@ -199,7 +202,7 @@ impl Default for RuntimeLimits {
             max_cps_recursion_depth: 64,
             inbox_retention_secs: 604_800,
             broker_topic_retention_secs: 259_200,
-            max_inflight_effects: 4_096,
+            max_inflight_effects: BUF_CAP_4K,
         }
     }
 }
@@ -277,7 +280,7 @@ pub struct ObserveLimits {
 impl Default for ObserveLimits {
     fn default() -> Self {
         Self {
-            ring_cap: 4_096,
+            ring_cap: BUF_CAP_4K,
             default_series_per_metric: 1_000,
             max_series_per_metric: 10_000,
             max_span_attributes: 64,
@@ -353,7 +356,7 @@ impl Default for Rust0ArchitectureLimits {
         Self {
             typestate_max_states: 8,
             monomorph_max_port_combos: 16,
-            monomorph_max_code_bytes: 65_536,
+            monomorph_max_code_bytes: BUF_CAP_64K,
             auto_upgrade_workspace_on_io_ports: true,
             auto_privatize_invariant_fields: true,
             forbid_box_dyn_in_core: true,
@@ -415,7 +418,7 @@ impl Default for LimitsConfig {
             "embedded_ptr4".to_string(),
             TargetLimits {
                 ptr_bytes: 4,
-                thread_stack_bytes: 65_536,
+                thread_stack_bytes: BUF_CAP_64K,
                 max_step_stack_bytes: None,
                 max_heap_bytes: Some(0),
             },

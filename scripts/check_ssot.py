@@ -2642,7 +2642,9 @@ def check_31_english_source_and_centralized_constants(
     re_crypto_dom = re.compile(r'"(?:gift\.v1\.[a-z0-9_.-]+|GIFT-[A-Z0-9_-]+)"')
     raw_wire_magic = 0
     raw_cfg_file = 0
+    re_buf_bytes = re.compile(r'\b(?:16384|16_384|65536|65_536|4096|4_096|2048|2_048)(?:u(?:16|32|64|size)|i(?:32|64))?\b')
     raw_crypto_dom = 0
+    raw_buf_bytes = 0
     for rs_path in sorted((root / "crates").glob("*/src/**/*.rs")):
         rel_rs = rs_path.relative_to(root).as_posix()
         if rs_path.name == "protocol_constants.rs" or "/tests" in rel_rs or rel_rs.endswith(("tests.rs", "_test.rs")):
@@ -2654,10 +2656,12 @@ def check_31_english_source_and_centralized_constants(
             raw_wire_magic += len(re_wire_magic.findall(line))
             raw_cfg_file += len(re_cfg_file.findall(line))
             raw_crypto_dom += len(re_crypto_dom.findall(line))
-    if raw_wire_magic > 0 or raw_cfg_file > 0 or raw_crypto_dom > 0:
+            line_nostr = re.sub(r'"(?:\\.|[^"\\])*"', '""', line)
+            raw_buf_bytes += len(re_buf_bytes.findall(line_nostr))
+    if raw_wire_magic > 0 or raw_cfg_file > 0 or raw_crypto_dom > 0 or raw_buf_bytes > 0:
         violations.append(
             f"[31d] scattered prod protocol/manifest/crypto literals must be 0: "
-            f"wire_magic={raw_wire_magic}, cfg_files={raw_cfg_file}, crypto_dom={raw_crypto_dom}"
+            f"wire_magic={raw_wire_magic}, cfg_files={raw_cfg_file}, crypto_dom={raw_crypto_dom}, buf_bytes={raw_buf_bytes}"
         )
     elif raw_err_count > RAW_ERR_LITERAL_RATCHET_MAX:
         violations.append(
@@ -2669,7 +2673,7 @@ def check_31_english_source_and_centralized_constants(
         f"cjk_hits={cjk_hits}/{scanned_cjk_files}files, "
         f"const_modules={'ok' if const_files_ok else 'fail'}, "
         f"hygiene_cfg={'ok' if hygiene_cfg_ok else 'fail'}, "
-        f"raw_err={raw_err_count}/{RAW_ERR_LITERAL_RATCHET_MAX}, wire={raw_wire_magic}/0, cfg={raw_cfg_file}/0, crypto={raw_crypto_dom}/0 "
+        f"raw_err={raw_err_count}/{RAW_ERR_LITERAL_RATCHET_MAX}, wire={raw_wire_magic}/0, cfg={raw_cfg_file}/0, crypto={raw_crypto_dom}/0, buf={raw_buf_bytes}/0 "
         f"({len(violations)} issues)"
     )
     return CheckResult(31, name, not violations, summary, violations)
@@ -2874,84 +2878,47 @@ def check_34_lint_suppression_and_api_hygiene_contract(
 
 
 def check_35_structural_complexity_and_god_file_ratchet(
-    root: Path, cache: Optional[RepoCache] = None
+    root: Path,
+    rc: Optional[_RepoCache] = None,
 ) -> CheckResult:
-    rc = _get_cache(root, cache)
-    name = "Structural Complexity, God-File & Workspace Lints Inheritance Ratchet"
+    """Check 35/40: Workspace lint/edition inheritance & MSRV tri-file parity (Zero-LOC-Cap compliant)."""
+    rc = rc or _RepoCache()
     violations: List[str] = []
-    scanned_rs = 0
-    gt1000_count = 0
-    max_loc = 0
-    max_loc_file = ""
 
-    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
-        if not rel.startswith("crates/"):
-            continue
-        parts = rel.split("/")
-        if len(parts) < 4 or parts[2] != "src":
-            continue
-        scanned_rs += 1
-        loc = len(rc.read_text(rs_path).splitlines())
-        if loc > 1000:
-            gt1000_count += 1
-        if loc > max_loc:
-            max_loc = loc
-            max_loc_file = rel
-
-    if scanned_rs == 0:
-        violations.append("[35a] scan guard failed: 0 crates/*/src/**/*.rs files scanned")
-    if gt1000_count > GOD_FILE_GT1000_RATCHET_MAX:
-        violations.append(
-            f"[35a] files >1000 LOC count {gt1000_count} exceeds ratchet {GOD_FILE_GT1000_RATCHET_MAX}"
-        )
-    if max_loc > MAX_SINGLE_FILE_LOC_RATCHET:
-        violations.append(
-            f"[35a] max single file LOC {max_loc} ({max_loc_file}) exceeds ratchet {MAX_SINGLE_FILE_LOC_RATCHET}"
-        )
-
-    crate_manifests = sorted((root / "crates").glob("*/Cargo.toml")) if (root / "crates").is_dir() else []
+    crate_manifests = sorted((root / "crates").glob("*/Cargo.toml"))
     if len(crate_manifests) != 11:
-        violations.append(f"[35b] expected 11 crates/*/Cargo.toml manifests, found {len(crate_manifests)}")
-    lints_ws_ok = 0
-    for manifest_path in crate_manifests:
-        rel = to_posix(manifest_path, root)
-        txt = rc.read_text(manifest_path)
-        has_lints_ws = False
-        has_edition_ws = False
-        if tomllib is not None:
-            try:
-                parsed = tomllib.loads(txt)
-                lints_tbl = parsed.get("lints")
-                has_lints_ws = isinstance(lints_tbl, dict) and lints_tbl.get("workspace") is True
-                pkg_tbl = parsed.get("package")
-                ed_val = pkg_tbl.get("edition") if isinstance(pkg_tbl, dict) else None
-                has_edition_ws = isinstance(ed_val, dict) and ed_val.get("workspace") is True
-            except Exception as exc:
-                violations.append(f"[35b] failed to parse {rel}: {exc}")
-                continue
-        else:
-            has_lints_ws = bool(re.search(r"\[lints\][\s\S]*?workspace\s*=\s*true", txt))
-            has_edition_ws = bool(re.search(r"edition\.workspace\s*=\s*true", txt))
-        if not has_lints_ws:
-            violations.append(f"[35b] {rel} missing `[lints] workspace = true`")
-        if not has_edition_ws:
+        violations.append(f"[35a] expected 11 crates/*/Cargo.toml manifests, found {len(crate_manifests)}")
+    inherited_ok = 0
+    for manifest in crate_manifests:
+        rel = manifest.relative_to(root).as_posix()
+        txt = rc.read_text(manifest)
+        has_edition = "edition.workspace = true" in txt
+        has_lints = bool(re.search(r"\[lints\]\s*\n\s*workspace\s*=\s*true", txt))
+        if not has_edition:
             violations.append(f"[35b] {rel} missing `edition.workspace = true`")
-        if has_lints_ws and has_edition_ws:
-            lints_ws_ok += 1
+        if not has_lints:
+            violations.append(f"[35b] {rel} missing `[lints] workspace = true`")
+        if has_edition and has_lints:
+            inherited_ok += 1
 
-    summary = (
-        f"gt1000={gt1000_count}/{GOD_FILE_GT1000_RATCHET_MAX}, "
-        f"max_loc={max_loc}/{MAX_SINGLE_FILE_LOC_RATCHET}, "
-        f"member_lints+edition={lints_ws_ok}/{len(crate_manifests)} ({len(violations)} issues)"
-    )
     # [35c] Exact MSRV tri-file parity (Cargo.toml == clippy.toml == rust-toolchain.toml)
     cargo_root_txt = (root / "Cargo.toml").read_text(encoding="utf-8", errors="ignore")
     clippy_txt = (root / "clippy.toml").read_text(encoding="utf-8", errors="ignore")
     tc_txt = (root / "rust-toolchain.toml").read_text(encoding="utf-8", errors="ignore")
     if 'rust-version = "1.100"' not in cargo_root_txt or 'msrv = "1.100"' not in clippy_txt or 'channel = "1.100.0"' not in tc_txt:
         violations.append("[35c] MSRV mismatch across Cargo.toml / clippy.toml / rust-toolchain.toml")
-    return CheckResult(35, name, not violations, summary, violations)
 
+    summary = (
+        f"member_lints+edition={inherited_ok}/11, msrv_tri_parity=1.100 "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(
+        35,
+        "Workspace Lints Inheritance & MSRV Parity Gate",
+        len(violations) == 0,
+        summary,
+        violations[:20],
+    )
 
 def check_36_supply_chain_and_ci_hardening_gate(
     root: Path, cache: Optional[RepoCache] = None

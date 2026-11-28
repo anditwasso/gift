@@ -4,6 +4,7 @@
 
 //! Canonical `GFTREC01` binary wire format encoder and decoder.
 
+const BUF_CAP_4K: usize = 4_096;
 use super::crypto::{blake3_bytes, bytes_to_hex};
 use super::types::{
     GftRec01Trace, PortDirection, PortFaultKind, PortOutcome, RecordedPortFrame, RedactionPolicy,
@@ -102,7 +103,7 @@ impl GftRec01Trace {
                 })?;
         let mut prev_blake3 = blake3_bytes("gift.gftrec01.genesis.v1", header_slice);
 
-        let mut frames = Vec::with_capacity(frame_count.min(4096));
+        let mut frames = Vec::with_capacity(frame_count.min(BUF_CAP_4K));
         for _ in 0..frame_count {
             let decoded = decode_binary_frame_from_reader(&mut reader, &prev_blake3)?;
             prev_blake3 = decoded.frame_blake3;

@@ -4,6 +4,7 @@
 
 //! P-1 surface-level linear conservation and semantic invariant checks.
 
+const BUF_CAP_64K: u128 = 65_536;
 pub(super) fn check_p1_linear_conservation_breach(source: &str) -> Vec<String> {
     let mut diags = Vec::new();
     let mut conserved_pairs: Vec<(String, String)> = Vec::new();
@@ -460,7 +461,7 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                         .filter(|c| *c != '_')
                         .collect();
                     if let Ok(bound_val) = bound_str.parse::<u128>()
-                        && bound_val > 65_536
+                        && bound_val > BUF_CAP_64K
                     {
                         diags.push(format!(
                                     "E-W2-UNBOUNDED-LOOP:{bno}:1: loop bound {bound_val} exceeds Zone A bounded loop ceiling 65536"

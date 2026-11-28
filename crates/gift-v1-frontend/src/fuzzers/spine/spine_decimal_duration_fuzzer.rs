@@ -28,6 +28,7 @@
 //!
 //!   Rust 2024 edition compliant (zero `gen` identifier usage, `-D warnings` clean)
 
+const BUF_CAP_2K: usize = 2_048;
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
 use crate::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
 use crate::vm_full_compiler::VmVal;
@@ -998,7 +999,7 @@ pub fn run_decimal_duration_live_rustc_batch(
     }
 
     let mut master_rng = SplitMix64::new(base_seed);
-    let mut bundled_rs = String::with_capacity(valid_count * 2048 + 512);
+    let mut bundled_rs = String::with_capacity(valid_count * BUF_CAP_2K + 512);
     bundled_rs.push_str("#![forbid(unsafe_code)]\n\n");
 
     // (case_index, case_seed, vm_value, expected_oracle_value)

@@ -22,6 +22,7 @@
 //!
 //!   Zero Rust 2024 reserved keyword usage (including `gen`)
 
+const BUF_CAP_2K: usize = 2_048;
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
 use crate::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
 use crate::spine_stage4_mir::{ERR_PAT_NON_EXHAUSTIVE, WARN_PAT_REDUNDANT, lower_and_optimize_mir};
@@ -1354,7 +1355,7 @@ pub fn run_ownership_pattern_live_rustc_batch(
     }
 
     let mut master_rng = SplitMix64::new(base_seed ^ 0xA41B_77C3_2026_0404);
-    let mut bundled_rs = String::with_capacity(valid_count * 2048 + 512);
+    let mut bundled_rs = String::with_capacity(valid_count * BUF_CAP_2K + 512);
     bundled_rs.push_str("#![forbid(unsafe_code)]\n\n");
 
     let mut expected_cases: Vec<(usize, u64, i128, i128)> = Vec::with_capacity(valid_count);

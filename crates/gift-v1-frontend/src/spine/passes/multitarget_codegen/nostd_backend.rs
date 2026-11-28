@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+const BUF_CAP_4K: usize = 4_096;
 use super::*;
 use crate::proof_erasure_layout::{InlineHint, P1ErasureAndLayoutPlan, StructLayoutPlan};
 use crate::{
@@ -44,7 +45,7 @@ pub fn emit_p1_nostd_embedded(
         }
     };
 
-    let mut out = String::with_capacity(4096);
+    let mut out = String::with_capacity(BUF_CAP_4K);
     let mut emitted_types: usize = 0;
     let mut emitted_fns: usize = 0;
 

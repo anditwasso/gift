@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+const BUF_CAP_2K: usize = 2_048;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -61,7 +62,7 @@ pub fn run_live_rustc_differential_batch(
     }
 
     let mut master_rng = SplitMix64::new(base_seed);
-    let mut bundled_rs = String::with_capacity(valid_case_count * 2048 + 512);
+    let mut bundled_rs = String::with_capacity(valid_case_count * BUF_CAP_2K + 512);
     bundled_rs.push_str("#![forbid(unsafe_code)]\n\n");
 
     // (case_index, case_seed, vm_value, expected_oracle_value)

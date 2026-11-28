@@ -602,6 +602,11 @@ impl CanonicalIncrementalQueryEngine for OfflineIncrementalQueryEngine {
 
 #[cfg(feature = "sota-wheels")]
 pub mod sota_wheels {
+    //! Production SOTA wheel adapters compiled when `feature = "sota-wheels"` is enabled:
+    //! - [`LogosDfaLexerBackend`] (`logos` DFA lexical scanner)
+    //! - [`MietteDiagnosticRenderer`] (`miette` snippet diagnostic renderer)
+    //! - [`SalsaIncrementalQueryEngine`] (`salsa` memoized incremental query database)
+
     use crate::diagnostic_catalog_ssot::{
         ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
         ERR_E_SYN_NO_AT_ATTR,
@@ -610,10 +615,6 @@ pub mod sota_wheels {
     const ERR_E_LEX_UNEXPECTED_CHAR: &str = "E-LEX-UNEXPECTED-CHAR";
     const ERR_E_LEX_UNTERMINATED_COMMENT: &str = "E-LEX-UNTERMINATED-COMMENT";
     const ERR_E_LEX_UNTERMINATED_STRING: &str = "E-LEX-UNTERMINATED-STRING";
-    //! Production SOTA wheel adapters compiled when `feature = "sota-wheels"` is enabled:
-    //! - [`LogosDfaLexerBackend`] (`logos` DFA lexical scanner)
-    //! - [`MietteDiagnosticRenderer`] (`miette` snippet diagnostic renderer)
-    //! - [`SalsaIncrementalQueryEngine`] (`salsa` memoized incremental query database)
 
     use super::{
         CanonicalDiagnostic, CanonicalDiagnosticRenderer, CanonicalIncrementalQueryEngine,

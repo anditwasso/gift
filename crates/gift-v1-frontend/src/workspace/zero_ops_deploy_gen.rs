@@ -28,6 +28,7 @@
 //! All synthesis is deterministic, integer-only, and uses ordered collections
 //! (`BTreeMap` / `BTreeSet`) with canonical SHA-256 bundle hashing.
 
+const BUF_CAP_2K: usize = 2_048;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -420,7 +421,7 @@ pub fn render_k8s_deployment_yaml(spec: &ServiceDeploySpec) -> Result<String, St
         .checked_add(GRACE_PERIOD_BUFFER_SECS)
         .ok_or_else(|| "terminationGracePeriodSeconds overflow".to_owned())?;
 
-    let mut out = String::with_capacity(2_048);
+    let mut out = String::with_capacity(BUF_CAP_2K);
     let _ = writeln!(
         out,
         "# Synthesized by Gift Zero-Ops Deployer (@spec(OPS-ZERO-OPS-DEPLOY-GEN))"
