@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 
+pub mod protocol_constants;
 pub mod wire_types;
 
 /// Canonical 8-byte wire format magic prefix for `GFCBOR1`.

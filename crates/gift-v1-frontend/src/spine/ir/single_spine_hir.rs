@@ -21,6 +21,7 @@
 //!
 //!   Rust 2024 edition compliant
 
+const CRYPTO_DOMAIN_GIFT_SINGLE_SPINE_HIR_V1: &str = "GIFT-SINGLE-SPINE-HIR-V1";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -527,7 +528,7 @@ fn compute_canonical_digest(
     cross_module_edges: &BTreeSet<(String, String)>,
 ) -> String {
     let mut hasher = Fnv1a64Hasher::new();
-    hasher.write_str("GIFT-SINGLE-SPINE-HIR-V1");
+    hasher.write_str(CRYPTO_DOMAIN_GIFT_SINGLE_SPINE_HIR_V1);
     hasher.write_str(project_name);
 
     hasher.write_u64(modules.len() as u64);

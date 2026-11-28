@@ -7,6 +7,7 @@
 //! Domain 18 `GFTSPAN2` / `GFC1:V2:CERT` SHA-256 domain alignment, and target-derived
 //! `Stage5TargetStackPolicy` threading into `rust0_ast_verifier`).
 
+const WIRE_MAGIC_GFTSPAN2: &str = "GFTSPAN2";
 use super::linear_eval::eval_bool_expr_on_state;
 use super::must_bounds::{effective_guard_lb_at, extract_non_negative_vars_from_must};
 use super::transition_lowering::{
@@ -288,7 +289,7 @@ pub fn verify_wall2_domain_tags_aligned() -> Result<(), VerifyDiagnostic> {
         WALL2_DOMAIN_CERT_V2 == b"GIFT:GFC1:V2:CERT\0" && WALL2_DOMAIN_CERT_V2.ends_with(b"\0");
     let span2_ok = WALL2_DOMAIN_GFTSPAN2_FILE == b"GIFT:GFTSPAN2:FILE:V1\0"
         && WALL2_DOMAIN_GFTSPAN2_FILE.ends_with(b"\0")
-        && GFTSPAN2_MAGIC == b"GFTSPAN2"
+        && GFTSPAN2_MAGIC == WIRE_MAGIC_GFTSPAN2.as_bytes()
         && GFTSPAN2_VERSION == 2;
     let distinct_ok = WALL2_DOMAIN_CERT_V2 != WALL2_DOMAIN_GFTSPAN2_FILE;
 

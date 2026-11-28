@@ -311,6 +311,10 @@ require_zero_orphan_mechanization_helpers = true
 
 [source_hygiene_and_constants]
 require_english_only_code_and_comments = true
+protocol_constants_ssot = "crates/gift-codec/src/protocol_constants.rs"
+raw_wire_magic_ratchet_max = 0
+raw_config_filename_ratchet_max = 0
+raw_crypto_domain_ratchet_max = 0
 diagnostic_catalog_ssot_rs = "crates/gift-v1-frontend/src/workspace/diagnostic_catalog_ssot.rs"
 wall2_error_codes_rs = "crates/gift-verifier/src/error_codes.rs"
 

@@ -10,6 +10,12 @@
 //!   [`CanonicalHashAlgorithm`], [`CanonicalEvidenceLevel`], and
 //!   [`CanonicalSchemaVersion`].
 
+use crate::protocol_constants::WIRE_MAGIC_GFC1;
+use crate::protocol_constants::WIRE_MAGIC_GFCBOR1;
+use crate::protocol_constants::WIRE_MAGIC_GFI1;
+use crate::protocol_constants::WIRE_MAGIC_GFTREC01;
+use crate::protocol_constants::WIRE_MAGIC_GFTSPAN2;
+use crate::protocol_constants::WIRE_MAGIC_GFVM1;
 use std::error::Error;
 use std::fmt;
 
@@ -114,14 +120,14 @@ impl WireFormatKind {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Gfc1 => "GFC1",
-            Self::Gfi1 => "GFI1",
-            Self::GftSpan1 => "GFTSPAN2",
-            Self::Gfcbor1 => "GFCBOR1",
-            Self::GftRec01 => "GFTREC01",
+            Self::Gfc1 => WIRE_MAGIC_GFC1,
+            Self::Gfi1 => WIRE_MAGIC_GFI1,
+            Self::GftSpan1 => WIRE_MAGIC_GFTSPAN2,
+            Self::Gfcbor1 => WIRE_MAGIC_GFCBOR1,
+            Self::GftRec01 => WIRE_MAGIC_GFTREC01,
             Self::Gfcp => "GFCP",
             Self::GftAgl01 => "GFTAGL01",
-            Self::Gfvm1 => "GFVM1",
+            Self::Gfvm1 => WIRE_MAGIC_GFVM1,
             Self::Gfcas2 => "GFCAS2",
         }
     }
@@ -132,12 +138,12 @@ impl WireFormatKind {
         match self {
             Self::Gfc1 => "GFC1_V2",
             Self::Gfi1 => "GFI1_V2",
-            Self::GftSpan1 => "GFTSPAN2",
-            Self::Gfcbor1 => "GFCBOR1",
-            Self::GftRec01 => "GFTREC01",
+            Self::GftSpan1 => WIRE_MAGIC_GFTSPAN2,
+            Self::Gfcbor1 => WIRE_MAGIC_GFCBOR1,
+            Self::GftRec01 => WIRE_MAGIC_GFTREC01,
             Self::Gfcp => "GFCP",
             Self::GftAgl01 => "GFTAGL01",
-            Self::Gfvm1 => "GFVM1",
+            Self::Gfvm1 => WIRE_MAGIC_GFVM1,
             Self::Gfcas2 => "GFCAS2",
         }
     }

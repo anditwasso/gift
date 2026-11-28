@@ -40,6 +40,7 @@
 //!
 //!   Rust 2024 edition compliant
 
+const MANIFEST_GIFT_TOML: &str = "gift.toml";
 use std::path::Path;
 
 use crate::Program;
@@ -190,7 +191,7 @@ fn manifest_discovery_err_to_diag(dir: &Path, msg: String) -> Vec<UnifiedDiagnos
     vec![UnifiedDiagnostic {
         code: code.to_string(),
         stage: STAGE_1_2.to_string(),
-        file: dir.join("gift.toml").display().to_string(),
+        file: dir.join(MANIFEST_GIFT_TOML).display().to_string(),
         line: 1,
         col: 1,
         message: msg,

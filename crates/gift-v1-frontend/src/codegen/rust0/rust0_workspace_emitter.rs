@@ -25,6 +25,7 @@
 //! `#![forbid(unsafe_code)]` coverage across every emitted `.rs` file, and
 //! zero vendor lock-in to internal Gift compiler crates.
 
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -418,7 +419,7 @@ pub fn emit_ejectable_3zone_workspace(
     let mut files = BTreeMap::new();
 
     // Workspace root manifests and tooling configs
-    files.insert(String::from("Cargo.toml"), render_root_cargo_toml(spec));
+    files.insert(String::from(MANIFEST_CARGO_TOML), render_root_cargo_toml(spec));
     files.insert(String::from("rustfmt.toml"), render_rustfmt_toml());
     files.insert(String::from("clippy.toml"), render_clippy_toml());
 
@@ -517,7 +518,7 @@ pub fn verify_workspace_zone_dag(workspace: &EjectableRustWorkspace) -> Result<(
 
     // 1. Verify all 17 canonical files exist.
     let required_paths: [&str; 17] = [
-        "Cargo.toml",
+        MANIFEST_CARGO_TOML,
         "rustfmt.toml",
         "clippy.toml",
         "crates/core_domain/Cargo.toml",
@@ -544,7 +545,7 @@ pub fn verify_workspace_zone_dag(workspace: &EjectableRustWorkspace) -> Result<(
     }
 
     // 2. Verify root Cargo.toml invariants.
-    if let Some(root_toml) = workspace.files.get("Cargo.toml") {
+    if let Some(root_toml) = workspace.files.get(MANIFEST_CARGO_TOML) {
         verify_root_manifest(root_toml, &mut violations);
     }
 
@@ -678,7 +679,7 @@ pub fn verify_workspace_zone_dag(workspace: &EjectableRustWorkspace) -> Result<(
 
     // 10. Zero vendor lock-in proof: no internal Gift compiler crates in any manifest.
     for (path, content) in &workspace.files {
-        if !path.ends_with("Cargo.toml") {
+        if !path.ends_with(MANIFEST_CARGO_TOML) {
             continue;
         }
         for dep in parse_cargo_dependencies(content) {

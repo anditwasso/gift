@@ -39,6 +39,9 @@
 //!
 //!   Rust 2024 edition compliant
 
+const WIRE_MAGIC_GFC1: &str = "GFC1";
+const WIRE_MAGIC_GFI1: &str = "GFI1";
+const WIRE_MAGIC_GFTSPAN1: &str = "GFTSPAN1";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -642,9 +645,9 @@ impl WireContractKind {
 
     const fn label(self) -> &'static str {
         match self {
-            Self::GftSpan1 => "GFTSPAN1",
-            Self::Gfi1 => "GFI1",
-            Self::Gfc1 => "GFC1",
+            Self::GftSpan1 => WIRE_MAGIC_GFTSPAN1,
+            Self::Gfi1 => WIRE_MAGIC_GFI1,
+            Self::Gfc1 => WIRE_MAGIC_GFC1,
         }
     }
 }

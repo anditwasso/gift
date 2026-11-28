@@ -14,6 +14,7 @@
 //! 5. Enforce the unique ownership contract for proof goals `G-01`-`G-20` (`SPEC-M8` section 2.1 invariants I1-I6), see [`verify_goal_ownership`];
 //! 6. Enforce three-way implemented/declared/registered diagnostic bindings (`docs/spec/ref/diagnostics.json` contract D0-D4), see [`verify_diagnostic_bindings`].
 
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
@@ -618,7 +619,7 @@ fn collect_rust_sources(
     for entry in rd {
         let entry = entry.map_err(|e| format!("failed to iterate crates directory: {e}"))?;
         let p = entry.path();
-        if p.is_dir() && p.join("Cargo.toml").is_file() {
+        if p.is_dir() && p.join(MANIFEST_CARGO_TOML).is_file() {
             crate_count += 1;
         }
     }

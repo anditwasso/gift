@@ -13,6 +13,9 @@
 //! Pure `std`, zero-`unsafe`, deterministic (`BTreeMap`/`BTreeSet`), Rust 2024
 //! compliant.
 
+const WIRE_MAGIC_GFC1: &str = "GFC1";
+const WIRE_MAGIC_GFI1: &str = "GFI1";
+const WIRE_MAGIC_GFTSPAN1: &str = "GFTSPAN1";
 use crate::source_map_traceability::{GFC1_FORMAT_TAG, GFTSPAN1_FORMAT_TAG, TraceabilityIndex};
 use crate::spine_driver::{SpineBuildOutput, UnifiedDiagnostic, spine_build_source};
 use crate::wire_contracts::{
@@ -82,7 +85,7 @@ pub fn build_and_package_wire_bundle(
     let gftspan1_bytes = span_table.encode_gftspan1().map_err(|err| {
         vec![wire_roundtrip_diagnostic(
             file_name,
-            format_wire_error("GFTSPAN1", err),
+            format_wire_error(WIRE_MAGIC_GFTSPAN1, err),
         )]
     })?;
 
@@ -108,7 +111,7 @@ pub fn build_and_package_wire_bundle(
     let gfc1_bytes = encode_gfc1_envelope(GFC1_VERSION, &gfc1_payload).map_err(|err| {
         vec![wire_roundtrip_diagnostic(
             file_name,
-            format_wire_error("GFC1", err),
+            format_wire_error(WIRE_MAGIC_GFC1, err),
         )]
     })?;
 
@@ -124,7 +127,7 @@ pub fn build_and_package_wire_bundle(
     let gfi1_bytes = iface_tuple.encode_gfi1().map_err(|err| {
         vec![wire_roundtrip_diagnostic(
             file_name,
-            format_wire_error("GFI1", err),
+            format_wire_error(WIRE_MAGIC_GFI1, err),
         )]
     })?;
 
@@ -284,26 +287,26 @@ fn verify_wire_payloads_roundtrip(
     String,
 > {
     let decoded_spans =
-        decode_gftspan1(gftspan1_bytes).map_err(|err| format_wire_error("GFTSPAN1", err))?;
+        decode_gftspan1(gftspan1_bytes).map_err(|err| format_wire_error(WIRE_MAGIC_GFTSPAN1, err))?;
     let reencoded_spans = decoded_spans
         .encode_gftspan1()
-        .map_err(|err| format_wire_error("GFTSPAN1", err))?;
+        .map_err(|err| format_wire_error(WIRE_MAGIC_GFTSPAN1, err))?;
     if reencoded_spans != gftspan1_bytes {
         return Err("GFTSPAN1 re-encoded bytes did not match original wire payload".to_string());
     }
 
-    let decoded_iface = decode_gfi1(gfi1_bytes).map_err(|err| format_wire_error("GFI1", err))?;
+    let decoded_iface = decode_gfi1(gfi1_bytes).map_err(|err| format_wire_error(WIRE_MAGIC_GFI1, err))?;
     let reencoded_iface = decoded_iface
         .encode_gfi1()
-        .map_err(|err| format_wire_error("GFI1", err))?;
+        .map_err(|err| format_wire_error(WIRE_MAGIC_GFI1, err))?;
     if reencoded_iface != gfi1_bytes {
         return Err("GFI1 re-encoded bytes did not match original wire payload".to_string());
     }
 
     let decoded_gfc1 =
-        decode_gfc1_envelope(gfc1_bytes).map_err(|err| format_wire_error("GFC1", err))?;
+        decode_gfc1_envelope(gfc1_bytes).map_err(|err| format_wire_error(WIRE_MAGIC_GFC1, err))?;
     let reencoded_gfc1 = encode_gfc1_envelope(decoded_gfc1.version, &decoded_gfc1.payload)
-        .map_err(|err| format_wire_error("GFC1", err))?;
+        .map_err(|err| format_wire_error(WIRE_MAGIC_GFC1, err))?;
     if reencoded_gfc1 != gfc1_bytes {
         return Err("GFC1 re-encoded bytes did not match original wire payload".to_string());
     }

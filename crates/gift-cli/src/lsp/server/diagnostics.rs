@@ -3,6 +3,7 @@
 //! Incremental LSP query database (`IncrementalLspDb`), document structure
 //! extraction, Gift v1 diagnostics checking, and source formatting.
 
+const MANIFEST_GIFT_TOML: &str = "gift.toml";
 use std::collections::BTreeSet;
 
 use super::completion::complete_in_source;
@@ -1099,7 +1100,7 @@ pub(super) fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
 const MAX_LSP_MANIFEST_ANCESTOR_DEPTH: usize = 64;
 
 fn is_gift_toml_uri(uri: &str) -> bool {
-    uri == "gift.toml" || uri.ends_with("/gift.toml") || uri.ends_with("\\gift.toml")
+    uri == MANIFEST_GIFT_TOML || uri.ends_with("/gift.toml") || uri.ends_with("\\gift.toml")
 }
 
 fn is_manifest_diag_code(code: &str) -> bool {
@@ -1118,7 +1119,7 @@ fn local_path_from_uri(uri: &str) -> Option<std::path::PathBuf> {
 
 fn find_nearest_gift_toml_for_uri(uri: &str) -> Option<std::path::PathBuf> {
     let path = local_path_from_uri(uri)?;
-    if path.file_name().and_then(|n| n.to_str()) == Some("gift.toml") && path.is_file() {
+    if path.file_name().and_then(|n| n.to_str()) == Some(MANIFEST_GIFT_TOML) && path.is_file() {
         return Some(path);
     }
     let mut dir_opt = if path.is_dir() {
@@ -1131,7 +1132,7 @@ fn find_nearest_gift_toml_for_uri(uri: &str) -> Option<std::path::PathBuf> {
         if depth >= MAX_LSP_MANIFEST_ANCESTOR_DEPTH {
             break;
         }
-        let candidate = dir.join("gift.toml");
+        let candidate = dir.join(MANIFEST_GIFT_TOML);
         if candidate.is_file() {
             return Some(candidate);
         }

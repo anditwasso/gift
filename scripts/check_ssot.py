@@ -2636,6 +2636,29 @@ def check_31_english_source_and_centralized_constants(
 
     if scanned_crate_rs == 0:
         violations.append("[31c] scan guard failed: 0 .rs files scanned under crates/")
+    # [31d] Zero scattered raw wire-magic, manifest-filename, and crypto-domain literals in prod code
+    re_wire_magic = re.compile(r'"(?:GFC1|GFI1|GSP2|GFTSPAN1|GFTSPAN2|GFTREC01|GFTPC001|GFCBOR1|GFVM1)"')
+    re_cfg_file = re.compile(r'"(?:gift\.toml|gift\.lock|Cargo\.toml|limits\.toml)"')
+    re_crypto_dom = re.compile(r'"(?:gift\.v1\.[a-z0-9_.-]+|GIFT-[A-Z0-9_-]+)"')
+    raw_wire_magic = 0
+    raw_cfg_file = 0
+    raw_crypto_dom = 0
+    for rs_path in sorted((root / "crates").glob("*/src/**/*.rs")):
+        rel_rs = rs_path.relative_to(root).as_posix()
+        if rs_path.name == "protocol_constants.rs" or "/tests" in rel_rs or rel_rs.endswith(("tests.rs", "_test.rs")):
+            continue
+        prod_txt = _strip_cfg_test_items(rc.read_text(rs_path))
+        for line in prod_txt.splitlines():
+            if line.lstrip().startswith("//") or RE_CONST_ERR_DEF.search(line):
+                continue
+            raw_wire_magic += len(re_wire_magic.findall(line))
+            raw_cfg_file += len(re_cfg_file.findall(line))
+            raw_crypto_dom += len(re_crypto_dom.findall(line))
+    if raw_wire_magic > 0 or raw_cfg_file > 0 or raw_crypto_dom > 0:
+        violations.append(
+            f"[31d] scattered prod protocol/manifest/crypto literals must be 0: "
+            f"wire_magic={raw_wire_magic}, cfg_files={raw_cfg_file}, crypto_dom={raw_crypto_dom}"
+        )
     elif raw_err_count > RAW_ERR_LITERAL_RATCHET_MAX:
         violations.append(
             f"[31c] [E-SSOT-RAW-ERR-RATCHET] raw hardcoded \"E-...\" error-code literal count "
@@ -2646,7 +2669,7 @@ def check_31_english_source_and_centralized_constants(
         f"cjk_hits={cjk_hits}/{scanned_cjk_files}files, "
         f"const_modules={'ok' if const_files_ok else 'fail'}, "
         f"hygiene_cfg={'ok' if hygiene_cfg_ok else 'fail'}, "
-        f"raw_err_literals={raw_err_count}/{RAW_ERR_LITERAL_RATCHET_MAX} "
+        f"raw_err={raw_err_count}/{RAW_ERR_LITERAL_RATCHET_MAX}, wire={raw_wire_magic}/0, cfg={raw_cfg_file}/0, crypto={raw_crypto_dom}/0 "
         f"({len(violations)} issues)"
     )
     return CheckResult(31, name, not violations, summary, violations)

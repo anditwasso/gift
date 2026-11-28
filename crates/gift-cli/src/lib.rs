@@ -3,6 +3,8 @@
 // @spec(SPEC-INDEX-00)
 #![forbid(unsafe_code)]
 #![cfg_attr(
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
+const MANIFEST_GIFT_TOML: &str = "gift.toml";
 use gift_v1_frontend::diagnostic_catalog_ssot::{
     ERR_E_IO_PATH,
     ERR_E_IO_READ,
@@ -534,7 +536,7 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
         "#![forbid(unsafe_code)]\n\nfn main() {\n    eprintln!(\"gift: program does not declare `decide main`; no executable entrypoint\");\n    std::process::exit(3);\n}\n".to_string()
     };
 
-    let cargo_toml_path = write_safe_output_file(out_dir, "Cargo.toml", cargo_toml)?;
+    let cargo_toml_path = write_safe_output_file(out_dir, MANIFEST_CARGO_TOML, cargo_toml)?;
     let lib_rs_path = write_safe_output_file(out_dir, "src/lib.rs", lib_rs)?;
     let main_rs_path = write_safe_output_file(out_dir, "src/main.rs", main_rs)?;
 
@@ -834,7 +836,7 @@ pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, Str
         "#![forbid(unsafe_code)]\n\nfn main() {\n    let result = 0_i128;\n    println!(\"{result:?}\");\n}\n".to_string()
     };
 
-    let cargo_toml_path = write_safe_output_file(out_dir, "Cargo.toml", cargo_toml)?;
+    let cargo_toml_path = write_safe_output_file(out_dir, MANIFEST_CARGO_TOML, cargo_toml)?;
     let lib_rs_path = write_safe_output_file(out_dir, "src/lib.rs", lib_rs)?;
     let main_rs_path = write_safe_output_file(out_dir, "src/main.rs", main_rs)?;
 
@@ -1273,7 +1275,7 @@ pub fn cmd_workspace(manifest_path: &Path) -> Result<String, String> {
     let manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(&toml_src)
         .map_err(|e| format!("manifest error: {e:?}"))?;
     let mut files = BTreeMap::new();
-    files.insert("gift.toml".to_string(), toml_src);
+    files.insert(MANIFEST_GIFT_TOML.to_string(), toml_src);
     if let Some(parent) = manifest_path.parent() {
         let src_dir = parent.join("src");
         if let Ok(dir_meta) = fs::symlink_metadata(&src_dir)
@@ -1354,7 +1356,7 @@ pub fn cmd_project(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
         let mut all = BTreeMap::new();
         collect_gift_and_toml_files(target, target, &mut all)?;
         for (k, v) in all {
-            if k == "gift.toml" {
+            if k == MANIFEST_GIFT_TOML {
                 gift_toml = Some(v);
             } else if k.ends_with(".gift") {
                 gift_files.insert(k, v);
@@ -1445,7 +1447,7 @@ fn collect_gift_and_toml_files(
             collect_gift_and_toml_files(root, &p, out)?;
         } else if meta.is_file() {
             let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            if fname == "gift.toml" || fname.ends_with(".gift") {
+            if fname == MANIFEST_GIFT_TOML || fname.ends_with(".gift") {
                 let rel = p
                     .strip_prefix(root)
                     .unwrap_or(&p)
@@ -1545,7 +1547,7 @@ pub fn cmd_docs_sync(target: &Path, docs_root: &Path) -> Result<String, String> 
     let mut all = BTreeMap::new();
     collect_gift_and_toml_files(target, target, &mut all)?;
     for (k, v) in all {
-        if k == "gift.toml" {
+        if k == MANIFEST_GIFT_TOML {
             gift_toml = Some(v);
         } else if k.ends_with(".gift") {
             gift_files.insert(k, v);

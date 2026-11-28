@@ -4,6 +4,9 @@
 
 //! End-to-end multi-file workspace build orchestration and GFI1/GFTSPAN1 emission.
 
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
+const MANIFEST_GIFT_LOCK: &str = "gift.lock";
+const MANIFEST_GIFT_TOML: &str = "gift.toml";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
@@ -57,7 +60,7 @@ pub fn build_multi_file_workspace(
         .unwrap_or_else(|| Path::new("."));
 
     let mut lock_inputs: BTreeMap<String, String> = BTreeMap::new();
-    lock_inputs.insert("gift.toml".to_string(), manifest_src);
+    lock_inputs.insert(MANIFEST_GIFT_TOML.to_string(), manifest_src);
 
     let mut member_manifests: BTreeMap<String, GiftManifest> = BTreeMap::new();
     let mut member_dirs: BTreeMap<String, PathBuf> = BTreeMap::new();
@@ -70,7 +73,7 @@ pub fn build_multi_file_workspace(
             }
             let safe_member_rel = validate_safe_rel_path(member_rel)?;
             let member_dir = workspace_root.join(&safe_member_rel);
-            let member_manifest_path = member_dir.join("gift.toml");
+            let member_manifest_path = member_dir.join(MANIFEST_GIFT_TOML);
             let member_src = fs::read_to_string(&member_manifest_path).map_err(|err| {
                 format!(
                     "failed to read workspace member manifest '{}': {err}",
@@ -198,7 +201,7 @@ pub fn build_multi_file_workspace(
     verify_workspace_lockfile(&lockfile, &lock_inputs)?;
 
     // If an authoritative `gift.lock` exists beside the manifest, fail closed on any drift or missing hash.
-    let existing_lock_path = workspace_root.join("gift.lock");
+    let existing_lock_path = workspace_root.join(MANIFEST_GIFT_LOCK);
     if existing_lock_path.is_file() {
         let existing_lock_src = fs::read_to_string(&existing_lock_path).map_err(|err| {
             format!(
@@ -250,7 +253,7 @@ pub fn build_multi_file_workspace(
     let cargo_toml = render_cargo_toml(&crate_name, &lib_name, &package_version, &external_deps);
     write_output_file(
         out_dir,
-        "Cargo.toml",
+        MANIFEST_CARGO_TOML,
         cargo_toml.as_bytes(),
         &mut generated_files,
     )?;
@@ -259,7 +262,7 @@ pub fn build_multi_file_workspace(
     let lock_text = lockfile.to_lock_string();
     write_output_file(
         out_dir,
-        "gift.lock",
+        MANIFEST_GIFT_LOCK,
         lock_text.as_bytes(),
         &mut generated_files,
     )?;

@@ -58,6 +58,8 @@
 //!      supporting `Write`, `Read`, `Cas`, Herlihy-Wing incomplete in-flight operations, arbitrary
 //!      history lengths via growable `BitSet`, and bounded state-space budgets.
 
+const CRYPTO_DOMAIN_GIFT_TRACE_FP_V1: &str = "GIFT-TRACE-FP-V1";
+const CRYPTO_DOMAIN_GIFT_3WAY_ORACLE_V1: &str = "GIFT-3WAY-ORACLE-V1";
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -477,7 +479,7 @@ impl ShrinkableTrace {
     #[must_use]
     pub fn canonical_fingerprint(&self, failure_tag: &str) -> u64 {
         let mut hasher = Fnv1a64::new();
-        hasher.write_str("GIFT-TRACE-FP-V1");
+        hasher.write_str(CRYPTO_DOMAIN_GIFT_TRACE_FP_V1);
         hasher.write_str(failure_tag);
         hasher.write_u64(self.steps.len() as u64);
         for step in &self.steps {
@@ -801,7 +803,7 @@ impl OracleExecutionOutcome {
     #[must_use]
     pub fn canonical_semantic_digest(&self) -> u64 {
         let mut hasher = Fnv1a64::new();
-        hasher.write_str("GIFT-3WAY-ORACLE-V1");
+        hasher.write_str(CRYPTO_DOMAIN_GIFT_3WAY_ORACLE_V1);
         match &self.status {
             ExecutionStatus::Ok => hasher.write_bytes(&[0]),
             ExecutionStatus::Trapped { code } => {

@@ -18,6 +18,7 @@
 //!
 //!   `clippy.toml` pinning `msrv = "1.85.0"`.
 
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -79,7 +80,7 @@ impl EmittedRustCrate {
     #[must_use]
     pub fn to_file_map(&self) -> BTreeMap<String, String> {
         let mut files = BTreeMap::new();
-        files.insert(String::from("Cargo.toml"), self.cargo_toml.clone());
+        files.insert(String::from(MANIFEST_CARGO_TOML), self.cargo_toml.clone());
         files.insert(String::from("clippy.toml"), self.clippy_toml.clone());
         files.insert(String::from("rustfmt.toml"), self.rustfmt_toml.clone());
         files.insert(String::from("src/lib.rs"), self.lib_rs.clone());

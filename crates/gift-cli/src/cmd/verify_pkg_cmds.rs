@@ -10,6 +10,8 @@
 //! - [`cmd_eval_50`][]: `tests/eval/gift_eval_50_manifest.json` 50-task benchmark manifest audit
 //! - [`cmd_p1_canonical`][]: `gift_v1_frontend::canonical_ir::P1CanonicalFrontend` P-1 checks
 
+const MANIFEST_GIFT_LOCK: &str = "gift.lock";
+const MANIFEST_GIFT_TOML: &str = "gift.toml";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -72,7 +74,7 @@ const DEFAULT_DST_STEPS: usize = 64;
 const MAX_MANIFEST_ANCESTOR_DEPTH: usize = 64;
 
 fn find_nearest_gift_toml_manifest(start: &Path) -> Option<PathBuf> {
-    if start.file_name().and_then(|n| n.to_str()) == Some("gift.toml") && start.is_file() {
+    if start.file_name().and_then(|n| n.to_str()) == Some(MANIFEST_GIFT_TOML) && start.is_file() {
         return Some(start.to_path_buf());
     }
     let mut dir_opt = if start.is_dir() {
@@ -85,7 +87,7 @@ fn find_nearest_gift_toml_manifest(start: &Path) -> Option<PathBuf> {
         if depth >= MAX_MANIFEST_ANCESTOR_DEPTH {
             break;
         }
-        let candidate = dir.join("gift.toml");
+        let candidate = dir.join(MANIFEST_GIFT_TOML);
         if candidate.is_file() {
             return Some(candidate);
         }
@@ -668,7 +670,7 @@ fn load_workspace_registry_and_roots(
     let mut registry = PackageRegistry::new();
     let mut root_deps: BTreeMap<String, VersionReq> = BTreeMap::new();
 
-    let root_manifest_path = pkg_dir.join("gift.toml");
+    let root_manifest_path = pkg_dir.join(MANIFEST_GIFT_TOML);
     let mut found_root_manifest = false;
     if root_manifest_path.is_file() {
         let raw = fs::read_to_string(&root_manifest_path).map_err(|err| {
@@ -706,7 +708,7 @@ fn load_workspace_registry_and_roots(
             sorted_children.insert(entry.path());
         }
         for child in sorted_children {
-            let member_toml = child.join("gift.toml");
+            let member_toml = child.join(MANIFEST_GIFT_TOML);
             if member_toml.is_file() {
                 let raw = fs::read_to_string(&member_toml).map_err(|err| {
                     format!(
@@ -837,7 +839,7 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
     let effective_lock_path = lock_path.clone().or_else(|| {
         pkg_dir
             .as_ref()
-            .map(|d| d.join("gift.lock"))
+            .map(|d| d.join(MANIFEST_GIFT_LOCK))
             .filter(|p| p.is_file())
     });
 

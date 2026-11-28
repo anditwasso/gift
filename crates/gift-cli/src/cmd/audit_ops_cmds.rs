@@ -2,6 +2,7 @@
 // @spec(SPEC-M5)
 
 /// Default target-derived stack frame bound in bytes (16 KiB compatibility default).
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 use gift_v1_frontend::diagnostic_catalog_ssot::{
     ERR_E_IO_READ,
 };
@@ -977,7 +978,7 @@ fn execute_multitarget_with_config(
 
         let artifacts: Vec<(PathBuf, &str)> = vec![
             (
-                out_dir.join("rust0").join("Cargo.toml"),
+                out_dir.join("rust0").join(MANIFEST_CARGO_TOML),
                 &bundle.rust0_artifact.cargo_toml,
             ),
             (rust0_src.join("lib.rs"), &bundle.rust0_artifact.lib_rs),
@@ -1293,7 +1294,7 @@ fn execute_hygiene(parsed: &HygieneArgs) -> Result<String, (u8, String)> {
                 format!("error: failed to create `{}`: {e}", src_dir.display()),
             )
         })?;
-        let cargo_path = out_dir.join("Cargo.toml");
+        let cargo_path = out_dir.join(MANIFEST_CARGO_TOML);
         let lib_path = src_dir.join("lib.rs");
         std::fs::write(&cargo_path, &artifact.cargo_toml).map_err(|e| {
             (

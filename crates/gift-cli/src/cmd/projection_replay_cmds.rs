@@ -9,6 +9,7 @@
 //! - [`cmd_replay`][]: `gift_runtime_ledger::gftrec01_replay` (deterministic `GFTREC01` trace rewind & replay)
 //! - [`cmd_p1_atlas`][]: `gift_v1_frontend::diagram_bridge::project_p1_source_to_engineering_atlas` (24 diagrams + HTML Atlas)
 
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -439,7 +440,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
             version: manifest.version.clone(),
             profile: manifest.profile.as_str().to_owned(),
             out_dir: out_dir.display().to_string(),
-            cargo_toml_path: out_dir.join("Cargo.toml").display().to_string(),
+            cargo_toml_path: out_dir.join(MANIFEST_CARGO_TOML).display().to_string(),
             host_bind_path: out_dir.join("src/host_bind.rs").display().to_string(),
             cargo_toml_bytes: 0,
             host_bind_bytes: 0,
@@ -480,7 +481,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
         }
     };
 
-    let cargo_toml_path = out_dir.join("Cargo.toml");
+    let cargo_toml_path = out_dir.join(MANIFEST_CARGO_TOML);
     let host_bind_path = out_dir.join("src").join("host_bind.rs");
 
     if let Err(err) = write_artifact_file(&cargo_toml_path, &generated.cargo_toml) {

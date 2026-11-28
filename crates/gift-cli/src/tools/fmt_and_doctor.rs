@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::io;
@@ -753,7 +754,7 @@ pub fn analyze_workspace_crate_dag_with_limit(
         entries.sort();
 
         for crate_dir in entries {
-            let manifest = crate_dir.join("Cargo.toml");
+            let manifest = crate_dir.join(MANIFEST_CARGO_TOML);
             if !manifest.is_file() {
                 continue;
             }
@@ -856,7 +857,7 @@ fn has_forbid_unsafe_attr(src: &str) -> bool {
 
 fn check_wall2_tcb(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
     let verifier_dir = repo_root.join("crates/gift-verifier");
-    let manifest = verifier_dir.join("Cargo.toml");
+    let manifest = verifier_dir.join(MANIFEST_CARGO_TOML);
     if !manifest.is_file() {
         return DoctorCheck {
             id: "wall2.tcb_minimal".to_string(),
@@ -968,7 +969,7 @@ fn check_zero_panic_coverage(repo_root: &Path, max_file_bytes: u64) -> DoctorChe
     let mut missing_core = Vec::new();
 
     for crate_dir in entries {
-        let manifest = crate_dir.join("Cargo.toml");
+        let manifest = crate_dir.join(MANIFEST_CARGO_TOML);
         if !manifest.is_file() {
             continue;
         }

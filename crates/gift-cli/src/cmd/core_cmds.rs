@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
+const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
+const MANIFEST_GIFT_TOML: &str = "gift.toml";
 use gift_v1_frontend::diagnostic_catalog_ssot::{
     ERR_E_IO_READ,
     ERR_E_IR_LEGACY_REQUIRES_FLAG,
@@ -38,7 +40,7 @@ fn compact_patch_for_code(code: &str) -> String {
 const MAX_MANIFEST_ANCESTOR_DEPTH: usize = 64;
 
 fn find_nearest_workspace_manifest(start: &Path) -> Option<PathBuf> {
-    if start.file_name().and_then(|n| n.to_str()) == Some("gift.toml") && start.is_file() {
+    if start.file_name().and_then(|n| n.to_str()) == Some(MANIFEST_GIFT_TOML) && start.is_file() {
         return Some(start.to_path_buf());
     }
     let mut dir_opt = if start.is_dir() {
@@ -51,7 +53,7 @@ fn find_nearest_workspace_manifest(start: &Path) -> Option<PathBuf> {
         if depth >= MAX_MANIFEST_ANCESTOR_DEPTH {
             break;
         }
-        let candidate = dir.join("gift.toml");
+        let candidate = dir.join(MANIFEST_GIFT_TOML);
         if candidate.is_file() {
             return Some(candidate);
         }
@@ -969,7 +971,7 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
                         format!("error: failed to create `{}`: {e}", src_dir.display()),
                     )
                 })?;
-                let cargo_path = out_dir.join("Cargo.toml");
+                let cargo_path = out_dir.join(MANIFEST_CARGO_TOML);
                 let lib_path = src_dir.join("lib.rs");
                 std::fs::write(&cargo_path, &compiled.rust_artifact.cargo_toml).map_err(|e| {
                     (

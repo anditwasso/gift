@@ -4,6 +4,7 @@
 
 //! Manifest discovery, recursive `.gift` collection, and topological module ordering.
 
+const MANIFEST_GIFT_TOML: &str = "gift.toml";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -66,7 +67,7 @@ pub fn discover_workspace_from_manifest_dir(
     dir_or_manifest: &Path,
 ) -> Result<DiscoveredWorkspace, String> {
     let manifest_path = if dir_or_manifest.is_dir() {
-        dir_or_manifest.join("gift.toml")
+        dir_or_manifest.join(MANIFEST_GIFT_TOML)
     } else {
         dir_or_manifest.to_path_buf()
     };
@@ -107,7 +108,7 @@ pub fn discover_workspace_from_manifest_dir(
             }
             let safe_member_rel = validate_safe_rel_path(member_rel)?;
             let member_dir = workspace_root.join(&safe_member_rel);
-            let member_manifest_path = member_dir.join("gift.toml");
+            let member_manifest_path = member_dir.join(MANIFEST_GIFT_TOML);
             if member_manifest_path.is_file() {
                 let member_src = fs::read_to_string(&member_manifest_path).map_err(|err| {
                     format!(
