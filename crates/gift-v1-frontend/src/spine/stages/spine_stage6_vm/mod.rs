@@ -33,21 +33,68 @@ mod tests;
 
 use crate::Program;
 use crate::vm_full_compiler::{
-    CompiledProgram, EffectHandlerTable, VmExecResult, VmVal, exec_vm, exec_vm_with_effects,
+    CompiledProgram, EffectHandlerTable, EffectTraceEntry, VmExecResult, VmVal,
+    exec_vm_with_effects,
 };
 
 use lowerer::VmLowerer;
 
 pub use p1_compiler::{compile_p1_program_to_vm, compile_p1_source_to_vm};
-pub use p1_executor::{P1VmExecResult, P1VmOp, P1VmProgram, run_p1_vm_program};
+pub use p1_executor::{
+    P1VmExecResult, P1VmOp, P1VmProgram, dispatch_console_effect_to_buffers, run_p1_vm_program,
+};
 
-/// Deterministic execution result of running a parsed Gift program on `gift-vm`.
+/// Deterministic execution result of running a parsed Gift program on `gift-vm`,
+/// including DST-safe in-memory `stdout_lines` / `stderr_lines` capture buffers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpineVmRun {
     pub entry_fn: String,
     pub value: VmVal,
     pub fuel_used: u64,
     pub wcf_upper: u64,
+    pub stdout_lines: Vec<String>,
+    pub stderr_lines: Vec<String>,
+}
+
+impl Default for SpineVmRun {
+    fn default() -> Self {
+        Self {
+            entry_fn: String::new(),
+            value: VmVal::Int(0),
+            fuel_used: 0,
+            wcf_upper: 0,
+            stdout_lines: Vec::new(),
+            stderr_lines: Vec::new(),
+        }
+    }
+}
+
+fn collect_console_io_from_trace(
+    trace: &[EffectTraceEntry],
+    start_idx: usize,
+) -> (Vec<String>, Vec<String>) {
+    let mut stdout_lines = Vec::new();
+    let mut stderr_lines = Vec::new();
+    if let Some(entries) = trace.get(start_idx..) {
+        for entry in entries {
+            if entry.effect == "Console" {
+                let qualified = format!("{}.{}", entry.effect, entry.op);
+                let payload = entry
+                    .args
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<String>>()
+                    .join(" ");
+                let _ = dispatch_console_effect_to_buffers(
+                    &qualified,
+                    &payload,
+                    &mut stdout_lines,
+                    &mut stderr_lines,
+                );
+            }
+        }
+    }
+    (stdout_lines, stderr_lines)
 }
 
 /// Compiles a parsed `crate::Program` entry function directly into a
@@ -78,14 +125,21 @@ pub fn run_program_on_vm_with_effects(
 ) -> Result<SpineVmRun, String> {
     let compiled = compile_program_to_vm_with_effects(program, entry_fn)?;
     let fuel_limit = fuel_override.unwrap_or(compiled.wcf_upper);
+    let trace_start = effects.trace.len();
 
     match exec_vm_with_effects(&compiled, fuel_limit, effects) {
-        VmExecResult::Ok { value, fuel_used } => Ok(SpineVmRun {
-            entry_fn: entry_fn.to_string(),
-            value,
-            fuel_used,
-            wcf_upper: compiled.wcf_upper,
-        }),
+        VmExecResult::Ok { value, fuel_used } => {
+            let (stdout_lines, stderr_lines) =
+                collect_console_io_from_trace(&effects.trace, trace_start);
+            Ok(SpineVmRun {
+                entry_fn: entry_fn.to_string(),
+                value,
+                fuel_used,
+                wcf_upper: compiled.wcf_upper,
+                stdout_lines,
+                stderr_lines,
+            })
+        }
         VmExecResult::OutOfFuel => Err(format!(
             "E-VM-OUT-OF-FUEL: execution of `{entry_fn}` exhausted fuel limit {fuel_limit} (wcf_upper={})",
             compiled.wcf_upper
@@ -109,14 +163,20 @@ pub fn run_program_on_vm(
 ) -> Result<SpineVmRun, String> {
     let compiled = compile_program_to_vm(program, entry_fn)?;
     let fuel_limit = fuel_override.unwrap_or(compiled.wcf_upper);
+    let mut effects = EffectHandlerTable::default();
 
-    match exec_vm(&compiled, fuel_limit) {
-        VmExecResult::Ok { value, fuel_used } => Ok(SpineVmRun {
-            entry_fn: entry_fn.to_string(),
-            value,
-            fuel_used,
-            wcf_upper: compiled.wcf_upper,
-        }),
+    match exec_vm_with_effects(&compiled, fuel_limit, &mut effects) {
+        VmExecResult::Ok { value, fuel_used } => {
+            let (stdout_lines, stderr_lines) = collect_console_io_from_trace(&effects.trace, 0);
+            Ok(SpineVmRun {
+                entry_fn: entry_fn.to_string(),
+                value,
+                fuel_used,
+                wcf_upper: compiled.wcf_upper,
+                stdout_lines,
+                stderr_lines,
+            })
+        }
         VmExecResult::OutOfFuel => Err(format!(
             "E-VM-OUT-OF-FUEL: execution of `{entry_fn}` exhausted fuel limit {fuel_limit} (wcf_upper={})",
             compiled.wcf_upper

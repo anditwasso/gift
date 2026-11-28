@@ -919,3 +919,60 @@ fn test_vm_for_loop_break_and_continue_with_wcf() {
         .expect_err("break outside loop must fail compilation");
     assert!(err.contains("E-VM-BREAK-OUTSIDE-LOOP"), "got: {err}");
 }
+
+#[test]
+fn test_vm_deterministic_console_stdout_and_stderr_capture() {
+    let src = r#"
+        effect Console {
+            fn write_line(msg: Str) -> Int;
+            fn print(msg: Str) -> Int;
+            fn write_err(msg: Str) -> Int;
+            fn eprint(msg: Str) -> Int;
+        }
+
+        fn main() -> Int {
+            let a = Console.write_line("hello stdout");
+            let b = Console.print("more stdout");
+            let c = Console.write_err("warn stderr");
+            let d = Console.eprint("fatal stderr");
+            return 0;
+        }
+    "#;
+
+    let prog = parse(src).expect("should parse Console stdout/stderr effect program");
+
+    // 1. Capture via explicit EffectHandlerTable (DST replay path)
+    let mut effects_a = EffectHandlerTable::new();
+    let run_a = run_program_on_vm_with_effects(&prog, "main", None, &mut effects_a)
+        .expect("Console VM run with effects should succeed");
+    assert_eq!(run_a.value, VmVal::Int(0));
+    assert_eq!(
+        run_a.stdout_lines,
+        vec!["hello stdout".to_string(), "more stdout".to_string()]
+    );
+    assert_eq!(
+        run_a.stderr_lines,
+        vec!["warn stderr".to_string(), "fatal stderr".to_string()]
+    );
+
+    // 2. Deterministic replay yields bit-identical stream separation
+    let mut effects_b = EffectHandlerTable::new();
+    let run_b = run_program_on_vm_with_effects(&prog, "main", None, &mut effects_b)
+        .expect("second Console VM run should succeed");
+    assert_eq!(run_a.stdout_lines, run_b.stdout_lines);
+    assert_eq!(run_a.stderr_lines, run_b.stderr_lines);
+
+    // 3. Default pure VM run also captures Console streams without touching host stdio
+    let run_default = run_program_on_vm(&prog, "main", None)
+        .expect("default VM run should capture Console streams deterministically");
+    assert_eq!(run_default.stdout_lines, run_a.stdout_lines);
+    assert_eq!(run_default.stderr_lines, run_a.stderr_lines);
+
+    // 4. Default impls initialize empty capture buffers
+    let empty_run = SpineVmRun::default();
+    assert!(empty_run.stdout_lines.is_empty());
+    assert!(empty_run.stderr_lines.is_empty());
+    let empty_p1 = P1VmExecResult::default();
+    assert!(empty_p1.stdout_lines.is_empty());
+    assert!(empty_p1.stderr_lines.is_empty());
+}

@@ -1,0 +1,33 @@
+// Gift P-1 22-keyword zero-overload path and JSON depth validation CLI kernel.
+// Demonstrates explicit `std.path.PathError` and `std.json.JsonError` bindings
+// with pure bounded path-depth and JSON-nesting validation.
+
+bind std.path.PathError
+bind std.json.JsonError
+
+fn validate_path_depth(base_depth: Int, added: Int, limit: Int) -> Int {
+  bind next_depth = base_depth + added
+  when base_depth < 0 || added < 0 || next_depth > limit {
+    -1
+  } else {
+    next_depth
+  }
+}
+
+fn validate_json_depth(nesting: Int, max_nesting: Int) -> Int {
+  when nesting < 0 || nesting > max_nesting {
+    -1
+  } else {
+    nesting
+  }
+}
+
+fn main() -> Int {
+  bind path_ok = validate_path_depth(2, 3, 32)
+  bind json_ok = validate_json_depth(4, 16)
+  when path_ok >= 0 && json_ok >= 0 {
+    path_ok + json_ok
+  } else {
+    0
+  }
+}

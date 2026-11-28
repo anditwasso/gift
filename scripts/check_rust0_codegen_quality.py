@@ -823,11 +823,11 @@ def check_5_adr074_corpus_clean(repo_root: Path) -> CheckResult:
 
 
 def check_6_rust0_mechanization_constitution(repo_root: Path) -> CheckResult:
-    """Check 6: Enforce the locked Rust-0 mechanization constitution, wiring & algorithmic optimality (6a..6h)."""
+    """Check 6: Enforce the locked Rust-0 mechanization constitution, wiring & algorithmic optimality (6a..6i)."""
     check_name = "6. Rust-0 mechanization constitution"
     violations: list[Violation] = []
     subchecks_passed = 0
-    subchecks_total = 8
+    subchecks_total = 9
 
     # 6a. limits.rs: Rust0MechanizationLimits struct, LimitsConfig field, and fail-closed defaults.
     limits_path = repo_root / LIMITS_REL
@@ -1181,6 +1181,41 @@ def check_6_rust0_mechanization_constitution(repo_root: Path) -> CheckResult:
                 )
             )
     if algo_ok:
+        subchecks_passed += 1
+
+    # 6i. Default Zone C host adapters in rust0_workspace_emitter.rs (E-GATE-ZONE-C-STD-ADAPTERS).
+    adapters_ok = True
+    if not ws_emitter_path.is_file():
+        adapters_ok = False
+        violations.append(
+            Violation(
+                check_name,
+                ws_emitter_rel,
+                1,
+                1,
+                "E-GATE-MISSING-FILE",
+                f"missing {ws_emitter_rel}",
+            )
+        )
+    else:
+        ws_emitter_with_strings = strip_rust_source(
+            strip_cfg_test_items(ws_emitter_path.read_text(encoding="utf-8")),
+            strip_strings=False,
+        )
+        for adapter in ("StdConsoleAdapter", "StdFsAdapter", "StdProcessAdapter"):
+            if not re.search(rf"\b{re.escape(adapter)}\b", ws_emitter_with_strings):
+                adapters_ok = False
+                violations.append(
+                    Violation(
+                        check_name,
+                        ws_emitter_rel,
+                        1,
+                        1,
+                        "E-GATE-ZONE-C-STD-ADAPTERS",
+                        f"missing default Zone C host adapter `{adapter}` in non-test code",
+                    )
+                )
+    if adapters_ok:
         subchecks_passed += 1
 
     summary = f"{subchecks_passed}/{subchecks_total} mechanization gates verified, {len(violations)} violations"

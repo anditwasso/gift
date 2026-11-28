@@ -53,7 +53,24 @@ Gift 是一门**面向意图控制与静态证明的通用系统编程语言**�
 - **Zone B（服务编排层）**：通过 `port` 与外部存储、遥测管线、网络接口交互，所有跨边界调用统一返回四态 `Outcome<T, E>`（`Ok` / `Fail` / `Cancel` / `Halt`）。
 - **Zone C（外部宿主与存量适配层）**：直接复用成熟 Rust 生态与存量系统，由 `catch_unwind` Panic 防火墙与污点校验隔离，不污染核心逻辑。
 
-## 2. 第 2 分钟：第一个程序（物理量纲 + 纯函数 + `check ... else .Variant`）
+## 2. 第 2 分钟：第一个程序（5 行 `Hello World` + 物理量纲与纯函数）
+
+### 5 行 `Hello World`（`std.console.Console`）
+
+Gift 将终端 I/O 显式收敛为 Zone C 能力端口 `std.console.Console`（完整示例见 [`00_hello_console.gift`](../../examples/basics/00_hello_console.gift)）：
+
+```gift
+bind std.console.Console
+
+fn main() -> Outcome<(), Text> ! Console {
+  Console.write_line("Hello, Gift!")?
+  Console.write_err("debug: started")?
+}
+```
+
+> **关于浮点字面量与 `TotalF64` 双向收窄**：Zone A/B 默认使用精确整数与 `Decimal`；当在 Zone B/C 数值计算中显式标注 `TotalF64` 时，双向类型推导会自动收窄上下文中的浮点字面量（例如 `bind x: TotalF64 = 0.0` 后直接书写 `x + 3.14`），无需为每个字面量重复包裹构造器。
+
+### 物理量纲 + 纯函数 + `check ... else .Variant`
 
 在工作区新建 `src/sensor_guard.gift`，使用 Gift 的基础组合：物理量纲声明（`unit Millis`、`unit Celsius`）、不可变绑定（`bind`）、扁平早退守卫（`check ... else .Variant`）与值流管道（`|>`），实现一个温度传感器的采样新鲜度与阈值校验函数。
 

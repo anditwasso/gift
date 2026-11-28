@@ -1,0 +1,49 @@
+// Gift 0.1.0 Standard Library — std.json
+// Deterministic canonical JSON value classification, nesting-depth and payload-size
+// DoS budget invariants, and pure validation helpers (zero floats, zero heap recursion).
+
+type JsonError =
+  | SyntaxError(offset: Int)
+  | DepthExceeded(depth: Int, max_depth: Int)
+  | MissingField(key: Text)
+  | TypeMismatch(expected: Text)
+
+type JsonKind =
+  | JsonNull
+  | JsonBool
+  | JsonNumber
+  | JsonString
+  | JsonArray
+  | JsonObject
+
+type JsonBudget(
+  max_depth: Int,
+  max_bytes: Int,
+) {
+  always max_depth > 0 && max_bytes > 0
+  never max_depth <= 0 || max_bytes <= 0
+}
+
+fn default_json_budget() -> JsonBudget {
+  JsonBudget(
+    max_depth: 32,
+    max_bytes: 1048576,
+  )
+}
+
+fn validate_json_depth(depth: Int, budget: JsonBudget) -> Outcome<Int, JsonError> {
+  check depth >= 0 else .SyntaxError(offset: depth)
+  check depth <= budget.max_depth else .DepthExceeded(depth: depth, max_depth: budget.max_depth)
+  Ok(depth)
+}
+
+fn is_scalar_kind(kind: JsonKind) -> Bool {
+  match kind {
+    .JsonNull => true
+    .JsonBool => true
+    .JsonNumber => true
+    .JsonString => true
+    .JsonArray => false
+    .JsonObject => false
+  }
+}

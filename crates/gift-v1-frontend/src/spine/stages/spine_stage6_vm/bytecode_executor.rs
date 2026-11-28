@@ -23,12 +23,38 @@ pub struct P1VmProgram {
     pub fuel_budget: u64,
 }
 
-/// Deterministic execution statistics for the P-1 bytecode VM.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Deterministic execution statistics and DST-safe console capture buffers for the P-1 bytecode VM.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct P1VmExecResult {
     pub steps_executed: u64,
     pub invariants_checked: usize,
     pub halted_cleanly: bool,
+    pub stdout_lines: Vec<String>,
+    pub stderr_lines: Vec<String>,
+}
+
+/// Deterministically routes `Console.{write_line,print,write_err,eprint}` invocations into
+/// in-memory `stdout_lines` / `stderr_lines` capture buffers without touching host stdio.
+///
+/// Returns `true` when `qualified_op` matched a recognized `Console.*` output operation.
+#[must_use]
+pub fn dispatch_console_effect_to_buffers(
+    qualified_op: &str,
+    payload: &str,
+    stdout_lines: &mut Vec<String>,
+    stderr_lines: &mut Vec<String>,
+) -> bool {
+    match qualified_op {
+        "Console.write_line" | "Console.print" => {
+            stdout_lines.push(payload.to_string());
+            true
+        }
+        "Console.write_err" | "Console.eprint" => {
+            stderr_lines.push(payload.to_string());
+            true
+        }
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,8 +68,8 @@ fn find_p1_loop_exit_pc(ops: &[P1VmOp], start_pc: usize) -> usize {
     let mut depth: usize = 0;
     let mut idx = start_pc;
 
-    while idx < ops.len() {
-        match &ops[idx] {
+    while let Some(op) = ops.get(idx) {
+        match op {
             P1VmOp::LoopEnter(_) => {
                 depth += 1;
             }
@@ -77,9 +103,11 @@ pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
     let mut invariants_checked: usize = 0;
     let mut value_stack: Vec<i64> = Vec::new();
     let mut loop_stack: Vec<P1LoopFrame> = Vec::new();
+    let mut stdout_lines: Vec<String> = Vec::new();
+    let mut stderr_lines: Vec<String> = Vec::new();
     let mut pc: usize = 0;
 
-    while pc < prog.ops.len() {
+    while let Some(op) = prog.ops.get(pc) {
         if remaining_fuel == 0 {
             return Err(format!(
                 "E-VM-P1-OUT-OF-FUEL: 燃料预算 {} 在执行 {} 步后耗尽 (pc={pc})",
@@ -89,7 +117,7 @@ pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
         remaining_fuel -= 1;
         steps_executed += 1;
 
-        match &prog.ops[pc] {
+        match op {
             P1VmOp::LoadConst(val) => {
                 value_stack.push(*val);
                 pc += 1;
@@ -152,6 +180,8 @@ pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
                     steps_executed,
                     invariants_checked,
                     halted_cleanly: true,
+                    stdout_lines,
+                    stderr_lines,
                 });
             }
         }
@@ -161,5 +191,7 @@ pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
         steps_executed,
         invariants_checked,
         halted_cleanly: false,
+        stdout_lines,
+        stderr_lines,
     })
 }

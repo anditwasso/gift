@@ -54,7 +54,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
   - `2` 个循环域控制词：`break`、`continue`（类型为 `Never`，仅限有界 `for` 循环体内）。
 - **无冲突 LL(1) 文法**：`80` 项词元定义、`150` 条 0 冲突 LL(1) 产生式、`73` 个唯一终结符、3 种词法模式（`Normal`、`Str`、`Interp`）；硬禁 `;`、`?.`、`@`、`/*`，采用单 `{ ... }` 块定界与状态跃迁算子（`<-`、`+=`、`-=`）。
 - **扩展字面量与输入安全**：覆盖 `0x`/`0b`/`0o` 进制整数、精确十进制 `DecLit`、科学计数 `SciLit`、时长字面量（`ns|us|ms|s|min|h`）、量纲后缀字面量以及原始/字节/三引号/插值字符串；词法预检内置 Unicode 16 NFC 规范化与 Bidi 控制字符拦截。
-- **标准库与正向示例**：包含 `37` 个分层 `std.*` 模块（含 Wave 20 新增的 `std.console`、`std.fs`、`std.float`，总览见 [`std/README.md`](../../std/README.md)）与 `26` 个 `.gift` 示例源文件（含入门控制台示例 [`00_hello_console.gift`](../../examples/basics/00_hello_console.gift)，总览见 [`examples/README.md`](../../examples/README.md)），覆盖控制台 I/O、Raft 共识、HTTP/1.1 帧解析、无人机 PID 飞控与 LSM 页分配器等通用系统核心。
+- **标准库与正向示例**：内置 **`42` 个分层 `std.*` 模块**（涵盖面向工程易用性的 `std.console`、`std.fs`、`std.float`、`std.path`、`std.regex`、`std.process`、`std.rand`、`std.json`，并配套默认 Zone C 宿主适配器 `StdConsoleAdapter`、`StdFsAdapter` 与 `StdProcessAdapter`，总览见 [`std/README.md`](../../std/README.md)）以及 `27` 个 `.gift` 示例源文件（含入门控制台示例 [`00_hello_console.gift`](../../examples/basics/00_hello_console.gift)，总览见 [`examples/README.md`](../../examples/README.md)），覆盖控制台与路径/JSON CLI、Raft 共识、HTTP/1.1 帧解析、无人机 PID 飞控与 LSM 页分配器等通用系统核心。
 
 ### 2.2 11-Crate Rust 2024 工作区
 

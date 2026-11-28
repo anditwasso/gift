@@ -1,0 +1,34 @@
+// Gift 0.1.0 Standard Library — std.process
+// Scoped subprocess execution port enforcing argv-only invocation (forbidding
+// shell interpolation) with bounded `within 5s` execution budgets.
+
+type ProcessError =
+  | SpawnFailed(program: Text)
+  | NonZeroExit(code: Int)
+  | TimeoutExceeded
+  | ShellInterpolationForbidden(program: Text)
+
+type ProcessOutput(
+  exit_code: Int,
+  stdout: Text,
+  stderr: Text,
+)
+
+port Process {
+  fn run_argv(program: Text, arg_count: Int) -> Outcome<ProcessOutput, ProcessError> within 5s
+}
+
+fn is_success_exit(output: ProcessOutput) -> Bool {
+  output.exit_code == 0
+}
+
+fn process_run_argv(
+  program: Text,
+  arg_count: Int,
+) -> Outcome<ProcessOutput, ProcessError> ! Process {
+  check program != "" else .SpawnFailed(program: program)
+  check arg_count >= 0 else .SpawnFailed(program: program)
+  within 5s {
+    Process.run_argv(program, arg_count)
+  }
+}

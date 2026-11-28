@@ -8,7 +8,7 @@
 use serde::Serialize;
 use std::collections::BTreeSet;
 
-/// Compile-time embedded `.gift` source for all 37 canonical, helper, and core kernel
+/// Compile-time embedded `.gift` source for all 42 canonical, helper, and core kernel
 /// `std.*` standard-library modules.
 pub fn embedded_std_source(module: &str) -> Option<&'static str> {
     match module {
@@ -32,11 +32,16 @@ pub fn embedded_std_source(module: &str) -> Option<&'static str> {
         "std.float" => Some(include_str!("../../../../../std/float.gift")),
         "std.fs" => Some(include_str!("../../../../../std/fs.gift")),
         "std.http" => Some(include_str!("../../../../../std/http.gift")),
+        "std.json" => Some(include_str!("../../../../../std/json.gift")),
         "std.math" => Some(include_str!("../../../../../std/math.gift")),
         "std.mem" => Some(include_str!("../../../../../std/mem.gift")),
         "std.net" => Some(include_str!("../../../../../std/net.gift")),
         "std.observe" => Some(include_str!("../../../../../std/observe.gift")),
+        "std.path" => Some(include_str!("../../../../../std/path.gift")),
+        "std.process" => Some(include_str!("../../../../../std/process.gift")),
+        "std.rand" => Some(include_str!("../../../../../std/rand.gift")),
         "std.reconcile" => Some(include_str!("../../../../../std/reconcile.gift")),
+        "std.regex" => Some(include_str!("../../../../../std/regex.gift")),
         "std.saga" => Some(include_str!("../../../../../std/saga.gift")),
         "std.search" => Some(include_str!("../../../../../std/search.gift")),
         "std.security" => Some(include_str!("../../../../../std/security.gift")),

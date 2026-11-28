@@ -1,0 +1,47 @@
+// Gift 0.1.0 Standard Library — std.path
+// Pure relative-path normalization, segment safety checks, and bounded depth
+// accounting without ambient filesystem access.
+
+type PathError =
+  | EmptyPath
+  | TraversalForbidden(segment: Text)
+  | AbsoluteNotAllowed(path: Text)
+  | PathTooLong(len: Int, max_len: Int)
+
+type NormalizedPath(
+  raw: Text,
+  depth: Int,
+) {
+  always depth >= 0
+  never depth < 0
+}
+
+fn max_path_depth() -> Int {
+  32
+}
+
+fn is_safe_segment(segment: Text) -> Bool {
+  segment != "" && segment != "." && segment != ".."
+}
+
+fn join_depth(base_depth: Int, added_segments: Int) -> Outcome<Int, PathError> {
+  check base_depth >= 0 else .TraversalForbidden(segment: "..")
+  check added_segments >= 0 else .TraversalForbidden(segment: "..")
+  bind total = base_depth + added_segments
+  check total <= max_path_depth() else .PathTooLong(len: total, max_len: max_path_depth())
+  Ok(total)
+}
+
+fn normalize_depth(
+  raw: Text,
+  segment_count: Int,
+  has_parent_ref: Bool,
+  is_absolute: Bool,
+) -> Outcome<NormalizedPath, PathError> {
+  check raw != "" else .EmptyPath
+  check !is_absolute else .AbsoluteNotAllowed(path: raw)
+  check !has_parent_ref else .TraversalForbidden(segment: "..")
+  check segment_count >= 0 else .TraversalForbidden(segment: "..")
+  check segment_count <= max_path_depth() else .PathTooLong(len: segment_count, max_len: max_path_depth())
+  Ok(NormalizedPath(raw: raw, depth: segment_count))
+}

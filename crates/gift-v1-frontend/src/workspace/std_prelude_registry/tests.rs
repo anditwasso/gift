@@ -7,12 +7,12 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
-fn catalog_contains_all_37_std_modules() {
+fn catalog_contains_all_42_std_modules() {
     let catalog = std_module_catalog();
-    assert_eq!(CANONICAL_STD_MODULES.len(), 30);
+    assert_eq!(CANONICAL_STD_MODULES.len(), 35);
     assert_eq!(HELPER_STD_MODULES.len(), 4);
     assert_eq!(CORE_KERNEL_STD_MODULES.len(), 3);
-    assert_eq!(catalog.len(), 37);
+    assert_eq!(catalog.len(), 42);
 
     for module in CANONICAL_STD_MODULES {
         assert!(
@@ -288,9 +288,9 @@ fn eb3_std_tier_classification_partitions_catalog() {
 }
 
 #[test]
-fn embedded_std_source_loads_all_37_catalog_modules_non_empty() {
+fn embedded_std_source_loads_all_42_catalog_modules_non_empty() {
     let catalog = std_module_catalog();
-    assert_eq!(catalog.len(), 37);
+    assert_eq!(catalog.len(), 42);
     for module in &catalog {
         let source = embedded_std_source(module)
             .unwrap_or_else(|| panic!("missing embedded std source for {module}"));
@@ -428,9 +428,9 @@ fn extract_std_exports_resolves_ports_and_units() {
 }
 
 #[test]
-fn extract_std_exports_is_deterministic_across_all_37_modules() {
+fn extract_std_exports_is_deterministic_across_all_42_modules() {
     let catalog = std_module_catalog();
-    assert_eq!(catalog.len(), 37);
+    assert_eq!(catalog.len(), 42);
     for module in &catalog {
         let first = extract_std_exports(module)
             .unwrap_or_else(|| panic!("failed to extract exports for {module}"));
@@ -449,7 +449,7 @@ fn extract_std_exports_is_deterministic_across_all_37_modules() {
 #[test]
 fn all_std_fn_signatures_exist_verbatim_in_embedded_std_sources() {
     let catalog = std_module_catalog();
-    assert_eq!(catalog.len(), 37);
+    assert_eq!(catalog.len(), 42);
 
     let mut registered_by_module: BTreeMap<&'static str, BTreeSet<&'static str>> = BTreeMap::new();
 
@@ -514,4 +514,31 @@ fn all_std_fn_signatures_exist_verbatim_in_embedded_std_sources() {
             "signature count mismatch for {module}"
         );
     }
+}
+
+#[test]
+fn wave21_new_std_modules_are_resolvable_in_catalog_registry_and_exports() {
+    let catalog = std_module_catalog();
+    for module in ["std.path", "std.regex", "std.process", "std.rand", "std.json"] {
+        assert!(catalog.contains(module), "missing Wave 21 module: {module}");
+        assert!(
+            embedded_std_source(module).is_some(),
+            "missing embedded source for {module}"
+        );
+        let exports = extract_std_exports(module).expect("wave 21 exports");
+        assert!(!exports.fns.is_empty(), "{module} must export functions");
+        assert!(!module_functions(module).is_empty(), "{module} must have signatures");
+    }
+
+    assert!(lookup_std_fn("std.path", "normalize_depth").is_some());
+    assert!(lookup_std_fn("std.regex", "validate_state_budget").is_some());
+    let proc_run = lookup_std_fn("std.process", "process_run_argv").expect("std.process::process_run_argv");
+    assert_eq!(proc_run.required_effect, "Process");
+    let ent = lookup_std_fn("std.rand", "entropy_u64").expect("std.rand::entropy_u64");
+    assert_eq!(ent.required_effect, "Entropy");
+    assert!(lookup_std_fn("std.json", "validate_json_depth").is_some());
+
+    assert!(is_prelude_symbol("Process"));
+    assert!(is_prelude_symbol("Entropy"));
+    assert!(is_prelude_symbol("JsonKind"));
 }

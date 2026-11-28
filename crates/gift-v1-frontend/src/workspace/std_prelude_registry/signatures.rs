@@ -3,11 +3,11 @@
 // @spec(SPEC-M4)
 // @spec(ADR-073:EB-3)
 
-//! Complete static Layer-2 signature table for all 37 `std.*` modules.
+//! Complete static Layer-2 signature table for all 42 `std.*` modules.
 
 use super::StdFnSig;
 
-/// Complete static table of all 37 `std.*` module function signatures (30 canonical, 4 helper, and 3 core kernel),
+/// Complete static table of all 42 `std.*` module function signatures (35 canonical, 4 helper, and 3 core kernel),
 /// 1:1 aligned with every top-level `fn` declaration in `std/*.gift` (zero ghost APIs).
 pub const STD_FN_SIGNATURES: &[StdFnSig] = &[
     // 1. std.mem
@@ -1584,6 +1584,147 @@ pub const STD_FN_SIGNATURES: &[StdFnSig] = &[
         "require_finite",
         "value: TotalF64, class: FloatClass",
         "Outcome<TotalF64, FloatError>",
+        "Pure",
+        false,
+    ),
+    // 38. std.path
+    StdFnSig::with_signature(
+        "std.path",
+        "max_path_depth",
+        "",
+        "Int",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.path",
+        "is_safe_segment",
+        "segment: Text",
+        "Bool",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.path",
+        "join_depth",
+        "base_depth: Int, added_segments: Int",
+        "Outcome<Int, PathError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.path",
+        "normalize_depth",
+        "raw: Text, segment_count: Int, has_parent_ref: Bool, is_absolute: Bool",
+        "Outcome<NormalizedPath, PathError>",
+        "Pure",
+        false,
+    ),
+    // 39. std.regex
+    StdFnSig::with_signature(
+        "std.regex",
+        "validate_state_budget",
+        "states: Int, cfg: RegexConfig",
+        "Outcome<Int, RegexError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.regex",
+        "validate_no_backreference",
+        "has_backref: Bool",
+        "Outcome<(), RegexError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.regex",
+        "make_regex_span",
+        "start: Int, end_pos: Int, input_bytes: Int",
+        "Outcome<RegexSpan, RegexError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.regex",
+        "span_length",
+        "span: RegexSpan",
+        "Int",
+        "Pure",
+        false,
+    ),
+    // 40. std.process
+    StdFnSig::with_signature(
+        "std.process",
+        "is_success_exit",
+        "output: ProcessOutput",
+        "Bool",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.process",
+        "process_run_argv",
+        "program: Text, arg_count: Int",
+        "Outcome<ProcessOutput, ProcessError>",
+        "Process",
+        false,
+    ),
+    // 41. std.rand
+    StdFnSig::with_signature(
+        "std.rand",
+        "seed_rng",
+        "seed: Int",
+        "SeededRng",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.rand",
+        "entropy_u64",
+        "",
+        "Outcome<Int, RandError>",
+        "Entropy",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.rand",
+        "entropy_bounded",
+        "lo: Int, hi: Int",
+        "Outcome<Int, RandError>",
+        "Entropy",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.rand",
+        "seed_from_entropy",
+        "",
+        "Outcome<SeededRng, RandError>",
+        "Entropy",
+        false,
+    ),
+    // 42. std.json
+    StdFnSig::with_signature(
+        "std.json",
+        "default_json_budget",
+        "",
+        "JsonBudget",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.json",
+        "validate_json_depth",
+        "depth: Int, budget: JsonBudget",
+        "Outcome<Int, JsonError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.json",
+        "is_scalar_kind",
+        "kind: JsonKind",
+        "Bool",
         "Pure",
         false,
     ),

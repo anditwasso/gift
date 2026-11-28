@@ -1,0 +1,48 @@
+// Gift 0.1.0 Standard Library — std.regex
+// Zero-ReDoS linear-time regular expression contracts, bounded NFA/DFA
+// state budgets, and deterministic match-span validation.
+
+type RegexError =
+  | EmptyPattern
+  | StateBudgetExceeded(states: Int, max_states: Int)
+  | InvalidSyntax(offset: Int)
+  | BackreferenceForbidden
+
+type RegexConfig(
+  max_states: Int,
+  max_input_bytes: Int,
+) {
+  always max_states > 0 && max_input_bytes > 0
+  never max_states <= 0 || max_input_bytes <= 0
+}
+
+type RegexSpan(
+  start: Int,
+  end_pos: Int,
+) {
+  always start >= 0 && end_pos >= start
+  never start < 0 || end_pos < start
+
+  fn is_empty() -> Bool { end_pos == start }
+}
+
+fn validate_state_budget(states: Int, cfg: RegexConfig) -> Outcome<Int, RegexError> {
+  check states > 0 else .EmptyPattern
+  check states <= cfg.max_states else .StateBudgetExceeded(states: states, max_states: cfg.max_states)
+  Ok(states)
+}
+
+fn validate_no_backreference(has_backref: Bool) -> Outcome<(), RegexError> {
+  check !has_backref else .BackreferenceForbidden
+  Ok(())
+}
+
+fn make_regex_span(start: Int, end_pos: Int, input_bytes: Int) -> Outcome<RegexSpan, RegexError> {
+  check start >= 0 else .InvalidSyntax(offset: start)
+  check end_pos >= start && end_pos <= input_bytes else .InvalidSyntax(offset: end_pos)
+  Ok(RegexSpan(start: start, end_pos: end_pos))
+}
+
+fn span_length(span: RegexSpan) -> Int {
+  span.end_pos - span.start
+}

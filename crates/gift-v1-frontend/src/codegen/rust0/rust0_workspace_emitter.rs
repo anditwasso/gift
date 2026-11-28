@@ -295,9 +295,13 @@ pub fn resolve_effect_wheels(active_effects: &BTreeSet<String>) -> Vec<EffectWhe
                     "Deterministic-capable Rng effect",
                 );
             }
+            "console" | "stdio" | "fs" | "file" | "filesystem" | "process" | "exec" | "cmd" => {
+                // Default Zone C stdlib host adapters (StdConsoleAdapter, StdFsAdapter,
+                // StdProcessAdapter) require zero third-party Cargo dependencies.
+            }
             _ => {
-                // Stdlib-only effects (Fs, Env, Console, Io) or custom adapters
-                // require zero additional third-party crates.
+                // Other stdlib-only effects (Env, Io) or custom adapters require zero
+                // additional third-party crates.
             }
         }
     }
@@ -963,7 +967,217 @@ fn render_host_adapters_rs(active_effects: &BTreeSet<String>) -> String {
     let _ = writeln!(out, "        self.snapshots.push(state);");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "}}");
+
+    let norm_effects: BTreeSet<String> = active_effects
+        .iter()
+        .map(|eff| eff.trim().to_ascii_lowercase())
+        .collect();
+    let has_console = norm_effects.contains("console") || norm_effects.contains("stdio");
+    let has_fs = norm_effects.contains("fs")
+        || norm_effects.contains("file")
+        || norm_effects.contains("filesystem");
+    let has_process = norm_effects.contains("process")
+        || norm_effects.contains("exec")
+        || norm_effects.contains("cmd");
+
+    if has_console {
+        append_std_console_adapter(&mut out);
+    }
+    if has_fs {
+        append_std_fs_adapter(&mut out);
+    }
+    if has_process {
+        append_std_process_adapter(&mut out);
+    }
     out
+}
+
+fn append_std_console_adapter(out: &mut String) {
+    out.push_str(
+        r#"
+/// Default Zone C `Console` host adapter backed by `std::io::stdout`/`stderr`/`stdin`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StdConsoleAdapter;
+
+impl StdConsoleAdapter {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self
+    }
+
+    /// Writes `text` followed by a newline to `stdout`.
+    pub fn write_line(&self, text: &str) -> Result<(), String> {
+        use std::io::Write as _;
+        let mut handle = std::io::stdout().lock();
+        handle.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        handle.write_all(b"\n").map_err(|e| e.to_string())?;
+        handle.flush().map_err(|e| e.to_string())
+    }
+
+    /// Writes `text` directly to `stdout` without a trailing newline.
+    pub fn print(&self, text: &str) -> Result<(), String> {
+        use std::io::Write as _;
+        let mut handle = std::io::stdout().lock();
+        handle.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        handle.flush().map_err(|e| e.to_string())
+    }
+
+    /// Writes `text` followed by a newline to `stderr`.
+    pub fn write_err(&self, text: &str) -> Result<(), String> {
+        use std::io::Write as _;
+        let mut handle = std::io::stderr().lock();
+        handle.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        handle.write_all(b"\n").map_err(|e| e.to_string())?;
+        handle.flush().map_err(|e| e.to_string())
+    }
+
+    /// Writes `text` directly to `stderr` without a trailing newline.
+    pub fn eprint(&self, text: &str) -> Result<(), String> {
+        use std::io::Write as _;
+        let mut handle = std::io::stderr().lock();
+        handle.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        handle.flush().map_err(|e| e.to_string())
+    }
+
+    /// Reads a single UTF-8 line from `stdin` with trailing CR/LF trimmed.
+    pub fn read_line(&self) -> Result<String, String> {
+        let mut buf = String::new();
+        std::io::stdin()
+            .read_line(&mut buf)
+            .map_err(|e| e.to_string())?;
+        while buf.ends_with('\n') || buf.ends_with('\r') {
+            buf.pop();
+        }
+        Ok(buf)
+    }
+}
+"#,
+    );
+}
+
+fn append_std_fs_adapter(out: &mut String) {
+    out.push_str(
+        r#"
+/// Default Zone C `Fs` host adapter with explicit `..` traversal rejection and `/` normalization.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct StdFsAdapter {
+    root: Option<std::path::PathBuf>,
+}
+
+impl StdFsAdapter {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { root: None }
+    }
+
+    #[must_use]
+    pub fn with_root(root: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            root: Some(root.into()),
+        }
+    }
+
+    fn resolve_safe_path(&self, raw_path: &str) -> Result<std::path::PathBuf, String> {
+        if raw_path.trim().is_empty() {
+            return Err(String::from("E-FS-EMPTY-PATH: path must be non-empty"));
+        }
+        if raw_path.contains('\0') {
+            return Err(String::from("E-FS-INVALID-PATH: NUL byte forbidden in path"));
+        }
+        let normalized = raw_path.replace('\\', "/");
+        if normalized.split('/').any(|seg| seg == "..") {
+            return Err(format!(
+                "E-FS-PATH-TRAVERSAL: parent traversal (`..`) forbidden in `{raw_path}`"
+            ));
+        }
+        let rel_path = std::path::Path::new(&normalized);
+        for comp in rel_path.components() {
+            if matches!(comp, std::path::Component::ParentDir) {
+                return Err(format!(
+                    "E-FS-PATH-TRAVERSAL: parent traversal (`..`) forbidden in `{raw_path}`"
+                ));
+            }
+        }
+        match &self.root {
+            Some(base) => {
+                if rel_path.is_absolute() {
+                    return Err(format!(
+                        "E-FS-ABSOLUTE-PATH: absolute path `{raw_path}` forbidden under rooted Fs adapter"
+                    ));
+                }
+                Ok(base.join(rel_path))
+            }
+            None => Ok(rel_path.to_path_buf()),
+        }
+    }
+
+    /// Reads a UTF-8 text file after path-traversal validation.
+    pub fn read_text(&self, path: &str) -> Result<String, String> {
+        let safe = self.resolve_safe_path(path)?;
+        std::fs::read_to_string(&safe).map_err(|e| e.to_string())
+    }
+
+    /// Writes UTF-8 text to `path` after path-traversal validation.
+    pub fn write_text(&self, path: &str, content: &str) -> Result<(), String> {
+        let safe = self.resolve_safe_path(path)?;
+        std::fs::write(&safe, content).map_err(|e| e.to_string())
+    }
+
+    /// Reads raw bytes from `path` after path-traversal validation.
+    pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        let safe = self.resolve_safe_path(path)?;
+        std::fs::read(&safe).map_err(|e| e.to_string())
+    }
+
+    /// Returns whether `path` exists after path-traversal validation.
+    pub fn exists(&self, path: &str) -> Result<bool, String> {
+        let safe = self.resolve_safe_path(path)?;
+        Ok(safe.exists())
+    }
+}
+"#,
+    );
+}
+
+fn append_std_process_adapter(out: &mut String) {
+    out.push_str(
+        r#"
+/// Captured output of a strictly argv-only child process invocation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessOutput {
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Default Zone C `Process` host adapter executing strictly argv-only commands (zero shell).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StdProcessAdapter;
+
+impl StdProcessAdapter {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self
+    }
+
+    /// Executes `program` with explicit `args` via `std::process::Command` (never via a shell).
+    pub fn run_argv(&self, program: &str, args: &[&str]) -> Result<ProcessOutput, String> {
+        if program.trim().is_empty() {
+            return Err(String::from("E-PROC-EMPTY-PROGRAM: program must be non-empty"));
+        }
+        let output = std::process::Command::new(program)
+            .args(args)
+            .output()
+            .map_err(|e| e.to_string())?;
+        Ok(ProcessOutput {
+            exit_code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    }
+}
+"#,
+    );
 }
 
 fn render_host_main_rs(project_name: &str, raw_body: &str) -> String {
@@ -1510,5 +1724,70 @@ mod tests {
         let mut unsafe_logic = EjectableWorkspaceSpec::minimal_template("valid_app");
         unsafe_logic.logic_rs = String::from("pub fn f() { unsafe { } }\n");
         assert!(emit_ejectable_3zone_workspace(&unsafe_logic).is_err());
+    }
+
+    #[test]
+    fn test_render_host_adapters_emits_console_fs_process_without_panics() {
+        let spec = sample_spec_with_effects(&["Console", "Fs", "Process"]);
+        let ws = emit_ejectable_3zone_workspace(&spec)
+            .expect("Console/Fs/Process workspace must emit cleanly");
+        assert!(verify_workspace_zone_dag(&ws).is_ok());
+
+        // Stdlib-only host adapters add zero external Cargo dependencies.
+        let host_toml = ws
+            .get_file("crates/host_runtime/Cargo.toml")
+            .expect("host Cargo.toml");
+        let host_deps = parse_cargo_dependencies(host_toml);
+        let mut expected_deps = BTreeSet::new();
+        expected_deps.insert(String::from(ZONE_A_CRATE));
+        expected_deps.insert(String::from(ZONE_B_CRATE));
+        assert_eq!(host_deps, expected_deps);
+
+        let adapters = ws
+            .get_file("crates/host_runtime/src/adapters.rs")
+            .expect("host adapters.rs");
+        assert!(has_active_attribute_line(
+            adapters,
+            "#![forbid(unsafe_code)]"
+        ));
+
+        // 1. Console adapter
+        assert!(adapters.contains("pub struct StdConsoleAdapter;"));
+        assert!(adapters.contains("pub fn write_line("));
+        assert!(adapters.contains("pub fn print("));
+        assert!(adapters.contains("pub fn write_err("));
+        assert!(adapters.contains("pub fn eprint("));
+        assert!(adapters.contains("pub fn read_line("));
+        assert!(adapters.contains("std::io::stdout()"));
+        assert!(adapters.contains("std::io::stderr()"));
+        assert!(adapters.contains("std::io::stdin()"));
+
+        // 2. Fs adapter
+        assert!(adapters.contains("pub struct StdFsAdapter {"));
+        assert!(adapters.contains("pub fn read_text("));
+        assert!(adapters.contains("pub fn write_text("));
+        assert!(adapters.contains("pub fn read_bytes("));
+        assert!(adapters.contains("pub fn exists("));
+        assert!(adapters.contains("std::path::Path::new"));
+        assert!(adapters.contains("std::path::Component::ParentDir"));
+        assert!(adapters.contains("E-FS-PATH-TRAVERSAL"));
+        assert!(adapters.contains("raw_path.replace('\\\\', \"/\")"));
+
+        // 3. Process adapter
+        assert!(adapters.contains("pub struct StdProcessAdapter;"));
+        assert!(adapters.contains("pub fn run_argv("));
+        assert!(adapters.contains("std::process::Command::new(program)"));
+        assert!(adapters.contains(".args(args)"));
+
+        // Zero-panic discipline in emitted adapters.rs
+        assert!(!adapters.contains(".unwrap("));
+        assert!(!adapters.contains(".expect("));
+        assert!(!adapters.contains("panic!("));
+
+        // Effect pruning: empty active_effects omits optional stdlib adapters.
+        let empty_adapters = render_host_adapters_rs(&BTreeSet::new());
+        assert!(!empty_adapters.contains("StdConsoleAdapter"));
+        assert!(!empty_adapters.contains("StdFsAdapter"));
+        assert!(!empty_adapters.contains("StdProcessAdapter"));
     }
 }

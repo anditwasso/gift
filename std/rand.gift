@@ -1,0 +1,66 @@
+// Gift 0.1.0 Standard Library — std.rand
+// Separates deterministic Zone A seeded PRNG (`SeededRng`) from cryptographic
+// Zone C OS/hardware entropy (`port Entropy`) with explicit bound checks.
+
+type RandError =
+  | InvalidBound(lo: Int, hi: Int)
+  | EntropyUnavailable
+
+type RandStep(
+  value: Int,
+  next_rng: SeededRng,
+) {
+  always value >= 0
+  never value < 0
+}
+
+type RandSample(
+  value: Int,
+  next_rng: SeededRng,
+)
+
+type SeededRng(
+  state: Int,
+) {
+  always state >= 0
+  never state < 0
+
+  fn next_step() -> RandStep {
+    bind next_state = (state * 1103515245 + 12345) % 2147483647
+    RandStep(value: next_state, next_rng: SeededRng(state: next_state))
+  }
+
+  fn bounded_sample(lo: Int, hi: Int) -> Outcome<RandSample, RandError> {
+    check lo < hi else .InvalidBound(lo: lo, hi: hi)
+    bind span = hi - lo
+    bind next_state = (state * 1103515245 + 12345) % 2147483647
+    bind value = lo + (next_state % span)
+    Ok(RandSample(value: value, next_rng: SeededRng(state: next_state)))
+  }
+}
+
+port Entropy {
+  fn next_u64() -> Outcome<Int, RandError> within 50ms
+}
+
+fn seed_rng(seed: Int) -> SeededRng {
+  bind normalized = when seed < 0 { 0 - seed } else { seed }
+  SeededRng(state: normalized % 2147483647)
+}
+
+fn entropy_u64() -> Outcome<Int, RandError> ! Entropy {
+  Entropy.next_u64()
+}
+
+fn entropy_bounded(lo: Int, hi: Int) -> Outcome<Int, RandError> ! Entropy {
+  check lo < hi else .InvalidBound(lo: lo, hi: hi)
+  bind raw = Entropy.next_u64()?
+  bind non_neg = when raw < 0 { 0 - raw } else { raw }
+  bind span = hi - lo
+  Ok(lo + (non_neg % span))
+}
+
+fn seed_from_entropy() -> Outcome<SeededRng, RandError> ! Entropy {
+  bind raw = Entropy.next_u64()?
+  Ok(seed_rng(raw))
+}
