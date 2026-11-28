@@ -8,7 +8,7 @@
   "total_adrs": 17,
   "total_svgs": 24,
   "total_archive_docs": 1,
-  "host_lean_available": true,
+  "host_lean_available": false,
   "specs": {
     "SPEC-CONST-00": {
       "spec_file": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
@@ -74,7 +74,7 @@
       "rust_files": [
         "crates/gift-cli/src/ssot/ssot_sync.rs"
       ],
-      "rust_blake3": "3aea0b81d6a828bab9c53d593eebf8c30b43f49d92b71c68d0653eb074cfefdc",
+      "rust_blake3": "03716598a3700d3e55f5449abe213e1250f0b5291824684c5aab866cad415593",
       "theorem_count": 20,
       "sync_state": "IN_SYNC"
     },
@@ -90,7 +90,7 @@
       "rust_files": [
         "crates/gift-cli/src/ssot/ssot_sync.rs"
       ],
-      "rust_blake3": "3aea0b81d6a828bab9c53d593eebf8c30b43f49d92b71c68d0653eb074cfefdc",
+      "rust_blake3": "03716598a3700d3e55f5449abe213e1250f0b5291824684c5aab866cad415593",
       "theorem_count": 34,
       "sync_state": "IN_SYNC"
     },
@@ -385,7 +385,7 @@
         "crates/gift-vm/tests/gift_vm_fuel_isa_e2e.rs",
         "crates/gift-vm/tests/lean_golden_parity_e2e.rs"
       ],
-      "rust_blake3": "506ea7720935dcb70ced875d358fc7cac624b5c5480c523dd70f179f566d3ded",
+      "rust_blake3": "2eaa5c9489b73f046aebaefe53189d7b60ab325d021cebaefd623304b74e24f6",
       "theorem_count": 1388,
       "sync_state": "IN_SYNC"
     },
@@ -483,7 +483,7 @@
         "crates/gift-v1-frontend/src/fuzzers/v27_backend_compiles_tests.rs",
         "crates/gift-v1-frontend/src/workspace/llm_compact_diag.rs"
       ],
-      "rust_blake3": "963f2735acd29fe83f89b132b66e247ca8fcc234a146f27c8b61f053a3d788e3",
+      "rust_blake3": "606a2e73094984cb99023a4d7609bb4ed6ffbacf70e9355778ce5eeadffd8d06",
       "theorem_count": 207,
       "sync_state": "IN_SYNC"
     },
@@ -512,7 +512,7 @@
         "crates/gift-v1-frontend/src/diagrams/extra_parts/enterprise_extra_part2.rs",
         "crates/gift-v1-frontend/src/diagrams/p1_diagram_bridge.rs"
       ],
-      "rust_blake3": "8cab3c61554d8c08bb35f3e8da92cdea15bc6da2fbb8b35a92c9a7bdd61ca8ae",
+      "rust_blake3": "b2c7e421cd782ad0b53b0e31fea49d094e40233f2cc9dbd490a63b233a4640cd",
       "theorem_count": 36,
       "sync_state": "IN_SYNC"
     },
@@ -520,7 +520,7 @@
       "spec_file": "docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md",
       "status": "frozen",
       "cell": "I4,I5->O3,O4/Rust0-TCB+Zero-Alloc",
-      "spec_blake3": "105c8db0a97351386101f3d29c70a26871604d2db2ac6cc08c7ac166d7d991c9",
+      "spec_blake3": "9d682318d995a7b6b1981d19430cc7a6b13fda4124206b45ac37a5ee1d3ebb86",
       "lean_files": [
         "proofs/lean4/Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean",
         "proofs/lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean",
@@ -531,7 +531,7 @@
       "rust_files": [
         "crates/gift-verifier/src/rust0_ast_verifier.rs"
       ],
-      "rust_blake3": "868ddc67a9325b849b05c51511ee8e0bd55115a71c3feb3b74ba4858db882e56",
+      "rust_blake3": "27ad1a5c6b85ba1b2900d3f514bb7a754d2ec4b12e460af1ef125e16f7b858de",
       "theorem_count": 106,
       "sync_state": "IN_SYNC"
     },

@@ -20,7 +20,7 @@ covers_goals: [G-06, G-12, G-13, G-14, G-15, G-16, G-19]
 Gift 采用“认证翻译器（Certifying Translator）”信任模型，将复杂的编译优化与自动定理证明从可信计算基（TCB）中剥离：
 
 - **Wall 1（非可信前端与求解层，`crates/gift-v1-frontend/`）**：承担词法/语法分析、行多态效应推导、内存所有权变换（`L1-MemIR`）、`M0-ANF` 规范化、SMT/CHC 求解与 `Rust-0` 代码生成。Wall 1 在安全模型中被视为**不可信组件**。
-- **Wall 2（全仓唯一独立最小可信计算基，`crates/gift-verifier/`）**：全仓 Wall 2 TCB 严格统一收口至独立 Crate `crates/gift-verifier/`，其 `Cargo.toml` 仅允许 `{syn, sha2, blake3}` 三个底层依赖（严禁 `serde`、`tokio`、`clap`、`anyhow` 等外围依赖），对 Wall 1 输出的最终 `.rs` 目标源码与 `GFC1 v2` 二进制证明证书执行独立、确定性、失效封闭（fail-closed）的复核，直接阻断 Wall 1 的误编译或证明伪造。任何历史文档中指向旧核或 2 依赖子集的散落表述均以 `crates/gift-verifier/`（`{syn, sha2, blake3}`）为唯一权威。
+- **Wall 2（全仓唯一独立最小可信计算基，`crates/gift-verifier/`）**：全仓 Wall 2 TCB 严格统一收口至独立 Crate `crates/gift-verifier/`，其 `Cargo.toml` 仅允许 `{syn, sha2}` 三个底层依赖（严禁 `serde`、`tokio`、`clap`、`anyhow` 等外围依赖），对 Wall 1 输出的最终 `.rs` 目标源码与 `GFC1 v2` 二进制证明证书执行独立、确定性、失效封闭（fail-closed）的复核，直接阻断 Wall 1 的误编译或证明伪造。任何历史文档中指向旧核或 2 依赖子集的散落表述均以 `crates/gift-verifier/`（`{syn, sha2}`）为唯一权威。
 
 ## 2. `Rust-0` 精确语法边界（白名单与禁用黑名单）
 
@@ -96,11 +96,11 @@ Gift 采用“认证翻译器（Certifying Translator）”信任模型，将复
 
 ## 6. 独立 Wall 2 验证器（`crates/gift-verifier/`）
 
-Wall 2 验证器作为全仓唯一独立最小 TCB，严格限定在 `crates/gift-verifier/` 及其 `{syn, sha2, blake3}` 三个核心依赖内，对最终 `.rs` 与 `GFC1 v2` 证书执行四道失效封闭门禁：
+Wall 2 验证器作为全仓唯一独立最小 TCB，严格限定在 `crates/gift-verifier/` 及其 `{syn, sha2}` 三个核心依赖内，对最终 `.rs` 与 `GFC1 v2` 证书执行四道失效封闭门禁：
 
 1. **AST 白名单、循环有界性与零堆分配审计**：拒绝全部 §2.2 黑名单语法，**显式拦截所有 `while` 与 `loop` 无界循环语句**（`E-W2-UNBOUNDED-LOOP`，仅允许静态有界 `for`）；`core_m0` 启用 `strict_core_m0()` 拦截一切堆分配路径（`E-W2-HEAP-ALLOC`），并核验所有 `core_m0::verified_index` 调用均具合法 `GFC1 v2` 区间证明绑定。
 2. **全调用图无环性校验（含方法递归）**：静态调用图必须同时覆盖自由函数、`impl` 固有方法及关联函数调用边，严格检验调用图为有向无环图，阻断一切直接递归、间接互递归与方法递归环（`E-W2-CALL-CYCLE` / `E-W2-RECURSION`）。
-3. **保守静态栈界动态规划（含 `const N` 与外部类型计账）**：按 `-O0` 最坏路径累加栈帧，强制总栈深 `<= 16 KiB`（`E-MEM-STACK-OVERFLOW` / `E-W2-STACK-OVERFLOW`）。栈帧估算**强制纳入两类硬性计账**：
+3. **保守静态栈界动态规划（含 `const N` 与外部类型计账）**：按 `-O0` 最坏路径累加栈帧，强制总栈深 `<= target.thread_stack_bytes / 4（由 `gift.toml [limits.core_m0]` 配置，嵌入式 64 KiB 目标默认 16 KiB）`（`E-MEM-STACK-OVERFLOW` / `E-W2-STACK-OVERFLOW`）。栈帧估算**强制纳入两类硬性计账**：
    - **`const N` 常量泛型展开计账**：对定长数组 `[T; N]` 及 `BoundedVec<T, N>`、`DetIndexMap<K, V, N>`、`BoundedSet<T, N>`、`BoundedStr<N>` 必须解析具体单态化常量 `N` 并按饱和乘法累加字节占用；未解析或溢出 `usize` 的常量表达式一律失效封闭拒绝；
    - **外部与导入类型计账**：禁止将外部或未定义在本模块的类型默认计为 0 字节；所有允许出现在栈帧中的外部类型必须命中经验证的已知布局表（或给出保守上界），未知外部类型一律失效封闭拒绝。
 4. **`GFC1 v2` 双哈希与三原语证明核校验**：验证 144 字节证书头的 SHA-256 + BLAKE3 双哈希绑定、证据格无 `decide("reason")` 传递空洞证明规避，以及底层三原语证明步骤。

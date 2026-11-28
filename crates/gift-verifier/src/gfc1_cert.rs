@@ -65,10 +65,10 @@ pub struct Gfc1Header {
     pub flags: u16,
     pub total_len: u32,
     pub section_count: u32,
-    pub gift_src_blake3: [u8; 32],
+    pub gift_src_sha256: [u8; 32],
     pub rust0_ast_sha256: [u8; 32],
     pub vc_sha256: [u8; 32],
-    pub target_bin_blake3: [u8; 32],
+    pub target_bin_sha256: [u8; 32],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,10 +94,10 @@ pub struct BindingInputs<'a> {
     pub target_bin: Option<&'a [u8]>,
 }
 
-/// Domain-separated BLAKE3 digest for `.gift` source binding.
+/// Domain-separated SHA-256 digest for `.gift` source binding.
 #[inline]
-pub fn hash_gift_source_blake3(src: &[u8]) -> [u8; 32] {
-    domain_blake3(DOMAIN_GIFT_SRC_V2, src)
+pub fn hash_gift_source_sha256(src: &[u8]) -> [u8; 32] {
+    domain_sha256(DOMAIN_GIFT_SRC_V2, src)
 }
 
 /// Domain-separated SHA-256 digest for Rust-0 `.rs` artifact binding.
@@ -112,10 +112,10 @@ pub fn hash_vc_sha256(vc: &[u8]) -> [u8; 32] {
     domain_sha256(DOMAIN_VC_V2, vc)
 }
 
-/// Domain-separated BLAKE3 digest for compiled binary artifact binding.
+/// Domain-separated SHA-256 digest for compiled binary artifact binding.
 #[inline]
-pub fn hash_binary_artifact_blake3(bin: &[u8]) -> [u8; 32] {
-    domain_blake3(DOMAIN_BIN_V2, bin)
+pub fn hash_binary_artifact_sha256(bin: &[u8]) -> [u8; 32] {
+    domain_sha256(DOMAIN_BIN_V2, bin)
 }
 
 impl Gfc1V2Cert {
@@ -172,10 +172,10 @@ impl Gfc1V2Cert {
             flags,
             total_len,
             section_count,
-            gift_src_blake3: cur.read_bytes::<32>()?,
+            gift_src_sha256: cur.read_bytes::<32>()?,
             rust0_ast_sha256: cur.read_bytes::<32>()?,
             vc_sha256: cur.read_bytes::<32>()?,
-            target_bin_blake3: cur.read_bytes::<32>()?,
+            target_bin_sha256: cur.read_bytes::<32>()?,
         };
 
         // 3. Parse and validate the strictly ascending, contiguous, non-overlapping section directory.
@@ -237,6 +237,10 @@ impl Gfc1V2Cert {
             }
         }
 
+        let has_witness_flag = (header.flags & FLAG_HAS_WITNESS) != 0;
+        if has_witness_flag != witness_bytes.is_some() {
+            return Err(CertError::NonZeroReservedBits);
+        }
         let meta = meta.ok_or(CertError::MissingRequiredSection(SEC_META))?;
         let proof_opcodes =
             proof_opcodes.ok_or(CertError::MissingRequiredSection(SEC_PROOF_STEPS))?;
@@ -290,14 +294,14 @@ impl Gfc1V2Cert {
         })
     }
 
-    /// Verifies bindings to `.gift` source (BLAKE3), Rust-0 source (SHA-256), non-zero VC digest (SHA-256), and optional compiled binary (BLAKE3).
+    /// Verifies bindings to `.gift` source (SHA-256), Rust-0 source (SHA-256), non-zero VC digest (SHA-256), and optional compiled binary (SHA-256).
     pub fn verify_bindings(&self, inputs: &BindingInputs<'_>) -> Result<(), CertError> {
         if ct_eq_32(&self.header.vc_sha256, &[0u8; 32]) {
             return Err(CertError::VcHashMismatch);
         }
         if let Some(src) = inputs.gift_src {
-            let actual = hash_gift_source_blake3(src);
-            if !ct_eq_32(&actual, &self.header.gift_src_blake3) {
+            let actual = hash_gift_source_sha256(src);
+            if !ct_eq_32(&actual, &self.header.gift_src_sha256) {
                 return Err(CertError::GiftSourceHashMismatch);
             }
         }
@@ -308,8 +312,8 @@ impl Gfc1V2Cert {
             }
         }
         if let Some(bin) = inputs.target_bin {
-            let actual = hash_binary_artifact_blake3(bin);
-            if !ct_eq_32(&actual, &self.header.target_bin_blake3) {
+            let actual = hash_binary_artifact_sha256(bin);
+            if !ct_eq_32(&actual, &self.header.target_bin_sha256) {
                 return Err(CertError::TargetBinaryHashMismatch);
             }
         }
@@ -388,10 +392,10 @@ impl Gfc1V2Cert {
         out.extend_from_slice(&flags.to_le_bytes());
         out.extend_from_slice(&(total_len as u32).to_le_bytes());
         out.extend_from_slice(&sec_count.to_le_bytes());
-        out.extend_from_slice(&self.header.gift_src_blake3);
+        out.extend_from_slice(&self.header.gift_src_sha256);
         out.extend_from_slice(&self.header.rust0_ast_sha256);
         out.extend_from_slice(&self.header.vc_sha256);
-        out.extend_from_slice(&self.header.target_bin_blake3);
+        out.extend_from_slice(&self.header.target_bin_sha256);
 
         let mut offset = (GFC1_HEADER_LEN + dir_len) as u32;
         for (tag, payload) in &sections {
@@ -471,15 +475,6 @@ fn domain_sha256(domain: &[u8], payload: &[u8]) -> [u8; 32] {
     h.finalize().into()
 }
 
-fn domain_blake3(domain: &[u8], payload: &[u8]) -> [u8; 32] {
-    let mut h = blake3::Hasher::new();
-    h.update(&(domain.len() as u16).to_le_bytes());
-    h.update(domain);
-    h.update(&(payload.len() as u64).to_le_bytes());
-    h.update(payload);
-    *h.finalize().as_bytes()
-}
-
 #[inline]
 fn ct_eq_32(a: &[u8; 32], b: &[u8]) -> bool {
     if b.len() != 32 {
@@ -555,8 +550,8 @@ mod gfc1_cert_unit_tests {
         BindingInputs, CertError, DOMAIN_CERT_V2, FLAG_STRICT_NO_ASSUMED, GFC1_HEADER_LEN,
         GFC1_TRAILER_LEN, GFC1_VERSION_V2, Gfc1Header, Gfc1Meta, Gfc1V2Cert, MAX_PROOF_STEPS,
         MAX_STR_LEN, OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE, OPCODE_EQ_CHAIN, OPCODE_FARKAS,
-        OPCODE_RUP, decode_proof_steps, domain_sha256, hash_binary_artifact_blake3,
-        hash_gift_source_blake3, hash_rust0_artifact_sha256, hash_vc_sha256,
+        OPCODE_RUP, decode_proof_steps, domain_sha256, hash_binary_artifact_sha256,
+        hash_gift_source_sha256, hash_rust0_artifact_sha256, hash_vc_sha256,
     };
 
     const SAMPLE_GIFT: &[u8] = b"fn f() -> Int { 1 }";
@@ -571,10 +566,10 @@ mod gfc1_cert_unit_tests {
                 flags,
                 total_len: 0,
                 section_count: 0,
-                gift_src_blake3: hash_gift_source_blake3(SAMPLE_GIFT),
+                gift_src_sha256: hash_gift_source_sha256(SAMPLE_GIFT),
                 rust0_ast_sha256: hash_rust0_artifact_sha256(SAMPLE_RUST0),
                 vc_sha256: hash_vc_sha256(SAMPLE_VC),
-                target_bin_blake3: hash_binary_artifact_blake3(SAMPLE_BIN),
+                target_bin_sha256: hash_binary_artifact_sha256(SAMPLE_BIN),
             },
             meta: Gfc1Meta {
                 module_name: "core_m0".to_owned(),

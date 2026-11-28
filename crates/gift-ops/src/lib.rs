@@ -34,8 +34,8 @@ pub enum OpsError {
     Serde(serde_json::Error),
     InvalidRelativePath(PathBuf),
     ManifestSignatureMismatch {
-        expected: String,
-        actual: String,
+        manifest_path: PathBuf,
+        reason: &'static str,
     },
     ArtifactHashMismatch {
         path: String,

@@ -44,10 +44,28 @@ pub struct SignedPublishManifest {
 }
 
 /// Atomic filesystem publisher (same-filesystem temp file -> `sync_all` -> `rename` -> directory `fsync` -> BLAKE3 manifest signing).
-#[derive(Debug, Clone)]
 pub struct AtomicPublisher {
     publish_root: PathBuf,
     signing_key: [u8; 32],
+}
+
+impl std::fmt::Debug for AtomicPublisher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AtomicPublisher")
+            .field("publish_root", &self.publish_root)
+            .field("signing_key", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl Drop for AtomicPublisher {
+    fn drop(&mut self) {
+        for b in &mut self.signing_key {
+            *b = core::hint::black_box(0_u8);
+            let _ = core::hint::black_box(*b);
+        }
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl AtomicPublisher {
@@ -119,22 +137,22 @@ impl AtomicPublisher {
         let expected_sig = sign_payload(&self.signing_key, &signed.payload)?;
         let expected_hash = blake3::Hash::from_hex(&expected_sig).map_err(|_| {
             OpsError::ManifestSignatureMismatch {
-                expected: expected_sig.clone(),
-                actual: signed.signature_blake3_mac.clone(),
+                manifest_path: manifest_path.clone(),
+                reason: "internal_mac_format_error",
             }
         })?;
         let actual_hash = blake3::Hash::from_hex(&signed.signature_blake3_mac).map_err(|_| {
             OpsError::ManifestSignatureMismatch {
-                expected: expected_sig.clone(),
-                actual: signed.signature_blake3_mac.clone(),
+                manifest_path: manifest_path.clone(),
+                reason: "malformed_signature_hex",
             }
         })?;
 
-        // `blake3::Hash::eq` uses constant-time comparison to defend against timing side channels.
+        // `blake3::Hash::eq` uses constant-time comparison; never echo expected_sig (prevents MAC oracle).
         if expected_hash != actual_hash {
             return Err(OpsError::ManifestSignatureMismatch {
-                expected: expected_sig,
-                actual: signed.signature_blake3_mac,
+                manifest_path: manifest_path.clone(),
+                reason: "digest_mismatch",
             });
         }
 
@@ -144,7 +162,7 @@ impl AtomicPublisher {
             let target_path = self.publish_root.join(rel);
             let disk_bytes = read_bounded_bytes(&target_path, "读取待验签产物")?;
             let actual_blake3 = blake3::hash(&disk_bytes).to_hex().to_string();
-            if actual_blake3 != entry.blake3 {
+            if disk_bytes.len() as u64 != entry.size_bytes || actual_blake3 != entry.blake3 {
                 return Err(OpsError::ArtifactHashMismatch {
                     path: rel_str.clone(),
                     expected: entry.blake3.clone(),

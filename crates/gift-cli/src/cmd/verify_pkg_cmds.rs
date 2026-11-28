@@ -366,7 +366,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
 
     let ok = match status.as_str() {
         "unsat" => gfc1_verified,
-        "sat" => alethe_path.is_none() || gfc1_verified,
+        "sat" => false, // Counterexample found: sat MUST NEVER report ok=true (RT-04)
         _ => false,
     };
 
@@ -1901,23 +1901,8 @@ fn default_fix_for_domain(domain: &str) -> &'static str {
     }
 }
 
-fn find_spec_error_codes_path() -> Option<PathBuf> {
-    let direct = PathBuf::from(SPEC_ERROR_CODES_REL_PATH);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    let mut cur = std::env::current_dir().ok()?;
-    for _ in 0..5 {
-        let candidate = cur.join(SPEC_ERROR_CODES_REL_PATH);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        if !cur.pop() {
-            break;
-        }
-    }
-    None
-}
+const EMBEDDED_SPEC_ERROR_CODES_JSON: &str =
+    include_str!("../../../../docs/spec/ref/error_codes.json");
 
 fn build_explain_catalog() -> (BTreeMap<String, ExplainRecord>, BTreeMap<String, String>) {
     let mut entries: BTreeMap<String, ExplainRecord> = BTreeMap::new();
@@ -1937,9 +1922,7 @@ fn build_explain_catalog() -> (BTreeMap<String, ExplainRecord>, BTreeMap<String,
         );
     }
 
-    if let Some(path) = find_spec_error_codes_path()
-        && let Ok(raw) = fs::read_to_string(&path)
-        && let Ok(catalog) = serde_json::from_str::<SpecErrorCodeCatalog>(&raw)
+    if let Ok(catalog) = serde_json::from_str::<SpecErrorCodeCatalog>(EMBEDDED_SPEC_ERROR_CODES_JSON)
     {
         for spec in catalog.codes {
             let canonical = spec.code.to_ascii_uppercase();

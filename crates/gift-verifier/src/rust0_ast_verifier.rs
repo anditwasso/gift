@@ -45,6 +45,12 @@ const FORBIDDEN_COLLECTIONS: &[&str] = &["HashMap", "HashSet", "RandomState"];
 
 /// Low-level unsafe or ABI-bypass attributes forbidden in Rust-0.
 const FORBIDDEN_ATTRS: &[&str] = &[
+    "path",
+    "cfg_attr",
+    "link",
+    "link_name",
+    "global_allocator",
+    "naked",
     "unsafe",
     "no_mangle",
     "export_name",
@@ -55,6 +61,33 @@ const FORBIDDEN_ATTRS: &[&str] = &[
     "macro_export",
     "macro_use",
 ];
+
+/// Target-derived stack policy obeying the Class 1 relational law:
+/// `effective_max_step_stack_bytes <= target.thread_stack_bytes / 4`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TargetStackPolicy {
+    pub target_thread_stack_bytes: usize,
+    pub configured_max_step_stack_bytes: Option<usize>,
+}
+
+impl TargetStackPolicy {
+    /// Derives the effective step stack budget, rejecting any configured value
+    /// exceeding `target_thread_stack_bytes / 4` or zero.
+    pub fn effective_max_stack_bytes(&self) -> Result<usize, &'static str> {
+        let quarter = self.target_thread_stack_bytes / 4;
+        if self.target_thread_stack_bytes == 0 || quarter == 0 {
+            return Err("E-LIMIT-STACK-LAW: target_thread_stack_bytes must be >= 4");
+        }
+        match self.configured_max_step_stack_bytes {
+            Some(0) => Err("E-LIMIT-STACK-LAW: max_step_stack_bytes must be > 0"),
+            Some(cfg) if cfg > quarter => {
+                Err("E-LIMIT-STACK-LAW: max_step_stack_bytes exceeds target.thread_stack_bytes / 4")
+            }
+            Some(cfg) => Ok(cfg),
+            None => Ok(quarter),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rust0Config {
@@ -570,6 +603,17 @@ impl Rust0Visitor {
 }
 
 impl<'ast> Visit<'ast> for Rust0Visitor {
+    fn visit_item_mod(&mut self, i: &'ast syn::ItemMod) {
+        if i.content.is_none() {
+            self.violations.push(AstViolation {
+                code: "E-W2-EXTERNAL-MOD",
+                context: format!("mod {}", i.ident),
+                detail: "out-of-line external module is forbidden in Wall 2 Rust-0".to_owned(),
+            });
+        }
+        syn::visit::visit_item_mod(self, i);
+    }
+
     fn visit_item_fn(&mut self, i: &'ast ItemFn) {
         let prev = std::mem::replace(&mut self.current_fn, i.sig.ident.to_string());
         self.check_sig(&i.sig);

@@ -16,7 +16,8 @@
     ],
     "governance": "docs/GOVERNANCE.md",
     "verify_script": "scripts/verify_all.sh",
-    "sync_command": "giftc docs-sync --verify-ssot ."
+    "sync_command": "giftc docs-sync --verify-ssot .",
+    "information_architecture": "Dual-Core Truth (Rust + Lean4) + Thin 3-View (Spec/ADR/Status) + In-Repo Deterministic Projections (llms.txt, MASTER_STATUS_TABLE, docs/generated/) + Anti-Entropy Mechanical Ratchets (scripts/check_ssot.py)"
   },
   "active_compiler_workspace": {
     "workspace_entry": "Cargo.toml",
@@ -39,7 +40,9 @@
       "#![forbid(unsafe_code)] across all 11 active workspace crates",
       "100% active Rust src @spec(...) traceability",
       "deterministic BTreeMap/BTreeSet serialization",
-      "independent 3-dependency Wall 2 verifier (crates/gift-verifier: syn, sha2, blake3)",
+      "independent 2-dependency Wall 2 verifier (crates/gift-verifier: syn, sha2, SHA-256 ONLY, zero LOC cap)",
+      "target-derived stack bound <= target.thread_stack_bytes / 4 + gift.toml [limits.core_m0]",
+      "GFC1 v2 complete 22 opcodes (0x00 fail-closed), GFTSPAN2 debug/span vs GSP2 PersistedCps<S>",
       "zero non-ASCII paths in entire repository working tree",
       "zero TypeScript, Bun, Node, or Python dependency in active compiler chain"
     ]
@@ -47,7 +50,7 @@
   "retired_legacy_assets": {
     "governing_adr": "docs/adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md",
     "retired_paths": [
-      "crates/gift-kernel-checker/",
+      "crates/gift-author-kernel/",
       "schema/",
       "legacy/sec-ts-control-plane/",
       "examples/第一层作者/",
@@ -63,8 +66,8 @@
     ]
   },
   "single_surface_convergence": {
-    "governing_adr": "docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md",
-    "canonical_surface": "Gift v2.4+ (16 global + 4 contextual + 2 loop keywords = 22 keywords, single `{ ... }` block, `=` vs `<-`/`+=`/`-=`, <=44 LL(1))",
+    "governing_adr": "docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md",
+    "canonical_surface": "Gift 0.1.0 P-1 (16 global + 4 contextual + 2 loop = 22 keywords, TRAP-1..7, single `{ ... }` block, `=` vs `<-`/`+=`/`-=`, 150 conflict-free LL(1) productions)",
     "canonical_grammar": "docs/spec/ref/grammar.ebnf",
     "open_gaps": [
       "GAP-01 (surface unit-quantity literals)",

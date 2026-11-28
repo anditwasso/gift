@@ -6,7 +6,7 @@
 
 ### 已实现并验证（`v0.1.0` 基线）
 
-- **Rust 2024 工作区（`0.1.0`）**：11 个活跃 crate（全量 `#![forbid(unsafe_code)]`），含独立 3 依赖 `gift-verifier`、`no_std` `< 16 KiB` 预算的 `gift-client-wasm` 及 `giftc`（`gift-cli`）。
+- **Rust 2024 工作区（`0.1.0`）**：11 个活跃 crate（全量 `#![forbid(unsafe_code)]`），含独立 2 依赖 `{syn, sha2}` 纯 SHA-256 `gift-verifier`（零 LOC 上限、目标派生栈界 `<= target.thread_stack_bytes / 4`）、`no_std` `< 16 KiB` 预算的 `gift-client-wasm` 及 `giftc`（`gift-cli`）。
 - **形式化证明**：`proofs/lean4/` 下 **68 个 Lean 4.36.0 模块 / 1,923 条机械化定理**，配置 Lake 工程骨架与公理检查入口，保持 `0 sorry`、`0 admit`、`0 custom axiom`（索引见 [proofs/THEOREM_INDEX.md](proofs/THEOREM_INDEX.md)）。
 - **自动化门禁**：8 项零外部依赖 Python 静态门禁（`just gates`，含静态 SSOT 审计 `python3 scripts/check_ssot.py`）与全量本地验证入口（`bash scripts/verify_all.sh` / `just verify`）。
 
@@ -16,7 +16,7 @@
 
 ### 已知开放缺口
 
-- **`ADR-068` `GAP-01..03`**：单一统一表层与 6 阶段单主干编译器相关的已知缺口已显式登记为 `GAP-01..03`，其具体验收标准与进展统一在 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md) 中维护。
+- **`ADR-072`/`ADR-074` 活跃收口项（原 `ADR-068` `GAP-01..03`）**：单一统一表层与 6 阶段单主干编译器相关的已知缺口已显式登记为 `GAP-01..03`，其具体验收标准与进展统一在 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md) 中维护。
 
 ## 仓库标识说明
 

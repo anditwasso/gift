@@ -30,8 +30,8 @@
 
 | 运行分区 | 逻辑域标识 | 内存、栈与资源界限 | 确定性、数值与安全红线 | 跨区接口与故障隔离不变量 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Zone A（纯核运行区）** | `core_m0` | 严格零堆分配（`&State` / `&mut StepScratch` 双缓冲 ABI + Perceus `rc == 1` 原地复用）；静态传递调用图栈深严格 `<= 16 KiB`；显式加权燃料必停机。 | `#![forbid(unsafe_code)]`、零 Panic、零原始浮点（仅精确 `DecLit`/`SciLit` 与定点语义）、零 FFI、禁用非确定性哈希迭代；受独立 Wall 2（`crates/gift-verifier/`）`GFC1 v2` 复验。 | 仅接受静态已校验输入与经净化签发的 `CoreM0Ingress<T>` 见证；严禁反向依赖 Zone B/C 或持有隐式外部环境权威。 |
-| **Zone B（托管编排与增量区）** | `dist_m2` | 允许托管堆分配与受控有界递归；承载持久 CPS 状态机检查点（`GSP2`）、递归 CST/AST/HIR/MIR 图遍与 Salsa 风格增量记忆化查询表。 | 严禁直接触发未声明的 OS、网络、文件系统或子进程系统调用；全部外部输入须以不可变快照注入；增量计算与全量重算及 DST 三端重放必须按位等价。 | 强制四态恢复格 `Outcome4<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`）、5 级幂等格（`L0`–`L4`）与 CALM 单调屏障；经 `DistM2Ingress<T>` 接纳外部已净化数据并调用 Zone A 纯核。 |
+| **Zone A（纯核运行区）** | `core_m0` | 严格零堆分配（`&State` / `&mut StepScratch` 双缓冲 ABI + Perceus `rc == 1` 原地复用）；静态传递调用图栈深严格遵守目标派生关系定律 `<= target.thread_stack_bytes / 4`（由 `gift.toml [limits.core_m0].max_step_stack_bytes` 显式配置，嵌入式 64 KiB 目标档位派生值为 16 KiB，杜绝全局写死常数）；显式加权燃料必停机。 | `#![forbid(unsafe_code)]`、零 Panic、零原始浮点（仅精确 `DecLit`/`SciLit` 与定点语义）、零 FFI、禁用非确定性哈希迭代；受独立 2 依赖 `{syn, sha2}` 纯 SHA-256 Wall 2（`crates/gift-verifier/`）完整 22 操作码 `GFC1 v2`（`0x00` fail-closed）复验。 | 仅接受静态已校验输入与经净化签发的 `CoreM0Ingress<T>` 见证；严禁反向依赖 Zone B/C 或持有隐式外部环境权威。 |
+| **Zone B（托管编排与增量区）** | `dist_m2` | 允许托管堆分配与受控有界递归；承载持久 CPS 状态机检查点（`GSP2`）与双向调试源映射（`GFTSPAN2`，与 `GSP2` 职责严格正交）、递归 CST/AST/HIR/MIR 图遍与 Salsa 风格增量记忆化查询表。 | 严禁直接触发未声明的 OS、网络、文件系统或子进程系统调用；全部外部输入须以不可变快照注入；增量计算与全量重算及 DST 三端重放必须按位等价。 | 强制四态恢复格 `Outcome4<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`）、5 级幂等格（`L0`–`L4`）与 CALM 单调屏障；经 `DistM2Ingress<T>` 接纳外部已净化数据并调用 Zone A 纯核。 |
 | **Zone C（原生宿主与 FFI 防火墙区）** | `app_host` | 承载非形式化原生后端（`RustCrate`、`CFfi`、`ZigFfi`、`InlineAsm`、`CudaKernel`）、OS/CLI I/O、LSP 传输、外部 SMT 求解器与原生代码生成子进程。 | 显式隔离 `TotalF64` 浮点运算与宿主非确定性；外部异常与原始载荷不得直接跨越边界，须经 `crates/gift-security/` 防火墙收容与脱敏。 | 强制实施**四重 FFI 防火墙不变量**：(1) 全部返回值自动包裹 `Untrusted<T>`，须经 `Untrusted::validate` 签发 `Validated<T>` 后方可入核；(2) 跨边界调用由 `catch_unwind` 收容并映射为封闭脱敏 `PanicKind`，彻底阻断 `Secret<T>` 借 Panic 文本侧信道外泄；(3) 异常统一收敛至 `HostFailure`（`Panic`/`Timeout`/`FuelExhausted`/`TaintRejected`/`AdapterError`），并以确定性虚拟时钟 `DeadlineBudget` 与 `FuelBudget` 执行 `within`；(4) 异常触发 `QuarantineLedger` 自动隔离受损句柄，满足 Lean 4 机械化证明的 `core_m0` 零污染性质。 |
 
 ## 5. 边缘边界契约（`EB-1`–`EB-3`）
@@ -46,7 +46,7 @@
 
 ## 6. 双时态账本、运行时与运维控制面不变量
 
-- **双时态与守恒不变量**：`crates/gift-runtime-ledger/` 维护业务时间与记录时间双时态轨迹、`@conservation` 线性守恒与 GDPR 加密销毁墓碑（`GFSHRED1`）不破坏因果哈希链。
+- **双时态与守恒不变量**：`crates/gift-runtime-ledger/` 维护业务时间与记录时间双时态轨迹、`always`/`keep` 线性守恒与 GDPR 加密销毁墓碑（`GFSHRED1`）不破坏因果哈希链。
 - **四路恢复与幂等代数**：强制 `Ok ⊑ Fail ⊑ Cancel ⊑ Halt` 偏序与 `CommittedOk -> Compensated` 原子墓碑，防止重试与补偿撕裂外部副作用。
 - **确定性执行**：核心运行时禁用非确定性哈希迭代，确保同种子 DST 按位重放一致。
 
@@ -57,5 +57,5 @@
 
 ## 8. 工程协作、定量界限与打包卫生
 
-- 仅物理/数学/协议定律作为不可变硬边界，全部可调工程阈值收敛于显式配置，杜绝任意魔法数字上限。
+- 仅 Class 1（物理/数学/协议定律）作为不可变硬边界，全部 Class 2 可调工程阈值收敛于 `gift.toml [limits.*]`，永久禁止任何任意 LOC 行数上限或魔法数字天花板；仓库信息组织遵循「双核真相源 + 极薄三视图 + 仓库内零丢失确定性投影 + 反熵增机械棘轮」，深度融合进现有主文档。
 - 严格遵守 [`docs/GOVERNANCE.md`](../GOVERNANCE.md) 中的单写者集成、托管 CI 预算、纯 ASCII 路径与零构建残留归档纪律。

@@ -3,7 +3,7 @@
 use gift_verifier::gfc1_cert::{
     BindingInputs, CertError, FLAG_STRICT_NO_ASSUMED, GFC1_VERSION_V2, Gfc1Header, Gfc1Meta,
     Gfc1V2Cert, OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE, OPCODE_FARKAS, OPCODE_RUP,
-    hash_binary_artifact_blake3, hash_gift_source_blake3, hash_rust0_artifact_sha256,
+    hash_binary_artifact_sha256, hash_gift_source_sha256, hash_rust0_artifact_sha256,
 };
 use gift_verifier::rust0_ast_verifier::{
     CORE_M0_MAX_STACK_BYTES, Rust0Config, verify_rust0_source,
@@ -66,10 +66,10 @@ fn make_valid_cert(gift_src: &[u8], rs_src: &[u8], bin: &[u8], opcodes: Vec<u8>)
             flags: FLAG_STRICT_NO_ASSUMED,
             total_len: 0,
             section_count: 0,
-            gift_src_blake3: hash_gift_source_blake3(gift_src),
+            gift_src_sha256: hash_gift_source_sha256(gift_src),
             rust0_ast_sha256: hash_rust0_artifact_sha256(rs_src),
             vc_sha256: [0xAB; 32],
-            target_bin_blake3: hash_binary_artifact_blake3(bin),
+            target_bin_sha256: hash_binary_artifact_sha256(bin),
         },
         meta: Gfc1Meta {
             module_name: "ledger_m0".to_owned(),

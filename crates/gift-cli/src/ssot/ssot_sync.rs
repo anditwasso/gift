@@ -893,7 +893,7 @@ fn render_llms_txt(
     let _ = writeln!(out, "## 单向主从权威链");
     let _ = writeln!(
         out,
-        "- [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): 3 原语, 14+3+2 关键词, 44 LL(1), 14 Pratt, 16KiB 零运行时预算"
+        "- [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): P-1 22 词(16全局+4上下文+2循环), 150 LL(1), 目标派生栈界(<=thread_stack/4), 零LOC上限"
     );
     let _ = writeln!(
         out,
@@ -921,7 +921,7 @@ fn render_llms_txt(
     );
     let _ = writeln!(
         out,
-        "- [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md): Rust-0子集宪法, 独立3依赖 gift-verifier, GFC1v2"
+        "- [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md): Rust-0子集宪法, 独立2依赖{{syn,sha2}}纯SHA-256 gift-verifier, GFC1v2(22操作码)"
     );
     let _ = writeln!(
         out,
@@ -943,7 +943,7 @@ fn render_llms_txt(
     );
     let _ = writeln!(
         out,
-        "- `fn`/`def`/`lambda` => `Causal Rule` (`LowerIdent(...) = ...`) | `if` => `when`/`else`"
+        "- `fn` 规则 => `fn f(x: T) -> R {{ ... }}` (禁 `;`/`@`/`/*`/`?.`/`let`/`var`/`pub`/`if`/`while`/`return`) | `if` => `when`/`else`"
     );
     let _ = writeln!(
         out,

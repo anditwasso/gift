@@ -238,12 +238,18 @@ impl SecretBuf {
     /// safe `#![forbid(unsafe_code)]` equivalent of `core::ptr::write_volatile`
     /// to prevent dead-store elimination.
     pub fn zeroize(&mut self) {
+        let orig_len = self.bytes.len();
+        let cap = self.bytes.capacity();
+        if cap > orig_len {
+            self.bytes.resize(cap, 0_u8);
+        }
         for b in &mut self.bytes {
             *b = core::hint::black_box(0_u8);
             let _ = core::hint::black_box(*b);
             compiler_fence(Ordering::SeqCst);
         }
         let _ = core::hint::black_box(self.bytes.as_slice());
+        self.bytes.truncate(orig_len);
         compiler_fence(Ordering::SeqCst);
     }
 }
@@ -273,7 +279,7 @@ impl Drop for SecretBuf {
 
 impl fmt::Debug for SecretBuf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "SecretBuf([REDACTED; {} bytes])", self.bytes.len())
+        f.write_str("SecretBuf([REDACTED])")
     }
 }
 

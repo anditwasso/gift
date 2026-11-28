@@ -689,7 +689,7 @@ def check_12_diataxis_generated_and_single_test_bin(root: Path, cache: Optional[
 
 def check_13_module_hygiene_and_main_budget(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
     rc = _get_cache(root, cache)
-    name = "Module Naming Hygiene, Domain Test Names & Slim CLI main.rs"
+    name = "Module Naming Hygiene & Domain Test Names (Zero LOC Cap)"
     violations: List[str] = []
     for bad in (
         "crates/gift-runtime-ledger/src/causal/pass5_causal_ui.rs",
@@ -708,10 +708,7 @@ def check_13_module_hygiene_and_main_budget(root: Path, cache: Optional[RepoCach
     ]
     if gate_tests:
         violations.append(f"chronological gate*.rs test names remain: {gate_tests[:5]}")
-    main_lines = len(rc.read_text(root / "crates/gift-cli/src/main.rs").splitlines())
-    if main_lines > 400:
-        violations.append(f"crates/gift-cli/src/main.rs too large ({main_lines}L > 400L)")
-    return CheckResult(13, name, not violations, f"main.rs={main_lines}L, 0 gate* names, 0 colliding suffixes ({len(violations)} issues)", violations)
+    return CheckResult(13, name, not violations, f"0 gate* names, 0 colliding suffixes, zero LOC cap ({len(violations)} issues)", violations)
 
 
 def _find_cyclic_sccs(graph: Dict[str, Set[str]]) -> List[List[str]]:
@@ -1104,6 +1101,117 @@ def check_17_build_resource_and_msrv_guard(root: Path, cache: Optional[RepoCache
     return CheckResult(17, name, not violations, summary, violations)
 
 
+
+
+def check_18_boundary_manifest_integrity(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Boundary Manifest Mutual Exclusion & Governing ADR Integrity"
+    violations: List[str] = []
+    bm_path = root / "BOUNDARY_MANIFEST.json"
+    bm = json.loads(rc.read_text(bm_path))
+    active = set(p.rstrip("/") for p in bm.get("active_compiler_workspace", {}).get("active_crates", []))
+    retired = set(p.rstrip("/") for p in bm.get("retired_legacy_assets", {}).get("retired_paths", []))
+    overlap = sorted(active & retired)
+    if overlap:
+        violations.append(f"active_crates and retired_paths overlap: {overlap}")
+    gov_adr = bm.get("single_surface_convergence", {}).get("governing_adr", "")
+    if not gov_adr or not (root / gov_adr).is_file():
+        violations.append(f"governing_adr missing on disk: {gov_adr!r}")
+    if "superseded/" in gov_adr:
+        violations.append(f"governing_adr points to superseded ADR: {gov_adr!r}")
+    return CheckResult(
+        18,
+        name,
+        not violations,
+        f"active={len(active)}, retired={len(retired)}, overlap={len(overlap)} ({len(violations)} issues)",
+        violations,
+    )
+
+
+def check_19_zero_loc_cap_backflow_guard(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Zero Arbitrary LOC-Cap Backflow Guard"
+    violations: List[str] = []
+    banned_patterns = (
+        re.compile(r"\bmain_lines\s*>\s*\d+"),
+        re.compile(r"\bMAX_LOC\s*=\s*\d+"),
+        re.compile(r"\bLOC_LIMIT\s*=\s*\d+"),
+    )
+    scanned = 0
+    for rel, path in rc.files_by_ext.get(".py", ()):
+        if not rel.startswith("scripts/") or rel == "scripts/check_ssot.py":
+            continue
+        scanned += 1
+        text = rc.read_text(path)
+        for pat in banned_patterns:
+            if pat.search(text):
+                violations.append(f"{rel}: forbidden LOC-cap check matches {pat.pattern}")
+    return CheckResult(
+        19,
+        name,
+        not violations,
+        f"scanned {scanned} scripts, 0 LOC-cap backflows ({len(violations)} issues)",
+        violations,
+    )
+
+
+def check_20_monorepo_zero_loss_ratchet(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Single-Monorepo Zero-Loss Ratchet (Lean4 + In-Repo SVGs)"
+    violations: List[str] = []
+    lean_leaves = [
+        rel for rel, _ in rc.files_by_ext.get(".lean", ())
+        if rel.startswith("proofs/lean4/Gift/") and rel.count("/") == 4
+    ]
+    svgs = [
+        rel for rel, _ in rc.files_by_ext.get(".svg", ())
+        if rel.startswith("docs/generated/views/")
+    ]
+    if len(lean_leaves) < 68:
+        violations.append(f"Lean4 leaf modules regressed: {len(lean_leaves)} < 68")
+    if len(svgs) < 24:
+        violations.append(f"In-repo generated SVGs regressed: {len(svgs)} < 24")
+    return CheckResult(
+        20,
+        name,
+        not violations,
+        f"lean_leaves={len(lean_leaves)} (>=68), in_repo_svgs={len(svgs)} (>=24) ({len(violations)} issues)",
+        violations,
+    )
+
+
+
+
+def check_21_wall2_syn_sha2_closure(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Wall 2 TCB Strict {syn, sha2} Pure SHA-256 Closure"
+    violations: List[str] = []
+    toml_text = rc.read_text(root / "crates/gift-verifier/Cargo.toml")
+    in_deps = False
+    deps: Set[str] = set()
+    for line in toml_text.splitlines():
+        s = line.strip()
+        if s.startswith("["):
+            in_deps = (s == "[dependencies]")
+            continue
+        if in_deps and s and not s.startswith("#") and "=" in s:
+            deps.add(s.split("=", 1)[0].strip())
+    if deps != {"syn", "sha2"}:
+        violations.append(f"crates/gift-verifier [dependencies] must be strictly {{syn, sha2}}, found {sorted(deps)}")
+    for rel, path in rc.files_by_ext.get(".rs", ()):
+        if rel.startswith("crates/gift-verifier/src/"):
+            txt = rc.read_text(path)
+            if "blake3" in txt.lower():
+                violations.append(f"{rel}: forbidden blake3 reference inside Wall 2 TCB")
+    return CheckResult(
+        21,
+        name,
+        not violations,
+        f"wall2_deps={sorted(deps)} ({len(violations)} issues)",
+        violations,
+    )
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     cache = RepoCache(root)
@@ -1125,6 +1233,10 @@ def main() -> int:
         check_15_world_standard_public_hygiene_gate,
         check_16_naming_hygiene_ratchet,
         check_17_build_resource_and_msrv_guard,
+        check_18_boundary_manifest_integrity,
+        check_19_zero_loc_cap_backflow_guard,
+        check_20_monorepo_zero_loss_ratchet,
+        check_21_wall2_syn_sha2_closure,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]

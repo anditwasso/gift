@@ -885,7 +885,6 @@ dependencies = [
 name = "gift-verifier"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "sha2",
  "syn 3.0.10",
 ]

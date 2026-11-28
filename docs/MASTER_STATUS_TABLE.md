@@ -37,16 +37,16 @@
 | `SPEC-CONST-00` | `docs/spec/00_CONSTITUTION_AND_NUMBERS.md` | `Meta/Foundations` / `Constitutional-SSOT` | `6e70568c6349` | 5 模块 / **132** 定理 | `b1f399c1b864` | 1 | `4efb0c12838c` | `IN_SYNC` |
 | `SPEC-HB-01` | `docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md` | `Formal-Methods/Decidability` / `Honest-Boundary-Constitution` | `564098abad22` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 1 | `41cc38d9bd81` | `IN_SYNC` |
 | `SPEC-INDEX-00` | `docs/spec/README.md` | `Meta/Information-Org` / `Canonical-Spec-Index` | `73efc240a664` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 1 | `f4da9dd5ce96` | `IN_SYNC` |
-| `SPEC-INFO-01` | `docs/spec/INFORMATION_REPRESENTATION_STANDARD.md` | `Meta/Information-Org` / `Zero-Drift-Projection` | `04e4e9521f58` | 1 模块 / **20** 定理 | `dcb97be96d6e` | 1 | `3aea0b81d6a8` | `IN_SYNC` |
-| `SPEC-INFO-02` | `docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md` | `Information-Architecture` / `6Dim-Zero-Drift` | `ba4fb6d27aa7` | 1 模块 / **34** 定理 | `5d1938d0b6c7` | 1 | `3aea0b81d6a8` | `IN_SYNC` |
+| `SPEC-INFO-01` | `docs/spec/INFORMATION_REPRESENTATION_STANDARD.md` | `Meta/Information-Org` / `Zero-Drift-Projection` | `04e4e9521f58` | 1 模块 / **20** 定理 | `dcb97be96d6e` | 1 | `03716598a370` | `IN_SYNC` |
+| `SPEC-INFO-02` | `docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md` | `Information-Architecture` / `6Dim-Zero-Drift` | `ba4fb6d27aa7` | 1 模块 / **34** 定理 | `5d1938d0b6c7` | 1 | `03716598a370` | `IN_SYNC` |
 | `SPEC-LIFT-01` | `docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md` | `Compiler/Interop-Lifting` / `Differential-Lifter-Boundary` | `96c3f17403c1` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 1 | `939a91233e57` | `IN_SYNC` |
 | `SPEC-M1` | `docs/spec/M1_LEXER_PHYSICAL.md` | `PL/Lexing-Security` / `Physical-Determinism` | `e761a55e0c7b` | 3 模块 / **127** 定理 | `83911a841d0b` | 12 | `d433c7d301e7` | `IN_SYNC` |
 | `SPEC-M2` | `docs/spec/M2_SYNTAX_CST_FMT.md` | `PL/Grammar-CST` / `Orthogonal-Syntax` | `5a3e28726a02` | 10 模块 / **297** 定理 | `17ae9f51a198` | 17 | `b5abab70209e` | `IN_SYNC` |
 | `SPEC-M3` | `docs/spec/M3_SCOPE_MODULE_EDITION.md` | `Compiler/Modularity` / `Referential-Locality` | `1b86368c8d54` | 7 模块 / **125** 定理 | `df37777c8a9a` | 15 | `9021056deab1` | `IN_SYNC` |
-| `SPEC-M4` | `docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` | `Verification/TypeTheory-Numerics-Security` / `Soundness-Honesty` | `ba9d6c8575a7` | 49 模块 / **1388** 定理 | `1c6e69cd3f4c` | 110 | `506ea7720935` | `IN_SYNC` |
-| `SPEC-M5` | `docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md` | `Toolchain/Systems-UX` / `Zero-Drift-Projection` | `11921072e8c0` | 9 模块 / **207** 定理 | `8430f120ad23` | 75 | `963f2735acd2` | `IN_SYNC` |
-| `SPEC-M6` | `docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md` | `Client-Boundary/Incremental-DBSP` / `Wasm-StaleView-Projection` | `6de571371093` | 1 模块 / **36** 定理 | `71eabdbb5365` | 14 | `8cab3c61554d` | `IN_SYNC` |
-| `SPEC-M7` | `docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md` | `Compilation/Formal-TCB` / `Rust0-Wall2-Constitution` | `105c8db0a973` | 4 模块 / **106** 定理 | `cbfc40885059` | 1 | `868ddc67a932` | `IN_SYNC` |
+| `SPEC-M4` | `docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` | `Verification/TypeTheory-Numerics-Security` / `Soundness-Honesty` | `ba9d6c8575a7` | 49 模块 / **1388** 定理 | `1c6e69cd3f4c` | 110 | `2eaa5c9489b7` | `IN_SYNC` |
+| `SPEC-M5` | `docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md` | `Toolchain/Systems-UX` / `Zero-Drift-Projection` | `11921072e8c0` | 9 模块 / **207** 定理 | `8430f120ad23` | 75 | `606a2e730949` | `IN_SYNC` |
+| `SPEC-M6` | `docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md` | `Client-Boundary/Incremental-DBSP` / `Wasm-StaleView-Projection` | `6de571371093` | 1 模块 / **36** 定理 | `71eabdbb5365` | 14 | `b2c7e421cd78` | `IN_SYNC` |
+| `SPEC-M7` | `docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md` | `Compilation/Formal-TCB` / `Rust0-Wall2-Constitution` | `9d682318d995` | 4 模块 / **106** 定理 | `cbfc40885059` | 1 | `27ad1a5c6b85` | `IN_SYNC` |
 | `SPEC-M8` | `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` | `Formal-Methods/Info-Theory` / `4Hop-4Axiom-Completeness` | `2f47630b94d4` | 5 模块 / **109** 定理 | `54128c9437bd` | 1 | `2f76ca7571e7` | `IN_SYNC` |
 | `SPEC-OVERVIEW-EN` | `docs/spec/OVERVIEW_EN.md` | `Meta/Information-Org` / `Canonical-Overview-EN` | `063754cb5f4f` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 1 | `f4da9dd5ce96` | `IN_SYNC` |
 | `SPEC-PQC-01` | `docs/spec/PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT.md` | `Security/Supply-Chain-Crypto` / `SLSA-PQC-Agility` | `2af691868c5b` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 1 | `ebe25f5d0bfc` | `IN_SYNC` |
@@ -61,7 +61,7 @@
 | 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **17** | 含 `ADR-056..070` 帕累托裁决与 `Rejected` 反例 |
 | 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **78** | 合并 `Gift01`..`Gift57` + 44 产生式机检 |
 | 层 2 实测 `theorem`/`lemma` 总数 | **1932** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |
-| 宿主机 Lean 4.36.0 工具链实测状态 | **在位可用** | `已探测到 `lean` 可执行文件，可执行实机 typecheck` |
+| 宿主机 Lean 4.36.0 工具链实测状态 | **宿主机未安装 `lean` 二进制（诚实上报）** | `静态零 sorry/axiom/unsafe 审计通过；活体 Lean check 于缺工具链宿主诚实跳过` |
 | 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **11** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |
 | 层 3 集成门禁测试套件 (`gate*.rs` / `integration/*_e2e.rs`) | **16** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
 | ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **24** | 由 `giftc docs-sync --out` 生成的全套工程视图 |
