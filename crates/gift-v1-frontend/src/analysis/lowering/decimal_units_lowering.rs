@@ -906,7 +906,7 @@ pub fn align_scales_i128(
 }
 
 /// Enforces unit equality for additive, subtractive, remainder, and comparison operations,
-/// emitting `"E-NUM-UNIT-MISMATCH"` on incompatible units.
+/// emitting `ERR_NUM_UNIT_MISMATCH` on incompatible units.
 pub fn check_same_unit(lhs_unit: &str, rhs_unit: &str) -> Result<(), String> {
     if lhs_unit == rhs_unit {
         Ok(())

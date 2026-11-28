@@ -1,15 +1,33 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
+use gift_v1_frontend::diagnostic_catalog_ssot::{
+    ERR_E_IO_READ,
+    ERR_E_IR_LEGACY_REQUIRES_FLAG,
+};
+
+const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
+const ERR_PREFIX_INV: &str = "E-INV-";
+const ERR_PREFIX_LEX: &str = "E-LEX-";
+const ERR_PREFIX_LIMIT: &str = "E-LIMIT-";
+const ERR_E_LIMIT_CLASS1_VIOLATION: &str = "E-LIMIT-CLASS1-VIOLATION";
+const ERR_PREFIX_MIG: &str = "E-MIG-";
+const ERR_E_MIG_LEGACY_SURFACE_REMOVED: &str = "E-MIG-LEGACY-SURFACE-REMOVED";
+const ERR_E_P1_CHECK: &str = "E-P1-CHECK";
+const ERR_PREFIX_SYN: &str = "E-SYN-";
+const ERR_PREFIX_TOT: &str = "E-TOT-";
+const ERR_PREFIX_TYP: &str = "E-TYP-";
+const ERR_PREFIX_VER: &str = "E-VER-";
+
 fn compact_patch_for_code(code: &str) -> String {
-    if code.starts_with("E-MIG-") {
+    if code.starts_with(ERR_PREFIX_MIG) {
         "migrate to P-1 22-keyword surface via `giftc migrate <file.gift>`".to_string()
-    } else if code.starts_with("E-SYN-") || code.starts_with("E-LEX-") {
+    } else if code.starts_with(ERR_PREFIX_SYN) || code.starts_with(ERR_PREFIX_LEX) {
         format!("fix syntax near span and run `giftc explain {code}`")
-    } else if code.starts_with("E-TYP-") {
+    } else if code.starts_with(ERR_PREFIX_TYP) {
         format!("align declared types and run `giftc explain {code}`")
-    } else if code.starts_with("E-LIMIT-") {
+    } else if code.starts_with(ERR_PREFIX_LIMIT) {
         format!("fix `[limits.*]` Class 1 law in `gift.toml` and run `giftc explain {code}`")
-    } else if code.starts_with("E-VER-") || code.starts_with("E-INV-") || code.starts_with("E-TOT-")
+    } else if code.starts_with(ERR_PREFIX_VER) || code.starts_with(ERR_PREFIX_INV) || code.starts_with(ERR_PREFIX_TOT)
     {
         format!("strengthen guard/invariant and run `giftc explain {code}`")
     } else {
@@ -48,7 +66,7 @@ fn validate_workspace_manifest_file(
 ) -> Result<gift_v1_frontend::workspace_manifest::GiftManifest, Vec<String>> {
     let raw = std::fs::read_to_string(manifest_path).map_err(|e| {
         vec![format!(
-            "[E-IO-READ] failed to read `{}`: {e}",
+            "[{ERR_E_IO_READ}] failed to read `{}`: {e}",
             manifest_path.display()
         )]
     })?;
@@ -103,10 +121,10 @@ fn parse_formatted_diag_line(
         if let Some((c, r)) = after_open.split_once("] ") {
             (c.to_string(), r)
         } else {
-            ("E-P1-CHECK".to_string(), line_text)
+            (ERR_E_P1_CHECK.to_string(), line_text)
         }
     } else {
-        ("E-P1-CHECK".to_string(), line_text)
+        (ERR_E_P1_CHECK.to_string(), line_text)
     };
 
     let mut line_num: usize = 0;
@@ -140,7 +158,7 @@ fn collect_real_llm_compact_diagnostics(
     let src = std::fs::read_to_string(file_path).map_err(|e| {
         (
             GiftExitCode::UsageOrIo,
-            format!("E-IO-READ: failed to read `{}`: {e}", file_path.display()),
+            format!("{ERR_E_IO_READ}: failed to read `{}`: {e}", file_path.display()),
         )
     })?;
     let file_label = file_path.display().to_string();
@@ -149,12 +167,12 @@ fn collect_real_llm_compact_diagnostics(
     if surface == gift_cli::Surface::Legacy {
         let (line, col) = find_first_legacy_location(&src);
         return Ok(vec![gift_cli::llm_compact_diag::CompactDiagnostic {
-            code: "E-MIG-LEGACY-SURFACE-REMOVED".to_string(),
+            code: ERR_E_MIG_LEGACY_SURFACE_REMOVED.to_string(),
             file: file_label,
             line,
             col,
             witness: "retired legacy keyword/operator detected (ADR-068)".to_string(),
-            patch: compact_patch_for_code("E-MIG-LEGACY-SURFACE-REMOVED"),
+            patch: compact_patch_for_code(ERR_E_MIG_LEGACY_SURFACE_REMOVED),
         }]);
     }
 
@@ -273,7 +291,7 @@ fn handle_check(args: &[String]) -> ExitCode {
         } else if json {
             let diags: Vec<CliDiagnosticEntry> = manifest_errs
                 .iter()
-                .map(|e| CliDiagnosticEntry::new("E-LIMIT-CLASS1-VIOLATION", "error", e.clone()))
+                .map(|e| CliDiagnosticEntry::new(ERR_E_LIMIT_CLASS1_VIOLATION, "error", e.clone()))
                 .collect();
             let payload = serde_json::json!({
                 "ok": false,
@@ -1024,8 +1042,7 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
 pub fn guard_legacy_ir_mode(src: &str, allow_legacy_ir: bool) -> Result<(), String> {
     if gift_cli::detect_surface(src) == gift_cli::Surface::Legacy && !allow_legacy_ir {
         return Err(
-            "E-IR-LEGACY-REQUIRES-FLAG: legacy IR compatibility mode requires explicit `--allow-legacy-ir` flag; migrate to canonical P-1 syntax via `giftc migrate`"
-                .to_string(),
+            format!("{ERR_E_IR_LEGACY_REQUIRES_FLAG}: legacy IR compatibility mode requires explicit `--allow-legacy-ir` flag; migrate to canonical P-1 syntax via `giftc migrate`"),
         );
     }
     Ok(())
@@ -1050,7 +1067,7 @@ pub fn cmd_p1_pipeline_check(source: &str) -> Result<String, String> {
     });
     GiftCliJsonEnvelope::ok_json("check", payload)
         .to_canonical_json()
-        .map_err(|e| format!("E-CLI-JSON: {e}"))
+        .map_err(|e| format!("{ERR_E_CLI_JSON}: {e}"))
 }
 
 #[cfg(test)]
@@ -1103,7 +1120,7 @@ fn settle(o: Order) -> Int {
         let guard_err = guard_legacy_ir_mode(legacy_src, false)
             .expect_err("legacy IR without opt-in flag must fail closed");
         assert!(
-            guard_err.starts_with("E-IR-LEGACY-REQUIRES-FLAG:"),
+            guard_err.starts_with(&format!("{ERR_E_IR_LEGACY_REQUIRES_FLAG}:")),
             "unexpected guard error: {guard_err}"
         );
         assert!(guard_legacy_ir_mode(legacy_src, true).is_ok());
@@ -1111,7 +1128,7 @@ fn settle(o: Order) -> Int {
         let pipeline_err = cmd_p1_pipeline_check(legacy_src)
             .expect_err("p1 pipeline must reject legacy IR without flag");
         assert!(
-            pipeline_err.starts_with("E-IR-LEGACY-REQUIRES-FLAG:"),
+            pipeline_err.starts_with(&format!("{ERR_E_IR_LEGACY_REQUIRES_FLAG}:")),
             "unexpected pipeline error: {pipeline_err}"
         );
 
@@ -1157,8 +1174,8 @@ ring_cap = 30
         let errs = validate_nearest_workspace_manifest(&gift_file)
             .expect_err("invalid ring_cap must violate Class 1 laws");
         assert!(
-            errs.iter().any(|e| e.contains("E-LIMIT-CLASS1-VIOLATION")),
-            "expected E-LIMIT-CLASS1-VIOLATION, got: {errs:?}"
+            errs.iter().any(|e| e.contains(ERR_E_LIMIT_CLASS1_VIOLATION)),
+            "expected {ERR_E_LIMIT_CLASS1_VIOLATION}, got: {errs:?}"
         );
         let gp = gift_file.to_string_lossy().to_string();
         assert_eq!(handle_check(std::slice::from_ref(&gp)), ExitCode::FAILURE);

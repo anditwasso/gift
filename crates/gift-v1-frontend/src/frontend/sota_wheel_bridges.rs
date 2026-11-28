@@ -602,6 +602,14 @@ impl CanonicalIncrementalQueryEngine for OfflineIncrementalQueryEngine {
 
 #[cfg(feature = "sota-wheels")]
 pub mod sota_wheels {
+    use crate::diagnostic_catalog_ssot::{
+        ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
+        ERR_E_SYN_NO_AT_ATTR,
+    };
+    const ERR_E_LEX_INVALID_ESCAPE: &str = "E-LEX-INVALID-ESCAPE";
+    const ERR_E_LEX_UNEXPECTED_CHAR: &str = "E-LEX-UNEXPECTED-CHAR";
+    const ERR_E_LEX_UNTERMINATED_COMMENT: &str = "E-LEX-UNTERMINATED-COMMENT";
+    const ERR_E_LEX_UNTERMINATED_STRING: &str = "E-LEX-UNTERMINATED-STRING";
     //! Production SOTA wheel adapters compiled when `feature = "sota-wheels"` is enabled:
     //! - [`LogosDfaLexerBackend`] (`logos` DFA lexical scanner)
     //! - [`MietteDiagnosticRenderer`] (`miette` snippet diagnostic renderer)
@@ -823,7 +831,7 @@ pub mod sota_wheels {
                         lexer.bump(i);
                         if depth > 0 {
                             diagnostics.push(LexDiagnostic {
-                                code: "E-LEX-UNTERMINATED-COMMENT",
+                                code: ERR_E_LEX_UNTERMINATED_COMMENT,
                                 message: "unterminated block comment `/* ... */`".to_string(),
                                 span: index.span(range.start, range.end + i),
                             });
@@ -857,7 +865,7 @@ pub mod sota_wheels {
                                         b'\\' => value.push('\\'),
                                         other => {
                                             diagnostics.push(LexDiagnostic {
-                                                code: "E-LEX-INVALID-ESCAPE",
+                                                code: ERR_E_LEX_INVALID_ESCAPE,
                                                 message: format!(
                                                     "invalid string escape sequence `\\{}`",
                                                     other as char
@@ -871,7 +879,7 @@ pub mod sota_wheels {
                                 b'\n' => {
                                     hit_newline = true;
                                     diagnostics.push(LexDiagnostic {
-                                        code: "E-LEX-UNTERMINATED-STRING",
+                                        code: ERR_E_LEX_UNTERMINATED_STRING,
                                         message: "unterminated string literal".to_string(),
                                         span: index.span(range.start, range.end + i),
                                     });
@@ -889,7 +897,7 @@ pub mod sota_wheels {
                             });
                         } else if !hit_newline {
                             diagnostics.push(LexDiagnostic {
-                                code: "E-LEX-UNTERMINATED-STRING",
+                                code: ERR_E_LEX_UNTERMINATED_STRING,
                                 message: "unterminated string literal at end of file".to_string(),
                                 span: index.span(range.start, range.end + i),
                             });
@@ -915,7 +923,7 @@ pub mod sota_wheels {
                     }
                     Ok(LogosRawToken::ForbiddenOptChain) => {
                         diagnostics.push(LexDiagnostic {
-                            code: "E-SYN-FORBIDDEN-OPT-CHAIN",
+                            code: ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
                             message:
                                 "Gift v2.4+ forbids optional chaining `?.`; use explicit `match` or `check`"
                                     .to_string(),
@@ -924,28 +932,28 @@ pub mod sota_wheels {
                     }
                     Ok(LogosRawToken::ForbiddenAtAttr) => {
                         diagnostics.push(LexDiagnostic {
-                            code: "E-SYN-NO-AT-ATTR",
+                            code: ERR_E_SYN_NO_AT_ATTR,
                             message: "Gift v2.4+ forbids `@` attribute prefix syntax".to_string(),
                             span: index.span(range.start, range.end),
                         });
                     }
                     Ok(LogosRawToken::LoneAmp) => {
                         diagnostics.push(LexDiagnostic {
-                            code: "E-LEX-UNEXPECTED-CHAR",
+                            code: ERR_E_LEX_UNEXPECTED_CHAR,
                             message: "standalone `&` is not supported; use `&&` for logical AND".to_string(),
                             span: index.span(range.start, range.end),
                         });
                     }
                     Ok(LogosRawToken::LonePipe) => {
                         diagnostics.push(LexDiagnostic {
-                            code: "E-LEX-UNEXPECTED-CHAR",
+                            code: ERR_E_LEX_UNEXPECTED_CHAR,
                             message: "standalone `|` is not supported; use `||` for logical OR".to_string(),
                             span: index.span(range.start, range.end),
                         });
                     }
                     Ok(LogosRawToken::LoneQuestion) => {
                         diagnostics.push(LexDiagnostic {
-                            code: "E-LEX-UNEXPECTED-CHAR",
+                            code: ERR_E_LEX_UNEXPECTED_CHAR,
                             message: "unrecognized character `?`".to_string(),
                             span: index.span(range.start, range.end),
                         });
@@ -1023,7 +1031,7 @@ pub mod sota_wheels {
                     Err(()) => {
                         let byte = source.as_bytes().get(range.start).copied().unwrap_or(0);
                         diagnostics.push(LexDiagnostic {
-                            code: "E-LEX-UNEXPECTED-CHAR",
+                            code: ERR_E_LEX_UNEXPECTED_CHAR,
                             message: format!("illegal character `{}` (0x{:02X})", byte as char, byte),
                             span: index.span(range.start, range.end),
                         });
@@ -1236,6 +1244,12 @@ pub use sota_wheels::{
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagnostic_catalog_ssot::{
+        ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
+        ERR_E_SYN_NO_AT_ATTR,
+    };
+    const ERR_E_LEX_UNTERMINATED_COMMENT: &str = "E-LEX-UNTERMINATED-COMMENT";
+    const ERR_E_SYN_TEST: &str = "E-SYN-TEST";
     use crate::unified_lexer::{
         P1_CONTEXTUAL_KEYWORDS, P1_GLOBAL_KEYWORDS, P1_LOOP_DOMAIN_KEYWORDS,
     };
@@ -1303,8 +1317,8 @@ fn transfer(a: Int, amt: Int) -> Int {
         // 5. Forbidden `@` attribute and `?.` optional chaining emit canonical codes.
         let bad = backend.lex_source(P1_ADVERSARIAL_SNIPPET);
         let codes: Vec<&str> = bad.diagnostics.iter().map(|d| d.code).collect();
-        assert!(codes.contains(&"E-SYN-NO-AT-ATTR"));
-        assert!(codes.contains(&"E-SYN-FORBIDDEN-OPT-CHAIN"));
+        assert!(codes.contains(&ERR_E_SYN_NO_AT_ATTR));
+        assert!(codes.contains(&ERR_E_SYN_FORBIDDEN_OPT_CHAIN));
 
         // 6. Nested block comments and unterminated block comments.
         let nested_ok = backend.lex_source("/* outer /* inner */ still comment */ bind x = 1");
@@ -1315,7 +1329,7 @@ fn transfer(a: Int, amt: Int) -> Int {
         assert_eq!(unclosed_comment.diagnostics.len(), 1);
         assert_eq!(
             unclosed_comment.diagnostics[0].code,
-            "E-LEX-UNTERMINATED-COMMENT"
+            ERR_E_LEX_UNTERMINATED_COMMENT
         );
     }
 
@@ -1336,7 +1350,7 @@ fn transfer(a: Int, amt: Int) -> Int {
 
         let rendered = renderer.render_diagnostic(&diag);
         assert!(
-            rendered.contains("E-SYN-NO-AT-ATTR"),
+            rendered.contains(ERR_E_SYN_NO_AT_ATTR),
             "rendered output missing diagnostic code: {rendered}"
         );
         assert!(
@@ -1354,7 +1368,7 @@ fn transfer(a: Int, amt: Int) -> Int {
         // Batch rendering.
         assert!(renderer.render_batch(&[]).is_empty());
         let batch = renderer.render_batch(&[diag.clone(), diag]);
-        assert!(batch.contains("E-SYN-NO-AT-ATTR"));
+        assert!(batch.contains(ERR_E_SYN_NO_AT_ATTR));
     }
 
     /// Shared incremental query engine contract verified identically against both
@@ -1481,7 +1495,7 @@ fn add(a: Int, b: Int, c: Int) -> Int {
 
         // Rendering a diagnostic with a mid-UTF-8 byte offset must never panic.
         let diag = CanonicalDiagnostic {
-            code: "E-SYN-TEST".to_string(),
+            code: ERR_E_SYN_TEST.to_string(),
             severity: DiagnosticSeverity::Warning,
             message: "multibyte boundary check".to_string(),
             source_name: "utf8.gift".to_string(),
@@ -1490,7 +1504,7 @@ fn add(a: Int, b: Int, c: Int) -> Int {
             help: None,
         };
         let rendered = OfflineDeterministicDiagnosticRenderer::new().render_diagnostic(&diag);
-        assert!(rendered.contains("warning[E-SYN-TEST]"));
+        assert!(rendered.contains(&format!("warning[{ERR_E_SYN_TEST}]")));
         assert!(rendered.contains("utf8.gift:1:"));
     }
 

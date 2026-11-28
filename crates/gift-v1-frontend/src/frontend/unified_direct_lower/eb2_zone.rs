@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+use crate::diagnostic_catalog_ssot::{ERR_E_EFF_CORE_M0_IMPURE, ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A};
+
 // ============================================================================
 // EB-2 Three-Zone Execution Routing (ADR-072 / ADR-073)
 // ============================================================================
@@ -66,9 +68,9 @@ impl Eb2ExecutionZone {
         if self.can_depend_on(target) {
             None
         } else if matches!(target, Self::ZoneCAppHost) {
-            Some("E-SEC-ZONE-C-FFI-IN-ZONE-A")
+            Some(ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A)
         } else {
-            Some("E-EFF-CORE-M0-IMPURE")
+            Some(ERR_E_EFF_CORE_M0_IMPURE)
         }
     }
 }

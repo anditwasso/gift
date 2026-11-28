@@ -17,6 +17,12 @@
 
 #![forbid(unsafe_code)]
 
+const ERR_E_MIR_DIV_ZERO: &str = "E-MIR-DIV-ZERO";
+const ERR_E_MIR_ENTRY: &str = "E-MIR-ENTRY";
+const ERR_E_MIR_INTERNAL: &str = "E-MIR-INTERNAL";
+const ERR_E_MIR_OVERFLOW: &str = "E-MIR-OVERFLOW";
+const ERR_E_MIR_TYPE: &str = "E-MIR-TYPE";
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
@@ -145,7 +151,7 @@ pub struct OptStats {
 pub fn optimize_mir(func: &mut MirFunction) -> Result<OptStats, String> {
     if !func.blocks.contains_key(&func.entry) {
         return Err(format!(
-            "E-MIR-ENTRY: function `{}` is missing entry block {}",
+            "{ERR_E_MIR_ENTRY}: function `{}` is missing entry block {}",
             func.name, func.entry
         ));
     }
@@ -216,7 +222,7 @@ fn fold_branches(func: &mut MirFunction, stats: &mut OptStats) -> Result<bool, S
                 }
                 Operand::ConstInt(val) => {
                     return Err(format!(
-                        "E-MIR-TYPE: branch condition in `{func_name}` ({bb_id}) must be bool, found integer {val}"
+                        "{ERR_E_MIR_TYPE}: branch condition in `{func_name}` ({bb_id}) must be bool, found integer {val}"
                     ));
                 }
                 Operand::Local(_) => {
@@ -441,7 +447,7 @@ fn fold_constants(func: &mut MirFunction, stats: &mut OptStats) -> Result<bool, 
             // Catch division by literal zero even if the dividend is a non-constant local.
             if op == BinOp::Div && rhs == Operand::ConstInt(0) {
                 return Err(format!(
-                    "E-MIR-DIV-ZERO: compile-time division by zero in `{func_name}` ({bb_id}) assigning {}",
+                    "{ERR_E_MIR_DIV_ZERO}: compile-time division by zero in `{func_name}` ({bb_id}) assigning {}",
                     stmt.dst
                 ));
             }
@@ -478,34 +484,34 @@ fn eval_const_binary(
                 let result = match op {
                     BinOp::Add => a_i64.checked_add(b_i64).ok_or_else(|| {
                         format!(
-                            "E-MIR-OVERFLOW: compile-time i64 addition overflow ({a_i64} + {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                            "{ERR_E_MIR_OVERFLOW}: compile-time i64 addition overflow ({a_i64} + {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
                         )
                     })?,
                     BinOp::Sub => a_i64.checked_sub(b_i64).ok_or_else(|| {
                         format!(
-                            "E-MIR-OVERFLOW: compile-time i64 subtraction overflow ({a_i64} - {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                            "{ERR_E_MIR_OVERFLOW}: compile-time i64 subtraction overflow ({a_i64} - {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
                         )
                     })?,
                     BinOp::Mul => a_i64.checked_mul(b_i64).ok_or_else(|| {
                         format!(
-                            "E-MIR-OVERFLOW: compile-time i64 multiplication overflow ({a_i64} * {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                            "{ERR_E_MIR_OVERFLOW}: compile-time i64 multiplication overflow ({a_i64} * {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
                         )
                     })?,
                     BinOp::Div => {
                         if b_i64 == 0 {
                             return Err(format!(
-                                "E-MIR-DIV-ZERO: compile-time division by zero ({a_i64} / 0) in `{func_name}` ({bb_id}) assigning {dst}"
+                                "{ERR_E_MIR_DIV_ZERO}: compile-time division by zero ({a_i64} / 0) in `{func_name}` ({bb_id}) assigning {dst}"
                             ));
                         }
                         a_i64.checked_div(b_i64).ok_or_else(|| {
                             format!(
-                                "E-MIR-OVERFLOW: compile-time i64 division overflow ({a_i64} / {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                                "{ERR_E_MIR_OVERFLOW}: compile-time i64 division overflow ({a_i64} / {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
                             )
                         })?
                     }
                     BinOp::Eq | BinOp::Lt | BinOp::Gt => {
                         return Err(format!(
-                            "E-MIR-INTERNAL: unexpected comparison operator `{op}` in arithmetic folder for `{func_name}` ({bb_id}) assigning {dst}"
+                            "{ERR_E_MIR_INTERNAL}: unexpected comparison operator `{op}` in arithmetic folder for `{func_name}` ({bb_id}) assigning {dst}"
                         ));
                     }
                 };
@@ -520,13 +526,13 @@ fn eval_const_binary(
         (Operand::ConstBool(a), Operand::ConstBool(b)) => match op {
             BinOp::Eq => Ok(Some(Operand::ConstBool(a == b))),
             _ => Err(format!(
-                "E-MIR-TYPE: operator `{op}` is invalid for bool operands in `{func_name}` ({bb_id}) assigning {dst}"
+                "{ERR_E_MIR_TYPE}: operator `{op}` is invalid for bool operands in `{func_name}` ({bb_id}) assigning {dst}"
             )),
         },
 
         (Operand::ConstInt(_), Operand::ConstBool(_))
         | (Operand::ConstBool(_), Operand::ConstInt(_)) => Err(format!(
-            "E-MIR-TYPE: mismatched operand types for `{op}` in `{func_name}` ({bb_id}) assigning {dst}"
+            "{ERR_E_MIR_TYPE}: mismatched operand types for `{op}` in `{func_name}` ({bb_id}) assigning {dst}"
         )),
     }
 }
@@ -540,7 +546,7 @@ fn to_checked_i64(
 ) -> Result<i64, String> {
     i64::try_from(val).map_err(|_| {
         format!(
-            "E-MIR-OVERFLOW: compile-time i64 range overflow for operand {val} in `{op}` inside `{func_name}` ({bb_id}) assigning {dst} (valid range {}..={})",
+            "{ERR_E_MIR_OVERFLOW}: compile-time i64 range overflow for operand {val} in `{op}` inside `{func_name}` ({bb_id}) assigning {dst} (valid range {}..={})",
             i64::MIN,
             i64::MAX
         )
@@ -839,8 +845,8 @@ mod tests {
             let mut func = make_func(name, BlockId(0), vec![bb0]);
             let err = optimize_mir(&mut func).expect_err("overflow must be a hard error");
             assert!(
-                err.contains("E-MIR-OVERFLOW"),
-                "case `{name}` expected E-MIR-OVERFLOW, got: {err}"
+                err.contains(ERR_E_MIR_OVERFLOW),
+                "case `{name}` expected {ERR_E_MIR_OVERFLOW}, got: {err}"
             );
         }
     }
@@ -857,7 +863,7 @@ mod tests {
         };
         let mut func1 = make_func("const_div_zero", BlockId(0), vec![const_div_zero]);
         let err1 = optimize_mir(&mut func1).expect_err("const div by zero must fail");
-        assert!(err1.contains("E-MIR-DIV-ZERO"), "got: {err1}");
+        assert!(err1.contains(ERR_E_MIR_DIV_ZERO), "got: {err1}");
 
         let local_div_zero = BasicBlock {
             id: BlockId(0),
@@ -869,7 +875,7 @@ mod tests {
         };
         let mut func2 = make_func("local_div_zero", BlockId(0), vec![local_div_zero]);
         let err2 = optimize_mir(&mut func2).expect_err("local div by literal zero must fail");
-        assert!(err2.contains("E-MIR-DIV-ZERO"), "got: {err2}");
+        assert!(err2.contains(ERR_E_MIR_DIV_ZERO), "got: {err2}");
     }
 
     #[test]
@@ -1122,7 +1128,7 @@ mod tests {
     fn test_missing_entry_block_and_type_mismatch_errors() {
         let mut empty_func = make_func("empty", BlockId(0), vec![]);
         let err = optimize_mir(&mut empty_func).expect_err("missing entry block must fail");
-        assert!(err.contains("E-MIR-ENTRY"), "got: {err}");
+        assert!(err.contains(ERR_E_MIR_ENTRY), "got: {err}");
 
         let bad_branch = BasicBlock {
             id: BlockId(0),
@@ -1135,7 +1141,7 @@ mod tests {
         };
         let mut bad_branch_func = make_func("bad_branch", BlockId(0), vec![bad_branch]);
         let err = optimize_mir(&mut bad_branch_func).expect_err("int branch cond must fail");
-        assert!(err.contains("E-MIR-TYPE"), "got: {err}");
+        assert!(err.contains(ERR_E_MIR_TYPE), "got: {err}");
 
         let bad_add = BasicBlock {
             id: BlockId(0),
@@ -1147,6 +1153,6 @@ mod tests {
         };
         let mut bad_add_func = make_func("bad_add", BlockId(0), vec![bad_add]);
         let err = optimize_mir(&mut bad_add_func).expect_err("bool + int must fail");
-        assert!(err.contains("E-MIR-TYPE"), "got: {err}");
+        assert!(err.contains(ERR_E_MIR_TYPE), "got: {err}");
     }
 }

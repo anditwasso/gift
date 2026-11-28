@@ -33,6 +33,11 @@ pub const ERR_SM_INVALID_IDENT: &str = "E-SM-INVALID-IDENT";
 
 /// Diagnostic code emitted when duplicate state fields or commands are declared.
 pub const ERR_SM_DUPLICATE_DECL: &str = "E-SM-DUPLICATE-DECL";
+const ERR_E_RT_ARITH_OVERFLOW: &str = "E-RT-ARITH-OVERFLOW";
+const ERR_E_RT_GUARD_FAILED: &str = "E-RT-GUARD-FAILED";
+const ERR_E_RT_INVARIANT_VIOLATED: &str = "E-RT-INVARIANT-VIOLATED";
+const ERR_E_RT_CONSERVATION_OVERFLOW: &str = "E-RT-CONSERVATION-OVERFLOW";
+const ERR_E_RT_CONSERVATION_VIOLATED: &str = "E-RT-CONSERVATION-VIOLATED";
 
 /// Diagnostic code emitted when an update targets an undeclared state field.
 pub const ERR_SM_UNKNOWN_FIELD: &str = "E-SM-UNKNOWN-FIELD";
@@ -535,32 +540,32 @@ fn emit_checked_arith_rust(expr: &ArithExpr, field_set: &BTreeSet<String>) -> St
         }
         ArithExpr::Neg(inner) => {
             let inner_code = emit_checked_arith_rust(inner, field_set);
-            format!("({inner_code}).checked_neg().ok_or(\"E-RT-ARITH-OVERFLOW\")?")
+            format!("({inner_code}).checked_neg().ok_or(\"{ERR_E_RT_ARITH_OVERFLOW}\")?")
         }
         ArithExpr::Add(a, b) => {
             let lhs = emit_checked_arith_rust(a, field_set);
             let rhs = emit_checked_arith_rust(b, field_set);
-            format!("({lhs}).checked_add({rhs}).ok_or(\"E-RT-ARITH-OVERFLOW\")?")
+            format!("({lhs}).checked_add({rhs}).ok_or(\"{ERR_E_RT_ARITH_OVERFLOW}\")?")
         }
         ArithExpr::Sub(a, b) => {
             let lhs = emit_checked_arith_rust(a, field_set);
             let rhs = emit_checked_arith_rust(b, field_set);
-            format!("({lhs}).checked_sub({rhs}).ok_or(\"E-RT-ARITH-OVERFLOW\")?")
+            format!("({lhs}).checked_sub({rhs}).ok_or(\"{ERR_E_RT_ARITH_OVERFLOW}\")?")
         }
         ArithExpr::Mul(a, b) => {
             let lhs = emit_checked_arith_rust(a, field_set);
             let rhs = emit_checked_arith_rust(b, field_set);
-            format!("({lhs}).checked_mul({rhs}).ok_or(\"E-RT-ARITH-OVERFLOW\")?")
+            format!("({lhs}).checked_mul({rhs}).ok_or(\"{ERR_E_RT_ARITH_OVERFLOW}\")?")
         }
         ArithExpr::Div(a, b) => {
             let lhs = emit_checked_arith_rust(a, field_set);
             let rhs = emit_checked_arith_rust(b, field_set);
-            format!("({lhs}).checked_div({rhs}).ok_or(\"E-RT-ARITH-OVERFLOW\")?")
+            format!("({lhs}).checked_div({rhs}).ok_or(\"{ERR_E_RT_ARITH_OVERFLOW}\")?")
         }
         ArithExpr::Rem(a, b) => {
             let lhs = emit_checked_arith_rust(a, field_set);
             let rhs = emit_checked_arith_rust(b, field_set);
-            format!("({lhs}).checked_rem({rhs}).ok_or(\"E-RT-ARITH-OVERFLOW\")?")
+            format!("({lhs}).checked_rem({rhs}).ok_or(\"{ERR_E_RT_ARITH_OVERFLOW}\")?")
         }
     }
 }
@@ -1035,7 +1040,7 @@ pub fn compile_design_to_rust_engine_with_pools(
 
         let _ = writeln!(out, "        {cmd_ty}::{}({binding}) => {{", tr.cmd_name);
         let _ = writeln!(out, "            if !({guard_code}) {{");
-        out.push_str("                return Err(\"E-RT-GUARD-FAILED\");\n");
+        let _ = writeln!(out, "                return Err(\"{ERR_E_RT_GUARD_FAILED}\");");
         out.push_str("            }\n");
         let _ = writeln!(out, "            {state_ty} {{");
         for field in &spec.fields {
@@ -1053,7 +1058,7 @@ pub fn compile_design_to_rust_engine_with_pools(
     // Check EVERY `must` invariant on `next` before returning `Ok(next)`.
     for inv_code in &lowered_musts {
         let _ = writeln!(out, "    if !({inv_code}) {{");
-        out.push_str("        return Err(\"E-RT-INVARIANT-VIOLATED\");\n");
+        let _ = writeln!(out, "        return Err(\"{ERR_E_RT_INVARIANT_VIOLATED}\");");
         out.push_str("    }\n");
     }
 
@@ -1064,10 +1069,10 @@ pub fn compile_design_to_rust_engine_with_pools(
             let mut post_expr = format!("next.{first}");
             for f in rest {
                 pre_expr = format!(
-                    "{pre_expr}.checked_add(state.{f}).ok_or(\"E-RT-CONSERVATION-OVERFLOW\")?"
+                    "{pre_expr}.checked_add(state.{f}).ok_or(\"{ERR_E_RT_CONSERVATION_OVERFLOW}\")?"
                 );
                 post_expr = format!(
-                    "{post_expr}.checked_add(next.{f}).ok_or(\"E-RT-CONSERVATION-OVERFLOW\")?"
+                    "{post_expr}.checked_add(next.{f}).ok_or(\"{ERR_E_RT_CONSERVATION_OVERFLOW}\")?"
                 );
             }
             let _ = writeln!(out, "    let pre_conserved_{pool_idx} = {pre_expr};");
@@ -1076,7 +1081,7 @@ pub fn compile_design_to_rust_engine_with_pools(
                 out,
                 "    if post_conserved_{pool_idx} != pre_conserved_{pool_idx} {{"
             );
-            out.push_str("        return Err(\"E-RT-CONSERVATION-VIOLATED\");\n");
+            let _ = writeln!(out, "        return Err(\"{ERR_E_RT_CONSERVATION_VIOLATED}\");");
             out.push_str("    }\n");
         }
     }
@@ -1139,9 +1144,9 @@ mod tests {
         assert!(code.contains(
             "pub fn step(state: &LedgerState, cmd: LedgerCmd) -> Result<LedgerState, &'static str>"
         ));
-        assert!(code.contains("E-RT-GUARD-FAILED"));
-        assert!(code.contains("E-RT-INVARIANT-VIOLATED"));
-        assert!(code.contains("E-RT-CONSERVATION-VIOLATED"));
+        assert!(code.contains(ERR_E_RT_GUARD_FAILED));
+        assert!(code.contains(ERR_E_RT_INVARIANT_VIOLATED));
+        assert!(code.contains(ERR_E_RT_CONSERVATION_VIOLATED));
     }
 
     #[test]
@@ -1219,6 +1224,6 @@ mod tests {
         };
         let code = compile_design_to_rust_engine(&spec).expect("counter lowers cleanly");
         assert!(code.contains("pub struct CounterState"));
-        assert!(!code.contains("E-RT-CONSERVATION-VIOLATED"));
+        assert!(!code.contains(ERR_E_RT_CONSERVATION_VIOLATED));
     }
 }

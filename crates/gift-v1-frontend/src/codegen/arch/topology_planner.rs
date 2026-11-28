@@ -19,6 +19,13 @@ use crate::rust0_crate_emitter::{CrateEmitConfig, EmittedRustCrate, emit_publish
 use crate::workspace_manifest::Rust0ArchitectureLimits;
 use std::collections::{BTreeMap, BTreeSet};
 
+const ERR_E_TOPO_CONDENSATION_CYCLE: &str = "E-TOPO-CONDENSATION-CYCLE";
+const ERR_E_TOPO_CROSS_ZONE_CYCLE: &str = "E-TOPO-CROSS-ZONE-CYCLE";
+const ERR_E_TOPO_DUP_MODULE: &str = "E-TOPO-DUP-MODULE";
+const ERR_E_TOPO_EMPTY_MODULE: &str = "E-TOPO-EMPTY-MODULE";
+const ERR_E_TOPO_ILLEGAL_ZONE_DEP: &str = "E-TOPO-ILLEGAL-ZONE-DEP";
+const ERR_E_TOPO_UNKNOWN_MODULE: &str = "E-TOPO-UNKNOWN-MODULE";
+
 /// Architectural zone classification for a module vertex in the dependency graph.
 ///
 /// Ordered strictly `ZoneA < ZoneB < ZoneC`. Valid dependencies flow downward only
@@ -192,13 +199,15 @@ pub fn plan_topology_from_module_graph(
     for node in nodes {
         let name = node.module_name.trim();
         if name.is_empty() {
-            return Err(String::from(
-                "E-TOPO-EMPTY-MODULE: module_name must not be empty",
+            return Err(format!(
+                "{}: module_name must not be empty",
+                ERR_E_TOPO_EMPTY_MODULE,
             ));
         }
         if node_map.insert(name, node).is_some() {
             return Err(format!(
-                "E-TOPO-DUP-MODULE: duplicate module `{name}` in dependency graph"
+                "{}: duplicate module `{name}` in dependency graph",
+                ERR_E_TOPO_DUP_MODULE
             ));
         }
         adj.entry(name.to_owned()).or_default();
@@ -209,12 +218,14 @@ pub fn plan_topology_from_module_graph(
         let dst_name = dst.trim();
         if !node_map.contains_key(src_name) {
             return Err(format!(
-                "E-TOPO-UNKNOWN-MODULE: edge source `{src_name}` is not declared in nodes"
+                "{}: edge source `{src_name}` is not declared in nodes",
+                ERR_E_TOPO_UNKNOWN_MODULE
             ));
         }
         if !node_map.contains_key(dst_name) {
             return Err(format!(
-                "E-TOPO-UNKNOWN-MODULE: edge target `{dst_name}` is not declared in nodes"
+                "{}: edge target `{dst_name}` is not declared in nodes",
+                ERR_E_TOPO_UNKNOWN_MODULE
             ));
         }
         adj.entry(src_name.to_owned())
@@ -236,7 +247,8 @@ pub fn plan_topology_from_module_graph(
         }
         if comp.len() > 1 && comp_zones.len() > 1 {
             return Err(format!(
-                "E-TOPO-CROSS-ZONE-CYCLE: illegal cross-zone dependency cycle across modules [{}]",
+                "{}: illegal cross-zone dependency cycle across modules [{}]",
+                ERR_E_TOPO_CROSS_ZONE_CYCLE,
                 comp.join(", ")
             ));
         }
@@ -257,7 +269,8 @@ pub fn plan_topology_from_module_graph(
 
         if src_node.zone < dst_node.zone {
             return Err(format!(
-                "E-TOPO-ILLEGAL-ZONE-DEP: `{src_name}` ({:?}) must not depend on `{dst_name}` ({:?})",
+                "{}: `{src_name}` ({:?}) must not depend on `{dst_name}` ({:?})",
+                ERR_E_TOPO_ILLEGAL_ZONE_DEP,
                 src_node.zone, dst_node.zone
             ));
         }
@@ -267,7 +280,8 @@ pub fn plan_topology_from_module_graph(
             && src_scc < dst_scc
         {
             return Err(format!(
-                "E-TOPO-CONDENSATION-CYCLE: non-acyclic condensation edge `{src_name}` -> `{dst_name}`"
+                "{}: non-acyclic condensation edge `{src_name}` -> `{dst_name}`",
+                ERR_E_TOPO_CONDENSATION_CYCLE
             ));
         }
 
@@ -511,11 +525,11 @@ mod tests {
         ];
         let cycle_err = plan_topology_from_module_graph(&nodes, &cycle_edges, &limits)
             .expect_err("cross-zone cycle must be rejected");
-        assert!(cycle_err.contains("E-TOPO-CROSS-ZONE-CYCLE"));
+        assert!(cycle_err.contains(ERR_E_TOPO_CROSS_ZONE_CYCLE));
 
         let upward_edges = vec![("domain".to_string(), "adapter".to_string())];
         let upward_err = plan_topology_from_module_graph(&nodes, &upward_edges, &limits)
             .expect_err("Zone A -> Zone C dependency must be rejected");
-        assert!(upward_err.contains("E-TOPO-ILLEGAL-ZONE-DEP"));
+        assert!(upward_err.contains(ERR_E_TOPO_ILLEGAL_ZONE_DEP));
     }
 }

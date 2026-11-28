@@ -8,6 +8,13 @@
 //! All collections use deterministic `BTreeMap` and `BTreeSet` structures
 //! from `std::collections` with zero `unsafe` code.
 
+const ERR_E_TYP_FIELD_MISSING: &str = "E-TYP-FIELD-MISSING";
+const ERR_E_TYP_FIELD_UNKNOWN: &str = "E-TYP-FIELD-UNKNOWN";
+const ERR_E_TYP_INFINITE_TYPE: &str = "E-TYP-INFINITE-TYPE";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_TYP_UNBOUND_VAR: &str = "E-TYP-UNBOUND-VAR";
+const ERR_E_TYP_UNKNOWN_TYPE: &str = "E-TYP-UNKNOWN-TYPE";
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -296,12 +303,12 @@ impl TypeError {
     /// Returns the stable Gift v1.0 diagnostic error code.
     pub fn code(&self) -> &'static str {
         match self {
-            TypeError::InfiniteType { .. } => "E-TYP-INFINITE-TYPE",
-            TypeError::Mismatch { .. } | TypeError::TypeArityMismatch { .. } => "E-TYP-MISMATCH",
-            TypeError::UnboundVar { .. } => "E-TYP-UNBOUND-VAR",
-            TypeError::UnknownType { .. } => "E-TYP-UNKNOWN-TYPE",
-            TypeError::MissingField { .. } => "E-TYP-FIELD-MISSING",
-            TypeError::UnknownField { .. } => "E-TYP-FIELD-UNKNOWN",
+            TypeError::InfiniteType { .. } => ERR_E_TYP_INFINITE_TYPE,
+            TypeError::Mismatch { .. } | TypeError::TypeArityMismatch { .. } => ERR_E_TYP_MISMATCH,
+            TypeError::UnboundVar { .. } => ERR_E_TYP_UNBOUND_VAR,
+            TypeError::UnknownType { .. } => ERR_E_TYP_UNKNOWN_TYPE,
+            TypeError::MissingField { .. } => ERR_E_TYP_FIELD_MISSING,
+            TypeError::UnknownField { .. } => ERR_E_TYP_FIELD_UNKNOWN,
         }
     }
 }
@@ -1255,7 +1262,7 @@ mod tests {
         let err = engine
             .infer_expr(&env, &self_app)
             .expect_err("self-application must fail occurs-check");
-        assert_eq!(err.code(), "E-TYP-INFINITE-TYPE");
+        assert_eq!(err.code(), ERR_E_TYP_INFINITE_TYPE);
         assert!(matches!(err, TypeError::InfiniteType { .. }));
 
         // Direct unification occurs-check: ?t = Vec<?t>
@@ -1264,7 +1271,7 @@ mod tests {
         let direct_err = engine
             .unify(&Ty::Var(v), &cyclic)
             .expect_err("direct cyclic unification must fail occurs-check");
-        assert_eq!(direct_err.code(), "E-TYP-INFINITE-TYPE");
+        assert_eq!(direct_err.code(), ERR_E_TYP_INFINITE_TYPE);
     }
 
     #[test]
@@ -1281,7 +1288,7 @@ mod tests {
         let err_cond = engine
             .infer_expr(&env, &bad_cond)
             .expect_err("non-Bool condition must be rejected");
-        assert_eq!(err_cond.code(), "E-TYP-MISMATCH");
+        assert_eq!(err_cond.code(), ERR_E_TYP_MISMATCH);
 
         // 2. Mismatched `if` branches (Int vs Str)
         let bad_branches = InferExpr::If {
@@ -1292,7 +1299,7 @@ mod tests {
         let err_branches = engine
             .infer_expr(&env, &bad_branches)
             .expect_err("mismatched if branches must be rejected");
-        assert_eq!(err_branches.code(), "E-TYP-MISMATCH");
+        assert_eq!(err_branches.code(), ERR_E_TYP_MISMATCH);
 
         // 3. Let annotation mismatch
         let bad_let = InferExpr::Let {
@@ -1304,12 +1311,12 @@ mod tests {
         let err_let = engine
             .infer_expr(&env, &bad_let)
             .expect_err("let annotation mismatch must be rejected");
-        assert_eq!(err_let.code(), "E-TYP-MISMATCH");
+        assert_eq!(err_let.code(), ERR_E_TYP_MISMATCH);
 
         // 4. Decimal scale mismatch
         let err_dec = engine
             .unify(&Ty::Decimal(2), &Ty::Decimal(4))
             .expect_err("Decimal<2> vs Decimal<4> must be rejected");
-        assert_eq!(err_dec.code(), "E-TYP-MISMATCH");
+        assert_eq!(err_dec.code(), ERR_E_TYP_MISMATCH);
     }
 }

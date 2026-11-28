@@ -6,6 +6,10 @@ use super::parser::Parser;
 use super::*;
 use crate::unified_lexer::{Span, TokenKind};
 
+use crate::diagnostic_catalog_ssot::{ERR_E_SYN_CHAINED_COMPARISON, ERR_E_SYN_DUP_FIELD, ERR_E_SYN_EXPECTED_EXPR, ERR_E_SYN_FORBIDDEN_TRAILING_CLOSURE, ERR_E_SYN_INVALID_NAMED_ARG, ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP, ERR_E_SYN_TRAILING_CLOSURE_FORBIDDEN};
+const ERR_SYN_INCOMPLETE_LEADING_DOT_VARIANT: &str = "E-SYN-INCOMPLETE-LEADING-DOT-VARIANT";
+const ERR_SYN_INCOMPLETE_MEMBER_ACCESS: &str = "E-SYN-INCOMPLETE-MEMBER-ACCESS";
+
 impl<'a> Parser<'a> {
     pub(super) fn parse_expr(&mut self) -> Option<Expr> {
         if !self.enter_depth() {
@@ -127,7 +131,7 @@ impl<'a> Parser<'a> {
         ) {
             let bad_tok = self.peek();
             self.error(
-                "E-SYN-CHAINED-COMPARISON",
+                ERR_E_SYN_CHAINED_COMPARISON,
                 format!(
                     "chained comparison operator `{}` is forbidden; join comparisons explicitly with `&&` (ADR-074 G-FIX-2)",
                     bad_tok.lexeme
@@ -265,7 +269,7 @@ impl<'a> Parser<'a> {
         let dot_tok = self.bump();
         if self.is_incomplete_dot_boundary(dot_tok.span) {
             self.error(
-                "E-SYN-INCOMPLETE-LEADING-DOT-VARIANT",
+                ERR_SYN_INCOMPLETE_LEADING_DOT_VARIANT,
                 "missing variant identifier after leading `.` (LSP incomplete-input recovery triggered)",
                 dot_tok.span,
             );
@@ -308,7 +312,7 @@ impl<'a> Parser<'a> {
                     if self.is_incomplete_dot_boundary(dot_tok.span) {
                         let span = expr.span().merge(dot_tok.span);
                         self.error(
-                            "E-SYN-INCOMPLETE-MEMBER-ACCESS",
+                            ERR_SYN_INCOMPLETE_MEMBER_ACCESS,
                             "missing member identifier after `.` (LSP incomplete-input recovery triggered)",
                             dot_tok.span,
                         );
@@ -378,12 +382,12 @@ impl<'a> Parser<'a> {
         if !self.in_header_expr && self.peek_kind() == TokenKind::LBrace {
             let tok = self.peek();
             self.error(
-                "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
+                ERR_E_SYN_TRAILING_CLOSURE_FORBIDDEN,
                 "Gift P-1 forbids trailing closure `{ ... }` syntax",
                 tok.span,
             );
             self.error(
-                "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
+                ERR_E_SYN_FORBIDDEN_TRAILING_CLOSURE,
                 "Gift v2.4+ forbids trailing closure `{ ... }` syntax",
                 tok.span,
             );
@@ -514,7 +518,7 @@ impl<'a> Parser<'a> {
                 if tok.lexeme == "break" || tok.lexeme == "continue" {
                     if self.loop_depth == 0 {
                         self.error(
-                            "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
+                            ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
                             format!("`{}` is only allowed inside a `for` loop body", tok.lexeme),
                             tok.span,
                         );
@@ -573,7 +577,7 @@ impl<'a> Parser<'a> {
             _ => {
                 let tok = self.peek();
                 self.error(
-                    "E-SYN-EXPECTED-EXPR",
+                    ERR_E_SYN_EXPECTED_EXPR,
                     format!("expected expression, found `{}`", tok.lexeme),
                     tok.span,
                 );
@@ -678,7 +682,7 @@ impl<'a> Parser<'a> {
                             matches!(arg, CallArg::Named { name: existing, .. } if existing == &name)
                         }) {
                             self.error(
-                                "E-SYN-DUP-FIELD",
+                                ERR_E_SYN_DUP_FIELD,
                                 format!("duplicate named field argument `{name}`"),
                                 span,
                             );
@@ -692,7 +696,7 @@ impl<'a> Parser<'a> {
                     }
                     other => {
                         self.error(
-                            "E-SYN-INVALID-NAMED-ARG",
+                            ERR_E_SYN_INVALID_NAMED_ARG,
                             "left-hand side of a named argument must be a field identifier",
                             other.span(),
                         );

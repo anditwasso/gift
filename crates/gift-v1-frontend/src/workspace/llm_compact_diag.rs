@@ -4,7 +4,20 @@
 //! `--llm-compact` low-token formatter, and structured JSON emitter (Rust 2024, pure `std`).
 
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
+use crate::diagnostic_catalog_ssot::ERR_E_INV_CONFLICT_MUS;
 use std::fmt;
+
+const ERR_DOMAIN_E_SYN: &str = "E-SYN";
+const ERR_DOMAIN_E_TYP: &str = "E-TYP";
+const ERR_DOMAIN_E_PAR: &str = "E-PAR";
+const ERR_DOMAIN_E_EFF: &str = "E-EFF";
+const ERR_DOMAIN_E_REC: &str = "E-REC";
+const ERR_DOMAIN_E_INV: &str = "E-INV";
+const ERR_DOMAIN_E_SEC: &str = "E-SEC";
+const ERR_DOMAIN_E_VER: &str = "E-VER";
+#[cfg(test)]
+const ERR_E_FOO_BAR: &str = "E-FOO-BAR";
 
 /// 8-prefix canonical error taxonomy for the Gift compiler and verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -41,27 +54,27 @@ impl DiagDomain {
 
     pub const fn prefix(self) -> &'static str {
         match self {
-            DiagDomain::Syn => "E-SYN",
-            DiagDomain::Typ => "E-TYP",
-            DiagDomain::Par => "E-PAR",
-            DiagDomain::Eff => "E-EFF",
-            DiagDomain::Rec => "E-REC",
-            DiagDomain::Inv => "E-INV",
-            DiagDomain::Sec => "E-SEC",
-            DiagDomain::Ver => "E-VER",
+            DiagDomain::Syn => ERR_DOMAIN_E_SYN,
+            DiagDomain::Typ => ERR_DOMAIN_E_TYP,
+            DiagDomain::Par => ERR_DOMAIN_E_PAR,
+            DiagDomain::Eff => ERR_DOMAIN_E_EFF,
+            DiagDomain::Rec => ERR_DOMAIN_E_REC,
+            DiagDomain::Inv => ERR_DOMAIN_E_INV,
+            DiagDomain::Sec => ERR_DOMAIN_E_SEC,
+            DiagDomain::Ver => ERR_DOMAIN_E_VER,
         }
     }
 
     pub fn from_prefix(prefix: &str) -> Option<Self> {
         match prefix {
-            "E-SYN" => Some(DiagDomain::Syn),
-            "E-TYP" => Some(DiagDomain::Typ),
-            "E-PAR" => Some(DiagDomain::Par),
-            "E-EFF" => Some(DiagDomain::Eff),
-            "E-REC" => Some(DiagDomain::Rec),
-            "E-INV" => Some(DiagDomain::Inv),
-            "E-SEC" => Some(DiagDomain::Sec),
-            "E-VER" => Some(DiagDomain::Ver),
+            ERR_DOMAIN_E_SYN => Some(DiagDomain::Syn),
+            ERR_DOMAIN_E_TYP => Some(DiagDomain::Typ),
+            ERR_DOMAIN_E_PAR => Some(DiagDomain::Par),
+            ERR_DOMAIN_E_EFF => Some(DiagDomain::Eff),
+            ERR_DOMAIN_E_REC => Some(DiagDomain::Rec),
+            ERR_DOMAIN_E_INV => Some(DiagDomain::Inv),
+            ERR_DOMAIN_E_SEC => Some(DiagDomain::Sec),
+            ERR_DOMAIN_E_VER => Some(DiagDomain::Ver),
             _ => None,
         }
     }
@@ -1275,14 +1288,14 @@ mod tests {
     #[test]
     fn all_eight_error_prefixes_roundtrip() {
         let expected = [
-            ("E-SYN", DiagDomain::Syn),
-            ("E-TYP", DiagDomain::Typ),
-            ("E-PAR", DiagDomain::Par),
-            ("E-EFF", DiagDomain::Eff),
-            ("E-REC", DiagDomain::Rec),
-            ("E-INV", DiagDomain::Inv),
-            ("E-SEC", DiagDomain::Sec),
-            ("E-VER", DiagDomain::Ver),
+            (ERR_DOMAIN_E_SYN, DiagDomain::Syn),
+            (ERR_DOMAIN_E_TYP, DiagDomain::Typ),
+            (ERR_DOMAIN_E_PAR, DiagDomain::Par),
+            (ERR_DOMAIN_E_EFF, DiagDomain::Eff),
+            (ERR_DOMAIN_E_REC, DiagDomain::Rec),
+            (ERR_DOMAIN_E_INV, DiagDomain::Inv),
+            (ERR_DOMAIN_E_SEC, DiagDomain::Sec),
+            (ERR_DOMAIN_E_VER, DiagDomain::Ver),
         ];
         assert_eq!(DiagDomain::ALL.len(), 8);
         for (prefix, domain) in expected {
@@ -1293,7 +1306,7 @@ mod tests {
             assert_eq!(full, format!("{prefix}-TEST-01"));
             assert_eq!(ErrorCode::parse(&full), Some(code));
         }
-        assert_eq!(ErrorCode::parse("E-FOO-BAR"), None);
+        assert_eq!(ErrorCode::parse(ERR_E_FOO_BAR), None);
         assert_eq!(ErrorCode::parse("E-SYN-bad"), None);
     }
 
@@ -1330,7 +1343,7 @@ mod tests {
 
         let diags = diagnose_invariant_conflicts(&clauses, 10);
         assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].code.full_code(), "E-INV-CONFLICT-MUS");
+        assert_eq!(diags[0].code.full_code(), ERR_E_INV_CONFLICT_MUS);
         assert_eq!(
             diags[0].mus_cores[0].clause_ids,
             vec!["inv_min_bal", "inv_forbid_high"]

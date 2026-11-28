@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::diagnostic_catalog_ssot::ERR_E_EFF_UNDECLARED;
 
 #[test]
 fn lowers_pure_function_with_borrow_first_str_and_checked_math() {
@@ -470,7 +471,7 @@ fn aligns_mixed_scale_decimals_and_rejects_undeclared_effects() {
     let bad_eff_prog = crate::parse(bad_eff_src).expect("undeclared effect program");
     let err = emit_program_rust0("gift_bad_eff", &bad_eff_prog)
         .expect_err("undeclared effect perform must fail compilation");
-    assert!(err.contains("E-EFF-UNDECLARED"));
+    assert!(err.contains(ERR_E_EFF_UNDECLARED));
 }
 
 #[test]

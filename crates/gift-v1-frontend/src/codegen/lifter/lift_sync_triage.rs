@@ -228,7 +228,7 @@ pub enum MergeAction {
 ///   Upstream changed and human untouched -> `MergeAction::FastForwardUpstream`
 ///
 ///   Upstream changed AND human edited (hash or resolved holes differ from base) ->
-///   `MergeAction::ConflictPendingReview { symbol, conflict_code: "E-SYNC-CONFLICT" }`
+///   `MergeAction::ConflictPendingReview { symbol, conflict_code: ERR_SYNC_CONFLICT }`
 ///   downgrading only this conflicting symbol.
 pub fn three_way_merge_symbol(
     base: &LiftLockSymbol,

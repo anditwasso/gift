@@ -2,6 +2,8 @@
 //! @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
+const ERR_E_LIMIT_STACK_LAW: &str = "E-LIMIT-STACK-LAW";
+
 use gift_vm::{Gfvm1Module, Instr, VmOutcome, decode_gfvm1, encode_gfvm1, vm_run};
 use serde::Deserialize;
 use std::fs;
@@ -556,7 +558,7 @@ fn lean_rust_golden_vectors_full_parity() {
     assert_eq!(contracts.target_stack_policy_class1.divisor, 4);
     assert_eq!(
         contracts.target_stack_policy_class1.error_code,
-        "E-LIMIT-STACK-LAW"
+        ERR_E_LIMIT_STACK_LAW
     );
     assert_eq!(contracts.target_stack_policy_class1.profiles.len(), 3);
     for profile in &contracts.target_stack_policy_class1.profiles {

@@ -2,13 +2,24 @@
 // @spec(SPEC-M1)
 //! Unit tests for `gift-v1-frontend` core lexer, parser, checker, VM lowerer, and Rust-0 codegen.
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_SYN_NO_AT_ATTR,
+};
+
+const ERR_E_EFF_PURE_VIOLATION: &str = "E-EFF-PURE-VIOLATION";
+const ERR_E_NAM_UNDEFINED: &str = "E-NAM-UNDEFINED";
+const ERR_E_PAT_NON_EXHAUSTIVE: &str = "E-PAT-NON-EXHAUSTIVE";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_TYP_UNKNOWN_FIELD: &str = "E-TYP-UNKNOWN-FIELD";
+const ERR_E_TYP_UNKNOWN_VARIANT: &str = "E-TYP-UNKNOWN-VARIANT";
+
 use super::*;
 use gift_vm::{VmOutcome, vm_run};
 
 #[test]
 fn lex_rejects_at_attr_hard_rule() {
     let err = lex("@derive(Eq) fn main() -> Int { 1 }").unwrap_err();
-    assert_eq!(err.code, "E-SYN-NO-AT-ATTR");
+    assert_eq!(err.code, ERR_E_SYN_NO_AT_ATTR);
 }
 
 #[test]
@@ -38,7 +49,7 @@ fn check_detects_pure_effect_violation() {
     "#;
     let prog = parse(src).unwrap();
     let diags = check_program(&prog).unwrap_err();
-    assert!(diags.iter().any(|d| d.code == "E-EFF-PURE-VIOLATION"));
+    assert!(diags.iter().any(|d| d.code == ERR_E_EFF_PURE_VIOLATION));
 }
 
 #[test]
@@ -50,8 +61,8 @@ fn check_detects_type_mismatch_and_undefined() {
     "#;
     let prog = parse(src).unwrap();
     let diags = check_program(&prog).unwrap_err();
-    assert!(diags.iter().any(|d| d.code == "E-TYP-MISMATCH"));
-    assert!(diags.iter().any(|d| d.code == "E-NAM-UNDEFINED"));
+    assert!(diags.iter().any(|d| d.code == ERR_E_TYP_MISMATCH));
+    assert!(diags.iter().any(|d| d.code == ERR_E_NAM_UNDEFINED));
 }
 
 #[test]
@@ -150,7 +161,7 @@ fn check_rejects_non_exhaustive_match_and_unknown_field_and_variant() {
     "#;
     let prog = parse(non_exhaustive).unwrap();
     let diags = check_program(&prog).unwrap_err();
-    assert!(diags.iter().any(|d| d.code == "E-PAT-NON-EXHAUSTIVE"));
+    assert!(diags.iter().any(|d| d.code == ERR_E_PAT_NON_EXHAUSTIVE));
 
     let bad_field = r#"
         type Ledger = { from_bal: Int, to_bal: Int };
@@ -160,7 +171,7 @@ fn check_rejects_non_exhaustive_match_and_unknown_field_and_variant() {
     "#;
     let prog2 = parse(bad_field).unwrap();
     let diags2 = check_program(&prog2).unwrap_err();
-    assert!(diags2.iter().any(|d| d.code == "E-TYP-UNKNOWN-FIELD"));
+    assert!(diags2.iter().any(|d| d.code == ERR_E_TYP_UNKNOWN_FIELD));
 
     let bad_variant = r#"
         type TxKind = Transfer | Fee | Refund;
@@ -170,5 +181,5 @@ fn check_rejects_non_exhaustive_match_and_unknown_field_and_variant() {
     "#;
     let prog3 = parse(bad_variant).unwrap();
     let diags3 = check_program(&prog3).unwrap_err();
-    assert!(diags3.iter().any(|d| d.code == "E-TYP-UNKNOWN-VARIANT"));
+    assert!(diags3.iter().any(|d| d.code == ERR_E_TYP_UNKNOWN_VARIANT));
 }

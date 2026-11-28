@@ -1330,7 +1330,7 @@ mod tests {
             assert!(analyzer.has_violation(IfcCtViolationKind::SecretLeak));
             assert!(analyzer.has_code(CODE_SECRET_LEAK));
             assert_eq!(analyzer.diagnostics().len(), 1);
-            assert_eq!(analyzer.diagnostics()[0].code, "E-SEC-SECRET-LEAK");
+            assert_eq!(analyzer.diagnostics()[0].code, CODE_SECRET_LEAK);
         }
     }
 

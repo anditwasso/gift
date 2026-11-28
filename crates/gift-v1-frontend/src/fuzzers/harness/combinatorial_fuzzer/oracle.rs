@@ -9,6 +9,10 @@ use crate::spine_driver::{spine_build_source, spine_check_source, spine_run_sour
 use crate::vm_full_compiler::VmVal;
 use crate::{Program, check_program, parse};
 
+const ERR_PREFIX_ANY: &str = "E-";
+const ERR_PREFIX_VER: &str = "E-VER-";
+const ERR_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+
 use super::{
     FuzzCaseKind, FuzzOracleReport, GeneratedGiftCase, generate_combinatorial_corpus,
     generate_design_and_borrow_corpus, generate_ergonomic_combinatorial_corpus,
@@ -37,7 +41,7 @@ fn evaluate_single_case_spine(case: &GeneratedGiftCase) -> CaseVerdict {
             if !case.expect_valid {
                 let has_canonical_code = diags
                     .iter()
-                    .any(|d| !d.code.is_empty() && d.code.starts_with("E-"));
+                    .any(|d| !d.code.is_empty() && d.code.starts_with(ERR_PREFIX_ANY));
                 return if has_canonical_code {
                     CaseVerdict::InvalidRejected
                 } else {
@@ -208,7 +212,7 @@ where
     match parse(&case.source) {
         Err(parse_diag) => {
             if !case.expect_valid {
-                if !parse_diag.code.is_empty() && parse_diag.code.starts_with("E-") {
+                if !parse_diag.code.is_empty() && parse_diag.code.starts_with(ERR_PREFIX_ANY) {
                     CaseVerdict::InvalidRejected
                 } else {
                     CaseVerdict::Failed(format!(
@@ -225,7 +229,7 @@ where
                 if !case.expect_valid {
                     let has_canonical_code = diags
                         .iter()
-                        .any(|d| !d.code.is_empty() && d.code.starts_with("E-"));
+                        .any(|d| !d.code.is_empty() && d.code.starts_with(ERR_PREFIX_ANY));
                     if has_canonical_code {
                         CaseVerdict::InvalidRejected
                     } else {
@@ -358,9 +362,9 @@ fn evaluate_single_design_or_borrow_case(case: &GeneratedGiftCase) -> CaseVerdic
         Err(diags) => {
             if !case.expect_valid {
                 let expected_diag_ok = if case.kind == FuzzCaseKind::InvalidTypeMismatch {
-                    diags.iter().any(|d| d.code == "E-TYP-MISMATCH")
+                    diags.iter().any(|d| d.code == ERR_TYP_MISMATCH)
                 } else {
-                    diags.iter().any(|d| d.code.starts_with("E-VER-"))
+                    diags.iter().any(|d| d.code.starts_with(ERR_PREFIX_VER))
                 };
                 return if expected_diag_ok {
                     CaseVerdict::InvalidRejected

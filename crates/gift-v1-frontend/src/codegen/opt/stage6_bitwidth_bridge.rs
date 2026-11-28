@@ -629,7 +629,8 @@ pub fn check_port_range_overflow(
             && (f.interval.lo < limit.lo || f.interval.hi > limit.hi)
         {
             return Err(format!(
-                "E-RANGE-PORT-OVERFLOW: `{}.{}` interval [{}..={}] overflows `port {port_name}` contract [{}..={}]",
+                "{}: `{}.{}` interval [{}..={}] overflows `port {port_name}` contract [{}..={}]",
+                crate::diagnostic_catalog_ssot::ERR_E_RANGE_PORT_OVERFLOW,
                 entity.entity_name, f.name, f.interval.lo, f.interval.hi, limit.lo, limit.hi
             ));
         }
@@ -1849,7 +1850,7 @@ Clearing4:
         let mut limits = BTreeMap::new();
         limits.insert("fee".to_string(), ValueInterval::new(0, 100));
         let err = check_port_range_overflow(&parsed, "LedgerPort", &limits).unwrap_err();
-        assert!(err.contains("E-RANGE-PORT-OVERFLOW"));
+        assert!(err.contains(crate::diagnostic_catalog_ssot::ERR_E_RANGE_PORT_OVERFLOW));
     }
 
     #[test]

@@ -867,7 +867,7 @@ fn pipe_demo(x: Int) -> Int {
         assert_eq!(err.code, ERR_SYN_NO_AT_ATTR);
         assert_eq!(err.line, 1);
         assert_eq!(err.col, 1);
-        assert!(err.to_string().contains("E-SYN-NO-AT-ATTR"));
+        assert!(err.to_string().contains(crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR));
     }
 
     #[test]

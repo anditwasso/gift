@@ -67,6 +67,9 @@ use std::fmt;
 // ============================================================================
 
 use crate::det_prng::FAULT_SCHEDULE_SALT;
+
+#[cfg(test)]
+const ERR_E_INV_CONSERVATION: &str = "E-INV-CONSERVATION";
 pub use crate::det_prng::SplitMix64;
 
 /// FNV-1a 64-bit offset basis (matches `dst_1000_harness.rs`).
@@ -1675,14 +1678,14 @@ mod tests {
                 if s.action_kind == "lock_funds" && s.payload >= 10 {
                     locked = true;
                 } else if locked && s.action_kind == "withdraw_unverified" && s.payload >= 100 {
-                    return Some("E-INV-CONSERVATION".to_owned());
+                    return Some(ERR_E_INV_CONSERVATION.to_owned());
                 }
             }
             None
         };
 
         let report = shrink_counterexample(&trace, oracle).expect("initial trace must fail");
-        assert_eq!(report.failure_tag, "E-INV-CONSERVATION");
+        assert_eq!(report.failure_tag, ERR_E_INV_CONSERVATION);
         assert_eq!(report.minimized_len, 2);
         assert!(report.is_one_minimal);
         assert_eq!(report.minimized.steps[0].action_kind, "lock_funds");

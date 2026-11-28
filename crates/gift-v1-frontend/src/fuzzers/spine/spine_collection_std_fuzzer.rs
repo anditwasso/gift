@@ -52,6 +52,12 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use crate::diagnostic_catalog_ssot::ERR_E_COL_NONDETERMINISTIC;
+
+const ERR_E_COL_INVALID_TYPE: &str = "E-COL-INVALID-TYPE";
+const ERR_E_MOD_UNKNOWN_STD: &str = "E-MOD-UNKNOWN-STD";
+const ERR_E_MOD_UNKNOWN_SYMBOL: &str = "E-MOD-UNKNOWN-SYMBOL";
+const ERR_E_TYP_NO_FLOAT: &str = "E-TYP-NO-FLOAT";
 
 /// Process-local monotonic counter for collision-free temp directories during
 /// concurrent live `rustc` differential batch executions.
@@ -553,7 +559,7 @@ fn generate_invalid_std_collection_case(
                 expect_valid: false,
                 source,
                 expected_int_result: None,
-                expected_code_prefix: Some("E-COL-NONDETERMINISTIC".to_string()),
+                expected_code_prefix: Some(ERR_E_COL_NONDETERMINISTIC.to_string()),
             }
         }
         // 1: Unknown standard library module `use std.bogus_quantum_ai;`
@@ -572,7 +578,7 @@ fn generate_invalid_std_collection_case(
                 expect_valid: false,
                 source,
                 expected_int_result: None,
-                expected_code_prefix: Some("E-MOD-UNKNOWN-STD".to_string()),
+                expected_code_prefix: Some(ERR_E_MOD_UNKNOWN_STD.to_string()),
             }
         }
         // 2: Forbidden floating-point collection element (`Vec<f64>`, `BTreeMap<Int, Float>`, ...)
@@ -607,7 +613,7 @@ fn generate_invalid_std_collection_case(
                 expect_valid: false,
                 source,
                 expected_int_result: None,
-                expected_code_prefix: Some("E-TYP-NO-FLOAT".to_string()),
+                expected_code_prefix: Some(ERR_E_TYP_NO_FLOAT.to_string()),
             }
         }
         // 3: Unknown symbol inside a valid canonical `std.<mod>.<bogus_sym>;`
@@ -625,7 +631,7 @@ fn generate_invalid_std_collection_case(
                 expect_valid: false,
                 source,
                 expected_int_result: None,
-                expected_code_prefix: Some("E-MOD-UNKNOWN-SYMBOL".to_string()),
+                expected_code_prefix: Some(ERR_E_MOD_UNKNOWN_SYMBOL.to_string()),
             }
         }
         // 4: Malformed collection generic arity (`BTreeMap<Int>`, `BTreeSet<Int, Int>`, ...)
@@ -649,7 +655,7 @@ fn generate_invalid_std_collection_case(
                 expect_valid: false,
                 source,
                 expected_int_result: None,
-                expected_code_prefix: Some("E-COL-INVALID-TYPE".to_string()),
+                expected_code_prefix: Some(ERR_E_COL_INVALID_TYPE.to_string()),
             }
         }
     }
@@ -1228,11 +1234,11 @@ mod tests {
             .iter()
             .filter_map(|c| c.expected_code_prefix.as_deref())
             .collect();
-        assert!(prefixes.contains("E-COL-NONDETERMINISTIC"));
-        assert!(prefixes.contains("E-MOD-UNKNOWN-STD"));
-        assert!(prefixes.contains("E-MOD-UNKNOWN-SYMBOL"));
-        assert!(prefixes.contains("E-TYP-NO-FLOAT"));
-        assert!(prefixes.contains("E-COL-INVALID-TYPE"));
+        assert!(prefixes.contains(ERR_E_COL_NONDETERMINISTIC));
+        assert!(prefixes.contains(ERR_E_MOD_UNKNOWN_STD));
+        assert!(prefixes.contains(ERR_E_MOD_UNKNOWN_SYMBOL));
+        assert!(prefixes.contains(ERR_E_TYP_NO_FLOAT));
+        assert!(prefixes.contains(ERR_E_COL_INVALID_TYPE));
     }
 
     #[test]
@@ -1245,10 +1251,11 @@ mod tests {
             fn main() -> Int { 1 }
         "#;
         let hm_diags = spine_check_source("bad_hm.gift", hash_map_src)
-            .expect_err("HashMap must be rejected with E-COL-NONDETERMINISTIC");
+            .expect_err("HashMap must be rejected as non-deterministic");
         assert!(
-            hm_diags.iter().any(|d| d.code == "E-COL-NONDETERMINISTIC"),
-            "expected E-COL-NONDETERMINISTIC, got: {hm_diags:?}"
+            hm_diags.iter().any(|d| d.code == ERR_E_COL_NONDETERMINISTIC),
+            "expected {}, got: {hm_diags:?}",
+            ERR_E_COL_NONDETERMINISTIC
         );
 
         let hash_set_src = r#"
@@ -1257,10 +1264,11 @@ mod tests {
             fn f(s: HashSet<Int>) -> Int { 1 }
         "#;
         let hs_diags = spine_check_source("bad_hs.gift", hash_set_src)
-            .expect_err("HashSet must be rejected with E-COL-NONDETERMINISTIC");
+            .expect_err("HashSet must be rejected as non-deterministic");
         assert!(
-            hs_diags.iter().any(|d| d.code == "E-COL-NONDETERMINISTIC"),
-            "expected E-COL-NONDETERMINISTIC, got: {hs_diags:?}"
+            hs_diags.iter().any(|d| d.code == ERR_E_COL_NONDETERMINISTIC),
+            "expected {}, got: {hs_diags:?}",
+            ERR_E_COL_NONDETERMINISTIC
         );
 
         // 2. Unknown std module -> E-MOD-UNKNOWN-STD
@@ -1270,10 +1278,11 @@ mod tests {
             fn main() -> Int { 1 }
         "#;
         let std_diags = spine_check_source("bad_std.gift", bogus_std_src)
-            .expect_err("unknown std module must be rejected with E-MOD-UNKNOWN-STD");
+            .expect_err("unknown std module must be rejected");
         assert!(
-            std_diags.iter().any(|d| d.code == "E-MOD-UNKNOWN-STD"),
-            "expected E-MOD-UNKNOWN-STD, got: {std_diags:?}"
+            std_diags.iter().any(|d| d.code == ERR_E_MOD_UNKNOWN_STD),
+            "expected {}, got: {std_diags:?}",
+            ERR_E_MOD_UNKNOWN_STD
         );
 
         // 3. Unknown std symbol -> E-MOD-UNKNOWN-SYMBOL
@@ -1283,10 +1292,11 @@ mod tests {
             fn main() -> Int { 1 }
         "#;
         let sym_diags = spine_check_source("bad_sym.gift", bogus_sym_src)
-            .expect_err("unknown std symbol must be rejected with E-MOD-UNKNOWN-SYMBOL");
+            .expect_err("unknown std symbol must be rejected");
         assert!(
-            sym_diags.iter().any(|d| d.code == "E-MOD-UNKNOWN-SYMBOL"),
-            "expected E-MOD-UNKNOWN-SYMBOL, got: {sym_diags:?}"
+            sym_diags.iter().any(|d| d.code == ERR_E_MOD_UNKNOWN_SYMBOL),
+            "expected {}, got: {sym_diags:?}",
+            ERR_E_MOD_UNKNOWN_SYMBOL
         );
 
         // 4. Floating-point collection element -> E-TYP-NO-FLOAT
@@ -1297,10 +1307,11 @@ mod tests {
             fn main() -> Int { 1 }
         "#;
         let fl_diags = spine_check_source("bad_float_col.gift", float_col_src)
-            .expect_err("Vec<f64> and BTreeMap<Int, Float> must be rejected with E-TYP-NO-FLOAT");
+            .expect_err("Vec<f64> and BTreeMap<Int, Float> must be rejected as forbidden floats");
         assert!(
-            fl_diags.iter().any(|d| d.code == "E-TYP-NO-FLOAT"),
-            "expected E-TYP-NO-FLOAT, got: {fl_diags:?}"
+            fl_diags.iter().any(|d| d.code == ERR_E_TYP_NO_FLOAT),
+            "expected {}, got: {fl_diags:?}",
+            ERR_E_TYP_NO_FLOAT
         );
     }
 

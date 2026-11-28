@@ -24,6 +24,7 @@ use std::fmt::Write as _;
 
 /// Stage identifier for wire bundle packaging and round-trip verification diagnostics.
 pub const STAGE_WIRE_BUNDLE: &str = "stage6_wire_bundle";
+const ERR_E_WIRE_ROUNDTRIP_FAILED: &str = "E-WIRE-ROUNDTRIP-FAILED";
 
 /// Complete cryptographically verifiable binary wire bundle produced from a
 /// 6-stage single-spine compilation of a `.gift` source module.
@@ -316,7 +317,7 @@ fn format_wire_error(contract: &str, err: WireError) -> String {
 
 fn wire_roundtrip_diagnostic(file_name: &str, reason: String) -> UnifiedDiagnostic {
     UnifiedDiagnostic {
-        code: "E-WIRE-ROUNDTRIP-FAILED".to_string(),
+        code: ERR_E_WIRE_ROUNDTRIP_FAILED.to_string(),
         stage: STAGE_WIRE_BUNDLE.to_string(),
         file: file_name.to_string(),
         line: 1,
@@ -335,6 +336,8 @@ fn wire_roundtrip_diagnostic(file_name: &str, reason: String) -> UnifiedDiagnost
 #[cfg(test)]
 mod tests {
     use super::*;
+    const ERR_E_PAT_NON_EXHAUSTIVE: &str = "E-PAT-NON-EXHAUSTIVE";
+    const ERR_E_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
     use crate::wire_contracts::{GFC1_MAGIC, GFI1_MAGIC, GFTSPAN1_MAGIC};
 
     const VALID_VAULT_SOURCE: &str = r#"
@@ -486,7 +489,7 @@ design Vault {
         "#;
         let match_diags = build_and_package_wire_bundle("bad_match", "bad_match.gift", bad_match)
             .expect_err("non-exhaustive match must be rejected");
-        assert!(match_diags.iter().any(|d| d.code == "E-PAT-NON-EXHAUSTIVE"));
+        assert!(match_diags.iter().any(|d| d.code == ERR_E_PAT_NON_EXHAUSTIVE));
 
         let weak_vault = r#"
             design WeakVault {
@@ -504,7 +507,7 @@ design Vault {
         assert!(
             ver_diags
                 .iter()
-                .any(|d| d.code == "E-VER-NONNEG-VIOLATED" && d.witness.is_some())
+                .any(|d| d.code == ERR_E_VER_NONNEG_VIOLATED && d.witness.is_some())
         );
     }
 

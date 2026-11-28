@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+use crate::diagnostic_catalog_ssot::ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP;
+
+const ERR_E_OWN_STACK_OVERFLOW_BOUND: &str = "E-OWN-STACK-OVERFLOW-BOUND";
+const ERR_E_VER_TERMINATION_UNPROVEN: &str = "E-VER-TERMINATION-UNPROVEN";
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{Block, Expr, Program, Stmt};
@@ -84,7 +89,7 @@ pub(super) fn scan_unbounded_loops(src: &str, masked: &str, collector: &mut Find
                             if closed_ok && !line_has_termination_bound(&raw_lines, one_based_line)
                             {
                                 collector.push(
-                                    "E-VER-TERMINATION-UNPROVEN",
+                                    ERR_E_VER_TERMINATION_UNPROVEN,
                                     one_based_line,
                                     start + 1,
                                     "unbounded `while true` loop requires a `max_iters` or `decreases` termination bound",
@@ -102,7 +107,7 @@ pub(super) fn scan_unbounded_loops(src: &str, masked: &str, collector: &mut Find
                         && !line_has_termination_bound(&raw_lines, one_based_line)
                     {
                         collector.push(
-                            "E-VER-TERMINATION-UNPROVEN",
+                            ERR_E_VER_TERMINATION_UNPROVEN,
                             one_based_line,
                             start + 1,
                             "unbounded `loop` requires a `max_iters` or `decreases` termination bound",
@@ -132,7 +137,7 @@ pub(super) fn check_static_stack_depth(prog: &Program, collector: &mut FindingCo
         // Detect unconditional direct self-recursion (guaranteed stack overflow).
         if block_has_unconditional_call_to(&func.body, &func.name) {
             collector.push(
-                "E-OWN-STACK-OVERFLOW-BOUND",
+                ERR_E_OWN_STACK_OVERFLOW_BOUND,
                 func.span.line.max(1),
                 func.span.col.max(1),
                 format!(
@@ -154,7 +159,7 @@ pub(super) fn check_static_stack_depth(prog: &Program, collector: &mut FindingCo
                     .copied()
                     .unwrap_or((func.span.line.max(1), func.span.col.max(1)));
                 collector.push(
-                    "E-OWN-STACK-OVERFLOW-BOUND",
+                    ERR_E_OWN_STACK_OVERFLOW_BOUND,
                     line,
                     col,
                     format!(
@@ -169,7 +174,7 @@ pub(super) fn check_static_stack_depth(prog: &Program, collector: &mut FindingCo
                     .copied()
                     .unwrap_or((func.span.line.max(1), func.span.col.max(1)));
                 collector.push(
-                    "E-OWN-STACK-OVERFLOW-BOUND",
+                    ERR_E_OWN_STACK_OVERFLOW_BOUND,
                     line,
                     col,
                     format!(
@@ -377,7 +382,7 @@ pub(super) fn scan_loop_control_outside_loop(masked: &str, collector: &mut Findi
                     }
                     "break" | "continue" if loop_brace_depths.is_empty() => {
                         collector.push(
-                            "E-PAR-LOOP-CTRL-OUTSIDE-LOOP",
+                            ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP,
                             line_idx + 1,
                             start + 1,
                             format!(

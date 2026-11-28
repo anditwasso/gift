@@ -33,6 +33,10 @@ use std::fmt::Write as _;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::Command;
+
+const ERR_E_MUT_IMMUTABLE: &str = "E-MUT-IMMUTABLE";
+const ERR_E_TYP_UNKNOWN_VARIANT: &str = "E-TYP-UNKNOWN-VARIANT";
+const ERR_PREFIX_E_PAT: &str = "E-PAT-";
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Process-local monotonic counter for collision-free temp directories during
@@ -887,7 +891,7 @@ fn generate_invalid_immutable_let_assign(
         expect_valid: false,
         source,
         expected_int_result: None,
-        expected_code: Some("E-MUT-IMMUTABLE".to_string()),
+        expected_code: Some(ERR_E_MUT_IMMUTABLE.to_string()),
     }
 }
 
@@ -946,7 +950,7 @@ fn generate_invalid_unknown_variant(seed: u64, rng: &mut SplitMix64) -> Ownershi
         expect_valid: false,
         source,
         expected_int_result: None,
-        expected_code: Some("E-TYP-UNKNOWN-VARIANT".to_string()),
+        expected_code: Some(ERR_E_TYP_UNKNOWN_VARIANT.to_string()),
     }
 }
 
@@ -1073,7 +1077,7 @@ fn evaluate_single_case(case: &OwnershipPatternFuzzCase) -> CaseVerdict {
             Err(diags) => {
                 let has_pat_err = diags
                     .iter()
-                    .any(|d| d.code.starts_with("E-PAT-") || d.code == WARN_PAT_REDUNDANT);
+                    .any(|d| d.code.starts_with(ERR_PREFIX_E_PAT) || d.code == WARN_PAT_REDUNDANT);
                 return if has_pat_err {
                     CaseVerdict::InvalidRejected
                 } else {
@@ -1621,8 +1625,8 @@ mod tests {
         let codes: BTreeSet<String> = c1.iter().filter_map(|c| c.expected_code.clone()).collect();
         assert!(codes.contains(ERR_PAT_NON_EXHAUSTIVE));
         assert!(codes.contains(WARN_PAT_REDUNDANT));
-        assert!(codes.contains("E-MUT-IMMUTABLE"));
-        assert!(codes.contains("E-TYP-UNKNOWN-VARIANT"));
+        assert!(codes.contains(ERR_E_MUT_IMMUTABLE));
+        assert!(codes.contains(ERR_E_TYP_UNKNOWN_VARIANT));
     }
 
     #[test]

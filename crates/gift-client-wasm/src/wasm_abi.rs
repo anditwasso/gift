@@ -227,7 +227,12 @@ mod wasm32_ffi {
     // atomic `LinearChannelGate` CAS transitions (`INPUT_GATE`/`OUTPUT_GATE`) preventing
     // re-entrant aliasing or duplicate consumption. Wrapping in `UnsafeCell` also avoids
     // Rust 2024 `static_mut_refs` UB.
-    #[allow(unsafe_code)]
+    #[allow(
+        unsafe_code,
+        reason = "single-threaded wasm32 without atomics; LinearChannelGate serializes all access"
+    )]
+    // SAFETY: WasmLinearBuf is only compiled on single-threaded wasm32 without atomics;
+    // LinearChannelGate serializes all reads and writes exclusively.
     unsafe impl Sync for WasmLinearBuf {}
 
     static INPUT_BUF: WasmLinearBuf = WasmLinearBuf(UnsafeCell::new([0u8; IO_BUF_LEN]));
@@ -236,7 +241,7 @@ mod wasm32_ffi {
     static OUTPUT_GATE: LinearChannelGate = LinearChannelGate::new();
 
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_input_ptr() -> *mut u8 {
         let _ = INPUT_GATE.reset();
@@ -244,14 +249,14 @@ mod wasm32_ffi {
     }
 
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_output_ptr() -> *const u8 {
         OUTPUT_BUF.0.get() as *const u8
     }
 
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_buf_cap() -> usize {
         IO_BUF_LEN
@@ -260,7 +265,7 @@ mod wasm32_ffi {
     /// Atomically commits `len` bytes written to `INPUT_BUF` (`Empty -> Writing -> Ready`).
     /// Returns `0` on success or a `ChannelError as u16` code on failure.
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_input_commit(len: usize) -> u16 {
         if len > IO_BUF_LEN {
@@ -278,7 +283,7 @@ mod wasm32_ffi {
     /// Atomically consumes the ready output payload once (`Ready -> Consuming -> Consumed`),
     /// returning its byte length (`32`) on first call and `0` on any duplicate consume.
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_output_consume_len() -> usize {
         let Ok(len) = OUTPUT_GATE.try_begin_consume() else {
@@ -290,7 +295,7 @@ mod wasm32_ffi {
 
     /// Resets consumed linear channels back to `Empty`. Returns `0` on success or `ChannelError::Busy as u16`.
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_channel_reset() -> u16 {
         if let Err(err) = INPUT_GATE.reset() {
@@ -304,7 +309,7 @@ mod wasm32_ffi {
 
     /// Returns `0` on success, or a deterministic `ValidationErrorCode as u16` on failure.
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_validate_i64_range(
         field_tag: u32,
@@ -328,7 +333,7 @@ mod wasm32_ffi {
     /// Validates that the UTF-8 string in `INPUT_BUF[0..len]` satisfies the byte-length bounds.
     /// Enforces atomic single-shot consumption via `INPUT_GATE` to block re-entrancy and double-consume.
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_validate_str_len(
         field_tag: u32,
@@ -358,12 +363,12 @@ mod wasm32_ffi {
             }
             Err(err) => return err as u16,
         };
-        // SAFETY:
-        // 1. `effective_len <= IO_BUF_LEN` is enforced above, so `[0..effective_len]` is strictly in bounds.
-        // 2. `INPUT_BUF` is a static, properly aligned, initialized `[u8; IO_BUF_LEN]`.
-        // 3. `INPUT_GATE` is atomically in `ChannelState::Consuming` under single-threaded `wasm32`
-        //    (without `atomics`), guaranteeing exclusive non-reentrant read access until `finish_consume`.
         let code = {
+            // SAFETY:
+            // 1. `effective_len <= IO_BUF_LEN` is enforced above, so `[0..effective_len]` is strictly in bounds.
+            // 2. `INPUT_BUF` is a static, properly aligned, initialized `[u8; IO_BUF_LEN]`.
+            // 3. `INPUT_GATE` is atomically in `ChannelState::Consuming` under single-threaded `wasm32`
+            //    (without `atomics`), guaranteeing exclusive non-reentrant read access until `finish_consume`.
             let slice = unsafe {
                 core::slice::from_raw_parts(
                     INPUT_BUF.0.get().cast::<u8>().cast_const(),
@@ -390,7 +395,7 @@ mod wasm32_ffi {
 
     /// Cross-field invariant check `lhs <= rhs`.
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_validate_le(rhs_field_tag: u32, lhs: i64, rhs: i64) -> u16 {
         let mut report = ValidationReport::<1>::new();
@@ -401,7 +406,7 @@ mod wasm32_ffi {
     /// Derives a 32-byte lowercase hex idempotency token into `OUTPUT_BUF[0..32]` and returns the byte count (32),
     /// or `0` if `OUTPUT_GATE` is busy or holds an unconsumed payload.
     // SAFETY: Exported symbol name is unique within the `gift-client-wasm` C-ABI surface.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "WASM C-ABI linear-memory export boundary")]
     #[unsafe(no_mangle)]
     pub extern "C" fn gift_wasm_derive_idem_token(
         schema_fp: u64,

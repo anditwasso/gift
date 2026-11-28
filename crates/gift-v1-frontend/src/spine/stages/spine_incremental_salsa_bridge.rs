@@ -327,6 +327,7 @@ fn transitive_dependents_with_dotted_imports(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR;
 
     fn sample_workspace(math_src: &str) -> Vec<SourceFile> {
         vec![
@@ -565,7 +566,7 @@ pub fn add_fee(a: Int, b: Int) -> Int {
         assert!(
             diags
                 .iter()
-                .any(|d| d.code == "E-SYN-NO-AT-ATTR" && d.file == "src/math.gift"),
+                .any(|d| d.code == ERR_E_SYN_NO_AT_ATTR && d.file == "src/math.gift"),
             "expected E-SYN-NO-AT-ATTR on src/math.gift, got: {diags:?}"
         );
 

@@ -1,6 +1,5 @@
-# SEC Editor / Formatter Projection (Issue #209 Phase A)
-# Mirrors .gitattributes: governed text is canonical LF with final newline.
-# Editors and formatters read this to avoid producing CRLF materialization.
+# Gift Canonical EditorConfig (mirrors .gitattributes & rustfmt.toml)
+# Governed text is canonical UTF-8 with LF line endings and a final newline.
 
 root = true
 
@@ -10,6 +9,22 @@ end_of_line = lf
 insert_final_newline = true
 trim_trailing_whitespace = true
 indent_style = space
+indent_size = 2
+
+[*.rs]
+indent_size = 4
+max_line_length = 100
+
+[*.gift]
+indent_size = 4
+
+[*.py]
+indent_size = 4
+
+[*.lean]
+indent_size = 2
+
+[*.{toml,yml,yaml,json}]
 indent_size = 2
 
 [*.{md,markdown}]

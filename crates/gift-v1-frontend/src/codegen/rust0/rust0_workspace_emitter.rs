@@ -28,6 +28,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+const ERR_E_ZONE_ROOT_CLIPPY_ALL: &str = "E-ZONE-ROOT-CLIPPY-ALL";
+const ERR_E_ZONE_ROOT_CLIPPY_LINTS: &str = "E-ZONE-ROOT-CLIPPY-LINTS";
+const ERR_E_ZONE_ROOT_CLIPPY_PEDANTIC: &str = "E-ZONE-ROOT-CLIPPY-PEDANTIC";
+const ERR_E_ZONE_ROOT_RELEASE_CGU: &str = "E-ZONE-ROOT-RELEASE-CGU";
+const ERR_E_ZONE_ROOT_RELEASE_LTO: &str = "E-ZONE-ROOT-RELEASE-LTO";
+const ERR_E_ZONE_ROOT_RELEASE_PANIC: &str = "E-ZONE-ROOT-RELEASE-PANIC";
+const ERR_E_ZONE_ROOT_RELEASE_PROFILE: &str = "E-ZONE-ROOT-RELEASE-PROFILE";
+const ERR_E_ZONE_ROOT_RELEASE_STRIP: &str = "E-ZONE-ROOT-RELEASE-STRIP";
+const ERR_E_ZONE_ROOT_RESOLVER: &str = "E-ZONE-ROOT-RESOLVER";
+const ERR_E_ZONE_ROOT_RUST_LINTS: &str = "E-ZONE-ROOT-RUST-LINTS";
+const ERR_E_ZONE_ROOT_UNSAFE_FORBID: &str = "E-ZONE-ROOT-UNSAFE-FORBID";
+const ERR_E_ZONE_ROOT_WORKSPACE: &str = "E-ZONE-ROOT-WORKSPACE";
+
 /// Canonical Rust edition enforced across the generated workspace.
 pub const WORKSPACE_EDITION: &str = "2024";
 
@@ -686,15 +699,15 @@ pub fn verify_workspace_zone_dag(workspace: &EjectableRustWorkspace) -> Result<(
 
 fn verify_root_manifest(root_toml: &str, violations: &mut Vec<String>) {
     let required_fragments: [(&str, &str); 9] = [
-        ("[workspace]", "E-ZONE-ROOT-WORKSPACE"),
-        ("resolver = \"3\"", "E-ZONE-ROOT-RESOLVER"),
-        ("[workspace.lints.rust]", "E-ZONE-ROOT-RUST-LINTS"),
-        ("unsafe_code = \"forbid\"", "E-ZONE-ROOT-UNSAFE-FORBID"),
-        ("[workspace.lints.clippy]", "E-ZONE-ROOT-CLIPPY-LINTS"),
-        ("all = \"deny\"", "E-ZONE-ROOT-CLIPPY-ALL"),
-        ("pedantic = \"warn\"", "E-ZONE-ROOT-CLIPPY-PEDANTIC"),
-        ("[profile.release]", "E-ZONE-ROOT-RELEASE-PROFILE"),
-        ("lto = \"fat\"", "E-ZONE-ROOT-RELEASE-LTO"),
+        ("[workspace]", ERR_E_ZONE_ROOT_WORKSPACE),
+        ("resolver = \"3\"", ERR_E_ZONE_ROOT_RESOLVER),
+        ("[workspace.lints.rust]", ERR_E_ZONE_ROOT_RUST_LINTS),
+        ("unsafe_code = \"forbid\"", ERR_E_ZONE_ROOT_UNSAFE_FORBID),
+        ("[workspace.lints.clippy]", ERR_E_ZONE_ROOT_CLIPPY_LINTS),
+        ("all = \"deny\"", ERR_E_ZONE_ROOT_CLIPPY_ALL),
+        ("pedantic = \"warn\"", ERR_E_ZONE_ROOT_CLIPPY_PEDANTIC),
+        ("[profile.release]", ERR_E_ZONE_ROOT_RELEASE_PROFILE),
+        ("lto = \"fat\"", ERR_E_ZONE_ROOT_RELEASE_LTO),
     ];
     for (needle, code) in required_fragments {
         if !root_toml.contains(needle) {
@@ -705,9 +718,9 @@ fn verify_root_manifest(root_toml: &str, violations: &mut Vec<String>) {
     }
 
     let release_fragments: [(&str, &str); 3] = [
-        ("codegen-units = 1", "E-ZONE-ROOT-RELEASE-CGU"),
-        ("panic = \"abort\"", "E-ZONE-ROOT-RELEASE-PANIC"),
-        ("strip = \"symbols\"", "E-ZONE-ROOT-RELEASE-STRIP"),
+        ("codegen-units = 1", ERR_E_ZONE_ROOT_RELEASE_CGU),
+        ("panic = \"abort\"", ERR_E_ZONE_ROOT_RELEASE_PANIC),
+        ("strip = \"symbols\"", ERR_E_ZONE_ROOT_RELEASE_STRIP),
     ];
     for (needle, code) in release_fragments {
         if !root_toml.contains(needle) {
@@ -1517,6 +1530,14 @@ fn validate_license(license: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    const ERR_E_FS_PATH_TRAVERSAL: &str = "E-FS-PATH-TRAVERSAL";
+    const ERR_E_ZONE_A_EXT_DEP: &str = "E-ZONE-A-EXT-DEP";
+    const ERR_E_ZONE_DAG_CYCLE: &str = "E-ZONE-DAG-CYCLE";
+    const ERR_E_ZONE_REVERSE_DEP: &str = "E-ZONE-REVERSE-DEP";
+    const ERR_E_ZONE_UNSAFE_ATTR: &str = "E-ZONE-UNSAFE-ATTR";
+    const ERR_E_ZONE_UNSAFE_CODE: &str = "E-ZONE-UNSAFE-CODE";
+    const ERR_E_ZONE_VENDOR_LOCKIN: &str = "E-ZONE-VENDOR-LOCKIN";
+
     fn sample_spec_with_effects(effects: &[&str]) -> EjectableWorkspaceSpec {
         let mut spec = EjectableWorkspaceSpec::minimal_template("treasury_engine");
         for &eff in effects {
@@ -1644,7 +1665,7 @@ mod tests {
         }
 
         let err = verify_workspace_zone_dag(&ws).expect_err("must reject Zone A external dep");
-        assert!(err.iter().any(|msg| msg.contains("E-ZONE-A-EXT-DEP")));
+        assert!(err.iter().any(|msg| msg.contains(ERR_E_ZONE_A_EXT_DEP)));
     }
 
     #[test]
@@ -1660,8 +1681,8 @@ mod tests {
         }
 
         let err = verify_workspace_zone_dag(&ws).expect_err("must reject reverse deps and cycle");
-        assert!(err.iter().any(|msg| msg.contains("E-ZONE-REVERSE-DEP")));
-        assert!(err.iter().any(|msg| msg.contains("E-ZONE-DAG-CYCLE")));
+        assert!(err.iter().any(|msg| msg.contains(ERR_E_ZONE_REVERSE_DEP)));
+        assert!(err.iter().any(|msg| msg.contains(ERR_E_ZONE_DAG_CYCLE)));
     }
 
     #[test]
@@ -1675,8 +1696,8 @@ mod tests {
         );
 
         let err = verify_workspace_zone_dag(&ws).expect_err("must reject unsafe");
-        assert!(err.iter().any(|msg| msg.contains("E-ZONE-UNSAFE-ATTR")));
-        assert!(err.iter().any(|msg| msg.contains("E-ZONE-UNSAFE-CODE")));
+        assert!(err.iter().any(|msg| msg.contains(ERR_E_ZONE_UNSAFE_ATTR)));
+        assert!(err.iter().any(|msg| msg.contains(ERR_E_ZONE_UNSAFE_CODE)));
     }
 
     #[test]
@@ -1689,7 +1710,7 @@ mod tests {
         }
 
         let err = verify_workspace_zone_dag(&ws).expect_err("must reject gift vendor lock-in");
-        assert!(err.iter().any(|msg| msg.contains("E-ZONE-VENDOR-LOCKIN")));
+        assert!(err.iter().any(|msg| msg.contains(ERR_E_ZONE_VENDOR_LOCKIN)));
     }
 
     #[test]
@@ -1770,7 +1791,7 @@ mod tests {
         assert!(adapters.contains("pub fn exists("));
         assert!(adapters.contains("std::path::Path::new"));
         assert!(adapters.contains("std::path::Component::ParentDir"));
-        assert!(adapters.contains("E-FS-PATH-TRAVERSAL"));
+        assert!(adapters.contains(ERR_E_FS_PATH_TRAVERSAL));
         assert!(adapters.contains("raw_path.replace('\\\\', \"/\")"));
 
         // 3. Process adapter

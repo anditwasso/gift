@@ -12,6 +12,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{BinOp, Block, Expr, Program, Span, Stmt, Type};
 
+use crate::diagnostic_catalog_ssot::ERR_E_EFF_UNDECLARED;
+const ERR_COH_OVERLAP: &str = "E-COH-OVERLAP";
+const ERR_SEM_LOOP_CONTROL_OUTSIDE_FOR: &str = "E-SEM-LOOP-CONTROL-OUTSIDE-FOR";
+const ERR_TYP_UNIT_MISMATCH: &str = "E-TYP-UNIT-MISMATCH";
+const ERR_ZONE_C_FFI_CONTAMINATION: &str = "E-ZONE-C-FFI-CONTAMINATION";
+
 // ============================================================================
 // P-1 Stage 3 Static Semantics & EB-2 Three-Zone Type/Effect Checker
 // ============================================================================
@@ -631,7 +637,7 @@ fn inspect_p1_ir_expr(
                         .is_some_and(|c| c.is_ascii_uppercase()))
             {
                 state.diagnostics.push(format!(
-                    "[E-EFF-UNDECLARED] line {}, col {}: function `{fn_name}` performs `{effect_name}.{op}` without declaring effect `{effect_name}`",
+                    "[{ERR_E_EFF_UNDECLARED}] line {}, col {}: function `{fn_name}` performs `{effect_name}.{op}` without declaring effect `{effect_name}`",
                     span.line.max(1),
                     span.col.max(1)
                 ));
@@ -828,7 +834,7 @@ fn check_ir_expr_unit<'a>(
                 return Some(unit_name);
             }
             ctx.diagnostics.push(format!(
-                "[E-TYP-UNIT-MISMATCH] line {}, col {}: bare integer literal `{lit}` is not compatible with unit `{unit_name}` in `{owner_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)",
+                "[{ERR_TYP_UNIT_MISMATCH}] line {}, col {}: bare integer literal `{lit}` is not compatible with unit `{unit_name}` in `{owner_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)",
                 span.line.max(1),
                 span.col.max(1)
             ));
@@ -850,7 +856,7 @@ fn check_ir_expr_unit<'a>(
                 && exp != act
             {
                 ctx.diagnostics.push(format!(
-                        "[E-TYP-UNIT-MISMATCH] line {}, col {}: expected unit `{exp}`, found `{act}` for `{name}` in `{owner_name}`",
+                        "[{ERR_TYP_UNIT_MISMATCH}] line {}, col {}: expected unit `{exp}`, found `{act}` for `{name}` in `{owner_name}`",
                         span.line.max(1),
                         span.col.max(1)
                     ));
@@ -916,7 +922,7 @@ fn check_ir_expr_unit<'a>(
                             && !has_matching_unit_suffix(ctx, span, lit, u)
                         {
                             ctx.diagnostics.push(format!(
-                                    "[E-TYP-UNIT-MISMATCH] line {}, col {}: cannot combine unit `{u}` with bare non-zero integer literal `{lit}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
+                                    "[{ERR_TYP_UNIT_MISMATCH}] line {}, col {}: cannot combine unit `{u}` with bare non-zero integer literal `{lit}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
                                     span.line.max(1),
                                     span.col.max(1)
                                 ));
@@ -929,7 +935,7 @@ fn check_ir_expr_unit<'a>(
                             && !has_matching_unit_suffix(ctx, span, lit, u)
                         {
                             ctx.diagnostics.push(format!(
-                                    "[E-TYP-UNIT-MISMATCH] line {}, col {}: cannot combine bare non-zero integer literal `{lit}` with unit `{u}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
+                                    "[{ERR_TYP_UNIT_MISMATCH}] line {}, col {}: cannot combine bare non-zero integer literal `{lit}` with unit `{u}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
                                     span.line.max(1),
                                     span.col.max(1)
                                 ));
@@ -939,7 +945,7 @@ fn check_ir_expr_unit<'a>(
                     (Some(lu), Some(ru)) => {
                         if lu != ru {
                             ctx.diagnostics.push(format!(
-                                "[E-TYP-UNIT-MISMATCH] line {}, col {}: incompatible unit dimensions `{lu}` and `{ru}` in `{owner_name}`",
+                                "[{ERR_TYP_UNIT_MISMATCH}] line {}, col {}: incompatible unit dimensions `{lu}` and `{ru}` in `{owner_name}`",
                                 span.line.max(1),
                                 span.col.max(1)
                             ));
@@ -1373,7 +1379,7 @@ fn check_p1_ir_unit_types(
                     && !has_matching_unit_suffix(&ctx, st.span, st.init, u)
                 {
                     ctx.diagnostics.push(format!(
-                        "[E-TYP-UNIT-MISMATCH] line {}, col {}: bare integer initializer `{}` is not compatible with state `{}: {u}` in `{}` (only zero-identity `0` is implicitly inferred as `0{u}`)",
+                        "[{ERR_TYP_UNIT_MISMATCH}] line {}, col {}: bare integer initializer `{}` is not compatible with state `{}: {u}` in `{}` (only zero-identity `0` is implicitly inferred as `0{u}`)",
                         st.span.line.max(1),
                         st.span.col.max(1),
                         st.init,
@@ -1473,7 +1479,7 @@ fn check_p1_source_unit_tokens(
                             && reported_coords.insert((*line, *col))
                         {
                             diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{lit}` is not compatible with unit `{ty_name}` for `{var_name}` (only zero-identity `0` is implicitly inferred as `0{ty_name}`)"
+                                            "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: bare integer literal `{lit}` is not compatible with unit `{ty_name}` for `{var_name}` (only zero-identity `0` is implicitly inferred as `0{ty_name}`)"
                                         ));
                         }
                     }
@@ -1493,7 +1499,7 @@ fn check_p1_source_unit_tokens(
                             && reported_coords.insert((*line, *col))
                         {
                             diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{signed}` is not compatible with unit `{ty_name}` for `{var_name}` (only zero-identity `0` is implicitly inferred as `0{ty_name}`)"
+                                            "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: bare integer literal `{signed}` is not compatible with unit `{ty_name}` for `{var_name}` (only zero-identity `0` is implicitly inferred as `0{ty_name}`)"
                                         ));
                         }
                     }
@@ -1509,7 +1515,7 @@ fn check_p1_source_unit_tokens(
                         && reported_coords.insert((*line, *col)) =>
                     {
                         diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: unit literal `{suffix}` is not compatible with expected unit `{ty_name}` for `{var_name}`"
+                                            "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: unit literal `{suffix}` is not compatible with expected unit `{ty_name}` for `{var_name}`"
                                         ));
                     }
                     _ => {}
@@ -1542,7 +1548,7 @@ fn check_p1_source_unit_tokens(
                                 && reported_coords.insert((*line, *col))
                             {
                                 diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{lit}` cannot be assigned to `{lhs_name}: {unit_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)"
+                                            "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: bare integer literal `{lit}` cannot be assigned to `{lhs_name}: {unit_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)"
                                         ));
                             }
                         }
@@ -1562,7 +1568,7 @@ fn check_p1_source_unit_tokens(
                                 && reported_coords.insert((*line, *col))
                             {
                                 diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{signed}` cannot be assigned to `{lhs_name}: {unit_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)"
+                                            "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: bare integer literal `{signed}` cannot be assigned to `{lhs_name}: {unit_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)"
                                         ));
                             }
                         }
@@ -1588,7 +1594,7 @@ fn check_p1_source_unit_tokens(
                                 && reported_coords.insert((*line, *col))
                             {
                                 diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine `{lhs_name}: {unit_name}` with bare non-zero integer literal `{lit}` (only `0` is inferred as `0{unit_name}`)"
+                                            "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: cannot combine `{lhs_name}: {unit_name}` with bare non-zero integer literal `{lit}` (only `0` is inferred as `0{unit_name}`)"
                                         ));
                             }
                         }
@@ -1608,7 +1614,7 @@ fn check_p1_source_unit_tokens(
                                 && reported_coords.insert((*line, *col))
                             {
                                 diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine `{lhs_name}: {unit_name}` with bare non-zero integer literal `{signed}` (only `0` is inferred as `0{unit_name}`)"
+                                            "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: cannot combine `{lhs_name}: {unit_name}` with bare non-zero integer literal `{signed}` (only `0` is inferred as `0{unit_name}`)"
                                         ));
                             }
                         }
@@ -1622,7 +1628,7 @@ fn check_p1_source_unit_tokens(
                         ) if declared_units.contains(suffix) && suffix.as_str() != unit_name => {
                             if reported_coords.insert((*line, *col)) {
                                 diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{suffix}`"
+                                            "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{suffix}`"
                                         ));
                             }
                         }
@@ -1639,7 +1645,7 @@ fn check_p1_source_unit_tokens(
                                 && reported_coords.insert((*line, *col))
                             {
                                 diagnostics.push(format!(
-                                                "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{rhs_unit}`"
+                                                "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{rhs_unit}`"
                                             ));
                             }
                         }
@@ -1689,7 +1695,7 @@ fn check_p1_source_unit_tokens(
                                 && reported_coords.insert((*line, *col))
                             {
                                 diagnostics.push(format!(
-                                                "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine bare non-zero integer literal `{signed}` with `{rhs_name}: {unit_name}` (only `0` is inferred as `0{unit_name}`)"
+                                                "[{ERR_TYP_UNIT_MISMATCH}] line {line}, col {col}: cannot combine bare non-zero integer literal `{signed}` with `{rhs_name}: {unit_name}` (only `0` is inferred as `0{unit_name}`)"
                                             ));
                             }
                         }
@@ -1730,7 +1736,7 @@ pub fn check_p1_program_to_thir(
     for rec in &program.records {
         if !nominal_types.insert(rec.name.as_str()) {
             state.diagnostics.push(format!(
-                "[E-COH-OVERLAP] line {}, col {}: duplicate nominal type declaration `{}`",
+                "[{ERR_COH_OVERLAP}] line {}, col {}: duplicate nominal type declaration `{}`",
                 rec.span.line.max(1),
                 rec.span.col.max(1),
                 rec.name
@@ -1743,7 +1749,7 @@ pub fn check_p1_program_to_thir(
     for en in &program.enums {
         if !nominal_types.insert(en.name.as_str()) {
             state.diagnostics.push(format!(
-                "[E-COH-OVERLAP] line {}, col {}: enum `{}` collides with an existing type declaration",
+                "[{ERR_COH_OVERLAP}] line {}, col {}: enum `{}` collides with an existing type declaration",
                 en.span.line.max(1),
                 en.span.col.max(1),
                 en.name
@@ -1906,7 +1912,7 @@ pub fn check_p1_program_to_thir(
                             if !is_inside_for_loop(&scopes) {
                                 loop_control_valid = false;
                                 state.diagnostics.push(format!(
-                                    "[E-SEM-LOOP-CONTROL-OUTSIDE-FOR] line {}, col {}: `{name}` is only allowed inside a `for` loop scope",
+                                    "[{ERR_SEM_LOOP_CONTROL_OUTSIDE_FOR}] line {}, col {}: `{name}` is only allowed inside a `for` loop scope",
                                     tok.line, tok.col
                                 ));
                             }
@@ -2063,14 +2069,13 @@ pub fn check_p1_program_to_thir(
 
     if zone_a_ffi_violation {
         if state.raw_ffi_sites.is_empty() {
-            state.diagnostics.push(
-                "[E-ZONE-C-FFI-CONTAMINATION] Zone A (`core_m0`) code must not invoke or depend on Zone C host/FFI boundaries"
-                    .to_string(),
-            );
+            state.diagnostics.push(format!(
+                "[{ERR_ZONE_C_FFI_CONTAMINATION}] Zone A (`core_m0`) code must not invoke or depend on Zone C host/FFI boundaries"
+            ));
         } else {
             for (line, col, desc) in &state.raw_ffi_sites {
                 state.diagnostics.push(format!(
-                    "[E-ZONE-C-FFI-CONTAMINATION] line {line}, col {col}: {desc} is forbidden in Zone A (`core_m0`); isolate host/FFI access behind a Zone C `port` and `Untrusted<T>`"
+                    "[{ERR_ZONE_C_FFI_CONTAMINATION}] line {line}, col {col}: {desc} is forbidden in Zone A (`core_m0`); isolate host/FFI access behind a Zone C `port` and `Untrusted<T>`"
                 ));
             }
         }
@@ -2162,8 +2167,8 @@ mod p1_thir_checker_tests {
         assert!(
             break_errs
                 .iter()
-                .any(|d| d.contains("E-SEM-LOOP-CONTROL-OUTSIDE-FOR")),
-            "expected E-SEM-LOOP-CONTROL-OUTSIDE-FOR, got: {break_errs:?}"
+                .any(|d| d.contains(ERR_SEM_LOOP_CONTROL_OUTSIDE_FOR)),
+            "expected {ERR_SEM_LOOP_CONTROL_OUTSIDE_FOR}, got: {break_errs:?}"
         );
 
         let bad_continue_src = r#"
@@ -2179,8 +2184,8 @@ mod p1_thir_checker_tests {
         assert!(
             cont_errs
                 .iter()
-                .any(|d| d.contains("E-SEM-LOOP-CONTROL-OUTSIDE-FOR")),
-            "expected E-SEM-LOOP-CONTROL-OUTSIDE-FOR, got: {cont_errs:?}"
+                .any(|d| d.contains(ERR_SEM_LOOP_CONTROL_OUTSIDE_FOR)),
+            "expected {ERR_SEM_LOOP_CONTROL_OUTSIDE_FOR}, got: {cont_errs:?}"
         );
     }
 
@@ -2269,8 +2274,8 @@ mod p1_thir_checker_tests {
         assert!(
             extern_errs
                 .iter()
-                .any(|d| d.contains("E-ZONE-C-FFI-CONTAMINATION")),
-            "expected E-ZONE-C-FFI-CONTAMINATION, got: {extern_errs:?}"
+                .any(|d| d.contains(ERR_ZONE_C_FFI_CONTAMINATION)),
+            "expected {ERR_ZONE_C_FFI_CONTAMINATION}, got: {extern_errs:?}"
         );
 
         let host_call_leak_src = r#"
@@ -2283,8 +2288,8 @@ mod p1_thir_checker_tests {
         assert!(
             host_errs
                 .iter()
-                .any(|d| d.contains("E-ZONE-C-FFI-CONTAMINATION")),
-            "expected E-ZONE-C-FFI-CONTAMINATION, got: {host_errs:?}"
+                .any(|d| d.contains(ERR_ZONE_C_FFI_CONTAMINATION)),
+            "expected {ERR_ZONE_C_FFI_CONTAMINATION}, got: {host_errs:?}"
         );
 
         let unsafe_leak_src = r#"
@@ -2297,8 +2302,8 @@ mod p1_thir_checker_tests {
         assert!(
             unsafe_errs
                 .iter()
-                .any(|d| d.contains("E-ZONE-C-FFI-CONTAMINATION")),
-            "expected E-ZONE-C-FFI-CONTAMINATION, got: {unsafe_errs:?}"
+                .any(|d| d.contains(ERR_ZONE_C_FFI_CONTAMINATION)),
+            "expected {ERR_ZONE_C_FFI_CONTAMINATION}, got: {unsafe_errs:?}"
         );
     }
 
@@ -2328,10 +2333,10 @@ always non_negative {
         let mut dup_program = program.clone();
         dup_program.records.push(program.records[0].clone());
         let dup_errs = check_p1_program_to_thir(&dup_program, "")
-            .expect_err("duplicate record in Program IR must fail with E-COH-OVERLAP");
+            .expect_err(&format!("duplicate record in Program IR must fail with {ERR_COH_OVERLAP}"));
         assert!(
-            dup_errs.iter().any(|d| d.contains("E-COH-OVERLAP")),
-            "expected E-COH-OVERLAP, got: {dup_errs:?}"
+            dup_errs.iter().any(|d| d.contains(ERR_COH_OVERLAP)),
+            "expected {ERR_COH_OVERLAP}, got: {dup_errs:?}"
         );
     }
 
@@ -2385,8 +2390,8 @@ always non_negative {
         let add_errs = check_p1_source_to_thir(bad_add_src)
             .expect_err("non-zero bare int `buyer + 5` must be rejected");
         assert!(
-            add_errs.iter().any(|d| d.contains("E-TYP-UNIT-MISMATCH")),
-            "expected E-TYP-UNIT-MISMATCH for `buyer + 5`, got: {add_errs:?}"
+            add_errs.iter().any(|d| d.contains(ERR_TYP_UNIT_MISMATCH)),
+            "expected {ERR_TYP_UNIT_MISMATCH} for `buyer + 5`, got: {add_errs:?}"
         );
 
         let bad_cmp_src = r#"
@@ -2398,8 +2403,8 @@ always non_negative {
         let cmp_errs = check_p1_source_to_thir(bad_cmp_src)
             .expect_err("non-zero bare int `buyer >= 10` must be rejected");
         assert!(
-            cmp_errs.iter().any(|d| d.contains("E-TYP-UNIT-MISMATCH")),
-            "expected E-TYP-UNIT-MISMATCH for `buyer >= 10`, got: {cmp_errs:?}"
+            cmp_errs.iter().any(|d| d.contains(ERR_TYP_UNIT_MISMATCH)),
+            "expected {ERR_TYP_UNIT_MISMATCH} for `buyer >= 10`, got: {cmp_errs:?}"
         );
 
         let bad_init_src = r#"
@@ -2412,8 +2417,8 @@ always non_negative {
         let init_errs = check_p1_source_to_thir(bad_init_src)
             .expect_err("non-zero bare int `buyer: USD = 5` must be rejected");
         assert!(
-            init_errs.iter().any(|d| d.contains("E-TYP-UNIT-MISMATCH")),
-            "expected E-TYP-UNIT-MISMATCH for `buyer: USD = 5`, got: {init_errs:?}"
+            init_errs.iter().any(|d| d.contains(ERR_TYP_UNIT_MISMATCH)),
+            "expected {ERR_TYP_UNIT_MISMATCH} for `buyer: USD = 5`, got: {init_errs:?}"
         );
     }
 

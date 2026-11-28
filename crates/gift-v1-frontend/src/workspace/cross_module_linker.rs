@@ -630,7 +630,7 @@ pub struct VisibilityEscapeError {
 impl VisibilityEscapeError {
     /// Returns the canonical `E-VIS-ESCAPE` diagnostic code.
     pub const fn code(&self) -> &'static str {
-        "E-VIS-ESCAPE"
+        ERR_VIS_ESCAPE
     }
 }
 
@@ -638,7 +638,7 @@ impl fmt::Display for VisibilityEscapeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "[E-VIS-ESCAPE] {} symbol `{}::{}` exposes {} type `{}` in signature `{}`",
+            "[{ERR_VIS_ESCAPE}] {} symbol `{}::{}` exposes {} type `{}` in signature `{}`",
             self.public_visibility,
             self.module,
             self.public_symbol,
@@ -800,7 +800,7 @@ pub fn check_wildcard_imports(units: &[ModuleUnit]) -> Result<(), Vec<String>> {
             let s = sym_name.trim();
             if s == "*" || s.contains('*') || t.ends_with("::*") || t.ends_with(".*") {
                 errors.push(format!(
-                    "E-MOD-WILDCARD-IMPORT-FORBIDDEN: module `{}` forbids wildcard import `{}::{}`",
+                    "{ERR_MOD_WILDCARD_IMPORT_FORBIDDEN}: module `{}` forbids wildcard import `{}::{}`",
                     unit.name, target_mod, sym_name
                 ));
             }
@@ -882,7 +882,7 @@ pub fn validate_package_dependency_dag(
             .collect();
         let cycle = extract_deterministic_cycle(&remaining, &normalized_deps);
         return Err(format!(
-            "E-PKG-CYCLIC-DEPENDENCY: cyclic package dependency detected: {}",
+            "{ERR_PKG_CYCLIC_DEPENDENCY}: cyclic package dependency detected: {}",
             cycle.join(" -> ")
         ));
     }
@@ -901,7 +901,7 @@ pub fn link_modules_strict(units: &[ModuleUnit]) -> Result<LinkedWorkspace, Vec<
         errs.into_iter()
             .map(|err| match err {
                 LinkError::CyclicDependency { cycle } => format!(
-                    "E-PKG-CYCLIC-DEPENDENCY: cyclic module dependency detected: {}",
+                    "{ERR_PKG_CYCLIC_DEPENDENCY}: cyclic module dependency detected: {}",
                     cycle.join(" -> ")
                 ),
                 other => other.to_string(),
@@ -1346,10 +1346,10 @@ mod tests {
         };
 
         let errs = check_visibility_escapes(&[leaky])
-            .expect_err("public function exposing private type must fail with E-VIS-ESCAPE");
+            .expect_err("public function exposing private type must fail");
         assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code(), "E-VIS-ESCAPE");
-        assert!(errs[0].to_string().contains("E-VIS-ESCAPE"));
+        assert_eq!(errs[0].code(), ERR_VIS_ESCAPE);
+        assert!(errs[0].to_string().contains(ERR_VIS_ESCAPE));
         assert_eq!(errs[0].leaked_type, "_InternalSecret");
     }
 
@@ -1363,8 +1363,8 @@ mod tests {
             references: vec![],
         };
         let wild_errs = check_wildcard_imports(&[wild_mod])
-            .expect_err("wildcard import must fail with E-MOD-WILDCARD-IMPORT-FORBIDDEN");
-        assert!(wild_errs[0].contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"));
+            .expect_err("wildcard import must fail");
+        assert!(wild_errs[0].contains(ERR_MOD_WILDCARD_IMPORT_FORBIDDEN));
 
         let mut pkg_edges: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         pkg_edges
@@ -1376,7 +1376,7 @@ mod tests {
             .or_default()
             .insert("pkg_a".to_string());
         let cyc_err = validate_package_dependency_dag(&pkg_edges)
-            .expect_err("cyclic package graph must fail with E-PKG-CYCLIC-DEPENDENCY");
-        assert!(cyc_err.contains("E-PKG-CYCLIC-DEPENDENCY"));
+            .expect_err("cyclic package graph must fail");
+        assert!(cyc_err.contains(ERR_PKG_CYCLIC_DEPENDENCY));
     }
 }

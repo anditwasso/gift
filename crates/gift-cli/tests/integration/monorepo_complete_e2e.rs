@@ -10,6 +10,8 @@
 //! 4. Live `giftc lsp` subprocess stdio `Content-Length` framing (`initialize` / `didOpen` / `textDocument/inlayHint` / `hover` / `formatting` / `didChange` / `shutdown` / `exit`);
 //! 5. Live `giftc docs-sync --verify-ssot` passing on the monorepo and reporting `OUT_OF_SYNC` via `blake3` upon any Spec / Lean / Rust modification.
 
+const ERR_E_SYN_NO_AT_ATTR: &str = "E-SYN-NO-AT-ATTR";
+
 use std::fs;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -233,7 +235,7 @@ decide main() -> Int {
         responses[3]
     );
     assert!(
-        responses[4].contains("E-SYN-NO-AT-ATTR"),
+        responses[4].contains(ERR_E_SYN_NO_AT_ATTR),
         "missing P-1 @ diag: {}",
         responses[4]
     );

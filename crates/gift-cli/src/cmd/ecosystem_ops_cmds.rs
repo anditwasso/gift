@@ -18,6 +18,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const ERR_MUTATION_GATE_FAILED: &str = "E-MUTATION-GATE-FAILED";
+
 use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use gift_v1_frontend::evolution_doctest_unicode::{
     DocTestOrigin, GiftEdition, extract_doctest_blocks, generate_ai_symbol_skeleton,
@@ -595,7 +597,7 @@ pub fn cmd_mutation_gate(args: &[String]) -> i32 {
     let diags: Vec<CliDiagnosticEntry> = report
         .failure_reasons
         .iter()
-        .map(|reason| CliDiagnosticEntry::new("E-MUTATION-GATE-FAILED", "error", reason.clone()))
+        .map(|reason| CliDiagnosticEntry::new(ERR_MUTATION_GATE_FAILED, "error", reason.clone()))
         .collect();
     emit_json_envelope("mutation-gate", report.gate_passed, &report, diags)
 }

@@ -116,6 +116,7 @@ strip = "symbols"
 [workspace.lints.rust]
 future_incompatible = { level = "warn", priority = -1 }
 unsafe_op_in_unsafe_fn = "deny"
+non_ascii_idents = "forbid"
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
@@ -123,3 +124,9 @@ todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
 mem_forget = "deny"
+rc_mutex = "deny"
+fn_to_numeric_cast_any = "deny"
+empty_drop = "deny"
+lossy_float_literal = "deny"
+mutex_atomic = "deny"
+rest_pat_in_fully_bound_structs = "deny"

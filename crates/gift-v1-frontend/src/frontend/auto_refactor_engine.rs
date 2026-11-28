@@ -19,6 +19,18 @@
 //!   Strict rejection of P-1 reserved keywords and cross-workspace symbol
 //!   collisions (`E-REFACTOR-COLLISION`)
 
+const ERR_E_REFACTOR_COLLISION: &str = "E-REFACTOR-COLLISION";
+const ERR_E_REFACTOR_EMPTY_EXPR: &str = "E-REFACTOR-EMPTY-EXPR";
+const ERR_E_REFACTOR_IMPURE_EXPR: &str = "E-REFACTOR-IMPURE-EXPR";
+const ERR_E_REFACTOR_INVALID_EDIT: &str = "E-REFACTOR-INVALID-EDIT";
+const ERR_E_REFACTOR_INVALID_IDENT: &str = "E-REFACTOR-INVALID-IDENT";
+const ERR_E_REFACTOR_INVALID_SPAN: &str = "E-REFACTOR-INVALID-SPAN";
+const ERR_E_REFACTOR_INVALID_TYPE: &str = "E-REFACTOR-INVALID-TYPE";
+const ERR_E_REFACTOR_OVERLAPPING_EDIT: &str = "E-REFACTOR-OVERLAPPING-EDIT";
+const ERR_E_REFACTOR_RESERVED_KEYWORD: &str = "E-REFACTOR-RESERVED-KEYWORD";
+const ERR_E_REFACTOR_SPLIT_LITERAL: &str = "E-REFACTOR-SPLIT-LITERAL";
+const ERR_E_REFACTOR_UNBALANCED_EXPR: &str = "E-REFACTOR-UNBALANCED-EXPR";
+
 use std::collections::{BTreeMap, BTreeSet};
 
 // ============================================================================
@@ -463,7 +475,7 @@ pub fn apply_text_edits(source: &str, edits: &[TextEdit]) -> Result<String, Stri
     for edit in &sorted {
         if edit.start > edit.end || edit.end > source.len() {
             return Err(format!(
-                "E-REFACTOR-INVALID-EDIT: span {}..{} out of bounds (len={})",
+                "{ERR_E_REFACTOR_INVALID_EDIT}: span {}..{} out of bounds (len={})",
                 edit.start,
                 edit.end,
                 source.len()
@@ -471,13 +483,13 @@ pub fn apply_text_edits(source: &str, edits: &[TextEdit]) -> Result<String, Stri
         }
         if !source.is_char_boundary(edit.start) || !source.is_char_boundary(edit.end) {
             return Err(format!(
-                "E-REFACTOR-INVALID-EDIT: span {}..{} is not on UTF-8 char boundaries",
+                "{ERR_E_REFACTOR_INVALID_EDIT}: span {}..{} is not on UTF-8 char boundaries",
                 edit.start, edit.end
             ));
         }
         if edit.start < prev_end {
             return Err(format!(
-                "E-REFACTOR-OVERLAPPING-EDIT: edit {}..{} overlaps previous end {}",
+                "{ERR_E_REFACTOR_OVERLAPPING_EDIT}: edit {}..{} overlaps previous end {}",
                 edit.start, edit.end, prev_end
             ));
         }
@@ -530,22 +542,22 @@ pub fn workspace_rename_symbol(
 ) -> Result<RefactorPatchSet, String> {
     if !is_valid_p1_identifier(old_ident) {
         return Err(format!(
-            "E-REFACTOR-INVALID-IDENT: source identifier `{old_ident}` is not a valid P-1 identifier"
+            "{ERR_E_REFACTOR_INVALID_IDENT}: source identifier `{old_ident}` is not a valid P-1 identifier"
         ));
     }
     if is_p1_reserved_keyword(old_ident) {
         return Err(format!(
-            "E-REFACTOR-RESERVED-KEYWORD: cannot rename reserved P-1 keyword `{old_ident}`"
+            "{ERR_E_REFACTOR_RESERVED_KEYWORD}: cannot rename reserved P-1 keyword `{old_ident}`"
         ));
     }
     if !is_valid_p1_identifier(new_ident) {
         return Err(format!(
-            "E-REFACTOR-INVALID-IDENT: target identifier `{new_ident}` is not a valid P-1 identifier"
+            "{ERR_E_REFACTOR_INVALID_IDENT}: target identifier `{new_ident}` is not a valid P-1 identifier"
         ));
     }
     if is_p1_reserved_keyword(new_ident) {
         return Err(format!(
-            "E-REFACTOR-RESERVED-KEYWORD: target identifier `{new_ident}` is a reserved P-1 keyword"
+            "{ERR_E_REFACTOR_RESERVED_KEYWORD}: target identifier `{new_ident}` is a reserved P-1 keyword"
         ));
     }
 
@@ -574,7 +586,7 @@ pub fn workspace_rename_symbol(
             let lexeme = &source[tok.start..tok.end];
             if lexeme == new_ident {
                 return Err(format!(
-                    "E-REFACTOR-COLLISION: identifier `{new_ident}` already exists in `{path}` at byte {}",
+                    "{ERR_E_REFACTOR_COLLISION}: identifier `{new_ident}` already exists in `{path}` at byte {}",
                     tok.start
                 ));
             }
@@ -1070,7 +1082,7 @@ pub fn extract_pure_function_refactor(
 
     if span_start >= span_end || span_end > source.len() {
         return Err(format!(
-            "E-REFACTOR-INVALID-SPAN: expression span {}..{} is invalid for source len {}",
+            "{ERR_E_REFACTOR_INVALID_SPAN}: expression span {}..{} is invalid for source len {}",
             span_start,
             span_end,
             source.len()
@@ -1078,25 +1090,25 @@ pub fn extract_pure_function_refactor(
     }
     if !source.is_char_boundary(span_start) || !source.is_char_boundary(span_end) {
         return Err(format!(
-            "E-REFACTOR-INVALID-SPAN: expression span {}..{} is not on UTF-8 char boundaries",
+            "{ERR_E_REFACTOR_INVALID_SPAN}: expression span {}..{} is not on UTF-8 char boundaries",
             span_start, span_end
         ));
     }
 
     if !is_valid_p1_identifier(new_fn_name) {
         return Err(format!(
-            "E-REFACTOR-INVALID-IDENT: extracted function name `{new_fn_name}` is not a valid P-1 identifier"
+            "{ERR_E_REFACTOR_INVALID_IDENT}: extracted function name `{new_fn_name}` is not a valid P-1 identifier"
         ));
     }
     if is_p1_reserved_keyword(new_fn_name) {
         return Err(format!(
-            "E-REFACTOR-RESERVED-KEYWORD: extracted function name `{new_fn_name}` is a reserved P-1 keyword"
+            "{ERR_E_REFACTOR_RESERVED_KEYWORD}: extracted function name `{new_fn_name}` is a reserved P-1 keyword"
         ));
     }
 
     let trimmed_ret_ty = ret_ty.trim();
     if trimmed_ret_ty.is_empty() {
-        return Err("E-REFACTOR-INVALID-TYPE: return type cannot be empty".to_string());
+        return Err(format!("{ERR_E_REFACTOR_INVALID_TYPE}: return type cannot be empty"));
     }
 
     // Validate `free_vars` names and types, ensuring zero duplicate parameters.
@@ -1104,22 +1116,22 @@ pub fn extract_pure_function_refactor(
     for (var_name, var_ty) in free_vars {
         if !is_valid_p1_identifier(var_name) {
             return Err(format!(
-                "E-REFACTOR-INVALID-IDENT: parameter `{var_name}` is not a valid P-1 identifier"
+                "{ERR_E_REFACTOR_INVALID_IDENT}: parameter `{var_name}` is not a valid P-1 identifier"
             ));
         }
         if is_p1_reserved_keyword(var_name) {
             return Err(format!(
-                "E-REFACTOR-RESERVED-KEYWORD: parameter `{var_name}` is a reserved P-1 keyword"
+                "{ERR_E_REFACTOR_RESERVED_KEYWORD}: parameter `{var_name}` is a reserved P-1 keyword"
             ));
         }
         if !seen_params.insert(var_name.clone()) {
             return Err(format!(
-                "E-REFACTOR-COLLISION: duplicate parameter `{var_name}` in extracted function"
+                "{ERR_E_REFACTOR_COLLISION}: duplicate parameter `{var_name}` in extracted function"
             ));
         }
         if var_ty.trim().is_empty() {
             return Err(format!(
-                "E-REFACTOR-INVALID-TYPE: parameter `{var_name}` has an empty type"
+                "{ERR_E_REFACTOR_INVALID_TYPE}: parameter `{var_name}` has an empty type"
             ));
         }
     }
@@ -1130,7 +1142,7 @@ pub fn extract_pure_function_refactor(
     for tok in &source_tokens {
         if tok.kind == LexTokenKind::Ident && &source[tok.start..tok.end] == new_fn_name {
             return Err(format!(
-                "E-REFACTOR-COLLISION: function name `{new_fn_name}` already exists at byte {}",
+                "{ERR_E_REFACTOR_COLLISION}: function name `{new_fn_name}` already exists at byte {}",
                 tok.start
             ));
         }
@@ -1139,7 +1151,7 @@ pub fn extract_pure_function_refactor(
             let ends_inside = span_end > tok.start && span_end < tok.end;
             if starts_inside || ends_inside {
                 return Err(format!(
-                    "E-REFACTOR-SPLIT-LITERAL: expression span {}..{} splits protected token {}..{}",
+                    "{ERR_E_REFACTOR_SPLIT_LITERAL}: expression span {}..{} splits protected token {}..{}",
                     span_start, span_end, tok.start, tok.end
                 ));
             }
@@ -1153,7 +1165,7 @@ pub fn extract_pure_function_refactor(
     let trim_start = span_start + lead_ws;
     let trim_end = span_end.saturating_sub(trail_ws);
     if trim_start >= trim_end {
-        return Err("E-REFACTOR-EMPTY-EXPR: expression span contains only whitespace".to_string());
+        return Err(format!("{ERR_E_REFACTOR_EMPTY_EXPR}: expression span contains only whitespace"));
     }
     let expr_src = &source[trim_start..trim_end];
 
@@ -1225,8 +1237,7 @@ fn validate_pure_expression(expr_src: &str) -> Result<(), String> {
                     paren_depth -= 1;
                     if paren_depth < 0 {
                         return Err(
-                            "E-REFACTOR-UNBALANCED-EXPR: unmatched `)` in extracted expression"
-                                .to_string(),
+                            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `)` in extracted expression"),
                         );
                     }
                 }
@@ -1235,8 +1246,7 @@ fn validate_pure_expression(expr_src: &str) -> Result<(), String> {
                     bracket_depth -= 1;
                     if bracket_depth < 0 {
                         return Err(
-                            "E-REFACTOR-UNBALANCED-EXPR: unmatched `]` in extracted expression"
-                                .to_string(),
+                            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `]` in extracted expression"),
                         );
                     }
                 }
@@ -1245,14 +1255,13 @@ fn validate_pure_expression(expr_src: &str) -> Result<(), String> {
                     brace_depth -= 1;
                     if brace_depth < 0 {
                         return Err(
-                            "E-REFACTOR-UNBALANCED-EXPR: unmatched `}` in extracted expression"
-                                .to_string(),
+                            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `}` in extracted expression"),
                         );
                     }
                 }
                 "<-" | "+=" | "-=" => {
                     return Err(format!(
-                        "E-REFACTOR-IMPURE-EXPR: state transition operator `{text}` cannot be extracted into a pure function"
+                        "{ERR_E_REFACTOR_IMPURE_EXPR}: state transition operator `{text}` cannot be extracted into a pure function"
                     ));
                 }
                 _ => {}
@@ -1260,7 +1269,7 @@ fn validate_pure_expression(expr_src: &str) -> Result<(), String> {
             LexTokenKind::Ident => {
                 if text == "break" || text == "continue" {
                     return Err(format!(
-                        "E-REFACTOR-IMPURE-EXPR: loop control `{text}` cannot be extracted into a pure function"
+                        "{ERR_E_REFACTOR_IMPURE_EXPR}: loop control `{text}` cannot be extracted into a pure function"
                     ));
                 }
             }
@@ -1273,8 +1282,7 @@ fn validate_pure_expression(expr_src: &str) -> Result<(), String> {
 
     if paren_depth != 0 || bracket_depth != 0 || brace_depth != 0 {
         return Err(
-            "E-REFACTOR-UNBALANCED-EXPR: extracted expression has unbalanced delimiters"
-                .to_string(),
+            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: extracted expression has unbalanced delimiters"),
         );
     }
 
@@ -1351,12 +1359,12 @@ fn compute_fee(x: Int) -> Int {
         ] {
             let err = workspace_rename_symbol(&files, "alpha", kw)
                 .expect_err("reserved P-1 keyword must be rejected");
-            assert!(err.contains("E-REFACTOR-RESERVED-KEYWORD"));
+            assert!(err.contains(ERR_E_REFACTOR_RESERVED_KEYWORD));
         }
 
         let wild_err = workspace_rename_symbol(&files, "alpha", "_")
             .expect_err("wildcard `_` must be rejected");
-        assert!(wild_err.contains("E-REFACTOR-INVALID-IDENT"));
+        assert!(wild_err.contains(ERR_E_REFACTOR_INVALID_IDENT));
     }
 
     #[test]
@@ -1373,7 +1381,7 @@ fn compute_fee(x: Int) -> Int {
 
         let err = workspace_rename_symbol(&files, "alpha", "beta")
             .expect_err("collision with existing symbol must fail");
-        assert!(err.contains("E-REFACTOR-COLLISION"));
+        assert!(err.contains(ERR_E_REFACTOR_COLLISION));
         assert!(err.contains("b.gift"));
     }
 
@@ -1544,7 +1552,7 @@ decide run(acc: Int) -> Int {
             "Int",
         )
         .expect_err("collision must fail");
-        assert!(collision_err.contains("E-REFACTOR-COLLISION"));
+        assert!(collision_err.contains(ERR_E_REFACTOR_COLLISION));
 
         // Impure transition operator `+=`
         let impure_start = src.find("acc += 1").expect("impure present");
@@ -1556,14 +1564,14 @@ decide run(acc: Int) -> Int {
             "Int",
         )
         .expect_err("impure expression must fail");
-        assert!(impure_err.contains("E-REFACTOR-IMPURE-EXPR"));
+        assert!(impure_err.contains(ERR_E_REFACTOR_IMPURE_EXPR));
 
         // Splitting inside string literal `"hello world"`
         let lit_start = src.find("hello").expect("literal present");
         let split_err =
             extract_pure_function_refactor(src, (lit_start, lit_start + 5), "_greet", &[], "Str")
                 .expect_err("splitting string literal must fail");
-        assert!(split_err.contains("E-REFACTOR-SPLIT-LITERAL"));
+        assert!(split_err.contains(ERR_E_REFACTOR_SPLIT_LITERAL));
     }
 
     #[test]

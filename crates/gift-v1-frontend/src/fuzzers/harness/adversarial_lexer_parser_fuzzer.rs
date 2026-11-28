@@ -1132,7 +1132,7 @@ mod tests {
             let diags = spine_check_source("at_attr.gift", &case.mutated_source)
                 .expect_err("forbidden '@' attribute must be rejected");
             assert!(
-                diags.iter().any(|d| d.code == "E-SYN-NO-AT-ATTR"),
+                diags.iter().any(|d| d.code == crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR),
                 "expected E-SYN-NO-AT-ATTR, got: {:?}",
                 diags
             );

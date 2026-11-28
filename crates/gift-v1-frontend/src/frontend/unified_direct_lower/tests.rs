@@ -582,7 +582,7 @@ decide total() -> Decimal<USD, 2> {
             assert!(
                 hir.diagnostics
                     .iter()
-                    .any(|d| d.code == "E-NUM-UNIT-MISMATCH"),
+                    .any(|d| d.code == crate::diagnostic_catalog_ssot::ERR_E_NUM_UNIT_MISMATCH),
                 "case `{label}` ({expr}) must emit E-NUM-UNIT-MISMATCH, got {:?}",
                 hir.diagnostics
             );

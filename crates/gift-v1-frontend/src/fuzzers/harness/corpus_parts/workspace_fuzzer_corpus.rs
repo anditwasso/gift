@@ -9,6 +9,9 @@ use crate::spine_stage1_cst_hir::SourceFile;
 
 use super::GeneratedWorkspaceCase;
 
+const ERR_E_NAM_UNDEFINED: &str = "E-NAM-UNDEFINED";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+
 // ============================================================================
 // Identifier Pools (Guaranteed Keyword-Free & Rust-2024 Safe)
 // ============================================================================
@@ -2147,7 +2150,7 @@ fn generate_invalid_cross_module_generic_type_conflict(
             },
         ],
         expected_int_result: None,
-        expected_error_prefix: Some("E-TYP-MISMATCH".to_string()),
+        expected_error_prefix: Some(ERR_E_TYP_MISMATCH.to_string()),
     }
 }
 
@@ -2194,7 +2197,7 @@ fn generate_invalid_cross_module_private_generic(
             },
         ],
         expected_int_result: None,
-        expected_error_prefix: Some("E-NAM-UNDEFINED".to_string()),
+        expected_error_prefix: Some(ERR_E_NAM_UNDEFINED.to_string()),
     }
 }
 

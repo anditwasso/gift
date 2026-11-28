@@ -6,11 +6,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const E_REC_RETRY_NON_IDEMPOTENT: &str = "E-REC-RETRY-NON-IDEMPOTENT";
-pub const E_REC_COMPENSATE_NON_IDEMPOTENT: &str = "E-REC-COMPENSATE-NON-IDEMPOTENT";
-pub const E_EFF_CPS_IN_NONCPS: &str = "E-EFF-CPS-IN-NONCPS";
-pub const E_REC_NESTED_COMPENSATE: &str = "E-REC-NESTED-COMPENSATE";
-pub const E_REC_TX_IN_PARALLEL: &str = "E-REC-TX-IN-PARALLEL";
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_EFF_CPS_IN_NONCPS, ERR_E_REC_COMPENSATE_NON_IDEMPOTENT, ERR_E_REC_FORBIDDEN_AUTO_RETRY,
+    ERR_E_REC_NESTED_COMPENSATE, ERR_E_REC_NON_MONOTONIC_DEADLINE, ERR_E_REC_RETRY_NON_IDEMPOTENT,
+    ERR_E_REC_TX_IN_PARALLEL, ERR_E_REC_UNBOUNDED_RECURSION,
+};
+
+pub const E_REC_RETRY_NON_IDEMPOTENT: &str = ERR_E_REC_RETRY_NON_IDEMPOTENT;
+pub const E_REC_COMPENSATE_NON_IDEMPOTENT: &str = ERR_E_REC_COMPENSATE_NON_IDEMPOTENT;
+pub const E_EFF_CPS_IN_NONCPS: &str = ERR_E_EFF_CPS_IN_NONCPS;
+pub const E_REC_NESTED_COMPENSATE: &str = ERR_E_REC_NESTED_COMPENSATE;
+pub const E_REC_TX_IN_PARALLEL: &str = ERR_E_REC_TX_IN_PARALLEL;
 
 /// 4-state outcome lattice: Ok < Fail < Cancel < Halt
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -442,7 +448,7 @@ impl RecoveryStaticChecker {
                     Some(parent) => {
                         if *deadline_ms > parent {
                             self.diagnostics.push(RecoveryDiagnostic {
-                                code: "E-REC-NON-MONOTONIC-DEADLINE",
+                                code: ERR_E_REC_NON_MONOTONIC_DEADLINE,
                                 span: *span,
                                 outer: stack.last().copied(),
                                 inner: RecoveryConstruct::Within,
@@ -505,7 +511,7 @@ pub fn validate_auto_retry_trigger(
     match trigger {
         Outcome4::Ok | Outcome4::Fail => Ok(()),
         Outcome4::Cancel | Outcome4::Halt => Err(RecoveryDiagnostic {
-            code: "E-REC-FORBIDDEN-AUTO-RETRY",
+            code: ERR_E_REC_FORBIDDEN_AUTO_RETRY,
             span,
             outer: None,
             inner: RecoveryConstruct::Retry,
@@ -570,7 +576,7 @@ pub fn check_recursion_termination(nodes: &[RecursionNode]) -> Vec<RecoveryDiagn
 
         if unbounded_cycle {
             diagnostics.push(RecoveryDiagnostic {
-                code: "E-REC-UNBOUNDED-RECURSION",
+                code: ERR_E_REC_UNBOUNDED_RECURSION,
                 span: node.span,
                 outer: None,
                 inner: RecoveryConstruct::Retry,
@@ -881,11 +887,11 @@ mod tests {
     fn test_error_forbidden_auto_retry_on_cancel_and_halt() {
         let cancel_err = validate_auto_retry_trigger(Outcome4::Cancel, sp(60))
             .expect_err("Cancel must not allow automatic retry");
-        assert_eq!(cancel_err.code, "E-REC-FORBIDDEN-AUTO-RETRY");
+        assert_eq!(cancel_err.code, ERR_E_REC_FORBIDDEN_AUTO_RETRY);
 
         let halt_err = validate_auto_retry_trigger(Outcome4::Halt, sp(61))
             .expect_err("Halt must not allow automatic retry");
-        assert_eq!(halt_err.code, "E-REC-FORBIDDEN-AUTO-RETRY");
+        assert_eq!(halt_err.code, ERR_E_REC_FORBIDDEN_AUTO_RETRY);
 
         assert!(validate_auto_retry_trigger(Outcome4::Fail, sp(62)).is_ok());
         assert!(validate_auto_retry_trigger(Outcome4::Ok, sp(63)).is_ok());
@@ -893,7 +899,7 @@ mod tests {
         let batch =
             check_auto_retry_triggers(&[Outcome4::Fail, Outcome4::Cancel, Outcome4::Halt], sp(64));
         assert_eq!(batch.len(), 2);
-        assert!(batch.iter().all(|d| d.code == "E-REC-FORBIDDEN-AUTO-RETRY"));
+        assert!(batch.iter().all(|d| d.code == ERR_E_REC_FORBIDDEN_AUTO_RETRY));
     }
 
     #[test]
@@ -913,7 +919,7 @@ mod tests {
         };
         let diags = RecoveryStaticChecker::check(&bad_nested);
         assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].code, "E-REC-NON-MONOTONIC-DEADLINE");
+        assert_eq!(diags[0].code, ERR_E_REC_NON_MONOTONIC_DEADLINE);
 
         let good_nested = RecoveryExpr::Within {
             deadline_ms: 1_000,
@@ -945,7 +951,7 @@ mod tests {
         }];
         let diags_direct = check_recursion_termination(&direct_unbounded);
         assert_eq!(diags_direct.len(), 1);
-        assert_eq!(diags_direct[0].code, "E-REC-UNBOUNDED-RECURSION");
+        assert_eq!(diags_direct[0].code, ERR_E_REC_UNBOUNDED_RECURSION);
 
         let mutual_unbounded = vec![
             RecursionNode {
@@ -966,7 +972,7 @@ mod tests {
         assert!(
             diags_mutual
                 .iter()
-                .all(|d| d.code == "E-REC-UNBOUNDED-RECURSION")
+                .all(|d| d.code == ERR_E_REC_UNBOUNDED_RECURSION)
         );
 
         let bounded_recursion = vec![

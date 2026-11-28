@@ -2,6 +2,34 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_EFF_CORE_M0_IMPURE,
+    ERR_E_SYN_EXPECTED_ITEM,
+    ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT,
+    ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
+    ERR_E_SYN_FORBIDDEN_SEMICOLON,
+    ERR_E_SYN_LEGACY_IF,
+    ERR_E_SYN_LEGACY_LET,
+    ERR_E_SYN_LEGACY_RETURN,
+    ERR_E_SYN_LEGACY_VAR,
+    ERR_E_SYN_LEGACY_WHILE,
+    ERR_E_SYN_NO_AT_ATTR,
+    ERR_E_SYN_NO_SEMICOLON,
+    ERR_E_SYN_UNEXPECTED_TOKEN,
+    ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
+    ERR_E_W2_ASYNC,
+    ERR_E_W2_LIFETIME,
+};
+
+const ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT: &str = "E-SYN-P1-FORBIDDEN-ASYNC-AWAIT";
+const ERR_E_SYN_P1_FORBIDDEN_ATTR: &str = "E-SYN-P1-FORBIDDEN-ATTR";
+const ERR_E_SYN_P1_FORBIDDEN_BLOCK_COMMENT: &str = "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT";
+const ERR_E_SYN_P1_FORBIDDEN_LEGACY_DECL: &str = "E-SYN-P1-FORBIDDEN-LEGACY-DECL";
+const ERR_E_SYN_P1_FORBIDDEN_LIFETIME: &str = "E-SYN-P1-FORBIDDEN-LIFETIME";
+const ERR_E_SYN_P1_FORBIDDEN_OPT_CHAIN: &str = "E-SYN-P1-FORBIDDEN-OPT-CHAIN";
+const ERR_E_SYN_P1_FORBIDDEN_SEMICOLON: &str = "E-SYN-P1-FORBIDDEN-SEMICOLON";
+const ERR_E_SYN_P1_FORBIDDEN_TURBOFISH: &str = "E-SYN-P1-FORBIDDEN-TURBOFISH";
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
@@ -280,7 +308,7 @@ fn check_p1_match_static(
         let missing: Vec<&str> = expected_variants.difference(&covered).copied().collect();
         if !missing.is_empty() {
             diagnostics.push(ParseDiagnostic {
-                code: "E-TYP-NON-EXHAUSTIVE-MATCH",
+                code: ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
                 message: format!(
                     "non-exhaustive `match` on `{enum_name}` in function `{fn_name}`, missing variants {}",
                     missing.join(", ")
@@ -358,7 +386,7 @@ fn check_p1_expr_static(
                     .collect();
                 if !missing.is_empty() {
                     diagnostics.push(ParseDiagnostic {
-                        code: "E-EFF-CORE-M0-IMPURE",
+                        code: ERR_E_EFF_CORE_M0_IMPURE,
                         message: format!(
                             "function `{fn_name}` does not declare effect `! {}` and cannot call effectful function `{callee}`",
                             missing.join(", ")
@@ -383,7 +411,7 @@ fn check_p1_expr_static(
                 && !effect_is_allowed(allowed_effects, name.as_str())
             {
                 diagnostics.push(ParseDiagnostic {
-                    code: "E-EFF-CORE-M0-IMPURE",
+                    code: ERR_E_EFF_CORE_M0_IMPURE,
                     message: format!(
                         "pure function `{fn_name}` does not declare port effect `! {name}` and cannot call `{name}.{method}`"
                     ),
@@ -483,11 +511,11 @@ const ERR_SYN_LEGACY_PRINTLN: &str = "E-SYN-LEGACY-PRINTLN";
 /// Maps body-level retired newcomer keywords to their canonical `diagnostics.json` error code.
 fn p1_newcomer_body_code(ident: &str) -> Option<&'static str> {
     match ident {
-        "let" => Some("E-SYN-LEGACY-LET"),
-        "var" => Some("E-SYN-LEGACY-VAR"),
-        "if" => Some("E-SYN-LEGACY-IF"),
-        "while" => Some("E-SYN-LEGACY-WHILE"),
-        "return" => Some("E-SYN-LEGACY-RETURN"),
+        "let" => Some(ERR_E_SYN_LEGACY_LET),
+        "var" => Some(ERR_E_SYN_LEGACY_VAR),
+        "if" => Some(ERR_E_SYN_LEGACY_IF),
+        "while" => Some(ERR_E_SYN_LEGACY_WHILE),
+        "return" => Some(ERR_E_SYN_LEGACY_RETURN),
         _ => None,
     }
 }
@@ -596,7 +624,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b'/' if bytes.get(i + 1) == Some(&b'*') => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:{line}:{col}: [E-SYN-FORBIDDEN-BLOCK-COMMENT] P-1 boundary forbids `/*` block comments; only `//` line comments are allowed"
+                    "{ERR_E_SYN_P1_FORBIDDEN_BLOCK_COMMENT}:{line}:{col}: [{ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT}] P-1 boundary forbids `/*` block comments; only `//` line comments are allowed"
                 ));
                 at_line_start = false;
                 col += 2;
@@ -604,7 +632,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b';' => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{line}:{col}: [E-SYN-FORBIDDEN-SEMICOLON] [E-SYN-NO-SEMICOLON] P-1 boundary forbids semicolons `;`; separate statements with deterministic newlines (Fix-It: remove the trailing `;`)"
+                    "{ERR_E_SYN_P1_FORBIDDEN_SEMICOLON}:{line}:{col}: [{ERR_E_SYN_FORBIDDEN_SEMICOLON}] [{ERR_E_SYN_NO_SEMICOLON}] P-1 boundary forbids semicolons `;`; separate statements with deterministic newlines (Fix-It: remove the trailing `;`)"
                 ));
                 at_line_start = false;
                 col += 1;
@@ -612,7 +640,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b'@' => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-ATTR:{line}:{col}: [E-SYN-NO-AT-ATTR] P-1 boundary forbids `@` attribute prefixes"
+                    "{ERR_E_SYN_P1_FORBIDDEN_ATTR}:{line}:{col}: [{ERR_E_SYN_NO_AT_ATTR}] P-1 boundary forbids `@` attribute prefixes"
                 ));
                 at_line_start = false;
                 col += 1;
@@ -632,7 +660,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                 if bytes.get(end) != Some(&b'\'') {
                     let lifetime = &source[start..end];
                     violations.push(format!(
-                        "E-SYN-P1-FORBIDDEN-LIFETIME:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-LIFETIME] P-1 boundary forbids target-language explicit lifetime annotation `{lifetime}`; borrows and lifetimes are inferred by the compiler"
+                        "{ERR_E_SYN_P1_FORBIDDEN_LIFETIME}:{line}:{start_col}: [{ERR_E_SYN_UNEXPECTED_TOKEN}] [{ERR_E_W2_LIFETIME}] P-1 boundary forbids target-language explicit lifetime annotation `{lifetime}`; borrows and lifetimes are inferred by the compiler"
                     ));
                     col += end - start;
                     i = end;
@@ -644,7 +672,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b':' if bytes.get(i + 1) == Some(&b':') && bytes.get(i + 2) == Some(&b'<') => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-TURBOFISH:{line}:{col}: [E-SYN-UNEXPECTED-TOKEN] P-1 boundary forbids target-language turbofish syntax `::<T>`; use zero-overload type arguments or target inference"
+                    "{ERR_E_SYN_P1_FORBIDDEN_TURBOFISH}:{line}:{col}: [{ERR_E_SYN_UNEXPECTED_TOKEN}] P-1 boundary forbids target-language turbofish syntax `::<T>`; use zero-overload type arguments or target inference"
                 ));
                 at_line_start = false;
                 col += 3;
@@ -652,7 +680,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b'?' if bytes.get(i + 1) == Some(&b'.') => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-OPT-CHAIN:{line}:{col}: [E-SYN-FORBIDDEN-OPT-CHAIN] P-1 boundary forbids `?.` optional chaining; use explicit pattern matching or postfix `?`"
+                    "{ERR_E_SYN_P1_FORBIDDEN_OPT_CHAIN}:{line}:{col}: [{ERR_E_SYN_FORBIDDEN_OPT_CHAIN}] P-1 boundary forbids `?.` optional chaining; use explicit pattern matching or postfix `?`"
                 ));
                 at_line_start = false;
                 col += 2;
@@ -694,7 +722,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                     ));
                 } else if ident == "async" || ident == "await" {
                     violations.push(format!(
-                        "E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-ASYNC] P-1 boundary forbids target-language async keyword `{ident}`; use explicit effects `! Port`"
+                        "{ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT}:{line}:{start_col}: [{ERR_E_SYN_UNEXPECTED_TOKEN}] [{ERR_E_W2_ASYNC}] P-1 boundary forbids target-language async keyword `{ident}`; use explicit effects `! Port`"
                     ));
                 } else if brace_depth == 0
                     && at_line_start
@@ -702,7 +730,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                 {
                     let hint = p1_newcomer_fixit_hint(ident);
                     violations.push(format!(
-                        "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: [E-SYN-EXPECTED-ITEM] P-1 22-keyword zero-overload surface forbids legacy top-level keyword `{ident}` ({hint})"
+                        "{ERR_E_SYN_P1_FORBIDDEN_LEGACY_DECL}:{line}:{start_col}: [{ERR_E_SYN_EXPECTED_ITEM}] P-1 22-keyword zero-overload surface forbids legacy top-level keyword `{ident}` ({hint})"
                     ));
                 } else if brace_depth > 0 && at_line_start {
                     let next_non_ws = bytes.get(i..).and_then(|rest| {

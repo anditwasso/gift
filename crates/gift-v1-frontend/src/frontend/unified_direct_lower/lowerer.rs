@@ -1,6 +1,16 @@
 //! @spec(SPEC-M4) @adr(ADR-072, ADR-073, ADR-074)
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_TYP_GUARD_MUST_BE_NEVER,
+    ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
+    ERR_E_TYP_WHEN_MISSING_ELSE,
+};
+
+const ERR_E_LOW_AMBIGUOUS_EMPTY_COLLECTION: &str = "E-LOW-AMBIGUOUS-EMPTY-COLLECTION";
+const ERR_E_LOW_RECURSION_LIMIT: &str = "E-LOW-RECURSION-LIMIT";
+const ERR_E_TYP_UNKNOWN_TYPE: &str = "E-TYP-UNKNOWN-TYPE";
+
 use super::*;
 
 /// Fallibly lowers a Gift P-1 CST to HIR, returning `Err` if recursion depth or lowering diagnostics occur.
@@ -9,7 +19,7 @@ pub fn try_lower_program(program: &CstProgram) -> Result<HirModule, Vec<LowerDia
     if module
         .diagnostics
         .iter()
-        .any(|d| d.code == "E-LOW-RECURSION-LIMIT")
+        .any(|d| d.code == ERR_E_LOW_RECURSION_LIMIT)
     {
         return Err(module.diagnostics);
     }
@@ -33,7 +43,7 @@ pub fn lower_program(program: &CstProgram) -> HirModule {
     let unknown = unknown_type_names(&module);
     for name in unknown {
         module.diagnostics.push(LowerDiagnostic {
-            code: "E-TYP-UNKNOWN-TYPE",
+            code: ERR_E_TYP_UNKNOWN_TYPE,
             message: format!(
                 "undeclared type `{name}`: the v2.4 type universe only includes built-in primitives (Unit/Never/Bool/Int/Float/Str/Duration/Decimal/TotalF64/List/Set/Map) and local `unit` declarations"
             ),
@@ -181,7 +191,7 @@ impl DirectLowerer {
     pub(super) fn enter_recursion(&mut self, span: Span) -> Result<(), ()> {
         if self.recursion_depth >= MAX_RECURSION_DEPTH {
             self.diagnostics.push(LowerDiagnostic {
-                code: "E-LOW-RECURSION-LIMIT",
+                code: ERR_E_LOW_RECURSION_LIMIT,
                 message: format!(
                     "maximum lowering recursion depth ({MAX_RECURSION_DEPTH}) exceeded"
                 ),
@@ -830,7 +840,7 @@ impl DirectLowerer {
                     || matches!(&hir_val.kind, HirExprKind::ListLit(v) if v.is_empty());
                 if is_empty_collection_literal && resolved_ty.has_unknown() {
                     self.diagnostics.push(LowerDiagnostic {
-                        code: "E-LOW-AMBIGUOUS-EMPTY-COLLECTION",
+                        code: ERR_E_LOW_AMBIGUOUS_EMPTY_COLLECTION,
                         message: "empty collection literal `[:]`/`Set([])`/`[]` lacks type evidence and has no inferring use site: pass it to a typed position (argument, field initializer, or return) or remove the unused binding"
                             .to_string(),
                         span: value.span(),
@@ -884,7 +894,7 @@ impl DirectLowerer {
                     // Enforce: `check cond else { e : Never }`
                     if !block.ty.is_never() {
                         self.diagnostics.push(LowerDiagnostic {
-                            code: "E-TYP-GUARD-MUST-BE-NEVER",
+                            code: ERR_E_TYP_GUARD_MUST_BE_NEVER,
                             message: format!(
                                 "the `else` branch of `check ... else {{ ... }}` must diverge to `Never`, found `{}`",
                                 block.ty.to_rust0()
@@ -997,7 +1007,7 @@ impl DirectLowerer {
                 // `else`-less `when` must evaluate to `Unit` (or diverge as `Never`)
                 if then_block.ty != HirType::Unit && !then_block.ty.is_never() {
                     self.diagnostics.push(LowerDiagnostic {
-                        code: "E-TYP-WHEN-MISSING-ELSE",
+                        code: ERR_E_TYP_WHEN_MISSING_ELSE,
                         message: format!(
                             "a `when` body without an `else` branch must have type `Unit`, found `{}`",
                             then_block.ty.to_rust0()
@@ -1049,7 +1059,7 @@ impl DirectLowerer {
             .any(|arm| matches!(arm.pattern, HirPattern::Wildcard | HirPattern::Ident(_)));
         if open && !has_catch_all {
             self.diagnostics.push(LowerDiagnostic {
-                code: "E-TYP-NON-EXHAUSTIVE-MATCH",
+                code: ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
                 message: "`match` scrutinee has open type `Str` and requires an explicit catch-all arm `_ => { .. }`"
                     .to_string(),
                 span: m.span,

@@ -24,6 +24,10 @@ pub mod gfc1_cert;
 pub mod rust0_ast_verifier;
 pub mod smt_worker_pool;
 
+const ERR_E_W2_GATE_DENIED: &str = "E-W2-GATE-DENIED";
+const ERR_E_W2_GATE_EXEC: &str = "E-W2-GATE-EXEC";
+const ERR_E_W2_IO: &str = "E-W2-IO";
+
 use gfc1_cert::{
     BindingInputs, CertError, Gfc1V2Cert, hash_cert_bytes_sha256, hash_gift_source_sha256,
     hash_rust0_artifact_sha256,
@@ -279,7 +283,7 @@ pub fn read_bounded_wall2_file(
     max_bytes: u64,
 ) -> Result<Vec<u8>, Wall2GateError> {
     let file = File::open(path).map_err(|e| Wall2GateError {
-        code: "E-W2-IO",
+        code: ERR_E_W2_IO,
         detail: format!("failed to open {label} file `{}`: {e}", path.display()),
         underlying: None,
     })?;
@@ -287,7 +291,7 @@ pub fn read_bounded_wall2_file(
     let mut buf = Vec::new();
     if let Err(e) = limited.read_to_end(&mut buf) {
         return Err(Wall2GateError {
-            code: "E-W2-IO",
+            code: ERR_E_W2_IO,
             detail: format!("failed to read {label} file `{}`: {e}", path.display()),
             underlying: None,
         });
@@ -296,7 +300,7 @@ pub fn read_bounded_wall2_file(
     match limited.into_inner().read(&mut probe) {
         Ok(0) => Ok(buf),
         Ok(_) => Err(Wall2GateError {
-            code: "E-W2-IO",
+            code: ERR_E_W2_IO,
             detail: format!(
                 "{label} file `{}` exceeds {max_bytes} byte limit",
                 path.display()
@@ -304,7 +308,7 @@ pub fn read_bounded_wall2_file(
             underlying: None,
         }),
         Err(e) => Err(Wall2GateError {
-            code: "E-W2-IO",
+            code: ERR_E_W2_IO,
             detail: format!(
                 "failed to verify EOF on {label} file `{}`: {e}",
                 path.display()
@@ -322,7 +326,7 @@ pub fn read_bounded_wall2_utf8(
 ) -> Result<String, Wall2GateError> {
     let bytes = read_bounded_wall2_file(path, label, max_bytes)?;
     String::from_utf8(bytes).map_err(|e| Wall2GateError {
-        code: "E-W2-IO",
+        code: ERR_E_W2_IO,
         detail: format!("{label} file `{}` is not valid UTF-8: {e}", path.display()),
         underlying: None,
     })
@@ -349,7 +353,7 @@ pub fn enforce_wall2_build_gate(
                 let _ = fs::remove_file(artifact_path);
             }
             Err(Wall2GateError {
-                code: "E-W2-GATE-DENIED",
+                code: ERR_E_W2_GATE_DENIED,
                 detail: format!("Wall 2 build gate rejected artifact: {err:?}"),
                 underlying: Some(err),
             })
@@ -375,7 +379,7 @@ where
                 let _ = fs::remove_file(artifact_path);
             }
             Err(Wall2GateError {
-                code: "E-W2-GATE-EXEC",
+                code: ERR_E_W2_GATE_EXEC,
                 detail: format!("failed to execute independent Wall 2 verifier gate: {exec_err}"),
                 underlying: None,
             })
@@ -385,7 +389,7 @@ where
                 let _ = fs::remove_file(artifact_path);
             }
             Err(Wall2GateError {
-                code: "E-W2-GATE-DENIED",
+                code: ERR_E_W2_GATE_DENIED,
                 detail: format!("Wall 2 verifier gate denied build artifact: {wall2_err:?}"),
                 underlying: Some(wall2_err),
             })
@@ -413,7 +417,7 @@ mod wall2_gate_tests {
         let missing = temp_test_path("missing_file_never_exists");
         let _ = fs::remove_file(&missing);
         match read_bounded_wall2_file(&missing, "rust0", 64) {
-            Err(err) => assert_eq!(err.code, "E-W2-IO"),
+            Err(err) => assert_eq!(err.code, ERR_E_W2_IO),
             Ok(bytes) => panic!(
                 "expected E-W2-IO for missing file, got {} bytes",
                 bytes.len()
@@ -425,7 +429,7 @@ mod wall2_gate_tests {
             panic!("failed to create temp file: {e}");
         }
         match read_bounded_wall2_file(&oversized, "rust0", 8) {
-            Err(err) => assert_eq!(err.code, "E-W2-IO"),
+            Err(err) => assert_eq!(err.code, ERR_E_W2_IO),
             Ok(bytes) => panic!(
                 "expected E-W2-IO for oversized file, got {} bytes",
                 bytes.len()
@@ -438,7 +442,7 @@ mod wall2_gate_tests {
             panic!("failed to create temp file: {e}");
         }
         match read_bounded_wall2_utf8(&bad_utf8, "rust0", 64) {
-            Err(err) => assert_eq!(err.code, "E-W2-IO"),
+            Err(err) => assert_eq!(err.code, ERR_E_W2_IO),
             Ok(text) => panic!("expected E-W2-IO for invalid UTF-8, got `{text}`"),
         }
         let _ = fs::remove_file(&bad_utf8);
@@ -462,7 +466,7 @@ mod wall2_gate_tests {
             Some(artifact.as_path()),
         ) {
             Err(err) => {
-                assert_eq!(err.code, "E-W2-GATE-DENIED");
+                assert_eq!(err.code, ERR_E_W2_GATE_DENIED);
                 assert!(err.underlying.is_some());
             }
             Ok(ok) => panic!("expected E-W2-GATE-DENIED, got {ok:?}"),
@@ -484,7 +488,7 @@ mod wall2_gate_tests {
             Some(artifact.as_path()),
         ) {
             Err(err) => {
-                assert_eq!(err.code, "E-W2-GATE-EXEC");
+                assert_eq!(err.code, ERR_E_W2_GATE_EXEC);
                 assert!(err.underlying.is_none());
             }
             Ok(ok) => panic!("expected E-W2-GATE-EXEC, got {ok:?}"),

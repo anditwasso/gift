@@ -84,10 +84,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::{self, Write as _};
+use crate::diagnostic_catalog_ssot::ERR_E_REC_RETRY_NON_IDEMPOTENT;
+#[cfg(test)]
+const ERR_E_RES_CODEL_SHED: &str = "E-RES-CODEL-SHED";
 
 /// Canonical diagnostic code emitted when retrying a non-idempotent operation.
 /// Matches `crates/gift-v1-frontend/src/analysis/recovery_algebra.rs`.
-pub const E_REC_RETRY_NON_IDEMPOTENT: &str = "E-REC-RETRY-NON-IDEMPOTENT";
+pub const E_REC_RETRY_NON_IDEMPOTENT: &str = ERR_E_REC_RETRY_NON_IDEMPOTENT;
 
 /// Basis-point denominator (100.00% = 10_000 bps) for exact zero-float ratio math.
 pub const BPS_SCALE: u64 = 10_000;
@@ -1485,7 +1488,7 @@ mod tests {
         assert!(code.contains("pub struct ResilientPaymentsHttpAdapter<P>"));
         assert!(code.contains("BulkheadLimiter::new(32)"));
         assert!(code.contains("CoDelShedder::new(5, 100)"));
-        assert!(code.contains("E-RES-CODEL-SHED"));
+        assert!(code.contains(ERR_E_RES_CODEL_SHED));
     }
 
     #[test]

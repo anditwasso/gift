@@ -48,6 +48,21 @@ use crate::parse;
 use crate::spine_driver::{UnifiedDiagnostic, spine_build_source, spine_check_source};
 use crate::spine_stage3_thir::{ThirDiagnostic, check_program_with_protocol_coherence};
 use crate::unified_check_pipeline::{DeepCheckFinding, run_full_deep_check};
+use crate::diagnostic_catalog_ssot::{ERR_E_SYN_NO_AT_ATTR, ERR_E_TYP_MISSING_FIELD};
+
+const ERR_E_COH_OVERLAP: &str = "E-COH-OVERLAP";
+const ERR_E_COH_UNKNOWN_METHOD: &str = "E-COH-UNKNOWN-METHOD";
+const ERR_E_COH_UNKNOWN_PROTOCOL: &str = "E-COH-UNKNOWN-PROTOCOL";
+const ERR_E_EFF_CONTAINMENT: &str = "E-EFF-CONTAINMENT";
+const ERR_E_EFF_PURE_VIOLATION: &str = "E-EFF-PURE-VIOLATION";
+const ERR_E_OWN_STACK_OVERFLOW_BOUND: &str = "E-OWN-STACK-OVERFLOW-BOUND";
+const ERR_E_PKG_UNRESOLVED_MODULE: &str = "E-PKG-UNRESOLVED-MODULE";
+const ERR_E_SYN_UNTERMINATED_STRING: &str = "E-SYN-UNTERMINATED-STRING";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_TYP_UNKNOWN_FIELD: &str = "E-TYP-UNKNOWN-FIELD";
+const ERR_E_TYP_UNKNOWN_VARIANT: &str = "E-TYP-UNKNOWN-VARIANT";
+const ERR_E_VER_CONSERVATION_VIOLATED: &str = "E-VER-CONSERVATION-VIOLATED";
+const ERR_E_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
 
 /// All 8 canonical Gift v1.0 diagnostic prefixes verified by this module.
 pub const CANONICAL_8_PREFIXES: [&str; 8] = [
@@ -333,7 +348,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "syn_no_at_attr",
         prefix: "E-SYN",
-        expected_code: "E-SYN-NO-AT-ATTR",
+        expected_code: ERR_E_SYN_NO_AT_ATTR,
         file_name: "fix_syn_at.gift",
         crate_name: "fix_syn_at",
         broken_source: "@pure fn f() -> Int {\n    1\n}\n",
@@ -353,7 +368,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "syn_unterminated_string",
         prefix: "E-SYN",
-        expected_code: "E-SYN-UNTERMINATED-STRING",
+        expected_code: ERR_E_SYN_UNTERMINATED_STRING,
         file_name: "fix_syn_str.gift",
         crate_name: "fix_syn_str",
         broken_source: "fn bad_str() -> Int {\n    let s = \"unterminated;\n    1\n}\n",
@@ -376,7 +391,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "typ_return_mismatch",
         prefix: "E-TYP",
-        expected_code: "E-TYP-MISMATCH",
+        expected_code: ERR_E_TYP_MISMATCH,
         file_name: "fix_typ_ret.gift",
         crate_name: "fix_typ_ret",
         broken_source: "fn bad_ret(x: Int) -> Bool {\n    x +? 1\n}\n",
@@ -386,7 +401,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "typ_missing_record_field",
         prefix: "E-TYP",
-        expected_code: "E-TYP-MISSING-FIELD",
+        expected_code: ERR_E_TYP_MISSING_FIELD,
         file_name: "fix_typ_missing_field.gift",
         crate_name: "fix_typ_missing_field",
         broken_source: "type Pair = { a: Int, b: Int };\nfn mk() -> Pair {\n    Pair { a: 1 }\n}\n",
@@ -396,7 +411,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "typ_unknown_record_field",
         prefix: "E-TYP",
-        expected_code: "E-TYP-UNKNOWN-FIELD",
+        expected_code: ERR_E_TYP_UNKNOWN_FIELD,
         file_name: "fix_typ_unknown_field.gift",
         crate_name: "fix_typ_unknown_field",
         broken_source: "type Pair = { a: Int, b: Int };\nfn rd(p: Pair) -> Int {\n    p.nonexistent\n}\n",
@@ -406,7 +421,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "typ_unknown_enum_variant",
         prefix: "E-TYP",
-        expected_code: "E-TYP-UNKNOWN-VARIANT",
+        expected_code: ERR_E_TYP_UNKNOWN_VARIANT,
         file_name: "fix_typ_unknown_variant.gift",
         crate_name: "fix_typ_unknown_variant",
         broken_source: "type Color = Red | Blue;\nfn pick() -> Color {\n    Color.Green\n}\n",
@@ -419,7 +434,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "eff_pure_fn_performs_db",
         prefix: "E-EFF",
-        expected_code: "E-EFF-PURE-VIOLATION",
+        expected_code: ERR_E_EFF_PURE_VIOLATION,
         file_name: "fix_eff_pure.gift",
         crate_name: "fix_eff_pure",
         broken_source: "effect Db {\n    fn write(amount: Int) -> Int;\n}\nfn pure_writer(amount: Int) -> Int {\n    Db.write(amount)\n}\n",
@@ -429,7 +444,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "eff_containment_missing_db",
         prefix: "E-EFF",
-        expected_code: "E-EFF-CONTAINMENT",
+        expected_code: ERR_E_EFF_CONTAINMENT,
         file_name: "fix_eff_containment.gift",
         crate_name: "fix_eff_containment",
         broken_source: "effect Db {\n    fn write(amount: Int) -> Int;\n}\neffect Log {\n    fn emit(code: Int) -> Int;\n}\nfn partial_eff(amount: Int) -> Int with Log {\n    Db.write(amount)\n}\n",
@@ -439,7 +454,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "eff_transitive_callee_leak",
         prefix: "E-EFF",
-        expected_code: "E-EFF-PURE-VIOLATION",
+        expected_code: ERR_E_EFF_PURE_VIOLATION,
         file_name: "fix_eff_transitive.gift",
         crate_name: "fix_eff_transitive",
         broken_source: "effect Net {\n    fn send(packet: Int) -> Int;\n}\nfn send_helper(packet: Int) -> Int with Net {\n    Net.send(packet)\n}\nfn pure_caller(packet: Int) -> Int {\n    send_helper(packet)\n}\n",
@@ -452,7 +467,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "own_unconditional_self_recursion",
         prefix: "E-OWN",
-        expected_code: "E-OWN-STACK-OVERFLOW-BOUND",
+        expected_code: ERR_E_OWN_STACK_OVERFLOW_BOUND,
         file_name: "fix_own_self_rec.gift",
         crate_name: "fix_own_self_rec",
         broken_source: "fn spin(x: Int) -> Int {\n    spin(x +? 1)\n}\n",
@@ -462,7 +477,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "own_mutual_recursion_cycle",
         prefix: "E-OWN",
-        expected_code: "E-OWN-STACK-OVERFLOW-BOUND",
+        expected_code: ERR_E_OWN_STACK_OVERFLOW_BOUND,
         file_name: "fix_own_mutual_rec.gift",
         crate_name: "fix_own_mutual_rec",
         broken_source: "fn ping(x: Int) -> Int {\n    pong(x +? 1)\n}\nfn pong(x: Int) -> Int {\n    ping(x +? 1)\n}\n",
@@ -472,7 +487,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "own_conditional_unbounded_recursion",
         prefix: "E-OWN",
-        expected_code: "E-OWN-STACK-OVERFLOW-BOUND",
+        expected_code: ERR_E_OWN_STACK_OVERFLOW_BOUND,
         file_name: "fix_own_cond_rec.gift",
         crate_name: "fix_own_cond_rec",
         broken_source: "fn countdown(n: Int) -> Int {\n    if n <= 0 {\n        0\n    } else {\n        countdown(n -? 1)\n    }\n}\n",
@@ -518,7 +533,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "coh_duplicate_record_overlap",
         prefix: "E-COH",
-        expected_code: "E-COH-OVERLAP",
+        expected_code: ERR_E_COH_OVERLAP,
         file_name: "fix_coh_overlap.gift",
         crate_name: "fix_coh_overlap",
         broken_source: "type Account = { balance: Int };\ntype Account = { balance: Int };\nfn read_bal(a: Account) -> Int {\n    a.balance\n}\n",
@@ -528,7 +543,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "coh_unknown_protocol_in_with",
         prefix: "E-COH",
-        expected_code: "E-COH-UNKNOWN-PROTOCOL",
+        expected_code: ERR_E_COH_UNKNOWN_PROTOCOL,
         file_name: "fix_coh_unknown_proto.gift",
         crate_name: "fix_coh_unknown_proto",
         broken_source: "fn send_alert(x: Int) -> Int with MissingProto {\n    x +? 1\n}\n",
@@ -538,7 +553,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "coh_unknown_effect_method",
         prefix: "E-COH",
-        expected_code: "E-COH-UNKNOWN-METHOD",
+        expected_code: ERR_E_COH_UNKNOWN_METHOD,
         file_name: "fix_coh_unknown_method.gift",
         crate_name: "fix_coh_unknown_method",
         broken_source: "effect Store {\n    fn put(v: Int) -> Int;\n}\nfn save(v: Int) -> Int with Store {\n    Store.missing_op(v)\n}\n",
@@ -551,7 +566,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "ver_conservation_leak",
         prefix: "E-VER",
-        expected_code: "E-VER-CONSERVATION-VIOLATED",
+        expected_code: ERR_E_VER_CONSERVATION_VIOLATED,
         file_name: "fix_ver_leak.gift",
         crate_name: "fix_ver_leak",
         broken_source: "design LeakingVault {\n    state alice: Int = 1000;\n    state bob: Int = 0;\n    on Leak(amt: Int) when alice >= 100 {\n        alice = alice -? 100;\n        bob = bob +? 95;\n    }\n    spec must alice >= 0;\n    spec must bob >= 0;\n    spec conserves alice + bob;\n}\n",
@@ -561,7 +576,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "ver_nonneg_constant_underflow",
         prefix: "E-VER",
-        expected_code: "E-VER-NONNEG-VIOLATED",
+        expected_code: ERR_E_VER_NONNEG_VIOLATED,
         file_name: "fix_ver_const_underflow.gift",
         crate_name: "fix_ver_const_underflow",
         broken_source: "design UnderflowVault {\n    state alice: Int = 1000;\n    state bob: Int = 0;\n    on Withdraw(amt: Int) when alice >= 40 {\n        alice = alice -? 100;\n        bob = bob +? 100;\n    }\n    spec must alice >= 0;\n    spec must bob >= 0;\n    spec conserves alice + bob;\n}\n",
@@ -571,7 +586,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "ver_nonneg_symbolic_underflow",
         prefix: "E-VER",
-        expected_code: "E-VER-NONNEG-VIOLATED",
+        expected_code: ERR_E_VER_NONNEG_VIOLATED,
         file_name: "fix_ver_sym_underflow.gift",
         crate_name: "fix_ver_sym_underflow",
         broken_source: "design SymbolicUnderflowVault {\n    state alice: Int = 1000;\n    state bob: Int = 0;\n    on Drain(amt: Int) when alice >= 50 {\n        alice = alice -? amt;\n        bob = bob +? amt;\n    }\n    spec must alice >= 0;\n    spec must bob >= 0;\n    spec conserves alice + bob;\n}\n",
@@ -584,7 +599,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "pkg_unresolved_module_entry",
         prefix: "E-PKG",
-        expected_code: "E-PKG-UNRESOLVED-MODULE",
+        expected_code: ERR_E_PKG_UNRESOLVED_MODULE,
         file_name: "fix_pkg_entry.gift",
         crate_name: "fix_pkg_entry",
         broken_source: "module app.entry;\nuse missing.dep.helper;\npub fn main() -> Int {\n    1\n}\n",
@@ -594,7 +609,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "pkg_unresolved_module_client",
         prefix: "E-PKG",
-        expected_code: "E-PKG-UNRESOLVED-MODULE",
+        expected_code: ERR_E_PKG_UNRESOLVED_MODULE,
         file_name: "fix_pkg_client.gift",
         crate_name: "fix_pkg_client",
         broken_source: "module ledger.client;\nuse ghost.crypto.sign;\npub fn fee(x: Int) -> Int {\n    x +? 1\n}\n",
@@ -604,7 +619,7 @@ const FIX_IT_CASES: &[FixItCase] = &[
     FixItCase {
         name: "pkg_unresolved_module_billing",
         prefix: "E-PKG",
-        expected_code: "E-PKG-UNRESOLVED-MODULE",
+        expected_code: ERR_E_PKG_UNRESOLVED_MODULE,
         file_name: "fix_pkg_billing.gift",
         crate_name: "fix_pkg_billing",
         broken_source: "module billing.invoice;\nuse nonexistent.tax.rate;\ntype Amount = { cents: Int };\npub fn total(a: Amount) -> Int {\n    a.cents\n}\n",

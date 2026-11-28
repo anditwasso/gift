@@ -23,6 +23,8 @@ use super::symbols::{
 };
 use super::{ResolvedUnit, ResolvedWorkspace, SourceFile, SpineDiagnostic, SymbolInspectionEntry};
 
+const ERR_PKG_DUPLICATE_MODULE: &str = "E-PKG-DUPLICATE-MODULE";
+
 // ============================================================================
 // Stage 1 -> 2 Lowering Pipeline
 // ============================================================================
@@ -553,7 +555,7 @@ fn lower_sources_internal(
                         .map(|m| m.span)
                         .unwrap_or_else(Span::zero);
                     diagnostics.push(SpineDiagnostic {
-                        code: "E-PKG-DUPLICATE-MODULE".to_string(),
+                        code: ERR_PKG_DUPLICATE_MODULE.to_string(),
                         stage: "stage1_resolve".to_string(),
                         file: normalized_file.path.clone(),
                         line: span.line,

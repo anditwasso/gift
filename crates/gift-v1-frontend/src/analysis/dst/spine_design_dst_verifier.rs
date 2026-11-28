@@ -43,6 +43,13 @@ use crate::spine_driver::{SpineCheckReport, UnifiedDiagnostic, spine_check_sourc
 use crate::test_dst_runner::{DstConfig, DstSuiteReport, SplitMix64, TestCaseResult};
 use crate::{BinOp, DesignDecl, DesignSpecItem, Expr, Program, Type};
 
+const ERR_E_DST_DESUGAR_FAILED: &str = "E-DST-DESUGAR-FAILED";
+const ERR_E_DST_LOWER_FAILED: &str = "E-DST-LOWER-FAILED";
+#[cfg(test)]
+const ERR_PREFIX_E_VER: &str = "E-VER-";
+#[cfg(test)]
+const ERR_E_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
+
 /// Stage identifier attached to diagnostics produced by the DST bridge.
 pub const STAGE_DESIGN_DST: &str = "stage5_design_dst";
 
@@ -105,7 +112,7 @@ pub fn simulate_design_spine_with_seed(
     let canonical_source = crate::surface_desugarer::desugar_surface_gift(source)
         .map_err(|err| {
             vec![UnifiedDiagnostic {
-                code: "E-DST-DESUGAR-FAILED".to_string(),
+                code: ERR_E_DST_DESUGAR_FAILED.to_string(),
                 stage: STAGE_DESIGN_DST.to_string(),
                 file: file_name.to_string(),
                 line: 1,
@@ -168,7 +175,7 @@ pub fn simulate_program_dst_with_seed(
         }
         .map_err(|reason| {
             vec![UnifiedDiagnostic {
-                code: "E-DST-LOWER-FAILED".to_string(),
+                code: ERR_E_DST_LOWER_FAILED.to_string(),
                 stage: STAGE_DESIGN_DST.to_string(),
                 file: file_name.to_string(),
                 line: design.span.line.max(1),
@@ -1668,7 +1675,7 @@ mod tests {
             .expect_err("Wall 2 must reject leaking design statically before DST starts");
         assert!(!diags.is_empty());
         assert!(
-            diags.iter().all(|d| d.code.starts_with("E-VER-")
+            diags.iter().all(|d| d.code.starts_with(ERR_PREFIX_E_VER)
                 && (d.stage == STAGE_5 || d.stage == "stage3_thir")),
             "expected Wall 2 E-VER-* diagnostics, got: {diags:?}"
         );
@@ -1691,7 +1698,7 @@ mod tests {
             .expect_err("Wall 2 must reject under-guarded design before DST starts");
         assert!(
             weak_diags.iter().any(|d| d.stage == STAGE_5
-                && d.code == "E-VER-NONNEG-VIOLATED"
+                && d.code == ERR_E_VER_NONNEG_VIOLATED
                 && d.witness.is_some()),
             "expected E-VER-NONNEG-VIOLATED with witness, got: {weak_diags:?}"
         );

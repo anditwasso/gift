@@ -14,6 +14,17 @@
 //!
 //!   `unifier_mgu` (Robinson/Damas-Milner first-order MGU unifier with occurs check)
 
+const ERR_E_COH_ORPHAN_IMPL: &str = "E-COH-ORPHAN-IMPL";
+const ERR_E_COH_OVERLAP_IMPL: &str = "E-COH-OVERLAP-IMPL";
+const ERR_E_IFC_EXPLICIT_LEAK: &str = "E-IFC-EXPLICIT-LEAK";
+const ERR_E_IFC_IMPLICIT_LEAK: &str = "E-IFC-IMPLICIT-LEAK";
+const ERR_E_MEM_ALIAS_CONFLICT: &str = "E-MEM-ALIAS-CONFLICT";
+const ERR_E_MEM_STACK_CYCLE: &str = "E-MEM-STACK-CYCLE";
+const ERR_E_MEM_STACK_EXCEEDED: &str = "E-MEM-STACK-EXCEEDED";
+const ERR_E_MEM_USE_AFTER_MOVE: &str = "E-MEM-USE-AFTER-MOVE";
+const ERR_E_TYP_INFINITE_TYPE: &str = "E-TYP-INFINITE-TYPE";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+
 use std::collections::BTreeMap;
 
 use gift_v1_frontend::borrow_nll::{BorrowOp, check_mvs2a_borrows};
@@ -72,7 +83,7 @@ fn gate46_borrow_nll_rejects_alias_conflict() {
     ];
     let err1 = check_mvs2a_borrows(&mut_while_shr)
         .expect_err("mut borrow during active shared borrow must fail");
-    assert_eq!(err1.code, "E-MEM-ALIAS-CONFLICT");
+    assert_eq!(err1.code, ERR_E_MEM_ALIAS_CONFLICT);
     assert_eq!(err1.op_index, 2);
 
     // Second exclusive mutable borrow while first mutable borrow is active.
@@ -88,7 +99,7 @@ fn gate46_borrow_nll_rejects_alias_conflict() {
         },
     ];
     let err2 = check_mvs2a_borrows(&double_mut).expect_err("concurrent mutable borrows must fail");
-    assert_eq!(err2.code, "E-MEM-ALIAS-CONFLICT");
+    assert_eq!(err2.code, ERR_E_MEM_ALIAS_CONFLICT);
     assert_eq!(err2.op_index, 2);
 
     // Shared borrow while mutable borrow is active.
@@ -105,7 +116,7 @@ fn gate46_borrow_nll_rejects_alias_conflict() {
     ];
     let err3 = check_mvs2a_borrows(&shr_while_mut)
         .expect_err("shared borrow during active mutable borrow must fail");
-    assert_eq!(err3.code, "E-MEM-ALIAS-CONFLICT");
+    assert_eq!(err3.code, ERR_E_MEM_ALIAS_CONFLICT);
     assert_eq!(err3.op_index, 2);
 }
 
@@ -118,7 +129,7 @@ fn gate46_borrow_nll_rejects_use_after_move() {
     ];
     let err_read =
         check_mvs2a_borrows(&read_after_move).expect_err("read after move must be rejected");
-    assert_eq!(err_read.code, "E-MEM-USE-AFTER-MOVE");
+    assert_eq!(err_read.code, ERR_E_MEM_USE_AFTER_MOVE);
     assert_eq!(err_read.op_index, 2);
 
     let borrow_after_move = vec![
@@ -131,7 +142,7 @@ fn gate46_borrow_nll_rejects_use_after_move() {
     ];
     let err_borrow =
         check_mvs2a_borrows(&borrow_after_move).expect_err("borrow after move must be rejected");
-    assert_eq!(err_borrow.code, "E-MEM-USE-AFTER-MOVE");
+    assert_eq!(err_borrow.code, ERR_E_MEM_USE_AFTER_MOVE);
     assert_eq!(err_borrow.op_index, 2);
 }
 
@@ -179,7 +190,7 @@ fn gate46_ifc_rejects_explicit_leak() {
     }];
     let err = check_ifc_stmts(&env, SecLevel::Low, &direct_leak)
         .expect_err("High -> Low assignment must fail");
-    assert_eq!(err.code, "E-IFC-EXPLICIT-LEAK");
+    assert_eq!(err.code, ERR_E_IFC_EXPLICIT_LEAK);
     assert_eq!(err.target.as_deref(), Some("pub_out"));
 
     let ct_select_leak = vec![IfcStmt::CtSelect {
@@ -189,7 +200,7 @@ fn gate46_ifc_rejects_explicit_leak() {
     }];
     let err_ct = check_ifc_stmts(&env, SecLevel::Low, &ct_select_leak)
         .expect_err("CtSelect with secret cond into Low target must fail");
-    assert_eq!(err_ct.code, "E-IFC-EXPLICIT-LEAK");
+    assert_eq!(err_ct.code, ERR_E_IFC_EXPLICIT_LEAK);
 }
 
 #[test]
@@ -206,7 +217,7 @@ fn gate46_ifc_rejects_implicit_leak() {
 
     let err = check_ifc_stmts(&env, SecLevel::Low, &stmts)
         .expect_err("Low write under High pc must fail");
-    assert_eq!(err.code, "E-IFC-IMPLICIT-LEAK");
+    assert_eq!(err.code, ERR_E_IFC_IMPLICIT_LEAK);
     assert_eq!(err.target.as_deref(), Some("pub_out"));
 }
 
@@ -244,7 +255,7 @@ fn gate46_stack_bound_rejects_recursion_cycle() {
     let direct = vec![mk_frame("entry", 256, &["entry"])];
     let err_direct =
         verify_stack_bound(&direct, "entry").expect_err("direct self-recursion must be rejected");
-    assert_eq!(err_direct.code, "E-MEM-STACK-CYCLE");
+    assert_eq!(err_direct.code, ERR_E_MEM_STACK_CYCLE);
 
     let mutual = vec![
         mk_frame("entry", 256, &["ping"]),
@@ -253,7 +264,7 @@ fn gate46_stack_bound_rejects_recursion_cycle() {
     ];
     let err_mutual =
         verify_stack_bound(&mutual, "entry").expect_err("mutual recursion cycle must be rejected");
-    assert_eq!(err_mutual.code, "E-MEM-STACK-CYCLE");
+    assert_eq!(err_mutual.code, ERR_E_MEM_STACK_CYCLE);
 }
 
 #[test]
@@ -265,7 +276,7 @@ fn gate46_stack_bound_rejects_exceeded_16384() {
     ];
     let err = verify_stack_bound(&chain, "entry")
         .expect_err("worst-case stack > 16384 bytes must be rejected");
-    assert_eq!(err.code, "E-MEM-STACK-EXCEEDED");
+    assert_eq!(err.code, ERR_E_MEM_STACK_EXCEEDED);
     assert_eq!(err.observed_bytes, 16_385);
     assert_eq!(err.limit_bytes, 16_384);
 }
@@ -305,7 +316,7 @@ fn gate46_coherence_rejects_orphan_impl() {
     let impls = [mk_impl("third_party", "StdEq", "std", "Account", "ledger")];
     let err = verify_global_coherence(&impls)
         .expect_err("foreign trait for foreign type must be rejected");
-    assert_eq!(err.code, "E-COH-ORPHAN-IMPL");
+    assert_eq!(err.code, ERR_E_COH_ORPHAN_IMPL);
     assert_eq!(err.decl_crate, "third_party");
 }
 
@@ -317,7 +328,7 @@ fn gate46_coherence_rejects_overlap_impl() {
     ];
     let err = verify_global_coherence(&cross_crate_overlap)
         .expect_err("overlapping impl across trait owner and type owner must be rejected");
-    assert_eq!(err.code, "E-COH-OVERLAP-IMPL");
+    assert_eq!(err.code, ERR_E_COH_OVERLAP_IMPL);
     assert_eq!(err.conflicting_crate.as_deref(), Some("codec"));
 }
 
@@ -349,7 +360,7 @@ fn gate46_unifier_mgu_rejects_infinite_type_occurs_check() {
     let cyclic_rhs = UTy::arrow(UTy::Var(0), UTy::Int);
     let err = unify(&UTy::Var(0), &cyclic_rhs, &mut subst)
         .expect_err("direct occurs-check cycle must fail");
-    assert_eq!(err.code, "E-TYP-INFINITE-TYPE");
+    assert_eq!(err.code, ERR_E_TYP_INFINITE_TYPE);
     assert!(subst.is_empty());
 
     // Indirect cycle across two variables leaves prior substitution untouched on error.
@@ -362,7 +373,7 @@ fn gate46_unifier_mgu_rejects_infinite_type_occurs_check() {
         &mut subst,
     )
     .expect_err("indirect occurs-check cycle must fail");
-    assert_eq!(err_indirect.code, "E-TYP-INFINITE-TYPE");
+    assert_eq!(err_indirect.code, ERR_E_TYP_INFINITE_TYPE);
     assert_eq!(subst, before);
 }
 
@@ -371,14 +382,14 @@ fn gate46_unifier_mgu_rejects_type_mismatch() {
     let mut subst = Subst::new();
 
     let err_prim = unify(&UTy::Int, &UTy::Bool, &mut subst).expect_err("Int vs Bool must fail");
-    assert_eq!(err_prim.code, "E-TYP-MISMATCH");
+    assert_eq!(err_prim.code, ERR_E_TYP_MISMATCH);
     assert!(subst.is_empty());
 
     let err_named = unify(&UTy::named("Ledger"), &UTy::named("Order"), &mut subst)
         .expect_err("distinct Named types must fail");
-    assert_eq!(err_named.code, "E-TYP-MISMATCH");
+    assert_eq!(err_named.code, ERR_E_TYP_MISMATCH);
 
     let err_shape = unify(&UTy::Int, &UTy::arrow(UTy::Int, UTy::Bool), &mut subst)
         .expect_err("Int vs Fn arrow must fail");
-    assert_eq!(err_shape.code, "E-TYP-MISMATCH");
+    assert_eq!(err_shape.code, ERR_E_TYP_MISMATCH);
 }

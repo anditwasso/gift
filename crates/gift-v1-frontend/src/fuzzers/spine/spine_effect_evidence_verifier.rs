@@ -49,6 +49,14 @@ use crate::spine_driver::{
 };
 use crate::vm_full_compiler::VmVal;
 use crate::{Block, Expr, FnDecl, Program, Stmt};
+const ERR_E_EFF_DYN_DISPATCH_FORBIDDEN: &str = "E-EFF-DYN-DISPATCH-FORBIDDEN";
+const ERR_E_EFF_MISSING_FN: &str = "E-EFF-MISSING-FN";
+const ERR_E_EFF_MISSING_TRAIT: &str = "E-EFF-MISSING-TRAIT";
+const ERR_E_EFF_PURE_OVERHEAD: &str = "E-EFF-PURE-OVERHEAD";
+const ERR_E_EFF_PURE_VIOLATION: &str = "E-EFF-PURE-VIOLATION";
+const ERR_E_EFF_STATIC_EVIDENCE_MISSING: &str = "E-EFF-STATIC-EVIDENCE-MISSING";
+const ERR_E_EFF_UNHANDLED: &str = "E-EFF-UNHANDLED";
+const ERR_E_VM_EFFECTFUL_ENTRY: &str = "E-VM-EFFECTFUL-ENTRY";
 
 /// Process-local monotonic counter for collision-free temp directories during
 /// concurrent live `rustc` effectful differential batch runs.
@@ -143,7 +151,7 @@ pub fn verify_effect_evidence_pipeline(
         let expected_trait = expected_effect_trait_name(eff);
         if !emitted_trait_set.contains(expected_trait.as_str()) {
             audit_diags.push(UnifiedDiagnostic {
-                code: "E-EFF-MISSING-TRAIT".to_owned(),
+                code: ERR_E_EFF_MISSING_TRAIT.to_owned(),
                 stage: STAGE_6_RUST0.to_owned(),
                 file: file_name.to_owned(),
                 line: 1,
@@ -179,7 +187,7 @@ pub fn verify_effect_evidence_pipeline(
         let rendered_ref = lowered.render_rust_signature(&func.name, "", "");
         if rendered_ref.contains("dyn ") || rendered_ref.contains("Box<") {
             audit_diags.push(UnifiedDiagnostic {
-                code: "E-EFF-DYN-DISPATCH-FORBIDDEN".to_owned(),
+                code: ERR_E_EFF_DYN_DISPATCH_FORBIDDEN.to_owned(),
                 stage: STAGE_3.to_owned(),
                 file: file_name.to_owned(),
                 line: func.span.line.max(1),
@@ -203,7 +211,7 @@ pub fn verify_effect_evidence_pipeline(
                 if func.effects.is_empty() {
                     if has_evidence_param(&sig) {
                         audit_diags.push(UnifiedDiagnostic {
-                            code: "E-EFF-PURE-OVERHEAD".to_owned(),
+                            code: ERR_E_EFF_PURE_OVERHEAD.to_owned(),
                             stage: STAGE_6_RUST0.to_owned(),
                             file: file_name.to_owned(),
                             line: func.span.line.max(1),
@@ -235,7 +243,7 @@ pub fn verify_effect_evidence_pipeline(
                         static_evidence_signatures_verified += 1;
                     } else {
                         audit_diags.push(UnifiedDiagnostic {
-                            code: "E-EFF-STATIC-EVIDENCE-MISSING".to_owned(),
+                            code: ERR_E_EFF_STATIC_EVIDENCE_MISSING.to_owned(),
                             stage: STAGE_6_RUST0.to_owned(),
                             file: file_name.to_owned(),
                             line: func.span.line.max(1),
@@ -263,7 +271,7 @@ pub fn verify_effect_evidence_pipeline(
             }
             None => {
                 audit_diags.push(UnifiedDiagnostic {
-                    code: "E-EFF-MISSING-FN".to_owned(),
+                    code: ERR_E_EFF_MISSING_FN.to_owned(),
                     stage: STAGE_6_RUST0.to_owned(),
                     file: file_name.to_owned(),
                     line: func.span.line.max(1),
@@ -288,7 +296,7 @@ pub fn verify_effect_evidence_pipeline(
     let zero_dyn_dispatch_verified = verify_zero_dyn_dispatch(lib_rs);
     if !zero_dyn_dispatch_verified {
         audit_diags.push(UnifiedDiagnostic {
-            code: "E-EFF-DYN-DISPATCH-FORBIDDEN".to_owned(),
+            code: ERR_E_EFF_DYN_DISPATCH_FORBIDDEN.to_owned(),
             stage: STAGE_6_RUST0.to_owned(),
             file: file_name.to_owned(),
             line: 1,
@@ -581,10 +589,11 @@ pub fn run_effect_row_soundness_suite() -> Result<usize, String> {
             .ok_or_else(|| "Scenario 7 expected VM to gate effectful_entry".to_owned())?;
         if !vm_err
             .iter()
-            .any(|d| d.message.contains("E-VM-EFFECTFUL-ENTRY"))
+            .any(|d| d.message.contains(ERR_E_VM_EFFECTFUL_ENTRY))
         {
             return Err(format!(
-                "Scenario 7 expected E-VM-EFFECTFUL-ENTRY, got: {}",
+                "Scenario 7 expected {}, got: {}",
+            ERR_E_VM_EFFECTFUL_ENTRY,
                 render_diags(&vm_err)
             ));
         }
@@ -702,10 +711,11 @@ pub fn run_effect_row_soundness_suite() -> Result<usize, String> {
         "#;
         let diags = verify_effect_evidence_pipeline("eff_s10", "s10.gift", src)
             .err()
-            .ok_or_else(|| "Scenario 10 expected E-EFF-PURE-VIOLATION".to_owned())?;
-        if !has_eff_diag(&diags, "E-EFF-PURE-VIOLATION") {
+            .ok_or_else(|| format!("Scenario 10 expected {}", ERR_E_EFF_PURE_VIOLATION))?;
+        if !has_eff_diag(&diags, ERR_E_EFF_PURE_VIOLATION) {
             return Err(format!(
-                "Scenario 10 missing E-EFF-PURE-VIOLATION: {}",
+                "Scenario 10 missing {}: {}",
+            ERR_E_EFF_PURE_VIOLATION,
                 render_diags(&diags)
             ));
         }
@@ -733,14 +743,15 @@ pub fn run_effect_row_soundness_suite() -> Result<usize, String> {
         "#;
         let diags = verify_effect_evidence_pipeline("eff_s11", "s11.gift", src)
             .err()
-            .ok_or_else(|| "Scenario 11 expected E-EFF-PURE-VIOLATION".to_owned())?;
-        if !has_eff_diag(&diags, "E-EFF-PURE-VIOLATION")
+            .ok_or_else(|| format!("Scenario 11 expected {}", ERR_E_EFF_PURE_VIOLATION))?;
+        if !has_eff_diag(&diags, ERR_E_EFF_PURE_VIOLATION)
             || !diags
                 .iter()
                 .any(|d| d.derivation.iter().any(|s| s.contains("leaf_db")))
         {
             return Err(format!(
-                "Scenario 11 missing E-EFF-PURE-VIOLATION witness chain: {}",
+                "Scenario 11 missing {} witness chain: {}",
+            ERR_E_EFF_PURE_VIOLATION,
                 render_diags(&diags)
             ));
         }
@@ -772,9 +783,9 @@ pub fn run_effect_row_soundness_suite() -> Result<usize, String> {
         "#;
         let diags = verify_effect_evidence_pipeline("eff_s12", "s12.gift", src)
             .err()
-            .ok_or_else(|| "Scenario 12 expected E-EFF-PURE-VIOLATION".to_owned())?;
+            .ok_or_else(|| format!("Scenario 12 expected {}", ERR_E_EFF_PURE_VIOLATION))?;
         let has_chain = diags.iter().any(|d| {
-            d.code == "E-EFF-PURE-VIOLATION"
+            d.code == ERR_E_EFF_PURE_VIOLATION
                 && d.derivation
                     .iter()
                     .any(|s| s.contains("mid_service") && s.contains("leaf_db"))
@@ -954,9 +965,9 @@ fn verify_call_graph_effect_inclusion(
             all_sound = false;
             diags.push(UnifiedDiagnostic {
                 code: if declared_row.is_pure() {
-                    "E-EFF-PURE-VIOLATION".to_owned()
+                    ERR_E_EFF_PURE_VIOLATION.to_owned()
                 } else {
-                    "E-EFF-UNHANDLED".to_owned()
+                    ERR_E_EFF_UNHANDLED.to_owned()
                 },
                 stage: STAGE_3.to_owned(),
                 file: file_name.to_owned(),
@@ -1822,11 +1833,12 @@ pub fn run_effectful_live_rustc_differential_batch(
             Err(diags) => {
                 if !diags
                     .iter()
-                    .any(|d| d.message.contains("E-VM-EFFECTFUL-ENTRY"))
+                    .any(|d| d.message.contains(ERR_E_VM_EFFECTFUL_ENTRY))
                 {
                     report.parity_mismatches.push(format!(
-                        "case #{idx} (seed=0x{:016x}): expected E-VM-EFFECTFUL-ENTRY gating on effectful main, got: {}",
+                        "case #{idx} (seed=0x{:016x}): expected {} gating on effectful main, got: {}",
                         case.seed,
+                        ERR_E_VM_EFFECTFUL_ENTRY,
                         render_diags(&diags)
                     ));
                     continue;
@@ -2107,8 +2119,8 @@ mod tests {
 
         let viol = diags
             .iter()
-            .find(|d| d.code == "E-EFF-PURE-VIOLATION")
-            .expect("expected E-EFF-PURE-VIOLATION diagnostic");
+            .find(|d| d.code == ERR_E_EFF_PURE_VIOLATION)
+            .expect("expected pure-violation diagnostic");
         assert!(
             viol.derivation.iter().any(|step| {
                 step.contains("pure_calc")

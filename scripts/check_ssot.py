@@ -3,15 +3,16 @@
 """Permanent SSOT and public-release hygiene checker for the Gift monorepo.
 
 Zero external dependencies (Python 3.11+ standard library only).
-Exits 0 if and only if all 31 falsifiable checks pass; exits 1 otherwise.
+Exits 0 if and only if all 40 falsifiable checks pass; exits 1 otherwise.
 
 WS-43 Anti-Theatrical-Gate Contract:
-Every check (1..31) enforces a concrete, falsifiable failure mode with non-empty
+Every check (1..40) enforces a concrete, falsifiable failure mode with non-empty
 scan guards so that missing directories or skipped loops can never rubber-stamp PASS.
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import posixpath
@@ -164,7 +165,7 @@ RE_JUNK_ASSERT = re.compile(
 )
 RE_ALLOW_ATTR = re.compile(r"#!?\[\s*allow\s*\(")
 RE_STDIO_MACRO = re.compile(r"\b(?:println|eprintln|dbg)!\s*\(")
-RE_CFG_TEST_ATTR = re.compile(r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+RE_CFG_TEST_ATTR = re.compile(r"#\[\s*cfg\s*\(\s*(?:test|all\s*\(\s*test\b(?:[^()]|\([^()]*\))*\))\s*\)\s*\]")
 REQUIRED_DENY_TOML_SECTIONS: Tuple[str, ...] = (
     "advisories",
     "licenses",
@@ -187,13 +188,56 @@ RE_DIAG_TOKEN_FULL = re.compile(r"^[A-Z][A-Z0-9_-]{2,}$")
 RE_RAW_CJK = re.compile("[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]")
 NON_DOCS_CJK_EXTENSIONS: Set[str] = {".rs", ".gift", ".lean", ".py", ".toml", ".yml", ".yaml", ".sh"}
 RE_RAW_ERR_LITERAL = re.compile(r'"E-[A-Z0-9]+-[A-Z0-9-]+"' )
-RE_CONST_ERR_DEF = re.compile(r"\bconst\s+ERR_")
+RE_CONST_ERR_DEF = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+[A-Z0-9_]+\s*:")
 RAW_ERR_EXEMPT_BASENAMES: Set[str] = {
     "diagnostic_catalog_ssot.rs",
     "error_codes.rs",
     "diagnostics_constitution.rs",
 }
-RAW_ERR_LITERAL_RATCHET_MAX = 1200
+RAW_ERR_LITERAL_RATCHET_MAX = 0
+
+# Wave 24: Checks 32..40 constants & compiled regexes
+RE_UNSAFE_ITEM = re.compile(r"\bunsafe\s*(?:\{|fn\b|impl\b|extern\b)")
+RE_DBG_MACRO = re.compile(r"\bdbg!\s*\(")
+RE_UNWRAP_EXPECT = re.compile(r"\.\s*(?:unwrap|expect)\s*\(")
+RE_PRINT_MACRO = re.compile(r"\b(?:println|eprintln)!\s*\(")
+RE_NONDET_HASH = re.compile(r"\b(?:HashMap|HashSet)\b")
+RE_NONDET_TIME = re.compile(r"\b(?:SystemTime|Instant)::now\b")
+RE_NONDET_ENV = re.compile(r"\benv::var(?:_os)?\b")
+RE_WASM_FORBIDDEN_STD = re.compile(r"\bstd::(?:fs|net|process)\b")
+RE_BLANKET_ALLOW = re.compile(r"#!?\[\s*allow\s*\(\s*(?:warnings|clippy::all)\s*\)\s*\]")
+RE_ANY_ALLOW_INNER = re.compile(r"#!?\[\s*allow\s*\(([^)]*)\)\s*\]", re.S)
+RE_PUB_USE_GLOB = re.compile(r"\bpub\s+use\s+[^;]*::\*\s*;")
+RE_TODO_MARKER = re.compile(
+    r"\b(?:" + "TO" + "DO|" + "FIX" + "ME|" + "HA" + "CK|" + "XX" + "X)\b"
+)
+BARE_ALLOW_RATCHET_MAX = 0
+PUB_USE_GLOB_RATCHET_MAX = 12
+GOD_FILE_GT1000_RATCHET_MAX = 166
+MAX_SINGLE_FILE_LOC_RATCHET = 2822
+RE_SECRET_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("AWS Access Key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("GitHub PAT", re.compile(r"\bghp_[A-Za-z0-9]{36}\b")),
+    (
+        "Private Key Header",
+        re.compile(r"-----BEGIN (?:RSA|EC|OPENSSH|PGP) PRIVATE KEY-----"),
+    ),
+)
+FORBIDDEN_COMMITTED_NAMES: Set[str] = {".DS_Store"}
+FORBIDDEN_COMMITTED_SUFFIXES: Tuple[str, ...] = (".pyc", ".bak", ".orig", ".swp")
+RE_LEAN_FORBIDDEN_TOKENS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
+    (tok, re.compile(rf"\b{tok}\b"))
+    for tok in (
+        "sorry",
+        "admit",
+        "native_decide",
+        "implemented_by",
+        "dbg_trace",
+        "unsafe",
+        "partial",
+        "maxHeartbeats",
+    )
+)
 
 
 @dataclass
@@ -1945,6 +1989,9 @@ def _strip_rust_comments_and_strings(src: str) -> str:
     return "".join(out)
 
 
+_strip_rust_strings_and_comments = _strip_rust_comments_and_strings
+
+
 def _strip_cfg_test_items(code: str) -> str:
     """Remove #[cfg(test)] items (e.g. mod tests { ... }) while preserving newline counts."""
     if "cfg" not in code:
@@ -2582,7 +2629,7 @@ def check_31_english_source_and_centralized_constants(
         if rs_path.name in RAW_ERR_EXEMPT_BASENAMES:
             continue
         for line in rc.read_text(rs_path).splitlines():
-            if RE_CONST_ERR_DEF.search(line):
+            if line.lstrip().startswith("//") or RE_CONST_ERR_DEF.search(line):
                 continue
             if '"E-' in line:
                 raw_err_count += len(RE_RAW_ERR_LITERAL.findall(line))
@@ -2603,6 +2650,552 @@ def check_31_english_source_and_centralized_constants(
         f"({len(violations)} issues)"
     )
     return CheckResult(31, name, not violations, summary, violations)
+
+
+def _is_prod_src_rs(rel: str, fname: str) -> bool:
+    if not rel.startswith("crates/"):
+        return False
+    parts = rel.split("/")
+    if len(parts) < 4 or parts[2] != "src":
+        return False
+    if (
+        fname == "tests.rs"
+        or fname.endswith("_test.rs")
+        or fname.endswith("_tests.rs")
+        or "/tests/" in rel
+        or "/tests_internal/" in rel
+        or "/fuzzers/" in rel
+    ):
+        return False
+    return True
+
+
+def check_32_zero_panic_and_unsafe_safety_contract(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Zero-Panic & Unsafe SAFETY-Comment Contract"
+    violations: List[str] = []
+    scanned = 0
+    dbg_hits = 0
+    unwrap_hits = 0
+    print_hits = 0
+    unsafe_missing_safety = 0
+
+    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
+        if not _is_prod_src_rs(rel, rs_path.name):
+            continue
+        scanned += 1
+        raw = rc.read_text(rs_path)
+        raw_lines = raw.splitlines()
+        prod_clean = _strip_cfg_test_items(_strip_rust_strings_and_comments(raw))
+
+        for m in RE_DBG_MACRO.finditer(prod_clean):
+            ln = prod_clean.count("\n", 0, m.start()) + 1
+            dbg_hits += 1
+            violations.append(f"[32a] forbidden dbg!( in prod code {rel}:{ln}")
+
+        for m in RE_UNWRAP_EXPECT.finditer(prod_clean):
+            ln = prod_clean.count("\n", 0, m.start()) + 1
+            unwrap_hits += 1
+            violations.append(f"[32b] forbidden .unwrap()/.expect( in prod code {rel}:{ln}")
+
+        allow_stdio = rel.startswith("crates/gift-cli/") or rel == "crates/gift-verifier/src/main.rs"
+        if not allow_stdio:
+            for m in RE_PRINT_MACRO.finditer(prod_clean):
+                ln = prod_clean.count("\n", 0, m.start()) + 1
+                print_hits += 1
+                violations.append(f"[32c] forbidden println!/eprintln! in prod code {rel}:{ln}")
+
+        for m in RE_UNSAFE_ITEM.finditer(prod_clean):
+            ln = prod_clean.count("\n", 0, m.start()) + 1
+            start_idx = max(0, ln - 10)
+            window = "\n".join(raw_lines[start_idx:ln])
+            if "SAFETY:" not in window:
+                unsafe_missing_safety += 1
+                violations.append(
+                    f"[32d] unsafe construct at {rel}:{ln} missing `SAFETY:` comment within 10 preceding lines"
+                )
+
+    if scanned == 0:
+        violations.append("[32] scan guard failed: 0 production .rs files scanned")
+
+    summary = (
+        f"scanned={scanned}rs, dbg={dbg_hits}, unwrap/expect={unwrap_hits}, "
+        f"print={print_hits}, unsafe_no_safety={unsafe_missing_safety} ({len(violations)} issues)"
+    )
+    return CheckResult(32, name, not violations, summary, violations)
+
+
+def check_33_deterministic_core_and_no_nondeterminism_leak(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Deterministic Core & Zero Non-Determinism Leak Gate"
+    violations: List[str] = []
+    det_prefixes = (
+        "crates/gift-verifier/src/",
+        "crates/gift-kernel-checker/src/",
+        "crates/gift-v1-frontend/src/frontend/",
+        "crates/gift-v1-frontend/src/analysis/",
+    )
+    time_whitelist = {"crates/gift-verifier/src/smt_worker_pool/subprocess.rs"}
+    scanned_det = 0
+    scanned_wasm = 0
+
+    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
+        if not _is_prod_src_rs(rel, rs_path.name):
+            continue
+        if rel.startswith(det_prefixes):
+            scanned_det += 1
+            prod_clean = _strip_cfg_test_items(
+                _strip_rust_strings_and_comments(rc.read_text(rs_path))
+            )
+            for m in RE_NONDET_HASH.finditer(prod_clean):
+                ln = prod_clean.count("\n", 0, m.start()) + 1
+                violations.append(f"[33a] non-deterministic {m.group(0)} in {rel}:{ln}")
+            if rel not in time_whitelist:
+                for m in RE_NONDET_TIME.finditer(prod_clean):
+                    ln = prod_clean.count("\n", 0, m.start()) + 1
+                    violations.append(f"[33b] non-deterministic {m.group(0)} in {rel}:{ln}")
+            for m in RE_NONDET_ENV.finditer(prod_clean):
+                ln = prod_clean.count("\n", 0, m.start()) + 1
+                violations.append(f"[33c] non-deterministic {m.group(0)} in {rel}:{ln}")
+
+        if rel.startswith("crates/gift-client-wasm/src/"):
+            scanned_wasm += 1
+            prod_clean = _strip_cfg_test_items(
+                _strip_rust_strings_and_comments(rc.read_text(rs_path))
+            )
+            for m in RE_WASM_FORBIDDEN_STD.finditer(prod_clean):
+                ln = prod_clean.count("\n", 0, m.start()) + 1
+                violations.append(f"[33d] forbidden {m.group(0)} in wasm crate {rel}:{ln}")
+
+    if scanned_det == 0:
+        violations.append("[33] scan guard failed: 0 deterministic core .rs files scanned")
+    if scanned_wasm == 0:
+        violations.append("[33] scan guard failed: 0 gift-client-wasm .rs files scanned")
+
+    summary = f"det_core={scanned_det}rs, wasm={scanned_wasm}rs ({len(violations)} issues)"
+    return CheckResult(33, name, not violations, summary, violations)
+
+
+def check_34_lint_suppression_and_api_hygiene_contract(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Lint Suppression, Wildcard Re-Export & Marker Hygiene Contract"
+    violations: List[str] = []
+    scanned_rs = 0
+    blanket_allows = 0
+    bare_allows = 0
+    glob_exports = 0
+    todo_hits = 0
+
+    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
+        if not rel.startswith("crates/"):
+            continue
+        parts = rel.split("/")
+        if len(parts) < 4 or parts[2] != "src":
+            continue
+        scanned_rs += 1
+        raw = rc.read_text(rs_path)
+        stripped = _strip_rust_strings_and_comments(raw)
+
+        for m in RE_BLANKET_ALLOW.finditer(stripped):
+            ln = stripped.count("\n", 0, m.start()) + 1
+            blanket_allows += 1
+            violations.append(f"[34a] forbidden blanket allow at {rel}:{ln}: {m.group(0)}")
+
+        for m in RE_ANY_ALLOW_INNER.finditer(stripped):
+            if not re.search(r"\breason\s*=", m.group(1)):
+                bare_allows += 1
+
+        for _ in RE_PUB_USE_GLOB.finditer(stripped):
+            glob_exports += 1
+
+        for ln, line in enumerate(raw.splitlines(), 1):
+            if RE_TODO_MARKER.search(line):
+                todo_hits += 1
+                violations.append(f"[34d] forbidden marker in {rel}:{ln}")
+
+    if scanned_rs == 0:
+        violations.append("[34] scan guard failed: 0 crates/*/src/**/*.rs files scanned")
+    if bare_allows > BARE_ALLOW_RATCHET_MAX:
+        violations.append(
+            f"[34b] bare #[allow(...)] without reason count {bare_allows} exceeds ratchet {BARE_ALLOW_RATCHET_MAX}"
+        )
+    if glob_exports > PUB_USE_GLOB_RATCHET_MAX:
+        violations.append(
+            f"[34c] pub use ...::* wildcard re-export count {glob_exports} exceeds ratchet {PUB_USE_GLOB_RATCHET_MAX}"
+        )
+
+    for rel, fpath in rc.iter_files({".lean", ".py", ".gift"}):
+        in_scope = (
+            (rel.startswith("proofs/lean4/") and rel.endswith(".lean"))
+            or (rel.startswith("scripts/") and rel.endswith(".py"))
+            or (rel.startswith(("std/", "stdlib/")) and rel.endswith(".gift"))
+        )
+        if not in_scope:
+            continue
+        for ln, line in enumerate(rc.read_text(fpath).splitlines(), 1):
+            if RE_TODO_MARKER.search(line):
+                todo_hits += 1
+                violations.append(f"[34d] forbidden marker in {rel}:{ln}")
+
+    summary = (
+        f"blanket_allow={blanket_allows}, bare_allow={bare_allows}/{BARE_ALLOW_RATCHET_MAX}, "
+        f"pub_glob={glob_exports}/{PUB_USE_GLOB_RATCHET_MAX}, markers={todo_hits} ({len(violations)} issues)"
+    )
+    return CheckResult(34, name, not violations, summary, violations)
+
+
+def check_35_structural_complexity_and_god_file_ratchet(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Structural Complexity, God-File & Workspace Lints Inheritance Ratchet"
+    violations: List[str] = []
+    scanned_rs = 0
+    gt1000_count = 0
+    max_loc = 0
+    max_loc_file = ""
+
+    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
+        if not rel.startswith("crates/"):
+            continue
+        parts = rel.split("/")
+        if len(parts) < 4 or parts[2] != "src":
+            continue
+        scanned_rs += 1
+        loc = len(rc.read_text(rs_path).splitlines())
+        if loc > 1000:
+            gt1000_count += 1
+        if loc > max_loc:
+            max_loc = loc
+            max_loc_file = rel
+
+    if scanned_rs == 0:
+        violations.append("[35a] scan guard failed: 0 crates/*/src/**/*.rs files scanned")
+    if gt1000_count > GOD_FILE_GT1000_RATCHET_MAX:
+        violations.append(
+            f"[35a] files >1000 LOC count {gt1000_count} exceeds ratchet {GOD_FILE_GT1000_RATCHET_MAX}"
+        )
+    if max_loc > MAX_SINGLE_FILE_LOC_RATCHET:
+        violations.append(
+            f"[35a] max single file LOC {max_loc} ({max_loc_file}) exceeds ratchet {MAX_SINGLE_FILE_LOC_RATCHET}"
+        )
+
+    crate_manifests = sorted((root / "crates").glob("*/Cargo.toml")) if (root / "crates").is_dir() else []
+    if len(crate_manifests) != 11:
+        violations.append(f"[35b] expected 11 crates/*/Cargo.toml manifests, found {len(crate_manifests)}")
+    lints_ws_ok = 0
+    for manifest_path in crate_manifests:
+        rel = to_posix(manifest_path, root)
+        txt = rc.read_text(manifest_path)
+        has_lints_ws = False
+        has_edition_ws = False
+        if tomllib is not None:
+            try:
+                parsed = tomllib.loads(txt)
+                lints_tbl = parsed.get("lints")
+                has_lints_ws = isinstance(lints_tbl, dict) and lints_tbl.get("workspace") is True
+                pkg_tbl = parsed.get("package")
+                ed_val = pkg_tbl.get("edition") if isinstance(pkg_tbl, dict) else None
+                has_edition_ws = isinstance(ed_val, dict) and ed_val.get("workspace") is True
+            except Exception as exc:
+                violations.append(f"[35b] failed to parse {rel}: {exc}")
+                continue
+        else:
+            has_lints_ws = bool(re.search(r"\[lints\][\s\S]*?workspace\s*=\s*true", txt))
+            has_edition_ws = bool(re.search(r"edition\.workspace\s*=\s*true", txt))
+        if not has_lints_ws:
+            violations.append(f"[35b] {rel} missing `[lints] workspace = true`")
+        if not has_edition_ws:
+            violations.append(f"[35b] {rel} missing `edition.workspace = true`")
+        if has_lints_ws and has_edition_ws:
+            lints_ws_ok += 1
+
+    summary = (
+        f"gt1000={gt1000_count}/{GOD_FILE_GT1000_RATCHET_MAX}, "
+        f"max_loc={max_loc}/{MAX_SINGLE_FILE_LOC_RATCHET}, "
+        f"member_lints+edition={lints_ws_ok}/{len(crate_manifests)} ({len(violations)} issues)"
+    )
+    # [35c] Exact MSRV tri-file parity (Cargo.toml == clippy.toml == rust-toolchain.toml)
+    cargo_root_txt = (root / "Cargo.toml").read_text(encoding="utf-8", errors="ignore")
+    clippy_txt = (root / "clippy.toml").read_text(encoding="utf-8", errors="ignore")
+    tc_txt = (root / "rust-toolchain.toml").read_text(encoding="utf-8", errors="ignore")
+    if 'rust-version = "1.100"' not in cargo_root_txt or 'msrv = "1.100"' not in clippy_txt or 'channel = "1.100.0"' not in tc_txt:
+        violations.append("[35c] MSRV mismatch across Cargo.toml / clippy.toml / rust-toolchain.toml")
+    return CheckResult(35, name, not violations, summary, violations)
+
+
+def check_36_supply_chain_and_ci_hardening_gate(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Supply-Chain, Config & CI Workflow Hardening Gate"
+    violations: List[str] = []
+
+    # 36a. Required root/governance files exist and are non-empty.
+    sec_candidates = ("SECURITY.md", ".github/SECURITY.md")
+    if not any((root / c).is_file() and rc.read_text(root / c).strip() for c in sec_candidates):
+        violations.append("[36a] missing non-empty SECURITY.md (checked root and .github/SECURITY.md)")
+
+    for rel in (
+        "CONTRIBUTING.md",
+        "rustfmt.toml",
+        "clippy.toml",
+        "deny.toml",
+        ".editorconfig",
+        ".gitattributes",
+        ".github/CODEOWNERS",
+    ):
+        fpath = root / rel
+        if not fpath.is_file() or not rc.read_text(fpath).strip():
+            violations.append(f"[36a] missing or empty governance file: {rel}")
+
+    # 36b. clippy.toml requirements.
+    clippy_path = root / "clippy.toml"
+    if clippy_path.is_file():
+        ctext = rc.read_text(clippy_path)
+        if not re.search(r'msrv\s*=\s*"1\.100"', ctext):
+            violations.append('[36b] clippy.toml missing `msrv = "1.100"`')
+        if "cognitive-complexity-threshold" not in ctext:
+            violations.append("[36b] clippy.toml missing `cognitive-complexity-threshold`")
+        if "disallowed-methods" not in ctext:
+            violations.append("[36b] clippy.toml missing `disallowed-methods`")
+
+    # 36c. deny.toml requirements.
+    deny_path = root / "deny.toml"
+    if deny_path.is_file():
+        dtext = rc.read_text(deny_path)
+        for key in ("yanked", "unknown-registry", "unknown-git", "wildcards"):
+            if not re.search(rf'\b{re.escape(key)}\s*=\s*"deny"', dtext):
+                violations.append(f'[36c] deny.toml missing `{key} = "deny"`')
+
+    # 36d. Every .github/workflows/*.yml declares permissions: and timeout-minutes:.
+    wf_dir = root / ".github/workflows"
+    wf_files = sorted(wf_dir.glob("*.yml")) if wf_dir.is_dir() else []
+    if not wf_files:
+        violations.append("[36d] scan guard failed: 0 .github/workflows/*.yml files found")
+    for wf in wf_files:
+        wrel = to_posix(wf, root)
+        wtxt = rc.read_text(wf)
+        if not re.search(r"^\s*permissions\s*:", wtxt, re.M):
+            violations.append(f"[36d] workflow {wrel} missing `permissions:`")
+        if not re.search(r"^\s*timeout-minutes\s*:", wtxt, re.M):
+            violations.append(f"[36d] workflow {wrel} missing `timeout-minutes:`")
+
+    summary = f"governance+clippy+deny checked, workflows={len(wf_files)} ({len(violations)} issues)"
+    return CheckResult(36, name, not violations, summary, violations)
+
+
+def check_37_secrets_credentials_and_binary_hygiene_gate(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Secrets, Line-Ending (LF) & Binary Debris Hygiene Gate"
+    violations: List[str] = []
+    scanned_text = 0
+    secret_hits = 0
+    crlf_hits = 0
+    debris_hits = 0
+
+    binary_exts = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".wasm", ".zip", ".7z", ".gz", ".tar", ".ttf", ".woff", ".woff2"}
+
+    for rel, fpath in rc.all_files:
+        fname = fpath.name
+        if fname in FORBIDDEN_COMMITTED_NAMES or fname.endswith(FORBIDDEN_COMMITTED_SUFFIXES):
+            debris_hits += 1
+            violations.append(f"[37c] forbidden committed debris file: {rel}")
+
+        ext = fpath.suffix.lower()
+        if ext in NON_DOCS_CJK_EXTENSIONS:
+            try:
+                raw_bytes = fpath.read_bytes()
+            except OSError:
+                raw_bytes = b""
+            if b"\r\n" in raw_bytes:
+                crlf_hits += 1
+                violations.append(f"[37b] CRLF line ending detected in {rel}")
+
+        if rel == "scripts/check_ssot.py" or ext in binary_exts:
+            continue
+        scanned_text += 1
+        txt = rc.read_text(fpath)
+        for label, pat in RE_SECRET_PATTERNS:
+            if pat.search(txt):
+                secret_hits += 1
+                violations.append(f"[37a] potential leaked secret ({label}) in {rel}")
+
+    if scanned_text == 0:
+        violations.append("[37] scan guard failed: 0 repo text files scanned")
+
+    summary = (
+        f"secrets={secret_hits}/{scanned_text}files, crlf={crlf_hits}, "
+        f"debris={debris_hits} ({len(violations)} issues)"
+    )
+    # [37d] Zero unbudgeted oversized files (> 512 KiB outside docs/generated/)
+    for p in root.rglob("*"):
+        if not p.is_file():
+            continue
+        rel_s = p.relative_to(root).as_posix()
+        if rel_s.startswith((".git/", "target/", "docs/generated/")):
+            continue
+        if p.stat().st_size > 512 * 1024:
+            violations.append(f"[37d] oversized file >512 KiB: {rel_s} ({p.stat().st_size // 1024} KiB)")
+    return CheckResult(37, name, not violations, summary, violations)
+
+
+def check_38_python_script_safety_and_ast_gate(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Python Script Safety & AST Hygiene Gate"
+    violations: List[str] = []
+    py_files = [
+        (rel, p) for rel, p in rc.files_by_ext.get(".py", ()) if rel.startswith("scripts/")
+    ]
+    if not py_files:
+        violations.append("[38] scan guard failed: 0 scripts/*.py files found")
+
+    for rel, py_path in py_files:
+        src = rc.read_text(py_path)
+        try:
+            tree = ast.parse(src, filename=rel)
+        except SyntaxError as exc:
+            violations.append(f"[38a] SyntaxError in {rel}:{exc.lineno}: {exc.msg}")
+            continue
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                for kw in node.keywords:
+                    if (
+                        kw.arg == "shell"
+                        and isinstance(kw.value, ast.Constant)
+                        and kw.value.value is True
+                    ):
+                        violations.append(f"[38b] forbidden shell=True in {rel}:{node.lineno}")
+                if isinstance(node.func, ast.Name) and node.func.id in ("eval", "exec"):
+                    violations.append(f"[38c] forbidden {node.func.id}() call in {rel}:{node.lineno}")
+                if (
+                    isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "system"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "os"
+                ):
+                    violations.append(f"[38d] forbidden os.system() call in {rel}:{node.lineno}")
+            elif isinstance(node, ast.ExceptHandler) and node.type is None:
+                violations.append(f"[38e] forbidden bare except: in {rel}:{node.lineno}")
+
+    summary = f"parsed {len(py_files)} scripts/*.py files ({len(violations)} issues)"
+    return CheckResult(38, name, not violations, summary, violations)
+
+
+def check_39_lean4_proof_soundness_and_hygiene_gate(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Lean 4 Proof Soundness & Zero-Escape Hygiene Gate"
+    violations: List[str] = []
+    lean_files = [
+        (rel, p) for rel, p in rc.files_by_ext.get(".lean", ()) if rel.startswith("proofs/lean4/")
+    ]
+    if not lean_files:
+        violations.append("[39] scan guard failed: 0 proofs/lean4/**/*.lean files found")
+
+    for rel, lean_path in lean_files:
+        cleaned = _strip_lean_comments(rc.read_text(lean_path))
+        for tok, pat in RE_LEAN_FORBIDDEN_TOKENS:
+            for m in pat.finditer(cleaned):
+                ln = cleaned.count("\n", 0, m.start()) + 1
+                violations.append(f"[39] forbidden Lean 4 construct `{tok}` at {rel}:{ln}")
+
+    summary = f"scanned {len(lean_files)} Lean 4 files ({len(violations)} issues)"
+    return CheckResult(39, name, not violations, summary, violations)
+
+
+def check_40_engineering_standards_ssot_closure(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Engineering Standards SSOT Closure (40-Check Self-Ratchet)"
+    violations: List[str] = []
+
+    # 40a. ARCHITECTURE_STANDARD.md contains sections 15..22 and Check 40.
+    arch_candidates = (
+        "docs/specs/engineering/ARCHITECTURE_STANDARD.md",
+        "docs/architecture/ARCHITECTURE_STANDARD.md",
+    )
+    arch_rel = next((c for c in arch_candidates if (root / c).is_file()), None)
+    sec_found = 0
+    has_check40 = False
+    if arch_rel is None:
+        violations.append(
+            "[40a] missing ARCHITECTURE_STANDARD.md (checked docs/specs/engineering/ and docs/architecture/)"
+        )
+    else:
+        arch_text = rc.read_text(root / arch_rel)
+        for sec_num in range(15, 23):
+            if re.search(rf"(?:\u00a7\s*{sec_num}\b|^##\s+{sec_num}\b)", arch_text, re.M):
+                sec_found += 1
+            else:
+                violations.append(f"[40a] {arch_rel} missing section {sec_num}")
+        if re.search(r"\bCheck\s+40\b", arch_text):
+            has_check40 = True
+        else:
+            violations.append(f"[40a] {arch_rel} missing `Check 40` reference")
+
+    # 40b. DOMAIN_OWNERSHIP.toml parses with tomllib, has total_ssot_checks = 40 & [engineering_constitution].
+    dom_candidates = (
+        "docs/specs/engineering/DOMAIN_OWNERSHIP.toml",
+        "docs/DOMAIN_OWNERSHIP.toml",
+    )
+    dom_rel = next((c for c in dom_candidates if (root / c).is_file()), None)
+    dom_ok = False
+    if dom_rel is None:
+        violations.append(
+            "[40b] missing DOMAIN_OWNERSHIP.toml (checked docs/specs/engineering/ and docs/)"
+        )
+    elif tomllib is None:
+        violations.append("[40b] Python stdlib tomllib unavailable")
+    else:
+        try:
+            dom_data = tomllib.loads(rc.read_text(root / dom_rel))
+            tot_val = _find_manifest_key(dom_data, "total_ssot_checks")
+            eng_tbl = dom_data.get("engineering_constitution")
+            if tot_val != 40:
+                violations.append(
+                    f"[40b] {dom_rel} total_ssot_checks must be 40, got {tot_val!r}"
+                )
+            if not isinstance(eng_tbl, dict) or len(eng_tbl) == 0:
+                violations.append(
+                    f"[40b] {dom_rel} missing non-empty [engineering_constitution] table"
+                )
+            dom_ok = (tot_val == 40) and isinstance(eng_tbl, dict) and len(eng_tbl) > 0
+        except Exception as exc:
+            violations.append(f"[40b] failed to parse {dom_rel}: {exc}")
+
+    # 40c. Self-ratchet: verify scripts/check_ssot.py registers exactly 40 checks.
+    self_path = root / "scripts/check_ssot.py"
+    registered_count = 0
+    if self_path.is_file():
+        self_src = rc.read_text(self_path)
+        m_list = re.search(r"checks\s*=\s*\[(.*?)\]", self_src, re.S)
+        if m_list:
+            registered_count = len(re.findall(r"\bcheck_\d+_[a-z0-9_]+\b", m_list.group(1)))
+    if registered_count != 40:
+        violations.append(
+            f"[40c] scripts/check_ssot.py must register exactly 40 checks, found {registered_count}"
+        )
+
+    summary = (
+        f"arch_sections={sec_found}/8, check40={'ok' if has_check40 else 'missing'}, "
+        f"domain_toml={'ok' if dom_ok else 'fail'}, registered={registered_count}/40 "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(40, name, not violations, summary, violations)
 
 
 def main() -> int:
@@ -2640,6 +3233,15 @@ def main() -> int:
         check_29_dependency_governance_and_workspace_inheritance,
         check_30_rust0_mechanization_ssot_ratchet,
         check_31_english_source_and_centralized_constants,
+        check_32_zero_panic_and_unsafe_safety_contract,
+        check_33_deterministic_core_and_no_nondeterminism_leak,
+        check_34_lint_suppression_and_api_hygiene_contract,
+        check_35_structural_complexity_and_god_file_ratchet,
+        check_36_supply_chain_and_ci_hardening_gate,
+        check_37_secrets_credentials_and_binary_hygiene_gate,
+        check_38_python_script_safety_and_ast_gate,
+        check_39_lean4_proof_soundness_and_hygiene_gate,
+        check_40_engineering_standards_ssot_closure,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]

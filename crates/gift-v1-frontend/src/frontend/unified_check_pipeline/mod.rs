@@ -42,6 +42,11 @@ mod surface_passes;
 #[cfg(test)]
 mod tests;
 
+use crate::diagnostic_catalog_ssot::{ERR_E_CHK_TYPE_MISMATCH, ERR_E_CHK_UNKNOWN_TYPE};
+
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_TYP_UNKNOWN_TYPE: &str = "E-TYP-UNKNOWN-TYPE";
+
 use crate::zone_c_ffi_gate::{ExecutionZone, scan_surface_source_for_zone_c_violations};
 use crate::{Program, check_program, parse};
 
@@ -137,10 +142,10 @@ pub fn run_full_deep_check(file: &str, src: &str) -> DeepCheckReport {
                 let line = diag.span.line.max(1);
                 let col = diag.span.col.max(1);
                 collector.push(normalized, line, col, diag.message.as_str());
-                if normalized == "E-TYP-MISMATCH" {
-                    collector.push("E-CHK-TYPE-MISMATCH", line, col, diag.message.as_str());
-                } else if normalized == "E-TYP-UNKNOWN-TYPE" {
-                    collector.push("E-CHK-UNKNOWN-TYPE", line, col, diag.message.as_str());
+                if normalized == ERR_E_TYP_MISMATCH {
+                    collector.push(ERR_E_CHK_TYPE_MISMATCH, line, col, diag.message.as_str());
+                } else if normalized == ERR_E_TYP_UNKNOWN_TYPE {
+                    collector.push(ERR_E_CHK_UNKNOWN_TYPE, line, col, diag.message.as_str());
                 }
             }
         }

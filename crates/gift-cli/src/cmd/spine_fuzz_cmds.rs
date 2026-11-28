@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
+use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_IO_READ, ERR_E_IR_LEGACY_REQUIRES_FLAG};
+const ERR_E_CLI_USAGE: &str = "E-CLI-USAGE";
+const ERR_E_FUZZ_CONSTITUTION: &str = "E-FUZZ-CONSTITUTION";
+const ERR_E_FUZZ_ERGONOMIC: &str = "E-FUZZ-ERGONOMIC";
+const ERR_E_FUZZ_MASTER: &str = "E-FUZZ-MASTER";
+const ERR_E_FUZZ_ORACLE: &str = "E-FUZZ-ORACLE";
+const ERR_E_FUZZ_REPRO: &str = "E-FUZZ-REPRO";
+
 fn emit_spine_fuzz_envelope<T: serde::Serialize>(
     command: &str,
     ok: bool,
@@ -51,7 +59,7 @@ fn handle_spine(args: &[String]) -> ExitCode {
     let src = match std::fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) => {
-            let msg = format!("E-IO-READ: failed to read `{file_name}`: {e}");
+            let msg = format!("{ERR_E_IO_READ}: failed to read `{file_name}`: {e}");
             return emit_spine_fuzz_envelope(
                 "spine",
                 false,
@@ -60,7 +68,7 @@ fn handle_spine(args: &[String]) -> ExitCode {
                     "file": file_name,
                     "error": msg,
                 }),
-                vec![CliDiagnosticEntry::new("E-IO-READ", "error", msg)],
+                vec![CliDiagnosticEntry::new(ERR_E_IO_READ, "error", msg)],
                 GiftExitCode::UsageOrIo,
             );
         }
@@ -73,11 +81,11 @@ fn handle_spine(args: &[String]) -> ExitCode {
             serde_json::json!({
                 "subcommand": sub,
                 "file": file_name,
-                "error_code": "E-IR-LEGACY-REQUIRES-FLAG",
+                "error_code": ERR_E_IR_LEGACY_REQUIRES_FLAG,
                 "error": msg,
             }),
             vec![CliDiagnosticEntry::new(
-                "E-IR-LEGACY-REQUIRES-FLAG",
+                ERR_E_IR_LEGACY_REQUIRES_FLAG,
                 "error",
                 msg,
             )],
@@ -183,7 +191,7 @@ fn handle_spine(args: &[String]) -> ExitCode {
                     "subcommand": other,
                     "error": msg,
                 }),
-                vec![CliDiagnosticEntry::new("E-CLI-USAGE", "error", msg)],
+                vec![CliDiagnosticEntry::new(ERR_E_CLI_USAGE, "error", msg)],
                 GiftExitCode::UsageOrIo,
             )
         }
@@ -397,7 +405,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
                         "fuzz",
                         false,
                         serde_json::json!({ "error": msg }),
-                        vec![CliDiagnosticEntry::new("E-CLI-USAGE", "error", msg)],
+                        vec![CliDiagnosticEntry::new(ERR_E_CLI_USAGE, "error", msg)],
                         GiftExitCode::UsageOrIo,
                     );
                 };
@@ -408,7 +416,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
                             "fuzz",
                             false,
                             serde_json::json!({ "error": msg }),
-                            vec![CliDiagnosticEntry::new("E-CLI-USAGE", "error", msg)],
+                            vec![CliDiagnosticEntry::new(ERR_E_CLI_USAGE, "error", msg)],
                             GiftExitCode::UsageOrIo,
                         );
                     }
@@ -438,7 +446,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
                                     "fuzz",
                                     false,
                                     serde_json::json!({ "error": msg }),
-                                    vec![CliDiagnosticEntry::new("E-CLI-USAGE", "error", msg)],
+                                    vec![CliDiagnosticEntry::new(ERR_E_CLI_USAGE, "error", msg)],
                                     GiftExitCode::UsageOrIo,
                                 );
                             }
@@ -463,7 +471,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-FUZZ-MASTER",
+                ERR_E_FUZZ_MASTER,
                 "error",
                 format!(
                     "master fuzzer reported {} panics and {} failures across {} suites",
@@ -510,7 +518,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-FUZZ-REPRO",
+                ERR_E_FUZZ_REPRO,
                 "error",
                 format!(
                     "fuzz repro seed {target_seed} reported {} panics and {} failures",
@@ -546,7 +554,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-FUZZ-CONSTITUTION",
+                ERR_E_FUZZ_CONSTITUTION,
                 "error",
                 format!(
                     "diagnostic constitution audit failed: verified {}/{}, jargon_violations={}, sarif_valid={}",
@@ -581,7 +589,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-FUZZ-ERGONOMIC",
+                ERR_E_FUZZ_ERGONOMIC,
                 "error",
                 format!(
                     "ergonomic fuzzer reported {} panics and {} failures",
@@ -611,7 +619,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
         Vec::new()
     } else {
         vec![CliDiagnosticEntry::new(
-            "E-FUZZ-ORACLE",
+            ERR_E_FUZZ_ORACLE,
             "error",
             format!(
                 "combinatorial fuzzer reported {} panics and {} failures",

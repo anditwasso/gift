@@ -2,6 +2,9 @@
 //! @spec(SPEC-M6)
 //! Zero-allocation input and invariant validator sharing exact semantics with the backend (`#![no_std]`).
 
+/// Canonical SPEC-M6 diagnostic code emitted when client/server schema fingerprints diverge.
+pub const ERR_M6_SCHEMA_DRIFT: &str = "E-M6-SCHEMA-DRIFT";
+
 /// Deterministic validation error codes shared with the backend `gift-core`.
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +25,7 @@ impl ValidationErrorCode {
     #[inline]
     pub const fn canonical_diagnostic_code(self) -> Option<&'static str> {
         match self {
-            Self::SchemaDrift => Some("E-M6-SCHEMA-DRIFT"),
+            Self::SchemaDrift => Some(ERR_M6_SCHEMA_DRIFT),
             _ => None,
         }
     }
@@ -217,7 +220,7 @@ pub const fn validate_schema_fingerprint(
 ) -> Result<(), SchemaDriftDiagnostic> {
     if expected_schema_fp != observed_schema_fp {
         return Err(SchemaDriftDiagnostic {
-            code: "E-M6-SCHEMA-DRIFT",
+            code: ERR_M6_SCHEMA_DRIFT,
             expected_schema_fp,
             observed_schema_fp,
         });
@@ -245,7 +248,7 @@ pub const fn validate_schema_hash_bytes(
         let expected_schema_fp = u64::from_be_bytes([e0, e1, e2, e3, e4, e5, e6, e7]);
         let observed_schema_fp = u64::from_be_bytes([o0, o1, o2, o3, o4, o5, o6, o7]);
         return Err(SchemaDriftDiagnostic {
-            code: "E-M6-SCHEMA-DRIFT",
+            code: ERR_M6_SCHEMA_DRIFT,
             expected_schema_fp,
             observed_schema_fp,
         });
@@ -262,12 +265,12 @@ pub const fn validate_schema_fp_header(
     match parse_schema_fp_hex(header_hex) {
         Some(observed) if observed == expected_schema_fp => Ok(()),
         Some(observed) => Err(SchemaDriftDiagnostic {
-            code: "E-M6-SCHEMA-DRIFT",
+            code: ERR_M6_SCHEMA_DRIFT,
             expected_schema_fp,
             observed_schema_fp: observed,
         }),
         None => Err(SchemaDriftDiagnostic {
-            code: "E-M6-SCHEMA-DRIFT",
+            code: ERR_M6_SCHEMA_DRIFT,
             expected_schema_fp,
             observed_schema_fp: 0,
         }),
@@ -275,7 +278,7 @@ pub const fn validate_schema_fp_header(
 }
 
 /// Records a schema fingerprint mismatch into a fixed-capacity `ValidationReport`
-/// and returns `Err("E-M6-SCHEMA-DRIFT")` on drift.
+/// and returns `Err(ERR_M6_SCHEMA_DRIFT)` on drift.
 pub fn validate_schema_fp_into_report<const MAX_ERRS: usize>(
     field_tag: u32,
     expected_schema_fp: u64,
@@ -284,7 +287,7 @@ pub fn validate_schema_fp_into_report<const MAX_ERRS: usize>(
 ) -> Result<(), &'static str> {
     if expected_schema_fp != observed_schema_fp {
         report.push(field_tag, ValidationErrorCode::SchemaDrift);
-        return Err("E-M6-SCHEMA-DRIFT");
+        return Err(ERR_M6_SCHEMA_DRIFT);
     }
     Ok(())
 }
@@ -367,7 +370,7 @@ mod tests {
         assert_eq!(
             validate_schema_fingerprint(expected_fp, 0xfedc_ba98_7654_3210),
             Err(SchemaDriftDiagnostic {
-                code: "E-M6-SCHEMA-DRIFT",
+                code: ERR_M6_SCHEMA_DRIFT,
                 expected_schema_fp: expected_fp,
                 observed_schema_fp: 0xfedc_ba98_7654_3210,
             })
@@ -378,11 +381,11 @@ mod tests {
             Ok(())
         );
         let bad_header = validate_schema_fp_header(expected_fp, "0123456789abcde0").unwrap_err();
-        assert_eq!(bad_header.code, "E-M6-SCHEMA-DRIFT");
+        assert_eq!(bad_header.code, ERR_M6_SCHEMA_DRIFT);
         assert_eq!(bad_header.observed_schema_fp, 0x0123_4567_89ab_cde0);
 
         let malformed = validate_schema_fp_header(expected_fp, "not-a-hex-fp").unwrap_err();
-        assert_eq!(malformed.code, "E-M6-SCHEMA-DRIFT");
+        assert_eq!(malformed.code, ERR_M6_SCHEMA_DRIFT);
 
         let expected_hash = [0x11u8; 32];
         let mut drifted_hash = [0x11u8; 32];
@@ -392,12 +395,12 @@ mod tests {
             Ok(())
         );
         let hash_err = validate_schema_hash_bytes(&expected_hash, &drifted_hash).unwrap_err();
-        assert_eq!(hash_err.code, "E-M6-SCHEMA-DRIFT");
+        assert_eq!(hash_err.code, ERR_M6_SCHEMA_DRIFT);
 
         let mut report = ValidationReport::<4>::new();
         assert_eq!(
             validate_schema_fp_into_report(99, expected_fp, 0xdead_beef, &mut report),
-            Err("E-M6-SCHEMA-DRIFT")
+            Err(ERR_M6_SCHEMA_DRIFT)
         );
         assert_eq!(
             report.get(0),
@@ -408,7 +411,7 @@ mod tests {
         );
         assert_eq!(
             ValidationErrorCode::SchemaDrift.canonical_diagnostic_code(),
-            Some("E-M6-SCHEMA-DRIFT")
+            Some(ERR_M6_SCHEMA_DRIFT)
         );
     }
 }

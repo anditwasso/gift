@@ -53,6 +53,11 @@ pub const ERR_HIR_DIGEST_MISMATCH: &str = "E-HIR-DIGEST-MISMATCH";
 /// Diagnostic code emitted if the Zero-WASI capability policy fails validation.
 pub const ERR_TARGET_POLICY_INVALID: &str = "E-TARGET-POLICY-INVALID";
 
+const ERR_E_CGN_RUST0_EMIT: &str = "E-CGN-RUST0-EMIT";
+const ERR_E_TARGET_EMIT_FAILED: &str = "E-TARGET-EMIT-FAILED";
+#[cfg(test)]
+const ERR_E_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
+
 /// Complete, deterministically emitted multi-target artifact bundle produced
 /// after full 6-Stage Single-Spine verification.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,7 +150,7 @@ pub fn emit_spine_multitarget_workspace(
     // Stage 6A: Native Rust 2024 crate emission.
     let rust0_artifact = emit_program_rust0(project_name, &merged_program).map_err(|msg| {
         vec![UnifiedDiagnostic {
-            code: "E-CGN-RUST0-EMIT".to_owned(),
+            code: ERR_E_CGN_RUST0_EMIT.to_owned(),
             stage: STAGE_6_RUST0.to_owned(),
             file: primary_file.to_owned(),
             line: 1,
@@ -405,7 +410,7 @@ fn map_target_error(file_name: &str, message: String) -> UnifiedDiagnostic {
         )
     } else {
         (
-            "E-TARGET-EMIT-FAILED",
+            ERR_E_TARGET_EMIT_FAILED,
             "inspect design states, transitions, and function signatures for target compatibility",
         )
     };
@@ -593,7 +598,7 @@ design Vault {
         assert!(
             verify_diags
                 .iter()
-                .any(|d| d.code == "E-VER-NONNEG-VIOLATED" && d.witness.is_some())
+                .any(|d| d.code == ERR_E_VER_NONNEG_VIOLATED && d.witness.is_some())
         );
         let rendered_verify = verify_diags[0].render_human();
         assert!(rendered_verify.contains("witness/counterexample:"));

@@ -16,6 +16,9 @@
 //! 10. Zero-Downtime CPS/Schema Epoch Migration with conservation check
 //! 11. `GFTSPAN1` / `GFI1` / `GFC1` canonical binary wire contracts
 
+const ERR_E_COL_NONDETERMINISTIC: &str = "E-COL-NONDETERMINISTIC";
+const ERR_E_SYN_NO_AT_ATTR: &str = "E-SYN-NO-AT-ATTR";
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -237,7 +240,7 @@ fn main() -> Int {
     assert!(lsp_out.status.success());
     let lsp_stdout = String::from_utf8_lossy(&lsp_out.stdout);
     assert!(lsp_stdout.contains("hoverProvider"));
-    assert!(lsp_stdout.contains("E-SYN-NO-AT-ATTR"));
+    assert!(lsp_stdout.contains(ERR_E_SYN_NO_AT_ATTR));
 
     let _ = std::fs::remove_dir_all(&graph_out);
     let _ = std::fs::remove_dir_all(&fmt_dir);
@@ -250,9 +253,9 @@ fn gate49_diagnostics_zone_c_cps_migration_and_wire_contracts() {
     let count = gift_v1_frontend::diagnostics_constitution::validate_zero_jargon_catalog()
         .expect("catalog must be zero-jargon");
     assert_eq!(count, 65);
-    assert!(gift_v1_frontend::diagnostics_constitution::lookup_code("E-SYN-NO-AT-ATTR").is_some());
+    assert!(gift_v1_frontend::diagnostics_constitution::lookup_code(ERR_E_SYN_NO_AT_ATTR).is_some());
     assert!(
-        gift_v1_frontend::diagnostics_constitution::lookup_code("E-COL-NONDETERMINISTIC").is_some()
+        gift_v1_frontend::diagnostics_constitution::lookup_code(ERR_E_COL_NONDETERMINISTIC).is_some()
     );
 
     // 9. Zone C FFI Zero-Contamination Gate

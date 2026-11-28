@@ -2,6 +2,20 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_COL_NONDETERMINISTIC,
+    ERR_E_EFF_CORE_M0_IMPURE,
+    ERR_E_EFF_CPS_IN_NONCPS,
+    ERR_E_LIT_DURATION_NO_DAYS,
+    ERR_E_REC_UNBOUNDED_RECURSION,
+    ERR_E_SEC_FIREWALL_AUDIT_MISSING,
+    ERR_E_SEC_TAINT_UNVALIDATED_INGRESS,
+    ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A,
+    ERR_E_W2_ASYNC,
+    ERR_E_W2_ASYNC_FORBIDDEN,
+    ERR_E_W2_UNSAFE_FORBIDDEN,
+};
+
 use crate::zone_c_ffi_gate::{
     ExecutionZone, ZoneCViolation, scan_surface_source_for_zone_c_violations,
 };
@@ -19,7 +33,7 @@ pub(super) fn scan_determinism_ban(masked: &str, collector: &mut FindingCollecto
     for forbidden in ["HashMap", "HashSet"] {
         for (line, col) in find_ident_occurrences(masked, forbidden) {
             collector.push(
-                "E-COL-NONDETERMINISTIC",
+                ERR_E_COL_NONDETERMINISTIC,
                 line,
                 col,
                 format!(
@@ -48,7 +62,7 @@ pub(super) fn scan_determinism_ban(masked: &str, collector: &mut FindingCollecto
                     if !next_is_ident {
                         let raw: String = chars[start..=i].iter().collect();
                         collector.push(
-                            "E-LIT-DURATION-NO-DAYS",
+                            ERR_E_LIT_DURATION_NO_DAYS,
                             line_idx.saturating_add(1),
                             start.saturating_add(1),
                             format!(
@@ -114,13 +128,13 @@ pub(super) fn scan_zone_c_zero_contamination(
                 }
                 for (line, col) in locs {
                     collector.push(
-                        "E-SEC-ZONE-C-FFI-IN-ZONE-A",
+                        ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A,
                         line,
                         col,
                         format!("Zone C FFI contamination in {zone}: {violation}"),
                     );
                     collector.push(
-                        "E-EFF-CORE-M0-IMPURE",
+                        ERR_E_EFF_CORE_M0_IMPURE,
                         line,
                         col,
                         format!("Zone C FFI contamination in {zone}: {violation}"),
@@ -134,13 +148,13 @@ pub(super) fn scan_zone_c_zero_contamination(
                 }
                 for (line, col) in locs {
                     collector.push(
-                        "E-SEC-ZONE-C-FFI-IN-ZONE-A",
+                        ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A,
                         line,
                         col,
                         format!("forbidden `unsafe` in {zone}: {violation}"),
                     );
                     collector.push(
-                        "E-W2-UNSAFE-FORBIDDEN",
+                        ERR_E_W2_UNSAFE_FORBIDDEN,
                         line,
                         col,
                         format!("forbidden `unsafe` in {zone}: {violation}"),
@@ -155,7 +169,7 @@ pub(super) fn scan_zone_c_zero_contamination(
                 }
                 for (line, col) in locs {
                     collector.push(
-                        "E-SEC-ZONE-C-FFI-IN-ZONE-A",
+                        ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A,
                         line,
                         col,
                         format!("raw pointer forbidden in {zone} surface ABI: {violation}"),
@@ -164,14 +178,14 @@ pub(super) fn scan_zone_c_zero_contamination(
             }
             ZoneCViolation::UnsanitizedIngressTaint => {
                 collector.push(
-                    "E-SEC-TAINT-UNVALIDATED-INGRESS",
+                    ERR_E_SEC_TAINT_UNVALIDATED_INGRESS,
                     1,
                     1,
                     violation.to_string(),
                 );
             }
             ZoneCViolation::UncontainedPanicBoundary => {
-                collector.push("E-SEC-FIREWALL-AUDIT-MISSING", 1, 1, violation.to_string());
+                collector.push(ERR_E_SEC_FIREWALL_AUDIT_MISSING, 1, 1, violation.to_string());
             }
         }
     }
@@ -196,7 +210,7 @@ pub(super) fn scan_zone_c_zero_contamination(
 fn scan_raw_tokio_forbidden(zone: ExecutionZone, masked: &str, collector: &mut FindingCollector) {
     for (line, col) in find_substring_occurrences(masked, "tokio::") {
         collector.push(
-            "E-SEC-ZONE-C-FFI-IN-ZONE-A",
+            ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A,
             line,
             col,
             format!(
@@ -211,7 +225,7 @@ fn scan_zone_a_purity_and_recursion(src: &str, masked: &str, collector: &mut Fin
     for io_path in ZONE_A_FORBIDDEN_IO_PATHS {
         for (line, col) in find_substring_occurrences(masked, io_path) {
             collector.push(
-                "E-EFF-CORE-M0-IMPURE",
+                ERR_E_EFF_CORE_M0_IMPURE,
                 line,
                 col,
                 format!(
@@ -224,7 +238,7 @@ fn scan_zone_a_purity_and_recursion(src: &str, masked: &str, collector: &mut Fin
     // 2. Zone A no-async check
     for (line, col) in find_ident_occurrences(masked, "async") {
         collector.push(
-            "E-W2-ASYNC",
+            ERR_E_W2_ASYNC,
             line,
             col,
             "Zone A (`core_m0` / Rust-0) forbids `async` blocks and functions",
@@ -232,7 +246,7 @@ fn scan_zone_a_purity_and_recursion(src: &str, masked: &str, collector: &mut Fin
     }
     for (line, col) in find_substring_occurrences(masked, ".await") {
         collector.push(
-            "E-W2-ASYNC",
+            ERR_E_W2_ASYNC,
             line,
             col,
             "Zone A (`core_m0` / Rust-0) forbids `.await` expressions",
@@ -246,7 +260,7 @@ fn scan_zone_a_purity_and_recursion(src: &str, masked: &str, collector: &mut Fin
 fn scan_zone_b_async_effect_isolation(masked: &str, collector: &mut FindingCollector) {
     for (line, col) in find_ident_occurrences(masked, "async") {
         collector.push(
-            "E-W2-ASYNC-FORBIDDEN",
+            ERR_E_W2_ASYNC_FORBIDDEN,
             line,
             col,
             "Zone B (`dist_m2`) forbids raw `async`; isolate async I/O behind declared effect ports or Zone C",
@@ -254,7 +268,7 @@ fn scan_zone_b_async_effect_isolation(masked: &str, collector: &mut FindingColle
     }
     for (line, col) in find_substring_occurrences(masked, ".await") {
         collector.push(
-            "E-W2-ASYNC-FORBIDDEN",
+            ERR_E_W2_ASYNC_FORBIDDEN,
             line,
             col,
             "Zone B (`dist_m2`) forbids raw `.await`; isolate async I/O behind declared effect ports or Zone C",
@@ -267,7 +281,7 @@ fn scan_zone_b_async_effect_isolation(masked: &str, collector: &mut FindingColle
         for cps_kw in CPS_CONSTRUCTS {
             for (line, col) in find_ident_occurrences(masked, cps_kw) {
                 collector.push(
-                    "E-EFF-CPS-IN-NONCPS",
+                    ERR_E_EFF_CPS_IN_NONCPS,
                     line,
                     col,
                     format!(
@@ -292,7 +306,7 @@ fn scan_untrusted_taint_firewall(
     if !has_validate {
         for (line, col) in untrusted_hits {
             collector.push(
-                "E-SEC-TAINT-UNVALIDATED-INGRESS",
+                ERR_E_SEC_TAINT_UNVALIDATED_INGRESS,
                 line,
                 col,
                 format!(
@@ -314,7 +328,7 @@ fn scan_zone_c_quarantine_firewall(masked: &str, collector: &mut FindingCollecto
     if !has_catch_unwind {
         for (line, col) in ffi_sites {
             collector.push(
-                "E-SEC-FIREWALL-AUDIT-MISSING",
+                ERR_E_SEC_FIREWALL_AUDIT_MISSING,
                 line,
                 col,
                 "Zone C (`app_host`) host FFI/unsafe wrapper lacks mandatory `catch_unwind` panic-containment firewall",
@@ -458,7 +472,7 @@ fn scan_zone_a_unbounded_self_recursion(src: &str, masked: &str, collector: &mut
 
                 if calls_self && !has_decreases_annotation(&raw_lines, decl_line) {
                     collector.push(
-                        "E-REC-UNBOUNDED-RECURSION",
+                        ERR_E_REC_UNBOUNDED_RECURSION,
                         decl_line,
                         col,
                         format!(

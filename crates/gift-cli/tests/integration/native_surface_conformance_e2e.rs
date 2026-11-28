@@ -11,6 +11,11 @@
 //! 4. Permanently rejected constructs (`?.`, `:` indentation blocks, trailing closures)
 //!    are rejected by the canonical frontend with dedicated diagnostic codes.
 
+const ERR_E_MIG_LEGACY_SURFACE_REMOVED: &str = "E-MIG-LEGACY-SURFACE-REMOVED";
+const ERR_E_SYN_BLOCK_BRACE_ONLY: &str = "E-SYN-BLOCK-BRACE-ONLY";
+const ERR_E_SYN_FORBIDDEN_OPT_CHAIN: &str = "E-SYN-FORBIDDEN-OPT-CHAIN";
+const ERR_E_SYN_FORBIDDEN_TRAILING_CLOSURE: &str = "E-SYN-FORBIDDEN-TRAILING-CLOSURE";
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -139,7 +144,7 @@ fn gate73_2_legacy_surface_is_rejected_without_any_escape_hatch() {
     );
     let text = combined(&default_out);
     assert!(
-        text.contains("E-MIG-LEGACY-SURFACE-REMOVED"),
+        text.contains(ERR_E_MIG_LEGACY_SURFACE_REMOVED),
         "must emit the single migration rejection code; actual:
 {text}"
     );
@@ -163,17 +168,17 @@ fn gate73_3_permanently_rejected_syntax_has_dedicated_codes() {
         (
             "opt_chain",
             "decide f(x: Int) -> Int {\n  x?.y\n}\n",
-            "E-SYN-FORBIDDEN-OPT-CHAIN",
+            ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
         ),
         (
             "colon_block",
             "decide f(x: Int) -> Int:\n  x\n",
-            "E-SYN-BLOCK-BRACE-ONLY",
+            ERR_E_SYN_BLOCK_BRACE_ONLY,
         ),
         (
             "trailing_closure",
             "decide f() -> () { run(1) { 2 } }\n",
-            "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
+            ERR_E_SYN_FORBIDDEN_TRAILING_CLOSURE,
         ),
     ];
 

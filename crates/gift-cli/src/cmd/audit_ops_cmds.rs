@@ -2,6 +2,19 @@
 // @spec(SPEC-M5)
 
 /// Default target-derived stack frame bound in bytes (16 KiB compatibility default).
+use gift_v1_frontend::diagnostic_catalog_ssot::{
+    ERR_E_IO_READ,
+};
+
+const ERR_E_AUDIT_EXTENDED: &str = "E-AUDIT-EXTENDED";
+const ERR_E_AUDIT_STRICT: &str = "E-AUDIT-STRICT";
+const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
+const ERR_E_CROSS_CRATE_DIVERGENCE: &str = "E-CROSS-CRATE-DIVERGENCE";
+const ERR_E_DST_INVARIANT: &str = "E-DST-INVARIANT";
+const ERR_E_NOSTD_CHECK_FAILED: &str = "E-NOSTD-CHECK-FAILED";
+const ERR_E_PERF_FAILED: &str = "E-PERF-FAILED";
+const ERR_E_SELF_HOST_FAILED: &str = "E-SELF-HOST-FAILED";
+
 const DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES: usize = 16_384;
 
 /// Configurable I/O and target-derived stack bound parameters for audit/ops commands.
@@ -163,7 +176,7 @@ fn execute_audit_with_config(
             "audit",
             report,
             vec![CliDiagnosticEntry::new(
-                "E-AUDIT-STRICT",
+                ERR_E_AUDIT_STRICT,
                 "error",
                 "strict audit quality score below 10000 bps",
             )],
@@ -782,7 +795,7 @@ fn execute_extended_audit_with_config(
             "audit",
             payload,
             vec![CliDiagnosticEntry::new(
-                "E-AUDIT-EXTENDED",
+                ERR_E_AUDIT_EXTENDED,
                 "error",
                 "extended audit checks reported violations",
             )],
@@ -1159,7 +1172,7 @@ fn execute_dst_with_config(
             "dst",
             report,
             vec![CliDiagnosticEntry::new(
-                "E-DST-INVARIANT",
+                ERR_E_DST_INVARIANT,
                 "error",
                 "DST invariant violation detected",
             )],
@@ -1391,7 +1404,7 @@ fn execute_self_host() -> Result<(String, bool), (u8, String)> {
             "self-host",
             summary,
             vec![CliDiagnosticEntry::new(
-                "E-SELF-HOST-FAILED",
+                ERR_E_SELF_HOST_FAILED,
                 "error",
                 "self-host suite reported failures",
             )],
@@ -1518,7 +1531,7 @@ fn execute_perf(parsed: &PerfArgs) -> Result<(String, bool), (u8, String)> {
             "perf",
             summary,
             vec![CliDiagnosticEntry::new(
-                "E-PERF-FAILED",
+                ERR_E_PERF_FAILED,
                 "error",
                 "live perf verification gate failed",
             )],
@@ -1682,7 +1695,7 @@ fn execute_nostd_check_with_config(
             "nostd-check",
             summary,
             vec![CliDiagnosticEntry::new(
-                "E-NOSTD-CHECK-FAILED",
+                ERR_E_NOSTD_CHECK_FAILED,
                 "error",
                 "nostd check reported violations",
             )],
@@ -1857,7 +1870,7 @@ fn execute_cross_crate(parsed: &CrossCrateArgs) -> Result<(String, bool), (u8, S
                     "cross-crate",
                     summary,
                     vec![CliDiagnosticEntry::new(
-                        "E-CROSS-CRATE-DIVERGENCE",
+                        ERR_E_CROSS_CRATE_DIVERGENCE,
                         "error",
                         "three-engine cross-crate batch divergence",
                     )],
@@ -1904,7 +1917,7 @@ fn execute_cross_crate(parsed: &CrossCrateArgs) -> Result<(String, bool), (u8, S
                     "cross-crate",
                     summary,
                     vec![CliDiagnosticEntry::new(
-                        "E-CROSS-CRATE-DIVERGENCE",
+                        ERR_E_CROSS_CRATE_DIVERGENCE,
                         "error",
                         "three-engine cross-crate single-file divergence",
                     )],
@@ -2000,7 +2013,7 @@ fn handle_pareto(args: &[String]) -> ExitCode {
             Ok(s) => s,
             Err(e) => {
                 write_stderr_line(&format!(
-                    "E-IO-READ: failed to read `{}`: {e}",
+                    "{ERR_E_IO_READ}: failed to read `{}`: {e}",
                     path.display()
                 ));
                 return GiftExitCode::UsageOrIo.to_exit_code();
@@ -2038,7 +2051,7 @@ fn handle_pareto(args: &[String]) -> ExitCode {
         let json = match GiftCliJsonEnvelope::ok_json("pareto", report).to_pretty_json() {
             Ok(s) => s,
             Err(e) => {
-                write_stderr_line(&format!("E-CLI-JSON: {e}"));
+                write_stderr_line(&format!("{ERR_E_CLI_JSON}: {e}"));
                 return GiftExitCode::UsageOrIo.to_exit_code();
             }
         };
@@ -2091,7 +2104,7 @@ fn credit(a: Int, amt: Int) -> Int {
     let json = match GiftCliJsonEnvelope::ok_json("pareto", report).to_pretty_json() {
         Ok(s) => s,
         Err(e) => {
-            write_stderr_line(&format!("E-CLI-JSON: {e}"));
+            write_stderr_line(&format!("{ERR_E_CLI_JSON}: {e}"));
             return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
@@ -2131,7 +2144,7 @@ fn handle_bitwidth(args: &[String]) -> ExitCode {
             let json = match GiftCliJsonEnvelope::ok_json("bitwidth", report).to_pretty_json() {
                 Ok(s) => s,
                 Err(e) => {
-                    write_stderr_line(&format!("E-CLI-JSON: {e}"));
+                    write_stderr_line(&format!("{ERR_E_CLI_JSON}: {e}"));
                     return GiftExitCode::UsageOrIo.to_exit_code();
                 }
             };

@@ -5,6 +5,9 @@
 use super::*;
 use crate::{BinOp, Block, Expr, Stmt, Type};
 
+const ERR_E_SYN_P1_FORBIDDEN_SEMICOLON: &str = "E-SYN-P1-FORBIDDEN-SEMICOLON";
+const ERR_E_SYN_P1_FORBIDDEN_LEGACY_DECL: &str = "E-SYN-P1-FORBIDDEN-LEGACY-DECL";
+
 #[test]
 fn emits_forbid_unsafe_and_maps_p1_types_fns_units_ports_and_contracts() {
     let src = r#"
@@ -190,11 +193,11 @@ fn sum_coords(p: Point) -> Int {
         .expect_err("legacy P-1 surface violations must be rejected");
     assert!(
         errs.iter()
-            .any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON"))
+            .any(|e| e.contains(ERR_E_SYN_P1_FORBIDDEN_SEMICOLON))
     );
     assert!(
         errs.iter()
-            .any(|e| e.contains("E-SYN-P1-FORBIDDEN-LEGACY-DECL"))
+            .any(|e| e.contains(ERR_E_SYN_P1_FORBIDDEN_LEGACY_DECL))
     );
 }
 

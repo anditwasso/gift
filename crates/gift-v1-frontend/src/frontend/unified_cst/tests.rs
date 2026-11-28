@@ -4,6 +4,35 @@
 
 use super::*;
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_EFF_CORE_M0_IMPURE,
+    ERR_E_SYN_CHAINED_COMPARISON,
+    ERR_E_SYN_DUP_FIELD,
+    ERR_E_SYN_LEGACY_IF,
+    ERR_E_SYN_LEGACY_LET,
+    ERR_E_SYN_LEGACY_PRINTLN,
+    ERR_E_SYN_LEGACY_RETURN,
+    ERR_E_SYN_LEGACY_VAR,
+    ERR_E_SYN_LEGACY_WHILE,
+    ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
+    ERR_E_SYN_MAX_DEPTH,
+    ERR_E_SYN_TRAILING_CLOSURE_FORBIDDEN,
+    ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
+    ERR_E_W2_ASYNC,
+    ERR_E_W2_LIFETIME,
+};
+const ERR_E_SYN_INCOMPLETE_LEADING_DOT_VARIANT: &str = "E-SYN-INCOMPLETE-LEADING-DOT-VARIANT";
+const ERR_E_SYN_INCOMPLETE_MEMBER_ACCESS: &str = "E-SYN-INCOMPLETE-MEMBER-ACCESS";
+const ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT: &str = "E-SYN-P1-FORBIDDEN-ASYNC-AWAIT";
+const ERR_E_SYN_P1_FORBIDDEN_ATTR: &str = "E-SYN-P1-FORBIDDEN-ATTR";
+const ERR_E_SYN_P1_FORBIDDEN_BLOCK_COMMENT: &str = "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT";
+const ERR_E_SYN_P1_FORBIDDEN_LEGACY_DECL: &str = "E-SYN-P1-FORBIDDEN-LEGACY-DECL";
+const ERR_E_SYN_P1_FORBIDDEN_LIFETIME: &str = "E-SYN-P1-FORBIDDEN-LIFETIME";
+const ERR_E_SYN_P1_FORBIDDEN_OPT_CHAIN: &str = "E-SYN-P1-FORBIDDEN-OPT-CHAIN";
+const ERR_E_SYN_P1_FORBIDDEN_SEMICOLON: &str = "E-SYN-P1-FORBIDDEN-SEMICOLON";
+const ERR_E_SYN_P1_FORBIDDEN_TURBOFISH: &str = "E-SYN-P1-FORBIDDEN-TURBOFISH";
+const ERR_E_SYN_PATTERN_REST_NOT_TRAILING: &str = "E-SYN-PATTERN-REST-NOT-TRAILING";
+
 #[cfg(test)]
 mod p1_zero_overload_surface_tests {
     use super::validate_p1_zero_overload_surface;
@@ -39,22 +68,22 @@ fn move_x(p: Point, dx: Int) -> Point {
         };
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ATTR}:"))),
             "should report `@` attribute violation: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_BLOCK_COMMENT}:"))),
             "should report `/*` block comment violation: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-OPT-CHAIN:")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_OPT_CHAIN}:"))),
             "should report `?.` optional-chaining violation: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_SEMICOLON}:"))),
             "should report semicolon violation: {errs:?}"
         );
     }
@@ -69,7 +98,7 @@ fn move_x(p: Point, dx: Int) -> Point {
         for kw in ["`pub`", "`use`", "`entity`", "`struct`", "`let`", "`var`"] {
             assert!(
                 errs.iter()
-                    .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LEGACY-DECL:") && e.contains(kw)),
+                    .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_LEGACY_DECL}:")) && e.contains(kw)),
                 "missing diagnostic for `{kw}`: {errs:?}"
             );
         }
@@ -82,7 +111,7 @@ fn move_x(p: Point, dx: Int) -> Point {
             panic!("expected only the trailing semicolon outside strings to be detected");
         };
         assert_eq!(errs.len(), 1, "semicolons inside string literals must not trigger false positives: {errs:?}");
-        assert!(errs[0].starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:1:26:"));
+        assert!(errs[0].starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_SEMICOLON}:1:26:")));
         assert!(errs[0].contains("[E-SYN-FORBIDDEN-SEMICOLON]"));
     }
 
@@ -101,13 +130,13 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
         };
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ATTR}:"))
                     && e.contains("[E-SYN-NO-AT-ATTR]")),
             "should report `@` attribute with canonical code E-SYN-NO-AT-ATTR: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LIFETIME:")
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_LIFETIME}:"))
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
                     && e.contains("[E-W2-LIFETIME]")
                     && e.contains("`'a`")),
@@ -115,18 +144,18 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LIFETIME:") && e.contains("`'static`")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_LIFETIME}:")) && e.contains("`'static`")),
             "should report explicit lifetime `'static`: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-TURBOFISH:")
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_TURBOFISH}:"))
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")),
             "should report turbofish `::<T>` with E-SYN-UNEXPECTED-TOKEN: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:")
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT}:"))
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
                     && e.contains("[E-W2-ASYNC]")
                     && e.contains("`async`")),
@@ -134,7 +163,7 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:")
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT}:"))
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
                     && e.contains("[E-W2-ASYNC]")
                     && e.contains("`await`")),
@@ -142,7 +171,7 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_SEMICOLON}:"))
                     && e.contains("[E-SYN-FORBIDDEN-SEMICOLON]")),
             "should report semicolon with E-SYN-FORBIDDEN-SEMICOLON: {errs:?}"
         );
@@ -184,30 +213,30 @@ fn demo(x: Int) -> Int {
             panic!("expected newcomer Fix-It violations");
         };
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-LEGACY-LET:") && e.contains("`bind`")),
+            errs.iter().any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_LET}:")) && e.contains("`bind`")),
             "missing let->bind Fix-It: {errs:?}"
         );
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-LEGACY-VAR:") && e.contains("`bind`")),
+            errs.iter().any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_VAR}:")) && e.contains("`bind`")),
             "missing var->bind Fix-It: {errs:?}"
         );
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-LEGACY-IF:") && e.contains("`when`")),
+            errs.iter().any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_IF}:")) && e.contains("`when`")),
             "missing if->when Fix-It: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-LEGACY-PRINTLN:") && e.contains("Console.write_line")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_PRINTLN}:")) && e.contains("Console.write_line")),
             "missing println!->Console.write_line Fix-It: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-LEGACY-RETURN:") && e.contains("tail expression")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_RETURN}:")) && e.contains("tail expression")),
             "missing return Fix-It: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with("E-SYN-LEGACY-WHILE:") && e.contains("`for <cond> by <rank>`")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_WHILE}:")) && e.contains("`for <cond> by <rank>`")),
             "missing while->for Fix-It: {errs:?}"
         );
     }
@@ -243,7 +272,7 @@ pub async fn bad_async() -> i64 {
             panic!("Rust-0 containing async/await must be rejected with E-W2-ASYNC");
         };
         assert!(
-            async_errs.iter().any(|e| e.starts_with("E-W2-ASYNC:")),
+            async_errs.iter().any(|e| e.starts_with(&format!("{ERR_E_W2_ASYNC}:"))),
             "should report E-W2-ASYNC: {async_errs:?}"
         );
 
@@ -259,7 +288,7 @@ pub fn borrow<'a>(x: &'a i64) -> &'a i64 {
         assert!(
             lifetime_errs
                 .iter()
-                .any(|e| e.starts_with("E-W2-LIFETIME:")),
+                .any(|e| e.starts_with(&format!("{ERR_E_W2_LIFETIME}:"))),
             "should report E-W2-LIFETIME: {lifetime_errs:?}"
         );
     }
@@ -446,7 +475,7 @@ fn bad_continue(x: Int) -> Int {
         let loop_ctrl_errs: Vec<_> = cst
             .diagnostics
             .iter()
-            .filter(|d| d.code == "E-SYN-LOOP-CTRL-OUTSIDE-LOOP")
+            .filter(|d| d.code == ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP)
             .collect();
         assert_eq!(
             loop_ctrl_errs.len(),
@@ -606,7 +635,7 @@ decide inspect(order: Order) -> Int {
             bad_cst
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-PATTERN-REST-NOT-TRAILING"),
+                .any(|d| d.code == ERR_E_SYN_PATTERN_REST_NOT_TRAILING),
             "non-trailing `..` should report E-SYN-PATTERN-REST-NOT-TRAILING: {:?}",
             bad_cst.diagnostics
         );
@@ -765,7 +794,7 @@ decide complete_member_rbrace(user: User) -> Int {
         let incomplete_errs: Vec<_> = cst
             .diagnostics
             .iter()
-            .filter(|d| d.code == "E-SYN-INCOMPLETE-MEMBER-ACCESS")
+            .filter(|d| d.code == ERR_E_SYN_INCOMPLETE_MEMBER_ACCESS)
             .collect();
         assert_eq!(
             incomplete_errs.len(),
@@ -834,7 +863,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         let incomplete_errs: Vec<_> = cst
             .diagnostics
             .iter()
-            .filter(|d| d.code == "E-SYN-INCOMPLETE-LEADING-DOT-VARIANT")
+            .filter(|d| d.code == ERR_E_SYN_INCOMPLETE_LEADING_DOT_VARIANT)
             .collect();
         assert_eq!(
             incomplete_errs.len(),
@@ -904,7 +933,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
         let cst = parse(&lex_out.tokens);
         assert!(
-            cst.diagnostics.iter().any(|d| d.code == "E-SYN-MAX-DEPTH"),
+            cst.diagnostics.iter().any(|d| d.code == ERR_E_SYN_MAX_DEPTH),
             "200-level nesting should trigger E-SYN-MAX-DEPTH, got diagnostics: {:?}",
             cst.diagnostics
         );
@@ -926,7 +955,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         assert!(
             cst.diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-CHAINED-COMPARISON"),
+                .any(|d| d.code == ERR_E_SYN_CHAINED_COMPARISON),
             "chained comparison `a < b < c` should trigger E-SYN-CHAINED-COMPARISON, got diagnostics: {:?}",
             cst.diagnostics
         );
@@ -1111,14 +1140,14 @@ fn main() -> Int {
         assert!(
             cst.diagnostics
                 .iter()
-                .any(|d| d.code == "E-TYP-NON-EXHAUSTIVE-MATCH"),
+                .any(|d| d.code == ERR_E_TYP_NON_EXHAUSTIVE_MATCH),
             "expected E-TYP-NON-EXHAUSTIVE-MATCH, got {:?}",
             cst.diagnostics
         );
         let impure_count = cst
             .diagnostics
             .iter()
-            .filter(|d| d.code == "E-EFF-CORE-M0-IMPURE")
+            .filter(|d| d.code == ERR_E_EFF_CORE_M0_IMPURE)
             .count();
         assert_eq!(
             impure_count, 2,
@@ -1181,7 +1210,7 @@ mod gap01_cst_unit_and_diag_tests {
             cst_dup_unit
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-DUP-FIELD"),
+                .any(|d| d.code == ERR_E_SYN_DUP_FIELD),
             "expected E-SYN-DUP-FIELD on duplicate unit field, got {:?}",
             cst_dup_unit.diagnostics
         );
@@ -1192,7 +1221,7 @@ mod gap01_cst_unit_and_diag_tests {
             cst_dup_type
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-DUP-FIELD"),
+                .any(|d| d.code == ERR_E_SYN_DUP_FIELD),
             "expected E-SYN-DUP-FIELD on duplicate type field, got {:?}",
             cst_dup_type.diagnostics
         );
@@ -1203,7 +1232,7 @@ mod gap01_cst_unit_and_diag_tests {
             cst_dup_ctor
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-DUP-FIELD"),
+                .any(|d| d.code == ERR_E_SYN_DUP_FIELD),
             "expected E-SYN-DUP-FIELD on duplicate named arg, got {:?}",
             cst_dup_ctor.diagnostics
         );
@@ -1214,7 +1243,7 @@ mod gap01_cst_unit_and_diag_tests {
             cst_trailing
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-TRAILING-CLOSURE-FORBIDDEN"),
+                .any(|d| d.code == ERR_E_SYN_TRAILING_CLOSURE_FORBIDDEN),
             "expected E-SYN-TRAILING-CLOSURE-FORBIDDEN, got {:?}",
             cst_trailing.diagnostics
         );

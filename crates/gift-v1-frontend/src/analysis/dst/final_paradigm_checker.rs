@@ -29,6 +29,21 @@
 //!
 //!   Zone A `schema.lock` `--strict` layout widening hard gate (`E-OWN-LAYOUT-WIDENED`)
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_EFF_CLOSURE_ESCAPE,
+    ERR_E_OWN_LAYOUT_WIDENED,
+    ERR_E_SEC_SECRET_IN_INTERP,
+    ERR_E_SYN_MULTI_PLACEHOLDER,
+    ERR_E_TYP_GUARD_MUST_BE_NEVER,
+    ERR_E_TYP_STALE_AFTER_SUSPEND,
+    ERR_E_TYP_WHEN_MISSING_ELSE,
+    ERR_E_VER_INDEX_UNPROVED,
+    ERR_E_VER_INVARIANT_BROKEN_AT_CALL,
+    ERR_E_VER_PROOF_LAUNDERING,
+};
+
+const ERR_E_OWN_MUTATING_METHOD_FORBIDDEN: &str = "E-OWN-MUTATING-METHOD-FORBIDDEN";
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,7 +68,7 @@ pub fn check_single_placeholder_arg(arg_placeholder_count: usize) -> Result<(), 
         Ok(())
     } else {
         Err(ParadigmDiag {
-            code: "E-SYN-MULTI-PLACEHOLDER".to_string(),
+            code: ERR_E_SYN_MULTI_PLACEHOLDER.to_string(),
             message: format!(
                 "call argument contains {arg_placeholder_count} `_` placeholders; at most 1 is permitted"
             ),
@@ -69,7 +84,7 @@ pub fn check_flat_guard_else_type(else_ty: ControlType) -> Result<(), ParadigmDi
         Ok(())
     } else {
         Err(ParadigmDiag {
-            code: "E-TYP-GUARD-MUST-BE-NEVER".to_string(),
+            code: ERR_E_TYP_GUARD_MUST_BE_NEVER.to_string(),
             message: format!(
                 "`check ... else` block has type `{else_ty:?}`, expected diverging `Never`"
             ),
@@ -84,7 +99,7 @@ pub fn check_when_without_else(body_ty: ControlType) -> Result<(), ParadigmDiag>
     match body_ty {
         ControlType::Unit | ControlType::Never => Ok(()),
         ControlType::Value => Err(ParadigmDiag {
-            code: "E-TYP-WHEN-MISSING-ELSE".to_string(),
+            code: ERR_E_TYP_WHEN_MISSING_ELSE.to_string(),
             message: "`when` expression producing a value must include an `else` branch"
                 .to_string(),
             witness: "add `else { ... }` matching the branch type".to_string(),
@@ -102,7 +117,7 @@ pub fn check_intra_transition_atomicity(
 ) -> Result<(), ParadigmDiag> {
     if mutated_fields_open && invokes_observable_port_or_reentrant {
         Err(ParadigmDiag {
-            code: "E-VER-INVARIANT-BROKEN-AT-CALL".to_string(),
+            code: ERR_E_VER_INVARIANT_BROKEN_AT_CALL.to_string(),
             message: format!(
                 "cannot call `{callee}` while entity fields are mid-mutation before invariants close"
             ),
@@ -123,7 +138,7 @@ pub fn check_scoped_closure_non_escape(
 ) -> Result<(), ParadigmDiag> {
     if captures_scoped_port && escapes_lexical_scope {
         Err(ParadigmDiag {
-            code: "E-EFF-CLOSURE-ESCAPE".to_string(),
+            code: ERR_E_EFF_CLOSURE_ESCAPE.to_string(),
             message: format!(
                 "closure `{closure_name}` captures a scoped `port`/`bind` capability and cannot escape"
             ),
@@ -143,7 +158,7 @@ pub fn check_stale_view_after_suspend(
 ) -> Result<(), ParadigmDiag> {
     if crossed_suspension_point && attempts_state_mutation {
         Err(ParadigmDiag {
-            code: "E-TYP-STALE-AFTER-SUSPEND".to_string(),
+            code: ERR_E_TYP_STALE_AFTER_SUSPEND.to_string(),
             message: format!(
                 "binding `{binding_name}` decayed to `StaleView` across suspending `port` call"
             ),
@@ -171,7 +186,7 @@ pub fn check_string_interpolation_taint(
         match t {
             TaintLevel::Secret => {
                 return Err(ParadigmDiag {
-                    code: "E-SEC-SECRET-IN-INTERP".to_string(),
+                    code: ERR_E_SEC_SECRET_IN_INTERP.to_string(),
                     message: format!(
                         "interpolation slot #{idx} contains `Secret<T>` (forbidden by TINI)"
                     ),
@@ -223,7 +238,7 @@ pub fn compute_effective_evidence(
     }
     if strict_proven_required && effective < EvidenceLevel::Proven {
         return Err(ParadigmDiag {
-            code: "E-VER-PROOF-LAUNDERING".to_string(),
+            code: ERR_E_VER_PROOF_LAUNDERING.to_string(),
             message: format!(
                 "effective evidence is `{effective:?}` due to transitive `decide` or unproved callee"
             ),
@@ -244,7 +259,7 @@ pub fn check_zone_a_layout_lock(
 ) -> Result<(), ParadigmDiag> {
     if strict_mode && current_bytes > locked_bytes {
         Err(ParadigmDiag {
-            code: "E-OWN-LAYOUT-WIDENED".to_string(),
+            code: ERR_E_OWN_LAYOUT_WIDENED.to_string(),
             message: format!(
                 "Zone A entity `{entity_name}` widened from {locked_bytes}B to {current_bytes}B against schema.lock"
             ),
@@ -264,7 +279,7 @@ pub fn check_pure_value_method_discipline(
 ) -> Result<(), ParadigmDiag> {
     if mutates_receiver_in_place {
         Err(ParadigmDiag {
-            code: "E-OWN-MUTATING-METHOD-FORBIDDEN".to_string(),
+            code: ERR_E_OWN_MUTATING_METHOD_FORBIDDEN.to_string(),
             message: format!(
                 "method `.{method_name}(...)` mutates its receiver; Gift methods are 100% pure-value"
             ),
@@ -288,7 +303,7 @@ pub fn check_proven_index_bounds(
         Ok(())
     } else {
         Err(ParadigmDiag {
-            code: "E-VER-INDEX-UNPROVED".to_string(),
+            code: ERR_E_VER_INDEX_UNPROVED.to_string(),
             message: format!(
                 "index range [{idx_min}..={idx_max}] not proved within 0..{collection_len}"
             ),
@@ -307,7 +322,7 @@ mod tests {
         assert!(check_single_placeholder_arg(1).is_ok());
         assert_eq!(
             check_single_placeholder_arg(2).unwrap_err().code,
-            "E-SYN-MULTI-PLACEHOLDER"
+            ERR_E_SYN_MULTI_PLACEHOLDER
         );
 
         assert!(check_flat_guard_else_type(ControlType::Never).is_ok());
@@ -315,7 +330,7 @@ mod tests {
             check_flat_guard_else_type(ControlType::Value)
                 .unwrap_err()
                 .code,
-            "E-TYP-GUARD-MUST-BE-NEVER"
+            ERR_E_TYP_GUARD_MUST_BE_NEVER
         );
 
         assert!(check_when_without_else(ControlType::Unit).is_ok());
@@ -323,26 +338,26 @@ mod tests {
             check_when_without_else(ControlType::Value)
                 .unwrap_err()
                 .code,
-            "E-TYP-WHEN-MISSING-ELSE"
+            ERR_E_TYP_WHEN_MISSING_ELSE
         );
 
         assert_eq!(
             check_intra_transition_atomicity(true, true, "Ledger.record_tx")
                 .unwrap_err()
                 .code,
-            "E-VER-INVARIANT-BROKEN-AT-CALL"
+            ERR_E_VER_INVARIANT_BROKEN_AT_CALL
         );
         assert_eq!(
             check_scoped_closure_non_escape(true, true, "f")
                 .unwrap_err()
                 .code,
-            "E-EFF-CLOSURE-ESCAPE"
+            ERR_E_EFF_CLOSURE_ESCAPE
         );
         assert_eq!(
             check_stale_view_after_suspend(true, true, "order")
                 .unwrap_err()
                 .code,
-            "E-TYP-STALE-AFTER-SUSPEND"
+            ERR_E_TYP_STALE_AFTER_SUSPEND
         );
 
         assert_eq!(
@@ -353,7 +368,7 @@ mod tests {
             check_string_interpolation_taint(&[TaintLevel::Secret])
                 .unwrap_err()
                 .code,
-            "E-SEC-SECRET-IN-INTERP"
+            ERR_E_SEC_SECRET_IN_INTERP
         );
 
         let mut laws = BTreeMap::new();
@@ -369,13 +384,13 @@ mod tests {
             compute_effective_evidence(EvidenceLevel::Proven, &[EvidenceLevel::Draft], true)
                 .unwrap_err()
                 .code,
-            "E-VER-PROOF-LAUNDERING"
+            ERR_E_VER_PROOF_LAUNDERING
         );
         assert_eq!(
             check_zone_a_layout_lock(3, 24, true, "Escrow3")
                 .unwrap_err()
                 .code,
-            "E-OWN-LAYOUT-WIDENED"
+            ERR_E_OWN_LAYOUT_WIDENED
         );
     }
 }

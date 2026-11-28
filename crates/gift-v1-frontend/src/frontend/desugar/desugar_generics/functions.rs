@@ -22,6 +22,11 @@ use super::helpers::{
 // Pass 6: Generic Function & Explicit/Inferred Type-Argument Monomorphization
 // ============================================================================
 
+use crate::diagnostic_catalog_ssot::ERR_E_TYP_POLY_RECURSION;
+
+const ERR_E_TYP_GENERIC_ARITY: &str = "E-TYP-GENERIC-ARITY";
+const ERR_E_TYP_GENERIC_INFER: &str = "E-TYP-GENERIC-INFER";
+
 /// Maximum distinct monomorphizations permitted per generic function before
 /// rejecting as probable polymorphic recursion (`E-TYP-POLY-RECURSION`).
 const MAX_MONO_INSTANTIATIONS_PER_FN: usize = 64;
@@ -76,7 +81,7 @@ impl<'a> MonoContext<'a> {
                 .count();
             if count_for_fn >= MAX_MONO_INSTANTIATIONS_PER_FN {
                 return Err(diag(
-                    "E-TYP-POLY-RECURSION",
+                    ERR_E_TYP_POLY_RECURSION,
                     format!(
                         "monomorphization limit ({MAX_MONO_INSTANTIATIONS_PER_FN}) exceeded for generic function `{fn_name}`"
                     ),
@@ -440,7 +445,7 @@ fn rewrite_calls_in_slice(
                     let tmpl = ctx.templates[&toks[i].text].clone();
                     if explicit_args.len() != tmpl.type_params.len() {
                         return Err(diag(
-                            "E-TYP-GENERIC-ARITY",
+                            ERR_E_TYP_GENERIC_ARITY,
                             format!(
                                 "generic function `{}` expects {} type argument(s), found {}",
                                 tmpl.name,
@@ -508,7 +513,7 @@ fn rewrite_calls_in_slice(
                             concrete_tys.push(ty.clone());
                         } else {
                             return Err(diag(
-                                "E-TYP-GENERIC-INFER",
+                                ERR_E_TYP_GENERIC_INFER,
                                 format!(
                                     "could not infer type parameter `{tp}` in call to generic function `{}`",
                                     tmpl.name

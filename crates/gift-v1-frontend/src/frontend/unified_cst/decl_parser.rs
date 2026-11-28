@@ -9,6 +9,9 @@ use super::parser::{Parser, format_token_slice};
 use super::*;
 use crate::unified_lexer::{Span, TokenKind, visibility_of};
 
+use crate::diagnostic_catalog_ssot::{ERR_E_SYN_DUP_FIELD, ERR_E_SYN_EXPECTED_ITEM, ERR_E_SYN_EXPECTED_TYPE, ERR_E_SYN_UNEXPECTED_TOKEN, ERR_E_SYN_UNIT_BODY};
+const ERR_SYN_TYPE_BODY: &str = "E-SYN-TYPE-BODY";
+
 impl<'a> Parser<'a> {
     pub(super) fn parse_angle_type_params(&mut self) -> Vec<String> {
         if self.peek_kind() != TokenKind::Lt {
@@ -153,7 +156,7 @@ impl<'a> Parser<'a> {
             _ => {
                 let tok = self.bump();
                 self.error(
-                    "E-SYN-EXPECTED-ITEM",
+                    ERR_E_SYN_EXPECTED_ITEM,
                     format!(
                         "only type/fn/unit/port/decide/always/keep/never/bind are allowed at top level, found `{}`",
                         tok.lexeme
@@ -181,7 +184,7 @@ impl<'a> Parser<'a> {
                 for (fname, _) in &fields {
                     if !seen_fields.insert(fname.clone()) {
                         self.error(
-                            "E-SYN-DUP-FIELD",
+                            ERR_E_SYN_DUP_FIELD,
                             format!("duplicate field `{fname}` in type `{name}`"),
                             kw.span.merge(close_span),
                         );
@@ -209,7 +212,7 @@ impl<'a> Parser<'a> {
                     };
                     if !seen_fields.insert(fname.clone()) {
                         self.error(
-                            "E-SYN-DUP-FIELD",
+                            ERR_E_SYN_DUP_FIELD,
                             format!("duplicate field `{fname}` in type `{name}`"),
                             fspan,
                         );
@@ -377,7 +380,7 @@ impl<'a> Parser<'a> {
             _ => {
                 let tok = self.peek();
                 self.error(
-                    "E-SYN-TYPE-BODY",
+                    ERR_SYN_TYPE_BODY,
                     "type declaration requires a `{ ... }`, `(...)`, or `= ...` body",
                     tok.span,
                 );
@@ -584,7 +587,7 @@ impl<'a> Parser<'a> {
             _ => {
                 let tok = self.peek();
                 self.error(
-                    "E-SYN-UNIT-BODY",
+                    ERR_E_SYN_UNIT_BODY,
                     "unit declaration requires `(...)`, `{ ... }`, `= <dimension>`, or a standalone dimension name",
                     tok.span,
                 );
@@ -625,7 +628,7 @@ impl<'a> Parser<'a> {
                 break;
             };
             if !seen_fields.insert(name.clone()) {
-                self.error("E-SYN-DUP-FIELD", format!("duplicate field `{name}`"), start);
+                self.error(ERR_E_SYN_DUP_FIELD, format!("duplicate field `{name}`"), start);
             }
             let ty = if self.peek_kind() == TokenKind::Colon {
                 self.bump();
@@ -752,7 +755,7 @@ impl<'a> Parser<'a> {
                 _ => {
                     let tok = self.bump();
                     self.error(
-                        "E-SYN-UNEXPECTED-TOKEN",
+                        ERR_E_SYN_UNEXPECTED_TOKEN,
                         format!("expected `fn` member declaration inside port block, found `{}`", tok.lexeme),
                         tok.span,
                     );
@@ -888,7 +891,7 @@ impl<'a> Parser<'a> {
             TokenKind::KwNever => InvariantKind::Never,
             _ => {
                 self.error(
-                    "E-SYN-UNEXPECTED-TOKEN",
+                    ERR_E_SYN_UNEXPECTED_TOKEN,
                     format!(
                         "expected invariant keyword `always`/`keep`/`never`, found `{}`",
                         kw.lexeme
@@ -1048,7 +1051,7 @@ impl<'a> Parser<'a> {
             _ => {
                 let tok = self.peek();
                 self.error(
-                    "E-SYN-EXPECTED-TYPE",
+                    ERR_E_SYN_EXPECTED_TYPE,
                     format!("expected type expression, found `{}`", tok.lexeme),
                     tok.span,
                 );

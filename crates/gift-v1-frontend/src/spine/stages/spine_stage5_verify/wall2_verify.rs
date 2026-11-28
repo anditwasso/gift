@@ -27,7 +27,14 @@ use gift_kernel_checker::wire_codecs::{
 };
 use gift_kernel_checker::{GFC1_V2_MAGIC, verify_gfc1_proof};
 use sha2::{Digest, Sha256};
+use crate::diagnostic_catalog_ssot::{ERR_E_VER_WALL2_REJECTED};
 use std::collections::{BTreeMap, BTreeSet};
+
+const ERR_E_VER_ARITH_OVERFLOW: &str = "E-VER-ARITH-OVERFLOW";
+const ERR_E_VER_CONSERVATION_VIOLATED: &str = "E-VER-CONSERVATION-VIOLATED";
+const ERR_E_VER_INIT_INVARIANT_VIOLATED: &str = "E-VER-INIT-INVARIANT-VIOLATED";
+const ERR_E_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
+const ERR_E_VER_UNKNOWN_STATE: &str = "E-VER-UNKNOWN-STATE";
 
 /// Canonical Wall 2 `GFC1 v2` certificate trailer SHA-256 domain separation tag,
 /// aligned byte-for-byte with `gift-verifier/src/gfc1_cert.rs::DOMAIN_CERT_V2`.
@@ -234,7 +241,7 @@ pub fn validate_gfc1_v2_opcode_stream(
 ) -> Result<usize, VerifyDiagnostic> {
     if opcodes.is_empty() {
         return Err(VerifyDiagnostic {
-            code: "E-VER-WALL2-REJECTED".to_string(),
+            code: ERR_E_VER_WALL2_REJECTED.to_string(),
             design_name: "<gfc1_v2>".to_string(),
             transition: "<opcode_stream>".to_string(),
             reason: "hollow GFC1 v2 opcode stream rejected fail-closed (0 steps)".to_string(),
@@ -245,7 +252,7 @@ pub fn validate_gfc1_v2_opcode_stream(
 
     for (idx, &raw) in opcodes.iter().enumerate() {
         let opcode = Gfc1Opcode::from_u8(raw).map_err(|_| VerifyDiagnostic {
-            code: "E-VER-WALL2-REJECTED".to_string(),
+            code: ERR_E_VER_WALL2_REJECTED.to_string(),
             design_name: "<gfc1_v2>".to_string(),
             transition: format!("step[{idx}]"),
             reason: format!(
@@ -258,7 +265,7 @@ pub fn validate_gfc1_v2_opcode_stream(
 
         if strict && opcode == Gfc1Opcode::DevHole {
             return Err(VerifyDiagnostic {
-                code: "E-VER-WALL2-REJECTED".to_string(),
+                code: ERR_E_VER_WALL2_REJECTED.to_string(),
                 design_name: "<gfc1_v2>".to_string(),
                 transition: format!("step[{idx}]"),
                 reason: "GFC1 v2 DevHole opcode (0xFF) is unconditionally rejected in strict mode"
@@ -287,7 +294,7 @@ pub fn verify_wall2_domain_tags_aligned() -> Result<(), VerifyDiagnostic> {
 
     if !cert_ok || !span2_ok || !distinct_ok {
         return Err(VerifyDiagnostic {
-            code: "E-VER-WALL2-REJECTED".to_string(),
+            code: ERR_E_VER_WALL2_REJECTED.to_string(),
             design_name: "<wall2_domain_tags>".to_string(),
             transition: "<domain_alignment>".to_string(),
             reason: "Stage 5 <-> Wall 2 SHA-256 domain separation tag drift detected".to_string(),
@@ -319,7 +326,7 @@ fn verify_top_level_spec_wall2(spec: &SpecConservesDecl) -> Result<(), VerifyDia
                 || receipt.rule_counts.contains_key("TrustHole")
             {
                 return Err(VerifyDiagnostic {
-                    code: "E-VER-WALL2-REJECTED".to_string(),
+                    code: ERR_E_VER_WALL2_REJECTED.to_string(),
                     design_name: format!("spec::{}", spec.name),
                     transition: "<spec_conserves>".to_string(),
                     reason: format!(
@@ -336,7 +343,7 @@ fn verify_top_level_spec_wall2(spec: &SpecConservesDecl) -> Result<(), VerifyDia
             Ok(())
         }
         Err(err) => Err(VerifyDiagnostic {
-            code: "E-VER-WALL2-REJECTED".to_string(),
+            code: ERR_E_VER_WALL2_REJECTED.to_string(),
             design_name: format!("spec::{}", spec.name),
             transition: "<spec_conserves>".to_string(),
             reason: format!(
@@ -371,7 +378,7 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
             DesignSpecItem::ConservesSingle(v) => {
                 if !declared_states.contains(v) {
                     return Err(VerifyDiagnostic {
-                        code: "E-VER-UNKNOWN-STATE".to_string(),
+                        code: ERR_E_VER_UNKNOWN_STATE.to_string(),
                         design_name: design.name.clone(),
                         transition: "<spec>".to_string(),
                         reason: format!(
@@ -394,7 +401,7 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
                 for v in [a, b] {
                     if !declared_states.contains(v) {
                         return Err(VerifyDiagnostic {
-                            code: "E-VER-UNKNOWN-STATE".to_string(),
+                            code: ERR_E_VER_UNKNOWN_STATE.to_string(),
                             design_name: design.name.clone(),
                             transition: "<spec>".to_string(),
                             reason: format!(
@@ -443,7 +450,7 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
         let init_val = init_state.get(v).copied().unwrap_or(0);
         if init_val < 0 {
             return Err(VerifyDiagnostic {
-                code: "E-VER-INIT-INVARIANT-VIOLATED".to_string(),
+                code: ERR_E_VER_INIT_INVARIANT_VIOLATED.to_string(),
                 design_name: design.name.clone(),
                 transition: "<init>".to_string(),
                 reason: format!(
@@ -459,7 +466,7 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
     for inv_expr in &must_exprs {
         if eval_bool_expr_on_state(inv_expr, &init_state) == Some(false) {
             return Err(VerifyDiagnostic {
-                code: "E-VER-INIT-INVARIANT-VIOLATED".to_string(),
+                code: ERR_E_VER_INIT_INVARIANT_VIOLATED.to_string(),
                 design_name: design.name.clone(),
                 transition: "<init>".to_string(),
                 reason: format!(
@@ -501,7 +508,7 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
         for (var, lbs) in &ltr.guard_lbs {
             let Some(bound) = effective_guard_lb_at(lbs, param_val) else {
                 return Err(VerifyDiagnostic {
-                    code: "E-VER-ARITH-OVERFLOW".to_string(),
+                    code: ERR_E_VER_ARITH_OVERFLOW.to_string(),
                     design_name: design.name.clone(),
                     transition: ltr.name.clone(),
                     reason: format!(
@@ -519,7 +526,7 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
         for (var, &delta) in &ltr.deltas {
             let Some(val) = delta.eval(param_val) else {
                 return Err(VerifyDiagnostic {
-                    code: "E-VER-ARITH-OVERFLOW".to_string(),
+                    code: ERR_E_VER_ARITH_OVERFLOW.to_string(),
                     design_name: design.name.clone(),
                     transition: ltr.name.clone(),
                     reason: format!("checked i128 overflow evaluating delta for `{var}`"),
@@ -549,7 +556,7 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
                     let d = tr.deltas.get(var).copied().unwrap_or(0);
                     let Some(next) = group_delta.checked_add(d) else {
                         return Err(VerifyDiagnostic {
-                            code: "E-VER-ARITH-OVERFLOW".to_string(),
+                            code: ERR_E_VER_ARITH_OVERFLOW.to_string(),
                             design_name: design.name.clone(),
                             transition: tr.name.clone(),
                             reason: format!(
@@ -572,7 +579,7 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
                         witness.entry(param_name.clone()).or_insert(*param_val);
                     }
                     return Err(VerifyDiagnostic {
-                        code: "E-VER-CONSERVATION-VIOLATED".to_string(),
+                        code: ERR_E_VER_CONSERVATION_VIOLATED.to_string(),
                         design_name: design.name.clone(),
                         transition: tr.name.clone(),
                         reason: format!(
@@ -606,7 +613,7 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
             if !wall2_verified || proof_steps == 0 || !is_valid_gfc1_receipt_digest(&receipt_digest)
             {
                 return Err(VerifyDiagnostic {
-                    code: "E-VER-WALL2-REJECTED".to_string(),
+                    code: ERR_E_VER_WALL2_REJECTED.to_string(),
                     design_name: design.name.clone(),
                     transition: "<wall2_cert>".to_string(),
                     reason: format!(
@@ -640,21 +647,21 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
 
             let (code, fix_hint) = if reason.contains("conservation violated") {
                 (
-                    "E-VER-CONSERVATION-VIOLATED".to_string(),
+                    ERR_E_VER_CONSERVATION_VIOLATED.to_string(),
                     format!(
                         "ensure the sum of state deltas across conserved variables in `on {transition}` equals 0"
                     ),
                 )
             } else if reason.contains("non-negativity violated") {
                 (
-                    "E-VER-NONNEG-VIOLATED".to_string(),
+                    ERR_E_VER_NONNEG_VIOLATED.to_string(),
                     format!(
                         "strengthen the `when` guard on `on {transition}` so every debited state variable is at least its debit amount"
                     ),
                 )
             } else {
                 (
-                    "E-VER-WALL2-REJECTED".to_string(),
+                    ERR_E_VER_WALL2_REJECTED.to_string(),
                     format!(
                         "inspect `on {transition}` in `design {}` to satisfy Wall 2 conservation and bounds obligations",
                         design.name
@@ -714,7 +721,7 @@ pub fn verify_program_spine(program: &Program) -> Result<VerifiedProgram, Vec<Ve
     let all_wall2_verified = design_certs.iter().all(|c| c.wall2_verified);
     if !all_wall2_verified {
         return Err(vec![VerifyDiagnostic {
-            code: "E-VER-WALL2-REJECTED".to_string(),
+            code: ERR_E_VER_WALL2_REJECTED.to_string(),
             design_name: "<program>".to_string(),
             transition: "<wall2_cert>".to_string(),
             reason: "one or more designs did not achieve Wall 2 verification".to_string(),

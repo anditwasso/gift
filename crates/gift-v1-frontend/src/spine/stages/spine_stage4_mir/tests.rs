@@ -7,6 +7,10 @@ use super::*;
 use crate::mir_ssa_optimizer::{Operand, Terminator};
 use crate::parse;
 
+const ERR_E_MIR_DIV_ZERO: &str = "E-MIR-DIV-ZERO";
+const ERR_E_MIR_OVERFLOW: &str = "E-MIR-OVERFLOW";
+const ERR_E_MIR_ZONE_A_HEAP_ALLOC: &str = "E-MIR-ZONE-A-HEAP-ALLOC";
+
 #[test]
 fn test_stage4_constant_folding_and_dce() {
     let src = r#"
@@ -136,7 +140,7 @@ fn test_stage4_compile_time_div_by_zero_rejected() {
 
     assert!(
         errs.iter()
-            .any(|d| d.code == "E-MIR-DIV-ZERO" && d.function == "bad_div"),
+            .any(|d| d.code == ERR_E_MIR_DIV_ZERO && d.function == "bad_div"),
         "expected E-MIR-DIV-ZERO diagnostic, got: {errs:?}"
     );
 }
@@ -155,7 +159,7 @@ fn test_stage4_compile_time_overflow_rejected() {
 
     assert!(
         errs.iter()
-            .any(|d| d.code == "E-MIR-OVERFLOW" && d.function == "bad_overflow"),
+            .any(|d| d.code == ERR_E_MIR_OVERFLOW && d.function == "bad_overflow"),
         "expected E-MIR-OVERFLOW diagnostic, got: {errs:?}"
     );
 }
@@ -342,7 +346,7 @@ fn test_stage4_zone_a_zero_alloc_check_wired_in_lower_and_optimize_mir() {
         .expect_err("raw heap allocator call must be rejected by Zone A check");
 
     assert!(
-        errs.iter().any(|d| d.code == "E-MIR-ZONE-A-HEAP-ALLOC"),
+        errs.iter().any(|d| d.code == ERR_E_MIR_ZONE_A_HEAP_ALLOC),
         "expected E-MIR-ZONE-A-HEAP-ALLOC diagnostic, got: {errs:?}"
     );
 }

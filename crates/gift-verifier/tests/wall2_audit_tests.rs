@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
+const ERR_E_LIMIT_STACK_LAW: &str = "E-LIMIT-STACK-LAW";
+const ERR_E_W2_ASYNC: &str = "E-W2-ASYNC";
+const ERR_E_W2_DYN: &str = "E-W2-DYN";
+const ERR_E_W2_HASH_COLL: &str = "E-W2-HASH-COLL";
+const ERR_E_W2_INDEX: &str = "E-W2-INDEX";
+const ERR_E_W2_LIFETIME: &str = "E-W2-LIFETIME";
+const ERR_E_W2_MACRO: &str = "E-W2-MACRO";
+const ERR_E_W2_PANIC_CALL: &str = "E-W2-PANIC-CALL";
+const ERR_E_W2_RECURSION: &str = "E-W2-RECURSION";
+const ERR_E_W2_STACK_OVERFLOW: &str = "E-W2-STACK-OVERFLOW";
+const ERR_E_W2_UNSAFE: &str = "E-W2-UNSAFE";
+
 use gift_verifier::gfc1_cert::{
     BindingInputs, CertError, FLAG_STRICT_NO_ASSUMED, GFC1_TRAILER_LEN, GFC1_VERSION_V2,
     Gfc1Header, Gfc1Meta, Gfc1Opcode, Gfc1ProofStep, Gfc1V2Cert, OPCODE_ASSUMED_TRUSTED,
@@ -141,7 +153,7 @@ fn neg_rejects_all_unsafe_forms() {
         let errs = verify_rust0_source(src, Rust0Config::default())
             .expect_err("unsafe construct must be rejected");
         assert!(
-            errs.iter().any(|e| e.code == "E-W2-UNSAFE"),
+            errs.iter().any(|e| e.code == ERR_E_W2_UNSAFE),
             "expected E-W2-UNSAFE for `{src}`, got {errs:?}"
         );
     }
@@ -151,7 +163,7 @@ fn neg_rejects_all_unsafe_forms() {
 fn neg_rejects_macro_definitions_and_non_whitelisted_macros() {
     let def_src = "macro_rules! sneaky { () => {}; } pub fn f() {}";
     let errs = verify_rust0_source(def_src, Rust0Config::default()).unwrap_err();
-    assert!(errs.iter().any(|e| e.code == "E-W2-MACRO"));
+    assert!(errs.iter().any(|e| e.code == ERR_E_W2_MACRO));
 
     for bad_call in [
         "pub fn f() { panic!(\"boom\"); }",
@@ -160,7 +172,7 @@ fn neg_rejects_macro_definitions_and_non_whitelisted_macros() {
     ] {
         let errs = verify_rust0_source(bad_call, Rust0Config::default()).unwrap_err();
         assert!(
-            errs.iter().any(|e| e.code == "E-W2-MACRO"),
+            errs.iter().any(|e| e.code == ERR_E_W2_MACRO),
             "expected E-W2-MACRO for `{bad_call}`, got {errs:?}"
         );
     }
@@ -169,21 +181,21 @@ fn neg_rejects_macro_definitions_and_non_whitelisted_macros() {
 #[test]
 fn neg_rejects_explicit_lifetime_dyn_hashmap_async() {
     let cases = [
-        ("pub fn f<'a>(x: &'a u64) -> &'a u64 { x }", "E-W2-LIFETIME"),
+        ("pub fn f<'a>(x: &'a u64) -> &'a u64 { x }", ERR_E_W2_LIFETIME),
         (
             "pub fn f(x: &dyn core::fmt::Debug) { let _ = x; }",
-            "E-W2-DYN",
+            ERR_E_W2_DYN,
         ),
         (
             "use std::collections::HashMap; pub fn f() {}",
-            "E-W2-HASH-COLL",
+            ERR_E_W2_HASH_COLL,
         ),
         (
             "pub fn f() { let _s: std::collections::HashSet<u32>; }",
-            "E-W2-HASH-COLL",
+            ERR_E_W2_HASH_COLL,
         ),
-        ("pub async fn f() -> u32 { 1 }", "E-W2-ASYNC"),
-        ("pub fn f() { let _fut = async { 1 }; }", "E-W2-ASYNC"),
+        ("pub async fn f() -> u32 { 1 }", ERR_E_W2_ASYNC),
+        ("pub fn f() { let _fut = async { 1 }; }", ERR_E_W2_ASYNC),
     ];
     for (src, expected_code) in cases {
         let errs = verify_rust0_source(src, Rust0Config::default()).unwrap_err();
@@ -198,14 +210,14 @@ fn neg_rejects_explicit_lifetime_dyn_hashmap_async() {
 fn neg_rejects_slice_indexing_and_unwrap_expect() {
     let idx_src = "pub fn f(xs: &[u64], i: usize) -> u64 { xs[i] }";
     let errs = verify_rust0_source(idx_src, Rust0Config::default()).unwrap_err();
-    assert!(errs.iter().any(|e| e.code == "E-W2-INDEX"));
+    assert!(errs.iter().any(|e| e.code == ERR_E_W2_INDEX));
 
     for src in [
         "pub fn f(x: Option<u64>) -> u64 { x.unwrap() }",
         "pub fn f(x: Option<u64>) -> u64 { x.expect(\"missing\") }",
     ] {
         let errs = verify_rust0_source(src, Rust0Config::default()).unwrap_err();
-        assert!(errs.iter().any(|e| e.code == "E-W2-PANIC-CALL"));
+        assert!(errs.iter().any(|e| e.code == ERR_E_W2_PANIC_CALL));
     }
 }
 
@@ -214,7 +226,7 @@ fn neg_rejects_stack_frame_overflow_and_recursion() {
     // Single function exceeds default embedded_core_m0 derived limit (64 KiB / 4 = 16 KiB)
     let big_local = "pub fn blow_stack() -> u8 { let buf: [u8; 16385] = [0u8; 16385]; 0 }";
     let errs = verify_rust0_source(big_local, Rust0Config::default()).unwrap_err();
-    assert!(errs.iter().any(|e| e.code == "E-W2-STACK-OVERFLOW"));
+    assert!(errs.iter().any(|e| e.code == ERR_E_W2_STACK_OVERFLOW));
 
     // Transitive call chain exceeds default 16 KiB limit (9 KiB + 9 KiB = 18 KiB > 16 KiB)
     let chain = r#"
@@ -222,12 +234,12 @@ fn neg_rejects_stack_frame_overflow_and_recursion() {
         pub fn root() -> u8 { let _b: [u8; 9000] = [0u8; 9000]; leaf() }
     "#;
     let errs = verify_rust0_source(chain, Rust0Config::default()).unwrap_err();
-    assert!(errs.iter().any(|e| e.code == "E-W2-STACK-OVERFLOW"));
+    assert!(errs.iter().any(|e| e.code == ERR_E_W2_STACK_OVERFLOW));
 
     // Direct recursion causes unbounded stack growth
     let rec = "pub fn fact(n: u64) -> u64 { if n == 0 { 1 } else { fact(n - 1) } }";
     let errs = verify_rust0_source(rec, Rust0Config::default()).unwrap_err();
-    assert!(errs.iter().any(|e| e.code == "E-W2-RECURSION"));
+    assert!(errs.iter().any(|e| e.code == ERR_E_W2_RECURSION));
 }
 
 // ---------- Negative Tests: GFC1 v2 Byte-Level Certificate & Hash Binding ----------
@@ -639,7 +651,7 @@ fn neg_target_stack_policy_class1_law_and_parameterized_budget() {
         Rust0Config::with_stack_policy(bad_policy, true),
     )
     .expect_err("Class 1 stack law violation must be rejected");
-    assert!(errs.iter().any(|e| e.code == "E-LIMIT-STACK-LAW"));
+    assert!(errs.iter().any(|e| e.code == ERR_E_LIMIT_STACK_LAW));
 
     // Larger target thread stack (128 KiB -> 32 KiB derived limit) accepts a 20 KiB frame
     // that fails under the default embedded_core_m0 (16 KiB) policy.
@@ -879,7 +891,7 @@ fn chain4_golden_target_stack_policy_class1_ceiling_parity() {
         )
         .expect_err("over-ceiling Class 1 stack policy must fail closed");
         assert!(
-            errs.iter().any(|e| e.code == "E-LIMIT-STACK-LAW"),
+            errs.iter().any(|e| e.code == ERR_E_LIMIT_STACK_LAW),
             "expected E-LIMIT-STACK-LAW for profile {name}, got {errs:?}"
         );
     }

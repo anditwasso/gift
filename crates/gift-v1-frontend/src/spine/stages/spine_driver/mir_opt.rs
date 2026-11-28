@@ -13,6 +13,9 @@ use crate::spine_stage5_verify::{
 use crate::{BinOp, Block, Expr, Program, Stmt};
 use std::collections::BTreeSet;
 
+const ERR_E_MEM_STACK_EXCEEDED: &str = "E-MEM-STACK-EXCEEDED";
+const ERR_E_MEM_STACK_OVERFLOW: &str = "E-MEM-STACK-OVERFLOW";
+
 /// Aggregated Wall 2 verification and proof-erasure counts for a compiled module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ProofErasureSummary {
@@ -62,7 +65,8 @@ pub(super) fn check_target_stack_budget(
     let limit = config.effective_max_step_stack_bytes();
     if estimated_stack_bytes > limit {
         return Err(format!(
-            "E-MEM-STACK-EXCEEDED: estimated M0-ANF static stack frame {estimated_stack_bytes} bytes exceeds configured {limit}-byte target stack budget (profile `{}`)",
+            "{}: estimated M0-ANF static stack frame {estimated_stack_bytes} bytes exceeds configured {limit}-byte target stack budget (profile `{}`)",
+            ERR_E_MEM_STACK_EXCEEDED,
             config.target_stack_policy.target_profile
         ));
     }
@@ -87,8 +91,8 @@ pub(super) fn verify_program_stack_budget(
         Ok(p1_mir) => check_target_stack_budget(p1_mir.estimated_stack_bytes, config),
         Err(errs) => {
             for err in errs {
-                if err.starts_with("E-MEM-STACK-EXCEEDED")
-                    || err.starts_with("E-MEM-STACK-OVERFLOW")
+                if err.starts_with(ERR_E_MEM_STACK_EXCEEDED)
+                    || err.starts_with(ERR_E_MEM_STACK_OVERFLOW)
                 {
                     return Err(err);
                 }

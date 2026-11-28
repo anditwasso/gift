@@ -1818,6 +1818,8 @@ pub fn analyze_and_emit_proof_erased(program: &Program) -> Result<ProofErasureRe
 mod tests {
     use super::*;
 
+    const ERR_VER_CONSERVATION_VIOLATED: &str = "E-VER-CONSERVATION-VIOLATED";
+
     #[test]
     fn test_bounded_loop_arithmetic_erasure() {
         let src = r#"
@@ -1929,7 +1931,7 @@ mod tests {
             .expect_err("leaking transition must be rejected by live Wall 2");
 
         assert!(
-            err.contains("E-VER-CONSERVATION-VIOLATED"),
+            err.contains(ERR_VER_CONSERVATION_VIOLATED),
             "expected conservation violation diagnostic, got: {err}"
         );
         assert!(

@@ -14,6 +14,18 @@
 
 #![forbid(unsafe_code)]
 
+use gift_v1_frontend::diagnostic_catalog_ssot::{
+    ERR_E_IO_PATH,
+    ERR_E_IO_READ,
+    ERR_E_IO_SYMLINK,
+};
+
+const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
+const ERR_E_CLI_USAGE: &str = "E-CLI-USAGE";
+const ERR_E_IO_META: &str = "E-IO-META";
+const ERR_E_IO_MKDIR: &str = "E-IO-MKDIR";
+const ERR_E_IO_WRITE: &str = "E-IO-WRITE";
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write as _};
@@ -97,13 +109,13 @@ fn read_bounded_utf8_with_limit(path: &Path, max_bytes: u64) -> Result<String, S
 fn reject_symlink_path(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => Err(format!(
-            "E-IO-SYMLINK: refusing to traverse or overwrite symlink `{}`",
+            "{ERR_E_IO_SYMLINK}: refusing to traverse or overwrite symlink `{}`",
             path.display()
         )),
         Ok(_) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(err) => Err(format!(
-            "E-IO-META: failed to inspect metadata for `{}`: {err}",
+            "{ERR_E_IO_META}: failed to inspect metadata for `{}`: {err}",
             path.display()
         )),
     }
@@ -113,10 +125,10 @@ fn reject_symlink_path(path: &Path) -> Result<(), String> {
 fn validate_safe_out_dir(raw_dir: &str) -> Result<PathBuf, String> {
     let trimmed = raw_dir.trim();
     if trimmed.is_empty() {
-        return Err("E-IO-PATH: `--out-dir` path must not be empty".to_string());
+        return Err(format!("{ERR_E_IO_PATH}: `--out-dir` path must not be empty"));
     }
     if trimmed.contains('\0') {
-        return Err("E-IO-PATH: `--out-dir` contains NUL byte".to_string());
+        return Err(format!("{ERR_E_IO_PATH}: `--out-dir` contains NUL byte"));
     }
     let dir_path = Path::new(trimmed);
     let mut cur = PathBuf::new();
@@ -124,7 +136,7 @@ fn validate_safe_out_dir(raw_dir: &str) -> Result<PathBuf, String> {
         match comp {
             Component::ParentDir => {
                 return Err(format!(
-                    "E-IO-PATH: path traversal `..` in `--out-dir` (`{trimmed}`) is forbidden"
+                    "{ERR_E_IO_PATH}: path traversal `..` in `--out-dir` (`{trimmed}`) is forbidden"
                 ));
             }
             Component::Prefix(_)
@@ -142,17 +154,17 @@ fn validate_safe_out_dir(raw_dir: &str) -> Result<PathBuf, String> {
 /// Validates a relative filename inside `base_dir` (rejects empty, `/`, `\`, `..`, and non-normal segments).
 fn validate_safe_rel_filename(rel: &str) -> Result<PathBuf, String> {
     if rel.trim().is_empty() {
-        return Err("E-IO-PATH: empty relative output filename is not permitted".to_string());
+        return Err(format!("{ERR_E_IO_PATH}: empty relative output filename is not permitted"));
     }
     if rel.contains('\\') || rel.starts_with('/') || rel.contains('\0') {
         return Err(format!(
-            "E-IO-PATH: invalid relative output filename `{rel}`"
+            "{ERR_E_IO_PATH}: invalid relative output filename `{rel}`"
         ));
     }
     let path = Path::new(rel);
     if path.is_absolute() {
         return Err(format!(
-            "E-IO-PATH: absolute relative output filename `{rel}` is not permitted"
+            "{ERR_E_IO_PATH}: absolute relative output filename `{rel}` is not permitted"
         ));
     }
     let mut has_normal = false;
@@ -161,14 +173,14 @@ fn validate_safe_rel_filename(rel: &str) -> Result<PathBuf, String> {
             Component::Normal(seg) if !seg.is_empty() => has_normal = true,
             _ => {
                 return Err(format!(
-                    "E-IO-PATH: path traversal or non-normal segment in `{rel}` is forbidden"
+                    "{ERR_E_IO_PATH}: path traversal or non-normal segment in `{rel}` is forbidden"
                 ));
             }
         }
     }
     if !has_normal {
         return Err(format!(
-            "E-IO-PATH: invalid relative output filename `{rel}`"
+            "{ERR_E_IO_PATH}: invalid relative output filename `{rel}`"
         ));
     }
     Ok(path.to_path_buf())
@@ -190,7 +202,7 @@ fn write_safe_artifact(
     if let Some(parent) = cur.parent() {
         fs::create_dir_all(parent).map_err(|err| {
             format!(
-                "E-IO-MKDIR: failed to create output directory `{}`: {err}",
+                "{ERR_E_IO_MKDIR}: failed to create output directory `{}`: {err}",
                 parent.display()
             )
         })?;
@@ -198,7 +210,7 @@ fn write_safe_artifact(
     }
     reject_symlink_path(&cur)?;
     fs::write(&cur, content.as_bytes())
-        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", cur.display()))?;
+        .map_err(|err| format!("{ERR_E_IO_WRITE}: failed to write `{}`: {err}", cur.display()))?;
     Ok(cur)
 }
 
@@ -239,7 +251,7 @@ fn emit_json_envelope<T: Serialize>(
         },
         Err(err) => {
             write_stderr_str(&format!(
-                "E-CLI-JSON: failed to serialize `{command}` envelope: {err}"
+                "{ERR_E_CLI_JSON}: failed to serialize `{command}` envelope: {err}"
             ));
             GiftExitCode::UsageOrIo.as_i32()
         }
@@ -647,7 +659,7 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
                 "feedback-ingest",
                 want_json,
                 None,
-                "E-CLI-USAGE",
+                ERR_E_CLI_USAGE,
                 format!("error: {err}"),
                 GiftExitCode::UsageOrIo,
             );
@@ -664,7 +676,7 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
                 "feedback-ingest",
                 parsed.json,
                 Some(parsed.event_json_path),
-                "E-IO-READ",
+                ERR_E_IO_READ,
                 err,
                 GiftExitCode::UsageOrIo,
             );
@@ -708,7 +720,7 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
                     "feedback-ingest",
                     parsed.json,
                     Some(out_dir_raw.clone()),
-                    "E-IO-PATH",
+                    ERR_E_IO_PATH,
                     err,
                     GiftExitCode::UsageOrIo,
                 );
@@ -725,7 +737,7 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
                     "feedback-ingest",
                     parsed.json,
                     Some(out_dir_raw.clone()),
-                    "E-IO-WRITE",
+                    ERR_E_IO_WRITE,
                     err,
                     GiftExitCode::UsageOrIo,
                 );
@@ -738,7 +750,7 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
                     "feedback-ingest",
                     parsed.json,
                     Some(out_dir_raw.clone()),
-                    "E-IO-WRITE",
+                    ERR_E_IO_WRITE,
                     err,
                     GiftExitCode::UsageOrIo,
                 );
@@ -784,7 +796,7 @@ pub fn cmd_spec_trace(args: &[String]) -> i32 {
                 "spec-trace",
                 want_json,
                 None,
-                "E-CLI-USAGE",
+                ERR_E_CLI_USAGE,
                 format!("error: {err}"),
                 GiftExitCode::UsageOrIo,
             );
@@ -801,7 +813,7 @@ pub fn cmd_spec_trace(args: &[String]) -> i32 {
                 "spec-trace",
                 parsed.json,
                 Some(parsed.gift_file_path),
-                "E-IO-READ",
+                ERR_E_IO_READ,
                 err,
                 GiftExitCode::UsageOrIo,
             );
@@ -837,7 +849,7 @@ pub fn cmd_evidence_gate(args: &[String]) -> i32 {
                 "evidence-gate",
                 want_json,
                 None,
-                "E-CLI-USAGE",
+                ERR_E_CLI_USAGE,
                 format!("error: {err}"),
                 GiftExitCode::UsageOrIo,
             );
@@ -854,7 +866,7 @@ pub fn cmd_evidence_gate(args: &[String]) -> i32 {
                 "evidence-gate",
                 parsed.json,
                 Some(parsed.gift_file_path),
-                "E-IO-READ",
+                ERR_E_IO_READ,
                 err,
                 GiftExitCode::UsageOrIo,
             );

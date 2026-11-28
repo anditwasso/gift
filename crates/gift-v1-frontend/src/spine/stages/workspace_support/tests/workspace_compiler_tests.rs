@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::cross_module_linker::{ERR_PKG_CYCLE, ERR_PKG_PRIVATE_ACCESS};
+use crate::diagnostic_catalog_ssot::ERR_E_VER_WALL2_REJECTED;
 
 fn sample_three_module_workspace() -> Vec<SourceFile> {
     // Deliberately pass files out of topological order to prove deterministic DAG sorting.
@@ -576,7 +577,7 @@ pub fn main() -> Int {
             );
 
     assert!(
-        errs.iter().any(|d| d.code == "E-VER-WALL2-REJECTED"),
+        errs.iter().any(|d| d.code == ERR_E_VER_WALL2_REJECTED),
         "expected E-VER-WALL2-REJECTED diagnostic, got: {errs:?}"
     );
 }

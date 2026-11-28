@@ -6,6 +6,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+const ERR_E_DESUGAR_UNTERMINATED_COMMENT: &str = "E-DESUGAR-UNTERMINATED-COMMENT";
+const ERR_E_DESUGAR_UNTERMINATED_STRING: &str = "E-DESUGAR-UNTERMINATED-STRING";
+const ERR_E_DESUGAR_AMBIGUOUS_VARIANT: &str = "E-DESUGAR-AMBIGUOUS-VARIANT";
+const ERR_E_DESUGAR_UNKNOWN_VARIANT: &str = "E-DESUGAR-UNKNOWN-VARIANT";
+
 /// Summary report produced by [`crate::surface_desugarer::desugar_surface_gift`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesugarReport {
@@ -251,7 +256,7 @@ pub(super) fn lex_lossless(src: &str) -> Result<Vec<RawTok>, String> {
             }
             if depth > 0 {
                 return Err(diag(
-                    "E-DESUGAR-UNTERMINATED-COMMENT",
+                    ERR_E_DESUGAR_UNTERMINATED_COMMENT,
                     "unterminated block comment",
                     start_line,
                     start_col,
@@ -307,7 +312,7 @@ pub(super) fn lex_lossless(src: &str) -> Result<Vec<RawTok>, String> {
             }
             if !closed {
                 return Err(diag(
-                    "E-DESUGAR-UNTERMINATED-STRING",
+                    ERR_E_DESUGAR_UNTERMINATED_STRING,
                     "unterminated string literal",
                     start_line,
                     start_col,
@@ -611,7 +616,7 @@ impl FileDecls {
             Some(candidates) if candidates.len() > 1 => {
                 let list: Vec<&str> = candidates.iter().map(String::as_str).collect();
                 Err(diag(
-                    "E-DESUGAR-AMBIGUOUS-VARIANT",
+                    ERR_E_DESUGAR_AMBIGUOUS_VARIANT,
                     format!(
                         "ambiguous leading-dot variant `.{variant}`; matches multiple enums: {}",
                         list.join(", ")
@@ -621,7 +626,7 @@ impl FileDecls {
                 ))
             }
             _ => Err(diag(
-                "E-DESUGAR-UNKNOWN-VARIANT",
+                ERR_E_DESUGAR_UNKNOWN_VARIANT,
                 format!(
                     "unknown leading-dot enum variant `.{variant}` (no matching `type` enum in file)"
                 ),

@@ -7,6 +7,15 @@
 use std::collections::BTreeSet;
 
 use super::*;
+
+const ERR_E_SYN_P1_FORBIDDEN_SEMICOLON: &str = "E-SYN-P1-FORBIDDEN-SEMICOLON";
+const ERR_E_VM_ARITH_OVERFLOW: &str = "E-VM-ARITH-OVERFLOW";
+const ERR_E_VM_BREAK_OUTSIDE_LOOP: &str = "E-VM-BREAK-OUTSIDE-LOOP";
+const ERR_E_VM_OUT_OF_FUEL: &str = "E-VM-OUT-OF-FUEL";
+const ERR_E_VM_P1_BREAK_OUTSIDE_LOOP: &str = "E-VM-P1-BREAK-OUTSIDE-LOOP";
+const ERR_E_VM_P1_OUT_OF_FUEL: &str = "E-VM-P1-OUT-OF-FUEL";
+const ERR_E_VM_RECURSION_LIMIT: &str = "E-VM-RECURSION-LIMIT";
+const ERR_E_VM_TYPE_TRAP: &str = "E-VM-TYPE-TRAP";
 use crate::vm_full_compiler::VmOp;
 use crate::{BinOp, Block, Expr, FnDecl, Stmt, parse};
 
@@ -56,7 +65,7 @@ fn test_var_and_bounded_for_loop_sum_4950() {
 
     let trap = run_program_on_vm(&prog, "main", Some(run.wcf_upper - 1));
     assert!(
-        matches!(trap, Err(ref msg) if msg.contains("E-VM-OUT-OF-FUEL")),
+        matches!(trap, Err(ref msg) if msg.contains(ERR_E_VM_OUT_OF_FUEL)),
         "expected OutOfFuel at wcf_upper - 1, got {trap:?}"
     );
 }
@@ -152,7 +161,7 @@ fn test_checked_overflow_and_fuel_exhaustion_traps() {
     let overflow_prog = parse(overflow_src).expect("should parse overflow program");
     let overflow_res = run_program_on_vm(&overflow_prog, "main", None);
     assert!(
-        matches!(overflow_res, Err(ref msg) if msg.contains("E-VM-ARITH-OVERFLOW")),
+        matches!(overflow_res, Err(ref msg) if msg.contains(ERR_E_VM_ARITH_OVERFLOW)),
         "expected checked overflow trap, got {overflow_res:?}"
     );
 
@@ -169,7 +178,7 @@ fn test_checked_overflow_and_fuel_exhaustion_traps() {
     let fuel_prog = parse(fuel_src).expect("should parse fuel trap program");
     let fuel_res = run_program_on_vm(&fuel_prog, "main", Some(5));
     assert!(
-        matches!(fuel_res, Err(ref msg) if msg.contains("E-VM-OUT-OF-FUEL")),
+        matches!(fuel_res, Err(ref msg) if msg.contains(ERR_E_VM_OUT_OF_FUEL)),
         "expected fuel exhaustion trap, got {fuel_res:?}"
     );
 }
@@ -297,7 +306,7 @@ fn test_nested_helper_calls_f_g_h_and_recursion_limit() {
     let cycle_prog = parse(cycle_src).expect("should parse mutual recursion program");
     let cycle_res = compile_program_to_vm(&cycle_prog, "main");
     assert!(
-        matches!(cycle_res, Err(ref msg) if msg.contains("E-VM-RECURSION-LIMIT")),
+        matches!(cycle_res, Err(ref msg) if msg.contains(ERR_E_VM_RECURSION_LIMIT)),
         "expected E-VM-RECURSION-LIMIT on mutual recursion cycle, got {cycle_res:?}"
     );
 }
@@ -468,14 +477,14 @@ fn test_p1_vm_fuel_exhaustion_prevents_infinite_loop() {
     };
 
     let err = run_p1_vm_program(&runaway).expect_err("tight fuel budget must trap");
-    assert!(err.contains("E-VM-P1-OUT-OF-FUEL"));
+    assert!(err.contains(ERR_E_VM_P1_OUT_OF_FUEL));
 
     let zero_fuel = P1VmProgram {
         ops: vec![P1VmOp::Halt],
         fuel_budget: 0,
     };
     let err_zero = run_p1_vm_program(&zero_fuel).expect_err("zero fuel must trap immediately");
-    assert!(err_zero.contains("E-VM-P1-OUT-OF-FUEL"));
+    assert!(err_zero.contains(ERR_E_VM_P1_OUT_OF_FUEL));
 }
 
 #[test]
@@ -499,7 +508,7 @@ fn test_p1_vm_zero_iteration_loop_and_surface_rejection() {
         compile_p1_source_to_vm(invalid_semicolon).expect_err("P-1 surface must reject semicolons");
     assert!(
         errs.iter()
-            .any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON"))
+            .any(|e| e.contains(ERR_E_SYN_P1_FORBIDDEN_SEMICOLON))
     );
 
     let invalid_break = "fn bad() -> Int {\n    break\n}\n";
@@ -508,7 +517,7 @@ fn test_p1_vm_zero_iteration_loop_and_surface_rejection() {
     assert!(
         break_errs
             .iter()
-            .any(|e| e.contains("E-VM-P1-BREAK-OUTSIDE-LOOP"))
+            .any(|e| e.contains(ERR_E_VM_P1_BREAK_OUTSIDE_LOOP))
     );
 }
 
@@ -706,7 +715,7 @@ fn test_vm_list_index_get_and_index_set_bounds_checked() {
     };
     let oob_err = run_program_on_vm(&oob_prog, "main", None)
         .expect_err("out-of-bounds list index must trap");
-    assert!(oob_err.contains("E-VM-TYPE-TRAP"), "got: {oob_err}");
+    assert!(oob_err.contains(ERR_E_VM_TYPE_TRAP), "got: {oob_err}");
 }
 
 #[test]
@@ -917,7 +926,7 @@ fn test_vm_for_loop_break_and_continue_with_wcf() {
     };
     let err = run_program_on_vm(&bad_break, "main", None)
         .expect_err("break outside loop must fail compilation");
-    assert!(err.contains("E-VM-BREAK-OUTSIDE-LOOP"), "got: {err}");
+    assert!(err.contains(ERR_E_VM_BREAK_OUTSIDE_LOOP), "got: {err}");
 }
 
 #[test]

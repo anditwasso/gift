@@ -21,6 +21,11 @@ use super::helpers::{
 // Pass 2.5: Generic Record Monomorphization (`type Pair<A, B> = { ... };`)
 // ============================================================================
 
+use crate::diagnostic_catalog_ssot::ERR_E_TYP_POLY_RECURSION;
+
+const ERR_E_TYP_GENERIC_ARITY: &str = "E-TYP-GENERIC-ARITY";
+const ERR_E_TYP_GENERIC_INFER: &str = "E-TYP-GENERIC-INFER";
+
 const MAX_MONO_INSTANTIATIONS_PER_REC: usize = 64;
 
 #[derive(Debug, Clone)]
@@ -148,7 +153,7 @@ impl<'a> RecordMonoContext<'a> {
                 .count();
             if count_for_rec >= MAX_MONO_INSTANTIATIONS_PER_REC {
                 return Err(diag(
-                    "E-TYP-POLY-RECURSION",
+                    ERR_E_TYP_POLY_RECURSION,
                     format!(
                         "monomorphization limit ({MAX_MONO_INSTANTIATIONS_PER_REC}) exceeded for generic record `{rec_name}`"
                     ),
@@ -466,7 +471,7 @@ fn rewrite_record_slice(
 
                     if resolved_args.len() != tmpl.type_params.len() {
                         return Err(diag(
-                            "E-TYP-GENERIC-ARITY",
+                            ERR_E_TYP_GENERIC_ARITY,
                             format!(
                                 "generic record `{}` expects {} type argument(s), found {}",
                                 tmpl.name,
@@ -594,7 +599,7 @@ fn rewrite_record_slice(
                             concrete_tys.push(ty.clone());
                         } else {
                             return Err(diag(
-                                "E-TYP-GENERIC-INFER",
+                                ERR_E_TYP_GENERIC_INFER,
                                 format!(
                                     "could not infer type parameter `{tp}` in construction of generic record `{}`",
                                     tmpl.name

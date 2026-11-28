@@ -3,6 +3,18 @@
 
 use super::*;
 
+use crate::diagnostic_catalog_ssot::ERR_E_NUM_UNIT_MISMATCH;
+
+const ERR_E_LOW_CTOR_ARITY: &str = "E-LOW-CTOR-ARITY";
+const ERR_E_LOW_DIVERGE_ARITY: &str = "E-LOW-DIVERGE-ARITY";
+const ERR_E_LOW_MISSING_CTOR_FIELD: &str = "E-LOW-MISSING-CTOR-FIELD";
+const ERR_E_LOW_UNKNOWN_CALLEE: &str = "E-LOW-UNKNOWN-CALLEE";
+const ERR_E_LOW_UNKNOWN_CTOR_FIELD: &str = "E-LOW-UNKNOWN-CTOR-FIELD";
+const ERR_E_LOW_UNSUPPORTED_METHOD: &str = "E-LOW-UNSUPPORTED-METHOD";
+const ERR_E_SEM_LOOP_CTRL_OUTSIDE_LOOP: &str = "E-SEM-LOOP-CTRL-OUTSIDE-LOOP";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_TYP_UNBOUND_VAR: &str = "E-TYP-UNBOUND-VAR";
+
 impl DirectLowerer {
     pub(super) fn lower_expr(&mut self, expr: &Expr) -> HirExpr {
         if self.enter_recursion(expr.span()).is_err() {
@@ -45,7 +57,7 @@ impl DirectLowerer {
                     // Reject unbound identifiers during lowering (preventing forms like `1d`,
                     // where a number is followed by a non-unit letter, from silently passing `check` as `Unknown`).
                     self.diagnostics.push(LowerDiagnostic {
-                        code: "E-TYP-UNBOUND-VAR",
+                        code: ERR_E_TYP_UNBOUND_VAR,
                         message: format!(
                             "unbound identifier `{name}`: neither a parameter/local binding nor a declared function (if intended as a duration literal, valid SI units are ns/us/ms/s/m, excluding days `d`)"
                         ),
@@ -60,7 +72,7 @@ impl DirectLowerer {
             Expr::Break(span) => {
                 if self.loop_depth == 0 {
                     self.diagnostics.push(LowerDiagnostic {
-                        code: "E-SEM-LOOP-CTRL-OUTSIDE-LOOP",
+                        code: ERR_E_SEM_LOOP_CTRL_OUTSIDE_LOOP,
                         message: "`break` is only allowed inside a `for` loop body".to_string(),
                         span: *span,
                     });
@@ -73,7 +85,7 @@ impl DirectLowerer {
             Expr::Continue(span) => {
                 if self.loop_depth == 0 {
                     self.diagnostics.push(LowerDiagnostic {
-                        code: "E-SEM-LOOP-CTRL-OUTSIDE-LOOP",
+                        code: ERR_E_SEM_LOOP_CTRL_OUTSIDE_LOOP,
                         message: "`continue` is only allowed inside a `for` loop body".to_string(),
                         span: *span,
                     });
@@ -110,7 +122,7 @@ impl DirectLowerer {
                                     crate::decimal_units_lowering::check_same_unit(&lu, &ru)
                                 {
                                     self.diagnostics.push(LowerDiagnostic {
-                                        code: "E-NUM-UNIT-MISMATCH",
+                                        code: ERR_E_NUM_UNIT_MISMATCH,
                                         message: msg,
                                         span: expr.span(),
                                     });
@@ -130,7 +142,7 @@ impl DirectLowerer {
                                     crate::decimal_units_lowering::check_same_unit(&lu, &ru)
                                 {
                                     self.diagnostics.push(LowerDiagnostic {
-                                        code: "E-NUM-UNIT-MISMATCH",
+                                        code: ERR_E_NUM_UNIT_MISMATCH,
                                         message: msg,
                                         span: expr.span(),
                                     });
@@ -150,7 +162,7 @@ impl DirectLowerer {
                                     crate::decimal_units_lowering::check_same_unit(&lu, &ru)
                                 {
                                     self.diagnostics.push(LowerDiagnostic {
-                                        code: "E-NUM-UNIT-MISMATCH",
+                                        code: ERR_E_NUM_UNIT_MISMATCH,
                                         message: msg,
                                         span: expr.span(),
                                     });
@@ -162,7 +174,7 @@ impl DirectLowerer {
                             }
                             BinaryOp::Or | BinaryOp::And => {
                                 self.diagnostics.push(LowerDiagnostic {
-                                    code: "E-TYP-MISMATCH",
+                                    code: ERR_E_TYP_MISMATCH,
                                     message: "logical operators cannot be applied to unit-bearing numeric values".to_string(),
                                     span: expr.span(),
                                 });
@@ -176,7 +188,7 @@ impl DirectLowerer {
                                 HirType::Decimal { unit: u, scale: s }
                             } else if !matches!(hr.ty, HirType::Unknown | HirType::Never) {
                                 self.diagnostics.push(LowerDiagnostic {
-                                    code: "E-NUM-UNIT-MISMATCH",
+                                    code: ERR_E_NUM_UNIT_MISMATCH,
                                     message: format!(
                                         "unit-bearing value `{u}` cannot be combined with unitless type `{}` via `{op:?}`",
                                         hr.ty.to_rust0()
@@ -217,7 +229,7 @@ impl DirectLowerer {
                                 HirType::Decimal { unit: u, scale: s }
                             } else if !matches!(hl.ty, HirType::Unknown | HirType::Never) {
                                 self.diagnostics.push(LowerDiagnostic {
-                                    code: "E-NUM-UNIT-MISMATCH",
+                                    code: ERR_E_NUM_UNIT_MISMATCH,
                                     message: format!(
                                         "unitless type `{}` cannot be combined with unit-bearing value `{u}` via `{op:?}`",
                                         hl.ty.to_rust0()
@@ -284,7 +296,7 @@ impl DirectLowerer {
                 };
                 if !operands_ok {
                     self.diagnostics.push(LowerDiagnostic {
-                        code: "E-TYP-MISMATCH",
+                        code: ERR_E_TYP_MISMATCH,
                         message: format!(
                             "incompatible operand types for operator `{}`: left `{}`, right `{}`",
                             match op {
@@ -342,7 +354,7 @@ impl DirectLowerer {
                     match lowered_args.len() {
                         0 => {
                             self.diagnostics.push(LowerDiagnostic {
-                                code: "E-LOW-DIVERGE-ARITY",
+                                code: ERR_E_LOW_DIVERGE_ARITY,
                                 message: format!("built-in diverging primitive `{callee}` requires at least one diagnostic code argument"),
                                 span: expr.span(),
                             });
@@ -357,7 +369,7 @@ impl DirectLowerer {
                         2 => {}
                         n => {
                             self.diagnostics.push(LowerDiagnostic {
-                                code: "E-LOW-DIVERGE-ARITY",
+                                code: ERR_E_LOW_DIVERGE_ARITY,
                                 message: format!(
                                     "built-in diverging primitive `{callee}` accepts at most 2 arguments `(code, detail)`, found {n}"
                                 ),
@@ -370,7 +382,7 @@ impl DirectLowerer {
                     Some(ty) => ty.clone(),
                     None => {
                         self.diagnostics.push(LowerDiagnostic {
-                            code: "E-LOW-UNKNOWN-CALLEE",
+                            code: ERR_E_LOW_UNKNOWN_CALLEE,
                             message: format!(
                                 "call `{callee}(..)` has no matching declaration: v2.4 only allows calling local `decide`, \
                                  `port`, or built-in diverging primitives (`reject`/`abort`/`halt`/`fail`)"
@@ -415,7 +427,7 @@ impl DirectLowerer {
                         Some(field) => {
                             if !declared.is_empty() && !declared.contains(&field) {
                                 self.diagnostics.push(LowerDiagnostic {
-                                    code: "E-LOW-UNKNOWN-CTOR-FIELD",
+                                    code: ERR_E_LOW_UNKNOWN_CTOR_FIELD,
                                     message: format!(
                                         "`{type_name}` has no field `{field}`; declared fields: {}",
                                         declared.join(", ")
@@ -429,7 +441,7 @@ impl DirectLowerer {
                             Some(k) => fields.push((Some(k.clone()), value)),
                             None => {
                                 self.diagnostics.push(LowerDiagnostic {
-                                    code: "E-LOW-CTOR-ARITY",
+                                    code: ERR_E_LOW_CTOR_ARITY,
                                     message: format!(
                                         "`{type_name}` has only {} field(s), but constructor received positional argument #{}",
                                         declared.len(),
@@ -446,7 +458,7 @@ impl DirectLowerer {
                     for k in &declared {
                         if !fields.iter().any(|(n, _)| n.as_deref() == Some(k.as_str())) {
                             self.diagnostics.push(LowerDiagnostic {
-                                code: "E-LOW-MISSING-CTOR-FIELD",
+                                code: ERR_E_LOW_MISSING_CTOR_FIELD,
                                 message: format!(
                                     "constructor for `{type_name}` is missing field `{k}`: v2.4 requires named construction to cover all fields \
                                      (no implicit defaults)"
@@ -476,7 +488,7 @@ impl DirectLowerer {
                     Some(ty) => ty,
                     None => {
                         self.diagnostics.push(LowerDiagnostic {
-                            code: "E-LOW-UNSUPPORTED-METHOD",
+                            code: ERR_E_LOW_UNSUPPORTED_METHOD,
                             message: format!(
                                 "pure method `.{method}(..)` is not registered for receiver `{}` with {} argument(s); \
                                  see `SPEC-M4` Section 2.4 for supported methods or define a top-level `decide` function",

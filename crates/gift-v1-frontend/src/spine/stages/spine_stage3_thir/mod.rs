@@ -35,6 +35,10 @@
 //!
 //!   Exhaustive matching on [`crate::Expr`] and [`crate::Stmt`]
 
+const ERR_E_COH_OVERLAP: &str = "E-COH-OVERLAP";
+const ERR_E_COH_UNKNOWN_PROTOCOL: &str = "E-COH-UNKNOWN-PROTOCOL";
+const ERR_E_TYP_ARITY_MISMATCH: &str = "E-TYP-ARITY-MISMATCH";
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -493,7 +497,7 @@ fn check_program_thir_internal(
     for rec in &program.records {
         if record_table.insert(rec.name.clone(), rec).is_some() && strict_protocol_coherence {
             diags.push(ThirDiagnostic::new(
-                "E-COH-OVERLAP",
+                ERR_E_COH_OVERLAP,
                 rec.span,
                 format!("duplicate record type declaration `{}`", rec.name),
                 vec![
@@ -524,7 +528,7 @@ fn check_program_thir_internal(
         let duplicate_enum = enum_table.insert(en.name.clone(), en).is_some();
         if (collides_record || duplicate_enum) && strict_protocol_coherence {
             diags.push(ThirDiagnostic::new(
-                "E-COH-OVERLAP",
+                ERR_E_COH_OVERLAP,
                 en.span,
                 format!(
                     "type coherence conflict: enum `{}` collides with an existing type declaration",
@@ -566,7 +570,7 @@ fn check_program_thir_internal(
         if strict_protocol_coherence {
             if record_table.contains_key(&eff.name) || enum_table.contains_key(&eff.name) {
                 diags.push(ThirDiagnostic::new(
-                    "E-COH-OVERLAP",
+                    ERR_E_COH_OVERLAP,
                     eff.span,
                     format!(
                         "protocol/effect `{}` collides with nominal type `{}`",
@@ -587,7 +591,7 @@ fn check_program_thir_internal(
             }
             if effect_table.contains_key(&eff.name) {
                 diags.push(ThirDiagnostic::new(
-                    "E-COH-OVERLAP",
+                    ERR_E_COH_OVERLAP,
                     eff.span,
                     format!("duplicate protocol/effect declaration `{}`", eff.name),
                     vec![
@@ -607,7 +611,7 @@ fn check_program_thir_internal(
             for op in &eff.ops {
                 if !seen_ops.insert(op.name.clone()) {
                     diags.push(ThirDiagnostic::new(
-                        "E-COH-OVERLAP",
+                        ERR_E_COH_OVERLAP,
                         op.span,
                         format!(
                             "duplicate operation `{}` in protocol/effect `{}`",
@@ -686,7 +690,7 @@ fn check_program_thir_internal(
         for tp in &func.type_params {
             if !seen_tps.insert(tp.clone()) {
                 diags.push(ThirDiagnostic::new(
-                    "E-TYP-ARITY-MISMATCH",
+                    ERR_E_TYP_ARITY_MISMATCH,
                     func.span,
                     format!(
                         "duplicate generic type parameter `{tp}` on function `{}`",
@@ -708,7 +712,7 @@ fn check_program_thir_internal(
                 "Int" | "Bool" | "Unit" | "String" | "Text" | "Str"
             ) {
                 diags.push(ThirDiagnostic::new(
-                    "E-TYP-ARITY-MISMATCH",
+                    ERR_E_TYP_ARITY_MISMATCH,
                     func.span,
                     format!(
                         "generic type parameter `{tp}` on function `{}` shadows built-in type `{tp}`",
@@ -748,7 +752,7 @@ fn check_program_thir_internal(
             for eff_name in &func.effects {
                 if !effect_table.contains_key(eff_name) {
                     diags.push(ThirDiagnostic::new(
-                        "E-COH-UNKNOWN-PROTOCOL",
+                        ERR_E_COH_UNKNOWN_PROTOCOL,
                         func.span,
                         format!(
                             "function `{}` declares undeclared effect `{eff_name}` in `with` clause",

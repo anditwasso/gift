@@ -31,6 +31,14 @@
 //!   single `rustc --edition 2024 -C opt-level=3 -D warnings` invocation and checking 100%
 //!   bit-exact parity against `gift-vm`.
 
+const ERR_PREFIX_ARITH: &str = "E-ARITH-";
+const ERR_E_LIT_ZERO_DIVISOR: &str = "E-LIT-ZERO-DIVISOR";
+const ERR_E_MIR_CONST_DIV_ZERO: &str = "E-MIR-CONST-DIV-ZERO";
+const ERR_E_MIR_DIV_ZERO: &str = "E-MIR-DIV-ZERO";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_VER_DIV_ZERO: &str = "E-VER-DIV-ZERO";
+const ERR_E_VM_RECURSION_LIMIT: &str = "E-VM-RECURSION-LIMIT";
+
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
 use crate::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
 use crate::vm_full_compiler::VmVal;
@@ -878,14 +886,14 @@ fn evaluate_single_totality_case(case: &GeneratedTotalityCase) -> TotalityCaseVe
                 let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
                 let matches_expected = match case.kind {
                     TotalityLoopCaseKind::InvalidStaticDivByZero => diags.iter().any(|d| {
-                        d.code == "E-MIR-DIV-ZERO"
-                            || d.code == "E-MIR-CONST-DIV-ZERO"
-                            || d.code == "E-VER-DIV-ZERO"
-                            || d.code == "E-LIT-ZERO-DIVISOR"
-                            || d.code.starts_with("E-ARITH-")
+                        d.code == ERR_E_MIR_DIV_ZERO
+                            || d.code == ERR_E_MIR_CONST_DIV_ZERO
+                            || d.code == ERR_E_VER_DIV_ZERO
+                            || d.code == ERR_E_LIT_ZERO_DIVISOR
+                            || d.code.starts_with(ERR_PREFIX_ARITH)
                     }),
                     TotalityLoopCaseKind::InvalidLoopRangeBounds => {
-                        diags.iter().any(|d| d.code == "E-TYP-MISMATCH")
+                        diags.iter().any(|d| d.code == ERR_E_TYP_MISMATCH)
                     }
                     TotalityLoopCaseKind::InvalidDirectRecursion
                     | TotalityLoopCaseKind::InvalidMutualRecursion => diags
@@ -924,7 +932,7 @@ fn evaluate_single_totality_case(case: &GeneratedTotalityCase) -> TotalityCaseVe
                         Err(diags) => {
                             let has_recursion_guard = diags.iter().any(|d| {
                                 d.code.starts_with("E-")
-                                    && (d.message.contains("E-VM-RECURSION-LIMIT")
+                                    && (d.message.contains(ERR_E_VM_RECURSION_LIMIT)
                                         || d.code.contains("RECURSION")
                                         || d.code.contains("STACK"))
                             });

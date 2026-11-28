@@ -6,6 +6,17 @@
 
 use super::*;
 use crate::vm_full_compiler::VmVal;
+const ERR_E_DESUGAR_AMBIGUOUS_VARIANT: &str = "E-DESUGAR-AMBIGUOUS-VARIANT";
+const ERR_E_DESUGAR_MALFORMED_PIPE: &str = "E-DESUGAR-MALFORMED-PIPE";
+const ERR_E_DESUGAR_SYNTAX: &str = "E-DESUGAR-SYNTAX";
+const ERR_E_GEN_ARITY_MISMATCH: &str = "E-GEN-ARITY-MISMATCH";
+const ERR_E_LIMIT_STACK_LAW: &str = "E-LIMIT-STACK-LAW";
+const ERR_E_MEM_STACK_EXCEEDED: &str = "E-MEM-STACK-EXCEEDED";
+const ERR_E_PAT_NON_EXHAUSTIVE: &str = "E-PAT-NON-EXHAUSTIVE";
+const ERR_E_SYN_UNTERMINATED_STRING: &str = "E-SYN-UNTERMINATED-STRING";
+const ERR_E_TYP_GENERIC_ARITY: &str = "E-TYP-GENERIC-ARITY";
+const ERR_E_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
+const ERR_E_VER_P1_PORTFOLIO_CONFLICT: &str = "E-VER-P1-PORTFOLIO-CONFLICT";
 
 #[test]
 fn spine_check_build_and_run_clean_program_end_to_end() {
@@ -67,7 +78,7 @@ fn spine_rejects_non_exhaustive_match_with_missing_witness() {
         }
     "#;
     let diags = spine_check_source("match.gift", bad).unwrap_err();
-    assert!(diags.iter().any(|d| d.code == "E-PAT-NON-EXHAUSTIVE"));
+    assert!(diags.iter().any(|d| d.code == ERR_E_PAT_NON_EXHAUSTIVE));
 }
 
 #[test]
@@ -101,7 +112,7 @@ fn spine_verifies_conserving_design_and_rejects_leaking_design() {
     assert!(
         diags
             .iter()
-            .any(|d| d.code == "E-VER-NONNEG-VIOLATED" && d.witness.is_some())
+            .any(|d| d.code == ERR_E_VER_NONNEG_VIOLATED && d.witness.is_some())
     );
 }
 
@@ -111,7 +122,7 @@ fn parse_desugar_diagnostic_extracts_code_span_witness_derivation_and_fix_hint()
     let err = "[E-GEN-ARITY-MISMATCH] generic function `id` expects 1 type argument(s), found 2 (line 2, col 20)";
     let diag = parse_desugar_diagnostic("gen.gift", src, err);
 
-    assert_eq!(diag.code, "E-GEN-ARITY-MISMATCH");
+    assert_eq!(diag.code, ERR_E_GEN_ARITY_MISMATCH);
     assert_eq!(diag.stage, STAGE_1_2);
     assert_eq!(diag.file, "gen.gift");
     assert_eq!(diag.line, 2);
@@ -128,7 +139,7 @@ fn parse_desugar_diagnostic_extracts_code_span_witness_derivation_and_fix_hint()
     assert!(!diag.fix_hint.is_empty());
 
     let fallback = parse_desugar_diagnostic("raw.gift", "", "malformed desugar output");
-    assert_eq!(fallback.code, "E-DESUGAR-SYNTAX");
+    assert_eq!(fallback.code, ERR_E_DESUGAR_SYNTAX);
     assert_eq!(fallback.line, 1);
     assert_eq!(fallback.col, 1);
     assert_eq!(fallback.derivation.len(), 3);
@@ -148,7 +159,7 @@ let x = .Shared;
 "#;
     let diags = spine_check_source("ambig.gift", ambiguous).unwrap_err();
     assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].code, "E-DESUGAR-AMBIGUOUS-VARIANT");
+    assert_eq!(diags[0].code, ERR_E_DESUGAR_AMBIGUOUS_VARIANT);
     assert_eq!(diags[0].stage, STAGE_1_2);
     assert!(diags[0].line >= 1 && diags[0].col >= 1);
     assert_eq!(diags[0].derivation.len(), 3);
@@ -168,7 +179,7 @@ same<Int, Bool>(10, 20)
 "#;
     let arity_diags = spine_check_source("arity.gift", bad_arity).unwrap_err();
     assert_eq!(arity_diags.len(), 1);
-    assert_eq!(arity_diags[0].code, "E-TYP-GENERIC-ARITY");
+    assert_eq!(arity_diags[0].code, ERR_E_TYP_GENERIC_ARITY);
     assert_eq!(arity_diags[0].stage, STAGE_1_2);
     assert_eq!(arity_diags[0].derivation.len(), 3);
     assert!(arity_diags[0].witness.is_some());
@@ -177,7 +188,7 @@ same<Int, Bool>(10, 20)
     let bad_pipe = "fn f(x: Int) -> Int { x |> }\n";
     let pipe_diags = spine_check_source("pipe.gift", bad_pipe).unwrap_err();
     assert_eq!(pipe_diags.len(), 1);
-    assert_eq!(pipe_diags[0].code, "E-DESUGAR-MALFORMED-PIPE");
+    assert_eq!(pipe_diags[0].code, ERR_E_DESUGAR_MALFORMED_PIPE);
     assert_eq!(pipe_diags[0].stage, STAGE_1_2);
     assert!(pipe_diags[0].witness.is_some());
 }
@@ -187,7 +198,7 @@ fn spine_preserves_stage1_unterminated_string_code_without_regression() {
     let bad_str = "fn bad_str() -> Int {\n    let s = \"unterminated;\n    1\n}";
     let diags = spine_check_source("bad_str.gift", bad_str).unwrap_err();
     assert!(
-        diags.iter().any(|d| d.code == "E-SYN-UNTERMINATED-STRING"),
+        diags.iter().any(|d| d.code == ERR_E_SYN_UNTERMINATED_STRING),
         "expected Stage 1 E-SYN-UNTERMINATED-STRING, got: {diags:?}"
     );
 }
@@ -351,7 +362,7 @@ unit BrokenVault {
             .expect_err("conflicting invariants must be rejected by 3-tier SMT portfolio");
         assert!(
             errs.iter()
-                .any(|e| e.contains("E-VER-P1-PORTFOLIO-CONFLICT")),
+                .any(|e| e.contains(ERR_E_VER_P1_PORTFOLIO_CONFLICT)),
             "expected E-VER-P1-PORTFOLIO-CONFLICT, got: {errs:?}"
         );
     }
@@ -484,14 +495,14 @@ fn compute(p: PaddedOrder) -> Int {
         let check_errs = spine_check_source_with_config("cfg.gift", SIMPLE_CALC_SRC, &invalid_zero)
             .expect_err("zero step stack budget must be rejected by Class 1 law");
         assert!(
-            check_errs.iter().any(|d| d.code == "E-LIMIT-STACK-LAW"),
+            check_errs.iter().any(|d| d.code == ERR_E_LIMIT_STACK_LAW),
             "expected E-LIMIT-STACK-LAW, got: {check_errs:?}"
         );
 
         let p1_errs = spine_p1_check_source_with_config("cfg_p1", PADDED_P1_SRC, &invalid_zero)
             .expect_err("zero step stack budget must be rejected by P-1 pipeline");
         assert!(
-            p1_errs.iter().any(|e| e.contains("E-LIMIT-STACK-LAW")),
+            p1_errs.iter().any(|e| e.contains(ERR_E_LIMIT_STACK_LAW)),
             "expected E-LIMIT-STACK-LAW in P-1 errors, got: {p1_errs:?}"
         );
 
@@ -509,7 +520,7 @@ fn compute(p: PaddedOrder) -> Int {
         let check_errs = spine_check_source_with_config("tight.gift", SIMPLE_CALC_SRC, &tight_cfg)
             .expect_err("tight 8-byte stack budget must fail Stage 4 check");
         assert!(
-            check_errs.iter().any(|d| d.code == "E-MEM-STACK-EXCEEDED"),
+            check_errs.iter().any(|d| d.code == ERR_E_MEM_STACK_EXCEEDED),
             "expected E-MEM-STACK-EXCEEDED, got: {check_errs:?}"
         );
 
@@ -517,14 +528,14 @@ fn compute(p: PaddedOrder) -> Int {
             spine_build_source_with_config("demo_tight", "tight.gift", SIMPLE_CALC_SRC, &tight_cfg)
                 .expect_err("tight 8-byte stack budget must fail Stage 4 build");
         assert!(
-            build_errs.iter().any(|d| d.code == "E-MEM-STACK-EXCEEDED"),
+            build_errs.iter().any(|d| d.code == ERR_E_MEM_STACK_EXCEEDED),
             "expected E-MEM-STACK-EXCEEDED on build, got: {build_errs:?}"
         );
 
         let p1_errs = spine_p1_check_source_with_config("tight_p1", PADDED_P1_SRC, &tight_cfg)
             .expect_err("tight 8-byte stack budget must fail P-1 Stage 4 check");
         assert!(
-            p1_errs.iter().any(|e| e.contains("E-MEM-STACK-EXCEEDED")),
+            p1_errs.iter().any(|e| e.contains(ERR_E_MEM_STACK_EXCEEDED)),
             "expected E-MEM-STACK-EXCEEDED in P-1 pipeline, got: {p1_errs:?}"
         );
     }

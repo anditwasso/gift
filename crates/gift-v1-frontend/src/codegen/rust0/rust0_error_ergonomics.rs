@@ -974,24 +974,25 @@ pub fn emit_internal_error_union(spec: &InternalErrorUnionSpec) -> Result<String
 mod tests {
     use super::*;
 
-    const FIXTURE_ERR_LEDGER_001: &str = "E-LEDGER-001";
-    const FIXTURE_ERR_LEDGER_002: &str = "E-LEDGER-002";
-    const FIXTURE_ERR_LEDGER_003: &str = "E-LEDGER-003";
-    const FIXTURE_ERR_IO_001: &str = "E-IO-001";
-    const FIXTURE_ERR_IO_002: &str = "E-IO-002";
-    const FIXTURE_ERR_BOUNDS_001: &str = "E-BOUNDS-001";
-    const FIXTURE_ERR_BOUND_256: &str = "E-BOUND-256";
-    const FIXTURE_ERR_PARSE_001: &str = "E-PARSE-001";
-    const FIXTURE_ERR_KW_1: &str = "E-KW-1";
-    const FIXTURE_ERR_KW_2: &str = "E-KW-2";
-    const FIXTURE_ERR_KW_3: &str = "E-KW-3";
-    const FIXTURE_ERR_AUTH_1: &str = "E-AUTH-1";
-    const FIXTURE_ERR_CLK_1: &str = "E-CLK-1";
-    const FIXTURE_ERR_XFER_STORAGE: &str = "E-XFER-STORAGE";
-    const FIXTURE_ERR_XFER_LEDGER: &str = "E-XFER-LEDGER";
-    const FIXTURE_ERR_GW_PAYLOAD: &str = "E-GW-PAYLOAD";
-    const FIXTURE_ERR_1: &str = "E-1";
-    const FIXTURE_ERR_2: &str = "E-2";
+    const ERR_FIXTURE_LEDGER_001: &str = "E-LEDGER-001";
+    const ERR_FIXTURE_LEDGER_002: &str = "E-LEDGER-002";
+    const ERR_FIXTURE_LEDGER_003: &str = "E-LEDGER-003";
+    const ERR_FIXTURE_IO_001: &str = "E-IO-001";
+    const ERR_FIXTURE_IO_002: &str = "E-IO-002";
+    const ERR_FIXTURE_BOUNDS_001: &str = "E-BOUNDS-001";
+    const ERR_FIXTURE_BOUND_256: &str = "E-BOUND-256";
+    const ERR_FIXTURE_PARSE_001: &str = "E-PARSE-001";
+    const ERR_FIXTURE_KW_1: &str = "E-KW-1";
+    const ERR_FIXTURE_KW_2: &str = "E-KW-2";
+    const ERR_FIXTURE_KW_3: &str = "E-KW-3";
+    const ERR_FIXTURE_AUTH_1: &str = "E-AUTH-1";
+    const ERR_FIXTURE_CLK_1: &str = "E-CLK-1";
+    const ERR_FIXTURE_XFER_STORAGE: &str = "E-XFER-STORAGE";
+    const ERR_FIXTURE_XFER_LEDGER: &str = "E-XFER-LEDGER";
+    const ERR_FIXTURE_GW_PAYLOAD: &str = "E-GW-PAYLOAD";
+    const ERR_FIXTURE_1: &str = "E-1";
+    const ERR_FIXTURE_2: &str = "E-2";
+    const ERR_FIXTURE_BOUND_PREFIX: &str = "E-BOUND-";
 
     #[test]
     fn test_fieldless_copy_repr_u8_enum() {
@@ -1002,11 +1003,11 @@ mod tests {
             variants: vec![
                 ErrorVariantSpec::unit(
                     "InsufficientFunds",
-                    FIXTURE_ERR_LEDGER_001,
+                    ERR_FIXTURE_LEDGER_001,
                     "account balance is insufficient",
                 ),
-                ErrorVariantSpec::unit("AccountFrozen", FIXTURE_ERR_LEDGER_002, "account is frozen"),
-                ErrorVariantSpec::unit("DuplicateTx", FIXTURE_ERR_LEDGER_003, "duplicate transaction"),
+                ErrorVariantSpec::unit("AccountFrozen", ERR_FIXTURE_LEDGER_002, "account is frozen"),
+                ErrorVariantSpec::unit("DuplicateTx", ERR_FIXTURE_LEDGER_003, "duplicate transaction"),
             ],
         };
 
@@ -1021,7 +1022,7 @@ mod tests {
         ));
         assert!(emitted.contains("impl core::error::Error for LedgerError {}"));
         assert!(emitted.contains("pub const fn code(&self) -> &'static str {"));
-        assert!(emitted.contains("Self::AccountFrozen => \"E-LEDGER-002\","));
+        assert!(emitted.contains(&format!("Self::AccountFrozen => \"{ERR_FIXTURE_LEDGER_002}\",")));
         assert!(emitted.contains("#[cold]\n    #[inline(never)]\n    #[must_use]\n    pub const fn insufficient_funds() -> Self {"));
         assert!(!emitted.contains("std::"));
         assert!(!emitted.contains("String"));
@@ -1034,10 +1035,10 @@ mod tests {
             non_exhaustive: true,
             no_std_compatible: false,
             variants: vec![
-                ErrorVariantSpec::unit("Disconnected", FIXTURE_ERR_IO_001, "peer disconnected"),
+                ErrorVariantSpec::unit("Disconnected", ERR_FIXTURE_IO_001, "peer disconnected"),
                 ErrorVariantSpec::with_fields(
                     "InvalidPayload",
-                    FIXTURE_ERR_IO_002,
+                    ERR_FIXTURE_IO_002,
                     "invalid payload received",
                     vec![
                         ("offset".to_string(), "usize".to_string()),
@@ -1056,7 +1057,7 @@ mod tests {
         assert!(emitted.contains(
             "core::write!(f, \"invalid payload received (offset={}, detail={})\", offset, detail)"
         ));
-        assert!(emitted.contains("Self::InvalidPayload { .. } => \"E-IO-002\","));
+        assert!(emitted.contains(&format!("Self::InvalidPayload {{ .. }} => \"{ERR_FIXTURE_IO_002}\",")));
         assert!(
             emitted
                 .contains("pub const fn invalid_payload(offset: usize, detail: String) -> Self {")
@@ -1071,7 +1072,7 @@ mod tests {
             no_std_compatible: true,
             variants: vec![ErrorVariantSpec::with_fields(
                 "OutOfRange",
-                FIXTURE_ERR_BOUNDS_001,
+                ERR_FIXTURE_BOUNDS_001,
                 "value {actual} exceeds max {limit} (tag={tag})",
                 vec![
                     ("actual".to_string(), "u64".to_string()),
@@ -1101,7 +1102,7 @@ mod tests {
         for i in 0..256 {
             variants_256.push(ErrorVariantSpec::unit(
                 format!("Err{i}"),
-                format!("E-BOUND-{i:03}"),
+                format!("{ERR_FIXTURE_BOUND_PREFIX}{i:03}"),
                 format!("error number {i}"),
             ));
         }
@@ -1118,7 +1119,7 @@ mod tests {
         let mut variants_257 = variants_256;
         variants_257.push(ErrorVariantSpec::unit(
             "Err256",
-            FIXTURE_ERR_BOUND_256,
+            ERR_FIXTURE_BOUND_256,
             "error number 256",
         ));
         let spec_257 = ErrorEnumSpec {
@@ -1140,7 +1141,7 @@ mod tests {
             no_std_compatible: true,
             variants: vec![ErrorVariantSpec::with_fields(
                 "BadToken",
-                FIXTURE_ERR_PARSE_001,
+                ERR_FIXTURE_PARSE_001,
                 "unexpected \"token\" at {line}:{col} (line {line}) with {literal}",
                 vec![
                     ("line".to_string(), "u32".to_string()),
@@ -1173,9 +1174,9 @@ mod tests {
             non_exhaustive: false,
             no_std_compatible: true,
             variants: vec![
-                ErrorVariantSpec::unit("Match", FIXTURE_ERR_KW_1, "match failure"),
-                ErrorVariantSpec::unit("Code", FIXTURE_ERR_KW_2, "code failure"),
-                ErrorVariantSpec::unit("IOError", FIXTURE_ERR_KW_3, "io failure"),
+                ErrorVariantSpec::unit("Match", ERR_FIXTURE_KW_1, "match failure"),
+                ErrorVariantSpec::unit("Code", ERR_FIXTURE_KW_2, "code failure"),
+                ErrorVariantSpec::unit("IOError", ERR_FIXTURE_KW_3, "io failure"),
             ],
         };
         let emitted = emit_zero_alloc_error_enum(&spec);
@@ -1208,10 +1209,10 @@ mod tests {
             non_exhaustive: true,
             no_std_compatible: true,
             variants: vec![
-                ErrorVariantSpec::unit("Expired", FIXTURE_ERR_AUTH_1, "token expired"),
+                ErrorVariantSpec::unit("Expired", ERR_FIXTURE_AUTH_1, "token expired"),
                 ErrorVariantSpec::with_fields(
                     "InvalidScope",
-                    FIXTURE_ERR_AUTH_1,
+                    ERR_FIXTURE_AUTH_1,
                     "scope rejected",
                     vec![("scope".to_string(), "String".to_string())],
                 ),
@@ -1223,7 +1224,7 @@ mod tests {
             no_std_compatible: true,
             variants: vec![ErrorVariantSpec::with_fields(
                 "Skewed",
-                FIXTURE_ERR_CLK_1,
+                ERR_FIXTURE_CLK_1,
                 "clock skewed by {delta_ms}ms",
                 vec![("delta_ms".to_string(), "i64".to_string())],
             )],
@@ -1236,7 +1237,7 @@ mod tests {
         assert!(audit_a.uses_core_error);
         assert_eq!(audit_a.cold_constructor_count, 2);
         assert_eq!(audit_a.non_copy_fields, vec!["InvalidScope::scope: String"]);
-        assert_eq!(audit_a.duplicate_codes, vec![FIXTURE_ERR_AUTH_1]);
+        assert_eq!(audit_a.duplicate_codes, vec![ERR_FIXTURE_AUTH_1]);
         assert!(audit_a.duplicate_variants.is_empty());
 
         let audit_b = audit_error_enum_spec(&spec_b);
@@ -1288,7 +1289,7 @@ mod tests {
                     variant_name: "Storage".to_string(),
                     callee_key: "storage".to_string(),
                     error_type: "StorageError".to_string(),
-                    code: FIXTURE_ERR_XFER_STORAGE.to_string(),
+                    code: ERR_FIXTURE_XFER_STORAGE.to_string(),
                     message: "storage failure".to_string(),
                     is_copy: true,
                     is_no_std_clean: true,
@@ -1297,7 +1298,7 @@ mod tests {
                     variant_name: "Ledger".to_string(),
                     callee_key: "LedgerPost".to_string(),
                     error_type: "LedgerError".to_string(),
-                    code: FIXTURE_ERR_XFER_LEDGER.to_string(),
+                    code: ERR_FIXTURE_XFER_LEDGER.to_string(),
                     message: String::new(),
                     is_copy: true,
                     is_no_std_clean: true,
@@ -1319,7 +1320,7 @@ mod tests {
         );
         assert!(emitted.contains("Self::Ledger(err) => core::fmt::Display::fmt(err, f),"));
         assert!(emitted.contains("impl core::error::Error for TransferInternalError {}"));
-        assert!(emitted.contains("Self::Storage(_) => \"E-XFER-STORAGE\","));
+        assert!(emitted.contains(&format!("Self::Storage(_) => \"{ERR_FIXTURE_XFER_STORAGE}\",")));
         assert!(emitted.contains(
             "#[cold]
     #[inline(never)]
@@ -1345,7 +1346,7 @@ mod tests {
                 variant_name: "Payload".to_string(),
                 callee_key: "payload".to_string(),
                 error_type: "String".to_string(),
-                code: FIXTURE_ERR_GW_PAYLOAD.to_string(),
+                code: ERR_FIXTURE_GW_PAYLOAD.to_string(),
                 message: "payload error".to_string(),
                 is_copy: false,
                 is_no_std_clean: false,
@@ -1374,7 +1375,7 @@ mod tests {
                     variant_name: "Auth".to_string(),
                     callee_key: "auth_a".to_string(),
                     error_type: "u8".to_string(),
-                    code: FIXTURE_ERR_1.to_string(),
+                    code: ERR_FIXTURE_1.to_string(),
                     message: "a".to_string(),
                     is_copy: true,
                     is_no_std_clean: true,
@@ -1383,7 +1384,7 @@ mod tests {
                     variant_name: "Auth".to_string(),
                     callee_key: "auth_b".to_string(),
                     error_type: "u8".to_string(),
-                    code: FIXTURE_ERR_2.to_string(),
+                    code: ERR_FIXTURE_2.to_string(),
                     message: "b".to_string(),
                     is_copy: true,
                     is_no_std_clean: true,

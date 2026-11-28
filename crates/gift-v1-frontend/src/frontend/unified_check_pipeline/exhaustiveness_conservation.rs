@@ -8,6 +8,10 @@ use crate::{BinOp, Block, DesignDecl, DesignSpecItem, Expr, FnDecl, Program, Stm
 
 use super::collector::FindingCollector;
 
+use crate::diagnostic_catalog_ssot::{ERR_E_CHK_NON_EXHAUSTIVE_MATCH, ERR_E_TYP_NON_EXHAUSTIVE_MATCH};
+const ERR_TYP_UNREACHABLE_ARM: &str = "E-TYP-UNREACHABLE-ARM";
+const ERR_VER_CONSERVATION_FAIL: &str = "E-VER-CONSERVATION-FAIL";
+
 // ============================================================================
 // Pass 6: Exhaustiveness & Conservation Spec Check
 // ============================================================================
@@ -29,7 +33,7 @@ pub(super) fn check_exhaustiveness_and_conservation(
     for spec in &prog.specs {
         if spec.params.len() < 3 {
             collector.push(
-                "E-VER-CONSERVATION-FAIL",
+                ERR_VER_CONSERVATION_FAIL,
                 spec.span.line.max(1),
                 spec.span.col.max(1),
                 format!(
@@ -98,7 +102,7 @@ fn check_expr_matches(
                 }
                 if !seen_variants.insert(arm.variant.clone()) {
                     collector.push(
-                        "E-TYP-UNREACHABLE-ARM",
+                        ERR_TYP_UNREACHABLE_ARM,
                         arm.span.line.max(1),
                         arm.span.col.max(1),
                         format!(
@@ -126,8 +130,8 @@ fn check_expr_matches(
                         "non-exhaustive match on `{enum_name}`: missing variant(s) {}",
                         missing.join(", ")
                     );
-                    collector.push("E-TYP-NON-EXHAUSTIVE-MATCH", line, col, msg.clone());
-                    collector.push("E-CHK-NON-EXHAUSTIVE-MATCH", line, col, msg);
+                    collector.push(ERR_E_TYP_NON_EXHAUSTIVE_MATCH, line, col, msg.clone());
+                    collector.push(ERR_E_CHK_NON_EXHAUSTIVE_MATCH, line, col, msg);
                 }
             }
         }
@@ -203,7 +207,7 @@ fn check_design_conservation(design: &DesignDecl, collector: &mut FindingCollect
             DesignSpecItem::ConservesSingle(field) => {
                 if !state_names.contains(field.as_str()) {
                     collector.push(
-                        "E-VER-CONSERVATION-FAIL",
+                        ERR_VER_CONSERVATION_FAIL,
                         design.span.line.max(1),
                         design.span.col.max(1),
                         format!(
@@ -220,7 +224,7 @@ fn check_design_conservation(design: &DesignDecl, collector: &mut FindingCollect
                                 != DeltaDirection::Identity
                         {
                             collector.push(
-                                "E-VER-CONSERVATION-FAIL",
+                                ERR_VER_CONSERVATION_FAIL,
                                 tr.span.line.max(1),
                                 tr.span.col.max(1),
                                 format!(
@@ -235,7 +239,7 @@ fn check_design_conservation(design: &DesignDecl, collector: &mut FindingCollect
             DesignSpecItem::ConservesPair(a, b) => {
                 if !state_names.contains(a.as_str()) || !state_names.contains(b.as_str()) {
                     collector.push(
-                        "E-VER-CONSERVATION-FAIL",
+                        ERR_VER_CONSERVATION_FAIL,
                         design.span.line.max(1),
                         design.span.col.max(1),
                         format!(
@@ -253,7 +257,7 @@ fn check_design_conservation(design: &DesignDecl, collector: &mut FindingCollect
                             if classify_state_update_direction(a, rhs_a) != DeltaDirection::Identity
                             {
                                 collector.push(
-                                    "E-VER-CONSERVATION-FAIL",
+                                    ERR_VER_CONSERVATION_FAIL,
                                     tr.span.line.max(1),
                                     tr.span.col.max(1),
                                     format!(
@@ -267,7 +271,7 @@ fn check_design_conservation(design: &DesignDecl, collector: &mut FindingCollect
                             if classify_state_update_direction(b, rhs_b) != DeltaDirection::Identity
                             {
                                 collector.push(
-                                    "E-VER-CONSERVATION-FAIL",
+                                    ERR_VER_CONSERVATION_FAIL,
                                     tr.span.line.max(1),
                                     tr.span.col.max(1),
                                     format!(
@@ -286,7 +290,7 @@ fn check_design_conservation(design: &DesignDecl, collector: &mut FindingCollect
                                     && dir_b == DeltaDirection::Decrease)
                             {
                                 collector.push(
-                                    "E-VER-CONSERVATION-FAIL",
+                                    ERR_VER_CONSERVATION_FAIL,
                                     tr.span.line.max(1),
                                     tr.span.col.max(1),
                                     format!(

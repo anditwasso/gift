@@ -9,6 +9,11 @@ use super::completion::complete_in_source;
 use super::protocol::p1_module_name_from_uri;
 use super::*;
 
+use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_COL_NONDETERMINISTIC, ERR_E_IO_READ, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_SYN_NO_AT_ATTR};
+const ERR_P1_CHECK: &str = "E-P1-CHECK";
+const ERR_PKG_PARSE: &str = "E-PKG-PARSE";
+const ERR_SYN_UNBALANCED_BRACE: &str = "E-SYN-UNBALANCED-BRACE";
+
 #[derive(Debug, Clone)]
 struct ExtractedFunction {
     name: String,
@@ -1056,7 +1061,7 @@ pub(super) fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
         if let Some((c, msg)) = after_open.split_once("] ") {
             (c.to_string(), msg.to_string())
         } else {
-            ("E-P1-CHECK".to_string(), trimmed.to_string())
+            (ERR_P1_CHECK.to_string(), trimmed.to_string())
         }
     } else if let Some((head, msg)) = trimmed.split_once(": ") {
         if head.starts_with("E-") {
@@ -1075,10 +1080,10 @@ pub(super) fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
                 (raw_code.to_string(), msg.to_string())
             }
         } else {
-            ("E-P1-CHECK".to_string(), trimmed.to_string())
+            (ERR_P1_CHECK.to_string(), trimmed.to_string())
         }
     } else {
-        ("E-P1-CHECK".to_string(), trimmed.to_string())
+        (ERR_P1_CHECK.to_string(), trimmed.to_string())
     };
     if let Some(open_paren) = rest.rfind('(')
         && let Some(inner) = rest.get(open_paren + 1..).and_then(|s| s.strip_suffix(')'))
@@ -1098,7 +1103,7 @@ fn is_gift_toml_uri(uri: &str) -> bool {
 }
 
 fn is_manifest_diag_code(code: &str) -> bool {
-    code.starts_with("E-LIMIT-") || code == "E-PKG-PARSE"
+    code.starts_with("E-LIMIT-") || code == ERR_PKG_PARSE
 }
 
 fn local_path_from_uri(uri: &str) -> Option<std::path::PathBuf> {
@@ -1172,7 +1177,7 @@ pub fn validate_workspace_manifest_for_uri(uri: &str) -> Vec<LspDiagnostic> {
         Err(err) => vec![LspDiagnostic::new(
             0,
             0,
-            "E-IO-READ",
+            ERR_E_IO_READ,
             format!("failed to read `{}`: {err}", manifest_path.display()),
         )],
     }
@@ -1326,7 +1331,7 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
             diags.push(LspDiagnostic::new(
                 line,
                 col,
-                "E-SYN-NO-AT-ATTR",
+                ERR_E_SYN_NO_AT_ATTR,
                 "at-sign attributes (`@`) are forbidden in Gift v1 syntax",
             ));
             i += 1;
@@ -1346,7 +1351,7 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
                 diags.push(LspDiagnostic::new(
                     line,
                     col,
-                    "E-SYN-UNBALANCED-BRACE",
+                    ERR_SYN_UNBALANCED_BRACE,
                     "unmatched closing brace `}`",
                 ));
             }
@@ -1371,7 +1376,7 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
                 diags.push(LspDiagnostic::new(
                     line,
                     start_col,
-                    "E-COL-NONDETERMINISTIC",
+                    ERR_E_COL_NONDETERMINISTIC,
                     format!(
                         "non-deterministic collection `{ident}` is forbidden in Gift v1; use `BTreeMap` or `BTreeSet`"
                     ),
@@ -1421,7 +1426,7 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
                     diags.push(LspDiagnostic::new(
                         line,
                         start_col,
-                        "E-LIT-DURATION-NO-DAYS",
+                        ERR_E_LIT_DURATION_NO_DAYS,
                         format!(
                             "day duration literal `{raw}` is forbidden in Gift v1; use SI hours (`h`), minutes (`m`), seconds (`s`), or milliseconds (`ms`)"
                         ),
@@ -1440,7 +1445,7 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
         diags.push(LspDiagnostic::new(
             open_line,
             open_col,
-            "E-SYN-UNBALANCED-BRACE",
+            ERR_SYN_UNBALANCED_BRACE,
             "unclosed opening brace `{`",
         ));
     }

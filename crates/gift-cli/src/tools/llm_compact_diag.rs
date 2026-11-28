@@ -46,10 +46,12 @@ pub fn render_llm_compact_batch(diags: &[CompactDiagnostic]) -> String {
 mod tests {
     use super::*;
 
+    const ERR_VER_WALL2_REJECTED: &str = "E-VER-WALL2-REJECTED";
+
     #[test]
     fn renders_single_line_under_token_budget() {
         let d = CompactDiagnostic {
-            code: "E-VER-WALL2-REJECTED".to_string(),
+            code: ERR_VER_WALL2_REJECTED.to_string(),
             file: "escrow.gift".to_string(),
             line: 14,
             col: 5,

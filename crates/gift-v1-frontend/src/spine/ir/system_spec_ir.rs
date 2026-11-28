@@ -54,6 +54,24 @@ use crate::zone_c_ffi_gate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+const ERR_IR_EMPTY_SOURCE: &str = "E-IR-EMPTY-SOURCE";
+const ERR_IR_TOML_ALLOWLIST: &str = "E-IR-TOML-ALLOWLIST";
+const ERR_IR_TOML_SYNTAX: &str = "E-IR-TOML-SYNTAX";
+#[cfg(test)]
+use crate::diagnostic_catalog_ssot::{ERR_E_OBS_UNBOUNDED_CARDINALITY, ERR_E_REC_RETRY_NON_IDEMPOTENT};
+#[cfg(test)]
+const ERR_IFC_EXPLICIT_LEAK: &str = "E-IFC-EXPLICIT-LEAK";
+#[cfg(test)]
+const ERR_OBS_CARDINALITY_PRODUCT: &str = "E-OBS-CARDINALITY-PRODUCT";
+#[cfg(test)]
+const ERR_SEC_DEP_EFFECT_EXCEEDED: &str = "E-SEC-DEP-EFFECT-EXCEEDED";
+#[cfg(test)]
+const ERR_TCB_PANIC_UNCONTAINED: &str = "E-TCB-PANIC-UNCONTAINED";
+#[cfg(test)]
+const ERR_TYP_UNTRUSTED_BYPASS: &str = "E-TYP-UNTRUSTED-BYPASS";
+#[cfg(test)]
+const ERR_ZON_FFI_IN_ZONE_A: &str = "E-ZON-FFI-IN-ZONE-A";
+
 /// Canonical diagnostic code for persistence schema evolution failures.
 pub const ERR_SCHEMA_EVOLUTION: &str = "E-SCH-EVOLUTION-VIOLATION";
 /// Canonical diagnostic code for deployment quota / zero-ops manifest failures.
@@ -680,9 +698,9 @@ pub fn compile_system_spec_ir(
 ) -> Result<SystemSpecIr, Vec<String>> {
     let mut errors = Vec::new();
     if p1_source.trim().is_empty() {
-        errors.push(
-            "E-IR-EMPTY-SOURCE: cannot compile empty P-1 source into SystemSpecIr".to_owned(),
-        );
+        errors.push(format!(
+            "{ERR_IR_EMPTY_SOURCE}: cannot compile empty P-1 source into SystemSpecIr"
+        ));
         return Err(errors);
     }
 
@@ -782,7 +800,7 @@ pub fn compile_system_spec_ir(
                 supply_chain.allowlists = parsed_allowlists;
             }
             Err(err) => {
-                errors.push(format!("E-IR-TOML-ALLOWLIST: {err}"));
+                errors.push(format!("{ERR_IR_TOML_ALLOWLIST}: {err}"));
             }
         }
 
@@ -804,7 +822,7 @@ pub fn compile_system_spec_ir(
             }
             let Some((k_raw, v_raw)) = line.split_once('=') else {
                 errors.push(format!(
-                    "E-IR-TOML-SYNTAX: line {} expected `key = value`",
+                    "{ERR_IR_TOML_SYNTAX}: line {} expected `key = value`",
                     line_no + 1
                 ));
                 continue;
@@ -1695,8 +1713,8 @@ fn process_command() -> Int {
             report
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-IFC-EXPLICIT-LEAK" && d.subsystem == "ifc_checker"),
-            "expected E-IFC-EXPLICIT-LEAK from ifc_checker, got: {:?}",
+                .any(|d| d.code == ERR_IFC_EXPLICIT_LEAK && d.subsystem == "ifc_checker"),
+            "expected {ERR_IFC_EXPLICIT_LEAK} from ifc_checker, got: {:?}",
             report.diagnostics
         );
     }
@@ -1717,16 +1735,16 @@ fn process_command() -> Int {
         assert!(!report.passed);
         assert!(
             report.diagnostics.iter().any(|d| {
-                d.code == "E-REC-RETRY-NON-IDEMPOTENT" && d.subsystem == "p1_resilience_runtime"
+                d.code == ERR_E_REC_RETRY_NON_IDEMPOTENT && d.subsystem == "p1_resilience_runtime"
             }),
-            "expected p1_resilience_runtime E-REC-RETRY-NON-IDEMPOTENT, got: {:?}",
+            "expected p1_resilience_runtime {ERR_E_REC_RETRY_NON_IDEMPOTENT}, got: {:?}",
             report.diagnostics
         );
         assert!(
             report.diagnostics.iter().any(|d| {
-                d.code == "E-REC-RETRY-NON-IDEMPOTENT" && d.subsystem == "recovery_algebra"
+                d.code == ERR_E_REC_RETRY_NON_IDEMPOTENT && d.subsystem == "recovery_algebra"
             }),
-            "expected recovery_algebra E-REC-RETRY-NON-IDEMPOTENT, got: {:?}",
+            "expected recovery_algebra {ERR_E_REC_RETRY_NON_IDEMPOTENT}, got: {:?}",
             report.diagnostics
         );
     }
@@ -1765,17 +1783,17 @@ fn process_command() -> Int {
         assert!(!report.passed);
         assert!(
             report.diagnostics.iter().any(|d| {
-                d.code == "E-OBS-UNBOUNDED-CARDINALITY"
+                d.code == ERR_E_OBS_UNBOUNDED_CARDINALITY
                     && d.subsystem == "p1_debug_pgo_observability"
             }),
-            "expected E-OBS-UNBOUNDED-CARDINALITY, got: {:?}",
+            "expected {ERR_E_OBS_UNBOUNDED_CARDINALITY}, got: {:?}",
             report.diagnostics
         );
         assert!(
             report.diagnostics.iter().any(|d| {
-                d.code == "E-OBS-CARDINALITY-PRODUCT" && d.subsystem == "p1_debug_pgo_observability"
+                d.code == ERR_OBS_CARDINALITY_PRODUCT && d.subsystem == "p1_debug_pgo_observability"
             }),
-            "expected E-OBS-CARDINALITY-PRODUCT, got: {:?}",
+            "expected {ERR_OBS_CARDINALITY_PRODUCT}, got: {:?}",
             report.diagnostics
         );
     }
@@ -1801,7 +1819,7 @@ max_cpu_millicores = 500
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_DEPLOY_QUOTA && d.subsystem == "p1_zero_ops_deploy_gen"),
-            "expected E-OPS-DEPLOY-QUOTA, got: {:?}",
+            "expected {ERR_DEPLOY_QUOTA}, got: {:?}",
             report.diagnostics
         );
     }
@@ -1831,19 +1849,19 @@ max_cpu_millicores = 500
             bad_report
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-ZON-FFI-IN-ZONE-A")
+                .any(|d| d.code == ERR_ZON_FFI_IN_ZONE_A)
         );
         assert!(
             bad_report
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-TYP-UNTRUSTED-BYPASS")
+                .any(|d| d.code == ERR_TYP_UNTRUSTED_BYPASS)
         );
         assert!(
             bad_report
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-TCB-PANIC-UNCONTAINED")
+                .any(|d| d.code == ERR_TCB_PANIC_UNCONTAINED)
         );
 
         let mut good_ir = compile_system_spec_ir("drone_fc.gift", DRONE_CONTROLLER_P1, None)
@@ -1945,9 +1963,9 @@ max_cpu_millicores = 500
             report
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SEC-DEP-EFFECT-EXCEEDED"
+                .any(|d| d.code == ERR_SEC_DEP_EFFECT_EXCEEDED
                     && d.subsystem == "p1_supply_chain_pqc"),
-            "expected E-SEC-DEP-EFFECT-EXCEEDED, got: {:?}",
+            "expected {ERR_SEC_DEP_EFFECT_EXCEEDED}, got: {:?}",
             report.diagnostics
         );
     }

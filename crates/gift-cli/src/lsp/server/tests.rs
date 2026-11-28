@@ -8,6 +8,9 @@ use super::navigation::{cursor_byte_offset, find_active_call_at_position};
 use super::protocol::p1_escape_json;
 use super::*;
 
+use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_COL_NONDETERMINISTIC, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_SYN_NO_AT_ATTR};
+const ERR_SYN_UNBALANCED_BRACE: &str = "E-SYN-UNBALANCED-BRACE";
+
 fn frame(json: &str) -> String {
     format!("Content-Length: {}\r\n\r\n{}", json.len(), json)
 }
@@ -100,19 +103,19 @@ fn diagnostics_detect_forbidden_at_hashmap_day_duration_and_unbalanced_braces() 
     let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
 
     assert!(
-        codes.contains(&"E-SYN-NO-AT-ATTR"),
+        codes.contains(&ERR_E_SYN_NO_AT_ATTR),
         "missing @ diag: {codes:?}"
     );
     assert!(
-        codes.contains(&"E-COL-NONDETERMINISTIC"),
+        codes.contains(&ERR_E_COL_NONDETERMINISTIC),
         "missing HashMap diag: {codes:?}"
     );
     assert!(
-        codes.contains(&"E-LIT-DURATION-NO-DAYS"),
+        codes.contains(&ERR_E_LIT_DURATION_NO_DAYS),
         "missing 1d diag: {codes:?}"
     );
     assert!(
-        codes.contains(&"E-SYN-UNBALANCED-BRACE"),
+        codes.contains(&ERR_SYN_UNBALANCED_BRACE),
         "missing brace diag: {codes:?}"
     );
 }
@@ -125,7 +128,7 @@ fn did_change_updates_document_and_republishes_diagnostics() {
     let open_msg = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///ledger.gift","text":"@bad\nfn main() -> Int { 1 }"}}}"#;
     let out_open = server.handle_message(open_msg);
     assert_eq!(out_open.len(), 1);
-    assert!(out_open[0].contains("E-SYN-NO-AT-ATTR"));
+    assert!(out_open[0].contains(ERR_E_SYN_NO_AT_ATTR));
 
     let change_msg = r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///ledger.gift","version":2},"contentChanges":[{"text":"fn main() -> Int { 1 +? 2 }"}]}}"#;
     let out_change = server.handle_message(change_msg);
@@ -181,8 +184,8 @@ fn decimal_literal_with_d_suffix_is_not_flagged_as_day_duration() {
     let src = "fn price() -> Int {\n    let p = 10.50d;\n    1\n}\n";
     let diags = check_gift_document(src);
     assert!(
-        !diags.iter().any(|d| d.code == "E-LIT-DURATION-NO-DAYS"),
-        "decimal literal `10.50d` must not trigger E-LIT-DURATION-NO-DAYS: {diags:?}"
+        !diags.iter().any(|d| d.code == ERR_E_LIT_DURATION_NO_DAYS),
+        "decimal literal `10.50d` must not trigger {ERR_E_LIT_DURATION_NO_DAYS}: {diags:?}"
     );
 }
 
@@ -263,7 +266,7 @@ decide main() -> Int {
     );
     let bad_resp = server.handle_message(&bad_msg);
     assert!(
-        bad_resp[0].contains("E-SYN-NO-AT-ATTR"),
+        bad_resp[0].contains(ERR_E_SYN_NO_AT_ATTR),
         "expected P-1 @ diag: {}",
         bad_resp[0]
     );
@@ -550,7 +553,7 @@ fn lsp_server_did_change_and_stdio_loop_trigger_incremental_early_cutoff() {
     );
     assert!(frames[0].contains(r#""diagnostics":[]"#));
     assert!(
-        frames[1].contains("E-COL-NONDETERMINISTIC"),
+        frames[1].contains(ERR_E_COL_NONDETERMINISTIC),
         "expected incremental fn-body diagnostic: {}",
         frames[1]
     );
@@ -1209,7 +1212,7 @@ fn utf16_conversion_and_non_ascii_word_def_ref_diag_ranges_are_exact() {
     // Diagnostic range & severity: real token span for `HashMap` + ERROR vs WARNING
     let diag_src = "fn f() -> Int { let m: HashMap<Int, Int> = 0; }";
     let hm_byte = diag_src.find("HashMap").expect("HashMap byte");
-    let err_diag = LspDiagnostic::new(0, hm_byte, "E-COL-NONDETERMINISTIC", "forbidden HashMap");
+    let err_diag = LspDiagnostic::new(0, hm_byte, ERR_E_COL_NONDETERMINISTIC, "forbidden HashMap");
     let warn_diag = LspDiagnostic::new(0, hm_byte, "W-STYLE-UNUSED", "unused variable");
     let pub_json =
         format_publish_diagnostics("file:///utf16.gift", Some(diag_src), &[err_diag, warn_diag]);

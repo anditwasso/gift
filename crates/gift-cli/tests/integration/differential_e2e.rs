@@ -17,6 +17,10 @@
 //! Comparing two independent execution paths catches semantic drift that hand-written
 //! reference implementations might share with the source under test.
 
+const ERR_E_CGN_P1_UNSUPPORTED_LOOP_BOUND: &str = "E-CGN-P1-UNSUPPORTED-LOOP-BOUND";
+const ERR_E_MIG_LEGACY_SURFACE_REMOVED: &str = "E-MIG-LEGACY-SURFACE-REMOVED";
+const ERR_E_VM_EFFECTFUL_ENTRY: &str = "E-VM-EFFECTFUL-ENTRY";
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -89,14 +93,14 @@ const NON_DUAL_BACKEND: &[NonDualBackend] = &[
     NonDualBackend {
         file: "03_port_boundary_audit.gift",
         reason: "effectful `main` (Zone C port) has no bound host in the pure reference VM",
-        run_diagnostic: Some("E-VM-EFFECTFUL-ENTRY"),
+        run_diagnostic: Some(ERR_E_VM_EFFECTFUL_ENTRY),
         build_diagnostic: None,
     },
     NonDualBackend {
         file: "09_bounded_dijkstra_zone_a.gift",
         reason: "dynamic non-literal loop bounds (`for remaining > 0 by remaining` / `for edge in edges`) remain outside the Rust-0 Wall 2 subset (C-15); list literals, `verified_index`, and `break`/`continue` are now lowered",
         run_diagnostic: None,
-        build_diagnostic: Some("E-CGN-P1-UNSUPPORTED-LOOP-BOUND"),
+        build_diagnostic: Some(ERR_E_CGN_P1_UNSUPPORTED_LOOP_BOUND),
     },
 ];
 
@@ -520,7 +524,7 @@ fn gate74_4_legacy_surface_is_gone() {
     fs::write(&file, "fn main() -> Int {\n    return 1200 +? 1;\n}\n").expect("write legacy fixture");
     let err = cmd_check(&file, false).expect_err("legacy surface must be rejected");
     assert!(
-        contains_exact_code(&err, "E-MIG-LEGACY-SURFACE-REMOVED"),
+        contains_exact_code(&err, ERR_E_MIG_LEGACY_SURFACE_REMOVED),
         "legacy rejection code must be E-MIG-LEGACY-SURFACE-REMOVED; actual:\n{err}"
     );
     let _ = fs::remove_dir_all(&dir);

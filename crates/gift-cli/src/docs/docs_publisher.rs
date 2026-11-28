@@ -18,6 +18,11 @@
 //! - Strict path-containment validation (rejects `..`, absolute paths, and backslashes)
 
 use std::collections::BTreeMap;
+
+const ERR_DOCS_JSON: &str = "E-DOCS-JSON";
+const ERR_DOCS_SYMLINK: &str = "E-DOCS-SYMLINK";
+const ERR_DOCS_IO: &str = "E-DOCS-IO";
+const ERR_DOCS_PATH: &str = "E-DOCS-PATH";
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -428,7 +433,7 @@ pub fn publish_engineering_docs_with_options(
         files: files_vec,
     };
     let manifest_json = serde_json::to_string_pretty(&manifest)
-        .map_err(|err| format!("E-DOCS-JSON: failed to serialize manifest: {err}"))?;
+        .map_err(|err| format!("{code}: failed to serialize manifest: {err}", code = ERR_DOCS_JSON))?;
     let manifest_full_path = docs_root.join(MANIFEST_FILENAME);
     write_file_atomic(&manifest_full_path, &(manifest_json + "\n"))?;
 
@@ -448,13 +453,15 @@ pub fn publish_engineering_docs_with_options(
 fn reject_symlink_target(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => Err(format!(
-            "E-DOCS-SYMLINK: refusing to overwrite or traverse symlink `{}`",
+            "{}: refusing to overwrite or traverse symlink `{}`",
+            ERR_DOCS_SYMLINK,
             path.display()
         )),
         Ok(_) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(err) => Err(format!(
-            "E-DOCS-IO: failed to inspect metadata for `{}`: {err}",
+            "{}: failed to inspect metadata for `{}`: {err}",
+            ERR_DOCS_IO,
             path.display()
         )),
     }
@@ -464,7 +471,8 @@ fn create_directory_tree(docs_root: &Path, emit_html_atlas: bool) -> Result<(), 
     reject_symlink_target(docs_root)?;
     fs::create_dir_all(docs_root).map_err(|err| {
         format!(
-            "E-DOCS-IO: failed to create docs root `{}`: {err}",
+            "{}: failed to create docs root `{}`: {err}",
+            ERR_DOCS_IO,
             docs_root.display()
         )
     })?;
@@ -473,7 +481,8 @@ fn create_directory_tree(docs_root: &Path, emit_html_atlas: bool) -> Result<(), 
         reject_symlink_target(&p)?;
         fs::create_dir_all(&p).map_err(|err| {
             format!(
-                "E-DOCS-IO: failed to create directory `{}`: {err}",
+                "{}: failed to create directory `{}`: {err}",
+                ERR_DOCS_IO,
                 p.display()
             )
         })?;
@@ -483,7 +492,8 @@ fn create_directory_tree(docs_root: &Path, emit_html_atlas: bool) -> Result<(), 
         reject_symlink_target(&atlas_dir)?;
         fs::create_dir_all(&atlas_dir).map_err(|err| {
             format!(
-                "E-DOCS-IO: failed to create directory `{}`: {err}",
+                "{}: failed to create directory `{}`: {err}",
+                ERR_DOCS_IO,
                 atlas_dir.display()
             )
         })?;
@@ -536,11 +546,11 @@ fn sanitize_file_stem(raw: &str) -> String {
 
 fn validate_safe_rel_path(rel: &str) -> Result<(), String> {
     if rel.trim().is_empty() {
-        return Err("E-DOCS-PATH: empty relative artifact path is not permitted".to_string());
+        return Err(format!("{code}: empty relative artifact path is not permitted", code = ERR_DOCS_PATH));
     }
     if rel.contains('\\') || rel.starts_with('/') {
         return Err(format!(
-            "E-DOCS-PATH: absolute or backslash path `{rel}` is not permitted"
+            "{code}: absolute or backslash path `{rel}` is not permitted", code = ERR_DOCS_PATH
         ));
     }
     let path = Path::new(rel);
@@ -549,20 +559,20 @@ fn validate_safe_rel_path(rel: &str) -> Result<(), String> {
         match comp {
             Component::Normal(seg) => {
                 if seg.is_empty() {
-                    return Err(format!("E-DOCS-PATH: empty path segment in `{rel}`"));
+                    return Err(format!("{code}: empty path segment in `{rel}`", code = ERR_DOCS_PATH));
                 }
                 has_normal = true;
             }
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                 return Err(format!(
-                    "E-DOCS-PATH: path traversal component in `{rel}` is forbidden"
+                    "{code}: path traversal component in `{rel}` is forbidden", code = ERR_DOCS_PATH
                 ));
             }
             Component::CurDir => {}
         }
     }
     if !has_normal {
-        return Err(format!("E-DOCS-PATH: invalid relative path `{rel}`"));
+        return Err(format!("{code}: invalid relative path `{rel}`", code = ERR_DOCS_PATH));
     }
     Ok(())
 }
@@ -603,7 +613,8 @@ fn write_tracked_file(
     if let Some(parent) = full_path.parent() {
         fs::create_dir_all(parent).map_err(|err| {
             format!(
-                "E-DOCS-IO: failed to create parent directory `{}`: {err}",
+                "{}: failed to create parent directory `{}`: {err}",
+                ERR_DOCS_IO,
                 parent.display()
             )
         })?;
@@ -635,13 +646,14 @@ fn write_tracked_file(
 fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(format!(
-            "E-DOCS-PATH: path traversal component in `{}` is forbidden",
+            "{}: path traversal component in `{}` is forbidden",
+            ERR_DOCS_PATH,
             path.display()
         ));
     }
     reject_symlink_target(path)?;
     fs::write(path, content.as_bytes())
-        .map_err(|err| format!("E-DOCS-IO: failed to write `{}`: {err}", path.display()))
+        .map_err(|err| format!("{}: failed to write `{}`: {err}", ERR_DOCS_IO, path.display()))
 }
 
 // ---------------------------------------------------------------------------
@@ -1191,13 +1203,13 @@ mod tests {
         bad_parent.insert("../escape.txt".to_string(), "bad".to_string());
         let err = publish_engineering_docs("treasury", &files, Some(&toml), &out_dir, &bad_parent)
             .expect_err("must reject parent dir traversal");
-        assert!(err.contains("E-DOCS-PATH"));
+        assert!(err.contains(ERR_DOCS_PATH));
 
         let mut bad_abs = BTreeMap::new();
         bad_abs.insert("/etc/passwd".to_string(), "bad".to_string());
         let err_abs = publish_engineering_docs("treasury", &files, Some(&toml), &out_dir, &bad_abs)
             .expect_err("must reject absolute paths");
-        assert!(err_abs.contains("E-DOCS-PATH"));
+        assert!(err_abs.contains(ERR_DOCS_PATH));
 
         let _ = fs::remove_dir_all(&out_dir);
     }

@@ -420,8 +420,9 @@ fn tokenize_lossless(src: &str) -> (Vec<RawToken<'_>>, Vec<CstError>) {
         if b == b'@' {
             pos += 1;
             errors.push(CstError {
-                message: String::from(
-                    "E-SYN-NO-AT-ATTR: '@' attributes are forbidden in Gift v1.0",
+                message: format!(
+                    "{}: '@' attributes are forbidden in Gift v1.0",
+                    crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR
                 ),
                 start_byte: start,
                 end_byte: pos,
@@ -1560,7 +1561,7 @@ type RecoveredId = u64;
         assert!(
             res.errors
                 .iter()
-                .any(|e| e.message.contains("E-SYN-NO-AT-ATTR")),
+                .any(|e| e.message.contains(crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR)),
             "expected E-SYN-NO-AT-ATTR error, got: {:?}",
             res.errors
         );

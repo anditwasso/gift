@@ -19,6 +19,7 @@
 //!     reused tombstone tags, narrowed numeric bounds, tag reassignments, and tightened
 //!     requiredness.
 
+const ERR_MIG_SEMANTIC_DRIFT: &str = "E-MIG-SEMANTIC-DRIFT";
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -776,7 +777,7 @@ pub fn verify_migration_semantic_equivalence(
 
     if restored_digest != before_digest {
         return Err(MigrationError::SemanticDrift {
-            code: "E-MIG-SEMANTIC-DRIFT".to_owned(),
+            code: ERR_MIG_SEMANTIC_DRIFT.to_owned(),
             entity_id: before.entity_id.clone(),
             before_digest,
             after_digest: restored_digest,
@@ -792,7 +793,7 @@ pub fn verify_migration_semantic_equivalence(
         let inv_after = project_invariant(&after.fields);
         if inv_before != inv_after {
             return Err(MigrationError::SemanticDrift {
-                code: "E-MIG-SEMANTIC-DRIFT".to_owned(),
+                code: ERR_MIG_SEMANTIC_DRIFT.to_owned(),
                 entity_id: before.entity_id.clone(),
                 before_digest,
                 after_digest,
@@ -832,7 +833,7 @@ pub fn verify_replay_migration_digest(
     let actual_digest = field_map_semantic_digest(&replayed_after.fields);
     if actual_digest != expected_digest {
         return Err(MigrationError::SemanticDrift {
-            code: "E-MIG-SEMANTIC-DRIFT".to_owned(),
+            code: ERR_MIG_SEMANTIC_DRIFT.to_owned(),
             entity_id: before.entity_id.clone(),
             before_digest: expected_digest,
             after_digest: actual_digest,
@@ -1185,7 +1186,7 @@ mod tests {
             .migrate_record(&rec, 100, &drifting_lens)
             .expect_err("drifting lens must be rejected with E-MIG-SEMANTIC-DRIFT");
 
-        assert!(err.to_string().contains("E-MIG-SEMANTIC-DRIFT"));
+        assert!(err.to_string().contains(ERR_MIG_SEMANTIC_DRIFT));
         match err {
             MigrationError::SemanticDrift {
                 code,
@@ -1194,7 +1195,7 @@ mod tests {
                 after_digest,
                 ..
             } => {
-                assert_eq!(code, "E-MIG-SEMANTIC-DRIFT");
+                assert_eq!(code, ERR_MIG_SEMANTIC_DRIFT);
                 assert_eq!(entity_id, "acct-drift");
                 assert_ne!(before_digest, after_digest);
             }
@@ -1217,7 +1218,7 @@ mod tests {
             .migrate_record_with_invariant(&rec, 100, &shift_lens, total_balance_invariant)
             .expect_err("invariant drift must emit E-MIG-SEMANTIC-DRIFT");
 
-        assert!(err.to_string().contains("E-MIG-SEMANTIC-DRIFT"));
+        assert!(err.to_string().contains(ERR_MIG_SEMANTIC_DRIFT));
         match err {
             MigrationError::SemanticDrift {
                 code,
@@ -1225,7 +1226,7 @@ mod tests {
                 detail,
                 ..
             } => {
-                assert_eq!(code, "E-MIG-SEMANTIC-DRIFT");
+                assert_eq!(code, ERR_MIG_SEMANTIC_DRIFT);
                 assert_eq!(entity_id, "acct-inv-drift");
                 assert!(detail.contains("before=525"));
                 assert!(detail.contains("after=535"));
@@ -1253,7 +1254,7 @@ mod tests {
         let err = verify_replay_migration_digest(&rec, &tampered_replay, &lens)
             .expect_err("tampered replay state must emit E-MIG-SEMANTIC-DRIFT");
 
-        assert!(err.to_string().contains("E-MIG-SEMANTIC-DRIFT"));
+        assert!(err.to_string().contains(ERR_MIG_SEMANTIC_DRIFT));
         match err {
             MigrationError::SemanticDrift {
                 code,
@@ -1262,7 +1263,7 @@ mod tests {
                 after_digest,
                 ..
             } => {
-                assert_eq!(code, "E-MIG-SEMANTIC-DRIFT");
+                assert_eq!(code, ERR_MIG_SEMANTIC_DRIFT);
                 assert_eq!(entity_id, "acct-replay");
                 assert_ne!(before_digest, after_digest);
             }

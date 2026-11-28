@@ -6,6 +6,16 @@
 //! NOT the active P-1 22-keyword lexicon (`16 global + 4 contextual + 2 loop-domain`,
 //! implemented in `v27_unified_lexer`).
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_SYN_NO_AT_ATTR,
+};
+
+const ERR_E_LEX_INT_OVERFLOW: &str = "E-LEX-INT-OVERFLOW";
+const ERR_E_LEX_INVALID_ESCAPE: &str = "E-LEX-INVALID-ESCAPE";
+const ERR_E_LEX_UNEXPECTED_CHAR: &str = "E-LEX-UNEXPECTED-CHAR";
+const ERR_E_LEX_UNTERMINATED_COMMENT: &str = "E-LEX-UNTERMINATED-COMMENT";
+const ERR_E_LEX_UNTERMINATED_STRING: &str = "E-LEX-UNTERMINATED-STRING";
+
 use crate::{FrontendDiag, Span};
 use serde::{Deserialize, Serialize};
 
@@ -227,7 +237,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, FrontendDiag> {
         // Hard rule: `@` is unconditionally forbidden outside comments/strings.
         if ch == b'@' {
             return Err(FrontendDiag::new(
-                "E-SYN-NO-AT-ATTR",
+                ERR_E_SYN_NO_AT_ATTR,
                 "at-sign attributes (`@`) are forbidden in Gift v1 syntax",
                 Span::new(i, i + 1, line, col),
             ));
@@ -285,7 +295,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, FrontendDiag> {
             }
             if depth > 0 {
                 return Err(FrontendDiag::new(
-                    "E-LEX-UNTERMINATED-COMMENT",
+                    ERR_E_LEX_UNTERMINATED_COMMENT,
                     "unterminated block comment",
                     Span::new(start, len, start_line, start_col),
                 ));
@@ -327,7 +337,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, FrontendDiag> {
                         b'0' => out.push('\0'),
                         other => {
                             return Err(FrontendDiag::new(
-                                "E-LEX-INVALID-ESCAPE",
+                                ERR_E_LEX_INVALID_ESCAPE,
                                 format!("invalid escape sequence `\\{}`", other as char),
                                 Span::new(i - 1, i + 1, line, col.saturating_sub(1)),
                             ));
@@ -355,7 +365,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, FrontendDiag> {
             }
             if !closed {
                 return Err(FrontendDiag::new(
-                    "E-LEX-UNTERMINATED-STRING",
+                    ERR_E_LEX_UNTERMINATED_STRING,
                     "unterminated string literal",
                     Span::new(start, len, start_line, start_col),
                 ));
@@ -433,7 +443,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, FrontendDiag> {
 
             let val = digits.parse::<i128>().map_err(|_| {
                 FrontendDiag::new(
-                    "E-LEX-INT-OVERFLOW",
+                    ERR_E_LEX_INT_OVERFLOW,
                     format!("integer literal `{}` overflows i128", &src[start..i]),
                     Span::new(start, i, start_line, start_col),
                 )
@@ -530,7 +540,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, FrontendDiag> {
         let bad_char = src[i..].chars().next().unwrap_or('?');
         let bad_len = bad_char.len_utf8();
         return Err(FrontendDiag::new(
-            "E-LEX-UNEXPECTED-CHAR",
+            ERR_E_LEX_UNEXPECTED_CHAR,
             format!("unexpected character `{bad_char}`"),
             Span::new(start, start + bad_len, start_line, start_col),
         ));

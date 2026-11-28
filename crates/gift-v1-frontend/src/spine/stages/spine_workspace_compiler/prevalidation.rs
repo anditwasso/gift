@@ -15,6 +15,7 @@ use crate::spine_driver::{STAGE_1_2, UnifiedDiagnostic};
 use crate::spine_stage1_cst_hir::{ResolvedWorkspace, SourceFile};
 
 use super::ws_lexer::{WsTokKind, lex_ws_lossless, ws_find_matching, ws_next_sig};
+use crate::diagnostic_catalog_ssot::{ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN, ERR_E_VIS_ESCAPE};
 
 // ============================================================================
 // Workspace Pre-Validation (Wildcard Imports, Visibility Escapes & P-1 Multi-File)
@@ -284,7 +285,7 @@ pub(super) fn normalize_and_validate_workspace_sources(
                     let stmt = file.content[start_byte..end_byte].trim();
                     if let Err(msg) = validate_no_wildcard_import(&mod_name, stmt) {
                         wildcard_diags.push(UnifiedDiagnostic {
-                            code: "E-MOD-WILDCARD-IMPORT-FORBIDDEN".to_string(),
+                            code: ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN.to_string(),
                             stage: STAGE_1_2.to_string(),
                             file: file.path.clone(),
                             line: ws_byte_offset_to_line(&file.content, start_byte),
@@ -561,7 +562,7 @@ pub(super) fn verify_workspace_visibility_escapes(
                     .map(|u| u.file.clone())
                     .unwrap_or_else(|| "<workspace>".to_string());
                 UnifiedDiagnostic {
-                    code: "E-VIS-ESCAPE".to_string(),
+                    code: ERR_E_VIS_ESCAPE.to_string(),
                     stage: STAGE_1_2.to_string(),
                     file: owner_file,
                     line: 1,

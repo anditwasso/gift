@@ -38,6 +38,13 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use crate::diagnostic_catalog_ssot::ERR_E_LIT_DURATION_NO_DAYS;
+
+const ERR_E_LIT_DECIMAL_SCALE_MISMATCH: &str = "E-LIT-DECIMAL-SCALE-MISMATCH";
+const ERR_E_LIT_UNIT_MISMATCH: &str = "E-LIT-UNIT-MISMATCH";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_TYP_NO_FLOAT: &str = "E-TYP-NO-FLOAT";
+const ERR_E_TYP_UNKNOWN_TYPE: &str = "E-TYP-UNKNOWN-TYPE";
 
 /// Process-local monotonic counter for collision-free temp directories during
 /// concurrent live `rustc` differential batch executions.
@@ -558,7 +565,7 @@ fn generate_invalid_day_duration(seed: u64, rng: &mut SplitMix64) -> DecimalDura
         expect_valid: false,
         source,
         expected_int_result: None,
-        expected_diag_code: Some("E-LIT-DURATION-NO-DAYS".to_string()),
+        expected_diag_code: Some(ERR_E_LIT_DURATION_NO_DAYS.to_string()),
     }
 }
 
@@ -600,7 +607,7 @@ fn generate_invalid_float_type(seed: u64, rng: &mut SplitMix64) -> DecimalDurati
         expect_valid: false,
         source,
         expected_int_result: None,
-        expected_diag_code: Some("E-TYP-NO-FLOAT".to_string()),
+        expected_diag_code: Some(ERR_E_TYP_NO_FLOAT.to_string()),
     }
 }
 
@@ -645,7 +652,7 @@ fn generate_invalid_bool_arith_mismatch(
         expect_valid: false,
         source,
         expected_int_result: None,
-        expected_diag_code: Some("E-TYP-MISMATCH".to_string()),
+        expected_diag_code: Some(ERR_E_TYP_MISMATCH.to_string()),
     }
 }
 
@@ -675,7 +682,7 @@ fn generate_invalid_decimal_scale_mismatch(
         expect_valid: false,
         source,
         expected_int_result: None,
-        expected_diag_code: Some("E-LIT-DECIMAL-SCALE-MISMATCH".to_string()),
+        expected_diag_code: Some(ERR_E_LIT_DECIMAL_SCALE_MISMATCH.to_string()),
     }
 }
 
@@ -706,7 +713,7 @@ fn generate_invalid_decimal_duration_unit_mismatch(
         expect_valid: false,
         source,
         expected_int_result: None,
-        expected_diag_code: Some("E-LIT-UNIT-MISMATCH".to_string()),
+        expected_diag_code: Some(ERR_E_LIT_UNIT_MISMATCH.to_string()),
     }
 }
 
@@ -771,7 +778,7 @@ fn diag_code_matches(expected: &str, actual: &str) -> bool {
     if actual == expected {
         return true;
     }
-    expected == "E-TYP-NO-FLOAT" && actual == "E-TYP-UNKNOWN-TYPE"
+    expected == ERR_E_TYP_NO_FLOAT && actual == ERR_E_TYP_UNKNOWN_TYPE
 }
 
 fn evaluate_single_case(case: &DecimalDurationFuzzCase) -> CaseVerdict {
@@ -1280,11 +1287,11 @@ mod tests {
             .iter()
             .filter_map(|c| c.expected_diag_code.as_deref())
             .collect();
-        assert!(codes.contains("E-LIT-DURATION-NO-DAYS"));
-        assert!(codes.contains("E-TYP-NO-FLOAT"));
-        assert!(codes.contains("E-TYP-MISMATCH"));
-        assert!(codes.contains("E-LIT-DECIMAL-SCALE-MISMATCH"));
-        assert!(codes.contains("E-LIT-UNIT-MISMATCH"));
+        assert!(codes.contains(ERR_E_LIT_DURATION_NO_DAYS));
+        assert!(codes.contains(ERR_E_TYP_NO_FLOAT));
+        assert!(codes.contains(ERR_E_TYP_MISMATCH));
+        assert!(codes.contains(ERR_E_LIT_DECIMAL_SCALE_MISMATCH));
+        assert!(codes.contains(ERR_E_LIT_UNIT_MISMATCH));
     }
 
     #[test]
@@ -1335,8 +1342,9 @@ mod tests {
         let day_diags = spine_check_source("bad_days.gift", day_src)
             .expect_err("calendar-day duration literal must be rejected");
         assert!(
-            day_diags.iter().any(|d| d.code == "E-LIT-DURATION-NO-DAYS"),
-            "expected E-LIT-DURATION-NO-DAYS, got: {day_diags:?}"
+            day_diags.iter().any(|d| d.code == ERR_E_LIT_DURATION_NO_DAYS),
+            "expected {}, got: {day_diags:?}",
+            ERR_E_LIT_DURATION_NO_DAYS
         );
 
         let float_src = r#"
@@ -1351,8 +1359,10 @@ mod tests {
         assert!(
             float_diags
                 .iter()
-                .any(|d| d.code == "E-TYP-NO-FLOAT" || d.code == "E-TYP-UNKNOWN-TYPE"),
-            "expected E-TYP-NO-FLOAT / E-TYP-UNKNOWN-TYPE, got: {float_diags:?}"
+                .any(|d| d.code == ERR_E_TYP_NO_FLOAT || d.code == ERR_E_TYP_UNKNOWN_TYPE),
+            "expected {} / {}, got: {float_diags:?}",
+            ERR_E_TYP_NO_FLOAT,
+            ERR_E_TYP_UNKNOWN_TYPE
         );
 
         let bool_src = r#"
@@ -1363,8 +1373,9 @@ mod tests {
         let bool_diags = spine_check_source("bad_bool.gift", bool_src)
             .expect_err("Decimal + Bool arithmetic must be rejected");
         assert!(
-            bool_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
-            "expected E-TYP-MISMATCH, got: {bool_diags:?}"
+            bool_diags.iter().any(|d| d.code == ERR_E_TYP_MISMATCH),
+            "expected {}, got: {bool_diags:?}",
+            ERR_E_TYP_MISMATCH
         );
     }
 

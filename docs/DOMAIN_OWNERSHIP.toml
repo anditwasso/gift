@@ -281,9 +281,9 @@ pillars = [
   "P7_ws43_zero_junk_test_full_chain_conformance",
   "P8_single_diagnostics_dx_ssot",
   "P9_thin_3view_ia_single_monorepo_zero_loss",
-  "P10_anti_entropy_mechanical_ci_ratchets_1_to_31",
+  "P10_anti_entropy_mechanical_ci_ratchets_1_to_40",
 ]
-total_ssot_checks = 31
+total_ssot_checks = 40
 zero_panic_crates = 11
 ws39_legacy_rs_ceiling = 0
 ws43_junk_assertions_ceiling = 0
@@ -313,3 +313,12 @@ require_zero_orphan_mechanization_helpers = true
 require_english_only_code_and_comments = true
 diagnostic_catalog_ssot_rs = "crates/gift-v1-frontend/src/workspace/diagnostic_catalog_ssot.rs"
 wall2_error_codes_rs = "crates/gift-verifier/src/error_codes.rs"
+
+[engineering_constitution]
+total_mechanical_checks = 40
+constitution_checks = [31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+raw_error_code_literal_ratchet_max = 0
+god_file_1000loc_ratchet_max = 166
+max_single_file_loc = 2822
+glob_pub_use_ratchet_max = 12
+owner_spec = "docs/architecture/ARCHITECTURE_STANDARD.md"

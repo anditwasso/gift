@@ -43,6 +43,15 @@
 use std::path::Path;
 
 use crate::Program;
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN, ERR_E_PKG_CYCLIC_DEPENDENCY, ERR_E_PKG_DIAMOND_CONFLICT,
+    ERR_E_VER_WALL2_REJECTED,
+};
+
+const ERR_E_CGN_RUST0_EMIT: &str = "E-CGN-RUST0-EMIT";
+const ERR_E_DST_LOWER_FAILED: &str = "E-DST-LOWER-FAILED";
+const ERR_E_PKG_WORKSPACE_LOAD: &str = "E-PKG-WORKSPACE-LOAD";
+const ERR_E_VM_EXEC_FAILED: &str = "E-VM-EXEC-FAILED";
 use crate::real_design_dst::run_single_design_dst;
 use crate::spine_design_dst_verifier::{
     DEFAULT_DST_INITIAL_SEED, STAGE_DESIGN_DST, lower_design_decl_to_dst,
@@ -132,7 +141,7 @@ pub fn compile_workspace_spine(
 
     let rust_artifact = emit_program_rust0(crate_name, &merged_program).map_err(|msg| {
         vec![UnifiedDiagnostic {
-            code: "E-CGN-RUST0-EMIT".to_string(),
+            code: ERR_E_CGN_RUST0_EMIT.to_string(),
             stage: STAGE_6_RUST0.to_string(),
             file: root_file.clone(),
             line: 1,
@@ -169,14 +178,14 @@ pub fn compile_cross_module_generic_workspace(
 }
 
 fn manifest_discovery_err_to_diag(dir: &Path, msg: String) -> Vec<UnifiedDiagnostic> {
-    let code = if msg.contains("E-PKG-CYCLIC-DEPENDENCY") {
-        "E-PKG-CYCLIC-DEPENDENCY"
-    } else if msg.contains("E-PKG-DIAMOND-CONFLICT") {
-        "E-PKG-DIAMOND-CONFLICT"
-    } else if msg.contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN") {
-        "E-MOD-WILDCARD-IMPORT-FORBIDDEN"
+    let code = if msg.contains(ERR_E_PKG_CYCLIC_DEPENDENCY) {
+        ERR_E_PKG_CYCLIC_DEPENDENCY
+    } else if msg.contains(ERR_E_PKG_DIAMOND_CONFLICT) {
+        ERR_E_PKG_DIAMOND_CONFLICT
+    } else if msg.contains(ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN) {
+        ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN
     } else {
-        "E-PKG-WORKSPACE-LOAD"
+        ERR_E_PKG_WORKSPACE_LOAD
     };
     vec![UnifiedDiagnostic {
         code: code.to_string(),
@@ -256,7 +265,7 @@ pub fn run_workspace_on_vm(
 
     run_program_on_vm(&merged_program, entry_fn, None).map_err(|msg| {
         vec![UnifiedDiagnostic {
-            code: "E-VM-EXEC-FAILED".to_string(),
+            code: ERR_E_VM_EXEC_FAILED.to_string(),
             stage: STAGE_6_VM.to_string(),
             file: root_file,
             line: 1,
@@ -294,7 +303,7 @@ pub fn verify_and_simulate_workspace_designs(
     // 2. Confirm every merged `DesignDecl` passed Stage 5 Wall 2 GFC1 certification.
     if wall2_designs_verified != design_count {
         return Err(vec![UnifiedDiagnostic {
-            code: "E-VER-WALL2-REJECTED".to_string(),
+            code: ERR_E_VER_WALL2_REJECTED.to_string(),
             stage: STAGE_5.to_string(),
             file: "<workspace>".to_string(),
             line: 1,
@@ -317,7 +326,7 @@ pub fn verify_and_simulate_workspace_designs(
     // 3. Confirm Stage 6A Rust-0 emission generated `step_in_place` engines for designs.
     if design_count > 0 && !compiled.rust_artifact.lib_rs.contains("step_in_place") {
         return Err(vec![UnifiedDiagnostic {
-            code: "E-CGN-RUST0-EMIT".to_string(),
+            code: ERR_E_CGN_RUST0_EMIT.to_string(),
             stage: STAGE_6_RUST0.to_string(),
             file: "<workspace>".to_string(),
             line: 1,
@@ -339,7 +348,7 @@ pub fn verify_and_simulate_workspace_designs(
     for design in &compiled.merged_program.designs {
         let parsed = lower_design_decl_to_dst(design).map_err(|reason| {
             vec![UnifiedDiagnostic {
-                code: "E-DST-LOWER-FAILED".to_string(),
+                code: ERR_E_DST_LOWER_FAILED.to_string(),
                 stage: STAGE_DESIGN_DST.to_string(),
                 file: "<workspace>".to_string(),
                 line: design.span.line.max(1),

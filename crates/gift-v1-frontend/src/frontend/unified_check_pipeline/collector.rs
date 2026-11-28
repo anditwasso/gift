@@ -2,6 +2,29 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+use crate::diagnostic_catalog_ssot::{ERR_E_SYN_UNEXPECTED_TOKEN, ERR_E_TYP_NON_EXHAUSTIVE_MATCH};
+
+const ERR_PREFIX_E_CHK: &str = "E-CHK-";
+const ERR_PREFIX_E_COL: &str = "E-COL-";
+const ERR_PREFIX_E_EFF: &str = "E-EFF-";
+const ERR_E_EFF_CONTAINMENT: &str = "E-EFF-CONTAINMENT";
+const ERR_E_EFF_PURE_VIOLATION: &str = "E-EFF-PURE-VIOLATION";
+const ERR_E_LEX_UNEXPECTED: &str = "E-LEX-UNEXPECTED";
+const ERR_PREFIX_E_LIT: &str = "E-LIT-";
+const ERR_E_MOD_UNKNOWN_STD: &str = "E-MOD-UNKNOWN-STD";
+const ERR_E_MOD_UNKNOWN_SYMBOL: &str = "E-MOD-UNKNOWN-SYMBOL";
+const ERR_PREFIX_E_MUT: &str = "E-MUT-";
+const ERR_PREFIX_E_OWN: &str = "E-OWN-";
+const ERR_PREFIX_E_PAR: &str = "E-PAR-";
+const ERR_E_PAR_UNEXPECTED: &str = "E-PAR-UNEXPECTED";
+const ERR_E_PAT_NON_EXHAUSTIVE: &str = "E-PAT-NON-EXHAUSTIVE";
+const ERR_E_PKG_UNKNOWN_MODULE: &str = "E-PKG-UNKNOWN-MODULE";
+const ERR_PREFIX_E_SCOPE: &str = "E-SCOPE-";
+const ERR_PREFIX_E_SYN: &str = "E-SYN-";
+const ERR_E_SYN_UNEXPECTED_CHAR: &str = "E-SYN-UNEXPECTED-CHAR";
+const ERR_PREFIX_E_TYP: &str = "E-TYP-";
+const ERR_PREFIX_E_TYPE: &str = "E-TYPE-";
+const ERR_PREFIX_E_VER: &str = "E-VER-";
 use std::collections::BTreeSet;
 
 use crate::diagnostics_constitution::lookup_code;
@@ -62,11 +85,11 @@ pub(super) fn normalize_diagnostic_code(raw: &str) -> &str {
         return raw;
     }
     match raw {
-        "E-PAT-NON-EXHAUSTIVE" => "E-TYP-NON-EXHAUSTIVE-MATCH",
-        "E-EFF-PURE-VIOLATION" => "E-EFF-CONTAINMENT",
-        "E-MOD-UNKNOWN-STD" | "E-MOD-UNKNOWN-SYMBOL" => "E-PKG-UNKNOWN-MODULE",
-        "E-LEX-UNEXPECTED" => "E-SYN-UNEXPECTED-CHAR",
-        "E-PAR-UNEXPECTED" => "E-SYN-UNEXPECTED-TOKEN",
+        ERR_E_PAT_NON_EXHAUSTIVE => ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
+        ERR_E_EFF_PURE_VIOLATION => ERR_E_EFF_CONTAINMENT,
+        ERR_E_MOD_UNKNOWN_STD | ERR_E_MOD_UNKNOWN_SYMBOL => ERR_E_PKG_UNKNOWN_MODULE,
+        ERR_E_LEX_UNEXPECTED => ERR_E_SYN_UNEXPECTED_CHAR,
+        ERR_E_PAR_UNEXPECTED => ERR_E_SYN_UNEXPECTED_TOKEN,
         _ => raw,
     }
 }
@@ -78,62 +101,62 @@ fn resolve_constitution_guidance(code: &str) -> (String, String) {
             spec.fix_hint.to_string(),
         );
     }
-    let (explanation, hint) = if code.starts_with("E-SYN-") {
+    let (explanation, hint) = if code.starts_with(ERR_PREFIX_E_SYN) {
         (
             "The source code violates Gift v1.0 syntax rules.",
             "Fix the highlighted token or punctuation so it matches Gift v1.0 grammar.",
         )
-    } else if code.starts_with("E-TYP-") {
+    } else if code.starts_with(ERR_PREFIX_E_TYP) {
         (
             "The expression or declaration does not satisfy Gift v1.0 static type rules.",
             "Align the expression type, variant, or field name with its declared type.",
         )
-    } else if code.starts_with("E-PAR-") {
+    } else if code.starts_with(ERR_PREFIX_E_PAR) {
         (
             "The construct violates Gift v1.0 pure-value (MVS-2A) or structured loop-control paradigm rules.",
             "Keep mutable slots and `break`/`continue` inside bounded `for` loops and use pure value receivers.",
         )
-    } else if code.starts_with("E-EFF-") {
+    } else if code.starts_with(ERR_PREFIX_E_EFF) {
         (
             "An effectful operation crossed a boundary that does not permit that effect.",
             "Declare the effect in a `with` clause, handle it locally, or isolate it in Zone C.",
         )
-    } else if code.starts_with("E-OWN-") {
+    } else if code.starts_with(ERR_PREFIX_E_OWN) {
         (
             "The operation violates Gift v1.0 ownership, memory-safety, or stack-bound guarantees.",
             "Keep data safely owned, remove raw pointers or unsafe blocks, and bound call depth.",
         )
-    } else if code.starts_with("E-VER-") {
+    } else if code.starts_with(ERR_PREFIX_E_VER) {
         (
             "A static verification, termination, or conservation requirement could not be proven.",
             "Add explicit bounds or balance state updates so the specification holds on all paths.",
         )
-    } else if code.starts_with("E-COL-") {
+    } else if code.starts_with(ERR_PREFIX_E_COL) {
         (
             "The collection usage violates Gift v1.0 determinism or bounds rules.",
             "Use deterministic ordered collections such as `BTreeMap` or `BTreeSet`.",
         )
-    } else if code.starts_with("E-LIT-") {
+    } else if code.starts_with(ERR_PREFIX_E_LIT) {
         (
             "The literal format is invalid or ambiguous under Gift v1.0 rules.",
             "Use exact SI duration suffixes (`ms`, `s`, `m`, `h`) or fixed-scale decimals (`10.50d`).",
         )
-    } else if code.starts_with("E-CHK-") {
+    } else if code.starts_with(ERR_PREFIX_E_CHK) {
         (
             "Static type, symbol, or match-exhaustiveness checking failed.",
             "Resolve undefined type names, align expression types, or cover all enum variants.",
         )
-    } else if code.starts_with("E-MUT-") {
+    } else if code.starts_with(ERR_PREFIX_E_MUT) {
         (
             "Mutating external function parameters violates Gift v1.0 value-purity rules.",
             "Copy into a local `var` slot or return a new value instead of mutating a parameter.",
         )
-    } else if code.starts_with("E-SCOPE-") {
+    } else if code.starts_with(ERR_PREFIX_E_SCOPE) {
         (
             "A parameter or local binding shadows an owning entity/design state field (FE-03).",
             "Rename the parameter or local variable so it does not collide with any state field.",
         )
-    } else if code.starts_with("E-TYPE-") {
+    } else if code.starts_with(ERR_PREFIX_E_TYPE) {
         (
             "A boundary declaration omits an explicit parameter or return type signature (FE-04).",
             "Annotate every parameter with `: Type` and declare an explicit `-> ReturnType`.",

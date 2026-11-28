@@ -3,6 +3,10 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_SYN_BLOCK_BRACE_ONLY, ERR_E_SYN_EXPECTED_IDENT, ERR_E_SYN_MAX_DEPTH,
+    ERR_E_SYN_UNEXPECTED_TOKEN,
+};
 use crate::unified_lexer::{Span, Token, TokenKind};
 
 /// Safe fallback EOF token for empty token slices, eliminating any `peek()` panic.
@@ -37,7 +41,7 @@ impl<'a> Parser<'a> {
         if self.depth >= MAX_PARSE_DEPTH {
             let span = self.peek().span;
             self.error(
-                "E-SYN-MAX-DEPTH",
+                ERR_E_SYN_MAX_DEPTH,
                 format!("syntax nesting depth exceeded limit {}", MAX_PARSE_DEPTH),
                 span,
             );
@@ -96,7 +100,7 @@ impl<'a> Parser<'a> {
         } else {
             let tok = self.peek();
             self.error(
-                "E-SYN-UNEXPECTED-TOKEN",
+                ERR_E_SYN_UNEXPECTED_TOKEN,
                 format!("expected {}, found `{}`", expected, tok.lexeme),
                 tok.span,
             );
@@ -111,7 +115,7 @@ impl<'a> Parser<'a> {
         } else {
             let tok = self.peek();
             self.error(
-                "E-SYN-EXPECTED-IDENT",
+                ERR_E_SYN_EXPECTED_IDENT,
                 format!("expected {} identifier, found `{}`", label, tok.lexeme),
                 tok.span,
             );
@@ -124,7 +128,7 @@ impl<'a> Parser<'a> {
         if self.peek_kind() == TokenKind::Colon {
             let tok = self.bump();
             self.error(
-                "E-SYN-BLOCK-BRACE-ONLY",
+                ERR_E_SYN_BLOCK_BRACE_ONLY,
                 "Gift v2.4+ removed `:` indented-block syntax; blocks must use `{ ... }`",
                 tok.span,
             );

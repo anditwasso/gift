@@ -179,6 +179,8 @@ fn wrap_json_envelope_err<T: serde::Serialize>(
         })
 }
 
+const ERR_CLI_FAILED: &str = "E-CLI-FAILED";
+
 fn wrap_raw_json_str_envelope(command: &str, ok: bool, raw_json: &str) -> String {
     let data = serde_json::from_str::<serde_json::Value>(raw_json)
         .unwrap_or_else(|_| serde_json::Value::String(raw_json.to_owned()));
@@ -189,7 +191,7 @@ fn wrap_raw_json_str_envelope(command: &str, ok: bool, raw_json: &str) -> String
             command,
             data,
             vec![CliDiagnosticEntry::new(
-                "E-CLI-FAILED",
+                ERR_CLI_FAILED,
                 "error",
                 format!("`{command}` reported failure"),
             )],

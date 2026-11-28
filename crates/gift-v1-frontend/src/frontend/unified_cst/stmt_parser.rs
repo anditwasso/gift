@@ -4,7 +4,12 @@
 
 use super::parser::Parser;
 use super::*;
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_SYN_EXPECTED_PATTERN, ERR_E_SYN_FOR_IN, ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
+};
 use crate::unified_lexer::{Span, TokenKind};
+
+const ERR_E_SYN_PATTERN_REST_NOT_TRAILING: &str = "E-SYN-PATTERN-REST-NOT-TRAILING";
 
 impl<'a> Parser<'a> {
     pub(super) fn parse_block(&mut self) -> Option<Block> {
@@ -43,7 +48,7 @@ impl<'a> Parser<'a> {
         let tok = self.bump();
         if self.loop_depth == 0 {
             self.error(
-                "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
+                ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
                 format!("`{}` is only allowed inside a `for` loop body", tok.lexeme),
                 tok.span,
             );
@@ -309,7 +314,7 @@ impl<'a> Parser<'a> {
             if !self.is_contextual("by") {
                 self.in_header_expr = prev;
                 let tok = self.peek();
-                self.error("E-SYN-FOR-IN", "missing `in` in `for` loop header", tok.span);
+                self.error(ERR_E_SYN_FOR_IN, "missing `in` in `for` loop header", tok.span);
                 return None;
             }
             self.bump(); // consume `by`
@@ -545,7 +550,7 @@ impl<'a> Parser<'a> {
             _ => {
                 let tok = self.peek();
                 self.error(
-                    "E-SYN-EXPECTED-PATTERN",
+                    ERR_E_SYN_EXPECTED_PATTERN,
                     format!("expected pattern, found `{}`", tok.lexeme),
                     tok.span,
                 );
@@ -572,7 +577,7 @@ impl<'a> Parser<'a> {
                 }
                 if self.peek_kind() != TokenKind::RParen {
                     self.error(
-                        "E-SYN-PATTERN-REST-NOT-TRAILING",
+                        ERR_E_SYN_PATTERN_REST_NOT_TRAILING,
                         "pattern rest wildcard `..` must appear at the end of the field list",
                         rest_tok.span,
                     );

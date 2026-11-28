@@ -33,6 +33,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::combinatorial_fuzzer::{LiveRustcDiffReport, SplitMix64};
+
+const ERR_E_NAM_UNDEFINED: &str = "E-NAM-UNDEFINED";
+const ERR_E_VIS_PRIVATE: &str = "E-VIS-PRIVATE";
+const ERR_E_PKG_PRIVATE_ACCESS: &str = "E-PKG-PRIVATE-ACCESS";
 use crate::spine_driver::UnifiedDiagnostic;
 use crate::spine_incremental_salsa_bridge::SpineIncrementalSession;
 use crate::spine_stage1_cst_hir::SourceFile;
@@ -1247,11 +1251,11 @@ fn evaluate_single_cross_module_generics_workspace(
             }
 
             if let Some(ref prefix) = case.expected_error_prefix {
-                let matched = if prefix == "E-NAM-UNDEFINED" {
+                let matched = if prefix == ERR_E_NAM_UNDEFINED {
                     diags.iter().any(|d| {
-                        d.code.starts_with("E-NAM-UNDEFINED")
-                            || d.code.starts_with("E-VIS-PRIVATE")
-                            || d.code.starts_with("E-PKG-PRIVATE-ACCESS")
+                        d.code.starts_with(ERR_E_NAM_UNDEFINED)
+                            || d.code.starts_with(ERR_E_VIS_PRIVATE)
+                            || d.code.starts_with(ERR_E_PKG_PRIVATE_ACCESS)
                     })
                 } else {
                     diags.iter().any(|d| d.code.starts_with(prefix.as_str()))

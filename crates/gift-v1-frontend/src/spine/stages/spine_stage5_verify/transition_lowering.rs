@@ -4,6 +4,10 @@
 
 //! Transition lowering, conserved-group partitioning, and representative parameter selection.
 
+const ERR_E_VER_ARITH_OVERFLOW: &str = "E-VER-ARITH-OVERFLOW";
+const ERR_E_VER_NONLINEAR_TRANSITION: &str = "E-VER-NONLINEAR-TRANSITION";
+const ERR_E_VER_UNKNOWN_STATE: &str = "E-VER-UNKNOWN-STATE";
+
 use super::VerifyDiagnostic;
 use super::guard_bounds::extract_guard_bounds;
 use super::linear_eval::{AstLinearForm, collect_expr_vars, expr_to_linear_form};
@@ -179,7 +183,7 @@ pub(super) fn lower_transition(
     for (target, rhs_expr) in &tr.updates {
         if !declared_states.contains(target) {
             return Err(VerifyDiagnostic {
-                code: "E-VER-UNKNOWN-STATE".to_string(),
+                code: ERR_E_VER_UNKNOWN_STATE.to_string(),
                 design_name: design_name.to_string(),
                 transition: tr.cmd_name.clone(),
                 reason: format!(
@@ -200,7 +204,7 @@ pub(super) fn lower_transition(
             let is_param = !tr.param_name.is_empty() && v == &tr.param_name;
             if !is_param && !declared_states.contains(v) {
                 return Err(VerifyDiagnostic {
-                    code: "E-VER-UNKNOWN-STATE".to_string(),
+                    code: ERR_E_VER_UNKNOWN_STATE.to_string(),
                     design_name: design_name.to_string(),
                     transition: tr.cmd_name.clone(),
                     reason: format!(
@@ -222,7 +226,7 @@ pub(super) fn lower_transition(
 
         let Some(rhs_form) = expr_to_linear_form(rhs_expr) else {
             return Err(VerifyDiagnostic {
-                code: "E-VER-NONLINEAR-TRANSITION".to_string(),
+                code: ERR_E_VER_NONLINEAR_TRANSITION.to_string(),
                 design_name: design_name.to_string(),
                 transition: tr.cmd_name.clone(),
                 reason: format!(
@@ -238,7 +242,7 @@ pub(super) fn lower_transition(
 
         let Some(delta_form) = rhs_form.checked_sub(&AstLinearForm::var(target.clone())) else {
             return Err(VerifyDiagnostic {
-                code: "E-VER-ARITH-OVERFLOW".to_string(),
+                code: ERR_E_VER_ARITH_OVERFLOW.to_string(),
                 design_name: design_name.to_string(),
                 transition: tr.cmd_name.clone(),
                 reason: format!(
@@ -257,7 +261,7 @@ pub(super) fn lower_transition(
             if !is_param {
                 if !declared_states.contains(v) {
                     return Err(VerifyDiagnostic {
-                        code: "E-VER-UNKNOWN-STATE".to_string(),
+                        code: ERR_E_VER_UNKNOWN_STATE.to_string(),
                         design_name: design_name.to_string(),
                         transition: tr.cmd_name.clone(),
                         reason: format!(
@@ -271,7 +275,7 @@ pub(super) fn lower_transition(
                     });
                 }
                 return Err(VerifyDiagnostic {
-                    code: "E-VER-NONLINEAR-TRANSITION".to_string(),
+                    code: ERR_E_VER_NONLINEAR_TRANSITION.to_string(),
                     design_name: design_name.to_string(),
                     transition: tr.cmd_name.clone(),
                     reason: format!(
@@ -300,7 +304,7 @@ pub(super) fn lower_transition(
         if let Some(prev) = deltas.get_mut(target) {
             let Some(c) = prev.const_part.checked_add(next_delta.const_part) else {
                 return Err(VerifyDiagnostic {
-                    code: "E-VER-ARITH-OVERFLOW".to_string(),
+                    code: ERR_E_VER_ARITH_OVERFLOW.to_string(),
                     design_name: design_name.to_string(),
                     transition: tr.cmd_name.clone(),
                     reason: format!(
@@ -312,7 +316,7 @@ pub(super) fn lower_transition(
             };
             let Some(p) = prev.param_coeff.checked_add(next_delta.param_coeff) else {
                 return Err(VerifyDiagnostic {
-                    code: "E-VER-ARITH-OVERFLOW".to_string(),
+                    code: ERR_E_VER_ARITH_OVERFLOW.to_string(),
                     design_name: design_name.to_string(),
                     transition: tr.cmd_name.clone(),
                     reason: format!(

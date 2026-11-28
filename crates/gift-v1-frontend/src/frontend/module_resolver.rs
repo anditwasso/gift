@@ -19,6 +19,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use crate::diagnostic_catalog_ssot::ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN;
 use std::fmt;
 
 /// Error code for an import cycle in the workspace module dependency graph.
@@ -40,7 +41,7 @@ pub const ERR_MOD_DUPLICATE_MODULE: &str = "E-MOD-DUPLICATE-MODULE";
 pub const ERR_MOD_DUPLICATE_EXPORT: &str = "E-MOD-DUPLICATE-EXPORT";
 
 /// Error code for forbidden wildcard imports (`use foo::*` / `use foo.*`).
-pub const ERR_MOD_WILDCARD_IMPORT_FORBIDDEN: &str = "E-MOD-WILDCARD-IMPORT-FORBIDDEN";
+pub const ERR_MOD_WILDCARD_IMPORT_FORBIDDEN: &str = ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN;
 
 /// Derives a canonical dot-separated module name from a relative `.gift` file path
 /// following Gift's file-is-module rule (`src/ledger/account.gift` -> `ledger.account`).
@@ -84,7 +85,7 @@ pub fn validate_no_wildcard_import(module_name: &str, import_path: &str) -> Resu
             .any(|tok| tok == "*" || tok.ends_with("::*") || tok.ends_with(".*"));
     if has_wildcard {
         return Err(format!(
-            "E-MOD-WILDCARD-IMPORT-FORBIDDEN: module '{module_name}' uses forbidden wildcard import '{trimmed}'"
+            "{ERR_MOD_WILDCARD_IMPORT_FORBIDDEN}: module '{module_name}' uses forbidden wildcard import '{trimmed}'"
         ));
     }
     Ok(())
@@ -623,21 +624,21 @@ mod tests {
         let err = resolve_workspace_modules(&wildcard_item)
             .expect_err("wildcard item import must be rejected");
         assert!(
-            err.contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"),
+            err.contains(ERR_MOD_WILDCARD_IMPORT_FORBIDDEN),
             "unexpected error: {err}"
         );
 
         let err_colon = validate_no_wildcard_import("main", "use foo::*")
             .expect_err("use foo::* must be rejected");
         assert!(
-            err_colon.contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"),
+            err_colon.contains(ERR_MOD_WILDCARD_IMPORT_FORBIDDEN),
             "unexpected error: {err_colon}"
         );
 
         let err_dot = validate_no_wildcard_import("main", "use foo.*")
             .expect_err("use foo.* must be rejected");
         assert!(
-            err_dot.contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"),
+            err_dot.contains(ERR_MOD_WILDCARD_IMPORT_FORBIDDEN),
             "unexpected error: {err_dot}"
         );
 

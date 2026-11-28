@@ -22,6 +22,8 @@
 //!    recording 3 `Audit.log` trace entries while preserving pure-VM `E-VM-EFFECTFUL-ENTRY` containment
 //!    (default fast tier + slow tier).
 
+const ERR_E_VM_EFFECTFUL_ENTRY: &str = "E-VM-EFFECTFUL-ENTRY";
+
 use std::process::Command;
 
 use gift_v1_frontend::parse;
@@ -420,7 +422,7 @@ fn run_flagship03_v1_effect_handler_table() -> (i128, usize) {
     assert!(
         pure_err
             .iter()
-            .any(|d| d.message.contains("E-VM-EFFECTFUL-ENTRY")),
+            .any(|d| d.message.contains(ERR_E_VM_EFFECTFUL_ENTRY)),
         "expected E-VM-EFFECTFUL-ENTRY on pure gift-vm, got: {pure_err:?}"
     );
 

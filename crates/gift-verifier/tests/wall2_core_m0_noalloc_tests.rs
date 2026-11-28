@@ -2,6 +2,8 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
+const ERR_E_W2_HEAP_ALLOC: &str = "E-W2-HEAP-ALLOC";
+
 use gift_verifier::rust0_ast_verifier::{Rust0Config, verify_rust0_source};
 
 #[test]
@@ -29,7 +31,7 @@ fn strict_core_m0_rejects_heap_alloc_constructors_and_methods() {
     ] {
         let err = verify_rust0_source(bad, Rust0Config::strict_core_m0()).unwrap_err();
         assert!(
-            err.iter().any(|v| v.code == "E-W2-HEAP-ALLOC"),
+            err.iter().any(|v| v.code == ERR_E_W2_HEAP_ALLOC),
             "expected E-W2-HEAP-ALLOC for `{bad}`, got {err:?}"
         );
     }

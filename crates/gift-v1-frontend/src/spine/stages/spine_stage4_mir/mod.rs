@@ -21,9 +21,7 @@
 //!   decision-tree algorithm, rejecting non-exhaustive matches with
 //!   `E-PAT-NON-EXHAUSTIVE` and exact missing witnesses, and flagging redundant arms
 //!   with `W-PAT-REDUNDANT`.
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-
 use crate::cfg_dataflow_ownership::{
     DataflowResult, ERR_OWN_MOVE_IN_LOOP, ERR_OWN_PARTIAL_MOVE, ERR_OWN_UNINIT,
     ERR_OWN_USE_AFTER_MOVE, analyze_cfg_ownership,
@@ -34,16 +32,21 @@ use crate::mir_ssa_optimizer::{
 };
 use crate::pattern_decision_tree::{CtorSig, PatternCompileReport, TypeConstructors};
 use crate::{FnDecl, Program, Type};
-
 mod cfg_lowering;
 mod const_fold;
 mod match_compile;
 mod mir_lowering;
-
 use self::cfg_lowering::{build_record_field_types, collect_fn_borrowed_params, lower_fn_to_cfg};
 use self::const_fold::check_nested_const_folding_fn;
 use self::match_compile::collect_and_compile_matches_block;
 use self::mir_lowering::lower_fn_to_mir;
+use crate::diagnostic_catalog_ssot::ERR_E_MEM_STACK_OVERFLOW;
+const ERR_MIR_DIV_ZERO: &str = "E-MIR-DIV-ZERO";
+const ERR_MIR_ENTRY: &str = "E-MIR-ENTRY";
+const ERR_MIR_OPT: &str = "E-MIR-OPT";
+const ERR_MIR_OVERFLOW: &str = "E-MIR-OVERFLOW";
+const ERR_MIR_TYPE: &str = "E-MIR-TYPE";
+const ERR_MIR_ZONE_A_HEAP_ALLOC: &str = "E-MIR-ZONE-A-HEAP-ALLOC";
 
 /// Diagnostic code emitted when a `match` expression is non-exhaustive.
 pub const ERR_PAT_NON_EXHAUSTIVE: &str = "E-PAT-NON-EXHAUSTIVE";
@@ -187,23 +190,23 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
     {
         let design_has_heap_collection = design_uses_dynamic_collection(program);
         for err_msg in zone_a_errs {
-            if err_msg.starts_with("E-MIR-ZONE-A-HEAP-ALLOC") {
+            if err_msg.starts_with(ERR_MIR_ZONE_A_HEAP_ALLOC) {
                 let is_zone_b_collection = !design_has_heap_collection
                     && (err_msg.contains("`Vec<...>`")
                         || err_msg.contains("`BTreeMap<...>`")
                         || err_msg.contains("`BTreeSet<...>`"));
                 if !is_zone_b_collection {
                     diagnostics.push(MirDiagnostic {
-                            code: "E-MIR-ZONE-A-HEAP-ALLOC".to_string(),
+                            code: ERR_MIR_ZONE_A_HEAP_ALLOC.to_string(),
                             function: "<zone_a>".to_string(),
                             message: err_msg,
                             witness: Some("Zone A M0-ANF zero-allocation check".to_string()),
                             fix_hint: "Replace dynamic heap allocation with fixed-capacity core_m0 `Bounded*` types or move out of Zone A.".to_string(),
                         });
                 }
-            } else if err_msg.starts_with("E-MEM-STACK-OVERFLOW") {
+            } else if err_msg.starts_with(ERR_E_MEM_STACK_OVERFLOW) {
                 diagnostics.push(MirDiagnostic {
-                        code: "E-MEM-STACK-OVERFLOW".to_string(),
+                        code: ERR_E_MEM_STACK_OVERFLOW.to_string(),
                         function: "<zone_a>".to_string(),
                         message: err_msg,
                         witness: Some(format!(
@@ -266,7 +269,7 @@ impl SccpLattice {
 pub fn run_worklist_sccp_and_dce(func: &mut MirFunction) -> Result<OptStats, String> {
     if !func.blocks.contains_key(&func.entry) {
         return Err(format!(
-            "E-MIR-ENTRY: function `{}` is missing entry block {}",
+            "{ERR_MIR_ENTRY}: function `{}` is missing entry block {}",
             func.name, func.entry
         ));
     }
@@ -433,7 +436,7 @@ pub fn run_worklist_sccp_and_dce(func: &mut MirFunction) -> Result<OptStats, Str
                     }
                     Operand::ConstInt(val) => {
                         return Err(format!(
-                            "E-MIR-TYPE: branch condition in `{func_name}` ({bb_id}) must be bool, found integer {val}"
+                            "{ERR_MIR_TYPE}: branch condition in `{func_name}` ({bb_id}) must be bool, found integer {val}"
                         ));
                     }
                     Operand::Local(_) if *then_bb == *else_bb => {
@@ -525,7 +528,7 @@ impl SccpWorklistState {
                     }
                     SccpLattice::ConstInt(val) => {
                         return Err(format!(
-                            "E-MIR-TYPE: branch condition in `{func_name}` ({bb_id}) must be bool, found integer {val}"
+                            "{ERR_MIR_TYPE}: branch condition in `{func_name}` ({bb_id}) must be bool, found integer {val}"
                         ));
                     }
                     SccpLattice::Bottom => {
@@ -579,7 +582,7 @@ fn sccp_eval_binary(
 ) -> Result<SccpLattice, String> {
     if op == MirBinOp::Div && rhs == SccpLattice::ConstInt(0) {
         return Err(format!(
-            "E-MIR-DIV-ZERO: compile-time division by zero in `{func_name}` ({bb_id}) assigning {dst}"
+            "{ERR_MIR_DIV_ZERO}: compile-time division by zero in `{func_name}` ({bb_id}) assigning {dst}"
         ));
     }
 
@@ -593,22 +596,22 @@ fn sccp_eval_binary(
                 let res = match op {
                     MirBinOp::Add => a_i64.checked_add(b_i64).ok_or_else(|| {
                         format!(
-                            "E-MIR-OVERFLOW: compile-time i64 addition overflow ({a_i64} + {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                            "{ERR_MIR_OVERFLOW}: compile-time i64 addition overflow ({a_i64} + {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
                         )
                     })?,
                     MirBinOp::Sub => a_i64.checked_sub(b_i64).ok_or_else(|| {
                         format!(
-                            "E-MIR-OVERFLOW: compile-time i64 subtraction overflow ({a_i64} - {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                            "{ERR_MIR_OVERFLOW}: compile-time i64 subtraction overflow ({a_i64} - {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
                         )
                     })?,
                     MirBinOp::Mul => a_i64.checked_mul(b_i64).ok_or_else(|| {
                         format!(
-                            "E-MIR-OVERFLOW: compile-time i64 multiplication overflow ({a_i64} * {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                            "{ERR_MIR_OVERFLOW}: compile-time i64 multiplication overflow ({a_i64} * {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
                         )
                     })?,
                     MirBinOp::Div => a_i64.checked_div(b_i64).ok_or_else(|| {
                         format!(
-                            "E-MIR-OVERFLOW: compile-time i64 division overflow ({a_i64} / {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                            "{ERR_MIR_OVERFLOW}: compile-time i64 division overflow ({a_i64} / {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
                         )
                     })?,
                     MirBinOp::Eq | MirBinOp::Lt | MirBinOp::Gt => return Ok(SccpLattice::Bottom),
@@ -622,12 +625,12 @@ fn sccp_eval_binary(
         (SccpLattice::ConstBool(a), SccpLattice::ConstBool(b)) => match op {
             MirBinOp::Eq => Ok(SccpLattice::ConstBool(a == b)),
             _ => Err(format!(
-                "E-MIR-TYPE: operator `{op}` is invalid for bool operands in `{func_name}` ({bb_id}) assigning {dst}"
+                "{ERR_MIR_TYPE}: operator `{op}` is invalid for bool operands in `{func_name}` ({bb_id}) assigning {dst}"
             )),
         },
         (SccpLattice::ConstInt(_), SccpLattice::ConstBool(_))
         | (SccpLattice::ConstBool(_), SccpLattice::ConstInt(_)) => Err(format!(
-            "E-MIR-TYPE: mismatched operand types for `{op}` in `{func_name}` ({bb_id}) assigning {dst}"
+            "{ERR_MIR_TYPE}: mismatched operand types for `{op}` in `{func_name}` ({bb_id}) assigning {dst}"
         )),
     }
 }
@@ -641,7 +644,7 @@ fn sccp_checked_i64(
 ) -> Result<i64, String> {
     i64::try_from(val).map_err(|_| {
         format!(
-            "E-MIR-OVERFLOW: compile-time i64 range overflow for operand {val} in `{op}` inside `{func_name}` ({bb_id}) assigning {dst} (valid range {}..={})",
+            "{ERR_MIR_OVERFLOW}: compile-time i64 range overflow for operand {val} in `{op}` inside `{func_name}` ({bb_id}) assigning {dst} (valid range {}..={})",
             i64::MIN,
             i64::MAX
         )
@@ -911,7 +914,7 @@ fn extract_mir_error_witness(err_msg: &str) -> Option<String> {
         }
     }
 
-    if err_msg.starts_with("E-MIR-DIV-ZERO") {
+    if err_msg.starts_with(ERR_MIR_DIV_ZERO) {
         return Some("divisor = 0".to_string());
     }
 
@@ -923,19 +926,19 @@ fn mir_error_to_diagnostic(func_name: &str, err_msg: String) -> MirDiagnostic {
         .split(':')
         .next()
         .filter(|prefix| prefix.starts_with("E-"))
-        .unwrap_or("E-MIR-OPT")
+        .unwrap_or(ERR_MIR_OPT)
         .to_string();
 
     let witness = extract_mir_error_witness(&err_msg);
 
     let fix_hint = match code.as_str() {
-        "E-MIR-DIV-ZERO" | ERR_MIR_CONST_DIV_ZERO => {
+        ERR_MIR_DIV_ZERO | ERR_MIR_CONST_DIV_ZERO => {
             "Ensure the divisor is proven non-zero before dividing.".to_string()
         }
-        "E-MIR-OVERFLOW" | ERR_MIR_CONST_OVERFLOW => {
+        ERR_MIR_OVERFLOW | ERR_MIR_CONST_OVERFLOW => {
             "Keep compile-time arithmetic operands and results within signed bounds.".to_string()
         }
-        "E-MIR-TYPE" => {
+        ERR_MIR_TYPE => {
             "Ensure branch conditions evaluate to Bool and binary operands have matching types."
                 .to_string()
         }

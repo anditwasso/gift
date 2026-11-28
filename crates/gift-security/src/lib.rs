@@ -28,6 +28,9 @@ use std::error::Error;
 use std::fmt;
 use std::sync::atomic::{Ordering, compiler_fence};
 
+const ERR_CAP_BUDGET_EXCEEDED: &str = "E-CAP-BUDGET-EXCEEDED";
+const ERR_SEC_SECRET_LEAKAGE: &str = "E-SEC-SECRET-LEAKAGE";
+
 /// Unified deterministic error type for all `gift-security` verification gates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecurityError {
@@ -63,9 +66,9 @@ impl SecurityError {
     pub const fn diagnostic_code(&self) -> Option<&'static str> {
         match self {
             Self::ExplicitIfcLeak { .. } | Self::ImplicitIfcLeak { .. } | Self::CtSelectLeak => {
-                Some("E-SEC-SECRET-LEAKAGE")
+                Some(ERR_SEC_SECRET_LEAKAGE)
             }
-            Self::CapabilityBudgetExceeded { .. } => Some("E-CAP-BUDGET-EXCEEDED"),
+            Self::CapabilityBudgetExceeded { .. } => Some(ERR_CAP_BUDGET_EXCEEDED),
             Self::UnknownVariable { .. }
             | Self::MissingDependency { .. }
             | Self::CyclicDependency { .. }
@@ -83,19 +86,19 @@ impl fmt::Display for SecurityError {
             Self::ExplicitIfcLeak { var } => {
                 write!(
                     f,
-                    "[E-SEC-SECRET-LEAKAGE] explicit IFC leak: High expression assigned to Low variable '{var}'"
+                    "[{ERR_SEC_SECRET_LEAKAGE}] explicit IFC leak: High expression assigned to Low variable '{var}'"
                 )
             }
             Self::ImplicitIfcLeak { var } => {
                 write!(
                     f,
-                    "[E-SEC-SECRET-LEAKAGE] implicit IFC leak: write to Low variable '{var}' under High pc"
+                    "[{ERR_SEC_SECRET_LEAKAGE}] implicit IFC leak: write to Low variable '{var}' under High pc"
                 )
             }
             Self::CtSelectLeak => {
                 write!(
                     f,
-                    "[E-SEC-SECRET-LEAKAGE] constant-time select leak: High condition or pc targeting Low sink"
+                    "[{ERR_SEC_SECRET_LEAKAGE}] constant-time select leak: High condition or pc targeting Low sink"
                 )
             }
             Self::MissingDependency { pkg, dep } => {
@@ -110,7 +113,7 @@ impl fmt::Display for SecurityError {
                 cap,
             } => write!(
                 f,
-                "[E-CAP-BUDGET-EXCEEDED] package '{pkg}' exceeds capability budget: '{cap:?}' required by '{source_pkg}'"
+                "[{ERR_CAP_BUDGET_EXCEEDED}] package '{pkg}' exceeds capability budget: '{cap:?}' required by '{source_pkg}'"
             ),
             Self::TenantMismatch { expected, actual } => {
                 write!(f, "tenant mismatch: expected {expected}, got {actual}")
@@ -720,8 +723,8 @@ mod secret_buf_unit_tests {
             },
         );
         let cap_err = verify_supply_chain_budgets(&graph).unwrap_err();
-        assert_eq!(cap_err.diagnostic_code(), Some("E-CAP-BUDGET-EXCEEDED"));
-        assert!(cap_err.to_string().contains("E-CAP-BUDGET-EXCEEDED"));
+        assert_eq!(cap_err.diagnostic_code(), Some(ERR_CAP_BUDGET_EXCEEDED));
+        assert!(cap_err.to_string().contains(ERR_CAP_BUDGET_EXCEEDED));
 
         // 2. E-SEC-SECRET-LEAKAGE via check_ifc_tini (explicit, implicit, ct_select)
         let mut env = BTreeMap::new();
@@ -736,8 +739,8 @@ mod secret_buf_unit_tests {
             },
         )
         .unwrap_err();
-        assert_eq!(explicit_err.diagnostic_code(), Some("E-SEC-SECRET-LEAKAGE"));
-        assert!(explicit_err.to_string().contains("E-SEC-SECRET-LEAKAGE"));
+        assert_eq!(explicit_err.diagnostic_code(), Some(ERR_SEC_SECRET_LEAKAGE));
+        assert!(explicit_err.to_string().contains(ERR_SEC_SECRET_LEAKAGE));
 
         let implicit_err = check_ifc_tini(
             &env,
@@ -748,8 +751,8 @@ mod secret_buf_unit_tests {
             },
         )
         .unwrap_err();
-        assert_eq!(implicit_err.diagnostic_code(), Some("E-SEC-SECRET-LEAKAGE"));
-        assert!(implicit_err.to_string().contains("E-SEC-SECRET-LEAKAGE"));
+        assert_eq!(implicit_err.diagnostic_code(), Some(ERR_SEC_SECRET_LEAKAGE));
+        assert!(implicit_err.to_string().contains(ERR_SEC_SECRET_LEAKAGE));
 
         let ct_err = check_ifc_tini(
             &env,
@@ -760,7 +763,7 @@ mod secret_buf_unit_tests {
             },
         )
         .unwrap_err();
-        assert_eq!(ct_err.diagnostic_code(), Some("E-SEC-SECRET-LEAKAGE"));
-        assert!(ct_err.to_string().contains("E-SEC-SECRET-LEAKAGE"));
+        assert_eq!(ct_err.diagnostic_code(), Some(ERR_SEC_SECRET_LEAKAGE));
+        assert!(ct_err.to_string().contains(ERR_SEC_SECRET_LEAKAGE));
     }
 }

@@ -12,6 +12,8 @@ use super::diagnostics::{is_scan_ident_continue, is_scan_ident_start};
 use super::navigation::compute_hover_from_db;
 use super::*;
 
+const ERR_P1_CHECK: &str = "E-P1-CHECK";
+
 /// Runs the JSON-RPC 2.0 `Content-Length` framed stdio loop until `exit` or EOF.
 pub fn run_stdio_loop<R: BufRead, W: Write>(reader: R, writer: W) -> io::Result<()> {
     let mut server = LspServer::new();
@@ -606,7 +608,7 @@ fn p1_parse_diag_parts(raw: &str) -> (usize, usize, String, String) {
         }
     }
 
-    (0, 0, "E-P1-CHECK".to_string(), raw.trim().to_string())
+    (0, 0, ERR_P1_CHECK.to_string(), raw.trim().to_string())
 }
 
 fn p1_build_publish_diagnostics(uri: &str, text: &str) -> String {

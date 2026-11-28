@@ -39,6 +39,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
+const ERR_CGN_RUST0_EMIT: &str = "E-CGN-RUST0-EMIT";
+
 use crate::spine_driver::{STAGE_6_RUST0, UnifiedDiagnostic};
 use crate::spine_stage1_cst_hir::SourceFile;
 use crate::spine_stage6_rust0::{SpineRustArtifact, emit_program_rust0};
@@ -681,7 +683,7 @@ pub fn compile_hygienic_workspace_binary_rust0(
 
     let artifact = emit_program_rust0(crate_name, &pruned_program).map_err(|msg| {
         vec![UnifiedDiagnostic {
-            code: "E-CGN-RUST0-EMIT".to_string(),
+            code: ERR_CGN_RUST0_EMIT.to_string(),
             stage: STAGE_6_RUST0.to_string(),
             file: root_file.clone(),
             line: 1,

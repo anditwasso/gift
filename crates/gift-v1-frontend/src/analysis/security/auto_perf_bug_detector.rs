@@ -714,7 +714,7 @@ mod tests {
         assert_eq!(report.count_of(PerfBugKind::NPlusOnePortCall), 3);
         assert!(report.has_error_code(E_PERF_N_PLUS_ONE_PORT));
         for diag in &report.diagnostics {
-            assert_eq!(diag.error_code, "E-PERF-N-PLUS-ONE-PORT");
+            assert_eq!(diag.error_code, E_PERF_N_PLUS_ONE_PORT);
             assert!(diag.suggestion.contains("batch_fetch(ids)"));
         }
     }
@@ -767,7 +767,7 @@ mod tests {
         assert_eq!(report.count_of(PerfBugKind::UnboundedLoopAlloc), 3);
         assert!(report.has_error_code(E_PERF_UNBOUNDED_LOOP_ALLOC));
         for diag in &report.diagnostics {
-            assert_eq!(diag.error_code, "E-PERF-UNBOUNDED-LOOP-ALLOC");
+            assert_eq!(diag.error_code, E_PERF_UNBOUNDED_LOOP_ALLOC);
             assert!(diag.suggestion.contains("with_capacity"));
             assert!(diag.suggestion.contains("@cap(N)"));
         }
@@ -835,7 +835,7 @@ mod tests {
         assert_eq!(report.count_of(PerfBugKind::QuadraticNestedScan), 1);
         assert!(report.has_error_code(E_PERF_QUADRATIC_LOOP));
         let diag = &report.diagnostics[0];
-        assert_eq!(diag.error_code, "E-PERF-QUADRATIC-LOOP");
+        assert_eq!(diag.error_code, E_PERF_QUADRATIC_LOOP);
         assert!(diag.suggestion.contains("BTreeMap"));
         assert!(diag.suggestion.contains("O((N + M) log M)"));
     }
@@ -1031,9 +1031,9 @@ mod tests {
         assert_eq!(report.count_of(PerfBugKind::UnclosedLease), 1);
 
         let rendered = report.render_summary();
-        assert!(rendered.contains("E-PERF-N-PLUS-ONE-PORT"));
-        assert!(rendered.contains("E-PERF-UNBOUNDED-LOOP-ALLOC"));
-        assert!(rendered.contains("E-PERF-QUADRATIC-LOOP"));
-        assert!(rendered.contains("E-PERF-UNCLOSED-LEASE"));
+        assert!(rendered.contains(E_PERF_N_PLUS_ONE_PORT));
+        assert!(rendered.contains(E_PERF_UNBOUNDED_LOOP_ALLOC));
+        assert!(rendered.contains(E_PERF_QUADRATIC_LOOP));
+        assert!(rendered.contains(E_PERF_UNCLOSED_LEASE));
     }
 }

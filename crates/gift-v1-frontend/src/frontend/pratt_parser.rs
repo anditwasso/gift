@@ -8,6 +8,17 @@ use crate::{
     RecordDecl, RecordField, Span, SpecConservesDecl, Stmt, Token, TokenKind, Type, UseDecl, lex,
 };
 use std::collections::BTreeSet;
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_SYN_EXPECTED_IDENT,
+    ERR_E_SYN_UNEXPECTED_TOKEN,
+};
+
+const ERR_E_SYN_EXPECTED_SEMI: &str = "E-SYN-EXPECTED-SEMI";
+const ERR_E_SYN_EXPECTED_TYPE_BODY: &str = "E-SYN-EXPECTED-TYPE-BODY";
+const ERR_E_SYN_RECURSION_LIMIT: &str = "E-SYN-RECURSION-LIMIT";
+const ERR_E_SYN_TOP_LEVEL: &str = "E-SYN-TOP-LEVEL";
+const ERR_E_SYN_UNEXPECTED_EOF: &str = "E-SYN-UNEXPECTED-EOF";
+const ERR_E_TOT_UNBOUNDED_LOOP: &str = "E-TOT-UNBOUNDED-LOOP";
 
 // ============================================================================
 // Parser (Recursive Descent + Pratt Expression Parser)
@@ -37,7 +48,7 @@ impl Parser {
     fn enter_recursion(&mut self) -> Result<(), FrontendDiag> {
         if self.depth >= MAX_RECURSION_DEPTH {
             return Err(FrontendDiag::new(
-                "E-SYN-RECURSION-LIMIT",
+                ERR_E_SYN_RECURSION_LIMIT,
                 format!("maximum nesting/recursion depth ({MAX_RECURSION_DEPTH}) exceeded"),
                 self.current_span(),
             ));
@@ -101,20 +112,20 @@ impl Parser {
         if self.check_kind(&expected) {
             self.advance().ok_or_else(|| {
                 FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-EOF",
+                    ERR_E_SYN_UNEXPECTED_EOF,
                     format!("expected {label}, found end of input"),
                     self.current_span(),
                 )
             })
         } else if let Some(tok) = self.peek().cloned() {
             Err(FrontendDiag::new(
-                "E-SYN-UNEXPECTED-TOKEN",
+                ERR_E_SYN_UNEXPECTED_TOKEN,
                 format!("expected {label}, found `{:?}`", tok.kind),
                 tok.span,
             ))
         } else {
             Err(FrontendDiag::new(
-                "E-SYN-UNEXPECTED-EOF",
+                ERR_E_SYN_UNEXPECTED_EOF,
                 format!("expected {label}, found end of input"),
                 self.current_span(),
             ))
@@ -128,7 +139,7 @@ impl Parser {
     fn expect_ident(&mut self, label: &str) -> Result<(String, Span), FrontendDiag> {
         let Some(tok) = self.peek().cloned() else {
             return Err(FrontendDiag::new(
-                "E-SYN-UNEXPECTED-EOF",
+                ERR_E_SYN_UNEXPECTED_EOF,
                 format!("expected {label}, found end of input"),
                 self.current_span(),
             ));
@@ -138,7 +149,7 @@ impl Parser {
             Ok((name, tok.span))
         } else {
             Err(FrontendDiag::new(
-                "E-SYN-EXPECTED-IDENT",
+                ERR_E_SYN_EXPECTED_IDENT,
                 format!("expected {label}, found `{:?}`", tok.kind),
                 tok.span,
             ))
@@ -148,7 +159,7 @@ impl Parser {
     fn expect_path_segment(&mut self, label: &str) -> Result<(String, Span), FrontendDiag> {
         let Some(tok) = self.peek().cloned() else {
             return Err(FrontendDiag::new(
-                "E-SYN-UNEXPECTED-EOF",
+                ERR_E_SYN_UNEXPECTED_EOF,
                 format!("expected {label}, found end of input"),
                 self.current_span(),
             ));
@@ -163,7 +174,7 @@ impl Parser {
                 Ok((kw.as_str().to_string(), tok.span))
             }
             _ => Err(FrontendDiag::new(
-                "E-SYN-EXPECTED-IDENT",
+                ERR_E_SYN_EXPECTED_IDENT,
                 format!("expected {label}, found `{:?}`", tok.kind),
                 tok.span,
             )),
@@ -223,7 +234,7 @@ impl Parser {
         while !self.check_kind(&TokenKind::RBrace) {
             if self.peek().is_none() {
                 return Err(FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-EOF",
+                    ERR_E_SYN_UNEXPECTED_EOF,
                     "unterminated `design` block",
                     self.current_span(),
                 ));
@@ -232,7 +243,7 @@ impl Parser {
             if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Ident(s)) if s == "state") {
                 let Some(st_tok) = self.advance() else {
                     return Err(FrontendDiag::new(
-                        "E-SYN-UNEXPECTED-EOF",
+                        ERR_E_SYN_UNEXPECTED_EOF,
                         "expected `state`, found end of input",
                         self.current_span(),
                     ));
@@ -288,7 +299,7 @@ impl Parser {
                     }
                     other => {
                         return Err(FrontendDiag::new(
-                            "E-SYN-UNEXPECTED-TOKEN",
+                            ERR_E_SYN_UNEXPECTED_TOKEN,
                             format!(
                                 "expected integer initial value for state `{field_name}`, found `{other:?}`"
                             ),
@@ -332,7 +343,7 @@ impl Parser {
                 while !self.check_kind(&TokenKind::RBrace) {
                     if self.peek().is_none() {
                         return Err(FrontendDiag::new(
-                            "E-SYN-UNEXPECTED-EOF",
+                            ERR_E_SYN_UNEXPECTED_EOF,
                             "unterminated `on` transition block",
                             self.current_span(),
                         ));
@@ -383,7 +394,7 @@ impl Parser {
                     specs.push(DesignSpecItem::Must(Expr::UnaryNot(Box::new(forbidden))));
                 } else {
                     return Err(FrontendDiag::new(
-                        "E-SYN-UNEXPECTED-TOKEN",
+                        ERR_E_SYN_UNEXPECTED_TOKEN,
                         "expected `conserves`, `must`, or `forbid` after `spec` inside `design`",
                         self.current_span(),
                     ));
@@ -391,13 +402,13 @@ impl Parser {
             } else {
                 let Some(tok) = self.peek().cloned() else {
                     return Err(FrontendDiag::new(
-                        "E-SYN-UNEXPECTED-EOF",
+                        ERR_E_SYN_UNEXPECTED_EOF,
                         "unterminated `design` block",
                         self.current_span(),
                     ));
                 };
                 return Err(FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-TOKEN",
+                    ERR_E_SYN_UNEXPECTED_TOKEN,
                     format!(
                         "expected `state`, `on`, or `spec` inside `design`, found `{:?}`",
                         tok.kind
@@ -455,13 +466,13 @@ impl Parser {
             } else {
                 let tok = self.peek().cloned().ok_or_else(|| {
                     FrontendDiag::new(
-                        "E-SYN-UNEXPECTED-EOF",
+                        ERR_E_SYN_UNEXPECTED_EOF,
                         "expected `module`, `use`, `type`, `spec`, `effect`, `design`, or `fn` declaration",
                         self.current_span(),
                     )
                 })?;
                 return Err(FrontendDiag::new(
-                    "E-SYN-TOP-LEVEL",
+                    ERR_E_SYN_TOP_LEVEL,
                     format!(
                         "expected top-level `module`, `use`, `type`, `spec`, `effect`, `design`, or `fn` declaration, found `{:?}`",
                         tok.kind
@@ -493,7 +504,7 @@ impl Parser {
         while !self.check_kind(&TokenKind::RBrace) {
             if self.peek().is_none() {
                 return Err(FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-EOF",
+                    ERR_E_SYN_UNEXPECTED_EOF,
                     "unterminated record type declaration",
                     self.current_span(),
                 ));
@@ -633,7 +644,7 @@ impl Parser {
                 Ok(())
             } else {
                 Err(FrontendDiag::new(
-                    "E-SYN-EXPECTED-TYPE-BODY",
+                    ERR_E_SYN_EXPECTED_TYPE_BODY,
                     "expected record `(...)` / `{...}` or enum `| Variant(...)`",
                     self.current_span(),
                 ))
@@ -688,7 +699,7 @@ impl Parser {
         while !self.check_kind(&TokenKind::RBrace) {
             if self.peek().is_none() {
                 return Err(FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-EOF",
+                    ERR_E_SYN_UNEXPECTED_EOF,
                     "unterminated `effect` block",
                     self.current_span(),
                 ));
@@ -862,7 +873,7 @@ impl Parser {
         while !self.check_kind(&TokenKind::RBrace) {
             if self.peek().is_none() {
                 return Err(FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-EOF",
+                    ERR_E_SYN_UNEXPECTED_EOF,
                     "unterminated `{` block",
                     self.current_span(),
                 ));
@@ -873,7 +884,7 @@ impl Parser {
             {
                 let bind_tok = self.advance().ok_or_else(|| {
                     FrontendDiag::new(
-                        "E-SYN-UNEXPECTED-EOF",
+                        ERR_E_SYN_UNEXPECTED_EOF,
                         "unterminated `bind` statement",
                         self.current_span(),
                     )
@@ -884,7 +895,7 @@ impl Parser {
                 if self.check_kind(&TokenKind::Semi) {
                     let semi = self.advance().ok_or_else(|| {
                         FrontendDiag::new(
-                            "E-SYN-UNEXPECTED-EOF",
+                            ERR_E_SYN_UNEXPECTED_EOF,
                             "unterminated `bind` statement",
                             self.current_span(),
                         )
@@ -913,7 +924,7 @@ impl Parser {
             {
                 let check_tok = self.advance().ok_or_else(|| {
                     FrontendDiag::new(
-                        "E-SYN-UNEXPECTED-EOF",
+                        ERR_E_SYN_UNEXPECTED_EOF,
                         "unterminated `check` statement",
                         self.current_span(),
                     )
@@ -1000,8 +1011,8 @@ impl Parser {
                 });
             } else if self.check_kw(Keyword::While) || self.check_kw(Keyword::Loop) {
                 return Err(FrontendDiag::new(
-                    "E-TOT-UNBOUNDED-LOOP",
-                    "E-TOT-UNBOUNDED-LOOP: unbounded while/loop is forbidden in Gift v1.0; use bounded 'for i in 0..N' instead",
+                    ERR_E_TOT_UNBOUNDED_LOOP,
+                    format!("{ERR_E_TOT_UNBOUNDED_LOOP}: unbounded while/loop is forbidden in Gift v1.0; use bounded 'for i in 0..N' instead"),
                     self.current_span(),
                 ));
             } else if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Ident(_)))
@@ -1053,7 +1064,7 @@ impl Parser {
                     break;
                 } else {
                     return Err(FrontendDiag::new(
-                        "E-SYN-EXPECTED-SEMI",
+                        ERR_E_SYN_EXPECTED_SEMI,
                         "expected `;` or `}` after expression",
                         self.current_span(),
                     ));
@@ -1125,7 +1136,7 @@ impl Parser {
                         continue;
                     }
                     return Err(FrontendDiag::new(
-                        "E-SYN-UNEXPECTED-TOKEN",
+                        ERR_E_SYN_UNEXPECTED_TOKEN,
                         format!(
                             "operation call `.{member}(...)` is only supported on effect names"
                         ),
@@ -1193,7 +1204,7 @@ impl Parser {
     fn parse_prefix_expr(&mut self, allow_struct_lit: bool) -> Result<Expr, FrontendDiag> {
         let tok = self.peek().cloned().ok_or_else(|| {
             FrontendDiag::new(
-                "E-SYN-UNEXPECTED-EOF",
+                ERR_E_SYN_UNEXPECTED_EOF,
                 "expected expression, found end of input",
                 self.current_span(),
             )
@@ -1259,8 +1270,8 @@ impl Parser {
             }
             TokenKind::Keyword(Keyword::While) | TokenKind::Keyword(Keyword::Loop) => {
                 Err(FrontendDiag::new(
-                    "E-TOT-UNBOUNDED-LOOP",
-                    "E-TOT-UNBOUNDED-LOOP: unbounded while/loop is forbidden in Gift v1.0; use bounded 'for i in 0..N' instead",
+                    ERR_E_TOT_UNBOUNDED_LOOP,
+                    format!("{ERR_E_TOT_UNBOUNDED_LOOP}: unbounded while/loop is forbidden in Gift v1.0; use bounded 'for i in 0..N' instead"),
                     tok.span,
                 ))
             }
@@ -1365,7 +1376,7 @@ impl Parser {
                 Ok(Expr::Var(name))
             }
             other => Err(FrontendDiag::new(
-                "E-SYN-UNEXPECTED-TOKEN",
+                ERR_E_SYN_UNEXPECTED_TOKEN,
                 format!("unexpected token `{other:?}` in expression"),
                 tok.span,
             )),
@@ -1382,7 +1393,7 @@ impl Parser {
         while !self.check_kind(&TokenKind::RBrace) {
             if self.peek().is_none() {
                 return Err(FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-EOF",
+                    ERR_E_SYN_UNEXPECTED_EOF,
                     "unterminated record literal",
                     self.current_span(),
                 ));
@@ -1416,7 +1427,7 @@ impl Parser {
         while !self.check_kind(&TokenKind::RBrace) {
             if self.peek().is_none() {
                 return Err(FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-EOF",
+                    ERR_E_SYN_UNEXPECTED_EOF,
                     "unterminated `match` expression",
                     self.current_span(),
                 ));
@@ -1426,7 +1437,7 @@ impl Parser {
                 self.advance();
             } else {
                 return Err(FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-TOKEN",
+                    ERR_E_SYN_UNEXPECTED_TOKEN,
                     "expected `.` between enum type and variant in match arm",
                     self.current_span(),
                 ));
@@ -1444,7 +1455,7 @@ impl Parser {
                 self.advance();
             } else if !self.check_kind(&TokenKind::RBrace) {
                 return Err(FrontendDiag::new(
-                    "E-SYN-UNEXPECTED-TOKEN",
+                    ERR_E_SYN_UNEXPECTED_TOKEN,
                     "expected `,` or `}` after match arm",
                     self.current_span(),
                 ));

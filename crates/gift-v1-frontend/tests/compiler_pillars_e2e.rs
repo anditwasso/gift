@@ -22,6 +22,9 @@
 //!
 //!   `std_prelude_registry` (all 30 `std.*` modules registered + `std.ai::propose` & `std.ffi::call_host` enforce `returns_untrusted == true`)
 
+const ERR_E_RT_CONSERVATION_VIOLATED: &str = "E-RT-CONSERVATION-VIOLATED";
+const ERR_E_RT_GUARD_FAILED: &str = "E-RT-GUARD-FAILED";
+
 use std::collections::BTreeSet;
 use std::process::Command;
 
@@ -305,8 +308,8 @@ fn gate47_p4_design_sm_lowering_wall2_and_rust2024_emission_in_memory() {
     assert!(rust_src.contains("pub struct LedgerEngineState"));
     assert!(rust_src.contains("pub enum LedgerEngineCmd"));
     assert!(rust_src.contains("Transfer(i128)"));
-    assert!(rust_src.contains("E-RT-GUARD-FAILED"));
-    assert!(rust_src.contains("E-RT-CONSERVATION-VIOLATED"));
+    assert!(rust_src.contains(ERR_E_RT_GUARD_FAILED));
+    assert!(rust_src.contains(ERR_E_RT_CONSERVATION_VIOLATED));
 
     let mut bad_spec = spec;
     bad_spec.transitions.push(DesignTransition {
@@ -335,8 +338,8 @@ fn gate47_p4_design_sm_lowering_compiles_ledger_engine_with_wall2_and_real_rustc
     assert!(rust_src.contains("pub struct LedgerEngineState"));
     assert!(rust_src.contains("pub enum LedgerEngineCmd"));
     assert!(rust_src.contains("Transfer(i128)"));
-    assert!(rust_src.contains("E-RT-GUARD-FAILED"));
-    assert!(rust_src.contains("E-RT-CONSERVATION-VIOLATED"));
+    assert!(rust_src.contains(ERR_E_RT_GUARD_FAILED));
+    assert!(rust_src.contains(ERR_E_RT_CONSERVATION_VIOLATED));
 
     // Compile the emitted Rust 2024 engine with real `rustc --edition 2024 --crate-type lib`.
     let tmp_dir = std::env::temp_dir();

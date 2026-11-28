@@ -20,6 +20,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::diagnostic_catalog_ssot::{ERR_E_EFF_LEASE_ESCAPE, ERR_E_EFF_ROW_MISMATCH};
+
 /// Diagnostic code emitted when a side effect or impure closure appears inside a pure HOF stage.
 pub const ERR_HOF_IMPURE_STAGE: &str = "E-EFF-PURE-VIOLATION";
 
@@ -810,13 +812,13 @@ pub fn validate_no_lease_escape(
             Some(CaptureMode::ByValue) => {
                 return Err(format!(
                     "{}: scoped lease `{lease}` cannot be moved by value into closure",
-                    "E-EFF-LEASE-ESCAPE"
+                    ERR_E_EFF_LEASE_ESCAPE
                 ));
             }
             Some(CaptureMode::ByRef) if closure_escapes_scope => {
                 return Err(format!(
                     "{}: scoped lease `{lease}` cannot escape lexical `with_lease` region via escaping closure",
-                    "E-EFF-LEASE-ESCAPE"
+                    ERR_E_EFF_LEASE_ESCAPE
                 ));
             }
             _ => {}
@@ -854,7 +856,7 @@ pub fn unify_effect_rows(
     if !missing.is_empty() && caller_allowed.row_var.is_none() {
         return Err(format!(
             "{}: callee requires unhandled effects [{}] not permitted by closed caller effect row",
-            "E-EFF-ROW-MISMATCH",
+            ERR_E_EFF_ROW_MISMATCH,
             missing.join(", ")
         ));
     }
@@ -864,13 +866,13 @@ pub fn unify_effect_rows(
             None => {
                 return Err(format!(
                     "{}: open callee effect row variable `{callee_var}` cannot unify with closed caller effect row",
-                    "E-EFF-ROW-MISMATCH"
+                    ERR_E_EFF_ROW_MISMATCH
                 ));
             }
             Some(caller_var) if caller_var != callee_var => {
                 return Err(format!(
                     "{}: effect row tail mismatch between caller `{caller_var}` and callee `{callee_var}`",
-                    "E-EFF-ROW-MISMATCH"
+                    ERR_E_EFF_ROW_MISMATCH
                 ));
             }
             Some(_) => {}
@@ -1120,14 +1122,14 @@ mod tests {
             parse_gift_closure("|x: Int| db_lease.read(x)", &leases).expect("should parse");
         let err_escape = validate_no_lease_escape(&escaping_ref, &leases, true)
             .expect_err("escaping closure capturing lease must be rejected");
-        assert!(err_escape.starts_with("E-EFF-LEASE-ESCAPE"));
+        assert!(err_escape.starts_with(ERR_E_EFF_LEASE_ESCAPE));
 
         // Non-escaping closure moving a scoped lease by value -> E-EFF-LEASE-ESCAPE
         let moved_lease =
             parse_gift_closure("|x: Int| drop(db_lease); x", &leases).expect("should parse");
         let err_move = validate_no_lease_escape(&moved_lease, &leases, false)
             .expect_err("moving lease by value must be rejected");
-        assert!(err_move.starts_with("E-EFF-LEASE-ESCAPE"));
+        assert!(err_move.starts_with(ERR_E_EFF_LEASE_ESCAPE));
 
         // Non-escaping lexical closure borrowing lease by ref -> Ok
         validate_no_lease_escape(&escaping_ref, &leases, false)
@@ -1151,7 +1153,7 @@ mod tests {
         };
         let err_missing = unify_effect_rows(&closed_audit, &requires_db)
             .expect_err("unhandled Db effect in closed caller row must fail");
-        assert!(err_missing.starts_with("E-EFF-ROW-MISMATCH"));
+        assert!(err_missing.starts_with(ERR_E_EFF_ROW_MISMATCH));
 
         let open_callee = EffectRow {
             effects: scope(&["Audit"]),
@@ -1159,7 +1161,7 @@ mod tests {
         };
         let err_open = unify_effect_rows(&closed_audit, &open_callee)
             .expect_err("open callee row in closed caller row must fail");
-        assert!(err_open.starts_with("E-EFF-ROW-MISMATCH"));
+        assert!(err_open.starts_with(ERR_E_EFF_ROW_MISMATCH));
 
         let open_caller_other = EffectRow {
             effects: scope(&["Audit"]),
@@ -1167,7 +1169,7 @@ mod tests {
         };
         let err_tail = unify_effect_rows(&open_caller_other, &open_callee)
             .expect_err("mismatched row tail variables must fail");
-        assert!(err_tail.starts_with("E-EFF-ROW-MISMATCH"));
+        assert!(err_tail.starts_with(ERR_E_EFF_ROW_MISMATCH));
 
         // Clean subset unification (closed caller permits superset)
         let closed_superset = EffectRow {

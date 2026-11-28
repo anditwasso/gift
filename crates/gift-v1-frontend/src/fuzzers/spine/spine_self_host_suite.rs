@@ -41,7 +41,12 @@ use crate::spine_stage6_vm::run_program_on_vm_with_effects;
 use crate::spine_wire_bundle_emitter::{STAGE_WIRE_BUNDLE, build_and_package_wire_bundle};
 use crate::surface_desugarer::desugar_surface_gift;
 use crate::vm_full_compiler::{EffectHandlerTable, VmVal};
+use crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR;
 use serde::{Deserialize, Serialize};
+
+const ERR_PREFIX_E_EFF: &str = "E-EFF-";
+const ERR_E_PAT_NON_EXHAUSTIVE: &str = "E-PAT-NON-EXHAUSTIVE";
+const ERR_E_VM_EFFECTFUL_ENTRY: &str = "E-VM-EFFECTFUL-ENTRY";
 
 /// Canonical flagship fixture 01: Settlement engine (`examples/blueprints/settlement_engine.gift`).
 pub const SETTLEMENT_ENGINE_GIFT: &str =
@@ -356,7 +361,7 @@ pub fn verify_effectful_audit_pipeline() -> Result<FlagshipProgramVerdict, Strin
         Err(diags) => {
             let has_effectful_entry = diags
                 .iter()
-                .any(|d| d.message.contains("E-VM-EFFECTFUL-ENTRY"));
+                .any(|d| d.message.contains(ERR_E_VM_EFFECTFUL_ENTRY));
             if !has_effectful_entry {
                 return Err(format!(
                     "{file_name}: expected E-VM-EFFECTFUL-ENTRY from pure VM, got: {}",
@@ -516,7 +521,7 @@ pub fn verify_adversarial_negatives() -> Result<usize, String> {
     assert_proof_grade_rejection(
         "04_adversarial_negatives.gift",
         ADVERSARIAL_NEGATIVES_GIFT,
-        "E-EFF-",
+        ERR_PREFIX_E_EFF,
         false,
     )?;
     rejected_count += 1;
@@ -554,7 +559,7 @@ pub fn verify_adversarial_negatives() -> Result<usize, String> {
     assert_proof_grade_rejection(
         "04_adversarial_negatives.gift#case1_non_exhaustive",
         &case1_src,
-        "E-PAT-NON-EXHAUSTIVE",
+        ERR_E_PAT_NON_EXHAUSTIVE,
         true,
     )?;
     rejected_count += 1;
@@ -564,7 +569,7 @@ pub fn verify_adversarial_negatives() -> Result<usize, String> {
     assert_proof_grade_rejection(
         "04_adversarial_negatives.gift#case2_pure_perform",
         &case2_src,
-        "E-EFF-",
+        ERR_PREFIX_E_EFF,
         false,
     )?;
     rejected_count += 1;
@@ -576,7 +581,7 @@ pub fn verify_adversarial_negatives() -> Result<usize, String> {
     assert_proof_grade_rejection(
         "04_adversarial_negatives.gift#case3_pure_calls_effectful",
         &case3_src,
-        "E-EFF-",
+        ERR_PREFIX_E_EFF,
         false,
     )?;
     rejected_count += 1;
@@ -592,7 +597,7 @@ pub fn verify_adversarial_negatives() -> Result<usize, String> {
     assert_proof_grade_rejection(
         "04_adversarial_negatives.gift#case4_at_attribute",
         &case4_src,
-        "E-SYN-NO-AT-ATTR",
+        ERR_E_SYN_NO_AT_ATTR,
         false,
     )?;
     rejected_count += 1;

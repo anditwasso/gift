@@ -12,6 +12,8 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+const ERR_WASM_SCHEMA_DRIFT: &str = "E-WASM-SCHEMA-DRIFT";
+
 fn sample_verified_cert() -> P1VerificationCertificate {
     P1VerificationCertificate {
         always_obligations: 2,
@@ -286,7 +288,7 @@ fn test_wasm_wit_component_emits_standard_wit_and_wasip2_host_glue() {
             .rust_host_glue
             .contains("pub struct LedgerCoreWasmHostBridge")
     );
-    assert!(artifact.rust_host_glue.contains("E-WASM-SCHEMA-DRIFT"));
+    assert!(artifact.rust_host_glue.contains(ERR_WASM_SCHEMA_DRIFT));
 }
 
 #[test]

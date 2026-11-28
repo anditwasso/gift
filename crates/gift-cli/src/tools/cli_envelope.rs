@@ -173,6 +173,8 @@ mod tests {
         assert_eq!(decoded, env);
     }
 
+    use gift_v1_frontend::diagnostic_catalog_ssot::ERR_E_SSOT_LOCK_001;
+
     #[test]
     fn err_json_envelope_serializes_diagnostics_canonically() {
         let payload = SamplePayload {
@@ -180,7 +182,7 @@ mod tests {
             status: "failed".to_string(),
         };
         let diags = vec![
-            CliDiagnosticEntry::new("E-SSOT-LOCK-001", "error", "lockfile out of sync"),
+            CliDiagnosticEntry::new(ERR_E_SSOT_LOCK_001, "error", "lockfile out of sync"),
             CliDiagnosticEntry::new("W-CLI-DEP-001", "warning", "optional tool missing"),
         ];
         let env = GiftCliJsonEnvelope::err_json("docs-sync", payload.clone(), diags.clone());
@@ -195,7 +197,7 @@ mod tests {
             .expect("err envelope must serialize to canonical JSON");
         assert_eq!(
             json,
-            r#"{"schema":"gift.cli.envelope.v1","ok":false,"command":"docs-sync","data":{"items":0,"status":"failed"},"diagnostics":[{"code":"E-SSOT-LOCK-001","severity":"error","message":"lockfile out of sync"},{"code":"W-CLI-DEP-001","severity":"warning","message":"optional tool missing"}]}"#
+            format!(r#"{{"schema":"gift.cli.envelope.v1","ok":false,"command":"docs-sync","data":{{"items":0,"status":"failed"}},"diagnostics":[{{"code":"{code}","severity":"error","message":"lockfile out of sync"}},{{"code":"W-CLI-DEP-001","severity":"warning","message":"optional tool missing"}}]}}"#, code = ERR_E_SSOT_LOCK_001)
         );
 
         let decoded: GiftCliJsonEnvelope<SamplePayload> =

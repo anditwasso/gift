@@ -17,7 +17,15 @@ use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 use serde::{Deserialize, Serialize};
+use gift_v1_frontend::diagnostic_catalog_ssot::{
+    ERR_E_SSOT_LEAN_001, ERR_E_SSOT_LEAN_002, ERR_E_SSOT_LINK_001, ERR_E_SSOT_LLMS_001,
+    ERR_E_SSOT_LOCK_001, ERR_E_SSOT_REF_001, ERR_E_SSOT_REF_002, ERR_E_SSOT_SPEC_001,
+    ERR_E_SSOT_SPEC_002,
+};
 use serde_json::Value as JsonValue;
+
+#[cfg(test)]
+const ERR_E_SYN_001: &str = "E-SYN-001";
 
 /// Default minimum Lean module count gate threshold
 pub const MIN_LEAN_MODULES: usize = 56;
@@ -150,7 +158,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         let tags = extract_spec_tags(&text);
         if tags.is_empty() {
             violations.push(GateViolation {
-                code: "E-SSOT-SPEC-001".to_string(),
+                code: ERR_E_SSOT_SPEC_001.to_string(),
                 gate: "rust_spec_coverage".to_string(),
                 path: rel,
                 detail: "active Rust source file is missing `@spec(<ID>)` traceability tag".to_string(),
@@ -160,7 +168,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
             for tag in tags {
                 if !known_spec_ids.is_empty() && !known_spec_ids.contains(&tag) {
                     violations.push(GateViolation {
-                        code: "E-SSOT-SPEC-002".to_string(),
+                        code: ERR_E_SSOT_SPEC_002.to_string(),
                         gate: "rust_spec_coverage".to_string(),
                         path: rel.clone(),
                         detail: format!("`@spec({tag})` references a spec ID not registered in `docs/spec/`"),
@@ -220,7 +228,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
             if let Some(reason) = validate_doc_link(root, doc, &link, &heading_index, &stem_index) {
                 broken_doc_links += 1;
                 violations.push(GateViolation {
-                    code: "E-SSOT-LINK-001".to_string(),
+                    code: ERR_E_SSOT_LINK_001.to_string(),
                     gate: "doc_zero_dead_links".to_string(),
                     path: rel.clone(),
                     detail: format!("broken link `{link}`: {reason}"),
@@ -238,7 +246,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
 
     if lean_files.len() < cfg.min_lean_modules {
         violations.push(GateViolation {
-            code: "E-SSOT-LEAN-001".to_string(),
+            code: ERR_E_SSOT_LEAN_001.to_string(),
             gate: "lean_module_floor".to_string(),
             path: "proofs/lean4".to_string(),
             detail: format!(
@@ -261,7 +269,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         for (line_no, kw) in find_forbidden_lean_keywords(&stripped) {
             lean_forbidden_hits += 1;
             violations.push(GateViolation {
-                code: "E-SSOT-LEAN-002".to_string(),
+                code: ERR_E_SSOT_LEAN_002.to_string(),
                 gate: "lean_zero_sorry_axiom".to_string(),
                 path: format!("{rel}:{line_no}"),
                 detail: format!("forbidden `{kw}` token in Lean proof"),
@@ -278,7 +286,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         let rel = format!("docs/spec/ref/{file_name}");
         if !p.is_file() {
             violations.push(GateViolation {
-                code: "E-SSOT-REF-001".to_string(),
+                code: ERR_E_SSOT_REF_001.to_string(),
                 gate: "ref_kit_validation".to_string(),
                 path: rel,
                 detail: "missing required `docs/spec/ref/` reference artifact".to_string(),
@@ -295,7 +303,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         match res {
             Ok(()) => ref_kit_valid_count += 1,
             Err(err) => violations.push(GateViolation {
-                code: "E-SSOT-REF-002".to_string(),
+                code: ERR_E_SSOT_REF_002.to_string(),
                 gate: "ref_kit_validation".to_string(),
                 path: rel,
                 detail: err,
@@ -317,7 +325,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
     let llms_tokens = estimate_tokens(&llms_txt);
     if llms_tokens > cfg.llms_token_budget {
         violations.push(GateViolation {
-            code: "E-SSOT-LLMS-001".to_string(),
+            code: ERR_E_SSOT_LLMS_001.to_string(),
             gate: "llms_token_budget".to_string(),
             path: "llms.txt".to_string(),
             detail: format!(
@@ -340,7 +348,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         SyncMode::VerifyOnly => {
             if !lock_matches {
                 violations.push(GateViolation {
-                    code: "E-SSOT-LOCK-001".to_string(),
+                    code: ERR_E_SSOT_LOCK_001.to_string(),
                     gate: "blake3_sync_lock".to_string(),
                     path: ".sync_lock.json".to_string(),
                     detail: "`.sync_lock.json` is missing or out of sync with workspace BLAKE3 hashes; run `giftc docs-sync --write`".to_string(),
@@ -1120,7 +1128,7 @@ mod tests {
         .unwrap();
         fs::write(
             dir.join("docs/spec/ref/diagnostics.json"),
-            r#"{"version":"2.4","codes":["E-SYN-001","E-SSOT-SPEC-001"]}"#,
+            format!(r#"{{"version":"2.4","codes":["{ERR_E_SYN_001}","{ERR_E_SSOT_SPEC_001}"]}}"#),
         )
         .unwrap();
         fs::write(
@@ -1179,9 +1187,9 @@ mod tests {
         let rep = run_ssot_sync(&cfg).unwrap();
         assert!(!rep.passed);
         assert_eq!(rep.exit_code(), ExitCode::from(1));
-        assert!(rep.violations.iter().any(|v| v.code == "E-SSOT-SPEC-001"));
-        assert!(rep.violations.iter().any(|v| v.code == "E-SSOT-LINK-001"));
-        assert!(rep.violations.iter().any(|v| v.code == "E-SSOT-LEAN-002"));
+        assert!(rep.violations.iter().any(|v| v.code == ERR_E_SSOT_SPEC_001));
+        assert!(rep.violations.iter().any(|v| v.code == ERR_E_SSOT_LINK_001));
+        assert!(rep.violations.iter().any(|v| v.code == ERR_E_SSOT_LEAN_002));
         let _ = fs::remove_dir_all(&dir);
     }
 }

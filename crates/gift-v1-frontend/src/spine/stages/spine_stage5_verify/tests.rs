@@ -10,6 +10,14 @@ use super::linear_eval::{
 use super::*;
 use crate::{BinOp, DesignSpecItem, Expr};
 use std::collections::BTreeMap;
+use crate::diagnostic_catalog_ssot::ERR_E_VER_WALL2_REJECTED;
+
+const ERR_E_LIMIT_STACK_LAW: &str = "E-LIMIT-STACK-LAW";
+const ERR_E_VER_CONSERVATION_VIOLATED: &str = "E-VER-CONSERVATION-VIOLATED";
+const ERR_E_VER_INIT_INVARIANT_VIOLATED: &str = "E-VER-INIT-INVARIANT-VIOLATED";
+const ERR_E_VER_NONLINEAR_TRANSITION: &str = "E-VER-NONLINEAR-TRANSITION";
+const ERR_E_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
+const ERR_E_VER_UNKNOWN_STATE: &str = "E-VER-UNKNOWN-STATE";
 
 #[test]
 fn valid_conserving_vault_passes_live_wall2_and_produces_proof_erasure_metadata() {
@@ -110,7 +118,7 @@ fn leaking_transition_returns_concrete_counterexample() {
 
     assert_eq!(diags.len(), 1);
     let d = &diags[0];
-    assert_eq!(d.code, "E-VER-CONSERVATION-VIOLATED");
+    assert_eq!(d.code, ERR_E_VER_CONSERVATION_VIOLATED);
     assert_eq!(d.design_name, "LeakingVault");
     assert_eq!(d.transition, "Leak");
     assert!(
@@ -145,7 +153,7 @@ fn insufficient_guard_returns_non_negativity_counterexample() {
 
     assert_eq!(diags.len(), 1);
     let d = &diags[0];
-    assert_eq!(d.code, "E-VER-NONNEG-VIOLATED");
+    assert_eq!(d.code, ERR_E_VER_NONNEG_VIOLATED);
     assert_eq!(d.design_name, "UnderflowVault");
     assert_eq!(d.transition, "Withdraw");
     assert!(
@@ -179,7 +187,7 @@ fn insufficient_constant_guard_for_symbolic_debit_returns_counterexample() {
 
     assert_eq!(diags.len(), 1);
     let d = &diags[0];
-    assert_eq!(d.code, "E-VER-NONNEG-VIOLATED");
+    assert_eq!(d.code, ERR_E_VER_NONNEG_VIOLATED);
     assert_eq!(d.design_name, "SymbolicUnderflowVault");
     assert_eq!(d.transition, "Drain");
     assert_eq!(d.counterexample["alice"], 50);
@@ -312,7 +320,7 @@ fn nonlinear_update_and_unknown_state_emit_explicit_diagnostics() {
         verify_program_spine(&program).expect_err("non-linear update must not be silently skipped");
 
     assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].code, "E-VER-NONLINEAR-TRANSITION");
+    assert_eq!(diags[0].code, ERR_E_VER_NONLINEAR_TRANSITION);
     assert_eq!(diags[0].design_name, "NonlinearVault");
     assert_eq!(diags[0].transition, "Compound");
     assert!(!diags[0].fix_hint.is_empty());
@@ -334,7 +342,7 @@ fn nonlinear_update_and_unknown_state_emit_explicit_diagnostics() {
         .expect_err("unknown variable in update must emit E-VER-UNKNOWN-STATE");
 
     assert_eq!(unknown_diags.len(), 1);
-    assert_eq!(unknown_diags[0].code, "E-VER-UNKNOWN-STATE");
+    assert_eq!(unknown_diags[0].code, ERR_E_VER_UNKNOWN_STATE);
     assert_eq!(unknown_diags[0].design_name, "UnknownStateVault");
     assert_eq!(unknown_diags[0].transition, "GhostDebit");
 }
@@ -361,7 +369,7 @@ fn concrete_counterexample_witness_verifies_invariant_violation() {
 
     assert_eq!(diags.len(), 1);
     let d = &diags[0];
-    assert_eq!(d.code, "E-VER-NONNEG-VIOLATED");
+    assert_eq!(d.code, ERR_E_VER_NONNEG_VIOLATED);
     assert_eq!(d.design_name, "WeakCompoundGuardVault");
     assert_eq!(d.transition, "Payout");
 
@@ -478,7 +486,7 @@ fn forbid_unary_not_catches_underflow_and_init_violation() {
         ))));
     let diags = verify_program_spine(&prog_underflow)
         .expect_err("`spec forbid alice < 0` must catch insufficiently guarded debit");
-    assert_eq!(diags[0].code, "E-VER-NONNEG-VIOLATED");
+    assert_eq!(diags[0].code, ERR_E_VER_NONNEG_VIOLATED);
 
     // Case 2: `spec forbid alice == 500;` catches initial-state violation via boolean evaluation.
     let mut prog_init = crate::parse(src).expect("base forbid vault must parse");
@@ -493,7 +501,7 @@ fn forbid_unary_not_catches_underflow_and_init_violation() {
         ))));
     let init_diags = verify_program_spine(&prog_init)
         .expect_err("`spec forbid alice == 500` must fail on initial state alice = 500");
-    assert_eq!(init_diags[0].code, "E-VER-INIT-INVARIANT-VIOLATED");
+    assert_eq!(init_diags[0].code, ERR_E_VER_INIT_INVARIANT_VIOLATED);
 }
 
 #[test]
@@ -577,22 +585,22 @@ fn stage5_wall2_22_opcode_gfc1_v2_contract_is_fail_closed() {
     assert_eq!(validate_gfc1_v2_opcode_stream(strict_21, true), Ok(21));
     let dev_hole_err = validate_gfc1_v2_opcode_stream(&WALL2_GFC1_V2_OPCODES, true)
         .expect_err("DevHole (0xFF) must be rejected in strict mode");
-    assert_eq!(dev_hole_err.code, "E-VER-WALL2-REJECTED");
+    assert_eq!(dev_hole_err.code, ERR_E_VER_WALL2_REJECTED);
 
     // 0x00 and undefined opcode bytes fail closed in both strict and non-strict modes.
     for invalid_byte in [0x00u8, 0x0C, 0x0F, 0x1A, 0x7F, 0xFE] {
         let strict_err = validate_gfc1_v2_opcode_stream(&[0x01, invalid_byte], true)
             .expect_err("invalid opcode must fail closed in strict mode");
-        assert_eq!(strict_err.code, "E-VER-WALL2-REJECTED");
+        assert_eq!(strict_err.code, ERR_E_VER_WALL2_REJECTED);
         let lax_err = validate_gfc1_v2_opcode_stream(&[0x01, invalid_byte], false)
             .expect_err("invalid opcode must fail closed in non-strict mode");
-        assert_eq!(lax_err.code, "E-VER-WALL2-REJECTED");
+        assert_eq!(lax_err.code, ERR_E_VER_WALL2_REJECTED);
     }
 
     // Hollow empty opcode stream fails closed.
     let empty_err = validate_gfc1_v2_opcode_stream(&[], true)
         .expect_err("empty opcode stream must fail closed");
-    assert_eq!(empty_err.code, "E-VER-WALL2-REJECTED");
+    assert_eq!(empty_err.code, ERR_E_VER_WALL2_REJECTED);
 }
 
 #[test]
@@ -651,7 +659,7 @@ fn stage5_target_stack_policy_threads_without_hardcoded_fallback() {
         let err = invalid_policy
             .effective_max_stack_bytes()
             .expect_err("invalid Class 1 stack policy must fail closed");
-        assert_eq!(err.code, "E-LIMIT-STACK-LAW");
+        assert_eq!(err.code, ERR_E_LIMIT_STACK_LAW);
     }
 }
 
@@ -687,5 +695,5 @@ fn verify_program_spine_with_stack_policy_enforces_cross_boundary_contract() {
     let diags = verify_program_spine_with_stack_policy(&program, invalid_policy)
         .expect_err("exceeding thread_stack_bytes / 4 must fail closed");
     assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].code, "E-LIMIT-STACK-LAW");
+    assert_eq!(diags[0].code, ERR_E_LIMIT_STACK_LAW);
 }

@@ -9,6 +9,16 @@
 //! Rust 2024 code with explicit 4-way recovery algebra (`Outcome4`), deterministic
 //! join order, and automatic cooperative cancellation propagation.
 
+const ERR_E_CONC_BAD_IDENT: &str = "E-CONC-BAD-IDENT";
+const ERR_E_CONC_DUP_BRANCH: &str = "E-CONC-DUP-BRANCH";
+const ERR_E_CONC_EMPTY_BODY: &str = "E-CONC-EMPTY-BODY";
+const ERR_E_CONC_EMPTY_PARALLEL: &str = "E-CONC-EMPTY-PARALLEL";
+const ERR_E_CONC_EMPTY_SOURCE: &str = "E-CONC-EMPTY-SOURCE";
+const ERR_E_CONC_MIN_RACE: &str = "E-CONC-MIN-RACE";
+const ERR_E_CONC_ZERO_TIMEOUT: &str = "E-CONC-ZERO-TIMEOUT";
+const ERR_E_ZONE_CORE_M0: &str = "E-ZONE-CORE-M0";
+const ERR_E_ZONE_UNKNOWN: &str = "E-ZONE-UNKNOWN";
+
 use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
@@ -309,12 +319,12 @@ pub fn validate_concurrency_zone(zone: &str, block: &ConcurrencyBlock) -> Result
                 ConcurrencyBlock::StreamFor { .. } => "for-in stream",
             };
             Err(format!(
-                "E-ZONE-CORE-M0: structured concurrency `{kind}` is forbidden in Zone A (`core_m0`); move to Zone B (`dist_m2`)"
+                "{ERR_E_ZONE_CORE_M0}: structured concurrency `{kind}` is forbidden in Zone A (`core_m0`); move to Zone B (`dist_m2`)"
             ))
         }
         "dist_m2" => Ok(()),
         other => Err(format!(
-            "E-ZONE-UNKNOWN: unsupported concurrency zone `{other}`; expected `dist_m2` (Zone B)"
+            "{ERR_E_ZONE_UNKNOWN}: unsupported concurrency zone `{other}`; expected `dist_m2` (Zone B)"
         )),
     }
 }
@@ -337,39 +347,39 @@ fn validate_block_structure(block: &ConcurrencyBlock) -> Result<(), String> {
         ConcurrencyBlock::Parallel { branches } => {
             if branches.is_empty() {
                 return Err(
-                    "E-CONC-EMPTY-PARALLEL: parallel block requires at least 1 branch".to_string(),
+                    format!("{ERR_E_CONC_EMPTY_PARALLEL}: parallel block requires at least 1 branch"),
                 );
             }
             validate_branches("parallel", branches)
         }
         ConcurrencyBlock::Race { branches } => {
             if branches.len() < 2 {
-                return Err("E-CONC-MIN-RACE: race block requires at least 2 branches".to_string());
+                return Err(format!("{ERR_E_CONC_MIN_RACE}: race block requires at least 2 branches"));
             }
             validate_branches("race", branches)
         }
         ConcurrencyBlock::Timeout { duration_ms, body } => {
             if *duration_ms == 0 {
-                return Err("E-CONC-ZERO-TIMEOUT: timeout duration_ms must be > 0".to_string());
+                return Err(format!("{ERR_E_CONC_ZERO_TIMEOUT}: timeout duration_ms must be > 0"));
             }
             if body.trim().is_empty() {
-                return Err("E-CONC-EMPTY-BODY: timeout body cannot be empty".to_string());
+                return Err(format!("{ERR_E_CONC_EMPTY_BODY}: timeout body cannot be empty"));
             }
             Ok(())
         }
         ConcurrencyBlock::StreamFor { var, source, body } => {
             if !is_valid_rust_ident(var) {
                 return Err(format!(
-                    "E-CONC-BAD-IDENT: stream loop variable `{var}` is not a valid Rust 2024 identifier"
+                    "{ERR_E_CONC_BAD_IDENT}: stream loop variable `{var}` is not a valid Rust 2024 identifier"
                 ));
             }
             if source.trim().is_empty() {
                 return Err(
-                    "E-CONC-EMPTY-SOURCE: stream source expression cannot be empty".to_string(),
+                    format!("{ERR_E_CONC_EMPTY_SOURCE}: stream source expression cannot be empty"),
                 );
             }
             if body.trim().is_empty() {
-                return Err("E-CONC-EMPTY-BODY: stream loop body cannot be empty".to_string());
+                return Err(format!("{ERR_E_CONC_EMPTY_BODY}: stream loop body cannot be empty"));
             }
             Ok(())
         }
@@ -381,17 +391,17 @@ fn validate_branches(kind: &str, branches: &[(String, String)]) -> Result<(), St
     for (name, body) in branches {
         if !is_valid_rust_ident(name) {
             return Err(format!(
-                "E-CONC-BAD-IDENT: {kind} branch `{name}` is not a valid Rust 2024 identifier"
+                "{ERR_E_CONC_BAD_IDENT}: {kind} branch `{name}` is not a valid Rust 2024 identifier"
             ));
         }
         if !seen.insert(name.as_str()) {
             return Err(format!(
-                "E-CONC-DUP-BRANCH: duplicate {kind} branch name `{name}`"
+                "{ERR_E_CONC_DUP_BRANCH}: duplicate {kind} branch name `{name}`"
             ));
         }
         if body.trim().is_empty() {
             return Err(format!(
-                "E-CONC-EMPTY-BODY: {kind} branch `{name}` body cannot be empty"
+                "{ERR_E_CONC_EMPTY_BODY}: {kind} branch `{name}` body cannot be empty"
             ));
         }
     }
@@ -962,10 +972,10 @@ mod tests {
 
         for block in [&par, &race, &timeout, &stream] {
             let err = validate_concurrency_zone("core_m0", block).unwrap_err();
-            assert!(err.contains("E-ZONE-CORE-M0"), "unexpected error: {err}");
+            assert!(err.contains(ERR_E_ZONE_CORE_M0), "unexpected error: {err}");
             assert!(validate_concurrency_zone("dist_m2", block).is_ok());
             let unknown_err = validate_concurrency_zone("zone_c", block).unwrap_err();
-            assert!(unknown_err.contains("E-ZONE-UNKNOWN"));
+            assert!(unknown_err.contains(ERR_E_ZONE_UNKNOWN));
         }
     }
 
@@ -983,7 +993,7 @@ mod tests {
         assert!(
             validate_concurrency_zone("dist_m2", &dup_par)
                 .unwrap_err()
-                .contains("E-CONC-DUP-BRANCH")
+                .contains(ERR_E_CONC_DUP_BRANCH)
         );
 
         let single_race = ConcurrencyBlock::Race {
@@ -992,7 +1002,7 @@ mod tests {
         assert!(
             validate_concurrency_zone("dist_m2", &single_race)
                 .unwrap_err()
-                .contains("E-CONC-MIN-RACE")
+                .contains(ERR_E_CONC_MIN_RACE)
         );
 
         let zero_timeout = ConcurrencyBlock::Timeout {
@@ -1002,7 +1012,7 @@ mod tests {
         assert!(
             validate_concurrency_zone("dist_m2", &zero_timeout)
                 .unwrap_err()
-                .contains("E-CONC-ZERO-TIMEOUT")
+                .contains(ERR_E_CONC_ZERO_TIMEOUT)
         );
 
         let reserved_var = ConcurrencyBlock::StreamFor {
@@ -1013,7 +1023,7 @@ mod tests {
         assert!(
             validate_concurrency_zone("dist_m2", &reserved_var)
                 .unwrap_err()
-                .contains("E-CONC-BAD-IDENT")
+                .contains(ERR_E_CONC_BAD_IDENT)
         );
     }
 

@@ -124,7 +124,7 @@ impl DiagnosticDomain {
         }
     }
 
-    /// Resolve a diagnostic code (e.g., `"E-TYP-MISSING-UNIT"`) into its canonical domain.
+    /// Resolve a diagnostic code (e.g., `E-TYP-MISSING-UNIT`) into its canonical domain.
     pub fn from_code(code: &str) -> Option<Self> {
         if code.starts_with(ERR_PREFIX_E_LEX) {
             Some(Self::Lex)

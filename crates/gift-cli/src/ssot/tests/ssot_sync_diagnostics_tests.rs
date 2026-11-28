@@ -3,6 +3,15 @@
 // Adversarial tests for the diagnostic code implemented/declared/registered three-way binding gate (D1-D5) and scanner boundaries.
 #![cfg(test)]
 
+use gift_v1_frontend::diagnostic_catalog_ssot::{
+    ERR_E_M6_WASM_BUDGET,
+    ERR_E_SYN_BLOCK_BRACE_ONLY,
+};
+
+const ERR_E_SYN_FABRICATED: &str = "E-SYN-FABRICATED";
+const ERR_E_SYN_REAL: &str = "E-SYN-REAL";
+const ERR_E_W2_HEAP_ALLOC: &str = "E-W2-HEAP-ALLOC";
+
 use super::*;
 
 #[test]
@@ -14,12 +23,12 @@ fn scanner_rejects_adr_identifier_false_positive() {
 
 #[test]
 fn scanner_accepts_canonical_diagnostic_shapes() {
-    let text = "`E-SYN-BLOCK-BRACE-ONLY` and E-M6-WASM-BUDGET, plus E-W2-HEAP-ALLOC.";
-    let found = scan_diagnostic_codes(text);
+    let text = format!("`{ERR_E_SYN_BLOCK_BRACE_ONLY}` and {ERR_E_M6_WASM_BUDGET}, plus {ERR_E_W2_HEAP_ALLOC}.");
+    let found = scan_diagnostic_codes(&text);
     let expected: BTreeSet<String> = [
-        "E-SYN-BLOCK-BRACE-ONLY",
-        "E-M6-WASM-BUDGET",
-        "E-W2-HEAP-ALLOC",
+        ERR_E_SYN_BLOCK_BRACE_ONLY,
+        ERR_E_M6_WASM_BUDGET,
+        ERR_E_W2_HEAP_ALLOC,
     ]
     .into_iter()
     .map(str::to_string)
@@ -44,8 +53,8 @@ fn implemented_scan_counts_quoted_literals_only() {
         .unwrap();
     let implemented = collect_implemented_diagnostic_codes(repo_root).expect("failed to scan crates/");
     assert!(
-        implemented.contains("E-SYN-BLOCK-BRACE-ONLY"),
-        "`E-SYN-BLOCK-BRACE-ONLY` is a landed diagnostic and must be detected as implemented"
+        implemented.contains(ERR_E_SYN_BLOCK_BRACE_ONLY),
+        "`{ERR_E_SYN_BLOCK_BRACE_ONLY}` is a landed diagnostic and must be detected as implemented"
     );
     assert!(
         implemented.len() >= 300,
@@ -144,12 +153,12 @@ fn diagnostic_bindings_gate_detects_fabricated_code() {
     fs::create_dir_all(dir.join("crates/demo/src")).unwrap();
     fs::write(
         dir.join("docs/spec/M1_TEST.md"),
-        "---\nid: SPEC-M1\nstatus: frozen\ncell: c\ndiscipline: d\naxis: a\nowns_goals: []\ncovers_goals: []\n---\n# T\n\nThis spec references `E-SYN-REAL` and `E-SYN-FABRICATED`.\n\n## 1\n",
+        format!("---\nid: SPEC-M1\nstatus: frozen\ncell: c\ndiscipline: d\naxis: a\nowns_goals: []\ncovers_goals: []\n---\n# T\n\nThis spec references `{ERR_E_SYN_REAL}` and `{ERR_E_SYN_FABRICATED}`.\n\n## 1\n"),
     )
     .unwrap();
     fs::write(
         dir.join("crates/demo/src/lib.rs"),
-        "pub fn f() -> &'static str { \"E-SYN-REAL\" }\n",
+        format!("pub fn f() -> &'static str {{ \"{ERR_E_SYN_REAL}\" }}\n"),
     )
     .unwrap();
     write_ledger(&dir, &[]);
@@ -158,18 +167,18 @@ fn diagnostic_bindings_gate_detects_fabricated_code() {
     assert!(
         errors
             .iter()
-            .any(|e| e.starts_with("[D3]") && e.contains("E-SYN-FABRICATED")),
+            .any(|e| e.starts_with("[D3]") && e.contains(ERR_E_SYN_FABRICATED)),
         "fabricated diagnostic code must be flagged by D3: {errors:#?}"
     );
     assert!(
-        !errors.iter().any(|e| e.contains("E-SYN-REAL")),
+        !errors.iter().any(|e| e.contains(ERR_E_SYN_REAL)),
         "implemented diagnostic code must not be falsely flagged: {errors:#?}"
     );
 
     // Once registered in the ledger, D3 clears; once implemented in source, D2 must immediately flag stale pending status.
     write_ledger(
         &dir,
-        &[("E-SYN-FABRICATED", "SPEC-M1", "docs/spec/M1_TEST.md")],
+        &[(ERR_E_SYN_FABRICATED, "SPEC-M1", "docs/spec/M1_TEST.md")],
     );
     let after_ledger = verify_diagnostic_bindings(&dir);
     assert!(
@@ -179,14 +188,14 @@ fn diagnostic_bindings_gate_detects_fabricated_code() {
 
     fs::write(
         dir.join("crates/demo/src/lib.rs"),
-        "pub fn f() -> &'static str { \"E-SYN-REAL\" }\npub fn g() -> &'static str { \"E-SYN-FABRICATED\" }\n",
+        format!("pub fn f() -> &'static str {{ \"{ERR_E_SYN_REAL}\" }}\npub fn g() -> &'static str {{ \"{ERR_E_SYN_FABRICATED}\" }}\n"),
     )
     .unwrap();
     let after_impl = verify_diagnostic_bindings(&dir);
     assert!(
         after_impl
             .iter()
-            .any(|e| e.starts_with("[D2]") && e.contains("E-SYN-FABRICATED")),
+            .any(|e| e.starts_with("[D2]") && e.contains(ERR_E_SYN_FABRICATED)),
         "stale pending ledger entry must be flagged by D2 after implementation: {after_impl:#?}"
     );
 

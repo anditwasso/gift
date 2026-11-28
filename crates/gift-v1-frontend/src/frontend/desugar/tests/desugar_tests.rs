@@ -4,6 +4,15 @@
 use super::*;
 use gift_vm::{VmOutcome, vm_run};
 
+use crate::diagnostic_catalog_ssot::ERR_E_VER_WALL2_REJECTED;
+const ERR_DESUGAR_AMBIGUOUS_VARIANT: &str = "E-DESUGAR-AMBIGUOUS-VARIANT";
+const ERR_DESUGAR_MALFORMED_CLOSURE: &str = "E-DESUGAR-MALFORMED-CLOSURE";
+const ERR_DESUGAR_MALFORMED_GUARD: &str = "E-DESUGAR-MALFORMED-GUARD";
+const ERR_DESUGAR_UNKNOWN_RECORD_SPREAD: &str = "E-DESUGAR-UNKNOWN-RECORD-SPREAD";
+const ERR_TYP_GENERIC_ARITY: &str = "E-TYP-GENERIC-ARITY";
+const ERR_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_VER_CONSERVATION_VIOLATED: &str = "E-VER-CONSERVATION-VIOLATED";
+
 #[test]
 fn canonical_source_is_byte_for_byte_untouched_and_comments_strings_ignored() {
     let src = r#"// Comment with sugar: x |> foo |> |y| y +? 1
@@ -265,7 +274,7 @@ fn main() -> Int {
 }
 "#;
     let err = desugar_surface_gift(ambiguous).unwrap_err();
-    assert!(err.contains("E-DESUGAR-AMBIGUOUS-VARIANT"));
+    assert!(err.contains(ERR_DESUGAR_AMBIGUOUS_VARIANT));
 
     // 2. Record spread on undeclared record type
     let bad_spread = r#"
@@ -274,7 +283,7 @@ fn f(x: Int) -> Int {
 }
 "#;
     let err = desugar_surface_gift(bad_spread).unwrap_err();
-    assert!(err.contains("E-DESUGAR-UNKNOWN-RECORD-SPREAD"));
+    assert!(err.contains(ERR_DESUGAR_UNKNOWN_RECORD_SPREAD));
 
     // 3. Malformed inline pipe closure (empty body)
     let bad_closure = r#"
@@ -283,7 +292,7 @@ fn main() -> Int {
 }
 "#;
     let err = desugar_surface_gift(bad_closure).unwrap_err();
-    assert!(err.contains("E-DESUGAR-MALFORMED-CLOSURE"));
+    assert!(err.contains(ERR_DESUGAR_MALFORMED_CLOSURE));
 
     // 4. Empty `when` guard in match arm
     let bad_guard = r#"
@@ -296,7 +305,7 @@ fn f(k: K) -> Int {
 }
 "#;
     let err = desugar_surface_gift(bad_guard).unwrap_err();
-    assert!(err.contains("E-DESUGAR-MALFORMED-GUARD"));
+    assert!(err.contains(ERR_DESUGAR_MALFORMED_GUARD));
 }
 
 #[test]
@@ -443,8 +452,8 @@ design LeakingEscrowVault {
     let prog = crate::parse(&report.canonical_source).unwrap();
     let chk_err = crate::check_program(&prog).unwrap_err();
     assert!(
-        chk_err.iter().any(|d| d.code == "E-VER-WALL2-REJECTED"),
-        "expected E-VER-WALL2-REJECTED from check_program, got: {chk_err:?}"
+        chk_err.iter().any(|d| d.code == ERR_E_VER_WALL2_REJECTED),
+        "expected {ERR_E_VER_WALL2_REJECTED} from check_program, got: {chk_err:?}"
     );
 
     let spine_err =
@@ -452,7 +461,7 @@ design LeakingEscrowVault {
     assert!(
         spine_err
             .iter()
-            .any(|d| d.code == "E-VER-CONSERVATION-VIOLATED" || d.code == "E-VER-WALL2-REJECTED"),
+            .any(|d| d.code == ERR_VER_CONSERVATION_VIOLATED || d.code == ERR_E_VER_WALL2_REJECTED),
         "expected Wall 2 conservation rejection from spine_check_source, got: {spine_err:?}"
     );
 }
@@ -587,8 +596,8 @@ fn main() -> Int {
     let err =
         crate::spine_driver::spine_check_source("generic_conflict.gift", conflicting).unwrap_err();
     assert!(
-        err.iter().any(|d| d.code == "E-TYP-MISMATCH"),
-        "expected E-TYP-MISMATCH from spine_check_source, got: {err:?}"
+        err.iter().any(|d| d.code == ERR_TYP_MISMATCH),
+        "expected {ERR_TYP_MISMATCH} from spine_check_source, got: {err:?}"
     );
 
     let bad_arity = r#"
@@ -600,8 +609,8 @@ fn main() -> Int {
 "#;
     let arity_err = desugar_surface_gift(bad_arity).unwrap_err();
     assert!(
-        arity_err.contains("E-TYP-GENERIC-ARITY"),
-        "expected E-TYP-GENERIC-ARITY, got: {arity_err}"
+        arity_err.contains(ERR_TYP_GENERIC_ARITY),
+        "expected {ERR_TYP_GENERIC_ARITY}, got: {arity_err}"
     );
 }
 
@@ -942,8 +951,8 @@ fn bad(o: Outcome<Int>) -> Int {
 "#;
     let err = desugar_surface_gift(bad_arity).unwrap_err();
     assert!(
-        err.contains("E-TYP-GENERIC-ARITY"),
-        "expected E-TYP-GENERIC-ARITY, got: {err}"
+        err.contains(ERR_TYP_GENERIC_ARITY),
+        "expected {ERR_TYP_GENERIC_ARITY}, got: {err}"
     );
 }
 

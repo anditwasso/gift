@@ -382,6 +382,8 @@ impl VerificationSession {
 mod tests {
     use super::*;
 
+    const ERR_VER_WALL2_REJECTED: &str = "E-VER-WALL2-REJECTED";
+
     #[test]
     fn write_lease_enforces_single_writer_and_fencing_tokens() {
         let mut mgr = LeaseManager::new();
@@ -440,7 +442,7 @@ mod tests {
             GovernanceError::UnverifiedSessionSettlement { .. }
         ));
         session
-            .mark_rejected(vec!["E-VER-WALL2-REJECTED".to_string()])
+            .mark_rejected(vec![ERR_VER_WALL2_REJECTED.to_string()])
             .unwrap();
         let receipt = session.recover(&mut mgr, "wall2 failed").unwrap();
         assert_eq!(receipt.impacted_count, 2);

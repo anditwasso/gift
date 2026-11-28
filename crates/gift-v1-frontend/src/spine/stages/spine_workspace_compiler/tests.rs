@@ -4,6 +4,13 @@
 
 //! Manifest-directory and diagnostic unit tests for the workspace compiler.
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN,
+    ERR_E_PKG_CYCLIC_DEPENDENCY,
+    ERR_E_PKG_DIAMOND_CONFLICT,
+    ERR_E_VIS_ESCAPE,
+};
+
 use super::*;
 use std::fs;
 use std::path::PathBuf;
@@ -69,8 +76,8 @@ pub fn main() -> Int { add_one(1) }
     assert!(
         wild_errs
             .iter()
-            .any(|d| d.code == "E-MOD-WILDCARD-IMPORT-FORBIDDEN"),
-        "expected E-MOD-WILDCARD-IMPORT-FORBIDDEN, got: {wild_errs:?}"
+            .any(|d| d.code == ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN),
+        "expected {ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN}, got: {wild_errs:?}"
     );
 
     let escape_files = vec![SourceFile {
@@ -89,8 +96,8 @@ s.key
     let escape_errs = compile_workspace_spine("escape_test", &escape_files)
         .expect_err("private type escaping public signature must be rejected");
     assert!(
-        escape_errs.iter().any(|d| d.code == "E-VIS-ESCAPE"),
-        "expected E-VIS-ESCAPE, got: {escape_errs:?}"
+        escape_errs.iter().any(|d| d.code == ERR_E_VIS_ESCAPE),
+        "expected {ERR_E_VIS_ESCAPE}, got: {escape_errs:?}"
     );
 }
 
@@ -143,8 +150,8 @@ pkg_a = { path = "../a" }
     let cyc_errs = compile_workspace_from_manifest_dir(&cyc_root)
         .expect_err("cyclic package workspace must fail");
     assert!(
-        cyc_errs.iter().any(|d| d.code == "E-PKG-CYCLIC-DEPENDENCY"),
-        "expected E-PKG-CYCLIC-DEPENDENCY, got: {cyc_errs:?}"
+        cyc_errs.iter().any(|d| d.code == ERR_E_PKG_CYCLIC_DEPENDENCY),
+        "expected {ERR_E_PKG_CYCLIC_DEPENDENCY}, got: {cyc_errs:?}"
     );
 
     // 2. Diamond version conflict (`E-PKG-DIAMOND-CONFLICT`)
@@ -196,8 +203,8 @@ serde = "2.0.0"
     let dia_errs = compile_workspace_from_manifest_dir(&dia_root)
         .expect_err("diamond version conflict must fail");
     assert!(
-        dia_errs.iter().any(|d| d.code == "E-PKG-DIAMOND-CONFLICT"),
-        "expected E-PKG-DIAMOND-CONFLICT, got: {dia_errs:?}"
+        dia_errs.iter().any(|d| d.code == ERR_E_PKG_DIAMOND_CONFLICT),
+        "expected {ERR_E_PKG_DIAMOND_CONFLICT}, got: {dia_errs:?}"
     );
 
     let _ = fs::remove_dir_all(&cyc_root);

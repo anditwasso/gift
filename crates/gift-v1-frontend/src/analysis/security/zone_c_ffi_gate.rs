@@ -11,6 +11,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
+use crate::diagnostic_catalog_ssot::ERR_E_ZON_RECURSIVE_ADT_ZONE_A;
+
+const ERR_E_TCB_PANIC_UNCONTAINED: &str = "E-TCB-PANIC-UNCONTAINED";
+const ERR_E_TYP_HOST_LEAK: &str = "E-TYP-HOST-LEAK";
+const ERR_E_TYP_UNTRUSTED_BYPASS: &str = "E-TYP-UNTRUSTED-BYPASS";
+const ERR_E_ZON_FFI_IN_ZONE_A: &str = "E-ZON-FFI-IN-ZONE-A";
+const ERR_E_ZON_FFI_IN_ZONE_B: &str = "E-ZON-FFI-IN-ZONE-B";
+const ERR_E_ZON_FORBIDDEN_UNSAFE: &str = "E-ZON-FORBIDDEN-UNSAFE";
+
 /// Execution zone classification for Gift v1.0 code and host adapters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ExecutionZone {
@@ -92,12 +101,12 @@ impl ZoneCViolation {
     /// Returns the canonical Gift v1.0 diagnostic code for this violation.
     pub fn diagnostic_code(self) -> &'static str {
         match self {
-            Self::DirectZoneAToFfi => "E-ZON-FFI-IN-ZONE-A",
-            Self::DirectZoneBToFfi => "E-ZON-FFI-IN-ZONE-B",
-            Self::UnsanitizedIngressTaint => "E-TYP-UNTRUSTED-BYPASS",
-            Self::UncontainedPanicBoundary => "E-TCB-PANIC-UNCONTAINED",
-            Self::RawPointerInSurfaceAbi => "E-TYP-HOST-LEAK",
-            Self::ForbiddenUnsafeBlock => "E-ZON-FORBIDDEN-UNSAFE",
+            Self::DirectZoneAToFfi => ERR_E_ZON_FFI_IN_ZONE_A,
+            Self::DirectZoneBToFfi => ERR_E_ZON_FFI_IN_ZONE_B,
+            Self::UnsanitizedIngressTaint => ERR_E_TYP_UNTRUSTED_BYPASS,
+            Self::UncontainedPanicBoundary => ERR_E_TCB_PANIC_UNCONTAINED,
+            Self::RawPointerInSurfaceAbi => ERR_E_TYP_HOST_LEAK,
+            Self::ForbiddenUnsafeBlock => ERR_E_ZON_FORBIDDEN_UNSAFE,
         }
     }
 }
@@ -516,7 +525,7 @@ fn extract_type_ident_refs<'a>(ty: &str, known_types: &BTreeSet<&'a str>) -> Vec
 /// Zone A requires `#![no_std]`, zero-alloc, statically bounded stack layout. Any direct or mutual
 /// type-reference cycle among Zone A ADTs that is not broken by bounded indirection
 /// (`BoundedArena<T>`, `ArenaIndex<T>`, `ArenaRef<T>`) is rejected with
-/// `"E-ZON-RECURSIVE-ADT-ZONE-A"`. Zone B and Zone C ADTs are permitted.
+/// `ERR_E_ZON_RECURSIVE_ADT_ZONE_A`. Zone B and Zone C ADTs are permitted.
 pub fn verify_zone_a_adt_defs(defs: &[AdtTypeDef]) -> Result<(), Vec<ZoneAAdtDiagnostic>> {
     let zone_a_names: BTreeSet<&str> = defs
         .iter()
@@ -553,7 +562,7 @@ pub fn verify_zone_a_adt_defs(defs: &[AdtTypeDef]) -> Result<(), Vec<ZoneAAdtDia
         while let Some((curr, path)) = stack.pop() {
             if curr == target {
                 diagnostics.push(ZoneAAdtDiagnostic {
-                    code: "E-ZON-RECURSIVE-ADT-ZONE-A",
+                    code: ERR_E_ZON_RECURSIVE_ADT_ZONE_A,
                     type_name: def.name.clone(),
                     cycle_path: path.clone(),
                     message: format!(
@@ -656,7 +665,7 @@ mod tests {
 
         let errs = verify_host_adapter(&contract).expect_err("Zone A direct FFI must fail");
         assert_eq!(errs, vec![ZoneCViolation::DirectZoneAToFfi]);
-        assert_eq!(errs[0].diagnostic_code(), "E-ZON-FFI-IN-ZONE-A");
+        assert_eq!(errs[0].diagnostic_code(), ERR_E_ZON_FFI_IN_ZONE_A);
     }
 
     #[test]
@@ -666,7 +675,7 @@ mod tests {
 
         let errs = verify_host_adapter(&contract).expect_err("Zone B direct FFI must fail");
         assert_eq!(errs, vec![ZoneCViolation::DirectZoneBToFfi]);
-        assert_eq!(errs[0].diagnostic_code(), "E-ZON-FFI-IN-ZONE-B");
+        assert_eq!(errs[0].diagnostic_code(), ERR_E_ZON_FFI_IN_ZONE_B);
     }
 
     #[test]
@@ -676,7 +685,7 @@ mod tests {
 
         let errs = verify_host_adapter(&contract).expect_err("unsanitized ingress taint must fail");
         assert_eq!(errs, vec![ZoneCViolation::UnsanitizedIngressTaint]);
-        assert_eq!(errs[0].diagnostic_code(), "E-TYP-UNTRUSTED-BYPASS");
+        assert_eq!(errs[0].diagnostic_code(), ERR_E_TYP_UNTRUSTED_BYPASS);
     }
 
     #[test]
@@ -687,7 +696,7 @@ mod tests {
         let errs =
             verify_host_adapter(&contract).expect_err("uncontained panic boundary must fail");
         assert_eq!(errs, vec![ZoneCViolation::UncontainedPanicBoundary]);
-        assert_eq!(errs[0].diagnostic_code(), "E-TCB-PANIC-UNCONTAINED");
+        assert_eq!(errs[0].diagnostic_code(), ERR_E_TCB_PANIC_UNCONTAINED);
     }
 
     #[test]
@@ -819,7 +828,7 @@ mod tests {
         let errs_direct = verify_zone_a_adt_defs(&direct_zone_a)
             .expect_err("direct recursive ADT in Zone A must be rejected");
         assert_eq!(errs_direct.len(), 1);
-        assert_eq!(errs_direct[0].code, "E-ZON-RECURSIVE-ADT-ZONE-A");
+        assert_eq!(errs_direct[0].code, ERR_E_ZON_RECURSIVE_ADT_ZONE_A);
         assert_eq!(errs_direct[0].type_name, "ListNode");
 
         // Mutual recursive ADTs in Zone A -> E-ZON-RECURSIVE-ADT-ZONE-A
@@ -841,7 +850,7 @@ mod tests {
         assert!(
             errs_mutual
                 .iter()
-                .all(|d| d.code == "E-ZON-RECURSIVE-ADT-ZONE-A")
+                .all(|d| d.code == ERR_E_ZON_RECURSIVE_ADT_ZONE_A)
         );
 
         // Clean: Zone A ADT using BoundedArena indirection

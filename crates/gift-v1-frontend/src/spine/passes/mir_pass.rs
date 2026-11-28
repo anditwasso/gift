@@ -8,6 +8,15 @@
 //! lowering pipeline, 16 KiB stack bound, and Zone A zero-alloc verification
 //! live in a dedicated submodule, re-exported verbatim by `spine_stage4_mir`.
 
+const ERR_E_MEM_STACK_CYCLE: &str = "E-MEM-STACK-CYCLE";
+const ERR_E_MEM_STACK_EXCEEDED: &str = "E-MEM-STACK-EXCEEDED";
+const ERR_E_MIR_P1_EMPTY: &str = "E-MIR-P1-EMPTY";
+const ERR_E_MIR_P1_LOOP_CTRL: &str = "E-MIR-P1-LOOP-CTRL";
+const ERR_E_MIR_P1_UNBALANCED_BRACE: &str = "E-MIR-P1-UNBALANCED-BRACE";
+const ERR_E_MIR_P1_UNBOUNDED_LOOP: &str = "E-MIR-P1-UNBOUNDED-LOOP";
+const ERR_E_MIR_P1_ZERO_FUEL: &str = "E-MIR-P1-ZERO-FUEL";
+const ERR_E_MIR_ZONE_A_HEAP_ALLOC: &str = "E-MIR-ZONE-A-HEAP-ALLOC";
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{Block, Expr, Program, Stmt, Type};
@@ -383,7 +392,7 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                     if is_heap_ctor || is_alloc_path {
                         ok = false;
                         errors.push(format!(
-                                "E-MIR-ZONE-A-HEAP-ALLOC: dynamic heap allocation primitive `{base}::{member}` is forbidden in Zone A (M0-ANF)"
+                                "{ERR_E_MIR_ZONE_A_HEAP_ALLOC}: dynamic heap allocation primitive `{base}::{member}` is forbidden in Zone A (M0-ANF)"
                             ));
                     }
                 }
@@ -403,7 +412,7 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                 {
                     ok = false;
                     errors.push(format!(
-                        "E-MIR-ZONE-A-HEAP-ALLOC: dynamic heap container type `{base}<...>` is forbidden in Zone A (M0-ANF); use fixed-capacity `Bounded*` types"
+                        "{ERR_E_MIR_ZONE_A_HEAP_ALLOC}: dynamic heap container type `{base}<...>` is forbidden in Zone A (M0-ANF); use fixed-capacity `Bounded*` types"
                     ));
                 }
                 // 3. Heap-allocating macros (`vec!`, `format!`)
@@ -412,7 +421,7 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                 {
                     ok = false;
                     errors.push(format!(
-                        "E-MIR-ZONE-A-HEAP-ALLOC: heap-allocating macro `{base}!` is forbidden in Zone A (M0-ANF)"
+                        "{ERR_E_MIR_ZONE_A_HEAP_ALLOC}: heap-allocating macro `{base}!` is forbidden in Zone A (M0-ANF)"
                     ));
                 }
                 // 4. Direct raw allocator calls (`malloc(...)`, `calloc(...)`, `realloc(...)`, `alloc(...)`, `heap_alloc(...)`)
@@ -430,7 +439,7 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                 {
                     ok = false;
                     errors.push(format!(
-                        "E-MIR-ZONE-A-HEAP-ALLOC: raw dynamic heap allocator call `{base}(...)` is forbidden in Zone A (M0-ANF)"
+                        "{ERR_E_MIR_ZONE_A_HEAP_ALLOC}: raw dynamic heap allocator call `{base}(...)` is forbidden in Zone A (M0-ANF)"
                     ));
                 }
             }
@@ -442,7 +451,7 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                 {
                     ok = false;
                     errors.push(format!(
-                            "E-MIR-ZONE-A-HEAP-ALLOC: heap-allocating method `.{method}()` is forbidden in Zone A (M0-ANF)"
+                            "{ERR_E_MIR_ZONE_A_HEAP_ALLOC}: heap-allocating method `.{method}()` is forbidden in Zone A (M0-ANF)"
                         ));
                 }
             }
@@ -498,7 +507,7 @@ fn analyze_p1_body(
             P1TokKind::Ident(kw) => match kw.as_str() {
                 "while" | "loop" => {
                     errors.push(format!(
-                        "E-MIR-P1-UNBOUNDED-LOOP: unbounded loop construct `{kw}` is forbidden in P-1 M0-ANF; use bounded `for ... within <bound>`"
+                        "{ERR_E_MIR_P1_UNBOUNDED_LOOP}: unbounded loop construct `{kw}` is forbidden in P-1 M0-ANF; use bounded `for ... within <bound>`"
                     ));
                 }
                 "for" => {
@@ -513,15 +522,14 @@ fn analyze_p1_body(
                     has_within_fuel_bound = true;
                     if matches!(body_tokens.get(idx + 1), Some(P1TokKind::IntLit(0))) {
                         errors.push(
-                            "E-MIR-P1-ZERO-FUEL: `within` fuel bound must be strictly greater than zero"
-                                .to_string(),
+                            format!("{ERR_E_MIR_P1_ZERO_FUEL}: `within` fuel bound must be strictly greater than zero"),
                         );
                     }
                 }
                 "break" | "continue" => {
                     if loop_brace_depths.is_empty() {
                         errors.push(format!(
-                            "E-MIR-P1-LOOP-CTRL: `{kw}` is only valid inside a bounded `for` loop"
+                            "{ERR_E_MIR_P1_LOOP_CTRL}: `{kw}` is only valid inside a bounded `for` loop"
                         ));
                     } else {
                         basic_block_count += 1;
@@ -588,7 +596,7 @@ fn compute_p1_call_graph_stack_depth(
     }
     if color.get(name).copied() == Some(1) {
         errors.push(format!(
-            "E-MEM-STACK-CYCLE: recursion cycle detected in P-1 M0-ANF call graph: {} -> {name}",
+            "{ERR_E_MEM_STACK_CYCLE}: recursion cycle detected in P-1 M0-ANF call graph: {} -> {name}",
             stack_path.join(" -> ")
         ));
         return 0;
@@ -635,7 +643,7 @@ fn check_p1_ast_type_zone_a(ty: &Type, errors: &mut Vec<String>) -> bool {
             ) {
                 ok = false;
                 let msg = format!(
-                    "E-MIR-ZONE-A-HEAP-ALLOC: dynamic heap container type `{name}<...>` is forbidden in Zone A (M0-ANF); use fixed-capacity `Bounded*` types"
+                    "{ERR_E_MIR_ZONE_A_HEAP_ALLOC}: dynamic heap container type `{name}<...>` is forbidden in Zone A (M0-ANF); use fixed-capacity `Bounded*` types"
                 );
                 if !errors.iter().any(|e| e == &msg) {
                     errors.push(msg);
@@ -754,7 +762,7 @@ fn walk_p1_ast_expr(
             ) {
                 acc.zero_alloc_ok = false;
                 let msg = format!(
-                    "E-MIR-ZONE-A-HEAP-ALLOC: raw dynamic heap allocator call `{name}(...)` is forbidden in Zone A (M0-ANF)"
+                    "{ERR_E_MIR_ZONE_A_HEAP_ALLOC}: raw dynamic heap allocator call `{name}(...)` is forbidden in Zone A (M0-ANF)"
                 );
                 if !errors.iter().any(|e| e == &msg) {
                     errors.push(msg);
@@ -875,8 +883,7 @@ pub fn lower_p1_program_to_mir(
 
     if !program_has_ir && tokens.is_empty() {
         return Err(vec![
-            "E-MIR-P1-EMPTY: P-1 source is empty; expected at least one declaration or expression"
-                .to_string(),
+            format!("{ERR_E_MIR_P1_EMPTY}: P-1 source is empty; expected at least one declaration or expression"),
         ]);
     }
 
@@ -892,8 +899,7 @@ pub fn lower_p1_program_to_mir(
                     global_brace_depth -= 1;
                     if global_brace_depth < 0 {
                         errors.push(
-                            "E-MIR-P1-UNBALANCED-BRACE: unexpected closing `}` in P-1 source"
-                                .to_string(),
+                            format!("{ERR_E_MIR_P1_UNBALANCED_BRACE}: unexpected closing `}}` in P-1 source"),
                         );
                         break;
                     }
@@ -902,7 +908,7 @@ pub fn lower_p1_program_to_mir(
             }
         }
         if global_brace_depth > 0 {
-            errors.push("E-MIR-P1-UNBALANCED-BRACE: unclosed `{` block in P-1 source".to_string());
+            errors.push(format!("{ERR_E_MIR_P1_UNBALANCED_BRACE}: unclosed `{{` block in P-1 source"));
         }
     }
 
@@ -956,8 +962,7 @@ pub fn lower_p1_program_to_mir(
                 has_within_fuel_bound = true;
                 if matches!(tokens.get(idx + 1), Some(P1TokKind::IntLit(0))) {
                     errors.push(
-                            "E-MIR-P1-ZERO-FUEL: `within` fuel bound must be strictly greater than zero"
-                                .to_string(),
+                            format!("{ERR_E_MIR_P1_ZERO_FUEL}: `within` fuel bound must be strictly greater than zero"),
                         );
                 }
             }
@@ -1106,8 +1111,7 @@ pub fn lower_p1_program_to_mir(
                                 has_within_fuel_bound = true;
                                 if matches!(tokens.get(j + 1), Some(P1TokKind::IntLit(0))) {
                                     errors.push(
-                                            "E-MIR-P1-ZERO-FUEL: `within` fuel bound must be strictly greater than zero"
-                                                .to_string(),
+                                            format!("{ERR_E_MIR_P1_ZERO_FUEL}: `within` fuel bound must be strictly greater than zero"),
                                         );
                                 }
                             }
@@ -1133,8 +1137,7 @@ pub fn lower_p1_program_to_mir(
                     has_within_fuel_bound = true;
                     if matches!(tokens.get(i + 1), Some(P1TokKind::IntLit(0))) {
                         errors.push(
-                            "E-MIR-P1-ZERO-FUEL: `within` fuel bound must be strictly greater than zero"
-                                .to_string(),
+                            format!("{ERR_E_MIR_P1_ZERO_FUEL}: `within` fuel bound must be strictly greater than zero"),
                         );
                     }
                 }
@@ -1174,7 +1177,7 @@ pub fn lower_p1_program_to_mir(
 
     if estimated_stack_bytes > P1_MIR_MAX_STACK_BYTES {
         errors.push(format!(
-            "E-MEM-STACK-EXCEEDED: estimated M0-ANF static stack frame {estimated_stack_bytes} bytes exceeds {P1_MIR_MAX_STACK_BYTES}-byte hard boundary"
+            "{ERR_E_MEM_STACK_EXCEEDED}: estimated M0-ANF static stack frame {estimated_stack_bytes} bytes exceeds {P1_MIR_MAX_STACK_BYTES}-byte hard boundary"
         ));
     }
 
@@ -1279,8 +1282,8 @@ mod p1_mir_lowering_tests {
         let errs = lower_p1_source_to_mir(unbounded_src)
             .expect_err("unbounded `while` loop must be rejected in P-1 M0-ANF");
         assert!(
-            errs.iter().any(|e| e.contains("E-MIR-P1-UNBOUNDED-LOOP")),
-            "expected E-MIR-P1-UNBOUNDED-LOOP, got: {errs:?}"
+            errs.iter().any(|e| e.contains(ERR_E_MIR_P1_UNBOUNDED_LOOP)),
+            "expected {ERR_E_MIR_P1_UNBOUNDED_LOOP}, got: {errs:?}"
         );
 
         let stray_break_src = r#"
@@ -1294,8 +1297,8 @@ mod p1_mir_lowering_tests {
         let break_errs = lower_p1_source_to_mir(stray_break_src)
             .expect_err("`break` outside a `for` loop must be rejected");
         assert!(
-            break_errs.iter().any(|e| e.contains("E-MIR-P1-LOOP-CTRL")),
-            "expected E-MIR-P1-LOOP-CTRL, got: {break_errs:?}"
+            break_errs.iter().any(|e| e.contains(ERR_E_MIR_P1_LOOP_CTRL)),
+            "expected {ERR_E_MIR_P1_LOOP_CTRL}, got: {break_errs:?}"
         );
 
         let zero_fuel_src = r#"
@@ -1309,8 +1312,8 @@ mod p1_mir_lowering_tests {
         let fuel_errs = lower_p1_source_to_mir(zero_fuel_src)
             .expect_err("`within 0` fuel bound must be rejected");
         assert!(
-            fuel_errs.iter().any(|e| e.contains("E-MIR-P1-ZERO-FUEL")),
-            "expected E-MIR-P1-ZERO-FUEL, got: {fuel_errs:?}"
+            fuel_errs.iter().any(|e| e.contains(ERR_E_MIR_P1_ZERO_FUEL)),
+            "expected {ERR_E_MIR_P1_ZERO_FUEL}, got: {fuel_errs:?}"
         );
     }
 
@@ -1342,8 +1345,8 @@ mod p1_mir_lowering_tests {
         assert!(
             stack_errs
                 .iter()
-                .any(|e| e.contains("E-MEM-STACK-EXCEEDED")),
-            "expected E-MEM-STACK-EXCEEDED, got: {stack_errs:?}"
+                .any(|e| e.contains(ERR_E_MEM_STACK_EXCEEDED)),
+            "expected {ERR_E_MEM_STACK_EXCEEDED}, got: {stack_errs:?}"
         );
 
         let recursive_src = r#"
@@ -1357,8 +1360,8 @@ mod p1_mir_lowering_tests {
         let cycle_errs = lower_p1_source_to_mir(recursive_src)
             .expect_err("mutual recursion cycle must be rejected in M0-ANF");
         assert!(
-            cycle_errs.iter().any(|e| e.contains("E-MEM-STACK-CYCLE")),
-            "expected E-MEM-STACK-CYCLE, got: {cycle_errs:?}"
+            cycle_errs.iter().any(|e| e.contains(ERR_E_MEM_STACK_CYCLE)),
+            "expected {ERR_E_MEM_STACK_CYCLE}, got: {cycle_errs:?}"
         );
     }
 
@@ -1375,8 +1378,8 @@ mod p1_mir_lowering_tests {
             let errs = lower_p1_source_to_mir(sample)
                 .expect_err("Zone A dynamic heap allocation primitive must be rejected");
             assert!(
-                errs.iter().any(|e| e.contains("E-MIR-ZONE-A-HEAP-ALLOC")),
-                "expected E-MIR-ZONE-A-HEAP-ALLOC for `{sample}`, got: {errs:?}"
+                errs.iter().any(|e| e.contains(ERR_E_MIR_ZONE_A_HEAP_ALLOC)),
+                "expected {ERR_E_MIR_ZONE_A_HEAP_ALLOC} for `{sample}`, got: {errs:?}"
             );
         }
 
@@ -1459,8 +1462,8 @@ mod p1_mir_lowering_tests {
         let cycle_errs = lower_p1_program_to_mir(&rec_prog, "")
             .expect_err("AST call-graph mutual recursion must be rejected");
         assert!(
-            cycle_errs.iter().any(|e| e.contains("E-MEM-STACK-CYCLE")),
-            "expected E-MEM-STACK-CYCLE, got: {cycle_errs:?}"
+            cycle_errs.iter().any(|e| e.contains(ERR_E_MEM_STACK_CYCLE)),
+            "expected {ERR_E_MEM_STACK_CYCLE}, got: {cycle_errs:?}"
         );
     }
 }

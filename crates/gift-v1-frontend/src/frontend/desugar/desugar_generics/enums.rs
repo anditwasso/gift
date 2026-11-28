@@ -12,6 +12,8 @@ use super::super::desugar_types::{
 };
 use super::helpers::parse_explicit_type_args;
 
+const ERR_TYP_GENERIC_ARITY: &str = "E-TYP-GENERIC-ARITY";
+
 // ============================================================================
 // Pass 0.5: Generic Enum Declarations & Type-Argument Erasure
 // ============================================================================
@@ -119,7 +121,7 @@ pub(in crate::surface_desugarer) fn desugar_generic_enums(
         {
             if !decl_lt_indices.contains(&lt_idx) && args.len() != expected_arity {
                 return Err(diag(
-                    "E-TYP-GENERIC-ARITY",
+                    ERR_TYP_GENERIC_ARITY,
                     format!(
                         "generic enum `{}` expects {} type argument(s), got {}",
                         toks[idx].text,

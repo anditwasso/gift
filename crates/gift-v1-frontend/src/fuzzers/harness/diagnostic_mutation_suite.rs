@@ -46,6 +46,31 @@ use crate::protocol_monomorphizer::{
 };
 use crate::spine_driver::{UnifiedDiagnostic, spine_check_source, spine_check_workspace};
 use crate::spine_stage1_cst_hir::SourceFile;
+use crate::diagnostic_catalog_ssot::{ERR_E_SYN_NO_AT_ATTR, ERR_E_TYP_MISSING_FIELD, ERR_E_TYP_POLY_RECURSION};
+
+const ERR_E_COH_AMBIGUOUS: &str = "E-COH-AMBIGUOUS";
+const ERR_E_COH_INCOMPLETE: &str = "E-COH-INCOMPLETE";
+const ERR_E_COH_ORPHAN: &str = "E-COH-ORPHAN";
+const ERR_E_COH_OVERLAP: &str = "E-COH-OVERLAP";
+const ERR_E_COH_UNKNOWN_METHOD: &str = "E-COH-UNKNOWN-METHOD";
+const ERR_E_COH_UNKNOWN_PROTOCOL: &str = "E-COH-UNKNOWN-PROTOCOL";
+const ERR_E_EFF_CONTAINMENT: &str = "E-EFF-CONTAINMENT";
+const ERR_E_EFF_PURE_VIOLATION: &str = "E-EFF-PURE-VIOLATION";
+const ERR_E_PAT_NONEXHAUSTIVE: &str = "E-PAT-NONEXHAUSTIVE";
+const ERR_E_PKG_CYCLE: &str = "E-PKG-CYCLE";
+const ERR_E_PKG_DUPLICATE_MODULE: &str = "E-PKG-DUPLICATE-MODULE";
+const ERR_E_PKG_PRIVATE_ACCESS: &str = "E-PKG-PRIVATE-ACCESS";
+const ERR_E_PKG_UNRESOLVED_MODULE: &str = "E-PKG-UNRESOLVED-MODULE";
+const ERR_E_SYN_CST_RECOVERY: &str = "E-SYN-CST-RECOVERY";
+const ERR_E_SYN_UNEXPECTED_CHAR: &str = "E-SYN-UNEXPECTED-CHAR";
+const ERR_E_SYN_UNTERMINATED_STRING: &str = "E-SYN-UNTERMINATED-STRING";
+const ERR_E_TYP_ARITY_MISMATCH: &str = "E-TYP-ARITY-MISMATCH";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_TYP_UNKNOWN_FIELD: &str = "E-TYP-UNKNOWN-FIELD";
+const ERR_E_TYP_UNKNOWN_TYPE: &str = "E-TYP-UNKNOWN-TYPE";
+const ERR_E_TYP_UNKNOWN_VARIANT: &str = "E-TYP-UNKNOWN-VARIANT";
+const ERR_E_VER_CONSERVATION_VIOLATED: &str = "E-VER-CONSERVATION-VIOLATED";
+const ERR_E_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
 
 /// All 8 canonical Gift v1.0 proof-level diagnostic prefixes verified by Phase C.
 pub const CANONICAL_8_PREFIXES: [&str; 8] = [
@@ -369,7 +394,7 @@ fn coherence_error_to_unified(file_name: &str, err: CoherenceError) -> UnifiedDi
             protocol_crate,
             type_crate,
         } => (
-            "E-COH-ORPHAN",
+            ERR_E_COH_ORPHAN,
             vec![
                 format!("protocol `{protocol}` is owned by crate `{protocol_crate}`"),
                 format!("target type `{target_type}` is owned by crate `{type_crate}`"),
@@ -389,7 +414,7 @@ fn coherence_error_to_unified(file_name: &str, err: CoherenceError) -> UnifiedDi
             existing_owner,
             duplicate_owner,
         } => (
-            "E-COH-OVERLAP",
+            ERR_E_COH_OVERLAP,
             vec![
                 format!("existing impl `{protocol}` for `{existing_target}` in crate `{existing_owner}`"),
                 format!("new impl `{protocol}` for `{target_type}` in crate `{duplicate_owner}`"),
@@ -407,7 +432,7 @@ fn coherence_error_to_unified(file_name: &str, err: CoherenceError) -> UnifiedDi
             target_type,
             missing_methods,
         } => (
-            "E-COH-INCOMPLETE",
+            ERR_E_COH_INCOMPLETE,
             vec![
                 format!("checking impl of protocol `{protocol}` for `{target_type}`"),
                 format!("missing required method(s): {}", missing_methods.join(", ")),
@@ -426,7 +451,7 @@ fn coherence_error_to_unified(file_name: &str, err: CoherenceError) -> UnifiedDi
             method_name,
             candidate_protocols,
         } => (
-            "E-COH-AMBIGUOUS",
+            ERR_E_COH_AMBIGUOUS,
             vec![
                 format!("resolving method `{receiver_type}.{method_name}`"),
                 format!(
@@ -446,13 +471,13 @@ fn coherence_error_to_unified(file_name: &str, err: CoherenceError) -> UnifiedDi
             generic_name,
             cycle_path,
         } => (
-            "E-TYP-POLY-RECURSION",
+            ERR_E_TYP_POLY_RECURSION,
             vec![
                 format!("monomorphization parameter-flow graph for `{generic_name}`"),
                 format!("detected strictly growing type cycle: {}", cycle_path.join(" -> ")),
             ],
             Some(cycle_path.join(" -> ")),
-            lookup_code("E-TYP-POLY-RECURSION")
+            lookup_code(ERR_E_TYP_POLY_RECURSION)
                 .map(|s| s.fix_hint.to_string())
                 .unwrap_or_else(|| {
                     format!(
@@ -461,7 +486,7 @@ fn coherence_error_to_unified(file_name: &str, err: CoherenceError) -> UnifiedDi
                 }),
         ),
         CoherenceError::UnknownProtocol { protocol } => (
-            "E-COH-UNKNOWN-PROTOCOL",
+            ERR_E_COH_UNKNOWN_PROTOCOL,
             vec![format!("protocol lookup failed for `{protocol}`")],
             Some(format!("protocol `{protocol}`")),
             format!("Register or import protocol `{protocol}` before implementing it."),
@@ -470,7 +495,7 @@ fn coherence_error_to_unified(file_name: &str, err: CoherenceError) -> UnifiedDi
             receiver_type,
             method_name,
         } => (
-            "E-COH-UNKNOWN-METHOD",
+            ERR_E_COH_UNKNOWN_METHOD,
             vec![format!(
                 "no registered protocol supplies `{method_name}` for `{receiver_type}`"
             )],
@@ -478,7 +503,7 @@ fn coherence_error_to_unified(file_name: &str, err: CoherenceError) -> UnifiedDi
             format!("Implement a protocol providing `{method_name}` for `{receiver_type}`."),
         ),
         CoherenceError::UnknownGeneric { generic_name } => (
-            "E-TYP-UNKNOWN-TYPE",
+            ERR_E_TYP_UNKNOWN_TYPE,
             vec![format!("generic template `{generic_name}` is not registered")],
             Some(format!("generic `{generic_name}`")),
             format!("Declare generic item `{generic_name}` before monomorphizing it."),
@@ -488,7 +513,7 @@ fn coherence_error_to_unified(file_name: &str, err: CoherenceError) -> UnifiedDi
             expected,
             found,
         } => (
-            "E-TYP-ARITY-MISMATCH",
+            ERR_E_TYP_ARITY_MISMATCH,
             vec![format!(
                 "generic `{generic_name}` expects {expected} type argument(s), found {found}"
             )],
@@ -559,7 +584,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "syn_forbidden_at_attribute",
         "E-SYN",
-        "E-SYN-NO-AT-ATTR",
+        ERR_E_SYN_NO_AT_ATTR,
         "mut_syn_at.gift",
         "@pure fn f() -> Int { 1 }",
         &mut panicked,
@@ -568,7 +593,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "syn_missing_module_semicolon",
         "E-SYN",
-        "E-SYN-CST-RECOVERY",
+        ERR_E_SYN_CST_RECOVERY,
         "mut_syn_semi.gift",
         "module broken.sample\nfn f() -> Int { 1 }",
         &mut panicked,
@@ -577,7 +602,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "syn_unclosed_brace_block",
         "E-SYN",
-        "E-SYN-CST-RECOVERY",
+        ERR_E_SYN_CST_RECOVERY,
         "mut_syn_unclosed_brace.gift",
         "fn unclosed(x: Int) -> Int {\n    let y = x + 1;\n    y\n",
         &mut panicked,
@@ -586,7 +611,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "syn_unterminated_string_literal",
         "E-SYN",
-        "E-SYN-UNTERMINATED-STRING",
+        ERR_E_SYN_UNTERMINATED_STRING,
         "mut_syn_unterminated_str.gift",
         "fn bad_str() -> Int {\n    let s = \"unterminated;\n    1\n}",
         &mut panicked,
@@ -596,7 +621,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "syn_malformed_utf8_bytes",
         "E-SYN",
-        "E-SYN-UNEXPECTED-CHAR",
+        ERR_E_SYN_UNEXPECTED_CHAR,
         "mut_syn_malformed_utf8.gift",
         &malformed_utf8_src,
         &mut panicked,
@@ -609,7 +634,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "syn_truncated_utf8_and_unclosed_brace",
         "E-SYN",
-        "E-SYN-UNEXPECTED-CHAR",
+        ERR_E_SYN_UNEXPECTED_CHAR,
         "mut_syn_truncated_utf8.gift",
         &truncated_utf8_src,
         &mut panicked,
@@ -621,7 +646,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "typ_return_type_mismatch",
         "E-TYP",
-        "E-TYP-MISMATCH",
+        ERR_E_TYP_MISMATCH,
         "mut_typ_ret.gift",
         "fn bad_ret(x: Int) -> Bool {\n    x + 1\n}",
         &mut panicked,
@@ -630,7 +655,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "typ_missing_record_field",
         "E-TYP",
-        "E-TYP-MISSING-FIELD",
+        ERR_E_TYP_MISSING_FIELD,
         "mut_typ_missing_field.gift",
         "type Pair = { a: Int, b: Int };\nfn mk() -> Pair {\n    Pair { a: 1 }\n}",
         &mut panicked,
@@ -639,7 +664,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "typ_unknown_record_field",
         "E-TYP",
-        "E-TYP-UNKNOWN-FIELD",
+        ERR_E_TYP_UNKNOWN_FIELD,
         "mut_typ_unknown_field.gift",
         "type Pair = { a: Int, b: Int };\nfn rd(p: Pair) -> Int {\n    p.nonexistent\n}",
         &mut panicked,
@@ -648,7 +673,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "typ_unknown_enum_variant",
         "E-TYP",
-        "E-TYP-UNKNOWN-VARIANT",
+        ERR_E_TYP_UNKNOWN_VARIANT,
         "mut_typ_unknown_variant.gift",
         "type Color = Red | Blue;\nfn pick() -> Color {\n    Color.Green\n}",
         &mut panicked,
@@ -657,7 +682,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_coherence_case(
         "typ_polymorphic_recursion_cycle",
         "E-TYP",
-        "E-TYP-POLY-RECURSION",
+        ERR_E_TYP_POLY_RECURSION,
         "mut_typ_poly_rec.gift",
         || {
             let mut reg = ProtocolRegistry::new("main");
@@ -683,7 +708,7 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     cases.push(run_spine_source_case(
         "eff_pure_fn_performs_db_effect",
         "E-EFF",
-        "E-EFF-PURE-VIOLATION",
+        ERR_E_EFF_PURE_VIOLATION,
         "mut_eff_pure_db.gift",
         r#"
 effect Db {
@@ -699,7 +724,7 @@ fn pure_writer(amount: Int) -> Int {
     cases.push(run_spine_source_case(
         "eff_missing_effect_in_with_clause",
         "E-EFF",
-        "E-EFF-CONTAINMENT",
+        ERR_E_EFF_CONTAINMENT,
         "mut_eff_containment.gift",
         r#"
 effect Db {
@@ -718,7 +743,7 @@ fn partial_eff(amount: Int) -> Int with Log {
     cases.push(run_spine_source_case(
         "eff_transitive_callee_effect_leak",
         "E-EFF",
-        "E-EFF-PURE-VIOLATION",
+        ERR_E_EFF_PURE_VIOLATION,
         "mut_eff_transitive.gift",
         r#"
 effect Net {
@@ -856,7 +881,7 @@ fn pure_caller(packet: Int) -> Int {
     cases.push(run_spine_source_case(
         "pat_missing_single_variant",
         "E-PAT",
-        "E-PAT-NONEXHAUSTIVE",
+        ERR_E_PAT_NONEXHAUSTIVE,
         "mut_pat_single.gift",
         r#"
 type Kind = A | B | C;
@@ -873,7 +898,7 @@ fn classify(k: Kind) -> Int {
     cases.push(run_spine_source_case(
         "pat_missing_multiple_variants",
         "E-PAT",
-        "E-PAT-NONEXHAUSTIVE",
+        ERR_E_PAT_NONEXHAUSTIVE,
         "mut_pat_multi.gift",
         r#"
 type Lifecycle = Init | Active | Paused | Closed;
@@ -889,7 +914,7 @@ fn tag(s: Lifecycle) -> Int {
     cases.push(run_spine_source_case(
         "pat_nested_match_missing_variant",
         "E-PAT",
-        "E-PAT-NONEXHAUSTIVE",
+        ERR_E_PAT_NONEXHAUSTIVE,
         "mut_pat_nested.gift",
         r#"
 type Role = Admin | User;
@@ -913,7 +938,7 @@ fn authorize(r: Role, a: Action) -> Int {
     cases.push(run_coherence_case(
         "coh_orphan_impl_foreign_protocol_and_type",
         "E-COH",
-        "E-COH-ORPHAN",
+        ERR_E_COH_ORPHAN,
         "mut_coh_orphan.gift",
         || {
             let mut reg = ProtocolRegistry::new("app_third_party");
@@ -943,7 +968,7 @@ fn authorize(r: Role, a: Action) -> Int {
     cases.push(run_coherence_case(
         "coh_overlapping_duplicate_impl",
         "E-COH",
-        "E-COH-OVERLAP",
+        ERR_E_COH_OVERLAP,
         "mut_coh_overlap.gift",
         || {
             let mut reg = ProtocolRegistry::new("core");
@@ -979,7 +1004,7 @@ fn authorize(r: Role, a: Action) -> Int {
     cases.push(run_coherence_case(
         "coh_incomplete_protocol_impl",
         "E-COH",
-        "E-COH-INCOMPLETE",
+        ERR_E_COH_INCOMPLETE,
         "mut_coh_incomplete.gift",
         || {
             let mut reg = ProtocolRegistry::new("ledger");
@@ -1007,7 +1032,7 @@ fn authorize(r: Role, a: Action) -> Int {
     cases.push(run_coherence_case(
         "coh_ambiguous_method_dispatch",
         "E-COH",
-        "E-COH-AMBIGUOUS",
+        ERR_E_COH_AMBIGUOUS,
         "mut_coh_ambiguous.gift",
         || {
             let mut reg = ProtocolRegistry::new("audit");
@@ -1055,7 +1080,7 @@ fn authorize(r: Role, a: Action) -> Int {
     cases.push(run_spine_source_case(
         "ver_conservation_violated_leak",
         "E-VER",
-        "E-VER-CONSERVATION-VIOLATED",
+        ERR_E_VER_CONSERVATION_VIOLATED,
         "mut_ver_leak.gift",
         r#"
 design LeakingVault {
@@ -1076,7 +1101,7 @@ design LeakingVault {
     cases.push(run_spine_source_case(
         "ver_nonneg_constant_underflow",
         "E-VER",
-        "E-VER-NONNEG-VIOLATED",
+        ERR_E_VER_NONNEG_VIOLATED,
         "mut_ver_underflow_const.gift",
         r#"
 design UnderflowVault {
@@ -1097,7 +1122,7 @@ design UnderflowVault {
     cases.push(run_spine_source_case(
         "ver_nonneg_symbolic_underflow",
         "E-VER",
-        "E-VER-NONNEG-VIOLATED",
+        ERR_E_VER_NONNEG_VIOLATED,
         "mut_ver_underflow_sym.gift",
         r#"
 design SymbolicUnderflowVault {
@@ -1145,7 +1170,7 @@ pub fn from_beta() -> Int {
     cases.push(run_spine_workspace_case(
         "pkg_cyclic_module_dependency",
         "E-PKG",
-        "E-PKG-CYCLE",
+        ERR_E_PKG_CYCLE,
         &cyclic_files,
         &mut panicked,
     ));
@@ -1179,7 +1204,7 @@ pub fn exploit() -> Int {
     cases.push(run_spine_workspace_case(
         "pkg_private_visibility_violation",
         "E-PKG",
-        "E-PKG-PRIVATE-ACCESS",
+        ERR_E_PKG_PRIVATE_ACCESS,
         &private_access_files,
         &mut panicked,
     ));
@@ -1198,7 +1223,7 @@ pub fn main() -> Int {
     cases.push(run_spine_workspace_case(
         "pkg_unresolved_module_import",
         "E-PKG",
-        "E-PKG-UNRESOLVED-MODULE",
+        ERR_E_PKG_UNRESOLVED_MODULE,
         &unresolved_mod_files,
         &mut panicked,
     ));
@@ -1216,7 +1241,7 @@ pub fn main() -> Int {
     cases.push(run_spine_workspace_case(
         "pkg_duplicate_module_declaration",
         "E-PKG",
-        "E-PKG-DUPLICATE-MODULE",
+        ERR_E_PKG_DUPLICATE_MODULE,
         &duplicate_mod_files,
         &mut panicked,
     ));
@@ -1706,7 +1731,7 @@ mod tests {
 
         assert!(!is_valid_sarif_2_1_0(
             "{\"version\": \"2.1.0\"",
-            "E-SYN-NO-AT-ATTR",
+            ERR_E_SYN_NO_AT_ATTR,
             "a.gift",
             1,
             1

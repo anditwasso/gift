@@ -20,6 +20,9 @@
 //!
 //!   Proof erasure on `/?` / `%?` when divisor is statically proven positive.
 
+const ERR_E_TOT_UNBOUNDED_LOOP: &str = "E-TOT-UNBOUNDED-LOOP";
+const ERR_E_VER_DIV_ZERO: &str = "E-VER-DIV-ZERO";
+
 use std::process::Command;
 
 use gift_v1_frontend::parse;
@@ -169,7 +172,7 @@ fn bad_div(x: Int) -> Int {
     let err = spine_check_source("div_zero.gift", src).expect_err("literal /? 0 must be rejected");
     assert!(
         err.iter()
-            .any(|d| d.code.contains("E-VER-DIV-ZERO") || d.message.contains("E-VER-DIV-ZERO")),
+            .any(|d| d.code.contains(ERR_E_VER_DIV_ZERO) || d.message.contains(ERR_E_VER_DIV_ZERO)),
         "expected E-VER-DIV-ZERO diagnostic, got: {err:?}"
     );
 }
@@ -232,8 +235,8 @@ fn gate60_05_unbounded_while_and_loop_rejected_with_e_tot_unbounded_loop() {
             spine_check_source(name, src).expect_err("unbounded loop must be statically rejected");
         assert!(
             err.iter().any(|d| {
-                d.code.contains("E-TOT-UNBOUNDED-LOOP")
-                    || d.message.contains("E-TOT-UNBOUNDED-LOOP")
+                d.code.contains(ERR_E_TOT_UNBOUNDED_LOOP)
+                    || d.message.contains(ERR_E_TOT_UNBOUNDED_LOOP)
             }),
             "expected E-TOT-UNBOUNDED-LOOP for {name}, got: {err:?}"
         );

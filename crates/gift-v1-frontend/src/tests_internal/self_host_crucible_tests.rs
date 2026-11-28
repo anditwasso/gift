@@ -14,6 +14,15 @@
 //!
 //!   Negative red-line regression tests (22 P-1 keywords SSOT with legacy 14-keyword compatibility subset lock, <=44 productions, forbidding `?.`, `:` indented blocks, trailing closures, non-`Never` check else, and `break` outside loops).
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_SYN_BLOCK_BRACE_ONLY,
+    ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
+    ERR_E_SYN_FORBIDDEN_TRAILING_CLOSURE,
+    ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
+    ERR_E_TYP_GUARD_MUST_BE_NEVER,
+    ERR_E_TYP_WHEN_MISSING_ELSE,
+};
+
 use crate::unified_cst::{GRAMMAR_PRODUCTION_COUNT, parse};
 use crate::unified_direct_lower::{HirItem, HirModule, emit_rust0, lower_program};
 use crate::unified_lexer::{GLOBAL_KEYWORDS, Visibility, lex};
@@ -258,7 +267,7 @@ fn rejects_forbidden_optional_chaining_syntax() {
         lex_out
             .diagnostics
             .iter()
-            .any(|d| d.code == "E-SYN-FORBIDDEN-OPT-CHAIN"),
+            .any(|d| d.code == ERR_E_SYN_FORBIDDEN_OPT_CHAIN),
         "must reject `?.` optional chaining, got diagnostics: {:?}",
         lex_out.diagnostics
     );
@@ -272,7 +281,7 @@ fn rejects_colon_indentation_block_syntax() {
     assert!(
         cst.diagnostics
             .iter()
-            .any(|d| d.code == "E-SYN-BLOCK-BRACE-ONLY"),
+            .any(|d| d.code == ERR_E_SYN_BLOCK_BRACE_ONLY),
         "must reject `:` indentation block, got diagnostics: {:?}",
         cst.diagnostics
     );
@@ -286,7 +295,7 @@ fn rejects_trailing_closure_syntax() {
     assert!(
         cst.diagnostics
             .iter()
-            .any(|d| d.code == "E-SYN-FORBIDDEN-TRAILING-CLOSURE"),
+            .any(|d| d.code == ERR_E_SYN_FORBIDDEN_TRAILING_CLOSURE),
         "must reject trailing closure, got diagnostics: {:?}",
         cst.diagnostics
     );
@@ -313,14 +322,14 @@ fn rejects_check_else_non_never_and_when_without_else_non_unit() {
     assert!(
         hir.diagnostics
             .iter()
-            .any(|d| d.code == "E-TYP-GUARD-MUST-BE-NEVER"),
+            .any(|d| d.code == ERR_E_TYP_GUARD_MUST_BE_NEVER),
         "non-Never `check else` must error, got diagnostics: {:?}",
         hir.diagnostics
     );
     assert!(
         hir.diagnostics
             .iter()
-            .any(|d| d.code == "E-TYP-WHEN-MISSING-ELSE"),
+            .any(|d| d.code == ERR_E_TYP_WHEN_MISSING_ELSE),
         "non-Unit `when` without `else` must error, got diagnostics: {:?}",
         hir.diagnostics
     );
@@ -334,7 +343,7 @@ fn rejects_loop_control_outside_for_loop() {
     assert!(
         cst.diagnostics
             .iter()
-            .any(|d| d.code == "E-SYN-LOOP-CTRL-OUTSIDE-LOOP"),
+            .any(|d| d.code == ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP),
         "`break` outside loop must error, got diagnostics: {:?}",
         cst.diagnostics
     );

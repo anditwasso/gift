@@ -6,6 +6,12 @@
 
 use super::*;
 
+const ERR_E_DESUGAR_HANDLE_SYNTAX: &str = "E-DESUGAR-HANDLE-SYNTAX";
+const ERR_E_DESUGAR_MALFORMED_CONSERVES: &str = "E-DESUGAR-MALFORMED-CONSERVES";
+const ERR_E_DESUGAR_OVERFLOW_CONSERVES: &str = "E-DESUGAR-OVERFLOW-CONSERVES";
+const ERR_E_DESUGAR_UNKNOWN_CONSERVED_STATE: &str = "E-DESUGAR-UNKNOWN-CONSERVED-STATE";
+const ERR_E_EFF_DUPLICATE_HANDLER: &str = "E-EFF-DUPLICATE-HANDLER";
+
 // ============================================================================
 // Pass 5: N-ary Conservation (`spec conserves f1 + f2 + f3 [+ ...];`) in `design`
 // ============================================================================
@@ -360,7 +366,7 @@ fn desugar_design_nary_conserves(
                     if inner[sep_idx].is_punct("+") || inner[sep_idx].is_punct(",") {
                         let Some(next_field_idx) = next_sig(inner, sep_idx + 1) else {
                             return Err(diag(
-                                "E-DESUGAR-MALFORMED-CONSERVES",
+                                ERR_E_DESUGAR_MALFORMED_CONSERVES,
                                 format!(
                                     "expected state identifier after `{}` in `spec conserves` inside `design {design_name}`",
                                     inner[sep_idx].text
@@ -373,7 +379,7 @@ fn desugar_design_nary_conserves(
                             || inner[next_field_idx].is_keyword()
                         {
                             return Err(diag(
-                                "E-DESUGAR-MALFORMED-CONSERVES",
+                                ERR_E_DESUGAR_MALFORMED_CONSERVES,
                                 format!(
                                     "expected state identifier in `spec conserves` inside `design {design_name}`, found `{}`",
                                     inner[next_field_idx].text
@@ -392,7 +398,7 @@ fn desugar_design_nary_conserves(
                     }
                     if fields.len() >= 3 {
                         return Err(diag(
-                            "E-DESUGAR-MALFORMED-CONSERVES",
+                            ERR_E_DESUGAR_MALFORMED_CONSERVES,
                             format!(
                                 "expected `+` or `;` in N-ary `spec conserves` inside `design {design_name}`, found `{}`",
                                 inner[sep_idx].text
@@ -480,7 +486,7 @@ fn desugar_design_nary_conserves(
         for field in &item.fields {
             let Some(&init_val) = state_inits.get(field) else {
                 return Err(diag(
-                    "E-DESUGAR-UNKNOWN-CONSERVED-STATE",
+                    ERR_E_DESUGAR_UNKNOWN_CONSERVED_STATE,
                     format!(
                         "design `{design_name}` `spec conserves` references undeclared state variable `{field}`"
                     ),
@@ -490,7 +496,7 @@ fn desugar_design_nary_conserves(
             };
             let Some(next_sum) = init_sum.checked_add(init_val) else {
                 return Err(diag(
-                    "E-DESUGAR-OVERFLOW-CONSERVES",
+                    ERR_E_DESUGAR_OVERFLOW_CONSERVES,
                     format!(
                         "initial conserved sum overflow in `design {design_name}` `spec conserves {}`",
                         item.fields.join(" + ")
@@ -881,7 +887,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                 let Some(eff_idx) = next_sig(toks, handle_idx + 1) else {
                     let (line, col) = token_pos_or_eof(toks, handle_idx);
                     return Err(diag(
-                        "E-DESUGAR-HANDLE-SYNTAX",
+                        ERR_E_DESUGAR_HANDLE_SYNTAX,
                         "expected effect name after `handle`",
                         line,
                         col,
@@ -889,7 +895,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                 };
                 if toks[eff_idx].kind != RawKind::Ident || toks[eff_idx].is_keyword() {
                     return Err(diag(
-                        "E-DESUGAR-HANDLE-SYNTAX",
+                        ERR_E_DESUGAR_HANDLE_SYNTAX,
                         format!(
                             "expected effect name after `handle`, found `{}`",
                             toks[eff_idx].text
@@ -902,7 +908,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                 let Some(lb) = next_sig(toks, eff_idx + 1) else {
                     let (line, col) = token_pos_or_eof(toks, eff_idx);
                     return Err(diag(
-                        "E-DESUGAR-HANDLE-SYNTAX",
+                        ERR_E_DESUGAR_HANDLE_SYNTAX,
                         format!("expected `{{` after `handle {effect_name}`"),
                         line,
                         col,
@@ -910,7 +916,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                 };
                 if !toks[lb].is_punct("{") {
                     return Err(diag(
-                        "E-DESUGAR-HANDLE-SYNTAX",
+                        ERR_E_DESUGAR_HANDLE_SYNTAX,
                         format!(
                             "expected `{{` after `handle {effect_name}`, found `{}`",
                             toks[lb].text
@@ -921,7 +927,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                 }
                 let Some(rb) = find_matching_delim(toks, lb, "{", "}") else {
                     return Err(diag(
-                        "E-DESUGAR-HANDLE-SYNTAX",
+                        ERR_E_DESUGAR_HANDLE_SYNTAX,
                         format!("unterminated `handle {effect_name}` block"),
                         toks[lb].line,
                         toks[lb].col,
@@ -943,7 +949,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                             Some(n) if n < rb && toks[n].is_ident("fn") => (true, n),
                             _ => {
                                 return Err(diag(
-                                    "E-DESUGAR-HANDLE-SYNTAX",
+                                    ERR_E_DESUGAR_HANDLE_SYNTAX,
                                     format!(
                                         "expected `fn` after `pub` inside `handle {effect_name}`"
                                     ),
@@ -956,7 +962,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                         (false, pos)
                     } else {
                         return Err(diag(
-                            "E-DESUGAR-HANDLE-SYNTAX",
+                            ERR_E_DESUGAR_HANDLE_SYNTAX,
                             format!(
                                 "unexpected token `{}` inside `handle {effect_name}` block; expected `fn`",
                                 toks[pos].text
@@ -968,7 +974,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
 
                     let Some(op_idx) = next_sig(toks, fn_idx + 1).filter(|&n| n < rb) else {
                         return Err(diag(
-                            "E-DESUGAR-HANDLE-SYNTAX",
+                            ERR_E_DESUGAR_HANDLE_SYNTAX,
                             format!(
                                 "expected operation name after `fn` inside `handle {effect_name}`"
                             ),
@@ -978,7 +984,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                     };
                     if toks[op_idx].kind != RawKind::Ident || toks[op_idx].is_keyword() {
                         return Err(diag(
-                            "E-DESUGAR-HANDLE-SYNTAX",
+                            ERR_E_DESUGAR_HANDLE_SYNTAX,
                             format!(
                                 "expected operation name inside `handle {effect_name}`, found `{}`",
                                 toks[op_idx].text
@@ -993,7 +999,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                         next_sig(toks, op_idx + 1).filter(|&n| n < rb && toks[n].is_punct("("))
                     else {
                         return Err(diag(
-                            "E-DESUGAR-HANDLE-SYNTAX",
+                            ERR_E_DESUGAR_HANDLE_SYNTAX,
                             format!("expected `(` after `fn {op_name}` in `handle {effect_name}`"),
                             toks[op_idx].line,
                             toks[op_idx].col,
@@ -1003,7 +1009,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                         find_matching_delim(toks, lp_idx, "(", ")").filter(|&n| n < rb)
                     else {
                         return Err(diag(
-                            "E-DESUGAR-HANDLE-SYNTAX",
+                            ERR_E_DESUGAR_HANDLE_SYNTAX,
                             format!(
                                 "unterminated parameter list for `fn {op_name}` in `handle {effect_name}`"
                             ),
@@ -1026,7 +1032,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                     }
                     let Some(body_lb) = body_lb else {
                         return Err(diag(
-                            "E-DESUGAR-HANDLE-SYNTAX",
+                            ERR_E_DESUGAR_HANDLE_SYNTAX,
                             format!(
                                 "expected `{{` body for `fn {op_name}` in `handle {effect_name}`"
                             ),
@@ -1038,7 +1044,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                         find_matching_delim(toks, body_lb, "{", "}").filter(|&n| n < rb)
                     else {
                         return Err(diag(
-                            "E-DESUGAR-HANDLE-SYNTAX",
+                            ERR_E_DESUGAR_HANDLE_SYNTAX,
                             format!(
                                 "unterminated body for `fn {op_name}` in `handle {effect_name}`"
                             ),
@@ -1051,7 +1057,7 @@ pub(super) fn desugar_top_level_handles_and_specs(
                     let key = (effect_name.clone(), op_name.clone());
                     if handled_ops.contains_key(&key) {
                         return Err(diag(
-                            "E-EFF-DUPLICATE-HANDLER",
+                            ERR_E_EFF_DUPLICATE_HANDLER,
                             format!("duplicate handler for `{effect_name}.{op_name}`"),
                             toks[op_idx].line,
                             toks[op_idx].col,

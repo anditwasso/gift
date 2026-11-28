@@ -6,6 +6,15 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::diagnostic_catalog_ssot::{ERR_E_COL_NONDETERMINISTIC};
+
+const ERR_E_COL_INVALID_TYPE: &str = "E-COL-INVALID-TYPE";
+const ERR_E_COL_KEY_NOT_ORD: &str = "E-COL-KEY-NOT-ORD";
+const ERR_PREFIX_E_PAR: &str = "E-PAR-";
+const ERR_E_TYP_NO_FLOAT: &str = "E-TYP-NO-FLOAT";
+const ERR_E_TYP_PUB_ANNOTATION_REQUIRED: &str = "E-TYP-PUB-ANNOTATION-REQUIRED";
+const ERR_E_TYP_RUNTIME_TYPE_INSPECT: &str = "E-TYP-RUNTIME-TYPE-INSPECT";
+const ERR_E_TYP_UNKNOWN_TYPE: &str = "E-TYP-UNKNOWN-TYPE";
 
 // ============================================================================
 // Inferred Type & Implicit Outcome Lifting Predicates
@@ -28,7 +37,7 @@ pub(super) fn reject_inferred_on_boundary(
     match ty {
         Type::Named(name) if is_inferred_type_name(name) => {
             diags.push(ThirDiagnostic::new(
-                "E-TYP-PUB-ANNOTATION-REQUIRED",
+                ERR_E_TYP_PUB_ANNOTATION_REQUIRED,
                 span,
                 format!("omitted type `{name}` is forbidden on public/port boundary in {context}"),
                 vec![
@@ -231,7 +240,7 @@ pub(super) fn merge_p1_final_paradigm_diagnostics(program: &Program, diags: &mut
     for pdiag in crate::unified_paradigm_checker::check_hir_with_final_paradigm("<p1-hir>", program)
     {
         let code = pdiag.code.full_code();
-        if !code.starts_with("E-PAR-") && code != "E-TYP-RUNTIME-TYPE-INSPECT" {
+        if !code.starts_with(ERR_PREFIX_E_PAR) && code != ERR_E_TYP_RUNTIME_TYPE_INSPECT {
             continue;
         }
         let line = (pdiag.span.line as usize).max(1);
@@ -262,7 +271,7 @@ pub(super) fn validate_ast_type(
             }
             if is_banned_float_type(name) {
                 diags.push(ThirDiagnostic::new(
-                    "E-TYP-NO-FLOAT",
+                    ERR_E_TYP_NO_FLOAT,
                     span,
                     format!("floating-point type `{name}` is forbidden in {context}"),
                     vec![
@@ -280,7 +289,7 @@ pub(super) fn validate_ast_type(
                     "BTreeMap"
                 };
                 diags.push(ThirDiagnostic::new(
-                    "E-COL-NONDETERMINISTIC",
+                    ERR_E_COL_NONDETERMINISTIC,
                     span,
                     format!("non-deterministic collection `{name}` is forbidden in {context}"),
                     vec![
@@ -294,7 +303,7 @@ pub(super) fn validate_ast_type(
                 "BTreeMap" | "BTreeSet" | "Vec" | "Option" | "Result"
             ) {
                 diags.push(ThirDiagnostic::new(
-                    "E-COL-INVALID-TYPE",
+                    ERR_E_COL_INVALID_TYPE,
                     span,
                     format!(
                         "collection `{name}` in {context} is missing required type argument(s)"
@@ -316,7 +325,7 @@ pub(super) fn validate_ast_type(
                     "BTreeMap<K, V>"
                 };
                 diags.push(ThirDiagnostic::new(
-                    "E-COL-NONDETERMINISTIC",
+                    ERR_E_COL_NONDETERMINISTIC,
                     span,
                     format!(
                         "non-deterministic collection `{}` is forbidden in {context}",
@@ -346,7 +355,7 @@ pub(super) fn validate_ast_type(
                             &mut visiting,
                         ) {
                             diags.push(ThirDiagnostic::new(
-                                "E-COL-KEY-NOT-ORD",
+                                ERR_E_COL_KEY_NOT_ORD,
                                 span,
                                 format!(
                                     "`BTreeMap` key type `{}` in {context} does not satisfy deterministic total order (`Ord`): {reason}",
@@ -382,7 +391,7 @@ pub(super) fn validate_ast_type(
                         return;
                     }
                     diags.push(ThirDiagnostic::new(
-                        "E-COL-INVALID-TYPE",
+                        ERR_E_COL_INVALID_TYPE,
                         span,
                         format!(
                             "`BTreeMap` in {context} requires exactly 2 type arguments (key, value), found {}",
@@ -407,7 +416,7 @@ pub(super) fn validate_ast_type(
                             &mut visiting,
                         ) {
                             diags.push(ThirDiagnostic::new(
-                                "E-COL-KEY-NOT-ORD",
+                                ERR_E_COL_KEY_NOT_ORD,
                                 span,
                                 format!(
                                     "`BTreeSet` element type `{}` in {context} does not satisfy deterministic total order (`Ord`): {reason}",
@@ -434,7 +443,7 @@ pub(super) fn validate_ast_type(
                         return;
                     }
                     diags.push(ThirDiagnostic::new(
-                        "E-COL-INVALID-TYPE",
+                        ERR_E_COL_INVALID_TYPE,
                         span,
                         format!(
                             "`BTreeSet` in {context} requires exactly 1 key type argument, found {}",
@@ -450,7 +459,7 @@ pub(super) fn validate_ast_type(
                 "Vec" | "Option" => {
                     if args.len() != 1 {
                         diags.push(ThirDiagnostic::new(
-                            "E-COL-INVALID-TYPE",
+                            ERR_E_COL_INVALID_TYPE,
                             span,
                             format!(
                                 "`{name}` in {context} requires exactly 1 type argument, found {}",
@@ -467,7 +476,7 @@ pub(super) fn validate_ast_type(
                 "Result" => {
                     if args.len() != 2 {
                         diags.push(ThirDiagnostic::new(
-                            "E-COL-INVALID-TYPE",
+                            ERR_E_COL_INVALID_TYPE,
                             span,
                             format!(
                                 "`Result` in {context} requires exactly 2 type arguments (Ok, Err), found {}",
@@ -484,7 +493,7 @@ pub(super) fn validate_ast_type(
                 "Outcome" => {
                     if args.is_empty() || args.len() > 2 {
                         diags.push(ThirDiagnostic::new(
-                            "E-COL-INVALID-TYPE",
+                            ERR_E_COL_INVALID_TYPE,
                             span,
                             format!(
                                 "`Outcome` in {context} requires 1 or 2 type arguments (Ok, optional Err), found {}",
@@ -502,7 +511,7 @@ pub(super) fn validate_ast_type(
                 "BoundedVec" => {
                     if args.is_empty() || args.len() > 2 {
                         diags.push(ThirDiagnostic::new(
-                            "E-COL-INVALID-TYPE",
+                            ERR_E_COL_INVALID_TYPE,
                             span,
                             format!(
                                 "`BoundedVec` in {context} requires 1 or 2 type arguments, found {}",
@@ -522,7 +531,7 @@ pub(super) fn validate_ast_type(
                         && !enum_table.contains_key(other_generic)
                     {
                         diags.push(ThirDiagnostic::new(
-                            "E-TYP-UNKNOWN-TYPE",
+                            ERR_E_TYP_UNKNOWN_TYPE,
                             span,
                             format!(
                                 "unknown generic type `{other_generic}` in {context}"

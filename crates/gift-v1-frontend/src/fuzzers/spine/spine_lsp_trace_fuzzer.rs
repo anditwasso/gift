@@ -820,10 +820,11 @@ mod tests {
 
         let diags = spine_check_source("leaking_vault.gift", &leaking_vault.source)
             .expect_err("leaking vault must fail Stage 5 verification");
+        const ERR_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
         assert!(
             diags
                 .iter()
-                .any(|d| d.code == "E-VER-NONNEG-VIOLATED" && d.witness.is_some()),
+                .any(|d| d.code == ERR_VER_NONNEG_VIOLATED && d.witness.is_some()),
             "expected E-VER-NONNEG-VIOLATED with counterexample witness"
         );
     }

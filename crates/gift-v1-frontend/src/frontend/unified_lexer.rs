@@ -58,6 +58,7 @@ const ERR_E_SYN_FORBIDDEN_RAW_FLOAT: &str = "E-SYN-FORBIDDEN-RAW-FLOAT";
 
 use unicode_normalization::UnicodeNormalization;
 
+
 /// Legacy compatibility subset (14 keywords) retained for downstream compatibility;
 /// the active P-1 22-keyword SSOT is `16 global + 4 contextual + 2 loop-domain`
 /// (`P1_GLOBAL_KEYWORDS` + `P1_CONTEXTUAL_KEYWORDS` + `P1_LOOP_DOMAIN_KEYWORDS`).
@@ -2078,7 +2079,8 @@ mod adr074_literal_tests {
                 out.diagnostics
                     .iter()
                     .any(|d| d.code == ERR_E_SYN_BIDI_TROJAN),
-                "expected E-SYN-BIDI-TROJAN for {:?}, got {:?}",
+                "expected {} for {:?}, got {:?}",
+                ERR_E_SYN_BIDI_TROJAN,
                 src,
                 out.diagnostics
             );
@@ -2101,7 +2103,8 @@ mod strict_p1_constitution_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT),
-            "expected E-SYN-FORBIDDEN-BLOCK-COMMENT, got {:?}",
+            "expected {}, got {:?}",
+            ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT,
             strict_out.diagnostics
         );
 
@@ -2122,7 +2125,8 @@ mod strict_p1_constitution_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_SYN_FORBIDDEN_SEMICOLON),
-            "expected E-SYN-FORBIDDEN-SEMICOLON, got {:?}",
+            "expected {}, got {:?}",
+            ERR_E_SYN_FORBIDDEN_SEMICOLON,
             strict_out.diagnostics
         );
 
@@ -2142,7 +2146,8 @@ mod strict_p1_constitution_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_SYN_FORBIDDEN_RAW_FLOAT),
-            "expected E-SYN-FORBIDDEN-RAW-FLOAT, got {:?}",
+            "expected {}, got {:?}",
+            ERR_E_SYN_FORBIDDEN_RAW_FLOAT,
             float_out.diagnostics
         );
 
@@ -2199,7 +2204,8 @@ mod strict_p1_constitution_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_SYN_FORBIDDEN_OPT_CHAIN),
-            "expected E-SYN-FORBIDDEN-OPT-CHAIN, got {:?}",
+            "expected {}, got {:?}",
+            ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
             bad_out.diagnostics
         );
     }
@@ -2324,7 +2330,8 @@ mod wave4_w42_diag_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_LEX_FORBIDDEN_AT),
-            "expected E-LEX-FORBIDDEN-AT, got {:?}",
+            "expected {}, got {:?}",
+            ERR_E_LEX_FORBIDDEN_AT,
             strict_out.diagnostics
         );
 
@@ -2334,7 +2341,8 @@ mod wave4_w42_diag_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_SYN_NO_AT_ATTR),
-            "expected legacy E-SYN-NO-AT-ATTR, got {:?}",
+            "expected legacy {}, got {:?}",
+            ERR_E_SYN_NO_AT_ATTR,
             compat_out.diagnostics
         );
     }
@@ -2347,7 +2355,8 @@ mod wave4_w42_diag_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_SYN_CTOR_REQUIRES_PARENS),
-            "expected E-SYN-CTOR-REQUIRES-PARENS, got {:?}",
+            "expected {}, got {:?}",
+            ERR_E_SYN_CTOR_REQUIRES_PARENS,
             brace_ctor.diagnostics
         );
 
@@ -2357,7 +2366,8 @@ mod wave4_w42_diag_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_SYN_CTOR_REQUIRES_PARENS),
-            "expected E-SYN-CTOR-REQUIRES-PARENS on empty braces, got {:?}",
+            "expected {} on empty braces, got {:?}",
+            ERR_E_SYN_CTOR_REQUIRES_PARENS,
             empty_brace_ctor.diagnostics
         );
 
@@ -2379,7 +2389,8 @@ mod wave4_w42_diag_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_SYN_NON_NFC),
-            "expected E-SYN-NON-NFC, got {:?}",
+            "expected {}, got {:?}",
+            ERR_E_SYN_NON_NFC,
             nfd_out.diagnostics
         );
 
@@ -2411,7 +2422,8 @@ mod wave4_w42_diag_tests {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == ERR_E_SYN_STREAM_SAFE_OVERFLOW),
-            "expected E-SYN-STREAM-SAFE-OVERFLOW, got {:?}",
+            "expected {}, got {:?}",
+            ERR_E_SYN_STREAM_SAFE_OVERFLOW,
             overflow_out.diagnostics
         );
     }
@@ -2459,7 +2471,8 @@ mod wave4_w42_diag_tests {
                 out.diagnostics
                     .iter()
                     .any(|d| d.code == ERR_E_LEX_INVALID_ESCAPE),
-                "expected E-LEX-INVALID-ESCAPE for {:?}, got {:?}",
+                "expected {} for {:?}, got {:?}",
+                ERR_E_LEX_INVALID_ESCAPE,
                 src,
                 out.diagnostics
             );
@@ -2470,7 +2483,8 @@ mod wave4_w42_diag_tests {
                     .diagnostics
                     .iter()
                     .any(|d| d.code == ERR_E_SYN_LEX_INVALID_ESCAPE),
-                "expected E-SYN-LEX-INVALID-ESCAPE for {:?}, got {:?}",
+                "expected {} for {:?}, got {:?}",
+                ERR_E_SYN_LEX_INVALID_ESCAPE,
                 src,
                 strict_out.diagnostics
             );

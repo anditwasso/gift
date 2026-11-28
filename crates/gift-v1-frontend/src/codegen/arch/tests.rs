@@ -7,6 +7,8 @@
 use super::*;
 use crate::workspace_manifest::Rust0ArchitectureLimits;
 
+const ERR_ARCH_HIR09_EXPLICIT_REQUIRED: &str = "E-ARCH-HIR09-EXPLICIT-REQUIRED";
+
 #[test]
 fn topology_planner_single_crate_for_pure_zone_a_and_workspace_on_io_ports() {
     let limits = Rust0ArchitectureLimits::default();
@@ -225,7 +227,7 @@ fn macro_architecture_skeleton_enforces_hir09_and_emits_explicit_patterns() {
     let undeclared_res = emit_macro_architecture_skeleton(&undeclared, &limits);
     assert!(undeclared_res.is_err());
     if let Err(err) = undeclared_res {
-        assert!(err.contains("E-ARCH-HIR09-EXPLICIT-REQUIRED"));
+        assert!(err.contains(ERR_ARCH_HIR09_EXPLICIT_REQUIRED));
     }
 
     // EventSourcing skeleton.

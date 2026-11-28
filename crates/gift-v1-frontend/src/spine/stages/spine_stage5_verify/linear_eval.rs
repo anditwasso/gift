@@ -8,6 +8,8 @@ use super::VerifyDiagnostic;
 use crate::{BinOp, Expr};
 use std::collections::{BTreeMap, BTreeSet};
 
+const ERR_E_VER_UNKNOWN_STATE: &str = "E-VER-UNKNOWN-STATE";
+
 /// Canonical linear form `constant + sum(coeff_i * var_i)` over AST expressions,
 /// using checked `i128` arithmetic and deterministic `BTreeMap` ordering.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -445,7 +447,7 @@ pub(super) fn validate_must_expr_vars(
     for v in &referenced {
         if !declared_states.contains(v) {
             return Err(VerifyDiagnostic {
-                code: "E-VER-UNKNOWN-STATE".to_string(),
+                code: ERR_E_VER_UNKNOWN_STATE.to_string(),
                 design_name: design_name.to_string(),
                 transition: "<spec>".to_string(),
                 reason: format!(
@@ -477,7 +479,7 @@ pub(super) fn validate_guard_expr_vars(
         let is_param = !param_name.is_empty() && v == param_name;
         if !is_param && !declared_states.contains(v) {
             return Err(VerifyDiagnostic {
-                code: "E-VER-UNKNOWN-STATE".to_string(),
+                code: ERR_E_VER_UNKNOWN_STATE.to_string(),
                 design_name: design_name.to_string(),
                 transition: transition_name.to_string(),
                 reason: format!(

@@ -4,6 +4,12 @@
 
 //! Core 6-stage single-spine check, build, and VM run orchestration.
 
+const ERR_E_CGN_EMPTY_PROGRAM: &str = "E-CGN-EMPTY-PROGRAM";
+const ERR_E_CGN_RUST0_EMIT: &str = "E-CGN-RUST0-EMIT";
+const ERR_E_MEM_STACK_EXCEEDED: &str = "E-MEM-STACK-EXCEEDED";
+const ERR_E_VM_EMPTY_PROGRAM: &str = "E-VM-EMPTY-PROGRAM";
+const ERR_E_VM_EXEC_FAILED: &str = "E-VM-EXEC-FAILED";
+
 use super::diagnostics::{
     from_stage1, from_stage3, from_stage4, from_stage5, is_direct_stage0_error,
     is_stage0_lexer_error, parse_desugar_diagnostic,
@@ -55,7 +61,7 @@ fn stack_budget_diagnostic(
     {
         prefix.to_string()
     } else {
-        "E-MEM-STACK-EXCEEDED".to_string()
+        ERR_E_MEM_STACK_EXCEEDED.to_string()
     };
     UnifiedDiagnostic {
         code,
@@ -199,7 +205,7 @@ fn emit_compiled_unit_rust0_with_config(
     let optimized_program = apply_mir_optimizations_with_config(&unit.program, &unit.mir, config);
     let mut rust_artifact = emit_program_rust0(crate_name, &optimized_program).map_err(|msg| {
         vec![UnifiedDiagnostic {
-            code: "E-CGN-RUST0-EMIT".to_string(),
+            code: ERR_E_CGN_RUST0_EMIT.to_string(),
             stage: STAGE_6_RUST0.to_string(),
             file: unit.file.clone(),
             line: 1,
@@ -222,7 +228,7 @@ fn run_compiled_unit_on_vm_with_config(
     let optimized_program = apply_mir_optimizations_with_config(&unit.program, &unit.mir, config);
     run_program_on_vm(&optimized_program, entry_fn, None).map_err(|msg| {
         vec![UnifiedDiagnostic {
-            code: "E-VM-EXEC-FAILED".to_string(),
+            code: ERR_E_VM_EXEC_FAILED.to_string(),
             stage: STAGE_6_VM.to_string(),
             file: unit.file.clone(),
             line: 1,
@@ -444,7 +450,7 @@ pub fn spine_build_source_with_config(
     let (mut report, units) = run_stages_1_to_5_with_config(&files, config)?;
     let unit = units.into_iter().next().ok_or_else(|| {
         vec![UnifiedDiagnostic {
-            code: "E-CGN-EMPTY-PROGRAM".to_string(),
+            code: ERR_E_CGN_EMPTY_PROGRAM.to_string(),
             stage: STAGE_6_RUST0.to_string(),
             file: file_name.to_string(),
             line: 1,
@@ -495,7 +501,7 @@ pub fn spine_run_source_with_config(
     let (_, units) = run_stages_1_to_5_with_config(&files, config)?;
     let unit = units.into_iter().next().ok_or_else(|| {
         vec![UnifiedDiagnostic {
-            code: "E-VM-EMPTY-PROGRAM".to_string(),
+            code: ERR_E_VM_EMPTY_PROGRAM.to_string(),
             stage: STAGE_6_VM.to_string(),
             file: file_name.to_string(),
             line: 1,

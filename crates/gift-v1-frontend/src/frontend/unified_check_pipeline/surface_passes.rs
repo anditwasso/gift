@@ -2,6 +2,17 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_MUT_EXTERNAL_PARAM_FORBIDDEN,
+    ERR_E_SCOPE_FIELD_SHADOW,
+    ERR_E_SYN_NO_AT_ATTR,
+    ERR_E_TYPE_BOUNDARY_SIGNATURE_REQUIRED,
+    ERR_E_TYP_AMBIGUOUS_DOT_VARIANT,
+    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
+    ERR_E_TYP_ZONE_A_FLOAT,
+};
+const ERR_E_TYP_NO_FLOAT: &str = "E-TYP-NO-FLOAT";
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::zone_c_ffi_gate::ExecutionZone;
@@ -20,7 +31,7 @@ pub(super) fn scan_zero_at_attributes(masked: &str, collector: &mut FindingColle
         for (col_idx, ch) in line_text.chars().enumerate() {
             if ch == '@' {
                 collector.push(
-                    "E-SYN-NO-AT-ATTR",
+                    ERR_E_SYN_NO_AT_ATTR,
                     line_idx + 1,
                     col_idx + 1,
                     "`@` attribute syntax is forbidden in Gift v1.0",
@@ -43,14 +54,14 @@ pub(super) fn scan_forbidden_float_types(
     for float_ty in ["f32", "f64"] {
         for (line, col) in find_ident_occurrences(masked, float_ty) {
             collector.push(
-                "E-TYP-NO-FLOAT",
+                ERR_E_TYP_NO_FLOAT,
                 line,
                 col,
                 format!("floating-point type `{float_ty}` is forbidden in Gift v1.0"),
             );
             if zone == ExecutionZone::ZoneACoreM0 {
                 collector.push(
-                    "E-TYP-ZONE-A-FLOAT",
+                    ERR_E_TYP_ZONE_A_FLOAT,
                     line,
                     col,
                     format!(
@@ -89,7 +100,7 @@ pub(super) fn scan_forbidden_float_types(
                         if !has_decimal_or_ident_suffix && !followed_by_dot {
                             let raw: String = chars[start..i].iter().collect();
                             collector.push(
-                                "E-TYP-ZONE-A-FLOAT",
+                                ERR_E_TYP_ZONE_A_FLOAT,
                                 line_idx + 1,
                                 start + 1,
                                 format!(
@@ -311,7 +322,7 @@ pub(super) fn scan_boundary_signature_required(masked: &str, collector: &mut Fin
                             _ => "_",
                         };
                         collector.push(
-                            "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED",
+                            ERR_E_TYPE_BOUNDARY_SIGNATURE_REQUIRED,
                             toks[idx].line,
                             toks[idx].col,
                             format!(
@@ -331,7 +342,7 @@ pub(super) fn scan_boundary_signature_required(masked: &str, collector: &mut Fin
                 );
                 if !has_explicit_return {
                     collector.push(
-                        "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED",
+                        ERR_E_TYPE_BOUNDARY_SIGNATURE_REQUIRED,
                         toks[idx].line,
                         toks[idx].col,
                         format!(
@@ -394,7 +405,7 @@ fn check_block_external_param_mutation(
                 );
                 if param_names.contains(name.as_str()) && !local_scope.contains(name) {
                     collector.push(
-                        "E-MUT-EXTERNAL-PARAM-FORBIDDEN",
+                        ERR_E_MUT_EXTERNAL_PARAM_FORBIDDEN,
                         span.line.max(1),
                         span.col.max(1),
                         format!(
@@ -598,7 +609,7 @@ pub(super) fn check_entity_field_shadowing(prog: &Program, collector: &mut Findi
         for tr in &design.transitions {
             if state_names.contains(tr.param_name.as_str()) {
                 collector.push(
-                    "E-SCOPE-FIELD-SHADOW",
+                    ERR_E_SCOPE_FIELD_SHADOW,
                     tr.span.line.max(1),
                     tr.span.col.max(1),
                     format!(
@@ -633,7 +644,7 @@ fn check_block_field_shadow(
             } => {
                 if state_names.contains(name.as_str()) {
                     collector.push(
-                        "E-SCOPE-FIELD-SHADOW",
+                        ERR_E_SCOPE_FIELD_SHADOW,
                         span.line.max(1),
                         span.col.max(1),
                         format!(
@@ -658,7 +669,7 @@ fn check_block_field_shadow(
             } => {
                 if state_names.contains(var.as_str()) {
                     collector.push(
-                        "E-SCOPE-FIELD-SHADOW",
+                        ERR_E_SCOPE_FIELD_SHADOW,
                         span.line.max(1),
                         span.col.max(1),
                         format!(
@@ -734,7 +745,7 @@ pub(super) fn scan_runtime_type_inspect(masked: &str, collector: &mut FindingCol
     for op in ["typeof", "instanceof"] {
         for (line, col) in find_ident_occurrences(masked, op) {
             collector.push(
-                "E-TYP-NO-RUNTIME-TYPE-INSPECT",
+                ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
                 line,
                 col,
                 format!("runtime type inspection `{op}` is forbidden in Gift v1.0"),
@@ -788,7 +799,7 @@ pub(super) fn scan_ambiguous_dot_variants(
                     let ident: String = chars[ident_start..j].iter().collect();
                     if let Some(owners) = ambiguous.get(ident.as_str()) {
                         collector.push(
-                            "E-TYP-AMBIGUOUS-DOT-VARIANT",
+                            ERR_E_TYP_AMBIGUOUS_DOT_VARIANT,
                             line_idx + 1,
                             i + 1,
                             format!(

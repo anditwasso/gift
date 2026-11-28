@@ -3,6 +3,9 @@
 
 use super::*;
 
+const ERR_PREFIX_TYP: &str = "E-TYP-";
+const ERR_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+
 #[test]
 fn generics_corpus_is_deterministic_and_balanced() {
     let c1 = generate_generics_corpus(0x6E3E_2026, 40);
@@ -75,7 +78,7 @@ fn generics_invalid_cases_reject_with_e_typ_diagnostics() {
         let diags = spine_check_source(&format!("invalid_gen_{idx}.gift"), &norm)
             .expect_err("invalid generic case must be rejected");
         assert!(
-            diags.iter().any(|d| d.code.starts_with("E-TYP-")),
+            diags.iter().any(|d| d.code.starts_with(ERR_PREFIX_TYP)),
             "case #{idx} expected E-TYP-* diagnostic, got: {diags:?}"
         );
     }
@@ -169,7 +172,7 @@ fn nested_generics_and_records_normalizer_handles_nested_calls_records_and_misma
     let diags = spine_check_source("nested_mismatch_test.gift", &bad_norm)
         .expect_err("nested type mismatch must be rejected");
     assert!(
-        diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
+        diags.iter().any(|d| d.code == ERR_TYP_MISMATCH),
         "expected E-TYP-MISMATCH, got: {diags:?}"
     );
 }

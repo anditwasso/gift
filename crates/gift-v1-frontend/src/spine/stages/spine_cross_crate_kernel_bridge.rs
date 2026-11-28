@@ -58,6 +58,9 @@ use crate::vm_full_compiler::VmVal;
 use crate::wire_contracts::{GFC1_VERSION, decode_gfc1_envelope, encode_gfc1_envelope, sha256_u64};
 use crate::{Program, lower_main_to_vm, parse, synthesize_conservation_proof};
 
+#[cfg(test)]
+const ERR_E_VER_NONNEG_VIOLATED: &str = "E-VER-NONNEG-VIOLATED";
+
 /// Process-local monotonic counter ensuring collision-free temporary build directories
 /// when multiple cross-crate verification closures execute concurrently.
 static CROSS_CRATE_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -1133,7 +1136,7 @@ mod tests {
         )
         .expect_err("under-guarded design must be rejected by Wall 2");
         assert!(
-            err.contains("E-VER-NONNEG-VIOLATED") || err.contains("build_and_package_wire_bundle"),
+            err.contains(ERR_E_VER_NONNEG_VIOLATED) || err.contains("build_and_package_wire_bundle"),
             "expected Wall 2 rejection error, got: {err}"
         );
     }
@@ -1377,7 +1380,7 @@ pub fn main() -> Int {
         )
         .expect_err("under-guarded workspace design must be rejected by Wall 2");
         assert!(
-            err.contains("E-VER-NONNEG-VIOLATED") || err.contains("compile_workspace_spine"),
+            err.contains(ERR_E_VER_NONNEG_VIOLATED) || err.contains("compile_workspace_spine"),
             "expected Wall 2 rejection error, got: {err}"
         );
     }

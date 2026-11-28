@@ -464,7 +464,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 ## 14. 全仓十大世界最优工程支柱总纲与机械棘轮映射（10-Pillar Engineering Constitution & Ratchet Map）
 
-为将 Gift 单仓跨语言理论、编译器架构、可信计算基、形式化证明、测试门禁与信息架构的全部现行硬约束收敛为单一可审计总纲，全仓 **MUST** 共同遵守以下 **十大工程支柱（`P1`–`P10`）**。其机读参数统一固化于 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]`、`[dependency_governance]` 与 `[source_hygiene_and_constants]` 表，并由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 1–31** 与单一薄预检入口 [`scripts/preflight.py`](../../scripts/preflight.py) 执行机械防熵增棘轮校验。
+为将 Gift 单仓跨语言理论、编译器架构、可信计算基、形式化证明、测试门禁与信息架构的全部现行硬约束收敛为单一可审计总纲，全仓 **MUST** 共同遵守以下 **十大工程支柱（`P1`–`P10`）**。其机读参数统一固化于 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]`、`[dependency_governance]`、`[source_hygiene_and_constants]` 与 `[engineering_constitution]` 表，并由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 1–40** 与单一薄预检入口 [`scripts/preflight.py`](../../scripts/preflight.py) 执行机械防熵增棘轮校验。
 
 | 支柱编号 | 支柱名称与核心不变量 | 权威规范真源（SSOT） | 机械 CI 棘轮映射（`check_ssot.py`） |
 | :---: | :--- | :--- | :--- |
@@ -477,7 +477,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 | **P7** | **WS-43 零垃圾测试与全链路一致性验证**（WS-43 Zero-Junk-Test & Full-Chain Conformance）：正向示例与负向测试物理隔离、单一 CLI 集成测试入口与零垃圾断言上限（`ws43_junk_assertions_ceiling = 0`）；严禁纯 `.contains()` 代码生成断言、盲 `.is_err()` 负向断言与表演式门禁，强制语义级可执行与三路差分一致性校验。 | [`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md) (`R-TEST-01..06`)、[`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) (`WS-40`/`WS-43`) | **Check 10、Check 12、Check 28** |
 | **P8** | **单一诊断、集中常量与全英文源码真源**（Single Diagnostics, Centralized Constants & English-Only Source SSOT）：全仓诊断码、修复提示与 SARIF/LSP 语义契约唯一收口于 `docs/spec/ref/diagnostics.json` 并集中投影至 `diagnostic_catalog_ssot.rs` 与 Wall 2 `error_codes.rs`；全部可调阈值收口于 `workspace_manifest/limits.rs`（`[limits.*]`）；全部 `.rs`/`.gift`/`.lean`/`.py` 源码、注释、标识符与面向用户字符串 **MUST** 为 100% 标准英文（0 原始 CJK 字符）；严禁未闭合 `Pending` 诊断、双语混杂诊断与非公开级夸张措辞。 | [`docs/spec/ref/diagnostics.json`](../spec/ref/diagnostics.json)、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) (`[source_hygiene_and_constants]`)、[`M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)、本文档 **§14.1** | **Check 6、Check 22、Check 26、Check 31** |
 | **P9** | **薄三视图信息架构与单仓零丢失**（Thin 3-View IA & Single-Monorepo Zero-Loss）：严格实施 `thin-3-view` 与至多 12 个单一主权权威域（`docs/DOMAIN_OWNERSHIP.toml`），并坚守单仓零丢失策略（24 张原生 `<svg>`、全量 Lean 4 模块、规范与活跃/替代 ADR 全部留存仓内），实现零断链、零孤儿文档与零本机路径泄露。 | [`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml)、[`GOVERNANCE.md`](../../GOVERNANCE.md)、本文档 **§5、§11** | **Check 3、Check 5、Check 7、Check 12、Check 14、Check 20、Check 24** |
-| **P10** | **防熵增机械 CI 棘轮总控（Checks 1–31）**（Anti-Entropy Mechanical CI Ratchets Checks 1–31）：将 `P1`–`P9` 全部规范化为 **31 项**具备可证伪失败模式与非空扫描基数守卫的只紧不松机械棘轮（`total_ssot_checks = 31`），统一经由 `scripts/preflight.py` 与 `scripts/check_ssot.py` 在本地预检与 CI 合并前自动执行阻断。 | [`scripts/check_ssot.py`](../../scripts/check_ssot.py)、[`scripts/preflight.py`](../../scripts/preflight.py)、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]` | **Check 1–31（全量 31 项机械棘轮）** |
+| **P10** | **防熵增机械 CI 棘轮总控（Checks 1–40）**（Anti-Entropy Mechanical CI Ratchets Checks 1–40）：将 `P1`–`P9` 及 §15–§22 工程约束宪法全部规范化为 **40 项**具备可证伪失败模式与非空扫描基数守卫的只紧不松机械棘轮（`total_ssot_checks = 40`），统一经由 `scripts/preflight.py` 与 `scripts/check_ssot.py` 在本地预检与 CI 合并前自动执行阻断。 | [`scripts/check_ssot.py`](../../scripts/check_ssot.py)、[`scripts/preflight.py`](../../scripts/preflight.py)、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]` & `[engineering_constitution]` | **Check 1–40（全量 40 项机械棘轮）** |
 
 ### 14.1 源码全英文与集中常量/诊断真源规则（English-Only Source & Centralized Constants/Diagnostics SSOT — Check 31）
 
@@ -487,3 +487,63 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 2. **集中诊断与可调阈值单一真源（Centralized Diagnostics & Thresholds SSOT）**：
    - 全仓所有诊断码与规范消息模板 **MUST** 集中定义于 `crates/gift-v1-frontend/src/workspace/diagnostic_catalog_ssot.rs`（由 `scripts/gen_ssot_projections.py` 从 [`docs/spec/ref/diagnostics.json`](../spec/ref/diagnostics.json) 自动投影生成）以及独立 Wall 2 零外部诊断依赖可信核 `crates/gift-verifier/src/error_codes.rs`，禁止在各子模块中散落重复硬编码诊断模板；
    - 全仓所有可调编译/优化/验证阈值 **MUST** 集中定义于 `crates/gift-v1-frontend/src/workspace/workspace_manifest/limits.rs`（`[limits.*]`），禁止在算法遍中散落未登记魔数。
+
+## 15. Zero-Panic, Zero-Stdout-Leak & Unsafe Safety Contract（Check 32）
+
+全部工作区非测试生产源码 **MUST** 满足以下运行态零崩溃与安全契约，由 **Check 32** 机械核验：
+
+1. **零非测试 Panic 捷径**：非 `#[cfg(test)]` 生产代码 **MUST NOT** 调用 `.unwrap()`、`.expect(...)` 或 `dbg!(...)`（允许清单为 `0`）。
+2. **零非 CLI 库标准输出泄露**：除 `crates/gift-cli/` 命令行入口外，所有库 Crate 生产源码 **MUST NOT** 调用 `println!` 或 `eprintln!`。
+3. **显式 `// SAFETY:` 证明注释**：全工作区默认强制 `#![forbid(unsafe_code)]`；若未来经治理豁免存在真实 `unsafe { ... }` 块，每一处 `unsafe` 块正上方 **MUST** 紧邻 `// SAFETY:` 不变量证明注释。
+
+## 16. Deterministic Core & No-Nondeterminism Law（Check 33）
+
+编译器、验证器、虚拟机与 Wasm 客户端核心 **MUST** 保持逐字节确定性，由 **Check 33** 机械核验：
+
+1. **零非确定性哈希集合**：P-1 核心与确定性编译器/验证器热路径 **MUST NOT** 使用 `HashMap` 或 `HashSet`（统一采用 `BTreeMap` / `BTreeSet` 或稠密确定性索引数组）。
+2. **零隐式墙钟与环境变量漂移**：除白名单子进程超时守护外，核心代码 **MUST NOT** 调用 `SystemTime::now()` 或 `Instant::now()`；P-1 核心 **MUST NOT** 直接读取 `std::env::var`。
+3. **Wasm 零宿主 I/O 隔离**：`crates/gift-client-wasm/` **MUST NOT** 引入操作系统、文件系统或网络模块（`std::fs`、`std::net`、`std::process`、`std::env`）。
+
+## 17. Lint Suppression, API Surface & Technical-Debt Hygiene（Check 34）
+
+静态分析抑制、公共 API 暴露面与未决技术债 **MUST** 受单调收紧棘轮管控，由 **Check 34** 机械核验：
+
+1. **禁止通配告警屏蔽与无理由抑制**：全仓 **MUST NOT** 出现 `#[allow(warnings)]` 或 `#[allow(clippy::all)]`；任何经豁免保留的 `#[allow(...)]` 属性 **MUST** 携带显式 `reason = "..."` 说明。
+2. **通配重导出向下棘轮**：全仓 `pub use ...::*` 通配重导出总数 **MUST** 满足向下棘轮 `<= 12`（登记于 `[engineering_constitution].glob_pub_use_ratchet_max`），防止公共命名空间污染。
+3. **生产代码零未清债务标记**：非测试生产代码 **MUST NOT** 遗留 `TODO`、`FIXME`、`HACK` 或 `XXX` 注释标记；未决意图须显式转为带追踪编号的 `decide("...")` 空洞或规范 Issue。
+
+## 18. Structural Complexity, God-File & Workspace-Lint Inheritance Ratchet（Check 35）
+
+工作区模块粒度与统一编译期 Lint 继承 **MUST** 满足以下向下棘轮与全员继承契约，由 **Check 35** 机械核验：
+
+1. **巨型文件向下棘轮**：全仓超过 `1,000 LOC` 的源文件数量 **MUST** 保持向下棘轮 `<= 166`（`god_file_1000loc_ratchet_max = 166`），且单文件最大行数 **MUST** 满足 `<= 2,850 LOC`（`max_single_file_loc = 2822`），防止单文件持续膨胀。
+2. **11/11 成员 Crate 统一工作区继承**：全部 11 个工作区成员 `Cargo.toml` **MUST** 显式声明 `[lints] workspace = true` 与 `edition.workspace = true`，确保编译器与 Clippy 严格策略无单点漂移。
+
+## 19. Supply-Chain, Security Governance & CI Hardening（Check 36）
+
+仓库根目录治理基线、依赖安全策略与 CI 工作流权限 **MUST** 满足以下硬性要求，由 **Check 36** 机械核验：
+
+1. **根治理与工具链配置文件齐全**：仓库根目录 **MUST** 存在且非空：`SECURITY.md`、`CONTRIBUTING.md`、`rustfmt.toml`、`clippy.toml`（配置 `cognitive-complexity-threshold` 与 `disallowed-methods`）、`deny.toml`（强制 `yanked = "deny"`、`unknown-registry = "deny"`、`unknown-git = "deny"`）、`.editorconfig`、`.gitattributes` 与 `.github/CODEOWNERS`。
+2. **CI 最小权限与有界超时**：`.github/workflows/*.yml` 中的每一个工作流文件 **MUST** 显式声明最小权限 `permissions:` 块与作业级 `timeout-minutes:` 上限，防止凭据过度授权或失控挂起。
+
+## 20. Secrets, Line-Ending & Repository Artifact Hygiene（Check 37）
+
+仓库文本卫生与密钥防泄露 **MUST** 满足零容忍基线，由 **Check 37** 机械核验：
+
+1. **零密钥与凭据泄露**：全仓 **MUST NOT** 包含泄露的私钥、API Token、云凭据或高熵硬编码密钥。
+2. **统一 LF 换行符**：所有受控文本文件 **MUST** 使用 Unix `LF` 换行符（`0` 个 `CRLF` 污染文件）。
+3. **零编辑器与构建残留垃圾**：仓库工作树 **MUST NOT** 包含 `.DS_Store`、`*.pyc`、`__pycache__`、`*.bak`、`*.orig` 或 `*.swp` 文件。
+
+## 21. Python Automation Script Safety & AST Integrity（Check 38）
+
+所有仓内自动化与静态门禁脚本（`scripts/**/*.py`）**MUST** 满足以下安全与语法完整性约束，由 **Check 38** 机械核验：
+
+1. **100% 合法 Python 3 AST**：每一个 `scripts/**/*.py` 文件 **MUST** 无错误通过 `ast.parse(...)` 语法校验。
+2. **禁止危险动态执行与模糊异常捕获**：所有脚本 **MUST NOT** 使用 `shell=True`、`eval(...)`、`exec(...)`、`os.system(...)` 或裸 `except:`（须捕获具体异常类型）。
+
+## 22. Lean 4 Formal Proof Soundness & Zero-Escape Hygiene（Check 39–40）
+
+形式化证明库与全仓 40 项机械门禁总账 **MUST** 维持零逃逸闭合，由 **Check 39** 与 **Check 40** 机械核验：
+
+1. **Lean 4 零逃逸与零内核旁路（Check 39）**：对 `proofs/lean4/**/*.lean` 剥离注释后，全库 **MUST** 保持 `0 sorry`、`0 admit`、`0 native_decide`、`0 implemented_by`、`0 dbg_trace`、`0 unsafe`、`0 partial` 且禁止滥用 `maxHeartbeats` 规避证明终止性。
+2. **40/40 SSOT 全闭环总检（Check 40）**：核验 `docs/DOMAIN_OWNERSHIP.toml` `[engineering_constitution]` 与 `scripts/check_ssot.py` 声明的全部 **40 项机械门禁**（Check 1–40，含 Check 31 原始错误码字面量向下棘轮 `raw_error_code_literal_ratchet_max = 0`）100% 注册、接线并无遗漏闭合。

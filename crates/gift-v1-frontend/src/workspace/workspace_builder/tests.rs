@@ -11,6 +11,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use crate::diagnostic_catalog_ssot::{ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN, ERR_E_PKG_CYCLIC_DEPENDENCY, ERR_E_PKG_DIAMOND_CONFLICT};
+
+const ERR_E_MOD_CYCLE: &str = "E-MOD-CYCLE";
+const ERR_E_PKG_INVALID_NAME: &str = "E-PKG-INVALID-NAME";
+const ERR_E_PKG_LOCK_INTEGRITY: &str = "E-PKG-LOCK-INTEGRITY";
+const ERR_E_PKG_PATH_TRAVERSAL: &str = "E-PKG-PATH-TRAVERSAL";
 
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -254,7 +260,7 @@ fn rejects_cyclic_module_imports() {
     .unwrap();
 
     let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out")).unwrap_err();
-    assert!(err.contains("E-MOD-CYCLE"));
+    assert!(err.contains(ERR_E_MOD_CYCLE));
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -529,7 +535,7 @@ fn rt09_rejects_path_traversal_and_absolute_path_injection() {
     let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
         .expect_err("workspace member path traversal must fail closed");
     assert!(
-        err.contains("E-PKG-PATH-TRAVERSAL"),
+        err.contains(ERR_E_PKG_PATH_TRAVERSAL),
         "unexpected error: {err}"
     );
 
@@ -550,7 +556,7 @@ fn rt09_rejects_path_traversal_and_absolute_path_injection() {
     let err2 = build_multi_file_workspace(&ws2.join("gift.toml"), &root2.join("out"))
         .expect_err("absolute dependency path must fail closed");
     assert!(
-        err2.contains("E-PKG-PATH-TRAVERSAL"),
+        err2.contains(ERR_E_PKG_PATH_TRAVERSAL),
         "unexpected error: {err2}"
     );
 
@@ -585,7 +591,7 @@ fn rt09_rejects_empty_and_illegal_package_names() {
     let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
         .expect_err("illegal package name must fail closed");
     assert!(
-        err.contains("E-PKG-INVALID-NAME"),
+        err.contains(ERR_E_PKG_INVALID_NAME),
         "unexpected error: {err}"
     );
 
@@ -613,7 +619,7 @@ fn rt09_rejects_lockfile_missing_or_malformed_hashes() {
     let err = verify_workspace_lockfile(&missing_entry, &inputs)
         .expect_err("lockfile missing required entry must fail closed");
     assert!(
-        err.contains("E-PKG-LOCK-INTEGRITY"),
+        err.contains(ERR_E_PKG_LOCK_INTEGRITY),
         "unexpected error: {err}"
     );
 
@@ -625,7 +631,7 @@ fn rt09_rejects_lockfile_missing_or_malformed_hashes() {
     let err2 = verify_workspace_lockfile(&empty_hash, &inputs)
         .expect_err("lockfile entry with empty hash must fail closed");
     assert!(
-        err2.contains("E-PKG-LOCK-INTEGRITY"),
+        err2.contains(ERR_E_PKG_LOCK_INTEGRITY),
         "unexpected error: {err2}"
     );
 
@@ -638,7 +644,7 @@ fn rt09_rejects_lockfile_missing_or_malformed_hashes() {
     let err3 = validate_lockfile_integrity(&bad_path_lock, &required)
         .expect_err("lockfile entry with '..' path traversal must fail closed");
     assert!(
-        err3.contains("E-PKG-LOCK-INTEGRITY"),
+        err3.contains(ERR_E_PKG_LOCK_INTEGRITY),
         "unexpected error: {err3}"
     );
 
@@ -667,7 +673,7 @@ fn rt09_rejects_lockfile_missing_or_malformed_hashes() {
     let err4 = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
         .expect_err("workspace with missing-hash gift.lock must fail closed");
     assert!(
-        err4.contains("E-PKG-LOCK-INTEGRITY"),
+        err4.contains(ERR_E_PKG_LOCK_INTEGRITY),
         "unexpected error: {err4}"
     );
 
@@ -695,7 +701,7 @@ fn rejects_diamond_dependency_conflicts_with_canonical_code() {
     let err = validate_diamond_dependencies(&version_pins)
         .expect_err("incompatible major versions must fail with E-PKG-DIAMOND-CONFLICT");
     assert!(
-        err.contains("E-PKG-DIAMOND-CONFLICT"),
+        err.contains(ERR_E_PKG_DIAMOND_CONFLICT),
         "unexpected error: {err}"
     );
 
@@ -718,7 +724,7 @@ fn rejects_diamond_dependency_conflicts_with_canonical_code() {
     let err_cs = validate_diamond_dependencies(&checksum_pins)
         .expect_err("conflicting checksums must fail with E-PKG-DIAMOND-CONFLICT");
     assert!(
-        err_cs.contains("E-PKG-DIAMOND-CONFLICT"),
+        err_cs.contains(ERR_E_PKG_DIAMOND_CONFLICT),
         "unexpected error: {err_cs}"
     );
 }
@@ -772,7 +778,7 @@ pkg_a = { path = "../a" }
     let cyc_err = discover_workspace_from_manifest_dir(&ws_dir)
         .expect_err("cyclic packages must fail with E-PKG-CYCLIC-DEPENDENCY");
     assert!(
-        cyc_err.contains("E-PKG-CYCLIC-DEPENDENCY"),
+        cyc_err.contains(ERR_E_PKG_CYCLIC_DEPENDENCY),
         "unexpected error: {cyc_err}"
     );
 
@@ -796,7 +802,7 @@ fn main(x: i64) -> i64 { return x }
     let wild_err = build_multi_file_workspace(&wild_ws.join("gift.toml"), &root.join("out"))
         .expect_err("wildcard import must fail with E-MOD-WILDCARD-IMPORT-FORBIDDEN");
     assert!(
-        wild_err.contains("E-MOD-WILDCARD-IMPORT-FORBIDDEN"),
+        wild_err.contains(ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN),
         "unexpected error: {wild_err}"
     );
 

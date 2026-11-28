@@ -7,6 +7,9 @@ use super::*;
 use crate::cross_module_linker::{
     ERR_PKG_CYCLE, ERR_PKG_PRIVATE_ACCESS, ERR_PKG_UNRESOLVED_MODULE, ERR_PKG_UNRESOLVED_SYMBOL,
 };
+use crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR;
+
+const ERR_E_PKG_DUPLICATE_MODULE: &str = "E-PKG-DUPLICATE-MODULE";
 
 #[test]
 fn test_single_file_lowering_success() {
@@ -159,7 +162,7 @@ fn missing_body(x: Int) -> Int
         errs.len()
     );
     assert!(
-        errs.iter().any(|d| d.code == "E-SYN-NO-AT-ATTR"),
+        errs.iter().any(|d| d.code == ERR_E_SYN_NO_AT_ATTR),
         "expected E-SYN-NO-AT-ATTR in diagnostics: {errs:?}"
     );
     assert!(
@@ -299,7 +302,7 @@ fn test_duplicate_module_declaration_rejected() {
         .expect_err("duplicate module declarations must be rejected");
 
     assert_eq!(errs.len(), 1);
-    assert_eq!(errs[0].code, "E-PKG-DUPLICATE-MODULE");
+    assert_eq!(errs[0].code, ERR_E_PKG_DUPLICATE_MODULE);
     assert_eq!(errs[0].file, "src/second.gift");
 }
 
@@ -316,7 +319,7 @@ fn test_proof_witness_and_fix_hint_for_at_attribute() {
 
     let at_diag = errs
         .iter()
-        .find(|d| d.code == "E-SYN-NO-AT-ATTR")
+        .find(|d| d.code == ERR_E_SYN_NO_AT_ATTR)
         .expect("E-SYN-NO-AT-ATTR diagnostic must be emitted");
 
     let witness = at_diag
