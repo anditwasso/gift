@@ -14,7 +14,7 @@ covers_goals: []
 
 # Gift 语言宪法与冻结数值总账（SPEC-CONST-00）
 
-本文档为 Gift 语言的唯一宪政级规范文件，确立工程元原则、M0 封闭控制边界、**P-1 零重载 22 关键字自举拐点**（`16` 全局 + `4` 上下文 + `2` 循环作用域，`150` 条 0 冲突 LL(1) 产生式；主锚定于 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)，并完整吸收已归档历史前驱 `ADR-071` 的全部 8 项 Class A LL(1) 与健全性修复，彻底消除顶层 `unit`/`decide` 语义重载并永久排除 9 项冗余关键字）、选择性控制 8 轴第一性原理全局目标向量（`O1`–`O8`）、正交 4 层 SSOT 信息架构、4 阶段闭环研发管线、四级证据格交汇律、4 跳 × 4 公理证明总纲索引及冻结主数值总账。除机器可读清单（如根目录 [`Cargo.toml`](../../Cargo.toml)、[`tokens.json`](./ref/tokens.json)、[`stdlib.sig`](./ref/stdlib.sig)、[`grammar.ebnf`](./ref/grammar.ebnf)、[`diagnostics.json`](./ref/diagnostics.json)、[`wire_formats.schema.json`](./ref/wire_formats.schema.json) 及 Lake 工程配置）外，本文档在所有文档规范中具有最高裁决优先级；其余规范文档不得复写本总账数值或硬编码易失统计计数，而应当通过相对链接引用本文档与 Layer 2 自动实测快照 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)。
+本文档为 Gift 语言的唯一宪政级规范文件，确立工程元原则、M0 封闭控制边界、**P-1 零重载 22 关键字自举拐点**（`16` 全局 + `4` 上下文 + `2` 循环作用域，`150` 条 0 冲突 LL(1) 产生式；主锚定于 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)，并完整吸收已归档历史前驱 `ADR-071` 的全部 8 项 Class A LL(1) 与健全性修复，彻底消除顶层 `unit`/`decide` 语义重载并永久排除 9 项冗余关键字）、选择性控制 8 轴第一性原理全局目标向量（`O1`–`O8`）、大一统商纤维截面定理与全仓决策三条第一性元判断律、Thin 3-View + 仓内确定性投影信息架构、4 阶段闭环研发管线、四级证据格交汇律、4 跳 × 4 公理证明总纲索引及冻结主数值总账。除机器可读清单（如根目录 [`Cargo.toml`](../../Cargo.toml)、[`tokens.json`](./ref/tokens.json)、[`stdlib.sig`](./ref/stdlib.sig)、[`grammar.ebnf`](./ref/grammar.ebnf)、[`diagnostics.json`](./ref/diagnostics.json)、[`wire_formats.schema.json`](./ref/wire_formats.schema.json) 及 Lake 工程配置）外，本文档在所有文档规范中具有最高裁决优先级；其余规范文档不得复写本总账数值或硬编码易失统计计数，而应当通过相对链接引用本文档与确定性自动实测快照 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)。
 
 ## 1. 工程元原则与核心封闭边界
 
@@ -79,20 +79,20 @@ M0 抽象机在架构上遵循“控制结构封闭、领域内容开放”的�
   任何包含 `decide("reason")` 未决空洞、运行期守卫（`Guarded`）或确定性模拟测试（`Dst`）的调用链均单调降级至最弱依赖等级，静态禁绝证据越级伪升（`E-VER-PROOF-LAUNDERING`）。
 - **零停机演进与干净退役**：通过显式线缆标签、单调墓碑与双向模式透镜支持无停机演化；历史组件在全部有效不变量被吸收且确认零活跃消费者后予以物理退役（如 [`ADR-070`](../adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)），已被取代的历史架构裁决统一归档至 [`docs/adr/superseded/`](../adr/superseded/)。
 
-### 1.5 正交四层 SSOT 信息架构与四阶段闭环研发管线
+### 1.5 Thin 3-View + 仓内确定性投影信息架构与四阶段闭环研发管线
 
-全仓文档与工程事实严格遵循**正交四层单向权威 SSOT 信息架构**（细则见 [`WORLD_STANDARD_DOCS_ARCHITECTURE.md`](./WORLD_STANDARD_DOCS_ARCHITECTURE.md)）与**四阶段闭环研发管线**（生产闭环工程工作流规范见 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)，涵盖 `spec-trace` → `evidence-gate` → `build`/`lift-repo` → `feedback-ingest`）：
+全仓文档与工程事实严格遵循 **Thin 3-View + In-Repo Deterministic Projections** 单向权威信息架构（完整模型、12 域主权锚定与历史 Layer 0–3 废除声明见 [`WORLD_STANDARD_DOCS_ARCHITECTURE.md`](./WORLD_STANDARD_DOCS_ARCHITECTURE.md)）与**四阶段闭环研发管线**（生产闭环工程工作流规范见 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)，涵盖 `spec-trace` → `evidence-gate` → `build`/`lift-repo` → `feedback-ingest`）：
 
-- **正交四层 SSOT 信息架构**：
-  1. **Layer 0 · 机器可执行单一事实源**：根目录 [`Cargo.toml`](../../Cargo.toml)、`proofs/lean4/` Lake 证明工程、[`tokens.json`](./ref/tokens.json)、[`grammar.ebnf`](./ref/grammar.ebnf)、[`stdlib.sig`](./ref/stdlib.sig)、[`diagnostics.json`](./ref/diagnostics.json)、[`wire_formats.schema.json`](./ref/wire_formats.schema.json) 及 JSON Schema，拥有最高机器裁决权；
-  2. **Layer 1 · 人工编写规范层**：`docs/spec/` 冻结规范、活跃 `docs/adr/` 决策记录与 `docs/GOVERNANCE.md`，遵循单概念唯一所有者原则，严禁硬编码易失统计数字；已被新决策取代的历史 ADR 统一迁入只读归档目录 [`docs/adr/superseded/`](../adr/superseded/)；
-  3. **Layer 2 · 自动指标快照与哈希投影层**：[`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)、[`docs/MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md)、`llms.txt` 与 `docs/.sync_lock.json`，由确定性同步引擎实时计算生成，禁止人工篡改统计值；
-  4. **Layer 3 · 只读派生工程视图层**：`docs/generated/views/` 与 `docs/generated/contracts/` 下的 ISO/IEC/IEEE 42010 SVG/DOT/MMD 视图，可随时销毁重建，严禁被上层反向依赖。
+- **Thin 3-View + 仓内确定性投影信息架构**：
+  1. **View 1 · 机器可执行真值视图（Executable Ground Truth）**：根目录 [`Cargo.toml`](../../Cargo.toml)、`proofs/lean4/` Lake 证明工程、[`tokens.json`](./ref/tokens.json)、[`grammar.ebnf`](./ref/grammar.ebnf)、[`stdlib.sig`](./ref/stdlib.sig)、[`diagnostics.json`](./ref/diagnostics.json)、[`wire_formats.schema.json`](./ref/wire_formats.schema.json) 及 `crates/`/`tests/`，拥有最高机器裁决权；
+  2. **View 2 · 人工编写规范与治理意图视图（Authored Normative & Governance Intent）**：`docs/spec/` 冻结规范、活跃 `docs/adr/` 决策记录（历史取代归档位于 [`docs/adr/superseded/`](../adr/superseded/)）、`docs/GOVERNANCE.md`，以及显式锚定的 `docs/DOMAIN_OWNERSHIP.toml`（12 域单一主权注册表）、`TRUST_BOUNDARY.md` 与 `OPEN_GAPS.md`，严禁硬编码易失统计数字；
+  3. **View 3 · 薄入口与导航视图（Thin Entry & Navigation）**：根目录与子目录轻量化入口导览（如 `README.md`、`docs/README.md`），只承担路由职责而不充当第二事实源；
+  4. **In-Repo Deterministic Projections · 仓内确定性派生投影（$H(x \mid \mathcal{I}, \partial) = 0$）**：[`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)、[`docs/MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md)、`llms.txt`、`docs/.sync_lock.json` 以及 `docs/generated/views/` 下的 24 张仓内 SVG 工程视图，全部由确定性同步引擎自动投影生成，禁止人工编辑且严禁被上层视图反向依赖。
 - **四阶段闭环研发管线（4-Stage Closed-Loop Development Pipeline）**：
-  1. **Stage 1 · 规范与机器契约冻结**：于 Layer 0/1 冻结 P-1 零重载 22 关键字词表、`150` 条 0 冲突 LL(1) 文法与架构裁决，通过 `scripts/check_ll1_grammar.py` 与 `scripts/check_ssot.py` 静态校验单一真源与链接完备性；
+  1. **Stage 1 · 规范与机器契约冻结**：于 View 1/View 2 冻结 P-1 零重载 22 关键字词表、`150` 条 0 冲突 LL(1) 文法与架构裁决，通过 `scripts/check_ll1_grammar.py` 与 `scripts/check_ssot.py` 静态校验单一真源与链接完备性；
   2. **Stage 2 · 形式化证明与全称帕累托闭环**：于 `proofs/lean4/`（7 域无环 DAG，实时模块数与定理统计唯一见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)，`0 sorry / 0 custom axiom`）机械化证明 16 格矩阵、无限空间全称不可能性下界与 Rust-0/优化器/LSP/语义提升健全性定理，并与跨语言黄金测试向量（`proofs/lean4/Audit/GoldenVectors.lean` ↔ `tests/conformance/lean_rust_golden_vectors.json` ↔ `crates/gift-vm/tests/lean_golden_parity_e2e.rs`）双向对拍，经 `scripts/check_pareto_16cell.py` 与 `lake build` 锁闭数学真值；
   3. **Stage 3 · 编译器前端、双墙核验与自举试炼实现**：于 Rust 2024 工作区（`crates/`）同步实现词法/无损 CST、两相语义证明、单主干降级与独立极小 TCB Wall 2（`crates/gift-verifier/`），并以 `tests/conformance/crucible/` 自举基准与全工作区测试验真；
-  4. **Stage 4 · 自动投影、实测快照与零漂移闭环同步**：由 `giftc docs-sync` 刷新 Layer 2 实测快照 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)、[`MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md) 与 Layer 3 只读视图；任何实测漂移、影子分歧或运行态故障经 `giftc feedback-ingest` 确定性回流至 Stage 1，形成严格闭环。
+  4. **Stage 4 · 自动投影、实测快照与零漂移闭环同步**：由 `giftc docs-sync` 刷新仓内确定性投影 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)、[`MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md) 与 `docs/generated/views/` 只读视图；任何实测漂移、影子分歧或运行态故障经 `giftc feedback-ingest` 确定性回流至 Stage 1，形成严格闭环。
 
 ### 1.6 统一字典序帕累托理论与三项锁定边缘边界（EB-1 至 EB-3）
 
@@ -106,6 +106,48 @@ M0 抽象机在架构上遵循“控制结构封闭、领域内容开放”的�
   - **`EB-1` · 原生正交语法与 LLM 预训练先验边界（Native Syntax vs LLM Priors）**：坚守 P-1 零重载 `16 + 4 + 2 = 22` 词表与 0 冲突 LL(1) 正交文法，禁止为迁就传统语言在 LLM 预训练语料中的统计先验而回退冗余关键字或破坏正交性；面向大语言模型的生成质量与首通率统一由编译器外部的结构化机器诊断、规范格式化器与紧凑接口摘要予以补偿。
   - **`EB-2` · 混合 `60/30/10` 自举划分边界（Hybrid 60/30/10 Self-Hosting Split）**：确立编译器与运行时演进的混合自举比例——约 `60%` 声明式语义校验、IR 变换、静态分析与领域核心逻辑归属 Gift 自举实现（Zone A/B）；约 `30%` 高性能低层宿主管线、并发调度与基础运行时保留于 Rust 实现；约 `10%` 极小独立复验核（Wall 2）与外部求解器/生态桥接严格锚定于隔离边界（Zone C / 独立 TCB），兼顾自举闭环与极小 TCB 确定性。
   - **`EB-3` · v0.1 垂直主干切线边界（v0.1 Vertical Spine Cutline）**：划定 v0.1 首个端到端垂直主干切片的刚性交付切线，优先贯通“P-1 词法/无损 CST $\to$ 确定性类型与不变式校验 $\to$ 单主干 IR 降级 $\to$ Rust 代码生成与可执行产物 $\to$ 独立 Wall 2 核验”最小闭环；非核心扩展库、高阶增量优化与 Zone C 广度适配统一后置，防止范围蔓延削弱单主干交付确定性。
+
+### 1.7 大一统商纤维截面定理（Unified Quotient-Fiber Section Theorem）
+
+Gift 的语言表层设计、单主干编译器架构与单体仓库信息组织并非三套彼此割裂的经验规范，而是同一条第一性代数结构定理在不同工程维度上的严格同构实例——**大一统商纤维截面定理（Unified Quotient-Fiber Section Theorem）**：
+
+$$\mathcal{X} \cong \mathcal{I} \rtimes_\partial \prod_{k} \mathcal{M}_k$$
+
+其中：
+
+- $\mathcal{X}$ 表示目标系统的完备语义、运行或工程工件总空间；
+- $\mathcal{I}$ 表示**不可约人类意图基空间（Irreducible Human Intent Base）**，仅保留无法由确定性算法唯一消去的人类领域语义、不变式、量纲、架构裁决与边界契约；
+- $\partial$ 表示**边界约束与耦合投影算子（Boundary & Coupling Morphism）**，将不可约意图与平台/验证/治理边界显式绑定，决定机械纤维的合法截面；
+- $\prod_k \mathcal{M}_k$ 表示**正交确定性机械纤维积空间（Deterministic Mechanical Fiber Product）**，每条纤维 $\mathcal{M}_k$ 在给定 $(\mathcal{I}, \partial)$ 后均满足零自由度、可确定性合成或投影重建；
+- $\rtimes_\partial$ 表示受边界算子 $\partial$ 作用的纤维半直积重构，意味着人类主权只需锁定最小商截面 $\mathcal{I}$ 与边界 $\partial$，即可无损生成并校验全量机械纤维，彻底消解跨层手写同步税。
+
+该定理在 Gift 全栈三大核心领域呈现严格结构同构：
+
+| 工程维度 | 不可约意图基 $\mathcal{I}$ | 边界耦合算子 $\partial$ | 确定性机械纤维积 $\prod_k \mathcal{M}_k$ | 工程收敛性质 |
+| :--- | :--- | :--- | :--- | :--- |
+| **语言去机械税**（Surface Language） | P-1 零重载 22 关键字、`type`/`unit`/`fn`/`port`、不变式 `always`/`keep`/`never` 与 `decide("...")` 空洞 | 三区边界（Zone A/B/C）、LL(1) 闭合文法与目标平台预算 | 内存所有权与 MVS-2A 推断、零 `'a` 生命周期、无染色并发、持久 CPS 降级与位宽合成 | 人类仅声明必要意图，机械实现税由编译器确定性吸收（`O1`/`O2`） |
+| **编译器四纤维合成 $\Phi_T$**（Compiler Synthesis） | 经前端校验的规范化程序 IR 与不变式规格 | 目标契约 $T$（栈界、线协议 `GFTSPAN2`/`GSP2`、证据门禁与 Wall 2 `{syn, sha2}`） | $\Phi_T(\mathcal{I}) \in \mathcal{M}_{\text{mem}} \times \mathcal{M}_{\text{eff}} \times \mathcal{M}_{\text{proof}} \times \mathcal{M}_{\text{code}}$（内存/所有权、效应/持久 CPS、证据格与 `GFC1 v2` 证明证书、原生 Rust-0/Wasm 代码） | 四纤维正交合成、独立 Wall 2 复验，杜绝跨纤维隐式耦合与证据越级 |
+| **仓库零漂移信息组织**（Monorepo IA） | View 1 机器可执行真源 + View 2 人工编写的单一主权规范与 ADR | `docs/DOMAIN_OWNERSHIP.toml`（12 域主权）、`scripts/check_ssot.py` 与 `giftc docs-sync`（BLAKE3 锁） | `docs/generated/SSOT_METRICS_SNAPSHOT.md`、`docs/MASTER_STATUS_TABLE.md`、`llms.txt` 与 24 张仓内 SVG 工程视图 | 单一真源单向投影，派生视图可随时销毁重建，根除手工计数与文档漂移 |
+
+### 1.8 全仓决策三条第一性元判断律
+
+基于大一统商纤维截面定理与统一字典序帕累托框架，全仓所有语言语法演化、编译器实现、形式化证明与文档信息组织决策必须无条件服从以下**三条第一性元判断律**：
+
+1. **条件熵入库律（Conditional Entropy Admission Law）**：
+
+   $$H(x \mid \mathcal{I}, \partial) = 0 \implies \text{禁手写、禁入可变真源}$$
+
+   任何可由既有不可约意图基 $\mathcal{I}$ 与确定性边界/投影算子 $\partial$ 唯一计算、聚合或渲染得到的工件 $x$（包括活跃 Crate/Lean 模块/定理实时计数、跨文档状态总表、指标快照、`llms.txt` 索引与仓内 SVG 拓扑图），其条件熵恒为零，**严禁人工手写维护、严禁写入人工编写的可变规范真源**，必须完全交由确定性同步管线自动投影生成；仅当 $H(x \mid \mathcal{I}, \partial) > 0$（包含不可约的新意图、新规范约束或新架构裁决）时，才准许写入其在 `docs/DOMAIN_OWNERSHIP.toml` 中登记的唯一权威真源载体。
+2. **纤维正交与诚实边界律（Fiber Orthogonality & Honest Boundary Law）**：
+
+   $$\text{Wall 1} \perp \text{Wall 2} \quad \wedge \quad \text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap_{g \in \text{callees}(f)} \text{Ev}(g)$$
+
+   非可信前端/推导/求解纤维（Wall 1）与独立最小 TCB 复验纤维（Wall 2，`crates/gift-verifier/`，仅允许 `{syn, sha2}` 纯 SHA-256）必须保持物理与依赖严格正交，Zone A/B/C 三区执行边界不可混叠。全仓**严禁证据洗白（`E-VER-PROOF-LAUNDERING`）**：不得以自然语言宣称、单元测试或静态约定冒充形式化 `Proven` 证据，不得掩盖 `decide("...")` 未决空洞或不可判定边界，一切尚未闭环的实现缺口必须诚实显式登记于 `OPEN_GAPS.md` 并与 `TRUST_BOUNDARY.md` 保持一致。
+3. **词典序棘轮单调律（Lexicographic Ratchet Monotonicity Law）**：
+
+   $$V_1 = 0 \text{（一票否决）} \quad \wedge \quad \Delta\text{Constraint}^{+} \implies \Delta\text{LegacyDebt}^{-}$$
+
+   第一优先级硬可行域违规计数 $V_1 = 0$ 具有绝对一票否决权：任何引入 `unsafe`、`sorry`/`admit`/自定义公理、LL(1) 冲突、Wall 2 依赖越界、证据格绕过或静态门禁失败的变更均为不可行解，不得以任何软指标收益（如短期便利性、代码行数或 LLM 预训练先验迎合）进行折中交换。同时，在严格保持 $V_1 = 0$ 的前提下，全仓演进必须遵循单调棘轮机制——**每新增一项冻结约束、规范模型或架构裁决，必须在同一变更集中同步吸收并物理退役与之冲突的旧债、过时分层编号、重复定义与遗留路径**，严禁累积平行规范或历史双轨债。
 
 ## 2. 4 跳 × 4 公理封闭证明总纲（索引）
 
@@ -131,9 +173,9 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 | N-11 | `GFC1 v2` 证明证书完整操作码集 | `22` 操作码（`0x01..0x0B`, `0x10..0x19`, `0xFF`） | Wall 2 独立证明 DAG 证书 `GFC1 v2` 冻结操作码空间（含严格模式禁用的 `0xFF` `TrustHole` 哨兵），真源见 [`wire_formats.schema.json`](./ref/wire_formats.schema.json) |
 | N-12 | 双向源映射与持久 CPS 快照线格式 | `GFTSPAN2` / `GSP2` | 双向源码映射跨度表（`GFTSPAN2`，演进自 `GFTSPAN1`）与 `PersistedCps<S>` 持久状态机快照（`GSP2`）规范线协议，真源见 [`wire_formats.schema.json`](./ref/wire_formats.schema.json) |
 | N-13 | 目标派生静态栈界（Zone A `core_m0`） | `<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]` | Zone A 保守静态栈深硬边界按目标线程栈派生（默认 `<= target.thread_stack_bytes / 4`，由 `gift.toml [limits.core_m0]` 配置；嵌入式 64 KiB 目标默认 `16 KiB`），详见 [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](./RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md) |
-| N-14 | 全局目标向量、四层 SSOT 与四阶段闭环管线 | `8` 轴 `O1..O8` / `4` 层 SSOT / `4` 阶段闭环 | 锚定选择性控制与三区边界的 8 轴目标向量及无限空间全称不可能性下界框架（`Gift59`–`Gift67` + `Gift41`/`Gift42`，主定理 `grand_16cell_full_chain_and_pareto_master`）；正交 4 层 SSOT 链接 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`docs/adr/superseded/`](../adr/superseded/) |
+| N-14 | 全局目标向量、信息架构与四阶段闭环管线 | `8` 轴 `O1..O8` / Thin 3-View + 仓内投影 / `4` 阶段闭环 | 锚定选择性控制、大一统商纤维截面定理与三条第一性元判断律（`Gift59`–`Gift67` + `Gift41`/`Gift42`，主定理 `grand_16cell_full_chain_and_pareto_master`）；信息架构以 [`WORLD_STANDARD_DOCS_ARCHITECTURE.md`](./WORLD_STANDARD_DOCS_ARCHITECTURE.md) 统一链接 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`docs/adr/superseded/`](../adr/superseded/) |
 
-> **易失实测计数引用规则**：活跃 Rust 2024 工作区 Crate 数量（真源 [`Cargo.toml`](../../Cargo.toml)）与 Lean 4 形式化证明叶模块数、机械化定理总数（真源 [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）属于易失实测指标，不在本冻结总账中硬编码，统一以 Layer 2 自动实测快照 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 为唯一实时真源。
+> **易失实测计数引用规则**：活跃 Rust 2024 工作区 Crate 数量（真源 [`Cargo.toml`](../../Cargo.toml)）与 Lean 4 形式化证明叶模块数、机械化定理总数（真源 [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）属于易失实测指标，不在本冻结总账中硬编码，统一以仓内确定性自动实测快照 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 为唯一实时真源。
 
 ## 知识图谱关联边
 

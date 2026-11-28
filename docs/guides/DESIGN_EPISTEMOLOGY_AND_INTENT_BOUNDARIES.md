@@ -2,14 +2,16 @@
 doc_id: GUIDE-EPISTEMOLOGY-01
 title: Gift 设计认识论、意图边界与帕雷托证明纪律
 diataxis_quadrant: explanation
-layer: Layer 1 (Authored Normative & Explanation)
+architecture_model: thin-3-view
+view_tier: thin_view
+layer: thin_view (Diataxis Explanation; non-normative)
 status: active
-date: 2026-11-27
+date: 2026-11-28
 ---
 
 # Gift 设计认识论、意图边界与帕雷托证明纪律
 
-> **文档定位（Diátaxis Explanation / Guide）**：本文位于正交四层信息架构的 **Layer 1 解释与方法论层**（参见 [`SPEC-INFO-02`](../spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md)），系统阐释 Gift 语言与编译器架构背后的认识论基础、意图边界锁定协议、不迁就大模型先验法则，以及无限空间形式化证明纪律。本文不重复抄写 Layer 0 机器契约或规范主表；所有冻结数值与裁决细则以 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 及 [`docs/spec/`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 为唯一权威事实源。
+> **文档定位（Thin 3-View · `thin_view` / Diátaxis Explanation 象限）**：本文属于统一 **Thin 3-View** 信息架构中的非规范性 **`thin_view`（Explanation 象限）**（12 域主权注册见 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml)，统一治理权威见根 [`GOVERNANCE.md`](../../GOVERNANCE.md)，信息架构规范见 [`SPEC-INFO-02`](../spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md)），系统阐释 Gift 语言与编译器架构背后的认识论基础、意图边界锁定协议、不迁就大模型先验法则，以及无限空间形式化证明纪律。本文不重复抄写 `core` 规范主表或机读契约；所有冻结数值与裁决细则以 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 及 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 为唯一权威事实源。
 
 ## 1. 二元本体论与四阶段工程闭环的同构关系
 
@@ -51,7 +53,7 @@ Gift 的最高设计公理是**选择性控制（Selective Control，即“人�
 - **边缘问题（次级自由度）**：仅存在于不违背核心人类意图与硬约束可行域 $F$ 的前提之下，必须严格遵循**三步精确化协议（Intent Boundary Precision Protocol）**：
   1. **第一步（先提出精确需求问题）**：先明确该边缘问题究竟在解决哪一项真实工程矛盾、其约束边界与失败代价是什么，严禁在问题未精确定义前直接给出拍脑袋方案。
   2. **第二步（再做帕雷托权衡与反例证伪）**：在硬约束可行域 $F$ 上展开候选方案的多维权衡，施加渐近信息论检验与极端方案反例证伪，淘汰严格被支配或违背物理红线的选项。
-  3. **第三步（锁定精确边界切线）**：以可审计、可静态检验的精确边界规范锁定裁决，并写入现行 ADR（Layer 1）与对应形式化定理。
+  3. **第三步（锁定精确边界切线）**：以可审计、可静态检验的精确边界规范锁定裁决，并写入现行 ADR（`core` 决策层）与对应形式化定理。
 
 ### 2.2 已锁定的三大边缘边界总览（`EB-1` / `EB-2` / `EB-3`）
 
@@ -98,7 +100,7 @@ $$L_{\text{life}}(G, \mathcal{C}) = \underbrace{L(G) + L_{\text{adapter}}(G, P_{
 
 ### 4.1 历史设计考古原则（Historical Design Archaeology）
 
-在提议修改任何语言原语、词表规模或语义规则之前，必须首先对仓库历史、[`docs/adr/`](../adr/README.md)（含 [`docs/adr/superseded/`](../adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md)）、[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 与 Layer 0 机器契约（[`tokens.json`](../spec/ref/tokens.json)、[`grammar.ebnf`](../spec/ref/grammar.ebnf)）执行历史设计考古。正如 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §1 对历史裁决 `ADR-071` 执行的剥离所示，任何对既有凝固设计的偏离都必须按数学判据严格归入两类：
+在提议修改任何语言原语、词表规模或语义规则之前，必须首先对仓库历史、[`docs/adr/`](../adr/README.md)（含 [`docs/adr/superseded/`](../adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md)）、[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 与机读契约（[`tokens.json`](../spec/ref/tokens.json)、[`grammar.ebnf`](../spec/ref/grammar.ebnf)）执行历史设计考古。正如 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §1 对历史裁决 `ADR-071` 执行的剥离所示，任何对既有凝固设计的偏离都必须按数学判据严格归入两类：
 
 - **Class A（数学强制修复）**：用于消除经证的 LL(1) 冲突、词法歧义、类型/验证健全性反例或自举阻断；必须 100% 保留。
 - **Class B（非必要机械词汇扩张）**：未消除数学冲突或正交域重载、反而引入机械样板词并增大总描述长度的词表膨胀；除非严格满足最小描述长度与零重载联合判据 $\Delta L_{\text{total}}(G, \mathcal{C}) < 0 \wedge \text{OverloadEntropy}(G) = 0$，否则一律否决。
@@ -142,7 +144,7 @@ $$\forall L \in \mathcal{U},\quad \text{Feasible}(L) \longrightarrow \neg\, \tex
 ### 5.2 22 词 P-1 零重载表层与 Lean 4 的正交分工
 
 1. **22 词表层已完整覆盖工程编程语言疆域**：
-   - 依据 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 Layer 0 词表契约（[`tokens.json`](../spec/ref/tokens.json)、[`M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)），Gift 的 **`16 + 4 + 2 = 22` 词 `P-1` 零重载表层**已经完整覆盖工程编程语言疆域内的一切领域意图建模、状态机跃迁、通用算法与分布式效应编排，以及全部**可自动判定证明**。
+   - 依据 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与机读词表契约（[`tokens.json`](../spec/ref/tokens.json)、[`M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)），Gift 的 **`16 + 4 + 2 = 22` 词 `P-1` 零重载表层**已经完整覆盖工程编程语言疆域内的一切领域意图建模、状态机跃迁、通用算法与分布式效应编排，以及全部**可自动判定证明**。
    - 具体而言，Zone A（`core_m0`）内的类型与效应包含、MVS-2A 借用安全、Maranget 模式穷尽、16 KiB 静态栈与有界停机、线性和有界非线性算术不变式（`QF_LIA` / 有界 `QF_NIA`，受 [`ADR-060`](../adr/ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md) 诚实降级约束）均由编译器与 SMT 求解器自动判定，并输出 `GFC1` 证书交由独立 Wall 2 核验器复核（参见 [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)）；Zone B（`dist_m2`）内的动态数据结构、通用图/树算法与分布式 Saga 则由类型化 `port` 边界与 DST 确定性仿真覆盖。
 
 2. **超出自动判定边界的高阶证明经 `by` 证据槽桥接 Lean 4**：
@@ -175,4 +177,6 @@ $$\forall L \in \mathcal{U},\quad \text{Feasible}(L) \longrightarrow \neg\, \tex
 - `[references]` $\to$ [`SPEC-INFO-02`](../spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md)
 - `[references]` $\to$ [`SPEC-M8`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
 - `[references]` $\to$ [`SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md)
+- `[references]` $\to$ [`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml)
+- `[references]` $\to$ [`GOVERNANCE.md`](../../GOVERNANCE.md)
 - `[references]` $\to$ [`llms.txt`](../../llms.txt)

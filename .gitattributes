@@ -25,3 +25,7 @@ justfile    text eol=lf
 *.zip       binary
 *.wasm      binary
 *.pdf       binary
+
+# Generated projections & sync lock (read-only; see docs/generated/README.md)
+docs/generated/** linguist-generated=true -diff
+docs/.sync_lock.json linguist-generated=true

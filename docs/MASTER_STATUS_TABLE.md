@@ -33,11 +33,11 @@
 
 | 规范 ID | 权威正文 (`Spec`) | 学科 / 轴 (`YAML`) | Spec `blake3` (前12位) | Lean4 模块 / 定理数 | Lean `blake3` | Rust 绑定文件数 | Rust `blake3` | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| `SPEC-CONST-00` | `docs/spec/00_CONSTITUTION_AND_NUMBERS.md` | `Meta/Foundations` / `Constitutional-SSOT` | `5b64498bfd0d` | 5 模块 / **132** 定理 | `b1f399c1b864` | 1 | `4efb0c12838c` | `IN_SYNC` |
+| `SPEC-CONST-00` | `docs/spec/00_CONSTITUTION_AND_NUMBERS.md` | `Meta/Foundations` / `Constitutional-SSOT` | `02291c5f05e9` | 5 模块 / **132** 定理 | `b1f399c1b864` | 1 | `4efb0c12838c` | `IN_SYNC` |
 | `SPEC-HB-01` | `docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md` | `Formal-Methods/Decidability` / `Honest-Boundary-Constitution` | `f9fd8f38b43c` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 1 | `41cc38d9bd81` | `IN_SYNC` |
 | `SPEC-INDEX-00` | `docs/spec/README.md` | `Meta/Information-Org` / `Canonical-Spec-Index` | `56726c4863e1` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 1 | `145612bdc3ea` | `IN_SYNC` |
 | `SPEC-INFO-01` | `docs/spec/INFORMATION_REPRESENTATION_STANDARD.md` | `Meta/Information-Org` / `Zero-Drift-Projection` | `04e4e9521f58` | 1 模块 / **20** 定理 | `dcb97be96d6e` | 1 | `21b82f97ae32` | `IN_SYNC` |
-| `SPEC-INFO-02` | `docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md` | `Information-Architecture` / `6Dim-Zero-Drift` | `ba4fb6d27aa7` | 1 模块 / **34** 定理 | `5d1938d0b6c7` | 1 | `21b82f97ae32` | `IN_SYNC` |
+| `SPEC-INFO-02` | `docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md` | `Information-Architecture` / `6Dim-Zero-Drift` | `2ad4b6fc6903` | 1 模块 / **34** 定理 | `5d1938d0b6c7` | 1 | `21b82f97ae32` | `IN_SYNC` |
 | `SPEC-LIFT-01` | `docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md` | `Compiler/Interop-Lifting` / `Differential-Lifter-Boundary` | `96c3f17403c1` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 1 | `939a91233e57` | `IN_SYNC` |
 | `SPEC-M1` | `docs/spec/M1_LEXER_PHYSICAL.md` | `PL/Lexing-Security` / `Physical-Determinism` | `e761a55e0c7b` | 3 模块 / **127** 定理 | `83911a841d0b` | 12 | `d433c7d301e7` | `IN_SYNC` |
 | `SPEC-M2` | `docs/spec/M2_SYNTAX_CST_FMT.md` | `PL/Grammar-CST` / `Orthogonal-Syntax` | `5a3e28726a02` | 10 模块 / **297** 定理 | `17ae9f51a198` | 17 | `b5abab70209e` | `IN_SYNC` |

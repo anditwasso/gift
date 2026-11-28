@@ -1272,6 +1272,159 @@ def check_23_lean_rust_parity_and_stack_law(root: Path, cache: RepoCache) -> Che
     )
 
 
+
+def _find_manifest_key(obj: object, target_key: str) -> Optional[object]:
+    if isinstance(obj, dict):
+        if target_key in obj:
+            return obj[target_key]
+        for val in obj.values():
+            found = _find_manifest_key(val, target_key)
+            if found is not None:
+                return found
+    return None
+
+
+def check_24_information_architecture_and_domain_ownership(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Information Architecture & Domain Ownership Anti-Entropy Ratchet"
+    violations: List[str] = []
+
+    # 1. Verify required information-architecture files exist.
+    required_files = (
+        "docs/DOMAIN_OWNERSHIP.toml",
+        "TRUST_BOUNDARY.md",
+        "OPEN_GAPS.md",
+    )
+    for rel in required_files:
+        if not (root / rel).is_file():
+            violations.append(f"[24a] missing required file: {rel}")
+
+    # 2. Parse docs/DOMAIN_OWNERSHIP.toml with stdlib tomllib and verify invariants.
+    arch_model: Optional[object] = None
+    domain_count = 0
+    ownership_path = root / "docs/DOMAIN_OWNERSHIP.toml"
+    if ownership_path.is_file():
+        if tomllib is None:
+            violations.append("[24b] Python stdlib tomllib unavailable (requires Python 3.11+)")
+        else:
+            try:
+                parsed = tomllib.loads(rc.read_text(ownership_path))
+            except Exception as exc:
+                violations.append(f"[24b] failed to parse docs/DOMAIN_OWNERSHIP.toml: {exc}")
+                parsed = None
+
+            if isinstance(parsed, dict):
+                arch_model = parsed.get("architecture_model")
+                if arch_model is None:
+                    for sec in ("meta", "metadata", "registry", "information_architecture"):
+                        sec_val = parsed.get(sec)
+                        if isinstance(sec_val, dict) and "architecture_model" in sec_val:
+                            arch_model = sec_val.get("architecture_model")
+                            break
+                if arch_model != "thin-3-view":
+                    violations.append(
+                        f"[24b] docs/DOMAIN_OWNERSHIP.toml architecture_model must be 'thin-3-view', got {arch_model!r}"
+                    )
+
+                domains = parsed.get("domains")
+                if domains is None:
+                    domains = parsed.get("domain")
+                if not isinstance(domains, list) or len(domains) == 0:
+                    violations.append("[24b] docs/DOMAIN_OWNERSHIP.toml must define a non-empty [[domains]] list")
+                else:
+                    domain_count = len(domains)
+                    if domain_count > 12:
+                        violations.append(
+                            f"[24b] docs/DOMAIN_OWNERSHIP.toml domain count {domain_count} exceeds maximum 12"
+                        )
+                    seen_ids: Set[str] = set()
+                    seen_canonical: Set[str] = set()
+                    for idx, entry in enumerate(domains, start=1):
+                        if not isinstance(entry, dict):
+                            violations.append(f"[24b] domain entry #{idx} is not a TOML table")
+                            continue
+                        dom_id = entry.get("id")
+                        if not isinstance(dom_id, str) or not dom_id.strip():
+                            violations.append(f"[24b] domain entry #{idx} missing non-empty string 'id'")
+                        else:
+                            dom_id_clean = dom_id.strip()
+                            if dom_id_clean in seen_ids:
+                                violations.append(f"[24b] duplicate domain id in docs/DOMAIN_OWNERSHIP.toml: {dom_id_clean}")
+                            else:
+                                seen_ids.add(dom_id_clean)
+
+                        canon = entry.get("canonical_file")
+                        if not isinstance(canon, str) or not canon.strip():
+                            violations.append(
+                                f"[24b] domain '{dom_id or f'#{idx}'}' missing non-empty string 'canonical_file'"
+                            )
+                        else:
+                            canon_clean = canon.strip()
+                            if canon_clean in seen_canonical:
+                                violations.append(
+                                    f"[24b] duplicate canonical_file in docs/DOMAIN_OWNERSHIP.toml: {canon_clean}"
+                                )
+                            else:
+                                seen_canonical.add(canon_clean)
+                            if not (root / canon_clean).exists():
+                                violations.append(
+                                    f"[24b] canonical_file does not exist on disk: {canon_clean}"
+                                )
+
+    # 3. Verify .gitattributes marks docs/generated/** as linguist-generated=true.
+    gitattributes_path = root / ".gitattributes"
+    if not gitattributes_path.is_file():
+        violations.append("[24c] missing .gitattributes")
+    else:
+        has_linguist_generated = False
+        for line in rc.read_text(gitattributes_path).splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            tokens = stripped.split()
+            if (
+                len(tokens) >= 2
+                and tokens[0] == "docs/generated/**"
+                and "linguist-generated=true" in tokens[1:]
+            ):
+                has_linguist_generated = True
+                break
+        if not has_linguist_generated:
+            violations.append(
+                "[24c] .gitattributes missing 'docs/generated/** linguist-generated=true'"
+            )
+
+    # 4. Verify BOUNDARY_MANIFEST.json registers the 3 IA anchors.
+    bm_path = root / "BOUNDARY_MANIFEST.json"
+    if not bm_path.is_file():
+        violations.append("[24d] missing BOUNDARY_MANIFEST.json")
+    else:
+        try:
+            bm = json.loads(rc.read_text(bm_path))
+        except Exception as exc:
+            violations.append(f"[24d] BOUNDARY_MANIFEST.json invalid JSON: {exc}")
+            bm = None
+        if isinstance(bm, dict):
+            for key in (
+                "domain_ownership_registry",
+                "trust_boundary_handbook",
+                "open_gaps_ledger",
+            ):
+                val = _find_manifest_key(bm, key)
+                if val is None or (isinstance(val, str) and not val.strip()):
+                    violations.append(
+                        f"[24d] BOUNDARY_MANIFEST.json missing registration for '{key}'"
+                    )
+
+    summary = (
+        f"model={arch_model!r}, domains={domain_count}/12, "
+        f"gitattributes+manifest IA anchors checked ({len(violations)} issues)"
+    )
+    return CheckResult(24, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     cache = RepoCache(root)
@@ -1299,6 +1452,7 @@ def main() -> int:
         check_21_wall2_syn_sha2_closure,
         check_22_monolingual_and_single_diagnostics,
         check_23_lean_rust_parity_and_stack_law,
+        check_24_information_architecture_and_domain_ownership,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]

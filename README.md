@@ -1,12 +1,45 @@
 # Gift
 
-Gift (`v0.1.0`) is a deterministic, formally verifiable systems programming language and 11-crate Rust 2024 (`#![forbid(unsafe_code)]`) compiler toolchain designed for distributed consensus, protocol parsers, embedded controllers, storage allocators, and stateful backend services. Its zero-overload 22-keyword LL(1) surface (`P-1`) lowers through a 6-stage single-spine compiler to zero-`unsafe`, zero-implicit-heap Rust 2024 checked by an independent Wall 2 verifier (`gift-verifier`) and backed by 68 Lean 4.36.0 modules (1,923 theorems, `0 sorry`).
+Gift (`v0.1.0`) is a deterministic systems programming language that compiles to zero-`unsafe`, zero-implicit-heap Rust 2024, independently audited by a minimal `{syn, sha2}` Wall 2 verifier (`gift-verifier`).
 
-Repository: [`https://github.com/gift-lang/gift`](https://github.com/gift-lang/gift) · License: [`MPL-2.0`](./LICENSE)
+Repository: [`https://github.com/gift-lang/gift`](https://github.com/gift-lang/gift) · License: [`MPL-2.0`](./LICENSE) · Toolchain: Rust 2024 (`1.100.0`) & Lean `4.36.0`
 
-## 30-Second Comparison: P-1 Embedded Flight Watchdog to Zero-Overhead Rust 2024
+## Quickstart (`< 5 min`)
 
-Below is a non-financial Gift P-1 flight-controller throttle watchdog using dimensional units (`unit PwmUs`), declarative invariants (`always`, `keep`, `never`), and deterministic fail-safe transitions (full controller in [`examples/systems/drone_pid_flight_controller.gift`](./examples/systems/drone_pid_flight_controller.gift)), followed by the Rust 2024 output emitted on the default hot path without hand-written lifetimes, manual `#[repr(...)]`, or redundant runtime bounds branches:
+On a host with Rust `1.100.0` (see [`rust-toolchain.toml`](./rust-toolchain.toml)) and [`just`](https://github.com/casey/just), only two commands are needed day-to-day:
+
+```bash
+# 1. Daily fast check (< 1 min: core preflight + rustfmt + workspace fast tests)
+just check
+
+# 2. Full pre-merge / release gate (core preflight + clippy + fast/slow tests + Wasm budget + SSOT + Lean 4)
+just verify
+
+# 3. Install the giftc CLI locally (or run ./scripts/install.sh)
+just install
+```
+
+> **Debugging with file/line backtraces:** [`Cargo.toml`](./Cargo.toml) sets `debug = 0` and `strip = "debuginfo"` across `dev`/`test`/`release` profiles so DWARF debug sections do not bloat `target/` (previously ~28 GB) or slow down linking. When you need full source line numbers in a backtrace, override it for a single command without editing `Cargo.toml`:
+>
+> ```bash
+> RUSTFLAGS="-C debuginfo=2" cargo test -p <crate> <test_name>
+> ```
+
+Step-by-step environment setup and constrained-container serial options (`just check --serial` / `just verify --serial`) are documented in [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md).
+
+## Navigate by Role
+
+| Role | Time | Direct Entry | What You Get |
+| :--- | :---: | :--- | :--- |
+| **External Contributors** | `< 5 min` | [`CONTRIBUTING.md`](./CONTRIBUTING.md) · [`QUICKSTART_HUMAN_5MIN.md`](./docs/guides/QUICKSTART_HUMAN_5MIN.md) | Two-command workflow (`just check` / `just verify`), hard repo invariants, and 5-minute hands-on setup. |
+| **Security & Formal Auditors** | `< 10 min` | [`TRUST_BOUNDARY.md`](./TRUST_BOUNDARY.md) · [`proofs/README.md`](./proofs/README.md) · [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) | Independent `{syn, sha2}` Wall 2 TCB boundary, `wasm32`-only `unsafe` exception, and 68 Lean 4.36.0 proof modules (`1,925` theorems, `0 sorry`). |
+| **Status & Honest Scope** | `< 2 min` | [`OPEN_GAPS.md`](./OPEN_GAPS.md) · [`PROJECT_STATUS.md`](./PROJECT_STATUS.md) · [`ROADMAP.md`](./ROADMAP.md) | Open implementation gaps (`GAP-01..03`), verified vs. unverified boundaries, and release milestones. |
+| **Spec & Domain Ownership** | `< 10 min` | [`docs/DOMAIN_OWNERSHIP.toml`](./docs/DOMAIN_OWNERSHIP.toml) · [`ARCHITECTURE.md`](./ARCHITECTURE.md) · [`00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md) | Thin 3-View domain ownership registry, 6-stage compiler architecture, and frozen language constitution. |
+| **AI Coding Agents** | `< 2 min` | [`llms.txt`](./llms.txt) · [`AGENTS.md`](./AGENTS.md) · [`AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md) | Compact P-1 grammar contract and deterministic `giftc check --json` iteration loop. |
+
+## 30-Second Example: Embedded Flight Watchdog to Zero-Overhead Rust 2024
+
+Below is a Gift flight-controller throttle watchdog using dimensional units (`unit PwmUs`), declarative invariants (`always`, `keep`, `never`), and deterministic fail-safe transitions (full controller in [`examples/systems/drone_pid_flight_controller.gift`](./examples/systems/drone_pid_flight_controller.gift)), followed by the Rust 2024 emitted on the default hot path without hand-written lifetimes, manual `#[repr(...)]`, or redundant runtime bounds checks:
 
 ```gift
 unit PwmUs
@@ -91,7 +124,7 @@ impl FlightWatchdog {
 }
 ```
 
-Default codegen enforces `#![forbid(unsafe_code)]`, zero implicit heap allocation, zero `.unwrap()`, cache-line-aligned `#[repr(C, align(64))]` structs, and proof-erased branchless arithmetic. Representative systems examples in [`examples/README.md`](./examples/README.md) include a Raft consensus core ([`examples/systems/raft_consensus_core.gift`](./examples/systems/raft_consensus_core.gift)), a zero-copy HTTP frame parser ([`examples/systems/http_frame_parser.gift`](./examples/systems/http_frame_parser.gift)), a drone PID controller ([`examples/systems/drone_pid_flight_controller.gift`](./examples/systems/drone_pid_flight_controller.gift)), and an LSM page allocator ([`examples/systems/lsm_page_allocator.gift`](./examples/systems/lsm_page_allocator.gift)). End-to-end Rust-0 comparisons are documented in [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md).
+Default codegen enforces `#![forbid(unsafe_code)]`, zero implicit heap allocation, zero `.unwrap()`, cache-line-aligned `#[repr(C, align(64))]` structs, and proof-erased arithmetic. Additional systems examples in [`examples/README.md`](./examples/README.md) include a Raft consensus core ([`examples/systems/raft_consensus_core.gift`](./examples/systems/raft_consensus_core.gift)), a zero-copy HTTP frame parser ([`examples/systems/http_frame_parser.gift`](./examples/systems/http_frame_parser.gift)), a drone PID controller ([`examples/systems/drone_pid_flight_controller.gift`](./examples/systems/drone_pid_flight_controller.gift)), and an LSM page allocator ([`examples/systems/lsm_page_allocator.gift`](./examples/systems/lsm_page_allocator.gift)). End-to-end Rust-0 comparisons are documented in [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md).
 
 ## Four-Stage Closed-Loop Engineering Workflow
 
@@ -105,53 +138,27 @@ Stage 4: Feedback-to-Constraint (feedback-ingest) ◀── Stage 3: Zone-Isolat
 - **Stage 1 → 2 (`spec-trace` → `evidence-gate`)**: Trace `@req(...)` intent and `always`/`keep`/`never` invariants into Wall 2 (`gift-verifier`) and DST evidence gates (`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`).
 - **Stage 3 → 4 → 1 (`build` → `feedback-ingest`)**: Emit Zone A/B proof-erased Rust-0 and Zone C `port` adapters, then ingest production replays (`GFTREC01`), shadow diffs, or rollbacks back into Stage 1 constraints and regression tests (see [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)).
 
-## Entry Points & Documentation Guides
-
-| Audience | Recommended Entry | Purpose |
-| :--- | :--- | :--- |
-| **Developers & PL Researchers** | [`QUICKSTART_HUMAN_5MIN.md`](./docs/guides/QUICKSTART_HUMAN_5MIN.md) · [`00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md) · [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Run a P-1 program in 5 minutes, review the language constitution and frozen numbers, and inspect the 6-stage compiler. |
-| **Closed-Loop & Migration Teams** | [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md) · [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md) | Walk through the 4-stage `spec-trace` → `feedback-ingest` loop and incrementally lift Rust/Go/TS/Python/C repos. |
-| **Formal Methods & Lean 4 Auditors** | [`proofs/README.md`](./proofs/README.md) · [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md) | Review the 7-domain acyclic Lean 4.36.0 proof DAG, axiom whitelist audit, and frozen numerical invariants. |
-| **AI Coding Agents** | [`llms.txt`](./llms.txt) · [`AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md) · `giftc ai-skeleton` | Load the compact P-1 grammar contract in one pass and iterate deterministically via `giftc check --json`. |
-
 ## Verified Baseline Metrics (`v0.1.0`)
 
 All live metrics are mechanically projected in [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](./docs/generated/SSOT_METRICS_SNAPSHOT.md) from [`Cargo.toml`](./Cargo.toml), [`docs/spec/ref/`](./docs/spec/ref/tokens.json), and [`proofs/lean4/`](./proofs/README.md):
 
 | Dimension | `v0.1.0` Baseline | Authoritative Source |
 | :--- | :--- | :--- |
-| **Rust 2024 Workspace & CLI** | **11** active crates (`#![forbid(unsafe_code)]`, `rust-version = "1.85"`), including Wall 2 verifier (`gift-verifier`), `< 16 KiB` `no_std` Wasm client (`gift-client-wasm`), and **53** `giftc` CLI subcommands | [`Cargo.toml`](./Cargo.toml) · [`CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md) |
-| **P-1 LL(1) Surface & Examples** | **22** keywords (`16` global + `4` contextual + `2` loop-domain), **80** token definitions, **150** conflict-free LL(1) productions; hard-forbids `;`, `?.`, `@`, `/*`; **21** standalone examples + **1** multi-file workspace (**24** `.gift` files) | [`tokens.json`](./docs/spec/ref/tokens.json) · [`grammar.ebnf`](./docs/spec/ref/grammar.ebnf) · [`examples/README.md`](./examples/README.md) |
+| **Rust 2024 Workspace & CLI** | **11** active crates (`rust-version = "1.100"`): `10/11` strictly `#![forbid(unsafe_code)]` plus narrow `wasm32`-only C-ABI exception in `gift-client-wasm`; independent `{syn, sha2}` Wall 2 verifier (`gift-verifier`, pure SHA-256, zero LOC cap); **53** `giftc` CLI subcommands | [`Cargo.toml`](./Cargo.toml) · [`TRUST_BOUNDARY.md`](./TRUST_BOUNDARY.md) · [`CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md) |
+| **P-1 LL(1) Surface & Diagnostics** | **22** keywords (`16` global + `4` contextual + `2` loop-domain), **80** token definitions, **150** conflict-free LL(1) productions; hard-forbids `;`, `?.`, `@`, `/*`; single unified diagnostic registry (`diagnostics.json`); **21** standalone examples + **1** multi-file workspace (**24** `.gift` files) | [`tokens.json`](./docs/spec/ref/tokens.json) · [`grammar.ebnf`](./docs/spec/ref/grammar.ebnf) · [`diagnostics.json`](./docs/spec/ref/diagnostics.json) · [`examples/README.md`](./examples/README.md) |
 | **Standard Library & Agent Skills** | **34** `std.*` modules (`std/core.gift`..`std/units.gift`) and **6** executable in-repo Agent Skills under `.agents/skills/` | [`std/README.md`](./std/README.md) · [`AGENTS.md`](./AGENTS.md) |
-| **Lean 4.36.0 Proofs** | **68** leaf modules (`Gift01`..`Gift68`) across 7 acyclic domains, **1,923** mechanized theorems, **0 `sorry`** / `0 admit` / `0 custom axiom` | [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`proofs/README.md`](./proofs/README.md) |
-| **Completeness & Rust-0 Codegen** | 50-dimension engineering coverage (Gate 7 + Gate 8, `+0` added keywords); 9 Rust-0 refinement passes + 5 core optimization algorithms (e-graph saturation, SSA liveness borrow elimination, interval bounds hoisting, cache-line partitioning, Pettis-Hansen layout) | [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./docs/architecture/COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) · [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md) |
-| **Static Verification Gates** | **8** zero-dependency Python 3.11+ CI gates (SSOT projection, LL(1) conflict check, 16-cell Pareto, 21 standalone examples + 1 multi-file workspace (24 .gift files) / full P-1 corpus, repo hygiene, Rust-0 quality, Gate 7, Gate 8) | [`LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md) |
-
-## Installation & Local Verification (`v0.1.0`)
-
-On hosts with a Rust 2024 toolchain (`rust-version = "1.85"`, see [`rust-toolchain.toml`](./rust-toolchain.toml)), install `giftc` and run verification:
-
-```bash
-# 1. Install giftc (repository installer script or Cargo source install, equivalent to `just install`)
-./scripts/install.sh
-cargo install --path crates/gift-cli
-
-# 2. Zero-dependency static gates (all 8 checks, no Rust/Lean required; equivalent to `just gates`)
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py --all
-# 3. Full local verification (static gates + 11-crate Rust test/clippy + Wasm size + Lean 4 audit)
-just verify
-```
-
-Step-by-step environment requirements and serial constrained-container commands are documented in [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md).
+| **Lean 4.36.0 Proofs** | **68** leaf modules (`Gift01`..`Gift68`) across 7 acyclic domains, **1,925** mechanized theorems, **0 `sorry`** / `0 admit` / `0 custom axiom` | [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`proofs/README.md`](./proofs/README.md) |
+| **Target Budgets & Rust-0 Codegen** | Target-derived stack bounds (`<= target.thread_stack_bytes / 4` + `gift.toml` `[limits.*]`, no global fixed-size hard redline); 9 Rust-0 refinement passes + 5 core optimization algorithms | [`BOUNDARY_MANIFEST.json`](./BOUNDARY_MANIFEST.json) · [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md) |
+| **Static Verification Gates** | Zero-dependency Python 3.11+ preflight gates covering SSOT projection, LL(1) conflict check, corpus hygiene, Wall 2 purity, and Rust-0 quality | [`LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md) |
 
 ## Scope Boundaries & Engineering Honesty
 
 - **Zone Isolation & Epistemic Boundaries**: Gift targets formally reducible deterministic logic (Zone A) and controlled state orchestration (Zone B), strictly isolating OS, network, and external model I/O behind `port` and `Untrusted<T>` boundaries (Zone C). Edge boundaries `EB-1`, `EB-2`, and `EB-3` are locked in [`ADR-072`](./docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md), [`ADR-073`](./docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md), and [`ADR-074`](./docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md); see [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md).
 - **Decidability Boundaries**: Proof erasure and Rust-0 optimization explicitly separate decidable static guarantees, bounded heuristics, and undecidable program properties; see [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md).
-- **Implementation vs. Specification Status**: The repository distinguishes verified static assets (specs, 68 Lean 4 modules / 1,923 theorems with `0 sorry`, 21 standalone examples + 1 multi-file workspace (24 `.gift` files), 34 `std.*` modules, 53 `giftc` CLI subcommands, 6 in-repo Agent Skills, and 8 static gates) from host-executed Rust 2024 and Lean 4.36.0 test/axiom runs and open gaps (`GAP-01..03`). Live status and milestones are tracked in [`PROJECT_STATUS.md`](./PROJECT_STATUS.md), [`ROADMAP.md`](./ROADMAP.md), [`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md), [`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md), and [`CHANGELOG.md`](./CHANGELOG.md).
+- **Implementation vs. Specification Status**: Open gaps (`GAP-01..03`) and live milestone status are tracked transparently in [`OPEN_GAPS.md`](./OPEN_GAPS.md), [`PROJECT_STATUS.md`](./PROJECT_STATUS.md), [`ROADMAP.md`](./ROADMAP.md), [`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md), [`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md), and [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Documentation, Governance & Security
 
 - **Core Guides & Specifications**: [`QUICKSTART_HUMAN_5MIN.md`](./docs/guides/QUICKSTART_HUMAN_5MIN.md) · [`00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md) · [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md) · [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md).
-- **Documentation & Reference**: Full Diátaxis index in [`docs/README.md`](./docs/README.md), architecture overview in [`ARCHITECTURE.md`](./ARCHITECTURE.md), CLI reference in [`docs/reference/CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md), and compliance matrix in [`docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](./docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md).
-- **Governance, Stability & Security**: Governance in [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md), subsystem ownership in [`MAINTAINERS.md`](./MAINTAINERS.md), SemVer policy in [`STABILITY.md`](./STABILITY.md), contributor guide in [`CONTRIBUTING.md`](./CONTRIBUTING.md), agent protocol in [`AGENTS.md`](./AGENTS.md), security disclosures in [`.github/SECURITY.md`](./.github/SECURITY.md), and conduct in [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md).
+- **Documentation & Reference**: Full Diátaxis index in [`docs/README.md`](./docs/README.md), domain ownership registry in [`docs/DOMAIN_OWNERSHIP.toml`](./docs/DOMAIN_OWNERSHIP.toml), architecture overview in [`ARCHITECTURE.md`](./ARCHITECTURE.md), CLI reference in [`docs/reference/CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md), and compliance matrix in [`docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](./docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md).
+- **Governance, Stability & Security**: Governance in [`GOVERNANCE.md`](./GOVERNANCE.md) and [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md), subsystem ownership in [`MAINTAINERS.md`](./MAINTAINERS.md), SemVer policy in [`STABILITY.md`](./STABILITY.md), contributor guide in [`CONTRIBUTING.md`](./CONTRIBUTING.md), agent protocol in [`AGENTS.md`](./AGENTS.md), security disclosures in [`.github/SECURITY.md`](./.github/SECURITY.md), and conduct in [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md).

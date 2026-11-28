@@ -67,8 +67,7 @@ jsonwebtoken = "12.0.0"
 # --- 4. 验证与属性测试 ---
 proptest = "1.12.0"
 
-# --- 5. 预留工作区依赖（当前成员 crate 尚未通过 `workspace = true` 引用，保留用于后续统一收敛） ---
-# [UNREFERENCED-WORKSPACE-DEP] 当前各子 crate 自行锁定版本或尚未接入，后续统一迁移时可直接启用：
+# --- 5. CLI / LSP 类型 / 序列化 / 异步运行时（由 gift-cli 通过 `workspace = true` 消费） ---
 lsp-types = "0.97.0"
 clap = "4.6.10"
 serde = { version = "1.0.229", features = ["derive"] }

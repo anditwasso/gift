@@ -17,7 +17,13 @@
     "governance": "docs/GOVERNANCE.md",
     "verify_script": "scripts/verify_all.sh",
     "sync_command": "giftc docs-sync --verify-ssot .",
-    "information_architecture": "Dual-Core Truth (Rust + Lean4) + Thin 3-View (Spec/ADR/Status) + In-Repo Deterministic Projections (llms.txt, MASTER_STATUS_TABLE, docs/generated/) + Anti-Entropy Mechanical Ratchets (scripts/check_ssot.py)"
+    "information_architecture": {
+      "model": "Dual-Core Truth (Rust + Lean4) + Thin 3-View (Spec/ADR/Status) + In-Repo Deterministic Projections (llms.txt, MASTER_STATUS_TABLE, docs/generated/) + Anti-Entropy Mechanical Ratchets (scripts/check_ssot.py)",
+      "domain_ownership_registry": "docs/DOMAIN_OWNERSHIP.toml",
+      "trust_boundary_handbook": "TRUST_BOUNDARY.md",
+      "open_gaps_ledger": "OPEN_GAPS.md",
+      "diagnostics_ssot": "docs/spec/ref/diagnostics.json"
+    }
   },
   "active_compiler_workspace": {
     "workspace_entry": "Cargo.toml",

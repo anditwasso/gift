@@ -1,13 +1,42 @@
 # 变更日志
 
+> **`[Temporal Axis: Immutable Release & Closure History]`**
+> 本文件按时间倒序记录 Gift 仓库的已合入变更与收口历史。当前实测状态见 [PROJECT_STATUS.md](PROJECT_STATUS.md)，开放缺口与受限核验边界见 [OPEN_GAPS.md](OPEN_GAPS.md)，前瞻演进切线见 [ROADMAP.md](ROADMAP.md)，稳定性与版次契约见 [STABILITY.md](STABILITY.md)。
+
 本文件记录 Gift 仓库的所有显著变更。格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/)。全部核心度量指标以自动生成的只读快照 [docs/generated/SSOT_METRICS_SNAPSHOT.md](docs/generated/SSOT_METRICS_SNAPSHOT.md) 与根目录 [Cargo.toml](Cargo.toml) 为单一真源。
 
 ## [Unreleased]
 
+### Added
+
+- **唯一开放缺口账本与时间演进轴 As-Is / To-Be 彻底分离**：
+  - 新增根级权威账本 [OPEN_GAPS.md](OPEN_GAPS.md)，显式区分 As-Is 实测态与 Open Gaps，直接内联 `GAP-01`、`GAP-02`、`GAP-03` 及精确源码/ADR 锚点，并诚实披露 `wasm32` 单线程 C-ABI `unsafe` 局部例外（链向 [TRUST_BOUNDARY.md](TRUST_BOUNDARY.md)）、Lean 4 本机未安装时的静态零 `sorry` 核验边界与 [docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json) 中 `status == "pending"`（80 条）的跟踪入口。
+  - 为 [PROJECT_STATUS.md](PROJECT_STATUS.md)、[ROADMAP.md](ROADMAP.md)、[STABILITY.md](STABILITY.md) 与本文件补齐时间轴显式声明，彻底分离实时快照、开放缺口、阶段切线、稳定契约与历史流水账。
+- **`gift.toml [limits.*]` 12 表工程上限配置体系**：
+  - 在 [crates/gift-v1-frontend/src/workspace/workspace_manifest.rs](crates/gift-v1-frontend/src/workspace/workspace_manifest.rs) 落地 12 张结构化 `[limits.*]` 配置表（`core_m0`、`target`、`codec`、`wire`、`smt`、`compiler`、`lsp`、`vm`、`runtime`、`ops`、`resilience`、`observe`），将可配置工程默认上限与 Class 1 宪法级硬不变量彻底分层。
+- **Lean 4 目标派生栈界定理与跨语言对拍脚本**：
+  - 在 [proofs/lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean](proofs/lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean) 新增 `traceStackBytes_le_target_bound` 并在 [proofs/lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean](proofs/lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean) 新增 `wall2_stack_soundness_target_derived`，机械化证明 Zone A `core_m0` 目标派生静态栈界律（`<= target.thread_stack_bytes / 4`），使全库达到 68 个叶证明模块 / 1,925 条定理（`0 sorry`）。
+  - 新增跨语言对拍脚本 [scripts/check_lean_rust_parity.py](scripts/check_lean_rust_parity.py)，自动核验 `GFC1 v2` 22 操作码、`TargetStackPolicy` 与 Lean 4 目标派生栈界定理的一致性。
+
+### Changed
+
+- **单语文档深融合（零双语镜像漂移）**：
+  - 退役并删除 5 份冗余双语镜像（原 `README.zh-CN.md`、`docs/guides/QUICKSTART_EN.md`、`docs/guides/MIGRATION_EN.md`、`docs/guides/CLOSED_LOOP_PLAYBOOK_EN.md`、`docs/spec/OVERVIEW_EN.md`），将其有效内容深融合至唯一规范入口 [README.md](README.md)、[docs/guides/QUICKSTART_HUMAN_5MIN.md](docs/guides/QUICKSTART_HUMAN_5MIN.md)、[docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md](docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md) 与 [docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md](docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)。
+- **4 合 1 唯一权威诊断注册表**：
+  - 退役 3 份分散诊断 JSON（原 `diagnostics_catalog.json`、`diagnostics_pending.json`、`error_codes.json`），收敛为单一权威注册表 [docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json)（`gift.diagnostics/1`，共 220 条诊断码：136 `implemented` / 80 `pending` / 4 `deprecated`）。
+- **Wall 2 `{syn, sha2}` 纯化与 `GFC1 v2` 22 操作码闭环**：
+  - 将 [crates/gift-verifier/Cargo.toml](crates/gift-verifier/Cargo.toml) 严格收口为 `{syn, sha2}` 两依赖（纯 SHA-256，TCB 内禁绝 `blake3`、零人为 LOC 上限），并在 [crates/gift-verifier/src/gfc1_cert.rs](crates/gift-verifier/src/gfc1_cert.rs) 补齐 `GFC1 v2` 完整 22 操作码（`0x01..0x0B`、`0x10..0x19`、`0xFF` 严格模式禁用的 `TrustHole` 哨兵）。
+- **`GFTSPAN2` 双向源码映射线协议升级**：
+  - 统一并对齐 `GFTSPAN2` 双向源码映射跨度表与 `GSP2` `PersistedCps<S>` 持久状态机快照线协议，同步更新 [docs/spec/ref/wire_formats.schema.json](docs/spec/ref/wire_formats.schema.json) 与 [crates/gift-codec/src/wire_types.rs](crates/gift-codec/src/wire_types.rs)。
+- **24 项 SSOT 静态门禁全量收敛**：
+  - 扩展 [scripts/check_ssot.py](scripts/check_ssot.py) 覆盖边界清单互斥、零 LOC 上限防回流、单仓零丢失棘轮、Wall 2 `{syn, sha2}` 闭环、单语与单一诊断注册表、Lean–Rust 栈界对拍及信息组织规范共 24 项 SSOT 门禁。
+- **工具链与 MSRV 升级**：
+  - 根目录 [rust-toolchain.toml](rust-toolchain.toml) 与 [Cargo.toml](Cargo.toml) 升级对齐至 Rust `1.100.0`（MSRV `1.100`，Rust 2024 Edition）与 Lean `4.36.0`。
+
 ### Planned
 
-- 在具备完整本地 Rust 2024 与 Lean 4.36.0 工具链的发布主机上完成 `v0.1.0` 全量实机 `cargo test`、`clippy::pedantic`、Wasm `< 16 KiB` 体积门禁与 Lean 4 公理审计复核（清单见 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)）。
-- 推进 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md) 中登记的开放演进项并向 `v1.0.0` 正式版收口。
+- 在具备完整本地 Rust 2024（`1.100.0`）与 Lean 4.36.0 工具链的发布主机上完成 `v0.1.0` 全量实机 `cargo test`、`clippy::pedantic`、Wasm `< 16 KiB` 体积门禁与 Lean 4 内核公理审计复核（清单见 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)）。
+- 闭合 [OPEN_GAPS.md](OPEN_GAPS.md) 中登记的 `GAP-01..03` 并按 [ROADMAP.md](ROADMAP.md) 推进 `v0.2.0` 与 `v1.0.0` 正式版收口。
 
 ## [0.1.0] - 2026-11-27
 
