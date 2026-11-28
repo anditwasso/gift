@@ -170,7 +170,6 @@ pub fn write_lsp_frame<W: Write>(writer: &mut W, payload: &str) -> io::Result<()
     writer.write_all(bytes)
 }
 
-
 // ============================================================================
 // LSP Parameter Extractors & JSON-RPC 2.0 Serializers (serde_json + lsp-types)
 // ============================================================================
@@ -202,7 +201,6 @@ struct JsonRpcNotification<T: Serialize> {
     params: T,
 }
 
-
 fn p1_lsp_db() -> &'static Mutex<IncrementalLspDb> {
     static P1_DB: OnceLock<Mutex<IncrementalLspDb>> = OnceLock::new();
     P1_DB.get_or_init(|| Mutex::new(IncrementalLspDb::new()))
@@ -232,7 +230,9 @@ pub(super) fn extract_did_change_events(params: Option<&Value>) -> Option<(Strin
     Some((uri, changes.clone()))
 }
 
-pub(super) fn extract_text_document_position(params: Option<&Value>) -> Option<(String, usize, usize)> {
+pub(super) fn extract_text_document_position(
+    params: Option<&Value>,
+) -> Option<(String, usize, usize)> {
     let uri = extract_text_document_uri(params)?;
     let pos = params?.get("position")?;
     let line = usize::try_from(pos.get("line")?.as_u64()?).ok()?;
@@ -349,7 +349,11 @@ fn compute_diagnostic_utf16_range(source: Option<&str>, line: usize, byte_col: u
     }
 }
 
-pub(super) fn format_publish_diagnostics(uri: &str, source: Option<&str>, diags: &[LspDiagnostic]) -> String {
+pub(super) fn format_publish_diagnostics(
+    uri: &str,
+    source: Option<&str>,
+    diags: &[LspDiagnostic],
+) -> String {
     let diagnostics: Vec<Diagnostic> = diags
         .iter()
         .map(|d| {
@@ -392,10 +396,9 @@ pub(super) fn format_publish_diagnostics(uri: &str, source: Option<&str>, diags:
 /// Escapes a Rust string into a valid JSON string literal body (without outer quotes) via `serde_json`.
 pub fn escape_json_string(input: &str) -> String {
     match serde_json::to_string(input) {
-        Ok(quoted) if quoted.len() >= 2 => quoted
-            .get(1..quoted.len() - 1)
-            .unwrap_or("")
-            .to_string(),
+        Ok(quoted) if quoted.len() >= 2 => {
+            quoted.get(1..quoted.len() - 1).unwrap_or("").to_string()
+        }
         _ => String::new(),
     }
 }
@@ -850,4 +853,3 @@ pub fn run_stdio_lsp_loop() -> std::io::Result<()> {
         run_p1_stdio_loop_io(reader, writer)
     }
 }
-

@@ -263,7 +263,8 @@ theorem handle_sole_effect_pure {α : Type} {c : Comp α} {e : Eff}
     {h : (Val → Comp α) → Comp α}
     (hc : UsesOnly c [e]) (hh : HandlerUsesOnly h rowEmpty) :
     ∃ a : α, handleEff e h c = Comp.pure a := by
-  have hdis := (handle_discharges_effect hc hh (by simp [MemEff, rowEmpty])).1
+  have hdis : UsesOnly (handleEff e h c) (rowUnion (rowDiff [e] e) rowEmpty) :=
+    (handle_discharges_effect hc hh (by simp [MemEff, rowEmpty])).1
   have hsub : RowSub (rowUnion (rowDiff [e] e) rowEmpty) rowEmpty := by
     intro x hx
     rcases (memEff_rowUnion_iff x (rowDiff [e] e) rowEmpty).mp hx with hdiff | hemp

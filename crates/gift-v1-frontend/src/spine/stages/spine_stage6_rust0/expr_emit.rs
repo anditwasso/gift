@@ -6,8 +6,7 @@
 use super::analysis::validate_ident;
 use super::effects::effect_trait_name;
 use super::stmt_emit::{
-    emit_block_contents, emit_branch_body, emit_indent, emit_owned_return_expr,
-    emit_scaled_operand,
+    emit_block_contents, emit_branch_body, emit_indent, emit_owned_return_expr, emit_scaled_operand,
 };
 use super::types::{infer_expr_decimal_scale, lower_type};
 use super::{LowerCtx, LowerState};

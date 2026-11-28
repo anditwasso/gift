@@ -26,17 +26,15 @@ mod crypto;
 mod json_codec;
 mod recorder;
 mod replayer;
-mod trace;
-mod types;
 #[cfg(test)]
 mod tests;
+mod trace;
+mod types;
 
 pub use binary_codec::{
-    decode_binary_frame, encode_binary_frame, DecodedBinaryFrame, EncodedBinaryFrame,
+    DecodedBinaryFrame, EncodedBinaryFrame, decode_binary_frame, encode_binary_frame,
 };
-pub use crypto::{
-    blake3_bytes, blake3_hex, fnv1a_64, fnv1a_64_update, sha256_bytes, sha256_hex,
-};
+pub use crypto::{blake3_bytes, blake3_hex, fnv1a_64, fnv1a_64_update, sha256_bytes, sha256_hex};
 pub use recorder::{GftRec01Recorder, PortEventInput};
 pub use replayer::{ReplayStateSnapshot, ReplayedFault, TimeTravelReplayer};
 pub use types::{

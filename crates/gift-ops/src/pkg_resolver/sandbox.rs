@@ -2,7 +2,7 @@
 // @spec(SPEC-M3)
 #![forbid(unsafe_code)]
 
-use super::{compute_effect_budget_blake3, PkgError, ERR_PKG_RCE_FORBIDDEN};
+use super::{ERR_PKG_RCE_FORBIDDEN, PkgError, compute_effect_budget_blake3};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -415,4 +415,3 @@ impl Default for ZeroRceBuildSandbox {
         Self::new()
     }
 }
-

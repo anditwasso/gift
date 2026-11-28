@@ -15,14 +15,13 @@ use super::diagnostics::{
     frontend_diag_to_spine, link_error_to_diagnostic, module_header_span,
 };
 use super::symbols::{
-    ERR_PORT_BOUNDARY_SIGNATURE_REQUIRED, PortContractViolation, collect_port_zone_c_source_violations,
-    collect_program_port_contract_violations, collect_pub_following_offsets,
-    detect_empty_module_cycle, extract_exported_symbols, extract_package_name, extract_references,
-    normalize_internal_inferred_types, resolve_module_name,
+    ERR_PORT_BOUNDARY_SIGNATURE_REQUIRED, PortContractViolation,
+    collect_port_zone_c_source_violations, collect_program_port_contract_violations,
+    collect_pub_following_offsets, detect_empty_module_cycle, extract_exported_symbols,
+    extract_package_name, extract_references, normalize_internal_inferred_types,
+    resolve_module_name,
 };
-use super::{
-    ResolvedUnit, ResolvedWorkspace, SourceFile, SpineDiagnostic, SymbolInspectionEntry,
-};
+use super::{ResolvedUnit, ResolvedWorkspace, SourceFile, SpineDiagnostic, SymbolInspectionEntry};
 
 // ============================================================================
 // Stage 1 -> 2 Lowering Pipeline
@@ -324,38 +323,33 @@ fn normalize_omitted_internal_types(src: &str) -> String {
                     }
                 }
             }
-            UnifiedTokenKind::KwType if brace_depth == 0 => {
-                if tokens.get(i + 1).map(|t| t.kind) == Some(UnifiedTokenKind::Ident) {
-                    let mut cur = i + 2;
-                    if tokens.get(cur).map(|t| t.kind) == Some(UnifiedTokenKind::Lt)
-                        && let Some(gt_idx) = find_matching_delim_idx(
-                            tokens,
-                            cur,
-                            UnifiedTokenKind::Lt,
-                            UnifiedTokenKind::Gt,
-                        )
-                    {
-                        cur = gt_idx + 1;
-                    }
-                    if tokens.get(cur).map(|t| t.kind) == Some(UnifiedTokenKind::Eq)
-                        && tokens.get(cur + 1).map(|t| t.kind) == Some(UnifiedTokenKind::LBrace)
-                        && let Some(rb_idx) = find_matching_delim_idx(
-                            tokens,
-                            cur + 1,
-                            UnifiedTokenKind::LBrace,
-                            UnifiedTokenKind::RBrace,
-                        )
-                    {
-                        collect_omitted_colon_insertions(
-                            tokens,
-                            cur + 2,
-                            rb_idx,
-                            false,
-                            &mut inserts,
-                        );
-                        i = rb_idx + 1;
-                        continue;
-                    }
+            UnifiedTokenKind::KwType
+                if brace_depth == 0
+                    && tokens.get(i + 1).map(|t| t.kind) == Some(UnifiedTokenKind::Ident) =>
+            {
+                let mut cur = i + 2;
+                if tokens.get(cur).map(|t| t.kind) == Some(UnifiedTokenKind::Lt)
+                    && let Some(gt_idx) = find_matching_delim_idx(
+                        tokens,
+                        cur,
+                        UnifiedTokenKind::Lt,
+                        UnifiedTokenKind::Gt,
+                    )
+                {
+                    cur = gt_idx + 1;
+                }
+                if tokens.get(cur).map(|t| t.kind) == Some(UnifiedTokenKind::Eq)
+                    && tokens.get(cur + 1).map(|t| t.kind) == Some(UnifiedTokenKind::LBrace)
+                    && let Some(rb_idx) = find_matching_delim_idx(
+                        tokens,
+                        cur + 1,
+                        UnifiedTokenKind::LBrace,
+                        UnifiedTokenKind::RBrace,
+                    )
+                {
+                    collect_omitted_colon_insertions(tokens, cur + 2, rb_idx, false, &mut inserts);
+                    i = rb_idx + 1;
+                    continue;
                 }
             }
             _ => {}
@@ -466,11 +460,8 @@ fn lower_sources_internal(
                         && let Ok(program) = parse(&desugared.canonical_source)
                     {
                         let cst_res = parse_lossless_cst(&desugared.canonical_source);
-                        recovered = Some((
-                            desugared.canonical_source,
-                            cst_res.errors.len(),
-                            program,
-                        ));
+                        recovered =
+                            Some((desugared.canonical_source, cst_res.errors.len(), program));
                     }
 
                     if recovered.is_none() {
@@ -479,8 +470,7 @@ fn lower_sources_internal(
                         if inferred_norm != normalized_file.content {
                             if let Ok(program) = parse(&inferred_norm) {
                                 let cst_res = parse_lossless_cst(&inferred_norm);
-                                recovered =
-                                    Some((inferred_norm, cst_res.errors.len(), program));
+                                recovered = Some((inferred_norm, cst_res.errors.len(), program));
                             } else if let Ok(desugared) =
                                 crate::surface_desugarer::desugar_surface_gift(&inferred_norm)
                                 && desugared.canonical_source != inferred_norm
@@ -515,9 +505,7 @@ fn lower_sources_internal(
                     }
 
                     match recovered {
-                        Some((canon, err_count, program)) => {
-                            (canon, err_count, None, Ok(program))
-                        }
+                        Some((canon, err_count, program)) => (canon, err_count, None, Ok(program)),
                         None => {
                             let cst_res = parse_lossless_cst(&normalized_file.content);
                             let err_count = cst_res.errors.len();
@@ -626,8 +614,11 @@ fn lower_sources_internal(
                             cst_err,
                             &cst_result.recovered_symbols,
                         );
-                        emitted_keys
-                            .insert((spine_diag.code.clone(), spine_diag.line, spine_diag.col));
+                        emitted_keys.insert((
+                            spine_diag.code.clone(),
+                            spine_diag.line,
+                            spine_diag.col,
+                        ));
                         diagnostics.push(spine_diag);
                     }
                 }
@@ -723,11 +714,7 @@ fn lower_sources_internal(
             } else if use_decl.path.len() >= 2 {
                 // Qualified symbol import: `use target.mod.symbol;`
                 let prefix = use_decl.path[..use_decl.path.len() - 1].join(".");
-                let sym_name = use_decl
-                    .path
-                    .last()
-                    .cloned()
-                    .unwrap_or_default();
+                let sym_name = use_decl.path.last().cloned().unwrap_or_default();
 
                 if units.contains_key(&prefix) {
                     let pair = (prefix, sym_name);

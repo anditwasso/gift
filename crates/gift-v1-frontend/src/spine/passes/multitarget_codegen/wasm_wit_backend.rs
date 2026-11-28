@@ -514,4 +514,3 @@ fn map_type_to_host_rust(ty: &Type) -> String {
         },
     }
 }
-

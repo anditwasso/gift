@@ -280,4 +280,3 @@ pub(super) fn emit_openapi_3_1_json(ir: &ContractIr, known_types: &BTreeSet<Stri
     out.push_str("}\n");
     out
 }
-

@@ -306,7 +306,7 @@ theorem rule_resolution_sound (M : Model) (c1 c2 : List Formula) (pivot : Formul
     · rcases h2' with ⟨l, hlMem, hlSat⟩
       refine ⟨l, ?_, hlSat⟩
       simp only [resolveLiterals, List.mem_append, List.mem_filter, decide_eq_true_eq]
-      exact Or.inr ⟨hlMem, fun heq => hlSat (heq ▸ hp)⟩
+      exact Or.inr ⟨hlMem, fun heq => (heq ▸ hlSat) hp⟩
     · rcases h1' with ⟨l, hlMem, hlSat⟩
       refine ⟨l, ?_, hlSat⟩
       simp only [resolveLiterals, List.mem_append, List.mem_filter, decide_eq_true_eq]

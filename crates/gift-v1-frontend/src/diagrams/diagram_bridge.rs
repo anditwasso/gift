@@ -26,13 +26,13 @@ use crate::ast_graph_extract::{
 use crate::atlas_composer::{
     AtlasDiagramCard, compose_master_html_atlas, compose_master_json_index,
 };
-use crate::graph_projector::{
-    EngineeringDiagram, EngineeringGraphBundle, GraphNode, ProjectedArtifacts,
-    project_all_engineering_graphs,
-};
 use crate::canonical_ir::{
     CstItem, Eb2ExecutionZone, InvariantKind, P1CanonicalFrontend, classify_eb2_zone,
     lower_cst_to_program,
+};
+use crate::graph_projector::{
+    EngineeringDiagram, EngineeringGraphBundle, GraphNode, ProjectedArtifacts,
+    project_all_engineering_graphs,
 };
 use crate::svg_layout_engine::{SvgEdge, SvgNode, render_layered_svg, render_sequence_svg};
 use crate::unified_cst::{
@@ -177,10 +177,7 @@ fn collect_cst_block_mutations(block: &CstBlock, out: &mut BTreeSet<String>) {
     }
 }
 
-fn collect_cst_else_mutations(
-    branch: &crate::unified_cst::ElseBranch,
-    out: &mut BTreeSet<String>,
-) {
+fn collect_cst_else_mutations(branch: &crate::unified_cst::ElseBranch, out: &mut BTreeSet<String>) {
     match branch {
         crate::unified_cst::ElseBranch::ElseBlock(b) => collect_cst_block_mutations(b, out),
         crate::unified_cst::ElseBranch::ElseWhen(w) => {

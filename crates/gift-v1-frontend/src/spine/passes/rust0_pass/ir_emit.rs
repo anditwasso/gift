@@ -4,6 +4,7 @@
 
 //! Strongly-typed [`crate::Program`] IR to Rust 2024 codegen emission.
 
+use super::super::{validate_ident, validate_program_types};
 use super::layout::{
     OwnerErasureBudget, ProgramIrIndex, build_owner_erasure_budgets, emit_p1_optimal_repr_helpers,
     eval_ir_expr_interval, format_p1_ir_type, format_p1_ir_type_gated,
@@ -11,7 +12,6 @@ use super::layout::{
     p1_ir_block_uses_perform, p1_program_is_empty, reorder_ir_design_states_with_plan,
     reorder_ir_record_fields_with_plan, to_p1_snake_case,
 };
-use super::super::{validate_ident, validate_program_types};
 use super::surface_emit::emit_p1_surface_source_to_rust0_with_plan;
 use super::*;
 use crate::proof_erasure_layout::{P1ErasureAndLayoutPlan, StructLayoutPlan};
@@ -26,6 +26,477 @@ struct IrEmitCtx<'a> {
     erased_budget: Option<&'a mut OwnerErasureBudget>,
     erased_in_stmt: bool,
     used_cold_overflow: &'a mut bool,
+    ret_err_ty: Option<&'a str>,
+    enum_variant_payloads: &'a BTreeMap<(String, String), Vec<String>>,
+    effectful_fns: &'a BTreeSet<String>,
+}
+
+fn extract_p1_err_ty(ty: &Type) -> Option<String> {
+    if let Type::Generic { name, args } = ty
+        && (name == "Outcome" || name == "Result")
+        && args.len() == 2
+    {
+        return Some(format_p1_ir_type(&args[1]));
+    }
+    None
+}
+
+fn collect_cst_enum_variant_payloads(source: &str) -> BTreeMap<(String, String), Vec<String>> {
+    let mut payloads = BTreeMap::new();
+    if source.trim().is_empty() {
+        return payloads;
+    }
+    let lex = crate::unified_lexer::lex(source);
+    let cst = crate::unified_cst::parse(&lex.tokens);
+    for item in &cst.items {
+        if let crate::unified_cst::CstItem::Type(t) = item {
+            for (vname, fields) in &t.variant_payloads {
+                let mut rust_tys = Vec::with_capacity(fields.len());
+                for raw in fields {
+                    let ty_str = raw
+                        .split_once(':')
+                        .map_or(raw.as_str(), |(_, ty)| ty)
+                        .trim();
+                    let ty_node = Type::Named(ty_str.to_owned());
+                    rust_tys.push(format_p1_ir_type(&ty_node));
+                }
+                payloads.insert((t.name.clone(), vname.clone()), rust_tys);
+            }
+        }
+    }
+    payloads
+}
+
+fn p1_ir_expr_uses_effect_or_callee(expr: &Expr, effectful_fns: &BTreeSet<String>) -> bool {
+    match expr {
+        Expr::Perform { .. } => true,
+        Expr::Call { name, args } => {
+            effectful_fns.contains(name)
+                || args
+                    .iter()
+                    .any(|a| p1_ir_expr_uses_effect_or_callee(a, effectful_fns))
+        }
+        Expr::UnaryNeg(e) | Expr::UnaryNot(e) => p1_ir_expr_uses_effect_or_callee(e, effectful_fns),
+        Expr::BinOp { lhs, rhs, .. } => {
+            p1_ir_expr_uses_effect_or_callee(lhs, effectful_fns)
+                || p1_ir_expr_uses_effect_or_callee(rhs, effectful_fns)
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            p1_ir_expr_uses_effect_or_callee(cond, effectful_fns)
+                || p1_ir_expr_uses_effect_or_callee(then_expr, effectful_fns)
+                || p1_ir_expr_uses_effect_or_callee(else_expr, effectful_fns)
+        }
+        Expr::RecordLit { fields, .. } => fields
+            .iter()
+            .any(|(_, e)| p1_ir_expr_uses_effect_or_callee(e, effectful_fns)),
+        Expr::FieldAccess { target, .. } => p1_ir_expr_uses_effect_or_callee(target, effectful_fns),
+        Expr::Match { scrutinee, arms } => {
+            p1_ir_expr_uses_effect_or_callee(scrutinee, effectful_fns)
+                || arms
+                    .iter()
+                    .any(|a| p1_ir_expr_uses_effect_or_callee(&a.body, effectful_fns))
+        }
+        Expr::Block(b) => p1_ir_block_uses_effect_or_callee(b, effectful_fns),
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => false,
+    }
+}
+
+fn p1_ir_block_uses_effect_or_callee(block: &Block, effectful_fns: &BTreeSet<String>) -> bool {
+    for stmt in &block.stmts {
+        let hit = match stmt {
+            Stmt::Let { value, .. }
+            | Stmt::Var { value, .. }
+            | Stmt::Assign { value, .. }
+            | Stmt::Return { value, .. } => p1_ir_expr_uses_effect_or_callee(value, effectful_fns),
+            Stmt::For {
+                start, end, body, ..
+            } => {
+                p1_ir_expr_uses_effect_or_callee(start, effectful_fns)
+                    || p1_ir_expr_uses_effect_or_callee(end, effectful_fns)
+                    || p1_ir_block_uses_effect_or_callee(body, effectful_fns)
+            }
+            Stmt::Expr { expr, .. } => p1_ir_expr_uses_effect_or_callee(expr, effectful_fns),
+        };
+        if hit {
+            return true;
+        }
+    }
+    block
+        .tail
+        .as_deref()
+        .is_some_and(|e| p1_ir_expr_uses_effect_or_callee(e, effectful_fns))
+}
+
+fn emit_p1_discard_args(args: &[Expr], ctx: &mut IrEmitCtx<'_>, out: &mut String) {
+    out.push_str("{ let _ = ");
+    if args.len() == 1 {
+        out.push('&');
+        emit_p1_ir_expr(&args[0], ctx, out);
+    } else {
+        out.push('(');
+        for (idx, arg) in args.iter().enumerate() {
+            if idx > 0 {
+                out.push_str(", ");
+            }
+            out.push('&');
+            emit_p1_ir_expr(arg, ctx, out);
+        }
+        out.push(')');
+    }
+    out.push_str("; ");
+}
+
+fn emit_p1_leading_dot_variant(
+    variant: &str,
+    args: &[Expr],
+    ctx: &mut IrEmitCtx<'_>,
+    out: &mut String,
+) {
+    let trimmed = variant.trim_start_matches('.');
+    match ctx.ret_err_ty {
+        Some("String") => {
+            if args.is_empty() {
+                let _ = write!(out, "String::from({trimmed:?})");
+            } else {
+                emit_p1_discard_args(args, ctx, out);
+                let _ = write!(out, "String::from({trimmed:?}) }}");
+            }
+        }
+        Some("&'static str") => {
+            if args.is_empty() {
+                let _ = write!(out, "{trimmed:?}");
+            } else {
+                emit_p1_discard_args(args, ctx, out);
+                let _ = write!(out, "{trimmed:?} }}");
+            }
+        }
+        Some(enum_name) => {
+            let key = (enum_name.to_owned(), trimmed.to_owned());
+            let has_payload = ctx
+                .enum_variant_payloads
+                .get(&key)
+                .is_some_and(|v| !v.is_empty());
+            if has_payload && !args.is_empty() {
+                let _ = write!(out, "{enum_name}::{trimmed}(");
+                for (idx, arg) in args.iter().enumerate() {
+                    if idx > 0 {
+                        out.push_str(", ");
+                    }
+                    emit_p1_ir_expr(arg, ctx, out);
+                }
+                out.push(')');
+            } else if args.is_empty() {
+                let _ = write!(out, "{enum_name}::{trimmed}");
+            } else {
+                emit_p1_discard_args(args, ctx, out);
+                let _ = write!(out, "{enum_name}::{trimmed} }}");
+            }
+        }
+        None => {
+            let _ = write!(out, "{trimmed}");
+            if !args.is_empty() {
+                out.push('(');
+                for (idx, arg) in args.iter().enumerate() {
+                    if idx > 0 {
+                        out.push_str(", ");
+                    }
+                    emit_p1_ir_expr(arg, ctx, out);
+                }
+                out.push(')');
+            }
+        }
+    }
+}
+
+fn emit_p1_outcome_fail_arg(arg: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
+    match arg {
+        Expr::Call { name, args } if name.starts_with('.') => {
+            emit_p1_leading_dot_variant(name, args, ctx, out);
+        }
+        Expr::EnumVariant { enum_name, variant } if enum_name == "_" => {
+            emit_p1_leading_dot_variant(variant, &[], ctx, out);
+        }
+        _ => emit_p1_ir_expr(arg, ctx, out),
+    }
+}
+
+fn emit_p1_checked_lhs(lhs: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
+    if let Expr::IntLit(v) = lhs {
+        let _ = write!(out, "({v}_i128)");
+    } else {
+        out.push('(');
+        emit_p1_ir_expr(lhs, ctx, out);
+        out.push(')');
+    }
+}
+
+/// Rust operator-precedence classes for the P-1 Rust-0 expression subset.
+///
+/// Emission is parenthesised by *class comparison* rather than by unconditional
+/// wrapping: `-D warnings` rejects `unused_parens` around a whole assigned value or
+/// call argument, while rustc never warns about parentheses that encode a real
+/// precedence/associativity boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum P1Prec {
+    /// `if` / `match` / block expressions: never valid as a bare operand.
+    Lowest,
+    Or,
+    And,
+    Cmp,
+    Sum,
+    Prod,
+    Unary,
+    /// Literals, variables, calls, field accesses, record literals, postfix `?`.
+    Atom,
+}
+
+fn p1_binop_prec(op: &BinOp) -> P1Prec {
+    match op {
+        BinOp::Or => P1Prec::Or,
+        BinOp::And => P1Prec::And,
+        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => P1Prec::Cmp,
+        BinOp::Add | BinOp::CheckedAdd | BinOp::Sub | BinOp::CheckedSub => P1Prec::Sum,
+        BinOp::Mul | BinOp::CheckedMul | BinOp::CheckedDiv | BinOp::CheckedMod => P1Prec::Prod,
+    }
+}
+
+fn p1_expr_prec(expr: &Expr) -> P1Prec {
+    match expr {
+        Expr::BinOp { op, .. } => p1_binop_prec(op),
+        Expr::UnaryNeg(_) | Expr::UnaryNot(_) => P1Prec::Unary,
+        Expr::If { .. } | Expr::Match { .. } | Expr::Block(_) => P1Prec::Lowest,
+        _ => P1Prec::Atom,
+    }
+}
+
+/// Emits a binary operand, parenthesising whenever the child binds no tighter than
+/// the parent operator. Wrapping on equal precedence keeps the original tree shape
+/// (which matters for checked-overflow points) and is never linted by rustc.
+fn emit_p1_ir_operand(expr: &Expr, parent_op: &BinOp, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
+    let needs_parens = p1_expr_prec(expr) <= p1_binop_prec(parent_op);
+    if needs_parens {
+        out.push('(');
+    }
+    emit_p1_ir_expr(expr, ctx, out);
+    if needs_parens {
+        out.push(')');
+    }
+}
+
+/// Emits an expression in postfix-operand position (`<expr>.field`, `start..end`),
+/// where anything looser than an atom must be parenthesised.
+fn emit_p1_ir_primary(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
+    let needs_parens = p1_expr_prec(expr) < P1Prec::Atom;
+    if needs_parens {
+        out.push('(');
+    }
+    emit_p1_ir_expr(expr, ctx, out);
+    if needs_parens {
+        out.push(')');
+    }
+}
+
+fn emit_p1_cond_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
+    // A condition is a top-level value position: the binary operator arm already
+    // parenthesises its own operands, so no outer wrapping is required.
+    emit_p1_ir_expr(expr, ctx, out);
+}
+
+/// Classifies a collection/loop intrinsic that the Stage 6A Rust-0 backend cannot lower.
+///
+/// Returns `(diagnostic-code-suffix, construct-description, subset-reason)`.
+fn unsupported_intrinsic_kind(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match name {
+        "__list" => Some((
+            "COLLECTION",
+            "a list literal",
+            "no raw indexing, no collection runtime",
+        )),
+        "__map" => Some((
+            "COLLECTION",
+            "a map literal",
+            "no raw indexing, no collection runtime",
+        )),
+        "__set" => Some((
+            "COLLECTION",
+            "a set literal",
+            "no raw indexing, no collection runtime",
+        )),
+        "__index" => Some((
+            "COLLECTION",
+            "an index expression",
+            "no raw indexing, no collection runtime",
+        )),
+        "__index_set" => Some((
+            "COLLECTION",
+            "an index assignment",
+            "no raw indexing, no collection runtime",
+        )),
+        "break" => Some((
+            "LOOP-CONTROL",
+            "`break`",
+            "loop control is restricted to literal-range `for` bodies",
+        )),
+        "continue" => Some((
+            "LOOP-CONTROL",
+            "`continue`",
+            "loop control is restricted to literal-range `for` bodies",
+        )),
+        _ => None,
+    }
+}
+
+/// Collects deterministic, source-ordered diagnostics for constructs outside the
+/// frozen Rust-0 / Wall 2 representable subset.
+///
+/// The subset forbids raw indexing (Wall 2 C-17) and non-literal loop bounds
+/// (Wall 2 C-15), and no collection runtime exists for the emitted crate, so these
+/// constructs must be reported at codegen time rather than emitted as ill-formed Rust.
+fn collect_p1_unsupported_constructs(program: &crate::Program) -> Vec<String> {
+    let mut out = UnsupportedSink::default();
+    for f in &program.functions {
+        collect_unsupported_in_block(&f.name, &f.body, &mut out);
+    }
+    for design in &program.designs {
+        for tr in &design.transitions {
+            for (_, expr) in &tr.updates {
+                collect_unsupported_in_expr(&design.name, expr, &mut out);
+            }
+            if let Some(guard) = &tr.guard {
+                collect_unsupported_in_expr(&design.name, guard, &mut out);
+            }
+        }
+    }
+    out.finish()
+}
+
+/// Order-preserving, de-duplicating sink for unsupported-construct diagnostics.
+#[derive(Default)]
+struct UnsupportedSink {
+    ordered: Vec<String>,
+    seen: BTreeSet<String>,
+}
+
+impl UnsupportedSink {
+    /// Records `message` once, preserving first-seen order.
+    fn push(&mut self, message: String) {
+        if self.seen.insert(message.clone()) {
+            self.ordered.push(message);
+        }
+    }
+
+    fn finish(self) -> Vec<String> {
+        self.ordered
+    }
+}
+
+fn collect_unsupported_in_block(fn_name: &str, block: &Block, out: &mut UnsupportedSink) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let { value, .. }
+            | Stmt::Var { value, .. }
+            | Stmt::Assign { value, .. }
+            | Stmt::Return { value, .. }
+            | Stmt::Expr { expr: value, .. } => {
+                collect_unsupported_in_expr(fn_name, value, out);
+            }
+            Stmt::For {
+                start, end, body, ..
+            } => {
+                collect_unsupported_in_expr(fn_name, start, out);
+                if !is_literal_integer_bound(end) {
+                    out.push(format!(
+                        "E-CGN-P1-UNSUPPORTED-LOOP-BOUND: `{fn_name}` iterates over a \
+                             non-literal loop bound, which the Rust-0 Wall 2 subset rejects \
+                             (C-15 requires a statically bounded integer literal range \
+                             `start..end`)"
+                    ));
+                }
+                collect_unsupported_in_expr(fn_name, end, out);
+                collect_unsupported_in_block(fn_name, body, out);
+            }
+        }
+    }
+    if let Some(tail) = &block.tail {
+        collect_unsupported_in_expr(fn_name, tail, out);
+    }
+}
+
+/// True for integer literal loop bounds (`0`, `4`, `-1`) only: the Rust-0 subset has
+/// no way to express a dynamically sized iteration.
+fn is_literal_integer_bound(expr: &Expr) -> bool {
+    match expr {
+        Expr::IntLit(_) | Expr::DecimalLit { .. } | Expr::DurationLit { .. } => true,
+        Expr::UnaryNeg(inner) => is_literal_integer_bound(inner),
+        _ => false,
+    }
+}
+
+fn collect_unsupported_in_expr(fn_name: &str, expr: &Expr, out: &mut UnsupportedSink) {
+    match expr {
+        Expr::Call { name, args } => {
+            if let Some((code, kind, reason)) = unsupported_intrinsic_kind(name) {
+                out.push(format!(
+                    "E-CGN-P1-UNSUPPORTED-{code}: `{fn_name}` uses {kind}, which is outside \
+                     the Rust-0 Wall 2 subset (C-15/C-17: {reason})"
+                ));
+            }
+            for arg in args {
+                collect_unsupported_in_expr(fn_name, arg, out);
+            }
+        }
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            collect_unsupported_in_expr(fn_name, inner, out);
+        }
+        Expr::BinOp { lhs, rhs, .. } => {
+            collect_unsupported_in_expr(fn_name, lhs, out);
+            collect_unsupported_in_expr(fn_name, rhs, out);
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            collect_unsupported_in_expr(fn_name, cond, out);
+            collect_unsupported_in_expr(fn_name, then_expr, out);
+            collect_unsupported_in_expr(fn_name, else_expr, out);
+        }
+        Expr::Perform { args, .. } => {
+            for arg in args {
+                collect_unsupported_in_expr(fn_name, arg, out);
+            }
+        }
+        Expr::RecordLit { fields, .. } => {
+            for (_, value) in fields {
+                collect_unsupported_in_expr(fn_name, value, out);
+            }
+        }
+        Expr::FieldAccess { target, .. } => collect_unsupported_in_expr(fn_name, target, out),
+        Expr::Match { scrutinee, arms } => {
+            collect_unsupported_in_expr(fn_name, scrutinee, out);
+            for arm in arms {
+                collect_unsupported_in_expr(fn_name, &arm.body, out);
+            }
+        }
+        Expr::Block(block) => collect_unsupported_in_block(fn_name, block, out),
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => {}
+    }
 }
 
 fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
@@ -43,7 +514,10 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
             let _ = write!(out, "{b}");
         }
         Expr::StrLit(s) => {
-            let _ = write!(out, "{s:?}");
+            // `Text` lowers to owned `String` (affine: a `Text` value is moved, not copied),
+            // so string literals must be materialised as `String` to match `Text` parameters
+            // and fields instead of `&'static str`.
+            let _ = write!(out, "String::from({s:?})");
         }
         Expr::Var(name) => {
             if ctx.state_fields.contains(name) {
@@ -101,9 +575,8 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                         BinOp::Sub | BinOp::CheckedSub => "wrapping_sub",
                         _ => "wrapping_mul",
                     };
-                    out.push('(');
-                    emit_p1_ir_expr(lhs, ctx, out);
-                    let _ = write!(out, ").{wrapping_method}(");
+                    emit_p1_checked_lhs(lhs, ctx, out);
+                    let _ = write!(out, ".{wrapping_method}(");
                     emit_p1_ir_expr(rhs, ctx, out);
                     out.push(')');
                     ctx.erased_in_stmt = true;
@@ -113,9 +586,8 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                         BinOp::Sub | BinOp::CheckedSub => "checked_sub",
                         _ => "checked_mul",
                     };
-                    out.push('(');
-                    emit_p1_ir_expr(lhs, ctx, out);
-                    let _ = write!(out, ").{checked_method}(");
+                    emit_p1_checked_lhs(lhs, ctx, out);
+                    let _ = write!(out, ".{checked_method}(");
                     emit_p1_ir_expr(rhs, ctx, out);
                     out.push_str(").unwrap_or_else(__gift_cold_arith_overflow)");
                     *ctx.used_cold_overflow = true;
@@ -124,23 +596,23 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
             }
 
             if ctx.erasure_enabled && matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod) {
-                let proven_div_safe =
-                    if let Some((r_lo, r_hi)) = eval_ir_expr_interval(rhs, ctx.ranges)
-                        && (r_lo > 0 || r_hi < 0)
-                    {
-                        if let Some((l_lo, _)) = eval_ir_expr_interval(lhs, ctx.ranges) {
-                            !(l_lo == i128::MIN && r_lo <= -1 && r_hi >= -1)
-                        } else {
-                            r_lo > 0 || r_hi < -1
-                        }
-                    } else if let Some(budget) = ctx.erased_budget.as_deref_mut()
-                        && budget.div_zero > 0
-                    {
-                        budget.div_zero -= 1;
-                        true
+                let proven_div_safe = if let Some((r_lo, r_hi)) =
+                    eval_ir_expr_interval(rhs, ctx.ranges)
+                    && (r_lo > 0 || r_hi < 0)
+                {
+                    if let Some((l_lo, _)) = eval_ir_expr_interval(lhs, ctx.ranges) {
+                        !(l_lo == i128::MIN && r_lo <= -1 && r_hi >= -1)
                     } else {
-                        false
-                    };
+                        r_lo > 0 || r_hi < -1
+                    }
+                } else if let Some(budget) = ctx.erased_budget.as_deref_mut()
+                    && budget.div_zero > 0
+                {
+                    budget.div_zero -= 1;
+                    true
+                } else {
+                    false
+                };
                 if proven_div_safe {
                     ctx.erased_in_stmt = true;
                 } else {
@@ -172,11 +644,9 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                 BinOp::And => "&&",
                 BinOp::Or => "||",
             };
-            out.push('(');
-            emit_p1_ir_expr(lhs, ctx, out);
+            emit_p1_ir_operand(lhs, op, ctx, out);
             let _ = write!(out, " {op_str} ");
-            emit_p1_ir_expr(rhs, ctx, out);
-            out.push(')');
+            emit_p1_ir_operand(rhs, op, ctx, out);
         }
         Expr::If {
             cond,
@@ -184,14 +654,71 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
             else_expr,
         } => {
             out.push_str("if ");
-            emit_p1_ir_expr(cond, ctx, out);
-            out.push_str(" { ");
-            emit_p1_ir_expr(then_expr, ctx, out);
-            out.push_str(" } else { ");
-            emit_p1_ir_expr(else_expr, ctx, out);
-            out.push_str(" }");
+            emit_p1_cond_expr(cond, ctx, out);
+            out.push_str(" {\n");
+            match then_expr.as_ref() {
+                Expr::Block(b) => emit_p1_ir_block(b, 2, ctx, out),
+                other => {
+                    out.push_str("        ");
+                    emit_p1_ir_expr(other, ctx, out);
+                    out.push('\n');
+                }
+            }
+            let empty_else = matches!(
+                else_expr.as_ref(),
+                Expr::Block(b) if b.stmts.is_empty() && b.tail.is_none()
+            );
+            if empty_else {
+                out.push_str("    }");
+            } else {
+                out.push_str("    } else {\n");
+                match else_expr.as_ref() {
+                    Expr::Block(b) => emit_p1_ir_block(b, 2, ctx, out),
+                    other => {
+                        out.push_str("        ");
+                        emit_p1_ir_expr(other, ctx, out);
+                        out.push('\n');
+                    }
+                }
+                out.push_str("    }");
+            }
         }
         Expr::Call { name, args } => {
+            if name == "__try" && args.len() == 1 {
+                let inner = &args[0];
+                let needs_parens = !matches!(
+                    inner,
+                    Expr::Call { .. }
+                        | Expr::Var(_)
+                        | Expr::FieldAccess { .. }
+                        | Expr::Perform { .. }
+                );
+                if needs_parens {
+                    out.push('(');
+                }
+                emit_p1_ir_expr(inner, ctx, out);
+                if needs_parens {
+                    out.push(')');
+                }
+                out.push('?');
+                return;
+            }
+            if (name == "Outcome::Ok" || name == "Ok") && args.len() == 1 {
+                out.push_str("Ok(");
+                emit_p1_cond_expr(&args[0], ctx, out);
+                out.push(')');
+                return;
+            }
+            if (name == "Outcome::Fail" || name == "Fail") && args.len() == 1 {
+                out.push_str("Err(");
+                emit_p1_outcome_fail_arg(&args[0], ctx, out);
+                out.push(')');
+                return;
+            }
+            if name.starts_with('.') {
+                emit_p1_leading_dot_variant(name, args, ctx, out);
+                return;
+            }
             if ctx.erasure_enabled {
                 let leaf = name.rsplit('.').next().unwrap_or(name.as_str());
                 if matches!(
@@ -219,6 +746,12 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                 }
                 emit_p1_ir_expr(arg, ctx, out);
             }
+            if ctx.has_eff && ctx.effectful_fns.contains(name) {
+                if !args.is_empty() {
+                    out.push_str(", ");
+                }
+                out.push_str("eff");
+            }
             out.push(')');
         }
         Expr::Perform {
@@ -240,6 +773,18 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
             out.push(')');
         }
         Expr::RecordLit { type_name, fields } => {
+            if (type_name == "Ok" || type_name == "Outcome::Ok") && fields.len() == 1 {
+                out.push_str("Ok(");
+                emit_p1_cond_expr(&fields[0].1, ctx, out);
+                out.push(')');
+                return;
+            }
+            if (type_name == "Fail" || type_name == "Outcome::Fail") && fields.len() == 1 {
+                out.push_str("Err(");
+                emit_p1_outcome_fail_arg(&fields[0].1, ctx, out);
+                out.push(')');
+                return;
+            }
             let _ = write!(out, "{type_name} {{ ");
             for (idx, (fname, fexpr)) in fields.iter().enumerate() {
                 if idx > 0 {
@@ -251,18 +796,34 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
             out.push_str(" }");
         }
         Expr::FieldAccess { target, field } => {
-            emit_p1_ir_expr(target, ctx, out);
+            emit_p1_ir_primary(target, ctx, out);
             let _ = write!(out, ".{field}");
         }
         Expr::EnumVariant { enum_name, variant } => {
-            let _ = write!(out, "{enum_name}::{variant}");
+            if enum_name == "_" {
+                emit_p1_leading_dot_variant(variant, &[], ctx, out);
+            } else {
+                let _ = write!(out, "{enum_name}::{variant}");
+            }
         }
         Expr::Match { scrutinee, arms } => {
             out.push_str("match ");
             emit_p1_ir_expr(scrutinee, ctx, out);
             out.push_str(" { ");
             for arm in arms {
-                let _ = write!(out, "{}::{} => ", arm.enum_name, arm.variant);
+                if arm.variant == "_" {
+                    out.push_str("_ => ");
+                } else {
+                    let has_payload = ctx
+                        .enum_variant_payloads
+                        .get(&(arm.enum_name.clone(), arm.variant.clone()))
+                        .is_some_and(|v| !v.is_empty());
+                    if has_payload {
+                        let _ = write!(out, "{}::{}(..) => ", arm.enum_name, arm.variant);
+                    } else {
+                        let _ = write!(out, "{}::{} => ", arm.enum_name, arm.variant);
+                    }
+                }
                 emit_p1_ir_expr(&arm.body, ctx, out);
                 out.push_str(", ");
             }
@@ -301,13 +862,16 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    ret_err_ty: ctx.ret_err_ty,
+                    enum_variant_payloads: ctx.enum_variant_payloads,
+                    effectful_fns: ctx.effectful_fns,
                 };
                 let _ = write!(out, "{pad}let {name}");
                 if let Some(t) = ty {
                     let _ = write!(out, ": {}", format_p1_ir_type(t));
                 }
                 out.push_str(" = ");
-                emit_p1_ir_expr(value, &mut inner_ctx, out);
+                emit_p1_cond_expr(value, &mut inner_ctx, out);
                 if inner_ctx.erased_in_stmt {
                     out.push_str("; // proof-erased by Wall 2\n");
                 } else {
@@ -342,13 +906,16 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    ret_err_ty: ctx.ret_err_ty,
+                    enum_variant_payloads: ctx.enum_variant_payloads,
+                    effectful_fns: ctx.effectful_fns,
                 };
                 let _ = write!(out, "{pad}let mut {name}");
                 if let Some(t) = ty {
                     let _ = write!(out, ": {}", format_p1_ir_type(t));
                 }
                 out.push_str(" = ");
-                emit_p1_ir_expr(value, &mut inner_ctx, out);
+                emit_p1_cond_expr(value, &mut inner_ctx, out);
                 if inner_ctx.erased_in_stmt {
                     out.push_str("; // proof-erased by Wall 2\n");
                 } else {
@@ -381,6 +948,9 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    ret_err_ty: ctx.ret_err_ty,
+                    enum_variant_payloads: ctx.enum_variant_payloads,
+                    effectful_fns: ctx.effectful_fns,
                 };
                 if ctx.state_fields.contains(name) {
                     let _ = write!(out, "{pad}self.{name} = ");
@@ -428,12 +998,15 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    ret_err_ty: ctx.ret_err_ty,
+                    enum_variant_payloads: ctx.enum_variant_payloads,
+                    effectful_fns: ctx.effectful_fns,
                 };
-                let _ = write!(out, "{pad}for {var} in (");
-                emit_p1_ir_expr(start, &mut inner_ctx, out);
-                out.push_str(")..(");
-                emit_p1_ir_expr(end, &mut inner_ctx, out);
-                out.push_str(") {\n");
+                let _ = write!(out, "{pad}for {var} in ");
+                emit_p1_ir_primary(start, &mut inner_ctx, out);
+                out.push_str("..");
+                emit_p1_ir_primary(end, &mut inner_ctx, out);
+                out.push_str(" {\n");
                 emit_p1_ir_block(body, indent + 1, &mut inner_ctx, out);
                 let _ = writeln!(out, "{pad}}}");
             }
@@ -450,6 +1023,9 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    ret_err_ty: ctx.ret_err_ty,
+                    enum_variant_payloads: ctx.enum_variant_payloads,
+                    effectful_fns: ctx.effectful_fns,
                 };
                 let _ = write!(out, "{pad}return ");
                 emit_p1_ir_expr(value, &mut inner_ctx, out);
@@ -472,6 +1048,9 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    ret_err_ty: ctx.ret_err_ty,
+                    enum_variant_payloads: ctx.enum_variant_payloads,
+                    effectful_fns: ctx.effectful_fns,
                 };
                 let _ = write!(out, "{pad}");
                 emit_p1_ir_expr(expr, &mut inner_ctx, out);
@@ -497,6 +1076,9 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
             erased_budget: ctx.erased_budget.as_deref_mut(),
             erased_in_stmt: false,
             used_cold_overflow: ctx.used_cold_overflow,
+            ret_err_ty: ctx.ret_err_ty,
+            enum_variant_payloads: ctx.enum_variant_payloads,
+            effectful_fns: ctx.effectful_fns,
         };
         emit_p1_ir_expr(tail, &mut inner_ctx, &mut tail_buf);
         if inner_ctx.erased_in_stmt {
@@ -578,8 +1160,7 @@ fn emit_p1_program_to_rust0_internal(
         errors.push(err);
     }
     if !source.trim().is_empty()
-        && let Err(mut surface_errs) =
-            crate::unified_cst::validate_p1_zero_overload_surface(source)
+        && let Err(mut surface_errs) = crate::unified_cst::validate_p1_zero_overload_surface(source)
     {
         errors.append(&mut surface_errs);
     }
@@ -600,6 +1181,14 @@ fn emit_p1_program_to_rust0_internal(
         return Err(vec![format!("E-CGN-P1-INVALID-IR: {err}")]);
     }
 
+    // Fail closed on constructs the frozen Rust-0 / Wall 2 subset cannot represent,
+    // instead of emitting unresolved `__list`/`__index` calls that Wall 2 would later
+    // reject with an opaque AST violation.
+    let unsupported = collect_p1_unsupported_constructs(program);
+    if !unsupported.is_empty() {
+        return Err(unsupported);
+    }
+
     let ir_index = ProgramIrIndex::build(program);
     let mut record_layout_map: BTreeMap<&str, &StructLayoutPlan> = BTreeMap::new();
     let mut design_layout_map: BTreeMap<&str, &StructLayoutPlan> = BTreeMap::new();
@@ -618,6 +1207,14 @@ fn emit_p1_program_to_rust0_internal(
         owner_budgets = build_owner_erasure_budgets(lp);
     }
 
+    let enum_variant_payloads = collect_cst_enum_variant_payloads(source);
+    let mut effectful_fns = BTreeSet::new();
+    for f in &program.functions {
+        if !f.effects.is_empty() {
+            effectful_fns.insert(f.name.clone());
+        }
+    }
+    let empty_effectful_fns = BTreeSet::new();
     let mut out = String::with_capacity(source.len().saturating_mul(2).max(256));
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
     let _ = writeln!(out);
@@ -666,16 +1263,39 @@ fn emit_p1_program_to_rust0_internal(
 
     for en in &program.enums {
         let _ = writeln!(out);
-        if !en.variants.is_empty() && en.variants.len() <= 256 {
+        let mut all_copy = true;
+        for v in &en.variants {
+            if let Some(tys) = enum_variant_payloads.get(&(en.name.clone(), v.clone())) {
+                for ty in tys {
+                    if !is_copy_rust_type(ty, &ir_index.copy_types) {
+                        all_copy = false;
+                    }
+                }
+            }
+        }
+        if all_copy && !en.variants.is_empty() && en.variants.len() <= 256 {
             let _ = writeln!(out, "#[repr(u8)]");
         }
-        let _ = writeln!(
-            out,
-            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
-        );
+        if all_copy {
+            let _ = writeln!(
+                out,
+                "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]"
+            );
+        }
         let _ = writeln!(out, "pub enum {} {{", en.name);
         for v in &en.variants {
-            let _ = writeln!(out, "    {v},");
+            if let Some(tys) = enum_variant_payloads.get(&(en.name.clone(), v.clone()))
+                && !tys.is_empty()
+            {
+                let _ = writeln!(out, "    {v}({}),", tys.join(", "));
+            } else {
+                let _ = writeln!(out, "    {v},");
+            }
         }
         let _ = writeln!(out, "}}");
         emitted_types += 1;
@@ -683,6 +1303,18 @@ fn emit_p1_program_to_rust0_internal(
 
     for rec in &program.records {
         let _ = writeln!(out);
+        if rec.is_unit && rec.fields.is_empty() {
+            // A field-less `unit` is a nominal physical quantity (`unit USD`): dimensional
+            // compatibility is enforced statically (`E-TYP-UNIT-MISMATCH`) and it carries no
+            // runtime representation, so erasing it to an alias preserves semantics at zero
+            // cost while keeping every `checked_*` arithmetic path on `i128`.
+            //
+            // A `unit` *with* fields is a state machine (`unit Vault { balance: Int = 0 }`)
+            // and must keep its struct layout and invariant-bearing methods.
+            let _ = writeln!(out, "pub type {} = i128;", rec.name);
+            emitted_types += 1;
+            continue;
+        }
         let rec_plan = record_layout_map.get(rec.name.as_str()).copied();
         let has_boxed_field = rec.fields.iter().any(|f| {
             erasure_plan
@@ -853,6 +1485,9 @@ fn emit_p1_program_to_rust0_internal(
                         erased_budget: None,
                         erased_in_stmt: false,
                         used_cold_overflow: &mut used_cold_overflow,
+                        ret_err_ty: None,
+                        enum_variant_payloads: &enum_variant_payloads,
+                        effectful_fns: &empty_effectful_fns,
                     };
                     emit_p1_ir_expr(expr, &mut inv_ctx, &mut buf);
                     inv_clauses.push(format!("({buf})"));
@@ -921,6 +1556,9 @@ fn emit_p1_program_to_rust0_internal(
                     erased_budget: None,
                     erased_in_stmt: false,
                     used_cold_overflow: &mut used_cold_overflow,
+                    ret_err_ty: None,
+                    enum_variant_payloads: &enum_variant_payloads,
+                    effectful_fns: &empty_effectful_fns,
                 };
                 emit_p1_ir_expr(guard, &mut guard_ctx, &mut gbuf);
                 let _ = writeln!(out, "        if !({gbuf}) {{");
@@ -942,6 +1580,9 @@ fn emit_p1_program_to_rust0_internal(
                     erased_budget: owner_budgets.get_mut(&owner_key),
                     erased_in_stmt: false,
                     used_cold_overflow: &mut used_cold_overflow,
+                    ret_err_ty: None,
+                    enum_variant_payloads: &enum_variant_payloads,
+                    effectful_fns: &empty_effectful_fns,
                 };
                 emit_p1_ir_expr(expr, &mut upd_ctx, &mut ebuf);
                 if upd_ctx.erased_in_stmt {
@@ -979,7 +1620,9 @@ fn emit_p1_program_to_rust0_internal(
         let _ = writeln!(out);
         let effects_vec: Vec<String> = func.effects.iter().cloned().collect();
         let has_eff = !effects_vec.is_empty();
-        let uses_eff = has_eff && p1_ir_block_uses_perform(&func.body);
+        let uses_eff = has_eff
+            && (p1_ir_block_uses_perform(&func.body)
+                || p1_ir_block_uses_effect_or_callee(&func.body, &effectful_fns));
         let is_pure = !has_eff;
         let raw_ret_ty_str = format_p1_ir_type(&func.ret_ty);
         let ret_ty_str = if is_pure
@@ -1055,6 +1698,7 @@ fn emit_p1_program_to_rust0_internal(
             params.join(", "),
             ret_ty_str
         );
+        let fn_err_ty = extract_p1_err_ty(&func.ret_ty);
         let mut fn_ctx = IrEmitCtx {
             state_fields: &empty_fields,
             has_eff: uses_eff,
@@ -1063,8 +1707,26 @@ fn emit_p1_program_to_rust0_internal(
             erased_budget: owner_budgets.get_mut(&func.name),
             erased_in_stmt: false,
             used_cold_overflow: &mut used_cold_overflow,
+            ret_err_ty: fn_err_ty.as_deref(),
+            enum_variant_payloads: &enum_variant_payloads,
+            effectful_fns: &effectful_fns,
         };
-        emit_p1_ir_block(&func.body, 1, &mut fn_ctx, &mut out);
+        // A pure fn whose whole body is a single string literal is declared `-> &'static str`
+        // (zero-allocation path above), so the tail must stay a borrowed literal rather than
+        // the owned `String::from(..)` that `Text` positions require.
+        let static_str_tail = if ret_ty_str == "&'static str" && func.body.stmts.is_empty() {
+            match func.body.tail.as_deref() {
+                Some(Expr::StrLit(s)) => Some(s.as_str()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(s) = static_str_tail {
+            let _ = writeln!(out, "    {s:?}");
+        } else {
+            emit_p1_ir_block(&func.body, 1, &mut fn_ctx, &mut out);
+        }
         let _ = writeln!(out, "}}");
         emitted_fns += 1;
     }

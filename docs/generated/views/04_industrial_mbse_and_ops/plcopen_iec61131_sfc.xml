@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://www.plcopen.org/xml/tc6_0201">
   <fileHeader companyName="Pure Unified Gift" productName="giftc-plcopen" productVersion="1.0" creationDateTime="2026-01-01T00:00:00Z"/>
-  <contentHeader name="v1_0_spine_suite" modificationDateTime="2026-01-01T00:00:00Z">
+  <contentHeader name="gift_project" modificationDateTime="2026-01-01T00:00:00Z">
     <coordinateInfo>
       <fbd><scaling x="1" y="1"/></fbd>
       <ld><scaling x="1" y="1"/></ld>
@@ -11,19 +11,20 @@
   <types>
     <dataTypes/>
     <pous>
-      <pou name="FB_EscrowVault" pouType="functionBlock">
+      <pou name="FB_gift_projectMainController" pouType="functionBlock">
         <interface>
           <inputVars>
             <variable name="bEnable"><type><BOOL/></type></variable>
-            <variable name="bEv_Transfer"><type><BOOL/></type></variable>
-            <variable name="bEv_Release"><type><BOOL/></type></variable>
+            <variable name="bEv_StartCmd"><type><BOOL/></type></variable>
+            <variable name="bEv_FaultTrip"><type><BOOL/></type></variable>
           </inputVars>
           <outputVars>
             <variable name="bHealthy"><type><BOOL/></type></variable>
           </outputVars>
           <localVars>
-            <variable name="buyer_bal"><type><DINT/></type></variable>
-            <variable name="escrow_bal"><type><DINT/></type></variable>
+            <variable name="Idle"><type><BOOL/></type></variable>
+            <variable name="Running"><type><BOOL/></type></variable>
+            <variable name="SafeStop"><type><BOOL/></type></variable>
           </localVars>
         </interface>
         <body>
@@ -32,44 +33,49 @@
               <position x="100" y="40"/>
               <connectionPointOut formalParameter="sfc"/>
             </step>
-            <step localId="2" name="buyer_bal" initialStep="false">
+            <step localId="2" name="Idle" initialStep="false">
               <position x="100" y="200"/>
               <connectionPointIn/>
               <connectionPointOut formalParameter="sfc"/>
             </step>
-            <step localId="3" name="escrow_bal" initialStep="false">
+            <step localId="3" name="Running" initialStep="false">
               <position x="100" y="280"/>
               <connectionPointIn/>
               <connectionPointOut formalParameter="sfc"/>
             </step>
-            <transition localId="4">
-              <position x="100" y="240"/>
-              <connectionPointIn><connection refLocalId="1"/></connectionPointIn>
-              <condition>
-                <inline name="T_Transfer_0">
-                  <ST><xhtml xmlns="http://www.w3.org/1999/xhtml">buyer_bal &gt;= amt</xhtml></ST>
-                </inline>
-              </condition>
-            </transition>
+            <step localId="4" name="SafeStop" initialStep="false">
+              <position x="100" y="360"/>
+              <connectionPointIn/>
+              <connectionPointOut formalParameter="sfc"/>
+            </step>
             <transition localId="5">
               <position x="100" y="280"/>
               <connectionPointIn><connection refLocalId="2"/></connectionPointIn>
               <condition>
-                <inline name="T_Release_1">
-                  <ST><xhtml xmlns="http://www.w3.org/1999/xhtml">escrow_bal &gt;= amt</xhtml></ST>
+                <inline name="T_StartCmd_0">
+                  <ST><xhtml xmlns="http://www.w3.org/1999/xhtml">interlock_ok AND NOT fault_active</xhtml></ST>
                 </inline>
               </condition>
             </transition>
-            <actionBlock localId="6">
+            <transition localId="6">
+              <position x="100" y="320"/>
+              <connectionPointIn><connection refLocalId="3"/></connectionPointIn>
+              <condition>
+                <inline name="T_FaultTrip_1">
+                  <ST><xhtml xmlns="http://www.w3.org/1999/xhtml">fault_active OR temp_c &gt;= 85</xhtml></ST>
+                </inline>
+              </condition>
+            </transition>
+            <actionBlock localId="7">
               <position x="260" y="120"/>
-              <action localId="7" qualifier="N">
+              <action localId="8" qualifier="N">
                 <inline>
-                  <ST><xhtml xmlns="http://www.w3.org/1999/xhtml">bHealthy := (conserves buyer_bal + escrow_bal);</xhtml></ST>
+                  <ST><xhtml xmlns="http://www.w3.org/1999/xhtml">bHealthy := (interlock_ok OR NOT running);</xhtml></ST>
                 </inline>
               </action>
             </actionBlock>
-            <jumpStep localId="8" targetName="INIT">
-              <connectionPointIn><connection refLocalId="3"/></connectionPointIn>
+            <jumpStep localId="9" targetName="INIT">
+              <connectionPointIn><connection refLocalId="4"/></connectionPointIn>
             </jumpStep>
           </sfc>
         </body>
@@ -81,7 +87,7 @@
       <configuration name="GiftPLCConfig">
         <resource name="PrimaryCPU">
           <task name="CyclicTask_10ms" priority="1" interval="T#10ms">
-            <pouInstance name="INST_EscrowVault" typeName="FB_EscrowVault"/>
+            <pouInstance name="INST_gift_projectMainController" typeName="FB_gift_projectMainController"/>
           </task>
         </resource>
       </configuration>

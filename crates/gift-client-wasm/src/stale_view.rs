@@ -34,7 +34,24 @@ impl IdempotencyToken {
         client_nonce: u64,
     ) -> Self {
         const DOMAIN: [u8; 16] = *b"gift.m6.idemp.v1";
-        let [d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15] = DOMAIN;
+        let [
+            d0,
+            d1,
+            d2,
+            d3,
+            d4,
+            d5,
+            d6,
+            d7,
+            d8,
+            d9,
+            d10,
+            d11,
+            d12,
+            d13,
+            d14,
+            d15,
+        ] = DOMAIN;
         let [a0, a1, a2, a3, a4, a5, a6, a7] = schema_fp.to_be_bytes();
         let [b0, b1, b2, b3, b4, b5, b6, b7] = entity_id.to_be_bytes();
         let [c0, c1, c2, c3, c4, c5, c6, c7] = base_version.to_be_bytes();
@@ -45,8 +62,25 @@ impl IdempotencyToken {
             a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, e0, e1,
             e2, e3, e4, e5, e6, e7, f0, f1, f2, f3, f4, f5, f6, f7,
         ];
-        let [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, ..] =
-            sha256_nostd(&buf);
+        let [
+            h0,
+            h1,
+            h2,
+            h3,
+            h4,
+            h5,
+            h6,
+            h7,
+            h8,
+            h9,
+            h10,
+            h11,
+            h12,
+            h13,
+            h14,
+            h15,
+            ..,
+        ] = sha256_nostd(&buf);
         Self([
             h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
         ])
@@ -54,7 +88,24 @@ impl IdempotencyToken {
 
     /// Zero-allocation encoding into 32 lowercase hexadecimal ASCII bytes (suitable for an `Idempotency-Key` HTTP header).
     pub const fn to_hex_bytes(&self) -> [u8; 32] {
-        let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] = self.0;
+        let [
+            b0,
+            b1,
+            b2,
+            b3,
+            b4,
+            b5,
+            b6,
+            b7,
+            b8,
+            b9,
+            b10,
+            b11,
+            b12,
+            b13,
+            b14,
+            b15,
+        ] = self.0;
         [
             nibble_to_hex(b0 >> 4),
             nibble_to_hex(b0 & 0x0f),
@@ -431,7 +482,9 @@ impl<E> StaleView<E> {
                 observed_value: self.meta.view_version,
             }),
             Err(other) => Err(CausalUiDiagnostic {
-                code: other.diagnostic_code().unwrap_or("E-M6-CAUSAL-OUT-OF-ORDER"),
+                code: other
+                    .diagnostic_code()
+                    .unwrap_or("E-M6-CAUSAL-OUT-OF-ORDER"),
                 error: other,
                 expected_watermark: self.meta.view_version,
                 observed_value: command_fp,
@@ -706,10 +759,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(drift.code, "E-M6-SCHEMA-DRIFT");
         assert_eq!(drift.error, TransitionError::SchemaDrift);
-        assert_eq!(
-            drift.error.diagnostic_code(),
-            Some("E-M6-SCHEMA-DRIFT")
-        );
+        assert_eq!(drift.error.diagnostic_code(), Some("E-M6-SCHEMA-DRIFT"));
 
         // Valid advance to clock 12, tx 5.
         guard

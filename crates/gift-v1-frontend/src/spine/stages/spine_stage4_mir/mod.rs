@@ -22,7 +22,6 @@
 //!   `E-PAT-NON-EXHAUSTIVE` and exact missing witnesses, and flagging redundant arms
 //!   with `W-PAT-REDUNDANT`.
 
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::cfg_dataflow_ownership::{
@@ -41,7 +40,7 @@ mod const_fold;
 mod match_compile;
 mod mir_lowering;
 
-use self::cfg_lowering::{build_record_field_types, lower_fn_to_cfg};
+use self::cfg_lowering::{build_record_field_types, collect_fn_borrowed_params, lower_fn_to_cfg};
 use self::const_fold::check_nested_const_folding_fn;
 use self::match_compile::collect_and_compile_matches_block;
 use self::mir_lowering::lower_fn_to_mir;
@@ -95,6 +94,7 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
     let enum_discriminants = build_enum_discriminants(program);
     let record_fields = build_record_field_types(program);
     let enum_names: BTreeSet<String> = program.enums.iter().map(|e| e.name.clone()).collect();
+    let borrowed_fn_params = collect_fn_borrowed_params(program, &record_fields, &enum_names);
 
     let mut functions: BTreeMap<String, MirCompiledFn> = BTreeMap::new();
     let mut diagnostics: Vec<MirDiagnostic> = Vec::new();
@@ -132,7 +132,7 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
         check_nested_const_folding_fn(func, &mut diagnostics);
 
         // 2. Lower AST -> CFG ownership graph and run fixed-point dataflow analysis.
-        let cfg_nodes = lower_fn_to_cfg(func, &record_fields, &enum_names);
+        let cfg_nodes = lower_fn_to_cfg(func, &record_fields, &enum_names, &borrowed_fn_params);
         let ownership = analyze_cfg_ownership(&cfg_nodes, 0);
         if !ownership.passed {
             for own_diag in &ownership.diagnostics {
@@ -979,7 +979,6 @@ fn deterministic_str_tag(s: &str) -> i128 {
     }
     i128::from(hash)
 }
-
 
 // ============================================================================
 // Part 4: P-1 Stage 4 MIR/M0-ANF Lowering (Submodule)

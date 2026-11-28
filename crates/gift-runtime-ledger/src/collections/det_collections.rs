@@ -236,7 +236,10 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         }
         let hash = key.det_hash();
         if let Some((_, idx)) = self.probe_existing(&key, hash) {
-            let val_slot = self.values.get_mut(idx).ok_or(CapacityError { capacity: N })?;
+            let val_slot = self
+                .values
+                .get_mut(idx)
+                .ok_or(CapacityError { capacity: N })?;
             return Ok(val_slot.replace(value));
         }
         if self.len >= N {
@@ -814,12 +817,9 @@ impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
     }
 
     pub fn try_emit(&mut self, event: E) -> Result<(), CapacityError> {
-        let slot = self
-            .outbox
-            .get_mut(self.outbox_len)
-            .ok_or(CapacityError {
-                capacity: MAX_OUTBOX,
-            })?;
+        let slot = self.outbox.get_mut(self.outbox_len).ok_or(CapacityError {
+            capacity: MAX_OUTBOX,
+        })?;
         *slot = Some(event);
         self.outbox_len += 1;
         Ok(())

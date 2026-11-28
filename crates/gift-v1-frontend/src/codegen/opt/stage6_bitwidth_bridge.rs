@@ -160,7 +160,10 @@ pub fn parse_omega_entity_intervals(omega_entity_src: &str) -> Result<ParsedOmeg
         if stripped.is_empty() {
             continue;
         }
-        if matches!(stripped, "@port" | "@wire" | "@ffi" | "#[port]" | "#[wire]" | "#[ffi]") {
+        if matches!(
+            stripped,
+            "@port" | "@wire" | "@ffi" | "#[port]" | "#[wire]" | "#[ffi]"
+        ) {
             boundary = TypeBoundary::WireOrFfiOrPort;
             continue;
         }
@@ -884,12 +887,7 @@ fn render_stage6_nostd_module(
         let _ = writeln!(
             out,
             "    pub {}: {}, // proven [{}..={}] (size={}B, align={}B)",
-            f.name,
-            field_ty_name,
-            f.interval.lo,
-            f.interval.hi,
-            f.byte_size,
-            f.align
+            f.name, field_ty_name, f.interval.lo, f.interval.hi, f.byte_size, f.align
         );
     }
     let _ = writeln!(out, "}}");
@@ -1000,9 +998,7 @@ fn render_stage6_nostd_module(
         let is_niche = niche_by_name
             .get(f.name.as_str())
             .is_some_and(|c| c.is_niche_optimized);
-        if is_niche
-            && let Some(choice) = niche_by_name.get(f.name.as_str())
-        {
+        if is_niche && let Some(choice) = niche_by_name.get(f.name.as_str()) {
             if f.rust_ty == OptimalRustInt::I128 {
                 let _ = writeln!(
                     out,
@@ -1866,15 +1862,23 @@ RGBA:
   always 0 <= b && b < 256
   always 0 <= a && a < 256
 "#;
-        let gen = emit_stage6_bitwidth_rust(omega).expect("default emission must succeed");
-        assert!(!gen.rust_no_std_lib_rs.contains("pub const fn "));
-        assert!(gen.rust_no_std_lib_rs.contains("pub fn default_init() -> Self"));
-        assert!(gen.rust_no_std_lib_rs.contains("pub fn new_checked("));
-        assert!(gen.rust_no_std_lib_rs.contains("pub fn check_invariants(&self) -> bool"));
-        assert!(gen.rust_no_std_lib_rs.contains("u8::try_from(r)"));
-        assert!(gen.rust_no_std_lib_rs.contains("i128::from(self.r)"));
-        assert!(!gen.rust_no_std_lib_rs.contains(" as i128"));
-        assert!(!gen.rust_no_std_lib_rs.contains(" as u8"));
+        let generated = emit_stage6_bitwidth_rust(omega).expect("default emission must succeed");
+        assert!(!generated.rust_no_std_lib_rs.contains("pub const fn "));
+        assert!(
+            generated
+                .rust_no_std_lib_rs
+                .contains("pub fn default_init() -> Self")
+        );
+        assert!(generated.rust_no_std_lib_rs.contains("pub fn new_checked("));
+        assert!(
+            generated
+                .rust_no_std_lib_rs
+                .contains("pub fn check_invariants(&self) -> bool")
+        );
+        assert!(generated.rust_no_std_lib_rs.contains("u8::try_from(r)"));
+        assert!(generated.rust_no_std_lib_rs.contains("i128::from(self.r)"));
+        assert!(!generated.rust_no_std_lib_rs.contains(" as i128"));
+        assert!(!generated.rust_no_std_lib_rs.contains(" as u8"));
 
         let opt_in = emit_stage6_bitwidth_rust_with_const_opt_in(omega, true)
             .expect("explicit const opt-in emission must succeed");

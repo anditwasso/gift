@@ -1781,8 +1781,8 @@ pub fn audit_emitted_rust0_pedantic(rust_source: &str, zone_a_strict: bool) -> P
         for ty in ["HashMap", "HashSet"] {
             if contains_ident_token(line, ty) {
                 let compact = strip_inline_ws(line);
-                let unseeded_on_line = compact.contains("::new(")
-                    || compact.contains("::with_capacity(");
+                let unseeded_on_line =
+                    compact.contains("::new(") || compact.contains("::with_capacity(");
                 if unseeded_on_line || !file_uses_with_hasher {
                     push_violation(
                         ClippyLintRule::ZeroNonDetHash,
@@ -1923,7 +1923,8 @@ pub fn audit_emitted_rust0_pedantic(rust_source: &str, zone_a_strict: bool) -> P
             push_violation(
                 ClippyLintRule::NoBlanketInline,
                 idx + 1,
-                "forbidden blanket `#[inline]` or `#[inline(always)]` attribute detected".to_owned(),
+                "forbidden blanket `#[inline]` or `#[inline(always)]` attribute detected"
+                    .to_owned(),
                 "remove blanket inline attributes and rely on rustc/LTO while preserving `#[must_use]`",
             );
         }
@@ -2220,7 +2221,11 @@ pub fn bad_seed() -> u64 {
 }
 "#;
         let bad_report = audit_emitted_rust0_pedantic(bad_hasher, true);
-        assert!(bad_report.failed_rules().contains(&ClippyLintRule::ZeroNonDetHash));
+        assert!(
+            bad_report
+                .failed_rules()
+                .contains(&ClippyLintRule::ZeroNonDetHash)
+        );
         assert!(bad_report.error_codes().contains("E-RUST0-PEDANTIC-007"));
     }
 

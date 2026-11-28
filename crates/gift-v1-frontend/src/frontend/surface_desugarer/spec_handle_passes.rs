@@ -1179,4 +1179,3 @@ pub(super) fn desugar_top_level_handles_and_specs(
 
     Ok((out, true))
 }
-

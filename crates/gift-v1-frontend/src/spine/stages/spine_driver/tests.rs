@@ -26,8 +26,7 @@ fn spine_check_build_and_run_clean_program_end_to_end() {
     assert_eq!(report.module_count, 1);
     assert_eq!(report.stages_passed.len(), 4);
 
-    let built =
-        spine_build_source("demo_calc", "calc.gift", src).expect("spine build must pass");
+    let built = spine_build_source("demo_calc", "calc.gift", src).expect("spine build must pass");
     assert!(
         built
             .rust_artifact
@@ -460,7 +459,10 @@ fn compute(p: PaddedOrder) -> Int {
     #[test]
     fn pipeline_config_resolves_workspace_limits_and_enforces_class1_law() {
         let default_cfg = SpinePipelineConfig::default();
-        assert_eq!(default_cfg.target_stack_policy.target_profile, "embedded_ptr4");
+        assert_eq!(
+            default_cfg.target_stack_policy.target_profile,
+            "embedded_ptr4"
+        );
         assert_eq!(default_cfg.target_stack_policy.ptr_bytes, 4);
         assert_eq!(default_cfg.max_step_stack_bytes, 16_384);
         assert_eq!(default_cfg.effective_max_step_stack_bytes(), 16_384);

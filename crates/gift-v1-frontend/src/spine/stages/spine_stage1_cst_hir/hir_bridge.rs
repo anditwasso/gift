@@ -30,9 +30,7 @@ pub fn lower_p1_source_to_program(source: &str) -> Result<crate::Program, Vec<St
     let normalized = pre_normalize_source(source);
     let mut diagnostics: Vec<String> = Vec::new();
 
-    if let Err(surface_errs) =
-        crate::unified_cst::validate_p1_zero_overload_surface(&normalized)
-    {
+    if let Err(surface_errs) = crate::unified_cst::validate_p1_zero_overload_surface(&normalized) {
         diagnostics.extend(surface_errs);
     }
 
@@ -90,9 +88,7 @@ pub fn lower_p1_source_to_stage1_hir(
     let normalized = pre_normalize_source(source);
     let mut diagnostics: Vec<String> = Vec::new();
 
-    if let Err(surface_errs) =
-        crate::unified_cst::validate_p1_zero_overload_surface(&normalized)
-    {
+    if let Err(surface_errs) = crate::unified_cst::validate_p1_zero_overload_surface(&normalized) {
         diagnostics.extend(surface_errs);
     }
 
@@ -162,8 +158,7 @@ pub fn lower_p1_source_to_stage1_hir(
     let mut unit_count: usize = 0;
     let mut port_count: usize = 0;
     let mut decide_count: usize = 0;
-    let lowered_program = match crate::unified_direct_lower::lower_p1_source_direct(&normalized)
-    {
+    let lowered_program = match crate::unified_direct_lower::lower_p1_source_direct(&normalized) {
         Ok(program) => {
             for item in &cst.items {
                 match item {
@@ -196,4 +191,3 @@ pub fn lower_p1_source_to_stage1_hir(
         lowered_program,
     })
 }
-

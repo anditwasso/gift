@@ -73,7 +73,7 @@ fn gate57_generics_diamond_ws_1000adv_sarif_and_live_1m_zero_alloc_perf() {
     let perf = run_live_1m_zero_alloc_step_benchmark(1_000_000)
         .expect("1M-step live zero-alloc benchmark must succeed");
     assert_eq!(perf.iterations_executed, 1_000_000);
-    assert_eq!(perf.state_align_bytes, 64);
+    assert_eq!(perf.state_align_bytes, core::mem::align_of::<i128>());
     assert_eq!(perf.hot_path_heap_allocations, 0);
     assert!(perf.conservation_held_bit_exact);
     assert!(perf.rustc_zero_warnings);

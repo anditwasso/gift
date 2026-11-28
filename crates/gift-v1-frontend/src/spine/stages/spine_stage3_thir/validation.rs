@@ -198,22 +198,19 @@ pub(super) fn is_forbidden_runtime_type_inspect(name: &str) -> bool {
     )
 }
 
-#[cfg(any(test, feature = "fuzz-harness"))]
 pub(super) fn merge_final_paradigm_diagnostics(program: &Program, diags: &mut Vec<ThirDiagnostic>) {
     let mut seen: BTreeSet<(String, usize, usize)> = diags
         .iter()
         .map(|d| (d.code.clone(), d.span.line, d.span.col))
         .collect();
-    for pdiag in crate::unified_paradigm_checker::check_hir_with_final_paradigm("<hir>", program)
-    {
+    for pdiag in crate::unified_paradigm_checker::check_hir_with_final_paradigm("<hir>", program) {
         let code = pdiag.code.full_code();
         let line = (pdiag.span.line as usize).max(1);
         let col = (pdiag.span.col as usize).max(1);
         if seen.insert((code.clone(), line, col)) {
-            let fix_hint = pdiag
-                .fix_hint
-                .map(|h| h.summary)
-                .unwrap_or_else(|| "Fix the paradigm or type violation at the reported span.".to_string());
+            let fix_hint = pdiag.fix_hint.map(|h| h.summary).unwrap_or_else(|| {
+                "Fix the paradigm or type violation at the reported span.".to_string()
+            });
             diags.push(ThirDiagnostic::new(
                 code,
                 Span::new(0, 0, line, col),

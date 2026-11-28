@@ -367,4 +367,3 @@ pub(super) fn build_ifc_tini_stride_diagram(
         extra_format_body: matrix,
     }
 }
-

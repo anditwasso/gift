@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1296.0 1124.0" width="1296" height="1124" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 19352.0 674.0" width="19352" height="674" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
@@ -8,198 +8,765 @@
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48"/>
     </marker>
   </defs>
-  <rect x="0" y="0" width="1296.0" height="1124.0" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
-  <text x="648.0" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">SysML v2 Textual Model &amp; Block/State Graph</text>
+  <rect x="0" y="0" width="19352.0" height="674.0" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="9676.0" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">SysML v2 Textual Model &amp; Block/State Graph</text>
   <g id="legend">
-    <rect x="214.6" y="58.0" width="138.8" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
-    <circle cx="226.6" cy="70.0" r="4.5" fill="#475569"/>
-    <text x="236.6" y="74.0" font-size="11" font-weight="600" fill="#0f172a">sysml_constraint</text>
-    <rect x="365.4" y="58.0" width="111.6" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
-    <circle cx="377.4" cy="70.0" r="4.5" fill="#4f46e5"/>
-    <text x="387.4" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">sysml_module</text>
-    <rect x="489.0" y="58.0" width="118.4" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
-    <circle cx="501.0" cy="70.0" r="4.5" fill="#4f46e5"/>
-    <text x="511.0" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">sysml_package</text>
-    <rect x="619.4" y="58.0" width="98.0" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
-    <circle cx="631.4" cy="70.0" r="4.5" fill="#7c3aed"/>
-    <text x="641.4" y="74.0" font-size="11" font-weight="600" fill="#4c1d95">sysml_part</text>
-    <rect x="729.4" y="58.0" width="91.2" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
-    <circle cx="741.4" cy="70.0" r="4.5" fill="#4f46e5"/>
-    <text x="751.4" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">sysml_req</text>
-    <rect x="832.6" y="58.0" width="104.8" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
-    <circle cx="844.6" cy="70.0" r="4.5" fill="#7c3aed"/>
-    <text x="854.6" y="74.0" font-size="11" font-weight="600" fill="#4c1d95">sysml_state</text>
-    <rect x="949.4" y="58.0" width="132.0" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
-    <circle cx="961.4" cy="70.0" r="4.5" fill="#7c3aed"/>
-    <text x="971.4" y="74.0" font-size="11" font-weight="600" fill="#4c1d95">sysml_state_def</text>
+    <rect x="9373.0" y="58.0" width="138.8" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="9385.0" cy="70.0" r="4.5" fill="#475569"/>
+    <text x="9395.0" y="74.0" font-size="11" font-weight="600" fill="#0f172a">sysml_constraint</text>
+    <rect x="9523.8" y="58.0" width="111.6" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
+    <circle cx="9535.8" cy="70.0" r="4.5" fill="#4f46e5"/>
+    <text x="9545.8" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <rect x="9647.4" y="58.0" width="118.4" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
+    <circle cx="9659.4" cy="70.0" r="4.5" fill="#4f46e5"/>
+    <text x="9669.4" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">sysml_package</text>
+    <rect x="9777.8" y="58.0" width="98.0" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
+    <circle cx="9789.8" cy="70.0" r="4.5" fill="#7c3aed"/>
+    <text x="9799.8" y="74.0" font-size="11" font-weight="600" fill="#4c1d95">sysml_part</text>
+    <rect x="9887.8" y="58.0" width="91.2" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
+    <circle cx="9899.8" cy="70.0" r="4.5" fill="#4f46e5"/>
+    <text x="9909.8" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">sysml_req</text>
   </g>
   <g id="edges">
-    <path d="M 404.0 476.0 C 404.0 516.3, 282.0 519.7, 282.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
-    <rect x="312.9" y="508.0" width="60.1" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="343.0" y="521.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">satisfy</text>
-    <path d="M 404.0 476.0 C 404.0 516.3, 770.0 519.7, 770.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
-    <rect x="557.0" y="508.0" width="60.1" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="587.0" y="521.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">satisfy</text>
-    <path d="M 404.0 476.0 C 404.0 516.3, 1014.0 519.7, 1014.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
-    <rect x="679.0" y="508.0" width="60.1" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="709.0" y="521.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">satisfy</text>
-    <path d="M 404.0 476.0 C 404.0 516.3, 526.0 519.7, 526.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="416.1" y="508.0" width="97.9" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="465.0" y="521.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">exhibit_state</text>
-    <path d="M 648.0 326.0 C 648.0 366.3, 404.0 369.7, 404.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="492.8" y="358.0" width="66.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="526.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">composes</text>
-    <path d="M 648.0 326.0 C 648.0 366.3, 160.0 369.7, 160.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="361.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="404.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
-    <path d="M 648.0 326.0 C 648.0 366.3, 648.0 369.7, 648.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="605.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="648.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
-    <path d="M 648.0 326.0 C 648.0 366.3, 892.0 369.7, 892.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="727.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="770.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
-    <path d="M 648.0 326.0 C 648.0 366.3, 1136.0 369.7, 1136.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="849.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="892.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
-    <path d="M 648.0 176.0 C 648.0 216.3, 648.0 219.7, 648.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="614.8" y="208.0" width="66.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="648.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">contains</text>
-    <path d="M 648.0 176.0 C 648.0 360.3, 282.0 375.7, 282.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="444.4" y="358.0" width="41.2" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="465.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">owns</text>
-    <path d="M 648.0 176.0 C 648.0 360.3, 770.0 375.7, 770.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="688.4" y="358.0" width="41.2" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="709.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">owns</text>
-    <path d="M 648.0 176.0 C 648.0 360.3, 1014.0 375.7, 1014.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="810.4" y="358.0" width="41.2" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="831.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">owns</text>
-    <path d="M 282.0 626.0 C 282.0 666.3, 282.0 669.7, 282.0 710.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
-    <rect x="217.3" y="658.0" width="129.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="282.0" y="671.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">require_constraint</text>
-    <path d="M 770.0 626.0 C 770.0 666.3, 770.0 669.7, 770.0 710.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
-    <rect x="705.3" y="658.0" width="129.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="770.0" y="671.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">require_constraint</text>
-    <path d="M 1014.0 626.0 C 1014.0 666.3, 1014.0 669.7, 1014.0 710.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
-    <rect x="949.3" y="658.0" width="129.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="1014.0" y="671.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">require_constraint</text>
-    <path d="M 526.0 776.0 C 526.0 816.3, 648.0 819.7, 648.0 860.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="503.4" y="808.0" width="167.2" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="587.0" y="821.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Transfer [buyer_bal &gt;...</text>
-    <path d="M 648.0 926.0 C 648.0 966.3, 648.0 969.7, 648.0 1010.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="564.4" y="958.0" width="167.2" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="648.0" y="971.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Release [escrow_bal &gt;...</text>
-    <path d="M 526.0 626.0 C 526.0 666.3, 526.0 669.7, 526.0 710.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="502.2" y="658.0" width="47.5" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="526.0" y="671.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entry</text>
-    <path d="M 526.0 626.0 C 526.0 738.3, 648.0 747.7, 648.0 860.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="547.5" y="733.0" width="79.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="587.0" y="746.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">owns_state</text>
-    <path d="M 526.0 626.0 C 526.0 810.3, 648.0 825.7, 648.0 1010.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-    <rect x="547.5" y="808.0" width="79.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="587.0" y="821.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">owns_state</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 160.0 369.7, 160.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="4875.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4918.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 648.0 369.7, 648.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5119.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5162.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 892.0 369.7, 892.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5241.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5284.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 1136.0 369.7, 1136.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5363.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5406.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 1380.0 369.7, 1380.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5485.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5528.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 1624.0 369.7, 1624.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5607.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5650.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 1868.0 369.7, 1868.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5729.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5772.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 2112.0 369.7, 2112.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5851.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5894.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 2356.0 369.7, 2356.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5973.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6016.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 2600.0 369.7, 2600.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6095.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6138.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 2844.0 369.7, 2844.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6217.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6260.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 3088.0 369.7, 3088.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6339.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6382.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 3332.0 369.7, 3332.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6461.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6504.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 3576.0 369.7, 3576.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6583.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6626.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 3820.0 369.7, 3820.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6705.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6748.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 4064.0 369.7, 4064.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6827.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6870.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 4308.0 369.7, 4308.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6949.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6992.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 4552.0 369.7, 4552.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7071.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7114.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 4796.0 369.7, 4796.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7193.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7236.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 5040.0 369.7, 5040.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7315.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7358.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 5284.0 369.7, 5284.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7437.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7480.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 5528.0 369.7, 5528.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7559.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7602.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 5772.0 369.7, 5772.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7681.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7724.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 6016.0 369.7, 6016.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7803.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7846.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 6260.0 369.7, 6260.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7925.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7968.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 6504.0 369.7, 6504.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8047.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8090.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 6748.0 369.7, 6748.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8169.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8212.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 6992.0 369.7, 6992.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8291.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8334.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 7236.0 369.7, 7236.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8413.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8456.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 7480.0 369.7, 7480.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8535.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8578.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8657.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8700.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 7968.0 369.7, 7968.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8779.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8822.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 8212.0 369.7, 8212.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8901.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8944.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 8456.0 369.7, 8456.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9023.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9066.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 8700.0 369.7, 8700.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9145.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9188.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 8944.0 369.7, 8944.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9267.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9310.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 9188.0 369.7, 9188.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9389.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9432.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 9432.0 369.7, 9432.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9511.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9554.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 9676.0 369.7, 9676.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9633.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9676.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 9920.0 369.7, 9920.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9755.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9798.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 10164.0 369.7, 10164.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9877.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9920.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 10408.0 369.7, 10408.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9999.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10042.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 10652.0 369.7, 10652.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10121.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10164.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 10896.0 369.7, 10896.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10243.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10286.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 11140.0 369.7, 11140.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10365.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10408.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 11384.0 369.7, 11384.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10487.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10530.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 11628.0 369.7, 11628.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10609.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10652.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 11872.0 369.7, 11872.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10731.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10774.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 12116.0 369.7, 12116.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10853.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10896.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 12360.0 369.7, 12360.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10975.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11018.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 12604.0 369.7, 12604.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11097.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11140.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 12848.0 369.7, 12848.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11219.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11262.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 13092.0 369.7, 13092.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11341.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11384.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 13336.0 369.7, 13336.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11463.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11506.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 13580.0 369.7, 13580.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11585.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11628.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 13824.0 369.7, 13824.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11707.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11750.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 14068.0 369.7, 14068.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11829.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11872.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 14312.0 369.7, 14312.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11951.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11994.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 14556.0 369.7, 14556.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="12073.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="12116.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 14800.0 369.7, 14800.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="12195.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="12238.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 15044.0 369.7, 15044.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="12317.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="12360.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 15288.0 369.7, 15288.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="12439.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="12482.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 15532.0 369.7, 15532.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="12561.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="12604.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 15776.0 369.7, 15776.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="12683.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="12726.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 16020.0 369.7, 16020.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="12805.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="12848.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 16264.0 369.7, 16264.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="12927.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="12970.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 16508.0 369.7, 16508.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="13049.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="13092.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 16752.0 369.7, 16752.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="13171.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="13214.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 16996.0 369.7, 16996.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="13293.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="13336.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 17240.0 369.7, 17240.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="13415.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="13458.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 17484.0 369.7, 17484.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="13537.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="13580.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 17728.0 369.7, 17728.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="13659.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="13702.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 17972.0 369.7, 17972.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="13781.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="13824.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 18216.0 369.7, 18216.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="13903.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="13946.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 18460.0 369.7, 18460.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="14025.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="14068.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 18704.0 369.7, 18704.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="14147.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="14190.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 18948.0 369.7, 18948.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="14269.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="14312.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 19192.0 369.7, 19192.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="14391.4" y="358.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="14434.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">uses_module</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 404.0 369.7, 404.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5009.9" y="358.0" width="60.1" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5040.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">satisfy</text>
+    <path d="M 9676.0 176.0 C 9676.0 216.3, 9676.0 219.7, 9676.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9642.8" y="208.0" width="66.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9676.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">contains</text>
+    <path d="M 9676.0 176.0 C 9676.0 288.3, 404.0 297.7, 404.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5019.4" y="283.0" width="41.2" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5040.0" y="296.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">owns</text>
+    <path d="M 404.0 476.0 C 404.0 516.3, 9676.0 519.7, 9676.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5006.8" y="508.0" width="66.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5040.0" y="521.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">requires</text>
   </g>
   <g id="nodes">
-    <rect x="188.0" y="715.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="186.0" y="712.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
-    <rect x="282.4" y="718.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
-    <text x="326.2" y="728.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">sysml_const...</text>
-    <text x="282.0" y="747.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">&lt;&lt;constraint&gt;&gt; conser...</text>
-    <text x="282.0" y="764.0" text-anchor="middle" font-size="10.5" fill="#475569">constraint</text>
-    <rect x="676.0" y="715.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="674.0" y="712.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
-    <rect x="770.4" y="718.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
-    <text x="814.2" y="728.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">sysml_const...</text>
-    <text x="770.0" y="747.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">&lt;&lt;constraint&gt;&gt; must b...</text>
-    <text x="770.0" y="764.0" text-anchor="middle" font-size="10.5" fill="#475569">constraint</text>
-    <rect x="920.0" y="715.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="918.0" y="712.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
-    <rect x="1014.4" y="718.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
-    <text x="1058.2" y="728.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">sysml_const...</text>
-    <text x="1014.0" y="747.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">&lt;&lt;constraint&gt;&gt; must e...</text>
-    <text x="1014.0" y="764.0" text-anchor="middle" font-size="10.5" fill="#475569">constraint</text>
-    <rect x="310.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="308.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
-    <rect x="426.0" y="418.0" width="66.0" height="15" rx="7.5" fill="#ede9fe"/>
-    <text x="459.0" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">sysml_part</text>
-    <text x="404.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">&lt;&lt;part def&gt;&gt; EscrowVa...</text>
-    <text x="404.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="9582.0" y="565.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9580.0" y="562.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="9676.4" y="568.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="9720.2" y="578.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">sysml_const...</text>
+    <text x="9676.0" y="597.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">&lt;&lt;constraint def&gt;&gt; Co...</text>
+    <text x="9676.0" y="614.0" text-anchor="middle" font-size="10.5" fill="#475569">constraint_def</text>
+    <rect x="9582.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9580.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="9698.0" y="268.0" width="66.0" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="9731.0" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">sysml_part</text>
+    <text x="9676.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">&lt;&lt;part def&gt;&gt; gift_pro...</text>
+    <text x="9676.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
     <rect x="66.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
     <rect x="64.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
     <rect x="171.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
     <text x="209.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
-    <text x="160.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_c...</text>
+    <text x="160.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
     <text x="160.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
     <rect x="554.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
     <rect x="552.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
     <rect x="659.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
     <text x="697.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
-    <text x="648.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_f...</text>
+    <text x="648.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
     <text x="648.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
     <rect x="798.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
     <rect x="796.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
     <rect x="903.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
     <text x="941.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
-    <text x="892.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_f...</text>
+    <text x="892.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
     <text x="892.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
     <rect x="1042.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
     <rect x="1040.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
     <rect x="1147.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
     <text x="1185.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
-    <text x="1136.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_t...</text>
+    <text x="1136.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
     <text x="1136.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
-    <rect x="554.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="552.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
-    <rect x="670.0" y="268.0" width="66.0" height="15" rx="7.5" fill="#ede9fe"/>
-    <text x="703.0" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">sysml_part</text>
-    <text x="648.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">&lt;&lt;part def&gt;&gt; v1_0_spi...</text>
-    <text x="648.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
-    <rect x="554.0" y="115.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="552.0" y="112.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
-    <rect x="653.8" y="118.0" width="82.2" height="15" rx="7.5" fill="#e0e7ff"/>
-    <text x="694.9" y="128.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_package</text>
-    <text x="648.0" y="147.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;package&gt;&gt; v1_0_spin...</text>
-    <text x="648.0" y="164.0" text-anchor="middle" font-size="10.5" fill="#475569">package</text>
-    <rect x="188.0" y="565.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="186.0" y="562.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
-    <rect x="309.4" y="568.0" width="60.6" height="15" rx="7.5" fill="#e0e7ff"/>
-    <text x="339.7" y="578.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_req</text>
-    <text x="282.0" y="597.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;requirement def&gt;&gt; R...</text>
-    <text x="282.0" y="614.0" text-anchor="middle" font-size="10.5" fill="#475569">requirement_def</text>
-    <rect x="676.0" y="565.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="674.0" y="562.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
-    <rect x="797.4" y="568.0" width="60.6" height="15" rx="7.5" fill="#e0e7ff"/>
-    <text x="827.7" y="578.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_req</text>
-    <text x="770.0" y="597.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;requirement def&gt;&gt; R...</text>
-    <text x="770.0" y="614.0" text-anchor="middle" font-size="10.5" fill="#475569">requirement_def</text>
-    <rect x="920.0" y="565.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="918.0" y="562.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
-    <rect x="1041.4" y="568.0" width="60.6" height="15" rx="7.5" fill="#e0e7ff"/>
-    <text x="1071.7" y="578.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_req</text>
-    <text x="1014.0" y="597.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;requirement def&gt;&gt; R...</text>
-    <text x="1014.0" y="614.0" text-anchor="middle" font-size="10.5" fill="#475569">requirement_def</text>
-    <rect x="432.0" y="715.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="430.0" y="712.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
-    <rect x="542.6" y="718.0" width="71.4" height="15" rx="7.5" fill="#ede9fe"/>
-    <text x="578.3" y="728.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">sysml_state</text>
-    <text x="526.0" y="747.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">&lt;&lt;state&gt;&gt; EscrowVault...</text>
-    <text x="526.0" y="764.0" text-anchor="middle" font-size="10.5" fill="#475569">state</text>
-    <rect x="554.0" y="865.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="552.0" y="862.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
-    <rect x="664.6" y="868.0" width="71.4" height="15" rx="7.5" fill="#ede9fe"/>
-    <text x="700.3" y="878.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">sysml_state</text>
-    <text x="648.0" y="897.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">&lt;&lt;state&gt;&gt; EscrowVault...</text>
-    <text x="648.0" y="914.0" text-anchor="middle" font-size="10.5" fill="#475569">state</text>
-    <rect x="554.0" y="1015.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="552.0" y="1012.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
-    <rect x="664.6" y="1018.0" width="71.4" height="15" rx="7.5" fill="#ede9fe"/>
-    <text x="700.3" y="1028.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">sysml_state</text>
-    <text x="648.0" y="1047.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">&lt;&lt;state&gt;&gt; EscrowVault...</text>
-    <text x="648.0" y="1064.0" text-anchor="middle" font-size="10.5" fill="#475569">state</text>
-    <rect x="432.0" y="565.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
-    <rect x="430.0" y="562.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
-    <rect x="526.4" y="568.0" width="87.6" height="15" rx="7.5" fill="#ede9fe"/>
-    <text x="570.2" y="578.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">sysml_state...</text>
-    <text x="526.0" y="597.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">&lt;&lt;state def&gt;&gt; EscrowV...</text>
-    <text x="526.0" y="614.0" text-anchor="middle" font-size="10.5" fill="#475569">state_def</text>
+    <rect x="1286.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="1284.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="1391.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="1429.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="1380.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
+    <text x="1380.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="1530.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="1528.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="1635.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="1673.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="1624.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
+    <text x="1624.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="1774.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="1772.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="1879.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="1917.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="1868.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
+    <text x="1868.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="2018.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2016.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="2123.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="2161.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="2112.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
+    <text x="2112.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="2262.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2260.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="2367.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="2405.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="2356.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
+    <text x="2356.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="2506.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2504.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="2611.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="2649.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="2600.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
+    <text x="2600.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="2750.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2748.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="2855.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="2893.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="2844.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_N...</text>
+    <text x="2844.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="2994.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2992.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="3099.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="3137.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="3088.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_ai</text>
+    <text x="3088.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="3238.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="3236.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="3343.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="3381.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="3332.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_a...</text>
+    <text x="3332.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="3482.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="3480.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="3587.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="3625.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="3576.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_a...</text>
+    <text x="3576.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="3726.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="3724.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="3831.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="3869.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="3820.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_a...</text>
+    <text x="3820.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="3970.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="3968.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="4075.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="4113.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="4064.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_auth</text>
+    <text x="4064.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="4214.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="4212.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="4319.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="4357.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="4308.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_b...</text>
+    <text x="4308.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="4458.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="4456.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="4563.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="4601.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="4552.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_cdc</text>
+    <text x="4552.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="4702.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="4700.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="4807.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="4845.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="4796.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_c...</text>
+    <text x="4796.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="4946.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="4944.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="5051.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="5089.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="5040.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_c...</text>
+    <text x="5040.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="5190.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="5188.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="5295.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="5333.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="5284.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_core</text>
+    <text x="5284.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="5434.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="5432.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="5539.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="5577.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="5528.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_cps</text>
+    <text x="5528.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="5678.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="5676.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="5783.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="5821.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="5772.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_cron</text>
+    <text x="5772.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="5922.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="5920.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="6027.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="6065.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="6016.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_c...</text>
+    <text x="6016.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="6166.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="6164.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="6271.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="6309.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="6260.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_db</text>
+    <text x="6260.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="6410.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="6408.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="6515.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="6553.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="6504.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_d...</text>
+    <text x="6504.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="6654.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="6652.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="6759.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="6797.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="6748.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_d...</text>
+    <text x="6748.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="6898.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="6896.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="7003.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="7041.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="6992.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_e...</text>
+    <text x="6992.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="7142.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7140.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="7247.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="7285.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="7236.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_env</text>
+    <text x="7236.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="7386.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7384.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="7491.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="7529.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="7480.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_e...</text>
+    <text x="7480.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="7630.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7628.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="7735.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="7773.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="7724.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_e...</text>
+    <text x="7724.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="7874.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7872.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="7979.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="8017.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="7968.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_ffi</text>
+    <text x="7968.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="8118.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="8116.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="8223.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="8261.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="8212.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_h...</text>
+    <text x="8212.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="8362.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="8360.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="8467.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="8505.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="8456.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_http</text>
+    <text x="8456.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="8606.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="8604.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="8711.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="8749.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="8700.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_h...</text>
+    <text x="8700.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="8850.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="8848.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="8955.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="8993.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="8944.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_l...</text>
+    <text x="8944.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="9094.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9092.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="9199.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="9237.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="9188.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_l...</text>
+    <text x="9188.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="9338.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9336.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="9443.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="9481.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="9432.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_l...</text>
+    <text x="9432.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="9582.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9580.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="9687.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="9725.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="9676.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_l...</text>
+    <text x="9676.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="9826.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9824.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="9931.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="9969.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="9920.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_l...</text>
+    <text x="9920.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="10070.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="10068.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="10175.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="10213.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="10164.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_l...</text>
+    <text x="10164.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="10314.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="10312.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="10419.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="10457.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="10408.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_main</text>
+    <text x="10408.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="10558.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="10556.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="10663.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="10701.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="10652.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_math</text>
+    <text x="10652.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="10802.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="10800.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="10907.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="10945.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="10896.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_mem</text>
+    <text x="10896.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="11046.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="11044.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="11151.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="11189.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="11140.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_m...</text>
+    <text x="11140.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="11290.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="11288.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="11395.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="11433.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="11384.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_net</text>
+    <text x="11384.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="11534.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="11532.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="11639.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="11677.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="11628.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_o...</text>
+    <text x="11628.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="11778.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="11776.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="11883.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="11921.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="11872.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_p...</text>
+    <text x="11872.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="12022.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12020.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="12127.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="12165.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="12116.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_p...</text>
+    <text x="12116.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="12266.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12264.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="12371.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="12409.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="12360.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_p...</text>
+    <text x="12360.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="12510.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12508.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="12615.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="12653.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="12604.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_p...</text>
+    <text x="12604.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="12754.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12752.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="12859.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="12897.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="12848.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_p...</text>
+    <text x="12848.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="12998.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12996.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="13103.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="13141.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="13092.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_p...</text>
+    <text x="13092.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="13242.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="13240.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="13347.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="13385.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="13336.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_r...</text>
+    <text x="13336.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="13486.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="13484.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="13591.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="13629.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="13580.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_r...</text>
+    <text x="13580.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="13730.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="13728.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="13835.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="13873.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="13824.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_r...</text>
+    <text x="13824.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="13974.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="13972.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="14079.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="14117.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="14068.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_r...</text>
+    <text x="14068.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="14218.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="14216.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="14323.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="14361.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="14312.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_saga</text>
+    <text x="14312.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="14462.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="14460.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="14567.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="14605.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="14556.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_s...</text>
+    <text x="14556.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="14706.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="14704.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="14811.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="14849.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="14800.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_s...</text>
+    <text x="14800.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="14950.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="14948.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="15055.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="15093.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="15044.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_s...</text>
+    <text x="15044.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="15194.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="15192.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="15299.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="15337.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="15288.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_s...</text>
+    <text x="15288.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="15438.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="15436.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="15543.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="15581.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="15532.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_simd</text>
+    <text x="15532.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="15682.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="15680.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="15787.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="15825.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="15776.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_s...</text>
+    <text x="15776.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="15926.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="15924.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="16031.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="16069.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="16020.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_s...</text>
+    <text x="16020.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="16170.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="16168.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="16275.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="16313.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="16264.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_sync</text>
+    <text x="16264.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="16414.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="16412.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="16519.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="16557.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="16508.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_task</text>
+    <text x="16508.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="16658.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="16656.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="16763.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="16801.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="16752.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_test</text>
+    <text x="16752.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="16902.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="16900.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="17007.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="17045.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="16996.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_text</text>
+    <text x="16996.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="17146.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="17144.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="17251.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="17289.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="17240.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_time</text>
+    <text x="17240.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="17390.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="17388.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="17495.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="17533.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="17484.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_t...</text>
+    <text x="17484.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="17634.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="17632.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="17739.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="17777.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="17728.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_ui</text>
+    <text x="17728.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="17878.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="17876.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="17983.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="18021.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="17972.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_u...</text>
+    <text x="17972.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="18122.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="18120.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="18227.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="18265.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="18216.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_v...</text>
+    <text x="18216.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="18366.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="18364.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="18471.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="18509.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="18460.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_v...</text>
+    <text x="18460.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="18610.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="18608.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="18715.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="18753.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="18704.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_w...</text>
+    <text x="18704.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="18854.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="18852.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="18959.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="18997.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="18948.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_w...</text>
+    <text x="18948.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="19098.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="19096.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="19203.2" y="418.0" width="76.8" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="19241.6" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_module</text>
+    <text x="19192.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;part def&gt;&gt; Module_z...</text>
+    <text x="19192.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">part_def</text>
+    <rect x="9582.0" y="115.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9580.0" y="112.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="9681.8" y="118.0" width="82.2" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="9722.9" y="128.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_package</text>
+    <text x="9676.0" y="147.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;package&gt;&gt; gift_proj...</text>
+    <text x="9676.0" y="164.0" text-anchor="middle" font-size="10.5" fill="#475569">package</text>
+    <rect x="310.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="431.4" y="418.0" width="60.6" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="461.7" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">sysml_req</text>
+    <text x="404.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">&lt;&lt;requirement def&gt;&gt; R...</text>
+    <text x="404.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">requirement_def</text>
   </g>
 </svg>

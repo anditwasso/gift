@@ -45,12 +45,9 @@ use crate::Program;
 use crate::cross_module_linker::{LinkedWorkspace, SymbolKind, Visibility};
 use crate::error_recovering_cst::parse_lossless_cst;
 
-pub use p1_bridge::{
-    P1Stage1HirOutput, lower_p1_source_to_program, lower_p1_source_to_stage1_hir,
-};
+pub use p1_bridge::{P1Stage1HirOutput, lower_p1_source_to_program, lower_p1_source_to_stage1_hir};
 pub use pipeline::{
-    inspect_workspace_symbol_table, lower_sources_to_resolved,
-    lower_sources_with_visibility_audit,
+    inspect_workspace_symbol_table, lower_sources_to_resolved, lower_sources_with_visibility_audit,
 };
 
 /// Verifies lossless byte-exact CST roundtrip for Stage 1 single-spine convergence,
@@ -126,4 +123,3 @@ pub struct SymbolInspectionEntry {
     pub visibility: Visibility,
     pub signature: String,
 }
-

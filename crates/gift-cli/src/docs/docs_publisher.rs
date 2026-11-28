@@ -37,12 +37,18 @@ pub const MANIFEST_FILENAME: &str = "engineering_manifest.json";
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Canonical ISO/IEC/IEEE 42010 directory slugs under `docs_root`.
-const DIR_ARCH: &str = "01_architecture";
-const DIR_BEHAVIOR: &str = "02_behavior_and_protocols";
-const DIR_DATA_SEC: &str = "03_data_security_and_proofs";
-const DIR_IND_OPS: &str = "04_industrial_mbse_and_ops";
-const DIR_ENTERPRISE: &str = "05_enterprise_views";
-const DIR_CONTRACTS: &str = "06_contracts_and_targets";
+///
+/// The five viewpoint folders live under `views/` and the polyglot contract projections under
+/// `contracts/`. This is the layout pinned by `SPEC-CONST-00` §4, `SPEC-M6`
+/// (`WORLD_STANDARD_DOCS_ARCHITECTURE.md`), the `WS-26`/`WS-09` governance matrix links, and
+/// the ≥24 in-repo SVG ratchet in `scripts/check_ssot.py` (check 20), which only counts SVGs
+/// under `docs/generated/views/`.
+const DIR_ARCH: &str = "views/01_architecture";
+const DIR_BEHAVIOR: &str = "views/02_behavior_and_protocols";
+const DIR_DATA_SEC: &str = "views/03_data_security_and_proofs";
+const DIR_IND_OPS: &str = "views/04_industrial_mbse_and_ops";
+const DIR_ENTERPRISE: &str = "views/05_enterprise_views";
+const DIR_CONTRACTS: &str = "contracts";
 const DIR_ATLAS: &str = "atlas";
 
 const ALL_CATEGORY_DIRS: [(&str, &str, &str); 6] = [
@@ -788,15 +794,18 @@ fn render_category_index_md(
     let mut md = String::with_capacity(2048);
     let _ = writeln!(md, "# {heading} — {project_name}");
     let _ = writeln!(md);
+    // `dir` may be nested (`views/01_architecture`), so the relative path back to
+    // `docs_root` must be derived from its depth rather than hardcoded to one level.
+    let up = "../".repeat(dir.matches('/').count() + 1);
     if emit_html_atlas {
         let _ = writeln!(
             md,
-            "[Master Engineering Index](../README.md) · [Offline HTML Atlas](../{DIR_ATLAS}/engineering_graphs.html) · [Manifest](../{MANIFEST_FILENAME})"
+            "[Master Engineering Index]({up}README.md) · [Offline HTML Atlas]({up}{DIR_ATLAS}/engineering_graphs.html) · [Manifest]({up}{MANIFEST_FILENAME})"
         );
     } else {
         let _ = writeln!(
             md,
-            "[Master Engineering Index](../README.md) · Offline HTML Atlas (`on-demand`, `.gitignore`-excluded) · [Manifest](../{MANIFEST_FILENAME})"
+            "[Master Engineering Index]({up}README.md) · Offline HTML Atlas (`on-demand`, `.gitignore`-excluded) · [Manifest]({up}{MANIFEST_FILENAME})"
         );
     }
     let _ = writeln!(md);
@@ -1046,38 +1055,39 @@ mod tests {
             );
         }
 
-        // Verify all required standard exports in their target folders
-        assert!(out_dir.join("01_architecture/c4_workspace.dsl").is_file());
+        // Verify all required standard exports in their target folders. Paths are built from
+        // the category constants so the layout cannot drift away from the implementation.
+        assert!(out_dir.join(DIR_ARCH).join("c4_workspace.dsl").is_file());
+        assert!(out_dir.join(DIR_BEHAVIOR).join("petri_net.pnml").is_file());
         assert!(
             out_dir
-                .join("02_behavior_and_protocols/petri_net.pnml")
+                .join(DIR_IND_OPS)
+                .join("sysml_v2_mbse.sysml")
                 .is_file()
         );
         assert!(
             out_dir
-                .join("04_industrial_mbse_and_ops/sysml_v2_mbse.sysml")
+                .join(DIR_IND_OPS)
+                .join("plcopen_iec61131_sfc.xml")
                 .is_file()
         );
         assert!(
             out_dir
-                .join("04_industrial_mbse_and_ops/plcopen_iec61131_sfc.xml")
+                .join(DIR_IND_OPS)
+                .join("cyclonedx_slsa_sbom.cdx.json")
                 .is_file()
         );
         assert!(
             out_dir
-                .join("04_industrial_mbse_and_ops/cyclonedx_slsa_sbom.cdx.json")
-                .is_file()
-        );
-        assert!(
-            out_dir
-                .join("04_industrial_mbse_and_ops/prod_observability_sigterm.obs.json")
+                .join(DIR_IND_OPS)
+                .join("prod_observability_sigterm.obs.json")
                 .is_file()
         );
 
-        // Verify extra_docs written into 06_contracts_and_targets
+        // Verify extra_docs written into the contract projections folder
         for key in extra.keys() {
             assert!(
-                out_dir.join("06_contracts_and_targets").join(key).is_file(),
+                out_dir.join(DIR_CONTRACTS).join(key).is_file(),
                 "missing extra doc {key}"
             );
         }

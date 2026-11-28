@@ -451,6 +451,7 @@ fn program_entry_point_detects_pattern_and_nll_violations() {
             },
             span: Span::zero(),
         }],
+        is_unit: false,
         span: Span::zero(),
     });
     prog.functions.push(FnDecl {

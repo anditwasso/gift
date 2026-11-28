@@ -171,12 +171,7 @@ pub(super) fn scan_zone_c_zero_contamination(
                 );
             }
             ZoneCViolation::UncontainedPanicBoundary => {
-                collector.push(
-                    "E-SEC-FIREWALL-AUDIT-MISSING",
-                    1,
-                    1,
-                    violation.to_string(),
-                );
+                collector.push("E-SEC-FIREWALL-AUDIT-MISSING", 1, 1, violation.to_string());
             }
         }
     }
@@ -198,11 +193,7 @@ pub(super) fn scan_zone_c_zero_contamination(
     }
 }
 
-fn scan_raw_tokio_forbidden(
-    zone: ExecutionZone,
-    masked: &str,
-    collector: &mut FindingCollector,
-) {
+fn scan_raw_tokio_forbidden(zone: ExecutionZone, masked: &str, collector: &mut FindingCollector) {
     for (line, col) in find_substring_occurrences(masked, "tokio::") {
         collector.push(
             "E-SEC-ZONE-C-FFI-IN-ZONE-A",
@@ -215,11 +206,7 @@ fn scan_raw_tokio_forbidden(
     }
 }
 
-fn scan_zone_a_purity_and_recursion(
-    src: &str,
-    masked: &str,
-    collector: &mut FindingCollector,
-) {
+fn scan_zone_a_purity_and_recursion(src: &str, masked: &str, collector: &mut FindingCollector) {
     // 1. Zone A no-IO / purity check
     for io_path in ZONE_A_FORBIDDEN_IO_PATHS {
         for (line, col) in find_substring_occurrences(masked, io_path) {
@@ -413,11 +400,7 @@ fn extract_fn_decl_name(line_text: &str) -> Option<(String, usize)> {
     None
 }
 
-fn scan_zone_a_unbounded_self_recursion(
-    src: &str,
-    masked: &str,
-    collector: &mut FindingCollector,
-) {
+fn scan_zone_a_unbounded_self_recursion(src: &str, masked: &str, collector: &mut FindingCollector) {
     let raw_lines: Vec<&str> = src.lines().collect();
     let masked_lines: Vec<&str> = masked.lines().collect();
     let mut idx = 0usize;
@@ -457,14 +440,15 @@ fn scan_zone_a_unbounded_self_recursion(
             if found_open_brace {
                 let mut calls_self = false;
                 let end_idx = scan_idx.min(masked_lines.len().saturating_sub(1));
-                for body_idx in body_start_idx..=end_idx {
+                for (offset, masked_line) in
+                    masked_lines[body_start_idx..=end_idx].iter().enumerate()
+                {
+                    let body_idx = body_start_idx + offset;
                     let slice = if body_idx == idx {
                         // On single-line `fn f(x: Int) -> Int { f(x) }`, only inspect text after `{`.
-                        masked_lines[body_idx]
-                            .split_once('{')
-                            .map_or("", |(_, after)| after)
+                        masked_line.split_once('{').map_or("", |(_, after)| after)
                     } else {
-                        masked_lines[body_idx]
+                        masked_line
                     };
                     if line_has_standalone_call(slice, &fn_name) {
                         calls_self = true;

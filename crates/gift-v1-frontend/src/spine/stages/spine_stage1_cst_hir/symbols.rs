@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::cross_module_linker::{ExportedSymbol, SymbolKind, Visibility};
 use crate::unified_lexer::{Token as UnifiedToken, TokenKind as UnifiedTokenKind};
 use crate::{
-    Block, DesignDecl, EnumDecl, Expr, FnDecl, Keyword, Program, RecordDecl, Span, Stmt,
-    TokenKind, Type, lex,
+    Block, DesignDecl, EnumDecl, Expr, FnDecl, Keyword, Program, RecordDecl, Span, Stmt, TokenKind,
+    Type, lex,
 };
 
 use super::{ResolvedUnit, SourceFile};
@@ -23,8 +23,7 @@ use super::{ResolvedUnit, SourceFile};
 pub(super) const INFERRED_TYPE_PLACEHOLDER: &str = "_";
 
 /// Canonical FE-04 diagnostic code for missing or inferred types on Zone C `port` boundaries.
-pub(super) const ERR_PORT_BOUNDARY_SIGNATURE_REQUIRED: &str =
-    "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED";
+pub(super) const ERR_PORT_BOUNDARY_SIGNATURE_REQUIRED: &str = "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED";
 
 /// Structured violation emitted when a Zone C `port` boundary omits an explicit
 /// contract type or uses an inferred placeholder (`"_"` / `Inferred`).
@@ -279,7 +278,8 @@ fn validate_port_param_slice(
                 });
             }
             Some((ty_start, ty_end))
-                if ty_start >= ty_end || token_slice_contains_inferred(tokens, ty_start, ty_end) =>
+                if ty_start >= ty_end
+                    || token_slice_contains_inferred(tokens, ty_start, ty_end) =>
             {
                 violations.push(PortContractViolation {
                     port_name: port_name.to_string(),

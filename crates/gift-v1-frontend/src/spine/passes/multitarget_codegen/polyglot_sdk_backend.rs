@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::{EffectDecl, Type};
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 // ============================================================================
@@ -798,4 +797,3 @@ fn map_type_to_go(
         },
     }
 }
-

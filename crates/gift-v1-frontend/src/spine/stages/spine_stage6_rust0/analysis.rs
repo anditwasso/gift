@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use super::LowerCtx;
-use crate::{BinOp, Block, Expr, Stmt};
+use crate::{Block, Expr, Stmt};
 
 /// Rust 2024 strict and reserved keywords (including `gen`).
 const RUST_2024_KEYWORDS: [&str; 53] = [
@@ -149,7 +149,11 @@ fn is_var_assigned_in_expr_scoped(var_name: &str, expr: &Expr) -> bool {
 }
 
 /// Returns `true` if `var_name` (respecting shadowing) is referenced within `stmts` or `tail`.
-pub(super) fn is_var_used_in_slice_scoped(var_name: &str, stmts: &[Stmt], tail: Option<&Expr>) -> bool {
+pub(super) fn is_var_used_in_slice_scoped(
+    var_name: &str,
+    stmts: &[Stmt],
+    tail: Option<&Expr>,
+) -> bool {
     for stmt in stmts {
         match stmt {
             Stmt::Let { name, value, .. } | Stmt::Var { name, value, .. } => {

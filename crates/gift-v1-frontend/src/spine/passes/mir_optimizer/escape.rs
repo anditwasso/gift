@@ -10,7 +10,7 @@ use crate::spine_stage4_mir::P1MirLoweringArtifact;
 use crate::{BinOp, Block, Expr, FnDecl, Stmt, Type};
 
 use super::analysis::{
-    is_dynamic_heap_type, is_heap_allocator_call, is_scalar_type, is_synthetic_temp, ProgramContext,
+    ProgramContext, is_dynamic_heap_type, is_heap_allocator_call, is_scalar_type, is_synthetic_temp,
 };
 use super::{EscapeClass, P1MirOptimizationReport};
 

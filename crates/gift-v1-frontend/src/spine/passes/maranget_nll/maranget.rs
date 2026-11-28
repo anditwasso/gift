@@ -589,4 +589,3 @@ impl DecisionTree {
 pub fn compile_decision_tree(matrix: &PatternMatrix, registry: &TypeRegistry) -> DecisionTree {
     matrix.compile(registry)
 }
-

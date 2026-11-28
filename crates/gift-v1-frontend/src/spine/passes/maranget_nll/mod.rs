@@ -20,7 +20,6 @@
 //!   MVS-2A CFG-based Non-Lexical Lifetimes (NLL) liveness & ownership state tracking
 //!   (`Owned`, `SharedBorrowed`, `MutBorrowed`, `Moved`) with zero runtime RC/GC
 
-
 mod ast_nll_lower;
 mod maranget;
 mod nll;
@@ -29,12 +28,12 @@ mod program_analysis;
 mod tests;
 
 pub use maranget::{
-    ColumnHeuristicScore, CtorSig, DecisionTree, Pattern, PatternMatrix, PatternRow,
-    TypeRegistry, compile_decision_tree,
+    ColumnHeuristicScore, CtorSig, DecisionTree, Pattern, PatternMatrix, PatternRow, TypeRegistry,
+    compile_decision_tree,
 };
 pub use nll::{
-    NllAnalyzer, NllBlock, NllCfg, NllDiagnostic, NllFunctionReport, NllLoan, NllLoanKind,
-    NllOp, NllViolationKind, OwnershipState,
+    NllAnalyzer, NllBlock, NllCfg, NllDiagnostic, NllFunctionReport, NllLoan, NllLoanKind, NllOp,
+    NllViolationKind, OwnershipState,
 };
 pub use program_analysis::{P1MarangetNllReport, analyze_p1_maranget_and_nll};
 
@@ -62,4 +61,3 @@ pub const ERR_NLL_MOVE_WHILE_BORROWED: &str = "E-NLL-MOVE-WHILE-BORROWED";
 
 /// Emitted when a variable is mutated/re-assigned while an NLL loan on it is still live.
 pub const ERR_NLL_ASSIGN_WHILE_BORROWED: &str = "E-NLL-ASSIGN-WHILE-BORROWED";
-

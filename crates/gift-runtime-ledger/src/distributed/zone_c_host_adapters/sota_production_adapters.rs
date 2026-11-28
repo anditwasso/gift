@@ -6,12 +6,12 @@
 
 use super::{
     AuthClaims, AuthHostPort, AuthPortError, ClockPortError, CryptoDigest, CryptoHostPort,
-    CryptoPortError, DbHostPort, DbPortError, DbQuery, DbQueryResult, DbRow, DbTxToken,
-    DbValue, DecimalHostPort, DecimalPortError, EventBusHostPort, FixedDecimal, HashAlgorithm,
+    CryptoPortError, DbHostPort, DbPortError, DbQuery, DbQueryResult, DbRow, DbTxToken, DbValue,
+    DecimalHostPort, DecimalPortError, EventBusHostPort, FixedDecimal, HashAlgorithm,
     HostAdapterOutcome, HostPortKind, HttpHostPort, HttpMethod, HttpPortError, HttpRequest,
-    HttpResponse, IngressTainted, MAX_DECIMAL_SCALE, MAX_HTTP_RESPONSE_BYTES,
-    MonotonicClockPort, MonotonicInstantNs, RoundingMode, TlsPeerIdentity, UtcTimestampNs,
-    ZoneCHostAdapterRegistry, catch_host_panic, is_ssrf_blocked_url, pow10_i128,
+    HttpResponse, IngressTainted, MAX_DECIMAL_SCALE, MAX_HTTP_RESPONSE_BYTES, MonotonicClockPort,
+    MonotonicInstantNs, RoundingMode, TlsPeerIdentity, UtcTimestampNs, ZoneCHostAdapterRegistry,
+    catch_host_panic, is_ssrf_blocked_url, pow10_i128,
 };
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::Deserialize;
@@ -258,33 +258,21 @@ impl DecimalHostPort for RustDecimalAdapter {
         Ok(Self::from_rust_decimal(dec))
     }
 
-    fn add(
-        &self,
-        lhs: FixedDecimal,
-        rhs: FixedDecimal,
-    ) -> Result<FixedDecimal, DecimalPortError> {
+    fn add(&self, lhs: FixedDecimal, rhs: FixedDecimal) -> Result<FixedDecimal, DecimalPortError> {
         let a = Self::to_rust_decimal(lhs)?;
         let b = Self::to_rust_decimal(rhs)?;
         let sum = a.checked_add(b).ok_or(DecimalPortError::Overflow)?;
         Ok(Self::from_rust_decimal(sum))
     }
 
-    fn sub(
-        &self,
-        lhs: FixedDecimal,
-        rhs: FixedDecimal,
-    ) -> Result<FixedDecimal, DecimalPortError> {
+    fn sub(&self, lhs: FixedDecimal, rhs: FixedDecimal) -> Result<FixedDecimal, DecimalPortError> {
         let a = Self::to_rust_decimal(lhs)?;
         let b = Self::to_rust_decimal(rhs)?;
         let diff = a.checked_sub(b).ok_or(DecimalPortError::Overflow)?;
         Ok(Self::from_rust_decimal(diff))
     }
 
-    fn mul(
-        &self,
-        lhs: FixedDecimal,
-        rhs: FixedDecimal,
-    ) -> Result<FixedDecimal, DecimalPortError> {
+    fn mul(&self, lhs: FixedDecimal, rhs: FixedDecimal) -> Result<FixedDecimal, DecimalPortError> {
         let a = Self::to_rust_decimal(lhs)?;
         let b = Self::to_rust_decimal(rhs)?;
         let prod = a.checked_mul(b).ok_or(DecimalPortError::Overflow)?;
@@ -444,9 +432,7 @@ impl CryptoHostPort for SotaCryptoAdapter {
                 }
                 let mut ipad = [0x36u8; 64];
                 let mut opad = [0x5cu8; 64];
-                for ((ip, op), &bk) in
-                    ipad.iter_mut().zip(opad.iter_mut()).zip(block_key.iter())
-                {
+                for ((ip, op), &bk) in ipad.iter_mut().zip(opad.iter_mut()).zip(block_key.iter()) {
                     *ip ^= bk;
                     *op ^= bk;
                 }
@@ -671,9 +657,7 @@ impl HttpHostPort for ReqwestHttpAdapter {
             adapter_view.execute_async(request).await
         })
         .ok_or_else(|| {
-            HttpPortError::TransportFailure(
-                "async runtime bridge dropped HTTP future".to_string(),
-            )
+            HttpPortError::TransportFailure("async runtime bridge dropped HTTP future".to_string())
         })?
     }
 }
@@ -936,9 +920,7 @@ impl DbHostPort for SqlxDbAdapter {
             ));
         };
         drive_with_bridge(bridge.as_ref(), self.query_async(query)).ok_or_else(|| {
-            DbPortError::ConnectionFailed(
-                "async runtime bridge dropped query future".to_string(),
-            )
+            DbPortError::ConnectionFailed("async runtime bridge dropped query future".to_string())
         })?
     }
 
@@ -1117,23 +1099,18 @@ impl AuthHostPort for SotaAuthAdapter {
             validation.set_issuer(&[iss]);
         }
 
-        let decoded =
-            jsonwebtoken::decode::<JwtWireClaims>(token, &self.decoding_key, &validation)
-                .map_err(|err| match err.kind() {
-                    jsonwebtoken::errors::ErrorKind::InvalidToken
-                    | jsonwebtoken::errors::ErrorKind::Base64(_)
-                    | jsonwebtoken::errors::ErrorKind::Json(_)
-                    | jsonwebtoken::errors::ErrorKind::Utf8(_) => {
-                        AuthPortError::InvalidTokenFormat
-                    }
-                    jsonwebtoken::errors::ErrorKind::ExpiredSignature => {
-                        AuthPortError::TokenExpired {
-                            expired_at_s: 0,
-                            now_s,
-                        }
-                    }
-                    _ => AuthPortError::SignatureMismatch,
-                })?;
+        let decoded = jsonwebtoken::decode::<JwtWireClaims>(token, &self.decoding_key, &validation)
+            .map_err(|err| match err.kind() {
+                jsonwebtoken::errors::ErrorKind::InvalidToken
+                | jsonwebtoken::errors::ErrorKind::Base64(_)
+                | jsonwebtoken::errors::ErrorKind::Json(_)
+                | jsonwebtoken::errors::ErrorKind::Utf8(_) => AuthPortError::InvalidTokenFormat,
+                jsonwebtoken::errors::ErrorKind::ExpiredSignature => AuthPortError::TokenExpired {
+                    expired_at_s: 0,
+                    now_s,
+                },
+                _ => AuthPortError::SignatureMismatch,
+            })?;
 
         let wire = decoded.claims;
         if !wire.jti.is_empty() && self.revoked_jtis.contains(&wire.jti) {
@@ -1357,8 +1334,7 @@ mod sota_tests {
         )
         .expect("encode jwt");
 
-        let mut auth =
-            SotaAuthAdapter::from_hs256_secret(secret, Some("gift-auth".to_string()));
+        let mut auth = SotaAuthAdapter::from_hs256_secret(secret, Some("gift-auth".to_string()));
         let tainted = auth
             .verify_jwt_firewalled(&token, "gift-ledger", 1_700_000_100)
             .ok()

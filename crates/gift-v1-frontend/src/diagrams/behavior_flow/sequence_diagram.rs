@@ -11,7 +11,10 @@ use super::{BehaviorDiagramArtifact, BehaviorModel};
 // Diagram 2: Sequence Diagram
 // ============================================================================
 
-pub(super) fn build_sequence_diagram(project_name: &str, model: &BehaviorModel) -> BehaviorDiagramArtifact {
+pub(super) fn build_sequence_diagram(
+    project_name: &str,
+    model: &BehaviorModel,
+) -> BehaviorDiagramArtifact {
     let entry_fn_name = model
         .functions
         .iter()

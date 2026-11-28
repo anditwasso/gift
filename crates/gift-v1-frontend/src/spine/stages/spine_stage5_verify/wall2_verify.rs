@@ -131,8 +131,9 @@ impl Stage5TargetStackPolicy {
                     self.target_thread_stack_bytes
                 ),
                 counterexample: BTreeMap::new(),
-                fix_hint: "configure target_thread_stack_bytes >= 4 (e.g. 65536 for embedded core_m0)"
-                    .to_string(),
+                fix_hint:
+                    "configure target_thread_stack_bytes >= 4 (e.g. 65536 for embedded core_m0)"
+                        .to_string(),
             });
         }
         match self.configured_max_step_stack_bytes {
@@ -263,8 +264,9 @@ pub fn validate_gfc1_v2_opcode_stream(
                 reason: "GFC1 v2 DevHole opcode (0xFF) is unconditionally rejected in strict mode"
                     .to_string(),
                 counterexample: BTreeMap::new(),
-                fix_hint: "replace DevHole (0xFF) with a complete kernel-checkable proof derivation"
-                    .to_string(),
+                fix_hint:
+                    "replace DevHole (0xFF) with a complete kernel-checkable proof derivation"
+                        .to_string(),
             });
         }
     }
@@ -275,8 +277,8 @@ pub fn validate_gfc1_v2_opcode_stream(
 /// Verifies cross-boundary alignment between Stage 5 and Wall 2 cryptographic domain
 /// separation tags (`GIFT:GFC1:V2:CERT\0` and Domain 18 `GIFT:GFTSPAN2:FILE:V1\0`).
 pub fn verify_wall2_domain_tags_aligned() -> Result<(), VerifyDiagnostic> {
-    let cert_ok = WALL2_DOMAIN_CERT_V2 == b"GIFT:GFC1:V2:CERT\0"
-        && WALL2_DOMAIN_CERT_V2.ends_with(b"\0");
+    let cert_ok =
+        WALL2_DOMAIN_CERT_V2 == b"GIFT:GFC1:V2:CERT\0" && WALL2_DOMAIN_CERT_V2.ends_with(b"\0");
     let span2_ok = WALL2_DOMAIN_GFTSPAN2_FILE == b"GIFT:GFTSPAN2:FILE:V1\0"
         && WALL2_DOMAIN_GFTSPAN2_FILE.ends_with(b"\0")
         && GFTSPAN2_MAGIC == b"GFTSPAN2"

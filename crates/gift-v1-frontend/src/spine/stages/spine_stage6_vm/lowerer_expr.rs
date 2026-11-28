@@ -11,6 +11,22 @@ use crate::{BinOp, Expr};
 
 use super::lowerer::{BlockOutcome, LocalBinding, MAX_INLINE_DEPTH, VmLowerer};
 
+/// Classifies a collection/loop-control intrinsic that the Stage-6 reference
+/// interpreter cannot execute yet, so the failure names the construct instead of
+/// surfacing as a generic `E-VM-UNKNOWN-FN: unknown helper function`.
+fn vm_unsupported_intrinsic(name: &str) -> Option<(&'static str, &'static str)> {
+    match name {
+        "__list" => Some(("COLLECTION", "list literal")),
+        "__map" => Some(("COLLECTION", "map literal")),
+        "__set" => Some(("COLLECTION", "set literal")),
+        "__index" => Some(("COLLECTION", "index expression")),
+        "__index_set" => Some(("COLLECTION", "index assignment")),
+        "break" => Some(("LOOP-CONTROL", "`break`")),
+        "continue" => Some(("LOOP-CONTROL", "`continue`")),
+        _ => None,
+    }
+}
+
 impl<'a> VmLowerer<'a> {
     pub(super) fn lower_binop(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr) -> Result<(), String> {
         match op {
@@ -204,6 +220,39 @@ impl<'a> VmLowerer<'a> {
                 Ok(then_falls || else_falls)
             }
             Expr::Call { name, args } => {
+                if name == "__try" && args.len() == 1 {
+                    self.lower_expr(&args[0])?;
+                    self.builder.emit(VmOp::GetField("__ok".to_string()));
+                    return Ok(true);
+                }
+                if (name == "Outcome::Ok" || name == "Ok") && args.len() == 1 {
+                    self.lower_expr(&args[0])?;
+                    self.builder
+                        .emit(VmOp::MakeRecord(vec!["__ok".to_string()]));
+                    return Ok(true);
+                }
+                if (name == "Outcome::Fail" || name == "Fail") && args.len() == 1 {
+                    self.lower_expr(&args[0])?;
+                    self.builder
+                        .emit(VmOp::MakeRecord(vec!["__err".to_string()]));
+                    return Ok(true);
+                }
+                if name.starts_with('.') {
+                    for arg in args {
+                        self.lower_expr(arg)?;
+                        self.builder.emit(VmOp::StoreLocal(self.discard_slot));
+                    }
+                    self.builder
+                        .emit(VmOp::LoadStr(name.trim_start_matches('.').to_string()));
+                    return Ok(true);
+                }
+                if let Some((code, kind)) = vm_unsupported_intrinsic(name) {
+                    return Err(format!(
+                        "E-VM-UNSUPPORTED-{code}: `{kind}` is not yet supported by the Stage-6 \
+                         reference interpreter (no collection runtime / loop-control lowering); \
+                         it is outside the executable reference subset"
+                    ));
+                }
                 self.lower_helper_call(name, args)?;
                 Ok(true)
             }
@@ -223,6 +272,18 @@ impl<'a> VmLowerer<'a> {
                 Ok(true)
             }
             Expr::RecordLit { type_name, fields } => {
+                if (type_name == "Ok" || type_name == "Outcome::Ok") && fields.len() == 1 {
+                    self.lower_expr(&fields[0].1)?;
+                    self.builder
+                        .emit(VmOp::MakeRecord(vec!["__ok".to_string()]));
+                    return Ok(true);
+                }
+                if (type_name == "Fail" || type_name == "Outcome::Fail") && fields.len() == 1 {
+                    self.lower_expr(&fields[0].1)?;
+                    self.builder
+                        .emit(VmOp::MakeRecord(vec!["__err".to_string()]));
+                    return Ok(true);
+                }
                 let mut seen = BTreeSet::new();
                 let mut field_names = Vec::with_capacity(fields.len());
                 for (field_name, field_expr) in fields {
@@ -243,6 +304,22 @@ impl<'a> VmLowerer<'a> {
                 Ok(true)
             }
             Expr::EnumVariant { enum_name, variant } => {
+                if enum_name == "_" {
+                    let mut matched_tag: Option<u16> = None;
+                    for ((_, ev), tag) in &self.enum_tags {
+                        if ev == variant {
+                            matched_tag = Some(*tag);
+                            break;
+                        }
+                    }
+                    if let Some(tag) = matched_tag {
+                        self.builder.emit(VmOp::PushInt(0));
+                        self.builder.emit(VmOp::MakeEnum(tag));
+                    } else {
+                        self.builder.emit(VmOp::LoadStr(variant.clone()));
+                    }
+                    return Ok(true);
+                }
                 let &tag = self
                     .enum_tags
                     .get(&(enum_name.clone(), variant.clone()))

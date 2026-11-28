@@ -525,7 +525,6 @@ always plain_inv { true }
     }
 }
 
-
 mod gap01_decimal_units_lowering_tests {
     use super::{HirType, emit_rust0, lower_program};
     use crate::unified_cst::parse;
@@ -572,7 +571,11 @@ decide total() -> Decimal<USD, 2> {
         ] {
             let src = format!("decide check_{label}() -> Bool {{\n  bind r = {expr}\n  true\n}}");
             let lex_out = lex(&src);
-            assert!(lex_out.diagnostics.is_empty(), "{label}: {:?}", lex_out.diagnostics);
+            assert!(
+                lex_out.diagnostics.is_empty(),
+                "{label}: {:?}",
+                lex_out.diagnostics
+            );
             let cst = parse(&lex_out.tokens);
             assert!(cst.diagnostics.is_empty(), "{label}: {:?}", cst.diagnostics);
             let hir = lower_program(&cst);

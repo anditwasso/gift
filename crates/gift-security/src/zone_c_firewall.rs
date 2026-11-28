@@ -693,7 +693,10 @@ impl ZoneCFirewall {
 
     /// Fail-closed boundary check rejecting direct ingress of an unvalidated `Untrusted<T>`
     /// value into Zone A (`core_m0`) or Zone B (`dist_m2`) with `E-SEC-TAINT-UNVALIDATED-INGRESS`.
-    pub fn reject_unvalidated_ingress<T>(&self, _untrusted: &Untrusted<T>) -> Result<(), HostFailure> {
+    pub fn reject_unvalidated_ingress<T>(
+        &self,
+        _untrusted: &Untrusted<T>,
+    ) -> Result<(), HostFailure> {
         Err(HostFailure::TaintRejected {
             reason: "E-SEC-TAINT-UNVALIDATED-INGRESS",
         })
@@ -1114,7 +1117,9 @@ mod tests {
 
         // 1. Empty payload rejected fail-closed (both str and bytes).
         let mut ctx = sample_ctx(NativeBackendKind::CFfi);
-        let empty_str = fw.invoke(&mut ctx, 301, 1, 1, String::new).expect("call ok");
+        let empty_str = fw
+            .invoke(&mut ctx, 301, 1, 1, String::new)
+            .expect("call ok");
         assert_eq!(
             empty_str.validate_with_policy(&policy),
             Err(HostFailure::TaintRejected {
@@ -1122,7 +1127,9 @@ mod tests {
             })
         );
         let mut ctx_b = sample_ctx(NativeBackendKind::CFfi);
-        let empty_bytes = fw.invoke(&mut ctx_b, 302, 1, 1, Vec::<u8>::new).expect("call ok");
+        let empty_bytes = fw
+            .invoke(&mut ctx_b, 302, 1, 1, Vec::<u8>::new)
+            .expect("call ok");
         assert_eq!(
             empty_bytes.validate_with_policy(&policy),
             Err(HostFailure::TaintRejected {
@@ -1216,7 +1223,9 @@ mod tests {
         // 6. Clean payload passes validation and Untrusted::Debug redacts inner content.
         let mut ctx_ok = sample_ctx(NativeBackendKind::ZigFfi);
         let tainted_ok = fw
-            .invoke(&mut ctx_ok, 304, 1, 1, || "ledger/2026/entry_01.bin".to_owned())
+            .invoke(&mut ctx_ok, 304, 1, 1, || {
+                "ledger/2026/entry_01.bin".to_owned()
+            })
             .expect("call ok");
         let dbg_out = format!("{tainted_ok:?}");
         assert!(dbg_out.contains("[REDACTED]"));
@@ -1254,14 +1263,20 @@ mod tests {
     fn test_diagnostic_code_taint_unvalidated_ingress() {
         let fw = ZoneCFirewall::new(QuarantineLedger::new());
         let mut ctx = sample_ctx(NativeBackendKind::CFfi);
-        let tainted = fw.invoke(&mut ctx, 401, 1, 1, || "raw".to_owned()).expect("call ok");
+        let tainted = fw
+            .invoke(&mut ctx, 401, 1, 1, || "raw".to_owned())
+            .expect("call ok");
 
         let direct_err = fw.reject_unvalidated_ingress(&tainted).unwrap_err();
         assert_eq!(
             direct_err.diagnostic_code(),
             Some("E-SEC-TAINT-UNVALIDATED-INGRESS")
         );
-        assert!(direct_err.to_string().contains("E-SEC-TAINT-UNVALIDATED-INGRESS"));
+        assert!(
+            direct_err
+                .to_string()
+                .contains("E-SEC-TAINT-UNVALIDATED-INGRESS")
+        );
 
         let policy = ZoneCIngressPolicy::default();
         let policy_err = policy.validate_str("../escape").unwrap_err();
@@ -1269,7 +1284,11 @@ mod tests {
             policy_err.diagnostic_code(),
             Some("E-SEC-TAINT-UNVALIDATED-INGRESS")
         );
-        assert!(policy_err.to_string().contains("E-SEC-TAINT-UNVALIDATED-INGRESS"));
+        assert!(
+            policy_err
+                .to_string()
+                .contains("E-SEC-TAINT-UNVALIDATED-INGRESS")
+        );
     }
 
     #[test]
@@ -1283,7 +1302,11 @@ mod tests {
             deadline_err.diagnostic_code(),
             Some("E-SEC-ZONE-C-DEADLINE-EXCEEDED")
         );
-        assert!(deadline_err.to_string().contains("E-SEC-ZONE-C-DEADLINE-EXCEEDED"));
+        assert!(
+            deadline_err
+                .to_string()
+                .contains("E-SEC-ZONE-C-DEADLINE-EXCEEDED")
+        );
 
         // E-SEC-ZONE-C-FUEL-EXHAUSTED
         let mut ctx_fuel = sample_ctx(NativeBackendKind::InlineAsm);
@@ -1305,7 +1328,11 @@ mod tests {
             panic_err.diagnostic_code(),
             Some("E-SEC-ZONE-C-PANIC-CONTAINED")
         );
-        assert!(panic_err.to_string().contains("E-SEC-ZONE-C-PANIC-CONTAINED"));
+        assert!(
+            panic_err
+                .to_string()
+                .contains("E-SEC-ZONE-C-PANIC-CONTAINED")
+        );
 
         // Quarantine ledger also records canonical diagnostic codes
         let events = fw.ledger().snapshot();

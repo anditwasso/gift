@@ -32,7 +32,6 @@
 //!
 //!   Rust 2024 edition compliant
 
-
 use std::collections::BTreeMap;
 
 mod control_flow_graph;
@@ -147,7 +146,6 @@ struct BehaviorModel {
     functions: Vec<ParsedFunction>,
     global_conserves: Vec<String>,
 }
-
 
 // ============================================================================
 // Public Entry Point

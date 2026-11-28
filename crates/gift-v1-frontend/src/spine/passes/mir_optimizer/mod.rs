@@ -45,10 +45,10 @@ use serde::{Deserialize, Serialize};
 
 use self::analysis::ProgramContext;
 use self::dce::run_dce_fn;
-use self::escape::{classify_local, run_escape_analysis_fn, LocalUseSummary};
+use self::escape::{LocalUseSummary, classify_local, run_escape_analysis_fn};
 use self::gvn::run_gvn_fn;
 use self::licm::run_licm_fn;
-use self::sccp::{run_sccp_fn, sccp_expr, LatticeVal, SccpEnv};
+use self::sccp::{LatticeVal, SccpEnv, run_sccp_fn, sccp_expr};
 
 // ============================================================================
 // Public Report & Escape Analysis Types

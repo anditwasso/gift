@@ -95,9 +95,11 @@ fn audit_then_increment(x: Int) -> Outcome<Int, AuditError> ! AuditLog {
 
     // Units & contracts (transparent i128 newtypes, zero #[allow(...)])
     assert!(out.rust_source.contains("#[repr(transparent)]"));
-    assert!(out.rust_source.contains(
-        "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]"
-    ));
+    assert!(
+        out.rust_source.contains(
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]"
+        )
+    );
     assert!(out.rust_source.contains("pub struct USD(pub i128);"));
     assert!(out.rust_source.contains("pub struct EUR(pub i128);"));
     assert!(!out.rust_source.contains("#[allow("));
@@ -164,8 +166,8 @@ fn sum_coords(p: Point) -> Int {
   p.x + p.y
 }
 "#;
-    let out = emit_p1_source_to_rust0("geometry_p1", valid)
-        .expect("valid P-1 paren unit should emit");
+    let out =
+        emit_p1_source_to_rust0("geometry_p1", valid).expect("valid P-1 paren unit should emit");
     assert!(out.forbid_unsafe);
     assert!(out.rust_source.starts_with("#![forbid(unsafe_code)]"));
     assert_eq!(out.emitted_units, 1);
@@ -215,6 +217,7 @@ fn emits_rust0_directly_from_strongly_typed_program_ir() {
                     span: crate::Span::zero(),
                 },
             ],
+            is_unit: false,
             span: crate::Span::zero(),
         }],
         enums: vec![crate::EnumDecl {
@@ -281,7 +284,11 @@ fn emits_rust0_directly_from_strongly_typed_program_ir() {
     assert!(out.rust_source.contains("pub enum Side {"));
     assert!(out.rust_source.contains("pub struct Order {"));
     assert!(out.rust_source.contains("pub struct Vault {"));
-    assert!(out.rust_source.contains("((self.balance >= 0))"));
+    assert!(
+        out.rust_source.contains("(self.balance >= 0)"),
+        "fixture drift; emitted Rust-0 was:\n{}",
+        out.rust_source
+    );
     assert!(
         out.rust_source
             .contains("pub fn net_amount(o: Order) -> i128 {")
@@ -362,12 +369,16 @@ fn empty_generic<T>(x: T) -> T {
         out.rust_source
             .contains("LedgerSnap { total: 0_i128, ok: false }")
     );
-    assert!(out.rust_source.contains(
-        "pub fn empty_option(k: i128) -> Option<i128> {\n    let _ = &k;\n    None\n}"
-    ));
-    assert!(out.rust_source.contains(
-        "pub fn empty_vec(n: i128) -> Vec<i128> {\n    let _ = &n;\n    Vec::new()\n}"
-    ));
+    assert!(
+        out.rust_source.contains(
+            "pub fn empty_option(k: i128) -> Option<i128> {\n    let _ = &k;\n    None\n}"
+        )
+    );
+    assert!(
+        out.rust_source.contains(
+            "pub fn empty_vec(n: i128) -> Vec<i128> {\n    let _ = &n;\n    Vec::new()\n}"
+        )
+    );
     assert!(
         out.rust_source
             .contains("pub fn empty_generic<T>(x: T) -> T {\n    x\n}")
@@ -478,6 +489,7 @@ fn emits_proof_erased_wrapping_and_checked_fallback_with_erasure_plan() {
                         span: crate::Span::zero(),
                     },
                 ],
+                is_unit: false,
                 span: crate::Span::zero(),
             },
             crate::RecordDecl {
@@ -499,6 +511,7 @@ fn emits_proof_erased_wrapping_and_checked_fallback_with_erasure_plan() {
                         span: crate::Span::zero(),
                     },
                 ],
+                is_unit: false,
                 span: crate::Span::zero(),
             },
         ],
@@ -765,9 +778,11 @@ fn noop_unit(x: Int) -> () {
     assert!(surface_out.rust_source.contains(
         "#[repr(transparent)]\n#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]\npub struct Meter(pub i128);"
     ));
-    assert!(surface_out.rust_source.contains(
-        "#[must_use]\n#[inline(always)]\npub fn double_amount(p: PricePoint) -> i128 {"
-    ));
+    assert!(
+        surface_out.rust_source.contains(
+            "#[must_use]\n#[inline(always)]\npub fn double_amount(p: PricePoint) -> i128 {"
+        )
+    );
     assert!(
         !surface_out
             .rust_source
@@ -809,6 +824,7 @@ fn noop_unit(x: Int) -> () {
                     span: crate::Span::zero(),
                 },
             ],
+            is_unit: false,
             span: crate::Span::zero(),
         }],
         enums: Vec::new(),
@@ -888,8 +904,7 @@ fn noop_unit(x: Int) -> () {
         wall2_gfc1_tag: "GFC1-V2-P1:always=1,check=1,by=1".to_owned(),
         verified: true,
     };
-    let plan =
-        crate::proof_erasure_layout::build_p1_proof_erasure_and_layout(&ir_program, &cert);
+    let plan = crate::proof_erasure_layout::build_p1_proof_erasure_and_layout(&ir_program, &cert);
     assert!(plan.wall2_verified);
     assert!(plan.erasure_plan.erased_overflow_ops >= 1);
 
@@ -1152,6 +1167,7 @@ fn emits_optimal_physical_reprs_from_strongly_typed_program_ir_with_verified_ran
                     span: crate::Span::zero(),
                 },
             ],
+            is_unit: false,
             span: crate::Span::zero(),
         }],
         enums: Vec::new(),
@@ -1211,9 +1227,7 @@ fn emits_optimal_physical_reprs_from_strongly_typed_program_ir_with_verified_ran
 
 #[test]
 fn d3_gated_enum_map_boundary_1024b_vs_1025b_and_policy_locks() {
-    let make_variants = |n: usize| -> Vec<String> {
-        (0..n).map(|i| format!("V{i}")).collect()
-    };
+    let make_variants = |n: usize| -> Vec<String> { (0..n).map(|i| format!("V{i}")).collect() };
 
     let ir_program = crate::Program {
         module: None,
@@ -1282,6 +1296,7 @@ fn d3_gated_enum_map_boundary_1024b_vs_1025b_and_policy_locks() {
                     span: crate::Span::zero(),
                 },
             ],
+            is_unit: false,
             span: crate::Span::zero(),
         }],
         specs: Vec::new(),
@@ -1389,6 +1404,7 @@ fn d3_gated_int_bitset_63_255_256_and_bounded_inline_vec_and_arena_idx() {
                     span: crate::Span::zero(),
                 },
             ],
+            is_unit: false,
             span: crate::Span::zero(),
         }],
         specs: Vec::new(),
@@ -1447,7 +1463,10 @@ fn d3_gated_int_bitset_63_255_256_and_bounded_inline_vec_and_arena_idx() {
         out.rust_source
             .contains("pub struct BoundedInlineVec<T, const N: usize> {")
     );
-    assert!(out.rust_source.contains("pub oversized_vec: Vec<ScaledI64>,"));
+    assert!(
+        out.rust_source
+            .contains("pub oversized_vec: Vec<ScaledI64>,")
+    );
     assert!(
         out.rust_source
             .contains("pub next: ArenaIdx<D3Node>, // Zone A arena cycle edge")

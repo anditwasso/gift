@@ -470,10 +470,7 @@ fn is_anonymous_lifetime_at(bytes: &[u8], idx: usize) -> bool {
         return false;
     }
     let after = idx + 2;
-    if after < len && (is_ident_continue(bytes[after]) || bytes[after] == b'\'') {
-        return false;
-    }
-    true
+    !(after < len && (is_ident_continue(bytes[after]) || bytes[after] == b'\''))
 }
 
 fn is_explicitly_static_ref(ty: &str) -> bool {
@@ -1491,7 +1488,10 @@ mod tests {
     fn test_verify_cps_yield_static_boundary_rejects_cow_elided_lifetime() {
         let mut live = BTreeMap::new();
         live.insert(String::from("cached"), String::from("Cow<'_, str>"));
-        live.insert(String::from("static_cow"), String::from("Cow<'static, str>"));
+        live.insert(
+            String::from("static_cow"),
+            String::from("Cow<'static, str>"),
+        );
 
         let res = verify_cps_yield_static_boundary(&live);
         assert!(res.is_err());

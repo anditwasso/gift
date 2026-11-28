@@ -647,7 +647,9 @@ fn specialize_record_template(
     ))
 }
 
-pub(super) fn collect_generic_record_names(toks: &[RawTok]) -> BTreeSet<String> {
+pub(in crate::surface_desugarer) fn collect_generic_record_names(
+    toks: &[RawTok],
+) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut i = 0usize;
     let mut brace_depth = 0usize;
@@ -694,7 +696,7 @@ pub(super) fn collect_generic_record_names(toks: &[RawTok]) -> BTreeSet<String> 
     names
 }
 
-pub(super) fn rewrite_concrete_generic_record_refs(
+pub(in crate::surface_desugarer) fn rewrite_concrete_generic_record_refs(
     toks: &[RawTok],
     known_records: &BTreeSet<String>,
 ) -> (String, bool) {
@@ -758,7 +760,7 @@ pub(super) fn rewrite_concrete_generic_record_refs(
     (out, changed)
 }
 
-pub(super) fn desugar_generic_records(
+pub(in crate::surface_desugarer) fn desugar_generic_records(
     toks: &[RawTok],
     decls: &FileDecls,
 ) -> Result<(String, bool), String> {

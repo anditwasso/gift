@@ -770,18 +770,16 @@ fn fmt_expr(expr: &HirExpr) -> String {
             format!("({}{})", s, fmt_expr(expr))
         }
         HirExprKind::Binary { op, lhs, rhs } => {
-            if let (
-                HirType::Decimal { scale: sl, .. },
-                HirType::Decimal { scale: sr, .. },
-            ) = (&lhs.ty, &rhs.ty)
+            if let (HirType::Decimal { scale: sl, .. }, HirType::Decimal { scale: sr, .. }) =
+                (&lhs.ty, &rhs.ty)
             {
                 let max_scale = (*sl).max(*sr);
                 let align_operand = |e: &HirExpr, from_scale: u8| -> String {
                     let rendered = fmt_expr(e);
                     if from_scale < max_scale {
                         let diff = max_scale - from_scale;
-                        let factor = crate::decimal_units_lowering::checked_pow10_i128(diff)
-                            .unwrap_or(1);
+                        let factor =
+                            crate::decimal_units_lowering::checked_pow10_i128(diff).unwrap_or(1);
                         format!("({rendered}).checked_mul({factor}i128).expect(\"E-VM-OVERFLOW\")")
                     } else {
                         rendered
@@ -814,22 +812,46 @@ fn fmt_expr(expr: &HirExpr) -> String {
                         align_operand(rhs, *sr)
                     ),
                     BinaryOp::Eq => {
-                        format!("({} == {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                        format!(
+                            "({} == {})",
+                            align_operand(lhs, *sl),
+                            align_operand(rhs, *sr)
+                        )
                     }
                     BinaryOp::Ne => {
-                        format!("({} != {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                        format!(
+                            "({} != {})",
+                            align_operand(lhs, *sl),
+                            align_operand(rhs, *sr)
+                        )
                     }
                     BinaryOp::Lt => {
-                        format!("({} < {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                        format!(
+                            "({} < {})",
+                            align_operand(lhs, *sl),
+                            align_operand(rhs, *sr)
+                        )
                     }
                     BinaryOp::Le => {
-                        format!("({} <= {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                        format!(
+                            "({} <= {})",
+                            align_operand(lhs, *sl),
+                            align_operand(rhs, *sr)
+                        )
                     }
                     BinaryOp::Gt => {
-                        format!("({} > {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                        format!(
+                            "({} > {})",
+                            align_operand(lhs, *sl),
+                            align_operand(rhs, *sr)
+                        )
                     }
                     BinaryOp::Ge => {
-                        format!("({} >= {})", align_operand(lhs, *sl), align_operand(rhs, *sr))
+                        format!(
+                            "({} >= {})",
+                            align_operand(lhs, *sl),
+                            align_operand(rhs, *sr)
+                        )
                     }
                     BinaryOp::Range => format!("({} .. {})", fmt_expr(lhs), fmt_expr(rhs)),
                     BinaryOp::RangeInclusive => {
@@ -967,9 +989,14 @@ pub fn rename_decide(module: &mut HirModule, from: &str, to: &str) {
                 }
                 rename_block(&mut d.body, from, to);
             }
+            HirItem::Fn(f) => {
+                if f.name == from {
+                    f.name = to.to_string();
+                }
+            }
             HirItem::Invariant(inv) => rename_block(&mut inv.body, from, to),
             HirItem::TopConst { value, .. } => rename_expr(value, from, to),
-            HirItem::Unit(_) | HirItem::Port(_) | HirItem::Type(_) | HirItem::Fn(_) => {}
+            HirItem::Unit(_) | HirItem::Port(_) | HirItem::Type(_) => {}
         }
     }
 }
@@ -1075,4 +1102,3 @@ fn rename_expr(expr: &mut HirExpr, from: &str, to: &str) {
         | HirExprKind::Continue => {}
     }
 }
-

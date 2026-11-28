@@ -10,6 +10,7 @@ use super::types::{
     ReplayError,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 impl GftRec01Trace {
     /// Serializes the trace to canonical deterministic JSON (fixed field order,

@@ -25,7 +25,6 @@
 //!
 //!   Strictly deterministic `BTreeMap`/`BTreeSet` collections
 
-
 use std::collections::{BTreeMap, BTreeSet};
 
 mod emit_openapi;
@@ -205,4 +204,3 @@ fn collect_known_types(ir: &ContractIr) -> BTreeSet<String> {
     }
     known
 }
-

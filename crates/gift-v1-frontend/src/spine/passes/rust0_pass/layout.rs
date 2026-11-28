@@ -993,7 +993,7 @@ pub fn compute_optimal_struct_layout_bytes(
     let mut normalized: Vec<(usize, usize, &str)> = Vec::with_capacity(fields.len());
     let mut struct_align: usize = 1;
     for (name, raw_align, size) in fields {
-        let align = raw_align.max(1).next_power_of_two();
+        let align = (*raw_align).max(1).next_power_of_two();
         if align > struct_align {
             struct_align = align;
         }
@@ -1329,9 +1329,7 @@ pub(super) fn reorder_p1_fields_with_plan<'a>(
     enable_layout_opt: bool,
     struct_plan: Option<&StructLayoutPlan>,
 ) -> Vec<&'a P1Field> {
-    if enable_layout_opt
-        && let Some(plan) = struct_plan
-    {
+    if enable_layout_opt && let Some(plan) = struct_plan {
         let mut by_name: BTreeMap<&str, &'a P1Field> = BTreeMap::new();
         for f in fields {
             by_name.insert(f.name.as_str(), f);
@@ -1365,9 +1363,7 @@ pub(super) fn reorder_ir_record_fields_with_plan<'a>(
     enable_layout_opt: bool,
     struct_plan: Option<&StructLayoutPlan>,
 ) -> Vec<&'a crate::RecordField> {
-    if enable_layout_opt
-        && let Some(plan) = struct_plan
-    {
+    if enable_layout_opt && let Some(plan) = struct_plan {
         let mut by_name: BTreeMap<&str, &'a crate::RecordField> = BTreeMap::new();
         for f in fields {
             by_name.insert(f.name.as_str(), f);
@@ -1416,9 +1412,7 @@ pub(super) fn reorder_ir_design_states_with_plan<'a>(
     enable_layout_opt: bool,
     struct_plan: Option<&StructLayoutPlan>,
 ) -> Vec<&'a crate::DesignStateDecl> {
-    if enable_layout_opt
-        && let Some(plan) = struct_plan
-    {
+    if enable_layout_opt && let Some(plan) = struct_plan {
         let mut by_name: BTreeMap<&str, &'a crate::DesignStateDecl> = BTreeMap::new();
         for st in states {
             by_name.insert(st.name.as_str(), st);
@@ -1806,8 +1800,7 @@ mod wave19_layout_tests {
             ("half".to_owned(), 2, 2),
         ];
         // Sorted payload: 16 + 8 + 4 + 2 + 1 + 0 = 31 bytes, max_align = 16 -> total = 32, internal_pad = 0.
-        let (total_size, struct_align, internal_pad) =
-            compute_optimal_struct_layout_bytes(&fields);
+        let (total_size, struct_align, internal_pad) = compute_optimal_struct_layout_bytes(&fields);
         assert_eq!(struct_align, 16);
         assert_eq!(internal_pad, 0);
         assert_eq!(total_size, 32);
@@ -1821,22 +1814,58 @@ mod wave19_layout_tests {
         assert!(is_copy_rust_type("NonZeroU32", &copy_types));
         assert!(is_copy_rust_type("core::num::NonZeroI64", &copy_types));
 
-        assert_eq!(estimate_rust_type_align_size("Option<bool>", &layouts), (1, 1));
-        assert_eq!(estimate_rust_type_align_size("Option<char>", &layouts), (4, 4));
-        assert_eq!(estimate_rust_type_align_size("Option<NonZeroU8>", &layouts), (1, 1));
-        assert_eq!(estimate_rust_type_align_size("Option<NonZeroI16>", &layouts), (2, 2));
+        assert_eq!(
+            estimate_rust_type_align_size("Option<bool>", &layouts),
+            (1, 1)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<char>", &layouts),
+            (4, 4)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<NonZeroU8>", &layouts),
+            (1, 1)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<NonZeroI16>", &layouts),
+            (2, 2)
+        );
         assert_eq!(
             estimate_rust_type_align_size("Option<core::num::NonZeroU32>", &layouts),
             (4, 4)
         );
-        assert_eq!(estimate_rust_type_align_size("Option<NonZeroI64>", &layouts), (8, 8));
-        assert_eq!(estimate_rust_type_align_size("Option<NonZeroU128>", &layouts), (16, 16));
-        assert_eq!(estimate_rust_type_align_size("Option<Box<i64>>", &layouts), (8, 8));
-        assert_eq!(estimate_rust_type_align_size("Option<ArenaIdx<Node>>", &layouts), (4, 4));
-        assert_eq!(estimate_rust_type_align_size("Option<GenArenaIdx<Node>>", &layouts), (8, 8));
-        assert_eq!(estimate_rust_type_align_size("Option<&'static str>", &layouts), (8, 16));
-        assert_eq!(estimate_rust_type_align_size("Option<String>", &layouts), (8, 24));
-        assert_eq!(estimate_rust_type_align_size("Option<Vec<u8>>", &layouts), (8, 24));
+        assert_eq!(
+            estimate_rust_type_align_size("Option<NonZeroI64>", &layouts),
+            (8, 8)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<NonZeroU128>", &layouts),
+            (16, 16)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<Box<i64>>", &layouts),
+            (8, 8)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<ArenaIdx<Node>>", &layouts),
+            (4, 4)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<GenArenaIdx<Node>>", &layouts),
+            (8, 8)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<&'static str>", &layouts),
+            (8, 16)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<String>", &layouts),
+            (8, 24)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<Vec<u8>>", &layouts),
+            (8, 24)
+        );
 
         // Result<T, E> must preserve align | size.
         let (ra, rs) = estimate_rust_type_align_size("Result<u8, u64>", &layouts);

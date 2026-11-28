@@ -169,17 +169,18 @@ def giftRust0Design : Rust0LangDesign :=
 
 theorem paretoVector_le_gift (other : Rust0LangDesign) (i : Fin 4) :
     paretoVector other i ≤ paretoVector giftRust0Design i := by
+  rcases other with ⟨za, pe, fu, det, cr⟩
   rcases i with ⟨val, _⟩
   unfold paretoVector
   cases val with
-  | zero => dsimp [runtimeSpeedScore, giftRust0Design]; cases other.zeroAlloc <;> cases other.proofErased <;> decide
+  | zero => dsimp [runtimeSpeedScore, giftRust0Design]; cases za <;> cases pe <;> simp
   | succ v1 =>
     cases v1 with
-    | zero => dsimp [memorySafetyScore, giftRust0Design]; cases other.forbidUnsafe <;> decide
+    | zero => dsimp [memorySafetyScore, giftRust0Design]; cases fu <;> simp
     | succ v2 =>
       cases v2 with
-      | zero => dsimp [determinismScore, giftRust0Design]; cases other.deterministic <;> decide
-      | succ _ => dsimp [ejectabilityScore, giftRust0Design]; cases other.cleanRustEject <;> decide
+      | zero => dsimp [determinismScore, giftRust0Design]; cases det <;> simp
+      | succ _ => dsimp [ejectabilityScore, giftRust0Design]; cases cr <;> simp
 
 theorem runtime_speed_pareto_undominated :
     ∀ (other : Rust0LangDesign),

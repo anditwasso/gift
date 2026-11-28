@@ -804,8 +804,8 @@ pub fn verify_nonlinear_arithmetic(
                 Some(err.to_string()),
             )
         })?;
-        let valid_target =
-            receipt.verified_target == GfcFormula::Bot || receipt.verified_target == obligation.formula;
+        let valid_target = receipt.verified_target == GfcFormula::Bot
+            || receipt.verified_target == obligation.formula;
         if !valid_target {
             return Err(KernelCheckDiagnostic::new(
                 "E-VER-NONLINEAR-UNPROVED",
@@ -860,7 +860,10 @@ mod tests {
     fn termination_measure_passes_lexicographic_decrease_and_rejects_non_decreasing() {
         let valid_lex = TerminationObligation {
             loop_name: "drain_queue".to_string(),
-            prev_measure: vec![GfcTerm::Var("outer".to_string()), GfcTerm::Var("inner".to_string())],
+            prev_measure: vec![
+                GfcTerm::Var("outer".to_string()),
+                GfcTerm::Var("inner".to_string()),
+            ],
             next_measure: vec![
                 GfcTerm::Var("outer_next".to_string()),
                 GfcTerm::Var("inner_next".to_string()),

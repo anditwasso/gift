@@ -15,9 +15,7 @@
 //! 3. Deriving the minimal 3-Zone cut directly from the verified module graph
 //!    ([`plan_topology_from_module_graph`]).
 
-use crate::rust0_crate_emitter::{
-    CrateEmitConfig, EmittedRustCrate, emit_publishable_rust0_crate,
-};
+use crate::rust0_crate_emitter::{CrateEmitConfig, EmittedRustCrate, emit_publishable_rust0_crate};
 use crate::workspace_manifest::Rust0ArchitectureLimits;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -430,8 +428,10 @@ mod tests {
             },
         ];
         let edges = vec![("logic".to_string(), "types".to_string())];
-        let mut limits = Rust0ArchitectureLimits::default();
-        limits.auto_upgrade_workspace_on_io_ports = true;
+        let limits = Rust0ArchitectureLimits {
+            auto_upgrade_workspace_on_io_ports: true,
+            ..Rust0ArchitectureLimits::default()
+        };
 
         let plan = plan_topology_from_module_graph(&nodes, &edges, &limits)
             .expect("pure Zone A DAG must succeed");
@@ -460,18 +460,17 @@ mod tests {
             },
         ];
         let edges = vec![
-            (
-                "workflow_transfer".to_string(),
-                "core_ledger".to_string(),
-            ),
+            ("workflow_transfer".to_string(), "core_ledger".to_string()),
             (
                 "host_pg_adapter".to_string(),
                 "workflow_transfer".to_string(),
             ),
             ("host_pg_adapter".to_string(), "core_ledger".to_string()),
         ];
-        let mut limits = Rust0ArchitectureLimits::default();
-        limits.auto_upgrade_workspace_on_io_ports = true;
+        let mut limits = Rust0ArchitectureLimits {
+            auto_upgrade_workspace_on_io_ports: true,
+            ..Rust0ArchitectureLimits::default()
+        };
 
         let plan = plan_topology_from_module_graph(&nodes, &edges, &limits)
             .expect("valid 3-zone DAG must succeed");

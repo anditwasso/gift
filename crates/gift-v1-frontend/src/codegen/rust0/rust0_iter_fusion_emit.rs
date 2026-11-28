@@ -868,8 +868,18 @@ fn upstream_has_impure_closure(src: &str, code_mask: &[bool], dot_pos: usize) ->
             b';' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => break,
             b'=' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
                 let before_eq = if prev > 0 { bytes[prev - 1] } else { 0 };
-                let after_eq = if prev + 1 < bytes.len() { bytes[prev + 1] } else { 0 };
-                if before_eq != b'=' && before_eq != b'!' && before_eq != b'<' && before_eq != b'>' && after_eq != b'=' && after_eq != b'>' {
+                let after_eq = if prev + 1 < bytes.len() {
+                    bytes[prev + 1]
+                } else {
+                    0
+                };
+                if before_eq != b'='
+                    && before_eq != b'!'
+                    && before_eq != b'<'
+                    && before_eq != b'>'
+                    && after_eq != b'='
+                    && after_eq != b'>'
+                {
                     break;
                 }
             }
@@ -905,8 +915,18 @@ fn upstream_has_impure_closure(src: &str, code_mask: &[bool], dot_pos: usize) ->
             b'}' => in_brace_depth = in_brace_depth.saturating_sub(1),
             b'=' if in_brace_depth > 0 => {
                 let prev_b = if k > 0 { act_bytes[k - 1] } else { 0 };
-                let next_b = if k + 1 < act_bytes.len() { act_bytes[k + 1] } else { 0 };
-                if prev_b != b'=' && prev_b != b'!' && prev_b != b'<' && prev_b != b'>' && next_b != b'=' && next_b != b'>' {
+                let next_b = if k + 1 < act_bytes.len() {
+                    act_bytes[k + 1]
+                } else {
+                    0
+                };
+                if prev_b != b'='
+                    && prev_b != b'!'
+                    && prev_b != b'<'
+                    && prev_b != b'>'
+                    && next_b != b'='
+                    && next_b != b'>'
+                {
                     return true;
                 }
             }

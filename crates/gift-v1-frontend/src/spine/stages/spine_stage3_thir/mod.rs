@@ -990,7 +990,6 @@ fn check_program_thir_internal(
 
     // 6. Run native HIR -> FinalParadigmChecker bridge for MVS-2A paradigm,
     //    Maranget exhaustiveness/redundancy, and runtime type-inspection checks.
-    #[cfg(any(test, feature = "fuzz-harness"))]
     merge_final_paradigm_diagnostics(program, &mut diags);
 
     if diags.is_empty() {

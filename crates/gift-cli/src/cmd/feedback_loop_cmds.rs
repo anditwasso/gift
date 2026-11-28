@@ -654,7 +654,10 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
         }
     };
 
-    let raw_json = match read_bounded_utf8_with_limit(Path::new(&parsed.event_json_path), MAX_INPUT_BYTES as u64) {
+    let raw_json = match read_bounded_utf8_with_limit(
+        Path::new(&parsed.event_json_path),
+        MAX_INPUT_BYTES as u64,
+    ) {
         Ok(content) => content,
         Err(err) => {
             return emit_cli_error(
@@ -788,7 +791,10 @@ pub fn cmd_spec_trace(args: &[String]) -> i32 {
         }
     };
 
-    let source = match read_bounded_utf8_with_limit(Path::new(&parsed.gift_file_path), MAX_INPUT_BYTES as u64) {
+    let source = match read_bounded_utf8_with_limit(
+        Path::new(&parsed.gift_file_path),
+        MAX_INPUT_BYTES as u64,
+    ) {
         Ok(content) => content,
         Err(err) => {
             return emit_cli_error(
@@ -838,7 +844,10 @@ pub fn cmd_evidence_gate(args: &[String]) -> i32 {
         }
     };
 
-    let source = match read_bounded_utf8_with_limit(Path::new(&parsed.gift_file_path), MAX_INPUT_BYTES as u64) {
+    let source = match read_bounded_utf8_with_limit(
+        Path::new(&parsed.gift_file_path),
+        MAX_INPUT_BYTES as u64,
+    ) {
         Ok(content) => content,
         Err(err) => {
             return emit_cli_error(

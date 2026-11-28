@@ -418,7 +418,10 @@ fn collect_and_compile_matches_expr(
     }
 }
 
-pub(super) fn infer_simple_expr_type(expr: &Expr, var_types: &BTreeMap<String, Type>) -> Option<Type> {
+pub(super) fn infer_simple_expr_type(
+    expr: &Expr,
+    var_types: &BTreeMap<String, Type>,
+) -> Option<Type> {
     match expr {
         Expr::IntLit(_) | Expr::DecimalLit { .. } | Expr::DurationLit { .. } => Some(Type::Int),
         Expr::BoolLit(_) => Some(Type::Bool),
@@ -559,4 +562,3 @@ pub(super) fn expr_to_rust_str(expr: &Expr) -> String {
         }
     }
 }
-

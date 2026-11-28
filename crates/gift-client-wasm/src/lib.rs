@@ -3,7 +3,15 @@
 #![cfg_attr(all(target_arch = "wasm32", not(test)), no_std)]
 #![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
 #![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 
 //! Zero-allocation `#![no_std]` WebAssembly client kernel for Gift.
 //!
@@ -43,14 +51,40 @@ const SHA256_K: [u32; 64] = [
 #[inline(never)]
 const fn sha256_compress_block(state: [u32; 8], block: &[u8; 64]) -> [u32; 8] {
     let mut w = [0u32; 16];
-    let [s0_init, s1_init, s2_init, s3_init, s4_init, s5_init, s6_init, s7_init] = state;
+    let [
+        s0_init,
+        s1_init,
+        s2_init,
+        s3_init,
+        s4_init,
+        s5_init,
+        s6_init,
+        s7_init,
+    ] = state;
     let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h) = (
         s0_init, s1_init, s2_init, s3_init, s4_init, s5_init, s6_init, s7_init,
     );
     let mut block_rest: &[u8] = block;
     let mut k_rest: &[u32] = &SHA256_K;
     while let [k, k_tail @ ..] = k_rest {
-        let [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15] = w;
+        let [
+            w0,
+            w1,
+            w2,
+            w3,
+            w4,
+            w5,
+            w6,
+            w7,
+            w8,
+            w9,
+            w10,
+            w11,
+            w12,
+            w13,
+            w14,
+            w15,
+        ] = w;
         let wi = if let [b0, b1, b2, b3, tail @ ..] = block_rest {
             block_rest = tail;
             u32::from_be_bytes([*b0, *b1, *b2, *b3])
@@ -101,10 +135,71 @@ pub const fn sha256_nostd(bytes: &[u8]) -> [u8; 32] {
     ];
     let mut rest = bytes;
     while let [
-        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19,
-        b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, b32, b33, b34, b35, b36, b37,
-        b38, b39, b40, b41, b42, b43, b44, b45, b46, b47, b48, b49, b50, b51, b52, b53, b54, b55,
-        b56, b57, b58, b59, b60, b61, b62, b63, tail @ ..,
+        b0,
+        b1,
+        b2,
+        b3,
+        b4,
+        b5,
+        b6,
+        b7,
+        b8,
+        b9,
+        b10,
+        b11,
+        b12,
+        b13,
+        b14,
+        b15,
+        b16,
+        b17,
+        b18,
+        b19,
+        b20,
+        b21,
+        b22,
+        b23,
+        b24,
+        b25,
+        b26,
+        b27,
+        b28,
+        b29,
+        b30,
+        b31,
+        b32,
+        b33,
+        b34,
+        b35,
+        b36,
+        b37,
+        b38,
+        b39,
+        b40,
+        b41,
+        b42,
+        b43,
+        b44,
+        b45,
+        b46,
+        b47,
+        b48,
+        b49,
+        b50,
+        b51,
+        b52,
+        b53,
+        b54,
+        b55,
+        b56,
+        b57,
+        b58,
+        b59,
+        b60,
+        b61,
+        b62,
+        b63,
+        tail @ ..,
     ] = rest
     {
         let block = [

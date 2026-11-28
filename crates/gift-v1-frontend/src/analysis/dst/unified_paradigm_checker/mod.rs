@@ -18,7 +18,7 @@ mod model;
 #[cfg(test)]
 mod tests;
 
-use crate::llm_compact_diag::{ErrorCode, SourceSpan, UnifiedDiagnostic};
+use crate::llm_compact_diag::{DiagDomain, ErrorCode, SourceSpan, UnifiedDiagnostic};
 
 pub use checker::FinalParadigmChecker;
 pub use hir_bridge::check_hir_with_final_paradigm;
@@ -29,14 +29,24 @@ pub use model::{
 };
 
 /// Builds a [`UnifiedDiagnostic`] from a full canonical `E-<DOMAIN>-<SLUG>` code literal.
+///
+/// Total by construction: the crate denies `clippy::expect_used` and `clippy::panic`, and a
+/// diagnostic-emitting path must never unwind. Every call site passes a canonical literal, so
+/// the fallback arm is unreachable in practice and merely keeps the function total.
 fn paradigm_error(
     full_code: &str,
     span: SourceSpan,
     message: impl Into<String>,
 ) -> UnifiedDiagnostic {
-    let parsed = ErrorCode::parse(full_code)
-        .expect("canonical E-<DOMAIN>-<SLUG> diagnostic code");
-    UnifiedDiagnostic::error(parsed.domain, parsed.slug, span, message)
+    match ErrorCode::parse(full_code) {
+        Some(parsed) => UnifiedDiagnostic::error(parsed.domain, parsed.slug, span, message),
+        None => UnifiedDiagnostic::error(
+            DiagDomain::Ver,
+            "MALFORMED-DIAGNOSTIC-CODE",
+            span,
+            format!("{full_code}: {}", message.into()),
+        ),
+    }
 }
 
 fn is_forbidden_runtime_type_inspect_op(name: &str) -> bool {

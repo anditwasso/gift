@@ -274,7 +274,13 @@ theorem decimal_multi_entry_ledger_conservation {s : Nat}
 /-! ## Part 3: `Z^7` SI Dimensional Vector Algebra -/
 
 structure DimVec where
-  m : Int; kg : Int; s : Int; a : Int; k : Int; mol : Int; cd : Int
+  m   : Int
+  kg  : Int
+  s   : Int
+  a   : Int
+  k   : Int
+  mol : Int
+  cd  : Int
   deriving DecidableEq, Repr
 
 def dimOne : DimVec := ⟨0, 0, 0, 0, 0, 0, 0⟩
@@ -301,8 +307,8 @@ theorem dim_abelian_group :
   , fun d₁ d₂ => by cases d₁; cases d₂; simp only [dimMul, Int.add_comm]
   , fun d => by cases d; simp only [dimMul, dimOne, Int.add_zero]
   , fun d => by cases d; simp only [dimMul, dimOne, Int.zero_add]
-  , fun d => by cases d; simp only [dimMul, dimInv, dimOne, Int.add_right_neg]
-  , fun d => by cases d; simp only [dimMul, dimInv, dimOne, Int.add_left_neg]
-  , fun d₁ d₂ => by cases d₁; cases d₂; simp only [dimDiv, dimMul]; congr 1 <;> omega ⟩
+  , fun d => by cases d; simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]; exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+  , fun d => by cases d; simp only [dimMul, dimInv, dimOne, DimVec.mk.injEq]; exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+  , fun d₁ d₂ => by cases d₁; cases d₂; simp only [dimDiv, dimMul, DimVec.mk.injEq]; exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩ ⟩
 
 end Gift08

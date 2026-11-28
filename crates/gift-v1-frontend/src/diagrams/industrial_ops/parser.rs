@@ -448,4 +448,3 @@ fn classify_function_zone(line: &str) -> (&'static str, Vec<String>) {
         ("ZoneA", effects)
     }
 }
-

@@ -63,12 +63,15 @@ fn find_nearest_gift_toml_manifest(start: &Path) -> Option<PathBuf> {
 fn validate_gift_toml_class1_laws(path: &Path, raw: &str) -> Result<(), Vec<String>> {
     let manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(raw)
         .map_err(|err| vec![format!("{err} (`{}`)", path.display())])?;
-    manifest.limits.validate_class1_laws().map_err(|violations| {
-        violations
-            .into_iter()
-            .map(|v| format!("{v} (`{}`)", path.display()))
-            .collect()
-    })
+    manifest
+        .limits
+        .validate_class1_laws()
+        .map_err(|violations| {
+            violations
+                .into_iter()
+                .map(|v| format!("{v} (`{}`)", path.display()))
+                .collect()
+        })
 }
 
 fn bytes_to_hex(bytes: &[u8]) -> String {
@@ -2012,7 +2015,8 @@ fn build_explain_catalog() -> (BTreeMap<String, ExplainRecord>, BTreeMap<String,
         );
     }
 
-    if let Ok(catalog) = serde_json::from_str::<SpecErrorCodeCatalog>(EMBEDDED_SPEC_ERROR_CODES_JSON)
+    if let Ok(catalog) =
+        serde_json::from_str::<SpecErrorCodeCatalog>(EMBEDDED_SPEC_ERROR_CODES_JSON)
     {
         let all_entries = catalog
             .codes
@@ -2040,11 +2044,7 @@ fn build_explain_catalog() -> (BTreeMap<String, ExplainRecord>, BTreeMap<String,
                 } else if !spec.prefix.is_empty() {
                     spec.prefix
                 } else {
-                    canonical
-                        .split('-')
-                        .take(2)
-                        .collect::<Vec<_>>()
-                        .join("-")
+                    canonical.split('-').take(2).collect::<Vec<_>>().join("-")
                 };
                 let explanation = if !spec.description.is_empty() {
                     spec.description

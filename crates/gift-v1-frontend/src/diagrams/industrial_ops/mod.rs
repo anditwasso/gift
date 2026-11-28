@@ -17,7 +17,6 @@
 //!
 //!   **Production Observability, W3C TraceContext & SIGTERM Graceful-Drain Topology** (`prod_observability_sigterm`)
 
-
 use std::collections::{BTreeMap, BTreeSet};
 
 mod cyclonedx_slsa;

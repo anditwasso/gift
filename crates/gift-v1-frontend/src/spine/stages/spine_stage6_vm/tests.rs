@@ -345,8 +345,7 @@ fn test_for_loop_with_match_and_record_field_access() {
     "#;
 
     let prog = parse(src).expect("should parse nested for + match + record program");
-    let run =
-        run_program_on_vm(&prog, "main", None).expect("loop match record run should succeed");
+    let run = run_program_on_vm(&prog, "main", None).expect("loop match record run should succeed");
     // (10 - 10) + (20 - 20) + (30 + 25) + (40 + 35) = 130.
     assert_eq!(run.value, VmVal::Int(130));
     assert!(run.fuel_used <= run.wcf_upper);
@@ -367,8 +366,7 @@ fn test_decimal_and_duration_lit_evaluation() {
     "#;
 
     let prog = parse(src).expect("should parse decimal + duration program");
-    let run =
-        run_program_on_vm(&prog, "main", None).expect("decimal/duration run should succeed");
+    let run = run_program_on_vm(&prog, "main", None).expect("decimal/duration run should succeed");
     // 1250 + 75 + 2000 + 500 = 3825.
     assert_eq!(run.value, VmVal::Int(3825));
     assert!(run.fuel_used <= run.wcf_upper);
@@ -396,8 +394,7 @@ fn test_comparison_operator_parity() {
     "#;
 
     let prog = parse(src).expect("should parse comparison parity program");
-    let run =
-        run_program_on_vm(&prog, "main", None).expect("comparison parity run should succeed");
+    let run = run_program_on_vm(&prog, "main", None).expect("comparison parity run should succeed");
     // m_lt = 2 + 4 + 8 = 14, m_eq = 1 + 8 + 32 = 41, m_gt = 2 + 16 + 32 = 50 => 144150.
     assert_eq!(run.value, VmVal::Int(144150));
     assert!(run.fuel_used <= run.wcf_upper);
@@ -498,8 +495,8 @@ fn test_p1_vm_zero_iteration_loop_and_surface_rejection() {
     assert_eq!(res.steps_executed, 2);
 
     let invalid_semicolon = "fn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
-    let errs = compile_p1_source_to_vm(invalid_semicolon)
-        .expect_err("P-1 surface must reject semicolons");
+    let errs =
+        compile_p1_source_to_vm(invalid_semicolon).expect_err("P-1 surface must reject semicolons");
     assert!(
         errs.iter()
             .any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON"))
@@ -598,8 +595,7 @@ fn test_p1_compile_and_run_directly_from_program_ir() {
     assert!(vm_prog.ops.contains(&P1VmOp::LoadConst(1)));
     assert_eq!(vm_prog.ops.last(), Some(&P1VmOp::Halt));
 
-    let res =
-        run_p1_vm_program(&vm_prog).expect("IR-compiled VM program should execute cleanly");
+    let res = run_p1_vm_program(&vm_prog).expect("IR-compiled VM program should execute cleanly");
     assert!(res.halted_cleanly);
     assert_eq!(res.invariants_checked, 5);
     assert!(res.steps_executed <= vm_prog.fuel_budget);

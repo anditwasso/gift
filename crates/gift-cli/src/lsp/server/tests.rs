@@ -120,8 +120,7 @@ fn diagnostics_detect_forbidden_at_hashmap_day_duration_and_unbalanced_braces() 
 #[test]
 fn did_change_updates_document_and_republishes_diagnostics() {
     let mut server = LspServer::new();
-    let _ =
-        server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
+    let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
 
     let open_msg = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///ledger.gift","text":"@bad\nfn main() -> Int { 1 }"}}}"#;
     let out_open = server.handle_message(open_msg);
@@ -144,8 +143,7 @@ fn did_change_updates_document_and_republishes_diagnostics() {
 #[test]
 fn hover_covers_core_gift_keywords_and_types() {
     let mut server = LspServer::new();
-    let _ =
-        server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
+    let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
     let src = "design Ledger {\n    spec conserves Decimal BTreeMap\n}\n";
     let open = format!(
         r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///d.gift","text":"{}"}}}}}}"#,
@@ -191,8 +189,7 @@ fn decimal_literal_with_d_suffix_is_not_flagged_as_day_duration() {
 #[test]
 fn definition_locates_local_function_declaration() {
     let mut server = LspServer::new();
-    let _ =
-        server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
+    let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
     let src = "fn helper() -> Int { 42 }\nfn main() -> Int { helper() }\n";
     let open = format!(
         r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///def.gift","text":"{}"}}}}}}"#,
@@ -210,8 +207,7 @@ fn definition_locates_local_function_declaration() {
 #[test]
 fn unified_inlay_hint_hover_formatting_and_counterexample_diagnostics_end_to_end() {
     let mut server = LspServer::new();
-    let _ =
-        server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
+    let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
     let src = "\
 unit Escrow3 {
   buyer: Int
@@ -338,8 +334,8 @@ fn settle(o: Order) -> Int {
         r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///p1/bad.gift","languageId":"gift","version":1,"text":"{}"}}}}}}"#,
         p1_escape_json(bad_p1)
     );
-    let bad_resp = handle_p1_jsonrpc_message(&open_bad)
-        .expect("didOpen error must return publishDiagnostics");
+    let bad_resp =
+        handle_p1_jsonrpc_message(&open_bad).expect("didOpen error must return publishDiagnostics");
     assert!(
         bad_resp.contains(r#""method":"textDocument/publishDiagnostics""#),
         "bad_resp: {bad_resp}"
@@ -358,16 +354,15 @@ fn settle(o: Order) -> Int {
         r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///p1/bad.gift","version":2}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
         p1_escape_json(valid_p1)
     );
-    let change_resp = handle_p1_jsonrpc_message(&change_ok)
-        .expect("didChange must return publishDiagnostics");
+    let change_resp =
+        handle_p1_jsonrpc_message(&change_ok).expect("didChange must return publishDiagnostics");
     assert!(
         change_resp.contains(r#""diagnostics":[]"#),
         "expected clean diagnostics after didChange fix: {change_resp}"
     );
 
     let hover_req = r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///p1/vault.gift"},"position":{"line":0,"character":1}}}"#;
-    let hover_resp =
-        handle_p1_jsonrpc_message(hover_req).expect("hover must return markdown docs");
+    let hover_resp = handle_p1_jsonrpc_message(hover_req).expect("hover must return markdown docs");
     assert!(
         hover_resp.contains("`type`"),
         "hover on `type`: {hover_resp}"
@@ -385,10 +380,9 @@ fn settle(o: Order) -> Int {
         "hover on `settle`: {hover_fn_resp}"
     );
 
-    let shutdown_resp = handle_p1_jsonrpc_message(
-        r#"{"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}"#,
-    )
-    .expect("shutdown must return null result");
+    let shutdown_resp =
+        handle_p1_jsonrpc_message(r#"{"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}"#)
+            .expect("shutdown must return null result");
     assert_eq!(shutdown_resp, r#"{"jsonrpc":"2.0","id":3,"result":null}"#);
     assert_eq!(
         handle_p1_jsonrpc_message(r#"{"jsonrpc":"2.0","method":"exit","params":null}"#),
@@ -450,7 +444,8 @@ fn incremental_db_early_cutoff_rechecks_only_changed_fn_and_skips_downstream() {
     assert_eq!(CHECK_CALLS.load(Ordering::SeqCst), 2);
 
     // Edit ONLY `beta`'s body while keeping top-level interface_digest unchanged.
-    let provider_v2 = "module provider;\n\nfn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2 +? 3\n}\n";
+    let provider_v2 =
+        "module provider;\n\nfn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2 +? 3\n}\n";
     let o3 = db.update_document_incremental("file:///provider.gift", provider_v2);
     assert!(
         o3.early_cutoff,
@@ -519,8 +514,7 @@ fn incremental_db_interface_change_rechecks_downstream_dependents() {
 #[test]
 fn lsp_server_did_change_and_stdio_loop_trigger_incremental_early_cutoff() {
     let mut server = LspServer::new();
-    let _ =
-        server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
+    let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
     let v1 = "fn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2\n}\n";
     let v2_bad = "fn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    let m: HashMap<Int, Int> = 0;\n    2\n}\n";
     let v3_fixed = "fn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2 +? 3\n}\n";
@@ -906,10 +900,9 @@ fn validate(x: Int) -> Outcome<Int, ErrKind> {
     );
 
     // Also verify P-1 JSON-RPC handler advertises all 4 capabilities and returns Fix-It edits
-    let p1_init = handle_p1_jsonrpc_message(
-        r#"{"jsonrpc":"2.0","id":10,"method":"initialize","params":{}}"#,
-    )
-    .expect("p1 initialize response");
+    let p1_init =
+        handle_p1_jsonrpc_message(r#"{"jsonrpc":"2.0","id":10,"method":"initialize","params":{}}"#)
+            .expect("p1 initialize response");
     assert!(
         p1_init.contains(r#""codeActionProvider":true"#),
         "p1 init: {p1_init}"
@@ -956,8 +949,7 @@ fn settle(o: Order) -> Int {
 }
 ";
     let mut server = LspServer::new();
-    let _ =
-        server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
+    let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
     let open_msg = format!(
         r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_sym.gift","version":1,"text":"{}"}}}}}}"#,
         escape_json_string(src)
@@ -1015,8 +1007,7 @@ fn process(o: Order) -> Order {
 }
 ";
     let mut server = LspServer::new();
-    let _ =
-        server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
+    let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
     let open_a = format!(
         r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_ref_a.gift","version":1,"text":"{}"}}}}}}"#,
         escape_json_string(doc_a)
@@ -1079,8 +1070,7 @@ fn main() -> Bool {
 }
 ";
     let mut server = LspServer::new();
-    let _ =
-        server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
+    let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
     let open_msg = format!(
         r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_sig.gift","version":1,"text":"{}"}}}}}}"#,
         escape_json_string(src)
@@ -1119,8 +1109,7 @@ fn main() -> Bool {
 
 #[test]
 fn cursor_byte_offset_multibyte_utf8_and_surrogate_pairs_never_panic() {
-    let src =
-        "// 中文注释 + 🦀 emoji\nfn transfer(a: Int, b: Int) -> Int { a + b }\n// café 🦀\n";
+    let src = "// 中文注释 + 🦀 emoji\nfn transfer(a: Int, b: Int) -> Int { a + b }\n// café 🦀\n";
 
     // Sweep every line and every column past line length, verifying every offset is a valid char boundary
     // and slicing `&src[..off]` never panics.
@@ -1190,8 +1179,7 @@ fn read_lsp_frame_rejects_excessive_header_count_and_endless_blank_lines() {
 
     let endless_blanks = "\r\n".repeat(MAX_LSP_HEADER_COUNT + 2);
     let mut blank_cursor = Cursor::new(endless_blanks.into_bytes());
-    let blank_err =
-        read_lsp_frame(&mut blank_cursor).expect_err("endless blank lines must fail");
+    let blank_err = read_lsp_frame(&mut blank_cursor).expect_err("endless blank lines must fail");
     assert_eq!(blank_err.kind(), io::ErrorKind::InvalidData);
     assert!(
         blank_err.to_string().contains("MAX_LSP_HEADER_COUNT"),
@@ -1221,14 +1209,10 @@ fn utf16_conversion_and_non_ascii_word_def_ref_diag_ranges_are_exact() {
     // Diagnostic range & severity: real token span for `HashMap` + ERROR vs WARNING
     let diag_src = "fn f() -> Int { let m: HashMap<Int, Int> = 0; }";
     let hm_byte = diag_src.find("HashMap").expect("HashMap byte");
-    let err_diag =
-        LspDiagnostic::new(0, hm_byte, "E-COL-NONDETERMINISTIC", "forbidden HashMap");
+    let err_diag = LspDiagnostic::new(0, hm_byte, "E-COL-NONDETERMINISTIC", "forbidden HashMap");
     let warn_diag = LspDiagnostic::new(0, hm_byte, "W-STYLE-UNUSED", "unused variable");
-    let pub_json = format_publish_diagnostics(
-        "file:///utf16.gift",
-        Some(diag_src),
-        &[err_diag, warn_diag],
-    );
+    let pub_json =
+        format_publish_diagnostics("file:///utf16.gift", Some(diag_src), &[err_diag, warn_diag]);
     let parsed: Value = serde_json::from_str(&pub_json).expect("valid publishDiagnostics JSON");
     let ds = parsed["params"]["diagnostics"]
         .as_array()
@@ -1269,10 +1253,8 @@ fn incremental_content_changes_apply_utf16_ranges_and_full_fallback() {
     );
 
     // Full-document fallback when `range` is omitted
-    let full = apply_incremental_content_changes(
-        &updated,
-        &[json!({ "text": "fn z() -> Int { 0 }\n" })],
-    );
+    let full =
+        apply_incremental_content_changes(&updated, &[json!({ "text": "fn z() -> Int { 0 }\n" })]);
     assert_eq!(full, "fn z() -> Int { 0 }\n");
 }
 

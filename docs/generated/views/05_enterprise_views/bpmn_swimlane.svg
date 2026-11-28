@@ -1,173 +1,166 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg width="771pt" height="653pt"
- viewBox="0.00 0.00 771.00 652.88" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 648.88)">
-<title>bpmn_swimlane</title>
-<polygon fill="white" stroke="transparent" points="-4,4 -4,-648.88 767,-648.88 767,4 -4,4"/>
-<g id="clust1" class="cluster">
-<title>cluster_lane_client</title>
-<polygon fill="#eef2ff" stroke="#e0e7ff" points="106,-8 106,-243.88 370,-243.88 370,-8 106,-8"/>
-<text text-anchor="middle" x="238" y="-228.68" font-family="Times,serif" font-size="14.00">Client</text>
-</g>
-<g id="clust2" class="cluster">
-<title>cluster_lane_api</title>
-<polygon fill="#ecfeff" stroke="#cffafe" points="378,-120.44 378,-374.88 691,-374.88 691,-120.44 378,-120.44"/>
-<text text-anchor="middle" x="534.5" y="-359.68" font-family="Times,serif" font-size="14.00">API/Entry</text>
-</g>
-<g id="clust3" class="cluster">
-<title>cluster_lane_core</title>
-<polygon fill="#fffbeb" stroke="#fef3c7" points="8,-276.88 8,-636.88 298,-636.88 298,-276.88 8,-276.88"/>
-<text text-anchor="middle" x="153" y="-621.68" font-family="Times,serif" font-size="14.00">Core Design</text>
-</g>
-<g id="clust4" class="cluster">
-<title>cluster_lane_storage</title>
-<polygon fill="#ecfdf5" stroke="#d1fae5" points="407,-407.88 407,-505.88 549,-505.88 549,-407.88 407,-407.88"/>
-<text text-anchor="middle" x="478" y="-490.68" font-family="Times,serif" font-size="14.00">Storage/Effects</text>
-</g>
-<!-- bpmn_start -->
-<g id="node1" class="node">
-<title>bpmn_start</title>
-<ellipse fill="none" stroke="black" cx="338" cy="-146.44" rx="23.59" ry="23.59"/>
-<text text-anchor="middle" x="338" y="-143.94" font-family="Helvetica,sans-Serif" font-size="10.00">Start</text>
-</g>
-<!-- task_client_send -->
-<g id="node2" class="node">
-<title>task_client_send</title>
-<path fill="none" stroke="black" d="M350,-52C350,-52 234,-52 234,-52 228,-52 222,-46 222,-40 222,-40 222,-28 222,-28 222,-22 228,-16 234,-16 234,-16 350,-16 350,-16 356,-16 362,-22 362,-28 362,-28 362,-40 362,-40 362,-46 356,-52 350,-52"/>
-<text text-anchor="middle" x="292" y="-31.5" font-family="Helvetica,sans-Serif" font-size="10.00">Submit Signed Command</text>
-</g>
-<!-- bpmn_start&#45;&gt;task_client_send -->
-<g id="edge1" class="edge">
-<title>bpmn_start&#45;&gt;task_client_send</title>
-<path fill="none" stroke="black" d="M329.24,-124.41C321.83,-106.61 311.16,-80.99 303.14,-61.74"/>
-<polygon fill="black" stroke="black" points="306.29,-60.21 299.22,-52.33 299.83,-62.9 306.29,-60.21"/>
-<text text-anchor="middle" x="339" y="-73.8" font-family="Times,serif" font-size="14.00">Initiate</text>
-</g>
-<!-- task_api_ingress -->
-<g id="node5" class="node">
-<title>task_api_ingress</title>
-<path fill="none" stroke="black" d="M670.5,-320.88C670.5,-320.88 563.5,-320.88 563.5,-320.88 557.5,-320.88 551.5,-314.88 551.5,-308.88 551.5,-308.88 551.5,-296.88 551.5,-296.88 551.5,-290.88 557.5,-284.88 563.5,-284.88 563.5,-284.88 670.5,-284.88 670.5,-284.88 676.5,-284.88 682.5,-290.88 682.5,-296.88 682.5,-296.88 682.5,-308.88 682.5,-308.88 682.5,-314.88 676.5,-320.88 670.5,-320.88"/>
-<text text-anchor="middle" x="617" y="-300.38" font-family="Helvetica,sans-Serif" font-size="10.00">Receive &amp; Parse (main)</text>
-</g>
-<!-- task_client_send&#45;&gt;task_api_ingress -->
-<g id="edge2" class="edge">
-<title>task_client_send&#45;&gt;task_api_ingress</title>
-<path fill="none" stroke="black" d="M340.99,-52.09C350.92,-56.93 360.81,-62.86 369,-70 437.95,-130.07 409.19,-184.81 479,-243.88 491.81,-254.72 526.81,-269.38 558.36,-281.25"/>
-<polygon fill="black" stroke="black" points="557.42,-284.64 568.01,-284.84 559.86,-278.08 557.42,-284.64"/>
-<text text-anchor="middle" x="508.5" y="-142.74" font-family="Times,serif" font-size="14.00">Request</text>
-</g>
-<!-- bpmn_end_ok -->
-<g id="node3" class="node">
-<title>bpmn_end_ok</title>
-<ellipse fill="none" stroke="black" cx="253" cy="-146.44" rx="39.39" ry="39.39"/>
-<ellipse fill="none" stroke="black" cx="253" cy="-146.44" rx="43.38" ry="43.38"/>
-<text text-anchor="middle" x="253" y="-143.94" font-family="Helvetica,sans-Serif" font-size="10.00">Confirmed</text>
-</g>
-<!-- bpmn_end_err -->
-<g id="node4" class="node">
-<title>bpmn_end_err</title>
-<ellipse fill="none" stroke="#e11d48" cx="153" cy="-146.44" rx="34.94" ry="34.94"/>
-<ellipse fill="none" stroke="#e11d48" cx="153" cy="-146.44" rx="38.96" ry="38.96"/>
-<text text-anchor="middle" x="153" y="-143.94" font-family="Helvetica,sans-Serif" font-size="10.00">Rejected</text>
-</g>
-<!-- gw_api_valid -->
-<g id="node6" class="node">
-<title>gw_api_valid</title>
-<polygon fill="none" stroke="black" points="607,-164.44 547.12,-146.44 607,-128.44 666.88,-146.44 607,-164.44"/>
-<text text-anchor="middle" x="607" y="-143.94" font-family="Helvetica,sans-Serif" font-size="10.00">XOR: Valid?</text>
-</g>
-<!-- task_api_ingress&#45;&gt;gw_api_valid -->
-<g id="edge3" class="edge">
-<title>task_api_ingress&#45;&gt;gw_api_valid</title>
-<path fill="none" stroke="black" d="M615.89,-284.76C614.16,-258.07 610.81,-206.29 608.75,-174.5"/>
-<polygon fill="black" stroke="black" points="612.22,-173.92 608.08,-164.17 605.24,-174.37 612.22,-173.92"/>
-<text text-anchor="middle" x="643" y="-255.68" font-family="Times,serif" font-size="14.00">Validate</text>
-</g>
-<!-- gw_api_valid&#45;&gt;bpmn_end_err -->
-<g id="edge5" class="edge">
-<title>gw_api_valid&#45;&gt;bpmn_end_err</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M599.84,-162.35C588.86,-184.51 565.57,-223.78 532,-239.88 465.68,-271.69 263.78,-278.21 201,-239.88 184.32,-229.7 173.19,-211.67 165.89,-194.14"/>
-<polygon fill="black" stroke="black" points="169.06,-192.61 162.22,-184.51 162.52,-195.1 169.06,-192.61"/>
-<text text-anchor="middle" x="397" y="-255.68" font-family="Times,serif" font-size="14.00">No (4xx Reject)</text>
-</g>
-<!-- task_core_design -->
-<g id="node8" class="node">
-<title>task_core_design</title>
-<path fill="none" stroke="black" d="M265,-582.88C265,-582.88 99,-582.88 99,-582.88 93,-582.88 87,-576.88 87,-570.88 87,-570.88 87,-558.88 87,-558.88 87,-552.88 93,-546.88 99,-546.88 99,-546.88 265,-546.88 265,-546.88 271,-546.88 277,-552.88 277,-558.88 277,-558.88 277,-570.88 277,-570.88 277,-576.88 271,-582.88 265,-582.88"/>
-<text text-anchor="middle" x="182" y="-562.38" font-family="Helvetica,sans-Serif" font-size="10.00">Execute EscrowVault State Machine</text>
-</g>
-<!-- gw_api_valid&#45;&gt;task_core_design -->
-<g id="edge4" class="edge">
-<title>gw_api_valid&#45;&gt;task_core_design</title>
-<path fill="none" stroke="black" d="M619.76,-160.77C639.86,-182.81 678.03,-229.15 692,-276.88 704.23,-318.68 709.26,-334.89 692,-374.88 658.36,-452.82 629.24,-468.54 553,-505.88 507.39,-528.22 379.85,-544.85 287.02,-554.45"/>
-<polygon fill="black" stroke="black" points="286.61,-550.97 277.01,-555.47 287.32,-557.94 286.61,-550.97"/>
-<text text-anchor="middle" x="725.5" y="-386.68" font-family="Times,serif" font-size="14.00">Yes (Valid)</text>
-</g>
-<!-- task_api_reply -->
-<g id="node7" class="node">
-<title>task_api_reply</title>
-<path fill="none" stroke="black" d="M521.5,-320.88C521.5,-320.88 398.5,-320.88 398.5,-320.88 392.5,-320.88 386.5,-314.88 386.5,-308.88 386.5,-308.88 386.5,-296.88 386.5,-296.88 386.5,-290.88 392.5,-284.88 398.5,-284.88 398.5,-284.88 521.5,-284.88 521.5,-284.88 527.5,-284.88 533.5,-290.88 533.5,-296.88 533.5,-296.88 533.5,-308.88 533.5,-308.88 533.5,-314.88 527.5,-320.88 521.5,-320.88"/>
-<text text-anchor="middle" x="460" y="-300.38" font-family="Helvetica,sans-Serif" font-size="10.00">Format &amp; Return Response</text>
-</g>
-<!-- task_api_reply&#45;&gt;bpmn_end_ok -->
-<g id="edge11" class="edge">
-<title>task_api_reply&#45;&gt;bpmn_end_ok</title>
-<path fill="none" stroke="black" d="M386.35,-291.09C341.29,-283.85 290.81,-274.3 283,-266.88 265.05,-249.82 257.2,-223.73 253.99,-200.29"/>
-<polygon fill="black" stroke="black" points="257.44,-199.65 252.85,-190.1 250.48,-200.42 257.44,-199.65"/>
-<text text-anchor="middle" x="310" y="-255.68" font-family="Times,serif" font-size="14.00">200 OK</text>
-</g>
-<!-- gw_core_guard -->
-<g id="node9" class="node">
-<title>gw_core_guard</title>
-<polygon fill="none" stroke="black" points="153,-451.88 16.44,-433.88 153,-415.88 289.56,-433.88 153,-451.88"/>
-<text text-anchor="middle" x="153" y="-431.38" font-family="Helvetica,sans-Serif" font-size="10.00">XOR: Domain Invariants Hold?</text>
-</g>
-<!-- task_core_design&#45;&gt;gw_core_guard -->
-<g id="edge6" class="edge">
-<title>task_core_design&#45;&gt;gw_core_guard</title>
-<path fill="none" stroke="black" d="M178.15,-546.75C173.25,-524.94 164.73,-487.04 158.98,-461.47"/>
-<polygon fill="black" stroke="black" points="162.38,-460.66 156.77,-451.67 155.55,-462.2 162.38,-460.66"/>
-<text text-anchor="middle" x="234.5" y="-517.68" font-family="Times,serif" font-size="14.00">Check Invariants</text>
-</g>
-<!-- task_core_compensate -->
-<g id="node10" class="node">
-<title>task_core_compensate</title>
-<path fill="none" stroke="black" d="M224.5,-320.88C224.5,-320.88 81.5,-320.88 81.5,-320.88 75.5,-320.88 69.5,-314.88 69.5,-308.88 69.5,-308.88 69.5,-296.88 69.5,-296.88 69.5,-290.88 75.5,-284.88 81.5,-284.88 81.5,-284.88 224.5,-284.88 224.5,-284.88 230.5,-284.88 236.5,-290.88 236.5,-296.88 236.5,-296.88 236.5,-308.88 236.5,-308.88 236.5,-314.88 230.5,-320.88 224.5,-320.88"/>
-<text text-anchor="middle" x="153" y="-300.38" font-family="Helvetica,sans-Serif" font-size="10.00">Emit Rejection / Compensation</text>
-</g>
-<!-- gw_core_guard&#45;&gt;task_core_compensate -->
-<g id="edge7" class="edge">
-<title>gw_core_guard&#45;&gt;task_core_compensate</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M153,-415.75C153,-394.16 153,-356.79 153,-331.23"/>
-<polygon fill="black" stroke="black" points="156.5,-331.08 153,-321.08 149.5,-331.08 156.5,-331.08"/>
-<text text-anchor="middle" x="202.5" y="-386.68" font-family="Times,serif" font-size="14.00">No (Violation)</text>
-</g>
-<!-- task_eff_db -->
-<g id="node11" class="node">
-<title>task_eff_db</title>
-<path fill="none" stroke="black" d="M528.5,-451.88C528.5,-451.88 427.5,-451.88 427.5,-451.88 421.5,-451.88 415.5,-445.88 415.5,-439.88 415.5,-439.88 415.5,-427.88 415.5,-427.88 415.5,-421.88 421.5,-415.88 427.5,-415.88 427.5,-415.88 528.5,-415.88 528.5,-415.88 534.5,-415.88 540.5,-421.88 540.5,-427.88 540.5,-427.88 540.5,-439.88 540.5,-439.88 540.5,-445.88 534.5,-451.88 528.5,-451.88"/>
-<text text-anchor="middle" x="478" y="-431.38" font-family="Helvetica,sans-Serif" font-size="10.00">Persist State &amp; Effects</text>
-</g>
-<!-- gw_core_guard&#45;&gt;task_eff_db -->
-<g id="edge9" class="edge">
-<title>gw_core_guard&#45;&gt;task_eff_db</title>
-<path fill="none" stroke="black" d="M289.89,-433.88C329.35,-433.88 370.88,-433.88 404.84,-433.88"/>
-<polygon fill="black" stroke="black" points="405.13,-437.38 415.13,-433.88 405.13,-430.38 405.13,-437.38"/>
-<text text-anchor="middle" x="352.51" y="-440.68" font-family="Times,serif" font-size="14.00">Yes (Approved)</text>
-</g>
-<!-- task_core_compensate&#45;&gt;bpmn_end_err -->
-<g id="edge8" class="edge">
-<title>task_core_compensate&#45;&gt;bpmn_end_err</title>
-<path fill="none" stroke="black" stroke-dasharray="5,2" d="M153,-284.76C153,-263.31 153,-225.67 153,-195.22"/>
-<polygon fill="black" stroke="black" points="156.5,-195.2 153,-185.2 149.5,-195.2 156.5,-195.2"/>
-<text text-anchor="middle" x="202.5" y="-255.68" font-family="Times,serif" font-size="14.00">Domain Error</text>
-</g>
-<!-- task_eff_db&#45;&gt;task_api_reply -->
-<g id="edge10" class="edge">
-<title>task_eff_db&#45;&gt;task_api_reply</title>
-<path fill="none" stroke="black" d="M475.61,-415.75C472.6,-394.16 467.38,-356.79 463.82,-331.23"/>
-<polygon fill="black" stroke="black" points="467.25,-330.5 462.4,-321.08 460.32,-331.47 467.25,-330.5"/>
-<text text-anchor="middle" x="512" y="-386.68" font-family="Times,serif" font-size="14.00">Committed</text>
-</g>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 808.0 1724.0" width="808" height="1724" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="808.0" height="1724.0" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="404.0" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">BPMN 2.0 Cross-Role Swimlane / Activity Diagram</text>
+  <g id="legend">
+    <rect x="185.4" y="58.0" width="57.2" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
+    <circle cx="197.4" cy="70.0" r="4.5" fill="#4f46e5"/>
+    <text x="207.4" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">core</text>
+    <rect x="254.6" y="58.0" width="64.0" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
+    <circle cx="266.6" cy="70.0" r="4.5" fill="#4f46e5"/>
+    <text x="276.6" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">entry</text>
+    <rect x="330.6" y="58.0" width="64.0" height="24" rx="12" fill="#fff1f2" stroke="#e11d48" stroke-width="1.2"/>
+    <circle cx="342.6" cy="70.0" r="4.5" fill="#e11d48"/>
+    <text x="352.6" y="74.0" font-size="11" font-weight="600" fill="#881337">fault</text>
+    <rect x="406.6" y="58.0" width="57.2" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
+    <circle cx="418.6" cy="70.0" r="4.5" fill="#7c3aed"/>
+    <text x="428.6" y="74.0" font-size="11" font-weight="600" fill="#4c1d95">gate</text>
+    <rect x="475.8" y="58.0" width="57.2" height="24" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.2"/>
+    <circle cx="487.8" cy="70.0" r="4.5" fill="#0891b2"/>
+    <text x="497.8" y="74.0" font-size="11" font-weight="600" fill="#164e63">http</text>
+    <rect x="545.0" y="58.0" width="77.6" height="24" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+    <circle cx="557.0" cy="70.0" r="4.5" fill="#059669"/>
+    <text x="567.0" y="74.0" font-size="11" font-weight="600" fill="#064e3b">storage</text>
+  </g>
+  <g id="edges">
+    <path d="M 404.0 176.0 C 404.0 216.3, 404.0 219.7, 404.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="370.8" y="208.0" width="66.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="404.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Initiate</text>
+    <path d="M 404.0 326.0 C 404.0 366.3, 404.0 369.7, 404.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="373.9" y="358.0" width="60.1" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="404.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Request</text>
+    <path d="M 404.0 476.0 C 404.0 516.3, 404.0 519.7, 404.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="370.8" y="508.0" width="66.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="404.0" y="521.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Validate</text>
+    <path d="M 404.0 626.0 C 404.0 666.3, 404.0 669.7, 404.0 710.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="361.4" y="658.0" width="85.3" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="404.0" y="671.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Yes (Valid)</text>
+    <path d="M 404.0 626.0 C 404.0 882.3, 160.0 903.7, 160.0 1160.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="226.8" y="883.0" width="110.5" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="282.0" y="896.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">No (4xx Reject)</text>
+    <path d="M 404.0 776.0 C 404.0 816.3, 404.0 819.7, 404.0 860.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="345.6" y="808.0" width="116.8" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="404.0" y="821.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Check Invariants</text>
+    <path d="M 404.0 926.0 C 404.0 966.3, 282.0 969.7, 282.0 1010.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="290.9" y="958.0" width="104.2" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="343.0" y="971.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">No (Violation)</text>
+    <path d="M 282.0 1076.0 C 282.0 1116.3, 160.0 1119.7, 160.0 1160.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="175.2" y="1108.0" width="91.6" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="221.0" y="1121.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Domain Error</text>
+    <path d="M 404.0 926.0 C 404.0 966.3, 526.0 969.7, 526.0 1010.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="412.9" y="958.0" width="104.2" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="465.0" y="971.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Yes (Approved)</text>
+    <path d="M 526.0 1076.0 C 526.0 1116.3, 404.0 1119.7, 404.0 1160.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="431.8" y="1108.0" width="66.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="465.0" y="1121.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Dispatch</text>
+    <path d="M 404.0 1226.0 C 404.0 1266.3, 404.0 1269.7, 404.0 1310.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="386.6" y="1258.0" width="34.9" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="404.0" y="1271.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Ack</text>
+    <path d="M 526.0 1076.0 C 526.0 1116.3, 648.0 1119.7, 648.0 1160.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="553.8" y="1108.0" width="66.4" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="587.0" y="1121.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Dispatch</text>
+    <path d="M 648.0 1226.0 C 648.0 1266.3, 404.0 1269.7, 404.0 1310.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="508.6" y="1258.0" width="34.9" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="526.0" y="1271.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Ack</text>
+    <path d="M 404.0 1376.0 C 404.0 1416.3, 404.0 1419.7, 404.0 1460.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="367.6" y="1408.0" width="72.7" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="404.0" y="1421.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">Committed</text>
+    <path d="M 404.0 1526.0 C 404.0 1566.3, 404.0 1569.7, 404.0 1610.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="377.1" y="1558.0" width="53.8" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="404.0" y="1571.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">200 OK</text>
+  </g>
+  <g id="nodes">
+    <rect x="310.0" y="115.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="112.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="453.0" y="118.0" width="39.0" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="472.5" y="128.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">entry</text>
+    <text x="404.0" y="147.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">Start: Client Request</text>
+    <text x="404.0" y="164.0" text-anchor="middle" font-size="10.5" fill="#475569">start_event</text>
+    <rect x="310.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="453.0" y="268.0" width="39.0" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="472.5" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">entry</text>
+    <text x="404.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">Submit Signed Command</text>
+    <text x="404.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">task</text>
+    <rect x="310.0" y="1615.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="1612.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="453.0" y="1618.0" width="39.0" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="472.5" y="1628.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">entry</text>
+    <text x="404.0" y="1647.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">End: Confirmed Response</text>
+    <text x="404.0" y="1664.0" text-anchor="middle" font-size="10.5" fill="#475569">end_event</text>
+    <rect x="66.0" y="1165.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="64.0" y="1162.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="209.0" y="1168.0" width="39.0" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="228.5" y="1178.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">fault</text>
+    <text x="160.0" y="1197.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">End: Rejected / Error</text>
+    <text x="160.0" y="1214.0" text-anchor="middle" font-size="10.5" fill="#475569">end_event</text>
+    <rect x="310.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="458.4" y="418.0" width="33.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="475.2" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">http</text>
+    <text x="404.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Receive &amp; Parse (main)</text>
+    <text x="404.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">task</text>
+    <rect x="310.0" y="565.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="562.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="458.4" y="568.0" width="33.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="475.2" y="578.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">gate</text>
+    <text x="404.0" y="597.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">XOR: Auth &amp; Schema Va...</text>
+    <text x="404.0" y="614.0" text-anchor="middle" font-size="10.5" fill="#475569">xor_gateway</text>
+    <rect x="310.0" y="1465.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="1462.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="458.4" y="1468.0" width="33.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="475.2" y="1478.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">http</text>
+    <text x="404.0" y="1497.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Format &amp; Return Response</text>
+    <text x="404.0" y="1514.0" text-anchor="middle" font-size="10.5" fill="#475569">task</text>
+    <rect x="310.0" y="715.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="712.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="458.4" y="718.0" width="33.6" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="475.2" y="728.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">core</text>
+    <text x="404.0" y="747.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">Execute gift_project ...</text>
+    <text x="404.0" y="764.0" text-anchor="middle" font-size="10.5" fill="#475569">task</text>
+    <rect x="310.0" y="865.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="862.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="458.4" y="868.0" width="33.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="475.2" y="878.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">gate</text>
+    <text x="404.0" y="897.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">XOR: Domain Invariant...</text>
+    <text x="404.0" y="914.0" text-anchor="middle" font-size="10.5" fill="#475569">xor_gateway</text>
+    <rect x="188.0" y="1015.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="186.0" y="1012.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="331.0" y="1018.0" width="39.0" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="350.5" y="1028.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">fault</text>
+    <text x="282.0" y="1047.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">Emit Rejection / Comp...</text>
+    <text x="282.0" y="1064.0" text-anchor="middle" font-size="10.5" fill="#475569">task</text>
+    <rect x="432.0" y="1015.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="430.0" y="1012.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="580.4" y="1018.0" width="33.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="597.2" y="1028.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">gate</text>
+    <text x="526.0" y="1047.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">AND: Fork Effect Ports</text>
+    <text x="526.0" y="1064.0" text-anchor="middle" font-size="10.5" fill="#475569">and_gateway</text>
+    <rect x="310.0" y="1315.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="1312.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="458.4" y="1318.0" width="33.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="475.2" y="1328.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">gate</text>
+    <text x="404.0" y="1347.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">AND: Join Effect Ack</text>
+    <text x="404.0" y="1364.0" text-anchor="middle" font-size="10.5" fill="#475569">and_gateway</text>
+    <rect x="310.0" y="1165.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="1162.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="442.2" y="1168.0" width="49.8" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="467.1" y="1178.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">storage</text>
+    <text x="404.0" y="1197.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Commit Db Transaction</text>
+    <text x="404.0" y="1214.0" text-anchor="middle" font-size="10.5" fill="#475569">task</text>
+    <rect x="554.0" y="1165.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="552.0" y="1162.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="686.2" y="1168.0" width="49.8" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="711.1" y="1178.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">storage</text>
+    <text x="648.0" y="1197.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Publish Queue / Outbo...</text>
+    <text x="648.0" y="1214.0" text-anchor="middle" font-size="10.5" fill="#475569">task</text>
+  </g>
 </svg>

@@ -30,7 +30,11 @@ pub(super) const EFFECT_STEMS: [&str; 6] = [
 
 pub(super) const AT_ATTR_STEMS: [&str; 6] = ["derive", "inline", "test", "dst", "cap", "cold"];
 
-pub(super) fn fresh_lower(rng: &mut SplitMix64, used: &mut BTreeSet<String>, prefix: &str) -> String {
+pub(super) fn fresh_lower(
+    rng: &mut SplitMix64,
+    used: &mut BTreeSet<String>,
+    prefix: &str,
+) -> String {
     loop {
         let stem = *rng.choose(&LOWER_STEMS);
         let tag = rng.next_u64() % 10_000;
@@ -41,7 +45,11 @@ pub(super) fn fresh_lower(rng: &mut SplitMix64, used: &mut BTreeSet<String>, pre
     }
 }
 
-pub(super) fn fresh_upper(rng: &mut SplitMix64, used: &mut BTreeSet<String>, prefix: &str) -> String {
+pub(super) fn fresh_upper(
+    rng: &mut SplitMix64,
+    used: &mut BTreeSet<String>,
+    prefix: &str,
+) -> String {
     loop {
         let stem = *rng.choose(&UPPER_STEMS);
         let tag = rng.next_u64() % 10_000;

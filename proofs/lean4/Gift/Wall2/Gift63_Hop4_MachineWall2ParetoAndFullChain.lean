@@ -58,8 +58,7 @@ def execDetInstr (st : DetState) (instr : DetInstr) (inp : Option TraceInput) : 
       { st with pc := st.pc + 1, acc := acc', checksum := mixChecksum st.checksum (intDigest acc') }
     | some (.msg tag payload) =>
       let acc' := st.acc + payload
-      { st with pc := st.pc + 1, acc := acc',
-        checksum := mixChecksum (mixChecksum st.checksum tag) (intDigest acc') }
+      { st with pc := st.pc + 1, acc := acc', checksum := mixChecksum (mixChecksum st.checksum tag) (intDigest acc') }
     | some (.ioRead val) =>
       let acc' := st.acc + val
       { st with pc := st.pc + 1, acc := acc', checksum := mixChecksum st.checksum (intDigest acc') }
@@ -398,8 +397,9 @@ theorem monolithic_tcb_omega_compiler (K_min : Nat) (L : UniversalHop4Arch)
     (h_no_wall2 : L.independentWall2 = false) : L.compilerSize ≤ L.tcbSize :=
   h_feas.2.1 ⟨h_safe, h_no_wall2⟩
 
-theorem giftTwoWall_feasible (K_min C : Nat) : FeasibleHop4 K_min (giftTwoWall K_min C) :=
-  ⟨fun _ => Nat.le_refl K_min, fun ⟨_, hfalse⟩ => by cases hfalse, fun _ => ⟨rfl, Nat.le_refl K_min⟩⟩
+theorem giftTwoWall_feasible (K_min C : Nat) : FeasibleHop4 K_min (giftTwoWall K_min C) := by
+  refine ⟨fun _ => Nat.le_refl K_min, fun h => ?_, fun _ => ⟨rfl, Nat.le_refl K_min⟩⟩
+  simp [giftTwoWall] at h
 
 theorem hop4_universal_global_pareto_optimal (K_min C : Nat) (L : UniversalHop4Arch)
     (h_feas : FeasibleHop4 K_min L) : ¬ StrictlyDominatesHop4 L (giftTwoWall K_min C) := by

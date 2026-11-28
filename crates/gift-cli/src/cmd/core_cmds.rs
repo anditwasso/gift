@@ -58,7 +58,7 @@ fn validate_workspace_manifest_file(
         violations
             .into_iter()
             .map(|v| format!("{v} (`{}`)", manifest_path.display()))
-            .collect()
+            .collect::<Vec<String>>()
     })?;
     Ok(manifest)
 }
@@ -1161,7 +1161,7 @@ ring_cap = 30
             "expected E-LIMIT-CLASS1-VIOLATION, got: {errs:?}"
         );
         let gp = gift_file.to_string_lossy().to_string();
-        assert_eq!(handle_check(&[gp.clone()]), ExitCode::FAILURE);
+        assert_eq!(handle_check(std::slice::from_ref(&gp)), ExitCode::FAILURE);
 
         let valid_toml = r#"[package]
 name = "demo"

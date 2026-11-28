@@ -629,4 +629,3 @@ pub(super) fn lower_fn_to_mir(
     let tail_op = builder.lower_block(&func.body);
     builder.finish(tail_op)
 }
-

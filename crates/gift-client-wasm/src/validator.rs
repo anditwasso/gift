@@ -360,7 +360,10 @@ mod tests {
     #[test]
     fn schema_drift_checks_emit_canonical_diagnostic_code() {
         let expected_fp = 0x0123_4567_89ab_cdef;
-        assert_eq!(validate_schema_fingerprint(expected_fp, expected_fp), Ok(()));
+        assert_eq!(
+            validate_schema_fingerprint(expected_fp, expected_fp),
+            Ok(())
+        );
         assert_eq!(
             validate_schema_fingerprint(expected_fp, 0xfedc_ba98_7654_3210),
             Err(SchemaDriftDiagnostic {
@@ -384,7 +387,10 @@ mod tests {
         let expected_hash = [0x11u8; 32];
         let mut drifted_hash = [0x11u8; 32];
         drifted_hash[31] = 0x12;
-        assert_eq!(validate_schema_hash_bytes(&expected_hash, &expected_hash), Ok(()));
+        assert_eq!(
+            validate_schema_hash_bytes(&expected_hash, &expected_hash),
+            Ok(())
+        );
         let hash_err = validate_schema_hash_bytes(&expected_hash, &drifted_hash).unwrap_err();
         assert_eq!(hash_err.code, "E-M6-SCHEMA-DRIFT");
 

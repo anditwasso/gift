@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 
 use crate::{Block, Expr, Stmt};
 
-use super::analysis::{collect_block_reads, collect_expr_reads, is_expr_pure};
 use super::P1MirOptimizationReport;
+use super::analysis::{collect_block_reads, collect_expr_reads, is_expr_pure};
 
 // ============================================================================
 // Pass 4: DCE (Backward Liveness Analysis & Dead Code Elimination)
@@ -258,10 +258,5 @@ pub(super) fn run_dce_fn(
     report: &mut P1MirOptimizationReport,
 ) {
     let exit_live = BTreeSet::new();
-    let _ = dce_block_fixed_point(
-        body,
-        &exit_live,
-        pure_fns,
-        &mut report.dce_removed_stmts,
-    );
+    let _ = dce_block_fixed_point(body, &exit_live, pure_fns, &mut report.dce_removed_stmts);
 }

@@ -403,4 +403,3 @@ pub(super) fn build_plcopen_xml_artifact(project: &ParsedProject) -> IndustrialO
         extra_format_body: xml,
     }
 }
-

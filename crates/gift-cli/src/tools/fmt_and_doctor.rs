@@ -864,7 +864,9 @@ fn check_wall2_tcb(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
             status: CheckStatus::Warn,
             summary: "未检测到 `crates/gift-verifier/Cargo.toml`，跳过 Wall 2 TCB 依赖审计"
                 .to_string(),
-            remediation: Some("确认工作区包含独立 Wall 2 TCB crate `crates/gift-verifier`".to_string()),
+            remediation: Some(
+                "确认工作区包含独立 Wall 2 TCB crate `crates/gift-verifier`".to_string(),
+            ),
         };
     }
 
@@ -1185,8 +1187,12 @@ return a
 }
 ";
         let res = format_gift_source_with_config(src, cfg);
-        assert!(res.formatted.contains("    return a"), "got:
-{}", res.formatted);
+        assert!(
+            res.formatted.contains("    return a"),
+            "got:
+{}",
+            res.formatted
+        );
     }
 
     #[test]

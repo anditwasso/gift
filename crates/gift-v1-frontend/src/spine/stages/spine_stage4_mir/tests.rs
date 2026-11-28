@@ -81,8 +81,7 @@ fn test_stage4_non_exhaustive_match_reports_missing_witness() {
         }
     "#;
     let program = parse(src).expect("incomplete match program should parse");
-    let errs =
-        lower_and_optimize_mir(&program).expect_err("non-exhaustive match must be rejected");
+    let errs = lower_and_optimize_mir(&program).expect_err("non-exhaustive match must be rejected");
 
     let pat_err = errs
         .iter()
@@ -151,8 +150,8 @@ fn test_stage4_compile_time_overflow_rejected() {
         }
     "#;
     let program = parse(src).expect("overflow program should parse");
-    let errs = lower_and_optimize_mir(&program)
-        .expect_err("compile-time i64 overflow must be rejected");
+    let errs =
+        lower_and_optimize_mir(&program).expect_err("compile-time i64 overflow must be rejected");
 
     assert!(
         errs.iter()
@@ -299,7 +298,8 @@ fn test_stage4_cfg_catches_use_after_move_on_non_copy_call_and_record() {
         type Packet = { label: Str, seq: Int };
 
         fn sink(s: Str) -> Int {
-            if s == "ok" { 1 } else { 0 }
+            let pkt: Packet = Packet { label: s, seq: 1 };
+            pkt.seq
         }
 
         fn bad_double_call(s: Str) -> Int {
@@ -349,7 +349,9 @@ fn test_stage4_zone_a_zero_alloc_check_wired_in_lower_and_optimize_mir() {
 
 #[test]
 fn test_stage4_worklist_sccp_constant_propagation_and_unreachable_branch_pruning() {
-    use crate::mir_ssa_optimizer::{BasicBlock, BinOp as MirBinOp, BlockId, LocalId, MirStmt, Rvalue};
+    use crate::mir_ssa_optimizer::{
+        BasicBlock, BinOp as MirBinOp, BlockId, LocalId, MirStmt, Rvalue,
+    };
     use std::collections::BTreeMap;
 
     // bb0:
@@ -403,7 +405,11 @@ fn test_stage4_worklist_sccp_constant_propagation_and_unreachable_branch_pruning
             id: BlockId(1),
             stmts: vec![MirStmt {
                 dst: LocalId(3),
-                rhs: Rvalue::Binary(MirBinOp::Add, Operand::Local(LocalId(0)), Operand::ConstInt(8)),
+                rhs: Rvalue::Binary(
+                    MirBinOp::Add,
+                    Operand::Local(LocalId(0)),
+                    Operand::ConstInt(8),
+                ),
             }],
             term: Terminator::Return(Operand::Local(LocalId(3))),
         },

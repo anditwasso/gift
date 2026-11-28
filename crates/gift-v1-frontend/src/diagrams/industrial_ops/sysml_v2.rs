@@ -420,4 +420,3 @@ pub(super) fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsA
         extra_format_body: sysml,
     }
 }
-

@@ -42,6 +42,7 @@
 
 use std::path::Path;
 
+use crate::Program;
 use crate::real_design_dst::run_single_design_dst;
 use crate::spine_design_dst_verifier::{
     DEFAULT_DST_INITIAL_SEED, STAGE_DESIGN_DST, lower_design_decl_to_dst,
@@ -55,12 +56,11 @@ use crate::spine_stage6_vm::{SpineVmRun, run_program_on_vm};
 use crate::test_dst_runner::{DstConfig, DstSuiteReport, TestCaseResult};
 use crate::vm_full_compiler::VmVal;
 use crate::workspace_builder::discover_workspace_from_manifest_dir;
-use crate::Program;
 
 #[cfg(test)]
-use std::collections::BTreeSet;
-#[cfg(test)]
 use crate::spine_driver::{STAGE_3, STAGE_4};
+#[cfg(test)]
+use std::collections::BTreeSet;
 
 mod diag_adapters;
 mod generic_prelinker;
@@ -190,7 +190,9 @@ fn manifest_discovery_err_to_diag(dir: &Path, msg: String) -> Vec<UnifiedDiagnos
             dir.display()
         )],
         witness: None,
-        fix_hint: "Check `gift.toml` workspace members, dependency versions, and `src/*.gift` modules.".to_string(),
+        fix_hint:
+            "Check `gift.toml` workspace members, dependency versions, and `src/*.gift` modules."
+                .to_string(),
     }]
 }
 

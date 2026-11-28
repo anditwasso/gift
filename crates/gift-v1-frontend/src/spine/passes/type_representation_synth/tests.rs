@@ -148,8 +148,7 @@ fn family4_bytes_slice_fixed_array_and_zero_copy_stream() {
     assert_eq!(ro.rust_type, "&[u8]");
     assert!(ro.is_copy);
 
-    let hash =
-        synthesize_bytes_repr("sha256", "Bytes<32>", BytesUsage::FixedBounded { cap: 32 });
+    let hash = synthesize_bytes_repr("sha256", "Bytes<32>", BytesUsage::FixedBounded { cap: 32 });
     assert_eq!(hash.repr, BytesPhysicalRepr::FixedArray { cap: 32 });
     assert_eq!(hash.rust_type, "[u8; 32]");
     assert_eq!(hash.byte_size, 32);
@@ -371,6 +370,7 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
                 span: Span::zero(),
             },
         ],
+        is_unit: false,
         span: Span::zero(),
     });
 
@@ -441,6 +441,7 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
                 span: Span::zero(),
             },
         ],
+        is_unit: false,
         span: Span::zero(),
     });
 

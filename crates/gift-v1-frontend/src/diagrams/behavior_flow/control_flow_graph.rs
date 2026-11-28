@@ -13,7 +13,10 @@ use super::{BehaviorDiagramArtifact, BehaviorModel, CfgStepKind, ParsedFunction}
 // Diagram 3: Control Flow Graph (CFG) & Decision Tree
 // ============================================================================
 
-pub(super) fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> BehaviorDiagramArtifact {
+pub(super) fn build_control_flow_graph(
+    project_name: &str,
+    model: &BehaviorModel,
+) -> BehaviorDiagramArtifact {
     let mut nodes: Vec<(String, String, String, String)> = Vec::new();
     let mut edges: Vec<(String, String, String, bool)> = Vec::new();
 

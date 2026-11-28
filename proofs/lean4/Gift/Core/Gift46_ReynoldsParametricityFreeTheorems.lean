@@ -168,7 +168,8 @@ theorem free_theorem_option_map_comm (F : ∀ α : Type, Option α → Option α
 /-- Option `none` preservation. -/
 theorem free_theorem_option_none_preserved (F : ∀ α : Type, Option α → Option α) (hF : ParamOption F) (α : Type) :
     F α none = none := by
-  have hout := hF (RightPredRel (fun _ : α => False)) none none .none
+  have hout : OptionRel (RightPredRel (fun _ : α => False)) (F α none) (F α none) :=
+    hF (RightPredRel (fun _ : α => False)) none none .none
   cases h : F α none with
   | none => rfl
   | some _ => rw [h] at hout; cases hout with | some hf => exact False.elim hf

@@ -68,6 +68,196 @@ fn is_type_copy_cfg(
     }
 }
 
+/// Computes per-function borrow-first parameter flags matching Stage 6 Rust-0 ABI.
+///
+/// A non-`Copy` parameter is borrowed when the callee never mutates it and never
+/// consumes/moves it into a returned value, record field, variable binding, or
+/// non-borrowed callee argument.
+pub(super) fn collect_fn_borrowed_params(
+    program: &Program,
+    records: &BTreeMap<String, Vec<Type>>,
+    enums: &BTreeSet<String>,
+) -> BTreeMap<String, Vec<bool>> {
+    let mut borrowed_map: BTreeMap<String, Vec<bool>> = BTreeMap::new();
+    for func in &program.functions {
+        let mut flags = Vec::with_capacity(func.params.len());
+        for param in &func.params {
+            let is_copy = is_type_copy_cfg(&param.ty, records, enums, &mut BTreeSet::new());
+            flags.push(!is_copy);
+        }
+        borrowed_map.insert(func.name.clone(), flags);
+    }
+
+    let max_iters = program.functions.len().min(8) + 1;
+    for _ in 0..max_iters {
+        let mut changed = false;
+        let snapshot = borrowed_map.clone();
+        for func in &program.functions {
+            let mut next_flags = Vec::with_capacity(func.params.len());
+            for (idx, param) in func.params.iter().enumerate() {
+                let was_borrowed = snapshot
+                    .get(&func.name)
+                    .and_then(|v| v.get(idx))
+                    .copied()
+                    .unwrap_or(false);
+                let stay_borrowed = was_borrowed
+                    && !param_is_mutated_or_moved_in_block(&param.name, &func.body, &snapshot);
+                if stay_borrowed != was_borrowed {
+                    changed = true;
+                }
+                next_flags.push(stay_borrowed);
+            }
+            borrowed_map.insert(func.name.clone(), next_flags);
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    borrowed_map
+}
+
+fn param_is_mutated_or_moved_in_block(
+    var: &str,
+    block: &Block,
+    borrowed_map: &BTreeMap<String, Vec<bool>>,
+) -> bool {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let { name, value, .. } | Stmt::Var { name, value, .. } => {
+                if expr_moves_var(var, value, borrowed_map) {
+                    return true;
+                }
+                if name == var {
+                    return false;
+                }
+            }
+            Stmt::Assign { name, value, .. } => {
+                if name == var || expr_moves_var(var, value, borrowed_map) {
+                    return true;
+                }
+            }
+            Stmt::For {
+                var: loop_var,
+                start,
+                end,
+                body,
+                ..
+            } => {
+                if expr_has_inner_move(var, start, borrowed_map)
+                    || expr_has_inner_move(var, end, borrowed_map)
+                {
+                    return true;
+                }
+                if loop_var != var && param_is_mutated_or_moved_in_block(var, body, borrowed_map) {
+                    return true;
+                }
+            }
+            Stmt::Return { value, .. } => {
+                if expr_moves_var(var, value, borrowed_map) {
+                    return true;
+                }
+            }
+            Stmt::Expr { expr, .. } => {
+                if expr_has_inner_move(var, expr, borrowed_map) {
+                    return true;
+                }
+            }
+        }
+    }
+    if let Some(tail) = &block.tail
+        && expr_moves_var(var, tail, borrowed_map)
+    {
+        return true;
+    }
+    false
+}
+
+/// Checks whether `var` appears in an ownership-consuming position within `expr`.
+fn expr_moves_var(var: &str, expr: &Expr, borrowed_map: &BTreeMap<String, Vec<bool>>) -> bool {
+    match expr {
+        Expr::Var(name) => name == var,
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            expr_has_inner_move(var, cond, borrowed_map)
+                || expr_moves_var(var, then_expr, borrowed_map)
+                || expr_moves_var(var, else_expr, borrowed_map)
+        }
+        Expr::Match { scrutinee, arms } => {
+            expr_has_inner_move(var, scrutinee, borrowed_map)
+                || arms
+                    .iter()
+                    .any(|arm| expr_moves_var(var, &arm.body, borrowed_map))
+        }
+        Expr::Block(block) => param_is_mutated_or_moved_in_block(var, block, borrowed_map),
+        other => expr_has_inner_move(var, other, borrowed_map),
+    }
+}
+
+/// Checks whether evaluating `expr` consumes `var` via a nested consuming construct
+/// (record construction, variable binding, return, or non-borrowed call argument).
+fn expr_has_inner_move(var: &str, expr: &Expr, borrowed_map: &BTreeMap<String, Vec<bool>>) -> bool {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::EnumVariant { .. }
+        | Expr::Var(_) => false,
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            expr_has_inner_move(var, inner, borrowed_map)
+        }
+        Expr::BinOp { lhs, rhs, .. } => {
+            expr_has_inner_move(var, lhs, borrowed_map)
+                || expr_has_inner_move(var, rhs, borrowed_map)
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            expr_has_inner_move(var, cond, borrowed_map)
+                || expr_has_inner_move(var, then_expr, borrowed_map)
+                || expr_has_inner_move(var, else_expr, borrowed_map)
+        }
+        Expr::Call { name, args } => {
+            for (idx, arg) in args.iter().enumerate() {
+                let is_borrowed_slot = borrowed_map
+                    .get(name)
+                    .and_then(|v| v.get(idx))
+                    .copied()
+                    .unwrap_or(false);
+                if is_borrowed_slot {
+                    if expr_has_inner_move(var, arg, borrowed_map) {
+                        return true;
+                    }
+                } else if expr_moves_var(var, arg, borrowed_map) {
+                    return true;
+                }
+            }
+            false
+        }
+        Expr::Perform { args, .. } => args
+            .iter()
+            .any(|arg| expr_moves_var(var, arg, borrowed_map)),
+        Expr::RecordLit { fields, .. } => fields
+            .iter()
+            .any(|(_, field_expr)| expr_moves_var(var, field_expr, borrowed_map)),
+        Expr::FieldAccess { target, .. } => expr_has_inner_move(var, target, borrowed_map),
+        Expr::Match { scrutinee, arms } => {
+            expr_has_inner_move(var, scrutinee, borrowed_map)
+                || arms
+                    .iter()
+                    .any(|arm| expr_has_inner_move(var, &arm.body, borrowed_map))
+        }
+        Expr::Block(block) => param_is_mutated_or_moved_in_block(var, block, borrowed_map),
+    }
+}
+
 struct CfgBuilder<'a> {
     nodes: Vec<CfgNode>,
     succ_sets: Vec<BTreeSet<usize>>,
@@ -75,6 +265,7 @@ struct CfgBuilder<'a> {
     terminated: bool,
     records: &'a BTreeMap<String, Vec<Type>>,
     enums: &'a BTreeSet<String>,
+    borrowed_fn_params: &'a BTreeMap<String, Vec<bool>>,
     var_types: BTreeMap<String, Type>,
 }
 
@@ -83,6 +274,7 @@ impl<'a> CfgBuilder<'a> {
         func: &FnDecl,
         records: &'a BTreeMap<String, Vec<Type>>,
         enums: &'a BTreeSet<String>,
+        borrowed_fn_params: &'a BTreeMap<String, Vec<bool>>,
     ) -> Self {
         let mut entry_ops = Vec::with_capacity(func.params.len() * 2);
         let mut var_types = BTreeMap::new();
@@ -104,6 +296,7 @@ impl<'a> CfgBuilder<'a> {
             terminated: false,
             records,
             enums,
+            borrowed_fn_params,
             var_types,
         }
     }
@@ -448,9 +641,19 @@ impl<'a> CfgBuilder<'a> {
                 self.current = merge_node;
                 self.terminated = !(then_falls || else_falls);
             }
-            Expr::Call { name: _, args } => {
-                for arg in args {
-                    self.lower_consuming_expr(arg);
+            Expr::Call { name, args } => {
+                for (idx, arg) in args.iter().enumerate() {
+                    let is_borrowed = self
+                        .borrowed_fn_params
+                        .get(name)
+                        .and_then(|v| v.get(idx))
+                        .copied()
+                        .unwrap_or(false);
+                    if is_borrowed {
+                        self.lower_expr(arg);
+                    } else {
+                        self.lower_consuming_expr(arg);
+                    }
                 }
             }
             Expr::Perform {
@@ -516,9 +719,9 @@ pub(super) fn lower_fn_to_cfg(
     func: &FnDecl,
     records: &BTreeMap<String, Vec<Type>>,
     enums: &BTreeSet<String>,
+    borrowed_fn_params: &BTreeMap<String, Vec<bool>>,
 ) -> Vec<CfgNode> {
-    let mut builder = CfgBuilder::new(func, records, enums);
+    let mut builder = CfgBuilder::new(func, records, enums, borrowed_fn_params);
     builder.lower_block(&func.body);
     builder.nodes
 }
-

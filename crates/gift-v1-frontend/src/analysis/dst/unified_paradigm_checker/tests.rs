@@ -384,8 +384,14 @@ fn hir_bridge_accepts_valid_program_and_catches_real_violations() {
     let codes: BTreeSet<String> = diags.iter().map(|d| d.code.full_code()).collect();
     assert!(codes.contains("E-TYP-LET-MISMATCH"), "got: {codes:?}");
     assert!(codes.contains("E-TYP-COND-NOT-BOOL"), "got: {codes:?}");
-    assert!(codes.contains("E-TYP-WHEN-BRANCH-MISMATCH"), "got: {codes:?}");
-    assert!(codes.contains("E-TYP-NO-RUNTIME-TYPE-INSPECT"), "got: {codes:?}");
+    assert!(
+        codes.contains("E-TYP-WHEN-BRANCH-MISMATCH"),
+        "got: {codes:?}"
+    );
+    assert!(
+        codes.contains("E-TYP-NO-RUNTIME-TYPE-INSPECT"),
+        "got: {codes:?}"
+    );
     assert!(codes.contains("E-TYP-REDUNDANT-ARM"), "got: {codes:?}");
     assert!(codes.contains("E-TYP-NON-EXHAUSTIVE"), "got: {codes:?}");
 }
@@ -396,15 +402,27 @@ fn emits_all_20_canonical_typ_and_par_codes_on_real_violations() {
     env.register_enum(
         "Alpha",
         vec![
-            CtorSig { name: "Shared".into(), field_types: vec![] },
-            CtorSig { name: "OnlyA".into(), field_types: vec![] },
+            CtorSig {
+                name: "Shared".into(),
+                field_types: vec![],
+            },
+            CtorSig {
+                name: "OnlyA".into(),
+                field_types: vec![],
+            },
         ],
     );
     env.register_enum(
         "Beta",
         vec![
-            CtorSig { name: "Shared".into(), field_types: vec![] },
-            CtorSig { name: "OnlyB".into(), field_types: vec![] },
+            CtorSig {
+                name: "Shared".into(),
+                field_types: vec![],
+            },
+            CtorSig {
+                name: "OnlyB".into(),
+                field_types: vec![],
+            },
         ],
     );
 
@@ -450,7 +468,12 @@ fn emits_all_20_canonical_typ_and_par_codes_on_real_violations() {
                 // E-TYP-SLOT-OP-MISMATCH inside bounded for
                 Stmt::For {
                     induction_var: "i".into(),
-                    bound: ForBound::Range { start: 0, end: 3, inclusive: false, step: 1 },
+                    bound: ForBound::Range {
+                        start: 0,
+                        end: 3,
+                        inclusive: false,
+                        step: 1,
+                    },
                     slots: vec![LoopSlotDecl {
                         name: "num_slot".into(),
                         ty: TypeSig::Int,
@@ -467,21 +490,30 @@ fn emits_all_20_canonical_typ_and_par_codes_on_real_violations() {
                 },
                 // E-TYP-UNKNOWN-METHOD
                 Stmt::Expr(Expr::MethodCall {
-                    receiver: Box::new(Expr::Var { name: "l".into(), span: sp(106) }),
+                    receiver: Box::new(Expr::Var {
+                        name: "l".into(),
+                        span: sp(106),
+                    }),
                     method: "missing_method".into(),
                     args: vec![],
                     span: sp(106),
                 }),
                 // E-TYP-ARG-ARITY
                 Stmt::Expr(Expr::MethodCall {
-                    receiver: Box::new(Expr::Var { name: "l".into(), span: sp(107) }),
+                    receiver: Box::new(Expr::Var {
+                        name: "l".into(),
+                        span: sp(107),
+                    }),
                     method: "credit".into(),
                     args: vec![],
                     span: sp(107),
                 }),
                 // E-TYP-ARG-MISMATCH
                 Stmt::Expr(Expr::MethodCall {
-                    receiver: Box::new(Expr::Var { name: "l".into(), span: sp(108) }),
+                    receiver: Box::new(Expr::Var {
+                        name: "l".into(),
+                        span: sp(108),
+                    }),
                     method: "credit".into(),
                     args: vec![Expr::LitBool(false)],
                     span: sp(108),
@@ -513,25 +545,40 @@ fn emits_all_20_canonical_typ_and_par_codes_on_real_violations() {
                 // E-TYP-NON-EXHAUSTIVE + E-TYP-REDUNDANT-ARM + E-TYP-GUARD-NOT-BOOL
                 // + E-TYP-MATCH-ARM-MISMATCH + E-TYP-OR-PAT-BINDING-MISMATCH
                 Stmt::Expr(Expr::Match {
-                    scrutinee: Box::new(Expr::Var { name: "ob".into(), span: sp(113) }),
+                    scrutinee: Box::new(Expr::Var {
+                        name: "ob".into(),
+                        span: sp(113),
+                    }),
                     arms: vec![
                         MatchArm {
                             pattern: Pattern::Or(vec![
-                                Pattern::Ctor { name: "Some".into(), args: vec![Pattern::Var("b".into())] },
-                                Pattern::Ctor { name: "None".into(), args: vec![] },
+                                Pattern::Ctor {
+                                    name: "Some".into(),
+                                    args: vec![Pattern::Var("b".into())],
+                                },
+                                Pattern::Ctor {
+                                    name: "None".into(),
+                                    args: vec![],
+                                },
                             ]),
                             guard: Some(Expr::LitInt(1)),
                             body: Expr::LitInt(10),
                             span: sp(114),
                         },
                         MatchArm {
-                            pattern: Pattern::Ctor { name: "None".into(), args: vec![] },
+                            pattern: Pattern::Ctor {
+                                name: "None".into(),
+                                args: vec![],
+                            },
                             guard: None,
                             body: Expr::LitBool(false),
                             span: sp(115),
                         },
                         MatchArm {
-                            pattern: Pattern::Ctor { name: "None".into(), args: vec![] },
+                            pattern: Pattern::Ctor {
+                                name: "None".into(),
+                                args: vec![],
+                            },
                             guard: None,
                             body: Expr::LitInt(20),
                             span: sp(116),

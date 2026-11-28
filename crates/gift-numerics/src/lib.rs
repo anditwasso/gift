@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 //! @spec(SPEC-M4)
 
 //! `gift-numerics`: Pure `std` deterministic numerics aligned 1:1 with

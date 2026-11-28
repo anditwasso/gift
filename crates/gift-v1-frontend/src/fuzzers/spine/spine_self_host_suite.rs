@@ -45,19 +45,19 @@ use serde::{Deserialize, Serialize};
 
 /// Canonical flagship fixture 01: Settlement engine (`examples/blueprints/settlement_engine.gift`).
 pub const SETTLEMENT_ENGINE_GIFT: &str =
-    include_str!("../../../../examples/blueprints/settlement_engine.gift");
+    include_str!("../../../../../examples/blueprints/settlement_engine.gift");
 
 /// Canonical flagship fixture 02: Verified escrow design (`examples/blueprints/verified_escrow_design.gift`).
 pub const VERIFIED_ESCROW_DESIGN_GIFT: &str =
-    include_str!("../../../../examples/blueprints/verified_escrow_design.gift");
+    include_str!("../../../../../examples/blueprints/verified_escrow_design.gift");
 
 /// Canonical flagship fixture 03: Effectful audit pipeline (`examples/blueprints/effectful_audit_pipeline.gift`).
 pub const EFFECTFUL_AUDIT_PIPELINE_GIFT: &str =
-    include_str!("../../../../examples/blueprints/effectful_audit_pipeline.gift");
+    include_str!("../../../../../examples/blueprints/effectful_audit_pipeline.gift");
 
 /// Canonical flagship fixture 04: Adversarial negatives (`tests/ui/fail/adversarial_negatives.gift`).
 pub const ADVERSARIAL_NEGATIVES_GIFT: &str =
-    include_str!("../../../../tests/ui/fail/adversarial_negatives.gift");
+    include_str!("../../../../../tests/ui/fail/adversarial_negatives.gift");
 
 /// Ergonomic Gift v1.0 showcase exercising Stage 0 desugaring (pipes `|>`,
 /// inline pipe closures `|v|`, or-patterns `.Basic | .Plus`, leading-dot

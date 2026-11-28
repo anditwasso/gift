@@ -12,7 +12,10 @@ use super::collector::FindingCollector;
 // Pass 6: Exhaustiveness & Conservation Spec Check
 // ============================================================================
 
-pub(super) fn check_exhaustiveness_and_conservation(prog: &Program, collector: &mut FindingCollector) {
+pub(super) fn check_exhaustiveness_and_conservation(
+    prog: &Program,
+    collector: &mut FindingCollector,
+) {
     let mut enum_variants: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for en in &prog.enums {
         let variants: BTreeSet<String> = en.variants.iter().cloned().collect();

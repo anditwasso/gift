@@ -197,14 +197,21 @@ theorem interpFold_some_clean_iff_all_clean (ts : List Taint) :
         have hrest_clean : ∀ x ∈ rest, x = .clean := ih.mp hrest
         cases t with
         | clean =>
-          simp only [interpJoin]
+          dsimp only
+          rw [show interpJoin Taint.clean Taint.clean = some Taint.clean from rfl]
           exact ⟨fun _ x hx => hx.elim id (hrest_clean x), fun _ => rfl⟩
         | untrusted =>
-          simp only [interpJoin]
-          exact ⟨fun h => by cases h, fun hall => by have h := hall .untrusted (Or.inl rfl); cases h⟩
+          dsimp only
+          rw [show interpJoin Taint.untrusted Taint.clean = some Taint.untrusted from rfl]
+          constructor
+          · intro h; cases h
+          · intro hall; have h := hall .untrusted (Or.inl rfl); cases h
         | secret =>
-          simp only [interpJoin]
-          exact ⟨fun h => by cases h, fun hall => by have h := hall .secret (Or.inl rfl); cases h⟩
+          dsimp only
+          rw [show interpJoin Taint.secret Taint.clean = none from rfl]
+          constructor
+          · intro h; cases h
+          · intro hall; have h := hall .secret (Or.inl rfl); cases h
 
 /-! ## 4. Bounded Semilattice Join Properties & List-Fold Monotonicity -/
 

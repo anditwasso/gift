@@ -24,8 +24,8 @@ fn temp_ws_dir(label: &str) -> PathBuf {
 
 #[test]
 fn compiles_and_runs_vault_ledger_from_manifest_dir() {
-    let vault_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/workspaces/vault_ledger");
+    let vault_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/workspaces/vault_ledger");
 
     let compiled = compile_workspace_from_manifest_dir(&vault_dir)
         .expect("vault_ledger workspace must compile cleanly through single spine");
@@ -53,13 +53,15 @@ fn rejects_wildcard_import_and_visibility_escape_with_canonical_codes() {
         SourceFile {
             path: "src/helper.gift".to_string(),
             content: "pub fn add_one(x: Int) -> Int { x +? 1 }
-".to_string(),
+"
+            .to_string(),
         },
         SourceFile {
             path: "src/main.gift".to_string(),
             content: "use helper::*;
 pub fn main() -> Int { add_one(1) }
-".to_string(),
+"
+            .to_string(),
         },
     ];
     let wild_errs = compile_workspace_spine("wild_test", &wild_files)
@@ -100,52 +102,48 @@ fn rejects_cyclic_and_diamond_conflict_manifest_workspaces() {
     fs::create_dir_all(cyc_root.join("crates/b/src")).unwrap();
     fs::write(
         cyc_root.join("gift.toml"),
-        "[workspace]
+        r#"[workspace]
 members = ["crates/a", "crates/b"]
-",
+"#,
     )
     .unwrap();
     fs::write(
         cyc_root.join("crates/a/gift.toml"),
-        "[package]
+        r#"[package]
 name = "pkg_a"
 version = "0.1.0"
 
 [dependencies]
 pkg_b = { path = "../b" }
-",
+"#,
     )
     .unwrap();
     fs::write(
         cyc_root.join("crates/b/gift.toml"),
-        "[package]
+        r#"[package]
 name = "pkg_b"
 version = "0.1.0"
 
 [dependencies]
 pkg_a = { path = "../a" }
-",
+"#,
     )
     .unwrap();
     fs::write(
         cyc_root.join("crates/a/src/a.gift"),
-        "pub fn fa() -> Int { 1 }
-",
+        "pub fn fa() -> Int { 1 }\n",
     )
     .unwrap();
     fs::write(
         cyc_root.join("crates/b/src/b.gift"),
-        "pub fn fb() -> Int { 2 }
-",
+        "pub fn fb() -> Int { 2 }\n",
     )
     .unwrap();
 
     let cyc_errs = compile_workspace_from_manifest_dir(&cyc_root)
         .expect_err("cyclic package workspace must fail");
     assert!(
-        cyc_errs
-            .iter()
-            .any(|d| d.code == "E-PKG-CYCLIC-DEPENDENCY"),
+        cyc_errs.iter().any(|d| d.code == "E-PKG-CYCLIC-DEPENDENCY"),
         "expected E-PKG-CYCLIC-DEPENDENCY, got: {cyc_errs:?}"
     );
 
@@ -155,31 +153,31 @@ pkg_a = { path = "../a" }
     fs::create_dir_all(dia_root.join("crates/right/src")).unwrap();
     fs::write(
         dia_root.join("gift.toml"),
-        "[workspace]
+        r#"[workspace]
 members = ["crates/left", "crates/right"]
-",
+"#,
     )
     .unwrap();
     fs::write(
         dia_root.join("crates/left/gift.toml"),
-        "[package]
+        r#"[package]
 name = "left_pkg"
 version = "0.1.0"
 
 [dependencies]
 serde = "1.0.190"
-",
+"#,
     )
     .unwrap();
     fs::write(
         dia_root.join("crates/right/gift.toml"),
-        "[package]
+        r#"[package]
 name = "right_pkg"
 version = "0.1.0"
 
 [dependencies]
 serde = "2.0.0"
-",
+"#,
     )
     .unwrap();
     fs::write(
@@ -198,9 +196,7 @@ serde = "2.0.0"
     let dia_errs = compile_workspace_from_manifest_dir(&dia_root)
         .expect_err("diamond version conflict must fail");
     assert!(
-        dia_errs
-            .iter()
-            .any(|d| d.code == "E-PKG-DIAMOND-CONFLICT"),
+        dia_errs.iter().any(|d| d.code == "E-PKG-DIAMOND-CONFLICT"),
         "expected E-PKG-DIAMOND-CONFLICT, got: {dia_errs:?}"
     );
 

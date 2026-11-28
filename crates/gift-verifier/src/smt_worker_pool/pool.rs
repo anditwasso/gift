@@ -12,7 +12,7 @@ use super::types::{
     MarcoEnumResult, MarcoMusResult, NamedAssertion, SmtPoolError, SmtQueryResult, SmtWorkerConfig,
 };
 
-enum WorkerBackend {
+pub(super) enum WorkerBackend {
     Subprocess(SubprocessWorker),
     InMemory(InMemorySmtWorker),
 }

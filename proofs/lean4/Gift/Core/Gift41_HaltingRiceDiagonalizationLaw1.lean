@@ -111,7 +111,7 @@ theorem rice_theorem_extensional (M : ComputabilityModel) (Q : Prog → Prop)
     · have hVFalse : V (M.reduce p_no e) = false := by
         cases h : V (M.reduce p_no e)
         · rfl
-        · rw [h] at hNotTrue; cases hNotTrue
+        · dsimp at hNotTrue; rw [h] at hNotTrue; cases hNotTrue
       cases hEval : (M.eval e e).isSome
       · have hVTrue : V (M.reduce p_no e) = true :=
           (hV _).mpr ((hExt _ _ ((M.reduce_sem_cases p_no e).2 hEval)).mpr hQDiv)
@@ -121,13 +121,13 @@ theorem rice_theorem_extensional (M : ComputabilityModel) (Q : Prog → Prop)
         cases h : V (M.reduce p_no e)
         · rfl
         · exact False.elim (hp_no ((hExt _ _ ((M.reduce_sem_cases p_no e).1 hHalt)).mp ((hV _).mp h)))
-      rw [hVFalse]; rfl
+      dsimp; rw [hVFalse]; rfl
 
 /-- Rice's Theorem (semantic form), derived directly from `rice_theorem_extensional`. -/
 theorem rice_theorem (M : ComputabilityModel) (P : Sem → Prop) (hNT : NonTrivial M P) :
     ¬ ∃ V : Prog → Bool, DecidesSemProp M P V :=
   rice_theorem_extensional M (fun p => P (M.sem p))
-    (fun p q hEqv => by have h : M.sem p = M.sem q := funext hEqv; rw [h]) hNT.1 hNT.2
+    (fun p q hEqv => by have h : M.sem p = M.sem q := funext hEqv; dsimp; rw [h]) hNT.1 hNT.2
 
 /-! ## 5. Sound Static Verifiers Must Be Incomplete (Wall 1 / Wall 2 Justification) -/
 
@@ -172,10 +172,10 @@ theorem three_valued_verifier_must_return_unknown (M : ComputabilityModel) (Safe
   refine ⟨fun p => match v3 p with | .proved => true | _ => false, fun p => ⟨fun hTrue => ?_, fun hSafe => ?_⟩⟩
   · cases hv : v3 p
     · exact hSound.1 p hv
-    · rw [hv] at hTrue; cases hTrue
-    · rw [hv] at hTrue; cases hTrue
+    · dsimp at hTrue; rw [hv] at hTrue; cases hTrue
+    · dsimp at hTrue; rw [hv] at hTrue; cases hTrue
   · cases hv : v3 p
-    · rfl
+    · dsimp; rw [hv]
     · exact False.elim (hSound.2 p hv hSafe)
     · exact False.elim (hNeverUnknown ⟨p, hv⟩)
 

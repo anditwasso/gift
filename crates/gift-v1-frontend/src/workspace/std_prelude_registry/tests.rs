@@ -4,6 +4,7 @@
 // @spec(ADR-073:EB-3)
 
 use super::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
 fn catalog_contains_all_34_std_modules() {
@@ -100,8 +101,8 @@ fn every_catalog_module_has_registered_signatures() {
 
 #[test]
 fn layer2_core_contracts_are_enforced() {
-    let ai_adjudicate = lookup_std_fn("std.ai", "request_and_adjudicate")
-        .expect("std.ai::request_and_adjudicate");
+    let ai_adjudicate =
+        lookup_std_fn("std.ai", "request_and_adjudicate").expect("std.ai::request_and_adjudicate");
     assert_eq!(
         ai_adjudicate.required_effect,
         "ModelGateway, HitlReviewQueue"
@@ -140,13 +141,13 @@ fn layer2_core_contracts_are_enforced() {
     assert_eq!(http_send.required_effect, "HttpTransport");
     assert!(!http_send.returns_untrusted);
 
-    let net_fetch = lookup_std_fn("std.net", "http_fetch_untrusted")
-        .expect("std.net::http_fetch_untrusted");
+    let net_fetch =
+        lookup_std_fn("std.net", "http_fetch_untrusted").expect("std.net::http_fetch_untrusted");
     assert_eq!(net_fetch.required_effect, "HttpClient");
     assert!(net_fetch.returns_untrusted);
 
-    let time_lease = lookup_std_fn("std.time", "acquire_lease_window")
-        .expect("std.time::acquire_lease_window");
+    let time_lease =
+        lookup_std_fn("std.time", "acquire_lease_window").expect("std.time::acquire_lease_window");
     assert_eq!(time_lease.required_effect, "MonotonicClock");
     assert!(!time_lease.returns_untrusted);
 
@@ -443,8 +444,7 @@ fn all_std_fn_signatures_exist_verbatim_in_embedded_std_sources() {
     let catalog = std_module_catalog();
     assert_eq!(catalog.len(), 34);
 
-    let mut registered_by_module: BTreeMap<&'static str, BTreeSet<&'static str>> =
-        BTreeMap::new();
+    let mut registered_by_module: BTreeMap<&'static str, BTreeSet<&'static str>> = BTreeMap::new();
 
     for sig in STD_FN_SIGNATURES {
         let source = embedded_std_source(sig.module).unwrap_or_else(|| {
@@ -488,8 +488,8 @@ fn all_std_fn_signatures_exist_verbatim_in_embedded_std_sources() {
     // Reverse completeness check: every top-level `fn` in every `std/*.gift` file
     // is registered in `STD_FN_SIGNATURES` (exact 1:1 bijection).
     for module in &catalog {
-        let exports = extract_std_exports(module)
-            .unwrap_or_else(|| panic!("missing exports for {module}"));
+        let exports =
+            extract_std_exports(module).unwrap_or_else(|| panic!("missing exports for {module}"));
         let registered = registered_by_module
             .get(module)
             .unwrap_or_else(|| panic!("no registered signatures for {module}"));

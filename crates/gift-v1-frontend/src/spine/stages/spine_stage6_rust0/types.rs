@@ -523,6 +523,7 @@ mod tests {
                     ty: Type::Int,
                     span: sp,
                 }],
+                is_unit: false,
                 span: sp,
             },
             RecordDecl {
@@ -532,6 +533,7 @@ mod tests {
                     ty: Type::Named("u64".to_owned()),
                     span: sp,
                 }],
+                is_unit: false,
                 span: sp,
             },
         ];

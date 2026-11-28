@@ -268,7 +268,12 @@ pub(super) fn ws_next_sig(toks: &[WsTok], mut i: usize) -> Option<usize> {
     None
 }
 
-pub(super) fn ws_find_matching(toks: &[WsTok], open_idx: usize, open: &str, close: &str) -> Option<usize> {
+pub(super) fn ws_find_matching(
+    toks: &[WsTok],
+    open_idx: usize,
+    open: &str,
+    close: &str,
+) -> Option<usize> {
     let mut depth: usize = 0;
     for (idx, tok) in toks.iter().enumerate().skip(open_idx) {
         if tok.is_punct(open) {

@@ -5,8 +5,8 @@
 use super::*;
 use crate::proof_erasure_layout::{InlineHint, P1ErasureAndLayoutPlan, StructLayoutPlan};
 use crate::{
-    BinOp, Block, DesignDecl, DesignSpecItem, EffectDecl, EnumDecl, Expr, FnDecl, RecordDecl,
-    Stmt, Type,
+    BinOp, Block, DesignDecl, DesignSpecItem, EffectDecl, EnumDecl, Expr, FnDecl, RecordDecl, Stmt,
+    Type,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -1369,4 +1369,3 @@ fn default_nostd_const_init(rust_ty: &str, init_val: i64) -> String {
         _ => "0_i64".to_owned(),
     }
 }
-

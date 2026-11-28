@@ -6,11 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Expr, ExprAsync, ExprAwait, ExprCall, ExprClosure, ExprForLoop, ExprIndex,
-    ExprLoop, ExprMethodCall, ExprUnsafe, ExprWhile, Fields, FnArg, ImplItemFn, Item, ItemEnum,
-    ItemFn, ItemForeignMod, ItemImpl, ItemMacro, ItemStatic, ItemStruct, ItemTrait, ItemUnion,
-    Lifetime, Macro, Pat, Path, ReceiverKind, ReturnType, Signature, StaticMutability, Stmt,
-    TraitItemFn, Type, TypeFnPtr, TypeTraitObject, UseName, UseRename,
+    Attribute, Expr, ExprAsync, ExprAwait, ExprCall, ExprClosure, ExprForLoop, ExprIndex, ExprLoop,
+    ExprMethodCall, ExprUnsafe, ExprWhile, Fields, FnArg, ImplItemFn, Item, ItemEnum, ItemFn,
+    ItemForeignMod, ItemImpl, ItemMacro, ItemStatic, ItemStruct, ItemTrait, ItemUnion, Lifetime,
+    Macro, Pat, Path, ReceiverKind, ReturnType, Signature, StaticMutability, Stmt, TraitItemFn,
+    Type, TypeFnPtr, TypeTraitObject, UseName, UseRename,
 };
 
 /// Default embedded `core_m0` thread stack size (64 KiB), yielding a 16 KiB
@@ -322,12 +322,7 @@ impl Rust0Visitor {
                 Item::Fn(func) => {
                     let name = func.sig.ident.to_string();
                     self.current_self_ty = None;
-                    self.audit_function_stack(
-                        &name,
-                        &func.sig,
-                        &func.block.stmts,
-                        max_stack_limit,
-                    );
+                    self.audit_function_stack(&name, &func.sig, &func.block.stmts, max_stack_limit);
                 }
                 Item::Impl(imp) => {
                     self.current_self_ty = Some((*imp.self_ty).clone());
@@ -1723,10 +1718,7 @@ mod wall2_ast_verifier_tests {
     #[test]
     fn rejects_all_canonical_wall2_ast_codes_and_accepts_valid_rust0() {
         let canonical_cases: &[(&str, &str)] = &[
-            (
-                "pub async fn f() -> u64 { 1 }",
-                "E-W2-ASYNC-FORBIDDEN",
-            ),
+            ("pub async fn f() -> u64 { 1 }", "E-W2-ASYNC-FORBIDDEN"),
             (
                 "pub fn f() { let _fut = async { 1u64 }; }",
                 "E-W2-ASYNC-FORBIDDEN",
@@ -1759,10 +1751,7 @@ mod wall2_ast_verifier_tests {
                 "macro_rules! m { () => {}; } pub fn f() {}",
                 "E-W2-MACRO-FORBIDDEN",
             ),
-            (
-                r#"pub fn f() { panic!("boom"); }"#,
-                "E-W2-PANIC",
-            ),
+            (r#"pub fn f() { panic!("boom"); }"#, "E-W2-PANIC"),
             (
                 "pub fn f(x: Option<u64>) -> u64 { x.unwrap() }",
                 "E-W2-PANIC-CALL-FORBIDDEN",
@@ -1796,4 +1785,3 @@ mod wall2_ast_verifier_tests {
         }
     }
 }
-

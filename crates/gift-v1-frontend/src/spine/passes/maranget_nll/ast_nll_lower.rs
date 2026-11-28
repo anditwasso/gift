@@ -434,4 +434,3 @@ pub(super) fn lower_fn_to_nll_cfg(func: &FnDecl, oracle: &CopyTypeOracle) -> Nll
     let _ = lowerer.lower_block(0, &func.body);
     lowerer.cfg
 }
-

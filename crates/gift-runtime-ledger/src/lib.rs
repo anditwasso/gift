@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 // @spec(SPEC-M4)
 
 //! Gift v1.0 Runtime Belnap Voucher Ledger & Deterministic Simulation Testing (DST) Runner.
@@ -18,12 +26,12 @@ pub mod bitemporal_chisholm;
 pub mod dbsp_zset;
 #[path = "schema/epoch_migration_4d.rs"]
 pub mod epoch_migration_4d;
+#[path = "schema/epoch_migration_checker.rs"]
+pub mod epoch_migration_checker;
 #[path = "distributed/escrow_crdt.rs"]
 pub mod escrow_crdt;
 #[path = "distributed/gftrec01_replay/mod.rs"]
 pub mod gftrec01_replay;
-#[path = "schema/epoch_migration_checker.rs"]
-pub mod epoch_migration_checker;
 #[path = "causal/projection.rs"]
 pub mod projection;
 pub use projection as pass5_causal_ui;

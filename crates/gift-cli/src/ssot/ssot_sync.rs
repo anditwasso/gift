@@ -142,11 +142,9 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
     let (rust_records, total_crates, total_gates) = collect_rust_sources(repo_root, &crates_dir)?;
 
     let active_adrs = count_files_matching(&repo_root.join("docs").join("adr"), |p| {
-        p.file_name()
-            .and_then(|s| s.to_str())
-            .is_some_and(|n| {
-                n.starts_with("ADR-") && n.ends_with(".md") && !n.starts_with("ADR-000")
-            })
+        p.file_name().and_then(|s| s.to_str()).is_some_and(|n| {
+            n.starts_with("ADR-") && n.ends_with(".md") && !n.starts_with("ADR-000")
+        })
     });
     let superseded_adrs = count_files_matching(
         &repo_root.join("docs").join("adr").join("superseded"),
@@ -449,12 +447,12 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<(), String> {
 fn normalize_lf(raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(raw.len());
     let mut i = 0;
-    while i < raw.len() {
-        if raw[i] == b'\r' && i + 1 < raw.len() && raw[i + 1] == b'\n' {
+    while let Some(&b) = raw.get(i) {
+        if b == b'\r' && raw.get(i + 1) == Some(&b'\n') {
             out.push(b'\n');
             i += 2;
         } else {
-            out.push(raw[i]);
+            out.push(b);
             i += 1;
         }
     }
@@ -753,20 +751,21 @@ fn audit_lean_code_metrics(src: &str) -> (usize, usize) {
     let mut in_string = false;
     let mut code_only = String::with_capacity(len);
 
-    while i < len {
+    while let Some(&b) = bytes.get(i) {
+        let next = bytes.get(i + 1).copied();
         if block_depth > 0 {
-            if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'-' {
+            if b == b'/' && next == Some(b'-') {
                 block_depth += 1;
                 i += 2;
                 continue;
             }
-            if i + 1 < len && bytes[i] == b'-' && bytes[i + 1] == b'/' {
+            if b == b'-' && next == Some(b'/') {
                 block_depth -= 1;
                 i += 2;
                 code_only.push(' ');
                 continue;
             }
-            if bytes[i] == b'\n' {
+            if b == b'\n' {
                 code_only.push('\n');
             }
             i += 1;
@@ -774,36 +773,36 @@ fn audit_lean_code_metrics(src: &str) -> (usize, usize) {
         }
 
         if in_string {
-            if bytes[i] == b'\\' && i + 1 < len {
+            if b == b'\\' && next.is_some() {
                 i += 2;
                 continue;
             }
-            if bytes[i] == b'"' {
+            if b == b'"' {
                 in_string = false;
             }
             i += 1;
             continue;
         }
 
-        if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'-' {
+        if b == b'/' && next == Some(b'-') {
             block_depth = 1;
             i += 2;
             continue;
         }
-        if i + 1 < len && bytes[i] == b'-' && bytes[i + 1] == b'-' {
-            while i < len && bytes[i] != b'\n' {
+        if b == b'-' && next == Some(b'-') {
+            while bytes.get(i).is_some_and(|&c| c != b'\n') {
                 i += 1;
             }
             continue;
         }
-        if bytes[i] == b'"' {
+        if b == b'"' {
             in_string = true;
             code_only.push(' ');
             i += 1;
             continue;
         }
 
-        let ch = src[i..].chars().next().unwrap_or(' ');
+        let ch = src.get(i..).and_then(|s| s.chars().next()).unwrap_or(' ');
         code_only.push(ch);
         i += ch.len_utf8();
     }
@@ -1298,16 +1297,16 @@ pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
             let bytes = line.as_bytes();
             let mut i = 0usize;
             let mut in_code = false;
-            while i < bytes.len() {
-                if bytes[i] == b'`' {
+            while let Some(&b) = bytes.get(i) {
+                if b == b'`' {
                     in_code = !in_code;
                     i += 1;
                     continue;
                 }
-                if !in_code && bytes[i] == b']' && i + 1 < bytes.len() && bytes[i + 1] == b'(' {
+                if !in_code && b == b']' && bytes.get(i + 1) == Some(&b'(') {
                     let start = i + 2;
-                    if let Some(rel_end) = line[start..].find(')') {
-                        let raw_target = line[start..start + rel_end].trim();
+                    if let Some(rel_end) = line.get(start..).and_then(|s| s.find(')')) {
+                        let raw_target = line.get(start..start + rel_end).unwrap_or("").trim();
                         let target = raw_target.split('#').next().unwrap_or("").trim();
                         let is_external = target.is_empty()
                             || target.starts_with("http://")
@@ -1380,22 +1379,25 @@ fn extract_goal_tokens(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0usize;
-    while i + 4 <= bytes.len() {
-        let is_goal = &bytes[i..i + 2] == b"G-"
-            && bytes[i + 2].is_ascii_digit()
-            && bytes[i + 3].is_ascii_digit()
-            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric());
+    while bytes.get(i..i + 4).is_some() {
+        let is_goal = bytes.get(i..i + 2) == Some(b"G-")
+            && bytes.get(i + 2).is_some_and(u8::is_ascii_digit)
+            && bytes.get(i + 3).is_some_and(u8::is_ascii_digit)
+            && (i == 0 || !bytes.get(i - 1).is_some_and(u8::is_ascii_alphanumeric));
         if !is_goal {
             i += 1;
             continue;
         }
-        let start: usize = text[i + 2..i + 4].parse().unwrap_or(0);
+        let start: usize = text
+            .get(i + 2..i + 4)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
 
         // 向前探区间分隔符：容忍 `G-05`–`G-08`、`G-05` - `G-08`、`G-05`-`G-08` 三种写法。
         let mut k = i + 4;
         let mut saw_dash = false;
-        while k < bytes.len() {
-            match bytes[k] {
+        while let Some(&kb) = bytes.get(k) {
+            match kb {
                 b'`' | b' ' => k += 1,
                 b'-' => {
                     saw_dash = true;
@@ -1410,14 +1412,12 @@ fn extract_goal_tokens(text: &str) -> Vec<String> {
             }
         }
         let range_end = if saw_dash
-            && k + 4 <= bytes.len()
-            && &bytes[k..k + 2] == b"G-"
-            && bytes[k + 2].is_ascii_digit()
-            && bytes[k + 3].is_ascii_digit()
+            && bytes.get(k..k + 2) == Some(b"G-")
+            && bytes.get(k + 2).is_some_and(u8::is_ascii_digit)
+            && bytes.get(k + 3).is_some_and(u8::is_ascii_digit)
         {
-            text[k + 2..k + 4]
-                .parse::<usize>()
-                .ok()
+            text.get(k + 2..k + 4)
+                .and_then(|s| s.parse::<usize>().ok())
                 .filter(|e| *e >= start && *e <= 99)
         } else {
             None
@@ -1429,7 +1429,9 @@ fn extract_goal_tokens(text: &str) -> Vec<String> {
             }
             i = k + 4;
         } else {
-            out.push(text[i..i + 4].to_string());
+            if let Some(tok) = text.get(i..i + 4) {
+                out.push(tok.to_string());
+            }
             i += 4;
         }
     }
@@ -1441,12 +1443,11 @@ fn extract_spec_tokens_with_owner_mark(cell: &str) -> Vec<(String, bool)> {
     let bytes = cell.as_bytes();
     let mut out = Vec::new();
     let mut i = 0usize;
-    while i + 5 <= bytes.len() {
-        if &bytes[i..i + 5] == b"SPEC-" {
+    while let Some(prefix) = bytes.get(i..i + 5) {
+        if prefix == b"SPEC-" {
             let start = i;
             let mut end = i + 5;
-            while end < bytes.len() {
-                let b = bytes[end];
+            while let Some(&b) = bytes.get(end) {
                 if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
                     end += 1;
                 } else {
@@ -1454,12 +1455,16 @@ fn extract_spec_tokens_with_owner_mark(cell: &str) -> Vec<(String, bool)> {
                 }
             }
             // 归属列写作 `` `SPEC-M2`（主）· `SPEC-M1` ``，故须先剥掉标识自身的反引号再判定主责记号。
-            let tail = cell[end..]
+            let tail = cell
+                .get(end..)
+                .unwrap_or("")
                 .trim_start()
                 .trim_start_matches('`')
                 .trim_start();
             let marks_owner = tail.starts_with("（主）") || tail.starts_with("(主)");
-            out.push((cell[start..end].to_string(), marks_owner));
+            if let Some(tok) = cell.get(start..end) {
+                out.push((tok.to_string(), marks_owner));
+            }
             i = end;
             continue;
         }
@@ -1725,22 +1730,22 @@ fn scan_diagnostic_codes(text: &str) -> BTreeSet<String> {
     let bytes = text.as_bytes();
     let mut out = BTreeSet::new();
     let mut i = 0usize;
-    while i + 2 <= bytes.len() {
-        let starts = bytes[i] == b'E' && bytes[i + 1] == b'-';
-        let boundary_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+    while bytes.get(i..i + 2).is_some() {
+        let starts = bytes.get(i) == Some(&b'E') && bytes.get(i + 1) == Some(&b'-');
+        let boundary_ok = i == 0 || !bytes.get(i - 1).is_some_and(u8::is_ascii_alphanumeric);
         if !starts || !boundary_ok {
             i += 1;
             continue;
         }
         let mut end = i + 2;
-        while end < bytes.len()
-            && (bytes[end].is_ascii_uppercase()
-                || bytes[end].is_ascii_digit()
-                || bytes[end] == b'-')
-        {
-            end += 1;
+        while let Some(&b) = bytes.get(end) {
+            if b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-' {
+                end += 1;
+            } else {
+                break;
+            }
         }
-        let token = &text[i..end];
+        let token = text.get(i..end).unwrap_or("");
         let segments: Vec<&str> = token.split('-').skip(1).collect();
         let well_formed = segments.len() >= 2
             && segments.iter().all(|s| {
@@ -1867,9 +1872,7 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
             if !repo_root.join("docs/spec/ref").is_dir() {
                 return Vec::new();
             }
-            return vec![format!(
-                "[D0] 缺少统一诊断注册表 {DIAGNOSTICS_REL}: {err}"
-            )];
+            return vec![format!("[D0] 缺少统一诊断注册表 {DIAGNOSTICS_REL}: {err}")];
         }
     };
     let doc: DiagnosticsRegistryDoc = match serde_json::from_str(&raw) {

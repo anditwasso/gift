@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 
 use super::{
-    compute_domain_blake3, PkgError, SemVer, VersionReq, BUDGET_DIGEST_DOMAIN, ERR_PKG_CONFLICT,
-    ERR_PKG_DIAMOND_ISOLATION, GFI1_DIGEST_DOMAIN, TREE_DIGEST_DOMAIN,
+    BUDGET_DIGEST_DOMAIN, ERR_PKG_CONFLICT, ERR_PKG_DIAMOND_ISOLATION, GFI1_DIGEST_DOMAIN,
+    PkgError, SemVer, TREE_DIGEST_DOMAIN, VersionReq, compute_domain_blake3,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -792,4 +792,3 @@ fn backjump(
         None => false,
     }
 }
-

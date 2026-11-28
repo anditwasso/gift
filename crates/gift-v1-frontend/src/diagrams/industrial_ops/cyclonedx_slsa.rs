@@ -409,4 +409,3 @@ pub(super) fn build_cyclonedx_slsa_artifact(project: &ParsedProject) -> Industri
         extra_format_body: json,
     }
 }
-

@@ -214,7 +214,7 @@ fn sha256_bytes(input: &[u8]) -> [u8; 32] {
     }
 
     let mut out = [0u8; 32];
-    for (slot, word) in out.chunks_exact_mut(4).zip(state.iter()) {
+    for (slot, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(state.iter()) {
         slot.copy_from_slice(&word.to_be_bytes());
     }
     out
@@ -1573,4 +1573,3 @@ pub fn run_sim_dst_parity_session(
         aborted_vouchers,
     }
 }
-

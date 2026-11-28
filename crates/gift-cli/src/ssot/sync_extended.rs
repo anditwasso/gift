@@ -671,14 +671,14 @@ fn strip_ebnf_line_comment(line: &str) -> &str {
     let mut in_double = false;
     let bytes = line.as_bytes();
     let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
+    while let Some(&b) = bytes.get(i) {
+        match b {
             b'\'' if !in_double => in_single = !in_single,
             b'"' if !in_single => in_double = !in_double,
-            b'/' if !in_single && !in_double && i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
-                return &line[..i];
+            b'/' if !in_single && !in_double && bytes.get(i + 1) == Some(&b'/') => {
+                return line.get(..i).unwrap_or(line);
             }
-            b'#' if !in_single && !in_double => return &line[..i],
+            b'#' if !in_single && !in_double => return line.get(..i).unwrap_or(line),
             _ => {}
         }
         i += 1;
@@ -716,8 +716,7 @@ pub fn strip_lean_comments_and_strings(src: &str) -> String {
     let mut in_line_comment = false;
     let mut in_string = false;
 
-    while i < chars.len() {
-        let c = chars[i];
+    while let Some(&c) = chars.get(i) {
         let next = chars.get(i + 1).copied();
 
         if in_line_comment {
@@ -901,13 +900,12 @@ fn extract_doc_links(text: &str) -> Vec<String> {
         // Markdown links: [label](target)
         let bytes = line.as_bytes();
         let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b']'
-                && i + 1 < bytes.len()
-                && bytes[i + 1] == b'('
-                && let Some(close) = line[i + 2..].find(')')
+        while let Some(&b) = bytes.get(i) {
+            if b == b']'
+                && bytes.get(i + 1) == Some(&b'(')
+                && let Some(close) = line.get(i + 2..).and_then(|s| s.find(')'))
             {
-                let target = line[i + 2..i + 2 + close].trim();
+                let target = line.get(i + 2..i + 2 + close).unwrap_or("").trim();
                 let target = target.split_whitespace().next().unwrap_or("");
                 if !target.is_empty() {
                     links.push(target.to_string());
@@ -916,12 +914,11 @@ fn extract_doc_links(text: &str) -> Vec<String> {
                 continue;
             }
             // Obsidian wikilinks: [[target]] or [[target|alias]]
-            if bytes[i] == b'['
-                && i + 1 < bytes.len()
-                && bytes[i + 1] == b'['
-                && let Some(close) = line[i + 2..].find("]]")
+            if b == b'['
+                && bytes.get(i + 1) == Some(&b'[')
+                && let Some(close) = line.get(i + 2..).and_then(|s| s.find("]]"))
             {
-                let inner = &line[i + 2..i + 2 + close];
+                let inner = line.get(i + 2..i + 2 + close).unwrap_or("");
                 let target = inner.split('|').next().unwrap_or("").trim();
                 if !target.is_empty() {
                     links.push(format!("wikilink:{target}"));

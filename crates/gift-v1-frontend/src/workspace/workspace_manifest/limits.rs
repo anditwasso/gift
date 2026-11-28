@@ -506,9 +506,7 @@ impl LimitsConfig {
                 ));
                 target_structural_ok = false;
             }
-            if target_structural_ok
-                && let Err(err) = self.effective_step_stack_bytes(target_name)
-            {
+            if target_structural_ok && let Err(err) = self.effective_step_stack_bytes(target_name) {
                 violations.push(err);
             }
         }

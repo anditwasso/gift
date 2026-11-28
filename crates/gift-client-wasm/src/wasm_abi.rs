@@ -621,16 +621,14 @@ mod safe_host_compat {
             client_nonce: u64,
         ) -> usize {
             let _ = self.output_gate.reset();
-            match self.derive_idem_token_linear(
+            self.derive_idem_token_linear(
                 schema_fp,
                 entity_id,
                 base_version,
                 command_fp,
                 client_nonce,
-            ) {
-                Ok(n) => n,
-                Err(_) => 0,
-            }
+            )
+            .unwrap_or_default()
         }
     }
 
@@ -721,7 +719,10 @@ mod tests {
 
         // Oversized payload is rejected before state mutates.
         let oversized = [b'a'; IO_BUF_LEN + 1];
-        assert_eq!(session.write_input(&oversized), Err(ChannelError::OutOfBounds));
+        assert_eq!(
+            session.write_input(&oversized),
+            Err(ChannelError::OutOfBounds)
+        );
         assert_eq!(session.input_channel_state(), ChannelState::Empty);
 
         // Valid write transitions Empty -> Ready; second write while Ready is blocked.
@@ -738,10 +739,7 @@ mod tests {
         );
 
         // Output token linear channel enforces single-shot consume as well.
-        assert_eq!(
-            session.derive_idem_token_linear(1, 2, 3, 4, 5),
-            Ok(32)
-        );
+        assert_eq!(session.derive_idem_token_linear(1, 2, 3, 4, 5), Ok(32));
         assert_eq!(
             session.derive_idem_token_linear(1, 2, 3, 4, 6),
             Err(ChannelError::Busy)

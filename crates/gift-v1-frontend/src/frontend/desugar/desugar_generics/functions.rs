@@ -571,7 +571,7 @@ fn specialize_template(
     ))
 }
 
-pub(super) fn desugar_generic_functions(
+pub(in crate::surface_desugarer) fn desugar_generic_functions(
     toks: &[RawTok],
     decls: &FileDecls,
 ) -> Result<(String, bool), String> {

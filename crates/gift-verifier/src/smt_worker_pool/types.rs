@@ -170,7 +170,7 @@ impl SmtWorkerConfig {
     }
 
     #[inline]
-    fn resolved_binary(&self) -> &str {
+    pub(super) fn resolved_binary(&self) -> &str {
         self.binary_path
             .as_deref()
             .unwrap_or_else(|| self.solver.binary_name())

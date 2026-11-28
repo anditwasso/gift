@@ -371,7 +371,9 @@ pub(super) fn build_stack_redline_fuel_heatmap_diagram(
     push_line(&mut mmd, &format!("    x-axis [{x_labels}]"));
     push_line(
         &mut mmd,
-        &format!("    y-axis \"Stack Bytes (Target-Derived Bound {target_stack_budget} B)\" 0 --> {max_stack}"),
+        &format!(
+            "    y-axis \"Stack Bytes (Target-Derived Bound {target_stack_budget} B)\" 0 --> {max_stack}"
+        ),
     );
     push_line(&mut mmd, &format!("    bar [{stack_series}]"));
     push_line(&mut mmd, &format!("    line [{redline_series}]"));
@@ -395,4 +397,3 @@ pub(super) fn build_stack_redline_fuel_heatmap_diagram(
         extra_format_body: csv,
     }
 }
-

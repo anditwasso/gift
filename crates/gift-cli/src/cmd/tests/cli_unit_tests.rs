@@ -567,7 +567,13 @@ pub fn main() -> Int {
         assert!(json.contains("\"ok\":true"), "json: {json}");
         assert!(json.contains("\"iterations_executed\":10000"), "json: {json}");
         assert!(json.contains("\"elapsed_micros\":"), "json: {json}");
-        assert!(json.contains("\"state_align_bytes\":64"), "json: {json}");
+        assert!(
+            json.contains(&format!(
+                "\"state_align_bytes\":{}",
+                core::mem::align_of::<i128>()
+            )),
+            "json: {json}"
+        );
         assert!(json.contains("\"state_size_bytes\":"), "json: {json}");
         assert!(
             json.contains("\"hot_path_heap_allocations\":0"),

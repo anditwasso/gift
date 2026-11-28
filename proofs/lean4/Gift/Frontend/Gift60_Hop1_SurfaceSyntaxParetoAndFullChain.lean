@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M2) @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
-/-! # Gift60 — Hop 1 Full-Chain Proof (`G-01`..`G-04`) & Universal Infinite-Space Surface Syntax Pareto -/
-
 import Gift.Core.Gift59_ParetoOptimalityFoundations
+
+/-! # Gift60 — Hop 1 Full-Chain Proof (`G-01`..`G-04`) & Universal Infinite-Space Surface Syntax Pareto -/
 
 namespace Gift.Hop1
 
@@ -533,11 +533,11 @@ theorem hop1StrictlyDominates_iff_paretoDominates_dual (L₁ L₂ : UniversalGra
   · intro ⟨⟨h0, h1, h2, h3, h4⟩, hstrict⟩
     refine ⟨fin5_forall h0 h1 h2 h3 h4, ?_⟩
     rcases hstrict with hs0 | hs1 | hs2 | hs3 | hs4
-    · exact ⟨⟨0, by decide⟩, hs0⟩
-    · exact ⟨⟨1, by decide⟩, hs1⟩
-    · exact ⟨⟨2, by decide⟩, hs2⟩
-    · exact ⟨⟨3, by decide⟩, hs3⟩
-    · exact ⟨⟨4, by decide⟩, hs4⟩
+    · exact ⟨⟨0, by decide⟩, by simpa [hop1CostVec] using hs0⟩
+    · exact ⟨⟨1, by decide⟩, by simpa [hop1CostVec] using hs1⟩
+    · exact ⟨⟨2, by decide⟩, by simpa [hop1CostVec] using hs2⟩
+    · exact ⟨⟨3, by decide⟩, by simpa [hop1CostVec] using hs3⟩
+    · exact ⟨⟨4, by decide⟩, by simpa [hop1CostVec] using hs4⟩
   · intro ⟨hle, ⟨⟨v, hv⟩, hlt⟩⟩
     have h0 : L₁.lookahead ≤ L₂.lookahead := by simpa [hop1CostVec] using hle ⟨0, by decide⟩
     have h1 : L₁.topHeads ≤ L₂.topHeads := by simpa [hop1CostVec] using hle ⟨1, by decide⟩

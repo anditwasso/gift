@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 
 //! Standalone CLI entry point for the Gift Wall 2 verifier (`gift-verifier`).
 //!
@@ -11,8 +19,7 @@
 
 use gift_verifier::rust0_ast_verifier::{Rust0Config, TargetStackPolicy};
 use gift_verifier::{
-    Wall2Error, read_bounded_wall2_file, read_bounded_wall2_utf8,
-    verify_wall2_bundle_with_receipt,
+    Wall2Error, read_bounded_wall2_file, read_bounded_wall2_utf8, verify_wall2_bundle_with_receipt,
 };
 use std::env;
 use std::path::{Path, PathBuf};
@@ -89,17 +96,13 @@ fn main() -> ExitCode {
                 eprintln!("[{}] ({}) {}", v.code, v.context, v.detail);
             }
             eprintln!(
-                "[{}] WALL2 REJECT: {} Rust-0 AST violation(s)",
-                "E-W2-GATE-DENIED",
+                "[E-W2-GATE-DENIED] WALL2 REJECT: {} Rust-0 AST violation(s)",
                 violations.len()
             );
             ExitCode::from(10)
         }
         Err(Wall2Error::Cert(err)) => {
-            eprintln!(
-                "[{}] [E-W2-CERT] GFC1 v2 verification failed: {err:?}",
-                "E-W2-GATE-DENIED"
-            );
+            eprintln!("[E-W2-GATE-DENIED] [E-W2-CERT] GFC1 v2 verification failed: {err:?}");
             ExitCode::from(11)
         }
     }

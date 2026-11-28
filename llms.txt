@@ -1,5 +1,5 @@
 # Gift 语言唯一单仓导航图 (giftc docs-sync 自动投影，严禁手写)
-> 规模快照: 17 份规范(SSOT) | 68 个 Lean4 模块(1909 定理) | 11 Rust Crates | 16 Gates | 19 ADRs | 24 SVG
+> 规模快照: 17 份规范(SSOT) | 69 个 Lean4 模块(1494 定理) | 11 Rust Crates | 16 Gates | 19 ADRs | 24 SVG
 
 ## 单向主从权威链
 - [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): P-1 22 词(16全局+4上下文+2循环), 150 LL(1), 目标派生栈界(<=thread_stack/4), 零LOC上限

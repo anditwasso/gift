@@ -5,8 +5,8 @@
 //! Unit tests for the P-1 MIR middle-end optimizer.
 
 use super::*;
-use crate::spine_stage4_mir::{lower_p1_program_to_mir, P1MirLoweringArtifact};
-use crate::{parse, Program};
+use crate::spine_stage4_mir::{P1MirLoweringArtifact, lower_p1_program_to_mir};
+use crate::{Program, parse};
 
 fn zone_a_mir(program: &Program, src: &str) -> P1MirLoweringArtifact {
     lower_p1_program_to_mir(program, src).unwrap_or(P1MirLoweringArtifact {

@@ -1439,6 +1439,7 @@ mod tests {
                 field("amount", Type::Named("I64".to_string())),
                 field("tag_b", Type::Named("U8".to_string())),
             ],
+            is_unit: false,
             span: Span::zero(),
         });
 
@@ -1476,6 +1477,7 @@ mod tests {
         prog.records.push(RecordDecl {
             name: "Labelled".to_string(),
             fields: vec![field("label", Type::Named("String".to_string()))],
+            is_unit: false,
             span: Span::zero(),
         });
         // Oversized Copy struct (32B > 24B) must NOT derive Copy.
@@ -1485,6 +1487,7 @@ mod tests {
                 field("hi", Type::Named("U128".to_string())),
                 field("lo", Type::Named("U128".to_string())),
             ],
+            is_unit: false,
             span: Span::zero(),
         });
         // Same align/size tie-break: deterministic alphabetical order.
@@ -1495,6 +1498,7 @@ mod tests {
                 field("mid", Type::Named("I32".to_string())),
                 field("alpha", Type::Named("U8".to_string())),
             ],
+            is_unit: false,
             span: Span::zero(),
         });
 

@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
-use crate::v27_lean_exporter::{
+use crate::lean_exporter::{
     HirBinOp, HirDesign, HirExpr, HirModule, HirParam, HirTransition, HirType, HirUnOp,
 };
 
@@ -366,7 +366,7 @@ fn sanitize_quint_type(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::v27_lean_exporter::{HirInvariant, HirStateField, HirZone};
+    use crate::lean_exporter::{HirInvariant, HirStateField, HirZone};
 
     #[test]
     fn exports_quint_spec_with_frame_conditions() {

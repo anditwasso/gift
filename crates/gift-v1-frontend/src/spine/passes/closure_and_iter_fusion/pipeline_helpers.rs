@@ -19,28 +19,10 @@ use super::{
 
 fn classify_builtin_call_purity(name: &str) -> EffectPurityLattice {
     match last_segment(name) {
-        "write"
-        | "print"
-        | "println"
-        | "eprint"
-        | "eprintln"
-        | "log"
-        | "emit"
-        | "send"
-        | "panic"
-        | "for_each" => EffectPurityLattice::ExternalPort,
-        "push"
-        | "pop"
-        | "insert"
-        | "remove"
-        | "clear"
-        | "set"
-        | "inspect"
-        | "mutate"
-        | "append"
-        | "extend"
-        | "swap"
-        | "drain" => EffectPurityLattice::LocalMut,
+        "write" | "print" | "println" | "eprint" | "eprintln" | "log" | "emit" | "send"
+        | "panic" | "for_each" => EffectPurityLattice::ExternalPort,
+        "push" | "pop" | "insert" | "remove" | "clear" | "set" | "inspect" | "mutate"
+        | "append" | "extend" | "swap" | "drain" => EffectPurityLattice::LocalMut,
         _ => EffectPurityLattice::Pure,
     }
 }
@@ -136,7 +118,11 @@ pub(super) fn compute_program_effect_purity(
         } else {
             EffectPurityLattice::ExternalPort
         };
-        seed = seed.join(block_effect_purity(&func.body, &empty_purity, &mut local_vars));
+        seed = seed.join(block_effect_purity(
+            &func.body,
+            &empty_purity,
+            &mut local_vars,
+        ));
         fn_purity.insert(func.name.clone(), seed);
 
         let mut direct_callees = BTreeSet::new();
@@ -304,7 +290,7 @@ pub(super) fn expr_effect_purity(
 /// [`EffectPurityLattice::join`] across source, stages, callbacks, and closure captures.
 ///
 /// Allows deforestation fusion ONLY when `joined_purity <= EffectPurityLattice::ReadOnly`
-/// and no short-circuiting (`Take`, `Any`, `All`) or `FlatMap` stage exists.
+/// and no short-circuiting predicate consumer (`Any`, `All`) or `FlatMap` stage exists.
 pub(super) fn check_pipeline_fusion_gate(
     raw: &RawPipeline,
     fn_purity: &BTreeMap<String, EffectPurityLattice>,
@@ -315,7 +301,7 @@ pub(super) fn check_pipeline_fusion_gate(
 
     for stage in &raw.stages {
         match stage.kind {
-            IterStageKind::Take | IterStageKind::Any | IterStageKind::All => {
+            IterStageKind::Any | IterStageKind::All => {
                 return Err(FusionGateRejection::ShortCircuitingStage);
             }
             IterStageKind::FlatMap => {
@@ -327,6 +313,7 @@ pub(super) fn check_pipeline_fusion_gate(
             IterStageKind::Filter
             | IterStageKind::FilterMap
             | IterStageKind::Map
+            | IterStageKind::Take
             | IterStageKind::Skip
             | IterStageKind::Fold
             | IterStageKind::Sum
@@ -348,15 +335,16 @@ pub(super) fn check_pipeline_fusion_gate(
 
     for cb in &raw.callback_exprs {
         let mut cb_locals = BTreeSet::new();
-        let body_expr = match extract_explicit_closure(unwrap_dyn_fn_box(&cb.expr).unwrap_or(&cb.expr)) {
-            Some((params, body)) => {
-                for p in params {
-                    cb_locals.insert(p);
+        let body_expr =
+            match extract_explicit_closure(unwrap_dyn_fn_box(&cb.expr).unwrap_or(&cb.expr)) {
+                Some((params, body)) => {
+                    for p in params {
+                        cb_locals.insert(p);
+                    }
+                    body
                 }
-                body
-            }
-            None => &cb.expr,
-        };
+                None => &cb.expr,
+            };
         joined_purity = joined_purity.join(expr_effect_purity(body_expr, fn_purity, &cb_locals));
     }
 
@@ -434,7 +422,10 @@ pub(super) fn is_namespace_prefix(prefix: &str) -> bool {
 
 /// Classifies a call expression's name as an iterator stage, returning
 /// `(stage_kind, optional_implicit_receiver_var)`.
-pub(super) fn classify_call_stage(name: &str, arg_count: usize) -> Option<(IterStageKind, Option<&str>)> {
+pub(super) fn classify_call_stage(
+    name: &str,
+    arg_count: usize,
+) -> Option<(IterStageKind, Option<&str>)> {
     let kind = classify_stage_name(name)?;
     if let Some((prefix, _)) = name.rsplit_once('.')
         && !is_namespace_prefix(prefix)
@@ -755,4 +746,3 @@ pub(super) fn render_fused_loop_plan(
     lines.push("}".to_string());
     lines.join("\n")
 }
-

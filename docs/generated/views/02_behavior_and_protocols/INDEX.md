@@ -1,6 +1,6 @@
-# 02. Behavior, Protocols & Concurrency — v1_0_spine_suite
+# 02. Behavior, Protocols & Concurrency — gift_project
 
-[Master Engineering Index](../../README.md) · [Offline HTML Atlas](../../README.md) · [Manifest](../../engineering_manifest.json)
+[Master Engineering Index](../../README.md) · Offline HTML Atlas (`on-demand`, `.gitignore`-excluded) · [Manifest](../../engineering_manifest.json)
 
 UML State Machine, Sequence Diagram, Control Flow Graph, Petri Net (PNML), and Saga 4-Way Recovery.
 
@@ -8,43 +8,43 @@ UML State Machine, Sequence Diagram, Control Flow Graph, Petri Net (PNML), and S
 
 | Diagram | Files | Nodes / Edges | Purpose |
 | --- | --- | --- | --- |
-| **UML State Machine Diagram — v1_0_spine_suite** | [SVG](uml_state_machine.svg) | 8 / 12 | Models design state machines with states, guards, actions, conservation invariants, and Error/Halt transitions. |
-| **Sequence Diagram — v1_0_spine_suite** | [SVG](sequence_diagram.svg) | 5 / 10 | Traces end-to-end protocol choreography from Client through Entry fn, Design State Machine, Effect Handler, and Compensation/Return. |
-| **Control Flow Graph (CFG) & Decision Tree — v1_0_spine_suite** | [SVG](control_flow_graph.svg) | 55 / 42 | Maps intra-procedural basic blocks, conditional branches, exhaustive match decision trees, loop back-edges, and normal/error exits. |
-| **Petri Net Model (PNML) — v1_0_spine_suite** | [SVG](petri_net_model.svg) | 7 / 10 | Formal Place/Transition Petri Net modeling token conservation across design state pools, guarded transitions, and fail-closed halt sinks. |
-| **Saga & 4-Way Outcome Recovery Flow — v1_0_spine_suite** | [SVG](saga_outcome_recovery.svg) | 16 / 17 | Visualizes Gift's 4-way outcome algebra (Ok / Fail / Cancel / Halt) and reverse-order idempotent compensation paths with receipt deduplication. |
+| **UML State Machine Diagram — gift_project** | [SVG](uml_state_machine.svg) | 7 / 8 | Models design state machines with states, guards, actions, conservation invariants, and Error/Halt transitions. |
+| **Sequence Diagram — gift_project** | [SVG](sequence_diagram.svg) | 5 / 10 | Traces end-to-end protocol choreography from Client through Entry fn, Design State Machine, Effect Handler, and Compensation/Return. |
+| **Control Flow Graph (CFG) & Decision Tree — gift_project** | [SVG](control_flow_graph.svg) | 1914 / 1690 | Maps intra-procedural basic blocks, conditional branches, exhaustive match decision trees, loop back-edges, and normal/error exits. |
+| **Petri Net Model (PNML) — gift_project** | [SVG](petri_net_model.svg) | 6 / 6 | Formal Place/Transition Petri Net modeling token conservation across design state pools, guarded transitions, and fail-closed halt sinks. |
+| **Saga & 4-Way Outcome Recovery Flow — gift_project** | [SVG](saga_outcome_recovery.svg) | 14 / 15 | Visualizes Gift's 4-way outcome algebra (Ok / Fail / Cancel / Halt) and reverse-order idempotent compensation paths with receipt deduplication. |
 
-### UML State Machine Diagram — v1_0_spine_suite
+### UML State Machine Diagram — gift_project
 
 Models design state machines with states, guards, actions, conservation invariants, and Error/Halt transitions.
 
-![UML State Machine Diagram — v1_0_spine_suite](uml_state_machine.svg)
+![UML State Machine Diagram — gift_project](uml_state_machine.svg)
 
-### Sequence Diagram — v1_0_spine_suite
+### Sequence Diagram — gift_project
 
 Traces end-to-end protocol choreography from Client through Entry fn, Design State Machine, Effect Handler, and Compensation/Return.
 
-![Sequence Diagram — v1_0_spine_suite](sequence_diagram.svg)
+![Sequence Diagram — gift_project](sequence_diagram.svg)
 
-### Control Flow Graph (CFG) & Decision Tree — v1_0_spine_suite
+### Control Flow Graph (CFG) & Decision Tree — gift_project
 
 Maps intra-procedural basic blocks, conditional branches, exhaustive match decision trees, loop back-edges, and normal/error exits.
 
-![Control Flow Graph (CFG) & Decision Tree — v1_0_spine_suite](control_flow_graph.svg)
+![Control Flow Graph (CFG) & Decision Tree — gift_project](control_flow_graph.svg)
 
-### Petri Net Model (PNML) — v1_0_spine_suite
+### Petri Net Model (PNML) — gift_project
 
 Formal Place/Transition Petri Net modeling token conservation across design state pools, guarded transitions, and fail-closed halt sinks.
 
-![Petri Net Model (PNML) — v1_0_spine_suite](petri_net_model.svg)
+![Petri Net Model (PNML) — gift_project](petri_net_model.svg)
 
-### Saga & 4-Way Outcome Recovery Flow — v1_0_spine_suite
+### Saga & 4-Way Outcome Recovery Flow — gift_project
 
 Visualizes Gift's 4-way outcome algebra (Ok / Fail / Cancel / Halt) and reverse-order idempotent compensation paths with receipt deduplication.
 
-![Saga & 4-Way Outcome Recovery Flow — v1_0_spine_suite](saga_outcome_recovery.svg)
+![Saga & 4-Way Outcome Recovery Flow — gift_project](saga_outcome_recovery.svg)
 
-## Artifacts in `02_behavior_and_protocols/`
+## Artifacts in `views/02_behavior_and_protocols/`
 
 | File | Description |
 | --- | --- |

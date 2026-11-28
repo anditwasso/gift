@@ -1189,8 +1189,7 @@ mod tests {
                 return_ty: "usize".to_owned(),
                 effects: BTreeSet::new(),
                 is_pure: true,
-                proof_erased_body: "let buf = String::with_capacity(n);\nbuf.capacity()"
-                    .to_owned(),
+                proof_erased_body: "let buf = String::with_capacity(n);\nbuf.capacity()".to_owned(),
             }],
             designs: Vec::new(),
         };

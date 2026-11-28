@@ -70,10 +70,7 @@ fn parse_wasm_budget_from_toml(toml_text: &str) -> Option<Result<u64, String>> {
 /// 1. 环境变量 `GIFT_WASM_CLIENT_MAX_ARTIFACT_BYTES`；
 /// 2. `gift.toml` 中的 `[limits.targets.wasm_client].max_artifact_bytes`；
 /// 3. 默认值 `DEFAULT_WASM_BUDGET_BYTES`（`16_384`）。
-fn resolve_wasm_budget_with(
-    env_val: Option<&str>,
-    toml_text: Option<&str>,
-) -> Result<u64, String> {
+fn resolve_wasm_budget_with(env_val: Option<&str>, toml_text: Option<&str>) -> Result<u64, String> {
     if let Some(raw) = env_val
         && !raw.trim().is_empty()
     {

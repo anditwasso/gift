@@ -341,7 +341,8 @@ fn check_p1_expr_static(
         | Expr::FieldAccess {
             receiver: inner, ..
         }
-        | Expr::IncompleteMemberAccess { base: inner, .. } => {
+        | Expr::IncompleteMemberAccess { base: inner, .. }
+        | Expr::Try { expr: inner, .. } => {
             check_p1_expr_static(fn_name, inner, var_types, allowed_effects, ctx, diagnostics);
         }
         Expr::Binary { lhs, rhs, .. } => {
@@ -582,7 +583,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                 col += 1;
                 i += 1;
             }
-            b'''
+            b'\''
                 if bytes
                     .get(i + 1)
                     .is_some_and(|next| next.is_ascii_alphabetic() || *next == b'_') =>
@@ -593,7 +594,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                 while end < len && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
                     end += 1;
                 }
-                if bytes.get(end) != Some(&b''') {
+                if bytes.get(end) != Some(&b'\'') {
                     let lifetime = &source[start..end];
                     violations.push(format!(
                         "E-SYN-P1-FORBIDDEN-LIFETIME:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-LIFETIME] P-1 物理边界禁止目标语言显式生命周期标注 `{lifetime}`，借用与生命周期由编译器自动推导"

@@ -327,31 +327,142 @@ fn pos_gfc1_v2_covers_all_22_canonical_opcodes_in_linear_pass() {
 
     // 21 strict canonical opcodes (0x01..=0x09, 0x0A..=0x0B, 0x10..=0x19) in a single valid DAG
     let strict_steps = vec![
-        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: b"in0".to_vec() },
-        Gfc1ProofStep { step_id: 1, opcode: Gfc1Opcode::Input, premises: vec![], payload: b"in1".to_vec() },
-        Gfc1ProofStep { step_id: 2, opcode: Gfc1Opcode::Rup, premises: vec![0, 1], payload: vec![0x01] },
-        Gfc1ProofStep { step_id: 3, opcode: Gfc1Opcode::Congruence, premises: vec![0], payload: vec![] },
-        Gfc1ProofStep { step_id: 4, opcode: Gfc1Opcode::Transitivity, premises: vec![0, 1], payload: vec![] },
-        Gfc1ProofStep { step_id: 5, opcode: Gfc1Opcode::Symmetry, premises: vec![4], payload: vec![] },
-        Gfc1ProofStep { step_id: 6, opcode: Gfc1Opcode::Farkas, premises: vec![0, 1], payload: vec![1, 1] },
-        Gfc1ProofStep { step_id: 7, opcode: Gfc1Opcode::OptExhaust, premises: vec![2], payload: vec![] },
-        Gfc1ProofStep { step_id: 8, opcode: Gfc1Opcode::CollBounds, premises: vec![6], payload: vec![] },
-        Gfc1ProofStep { step_id: 9, opcode: Gfc1Opcode::ArithChecked, premises: vec![6], payload: vec![] },
-        Gfc1ProofStep { step_id: 10, opcode: Gfc1Opcode::PolyCone, premises: vec![6, 9], payload: vec![2] },
-        Gfc1ProofStep { step_id: 11, opcode: Gfc1Opcode::IntervalCert, premises: vec![10], payload: vec![0, 10] },
-        Gfc1ProofStep { step_id: 12, opcode: Gfc1Opcode::MapEmpty, premises: vec![], payload: vec![] },
-        Gfc1ProofStep { step_id: 13, opcode: Gfc1Opcode::MapRoW, premises: vec![12], payload: vec![] },
-        Gfc1ProofStep { step_id: 14, opcode: Gfc1Opcode::MapDel, premises: vec![13], payload: vec![] },
-        Gfc1ProofStep { step_id: 15, opcode: Gfc1Opcode::MapDelta, premises: vec![13, 14], payload: vec![] },
-        Gfc1ProofStep { step_id: 16, opcode: Gfc1Opcode::SetAx, premises: vec![0], payload: vec![] },
-        Gfc1ProofStep { step_id: 17, opcode: Gfc1Opcode::VecPushPop, premises: vec![8], payload: vec![] },
-        Gfc1ProofStep { step_id: 18, opcode: Gfc1Opcode::VecSet, premises: vec![17], payload: vec![] },
-        Gfc1ProofStep { step_id: 19, opcode: Gfc1Opcode::SliceBound, premises: vec![8, 18], payload: vec![] },
-        Gfc1ProofStep { step_id: 20, opcode: Gfc1Opcode::DetOrder, premises: vec![15], payload: vec![] },
-        Gfc1ProofStep { step_id: 21, opcode: Gfc1Opcode::SlabUndoInv, premises: vec![20], payload: vec![] },
+        Gfc1ProofStep {
+            step_id: 0,
+            opcode: Gfc1Opcode::Input,
+            premises: vec![],
+            payload: b"in0".to_vec(),
+        },
+        Gfc1ProofStep {
+            step_id: 1,
+            opcode: Gfc1Opcode::Input,
+            premises: vec![],
+            payload: b"in1".to_vec(),
+        },
+        Gfc1ProofStep {
+            step_id: 2,
+            opcode: Gfc1Opcode::Rup,
+            premises: vec![0, 1],
+            payload: vec![0x01],
+        },
+        Gfc1ProofStep {
+            step_id: 3,
+            opcode: Gfc1Opcode::Congruence,
+            premises: vec![0],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 4,
+            opcode: Gfc1Opcode::Transitivity,
+            premises: vec![0, 1],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 5,
+            opcode: Gfc1Opcode::Symmetry,
+            premises: vec![4],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 6,
+            opcode: Gfc1Opcode::Farkas,
+            premises: vec![0, 1],
+            payload: vec![1, 1],
+        },
+        Gfc1ProofStep {
+            step_id: 7,
+            opcode: Gfc1Opcode::OptExhaust,
+            premises: vec![2],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 8,
+            opcode: Gfc1Opcode::CollBounds,
+            premises: vec![6],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 9,
+            opcode: Gfc1Opcode::ArithChecked,
+            premises: vec![6],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 10,
+            opcode: Gfc1Opcode::PolyCone,
+            premises: vec![6, 9],
+            payload: vec![2],
+        },
+        Gfc1ProofStep {
+            step_id: 11,
+            opcode: Gfc1Opcode::IntervalCert,
+            premises: vec![10],
+            payload: vec![0, 10],
+        },
+        Gfc1ProofStep {
+            step_id: 12,
+            opcode: Gfc1Opcode::MapEmpty,
+            premises: vec![],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 13,
+            opcode: Gfc1Opcode::MapRoW,
+            premises: vec![12],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 14,
+            opcode: Gfc1Opcode::MapDel,
+            premises: vec![13],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 15,
+            opcode: Gfc1Opcode::MapDelta,
+            premises: vec![13, 14],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 16,
+            opcode: Gfc1Opcode::SetAx,
+            premises: vec![0],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 17,
+            opcode: Gfc1Opcode::VecPushPop,
+            premises: vec![8],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 18,
+            opcode: Gfc1Opcode::VecSet,
+            premises: vec![17],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 19,
+            opcode: Gfc1Opcode::SliceBound,
+            premises: vec![8, 18],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 20,
+            opcode: Gfc1Opcode::DetOrder,
+            premises: vec![15],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 21,
+            opcode: Gfc1Opcode::SlabUndoInv,
+            premises: vec![20],
+            payload: vec![],
+        },
     ];
 
-    let stats = verify_gfc1_v2_steps(&strict_steps, true).expect("all 21 strict opcodes must verify");
+    let stats =
+        verify_gfc1_v2_steps(&strict_steps, true).expect("all 21 strict opcodes must verify");
     assert_eq!(stats.step_count, 22);
     assert_eq!(stats.dev_hole_count, 0);
 
@@ -434,8 +545,18 @@ fn neg_gfc1_v2_rejects_cyclic_forward_premises_and_invalid_arity() {
 
     // Self-reference (step 1 references step 1)
     let self_cycle = vec![
-        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: vec![] },
-        Gfc1ProofStep { step_id: 1, opcode: Gfc1Opcode::Rup, premises: vec![1], payload: vec![] },
+        Gfc1ProofStep {
+            step_id: 0,
+            opcode: Gfc1Opcode::Input,
+            premises: vec![],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 1,
+            opcode: Gfc1Opcode::Rup,
+            premises: vec![1],
+            payload: vec![],
+        },
     ];
     let raw_self = cert.encode_structured(&self_cycle).expect("encode");
     assert_eq!(
@@ -448,9 +569,24 @@ fn neg_gfc1_v2_rejects_cyclic_forward_premises_and_invalid_arity() {
 
     // Forward/cyclic reference (step 1 references step 2)
     let forward_cycle = vec![
-        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: vec![] },
-        Gfc1ProofStep { step_id: 1, opcode: Gfc1Opcode::Rup, premises: vec![2], payload: vec![] },
-        Gfc1ProofStep { step_id: 2, opcode: Gfc1Opcode::Rup, premises: vec![1], payload: vec![] },
+        Gfc1ProofStep {
+            step_id: 0,
+            opcode: Gfc1Opcode::Input,
+            premises: vec![],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 1,
+            opcode: Gfc1Opcode::Rup,
+            premises: vec![2],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 2,
+            opcode: Gfc1Opcode::Rup,
+            premises: vec![1],
+            payload: vec![],
+        },
     ];
     let raw_fwd = cert.encode_structured(&forward_cycle).expect("encode");
     assert_eq!(
@@ -463,7 +599,12 @@ fn neg_gfc1_v2_rejects_cyclic_forward_premises_and_invalid_arity() {
 
     // Invalid arity: Transitivity requires >= 2 premises
     let bad_arity = vec![
-        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: vec![] },
+        Gfc1ProofStep {
+            step_id: 0,
+            opcode: Gfc1Opcode::Input,
+            premises: vec![],
+            payload: vec![],
+        },
         Gfc1ProofStep {
             step_id: 1,
             opcode: Gfc1Opcode::Transitivity,
@@ -506,8 +647,11 @@ fn neg_target_stack_policy_class1_law_and_parameterized_budget() {
     assert!(verify_rust0_source(frame_20k, Rust0Config::strict_core_m0()).is_err());
 
     let server_policy = TargetStackPolicy::new(128 * 1024, Some(32 * 1024));
-    let report = verify_rust0_source(frame_20k, Rust0Config::with_stack_policy(server_policy, true))
-        .expect("20 KiB frame must pass under 128 KiB / 4 = 32 KiB target policy");
+    let report = verify_rust0_source(
+        frame_20k,
+        Rust0Config::with_stack_policy(server_policy, true),
+    )
+    .expect("20 KiB frame must pass under 128 KiB / 4 = 32 KiB target policy");
     assert!(report.max_call_chain_stack_bytes > CORE_M0_MAX_STACK_BYTES);
     assert!(report.max_call_chain_stack_bytes <= 32 * 1024);
 }
@@ -518,8 +662,18 @@ fn pos_wall2_verified_receipt_binds_source_cert_policy_and_result() {
     let fake_bin = b"\x7fELF_GIFT_CORE_M0_BINARY";
     let cert = make_valid_cert(gift_src, VALID_RUST0_LEDGER.as_bytes(), fake_bin, vec![]);
     let steps = vec![
-        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: vec![] },
-        Gfc1ProofStep { step_id: 1, opcode: Gfc1Opcode::ArithChecked, premises: vec![0], payload: vec![] },
+        Gfc1ProofStep {
+            step_id: 0,
+            opcode: Gfc1Opcode::Input,
+            premises: vec![],
+            payload: vec![],
+        },
+        Gfc1ProofStep {
+            step_id: 1,
+            opcode: Gfc1Opcode::ArithChecked,
+            premises: vec![0],
+            payload: vec![],
+        },
     ];
     let raw = cert.encode_structured(&steps).expect("encode structured");
 

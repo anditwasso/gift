@@ -143,7 +143,10 @@ fn rejects_zone_c_ffi_extern_and_unsafe_in_zone_a_and_b() {
         report
             .findings
             .iter()
-            .any(|f| f.code.starts_with("E-OWN-") && f.message.contains("unsafe"))
+            .any(
+                |f| (f.code == "E-W2-UNSAFE-FORBIDDEN" || f.code == "E-SEC-ZONE-C-FFI-IN-ZONE-A")
+                    && f.message.contains("unsafe")
+            )
     );
 }
 

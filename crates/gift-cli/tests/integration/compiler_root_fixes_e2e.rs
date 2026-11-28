@@ -101,7 +101,7 @@ fn gate52_master_rust0_backend_compiles_with_rustc_opt3_zero_warnings_and_execut
     assert!(emitted.cargo_toml.contains("lto = \"fat\""));
     assert!(emitted.lib_rs.contains("#![forbid(unsafe_code)]"));
     assert!(emitted.lib_rs.contains("#[repr(C)]"));
-    assert!(emitted.lib_rs.contains("#[repr(align(64))]"));
+    assert!(!emitted.lib_rs.contains("#[repr(align(64))]"));
     assert!(!emitted.lib_rs.contains("dyn "));
 
     // Live rustc --edition 2024 -C opt-level=3 -D warnings compilation & execution

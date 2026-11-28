@@ -982,7 +982,7 @@ def SharedCoreParityAnchor.WellFormed (a : SharedCoreParityAnchor) : Prop :=
 theorem canonicalParityAnchor_wellFormed :
     canonicalParityAnchor.WellFormed :=
   ⟨rfl, rfl, rfl, rfl,
-   by omega, by omega, by omega, by omega,
+   by decide, by decide, by decide, by decide,
    rfl, rfl, rfl⟩
 
 /-- Zero-drift uniqueness: any well-formed `SharedCoreParityAnchor` is equal to `canonicalParityAnchor`. -/
@@ -999,5 +999,5 @@ theorem SharedCoreParityAnchor.eq_canonical {a : SharedCoreParityAnchor}
 theorem canonicalParityAnchor_stack_frame_bound (budget : Nat) :
     budget / canonicalParityAnchor.stackBoundDivisor ≤ budget ∧
     16384 / canonicalParityAnchor.stackBoundDivisor = 4096 :=
-  ⟨by unfold canonicalParityAnchor; omega, rfl⟩
+  ⟨by change budget / 4 ≤ budget; omega, rfl⟩
 end GiftCore

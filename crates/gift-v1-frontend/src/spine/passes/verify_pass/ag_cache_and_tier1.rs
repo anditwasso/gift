@@ -150,7 +150,7 @@ impl ObligationKind {
         }
     }
 
-    const fn to_invariant_kind(self) -> InvariantKind {
+    pub(super) const fn to_invariant_kind(self) -> InvariantKind {
         match self {
             ObligationKind::Always | ObligationKind::Check => InvariantKind::Always,
             ObligationKind::Keep => InvariantKind::Keep,

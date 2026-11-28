@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{BinOp, Block, DesignDecl, Expr, FnDecl, Stmt, Type};
+use crate::{Block, DesignDecl, Expr, FnDecl, Stmt, Type};
 
 use super::ast_utils::{count_block_var_uses, render_expr};
 use super::closure_scanner::{
@@ -12,8 +12,8 @@ use super::closure_scanner::{
     unwrap_dyn_fn_box,
 };
 use super::pipeline_helpers::{
-    build_stage_from_args, check_pipeline_fusion_gate, classify_call_stage,
-    extract_pipe_rhs_stage, is_candidate_pipeline, render_fused_loop_plan,
+    build_stage_from_args, check_pipeline_fusion_gate, classify_call_stage, extract_pipe_rhs_stage,
+    is_candidate_pipeline, render_fused_loop_plan,
 };
 use super::type_context::{ProgramTypeContext, ScopeEnv, VarInfo, is_dyn_fn_type};
 use super::{
@@ -170,7 +170,13 @@ impl FusionAndCaptureAnalyzer {
                         && let Some(raw) =
                             self.try_extract_pipeline(value, &mut single_use_pipe_lets)
                     {
-                        if check_pipeline_fusion_gate(&raw, &self.fn_purity, EffectPurityLattice::Pure).is_ok() {
+                        if check_pipeline_fusion_gate(
+                            &raw,
+                            &self.fn_purity,
+                            EffectPurityLattice::Pure,
+                        )
+                        .is_ok()
+                        {
                             single_use_pipe_lets.insert(name.clone(), raw);
                             deferred_pipe = true;
                         } else if is_candidate_pipeline(&raw) {
@@ -396,7 +402,8 @@ impl FusionAndCaptureAnalyzer {
 
         // Enforce D5/D6 `GATED_MECHANIZE` gate via EffectPurityLattice: allow fusion ONLY
         // when `joined_purity <= EffectPurityLattice::ReadOnly` and no short-circuiting stage exists.
-        let joined_purity = match check_pipeline_fusion_gate(&raw, &self.fn_purity, capture_purity) {
+        let joined_purity = match check_pipeline_fusion_gate(&raw, &self.fn_purity, capture_purity)
+        {
             Ok(purity) => purity,
             Err(reason) => {
                 self.rejected_pipelines.push(RejectedIterPipeline {
@@ -742,4 +749,3 @@ impl FusionAndCaptureAnalyzer {
         }
     }
 }
-

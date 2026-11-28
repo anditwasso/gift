@@ -90,6 +90,25 @@ pub fn try_dispatch_v27_subcommand(args: &[String]) -> Option<i32> {
     }
 }
 
+fn sanitize_p1_module_name(path: &Path) -> String {
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("p1_module");
+    let mut out = String::new();
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+        } else if ch == '_' || ch == '-' {
+            out.push('_');
+        }
+    }
+    if out.is_empty() || out.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+        out.insert_str(0, "gift_");
+    }
+    out
+}
+
 fn read_p1_source_arg(cmd_name: &str, args: &[String]) -> Result<(String, String), i32> {
     let Some((first, rest)) = args.split_first() else {
         eprintln!("usage: giftc {cmd_name} <file.gift> | --inline <source>");
@@ -105,12 +124,7 @@ fn read_p1_source_arg(cmd_name: &str, args: &[String]) -> Result<(String, String
     }
 
     let path = Path::new(first);
-    let module_name = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("p1_module")
-        .to_string();
+    let module_name = sanitize_p1_module_name(path);
 
     match fs::read_to_string(path) {
         Ok(content) => Ok((module_name, content)),
@@ -193,12 +207,7 @@ fn cmd_p1_build(args: &[String]) -> i32 {
             eprintln!("usage: giftc p1-build <file.gift> [--out <out.rs>] | --inline <source>");
             return GiftExitCode::UsageOrIo.as_i32();
         };
-        let module_name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("p1_module")
-            .to_string();
+        let module_name = sanitize_p1_module_name(&path);
         let content = match fs::read_to_string(&path) {
             Ok(src) => src,
             Err(err) => {

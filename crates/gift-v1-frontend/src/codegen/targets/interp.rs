@@ -921,7 +921,14 @@ impl<'a> Interp<'a> {
                 _ => {
                     return Err(Flow::Trap(Trap::new(
                         "E-NUM-UNIT-MISMATCH",
-                        format!("带单位数值不能与 {} 直接比较", if matches!(l, Value::Decimal { .. }) { r.type_name() } else { l.type_name() }),
+                        format!(
+                            "带单位数值不能与 {} 直接比较",
+                            if matches!(l, Value::Decimal { .. }) {
+                                r.type_name()
+                            } else {
+                                l.type_name()
+                            }
+                        ),
                     )));
                 }
             }

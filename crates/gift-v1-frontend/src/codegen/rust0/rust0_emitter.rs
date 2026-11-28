@@ -472,4 +472,3 @@ fn emit_branch_body(expr: &Expr, indent: usize, enum_names: &BTreeSet<String>, o
         out.push('\n');
     }
 }
-

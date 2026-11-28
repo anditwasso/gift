@@ -1496,7 +1496,7 @@ fn execute_perf(parsed: &PerfArgs) -> Result<(String, bool), (u8, String)> {
     let passed = report.conservation_held_bit_exact
         && report.rustc_zero_warnings
         && report.hot_path_heap_allocations == 0
-        && report.state_align_bytes == 64;
+        && report.state_align_bytes == core::mem::align_of::<i128>();
 
     let summary = PerfSummary {
         ok: passed,

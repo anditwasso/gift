@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:3fb7b433-afdc-587d-8418-6f82dfa74cab",
+  "serialNumber": "urn:uuid:58c4cf33-096f-5bc1-86f9-dcd36f0f6194",
   "version": 1,
   "metadata": {
     "timestamp": "2026-01-01T00:00:00Z",
@@ -15,13 +15,13 @@
       ]
     },
     "component": {
-      "bom-ref": "pkg:gift/v1_0_spine_suite@0.1.0",
+      "bom-ref": "pkg:gift/gift_project@0.1.0",
       "type": "application",
-      "name": "v1_0_spine_suite",
+      "name": "gift_project",
       "version": "0.1.0",
-      "purl": "pkg:gift/v1_0_spine_suite@0.1.0",
+      "purl": "pkg:gift/gift_project@0.1.0",
       "hashes": [
-        { "alg": "SHA-256", "content": "3fb7b433afdc487df4186f82dfa74cab0e97b244c876b5cf3ce5fc4d440ce2e0" }
+        { "alg": "SHA-256", "content": "58c4cf33096fcbc1f6f9dcd36f0f61942dfce9b935d1f1dfa0836fd381426818" }
       ],
       "properties": [
         { "name": "slsa:buildType", "value": "https://gift-lang.org/slsa/reproducible-build/v1" },
@@ -32,56 +32,1120 @@
   },
   "components": [
     {
-      "bom-ref": "pkg:gift/v1_0_spine_suite/finance.settlement@0.1.0",
+      "bom-ref": "pkg:gift/gift_project/lexer_fsm@0.1.0",
       "type": "file",
-      "name": "01_settlement_engine.gift",
+      "name": "compiler/zone_a/lexer_fsm.gift",
       "version": "0.1.0",
       "scope": "required",
-      "purl": "pkg:gift/v1_0_spine_suite/finance.settlement@0.1.0",
+      "purl": "pkg:gift/gift_project/lexer_fsm@0.1.0",
       "hashes": [
-        { "alg": "SHA-256", "content": "0804833340797ab38318b018bac6a9b270344bda12b98d0eaa70209538465d35" }
+        { "alg": "SHA-256", "content": "c94d2bd8af91178f07c6ea38b1e0dcd60f6b83f206c09bae4da41305ba44a463" }
       ],
       "properties": [
         { "name": "gift:classification", "value": "GiftModule" }
       ]
     },
     {
-      "bom-ref": "pkg:gift/v1_0_spine_suite/finance.escrow@0.1.0",
+      "bom-ref": "pkg:gift/gift_project/ll1_parser_core@0.1.0",
       "type": "file",
-      "name": "02_verified_escrow_design.gift",
+      "name": "compiler/zone_a/ll1_parser_core.gift",
       "version": "0.1.0",
       "scope": "required",
-      "purl": "pkg:gift/v1_0_spine_suite/finance.escrow@0.1.0",
+      "purl": "pkg:gift/gift_project/ll1_parser_core@0.1.0",
       "hashes": [
-        { "alg": "SHA-256", "content": "de6c573a96d4e2f1e2ef760283758900b282f1f297589d758a1bfc847a39aac4" }
+        { "alg": "SHA-256", "content": "48ffc7ee40f34f53b685dd313a89de933620bc7c549436f43f68112ea2c8a6cb" }
       ],
       "properties": [
         { "name": "gift:classification", "value": "GiftModule" }
       ]
     },
     {
-      "bom-ref": "pkg:gift/v1_0_spine_suite/compliance.audit_pipeline@0.1.0",
+      "bom-ref": "pkg:gift/gift_project/type_invariant_kernel@0.1.0",
       "type": "file",
-      "name": "03_effectful_audit_pipeline.gift",
+      "name": "compiler/zone_a/type_invariant_kernel.gift",
       "version": "0.1.0",
       "scope": "required",
-      "purl": "pkg:gift/v1_0_spine_suite/compliance.audit_pipeline@0.1.0",
+      "purl": "pkg:gift/gift_project/type_invariant_kernel@0.1.0",
       "hashes": [
-        { "alg": "SHA-256", "content": "2647fcbd2c62373ce3bef5239b792ffa8bf7619e070338e1a484e887196cffd8" }
+        { "alg": "SHA-256", "content": "db1164f2e6e7d90100c0b0e07b90464f8e0455da1a66d33ced79dcaaebef1cba" }
       ],
       "properties": [
         { "name": "gift:classification", "value": "GiftModule" }
       ]
     },
     {
-      "bom-ref": "pkg:gift/v1_0_spine_suite/tests.adversarial_negatives@0.1.0",
+      "bom-ref": "pkg:gift/gift_project/wall2_gfc1_verifier@0.1.0",
       "type": "file",
-      "name": "04_adversarial_negatives.gift",
+      "name": "compiler/zone_a/wall2_gfc1_verifier.gift",
       "version": "0.1.0",
       "scope": "required",
-      "purl": "pkg:gift/v1_0_spine_suite/tests.adversarial_negatives@0.1.0",
+      "purl": "pkg:gift/gift_project/wall2_gfc1_verifier@0.1.0",
       "hashes": [
-        { "alg": "SHA-256", "content": "37e59ff9e387031b757daa65b2574c779fec9da5a7fbaf7633b28201f19d41f8" }
+        { "alg": "SHA-256", "content": "9906be55aaf0d3a251be96f015aeef036d7a14989df8c9de86fba9fcecaa1d06" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/ast_hir_arena@0.1.0",
+      "type": "file",
+      "name": "compiler/zone_b/ast_hir_arena.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/ast_hir_arena@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "19183efdcb46d4cdb53d346820ecba5aaac2280f280c80da9b2130ba838b7f31" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/salsa_query_graph@0.1.0",
+      "type": "file",
+      "name": "compiler/zone_b/salsa_query_graph.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/salsa_query_graph@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "58a2426e00b1bdd28bbaf6a33952e2b57cfe65baddd1db329c2717fe1bdec6ee" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/host_io_bridge@0.1.0",
+      "type": "file",
+      "name": "compiler/zone_c/host_io_bridge.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/host_io_bridge@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "90d4919bf2e1bfae8c1f33978d961f8f04a0d4e024286ad9e74a73dd4d576b5f" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/llvm_rust0_emitter_port@0.1.0",
+      "type": "file",
+      "name": "compiler/zone_c/llvm_rust0_emitter_port.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/llvm_rust0_emitter_port@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "12d20228ba1dbaf27d83848df107684030a9d1a0bc82a5b5e4765e41d8a6a55d" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/smt_process_port@0.1.0",
+      "type": "file",
+      "name": "compiler/zone_c/smt_process_port.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/smt_process_port@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "bf459903cf34698bcc578fb37ebd0597e5b0a982a812537508c52aa569b93012" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/01_ledger_transfer@0.1.0",
+      "type": "file",
+      "name": "examples/basics/01_ledger_transfer.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/01_ledger_transfer@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "78c4f9f3719fa5a5de2b79881acd7ea245838e62b60385c69077e5b6dc4cc25b" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/01_ledger_transfer_pure_intent@0.1.0",
+      "type": "file",
+      "name": "examples/basics/01_ledger_transfer_pure_intent.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/01_ledger_transfer_pure_intent@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "f271c12a337fd78224d69214121a7bdf26e7bb9faca6d3d41dafda2ba09f636e" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/02_branch_and_checked_math@0.1.0",
+      "type": "file",
+      "name": "examples/basics/02_branch_and_checked_math.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/02_branch_and_checked_math@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "215830fffe57c325488e96fd2db9f29fe9566b07ec169c03340b6f349e657436" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/03_port_boundary_audit@0.1.0",
+      "type": "file",
+      "name": "examples/basics/03_port_boundary_audit.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/03_port_boundary_audit@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "c6631b3a11e81975e91807943b88bb76228c9d262af41f340ec85f4097fa7e32" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/04_real_ledger_engine@0.1.0",
+      "type": "file",
+      "name": "examples/basics/04_real_ledger_engine.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/04_real_ledger_engine@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "a2be44f362e480661f981cf1e7e2d880bbb0982ce0aab6591a459b7b63f950d9" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/05_escrow_quota_engine@0.1.0",
+      "type": "file",
+      "name": "examples/basics/05_escrow_quota_engine.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/05_escrow_quota_engine@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "51996eebd93447d081b473661570027ea6fed2dea6f9382853f0daf1306f571a" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/06_order_state_machine@0.1.0",
+      "type": "file",
+      "name": "examples/basics/06_order_state_machine.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/06_order_state_machine@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "30d025b7123f8779defb70ddeabb2b77eccef1314c612862dc5aa5afa886db17" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/07_risk_pricing_engine@0.1.0",
+      "type": "file",
+      "name": "examples/basics/07_risk_pricing_engine.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/07_risk_pricing_engine@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "feb3bfdb4f4b6e8da0c8b671285e7c7908862dcc6976de5791ee97fa23c3c9e9" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/08_full_flagship_vault@0.1.0",
+      "type": "file",
+      "name": "examples/basics/08_full_flagship_vault.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/08_full_flagship_vault@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "2def0c02379d3690c1b75b14fb2c39b08647a0144ad6e2c6296168b6cf9c3b56" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/09_bounded_dijkstra_zone_a@0.1.0",
+      "type": "file",
+      "name": "examples/basics/09_bounded_dijkstra_zone_a.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/09_bounded_dijkstra_zone_a@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "6dedc70d40dc937d4588d3fb26fb4fa39076c5686ba2ab350710f1235603cf65" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/10_units_and_fused_pipeline@0.1.0",
+      "type": "file",
+      "name": "examples/basics/10_units_and_fused_pipeline.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/10_units_and_fused_pipeline@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "babf6859b21e2d5d3e9590f4f282219371484d4c482e9b29bf861407a3fbaab6" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/audited_ai_proposal_escrow@0.1.0",
+      "type": "file",
+      "name": "examples/blueprints/audited_ai_proposal_escrow.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/audited_ai_proposal_escrow@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "d96242525ebaf37042387cb2e365f306caa6a147e07d58888d5a33f78608e59d" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/effectful_audit_pipeline@0.1.0",
+      "type": "file",
+      "name": "examples/blueprints/effectful_audit_pipeline.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/effectful_audit_pipeline@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "12f9b068ec7a0c6a8d9001b21a5e8b3f9eb4883ac52b37c71eb0e554027f7e15" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/multi_currency_clearinghouse@0.1.0",
+      "type": "file",
+      "name": "examples/blueprints/multi_currency_clearinghouse.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/multi_currency_clearinghouse@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "e9fa42d457df6b3f265c8f292704c554344712f1978702c320939775c5b07606" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/rate_limited_api_gateway@0.1.0",
+      "type": "file",
+      "name": "examples/blueprints/rate_limited_api_gateway.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/rate_limited_api_gateway@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "35149a04fe35dfc29eeaef6d069ea54b3456857f09cc1a5a4be4b83197ecbab2" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/settlement_engine@0.1.0",
+      "type": "file",
+      "name": "examples/blueprints/settlement_engine.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/settlement_engine@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "2ea9c65b12cbce7f461a21579b232d45a242319ac0f427f9e7b0aeab29528bed" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/verified_escrow_design@0.1.0",
+      "type": "file",
+      "name": "examples/blueprints/verified_escrow_design.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/verified_escrow_design@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "66d4d1343f617c0489173e5db31571cb682f3d1300e1d827e56c28348eafbad2" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/zone_b_union_find_and_saga@0.1.0",
+      "type": "file",
+      "name": "examples/blueprints/zone_b_union_find_and_saga.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/zone_b_union_find_and_saga@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "a8699cf1861e83dd0bb2a2633de5b1e407487853c3b609098ad7a6dad87e45fb" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/drone_pid_flight_controller@0.1.0",
+      "type": "file",
+      "name": "examples/systems/drone_pid_flight_controller.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/drone_pid_flight_controller@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "18a0f64ceac834b79943dac1091560f7f081bdbb60eddc1b5b4410f32dd4e866" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/http_frame_parser@0.1.0",
+      "type": "file",
+      "name": "examples/systems/http_frame_parser.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/http_frame_parser@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "054878e08e6055e9ae3d8afd4fe89f0f26a5e47de7b57f11ed3128f63c295346" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/lsm_page_allocator@0.1.0",
+      "type": "file",
+      "name": "examples/systems/lsm_page_allocator.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/lsm_page_allocator@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "901afd0c9103c8858ce2d6c1c0826aa1b6c0bbbf45b53e1662e28e1aa6a726d6" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/raft_consensus_core@0.1.0",
+      "type": "file",
+      "name": "examples/systems/raft_consensus_core.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/raft_consensus_core@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "b1b0d2dda5a4da6b3d3921ca3f78c6b99061d687dc7a32e8cf5b3e9bb43456bd" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/ledger@0.1.0",
+      "type": "file",
+      "name": "examples/workspaces/vault_ledger/src/ledger.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/ledger@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "0f1b7c3bc925db16ee4debe469719d7031a30970e25d204e2a124c3be50ef593" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/main@0.1.0",
+      "type": "file",
+      "name": "examples/workspaces/vault_ledger/src/main.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/main@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "6f8c529fbb3fc170e0d1514bacb63e0669410913b74cd3745bf0cd651a5bcf36" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/vault@0.1.0",
+      "type": "file",
+      "name": "examples/workspaces/vault_ledger/src/vault.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/vault@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "1aaef99d43d5ee22f7af7da1bc79866c6e9dad3595c63320b957a763724ed4ce" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/ai@0.1.0",
+      "type": "file",
+      "name": "std/ai.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/ai@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "224069aea2a68d8bb2bf5fdea6c768be5d37d84ac79779d5ed64ca021f9c6db5" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/analytics@0.1.0",
+      "type": "file",
+      "name": "std/analytics.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/analytics@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "e1c46f79616a03589d4bb079fb6994c61e56d546f5057ab6431dc9d7027558ff" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/auth@0.1.0",
+      "type": "file",
+      "name": "std/auth.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/auth@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "c4e3d4a766259adfdc05de8806820f49dd6f4f2c0c07d097fc240f795b79b1fa" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/bytes@0.1.0",
+      "type": "file",
+      "name": "std/bytes.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/bytes@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "8d082b3e38689b593a6a6aef799fee27c3aa63c9015fac19a7d3a82acddd724b" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/cdc@0.1.0",
+      "type": "file",
+      "name": "std/cdc.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/cdc@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "4254c6c686a8e9564303483042ccd09f5d204a3ff2e67096a07e0baa03fe7498" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/codec@0.1.0",
+      "type": "file",
+      "name": "std/codec.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/codec@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "d47283903b5104bbd026a9481ab82e3a886de2605b33356656227a467cdeff21" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/collections@0.1.0",
+      "type": "file",
+      "name": "std/collections.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/collections@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "bb1e1ceef1ceccd068356d1673cd8c324868a9f8ae1f41a5814852d1928fb4c0" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/core@0.1.0",
+      "type": "file",
+      "name": "std/core.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/core@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "873689d8a28a7d28c2e3211d93c61a4ac297b2a44e5ebb634e22d4ff33547a23" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/cps@0.1.0",
+      "type": "file",
+      "name": "std/cps.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/cps@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "42728d795fca458ce8c612898d8d1c9629939979129ed9422ab81ee71192a9a0" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/cron@0.1.0",
+      "type": "file",
+      "name": "std/cron.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/cron@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "1d96cdc3b0231540dc36dd823a7778448766b44be7ec898b14c93bd13f1e7455" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/crypto@0.1.0",
+      "type": "file",
+      "name": "std/crypto.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/crypto@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "b960c0dd1e91ffc7e2bee271dac12f4eae9c6a8a055fe9705820b84f59597ff6" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/db@0.1.0",
+      "type": "file",
+      "name": "std/db.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/db@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "801d6bdffcdbeb480b389e0fca16c419ca82e780ff6b3fa0fd227cb086556edd" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/decimal@0.1.0",
+      "type": "file",
+      "name": "std/decimal.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/decimal@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "c24cc4a5dfbbc509c300f94d52cd90fa26847c15e47be6ab36bb677d68a06c0b" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/env@0.1.0",
+      "type": "file",
+      "name": "std/env.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/env@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "7e61a91b65ef17f3cffe3a16a18b5b6775663812f4cf29cefc6b8c1cafa88903" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/events@0.1.0",
+      "type": "file",
+      "name": "std/events.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/events@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "1e529d0dc3d27a5e0f0c6f1afd047a87b8068e6c66cec663ae1682a79efc9408" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/ffi@0.1.0",
+      "type": "file",
+      "name": "std/ffi.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/ffi@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "3b6a2e9b8fa328284f0f91ccf6a8d1939c2a5c65eae19565da89d8326c072b6e" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/http@0.1.0",
+      "type": "file",
+      "name": "std/http.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/http@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "149835be00de3f94344d682692b90eb20c64a9a1ec99fb26a71d435d89934569" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/math@0.1.0",
+      "type": "file",
+      "name": "std/math.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/math@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "90efa33bbd0294fe0391ef2bfd365b353b3cc3a81b67d7c9ff5799b5cd3a2d1b" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/mem@0.1.0",
+      "type": "file",
+      "name": "std/mem.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/mem@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "a0e10ab97eacd6be894927c10e8bf1d4279cb0118c64a27f0fc326432e81f001" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/net@0.1.0",
+      "type": "file",
+      "name": "std/net.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/net@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "6d4031309600f3d1bfb975527904081b8a808d0a504005556fc0a6466e7bcf3a" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/observe@0.1.0",
+      "type": "file",
+      "name": "std/observe.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/observe@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "3cb943d56c520ca699ff020a26d65f61a7634cf84e5dda8cfa2f1db07ab9edbe" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/reconcile@0.1.0",
+      "type": "file",
+      "name": "std/reconcile.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/reconcile@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "42e4177bb0030fda308c00460edf9574fc064577f76c601ba04809efc9c835ba" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/saga@0.1.0",
+      "type": "file",
+      "name": "std/saga.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/saga@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "3b1530cf9da91d2e4845c536115d1290b2e4ed3690e40c5ece504d93706bb8a7" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/search@0.1.0",
+      "type": "file",
+      "name": "std/search.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/search@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "b303b598971653f5b48f5ff4c58c7f34770a36f980f87d88b0e4930174f1bd9f" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/security@0.1.0",
+      "type": "file",
+      "name": "std/security.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/security@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "89dbbe64fd2ba4f3c95f7a2fd04e7edfeab509179c36ae4c4164adc1cad15d2a" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/simd@0.1.0",
+      "type": "file",
+      "name": "std/simd.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/simd@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "3b31bbaffb3bceed9af5defb619ee849da7327afe7e24b64804beae2df7e7566" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/stream@0.1.0",
+      "type": "file",
+      "name": "std/stream.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/stream@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "8700ece6efbae28c44e937f29b5313297f8260269c1dec33955624a461bd130d" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/sync@0.1.0",
+      "type": "file",
+      "name": "std/sync.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/sync@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "8768ec62a5d16d13f647a8d2bb9b167b9af4a17e004dc6f6ddeab0861c5b71c6" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/task@0.1.0",
+      "type": "file",
+      "name": "std/task.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/task@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "b46cf8aedb02ab1a5f1668d72c98ce7cf06f8bfb220e58194b145796b36677d0" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/test@0.1.0",
+      "type": "file",
+      "name": "std/test.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/test@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "80fbb32cfa0e62dfd9b528336b038cffdc02436e5441ff2cb5fc004bb91e85a2" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/text@0.1.0",
+      "type": "file",
+      "name": "std/text.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/text@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "3d79dd44224116c731387d24e2240a06dff6ba246f1b5d61ecffa31c5282fc88" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/time@0.1.0",
+      "type": "file",
+      "name": "std/time.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/time@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "5220d360cdb70f0e2368d41e0d8386e6727410f387c8412d9c14b365d0a35623" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/ui@0.1.0",
+      "type": "file",
+      "name": "std/ui.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/ui@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "454586547c1e57cdfab25e2bc812194c0118f4468079d1893e03fe5efc04a6ab" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/units@0.1.0",
+      "type": "file",
+      "name": "std/units.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/units@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "bd9582944d24507a57912701dca93ce35efd34395153fcec2c093627e34fe59e" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/escrow_clearing_noether@0.1.0",
+      "type": "file",
+      "name": "tests/conformance/crucible/escrow_clearing_noether.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/escrow_clearing_noether@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "bed416ac4c41fa35d9355f30a6838f3c912080382d4d17c6a7b21d0f2e9ad789" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/ledger_transition@0.1.0",
+      "type": "file",
+      "name": "tests/conformance/crucible/ledger_transition.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/ledger_transition@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "bfcd1b138942fbd8b236335dc0640c211a5bf25c3345575eddaf42fc88d38863" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/lexer_fsm@0.1.0",
+      "type": "file",
+      "name": "tests/conformance/crucible/lexer_fsm.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/lexer_fsm@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "b303f296f1220c4b1c14e984e350ecfa397950edc6681cf936b17eb649062367" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/risk_rule_engine@0.1.0",
+      "type": "file",
+      "name": "tests/conformance/crucible/risk_rule_engine.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/risk_rule_engine@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "e08b7df4de8f984e425c7efd6eb28404301c544f6d63188a73496bc1ac4e4d42" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/wall2_gfc1_verifier@0.1.0",
+      "type": "file",
+      "name": "tests/conformance/crucible/wall2_gfc1_verifier.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/wall2_gfc1_verifier@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "c48de6fcb2715d7632c0de06f316b64d06416b2d0321b7e143f0736cc71f5629" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/workspace_governance@0.1.0",
+      "type": "file",
+      "name": "tests/conformance/crucible/workspace_governance.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/workspace_governance@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "d7eeaed509aafb68e3803fecf38b5b648b1b873592c78ac37897f25ccd6db796" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/pass_bounded_for@0.1.0",
+      "type": "file",
+      "name": "tests/ui/pass/pass_bounded_for.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/pass_bounded_for@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "becec092d8ff7df6b037e795df9d3d6d9b4e6d9cab844018f4b4d5db833b3414" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/pass_exhaustive_match@0.1.0",
+      "type": "file",
+      "name": "tests/ui/pass/pass_exhaustive_match.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/pass_exhaustive_match@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "3f39a6e68e8ad4896649f3e3927287c552804cfb7e2aa108f08dd27bf79d1609" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/pass_generic_pair@0.1.0",
+      "type": "file",
+      "name": "tests/ui/pass/pass_generic_pair.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/pass_generic_pair@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "afe008b00eb12d27f5ac221a7c56ba66ee541c41166f792238a6383ab5ce03ff" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/pass_port_boundary@0.1.0",
+      "type": "file",
+      "name": "tests/ui/pass/pass_port_boundary.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/pass_port_boundary@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "7ebe4bb5590d9f36864a65d233facecfafdb4b52522278dca753b3c249183698" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/pass_std_core_bind@0.1.0",
+      "type": "file",
+      "name": "tests/ui/pass/pass_std_core_bind.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/pass_std_core_bind@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "9dc254f5ee8215823f24e1f04e35d863cf2b08cef5a082c00f9ee1bc5f8495c3" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/gift_project/pass_zone_a_unit@0.1.0",
+      "type": "file",
+      "name": "tests/ui/pass/pass_zone_a_unit.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/gift_project/pass_zone_a_unit@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "002ec9f811705bcdb6ff1f17cb067c5e4db1af08d3d5a378497770b4048ace03" }
       ],
       "properties": [
         { "name": "gift:classification", "value": "GiftModule" }
@@ -90,24 +1154,320 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:gift/v1_0_spine_suite/compliance.audit_pipeline@0.1.0",
+      "ref": "pkg:gift/gift_project/01_ledger_transfer@0.1.0",
       "dependsOn": []
     },
     {
-      "ref": "pkg:gift/v1_0_spine_suite/finance.escrow@0.1.0",
+      "ref": "pkg:gift/gift_project/01_ledger_transfer_pure_intent@0.1.0",
       "dependsOn": []
     },
     {
-      "ref": "pkg:gift/v1_0_spine_suite/finance.settlement@0.1.0",
+      "ref": "pkg:gift/gift_project/02_branch_and_checked_math@0.1.0",
       "dependsOn": []
     },
     {
-      "ref": "pkg:gift/v1_0_spine_suite/tests.adversarial_negatives@0.1.0",
+      "ref": "pkg:gift/gift_project/03_port_boundary_audit@0.1.0",
       "dependsOn": []
     },
     {
-      "ref": "pkg:gift/v1_0_spine_suite@0.1.0",
-      "dependsOn": ["pkg:gift/v1_0_spine_suite/compliance.audit_pipeline@0.1.0", "pkg:gift/v1_0_spine_suite/finance.escrow@0.1.0", "pkg:gift/v1_0_spine_suite/finance.settlement@0.1.0", "pkg:gift/v1_0_spine_suite/tests.adversarial_negatives@0.1.0"]
+      "ref": "pkg:gift/gift_project/04_real_ledger_engine@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/05_escrow_quota_engine@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/06_order_state_machine@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/07_risk_pricing_engine@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/08_full_flagship_vault@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/09_bounded_dijkstra_zone_a@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/10_units_and_fused_pipeline@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/ai@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/analytics@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/ast_hir_arena@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/audited_ai_proposal_escrow@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/auth@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/bytes@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/cdc@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/codec@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/collections@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/core@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/cps@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/cron@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/crypto@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/db@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/decimal@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/drone_pid_flight_controller@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/effectful_audit_pipeline@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/env@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/escrow_clearing_noether@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/events@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/ffi@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/host_io_bridge@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/http@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/http_frame_parser@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/ledger@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/ledger_transition@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/lexer_fsm@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/ll1_parser_core@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/llvm_rust0_emitter_port@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/lsm_page_allocator@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/main@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/math@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/mem@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/multi_currency_clearinghouse@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/net@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/observe@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/pass_bounded_for@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/pass_exhaustive_match@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/pass_generic_pair@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/pass_port_boundary@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/pass_std_core_bind@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/pass_zone_a_unit@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/raft_consensus_core@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/rate_limited_api_gateway@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/reconcile@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/risk_rule_engine@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/saga@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/salsa_query_graph@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/search@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/security@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/settlement_engine@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/simd@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/smt_process_port@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/stream@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/sync@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/task@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/test@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/text@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/time@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/type_invariant_kernel@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/ui@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/units@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/vault@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/verified_escrow_design@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/wall2_gfc1_verifier@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/workspace_governance@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project/zone_b_union_find_and_saga@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/gift_project@0.1.0",
+      "dependsOn": ["pkg:gift/gift_project/01_ledger_transfer@0.1.0", "pkg:gift/gift_project/01_ledger_transfer_pure_intent@0.1.0", "pkg:gift/gift_project/02_branch_and_checked_math@0.1.0", "pkg:gift/gift_project/03_port_boundary_audit@0.1.0", "pkg:gift/gift_project/04_real_ledger_engine@0.1.0", "pkg:gift/gift_project/05_escrow_quota_engine@0.1.0", "pkg:gift/gift_project/06_order_state_machine@0.1.0", "pkg:gift/gift_project/07_risk_pricing_engine@0.1.0", "pkg:gift/gift_project/08_full_flagship_vault@0.1.0", "pkg:gift/gift_project/09_bounded_dijkstra_zone_a@0.1.0", "pkg:gift/gift_project/10_units_and_fused_pipeline@0.1.0", "pkg:gift/gift_project/ai@0.1.0", "pkg:gift/gift_project/analytics@0.1.0", "pkg:gift/gift_project/ast_hir_arena@0.1.0", "pkg:gift/gift_project/audited_ai_proposal_escrow@0.1.0", "pkg:gift/gift_project/auth@0.1.0", "pkg:gift/gift_project/bytes@0.1.0", "pkg:gift/gift_project/cdc@0.1.0", "pkg:gift/gift_project/codec@0.1.0", "pkg:gift/gift_project/collections@0.1.0", "pkg:gift/gift_project/core@0.1.0", "pkg:gift/gift_project/cps@0.1.0", "pkg:gift/gift_project/cron@0.1.0", "pkg:gift/gift_project/crypto@0.1.0", "pkg:gift/gift_project/db@0.1.0", "pkg:gift/gift_project/decimal@0.1.0", "pkg:gift/gift_project/drone_pid_flight_controller@0.1.0", "pkg:gift/gift_project/effectful_audit_pipeline@0.1.0", "pkg:gift/gift_project/env@0.1.0", "pkg:gift/gift_project/escrow_clearing_noether@0.1.0", "pkg:gift/gift_project/events@0.1.0", "pkg:gift/gift_project/ffi@0.1.0", "pkg:gift/gift_project/host_io_bridge@0.1.0", "pkg:gift/gift_project/http@0.1.0", "pkg:gift/gift_project/http_frame_parser@0.1.0", "pkg:gift/gift_project/ledger@0.1.0", "pkg:gift/gift_project/ledger_transition@0.1.0", "pkg:gift/gift_project/lexer_fsm@0.1.0", "pkg:gift/gift_project/ll1_parser_core@0.1.0", "pkg:gift/gift_project/llvm_rust0_emitter_port@0.1.0", "pkg:gift/gift_project/lsm_page_allocator@0.1.0", "pkg:gift/gift_project/main@0.1.0", "pkg:gift/gift_project/math@0.1.0", "pkg:gift/gift_project/mem@0.1.0", "pkg:gift/gift_project/multi_currency_clearinghouse@0.1.0", "pkg:gift/gift_project/net@0.1.0", "pkg:gift/gift_project/observe@0.1.0", "pkg:gift/gift_project/pass_bounded_for@0.1.0", "pkg:gift/gift_project/pass_exhaustive_match@0.1.0", "pkg:gift/gift_project/pass_generic_pair@0.1.0", "pkg:gift/gift_project/pass_port_boundary@0.1.0", "pkg:gift/gift_project/pass_std_core_bind@0.1.0", "pkg:gift/gift_project/pass_zone_a_unit@0.1.0", "pkg:gift/gift_project/raft_consensus_core@0.1.0", "pkg:gift/gift_project/rate_limited_api_gateway@0.1.0", "pkg:gift/gift_project/reconcile@0.1.0", "pkg:gift/gift_project/risk_rule_engine@0.1.0", "pkg:gift/gift_project/saga@0.1.0", "pkg:gift/gift_project/salsa_query_graph@0.1.0", "pkg:gift/gift_project/search@0.1.0", "pkg:gift/gift_project/security@0.1.0", "pkg:gift/gift_project/settlement_engine@0.1.0", "pkg:gift/gift_project/simd@0.1.0", "pkg:gift/gift_project/smt_process_port@0.1.0", "pkg:gift/gift_project/stream@0.1.0", "pkg:gift/gift_project/sync@0.1.0", "pkg:gift/gift_project/task@0.1.0", "pkg:gift/gift_project/test@0.1.0", "pkg:gift/gift_project/text@0.1.0", "pkg:gift/gift_project/time@0.1.0", "pkg:gift/gift_project/type_invariant_kernel@0.1.0", "pkg:gift/gift_project/ui@0.1.0", "pkg:gift/gift_project/units@0.1.0", "pkg:gift/gift_project/vault@0.1.0", "pkg:gift/gift_project/verified_escrow_design@0.1.0", "pkg:gift/gift_project/wall2_gfc1_verifier@0.1.0", "pkg:gift/gift_project/workspace_governance@0.1.0", "pkg:gift/gift_project/zone_b_union_find_and_saga@0.1.0"]
     }
   ],
   "formulation": [
@@ -116,7 +1476,7 @@
       "workflows": [
         {
           "bom-ref": "giftc-deterministic-pipeline",
-          "uid": "slsa-provenance-3fb7b433afdc487d",
+          "uid": "slsa-provenance-58c4cf33096fcbc1",
           "name": "Pure Unified Gift Reproducible Build",
           "taskTypes": ["build", "verify"]
         }

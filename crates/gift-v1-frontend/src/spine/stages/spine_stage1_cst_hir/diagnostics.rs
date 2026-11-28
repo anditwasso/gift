@@ -560,7 +560,10 @@ pub(super) fn frontend_diag_to_spine(file: &SourceFile, diag: &FrontendDiag) -> 
     }
 }
 
-pub(super) fn format_cycle_files(cycle: &[String], units: &BTreeMap<String, ResolvedUnit>) -> String {
+pub(super) fn format_cycle_files(
+    cycle: &[String],
+    units: &BTreeMap<String, ResolvedUnit>,
+) -> String {
     let files: Vec<String> = cycle
         .iter()
         .map(|m| {
@@ -765,7 +768,10 @@ pub(super) fn link_error_to_diagnostic(
     }
 }
 
-pub(super) fn module_header_span(units: &BTreeMap<String, ResolvedUnit>, module_name: &str) -> (String, Span) {
+pub(super) fn module_header_span(
+    units: &BTreeMap<String, ResolvedUnit>,
+    module_name: &str,
+) -> (String, Span) {
     if let Some(unit) = units.get(module_name) {
         let span = unit
             .program
@@ -802,4 +808,3 @@ fn find_use_span(
         ("<workspace>".to_string(), Span::zero())
     }
 }
-

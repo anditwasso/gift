@@ -528,7 +528,14 @@ fn check_single_function(
     (check_fn)(&snippet)
         .into_iter()
         .filter(|d| d.line >= non_fn_header_lines)
-        .map(|d| LspDiagnostic::new(d.line.saturating_sub(non_fn_header_lines), d.col, d.code, d.message))
+        .map(|d| {
+            LspDiagnostic::new(
+                d.line.saturating_sub(non_fn_header_lines),
+                d.col,
+                d.code,
+                d.message,
+            )
+        })
         .collect()
 }
 
@@ -687,7 +694,9 @@ impl IncrementalLspDb {
             interface_digest,
         });
         if history.len() > self.config.max_revision_history {
-            let excess = history.len().saturating_sub(self.config.max_revision_history);
+            let excess = history
+                .len()
+                .saturating_sub(self.config.max_revision_history);
             history.drain(0..excess);
         }
     }
@@ -1035,7 +1044,6 @@ impl IncrementalLspDb {
     }
 }
 
-
 // ============================================================================
 // Gift v1 Document Diagnostics & Formatting
 // ============================================================================
@@ -1073,9 +1081,7 @@ pub(super) fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
         ("E-P1-CHECK".to_string(), trimmed.to_string())
     };
     if let Some(open_paren) = rest.rfind('(')
-        && let Some(inner) = rest
-            .get(open_paren + 1..)
-            .and_then(|s| s.strip_suffix(')'))
+        && let Some(inner) = rest.get(open_paren + 1..).and_then(|s| s.strip_suffix(')'))
         && let Some((l_str, c_str)) = inner.split_once(':')
         && let (Ok(l), Ok(c)) = (l_str.parse::<usize>(), c_str.parse::<usize>())
     {
@@ -1146,7 +1152,10 @@ pub fn validate_gift_toml_diagnostics(toml_src: &str) -> Vec<LspDiagnostic> {
         }
         Err(err) => {
             let line = err.line.unwrap_or(1).saturating_sub(1);
-            push_unique_diag(&mut diags, LspDiagnostic::new(line, 0, err.code, err.message));
+            push_unique_diag(
+                &mut diags,
+                LspDiagnostic::new(line, 0, err.code, err.message),
+            );
         }
     }
     diags
@@ -1383,9 +1392,7 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
                 i += 1;
                 col += 1;
             }
-            if bytes.get(i) == Some(&b'.')
-                && bytes.get(i + 1).is_some_and(u8::is_ascii_digit)
-            {
+            if bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
                 // Decimal literal (e.g. `10.50d`): consume fractional digits & suffix
                 i += 1;
                 col += 1;
@@ -1546,4 +1553,3 @@ pub(super) fn count_code_braces(line: &str) -> (usize, usize) {
 
     (opens, closes)
 }
-

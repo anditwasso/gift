@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 
 //! Independent Wall 2 verification library for Gift.
 //!
@@ -405,7 +413,10 @@ mod wall2_gate_tests {
         let _ = fs::remove_file(&missing);
         match read_bounded_wall2_file(&missing, "rust0", 64) {
             Err(err) => assert_eq!(err.code, "E-W2-IO"),
-            Ok(bytes) => panic!("expected E-W2-IO for missing file, got {} bytes", bytes.len()),
+            Ok(bytes) => panic!(
+                "expected E-W2-IO for missing file, got {} bytes",
+                bytes.len()
+            ),
         }
 
         let oversized = temp_test_path("oversized");
@@ -414,7 +425,10 @@ mod wall2_gate_tests {
         }
         match read_bounded_wall2_file(&oversized, "rust0", 8) {
             Err(err) => assert_eq!(err.code, "E-W2-IO"),
-            Ok(bytes) => panic!("expected E-W2-IO for oversized file, got {} bytes", bytes.len()),
+            Ok(bytes) => panic!(
+                "expected E-W2-IO for oversized file, got {} bytes",
+                bytes.len()
+            ),
         }
         let _ = fs::remove_file(&oversized);
 
@@ -452,7 +466,10 @@ mod wall2_gate_tests {
             }
             Ok(ok) => panic!("expected E-W2-GATE-DENIED, got {ok:?}"),
         }
-        assert!(!artifact.exists(), "rejected artifact must be purged fail-closed");
+        assert!(
+            !artifact.exists(),
+            "rejected artifact must be purged fail-closed"
+        );
     }
 
     #[test]
@@ -471,7 +488,10 @@ mod wall2_gate_tests {
             }
             Ok(ok) => panic!("expected E-W2-GATE-EXEC, got {ok:?}"),
         }
-        assert!(!artifact.exists(), "artifact must be purged when gate execution fails");
+        assert!(
+            !artifact.exists(),
+            "artifact must be purged when gate execution fails"
+        );
 
         let valid_src = "pub fn safe_add(a: u64, b: u64) -> u64 { a.saturating_add(b) }";
         match run_wall2_gate_with_executor(

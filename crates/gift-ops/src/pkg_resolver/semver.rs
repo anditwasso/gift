@@ -380,7 +380,7 @@ impl VersionReq {
 
     /// Converts to a bound pair usable for O(log N) `BTreeMap::range` queries and `pubgrub::Ranges` bridging.
     /// Callers must ensure `!self.is_empty()`.
-    fn bound_range(&self) -> (std::ops::Bound<&SemVer>, std::ops::Bound<&SemVer>) {
+    pub(super) fn bound_range(&self) -> (std::ops::Bound<&SemVer>, std::ops::Bound<&SemVer>) {
         let lo = match &self.lower {
             VersionBound::Unbounded => std::ops::Bound::Unbounded,
             VersionBound::Included(v) => std::ops::Bound::Included(v),
@@ -614,4 +614,3 @@ impl FromStr for VersionReq {
         Self::parse(s)
     }
 }
-

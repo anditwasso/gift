@@ -282,7 +282,11 @@ theorem env_lookup_wellTyped {S : StoreTy} {Γ : Ctx} {env : Env} {x : Nat} {T :
 theorem val_bot_absurd_aux {S : StoreTy} {v : Val} {T : STy} (h : ValHasType S v T) : T = .bot → False :=
   match h with
   | .sub h₁ hsub => fun hT => by cases hT; exact val_bot_absurd_aux h₁ (sub_bot_right hsub)
-  | _ => fun hT => by cases hT
+  | .vInt _ => fun hT => nomatch hT
+  | .vPosInt _ _ => fun hT => nomatch hT
+  | .vPair _ _ => fun hT => nomatch hT
+  | .vLoc _ => fun hT => nomatch hT
+  | .vClosure _ _ => fun hT => nomatch hT
 
 theorem val_bot_absurd {S : StoreTy} {v : Val} (h : ValHasType S v .bot) : False := val_bot_absurd_aux h rfl
 
@@ -295,7 +299,10 @@ theorem val_posInt_canonical_aux {S : StoreTy} {v : Val} {T : STy}
       rcases sub_posInt_right hsub with hPos | hBot
       · exact val_posInt_canonical_aux h₁ hPos
       · cases hBot; exact False.elim (val_bot_absurd h₁)
-  | _ => fun hT => by cases hT
+  | .vInt _ => fun hT => nomatch hT
+  | .vPair _ _ => fun hT => nomatch hT
+  | .vLoc _ => fun hT => nomatch hT
+  | .vClosure _ _ => fun hT => nomatch hT
 
 theorem val_posInt_canonical {S : StoreTy} {v : Val} (h : ValHasType S v .posInt) :
     ∃ n : Int, v = .vInt n ∧ n > 0 := val_posInt_canonical_aux h rfl
@@ -309,7 +316,10 @@ theorem val_ref_canonical_aux {S : StoreTy} {v : Val} {T : STy} (h : ValHasType 
       rcases sub_ref_right hsub with hRef | hBot
       · exact val_ref_canonical_aux h₁ A hRef
       · cases hBot; exact False.elim (val_bot_absurd h₁)
-  | _ => fun _ hT => by cases hT
+  | .vInt _ => fun _ hT => nomatch hT
+  | .vPosInt _ _ => fun _ hT => nomatch hT
+  | .vPair _ _ => fun _ hT => nomatch hT
+  | .vClosure _ _ => fun _ hT => nomatch hT
 
 theorem val_ref_canonical {S : StoreTy} {v : Val} {A : STy} (h : ValHasType S v (.ref A)) :
     ∃ l : Nat, v = .vLoc l ∧ S[l]? = some A := val_ref_canonical_aux h A rfl
@@ -324,7 +334,10 @@ theorem val_pair_canonical_aux {S : StoreTy} {v : Val} {T : STy} (h : ValHasType
       · cases hBot; exact False.elim (val_bot_absurd h₁)
       · rcases val_pair_canonical_aux h₁ A' B' hEq with ⟨v₁, v₂, hv, hv₁, hv₂⟩
         exact ⟨v₁, v₂, hv, .sub hv₁ hA, .sub hv₂ hB⟩
-  | _ => fun _ _ hT => by cases hT
+  | .vInt _ => fun _ _ hT => nomatch hT
+  | .vPosInt _ _ => fun _ _ hT => nomatch hT
+  | .vLoc _ => fun _ _ hT => nomatch hT
+  | .vClosure _ _ => fun _ _ hT => nomatch hT
 
 theorem val_pair_canonical {S : StoreTy} {v : Val} {A B : STy} (h : ValHasType S v (.pair A B)) :
     ∃ v₁ v₂, v = .vPair v₁ v₂ ∧ ValHasType S v₁ A ∧ ValHasType S v₂ B :=
@@ -344,7 +357,10 @@ theorem val_fn_canonical_aux {S : StoreTy} {v : Val} {T : STy} (h : ValHasType S
       · cases hBot; exact False.elim (val_bot_absurd h₁)
       · rcases val_fn_canonical_aux h₁ A' R' hEq with ⟨env, Γ, paramTy, body, R'', hv, henv, hbody, hA', hR'⟩
         exact ⟨env, Γ, paramTy, body, R'', hv, henv, hbody, .trans hA hA', .trans hR' hR⟩
-  | _ => fun _ _ hT => by cases hT
+  | .vInt _ => fun _ _ hT => nomatch hT
+  | .vPosInt _ _ => fun _ _ hT => nomatch hT
+  | .vPair _ _ => fun _ _ hT => nomatch hT
+  | .vLoc _ => fun _ _ hT => nomatch hT
 
 theorem val_fn_canonical {S : StoreTy} {v : Val} {A R : STy} (h : ValHasType S v (.fn A R)) :
     ∃ env Γ paramTy body R',

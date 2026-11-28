@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{BinOp, Block, Expr, Program, Type};
+use crate::{BinOp, Expr, Program, Type};
 
 use super::SMALL_COPY_CAPTURE_MAX_BYTES;
 use super::pipeline_helpers::last_segment;
@@ -362,4 +362,3 @@ impl ScopeEnv {
         None
     }
 }
-

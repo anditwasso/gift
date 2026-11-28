@@ -16,7 +16,7 @@ use super::helpers::parse_explicit_type_args;
 // Pass 0.5: Generic Enum Declarations & Type-Argument Erasure
 // ============================================================================
 
-pub(super) fn desugar_generic_enums(
+pub(in crate::surface_desugarer) fn desugar_generic_enums(
     toks: &[RawTok],
     stats: &mut DesugarStats,
 ) -> Result<(String, bool), String> {

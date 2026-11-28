@@ -36,8 +36,8 @@ pub use domains::{
 };
 pub use gfc1::{
     GFC1_FLAG_HAS_WITNESS, GFC1_HEADER_LEN, GFC1_MAGIC, GFC1_SEC_CLAUSES, GFC1_SEC_META,
-    GFC1_SEC_STEPS, GFC1_SEC_TERMS, GFC1_SEC_WITNESS, GFC1_VERSION_V2, Gfc1Certificate,
-    Gfc1Opcode, Gfc1Step, Gfc1Term,
+    GFC1_SEC_STEPS, GFC1_SEC_TERMS, GFC1_SEC_WITNESS, GFC1_VERSION_V2, Gfc1Certificate, Gfc1Opcode,
+    Gfc1Step, Gfc1Term,
 };
 pub use gfcbor1::{CborLimits, CborValue, decode_gfcbor1, encode_gfcbor1};
 pub use gfi1::{
@@ -45,8 +45,8 @@ pub use gfi1::{
     GFI1_SEC_SCHEMA_WIRE_MANIFEST, GFI1_SEC_SPEC_SUMMARIES, GFI1_VERSION_V2, Gfi1Interface,
 };
 pub use gftspan1::{
-    GFTSPAN1_FLAG_HAS_DEFSYM, GFTSPAN1_HEADER_LEN, GFTSPAN1_MAGIC, GFTSPAN1_VERSION,
-    GftSpanTable, SpanFileEntry, SpanWireEntry,
+    GFTSPAN1_FLAG_HAS_DEFSYM, GFTSPAN1_HEADER_LEN, GFTSPAN1_MAGIC, GFTSPAN1_VERSION, GftSpanTable,
+    SpanFileEntry, SpanWireEntry,
 };
 pub use gsp2::{GSP2_HEADER_LEN, GSP2_MAGIC, GSP2_VERSION, Gsp2Snapshot};
 pub use limits::{

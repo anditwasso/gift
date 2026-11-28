@@ -261,9 +261,7 @@ fn emit_p1_rust0_with_plan(
     config: &SpinePipelineConfig,
 ) -> Result<String, Vec<String>> {
     let rust0 = match (program_ir, erasure_layout_plan) {
-        (Some(program), Some(plan))
-            if config.enable_layout_opt && config.enable_proof_erasure =>
-        {
+        (Some(program), Some(plan)) if config.enable_layout_opt && config.enable_proof_erasure => {
             let optimized_program = apply_layout_plan_to_program(program, plan);
             let mut emitted = crate::spine_stage6_rust0::emit_p1_program_to_rust0_optimized(
                 module_name,
@@ -280,10 +278,12 @@ fn emit_p1_rust0_with_plan(
             } else {
                 program.clone()
             };
-            let mut erasure_plan = crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
+            let mut erasure_plan =
+                crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
             erasure_plan.enable_layout_opt = config.enable_layout_opt;
-            erasure_plan.enable_proof_erasure =
-                config.enable_proof_erasure && plan.wall2_verified && plan.erasure_plan.wall2_certified;
+            erasure_plan.enable_proof_erasure = config.enable_proof_erasure
+                && plan.wall2_verified
+                && plan.erasure_plan.wall2_certified;
             crate::spine_stage6_rust0::emit_p1_program_to_rust0_with_ranges(
                 module_name,
                 &lowered_program,
@@ -292,7 +292,8 @@ fn emit_p1_rust0_with_plan(
             )?
         }
         (Some(program), None) => {
-            let mut erasure_plan = crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
+            let mut erasure_plan =
+                crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
             erasure_plan.enable_layout_opt = config.enable_layout_opt;
             erasure_plan.enable_proof_erasure = false;
             crate::spine_stage6_rust0::emit_p1_program_to_rust0_with_ranges(
@@ -338,8 +339,7 @@ fn spine_p1_check_source_with_ir(
     config.validate().map_err(|err| vec![err])?;
 
     // Stage 0B: Default Unicode 16 NFC & Trojan Source Bidi Lexer Pre-Gate (#49)
-    if let Err(violations) = crate::evolution_doctest_unicode::check_unicode_nfc_and_bidi(source)
-    {
+    if let Err(violations) = crate::evolution_doctest_unicode::check_unicode_nfc_and_bidi(source) {
         let errs = violations
             .into_iter()
             .map(|v| {

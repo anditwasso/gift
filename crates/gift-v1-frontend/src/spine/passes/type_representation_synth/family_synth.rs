@@ -9,10 +9,10 @@ use super::types::{
     BytesPhysicalRepr, BytesReprDecision, BytesUsage, CollectionKind, CollectionPhysicalRepr,
     CollectionReprDecision, DEFAULT_ZONE_A_COLLECTION_CAP, DecimalPhysicalRepr,
     DecimalReprDecision, ENUM_BOX_THRESHOLD_BYTES, EnumReprDecision, EnumVariantRepr,
-    EnumVariantSpec, I64_MAX_I128, I64_MIN_I128, IntReprDecision, MemoryZone,
-    SCALED_I64_MAX_SCALE, SMALL_COPY_STRUCT_MAX_BYTES, SMALL_FIXED_BYTES_MAX_CAP,
-    SMALL_STACK_COLLECTION_MAX_CAP, SSO_TEXT_MAX_BYTES, StructReprDecision, SynthFieldLayout,
-    TextPhysicalRepr, TextReprDecision, TextUsage, TimeKind, TimeReprDecision,
+    EnumVariantSpec, I64_MAX_I128, I64_MIN_I128, IntReprDecision, MemoryZone, SCALED_I64_MAX_SCALE,
+    SMALL_COPY_STRUCT_MAX_BYTES, SMALL_FIXED_BYTES_MAX_CAP, SMALL_STACK_COLLECTION_MAX_CAP,
+    SSO_TEXT_MAX_BYTES, StructReprDecision, SynthFieldLayout, TextPhysicalRepr, TextReprDecision,
+    TextUsage, TimeKind, TimeReprDecision,
 };
 use crate::bitwidth_synth::{OptimalRustInt, ValueInterval, synthesize_optimal_int};
 use std::cmp::Reverse;

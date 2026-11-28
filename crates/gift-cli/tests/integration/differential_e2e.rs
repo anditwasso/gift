@@ -21,7 +21,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gift_cli::{cmd_check, cmd_run, compile_v24};
+use gift_cli::{Surface, cmd_check, cmd_run, compile_v24, detect_surface};
+use gift_v1_frontend::spine_driver::spine_p1_build_source;
 use gift_v1_frontend::unified_direct_lower::{emit_rust0, rename_decide};
 
 fn repo_root() -> PathBuf {
@@ -66,8 +67,44 @@ fn is_negative(path: &Path) -> bool {
     name.starts_with("reject_") || name.contains("_reject_")
 }
 
-/// Positive fixtures excluded from execution differential checks (`03` crosses a Zone C port with no bound host in the interpreter).
-const NON_EXECUTABLE: &[&str] = &["03_port_boundary_audit.gift"];
+/// Positive fixtures that the dual-backend gate cannot execute, each with the exact
+/// reason and the diagnostic that must pin the boundary.
+///
+/// The gate is deliberately two-sided: excluded fixtures are not silently skipped,
+/// they must fail closed with the declared diagnostic instead of emitting ill-formed
+/// Rust-0 (`gate74_5` asserts this). Implementing any listed construct makes that test
+/// fail, forcing the exclusion table to shrink rather than rot.
+struct NonDualBackend {
+    file: &'static str,
+    reason: &'static str,
+    /// Diagnostic the reference interpreter must fail closed with.
+    run_diagnostic: &'static str,
+    /// Diagnostic the Rust-0 codegen must fail closed with (when the construct is also
+    /// outside the Wall 2 subset rather than merely unhosted at runtime).
+    build_diagnostic: Option<&'static str>,
+}
+
+const NON_DUAL_BACKEND: &[NonDualBackend] = &[
+    NonDualBackend {
+        file: "03_port_boundary_audit.gift",
+        reason: "effectful `main` (Zone C port) has no bound host in the pure reference VM",
+        run_diagnostic: "E-VM-EFFECTFUL-ENTRY",
+        build_diagnostic: None,
+    },
+    NonDualBackend {
+        file: "09_bounded_dijkstra_zone_a.gift",
+        reason: "list literals / index expressions / loop control are outside the Rust-0 Wall 2 subset (C-15/C-17)",
+        run_diagnostic: "E-VM-UNSUPPORTED-COLLECTION",
+        build_diagnostic: Some("E-CGN-P1-UNSUPPORTED-COLLECTION"),
+    },
+];
+
+fn non_dual_backend_reason(name: &str) -> Option<&'static str> {
+    NON_DUAL_BACKEND
+        .iter()
+        .find(|entry| entry.file == name)
+        .map(|entry| entry.reason)
+}
 
 /// Parses `//~ ERROR <CODE>` directives from a negative UI fixture.
 ///
@@ -260,7 +297,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
     let sources: Vec<PathBuf> = programs()
         .into_iter()
         .filter(|p| !is_negative(p))
-        .filter(|p| !NON_EXECUTABLE.contains(&name_of(p).as_str()))
+        .filter(|p| non_dual_backend_reason(&name_of(p)).is_none())
         .collect();
     assert!(
         sources.len() >= 6,
@@ -290,34 +327,117 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
             cmd_run(path, 100_000).unwrap_or_else(|e| panic!("`{name}` 解释执行失败：{e}"));
 
         let src = fs::read_to_string(path).expect("读取源码");
-        let mut module =
-            compile_v24(&name, &src).unwrap_or_else(|e| panic!("`{name}` 编译失败：{e}"));
-        // Rename the program's `main` to avoid colliding with the synthesized harness `fn main()`.
-        rename_decide(&mut module, "main", "gift_entry");
-        let emitted = emit_rust0(&module);
-        let file = work.join(format!("{name}.rs"));
-        let program = format!(
-            "#![forbid(unsafe_code)]\n\n{emitted}\nfn main() {{\n    println!(\"{{}}\", gift_entry());\n}}\n"
-        );
-        fs::write(&file, program).expect("写入发射源码");
-
+        let sanitized_name: String = name
+            .trim_end_matches(".gift")
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let crate_name = format!("gate74_{sanitized_name}");
         let exe = work.join(format!("{name}.exe"));
-        let compile = Command::new("rustc")
-            .arg("--edition")
-            .arg("2024")
-            // Filenames starting with digits or containing `.` are invalid crate names; set an explicit crate name.
-            .arg("--crate-name")
-            .arg("gate74_case")
-            .arg("-o")
-            .arg(&exe)
-            .arg(&file)
-            .output()
-            .expect("调用 rustc");
-        assert!(
-            compile.status.success(),
-            "`{name}` 的 Rust-0 产物无法编译：\n{}",
-            String::from_utf8_lossy(&compile.stderr)
-        );
+
+        match detect_surface(&src) {
+            Surface::Unified => {
+                let (_report, rust_body) = spine_p1_build_source(&crate_name, &src)
+                    .unwrap_or_else(|e| panic!("`{name}` P-1 构建失败：{e:?}"));
+                let lib_rs_content = if rust_body
+                    .trim_start()
+                    .starts_with("#![forbid(unsafe_code)]")
+                {
+                    rust_body
+                } else {
+                    format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
+                };
+                let lib_file = work.join(format!("{name}_lib.rs"));
+                let rlib_file = work.join(format!("lib{crate_name}.rlib"));
+                fs::write(&lib_file, &lib_rs_content).expect("写入 P-1 Rust-0 库源码");
+
+                let compile_lib = Command::new("rustc")
+                    .arg("--edition")
+                    .arg("2024")
+                    .arg("-O")
+                    .arg("-D")
+                    .arg("warnings")
+                    .arg("--crate-type")
+                    .arg("lib")
+                    .arg("--crate-name")
+                    .arg(&crate_name)
+                    .arg("-o")
+                    .arg(&rlib_file)
+                    .arg(&lib_file)
+                    .output()
+                    .expect("调用 rustc 编译 P-1 Rust-0 库");
+                assert!(
+                    compile_lib.status.success(),
+                    "`{name}` 的 P-1 Rust-0 库无法编译：\n{}",
+                    String::from_utf8_lossy(&compile_lib.stderr)
+                );
+
+                let call_expr = if lib_rs_content.contains("pub fn gift_main() -> Result<") {
+                    format!("{crate_name}::gift_main().unwrap_or_else(|e| panic!(\"{{e:?}}\"))")
+                } else if lib_rs_content.contains("pub fn gift_main(") {
+                    format!("{crate_name}::gift_main()")
+                } else if lib_rs_content.contains("pub fn main() -> Result<") {
+                    format!("{crate_name}::main().unwrap_or_else(|e| panic!(\"{{e:?}}\"))")
+                } else {
+                    format!("{crate_name}::main()")
+                };
+                let driver_file = work.join(format!("{name}_driver.rs"));
+                let driver_src = format!(
+                    "#![forbid(unsafe_code)]\n\nfn main() {{\n    println!(\"{{}}\", {call_expr});\n}}\n"
+                );
+                fs::write(&driver_file, driver_src).expect("写入 P-1 驱动源码");
+
+                let compile_bin = Command::new("rustc")
+                    .arg("--edition")
+                    .arg("2024")
+                    .arg("-O")
+                    .arg("-D")
+                    .arg("warnings")
+                    .arg("--crate-name")
+                    .arg(format!("{crate_name}_bin"))
+                    .arg("--extern")
+                    .arg(format!("{crate_name}={}", rlib_file.display()))
+                    .arg("-o")
+                    .arg(&exe)
+                    .arg(&driver_file)
+                    .output()
+                    .expect("调用 rustc 链接 P-1 驱动");
+                assert!(
+                    compile_bin.status.success(),
+                    "`{name}` 的 P-1 驱动无法编译：\n{}",
+                    String::from_utf8_lossy(&compile_bin.stderr)
+                );
+            }
+            _ => {
+                let mut module =
+                    compile_v24(&name, &src).unwrap_or_else(|e| panic!("`{name}` 编译失败：{e}"));
+                // Rename the program's `main` to avoid colliding with the synthesized harness `fn main()`.
+                rename_decide(&mut module, "main", "gift_entry");
+                let emitted = emit_rust0(&module);
+                let file = work.join(format!("{name}.rs"));
+                let program = format!(
+                    "#![forbid(unsafe_code)]\n\n{emitted}\nfn main() {{\n    println!(\"{{}}\", gift_entry());\n}}\n"
+                );
+                fs::write(&file, program).expect("写入发射源码");
+
+                let compile = Command::new("rustc")
+                    .arg("--edition")
+                    .arg("2024")
+                    // Filenames starting with digits or containing `.` are invalid crate names; set an explicit crate name.
+                    .arg("--crate-name")
+                    .arg("gate74_case")
+                    .arg("-o")
+                    .arg(&exe)
+                    .arg(&file)
+                    .output()
+                    .expect("调用 rustc");
+                assert!(
+                    compile.status.success(),
+                    "`{name}` 的 Rust-0 产物无法编译：\n{}",
+                    String::from_utf8_lossy(&compile.stderr)
+                );
+            }
+        }
 
         let run = Command::new(&exe).output().expect("运行编译产物");
         assert!(
@@ -337,6 +457,51 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
     }
 
     let _ = fs::remove_dir_all(&work);
+}
+
+/// Pins the declared capability boundary: every fixture excluded from the dual-backend
+/// gate must fail closed with its documented diagnostic, never with a generic
+/// "unknown helper function" or an invalid-Rust-0 Wall 2 violation.
+///
+/// When a construct is implemented, this test fails and the exclusion table must shrink —
+/// the boundary can only move deliberately.
+#[test]
+fn gate74_5_declared_exclusions_fail_closed() {
+    let basics = repo_root().join("examples/basics");
+    for entry in NON_DUAL_BACKEND {
+        let path = basics.join(entry.file);
+        let run_err = cmd_run(&path, 100_000).expect_err(&format!(
+            "`{}` 被声明为不可执行，但解释执行成功",
+            entry.file
+        ));
+        assert!(
+            contains_exact_code(&run_err, entry.run_diagnostic),
+            "`{}` 必须以 `{}` 失败关闭（原因：{}），实际：\n{run_err}",
+            entry.file,
+            entry.run_diagnostic,
+            entry.reason
+        );
+
+        if let Some(build_code) = entry.build_diagnostic {
+            let src = fs::read_to_string(&path).expect("读取正例源码");
+            let build = gift_v1_frontend::spine_driver::spine_p1_build_source(
+                "gate74_boundary_probe",
+                &src,
+            );
+            let errs = match build {
+                Ok(_) => panic!(
+                    "`{}` 被声明为 Rust-0 不可表示，但代码生成成功；请同步收缩 NON_DUAL_BACKEND 表",
+                    entry.file
+                ),
+                Err(errs) => errs.join("\n"),
+            };
+            assert!(
+                contains_exact_code(&errs, build_code),
+                "`{}` 的 Rust-0 代码生成必须以 `{build_code}` 失败关闭，实际：\n{errs}",
+                entry.file
+            );
+        }
+    }
 }
 
 #[test]

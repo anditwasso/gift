@@ -1,745 +1,934 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg width="2016pt" height="2291pt"
- viewBox="0.00 0.00 2016.00 2291.46" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 2287.46)">
-<title>wall2_gfc1_proof_dag_v1_0_spine_suite</title>
-<polygon fill="white" stroke="transparent" points="-4,4 -4,-2287.46 2012,-2287.46 2012,4 -4,4"/>
-<!-- ax_EscrowVault_Transfer -->
-<g id="node1" class="node">
-<title>ax_EscrowVault_Transfer</title>
-<polygon fill="#eef6ff" stroke="black" points="410.5,-1108.46 2.5,-1108.46 2.5,-1072.46 410.5,-1072.46 410.5,-1108.46"/>
-<text text-anchor="middle" x="206.5" y="-1086.76" font-family="Helvetica,sans-Serif" font-size="14.00">Guard EscrowVault.on Transfer: when buyer_bal &gt;= amt</text>
-</g>
-<!-- rule_match_state_multiplier -->
-<g id="node3" class="node">
-<title>rule_match_state_multiplier</title>
-<polygon fill="#fff8e6" stroke="black" points="920.5,-956.46 611.5,-956.46 611.5,-920.46 920.5,-920.46 920.5,-956.46"/>
-<text text-anchor="middle" x="766" y="-934.76" font-family="Helvetica,sans-Serif" font-size="14.00">Exhaustive Match Rule: fn state_multiplier</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_match_state_multiplier -->
-<g id="edge1" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_match_state_multiplier</title>
-<path fill="none" stroke="#57606a" d="M215.8,-1072.31C240.15,-1021.56 316.93,-878.48 431,-825.46 460.22,-811.88 550.32,-806 576,-825.46 599.55,-843.3 573.16,-868.52 594,-889.46 605.36,-900.88 619.2,-909.68 634.03,-916.46"/>
-<polygon fill="#57606a" stroke="#57606a" points="632.8,-919.74 643.37,-920.42 635.53,-913.29 632.8,-919.74"/>
-<text text-anchor="middle" x="503.5" y="-829.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_arith_net_entry_value -->
-<g id="node4" class="node">
-<title>rule_arith_net_entry_value</title>
-<polygon fill="#fff8e6" stroke="black" points="909.5,-1450.46 622.5,-1450.46 622.5,-1414.46 909.5,-1414.46 909.5,-1450.46"/>
-<text text-anchor="middle" x="766" y="-1428.76" font-family="Helvetica,sans-Serif" font-size="14.00">Checked Arith Rule: fn net_entry_value</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_arith_net_entry_value -->
-<g id="edge2" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_arith_net_entry_value</title>
-<path fill="none" stroke="#57606a" d="M280.38,-1108.5C326.35,-1123.89 382.6,-1150.99 413,-1196.46 439.52,-1236.14 396.95,-1377.02 431,-1410.46 437.88,-1417.22 527.43,-1422.88 612.06,-1426.77"/>
-<polygon fill="#57606a" stroke="#57606a" points="611.94,-1430.27 622.09,-1427.23 612.26,-1423.28 611.94,-1430.27"/>
-<text text-anchor="middle" x="503.5" y="-1428.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_arith_accumulate_batch -->
-<g id="node5" class="node">
-<title>rule_arith_accumulate_batch</title>
-<polygon fill="#fff8e6" stroke="black" points="917,-1602.46 615,-1602.46 615,-1566.46 917,-1566.46 917,-1602.46"/>
-<text text-anchor="middle" x="766" y="-1580.76" font-family="Helvetica,sans-Serif" font-size="14.00">Checked Arith Rule: fn accumulate_batch</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_arith_accumulate_batch -->
-<g id="edge3" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_arith_accumulate_batch</title>
-<path fill="none" stroke="#57606a" d="M281.47,-1108.53C327.44,-1123.88 383.27,-1150.91 413,-1196.46 448.29,-1250.53 386.93,-1439.27 431,-1486.46 453.18,-1510.21 544.62,-1497.01 576,-1505.46 627.28,-1519.28 683.05,-1543.86 720.62,-1561.94"/>
-<polygon fill="#57606a" stroke="#57606a" points="719.24,-1565.16 729.77,-1566.39 722.31,-1558.87 719.24,-1565.16"/>
-<text text-anchor="middle" x="503.5" y="-1509.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_arith_main -->
-<g id="node6" class="node">
-<title>rule_arith_main</title>
-<polygon fill="#fff8e6" stroke="black" points="871.5,-1184.46 660.5,-1184.46 660.5,-1148.46 871.5,-1148.46 871.5,-1184.46"/>
-<text text-anchor="middle" x="766" y="-1162.76" font-family="Helvetica,sans-Serif" font-size="14.00">Checked Arith Rule: fn main</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_arith_main -->
-<g id="edge4" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_arith_main</title>
-<path fill="none" stroke="#57606a" d="M269.55,-1108.48C314.09,-1120.67 375.75,-1136.03 431,-1144.46 503.39,-1155.51 585.44,-1161.01 650.1,-1163.75"/>
-<polygon fill="#57606a" stroke="#57606a" points="650.19,-1167.26 660.32,-1164.17 650.47,-1160.26 650.19,-1167.26"/>
-<text text-anchor="middle" x="503.5" y="-1162.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_arith_main -->
-<g id="edge10" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_arith_main</title>
-<path fill="none" stroke="#57606a" d="M410.62,-1106.98C486.53,-1113.69 558.67,-1120.92 576,-1125.46 584.47,-1127.68 585.65,-1130.84 594,-1133.46 611.93,-1139.1 631.24,-1143.94 650.19,-1148.04"/>
-<polygon fill="#57606a" stroke="#57606a" points="649.56,-1151.49 660.06,-1150.12 651,-1144.64 649.56,-1151.49"/>
-<text text-anchor="middle" x="503.5" y="-1129.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_arith_simulate_escrow_step -->
-<g id="node7" class="node">
-<title>rule_arith_simulate_escrow_step</title>
-<polygon fill="#fff8e6" stroke="black" points="929.5,-1016.46 602.5,-1016.46 602.5,-980.46 929.5,-980.46 929.5,-1016.46"/>
-<text text-anchor="middle" x="766" y="-994.76" font-family="Helvetica,sans-Serif" font-size="14.00">Checked Arith Rule: fn simulate_escrow_step</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_arith_simulate_escrow_step -->
-<g id="edge5" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_arith_simulate_escrow_step</title>
-<path fill="none" stroke="#57606a" d="M221.21,-1072.3C252.83,-1032.11 335.56,-936.4 431,-901.46 461.26,-890.38 550.32,-882 576,-901.46 599.55,-919.3 572.25,-945.46 594,-965.46 597.86,-969.02 601.99,-972.24 606.33,-975.16"/>
-<polygon fill="#57606a" stroke="#57606a" points="604.56,-978.18 614.91,-980.42 608.21,-972.21 604.56,-978.18"/>
-<text text-anchor="middle" x="503.5" y="-905.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_match_severity_weight -->
-<g id="node8" class="node">
-<title>rule_match_severity_weight</title>
-<polygon fill="#fff8e6" stroke="black" points="921.5,-880.46 610.5,-880.46 610.5,-844.46 921.5,-844.46 921.5,-880.46"/>
-<text text-anchor="middle" x="766" y="-858.76" font-family="Helvetica,sans-Serif" font-size="14.00">Exhaustive Match Rule: fn severity_weight</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_match_severity_weight -->
-<g id="edge6" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_match_severity_weight</title>
-<path fill="none" stroke="#57606a" d="M212.68,-1072.17C230.78,-1012.26 297.41,-821.63 431,-749.46 459.35,-734.15 550.32,-730 576,-749.46 599.55,-767.3 573.16,-792.52 594,-813.46 605.36,-824.88 619.2,-833.68 634.03,-840.46"/>
-<polygon fill="#57606a" stroke="#57606a" points="632.8,-843.74 643.37,-844.42 635.53,-837.29 632.8,-843.74"/>
-<text text-anchor="middle" x="503.5" y="-753.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_arith_compute_risk_score -->
-<g id="node9" class="node">
-<title>rule_arith_compute_risk_score</title>
-<polygon fill="#fff8e6" stroke="black" points="922.5,-804.46 609.5,-804.46 609.5,-768.46 922.5,-768.46 922.5,-804.46"/>
-<text text-anchor="middle" x="766" y="-782.76" font-family="Helvetica,sans-Serif" font-size="14.00">Checked Arith Rule: fn compute_risk_score</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_arith_compute_risk_score -->
-<g id="edge7" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_arith_compute_risk_score</title>
-<path fill="none" stroke="#57606a" d="M211.66,-1072.32C227.27,-1009.1 288.8,-798.03 431,-717.46 527.98,-662.52 662.93,-725.68 727.57,-762.97"/>
-<polygon fill="#57606a" stroke="#57606a" points="726.19,-766.22 736.59,-768.27 729.74,-760.18 726.19,-766.22"/>
-<text text-anchor="middle" x="503.5" y="-721.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_arith_run_audit_batch -->
-<g id="node10" class="node">
-<title>rule_arith_run_audit_batch</title>
-<polygon fill="#fff8e6" stroke="black" points="910,-1124.46 622,-1124.46 622,-1088.46 910,-1088.46 910,-1124.46"/>
-<text text-anchor="middle" x="766" y="-1102.76" font-family="Helvetica,sans-Serif" font-size="14.00">Checked Arith Rule: fn run_audit_batch</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_arith_run_audit_batch -->
-<g id="edge8" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_arith_run_audit_batch</title>
-<path fill="none" stroke="#57606a" d="M286.7,-1072.41C379.68,-1052.95 527.38,-1027.99 576,-1053.46 588.45,-1059.98 582.1,-1071.99 594,-1079.46 599.81,-1083.11 605.95,-1086.33 612.31,-1089.16"/>
-<polygon fill="#57606a" stroke="#57606a" points="611.19,-1092.48 621.77,-1093.03 613.84,-1086 611.19,-1092.48"/>
-<text text-anchor="middle" x="503.5" y="-1057.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_match_missing_settled_arm -->
-<g id="node11" class="node">
-<title>rule_match_missing_settled_arm</title>
-<polygon fill="#fff8e6" stroke="black" points="938,-1298.46 594,-1298.46 594,-1262.46 938,-1262.46 938,-1298.46"/>
-<text text-anchor="middle" x="766" y="-1276.76" font-family="Helvetica,sans-Serif" font-size="14.00">Exhaustive Match Rule: fn missing_settled_arm</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_match_missing_settled_arm -->
-<g id="edge9" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_match_missing_settled_arm</title>
-<path fill="none" stroke="#57606a" d="M269.9,-1108.59C315.39,-1124.79 375.41,-1152.81 413,-1196.46 429.23,-1215.31 411.47,-1234.05 431,-1249.46 444.1,-1259.8 512.41,-1267.09 583.88,-1272"/>
-<polygon fill="#57606a" stroke="#57606a" points="583.77,-1275.5 593.98,-1272.67 584.23,-1268.51 583.77,-1275.5"/>
-<text text-anchor="middle" x="503.5" y="-1274.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_step_EscrowVault_Transfer -->
-<g id="node12" class="node">
-<title>rule_step_EscrowVault_Transfer</title>
-<polygon fill="#fff8e6" stroke="black" points="913,-1374.46 619,-1374.46 619,-1338.46 913,-1338.46 913,-1374.46"/>
-<text text-anchor="middle" x="766" y="-1352.76" font-family="Helvetica,sans-Serif" font-size="14.00">Transition Rule: EscrowVault.on Transfer</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_step_EscrowVault_Transfer -->
-<g id="edge11" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_step_EscrowVault_Transfer</title>
-<path fill="none" stroke="#57606a" d="M278.43,-1108.54C324.33,-1124.07 381.26,-1151.3 413,-1196.46 448.31,-1246.71 386.25,-1291.4 431,-1333.46 444.58,-1346.23 528.4,-1351.97 608.66,-1354.53"/>
-<polygon fill="#57606a" stroke="#57606a" points="608.83,-1358.04 618.93,-1354.84 609.04,-1351.04 608.83,-1358.04"/>
-<text text-anchor="middle" x="503.5" y="-1356.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- rule_step_EscrowVault_Release -->
-<g id="node13" class="node">
-<title>rule_step_EscrowVault_Release</title>
-<polygon fill="#fff8e6" stroke="black" points="911,-1070.46 621,-1070.46 621,-1034.46 911,-1034.46 911,-1070.46"/>
-<text text-anchor="middle" x="766" y="-1048.76" font-family="Helvetica,sans-Serif" font-size="14.00">Transition Rule: EscrowVault.on Release</text>
-</g>
-<!-- ax_EscrowVault_Transfer&#45;&gt;rule_step_EscrowVault_Release -->
-<g id="edge12" class="edge">
-<title>ax_EscrowVault_Transfer&#45;&gt;rule_step_EscrowVault_Release</title>
-<path fill="none" stroke="#57606a" d="M233.1,-1072.42C273.09,-1045.46 353.81,-995.87 431,-977.46 493.69,-962.52 523.03,-940.75 576,-977.46 594.73,-990.44 576.35,-1011.06 594,-1025.46 599.48,-1029.93 605.39,-1033.8 611.61,-1037.16"/>
-<polygon fill="#57606a" stroke="#57606a" points="610.42,-1040.47 620.94,-1041.71 613.48,-1034.18 610.42,-1040.47"/>
-<text text-anchor="middle" x="503.5" y="-981.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release -->
-<g id="node2" class="node">
-<title>ax_EscrowVault_Release</title>
-<polygon fill="#eef6ff" stroke="black" points="413,-1241.46 0,-1241.46 0,-1205.46 413,-1205.46 413,-1241.46"/>
-<text text-anchor="middle" x="206.5" y="-1219.76" font-family="Helvetica,sans-Serif" font-size="14.00">Guard EscrowVault.on Release: when escrow_bal &gt;= amt</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_match_state_multiplier -->
-<g id="edge13" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_match_state_multiplier</title>
-<path fill="none" stroke="#57606a" d="M279.64,-1205.44C325.6,-1190 382.13,-1162.86 413,-1117.46 435.6,-1084.22 401.19,-964.44 431,-937.46 444.32,-925.41 523.03,-925.26 600.68,-928.31"/>
-<polygon fill="#57606a" stroke="#57606a" points="601,-931.83 611.13,-928.74 601.28,-924.83 601,-931.83"/>
-<text text-anchor="middle" x="503.5" y="-941.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_arith_net_entry_value -->
-<g id="edge14" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_arith_net_entry_value</title>
-<path fill="none" stroke="#57606a" d="M214.11,-1241.59C235.35,-1296.72 307.73,-1462.46 431,-1524.46 534.19,-1576.37 670.53,-1498.61 732.21,-1456.53"/>
-<polygon fill="#57606a" stroke="#57606a" points="734.53,-1459.18 740.75,-1450.6 730.54,-1453.43 734.53,-1459.18"/>
-<text text-anchor="middle" x="503.5" y="-1545.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_arith_accumulate_batch -->
-<g id="edge15" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_arith_accumulate_batch</title>
-<path fill="none" stroke="#57606a" d="M213.1,-1241.58C232.25,-1300.11 301.26,-1484.71 431,-1560.46 482.61,-1590.6 546.63,-1600.4 604.77,-1601.34"/>
-<polygon fill="#57606a" stroke="#57606a" points="604.78,-1604.84 614.8,-1601.41 604.83,-1597.84 604.78,-1604.84"/>
-<text text-anchor="middle" x="503.5" y="-1603.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_arith_main -->
-<g id="edge16" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_arith_main</title>
-<path fill="none" stroke="#57606a" d="M249.36,-1241.56C293.54,-1259.6 365.69,-1286.07 431,-1296.46 494.64,-1306.59 522.35,-1332.16 576,-1296.46 593.25,-1284.98 579.9,-1268.64 594,-1253.46 621.86,-1223.45 662.4,-1202.2 697.02,-1188.22"/>
-<polygon fill="#57606a" stroke="#57606a" points="698.57,-1191.37 706.61,-1184.46 696.02,-1184.85 698.57,-1191.37"/>
-<text text-anchor="middle" x="503.5" y="-1318.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_arith_main -->
-<g id="edge22" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_arith_main</title>
-<path fill="none" stroke="#57606a" d="M413.39,-1231.58C466.57,-1231 523.6,-1228.02 576,-1220.46 620.49,-1214.05 669.24,-1199.93 706.08,-1187.75"/>
-<polygon fill="#57606a" stroke="#57606a" points="707.29,-1191.03 715.66,-1184.53 705.07,-1184.4 707.29,-1191.03"/>
-<text text-anchor="middle" x="503.5" y="-1234.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_arith_simulate_escrow_step -->
-<g id="edge17" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_arith_simulate_escrow_step</title>
-<path fill="none" stroke="#57606a" d="M275.61,-1205.45C321.46,-1189.76 379.47,-1162.32 413,-1117.46 438.47,-1083.39 399.25,-1051.77 431,-1023.46 455.56,-1001.56 523.69,-994.14 592.07,-992.68"/>
-<polygon fill="#57606a" stroke="#57606a" points="592.21,-996.17 602.15,-992.5 592.09,-989.17 592.21,-996.17"/>
-<text text-anchor="middle" x="503.5" y="-1027.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_match_severity_weight -->
-<g id="edge18" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_match_severity_weight</title>
-<path fill="none" stroke="#57606a" d="M280.79,-1205.45C326.79,-1190.08 382.91,-1163.01 413,-1117.46 443.21,-1071.73 391.36,-909.32 431,-871.46 455.79,-847.79 528.88,-844.06 600.39,-846.9"/>
-<polygon fill="#57606a" stroke="#57606a" points="600.32,-850.4 610.47,-847.34 600.63,-843.4 600.32,-850.4"/>
-<text text-anchor="middle" x="503.5" y="-875.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_arith_compute_risk_score -->
-<g id="edge19" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_arith_compute_risk_score</title>
-<path fill="none" stroke="#57606a" d="M281.56,-1205.45C327.57,-1190.13 383.41,-1163.11 413,-1117.46 432.55,-1087.3 405.18,-819.47 431,-794.46 455.52,-770.71 528.11,-767.11 599.38,-770.15"/>
-<polygon fill="#57606a" stroke="#57606a" points="599.27,-773.65 609.42,-770.62 599.59,-766.66 599.27,-773.65"/>
-<text text-anchor="middle" x="503.5" y="-798.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_arith_run_audit_batch -->
-<g id="edge20" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_arith_run_audit_batch</title>
-<path fill="none" stroke="#57606a" d="M381.53,-1205.43C472.8,-1195.35 567.52,-1183.6 576,-1177.46 591.14,-1166.51 579.23,-1150.91 594,-1139.46 599.83,-1134.94 606.11,-1130.98 612.68,-1127.52"/>
-<polygon fill="#57606a" stroke="#57606a" points="614.35,-1130.6 621.83,-1123.1 611.31,-1124.3 614.35,-1130.6"/>
-<text text-anchor="middle" x="503.5" y="-1202.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_match_missing_settled_arm -->
-<g id="edge21" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_match_missing_settled_arm</title>
-<path fill="none" stroke="#57606a" d="M226.07,-1241.61C262,-1275.31 345.08,-1346.45 431,-1372.46 492.68,-1391.14 522.35,-1408.16 576,-1372.46 593.25,-1360.98 578.52,-1343.23 594,-1329.46 607.02,-1317.88 622.61,-1309.03 639.01,-1302.26"/>
-<polygon fill="#57606a" stroke="#57606a" points="640.66,-1305.37 648.74,-1298.51 638.15,-1298.84 640.66,-1305.37"/>
-<text text-anchor="middle" x="503.5" y="-1396.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_step_EscrowVault_Transfer -->
-<g id="edge23" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_step_EscrowVault_Transfer</title>
-<path fill="none" stroke="#57606a" d="M218.17,-1241.53C246.16,-1286.9 326.79,-1405.09 431,-1448.46 490.5,-1473.22 522.35,-1484.16 576,-1448.46 593.25,-1436.98 578.52,-1419.23 594,-1405.46 607.02,-1393.88 622.61,-1385.03 639.01,-1378.26"/>
-<polygon fill="#57606a" stroke="#57606a" points="640.66,-1381.37 648.74,-1374.51 638.15,-1374.84 640.66,-1381.37"/>
-<text text-anchor="middle" x="503.5" y="-1474.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- ax_EscrowVault_Release&#45;&gt;rule_step_EscrowVault_Release -->
-<g id="edge24" class="edge">
-<title>ax_EscrowVault_Release&#45;&gt;rule_step_EscrowVault_Release</title>
-<path fill="none" stroke="#57606a" d="M259.17,-1205.33C303.59,-1187.87 367.51,-1158.13 413,-1117.46 423.75,-1107.85 418.69,-1097.98 431,-1090.46 439.18,-1085.47 526.97,-1075.59 610.48,-1067.15"/>
-<polygon fill="#57606a" stroke="#57606a" points="611.04,-1070.62 620.64,-1066.13 610.34,-1063.65 611.04,-1070.62"/>
-<text text-anchor="middle" x="503.5" y="-1094.26" font-family="Times,serif" font-size="14.00">entails_precondition</text>
-</g>
-<!-- inv_settlement_principal_0 -->
-<g id="node14" class="node">
-<title>inv_settlement_principal_0</title>
-<polygon fill="#e8f8ee" stroke="black" points="1596,-272.46 1123,-272.46 1123,-236.46 1596,-236.46 1596,-272.46"/>
-<text text-anchor="middle" x="1359.5" y="-250.76" font-family="Helvetica,sans-Serif" font-size="14.00">GFC1 conserves: settlement_principal(gross: Int, net: Int, fee: Int)</text>
-</g>
-<!-- rule_match_state_multiplier&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge25" class="edge">
-<title>rule_match_state_multiplier&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M898.1,-920.34C913.56,-913.02 927.53,-903.03 938,-889.46 964.69,-854.88 924.76,-133.99 956,-103.46 979.68,-80.32 1073.08,-94.67 1105,-103.46 1194.74,-128.16 1284.79,-193.86 1329.51,-229.92"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1327.36,-232.69 1337.32,-236.3 1331.78,-227.26 1327.36,-232.69"/>
-<text text-anchor="middle" x="1030.5" y="-107.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- inv_escrow_total_1 -->
-<g id="node15" class="node">
-<title>inv_escrow_total_1</title>
-<polygon fill="#e8f8ee" stroke="black" points="1584,-1127.46 1135,-1127.46 1135,-1091.46 1584,-1091.46 1584,-1127.46"/>
-<text text-anchor="middle" x="1359.5" y="-1105.76" font-family="Helvetica,sans-Serif" font-size="14.00">GFC1 conserves: escrow_total(buyer: Int, escrow: Int, amt: Int)</text>
-</g>
-<!-- rule_match_state_multiplier&#45;&gt;inv_escrow_total_1 -->
-<g id="edge26" class="edge">
-<title>rule_match_state_multiplier&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M916.07,-956.49C975.6,-965.75 1044.29,-979.05 1105,-997.46 1181.78,-1020.74 1266.09,-1061.22 1315.55,-1086.61"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1314.17,-1089.83 1324.66,-1091.32 1317.39,-1083.62 1314.17,-1089.83"/>
-<text text-anchor="middle" x="1030.5" y="-1001.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- inv_EscrowVault_0 -->
-<g id="node16" class="node">
-<title>inv_EscrowVault_0</title>
-<polygon fill="#e8f8ee" stroke="black" points="1552.5,-690.46 1166.5,-690.46 1166.5,-654.46 1552.5,-654.46 1552.5,-690.46"/>
-<text text-anchor="middle" x="1359.5" y="-668.76" font-family="Helvetica,sans-Serif" font-size="14.00">GFC1 EscrowVault.conserves buyer_bal + escrow_bal</text>
-</g>
-<!-- rule_match_state_multiplier&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge27" class="edge">
-<title>rule_match_state_multiplier&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M897.36,-920.29C913.03,-912.98 927.26,-903.01 938,-889.46 963.43,-857.38 926.35,-549.69 956,-521.46 979.98,-498.63 1073.08,-512.67 1105,-521.46 1194.74,-546.16 1284.79,-611.86 1329.51,-647.92"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1327.36,-650.69 1337.32,-654.3 1331.78,-645.26 1327.36,-650.69"/>
-<text text-anchor="middle" x="1030.5" y="-525.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- inv_EscrowVault_1 -->
-<g id="node17" class="node">
-<title>inv_EscrowVault_1</title>
-<polygon fill="#e8f8ee" stroke="black" points="1526,-1564.46 1193,-1564.46 1193,-1528.46 1526,-1528.46 1526,-1564.46"/>
-<text text-anchor="middle" x="1359.5" y="-1542.76" font-family="Helvetica,sans-Serif" font-size="14.00">GFC1 EscrowVault.spec must buyer_bal &gt;= 0</text>
-</g>
-<!-- rule_match_state_multiplier&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge28" class="edge">
-<title>rule_match_state_multiplier&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M920.65,-956.08C927.02,-960.41 932.87,-965.5 938,-971.46 969.84,-1008.47 922.99,-1374.49 956,-1410.46 978.57,-1435.06 1072.92,-1420.25 1105,-1429.46 1184.22,-1452.21 1270.04,-1496.36 1318.75,-1523.44"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1317.25,-1526.62 1327.69,-1528.45 1320.68,-1520.51 1317.25,-1526.62"/>
-<text text-anchor="middle" x="1030.5" y="-1433.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- inv_EscrowVault_2 -->
-<g id="node18" class="node">
-<title>inv_EscrowVault_2</title>
-<polygon fill="#e8f8ee" stroke="black" points="1530,-2020.46 1189,-2020.46 1189,-1984.46 1530,-1984.46 1530,-2020.46"/>
-<text text-anchor="middle" x="1359.5" y="-1998.76" font-family="Helvetica,sans-Serif" font-size="14.00">GFC1 EscrowVault.spec must escrow_bal &gt;= 0</text>
-</g>
-<!-- rule_match_state_multiplier&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge29" class="edge">
-<title>rule_match_state_multiplier&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M920.8,-955.95C927.13,-960.32 932.93,-965.45 938,-971.46 970.04,-1009.49 922.76,-1829.47 956,-1866.46 978.31,-1891.29 1072.92,-1876.25 1105,-1885.46 1184.22,-1908.21 1270.04,-1952.36 1318.75,-1979.44"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1317.25,-1982.62 1327.69,-1984.45 1320.68,-1976.51 1317.25,-1982.62"/>
-<text text-anchor="middle" x="1030.5" y="-1889.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_net_entry_value&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge30" class="edge">
-<title>rule_arith_net_entry_value&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M898.16,-1414.38C913.61,-1407.06 927.56,-1397.05 938,-1383.46 971.07,-1340.41 920.15,-447.23 956,-406.46 978.1,-381.33 1073.13,-394.68 1105,-384.46 1186.86,-358.22 1274.41,-307.69 1322.19,-277.95"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1324.32,-280.75 1330.93,-272.47 1320.59,-274.82 1324.32,-280.75"/>
-<text text-anchor="middle" x="1030.5" y="-410.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_net_entry_value&#45;&gt;inv_escrow_total_1 -->
-<g id="edge31" class="edge">
-<title>rule_arith_net_entry_value&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M892.85,-1414.3C909.88,-1407.07 925.7,-1397.12 938,-1383.46 968.81,-1349.26 923.1,-1313.66 956,-1281.46 1003.89,-1234.59 1041.88,-1280.95 1105,-1258.46 1191.01,-1227.82 1280.59,-1167.26 1326.75,-1133.54"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1328.88,-1136.32 1334.86,-1127.57 1324.73,-1130.69 1328.88,-1136.32"/>
-<text text-anchor="middle" x="1030.5" y="-1285.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_net_entry_value&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge32" class="edge">
-<title>rule_arith_net_entry_value&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M897.57,-1414.45C913.21,-1407.12 927.37,-1397.1 938,-1383.46 976.13,-1334.53 914.87,-871.9 956,-825.46 978.22,-800.38 1073.13,-812.79 1105,-802.46 1186.55,-776.02 1273.88,-725.79 1321.78,-696.11"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1323.91,-698.9 1330.54,-690.63 1320.2,-692.96 1323.91,-698.9"/>
-<text text-anchor="middle" x="1030.5" y="-829.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_net_entry_value&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge33" class="edge">
-<title>rule_arith_net_entry_value&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M808.62,-1450.56C849.01,-1470.49 908.42,-1506.6 938,-1557.46 955.66,-1587.82 929.79,-1691.09 956,-1714.46 980.71,-1736.5 1073.3,-1724.01 1105,-1714.46 1198.52,-1686.29 1289.25,-1611.11 1332.39,-1571.57"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1334.93,-1573.99 1339.88,-1564.62 1330.17,-1568.85 1334.93,-1573.99"/>
-<text text-anchor="middle" x="1030.5" y="-1730.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_net_entry_value&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge34" class="edge">
-<title>rule_arith_net_entry_value&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M810.71,-1450.6C851.77,-1470.26 910.85,-1505.88 938,-1557.46 953.87,-1587.61 931.56,-2146.73 956,-2170.46 979.75,-2193.53 1073.3,-2180.01 1105,-2170.46 1198.52,-2142.29 1289.25,-2067.11 1332.39,-2027.57"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1334.93,-2029.99 1339.88,-2020.62 1330.17,-2024.85 1334.93,-2029.99"/>
-<text text-anchor="middle" x="1030.5" y="-2186.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_accumulate_batch&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge35" class="edge">
-<title>rule_arith_accumulate_batch&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M810.7,-1566.32C851.76,-1546.66 910.84,-1511.03 938,-1459.46 969.08,-1400.45 911.18,-908.85 956,-859.46 1000.87,-810.03 1058.62,-888.48 1105,-840.46 1135.23,-809.16 1109.43,-686.81 1123,-645.46 1172.56,-494.45 1289.01,-340.06 1337.13,-280.28"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1339.87,-282.45 1343.45,-272.48 1334.43,-278.05 1339.87,-282.45"/>
-<text text-anchor="middle" x="1030.5" y="-863.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_accumulate_batch&#45;&gt;inv_escrow_total_1 -->
-<g id="edge36" class="edge">
-<title>rule_arith_accumulate_batch&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M782.33,-1602.82C833.71,-1662.27 1002.34,-1840.27 1105,-1745.46 1123.51,-1728.37 1115.55,-1543.52 1123,-1519.46 1171.95,-1361.45 1289.77,-1198.14 1337.69,-1135.79"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1340.62,-1137.73 1343.98,-1127.68 1335.09,-1133.44 1340.62,-1137.73"/>
-<text text-anchor="middle" x="1030.5" y="-1776.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_accumulate_batch&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge37" class="edge">
-<title>rule_arith_accumulate_batch&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M808.52,-1566.3C848.82,-1546.32 908.16,-1510.17 938,-1459.46 970.72,-1403.88 910.45,-1361.13 956,-1315.46 1003.15,-1268.2 1058.82,-1344.67 1105,-1296.46 1138.01,-1262 1108.78,-1128.02 1123,-1082.46 1172.3,-924.56 1289.92,-761.19 1337.74,-698.81"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1340.67,-700.74 1344.01,-690.69 1335.13,-696.46 1340.67,-700.74"/>
-<text text-anchor="middle" x="1030.5" y="-1319.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_accumulate_batch&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge38" class="edge">
-<title>rule_arith_accumulate_batch&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M769.57,-1602.46C783.41,-1696.68 852.37,-2131.57 956,-2208.46 982.59,-2228.19 1080.7,-2230.96 1105,-2208.46 1124.05,-2190.82 1115.59,-2000.35 1123,-1975.46 1172.12,-1810.59 1290.86,-1638.16 1338.36,-1573.26"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1341.46,-1574.95 1344.58,-1564.83 1335.83,-1570.8 1341.46,-1574.95"/>
-<text text-anchor="middle" x="1030.5" y="-2227.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_accumulate_batch&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge39" class="edge">
-<title>rule_arith_accumulate_batch&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M769.32,-1602.78C782.12,-1700.68 847.53,-2160.76 956,-2242.46 1094.57,-2346.83 1281.55,-2110.83 1340.15,-2029.06"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1343.11,-2030.94 1346.04,-2020.76 1337.4,-2026.89 1343.11,-2030.94"/>
-<text text-anchor="middle" x="1030.5" y="-2272.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge40" class="edge">
-<title>rule_arith_main&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M871.78,-1168.25C897.01,-1163.34 921.43,-1153.11 938,-1133.46 968.1,-1097.78 924.26,-327.68 956,-293.46 962.33,-286.64 1032.54,-278.77 1112.59,-271.9"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1113.24,-275.36 1122.91,-271.02 1112.65,-268.38 1113.24,-275.36"/>
-<text text-anchor="middle" x="1030.5" y="-297.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge70" class="edge">
-<title>rule_arith_main&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M871.79,-1168.26C897.02,-1163.35 921.44,-1153.11 938,-1133.46 969.48,-1096.11 921.11,-288.64 956,-254.46 968.84,-241.88 1036.36,-239.42 1112.55,-240.96"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1112.78,-244.47 1122.86,-241.19 1112.94,-237.47 1112.78,-244.47"/>
-<text text-anchor="middle" x="1030.5" y="-258.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_escrow_total_1 -->
-<g id="edge41" class="edge">
-<title>rule_arith_main&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M862.96,-1148.43C887.46,-1143.7 913.72,-1138.5 938,-1133.46 946.02,-1131.8 947.88,-1130.56 956,-1129.46 1010.34,-1122.13 1069.13,-1117.41 1124.56,-1114.39"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1125.06,-1117.87 1134.86,-1113.85 1124.69,-1110.88 1125.06,-1117.87"/>
-<text text-anchor="middle" x="1030.5" y="-1133.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_escrow_total_1 -->
-<g id="edge71" class="edge">
-<title>rule_arith_main&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M871.84,-1161.59C938.67,-1158.01 1027.04,-1152.37 1105,-1144.46 1146.05,-1140.3 1190.69,-1134.55 1230.9,-1128.91"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1231.61,-1132.35 1241.02,-1127.48 1230.63,-1125.41 1231.61,-1132.35"/>
-<text text-anchor="middle" x="1030.5" y="-1160.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge42" class="edge">
-<title>rule_arith_main&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M871.5,-1168.02C896.73,-1163.11 921.22,-1152.93 938,-1133.46 968.64,-1097.91 923.72,-745.53 956,-711.46 963.54,-703.5 1059.61,-694.02 1155.99,-686.4"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1156.53,-689.87 1166.22,-685.6 1155.98,-682.89 1156.53,-689.87"/>
-<text text-anchor="middle" x="1030.5" y="-715.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge72" class="edge">
-<title>rule_arith_main&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M871.55,-1168.06C896.78,-1163.15 921.26,-1152.96 938,-1133.46 971.4,-1094.57 919.05,-707.99 956,-672.46 971.38,-657.67 1063.76,-656.99 1156.13,-660.33"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1156.1,-663.83 1166.22,-660.71 1156.36,-656.84 1156.1,-663.83"/>
-<text text-anchor="middle" x="1030.5" y="-676.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge43" class="edge">
-<title>rule_arith_main&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M839,-1184.53C875.01,-1197.5 915.59,-1218.96 938,-1253.46 959.03,-1285.84 928,-1573.88 956,-1600.46 1003.01,-1645.09 1190.14,-1597.75 1291.85,-1567.53"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1293.15,-1570.8 1301.72,-1564.57 1291.14,-1564.09 1293.15,-1570.8"/>
-<text text-anchor="middle" x="1030.5" y="-1622.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge73" class="edge">
-<title>rule_arith_main&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M838.91,-1184.59C874.9,-1197.58 915.48,-1219.03 938,-1253.46 956.82,-1282.24 930.98,-1538.86 956,-1562.46 973.03,-1578.53 1082.38,-1573.41 1182.81,-1564.87"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1183.15,-1568.35 1192.81,-1564.01 1182.55,-1561.38 1183.15,-1568.35"/>
-<text text-anchor="middle" x="1030.5" y="-1576.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge44" class="edge">
-<title>rule_arith_main&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M840.29,-1184.58C876.19,-1197.51 916.28,-1218.92 938,-1253.46 961.75,-1291.24 924.1,-2025.26 956,-2056.46 1002.47,-2101.9 1190.76,-2053.89 1292.5,-2023.46"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1293.8,-2026.72 1302.37,-2020.48 1291.78,-2020.02 1293.8,-2026.72"/>
-<text text-anchor="middle" x="1030.5" y="-2078.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_main&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge74" class="edge">
-<title>rule_arith_main&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M840.27,-1184.59C876.17,-1197.53 916.26,-1218.93 938,-1253.46 960.65,-1289.44 925.59,-1988.76 956,-2018.46 972.57,-2034.64 1079.73,-2029.8 1179.32,-2021.35"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1179.89,-2024.82 1189.55,-2020.47 1179.28,-2017.84 1179.89,-2024.82"/>
-<text text-anchor="middle" x="1030.5" y="-2032.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_simulate_escrow_step&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge45" class="edge">
-<title>rule_arith_simulate_escrow_step&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M921.52,-980.45C927.57,-976.2 933.12,-971.24 938,-965.46 967.53,-930.47 923.27,-173.48 956,-141.46 979.67,-118.31 1072.61,-134.57 1105,-141.46 1185.8,-158.66 1272.08,-203.5 1320.25,-231.25"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1318.68,-234.39 1329.08,-236.39 1322.2,-228.34 1318.68,-234.39"/>
-<text text-anchor="middle" x="1030.5" y="-145.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_simulate_escrow_step&#45;&gt;inv_escrow_total_1 -->
-<g id="edge46" class="edge">
-<title>rule_arith_simulate_escrow_step&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M929.81,-1013.25C985.64,-1019.64 1048.32,-1028.26 1105,-1039.46 1169.46,-1052.2 1241.55,-1072.73 1292.33,-1088.28"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1291.61,-1091.72 1302.19,-1091.32 1293.67,-1085.03 1291.61,-1091.72"/>
-<text text-anchor="middle" x="1030.5" y="-1043.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_simulate_escrow_step&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge47" class="edge">
-<title>rule_arith_simulate_escrow_step&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M921.36,-980.32C927.45,-976.1 933.06,-971.18 938,-965.46 967.51,-931.28 923.37,-590.68 956,-559.46 979.93,-536.57 1072.61,-552.57 1105,-559.46 1185.8,-576.66 1272.08,-621.5 1320.25,-649.25"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1318.68,-652.39 1329.08,-654.39 1322.2,-646.34 1318.68,-652.39"/>
-<text text-anchor="middle" x="1030.5" y="-563.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_simulate_escrow_step&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge48" class="edge">
-<title>rule_arith_simulate_escrow_step&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M928.67,-1016.53C931.98,-1019.24 935.1,-1022.21 938,-1025.46 969.31,-1060.57 924.17,-1413.83 956,-1448.46 978.59,-1473.04 1072.39,-1460.36 1105,-1467.46 1173.13,-1482.3 1249.24,-1507.18 1300.13,-1525.06"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1299.05,-1528.39 1309.64,-1528.42 1301.38,-1521.79 1299.05,-1528.39"/>
-<text text-anchor="middle" x="1030.5" y="-1471.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_simulate_escrow_step&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge49" class="edge">
-<title>rule_arith_simulate_escrow_step&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M929.11,-1016.73C932.26,-1019.39 935.23,-1022.29 938,-1025.46 970.11,-1062.27 923.35,-1868.14 956,-1904.46 978.31,-1929.29 1072.39,-1916.36 1105,-1923.46 1173.13,-1938.3 1249.24,-1963.18 1300.13,-1981.06"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1299.05,-1984.39 1309.64,-1984.42 1301.38,-1977.79 1299.05,-1984.39"/>
-<text text-anchor="middle" x="1030.5" y="-1927.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_severity_weight&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge50" class="edge">
-<title>rule_match_severity_weight&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M898.09,-844.33C913.55,-837.01 927.52,-827.02 938,-813.46 963.42,-780.57 926.26,-94.5 956,-65.46 979.69,-42.33 1073.57,-55.04 1105,-65.46 1203.3,-98.07 1294.4,-185.28 1335.52,-228.89"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1333,-231.32 1342.38,-236.25 1338.12,-226.55 1333,-231.32"/>
-<text text-anchor="middle" x="1030.5" y="-69.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_severity_weight&#45;&gt;inv_escrow_total_1 -->
-<g id="edge51" class="edge">
-<title>rule_match_severity_weight&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M829.76,-880.47C883.51,-895.88 952.77,-915.7 956,-916.46 1021.58,-931.96 1042.46,-919.38 1105,-944.46 1193.55,-979.97 1284.1,-1048.19 1329.21,-1084.8"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1327.13,-1087.63 1337.09,-1091.26 1331.57,-1082.21 1327.13,-1087.63"/>
-<text text-anchor="middle" x="1030.5" y="-948.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_severity_weight&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge52" class="edge">
-<title>rule_match_severity_weight&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M896.87,-844.42C912.72,-837.11 927.12,-827.1 938,-813.46 960.89,-784.75 929.34,-508.71 956,-483.46 980.04,-460.7 1073.57,-473.04 1105,-483.46 1203.3,-516.07 1294.4,-603.28 1335.52,-646.89"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1333,-649.32 1342.38,-654.25 1338.12,-644.55 1333,-649.32"/>
-<text text-anchor="middle" x="1030.5" y="-487.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_severity_weight&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge53" class="edge">
-<title>rule_match_severity_weight&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M897.48,-880.54C913.14,-887.86 927.32,-897.86 938,-911.46 969.65,-951.79 921.38,-1334.66 956,-1372.46 978.54,-1397.08 1073.51,-1380.4 1105,-1391.46 1192.97,-1422.36 1283.09,-1486.9 1328.47,-1522.17"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1326.38,-1524.98 1336.41,-1528.4 1330.7,-1519.47 1326.38,-1524.98"/>
-<text text-anchor="middle" x="1030.5" y="-1395.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_severity_weight&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge54" class="edge">
-<title>rule_match_severity_weight&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M898.14,-880.55C913.59,-887.88 927.55,-897.88 938,-911.46 969.07,-951.85 921.95,-1790.55 956,-1828.46 978.3,-1853.3 1073.51,-1836.4 1105,-1847.46 1192.97,-1878.36 1283.09,-1942.9 1328.47,-1978.17"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1326.38,-1980.98 1336.41,-1984.4 1330.7,-1975.47 1326.38,-1980.98"/>
-<text text-anchor="middle" x="1030.5" y="-1851.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_compute_risk_score&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge55" class="edge">
-<title>rule_arith_compute_risk_score&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M768.58,-768.24C778.21,-661.98 832.69,-123.83 956,-27.46 1090.48,77.64 1279.42,-148.72 1339.43,-228.21"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1336.68,-230.38 1345.47,-236.29 1342.29,-226.19 1336.68,-230.38"/>
-<text text-anchor="middle" x="1030.5" y="-31.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_compute_risk_score&#45;&gt;inv_escrow_total_1 -->
-<g id="edge56" class="edge">
-<title>rule_arith_compute_risk_score&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M883.26,-804.51C903.17,-811.66 922.42,-821.61 938,-835.46 953.48,-849.23 939.51,-865.91 956,-878.46 1009.12,-918.89 1043.82,-870.75 1105,-897.46 1205.19,-941.21 1296.69,-1037.29 1336.92,-1083.56"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1334.42,-1086.03 1343.6,-1091.33 1339.73,-1081.47 1334.42,-1086.03"/>
-<text text-anchor="middle" x="1030.5" y="-901.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_compute_risk_score&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge57" class="edge">
-<title>rule_arith_compute_risk_score&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M770.43,-768.29C782.75,-708.76 830.9,-519.15 956,-445.46 1101.76,-359.6 1280.49,-569.21 1338.98,-645.78"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1336.37,-648.15 1345.19,-654.02 1341.96,-643.93 1336.37,-648.15"/>
-<text text-anchor="middle" x="1030.5" y="-449.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_compute_risk_score&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge58" class="edge">
-<title>rule_arith_compute_risk_score&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M897.52,-804.51C913.17,-811.83 927.34,-821.84 938,-835.46 972.19,-879.16 918.59,-1293.49 956,-1334.46 978.51,-1359.11 1074.11,-1340.81 1105,-1353.46 1201.09,-1392.82 1292.57,-1478.24 1334.53,-1521"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1332.07,-1523.49 1341.54,-1528.22 1337.09,-1518.61 1332.07,-1523.49"/>
-<text text-anchor="middle" x="1030.5" y="-1357.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_compute_risk_score&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge59" class="edge">
-<title>rule_arith_compute_risk_score&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M898.15,-804.54C913.6,-811.87 927.56,-821.87 938,-835.46 970.34,-877.54 920.56,-1750.97 956,-1790.46 978.29,-1815.3 1074.11,-1796.81 1105,-1809.46 1201.09,-1848.82 1292.57,-1934.24 1334.53,-1977"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1332.07,-1979.49 1341.54,-1984.22 1337.09,-1974.61 1332.07,-1979.49"/>
-<text text-anchor="middle" x="1030.5" y="-1813.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_run_audit_batch&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge60" class="edge">
-<title>rule_arith_run_audit_batch&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M910.29,-1100.38C920.73,-1095.23 930.19,-1088.41 938,-1079.46 969.5,-1043.37 921.78,-250.98 956,-217.46 1000.56,-173.82 1177.32,-208.63 1281.19,-233.98"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1280.46,-237.4 1291.01,-236.4 1282.14,-230.61 1280.46,-237.4"/>
-<text text-anchor="middle" x="1030.5" y="-221.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_run_audit_batch&#45;&gt;inv_escrow_total_1 -->
-<g id="edge61" class="edge">
-<title>rule_arith_run_audit_batch&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M910.11,-1093.9C925.59,-1092.9 941.12,-1092.05 956,-1091.46 1022.17,-1088.84 1038.82,-1089.12 1105,-1091.46 1111.44,-1091.69 1117.97,-1091.95 1124.55,-1092.24"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1124.8,-1095.75 1134.95,-1092.72 1125.12,-1088.76 1124.8,-1095.75"/>
-<text text-anchor="middle" x="1030.5" y="-1095.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_run_audit_batch&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge62" class="edge">
-<title>rule_arith_run_audit_batch&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M910.11,-1100.22C920.58,-1095.1 930.11,-1088.33 938,-1079.46 970.83,-1042.58 920.39,-669.66 956,-635.46 1000.93,-592.32 1177.1,-626.8 1280.88,-652"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1280.15,-655.42 1290.69,-654.41 1281.82,-648.63 1280.15,-655.42"/>
-<text text-anchor="middle" x="1030.5" y="-639.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_run_audit_batch&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge63" class="edge">
-<title>rule_arith_run_audit_batch&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M910.27,-1117.97C920.71,-1123.4 930.18,-1130.43 938,-1139.46 966.03,-1171.84 925.84,-1494.06 956,-1524.46 964.41,-1532.94 1078.24,-1538.63 1182.7,-1542.1"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1182.67,-1545.6 1192.78,-1542.42 1182.9,-1538.6 1182.67,-1545.6"/>
-<text text-anchor="middle" x="1030.5" y="-1542.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_arith_run_audit_batch&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge64" class="edge">
-<title>rule_arith_run_audit_batch&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M910.12,-1117.55C920.67,-1123.06 930.2,-1130.22 938,-1139.46 968.13,-1175.18 923.51,-1946.87 956,-1980.46 964.2,-1988.94 1075.3,-1994.58 1178.7,-1998.03"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1178.89,-2001.54 1189,-1998.37 1179.12,-1994.55 1178.89,-2001.54"/>
-<text text-anchor="middle" x="1030.5" y="-1998.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_missing_settled_arm&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge65" class="edge">
-<title>rule_match_missing_settled_arm&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M840.31,-1262.35C876.22,-1249.43 916.31,-1228.02 938,-1193.46 963.46,-1152.89 924.44,-367.5 956,-331.46 978.07,-306.26 1072.05,-314.51 1105,-308.46 1159.86,-298.39 1221.03,-285.41 1269.54,-274.7"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1270.37,-278.1 1279.38,-272.52 1268.85,-271.27 1270.37,-278.1"/>
-<text text-anchor="middle" x="1030.5" y="-335.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_missing_settled_arm&#45;&gt;inv_escrow_total_1 -->
-<g id="edge66" class="edge">
-<title>rule_match_missing_settled_arm&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M806.46,-1262.4C844.19,-1245.7 903.03,-1221.17 956,-1205.46 1020.76,-1186.26 1039.18,-1190.64 1105,-1175.46 1165.34,-1161.54 1233.22,-1143.76 1283.53,-1130.16"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1284.62,-1133.49 1293.36,-1127.5 1282.79,-1126.73 1284.62,-1133.49"/>
-<text text-anchor="middle" x="1030.5" y="-1209.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_missing_settled_arm&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge67" class="edge">
-<title>rule_match_missing_settled_arm&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M839.6,-1262.34C875.54,-1249.38 915.88,-1227.95 938,-1193.46 964.66,-1151.9 923.11,-786.28 956,-749.46 978.32,-724.48 1072.05,-732.51 1105,-726.46 1159.86,-716.39 1221.03,-703.41 1269.54,-692.7"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1270.37,-696.1 1279.38,-690.52 1268.85,-689.27 1270.37,-696.1"/>
-<text text-anchor="middle" x="1030.5" y="-753.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_missing_settled_arm&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge68" class="edge">
-<title>rule_match_missing_settled_arm&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M896.82,-1298.54C912.68,-1305.84 927.1,-1315.84 938,-1329.46 980.98,-1383.16 905.97,-1591.26 956,-1638.46 1006.58,-1686.19 1211.73,-1608.71 1308.07,-1568.41"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1309.46,-1571.62 1317.32,-1564.51 1306.74,-1565.17 1309.46,-1571.62"/>
-<text text-anchor="middle" x="1030.5" y="-1657.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_match_missing_settled_arm&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge69" class="edge">
-<title>rule_match_missing_settled_arm&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M898.09,-1298.59C913.55,-1305.91 927.52,-1315.9 938,-1329.46 963.98,-1363.11 925.59,-2064.76 956,-2094.46 1005.81,-2143.12 1211.84,-2064.94 1308.28,-2024.41"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1309.69,-2027.61 1317.54,-2020.49 1306.97,-2021.17 1309.69,-2027.61"/>
-<text text-anchor="middle" x="1030.5" y="-2113.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Transfer&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge75" class="edge">
-<title>rule_step_EscrowVault_Transfer&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M898.15,-1338.38C913.6,-1331.05 927.55,-1321.05 938,-1307.46 969.77,-1266.14 921.69,-408.7 956,-369.46 978.05,-344.24 1072.54,-354.77 1105,-346.46 1176.8,-328.08 1256.73,-297.25 1307.29,-276.4"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1308.79,-279.57 1316.68,-272.5 1306.11,-273.1 1308.79,-279.57"/>
-<text text-anchor="middle" x="1030.5" y="-373.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Transfer&#45;&gt;inv_escrow_total_1 -->
-<g id="edge76" class="edge">
-<title>rule_step_EscrowVault_Transfer&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M888.63,-1338.42C906.95,-1331.22 924.28,-1321.25 938,-1307.46 958.84,-1286.52 933.88,-1263.05 956,-1243.46 1006.16,-1199.03 1040.66,-1239.17 1105,-1220.46 1181.93,-1198.1 1266.2,-1157.77 1315.6,-1132.37"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1317.44,-1135.36 1324.71,-1127.66 1314.22,-1129.15 1317.44,-1135.36"/>
-<text text-anchor="middle" x="1030.5" y="-1247.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Transfer&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge77" class="edge">
-<title>rule_step_EscrowVault_Transfer&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M897.54,-1338.42C913.18,-1331.1 927.35,-1321.09 938,-1307.46 973.59,-1261.9 917.61,-830.69 956,-787.46 978.25,-762.41 1072.54,-772.77 1105,-764.46 1176.8,-746.08 1256.73,-715.25 1307.29,-694.4"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1308.79,-697.57 1316.68,-690.5 1306.11,-691.1 1308.79,-697.57"/>
-<text text-anchor="middle" x="1030.5" y="-791.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Transfer&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge78" class="edge">
-<title>rule_step_EscrowVault_Transfer&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M896.72,-1374.62C912.59,-1381.91 927.04,-1391.88 938,-1405.46 975.9,-1452.43 911.93,-1635.22 956,-1676.46 980.18,-1699.09 1072.81,-1684.23 1105,-1676.46 1189.91,-1655.96 1278.32,-1601.87 1324.99,-1570.3"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1327.2,-1573.02 1333.48,-1564.49 1323.25,-1567.24 1327.2,-1573.02"/>
-<text text-anchor="middle" x="1030.5" y="-1692.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Transfer&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge79" class="edge">
-<title>rule_step_EscrowVault_Transfer&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M898.08,-1374.6C913.54,-1381.92 927.52,-1391.9 938,-1405.46 962.71,-1437.42 927.08,-2104.25 956,-2132.46 979.7,-2155.58 1072.81,-2140.23 1105,-2132.46 1189.91,-2111.96 1278.32,-2057.87 1324.99,-2026.3"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1327.2,-2029.02 1333.48,-2020.49 1323.25,-2023.24 1327.2,-2029.02"/>
-<text text-anchor="middle" x="1030.5" y="-2148.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Release&#45;&gt;inv_settlement_principal_0 -->
-<g id="edge80" class="edge">
-<title>rule_step_EscrowVault_Release&#45;&gt;inv_settlement_principal_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M911.08,-1045.99C921.2,-1040.88 930.39,-1034.18 938,-1025.46 968.92,-990.05 922.41,-212.35 956,-179.46 1004.36,-132.12 1203.45,-196.69 1302.3,-232.89"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1301.23,-236.23 1311.83,-236.41 1303.66,-229.66 1301.23,-236.23"/>
-<text text-anchor="middle" x="1030.5" y="-183.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Release&#45;&gt;inv_escrow_total_1 -->
-<g id="edge81" class="edge">
-<title>rule_step_EscrowVault_Release&#45;&gt;inv_escrow_total_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M911.16,-1056.98C971.2,-1059.68 1041.58,-1063.91 1105,-1070.46 1151.63,-1075.28 1202.79,-1082.73 1246.86,-1089.83"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1246.3,-1093.29 1256.73,-1091.44 1247.42,-1086.38 1246.3,-1093.29"/>
-<text text-anchor="middle" x="1030.5" y="-1074.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Release&#45;&gt;inv_EscrowVault_0 -->
-<g id="edge82" class="edge">
-<title>rule_step_EscrowVault_Release&#45;&gt;inv_EscrowVault_0</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M911.28,-1045.62C921.29,-1040.58 930.4,-1033.99 938,-1025.46 969.67,-989.93 921.64,-630.4 956,-597.46 1004.78,-550.69 1203.2,-614.79 1302.02,-650.85"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1300.95,-654.19 1311.55,-654.36 1303.37,-647.62 1300.95,-654.19"/>
-<text text-anchor="middle" x="1030.5" y="-601.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Release&#45;&gt;inv_EscrowVault_1 -->
-<g id="edge83" class="edge">
-<title>rule_step_EscrowVault_Release&#45;&gt;inv_EscrowVault_1</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M911.26,-1059.33C921.27,-1064.36 930.39,-1070.95 938,-1079.46 968.16,-1113.22 925.34,-1453.16 956,-1486.46 978.61,-1511.02 1071.96,-1500.69 1105,-1505.46 1149.82,-1511.94 1198.99,-1519.74 1242,-1526.78"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1241.5,-1530.24 1251.93,-1528.41 1242.63,-1523.34 1241.5,-1530.24"/>
-<text text-anchor="middle" x="1030.5" y="-1509.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- rule_step_EscrowVault_Release&#45;&gt;inv_EscrowVault_2 -->
-<g id="edge84" class="edge">
-<title>rule_step_EscrowVault_Release&#45;&gt;inv_EscrowVault_2</title>
-<path fill="none" stroke="#1a7f37" stroke-width="2" d="M911.08,-1058.93C921.2,-1064.04 930.39,-1070.74 938,-1079.46 969.53,-1115.59 923.93,-1906.8 956,-1942.46 978.32,-1967.28 1071.96,-1956.69 1105,-1961.46 1149.82,-1967.94 1198.99,-1975.74 1242,-1982.78"/>
-<polygon fill="#1a7f37" stroke="#1a7f37" stroke-width="2" points="1241.5,-1986.24 1251.93,-1984.41 1242.63,-1979.34 1241.5,-1986.24"/>
-<text text-anchor="middle" x="1030.5" y="-1965.26" font-family="Times,serif" font-size="14.00">discharges_invariant</text>
-</g>
-<!-- gfc1_certificate_root -->
-<g id="node19" class="node">
-<title>gfc1_certificate_root</title>
-<polygon fill="#f3e8ff" stroke="black" points="2008,-1127.46 1706,-1127.46 1706,-1091.46 2008,-1091.46 2008,-1127.46"/>
-<text text-anchor="middle" x="1857" y="-1105.76" font-family="Helvetica,sans-Serif" font-size="14.00">GFC1 Proof Certificate (v1_0_spine_suite)</text>
-</g>
-<!-- inv_settlement_principal_0&#45;&gt;gfc1_certificate_root -->
-<g id="edge85" class="edge">
-<title>inv_settlement_principal_0&#45;&gt;gfc1_certificate_root</title>
-<path fill="none" stroke="#57606a" d="M1371.74,-272.66C1405.98,-328.2 1511.79,-500.55 1596,-645.46 1691.69,-810.12 1801.95,-1010.62 1841.19,-1082.35"/>
-<polygon fill="#57606a" stroke="#57606a" points="1838.18,-1084.12 1846.04,-1091.22 1844.32,-1080.76 1838.18,-1084.12"/>
-<text text-anchor="middle" x="1651" y="-802.26" font-family="Times,serif" font-size="14.00">seals_gfc1</text>
-</g>
-<!-- inv_escrow_total_1&#45;&gt;gfc1_certificate_root -->
-<g id="edge86" class="edge">
-<title>inv_escrow_total_1&#45;&gt;gfc1_certificate_root</title>
-<path fill="none" stroke="#57606a" d="M1584.33,-1109.46C1621.8,-1109.46 1660,-1109.46 1695.46,-1109.46"/>
-<polygon fill="#57606a" stroke="#57606a" points="1695.88,-1112.96 1705.88,-1109.46 1695.88,-1105.96 1695.88,-1112.96"/>
-<text text-anchor="middle" x="1651" y="-1113.26" font-family="Times,serif" font-size="14.00">seals_gfc1</text>
-</g>
-<!-- inv_EscrowVault_0&#45;&gt;gfc1_certificate_root -->
-<g id="edge87" class="edge">
-<title>inv_EscrowVault_0&#45;&gt;gfc1_certificate_root</title>
-<path fill="none" stroke="#57606a" d="M1381.16,-690.68C1459.48,-759.75 1738.17,-1005.54 1827.93,-1084.7"/>
-<polygon fill="#57606a" stroke="#57606a" points="1825.71,-1087.42 1835.53,-1091.41 1830.34,-1082.17 1825.71,-1087.42"/>
-<text text-anchor="middle" x="1651" y="-959.26" font-family="Times,serif" font-size="14.00">seals_gfc1</text>
-</g>
-<!-- inv_EscrowVault_1&#45;&gt;gfc1_certificate_root -->
-<g id="edge88" class="edge">
-<title>inv_EscrowVault_1&#45;&gt;gfc1_certificate_root</title>
-<path fill="none" stroke="#57606a" d="M1381.16,-1528.24C1459.48,-1459.17 1738.17,-1213.38 1827.93,-1134.22"/>
-<polygon fill="#57606a" stroke="#57606a" points="1830.34,-1136.76 1835.53,-1127.52 1825.71,-1131.51 1830.34,-1136.76"/>
-<text text-anchor="middle" x="1651" y="-1318.26" font-family="Times,serif" font-size="14.00">seals_gfc1</text>
-</g>
-<!-- inv_EscrowVault_2&#45;&gt;gfc1_certificate_root -->
-<g id="edge89" class="edge">
-<title>inv_EscrowVault_2&#45;&gt;gfc1_certificate_root</title>
-<path fill="none" stroke="#57606a" d="M1370.62,-1984.22C1433.08,-1871.66 1765.86,-1271.92 1840.94,-1136.6"/>
-<polygon fill="#57606a" stroke="#57606a" points="1844.1,-1138.12 1845.89,-1127.68 1837.98,-1134.72 1844.1,-1138.12"/>
-<text text-anchor="middle" x="1651" y="-1532.26" font-family="Times,serif" font-size="14.00">seals_gfc1</text>
-</g>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 15448.0 674.0" width="15448" height="674" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="15448.0" height="674.0" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="7724.0" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">Wall 2 Formal Proof Dependency DAG (GFC1) — gift_project</text>
+  <g id="legend">
+    <rect x="4133.6" y="58.0" width="152.4" height="24" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.2"/>
+    <circle cx="4145.6" cy="70.0" r="4.5" fill="#0891b2"/>
+    <text x="4155.6" y="74.0" font-size="11" font-weight="600" fill="#164e63">axioms=1; rules...</text>
+    <rect x="4298.0" y="58.0" width="152.4" height="24" rx="12" fill="#fff1f2" stroke="#e11d48" stroke-width="1.2"/>
+    <circle cx="4310.0" cy="70.0" r="4.5" fill="#e11d48"/>
+    <text x="4320.0" y="74.0" font-size="11" font-weight="600" fill="#881337">file=compiler/z...</text>
+    <rect x="4462.4" y="58.0" width="152.4" height="24" rx="12" fill="#fff1f2" stroke="#e11d48" stroke-width="1.2"/>
+    <circle cx="4474.4" cy="70.0" r="4.5" fill="#e11d48"/>
+    <text x="4484.4" y="74.0" font-size="11" font-weight="600" fill="#881337">file=compiler/z...</text>
+    <rect x="4626.8" y="58.0" width="152.4" height="24" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+    <circle cx="4638.8" cy="70.0" r="4.5" fill="#059669"/>
+    <text x="4648.8" y="74.0" font-size="11" font-weight="600" fill="#064e3b">file=compiler/z...</text>
+    <rect x="4791.2" y="58.0" width="152.4" height="24" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+    <circle cx="4803.2" cy="70.0" r="4.5" fill="#059669"/>
+    <text x="4813.2" y="74.0" font-size="11" font-weight="600" fill="#064e3b">file=compiler/z...</text>
+    <rect x="4955.6" y="58.0" width="152.4" height="24" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+    <circle cx="4967.6" cy="70.0" r="4.5" fill="#0d9488"/>
+    <text x="4977.6" y="74.0" font-size="11" font-weight="600" fill="#134e4a">file=compiler/z...</text>
+    <rect x="5120.0" y="58.0" width="152.4" height="24" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+    <circle cx="5132.0" cy="70.0" r="4.5" fill="#0d9488"/>
+    <text x="5142.0" y="74.0" font-size="11" font-weight="600" fill="#134e4a">file=compiler/z...</text>
+    <rect x="5284.4" y="58.0" width="152.4" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+    <circle cx="5296.4" cy="70.0" r="4.5" fill="#d97706"/>
+    <text x="5306.4" y="74.0" font-size="11" font-weight="600" fill="#78350f">file=compiler/z...</text>
+    <rect x="5448.8" y="58.0" width="152.4" height="24" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+    <circle cx="5460.8" cy="70.0" r="4.5" fill="#0d9488"/>
+    <text x="5470.8" y="74.0" font-size="11" font-weight="600" fill="#134e4a">file=examples/b...</text>
+    <rect x="5613.2" y="58.0" width="152.4" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="5625.2" cy="70.0" r="4.5" fill="#475569"/>
+    <text x="5635.2" y="74.0" font-size="11" font-weight="600" fill="#0f172a">file=examples/b...</text>
+    <rect x="5777.6" y="58.0" width="152.4" height="24" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.2"/>
+    <circle cx="5789.6" cy="70.0" r="4.5" fill="#0891b2"/>
+    <text x="5799.6" y="74.0" font-size="11" font-weight="600" fill="#164e63">file=examples/b...</text>
+    <rect x="5942.0" y="58.0" width="152.4" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+    <circle cx="5954.0" cy="70.0" r="4.5" fill="#d97706"/>
+    <text x="5964.0" y="74.0" font-size="11" font-weight="600" fill="#78350f">file=examples/b...</text>
+    <rect x="6106.4" y="58.0" width="152.4" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="6118.4" cy="70.0" r="4.5" fill="#475569"/>
+    <text x="6128.4" y="74.0" font-size="11" font-weight="600" fill="#0f172a">file=examples/b...</text>
+    <rect x="6270.8" y="58.0" width="152.4" height="24" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+    <circle cx="6282.8" cy="70.0" r="4.5" fill="#0d9488"/>
+    <text x="6292.8" y="74.0" font-size="11" font-weight="600" fill="#134e4a">file=examples/b...</text>
+    <rect x="6435.2" y="58.0" width="152.4" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+    <circle cx="6447.2" cy="70.0" r="4.5" fill="#d97706"/>
+    <text x="6457.2" y="74.0" font-size="11" font-weight="600" fill="#78350f">file=examples/b...</text>
+    <rect x="6599.6" y="58.0" width="152.4" height="24" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+    <circle cx="6611.6" cy="70.0" r="4.5" fill="#0d9488"/>
+    <text x="6621.6" y="74.0" font-size="11" font-weight="600" fill="#134e4a">file=examples/b...</text>
+    <rect x="6764.0" y="58.0" width="152.4" height="24" rx="12" fill="#fff1f2" stroke="#e11d48" stroke-width="1.2"/>
+    <circle cx="6776.0" cy="70.0" r="4.5" fill="#e11d48"/>
+    <text x="6786.0" y="74.0" font-size="11" font-weight="600" fill="#881337">file=examples/b...</text>
+    <rect x="6928.4" y="58.0" width="152.4" height="24" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.2"/>
+    <circle cx="6940.4" cy="70.0" r="4.5" fill="#0891b2"/>
+    <text x="6950.4" y="74.0" font-size="11" font-weight="600" fill="#164e63">file=examples/b...</text>
+    <rect x="7092.8" y="58.0" width="152.4" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="7104.8" cy="70.0" r="4.5" fill="#475569"/>
+    <text x="7114.8" y="74.0" font-size="11" font-weight="600" fill="#0f172a">file=examples/b...</text>
+    <rect x="7257.2" y="58.0" width="152.4" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
+    <circle cx="7269.2" cy="70.0" r="4.5" fill="#7c3aed"/>
+    <text x="7279.2" y="74.0" font-size="11" font-weight="600" fill="#4c1d95">file=examples/s...</text>
+    <rect x="7421.6" y="58.0" width="152.4" height="24" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.2"/>
+    <circle cx="7433.6" cy="70.0" r="4.5" fill="#0891b2"/>
+    <text x="7443.6" y="74.0" font-size="11" font-weight="600" fill="#164e63">file=examples/s...</text>
+    <rect x="7586.0" y="58.0" width="152.4" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="7598.0" cy="70.0" r="4.5" fill="#475569"/>
+    <text x="7608.0" y="74.0" font-size="11" font-weight="600" fill="#0f172a">file=examples/s...</text>
+    <rect x="7750.4" y="58.0" width="152.4" height="24" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+    <circle cx="7762.4" cy="70.0" r="4.5" fill="#059669"/>
+    <text x="7772.4" y="74.0" font-size="11" font-weight="600" fill="#064e3b">file=examples/s...</text>
+    <rect x="7914.8" y="58.0" width="152.4" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
+    <circle cx="7926.8" cy="70.0" r="4.5" fill="#4f46e5"/>
+    <text x="7936.8" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">file=std/auth.g...</text>
+    <rect x="8079.2" y="58.0" width="152.4" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
+    <circle cx="8091.2" cy="70.0" r="4.5" fill="#7c3aed"/>
+    <text x="8101.2" y="74.0" font-size="11" font-weight="600" fill="#4c1d95">file=std/bytes....</text>
+    <rect x="8243.6" y="58.0" width="152.4" height="24" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+    <circle cx="8255.6" cy="70.0" r="4.5" fill="#059669"/>
+    <text x="8265.6" y="74.0" font-size="11" font-weight="600" fill="#064e3b">file=std/cdc.gi...</text>
+    <rect x="8408.0" y="58.0" width="152.4" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+    <circle cx="8420.0" cy="70.0" r="4.5" fill="#d97706"/>
+    <text x="8430.0" y="74.0" font-size="11" font-weight="600" fill="#78350f">file=std/collec...</text>
+    <rect x="8572.4" y="58.0" width="152.4" height="24" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.2"/>
+    <circle cx="8584.4" cy="70.0" r="4.5" fill="#0891b2"/>
+    <text x="8594.4" y="74.0" font-size="11" font-weight="600" fill="#164e63">file=std/core.g...</text>
+    <rect x="8736.8" y="58.0" width="152.4" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="8748.8" cy="70.0" r="4.5" fill="#475569"/>
+    <text x="8758.8" y="74.0" font-size="11" font-weight="600" fill="#0f172a">file=std/crypto...</text>
+    <rect x="8901.2" y="58.0" width="152.4" height="24" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+    <circle cx="8913.2" cy="70.0" r="4.5" fill="#0d9488"/>
+    <text x="8923.2" y="74.0" font-size="11" font-weight="600" fill="#134e4a">file=std/http.g...</text>
+    <rect x="9065.6" y="58.0" width="152.4" height="24" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+    <circle cx="9077.6" cy="70.0" r="4.5" fill="#059669"/>
+    <text x="9087.6" y="74.0" font-size="11" font-weight="600" fill="#064e3b">file=std/reconc...</text>
+    <rect x="9230.0" y="58.0" width="152.4" height="24" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+    <circle cx="9242.0" cy="70.0" r="4.5" fill="#059669"/>
+    <text x="9252.0" y="74.0" font-size="11" font-weight="600" fill="#064e3b">file=std/saga.g...</text>
+    <rect x="9394.4" y="58.0" width="152.4" height="24" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.2"/>
+    <circle cx="9406.4" cy="70.0" r="4.5" fill="#4f46e5"/>
+    <text x="9416.4" y="74.0" font-size="11" font-weight="600" fill="#1e1b4b">file=std/securi...</text>
+    <rect x="9558.8" y="58.0" width="152.4" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="9570.8" cy="70.0" r="4.5" fill="#475569"/>
+    <text x="9580.8" y="74.0" font-size="11" font-weight="600" fill="#0f172a">file=std/simd.g...</text>
+    <rect x="9723.2" y="58.0" width="152.4" height="24" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.2"/>
+    <circle cx="9735.2" cy="70.0" r="4.5" fill="#0891b2"/>
+    <text x="9745.2" y="74.0" font-size="11" font-weight="600" fill="#164e63">file=std/text.g...</text>
+    <rect x="9887.6" y="58.0" width="152.4" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="9899.6" cy="70.0" r="4.5" fill="#475569"/>
+    <text x="9909.6" y="74.0" font-size="11" font-weight="600" fill="#0f172a">file=std/time.g...</text>
+    <rect x="10052.0" y="58.0" width="152.4" height="24" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.2"/>
+    <circle cx="10064.0" cy="70.0" r="4.5" fill="#0891b2"/>
+    <text x="10074.0" y="74.0" font-size="11" font-weight="600" fill="#164e63">file=std/units....</text>
+    <rect x="10216.4" y="58.0" width="152.4" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
+    <circle cx="10228.4" cy="70.0" r="4.5" fill="#7c3aed"/>
+    <text x="10238.4" y="74.0" font-size="11" font-weight="600" fill="#4c1d95">file=tests/conf...</text>
+    <rect x="10380.8" y="58.0" width="152.4" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+    <circle cx="10392.8" cy="70.0" r="4.5" fill="#d97706"/>
+    <text x="10402.8" y="74.0" font-size="11" font-weight="600" fill="#78350f">file=tests/conf...</text>
+    <rect x="10545.2" y="58.0" width="152.4" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+    <circle cx="10557.2" cy="70.0" r="4.5" fill="#d97706"/>
+    <text x="10567.2" y="74.0" font-size="11" font-weight="600" fill="#78350f">file=tests/conf...</text>
+    <rect x="10709.6" y="58.0" width="152.4" height="24" rx="12" fill="#fff1f2" stroke="#e11d48" stroke-width="1.2"/>
+    <circle cx="10721.6" cy="70.0" r="4.5" fill="#e11d48"/>
+    <text x="10731.6" y="74.0" font-size="11" font-weight="600" fill="#881337">file=tests/conf...</text>
+    <rect x="10874.0" y="58.0" width="152.4" height="24" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+    <circle cx="10886.0" cy="70.0" r="4.5" fill="#d97706"/>
+    <text x="10896.0" y="74.0" font-size="11" font-weight="600" fill="#78350f">file=tests/ui/p...</text>
+    <rect x="11038.4" y="58.0" width="145.6" height="24" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+    <circle cx="11050.4" cy="70.0" r="4.5" fill="#059669"/>
+    <text x="11060.4" y="74.0" font-size="11" font-weight="600" fill="#064e3b">status=DISCHARGED</text>
+    <rect x="11196.0" y="58.0" width="118.4" height="24" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="11208.0" cy="70.0" r="4.5" fill="#475569"/>
+    <text x="11218.0" y="74.0" font-size="11" font-weight="600" fill="#0f172a">wall2_prelude</text>
+  </g>
+  <g id="edges">
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 160.0 219.7, 160.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="3871.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="3942.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 404.0 219.7, 404.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="3993.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4064.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 648.0 219.7, 648.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="4115.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4186.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 892.0 219.7, 892.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="4237.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4308.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 1136.0 219.7, 1136.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="4359.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4430.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 1380.0 219.7, 1380.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="4481.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4552.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 1624.0 219.7, 1624.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="4603.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4674.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 1868.0 219.7, 1868.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="4725.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4796.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 2112.0 219.7, 2112.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="4847.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4918.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 2356.0 219.7, 2356.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="4969.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5040.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 2600.0 219.7, 2600.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5091.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5162.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 2844.0 219.7, 2844.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5213.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5284.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 3088.0 219.7, 3088.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5335.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5406.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 3332.0 219.7, 3332.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5457.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5528.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 3576.0 219.7, 3576.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5579.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5650.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 3820.0 219.7, 3820.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5701.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5772.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 4064.0 219.7, 4064.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5823.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5894.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 4308.0 219.7, 4308.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="5945.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6016.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7715.0 176.0 C 7715.0 216.3, 4543.0 219.7, 4543.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6058.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6129.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7733.0 176.0 C 7733.0 216.3, 4561.0 219.7, 4561.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6076.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6147.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 4796.0 219.7, 4796.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6189.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6260.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 5040.0 219.7, 5040.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6311.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6382.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 5284.0 219.7, 5284.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6433.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6504.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 5528.0 219.7, 5528.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6555.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6626.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 5772.0 219.7, 5772.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6677.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6748.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 6016.0 219.7, 6016.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6799.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6870.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 6260.0 219.7, 6260.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="6921.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6992.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 6504.0 219.7, 6504.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7043.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7114.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 6748.0 219.7, 6748.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7165.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7236.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 6992.0 219.7, 6992.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7287.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7358.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 7236.0 219.7, 7236.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7409.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7480.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 7480.0 219.7, 7480.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7531.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7602.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 7724.0 219.7, 7724.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7653.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7724.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 7968.0 219.7, 7968.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7775.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7846.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 8212.0 219.7, 8212.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7897.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7968.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 8456.0 219.7, 8456.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8019.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8090.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 8700.0 219.7, 8700.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8141.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8212.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 8944.0 219.7, 8944.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8263.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8334.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 9188.0 219.7, 9188.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8385.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8456.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 9432.0 219.7, 9432.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8507.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8578.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 9676.0 219.7, 9676.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8629.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8700.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 9920.0 219.7, 9920.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8751.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8822.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 10164.0 219.7, 10164.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8873.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8944.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 10408.0 219.7, 10408.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="8995.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9066.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 10652.0 219.7, 10652.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9117.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9188.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 10896.0 219.7, 10896.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9239.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9310.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 11140.0 219.7, 11140.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9361.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9432.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 11384.0 219.7, 11384.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9483.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9554.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 11628.0 219.7, 11628.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9605.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9676.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 11872.0 219.7, 11872.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9727.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9798.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 12116.0 219.7, 12116.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9849.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9920.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 12360.0 219.7, 12360.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="9971.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10042.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 12604.0 219.7, 12604.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10093.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10164.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 12848.0 219.7, 12848.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10215.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10286.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 13092.0 219.7, 13092.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10337.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10408.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 13336.0 219.7, 13336.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10459.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10530.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 13580.0 219.7, 13580.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10581.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10652.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 13824.0 219.7, 13824.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10703.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10774.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 14068.0 219.7, 14068.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10825.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10896.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 14312.0 219.7, 14312.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="10947.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11018.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 14556.0 219.7, 14556.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11069.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11140.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 14800.0 219.7, 14800.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11191.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11262.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 15044.0 219.7, 15044.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11313.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11384.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 7724.0 176.0 C 7724.0 216.3, 15288.0 219.7, 15288.0 260.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="11435.0" y="208.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11506.0" y="221.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">entails_precondition</text>
+    <path d="M 160.0 326.0 C 160.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="3871.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="3942.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 404.0 326.0 C 404.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="3993.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4064.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 648.0 326.0 C 648.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="4115.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4186.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 892.0 326.0 C 892.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="4237.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4308.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 1136.0 326.0 C 1136.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="4359.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4430.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 1380.0 326.0 C 1380.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="4481.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4552.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 1624.0 326.0 C 1624.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="4603.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4674.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 1868.0 326.0 C 1868.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="4725.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4796.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 2112.0 326.0 C 2112.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="4847.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="4918.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 2356.0 326.0 C 2356.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="4969.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5040.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 2600.0 326.0 C 2600.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5091.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5162.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 2844.0 326.0 C 2844.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5213.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5284.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 3088.0 326.0 C 3088.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5335.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5406.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 3332.0 326.0 C 3332.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5457.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5528.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 3576.0 326.0 C 3576.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5579.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5650.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 3820.0 326.0 C 3820.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5701.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5772.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 4064.0 326.0 C 4064.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5823.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="5894.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 4308.0 326.0 C 4308.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="5945.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6016.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 4543.0 326.0 C 4543.0 366.3, 7715.0 369.7, 7715.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="6058.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6129.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 4561.0 326.0 C 4561.0 366.3, 7733.0 369.7, 7733.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="6076.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6147.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 4796.0 326.0 C 4796.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="6189.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6260.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 5040.0 326.0 C 5040.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="6311.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6382.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 5284.0 326.0 C 5284.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="6433.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6504.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 5528.0 326.0 C 5528.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="6555.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6626.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 5772.0 326.0 C 5772.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="6677.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6748.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 6016.0 326.0 C 6016.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="6799.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6870.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 6260.0 326.0 C 6260.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="6921.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6992.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 6504.0 326.0 C 6504.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="7043.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7114.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 6748.0 326.0 C 6748.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="7165.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7236.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 6992.0 326.0 C 6992.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="7287.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7358.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 7236.0 326.0 C 7236.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="7409.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7480.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 7480.0 326.0 C 7480.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="7531.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7602.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 7724.0 326.0 C 7724.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="7653.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7724.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 7968.0 326.0 C 7968.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="7775.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7846.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 8212.0 326.0 C 8212.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="7897.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7968.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 8456.0 326.0 C 8456.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="8019.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8090.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 8700.0 326.0 C 8700.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="8141.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8212.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 8944.0 326.0 C 8944.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="8263.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8334.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 9188.0 326.0 C 9188.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="8385.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8456.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 9432.0 326.0 C 9432.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="8507.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8578.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 9676.0 326.0 C 9676.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="8629.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8700.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 9920.0 326.0 C 9920.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="8751.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8822.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 10164.0 326.0 C 10164.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="8873.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="8944.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 10408.0 326.0 C 10408.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="8995.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9066.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 10652.0 326.0 C 10652.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="9117.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9188.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 10896.0 326.0 C 10896.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="9239.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9310.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 11140.0 326.0 C 11140.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="9361.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9432.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 11384.0 326.0 C 11384.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="9483.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9554.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 11628.0 326.0 C 11628.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="9605.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9676.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 11872.0 326.0 C 11872.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="9727.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9798.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 12116.0 326.0 C 12116.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="9849.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="9920.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 12360.0 326.0 C 12360.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="9971.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10042.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 12604.0 326.0 C 12604.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="10093.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10164.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 12848.0 326.0 C 12848.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="10215.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10286.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 13092.0 326.0 C 13092.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="10337.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10408.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 13336.0 326.0 C 13336.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="10459.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10530.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 13580.0 326.0 C 13580.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="10581.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10652.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 13824.0 326.0 C 13824.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="10703.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10774.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 14068.0 326.0 C 14068.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="10825.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="10896.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 14312.0 326.0 C 14312.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="10947.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11018.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 14556.0 326.0 C 14556.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="11069.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11140.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 14800.0 326.0 C 14800.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="11191.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11262.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 15044.0 326.0 C 15044.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="11313.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11384.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 15288.0 326.0 C 15288.0 366.3, 7724.0 369.7, 7724.0 410.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+    <rect x="11435.0" y="358.0" width="142.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="11506.0" y="371.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">discharges_invariant</text>
+    <path d="M 7724.0 476.0 C 7724.0 516.3, 7724.0 519.7, 7724.0 560.0" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <rect x="7684.5" y="508.0" width="79.0" height="20.0" rx="10" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="7724.0" y="521.8" text-anchor="middle" font-size="10.5" font-weight="500" fill="#334155">seals_gfc1</text>
+  </g>
+  <g id="nodes">
+    <rect x="7630.0" y="115.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7628.0" y="112.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="7729.8" y="118.0" width="82.2" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="7770.9" y="128.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">wall2_prelude</text>
+    <text x="7724.0" y="147.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Axiom: Bounded Int &amp; ...</text>
+    <text x="7724.0" y="164.0" text-anchor="middle" font-size="10.5" fill="#475569">axiom</text>
+    <rect x="66.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="64.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="160.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="204.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">file=compil...</text>
+    <text x="160.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">Exhaustive Match Rule...</text>
+    <text x="160.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="310.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="308.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="404.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="448.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">file=compil...</text>
+    <text x="404.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">Exhaustive Match Rule...</text>
+    <text x="404.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="554.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="552.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="648.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="692.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">file=compil...</text>
+    <text x="648.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">Exhaustive Match Rule...</text>
+    <text x="648.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="798.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="796.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="892.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="936.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">file=compil...</text>
+    <text x="892.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">Exhaustive Match Rule...</text>
+    <text x="892.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="1042.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="1040.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="1136.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="1180.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">file=compil...</text>
+    <text x="1136.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">Exhaustive Match Rule...</text>
+    <text x="1136.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="1286.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="1284.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="1380.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="1424.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">file=compil...</text>
+    <text x="1380.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">Exhaustive Match Rule...</text>
+    <text x="1380.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="1530.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="1528.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="1624.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="1668.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">file=compil...</text>
+    <text x="1624.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Exhaustive Match Rule...</text>
+    <text x="1624.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="1774.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="1772.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="1868.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="1912.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">file=compil...</text>
+    <text x="1868.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Exhaustive Match Rule...</text>
+    <text x="1868.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="2018.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2016.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="2112.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="2156.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">file=compil...</text>
+    <text x="2112.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Exhaustive Match Rule...</text>
+    <text x="2112.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="2262.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2260.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+    <rect x="2356.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ccfbf1"/>
+    <text x="2400.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#134e4a">file=compil...</text>
+    <text x="2356.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#134e4a">Exhaustive Match Rule...</text>
+    <text x="2356.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="2506.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2504.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+    <rect x="2600.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ccfbf1"/>
+    <text x="2644.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#134e4a">file=compil...</text>
+    <text x="2600.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#134e4a">Exhaustive Match Rule...</text>
+    <text x="2600.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="2750.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2748.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+    <rect x="2844.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ccfbf1"/>
+    <text x="2888.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#134e4a">file=compil...</text>
+    <text x="2844.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#134e4a">Exhaustive Match Rule...</text>
+    <text x="2844.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="2994.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="2992.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <rect x="3088.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#fef3c7"/>
+    <text x="3132.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#78350f">file=compil...</text>
+    <text x="3088.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">Exhaustive Match Rule...</text>
+    <text x="3088.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="3238.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="3236.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+    <rect x="3332.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ccfbf1"/>
+    <text x="3376.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#134e4a">file=exampl...</text>
+    <text x="3332.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#134e4a">Exhaustive Match Rule...</text>
+    <text x="3332.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="3482.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="3480.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="3576.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="3620.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">file=exampl...</text>
+    <text x="3576.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Exhaustive Match Rule...</text>
+    <text x="3576.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="3726.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="3724.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="3820.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="3864.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=exampl...</text>
+    <text x="3820.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="3820.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="3970.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="3968.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="4064.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="4108.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=exampl...</text>
+    <text x="4064.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="4064.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="4214.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="4212.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="4308.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="4352.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=exampl...</text>
+    <text x="4308.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="4308.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="4458.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="4456.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <rect x="4552.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#fef3c7"/>
+    <text x="4596.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#78350f">file=exampl...</text>
+    <text x="4552.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">Exhaustive Match Rule...</text>
+    <text x="4552.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="4702.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="4700.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="4796.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="4840.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">file=exampl...</text>
+    <text x="4796.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Exhaustive Match Rule...</text>
+    <text x="4796.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="4946.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="4944.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+    <rect x="5040.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ccfbf1"/>
+    <text x="5084.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#134e4a">file=exampl...</text>
+    <text x="5040.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#134e4a">Exhaustive Match Rule...</text>
+    <text x="5040.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="5190.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="5188.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <rect x="5284.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#fef3c7"/>
+    <text x="5328.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#78350f">file=exampl...</text>
+    <text x="5284.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">Exhaustive Match Rule...</text>
+    <text x="5284.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="5434.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="5432.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+    <rect x="5528.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ccfbf1"/>
+    <text x="5572.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#134e4a">file=exampl...</text>
+    <text x="5528.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#134e4a">Exhaustive Match Rule...</text>
+    <text x="5528.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="5678.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="5676.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="5772.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="5816.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">file=exampl...</text>
+    <text x="5772.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">Exhaustive Match Rule...</text>
+    <text x="5772.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="5922.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="5920.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="6016.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="6060.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=exampl...</text>
+    <text x="6016.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="6016.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="6166.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="6164.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="6260.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="6304.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">file=exampl...</text>
+    <text x="6260.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Exhaustive Match Rule...</text>
+    <text x="6260.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="6410.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="6408.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="6504.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="6548.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">file=exampl...</text>
+    <text x="6504.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">Exhaustive Match Rule...</text>
+    <text x="6504.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="6654.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="6652.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="6748.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="6792.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=exampl...</text>
+    <text x="6748.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="6748.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="6898.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="6896.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="6992.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="7036.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">file=exampl...</text>
+    <text x="6992.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Exhaustive Match Rule...</text>
+    <text x="6992.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="7142.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7140.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="7236.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="7280.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">file=exampl...</text>
+    <text x="7236.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Exhaustive Match Rule...</text>
+    <text x="7236.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="7386.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7384.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="7480.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="7524.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">file=std/au...</text>
+    <text x="7480.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">Exhaustive Match Rule...</text>
+    <text x="7480.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="7630.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7628.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="7724.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="7768.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">file=std/au...</text>
+    <text x="7724.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">Exhaustive Match Rule...</text>
+    <text x="7724.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="7874.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7872.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="7968.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="8012.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">file=std/au...</text>
+    <text x="7968.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">Exhaustive Match Rule...</text>
+    <text x="7968.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="8118.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="8116.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="8212.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="8256.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">file=std/by...</text>
+    <text x="8212.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">Exhaustive Match Rule...</text>
+    <text x="8212.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="8362.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="8360.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="8456.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="8500.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">file=std/by...</text>
+    <text x="8456.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">Exhaustive Match Rule...</text>
+    <text x="8456.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="8606.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="8604.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="8700.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="8744.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">file=std/by...</text>
+    <text x="8700.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">Exhaustive Match Rule...</text>
+    <text x="8700.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="8850.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="8848.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="8944.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="8988.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">file=std/by...</text>
+    <text x="8944.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">Exhaustive Match Rule...</text>
+    <text x="8944.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="9094.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9092.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="9188.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="9232.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">file=std/cd...</text>
+    <text x="9188.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Exhaustive Match Rule...</text>
+    <text x="9188.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="9338.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9336.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <rect x="9432.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#fef3c7"/>
+    <text x="9476.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#78350f">file=std/co...</text>
+    <text x="9432.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">Exhaustive Match Rule...</text>
+    <text x="9432.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="9582.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9580.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="9676.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="9720.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=std/co...</text>
+    <text x="9676.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="9676.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="9826.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="9824.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="9920.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="9964.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=std/co...</text>
+    <text x="9920.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="9920.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="10070.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="10068.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="10164.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="10208.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=std/co...</text>
+    <text x="10164.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="10164.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="10314.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="10312.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="10408.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="10452.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=std/co...</text>
+    <text x="10408.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="10408.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="10558.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="10556.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="10652.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="10696.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=std/co...</text>
+    <text x="10652.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="10652.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="10802.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="10800.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="10896.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="10940.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">file=std/cr...</text>
+    <text x="10896.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Exhaustive Match Rule...</text>
+    <text x="10896.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="11046.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="11044.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+    <rect x="11140.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ccfbf1"/>
+    <text x="11184.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#134e4a">file=std/ht...</text>
+    <text x="11140.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#134e4a">Exhaustive Match Rule...</text>
+    <text x="11140.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="11290.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="11288.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="11384.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="11428.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">file=std/re...</text>
+    <text x="11384.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Exhaustive Match Rule...</text>
+    <text x="11384.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="11534.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="11532.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="11628.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="11672.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">file=std/sa...</text>
+    <text x="11628.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Exhaustive Match Rule...</text>
+    <text x="11628.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="11778.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="11776.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="11872.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="11916.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">file=std/sa...</text>
+    <text x="11872.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Exhaustive Match Rule...</text>
+    <text x="11872.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="12022.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12020.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="12116.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="12160.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">file=std/sa...</text>
+    <text x="12116.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Exhaustive Match Rule...</text>
+    <text x="12116.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="12266.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12264.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="12360.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="12404.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">file=std/se...</text>
+    <text x="12360.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">Exhaustive Match Rule...</text>
+    <text x="12360.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="12510.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12508.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <rect x="12604.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e0e7ff"/>
+    <text x="12648.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#1e1b4b">file=std/se...</text>
+    <text x="12604.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1e1b4b">Exhaustive Match Rule...</text>
+    <text x="12604.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="12754.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12752.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="12848.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="12892.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">file=std/si...</text>
+    <text x="12848.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Exhaustive Match Rule...</text>
+    <text x="12848.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="12998.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="12996.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="13092.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="13136.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=std/te...</text>
+    <text x="13092.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="13092.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="13242.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="13240.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="13336.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="13380.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">file=std/ti...</text>
+    <text x="13336.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Exhaustive Match Rule...</text>
+    <text x="13336.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="13486.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="13484.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+    <rect x="13580.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#e2e8f0"/>
+    <text x="13624.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">file=std/ti...</text>
+    <text x="13580.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Exhaustive Match Rule...</text>
+    <text x="13580.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="13730.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="13728.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="13824.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="13868.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">file=std/un...</text>
+    <text x="13824.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">Exhaustive Match Rule...</text>
+    <text x="13824.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="13974.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="13972.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <rect x="14068.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ede9fe"/>
+    <text x="14112.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#4c1d95">file=tests/...</text>
+    <text x="14068.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">Exhaustive Match Rule...</text>
+    <text x="14068.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="14218.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="14216.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <rect x="14312.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#fef3c7"/>
+    <text x="14356.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#78350f">file=tests/...</text>
+    <text x="14312.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">Exhaustive Match Rule...</text>
+    <text x="14312.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="14462.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="14460.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <rect x="14556.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#fef3c7"/>
+    <text x="14600.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#78350f">file=tests/...</text>
+    <text x="14556.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">Exhaustive Match Rule...</text>
+    <text x="14556.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="14706.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="14704.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <rect x="14800.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#fef3c7"/>
+    <text x="14844.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#78350f">file=tests/...</text>
+    <text x="14800.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">Exhaustive Match Rule...</text>
+    <text x="14800.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="14950.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="14948.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <rect x="15044.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#ffe4e6"/>
+    <text x="15088.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#881337">file=tests/...</text>
+    <text x="15044.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#881337">Exhaustive Match Rule...</text>
+    <text x="15044.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="15194.0" y="265.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="15192.0" y="262.0" width="192.0" height="64.0" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <rect x="15288.4" y="268.0" width="87.6" height="15" rx="7.5" fill="#fef3c7"/>
+    <text x="15332.2" y="278.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#78350f">file=tests/...</text>
+    <text x="15288.0" y="297.0" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">Exhaustive Match Rule...</text>
+    <text x="15288.0" y="314.0" text-anchor="middle" font-size="10.5" fill="#475569">checked_rule</text>
+    <rect x="7630.0" y="415.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7628.0" y="412.0" width="192.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <rect x="7724.4" y="418.0" width="87.6" height="15" rx="7.5" fill="#d1fae5"/>
+    <text x="7768.2" y="428.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#064e3b">status=DISC...</text>
+    <text x="7724.0" y="447.0" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">GFC1 Conserved Invari...</text>
+    <text x="7724.0" y="464.0" text-anchor="middle" font-size="10.5" fill="#475569">invariant</text>
+    <rect x="7630.0" y="565.0" width="192.0" height="64.0" rx="10" fill="#94a3b8" fill-opacity="0.22"/>
+    <rect x="7628.0" y="562.0" width="192.0" height="64.0" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <rect x="7724.4" y="568.0" width="87.6" height="15" rx="7.5" fill="#cffafe"/>
+    <text x="7768.2" y="578.5" text-anchor="middle" font-size="8.5" font-weight="600" fill="#164e63">axioms=1; r...</text>
+    <text x="7724.0" y="597.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">GFC1 Proof Certificat...</text>
+    <text x="7724.0" y="614.0" text-anchor="middle" font-size="10.5" fill="#475569">gfc1_cert</text>
+  </g>
 </svg>

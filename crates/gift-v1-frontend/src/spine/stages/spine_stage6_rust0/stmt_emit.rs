@@ -3,9 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-use super::analysis::{
-    is_var_used_in_block_scoped, is_var_used_in_slice_scoped, validate_ident,
-};
+use super::analysis::{is_var_used_in_block_scoped, is_var_used_in_slice_scoped, validate_ident};
 use super::expr_emit::{
     emit_expr, emit_operand, extract_option_none_guard_var, extract_option_some_guard_var,
 };

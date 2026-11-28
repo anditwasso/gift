@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 
 //! Pure Rust Day-2 operations and control-plane crate.
 //!
@@ -17,10 +25,10 @@
 pub mod atomic_publish;
 pub mod composition_root_gen;
 pub mod control_plane_rt;
-pub mod workspace_resolver_cache;
 pub mod pitr_gdpr;
 pub mod pkg_resolver;
 pub mod repro_build_cache;
+pub mod workspace_resolver_cache;
 pub mod worktree_settle;
 
 use std::path::PathBuf;

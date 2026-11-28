@@ -1072,13 +1072,14 @@ pub fn analyze_cow_str_eligibility(
         }
 
         // 1. Explicit `return <unmodified param>;` read-fast-path
-        if tok.kind == TokenKind::Ident && tok.text == "return" {
-            if let Some(next_i) = match_unmodified_str_return(&tokens, i + 1, param_name) {
-                read_fast_paths += 1;
-                early_return_read_fast_paths += 1;
-                i = next_i;
-                continue;
-            }
+        if tok.kind == TokenKind::Ident
+            && tok.text == "return"
+            && let Some(next_i) = match_unmodified_str_return(&tokens, i + 1, param_name)
+        {
+            read_fast_paths += 1;
+            early_return_read_fast_paths += 1;
+            i = next_i;
+            continue;
         }
 
         // 2. Tail expression inside a guarded block `{ ... <unmodified param> }`
@@ -1855,12 +1856,8 @@ fn elide_clones_and_optionally_rewrite_signatures(
                 continue;
             }
 
-            let optimized = optimize_param_signature_with_body(
-                &param.name,
-                &param.ty,
-                fn_body_str,
-                copy_types,
-            );
+            let optimized =
+                optimize_param_signature_with_body(&param.name, &param.ty, fn_body_str, copy_types);
             if !optimized.was_rewritten || optimized.usage.is_moved() {
                 continue;
             }
@@ -2780,11 +2777,26 @@ pub fn inspect_and_mutate(
         call_edges.insert(("mid_a".to_string(), 0), vec![("leaf".to_string(), 0)]);
 
         let solved = propagate_param_usage_fixpoint(&call_edges, &local_modes);
-        assert_eq!(solved.get(&("leaf".to_string(), 0)), Some(&ParamUsageMode::MovedOrReturned));
-        assert_eq!(solved.get(&("mid_a".to_string(), 0)), Some(&ParamUsageMode::MovedOrReturned));
-        assert_eq!(solved.get(&("mid_b".to_string(), 0)), Some(&ParamUsageMode::MutatedInPlace));
-        assert_eq!(solved.get(&("top".to_string(), 0)), Some(&ParamUsageMode::MovedOrReturned));
-        assert_eq!(solved.get(&("pure_fn".to_string(), 0)), Some(&ParamUsageMode::ReadOnly));
+        assert_eq!(
+            solved.get(&("leaf".to_string(), 0)),
+            Some(&ParamUsageMode::MovedOrReturned)
+        );
+        assert_eq!(
+            solved.get(&("mid_a".to_string(), 0)),
+            Some(&ParamUsageMode::MovedOrReturned)
+        );
+        assert_eq!(
+            solved.get(&("mid_b".to_string(), 0)),
+            Some(&ParamUsageMode::MutatedInPlace)
+        );
+        assert_eq!(
+            solved.get(&("top".to_string(), 0)),
+            Some(&ParamUsageMode::MovedOrReturned)
+        );
+        assert_eq!(
+            solved.get(&("pure_fn".to_string(), 0)),
+            Some(&ParamUsageMode::ReadOnly)
+        );
     }
 
     #[test]
@@ -2798,7 +2810,13 @@ pub fn inspect_and_mutate(
         call_edges.insert(("odd".to_string(), 0), vec![("even".to_string(), 0)]);
 
         let solved = propagate_param_usage_fixpoint(&call_edges, &local_modes);
-        assert_eq!(solved.get(&("even".to_string(), 0)), Some(&ParamUsageMode::MutatedInPlace));
-        assert_eq!(solved.get(&("odd".to_string(), 0)), Some(&ParamUsageMode::MutatedInPlace));
+        assert_eq!(
+            solved.get(&("even".to_string(), 0)),
+            Some(&ParamUsageMode::MutatedInPlace)
+        );
+        assert_eq!(
+            solved.get(&("odd".to_string(), 0)),
+            Some(&ParamUsageMode::MutatedInPlace)
+        );
     }
 }

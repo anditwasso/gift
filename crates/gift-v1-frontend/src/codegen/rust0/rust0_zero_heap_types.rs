@@ -1150,7 +1150,11 @@ mod tests {
                 .source
                 .contains("pub struct BoundedInlineVec<T, const N: usize>")
         );
-        assert!(emitted.source.contains("pub struct SmallBitSet64(pub u64);"));
+        assert!(
+            emitted
+                .source
+                .contains("pub struct SmallBitSet64(pub u64);")
+        );
         assert!(
             emitted
                 .source

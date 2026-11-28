@@ -784,9 +784,7 @@ pub fn unit_dim_for_suffix(unit: &str) -> UnitDim {
 /// `"2000bps"`, `"45Bps"`, `"500ms"`).
 pub fn parse_unit_literal(raw: &str) -> Result<ParsedUnitLiteral, String> {
     if raw.is_empty() {
-        return Err(format!(
-            "{ERR_LIT_DECIMAL_INVALID}: empty unit literal"
-        ));
+        return Err(format!("{ERR_LIT_DECIMAL_INVALID}: empty unit literal"));
     }
 
     let (is_neg, unsigned) = if let Some(rest) = raw.strip_prefix('-') {
@@ -799,9 +797,7 @@ pub fn parse_unit_literal(raw: &str) -> Result<ParsedUnitLiteral, String> {
 
     let split_idx = unsigned
         .find(|c: char| !c.is_ascii_digit() && c != '_' && c != '.')
-        .ok_or_else(|| {
-            format!("{ERR_LIT_DECIMAL_INVALID}: missing unit suffix in `{raw}`")
-        })?;
+        .ok_or_else(|| format!("{ERR_LIT_DECIMAL_INVALID}: missing unit suffix in `{raw}`"))?;
 
     let (num_part, unit_part) = unsigned.split_at(split_idx);
     if unit_part.is_empty()
@@ -893,18 +889,18 @@ pub fn align_scales_i128(
         let factor = checked_pow10_i128(diff).ok_or_else(|| {
             format!("E-VM-OVERFLOW: decimal scale alignment 10^{diff} overflows i128")
         })?;
-        let scaled_lhs = lhs_mantissa.checked_mul(factor).ok_or_else(|| {
-            format!("E-VM-OVERFLOW: decimal scale alignment overflows i128")
-        })?;
+        let scaled_lhs = lhs_mantissa
+            .checked_mul(factor)
+            .ok_or_else(|| "E-VM-OVERFLOW: decimal scale alignment overflows i128".to_string())?;
         Ok((scaled_lhs, rhs_mantissa, rhs_scale))
     } else {
         let diff = lhs_scale - rhs_scale;
         let factor = checked_pow10_i128(diff).ok_or_else(|| {
             format!("E-VM-OVERFLOW: decimal scale alignment 10^{diff} overflows i128")
         })?;
-        let scaled_rhs = rhs_mantissa.checked_mul(factor).ok_or_else(|| {
-            format!("E-VM-OVERFLOW: decimal scale alignment overflows i128")
-        })?;
+        let scaled_rhs = rhs_mantissa
+            .checked_mul(factor)
+            .ok_or_else(|| "E-VM-OVERFLOW: decimal scale alignment overflows i128".to_string())?;
         Ok((lhs_mantissa, scaled_rhs, lhs_scale))
     }
 }
@@ -1203,7 +1199,8 @@ mod tests {
         assert_eq!(sum, (11_050, 2, "USD".to_string()));
         assert_eq!(format_decimal_value(sum.0, sum.1, &sum.2), "110.50USD");
 
-        let diff = checked_unit_sub((11_050, 2, "USD"), (100, 0, "USD")).expect("scale-aligned sub");
+        let diff =
+            checked_unit_sub((11_050, 2, "USD"), (100, 0, "USD")).expect("scale-aligned sub");
         assert_eq!(diff, (1050, 2, "USD".to_string()));
 
         assert_eq!(

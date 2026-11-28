@@ -75,6 +75,20 @@
 - **SLSA L4 与 PQC 托管边界**：仓库代码层已交付域分离 SHA-256 Merkle、SLSA L4 / DSSE / CycloneDX 校验原语、PQC `AlgId` 敏捷信封格式及 [deny.toml](deny.toml) 静态门禁，但**不托管**外部硬件 HSM/KMS、在线 Sigstore/Cosign 签发服务或 Rekor 透明日志节点（详见 [TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) Step 4 与 [ROADMAP.md](ROADMAP.md)）。
 - **线协议版本稳定性**：`GFC1` / `GFI1` / `GFTSPAN2` / `GSP2` 在 `v1.0.0` 正式冻结前仍属实验态（详见 [STABILITY.md](STABILITY.md)）。
 
+### 3.5 可执行子集边界：集合字面量、下标与循环控制（未闭环，失败关闭）
+
+- **As-Is**：Stage-6 参考解释器（`gift-vm`）与 Rust-0 代码生成（`spine/passes/rust0_pass`）当前覆盖标量、记录、枚举、`match`、字面量区间 `for`、`check/when` 与 `Outcome` 管道；`examples/basics/01–08、10` 已同时通过 `giftc check`、`giftc run`、`giftc build`（Wall 2）与 `rustc -O -D warnings` 四道核验。
+- **Open Gap**：集合字面量（`__list`/`__map`/`__set`）、下标读写（`x[i]`）与循环控制（`break`/`continue`）尚未进入可执行子集：Wall 2 C-15 禁止非字面量循环界、C-17 禁止裸下标（仅放行未落地的 `core_m0::verified_index`），且生成 crate 无集合运行时。受影响正例：[examples/basics/09_bounded_dijkstra_zone_a.gift](examples/basics/09_bounded_dijkstra_zone_a.gift)（check 通过、run/build 失败关闭）、`examples/systems/*.gift` 与 [examples/blueprints/zone_b_union_find_and_saga.gift](examples/blueprints/zone_b_union_find_and_saga.gift)（仅 check 级）。
+- **失败关闭契约（已由测试钉住）**：解释器返回 `E-VM-UNSUPPORTED-COLLECTION` / `E-VM-UNSUPPORTED-LOOP-CONTROL`，Rust-0 返回 `E-CGN-P1-UNSUPPORTED-COLLECTION` / `E-CGN-P1-UNSUPPORTED-LOOP-BOUND` / `E-CGN-P1-UNSUPPORTED-LOOP-CONTROL`，**不得**再退化为 `E-VM-UNKNOWN-FN` 或把非法 Rust 交给 Wall 2。边界表见 [crates/gift-cli/tests/integration/differential_e2e.rs](crates/gift-cli/tests/integration/differential_e2e.rs) `NON_DUAL_BACKEND`，并由 `gate74_5_declared_exclusions_fail_closed` 强制。
+- **收敛条件**：实现集合运行时 + `core_m0::verified_index` 落地 + 循环控制降级后，须收缩 `NON_DUAL_BACKEND` 表并恢复 `gate74_3` 双后端对拍覆盖（该测试会在能力提升时失败，强制同步边界）。
+
+### 3.6 MVS-2A 语义范式检查器未接入 P-1 Stage 3（模型缺口，表面规则兜底）
+
+- **As-Is**：`analysis/dst/unified_paradigm_checker` 是 `docs/spec/ref/diagnostics.json` 中全部 `E-PAR-*` 码的声明实现者（`source` 字段）。它此前整体处于 `#[cfg(any(test, feature = "fuzz-harness"))]` 门禁之内，正式 `giftc` 构建既不编译也不执行，导致这些码在出货二进制中**零覆盖**。门禁已解除，测试与后续阶段可正常调用。
+- **Open Gap**：直接接入 `check_p1_program_to_thir` 会产生系统性误报——检查器目前缺少 P-1 IR 的若干归一化视图：`Ok(x)` 变体构造器未与 `Outcome<...>` 统一、名义单位（`unit USD`）未按 `i128` 擦除视图比较、泛型 `A`/`B` 无法统一、`bind` 在循环外声明/循环内累加的槽位被误判为不可变值。实测 25 个正例中 14 个会被误判（合计 37 条误报），因此尚未接入主链。
+- **当前兜底（精确规则，非启发式放宽）**：`spine/stages/spine_driver/surface_checks.rs` 覆盖两项最关键的 MVS-2A 约束：①只读入参禁止被 `<-`/`+=`/`-=` 修改；②`bind` 局部仅在**有界 `for` 体内**可用 `<-` 整体重绑定（`+=`/`-=` 属 M2:50 明确允许的累加槽位形式，不受此限）。正负两侧分别由 [examples/](examples/) 全量正例与 [tests/ui/fail/reject_immutable_rebind.gift](tests/ui/fail/reject_immutable_rebind.gift) 钉住（`gate74_2` / `conformance_e2e`）。
+- **收敛条件**：检查器补齐上述四项归一化后接入 Stage 3，并**删除** `surface_checks.rs` 中的同名兜底规则，避免同一约束存在两处真相。
+
 ## 4. 关联权威文档
 
 - [PROJECT_STATUS.md](PROJECT_STATUS.md) — As-Is 实时状态快照（当前已实现与已验证能力）。

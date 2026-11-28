@@ -769,13 +769,12 @@ fn encode_proof_dag_v2(steps: &[Gfc1ProofStep]) -> Result<Vec<u8>, CertError> {
                 max,
             }
         })?;
-        let payload_len = u16::try_from(step.payload.len()).map_err(|_| {
-            CertError::InvalidStepPayload {
+        let payload_len =
+            u16::try_from(step.payload.len()).map_err(|_| CertError::InvalidStepPayload {
                 step_id: step.step_id,
                 opcode: step.opcode.as_u8(),
                 len: step.payload.len(),
-            }
-        })?;
+            })?;
         out.extend_from_slice(&step.step_id.to_le_bytes());
         out.push(step.opcode.as_u8());
         out.extend_from_slice(&premise_count.to_le_bytes());
@@ -1376,9 +1375,18 @@ mod gfc1_cert_unit_tests {
         for op in Gfc1Opcode::ALL_22 {
             assert_eq!(Gfc1Opcode::from_u8(op.as_u8()), Ok(op));
         }
-        assert_eq!(Gfc1Opcode::from_u8(0x00), Err(CertError::InvalidOpcode(0x00)));
-        assert_eq!(Gfc1Opcode::from_u8(0x0C), Err(CertError::InvalidOpcode(0x0C)));
-        assert_eq!(Gfc1Opcode::from_u8(0x1A), Err(CertError::InvalidOpcode(0x1A)));
+        assert_eq!(
+            Gfc1Opcode::from_u8(0x00),
+            Err(CertError::InvalidOpcode(0x00))
+        );
+        assert_eq!(
+            Gfc1Opcode::from_u8(0x0C),
+            Err(CertError::InvalidOpcode(0x0C))
+        );
+        assert_eq!(
+            Gfc1Opcode::from_u8(0x1A),
+            Err(CertError::InvalidOpcode(0x1A))
+        );
 
         let steps = vec![
             Gfc1ProofStep {

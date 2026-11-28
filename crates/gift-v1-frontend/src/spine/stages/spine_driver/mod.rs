@@ -35,7 +35,9 @@ use crate::spine_stage3_thir::ThirProgram;
 use crate::spine_stage4_mir::MirProgram;
 use crate::spine_stage5_verify::{DesignProofErasureMetadata, VerifiedProgram};
 use crate::spine_stage6_rust0::SpineRustArtifact;
-use crate::stack_bound::{DEFAULT_EMBEDDED_THREAD_STACK_BYTES, MAX_COREM0_STACK_BYTES, StackBudget};
+use crate::stack_bound::{
+    DEFAULT_EMBEDDED_THREAD_STACK_BYTES, MAX_COREM0_STACK_BYTES, StackBudget,
+};
 use crate::workspace_manifest::{
     CompilerLimits, ERR_LIMIT_STACK_LAW, LimitsConfig, Rust0ArchitectureLimits,
     Rust0MechanizationLimits,
@@ -184,10 +186,7 @@ impl Default for SpinePipelineConfig {
 
 impl SpinePipelineConfig {
     /// Constructs a validated [`SpinePipelineConfig`] from `gift.toml [limits.*]` for `target_name`.
-    pub fn from_workspace_limits(
-        limits: &LimitsConfig,
-        target_name: &str,
-    ) -> Result<Self, String> {
+    pub fn from_workspace_limits(limits: &LimitsConfig, target_name: &str) -> Result<Self, String> {
         limits
             .validate_class1_laws()
             .map_err(|violations| violations.join("; "))?;

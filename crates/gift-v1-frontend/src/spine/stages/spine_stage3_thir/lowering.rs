@@ -116,8 +116,7 @@ impl<'a> FnLowerCtx<'a> {
     }
 
     pub(super) fn check_block(&mut self, parent_env: &TypeEnv, block: &Block) -> Option<Ty> {
-        let active_expected_ret =
-            freshen_inferred_ty(self.engine, self.unifier, self.unifier, self.expected_ret);
+        let active_expected_ret = freshen_inferred_ty(self.engine, self.unifier, self.expected_ret);
         let has_implicit_outcome = block_has_implicit_outcome_check(block);
 
         let mut scope = InferenceScope {
@@ -141,7 +140,7 @@ impl<'a> FnLowerCtx<'a> {
         for param in &self.current_fn.params {
             let raw_ty = lower_ast_type(&param.ty, &empty_tps);
             if ty_contains_inferred(&raw_ty) {
-                let fresh_ty = freshen_inferred_ty(self.engine, self.unifier, self.unifier, &raw_ty);
+                let fresh_ty = freshen_inferred_ty(self.engine, self.unifier, &raw_ty);
                 fn_env.insert_mono(param.name.clone(), fresh_ty);
             }
         }
@@ -176,12 +175,8 @@ impl<'a> FnLowerCtx<'a> {
                 }
                 None => {
                     if !ends_with_return && is_outcome_ty(self.expected_ret) {
-                        let lifted = self.unify_with_expected_return(
-                            &scope,
-                            &Ty::Unit,
-                            block.span,
-                            true,
-                        );
+                        let lifted =
+                            self.unify_with_expected_return(&scope, &Ty::Unit, block.span, true);
                         Some(lifted)
                     } else {
                         None
@@ -225,7 +220,11 @@ impl<'a> FnLowerCtx<'a> {
                 let ty = freshen_inferred_ty(self.engine, self.unifier, &raw);
                 local_env.insert(param.name.clone(), ty);
             }
-            let fn_ret = freshen_inferred_ty(self.engine, self.unifier, &lower_ast_type(&func.ret_ty, &empty_tps));
+            let fn_ret = freshen_inferred_ty(
+                self.engine,
+                self.unifier,
+                &lower_ast_type(&func.ret_ty, &empty_tps),
+            );
             let fn_has_outcome = block_has_implicit_outcome_check(&func.body);
             let _ = self.harvest_block_constraints(
                 &func.body,
@@ -267,6 +266,7 @@ impl<'a> FnLowerCtx<'a> {
 
         let ret_ty = freshen_inferred_ty(
             self.engine,
+            self.unifier,
             &lower_ast_type(&callee_decl.ret_ty, &empty_tps),
         );
         let has_outcome = block_has_implicit_outcome_check(&callee_decl.body);
@@ -280,10 +280,7 @@ impl<'a> FnLowerCtx<'a> {
             self.harvest_unify_return(&ret_ty, &tail_ty, has_outcome);
         }
 
-        let resolved_params: Vec<Ty> = param_tys
-            .iter()
-            .map(|t| self.resolve_with_uf(t))
-            .collect();
+        let resolved_params: Vec<Ty> = param_tys.iter().map(|t| self.resolve_with_uf(t)).collect();
         let resolved_ret = self.resolve_with_uf(&ret_ty);
         let fn_ty = Ty::Fn {
             params: resolved_params,
@@ -308,9 +305,7 @@ impl<'a> FnLowerCtx<'a> {
         let exp = self.resolve_with_uf(expected_ret);
         let act = self.resolve_with_uf(actual_ty);
         match (&exp, &act) {
-            (Ty::Named(en, eargs), Ty::Named(an, aargs))
-                if en == "Outcome" && an == "Outcome" =>
-            {
+            (Ty::Named(en, eargs), Ty::Named(an, aargs)) if en == "Outcome" && an == "Outcome" => {
                 if eargs.len() == aargs.len() {
                     let _ = self.unify_with_uf(&exp, &act);
                 } else if let (Some(e_ok), Some(a_ok)) = (eargs.first(), aargs.first()) {
@@ -359,8 +354,11 @@ impl<'a> FnLowerCtx<'a> {
                     );
                     let bound = match ty {
                         Some(ann) => {
-                            let expected =
-                                freshen_inferred_ty(self.engine, self.unifier, &lower_ast_type(ann, &empty_tps));
+                            let expected = freshen_inferred_ty(
+                                self.engine,
+                                self.unifier,
+                                &lower_ast_type(ann, &empty_tps),
+                            );
                             let _ = self.engine.unify(&expected, &val_ty);
                             self.engine.apply(&expected)
                         }
@@ -479,20 +477,10 @@ impl<'a> FnLowerCtx<'a> {
                 Ty::Bool
             }
             Expr::BinOp { op, lhs, rhs } => {
-                let lt = self.harvest_expr_constraints(
-                    lhs,
-                    local_env,
-                    expected_ret,
-                    has_outcome,
-                    scope,
-                );
-                let rt = self.harvest_expr_constraints(
-                    rhs,
-                    local_env,
-                    expected_ret,
-                    has_outcome,
-                    scope,
-                );
+                let lt =
+                    self.harvest_expr_constraints(lhs, local_env, expected_ret, has_outcome, scope);
+                let rt =
+                    self.harvest_expr_constraints(rhs, local_env, expected_ret, has_outcome, scope);
                 match op {
                     BinOp::Add
                     | BinOp::Sub
@@ -556,7 +544,13 @@ impl<'a> FnLowerCtx<'a> {
                 let arg_tys: Vec<Ty> = args
                     .iter()
                     .map(|a| {
-                        self.harvest_expr_constraints(a, local_env, expected_ret, has_outcome, scope)
+                        self.harvest_expr_constraints(
+                            a,
+                            local_env,
+                            expected_ret,
+                            has_outcome,
+                            scope,
+                        )
                     })
                     .collect();
                 if is_outcome_ctor_name(name) {
@@ -592,19 +586,29 @@ impl<'a> FnLowerCtx<'a> {
                 let arg_tys: Vec<Ty> = args
                     .iter()
                     .map(|a| {
-                        self.harvest_expr_constraints(a, local_env, expected_ret, has_outcome, scope)
+                        self.harvest_expr_constraints(
+                            a,
+                            local_env,
+                            expected_ret,
+                            has_outcome,
+                            scope,
+                        )
                     })
                     .collect();
                 if let Some(&eff) = self.effect_table.get(effect_name)
                     && let Some(op_decl) = eff.ops.iter().find(|o| o.name == *op)
                 {
                     for (param, arg_ty) in op_decl.params.iter().zip(arg_tys.iter()) {
-                        let p_ty =
-                            freshen_inferred_ty(self.engine, self.unifier, &lower_ast_type(&param.ty, &empty_tps));
+                        let p_ty = freshen_inferred_ty(
+                            self.engine,
+                            self.unifier,
+                            &lower_ast_type(&param.ty, &empty_tps),
+                        );
                         let _ = self.engine.unify(&p_ty, arg_ty);
                     }
                     return freshen_inferred_ty(
                         self.engine,
+                        self.unifier,
                         &lower_ast_type(&op_decl.ret_ty, &empty_tps),
                     );
                 }
@@ -668,10 +672,9 @@ impl<'a> FnLowerCtx<'a> {
                             .filter(|rec| rec.fields.iter().any(|f| f.name == *field))
                             .collect();
                         if let [rec_decl] = matching.as_slice() {
-                            let _ = self.engine.unify(
-                                &resolved,
-                                &Ty::Named(rec_decl.name.clone(), Vec::new()),
-                            );
+                            let _ = self
+                                .engine
+                                .unify(&resolved, &Ty::Named(rec_decl.name.clone(), Vec::new()));
                             if let Some(decl_field) =
                                 rec_decl.fields.iter().find(|f| f.name == *field)
                             {
@@ -848,9 +851,7 @@ impl<'a> FnLowerCtx<'a> {
         let actual = self.resolve_with_uf(actual_ty);
 
         match (&expected, &actual) {
-            (Ty::Named(en, eargs), Ty::Named(an, aargs))
-                if en == "Outcome" && an == "Outcome" =>
-            {
+            (Ty::Named(en, eargs), Ty::Named(an, aargs)) if en == "Outcome" && an == "Outcome" => {
                 let unify_res = if eargs.len() == aargs.len() {
                     self.unify_with_uf(&expected, &actual)
                 } else if let (Some(e_ok), Some(a_ok)) = (eargs.first(), aargs.first()) {
@@ -864,9 +865,7 @@ impl<'a> FnLowerCtx<'a> {
                     self.diags.push(type_error_to_diag(
                         &err,
                         span,
-                        format!(
-                            "return expression has type `{actual}`, expected `{expected}`"
-                        ),
+                        format!("return expression has type `{actual}`, expected `{expected}`"),
                         vec![
                             format!("in function `{}`", self.current_fn.name),
                             format!("declared return type: {expected}"),
@@ -922,15 +921,11 @@ impl<'a> FnLowerCtx<'a> {
                 self.engine.apply(&expected)
             }
             _ => {
-                if emit_mismatch_diag
-                    && let Err(err) = self.engine.unify(&expected, &actual)
-                {
+                if emit_mismatch_diag && let Err(err) = self.engine.unify(&expected, &actual) {
                     self.diags.push(type_error_to_diag(
                         &err,
                         span,
-                        format!(
-                            "return expression has type `{actual}`, expected `{expected}`"
-                        ),
+                        format!("return expression has type `{actual}`, expected `{expected}`"),
                         vec![
                             format!("in function `{}`", self.current_fn.name),
                             format!("declared return type: {expected}"),
@@ -978,6 +973,7 @@ impl<'a> FnLowerCtx<'a> {
                             );
                             let expected = freshen_inferred_ty(
                                 self.engine,
+                                self.unifier,
                                 &lower_ast_type(ann, &rigid_tps),
                             );
                             if let Err(err) = self.engine.unify(&expected, &val_ty) {
@@ -1021,6 +1017,7 @@ impl<'a> FnLowerCtx<'a> {
                             );
                             let expected = freshen_inferred_ty(
                                 self.engine,
+                                self.unifier,
                                 &lower_ast_type(ann, &rigid_tps),
                             );
                             if let Err(err) = self.engine.unify(&expected, &val_ty) {
@@ -1696,11 +1693,16 @@ impl<'a> FnLowerCtx<'a> {
                             .params
                             .iter()
                             .map(|p| {
-                                freshen_inferred_ty(self.engine, self.unifier, &lower_ast_type(&p.ty, &fresh_map))
+                                freshen_inferred_ty(
+                                    self.engine,
+                                    self.unifier,
+                                    &lower_ast_type(&p.ty, &fresh_map),
+                                )
                             })
                             .collect();
                         let ret_ty = freshen_inferred_ty(
                             self.engine,
+                            self.unifier,
                             &lower_ast_type(&callee_decl.ret_ty, &fresh_map),
                         );
                         Ty::Fn {
@@ -1893,6 +1895,7 @@ impl<'a> FnLowerCtx<'a> {
                         for (param, actual_arg) in op_decl.params.iter().zip(arg_tys.iter()) {
                             let expected_ty = freshen_inferred_ty(
                                 self.engine,
+                                self.unifier,
                                 &lower_ast_type(&param.ty, &rigid_tps),
                             );
                             if let Err(err) = self.engine.unify(&expected_ty, actual_arg) {
@@ -1913,6 +1916,7 @@ impl<'a> FnLowerCtx<'a> {
                         }
                         return freshen_inferred_ty(
                             self.engine,
+                            self.unifier,
                             &lower_ast_type(&op_decl.ret_ty, &rigid_tps),
                         );
                     } else if self.strict_protocol_coherence {
@@ -2001,7 +2005,8 @@ impl<'a> FnLowerCtx<'a> {
                                 if let Some(shared_ty) = scope.inferred_field_tys.get(&key) {
                                     self.engine.apply(shared_ty)
                                 } else {
-                                    let fresh = freshen_inferred_ty(self.engine, self.unifier, expected_ty);
+                                    let fresh =
+                                        freshen_inferred_ty(self.engine, self.unifier, expected_ty);
                                     scope.inferred_field_tys.insert(key, fresh.clone());
                                     fresh
                                 }

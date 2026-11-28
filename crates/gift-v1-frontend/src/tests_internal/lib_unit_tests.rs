@@ -71,7 +71,7 @@ fn vm_lowering_executes_checked_arith_if_and_helper_call() {
     let summary = check_program(&prog).unwrap();
     assert!(summary.checked_ok);
     let instrs = lower_main_to_vm(&prog).unwrap();
-    assert_eq!(instrs.last(), Some(&Instr::Ret { reg: 0 }));
+    assert_eq!(instrs.last(), Some(&gift_vm::Instr::Ret { reg: 0 }));
     let (outcome, _steps) = vm_run(&instrs, 1000);
     assert_eq!(outcome, VmOutcome::Halted(40));
 }

@@ -704,4 +704,3 @@ fn derive_module_name(path: &str) -> String {
         stem.to_string()
     }
 }
-

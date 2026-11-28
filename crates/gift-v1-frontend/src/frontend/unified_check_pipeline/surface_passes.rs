@@ -34,7 +34,11 @@ pub(super) fn scan_zero_at_attributes(masked: &str, collector: &mut FindingColle
 // Pass 2 Supplement: Forbidden Floating-Point Types
 // ============================================================================
 
-pub(super) fn scan_forbidden_float_types(src: &str, masked: &str, collector: &mut FindingCollector) {
+pub(super) fn scan_forbidden_float_types(
+    src: &str,
+    masked: &str,
+    collector: &mut FindingCollector,
+) {
     let zone = infer_execution_zone(src);
     for float_ty in ["f32", "f64"] {
         for (line, col) in find_ident_occurrences(masked, float_ty) {
@@ -200,8 +204,7 @@ pub(super) fn scan_boundary_signature_required(masked: &str, collector: &mut Fin
                     continue;
                 }
 
-                let Some(SurfaceTokKind::Ident(decl_name)) =
-                    toks.get(idx + 1).map(|t| &t.kind)
+                let Some(SurfaceTokKind::Ident(decl_name)) = toks.get(idx + 1).map(|t| &t.kind)
                 else {
                     continue;
                 };
@@ -474,38 +477,104 @@ fn check_expr_external_param_mutation(
             );
         }
         Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
-            check_expr_external_param_mutation(inner, fn_name, param_names, shadowed_locals, collector);
+            check_expr_external_param_mutation(
+                inner,
+                fn_name,
+                param_names,
+                shadowed_locals,
+                collector,
+            );
         }
         Expr::BinOp { lhs, rhs, .. } => {
-            check_expr_external_param_mutation(lhs, fn_name, param_names, shadowed_locals, collector);
-            check_expr_external_param_mutation(rhs, fn_name, param_names, shadowed_locals, collector);
+            check_expr_external_param_mutation(
+                lhs,
+                fn_name,
+                param_names,
+                shadowed_locals,
+                collector,
+            );
+            check_expr_external_param_mutation(
+                rhs,
+                fn_name,
+                param_names,
+                shadowed_locals,
+                collector,
+            );
         }
         Expr::If {
             cond,
             then_expr,
             else_expr,
         } => {
-            check_expr_external_param_mutation(cond, fn_name, param_names, shadowed_locals, collector);
-            check_expr_external_param_mutation(then_expr, fn_name, param_names, shadowed_locals, collector);
-            check_expr_external_param_mutation(else_expr, fn_name, param_names, shadowed_locals, collector);
+            check_expr_external_param_mutation(
+                cond,
+                fn_name,
+                param_names,
+                shadowed_locals,
+                collector,
+            );
+            check_expr_external_param_mutation(
+                then_expr,
+                fn_name,
+                param_names,
+                shadowed_locals,
+                collector,
+            );
+            check_expr_external_param_mutation(
+                else_expr,
+                fn_name,
+                param_names,
+                shadowed_locals,
+                collector,
+            );
         }
         Expr::Call { args, .. } | Expr::Perform { args, .. } => {
             for arg in args {
-                check_expr_external_param_mutation(arg, fn_name, param_names, shadowed_locals, collector);
+                check_expr_external_param_mutation(
+                    arg,
+                    fn_name,
+                    param_names,
+                    shadowed_locals,
+                    collector,
+                );
             }
         }
         Expr::RecordLit { fields, .. } => {
             for (_, val) in fields {
-                check_expr_external_param_mutation(val, fn_name, param_names, shadowed_locals, collector);
+                check_expr_external_param_mutation(
+                    val,
+                    fn_name,
+                    param_names,
+                    shadowed_locals,
+                    collector,
+                );
             }
         }
         Expr::FieldAccess { target, .. } => {
-            check_expr_external_param_mutation(target, fn_name, param_names, shadowed_locals, collector);
+            check_expr_external_param_mutation(
+                target,
+                fn_name,
+                param_names,
+                shadowed_locals,
+                collector,
+            );
         }
         Expr::Match { scrutinee, arms } => {
-            check_expr_external_param_mutation(scrutinee, fn_name, param_names, shadowed_locals, collector);
+            check_expr_external_param_mutation(
+                scrutinee,
+                fn_name,
+                param_names,
+                shadowed_locals,
+                collector,
+            );
             for arm in arms {
-                check_expr_external_param_mutation(&arm.body, fn_name, param_names, shadowed_locals, collector);
+                check_expr_external_param_mutation(
+                    &arm.body,
+                    fn_name,
+                    param_names,
+                    shadowed_locals,
+                    collector,
+                );
             }
         }
         Expr::IntLit(_)
@@ -674,7 +743,11 @@ pub(super) fn scan_runtime_type_inspect(masked: &str, collector: &mut FindingCol
     }
 }
 
-pub(super) fn scan_ambiguous_dot_variants(masked: &str, prog: &Program, collector: &mut FindingCollector) {
+pub(super) fn scan_ambiguous_dot_variants(
+    masked: &str,
+    prog: &Program,
+    collector: &mut FindingCollector,
+) {
     let mut variant_owners: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for en in &prog.enums {
         for v in &en.variants {
@@ -733,8 +806,11 @@ pub(super) fn scan_ambiguous_dot_variants(masked: &str, prog: &Program, collecto
     }
 }
 
-#[cfg(any(test, feature = "fuzz-harness"))]
-pub(super) fn run_final_paradigm_bridge(file: &str, prog: &Program, collector: &mut FindingCollector) {
+pub(super) fn run_final_paradigm_bridge(
+    file: &str,
+    prog: &Program,
+    collector: &mut FindingCollector,
+) {
     for diag in crate::unified_paradigm_checker::check_hir_with_final_paradigm(file, prog) {
         let code = diag.code.full_code();
         collector.push(

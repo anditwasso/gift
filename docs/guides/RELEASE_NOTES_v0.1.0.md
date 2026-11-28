@@ -3,7 +3,7 @@
 - **版本 / Version**：`v0.1.0`（2026-11-27）
 - **许可证 / License**：[`MPL-2.0`](../../LICENSE)
 - **代码仓库 / Repository**：[`https://github.com/gift-lang/gift`](https://github.com/gift-lang/gift)
-- **工具链基线 / Toolchain Baseline**：Rust 2024 Edition（`rust-version = "1.85"`，[`rust-toolchain.toml`](../../rust-toolchain.toml)） · Lean `4.36.0`（[`proofs/lean4/lean-toolchain`](../../proofs/lean4/lean-toolchain)）
+- **工具链基线 / Toolchain Baseline**：Rust 2024 Edition（`rust-version = "1.100"`，[`rust-toolchain.toml`](../../rust-toolchain.toml)） · Lean `4.36.0`（[`proofs/lean4/lean-toolchain`](../../proofs/lean4/lean-toolchain)）
 - **权威度量快照 / Live SSOT Metrics**：[`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) · [`CHANGELOG.md`](../../CHANGELOG.md) · [`STABILITY.md`](../../STABILITY.md)
 
 ---
@@ -20,8 +20,8 @@
 - **编译器与独立验证内核**：全量启用 `#![forbid(unsafe_code)]` 的 11-crate Rust 2024 工作区，包含独立极小依赖 Wall 2 验证器（`gift-verifier`）、`< 16 KiB` `#![no_std]` Wasm 客户端（`gift-client-wasm`）与 `53` 条 `giftc` 闭环 CLI 命令（含 `workspace` 双模式共 `54` 项）。
 - **四阶段闭环软件工程工作流**：通过 `giftc spec-trace`、`giftc evidence-gate`、`giftc feedback-ingest` 与四级证据格（`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`），将需求约束、确定性门禁、三区隔离实现与运行态故障回放连接为闭环。
 - **二进制线协议与密码学域分离**：`docs/spec/ref/wire_formats.schema.json` 固化 `9` 种核心二进制 Wire Format（连同 `GSP2` 与 `GFENV1` 共 `11` 项注册格式）及 `22` 项域分离标签（`11` 项 TCB SHA-256 + `11` 项非 TCB BLAKE3）。
-- **形式化证明与跨语言一致性**：`68` 个 Lean `4.36.0` 叶子模块、`1,824` 条机械化定理（`0 sorry` / `0 admit` / `0 custom axiom`）及 `30` 组 Lean–Rust 黄金测试向量。
-- **开发者与代理工具链**：`6` 个可执行正交仓内 Agent Skill、零 npm 依赖的 VS Code stdio LSP 客户端、零 CDN 离线浏览器 Playground，以及全量 `26/26` Commit SHA 固定的 GitHub Actions CI、CycloneDX SBOM、Cosign 无密钥签名与 SLSA 构建溯源证明。
+- **形式化证明与跨语言一致性**：`69` 个 Lean `4.36.0` 叶子模块、`1,503` 条机械化定理（`0 sorry` / `0 admit` / `0 custom axiom`）及 `36` 组 Lean–Rust 黄金测试向量。
+- **开发者与代理工具链**：`6` 个可执行正交仓内 Agent Skill、零 npm 依赖的 VS Code stdio LSP 客户端、零 CDN 离线浏览器 Playground，以及全量 `29/29` Commit SHA 固定的 GitHub Actions CI、CycloneDX SBOM、Cosign 无密钥签名与 SLSA 构建溯源证明。
 
 本版本为 `1.0.0` 前公开基线：P-1 语法与 Wall 2/TCB 不变量已冻结，CLI、LSP、Lifter、线协议编码与内部 crate API 处于实验态；完整的理论边界与已知开放缺口（`GAP-01..03`）见本文第 4 节。
 
@@ -35,8 +35,8 @@ This release delivers:
 - **Compiler Workspace & Independent Verifier**: An 11-crate Rust 2024 workspace with `#![forbid(unsafe_code)]` across all crates, including the minimal-dependency Wall 2 verifier (`gift-verifier`), the `< 16 KiB` `#![no_std]` WebAssembly client (`gift-client-wasm`), and `53` `giftc` CLI subcommands (`54` command entries including dual-mode `workspace`).
 - **Four-Stage Closed-Loop Engineering Workflow**: End-to-end traceability and gating via `giftc spec-trace`, `giftc evidence-gate`, `giftc feedback-ingest`, and the four-tier evidence lattice (`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`).
 - **Wire Formats & Cryptographic Domain Separation**: `9` core binary wire formats (`11` total registered formats in `docs/spec/ref/wire_formats.schema.json` including `GSP2` and `GFENV1`) backed by `22` domain separation tags (`11` TCB SHA-256 + `11` non-TCB BLAKE3).
-- **Formal Proofs & Conformance Vectors**: `68` Lean `4.36.0` leaf modules containing `1,824` mechanized theorems (`0 sorry`, `0 admit`, `0 custom axiom`) paired with `30` Lean–Rust golden test vectors.
-- **Editor, Browser, Agent & Supply-Chain Tooling**: `6` orthogonal executable in-repo Agent Skills, a zero-npm-dependency VS Code stdio LSP client, a zero-CDN offline browser Playground, and `26/26` commit-SHA-pinned CI workflows with CycloneDX SBOM, keyless Cosign signatures, and SLSA build provenance attestations.
+- **Formal Proofs & Conformance Vectors**: `69` Lean `4.36.0` leaf modules containing `1,503` mechanized theorems (`0 sorry`, `0 admit`, `0 custom axiom`) paired with `36` Lean–Rust golden test vectors.
+- **Editor, Browser, Agent & Supply-Chain Tooling**: `6` orthogonal executable in-repo Agent Skills, a zero-npm-dependency VS Code stdio LSP client, a zero-CDN offline browser Playground, and `29/29` commit-SHA-pinned CI workflows with CycloneDX SBOM, keyless Cosign signatures, and SLSA build provenance attestations.
 
 As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are frozen while CLI flags, LSP endpoints, lifters, wire encodings, and internal crate APIs remain experimental. Honest theoretical boundaries and open gaps (`GAP-01..03`) are disclosed explicitly in Section 4.
 
@@ -54,11 +54,11 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
   - `2` 个循环域控制词：`break`、`continue`（类型为 `Never`，仅限有界 `for` 循环体内）。
 - **无冲突 LL(1) 文法**：`80` 项词元定义、`150` 条 0 冲突 LL(1) 产生式、`73` 个唯一终结符、3 种词法模式（`Normal`、`Str`、`Interp`）；硬禁 `;`、`?.`、`@`、`/*`，采用单 `{ ... }` 块定界与状态跃迁算子（`<-`、`+=`、`-=`）。
 - **扩展字面量与输入安全**：覆盖 `0x`/`0b`/`0o` 进制整数、精确十进制 `DecLit`、科学计数 `SciLit`、时长字面量（`ns|us|ms|s|min|h`）、量纲后缀字面量以及原始/字节/三引号/插值字符串；词法预检内置 Unicode 16 NFC 规范化与 Bidi 控制字符拦截。
-- **标准库与正向示例**：包含 `34` 个分层 `std.*` 模块（[`std/README.md`](../../std/README.md)）与 `24` 个独立可运行正向示例（[`examples/README.md`](../../examples/README.md)），覆盖 Raft 共识、HTTP/1.1 帧解析、无人机 PID 飞控与 LSM 页分配器等非金融系统核心。
+- **标准库与正向示例**：包含 `34` 个分层 `std.*` 模块（[`std/README.md`](../../std/README.md)）与 `25` 个 `.gift` 示例源文件（[`examples/README.md`](../../examples/README.md)），覆盖 Raft 共识、HTTP/1.1 帧解析、无人机 PID 飞控与 LSM 页分配器等非金融系统核心。
 
 ### 2.2 11-Crate Rust 2024 工作区
 
-工作区清单以根目录 [`Cargo.toml`](../../Cargo.toml) 与 [`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json) 为真源，全部 `11` 个成员 crate 均启用 `edition = "2024"`、`rust-version = "1.85"` 与 `#![forbid(unsafe_code)]`：
+工作区清单以根目录 [`Cargo.toml`](../../Cargo.toml) 与 [`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json) 为真源，全部 `11` 个成员 crate 均启用 `edition = "2024"`、`rust-version = "1.100"` 与 `#![forbid(unsafe_code)]`：
 
 | # | Crate | 路径 | 核心职责与边界 |
 | :-: | :--- | :--- | :--- |
@@ -111,13 +111,13 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
 - **2 种扩展持久化与隐私封装**（同注册于 `wire_formats.schema.json`，合计 `11` 项）：`GSP2`（`PersistedCps<S>` 持久状态机快照）与 `GFENV1`（GDPR 加密销毁封装与 CDC 墓碑帧）。
 - **22 项全局密码学域分离注册表**：严格划分为 **`11` 项 TCB 内 SHA-256 域标签**与 **`11` 项非 TCB BLAKE3 域标签**，防止跨协议哈希碰撞与证书重放。
 
-### 2.6 68 个 Lean 4 模块 / 1,824 定理与 30 组黄金测试向量
+### 2.6 69 个 Lean 4 模块 / 1,503 定理与 36 组黄金测试向量
 
 - **Lean `4.36.0` 形式化证明库**（[`proofs/README.md`](../../proofs/README.md) · [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）：
-  - 按 7 个无环领域组织，共 **`68` 个叶子模块、`1,824` 条机械化定理、`40,055` 行 Lean 代码**（Core `14/386`、Frontend `9/234`、Semantics `13/344`、Distributed `9/293`、Security `7/149`、Wall2 `8/229`、Integration `8/189`）；
+  - 按 7 个无环领域组织，共 **`69` 个叶子模块、`1,503` 条机械化定理、`28,209` 行 Lean 代码**（Core `14/327`、Frontend `10/273`、Semantics `13/259`、Distributed `9/224`、Security `7/112`、Wall2 `8/176`、Integration `8/132`）；
   - 启用 `autoImplicit = false` 与 `warningAsError = true`，配置公理白名单审计入口（[`proofs/lean4/Audit/AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean)），全库保持 **`0 sorry`、`0 admit`、`0 custom axiom`**。
-- **30 组 Lean–Rust 黄金测试向量**：
-  - 固化于 [`tests/conformance/lean_rust_golden_vectors.json`](../../tests/conformance/lean_rust_golden_vectors.json)（`schema_version: "gift-lean-rust-golden-v1"`，共 `30` 组向量），与 `proofs/lean4/Audit/GoldenVectors.lean` 逐项对齐，用于交叉核验 VM 燃料执行、Wall 2 证明步骤、证据格单调性与 `Outcome` 语义等价性。
+- **36 组 Lean–Rust 黄金测试向量**：
+  - 固化于 [`tests/conformance/lean_rust_golden_vectors.json`](../../tests/conformance/lean_rust_golden_vectors.json)（`schema_version: "gift-lean-rust-golden-v1"`，共 `36` 组向量），与 `proofs/lean4/Audit/GoldenVectors.lean` 逐项对齐，用于交叉核验 VM 燃料执行、Wall 2 证明步骤、证据格单调性与 `Outcome` 语义等价性。
 
 ### 2.7 6 个可执行正交 Agent Skill
 
@@ -142,19 +142,19 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
   - 单文件零 CDN HTML+CSS+JS（`playground/index.html`），可直接通过 `file://` 离线运行或部署至静态托管；
   - 提供 P-1 22 词实时高亮、4 个跨领域系统预设（Raft 共识、无人机 PID 飞控、HTTP/1.1 帧解析、LSM 页分配器）、URL Hash 分享链接、Zone A/B/C 结构大纲与结构化 Rust-0 预览；支持与 `< 16 KiB` `gift-client-wasm` 搭配执行浏览器端确定性校验。
 
-### 2.9 26/26 SHA 固定 CI 与 SLSA Provenance 供应链安全
+### 2.9 29/29 SHA 固定 CI 与 SLSA Provenance 供应链安全
 
 全部 GitHub Actions 工作流（[`.github/workflows/rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml)、[`.github/workflows/release.yml`](../../.github/workflows/release.yml)、[`.github/workflows/codeql-analysis.yml`](../../.github/workflows/codeql-analysis.yml)）严格落实供应链加固：
 
-- **26/26 Commit SHA 固定**：全部 `26` 处第三方 Action `uses:` 引用均固定至完整 40 位 Git Commit SHA，无浮动标签引用。
-- **静态门禁与依赖/许可证审计**：CI 运行 `8` 项零外部依赖 Python 静态门禁（`scripts/preflight.py --all`）、`EmbarkStudios/cargo-deny-action`、`rustsec/audit-check`、`fsfe/reuse-action`（SPDX/REUSE 合规）与 GitHub CodeQL 扫描。
+- **29/29 Commit SHA 固定**：全部 `29` 处第三方 Action `uses:` 引用均固定至完整 40 位 Git Commit SHA，无浮动标签引用。
+- **静态门禁与依赖/许可证审计**：CI 运行 `5` 项零外部依赖核心 Python 静态门禁（`scripts/preflight.py`）、`EmbarkStudios/cargo-deny-action`、`rustsec/audit-check`、`fsfe/reuse-action`（SPDX/REUSE 合规）与 GitHub CodeQL 扫描。
 - **跨平台发布与签名溯源**：`release.yml` 面向 `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`aarch64-apple-darwin` 与 `x86_64-pc-windows-msvc` 四个目标构建 `giftc` 与 `gift-verifier`；前置执行 `elan v4.2.4` SHA-256 校验与 Lean `4.36.0` `0 sorry` 门禁，并为全部发布压缩包生成 CycloneDX SBOM（`anchore/sbom-action`）、`SHA256SUMS`、Cosign 无密钥 OIDC 签名包（`sigstore/cosign-installer`）以及 SLSA 构建溯源证明（`actions/attest-build-provenance`）。
 
 ---
 
 ## 3. 安装与本地验证 / Installation & Local Verification
 
-在已安装 Rust 2024 工具链（`rust-version = "1.85"`）的主机上安装 `giftc`：
+在已安装 Rust 2024 工具链（`rust-version = "1.100"`）的主机上安装 `giftc`：
 
 ```bash
 # 方式一：使用仓库安装脚本
@@ -167,8 +167,8 @@ cargo install --path crates/gift-cli
 在无 Rust/Lean 工具链的环境中，可先运行零外部依赖静态预检；在完整开发主机上执行全量测试与形式化证明校验（详细步骤与受限容器串行命令见 [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](../governance/LOCAL_VERIFICATION_CHECKLIST.md)）：
 
 ```bash
-# 1. 零外部依赖静态门禁（8 项，仅需 Python 3.11+）
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py --all
+# 1. 零外部依赖核心静态门禁（5 项，仅需 Python 3.11+）
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py
 
 # 2. 完整本地验证（静态门禁 + 11-crate Rust 测试/Clippy + Wasm < 16 KiB 体积门禁 + Lean 4 公理审计）
 just verify
@@ -190,7 +190,7 @@ just verify
 4. **已知开放缺口（`GAP-01..03`）**：
    - [`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json) 与 [`docs/MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md) 显式登记三项开放缺口：`GAP-01`（表层量纲字面量完整收口）、`GAP-02`（HIR 范式类型检查器完整接线）与 `GAP-03`（多文件模块装配完备化）。规范文本的存在不代表对应缺口已完全闭合。
 5. **实机验证与稳定性声明**：
-   - 本次发布包含完整的静态门禁、Rust 源码、Lean 4.36.0 证明工程与发布工作流配置；目标发布主机或 GitHub Actions 发布流水线须在具备 Rust `1.85+` 与 Lean `4.36.0` 的环境中执行 `just verify` 完成实机编译测试、Wasm `< 16 KiB` 产物字节数门禁与 Lean 内核公理审计复核。
+   - 本版本已完成 Rust `1.100.0` 全工作区测试与 `-D warnings` Clippy 校验、旗舰示例 Live E2E（`gift-vm` 与 `rustc --edition 2024 -O -D warnings` 及 Wall 2 对拍）以及 Lean `4.36.0` 全量构建与 `lake exe axiom-check` 实机复核；多平台二进制产物打包、`cargo deny check`、CycloneDX SBOM、Cosign 与 SLSA 证明由 GitHub Actions `release.yml` 流水线执行。
    - 依据 [`STABILITY.md`](../../STABILITY.md)，`v0.1.0` 为 `1.0.0` 前基线：仅 P-1 22 词语法表层与 Wall 2/TCB 不变量处于冻结态，CLI 标志与输出格式、LSP 能力、Lifter、线协议二进制编码与内部 Rust crate API 在 `0.y.0` 次版本演进中可能调整。
 
 ---

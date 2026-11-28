@@ -1,6 +1,14 @@
 # Gift 示例目录（`examples/`）
 
-本目录仅收录面向用户与开发者的 **100% 可编译、可运行正向示例程序**。所有预期触发编译错误、诊断回归或压力测试的负向用例与编译器一致性夹具均隔离存放于 [`tests/`](../tests/README.md)，本目录**严禁**混入任何故意失败的源码文件。
+本目录仅收录**正向示例程序**：所有预期触发编译错误、诊断回归或压力测试的负向用例与编译器一致性夹具均隔离存放于 [`tests/`](../tests/README.md)，本目录**严禁**混入任何故意失败的源码文件。
+
+核验口径分四级，逐级更强：`check`（类型/范式诊断零错误）→ `run`（参考解释器执行）→ `build`（Rust-0 发射 + Wall 2 静态核验）→ `rustc -O -D warnings`（产物零警告编译）。当前实测：
+
+- **四级全绿**：`basics/01`–`08`、`10` 与 `blueprints/audited_ai_proposal_escrow`、`verified_escrow_design`。
+- **`check` + `run`**（Rust-0 不可表示）：`03`（Zone C 端口无宿主，仅解释器拒绝）、`blueprints/settlement_engine`、`rate_limited_api_gateway`、`effectful_audit_pipeline`。
+- **仅 `check`**（集合/下标/循环控制尚未进入可执行子集）：`09`、`systems/*.gift`、`blueprints/zone_b_union_find_and_saga`。
+
+上述边界不是静默豁免：不可执行项必须以 `E-VM-UNSUPPORTED-*` / `E-CGN-P1-UNSUPPORTED-*` 失败关闭，并由 `differential_e2e::gate74_5_declared_exclusions_fail_closed` 钉住；完整披露见 [OPEN_GAPS.md](../OPEN_GAPS.md) §3.5。
 
 ## 目录结构
 

@@ -438,16 +438,23 @@ fn composition_root_respects_custom_ops_runtime_limits_and_k8s_grace_gate() {
         RequiredPort::new("std.db", "std.db", PortZone::ZoneC),
     ];
 
-    let mut custom_limits = OpsRuntimeLimits::default();
-    custom_limits.adapter_timeout_zone_c_net_ms = 12_500;
-    custom_limits.adapter_timeout_zone_c_db_ms = 7_500;
-    custom_limits.adapter_max_retries_zone_c_io = 5;
+    let custom_limits = OpsRuntimeLimits {
+        adapter_timeout_zone_c_net_ms: 12_500,
+        adapter_timeout_zone_c_db_ms: 7_500,
+        adapter_max_retries_zone_c_io: 5,
+        ..OpsRuntimeLimits::default()
+    };
 
-    let root =
-        generate_hidden_cargo_workspace_with_limits(&manifest, &required, &custom_limits)
-            .expect("valid custom OpsRuntimeLimits must succeed");
-    assert!(root.host_bind_rs.contains("timeout_ms: 12500, max_retries: 5"));
-    assert!(root.host_bind_rs.contains("timeout_ms: 7500, max_retries: 5"));
+    let root = generate_hidden_cargo_workspace_with_limits(&manifest, &required, &custom_limits)
+        .expect("valid custom OpsRuntimeLimits must succeed");
+    assert!(
+        root.host_bind_rs
+            .contains("timeout_ms: 12500, max_retries: 5")
+    );
+    assert!(
+        root.host_bind_rs
+            .contains("timeout_ms: 7500, max_retries: 5")
+    );
 
     // Violating Class 1 K8s graceful shutdown budget must fail closed.
     let mut bad_limits = custom_limits;

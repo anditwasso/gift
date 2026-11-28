@@ -22,10 +22,7 @@ pub enum HirType {
     Float,
     Str,
     Duration,
-    Decimal {
-        unit: String,
-        scale: u8,
-    },
+    Decimal { unit: String, scale: u8 },
     List(Box<HirType>),
     Set(Box<HirType>),
     Map(Box<HirType>, Box<HirType>),
@@ -135,7 +132,11 @@ pub const BUILTIN_DIVERGING: [&str; 4] = ["reject", "abort", "halt", "fail"];
 ///   both are **total functions**; callers needing branching should use `match` or `when` with length checks.
 ///
 ///   All methods take an immutable receiver (`&recv`), matching FE-04 pure value methods.
-pub(super) fn resolve_pure_method(receiver: &HirType, method: &str, argc: usize) -> Option<HirType> {
+pub(super) fn resolve_pure_method(
+    receiver: &HirType,
+    method: &str,
+    argc: usize,
+) -> Option<HirType> {
     use HirType::{Bool, Duration, Float, Int, List, Map, Set, Str};
     let arity_ok = |n: usize| argc == n;
     match (receiver, method) {
@@ -348,4 +349,3 @@ pub enum HirPattern {
         fields: Vec<(String, Option<HirPattern>)>,
     },
 }
-

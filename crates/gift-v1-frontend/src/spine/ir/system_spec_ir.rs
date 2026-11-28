@@ -26,10 +26,15 @@
 //!   `p1_supply_chain_pqc` — dependency effect-budget sandbox & Zero-RCE build isolation audit
 
 use crate::cps_schema_migration::{SchemaField, SchemaVersion, validate_schema_evolution};
-use crate::ifc_checker::{IfcStmt, SecLevel, check_ifc_stmts};
 use crate::debug_pgo_observability::{
     DEFAULT_MAX_SERIES_PER_METRIC, HARD_MAX_SERIES_PER_METRIC, MetricLabelType, MetricSchema,
     W3cTraceContext, check_metric_cardinality,
+};
+use crate::ifc_checker::{IfcStmt, SecLevel, check_ifc_stmts};
+use crate::recovery_algebra::{
+    IdempotencyLevel as AlgebraIdempotencyLevel, NestingDecision, RecoveryAlgebraVerifier,
+    RecoveryConstruct, RecoveryExpr, RecoveryStaticChecker, Span as RecoverySpan,
+    check_nesting_cell,
 };
 use crate::resilience_runtime::{
     CircuitBreakerConfig, HostPortKind, IdempotencyLevel as RuntimeIdempotencyLevel,
@@ -42,11 +47,6 @@ use crate::supply_chain_pqc::{
     parse_gift_toml_effect_allowlists, sha256_hex, verify_dependency_effect_budget,
 };
 use crate::zero_ops_deploy_gen::{ServiceDeploySpec, ZeroOpsBundle, synthesize_zero_ops_bundle};
-use crate::recovery_algebra::{
-    IdempotencyLevel as AlgebraIdempotencyLevel, NestingDecision, RecoveryAlgebraVerifier,
-    RecoveryConstruct, RecoveryExpr, RecoveryStaticChecker, Span as RecoverySpan,
-    check_nesting_cell,
-};
 use crate::zone_c_ffi_gate::{
     ExecutionZone, FfiParam, HostAdapterContract, TaintState, emit_panic_contained_rust_wrapper,
     scan_surface_source_for_zone_c_violations, verify_host_adapter,

@@ -517,7 +517,10 @@ impl<'a> BinaryCursor<'a> {
     #[inline]
     fn read_exact(&mut self, len: usize) -> Result<&'a [u8], VmError> {
         let end = self.pos.checked_add(len).ok_or(VmError::UnexpectedEof)?;
-        let slice = self.bytes.get(self.pos..end).ok_or(VmError::UnexpectedEof)?;
+        let slice = self
+            .bytes
+            .get(self.pos..end)
+            .ok_or(VmError::UnexpectedEof)?;
         self.pos = end;
         Ok(slice)
     }

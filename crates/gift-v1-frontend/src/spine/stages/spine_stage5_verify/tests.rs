@@ -204,8 +204,7 @@ fn pure_program_with_no_designs_passes_cleanly() {
     "#;
 
     let program = crate::parse(src).expect("pure program must parse");
-    let verified =
-        verify_program_spine(&program).expect("pure program with no designs must pass");
+    let verified = verify_program_spine(&program).expect("pure program with no designs must pass");
 
     assert!(verified.design_certs.is_empty());
     assert_eq!(verified.spec_receipt_count, 0);
@@ -272,8 +271,8 @@ fn multi_transition_three_state_escrow_conservation_passes_wall2() {
     "#;
 
     let program = crate::parse(src).expect("3-state escrow design must parse");
-    let verified = verify_program_spine(&program)
-        .expect("multi-transition 3-state escrow must pass Wall 2");
+    let verified =
+        verify_program_spine(&program).expect("multi-transition 3-state escrow must pass Wall 2");
 
     assert!(verified.all_wall2_verified);
     assert_eq!(verified.design_certs.len(), 1);
@@ -309,8 +308,8 @@ fn nonlinear_update_and_unknown_state_emit_explicit_diagnostics() {
     "#;
 
     let program = crate::parse(nonlinear_src).expect("nonlinear vault must parse");
-    let diags = verify_program_spine(&program)
-        .expect_err("non-linear update must not be silently skipped");
+    let diags =
+        verify_program_spine(&program).expect_err("non-linear update must not be silently skipped");
 
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].code, "E-VER-NONLINEAR-TRANSITION");

@@ -4,7 +4,7 @@
 
 //! `TimeTravelReplayer` — single-threaded bit-exact deterministic replay engine.
 
-use super::crypto::{fnv1a_64, sha256_hex, FNV1A_OFFSET_BASIS};
+use super::crypto::{FNV1A_OFFSET_BASIS, fnv1a_64, sha256_hex};
 use super::trace::{encode_len_prefixed_str, encode_port_kind};
 use super::types::{
     GftRec01Trace, PortDirection, PortFaultKind, PortOutcome, RecordedPortFrame, ReplayError,

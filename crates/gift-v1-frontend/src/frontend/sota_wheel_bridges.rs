@@ -38,7 +38,7 @@
 //!   Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero hash-randomized maps/sets)
 
 use crate::salsa_incremental_engine::{IncrementalDb, IncrementalStats, InterfaceHashes};
-use crate::v27_unified_lexer::{LexDiagnostic, LexOutput, Span, TokenKind, lex as v27_lex};
+use crate::unified_lexer::{LexDiagnostic, LexOutput, Span, TokenKind, lex as v27_lex};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -613,7 +613,7 @@ pub mod sota_wheels {
         IncrementalUpdateOutcome, LineIndex, evaluate_lex_metrics,
     };
     use crate::salsa_incremental_engine::{IncrementalDb, InterfaceHashes};
-    use crate::v27_unified_lexer::{LexDiagnostic, LexOutput, Token, TokenKind};
+    use crate::unified_lexer::{LexDiagnostic, LexOutput, Token, TokenKind};
     use logos::Logos;
     use miette::{
         LabeledSpan, MietteDiagnostic, NamedSource, NarratableReportHandler, Report, Severity,
@@ -1236,7 +1236,7 @@ pub use sota_wheels::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::v27_unified_lexer::{
+    use crate::unified_lexer::{
         P1_CONTEXTUAL_KEYWORDS, P1_GLOBAL_KEYWORDS, P1_LOOP_DOMAIN_KEYWORDS,
     };
 

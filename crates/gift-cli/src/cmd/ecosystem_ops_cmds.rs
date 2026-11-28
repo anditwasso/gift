@@ -27,9 +27,7 @@ use gift_v1_frontend::fast_build_monorepo::{
     CodegenBackend, DEFAULT_DEV_FAST_LATENCY_MS, DevFastProfile, FastLinker, HostOs,
     compute_sysroot_abi_descriptor, emit_dev_fast_cargo_config, select_fast_linker,
 };
-use gift_v1_frontend::interop_lifter_shadow::{
-    LiftOptions, LiftSourceKind, lift_to_gift_skeleton,
-};
+use gift_v1_frontend::interop_lifter_shadow::{LiftOptions, LiftSourceKind, lift_to_gift_skeleton};
 use gift_v1_frontend::mutation_diff_jepsen::{
     MutantRecord, MutationTargetSpec, evaluate_mutation_gate,
 };

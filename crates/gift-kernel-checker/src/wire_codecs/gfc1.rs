@@ -9,8 +9,8 @@ use super::cursor::{
 };
 use super::domains::{DOMAIN_TAG_09, ct_eq_bytes, domain_sha256};
 use super::limits::{
-    MAX_CLAUSES, MAX_GFC1_BYTES, MAX_LITS_PER_CLAUSE, MAX_PROOF_STEPS, MAX_SECTIONS,
-    MAX_SYM_LEN, MAX_TERMS, PREALLOC_CAP,
+    MAX_CLAUSES, MAX_GFC1_BYTES, MAX_LITS_PER_CLAUSE, MAX_PROOF_STEPS, MAX_SECTIONS, MAX_SYM_LEN,
+    MAX_TERMS, PREALLOC_CAP,
 };
 
 // ============================================================================

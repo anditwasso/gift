@@ -390,4 +390,3 @@ pub(super) fn build_mvs2a_borrow_lifetime_diagram(
         extra_format_body: trace,
     }
 }
-

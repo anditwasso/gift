@@ -264,7 +264,7 @@ fn validate_type_exists(
             if !record_table.contains_key(name)
                 && !enum_table.contains_key(name)
                 && !type_params.contains(name)
-                && !matches!(name.as_str(), "String" | "Text" | "Unit")
+                && !matches!(name.as_str(), "String" | "Text" | "Unit" | "_" | "Inferred")
             {
                 diags.push(FrontendDiag::new(
                     "E-TYP-UNKNOWN-TYPE",
@@ -606,10 +606,11 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
             checker.scopes[0].insert(p.name.clone(), p.ty.clone());
         }
 
+        let ret_is_inferred = matches!(&f.ret_ty, Type::Named(n) if n == "_" || n == "Inferred");
         let body_ty = checker.check_block(&f.body);
         match body_ty {
             Some(actual) => {
-                if actual != f.ret_ty {
+                if !ret_is_inferred && actual != f.ret_ty {
                     checker.diags.push(FrontendDiag::new(
                         "E-TYP-MISMATCH",
                         format!(
@@ -1457,4 +1458,3 @@ impl<'a> FnChecker<'a> {
         }
     }
 }
-

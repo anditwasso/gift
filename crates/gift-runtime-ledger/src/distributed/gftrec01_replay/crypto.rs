@@ -115,10 +115,7 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
             let s0 = w15.rotate_right(7) ^ w15.rotate_right(18) ^ (w15 >> 3);
             let s1 = w2.rotate_right(17) ^ w2.rotate_right(19) ^ (w2 >> 10);
             if let Some(slot) = w.get_mut(i) {
-                *slot = w16
-                    .wrapping_add(s0)
-                    .wrapping_add(w7)
-                    .wrapping_add(s1);
+                *slot = w16.wrapping_add(s0).wrapping_add(w7).wrapping_add(s1);
             }
         }
 
@@ -152,7 +149,7 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     }
 
     let mut out = [0u8; 32];
-    for (chunk, word) in out.chunks_exact_mut(4).zip(h) {
+    for (chunk, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(h) {
         chunk.copy_from_slice(&word.to_be_bytes());
     }
     out

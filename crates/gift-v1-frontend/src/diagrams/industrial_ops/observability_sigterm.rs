@@ -14,7 +14,9 @@ use super::{IndustrialOpsArtifact, ParsedProject};
 // Artifact 4: Production Observability, W3C TraceContext & SIGTERM Drain
 // ---------------------------------------------------------------------------
 
-pub(super) fn build_observability_sigterm_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
+pub(super) fn build_observability_sigterm_artifact(
+    project: &ParsedProject,
+) -> IndustrialOpsArtifact {
     let mut nodes: BTreeMap<String, (String, String, String)> = BTreeMap::new();
     let mut edges: BTreeSet<(String, String, String, bool)> = BTreeSet::new();
 
@@ -373,4 +375,3 @@ pub(super) fn build_observability_sigterm_artifact(project: &ParsedProject) -> I
         extra_format_body: json,
     }
 }
-

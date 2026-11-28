@@ -374,8 +374,14 @@ pub fn emit_ejectable_workspace_with_arch_plan(
     spec: &EjectableWorkspaceSpec,
     arch_spec: &crate::rust0_arch_synth::Rust0ArchSynthesisSpec,
     limits: &crate::workspace_manifest::Rust0ArchitectureLimits,
-) -> Result<(EjectableRustWorkspace, crate::rust0_arch_synth::Rust0ArchSynthesisReport), String> {
-    let arch_report = crate::rust0_arch_synth::synthesize_rust0_architecture(arch_spec, limits);
+) -> Result<
+    (
+        EjectableRustWorkspace,
+        crate::rust0_arch_synth::Rust0ArchSynthesisReport,
+    ),
+    String,
+> {
+    let arch_report = crate::rust0_arch_synth::synthesize_rust0_architecture(arch_spec, limits)?;
     let workspace = emit_ejectable_3zone_workspace(spec)?;
     Ok((workspace, arch_report))
 }

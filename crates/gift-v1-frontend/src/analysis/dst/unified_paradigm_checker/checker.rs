@@ -151,7 +151,9 @@ impl<'a> FinalParadigmChecker<'a> {
         }
 
         let body_ty = self.check_expr(&item.body);
-        if body_ty != TypeSig::Never && body_ty != item.ret {
+        let ret_is_inferred =
+            matches!(&item.ret, TypeSig::Struct(n) if n == "_" || n == "Inferred");
+        if body_ty != TypeSig::Never && !ret_is_inferred && body_ty != item.ret {
             self.diags.push(
                 UnifiedDiagnostic::error(
                     DiagDomain::Typ,

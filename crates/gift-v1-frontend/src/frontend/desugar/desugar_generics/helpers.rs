@@ -39,7 +39,7 @@ pub(super) fn resolve_field_access_chain(
 /// Parses a `<Ty1, Ty2, ...>` type-argument or type-parameter list starting at `lt_idx`.
 /// Returns `None` if any non-type token (such as a numeric literal, keyword, or operator)
 /// appears before the matching `>`, preventing false positives on `<` comparisons.
-pub(super) fn parse_explicit_type_args(
+pub(in crate::surface_desugarer) fn parse_explicit_type_args(
     toks: &[RawTok],
     lt_idx: usize,
 ) -> Option<(Vec<String>, usize)> {
@@ -285,7 +285,10 @@ pub(super) fn extract_ret_ty_str(after_params: &[RawTok]) -> String {
     render_tokens_trimmed(&after_params[arrow_idx + 1..end])
 }
 
-pub(super) fn substitute_params_tokens(params_toks: &[RawTok], subst: &BTreeMap<String, String>) -> String {
+pub(super) fn substitute_params_tokens(
+    params_toks: &[RawTok],
+    subst: &BTreeMap<String, String>,
+) -> String {
     let mut out = String::new();
     let mut in_type = false;
     let mut angle: usize = 0;
@@ -315,7 +318,10 @@ pub(super) fn substitute_params_tokens(params_toks: &[RawTok], subst: &BTreeMap<
     out
 }
 
-pub(super) fn substitute_after_params_tokens(toks: &[RawTok], subst: &BTreeMap<String, String>) -> String {
+pub(super) fn substitute_after_params_tokens(
+    toks: &[RawTok],
+    subst: &BTreeMap<String, String>,
+) -> String {
     let mut out = String::new();
     let mut in_with = false;
     for t in toks {

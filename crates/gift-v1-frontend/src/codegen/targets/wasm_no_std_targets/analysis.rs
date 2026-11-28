@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    ERR_MEM_STACK_CYCLE, ERR_MEM_STACK_EXCEEDED, ExtractedModel, MAX_PTR4_STACK_BYTES,
-    PTR4_BYTES, ParsedDesign, ParsedField, WasiCapabilitySpec,
+    ERR_MEM_STACK_CYCLE, ERR_MEM_STACK_EXCEEDED, ExtractedModel, MAX_PTR4_STACK_BYTES, PTR4_BYTES,
+    ParsedDesign, ParsedField, WasiCapabilitySpec,
 };
 
 // ============================================================================

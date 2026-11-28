@@ -2052,10 +2052,7 @@ pub fn check_p1_program_to_thir(
     let zone = if state.explicit_zone_a {
         crate::unified_direct_lower::Eb2ExecutionZone::ZoneACoreM0
     } else {
-        crate::unified_direct_lower::classify_eb2_zone(
-            state.has_dynamic_heap,
-            state.uses_host_ffi,
-        )
+        crate::unified_direct_lower::classify_eb2_zone(state.has_dynamic_heap, state.uses_host_ffi)
     };
 
     let zone_a_ffi_violation = (state.explicit_zone_a && state.uses_host_ffi)

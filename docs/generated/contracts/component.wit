@@ -1,0 +1,1195 @@
+// Auto-emitted by gift-v1-frontend (wasm32-wasip2 Component Model WIT)
+// Project: gift_project | Schema-FP: 0x2de068d7f8e37ca4 | PTR=4 Stack: 416/16384 bytes
+package gift:gift-project@1.0.0;
+
+interface types {
+    record step-ctx {
+        logical-mono-ns: u64,
+        wall-clock-sec: u64,
+        sequence-no: u64,
+        schema-fp: u64,
+    }
+
+    record core-error {
+        code: string,
+        detail: string,
+    }
+
+    enum step-status {
+        accepted,
+        rejected,
+        faulted,
+    }
+
+    record lexer-state {
+        pos: s64,
+        source-len: s64,
+        emitted: s64,
+        interp-depth: s64,
+        forbidden-hits: s64,
+        next-pos: s64,
+        start: s64,
+        end: s64,
+        offset: s64,
+        code: s64,
+        offset-2: s64,
+        offset-3: s64,
+        offset-4: s64,
+        offset-5: s64,
+    }
+
+    record parse-error {
+        pos: s64,
+        token-count: s64,
+        brace-depth: s64,
+        items-parsed: s64,
+        pos-2: s64,
+        depth: s64,
+        pos-3: s64,
+        depth-2: s64,
+    }
+
+    record type-check-error {
+        loop-depth: s64,
+        stack-bytes: s64,
+        checked-stmts: s64,
+        max-stack-bytes: s64,
+        op-code: s64,
+        loop-depth-2: s64,
+        op-code-2: s64,
+        loop-depth-3: s64,
+        frame-bytes: s64,
+        bytes: s64,
+    }
+
+    record verifier-state {
+        verified-steps: s64,
+        current-hash: s64,
+        trust-holes: s64,
+        next-hash: s64,
+        step-count: s64,
+    }
+
+    record arena-ledger {
+        cst-len: s64,
+        hir-len: s64,
+        capacity: s64,
+        lowered-nodes: s64,
+        requested: s64,
+        capacity-2: s64,
+        requested-2: s64,
+        capacity-3: s64,
+    }
+
+    record query-revision-graph {
+        current-rev: s64,
+        fresh-hits: s64,
+        early-cutoff-hits: s64,
+        recomputed-hits: s64,
+        status: s64,
+    }
+
+    record host-io-boundary-ledger {
+        reads-completed: s64,
+        writes-completed: s64,
+        rejected-paths: s64,
+        contained-panics: s64,
+    }
+
+    record emitter-build-ledger {
+        builds-invoked: s64,
+        builds-verified: s64,
+        digest-mismatches: s64,
+        backend-crashes: s64,
+    }
+
+    record smt-subprocess-ledger {
+        queries-dispatched: s64,
+        unsat-receipts: s64,
+        timeouts-hit: s64,
+        crashes-contained: s64,
+    }
+
+    record audit-error {
+        x: s64,
+    }
+
+    record pricing-schedule {
+        low-surcharge: s64,
+        med-surcharge: s64,
+        high-surcharge: s64,
+        t: s64,
+        q: s64,
+    }
+
+    record shortest-path-state {
+        d0: s64,
+        d1: s64,
+        d2: s64,
+        d3: s64,
+        settled-count: s64,
+        node: s64,
+        edge: s64,
+        weight: s64,
+        node-2: s64,
+    }
+
+    record escrow-error {
+        locked: s64,
+        released: s64,
+        amt: s64,
+        amount: s64,
+        available: s64,
+        required: s64,
+        amt-2: s64,
+        amount-2: s64,
+        available-2: s64,
+        required-2: s64,
+    }
+
+    record audit-level {
+        event-id: s64,
+        severity: s64,
+        score: s64,
+    }
+
+    record currency {
+        reserve: s64,
+        settled-pool: s64,
+        amt: s64,
+        amount: s64,
+        available: s64,
+        required: s64,
+        amt-2: s64,
+        amount-2: s64,
+        available-2: s64,
+        required-2: s64,
+    }
+
+    record route-verdict {
+        code: s64,
+    }
+
+    record token-bucket {
+        tokens: s64,
+        consumed: s64,
+        cost: s64,
+        amount: s64,
+        available: s64,
+        required: s64,
+        amt: s64,
+        amount-2: s64,
+        available-2: s64,
+        requested: s64,
+    }
+
+    record settlement-principal {
+        gross: s64,
+        net: s64,
+        fee: s64,
+    }
+
+    record sync-ledger {
+        epoch: s64,
+        committed-syncs: s64,
+        compensated-syncs: s64,
+    }
+
+    record flight-controller {
+        mode: s64,
+        watchdog-missed: s64,
+        max-watchdog-misses: s64,
+        roll-integral: s64,
+        pitch-integral: s64,
+        prev-roll-err: s64,
+        prev-pitch-err: s64,
+        throttle-base: s64,
+        cycle-count: s64,
+        current: s64,
+        base-pwm: s64,
+        current-2: s64,
+        current-3: s64,
+        sample: s64,
+        target-roll: s64,
+        target-pitch: s64,
+        m1: s64,
+        m2: s64,
+        m3: s64,
+        m4: s64,
+    }
+
+    record http-frame-parser {
+        stage: s64,
+        cursor: s64,
+        buffer-len: s64,
+        max-frame-bytes: s64,
+        max-headers: s64,
+        header-count: s64,
+        has-content-length: bool,
+        has-transfer-encoding: bool,
+        content-length: s64,
+        line-len: s64,
+        stage-2: s64,
+        offset: s64,
+        requested: s64,
+        capacity: s64,
+        tok: s64,
+        stage-3: s64,
+        count: s64,
+        max-headers-2: s64,
+        offset-2: s64,
+        requested-2: s64,
+        capacity-2: s64,
+        offset-3: s64,
+        requested-3: s64,
+        capacity-3: s64,
+        raw-value: s64,
+        length: s64,
+        limit: s64,
+        first: s64,
+        second: s64,
+        crlf-len: s64,
+        stage-4: s64,
+        offset-4: s64,
+        requested-4: s64,
+        capacity-4: s64,
+        offset-5: s64,
+        requested-5: s64,
+        capacity-5: s64,
+        offset-6: s64,
+        requested-6: s64,
+        capacity-6: s64,
+    }
+
+    record fixed-page-allocator {
+        total-pages: s64,
+        free-pages: s64,
+        allocated-pages: s64,
+        wal-lsn: s64,
+        checkpoint-lsn: s64,
+        slot0: s64,
+        slot1: s64,
+        slot2: s64,
+        slot3: s64,
+        page-id: s64,
+        page-id-2: s64,
+        total-pages-2: s64,
+        free-pages-2: s64,
+        free-pages-3: s64,
+        page-id-3: s64,
+        page-id-4: s64,
+        page-id-5: s64,
+        page-id-6: s64,
+        page-id-7: s64,
+        payload-bytes: s64,
+        page-id-8: s64,
+        size: s64,
+        max-size: s64,
+        lsn: s64,
+        page-id-9: s64,
+        payload-bytes-2: s64,
+        is-checkpoint: s64,
+        target-lsn: s64,
+        current-lsn: s64,
+        proposed-lsn: s64,
+        target-lsn-2: s64,
+        wal-lsn-2: s64,
+    }
+
+    record raft-node {
+        node-id: s64,
+        cluster-size: s64,
+        current-term: s64,
+        voted-for: s64,
+        votes-received: s64,
+        role: s64,
+        last-log-index: s64,
+        last-log-term: s64,
+        commit-index: s64,
+        leader-id: s64,
+        remote-term: s64,
+        local-term: s64,
+        remote-term-2: s64,
+        term: s64,
+        candidate-id: s64,
+        last-log-index-2: s64,
+        last-log-term-2: s64,
+        req: s64,
+        term-2: s64,
+        vote-granted: s64,
+        term-3: s64,
+        vote-granted-2: s64,
+        term-4: s64,
+        vote-granted-3: s64,
+        reply: s64,
+        role-2: s64,
+        local-term-2: s64,
+        remote-term-3: s64,
+        entry: s64,
+        local-term-3: s64,
+        remote-term-4: s64,
+        expected-prev: s64,
+        received-prev: s64,
+        expected-term: s64,
+        received-term: s64,
+    }
+
+    record vault-error {
+        balance: s64,
+        amt: s64,
+        amount: s64,
+    }
+
+    record ai-replay-ledger {
+        next-seq: s64,
+        approved-count: s64,
+        rejected-count: s64,
+        hitl-pending-count: s64,
+        expected-seq: s64,
+        proposal: s64,
+        verdict-code: s64,
+        now-ms: s64,
+        expected: s64,
+        actual: s64,
+        seq: s64,
+        proposal-id: s64,
+        prompt-hash: s64,
+        output-hash: s64,
+        verdict-code-2: s64,
+        recorded-at-ms: s64,
+    }
+
+    record exact-histogram-window {
+        window-start-ms: s64,
+        window-end-ms: s64,
+        total-count: s64,
+        total-sum: s64,
+        min-seen: s64,
+        max-seen: s64,
+        bucket-low: s64,
+        bucket-mid: s64,
+        bucket-high: s64,
+        split-low: s64,
+        split-high: s64,
+        value-minor: s64,
+        event-ms: s64,
+        window-end-ms-2: s64,
+        event-ms-2: s64,
+    }
+
+    record least-privilege-kernel {
+        default-deny: bool,
+        granted-count: s64,
+        denied-count: s64,
+        allowed: bool,
+    }
+
+    record bytes-slice {
+        rel-start: s64,
+        rel-end: s64,
+        start: s64,
+        end: s64,
+        offset: s64,
+        needed: s64,
+        len: s64,
+        offset-2: s64,
+        len-2: s64,
+        cap: s64,
+    }
+
+    record bytes-buf {
+        len: s64,
+        cap: s64,
+        read-pos: s64,
+        count: s64,
+        start: s64,
+        end: s64,
+        requested: s64,
+        cap-2: s64,
+        count-2: s64,
+        start-2: s64,
+        end-2: s64,
+        offset: s64,
+        needed: s64,
+        len-2: s64,
+        offset-2: s64,
+        len-3: s64,
+        cap-3: s64,
+    }
+
+    record monotonic-lsn-cursor {
+        committed-lsn: s64,
+        applied-count: s64,
+        skipped-duplicates: s64,
+        event-lsn: s64,
+        current-lsn: s64,
+        incoming-lsn: s64,
+        next-lsn: s64,
+        current-lsn-2: s64,
+        incoming-lsn-2: s64,
+    }
+
+    record decode-cursor {
+        pos: s64,
+        limit: s64,
+        depth: s64,
+        max-depth: s64,
+        items-seen: s64,
+        max-items: s64,
+        depth-2: s64,
+        max-depth-2: s64,
+        reason: s64,
+        byte-count: s64,
+        byte-len: s64,
+        max-bytes: s64,
+        items: s64,
+        max-items-2: s64,
+    }
+
+    record order-policy {
+        len: s64,
+        cap: s64,
+        deterministic-order: bool,
+        len-2: s64,
+        cap-2: s64,
+        index: s64,
+        index-2: s64,
+        len-3: s64,
+    }
+
+    record bounded-map {
+        len: s64,
+        cap: s64,
+        sorted-keys: bool,
+        uses-hash-table: bool,
+        already-present: bool,
+        len-2: s64,
+        cap-2: s64,
+        key-rank: s64,
+        present: bool,
+        key-rank-2: s64,
+    }
+
+    record bounded-set {
+        len: s64,
+        cap: s64,
+        sorted-members: bool,
+        uses-hash-table: bool,
+        key-rank: s64,
+        exists: bool,
+        key-rank-2: s64,
+        len-2: s64,
+        cap-2: s64,
+        key-rank-3: s64,
+        exists-2: bool,
+        key-rank-4: s64,
+    }
+
+    record ring-buf {
+        head: s64,
+        len: s64,
+        cap: s64,
+        len-2: s64,
+        cap-2: s64,
+    }
+
+    record ordering {
+        rel-start: s64,
+        rel-end: s64,
+        start: s64,
+        end: s64,
+        index: s64,
+        len: s64,
+        offset: s64,
+        len-2: s64,
+        cap: s64,
+    }
+
+    record bounded-cursor {
+        pos: s64,
+        limit: s64,
+        step: s64,
+        start: s64,
+        end: s64,
+        index: s64,
+        len: s64,
+    }
+
+    record axiom-a2-migrator {
+        current-epoch: s64,
+        target-epoch: s64,
+        in-flight-frames: s64,
+        drained-frames: s64,
+        draining: bool,
+        next-epoch: s64,
+        current-epoch-2: s64,
+        target-epoch-2: s64,
+        in-flight-frames-2: s64,
+        in-flight-frames-3: s64,
+        elapsed-ms: s64,
+        budget-ms: s64,
+        elapsed-ms-2: s64,
+        budget-ms-2: s64,
+        in-flight-frames-4: s64,
+        current-epoch-3: s64,
+        target-epoch-3: s64,
+        from-epoch: s64,
+        to-epoch: s64,
+        drained-frames-2: s64,
+        elapsed-ms-3: s64,
+    }
+
+    record reentry-guard {
+        last-fired-ms: s64,
+        last-fencing-token: s64,
+        tick-count: s64,
+        skipped-count: s64,
+        now-ms: s64,
+        reentry-window-ms: s64,
+        now-ms-2: s64,
+        token: s64,
+        last-ms: s64,
+        now-ms-3: s64,
+        expected-min: s64,
+        actual: s64,
+    }
+
+    record nonce-guard {
+        counter: s64,
+        max-messages: s64,
+        counter-2: s64,
+        max-messages-2: s64,
+    }
+
+    record tx-ledger {
+        active-txs: s64,
+        committed-txs: s64,
+        rolled-back-txs: s64,
+        tx-id: s64,
+        tx-id-2: s64,
+    }
+
+    record round-mode {
+        unscaled: s64,
+        scale: s64,
+    }
+
+    record zero-drift-ledger {
+        total-debit: s64,
+        total-credit: s64,
+        scale: s64,
+        entry: s64,
+        left-scale: s64,
+        right-scale: s64,
+        unscaled: s64,
+    }
+
+    record env-audit-ledger {
+        public-reads: s64,
+        secret-reads: s64,
+        blocked-leaks: s64,
+    }
+
+    record monotonic-watermark {
+        partition-id: s64,
+        high-watermark: s64,
+        dead-letter-count: s64,
+        next-seq: s64,
+        current-seq: s64,
+        incoming-seq: s64,
+        attempts: s64,
+        max-attempts: s64,
+        attempts-2: s64,
+        max-attempts-2: s64,
+    }
+
+    record panic-firewall {
+        total-calls: s64,
+        panics-caught: s64,
+        quarantined-outputs: s64,
+        circuit-open: bool,
+        panicked: bool,
+        panic-limit: s64,
+    }
+
+    record http-method {
+        elapsed-ms: s64,
+    }
+
+    record math-error {
+        raw: s64,
+        scale: s64,
+        raw-2: s64,
+        scale-2: s64,
+    }
+
+    record monotonic-clamp {
+        lo: s64,
+        hi: s64,
+        current: s64,
+        candidate: s64,
+    }
+
+    record static-arena {
+        capacity-bytes: s64,
+        cursor-bytes: s64,
+        alloc-count: s64,
+        size-bytes: s64,
+        align-bytes: s64,
+        size-bytes-2: s64,
+        requested: s64,
+        available: s64,
+        offset: s64,
+        len: s64,
+        align-bytes-2: s64,
+        capacity-bytes-2: s64,
+    }
+
+    record fixed-slab {
+        capacity-slots: s64,
+        used-slots: s64,
+        free-slots: s64,
+        slot-bytes: s64,
+        capacity-slots-2: s64,
+        slot-index: s64,
+        slot-index-2: s64,
+        capacity-slots-3: s64,
+        slot-index-3: s64,
+    }
+
+    record metric-counter {
+        name: s64,
+        value: s64,
+        label-cardinality: s64,
+        max-cardinality: s64,
+        delta: s64,
+        delta-2: s64,
+        current: s64,
+        max-allowed: s64,
+    }
+
+    record reconcile-machine {
+        batches-checked: s64,
+        matched-batches: s64,
+        drift-alerts: s64,
+        consecutive-drifts: s64,
+        halted-conflicts: s64,
+        halted: bool,
+        batch-id: s64,
+        halted-conflicts-2: s64,
+        max-consecutive: s64,
+        batch-id-2: s64,
+        halted-conflicts-3: s64,
+    }
+
+    record ctd-compensation-guard {
+        completed-steps: s64,
+        compensated-steps: s64,
+        unknown-disconnects: s64,
+        halted-conflicts: s64,
+        voucher: s64,
+        voucher-id: s64,
+        voucher-id-2: s64,
+        voucher-id-3: s64,
+        state: s64,
+        voucher-id-4: s64,
+        state-2: s64,
+        completed: s64,
+        compensated: s64,
+        completed-2: s64,
+        compensated-2: s64,
+    }
+
+    record query-budget-tracker {
+        spent-cost-units: s64,
+        scanned-docs: s64,
+        executed-queries: s64,
+        cost-units: s64,
+        docs: s64,
+        budget: s64,
+        cost-units-2: s64,
+        max-cost: s64,
+        scanned-docs-2: s64,
+        max-docs: s64,
+    }
+
+    record secret {
+        now-ms: s64,
+    }
+
+    record information-flow-guard {
+        high-water-conf: s64,
+        min-required-integ: s64,
+        audited-declassifications: s64,
+        level: s64,
+        from-level: s64,
+        to-level: s64,
+        justification: s64,
+        from-rank: s64,
+        to-rank: s64,
+    }
+
+    record deterministic-accumulator4 {
+        acc0: s64,
+        acc1: s64,
+        acc2: s64,
+        acc3: s64,
+        batches: s64,
+        vec: s64,
+    }
+
+    record backpressure-pipeline {
+        partition-id: s64,
+        high-watermark: s64,
+        in-flight-chunks: s64,
+        max-in-flight: s64,
+        dead-lettered: s64,
+        in-flight: s64,
+        max-in-flight-2: s64,
+        next-wm: s64,
+        current-offset: s64,
+        incoming-offset: s64,
+        attempts: s64,
+        max-retries: s64,
+        attempts-2: s64,
+        max-retries-2: s64,
+    }
+
+    record bounded-channel {
+        channel-id: s64,
+        capacity: s64,
+        buffered: s64,
+        sent-total: s64,
+        recv-total: s64,
+        closed: bool,
+        channel-id-2: s64,
+        buffered-2: s64,
+        capacity-2: s64,
+        channel-id-3: s64,
+    }
+
+    record semaphore {
+        semaphore-id: s64,
+        max-permits: s64,
+        available-permits: s64,
+        weight: s64,
+        requested: s64,
+        available: s64,
+        weight-2: s64,
+        available-2: s64,
+        max-permits-2: s64,
+    }
+
+    record fencing-guard {
+        highest-seq: s64,
+        rejected-stale: s64,
+        token: s64,
+        now-ms: s64,
+        token-seq: s64,
+        now-ms-2: s64,
+        lease-until-ms: s64,
+        highest-seq-2: s64,
+        incoming-seq: s64,
+    }
+
+    record nursery-scope {
+        scope-id: s64,
+        max-concurrency: s64,
+        active-tasks: s64,
+        completed-tasks: s64,
+        cancelled-tasks: s64,
+        closed: bool,
+        scope-id-2: s64,
+        active: s64,
+        max-concurrency-2: s64,
+        scope-id-3: s64,
+        active-2: s64,
+        scope-id-4: s64,
+        active-3: s64,
+        scope-id-5: s64,
+        active-4: s64,
+        scope-id-6: s64,
+        completed-tasks-2: s64,
+        cancelled-tasks-2: s64,
+        joined-rank: s64,
+    }
+
+    record dst-scheduler {
+        seed: s64,
+        current-step: s64,
+        max-steps: s64,
+        injected-faults: s64,
+        max-faults: s64,
+        step: s64,
+        max-steps-2: s64,
+        plan: s64,
+        step-2: s64,
+        max-steps-3: s64,
+        injected: s64,
+        max-faults-2: s64,
+    }
+
+    record norm-form {
+        rel-start: s64,
+        rel-end: s64,
+        start-on-boundary: bool,
+        end-on-boundary: bool,
+        start: s64,
+        end: s64,
+        byte-len: s64,
+        offset: s64,
+        byte-len-2: s64,
+        offset-2: s64,
+        byte-len-3: s64,
+        offset-3: s64,
+        byte-len-4: s64,
+        max-bytes: s64,
+        utf8-valid: s64,
+        norm: s64,
+        prefix-bytes: s64,
+        prefix-matched: bool,
+        boundary-ok: bool,
+        start-2: s64,
+        end-2: s64,
+        byte-len-5: s64,
+        offset-4: s64,
+        byte-len-6: s64,
+        offset-5: s64,
+        byte-len-7: s64,
+        max-bytes-2: s64,
+        utf8-valid-2: s64,
+        norm-2: s64,
+        offset-6: s64,
+        byte-len-8: s64,
+        max-bytes-3: s64,
+        utf8-valid-3: s64,
+        norm-3: s64,
+    }
+
+    record text-normalizer {
+        consumed-bytes: s64,
+        emitted-bytes: s64,
+        max-bytes: s64,
+        target-form: s64,
+        in-bytes: s64,
+        out-bytes: s64,
+        requested: s64,
+        max-bytes-2: s64,
+    }
+
+    record clock-source {
+        other: u64,
+        ms: s64,
+        other-2: u64,
+        ms-2: s64,
+        ms-3: s64,
+    }
+
+    record instant {
+        earlier: s64,
+        context: s64,
+        prev-ms: s64,
+        observed-ms: s64,
+        ms: s64,
+        delta: u64,
+        context-2: s64,
+        mono-ms: s64,
+        source: s64,
+    }
+
+    record lease-window {
+        issued-at-ms: s64,
+        last-seen-ms: s64,
+        expires-at-ms: s64,
+        monotonic-only: bool,
+        sample: s64,
+        context: s64,
+        prev-ms: s64,
+        observed-ms: s64,
+        now-ms: s64,
+        expires-at-ms-2: s64,
+    }
+
+    record virtual-viewport {
+        new-offset: s64,
+        offset: s64,
+        window: s64,
+        total: s64,
+        offset-2: s64,
+        window-len: s64,
+        total-rows: s64,
+        overscan: s64,
+    }
+
+    record projection-state {
+        committed-epoch: s64,
+        applied-diffs: s64,
+        viewport-offset: s64,
+        node: s64,
+        expected: s64,
+        actual: s64,
+        node-id: s64,
+        count: s64,
+        max-ops: s64,
+        ops: s64,
+        max-ops-2: s64,
+    }
+
+    record unit-kind {
+        other: s64,
+        meters: s64,
+    }
+
+    record time-seconds {
+        millis: s64,
+    }
+
+    record time-millis {
+        seconds: s64,
+    }
+
+    record rate-bps {
+        bps: s64,
+    }
+
+    record money-cents {
+        other: s64,
+        cents: s64,
+    }
+
+    record meter-budget {
+        consumed-m: s64,
+        limit-m: s64,
+        step: s64,
+        value: s64,
+    }
+
+    record escrow-status {
+        from-item: s64,
+        to: s64,
+        amt: s64,
+    }
+
+    record escrow {
+        owner: s64,
+        buyer: s64,
+        seller: s64,
+        fee: s64,
+        status: s64,
+        amt: s64,
+        raw-amt: s64,
+        available: s64,
+        required: s64,
+        from-item: s64,
+        to: s64,
+        amt-2: s64,
+    }
+
+    record ledger-receipt {
+        from-item: s64,
+        to: s64,
+        amount: s64,
+        fee: s64,
+        nonce: s64,
+    }
+
+    record ledger-pair {
+        src: s64,
+        dst: s64,
+        fee-pool: s64,
+        status: s64,
+        amount: s64,
+        fee-bps: s64,
+        amount-2: s64,
+        fee-bps-2: s64,
+        fee-bps-3: s64,
+        cap: s64,
+        order: s64,
+        owner: s64,
+        owner-2: s64,
+        owner-3: s64,
+        available: s64,
+        required: s64,
+        balance: s64,
+        nonce: s64,
+        balance-2: s64,
+        src-owner: s64,
+        dst-owner: s64,
+        src-balance: s64,
+        dst-balance: s64,
+        fee-collected: s64,
+        total-supply: s64,
+        settled-nonce: s64,
+        status-2: s64,
+        unit-amount: s64,
+        installments: s64,
+        amount-3: s64,
+        count: s64,
+        owner-4: s64,
+        owner-5: s64,
+        balance-3: s64,
+        nonce-2: s64,
+        balance-4: s64,
+        src-owner-2: s64,
+        dst-owner-2: s64,
+        src-balance-2: s64,
+        dst-balance-2: s64,
+        fee-collected-2: s64,
+        total-supply-2: s64,
+        settled-nonce-2: s64,
+        status-3: s64,
+    }
+
+    record lexer-fsm {
+        pos: s64,
+        line: s64,
+        col: s64,
+        emitted: s64,
+        kw-total: s64,
+        ident-total: s64,
+        op-total: s64,
+        delim-total: s64,
+        err-total: s64,
+        max-errors: s64,
+        state: s64,
+        last-kind: s64,
+        halted: bool,
+        word: s64,
+        sym: s64,
+        samples: s64,
+        limit: s64,
+        limit-2: s64,
+        limit-3: s64,
+        cap: s64,
+        errors: s64,
+        cap-2: s64,
+        total-tokens: s64,
+        keyword-count: s64,
+        ident-count: s64,
+        op-count: s64,
+        delim-count: s64,
+        error-count: s64,
+        final-state: s64,
+    }
+
+    record risk-engine {
+        reentrancy-depth: s64,
+        locked: bool,
+        last-penalty: s64,
+        evaluations: s64,
+        account-id: s64,
+        depth: s64,
+        account-id-2: s64,
+        depth-2: s64,
+        guard: s64,
+        score: s64,
+        penalty: s64,
+        tier: s64,
+        reason: s64,
+        reason-2: s64,
+        reason-3: s64,
+        reason-4: s64,
+        reason-5: s64,
+        ctx: s64,
+        rules: s64,
+        score-limit: s64,
+        amount: s64,
+        score-2: s64,
+        score-3: s64,
+        limit: s64,
+        account-id-3: s64,
+        verdict: s64,
+        penalty-2: s64,
+        guard-released: s64,
+    }
+
+    record gfc-proof-dag {
+        steps: s64,
+        i: s64,
+        step: s64,
+        step-id: s64,
+        expected: s64,
+        dep: s64,
+        step-id-2: s64,
+        step-id-3: s64,
+        lhs: s64,
+        rhs: s64,
+        step-id-4: s64,
+    }
+
+    record lease-manager {
+        next-token: s64,
+        leases: s64,
+        id: s64,
+        owner: s64,
+        paths: s64,
+        existing-id: s64,
+        id-2: s64,
+        owner-2: s64,
+        token: s64,
+        paths-2: s64,
+        state: s64,
+        id-3: s64,
+        token-2: s64,
+        digest: s64,
+        id-4: s64,
+        id-5: s64,
+        expected: s64,
+        actual: s64,
+        state-2: s64,
+        digest-2: s64,
+        id-6: s64,
+        token-3: s64,
+        reason: s64,
+        id-7: s64,
+        id-8: s64,
+        expected-2: s64,
+        actual-2: s64,
+        state-3: s64,
+        reason-2: s64,
+        id-9: s64,
+        owner-3: s64,
+        paths-3: s64,
+        digest-3: s64,
+    }
+
+    record pair {
+        first: s64,
+        second: s64,
+    }
+
+    record counter {
+        value: s64,
+        delta: s64,
+    }
+
+    record state-snapshot {
+        ledger-units: s64,
+        active: bool,
+        step-count: u64,
+    }
+
+    variant command {
+        tick(s64),
+    }
+
+    record step-outcome {
+        status: step-status,
+        state: state-snapshot,
+        emitted-count: u32,
+    }
+}
+
+interface core-engine {
+    use types.{step-ctx, core-error, state-snapshot, command, step-outcome};
+
+    schema-fingerprint: func() -> u64;
+    initial-state: func() -> state-snapshot;
+    step: func(state: state-snapshot, cmd: command, ctx: step-ctx) -> result<step-outcome, core-error>;
+}
+
+world gift-project-edge {
+    import wasi:clocks/monotonic-clock@0.2.0;
+    export types;
+    export core-engine;
+}

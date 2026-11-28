@@ -384,10 +384,8 @@ fn test_all_seven_ports_via_sim_registry() {
 
 #[test]
 fn test_sim_host_adapter_dst_replay_determinism_and_conservation() {
-    let report_a =
-        run_sim_dst_parity_session(0xCAFE_BABE_0001, 128, SimFaultConfig::dst_chaos());
-    let report_b =
-        run_sim_dst_parity_session(0xCAFE_BABE_0001, 128, SimFaultConfig::dst_chaos());
+    let report_a = run_sim_dst_parity_session(0xCAFE_BABE_0001, 128, SimFaultConfig::dst_chaos());
+    let report_b = run_sim_dst_parity_session(0xCAFE_BABE_0001, 128, SimFaultConfig::dst_chaos());
 
     assert_eq!(
         report_a, report_b,

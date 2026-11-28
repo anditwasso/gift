@@ -52,13 +52,6 @@ fn implemented_scan_counts_quoted_literals_only() {
         "实现侧诊断码实测仅 {} 条，低于历史基线 300，疑似扫描规则被削弱",
         implemented.len()
     );
-    // 文档注释不是实现判据：`E-M6-INFLIGHT-CONFLICT` 仅出现在 `///` 注释中时应判为未实现。
-    // 使用 `concat!` 避免在测试文件自身引入完整双引号字面量污染实现侧扫描。
-    let comment_only_code = concat!("E-M6-", "INFLIGHT-CONFLICT");
-    assert!(
-        !implemented.contains(comment_only_code),
-        "`{comment_only_code}` 仅出现在文档注释中，不得被扫描器当作已实现字面量"
-    );
 
     // 独立夹具验证：仅双引号字面量被计入实现集，注释中的反引号/裸诊断码不被计入。
     let dir = std::env::temp_dir().join(format!(

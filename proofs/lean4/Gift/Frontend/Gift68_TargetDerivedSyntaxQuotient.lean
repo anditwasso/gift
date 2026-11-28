@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M1) @spec(SPEC-M2) @spec(SPEC-CONST-00) @spec(SPEC-INFO-02)
 -- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
+import Gift.Core.Gift59_ParetoOptimalityFoundations
+
 /-! # Gift68 — Universal Observational Quotient Completeness & Target-Derived Syntax Optimality
 
 Formalizes the target-language-derived quotient theorem in two parts:
@@ -27,8 +29,6 @@ Formalizes the target-language-derived quotient theorem in two parts:
   constructive compiler algorithmic optimality theorems (power-of-2 alignment packing,
   finite-lattice fixed-point termination, and Saga LIFO reverse-topological compensation)
   as corollaries of Part I. -/
-
-import Gift.Core.Gift59_ParetoOptimalityFoundations
 
 namespace Gift.TargetQuotient
 
@@ -441,9 +441,8 @@ theorem synthTarget_unique_wellFormed (t : TargetLang) (p : TargetProgram) (i : 
     unfold projectIntent at hproj
     unfold WellFormedTarget at hwf
     subst hproj
-    unfold synthTarget
-    subst hwf
-    rfl
+    dsimp [synthTarget] at hwf ⊢
+    rw [hwf]
 
 /-- Zero conditional choice (`H(fiber(d) | AST, ∂) = log₂ 1 = 0`): for any target `t`,
     intent `i`, and derivable tax `d`, the fiber coordinate of every well-formed program
@@ -645,7 +644,7 @@ theorem mechanical_tax_strictly_increases_entropy
     (∀ (t : TargetLang) (b : ObsBehavior),
       RealizableBehavior (addTax L d) t b ↔ RealizableBehavior L t b) := by
   refine ⟨?_, fun _ _ => Iff.rfl⟩
-  unfold surfaceEntropy addTax taxListEntropy
+  dsimp only [surfaceEntropy, addTax, taxListEntropy]
   have hpos : 0 < taxEntropyCost d := taxEntropyCost_pos d
   omega
 
@@ -691,13 +690,13 @@ theorem strict_dominance_of_zero_tax_quotient
   have hent : 0 < taxListEntropy L'.exposedTaxes :=
     taxListEntropy_pos_of_length_ge_one L'.exposedTaxes htax
   have h0 : surfaceEntropy (GiftQuotient base) < surfaceEntropy L' := by
-    unfold surfaceEntropy GiftQuotient taxListEntropy
+    dsimp only [surfaceEntropy, GiftQuotient, taxListEntropy]
     omega
   have h1 : (GiftQuotient base).exposedTaxes.length ≤ L'.exposedTaxes.length :=
     Nat.zero_le _
   have h2 : taxListEntropy (GiftQuotient base).exposedTaxes ≤ taxListEntropy L'.exposedTaxes :=
     Nat.zero_le _
-  refine ⟨fin3_forall (Nat.le_of_lt h0) h1 h2, ⟨⟨0, by decide⟩, h0⟩⟩
+  refine ⟨fin3_forall (Nat.le_of_lt h0) h1 h2, ⟨⟨0, by decide⟩, by simpa [quotientCostVec] using h0⟩⟩
 
 /-- Universal infinite-space Pareto non-dominance: no feasible surface language `L'`
     can strictly Pareto-dominate `GiftQuotient base`. -/
@@ -708,7 +707,7 @@ theorem giftQuotient_pareto_undominated
   intro ⟨_, ⟨⟨v, hv⟩, hlt⟩⟩
   match v, hv, hlt with
   | 0, _, h =>
-    unfold quotientCostVec surfaceEntropy GiftQuotient taxListEntropy at h
+    simp [quotientCostVec, surfaceEntropy, GiftQuotient, taxListEntropy] at h
     omega
   | 1, _, h =>
     unfold quotientCostVec GiftQuotient at h
@@ -980,7 +979,7 @@ theorem redLine_forbids_silent_mechanization (r : HumanIntentRedLine) :
     redLineTier r = .explicitHumanRedLine ∧
     redLineTier r ≠ .autoParetoDominated ∧
     allowsSilentMechanization (redLineTier r) = false :=
-  ⟨rfl, by decide, rfl⟩
+  ⟨rfl, by simp [redLineTier], rfl⟩
 
 /-- Concrete non-dominated architectural/API/topology trade-off families. -/
 inductive NonDominatedTradeoff where

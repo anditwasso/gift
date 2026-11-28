@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{BinOp, Block, Expr, FnDecl, Span, Stmt};
 
+use super::P1MirOptimizationReport;
 use super::analysis::{
     collect_assigned_vars_block, collect_assigned_vars_expr, is_expr_pure, is_nonzero_const_int,
 };
-use super::P1MirOptimizationReport;
 
 // ============================================================================
 // Pass 2: GVN (Global Value Numbering via Canonical BTreeMap Keys, O(N log N))

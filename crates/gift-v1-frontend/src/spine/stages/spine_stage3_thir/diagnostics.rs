@@ -703,4 +703,3 @@ pub(super) fn frontend_diag_to_thir(diag: FrontendDiag) -> ThirDiagnostic {
     let (derivation, fix_hint) = classify_frontend_diag(&diag.code, &diag.message, diag.span);
     ThirDiagnostic::new(diag.code, diag.span, diag.message, derivation, fix_hint)
 }
-

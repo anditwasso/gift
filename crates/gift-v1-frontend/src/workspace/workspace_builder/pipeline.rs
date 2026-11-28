@@ -22,9 +22,7 @@ use super::discovery::{discover_gift_dir, resolve_module_build_order, select_ent
 use super::util::{
     normalize_rel_path, sanitize_cargo_name, sanitize_rust_ident, write_output_file,
 };
-use super::validation::{
-    validate_package_name, validate_safe_rel_path, verify_workspace_lockfile,
-};
+use super::validation::{validate_package_name, validate_safe_rel_path, verify_workspace_lockfile};
 use super::{DiscoveredModule, GiftParam, WorkspaceBuildOutput};
 
 /// Builds a multi-file Gift v1.0 workspace from `manifest_path` (`gift.toml`)

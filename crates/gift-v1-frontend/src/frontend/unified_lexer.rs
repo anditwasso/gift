@@ -784,32 +784,32 @@ impl<'a> Lexer<'a> {
             }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.scan_ident_or_keyword(start, line, col),
             other => {
-                if !other.is_ascii() {
-                    if let Some(ch) = self.src[start..].chars().next() {
-                        let extra = ch.len_utf8().saturating_sub(1);
-                        for _ in 0..extra {
-                            self.advance();
-                        }
-                        if ch.is_alphabetic() {
-                            while let Some(next_ch) = self.src[self.pos..].chars().next() {
-                                if next_ch.is_alphanumeric() || next_ch == '_' {
-                                    for _ in 0..next_ch.len_utf8() {
-                                        self.advance();
-                                    }
-                                } else {
-                                    break;
+                if !other.is_ascii()
+                    && let Some(ch) = self.src[start..].chars().next()
+                {
+                    let extra = ch.len_utf8().saturating_sub(1);
+                    for _ in 0..extra {
+                        self.advance();
+                    }
+                    if ch.is_alphabetic() {
+                        while let Some(next_ch) = self.src[self.pos..].chars().next() {
+                            if next_ch.is_alphanumeric() || next_ch == '_' {
+                                for _ in 0..next_ch.len_utf8() {
+                                    self.advance();
                                 }
+                            } else {
+                                break;
                             }
-                            self.diagnostics.push(LexDiagnostic {
-                                code: "E-LEX-NON-ASCII-IDENT",
-                                message: format!(
-                                    "Gift 标识符仅允许 ASCII 字母数字与下划线，检测到非 ASCII 标识符 `{}`",
-                                    &self.src[start..self.pos]
-                                ),
-                                span: Span::new(start as u32, self.pos as u32, line, col),
-                            });
-                            return;
                         }
+                        self.diagnostics.push(LexDiagnostic {
+                            code: "E-LEX-NON-ASCII-IDENT",
+                            message: format!(
+                                "Gift 标识符仅允许 ASCII 字母数字与下划线，检测到非 ASCII 标识符 `{}`",
+                                &self.src[start..self.pos]
+                            ),
+                            span: Span::new(start as u32, self.pos as u32, line, col),
+                        });
+                        return;
                     }
                 }
                 let code = if self.strict_p1 {
@@ -1323,10 +1323,7 @@ impl<'a> Lexer<'a> {
 
     fn scan_unit_suffix_if_valid(&mut self) -> bool {
         if self.peek().is_some_and(|b| b.is_ascii_uppercase()) {
-            while self
-                .peek()
-                .is_some_and(|b| b.is_ascii_alphanumeric())
-            {
+            while self.peek().is_some_and(|b| b.is_ascii_alphanumeric()) {
                 self.advance();
             }
             return true;
@@ -2088,7 +2085,11 @@ mod gap01_unit_literal_and_diag_tests {
         }
         // `10.50d` is allowed even in strict_p1 mode (not a raw float)
         let strict_dec = lex_strict_p1("bind amt = 10.50d");
-        assert!(strict_dec.diagnostics.is_empty(), "{:?}", strict_dec.diagnostics);
+        assert!(
+            strict_dec.diagnostics.is_empty(),
+            "{:?}",
+            strict_dec.diagnostics
+        );
     }
 
     #[test]
@@ -2225,7 +2226,10 @@ mod wave4_w42_diag_tests {
         let nfd_src = "bind label = \"caf\u{0065}\u{0301}\"";
         let nfd_out = lex(nfd_src);
         assert!(
-            nfd_out.diagnostics.iter().any(|d| d.code == "E-SYN-NON-NFC"),
+            nfd_out
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-NON-NFC"),
             "expected E-SYN-NON-NFC, got {:?}",
             nfd_out.diagnostics
         );

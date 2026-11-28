@@ -37,7 +37,6 @@
 //!
 //!   Rust 2024 clean (no `gen` identifiers)
 
-
 use crate::Program;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -654,4 +653,3 @@ fn is_go_keyword(s: &str) -> bool {
             | "var"
     )
 }
-

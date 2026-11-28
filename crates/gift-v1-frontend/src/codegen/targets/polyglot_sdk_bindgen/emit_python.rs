@@ -217,4 +217,3 @@ pub(super) fn emit_python_typed_py(ir: &ContractIr, known_types: &BTreeSet<Strin
 
     out
 }
-

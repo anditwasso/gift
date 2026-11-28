@@ -232,4 +232,3 @@ pub(super) fn emit_typescript_dts(ir: &ContractIr, known_types: &BTreeSet<String
 
     out
 }
-

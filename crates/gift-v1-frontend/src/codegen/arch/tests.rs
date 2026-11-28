@@ -68,7 +68,9 @@ fn parse_dont_validate_privatizes_fields_and_emits_try_new_for_public_invariants
     assert!(emitted.contains("    currency: String,"));
     assert!(!emitted.contains("    pub cents: i64,"));
     assert!(!emitted.contains("    pub currency: String,"));
-    assert!(emitted.contains("pub fn try_new(cents: i64, currency: String) -> Result<Self, String>"));
+    assert!(
+        emitted.contains("pub fn try_new(cents: i64, currency: String) -> Result<Self, String>")
+    );
     assert!(emitted.contains("if !(cents > 0)"));
     assert!(emitted.contains("pub fn cents(&self) -> i64"));
     assert!(emitted.contains("pub fn currency(&self) -> &String"));
@@ -239,7 +241,9 @@ fn macro_architecture_skeleton_enforces_hir09_and_emits_explicit_patterns() {
         assert!(es_code.contains("Payment"));
         assert!(es_code.contains("Authorized"));
         assert!(es_code.contains("Captured"));
-        assert!(!es_code.contains("unsafe"));
+        assert!(es_code.contains("#![forbid(unsafe_code)]"));
+        assert!(!es_code.contains("unsafe {"));
+        assert!(!es_code.contains("unsafe fn"));
     }
 
     // CQRS skeleton.
@@ -255,7 +259,9 @@ fn macro_architecture_skeleton_enforces_hir09_and_emits_explicit_patterns() {
         assert!(cqrs_code.contains("Inventory"));
         assert!(cqrs_code.contains("Restock"));
         assert!(cqrs_code.contains("Reserve"));
-        assert!(!cqrs_code.contains("unsafe"));
+        assert!(cqrs_code.contains("#![forbid(unsafe_code)]"));
+        assert!(!cqrs_code.contains("unsafe {"));
+        assert!(!cqrs_code.contains("unsafe fn"));
     }
 
     // Saga skeleton.
@@ -276,7 +282,9 @@ fn macro_architecture_skeleton_enforces_hir09_and_emits_explicit_patterns() {
         assert!(saga_code.contains("ReserveStock"));
         assert!(saga_code.contains("ChargeCard"));
         assert!(saga_code.contains("ShipOrder"));
-        assert!(!saga_code.contains("unsafe"));
+        assert!(saga_code.contains("#![forbid(unsafe_code)]"));
+        assert!(!saga_code.contains("unsafe {"));
+        assert!(!saga_code.contains("unsafe fn"));
     }
 }
 

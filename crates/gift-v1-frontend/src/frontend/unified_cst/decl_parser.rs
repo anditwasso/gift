@@ -10,7 +10,6 @@ use super::*;
 use crate::unified_lexer::{Span, TokenKind, visibility_of};
 
 impl<'a> Parser<'a> {
-
     pub(super) fn parse_angle_type_params(&mut self) -> Vec<String> {
         if self.peek_kind() != TokenKind::Lt {
             return Vec::new();
@@ -150,7 +149,7 @@ impl<'a> Parser<'a> {
             TokenKind::KwAlways | TokenKind::KwKeep | TokenKind::KwNever => {
                 self.parse_invariant_decl().map(CstItem::Invariant)
             }
-            TokenKind::KwBind => self.parse_bind_stmt().map(CstItem::TopBind),
+            TokenKind::KwBind => self.parse_bind_stmt(true).map(CstItem::TopBind),
             _ => {
                 let tok = self.bump();
                 self.error(
@@ -626,11 +625,7 @@ impl<'a> Parser<'a> {
                 break;
             };
             if !seen_fields.insert(name.clone()) {
-                self.error(
-                    "E-SYN-DUP-FIELD",
-                    format!("重复声明字段 `{name}`"),
-                    start,
-                );
+                self.error("E-SYN-DUP-FIELD", format!("重复声明字段 `{name}`"), start);
             }
             let ty = if self.peek_kind() == TokenKind::Colon {
                 self.bump();
@@ -668,30 +663,36 @@ impl<'a> Parser<'a> {
         fields
     }
 
-    pub(super) fn parse_port_body_members(&mut self) -> Option<Span> {
+    pub(super) fn parse_port_body_members(&mut self) -> Option<(Vec<PortMethodDecl>, Span)> {
         self.bump(); // `{`
+        let mut methods = Vec::new();
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
             match self.peek_kind() {
                 TokenKind::KwFn => {
-                    self.bump();
-                    if self.expect_ident("port 方法名").is_none() {
+                    let fn_kw = self.bump();
+                    let Some((m_name, _)) = self.expect_ident("port 方法名") else {
                         break;
-                    }
+                    };
                     let _ = self.parse_angle_type_params();
                     if self.expect_token(TokenKind::LParen, "`(`").is_none() {
                         break;
                     }
-                    let _ = self.parse_param_list();
-                    if self.expect_token(TokenKind::RParen, "`)`").is_none() {
+                    let m_params = self.parse_param_list();
+                    let Some(rp) = self.expect_token(TokenKind::RParen, "`)`") else {
                         break;
-                    }
-                    if self.peek_kind() == TokenKind::Arrow {
+                    };
+                    let mut end_span = rp.span;
+                    let m_ret_ty = if self.peek_kind() == TokenKind::Arrow {
                         self.bump();
-                        if self.parse_type().is_none() {
+                        let Some(ty) = self.parse_type() else {
                             break;
-                        }
-                    }
+                        };
+                        end_span = ty.span();
+                        Some(ty)
+                    } else {
+                        None
+                    };
                     if self.peek_kind() == TokenKind::Bang {
                         self.bump();
                         loop {
@@ -711,21 +712,36 @@ impl<'a> Parser<'a> {
                             }
                         }
                     }
-                    if self.is_contextual("within") && self.parse_within_clause().is_none() {
-                        break;
-                    }
+                    let m_within = if self.is_contextual("within") {
+                        let Some(w) = self.parse_within_clause() else {
+                            break;
+                        };
+                        end_span = w.span();
+                        Some(w)
+                    } else {
+                        None
+                    };
                     if self.is_contextual("round") {
                         self.bump();
                         if self.expect_ident("round 舍入模式").is_none() {
                             break;
                         }
                     }
-                    if self.peek_kind() == TokenKind::LBrace {
-                        let _ = self.parse_block();
+                    if self.peek_kind() == TokenKind::LBrace
+                        && let Some(blk) = self.parse_block()
+                    {
+                        end_span = blk.span;
                     }
                     if self.peek_kind() == TokenKind::Semicolon {
-                        self.bump();
+                        end_span = self.bump().span;
                     }
+                    methods.push(PortMethodDecl {
+                        name: m_name,
+                        params: m_params,
+                        ret_ty: m_ret_ty,
+                        within: m_within,
+                        span: fn_kw.span.merge(end_span),
+                    });
                 }
                 TokenKind::KwAlways | TokenKind::KwKeep | TokenKind::KwNever => {
                     self.parse_inline_invariant_clause();
@@ -747,7 +763,7 @@ impl<'a> Parser<'a> {
             }
         }
         let close = self.expect_token(TokenKind::RBrace, "`}`")?;
-        Some(close.span)
+        Some((methods, close.span))
     }
 
     pub(super) fn parse_port_decl(&mut self) -> Option<PortDecl> {
@@ -755,7 +771,7 @@ impl<'a> Parser<'a> {
         let (name, _) = self.expect_ident("port 名称")?;
         let visibility = visibility_of(&name);
         if self.peek_kind() == TokenKind::LBrace {
-            let close_span = self.parse_port_body_members()?;
+            let (methods, close_span) = self.parse_port_body_members()?;
             let within = if self.is_contextual("within") {
                 Some(self.parse_within_clause()?)
             } else {
@@ -768,6 +784,7 @@ impl<'a> Parser<'a> {
                 params: Vec::new(),
                 ret_ty: None,
                 within,
+                methods,
                 span: kw.span.merge(end_span),
             });
         }
@@ -798,6 +815,7 @@ impl<'a> Parser<'a> {
             params,
             ret_ty,
             within,
+            methods: Vec::new(),
             span: kw.span.merge(end_span),
         })
     }

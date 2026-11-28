@@ -753,7 +753,8 @@ fn extract_trailing_expr(s: &str) -> &str {
             continue;
         }
         // Allow `..=` inclusive range token inside receiver expression
-        if b == b'=' && i >= 3 && bytes.get(i - 2) == Some(&b'.') && bytes.get(i - 3) == Some(&b'.') {
+        if b == b'=' && i >= 3 && bytes.get(i - 2) == Some(&b'.') && bytes.get(i - 3) == Some(&b'.')
+        {
             i -= 1;
             continue;
         }
@@ -1318,18 +1319,21 @@ pub(super) fn lookup_hover_markdown(symbol: &str) -> Option<&'static str> {
     }
 }
 
-pub(super) fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, word: &str) -> Option<String> {
+pub(super) fn lookup_unified_dynamic_hover(
+    uri: &str,
+    src: &str,
+    line: usize,
+    word: &str,
+) -> Option<String> {
     if crate::detect_surface(src) == crate::Surface::Legacy {
         return None;
     }
-    if let Ok(entity) =
-        gift_v1_frontend::stage6_bitwidth_bridge::parse_omega_entity_intervals(src)
+    if let Ok(entity) = gift_v1_frontend::stage6_bitwidth_bridge::parse_omega_entity_intervals(src)
     {
         let mut matched_fields = Vec::new();
         for f in &entity.fields {
             if f.name == word {
-                let opt =
-                    gift_v1_frontend::bitwidth_synth::synthesize_optimal_int(f.interval);
+                let opt = gift_v1_frontend::bitwidth_synth::synthesize_optimal_int(f.interval);
                 matched_fields.push(format!(
                     "- `{}.{}`: 值域 `[{}..={}]` → 自动压缩 Rust 原生位宽 **`{}`**",
                     entity.entity_name,
@@ -1347,8 +1351,7 @@ pub(super) fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, wo
             ));
         }
         if entity.entity_name == word
-            && let Ok(cg) =
-                gift_v1_frontend::stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src)
+            && let Ok(cg) = gift_v1_frontend::stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src)
         {
             return Some(format!(
                 "**`{word}`** *(Gift 实体布局与 Wall-2 已证)*\n\n- 最优紧凑布局: `{} B`\n- 压缩比 vs i64: `{} bps`",
@@ -1417,4 +1420,3 @@ pub(super) fn lookup_local_symbol_hover(src: &str, symbol: &str) -> Option<Strin
         line_idx + 1
     ))
 }
-

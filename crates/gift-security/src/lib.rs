@@ -62,9 +62,9 @@ impl SecurityError {
     #[must_use]
     pub const fn diagnostic_code(&self) -> Option<&'static str> {
         match self {
-            Self::ExplicitIfcLeak { .. }
-            | Self::ImplicitIfcLeak { .. }
-            | Self::CtSelectLeak => Some("E-SEC-SECRET-LEAKAGE"),
+            Self::ExplicitIfcLeak { .. } | Self::ImplicitIfcLeak { .. } | Self::CtSelectLeak => {
+                Some("E-SEC-SECRET-LEAKAGE")
+            }
             Self::CapabilityBudgetExceeded { .. } => Some("E-CAP-BUDGET-EXCEEDED"),
             Self::UnknownVariable { .. }
             | Self::MissingDependency { .. }

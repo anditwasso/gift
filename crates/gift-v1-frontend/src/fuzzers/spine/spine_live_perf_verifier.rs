@@ -278,8 +278,8 @@ fn main() {{\n\
     let needs_drop_state: bool = core::mem::needs_drop::<VaultState>();\n\
     let needs_drop_event: bool = core::mem::needs_drop::<VaultEvent>();\n\
     let needs_drop_scratch: bool = core::mem::needs_drop::<StepScratch>();\n\
-    assert_eq!(align_state, 64, \"VaultState must be 64-byte cache-line aligned\");\n\
-    assert_eq!(align_scratch, 64, \"StepScratch must be 64-byte cache-line aligned\");\n\
+    assert_eq!(align_state, core::mem::align_of::<i128>(), \"VaultState must match natural i128 alignment (no blind cacheline align)\");\n\
+    assert!(align_scratch >= core::mem::align_of::<u64>(), \"StepScratch must satisfy natural u64+ alignment\");\n\
     assert!(!needs_drop_state, \"VaultState must own zero heap allocations\");\n\
     assert!(!needs_drop_event, \"VaultEvent must own zero heap allocations\");\n\
     assert!(!needs_drop_scratch, \"StepScratch must own zero heap allocations\");\n\
@@ -417,9 +417,10 @@ fn main() {{\n\
             "iteration mismatch: expected {iterations}, binary executed {iterations_executed}"
         ));
     }
-    if state_align_bytes != 64 {
+    if state_align_bytes != core::mem::align_of::<i128>() {
         return Err(format!(
-            "expected VaultState alignment 64 bytes, got {state_align_bytes}"
+            "expected VaultState alignment {} bytes (natural i128, no blind cacheline align), got {state_align_bytes}",
+            core::mem::align_of::<i128>()
         ));
     }
 
@@ -708,8 +709,8 @@ mod tests {
             .expect("1,000,000-step live rustc -O3 -D warnings benchmark must succeed");
 
         assert_eq!(report.iterations_executed, 1_000_000);
-        assert_eq!(report.state_align_bytes, 64);
-        assert!(report.state_size_bytes >= 32 && report.state_size_bytes.is_multiple_of(64));
+        assert_eq!(report.state_align_bytes, core::mem::align_of::<i128>());
+        assert!(report.state_size_bytes >= 32 && report.state_size_bytes.is_multiple_of(16));
         assert_eq!(report.hot_path_heap_allocations, 0);
         assert_eq!(
             report.initial_conserved_total,
@@ -725,7 +726,7 @@ mod tests {
         let zero_report =
             run_live_1m_zero_alloc_step_benchmark(0).expect("0-step live benchmark must succeed");
         assert_eq!(zero_report.iterations_executed, 0);
-        assert_eq!(zero_report.state_align_bytes, 64);
+        assert_eq!(zero_report.state_align_bytes, core::mem::align_of::<i128>());
         assert_eq!(zero_report.hot_path_heap_allocations, 0);
         assert_eq!(
             zero_report.final_conserved_total,
@@ -737,7 +738,7 @@ mod tests {
         let odd_report = run_live_1m_zero_alloc_step_benchmark(1_001)
             .expect("1,001-step odd live benchmark must succeed");
         assert_eq!(odd_report.iterations_executed, 1_001);
-        assert_eq!(odd_report.state_align_bytes, 64);
+        assert_eq!(odd_report.state_align_bytes, core::mem::align_of::<i128>());
         assert_eq!(odd_report.hot_path_heap_allocations, 0);
         assert_eq!(
             odd_report.final_conserved_total,

@@ -474,7 +474,11 @@ pub(super) fn parse_string_literal(raw: &str, line_no: usize) -> Result<String, 
     }
 }
 
-pub(super) fn expect_string(value: TomlValue, field: &str, line_no: usize) -> Result<String, ManifestError> {
+pub(super) fn expect_string(
+    value: TomlValue,
+    field: &str,
+    line_no: usize,
+) -> Result<String, ManifestError> {
     match value {
         TomlValue::Str(s) => Ok(s),
         _ => Err(ManifestError::parse(
@@ -499,7 +503,11 @@ pub(super) fn expect_non_empty_string(
     Ok(s)
 }
 
-pub(super) fn expect_bool(value: TomlValue, field: &str, line_no: usize) -> Result<bool, ManifestError> {
+pub(super) fn expect_bool(
+    value: TomlValue,
+    field: &str,
+    line_no: usize,
+) -> Result<bool, ManifestError> {
     match value {
         TomlValue::Bool(b) => Ok(b),
         _ => Err(ManifestError::parse(
@@ -509,7 +517,11 @@ pub(super) fn expect_bool(value: TomlValue, field: &str, line_no: usize) -> Resu
     }
 }
 
-pub(super) fn expect_u64(value: TomlValue, field: &str, line_no: usize) -> Result<u64, ManifestError> {
+pub(super) fn expect_u64(
+    value: TomlValue,
+    field: &str,
+    line_no: usize,
+) -> Result<u64, ManifestError> {
     match value {
         TomlValue::Int(n) => Ok(n),
         _ => Err(ManifestError::parse(
@@ -519,21 +531,39 @@ pub(super) fn expect_u64(value: TomlValue, field: &str, line_no: usize) -> Resul
     }
 }
 
-pub(super) fn expect_u32(value: TomlValue, field: &str, line_no: usize) -> Result<u32, ManifestError> {
+pub(super) fn expect_u32(
+    value: TomlValue,
+    field: &str,
+    line_no: usize,
+) -> Result<u32, ManifestError> {
     let n = expect_u64(value, field, line_no)?;
     u32::try_from(n).map_err(|_| {
-        ManifestError::parse(line_no, format!("integer value {n} out of u32 range for '{field}'"))
+        ManifestError::parse(
+            line_no,
+            format!("integer value {n} out of u32 range for '{field}'"),
+        )
     })
 }
 
-pub(super) fn expect_u8(value: TomlValue, field: &str, line_no: usize) -> Result<u8, ManifestError> {
+pub(super) fn expect_u8(
+    value: TomlValue,
+    field: &str,
+    line_no: usize,
+) -> Result<u8, ManifestError> {
     let n = expect_u64(value, field, line_no)?;
     u8::try_from(n).map_err(|_| {
-        ManifestError::parse(line_no, format!("integer value {n} out of u8 range for '{field}'"))
+        ManifestError::parse(
+            line_no,
+            format!("integer value {n} out of u8 range for '{field}'"),
+        )
     })
 }
 
-pub(super) fn expect_usize(value: TomlValue, field: &str, line_no: usize) -> Result<usize, ManifestError> {
+pub(super) fn expect_usize(
+    value: TomlValue,
+    field: &str,
+    line_no: usize,
+) -> Result<usize, ManifestError> {
     let n = expect_u64(value, field, line_no)?;
     usize::try_from(n).map_err(|_| {
         ManifestError::parse(

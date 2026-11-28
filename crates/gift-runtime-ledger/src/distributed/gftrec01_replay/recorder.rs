@@ -4,10 +4,8 @@
 
 //! `GftRec01Recorder` — redacting Zone C flight recorder.
 
-use super::trace::{compute_frame_digests, compute_genesis_digests, FrameDigestInput};
-use super::types::{
-    GftRec01Trace, PortDirection, PortOutcome, RecordedPortFrame, RedactionPolicy,
-};
+use super::trace::{FrameDigestInput, compute_frame_digests, compute_genesis_digests};
+use super::types::{GftRec01Trace, PortDirection, PortOutcome, RecordedPortFrame, RedactionPolicy};
 use super::{GFTREC01_MAGIC, GFTREC01_VERSION};
 use crate::zone_c_host_adapters::HostPortKind;
 use std::collections::BTreeMap;

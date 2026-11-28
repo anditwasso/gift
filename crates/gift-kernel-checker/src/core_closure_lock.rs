@@ -308,7 +308,8 @@ pub fn verify_manifest_core_closure(manifest_json: &[u8]) -> Result<(), Vec<Stri
     if policy.and_then(|v| v.get("m1_primary_target")) != Some(&serde_json::json!("rust_only")) {
         errors.push("BOUNDARY_MANIFEST.json: m1_primary_target must be rust_only".to_owned());
     }
-    if policy.and_then(|v| v.get("m0_js_policy")) != Some(&serde_json::json!("FROZEN_COMPAT_ONLY")) {
+    if policy.and_then(|v| v.get("m0_js_policy")) != Some(&serde_json::json!("FROZEN_COMPAT_ONLY"))
+    {
         errors.push("BOUNDARY_MANIFEST.json: m0_js_policy must be FROZEN_COMPAT_ONLY".to_owned());
     }
     if policy.and_then(|v| v.get("m1_js_expansion")) != Some(&serde_json::json!("FORBIDDEN")) {

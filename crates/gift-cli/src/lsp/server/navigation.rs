@@ -233,7 +233,6 @@ pub(super) fn document_end_position(src: &str) -> (usize, usize) {
     (line, col)
 }
 
-
 // ============================================================================
 // LSP 3.17 Daily Developer Features
 // codeAction, documentSymbol, references, signatureHelp
@@ -332,7 +331,10 @@ fn extract_err_variant_name(after_err: &str) -> String {
         .take_while(|b| is_scan_ident_continue(*b))
         .count();
     if ident_len > 0
-        && after_dot.as_bytes().first().is_some_and(|&b| is_scan_ident_start(b))
+        && after_dot
+            .as_bytes()
+            .first()
+            .is_some_and(|&b| is_scan_ident_start(b))
         && let Some(ident) = after_dot.get(..ident_len)
     {
         ident.to_string()
@@ -1113,7 +1115,10 @@ pub fn compute_references(
     locations
 }
 
-pub(super) fn compute_references_from_db(db: &IncrementalLspDb, params: Option<&Value>) -> Vec<GiftLocation> {
+pub(super) fn compute_references_from_db(
+    db: &IncrementalLspDb,
+    params: Option<&Value>,
+) -> Vec<GiftLocation> {
     let Some((uri, line, character)) = extract_text_document_position(params) else {
         return Vec::new();
     };
@@ -1301,7 +1306,10 @@ pub(super) fn compute_rename_from_db(
     compute_rename(db, &uri, line, character, new_name)
 }
 
-pub(super) fn compute_hover_from_db(db: &IncrementalLspDb, params: Option<&Value>) -> Option<Hover> {
+pub(super) fn compute_hover_from_db(
+    db: &IncrementalLspDb,
+    params: Option<&Value>,
+) -> Option<Hover> {
     let (uri, line, character) = extract_text_document_position(params)?;
     let doc = db.document(&uri)?;
     let (word, range, _) = extract_word_range_at(&doc.source, line, character)?;
@@ -1342,7 +1350,11 @@ pub(super) fn compute_hover_from_db(db: &IncrementalLspDb, params: Option<&Value
     })
 }
 
-pub(super) fn cursor_byte_offset(src: &str, target_line: usize, target_col: usize) -> Option<usize> {
+pub(super) fn cursor_byte_offset(
+    src: &str,
+    target_line: usize,
+    target_col: usize,
+) -> Option<usize> {
     let target_utf16 = u32::try_from(target_col).unwrap_or(u32::MAX);
     let mut current_line = 0usize;
     let mut line_start = 0usize;
@@ -1369,7 +1381,11 @@ pub(super) fn cursor_byte_offset(src: &str, target_line: usize, target_col: usiz
     }
 }
 
-pub(super) fn find_active_call_at_position(src: &str, line: usize, character: usize) -> Option<(String, u32)> {
+pub(super) fn find_active_call_at_position(
+    src: &str,
+    line: usize,
+    character: usize,
+) -> Option<(String, u32)> {
     let end_byte = cursor_byte_offset(src, line, character)?;
     let prefix = src.get(..end_byte)?;
     let bytes = prefix.as_bytes();
@@ -1599,4 +1615,3 @@ pub(super) fn compute_signature_help_from_db(
     let (uri, line, character) = extract_text_document_position(params)?;
     compute_signature_help(db, &uri, line, character)
 }
-

@@ -90,7 +90,9 @@ theorem erase_cons_self {Constraint : Type} [DecidableEq Constraint]
 
 theorem erase_cons_of_ne {Constraint : Type} [DecidableEq Constraint]
     {c x : Constraint} (hne : c ≠ x) (l : List Constraint) : (c :: l).erase x = c :: l.erase x := by
-  simp only [List.erase_cons, beq_false_of_ne hne]
+  rw [List.erase_cons]; split
+  · rename_i heq; exact False.elim (hne (eq_of_beq heq))
+  · rfl
 
 theorem mem_erase_of_dup {Constraint : Type} [DecidableEq Constraint]
     {c : Constraint} {l : List Constraint} (hc : c ∈ l) : c ∈ (c :: l).erase c := by

@@ -142,11 +142,30 @@ fn is_checked_op_question(toks: &[RawTok], q_idx: usize) -> bool {
 }
 
 /// Returns `true` when `toks[q_idx]` is a Gift P-1 postfix `?` try operator
-/// (excluding checked operators `/?`, `%?`, `+?`, `-?`, `*?` and forbidden `?.`).
+/// (excluding checked operators `/?`, `%?`, `+?`, `-?`, `*?`, doubled `?` after
+/// checked/binary operators such as `+??`/`-??`/`*??`, and forbidden `?.`).
 fn is_p1_postfix_try_question(toks: &[RawTok], q_idx: usize) -> bool {
-    toks[q_idx].is_punct("?")
-        && !is_checked_op_question(toks, q_idx)
-        && !(q_idx + 1 < toks.len() && toks[q_idx + 1].is_punct("."))
+    if !toks[q_idx].is_punct("?")
+        || is_checked_op_question(toks, q_idx)
+        || (q_idx + 1 < toks.len() && toks[q_idx + 1].is_punct("."))
+    {
+        return false;
+    }
+    let mut back = q_idx;
+    while back > 0 {
+        back -= 1;
+        let prev = &toks[back];
+        if prev.is_trivia() {
+            continue;
+        }
+        return match prev.kind {
+            RawKind::Number | RawKind::StrLit => true,
+            RawKind::Ident => !prev.is_keyword() || prev.is_ident("true") || prev.is_ident("false"),
+            RawKind::Punct => matches!(prev.text.as_str(), ")" | "]" | "}"),
+            RawKind::Whitespace | RawKind::LineComment | RawKind::BlockComment => false,
+        };
+    }
+    false
 }
 
 fn is_p1_continuation_prev(tok: &RawTok) -> bool {
@@ -1594,4 +1613,3 @@ pub(super) fn desugar_p1_surface_constructs(toks: &[RawTok]) -> Result<(String, 
     }
     Ok((out, true))
 }
-

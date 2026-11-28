@@ -13,9 +13,7 @@ use super::util::{sanitize_rust_ident, strip_keyword, to_pascal_case};
 use super::validation::{
     validate_diamond_dependencies, validate_package_name, validate_safe_rel_path,
 };
-use super::{
-    DiscoveredModule, GiftDesign, GiftFunction, GiftTransition, PackageDepPin,
-};
+use super::{DiscoveredModule, GiftDesign, GiftFunction, GiftTransition, PackageDepPin};
 
 pub(super) fn collect_external_dependencies(
     root_manifest: &GiftManifest,

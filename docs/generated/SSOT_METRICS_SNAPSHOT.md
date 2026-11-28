@@ -15,8 +15,8 @@
 | Lexer Token Definitions | **80** | [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) |
 | EBNF Grammar Productions | **150** (start: `Program`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
 | EBNF Unique Terminals | **73** (`;` forbidden: `True`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
-| `docs/` Markdown Files (excl. this snapshot) | **83** (225 Markdown tables) | [`docs/README.md`](../README.md) |
-| Repository-Wide Markdown Files (excl. this snapshot) | **130** (292 Markdown tables) | Repository root |
+| `docs/` Markdown Files (excl. this snapshot) | **83** (229 Markdown tables) | [`docs/README.md`](../README.md) |
+| Repository-Wide Markdown Files (excl. this snapshot) | **130** (296 Markdown tables) | Repository root |
 
 ## 2. Cargo Workspace Crates (`Cargo.toml`)
 
@@ -42,14 +42,14 @@ Full per-module theorem index: [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_
 
 | Domain | Leaf Modules | Theorems (`theorem`) | Lemmas (`lemma`) | Total Theorems | `sorry` | Lines of Lean |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Core | 14 | 327 | 0 | **327** | 0 | 5,596 |
-| Frontend | 10 | 273 | 0 | **273** | 0 | 5,576 |
-| Semantics | 13 | 259 | 0 | **259** | 0 | 4,633 |
+| Core | 14 | 327 | 0 | **327** | 0 | 5,613 |
+| Frontend | 10 | 273 | 0 | **273** | 0 | 5,575 |
+| Semantics | 13 | 259 | 0 | **259** | 0 | 4,643 |
 | Distributed | 9 | 224 | 0 | **224** | 0 | 4,434 |
 | Security | 7 | 112 | 0 | **112** | 0 | 1,965 |
-| Wall2 | 8 | 176 | 0 | **176** | 0 | 2,735 |
-| Integration | 8 | 132 | 0 | **132** | 0 | 3,234 |
-| **Total** | **69** | **1503** | **0** | **1503** | **0** | **28,173** |
+| Wall2 | 8 | 176 | 0 | **176** | 0 | 2,737 |
+| Integration | 8 | 132 | 0 | **132** | 0 | 3,242 |
+| **Total** | **69** | **1503** | **0** | **1503** | **0** | **28,209** |
 
 ## 4. Lexical Surface & Keyword Breakdown (`docs/spec/ref/tokens.json`)
 
@@ -85,22 +85,22 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 | **Layer 1: Machine-Readable SSOT** | `Cargo.toml`, `BOUNDARY_MANIFEST.json`, `docs/spec/ref/`, `proofs/lean4/`, `contracts/` | 0 | 0 | **95** (`2` manifests, `7` spec/ref, `79` Lean, `7` contracts) |
 | **Layer 2: Normative Specs & ADRs** | `docs/spec/*.md`, `docs/adr/*.md`, `docs/GOVERNANCE.md` | 40 | 93 | 0 |
 | **Layer 3: Engineering Reference, Guides & Status** | `docs/architecture/`, `docs/reference/`, `docs/guides/`, `docs/governance/`, `docs/MASTER_STATUS_TABLE.md`, `docs/README.md` | 34 | 121 | 0 |
-| **Layer 4: Generated Views & Historical Archive** | `docs/generated/` (excl. this snapshot), `docs/archive/` | 9 | 11 | **41** generated assets |
-| **Total (`docs/` Markdown Layers 2–4)** | All Markdown under `docs/` (excl. this snapshot) | **83** | **225** | **136** |
+| **Layer 4: Generated Views & Historical Archive** | `docs/generated/` (excl. this snapshot), `docs/archive/` | 9 | 15 | **47** generated assets |
+| **Total (`docs/` Markdown Layers 2–4)** | All Markdown under `docs/` (excl. this snapshot) | **83** | **229** | **142** |
 
 ## 7. Markdown File & Table Inventory
 
 | Directory Bucket | `.md` Files | Markdown Tables | Total Lines |
 | :--- | :---: | :---: | :---: |
-| `docs/ (root)` | 3 | 6 | 133 |
+| `docs/ (root)` | 3 | 6 | 130 |
 | `docs/spec/` | 17 | 65 | 2,725 |
 | `docs/adr/` | 22 | 28 | 1,439 |
 | `docs/architecture/` | 12 | 61 | 2,569 |
 | `docs/reference/` | 5 | 6 | 1,520 |
 | `docs/guides/` | 11 | 34 | 2,795 |
 | `docs/governance/` | 4 | 14 | 339 |
-| `docs/generated/` | 8 | 10 | 298 |
+| `docs/generated/` | 8 | 14 | 348 |
 | `docs/archive/` | 1 | 1 | 20 |
-| **Subtotal (`docs/`, excl. this snapshot)** | **83** | **225** | **11,838** |
-| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 47 | 67 | 3,172 |
-| **Repository Total (excl. this snapshot)** | **130** | **292** | **15,010** |
+| **Subtotal (`docs/`, excl. this snapshot)** | **83** | **229** | **11,885** |
+| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 47 | 67 | 3,194 |
+| **Repository Total (excl. this snapshot)** | **130** | **296** | **15,079** |

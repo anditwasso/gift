@@ -32,8 +32,7 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 
 use analysis::{
-    compute_and_verify_ptr4_stack_bytes, compute_schema_fingerprint,
-    resolve_zero_wasi_capabilities,
+    compute_and_verify_ptr4_stack_bytes, compute_schema_fingerprint, resolve_zero_wasi_capabilities,
 };
 use emit_embedded::emit_embedded_no_std_rs;
 use emit_wasm::{emit_wasm_policy_json, emit_wasm_wit};

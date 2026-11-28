@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-use super::emit_and_helpers::{
-    extract_invariant_stmt, parse_local_binding, sanitize_gift_expr,
-};
+use super::emit_and_helpers::{extract_invariant_stmt, parse_local_binding, sanitize_gift_expr};
 use super::*;
 
 // ============================================================================

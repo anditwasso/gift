@@ -32,7 +32,7 @@ theorem knaster_tarski_lfp_prefixed {α : Type u} (F : (α → Prop) → (α →
   hPre x (hMono (lfp F) P (knaster_tarski_lfp_least F P hPre) x hFx)
 
 theorem knaster_tarski_lfp_postfixed {α : Type u} (F : (α → Prop) → (α → Prop)) (hMono : Monotone F) :
-    ∀ x, lfp F x → F (lfp F) x := fun x hx =>
+    ∀ x, lfp F x → F (lfp F) x := fun _ hx =>
   hx (F (lfp F)) (fun y hFFy => hMono (F (lfp F)) (lfp F) (knaster_tarski_lfp_prefixed F hMono) y hFFy)
 
 theorem knaster_tarski_lfp_fixedpoint_iff {α : Type u} (F : (α → Prop) → (α → Prop)) (hMono : Monotone F) :
@@ -52,7 +52,7 @@ theorem knaster_tarski_gfp_postfixed {α : Type u} (F : (α → Prop) → (α �
   hMono P (gfp F) (knaster_tarski_gfp_greatest F P hPost) x (hPost x hPx)
 
 theorem knaster_tarski_gfp_prefixed {α : Type u} (F : (α → Prop) → (α → Prop)) (hMono : Monotone F) :
-    ∀ x, F (gfp F) x → gfp F x := fun x hFx =>
+    ∀ x, F (gfp F) x → gfp F x := fun _ hFx =>
   ⟨F (gfp F), fun y hFy => hMono (gfp F) (F (gfp F)) (knaster_tarski_gfp_postfixed F hMono) y hFy, hFx⟩
 
 theorem knaster_tarski_gfp_fixedpoint_iff {α : Type u} (F : (α → Prop) → (α → Prop)) (hMono : Monotone F) :

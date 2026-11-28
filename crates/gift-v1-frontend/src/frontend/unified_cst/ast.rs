@@ -70,12 +70,22 @@ pub struct FieldDecl {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortMethodDecl {
+    pub name: String,
+    pub params: Vec<ParamDecl>,
+    pub ret_ty: Option<CstType>,
+    pub within: Option<Expr>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortDecl {
     pub name: String,
     pub visibility: Visibility,
     pub params: Vec<ParamDecl>,
     pub ret_ty: Option<CstType>,
     pub within: Option<Expr>,
+    pub methods: Vec<PortMethodDecl>,
     pub span: Span,
 }
 
@@ -393,6 +403,11 @@ pub enum Expr {
     IncompleteLeadingDotVariant {
         span: Span,
     },
+    /// Postfix error/outcome propagation operator `expr?`.
+    Try {
+        expr: Box<Expr>,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -414,7 +429,8 @@ impl Expr {
             | Self::MapLit { span: s, .. }
             | Self::SetLit { span: s, .. }
             | Self::IncompleteMemberAccess { span: s, .. }
-            | Self::IncompleteLeadingDotVariant { span: s } => *s,
+            | Self::IncompleteLeadingDotVariant { span: s }
+            | Self::Try { span: s, .. } => *s,
             Self::When(w) => w.span,
             Self::Match(m) => m.span,
         }

@@ -654,8 +654,7 @@ impl std::error::Error for VisibilityEscapeError {}
 fn is_builtin_or_keyword_type_token(tok: &str) -> bool {
     matches!(
         tok,
-        "fn"
-            | "pub"
+        "fn" | "pub"
             | "type"
             | "struct"
             | "enum"

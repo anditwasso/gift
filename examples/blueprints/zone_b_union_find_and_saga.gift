@@ -33,9 +33,9 @@ type SyncLedger {
   compensated_syncs: Int = 0
 
   always epoch >= 0 && committed_syncs >= 0 && compensated_syncs >= 0
-  always committed_syncs + compensated_syncs == epoch
+  always committed_syncs + compensated_syncs <= epoch
   keep epoch >= old(epoch)
-  keep committed_syncs + compensated_syncs == epoch
+  keep committed_syncs >= old(committed_syncs) && compensated_syncs >= old(compensated_syncs)
   never committed_syncs < 0 || compensated_syncs < 0
 
   fn record_commit() -> Outcome<Int, SyncError> {

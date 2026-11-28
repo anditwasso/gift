@@ -165,4 +165,3 @@ fn escape_dot(raw: &str) -> String {
         .replace('\n', "\\n")
         .replace('\r', "")
 }
-

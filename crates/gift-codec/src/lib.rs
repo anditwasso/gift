@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 //! @spec(SPEC-M4)
 
 //! Canonical deterministic `GFCBOR1` wire codec and permanent-tombstone
@@ -131,10 +139,23 @@ pub const GFVM1_MAGIC: &[u8; 5] = b"GFVM1";
 /// Class 1 pre-allocation law: never pre-allocate more elements than
 /// `remaining_bytes / min_elem_bytes.max(1)` (and bounded by `cap`).
 #[must_use]
-pub const fn class1_bounded_prealloc(requested: usize, remaining_bytes: usize, min_elem_bytes: usize, cap: usize) -> usize {
-    let min_b = if min_elem_bytes == 0 { 1 } else { min_elem_bytes };
+pub const fn class1_bounded_prealloc(
+    requested: usize,
+    remaining_bytes: usize,
+    min_elem_bytes: usize,
+    cap: usize,
+) -> usize {
+    let min_b = if min_elem_bytes == 0 {
+        1
+    } else {
+        min_elem_bytes
+    };
     let max_possible = remaining_bytes / min_b;
-    let a = if requested < max_possible { requested } else { max_possible };
+    let a = if requested < max_possible {
+        requested
+    } else {
+        max_possible
+    };
     if a < cap { a } else { cap }
 }
 
@@ -148,7 +169,11 @@ impl CodecLimits {
     /// Returns the configured maximum nesting depth (Class 2 `[limits.codec]`, zero forced clamp).
     #[must_use]
     pub const fn effective_max_depth(&self) -> usize {
-        if self.max_depth == 0 { 1 } else { self.max_depth }
+        if self.max_depth == 0 {
+            1
+        } else {
+            self.max_depth
+        }
     }
 
     /// Returns the default maximum total `WireVal` node count (Class 2 `[limits.codec].zone_c_max_items`).

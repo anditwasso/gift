@@ -59,11 +59,7 @@ impl DiscriminantWidth {
     /// Selects `U8` for `count <= 256`, otherwise `U16`.
     #[must_use]
     pub const fn for_count(count: usize) -> Self {
-        if count <= 256 {
-            Self::U8
-        } else {
-            Self::U16
-        }
+        if count <= 256 { Self::U8 } else { Self::U16 }
     }
 
     /// Returns the Rust `#[repr(...)]` attribute for this discriminant width.
@@ -449,9 +445,7 @@ pub fn emit_state_machine_rust0(
     };
 
     let code = match strategy {
-        StateMachineStrategy::TypestatePhantomData => {
-            emit_typestate_phantom_data(graph, &analysis)
-        }
+        StateMachineStrategy::TypestatePhantomData => emit_typestate_phantom_data(graph, &analysis),
         StateMachineStrategy::EventDrivenStepInPlace => {
             emit_event_driven_step_in_place(graph, &analysis)
         }
@@ -799,10 +793,7 @@ fn emit_event_driven_step_in_place(
 
     let _ = writeln!(out);
     let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(
-        out,
-        "    pub const fn new(initial: {name}State) -> Self {{"
-    );
+    let _ = writeln!(out, "    pub const fn new(initial: {name}State) -> Self {{");
     let _ = writeln!(out, "        Self {{ state: initial }}");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
@@ -909,8 +900,10 @@ mod tests {
 
     #[test]
     fn test_emit_typestate_phantom_data_for_small_acyclic_graph() {
-        let mut limits = crate::workspace_manifest::Rust0ArchitectureLimits::default();
-        limits.typestate_max_states = 8;
+        let limits = crate::workspace_manifest::Rust0ArchitectureLimits {
+            typestate_max_states: 8,
+            ..crate::workspace_manifest::Rust0ArchitectureLimits::default()
+        };
 
         let graph = linear_order_graph();
         let (strategy, code) = emit_state_machine_rust0(&graph, &limits);
@@ -925,8 +918,10 @@ mod tests {
 
     #[test]
     fn test_emit_event_driven_step_in_place_for_cyclic_or_over_limit_graph() {
-        let mut limits = crate::workspace_manifest::Rust0ArchitectureLimits::default();
-        limits.typestate_max_states = 2;
+        let limits = crate::workspace_manifest::Rust0ArchitectureLimits {
+            typestate_max_states: 2,
+            ..crate::workspace_manifest::Rust0ArchitectureLimits::default()
+        };
 
         // Exceeds typestate_max_states (3 > 2)
         let graph = linear_order_graph();
@@ -942,8 +937,10 @@ mod tests {
 
     #[test]
     fn test_bfs_reachability_prunes_unreachable_states_and_cycles() {
-        let mut limits = crate::workspace_manifest::Rust0ArchitectureLimits::default();
-        limits.typestate_max_states = 8;
+        let limits = crate::workspace_manifest::Rust0ArchitectureLimits {
+            typestate_max_states: 8,
+            ..crate::workspace_manifest::Rust0ArchitectureLimits::default()
+        };
 
         // Reachable subgraph is acyclic (Init -> Done); unreachable subgraph has a cycle (DeadA <-> DeadB).
         let graph = DesignTransitionGraph {
@@ -1030,8 +1027,14 @@ mod tests {
         };
 
         let analysis = analyze_state_graph_scc_and_reachability(&graph, "Init");
-        assert_eq!(analysis.acyclic_prefix_states, vec!["Init", "Authenticated"]);
-        assert_eq!(analysis.cyclic_core_states, vec!["Active", "Paused", "Closed"]);
+        assert_eq!(
+            analysis.acyclic_prefix_states,
+            vec!["Init", "Authenticated"]
+        );
+        assert_eq!(
+            analysis.cyclic_core_states,
+            vec!["Active", "Paused", "Closed"]
+        );
         assert_eq!(analysis.cyclic_sccs.len(), 1);
         assert_eq!(analysis.cyclic_sccs[0], vec!["Active", "Paused"]);
         assert_eq!(analysis.dead_end_trap_states, vec!["Closed"]);

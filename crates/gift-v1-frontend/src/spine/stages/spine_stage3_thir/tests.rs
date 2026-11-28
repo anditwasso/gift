@@ -124,8 +124,8 @@ fn test_unknown_field_and_unknown_variant_rejected() {
         }
     "#;
     let bad_field_prog = crate::parse(bad_field_src).expect("bad field source must parse");
-    let field_diags = check_program_to_thir(&bad_field_prog)
-        .expect_err("unknown field access must be rejected");
+    let field_diags =
+        check_program_to_thir(&bad_field_prog).expect_err("unknown field access must be rejected");
     assert!(
         field_diags.iter().any(|d| d.code == "E-TYP-UNKNOWN-FIELD"),
         "expected E-TYP-UNKNOWN-FIELD, got: {field_diags:?}"
@@ -138,8 +138,7 @@ fn test_unknown_field_and_unknown_variant_rejected() {
             Status.Pending
         }
     "#;
-    let bad_variant_prog =
-        crate::parse(bad_variant_src).expect("bad variant source must parse");
+    let bad_variant_prog = crate::parse(bad_variant_src).expect("bad variant source must parse");
     let variant_diags = check_program_to_thir(&bad_variant_prog)
         .expect_err("unknown enum variant must be rejected");
     assert!(
@@ -268,8 +267,7 @@ fn test_generic_function_instantiation_and_coherence() {
             same(1, true)
         }
     "#;
-    let conflict_prog =
-        crate::parse(conflict_src).expect("conflicting generic call must parse");
+    let conflict_prog = crate::parse(conflict_src).expect("conflicting generic call must parse");
     let conflict_diags = check_program_with_protocol_coherence(&conflict_prog)
         .expect_err("conflicting generic instantiation must fail");
     let mismatch = conflict_diags
@@ -302,8 +300,7 @@ fn test_generic_function_instantiation_and_coherence() {
         type BadCache = { entries: BTreeMap<Int> };
         fn ok() -> Int { 1 }
     "#;
-    let bad_btree_prog =
-        crate::parse(bad_btree_src).expect("BTreeMap with wrong arity must parse");
+    let bad_btree_prog = crate::parse(bad_btree_src).expect("BTreeMap with wrong arity must parse");
     let btree_diags = check_program_with_protocol_coherence(&bad_btree_prog)
         .expect_err("BTreeMap<Int> missing value type must be rejected");
     assert!(
@@ -398,10 +395,9 @@ fn test_decimal_and_duration_literal_type_checking() {
             12.5d + 1.25d
         }
     "#;
-    let scale_prog =
-        crate::parse(scale_mismatch_src).expect("decimal scale mismatch must parse");
-    let scale_diags = check_program_to_thir(&scale_prog)
-        .expect_err("mismatched decimal scales must fail THIR");
+    let scale_prog = crate::parse(scale_mismatch_src).expect("decimal scale mismatch must parse");
+    let scale_diags =
+        check_program_to_thir(&scale_prog).expect_err("mismatched decimal scales must fail THIR");
     assert!(
         scale_diags
             .iter()
@@ -428,8 +424,8 @@ fn test_decimal_and_duration_literal_type_checking() {
         }
     "#;
     let bad_ret_prog = crate::parse(bad_ret_src).expect("duration returned as Bool must parse");
-    let bad_ret_diags = check_program_to_thir(&bad_ret_prog)
-        .expect_err("duration returned as Bool must fail THIR");
+    let bad_ret_diags =
+        check_program_to_thir(&bad_ret_prog).expect_err("duration returned as Bool must fail THIR");
     assert!(
         bad_ret_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
         "expected E-TYP-MISMATCH, got: {bad_ret_diags:?}"
@@ -461,8 +457,7 @@ fn test_record_and_enum_type_mismatches() {
             Account { balance: 100 }
         }
     "#;
-    let missing_prog =
-        crate::parse(missing_field_src).expect("missing record field must parse");
+    let missing_prog = crate::parse(missing_field_src).expect("missing record field must parse");
     let missing_diags = check_program_to_thir(&missing_prog)
         .expect_err("missing field in record literal must fail THIR");
     assert!(
@@ -518,8 +513,7 @@ fn test_stage3_thir_invokes_native_final_paradigm_bridge() {
         }
     "#;
     let rtti_prog = crate::parse(rtti_src).expect("rtti test must parse");
-    let rtti_diags =
-        check_program_to_thir(&rtti_prog).expect_err("typeof must fail Stage 3 THIR");
+    let rtti_diags = check_program_to_thir(&rtti_prog).expect_err("typeof must fail Stage 3 THIR");
     assert!(
         rtti_diags
             .iter()
@@ -545,7 +539,10 @@ fn test_stage3_thir_invokes_native_final_paradigm_bridge() {
     let codes: BTreeSet<&str> = diags.iter().map(|d| d.code.as_str()).collect();
     assert!(codes.contains("E-TYP-LET-MISMATCH"), "got: {codes:?}");
     assert!(codes.contains("E-TYP-COND-NOT-BOOL"), "got: {codes:?}");
-    assert!(codes.contains("E-TYP-WHEN-BRANCH-MISMATCH"), "got: {codes:?}");
+    assert!(
+        codes.contains("E-TYP-WHEN-BRANCH-MISMATCH"),
+        "got: {codes:?}"
+    );
     assert!(codes.contains("E-TYP-REDUNDANT-ARM"), "got: {codes:?}");
     assert!(codes.contains("E-TYP-NON-EXHAUSTIVE"), "got: {codes:?}");
 }

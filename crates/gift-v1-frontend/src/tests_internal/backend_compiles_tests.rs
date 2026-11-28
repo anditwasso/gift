@@ -2,28 +2,26 @@
 // @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
-//! Backend compilability gate for the Gift P-1 direct lowerer.
+//! Backend compilability gate for the Gift P-1 Single-Spine codegen exit.
 //!
-//! `unified_direct_lower::emit_rust0` is the single codegen exit for P-1 programs:
-//! if its emitted Rust is rejected by `rustc`, `build` cannot deliver working artifacts.
-//! This gate enforces that invariant directly:
+//! `spine_driver::spine_p1_build_source` is the single codegen exit for P-1 programs: if its
+//! emitted Rust is rejected by `rustc`, `build` cannot deliver working artifacts. This gate
+//! enforces that invariant directly:
 //!
 //!
-//!   For every program in `tests/conformance/crucible/` that passes lexing, parsing, and
-//!    lowering with zero diagnostics, emits Rust and compiles it with `rustc --edition 2024`;
+//!   For every program in `tests/conformance/crucible/` that passes Stages 1-5 with zero
+//!    diagnostics, emits Rust-0 and compiles it with `rustc --edition 2024`;
 //!
 //!   On compilation failure, prints full stderr and the generated source for direct diagnosis;
 //!
 //!   When `rustc` is unavailable, prints `HONEST-SKIP` rather than a false pass.
 //!
 //! Note: This gate verifies compilability only; behavioral equivalence is covered by `v27_interp`.
+//! The retired two-path emitter (`unified_direct_lower::emit_rust0`) is deliberately not gated
+//! here: it no longer produces shipping artifacts, so gating it measured a path users never run.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-use crate::unified_cst::parse;
-use crate::unified_direct_lower::{emit_rust0, lower_program};
-use crate::unified_lexer::lex;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -71,33 +69,12 @@ fn fresh_dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// Runs the full P-1 frontend on the given source and returns emitted Rust, or the first stage's diagnostics.
-fn emit_or_diagnostics(src: &str) -> Result<String, Vec<String>> {
-    let lexed = lex(src);
-    if !lexed.diagnostics.is_empty() {
-        return Err(lexed
-            .diagnostics
-            .iter()
-            .map(|d| format!("[{}] {}", d.code, d.message))
-            .collect());
-    }
-    let cst = parse(&lexed.tokens);
-    if !cst.diagnostics.is_empty() {
-        return Err(cst
-            .diagnostics
-            .iter()
-            .map(|d| format!("[{}] {}", d.code, d.message))
-            .collect());
-    }
-    let hir = lower_program(&cst);
-    if !hir.diagnostics.is_empty() {
-        return Err(hir
-            .diagnostics
-            .iter()
-            .map(|d| format!("[{}] {}", d.code, d.message))
-            .collect());
-    }
-    Ok(emit_rust0(&hir))
+/// Runs the shipping P-1 codegen exit (Single-Spine Stages 1→6A) on the given source and
+/// returns the emitted `#![forbid(unsafe_code)]` Rust-0 crate, or the diagnostics that
+/// rejected it.
+fn emit_or_diagnostics(module_name: &str, src: &str) -> Result<String, Vec<String>> {
+    crate::spine_driver::spine_p1_build_source(module_name, src)
+        .map(|(_report, rust_source)| rust_source)
 }
 
 #[test]
@@ -125,8 +102,14 @@ fn every_conformant_crucible_program_emits_compilable_rust() {
             .unwrap_or("<unnamed>")
             .to_string();
         let src = std::fs::read_to_string(path).expect("读取示例源码");
+        // The module name becomes a Rust identifier in the emitted crate, so it must not carry
+        // the `.gift` suffix (the CLI sanitises it the same way before calling the pipeline).
+        let module_name = format!(
+            "crucible_{}",
+            name.trim_end_matches(".gift").replace(['-', '.'], "_")
+        );
 
-        let rust_src = match emit_or_diagnostics(&src) {
+        let rust_src = match emit_or_diagnostics(&module_name, &src) {
             Ok(code) => code,
             Err(diags) => {
                 // Programs not yet accepted by the frontend are outside this gate's scope and tracked separately.
@@ -185,7 +168,7 @@ fn forbidden_surfaces_never_reach_the_emitter() {
         ("at_attribute", "@inline\ndecide f() -> Int {\n  1\n}\n"),
     ];
     for (tag, src) in cases {
-        let err = emit_or_diagnostics(src)
+        let err = emit_or_diagnostics(tag, src)
             .err()
             .unwrap_or_else(|| panic!("`{tag}` 必须被前端拒绝，实际发射成功"));
         assert!(!err.is_empty(), "`{tag}` 必须给出诊断");

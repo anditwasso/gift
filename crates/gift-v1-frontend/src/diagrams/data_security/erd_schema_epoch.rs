@@ -452,4 +452,3 @@ pub(super) fn build_erd_schema_epoch_diagram(
         extra_format_body: dbml,
     }
 }
-

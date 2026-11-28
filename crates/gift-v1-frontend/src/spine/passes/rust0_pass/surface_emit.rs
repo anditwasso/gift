@@ -4,6 +4,7 @@
 
 //! P-1 surface AST to Rust 2024 codegen emission and default-value synthesis.
 
+use super::super::validate_ident;
 use super::layout::{
     P1ModuleIndex, align_up, compute_fields_copy_and_layout, emit_p1_optimal_repr_helpers,
     estimate_rust_type_align_size, is_copy_rust_type, is_static_string_literal,
@@ -11,7 +12,6 @@ use super::layout::{
     refine_p1_module_optimal_reprs, reorder_p1_fields_by_alignment, reorder_p1_fields_with_plan,
     surface_inline_attr_for_pure_fn,
 };
-use super::super::validate_ident;
 use super::surface_parse::{parse_p1_module, split_top_level, strip_p1_line_comments};
 use super::*;
 use crate::proof_erasure_layout::P1ErasureAndLayoutPlan;
@@ -47,8 +47,7 @@ pub(super) fn emit_p1_surface_source_to_rust0_with_plan(
     if let Err(err) = validate_ident(module_name, "module") {
         errors.push(err);
     }
-    if let Err(mut surface_errs) = crate::unified_cst::validate_p1_zero_overload_surface(source)
-    {
+    if let Err(mut surface_errs) = crate::unified_cst::validate_p1_zero_overload_surface(source) {
         errors.append(&mut surface_errs);
     }
     if !errors.is_empty() {

@@ -1,19 +1,19 @@
 {
   "schema_version": "gift.wasm.policy.v1",
   "target": "wasm32-wasip2",
-  "project": "v1_0_spine_suite",
-  "wit_package": "gift:v1-0-spine-suite@1.0.0",
-  "wit_world": "v1-0-spine-suite-edge",
-  "schema_fingerprint": "0x1cd93a19dc00aab7",
+  "project": "gift_project",
+  "wit_package": "gift:gift-project@1.0.0",
+  "wit_world": "gift-project-edge",
+  "schema_fingerprint": "0x2de068d7f8e37ca4",
   "zero_wasi_default_deny": true,
   "max_capabilities": 5,
-  "enabled_capability_count": 2,
+  "enabled_capability_count": 1,
   "allowed_capabilities": [
     {
       "id": "http_incoming",
       "wasi_interface": "wasi:http/incoming-handler@0.2.0",
       "mode": "export",
-      "enabled": true,
+      "enabled": false,
       "reason": "Edge HTTP ingress handler for Gift core_m0 dispatch"
     },
     {
@@ -58,7 +58,7 @@
   ],
   "memory_and_stack": {
     "ptr_bytes": 4,
-    "ptr4_stack_bytes": 624,
+    "ptr4_stack_bytes": 416,
     "max_stack_bytes": 16384,
     "zero_alloc_core": true,
     "linear_memory_max_pages": 16

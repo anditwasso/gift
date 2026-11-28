@@ -213,8 +213,8 @@ fn rejects_empty_project_name_and_empty_files() {
     assert!(err_proj.contains(ERR_TARGET_INVALID_PROJECT));
 
     let empty_files = BTreeMap::new();
-    let err_files = emit_multi_target_artifacts("demo", &empty_files)
-        .expect_err("empty file map must fail");
+    let err_files =
+        emit_multi_target_artifacts("demo", &empty_files).expect_err("empty file map must fail");
     assert!(err_files.contains(ERR_TARGET_EMPTY_FILES));
 }
 

@@ -2,9 +2,7 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
-use std::io::BufRead;
-#[cfg(test)]
-use std::io::Read;
+use std::io::{BufRead, Read};
 
 #[cfg(test)]
 use super::types::{MAX_SMT_SEXPR_BYTES, MAX_SMT_SEXPR_DEPTH};
@@ -158,9 +156,7 @@ fn validate_smt_fragment(
                 if let Some(st) = top_head_start.take() {
                     let head = text.get(st..idx).ok_or_else(|| {
                         let ctx = format_smt_context(context, label);
-                        SmtPoolError::ProtocolError(format!(
-                            "invalid SMT-LIB2 head slice in {ctx}"
-                        ))
+                        SmtPoolError::ProtocolError(format!("invalid SMT-LIB2 head slice in {ctx}"))
                     })?;
                     check_forbidden_top_level_head(head, context, label)?;
                     awaiting_top_head = false;
@@ -169,9 +165,7 @@ fn validate_smt_fragment(
                 if let Some(st) = top_head_start.take() {
                     let head = text.get(st..idx).ok_or_else(|| {
                         let ctx = format_smt_context(context, label);
-                        SmtPoolError::ProtocolError(format!(
-                            "invalid SMT-LIB2 head slice in {ctx}"
-                        ))
+                        SmtPoolError::ProtocolError(format!("invalid SMT-LIB2 head slice in {ctx}"))
                     })?;
                     check_forbidden_top_level_head(head, context, label)?;
                 }
@@ -348,9 +342,7 @@ pub(super) fn read_balanced_sexpr_bounded<R: BufRead>(
         }
 
         line.clear();
-        let n = reader
-            .by_ref()
-            .take((remaining as u64).saturating_add(1))
+        let n = Read::take(&mut *reader, (remaining as u64).saturating_add(1))
             .read_line(&mut line)
             .map_err(|e| SmtPoolError::IoFailure(e.to_string()))?;
         if n == 0 {

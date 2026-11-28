@@ -3,13 +3,13 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-use crate::workspace_manifest::{GiftLockfile, parse_gift_toml};
 use crate::wire_contracts::{
     GFI1_MAGIC, GFTSPAN1_MAGIC, can_early_cutoff, decode_gfi1, decode_gftspan1,
 };
+use crate::workspace_manifest::{GiftLockfile, parse_gift_toml};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -142,8 +142,7 @@ fn entry_check(x: i64) -> i64 {
 
     // Check GFI1 interface files round-trip cleanly
     for mod_name in &output.build_order {
-        let iface_raw =
-            fs::read(out_dir.join(format!("target/{mod_name}.gift_iface"))).unwrap();
+        let iface_raw = fs::read(out_dir.join(format!("target/{mod_name}.gift_iface"))).unwrap();
         assert_eq!(&iface_raw[..4], GFI1_MAGIC);
         let decoded_iface = decode_gfi1(&iface_raw).expect("GFI1 should decode");
         assert_eq!(decoded_iface.module_name, *mod_name);
@@ -254,8 +253,7 @@ fn rejects_cyclic_module_imports() {
     )
     .unwrap();
 
-    let err =
-        build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out")).unwrap_err();
+    let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out")).unwrap_err();
     assert!(err.contains("E-MOD-CYCLE"));
 
     let _ = fs::remove_dir_all(&root);
@@ -331,8 +329,7 @@ fn errors_cleanly_when_no_gift_sources_exist() {
     )
     .unwrap();
 
-    let err =
-        build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out")).unwrap_err();
+    let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out")).unwrap_err();
     assert!(err.contains("no .gift source modules discovered"));
 
     let _ = fs::remove_dir_all(&root);
@@ -497,9 +494,10 @@ sqlx = { version = "0.8", features = ["runtime-tokio"] }
 
     let cargo_toml = fs::read_to_string(out_dir.join("Cargo.toml")).unwrap();
     assert!(cargo_toml.contains("blake3 = \"1.5\""));
-    assert!(cargo_toml.contains(
-        "sqlx = { version = \"0.8\", features = [\"postgres\", \"runtime-tokio\"] }"
-    ));
+    assert!(
+        cargo_toml
+            .contains("sqlx = { version = \"0.8\", features = [\"postgres\", \"runtime-tokio\"] }")
+    );
     assert!(!cargo_toml.contains("core-pkg ="));
 
     let _ = fs::remove_dir_all(&root);
@@ -530,7 +528,10 @@ fn rt09_rejects_path_traversal_and_absolute_path_injection() {
     .unwrap();
     let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
         .expect_err("workspace member path traversal must fail closed");
-    assert!(err.contains("E-PKG-PATH-TRAVERSAL"), "unexpected error: {err}");
+    assert!(
+        err.contains("E-PKG-PATH-TRAVERSAL"),
+        "unexpected error: {err}"
+    );
 
     // End-to-end: external dependency absolute path injection is rejected fail-closed.
     let root2 = make_temp_dir("rt09_dep_abs_path");
@@ -548,7 +549,10 @@ fn rt09_rejects_path_traversal_and_absolute_path_injection() {
     .unwrap();
     let err2 = build_multi_file_workspace(&ws2.join("gift.toml"), &root2.join("out"))
         .expect_err("absolute dependency path must fail closed");
-    assert!(err2.contains("E-PKG-PATH-TRAVERSAL"), "unexpected error: {err2}");
+    assert!(
+        err2.contains("E-PKG-PATH-TRAVERSAL"),
+        "unexpected error: {err2}"
+    );
 
     let _ = fs::remove_dir_all(&root);
     let _ = fs::remove_dir_all(&root2);
@@ -580,7 +584,10 @@ fn rt09_rejects_empty_and_illegal_package_names() {
     .unwrap();
     let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
         .expect_err("illegal package name must fail closed");
-    assert!(err.contains("E-PKG-INVALID-NAME"), "unexpected error: {err}");
+    assert!(
+        err.contains("E-PKG-INVALID-NAME"),
+        "unexpected error: {err}"
+    );
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -605,7 +612,10 @@ fn rt09_rejects_lockfile_missing_or_malformed_hashes() {
     missing_entry.entries.remove("src/main.gift");
     let err = verify_workspace_lockfile(&missing_entry, &inputs)
         .expect_err("lockfile missing required entry must fail closed");
-    assert!(err.contains("E-PKG-LOCK-INTEGRITY"), "unexpected error: {err}");
+    assert!(
+        err.contains("E-PKG-LOCK-INTEGRITY"),
+        "unexpected error: {err}"
+    );
 
     // Empty / non-hex hash in lockfile entry.
     let mut empty_hash = valid_lock.clone();
@@ -614,7 +624,10 @@ fn rt09_rejects_lockfile_missing_or_malformed_hashes() {
         .insert("src/main.gift".to_string(), String::new());
     let err2 = verify_workspace_lockfile(&empty_hash, &inputs)
         .expect_err("lockfile entry with empty hash must fail closed");
-    assert!(err2.contains("E-PKG-LOCK-INTEGRITY"), "unexpected error: {err2}");
+    assert!(
+        err2.contains("E-PKG-LOCK-INTEGRITY"),
+        "unexpected error: {err2}"
+    );
 
     // Path traversal key inside lockfile entries.
     let mut bad_path_lock = valid_lock.clone();
@@ -624,7 +637,10 @@ fn rt09_rejects_lockfile_missing_or_malformed_hashes() {
     let required: BTreeSet<String> = inputs.keys().cloned().collect();
     let err3 = validate_lockfile_integrity(&bad_path_lock, &required)
         .expect_err("lockfile entry with '..' path traversal must fail closed");
-    assert!(err3.contains("E-PKG-LOCK-INTEGRITY"), "unexpected error: {err3}");
+    assert!(
+        err3.contains("E-PKG-LOCK-INTEGRITY"),
+        "unexpected error: {err3}"
+    );
 
     // End-to-end: tampered existing gift.lock on disk with empty hash fails closed.
     let root = make_temp_dir("rt09_tampered_lock");
@@ -650,7 +666,10 @@ fn rt09_rejects_lockfile_missing_or_malformed_hashes() {
     .unwrap();
     let err4 = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
         .expect_err("workspace with missing-hash gift.lock must fail closed");
-    assert!(err4.contains("E-PKG-LOCK-INTEGRITY"), "unexpected error: {err4}");
+    assert!(
+        err4.contains("E-PKG-LOCK-INTEGRITY"),
+        "unexpected error: {err4}"
+    );
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -712,43 +731,41 @@ fn rejects_cyclic_package_and_wildcard_imports_in_workspace_builder() {
     fs::create_dir_all(ws_dir.join("crates/b/src")).unwrap();
     fs::write(
         ws_dir.join("gift.toml"),
-        "[workspace]
+        r#"[workspace]
 members = ["crates/a", "crates/b"]
-",
+"#,
     )
     .unwrap();
     fs::write(
         ws_dir.join("crates/a/gift.toml"),
-        "[package]
+        r#"[package]
 name = "pkg_a"
 version = "0.1.0"
 
 [dependencies]
 pkg_b = { path = "../b" }
-",
+"#,
     )
     .unwrap();
     fs::write(
         ws_dir.join("crates/b/gift.toml"),
-        "[package]
+        r#"[package]
 name = "pkg_b"
 version = "0.1.0"
 
 [dependencies]
 pkg_a = { path = "../a" }
-",
+"#,
     )
     .unwrap();
     fs::write(
         ws_dir.join("crates/a/src/a.gift"),
-        "fn fa(x: i64) -> i64 { return x }
-",
+        "fn fa(x: i64) -> i64 { return x }\n",
     )
     .unwrap();
     fs::write(
         ws_dir.join("crates/b/src/b.gift"),
-        "fn fb(x: i64) -> i64 { return x }
-",
+        "fn fb(x: i64) -> i64 { return x }\n",
     )
     .unwrap();
 
@@ -763,10 +780,10 @@ pkg_a = { path = "../a" }
     fs::create_dir_all(wild_ws.join("src")).unwrap();
     fs::write(
         wild_ws.join("gift.toml"),
-        "[package]
+        r#"[package]
 name = "wild_app"
 version = "0.1.0"
-",
+"#,
     )
     .unwrap();
     fs::write(
@@ -788,8 +805,8 @@ fn main(x: i64) -> i64 { return x }
 
 #[test]
 fn discovers_vault_ledger_workspace_from_manifest_dir() {
-    let vault_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/workspaces/vault_ledger");
+    let vault_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/workspaces/vault_ledger");
     let discovered = discover_workspace_from_manifest_dir(&vault_dir)
         .expect("vault_ledger workspace should discover cleanly");
     assert_eq!(discovered.package_name, "v1_0_workspace_demo");

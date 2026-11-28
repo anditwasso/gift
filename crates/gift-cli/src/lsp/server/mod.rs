@@ -27,9 +27,11 @@ pub use navigation::{
 };
 pub use protocol::{
     escape_json_string, handle_p1_jsonrpc_message, read_lsp_frame, read_lsp_frame_with_config,
-    run_p1_stdio_loop_io, run_sota_stdio_loop, run_sota_stdio_loop_with_server, run_stdio_loop,
-    run_stdio_loop_with_server, run_stdio_lsp_loop, write_lsp_frame,
+    run_p1_stdio_loop_io, run_stdio_loop, run_stdio_loop_with_server, run_stdio_lsp_loop,
+    write_lsp_frame,
 };
+#[cfg(feature = "sota-wheels")]
+pub use protocol::{run_sota_stdio_loop, run_sota_stdio_loop_with_server};
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -49,10 +51,9 @@ use completion::{
     lookup_unified_dynamic_hover,
 };
 use navigation::{
-    compute_code_actions_from_db, compute_document_symbols_from_db,
-    compute_prepare_rename_from_db, compute_references_from_db, compute_rename_from_db,
-    compute_signature_help_from_db, document_end_position, extract_word_at,
-    find_local_definition,
+    compute_code_actions_from_db, compute_document_symbols_from_db, compute_prepare_rename_from_db,
+    compute_references_from_db, compute_rename_from_db, compute_signature_help_from_db,
+    document_end_position, extract_word_at, find_local_definition,
 };
 use protocol::{
     extract_did_change_events, extract_did_open, extract_text_document_position,
@@ -255,7 +256,6 @@ pub struct IncrementalUpdateOutcome {
     pub rechecked_dependents: Vec<String>,
     pub diagnostics: Vec<LspDiagnostic>,
 }
-
 
 /// Stateful JSON-RPC 2.0 Language Server for Gift v1 backed by `IncrementalLspDb`.
 pub struct LspServer {
@@ -719,15 +719,13 @@ impl LspServer {
             gift_v1_frontend::stage6_bitwidth_bridge::parse_omega_entity_intervals(src)
         {
             let wall2_ok =
-                gift_v1_frontend::stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src)
-                    .is_ok();
+                gift_v1_frontend::stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src).is_ok();
             return entity
                 .fields
                 .iter()
                 .map(|f| {
                     let (hint_line, hint_col) = find_omega_field_hint_position(src, &f.name);
-                    let opt =
-                        gift_v1_frontend::bitwidth_synth::synthesize_optimal_int(f.interval);
+                    let opt = gift_v1_frontend::bitwidth_synth::synthesize_optimal_int(f.interval);
                     let label = if wall2_ok {
                         format!(
                             ": {} [{}..={}] (Wall2)",
@@ -840,4 +838,3 @@ impl LspServer {
         Vec::new()
     }
 }
-

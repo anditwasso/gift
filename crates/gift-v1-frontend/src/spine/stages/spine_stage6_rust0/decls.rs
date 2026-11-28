@@ -31,7 +31,9 @@ fn is_vec_ty(rust_ty: &str) -> bool {
 }
 
 /// Collects borrow-first call signatures for all top-level functions.
-pub(super) fn collect_fn_call_sigs(program: &Program) -> Result<BTreeMap<String, FnCallSig>, String> {
+pub(super) fn collect_fn_call_sigs(
+    program: &Program,
+) -> Result<BTreeMap<String, FnCallSig>, String> {
     let mut sigs = BTreeMap::new();
     for func in &program.functions {
         let mut param_is_borrowed = Vec::with_capacity(func.params.len());

@@ -44,7 +44,11 @@ pub(super) fn render_human_report(
     out
 }
 
-pub(super) fn render_multi_sarif_json(file: &str, src: &str, findings: &[DeepCheckFinding]) -> String {
+pub(super) fn render_multi_sarif_json(
+    file: &str,
+    src: &str,
+    findings: &[DeepCheckFinding],
+) -> String {
     // Collect unique rules in deterministic BTreeMap order by code.
     let mut rules: BTreeMap<&str, (&str, &str, &str)> = BTreeMap::new();
     for f in findings {

@@ -890,10 +890,8 @@ mod tests {
         assert!(validate_auto_retry_trigger(Outcome4::Fail, sp(62)).is_ok());
         assert!(validate_auto_retry_trigger(Outcome4::Ok, sp(63)).is_ok());
 
-        let batch = check_auto_retry_triggers(
-            &[Outcome4::Fail, Outcome4::Cancel, Outcome4::Halt],
-            sp(64),
-        );
+        let batch =
+            check_auto_retry_triggers(&[Outcome4::Fail, Outcome4::Cancel, Outcome4::Halt], sp(64));
         assert_eq!(batch.len(), 2);
         assert!(batch.iter().all(|d| d.code == "E-REC-FORBIDDEN-AUTO-RETRY"));
     }
@@ -931,7 +929,10 @@ mod tests {
             }),
         };
         let clean = RecoveryStaticChecker::check(&good_nested);
-        assert!(clean.is_empty(), "Expected clean monotonic deadlines, got: {clean:?}");
+        assert!(
+            clean.is_empty(),
+            "Expected clean monotonic deadlines, got: {clean:?}"
+        );
     }
 
     #[test]
@@ -983,7 +984,10 @@ mod tests {
             },
         ];
         let clean = check_recursion_termination(&bounded_recursion);
-        assert!(clean.is_empty(), "Expected bounded recursion to pass, got: {clean:?}");
+        assert!(
+            clean.is_empty(),
+            "Expected bounded recursion to pass, got: {clean:?}"
+        );
     }
 }
 /// 两处 `Outcome4` 定义的**格序一致性**守门测试。

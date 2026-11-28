@@ -28,7 +28,6 @@
 //!     `ResolutionPolicy::allow_major_split` and `audit_diamond_isolation` continue to enforce
 //!     major-version namespace isolation for diamond dependencies.
 
-
 mod lockfile;
 mod resolver;
 mod sandbox;
@@ -37,13 +36,13 @@ mod semver;
 mod tests;
 
 pub use lockfile::{
-    compute_domain_blake3, compute_effect_budget_blake3, compute_source_tree_blake3, GiftLockV2,
-    LockedPackage, PackageDigestSnapshot,
+    GiftLockV2, LockedPackage, PackageDigestSnapshot, compute_domain_blake3,
+    compute_effect_budget_blake3, compute_source_tree_blake3,
 };
 pub use resolver::{
-    canonical_namespace_id, ConflictClause, DiamondAuditReport, DiamondEntry, PackageManifest,
-    PackageRegistry, PubGrubResolver, ResolutionPolicy, ResolvedGraph, ResolvedNode,
-    SelectionStrategy,
+    ConflictClause, DiamondAuditReport, DiamondEntry, PackageManifest, PackageRegistry,
+    PubGrubResolver, ResolutionPolicy, ResolvedGraph, ResolvedNode, SelectionStrategy,
+    canonical_namespace_id,
 };
 pub use sandbox::{
     BuildCapabilityBudget, CapabilityZone, PackageBuildInput, RceViolation, RceViolationKind,
@@ -210,4 +209,3 @@ impl fmt::Display for PkgError {
 }
 
 impl std::error::Error for PkgError {}
-

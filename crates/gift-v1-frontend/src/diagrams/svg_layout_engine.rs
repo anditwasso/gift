@@ -913,8 +913,7 @@ pub const fn default_target_stack_budget() -> u64 {
 }
 
 /// Default label for the target-derived stack bound threshold line.
-pub const DEFAULT_TARGET_STACK_BOUND_LABEL: &str =
-    "Target-Derived Stack Bound (<= thread_stack/4)";
+pub const DEFAULT_TARGET_STACK_BOUND_LABEL: &str = "Target-Derived Stack Bound (<= thread_stack/4)";
 
 /// Renders a horizontal bar chart / stack-depth & fuel heatmap in native SVG
 /// with a dashed red threshold line.

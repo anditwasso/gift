@@ -556,4 +556,3 @@ pub(super) fn check_nested_const_folding_fn(func: &FnDecl, diagnostics: &mut Vec
     let mut env = BTreeMap::new();
     let _ = checker.check_block(&func.body, &mut env);
 }
-

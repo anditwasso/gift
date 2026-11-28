@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-use super::*;
 use super::helpers::{escape_dot, escape_mermaid, escape_xml, sanitize_id};
+use super::*;
 
 fn sample_gift_project() -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();

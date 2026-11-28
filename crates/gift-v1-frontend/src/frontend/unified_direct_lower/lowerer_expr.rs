@@ -595,6 +595,16 @@ impl DirectLowerer {
                 kind: HirExprKind::Wildcard,
                 ty: HirType::Unknown,
             },
+            Expr::Try { expr: inner, .. } => {
+                let mut lowered = self.lower_expr(inner);
+                if let HirType::Named(ref n, ref args) = lowered.ty
+                    && (n == "Outcome" || n == "Result")
+                    && !args.is_empty()
+                {
+                    lowered.ty = args[0].clone();
+                }
+                lowered
+            }
         }
     }
 
@@ -619,4 +629,3 @@ impl DirectLowerer {
             .collect()
     }
 }
-

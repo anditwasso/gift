@@ -1179,8 +1179,7 @@ mod tests {
 
         let mut router = RainbowEpochRouter::new(1, 2, 50).expect("valid epoch order");
         let rec = sample_clean_record("acct-drift", 1);
-        let drifting_lens =
-            SchemaLens::from_fns("drifting_lens", 1, 2, drifting_get, identity_put);
+        let drifting_lens = SchemaLens::from_fns("drifting_lens", 1, 2, drifting_get, identity_put);
 
         let err = router
             .migrate_record(&rec, 100, &drifting_lens)
@@ -1247,7 +1246,9 @@ mod tests {
             .expect("clean rename migration should succeed");
 
         let mut tampered_replay = outcome.active_epoch_n_plus_1.clone();
-        tampered_replay.fields.insert("amount_minor".to_owned(), 999);
+        tampered_replay
+            .fields
+            .insert("amount_minor".to_owned(), 999);
 
         let err = verify_replay_migration_digest(&rec, &tampered_replay, &lens)
             .expect_err("tampered replay state must emit E-MIG-SEMANTIC-DRIFT");

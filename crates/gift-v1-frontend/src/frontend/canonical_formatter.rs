@@ -118,7 +118,9 @@ pub fn format_p1_canonical(source: &str) -> String {
         };
 
         emitted.push(formatted_line.trim_end_matches([' ', '\t']).to_string());
-        indent_depth = indent_depth.saturating_add(total_opens).saturating_sub(total_closes);
+        indent_depth = indent_depth
+            .saturating_add(total_opens)
+            .saturating_sub(total_closes);
         after_sum_type_eq = normalized.ends_with('=') || is_sum_variant_cont;
 
         if opens_triple {
@@ -1267,7 +1269,8 @@ port settle_wire(acct: AccountId, amt: Money) -> Result<Money, Err>
             assert!(verify_format_idempotence(src).is_ok());
         }
 
-        let single_line = format_p1_canonical("type Point{x,y=0}\nunit Rgb{r=0,g=0,b=0}\nfn add(a,b){a+b}\n");
+        let single_line =
+            format_p1_canonical("type Point{x,y=0}\nunit Rgb{r=0,g=0,b=0}\nfn add(a,b){a+b}\n");
         assert_eq!(
             single_line,
             "type Point { x, y = 0 }\nunit Rgb { r = 0, g = 0, b = 0 }\nfn add(a, b) { a + b }\n"

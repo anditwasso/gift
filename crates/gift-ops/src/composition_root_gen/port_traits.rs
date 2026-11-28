@@ -6,7 +6,11 @@ use super::{GiftManifest, OpsRuntimeLimits, PortBinding, PortZone, SIM_HOST_ADAP
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-pub(super) fn adapter_timeout_ms(zone: PortZone, capability: &str, limits: &OpsRuntimeLimits) -> u64 {
+pub(super) fn adapter_timeout_ms(
+    zone: PortZone,
+    capability: &str,
+    limits: &OpsRuntimeLimits,
+) -> u64 {
     match zone {
         PortZone::ZoneA => limits.adapter_timeout_zone_a_ms,
         PortZone::ZoneB => limits.adapter_timeout_zone_b_ms,
@@ -19,7 +23,11 @@ pub(super) fn adapter_timeout_ms(zone: PortZone, capability: &str, limits: &OpsR
     }
 }
 
-pub(super) fn adapter_max_retries(zone: PortZone, capability: &str, limits: &OpsRuntimeLimits) -> u8 {
+pub(super) fn adapter_max_retries(
+    zone: PortZone,
+    capability: &str,
+    limits: &OpsRuntimeLimits,
+) -> u8 {
     match zone {
         PortZone::ZoneA => limits.adapter_max_retries_zone_a,
         PortZone::ZoneB => limits.adapter_max_retries_zone_b,

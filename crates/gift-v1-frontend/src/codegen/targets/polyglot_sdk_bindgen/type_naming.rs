@@ -225,4 +225,3 @@ pub(super) fn sanitize_ts_ident(name: &str) -> String {
         _ => camel,
     }
 }
-

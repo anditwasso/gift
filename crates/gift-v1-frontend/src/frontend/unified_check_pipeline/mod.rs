@@ -32,7 +32,6 @@
 //!
 //!   Canonical 65-code `diagnostics_constitution` lookup + human & SARIF 2.1.0 output
 
-
 mod collector;
 mod exhaustiveness_conservation;
 mod masking;
@@ -54,7 +53,6 @@ use safety_passes::{scan_determinism_ban, scan_zone_c_zero_contamination};
 use stack_and_loops::{
     check_static_stack_depth, scan_loop_control_outside_loop, scan_unbounded_loops,
 };
-#[cfg(any(test, feature = "fuzz-harness"))]
 use surface_passes::run_final_paradigm_bridge;
 use surface_passes::{
     check_entity_field_shadowing, check_external_param_mutation, scan_ambiguous_dot_variants,
@@ -149,7 +147,6 @@ pub fn run_full_deep_check(file: &str, src: &str) -> DeepCheckReport {
         check_external_param_mutation(prog, &mut collector);
         check_entity_field_shadowing(prog, &mut collector);
         scan_ambiguous_dot_variants(&masked, prog, &mut collector);
-        #[cfg(any(test, feature = "fuzz-harness"))]
         run_final_paradigm_bridge(file, prog, &mut collector);
     }
 

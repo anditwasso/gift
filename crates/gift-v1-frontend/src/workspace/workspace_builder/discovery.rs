@@ -42,9 +42,8 @@ fn collect_gift_source_files_recursive(
             && path.extension().and_then(|s| s.to_str()) == Some("gift")
             && !is_companion_test_file(&rel_path)
         {
-            let content = fs::read_to_string(&path).map_err(|err| {
-                format!("failed to read Gift source '{}': {err}", path.display())
-            })?;
+            let content = fs::read_to_string(&path)
+                .map_err(|err| format!("failed to read Gift source '{}': {err}", path.display()))?;
             out.insert(
                 rel_path.clone(),
                 SourceFile {

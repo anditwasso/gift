@@ -313,4 +313,3 @@ pub(super) fn build_wall2_gfc1_proof_dag_diagram(
         extra_format_body: cert,
     }
 }
-

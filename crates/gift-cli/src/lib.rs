@@ -2,7 +2,15 @@
 // @spec(SPEC-OVERVIEW-EN)
 // @spec(SPEC-INDEX-00)
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 // @spec(SPEC-M5)
 
 //! `gift-cli`: Unified `giftc` compiler, VM runner, Rust-0 builder, Wall 2 `GFC1`
@@ -105,9 +113,12 @@ pub struct DoctorReport {
 pub fn read_file_bytes_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
     let file = File::open(path)
         .map_err(|err| format!("E-IO-OPEN: failed to open `{}`: {err}", path.display()))?;
-    let meta = file
-        .metadata()
-        .map_err(|err| format!("E-IO-META: failed to inspect metadata for `{}`: {err}", path.display()))?;
+    let meta = file.metadata().map_err(|err| {
+        format!(
+            "E-IO-META: failed to inspect metadata for `{}`: {err}",
+            path.display()
+        )
+    })?;
     if meta.len() > max_bytes {
         return Err(format!(
             "E-IO-LIMIT: `{}` exceeds maximum allowed size of {} bytes (reported {} bytes)",
@@ -721,22 +732,16 @@ pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
     }
 }
 
-/// Compiles and executes `main()` from a Gift source file directly through
-/// `p1_canonical` (`v27_unified_direct_lower`) + `spine_driver::spine_run_program` under `fuel`.
+/// Unified P-1 execution via Single-Spine Stages 1–5 verification and `gift-vm` under `fuel`.
 pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
-    let file_label = path.display().to_string();
-    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
-    let program = frontend
-        .lower_p1_program(&src)
+    let module_name = sanitize_crate_name(path);
+    gift_v1_frontend::spine_driver::spine_p1_check_source(&module_name, &src)
         .map_err(|errs| errs.join("\n"))?;
-    let vm_run = gift_v1_frontend::spine_driver::spine_run_program(&file_label, &program, "main")
-        .map_err(|errs| {
-        errs.into_iter()
-            .map(|d| format!("[{}] {}", d.code, d.message))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
+    let program = gift_v1_frontend::unified_direct_lower::lower_p1_source_direct(&src)
+        .map_err(|errs| errs.join("\n"))?;
+    let vm_run =
+        gift_v1_frontend::spine_stage6_vm::run_program_on_vm(&program, "main", Some(fuel))?;
     if vm_run.fuel_used > fuel {
         return Err(format!(
             "E-VM-FUEL: execution exhausted fuel budget ({fuel}) after {} step(s)",
@@ -745,33 +750,38 @@ pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
     }
     match vm_run.value {
         gift_v1_frontend::vm_full_compiler::VmVal::Int(v) => Ok(v),
+        gift_v1_frontend::vm_full_compiler::VmVal::Record(ref map) => {
+            if let Some(err_val) = map.get("__err") {
+                return Err(format!(
+                    "E-VM-OUTCOME-FAIL: `main` returned error `{err_val}`"
+                ));
+            }
+            match map.get("__ok") {
+                Some(gift_v1_frontend::vm_full_compiler::VmVal::Int(v)) => Ok(*v),
+                Some(other) => Err(format!(
+                    "E-VM-NON-INT: `main` returned non-integer `Ok` payload `{other}`"
+                )),
+                None => Err(format!(
+                    "E-VM-NON-INT: `main` returned non-integer record `{}`",
+                    vm_run.value
+                )),
+            }
+        }
         other => Err(format!(
             "E-VM-NON-INT: `main` returned non-integer value `{other}`"
         )),
     }
 }
 
-/// Lowers a `.gift` file via `p1_canonical` (`v27_unified_direct_lower`) to Rust-0, and emits a
+/// Lowers a `.gift` file via the unified Single-Spine Stages 1–6A P-1 pipeline to Rust-0, and emits a
 /// self-contained `#![forbid(unsafe_code)]` Rust 2024 crate (`Cargo.toml`, `src/lib.rs`, `src/main.rs`) into `out_dir`.
 pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
-    let file_label = path.display().to_string();
-    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
-    let program = frontend
-        .lower_p1_program(&src)
-        .map_err(|errs| errs.join("\n"))?;
-
     let pkg_name = sanitize_crate_name(path);
-    let build =
-        gift_v1_frontend::spine_driver::spine_build_program(&pkg_name, &file_label, &program)
-            .map_err(|errs| {
-                errs.into_iter()
-                    .map(|d| format!("[{}] {}", d.code, d.message))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })?;
+    let (_report, rust_body) =
+        gift_v1_frontend::spine_driver::spine_p1_build_source(&pkg_name, &src)
+            .map_err(|errs| errs.join("\n"))?;
 
-    let rust_body = build.rust_artifact.lib_rs;
     let lib_rs = if rust_body
         .trim_start()
         .starts_with("#![forbid(unsafe_code)]")
@@ -785,16 +795,22 @@ pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, Str
     let cargo_toml = format!(
         "[package]\nname = \"{pkg_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{pkg_name}\"\npath = \"src/main.rs\"\n"
     );
-    let entry_call = if lib_rs.contains("pub fn gift_main") {
-        format!("{pkg_name}::gift_main()")
+    let main_returns_result = lib_rs.contains("pub fn main() -> Result<");
+    let main_rs = if lib_rs.contains("pub fn gift_main(") {
+        format!(
+            "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {pkg_name}::gift_main();\n    println!(\"{{result:?}}\");\n}}\n"
+        )
+    } else if main_returns_result {
+        format!(
+            "#![forbid(unsafe_code)]\n\nfn main() {{\n    match {pkg_name}::main() {{\n        Ok(result) => println!(\"{{result:?}}\"),\n        Err(err) => {{\n            eprintln!(\"error: {{err:?}}\");\n            std::process::exit(1);\n        }}\n    }}\n}}\n"
+        )
     } else if lib_rs.contains("pub fn main(") {
-        format!("{pkg_name}::main()")
+        format!(
+            "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {pkg_name}::main();\n    println!(\"{{result:?}}\");\n}}\n"
+        )
     } else {
-        "0_i128".to_string()
+        "#![forbid(unsafe_code)]\n\nfn main() {\n    let result = 0_i128;\n    println!(\"{result:?}\");\n}\n".to_string()
     };
-    let main_rs = format!(
-        "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {entry_call};\n    println!(\"{{result:?}}\");\n}}\n"
-    );
 
     let cargo_toml_path = write_safe_output_file(out_dir, "Cargo.toml", cargo_toml)?;
     let lib_rs_path = write_safe_output_file(out_dir, "src/lib.rs", lib_rs)?;
@@ -1351,6 +1367,31 @@ pub fn cmd_project(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     Ok(written)
 }
 
+/// Directory names that never contain shippable Gift sources: build outputs, VCS metadata,
+/// dependency trees and agent state. Feeding these to codegen also breaks determinism,
+/// because their contents change on every build.
+const SOURCE_SCAN_SKIP_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "node_modules",
+    ".workbuddy",
+    "dist",
+    "build",
+];
+
+/// Relative path prefixes holding sources that are *deliberately* invalid — the negative UI
+/// fixtures. They exist to be rejected by the frontend, so they can never produce
+/// multi-target artifacts; including them makes `docs-sync` fail on its own test corpus.
+const SOURCE_SCAN_SKIP_PREFIXES: &[&str] = &["tests/ui/fail"];
+
+/// True when a repo-relative path lives under a negative-fixture prefix.
+fn is_negative_fixture(rel: &str) -> bool {
+    let rel = rel.trim_end_matches('/');
+    SOURCE_SCAN_SKIP_PREFIXES
+        .iter()
+        .any(|p| rel == *p || rel.starts_with(&format!("{p}/")))
+}
+
 fn collect_gift_and_toml_files(
     root: &Path,
     dir: &Path,
@@ -1368,6 +1409,18 @@ fn collect_gift_and_toml_files(
             continue;
         }
         if meta.is_dir() {
+            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if SOURCE_SCAN_SKIP_DIRS.contains(&name) {
+                continue;
+            }
+            let rel_dir = p
+                .strip_prefix(root)
+                .unwrap_or(&p)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if is_negative_fixture(&rel_dir) {
+                continue;
+            }
             collect_gift_and_toml_files(root, &p, out)?;
         } else if meta.is_file() {
             let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
@@ -1377,6 +1430,9 @@ fn collect_gift_and_toml_files(
                     .unwrap_or(&p)
                     .to_string_lossy()
                     .replace('\\', "/");
+                if is_negative_fixture(&rel) {
+                    continue;
+                }
                 let content = read_bounded_utf8(&p)?;
                 out.insert(rel, content);
             }
@@ -1618,11 +1674,9 @@ decide main() -> Int {
             3,
             "必须产出 Cargo.toml + src/lib.rs + src/main.rs"
         );
-        let lib_rs = read_file_to_string_bounded(
-            &out_dir.join("src").join("lib.rs"),
-            MAX_FILE_BYTES as u64,
-        )
-        .expect("read emitted src/lib.rs");
+        let lib_rs =
+            read_file_to_string_bounded(&out_dir.join("src").join("lib.rs"), MAX_FILE_BYTES as u64)
+                .expect("read emitted src/lib.rs");
         assert!(lib_rs.contains("#![forbid(unsafe_code)]"));
         assert!(lib_rs.contains("pub struct Point"));
         assert!(
@@ -1688,12 +1742,12 @@ fn main() -> Int {
         let text = read_file_to_string_bounded(&file_path, 10).expect("exact limit utf8 must pass");
         assert_eq!(text, "0123456789");
 
-        let err_bytes = read_file_bytes_bounded(&file_path, 9)
-            .expect_err("oversize bytes must be rejected");
+        let err_bytes =
+            read_file_bytes_bounded(&file_path, 9).expect_err("oversize bytes must be rejected");
         assert!(err_bytes.starts_with("E-IO-LIMIT:"), "got: {err_bytes}");
 
-        let err_text = read_file_to_string_bounded(&file_path, 9)
-            .expect_err("oversize utf8 must be rejected");
+        let err_text =
+            read_file_to_string_bounded(&file_path, 9).expect_err("oversize utf8 must be rejected");
         assert!(err_text.starts_with("E-IO-LIMIT:"), "got: {err_text}");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1707,8 +1761,8 @@ fn main() -> Int {
         let bytes = read_file_bytes_bounded(&bin_path, 4).expect("binary read must pass");
         assert_eq!(bytes, vec![0xff, 0xfe, 0x00, 0x01]);
 
-        let err = read_file_to_string_bounded(&bin_path, 4)
-            .expect_err("invalid UTF-8 must be rejected");
+        let err =
+            read_file_to_string_bounded(&bin_path, 4).expect_err("invalid UTF-8 must be rejected");
         assert!(err.starts_with("E-IO-UTF8:"), "got: {err}");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1723,13 +1777,13 @@ fn main() -> Int {
 
         let one_byte = dir.join("one.txt");
         fs::write(&one_byte, b"a").expect("write one byte");
-        let err_zero = read_file_bytes_bounded(&one_byte, 0)
-            .expect_err("1-byte file at 0 limit must fail");
+        let err_zero =
+            read_file_bytes_bounded(&one_byte, 0).expect_err("1-byte file at 0 limit must fail");
         assert!(err_zero.starts_with("E-IO-LIMIT:"), "got: {err_zero}");
 
         let missing = dir.join("does_not_exist.gift");
-        let err_missing = read_file_to_string_bounded(&missing, 1024)
-            .expect_err("missing file must fail");
+        let err_missing =
+            read_file_to_string_bounded(&missing, 1024).expect_err("missing file must fail");
         assert!(err_missing.starts_with("E-IO-OPEN:"), "got: {err_missing}");
         let _ = fs::remove_dir_all(&dir);
     }

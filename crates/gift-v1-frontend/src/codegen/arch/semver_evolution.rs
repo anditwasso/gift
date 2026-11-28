@@ -121,10 +121,7 @@ mod tests {
     fn emits_sealed_trait_guard_with_methods() {
         let code = emit_sealed_trait_guard(
             "KernelCodec",
-            &[
-                "fn encode_len(&self) -> usize",
-                "wire_tag(&self) -> u32;",
-            ],
+            &["fn encode_len(&self) -> usize", "wire_tag(&self) -> u32;"],
         );
         assert!(code.contains("mod sealed {\n    pub trait Sealed {}\n}"));
         assert!(code.contains("pub trait KernelCodec: sealed::Sealed {"));

@@ -376,7 +376,8 @@ pub fn promote_eligible_fns_to_const_with_policy(
             elig.eligible = false;
         }
         if item.is_public_api && forbid_pub {
-            elig.disqualifiers.insert(ConstDisqualifier::PublicApiSemVer);
+            elig.disqualifiers
+                .insert(ConstDisqualifier::PublicApiSemVer);
             elig.eligible = false;
         }
         if !item.is_public_api && !allow_private {

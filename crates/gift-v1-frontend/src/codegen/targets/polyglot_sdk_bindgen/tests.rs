@@ -352,13 +352,15 @@ fn test_python_3_11_frozen_dataclasses_and_protocols() {
             .python_typed_py
             .contains("class VaultEngineClient(Protocol):")
     );
-    assert!(bundle.python_typed_py.contains(
-        "def deposit(self, req: VaultEngineDepositRequest) -> VaultEngineState: ..."
-    ));
     assert!(
-        bundle.python_typed_py.contains(
-            "def compute_fee(self, amount: int, bps: int, tags: list[str]) -> int: ..."
-        )
+        bundle
+            .python_typed_py
+            .contains("def deposit(self, req: VaultEngineDepositRequest) -> VaultEngineState: ...")
+    );
+    assert!(
+        bundle
+            .python_typed_py
+            .contains("def compute_fee(self, amount: int, bps: int, tags: list[str]) -> int: ...")
     );
 }
 

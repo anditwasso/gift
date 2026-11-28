@@ -33,12 +33,11 @@ fn config_validation_diagnostic(file_name: &str, message: String) -> UnifiedDiag
         line: 1,
         col: 1,
         message,
-        derivation: vec![
-            "Stage 4 target stack policy validation against Class 1 law".to_string(),
-        ],
+        derivation: vec!["Stage 4 target stack policy validation against Class 1 law".to_string()],
         witness: None,
-        fix_hint: "ensure 1 <= max_step_stack_bytes <= thread_stack_bytes / 4 and ptr_bytes in {4, 8}"
-            .to_string(),
+        fix_hint:
+            "ensure 1 <= max_step_stack_bytes <= thread_stack_bytes / 4 and ptr_bytes in {4, 8}"
+                .to_string(),
     }
 }
 
@@ -242,9 +241,7 @@ fn run_stages_1_to_5_with_config(
     config: &SpinePipelineConfig,
 ) -> Result<(SpineCheckReport, Vec<CompiledUnit>), Vec<UnifiedDiagnostic>> {
     if let Err(err) = config.validate() {
-        let first_file = files
-            .first()
-            .map_or("<workspace>", |f| f.path.as_str());
+        let first_file = files.first().map_or("<workspace>", |f| f.path.as_str());
         return Err(vec![config_validation_diagnostic(first_file, err)]);
     }
 
@@ -520,10 +517,5 @@ pub fn spine_run_source(
     source: &str,
     entry_fn: &str,
 ) -> Result<SpineVmRun, Vec<UnifiedDiagnostic>> {
-    spine_run_source_with_config(
-        file_name,
-        source,
-        entry_fn,
-        &SpinePipelineConfig::default(),
-    )
+    spine_run_source_with_config(file_name, source, entry_fn, &SpinePipelineConfig::default())
 }

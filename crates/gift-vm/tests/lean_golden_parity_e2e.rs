@@ -534,7 +534,12 @@ fn lean_rust_golden_vectors_full_parity() {
     assert_eq!(contracts.gfc1_v2_opcodes.version, 2);
     assert_eq!(contracts.gfc1_v2_opcodes.total_canonical_opcodes, 22);
     assert_eq!(contracts.gfc1_v2_opcodes.fail_closed_zero_byte, 0x00);
-    assert!(contracts.gfc1_v2_opcodes.fail_closed_undefined_samples.contains(&0x00));
+    assert!(
+        contracts
+            .gfc1_v2_opcodes
+            .fail_closed_undefined_samples
+            .contains(&0x00)
+    );
     assert_eq!(contracts.gfc1_v2_opcodes.opcodes.len(), 22);
     for op in &contracts.gfc1_v2_opcodes.opcodes {
         assert_ne!(op.byte, 0x00, "0x00 must remain fail-closed");

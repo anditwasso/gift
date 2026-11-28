@@ -4,8 +4,6 @@
 
 //! P-1 surface-level linear conservation and semantic invariant checks.
 
-use std::collections::BTreeSet;
-
 pub(super) fn check_p1_linear_conservation_breach(source: &str) -> Vec<String> {
     let mut diags = Vec::new();
     let mut conserved_pairs: Vec<(String, String)> = Vec::new();
@@ -72,6 +70,35 @@ fn strip_p1_line_comment(line: &str) -> &str {
         i += 1;
     }
     line
+}
+
+/// Signed `{`/`}` balance of a code fragment (comments already stripped).
+///
+/// Used to decide whether a `fn` header line already opened its body or whether the
+/// signature continues on following lines.
+fn brace_delta(code: &str) -> isize {
+    code.matches('{').count() as isize - code.matches('}').count() as isize
+}
+
+/// Splits `lhs <op> rhs` for the P-1 transition operators, returning `(op, lhs)` when the
+/// left-hand side is a bare identifier.
+///
+/// Only identifiers are reported: `xs[i] <- v` and `s.field <- v` are legitimate LValues,
+/// which is why the caller intersects the result with the function's parameter names.
+fn p1_assignment_target(line: &str) -> Option<(&'static str, &str)> {
+    for op in ["<-", "+=", "-="] {
+        let Some(pos) = line.find(op) else { continue };
+        let lhs = line[..pos].trim();
+        let is_bare_ident = lhs
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if is_bare_ident {
+            return Some((op, lhs));
+        }
+    }
+    None
 }
 
 fn is_p1_builtin_type(ty: &str) -> bool {
@@ -258,8 +285,44 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
     // 2. Analyze each `fn` block for semantic invariants.
     let mut fn_idx = 0usize;
     while fn_idx < lines.len() {
-        let code = strip_p1_line_comment(lines[fn_idx]).trim();
+        let raw = strip_p1_line_comment(lines[fn_idx]).trim();
         let fn_line_no = fn_idx + 1;
+        // Join signature continuation lines. Without this, a `fn` whose parameter list
+        // spans several lines never satisfies `contains('{')` on its first line and its
+        // whole body silently escapes every check below.
+        let mut header_end = fn_idx;
+        let mut joined_header: Option<String> = None;
+        if (raw.starts_with("fn ") || raw.starts_with("pub fn "))
+            && raw.contains('(')
+            && brace_delta(raw) <= 0
+        {
+            let mut acc = raw.to_string();
+            while brace_delta(&acc) <= 0 && header_end + 1 < lines.len() {
+                let next = strip_p1_line_comment(lines[header_end + 1]).trim();
+                // Never absorb the start of the following declaration. A `port` method
+                // signature legitimately has no `{` at all, so without this guard the join
+                // would swallow the next top-level `fn` and every check inside it.
+                if next == "}"
+                    || next.starts_with("fn ")
+                    || next.starts_with("pub fn ")
+                    || next.starts_with("port ")
+                    || next.starts_with("pub port ")
+                    || next.starts_with("type ")
+                    || next.starts_with("pub type ")
+                    || next.starts_with("unit ")
+                    || next.starts_with("pub unit ")
+                    || next.starts_with("decide ")
+                    || next.starts_with("bind ")
+                {
+                    break;
+                }
+                header_end += 1;
+                acc.push(' ');
+                acc.push_str(next);
+            }
+            joined_header = Some(acc);
+        }
+        let code = joined_header.as_deref().unwrap_or(raw);
         if (code.starts_with("fn ") || code.starts_with("pub fn "))
             && code.contains('(')
             && code.contains('{')
@@ -334,9 +397,9 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                 .unwrap_or_default();
             let has_effects = after_rp.contains('!');
 
-            // Collect fn body line range.
-            let mut depth = code.matches('{').count() as isize - code.matches('}').count() as isize;
-            let body_start = fn_idx + 1;
+            // Collect fn body line range (the header may span several lines).
+            let mut depth = brace_delta(code);
+            let body_start = header_end + 1;
             let mut body_end = body_start;
             while body_end < lines.len() && depth > 0 {
                 let lc = strip_p1_line_comment(lines[body_end]);
@@ -344,8 +407,11 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                 body_end += 1;
             }
 
-            let mut local_binds: BTreeSet<String> = BTreeSet::new();
             let mut last_non_empty_line: Option<(usize, &str)> = None;
+            // Names introduced by `bind x = ...` in this fn, and the `{`-nesting stack that
+            // tells whether the current line sits inside a bounded `for` body.
+            let mut local_binds: BTreeSet<String> = BTreeSet::new();
+            let mut block_kinds: Vec<bool> = Vec::new();
 
             for bi in body_start..body_end.saturating_sub(1) {
                 let bline = strip_p1_line_comment(lines[bi]).trim();
@@ -355,7 +421,13 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                 }
                 last_non_empty_line = Some((bno, bline));
 
-                // Track local `bind x = ...`.
+                // Maintain the block-kind stack: `true` marks a block opened by `for ... {`.
+                // Mutating a bounded local accumulator slot is legal only inside such a block.
+                for _ in 0..bline.matches('}').count() {
+                    block_kinds.pop();
+                }
+                let inside_for = block_kinds.iter().any(|is_for| *is_for);
+
                 if let Some(rest) = bline.strip_prefix("bind ") {
                     let vname: String = rest
                         .chars()
@@ -366,17 +438,29 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                     }
                 }
 
-                // Immutable rebind via `<-` on local `bind` variable inside top-level `fn` (outside `unit` state methods).
-                if !lines[fn_idx].starts_with(' ')
-                    && !lines[fn_idx].starts_with('\t')
-                    && let Some((lhs, _)) = bline.split_once("<-")
-                {
-                    let target = lhs.trim();
-                    if local_binds.contains(target) && !source.contains("unit ") {
+                // MVS-2A transition assignment legality. The discriminating factor is the
+                // *write site* together with the operator:
+                //   * a read-only parameter is immutable under every operator (M2:50);
+                //   * `<-` replaces the whole value, so a `bind` local may only take it
+                //     inside a bounded `for` body, where it is a local accumulator slot;
+                //   * `+=` / `-=` *are* the sanctioned accumulator-slot update form, so they
+                //     stay legal for a slot that also outlives the loop.
+                // A `bind` local that is rebound outside any bounded `for` is therefore an
+                // immutable value binding and must be rejected.
+                if let Some((op, target)) = p1_assignment_target(bline) {
+                    if param_types.contains_key(target) {
                         diags.push(format!(
-                                "E-PAR-IMMUTABLE-REBIND:{bno}:1: cannot transition-assign immutable `bind` local `{target}` with `<-`"
-                            ));
+                            "E-PAR-IMMUTABLE-REBIND:{bno}:1: cannot apply `{op}` to read-only parameter `{target}` under MVS-2A"
+                        ));
+                    } else if op == "<-" && local_binds.contains(target) && !inside_for {
+                        diags.push(format!(
+                            "E-PAR-IMMUTABLE-REBIND:{bno}:1: cannot apply `<-` to immutable value `{target}` outside a bounded `for` loop under MVS-2A"
+                        ));
                     }
+                }
+
+                for _ in 0..bline.matches('{').count() {
+                    block_kinds.push(bline.starts_with("for "));
                 }
 
                 // Secret<T> interpolated inside string literal.

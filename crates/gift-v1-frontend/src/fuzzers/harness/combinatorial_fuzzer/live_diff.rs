@@ -18,7 +18,6 @@ use super::{LiveRustcDiffReport, SplitMix64};
 /// when multiple live `rustc` differential batches execute concurrently.
 static LIVE_DIFF_BATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-
 // ============================================================================
 // Live `rustc --edition 2024 -C opt-level=3 -D warnings` vs `gift-vm` Batch Oracle
 // ============================================================================

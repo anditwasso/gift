@@ -100,44 +100,50 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
             panic!("预期检测到全部目标语言机械税违规");
         };
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")
-                && e.contains("[E-SYN-NO-AT-ATTR]")),
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")
+                    && e.contains("[E-SYN-NO-AT-ATTR]")),
             "应报告 @ 属性与规范码 E-SYN-NO-AT-ATTR: {errs:?}"
         );
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LIFETIME:")
-                && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
-                && e.contains("[E-W2-LIFETIME]")
-                && e.contains("`'a`")),
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LIFETIME:")
+                    && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
+                    && e.contains("[E-W2-LIFETIME]")
+                    && e.contains("`'a`")),
             "应报告显式生命周期 'a 与规范码 E-SYN-UNEXPECTED-TOKEN / E-W2-LIFETIME: {errs:?}"
         );
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LIFETIME:")
-                && e.contains("`'static`")),
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LIFETIME:") && e.contains("`'static`")),
             "应报告显式生命周期 'static: {errs:?}"
         );
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-TURBOFISH:")
-                && e.contains("[E-SYN-UNEXPECTED-TOKEN]")),
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-TURBOFISH:")
+                    && e.contains("[E-SYN-UNEXPECTED-TOKEN]")),
             "应报告 turbofish ::<T> 与规范码 E-SYN-UNEXPECTED-TOKEN: {errs:?}"
         );
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:")
-                && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
-                && e.contains("[E-W2-ASYNC]")
-                && e.contains("`async`")),
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:")
+                    && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
+                    && e.contains("[E-W2-ASYNC]")
+                    && e.contains("`async`")),
             "应报告 async 与规范码 E-W2-ASYNC: {errs:?}"
         );
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:")
-                && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
-                && e.contains("[E-W2-ASYNC]")
-                && e.contains("`await`")),
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:")
+                    && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
+                    && e.contains("[E-W2-ASYNC]")
+                    && e.contains("`await`")),
             "应报告 await 与规范码 E-W2-ASYNC: {errs:?}"
         );
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")
-                && e.contains("[E-SYN-FORBIDDEN-SEMICOLON]")),
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")
+                    && e.contains("[E-SYN-FORBIDDEN-SEMICOLON]")),
             "应报告分号与规范码 E-SYN-FORBIDDEN-SEMICOLON: {errs:?}"
         );
     }
@@ -203,7 +209,9 @@ pub fn borrow<'a>(x: &'a i64) -> &'a i64 {
             panic!("包含显式生命周期 'a 的 Rust-0 必须被 E-W2-LIFETIME 拒绝");
         };
         assert!(
-            lifetime_errs.iter().any(|e| e.starts_with("E-W2-LIFETIME:")),
+            lifetime_errs
+                .iter()
+                .any(|e| e.starts_with("E-W2-LIFETIME:")),
             "应报告 E-W2-LIFETIME: {lifetime_errs:?}"
         );
     }

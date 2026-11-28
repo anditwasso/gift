@@ -15,8 +15,8 @@ use gift_security::zone_c_firewall::{
 use gift_v1_frontend::recovery_algebra::{
     IdempotencyLevel, Outcome4, RecoveryExpr, RecoveryStaticChecker, Span,
 };
-use gift_v1_frontend::unified_lexer::{GLOBAL_KEYWORDS, lex};
 use gift_v1_frontend::spine_driver::spine_p1_check_source;
+use gift_v1_frontend::unified_lexer::{GLOBAL_KEYWORDS, lex};
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -228,7 +228,10 @@ fn ui_pass_and_fail_corpus_conformance() {
         let src = fs::read_to_string(path)
             .unwrap_or_else(|err| panic!("failed to read UI pass fixture {label}: {err}"));
         let report = spine_p1_check_source(&label, &src).unwrap_or_else(|diags| {
-            panic!("UI pass fixture `{label}` must pass cleanly, got diagnostics:\n{}", diags.join("\n"))
+            panic!(
+                "UI pass fixture `{label}` must pass cleanly, got diagnostics:\n{}",
+                diags.join("\n")
+            )
         });
         assert!(
             !report.wall2_tag.is_empty(),

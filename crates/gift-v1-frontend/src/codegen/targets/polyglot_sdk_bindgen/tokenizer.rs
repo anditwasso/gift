@@ -231,4 +231,3 @@ pub(super) fn token_to_text(tok: &TokenKind) -> String {
         TokenKind::Pipe => "|".to_string(),
     }
 }
-

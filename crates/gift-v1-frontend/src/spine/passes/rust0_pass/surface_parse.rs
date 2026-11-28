@@ -4,8 +4,8 @@
 
 //! P-1 surface-source parser and type-expression lowerer for Rust-0 codegen.
 
-use super::layout::{is_static_string_literal, parse_const_usize_arg};
 use super::super::validate_ident;
+use super::layout::{is_static_string_literal, parse_const_usize_arg};
 use super::*;
 
 pub(super) fn strip_p1_line_comments(source: &str) -> String {

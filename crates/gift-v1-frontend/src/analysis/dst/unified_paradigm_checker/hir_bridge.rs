@@ -70,11 +70,7 @@ impl<'a> HirLoweringCtx<'a> {
     }
 
     fn span_of(&self, span: crate::Span) -> SourceSpan {
-        SourceSpan::point(
-            self.file,
-            span.line.max(1) as u32,
-            span.col.max(1) as u32,
-        )
+        SourceSpan::point(self.file, span.line.max(1) as u32, span.col.max(1) as u32)
     }
 
     fn push_scope(&mut self) {
@@ -243,6 +239,19 @@ impl<'a> HirLoweringCtx<'a> {
                             span: self.span_of(*span),
                         });
                     }
+                    Some(HirVarKind::Immutable) => {
+                        // M2:50 forbids mutating an outer read-only parameter with
+                        // `<-` / `+=` / `-=`. Emit the update so the checker can
+                        // report `E-PAR-IMMUTABLE-REBIND` instead of silently
+                        // dropping the write effect here.
+                        let (v, _) = self.lower_expr(value, *span);
+                        out.push(Stmt::SlotUpdate {
+                            target: name.clone(),
+                            op: SlotUpdateOp::Assign,
+                            value: v,
+                            span: self.span_of(*span),
+                        });
+                    }
                     _ => {
                         let (val_expr, _) = self.lower_expr(value, *span);
                         out.push(Stmt::Expr(val_expr));
@@ -323,9 +332,7 @@ impl<'a> HirLoweringCtx<'a> {
             crate::Expr::DecimalLit { mantissa, .. } => {
                 (Expr::LitInt(*mantissa as i64), TypeSig::Int)
             }
-            crate::Expr::DurationLit { millis, .. } => {
-                (Expr::LitInt(*millis as i64), TypeSig::Int)
-            }
+            crate::Expr::DurationLit { millis, .. } => (Expr::LitInt(*millis as i64), TypeSig::Int),
             crate::Expr::BoolLit(b) => (Expr::LitBool(*b), TypeSig::Bool),
             crate::Expr::StrLit(_) => (Expr::TypedVal(TypeSig::Str), TypeSig::Str),
             crate::Expr::Var(name) => match self.lookup(name) {
@@ -418,9 +425,7 @@ impl<'a> HirLoweringCtx<'a> {
                     arg_tys.push(lt);
                 }
 
-                if is_forbidden_runtime_type_inspect_op(name)
-                    && !self.fn_decls.contains_key(name)
-                {
+                if is_forbidden_runtime_type_inspect_op(name) && !self.fn_decls.contains_key(name) {
                     let first_arg = lowered_args.into_iter().next().unwrap_or(Expr::LitUnit);
                     return (
                         Expr::RuntimeTypeInspect {

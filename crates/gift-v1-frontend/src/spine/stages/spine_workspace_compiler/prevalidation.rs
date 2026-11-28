@@ -24,8 +24,7 @@ fn ws_byte_offset_to_line(src: &str, offset: usize) -> usize {
     let end = offset.min(src.len());
     src.as_bytes()[..end]
         .iter()
-        .filter(|&&b| b == b'
-')
+        .filter(|&&b| b == b'\n')
         .count()
         + 1
 }
@@ -267,8 +266,7 @@ pub(super) fn normalize_and_validate_workspace_sources(
                 let mut scan = i + 1;
                 let mut saw_eq = false;
                 while scan < toks.len() {
-                    if toks[scan].kind == WsTokKind::Trivia && toks[scan].text.contains('
-') {
+                    if toks[scan].kind == WsTokKind::Trivia && toks[scan].text.contains('\n') {
                         break;
                     }
                     if toks[scan].is_punct(";") {
@@ -402,10 +400,8 @@ pub(super) fn normalize_and_validate_workspace_sources(
                                 }
                             }
                             for (fname, fty) in &entity.fields {
-                                let init_expr = arg_map
-                                    .get(fname)
-                                    .map(String::as_str)
-                                    .unwrap_or("0");
+                                let init_expr =
+                                    arg_map.get(fname).map(String::as_str).unwrap_or("0");
                                 out_lines.push(format!(
                                     "{indent}var {var_name}_{fname}: {fty} = {init_expr};"
                                 ));
@@ -505,8 +501,10 @@ pub(super) fn normalize_and_validate_workspace_sources(
 
         normalized_files.push(SourceFile {
             path: file.path.clone(),
-            content: out_lines.join("
-"),
+            content: out_lines.join(
+                "
+",
+            ),
         });
     }
 

@@ -132,7 +132,10 @@ theorem idempotent_replay_after_commit (s : DurableState) (step step' : Workflow
     atomicCommit (atomicCommit s step) step' = atomicCommit s step := by
   have hComm : stepCommitted (atomicCommit s step).wal step'.stepId = true := by
     rw [hId]; exact stepCommitted_after_atomicCommit s step
-  simp [atomicCommit, hComm]
+  let s1 := atomicCommit s step
+  change atomicCommit s1 step' = s1
+  have hComm1 : stepCommitted s1.wal step'.stepId = true := hComm
+  simp only [atomicCommit, hComm1, ↓reduceIte]
 
 theorem idempotent_replay_after_crash_recover (s : DurableState)
     (step step' : WorkflowStep) (hId : step'.stepId = step.stepId) :

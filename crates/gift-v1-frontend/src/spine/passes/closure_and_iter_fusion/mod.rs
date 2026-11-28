@@ -222,7 +222,7 @@ pub enum FusionGateRejection {
     ImpureEffect,
     /// Stage callback mutably captures an outer variable (`ByMutRef` / `FnMut`).
     MutableCapture,
-    /// Pipeline contains a short-circuiting stage or consumer (`Take`, `Any`, `All`).
+    /// Pipeline contains a short-circuiting predicate consumer (`Any`, `All`).
     ShortCircuitingStage,
     /// Pipeline contains `FlatMap`, which is not eligible for 1-to-1 single-pass fusion.
     UnsupportedFlatMap,
@@ -416,4 +416,3 @@ pub fn analyze_p1_closures_and_iter_fusion(program: &Program) -> P1ClosureIterFu
 
     analyzer.into_report()
 }
-

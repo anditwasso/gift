@@ -74,8 +74,8 @@ fn tier_discount_bps(tier: Text) -> Int {
   }
 }
 
-fn is_expedited(amount: Int, tier: Text, halted: Bool) -> Bool {
-  !halted && (tier == "vip" || amount >= 10000)
+fn is_expedited(amount: Int, discount_bps: Int, halted: Bool) -> Bool {
+  !halted && (discount_bps >= 50 || amount >= 10000)
 }
 
 fn apply_clearing_fee(gross: Int) -> Int {
@@ -92,7 +92,7 @@ fn settle_account(acc: ClearingAccount, tier: Text, halted: Bool) -> ClearingAcc
   bind rate = fx_rate_bps(acc.currency)
   bind converted = (acc.principal * rate) / 10000
   bind discount = tier_discount_bps(tier)
-  bind expedited = is_expedited(converted, tier, halted)
+  bind expedited = is_expedited(converted, discount, halted)
   bind bonus = when expedited {
     (converted * discount) / 10000
   } else {
@@ -112,9 +112,10 @@ fn main() -> Int {
   bind s2 = settle_account(eur_acc, "institutional", false)
   bind s3 = settle_account(sgd_acc, "retail", true)
 
-  bind pair = Pair(first: s1.settled, second: s2.settled)
-  bind primary_leg = pick_first(pair, true)
-  bind secondary_leg = pick_first(pair, false)
+  bind primary_pair = Pair(first: s1.settled, second: s2.settled)
+  bind secondary_pair = Pair(first: s1.settled, second: s2.settled)
+  bind primary_leg = pick_first(primary_pair, true)
+  bind secondary_leg = pick_first(secondary_pair, false)
 
   primary_leg + secondary_leg + s3.settled
 }

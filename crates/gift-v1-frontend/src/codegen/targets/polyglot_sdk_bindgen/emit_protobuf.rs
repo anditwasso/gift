@@ -198,4 +198,3 @@ pub(super) fn emit_protobuf_v3(ir: &ContractIr, known_types: &BTreeSet<String>) 
 
     out
 }
-

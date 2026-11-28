@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{BinOp, Block, Expr, Stmt};
+use crate::{Block, Expr, Stmt};
 
 use super::pipeline_helpers::last_segment;
 use super::type_context::{ProgramTypeContext, ScopeEnv};
@@ -319,4 +319,3 @@ fn is_consuming_op(op: &str) -> bool {
             | "finalize"
     )
 }
-

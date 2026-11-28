@@ -8,15 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{BinOp, Block, Expr, FnDecl, Stmt};
 
-use super::analysis::{collect_assigned_vars_block, is_expr_pure};
 use super::P1MirOptimizationReport;
+use super::analysis::{collect_assigned_vars_block, is_expr_pure};
 
 // ============================================================================
 // Pass 1: SCCP (Sparse Conditional Constant Propagation & Dead Branch Pruning)
 // ============================================================================
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum ConstVal {
+pub(super) enum ConstVal {
     Int(i128),
     Bool(bool),
     Str(String),

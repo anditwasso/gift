@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 // @spec(SPEC-M4)
 
 //! Independent Wall 2 Trusted Computing Base (TCB): `GFC1 v2` Proof Kernel.
@@ -23,8 +31,8 @@ pub mod rust0_ast_verifier;
 
 pub use obligation_verifier::{
     AlwaysInvariantObligation, ConstructorInvariantObligation, KeepFrameObligation,
-    KernelCheckDiagnostic, NeverInvariantObligation, NonlinearArithmeticObligation,
-    ObligationKind, ObligationReceipt, TerminationObligation, formula_contains_nonlinear_arith,
+    KernelCheckDiagnostic, NeverInvariantObligation, NonlinearArithmeticObligation, ObligationKind,
+    ObligationReceipt, TerminationObligation, formula_contains_nonlinear_arith,
     term_contains_nonlinear_arith, term_is_constant, verify_always_invariant,
     verify_constructor_invariants, verify_keep_frame, verify_never_invariant,
     verify_nonlinear_arithmetic, verify_termination_measure,

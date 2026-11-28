@@ -265,4 +265,3 @@ pub(super) fn format_deterministic_uuid(sha_hex: &str) -> String {
         &h[20..32]
     )
 }
-

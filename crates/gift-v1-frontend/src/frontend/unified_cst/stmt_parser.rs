@@ -58,7 +58,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn parse_stmt(&mut self) -> Option<Stmt> {
         match self.peek_kind() {
-            TokenKind::KwBind => self.parse_bind_stmt().map(Stmt::Bind),
+            TokenKind::KwBind => self.parse_bind_stmt(false).map(Stmt::Bind),
             TokenKind::KwCheck => self.parse_check_stmt(),
             TokenKind::KwFor => self.parse_for_stmt(),
             TokenKind::KwWhen => self.parse_when_expr().map(Stmt::When),
@@ -101,24 +101,38 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(super) fn parse_bind_stmt(&mut self) -> Option<BindStmt> {
+    /// Parses a `bind` declaration.
+    ///
+    /// `allow_import` distinguishes the two grammatically distinct forms that share the
+    /// `bind` keyword: top-level items may be module imports
+    /// (`BindImportDecl ::= 'bind' Ident BindImportTail?`, `docs/spec/ref/grammar.ebnf`),
+    /// while statements are always immutable local bindings (`bind Pattern '=' Expr`).
+    /// The import form is recognised by the absence of `=` right after the path, which is
+    /// what makes the production LL(1).
+    pub(super) fn parse_bind_stmt(&mut self, allow_import: bool) -> Option<BindStmt> {
         let kw = self.bump();
         let pattern = self.parse_pattern()?;
         // 局部类型标注已被删除：`bind` 的类型 100% 由右侧表达式决定。
         // 若此处见到 `:`，交给 `expect_token('=')` 产生明确的语法诊断，而不是静默忽略。
-        // 支持模块导入形式 `bind std.core` / `bind std.core.math`（`parse_pattern` 已将前两段解析为 `Pattern::Construct`）
-        if self.peek_kind() != TokenKind::Eq
-            && let Pattern::Construct {
-                ref name,
-                ref fields,
-                has_rest: false,
-                span: pat_span,
-            } = pattern
-            && fields.is_empty()
-            && name.contains('.')
-        {
-            let mut full = name.clone();
-            let mut end_span = pat_span;
+        // 模块导入形式：`bind std.core.math` / `bind std.core` / `bind ledger`
+        // （尾段可选；单段路径此前被误判为缺失 `=` 的局部绑定）。
+        let import_head = if allow_import && self.peek_kind() != TokenKind::Eq {
+            match &pattern {
+                Pattern::Construct {
+                    name,
+                    fields,
+                    has_rest: false,
+                    span,
+                } if fields.is_empty() && name.contains('.') => Some((name.clone(), *span)),
+                Pattern::Ident(name, span) => Some((name.clone(), *span)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some((head, head_span)) = import_head {
+            let mut full = head;
+            let mut end_span = head_span;
             while self.peek_kind() == TokenKind::Dot {
                 self.bump();
                 let (seg, seg_span) = self.expect_ident("模块路径段")?;
@@ -127,6 +141,18 @@ impl<'a> Parser<'a> {
                 end_span = seg_span;
             }
             let span = kw.span.merge(end_span);
+            // A single-segment path arrives as `Pattern::Ident`; normalise it to the
+            // empty-field constructor shape so the lowerer treats every import uniformly
+            // (a consumed-and-discarded path rather than a self-referential local binding).
+            let pattern = match pattern {
+                Pattern::Ident(..) => Pattern::Construct {
+                    name: full.clone(),
+                    fields: Vec::new(),
+                    has_rest: false,
+                    span,
+                },
+                other => other,
+            };
             return Some(BindStmt {
                 pattern,
                 value: Expr::Ident { name: full, span },
@@ -529,7 +555,11 @@ impl<'a> Parser<'a> {
     }
 
     /// 解析构造模式字段列表，支持 ADR-074 尾部 `..` 字段省略语法（如 `Order(id, ..)`）。
-    pub(super) fn parse_pattern_construct_fields(&mut self, name: String, name_span: Span) -> Option<Pattern> {
+    pub(super) fn parse_pattern_construct_fields(
+        &mut self,
+        name: String,
+        name_span: Span,
+    ) -> Option<Pattern> {
         self.bump(); // `(`
         let mut fields = Vec::new();
         let mut has_rest = false;

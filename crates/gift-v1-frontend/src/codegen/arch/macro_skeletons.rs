@@ -397,7 +397,10 @@ fn emit_crud_direct(
     fields: &[(String, String)],
 ) -> Result<String, String> {
     let mut out = String::new();
-    let _ = writeln!(out, "// @spec(SPEC-M5) Explicit Macro-Architecture: CrudDirect");
+    let _ = writeln!(
+        out,
+        "// @spec(SPEC-M5) Explicit Macro-Architecture: CrudDirect"
+    );
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
     let _ = writeln!(out);
     let _ = writeln!(out, "/// Direct domain entity record for `{name}`.");
@@ -417,7 +420,10 @@ fn emit_crud_direct(
     );
     let _ = writeln!(out, "pub trait {name}Repository {{");
     let _ = writeln!(out, "    #[must_use]");
-    let _ = writeln!(out, "    fn find_by_id(&self, id: u64) -> Option<{name}Record>;");
+    let _ = writeln!(
+        out,
+        "    fn find_by_id(&self, id: u64) -> Option<{name}Record>;"
+    );
     let _ = writeln!(
         out,
         "    fn save(&mut self, record: {name}Record) -> Result<(), &'static str>;"
@@ -479,7 +485,10 @@ fn emit_event_sourcing(
         "    /// Pure deterministic state transition applying one `{name}Event`."
     );
     let _ = writeln!(out, "    pub fn apply(&mut self, event: &{name}Event) {{");
-    let _ = writeln!(out, "        self.version = self.version.saturating_add(1);");
+    let _ = writeln!(
+        out,
+        "        self.version = self.version.saturating_add(1);"
+    );
     let _ = writeln!(out, "        self.last_event_tag = match event {{");
     for (idx, ev) in events.iter().enumerate() {
         let tag = idx + 1;
@@ -550,7 +559,10 @@ fn emit_cqrs(
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
-    let _ = writeln!(out, "/// Immutable read-side query projection for `{name}`.");
+    let _ = writeln!(
+        out,
+        "/// Immutable read-side query projection for `{name}`."
+    );
     let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct {name}QueryView {{");
     let _ = writeln!(out, "    pub version: u64,");
@@ -727,7 +739,10 @@ fn emit_saga(name: &str, name_snake: &str, steps: &[String]) -> Result<String, S
     let _ = writeln!(out, "        match outcome {{");
     let _ = writeln!(out, "            Outcome4::Ok => {{}}");
     let _ = writeln!(out, "            Outcome4::Fail | Outcome4::Cancel => {{");
-    let _ = writeln!(out, "                for &completed in steps[..idx].iter().rev() {{");
+    let _ = writeln!(
+        out,
+        "                for &completed in steps[..idx].iter().rev() {{"
+    );
     let _ = writeln!(
         out,
         "                    let comp_outcome = coordinator.compensate_step(key, completed);"
@@ -736,8 +751,14 @@ fn emit_saga(name: &str, name_snake: &str, steps: &[String]) -> Result<String, S
         out,
         "                    coordinator.record_outbox({name}OutboxEnvelope {{ idempotency_key: key, step: completed, outcome: comp_outcome }});"
     );
-    let _ = writeln!(out, "                    if comp_outcome == Outcome4::Halt {{");
-    let _ = writeln!(out, "                        // ZERO auto-retry on Outcome4::Halt.");
+    let _ = writeln!(
+        out,
+        "                    if comp_outcome == Outcome4::Halt {{"
+    );
+    let _ = writeln!(
+        out,
+        "                        // ZERO auto-retry on Outcome4::Halt."
+    );
     let _ = writeln!(out, "                        return Outcome4::Halt;");
     let _ = writeln!(out, "                    }}");
     let _ = writeln!(out, "                }}");
@@ -763,8 +784,10 @@ mod tests {
 
     #[test]
     fn rejects_undeclared_macro_architecture_under_hir09() {
-        let mut limits = Rust0ArchitectureLimits::default();
-        limits.forbid_silent_macro_architecture_guess = true;
+        let limits = Rust0ArchitectureLimits {
+            forbid_silent_macro_architecture_guess: true,
+            ..Rust0ArchitectureLimits::default()
+        };
         let spec = MacroArchSpec {
             domain_name: "Order".to_string(),
             declared: None,
@@ -778,8 +801,10 @@ mod tests {
 
     #[test]
     fn emits_crud_direct_event_sourcing_cqrs_and_saga_skeletons() {
-        let mut limits = Rust0ArchitectureLimits::default();
-        limits.forbid_silent_macro_architecture_guess = true;
+        let limits = Rust0ArchitectureLimits {
+            forbid_silent_macro_architecture_guess: true,
+            ..Rust0ArchitectureLimits::default()
+        };
 
         let crud = emit_macro_architecture_skeleton(
             &MacroArchSpec {
@@ -823,7 +848,9 @@ mod tests {
         .expect("cqrs skeleton");
         assert!(cqrs.contains("pub enum InvoiceCommand {"));
         assert!(cqrs.contains("pub struct InvoiceQueryView {"));
-        assert!(cqrs.contains("pub fn project_view(model: &InvoiceWriteModel) -> InvoiceQueryView"));
+        assert!(
+            cqrs.contains("pub fn project_view(model: &InvoiceWriteModel) -> InvoiceQueryView")
+        );
 
         let saga = emit_macro_architecture_skeleton(
             &MacroArchSpec {
@@ -877,7 +904,12 @@ mod tests {
             .expect("valid diamond DAG should verify cleanly");
         assert_eq!(
             comp_order,
-            vec!["CapturePayment", "LogAudit", "AuthorizeCard", "ReserveStock"]
+            vec![
+                "CapturePayment",
+                "LogAudit",
+                "AuthorizeCard",
+                "ReserveStock"
+            ]
         );
     }
 

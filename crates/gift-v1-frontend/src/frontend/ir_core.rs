@@ -251,6 +251,13 @@ pub struct RecordField {
 pub struct RecordDecl {
     pub name: String,
     pub fields: Vec<RecordField>,
+    /// True when the declaration originated from a `unit <Name>` nominal-unit item.
+    ///
+    /// P-1 nominal units are statically checked for dimensional compatibility
+    /// (`E-TYP-UNIT-MISMATCH`) and carry no runtime payload distinction, so Rust-0
+    /// codegen erases them to an `i128` type alias instead of a zero-sized struct.
+    #[serde(default)]
+    pub is_unit: bool,
     pub span: Span,
 }
 

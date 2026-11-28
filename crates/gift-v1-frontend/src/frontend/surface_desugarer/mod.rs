@@ -22,7 +22,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-
 #[path = "../desugar/desugar_generics/mod.rs"]
 mod desugar_generics;
 #[path = "../desugar/desugar_types.rs"]
@@ -48,8 +47,7 @@ use desugar_types::{
     split_top_level_semis, token_pos_or_eof,
 };
 use expr_passes::{
-    collect_all_decls, desugar_dot_variants, desugar_matches, desugar_pipes,
-    desugar_record_spreads,
+    collect_all_decls, desugar_dot_variants, desugar_matches, desugar_pipes, desugar_record_spreads,
 };
 use p1_surface::desugar_p1_surface_constructs;
 use spec_handle_passes::{desugar_nary_conserves, desugar_top_level_handles_and_specs};
@@ -195,7 +193,6 @@ pub fn desugar_surface_gift_with_meta(
         guard_meta,
     ))
 }
-
 
 // ============================================================================
 // Unit Tests

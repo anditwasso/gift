@@ -361,7 +361,12 @@ impl<'a> Parser<'a> {
                     };
                 }
                 TokenKind::Question => {
-                    self.bump();
+                    let q = self.bump();
+                    let span = expr.span().merge(q.span);
+                    expr = Expr::Try {
+                        expr: Box::new(expr),
+                        span,
+                    };
                 }
                 _ => break,
             }
@@ -419,10 +424,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::UnitLit => {
                 let tok = self.bump();
-                Some(Expr::Literal(
-                    parse_cst_unit_literal(&tok.lexeme),
-                    tok.span,
-                ))
+                Some(Expr::Literal(parse_cst_unit_literal(&tok.lexeme), tok.span))
             }
             TokenKind::StrLit => {
                 let tok = self.bump();

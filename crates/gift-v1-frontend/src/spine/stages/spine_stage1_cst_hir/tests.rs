@@ -163,9 +163,8 @@ fn missing_body(x: Int) -> Int
         "expected E-SYN-NO-AT-ATTR in diagnostics: {errs:?}"
     );
     assert!(
-        errs.iter().all(|d| d.file == "src/broken.gift"
-            && !d.fix_hint.is_empty()
-            && d.witness.is_some()),
+        errs.iter()
+            .all(|d| d.file == "src/broken.gift" && !d.fix_hint.is_empty() && d.witness.is_some()),
         "every diagnostic must carry file path, witness, and actionable fix_hint"
     );
 }
@@ -308,9 +307,8 @@ fn test_duplicate_module_declaration_rejected() {
 fn test_proof_witness_and_fix_hint_for_at_attribute() {
     let files = vec![SourceFile {
         path: "src/at_attr.gift".to_string(),
-        content:
-            "\u{FEFF}module demo.attr;\r\n@pure\r\npub fn calc(x: Int) -> Int { x +? 1 }\r\n"
-                .to_string(),
+        content: "\u{FEFF}module demo.attr;\r\n@pure\r\npub fn calc(x: Int) -> Int { x +? 1 }\r\n"
+            .to_string(),
     }];
 
     let errs = lower_sources_to_resolved(&files)
@@ -440,8 +438,7 @@ pub fn run() -> Int { 1 }
         .as_deref()
         .expect("E-PKG-UNRESOLVED-SYMBOL must carry witness");
     assert!(
-        sym_witness.contains("core.provider::nonexistent_fn")
-            && sym_witness.contains("real_fn"),
+        sym_witness.contains("core.provider::nonexistent_fn") && sym_witness.contains("real_fn"),
         "unresolved symbol witness must include candidate exports, got: {sym_witness}"
     );
     assert!(
@@ -648,8 +645,8 @@ always non_negative {
     assert_eq!(prog.functions.len(), 2);
     assert_eq!(prog.designs.len(), 1);
 
-    let direct = lower_p1_source_to_program(src)
-        .expect("lower_p1_source_to_program 应返回强类型 Program");
+    let direct =
+        lower_p1_source_to_program(src).expect("lower_p1_source_to_program 应返回强类型 Program");
     assert_eq!(&direct, prog);
 
     let err = lower_p1_source_to_program(

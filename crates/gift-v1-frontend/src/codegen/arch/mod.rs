@@ -95,8 +95,7 @@ pub fn synthesize_rust0_architecture(
 
     let emitted_macro_skeleton = match &spec.macro_arch {
         Some(macro_spec) => Some(macro_skeletons::emit_macro_architecture_skeleton(
-            macro_spec,
-            limits,
+            macro_spec, limits,
         )?),
         None => None,
     };

@@ -19,6 +19,7 @@ pub use ir_emit::{
     emit_p1_program_to_rust0, emit_p1_program_to_rust0_optimized,
     emit_p1_program_to_rust0_with_ranges,
 };
+pub use layout::compute_optimal_struct_layout_bytes;
 pub use surface_emit::emit_p1_source_to_rust0;
 
 use crate::proof_erased_codegen::VerifiedRange;

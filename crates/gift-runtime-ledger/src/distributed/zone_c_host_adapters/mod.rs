@@ -22,7 +22,6 @@
 //!    exact integer arithmetic (zero floats, strictly `BTreeMap`/`BTreeSet`) with full DST parity
 //!    aligned to `dst_1000_harness`.
 
-
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -33,14 +32,13 @@ const MAX_DECIMAL_SCALE: u32 = 28;
 pub const MAX_HTTP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 mod sim_adapter;
-pub use sim_adapter::{
-    SimDstParityReport, SimFaultConfig, SimHostAdapter, SimSplitMix64,
-    run_sim_dst_parity_session,
-};
-#[cfg(feature = "sota-wheels")]
-use sim_adapter::pow10_i128;
 #[cfg(any(test, feature = "sota-wheels"))]
 use sim_adapter::is_ssrf_blocked_url;
+#[cfg(feature = "sota-wheels")]
+use sim_adapter::pow10_i128;
+pub use sim_adapter::{
+    SimDstParityReport, SimFaultConfig, SimHostAdapter, SimSplitMix64, run_sim_dst_parity_session,
+};
 
 /// Production Zone C host adapters bound to SOTA Rust crates behind the
 /// `sota-wheels` feature flag:
@@ -1229,4 +1227,3 @@ impl ZoneCHostAdapterRegistry {
         outcome
     }
 }
-

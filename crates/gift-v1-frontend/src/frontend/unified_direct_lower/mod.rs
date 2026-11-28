@@ -33,7 +33,6 @@ use crate::unified_cst::{
 };
 use crate::unified_lexer::{Span, Visibility, visibility_of};
 
-
 mod eb2_zone;
 mod hir_types;
 mod lowerer;
@@ -45,18 +44,16 @@ mod tests;
 
 pub use eb2_zone::{Eb2ExecutionZone, classify_eb2_zone};
 pub use hir_types::{
-    BUILTIN_DIVERGING, HirBlock, HirDecide, HirExpr, HirExprKind, HirFnDecl, HirInvariant,
-    HirItem, HirMatchArm, HirModule, HirPattern, HirPort, HirStmt, HirType, HirTypeDecl,
-    HirUnit, LowerDiagnostic, MAX_RECURSION_DEPTH,
+    BUILTIN_DIVERGING, HirBlock, HirDecide, HirExpr, HirExprKind, HirFnDecl, HirInvariant, HirItem,
+    HirMatchArm, HirModule, HirPattern, HirPort, HirStmt, HirType, HirTypeDecl, HirUnit,
+    LowerDiagnostic, MAX_RECURSION_DEPTH,
 };
 pub use lowerer::{lower_program, try_lower_program};
-pub use program_lower::{
-    extract_invariant_evidence, lower_cst_to_program, lower_p1_source_direct,
-};
+pub use program_lower::{extract_invariant_evidence, lower_cst_to_program, lower_p1_source_direct};
 pub use rust0_emit::{emit_rust0, rename_decide};
 
 use hir_types::resolve_pure_method;
 use lowerer::DirectLowerer;
-use program_lower::{extract_leading_dot_check_variant, parse_hir_type_str};
 #[cfg(test)]
 use program_lower::parse_core_type_str;
+use program_lower::{extract_leading_dot_check_variant, parse_hir_type_str};

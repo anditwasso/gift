@@ -7,8 +7,8 @@ use super::*;
 use crate::proof_erasure_layout::build_p1_proof_erasure_and_layout;
 use crate::spine_stage5_verify::P1VerificationCertificate;
 use crate::{
-    BinOp, Block, DesignDecl, DesignOnDecl, DesignSpecItem, DesignStateDecl, EffectDecl,
-    EffectOp, EnumDecl, Expr, FnDecl, Param, RecordDecl, RecordField, Span, Type,
+    BinOp, Block, DesignDecl, DesignOnDecl, DesignSpecItem, DesignStateDecl, EffectDecl, EffectOp,
+    EnumDecl, Expr, FnDecl, Param, RecordDecl, RecordField, Span, Type,
 };
 use std::collections::BTreeMap;
 
@@ -57,6 +57,7 @@ fn sample_program() -> Program {
                     span: Span::zero(),
                 },
             ],
+            is_unit: false,
             span: Span::zero(),
         }],
         specs: Vec::new(),
@@ -448,6 +449,7 @@ fn test_keyword_sanitization_handles_rust2024_gen_and_polyglot_keywords() {
                     span: Span::zero(),
                 },
             ],
+            is_unit: false,
             span: Span::zero(),
         }],
         specs: Vec::new(),

@@ -474,13 +474,14 @@ impl MvsResolver {
             let manifest = if current == root.name {
                 root
             } else {
-                let ver = *selected.get(&current).ok_or_else(|| {
-                    ResolveError::UnsatisfiedDependency {
-                        requester: root.name.clone(),
-                        dependency: current.clone(),
-                        required: SemVer::new(0, 0, 0),
-                    }
-                })?;
+                let ver =
+                    *selected
+                        .get(&current)
+                        .ok_or_else(|| ResolveError::UnsatisfiedDependency {
+                            requester: root.name.clone(),
+                            dependency: current.clone(),
+                            required: SemVer::new(0, 0, 0),
+                        })?;
                 self.registry
                     .get(&current)
                     .and_then(|versions| versions.get(&ver))
@@ -513,13 +514,14 @@ impl MvsResolver {
             let manifest = if pkg_name == &root.name {
                 root
             } else {
-                let ver = *selected.get(pkg_name).ok_or_else(|| {
-                    ResolveError::UnsatisfiedDependency {
-                        requester: root.name.clone(),
-                        dependency: pkg_name.clone(),
-                        required: SemVer::new(0, 0, 0),
-                    }
-                })?;
+                let ver =
+                    *selected
+                        .get(pkg_name)
+                        .ok_or_else(|| ResolveError::UnsatisfiedDependency {
+                            requester: root.name.clone(),
+                            dependency: pkg_name.clone(),
+                            required: SemVer::new(0, 0, 0),
+                        })?;
                 self.registry
                     .get(pkg_name)
                     .and_then(|versions| versions.get(&ver))

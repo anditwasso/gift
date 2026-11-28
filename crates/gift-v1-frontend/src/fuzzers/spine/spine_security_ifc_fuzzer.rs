@@ -873,7 +873,7 @@ fn verify_invalid_surface_unsafe_or_ffi(
                  }}\n"
             ),
             ZoneCViolation::ForbiddenUnsafeBlock,
-            "E-OWN-",
+            "E-W2-",
         ),
         1 => (
             format!(
@@ -900,7 +900,7 @@ fn verify_invalid_surface_unsafe_or_ffi(
                      }}\n"
                 ),
                 ZoneCViolation::RawPointerInSurfaceAbi,
-                "E-OWN-",
+                "E-SEC-",
             )
         }
     };

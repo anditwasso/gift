@@ -1,73 +1,42 @@
 digraph arch_zone_security_topology {
     rankdir=TB;
-    label="Zone A/B/C Deployment & Security Boundary Topology — v1_0_spine_suite";
+    label="Zone A/B/C Deployment & Security Boundary Topology — gift_project";
     node [shape=box, style=rounded, fontname="Helvetica"];
     subgraph cluster_zone_a_core_m0 {
         label="zone_a_core_m0";
         style="rounded,dashed";
-        z_design_finance_escrow_EscrowVault [label="design finance.escrow::EscrowVault (2 states, 3 specs)"];
-        z_fn_compliance_audit_pipeline_compute_risk_score [label="fn compliance.audit_pipeline::compute_risk_score"];
-        z_fn_compliance_audit_pipeline_level_for_step [label="fn compliance.audit_pipeline::level_for_step"];
-        z_fn_compliance_audit_pipeline_log [label="fn compliance.audit_pipeline::log"];
-        z_fn_compliance_audit_pipeline_severity_weight [label="fn compliance.audit_pipeline::severity_weight"];
-        z_fn_finance_escrow_clamp_transfer [label="fn finance.escrow::clamp_transfer"];
-        z_fn_finance_escrow_main [label="fn finance.escrow::main"];
-        z_fn_finance_escrow_simulate_escrow_step [label="fn finance.escrow::simulate_escrow_step"];
-        z_fn_finance_settlement_accumulate_batch [label="fn finance.settlement::accumulate_batch"];
-        z_fn_finance_settlement_classify_round [label="fn finance.settlement::classify_round"];
-        z_fn_finance_settlement_main [label="fn finance.settlement::main"];
-        z_fn_finance_settlement_net_entry_value [label="fn finance.settlement::net_entry_value"];
-        z_fn_finance_settlement_state_multiplier [label="fn finance.settlement::state_multiplier"];
-        z_fn_tests_adversarial_negatives_log [label="fn tests.adversarial_negatives::log"];
-        z_fn_tests_adversarial_negatives_main [label="fn tests.adversarial_negatives::main"];
-        z_fn_tests_adversarial_negatives_missing_settled_arm [label="fn tests.adversarial_negatives::missing_settled_arm"];
-        z_fn_tests_adversarial_negatives_pure_audit_leak [label="fn tests.adversarial_negatives::pure_audit_leak"];
+        z_fn_02_branch_and_checked_math_main [label="fn 02_branch_and_checked_math::main"];
+        z_fn_02_branch_and_checked_math_max_fee [label="fn 02_branch_and_checked_math::max_fee"];
+        z_fn_ledger_conserved_total [label="fn ledger::conserved_total"];
+        z_fn_ledger_settled_credit [label="fn ledger::settled_credit"];
+        z_fn_main_main [label="fn main::main"];
+        z_fn_pass_bounded_for_sum_small [label="fn pass_bounded_for::sum_small"];
+        z_fn_pass_generic_pair_swap_int [label="fn pass_generic_pair::swap_int"];
+        z_fn_pass_port_boundary_now_ms [label="fn pass_port_boundary::now_ms"];
+        z_fn_pass_port_boundary_read_tick [label="fn pass_port_boundary::read_tick"];
+        z_fn_pass_std_core_bind_clamp_non_neg [label="fn pass_std_core_bind::clamp_non_neg"];
         zone_a_core_m0_gate [label="Zone A: core_m0 Pure Kernel (Wall 2 / Zero-Alloc)"];
     }
     subgraph cluster_zone_b_dist_m2 {
         label="zone_b_dist_m2";
         style="rounded,dashed";
-        z_eff_Audit [label="effect Audit"];
-        z_fn_compliance_audit_pipeline_emit_audit [label="fn compliance.audit_pipeline::emit_audit"];
-        z_fn_compliance_audit_pipeline_main [label="fn compliance.audit_pipeline::main"];
-        z_fn_compliance_audit_pipeline_run_audit_batch [label="fn compliance.audit_pipeline::run_audit_batch"];
-        z_fn_tests_adversarial_negatives_effectful_sink [label="fn tests.adversarial_negatives::effectful_sink"];
         zone_b_dist_m2_gate [label="Zone B: dist_m2 Effectful Runtime (CPS / Capability-Scoped)"];
     }
     subgraph cluster_zone_c_host_adapter {
         label="zone_c_host_adapter";
         style="rounded,dashed";
-        z_adapter_Audit [label="HostAdapter<Audit>"];
         zone_c_host_adapter_gate [label="Zone C: Typed HostAdapter (Ingress Taint & Panic Containment)"];
     }
-    z_adapter_Audit -> zone_c_host_adapter_gate [label="panic-contained FFI", style=dashed];
-    z_design_finance_escrow_EscrowVault -> zone_a_core_m0_gate [label="verified by Wall 2"];
-    z_eff_Audit -> z_adapter_Audit [label="handled across Zone B->C", style=dashed];
-    z_eff_Audit -> zone_b_dist_m2_gate [label="dispatched in dist_m2"];
-    z_fn_compliance_audit_pipeline_compute_risk_score -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_compliance_audit_pipeline_emit_audit -> z_eff_Audit [label="with Audit"];
-    z_fn_compliance_audit_pipeline_emit_audit -> zone_b_dist_m2_gate [label="effectful execution"];
-    z_fn_compliance_audit_pipeline_level_for_step -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_compliance_audit_pipeline_log -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_compliance_audit_pipeline_main -> z_eff_Audit [label="with Audit"];
-    z_fn_compliance_audit_pipeline_main -> zone_b_dist_m2_gate [label="effectful execution"];
-    z_fn_compliance_audit_pipeline_run_audit_batch -> z_eff_Audit [label="with Audit"];
-    z_fn_compliance_audit_pipeline_run_audit_batch -> zone_b_dist_m2_gate [label="effectful execution"];
-    z_fn_compliance_audit_pipeline_severity_weight -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_finance_escrow_clamp_transfer -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_finance_escrow_main -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_finance_escrow_simulate_escrow_step -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_finance_settlement_accumulate_batch -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_finance_settlement_classify_round -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_finance_settlement_main -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_finance_settlement_net_entry_value -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_finance_settlement_state_multiplier -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_tests_adversarial_negatives_effectful_sink -> z_eff_Audit [label="with Audit"];
-    z_fn_tests_adversarial_negatives_effectful_sink -> zone_b_dist_m2_gate [label="effectful execution"];
-    z_fn_tests_adversarial_negatives_log -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_tests_adversarial_negatives_main -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_tests_adversarial_negatives_missing_settled_arm -> zone_a_core_m0_gate [label="pure execution"];
-    z_fn_tests_adversarial_negatives_pure_audit_leak -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_02_branch_and_checked_math_main -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_02_branch_and_checked_math_max_fee -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_ledger_conserved_total -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_ledger_settled_credit -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_main_main -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_pass_bounded_for_sum_small -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_pass_generic_pair_swap_int -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_pass_port_boundary_now_ms -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_pass_port_boundary_read_tick -> zone_a_core_m0_gate [label="pure execution"];
+    z_fn_pass_std_core_bind_clamp_non_neg -> zone_a_core_m0_gate [label="pure execution"];
     zone_b_dist_m2_gate -> zone_a_core_m0_gate [label="Zero-Contamination Pure Step ABI", style=dashed];
     zone_b_dist_m2_gate -> zone_c_host_adapter_gate [label="Taint-Checked Capability Bridge", style=dashed];
 }

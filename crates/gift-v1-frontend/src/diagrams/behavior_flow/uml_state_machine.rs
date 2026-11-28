@@ -13,7 +13,10 @@ use super::{BehaviorDiagramArtifact, BehaviorModel, ParsedDesign, ParsedTransiti
 // Diagram 1: UML State Machine Diagram
 // ============================================================================
 
-pub(super) fn build_uml_state_machine(project_name: &str, model: &BehaviorModel) -> BehaviorDiagramArtifact {
+pub(super) fn build_uml_state_machine(
+    project_name: &str,
+    model: &BehaviorModel,
+) -> BehaviorDiagramArtifact {
     let mut nodes: Vec<(String, String, String, String)> = Vec::new();
     let mut edges: Vec<(String, String, String, bool)> = Vec::new();
 

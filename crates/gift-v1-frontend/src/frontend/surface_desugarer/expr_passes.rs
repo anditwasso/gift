@@ -1026,7 +1026,10 @@ fn is_simple_field_base(s: &str) -> bool {
 // Pass 4: Pipe Operator (`|>`) & Inline Pipe Closures (`|> |x| expr`)
 // ============================================================================
 
-pub(super) fn desugar_pipes(toks: &[RawTok], stats: &mut DesugarStats) -> Result<(String, bool), String> {
+pub(super) fn desugar_pipes(
+    toks: &[RawTok],
+    stats: &mut DesugarStats,
+) -> Result<(String, bool), String> {
     if !toks.iter().any(|t| t.is_punct("|>")) {
         return Ok((render_tokens(toks), false));
     }
@@ -1420,4 +1423,3 @@ fn walk_back_if_chain(toks: &[RawTok], mut else_idx: usize) -> Option<usize> {
         return Some(if_idx);
     }
 }
-

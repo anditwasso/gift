@@ -623,11 +623,8 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                 ensure_unique_limit_key(&mut seen_limit_keys, "limits.runtime", &key, line_no)?;
                 match key.as_str() {
                     "max_cps_recursion_depth" => {
-                        limits.runtime.max_cps_recursion_depth = expect_u32(
-                            value,
-                            "limits.runtime.max_cps_recursion_depth",
-                            line_no,
-                        )?;
+                        limits.runtime.max_cps_recursion_depth =
+                            expect_u32(value, "limits.runtime.max_cps_recursion_depth", line_no)?;
                     }
                     "inbox_retention_secs" => {
                         limits.runtime.inbox_retention_secs =
@@ -656,11 +653,8 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                 ensure_unique_limit_key(&mut seen_limit_keys, "limits.ops", &key, line_no)?;
                 match key.as_str() {
                     "k8s_termination_grace_secs" => {
-                        limits.ops.k8s_termination_grace_secs = expect_u64(
-                            value,
-                            "limits.ops.k8s_termination_grace_secs",
-                            line_no,
-                        )?;
+                        limits.ops.k8s_termination_grace_secs =
+                            expect_u64(value, "limits.ops.k8s_termination_grace_secs", line_no)?;
                     }
                     "k8s_pre_stop_secs" => {
                         limits.ops.k8s_pre_stop_secs =
@@ -693,18 +687,12 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                         )?;
                     }
                     "retry_backoff_base_ms" => {
-                        limits.resilience.retry_backoff_base_ms = expect_u64(
-                            value,
-                            "limits.resilience.retry_backoff_base_ms",
-                            line_no,
-                        )?;
+                        limits.resilience.retry_backoff_base_ms =
+                            expect_u64(value, "limits.resilience.retry_backoff_base_ms", line_no)?;
                     }
                     "retry_backoff_max_ms" => {
-                        limits.resilience.retry_backoff_max_ms = expect_u64(
-                            value,
-                            "limits.resilience.retry_backoff_max_ms",
-                            line_no,
-                        )?;
+                        limits.resilience.retry_backoff_max_ms =
+                            expect_u64(value, "limits.resilience.retry_backoff_max_ms", line_no)?;
                     }
                     "cb_half_open_max_probes" => {
                         limits.resilience.cb_half_open_max_probes = expect_u32(

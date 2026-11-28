@@ -204,7 +204,10 @@ pub fn emit_closed_enum_dispatch(
             if pt.is_empty() {
                 let _ = writeln!(out, "            Self::{vn} => {trimmed_call},");
             } else {
-                let _ = writeln!(out, "            Self::{vn}(inner) => inner.{trimmed_call},");
+                let _ = writeln!(
+                    out,
+                    "            Self::{vn}(inner) => inner.{trimmed_call},"
+                );
             }
         }
         let _ = writeln!(out, "        }}");

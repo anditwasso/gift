@@ -199,7 +199,10 @@ impl SubprocessWorker {
         }
     }
 
-    pub(super) fn read_response_with_deadline(&mut self, deadline: Instant) -> Result<String, SmtPoolError> {
+    pub(super) fn read_response_with_deadline(
+        &mut self,
+        deadline: Instant,
+    ) -> Result<String, SmtPoolError> {
         if self.cfg.timeout_ms == 0 {
             self.terminate_and_reap();
             return Err(SmtPoolError::Timeout {

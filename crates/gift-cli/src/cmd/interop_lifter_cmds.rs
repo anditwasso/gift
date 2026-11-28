@@ -100,6 +100,20 @@ impl fmt::Display for LiftGuardError {
     }
 }
 
+/// Converts a local filesystem relative `Path` made solely of `Component::Normal` segments
+/// to canonical POSIX `/` form; any non-normal component falls back to the raw string so
+/// `validate_lift_rel_path` rejects it under CWE-22 rules.
+fn os_rel_path_to_posix(rel: &Path) -> String {
+    let mut parts = Vec::new();
+    for comp in rel.components() {
+        match comp {
+            std::path::Component::Normal(seg) => parts.push(seg.to_string_lossy().into_owned()),
+            _ => return rel.to_string_lossy().into_owned(),
+        }
+    }
+    parts.join("/")
+}
+
 /// Validates a relative path under CWE-22 rules (`E-LIFT-PATH-TRAVERSAL`), rejecting
 /// `..` parent traversal segments, backslashes, NUL bytes, leading slashes, and drive prefixes.
 pub fn validate_lift_rel_path(rel_path: &str) -> Result<(), LiftGuardError> {
@@ -178,7 +192,7 @@ pub fn enforce_lift_repo_bounds(
                     path.display()
                 ),
             })?;
-            let rel_str = rel.to_string_lossy();
+            let rel_str = os_rel_path_to_posix(rel);
             validate_lift_rel_path(&rel_str)?;
 
             if file_type.is_dir() {
@@ -249,7 +263,10 @@ fn reject_symlink_path(path: &Path) -> Result<(), String> {
     {
         return Err(cli_diag(
             "E-IO-SYMLINK",
-            format!("refusing to traverse or overwrite symlink `{}`", path.display()),
+            format!(
+                "refusing to traverse or overwrite symlink `{}`",
+                path.display()
+            ),
         ));
     }
     Ok(())
@@ -585,7 +602,7 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             let base_out = Path::new(&unit.rel_path).with_extension("gift");
             let collides = stem_counts.get(&base_out).copied().unwrap_or(0) > 1;
             let rel_out = lifted_output_rel_path(&unit.rel_path, collides);
-            let rel_out_str = rel_out.to_string_lossy().into_owned();
+            let rel_out_str = os_rel_path_to_posix(&rel_out);
             if let Err(err) = validate_lift_rel_path(&rel_out_str) {
                 eprintln!("{err}");
                 return 1;
@@ -741,7 +758,8 @@ pub fn cmd_compare_repo(args: &[String]) -> i32 {
         }
     };
 
-    let raw = match read_to_string_bounded_with_limit(Path::new(&opts.corpus_json), MAX_INPUT_BYTES) {
+    let raw = match read_to_string_bounded_with_limit(Path::new(&opts.corpus_json), MAX_INPUT_BYTES)
+    {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.corpus_json);
@@ -857,13 +875,14 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         }
     };
 
-    let map_json = match read_to_string_bounded_with_limit(Path::new(&opts.map_path), MAX_INPUT_BYTES) {
-        Ok(text) => text,
-        Err(err) => {
-            eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.map_path);
-            return 1;
-        }
-    };
+    let map_json =
+        match read_to_string_bounded_with_limit(Path::new(&opts.map_path), MAX_INPUT_BYTES) {
+            Ok(text) => text,
+            Err(err) => {
+                eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.map_path);
+                return 1;
+            }
+        };
 
     let sourcemap = match BidirectionalSourceMap::from_json(&map_json) {
         Ok(map) => map,
@@ -876,13 +895,14 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         }
     };
 
-    let trace_raw = match read_to_string_bounded_with_limit(Path::new(&opts.trace_file), MAX_INPUT_BYTES) {
-        Ok(text) => text,
-        Err(err) => {
-            eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.trace_file);
-            return 1;
-        }
-    };
+    let trace_raw =
+        match read_to_string_bounded_with_limit(Path::new(&opts.trace_file), MAX_INPUT_BYTES) {
+            Ok(text) => text,
+            Err(err) => {
+                eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.trace_file);
+                return 1;
+            }
+        };
 
     let remapped = if opts.flamegraph {
         remap_folded_flamegraph(&sourcemap, &trace_raw)
@@ -1000,13 +1020,14 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
         }
     };
 
-    let spec_raw = match read_to_string_bounded_with_limit(Path::new(&opts.query_path), MAX_INPUT_BYTES) {
-        Ok(text) => text,
-        Err(err) => {
-            eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.query_path);
-            return GiftExitCode::Failure.as_i32();
-        }
-    };
+    let spec_raw =
+        match read_to_string_bounded_with_limit(Path::new(&opts.query_path), MAX_INPUT_BYTES) {
+            Ok(text) => text,
+            Err(err) => {
+                eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.query_path);
+                return GiftExitCode::Failure.as_i32();
+            }
+        };
 
     let spec: SmtQuerySpec = match serde_json::from_str(&spec_raw) {
         Ok(parsed) => parsed,
@@ -1017,13 +1038,14 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
     };
 
     if let Some(resp_path) = opts.response_path.as_deref() {
-        let raw_stdout = match read_to_string_bounded_with_limit(Path::new(resp_path), MAX_INPUT_BYTES) {
-            Ok(text) => text,
-            Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{resp_path}`: {err}");
-                return GiftExitCode::Failure.as_i32();
-            }
-        };
+        let raw_stdout =
+            match read_to_string_bounded_with_limit(Path::new(resp_path), MAX_INPUT_BYTES) {
+                Ok(text) => text,
+                Err(err) => {
+                    eprintln!("E-IO-READ: failed to read `{resp_path}`: {err}");
+                    return GiftExitCode::Failure.as_i32();
+                }
+            };
         let translated = translate_smt_response(&spec, &raw_stdout);
         let payload = SmtCheckResponseVerifiedOutput {
             mode: "response_verified",
@@ -1103,9 +1125,7 @@ fn parse_holes_triage_args(args: &[String]) -> Result<ParseOutcome<HolesTriageAr
                 let parsed = val.parse::<usize>().map_err(|_| {
                     cli_diag(
                         "E-HOLES-TRIAGE-ARGS",
-                        format!(
-                            "invalid --top value `{val}` (expected positive integer)"
-                        ),
+                        format!("invalid --top value `{val}` (expected positive integer)"),
                     )
                 })?;
                 if parsed == 0 {
@@ -1175,7 +1195,8 @@ pub fn cmd_holes_triage(args: &[String]) -> i32 {
         }
     };
 
-    let raw = match read_to_string_bounded_with_limit(Path::new(&opts.holes_json), MAX_INPUT_BYTES) {
+    let raw = match read_to_string_bounded_with_limit(Path::new(&opts.holes_json), MAX_INPUT_BYTES)
+    {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.holes_json);
@@ -1307,13 +1328,14 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
         }
     };
 
-    let raw = match read_to_string_bounded_with_limit(Path::new(&opts.manifest_json), MAX_INPUT_BYTES) {
-        Ok(text) => text,
-        Err(err) => {
-            eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.manifest_json);
-            return 1;
-        }
-    };
+    let raw =
+        match read_to_string_bounded_with_limit(Path::new(&opts.manifest_json), MAX_INPUT_BYTES) {
+            Ok(text) => text,
+            Err(err) => {
+                eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.manifest_json);
+                return 1;
+            }
+        };
 
     let manifest: SyncUpstreamManifest = match serde_json::from_str(&raw) {
         Ok(parsed) => parsed,
@@ -1892,8 +1914,8 @@ mod tests {
             max_depth: 2,
             ..LiftRepoBounds::default()
         };
-        let err = enforce_lift_repo_bounds(&dir, tight)
-            .expect_err("depth 3 under max_depth 2 must fail");
+        let err =
+            enforce_lift_repo_bounds(&dir, tight).expect_err("depth 3 under max_depth 2 must fail");
         assert_eq!(err.code, "E-LIFT-DEPTH-EXCEEDED");
         assert_eq!(
             cmd_lift_repo_with_bounds(&s(&[dir.to_str().expect("dir path")]), tight),

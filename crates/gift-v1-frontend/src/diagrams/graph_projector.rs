@@ -283,7 +283,11 @@ pub fn project_all_engineering_graphs_with_stack_budget(
     }
 
     // 3. Data, Memory, Security & Verification (5 diagrams)
-    for d in generate_data_security_diagrams_with_stack_budget(project_name, gift_files, target_stack_budget) {
+    for d in generate_data_security_diagrams_with_stack_budget(
+        project_name,
+        gift_files,
+        target_stack_budget,
+    ) {
         let svg = if !d.heatmap_bars.is_empty() {
             render_bar_heatmap_svg(&d.title, &d.heatmap_bars, &d.redline_label, d.redline_val)
         } else {

@@ -299,7 +299,10 @@ fn computes_standard_sha256_digests_and_detects_lockfile_drift() {
 fn default_limits_config_has_all_four_targets_and_satisfies_class1_laws() {
     let limits = LimitsConfig::default();
     assert!(limits.validate_class1_laws().is_ok());
-    assert_eq!(limits.effective_step_stack_bytes("server").unwrap(), 524_288);
+    assert_eq!(
+        limits.effective_step_stack_bytes("server").unwrap(),
+        524_288
+    );
     assert_eq!(limits.effective_step_stack_bytes("musl").unwrap(), 32_768);
     assert_eq!(
         limits.effective_step_stack_bytes("wasm_client").unwrap(),
@@ -408,7 +411,10 @@ max_span_attributes = 32
     assert_eq!(manifest.limits.core_m0.max_step_stack_bytes, Some(16_384));
     assert_eq!(manifest.limits.core_m0.max_step_fuel, 2_000_000);
     assert_eq!(
-        manifest.limits.effective_step_stack_bytes("server").unwrap(),
+        manifest
+            .limits
+            .effective_step_stack_bytes("server")
+            .unwrap(),
         524_288
     );
     assert_eq!(
@@ -579,7 +585,10 @@ version = "1.0.0"
 [limits.rust0_mechanization]
 nonexistent_knob = true
 "#;
-    assert_eq!(parse_gift_toml(unknown_key).unwrap_err().code, ERR_PKG_PARSE);
+    assert_eq!(
+        parse_gift_toml(unknown_key).unwrap_err().code,
+        ERR_PKG_PARSE
+    );
 
     // Duplicate key rejected with E-PKG-PARSE.
     let dup_key = r#"
@@ -602,7 +611,10 @@ bitset_max_bits = 128
 [limits.rust0_mechanization]
 cow_min_read_paths = 4
 "#;
-    assert_eq!(parse_gift_toml(dup_section).unwrap_err().code, ERR_PKG_PARSE);
+    assert_eq!(
+        parse_gift_toml(dup_section).unwrap_err().code,
+        ERR_PKG_PARSE
+    );
 
     // Type mismatch (int for bool guardrail / bool for usize threshold) rejected with E-PKG-PARSE.
     let bad_bool = r#"
@@ -673,7 +685,10 @@ version = "1.0.0"
 [limits.rust0_architecture]
 unknown_arch_knob = true
 "#;
-    assert_eq!(parse_gift_toml(unknown_key).unwrap_err().code, ERR_PKG_PARSE);
+    assert_eq!(
+        parse_gift_toml(unknown_key).unwrap_err().code,
+        ERR_PKG_PARSE
+    );
 
     // Duplicate key rejected with E-PKG-PARSE.
     let dup_key = r#"
@@ -696,7 +711,10 @@ typestate_max_states = 8
 [limits.rust0_architecture]
 monomorph_max_port_combos = 16
 "#;
-    assert_eq!(parse_gift_toml(dup_section).unwrap_err().code, ERR_PKG_PARSE);
+    assert_eq!(
+        parse_gift_toml(dup_section).unwrap_err().code,
+        ERR_PKG_PARSE
+    );
 
     // Type mismatch (int for bool / bool for usize) rejected with E-PKG-PARSE.
     let bad_bool = r#"

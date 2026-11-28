@@ -626,4 +626,3 @@ impl<'a> VmLowerer<'a> {
         }
     }
 }
-

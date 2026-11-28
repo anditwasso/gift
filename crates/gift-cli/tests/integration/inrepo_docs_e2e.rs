@@ -187,48 +187,32 @@ fn gate51_cli_bindgen_and_inrepo_docs_sync() {
     );
     assert!(docs_out.join("README.md").is_file());
     assert!(docs_out.join("engineering_manifest.json").is_file());
-    assert!(docs_out.join("01_architecture/INDEX.md").is_file());
+    assert!(docs_out.join("views/01_architecture/INDEX.md").is_file());
     assert!(
         docs_out
-            .join("02_behavior_and_protocols/INDEX.md")
+            .join("views/02_behavior_and_protocols/INDEX.md")
             .is_file()
     );
     assert!(
         docs_out
-            .join("03_data_security_and_proofs/INDEX.md")
+            .join("views/03_data_security_and_proofs/INDEX.md")
             .is_file()
     );
     assert!(
         docs_out
-            .join("04_industrial_mbse_and_ops/INDEX.md")
-            .is_file()
-    );
-    assert!(docs_out.join("05_enterprise_views/INDEX.md").is_file());
-    assert!(
-        docs_out
-            .join("06_contracts_and_targets/openapi_3_1.json")
+            .join("views/04_industrial_mbse_and_ops/INDEX.md")
             .is_file()
     );
     assert!(
         docs_out
-            .join("06_contracts_and_targets/component.wit")
+            .join("views/05_enterprise_views/INDEX.md")
             .is_file()
     );
-    assert!(
-        docs_out
-            .join("06_contracts_and_targets/embedded_no_std.rs")
-            .is_file()
-    );
-    assert!(
-        docs_out
-            .join("06_contracts_and_targets/traceability_index.json")
-            .is_file()
-    );
-    assert!(
-        docs_out
-            .join("06_contracts_and_targets/perf_parity.md")
-            .is_file()
-    );
+    assert!(docs_out.join("contracts/openapi_3_1.json").is_file());
+    assert!(docs_out.join("contracts/component.wit").is_file());
+    assert!(docs_out.join("contracts/embedded_no_std.rs").is_file());
+    assert!(docs_out.join("contracts/traceability_index.json").is_file());
+    assert!(docs_out.join("contracts/perf_parity.md").is_file());
 
     // 3. Verify ISO/IEC/IEEE 42010 in-repo engineering standard docs exist
     assert!(

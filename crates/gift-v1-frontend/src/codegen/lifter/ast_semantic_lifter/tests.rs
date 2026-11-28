@@ -405,9 +405,8 @@ pub(crate) fn apply_entry<'a>(
             .contains("type LedgerEntry(tx_id: Int, amount: Int, tags: List<Text>)")
     );
     assert!(
-        out.gift_source.contains(
-            "fn apply_entry(entry: LedgerEntry, balance: Int, cap: Int) -> Option<Int>"
-        )
+        out.gift_source
+            .contains("fn apply_entry(entry: LedgerEntry, balance: Int, cap: Int) -> Option<Int>")
     );
     assert!(out.gift_source.contains("always cap > 0"));
     assert!(

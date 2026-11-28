@@ -193,10 +193,7 @@ pub fn emit_zero_alloc_step_engine_with_options(
     let _ = writeln!(out);
 
     // Single-writer #[repr(C)] state struct (opt-in align(64) only for multi-core contention).
-    let _ = writeln!(
-        out,
-        "/// Zero-heap-allocation `#[repr(C)]` state layout."
-    );
+    let _ = writeln!(out, "/// Zero-heap-allocation `#[repr(C)]` state layout.");
     let _ = writeln!(out, "#[repr(C)]");
     if align_cache_line {
         let _ = writeln!(out, "#[repr(align(64))]");
@@ -842,7 +839,7 @@ fn is_reserved_ident(ident: &str) -> bool {
 mod tests {
     use super::{
         PerfProfileConfig, audit_zero_alloc_hot_path, emit_extreme_release_cargo_profile,
-        emit_zero_alloc_step_engine,
+        emit_zero_alloc_step_engine, emit_zero_alloc_step_engine_with_options,
     };
 
     #[test]
@@ -918,12 +915,8 @@ mod tests {
         assert_eq!(audit_zero_alloc_hot_path(&emitted), Ok(()));
 
         // Multi-core contention opt-in explicitly emits #[repr(align(64))].
-        let aligned = emit_zero_alloc_step_engine_with_options(
-            "LedgerCore",
-            &state_fields,
-            &events,
-            true,
-        );
+        let aligned =
+            emit_zero_alloc_step_engine_with_options("LedgerCore", &state_fields, &events, true);
         assert!(aligned.contains("#[repr(C)]"));
         assert!(aligned.contains("#[repr(align(64))]"));
         assert_eq!(audit_zero_alloc_hot_path(&aligned), Ok(()));

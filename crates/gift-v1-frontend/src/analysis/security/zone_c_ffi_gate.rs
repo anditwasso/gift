@@ -859,7 +859,6 @@ mod tests {
             zone: ExecutionZone::ZoneBDistM2,
             field_types: vec!["Option<WorkflowTree>".to_string()],
         }];
-        verify_zone_a_adt_defs(&recursive_zone_b)
-            .expect("recursive ADT in Zone B must pass");
+        verify_zone_a_adt_defs(&recursive_zone_b).expect("recursive ADT in Zone B must pass");
     }
 }

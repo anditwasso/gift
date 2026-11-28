@@ -53,7 +53,7 @@ fn has_explicit_non_static_lifetime(code_only: &str) -> bool {
     let len = bytes.len();
     let mut i = 0usize;
     while i < len {
-        if bytes[i] == b'''
+        if bytes[i] == b'\''
             && let Some(&next) = bytes.get(i + 1)
             && (next.is_ascii_alphabetic() || next == b'_')
         {
@@ -61,7 +61,7 @@ fn has_explicit_non_static_lifetime(code_only: &str) -> bool {
             while end < len && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
                 end += 1;
             }
-            if bytes.get(end) != Some(&b''') {
+            if bytes.get(end) != Some(&b'\'') {
                 let ident = &code_only[i + 1..end];
                 if ident != "static" {
                     return true;
@@ -123,18 +123,15 @@ pub fn polish_final_rust0_source_with_limits(
     rust_source: &str,
     limits: &Rust0MechanizationLimits,
 ) -> String {
-    let step1 =
-        crate::rust0_iter_fusion_emit::fuse_intermediate_vec_chains_in_rust0(rust_source)
-            .rewritten_source;
+    let step1 = crate::rust0_iter_fusion_emit::fuse_intermediate_vec_chains_in_rust0(rust_source)
+        .rewritten_source;
     let empty_copy = std::collections::BTreeSet::new();
-    let step2 =
-        crate::rust0_borrow_elision::elide_redundant_clones_in_rust0(&step1, &empty_copy)
-            .optimized_source;
+    let step2 = crate::rust0_borrow_elision::elide_redundant_clones_in_rust0(&step1, &empty_copy)
+        .optimized_source;
     let step3 = crate::rust0_match_niche_emit::optimize_rust0_matches(&step2).optimized_source;
     let non_neg = crate::rust0_branchless_arith::infer_non_negative_vars_from_source(&step3);
-    let step4 =
-        crate::rust0_branchless_arith::apply_branchless_and_strength_pass(&step3, &non_neg)
-            .rust_source;
+    let step4 = crate::rust0_branchless_arith::apply_branchless_and_strength_pass(&step3, &non_neg)
+        .rust_source;
     let step5 = crate::rust0_const_eval_emit::promote_eligible_fns_to_const_with_policy(
         &step4,
         limits.allow_private_const_fn_auto,
@@ -288,7 +285,7 @@ pub fn enforce_final_rust0_quality_contract_with_limits(
     if limits.forbid_blind_cacheline_align {
         invariants_total += 1;
         let has_blind_align = code_only.lines().any(|line| {
-            let compact: String = line.chars().filter(|c| *c != ' ' && *c != '	').collect();
+            let compact: String = line.chars().filter(|c| *c != ' ' && *c != '\t').collect();
             compact.contains("#[repr(align(64))]")
                 || compact.contains("#[repr(align(128))]")
                 || (compact.contains("#[repr(")
@@ -336,9 +333,7 @@ pub fn audit_rust0_architecture_compliance(
                     || !(rest.as_bytes()[pos - 1].is_ascii_alphanumeric()
                         || rest.as_bytes()[pos - 1] == b'_');
                 let after = rest[pos + 3..].trim_start();
-                if before_ok
-                    && let Some(after_lt) = after.strip_prefix('<')
-                {
+                if before_ok && let Some(after_lt) = after.strip_prefix('<') {
                     let inner = after_lt.trim_start();
                     if let Some(after_dyn) = inner.strip_prefix("dyn")
                         && after_dyn.starts_with(|c: char| c.is_ascii_whitespace())
@@ -362,7 +357,10 @@ pub fn audit_rust0_architecture_compliance(
 
 /// Emits Stage 6A Rust-0 source while threading the Stage 5B proof-erasure and
 /// zero-padding layout plan into both IR struct ordering and Rust-0 zero-overhead codegen.
-pub(super) fn inject_system_spec_summary_header(rust_source: &str, summary: &SystemSpecIrSummary) -> String {
+pub(super) fn inject_system_spec_summary_header(
+    rust_source: &str,
+    summary: &SystemSpecIrSummary,
+) -> String {
     let header_line = format!(
         "//! SystemSpecIR Summary: service=`{}`, zone_a_pure_core={}, zone_b_ports={}, schema_epoch={}, gates={}/{}, build_isolation={}, digest=`{}`",
         summary.service_name,

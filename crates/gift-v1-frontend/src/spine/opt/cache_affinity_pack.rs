@@ -177,9 +177,7 @@ impl AffinityPackReport {
             && self.struct_align_bytes >= CONTENDED_ISOLATION_BYTES
         {
             out.push_str("#[repr(align(128))]\n");
-        } else if explicit_cache_line_align_opt_in
-            && self.struct_align_bytes >= CACHE_LINE_BYTES
-        {
+        } else if explicit_cache_line_align_opt_in && self.struct_align_bytes >= CACHE_LINE_BYTES {
             out.push_str("#[repr(align(64))]\n");
         }
         out.push_str("pub struct ");

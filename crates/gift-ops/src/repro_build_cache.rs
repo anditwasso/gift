@@ -538,8 +538,7 @@ fn strip_prefix_case_aware<'a>(path: &'a str, root: &str) -> &'a str {
 
 fn strip_windows_drive_prefix(path: &str) -> &str {
     let bytes = path.as_bytes();
-    if let (Some(&first), Some(&second), Some(rest)) =
-        (bytes.first(), bytes.get(1), path.get(2..))
+    if let (Some(&first), Some(&second), Some(rest)) = (bytes.first(), bytes.get(1), path.get(2..))
         && first.is_ascii_alphabetic()
         && second == b':'
     {

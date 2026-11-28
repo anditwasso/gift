@@ -26,7 +26,7 @@ pub fn lower_program(program: &CstProgram) -> HirModule {
     }
     let mut module = HirModule {
         items,
-        pub(super) diagnostics: lowerer.diagnostics,
+        diagnostics: lowerer.diagnostics,
     };
     // Type-name closure check: undeclared names like `BTreeMap` / `VaultEngine` must be rejected during `check`
     // rather than leaking into codegen and failing later in `rustc` with `cannot find type`.
@@ -153,7 +153,7 @@ pub(super) struct DirectLowerer {
     pub(super) scopes: Vec<BTreeMap<String, HirType>>,
     pub(super) loop_depth: u32,
     pub(super) recursion_depth: usize,
-    diagnostics: Vec<LowerDiagnostic>,
+    pub(super) diagnostics: Vec<LowerDiagnostic>,
 }
 
 impl DirectLowerer {
@@ -294,7 +294,10 @@ impl DirectLowerer {
         }
     }
 
-    fn resolve_fn_signature(&self, f: &crate::unified_cst::CstFnDecl) -> (Vec<(String, HirType)>, HirType) {
+    fn resolve_fn_signature(
+        &self,
+        f: &crate::unified_cst::CstFnDecl,
+    ) -> (Vec<(String, HirType)>, HirType) {
         let parsed_fallback = if f.body.stmts.is_empty() {
             super::program_lower::parse_fn_body_block_fallback(&f.body_src)
         } else {
@@ -307,11 +310,7 @@ impl DirectLowerer {
         };
         let param_hints = body_cst_ref
             .map(|blk| {
-                super::program_lower::infer_block_param_hints(
-                    blk,
-                    None,
-                    &self.inferred_field_hints,
-                )
+                super::program_lower::infer_block_param_hints(blk, None, &self.inferred_field_hints)
             })
             .unwrap_or_else(|| self.inferred_field_hints.clone());
 
@@ -330,7 +329,9 @@ impl DirectLowerer {
         let has_check_variant = body_cst_ref
             .is_some_and(|blk| super::program_lower::block_has_check_else_variant(blk, 0));
         let explicit_ret = match f.ret_type.as_deref() {
-            Some(rt) if !super::program_lower::is_omitted_type_str(rt) => Some(parse_hir_type_str(rt)),
+            Some(rt) if !super::program_lower::is_omitted_type_str(rt) => {
+                Some(parse_hir_type_str(rt))
+            }
             _ => None,
         };
         let ret_ty = if has_check_variant {
@@ -373,7 +374,9 @@ impl DirectLowerer {
     fn compute_decide_ret_ty(&self, d: &DecideDecl, body_ty: Option<&HirType>) -> HirType {
         let has_check_variant = super::program_lower::block_has_check_else_variant(&d.body, 0);
         let explicit_ret = match &d.ret_ty {
-            Some(rt) if !super::program_lower::is_omitted_cst_type(rt) => Some(Self::lower_type(rt)),
+            Some(rt) if !super::program_lower::is_omitted_cst_type(rt) => {
+                Some(Self::lower_type(rt))
+            }
             _ => None,
         };
         if has_check_variant {
@@ -443,9 +446,7 @@ impl DirectLowerer {
             block.stmts.last(),
             Some(HirStmt::Expr(expr)) if !Self::is_already_outcome_hir_expr(expr)
         );
-        if should_lift
-            && let Some(HirStmt::Expr(tail_expr)) = block.stmts.pop()
-        {
+        if should_lift && let Some(HirStmt::Expr(tail_expr)) = block.stmts.pop() {
             block.stmts.push(HirStmt::Expr(HirExpr {
                 kind: HirExprKind::Call {
                     callee: "Outcome::Ok".to_string(),
@@ -488,7 +489,13 @@ impl DirectLowerer {
                         unit: "d".to_string(),
                         scale: 0,
                     },
-                    [CstType::Named { name: a0, args: inner, .. }] if inner.is_empty() => {
+                    [
+                        CstType::Named {
+                            name: a0,
+                            args: inner,
+                            ..
+                        },
+                    ] if inner.is_empty() => {
                         if let Ok(scale) = a0.parse::<u8>() {
                             HirType::Decimal {
                                 unit: "d".to_string(),
@@ -502,8 +509,16 @@ impl DirectLowerer {
                         }
                     }
                     [
-                        CstType::Named { name: unit_name, args: u_inner, .. },
-                        CstType::Named { name: scale_str, args: s_inner, .. },
+                        CstType::Named {
+                            name: unit_name,
+                            args: u_inner,
+                            ..
+                        },
+                        CstType::Named {
+                            name: scale_str,
+                            args: s_inner,
+                            ..
+                        },
                     ] if u_inner.is_empty() && s_inner.is_empty() => {
                         let scale = scale_str.parse::<u8>().unwrap_or(0);
                         HirType::Decimal {
@@ -613,6 +628,27 @@ impl DirectLowerer {
     }
 
     fn lower_port(&mut self, p: &PortDecl) -> HirPort {
+        if let Some(first_method) = p.methods.first() {
+            return HirPort {
+                name: p.name.clone(),
+                visibility: p.visibility,
+                params: first_method
+                    .params
+                    .iter()
+                    .map(|param| (param.name.clone(), Self::lower_type(&param.ty)))
+                    .collect(),
+                ret_ty: first_method
+                    .ret_ty
+                    .as_ref()
+                    .map(Self::lower_type)
+                    .unwrap_or(HirType::Unit),
+                within: first_method
+                    .within
+                    .as_ref()
+                    .or(p.within.as_ref())
+                    .map(|e| self.lower_expr(e)),
+            };
+        }
         HirPort {
             name: p.name.clone(),
             visibility: p.visibility,

@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )
+)]
 // @spec(SPEC-M5)
 // @spec(ADR-072) P-1 zero-overload 22-keyword surface, 4-layer zero-drift SSOT & 4-stage closed-loop pipeline
 // @spec(ADR-073) Lexicographic constrained Pareto & EB-1/EB-2/EB-3 edge boundary locks
@@ -240,12 +248,8 @@ fn dispatch(args: &[String]) -> ExitCode {
         "eval-50" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_eval_50(rest)),
         "p1-canonical" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_p1_canonical(rest)),
         "explain" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_explain(rest)),
-        "compose-root" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_compose_root(
-            rest,
-        )),
-        "emit-targets" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_emit_targets(
-            rest,
-        )),
+        "compose-root" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_compose_root(rest)),
+        "emit-targets" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_emit_targets(rest)),
         "replay" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_replay(rest)),
         "p1-atlas" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_p1_atlas(rest)),
         "lift" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_lift(rest)),
@@ -253,24 +257,14 @@ fn dispatch(args: &[String]) -> ExitCode {
         "test-doc" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_test_doc(rest)),
         "fix-edition" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_fix_edition(rest)),
         "ai-skeleton" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_ai_skeleton(rest)),
-        "mutation-gate" => {
-            exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_mutation_gate(rest))
-        }
-        "eject-workspace" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_eject_workspace(
-            rest,
-        )),
+        "mutation-gate" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_mutation_gate(rest)),
+        "eject-workspace" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_eject_workspace(rest)),
         "lift-repo" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_lift_repo(rest)),
-        "compare-repo" => {
-            exit_from_i32(gift_cli::interop_lifter_cmds::cmd_compare_repo(rest))
-        }
+        "compare-repo" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_compare_repo(rest)),
         "remap-trace" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_remap_trace(rest)),
         "smt-check" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_smt_check(rest)),
-        "holes-triage" => {
-            exit_from_i32(gift_cli::interop_lifter_cmds::cmd_holes_triage(rest))
-        }
-        "sync-upstream" => {
-            exit_from_i32(gift_cli::interop_lifter_cmds::cmd_sync_upstream(rest))
-        }
+        "holes-triage" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_holes_triage(rest)),
+        "sync-upstream" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_sync_upstream(rest)),
         "feedback-ingest" => exit_from_i32(feedback_loop_cmds::cmd_feedback_ingest(rest)),
         "spec-trace" => exit_from_i32(feedback_loop_cmds::cmd_spec_trace(rest)),
         "evidence-gate" => exit_from_i32(feedback_loop_cmds::cmd_evidence_gate(rest)),

@@ -39,13 +39,15 @@ use crate::rust0_error_ergonomics::{
 use crate::rust0_master_backend::{MasterCrateSpec, emit_master_rust0_crate};
 use crate::{EnumDecl, Program, Type};
 use analysis::to_pascal_case;
+pub(in crate::spine_stage6_rust0) use analysis::validate_ident;
 use decls::{collect_fn_call_sigs, lower_design_decl, lower_fn_decl};
 use effects::{collect_effect_op_sigs, inject_effect_trait_methods};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+pub(in crate::spine_stage6_rust0) use types::validate_program_types;
 use types::{
     build_record_field_type_map, compute_copy_record_names, emit_records_and_enums, lower_type,
-    merge_type_defs_into_lib_rs, validate_program_types,
+    merge_type_defs_into_lib_rs,
 };
 
 /// Emitted Stage 5->6 Rust-0 crate artifact ready for `rustc --edition 2024 -C opt-level=3 -D warnings`.

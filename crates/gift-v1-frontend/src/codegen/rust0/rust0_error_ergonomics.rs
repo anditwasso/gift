@@ -908,7 +908,7 @@ pub fn emit_internal_error_union(spec: &InternalErrorUnionSpec) -> Result<String
                 }
                 let _ = writeln!(
                     out,
-                    "            Self::{vname}(err) => core::write!(f, "{escaped_prefix}: {{}}", err),"
+                    "            Self::{vname}(err) => core::write!(f, \"{escaped_prefix}: {{}}\", err),"
                 );
             }
         }
@@ -936,7 +936,7 @@ pub fn emit_internal_error_union(spec: &InternalErrorUnionSpec) -> Result<String
             let escaped_code = escape_rust_str(&member.code);
             let _ = writeln!(
                 out,
-                "            Self::{}(_) => "{escaped_code}",",
+                "            Self::{}(_) => \"{escaped_code}\",",
                 member.variant_name.trim()
             );
         }
@@ -1286,10 +1286,13 @@ mod tests {
         assert!(emitted.contains("pub enum TransferInternalError {"));
         assert!(emitted.contains("    Storage(StorageError),"));
         assert!(emitted.contains("    Ledger(LedgerError),"));
-        assert!(emitted.contains("Self::Storage(err) => core::write!(f, "storage failure: {}", err),"));
+        assert!(
+            emitted
+                .contains("Self::Storage(err) => core::write!(f, \"storage failure: {}\", err),")
+        );
         assert!(emitted.contains("Self::Ledger(err) => core::fmt::Display::fmt(err, f),"));
         assert!(emitted.contains("impl core::error::Error for TransferInternalError {}"));
-        assert!(emitted.contains("Self::Storage(_) => "E-XFER-STORAGE","));
+        assert!(emitted.contains("Self::Storage(_) => \"E-XFER-STORAGE\","));
         assert!(emitted.contains(
             "#[cold]
     #[inline(never)]
@@ -1330,9 +1333,11 @@ mod tests {
             no_std_compatible: true,
             ..non_copy_spec
         };
-        assert!(emit_internal_error_union(&nostd_violation)
-            .expect_err("must reject std type in no_std union")
-            .contains("E-ERR-UNION-NOSTD"));
+        assert!(
+            emit_internal_error_union(&nostd_violation)
+                .expect_err("must reject std type in no_std union")
+                .contains("E-ERR-UNION-NOSTD")
+        );
 
         let dup_variant = InternalErrorUnionSpec {
             union_name: "DupError".to_string(),
@@ -1358,8 +1363,10 @@ mod tests {
                 },
             ],
         };
-        assert!(emit_internal_error_union(&dup_variant)
-            .expect_err("must reject duplicate variant")
-            .contains("E-ERR-UNION-DUP-VARIANT"));
+        assert!(
+            emit_internal_error_union(&dup_variant)
+                .expect_err("must reject duplicate variant")
+                .contains("E-ERR-UNION-DUP-VARIANT")
+        );
     }
 }

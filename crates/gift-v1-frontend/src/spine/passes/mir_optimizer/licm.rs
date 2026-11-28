@@ -6,10 +6,10 @@
 
 use std::collections::BTreeSet;
 
-use crate::{BinOp, Block, Expr, Span, Stmt};
+use crate::{Block, Expr, Span, Stmt};
 
-use super::analysis::{collect_assigned_vars_block, collect_block_reads, is_expr_pure};
 use super::P1MirOptimizationReport;
+use super::analysis::{collect_assigned_vars_block, collect_block_reads, is_expr_pure};
 
 // ============================================================================
 // Pass 3: LICM (Loop-Invariant Code Motion for Bounded `for` Loops)

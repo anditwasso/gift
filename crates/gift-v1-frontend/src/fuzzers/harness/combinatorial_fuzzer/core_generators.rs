@@ -29,7 +29,10 @@ use super::{FuzzCaseKind, GeneratedGiftCase, SplitMix64};
 ///   Accumulator helper `fn` combining `var`, `for` loop, record construction, and helper calls
 ///
 ///   Entry `main() -> Int` combining loop accumulation, closing record evaluation, and checked math
-pub(super) fn generate_valid_multifeature_program(seed: u64, rng: &mut SplitMix64) -> GeneratedGiftCase {
+pub(super) fn generate_valid_multifeature_program(
+    seed: u64,
+    rng: &mut SplitMix64,
+) -> GeneratedGiftCase {
     let mut used = BTreeSet::new();
     let rec_name = fresh_upper(rng, &mut used, "Rec");
     let enum_name = fresh_upper(rng, &mut used, "Kind");

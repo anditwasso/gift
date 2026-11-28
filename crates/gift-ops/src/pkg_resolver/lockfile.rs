@@ -3,9 +3,9 @@
 #![forbid(unsafe_code)]
 
 use super::{
-    CapabilityZone, PackageRegistry, PkgError, ResolvedGraph, SemVer, BUDGET_DIGEST_DOMAIN,
-    ERR_LOCK_BUDGET_DRIFT, ERR_LOCK_DRIFT, GFI1_DIGEST_DOMAIN, GIFT_LOCK_V2_VERSION,
-    LOCK_DIGEST_DOMAIN, TREE_DIGEST_DOMAIN,
+    BUDGET_DIGEST_DOMAIN, CapabilityZone, ERR_LOCK_BUDGET_DRIFT, ERR_LOCK_DRIFT,
+    GFI1_DIGEST_DOMAIN, GIFT_LOCK_V2_VERSION, LOCK_DIGEST_DOMAIN, PackageRegistry, PkgError,
+    ResolvedGraph, SemVer, TREE_DIGEST_DOMAIN,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -590,4 +590,3 @@ fn parse_deps_array(raw: &str, line: usize) -> Result<BTreeMap<String, String>, 
     }
     Ok(deps)
 }
-

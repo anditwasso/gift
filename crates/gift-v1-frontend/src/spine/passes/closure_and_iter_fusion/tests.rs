@@ -430,6 +430,7 @@ fn escaping_closure_upgrades_non_copy_local_to_by_move_and_preserves_small_copy_
                 span: Span::zero(),
             },
         ],
+        is_unit: false,
         span: Span::zero(),
     });
 
@@ -501,10 +502,7 @@ fn eliminates_pre_closure_clone_binding_for_read_only_capture() {
                             Expr::Var("x".to_string()),
                             Expr::BinOp {
                                 op: BinOp::Add,
-                                lhs: Box::new(call(
-                                    "len",
-                                    vec![Expr::Var("cfg_copy".to_string())],
-                                )),
+                                lhs: Box::new(call("len", vec![Expr::Var("cfg_copy".to_string())])),
                                 rhs: Box::new(Expr::Var("x".to_string())),
                             },
                         ],

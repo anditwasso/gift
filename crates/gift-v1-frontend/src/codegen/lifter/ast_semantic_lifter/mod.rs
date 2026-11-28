@@ -26,9 +26,8 @@ use serde::{Deserialize, Serialize};
 
 use dialect_lifters::{lift_c, lift_go, lift_python, lift_typescript};
 use emit_and_helpers::{
-    compute_hole_id, emit_gift_module, extract_generic_arg, is_c_string_type,
-    sanitize_gift_ident, sanitize_hole_reason, sanitize_module_name, sanitize_type_name,
-    strip_type_qualifiers,
+    compute_hole_id, emit_gift_module, extract_generic_arg, is_c_string_type, sanitize_gift_ident,
+    sanitize_hole_reason, sanitize_module_name, sanitize_type_name, strip_type_qualifiers,
 };
 use rust_lifter::lift_rust_source;
 

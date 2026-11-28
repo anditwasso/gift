@@ -4,16 +4,19 @@
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
-use super::*;
 use super::protocol::{
-    read_balanced_sexpr, read_balanced_sexpr_bounded, read_bounded_stream,
-    validate_external_proof, validate_external_unsat_core,
+    read_balanced_sexpr, read_balanced_sexpr_bounded, read_bounded_stream, validate_external_proof,
+    validate_external_unsat_core,
 };
+#[cfg(unix)]
 use super::subprocess::SubprocessWorker;
+use super::*;
 
 #[test]
 fn config_validation_and_solver_args_are_deterministic() {
@@ -274,15 +277,21 @@ fn rt07_config_injection_and_bounded_stdout_stderr_oom_defense() {
     assert_eq!(cfg.max_sexpr_depth, 8);
 
     assert!(matches!(
-        SmtWorkerConfig::default().with_max_sexpr_bytes(0).validate(),
+        SmtWorkerConfig::default()
+            .with_max_sexpr_bytes(0)
+            .validate(),
         Err(SmtPoolError::InvalidConfig(_))
     ));
     assert!(matches!(
-        SmtWorkerConfig::default().with_max_sexpr_depth(0).validate(),
+        SmtWorkerConfig::default()
+            .with_max_sexpr_depth(0)
+            .validate(),
         Err(SmtPoolError::InvalidConfig(_))
     ));
     assert!(matches!(
-        SmtWorkerConfig::default().with_max_sexpr_depth(-1).validate(),
+        SmtWorkerConfig::default()
+            .with_max_sexpr_depth(-1)
+            .validate(),
         Err(SmtPoolError::InvalidConfig(_))
     ));
 
@@ -344,12 +353,14 @@ fn rt07_subprocess_timeout_and_abnormal_exit_kill_and_reap_without_zombie() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn /bin/sh sleep");
-    let mut worker =
-        SubprocessWorker::from_spawned_child(child, "/bin/sh", &timeout_cfg)
-            .expect("wrap spawned child");
+    let mut worker = SubprocessWorker::from_spawned_child(child, "/bin/sh", &timeout_cfg)
+        .expect("wrap spawned child");
     let start = Instant::now();
     let res = worker.read_response_with_deadline(start + Duration::from_millis(80));
-    assert!(matches!(res, Err(SmtPoolError::Timeout { timeout_ms: 80, .. })));
+    assert!(matches!(
+        res,
+        Err(SmtPoolError::Timeout { timeout_ms: 80, .. })
+    ));
     assert!(worker.reaped, "timed-out worker must be killed and reaped");
     assert!(
         worker.last_exit_status.is_some(),
@@ -365,10 +376,7 @@ fn rt07_subprocess_timeout_and_abnormal_exit_kill_and_reap_without_zombie() {
         .with_timeout_ms(1_000)
         .with_max_sexpr_bytes(64);
     let crash_child = Command::new("/bin/sh")
-        .args([
-            "-c",
-            "head -c 8192 /dev/zero | tr '\\0' 'X' >&2; exit 1",
-        ])
+        .args(["-c", "head -c 8192 /dev/zero | tr '\\0' 'X' >&2; exit 1"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -377,8 +385,8 @@ fn rt07_subprocess_timeout_and_abnormal_exit_kill_and_reap_without_zombie() {
     let mut crash_worker =
         SubprocessWorker::from_spawned_child(crash_child, "/bin/sh", &stderr_cfg)
             .expect("wrap crashing child");
-    let crash_res = crash_worker
-        .read_response_with_deadline(Instant::now() + Duration::from_millis(1_000));
+    let crash_res =
+        crash_worker.read_response_with_deadline(Instant::now() + Duration::from_millis(1_000));
     assert!(crash_res.is_err());
     assert!(crash_worker.reaped, "crashed worker must be reaped");
     let stderr_guard = crash_worker.stderr_state.lock().expect("stderr lock");
