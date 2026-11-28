@@ -1,10 +1,149 @@
 //! @spec(SPEC-M4)
-//! Deterministic collection, AST type validation, GAP-02 FinalParadigm bridge,
-//! and effect call-chain derivation helpers.
+//! Deterministic collection, AST type validation, inferred-type & implicit
+//! `Outcome` predicates, GAP-02 FinalParadigm bridge, and effect call-chain
+//! derivation helpers.
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
 use super::*;
+
+// ============================================================================
+// Inferred Type & Implicit Outcome Lifting Predicates
+// ============================================================================
+
+/// Returns `true` when an AST or HM nominal type name denotes an omitted /
+/// compiler-inferred type placeholder (`"_"` or `"Inferred"`).
+pub(super) fn is_inferred_type_name(name: &str) -> bool {
+    matches!(name, "_" | "Inferred")
+}
+
+/// Returns `true` when `ty` is or recursively contains an omitted / inferred
+/// placeholder (`Ty::Named("_" | "Inferred", [])`).
+pub(super) fn ty_contains_inferred(ty: &Ty) -> bool {
+    match ty {
+        Ty::Named(name, args) => {
+            (args.is_empty() && is_inferred_type_name(name))
+                || args.iter().any(ty_contains_inferred)
+        }
+        Ty::Fn { params, ret, .. } => {
+            params.iter().any(ty_contains_inferred) || ty_contains_inferred(ret)
+        }
+        Ty::Tuple(elems) => elems.iter().any(ty_contains_inferred),
+        Ty::Int | Ty::Bool | Ty::Str | Ty::Decimal(_) | Ty::Unit | Ty::Var(_) => false,
+    }
+}
+
+/// Returns `true` when a call target name is a built-in `Outcome` constructor
+/// (`Outcome::Ok`, `Outcome::Fail`, `Outcome::Cancel`, or `Outcome::Halt`).
+pub(super) fn is_outcome_ctor_name(name: &str) -> bool {
+    matches!(
+        name,
+        "Outcome::Ok" | "Outcome::Fail" | "Outcome::Cancel" | "Outcome::Halt"
+    )
+}
+
+/// Returns `true` when a call target name is a leading-dot shorthand variant
+/// constructor such as `.InvalidAmount` (from ADR-074 `check ... else .Variant(...)`).
+pub(super) fn is_dot_variant_ctor_name(name: &str) -> bool {
+    name.starts_with('.') && name.len() > 1
+}
+
+/// Detects whether a block contains an implicit `Outcome`-lifting construct:
+/// `check cond else .Variant(...)` (desugared to `return Outcome::Fail(...)`),
+/// any `Outcome::Fail`/`Cancel`/`Halt` call, or a `return` of an `Outcome::*`
+/// or leading-dot `.Variant` expression.
+pub(super) fn block_has_implicit_outcome_check(block: &Block) -> bool {
+    for stmt in &block.stmts {
+        let found = match stmt {
+            Stmt::Let { value, .. } | Stmt::Var { value, .. } | Stmt::Assign { value, .. } => {
+                expr_has_implicit_outcome_check(value)
+            }
+            Stmt::Return { value, .. } => {
+                is_implicit_outcome_return_expr(value) || expr_has_implicit_outcome_check(value)
+            }
+            Stmt::For {
+                start, end, body, ..
+            } => {
+                expr_has_implicit_outcome_check(start)
+                    || expr_has_implicit_outcome_check(end)
+                    || block_has_implicit_outcome_check(body)
+            }
+            Stmt::Expr { expr, .. } => expr_has_implicit_outcome_check(expr),
+        };
+        if found {
+            return true;
+        }
+    }
+    block
+        .tail
+        .as_ref()
+        .is_some_and(|tail| expr_has_implicit_outcome_check(tail))
+}
+
+fn is_implicit_outcome_return_expr(expr: &Expr) -> bool {
+    match expr {
+        Expr::Call { name, .. } => is_outcome_ctor_name(name) || is_dot_variant_ctor_name(name),
+        Expr::EnumVariant { enum_name, .. } => enum_name == "_",
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::UnaryNeg(_)
+        | Expr::UnaryNot(_)
+        | Expr::BinOp { .. }
+        | Expr::If { .. }
+        | Expr::Perform { .. }
+        | Expr::RecordLit { .. }
+        | Expr::FieldAccess { .. }
+        | Expr::Match { .. }
+        | Expr::Block(_) => false,
+    }
+}
+
+fn expr_has_implicit_outcome_check(expr: &Expr) -> bool {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => false,
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => expr_has_implicit_outcome_check(inner),
+        Expr::BinOp { lhs, rhs, .. } => {
+            expr_has_implicit_outcome_check(lhs) || expr_has_implicit_outcome_check(rhs)
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            expr_has_implicit_outcome_check(cond)
+                || expr_has_implicit_outcome_check(then_expr)
+                || expr_has_implicit_outcome_check(else_expr)
+        }
+        Expr::Call { name, args } => {
+            matches!(
+                name.as_str(),
+                "Outcome::Fail" | "Outcome::Cancel" | "Outcome::Halt"
+            ) || args.iter().any(expr_has_implicit_outcome_check)
+        }
+        Expr::Perform { args, .. } => args.iter().any(expr_has_implicit_outcome_check),
+        Expr::RecordLit { fields, .. } => fields
+            .iter()
+            .any(|(_, fexpr)| expr_has_implicit_outcome_check(fexpr)),
+        Expr::FieldAccess { target, .. } => expr_has_implicit_outcome_check(target),
+        Expr::Match { scrutinee, arms } => {
+            expr_has_implicit_outcome_check(scrutinee)
+                || arms
+                    .iter()
+                    .any(|arm| expr_has_implicit_outcome_check(&arm.body))
+        }
+        Expr::Block(block) => block_has_implicit_outcome_check(block),
+    }
+}
 
 // ============================================================================
 // Deterministic Collection & Type Validation Helpers
@@ -67,6 +206,9 @@ pub(super) fn validate_ast_type(
     match ty {
         Type::Int | Type::Bool => {}
         Type::Named(name) => {
+            if is_inferred_type_name(name) {
+                return;
+            }
             if is_banned_float_type(name) {
                 diags.push(ThirDiagnostic::new(
                     "E-TYP-NO-FLOAT",
@@ -143,24 +285,7 @@ pub(super) fn validate_ast_type(
 
             match name.as_str() {
                 "BTreeMap" => {
-                    if args.len() != 2 {
-                        diags.push(ThirDiagnostic::new(
-                            "E-COL-INVALID-TYPE",
-                            span,
-                            format!(
-                                "`BTreeMap` in {context} requires exactly 2 type arguments (key, value), found {}",
-                                args.len()
-                            ),
-                            vec![
-                                format!("checking `{}` in {context}", ty.to_gift_string()),
-                                "expected `BTreeMap<K, V>` with 2 type arguments".to_string(),
-                            ],
-                            "Write `BTreeMap<K, V>` with both an ordered key type `K` and a value type `V`."
-                                .to_string(),
-                        ));
-                    } else {
-                        let key_ty = &args[0];
-                        let val_ty = &args[1];
+                    if let [key_ty, val_ty] = args.as_slice() {
                         let mut visiting = BTreeSet::new();
                         if let Err(reason) = check_btree_key_ord(
                             key_ty,
@@ -205,24 +330,23 @@ pub(super) fn validate_ast_type(
                         );
                         return;
                     }
+                    diags.push(ThirDiagnostic::new(
+                        "E-COL-INVALID-TYPE",
+                        span,
+                        format!(
+                            "`BTreeMap` in {context} requires exactly 2 type arguments (key, value), found {}",
+                            args.len()
+                        ),
+                        vec![
+                            format!("checking `{}` in {context}", ty.to_gift_string()),
+                            "expected `BTreeMap<K, V>` with 2 type arguments".to_string(),
+                        ],
+                        "Write `BTreeMap<K, V>` with both an ordered key type `K` and a value type `V`."
+                            .to_string(),
+                    ));
                 }
                 "BTreeSet" => {
-                    if args.len() != 1 {
-                        diags.push(ThirDiagnostic::new(
-                            "E-COL-INVALID-TYPE",
-                            span,
-                            format!(
-                                "`BTreeSet` in {context} requires exactly 1 key type argument, found {}",
-                                args.len()
-                            ),
-                            vec![
-                                format!("checking `{}` in {context}", ty.to_gift_string()),
-                                "expected `BTreeSet<K>` with 1 type argument".to_string(),
-                            ],
-                            "Write `BTreeSet<K>` with a single ordered key type `K`.".to_string(),
-                        ));
-                    } else {
-                        let key_ty = &args[0];
+                    if let [key_ty] = args.as_slice() {
                         let mut visiting = BTreeSet::new();
                         if let Err(reason) = check_btree_key_ord(
                             key_ty,
@@ -258,6 +382,19 @@ pub(super) fn validate_ast_type(
                         );
                         return;
                     }
+                    diags.push(ThirDiagnostic::new(
+                        "E-COL-INVALID-TYPE",
+                        span,
+                        format!(
+                            "`BTreeSet` in {context} requires exactly 1 key type argument, found {}",
+                            args.len()
+                        ),
+                        vec![
+                            format!("checking `{}` in {context}", ty.to_gift_string()),
+                            "expected `BTreeSet<K>` with 1 type argument".to_string(),
+                        ],
+                        "Write `BTreeSet<K>` with a single ordered key type `K`.".to_string(),
+                    ));
                 }
                 "Vec" | "Option" => {
                     if args.len() != 1 {
@@ -290,6 +427,24 @@ pub(super) fn validate_ast_type(
                                 "expected `Result<T, E>` with 2 type arguments".to_string(),
                             ],
                             "Write `Result<T, E>` with both success and error types.".to_string(),
+                        ));
+                    }
+                }
+                "Outcome" => {
+                    if args.is_empty() || args.len() > 2 {
+                        diags.push(ThirDiagnostic::new(
+                            "E-COL-INVALID-TYPE",
+                            span,
+                            format!(
+                                "`Outcome` in {context} requires 1 or 2 type arguments (Ok, optional Err), found {}",
+                                args.len()
+                            ),
+                            vec![
+                                format!("checking `{}` in {context}", ty.to_gift_string()),
+                                "expected `Outcome<T>` or `Outcome<T, E>`".to_string(),
+                            ],
+                            "Write `Outcome<T>` or `Outcome<T, E>` with success type `T` (and optional error type `E`)."
+                                .to_string(),
                         ));
                     }
                 }
@@ -326,7 +481,7 @@ pub(super) fn validate_ast_type(
                                 format!("`{other_generic}` is not a built-in container or declared nominal type"),
                             ],
                             format!(
-                                "Declare `type {other_generic} = ...;` or use a supported container (`BTreeMap`, `BTreeSet`, `Vec`, `Option`, `Result`)."
+                                "Declare `type {other_generic} = ...;` or use a supported container (`BTreeMap`, `BTreeSet`, `Vec`, `Option`, `Result`, `Outcome`)."
                             ),
                         ));
                     }
@@ -358,6 +513,9 @@ fn check_btree_key_ord(
     match ty {
         Type::Int | Type::Bool => Ok(()),
         Type::Named(name) => {
+            if is_inferred_type_name(name) {
+                return Ok(());
+            }
             if is_banned_float_type(name) {
                 return Err(format!(
                     "floating-point type `{name}` has no total order (NaN)"
@@ -397,7 +555,7 @@ fn check_btree_key_ord(
             }
             if matches!(
                 name.as_str(),
-                "BTreeMap" | "BTreeSet" | "Vec" | "Option" | "Result" | "BoundedVec"
+                "BTreeMap" | "BTreeSet" | "Vec" | "Option" | "Result" | "Outcome" | "BoundedVec"
             ) {
                 for arg in args {
                     check_btree_key_ord(arg, record_table, enum_table, type_params, visiting)?;
@@ -461,8 +619,7 @@ pub(super) fn build_call_effect_chain(
     let mut fallback_chain: Option<Vec<String>> = None;
     let mut head = 0usize;
 
-    while head < queue.len() {
-        let (curr_fn, path) = queue[head].clone();
+    while let Some((curr_fn, path)) = queue.get(head).cloned() {
         head += 1;
 
         if let Some(edges) = call_graph.get(&curr_fn) {
@@ -600,4 +757,3 @@ fn collect_effect_edges_in_expr(expr: &Expr, edges: &mut Vec<EffectEdge>) {
         Expr::Block(block) => collect_effect_edges_in_block(block, edges),
     }
 }
-

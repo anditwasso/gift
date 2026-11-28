@@ -19,6 +19,9 @@
 //!   Canonical rewrite of legacy single-line `else { Err(.X)? }` guards to
 //!   `ADR-074` concise `else .X`
 //!
+//!   Preserves pure-intent omitted `: Type` annotations on `Param`, `Field`,
+//!   and `TypeFieldDecl` cleanly (never injecting redundant `: Int` noise)
+//!
 //!   Strict idempotence verification: `fmt(fmt(x)) == fmt(x)`
 
 /// Canonical indentation width (2 ASCII spaces per nesting level, `ADR-074`).
@@ -41,6 +44,10 @@ pub const P1_CANONICAL_INDENT_SPACES: usize = 2;
 ///
 ///   Rewrites legacy single-line `else { Err(.X)? }` (with optional payload args)
 ///   into `ADR-074` concise `else .X`.
+///
+///   Preserves pure-intent omitted `: Type` annotations on `Param`, `Field`, and
+///   `TypeFieldDecl` (with or without `= Expr` defaults) without ever synthesizing
+///   redundant `: Int` annotations.
 ///
 ///   Strips all trailing horizontal whitespace and guarantees exactly one trailing
 ///   `\n` for non-empty output (and `""` for empty or whitespace-only input).
@@ -80,7 +87,7 @@ pub fn format_p1_canonical(source: &str) -> String {
         if trimmed_code.is_empty() {
             if let Some(comment) = comment_slice {
                 let trimmed_comment = comment.trim_end_matches([' ', '\t']);
-                let indent = " ".repeat(indent_depth * P1_CANONICAL_INDENT_SPACES);
+                let indent = " ".repeat(indent_depth.saturating_mul(P1_CANONICAL_INDENT_SPACES));
                 emitted.push(format!("{indent}{trimmed_comment}"));
             }
             continue;
@@ -96,12 +103,12 @@ pub fn format_p1_canonical(source: &str) -> String {
             after_sum_type_eq && (normalized.starts_with("| ") || normalized == "|");
         let is_pipe_cont = normalized.starts_with("|>");
         let line_depth = if leading_closes == 0 && (is_sum_variant_cont || is_pipe_cont) {
-            base_depth + 1
+            base_depth.saturating_add(1)
         } else {
             base_depth
         };
 
-        let indent = " ".repeat(line_depth * P1_CANONICAL_INDENT_SPACES);
+        let indent = " ".repeat(line_depth.saturating_mul(P1_CANONICAL_INDENT_SPACES));
         let formatted_line = match comment_slice {
             Some(comment) => {
                 let trimmed_comment = comment.trim_end_matches([' ', '\t']);
@@ -111,7 +118,7 @@ pub fn format_p1_canonical(source: &str) -> String {
         };
 
         emitted.push(formatted_line.trim_end_matches([' ', '\t']).to_string());
-        indent_depth = (indent_depth + total_opens).saturating_sub(total_closes);
+        indent_depth = indent_depth.saturating_add(total_opens).saturating_sub(total_closes);
         after_sum_type_eq = normalized.ends_with('=') || is_sum_variant_cont;
 
         if opens_triple {
@@ -1175,5 +1182,96 @@ fn banner() -> Text {
         let formatted = format_p1_canonical(crlf_src);
         assert_eq!(formatted, expected);
         assert!(verify_format_idempotence(crlf_src).is_ok());
+    }
+
+    #[test]
+    fn preserves_pure_intent_omitted_types_on_param_field_and_type_field_decl() {
+        let input = "\
+type Account{
+    // Pure-intent TypeFieldDecl without explicit `: Type`
+    balance,   // inferred from invariants and usage
+    active=true,
+    limit=1000
+    always balance>=0
+    fn credit(delta=1){
+        balance+delta
+    }
+}
+
+unit Ledger{total,pending=0,retries=-1}
+
+fn transfer(from,to,amt=10){
+    check amt>0 else { Err(.NonPositive)? }
+    bind next=from-amt
+    Ok(next)
+}
+
+decide settle(buyer,seller,fee=0){
+    buyer-fee
+}
+
+port settle_wire(acct:AccountId,amt:Money)->Result<Money,Err>
+";
+
+        let expected = "\
+type Account {
+  // Pure-intent TypeFieldDecl without explicit `: Type`
+  balance, // inferred from invariants and usage
+  active = true,
+  limit = 1000
+  always balance >= 0
+  fn credit(delta = 1) {
+    balance + delta
+  }
+}
+
+unit Ledger { total, pending = 0, retries = -1 }
+
+fn transfer(from, to, amt = 10) {
+  check amt > 0 else .NonPositive
+  bind next = from - amt
+  Ok(next)
+}
+
+decide settle(buyer, seller, fee = 0) {
+  buyer - fee
+}
+
+port settle_wire(acct: AccountId, amt: Money) -> Result<Money, Err>
+";
+
+        let formatted = format_p1_canonical(input);
+        assert_eq!(formatted, expected);
+        assert!(!formatted.contains(": Int"));
+        assert!(verify_format_idempotence(input).is_ok());
+        assert!(verify_format_idempotence(&formatted).is_ok());
+    }
+
+    #[test]
+    fn pure_intent_omitted_types_edge_cases_are_idempotent_and_zero_panic() {
+        let cases = [
+            "type Point{x,y}",
+            "type Point{x=0,y=-1,}",
+            "unit Rgb{r=0,g=0,b=0}",
+            "unit Empty { }",
+            "fn mix(a,b=1,c:Text=\"x: Int\",d=r\"y: Int\",e=.Pending){a}",
+            "fn trailing(a,b,){a+b}",
+            "fn noop() { }",
+            "}}} unmatched braces and \"unclosed string",
+        ];
+
+        for src in cases {
+            let first = format_p1_canonical(src);
+            let second = format_p1_canonical(&first);
+            assert_eq!(first, second, "non-idempotent output for input: {src:?}");
+            assert!(verify_format_idempotence(src).is_ok());
+        }
+
+        let single_line = format_p1_canonical("type Point{x,y=0}\nunit Rgb{r=0,g=0,b=0}\nfn add(a,b){a+b}\n");
+        assert_eq!(
+            single_line,
+            "type Point { x, y = 0 }\nunit Rgb { r = 0, g = 0, b = 0 }\nfn add(a, b) { a + b }\n"
+        );
+        assert!(!single_line.contains(": Int"));
     }
 }

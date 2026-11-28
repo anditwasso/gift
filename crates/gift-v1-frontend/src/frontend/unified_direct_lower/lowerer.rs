@@ -50,6 +50,7 @@ fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
     ];
     let mut declared: BTreeSet<String> = BUILTIN.iter().map(|s| (*s).to_string()).collect();
     declared.insert("Map".to_string());
+    declared.insert("Outcome".to_string());
     for item in &module.items {
         match item {
             HirItem::Unit(u) => {
@@ -147,6 +148,8 @@ pub(super) struct DirectLowerer {
     pub(super) unit_field_order: BTreeMap<String, Vec<String>>,
     /// Standalone dimensional unit declarations (`unit USD`, `unit Bps`) with zero struct fields.
     pub(super) dimensional_units: BTreeSet<String>,
+    pub(super) inferred_field_hints: BTreeMap<String, HirType>,
+    pub(super) declared_enums: Vec<(String, Vec<String>)>,
     pub(super) scopes: Vec<BTreeMap<String, HirType>>,
     pub(super) loop_depth: u32,
     pub(super) recursion_depth: usize,
@@ -165,6 +168,8 @@ impl DirectLowerer {
             unit_fields: BTreeMap::new(),
             unit_field_order: BTreeMap::new(),
             dimensional_units: BTreeSet::new(),
+            inferred_field_hints: BTreeMap::new(),
+            declared_enums: Vec::new(),
             scopes: vec![BTreeMap::new()],
             loop_depth: 0,
             recursion_depth: 0,
@@ -220,6 +225,8 @@ impl DirectLowerer {
     }
 
     fn register_signatures(&mut self, items: &[CstItem]) {
+        self.inferred_field_hints = super::program_lower::collect_module_field_hints(items);
+        self.declared_enums = super::program_lower::collect_declared_enums(items);
         for item in items {
             match item {
                 CstItem::Unit(u) => {
@@ -228,7 +235,15 @@ impl DirectLowerer {
                     }
                     let mut fields = BTreeMap::new();
                     for f in &u.fields {
-                        fields.insert(f.name.clone(), Self::lower_type(&f.ty));
+                        let fty = if super::program_lower::is_omitted_cst_type(&f.ty) {
+                            super::program_lower::infer_omitted_hir_type(
+                                &f.name,
+                                &self.inferred_field_hints,
+                            )
+                        } else {
+                            Self::lower_type(&f.ty)
+                        };
+                        fields.insert(f.name.clone(), fty);
                     }
                     // Declaration order must be stored separately: `unit_fields` is a BTreeMap (sorted by name),
                     // whereas positional arguments in `Ctor(a, b)` bind by **declaration order**.
@@ -247,11 +262,7 @@ impl DirectLowerer {
                     self.fn_ret_types.insert(p.name.clone(), ret);
                 }
                 CstItem::Decide(d) => {
-                    let ret = d
-                        .ret_ty
-                        .as_ref()
-                        .map(Self::lower_type)
-                        .unwrap_or(HirType::Unit);
+                    let ret = self.compute_decide_ret_ty(d, None);
                     self.fn_ret_types.insert(d.name.clone(), ret);
                 }
                 CstItem::Type(t) => {
@@ -259,7 +270,15 @@ impl DirectLowerer {
                         let mut fields = BTreeMap::new();
                         let mut order = Vec::with_capacity(t.fields.len());
                         for (fname, fty) in &t.fields {
-                            fields.insert(fname.clone(), parse_hir_type_str(fty));
+                            let resolved = if super::program_lower::is_omitted_type_str(fty) {
+                                super::program_lower::infer_omitted_hir_type(
+                                    fname,
+                                    &self.inferred_field_hints,
+                                )
+                            } else {
+                                parse_hir_type_str(fty)
+                            };
+                            fields.insert(fname.clone(), resolved);
                             order.push(fname.clone());
                         }
                         self.unit_field_order.insert(t.name.clone(), order);
@@ -267,15 +286,174 @@ impl DirectLowerer {
                     }
                 }
                 CstItem::Fn(f) => {
-                    let ret = f
-                        .ret_type
-                        .as_deref()
-                        .map(parse_hir_type_str)
-                        .unwrap_or(HirType::Unit);
+                    let (_, ret) = self.resolve_fn_signature(f);
                     self.fn_ret_types.insert(f.name.clone(), ret);
                 }
                 CstItem::Invariant(_) | CstItem::TopBind(_) => {}
             }
+        }
+    }
+
+    fn resolve_fn_signature(&self, f: &crate::unified_cst::CstFnDecl) -> (Vec<(String, HirType)>, HirType) {
+        let parsed_fallback = if f.body.stmts.is_empty() {
+            super::program_lower::parse_fn_body_block_fallback(&f.body_src)
+        } else {
+            None
+        };
+        let body_cst_ref = if !f.body.stmts.is_empty() {
+            Some(&f.body)
+        } else {
+            parsed_fallback.as_ref()
+        };
+        let param_hints = body_cst_ref
+            .map(|blk| {
+                super::program_lower::infer_block_param_hints(
+                    blk,
+                    None,
+                    &self.inferred_field_hints,
+                )
+            })
+            .unwrap_or_else(|| self.inferred_field_hints.clone());
+
+        let mut param_env = self.inferred_field_hints.clone();
+        let mut params = Vec::with_capacity(f.params.len());
+        for (pname, pty) in &f.params {
+            let resolved = if super::program_lower::is_omitted_type_str(pty) {
+                super::program_lower::infer_omitted_hir_type(pname, &param_hints)
+            } else {
+                parse_hir_type_str(pty)
+            };
+            param_env.insert(pname.clone(), resolved.clone());
+            params.push((pname.clone(), resolved));
+        }
+
+        let has_check_variant = body_cst_ref
+            .is_some_and(|blk| super::program_lower::block_has_check_else_variant(blk, 0));
+        let explicit_ret = match f.ret_type.as_deref() {
+            Some(rt) if !super::program_lower::is_omitted_type_str(rt) => Some(parse_hir_type_str(rt)),
+            _ => None,
+        };
+        let ret_ty = if has_check_variant {
+            match explicit_ret {
+                Some(existing) if super::program_lower::is_outcome_hir_type(&existing) => existing,
+                other => {
+                    let ok_ty = other.unwrap_or_else(|| {
+                        body_cst_ref
+                            .map(|blk| {
+                                super::program_lower::infer_cst_block_tail_hir_type(blk, &param_env)
+                            })
+                            .unwrap_or(HirType::Unit)
+                    });
+                    let err_ty = body_cst_ref
+                        .map(|blk| {
+                            super::program_lower::resolve_check_error_hir_type(
+                                blk,
+                                &self.declared_enums,
+                            )
+                        })
+                        .unwrap_or(HirType::Str);
+                    HirType::Named("Outcome".to_string(), vec![ok_ty, err_ty])
+                }
+            }
+        } else if let Some(rt) = f.ret_type.as_deref() {
+            if super::program_lower::is_omitted_type_str(rt) {
+                body_cst_ref
+                    .map(|blk| super::program_lower::infer_cst_block_tail_hir_type(blk, &param_env))
+                    .unwrap_or(HirType::Int)
+            } else {
+                parse_hir_type_str(rt)
+            }
+        } else {
+            HirType::Unit
+        };
+
+        (params, ret_ty)
+    }
+
+    fn compute_decide_ret_ty(&self, d: &DecideDecl, body_ty: Option<&HirType>) -> HirType {
+        let has_check_variant = super::program_lower::block_has_check_else_variant(&d.body, 0);
+        let explicit_ret = match &d.ret_ty {
+            Some(rt) if !super::program_lower::is_omitted_cst_type(rt) => Some(Self::lower_type(rt)),
+            _ => None,
+        };
+        if has_check_variant {
+            match explicit_ret {
+                Some(existing) if super::program_lower::is_outcome_hir_type(&existing) => existing,
+                other => {
+                    let ok_ty = other.unwrap_or_else(|| {
+                        if let Some(bt) = body_ty
+                            && !bt.is_never()
+                            && *bt != HirType::Unknown
+                        {
+                            bt.clone()
+                        } else {
+                            super::program_lower::infer_cst_block_tail_hir_type(
+                                &d.body,
+                                &self.inferred_field_hints,
+                            )
+                        }
+                    });
+                    let err_ty = super::program_lower::resolve_check_error_hir_type(
+                        &d.body,
+                        &self.declared_enums,
+                    );
+                    HirType::Named("Outcome".to_string(), vec![ok_ty, err_ty])
+                }
+            }
+        } else if let Some(rt) = &d.ret_ty {
+            if super::program_lower::is_omitted_cst_type(rt) {
+                if let Some(bt) = body_ty
+                    && !bt.is_never()
+                    && *bt != HirType::Unknown
+                {
+                    bt.clone()
+                } else {
+                    super::program_lower::infer_cst_block_tail_hir_type(
+                        &d.body,
+                        &self.inferred_field_hints,
+                    )
+                }
+            } else {
+                Self::lower_type(rt)
+            }
+        } else {
+            HirType::Unit
+        }
+    }
+
+    fn is_already_outcome_hir_expr(expr: &HirExpr) -> bool {
+        if expr.ty.is_never() || super::program_lower::is_outcome_hir_type(&expr.ty) {
+            return true;
+        }
+        match &expr.kind {
+            HirExprKind::Call { callee, .. } => matches!(
+                callee.as_str(),
+                "Ok" | "Outcome::Ok" | "Fail" | "Outcome::Fail"
+            ),
+            HirExprKind::Construct { type_name, .. } => matches!(
+                type_name.as_str(),
+                "Ok" | "Outcome::Ok" | "Fail" | "Outcome::Fail" | ".Ok" | ".Fail"
+            ),
+            _ => false,
+        }
+    }
+
+    fn lift_hir_block_tail_to_outcome(block: &mut HirBlock, outcome_ty: &HirType) {
+        let should_lift = matches!(
+            block.stmts.last(),
+            Some(HirStmt::Expr(expr)) if !Self::is_already_outcome_hir_expr(expr)
+        );
+        if should_lift
+            && let Some(HirStmt::Expr(tail_expr)) = block.stmts.pop()
+        {
+            block.stmts.push(HirStmt::Expr(HirExpr {
+                kind: HirExprKind::Call {
+                    callee: "Outcome::Ok".to_string(),
+                    args: vec![(None, tail_expr)],
+                },
+                ty: outcome_ty.clone(),
+            }));
+            block.ty = outcome_ty.clone();
         }
     }
 
@@ -297,6 +475,7 @@ impl DirectLowerer {
                 Box::new(Self::lower_type_depth(val, depth + 1)),
             ),
             CstType::Named { name, args, .. } => match name.as_str() {
+                "_" | "Inferred" if args.is_empty() => HirType::Unknown,
                 "Unit" => HirType::Unit,
                 "Never" => HirType::Never,
                 "Bool" => HirType::Bool,
@@ -381,28 +560,33 @@ impl DirectLowerer {
                 fields: t
                     .fields
                     .iter()
-                    .map(|(fname, fty)| (fname.clone(), parse_hir_type_str(fty)))
+                    .map(|(fname, fty)| {
+                        let resolved = if super::program_lower::is_omitted_type_str(fty) {
+                            super::program_lower::infer_omitted_hir_type(
+                                fname,
+                                &self.inferred_field_hints,
+                            )
+                        } else {
+                            parse_hir_type_str(fty)
+                        };
+                        (fname.clone(), resolved)
+                    })
                     .collect(),
                 variants: t.variants.clone(),
                 alias_target: t.alias_target.as_deref().map(parse_hir_type_str),
                 refinement: t.refinement.clone(),
             }),
-            CstItem::Fn(f) => HirItem::Fn(HirFnDecl {
-                name: f.name.clone(),
-                visibility: visibility_of(&f.name),
-                params: f
-                    .params
-                    .iter()
-                    .map(|(pname, pty)| (pname.clone(), parse_hir_type_str(pty)))
-                    .collect(),
-                ret_ty: f
-                    .ret_type
-                    .as_deref()
-                    .map(parse_hir_type_str)
-                    .unwrap_or(HirType::Unit),
-                effects: f.effects.clone(),
-                body_src: f.body_src.clone(),
-            }),
+            CstItem::Fn(f) => {
+                let (params, ret_ty) = self.resolve_fn_signature(f);
+                HirItem::Fn(HirFnDecl {
+                    name: f.name.clone(),
+                    visibility: visibility_of(&f.name),
+                    params,
+                    ret_ty,
+                    effects: f.effects.clone(),
+                    body_src: f.body_src.clone(),
+                })
+            }
         }
     }
 
@@ -413,7 +597,17 @@ impl DirectLowerer {
             fields: u
                 .fields
                 .iter()
-                .map(|f| (f.name.clone(), Self::lower_type(&f.ty)))
+                .map(|f| {
+                    let fty = if super::program_lower::is_omitted_cst_type(&f.ty) {
+                        super::program_lower::infer_omitted_hir_type(
+                            &f.name,
+                            &self.inferred_field_hints,
+                        )
+                    } else {
+                        Self::lower_type(&f.ty)
+                    };
+                    (f.name.clone(), fty)
+                })
                 .collect(),
         }
     }
@@ -438,27 +632,44 @@ impl DirectLowerer {
 
     pub(super) fn lower_decide(&mut self, d: &DecideDecl) -> HirDecide {
         self.push_scope();
+        let has_omitted_param = d
+            .params
+            .iter()
+            .any(|p| super::program_lower::is_omitted_cst_type(&p.ty));
+        let param_hints = if has_omitted_param {
+            super::program_lower::infer_block_param_hints(
+                &d.body,
+                d.within.as_ref(),
+                &self.inferred_field_hints,
+            )
+        } else {
+            BTreeMap::new()
+        };
         let params: Vec<(String, HirType)> = d
             .params
             .iter()
             .map(|p| {
-                let ty = Self::lower_type(&p.ty);
+                let ty = if super::program_lower::is_omitted_cst_type(&p.ty) {
+                    super::program_lower::infer_omitted_hir_type(&p.name, &param_hints)
+                } else {
+                    Self::lower_type(&p.ty)
+                };
                 self.define_var(p.name.clone(), ty.clone());
                 (p.name.clone(), ty)
             })
             .collect();
         let within = d.within.as_ref().map(|e| self.lower_expr(e));
-        let body = self.lower_block(&d.body);
+        let mut body = self.lower_block(&d.body);
         self.pop_scope();
+        let ret_ty = self.compute_decide_ret_ty(d, Some(&body.ty));
+        if super::program_lower::block_has_check_else_variant(&d.body, 0) {
+            Self::lift_hir_block_tail_to_outcome(&mut body, &ret_ty);
+        }
         HirDecide {
             name: d.name.clone(),
             visibility: d.visibility,
             params,
-            ret_ty: d
-                .ret_ty
-                .as_ref()
-                .map(Self::lower_type)
-                .unwrap_or(HirType::Unit),
+            ret_ty,
             within,
             round_mode: d.round_mode.clone(),
             body,

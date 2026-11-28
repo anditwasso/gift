@@ -36,6 +36,28 @@
 - **表层语法对齐（P-1 零重载 22 词拐点 · `ADR-072`）**：编译器前端严格对齐 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 确立的 **P-1 零重载 22 词拐点**（P-1 Zero-Overload 22-Keyword knee），实施单一 `{ ... }` 块定界、严格 `LValue` 状态跃迁（`<-`/`+=`/`-=`）、零 `@`/`;`/`/*` 词法禁令（任何位于字符串/注释之外的 `@` 词元 **MUST** 触发 `E-SYN-NO-AT-ATTR`）与 0 冲突 LL(1) + Pratt 解析；完整词表与文法产生式以 [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md) 及 [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) 为唯一权威。
 - **边缘边界与自举分区对齐（`EB-2` · `ADR-073`）**：编译器自身的混合自举三区切分遵循 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 所锁定的 `EB-2` 边界约束（详见 **§4.4**），其 v0.1 阶段纵向落地核对项由 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md) 统一维护。
 
+### 1.4 纯意图目标函数原则与 11 项可派生机械税编译器综合映射（Pure-Intent Objective Function Principle）
+
+Gift 编译器与前端架构 **MUST** 遵循 **纯意图目标函数原则（Pure-Intent Objective Function Principle）**：
+
+> **一切机器可推导要求全部升格为编译器目标函数 $\operatorname{lex-min}(V_1 = 0,\ \mathbf{J}_2)$，表层仅保留不可约纯意图与对外 `port` 边界。**
+
+依据 [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) 的全称观测商完备定理（`eliminable_iff_in_kernel`、`quotientFactor_bijective`、`strict_dominance_of_zero_tax_quotient`、`universal_target_derived_syntax_optimality`）及方法论展开 [`PL_HISTORICAL_ARCHAEOLOGY_AND_SELECTIVE_CONTROL.md`](../guides/PL_HISTORICAL_ARCHAEOLOGY_AND_SELECTIVE_CONTROL.md) **§2.4**，编译器 **SHALL** 将 `Gift68` 形式化的全部 **11 项零条件熵可派生机械税**（`DerivableTax`，含 `omittedInferableTypeAnnot` 与 `implicitOutcomeWrapper`）从人类语法彻底升格为单主干 `SemanticProjectIR` 至三区 Rust 2024 代码生成与 Wall 2 验证的自动综合目标，仅在对外 `port` 边界与 6 维不可约 `SelectiveControlCoord` 上要求人类显式声明：
+
+| # | 表层消除的机械税 | `Gift68` 锚点 / 零熵依据 | 编译器综合目标（`V1 = 0` 硬约束 → `J2` 优化目标） | 单主干落点与对外 `port` 边界契约 |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | `lifetime`（`'a` 生命周期标注） | `DerivableTax.lifetime` | `V1=0` 零悬垂引用；`J2` 零手写生命周期注解 | `Pass 2` MVS-2A 区域分析；仅保留作用域与 `port` 边界 |
+| 2 | `borrowMode`（`&`/`&mut`/`move`） | `DerivableTax.borrowMode` | `V1=0` 零可变别名冲突；`J2` 原地复用与最小拷贝 | `Pass 2` MVS-2A + Rust-0 降级；表层以 `=` / `<-` 区分 |
+| 3 | `asyncColor`（`async`/`await`/`Pin`） | `DerivableTax.asyncColor` | `V1=0` 重放确定性；`J2` 零红蓝函数染色 | `Pass 2` 效应行 + Zone B `PersistedCps`；表层仅声明 `! Effect` |
+| 4 | `turbofish`（`::<T>` 实参） | `DerivableTax.turbofish` | `V1=0` 0 冲突 LL(1)；`J2` 零冗余泛型实参 | 双向 Rank-1 HM + 按需单态化；表层保持线性泛型 |
+| 5 | `autoTraitBound`（自动特征约束） | `DerivableTax.autoTraitBound` | `V1=0` 一致性无重叠；`J2` 零样板特征束 | `SemanticProjectIR` 结构综合；表层仅写领域结构 |
+| 6 | `bitwidthPack`（手写位宽与填充） | `DerivableTax.bitwidthPack` | `V1=0` 零溢出 UB；`J2` 降序对齐零填充与最小位宽 | `Karr ⊗ Octagon ⊗ Interval` + `Rust-0` `#[repr(C)]` 布局 |
+| 7 | `stackFraming`（栈帧与缓冲管理） | `DerivableTax.stackFraming` | `V1=0` 目标派生静态栈界；`J2` Zone A `0 allocs/step` | `Pass 5` `stack_bound.rs` + 双缓冲 `&mut StepScratch` |
+| 8 | `wireTagNumber`（线协议编号样板） | `DerivableTax.wireTagNumber` | `V1=0` 墓碑演化兼容；`J2` 零手写编解码样板 | `gift-codec` 确定性 `GFCBOR1` 综合；`port` 保留墓碑 |
+| 9 | `proofPlumbing`（证明与断言脚手架） | `DerivableTax.proofPlumbing` | `V1=0` Wall 2 零 `TrustHole`；`J2` 证明擦除零运行开销 | Tier-1/Tier-2 VCGen + `GFC1 v2`；表层仅写 `always`/`keep`/`never` |
+| 10 | `omittedInferableTypeAnnot`（可推导内部 `: Type`/`: Int` 标注） | `DerivableTax.omittedInferableTypeAnnot` | `V1=0` 静态类型健全；`J2` 内部 `Param`/`Field`/`TypeFieldDecl` 零冗余标注 | 双向 HM 推导 + `GFI1.sig_hash`；**MUST** 在外部 `port` FFI 边界显式标注领域类型 |
+| 11 | `implicitOutcomeWrapper`（冗余 `Outcome`/`Ok(...)` 包装） | `DerivableTax.implicitOutcomeWrapper` | `V1=0` Belnap/Saga 四态恢复完备；`J2` 纯内部流零机械包装税 | 自动错误并集提升与 `?` 传播；**SHALL** 在外部 `port`/`within` 边界统一收敛为四态 `Outcome<T, E>` |
+
 ---
 
 ## 2. 11-Crate `#![forbid(unsafe_code)]` Rust 2024 工作区 DAG
@@ -434,7 +456,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 | 支柱编号 | 支柱名称与核心不变量 | 权威规范真源（SSOT） | 机械 CI 棘轮映射（`check_ssot.py`） |
 | :---: | :--- | :--- | :--- |
-| **P1** | **第一性原理数学推导与零任意 LOC 上限**（First-Principles Math & Zero Arbitrary LOC Caps）：所有语言与架构约束均由第一性原理、P-1 零重载 22 词拐点与目标派生静态栈界推导，**MUST NOT** 在规范、源码或门禁脚本中引入或回流固定行数阈值（LOC Cap）或任意魔数上限。 | [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)、本文档 **§13.1 (L1)** | **Check 13、Check 18、Check 19、Check 23** |
+| **P1** | **第一性原理数学推导与零任意 LOC 上限**（First-Principles Math & Zero Arbitrary LOC Caps）：所有语言与架构约束均由第一性原理、P-1 零重载 22 词拐点与目标派生静态栈界推导，**MUST NOT** 在规范、源码或门禁脚本中引入或回流固定行数阈值（LOC Cap）或任意魔数上限。 | [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)、本文档 **§1.4、§13.1 (L1)** | **Check 13、Check 18、Check 19、Check 23** |
 | **P2** | **单主干编译管线与零平行漂移**（Single-Spine Pipeline & Zero Parallel Drift）：所有下游消费者（VM、Rust-0、24 图谱、文档、格式化、LSP）**MUST** 消费唯一 `SemanticProjectIR` 主干与 `GFI1`/`GFTSPAN2`/`GFC1 v2` 线协议；严禁平行前端、正则漂移、陈旧 Crate 计数与重复概念主表，并维持 100% Rust `@spec(...)` 追溯。 | [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md)、本文档 **§2–§3、§7–§9** | **Check 1、Check 2、Check 4、Check 8** |
 | **P3** | **七律代码布局、物理归位与永恒语义命名（`L1`–`L7`）**（7-Law Code Layout, Placement & Timeless Naming）：严格执行变化轴拆解（L1）、信任域/Feature 隔离（L2）、产测物理分离（L3）、目录直接 `.rs` 扇出 `<= 16`（L4）、模块路径 100% 双向闭合（L5）、机械棘轮（L6）与永恒语义命名（L7：`ws39_legacy_rs_ceiling = 0`，零非 ASCII 路径，零历史代号前缀与 `parts/` 碎片目录）。 | 本文档 **§13 (`L1`–`L7`)**、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[code_layout]`、[`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) (`WS-39`) | **Check 9、Check 11、Check 13、Check 16、Check 27** |
 | **P4** | **极小 Wall 2 可信计算基与 11/11 零 Panic 安全防线**（Minimal Wall 2 TCB & 11/11 Zero-Panic Security）：`gift-verifier` 锁定 `{syn, sha2}` 极小依赖与纯 SHA-256 闭环（零 `TrustHole`）；全部 **11/11** 工作区 Crate 强制 `#![forbid(unsafe_code)]` 与零 Panic 防线（`zero_panic_crates = 11`），非 Wasm 源码禁止 `#[allow(...)]` 属性（`forbid_non_wasm_allow_attr = true`），库代码禁止标准输出打印宏（`forbid_lib_stdout_macros = true`）。 | [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)、[`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json)、本文档 **§2.2、§4、§9.2** | **Check 18、Check 21、Check 25、Check 28** |

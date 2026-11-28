@@ -25,6 +25,10 @@
          dot-shorthand (.Variant), trailing '..' pattern field omission, record update (Vault(..base, f: v)),
          full exact numeric/string literals (IntLit, DecLit, HexLit, BinLit, OctLit, SciLit, DurationLit,
          UnitSuffix, StrLit, RawStrLit, ByteStrLit, TripleStrLit), and round(expr, mode).
+   - Pure-Intent optional type annotations:
+       * `: Type` is optional on internal `Param`, `Field`, and `TypeFieldDecl`
+         (inferred by compiler constraints and usage; explicit domain types are
+         required only on external `port` FFI boundaries).
    - Mechanically verified by scripts/check_ll1_grammar.py:
        * 0 undefined nonterminals, 0 unreachable nonterminals, 0 ';', 0 LL(1) conflicts.
 *)
@@ -61,7 +65,7 @@ TypeMember           ::= InvariantDecl
                        | FnDecl
                        | TypeFieldDecl ;
 InvariantDecl        ::= ('always' | 'keep' | 'never') Expr ('by' Path)? ;
-TypeFieldDecl        ::= 'Ident' ':' Type ('=' Expr)? ;
+TypeFieldDecl        ::= 'Ident' (':' Type)? ('=' Expr)? ;
 
 TypeRhs              ::= 'Ident' TypeRhsAfterIdent
                        | '|' Variant VariantMore
@@ -107,12 +111,12 @@ TypeParamListMore    ::= TypeParamList? ;
 FieldList            ::= Field FieldListTail ;
 FieldListTail        ::= (',' FieldListMore)? ;
 FieldListMore        ::= FieldList? ;
-Field                ::= 'Ident' ':' Type ('=' Expr)? ;
+Field                ::= 'Ident' (':' Type)? ('=' Expr)? ;
 
 ParamList            ::= Param ParamListTail ;
 ParamListTail        ::= (',' ParamListMore)? ;
 ParamListMore        ::= ParamList? ;
-Param                ::= 'Ident' ':' Type ('=' Expr)? ;
+Param                ::= 'Ident' (':' Type)? ('=' Expr)? ;
 
 RetType              ::= '->' Type ;
 EffectRow            ::= '!' Path (',' Path)* ;

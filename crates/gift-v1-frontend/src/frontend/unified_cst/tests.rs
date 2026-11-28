@@ -1164,3 +1164,164 @@ mod gap01_cst_unit_and_diag_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod pure_intent_optional_type_annotation_tests {
+    use super::{CstFnDecl, CstItem, CstType, CstTypeDecl, Stmt, parse};
+    use crate::unified_lexer::lex;
+
+    #[test]
+    fn parses_pure_intent_vault_and_transfer_without_type_annotations() {
+        let src = r#"
+type Vault(balance) {
+    always balance >= 0
+}
+fn transfer(from, to, amt) {
+    check amt > 0 else .Invalid
+    from - amt
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics.is_empty(),
+            "pure-intent omitted `: Type` should parse cleanly without diagnostics: {:?}",
+            cst.diagnostics
+        );
+        assert_eq!(cst.items.len(), 2);
+
+        match &cst.items[0] {
+            CstItem::Type(CstTypeDecl {
+                name,
+                fields,
+                variants,
+                ..
+            }) => {
+                assert_eq!(name, "Vault");
+                assert_eq!(fields, &vec![("balance".to_string(), "_".to_string())]);
+                assert!(variants.is_empty());
+            }
+            other => panic!("expected CstItem::Type(Vault), got {other:?}"),
+        }
+
+        match &cst.items[1] {
+            CstItem::Fn(CstFnDecl {
+                name,
+                params,
+                ret_type,
+                body,
+                ..
+            }) => {
+                assert_eq!(name, "transfer");
+                assert_eq!(
+                    params,
+                    &vec![
+                        ("from".to_string(), "_".to_string()),
+                        ("to".to_string(), "_".to_string()),
+                        ("amt".to_string(), "_".to_string()),
+                    ]
+                );
+                assert_eq!(ret_type, &None);
+                assert_eq!(body.stmts.len(), 2);
+                assert!(matches!(&body.stmts[0], Stmt::Check { .. }));
+                assert!(matches!(&body.stmts[1], Stmt::Expr(_)));
+            }
+            other => panic!("expected CstItem::Fn(transfer), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_mixed_optional_and_explicit_types_on_type_unit_port_and_decide() {
+        let src = r#"
+type Ledger {
+    owner,
+    balance = 0,
+    limit: Int
+}
+unit Account(owner, balance: Int)
+port Clearing(id, amount: Int) -> Int
+decide approve(req, limit: Int) -> Bool {
+    req <= limit
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics.is_empty(),
+            "mixed optional and explicit `: Type` annotations should parse cleanly: {:?}",
+            cst.diagnostics
+        );
+        assert_eq!(cst.items.len(), 4);
+
+        match &cst.items[0] {
+            CstItem::Type(CstTypeDecl { name, fields, .. }) => {
+                assert_eq!(name, "Ledger");
+                assert_eq!(
+                    fields,
+                    &vec![
+                        ("owner".to_string(), "_".to_string()),
+                        ("balance".to_string(), "_".to_string()),
+                        ("limit".to_string(), "Int".to_string()),
+                    ]
+                );
+            }
+            other => panic!("expected CstItem::Type(Ledger), got {other:?}"),
+        }
+
+        match &cst.items[1] {
+            CstItem::Unit(u) => {
+                assert_eq!(u.name, "Account");
+                assert_eq!(u.fields.len(), 2);
+                assert_eq!(u.fields[0].name, "owner");
+                assert!(matches!(
+                    &u.fields[0].ty,
+                    CstType::Named { name, args, .. } if name == "_" && args.is_empty()
+                ));
+                assert_eq!(u.fields[1].name, "balance");
+                assert!(matches!(
+                    &u.fields[1].ty,
+                    CstType::Named { name, args, .. } if name == "Int" && args.is_empty()
+                ));
+            }
+            other => panic!("expected CstItem::Unit(Account), got {other:?}"),
+        }
+
+        match &cst.items[2] {
+            CstItem::Port(p) => {
+                assert_eq!(p.name, "Clearing");
+                assert_eq!(p.params.len(), 2);
+                assert_eq!(p.params[0].name, "id");
+                assert!(matches!(
+                    &p.params[0].ty,
+                    CstType::Named { name, args, .. } if name == "_" && args.is_empty()
+                ));
+                assert_eq!(p.params[1].name, "amount");
+                assert!(matches!(
+                    &p.params[1].ty,
+                    CstType::Named { name, args, .. } if name == "Int" && args.is_empty()
+                ));
+            }
+            other => panic!("expected CstItem::Port(Clearing), got {other:?}"),
+        }
+
+        match &cst.items[3] {
+            CstItem::Decide(d) => {
+                assert_eq!(d.name, "approve");
+                assert_eq!(d.params.len(), 2);
+                assert_eq!(d.params[0].name, "req");
+                assert!(matches!(
+                    &d.params[0].ty,
+                    CstType::Named { name, args, .. } if name == "_" && args.is_empty()
+                ));
+                assert_eq!(d.params[1].name, "limit");
+                assert!(matches!(
+                    &d.params[1].ty,
+                    CstType::Named { name, args, .. } if name == "Int" && args.is_empty()
+                ));
+            }
+            other => panic!("expected CstItem::Decide(approve), got {other:?}"),
+        }
+    }
+}

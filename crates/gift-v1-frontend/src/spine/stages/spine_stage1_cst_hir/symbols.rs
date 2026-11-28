@@ -6,12 +6,586 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cross_module_linker::{ExportedSymbol, SymbolKind, Visibility};
+use crate::unified_lexer::{Token as UnifiedToken, TokenKind as UnifiedTokenKind};
 use crate::{
     Block, DesignDecl, EnumDecl, Expr, FnDecl, Keyword, Program, RecordDecl, Span, Stmt,
-    TokenKind, lex,
+    TokenKind, Type, lex,
 };
 
 use super::{ResolvedUnit, SourceFile};
+
+// ============================================================================
+// Pure-Intent Inferred Type & Zone C `port` Contract Helpers
+// ============================================================================
+
+/// Canonical Stage 1 placeholder for omitted/inferred internal parameter, return,
+/// and record field types (Pure-Intent `lex-min(V1=0, J2)`).
+pub(super) const INFERRED_TYPE_PLACEHOLDER: &str = "_";
+
+/// Canonical FE-04 diagnostic code for missing or inferred types on Zone C `port` boundaries.
+pub(super) const ERR_PORT_BOUNDARY_SIGNATURE_REQUIRED: &str =
+    "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED";
+
+/// Structured violation emitted when a Zone C `port` boundary omits an explicit
+/// contract type or uses an inferred placeholder (`"_"` / `Inferred`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PortContractViolation {
+    pub port_name: String,
+    pub member_name: Option<String>,
+    pub subject: String,
+    pub line: usize,
+    pub col: usize,
+    pub detail: String,
+}
+
+/// Returns `true` if a raw type identifier denotes an omitted/inferred type
+/// (`""`, `"_"`, or `"Inferred"`).
+pub(super) fn is_inferred_type_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed.is_empty() || trimmed == INFERRED_TYPE_PLACEHOLDER || trimmed == "Inferred"
+}
+
+/// Returns `true` if a `Type` is or contains any omitted/inferred type placeholder
+/// (`"_"` or `Inferred`), including inside generic type arguments.
+pub(super) fn contains_inferred_type(ty: &Type) -> bool {
+    match ty {
+        Type::Int | Type::Bool => false,
+        Type::Named(name) => is_inferred_type_name(name),
+        Type::Generic { name, args } => {
+            is_inferred_type_name(name) || args.iter().any(contains_inferred_type)
+        }
+    }
+}
+
+fn normalize_inferred_type_in_place(ty: &mut Type) {
+    match ty {
+        Type::Int | Type::Bool => {}
+        Type::Named(name) => {
+            if is_inferred_type_name(name) {
+                *name = INFERRED_TYPE_PLACEHOLDER.to_string();
+            }
+        }
+        Type::Generic { name, args } => {
+            if is_inferred_type_name(name) {
+                *name = INFERRED_TYPE_PLACEHOLDER.to_string();
+            }
+            for arg in args {
+                normalize_inferred_type_in_place(arg);
+            }
+        }
+    }
+}
+
+/// Normalizes omitted/inferred parameter, return, and field types (`"_"`, `"Inferred"`, `""`)
+/// on internal `fn` and `type` declarations to canonical `Type::Named("_")`, while leaving
+/// `program.effects` (`port` Zone C boundaries) untouched for strict boundary validation.
+pub(super) fn normalize_internal_inferred_types(program: &mut Program) {
+    for rec in &mut program.records {
+        for field in &mut rec.fields {
+            normalize_inferred_type_in_place(&mut field.ty);
+        }
+    }
+    for func in &mut program.functions {
+        for param in &mut func.params {
+            normalize_inferred_type_in_place(&mut param.ty);
+        }
+        normalize_inferred_type_in_place(&mut func.ret_ty);
+    }
+}
+
+/// Formats a `Type` for Stage 1 symbol-table signatures, normalizing any omitted/inferred
+/// placeholder (`"_"` or `Inferred`) to canonical `"_"`.
+pub(super) fn format_type_for_signature(ty: &Type) -> String {
+    match ty {
+        Type::Int => "Int".to_string(),
+        Type::Bool => "Bool".to_string(),
+        Type::Named(name) => {
+            if is_inferred_type_name(name) {
+                INFERRED_TYPE_PLACEHOLDER.to_string()
+            } else {
+                name.clone()
+            }
+        }
+        Type::Generic { name, args } => {
+            let base = if is_inferred_type_name(name) {
+                INFERRED_TYPE_PLACEHOLDER
+            } else {
+                name.as_str()
+            };
+            let inner: Vec<String> = args.iter().map(format_type_for_signature).collect();
+            format!("{base}<{}>", inner.join(", "))
+        }
+    }
+}
+
+fn find_matching_unified_delim(
+    tokens: &[UnifiedToken],
+    open_idx: usize,
+    open_kind: UnifiedTokenKind,
+    close_kind: UnifiedTokenKind,
+) -> Option<usize> {
+    let mut depth: usize = 0;
+    let mut idx = open_idx;
+    while let Some(tok) = tokens.get(idx) {
+        if tok.kind == open_kind {
+            depth = depth.saturating_add(1);
+        } else if tok.kind == close_kind {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return Some(idx);
+            }
+        } else if tok.kind == UnifiedTokenKind::Eof {
+            break;
+        }
+        idx += 1;
+    }
+    None
+}
+
+fn token_slice_contains_inferred(tokens: &[UnifiedToken], start: usize, end: usize) -> bool {
+    for idx in start..end {
+        let Some(tok) = tokens.get(idx) else {
+            break;
+        };
+        if tok.kind == UnifiedTokenKind::Underscore
+            || (tok.kind == UnifiedTokenKind::Ident && is_inferred_type_name(&tok.lexeme))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn format_port_target(port_name: &str, member_name: Option<&str>) -> String {
+    match member_name {
+        Some(member) => format!("port `{port_name}::{member}`"),
+        None => format!("port `{port_name}`"),
+    }
+}
+
+fn validate_port_param_slice(
+    tokens: &[UnifiedToken],
+    start: usize,
+    end: usize,
+    port_name: &str,
+    member_name: Option<&str>,
+    violations: &mut Vec<PortContractViolation>,
+) {
+    let mut seg_start = start;
+    let mut paren_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
+    let mut brace_depth: usize = 0;
+    let mut angle_depth: usize = 0;
+    let mut segments: Vec<(usize, usize)> = Vec::new();
+
+    for idx in start..end {
+        let Some(tok) = tokens.get(idx) else {
+            break;
+        };
+        match tok.kind {
+            UnifiedTokenKind::LParen => paren_depth = paren_depth.saturating_add(1),
+            UnifiedTokenKind::RParen => paren_depth = paren_depth.saturating_sub(1),
+            UnifiedTokenKind::LBracket => bracket_depth = bracket_depth.saturating_add(1),
+            UnifiedTokenKind::RBracket => bracket_depth = bracket_depth.saturating_sub(1),
+            UnifiedTokenKind::LBrace => brace_depth = brace_depth.saturating_add(1),
+            UnifiedTokenKind::RBrace => brace_depth = brace_depth.saturating_sub(1),
+            UnifiedTokenKind::Lt => angle_depth = angle_depth.saturating_add(1),
+            UnifiedTokenKind::Gt => angle_depth = angle_depth.saturating_sub(1),
+            UnifiedTokenKind::Comma
+                if paren_depth == 0
+                    && bracket_depth == 0
+                    && brace_depth == 0
+                    && angle_depth == 0 =>
+            {
+                segments.push((seg_start, idx));
+                seg_start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if seg_start < end {
+        segments.push((seg_start, end));
+    }
+
+    let target_label = format_port_target(port_name, member_name);
+    for (p_start, p_end) in segments {
+        if p_start >= p_end {
+            continue;
+        }
+        let Some(first) = tokens.get(p_start) else {
+            continue;
+        };
+        if p_end.saturating_sub(p_start) == 1
+            && first.kind == UnifiedTokenKind::Ident
+            && first.lexeme == "self"
+        {
+            continue;
+        }
+
+        let param_name = first.lexeme.as_str();
+        let line = (first.span.line as usize).max(1);
+        let col = (first.span.col as usize).max(1);
+
+        let mut colon_idx: Option<usize> = None;
+        let mut eq_idx: Option<usize> = None;
+        let mut p_d: usize = 0;
+        let mut b_d: usize = 0;
+        let mut br_d: usize = 0;
+        let mut a_d: usize = 0;
+        for idx in p_start..p_end {
+            let Some(tok) = tokens.get(idx) else {
+                break;
+            };
+            match tok.kind {
+                UnifiedTokenKind::LParen => p_d = p_d.saturating_add(1),
+                UnifiedTokenKind::RParen => p_d = p_d.saturating_sub(1),
+                UnifiedTokenKind::LBracket => b_d = b_d.saturating_add(1),
+                UnifiedTokenKind::RBracket => b_d = b_d.saturating_sub(1),
+                UnifiedTokenKind::LBrace => br_d = br_d.saturating_add(1),
+                UnifiedTokenKind::RBrace => br_d = br_d.saturating_sub(1),
+                UnifiedTokenKind::Lt => a_d = a_d.saturating_add(1),
+                UnifiedTokenKind::Gt => a_d = a_d.saturating_sub(1),
+                UnifiedTokenKind::Colon
+                    if p_d == 0 && b_d == 0 && br_d == 0 && a_d == 0 && colon_idx.is_none() =>
+                {
+                    colon_idx = Some(idx);
+                }
+                UnifiedTokenKind::Eq
+                    if p_d == 0 && b_d == 0 && br_d == 0 && a_d == 0 && eq_idx.is_none() =>
+                {
+                    eq_idx = Some(idx);
+                }
+                _ => {}
+            }
+        }
+
+        let explicit_ty_bounds = match (colon_idx, eq_idx) {
+            (Some(c), Some(eq)) if c < eq => Some((c + 1, eq)),
+            (Some(c), None) => Some((c + 1, p_end)),
+            _ => None,
+        };
+
+        match explicit_ty_bounds {
+            None => {
+                violations.push(PortContractViolation {
+                    port_name: port_name.to_string(),
+                    member_name: member_name.map(str::to_string),
+                    subject: format!("param:{param_name}"),
+                    line,
+                    col,
+                    detail: format!(
+                        "Zone C {target_label} parameter `{param_name}` requires an explicit contract type annotation (FE-04)"
+                    ),
+                });
+            }
+            Some((ty_start, ty_end))
+                if ty_start >= ty_end || token_slice_contains_inferred(tokens, ty_start, ty_end) =>
+            {
+                violations.push(PortContractViolation {
+                    port_name: port_name.to_string(),
+                    member_name: member_name.map(str::to_string),
+                    subject: format!("param:{param_name}"),
+                    line,
+                    col,
+                    detail: format!(
+                        "Zone C {target_label} parameter `{param_name}` cannot use omitted/inferred type `_` or `Inferred` (FE-04)"
+                    ),
+                });
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+fn validate_port_return_after(
+    tokens: &[UnifiedToken],
+    after_rparen: usize,
+    limit: usize,
+    port_name: &str,
+    member_name: Option<&str>,
+    anchor_line: usize,
+    anchor_col: usize,
+    violations: &mut Vec<PortContractViolation>,
+) {
+    let target_label = format_port_target(port_name, member_name);
+    let Some(arrow_tok) = tokens.get(after_rparen) else {
+        violations.push(PortContractViolation {
+            port_name: port_name.to_string(),
+            member_name: member_name.map(str::to_string),
+            subject: "return".to_string(),
+            line: anchor_line,
+            col: anchor_col,
+            detail: format!(
+                "Zone C {target_label} requires an explicit return contract `-> Type` (FE-04)"
+            ),
+        });
+        return;
+    };
+    if after_rparen >= limit || arrow_tok.kind != UnifiedTokenKind::Arrow {
+        violations.push(PortContractViolation {
+            port_name: port_name.to_string(),
+            member_name: member_name.map(str::to_string),
+            subject: "return".to_string(),
+            line: anchor_line,
+            col: anchor_col,
+            detail: format!(
+                "Zone C {target_label} requires an explicit return contract `-> Type` (FE-04)"
+            ),
+        });
+        return;
+    }
+
+    let arrow_line = arrow_tok.span.line;
+    let ty_start = after_rparen + 1;
+    let mut ty_end = ty_start;
+    let mut p_d: usize = 0;
+    let mut b_d: usize = 0;
+    let mut a_d: usize = 0;
+    while ty_end < limit {
+        let Some(tok) = tokens.get(ty_end) else {
+            break;
+        };
+        if p_d == 0 && b_d == 0 && a_d == 0 {
+            let is_boundary_stop = matches!(
+                tok.kind,
+                UnifiedTokenKind::LBrace
+                    | UnifiedTokenKind::RBrace
+                    | UnifiedTokenKind::Semicolon
+                    | UnifiedTokenKind::Bang
+                    | UnifiedTokenKind::KwFn
+                    | UnifiedTokenKind::KwType
+                    | UnifiedTokenKind::KwPort
+                    | UnifiedTokenKind::KwUnit
+                    | UnifiedTokenKind::KwDecide
+                    | UnifiedTokenKind::KwAlways
+                    | UnifiedTokenKind::KwKeep
+                    | UnifiedTokenKind::KwNever
+                    | UnifiedTokenKind::Eof
+            ) || (tok.kind == UnifiedTokenKind::Ident
+                && matches!(tok.lexeme.as_str(), "within" | "round" | "with"));
+            if is_boundary_stop || (ty_end > ty_start && tok.span.line > arrow_line) {
+                break;
+            }
+        }
+        match tok.kind {
+            UnifiedTokenKind::LParen => p_d = p_d.saturating_add(1),
+            UnifiedTokenKind::RParen => p_d = p_d.saturating_sub(1),
+            UnifiedTokenKind::LBracket => b_d = b_d.saturating_add(1),
+            UnifiedTokenKind::RBracket => b_d = b_d.saturating_sub(1),
+            UnifiedTokenKind::Lt => a_d = a_d.saturating_add(1),
+            UnifiedTokenKind::Gt => a_d = a_d.saturating_sub(1),
+            _ => {}
+        }
+        ty_end += 1;
+    }
+
+    if ty_end <= ty_start || token_slice_contains_inferred(tokens, ty_start, ty_end) {
+        violations.push(PortContractViolation {
+            port_name: port_name.to_string(),
+            member_name: member_name.map(str::to_string),
+            subject: "return".to_string(),
+            line: (arrow_tok.span.line as usize).max(1),
+            col: (arrow_tok.span.col as usize).max(1),
+            detail: format!(
+                "Zone C {target_label} return contract cannot be omitted or inferred (`_` / `Inferred`) (FE-04)"
+            ),
+        });
+    }
+}
+
+/// Validates that every top-level Zone C `port` declaration in raw source retains
+/// explicit, non-inferred parameter and return contract types (FE-04).
+pub(super) fn collect_port_zone_c_source_violations(src: &str) -> Vec<PortContractViolation> {
+    if !src.contains("port") {
+        return Vec::new();
+    }
+    let lex_out = crate::unified_lexer::lex(src);
+    let tokens = &lex_out.tokens;
+    let mut violations = Vec::new();
+    let mut brace_depth: usize = 0;
+    let mut i: usize = 0;
+
+    while let Some(tok) = tokens.get(i) {
+        match tok.kind {
+            UnifiedTokenKind::LBrace => {
+                brace_depth = brace_depth.saturating_add(1);
+                i += 1;
+                continue;
+            }
+            UnifiedTokenKind::RBrace => {
+                brace_depth = brace_depth.saturating_sub(1);
+                i += 1;
+                continue;
+            }
+            UnifiedTokenKind::KwPort if brace_depth == 0 => {
+                let Some(name_tok) = tokens.get(i + 1) else {
+                    i += 1;
+                    continue;
+                };
+                if name_tok.kind != UnifiedTokenKind::Ident {
+                    i += 1;
+                    continue;
+                }
+                let port_name = name_tok.lexeme.as_str();
+                let port_line = (name_tok.span.line as usize).max(1);
+                let port_col = (name_tok.span.col as usize).max(1);
+
+                match tokens.get(i + 2).map(|t| t.kind) {
+                    Some(UnifiedTokenKind::LBrace) => {
+                        if let Some(close_idx) = find_matching_unified_delim(
+                            tokens,
+                            i + 2,
+                            UnifiedTokenKind::LBrace,
+                            UnifiedTokenKind::RBrace,
+                        ) {
+                            let mut inner_depth: usize = 0;
+                            let mut j = i + 3;
+                            while j < close_idx {
+                                let Some(inner_tok) = tokens.get(j) else {
+                                    break;
+                                };
+                                match inner_tok.kind {
+                                    UnifiedTokenKind::LBrace => {
+                                        inner_depth = inner_depth.saturating_add(1);
+                                        j += 1;
+                                    }
+                                    UnifiedTokenKind::RBrace => {
+                                        inner_depth = inner_depth.saturating_sub(1);
+                                        j += 1;
+                                    }
+                                    UnifiedTokenKind::KwFn if inner_depth == 0 => {
+                                        if let Some(op_tok) = tokens.get(j + 1)
+                                            && op_tok.kind == UnifiedTokenKind::Ident
+                                            && tokens.get(j + 2).map(|t| t.kind)
+                                                == Some(UnifiedTokenKind::LParen)
+                                            && let Some(rp_idx) = find_matching_unified_delim(
+                                                tokens,
+                                                j + 2,
+                                                UnifiedTokenKind::LParen,
+                                                UnifiedTokenKind::RParen,
+                                            )
+                                            && rp_idx < close_idx
+                                        {
+                                            let op_name = op_tok.lexeme.as_str();
+                                            validate_port_param_slice(
+                                                tokens,
+                                                j + 3,
+                                                rp_idx,
+                                                port_name,
+                                                Some(op_name),
+                                                &mut violations,
+                                            );
+                                            validate_port_return_after(
+                                                tokens,
+                                                rp_idx + 1,
+                                                close_idx,
+                                                port_name,
+                                                Some(op_name),
+                                                (op_tok.span.line as usize).max(1),
+                                                (op_tok.span.col as usize).max(1),
+                                                &mut violations,
+                                            );
+                                            j = rp_idx + 1;
+                                        } else {
+                                            j += 1;
+                                        }
+                                    }
+                                    _ => {
+                                        j += 1;
+                                    }
+                                }
+                            }
+                            i = close_idx + 1;
+                            continue;
+                        }
+                    }
+                    Some(UnifiedTokenKind::LParen) => {
+                        if let Some(rp_idx) = find_matching_unified_delim(
+                            tokens,
+                            i + 2,
+                            UnifiedTokenKind::LParen,
+                            UnifiedTokenKind::RParen,
+                        ) {
+                            validate_port_param_slice(
+                                tokens,
+                                i + 3,
+                                rp_idx,
+                                port_name,
+                                None,
+                                &mut violations,
+                            );
+                            validate_port_return_after(
+                                tokens,
+                                rp_idx + 1,
+                                tokens.len(),
+                                port_name,
+                                None,
+                                port_line,
+                                port_col,
+                                &mut violations,
+                            );
+                            i = rp_idx + 1;
+                            continue;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    violations
+}
+
+/// Validates lowered `Program.effects` (where Zone C `port` contracts reside in HIR)
+/// to ensure no parameter or return contract uses an inferred placeholder (`"_"` / `Inferred`).
+pub(super) fn collect_program_port_contract_violations(
+    program: &Program,
+) -> Vec<PortContractViolation> {
+    let mut violations = Vec::new();
+    for eff in &program.effects {
+        for op in &eff.ops {
+            let member = if op.name == eff.name {
+                None
+            } else {
+                Some(op.name.as_str())
+            };
+            let target_label = format_port_target(&eff.name, member);
+            for param in &op.params {
+                if contains_inferred_type(&param.ty) {
+                    violations.push(PortContractViolation {
+                        port_name: eff.name.clone(),
+                        member_name: member.map(str::to_string),
+                        subject: format!("param:{}", param.name),
+                        line: param.span.line.max(1),
+                        col: param.span.col.max(1),
+                        detail: format!(
+                            "Zone C {target_label} parameter `{}` cannot use omitted/inferred type `{}` (FE-04)",
+                            param.name,
+                            param.ty.to_gift_string()
+                        ),
+                    });
+                }
+            }
+            if contains_inferred_type(&op.ret_ty) {
+                violations.push(PortContractViolation {
+                    port_name: eff.name.clone(),
+                    member_name: member.map(str::to_string),
+                    subject: "return".to_string(),
+                    line: op.span.line.max(1),
+                    col: op.span.col.max(1),
+                    detail: format!(
+                        "Zone C {target_label} return contract cannot use omitted/inferred type `{}` (FE-04)",
+                        op.ret_ty.to_gift_string()
+                    ),
+                });
+            }
+        }
+    }
+    violations
+}
 
 // ============================================================================
 // Symbol & Reference Extraction Helpers
@@ -147,7 +721,7 @@ fn format_record_signature(rec: &RecordDecl) -> String {
     let fields: Vec<String> = rec
         .fields
         .iter()
-        .map(|f| format!("{}: {}", f.name, f.ty.to_gift_string()))
+        .map(|f| format!("{}: {}", f.name, format_type_for_signature(&f.ty)))
         .collect();
     format!("type {} = {{ {} }}", rec.name, fields.join(", "))
 }
@@ -161,19 +735,23 @@ fn format_design_signature(design: &DesignDecl) -> String {
 }
 
 fn format_fn_signature(func: &FnDecl) -> String {
-    let params: Vec<String> = func.params.iter().map(|p| p.ty.to_gift_string()).collect();
+    let params: Vec<String> = func
+        .params
+        .iter()
+        .map(|p| format_type_for_signature(&p.ty))
+        .collect();
     if func.effects.is_empty() {
         format!(
             "fn({}) -> {}",
             params.join(", "),
-            func.ret_ty.to_gift_string()
+            format_type_for_signature(&func.ret_ty)
         )
     } else {
         let effs: Vec<&str> = func.effects.iter().map(String::as_str).collect();
         format!(
             "fn({}) -> {} with {}",
             params.join(", "),
-            func.ret_ty.to_gift_string(),
+            format_type_for_signature(&func.ret_ty),
             effs.join(" + ")
         )
     }
@@ -514,7 +1092,9 @@ fn collect_expr_references(
     }
 }
 
-pub(super) fn detect_empty_module_cycle(edges: &BTreeMap<String, BTreeSet<String>>) -> Option<Vec<String>> {
+pub(super) fn detect_empty_module_cycle(
+    edges: &BTreeMap<String, BTreeSet<String>>,
+) -> Option<Vec<String>> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum State {
         Visiting,
@@ -566,4 +1146,3 @@ pub(super) fn detect_empty_module_cycle(edges: &BTreeMap<String, BTreeSet<String
     }
     None
 }
-

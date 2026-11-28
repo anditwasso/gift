@@ -31,6 +31,13 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
    - `never` 保留为直接禁令不变式关键字，避免强迫人类执行德摩根取反（[`ADR-067`](../adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) `P-3`）。
 5. **9 项冗余关键字永久清零**：全语言永久排除 `pub`、`let`、`var`、`if`、`while`、`decreases`、`with_lease`、`return`、`as`，确保在零语义重载与最小描述长度（MDL）之间达到精确拐点。
 
+### 1.1 纯意图目标函数原则与可选内部类型标注（`lex-min(V1=0, J2)`）
+
+依据 [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md) §1.9 与机器可读文法 [`grammar.ebnf`](./ref/grammar.ebnf)，表层文法严格落实**纯意图目标函数原则（Pure-Intent Objective Function Principle）**：
+
+1. **机器可派生工程要求全面退出人类语法**：所有可由编译器确定性推导的工程机制——整型位宽（`u8..i128`）、生命周期（`'a`）、借用修饰（`&`/`&mut`）、`async`/`await` 染色、机械 Trait 约束、可推导的内部 `: Type` / `: Int` 标注（覆盖 `Param ::= 'Ident' (':' Type)? ('=' Expr)?`、`Field ::= 'Ident' (':' Type)? ('=' Expr)?` 与 `TypeFieldDecl ::= 'Ident' (':' Type)? ('=' Expr)?`），以及冗余的 `Outcome` / `Ok(...)` 机械包装——一律从人类必填语法提升至编译器的字典序目标函数 `lex-min(V1=0, J2)` 自动求解与合成。
+2. **内部可选、外部 `port` 强制边界律**：显式领域类型与物理/货币量纲类型（`unit`、`Decimal<C, S>` 等）在内部 `Param`、`Field`、`TypeFieldDecl` 上保持**可选（Optional）**，仅供提升可读性或锚定空集合/歧义字面量；**仅在外部 `port`（Zone C / FFI）边界强制要求显式类型签名**（详见 [`M4_SEMANTICS_TYPES_PROOFS.md`](./M4_SEMANTICS_TYPES_PROOFS.md) §1）。
+
 ## 2. `FE-01` 构造正交、`Vault(..base, f: v)` 更新、单一集合类型拼写与严格 `LValue` 跃迁
 
 1. **`FE-01` 三方正交律与 `{ ... }` 100% 代码块独占**（扩展自 [ADR-056](../adr/ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md)，保留 `ADR-071` Class A 修复）：
@@ -89,7 +96,7 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 | **`SH-6`** | 从 `Bytes` 解码 `GFC1 v2` 魔数与变长载荷，同时禁止裸指针算术 | 以有状态实体 `type ByteCursor { buf: Bytes, pos: Int = 0, always bounds { 0 <= pos && pos <= buf.len() } }` 表达带不变式游标，配合经 `SH-3` 证明的 `buf.slice(pos, pos + n)` | 零拷贝、零 `unsafe` 解码 | `tests/conformance/crucible/` · 规约已冻结 |
 | **`SH-7`** | `fn verify_gfc1(dag: GfcProofDag)` 传入 64 KiB 证明 DAG，表层无 `&` 符号时是否引发深拷贝 | MVS-2A 默认对全部只读入参按不可变借用降级至底层实现；仅在真实所有权消费转移时执行 move | 零拷贝、零 `&`、零 `'a` 生命周期标注 | `SPEC-M7` · 规约已冻结 |
 | **`SH-8`** | `fn _check_acyclic` 返回 `Result<(), CycleErr>` 而外层返回 `Result<Int, VerifyErr>`，在无 `impl From` 体系时 `?` 如何自动传播 | 当且仅当目标错误和类型中存在**唯一一个单载荷变体**承载源错误类型时，`?` 自动执行唯一变体提升；0 个或 $\ge 2$ 个匹配变体时静态要求显式 `match` | 零隐式歧义、零 `From` 样板 | [SPEC-M4](./M4_SEMANTICS_TYPES_PROOFS.md) §1 · 规约已冻结 |
-| **`SH-9`** | `Ok(())` 的双括号是否应通过隐式单元值语法糖省略 | 保留标准 `()` 与 `Ok(())`，不引入 `void` 或隐式 `Ok` 包装规则 | 保持弗雷格组合性与零特例底线 | `SPEC-M2` §3 · 规约已冻结 |
+| **`SH-9`** | `Ok(())` 的双括号是否应通过 `void` 关键字或特例语法省略 | 保留标准 `()`（不引入 `void` 关键字）；纯值或可推导内部路径上的冗余 `Outcome`/`Ok(...)` 机械包装由纯意图目标函数 `lex-min(V1=0, J2)` 统一消去，仅在显式四态恢复或 `Result` 边界保留显式构造子 | 保持弗雷格组合性与零机械包装税 | `SPEC-M2` §1.1 / §3 · 规约已冻结 |
 | **`SH-10`** | 经 `SH-1`–`SH-9` 收敛后的 Wall 2 `GFC1` 校验内核是否可零方言分裂完整表达 | 以 P-1 零重载 `16+4+2`（`type`/`fn` 显式分离）完整表达局部累加器、嵌套早退、依赖区间零越界索引与唯一变体提升 | 端到端自举基准样例 | `tests/conformance/crucible/wall2_gfc1_verifier.gift` |
 | **`SH-11`** | `<-` 早期仅覆盖顶层裸字段，无法表达 `LeaseManager` 中向 `Map<K, V>` 插入键值与更新嵌套字段 | **严格 `LValue` 约束（Class A 保留）**：`LValue ::= LowerIdent ('.' LowerIdent \| '[' Expr (',' Expr)* ']')*`；顶层键写 `leases[id] <- lease` 为总成功 Upsert（Zone A 定界容器须先证 `len() < cap`）；嵌套路径写 `leases[id].state <- ...` 须先静态证明键存在 | 未证键存在或容量上界即静态拒绝 | `SPEC-M2` §2 · 规约已冻结（前端同步待 Stage 3 落地） |
 | **`SH-12`** | 循环内 `when existing.state == Active { check ... }` 无需 `else` 分支，若强制写 `else { () }` 将产生冗余样板 | 语句级 `when` 允许省略 `else`，当且仅当分支体类型为 `()` 或 `Never`；非 `()`/`Never` 省略则静态拒绝 | 报 `E-TYP-WHEN-MISSING-ELSE` | `SPEC-M2` §3 · 规约已冻结 |
@@ -118,7 +125,7 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 **否决伪优雅陷阱的依据（`ADR-074` 帕累托护栏）**：
 为防止局部语法糖以牺牲全局 LL(1) 可判定性、AI 约束解码稳定性或 LSP 容错能力为代价换取表层“简短”，[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 明确否决以下伪优雅陷阱：
 1. **链式比较隐式合取糖（如 `a < b < c` 自动展开为 `a < b && b < c`）**：涉及中间操作数重复求值/求值次序隐含语义，且在 `<`、`!=`、`==` 混用时产生传递性直觉冲突，故强制非结合比较并要求显式 `&&` 连接。
-2. **隐式 `Ok(...)` 自动包装与隐式多出口早退**：破坏弗雷格组合性与局部类型推导透明性（与 `SH-9` 一致），增加人类与 AI 追踪真实返回类型及控制流出口的心智负担。
+2. **隐式多出口早退与无界隐式错误转换**：任意非局部隐式控制流跳转破坏控制流可追踪性（早退唯一经 `check` / `?` 显式表达）；与此同时，纯值或可推导内部路径上的冗余 `Outcome`/`Ok(...)` 机械包装由纯意图目标函数 `lex-min(V1=0, J2)` 自动消去，避免在无恢复歧义的内部代码中强迫人类书写机械包装样板。
 3. **可选链 `?.` 与空值合并 `??` 糖**：诱导静默空值穿透并模糊边界错误责任，违背 Gift 显式 `match` / `check` / `?` 传播的容错哲学。
 4. **尾随闭包、无括号函数调用与缩进敏感代码块（`:`）**：直接引入 LL(1) 预测冲突，破坏 `FE-01` `{ ... }` 块独占正交性与 `FE-02` 无分号确定性续行，并显著恶化 LSP 残缺输入的局部恢复精度。
 5. **新增全局关键字或任意自定义中缀运算符重载**：打破 P-1 零重载 22 关键字自举拐点与固定 Pratt 优先级表，推高词法–句法熵并降低人类快速扫读与 LLM 首遍生成准确率。
@@ -131,7 +138,7 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 
 - **集合 A · 不可约 `ObsQuotient` / Rice 语义基（15 个：12 全局 + 3 上下文）**：不落入 $\ker(\text{obsBehavior})$（`eliminable_iff_in_kernel = false`），直接对应 `Gift68` 六维 `SelectiveControlCoord`（`domainType`、`effectRow`、`failureChannel`、`declarativeSpec`、`stateTransition`、`zoneBoundary`）或 `Gift41`/`Gift61` 停机与 Rice 不可判定边界，删除任一项都将导致严格的可观测语义损失；
 - **集合 B · 联合 `O1..O8` LL(1) / 人机 / LLM 消歧保留词（7 个：4 全局 + 1 上下文 + 2 循环作用域）**：在纯语义编码层面原则上可脱糖归约至集合 A，但经 `Gift60`、[`ADR-067`](../adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)、[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 联合目标向量 `O1..O8` 证明，保留该 7 词是维持 0 冲突 LL(1)（`O3`）、严格 MDL 拐点（`O2`）与人机/LLM 零认知翻转（`O1`）的最小必要消歧集；
-- **集合 C · 目标可派生机械税关键字（0 个）**：`Gift68` 的全部 9 类机械税（`lifetime` `'a`、`borrowMode` `&`/`&mut`、`asyncColor` `async`/`await`、`turbofish` `::<T>`、`autoTraitBound`、`bitwidthPack`、`stackFraming`、`wireTagNumber`、`proofPlumbing`）与 9 项冗余关键字（`pub`/`let`/`var`/`if`/`while`/`decreases`/`with_lease`/`return`/`as`）均已被商映射彻底消去。
+- **集合 C · 目标可派生机械税关键字（0 个）**：依据纯意图目标函数原则（`lex-min(V1=0, J2)`），`Gift68` 的全部机械税——位宽打包（`u8..i128`）、生命周期 `'a`、借用模式 `&`/`&mut`、`async`/`await` 染色、`turbofish` `::<T>`、自动 Trait 约束、栈帧布局、线缆标签与证明脚手架，以及可推导的内部 `Param`/`Field`/`TypeFieldDecl` `: Type`/`: Int` 标注与冗余 `Outcome`/`Ok(...)` 包装——和 9 项冗余关键字（`pub`/`let`/`var`/`if`/`while`/`decreases`/`with_lease`/`return`/`as`）均已彻底移出人类必填语法，显式领域/量纲类型仅在内部可选、在外部 `port`（Zone C / FFI）边界强制。
 
 | # | 关键字 | 词法层级 | 商划分归属 | `eliminable_iff_in_kernel` 判定依据与 `SelectiveControlCoord` / `O1..O8` 角色 |
 | :-: | :--- | :--- | :--- | :--- |

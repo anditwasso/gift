@@ -157,6 +157,21 @@ $$\mathcal{X} \cong \mathcal{I} \rtimes_\partial \prod_{k} \mathcal{M}_k$$
 
    第一优先级硬可行域违规计数 $V_1 = 0$ 具有绝对一票否决权：任何引入 `unsafe`、`sorry`/`admit`/自定义公理、LL(1) 冲突、Wall 2 依赖越界、证据格绕过或静态门禁失败的变更均为不可行解，不得以任何软指标收益（如短期便利性、代码行数或 LLM 预训练先验迎合）进行折中交换。同时，在严格保持 $V_1 = 0$ 的前提下，全仓演进必须遵循单调棘轮机制——**每新增一项冻结约束、规范模型或架构裁决，必须在同一变更集中同步吸收并物理退役与之冲突的旧债、过时分层编号、重复定义与遗留路径**，严禁累积平行规范或历史双轨债。
 
+### 1.9 纯意图目标函数原则（Pure-Intent Objective Function Principle）
+
+依据统一字典序帕累托理论（[`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)）与大一统商纤维截面定理（§1.7），Gift 确立**纯意图目标函数原则（Pure-Intent Objective Function Principle）**作为表层语法与静态语义的最高收敛律：
+
+$$\operatorname{lex-min}\big(V_1 = 0,\ \mathbf{J}_2\big)$$
+
+1. **机器可派生工程约束全面提升至编译器目标函数**：一切可由程序约束、调用上下文与目标契约确定性推导的工程要求，一律从人类表层语法中移除并提升至编译器的字典序目标函数 `lex-min(V1=0, J2)` 自动求解与合成，包括但不限于：
+   - **整型位宽选择与打包**（`u8..i128`，由区间/八角形抽象解释与布局优化合成）；
+   - **生命周期标注与借用模式**（`'a`、`&`/`&mut`，由 MVS-2A 所有权与 Perceus 原地复用推断）；
+   - **异步染色与持久状态机降级**（`async`/`await`，由效应行与 `PersistedCps<S>` 无染色合成）；
+   - **机械 Trait 约束**（自动特征界由编译器结合最小封闭名义协议静态推导）；
+   - **可推导的内部 `: Type` / `: Int` 标注**（内部 `Param`、`Field` 与 `TypeFieldDecl` 上可由使用上下文与不变式唯一推导的 `: Type` / `: Int` 标注，见 [`grammar.ebnf`](./ref/grammar.ebnf) 与 [`M2_SYNTAX_CST_FMT.md`](./M2_SYNTAX_CST_FMT.md) §1）；
+   - **冗余 `Outcome` / `Ok(...)` 机械包装**（在无四态恢复歧义的纯值或可推导内部路径上，编译器通过 `lex-min(V1=0, J2)` 自动消除强制手写的冗余 `Outcome`/`Ok(...)` 包装样板，见 [`M4_SEMANTICS_TYPES_PROOFS.md`](./M4_SEMANTICS_TYPES_PROOFS.md) §1）。
+2. **显式领域与量纲类型的边界律**：显式领域类型与物理/货币量纲类型（`unit`、`Decimal<C, S>` 等）在内部代码中保持**可选（Optional）**，仅用于增强人类意图清晰度或锚定空集合/字面量推导；**仅在外部 `port`（Zone C / FFI）边界强制要求显式类型签名**（`E-TYPE-BOUNDARY-SIGNATURE-REQUIRED`），在不引入内部标注税的前提下锁定跨区类型防火墙。
+
 ## 2. 4 跳 × 4 公理封闭证明总纲（索引）
 
 Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心公理”的二维正交结构进行组织，构成 16 格核心封闭证明矩阵，并结合 4 项跨层边界证明义务，共同组成 `G-01` 至 `G-20` 共 20 项证明目标，底层由 `T-01` 至 `T-30` 共 30 项形式化理论支撑，并由 Lean 4 形式化证明库（`0 sorry / 0 custom axiom`，实时叶模块数与定理总数唯一投影于 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）承载机械化校验。抽象元理论证明与机械提取认证编译在仓库中严格区分。
@@ -195,6 +210,7 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 - `[refines]` $\to$ [`SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](./SEMANTIC_LIFTER_BOUNDARY_SPEC.md)
 - `[refines]` $\to$ [`M1_LEXER_PHYSICAL.md`](./M1_LEXER_PHYSICAL.md)
 - `[refines]` $\to$ [`M2_SYNTAX_CST_FMT.md`](./M2_SYNTAX_CST_FMT.md)
+- `[refines]` $\to$ [`M4_SEMANTICS_TYPES_PROOFS.md`](./M4_SEMANTICS_TYPES_PROOFS.md)
 - `[refines]` $\to$ [`M6_UI_CLIENT_BOUNDARY_PASS5.md`](./M6_UI_CLIENT_BOUNDARY_PASS5.md)
 - `[refines]` $\to$ [`WORLD_STANDARD_DOCS_ARCHITECTURE.md`](./WORLD_STANDARD_DOCS_ARCHITECTURE.md)
 - `[refines]` $\to$ [`tokens.json`](./ref/tokens.json)

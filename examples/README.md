@@ -6,18 +6,19 @@
 
 ```text
 examples/
-├── basics/                         # 渐进式单文件语法与核心原语教程（01..10）
+├── basics/                         # 渐进式单文件语法与核心原语教程（01..10，含纯意图旗舰示例）
 ├── systems/                        # 4 份非金融系统工程核心基准（共识/协议/飞控/存储）
 ├── workspaces/
 │   └── vault_ledger/               # 多文件工作区示范工程（gift.toml + src/）
 └── blueprints/                     # 7 份生产级与单主干参考蓝图
 ```
 
-## 1. `examples/basics/`（10 份单文件渐进教程）
+## 1. `examples/basics/`（11 份单文件渐进教程）
 
-从 [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift) 至 [`10_units_and_fused_pipeline.gift`](basics/10_units_and_fused_pipeline.gift)，按概念复杂度递增编排，覆盖受检算术、端口边界审计、账本引擎、托管配额、订单状态机、风险定价、完整金库状态机、纯 Zone A 定长图最短路松弛核与名义量纲管道组合：
+从 [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift)（含纯意图旗舰版 [`01_ledger_transfer_pure_intent.gift`](basics/01_ledger_transfer_pure_intent.gift)）至 [`10_units_and_fused_pipeline.gift`](basics/10_units_and_fused_pipeline.gift)，按概念复杂度递增编排，覆盖纯意图推导、受检算术、端口边界审计、账本引擎、托管配额、订单状态机、风险定价、完整金库状态机、纯 Zone A 定长图最短路松弛核与名义量纲管道组合：
 
 - [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift) — 账本转账与受检不变量基础
+- [`01_ledger_transfer_pure_intent.gift`](basics/01_ledger_transfer_pure_intent.gift) — 纯意图（Pure-Intent）账本转账旗舰示例（零显式类型标注、零 `Outcome`/`Ok` 包装样板、零生命周期与借用，仅保留业务不变量与早退校验）
 - [`02_branch_and_checked_math.gift`](basics/02_branch_and_checked_math.gift) — 条件分支与受检算术
 - [`03_port_boundary_audit.gift`](basics/03_port_boundary_audit.gift) — `port` 外部边界与 `within` 预算审计
 - [`04_real_ledger_engine.gift`](basics/04_real_ledger_engine.gift) — 复式账本核心引擎

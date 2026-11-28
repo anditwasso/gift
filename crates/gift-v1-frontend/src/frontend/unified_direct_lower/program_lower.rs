@@ -69,6 +69,9 @@ fn parse_hir_type_str_depth(raw: &str, depth: usize) -> HirType {
     if s == "!" || s == "Never" {
         return HirType::Never;
     }
+    if s == "_" || s == "Inferred" {
+        return HirType::Unknown;
+    }
     if let Some(inner) = s.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
         if let Some(colon_idx) = find_top_level_colon(inner) {
             let k = parse_hir_type_str_depth(&inner[..colon_idx], depth + 1);
@@ -175,7 +178,7 @@ fn parse_core_type_str_depth(raw: &str, depth: usize) -> crate::Type {
         };
     }
     match s {
-        "Int" => crate::Type::Int,
+        "Int" | "_" | "Inferred" => crate::Type::Int,
         "Bool" => crate::Type::Bool,
         other => crate::Type::Named(other.to_string()),
     }
@@ -849,6 +852,820 @@ pub fn extract_invariant_evidence(program: &crate::Program) -> BTreeMap<String, 
     out
 }
 
+
+/// Returns whether a raw P-1 type annotation represents a Pure-Intent omitted/inferred type (`"_"` / `"Inferred"`).
+pub(super) fn is_omitted_type_str(raw: &str) -> bool {
+    matches!(raw.trim(), "" | "_" | "Inferred")
+}
+
+/// Returns whether a CST type node represents a Pure-Intent omitted/inferred type (`"_"` / `"Inferred"`).
+pub(super) fn is_omitted_cst_type(ty: &CstType) -> bool {
+    matches!(
+        ty,
+        CstType::Named { name, args, .. }
+            if args.is_empty() && matches!(name.trim(), "" | "_" | "Inferred")
+    )
+}
+
+fn record_type_hint(
+    hints: &mut BTreeMap<String, (HirType, u8)>,
+    name: &str,
+    ty: HirType,
+    strength: u8,
+) {
+    if name.is_empty() || name == "_" || matches!(ty, HirType::Unknown) {
+        return;
+    }
+    match hints.get(name) {
+        Some((_, existing_strength)) if *existing_strength >= strength => {}
+        _ => {
+            hints.insert(name.to_string(), (ty, strength));
+        }
+    }
+}
+
+fn extract_usage_target(expr: &Expr) -> Option<&str> {
+    match expr {
+        Expr::Ident { name, .. } => Some(name.as_str()),
+        Expr::FieldAccess { field, .. } => Some(field.as_str()),
+        _ => None,
+    }
+}
+
+fn quick_cst_when_type(
+    w: &WhenExpr,
+    known: &BTreeMap<String, HirType>,
+    depth: usize,
+) -> Option<HirType> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return None;
+    }
+    let then_ty = infer_cst_block_tail_hir_type_opt(&w.then_block, known, depth + 1);
+    let else_ty = match &w.else_branch {
+        Some(branch) => match branch.as_ref() {
+            ElseBranch::ElseBlock(b) => infer_cst_block_tail_hir_type_opt(b, known, depth + 1),
+            ElseBranch::ElseWhen(nested) => quick_cst_when_type(nested, known, depth + 1),
+        },
+        None => Some(HirType::Unit),
+    };
+    match (then_ty, else_ty) {
+        (Some(t), Some(e)) => Some(t.unify(&e)),
+        (Some(t), None) => Some(t),
+        (None, Some(e)) => Some(e),
+        (None, None) => None,
+    }
+}
+
+fn quick_cst_match_type(
+    m: &MatchExpr,
+    known: &BTreeMap<String, HirType>,
+    depth: usize,
+) -> Option<HirType> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return None;
+    }
+    let mut acc: Option<HirType> = None;
+    for arm in &m.arms {
+        let arm_ty = match &arm.body {
+            MatchArmBody::Block(b) => infer_cst_block_tail_hir_type_opt(b, known, depth + 1),
+            MatchArmBody::Expr(e) => quick_cst_expr_type(e, known, depth + 1),
+        };
+        if let Some(t) = arm_ty {
+            acc = Some(match acc {
+                Some(prev) => prev.unify(&t),
+                None => t,
+            });
+        }
+    }
+    acc
+}
+
+fn quick_cst_expr_type(
+    expr: &Expr,
+    known: &BTreeMap<String, HirType>,
+    depth: usize,
+) -> Option<HirType> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return None;
+    }
+    match expr {
+        Expr::Literal(lit, _) => Some(match lit {
+            Literal::Int(_) => HirType::Int,
+            Literal::Float(_) => HirType::Float,
+            Literal::Duration(_) => HirType::Duration,
+            Literal::Unit { unit, scale, .. } => HirType::Decimal {
+                unit: unit.clone(),
+                scale: *scale,
+            },
+            Literal::Str(_) => HirType::Str,
+            Literal::Bool(_) => HirType::Bool,
+        }),
+        Expr::Ident { name, .. } => known.get(name).cloned(),
+        Expr::FieldAccess { field, .. } => known.get(field).cloned(),
+        Expr::Unary { op, expr, .. } => match op {
+            UnaryOp::Not => Some(HirType::Bool),
+            UnaryOp::Neg => Some(
+                quick_cst_expr_type(expr, known, depth + 1).unwrap_or(HirType::Int),
+            ),
+        },
+        Expr::Binary { op, lhs, rhs, .. } => match op {
+            BinaryOp::And
+            | BinaryOp::Or
+            | BinaryOp::Eq
+            | BinaryOp::Ne
+            | BinaryOp::Lt
+            | BinaryOp::Le
+            | BinaryOp::Gt
+            | BinaryOp::Ge => Some(HirType::Bool),
+            BinaryOp::Add => {
+                let lt = quick_cst_expr_type(lhs, known, depth + 1);
+                let rt = quick_cst_expr_type(rhs, known, depth + 1);
+                if matches!(lt, Some(HirType::Str)) || matches!(rt, Some(HirType::Str)) {
+                    Some(HirType::Str)
+                } else if matches!(lt, Some(HirType::Float)) || matches!(rt, Some(HirType::Float)) {
+                    Some(HirType::Float)
+                } else {
+                    Some(HirType::Int)
+                }
+            }
+            BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                let lt = quick_cst_expr_type(lhs, known, depth + 1);
+                let rt = quick_cst_expr_type(rhs, known, depth + 1);
+                if matches!(lt, Some(HirType::Float)) || matches!(rt, Some(HirType::Float)) {
+                    Some(HirType::Float)
+                } else {
+                    Some(HirType::Int)
+                }
+            }
+            BinaryOp::Range | BinaryOp::RangeInclusive => Some(HirType::Int),
+        },
+        Expr::Construct { type_name, .. } if !type_name.starts_with('.') => {
+            Some(HirType::Named(type_name.clone(), Vec::new()))
+        }
+        Expr::ListLit { elements, .. } => {
+            let elem = elements
+                .first()
+                .and_then(|e| quick_cst_expr_type(e, known, depth + 1))
+                .unwrap_or(HirType::Int);
+            Some(HirType::List(Box::new(elem)))
+        }
+        Expr::When(w) => quick_cst_when_type(w, known, depth + 1),
+        Expr::Match(m) => quick_cst_match_type(m, known, depth + 1),
+        _ => None,
+    }
+}
+
+fn infer_cst_block_tail_hir_type_opt(
+    block: &Block,
+    known: &BTreeMap<String, HirType>,
+    depth: usize,
+) -> Option<HirType> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return None;
+    }
+    match block.stmts.last() {
+        Some(Stmt::Expr(e)) => quick_cst_expr_type(e, known, depth + 1),
+        Some(Stmt::When(w)) => quick_cst_when_type(w, known, depth + 1),
+        Some(Stmt::Match(m)) => quick_cst_match_type(m, known, depth + 1),
+        _ => None,
+    }
+}
+
+/// Infers a concrete return `HirType` from the tail expression of a CST block using known variable/field types.
+pub(super) fn infer_cst_block_tail_hir_type(
+    block: &Block,
+    known: &BTreeMap<String, HirType>,
+) -> HirType {
+    infer_cst_block_tail_hir_type_opt(block, known, 0).unwrap_or(HirType::Unit)
+}
+
+fn collect_usage_hints_when(
+    w: &WhenExpr,
+    hints: &mut BTreeMap<String, (HirType, u8)>,
+    depth: usize,
+) {
+    if depth >= MAX_RECURSION_DEPTH {
+        return;
+    }
+    if let Some(target) = extract_usage_target(&w.cond) {
+        record_type_hint(hints, target, HirType::Bool, 2);
+    }
+    collect_usage_hints_expr(&w.cond, hints, depth + 1);
+    collect_usage_hints_block(&w.then_block, hints, depth + 1);
+    if let Some(branch) = &w.else_branch {
+        match branch.as_ref() {
+            ElseBranch::ElseBlock(b) => collect_usage_hints_block(b, hints, depth + 1),
+            ElseBranch::ElseWhen(nested) => collect_usage_hints_when(nested, hints, depth + 1),
+        }
+    }
+}
+
+fn collect_usage_hints_match(
+    m: &MatchExpr,
+    hints: &mut BTreeMap<String, (HirType, u8)>,
+    depth: usize,
+) {
+    if depth >= MAX_RECURSION_DEPTH {
+        return;
+    }
+    if let Some(target) = extract_usage_target(&m.scrutinee) {
+        for arm in &m.arms {
+            if let Pattern::Literal(lit, _) = &arm.pattern {
+                let lit_ty = match lit {
+                    Literal::Int(_) => HirType::Int,
+                    Literal::Float(_) => HirType::Float,
+                    Literal::Duration(_) => HirType::Duration,
+                    Literal::Unit { unit, scale, .. } => HirType::Decimal {
+                        unit: unit.clone(),
+                        scale: *scale,
+                    },
+                    Literal::Str(_) => HirType::Str,
+                    Literal::Bool(_) => HirType::Bool,
+                };
+                record_type_hint(hints, target, lit_ty, 2);
+            }
+        }
+    }
+    collect_usage_hints_expr(&m.scrutinee, hints, depth + 1);
+    for arm in &m.arms {
+        match &arm.body {
+            MatchArmBody::Block(b) => collect_usage_hints_block(b, hints, depth + 1),
+            MatchArmBody::Expr(e) => collect_usage_hints_expr(e, hints, depth + 1),
+        }
+    }
+}
+
+fn collect_usage_hints_expr(
+    expr: &Expr,
+    hints: &mut BTreeMap<String, (HirType, u8)>,
+    depth: usize,
+) {
+    if depth >= MAX_RECURSION_DEPTH {
+        return;
+    }
+    let empty_known: BTreeMap<String, HirType> = BTreeMap::new();
+    match expr {
+        Expr::Unary { op, expr, .. } => {
+            if let Some(target) = extract_usage_target(expr) {
+                match op {
+                    UnaryOp::Not => record_type_hint(hints, target, HirType::Bool, 2),
+                    UnaryOp::Neg => record_type_hint(hints, target, HirType::Int, 2),
+                }
+            }
+            collect_usage_hints_expr(expr, hints, depth + 1);
+        }
+        Expr::Binary { op, lhs, rhs, .. } => {
+            let lt = quick_cst_expr_type(lhs, &empty_known, depth + 1);
+            let rt = quick_cst_expr_type(rhs, &empty_known, depth + 1);
+            match op {
+                BinaryOp::And | BinaryOp::Or => {
+                    if let Some(t) = extract_usage_target(lhs) {
+                        record_type_hint(hints, t, HirType::Bool, 2);
+                    }
+                    if let Some(t) = extract_usage_target(rhs) {
+                        record_type_hint(hints, t, HirType::Bool, 2);
+                    }
+                }
+                BinaryOp::Add => {
+                    let inferred = if matches!(lt, Some(HirType::Str))
+                        || matches!(rt, Some(HirType::Str))
+                    {
+                        HirType::Str
+                    } else if matches!(lt, Some(HirType::Float))
+                        || matches!(rt, Some(HirType::Float))
+                    {
+                        HirType::Float
+                    } else {
+                        HirType::Int
+                    };
+                    if let Some(t) = extract_usage_target(lhs) {
+                        record_type_hint(hints, t, inferred.clone(), 2);
+                    }
+                    if let Some(t) = extract_usage_target(rhs) {
+                        record_type_hint(hints, t, inferred, 2);
+                    }
+                }
+                BinaryOp::Sub
+                | BinaryOp::Mul
+                | BinaryOp::Div
+                | BinaryOp::Rem
+                | BinaryOp::Range
+                | BinaryOp::RangeInclusive => {
+                    let inferred = if matches!(lt, Some(HirType::Float))
+                        || matches!(rt, Some(HirType::Float))
+                    {
+                        HirType::Float
+                    } else {
+                        HirType::Int
+                    };
+                    if let Some(t) = extract_usage_target(lhs) {
+                        record_type_hint(hints, t, inferred.clone(), 2);
+                    }
+                    if let Some(t) = extract_usage_target(rhs) {
+                        record_type_hint(hints, t, inferred, 2);
+                    }
+                }
+                BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+                    let inferred = if matches!(lt, Some(HirType::Float))
+                        || matches!(rt, Some(HirType::Float))
+                    {
+                        HirType::Float
+                    } else if matches!(lt, Some(HirType::Duration))
+                        || matches!(rt, Some(HirType::Duration))
+                    {
+                        HirType::Duration
+                    } else if matches!(lt, Some(HirType::Str))
+                        || matches!(rt, Some(HirType::Str))
+                    {
+                        HirType::Str
+                    } else {
+                        HirType::Int
+                    };
+                    if let Some(t) = extract_usage_target(lhs) {
+                        record_type_hint(hints, t, inferred.clone(), 2);
+                    }
+                    if let Some(t) = extract_usage_target(rhs) {
+                        record_type_hint(hints, t, inferred, 2);
+                    }
+                }
+                BinaryOp::Eq | BinaryOp::Ne => {
+                    if let (Some(l_ty), Some(r_target)) = (&lt, extract_usage_target(rhs)) {
+                        record_type_hint(hints, r_target, l_ty.clone(), 2);
+                    }
+                    if let (Some(r_ty), Some(l_target)) = (&rt, extract_usage_target(lhs)) {
+                        record_type_hint(hints, l_target, r_ty.clone(), 2);
+                    }
+                    if lt.is_none() && rt.is_none() {
+                        if let Some(t) = extract_usage_target(lhs) {
+                            record_type_hint(hints, t, HirType::Int, 1);
+                        }
+                        if let Some(t) = extract_usage_target(rhs) {
+                            record_type_hint(hints, t, HirType::Int, 1);
+                        }
+                    }
+                }
+            }
+            collect_usage_hints_expr(lhs, hints, depth + 1);
+            collect_usage_hints_expr(rhs, hints, depth + 1);
+        }
+        Expr::MethodCall {
+            receiver,
+            method,
+            args,
+            ..
+        } => {
+            if let Some(target) = extract_usage_target(receiver) {
+                let first_arg_is_str = args.first().is_some_and(|arg| {
+                    let e = match arg {
+                        CallArg::Positional(e) => e,
+                        CallArg::Named { value, .. } => value,
+                    };
+                    matches!(
+                        quick_cst_expr_type(e, &empty_known, depth + 1),
+                        Some(HirType::Str)
+                    )
+                });
+                match method.as_str() {
+                    "starts_with"
+                    | "ends_with"
+                    | "trim"
+                    | "to_uppercase"
+                    | "to_lowercase"
+                    | "split"
+                    | "chars"
+                    | "bytes" => {
+                        record_type_hint(hints, target, HirType::Str, 2);
+                    }
+                    "contains" if first_arg_is_str => {
+                        record_type_hint(hints, target, HirType::Str, 2);
+                    }
+                    "len" | "is_empty" => {
+                        record_type_hint(hints, target, HirType::Str, 1);
+                    }
+                    _ => {}
+                }
+            }
+            collect_usage_hints_expr(receiver, hints, depth + 1);
+            for arg in args {
+                match arg {
+                    CallArg::Positional(e) => collect_usage_hints_expr(e, hints, depth + 1),
+                    CallArg::Named { value, .. } => collect_usage_hints_expr(value, hints, depth + 1),
+                }
+            }
+        }
+        Expr::Construct { args, .. } => {
+            for arg in args {
+                match arg {
+                    CallArg::Positional(e) => collect_usage_hints_expr(e, hints, depth + 1),
+                    CallArg::Named { name, value, .. } => {
+                        if let Some(v_ty) = quick_cst_expr_type(value, &empty_known, depth + 1) {
+                            record_type_hint(hints, name, v_ty, 2);
+                        }
+                        collect_usage_hints_expr(value, hints, depth + 1);
+                    }
+                }
+            }
+        }
+        Expr::Call { args, .. } => {
+            for arg in args {
+                match arg {
+                    CallArg::Positional(e) => collect_usage_hints_expr(e, hints, depth + 1),
+                    CallArg::Named { value, .. } => collect_usage_hints_expr(value, hints, depth + 1),
+                }
+            }
+        }
+        Expr::FieldAccess { receiver, .. } => {
+            collect_usage_hints_expr(receiver, hints, depth + 1);
+        }
+        Expr::Index {
+            target,
+            index,
+            extra_indices,
+            ..
+        } => {
+            collect_usage_hints_expr(target, hints, depth + 1);
+            if let Some(idx_target) = extract_usage_target(index) {
+                record_type_hint(hints, idx_target, HirType::Int, 1);
+            }
+            collect_usage_hints_expr(index, hints, depth + 1);
+            for extra in extra_indices {
+                if let Some(idx_target) = extract_usage_target(extra) {
+                    record_type_hint(hints, idx_target, HirType::Int, 1);
+                }
+                collect_usage_hints_expr(extra, hints, depth + 1);
+            }
+        }
+        Expr::ListLit { elements, .. } | Expr::SetLit { elements, .. } => {
+            for el in elements {
+                collect_usage_hints_expr(el, hints, depth + 1);
+            }
+        }
+        Expr::MapLit { entries, .. } => {
+            for (k, v) in entries {
+                collect_usage_hints_expr(k, hints, depth + 1);
+                collect_usage_hints_expr(v, hints, depth + 1);
+            }
+        }
+        Expr::When(w) => collect_usage_hints_when(w, hints, depth + 1),
+        Expr::Match(m) => collect_usage_hints_match(m, hints, depth + 1),
+        Expr::IncompleteMemberAccess { base, .. } => {
+            collect_usage_hints_expr(base, hints, depth + 1);
+        }
+        Expr::Literal(_, _)
+        | Expr::Wildcard(_)
+        | Expr::Ident { .. }
+        | Expr::Break(_)
+        | Expr::Continue(_)
+        | Expr::IncompleteLeadingDotVariant { .. } => {}
+    }
+}
+
+fn collect_usage_hints_block(
+    block: &Block,
+    hints: &mut BTreeMap<String, (HirType, u8)>,
+    depth: usize,
+) {
+    if depth >= MAX_RECURSION_DEPTH {
+        return;
+    }
+    let empty_known: BTreeMap<String, HirType> = BTreeMap::new();
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Bind(b) => {
+                collect_usage_hints_expr(&b.value, hints, depth + 1);
+            }
+            Stmt::Check {
+                cond,
+                within,
+                else_block,
+                ..
+            } => {
+                if let Some(target) = extract_usage_target(cond) {
+                    record_type_hint(hints, target, HirType::Bool, 2);
+                }
+                collect_usage_hints_expr(cond, hints, depth + 1);
+                if let Some(w) = within {
+                    collect_usage_hints_expr(w, hints, depth + 1);
+                }
+                collect_usage_hints_block(else_block, hints, depth + 1);
+            }
+            Stmt::For {
+                iter,
+                step,
+                within,
+                body,
+                ..
+            } => {
+                collect_usage_hints_expr(iter, hints, depth + 1);
+                if let Some(s) = step {
+                    collect_usage_hints_expr(s, hints, depth + 1);
+                }
+                if let Some(w) = within {
+                    collect_usage_hints_expr(w, hints, depth + 1);
+                }
+                collect_usage_hints_block(body, hints, depth + 1);
+            }
+            Stmt::When(w) => collect_usage_hints_when(w, hints, depth + 1),
+            Stmt::Match(m) => collect_usage_hints_match(m, hints, depth + 1),
+            Stmt::StateTransition {
+                target, op, value, ..
+            } => {
+                match op {
+                    TransitionOp::AddAssign | TransitionOp::SubAssign => {
+                        if let Some(t) = extract_usage_target(target) {
+                            record_type_hint(hints, t, HirType::Int, 2);
+                        }
+                        if let Some(v) = extract_usage_target(value) {
+                            record_type_hint(hints, v, HirType::Int, 2);
+                        }
+                    }
+                    TransitionOp::Assign => {
+                        if let (Some(t), Some(v_ty)) = (
+                            extract_usage_target(target),
+                            quick_cst_expr_type(value, &empty_known, depth + 1),
+                        ) {
+                            record_type_hint(hints, t, v_ty, 2);
+                        }
+                    }
+                }
+                collect_usage_hints_expr(target, hints, depth + 1);
+                collect_usage_hints_expr(value, hints, depth + 1);
+            }
+            Stmt::Expr(e) => collect_usage_hints_expr(e, hints, depth + 1),
+        }
+    }
+}
+
+/// Parses a `CstFnDecl.body_src` string into a CST `Block` when `CstFnDecl.body` is empty.
+pub(super) fn parse_fn_body_block_fallback(body_src: &str) -> Option<Block> {
+    let trimmed = body_src.trim();
+    let inner = trimmed
+        .strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    if inner.is_empty() {
+        return None;
+    }
+    let wrapper = format!("decide __p1_infer_body() {{ {inner} }}");
+    let lex_out = crate::unified_lexer::lex(&wrapper);
+    if !lex_out.diagnostics.is_empty() {
+        return None;
+    }
+    let cst = crate::unified_cst::parse(&lex_out.tokens);
+    if !cst.diagnostics.is_empty() {
+        return None;
+    }
+    match cst.items.into_iter().next() {
+        Some(CstItem::Decide(d)) => Some(d.body),
+        _ => None,
+    }
+}
+
+/// Collects module-wide field/variable type hints from all invariants, functions, and `decide` blocks.
+pub(super) fn collect_module_field_hints(items: &[CstItem]) -> BTreeMap<String, HirType> {
+    let mut raw: BTreeMap<String, (HirType, u8)> = BTreeMap::new();
+    for item in items {
+        match item {
+            CstItem::Invariant(inv) => {
+                collect_usage_hints_block(&inv.body, &mut raw, 0);
+            }
+            CstItem::Decide(d) => {
+                if let Some(w) = &d.within {
+                    collect_usage_hints_expr(w, &mut raw, 0);
+                }
+                collect_usage_hints_block(&d.body, &mut raw, 0);
+            }
+            CstItem::Fn(f) => {
+                if !f.body.stmts.is_empty() {
+                    collect_usage_hints_block(&f.body, &mut raw, 0);
+                } else if let Some(parsed) = parse_fn_body_block_fallback(&f.body_src) {
+                    collect_usage_hints_block(&parsed, &mut raw, 0);
+                }
+            }
+            CstItem::TopBind(b) => {
+                collect_usage_hints_expr(&b.value, &mut raw, 0);
+            }
+            CstItem::Unit(_) | CstItem::Port(_) | CstItem::Type(_) => {}
+        }
+    }
+    raw.into_iter().map(|(k, (ty, _))| (k, ty)).collect()
+}
+
+/// Collects parameter type hints from a function/`decide` body (falling back to module-wide hints).
+pub(super) fn infer_block_param_hints(
+    block: &Block,
+    within: Option<&Expr>,
+    module_hints: &BTreeMap<String, HirType>,
+) -> BTreeMap<String, HirType> {
+    let mut raw: BTreeMap<String, (HirType, u8)> = BTreeMap::new();
+    if let Some(w) = within {
+        collect_usage_hints_expr(w, &mut raw, 0);
+    }
+    collect_usage_hints_block(block, &mut raw, 0);
+    let mut merged: BTreeMap<String, HirType> = module_hints.clone();
+    for (k, (ty, _)) in raw {
+        merged.insert(k, ty);
+    }
+    merged
+}
+
+/// Resolves an omitted/inferred parameter or field type from collected hints, defaulting to `HirType::Int`.
+pub(super) fn infer_omitted_hir_type(name: &str, hints: &BTreeMap<String, HirType>) -> HirType {
+    hints.get(name).cloned().unwrap_or(HirType::Int)
+}
+
+fn hir_type_to_core_type(ty: &HirType) -> crate::Type {
+    match ty {
+        HirType::Int | HirType::Float | HirType::Duration | HirType::Decimal { .. } => {
+            crate::Type::Int
+        }
+        HirType::Bool => crate::Type::Bool,
+        HirType::Str => crate::Type::Named("Str".to_string()),
+        HirType::Unit => crate::Type::Named("Unit".to_string()),
+        HirType::Never => crate::Type::Named("Never".to_string()),
+        HirType::List(elem) => crate::Type::Generic {
+            name: "Vec".to_string(),
+            args: vec![hir_type_to_core_type(elem)],
+        },
+        HirType::Set(elem) => crate::Type::Generic {
+            name: "BTreeSet".to_string(),
+            args: vec![hir_type_to_core_type(elem)],
+        },
+        HirType::Map(k, v) => crate::Type::Generic {
+            name: "BTreeMap".to_string(),
+            args: vec![hir_type_to_core_type(k), hir_type_to_core_type(v)],
+        },
+        HirType::Named(name, args) if args.is_empty() => crate::Type::Named(name.clone()),
+        HirType::Named(name, args) => crate::Type::Generic {
+            name: name.clone(),
+            args: args.iter().map(hir_type_to_core_type).collect(),
+        },
+        HirType::Unknown => crate::Type::Int,
+    }
+}
+
+fn hir_type_to_surface_str(ty: &HirType) -> String {
+    match ty {
+        HirType::Unit => "Unit".to_string(),
+        HirType::Never => "Never".to_string(),
+        HirType::Bool => "Bool".to_string(),
+        HirType::Int => "Int".to_string(),
+        HirType::Float => "Float".to_string(),
+        HirType::Str => "Str".to_string(),
+        HirType::Duration => "Duration".to_string(),
+        HirType::Decimal { .. } => "Decimal".to_string(),
+        HirType::List(elem) => format!("List<{}>", hir_type_to_surface_str(elem)),
+        HirType::Set(elem) => format!("Set<{}>", hir_type_to_surface_str(elem)),
+        HirType::Map(k, v) => format!(
+            "Map<{}, {}>",
+            hir_type_to_surface_str(k),
+            hir_type_to_surface_str(v)
+        ),
+        HirType::Named(n, args) if args.is_empty() => n.clone(),
+        HirType::Named(n, args) => {
+            let rendered: Vec<String> = args.iter().map(hir_type_to_surface_str).collect();
+            format!("{}<{}>", n, rendered.join(", "))
+        }
+        HirType::Unknown => "Int".to_string(),
+    }
+}
+
+fn collect_check_else_variants_when(w: &WhenExpr, out: &mut Vec<String>, depth: usize) {
+    if depth >= MAX_RECURSION_DEPTH {
+        return;
+    }
+    collect_check_else_variants_block(&w.then_block, out, depth + 1);
+    if let Some(branch) = &w.else_branch {
+        match branch.as_ref() {
+            ElseBranch::ElseBlock(b) => collect_check_else_variants_block(b, out, depth + 1),
+            ElseBranch::ElseWhen(nested) => collect_check_else_variants_when(nested, out, depth + 1),
+        }
+    }
+}
+
+fn collect_check_else_variants_match(m: &MatchExpr, out: &mut Vec<String>, depth: usize) {
+    if depth >= MAX_RECURSION_DEPTH {
+        return;
+    }
+    for arm in &m.arms {
+        if let MatchArmBody::Block(b) = &arm.body {
+            collect_check_else_variants_block(b, out, depth + 1);
+        }
+    }
+}
+
+/// Collects all `.Variant` names appearing in `check ... else .Variant(...)` guards within a block.
+pub(super) fn collect_check_else_variants_block(block: &Block, out: &mut Vec<String>, depth: usize) {
+    if depth >= MAX_RECURSION_DEPTH {
+        return;
+    }
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Check { else_block, .. } => {
+                if let Some((variant_name, _)) = extract_leading_dot_check_variant(else_block) {
+                    out.push(variant_name.trim_start_matches('.').to_string());
+                } else {
+                    collect_check_else_variants_block(else_block, out, depth + 1);
+                }
+            }
+            Stmt::When(w) | Stmt::Expr(Expr::When(w)) => {
+                collect_check_else_variants_when(w, out, depth + 1);
+            }
+            Stmt::Match(m) | Stmt::Expr(Expr::Match(m)) => {
+                collect_check_else_variants_match(m, out, depth + 1);
+            }
+            Stmt::For { body, .. } => {
+                collect_check_else_variants_block(body, out, depth + 1);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Returns whether a CST block contains at least one `check ... else .Variant(...)` early-exit guard.
+pub(super) fn block_has_check_else_variant(block: &Block, depth: usize) -> bool {
+    let mut variants = Vec::new();
+    collect_check_else_variants_block(block, &mut variants, depth);
+    !variants.is_empty()
+}
+
+/// Collects all declared enum names and variant lists from a CST program.
+pub(super) fn collect_declared_enums(items: &[CstItem]) -> Vec<(String, Vec<String>)> {
+    let mut enums = Vec::new();
+    for item in items {
+        if let CstItem::Type(t) = item
+            && !t.variants.is_empty()
+        {
+            enums.push((t.name.clone(), t.variants.clone()));
+        }
+    }
+    enums
+}
+
+/// Resolves the error `HirType` for a function containing `check ... else .Variant(...)` guards.
+pub(super) fn resolve_check_error_hir_type(
+    block: &Block,
+    declared_enums: &[(String, Vec<String>)],
+) -> HirType {
+    let mut variants = Vec::new();
+    collect_check_else_variants_block(block, &mut variants, 0);
+    if !variants.is_empty() {
+        for (enum_name, enum_variants) in declared_enums {
+            if variants.iter().all(|v| enum_variants.iter().any(|ev| ev == v)) {
+                return HirType::Named(enum_name.clone(), Vec::new());
+            }
+        }
+        for (enum_name, enum_variants) in declared_enums {
+            if variants.iter().any(|v| enum_variants.iter().any(|ev| ev == v)) {
+                return HirType::Named(enum_name.clone(), Vec::new());
+            }
+        }
+    }
+    HirType::Str
+}
+
+/// Returns whether a `HirType` is already `Outcome<...>`.
+pub(super) fn is_outcome_hir_type(ty: &HirType) -> bool {
+    matches!(ty, HirType::Named(name, _) if name == "Outcome")
+}
+
+fn is_outcome_core_type(ty: &crate::Type) -> bool {
+    matches!(
+        ty,
+        crate::Type::Named(name) | crate::Type::Generic { name, .. } if name == "Outcome"
+    )
+}
+
+fn is_already_outcome_core_expr(expr: &crate::Expr) -> bool {
+    match expr {
+        crate::Expr::Call { name, .. } => matches!(
+            name.as_str(),
+            "Ok" | "Outcome::Ok" | "Fail" | "Outcome::Fail"
+        ),
+        crate::Expr::EnumVariant { variant, .. } => matches!(variant.as_str(), "Ok" | "Fail"),
+        crate::Expr::RecordLit { type_name, .. } => matches!(
+            type_name.as_str(),
+            "Ok" | "Outcome::Ok" | "Fail" | "Outcome::Fail"
+        ),
+        _ => false,
+    }
+}
+
+/// Implicitly wraps a plain tail expression in `Outcome::Ok(...)` when a function uses `check ... else .Variant(...)`.
+fn lift_core_block_tail_to_outcome(block: &mut crate::Block) {
+    if let Some(tail_expr) = block.tail.take() {
+        if is_already_outcome_core_expr(&tail_expr) {
+            block.tail = Some(tail_expr);
+        } else {
+            block.tail = Some(Box::new(crate::Expr::Call {
+                name: "Outcome::Ok".to_string(),
+                args: vec![*tail_expr],
+            }));
+        }
+    }
+}
+
 /// Directly lowers a P-1 `CstProgram` into canonical `crate::Program` IR (records, enums, functions, effects, and state-machine invariants).
 pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<String>> {
     if !cst.diagnostics.is_empty() {
@@ -864,6 +1681,9 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
             .collect();
         return Err(errs);
     }
+
+    let module_field_hints = collect_module_field_hints(&cst.items);
+    let declared_enums = collect_declared_enums(&cst.items);
 
     let mut program = crate::Program {
         module: None,
@@ -890,10 +1710,20 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
                     let fields = t
                         .fields
                         .iter()
-                        .map(|(fname, fty)| crate::RecordField {
-                            name: fname.clone(),
-                            ty: parse_core_type_str(fty),
-                            span,
+                        .map(|(fname, fty)| {
+                            let resolved_ty = if is_omitted_type_str(fty) {
+                                hir_type_to_core_type(&infer_omitted_hir_type(
+                                    fname,
+                                    &module_field_hints,
+                                ))
+                            } else {
+                                parse_core_type_str(fty)
+                            };
+                            crate::RecordField {
+                                name: fname.clone(),
+                                ty: resolved_ty,
+                                span,
+                            }
                         })
                         .collect();
                     program.records.push(crate::RecordDecl {
@@ -921,27 +1751,109 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
             }
             CstItem::Fn(f) => {
                 let span = to_core_span(f.span);
-                let params = f
-                    .params
-                    .iter()
-                    .map(|(pname, pty)| crate::Param {
+                let parsed_fallback = if f.body.stmts.is_empty() {
+                    parse_fn_body_block_fallback(&f.body_src)
+                } else {
+                    None
+                };
+                let body_cst_ref = if !f.body.stmts.is_empty() {
+                    Some(&f.body)
+                } else {
+                    parsed_fallback.as_ref()
+                };
+                let param_hints = body_cst_ref
+                    .map(|blk| infer_block_param_hints(blk, None, &module_field_hints))
+                    .unwrap_or_else(|| module_field_hints.clone());
+
+                let mut param_env = module_field_hints.clone();
+                let mut resolved_param_pairs: Vec<(String, String)> =
+                    Vec::with_capacity(f.params.len());
+                let mut params = Vec::with_capacity(f.params.len());
+                for (pname, pty) in &f.params {
+                    let (hir_ty, core_ty, surface_ty) = if is_omitted_type_str(pty) {
+                        let inferred = infer_omitted_hir_type(pname, &param_hints);
+                        let core = hir_type_to_core_type(&inferred);
+                        let surface = hir_type_to_surface_str(&inferred);
+                        (inferred, core, surface)
+                    } else {
+                        (
+                            parse_hir_type_str(pty),
+                            parse_core_type_str(pty),
+                            pty.clone(),
+                        )
+                    };
+                    param_env.insert(pname.clone(), hir_ty);
+                    resolved_param_pairs.push((pname.clone(), surface_ty));
+                    params.push(crate::Param {
                         name: pname.clone(),
-                        ty: parse_core_type_str(pty),
+                        ty: core_ty,
                         span,
-                    })
-                    .collect();
-                let ret_ty = f
-                    .ret_type
-                    .as_deref()
-                    .map(parse_core_type_str)
-                    .unwrap_or_else(|| crate::Type::Named("Unit".to_string()));
+                    });
+                }
+
+                let has_check_variant = body_cst_ref
+                    .is_some_and(|blk| block_has_check_else_variant(blk, 0));
+                let base_ret_ty = match f.ret_type.as_deref() {
+                    Some(rt) if !is_omitted_type_str(rt) => Some(parse_core_type_str(rt)),
+                    _ => None,
+                };
+                let ret_ty = if has_check_variant {
+                    match base_ret_ty {
+                        Some(existing) if is_outcome_core_type(&existing) => existing,
+                        other => {
+                            let ok_ty = other.unwrap_or_else(|| {
+                                body_cst_ref
+                                    .map(|blk| {
+                                        hir_type_to_core_type(&infer_cst_block_tail_hir_type(
+                                            blk, &param_env,
+                                        ))
+                                    })
+                                    .unwrap_or_else(|| crate::Type::Named("Unit".to_string()))
+                            });
+                            let err_ty = body_cst_ref
+                                .map(|blk| {
+                                    hir_type_to_core_type(&resolve_check_error_hir_type(
+                                        blk,
+                                        &declared_enums,
+                                    ))
+                                })
+                                .unwrap_or_else(|| crate::Type::Named("Str".to_string()));
+                            crate::Type::Generic {
+                                name: "Outcome".to_string(),
+                                args: vec![ok_ty, err_ty],
+                            }
+                        }
+                    }
+                } else if let Some(rt) = f.ret_type.as_deref() {
+                    if is_omitted_type_str(rt) {
+                        body_cst_ref
+                            .map(|blk| {
+                                hir_type_to_core_type(&infer_cst_block_tail_hir_type(
+                                    blk, &param_env,
+                                ))
+                            })
+                            .unwrap_or(crate::Type::Int)
+                    } else {
+                        parse_core_type_str(rt)
+                    }
+                } else {
+                    crate::Type::Named("Unit".to_string())
+                };
+
                 let effects: BTreeSet<String> = f.effects.iter().cloned().collect();
-                let body = if !f.body.stmts.is_empty() {
+                let mut body = if !f.body.stmts.is_empty() {
                     lower_cst_block_to_core(&f.body, 0).map_err(|e| vec![e])?
                 } else {
-                    lower_fn_body_src(&f.params, f.ret_type.as_deref(), &f.body_src, span, 0)
+                    let ret_opt = f
+                        .ret_type
+                        .as_deref()
+                        .filter(|rt| !is_omitted_type_str(rt));
+                    lower_fn_body_src(&resolved_param_pairs, ret_opt, &f.body_src, span, 0)
                         .map_err(|e| vec![e])?
                 };
+                if has_check_variant {
+                    lift_core_block_tail_to_outcome(&mut body);
+                }
                 program.functions.push(crate::FnDecl {
                     name: f.name.clone(),
                     type_params: Vec::new(),
@@ -956,9 +1868,17 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
                 let span = to_core_span(u.span);
                 let mut fields = Vec::with_capacity(u.fields.len());
                 for f in &u.fields {
+                    let ty = if is_omitted_cst_type(&f.ty) {
+                        hir_type_to_core_type(&infer_omitted_hir_type(
+                            &f.name,
+                            &module_field_hints,
+                        ))
+                    } else {
+                        lower_cst_type_to_core(&f.ty, 0).map_err(|e| vec![e])?
+                    };
                     fields.push(crate::RecordField {
                         name: f.name.clone(),
-                        ty: lower_cst_type_to_core(&f.ty, 0).map_err(|e| vec![e])?,
+                        ty,
                         span: to_core_span(f.span),
                     });
                 }
@@ -995,19 +1915,69 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
             }
             CstItem::Decide(d) => {
                 let span = to_core_span(d.span);
+                let param_hints =
+                    infer_block_param_hints(&d.body, d.within.as_ref(), &module_field_hints);
+                let mut param_env = module_field_hints.clone();
                 let mut params = Vec::with_capacity(d.params.len());
                 for param in &d.params {
+                    let ty = if is_omitted_cst_type(&param.ty) {
+                        let inferred = infer_omitted_hir_type(&param.name, &param_hints);
+                        param_env.insert(param.name.clone(), inferred.clone());
+                        hir_type_to_core_type(&inferred)
+                    } else {
+                        let core = lower_cst_type_to_core(&param.ty, 0).map_err(|e| vec![e])?;
+                        if let CstType::Named { name, args, .. } = &param.ty
+                            && args.is_empty()
+                        {
+                            param_env.insert(param.name.clone(), parse_hir_type_str(name));
+                        }
+                        core
+                    };
                     params.push(crate::Param {
                         name: param.name.clone(),
-                        ty: lower_cst_type_to_core(&param.ty, 0).map_err(|e| vec![e])?,
+                        ty,
                         span: to_core_span(param.span),
                     });
                 }
-                let ret_ty = match &d.ret_ty {
-                    Some(rt) => lower_cst_type_to_core(rt, 0).map_err(|e| vec![e])?,
-                    None => crate::Type::Named("Unit".to_string()),
+                let has_check_variant = block_has_check_else_variant(&d.body, 0);
+                let base_ret_ty = match &d.ret_ty {
+                    Some(rt) if !is_omitted_cst_type(rt) => {
+                        Some(lower_cst_type_to_core(rt, 0).map_err(|e| vec![e])?)
+                    }
+                    _ => None,
                 };
-                let body = lower_cst_block_to_core(&d.body, 0).map_err(|e| vec![e])?;
+                let ret_ty = if has_check_variant {
+                    match base_ret_ty {
+                        Some(existing) if is_outcome_core_type(&existing) => existing,
+                        other => {
+                            let ok_ty = other.unwrap_or_else(|| {
+                                hir_type_to_core_type(&infer_cst_block_tail_hir_type(
+                                    &d.body, &param_env,
+                                ))
+                            });
+                            let err_ty = hir_type_to_core_type(&resolve_check_error_hir_type(
+                                &d.body,
+                                &declared_enums,
+                            ));
+                            crate::Type::Generic {
+                                name: "Outcome".to_string(),
+                                args: vec![ok_ty, err_ty],
+                            }
+                        }
+                    }
+                } else if let Some(rt) = &d.ret_ty {
+                    if is_omitted_cst_type(rt) {
+                        hir_type_to_core_type(&infer_cst_block_tail_hir_type(&d.body, &param_env))
+                    } else {
+                        lower_cst_type_to_core(rt, 0).map_err(|e| vec![e])?
+                    }
+                } else {
+                    crate::Type::Named("Unit".to_string())
+                };
+                let mut body = lower_cst_block_to_core(&d.body, 0).map_err(|e| vec![e])?;
+                if has_check_variant {
+                    lift_core_block_tail_to_outcome(&mut body);
+                }
                 program.functions.push(crate::FnDecl {
                     name: d.name.clone(),
                     type_params: Vec::new(),

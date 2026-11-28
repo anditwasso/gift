@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cross_module_linker::{ExportedSymbol, ModuleUnit, link_modules};
 use crate::error_recovering_cst::parse_lossless_cst;
+use crate::unified_lexer::{Token as UnifiedToken, TokenKind as UnifiedTokenKind};
 use crate::{Program, Span, parse};
 
 use super::diagnostics::{
@@ -14,8 +15,10 @@ use super::diagnostics::{
     frontend_diag_to_spine, link_error_to_diagnostic, module_header_span,
 };
 use super::symbols::{
-    collect_pub_following_offsets, detect_empty_module_cycle, extract_exported_symbols,
-    extract_package_name, extract_references, resolve_module_name,
+    ERR_PORT_BOUNDARY_SIGNATURE_REQUIRED, PortContractViolation, collect_port_zone_c_source_violations,
+    collect_program_port_contract_violations, collect_pub_following_offsets,
+    detect_empty_module_cycle, extract_exported_symbols, extract_package_name, extract_references,
+    normalize_internal_inferred_types, resolve_module_name,
 };
 use super::{
     ResolvedUnit, ResolvedWorkspace, SourceFile, SpineDiagnostic, SymbolInspectionEntry,
@@ -96,6 +99,320 @@ pub(super) fn pre_normalize_source(raw: &str) -> String {
     out
 }
 
+fn find_matching_delim_idx(
+    tokens: &[UnifiedToken],
+    open_idx: usize,
+    open_kind: UnifiedTokenKind,
+    close_kind: UnifiedTokenKind,
+) -> Option<usize> {
+    let mut depth: usize = 0;
+    let mut idx = open_idx;
+    while let Some(tok) = tokens.get(idx) {
+        if tok.kind == open_kind {
+            depth = depth.saturating_add(1);
+        } else if tok.kind == close_kind {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return Some(idx);
+            }
+        } else if tok.kind == UnifiedTokenKind::Eof {
+            break;
+        }
+        idx += 1;
+    }
+    None
+}
+
+fn collect_omitted_colon_insertions(
+    tokens: &[UnifiedToken],
+    start: usize,
+    end: usize,
+    skip_self: bool,
+    inserts: &mut Vec<(usize, &'static str)>,
+) {
+    let mut seg_start = start;
+    let mut paren_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
+    let mut brace_depth: usize = 0;
+    let mut angle_depth: usize = 0;
+    let mut segments: Vec<(usize, usize)> = Vec::new();
+
+    for idx in start..end {
+        let Some(tok) = tokens.get(idx) else {
+            break;
+        };
+        match tok.kind {
+            UnifiedTokenKind::LParen => paren_depth = paren_depth.saturating_add(1),
+            UnifiedTokenKind::RParen => paren_depth = paren_depth.saturating_sub(1),
+            UnifiedTokenKind::LBracket => bracket_depth = bracket_depth.saturating_add(1),
+            UnifiedTokenKind::RBracket => bracket_depth = bracket_depth.saturating_sub(1),
+            UnifiedTokenKind::LBrace => brace_depth = brace_depth.saturating_add(1),
+            UnifiedTokenKind::RBrace => brace_depth = brace_depth.saturating_sub(1),
+            UnifiedTokenKind::Lt => angle_depth = angle_depth.saturating_add(1),
+            UnifiedTokenKind::Gt => angle_depth = angle_depth.saturating_sub(1),
+            UnifiedTokenKind::Comma
+                if paren_depth == 0
+                    && bracket_depth == 0
+                    && brace_depth == 0
+                    && angle_depth == 0 =>
+            {
+                segments.push((seg_start, idx));
+                seg_start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if seg_start < end {
+        segments.push((seg_start, end));
+    }
+
+    for (s_start, s_end) in segments {
+        if s_start >= s_end {
+            continue;
+        }
+        let Some(first) = tokens.get(s_start) else {
+            continue;
+        };
+        if first.kind != UnifiedTokenKind::Ident {
+            continue;
+        }
+        if skip_self && first.lexeme == "self" {
+            continue;
+        }
+
+        let mut has_colon = false;
+        let mut p_d: usize = 0;
+        let mut b_d: usize = 0;
+        let mut br_d: usize = 0;
+        let mut a_d: usize = 0;
+        for idx in s_start..s_end {
+            let Some(tok) = tokens.get(idx) else {
+                break;
+            };
+            match tok.kind {
+                UnifiedTokenKind::LParen => p_d = p_d.saturating_add(1),
+                UnifiedTokenKind::RParen => p_d = p_d.saturating_sub(1),
+                UnifiedTokenKind::LBracket => b_d = b_d.saturating_add(1),
+                UnifiedTokenKind::RBracket => b_d = b_d.saturating_sub(1),
+                UnifiedTokenKind::LBrace => br_d = br_d.saturating_add(1),
+                UnifiedTokenKind::RBrace => br_d = br_d.saturating_sub(1),
+                UnifiedTokenKind::Lt => a_d = a_d.saturating_add(1),
+                UnifiedTokenKind::Gt => a_d = a_d.saturating_sub(1),
+                UnifiedTokenKind::Colon if p_d == 0 && b_d == 0 && br_d == 0 && a_d == 0 => {
+                    has_colon = true;
+                    break;
+                }
+                UnifiedTokenKind::Eq if p_d == 0 && b_d == 0 && br_d == 0 && a_d == 0 => {
+                    break;
+                }
+                _ => {}
+            }
+        }
+
+        if !has_colon {
+            inserts.push((first.span.end as usize, ": _"));
+        }
+    }
+}
+
+/// Inserts canonical `": _"` and `" -> _"` placeholders on internal `fn` and `type`
+/// declarations whose parameter, return, or record-field types were omitted, while
+/// strictly skipping `port` and `effect` Zone C boundary declarations.
+/// Preserves all comments, string literals, and line numbers.
+fn normalize_omitted_internal_types(src: &str) -> String {
+    let lex_out = crate::unified_lexer::lex(src);
+    let tokens = &lex_out.tokens;
+    let mut inserts: Vec<(usize, &'static str)> = Vec::new();
+    let mut brace_depth: usize = 0;
+    let mut i: usize = 0;
+
+    while let Some(tok) = tokens.get(i) {
+        match tok.kind {
+            UnifiedTokenKind::LBrace => {
+                brace_depth = brace_depth.saturating_add(1);
+                i += 1;
+                continue;
+            }
+            UnifiedTokenKind::RBrace => {
+                brace_depth = brace_depth.saturating_sub(1);
+                i += 1;
+                continue;
+            }
+            // Never rewrite Zone C `port` boundary declarations.
+            UnifiedTokenKind::KwPort if brace_depth == 0 => {
+                if let Some(after_name) = tokens.get(i + 2) {
+                    if after_name.kind == UnifiedTokenKind::LBrace
+                        && let Some(close_idx) = find_matching_delim_idx(
+                            tokens,
+                            i + 2,
+                            UnifiedTokenKind::LBrace,
+                            UnifiedTokenKind::RBrace,
+                        )
+                    {
+                        i = close_idx + 1;
+                        continue;
+                    }
+                    if after_name.kind == UnifiedTokenKind::LParen
+                        && let Some(close_idx) = find_matching_delim_idx(
+                            tokens,
+                            i + 2,
+                            UnifiedTokenKind::LParen,
+                            UnifiedTokenKind::RParen,
+                        )
+                    {
+                        i = close_idx + 1;
+                        continue;
+                    }
+                }
+            }
+            // Never rewrite `effect` boundary blocks.
+            UnifiedTokenKind::Ident if brace_depth == 0 && tok.lexeme == "effect" => {
+                if tokens.get(i + 2).map(|t| t.kind) == Some(UnifiedTokenKind::LBrace)
+                    && let Some(close_idx) = find_matching_delim_idx(
+                        tokens,
+                        i + 2,
+                        UnifiedTokenKind::LBrace,
+                        UnifiedTokenKind::RBrace,
+                    )
+                {
+                    i = close_idx + 1;
+                    continue;
+                }
+            }
+            UnifiedTokenKind::KwFn if brace_depth == 0 => {
+                if tokens.get(i + 1).map(|t| t.kind) == Some(UnifiedTokenKind::Ident) {
+                    let mut cur = i + 2;
+                    if tokens.get(cur).map(|t| t.kind) == Some(UnifiedTokenKind::Lt)
+                        && let Some(gt_idx) = find_matching_delim_idx(
+                            tokens,
+                            cur,
+                            UnifiedTokenKind::Lt,
+                            UnifiedTokenKind::Gt,
+                        )
+                    {
+                        cur = gt_idx + 1;
+                    }
+                    if tokens.get(cur).map(|t| t.kind) == Some(UnifiedTokenKind::LParen)
+                        && let Some(rp_idx) = find_matching_delim_idx(
+                            tokens,
+                            cur,
+                            UnifiedTokenKind::LParen,
+                            UnifiedTokenKind::RParen,
+                        )
+                    {
+                        collect_omitted_colon_insertions(
+                            tokens,
+                            cur + 1,
+                            rp_idx,
+                            true,
+                            &mut inserts,
+                        );
+                        if let Some(rp_tok) = tokens.get(rp_idx)
+                            && let Some(after_tok) = tokens.get(rp_idx + 1)
+                        {
+                            let omitted_ret = matches!(
+                                after_tok.kind,
+                                UnifiedTokenKind::LBrace | UnifiedTokenKind::Bang
+                            ) || (after_tok.kind == UnifiedTokenKind::Ident
+                                && after_tok.lexeme == "with");
+                            if omitted_ret {
+                                inserts.push((rp_tok.span.end as usize, " -> _"));
+                            }
+                        }
+                        i = rp_idx + 1;
+                        continue;
+                    }
+                }
+            }
+            UnifiedTokenKind::KwType if brace_depth == 0 => {
+                if tokens.get(i + 1).map(|t| t.kind) == Some(UnifiedTokenKind::Ident) {
+                    let mut cur = i + 2;
+                    if tokens.get(cur).map(|t| t.kind) == Some(UnifiedTokenKind::Lt)
+                        && let Some(gt_idx) = find_matching_delim_idx(
+                            tokens,
+                            cur,
+                            UnifiedTokenKind::Lt,
+                            UnifiedTokenKind::Gt,
+                        )
+                    {
+                        cur = gt_idx + 1;
+                    }
+                    if tokens.get(cur).map(|t| t.kind) == Some(UnifiedTokenKind::Eq)
+                        && tokens.get(cur + 1).map(|t| t.kind) == Some(UnifiedTokenKind::LBrace)
+                        && let Some(rb_idx) = find_matching_delim_idx(
+                            tokens,
+                            cur + 1,
+                            UnifiedTokenKind::LBrace,
+                            UnifiedTokenKind::RBrace,
+                        )
+                    {
+                        collect_omitted_colon_insertions(
+                            tokens,
+                            cur + 2,
+                            rb_idx,
+                            false,
+                            &mut inserts,
+                        );
+                        i = rb_idx + 1;
+                        continue;
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    if inserts.is_empty() {
+        return src.to_string();
+    }
+
+    inserts.sort_by_key(|(offset, _)| *offset);
+    let mut out = String::with_capacity(src.len().saturating_add(inserts.len().saturating_mul(5)));
+    let mut cursor: usize = 0;
+    for (offset, text) in inserts {
+        if offset >= cursor && offset <= src.len() && src.is_char_boundary(offset) {
+            if let Some(slice) = src.get(cursor..offset) {
+                out.push_str(slice);
+            }
+            out.push_str(text);
+            cursor = offset;
+        }
+    }
+    if let Some(tail) = src.get(cursor..) {
+        out.push_str(tail);
+    }
+    out
+}
+
+fn port_violation_to_diagnostic(file_path: &str, v: &PortContractViolation) -> SpineDiagnostic {
+    let target = match &v.member_name {
+        Some(member) => format!("{}::{member}", v.port_name),
+        None => v.port_name.clone(),
+    };
+    SpineDiagnostic {
+        code: ERR_PORT_BOUNDARY_SIGNATURE_REQUIRED.to_string(),
+        stage: "stage1_contract".to_string(),
+        file: file_path.to_string(),
+        line: v.line,
+        col: v.col,
+        message: v.detail.clone(),
+        derivation: vec![
+            "Stage 1->2 FE-04 Zone C boundary contract check".to_string(),
+            "internal `fn` and `type` declarations permit omitted/inferred types (`_`), but Zone C `port` boundaries require explicit domain contract types".to_string(),
+            format!(
+                "offending Zone C contract slot: `port {target}` ({}) at {file_path}:{}:{}",
+                v.subject, v.line, v.col
+            ),
+        ],
+        witness: Some(format!("port {target} ({})", v.subject)),
+        fix_hint: format!(
+            "Annotate `{target}` ({}) with an explicit concrete Gift domain type on the Zone C `port` boundary (for example `: Int`, `: Str`, or `-> Unit`).",
+            v.subject
+        ),
+    }
+}
+
 fn lower_sources_internal(
     files: &[SourceFile],
     strict_visibility_audit: bool,
@@ -104,8 +421,9 @@ fn lower_sources_internal(
     let mut units: BTreeMap<String, ResolvedUnit> = BTreeMap::new();
     let mut pub_offsets_by_module: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
 
-    // Phase 1: Pre-normalize and parse every source file with both lossless CST
-    // and strict Pratt parser.
+    // Phase 1: Pre-normalize, enforce Zone C `port` explicit contract boundaries,
+    // and parse every source file with lossless CST recovery, strict Pratt parsing,
+    // Pure-Intent omitted-type normalization, and P-1 direct CST->HIR fallback.
     for file in files {
         let normalized_content = pre_normalize_source(&file.content);
         let normalized_file = SourceFile {
@@ -113,37 +431,126 @@ fn lower_sources_internal(
             content: normalized_content,
         };
 
-        let (effective_content, cst_result, parse_result) = match parse(&normalized_file.content) {
-            Ok(program) => {
-                let cst_res = parse_lossless_cst(&normalized_file.content);
-                (normalized_file.content.clone(), cst_res, Ok(program))
+        // Enforce explicit contract types on Zone C `port` boundaries before any
+        // internal omitted-type normalization or fallback lowering.
+        let source_port_violations =
+            collect_port_zone_c_source_violations(&normalized_file.content);
+        if !source_port_violations.is_empty() {
+            for violation in &source_port_violations {
+                diagnostics.push(port_violation_to_diagnostic(
+                    &normalized_file.path,
+                    violation,
+                ));
             }
-            Err(parse_diag) => {
-                let mut recovered: Option<(
-                    String,
-                    crate::error_recovering_cst::CstParseResult,
-                    Program,
-                )> = None;
-                if let Ok(desugared) =
-                    crate::surface_desugarer::desugar_surface_gift(&normalized_file.content)
-                    && desugared.canonical_source != normalized_file.content
-                    && let Ok(program) = parse(&desugared.canonical_source)
-                {
-                    let cst_res = parse_lossless_cst(&desugared.canonical_source);
-                    recovered = Some((desugared.canonical_source, cst_res, program));
+            continue;
+        }
+
+        let (effective_content, cst_error_count, cst_result_opt, parse_result) =
+            match parse(&normalized_file.content) {
+                Ok(program) => {
+                    let cst_res = parse_lossless_cst(&normalized_file.content);
+                    let err_count = cst_res.errors.len();
+                    (
+                        normalized_file.content.clone(),
+                        err_count,
+                        Some(cst_res),
+                        Ok(program),
+                    )
                 }
-                match recovered {
-                    Some((canon, cst_res, program)) => (canon, cst_res, Ok(program)),
-                    None => {
-                        let cst_res = parse_lossless_cst(&normalized_file.content);
-                        (normalized_file.content.clone(), cst_res, Err(parse_diag))
+                Err(parse_diag) => {
+                    let mut recovered: Option<(String, usize, Program)> = None;
+
+                    if let Ok(desugared) =
+                        crate::surface_desugarer::desugar_surface_gift(&normalized_file.content)
+                        && desugared.canonical_source != normalized_file.content
+                        && let Ok(program) = parse(&desugared.canonical_source)
+                    {
+                        let cst_res = parse_lossless_cst(&desugared.canonical_source);
+                        recovered = Some((
+                            desugared.canonical_source,
+                            cst_res.errors.len(),
+                            program,
+                        ));
+                    }
+
+                    if recovered.is_none() {
+                        let inferred_norm =
+                            normalize_omitted_internal_types(&normalized_file.content);
+                        if inferred_norm != normalized_file.content {
+                            if let Ok(program) = parse(&inferred_norm) {
+                                let cst_res = parse_lossless_cst(&inferred_norm);
+                                recovered =
+                                    Some((inferred_norm, cst_res.errors.len(), program));
+                            } else if let Ok(desugared) =
+                                crate::surface_desugarer::desugar_surface_gift(&inferred_norm)
+                                && desugared.canonical_source != inferred_norm
+                                && let Ok(program) = parse(&desugared.canonical_source)
+                            {
+                                let cst_res = parse_lossless_cst(&desugared.canonical_source);
+                                recovered = Some((
+                                    desugared.canonical_source,
+                                    cst_res.errors.len(),
+                                    program,
+                                ));
+                            }
+                        }
+                    }
+
+                    if recovered.is_none()
+                        && crate::unified_cst::validate_p1_zero_overload_surface(
+                            &normalized_file.content,
+                        )
+                        .is_ok()
+                        && let Ok(program) = crate::unified_direct_lower::lower_p1_source_direct(
+                            &normalized_file.content,
+                        )
+                    {
+                        let lex_out = crate::unified_lexer::lex(&normalized_file.content);
+                        let p1_cst = crate::unified_cst::parse(&lex_out.tokens);
+                        recovered = Some((
+                            normalized_file.content.clone(),
+                            p1_cst.diagnostics.len(),
+                            program,
+                        ));
+                    }
+
+                    match recovered {
+                        Some((canon, err_count, program)) => {
+                            (canon, err_count, None, Ok(program))
+                        }
+                        None => {
+                            let cst_res = parse_lossless_cst(&normalized_file.content);
+                            let err_count = cst_res.errors.len();
+                            (
+                                normalized_file.content.clone(),
+                                err_count,
+                                Some(cst_res),
+                                Err(parse_diag),
+                            )
+                        }
                     }
                 }
-            }
-        };
+            };
 
         match parse_result {
-            Ok(program) => {
+            Ok(mut program) => {
+                // Reject any lowered `port` / `effect` Zone C boundary that retained
+                // an omitted or inferred type (`"_"` / `Inferred`).
+                let program_port_violations = collect_program_port_contract_violations(&program);
+                if !program_port_violations.is_empty() {
+                    for violation in &program_port_violations {
+                        diagnostics.push(port_violation_to_diagnostic(
+                            &normalized_file.path,
+                            violation,
+                        ));
+                    }
+                    continue;
+                }
+
+                // Normalize internal `fn` and `type` omitted/inferred types (`"_"` / `Inferred`)
+                // to canonical `Type::Named("_")` in HIR.
+                normalize_internal_inferred_types(&mut program);
+
                 let module_name = resolve_module_name(&normalized_file, &program);
                 if let Some(existing) = units.get(&module_name) {
                     let span = program
@@ -205,21 +612,24 @@ fn lower_sources_internal(
                         file: normalized_file.path,
                         module_name,
                         program,
-                        cst_error_count: cst_result.errors.len(),
+                        cst_error_count,
                     },
                 );
             }
             Err(parse_diag) => {
                 let mut emitted_keys: BTreeSet<(String, usize, usize)> = BTreeSet::new();
 
-                for cst_err in &cst_result.errors {
-                    let spine_diag = cst_error_to_diagnostic(
-                        &normalized_file,
-                        cst_err,
-                        &cst_result.recovered_symbols,
-                    );
-                    emitted_keys.insert((spine_diag.code.clone(), spine_diag.line, spine_diag.col));
-                    diagnostics.push(spine_diag);
+                if let Some(cst_result) = cst_result_opt {
+                    for cst_err in &cst_result.errors {
+                        let spine_diag = cst_error_to_diagnostic(
+                            &normalized_file,
+                            cst_err,
+                            &cst_result.recovered_symbols,
+                        );
+                        emitted_keys
+                            .insert((spine_diag.code.clone(), spine_diag.line, spine_diag.col));
+                        diagnostics.push(spine_diag);
+                    }
                 }
 
                 let parse_spine = frontend_diag_to_spine(&normalized_file, &parse_diag);
@@ -313,14 +723,18 @@ fn lower_sources_internal(
             } else if use_decl.path.len() >= 2 {
                 // Qualified symbol import: `use target.mod.symbol;`
                 let prefix = use_decl.path[..use_decl.path.len() - 1].join(".");
-                let sym_name = use_decl.path[use_decl.path.len() - 1].clone();
+                let sym_name = use_decl
+                    .path
+                    .last()
+                    .cloned()
+                    .unwrap_or_default();
 
                 if units.contains_key(&prefix) {
                     let pair = (prefix, sym_name);
                     if seen_imports.insert(pair.clone()) {
                         imports.push(pair);
                     }
-                } else if use_decl.path[0] == "std" {
+                } else if use_decl.path.first().map(String::as_str) == Some("std") {
                     // Built-in stdlib prelude import (`use std.collections;`, `use std.db;`).
                     continue;
                 } else {
@@ -329,7 +743,7 @@ fn lower_sources_internal(
                         imports.push(pair);
                     }
                 }
-            } else if use_decl.path[0] == "std" {
+            } else if use_decl.path.first().map(String::as_str) == Some("std") {
                 continue;
             } else {
                 // Single-segment import of an unknown module: forward to linker so it
@@ -400,4 +814,3 @@ fn lower_sources_internal(
         linked,
     })
 }
-

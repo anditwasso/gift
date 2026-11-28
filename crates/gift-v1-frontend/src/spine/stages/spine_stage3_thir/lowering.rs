@@ -1,9 +1,72 @@
 //! @spec(SPEC-M4)
-//! Function body lowering and bidirectional Hindley-Milner / effect-row checking.
+//! Function body lowering and bidirectional Hindley-Milner / effect-row checking,
+//! with inferred parameter/field type resolution (`"_"` / `"Inferred"`) and
+//! implicit `Outcome` lifting for `check ... else .Variant(...)`.
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
 use super::*;
+
+// ============================================================================
+// Bidirectional Inference Helpers & Per-Function Scope
+// ============================================================================
+
+/// Replaces every omitted / inferred placeholder (`"_"` or `"Inferred"`) inside
+/// `ty` with a fresh Hindley-Milner type variable from `engine`.
+fn freshen_inferred_ty(engine: &mut TypeInferEngine, ty: &Ty) -> Ty {
+    match ty {
+        Ty::Named(name, args) if args.is_empty() && is_inferred_type_name(name) => {
+            engine.fresh_var()
+        }
+        Ty::Named(name, args) => Ty::Named(
+            name.clone(),
+            args.iter()
+                .map(|a| freshen_inferred_ty(engine, a))
+                .collect(),
+        ),
+        Ty::Fn {
+            params,
+            ret,
+            effects,
+        } => Ty::Fn {
+            params: params
+                .iter()
+                .map(|p| freshen_inferred_ty(engine, p))
+                .collect(),
+            ret: Box::new(freshen_inferred_ty(engine, ret)),
+            effects: effects.clone(),
+        },
+        Ty::Tuple(elems) => Ty::Tuple(
+            elems
+                .iter()
+                .map(|e| freshen_inferred_ty(engine, e))
+                .collect(),
+        ),
+        Ty::Int | Ty::Bool | Ty::Str | Ty::Decimal(_) | Ty::Unit | Ty::Var(_) => ty.clone(),
+    }
+}
+
+fn is_outcome_ty(ty: &Ty) -> bool {
+    matches!(ty, Ty::Named(name, args) if name == "Outcome" && !args.is_empty())
+}
+
+struct InferenceScope {
+    /// Active expected return type for the current function (with any `"_"` /
+    /// `"Inferred"` placeholders freshened to HM type variables).
+    active_expected_ret: Ty,
+    /// True when the current function contains `check ... else .Variant(...)`
+    /// or `Outcome::Fail` early returns, enabling implicit `Outcome` lifting.
+    has_implicit_outcome: bool,
+    /// Shared HM type variables (or constraint-solved concrete types) for record
+    /// fields declared with omitted/inferred types (`"_"` / `"Inferred"`),
+    /// keyed by `(record_name, field_name)`.
+    inferred_field_tys: BTreeMap<(String, String), Ty>,
+    /// Cached inferred polymorphic schemes for functions in `fn_table` whose
+    /// signatures contain omitted/inferred parameter or return types.
+    inferred_fn_schemes: BTreeMap<String, TypeScheme>,
+    /// Cycle guard while harvesting constraints from mutually recursive callees.
+    visiting_fns: BTreeSet<String>,
+}
 
 // ============================================================================
 // Function Body Lowering & Bidirectional HM / Effect Row Context
@@ -28,6 +91,841 @@ pub(super) struct FnLowerCtx<'a> {
 
 impl<'a> FnLowerCtx<'a> {
     pub(super) fn check_block(&mut self, parent_env: &TypeEnv, block: &Block) -> Option<Ty> {
+        let active_expected_ret = freshen_inferred_ty(self.engine, self.expected_ret);
+        let has_implicit_outcome = block_has_implicit_outcome_check(block);
+
+        let mut scope = InferenceScope {
+            active_expected_ret,
+            has_implicit_outcome,
+            inferred_field_tys: BTreeMap::new(),
+            inferred_fn_schemes: BTreeMap::new(),
+            visiting_fns: BTreeSet::new(),
+        };
+
+        // Seed omitted/inferred record field types from expression & invariant
+        // constraints across module functions (O(fields) no-op when all fields
+        // are explicitly typed).
+        self.seed_inferred_record_fields(&mut scope);
+
+        // Freshen omitted/inferred parameter types (`"_"` / `"Inferred"`) on the
+        // current function so bidirectional unification resolves them from body
+        // expressions and guards.
+        let mut fn_env = parent_env.clone();
+        let empty_tps = BTreeMap::new();
+        for param in &self.current_fn.params {
+            let raw_ty = lower_ast_type(&param.ty, &empty_tps);
+            if ty_contains_inferred(&raw_ty) {
+                let fresh_ty = freshen_inferred_ty(self.engine, &raw_ty);
+                fn_env.insert_mono(param.name.clone(), fresh_ty);
+            }
+        }
+
+        let tail_ty = self.check_block_inner(&fn_env, block, &mut scope);
+        let ends_with_return = matches!(block.stmts.last(), Some(Stmt::Return { .. }));
+
+        if ty_contains_inferred(self.expected_ret) {
+            if let Some(ref actual_ty) = tail_ty {
+                let _ = self.unify_with_expected_return(&scope, actual_ty, block.span, true);
+            } else if !ends_with_return {
+                let _ = self.unify_with_expected_return(&scope, &Ty::Unit, block.span, true);
+            }
+            // Return the original placeholder shape so mod.rs's outer unification
+            // against `expected_ret` does not emit a spurious `_` vs concrete error
+            // after inner bidirectional checks have already run.
+            return Some(self.expected_ret.clone());
+        }
+
+        if scope.has_implicit_outcome {
+            return match tail_ty {
+                Some(actual_ty) => {
+                    let resolved_actual = self.engine.apply(&actual_ty);
+                    if is_outcome_ty(self.expected_ret) || is_outcome_ty(&resolved_actual) {
+                        let lifted = self.unify_with_expected_return(
+                            &scope,
+                            &resolved_actual,
+                            block.span,
+                            true,
+                        );
+                        Some(lifted)
+                    } else {
+                        Some(resolved_actual)
+                    }
+                }
+                None => {
+                    if !ends_with_return && is_outcome_ty(self.expected_ret) {
+                        let lifted = self.unify_with_expected_return(
+                            &scope,
+                            &Ty::Unit,
+                            block.span,
+                            true,
+                        );
+                        Some(lifted)
+                    } else {
+                        None
+                    }
+                }
+            };
+        }
+
+        tail_ty.map(|t| self.engine.apply(&t))
+    }
+
+    // ========================================================================
+    // Constraint Harvesting for Omitted/Inferred Field & Function Types
+    // ========================================================================
+
+    fn seed_inferred_record_fields(&mut self, scope: &mut InferenceScope) {
+        let record_table = self.record_table;
+        let fn_table = self.fn_table;
+        let empty_tps = BTreeMap::new();
+
+        for rec in record_table.values() {
+            for field in &rec.fields {
+                let raw = lower_ast_type(&field.ty, &empty_tps);
+                if ty_contains_inferred(&raw) {
+                    let fresh = freshen_inferred_ty(self.engine, &raw);
+                    scope
+                        .inferred_field_tys
+                        .insert((rec.name.clone(), field.name.clone()), fresh);
+                }
+            }
+        }
+
+        if scope.inferred_field_tys.is_empty() {
+            return;
+        }
+
+        for func in fn_table.values() {
+            let mut local_env: BTreeMap<String, Ty> = BTreeMap::new();
+            for param in &func.params {
+                let raw = lower_ast_type(&param.ty, &empty_tps);
+                let ty = freshen_inferred_ty(self.engine, &raw);
+                local_env.insert(param.name.clone(), ty);
+            }
+            let fn_ret = freshen_inferred_ty(self.engine, &lower_ast_type(&func.ret_ty, &empty_tps));
+            let fn_has_outcome = block_has_implicit_outcome_check(&func.body);
+            let _ = self.harvest_block_constraints(
+                &func.body,
+                &mut local_env,
+                &fn_ret,
+                fn_has_outcome,
+                scope,
+            );
+        }
+
+        for ty in scope.inferred_field_tys.values_mut() {
+            *ty = self.engine.apply(ty);
+        }
+    }
+
+    fn resolve_inferred_fn_scheme(
+        &mut self,
+        callee_name: &str,
+        scope: &mut InferenceScope,
+    ) -> Option<TypeScheme> {
+        if let Some(cached) = scope.inferred_fn_schemes.get(callee_name) {
+            return Some(cached.clone());
+        }
+        let callee_decl = *self.fn_table.get(callee_name)?;
+        if !scope.visiting_fns.insert(callee_name.to_string()) {
+            return None;
+        }
+
+        let empty_tps = BTreeMap::new();
+        let mut local_env: BTreeMap<String, Ty> = BTreeMap::new();
+        let mut param_tys: Vec<Ty> = Vec::with_capacity(callee_decl.params.len());
+        for param in &callee_decl.params {
+            let raw = lower_ast_type(&param.ty, &empty_tps);
+            let ty = freshen_inferred_ty(self.engine, &raw);
+            local_env.insert(param.name.clone(), ty.clone());
+            param_tys.push(ty);
+        }
+
+        let ret_ty = freshen_inferred_ty(
+            self.engine,
+            &lower_ast_type(&callee_decl.ret_ty, &empty_tps),
+        );
+        let has_outcome = block_has_implicit_outcome_check(&callee_decl.body);
+        if let Some(tail_ty) = self.harvest_block_constraints(
+            &callee_decl.body,
+            &mut local_env,
+            &ret_ty,
+            has_outcome,
+            scope,
+        ) {
+            self.harvest_unify_return(&ret_ty, &tail_ty, has_outcome);
+        }
+
+        let resolved_params: Vec<Ty> = param_tys.iter().map(|t| self.engine.apply(t)).collect();
+        let resolved_ret = self.engine.apply(&ret_ty);
+        let fn_ty = Ty::Fn {
+            params: resolved_params,
+            ret: Box::new(resolved_ret),
+            effects: callee_decl.effects.clone(),
+        };
+        let quantified: Vec<u32> = fn_ty.free_vars().into_iter().collect();
+        let scheme = if quantified.is_empty() {
+            TypeScheme::mono(fn_ty)
+        } else {
+            TypeScheme::poly(quantified, fn_ty)
+        };
+
+        scope.visiting_fns.remove(callee_name);
+        scope
+            .inferred_fn_schemes
+            .insert(callee_name.to_string(), scheme.clone());
+        Some(scheme)
+    }
+
+    fn harvest_unify_return(&mut self, expected_ret: &Ty, actual_ty: &Ty, has_outcome: bool) {
+        let exp = self.engine.apply(expected_ret);
+        let act = self.engine.apply(actual_ty);
+        match (&exp, &act) {
+            (Ty::Named(en, eargs), Ty::Named(an, aargs))
+                if en == "Outcome" && an == "Outcome" =>
+            {
+                if eargs.len() == aargs.len() {
+                    let _ = self.engine.unify(&exp, &act);
+                } else if let (Some(e_ok), Some(a_ok)) = (eargs.first(), aargs.first()) {
+                    let _ = self.engine.unify(e_ok, a_ok);
+                }
+            }
+            (Ty::Named(en, eargs), _) if en == "Outcome" && has_outcome => {
+                if let Some(e_ok) = eargs.first() {
+                    let _ = self.engine.unify(e_ok, &act);
+                }
+            }
+            (_, Ty::Named(an, aargs)) if an == "Outcome" && has_outcome => {
+                if let Some(a_ok) = aargs.first() {
+                    let _ = self.engine.unify(&exp, a_ok);
+                }
+            }
+            _ => {
+                let _ = self.engine.unify(&exp, &act);
+            }
+        }
+    }
+
+    fn harvest_block_constraints(
+        &mut self,
+        block: &Block,
+        local_env: &mut BTreeMap<String, Ty>,
+        expected_ret: &Ty,
+        has_outcome: bool,
+        scope: &mut InferenceScope,
+    ) -> Option<Ty> {
+        let empty_tps = BTreeMap::new();
+        for stmt in &block.stmts {
+            match stmt {
+                Stmt::Let {
+                    name, ty, value, ..
+                }
+                | Stmt::Var {
+                    name, ty, value, ..
+                } => {
+                    let val_ty = self.harvest_expr_constraints(
+                        value,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                    let bound = match ty {
+                        Some(ann) => {
+                            let expected =
+                                freshen_inferred_ty(self.engine, &lower_ast_type(ann, &empty_tps));
+                            let _ = self.engine.unify(&expected, &val_ty);
+                            self.engine.apply(&expected)
+                        }
+                        None => self.engine.apply(&val_ty),
+                    };
+                    local_env.insert(name.clone(), bound);
+                }
+                Stmt::Assign { name, value, .. } => {
+                    let val_ty = self.harvest_expr_constraints(
+                        value,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                    if let Some(target_ty) = local_env.get(name).cloned() {
+                        let _ = self.engine.unify(&target_ty, &val_ty);
+                    }
+                }
+                Stmt::For {
+                    var,
+                    start,
+                    end,
+                    body,
+                    ..
+                } => {
+                    let s_ty = self.harvest_expr_constraints(
+                        start,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                    let _ = self.engine.unify(&Ty::Int, &s_ty);
+                    let e_ty = self.harvest_expr_constraints(
+                        end,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                    let _ = self.engine.unify(&Ty::Int, &e_ty);
+                    let mut loop_env = local_env.clone();
+                    loop_env.insert(var.clone(), Ty::Int);
+                    let _ = self.harvest_block_constraints(
+                        body,
+                        &mut loop_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                }
+                Stmt::Return { value, .. } => {
+                    let ret_val_ty = self.harvest_expr_constraints(
+                        value,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                    self.harvest_unify_return(expected_ret, &ret_val_ty, has_outcome);
+                }
+                Stmt::Expr { expr, .. } => {
+                    let _ = self.harvest_expr_constraints(
+                        expr,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                }
+            }
+        }
+        block.tail.as_ref().map(|tail| {
+            self.harvest_expr_constraints(tail, local_env, expected_ret, has_outcome, scope)
+        })
+    }
+
+    fn harvest_expr_constraints(
+        &mut self,
+        expr: &Expr,
+        local_env: &BTreeMap<String, Ty>,
+        expected_ret: &Ty,
+        has_outcome: bool,
+        scope: &mut InferenceScope,
+    ) -> Ty {
+        let empty_tps = BTreeMap::new();
+        match expr {
+            Expr::IntLit(_) | Expr::DecimalLit { .. } | Expr::DurationLit { .. } => Ty::Int,
+            Expr::BoolLit(_) => Ty::Bool,
+            Expr::StrLit(_) => Ty::Str,
+            Expr::Var(name) => local_env
+                .get(name)
+                .map(|t| self.engine.apply(t))
+                .unwrap_or_else(|| self.engine.fresh_var()),
+            Expr::UnaryNeg(inner) => {
+                let t = self.harvest_expr_constraints(
+                    inner,
+                    local_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                let _ = self.engine.unify(&Ty::Int, &t);
+                Ty::Int
+            }
+            Expr::UnaryNot(inner) => {
+                let t = self.harvest_expr_constraints(
+                    inner,
+                    local_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                let _ = self.engine.unify(&Ty::Bool, &t);
+                Ty::Bool
+            }
+            Expr::BinOp { op, lhs, rhs } => {
+                let lt = self.harvest_expr_constraints(
+                    lhs,
+                    local_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                let rt = self.harvest_expr_constraints(
+                    rhs,
+                    local_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                match op {
+                    BinOp::Add
+                    | BinOp::Sub
+                    | BinOp::Mul
+                    | BinOp::CheckedAdd
+                    | BinOp::CheckedSub
+                    | BinOp::CheckedMul
+                    | BinOp::CheckedDiv
+                    | BinOp::CheckedMod => {
+                        let _ = self.engine.unify(&Ty::Int, &lt);
+                        let _ = self.engine.unify(&Ty::Int, &rt);
+                        Ty::Int
+                    }
+                    BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                        let _ = self.engine.unify(&Ty::Int, &lt);
+                        let _ = self.engine.unify(&Ty::Int, &rt);
+                        Ty::Bool
+                    }
+                    BinOp::And | BinOp::Or => {
+                        let _ = self.engine.unify(&Ty::Bool, &lt);
+                        let _ = self.engine.unify(&Ty::Bool, &rt);
+                        Ty::Bool
+                    }
+                    BinOp::Eq | BinOp::Ne => {
+                        let _ = self.engine.unify(&lt, &rt);
+                        Ty::Bool
+                    }
+                }
+            }
+            Expr::If {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                let ct = self.harvest_expr_constraints(
+                    cond,
+                    local_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                let _ = self.engine.unify(&Ty::Bool, &ct);
+                let tt = self.harvest_expr_constraints(
+                    then_expr,
+                    local_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                let et = self.harvest_expr_constraints(
+                    else_expr,
+                    local_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                let _ = self.engine.unify(&tt, &et);
+                self.engine.apply(&tt)
+            }
+            Expr::Call { name, args } => {
+                let arg_tys: Vec<Ty> = args
+                    .iter()
+                    .map(|a| {
+                        self.harvest_expr_constraints(a, local_env, expected_ret, has_outcome, scope)
+                    })
+                    .collect();
+                if is_outcome_ctor_name(name) {
+                    return if name == "Outcome::Ok" {
+                        let ok_ty = arg_tys.first().cloned().unwrap_or(Ty::Unit);
+                        Ty::Named("Outcome".to_string(), vec![ok_ty, self.engine.fresh_var()])
+                    } else {
+                        let err_ty = arg_tys.first().cloned().unwrap_or(Ty::Unit);
+                        Ty::Named("Outcome".to_string(), vec![self.engine.fresh_var(), err_ty])
+                    };
+                }
+                if is_dot_variant_ctor_name(name) {
+                    let variant_name = name.trim_start_matches('.');
+                    return self.resolve_dot_variant_ty(variant_name, scope);
+                }
+                if let Some(&callee) = self.fn_table.get(name) {
+                    for (param, arg_ty) in callee.params.iter().zip(arg_tys.iter()) {
+                        let p_raw = lower_ast_type(&param.ty, &empty_tps);
+                        if !ty_contains_inferred(&p_raw) {
+                            let _ = self.engine.unify(&p_raw, arg_ty);
+                        }
+                    }
+                    let r_raw = lower_ast_type(&callee.ret_ty, &empty_tps);
+                    return freshen_inferred_ty(self.engine, &r_raw);
+                }
+                self.engine.fresh_var()
+            }
+            Expr::Perform {
+                effect_name,
+                op,
+                args,
+            } => {
+                let arg_tys: Vec<Ty> = args
+                    .iter()
+                    .map(|a| {
+                        self.harvest_expr_constraints(a, local_env, expected_ret, has_outcome, scope)
+                    })
+                    .collect();
+                if let Some(&eff) = self.effect_table.get(effect_name)
+                    && let Some(op_decl) = eff.ops.iter().find(|o| o.name == *op)
+                {
+                    for (param, arg_ty) in op_decl.params.iter().zip(arg_tys.iter()) {
+                        let p_ty =
+                            freshen_inferred_ty(self.engine, &lower_ast_type(&param.ty, &empty_tps));
+                        let _ = self.engine.unify(&p_ty, arg_ty);
+                    }
+                    return freshen_inferred_ty(
+                        self.engine,
+                        &lower_ast_type(&op_decl.ret_ty, &empty_tps),
+                    );
+                }
+                Ty::Int
+            }
+            Expr::RecordLit { type_name, fields } => {
+                for (fname, fexpr) in fields {
+                    let fty = self.harvest_expr_constraints(
+                        fexpr,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                    if let Some(field_var) = scope
+                        .inferred_field_tys
+                        .get(&(type_name.clone(), fname.clone()))
+                        .cloned()
+                    {
+                        let _ = self.engine.unify(&field_var, &fty);
+                    } else if let Some(&rec_decl) = self.record_table.get(type_name)
+                        && let Some(decl_field) = rec_decl.fields.iter().find(|f| f.name == *fname)
+                    {
+                        let expected_ty = lower_ast_type(&decl_field.ty, &empty_tps);
+                        if !ty_contains_inferred(&expected_ty) {
+                            let _ = self.engine.unify(&expected_ty, &fty);
+                        }
+                    }
+                }
+                Ty::Named(type_name.clone(), Vec::new())
+            }
+            Expr::FieldAccess { target, field } => {
+                let t_ty = self.harvest_expr_constraints(
+                    target,
+                    local_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                let resolved = self.engine.apply(&t_ty);
+                match resolved {
+                    Ty::Named(ref rec_name, _) => {
+                        if let Some(&rec_decl) = self.record_table.get(rec_name)
+                            && let Some(decl_field) =
+                                rec_decl.fields.iter().find(|f| f.name == *field)
+                        {
+                            return self.resolve_record_field_ty(
+                                rec_name,
+                                field,
+                                &decl_field.ty,
+                                scope,
+                            );
+                        }
+                        self.engine.fresh_var()
+                    }
+                    Ty::Var(_) => {
+                        let matching: Vec<&RecordDecl> = self
+                            .record_table
+                            .values()
+                            .copied()
+                            .filter(|rec| rec.fields.iter().any(|f| f.name == *field))
+                            .collect();
+                        if let [rec_decl] = matching.as_slice() {
+                            let _ = self.engine.unify(
+                                &resolved,
+                                &Ty::Named(rec_decl.name.clone(), Vec::new()),
+                            );
+                            if let Some(decl_field) =
+                                rec_decl.fields.iter().find(|f| f.name == *field)
+                            {
+                                return self.resolve_record_field_ty(
+                                    &rec_decl.name,
+                                    field,
+                                    &decl_field.ty,
+                                    scope,
+                                );
+                            }
+                        }
+                        self.engine.fresh_var()
+                    }
+                    _ => self.engine.fresh_var(),
+                }
+            }
+            Expr::EnumVariant { enum_name, variant } => {
+                if enum_name == "_" {
+                    self.resolve_dot_variant_ty(variant, scope)
+                } else {
+                    Ty::Named(enum_name.clone(), Vec::new())
+                }
+            }
+            Expr::Match { scrutinee, arms } => {
+                let s_ty = self.harvest_expr_constraints(
+                    scrutinee,
+                    local_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                let resolved_s = self.engine.apply(&s_ty);
+                if matches!(resolved_s, Ty::Var(_))
+                    && let Some(decl) = self.infer_enum_from_match_arms(arms)
+                {
+                    let _ = self
+                        .engine
+                        .unify(&resolved_s, &Ty::Named(decl.name.clone(), Vec::new()));
+                }
+                let mut res_ty: Option<Ty> = None;
+                for arm in arms {
+                    let arm_ty = self.harvest_expr_constraints(
+                        &arm.body,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                    match &res_ty {
+                        Some(prev) => {
+                            let _ = self.engine.unify(prev, &arm_ty);
+                        }
+                        None => res_ty = Some(arm_ty),
+                    }
+                }
+                res_ty
+                    .map(|t| self.engine.apply(&t))
+                    .unwrap_or_else(|| self.engine.fresh_var())
+            }
+            Expr::Block(block) => {
+                let mut child_env = local_env.clone();
+                let res = self.harvest_block_constraints(
+                    block,
+                    &mut child_env,
+                    expected_ret,
+                    has_outcome,
+                    scope,
+                );
+                match res {
+                    Some(t) => t,
+                    None if matches!(block.stmts.last(), Some(Stmt::Return { .. })) => {
+                        self.engine.fresh_var()
+                    }
+                    None => Ty::Unit,
+                }
+            }
+        }
+    }
+
+    fn resolve_record_field_ty(
+        &mut self,
+        rec_name: &str,
+        field_name: &str,
+        decl_ty: &Type,
+        scope: &mut InferenceScope,
+    ) -> Ty {
+        let empty_tps = BTreeMap::new();
+        let raw = lower_ast_type(decl_ty, &empty_tps);
+        if ty_contains_inferred(&raw) {
+            let key = (rec_name.to_string(), field_name.to_string());
+            if let Some(existing) = scope.inferred_field_tys.get(&key) {
+                self.engine.apply(existing)
+            } else {
+                let fresh = freshen_inferred_ty(self.engine, &raw);
+                scope.inferred_field_tys.insert(key, fresh.clone());
+                fresh
+            }
+        } else {
+            raw
+        }
+    }
+
+    fn resolve_dot_variant_ty(&mut self, variant_name: &str, scope: &InferenceScope) -> Ty {
+        let resolved_ret = self.engine.apply(&scope.active_expected_ret);
+        if let Ty::Named(ref name, ref args) = resolved_ret {
+            if name == "Outcome"
+                && let Some(Ty::Named(err_enum, _)) = args.get(1)
+                && let Some(&decl) = self.enum_table.get(err_enum)
+                && decl.variants.iter().any(|v| v == variant_name)
+            {
+                return Ty::Named(decl.name.clone(), Vec::new());
+            }
+            if let Some(&decl) = self.enum_table.get(name)
+                && decl.variants.iter().any(|v| v == variant_name)
+            {
+                return Ty::Named(decl.name.clone(), Vec::new());
+            }
+        }
+
+        let matching: Vec<&EnumDecl> = self
+            .enum_table
+            .values()
+            .copied()
+            .filter(|decl| decl.variants.iter().any(|v| v == variant_name))
+            .collect();
+        if let [decl] = matching.as_slice() {
+            Ty::Named(decl.name.clone(), Vec::new())
+        } else {
+            self.engine.fresh_var()
+        }
+    }
+
+    fn infer_enum_from_match_arms(&self, arms: &[crate::MatchArm]) -> Option<&'a EnumDecl> {
+        for arm in arms {
+            if arm.enum_name != "_"
+                && let Some(&decl) = self.enum_table.get(&arm.enum_name)
+            {
+                return Some(decl);
+            }
+        }
+        let variant_names: Vec<&str> = arms
+            .iter()
+            .map(|a| a.variant.trim_start_matches('.'))
+            .filter(|v| !v.is_empty() && *v != "_")
+            .collect();
+        if variant_names.is_empty() {
+            return None;
+        }
+        let matching: Vec<&EnumDecl> = self
+            .enum_table
+            .values()
+            .copied()
+            .filter(|decl| {
+                variant_names
+                    .iter()
+                    .all(|vn| decl.variants.iter().any(|dv| dv == vn))
+            })
+            .collect();
+        if let [decl] = matching.as_slice() {
+            Some(decl)
+        } else {
+            None
+        }
+    }
+
+    fn unify_with_expected_return(
+        &mut self,
+        scope: &InferenceScope,
+        actual_ty: &Ty,
+        span: Span,
+        emit_mismatch_diag: bool,
+    ) -> Ty {
+        let expected = self.engine.apply(&scope.active_expected_ret);
+        let actual = self.engine.apply(actual_ty);
+
+        match (&expected, &actual) {
+            (Ty::Named(en, eargs), Ty::Named(an, aargs))
+                if en == "Outcome" && an == "Outcome" =>
+            {
+                let unify_res = if eargs.len() == aargs.len() {
+                    self.engine.unify(&expected, &actual)
+                } else if let (Some(e_ok), Some(a_ok)) = (eargs.first(), aargs.first()) {
+                    self.engine.unify(e_ok, a_ok)
+                } else {
+                    self.engine.unify(&expected, &actual)
+                };
+                if let Err(err) = unify_res
+                    && emit_mismatch_diag
+                {
+                    self.diags.push(type_error_to_diag(
+                        &err,
+                        span,
+                        format!(
+                            "return expression has type `{actual}`, expected `{expected}`"
+                        ),
+                        vec![
+                            format!("in function `{}`", self.current_fn.name),
+                            format!("declared return type: {expected}"),
+                            format!("return expression inferred as `{actual}`"),
+                        ],
+                    ));
+                }
+                self.engine.apply(&expected)
+            }
+            (Ty::Named(en, eargs), _)
+                if en == "Outcome" && scope.has_implicit_outcome && !eargs.is_empty() =>
+            {
+                if let Some(e_ok) = eargs.first()
+                    && let Err(err) = self.engine.unify(e_ok, &actual)
+                    && emit_mismatch_diag
+                {
+                    self.diags.push(type_error_to_diag(
+                        &err,
+                        span,
+                        format!(
+                            "return expression has type `{actual}`, expected `Outcome` success payload `{e_ok}`"
+                        ),
+                        vec![
+                            format!("in function `{}`", self.current_fn.name),
+                            format!("declared return type: {expected}"),
+                            format!("implicit `Outcome::Ok` lifting expects `{e_ok}`"),
+                            format!("expression inferred as `{actual}`"),
+                        ],
+                    ));
+                }
+                self.engine.apply(&expected)
+            }
+            (_, Ty::Named(an, aargs))
+                if an == "Outcome" && scope.has_implicit_outcome && !aargs.is_empty() =>
+            {
+                if let Some(a_ok) = aargs.first()
+                    && let Err(err) = self.engine.unify(&expected, a_ok)
+                    && emit_mismatch_diag
+                {
+                    self.diags.push(type_error_to_diag(
+                        &err,
+                        span,
+                        format!(
+                            "`Outcome` success payload `{a_ok}` does not match declared return type `{expected}`"
+                        ),
+                        vec![
+                            format!("in function `{}`", self.current_fn.name),
+                            format!("declared return type: {expected}"),
+                            format!("implicit `Outcome` return inferred as `{actual}`"),
+                        ],
+                    ));
+                }
+                self.engine.apply(&expected)
+            }
+            _ => {
+                if emit_mismatch_diag
+                    && let Err(err) = self.engine.unify(&expected, &actual)
+                {
+                    self.diags.push(type_error_to_diag(
+                        &err,
+                        span,
+                        format!(
+                            "return expression has type `{actual}`, expected `{expected}`"
+                        ),
+                        vec![
+                            format!("in function `{}`", self.current_fn.name),
+                            format!("declared return type: {expected}"),
+                            format!("return expression inferred as `{actual}`"),
+                        ],
+                    ));
+                }
+                self.engine.apply(&actual)
+            }
+        }
+    }
+
+    // ========================================================================
+    // Block & Statement Checking
+    // ========================================================================
+
+    fn check_block_inner(
+        &mut self,
+        parent_env: &TypeEnv,
+        block: &Block,
+        scope: &mut InferenceScope,
+    ) -> Option<Ty> {
         let mut env = parent_env.clone();
         let rigid_tps = BTreeMap::new();
 
@@ -39,7 +937,7 @@ impl<'a> FnLowerCtx<'a> {
                     value,
                     span,
                 } => {
-                    let val_ty = self.infer_expr(&env, value, *span);
+                    let val_ty = self.infer_expr(&env, value, *span, scope);
                     let bound_ty = match ty {
                         Some(ann) => {
                             validate_ast_type(
@@ -51,7 +949,10 @@ impl<'a> FnLowerCtx<'a> {
                                 self.current_fn_tps,
                                 self.diags,
                             );
-                            let expected = lower_ast_type(ann, &rigid_tps);
+                            let expected = freshen_inferred_ty(
+                                self.engine,
+                                &lower_ast_type(ann, &rigid_tps),
+                            );
                             if let Err(err) = self.engine.unify(&expected, &val_ty) {
                                 self.diags.push(type_error_to_diag(
                                     &err,
@@ -79,7 +980,7 @@ impl<'a> FnLowerCtx<'a> {
                     value,
                     span,
                 } => {
-                    let val_ty = self.infer_expr(&env, value, *span);
+                    let val_ty = self.infer_expr(&env, value, *span, scope);
                     let bound_ty = match ty {
                         Some(ann) => {
                             validate_ast_type(
@@ -91,7 +992,10 @@ impl<'a> FnLowerCtx<'a> {
                                 self.current_fn_tps,
                                 self.diags,
                             );
-                            let expected = lower_ast_type(ann, &rigid_tps);
+                            let expected = freshen_inferred_ty(
+                                self.engine,
+                                &lower_ast_type(ann, &rigid_tps),
+                            );
                             if let Err(err) = self.engine.unify(&expected, &val_ty) {
                                 self.diags.push(type_error_to_diag(
                                     &err,
@@ -113,7 +1017,7 @@ impl<'a> FnLowerCtx<'a> {
                     env.insert_mono(name.clone(), bound_ty);
                 }
                 Stmt::Assign { name, value, span } => {
-                    let val_ty = self.infer_expr(&env, value, *span);
+                    let val_ty = self.infer_expr(&env, value, *span, scope);
                     match env.get(name).cloned() {
                         Some(scheme) => {
                             let target_ty = self.engine.instantiate(&scheme);
@@ -155,7 +1059,7 @@ impl<'a> FnLowerCtx<'a> {
                     body,
                     span,
                 } => {
-                    let start_ty = self.infer_expr(&env, start, *span);
+                    let start_ty = self.infer_expr(&env, start, *span, scope);
                     if let Err(err) = self.engine.unify(&Ty::Int, &start_ty) {
                         self.diags.push(type_error_to_diag(
                             &err,
@@ -167,7 +1071,7 @@ impl<'a> FnLowerCtx<'a> {
                             ],
                         ));
                     }
-                    let end_ty = self.infer_expr(&env, end, *span);
+                    let end_ty = self.infer_expr(&env, end, *span, scope);
                     if let Err(err) = self.engine.unify(&Ty::Int, &end_ty) {
                         self.diags.push(type_error_to_diag(
                             &err,
@@ -180,28 +1084,14 @@ impl<'a> FnLowerCtx<'a> {
                         ));
                     }
                     let loop_env = env.extend(var.clone(), TypeScheme::mono(Ty::Int));
-                    let _ = self.check_block(&loop_env, body);
+                    let _ = self.check_block_inner(&loop_env, body, scope);
                 }
                 Stmt::Return { value, span } => {
-                    let ret_ty = self.infer_expr(&env, value, *span);
-                    if let Err(err) = self.engine.unify(self.expected_ret, &ret_ty) {
-                        self.diags.push(type_error_to_diag(
-                            &err,
-                            *span,
-                            format!(
-                                "return expression has type `{ret_ty}`, expected `{}`",
-                                self.expected_ret
-                            ),
-                            vec![
-                                format!("in function `{}`", self.current_fn.name),
-                                format!("declared return type: {}", self.expected_ret),
-                                format!("return expression inferred as `{ret_ty}`"),
-                            ],
-                        ));
-                    }
+                    let ret_ty = self.infer_expr(&env, value, *span, scope);
+                    let _ = self.unify_with_expected_return(scope, &ret_ty, *span, true);
                 }
                 Stmt::Expr { expr, span } => {
-                    let _ = self.infer_expr(&env, expr, *span);
+                    let _ = self.infer_expr(&env, expr, *span, scope);
                 }
             }
         }
@@ -209,7 +1099,7 @@ impl<'a> FnLowerCtx<'a> {
         block
             .tail
             .as_ref()
-            .map(|tail_expr| self.infer_expr(&env, tail_expr, block.span))
+            .map(|tail_expr| self.infer_expr(&env, tail_expr, block.span, scope))
     }
 
     fn verify_effect_containment(
@@ -395,7 +1285,13 @@ impl<'a> FnLowerCtx<'a> {
         }
     }
 
-    fn infer_expr(&mut self, env: &TypeEnv, expr: &Expr, span: Span) -> Ty {
+    fn infer_expr(
+        &mut self,
+        env: &TypeEnv,
+        expr: &Expr,
+        span: Span,
+        scope: &mut InferenceScope,
+    ) -> Ty {
         self.checked_expr_count += 1;
         let rigid_tps = BTreeMap::new();
 
@@ -454,23 +1350,28 @@ impl<'a> FnLowerCtx<'a> {
                 .engine
                 .infer_expr(env, &InferExpr::StrLit(s.clone()))
                 .unwrap_or(Ty::Str),
-            Expr::Var(name) => match self.engine.infer_expr(env, &InferExpr::Var(name.clone())) {
-                Ok(ty) => ty,
-                Err(err) => {
-                    self.diags.push(type_error_to_diag(
-                        &err,
-                        span,
-                        format!("undefined variable `{name}`"),
-                        vec![
-                            format!("in function `{}`", self.current_fn.name),
-                            format!("HM variable lookup for `{name}` failed"),
-                        ],
-                    ));
-                    self.engine.fresh_var()
+            Expr::Var(name) => {
+                if name == "_" && env.get(name).is_none() {
+                    return self.engine.fresh_var();
                 }
-            },
+                match self.engine.infer_expr(env, &InferExpr::Var(name.clone())) {
+                    Ok(ty) => ty,
+                    Err(err) => {
+                        self.diags.push(type_error_to_diag(
+                            &err,
+                            span,
+                            format!("undefined variable `{name}`"),
+                            vec![
+                                format!("in function `{}`", self.current_fn.name),
+                                format!("HM variable lookup for `{name}` failed"),
+                            ],
+                        ));
+                        self.engine.fresh_var()
+                    }
+                }
+            }
             Expr::UnaryNeg(inner) => {
-                let inner_ty = self.infer_expr(env, inner, span);
+                let inner_ty = self.infer_expr(env, inner, span, scope);
                 if let Err(err) = self.engine.unify(&Ty::Int, &inner_ty) {
                     self.diags.push(type_error_to_diag(
                         &err,
@@ -485,7 +1386,7 @@ impl<'a> FnLowerCtx<'a> {
                 Ty::Int
             }
             Expr::UnaryNot(inner) => {
-                let inner_ty = self.infer_expr(env, inner, span);
+                let inner_ty = self.infer_expr(env, inner, span, scope);
                 if let Err(err) = self.engine.unify(&Ty::Bool, &inner_ty) {
                     self.diags.push(type_error_to_diag(
                         &err,
@@ -501,8 +1402,8 @@ impl<'a> FnLowerCtx<'a> {
             }
             Expr::BinOp { op, lhs, rhs } => {
                 self.check_literal_binop_coherence(*op, lhs, rhs, span);
-                let lhs_ty = self.infer_expr(env, lhs, span);
-                let rhs_ty = self.infer_expr(env, rhs, span);
+                let lhs_ty = self.infer_expr(env, lhs, span, scope);
+                let rhs_ty = self.infer_expr(env, rhs, span, scope);
                 match op {
                     BinOp::Add
                     | BinOp::Sub
@@ -665,7 +1566,7 @@ impl<'a> FnLowerCtx<'a> {
                 then_expr,
                 else_expr,
             } => {
-                let cond_ty = self.infer_expr(env, cond, span);
+                let cond_ty = self.infer_expr(env, cond, span, scope);
                 if let Err(err) = self.engine.unify(&Ty::Bool, &cond_ty) {
                     self.diags.push(type_error_to_diag(
                         &err,
@@ -677,8 +1578,8 @@ impl<'a> FnLowerCtx<'a> {
                         ],
                     ));
                 }
-                let then_ty = self.infer_expr(env, then_expr, span);
-                let else_ty = self.infer_expr(env, else_expr, span);
+                let then_ty = self.infer_expr(env, then_expr, span, scope);
+                let else_ty = self.infer_expr(env, else_expr, span, scope);
                 if let Err(err) = self.engine.unify(&then_ty, &else_ty) {
                     self.diags.push(type_error_to_diag(
                         &err,
@@ -698,8 +1599,28 @@ impl<'a> FnLowerCtx<'a> {
             Expr::Call { name, args } => {
                 let arg_tys: Vec<Ty> = args
                     .iter()
-                    .map(|arg| self.infer_expr(env, arg, span))
+                    .map(|arg| self.infer_expr(env, arg, span, scope))
                     .collect();
+
+                // Built-in `Outcome` constructors (`Outcome::Ok`, `Outcome::Fail`,
+                // `Outcome::Cancel`, `Outcome::Halt`) used by ADR-074
+                // `check cond else .Variant(...)` implicit Outcome lifting.
+                if is_outcome_ctor_name(name) {
+                    return if name == "Outcome::Ok" {
+                        let ok_ty = arg_tys.first().cloned().unwrap_or(Ty::Unit);
+                        Ty::Named("Outcome".to_string(), vec![ok_ty, self.engine.fresh_var()])
+                    } else {
+                        let err_ty = arg_tys.first().cloned().unwrap_or(Ty::Unit);
+                        Ty::Named("Outcome".to_string(), vec![self.engine.fresh_var(), err_ty])
+                    };
+                }
+
+                // Leading-dot payload variant constructor `.Variant(args...)` from
+                // ADR-074 `check cond else .Variant(...)` or dot-shorthand expressions.
+                if is_dot_variant_ctor_name(name) {
+                    let variant_name = name.trim_start_matches('.');
+                    return self.resolve_dot_variant_ty(variant_name, scope);
+                }
 
                 let Some(scheme) = env.get(name).cloned() else {
                     if is_forbidden_runtime_type_inspect(name) {
@@ -736,7 +1657,7 @@ impl<'a> FnLowerCtx<'a> {
                 // report exact generic conflict derivations, and record concrete
                 // monomorphization instances.
                 let mut generic_tp_bindings: Vec<(String, Ty)> = Vec::new();
-                let inst_callee = if let Some(&callee_decl) = self.fn_table.get(name) {
+                let raw_inst_callee = if let Some(&callee_decl) = self.fn_table.get(name) {
                     if !callee_decl.type_params.is_empty() {
                         let mut fresh_map: BTreeMap<String, u32> = BTreeMap::new();
                         for tp in &callee_decl.type_params {
@@ -747,19 +1668,42 @@ impl<'a> FnLowerCtx<'a> {
                         let param_tys: Vec<Ty> = callee_decl
                             .params
                             .iter()
-                            .map(|p| lower_ast_type(&p.ty, &fresh_map))
+                            .map(|p| {
+                                freshen_inferred_ty(self.engine, &lower_ast_type(&p.ty, &fresh_map))
+                            })
                             .collect();
-                        let ret_ty = lower_ast_type(&callee_decl.ret_ty, &fresh_map);
+                        let ret_ty = freshen_inferred_ty(
+                            self.engine,
+                            &lower_ast_type(&callee_decl.ret_ty, &fresh_map),
+                        );
                         Ty::Fn {
                             params: param_tys,
                             ret: Box::new(ret_ty),
                             effects: callee_decl.effects.clone(),
                         }
+                    } else if ty_contains_inferred(&scheme.ty) {
+                        if let Some(inferred_scheme) = self.resolve_inferred_fn_scheme(name, scope)
+                        {
+                            self.engine.instantiate(&inferred_scheme)
+                        } else {
+                            let inst = self.engine.instantiate(&scheme);
+                            freshen_inferred_ty(self.engine, &inst)
+                        }
                     } else {
                         self.engine.instantiate(&scheme)
                     }
                 } else {
-                    self.engine.instantiate(&scheme)
+                    let inst = self.engine.instantiate(&scheme);
+                    if ty_contains_inferred(&inst) {
+                        freshen_inferred_ty(self.engine, &inst)
+                    } else {
+                        inst
+                    }
+                };
+                let inst_callee = if ty_contains_inferred(&raw_inst_callee) {
+                    freshen_inferred_ty(self.engine, &raw_inst_callee)
+                } else {
+                    raw_inst_callee
                 };
 
                 match inst_callee {
@@ -895,7 +1839,7 @@ impl<'a> FnLowerCtx<'a> {
 
                 let arg_tys: Vec<Ty> = args
                     .iter()
-                    .map(|arg| self.infer_expr(env, arg, span))
+                    .map(|arg| self.infer_expr(env, arg, span, scope))
                     .collect();
 
                 if let Some(&eff_decl) = self.effect_table.get(effect_name) {
@@ -920,7 +1864,10 @@ impl<'a> FnLowerCtx<'a> {
                             ));
                         }
                         for (param, actual_arg) in op_decl.params.iter().zip(arg_tys.iter()) {
-                            let expected_ty = lower_ast_type(&param.ty, &rigid_tps);
+                            let expected_ty = freshen_inferred_ty(
+                                self.engine,
+                                &lower_ast_type(&param.ty, &rigid_tps),
+                            );
                             if let Err(err) = self.engine.unify(&expected_ty, actual_arg) {
                                 self.diags.push(type_error_to_diag(
                                     &err,
@@ -937,7 +1884,10 @@ impl<'a> FnLowerCtx<'a> {
                                 ));
                             }
                         }
-                        return lower_ast_type(&op_decl.ret_ty, &rigid_tps);
+                        return freshen_inferred_ty(
+                            self.engine,
+                            &lower_ast_type(&op_decl.ret_ty, &rigid_tps),
+                        );
                     } else if self.strict_protocol_coherence {
                         self.diags.push(ThirDiagnostic::new(
                             "E-COH-UNKNOWN-METHOD",
@@ -981,7 +1931,7 @@ impl<'a> FnLowerCtx<'a> {
             Expr::RecordLit { type_name, fields } => {
                 let mut inferred_fields: Vec<(String, Ty)> = Vec::with_capacity(fields.len());
                 for (fname, fexpr) in fields {
-                    let fty = self.infer_expr(env, fexpr, span);
+                    let fty = self.infer_expr(env, fexpr, span, scope);
                     inferred_fields.push((fname.clone(), fty));
                 }
 
@@ -1019,7 +1969,18 @@ impl<'a> FnLowerCtx<'a> {
                     }
                     match expected_fields.get(fname) {
                         Some(expected_ty) => {
-                            let resolved_expected = self.engine.apply(expected_ty);
+                            let resolved_expected = if ty_contains_inferred(expected_ty) {
+                                let key = (type_name.clone(), fname.clone());
+                                if let Some(shared_ty) = scope.inferred_field_tys.get(&key) {
+                                    self.engine.apply(shared_ty)
+                                } else {
+                                    let fresh = freshen_inferred_ty(self.engine, expected_ty);
+                                    scope.inferred_field_tys.insert(key, fresh.clone());
+                                    fresh
+                                }
+                            } else {
+                                self.engine.apply(expected_ty)
+                            };
                             if let Err(err) = self.engine.unify(&resolved_expected, actual_ty) {
                                 self.diags.push(type_error_to_diag(
                                     &err,
@@ -1071,7 +2032,7 @@ impl<'a> FnLowerCtx<'a> {
                 self.engine.apply(&struct_ty)
             }
             Expr::FieldAccess { target, field } => {
-                let target_ty = self.infer_expr(env, target, span);
+                let target_ty = self.infer_expr(env, target, span, scope);
                 let resolved_target = self.engine.apply(&target_ty);
                 match resolved_target {
                     Ty::Named(ref rec_name, _) => match self.record_table.get(rec_name) {
@@ -1079,7 +2040,7 @@ impl<'a> FnLowerCtx<'a> {
                             if let Some(decl_field) =
                                 rec_decl.fields.iter().find(|f| f.name == *field)
                             {
-                                lower_ast_type(&decl_field.ty, &rigid_tps)
+                                self.resolve_record_field_ty(rec_name, field, &decl_field.ty, scope)
                             } else {
                                 self.diags.push(ThirDiagnostic::new(
                                     "E-TYP-UNKNOWN-FIELD",
@@ -1110,6 +2071,81 @@ impl<'a> FnLowerCtx<'a> {
                             self.engine.fresh_var()
                         }
                     },
+                    Ty::Var(_) => {
+                        // Bidirectional receiver inference for omitted/inferred parameter
+                        // types: resolve the record type when a unique declared record
+                        // carries `field`.
+                        let matching: Vec<&RecordDecl> = self
+                            .record_table
+                            .values()
+                            .copied()
+                            .filter(|rec| rec.fields.iter().any(|f| f.name == *field))
+                            .collect();
+                        if let [rec_decl] = matching.as_slice() {
+                            let _ = self.engine.unify(
+                                &resolved_target,
+                                &Ty::Named(rec_decl.name.clone(), Vec::new()),
+                            );
+                            if let Some(decl_field) =
+                                rec_decl.fields.iter().find(|f| f.name == *field)
+                            {
+                                return self.resolve_record_field_ty(
+                                    &rec_decl.name,
+                                    field,
+                                    &decl_field.ty,
+                                    scope,
+                                );
+                            }
+                            self.engine.fresh_var()
+                        } else if !matching.is_empty() {
+                            let mut agreed_ty: Option<Ty> = None;
+                            let mut all_agree = true;
+                            for rec_decl in &matching {
+                                if let Some(decl_field) =
+                                    rec_decl.fields.iter().find(|f| f.name == *field)
+                                {
+                                    let f_ty = self.resolve_record_field_ty(
+                                        &rec_decl.name,
+                                        field,
+                                        &decl_field.ty,
+                                        scope,
+                                    );
+                                    if matches!(f_ty, Ty::Var(_)) {
+                                        all_agree = false;
+                                        break;
+                                    }
+                                    match &agreed_ty {
+                                        Some(prev) if *prev != f_ty => {
+                                            all_agree = false;
+                                            break;
+                                        }
+                                        None => agreed_ty = Some(f_ty),
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            if all_agree {
+                                agreed_ty.unwrap_or_else(|| self.engine.fresh_var())
+                            } else {
+                                self.engine.fresh_var()
+                            }
+                        } else {
+                            self.diags.push(ThirDiagnostic::new(
+                                "E-TYP-UNKNOWN-FIELD",
+                                span,
+                                format!("no declared record has field `{field}`"),
+                                vec![
+                                    format!("in function `{}`", self.current_fn.name),
+                                    format!("receiver has inferred type `{resolved_target}`"),
+                                    format!("accessing `.{field}`"),
+                                ],
+                                format!(
+                                    "Declare field `{field}` on the target record or annotate the receiver type."
+                                ),
+                            ));
+                            self.engine.fresh_var()
+                        }
+                    }
                     other => {
                         self.diags.push(ThirDiagnostic::new(
                             "E-TYP-UNKNOWN-FIELD",
@@ -1126,6 +2162,12 @@ impl<'a> FnLowerCtx<'a> {
                 }
             }
             Expr::EnumVariant { enum_name, variant } => {
+                // Leading-dot shorthand `.Variant` (lowered with `enum_name == "_"`),
+                // including unit failure variants in `check cond else .Variant`.
+                if enum_name == "_" {
+                    return self.resolve_dot_variant_ty(variant, scope);
+                }
+
                 if let Ok((enum_ty, _)) = self
                     .engine
                     .instantiate_enum_variant_fields(enum_name, variant)
@@ -1142,7 +2184,12 @@ impl<'a> FnLowerCtx<'a> {
                         if let Some(decl_field) =
                             rec_decl.fields.iter().find(|f| f.name == *variant)
                         {
-                            return lower_ast_type(&decl_field.ty, &rigid_tps);
+                            return self.resolve_record_field_ty(
+                                rec_name,
+                                variant,
+                                &decl_field.ty,
+                                scope,
+                            );
                         }
                         self.diags.push(ThirDiagnostic::new(
                             "E-TYP-UNKNOWN-FIELD",
@@ -1176,7 +2223,7 @@ impl<'a> FnLowerCtx<'a> {
                 self.engine.fresh_var()
             }
             Expr::Match { scrutinee, arms } => {
-                let scrutinee_ty = self.infer_expr(env, scrutinee, span);
+                let scrutinee_ty = self.infer_expr(env, scrutinee, span, scope);
                 let resolved_scrutinee = self.engine.apply(&scrutinee_ty);
                 let enum_decl = match &resolved_scrutinee {
                     Ty::Named(enum_name, _) => match self.enum_table.get(enum_name) {
@@ -1197,6 +2244,17 @@ impl<'a> FnLowerCtx<'a> {
                             None
                         }
                     },
+                    Ty::Var(_) => {
+                        if let Some(decl) = self.infer_enum_from_match_arms(arms) {
+                            let _ = self.engine.unify(
+                                &resolved_scrutinee,
+                                &Ty::Named(decl.name.clone(), Vec::new()),
+                            );
+                            Some(decl)
+                        } else {
+                            None
+                        }
+                    }
                     other => {
                         self.diags.push(ThirDiagnostic::new(
                             "E-TYP-MISMATCH",
@@ -1217,7 +2275,27 @@ impl<'a> FnLowerCtx<'a> {
 
                 for arm in arms {
                     if let Some(decl) = enum_decl {
-                        if arm.enum_name != decl.name {
+                        if arm.enum_name == "_" && arm.variant == "_" {
+                            for v in &decl.variants {
+                                covered.insert(v.clone());
+                            }
+                        } else if arm.enum_name == "_" {
+                            let vname = arm.variant.trim_start_matches('.');
+                            if decl.variants.iter().any(|v| v == vname) {
+                                covered.insert(vname.to_string());
+                            } else {
+                                self.diags.push(ThirDiagnostic::new(
+                                    "E-TYP-UNKNOWN-VARIANT",
+                                    arm.span,
+                                    format!("enum `{}` has no variant `{vname}`", decl.name),
+                                    vec![
+                                        format!("in function `{}`", self.current_fn.name),
+                                        format!("checking dot-shorthand match arm `.{vname}`"),
+                                    ],
+                                    format!("Use a declared variant of `{}`.", decl.name),
+                                ));
+                            }
+                        } else if arm.enum_name != decl.name {
                             self.diags.push(ThirDiagnostic::new(
                                 "E-TYP-MISMATCH",
                                 arm.span,
@@ -1250,7 +2328,7 @@ impl<'a> FnLowerCtx<'a> {
                         }
                     }
 
-                    let arm_ty = self.infer_expr(env, &arm.body, arm.span);
+                    let arm_ty = self.infer_expr(env, &arm.body, arm.span, scope);
                     match &result_ty {
                         Some(expected) => {
                             let resolved_expected = self.engine.apply(expected);
@@ -1318,8 +2396,13 @@ impl<'a> FnLowerCtx<'a> {
                     .map(|t| self.engine.apply(&t))
                     .unwrap_or_else(|| self.engine.fresh_var())
             }
-            Expr::Block(block) => self.check_block(env, block).unwrap_or(Ty::Unit),
+            Expr::Block(block) => match self.check_block_inner(env, block, scope) {
+                Some(ty) => ty,
+                None if matches!(block.stmts.last(), Some(Stmt::Return { .. })) => {
+                    self.engine.fresh_var()
+                }
+                None => Ty::Unit,
+            },
         }
     }
 }
-

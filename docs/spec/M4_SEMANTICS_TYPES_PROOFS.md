@@ -21,9 +21,10 @@ covers_goals: [G-05, G-06, G-07, G-08, G-10, G-11, G-14, G-15, G-19]
    - 静态禁止多态递归（`E-TYP-POLY-RECURSION`）与运行期 `Any`/类型反射（`E-TYP-NO-RUNTIME-TYPE-INSPECT`），严格保全雷诺兹参数自由定理（Reynolds' Parametricity）。
 2. **Phase 2（伽罗瓦抽象解释 + 良基停机 + Wall 1/2）**：
    - 在 Phase 1 定型后的单态 MIR 上运行 `Karr ⊗ Octagon ⊗ Interval` 抽象解释、依赖区间索引擦除（`E-VER-INDEX-UNPROVED`）、`while cond decreases m` 良基停机证明与 `GFC1 v2` 证书生成。
-3. **`FE-04` 边界防火墙与可选局部类型标注**：
-   - `port` 与导出实体公开签名强制显式类型标注（`E-TYPE-BOUNDARY-SIGNATURE-REQUIRED`），将类型错误传播半径锁定为 $1$；
-   - **恢复可选局部标注**：函数体内部同时支持类型推导 `let x = expr` 与显式局部标注 `let x: T = expr`，用于锚定空集合/字面量的双向推导并提升可读性与报错局部性。
+3. **纯意图目标函数原则（`lex-min(V1=0, J2)`）与 `FE-04` 外部 `port` 边界防火墙**：
+   - **机器可派生工程约束全面提升至编译器目标函数**：依据 [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md) §1.9 与 [`M2_SYNTAX_CST_FMT.md`](./M2_SYNTAX_CST_FMT.md) §1.1，所有可由编译器确定性推导的工程要求——整型位宽（`u8..i128`）、生命周期（`'a`）、借用模式（`&`/`&mut`）、`async` 染色、Trait 约束、内部 `Param`/`Field`/`TypeFieldDecl` 上可推导的 `: Type` / `: Int` 标注（见 [`grammar.ebnf`](./ref/grammar.ebnf)），以及纯值或可推导内部路径上的冗余 `Outcome` / `Ok(...)` 机械包装——一律从人类表层语法提升至编译器的字典序目标函数 `lex-min(V1=0, J2)`，在满足硬可行域 $V_1 = 0$ 的前提下自动求解与合成；
+   - **显式领域/量纲类型内部可选、外部 `port` 唯一强制**：显式领域类型与物理/货币量纲类型在内部 `Param`、`Field`、`TypeFieldDecl` 与局部绑定（`x = expr` / `bind x = expr` / `bind x: T = expr`）上保持**可选（Optional）**，仅供提升内部清晰度或锚定空集合/字面量推导；**仅在外部 `port`（Zone C / FFI）边界强制要求显式类型标注**（`E-TYPE-BOUNDARY-SIGNATURE-REQUIRED`），将跨区 FFI 类型错误传播半径锁定为 $1$；
+   - **冗余 `Outcome`/`Ok(...)` 包装消去与四态边界守恒**：在无四态恢复歧义的内部函数中，编译器依据 `lex-min(V1=0, J2)` 消去强制手写的冗余 `Outcome`/`Ok(...)` 包装样板；一旦涉及 `within` 预算域或 Zone B/C 分布式恢复边界，仍严格保持完整四态恢复格 `Outcome<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`）。
 4. **显式 `?` 传播语义与显式错误映射（废止脆弱唯一变体隐式 `?`）**：
    - 废止早期"唯一单载荷变体由 `?` 自动隐式上抬"规则——该规则在上游枚举新增同载荷变体时会引发远距调用点静默失效；
    - `?` 仅对三类规范载体定义精确的同类型早退传播语义：
@@ -113,7 +114,7 @@ $$\texttt{Ok} \sqsubset \texttt{Fail} \sqsubset \texttt{Cancel} \sqsubset \textt
    - 除有界序列/区间遍历 `for x in xs` 外，一般条件循环统一采用显式良基测度语法 `while cond decreases m { body }`；
    - **良基证明义务**：测度表达式 $m$ 须落入良基偏序（非负整数 $\mathbb{N}$ 或有限字典序元组 $\mathbb{N}^k$）；Phase 2 静态核验循环入口 $m \ge 0$ 且每条回边严格满足 $m_{\text{next}} < m_{\text{prev}}$（未证明报 `E-VER-MEASURE-NOT-DECREASING`），在零静默截断前提下确保 100% 停机性。
 3. **v1.0 受检 `i64`/`i128` 语义与 `FE-05` 延后至 v1.2**：
-   - `FE-05`（基于 $N$ 元守恒的自动位宽压缩 `u8..i128` 布局合成）明确**延后至 v1.2**，不在 v1.0 启用，以避免早期 ABI 位宽抖动与复杂度提前耦合；
+   - 依据纯意图目标函数原则（`lex-min(V1=0, J2)`），整型位宽选择（`u8..i128`）完全归属编译器后端目标函数而非人类表层语法；其中 `FE-05`（基于 $N$ 元守恒的自动位宽压缩 `u8..i128` 布局合成）明确**延后至 v1.2**，不在 v1.0 启用，以避免早期 ABI 位宽抖动与复杂度提前耦合；
    - **v1.0 数值语义**：整数运算统一采用受检 `i64`/`i128`（默认启用确定性溢出检查；仅当 Phase 2 区间/八角形抽象解释静态证明无溢出时擦除运行期检查）；
    - **`QF_NIA` 诚实边界**：非线性算术超出可判定片段时触发 `HB-01`（`E-VER-NONLINEAR-UNPROVED`），绝不伪造证明或静默回退为未检查算术。
 
@@ -168,7 +169,9 @@ $$\texttt{Ok} \sqsubset \texttt{Fail} \sqsubset \texttt{Cancel} \sqsubset \textt
 7. **词法租约与良基循环闭合律**：一次性租约统一经 `with_lease` RAII 区域保证全路径精确一次释放；一般循环统一经 `while cond decreases m` 证明良基停机。
 
 ## 知识图谱关联边
+- `[depends_on]` $\to$ [SPEC-M2 句法结构与无损 CST](./M2_SYNTAX_CST_FMT.md)
 - `[depends_on]` $\to$ [SPEC-M3 名称与模块层](./M3_SCOPE_MODULE_EDITION.md)
+- `[references]` $\to$ [grammar.ebnf 机器可读文法](./ref/grammar.ebnf)
 - `[proves]` $\to$ `proofs/lean4/Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean`
 - `[proves]` $\to$ `proofs/lean4/Gift/Distributed/Gift53_NoetherFrameAndAtomicityProof.lean`
 - `[proves]` $\to$ `proofs/lean4/Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean`

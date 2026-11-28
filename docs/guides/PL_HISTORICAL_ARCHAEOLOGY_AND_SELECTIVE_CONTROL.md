@@ -71,6 +71,30 @@ date: 2026-11-27
 - **分区 (B) $\to$ 中后端综合层**：内存生命周期消除、位宽合成、证明擦除与布局优化在 IR 与 Rust-0 代码生成阶段自动完成，用户侧零配置负担；
 - **分区 (C) $\to$ 双墙与三区边界**：跨模块证据唯一遵循偏序格下确界交运算 $\texttt{Draft} \sqsubseteq \texttt{Guarded} \sqsubseteq \texttt{Dst} \sqsubseteq \texttt{Proven}$；跨一切外部 `port` 与 `within` 边界统一返回四态恢复格 $\text{Ok}(T) \sqsubseteq \text{Fail}(E) \sqsubseteq \text{Cancel} \sqsubseteq \text{Halt}$，在静态类型层严格隔离确定失败（`Fail`）与远端提交未知态（`Halt`）。
 
+### 2.4 纯意图目标函数原则与 11 项可派生机械税升格映射（Pure-Intent Objective Function Principle）
+
+在三分控制矩阵之上，Gift 将表层语法与编译器后端的职责边界收敛为一条单一设计公理——**纯意图目标函数原则（Pure-Intent Objective Function Principle）**：
+
+> **一切机器可推导要求全部升格为编译器目标函数 $\operatorname{lex-min}(V_1 = 0,\ \mathbf{J}_2)$，表层仅保留不可约纯意图与对外 `port` 边界。**
+
+该原则由 [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) 提供机械化证明锚点：依据全称商判据 `eliminable_iff_in_kernel`、第一同构定理 `quotientFactor_bijective`、忠实语法基数下界 `no_strictly_smaller_faithful_syntax` 及严格帕累托支配定理 `strict_dominance_of_zero_tax_quotient` / `universal_target_derived_syntax_optimality`，凡落入观测等价核 $\ker(\text{obsBehavior})$ 且满足条件熵 $H(x \mid \text{AST},\ \partial) = 0$ 的表层语法构件，均不携带不可约领域意图，保留在源码中只会严格抬升词元熵与心智负担（`mechanical_tax_strictly_increases_entropy`）。
+
+据此，Gift 将 `Gift68` 形式化的全部 **11 项可派生机械税**（`DerivableTax`：涵盖 9 项目标纤维机械税以及 `omittedInferableTypeAnnot`、`implicitOutcomeWrapper` 两项内部表层冗余税）统一从人类表层语法升格为编译器综合目标，表层仅保留 6 维不可约 `SelectiveControlCoord` 意图与对外 `port` 契约边界：
+
+| # | 可派生机械税（表层消除） | 零条件熵归属与 `Gift68` 锚点 | 升格后的编译器综合目标（`lex-min(V1=0, J2)`） | 表层保留的不可约纯意图 / `port` 边界 |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | **`lifetime`**（`'a` / `'static` 生命周期标注） | `DerivableTax.lifetime`；由区域与目标确定性派生 | MVS-2A 区域推断与生命周期消除（`V1=0` 零悬垂，`J2` 零手写 `'a`） | 作用域结构与 `port` 外部借用边界 |
+| 2 | **`borrowMode`**（`&` / `&mut` / `move` 借用模式） | `DerivableTax.borrowMode`；由状态跃迁与区边界派生 | MVS-2A 值语义与 Perceus 原地复用综合（`V1=0` 零别名 UB，`J2` 最小拷贝） | 纯值绑定 `=` 与受控状态跃迁 `<-`/`+=`/`-=` |
+| 3 | **`asyncColor`**（`async` / `await` / `Pin` 红蓝染色） | `DerivableTax.asyncColor`；由效应行与目标区派生 | 无染色效应多态降级与 Zone B `PersistedCps` 合成（`V1=0` 确定性重放，`J2` 零调用图割裂） | 声明式效应行 `! Effect` 与 `within` 预算域 |
+| 4 | **`turbofish`**（`::<T>` 显式泛型实参） | `DerivableTax.turbofish`；由领域类型与目标派生 | 双向 Rank-1 HM 类型推导与按需单态化（`V1=0` 0 冲突 LL(1)，`J2` 零冗余实参） | 领域类型定义与外显泛型契约 |
+| 5 | **`autoTraitBound`**（`Send`/`Sync`/`Copy`/`Eq` 自动特征束） | `DerivableTax.autoTraitBound`；由类型结构与效应行派生 | 结构化一致性判定与自动派生综合（`V1=0` 零孤儿/重叠冲突，`J2` 零样板约束） | 领域代数类型结构与显式能力端口 |
+| 6 | **`bitwidthPack`**（手写 `i8..i128` 位宽与结构体填充） | `DerivableTax.bitwidthPack`；由值域与对齐规则派生 | `Karr ⊗ Octagon ⊗ Interval` 位宽合成与降序对齐零填充（`V1=0` 零溢出 UB，`J2` 最小缓存占用） | 精确数值语义、量纲 `unit` 与不变量界 |
+| 7 | **`stackFraming`**（手写栈帧预算与 `StepScratch` 布局） | `DerivableTax.stackFraming`；由区边界与跃迁图派生 | 目标派生静态栈界校验与双缓冲 `&mut StepScratch` 原地降级（`V1=0` 零栈溢出，`J2` Zone A `0 allocs/step`） | 有界 `for` 迭代与 Zone A/B/C 分区声明 |
+| 8 | **`wireTagNumber`**（手写线协议序号与编解码样板） | `DerivableTax.wireTagNumber`；由字段序与演化墓碑派生 | 确定性 `GFCBOR1` 规范编解码综合与墓碑演化校验（`V1=0` 兼容不变量，`J2` 零序列化样板） | 领域字段语义与显式 `port` 演化墓碑 |
+| 9 | **`proofPlumbing`**（手写证明项与运行期断言脚手架） | `DerivableTax.proofPlumbing`；由声明式规约与跃迁派生 | Tier-1/Tier-2 VCGen、`GFC1 v2` 证书合成与 Zone A 证明擦除（`V1=0` Wall 2 零 `TrustHole`，`J2` 零运行期证明开销） | 声明式 `always`/`keep`/`never`、`by` 与 `decide` 洞 |
+| 10 | **`omittedInferableTypeAnnot`**（可推导内部 `: Type` / `: Int` 标注） | `DerivableTax.omittedInferableTypeAnnot`；内部约束与用法唯一确定类型（$H = 0$） | 双向 Rank-1 HM 局部/内部类型推导与 `GFI1` 接口哈希锁定（`V1=0` 静态类型健全，`J2` 内部零噪、审阅自足） | 对外 `port` FFI/模块边界上的显式领域类型签名 |
+| 11 | **`implicitOutcomeWrapper`**（冗余 `Outcome` / `Ok(...)` 包装） | `DerivableTax.implicitOutcomeWrapper`；失败通道由 `port` 与效应边界唯一确定（$H = 0$） | 自动错误并集提升、`?` 传播与边界四态 `Outcome<T, E>` 综合（`V1=0` Belnap/Saga 恢复完备，`J2` 零机械包装税） | 跨外部 `port` 与 `within` 边界的四态失败语义与显式业务错误 |
+
 ## 3. 关键帕累托拐点与永久否决陷阱提炼
 
 为防止已被证伪的“伪极简”或“伪熟悉”提案在演进中反复回潮，[`ADR-067`](../adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) 与 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 确立了严格的双半圆证伪门槛与永久否决台账。
@@ -179,3 +203,4 @@ Gift 严格区分“有限竞品手工打分表”与“无限可行空间全称
 - `[anchored_by]` $\to$ [`proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean)
 - `[anchored_by]` $\to$ [`proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean)
 - `[anchored_by]` $\to$ [`proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean)
+- `[anchored_by]` $\to$ [`proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean)

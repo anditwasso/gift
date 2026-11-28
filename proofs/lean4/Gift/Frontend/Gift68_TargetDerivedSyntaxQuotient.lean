@@ -158,7 +158,7 @@ theorem universal_quotient_dominates_all_faithful_languages {L : Type w} {O : Ty
 
 /-! ## Part II — Concrete Instantiation for All 3 Rust 2024 Zones + Projections -/
 
-/-! ### 1. Compilation Targets (All 3 Rust 2024 Zones + 3 Projections), 9 Derivable Taxes, and 6 Selective Control Coordinates -/
+/-! ### 1. Compilation Targets (All 3 Rust 2024 Zones + 3 Projections), 11 Derivable Taxes, and 6 Selective Control Coordinates -/
 
 /-- The 6 canonical compilation targets of the Gift compiler pipeline:
     ALL THREE Rust 2024 Zones compile to Rust 2024:
@@ -190,8 +190,12 @@ theorem all_three_zones_compile_to_rust2024 :
     compilesToRust2024 .zoneC_hostRust = true :=
   ⟨rfl, rfl, rfl⟩
 
-/-- The 9 target-language mechanical taxes deterministically derivable from
-    `(TargetLang, IntentCore)` with zero conditional entropy `H(x | AST, ∂) = 0`. -/
+/-- The 11 target-language mechanical taxes deterministically derivable from
+    `(TargetLang, IntentCore)` with zero conditional entropy `H(x | AST, ∂) = 0`,
+    including inferable internal `: Type` / `: Int` annotations
+    (`omittedInferableTypeAnnot`) and redundant `Outcome<T, E>` / `Ok(...)`
+    boilerplate when `check ... else .Variant` already fixes the failure channel
+    (`implicitOutcomeWrapper`). -/
 inductive DerivableTax where
   | lifetime
   | borrowMode
@@ -202,6 +206,8 @@ inductive DerivableTax where
   | stackFraming
   | wireTagNumber
   | proofPlumbing
+  | omittedInferableTypeAnnot
+  | implicitOutcomeWrapper
   deriving DecidableEq, Repr
 
 /-- The 6 irreducible human-intent Selective Control coordinates. -/
@@ -219,14 +225,15 @@ def allTargets : List TargetLang :=
 
 def allDerivableTaxes : List DerivableTax :=
   [.lifetime, .borrowMode, .asyncColor, .turbofish, .autoTraitBound,
-   .bitwidthPack, .stackFraming, .wireTagNumber, .proofPlumbing]
+   .bitwidthPack, .stackFraming, .wireTagNumber, .proofPlumbing,
+   .omittedInferableTypeAnnot, .implicitOutcomeWrapper]
 
 def allSelectiveCoords : List SelectiveControlCoord :=
   [.domainType, .effectRow, .failureChannel, .declarativeSpec,
    .stateTransition, .zoneBoundary]
 
 theorem allTargets_length : allTargets.length = 6 := rfl
-theorem allDerivableTaxes_length : allDerivableTaxes.length = 9 := rfl
+theorem allDerivableTaxes_length : allDerivableTaxes.length = 11 := rfl
 theorem allSelectiveCoords_length : allSelectiveCoords.length = 6 := rfl
 
 theorem mem_allTargets (t : TargetLang) : t ∈ allTargets := by
@@ -249,6 +256,8 @@ theorem mem_allDerivableTaxes (d : DerivableTax) : d ∈ allDerivableTaxes := by
   · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))
   · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))))
   · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))))))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))))))
 
 theorem mem_allSelectiveCoords (c : SelectiveControlCoord) : c ∈ allSelectiveCoords := by
   cases c
@@ -317,29 +326,33 @@ theorem IntentCore.ext_coord (i₁ i₂ : IntentCore)
   subst h5
   rfl
 
-/-- Target-specific mechanical fiber storing concrete realizations of all 9 derivable taxes. -/
+/-- Target-specific mechanical fiber storing concrete realizations of all 11 derivable taxes. -/
 structure TargetFiber where
-  lifetime       : Nat
-  borrowMode     : Nat
-  asyncColor     : Nat
-  turbofish      : Nat
-  autoTraitBound : Nat
-  bitwidthPack   : Nat
-  stackFraming   : Nat
-  wireTagNumber  : Nat
-  proofPlumbing  : Nat
+  lifetime                  : Nat
+  borrowMode                : Nat
+  asyncColor                : Nat
+  turbofish                 : Nat
+  autoTraitBound            : Nat
+  bitwidthPack              : Nat
+  stackFraming              : Nat
+  wireTagNumber             : Nat
+  proofPlumbing             : Nat
+  omittedInferableTypeAnnot : Nat
+  implicitOutcomeWrapper    : Nat
   deriving DecidableEq, Repr
 
 def TargetFiber.eval (f : TargetFiber) : DerivableTax → Nat
-  | .lifetime       => f.lifetime
-  | .borrowMode     => f.borrowMode
-  | .asyncColor     => f.asyncColor
-  | .turbofish      => f.turbofish
-  | .autoTraitBound => f.autoTraitBound
-  | .bitwidthPack   => f.bitwidthPack
-  | .stackFraming   => f.stackFraming
-  | .wireTagNumber  => f.wireTagNumber
-  | .proofPlumbing  => f.proofPlumbing
+  | .lifetime                  => f.lifetime
+  | .borrowMode                => f.borrowMode
+  | .asyncColor                => f.asyncColor
+  | .turbofish                 => f.turbofish
+  | .autoTraitBound            => f.autoTraitBound
+  | .bitwidthPack              => f.bitwidthPack
+  | .stackFraming              => f.stackFraming
+  | .wireTagNumber             => f.wireTagNumber
+  | .proofPlumbing             => f.proofPlumbing
+  | .omittedInferableTypeAnnot => f.omittedInferableTypeAnnot
+  | .implicitOutcomeWrapper    => f.implicitOutcomeWrapper
 
 /-- A lowered target-language program: the quotient intent core plus the target fiber. -/
 structure TargetProgram where
@@ -357,29 +370,33 @@ def targetCode : TargetLang → Nat
   | .giftVm            => 5
   | .polyglotSdk       => 6
 
-/-- Deterministic synthesis of each of the 9 mechanical taxes from `(t, i)`. -/
+/-- Deterministic synthesis of each of the 11 mechanical taxes from `(t, i)`. -/
 def deriveTax (t : TargetLang) (i : IntentCore) : DerivableTax → Nat
-  | .lifetime       => i.zoneBoundary + targetCode t
-  | .borrowMode     => i.stateTransition + i.zoneBoundary
-  | .asyncColor     => i.effectRow * targetCode t
-  | .turbofish      => i.domainType + targetCode t
-  | .autoTraitBound => i.domainType + i.effectRow
-  | .bitwidthPack   => i.domainType * 8 + targetCode t
-  | .stackFraming   => i.zoneBoundary * 4 + i.stateTransition
-  | .wireTagNumber  => i.domainType + i.failureChannel + 1
-  | .proofPlumbing  => i.declarativeSpec + i.stateTransition
+  | .lifetime                  => i.zoneBoundary + targetCode t
+  | .borrowMode                => i.stateTransition + i.zoneBoundary
+  | .asyncColor                => i.effectRow * targetCode t
+  | .turbofish                 => i.domainType + targetCode t
+  | .autoTraitBound            => i.domainType + i.effectRow
+  | .bitwidthPack              => i.domainType * 8 + targetCode t
+  | .stackFraming              => i.zoneBoundary * 4 + i.stateTransition
+  | .wireTagNumber             => i.domainType + i.failureChannel + 1
+  | .proofPlumbing             => i.declarativeSpec + i.stateTransition
+  | .omittedInferableTypeAnnot => i.domainType + i.stateTransition + targetCode t
+  | .implicitOutcomeWrapper    => i.domainType + i.failureChannel + targetCode t
 
-/-- Deterministic synthesis of the full 9-tax target fiber. -/
+/-- Deterministic synthesis of the full 11-tax target fiber. -/
 def deriveFiber (t : TargetLang) (i : IntentCore) : TargetFiber where
-  lifetime       := deriveTax t i .lifetime
-  borrowMode     := deriveTax t i .borrowMode
-  asyncColor     := deriveTax t i .asyncColor
-  turbofish      := deriveTax t i .turbofish
-  autoTraitBound := deriveTax t i .autoTraitBound
-  bitwidthPack   := deriveTax t i .bitwidthPack
-  stackFraming   := deriveTax t i .stackFraming
-  wireTagNumber  := deriveTax t i .wireTagNumber
-  proofPlumbing  := deriveTax t i .proofPlumbing
+  lifetime                  := deriveTax t i .lifetime
+  borrowMode                := deriveTax t i .borrowMode
+  asyncColor                := deriveTax t i .asyncColor
+  turbofish                 := deriveTax t i .turbofish
+  autoTraitBound            := deriveTax t i .autoTraitBound
+  bitwidthPack              := deriveTax t i .bitwidthPack
+  stackFraming              := deriveTax t i .stackFraming
+  wireTagNumber             := deriveTax t i .wireTagNumber
+  proofPlumbing             := deriveTax t i .proofPlumbing
+  omittedInferableTypeAnnot := deriveTax t i .omittedInferableTypeAnnot
+  implicitOutcomeWrapper    := deriveTax t i .implicitOutcomeWrapper
 
 theorem deriveFiber_eval (t : TargetLang) (i : IntentCore) (d : DerivableTax) :
     (deriveFiber t i).eval d = deriveTax t i d := by
@@ -534,7 +551,7 @@ theorem target_no_strictly_smaller_faithful_syntax {S : Type w} (t : TargetLang)
 /-- **Theorem 2 (`derivable_fiber_zero_conditional_entropy`)** (Corollary of Part I `eliminable_iff_in_kernel`):
     Any two target programs with the same quotient `IntentCore` lie in the same
     universal observational fiber (`obsBehavior t p₁ = obsBehavior t p₂`), proving the
-    entire 9-tax mechanical fiber is observationally erasable. -/
+    entire 11-tax mechanical fiber is observationally erasable. -/
 theorem derivable_fiber_zero_conditional_entropy :
     ∀ (t : TargetLang) (p₁ p₂ : TargetProgram),
       projectIntent t p₁ = projectIntent t p₂ → obsBehavior t p₁ = obsBehavior t p₂ := by
@@ -560,15 +577,17 @@ theorem obsBehavior_eq_iff_projectIntent_eq (t : TargetLang) (p₁ p₂ : Target
 
 /-- Strict positive token/syntactic entropy overhead of each exposed derivable tax. -/
 def taxEntropyCost : DerivableTax → Nat
-  | .lifetime       => 2
-  | .borrowMode     => 1
-  | .asyncColor     => 2
-  | .turbofish      => 2
-  | .autoTraitBound => 2
-  | .bitwidthPack   => 1
-  | .stackFraming   => 2
-  | .wireTagNumber  => 1
-  | .proofPlumbing  => 3
+  | .lifetime                  => 2
+  | .borrowMode                => 1
+  | .asyncColor                => 2
+  | .turbofish                 => 2
+  | .autoTraitBound            => 2
+  | .bitwidthPack              => 1
+  | .stackFraming              => 2
+  | .wireTagNumber             => 1
+  | .proofPlumbing             => 3
+  | .omittedInferableTypeAnnot => 2
+  | .implicitOutcomeWrapper    => 2
 
 theorem taxEntropyCost_pos (d : DerivableTax) : 0 < taxEntropyCost d := by
   cases d <;> decide
@@ -757,7 +776,7 @@ theorem irreducible_basis_completeness (t : TargetLang) (c : SelectiveControlCoo
 /-- **Theorem 6 (`universal_target_derived_syntax_optimality`)**:
     Master theorem combining:
     1. Exact round-trip fidelity (`projectIntent t (synthTarget t i) = i`) across all 6 targets;
-    2. Zero-conditional-entropy erasure (`H(fiber | AST, ∂) = 0`) of all 9 derivable taxes;
+    2. Zero-conditional-entropy erasure (`H(fiber | AST, ∂) = 0`) of all 11 derivable taxes;
     3. Cross-target observational invariance across all 6 compilation targets (Zones A/B/C Rust 2024
        + Wasm WIT + Gift VM + Polyglot SDK);
     4. Strict Pareto dominance of `GiftQuotient` over any tax-retaining surface language
@@ -804,5 +823,63 @@ theorem universal_quotient_and_target_optimality :
    target_obsQuotient_bijective,
    target_obsQuotient_strictly_dominates,
    eraseFiber_in_kernel⟩
+
+/-! ### 8. Pure-Intent Zero-Type-Noise Quotient Corollary -/
+
+/-- Erasure map normalizing inferable internal `: Type` / `: Int` annotations
+    (`omittedInferableTypeAnnot`) and redundant `Outcome<T, E>` / `Ok(...)` wrappers
+    (`implicitOutcomeWrapper`) to their compiler-synthesized target values. -/
+def eraseTypeNoise (t : TargetLang) (p : TargetProgram) : TargetProgram where
+  intent := p.intent
+  fiber  := { p.fiber with
+    omittedInferableTypeAnnot := deriveTax t p.intent .omittedInferableTypeAnnot
+    implicitOutcomeWrapper    := deriveTax t p.intent .implicitOutcomeWrapper }
+
+private theorem length_ge_one_of_mem {α : Type u} {x : α} {xs : List α} (h : x ∈ xs) :
+    1 ≤ xs.length := by
+  cases h with
+  | head _ => exact Nat.succ_le_succ (Nat.zero_le _)
+  | tail _ _ => exact Nat.succ_le_succ (Nat.zero_le _)
+
+/-- **Corollary (`pure_intent_zero_type_noise_quotient`)**:
+    Direct corollary of Part I's Universal `Quotient` Theorem (`eliminable_iff_in_kernel`):
+    omitting inferable internal `: Type` / `: Int` annotations (`omittedInferableTypeAnnot`)
+    and redundant `Outcome<T, E>` / `Ok(...)` wrappers when `check ... else .Variant` already
+    fixes the failure channel (`implicitOutcomeWrapper`):
+    1. Preserves `ObsQuotient (obsBehavior t)` (`eraseTypeNoise t` lies in `ker(obsBehavior t)`);
+    2. Has 0 conditional entropy (`H(x | AST, ∂) = 0`) for every well-formed target program;
+    3. Strictly avoids positive syntactic entropy overhead; and
+    4. Strictly Pareto-dominates any surface syntax requiring either tax. -/
+theorem pure_intent_zero_type_noise_quotient :
+    (∀ (t : TargetLang) (p : TargetProgram),
+      Quotient.mk (obsSetoid (obsBehavior t)) (eraseTypeNoise t p) =
+      Quotient.mk (obsSetoid (obsBehavior t)) p) ∧
+    (∀ (t : TargetLang) (p : TargetProgram) (i : IntentCore),
+      WellFormedTarget t p → projectIntent t p = i →
+      p.fiber.eval .omittedInferableTypeAnnot = deriveTax t i .omittedInferableTypeAnnot ∧
+      p.fiber.eval .implicitOutcomeWrapper = deriveTax t i .implicitOutcomeWrapper) ∧
+    (∀ (L : SurfaceLanguage),
+      surfaceEntropy L < surfaceEntropy (addTax L .omittedInferableTypeAnnot) ∧
+      surfaceEntropy L < surfaceEntropy (addTax L .implicitOutcomeWrapper)) ∧
+    (∀ (base : Nat) (L' : SurfaceLanguage),
+      base ≤ L'.baseIntentEntropy →
+      (DerivableTax.omittedInferableTypeAnnot ∈ L'.exposedTaxes ∨
+       DerivableTax.implicitOutcomeWrapper ∈ L'.exposedTaxes) →
+      QuotientStrictlyDominates (GiftQuotient base) L') := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro t
+    exact (eliminable_iff_in_kernel (obsBehavior t) (eraseTypeNoise t)).mp (fun _ => rfl)
+  · intro t p i hwf hproj
+    exact ⟨conditional_entropy_zero_of_wellFormed t p i .omittedInferableTypeAnnot hwf hproj,
+           conditional_entropy_zero_of_wellFormed t p i .implicitOutcomeWrapper hwf hproj⟩
+  · intro L
+    exact ⟨(mechanical_tax_strictly_increases_entropy L .omittedInferableTypeAnnot).1,
+           (mechanical_tax_strictly_increases_entropy L .implicitOutcomeWrapper).1⟩
+  · intro base L' hbase hmem
+    cases hmem with
+    | inl htype =>
+      exact strict_dominance_of_zero_tax_quotient base L' hbase (length_ge_one_of_mem htype)
+    | inr hwrap =>
+      exact strict_dominance_of_zero_tax_quotient base L' hbase (length_ge_one_of_mem hwrap)
 
 end Gift.TargetQuotient

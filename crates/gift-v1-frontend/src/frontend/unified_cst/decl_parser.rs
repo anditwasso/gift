@@ -215,11 +215,14 @@ impl<'a> Parser<'a> {
                             fspan,
                         );
                     }
-                    if self.expect_token(TokenKind::Colon, "`:`").is_none() {
-                        break;
-                    }
-                    let Some(ty) = self.parse_type() else {
-                        break;
+                    let ty_str = if self.peek_kind() == TokenKind::Colon {
+                        self.bump();
+                        let Some(ty) = self.parse_type() else {
+                            break;
+                        };
+                        format_cst_type(&ty)
+                    } else {
+                        "_".to_string()
                     };
                     if self.peek_kind() == TokenKind::Eq {
                         self.bump();
@@ -227,7 +230,7 @@ impl<'a> Parser<'a> {
                             break;
                         }
                     }
-                    fields.push((fname, format_cst_type(&ty)));
+                    fields.push((fname, ty_str));
                     if self.peek_kind() == TokenKind::Comma {
                         self.bump();
                     }
@@ -419,11 +422,14 @@ impl<'a> Parser<'a> {
                         }
                         continue;
                     }
-                    if self.expect_token(TokenKind::Colon, "`:`").is_none() {
-                        break;
-                    }
-                    let Some(ty) = self.parse_type() else {
-                        break;
+                    let ty_str = if self.peek_kind() == TokenKind::Colon {
+                        self.bump();
+                        let Some(ty) = self.parse_type() else {
+                            break;
+                        };
+                        format_cst_type(&ty)
+                    } else {
+                        "_".to_string()
                     };
                     if self.peek_kind() == TokenKind::Eq {
                         self.bump();
@@ -431,7 +437,7 @@ impl<'a> Parser<'a> {
                             break;
                         }
                     }
-                    fields.push((fname, format_cst_type(&ty)));
+                    fields.push((fname, ty_str));
                     if self.peek_kind() == TokenKind::Comma
                         || self.peek_kind() == TokenKind::Semicolon
                     {
@@ -626,11 +632,18 @@ impl<'a> Parser<'a> {
                     start,
                 );
             }
-            if self.expect_token(TokenKind::Colon, "`:`").is_none() {
-                break;
-            }
-            let Some(ty) = self.parse_type() else {
-                break;
+            let ty = if self.peek_kind() == TokenKind::Colon {
+                self.bump();
+                let Some(ty) = self.parse_type() else {
+                    break;
+                };
+                ty
+            } else {
+                CstType::Named {
+                    name: "_".to_string(),
+                    args: Vec::new(),
+                    span: start,
+                }
             };
             let mut end_span = ty.span();
             if self.peek_kind() == TokenKind::Eq {
@@ -906,11 +919,18 @@ impl<'a> Parser<'a> {
             let Some((name, start)) = self.expect_ident("参数") else {
                 break;
             };
-            if self.expect_token(TokenKind::Colon, "`:`").is_none() {
-                break;
-            }
-            let Some(ty) = self.parse_type() else {
-                break;
+            let ty = if self.peek_kind() == TokenKind::Colon {
+                self.bump();
+                let Some(ty) = self.parse_type() else {
+                    break;
+                };
+                ty
+            } else {
+                CstType::Named {
+                    name: "_".to_string(),
+                    args: Vec::new(),
+                    span: start,
+                }
             };
             let mut end_span = ty.span();
             if self.peek_kind() == TokenKind::Eq {
