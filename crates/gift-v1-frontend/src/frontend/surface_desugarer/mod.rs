@@ -23,12 +23,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 
-#[path = "../desugar/desugar_generics.rs"]
+#[path = "../desugar/desugar_generics/mod.rs"]
 mod desugar_generics;
 #[path = "../desugar/desugar_types.rs"]
 mod desugar_types;
 
 mod expr_passes;
+#[path = "surface.rs"]
 mod p1_surface;
 mod spec_handle_passes;
 

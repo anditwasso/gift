@@ -2,6 +2,7 @@
 // @spec(SPEC-OVERVIEW-EN)
 // @spec(SPEC-INDEX-00)
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 // @spec(SPEC-M5)
 
 //! `gift-cli`: Unified `giftc` compiler, VM runner, Rust-0 builder, Wall 2 `GFC1`
@@ -258,7 +259,7 @@ fn sanitize_crate_name(path: &Path) -> String {
             out.push('_');
         }
     }
-    if out.is_empty() || out.as_bytes()[0].is_ascii_digit() {
+    if out.is_empty() || out.as_bytes().first().is_some_and(u8::is_ascii_digit) {
         out.insert_str(0, "gift_");
     }
     out
@@ -304,7 +305,7 @@ pub fn detect_surface(src: &str) -> Surface {
         // unified 的顶层记录声明写作 `Name { field = ... }` / `Name = { ... }`：
         // 首个判决性记号是**大写标识符**，其后紧跟 `{` 或 `=`。兼容决策表层的顶层项只能以
         // `unit`/`port`/`decide`/不变式/`bind` 开头，因此这一判别不会误伤。
-        let after_head = rest[head.len()..].trim_start();
+        let after_head = rest.get(head.len()..).unwrap_or("").trim_start();
         if head.chars().next().is_some_and(|c| c.is_ascii_uppercase())
             && (after_head.starts_with('{') || after_head.starts_with('='))
         {
@@ -1030,7 +1031,7 @@ fn doctor_check_security() -> DoctorCheck {
         },
     ]);
     let rows = eval_rls_plan(1, plan);
-    let rls_isolated = rows.len() == 1 && rows[0].tenant_id == 1 && rows[0].payload == 100;
+    let rls_isolated = matches!(rows.as_slice(), [row] if row.tenant_id == 1 && row.payload == 100);
 
     let passed = ifc_rejected && obs_redacted && rls_isolated;
     DoctorCheck {

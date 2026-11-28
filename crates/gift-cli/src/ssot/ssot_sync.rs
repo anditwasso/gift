@@ -1685,11 +1685,11 @@ pub fn verify_goal_ownership_at(repo_root: &Path) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[path = "ssot_sync_goal_ownership_tests.rs"]
+#[path = "tests/ssot_sync_goal_ownership_tests.rs"]
 mod goal_ownership_tests;
 
 #[cfg(test)]
-#[path = "ssot_sync_diagnostics_tests.rs"]
+#[path = "tests/ssot_sync_diagnostics_tests.rs"]
 mod diagnostics_tests;
 
 /// 统一诊断码注册表的仓库相对路径（`SPEC-M5` 机器可读基准的一部分）。

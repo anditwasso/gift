@@ -167,7 +167,7 @@ fn verify_ingress(raw_header: Untrusted<Text>, expected: ApiCredential) -> Resul
 
 ## 2. 存量系统渐进迁移四步法（Strangler Fig 零重写路径）
 
-依据 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) §4.2，Gift **明确否决黑盒全自动源码转译**——存量源码隐含未声明并发假设与隐式副作用，机械转译只会制造空洞契约（证明伪升）。存量演进统一采用**绞杀者边界（Strangler Fig）四步法**，按高风险业务切片渐进替换（核心实现见 [`p1_interop_lifter_shadow.rs`](../../crates/gift-v1-frontend/src/codegen/p1_interop_lifter_shadow.rs)）：
+依据 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) §4.2，Gift **明确否决黑盒全自动源码转译**——存量源码隐含未声明并发假设与隐式副作用，机械转译只会制造空洞契约（证明伪升）。存量演进统一采用**绞杀者边界（Strangler Fig）四步法**，按高风险业务切片渐进替换（核心实现见 [`p1_interop_lifter_shadow.rs`](../../crates/gift-v1-frontend/src/codegen/lifter/interop_lifter_shadow.rs)）：
 
 ```text
 [存量 Rust / SQL / OpenAPI / Protobuf]
@@ -560,4 +560,4 @@ Gift 旨在承接**需要静态不变量、确定性重放与严格边界隔离�
 - **机读词法、上下文契约与文法**：[`tokens.json`](../spec/ref/tokens.json) · [`llms.txt`](../../llms.txt) · [`grammar.ebnf`](../spec/ref/grammar.ebnf) · [`wire_formats.schema.json`](../spec/ref/wire_formats.schema.json)
 - **语言宪法、提升器边界与裁决**：[`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](../spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md) · [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) · [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) · [`ADR-065`](../adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)
 - **装配根、多目标构建与 CLI**：[`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) · [`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md) · [`analysis_and_interop.md`](../reference/cli/analysis_and_interop.md) · [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](../architecture/COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md)
-- **意图边界与代码实现锚点**：[`GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md`](./GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md) · [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md) · [`p1_interop_lifter_shadow.rs`](../../crates/gift-v1-frontend/src/codegen/p1_interop_lifter_shadow.rs)
+- **意图边界与代码实现锚点**：[`GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md`](./GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md) · [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md) · [`p1_interop_lifter_shadow.rs`](../../crates/gift-v1-frontend/src/codegen/lifter/interop_lifter_shadow.rs)

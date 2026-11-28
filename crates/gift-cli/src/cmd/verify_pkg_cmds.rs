@@ -127,8 +127,8 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
     let mut alethe_path: Option<PathBuf> = None;
 
     let mut i = 0usize;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "USAGE: giftc smt-verify [<query.smt2>] [--alethe <proof.alethe>] [--solver z3|cvc5] [--timeout-ms <N>] [--in-memory] [--strict|--no-strict] [--json]"
@@ -529,8 +529,8 @@ fn parse_pkg_gift_toml(raw: &str, fallback_name: &str) -> Result<PackageManifest
         if line.is_empty() {
             continue;
         }
-        if line.starts_with('[') && line.ends_with(']') {
-            section = line[1..line.len() - 1].trim().to_owned();
+        if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = inner.trim().to_owned();
             continue;
         }
         let Some((k, v)) = line.split_once('=') else {
@@ -702,8 +702,8 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
     let mut pkg_dir: Option<PathBuf> = None;
 
     let mut i = 0usize;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "USAGE: giftc pkg-resolve [<gift.lock>] [--lock <gift.lock>] [--pkg-dir <dir>] [--demo] [--json]"
@@ -953,8 +953,8 @@ pub fn cmd_dst_1000(args: &[String]) -> i32 {
     let mut node_count: Option<u8> = None;
 
     let mut i = 0usize;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "USAGE: giftc dst-1000 [--seeds <N>] [--steps <M>] [--nodes <K>] [--json]"
@@ -1136,8 +1136,8 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
     let mut manifest_path: Option<PathBuf> = None;
 
     let mut i = 0usize;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!("USAGE: giftc eval-50 [<manifest.json>] [--manifest <path>] [--json]");
                 return 0;
@@ -1361,8 +1361,8 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
     let mut file_path: Option<PathBuf> = None;
 
     let mut i = 0usize;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "USAGE: giftc p1-canonical <file.gift> [--json] | giftc p1-canonical --inline <source> [--json]"

@@ -262,13 +262,14 @@ pub fn format_gift_source_with_config(src: &str, cfg: FmtConfig) -> FmtResult {
                     | "state"
                     | "transition"
             );
+        let prev_tok = i.checked_sub(1).and_then(|p| tokens.get(p));
         if is_stmt_kw
             && !line_start
-            && i > 0
-            && tokens[i - 1].text != "else"
-            && tokens[i - 1].text != "export"
-            && tokens[i - 1].text != "="
-            && tokens[i - 1].text != "=>"
+            && let Some(prev) = prev_tok
+            && prev.text != "else"
+            && prev.text != "export"
+            && prev.text != "="
+            && prev.text != "=>"
         {
             out.push('\n');
             line_start = true;
@@ -278,11 +279,13 @@ pub fn format_gift_source_with_config(src: &str, cfg: FmtConfig) -> FmtResult {
         if line_start {
             push_indent(&mut out, indent, &mut col);
             line_start = false;
-        } else if i > 0 && needs_space_between(&tokens[i - 1], tok) {
+        } else if let Some(prev) = prev_tok
+            && needs_space_between(prev, tok)
+        {
             // 超过配置列宽时在逗号或二元运算符处确定性折行
             let projected = col + 1 + tok.text.len();
             if projected > max_width
-                && matches!(tokens[i - 1].text.as_str(), "," | "=>" | "<-" | "&&" | "||")
+                && matches!(prev.text.as_str(), "," | "=>" | "<-" | "&&" | "||")
             {
                 out.push('\n');
                 push_indent(&mut out, indent + 1, &mut col);

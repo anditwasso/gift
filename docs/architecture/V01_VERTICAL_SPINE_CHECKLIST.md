@@ -57,7 +57,7 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 
 ## 2. 目标一：Rust 词法分析器与 CST 解析器 P-1 22 词契约对齐
 
-前端核心源码 [`crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`](../../crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs) 与 [`crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs`](../../crates/gift-v1-frontend/src/frontend/v27_unified_cst/mod.rs) 已完成与 [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json)（`version: "5.0.0"`，P-1 零重载 22 词拐点）及 [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) 的静态契约与单元测试对齐（`[x]` 静态门禁已验；`[ ]` 全量工具链实机回归 `cargo test --workspace --locked`）。逐文件规范契约如下：
+前端核心源码 [`crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`](../../crates/gift-v1-frontend/src/frontend/unified_lexer.rs) 与 [`crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs`](../../crates/gift-v1-frontend/src/frontend/unified_cst/mod.rs) 已完成与 [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json)（`version: "5.0.0"`，P-1 零重载 22 词拐点）及 [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) 的静态契约与单元测试对齐（`[x]` 静态门禁已验；`[ ]` 全量工具链实机回归 `cargo test --workspace --locked`）。逐文件规范契约如下：
 
 ### 2.1 `crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`
 

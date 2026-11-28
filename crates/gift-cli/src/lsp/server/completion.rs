@@ -35,12 +35,12 @@ fn slice_line_prefix_at_col(line_str: &str, col: usize) -> &str {
     let mut byte_idx = 0usize;
     for (idx, ch) in line_str.char_indices() {
         if utf16_offset >= col {
-            return &line_str[..idx];
+            return line_str.get(..idx).unwrap_or("");
         }
         utf16_offset += ch.len_utf16();
         byte_idx = idx + ch.len_utf8();
     }
-    &line_str[..byte_idx]
+    line_str.get(..byte_idx).unwrap_or("")
 }
 
 pub(super) fn find_omega_field_hint_position(src: &str, field_name: &str) -> (u32, u32) {
@@ -68,8 +68,7 @@ pub(super) fn strip_line_comment(raw: &str) -> &str {
     let bytes = raw.as_bytes();
     let mut i = 0usize;
     let mut in_string = false;
-    while i < bytes.len() {
-        let b = bytes[i];
+    while let Some(&b) = bytes.get(i) {
         if in_string {
             if b == b'\\' {
                 i = (i + 2).min(bytes.len());
@@ -86,8 +85,8 @@ pub(super) fn strip_line_comment(raw: &str) -> &str {
             i += 1;
             continue;
         }
-        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
-            return &raw[..i];
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            return raw.get(..i).unwrap_or(raw);
         }
         i += 1;
     }
@@ -97,14 +96,14 @@ pub(super) fn strip_line_comment(raw: &str) -> &str {
 pub(super) fn leading_ident(s: &str) -> Option<(&str, &str)> {
     let trimmed = s.trim_start();
     let bytes = trimmed.as_bytes();
-    if bytes.is_empty() || !is_scan_ident_start(bytes[0]) {
+    if !bytes.first().is_some_and(|&b| is_scan_ident_start(b)) {
         return None;
     }
     let mut i = 1usize;
-    while i < bytes.len() && is_scan_ident_continue(bytes[i]) {
+    while bytes.get(i).is_some_and(|&b| is_scan_ident_continue(b)) {
         i += 1;
     }
-    Some((&trimmed[..i], &trimmed[i..]))
+    Some((trimmed.get(..i)?, trimmed.get(i..)?))
 }
 
 fn base_type_name(raw_ty: &str) -> &str {
@@ -114,7 +113,7 @@ fn base_type_name(raw_ty: &str) -> &str {
         .bytes()
         .take_while(|b| is_scan_ident_continue(*b))
         .count();
-    &trimmed[..end]
+    trimmed.get(..end).unwrap_or("")
 }
 
 fn split_top_level_args(s: &str, delim: u8) -> Vec<&str> {
@@ -142,13 +141,15 @@ fn split_top_level_args(s: &str, delim: u8) -> Vec<&str> {
                 && brace_depth == 0
                 && bracket_depth == 0 =>
             {
-                out.push(s[start..i].trim());
+                if let Some(seg) = s.get(start..i) {
+                    out.push(seg.trim());
+                }
                 start = i + 1;
             }
             _ => {}
         }
     }
-    let tail = s[start..].trim();
+    let tail = s.get(start..).unwrap_or("").trim();
     if !tail.is_empty() {
         out.push(tail);
     }
@@ -177,7 +178,7 @@ fn extract_generic_args(raw_ty: &str) -> Vec<&str> {
     let Some(close_idx) = close else {
         return Vec::new();
     };
-    split_top_level_args(&trimmed[open + 1..close_idx], b',')
+    split_top_level_args(trimmed.get(open + 1..close_idx).unwrap_or(""), b',')
 }
 
 fn clean_type_expr(raw: &str) -> String {
@@ -199,7 +200,7 @@ fn clean_type_expr(raw: &str) -> String {
             _ => {}
         }
     }
-    trimmed[..end].trim().to_string()
+    trimmed.get(..end).unwrap_or("").trim().to_string()
 }
 
 pub(super) fn parse_field_list(raw_fields: &str) -> Vec<(String, String)> {
@@ -308,8 +309,8 @@ fn build_completion_schema_index(src: &str) -> CompletionSchemaIndex {
 
     let lines: Vec<&str> = src.lines().collect();
     let mut idx = 0usize;
-    while idx < lines.len() {
-        let raw = strip_line_comment(lines[idx]).trim();
+    while let Some(&line) = lines.get(idx) {
+        let raw = strip_line_comment(line).trim();
         if raw.is_empty() {
             idx += 1;
             continue;
@@ -325,8 +326,8 @@ fn build_completion_schema_index(src: &str) -> CompletionSchemaIndex {
             if let Some(after_eq) = after_name.strip_prefix('=') {
                 let mut combined = after_eq.to_string();
                 let mut look = idx + 1;
-                while look < lines.len() {
-                    let next_clean = strip_line_comment(lines[look]).trim();
+                while let Some(&next_line) = lines.get(look) {
+                    let next_clean = strip_line_comment(next_line).trim();
                     if next_clean.starts_with('|') {
                         combined.push(' ');
                         combined.push_str(next_clean);
@@ -345,9 +346,11 @@ fn build_completion_schema_index(src: &str) -> CompletionSchemaIndex {
             if let Some(after_lparen) = after_name.strip_prefix('(') {
                 let mut combined = after_lparen.to_string();
                 let mut look = idx + 1;
-                while !combined.contains(')') && look < lines.len() {
+                while !combined.contains(')')
+                    && let Some(&next_line) = lines.get(look)
+                {
                     combined.push('\n');
-                    combined.push_str(strip_line_comment(lines[look]));
+                    combined.push_str(strip_line_comment(next_line));
                     look += 1;
                 }
                 let inner = combined.split(')').next().unwrap_or("");
@@ -358,9 +361,8 @@ fn build_completion_schema_index(src: &str) -> CompletionSchemaIndex {
                 idx = look;
                 continue;
             }
-            if let Some(open_pos) = after_name.find('{') {
-                let (body, next_idx) =
-                    collect_brace_block(&lines, idx, &after_name[open_pos + 1..]);
+            if let Some((_, after_open)) = after_name.split_once('{') {
+                let (body, next_idx) = collect_brace_block(&lines, idx, after_open);
                 let fields = parse_field_list(&body);
                 if !fields.is_empty() {
                     index.records.insert(type_name.to_string(), fields);
@@ -378,9 +380,9 @@ fn build_completion_schema_index(src: &str) -> CompletionSchemaIndex {
         // 2. `enum Name { VarA, VarB }`
         if let Some(after_enum) = rest.strip_prefix("enum ")
             && let Some((enum_name, after_name)) = leading_ident(after_enum)
-            && let Some(open_pos) = after_name.find('{')
+            && let Some((_, after_open)) = after_name.split_once('{')
         {
-            let (body, next_idx) = collect_brace_block(&lines, idx, &after_name[open_pos + 1..]);
+            let (body, next_idx) = collect_brace_block(&lines, idx, after_open);
             let variants = parse_enum_variants_from_brace_body(&body);
             if !variants.is_empty() {
                 index.enums.insert(enum_name.to_string(), variants);
@@ -397,9 +399,9 @@ fn build_completion_schema_index(src: &str) -> CompletionSchemaIndex {
             .or_else(|| rest.strip_prefix("Entity "));
         if let Some(after_kw) = record_decl
             && let Some((rec_name, after_name)) = leading_ident(after_kw)
-            && let Some(open_pos) = after_name.find('{')
+            && let Some((_, after_open)) = after_name.split_once('{')
         {
-            let (body, next_idx) = collect_brace_block(&lines, idx, &after_name[open_pos + 1..]);
+            let (body, next_idx) = collect_brace_block(&lines, idx, after_open);
             let fields = parse_field_list(&body);
             if !fields.is_empty() {
                 index.records.insert(rec_name.to_string(), fields);
@@ -429,10 +431,9 @@ fn build_completion_schema_index(src: &str) -> CompletionSchemaIndex {
             .strip_prefix("fn ")
             .or_else(|| rest.strip_prefix("decide "))
             && let Some((fn_name, after_name)) = leading_ident(after_fn)
-            && let Some(open_paren) = after_name.find('(')
-            && let Some(close_paren) = after_name[open_paren + 1..].find(')')
+            && let Some((_, after_open)) = after_name.split_once('(')
+            && let Some((params_str, _)) = after_open.split_once(')')
         {
-            let params_str = &after_name[open_paren + 1..open_paren + 1 + close_paren];
             let params = parse_field_list(params_str);
             if let Some((first_param_name, first_param_ty)) = params.first()
                 && first_param_name == "self"
@@ -481,9 +482,11 @@ fn collect_brace_block(
 
     consume(first_line_after_open, &mut body, &mut depth);
     let mut idx = start_line + 1;
-    while depth > 0 && idx < lines.len() {
+    while depth > 0
+        && let Some(&line) = lines.get(idx)
+    {
         body.push('\n');
-        let clean = strip_line_comment(lines[idx]);
+        let clean = strip_line_comment(line);
         consume(clean, &mut body, &mut depth);
         idx += 1;
     }
@@ -500,13 +503,11 @@ pub(super) fn parse_fn_header_signature(
         .or_else(|| rest.strip_prefix("decide "))
         .or_else(|| rest.strip_prefix("rule "))?;
     let (_fn_name, after_name) = leading_ident(after_kw)?;
-    let open_paren = after_name.find('(')?;
-    let rest_after_open = &after_name[open_paren + 1..];
-    let close_paren = rest_after_open.find(')')?;
-    let params_str = &rest_after_open[..close_paren];
+    let (_, rest_after_open) = after_name.split_once('(')?;
+    let (params_str, after_params_raw) = rest_after_open.split_once(')')?;
     let params = parse_field_list(params_str);
 
-    let after_params = rest_after_open[close_paren + 1..].trim();
+    let after_params = after_params_raw.trim();
     let mut ret_type: Option<String> = None;
     let mut ret_err_type: Option<String> = None;
 
@@ -713,8 +714,10 @@ fn extract_trailing_expr(s: &str) -> &str {
     let mut paren_depth = 0usize;
     let mut bracket_depth = 0usize;
 
-    while i > 0 {
-        let b = bytes[i - 1];
+    while let Some(prev_idx) = i.checked_sub(1) {
+        let Some(&b) = bytes.get(prev_idx) else {
+            break;
+        };
         if b == b')' {
             paren_depth += 1;
             i -= 1;
@@ -750,7 +753,7 @@ fn extract_trailing_expr(s: &str) -> &str {
             continue;
         }
         // Allow `..=` inclusive range token inside receiver expression
-        if b == b'=' && i >= 3 && bytes[i - 2] == b'.' && bytes[i - 3] == b'.' {
+        if b == b'=' && i >= 3 && bytes.get(i - 2) == Some(&b'.') && bytes.get(i - 3) == Some(&b'.') {
             i -= 1;
             continue;
         }
@@ -1097,9 +1100,9 @@ pub(super) fn complete_in_source(src: &str, line: usize, col: usize) -> Vec<LspC
         .rev()
         .take_while(|b| is_scan_ident_continue(**b))
         .count();
-    let split_idx = line_prefix.len() - typed_len;
-    let before_typed = &line_prefix[..split_idx];
-    let typed_prefix = &line_prefix[split_idx..];
+    let split_idx = line_prefix.len().saturating_sub(typed_len);
+    let before_typed = line_prefix.get(..split_idx).unwrap_or("");
+    let typed_prefix = line_prefix.get(split_idx..).unwrap_or("");
 
     let schema = build_completion_schema_index(src);
     let (fn_ctx, brace_depth) = collect_enclosing_fn_context(&lines, line, &schema);

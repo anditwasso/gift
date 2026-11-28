@@ -60,7 +60,7 @@ Gift 编译器拒绝“以单层静态规则包打天下”的虚幻承诺，而
 | **`p1_egraph_optimizer.rs`** | **E-Graph 等式饱和（Equality Saturation）与同余闭包（Congruence Closure）** | 在单一等价类图结构中并行探索结合律、交换律、分配律、代数恒等式、位运算强度削减（如 2 的幂次乘除转位移）与常量折叠，通过确定性代价模型提取全局最优表达式，消除传统顺序重写遍的阶段顺序陷阱（Phase-Ordering Problem）。 | 施加显式最大 E-Node 预算与饱和迭代燃料上限；使用确定性 `BTreeMap`/`Vec` 句柄索引确保跨平台提取结果逐字节一致。 |
 | **`p1_ssa_liveness_moves.rs`** | **Cooper-Harvey-Kennedy 迭代支配树 + 稀疏反向活跃性分析（Sparse Liveness）** | 在完整 SSA/CFG 上计算精确支配关系与变量活跃区间（Live-In / Live-Out），识别每个绑定值的最后一次使用（Last-Use）；将非活跃后的 `.clone()` 精确降级为所有权移动（`move`），将只读非 `Copy` 参数收敛为借用（`&T`/`&str`/`&[T]`），并同步执行死存储与不可达块消除。 | 逆后序（RPO）支配树迭代在实际 CFG 上近似 $O(V + E)$；稀疏活跃性沿 SSA Def-Use 链传播，杜绝全图 $O(V^2)$ 稠密位矩阵退化。 |
 | **`p1_loop_bounds_hoist.rs`** | **整数闭区间抽象解释（Interval Abstract Interpretation）与循环不变量外提（LICM）** | 在闭区间格 $\mathcal{I} = \{\bot\} \cup \{[l, u]\}$ 上结合拓宽（Widening）与收窄（Narrowing）推导循环归纳变量与切片长度的静态上界；当循环体内访问范围被前导块（Preheader）切片长度静态支配时，将边界守卫与不变量计算外提至循环外，在 `#![forbid(unsafe_code)]` 安全子集内配合切片切分或单遍迭代器消除内层冗余分支。 | 格迭代受显式拓宽阈值约束保证有限步收敛；任一区间不可证或存在潜在整数环绕时失效封闭保留受检访问。 |
-| **`p1_cache_affinity_pack.rs`** | **字段共现加权图构建与缓存行亲和图划分（Cache-Line Affinity Packing）** | 统计各热路径基本块内结构体字段的共现访问频次，构造无向加权亲和图 $G = (V, E, w)$；在满足自然对齐降序零填充约束（[`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) 第 2.2 节）的前提下，将高亲和热字段紧致打包至同一 64B 缓存行，将低频冷字段拆出，并对多核并发写字段施加 128B 隔离（协同 [`p1_cache_soa_dma_layout.rs`](../../crates/gift-v1-frontend/src/spine/p1_cache_soa_dma_layout.rs)）。 | 采用确定性贪心/谱启发式图划分并按字段声明序稳定消解平局；严格零 `HashMap` 与零随机种子，保证结构体布局跨主机逐字节可复现。 |
+| **`p1_cache_affinity_pack.rs`** | **字段共现加权图构建与缓存行亲和图划分（Cache-Line Affinity Packing）** | 统计各热路径基本块内结构体字段的共现访问频次，构造无向加权亲和图 $G = (V, E, w)$；在满足自然对齐降序零填充约束（[`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) 第 2.2 节）的前提下，将高亲和热字段紧致打包至同一 64B 缓存行，将低频冷字段拆出，并对多核并发写字段施加 128B 隔离（协同 [`p1_cache_soa_dma_layout.rs`](../../crates/gift-v1-frontend/src/spine/opt/cache_soa_dma_layout.rs)）。 | 采用确定性贪心/谱启发式图划分并按字段声明序稳定消解平局；严格零 `HashMap` 与零随机种子，保证结构体布局跨主机逐字节可复现。 |
 | **`p1_branch_layout_opt.rs`** | **Pettis-Hansen 基本块链合并（Chain Merging）与跳转表密度规划** | 依据静态分支概率启发式或 PGO 边权重构造加权控制流边集，按权重降序执行 Pettis-Hansen 链合并，使高频路径落为顺序直落（Fall-through）以降低指令缓存（I-Cache）缺失；对多臂 `match` 按判别式密度 $\rho = k / (\max - \min + 1)$ 在密集跳转表、平衡二分树与线性哨兵间进行代价规划，并将冷路径错误构造器隔离标注 `#[cold]`。 | 边排序时间复杂度 $O(E \log E)$，并查集链合并近似 $O(E \alpha(V))$；相等权重按基本块拓扑编号确定性决胜。 |
 
 ### 2.2 第二层：一般情形不可判定——有界近似与动态预言机闭环
@@ -69,16 +69,16 @@ Gift 编译器拒绝“以单层静态规则包打天下”的虚幻承诺，而
 
 1. **非线性算术边界 → Wall 2 有界证明与失效封闭擦除**
    - **理论障碍**：通用整数乘法、模运算与复杂循环不变量的可满足性落入 `QF_NIA` 不可判定域，无法保证所有合法程序均能在有限时间内被自动证成。
-   - **工程闭环**：Stage 5 在显式超时与燃料预算（`within`）下调用外部 SMT 求解器搜索证明，并仅将产出的 `GFC1` 证明证书交付独立小 TCB 核验器（[`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)）进行线性时间复核。[`proof_erased_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/proof_erased_codegen.rs) 仅在无损 `i128` 区间算术确认 $[L, U] \subseteq [\text{T::MIN}, \text{T::MAX}]$ 时将算术降级为无分支 `wrapping_*` 并附 `proof_cert_id`；若超时或不可证，**MUST** 失效封闭保留 `checked_*` / `saturating_*`，绝不引入 `unsafe` 或跳过核验。
+   - **工程闭环**：Stage 5 在显式超时与燃料预算（`within`）下调用外部 SMT 求解器搜索证明，并仅将产出的 `GFC1` 证明证书交付独立小 TCB 核验器（[`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)）进行线性时间复核。[`proof_erased_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/proof_erased_codegen.rs) 仅在无损 `i128` 区间算术确认 $[L, U] \subseteq [\text{T::MIN}, \text{T::MAX}]$ 时将算术降级为无分支 `wrapping_*` 并附 `proof_cert_id`；若超时或不可证，**MUST** 失效封闭保留 `checked_*` / `saturating_*`，绝不引入 `unsafe` 或跳过核验。
 2. **真实硬件微架构缓存命中与分支预测 → 两段 PGO / BOLT 真实采样（`#28`）**
    - **理论障碍**：静态亲和图与静态分支概率启发式无法精确预测真实 CPU 的乱序执行冲突、硬件预取行为、多核缓存一致性抖动以及生产流量的长尾分布。
-   - **工程闭环**：完备性矩阵维度 `#28`（[`p1_debug_pgo_observability.rs`](../../crates/gift-v1-frontend/src/analysis/p1_debug_pgo_observability.rs)，见 [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) 第 5 节）定义两段真实采样闭环：首先在代表性工作负载下采集指令剖面（Profile-Guided Optimization, PGO）与机器码级基本块采样（BOLT），随后将实测权重回灌至内联阈值、冷热块分裂与 `p1_branch_layout_opt.rs` 的 Pettis-Hansen 排布中，以物理硬件实测取代静态臆测。
+   - **工程闭环**：完备性矩阵维度 `#28`（[`p1_debug_pgo_observability.rs`](../../crates/gift-v1-frontend/src/analysis/security/debug_pgo_observability.rs)，见 [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) 第 5 节）定义两段真实采样闭环：首先在代表性工作负载下采集指令剖面（Profile-Guided Optimization, PGO）与机器码级基本块采样（BOLT），随后将实测权重回灌至内联阈值、冷热块分裂与 `p1_branch_layout_opt.rs` 的 Pettis-Hansen 排布中，以物理硬件实测取代静态臆测。
 3. **优化语义等价性 → 三路逐比特差分预言机（`#45`）**
    - **理论障碍**：判定“经过多遍优化后的目标机器码与源程序在所有输入上语义等价”在一般情形下不可判定；编译器优化自身可能携带实现缺陷（Miscompilation）。
-   - **工程闭环**：完备性矩阵维度 `#45`（[`p1_mutation_diff_jepsen.rs`](../../crates/gift-v1-frontend/src/fuzzers/p1_mutation_diff_jepsen.rs)）建立三路逐比特差分预言机，对同一随机/变异生成的程序与确定性输入同步执行三路对照——参考解释器（VM）、本地 `rustc --edition 2024 -C opt-level=3` 原生二进制与 `wasm32` 目标产物。任一输出比特分歧即触发确定性 `ddmin` 反例缩减并固化至回归种子库，持续拦截优化遍引入的语义漂移。
+   - **工程闭环**：完备性矩阵维度 `#45`（[`p1_mutation_diff_jepsen.rs`](../../crates/gift-v1-frontend/src/fuzzers/harness/mutation_diff_jepsen.rs)）建立三路逐比特差分预言机，对同一随机/变异生成的程序与确定性输入同步执行三路对照——参考解释器（VM）、本地 `rustc --edition 2024 -C opt-level=3` 原生二进制与 `wasm32` 目标产物。任一输出比特分歧即触发确定性 `ddmin` 反例缩减并固化至回归种子库，持续拦截优化遍引入的语义漂移。
 4. **并发吞吐、调度公平性与长尾延迟 → Jepsen 故障注入与线性一致性核验（`#46`）**
    - **理论障碍**：多线程与分布式系统的状态交错空间随并发度呈指数增长，吞吐坍塌、活锁与 P99.9 尾延迟往往仅在非对称网络分区、时钟跳变或背压拥塞的罕见组合下暴露。
-   - **工程闭环**：完备性矩阵维度 `#46`（[`p1_mutation_diff_jepsen.rs`](../../crates/gift-v1-frontend/src/fuzzers/p1_mutation_diff_jepsen.rs)）将确定性仿真调度（DST）与 Jepsen 风格混沌注入（非对称分区、包丢弃/乱序、负向时钟跳变）结合，对并发与分布式执行历史执行机械线性一致性（Linearizability）核验与尾延迟回归门禁，以可复现的反例轨迹替代人工压测猜想。
+   - **工程闭环**：完备性矩阵维度 `#46`（[`p1_mutation_diff_jepsen.rs`](../../crates/gift-v1-frontend/src/fuzzers/harness/mutation_diff_jepsen.rs)）将确定性仿真调度（DST）与 Jepsen 风格混沌注入（非对称分区、包丢弃/乱序、负向时钟跳变）结合，对并发与分布式执行历史执行机械线性一致性（Linearizability）核验与尾延迟回归门禁，以可复现的反例轨迹替代人工压测猜想。
 
 ### 2.3 第三层：人类与 AI 可读性及领域抽象品位
 
@@ -121,7 +121,7 @@ Gift 编译器拒绝“以单层静态规则包打天下”的虚幻承诺，而
 为确保演进过程全程可验证、零语义回退，Gift 的优化架构按以下四个严格有序阶段推进：
 
 1. **Phase A（合规门禁与优化职责解耦）**：明确划分边界——文本/词元级扫描仅驻留于终态硬门禁（[`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md) 第 3 节 `p1_rust0_clippy_pedantic_gate` 与 [`rust0_ast_verifier.rs`](../../crates/gift-verifier/src/rust0_ast_verifier.rs)），负责阻断 `unsafe`、`#[allow(...)]`、`HashMap`、`.unwrap()` 等确定性违规；所有语义级重写逐步迁离源码文本拼接层。
-2. **Phase B（核心 SSA/CFG 与 E-Graph 前移）**：在既有 [`mir_ssa_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/mir_ssa_optimizer.rs)（SCCP/GVN/LICM/DCE）与 [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass/mod.rs) 基础上，接入 `p1_egraph_optimizer.rs` 与 `p1_ssa_liveness_moves.rs`，将代数化简、借用降级与死拷贝消除全部收口为基于 SSA/CFG 的语义保真变换。
+2. **Phase B（核心 SSA/CFG 与 E-Graph 前移）**：在既有 [`mir_ssa_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/opt/mir_ssa_optimizer.rs)（SCCP/GVN/LICM/DCE）与 [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/passes/rust0_pass/mod.rs) 基础上，接入 `p1_egraph_optimizer.rs` 与 `p1_ssa_liveness_moves.rs`，将代数化简、借用降级与死拷贝消除全部收口为基于 SSA/CFG 的语义保真变换。
 3. **Phase C（抽象解释与微架构感知布局闭环）**：接入 `p1_loop_bounds_hoist.rs`、`p1_cache_affinity_pack.rs` 与 `p1_branch_layout_opt.rs`，消费 Stage 5 Wall 2 `VerifiedRange` 区间证书与 Stage 5D 布局规划元数据，在 `#![forbid(unsafe_code)]` 红线内打通循环边界外提、64B/128B 缓存行亲和重排与 Pettis-Hansen 分支/跳转表布局。
 4. **Phase D（第二层动态预言机持续验证）**：将上述全部第一层算法遍纳入完备性矩阵 `#28`（PGO/BOLT 真实采样权重回灌）、`#45`（VM / `rustc -O3` / `wasm32` 三路逐比特差分预言机）与 `#46`（DST + Jepsen 线性一致性与尾延迟门禁）的持续回归闭环，确保每一项新增优化在真实硬件与并发压力下既语义无误又具备可复现性能收益。
 

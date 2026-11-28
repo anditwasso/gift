@@ -178,4 +178,4 @@ HoleId = BLAKE3("GIFT-LIFT-HOLE-V1\0" || rel_path || "\0" || symbol || "\0" || a
 - **形式化可靠性证明（Gift67）**：[`Gift67_SemanticLiftingAndSourceMapSoundness.lean`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean)
 - **上位宪法与数字索引**：[`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md)
 - **语义、类型与证明规范**：[`M4_SEMANTICS_TYPES_PROOFS.md`](./M4_SEMANTICS_TYPES_PROOFS.md)
-- **工程实现模块**：[`p1_ast_semantic_lifter.rs`](../../crates/gift-v1-frontend/src/codegen/p1_ast_semantic_lifter/mod.rs) · [`p1_repo_lifter_scanner.rs`](../../crates/gift-v1-frontend/src/codegen/p1_repo_lifter_scanner.rs) · [`p1_differential_shadow_oracle.rs`](../../crates/gift-v1-frontend/src/codegen/p1_differential_shadow_oracle.rs)
+- **工程实现模块**：[`p1_ast_semantic_lifter.rs`](../../crates/gift-v1-frontend/src/codegen/lifter/ast_semantic_lifter/mod.rs) · [`p1_repo_lifter_scanner.rs`](../../crates/gift-v1-frontend/src/codegen/lifter/repo_lifter_scanner.rs) · [`p1_differential_shadow_oracle.rs`](../../crates/gift-v1-frontend/src/codegen/opt/differential_shadow_oracle.rs)

@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
+// @spec(SPEC-M4)
+// @spec(ADR-073:EB-3)
+
+//! Canonical `std.*` module catalogs, auto-imported `std.prelude` symbol sets,
+//! deterministic bounded iteration combinators, and `ADR-073` `EB-3` tier classification.
+
+use serde::Serialize;
+
+/// The 30 canonical `std.*` modules frozen for Gift v1.0.
+pub const CANONICAL_STD_MODULES: [&str; 30] = [
+    "std.mem",
+    "std.collections",
+    "std.math",
+    "std.decimal",
+    "std.units",
+    "std.text",
+    "std.bytes",
+    "std.simd",
+    "std.sync",
+    "std.task",
+    "std.stream",
+    "std.time",
+    "std.cron",
+    "std.cps",
+    "std.saga",
+    "std.codec",
+    "std.db",
+    "std.events",
+    "std.search",
+    "std.analytics",
+    "std.cdc",
+    "std.reconcile",
+    "std.net",
+    "std.http",
+    "std.auth",
+    "std.crypto",
+    "std.observe",
+    "std.env",
+    "std.ai",
+    "std.ui",
+];
+
+/// Helper `std.*` modules registered alongside the 30 canonical modules.
+pub const HELPER_STD_MODULES: [&str; 2] = ["std.ffi", "std.test"];
+
+/// Core kernel `std.*` modules registered alongside the 30 canonical and 2 helper modules
+/// to achieve 34/34 1:1 parity with `std/*.gift` on disk.
+pub const CORE_KERNEL_STD_MODULES: [&str; 2] = ["std.core", "std.security"];
+
+/// Minimal auto-imported `std.prelude` types, constructors, and coherent effects.
+///
+/// Scoped authority effects (`Db`, `Http`, `Clock`, `Ai`, `Ffi`, etc.) are intentionally
+/// excluded and require explicit `bind std.*` imports.
+pub const STD_PRELUDE_SYMBOLS: [&str; 35] = [
+    "Unit",
+    "Bool",
+    "Int",
+    "UInt",
+    "Byte",
+    "Char",
+    "Float64",
+    "Never",
+    "ScaledI64",
+    "RoundMode",
+    "Text",
+    "Bytes",
+    "List",
+    "Map",
+    "Set",
+    "Option",
+    "Some",
+    "None",
+    "Result",
+    "Ok",
+    "Err",
+    "Range",
+    "Iter",
+    "Ordering",
+    "Less",
+    "Equal",
+    "Greater",
+    "Untrusted",
+    "view",
+    "Eq",
+    "Ord",
+    "Hash",
+    "Display",
+    "Debug",
+    "Into",
+];
+
+/// Canonical P1 core auto-imported prelude symbols available in every `.gift`
+/// source file without repetitive top-of-file `bind` import boilerplate.
+///
+/// Scoped authority effects (`Db`, `Http`, `Clock`, `Ai`, `Ffi`, etc.) remain
+/// strictly excluded and require explicit capability imports.
+pub const CORE_P1_PRELUDE_SYMBOLS: [&str; 9] = [
+    "Untrusted",
+    "Outcome",
+    "Option",
+    "Result",
+    "Decimal",
+    "HalfEven",
+    "Text",
+    "Bytes",
+    "Unit",
+];
+
+/// Zero-keyword deterministic bounded iteration method combinators registered on
+/// Gift iterators and ranges:
+///
+///   `.rev()`
+///
+///   `.step(n)`
+///
+///   `.indexed()`
+///
+///   `.take(n)`
+///
+///   `.filter(...)`
+///
+///   `.map(...)`
+///
+///   `.fold(...)`
+pub const DETERMINISTIC_ITER_COMBINATORS: [&str; 7] =
+    ["rev", "step", "indexed", "take", "filter", "map", "fold"];
+
+/// `ADR-073` `EB-3` phased engineering cutline tier for `std.*` modules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub enum Eb3StdTier {
+    /// `v0.1` 5-Target Vertical Spine: minimal core pure and testing modules required
+    /// to close the end-to-end vertical compiler/VM/check/build/run spine.
+    V01VerticalSpine,
+    /// `v0.5` Production Core: Zone A/B/C isolation, I/O ports, persistence,
+    /// networking, observability, and deterministic simulation modules.
+    V05ProductionCore,
+    /// `v1.0` Full Ecosystem: advanced distributed, analytics, AI, and Pass-5 UI modules.
+    V10FullEcosystem,
+}
+
+/// Classifies a `std.*` module path into its `ADR-073` `EB-3` phased engineering cutline tier.
+pub fn classify_std_module_tier(module_name: &str) -> Eb3StdTier {
+    match module_name {
+        "std.prelude" | "std.core" | "std.mem" | "std.collections" | "std.math" | "std.decimal"
+        | "std.units" | "std.text" | "std.bytes" | "std.codec" | "std.test" => {
+            Eb3StdTier::V01VerticalSpine
+        }
+        "std.security" | "std.sync" | "std.task" | "std.stream" | "std.time" | "std.db"
+        | "std.net" | "std.http" | "std.auth" | "std.crypto" | "std.observe" | "std.env"
+        | "std.ffi" => Eb3StdTier::V05ProductionCore,
+        _ => Eb3StdTier::V10FullEcosystem,
+    }
+}

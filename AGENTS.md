@@ -22,6 +22,15 @@ This repository ships **6 orthogonal, executable Agent Skills** under `.agents/s
   - **Wire Contracts**: `GFC1 v2` (22 proof opcodes) and `GFTSPAN2`.
   - **Stack Bound**: target-derived `<= target.thread_stack_bytes / 4` configured via `gift.toml [limits.core_m0]` (no hardcoded global stack ceiling).
 
+## Code Layout, Placement & Anti-Sprawl Constitution
+
+Authoritative rules: [`docs/architecture/ARCHITECTURE_STANDARD.md`](docs/architecture/ARCHITECTURE_STANDARD.md) (Section 13) and [`docs/DOMAIN_OWNERSHIP.toml`](docs/DOMAIN_OWNERSHIP.toml) (`[code_layout]`).
+
+- **No Arbitrary LOC Splitting**: Never split Rust files by arbitrary LOC caps; split ONLY along Parnas orthogonal change axes, trust boundaries, or prod-vs-test boundaries.
+- **Trust-Boundary & Feature-Gate Placement**: Core compiler modules MUST NOT import `fuzzers/` or `diagrams/`.
+- **Directory Fan-Out & Test Isolation**: Keep flat domain directories `<= 16` direct `.rs` files (use cohesive sub-domains) and keep `*_tests.rs` out of flat production directories.
+- **Automated Gate**: Verified automatically by [`scripts/check_ssot.py`](scripts/check_ssot.py) Check 27.
+
 ## Single Verification Entrypoints
 
 Use the unified `just` entrypoints (`PYTHONDONTWRITEBYTECODE=1` whenever invoking Python helpers directly):

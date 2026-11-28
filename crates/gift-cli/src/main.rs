@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 // @spec(SPEC-M5)
 // @spec(ADR-072) P-1 zero-overload 22-keyword surface, 4-layer zero-drift SSOT & 4-stage closed-loop pipeline
 // @spec(ADR-073) Lexicographic constrained Pareto & EB-1/EB-2/EB-3 edge boundary locks
@@ -192,12 +193,12 @@ fn wrap_raw_json_str_envelope(command: &str, ok: bool, raw_json: &str) -> String
 }
 
 fn dispatch(args: &[String]) -> ExitCode {
-    let Some(first) = args.first().map(String::as_str) else {
+    let Some((first, rest)) = args.split_first() else {
         write_stderr_line(HELP_TEXT);
         return GiftExitCode::UsageOrIo.to_exit_code();
     };
 
-    match first {
+    match first.as_str() {
         "-h" | "--help" | "help" => match write_stdout_line(HELP_TEXT) {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
@@ -206,73 +207,73 @@ fn dispatch(args: &[String]) -> ExitCode {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         },
-        "check" => handle_check(&args[1..]),
-        "run" => handle_run(&args[1..]),
-        "build" => handle_build(&args[1..]),
-        "verify" => handle_verify(&args[1..]),
-        "doctor" => handle_doctor(&args[1..]),
-        "fmt" => handle_fmt(&args[1..]),
-        "doc" => handle_doc(&args[1..]),
-        "test" => handle_test(&args[1..]),
-        "workspace" => handle_workspace(&args[1..]),
-        "repro" => handle_repro(&args[1..]),
-        "project" => handle_project(&args[1..]),
-        "bindgen" => handle_bindgen(&args[1..]),
-        "docs-sync" => handle_docs_sync(&args[1..]),
-        "spine" => handle_spine(&args[1..]),
-        "fuzz" => handle_fuzz(&args[1..]),
-        "audit" => handle_audit(&args[1..]),
-        "multitarget" => handle_multitarget(&args[1..]),
-        "dst" => handle_dst(&args[1..]),
-        "hygiene" => handle_hygiene(&args[1..]),
-        "self-host" => handle_self_host(&args[1..]),
-        "perf" => handle_perf(&args[1..]),
-        "nostd-check" => handle_nostd_check(&args[1..]),
-        "cross-crate" => handle_cross_crate(&args[1..]),
-        "bitwidth" => handle_bitwidth(&args[1..]),
-        "pareto" => handle_pareto(&args[1..]),
-        "lsp" => handle_lsp(&args[1..]),
-        "migrate" => handle_migrate(&args[1..]),
-        "smt-verify" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_smt_verify(&args[1..])),
-        "pkg-resolve" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_pkg_resolve(&args[1..])),
-        "dst-1000" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_dst_1000(&args[1..])),
-        "eval-50" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_eval_50(&args[1..])),
-        "p1-canonical" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_p1_canonical(&args[1..])),
-        "explain" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_explain(&args[1..])),
+        "check" => handle_check(rest),
+        "run" => handle_run(rest),
+        "build" => handle_build(rest),
+        "verify" => handle_verify(rest),
+        "doctor" => handle_doctor(rest),
+        "fmt" => handle_fmt(rest),
+        "doc" => handle_doc(rest),
+        "test" => handle_test(rest),
+        "workspace" => handle_workspace(rest),
+        "repro" => handle_repro(rest),
+        "project" => handle_project(rest),
+        "bindgen" => handle_bindgen(rest),
+        "docs-sync" => handle_docs_sync(rest),
+        "spine" => handle_spine(rest),
+        "fuzz" => handle_fuzz(rest),
+        "audit" => handle_audit(rest),
+        "multitarget" => handle_multitarget(rest),
+        "dst" => handle_dst(rest),
+        "hygiene" => handle_hygiene(rest),
+        "self-host" => handle_self_host(rest),
+        "perf" => handle_perf(rest),
+        "nostd-check" => handle_nostd_check(rest),
+        "cross-crate" => handle_cross_crate(rest),
+        "bitwidth" => handle_bitwidth(rest),
+        "pareto" => handle_pareto(rest),
+        "lsp" => handle_lsp(rest),
+        "migrate" => handle_migrate(rest),
+        "smt-verify" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_smt_verify(rest)),
+        "pkg-resolve" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_pkg_resolve(rest)),
+        "dst-1000" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_dst_1000(rest)),
+        "eval-50" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_eval_50(rest)),
+        "p1-canonical" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_p1_canonical(rest)),
+        "explain" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_explain(rest)),
         "compose-root" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_compose_root(
-            &args[1..],
+            rest,
         )),
         "emit-targets" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_emit_targets(
-            &args[1..],
+            rest,
         )),
-        "replay" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_replay(&args[1..])),
-        "p1-atlas" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_p1_atlas(&args[1..])),
-        "lift" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_lift(&args[1..])),
-        "dev-fast" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_dev_fast(&args[1..])),
-        "test-doc" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_test_doc(&args[1..])),
-        "fix-edition" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_fix_edition(&args[1..])),
-        "ai-skeleton" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_ai_skeleton(&args[1..])),
+        "replay" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_replay(rest)),
+        "p1-atlas" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_p1_atlas(rest)),
+        "lift" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_lift(rest)),
+        "dev-fast" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_dev_fast(rest)),
+        "test-doc" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_test_doc(rest)),
+        "fix-edition" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_fix_edition(rest)),
+        "ai-skeleton" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_ai_skeleton(rest)),
         "mutation-gate" => {
-            exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_mutation_gate(&args[1..]))
+            exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_mutation_gate(rest))
         }
         "eject-workspace" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_eject_workspace(
-            &args[1..],
+            rest,
         )),
-        "lift-repo" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_lift_repo(&args[1..])),
+        "lift-repo" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_lift_repo(rest)),
         "compare-repo" => {
-            exit_from_i32(gift_cli::interop_lifter_cmds::cmd_compare_repo(&args[1..]))
+            exit_from_i32(gift_cli::interop_lifter_cmds::cmd_compare_repo(rest))
         }
-        "remap-trace" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_remap_trace(&args[1..])),
-        "smt-check" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_smt_check(&args[1..])),
+        "remap-trace" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_remap_trace(rest)),
+        "smt-check" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_smt_check(rest)),
         "holes-triage" => {
-            exit_from_i32(gift_cli::interop_lifter_cmds::cmd_holes_triage(&args[1..]))
+            exit_from_i32(gift_cli::interop_lifter_cmds::cmd_holes_triage(rest))
         }
         "sync-upstream" => {
-            exit_from_i32(gift_cli::interop_lifter_cmds::cmd_sync_upstream(&args[1..]))
+            exit_from_i32(gift_cli::interop_lifter_cmds::cmd_sync_upstream(rest))
         }
-        "feedback-ingest" => exit_from_i32(feedback_loop_cmds::cmd_feedback_ingest(&args[1..])),
-        "spec-trace" => exit_from_i32(feedback_loop_cmds::cmd_spec_trace(&args[1..])),
-        "evidence-gate" => exit_from_i32(feedback_loop_cmds::cmd_evidence_gate(&args[1..])),
+        "feedback-ingest" => exit_from_i32(feedback_loop_cmds::cmd_feedback_ingest(rest)),
+        "spec-trace" => exit_from_i32(feedback_loop_cmds::cmd_spec_trace(rest)),
+        "evidence-gate" => exit_from_i32(feedback_loop_cmds::cmd_evidence_gate(rest)),
         other => {
             write_stderr_line(&format!("error: unknown command `{other}`\n\n{HELP_TEXT}"));
             GiftExitCode::UsageOrIo.to_exit_code()
@@ -281,25 +282,27 @@ fn dispatch(args: &[String]) -> ExitCode {
 }
 
 fn handle_migrate(args: &[String]) -> ExitCode {
-    if args.is_empty() {
-        write_stderr_line(
-            "Usage: giftc migrate <file.gift>  # Canonical P-1 surface check & single-brace formatting",
-        );
-        return GiftExitCode::UsageOrIo.to_exit_code();
-    }
-    if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
-        return match write_stdout_line(
-            "Usage: giftc migrate <file.gift>  # Canonical P-1 surface check & single-brace formatting",
-        ) {
-            Ok(()) => GiftExitCode::Ok.to_exit_code(),
-            Err(code) => code,
-        };
-    }
-    if args.len() != 1 || args[0].starts_with('-') {
-        write_stderr_line("error: `giftc migrate` expects exactly one <file.gift> argument");
-        return GiftExitCode::UsageOrIo.to_exit_code();
-    }
-    let path = &args[0];
+    let path = match args {
+        [] => {
+            write_stderr_line(
+                "Usage: giftc migrate <file.gift>  # Canonical P-1 surface check & single-brace formatting",
+            );
+            return GiftExitCode::UsageOrIo.to_exit_code();
+        }
+        [arg] if arg == "-h" || arg == "--help" => {
+            return match write_stdout_line(
+                "Usage: giftc migrate <file.gift>  # Canonical P-1 surface check & single-brace formatting",
+            ) {
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                Err(code) => code,
+            };
+        }
+        [arg] if !arg.starts_with('-') => arg,
+        _ => {
+            write_stderr_line("error: `giftc migrate` expects exactly one <file.gift> argument");
+            return GiftExitCode::UsageOrIo.to_exit_code();
+        }
+    };
     match std::fs::read_to_string(path) {
         Ok(src) => {
             let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
@@ -325,4 +328,4 @@ include!("cmd/core_cmds.rs");
 include!("cmd/workspace_cmds.rs");
 include!("cmd/spine_fuzz_cmds.rs");
 include!("cmd/audit_ops_cmds.rs");
-include!("cmd/cli_unit_tests.rs");
+include!("cmd/tests/cli_unit_tests.rs");

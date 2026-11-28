@@ -358,3 +358,56 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
    - **Zone A（硬实时/核心账本）**：快速失败拒绝（`E-VER-NONLINEAR-UNPROVED`），要求显式守卫、`round`/`sat_mul` 或标明 `decide "..."`（`--strict` 发布禁令）。
    - **Zone B（分布式业务工作流）**：不插入静默 Panic，保留 `checked_*` 并自动将 `! Overflow`/`! DivByZero` 提升至隐式 ACI 错误并集或 `Ok/Fail/Cancel/Halt` 恢复格处理。
 4. **可信边界诚实声明**：明确区分**模型证明**（Lean 4 验证抽象语义与核心定理）与**物理二进制**（经由 `rustc -O3` + 3 路 DDC 差分与 `BINSEC/Rel` 缓释，不声称消除编译器下游 C++ TCB）。
+
+---
+
+## 13. 代码文件拆解、目录层级与归位宪法（Code Layout, Placement & Anti-Sprawl Constitution）
+
+为防止大型 Rust 2024 编译器工作区随功能演进发生平面目录膨胀、跨信任域耦合与无语义碎片化，Gift 工作区所有源码树（以 `crates/gift-v1-frontend/src/` 为核心范式）**MUST** 遵守以下六项正交代码布局律（`L1`–`L6`）。所有机读约束统一登记于 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) 的 `[code_layout]` 表，并由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) 机械执行。
+
+### 13.1 六项代码布局与归位宪法（L1–L6）
+
+1. **L1 变化轴内聚拆解律（Parnas Change-Axis Cohesion — 严禁按 LOC 盲拆）**
+   - 仅当单一源码文件同时混杂 **$\ge 2$ 条正交变化轴**、**不同信任边界**（Zone A/B/C 或 TCB/非 TCB）、**不同编译阶段**（词法/解析/类型/降级/验证/代码生成）或**生产与测试边界**时，方 **MAY** 对其执行模块拆解。
+   - **MUST NOT** 以任意固定行数阈值（LOC Cap）作为拆解依据，严禁将单一高内聚算法或状态机按行数机械切分为无语义分片；本条款与 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 19**（`Zero Arbitrary LOC-Cap Backflow Guard`）互为交叉约束，任何在脚本中回流 `MAX_LOC` / `LOC_LIMIT` 等硬编码行数红线的行为均 **SHALL** 被 CI 阻断。
+
+2. **L2 信任域与特性门归位律（Trust-Boundary & Feature-Gate Strict Placement）**
+   - 源码文件的物理目录归属 **MUST** 唯一决定其信任层级与 Cargo Feature 边界；同一目录内 **MUST NOT** 混放默认核心编译路径与可选特性门（Feature-Gated）代码。
+   - 核心编译域（`frontend/`、`spine/`、`analysis/`、`codegen/`、`workspace/`）**MUST NOT** 反向导入或依赖可选特性域（`fuzzers/`、`diagrams/`），确保默认编译构建路径与发布产物的攻击面、依赖闭包严格有界。
+
+3. **L3 生产与测试物理隔离律（Production vs Test Separation）**
+   - 纯测试源码文件（如 `*_tests.rs`、`*_test.rs`）**MUST NOT** 平铺混置于生产域源码目录中。
+   - 单元测试与内部白盒测试 **MUST** 归位至对应模块子目录的 `<mod>/tests.rs`（通过 `#[cfg(test)] mod tests;` 引入）或专用内部测试域 `tests_internal/`；跨 crate 黑盒集成测试 **MUST** 统一归位至 crate 根目录 `tests/`。
+
+4. **L4 有界目录扇出与正交子域分层律（Bounded Flat-Directory Fan-Out `<= 16`）**
+   - 任意源码域目录内的直接平铺兄弟 `.rs` 文件数量 **MUST NOT** 超过 **16** 个（`max_direct_rs_per_dir = 16`）。
+   - 当某域模块超过扁平扇出边界时，**MUST** 按正交语义子域进行分层归位，例如：
+     - `analysis/{typeck,effects,lowering,security,dst}/`
+     - `codegen/{rust0,opt,lifter,targets}/`
+     - `spine/{stages,passes,opt,ir}/`
+     - `fuzzers/{spine,harness}/`
+   - **MUST NOT** 新建或保留无语义的临时切分目录（如 `parts/`、`workspace_parts/`、`extra_parts/` 等 ad-hoc `parts/` 碎片目录），存量碎片目录 **SHALL** 逐步并入对应正交子域。
+
+5. **L5 物理树与模块路径双向闭合律（Zero-Drift Module Resolution）**
+   - 所有目录级 `mod.rs` **SHALL** 保持为薄路由与重导出门面（Thin Router / Re-Export Facade），仅声明子模块与受控 `pub use` 接口，**SHOULD NOT** 堆砌核心业务逻辑实现。
+   - 源码中的每一条 `#[path = "..."]` 属性、每一条 `mod foo;` 声明与磁盘上存在的每一个 `.rs` 文件之间 **MUST** 满足 100% 双向闭合（Bijective Closure）：零断链路径、零缺失模块声明、零磁盘孤儿 `.rs` 文件。
+
+6. **L6 机械固化防熵增棘轮（Check 27 Mechanical Enforcement）**
+   - 上述 `L1`–`L5` 约束 **SHALL** 在每次本地 Preflight 与 CI 门禁中由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 27** 读取 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[code_layout]` 表自动执行校验。
+   - 任何违反目录扇出上限、核心域反向导入可选域、生产目录平铺测试文件或模块路径双向闭合的提交，**MUST** 在合并前被门禁自动拒绝。
+
+### 13.2 六律机械验证映射矩阵
+
+| 律编号 | 核心不变量 | 显式禁止模式 | 机读真源与校验门禁 |
+| :---: | :--- | :--- | :--- |
+| **L1** | 仅按正交变化轴 / 信任边界 / 编译阶段 / 产测边界拆解 | 按固定 LOC 行数上限盲拆单一内聚模块 | `[code_layout].forbid_loc_based_splitting` · `check_ssot.py` **Check 19 / 27** |
+| **L2** | 物理目录唯一决定信任层级与 Cargo Feature 边界 | `frontend/spine/analysis/codegen/workspace` 导入 `fuzzers/diagrams` | `[code_layout].forbid_core_to_optional_imports` · `check_ssot.py` **Check 27** |
+| **L3** | 生产代码与测试代码物理目录严格隔离 | 在生产域目录中平铺 `*_tests.rs` | `[code_layout].forbid_flat_test_files_in_prod_dirs` · `check_ssot.py` **Check 27** |
+| **L4** | 单目录直接平铺 `.rs` 文件 `<= 16`，按正交子域分层 | 目录平铺 `> 16` 个 `.rs` 或引入 ad-hoc `parts/` 碎片目录 | `[code_layout].max_direct_rs_per_dir` · `[code_layout.allowed_frontend_subdomains]` · **Check 27** |
+| **L5** | `mod.rs` 薄路由门面；声明与磁盘 `.rs` 100% 双向闭合 | 失效 `#[path]`、缺失子模块、磁盘孤儿 `.rs` 文件 | `check_ssot.py` **Check 27** |
+| **L6** | Preflight 与 CI 每次运行自动执行防熵增棘轮 | 绕过 `[code_layout]` 登记表或人工口头约定替代机械门禁 | [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) · [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 27** |
+
+### 13.7 L7 永恒语义命名律（Timeless Semantic File Naming）
+
+1. 所有 `crates/*/src/**` 源码文件与目录名 **MUST** 仅以领域语义命名，**MUST NOT** 携带历史阶段或版本前缀（禁止 `p1_*`、`v1_*`、`v27_*`、`omega_*`）或临时拆分目录名（禁止 `parts/`、`workspace_parts/`）及同义目录复读（如 `diagrams/diagrams_*`）。
+2. 为保持外部公开 API 零破坏，历史模块标识符仅可在 `lib.rs` / `mod.rs` 中通过 `#[path = "<timeless_name>.rs"]` 映射至磁盘上的永恒语义文件名，由 `scripts/check_ssot.py` **Check 27** 永久机械拦截回流。

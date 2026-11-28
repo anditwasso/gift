@@ -59,13 +59,12 @@ fn count_borrow_first_ref_params(lib_rs: &str) -> usize {
         if !trimmed.starts_with("pub fn ") && !trimmed.starts_with("fn ") {
             continue;
         }
-        let Some(open_idx) = trimmed.find('(') else {
+        let Some((_, after_open)) = trimmed.split_once('(') else {
             continue;
         };
-        let Some(close_rel) = trimmed[open_idx + 1..].find(')') else {
+        let Some((params_str, _)) = after_open.split_once(')') else {
             continue;
         };
-        let params_str = &trimmed[open_idx + 1..open_idx + 1 + close_rel];
         for param in params_str.split(',') {
             let p = param.trim();
             if p.is_empty() || p.starts_with('&') || p.starts_with("self") {
@@ -254,10 +253,9 @@ fn extract_ident_after_prefix(line: &str, prefix: &str) -> Option<String> {
 }
 
 fn parse_zone_a_cap_annotation(line: &str) -> Option<u64> {
-    let idx = line.find("@cap(")?;
-    let rest = &line[idx + 5..];
-    let end = rest.find(')')?;
-    rest[..end].trim().parse::<u64>().ok()
+    let (_, rest) = line.split_once("@cap(")?;
+    let (inner, _) = rest.split_once(')')?;
+    inner.trim().parse::<u64>().ok()
 }
 
 fn extract_binding_name_before_eq(line: &str) -> Option<String> {
@@ -288,17 +286,15 @@ fn extract_binding_name_before_eq(line: &str) -> Option<String> {
 }
 
 fn extract_method_call_parts(line: &str, receiver_prefix: &str) -> Option<(String, String, String)> {
-    let idx = line.find(receiver_prefix)?;
+    let (_, after_dot) = line.split_once(receiver_prefix)?;
     let receiver = receiver_prefix.trim_end_matches('.').to_string();
-    let after_dot = &line[idx + receiver_prefix.len()..];
-    let open_paren = after_dot.find('(')?;
-    let method_name = after_dot[..open_paren].trim().to_string();
+    let (raw_method, after_open) = after_dot.split_once('(')?;
+    let method_name = raw_method.trim().to_string();
     if method_name.is_empty() {
         return None;
     }
-    let after_open = &after_dot[open_paren + 1..];
-    let close_paren = after_open.find(')').unwrap_or(after_open.len());
-    let key_expr = after_open[..close_paren].trim().to_string();
+    let raw_key = after_open.split_once(')').map_or(after_open, |(k, _)| k);
+    let key_expr = raw_key.trim().to_string();
     Some((receiver, method_name, key_expr))
 }
 
@@ -466,10 +462,8 @@ fn extract_perf_loop_summaries(
                 span: SourceSpan::new(file_name, line_num, 1),
             });
         } else if trimmed.contains("release(") {
-            let lease_id = if let Some(idx_rel) = trimmed.find("release(") {
-                let after = &trimmed[idx_rel + 8..];
-                let end = after.find(')').unwrap_or(after.len());
-                let arg = after[..end].trim();
+            let lease_id = if let Some((_, after)) = trimmed.split_once("release(") {
+                let arg = after.split_once(')').map_or(after, |(a, _)| a).trim();
                 if arg.is_empty() {
                     format!("lease_{line_num}")
                 } else {
@@ -504,8 +498,7 @@ fn extract_perf_loop_summaries(
 }
 
 fn parse_attr_u32(line: &str, key: &str) -> Option<u32> {
-    let idx = line.find(key)?;
-    let rest = &line[idx + key.len()..];
+    let (_, rest) = line.split_once(key)?;
     let mut digits = String::new();
     for ch in rest.chars() {
         if ch.is_ascii_digit() {
@@ -518,8 +511,7 @@ fn parse_attr_u32(line: &str, key: &str) -> Option<u32> {
 }
 
 fn parse_attr_token(line: &str, key: &str) -> Option<String> {
-    let idx = line.find(key)?;
-    let rest = &line[idx + key.len()..];
+    let (_, rest) = line.split_once(key)?;
     let mut token = String::new();
     for ch in rest.chars() {
         if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '/' | ':' | '.') {
@@ -882,8 +874,8 @@ fn parse_multitarget_args(args: &[String]) -> Result<Option<MultitargetArgs>, St
     let mut out_dir: Option<PathBuf> = None;
     let mut idx = 0;
 
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--out" | "-o" => {
                 let Some(dir) = args.get(idx + 1) else {
@@ -1075,8 +1067,8 @@ fn parse_dst_args(args: &[String]) -> Result<Option<DstArgs>, String> {
     let mut steps: usize = 64;
     let mut idx = 0;
 
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--seeds" => {
                 let Some(val) = args.get(idx + 1) else {
@@ -1229,8 +1221,8 @@ fn parse_hygiene_args(args: &[String]) -> Result<Option<HygieneArgs>, String> {
     let mut out_dir: Option<PathBuf> = None;
     let mut idx = 0;
 
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--entry" => {
                 let Some(val) = args.get(idx + 1) else {
@@ -1409,7 +1401,7 @@ fn execute_self_host() -> Result<(String, bool), (u8, String)> {
 }
 
 fn handle_self_host(args: &[String]) -> ExitCode {
-    if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
+    if matches!(args, [arg] if arg == "-h" || arg == "--help") {
         return match write_stdout_line(SELF_HOST_USAGE) {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
@@ -1468,8 +1460,8 @@ fn parse_perf_args(args: &[String]) -> Result<Option<PerfArgs>, String> {
     let mut iterations = DEFAULT_PERF_ITERATIONS;
     let mut idx = 0;
 
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--iterations" => {
                 let Some(val) = args.get(idx + 1) else {
@@ -1625,8 +1617,9 @@ fn execute_nostd_check_with_config(
     parsed: &NostdCheckArgs,
     cfg: AuditOpsLimitsConfig,
 ) -> Result<(String, bool), (u8, String)> {
-    let report = if parsed.inputs.len() == 1 && parsed.inputs[0].is_file() {
-        let single_path = &parsed.inputs[0];
+    let report = if let [single_path] = parsed.inputs.as_slice()
+        && single_path.is_file()
+    {
         let source =
             gift_cli::read_file_to_string_bounded(single_path, cfg.max_file_bytes).map_err(
                 |e| {
@@ -1781,8 +1774,8 @@ fn parse_cross_crate_args(args: &[String]) -> Result<Option<CrossCrateArgs>, Str
     let mut entry = "main".to_string();
     let mut idx = 0;
 
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--batch" => {
                 let Some(val) = args.get(idx + 1) else {
@@ -2109,17 +2102,19 @@ fn credit(a: Int, amt: Int) -> Int {
 }
 
 fn handle_bitwidth(args: &[String]) -> ExitCode {
-    if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
-        return match write_stdout_line("USAGE: giftc bitwidth <file.gift>") {
-            Ok(()) => GiftExitCode::Ok.to_exit_code(),
-            Err(code) => code,
-        };
-    }
-    if args.len() != 1 || args[0].starts_with('-') {
-        write_stderr_line("error: `giftc bitwidth` expects exactly one <file.gift> argument");
-        return GiftExitCode::UsageOrIo.to_exit_code();
-    }
-    let file_arg = &args[0];
+    let file_arg = match args {
+        [arg] if arg == "-h" || arg == "--help" => {
+            return match write_stdout_line("USAGE: giftc bitwidth <file.gift>") {
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                Err(code) => code,
+            };
+        }
+        [arg] if !arg.starts_with('-') => arg,
+        _ => {
+            write_stderr_line("error: `giftc bitwidth` expects exactly one <file.gift> argument");
+            return GiftExitCode::UsageOrIo.to_exit_code();
+        }
+    };
     let limits = AuditOpsLimitsConfig::default();
     let src = match gift_cli::read_file_to_string_bounded(
         std::path::Path::new(file_arg),

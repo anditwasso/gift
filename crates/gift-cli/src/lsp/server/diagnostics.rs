@@ -36,10 +36,8 @@ fn deterministic_digest_u64(domain: &[u8], payload: &[u8]) -> u64 {
     hasher.update(&(payload.len() as u64).to_le_bytes());
     hasher.update(payload);
     let hash = hasher.finalize();
-    let bytes = hash.as_bytes();
-    u64::from_le_bytes([
-        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-    ])
+    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = *hash.as_bytes();
+    u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
 }
 
 fn push_interface_token(buf: &mut Vec<u8>, tok: &[u8]) {
@@ -65,9 +63,7 @@ fn skip_ws_and_comments(
     mut line: usize,
     balanced: &mut bool,
 ) -> (usize, usize) {
-    let len = bytes.len();
-    while i < len {
-        let ch = bytes[i];
+    while let Some(&ch) = bytes.get(i) {
         if ch.is_ascii_whitespace() {
             if ch == b'\n' {
                 line += 1;
@@ -75,25 +71,27 @@ fn skip_ws_and_comments(
             i += 1;
             continue;
         }
-        if ch == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+        if ch == b'/' && bytes.get(i + 1) == Some(&b'/') {
             i += 2;
-            while i < len && bytes[i] != b'\n' {
+            while bytes.get(i).is_some_and(|&b| b != b'\n') {
                 i += 1;
             }
             continue;
         }
-        if ch == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+        if ch == b'/' && bytes.get(i + 1) == Some(&b'*') {
             let mut depth = 1usize;
             i += 2;
-            while i < len && depth > 0 {
-                if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            while depth > 0
+                && let Some(&cur) = bytes.get(i)
+            {
+                if cur == b'/' && bytes.get(i + 1) == Some(&b'*') {
                     depth += 1;
                     i += 2;
-                } else if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                } else if cur == b'*' && bytes.get(i + 1) == Some(&b'/') {
                     depth -= 1;
                     i += 2;
                 } else {
-                    if bytes[i] == b'\n' {
+                    if cur == b'\n' {
                         line += 1;
                     }
                     i += 1;
@@ -112,8 +110,7 @@ fn skip_ws_and_comments(
 fn skip_string_literal(bytes: &[u8], start: usize, mut line: usize) -> (usize, usize) {
     let len = bytes.len();
     let mut i = start + 1;
-    while i < len {
-        let c = bytes[i];
+    while let Some(&c) = bytes.get(i) {
         if c == b'\\' {
             i = (i + 2).min(len);
             continue;
@@ -138,12 +135,12 @@ fn scan_module_root_ident(
     let bytes = src.as_bytes();
     (i, line) = skip_ws_and_comments(bytes, i, line, balanced);
     let _ = line;
-    if i < bytes.len() && is_scan_ident_start(bytes[i]) {
+    if bytes.get(i).is_some_and(|&b| is_scan_ident_start(b)) {
         let start = i;
-        while i < bytes.len() && is_scan_ident_continue(bytes[i]) {
+        while bytes.get(i).is_some_and(|&b| is_scan_ident_continue(b)) {
             i += 1;
         }
-        Some(src[start..i].to_string())
+        src.get(start..i).map(str::to_string)
     } else {
         None
     }
@@ -173,17 +170,17 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
         let (next_i, next_line) = skip_ws_and_comments(bytes, i, line, &mut balanced);
         i = next_i;
         line = next_line;
-        if i >= len {
+        let Some(&ch) = bytes.get(i) else {
             break;
-        }
-
-        let ch = bytes[i];
+        };
 
         if ch == b'\x22' {
             pending_pub = None;
             let str_start = i;
             let (str_end, new_line) = skip_string_literal(bytes, i, line);
-            push_interface_token(&mut interface_tokens, &bytes[str_start..str_end]);
+            if let Some(tok) = bytes.get(str_start..str_end) {
+                push_interface_token(&mut interface_tokens, tok);
+            }
             i = str_end;
             line = new_line;
             continue;
@@ -212,10 +209,10 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
         if is_scan_ident_start(ch) {
             let tok_start = i;
             let tok_line = line;
-            while i < len && is_scan_ident_continue(bytes[i]) {
+            while bytes.get(i).is_some_and(|&b| is_scan_ident_continue(b)) {
                 i += 1;
             }
-            let ident = &src[tok_start..i];
+            let ident = src.get(tok_start..i).unwrap_or("");
 
             if brace_depth == 0 && ident == "pub" {
                 push_interface_token(&mut interface_tokens, b"pub");
@@ -246,12 +243,12 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
                 i = name_i;
                 line = name_line;
 
-                if i < len && is_scan_ident_start(bytes[i]) {
+                if bytes.get(i).is_some_and(|&b| is_scan_ident_start(b)) {
                     let name_start = i;
-                    while i < len && is_scan_ident_continue(bytes[i]) {
+                    while bytes.get(i).is_some_and(|&b| is_scan_ident_continue(b)) {
                         i += 1;
                     }
-                    let raw_fn_name = src[name_start..i].to_string();
+                    let raw_fn_name = src.get(name_start..i).unwrap_or("").to_string();
                     push_interface_token(&mut interface_tokens, raw_fn_name.as_bytes());
 
                     // Scan signature tokens up to opening `{` of the function body
@@ -260,10 +257,9 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
                         let (sig_i, sig_line) = skip_ws_and_comments(bytes, i, line, &mut balanced);
                         i = sig_i;
                         line = sig_line;
-                        if i >= len {
+                        let Some(&sc) = bytes.get(i) else {
                             break;
-                        }
-                        let sc = bytes[i];
+                        };
                         if sc == b'{' {
                             push_interface_token(&mut interface_tokens, b"{");
                             found_body_open = true;
@@ -278,20 +274,24 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
                         if sc == b'\x22' {
                             let s0 = i;
                             let (s1, nl) = skip_string_literal(bytes, i, line);
-                            push_interface_token(&mut interface_tokens, &bytes[s0..s1]);
+                            if let Some(tok) = bytes.get(s0..s1) {
+                                push_interface_token(&mut interface_tokens, tok);
+                            }
                             i = s1;
                             line = nl;
                             continue;
                         }
                         let s0 = i;
                         if is_scan_ident_start(sc) {
-                            while i < len && is_scan_ident_continue(bytes[i]) {
+                            while bytes.get(i).is_some_and(|&b| is_scan_ident_continue(b)) {
                                 i += 1;
                             }
                         } else {
                             i += 1;
                         }
-                        push_interface_token(&mut interface_tokens, &bytes[s0..i]);
+                        if let Some(tok) = bytes.get(s0..i) {
+                            push_interface_token(&mut interface_tokens, tok);
+                        }
                     }
 
                     if found_body_open {
@@ -299,30 +299,30 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
                         let mut local_depth: usize = 1;
                         let mut body_end_byte: Option<usize> = None;
 
-                        while i < len && local_depth > 0 {
-                            let bc = bytes[i];
-                            if bc == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+                        while local_depth > 0
+                            && let Some(&bc) = bytes.get(i)
+                        {
+                            if bc == b'/' && bytes.get(i + 1) == Some(&b'/') {
                                 i += 2;
-                                while i < len && bytes[i] != b'\n' {
+                                while bytes.get(i).is_some_and(|&b| b != b'\n') {
                                     i += 1;
                                 }
                                 continue;
                             }
-                            if bc == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                            if bc == b'/' && bytes.get(i + 1) == Some(&b'*') {
                                 let mut cdepth = 1usize;
                                 i += 2;
-                                while i < len && cdepth > 0 {
-                                    if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                                while cdepth > 0
+                                    && let Some(&cur) = bytes.get(i)
+                                {
+                                    if cur == b'/' && bytes.get(i + 1) == Some(&b'*') {
                                         cdepth += 1;
                                         i += 2;
-                                    } else if bytes[i] == b'*'
-                                        && i + 1 < len
-                                        && bytes[i + 1] == b'/'
-                                    {
+                                    } else if cur == b'*' && bytes.get(i + 1) == Some(&b'/') {
                                         cdepth -= 1;
                                         i += 2;
                                     } else {
-                                        if bytes[i] == b'\n' {
+                                        if cur == b'\n' {
                                             line += 1;
                                         }
                                         i += 1;
@@ -374,7 +374,7 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
 
                             let body_digest = deterministic_digest_u64(
                                 b"gift.lsp.fn_body.v1",
-                                &bytes[body_start_byte..body_end],
+                                bytes.get(body_start_byte..body_end).unwrap_or(&[]),
                             );
                             let count = fn_name_counts.entry(raw_fn_name.clone()).or_insert(0);
                             let key = if *count == 0 {
@@ -414,7 +414,9 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
         pending_pub = None;
         let p_start = i;
         i += 1;
-        push_interface_token(&mut interface_tokens, &bytes[p_start..i]);
+        if let Some(tok) = bytes.get(p_start..i) {
+            push_interface_token(&mut interface_tokens, tok);
+        }
     }
 
     if brace_depth != 0 {
@@ -1103,15 +1105,13 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
     let mut col: usize = 0;
     let mut block_comment_depth: usize = 0;
 
-    while i < len {
-        let ch = bytes[i];
-
+    while let Some(&ch) = bytes.get(i) {
         if block_comment_depth > 0 {
-            if ch == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            if ch == b'/' && bytes.get(i + 1) == Some(&b'*') {
                 block_comment_depth += 1;
                 i += 2;
                 col += 2;
-            } else if ch == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+            } else if ch == b'*' && bytes.get(i + 1) == Some(&b'/') {
                 block_comment_depth -= 1;
                 i += 2;
                 col += 2;
@@ -1127,8 +1127,8 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
         }
 
         // Line comment: // ...
-        if ch == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
-            while i < len && bytes[i] != b'\n' {
+        if ch == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            while bytes.get(i).is_some_and(|&b| b != b'\n') {
                 i += 1;
                 col += 1;
             }
@@ -1136,7 +1136,7 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
         }
 
         // Block comment: /* ... */
-        if ch == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+        if ch == b'/' && bytes.get(i + 1) == Some(&b'*') {
             block_comment_depth = 1;
             i += 2;
             col += 2;
@@ -1147,8 +1147,7 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
         if ch == b'\x22' {
             i += 1;
             col += 1;
-            while i < len {
-                let c = bytes[i];
+            while let Some(&c) = bytes.get(i) {
                 if c == b'\\' {
                     i = (i + 2).min(len);
                     col += 2;
@@ -1216,11 +1215,14 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
         if ch.is_ascii_alphabetic() || ch == b'_' {
             let start = i;
             let start_col = col;
-            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+            while bytes
+                .get(i)
+                .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_')
+            {
                 i += 1;
                 col += 1;
             }
-            let ident = &src[start..i];
+            let ident = src.get(start..i).unwrap_or("");
             if ident == "HashMap" || ident == "HashSet" {
                 diags.push(LspDiagnostic::new(
                     line,
@@ -1239,33 +1241,41 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
         if ch.is_ascii_digit() {
             let start = i;
             let start_col = col;
-            while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+            while bytes
+                .get(i)
+                .is_some_and(|&b| b.is_ascii_digit() || b == b'_')
+            {
                 i += 1;
                 col += 1;
             }
-            if i + 1 < len && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
+            if bytes.get(i) == Some(&b'.')
+                && bytes.get(i + 1).is_some_and(u8::is_ascii_digit)
+            {
                 // Decimal literal (e.g. `10.50d`): consume fractional digits & suffix
                 i += 1;
                 col += 1;
-                while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+                while bytes
+                    .get(i)
+                    .is_some_and(|&b| b.is_ascii_digit() || b == b'_')
+                {
                     i += 1;
                     col += 1;
                 }
-                while i < len && bytes[i].is_ascii_alphabetic() {
+                while bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
                     i += 1;
                     col += 1;
                 }
                 continue;
             }
-            if i < len && bytes[i].is_ascii_alphabetic() {
+            if bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
                 let suffix_start = i;
-                while i < len && bytes[i].is_ascii_alphabetic() {
+                while bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
                     i += 1;
                     col += 1;
                 }
-                let suffix = &src[suffix_start..i];
+                let suffix = src.get(suffix_start..i).unwrap_or("");
                 if suffix == "d" {
-                    let raw = &src[start..i];
+                    let raw = src.get(start..i).unwrap_or("");
                     diags.push(LspDiagnostic::new(
                         line,
                         start_col,
@@ -1369,8 +1379,7 @@ pub(super) fn count_code_braces(line: &str) -> (usize, usize) {
     let mut closes = 0;
     let mut in_string = false;
 
-    while i < len {
-        let c = bytes[i];
+    while let Some(&c) = bytes.get(i) {
         if in_string {
             if c == b'\\' {
                 i = (i + 2).min(len);
@@ -1382,7 +1391,7 @@ pub(super) fn count_code_braces(line: &str) -> (usize, usize) {
             i += 1;
             continue;
         }
-        if c == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+        if c == b'/' && bytes.get(i + 1) == Some(&b'/') {
             break;
         }
         if c == b'\x22' {

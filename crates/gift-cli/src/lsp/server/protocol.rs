@@ -283,36 +283,36 @@ fn compute_diagnostic_utf16_range(source: Option<&str>, line: usize, byte_col: u
             start_byte -= 1;
         }
         let bytes = line_str.as_bytes();
-        let end_byte = if start_byte < bytes.len() {
-            let b = bytes[start_byte];
+        let end_byte = if let Some(&b) = bytes.get(start_byte) {
             if is_scan_ident_start(b) {
                 let mut e = start_byte + 1;
-                while e < bytes.len() && is_scan_ident_continue(bytes[e]) {
+                while bytes.get(e).is_some_and(|&c| is_scan_ident_continue(c)) {
                     e += 1;
                 }
                 e
             } else if b.is_ascii_digit() {
                 let mut e = start_byte + 1;
-                while e < bytes.len()
-                    && (bytes[e].is_ascii_alphanumeric() || bytes[e] == b'_' || bytes[e] == b'.')
+                while bytes
+                    .get(e)
+                    .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
                 {
                     e += 1;
                 }
                 e
             } else if b == b'@' {
                 let mut e = start_byte + 1;
-                while e < bytes.len() && is_scan_ident_continue(bytes[e]) {
+                while bytes.get(e).is_some_and(|&c| is_scan_ident_continue(c)) {
                     e += 1;
                 }
                 e
             } else if b == b'\x22' {
                 let mut e = start_byte + 1;
-                while e < bytes.len() {
-                    if bytes[e] == b'\\' {
+                while let Some(&c) = bytes.get(e) {
+                    if c == b'\\' {
                         e = (e + 2).min(bytes.len());
                         continue;
                     }
-                    if bytes[e] == b'\x22' {
+                    if c == b'\x22' {
                         e += 1;
                         break;
                     }
@@ -424,7 +424,7 @@ pub(super) fn p1_escape_json(input: &str) -> String {
 }
 
 fn p1_skip_ws(bytes: &[u8], mut idx: usize) -> usize {
-    while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
+    while bytes.get(idx).is_some_and(u8::is_ascii_whitespace) {
         idx += 1;
     }
     idx
@@ -437,8 +437,8 @@ fn p1_parse_json_string_at(s: &str, start: usize) -> Option<(String, usize)> {
     }
     let mut i = start + 1;
     let mut out = String::new();
-    while i < bytes.len() {
-        match bytes[i] {
+    while let Some(&b) = bytes.get(i) {
+        match b {
             b'\x22' => return Some((out, i + 1)),
             b'\\' => {
                 i += 1;
@@ -499,8 +499,7 @@ fn p1_skip_json_value(s: &str, start: usize) -> Option<usize> {
             let mut i = start;
             let mut depth: usize = 0;
             let mut in_string = false;
-            while i < bytes.len() {
-                let b = bytes[i];
+            while let Some(&b) = bytes.get(i) {
                 if in_string {
                     if b == b'\\' {
                         i = (i + 2).min(bytes.len());
@@ -529,9 +528,9 @@ fn p1_skip_json_value(s: &str, start: usize) -> Option<usize> {
         }
         _ => {
             let mut i = start;
-            while i < bytes.len()
-                && !bytes[i].is_ascii_whitespace()
-                && !matches!(bytes[i], b',' | b'}' | b']')
+            while bytes
+                .get(i)
+                .is_some_and(|&b| !b.is_ascii_whitespace() && !matches!(b, b',' | b'}' | b']'))
             {
                 i += 1;
             }

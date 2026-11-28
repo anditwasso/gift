@@ -155,7 +155,7 @@ python3 scripts/check_lean_rust_parity.py
 1. **域分离 SHA-256 Merkle 与 SLSA L4 溯源原语（[`crates/gift-security/src/merkle_slsa.rs`](crates/gift-security/src/merkle_slsa.rs)）**：
    - 叶节点域分离 `SHA256(0x00 || data)`（`LEAF_DOMAIN_TAG = 0x00`），内部节点域分离 `SHA256(0x01 || left || right)`（`NODE_DOMAIN_TAG = 0x01`），与 Lean 4 模块 `Gift44_MerkleTreeBlake3AndSlsaBinding.lean` 对齐。
    - 提供确定性包含证明校验（`MerkleProof`、`verify_inclusion_proof`）、`SlsaProvenance` 三树绑定（`source_tree`、`recipe_tree`、`artifact_tree`）及基于 `BTreeMap` 的内容寻址存储 `ContentAddressedStore`（`GFCAS2`）。
-2. **依赖效应预算沙箱、Zero-RCE 构建策略、DSSE/CycloneDX 与 PQC 敏捷信封（[`crates/gift-v1-frontend/src/analysis/p1_supply_chain_pqc.rs`](crates/gift-v1-frontend/src/analysis/p1_supply_chain_pqc.rs)）**：
+2. **依赖效应预算沙箱、Zero-RCE 构建策略、DSSE/CycloneDX 与 PQC 敏捷信封（[`crates/gift-v1-frontend/src/analysis/p1_supply_chain_pqc.rs`](crates/gift-v1-frontend/src/analysis/security/supply_chain_pqc.rs)）**：
    - 依赖效应白名单闭包静态核验（`DepEffectAllowlist`、`verify_dependency_effect_budget`），拒绝未授权或通配符环境权限（`E-SEC-DEP-EFFECT-EXCEEDED` / `E-SEC-DEP-AMBIENT-AUTHORITY`）。
    - Zone C Zero-RCE 构建隔离策略（`ZoneCBuildPolicy`、`audit_zero_rce_build_policy`），拦截未经 SHA-256 钉扎的 `build.rs` 与越权过程宏。
    - in-toto Statement v1 / SLSA Provenance v1.0（`SlsaProvenanceV1`）、DSSE v1.0 信封（`DsseEnvelope`）与 CycloneDX 1.5 SBOM（`CycloneDxSbom`）的确定性构造。

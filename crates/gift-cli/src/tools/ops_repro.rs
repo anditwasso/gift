@@ -51,8 +51,8 @@ impl SecretString {
         let max_len = a.len().max(b.len());
         let mut diff: u8 = if a.len() == b.len() { 0 } else { 1 };
         for idx in 0..max_len {
-            let ba = if idx < a.len() { a[idx] } else { 0 };
-            let bb = if idx < b.len() { b[idx] } else { 0 };
+            let ba = a.get(idx).copied().unwrap_or(0);
+            let bb = b.get(idx).copied().unwrap_or(0);
             diff |= ba ^ bb;
         }
         black_box(diff) == 0

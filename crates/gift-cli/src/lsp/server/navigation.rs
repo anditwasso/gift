@@ -50,7 +50,10 @@ fn utf16_position_to_byte_offset(src: &str, target_line: u32, target_utf16_col: 
     let len = bytes.len();
 
     while cur_line < target && line_start < len {
-        match bytes[line_start..].iter().position(|&b| b == b'\n') {
+        match bytes
+            .get(line_start..)
+            .and_then(|s| s.iter().position(|&b| b == b'\n'))
+        {
             Some(rel_nl) => {
                 line_start += rel_nl + 1;
                 cur_line += 1;
@@ -65,9 +68,8 @@ fn utf16_position_to_byte_offset(src: &str, target_line: u32, target_utf16_col: 
         return len;
     }
 
-    let tail = &src[line_start..];
-    let line_end_rel = tail.find('\n').unwrap_or(tail.len());
-    let line_without_lf = &tail[..line_end_rel];
+    let tail = src.get(line_start..).unwrap_or("");
+    let line_without_lf = tail.split_once('\n').map_or(tail, |(l, _)| l);
     let line_content = line_without_lf
         .strip_suffix('\r')
         .unwrap_or(line_without_lf);
@@ -122,8 +124,8 @@ pub(super) fn find_local_definition(src: &str, symbol: &str) -> Option<(usize, u
     ];
 
     for (line_idx, raw_line) in src.lines().enumerate() {
-        let trimmed_start = raw_line.len() - raw_line.trim_start().len();
-        let rest = &raw_line[trimmed_start..];
+        let rest = raw_line.trim_start();
+        let trimmed_start = raw_line.len().saturating_sub(rest.len());
         let (rest, pub_offset) = match rest.strip_prefix("pub ") {
             Some(stripped) => (stripped, 4),
             None => (rest, 0),
@@ -135,7 +137,7 @@ pub(super) fn find_local_definition(src: &str, symbol: &str) -> Option<(usize, u
                     .bytes()
                     .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
                     .count();
-                if &after_kw[..name_len] == symbol {
+                if after_kw.get(..name_len) == Some(symbol) {
                     let col_bytes = trimmed_start + pub_offset + prefix.len();
                     let utf16_col = byte_offset_to_utf16_col(raw_line, col_bytes) as usize;
                     return Some((line_idx, utf16_col));
@@ -147,8 +149,8 @@ pub(super) fn find_local_definition(src: &str, symbol: &str) -> Option<(usize, u
             .bytes()
             .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
             .count();
-        if ident_len > 0 && &rest[..ident_len] == symbol {
-            let after = rest[ident_len..].trim_start();
+        if ident_len > 0 && rest.get(..ident_len) == Some(symbol) {
+            let after = rest.get(ident_len..).unwrap_or("").trim_start();
             if after.starts_with('(') || after.starts_with('{') || after.starts_with(':') {
                 let col_bytes = trimmed_start + pub_offset;
                 let utf16_col = byte_offset_to_utf16_col(raw_line, col_bytes) as usize;
@@ -177,20 +179,24 @@ fn extract_word_range_at(
     } else {
         bytes.len().saturating_sub(1)
     };
-    if !is_ident_byte(bytes[idx]) {
-        if idx > 0 && is_ident_byte(bytes[idx - 1]) {
-            idx -= 1;
+    if !bytes.get(idx).is_some_and(|&b| is_ident_byte(b)) {
+        if let Some(prev) = idx.checked_sub(1)
+            && bytes.get(prev).is_some_and(|&b| is_ident_byte(b))
+        {
+            idx = prev;
         } else {
             return None;
         }
     }
 
     let mut start = idx;
-    while start > 0 && is_ident_byte(bytes[start - 1]) {
-        start -= 1;
+    while let Some(prev) = start.checked_sub(1)
+        && bytes.get(prev).is_some_and(|&b| is_ident_byte(b))
+    {
+        start = prev;
     }
     let mut end = idx + 1;
-    while end < bytes.len() && is_ident_byte(bytes[end]) {
+    while bytes.get(end).is_some_and(|&b| is_ident_byte(b)) {
         end += 1;
     }
 
@@ -325,8 +331,11 @@ fn extract_err_variant_name(after_err: &str) -> String {
         .bytes()
         .take_while(|b| is_scan_ident_continue(*b))
         .count();
-    if ident_len > 0 && is_scan_ident_start(after_dot.as_bytes()[0]) {
-        after_dot[..ident_len].to_string()
+    if ident_len > 0
+        && after_dot.as_bytes().first().is_some_and(|&b| is_scan_ident_start(b))
+        && let Some(ident) = after_dot.get(..ident_len)
+    {
+        ident.to_string()
     } else {
         "Error".to_string()
     }
@@ -366,12 +375,14 @@ pub fn compute_code_actions(uri: &str, src: &str, range: Option<Range>) -> Vec<G
         if trimmed.is_empty() {
             continue;
         }
-        let indent_len = raw_line.len() - raw_line.trim_start().len();
-        let indent = &raw_line[..indent_len];
+        let indent_len = raw_line.len().saturating_sub(raw_line.trim_start().len());
+        let indent = raw_line.get(..indent_len).unwrap_or("");
 
         // Quick-Fix 1: Legacy `else { Err(...) }` -> `check <cond> else .<Variant>`
         if let Some(else_err_pos) = code_part.find("else { Err(") {
-            let after_err = &code_part[else_err_pos + "else { Err(".len()..];
+            let after_err = code_part
+                .get(else_err_pos + "else { Err(".len()..)
+                .unwrap_or("");
             let variant = extract_err_variant_name(after_err);
 
             let guard_cond: Option<&str> = if let Some(rest) = trimmed.strip_prefix("when ") {
@@ -402,7 +413,7 @@ pub fn compute_code_actions(uri: &str, src: &str, range: Option<Range>) -> Vec<G
                     replacement,
                 ));
             } else {
-                let end_col = match code_part[else_err_pos..].find('}') {
+                let end_col = match code_part.get(else_err_pos..).and_then(|s| s.find('}')) {
                     Some(rel) => else_err_pos + rel + 1,
                     None => code_part.trim_end().len(),
                 };
@@ -582,15 +593,15 @@ fn parse_inline_field_segment(
         return None;
     }
     let bytes = trimmed.as_bytes();
-    if !is_scan_ident_start(bytes[0]) {
+    if !bytes.first().is_some_and(|&b| is_scan_ident_start(b)) {
         return None;
     }
     let name_len = bytes
         .iter()
         .take_while(|b| is_scan_ident_continue(**b))
         .count();
-    let name = &trimmed[..name_len];
-    let after_name = trimmed[name_len..].trim_start();
+    let name = trimmed.get(..name_len)?;
+    let after_name = trimmed.get(name_len..).unwrap_or("").trim_start();
     if !after_name.starts_with(':') || after_name.starts_with("::") {
         return None;
     }
@@ -701,17 +712,17 @@ pub fn compute_document_symbols(src: &str) -> Vec<GiftDocumentSymbol> {
             if depth_before == 0 {
                 for (kw, default_kind, is_container) in TOP_LEVEL_DECLS {
                     if let Some(after_kw) = after_pub.strip_prefix(kw) {
-                        let ws_after_kw = after_kw.len() - after_kw.trim_start().len();
-                        let name_slice = &after_kw[ws_after_kw..];
+                        let name_slice = after_kw.trim_start();
+                        let ws_after_kw = after_kw.len().saturating_sub(name_slice.len());
                         let name_bytes = name_slice.as_bytes();
-                        if name_bytes.is_empty() || !is_scan_ident_start(name_bytes[0]) {
+                        if !name_bytes.first().is_some_and(|&b| is_scan_ident_start(b)) {
                             break;
                         }
                         let name_len = name_bytes
                             .iter()
                             .take_while(|b| is_scan_ident_continue(**b))
                             .count();
-                        let name = name_slice[..name_len].to_string();
+                        let name = name_slice.get(..name_len).unwrap_or("").to_string();
                         let name_col = indent + pub_len + kw.len() + ws_after_kw;
 
                         let kind = if kw == "type " && after_kw.contains('|') {
@@ -786,15 +797,15 @@ pub fn compute_document_symbols(src: &str) -> Vec<GiftDocumentSymbol> {
                 // 1. Nested methods: `fn`, `decide`, `on`
                 for kw in MEMBER_METHODS {
                     if let Some(after_kw) = after_pub.strip_prefix(kw) {
-                        let ws_after_kw = after_kw.len() - after_kw.trim_start().len();
-                        let name_slice = &after_kw[ws_after_kw..];
+                        let name_slice = after_kw.trim_start();
+                        let ws_after_kw = after_kw.len().saturating_sub(name_slice.len());
                         let name_bytes = name_slice.as_bytes();
-                        if !name_bytes.is_empty() && is_scan_ident_start(name_bytes[0]) {
+                        if name_bytes.first().is_some_and(|&b| is_scan_ident_start(b)) {
                             let name_len = name_bytes
                                 .iter()
                                 .take_while(|b| is_scan_ident_continue(**b))
                                 .count();
-                            let name = name_slice[..name_len].to_string();
+                            let name = name_slice.get(..name_len).unwrap_or("").to_string();
                             let name_col = indent + pub_len + kw.len() + ws_after_kw;
                             let (end_line, end_col_bytes) =
                                 scan_block_end(&lines, line_idx, opens, closes);
@@ -888,13 +899,13 @@ pub fn compute_document_symbols(src: &str) -> Vec<GiftDocumentSymbol> {
                 // 3. Nested fields: `[pub ]<ident>: <Type> [= <default>]`
                 if !matched_member {
                     let bytes = after_pub.as_bytes();
-                    if !bytes.is_empty() && is_scan_ident_start(bytes[0]) {
+                    if bytes.first().is_some_and(|&b| is_scan_ident_start(b)) {
                         let name_len = bytes
                             .iter()
                             .take_while(|b| is_scan_ident_continue(**b))
                             .count();
-                        let field_name = &after_pub[..name_len];
-                        let after_name = after_pub[name_len..].trim_start();
+                        let field_name = after_pub.get(..name_len).unwrap_or("");
+                        let after_name = after_pub.get(name_len..).unwrap_or("").trim_start();
                         if !is_gift_keyword(field_name)
                             && after_name.starts_with(':')
                             && !after_name.starts_with("::")
@@ -985,8 +996,10 @@ fn is_declaration_site(raw_line: &str, ident_start: usize) -> bool {
     let prefix = prefix_raw.trim_end();
     for kw in DECL_KWS {
         if let Some(before) = prefix.strip_suffix(kw) {
-            let boundary_ok =
-                before.is_empty() || !is_scan_ident_continue(before.as_bytes()[before.len() - 1]);
+            let boundary_ok = before
+                .as_bytes()
+                .last()
+                .is_none_or(|&b| !is_scan_ident_continue(b));
             if boundary_ok {
                 return true;
             }
@@ -1019,12 +1032,12 @@ pub fn compute_references(
             let len = bytes.len();
             let mut i: usize = 0;
 
-            while i < len {
+            while let Some(&b) = bytes.get(i) {
                 if block_comment_depth > 0 {
-                    if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                    if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
                         block_comment_depth += 1;
                         i += 2;
-                    } else if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                    } else if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
                         block_comment_depth -= 1;
                         i += 2;
                     } else {
@@ -1032,22 +1045,22 @@ pub fn compute_references(
                     }
                     continue;
                 }
-                if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+                if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
                     break;
                 }
-                if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
                     block_comment_depth = 1;
                     i += 2;
                     continue;
                 }
-                if bytes[i] == b'\x22' {
+                if b == b'\x22' {
                     i += 1;
-                    while i < len {
-                        if bytes[i] == b'\\' {
+                    while let Some(&sc) = bytes.get(i) {
+                        if sc == b'\\' {
                             i = (i + 2).min(len);
                             continue;
                         }
-                        if bytes[i] == b'\x22' {
+                        if sc == b'\x22' {
                             i += 1;
                             break;
                         }
@@ -1055,12 +1068,12 @@ pub fn compute_references(
                     }
                     continue;
                 }
-                if is_scan_ident_start(bytes[i]) {
+                if is_scan_ident_start(b) {
                     let start = i;
-                    while i < len && is_scan_ident_continue(bytes[i]) {
+                    while bytes.get(i).is_some_and(|&c| is_scan_ident_continue(c)) {
                         i += 1;
                     }
-                    if raw_line[start..i] == target {
+                    if raw_line.get(start..i) == Some(target.as_str()) {
                         if !include_declaration && is_declaration_site(raw_line, start) {
                             continue;
                         }
@@ -1158,7 +1171,7 @@ fn is_gift_keyword(ident: &str) -> bool {
 
 fn is_valid_gift_identifier(name: &str) -> bool {
     let bytes = name.as_bytes();
-    if bytes.is_empty() || !is_scan_ident_start(bytes[0]) {
+    if !bytes.first().is_some_and(|&b| is_scan_ident_start(b)) {
         return false;
     }
     bytes.iter().all(|b| is_scan_ident_continue(*b)) && !is_gift_keyword(name)
@@ -1170,15 +1183,15 @@ fn is_byte_pos_in_code(src: &str, target_line: usize, target_byte_col: usize) ->
         let bytes = raw_line.as_bytes();
         let len = bytes.len();
         let mut i: usize = 0;
-        while i < len {
+        while let Some(&b) = bytes.get(i) {
             if line_idx == target_line && i == target_byte_col {
                 return block_comment_depth == 0;
             }
             if block_comment_depth > 0 {
-                if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
                     block_comment_depth += 1;
                     i += 2;
-                } else if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                } else if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
                     block_comment_depth -= 1;
                     i += 2;
                 } else {
@@ -1186,26 +1199,26 @@ fn is_byte_pos_in_code(src: &str, target_line: usize, target_byte_col: usize) ->
                 }
                 continue;
             }
-            if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
                 if line_idx == target_line && target_byte_col >= i {
                     return false;
                 }
                 break;
             }
-            if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
                 block_comment_depth = 1;
                 i += 2;
                 continue;
             }
-            if bytes[i] == b'\x22' {
+            if b == b'\x22' {
                 let str_start = i;
                 i += 1;
-                while i < len {
-                    if bytes[i] == b'\\' {
+                while let Some(&sc) = bytes.get(i) {
+                    if sc == b'\\' {
                         i = (i + 2).min(len);
                         continue;
                     }
-                    if bytes[i] == b'\x22' {
+                    if sc == b'\x22' {
                         i += 1;
                         break;
                     }
@@ -1335,9 +1348,8 @@ pub(super) fn cursor_byte_offset(src: &str, target_line: usize, target_col: usiz
     let mut line_start = 0usize;
     for (idx, ch) in src.char_indices() {
         if current_line == target_line {
-            let line_tail = &src[line_start..];
-            let line_end_rel = line_tail.find('\n').unwrap_or(line_tail.len());
-            let line_str = &line_tail[..line_end_rel];
+            let line_tail = src.get(line_start..).unwrap_or("");
+            let line_str = line_tail.split_once('\n').map_or(line_tail, |(l, _)| l);
             let offset = line_start + utf16_col_to_byte_offset(line_str, target_utf16);
             debug_assert!(src.is_char_boundary(offset));
             return Some(offset);
@@ -1348,7 +1360,7 @@ pub(super) fn cursor_byte_offset(src: &str, target_line: usize, target_col: usiz
         }
     }
     if current_line == target_line {
-        let line_tail = &src[line_start..];
+        let line_tail = src.get(line_start..).unwrap_or("");
         let offset = line_start + utf16_col_to_byte_offset(line_tail, target_utf16);
         debug_assert!(src.is_char_boundary(offset));
         Some(offset)
@@ -1367,18 +1379,17 @@ pub(super) fn find_active_call_at_position(src: &str, line: usize, character: us
     let mut last_ident: Option<String> = None;
     let mut i: usize = 0;
 
-    while i < len {
-        let c = bytes[i];
-        if c == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+    while let Some(&c) = bytes.get(i) {
+        if c == b'/' && bytes.get(i + 1) == Some(&b'/') {
             i += 2;
-            while i < len && bytes[i] != b'\n' {
+            while bytes.get(i).is_some_and(|&b| b != b'\n') {
                 i += 1;
             }
             continue;
         }
-        if c == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+        if c == b'/' && bytes.get(i + 1) == Some(&b'*') {
             i += 2;
-            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+            while i + 1 < len && !(bytes.get(i) == Some(&b'*') && bytes.get(i + 1) == Some(&b'/')) {
                 i += 1;
             }
             i = (i + 2).min(len);
@@ -1387,12 +1398,12 @@ pub(super) fn find_active_call_at_position(src: &str, line: usize, character: us
         if c == b'\x22' {
             last_ident = None;
             i += 1;
-            while i < len {
-                if bytes[i] == b'\\' {
+            while let Some(&sc) = bytes.get(i) {
+                if sc == b'\\' {
                     i = (i + 2).min(len);
                     continue;
                 }
-                if bytes[i] == b'\x22' {
+                if sc == b'\x22' {
                     i += 1;
                     break;
                 }
@@ -1402,10 +1413,10 @@ pub(super) fn find_active_call_at_position(src: &str, line: usize, character: us
         }
         if is_scan_ident_start(c) {
             let start = i;
-            while i < len && is_scan_ident_continue(bytes[i]) {
+            while bytes.get(i).is_some_and(|&b| is_scan_ident_continue(b)) {
                 i += 1;
             }
-            last_ident = Some(prefix[start..i].to_string());
+            last_ident = prefix.get(start..i).map(str::to_string);
             continue;
         }
         if c == b'(' {
@@ -1511,9 +1522,9 @@ fn find_callable_signature(src: &str, callee: &str) -> Option<(String, Vec<Strin
         {
             let trimmed_after = after_name.trim_start();
             if let Some(after_open) = trimmed_after.strip_prefix('(')
-                && let Some(close_idx) = after_open.find(')')
+                && let Some((params_str, _)) = after_open.split_once(')')
             {
-                let fields = parse_field_list(&after_open[..close_idx]);
+                let fields = parse_field_list(params_str);
                 let param_labels: Vec<String> = fields
                     .into_iter()
                     .map(|(fname, ftype)| {

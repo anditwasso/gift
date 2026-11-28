@@ -5,16 +5,14 @@
 -- @discipline(FormalVerificationAndLogic)
 -- @axis(VerificationAndTCB)
 
+import Gift.Semantics.Gift61_Hop2_StaticSemanticsParetoAndFullChain
+
 namespace Gift54_Wall2Rust0AndEvidenceLattice
 
 /-! ## 1. 4-Tier Evidence Lattice & Anti-Laundering Laws (`G-17`) -/
 
-inductive Evidence where
-  | draft
-  | guarded
-  | dst
-  | proven
-  deriving DecidableEq, Repr
+/-- Unified 4-tier verification evidence lattice (canonical: `Gift.Hop2.Evidence`). -/
+abbrev Evidence := Gift.Hop2.Evidence
 
 def evRank : Evidence → Nat
   | .draft   => 0

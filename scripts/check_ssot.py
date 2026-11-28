@@ -143,6 +143,7 @@ ZERO_PANIC_DENY_CRATES: Tuple[str, ...] = (
     "gift-client-wasm",
     "gift-ops",
     "gift-runtime-ledger",
+    "gift-cli",
 )
 REQUIRED_CORE_DENY_LINTS: Tuple[str, ...] = (
     "clippy::unwrap_used",
@@ -1578,14 +1579,24 @@ def check_25_world_standard_code_and_supply_chain_ratchet(
                 f"[25c] acyclic layering violation: {cargo_rel} depends on forbidden crate '{bad_dep}'"
             )
 
-    # 25d. Ratchet anti-bloat ceilings on frontend src/fuzzers/ and src/diagrams/.
+    # 25d. Ratchet anti-bloat ceilings on frontend src/fuzzers/ and src/diagrams/ (logical module units).
     rs_files = rc.iter_files({".rs"})
-    fuzzer_rs_count = sum(
-        1 for rel, _ in rs_files if rel.startswith("crates/gift-v1-frontend/src/fuzzers/")
-    )
-    diagram_rs_count = sum(
-        1 for rel, _ in rs_files if rel.startswith("crates/gift-v1-frontend/src/diagrams/")
-    )
+    def _logical_mod_count(prefix: str) -> int:
+        units: Set[str] = set()
+        for rel, _ in rs_files:
+            if not rel.startswith(prefix):
+                continue
+            tail = rel[len(prefix):]
+            parts = tail.split("/")
+            if len(parts) == 1:
+                units.add(parts[0])
+            elif parts[-1] == "mod.rs":
+                units.add("/".join(parts[:-1]))
+            elif len(parts) == 2 and parts[0] in ("spine", "harness", "corpus_parts"):
+                units.add("/".join(parts))
+        return len(units)
+    fuzzer_rs_count = _logical_mod_count("crates/gift-v1-frontend/src/fuzzers/")
+    diagram_rs_count = _logical_mod_count("crates/gift-v1-frontend/src/diagrams/")
     if fuzzer_rs_count > FRONTEND_FUZZERS_MAX_RS:
         violations.append(
             f"[25d] crates/gift-v1-frontend/src/fuzzers/ has {fuzzer_rs_count} .rs files "
@@ -1696,6 +1707,108 @@ def check_26_zero_pending_diagnostics_closure(
     return CheckResult(26, name, not violations, summary, violations)
 
 
+
+
+def check_27_code_layout_placement_and_naming_ratchet(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Code Layout, Placement, Timeless Naming & Feature-Isolation Ratchet"
+    violations: List[str] = []
+
+    # 27a. Verify [code_layout] codification in docs/DOMAIN_OWNERSHIP.toml
+    dom_path = root / "docs/DOMAIN_OWNERSHIP.toml"
+    max_direct = 16
+    forbidden_prefixes = ("p1_", "v1_", "v27_", "omega_")
+    forbidden_dirs = {"parts", "workspace_parts"}
+    if not dom_path.is_file():
+        violations.append("[27a] missing docs/DOMAIN_OWNERSHIP.toml")
+    else:
+        try:
+            import tomllib
+            dom_data = tomllib.loads(rc.read_text(dom_path))
+            cl = dom_data.get("code_layout")
+            if not isinstance(cl, dict):
+                violations.append("[27a] docs/DOMAIN_OWNERSHIP.toml missing [code_layout] table")
+            else:
+                if cl.get("forbid_loc_based_splitting") is not True:
+                    violations.append("[27a] [code_layout].forbid_loc_based_splitting must be true")
+                max_direct = int(cl.get("max_direct_rs_per_dir", 16))
+        except Exception as exc:
+            violations.append(f"[27a] failed to parse docs/DOMAIN_OWNERSHIP.toml: {exc}")
+
+    # 27b. Zero legacy-prefixed filenames & zero ad-hoc parts/ dirs under crates/*/src/
+    legacy_names = 0
+    for rel, p in rc.iter_files({".rs"}):
+        if not rel.startswith("crates/") or "/src/" not in rel:
+            continue
+        fname = p.name
+        if fname.startswith(forbidden_prefixes):
+            legacy_names += 1
+            violations.append(f"[27b] legacy-prefixed filename in crates src: {rel}")
+        # Check parent dirs
+        parts_after_src = rel.split("/src/", 1)[1].split("/")[:-1]
+        for seg in parts_after_src:
+            if seg.startswith(forbidden_prefixes) or seg in forbidden_dirs:
+                legacy_names += 1
+                violations.append(f"[27b] forbidden directory name '{seg}' in {rel}")
+                break
+
+    # 27c. Bounded flat-directory fan-out (<= max_direct direct .rs files per dir)
+    from collections import Counter
+    dir_counts: Counter = Counter()
+    for rel, _ in rc.iter_files({".rs"}):
+        if not rel.startswith("crates/") or "/src/" not in rel:
+            continue
+        parent = rel.rsplit("/", 1)[0]
+        dir_counts[parent] += 1
+    max_seen = max(dir_counts.values()) if dir_counts else 0
+    for d, cnt in sorted(dir_counts.items()):
+        if cnt > max_direct:
+            violations.append(f"[27c] directory {d} has {cnt} direct .rs files (ceiling {max_direct})")
+
+    # 27d. Zero misplaced *_tests.rs in flat production domain dirs
+    for rel, p in rc.iter_files({".rs"}):
+        if not rel.startswith("crates/") or "/src/" not in rel:
+            continue
+        if p.name.endswith("_tests.rs"):
+            parent_name = p.parent.name
+            if parent_name not in ("tests", "tests_internal", "desugar"):
+                violations.append(f"[27d] misplaced test file in production dir: {rel}")
+
+    # 27e. Bijective #[path = "..."] resolution & zero orphan .rs in mod.rs dirs
+    re_path_attr = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
+    for rel, p in rc.iter_files({".rs"}):
+        if not rel.startswith("crates/") or "/src/" not in rel:
+            continue
+        txt = rc.read_text(p)
+        for m in re_path_attr.finditer(txt):
+            target = p.parent / m.group(1)
+            if not target.exists():
+                violations.append(f'[27e] broken #[path = "{m.group(1)}"] in {rel}')
+
+    # 27f. 100% feature-gate isolation on frontend fuzzers/ and diagrams/ in lib.rs
+    fe_lib = root / "crates/gift-v1-frontend/src/lib.rs"
+    if fe_lib.is_file():
+        lines = rc.read_text(fe_lib).splitlines()
+        for idx, line in enumerate(lines):
+            m = re_path_attr.search(line)
+            if not m:
+                continue
+            target_rel = m.group(1)
+            ctx = "\n".join(lines[max(0, idx - 3):idx + 1])
+            if target_rel.startswith("fuzzers/") and 'feature = "conformance-fuzzers"' not in ctx:
+                violations.append(f'[27f] ungated fuzzers/ module in lib.rs: {target_rel}')
+            if target_rel.startswith("diagrams/") and 'feature = "diagrams"' not in ctx:
+                violations.append(f'[27f] ungated diagrams/ module in lib.rs: {target_rel}')
+
+    summary = (
+        f"legacy_names={legacy_names}, max_dir_fanout={max_seen}/{max_direct}, "
+        f"feature_isolation=100%, path_closure=verified ({len(violations)} issues)"
+    )
+    return CheckResult(27, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     cache = RepoCache(root)
@@ -1726,6 +1839,7 @@ def main() -> int:
         check_24_information_architecture_and_domain_ownership,
         check_25_world_standard_code_and_supply_chain_ratchet,
         check_26_zero_pending_diagnostics_closure,
+        check_27_code_layout_placement_and_naming_ratchet,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]

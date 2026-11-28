@@ -91,20 +91,20 @@ pub fn try_dispatch_v27_subcommand(args: &[String]) -> Option<i32> {
 }
 
 fn read_p1_source_arg(cmd_name: &str, args: &[String]) -> Result<(String, String), i32> {
-    if args.is_empty() {
+    let Some((first, rest)) = args.split_first() else {
         eprintln!("usage: giftc {cmd_name} <file.gift> | --inline <source>");
         return Err(GiftExitCode::UsageOrIo.as_i32());
-    }
+    };
 
-    if args[0] == "--inline" {
-        if args.len() < 2 {
+    if first == "--inline" {
+        if rest.is_empty() {
             eprintln!("{cmd_name}: missing source string after --inline");
             return Err(GiftExitCode::UsageOrIo.as_i32());
         }
-        return Ok(("inline_p1".to_string(), args[1..].join(" ")));
+        return Ok(("inline_p1".to_string(), rest.join(" ")));
     }
 
-    let path = Path::new(&args[0]);
+    let path = Path::new(first);
     let module_name = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -150,29 +150,29 @@ fn cmd_p1_check(args: &[String]) -> i32 {
 }
 
 fn cmd_p1_build(args: &[String]) -> i32 {
-    if args.is_empty() {
+    let Some((first, rest)) = args.split_first() else {
         eprintln!("usage: giftc p1-build <file.gift> [--out <out.rs>] | --inline <source>");
         return GiftExitCode::UsageOrIo.as_i32();
-    }
+    };
 
-    let (module_name, source, out_path) = if args[0] == "--inline" {
-        if args.len() < 2 {
+    let (module_name, source, out_path) = if first == "--inline" {
+        if rest.is_empty() {
             eprintln!("p1-build: missing source string after --inline");
             return GiftExitCode::UsageOrIo.as_i32();
         }
-        ("inline_p1".to_string(), args[1..].join(" "), None)
+        ("inline_p1".to_string(), rest.join(" "), None)
     } else {
         let mut input_path: Option<PathBuf> = None;
         let mut out_file: Option<PathBuf> = None;
         let mut idx = 0;
-        while idx < args.len() {
-            match args[idx].as_str() {
+        while let Some(arg) = args.get(idx) {
+            match arg.as_str() {
                 "--out" | "-o" => {
-                    if idx + 1 >= args.len() {
-                        eprintln!("p1-build: missing output path after `{}`", args[idx]);
+                    let Some(next_arg) = args.get(idx + 1) else {
+                        eprintln!("p1-build: missing output path after `{arg}`");
                         return GiftExitCode::UsageOrIo.as_i32();
-                    }
-                    out_file = Some(PathBuf::from(&args[idx + 1]));
+                    };
+                    out_file = Some(PathBuf::from(next_arg));
                     idx += 2;
                 }
                 flag if flag.starts_with('-') => {
@@ -288,19 +288,19 @@ fn cmd_lsp_stdio(args: &[String]) -> i32 {
 }
 
 fn cmd_v27_lex(args: &[String]) -> i32 {
-    if args.is_empty() {
+    let Some((first, rest)) = args.split_first() else {
         eprintln!("usage: giftc v27-lex <file.gift> | --inline <source>");
         return GiftExitCode::UsageOrIo.as_i32();
-    }
+    };
 
-    let source = if args[0] == "--inline" {
-        if args.len() < 2 {
+    let source = if first == "--inline" {
+        if rest.is_empty() {
             eprintln!("v27-lex: missing source string after --inline");
             return GiftExitCode::UsageOrIo.as_i32();
         }
-        args[1..].join(" ")
+        rest.join(" ")
     } else {
-        let path = Path::new(&args[0]);
+        let path = Path::new(first);
         match fs::read_to_string(path) {
             Ok(content) => content,
             Err(err) => {
@@ -483,11 +483,11 @@ fn build_whitelisted_verifier_args(args: &[String]) -> Result<Option<Vec<String>
     let mut has_rust0 = false;
     let mut idx = 0usize;
 
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--strict" | "--forbid-heap-alloc" => {
-                forward_args.push(args[idx].clone());
+                forward_args.push(arg.clone());
                 idx += 1;
             }
             flag @ ("--rust0" | "--cert" | "--gift-src" | "--bin") => {

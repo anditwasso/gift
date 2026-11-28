@@ -12,7 +12,7 @@ Zero-dependency stdlib-only checker verifying all 7 cross-stack parity axes:
           across `crates/gift-codec/src/`, `crates/gift-verifier/src/`, and
           `docs/spec/ref/wire_formats.schema.json`.
   Axis 4: Target-derived stack bound (`thread_stack_bytes / 4`) across
-          `crates/gift-v1-frontend/src/analysis/stack_bound.rs`,
+          `crates/gift-v1-frontend/src/analysis/security/stack_bound.rs`,
           `crates/gift-verifier/src/rust0_ast_verifier.rs`, and Lean `Gift03` & `Gift63`.
   Axis 5: All 7 Class 1 limits laws in
           `crates/gift-v1-frontend/src/workspace/workspace_manifest.rs`.
@@ -361,9 +361,9 @@ def _check_axis3_crypto_domains(root: Path, wire_data: dict | None, errors: list
 
 def _check_axis4_stack_bound(root: Path, errors: list[str]) -> None:
     """Axis 4: Target-derived stack bound (`thread_stack_bytes / 4`) across Rust & Lean."""
-    sb_path = root / "crates/gift-v1-frontend/src/analysis/stack_bound.rs"
+    sb_path = root / "crates/gift-v1-frontend/src/analysis/security/stack_bound.rs"
     if not sb_path.exists():
-        errors.append("Axis 4: Missing crates/gift-v1-frontend/src/analysis/stack_bound.rs")
+        errors.append("Axis 4: Missing crates/gift-v1-frontend/src/analysis/security/stack_bound.rs")
     else:
         sb_src = sb_path.read_text(encoding="utf-8")
         for needle in ("thread_stack_bytes / 4", "max_step_stack_bytes", "from_thread_stack"):

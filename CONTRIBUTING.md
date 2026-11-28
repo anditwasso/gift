@@ -36,6 +36,15 @@ RUSTFLAGS="-C debuginfo=2" cargo test -p <crate> <test_name>
 4. **单一诊断真源（`docs/spec/ref/diagnostics.json`）**：所有编译器诊断码、级别与结构契约均以 [docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json) 为唯一权威真源，严禁另建平行诊断清单或手工复制。
 5. **Thin 3-View 域主权注册表（`docs/DOMAIN_OWNERSHIP.toml`）**：规范、ADR 与状态投影的域主权与归属边界以 [docs/DOMAIN_OWNERSHIP.toml](docs/DOMAIN_OWNERSHIP.toml) 为准；任何跨 crate 依赖、目标资源预算（按 `gift.toml` `[limits.*]` 分目标配置，而非全局固定硬红线）或模块状态变更，须在同一 PR 中同步核查 [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)、[docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) 与 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md)。
 
+## 代码布局、归属与防蔓延规范
+
+权威规范见 [docs/architecture/ARCHITECTURE_STANDARD.md](docs/architecture/ARCHITECTURE_STANDARD.md) 第 13 节与 [docs/DOMAIN_OWNERSHIP.toml](docs/DOMAIN_OWNERSHIP.toml) `[code_layout]`：
+
+- **禁止按任意行数（LOC）拆分**：严禁按任意 LOC 上限拆分 Rust 文件；仅沿 Parnas 正交变化轴、信任边界或生产/测试边界拆分模块。
+- **信任边界与特性门控隔离**：核心编译器模块 MUST NOT 导入 `fuzzers/` 或 `diagrams/`。
+- **扁平目录收敛与测试隔离**：扁平领域目录的直接 `.rs` 文件数须保持 `<= 16`（超出时按内聚子域归组），且 `*_tests.rs` 不得混置于扁平生产目录中。
+- **自动化门禁校验**：上述规则由 [scripts/check_ssot.py](scripts/check_ssot.py) Check 27 自动校验。
+
 ## 工作跟踪契约与 Pull Request 流程
 
 - 所有功能开发、缺陷修复、架构演进及规范变更均须关联对应的 Issue、RFC（[rfcs/README.md](rfcs/README.md)）、ADR（[docs/adr/README.md](docs/adr/README.md)）或已知缺口（[OPEN_GAPS.md](OPEN_GAPS.md)）。

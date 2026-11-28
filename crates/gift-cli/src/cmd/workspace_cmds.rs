@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 fn handle_workspace(args: &[String]) -> ExitCode {
-    if args.is_empty() {
+    let Some((first, rest)) = args.split_first() else {
         write_stderr_line(WORKSPACE_USAGE);
         return GiftExitCode::UsageOrIo.to_exit_code();
-    }
-    if args[0] == "-h" || args[0] == "--help" {
+    };
+    if first == "-h" || first == "--help" {
         return match write_stdout_line(WORKSPACE_USAGE) {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         };
     }
 
-    if matches!(args[0].as_str(), "check" | "build" | "run") {
-        let mode = args[0].as_str();
-        let parsed = match parse_workspace_spine_args(mode, &args[1..]) {
+    if matches!(first.as_str(), "check" | "build" | "run") {
+        let mode = first.as_str();
+        let parsed = match parse_workspace_spine_args(mode, rest) {
             Ok(Some(p)) => p,
             Ok(None) => {
                 return match write_stdout_line(WORKSPACE_USAGE) {
@@ -39,11 +39,11 @@ fn handle_workspace(args: &[String]) -> ExitCode {
         };
     }
 
-    if args.len() != 1 || args[0].starts_with('-') {
+    if !rest.is_empty() || first.starts_with('-') {
         write_stderr_line(WORKSPACE_USAGE);
         return GiftExitCode::UsageOrIo.to_exit_code();
     }
-    match cmd_workspace(&PathBuf::from(&args[0])) {
+    match cmd_workspace(&PathBuf::from(first)) {
         Ok(json) => {
             let enveloped = wrap_raw_json_str_envelope("workspace", true, &json);
             match write_stdout_line(&enveloped) {
@@ -62,8 +62,8 @@ fn handle_repro(args: &[String]) -> ExitCode {
     let mut dir: Option<PathBuf> = None;
     let mut epoch: u64 = 1_764_000_000;
     let mut idx = 0;
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "--epoch" => {
                 let Some(val) = args.get(idx + 1) else {
                     write_stderr_line("error: `--epoch` requires an integer");
@@ -121,8 +121,8 @@ fn handle_project(args: &[String]) -> ExitCode {
     let mut target: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
     let mut idx = 0;
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "--out" | "-o" => {
                 let Some(dir) = args.get(idx + 1) else {
                     write_stderr_line("error: `--out` requires a directory argument");
@@ -175,7 +175,7 @@ fn handle_project(args: &[String]) -> ExitCode {
 }
 
 fn handle_lsp(args: &[String]) -> ExitCode {
-    if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
+    if matches!(args, [arg] if arg == "-h" || arg == "--help") {
         return match write_stdout_line("USAGE: giftc lsp") {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
@@ -200,8 +200,8 @@ fn handle_bindgen(args: &[String]) -> ExitCode {
     let mut target: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
     let mut idx = 0;
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 return match write_stdout_line(
                     "USAGE: giftc bindgen <file-or-dir> [--out <dir> | -o <dir>]",
@@ -258,8 +258,8 @@ fn handle_docs_sync(args: &[String]) -> ExitCode {
     let mut out_dir: Option<PathBuf> = None;
     let mut verify_ssot = false;
     let mut idx = 0;
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 return match write_stdout_line(
                     "USAGE: giftc docs-sync [--verify-ssot] [<repo_root>] | giftc docs-sync <dir> --out <dir>",
@@ -335,9 +335,9 @@ fn handle_docs_sync(args: &[String]) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
-    if let Some(code) = gift_cli::cli_dispatch::try_dispatch_v27_subcommand(&args[1..]) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = gift_cli::cli_dispatch::try_dispatch_v27_subcommand(&args) {
         return exit_from_i32(code);
     }
-    dispatch(&args[1..])
+    dispatch(&args)
 }

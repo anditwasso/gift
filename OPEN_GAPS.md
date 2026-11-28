@@ -24,9 +24,9 @@
 - **状态**：**已闭合（Closed / Implemented）**
 - **规范与 ADR 锚点**：[ADR-072](docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[ADR-074](docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)、[docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)、[docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md](docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) §5。
 - **已落地源码锚点**：
-  - 量纲解析与 $\mathbb{Z}^7$ 标度对齐算术引擎：[crates/gift-v1-frontend/src/analysis/decimal_units_lowering.rs](crates/gift-v1-frontend/src/analysis/decimal_units_lowering.rs)（`ParsedUnitLiteral`、`parse_unit_literal`、`unit_dim_for_suffix`、`align_scales_i128`、`check_same_unit`、`checked_unit_add`/`sub`/`cmp`/`mul`/`div`/`rem`、`format_decimal_value`、`ERR_NUM_UNIT_MISMATCH`）；
-  - 原生统一词法、CST 与直接降级路径：[crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs](crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs)（`lex_bytes`、`lex_bytes_strict_p1`）、[crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs](crates/gift-v1-frontend/src/frontend/v27_unified_cst/mod.rs)（`parse_cst_unit_literal`）、[crates/gift-v1-frontend/src/frontend/v27_unified_direct_lower.rs](crates/gift-v1-frontend/src/frontend/v27_unified_direct_lower/mod.rs)；
-  - 解释器同步落地：[crates/gift-v1-frontend/src/codegen/v27_interp.rs](crates/gift-v1-frontend/src/codegen/v27_interp.rs)。
+  - 量纲解析与 $\mathbb{Z}^7$ 标度对齐算术引擎：[crates/gift-v1-frontend/src/analysis/decimal_units_lowering.rs](crates/gift-v1-frontend/src/analysis/lowering/decimal_units_lowering.rs)（`ParsedUnitLiteral`、`parse_unit_literal`、`unit_dim_for_suffix`、`align_scales_i128`、`check_same_unit`、`checked_unit_add`/`sub`/`cmp`/`mul`/`div`/`rem`、`format_decimal_value`、`ERR_NUM_UNIT_MISMATCH`）；
+  - 原生统一词法、CST 与直接降级路径：[crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs](crates/gift-v1-frontend/src/frontend/unified_lexer.rs)（`lex_bytes`、`lex_bytes_strict_p1`）、[crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs](crates/gift-v1-frontend/src/frontend/unified_cst/mod.rs)（`parse_cst_unit_literal`）、[crates/gift-v1-frontend/src/frontend/v27_unified_direct_lower.rs](crates/gift-v1-frontend/src/frontend/unified_direct_lower/mod.rs)；
+  - 解释器同步落地：[crates/gift-v1-frontend/src/codegen/v27_interp.rs](crates/gift-v1-frontend/src/codegen/targets/interp.rs)。
 - **闭合结论**：表层带单位后缀与小数点量纲字面量（如 `100USD`、`10.50d`）已实现词法切分 → CST/HIR `Decimal<C, scale>` 表示 → `i128` 标度对齐 `checked` 算术与同名单位加减比较校验（跨单位返回 `E-NUM-UNIT-MISMATCH`）→ 解释器同步执行的全链路贯通。
 
 ### `GAP-02`（已闭合）：原生主干管线 HIR 范式类型检查器完整接线
@@ -34,8 +34,8 @@
 - **状态**：**已闭合（Closed / Implemented）**
 - **规范与 ADR 锚点**：[ADR-072](docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[ADR-074](docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)、[docs/spec/M4_SEMANTICS_TYPES_PROOFS.md](docs/spec/M4_SEMANTICS_TYPES_PROOFS.md)、[docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md](docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) §5。
 - **已落地源码锚点**：
-  - 原生 HIR→范式检查器桥接：[crates/gift-v1-frontend/src/fuzzers/v27_final_paradigm_checker.rs](crates/gift-v1-frontend/src/fuzzers/v27_final_paradigm_checker.rs)（`check_hir_with_final_paradigm`、`FinalParadigmChecker`）；
-  - CLI 检查入口、统一检查管线与 THIR 阶段接线：[crates/gift-cli/src/cmd/core_cmds.rs](crates/gift-cli/src/cmd/core_cmds.rs)、[crates/gift-v1-frontend/src/frontend/unified_check_pipeline.rs](crates/gift-v1-frontend/src/frontend/unified_check_pipeline/mod.rs)（`guard_legacy_ir_mode`）、[crates/gift-v1-frontend/src/spine/spine_stage3_thir.rs](crates/gift-v1-frontend/src/spine/spine_stage3_thir/mod.rs)。
+  - 原生 HIR→范式检查器桥接：[crates/gift-v1-frontend/src/fuzzers/v27_final_paradigm_checker.rs](crates/gift-v1-frontend/src/analysis/dst/unified_paradigm_checker/mod.rs)（`check_hir_with_final_paradigm`、`FinalParadigmChecker`）；
+  - CLI 检查入口、统一检查管线与 THIR 阶段接线：[crates/gift-cli/src/cmd/core_cmds.rs](crates/gift-cli/src/cmd/core_cmds.rs)、[crates/gift-v1-frontend/src/frontend/unified_check_pipeline.rs](crates/gift-v1-frontend/src/frontend/unified_check_pipeline/mod.rs)（`guard_legacy_ir_mode`）、[crates/gift-v1-frontend/src/spine/spine_stage3_thir.rs](crates/gift-v1-frontend/src/spine/stages/spine_stage3_thir/mod.rs)。
 - **闭合结论**：原生 HIR（`crate::Program`）已通过 `check_hir_with_final_paradigm` 默认接入 `unified_check_pipeline.rs` 与 `spine_stage3_thir.rs`，默认 `giftc check` 单主干全量执行 `E-PAR-*` / `E-TYP-*` 范式语义校验，消除独立 AST 双轨验证路径。
 
 ### `GAP-03`（已闭合）：原生多文件模块与工作区装配层完备化
@@ -45,7 +45,7 @@
 - **已落地源码锚点**：
   - 文件即模块解析与通配导入门禁：[crates/gift-v1-frontend/src/frontend/module_resolver.rs](crates/gift-v1-frontend/src/frontend/module_resolver.rs)（`derive_module_name_from_path`、`is_private_ident`、`is_companion_test_file`、`validate_no_wildcard_import`、`ERR_MOD_WILDCARD_IMPORT_FORBIDDEN`）；
   - 跨模块严格链接与可见性/DAG 校验：[crates/gift-v1-frontend/src/workspace/cross_module_linker.rs](crates/gift-v1-frontend/src/workspace/cross_module_linker.rs)（`link_modules_strict`、`check_visibility_escapes`、`ERR_VIS_ESCAPE`、`check_wildcard_imports`、`validate_package_dependency_dag`、`ERR_PKG_CYCLIC_DEPENDENCY`、`validate_diamond_dependencies`、`PackageDepPin`）；
-  - 工作区发现、清单编排与单主干多文件编译：[crates/gift-v1-frontend/src/workspace/workspace_manifest.rs](crates/gift-v1-frontend/src/workspace/workspace_manifest/mod.rs)、[crates/gift-v1-frontend/src/workspace/workspace_builder.rs](crates/gift-v1-frontend/src/workspace/workspace_builder/mod.rs)（`discover_workspace_from_manifest_dir`、`DiscoveredWorkspace`）、[crates/gift-v1-frontend/src/spine/spine_workspace_compiler.rs](crates/gift-v1-frontend/src/spine/spine_workspace_compiler/mod.rs)（`compile_workspace_from_manifest_dir`、`run_workspace_from_manifest_dir_on_vm`）；
+  - 工作区发现、清单编排与单主干多文件编译：[crates/gift-v1-frontend/src/workspace/workspace_manifest.rs](crates/gift-v1-frontend/src/workspace/workspace_manifest/mod.rs)、[crates/gift-v1-frontend/src/workspace/workspace_builder.rs](crates/gift-v1-frontend/src/workspace/workspace_builder/mod.rs)（`discover_workspace_from_manifest_dir`、`DiscoveredWorkspace`）、[crates/gift-v1-frontend/src/spine/spine_workspace_compiler.rs](crates/gift-v1-frontend/src/spine/stages/spine_workspace_compiler/mod.rs)（`compile_workspace_from_manifest_dir`、`run_workspace_from_manifest_dir_on_vm`）；
   - 多文件夹具：[examples/workspaces/vault_ledger](examples/workspaces/vault_ledger)。
 - **闭合结论**：原生单主干编译器已可直接从 `gift.toml` 入口完成多文件模块发现、可见性逃逸与通配符导入拒绝、依赖 DAG / 菱形依赖校验及跨文件单主干编译与 VM 执行。
 

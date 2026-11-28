@@ -236,3 +236,35 @@ owns = [
   "accepted_and_superseded_decision_registry",
   "historical_rationale_and_domain_binding_matrix",
 ]
+
+[code_layout]
+forbid_loc_based_splitting = true
+max_direct_rs_per_dir = 16
+forbid_core_to_optional_imports = ["fuzzers", "diagrams"]
+forbid_flat_test_files_in_prod_dirs = true
+
+[code_layout.allowed_frontend_subdomains]
+analysis = ["typeck", "effects", "lowering", "security", "dst"]
+codegen = ["rust0", "opt", "lifter", "targets"]
+spine = ["stages", "passes", "opt", "ir"]
+fuzzers = ["spine", "harness"]
+frontend = [
+  "desugar",
+  "surface_desugarer",
+  "unified_check_pipeline",
+  "v27_unified_cst",
+  "v27_unified_direct_lower",
+]
+workspace = [
+  "std_prelude_registry",
+  "workspace_builder",
+  "workspace_manifest",
+]
+diagrams = [
+  "diagrams_behavior_flow",
+  "diagrams_data_security",
+  "diagrams_industrial_ops",
+]
+tests_internal = []
+forbid_legacy_filename_prefixes = ["p1_", "v1_", "v27_", "omega_"]
+forbid_adhoc_dir_names = ["parts", "workspace_parts"]

@@ -30,22 +30,22 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-LEXER_REL = Path("crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs")
-SPINE_DRIVER_REL = Path("crates/gift-v1-frontend/src/spine/spine_driver.rs")
-RUST0_PASS_REL = Path("crates/gift-v1-frontend/src/spine/p1_rust0_pass.rs")
+LEXER_REL = Path("crates/gift-v1-frontend/src/frontend/unified_lexer.rs")
+SPINE_DRIVER_REL = Path("crates/gift-v1-frontend/src/spine/stages/spine_driver.rs")
+RUST0_PASS_REL = Path("crates/gift-v1-frontend/src/spine/passes/rust0_pass.rs")
 
 P1_CORE_FILES: tuple[Path, ...] = (
-    Path("crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs"),
-    Path("crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs"),
-    Path("crates/gift-v1-frontend/src/frontend/v27_unified_direct_lower.rs"),
-    Path("crates/gift-v1-frontend/src/spine/p1_thir_pass.rs"),
-    Path("crates/gift-v1-frontend/src/spine/p1_mir_pass.rs"),
-    Path("crates/gift-v1-frontend/src/spine/p1_mir_optimizer.rs"),
-    Path("crates/gift-v1-frontend/src/spine/p1_maranget_nll.rs"),
-    Path("crates/gift-v1-frontend/src/spine/p1_verify_pass.rs"),
-    Path("crates/gift-v1-frontend/src/spine/p1_proof_erasure_layout.rs"),
-    Path("crates/gift-v1-frontend/src/spine/p1_rust0_pass.rs"),
-    Path("crates/gift-v1-frontend/src/spine/p1_multitarget_codegen.rs"),
+    Path("crates/gift-v1-frontend/src/frontend/unified_lexer.rs"),
+    Path("crates/gift-v1-frontend/src/frontend/unified_cst.rs"),
+    Path("crates/gift-v1-frontend/src/frontend/unified_direct_lower.rs"),
+    Path("crates/gift-v1-frontend/src/spine/passes/thir_pass.rs"),
+    Path("crates/gift-v1-frontend/src/spine/passes/mir_pass.rs"),
+    Path("crates/gift-v1-frontend/src/spine/passes/mir_optimizer.rs"),
+    Path("crates/gift-v1-frontend/src/spine/passes/maranget_nll.rs"),
+    Path("crates/gift-v1-frontend/src/spine/passes/verify_pass.rs"),
+    Path("crates/gift-v1-frontend/src/spine/passes/proof_erasure_layout.rs"),
+    Path("crates/gift-v1-frontend/src/spine/passes/rust0_pass.rs"),
+    Path("crates/gift-v1-frontend/src/spine/passes/multitarget_codegen.rs"),
 )
 
 SPINE_PIPELINE_CALLS: tuple[str, ...] = (

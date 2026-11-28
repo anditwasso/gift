@@ -22,7 +22,7 @@ pub mod epoch_migration_4d;
 pub mod escrow_crdt;
 #[path = "distributed/gftrec01_replay/mod.rs"]
 pub mod gftrec01_replay;
-#[path = "schema/p1_epoch_migration_checker.rs"]
+#[path = "schema/epoch_migration_checker.rs"]
 pub mod p1_epoch_migration_checker;
 #[path = "causal/projection.rs"]
 pub mod projection;

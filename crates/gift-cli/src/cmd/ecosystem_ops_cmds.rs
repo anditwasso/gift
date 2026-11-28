@@ -156,8 +156,8 @@ pub fn cmd_lift(args: &[String]) -> i32 {
     let mut module_name = String::from("lifted_module");
     let mut input_path: Option<String> = None;
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--from" => {
                 let Some(val) = args.get(i + 1) else {
                     eprintln!("E-LIFT-ARGS: missing value after `--from`");
@@ -228,8 +228,8 @@ pub fn cmd_dev_fast(args: &[String]) -> i32 {
     let mut target_triple: Option<String> = None;
     let mut rustc_version_override: Option<String> = None;
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "Usage: giftc dev-fast [--os <linux|macos|windows>] [--target <triple>] [--rustc-version <ver>]"
@@ -325,19 +325,21 @@ pub fn cmd_dev_fast(args: &[String]) -> i32 {
 
 /// `giftc test-doc <file.gift|file.md>` (#48)
 pub fn cmd_test_doc(args: &[String]) -> i32 {
-    if args.is_empty() {
-        eprintln!("Usage: giftc test-doc <file.gift|file.md>");
-        return GiftExitCode::UsageOrIo.as_i32();
-    }
-    if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
-        println!("Usage: giftc test-doc <file.gift|file.md>");
-        return GiftExitCode::Ok.as_i32();
-    }
-    if args.len() != 1 || args[0].starts_with('-') {
-        eprintln!("E-DOCTEST-ARGS: expected a single <file.gift|file.md> argument");
-        return GiftExitCode::UsageOrIo.as_i32();
-    }
-    let path = &args[0];
+    let path = match args {
+        [] => {
+            eprintln!("Usage: giftc test-doc <file.gift|file.md>");
+            return GiftExitCode::UsageOrIo.as_i32();
+        }
+        [arg] if arg == "-h" || arg == "--help" => {
+            println!("Usage: giftc test-doc <file.gift|file.md>");
+            return GiftExitCode::Ok.as_i32();
+        }
+        [arg] if !arg.starts_with('-') => arg,
+        _ => {
+            eprintln!("E-DOCTEST-ARGS: expected a single <file.gift|file.md> argument");
+            return GiftExitCode::UsageOrIo.as_i32();
+        }
+    };
     let Ok(src) = fs::read_to_string(path) else {
         eprintln!("E-IO-READ: failed to read `{path}`");
         return GiftExitCode::UsageOrIo.as_i32();
@@ -370,8 +372,8 @@ pub fn cmd_fix_edition(args: &[String]) -> i32 {
     let mut to_ed = GiftEdition::E2029;
     let mut file_path: Option<String> = None;
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--from" => {
                 let Some(val) = args.get(i + 1) else {
                     eprintln!("E-EDITION-ARGS: missing value after `--from`");
@@ -440,8 +442,8 @@ pub fn cmd_ai_skeleton(args: &[String]) -> i32 {
     let mut max_tokens: usize = 512;
     let mut file_path: Option<String> = None;
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--max-tokens" => {
                 let Some(val) = args.get(i + 1) else {
                     eprintln!("E-SKELETON-ARGS: missing integer value after `--max-tokens`");
@@ -501,8 +503,8 @@ pub fn cmd_mutation_gate(args: &[String]) -> i32 {
     let mut spec_path: Option<String> = None;
     let mut print_policy = false;
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--print-policy" => {
                 print_policy = true;
                 i += 1;
@@ -617,8 +619,8 @@ pub fn cmd_eject_workspace(args: &[String]) -> i32 {
     let mut active_effects: BTreeSet<String> = BTreeSet::new();
     let mut out_dir: Option<String> = None;
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "Usage: giftc eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]"

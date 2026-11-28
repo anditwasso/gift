@@ -56,14 +56,15 @@ fn parse_formatted_diag_line(
     let mut col_num: usize = 0;
     let mut message = rest.trim().to_string();
 
-    if let Some(open_paren) = rest.rfind(" (")
-        && let Some(inner) = rest[open_paren + 2..].strip_suffix(')')
-            && let Some((l_str, c_str)) = inner.split_once(':')
-                && let (Ok(l), Ok(c)) = (l_str.parse::<usize>(), c_str.parse::<usize>()) {
-                    line_num = l;
-                    col_num = c;
-                    message = rest[..open_paren].trim().to_string();
-                }
+    if let Some((prefix, suffix)) = rest.rsplit_once(" (")
+        && let Some(inner) = suffix.strip_suffix(')')
+        && let Some((l_str, c_str)) = inner.split_once(':')
+        && let (Ok(l), Ok(c)) = (l_str.parse::<usize>(), c_str.parse::<usize>())
+    {
+        line_num = l;
+        col_num = c;
+        message = prefix.trim().to_string();
+    }
 
     let patch = compact_patch_for_code(&code);
     gift_cli::llm_compact_diag::CompactDiagnostic {
@@ -294,8 +295,8 @@ fn handle_run(args: &[String]) -> ExitCode {
     let mut fuel: u64 = DEFAULT_FUEL;
     let mut idx = 0;
 
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "--fuel" => {
                 let Some(val) = args.get(idx + 1) else {
                     write_stderr_line("error: `--fuel` requires an integer argument");
@@ -355,8 +356,8 @@ fn handle_build(args: &[String]) -> ExitCode {
     let mut out_dir: Option<PathBuf> = None;
     let mut idx = 0;
 
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "--workspace" => {
                 let Some(m) = args.get(idx + 1) else {
                     write_stderr_line("error: `--workspace` requires a gift.toml path");
@@ -436,18 +437,21 @@ fn handle_build(args: &[String]) -> ExitCode {
 }
 
 fn handle_verify(args: &[String]) -> ExitCode {
-    if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
-        return match write_stdout_line("USAGE: giftc verify <proof.gfc1.json>") {
-            Ok(()) => GiftExitCode::Ok.to_exit_code(),
-            Err(code) => code,
-        };
-    }
-    if args.len() != 1 || args[0].starts_with('-') {
-        write_stderr_line("error: `giftc verify` expects exactly one <proof.gfc1.json> argument");
-        return GiftExitCode::UsageOrIo.to_exit_code();
-    }
+    let proof_arg = match args {
+        [arg] if arg == "-h" || arg == "--help" => {
+            return match write_stdout_line("USAGE: giftc verify <proof.gfc1.json>") {
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                Err(code) => code,
+            };
+        }
+        [arg] if !arg.starts_with('-') => arg,
+        _ => {
+            write_stderr_line("error: `giftc verify` expects exactly one <proof.gfc1.json> argument");
+            return GiftExitCode::UsageOrIo.to_exit_code();
+        }
+    };
 
-    let proof_path = PathBuf::from(&args[0]);
+    let proof_path = PathBuf::from(proof_arg);
     match cmd_verify_gfc1(&proof_path) {
         Ok(receipt_json) => {
             let enveloped = wrap_raw_json_str_envelope("verify", true, &receipt_json);
@@ -464,7 +468,7 @@ fn handle_verify(args: &[String]) -> ExitCode {
 }
 
 fn handle_doctor(args: &[String]) -> ExitCode {
-    if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
+    if matches!(args, [arg] if arg == "-h" || arg == "--help") {
         return match write_stdout_line("USAGE: giftc doctor") {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
@@ -536,8 +540,8 @@ fn handle_doc(args: &[String]) -> ExitCode {
     let mut path: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
     let mut idx = 0;
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "--out" | "-o" => {
                 let Some(dir) = args.get(idx + 1) else {
                     write_stderr_line("error: `--out` requires a directory argument");
@@ -593,8 +597,8 @@ fn handle_test(args: &[String]) -> ExitCode {
     let mut path: Option<PathBuf> = None;
     let mut seeds: usize = 32;
     let mut idx = 0;
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "--seeds" => {
                 let Some(val) = args.get(idx + 1) else {
                     write_stderr_line("error: `--seeds` requires an integer");
@@ -671,8 +675,8 @@ fn parse_workspace_spine_args(
     let mut out_dir: Option<PathBuf> = None;
     let mut idx = 0;
 
-    while idx < args.len() {
-        match args[idx].as_str() {
+    while let Some(arg) = args.get(idx) {
+        match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--entry" => {
                 let Some(val) = args.get(idx + 1) else {

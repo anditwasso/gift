@@ -1,14 +1,14 @@
 # Gift 终态 Rust-0 零开销代码生成标准与 9 遍优化管线规范（`RUST0_MASTERPIECE_CODEGEN_STANDARD`）
 
 - **文档标识**：`GIFT-ARCH-RUST0-CODEGEN-STD-2026` · **Version `v1.0.0-rc1`**
-- **信息架构定位**：正交四层信息架构中的**工程实现蓝图（`docs/architecture/`）** —— 规范 Gift 单主干编译器 Stage 6A 终态 9 遍 Rust-0 代码生成优化管线在 [`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/spine_driver/mod.rs) 中的编排拓扑、各遍输入输出不变量、16 条 Clippy Pedantic 与 `rustc -D warnings` 终态输出契约，以及与 Wall 2 独立核验器的双层闭环边界。
+- **信息架构定位**：正交四层信息架构中的**工程实现蓝图（`docs/architecture/`）** —— 规范 Gift 单主干编译器 Stage 6A 终态 9 遍 Rust-0 代码生成优化管线在 [`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/stages/spine_driver/mod.rs) 中的编排拓扑、各遍输入输出不变量、16 条 Clippy Pedantic 与 `rustc -D warnings` 终态输出契约，以及与 Wall 2 独立核验器的双层闭环边界。
 - **遵循标准**：ISO/IEC/IEEE 42010:2022、RFC 2119 / RFC 8174（`MUST`、`MUST NOT`、`SHALL`、`SHOULD`、`MAY`）
 - **SSOT 权威交叉索引**：
   - **50 维正交完备性矩阵**：[`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md)
   - **编译器复杂度、代码生成质量与生态轮子规范**：[`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md)
   - **端到端成品代码对照指南**：[`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](../guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)
   - **单主干编译器架构与 Wall 2 宪法**：[`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) · [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
-  - **核心驱动与静态门禁源码**：[`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/spine_driver/mod.rs) · [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass/mod.rs) · [`check_rust0_codegen_quality.py`](../../scripts/check_rust0_codegen_quality.py)
+  - **核心驱动与静态门禁源码**：[`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/stages/spine_driver/mod.rs) · [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/passes/rust0_pass/mod.rs) · [`check_rust0_codegen_quality.py`](../../scripts/check_rust0_codegen_quality.py)
 
 ## 1. 范围、设计原则与管线定位
 
@@ -21,7 +21,7 @@
 
 ## 2. 9 遍终态 Rust-0 代码生成管线（`spine_driver.rs` 编排拓扑）
 
-Stage 6A 终态管线由 **9 个职责正交、顺序确定的编译遍**组成，统一由 [`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/spine_driver/mod.rs) 在默认热路径中串联执行，承接 Stage 5 产出的 `VerifiedProofErasedMir` 与 `P1ErasureAndLayoutPlan`：
+Stage 6A 终态管线由 **9 个职责正交、顺序确定的编译遍**组成，统一由 [`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/stages/spine_driver/mod.rs) 在默认热路径中串联执行，承接 Stage 5 产出的 `VerifiedProofErasedMir` 与 `P1ErasureAndLayoutPlan`：
 
 ```text
 [Stage 5: VerifiedProofErasedMir + Wall 2 VerifiedRange + P1ErasureAndLayoutPlan]
@@ -81,7 +81,7 @@ Stage 6A 终态管线由 **9 个职责正交、顺序确定的编译遍**组成�
 
 ## 3. 16 条 Clippy Pedantic 与 `rustc -D warnings` 终态输出契约
 
-`p1_rust0_clippy_pedantic_gate` 在 [`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/spine_driver/mod.rs) 中作为不可旁路的 Stage 6A-Post 门禁运行，强制验证生成的 Rust-0 源码满足以下 **16 条硬契约（`R01`–`R16`）**。全部规则在 `rustc --edition 2024 -C opt-level=3 -D warnings` 与 `cargo clippy -- -W clippy::pedantic -D warnings` 语义下保持一致：
+`p1_rust0_clippy_pedantic_gate` 在 [`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/stages/spine_driver/mod.rs) 中作为不可旁路的 Stage 6A-Post 门禁运行，强制验证生成的 Rust-0 源码满足以下 **16 条硬契约（`R01`–`R16`）**。全部规则在 `rustc --edition 2024 -C opt-level=3 -D warnings` 与 `cargo clippy -- -W clippy::pedantic -D warnings` 语义下保持一致：
 
 | 规则编号 | 契约维度 | RFC 2119 强制要求 | 责任遍 | 违规诊断码 | 机械核验方式 |
 | :-: | :--- | :--- | :--- | :--- | :--- |

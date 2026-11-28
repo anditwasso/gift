@@ -78,8 +78,7 @@ pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
 
     loop {
         let mut leading = Vec::new();
-        while i < chars.len() {
-            let c = chars[i];
+        while let Some(&c) = chars.get(i) {
             let next = chars.get(i + 1).copied();
             if c == '\r' && next == Some('\n') {
                 leading.push(Trivia {
@@ -95,26 +94,28 @@ pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
                 i += 1;
             } else if c == ' ' || c == '\t' {
                 let start = i;
-                while i < chars.len() && (chars[i] == ' ' || chars[i] == '\t') {
+                while chars.get(i).is_some_and(|&ch| ch == ' ' || ch == '\t') {
                     i += 1;
                 }
                 leading.push(Trivia {
                     kind: TriviaKind::Whitespace,
-                    text: chars[start..i].iter().collect(),
+                    text: chars.get(start..i).unwrap_or(&[]).iter().collect(),
                 });
             } else if c == '/' && next == Some('/') {
                 let start = i;
-                while i < chars.len() && chars[i] != '\n' && chars[i] != '\r' {
+                while chars.get(i).is_some_and(|&ch| ch != '\n' && ch != '\r') {
                     i += 1;
                 }
                 leading.push(Trivia {
                     kind: TriviaKind::LineComment,
-                    text: chars[start..i].iter().collect(),
+                    text: chars.get(start..i).unwrap_or(&[]).iter().collect(),
                 });
             } else if c == '/' && next == Some('*') {
                 let start = i;
                 i += 2;
-                while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                while i + 1 < chars.len()
+                    && !(chars.get(i) == Some(&'*') && chars.get(i + 1) == Some(&'/'))
+                {
                     i += 1;
                 }
                 if i + 1 < chars.len() {
@@ -122,32 +123,31 @@ pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
                 }
                 leading.push(Trivia {
                     kind: TriviaKind::BlockComment,
-                    text: chars[start..i].iter().collect(),
+                    text: chars.get(start..i).unwrap_or(&[]).iter().collect(),
                 });
             } else {
                 break;
             }
         }
 
-        if i >= chars.len() {
+        let Some(&c) = chars.get(i) else {
             tokens.push(CstToken {
                 kind: TokenKind::Eof,
                 text: String::new(),
                 leading_trivia: leading,
             });
             break;
-        }
+        };
 
-        let c = chars[i];
         let next = chars.get(i + 1).copied();
 
         if c == '"' {
             let start = i;
             i += 1;
-            while i < chars.len() {
-                if chars[i] == '\\' && i + 1 < chars.len() {
+            while let Some(&ch) = chars.get(i) {
+                if ch == '\\' && i + 1 < chars.len() {
                     i += 2;
-                } else if chars[i] == '"' {
+                } else if ch == '"' {
                     i += 1;
                     break;
                 } else {
@@ -156,32 +156,36 @@ pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
             }
             tokens.push(CstToken {
                 kind: TokenKind::StringLit,
-                text: chars[start..i].iter().collect(),
+                text: chars.get(start..i).unwrap_or(&[]).iter().collect(),
                 leading_trivia: leading,
             });
         } else if c.is_ascii_alphabetic() || c == '_' {
             let start = i;
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+            while chars
+                .get(i)
+                .is_some_and(|&ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
                 i += 1;
             }
             tokens.push(CstToken {
                 kind: TokenKind::Ident,
-                text: chars[start..i].iter().collect(),
+                text: chars.get(start..i).unwrap_or(&[]).iter().collect(),
                 leading_trivia: leading,
             });
         } else if c.is_ascii_digit() {
             let start = i;
-            while i < chars.len()
-                && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '.')
-            {
-                if chars[i] == '.' && chars.get(i + 1).is_some_and(|n| !n.is_ascii_digit()) {
+            while let Some(&ch) = chars.get(i) {
+                if !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '.') {
+                    break;
+                }
+                if ch == '.' && chars.get(i + 1).is_some_and(|n| !n.is_ascii_digit()) {
                     break;
                 }
                 i += 1;
             }
             tokens.push(CstToken {
                 kind: TokenKind::Number,
-                text: chars[start..i].iter().collect(),
+                text: chars.get(start..i).unwrap_or(&[]).iter().collect(),
                 leading_trivia: leading,
             });
         } else {
@@ -533,10 +537,11 @@ fn pass_indent_blocks_to_braces(
 
             if is_block_header_keyword(&first_word)
                 && let Some(idx) = last_real_idx
-                && line[idx].kind == TokenKind::Punct
-                && line[idx].text == ":"
+                && let Some(last_tok) = line.get_mut(idx)
+                && last_tok.kind == TokenKind::Punct
+                && last_tok.text == ":"
             {
-                line[idx].text = " {".to_string();
+                last_tok.text = " {".to_string();
                 open_indents.push(indent);
                 stats.indent_blocks_converted += 1;
             }
@@ -591,9 +596,7 @@ fn pass_normalize_maps(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec
     let mut out = Vec::with_capacity(tokens.len() + 8);
     let mut i = 0;
 
-    while i < tokens.len() {
-        let tok = &tokens[i];
-
+    while let Some(tok) = tokens.get(i) {
         // 1. Normalize type names: `Dict` / `HashMap` -> `Map`.
         if tok.kind == TokenKind::Ident && (tok.text == "Dict" || tok.text == "HashMap") {
             let mut cloned = tok.clone();
@@ -608,8 +611,9 @@ fn pass_normalize_maps(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec
         if tok.kind == TokenKind::Punct
             && tok.text == "#{"
             && let Some(close_idx) = find_matching_brace(&tokens, i)
+            && let Some(slice) = tokens.get(i..=close_idx)
         {
-            emit_normalized_map_literal(&tokens[i..=close_idx], &mut out);
+            emit_normalized_map_literal(slice, &mut out);
             stats.map_syntaxes_normalized += 1;
             i = close_idx + 1;
             continue;
@@ -625,8 +629,9 @@ fn pass_normalize_maps(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec
                 .get(i + 2)
                 .is_some_and(|n| n.kind == TokenKind::Punct && n.text == ":")
             && let Some(close_idx) = find_matching_brace(&tokens, i)
+            && let Some(slice) = tokens.get(i..=close_idx)
         {
-            emit_normalized_map_literal(&tokens[i..=close_idx], &mut out);
+            emit_normalized_map_literal(slice, &mut out);
             stats.map_syntaxes_normalized += 1;
             i = close_idx + 1;
             continue;
@@ -655,13 +660,19 @@ fn find_matching_brace(tokens: &[CstToken], open_idx: usize) -> Option<usize> {
 }
 
 fn emit_normalized_map_literal(slice: &[CstToken], out: &mut Vec<CstToken>) {
-    let mut first = slice[0].clone();
+    let Some((first_tok, rest)) = slice.split_first() else {
+        return;
+    };
+    let Some((last_tok, middle)) = rest.split_last() else {
+        return;
+    };
+    let mut first = first_tok.clone();
     first.kind = TokenKind::Ident;
     first.text = "Map {".to_string();
     out.push(first);
 
     let mut nested = 0usize;
-    for tok in &slice[1..slice.len() - 1] {
+    for tok in middle {
         if tok.kind == TokenKind::Punct && (tok.text == "{" || tok.text == "(" || tok.text == "[") {
             nested += 1;
         } else if tok.kind == TokenKind::Punct
@@ -684,7 +695,7 @@ fn emit_normalized_map_literal(slice: &[CstToken], out: &mut Vec<CstToken>) {
             out.push(tok.clone());
         }
     }
-    out.push(slice[slice.len() - 1].clone());
+    out.push(last_tok.clone());
 }
 
 // ============================================================================
@@ -699,36 +710,35 @@ fn pass_lower_optional_chaining(
     let mut i = 0;
     let mut var_counter = 0usize;
 
-    while i < tokens.len() {
+    while let Some(cur_tok) = tokens.get(i) {
         // Detect `<ident> ?. <member>(args)? (?. ...)* (?? <fallback>)?`.
-        if tokens[i].kind == TokenKind::Ident
+        if cur_tok.kind == TokenKind::Ident
             && tokens
                 .get(i + 1)
                 .is_some_and(|t| t.kind == TokenKind::Punct && t.text == "?.")
         {
-            let leading = tokens[i].leading_trivia.clone();
-            let base = tokens[i].text.clone();
+            let leading = cur_tok.leading_trivia.clone();
+            let base = cur_tok.text.clone();
             let mut cursor = i + 1;
             let mut segments: Vec<String> = Vec::new();
 
-            while cursor < tokens.len()
-                && tokens[cursor].kind == TokenKind::Punct
-                && tokens[cursor].text == "?."
+            while tokens
+                .get(cursor)
+                .is_some_and(|t| t.kind == TokenKind::Punct && t.text == "?.")
             {
                 cursor += 1;
-                if cursor >= tokens.len() {
+                let Some(seg_tok) = tokens.get(cursor) else {
                     break;
-                }
-                let mut seg = tokens[cursor].text.clone();
+                };
+                let mut seg = seg_tok.text.clone();
                 cursor += 1;
                 // Consume trailing call arguments `(...)` if present.
-                if cursor < tokens.len()
-                    && tokens[cursor].kind == TokenKind::Punct
-                    && tokens[cursor].text == "("
+                if tokens
+                    .get(cursor)
+                    .is_some_and(|t| t.kind == TokenKind::Punct && t.text == "(")
                 {
                     let mut depth = 0usize;
-                    while cursor < tokens.len() {
-                        let t = &tokens[cursor];
+                    while let Some(t) = tokens.get(cursor) {
                         for tr in &t.leading_trivia {
                             seg.push_str(&tr.text);
                         }
@@ -750,14 +760,13 @@ fn pass_lower_optional_chaining(
             }
 
             // Check for an immediately following `?? <fallback_atom>`.
-            let fallback = if cursor < tokens.len()
-                && tokens[cursor].kind == TokenKind::Punct
-                && tokens[cursor].text == "??"
-                && cursor + 1 < tokens.len()
+            let fallback = if tokens
+                .get(cursor)
+                .is_some_and(|t| t.kind == TokenKind::Punct && t.text == "??")
+                && let Some(fb_tok) = tokens.get(cursor + 1)
             {
-                cursor += 1;
-                let fb = tokens[cursor].text.clone();
-                cursor += 1;
+                let fb = fb_tok.text.clone();
+                cursor += 2;
                 Some(fb)
             } else {
                 None
@@ -775,7 +784,7 @@ fn pass_lower_optional_chaining(
             continue;
         }
 
-        out.push(tokens[i].clone());
+        out.push(cur_tok.clone());
         i += 1;
     }
 
@@ -789,16 +798,16 @@ fn build_nested_match(
     counter: &mut usize,
 ) -> String {
     let none_branch = fallback.unwrap_or("None");
-    if segments.is_empty() {
+    let Some((first_seg, rest_segs)) = segments.split_first() else {
         return base.to_string();
-    }
+    };
     let var = format!("__v{}", *counter);
     *counter += 1;
-    let access = format!("{var}.{}", segments[0]);
-    if segments.len() == 1 {
+    let access = format!("{var}.{first_seg}");
+    if rest_segs.is_empty() {
         format!("match {base} {{ Some({var}) => {access}, None => {none_branch} }}")
     } else {
-        let inner = build_nested_match(&access, &segments[1..], fallback, counter);
+        let inner = build_nested_match(&access, rest_segs, fallback, counter);
         format!("match {base} {{ Some({var}) => {inner}, None => {none_branch} }}")
     }
 }
@@ -835,9 +844,9 @@ fn pass_mut_calls_to_transitions(
     let mut out = Vec::with_capacity(tokens.len() + 16);
     let mut i = 0;
 
-    while i < tokens.len() {
+    while let Some(cur_tok) = tokens.get(i) {
         let is_stmt_start = i == 0
-            || tokens[i]
+            || cur_tok
                 .leading_trivia
                 .iter()
                 .any(|tr| tr.kind == TriviaKind::Newline)
@@ -848,7 +857,7 @@ fn pass_mut_calls_to_transitions(
 
         // Match statement-leading `target.mut_method(...)` (excluding `target <- ...` and `let ...`).
         if is_stmt_start
-            && tokens[i].kind == TokenKind::Ident
+            && cur_tok.kind == TokenKind::Ident
             && tokens
                 .get(i + 1)
                 .is_some_and(|t| t.kind == TokenKind::Punct && t.text == ".")
@@ -859,8 +868,8 @@ fn pass_mut_calls_to_transitions(
                 .get(i + 3)
                 .is_some_and(|t| t.kind == TokenKind::Punct && t.text == "(")
         {
-            let target = tokens[i].text.clone();
-            let leading = tokens[i].leading_trivia.clone();
+            let target = cur_tok.text.clone();
+            let leading = cur_tok.leading_trivia.clone();
 
             // Emit `target <- `.
             out.push(CstToken {
@@ -890,7 +899,7 @@ fn pass_mut_calls_to_transitions(
             continue;
         }
 
-        out.push(tokens[i].clone());
+        out.push(cur_tok.clone());
         i += 1;
     }
 
@@ -908,37 +917,43 @@ pub fn build_unified_diff(path: &str, old: &str, new: &str) -> String {
     let n = b.len();
 
     let mut dp = vec![vec![0usize; n + 1]; m + 1];
+    let dp_at = |grid: &[Vec<usize>], r: usize, c: usize| -> usize {
+        grid.get(r).and_then(|row| row.get(c)).copied().unwrap_or(0)
+    };
     for i in (0..m).rev() {
         for j in (0..n).rev() {
-            dp[i][j] = if a[i] == b[j] {
-                dp[i + 1][j + 1] + 1
+            let val = if a.get(i) == b.get(j) {
+                dp_at(&dp, i + 1, j + 1) + 1
             } else {
-                dp[i + 1][j].max(dp[i][j + 1])
+                dp_at(&dp, i + 1, j).max(dp_at(&dp, i, j + 1))
             };
+            if let Some(cell) = dp.get_mut(i).and_then(|row| row.get_mut(j)) {
+                *cell = val;
+            }
         }
     }
 
     let mut ops: Vec<(char, &str)> = Vec::new();
     let (mut i, mut j) = (0, 0);
-    while i < m && j < n {
-        if a[i] == b[j] {
-            ops.push((' ', a[i]));
+    while let (Some(&ai), Some(&bj)) = (a.get(i), b.get(j)) {
+        if ai == bj {
+            ops.push((' ', ai));
             i += 1;
             j += 1;
-        } else if dp[i + 1][j] >= dp[i][j + 1] {
-            ops.push(('-', a[i]));
+        } else if dp_at(&dp, i + 1, j) >= dp_at(&dp, i, j + 1) {
+            ops.push(('-', ai));
             i += 1;
         } else {
-            ops.push(('+', b[j]));
+            ops.push(('+', bj));
             j += 1;
         }
     }
-    while i < m {
-        ops.push(('-', a[i]));
+    while let Some(&ai) = a.get(i) {
+        ops.push(('-', ai));
         i += 1;
     }
-    while j < n {
-        ops.push(('+', b[j]));
+    while let Some(&bj) = b.get(j) {
+        ops.push(('+', bj));
         j += 1;
     }
 

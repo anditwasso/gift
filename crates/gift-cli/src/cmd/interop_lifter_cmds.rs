@@ -419,16 +419,16 @@ fn parse_lift_repo_args(args: &[String]) -> Result<ParseOutcome<LiftRepoArgs>, S
     let mut json = false;
     let mut i = 0;
 
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--out" => {
-                if i + 1 >= args.len() {
+                let Some(val) = args.get(i + 1) else {
                     return Err(cli_diag(
                         "E-LIFT-REPO-ARGS",
                         "--out requires a directory path",
                     ));
-                }
-                out_dir = Some(args[i + 1].clone());
+                };
+                out_dir = Some(val.clone());
                 i += 2;
             }
             "--json" => {
@@ -685,8 +685,8 @@ fn parse_compare_repo_args(args: &[String]) -> Result<ParseOutcome<CompareRepoAr
     let mut json = false;
     let mut i = 0;
 
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--json" => {
                 json = true;
                 i += 1;
@@ -796,15 +796,15 @@ fn parse_remap_trace_args(args: &[String]) -> Result<ParseOutcome<RemapTraceArgs
     let mut trace_file: Option<String> = None;
     let mut i = 0;
 
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--map" => {
-                if i + 1 >= args.len() {
+                let Some(val) = args.get(i + 1) else {
                     return Err(String::from(
                         "E-REMAP-TRACE-ARGS: --map requires a sourcemap JSON path",
                     ));
-                }
-                map_path = Some(args[i + 1].clone());
+                };
+                map_path = Some(val.clone());
                 i += 2;
             }
             "--flamegraph" => {
@@ -932,33 +932,33 @@ fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, S
     let mut json = false;
     let mut i = 0;
 
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--query" => {
-                if i + 1 >= args.len() {
+                let Some(val) = args.get(i + 1) else {
                     return Err(String::from(
                         "E-SMT-CHECK-ARGS: --query requires a spec JSON path",
                     ));
-                }
-                query_path = Some(args[i + 1].clone());
+                };
+                query_path = Some(val.clone());
                 i += 2;
             }
             "--backend" => {
-                if i + 1 >= args.len() {
+                let Some(val) = args.get(i + 1) else {
                     return Err(String::from(
                         "E-SMT-CHECK-ARGS: --backend requires one of z3|cvc5|alt-ergo",
                     ));
-                }
-                backend = parse_solver_backend(&args[i + 1])?;
+                };
+                backend = parse_solver_backend(val)?;
                 i += 2;
             }
             "--response" => {
-                if i + 1 >= args.len() {
+                let Some(val) = args.get(i + 1) else {
                     return Err(String::from(
                         "E-SMT-CHECK-ARGS: --response requires a solver stdout path",
                     ));
-                }
-                response_path = Some(args[i + 1].clone());
+                };
+                response_path = Some(val.clone());
                 i += 2;
             }
             "--json" => {
@@ -1091,21 +1091,20 @@ fn parse_holes_triage_args(args: &[String]) -> Result<ParseOutcome<HolesTriageAr
     let mut json = false;
     let mut i = 0;
 
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--top" => {
-                if i + 1 >= args.len() {
+                let Some(val) = args.get(i + 1) else {
                     return Err(cli_diag(
                         "E-HOLES-TRIAGE-ARGS",
                         "--top requires a positive integer",
                     ));
-                }
-                let parsed = args[i + 1].parse::<usize>().map_err(|_| {
+                };
+                let parsed = val.parse::<usize>().map_err(|_| {
                     cli_diag(
                         "E-HOLES-TRIAGE-ARGS",
                         format!(
-                            "invalid --top value `{}` (expected positive integer)",
-                            args[i + 1]
+                            "invalid --top value `{val}` (expected positive integer)"
                         ),
                     )
                 })?;
@@ -1218,16 +1217,16 @@ fn parse_sync_upstream_args(args: &[String]) -> Result<ParseOutcome<SyncUpstream
     let mut json = false;
     let mut i = 0;
 
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--out-lock" => {
-                if i + 1 >= args.len() {
+                let Some(val) = args.get(i + 1) else {
                     return Err(cli_diag(
                         "E-SYNC-UPSTREAM-ARGS",
                         "--out-lock requires a file path",
                     ));
-                }
-                out_lock = Some(args[i + 1].clone());
+                };
+                out_lock = Some(val.clone());
                 i += 2;
             }
             "--json" => {

@@ -1,6 +1,6 @@
 # Gift 0.1.0 标准库 `std/`（34 模块完整总览）
 
-本目录存放 **Gift 0.1.0**（[`ADR-074`](../docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）的 P-1 `.gift` 标准库源码，全部 **34 个**模块统一采用 `// Gift 0.1.0 Standard Library — std.<module_name>` 顶部版本头，并与 [`std_prelude_registry.rs`](../crates/gift-v1-frontend/src/workspace/std_prelude_registry.rs) 注册表（30 个规范模块 `CANONICAL_STD_MODULES` + 2 个辅助模块 `HELPER_STD_MODULES`：`std.ffi`、`std.test` + 2 个基础内核模块 `CORE_KERNEL_STD_MODULES`：`std.core`、`std.security`，共计 **34/34**）以及 [`composition_root_gen.rs`](../crates/gift-ops/src/composition_root_gen/mod.rs) 的 34 能力默认轮子表 `ONE_BEST_DEFAULT_WHEELS` 达成 **1:1 严格对齐**。
+本目录存放 **Gift 0.1.0**（[`ADR-074`](../docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）的 P-1 `.gift` 标准库源码，全部 **34 个**模块统一采用 `// Gift 0.1.0 Standard Library — std.<module_name>` 顶部版本头，并与 [`std_prelude_registry.rs`](../crates/gift-v1-frontend/src/workspace/std_prelude_registry/mod.rs) 注册表（30 个规范模块 `CANONICAL_STD_MODULES` + 2 个辅助模块 `HELPER_STD_MODULES`：`std.ffi`、`std.test` + 2 个基础内核模块 `CORE_KERNEL_STD_MODULES`：`std.core`、`std.security`，共计 **34/34**）以及 [`composition_root_gen.rs`](../crates/gift-ops/src/composition_root_gen/mod.rs) 的 34 能力默认轮子表 `ONE_BEST_DEFAULT_WHEELS` 达成 **1:1 严格对齐**。
 
 经源码扫描验证，34 个 `std/*.gift` 文件共声明 **442 个真实顶层符号**：**228 个 `type`**、**178 个 `fn`**（与 `STD_FN_SIGNATURES` 178/178 精确双射、零幽灵 API）、**29 个 `port`**（覆盖 24 个含端口模块，与 `composition_root_gen.rs` 的 `STD_PORT_TRAIT_SPECS` 1:1 对齐）与 **7 个 `unit`**（位于 `std.units`）。
 
@@ -66,7 +66,7 @@
 ## 3. 权威规范与参考示例
 
 - **词法、文法与签名真源**：[`docs/spec/ref/tokens.json`](../docs/spec/ref/tokens.json)、[`docs/spec/ref/grammar.ebnf`](../docs/spec/ref/grammar.ebnf)、[`docs/spec/ref/stdlib.sig`](../docs/spec/ref/stdlib.sig)
-- **编译器注册表与组合根真源**：[`crates/gift-v1-frontend/src/workspace/std_prelude_registry.rs`](../crates/gift-v1-frontend/src/workspace/std_prelude_registry.rs)、[`crates/gift-ops/src/composition_root_gen.rs`](../crates/gift-ops/src/composition_root_gen/mod.rs)
+- **编译器注册表与组合根真源**：[`crates/gift-v1-frontend/src/workspace/std_prelude_registry.rs`](../crates/gift-v1-frontend/src/workspace/std_prelude_registry/mod.rs)、[`crates/gift-ops/src/composition_root_gen.rs`](../crates/gift-ops/src/composition_root_gen/mod.rs)
 - **宪政与语义规范**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../docs/spec/00_CONSTITUTION_AND_NUMBERS.md)、[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../docs/spec/M4_SEMANTICS_TYPES_PROOFS.md)
 - **架构裁决与阶段切线**：[`ADR-072`](../docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](../docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)、[`ADR-074`](../docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](../docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md)
 - **P-1 表层参考示例**：[`examples/basics/01_ledger_transfer.gift`](../examples/basics/01_ledger_transfer.gift)、[`examples/basics/03_port_boundary_audit.gift`](../examples/basics/03_port_boundary_audit.gift)
