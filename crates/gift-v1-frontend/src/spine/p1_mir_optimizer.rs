@@ -9,17 +9,22 @@
 //! collections (`BTreeMap`, `BTreeSet`, `Vec`) with zero `unsafe` code.
 //!
 //! Five executable optimization and analysis passes:
-//! 1. **SCCP** — Sparse Conditional Constant Propagation, checked constant
+//!
+//!   **SCCP** — Sparse Conditional Constant Propagation, checked constant
 //!    folding, algebraic simplification, dead-branch & zero-trip loop pruning.
-//! 2. **GVN** — Global Value Numbering via canonicalized `BTreeMap` expression
+//!
+//!   **GVN** — Global Value Numbering via canonicalized `BTreeMap` expression
 //!    keys ($O(N \log N)$) with commutative normalization and scoped dominator
 //!    tables to eliminate redundant subexpressions.
-//! 3. **LICM** — Loop-Invariant Code Motion hoisting pure, trap-free invariant
+//!
+//!   **LICM** — Loop-Invariant Code Motion hoisting pure, trap-free invariant
 //!    bindings and maximal invariant subexpressions out of bounded `for` loops.
-//! 4. **DCE** — Fixed-point backward liveness analysis eliminating dead stores,
+//!
+//!   **DCE** — Fixed-point backward liveness analysis eliminating dead stores,
 //!    dead assignments, pure discarded expressions, empty pure loops, and
 //!    unreachable post-return statements.
-//! 5. **Escape Analysis & Stack Promotion** — Classifies every local into
+//!
+//!   **Escape Analysis & Stack Promotion** — Classifies every local into
 //!    [`EscapeClass`] (`StackScalar`, `CopyValue`, `BorrowedRef`,
 //!    `HeapEscaping`), enforces 100% stack allocation for Zone A locals, and
 //!    tracks stack promotion and copy/NRVO elision counts.
@@ -153,14 +158,7 @@ fn is_dynamic_heap_type(ty: &Type) -> bool {
         Type::Generic { name, args } => {
             matches!(
                 name.as_str(),
-                "Box"
-                    | "Vec"
-                    | "Rc"
-                    | "Arc"
-                    | "BTreeMap"
-                    | "BTreeSet"
-                    | "LinkedList"
-                    | "VecDeque"
+                "Box" | "Vec" | "Rc" | "Arc" | "BTreeMap" | "BTreeSet" | "LinkedList" | "VecDeque"
             ) || args.iter().any(is_dynamic_heap_type)
         }
     }
@@ -265,7 +263,7 @@ fn is_block_pure(block: &Block, pure_fns: &BTreeSet<String>) -> bool {
     let tail_ok = block
         .tail
         .as_deref()
-        .map_or(true, |t| is_expr_pure(t, pure_fns));
+        .is_none_or(|t| is_expr_pure(t, pure_fns));
     stmts_ok && tail_ok
 }
 
@@ -573,12 +571,7 @@ fn fold_const_binop(op: BinOp, lhs: &ConstVal, rhs: &ConstVal) -> Option<ConstVa
     }
 }
 
-fn sccp_expr(
-    expr: &mut Expr,
-    env: &mut SccpEnv,
-    pure_fns: &BTreeSet<String>,
-    folded: &mut usize,
-) {
+fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<String>, folded: &mut usize) {
     let replacement: Option<Expr> = match expr {
         Expr::IntLit(_)
         | Expr::DecimalLit { .. }
@@ -844,11 +837,11 @@ fn sccp_block(
                 sccp_expr(end, env, pure_fns, folded);
 
                 // Zero-trip constant loop pruning.
-                if let (Expr::IntLit(s), Expr::IntLit(e)) = (&*start, &*end) {
-                    if s >= e {
-                        *folded += 1;
-                        continue;
-                    }
+                if let (Expr::IntLit(s), Expr::IntLit(e)) = (&*start, &*end)
+                    && s >= e
+                {
+                    *folded += 1;
+                    continue;
                 }
 
                 // Sound fixed-point widening: all variables mutated in the loop
@@ -1058,11 +1051,9 @@ fn gvn_expr(
             let inner_vn = gvn_expr(inner, state, pure_fns, hoisted_temps, eliminated);
             let key = GvnKey::UnaryNeg(inner_vn);
             let (vn, hit) = state.intern_key(key);
-            if hit {
-                if let Some(leader) = state.valid_leader(vn) {
-                    *expr = Expr::Var(leader);
-                    *eliminated += 1;
-                }
+            if hit && let Some(leader) = state.valid_leader(vn) {
+                *expr = Expr::Var(leader);
+                *eliminated += 1;
             }
             vn
         }
@@ -1070,11 +1061,9 @@ fn gvn_expr(
             let inner_vn = gvn_expr(inner, state, pure_fns, hoisted_temps, eliminated);
             let key = GvnKey::UnaryNot(inner_vn);
             let (vn, hit) = state.intern_key(key);
-            if hit {
-                if let Some(leader) = state.valid_leader(vn) {
-                    *expr = Expr::Var(leader);
-                    *eliminated += 1;
-                }
+            if hit && let Some(leader) = state.valid_leader(vn) {
+                *expr = Expr::Var(leader);
+                *eliminated += 1;
             }
             vn
         }
@@ -1118,11 +1107,9 @@ fn gvn_expr(
             let t_vn = gvn_expr(target, state, pure_fns, hoisted_temps, eliminated);
             let key = GvnKey::FieldAccess(t_vn, field_name);
             let (vn, hit) = state.intern_key(key);
-            if hit {
-                if let Some(leader) = state.valid_leader(vn) {
-                    *expr = Expr::Var(leader);
-                    *eliminated += 1;
-                }
+            if hit && let Some(leader) = state.valid_leader(vn) {
+                *expr = Expr::Var(leader);
+                *eliminated += 1;
             }
             vn
         }
@@ -1136,11 +1123,9 @@ fn gvn_expr(
             field_vns.sort_by(|a, b| a.0.cmp(&b.0));
             let key = GvnKey::RecordLit(ty, field_vns);
             let (vn, hit) = state.intern_key(key);
-            if hit {
-                if let Some(leader) = state.valid_leader(vn) {
-                    *expr = Expr::Var(leader);
-                    *eliminated += 1;
-                }
+            if hit && let Some(leader) = state.valid_leader(vn) {
+                *expr = Expr::Var(leader);
+                *eliminated += 1;
             }
             vn
         }
@@ -1152,11 +1137,9 @@ fn gvn_expr(
             if pure_fns.contains(name.as_str()) {
                 let key = GvnKey::PureCall(name.clone(), arg_vns);
                 let (vn, hit) = state.intern_key(key);
-                if hit {
-                    if let Some(leader) = state.valid_leader(vn) {
-                        *expr = Expr::Var(leader);
-                        *eliminated += 1;
-                    }
+                if hit && let Some(leader) = state.valid_leader(vn) {
+                    *expr = Expr::Var(leader);
+                    *eliminated += 1;
                 }
                 vn
             } else {
@@ -1177,13 +1160,25 @@ fn gvn_expr(
             let _ = gvn_expr(cond, state, pure_fns, hoisted_temps, eliminated);
             let mut then_state = state.clone();
             let mut then_temps = Vec::new();
-            let _ = gvn_expr(then_expr, &mut then_state, pure_fns, &mut then_temps, eliminated);
+            let _ = gvn_expr(
+                then_expr,
+                &mut then_state,
+                pure_fns,
+                &mut then_temps,
+                eliminated,
+            );
 
             let mut else_state = state.clone();
             else_state.next_id = then_state.next_id;
             else_state.next_temp = then_state.next_temp;
             let mut else_temps = Vec::new();
-            let _ = gvn_expr(else_expr, &mut else_state, pure_fns, &mut else_temps, eliminated);
+            let _ = gvn_expr(
+                else_expr,
+                &mut else_state,
+                pure_fns,
+                &mut else_temps,
+                eliminated,
+            );
 
             state.next_id = else_state.next_id;
             state.next_temp = else_state.next_temp;
@@ -1202,7 +1197,13 @@ fn gvn_expr(
             for arm in arms.iter_mut() {
                 let mut arm_state = state.clone();
                 let mut arm_temps = Vec::new();
-                let _ = gvn_expr(&mut arm.body, &mut arm_state, pure_fns, &mut arm_temps, eliminated);
+                let _ = gvn_expr(
+                    &mut arm.body,
+                    &mut arm_state,
+                    pure_fns,
+                    &mut arm_temps,
+                    eliminated,
+                );
                 state.next_id = arm_state.next_id;
                 state.next_temp = arm_state.next_temp;
                 collect_assigned_vars_expr(&arm.body, &mut mutated);
@@ -1453,18 +1454,50 @@ fn hoist_subexprs_in_expr(
         | Expr::Var(_)
         | Expr::EnumVariant { .. } => {}
         Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
-            hoist_subexprs_in_expr(inner, variant_vars, pure_fns, hoisted, next_id, hoisted_count, span);
+            hoist_subexprs_in_expr(
+                inner,
+                variant_vars,
+                pure_fns,
+                hoisted,
+                next_id,
+                hoisted_count,
+                span,
+            );
         }
         Expr::BinOp { lhs, rhs, .. } => {
-            hoist_subexprs_in_expr(lhs, variant_vars, pure_fns, hoisted, next_id, hoisted_count, span);
-            hoist_subexprs_in_expr(rhs, variant_vars, pure_fns, hoisted, next_id, hoisted_count, span);
+            hoist_subexprs_in_expr(
+                lhs,
+                variant_vars,
+                pure_fns,
+                hoisted,
+                next_id,
+                hoisted_count,
+                span,
+            );
+            hoist_subexprs_in_expr(
+                rhs,
+                variant_vars,
+                pure_fns,
+                hoisted,
+                next_id,
+                hoisted_count,
+                span,
+            );
         }
         Expr::If {
             cond,
             then_expr,
             else_expr,
         } => {
-            hoist_subexprs_in_expr(cond, variant_vars, pure_fns, hoisted, next_id, hoisted_count, span);
+            hoist_subexprs_in_expr(
+                cond,
+                variant_vars,
+                pure_fns,
+                hoisted,
+                next_id,
+                hoisted_count,
+                span,
+            );
             hoist_subexprs_in_expr(
                 then_expr,
                 variant_vars,
@@ -1486,7 +1519,15 @@ fn hoist_subexprs_in_expr(
         }
         Expr::Call { args, .. } | Expr::Perform { args, .. } => {
             for arg in args {
-                hoist_subexprs_in_expr(arg, variant_vars, pure_fns, hoisted, next_id, hoisted_count, span);
+                hoist_subexprs_in_expr(
+                    arg,
+                    variant_vars,
+                    pure_fns,
+                    hoisted,
+                    next_id,
+                    hoisted_count,
+                    span,
+                );
             }
         }
         Expr::RecordLit { fields, .. } => {
@@ -1503,7 +1544,15 @@ fn hoist_subexprs_in_expr(
             }
         }
         Expr::FieldAccess { target, .. } => {
-            hoist_subexprs_in_expr(target, variant_vars, pure_fns, hoisted, next_id, hoisted_count, span);
+            hoist_subexprs_in_expr(
+                target,
+                variant_vars,
+                pure_fns,
+                hoisted,
+                next_id,
+                hoisted_count,
+                span,
+            );
         }
         Expr::Match { scrutinee, arms } => {
             hoist_subexprs_in_expr(
@@ -1925,13 +1974,14 @@ fn dce_block_fixed_point(
     }
 }
 
-fn run_dce_fn(
-    body: &mut Block,
-    pure_fns: &BTreeSet<String>,
-    report: &mut P1MirOptimizationReport,
-) {
+fn run_dce_fn(body: &mut Block, pure_fns: &BTreeSet<String>, report: &mut P1MirOptimizationReport) {
     let mut exit_live = BTreeSet::new();
-    dce_block_fixed_point(body, &mut exit_live, pure_fns, &mut report.dce_removed_stmts);
+    dce_block_fixed_point(
+        body,
+        &mut exit_live,
+        pure_fns,
+        &mut report.dce_removed_stmts,
+    );
 }
 
 // ============================================================================
@@ -1989,12 +2039,11 @@ fn infer_expr_type(
             .unwrap_or(Type::Int),
         Expr::RecordLit { type_name, .. } => Type::Named(type_name.clone()),
         Expr::FieldAccess { target, field } => {
-            if let Type::Named(rec_name) = infer_expr_type(target, var_types, ctx) {
-                if let Some(fields) = ctx.record_fields.get(rec_name.as_str()) {
-                    if let Some(&fty) = fields.get(field.as_str()) {
-                        return fty.clone();
-                    }
-                }
+            if let Type::Named(rec_name) = infer_expr_type(target, var_types, ctx)
+                && let Some(fields) = ctx.record_fields.get(rec_name.as_str())
+                && let Some(&fty) = fields.get(field.as_str())
+            {
+                return fty.clone();
             }
             Type::Int
         }
@@ -2046,10 +2095,7 @@ fn expr_contains_heap_alloc(expr: &Expr) -> bool {
                     expr_contains_heap_alloc(start) || expr_contains_heap_alloc(end)
                 }
                 Stmt::Expr { expr, .. } => expr_contains_heap_alloc(expr),
-            }) || block
-                .tail
-                .as_deref()
-                .map_or(false, expr_contains_heap_alloc)
+            }) || block.tail.as_deref().is_some_and(expr_contains_heap_alloc)
         }
         _ => false,
     }
@@ -2106,18 +2152,54 @@ fn record_escape_expr(
             }
         }
         Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
-            record_escape_expr(inner, false, in_effect, in_impure_call, pure_fns, var_types, ctx, uses);
+            record_escape_expr(
+                inner,
+                false,
+                in_effect,
+                in_impure_call,
+                pure_fns,
+                var_types,
+                ctx,
+                uses,
+            );
         }
         Expr::BinOp { lhs, rhs, .. } => {
-            record_escape_expr(lhs, false, in_effect, in_impure_call, pure_fns, var_types, ctx, uses);
-            record_escape_expr(rhs, false, in_effect, in_impure_call, pure_fns, var_types, ctx, uses);
+            record_escape_expr(
+                lhs,
+                false,
+                in_effect,
+                in_impure_call,
+                pure_fns,
+                var_types,
+                ctx,
+                uses,
+            );
+            record_escape_expr(
+                rhs,
+                false,
+                in_effect,
+                in_impure_call,
+                pure_fns,
+                var_types,
+                ctx,
+                uses,
+            );
         }
         Expr::If {
             cond,
             then_expr,
             else_expr,
         } => {
-            record_escape_expr(cond, false, in_effect, in_impure_call, pure_fns, var_types, ctx, uses);
+            record_escape_expr(
+                cond,
+                false,
+                in_effect,
+                in_impure_call,
+                pure_fns,
+                var_types,
+                ctx,
+                uses,
+            );
             record_escape_expr(
                 then_expr,
                 in_return,
@@ -2156,7 +2238,16 @@ fn record_escape_expr(
         }
         Expr::Perform { args, .. } => {
             for arg in args {
-                record_escape_expr(arg, false, true, in_impure_call, pure_fns, var_types, ctx, uses);
+                record_escape_expr(
+                    arg,
+                    false,
+                    true,
+                    in_impure_call,
+                    pure_fns,
+                    var_types,
+                    ctx,
+                    uses,
+                );
             }
         }
         Expr::RecordLit { fields, .. } => {
@@ -2234,10 +2325,10 @@ fn record_escape_block(
             }
             Stmt::Assign { name, value, .. } => {
                 record_escape_expr(value, false, false, false, pure_fns, var_types, ctx, uses);
-                if let Some(entry) = uses.get_mut(name) {
-                    if expr_contains_heap_alloc(value) {
-                        entry.init_from_heap_alloc = true;
-                    }
+                if let Some(entry) = uses.get_mut(name)
+                    && expr_contains_heap_alloc(value)
+                {
+                    entry.init_from_heap_alloc = true;
                 }
             }
             Stmt::For {
@@ -2405,11 +2496,21 @@ pub fn optimize_p1_program_mir(
             }
             if let Some(guard) = &trans.guard {
                 let mut g = guard.clone();
-                sccp_expr(&mut g, &mut env, &ctx.pure_fns, &mut report.folded_constants);
+                sccp_expr(
+                    &mut g,
+                    &mut env,
+                    &ctx.pure_fns,
+                    &mut report.folded_constants,
+                );
             }
             for (_, upd) in &trans.updates {
                 let mut u = upd.clone();
-                sccp_expr(&mut u, &mut env, &ctx.pure_fns, &mut report.folded_constants);
+                sccp_expr(
+                    &mut u,
+                    &mut env,
+                    &ctx.pure_fns,
+                    &mut report.folded_constants,
+                );
             }
         }
         for st in &design.states {

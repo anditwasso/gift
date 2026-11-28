@@ -13,21 +13,27 @@
 //! `#![allow(...)]` suppression attributes.
 //!
 //! This pass provides:
-//! - [`prune_and_sanitize_program_for_binary`]: deterministic transitive-closure
+//!
+//!   [`prune_and_sanitize_program_for_binary`]: deterministic transitive-closure
 //!   reachability pruning over `FnDecl`, `RecordDecl`, and `EnumDecl` rooted at
 //!   explicit entry functions plus all `DesignDecl` state machines, followed by
 //!   scope-aware `_`-prefixing of unused local `let` bindings.
-//! - [`audit_zero_warning_suppression`]: strict static audit verifying that emitted
+//!
+//!   [`audit_zero_warning_suppression`]: strict static audit verifying that emitted
 //!   Rust 2024 source starts with `#![forbid(unsafe_code)]` and contains zero
 //!   `#[allow(`, `#![allow(`, `todo!()`, or `unimplemented!()` constructs.
-//! - [`compile_hygienic_workspace_binary_rust0`]: end-to-end workspace compilation
+//!
+//!   [`compile_hygienic_workspace_binary_rust0`]: end-to-end workspace compilation
 //!   through Stages 0–5, reachability pruning & local-binding sanitization, Rust-0
 //!   emission, and zero-warning-suppression auditing.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections only
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections only
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -89,8 +95,7 @@ impl<'a> ReachabilityState<'a> {
             .iter()
             .map(|r| (r.name.as_str(), r))
             .collect();
-        let enum_names: BTreeSet<&'a str> =
-            program.enums.iter().map(|e| e.name.as_str()).collect();
+        let enum_names: BTreeSet<&'a str> = program.enums.iter().map(|e| e.name.as_str()).collect();
         let effect_map: BTreeMap<&'a str, &'a EffectDecl> = program
             .effects
             .iter()
@@ -218,7 +223,9 @@ impl<'a> ReachabilityState<'a> {
             | Expr::BoolLit(_)
             | Expr::StrLit(_)
             | Expr::Var(_) => {}
-            Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
+            Expr::UnaryNeg(inner)
+            | Expr::UnaryNot(inner)
+            | Expr::FieldAccess { target: inner, .. } => {
                 self.visit_expr(inner);
             }
             Expr::BinOp { lhs, rhs, .. } => {
@@ -343,11 +350,9 @@ fn sanitize_unused_lets_in_block(
                 block.tail.as_deref(),
                 enum_names,
             );
-            if !is_read {
-                if let Stmt::Let { name, .. } = &mut block.stmts[idx] {
-                    *name = format!("_{var_name}");
-                    *prefixed_count += 1;
-                }
+            if !is_read && let Stmt::Let { name, .. } = &mut block.stmts[idx] {
+                *name = format!("_{var_name}");
+                *prefixed_count += 1;
             }
         }
     }
@@ -470,11 +475,7 @@ fn is_var_read_in_block_scoped(
     is_var_read_in_slice_scoped(var_name, &block.stmts, block.tail.as_deref(), enum_names)
 }
 
-fn is_var_read_in_expr_scoped(
-    var_name: &str,
-    expr: &Expr,
-    enum_names: &BTreeSet<String>,
-) -> bool {
+fn is_var_read_in_expr_scoped(var_name: &str, expr: &Expr, enum_names: &BTreeSet<String>) -> bool {
     match expr {
         Expr::IntLit(_)
         | Expr::DecimalLit { .. }
@@ -608,16 +609,21 @@ pub fn prune_and_sanitize_program_for_binary(
 }
 
 /// Audits emitted Rust 2024 source to guarantee it:
-/// - starts with `#![forbid(unsafe_code)]`,
-/// - contains zero `#[allow(` or `#![allow(` warning-suppression attributes, and
-/// - contains zero `todo!()` or `unimplemented!()` placeholder macros.
+///
+///   starts with `#![forbid(unsafe_code)]`,
+///
+///   contains zero `#[allow(` or `#![allow(` warning-suppression attributes, and
+///
+///   contains zero `todo!()` or `unimplemented!()` placeholder macros.
 pub fn audit_zero_warning_suppression(rust_source: &str) -> Result<(), Vec<String>> {
     let mut violations = Vec::new();
 
-    if !rust_source.trim_start().starts_with("#![forbid(unsafe_code)]") {
-        violations.push(
-            "emitted Rust 2024 source must start with `#![forbid(unsafe_code)]`".to_string(),
-        );
+    if !rust_source
+        .trim_start()
+        .starts_with("#![forbid(unsafe_code)]")
+    {
+        violations
+            .push("emitted Rust 2024 source must start with `#![forbid(unsafe_code)]`".to_string());
     }
 
     for (zero_idx, line) in rust_source.lines().enumerate() {
@@ -685,8 +691,9 @@ pub fn compile_hygienic_workspace_binary_rust0(
                 "Stage 6A hygienic Rust-0 emission for crate `{crate_name}` rooted at `{entry_fn}`"
             )],
             witness: None,
-            fix_hint: "Check reachable record/enum/function signatures for Rust 2024 compatibility."
-                .to_string(),
+            fix_hint:
+                "Check reachable record/enum/function signatures for Rust 2024 compatibility."
+                    .to_string(),
         }]
     })?;
 
@@ -882,7 +889,10 @@ pub fn main() -> Int {
         assert!(report.reachable_functions.contains("main"));
         assert!(report.reachable_functions.contains("check_guard"));
         assert!(!report.reachable_functions.contains("dead_helper"));
-        assert_eq!(report.pruned_dead_functions, vec!["dead_helper".to_string()]);
+        assert_eq!(
+            report.pruned_dead_functions,
+            vec!["dead_helper".to_string()]
+        );
 
         assert!(report.reachable_enums.contains("GuardMode"));
         assert!(!report.reachable_enums.contains("UnusedEnum"));

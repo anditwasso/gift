@@ -507,9 +507,7 @@ fn ensure_standalone_svg(raw_svg: &str) -> String {
         };
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{with_ns}\n")
     } else {
-        format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 120\">\n  <text x=\"16\" y=\"64\" font-family=\"monospace\" font-size=\"14\">Empty SVG payload</text>\n</svg>\n"
-        )
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 120\">\n  <text x=\"16\" y=\"64\" font-family=\"monospace\" font-size=\"14\">Empty SVG payload</text>\n</svg>\n".to_string()
     }
 }
 
@@ -584,7 +582,10 @@ fn render_master_readme_md(
     contracts: &[PublishedArtifact],
 ) -> String {
     let mut md = String::with_capacity(4096);
-    let _ = writeln!(md, "# {project_name} — Engineering Documentation & Diagram Atlas");
+    let _ = writeln!(
+        md,
+        "# {project_name} — Engineering Documentation & Diagram Atlas"
+    );
     let _ = writeln!(md);
     let _ = writeln!(
         md,
@@ -626,10 +627,7 @@ fn render_master_readme_md(
 
     let _ = writeln!(md, "## All Projected Engineering Diagrams");
     let _ = writeln!(md);
-    let _ = writeln!(
-        md,
-        "| Category | Diagram | SVG | Nodes / Edges | Purpose |"
-    );
+    let _ = writeln!(md, "| Category | Diagram | SVG | Nodes / Edges | Purpose |");
     let _ = writeln!(md, "| --- | --- | --- | --- | --- |");
     for d in diagrams {
         let mut extras = String::new();
@@ -674,7 +672,10 @@ fn render_master_readme_md(
     }
     let _ = writeln!(md);
 
-    let _ = writeln!(md, "## Polyglot Contracts, Targets & Verification Artifacts");
+    let _ = writeln!(
+        md,
+        "## Polyglot Contracts, Targets & Verification Artifacts"
+    );
     let _ = writeln!(md);
     if contracts.is_empty() {
         let _ = writeln!(
@@ -828,7 +829,11 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
 }
 
 fn sha256_hex(data: &[u8]) -> String {
-    format!("{:x}", sha2::Sha256::digest(data))
+    let digest = sha2::Sha256::digest(data);
+    digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>()
 }
 
 // ---------------------------------------------------------------------------
@@ -931,9 +936,8 @@ mod tests {
         let (files, toml) = sample_gift_project();
         let extra = sample_extra_docs();
 
-        let summary =
-            publish_engineering_docs("treasury", &files, Some(&toml), &out_dir, &extra)
-                .expect("publish_engineering_docs should succeed");
+        let summary = publish_engineering_docs("treasury", &files, Some(&toml), &out_dir, &extra)
+            .expect("publish_engineering_docs should succeed");
 
         assert_eq!(summary.svgs_written, 24);
         // 1 README.md + 6 category INDEX.md + 1 perf_parity.md = 8 markdown pages
@@ -956,7 +960,11 @@ mod tests {
 
         // Verify all required standard exports in their target folders
         assert!(out_dir.join("01_architecture/c4_workspace.dsl").is_file());
-        assert!(out_dir.join("02_behavior_and_protocols/petri_net.pnml").is_file());
+        assert!(
+            out_dir
+                .join("02_behavior_and_protocols/petri_net.pnml")
+                .is_file()
+        );
         assert!(
             out_dir
                 .join("04_industrial_mbse_and_ops/sysml_v2_mbse.sysml")
@@ -987,8 +995,8 @@ mod tests {
         }
 
         // Verify manifest JSON parses and contains all tracked files with valid 64-hex SHA-256
-        let manifest_raw = fs::read_to_string(&summary.manifest_path)
-            .expect("manifest should be readable");
+        let manifest_raw =
+            fs::read_to_string(&summary.manifest_path).expect("manifest should be readable");
         let manifest: EngineeringManifest =
             serde_json::from_str(&manifest_raw).expect("manifest should be valid JSON");
         assert_eq!(manifest.project_name, "treasury");
@@ -1084,9 +1092,8 @@ mod tests {
 
         let mut bad_abs = BTreeMap::new();
         bad_abs.insert("/etc/passwd".to_string(), "bad".to_string());
-        let err_abs =
-            publish_engineering_docs("treasury", &files, Some(&toml), &out_dir, &bad_abs)
-                .expect_err("must reject absolute paths");
+        let err_abs = publish_engineering_docs("treasury", &files, Some(&toml), &out_dir, &bad_abs)
+            .expect_err("must reject absolute paths");
         assert!(err_abs.contains("E-DOCS-PATH"));
 
         let _ = fs::remove_dir_all(&out_dir);
@@ -1098,9 +1105,8 @@ mod tests {
         let empty_files = BTreeMap::new();
         let empty_extra = BTreeMap::new();
 
-        let summary =
-            publish_engineering_docs("", &empty_files, None, &out_dir, &empty_extra)
-                .expect("empty project should still publish cleanly");
+        let summary = publish_engineering_docs("", &empty_files, None, &out_dir, &empty_extra)
+            .expect("empty project should still publish cleanly");
 
         assert_eq!(summary.svgs_written, 24);
         assert_eq!(summary.markdown_pages_written, 7);

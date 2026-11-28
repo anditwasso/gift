@@ -183,7 +183,8 @@ impl EscrowCluster {
 
     /// Unspent local escrow budget at `replica`: `rights[r] - spent[r]`.
     pub fn local_available(&self, replica: &str) -> u64 {
-        self.rights_at(replica).saturating_sub(self.spent_at(replica))
+        self.rights_at(replica)
+            .saturating_sub(self.spent_at(replica))
     }
 
     /// Global sum of all escrow rights across all replicas (`u128` avoids sum overflow).
@@ -381,10 +382,10 @@ impl EscrowCluster {
             }
         }
         for (replica, &sp) in remote_spent.counts() {
-            if let Some(local_sp) = self.spent.get_mut(replica) {
-                if sp > *local_sp {
-                    *local_sp = sp;
-                }
+            if let Some(local_sp) = self.spent.get_mut(replica)
+                && sp > *local_sp
+            {
+                *local_sp = sp;
             }
         }
         Ok(())

@@ -85,12 +85,12 @@ inductive Expr : Type where
 /-- Value predicate for Core λ_Gift. -/
 inductive IsValue : Expr → Prop where
   | vUnit : IsValue .vUnit
-  | vBool : IsValue (.vBool b)
-  | vInt  : IsValue (.vInt n)
-  | vLam  : IsValue (.vLam A body)
-  | vPair : IsValue v₁ → IsValue v₂ → IsValue (.vPair v₁ v₂)
-  | vInl  : IsValue v → IsValue (.vInl v)
-  | vInr  : IsValue v → IsValue (.vInr v)
+  | vBool {b : Bool} : IsValue (.vBool b)
+  | vInt  {n : Int} : IsValue (.vInt n)
+  | vLam  {A : Ty} {body : Expr} : IsValue (.vLam A body)
+  | vPair {v₁ v₂ : Expr} : IsValue v₁ → IsValue v₂ → IsValue (.vPair v₁ v₂)
+  | vInl  {v : Expr} : IsValue v → IsValue (.vInl v)
+  | vInr  {v : Expr} : IsValue v → IsValue (.vInr v)
 
 /-! ## 3. De Bruijn Renaming and Substitution -/
 
@@ -185,50 +185,50 @@ theorem subst_isValue {σ : Nat → Expr} {v : Expr} (hv : IsValue v) :
 
 /-- Call-by-value small-step reduction relation `e ⟶ e'`. -/
 inductive Step : Expr → Expr → Prop where
-  | appL          : Step e₁ e₁' → Step (.app e₁ e₂) (.app e₁' e₂)
-  | appR          : IsValue v₁ → Step e₂ e₂' → Step (.app v₁ e₂) (.app v₁ e₂')
-  | appBeta       : IsValue v₂ → Step (.app (.vLam A body) v₂) (subst0 v₂ body)
-  | appFailL      : Step (.app (.fail k) e₂) (.fail k)
-  | appFailR      : IsValue v₁ → Step (.app v₁ (.fail k)) (.fail k)
-  | letStep       : Step e₁ e₁' → Step (.letIn e₁ e₂) (.letIn e₁' e₂)
-  | letBeta       : IsValue v₁ → Step (.letIn v₁ e₂) (subst0 v₁ e₂)
-  | letFail       : Step (.letIn (.fail k) e₂) (.fail k)
-  | ifStep        : Step c c' → Step (.ifElse c t f) (.ifElse c' t f)
-  | ifTrue        : Step (.ifElse (.vBool true) t f) t
-  | ifFalse       : Step (.ifElse (.vBool false) t f) f
-  | ifFail        : Step (.ifElse (.fail k) t f) (.fail k)
-  | mkPairL       : Step e₁ e₁' → Step (.mkPair e₁ e₂) (.mkPair e₁' e₂)
-  | mkPairR       : IsValue v₁ → Step e₂ e₂' → Step (.mkPair v₁ e₂) (.mkPair v₁ e₂')
-  | mkPairVal     : IsValue v₁ → IsValue v₂ → Step (.mkPair v₁ v₂) (.vPair v₁ v₂)
-  | mkPairFailL   : Step (.mkPair (.fail k) e₂) (.fail k)
-  | mkPairFailR   : IsValue v₁ → Step (.mkPair v₁ (.fail k)) (.fail k)
-  | fstStep       : Step e e' → Step (.fst e) (.fst e')
-  | fstVal        : IsValue v₁ → IsValue v₂ → Step (.fst (.vPair v₁ v₂)) v₁
-  | fstFail       : Step (.fst (.fail k)) (.fail k)
-  | sndStep       : Step e e' → Step (.snd e) (.snd e')
-  | sndVal        : IsValue v₁ → IsValue v₂ → Step (.snd (.vPair v₁ v₂)) v₂
-  | sndFail       : Step (.snd (.fail k)) (.fail k)
-  | inlStep       : Step e e' → Step (.inl e) (.inl e')
-  | inlVal        : IsValue v → Step (.inl v) (.vInl v)
-  | inlFail       : Step (.inl (.fail k)) (.fail k)
-  | inrStep       : Step e e' → Step (.inr e) (.inr e')
-  | inrVal        : IsValue v → Step (.inr v) (.vInr v)
-  | inrFail       : Step (.inr (.fail k)) (.fail k)
-  | caseStep      : Step s s' → Step (.caseOf s l r) (.caseOf s' l r)
-  | caseInl       : IsValue v → Step (.caseOf (.vInl v) l r) (subst0 v l)
-  | caseInr       : IsValue v → Step (.caseOf (.vInr v) l r) (subst0 v r)
-  | caseFail      : Step (.caseOf (.fail k) l r) (.fail k)
-  | absurdStep    : Step e e' → Step (.absurd e) (.absurd e')
-  | absurdFail    : Step (.absurd (.fail k)) (.fail k)
-  | catchStep     : Step b b' → Step (.catch k b h) (.catch k b' h)
-  | catchVal      : IsValue v → Step (.catch k v h) v
-  | catchFailHit  : Step (.catch k (.fail k) h) h
-  | catchFailMiss : k' ≠ k → Step (.catch k (.fail k') h) (.fail k')
+  | appL          {e₁ e₁' e₂ : Expr} : Step e₁ e₁' → Step (.app e₁ e₂) (.app e₁' e₂)
+  | appR          {v₁ e₂ e₂' : Expr} : IsValue v₁ → Step e₂ e₂' → Step (.app v₁ e₂) (.app v₁ e₂')
+  | appBeta       {A : Ty} {body v₂ : Expr} : IsValue v₂ → Step (.app (.vLam A body) v₂) (subst0 v₂ body)
+  | appFailL      {k : Nat} {e₂ : Expr} : Step (.app (.fail k) e₂) (.fail k)
+  | appFailR      {v₁ : Expr} {k : Nat} : IsValue v₁ → Step (.app v₁ (.fail k)) (.fail k)
+  | letStep       {e₁ e₁' e₂ : Expr} : Step e₁ e₁' → Step (.letIn e₁ e₂) (.letIn e₁' e₂)
+  | letBeta       {v₁ e₂ : Expr} : IsValue v₁ → Step (.letIn v₁ e₂) (subst0 v₁ e₂)
+  | letFail       {k : Nat} {e₂ : Expr} : Step (.letIn (.fail k) e₂) (.fail k)
+  | ifStep        {c c' t f : Expr} : Step c c' → Step (.ifElse c t f) (.ifElse c' t f)
+  | ifTrue        {t f : Expr} : Step (.ifElse (.vBool true) t f) t
+  | ifFalse       {t f : Expr} : Step (.ifElse (.vBool false) t f) f
+  | ifFail        {k : Nat} {t f : Expr} : Step (.ifElse (.fail k) t f) (.fail k)
+  | mkPairL       {e₁ e₁' e₂ : Expr} : Step e₁ e₁' → Step (.mkPair e₁ e₂) (.mkPair e₁' e₂)
+  | mkPairR       {v₁ e₂ e₂' : Expr} : IsValue v₁ → Step e₂ e₂' → Step (.mkPair v₁ e₂) (.mkPair v₁ e₂')
+  | mkPairVal     {v₁ v₂ : Expr} : IsValue v₁ → IsValue v₂ → Step (.mkPair v₁ v₂) (.vPair v₁ v₂)
+  | mkPairFailL   {k : Nat} {e₂ : Expr} : Step (.mkPair (.fail k) e₂) (.fail k)
+  | mkPairFailR   {v₁ : Expr} {k : Nat} : IsValue v₁ → Step (.mkPair v₁ (.fail k)) (.fail k)
+  | fstStep       {e e' : Expr} : Step e e' → Step (.fst e) (.fst e')
+  | fstVal        {v₁ v₂ : Expr} : IsValue v₁ → IsValue v₂ → Step (.fst (.vPair v₁ v₂)) v₁
+  | fstFail       {k : Nat} : Step (.fst (.fail k)) (.fail k)
+  | sndStep       {e e' : Expr} : Step e e' → Step (.snd e) (.snd e')
+  | sndVal        {v₁ v₂ : Expr} : IsValue v₁ → IsValue v₂ → Step (.snd (.vPair v₁ v₂)) v₂
+  | sndFail       {k : Nat} : Step (.snd (.fail k)) (.fail k)
+  | inlStep       {e e' : Expr} : Step e e' → Step (.inl e) (.inl e')
+  | inlVal        {v : Expr} : IsValue v → Step (.inl v) (.vInl v)
+  | inlFail       {k : Nat} : Step (.inl (.fail k)) (.fail k)
+  | inrStep       {e e' : Expr} : Step e e' → Step (.inr e) (.inr e')
+  | inrVal        {v : Expr} : IsValue v → Step (.inr v) (.vInr v)
+  | inrFail       {k : Nat} : Step (.inr (.fail k)) (.fail k)
+  | caseStep      {s s' l r : Expr} : Step s s' → Step (.caseOf s l r) (.caseOf s' l r)
+  | caseInl       {v l r : Expr} : IsValue v → Step (.caseOf (.vInl v) l r) (subst0 v l)
+  | caseInr       {v l r : Expr} : IsValue v → Step (.caseOf (.vInr v) l r) (subst0 v r)
+  | caseFail      {k : Nat} {l r : Expr} : Step (.caseOf (.fail k) l r) (.fail k)
+  | absurdStep    {e e' : Expr} : Step e e' → Step (.absurd e) (.absurd e')
+  | absurdFail    {k : Nat} : Step (.absurd (.fail k)) (.fail k)
+  | catchStep     {k : Nat} {b b' h : Expr} : Step b b' → Step (.catch k b h) (.catch k b' h)
+  | catchVal      {k : Nat} {v h : Expr} : IsValue v → Step (.catch k v h) v
+  | catchFailHit  {k : Nat} {h : Expr} : Step (.catch k (.fail k) h) h
+  | catchFailMiss {k k' : Nat} {h : Expr} : k' ≠ k → Step (.catch k (.fail k') h) (.fail k')
 
 /-- Reflexive-transitive closure of `Step`. -/
 inductive MultiStep : Expr → Expr → Prop where
-  | refl : MultiStep e e
-  | step : Step e e₁ → MultiStep e₁ e₂ → MultiStep e e₂
+  | refl {e : Expr} : MultiStep e e
+  | step {e e₁ e₂ : Expr} : Step e e₁ → MultiStep e₁ e₂ → MultiStep e e₂
 
 /-! ## 5. Irreducibility and Determinism -/
 
@@ -456,53 +456,54 @@ theorem step_deterministic {e e₁ e₂ : Expr} (h₁ : Step e e₁) (h₂ : Ste
 
 /-- Typing judgment `Γ ⊢ e : T ! E` with effect row subsumption. -/
 inductive HasType : Ctx → Expr → Ty → EffRow → Prop where
-  | tUnit   : HasType Γ .vUnit .unit E
-  | tBool   : HasType Γ (.vBool b) .bool E
-  | tInt    : HasType Γ (.vInt n) .int E
-  | tVar    : Γ[i]? = some T → HasType Γ (.var i) T E
-  | tLam    : HasType (A :: Γ) body B Ef →
+  | tUnit   {Γ : Ctx} {E : EffRow} : HasType Γ .vUnit .unit E
+  | tBool   {Γ : Ctx} {b : Bool} {E : EffRow} : HasType Γ (.vBool b) .bool E
+  | tInt    {Γ : Ctx} {n : Int} {E : EffRow} : HasType Γ (.vInt n) .int E
+  | tVar    {Γ : Ctx} {i : Nat} {T : Ty} {E : EffRow} : Γ[i]? = some T → HasType Γ (.var i) T E
+  | tLam    {Γ : Ctx} {A B : Ty} {body : Expr} {Ef E : EffRow} : HasType (A :: Γ) body B Ef →
               HasType Γ (.vLam A body) (.fn A B Ef) E
-  | tVPair  : IsValue v₁ → IsValue v₂ →
+  | tVPair  {Γ : Ctx} {v₁ v₂ : Expr} {T₁ T₂ : Ty} {E : EffRow} : IsValue v₁ → IsValue v₂ →
               HasType Γ v₁ T₁ E → HasType Γ v₂ T₂ E →
               HasType Γ (.vPair v₁ v₂) (.pair T₁ T₂) E
-  | tVInl   : IsValue v → HasType Γ v T₁ E →
+  | tVInl   {Γ : Ctx} {v : Expr} {T₁ T₂ : Ty} {E : EffRow} : IsValue v → HasType Γ v T₁ E →
               HasType Γ (.vInl v) (.sum T₁ T₂) E
-  | tVInr   : IsValue v → HasType Γ v T₂ E →
+  | tVInr   {Γ : Ctx} {v : Expr} {T₁ T₂ : Ty} {E : EffRow} : IsValue v → HasType Γ v T₂ E →
               HasType Γ (.vInr v) (.sum T₁ T₂) E
-  | tApp    : HasType Γ e₁ (.fn A B Ef) E →
+  | tApp    {Γ : Ctx} {e₁ e₂ : Expr} {A B : Ty} {Ef E : EffRow} : HasType Γ e₁ (.fn A B Ef) E →
               HasType Γ e₂ A E →
               EffSub Ef E →
               HasType Γ (.app e₁ e₂) B E
-  | tLet    : HasType Γ e₁ T₁ E →
+  | tLet    {Γ : Ctx} {e₁ e₂ : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e₁ T₁ E →
               HasType (T₁ :: Γ) e₂ T₂ E →
               HasType Γ (.letIn e₁ e₂) T₂ E
-  | tIf     : HasType Γ c .bool E →
+  | tIf     {Γ : Ctx} {c t f : Expr} {T : Ty} {E : EffRow} : HasType Γ c .bool E →
               HasType Γ t T E →
               HasType Γ f T E →
               HasType Γ (.ifElse c t f) T E
-  | tMkPair : HasType Γ e₁ T₁ E →
+  | tMkPair {Γ : Ctx} {e₁ e₂ : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e₁ T₁ E →
               HasType Γ e₂ T₂ E →
               HasType Γ (.mkPair e₁ e₂) (.pair T₁ T₂) E
-  | tFst    : HasType Γ e (.pair T₁ T₂) E →
+  | tFst    {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e (.pair T₁ T₂) E →
               HasType Γ (.fst e) T₁ E
-  | tSnd    : HasType Γ e (.pair T₁ T₂) E →
+  | tSnd    {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e (.pair T₁ T₂) E →
               HasType Γ (.snd e) T₂ E
-  | tInl    : HasType Γ e T₁ E →
+  | tInl    {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e T₁ E →
               HasType Γ (.inl e) (.sum T₁ T₂) E
-  | tInr    : HasType Γ e T₂ E →
+  | tInr    {Γ : Ctx} {e : Expr} {T₁ T₂ : Ty} {E : EffRow} : HasType Γ e T₂ E →
               HasType Γ (.inr e) (.sum T₁ T₂) E
-  | tCase   : HasType Γ s (.sum T₁ T₂) E →
+  | tCase   {Γ : Ctx} {s l r : Expr} {T₁ T₂ T : Ty} {E : EffRow} : HasType Γ s (.sum T₁ T₂) E →
               HasType (T₁ :: Γ) l T E →
               HasType (T₂ :: Γ) r T E →
               HasType Γ (.caseOf s l r) T E
-  | tAbsurd : HasType Γ e .never E →
+  | tAbsurd {Γ : Ctx} {e : Expr} {T : Ty} {E : EffRow} : HasType Γ e .never E →
               HasType Γ (.absurd e) T E
-  | tFail   : k ∈ E →
+  | tFail   {Γ : Ctx} {k : Nat} {T : Ty} {E : EffRow} : k ∈ E →
               HasType Γ (.fail k) T E
-  | tCatch  : HasType Γ body T (k :: E) →
+  | tCatch  {Γ : Ctx} {body : Expr} {T : Ty} {k : Nat} {E : EffRow} {handler : Expr} :
+              HasType Γ body T (k :: E) →
               HasType Γ handler T E →
               HasType Γ (.catch k body handler) T E
-  | tSub    : HasType Γ e T E₁ → EffSub E₁ E₂ →
+  | tSub    {Γ : Ctx} {e : Expr} {T : Ty} {E₁ E₂ : EffRow} : HasType Γ e T E₁ → EffSub E₁ E₂ →
               HasType Γ e T E₂
 
 /-! ## 7. Value Purity, Uninhabitedness of `Never`, and Canonical Forms -/

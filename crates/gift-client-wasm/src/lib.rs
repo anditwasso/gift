@@ -19,11 +19,9 @@
 //! [`wasm_abi`] gated behind `#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]`.
 //! All validation and state-machine modules (`validator`, `stale_view`) are 100% safe Rust.
 
-
 pub mod stale_view;
 pub mod validator;
 pub mod wasm_abi;
-
 
 /// Compact `#![no_std]` FIPS 180-4 SHA-256 (zero external deps, < 1 KiB Wasm footprint)
 /// for deterministic schema fingerprints and idempotency token derivation.
@@ -102,8 +100,8 @@ const fn sha256_compress_at(state: [u32; 8], data: &[u8], offset: usize) -> [u32
 
 pub const fn sha256_nostd(bytes: &[u8]) -> [u8; 32] {
     let mut state: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
     ];
     let mut idx = 0usize;
     while bytes.len() - idx >= 64 {
@@ -141,7 +139,6 @@ pub const fn sha256_nostd(bytes: &[u8]) -> [u8; 32] {
     }
     out
 }
-
 
 #[cfg(all(target_arch = "wasm32", not(test)))]
 #[panic_handler]

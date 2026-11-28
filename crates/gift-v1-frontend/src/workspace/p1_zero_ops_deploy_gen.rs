@@ -8,16 +8,19 @@
 //! Eliminates manual DevOps boilerplate by synthesizing production deployment
 //! artifacts directly from a typed Gift [`ServiceDeploySpec`]:
 //!
-//! 1. **Minimal Non-Root `Containerfile`**: Built on
+//!
+//!   **Minimal Non-Root `Containerfile`**: Built on
 //!    `gcr.io/distroless/static-debian12:nonroot`, read-only root filesystem,
 //!    zero shell, explicit non-root UID/GID (`65532`), and exec-form
 //!    `ENTRYPOINT`.
-//! 2. **Hardened Kubernetes `Deployment` YAML**: Enforces `/healthz` liveness
+//!
+//!   **Hardened Kubernetes `Deployment` YAML**: Enforces `/healthz` liveness
 //!    and `/readyz` readiness probes, `terminationGracePeriodSeconds` aligned
 //!    strictly to `drain_deadline_secs + 5`, `readOnlyRootFilesystem: true`,
 //!    `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, dropped `ALL`
 //!    Linux capabilities, and exact Guaranteed-QoS CPU/memory limits.
-//! 3. **Bounded-Cardinality Prometheus Alert Rules YAML**: Statically validates
+//!
+//!   **Bounded-Cardinality Prometheus Alert Rules YAML**: Statically validates
 //!    every declared metric identifier, rejects high-cardinality label/metric
 //!    tokens, and emits alert rules bound exclusively to the service's
 //!    verified bounded-cardinality metric set.
@@ -289,7 +292,11 @@ pub fn validate_deploy_spec(spec: &ServiceDeploySpec) -> Result<BTreeSet<String>
             spec.drain_deadline_secs, MIN_DRAIN_DEADLINE_SECS, MAX_DRAIN_DEADLINE_SECS
         ));
     }
-    if spec.drain_deadline_secs.checked_add(GRACE_PERIOD_BUFFER_SECS).is_none() {
+    if spec
+        .drain_deadline_secs
+        .checked_add(GRACE_PERIOD_BUFFER_SECS)
+        .is_none()
+    {
         return Err("drain_deadline_secs overflow when adding grace buffer".to_owned());
     }
     if spec.max_memory_mib < MIN_MEMORY_MIB || spec.max_memory_mib > MAX_MEMORY_MIB {
@@ -298,8 +305,7 @@ pub fn validate_deploy_spec(spec: &ServiceDeploySpec) -> Result<BTreeSet<String>
             spec.max_memory_mib, MIN_MEMORY_MIB, MAX_MEMORY_MIB
         ));
     }
-    if spec.max_cpu_millicores < MIN_CPU_MILLICORES
-        || spec.max_cpu_millicores > MAX_CPU_MILLICORES
+    if spec.max_cpu_millicores < MIN_CPU_MILLICORES || spec.max_cpu_millicores > MAX_CPU_MILLICORES
     {
         return Err(format!(
             "invalid max_cpu_millicores {}: must be in {}..={}",
@@ -373,13 +379,24 @@ pub fn render_containerfile(spec: &ServiceDeploySpec) -> Result<String, String> 
         out,
         "# Synthesized by Gift Zero-Ops Deployer (@spec(OPS-ZERO-OPS-DEPLOY-GEN))"
     );
-    let _ = writeln!(out, "# Invariants: distroless static non-root, read-only rootfs, zero shell");
+    let _ = writeln!(
+        out,
+        "# Invariants: distroless static non-root, read-only rootfs, zero shell"
+    );
     let _ = writeln!(out, "FROM {}", DISTROLESS_BASE_IMAGE);
     let _ = writeln!(out);
-    let _ = writeln!(out, "LABEL org.opencontainers.image.title=\"{}\"", spec.service_name);
+    let _ = writeln!(
+        out,
+        "LABEL org.opencontainers.image.title=\"{}\"",
+        spec.service_name
+    );
     let _ = writeln!(out, "LABEL org.gift.zero_ops.rootfs=\"read-only\"");
     let _ = writeln!(out, "LABEL org.gift.zero_ops.shell=\"none\"");
-    let _ = writeln!(out, "LABEL org.gift.zero_ops.drain_deadline_secs=\"{}\"", spec.drain_deadline_secs);
+    let _ = writeln!(
+        out,
+        "LABEL org.gift.zero_ops.drain_deadline_secs=\"{}\"",
+        spec.drain_deadline_secs
+    );
     let _ = writeln!(out);
     let _ = writeln!(out, "WORKDIR /");
     let _ = writeln!(
@@ -528,12 +545,7 @@ pub fn build_alert_rules(
                 format!("{}{}TailSpike", service_prefix, metric_suffix),
                 format!(
                     "sum(increase({}{{service=\"{}\",le=\"+Inf\"}}[5m])) > 0 and sum(increase({}{{service=\"{}\",le=\"250\"}}[5m])) * 100 < sum(increase({}{{service=\"{}\",le=\"+Inf\"}}[5m])) * 95",
-                    metric,
-                    spec.service_name,
-                    metric,
-                    spec.service_name,
-                    metric,
-                    spec.service_name
+                    metric, spec.service_name, metric, spec.service_name, metric, spec.service_name
                 ),
                 "5m".to_owned(),
                 "warning".to_owned(),
@@ -580,9 +592,17 @@ pub fn render_prometheus_alerts_yaml(
         out,
         "# Synthesized by Gift Zero-Ops Deployer (@spec(OPS-ZERO-OPS-DEPLOY-GEN))"
     );
-    let _ = writeln!(out, "# Bounded-cardinality metrics count: {}", verified_metrics.len());
+    let _ = writeln!(
+        out,
+        "# Bounded-cardinality metrics count: {}",
+        verified_metrics.len()
+    );
     let _ = writeln!(out, "groups:");
-    let _ = writeln!(out, "  - name: {}.bounded_cardinality_alerts", spec.service_name);
+    let _ = writeln!(
+        out,
+        "  - name: {}.bounded_cardinality_alerts",
+        spec.service_name
+    );
     let _ = writeln!(out, "    interval: 30s");
     let _ = writeln!(out, "    rules:");
     for rule in &rules {
@@ -684,14 +704,28 @@ mod tests {
     fn test_synthesize_distroless_containerfile_invariants() {
         let spec = sample_spec();
         let bundle = synthesize_zero_ops_bundle(&spec).expect("valid spec must synthesize");
-        assert!(bundle.containerfile.contains("FROM gcr.io/distroless/static-debian12:nonroot"));
+        assert!(
+            bundle
+                .containerfile
+                .contains("FROM gcr.io/distroless/static-debian12:nonroot")
+        );
         assert!(bundle.containerfile.contains("USER 65532:65532"));
         assert!(bundle.containerfile.contains("EXPOSE 8080"));
-        assert!(bundle
-            .containerfile
-            .contains("ENTRYPOINT [\"/usr/local/bin/checkout_pay_srv\"]"));
-        assert!(bundle.containerfile.contains("org.gift.zero_ops.rootfs=\"read-only\""));
-        assert!(bundle.containerfile.contains("org.gift.zero_ops.shell=\"none\""));
+        assert!(
+            bundle
+                .containerfile
+                .contains("ENTRYPOINT [\"/usr/local/bin/checkout_pay_srv\"]")
+        );
+        assert!(
+            bundle
+                .containerfile
+                .contains("org.gift.zero_ops.rootfs=\"read-only\"")
+        );
+        assert!(
+            bundle
+                .containerfile
+                .contains("org.gift.zero_ops.shell=\"none\"")
+        );
         assert!(!bundle.containerfile.contains("/bin/sh"));
         assert!(!bundle.containerfile.contains("RUN "));
     }
@@ -815,11 +849,15 @@ mod tests {
         assert_eq!(bundle_a.bundle_sha256.len(), 64);
         assert_eq!(bundle_a.artifact_files().len(), 3);
         assert!(bundle_a.artifact_files().contains_key("Containerfile"));
-        assert!(bundle_a
-            .artifact_files()
-            .contains_key("k8s/checkout-pay-deployment.yaml"));
-        assert!(bundle_a
-            .artifact_files()
-            .contains_key("monitoring/checkout-pay-alerts.yaml"));
+        assert!(
+            bundle_a
+                .artifact_files()
+                .contains_key("k8s/checkout-pay-deployment.yaml")
+        );
+        assert!(
+            bundle_a
+                .artifact_files()
+                .contains_key("monitoring/checkout-pay-alerts.yaml")
+        );
     }
 }

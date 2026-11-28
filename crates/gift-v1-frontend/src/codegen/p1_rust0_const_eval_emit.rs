@@ -187,17 +187,17 @@ const NON_CONST_METHODS: &[&str] = &[
 
 /// Whitelist of primitive scalar types allowed in fail-closed `const fn` signatures.
 const PRIMITIVE_SCALAR_TYPES: &[&str] = &[
-    "bool", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "isize",
-    "usize", "char",
+    "bool", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "isize", "usize",
+    "char",
 ];
 
 /// Rust keywords and built-in `Option::Some` pattern constructor that may precede `(`
 /// without constituting a call to an unknown/external function.
 const RUST_NON_CALL_IDENTS: &[&str] = &[
-    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
-    "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move",
-    "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true",
-    "type", "unsafe", "use", "where", "while", "Some",
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+    "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+    "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type",
+    "unsafe", "use", "where", "while", "Some",
 ];
 
 /// Verifies whether a pure Zone A Rust function is eligible for `const fn` promotion.
@@ -341,15 +341,13 @@ pub fn promote_eligible_fns_to_const(rust_source: &str) -> ConstPromotionReport 
         }
         let mut elig = is_const_fn_eligible(&item.signature, &item.body);
         if item.name == "main" {
-            elig.disqualifiers.insert(ConstDisqualifier::ReservedEntrypoint(
-                "main".to_string(),
-            ));
+            elig.disqualifiers
+                .insert(ConstDisqualifier::ReservedEntrypoint("main".to_string()));
             elig.eligible = false;
         }
         if item.is_test {
-            elig.disqualifiers.insert(ConstDisqualifier::ReservedEntrypoint(
-                "#[test]".to_string(),
-            ));
+            elig.disqualifiers
+                .insert(ConstDisqualifier::ReservedEntrypoint("#[test]".to_string()));
             elig.eligible = false;
         }
         if !elig.eligible {
@@ -369,11 +367,11 @@ pub fn promote_eligible_fns_to_const(rust_source: &str) -> ConstPromotionReport 
             let stripped_body = strip_comments_and_literals(&item.body);
             for callee in &non_const_names {
                 if callee != &item.name && body_calls_fn(&stripped_body, callee) {
-                    eligibility_by_idx[idx]
-                        .disqualifiers
-                        .insert(ConstDisqualifier::NonConstOperation(format!(
+                    eligibility_by_idx[idx].disqualifiers.insert(
+                        ConstDisqualifier::NonConstOperation(format!(
                             "calls non-const fn `{callee}`"
-                        )));
+                        )),
+                    );
                     eligibility_by_idx[idx].eligible = false;
                     changed = true;
                 }
@@ -434,9 +432,12 @@ pub fn promote_eligible_fns_to_const(rust_source: &str) -> ConstPromotionReport 
 /// bounds-checked lookup helper (`TABLE.get(idx).copied()`).
 ///
 /// Returns `None` if:
-/// - `table_name` is not a valid Rust identifier;
-/// - `elem_ty` is empty or contains non-const/heap types;
-/// - `entries` is empty, contains duplicate indices, has gaps outside `0..N`, or
+///
+///   `table_name` is not a valid Rust identifier;
+///
+///   `elem_ty` is empty or contains non-const/heap types;
+///
+///   `entries` is empty, contains duplicate indices, has gaps outside `0..N`, or
 ///   contains empty/non-const value expressions.
 #[must_use]
 pub fn emit_const_lookup_table(
@@ -503,7 +504,10 @@ pub fn emit_const_lookup_table(
     let _ = writeln!(out);
     let _ = writeln!(out, "#[must_use]");
     let _ = writeln!(out, "#[inline]");
-    let _ = writeln!(out, "pub fn {lookup_fn_name}(idx: usize) -> Option<{ty}> {{");
+    let _ = writeln!(
+        out,
+        "pub fn {lookup_fn_name}(idx: usize) -> Option<{ty}> {{"
+    );
     let _ = writeln!(out, "    {name}.get(idx).copied()");
     let _ = writeln!(out, "}}");
 
@@ -568,15 +572,17 @@ fn scan_top_level_fns(src: &str) -> Vec<ParsedTopLevelFn> {
 
         if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 {
             // Track `#[test]` attributes immediately preceding a top-level item.
-            if b == b'#' && i + 1 < len && bytes[i + 1] == b'[' {
-                if let Some(attr_end) = find_matching_delim(bytes, i + 1, b'[', b']') {
-                    let attr_text = &src[i..=attr_end];
-                    if attr_text.contains("test") {
-                        pending_is_test = true;
-                    }
-                    i = attr_end + 1;
-                    continue;
+            if b == b'#'
+                && i + 1 < len
+                && bytes[i + 1] == b'['
+                && let Some(attr_end) = find_matching_delim(bytes, i + 1, b'[', b']')
+            {
+                let attr_text = &src[i..=attr_end];
+                if attr_text.contains("test") {
+                    pending_is_test = true;
                 }
+                i = attr_end + 1;
+                continue;
             }
 
             // Detect `fn` keyword at word boundary.
@@ -588,27 +594,27 @@ fn scan_top_level_fns(src: &str) -> Vec<ParsedTopLevelFn> {
                 let fn_kw_offset = i;
                 let prefix_slice = &src[line_start..fn_kw_offset];
                 // Ensure `fn` is an item declaration, not a function pointer type `fn(...)`.
-                if let Some((fn_name, name_end)) = parse_ident_after(src, i + 2) {
-                    if let Some((body_open, body_close)) = find_fn_body_braces(bytes, name_end) {
-                        let sig_start = find_item_header_start(src, line_start, fn_kw_offset);
-                        let signature = src[sig_start..body_open].trim().to_string();
-                        let body = src[body_open..=body_close].to_string();
-                        let stripped_prefix = strip_comments_and_literals(prefix_slice);
-                        let prefix_idents = extract_identifiers(&stripped_prefix);
-                        let already_const = prefix_idents.contains("const");
+                if let Some((fn_name, name_end)) = parse_ident_after(src, i + 2)
+                    && let Some((body_open, body_close)) = find_fn_body_braces(bytes, name_end)
+                {
+                    let sig_start = find_item_header_start(src, line_start, fn_kw_offset);
+                    let signature = src[sig_start..body_open].trim().to_string();
+                    let body = src[body_open..=body_close].to_string();
+                    let stripped_prefix = strip_comments_and_literals(prefix_slice);
+                    let prefix_idents = extract_identifiers(&stripped_prefix);
+                    let already_const = prefix_idents.contains("const");
 
-                        out.push(ParsedTopLevelFn {
-                            name: fn_name,
-                            fn_kw_offset,
-                            already_const,
-                            is_test: pending_is_test,
-                            signature,
-                            body,
-                        });
-                        pending_is_test = false;
-                        i = body_close + 1;
-                        continue;
-                    }
+                    out.push(ParsedTopLevelFn {
+                        name: fn_name,
+                        fn_kw_offset,
+                        already_const,
+                        is_test: pending_is_test,
+                        signature,
+                        body,
+                    });
+                    pending_is_test = false;
+                    i = body_close + 1;
+                    continue;
                 }
             }
 
@@ -726,31 +732,31 @@ fn skip_comment_or_literal(bytes: &[u8], i: usize) -> Option<usize> {
     } else {
         None
     };
-    if let Some(mut j) = raw_start {
-        if i == 0 || !is_ident_continue(bytes[i - 1]) {
-            let mut hashes = 0usize;
-            while j < len && bytes[j] == b'#' {
-                hashes += 1;
-                j += 1;
-            }
-            if j < len && bytes[j] == b'"' {
-                j += 1;
-                while j < len {
-                    if bytes[j] == b'"' {
-                        let mut k = j + 1;
-                        let mut matched = 0usize;
-                        while matched < hashes && k < len && bytes[k] == b'#' {
-                            matched += 1;
-                            k += 1;
-                        }
-                        if matched == hashes {
-                            return Some(k);
-                        }
+    if let Some(mut j) = raw_start
+        && (i == 0 || !is_ident_continue(bytes[i - 1]))
+    {
+        let mut hashes = 0usize;
+        while j < len && bytes[j] == b'#' {
+            hashes += 1;
+            j += 1;
+        }
+        if j < len && bytes[j] == b'"' {
+            j += 1;
+            while j < len {
+                if bytes[j] == b'"' {
+                    let mut k = j + 1;
+                    let mut matched = 0usize;
+                    while matched < hashes && k < len && bytes[k] == b'#' {
+                        matched += 1;
+                        k += 1;
                     }
-                    j += 1;
+                    if matched == hashes {
+                        return Some(k);
+                    }
                 }
-                return Some(len);
+                j += 1;
             }
+            return Some(len);
         }
     }
 
@@ -968,8 +974,8 @@ fn find_disallowed_method_calls(body: &str) -> Vec<String> {
     let mut i = 0usize;
     while i < len {
         if bytes[i] == b'.' {
-            let is_range_dot = (i + 1 < len && bytes[i + 1] == b'.')
-                || (i > 0 && bytes[i - 1] == b'.');
+            let is_range_dot =
+                (i + 1 < len && bytes[i + 1] == b'.') || (i > 0 && bytes[i - 1] == b'.');
             if !is_range_dot {
                 let mut j = i + 1;
                 while j < len && bytes[j].is_ascii_whitespace() {
@@ -1136,7 +1142,10 @@ fn body_calls_fn(stripped_body: &str, callee: &str) -> bool {
             while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                 j += 1;
             }
-            if j < bytes.len() && (bytes[j] == b'(' || (bytes[j] == b':' && j + 1 < bytes.len() && bytes[j + 1] == b':')) {
+            if j < bytes.len()
+                && (bytes[j] == b'('
+                    || (bytes[j] == b':' && j + 1 < bytes.len() && bytes[j + 1] == b':'))
+            {
                 // Ensure it is not a method call `.callee(`
                 let prev = prev_non_ws(bytes, i);
                 if prev != Some(b'.') {
@@ -1259,7 +1268,10 @@ fn to_lower_snake(ident: &str) -> String {
     for (idx, ch) in ident.chars().enumerate() {
         if ch.is_ascii_uppercase() {
             if idx > 0 && !out.ends_with('_') {
-                let prev_lower = ident.as_bytes().get(idx.saturating_sub(1)).is_some_and(u8::is_ascii_lowercase);
+                let prev_lower = ident
+                    .as_bytes()
+                    .get(idx.saturating_sub(1))
+                    .is_some_and(u8::is_ascii_lowercase);
                 if prev_lower {
                     out.push('_');
                 }
@@ -1443,12 +1455,20 @@ mod tests {
         // Non-primitive parameters and return types must be rejected (fail-closed).
         assert!(!is_const_fn_eligible("pub fn f(xs: &[u64; 8]) -> u64", "{ xs[0] }").is_eligible());
         assert!(!is_const_fn_eligible("pub fn f(o: Order) -> i64", "{ 0 }").is_eligible());
-        assert!(!is_const_fn_eligible("pub fn f(x: u64) -> Option<u64>", "{ Some(x) }").is_eligible());
+        assert!(
+            !is_const_fn_eligible("pub fn f(x: u64) -> Option<u64>", "{ Some(x) }").is_eligible()
+        );
         assert!(!is_const_fn_eligible("pub fn f(x: u64)", "{ let _ = x; }").is_eligible());
 
         // Unknown/external function calls and non-whitelisted methods must be rejected.
-        assert!(!is_const_fn_eligible("pub fn f(x: i64) -> i64", "{ external_helper(x) }").is_eligible());
-        assert!(!is_const_fn_eligible("pub fn f(x: i64, y: i64) -> i64", "{ std::cmp::min(x, y) }").is_eligible());
+        assert!(
+            !is_const_fn_eligible("pub fn f(x: i64) -> i64", "{ external_helper(x) }")
+                .is_eligible()
+        );
+        assert!(
+            !is_const_fn_eligible("pub fn f(x: i64, y: i64) -> i64", "{ std::cmp::min(x, y) }")
+                .is_eligible()
+        );
         assert!(!is_const_fn_eligible("pub fn f(x: i64) -> i64", "{ x.pow(2) }").is_eligible());
     }
 
@@ -1458,16 +1478,36 @@ mod tests {
         let body_heap = "{ let mut out = BTreeMap::new(); out }";
         let v_heap = is_const_fn_eligible(sig_heap, body_heap);
         assert!(!v_heap.is_eligible());
-        assert!(v_heap.disqualifiers.contains(&ConstDisqualifier::HeapAllocation("Vec".to_string())));
-        assert!(v_heap.disqualifiers.contains(&ConstDisqualifier::HeapAllocation("String".to_string())));
-        assert!(v_heap.disqualifiers.contains(&ConstDisqualifier::HeapAllocation("BTreeMap".to_string())));
+        assert!(
+            v_heap
+                .disqualifiers
+                .contains(&ConstDisqualifier::HeapAllocation("Vec".to_string()))
+        );
+        assert!(
+            v_heap
+                .disqualifiers
+                .contains(&ConstDisqualifier::HeapAllocation("String".to_string()))
+        );
+        assert!(
+            v_heap
+                .disqualifiers
+                .contains(&ConstDisqualifier::HeapAllocation("BTreeMap".to_string()))
+        );
 
         let sig_dyn = "pub fn dispatch(h: &dyn AuditPort) -> u64";
         let body_dyn = "{ for i in 0..4 { let _ = i; } 0 }";
         let v_dyn = is_const_fn_eligible(sig_dyn, body_dyn);
         assert!(!v_dyn.is_eligible());
-        assert!(v_dyn.disqualifiers.contains(&ConstDisqualifier::TraitDispatch("dyn".to_string())));
-        assert!(v_dyn.disqualifiers.contains(&ConstDisqualifier::EffectPort("AuditPort".to_string())));
+        assert!(
+            v_dyn
+                .disqualifiers
+                .contains(&ConstDisqualifier::TraitDispatch("dyn".to_string()))
+        );
+        assert!(
+            v_dyn
+                .disqualifiers
+                .contains(&ConstDisqualifier::EffectPort("AuditPort".to_string()))
+        );
         assert!(v_dyn.disqualifiers.contains(&ConstDisqualifier::ForLoop));
     }
 
@@ -1499,7 +1539,10 @@ pub fn main() {
 "#;
         let report = promote_eligible_fns_to_const(src);
         assert_eq!(report.promoted_fns, vec!["fee_bps".to_string()]);
-        assert_eq!(report.already_const_fns, vec!["already_const_zero".to_string()]);
+        assert_eq!(
+            report.already_const_fns,
+            vec!["already_const_zero".to_string()]
+        );
         assert!(report.skipped_fns.contains_key("alloc_log"));
         assert!(report.skipped_fns.contains_key("caller_of_alloc"));
         assert!(report.skipped_fns.contains_key("main"));
@@ -1534,13 +1577,33 @@ pub fn main() {
     #[test]
     fn test_emit_const_lookup_table_rejects_sparse_duplicate_and_heap() {
         // Sparse gap: missing index 1.
-        assert!(emit_const_lookup_table("SPARSE", "u64", &[(0, "1".to_string()), (2, "3".to_string())]).is_none());
+        assert!(
+            emit_const_lookup_table(
+                "SPARSE",
+                "u64",
+                &[(0, "1".to_string()), (2, "3".to_string())]
+            )
+            .is_none()
+        );
         // Duplicate index 0.
-        assert!(emit_const_lookup_table("DUP", "u64", &[(0, "1".to_string()), (0, "2".to_string())]).is_none());
+        assert!(
+            emit_const_lookup_table("DUP", "u64", &[(0, "1".to_string()), (0, "2".to_string())])
+                .is_none()
+        );
         // Non-zero start.
-        assert!(emit_const_lookup_table("OFFSET", "u64", &[(1, "1".to_string()), (2, "2".to_string())]).is_none());
+        assert!(
+            emit_const_lookup_table(
+                "OFFSET",
+                "u64",
+                &[(1, "1".to_string()), (2, "2".to_string())]
+            )
+            .is_none()
+        );
         // Heap element type.
-        assert!(emit_const_lookup_table("NAMES", "String", &[(0, "String::new()".to_string())]).is_none());
+        assert!(
+            emit_const_lookup_table("NAMES", "String", &[(0, "String::new()".to_string())])
+                .is_none()
+        );
         // Invalid table name.
         assert!(emit_const_lookup_table("123BAD", "u64", &[(0, "1".to_string())]).is_none());
     }

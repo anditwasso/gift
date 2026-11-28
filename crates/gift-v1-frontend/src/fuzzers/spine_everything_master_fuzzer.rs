@@ -9,21 +9,28 @@
 //! Unlike single-domain fuzzers, EVERY valid generated `.gift` program in this module
 //! simultaneously weaves together all 10 orthogonal Gift v1.0 dimensions in one
 //! cohesive, `-D warnings`-clean, 10,000-bps quality program:
-//! 1. `module` declaration + frozen 30-module catalog `use std.math;` / `use std.time;` /
+//!
+//!   `module` declaration + frozen 30-module catalog `use std.math;` / `use std.time;` /
 //!    `use std.collections;` imports.
-//! 2. Nominal `Enum` (`type Tier... = V0 | V1 | V2;`), nominal `Record`
+//!
+//!   Nominal `Enum` (`type Tier... = V0 | V1 | V2;`), nominal `Record`
 //!    (`type Quote... = { base: Int, fee: Int, tier: Tier... };`), and Generic Record
 //!    (`type Pair<A, B> = { first: A, second: B };`).
-//! 3. Generic Functions (`fn id<T>(x: T) -> T { x }` and
+//!
+//!   Generic Functions (`fn id<T>(x: T) -> T { x }` and
 //!    `fn select_left<A, B>(a: A, _b: B) -> A { a }`) instantiated with nested calls
 //!    (`id(id(...))`) across `Int`, `Bool`, `Tier`, and `Quote`.
-//! 4. Full ergonomic surface syntax: `|>` pipes, `|x|` inline pipe closures,
+//!
+//!   Full ergonomic surface syntax: `|>` pipes, `|x|` inline pipe closures,
 //!    `A | B` or-patterns, `.Variant` dot-shorthand inference, and
 //!    `Quote { ..q, fee: ... }` record spread functional updates.
-//! 5. Fixed-point `Decimal` (`e.g. 12.50d`) and civil-safe SI `Duration` (`e.g. 500ms`, `2s`)
+//!
+//!   Fixed-point `Decimal` (`e.g. 12.50d`) and civil-safe SI `Duration` (`e.g. 500ms`, `2s`)
 //!    literals combined with checked arithmetic (`+?`, `-?`, `*?`).
-//! 6. Bounded `for i in 0..rounds` total loop updating a mutable `var acc: Int`.
-//! 7. Conserving `design` state machine (alternating 2-party `spec conserves buyer + seller;`
+//!
+//!   Bounded `for i in 0..rounds` total loop updating a mutable `var acc: Int`.
+//!
+//!   Conserving `design` state machine (alternating 2-party `spec conserves buyer + seller;`
 //!    and 3-party N-ary `spec conserves buyer + escrow + seller;` with `spec must ... >= 0;`)
 //!    certified by live Wall 2 `GFC1`.
 //!
@@ -34,10 +41,14 @@
 //! asserting 100% proof-grade rejection and zero panics.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
-//! - Zero `gen` keyword usage (Rust 2024 compliant)
-//! - Zero `rustc --edition 2024 -C opt-level=3 -D warnings` warnings and 10,000 bps quality
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
+//!
+//!   Zero `gen` keyword usage (Rust 2024 compliant)
+//!
+//!   Zero `rustc --edition 2024 -C opt-level=3 -D warnings` warnings and 10,000 bps quality
 
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
 use crate::rust_codegen_quality_auditor::audit_emitted_rust_artifact;
@@ -152,12 +163,7 @@ const LOWER_STEMS: [&str; 12] = [
     "nonce", "flux",
 ];
 
-const EXTRA_STD_MODULES: [&str; 4] = [
-    "std.collections",
-    "std.bytes",
-    "std.codec",
-    "std.crypto",
-];
+const EXTRA_STD_MODULES: [&str; 4] = ["std.collections", "std.bytes", "std.codec", "std.crypto"];
 
 const AT_ATTR_STEMS: [&str; 4] = ["inline", "derive", "test", "dst"];
 
@@ -455,7 +461,11 @@ fn generate_invalid_everything_case(
     match mutation {
         EverythingMutationKind::AtAttribute => {
             let attr = *rng.choose(&AT_ATTR_STEMS);
-            source = source.replacen("fn main() -> Int {", &format!("@{attr}\nfn main() -> Int {{"), 1);
+            source = source.replacen(
+                "fn main() -> Int {",
+                &format!("@{attr}\nfn main() -> Int {{"),
+                1,
+            );
         }
         EverythingMutationKind::NonExhaustiveMatch => {
             let line_with_nl = format!("{}\n", parts.v2_arm_line);
@@ -480,7 +490,8 @@ fn generate_invalid_everything_case(
             source = source.replacen("fn main() -> Int {", probe, 1);
         }
         EverythingMutationKind::UnhandledEffectInPureFn => {
-            let eff_decl = "effect AuditSink {\n    fn emit(v: Int) -> Int;\n}\n\nfn main() -> Int {";
+            let eff_decl =
+                "effect AuditSink {\n    fn emit(v: Int) -> Int;\n}\n\nfn main() -> Int {";
             source = source.replacen("fn main() -> Int {", eff_decl, 1);
             let call_inject = format!(
                 "{}\n    let _eff_probe = AuditSink.emit(dec_sum);",
@@ -489,10 +500,7 @@ fn generate_invalid_everything_case(
             source = source.replacen(&parts.dec_sum_line, &call_inject, 1);
         }
         EverythingMutationKind::NaryConservationLeak => {
-            let leaked = format!(
-                "{}\n        seller = seller +? 1;",
-                parts.design_lock_line
-            );
+            let leaked = format!("{}\n        seller = seller +? 1;", parts.design_lock_line);
             source = source.replacen(&parts.design_lock_line, &leaked, 1);
         }
     }
@@ -575,9 +583,7 @@ fn evaluate_single_everything_case(case: &EverythingMasterCase) -> MasterCaseVer
             }
             if let Some(mut_kind) = case.mutation {
                 let expected_prefix = mut_kind.expected_prefix();
-                let matching = diags
-                    .iter()
-                    .find(|d| d.code.starts_with(expected_prefix));
+                let matching = diags.iter().find(|d| d.code.starts_with(expected_prefix));
                 let Some(diag) = matching else {
                     let got: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
                     return MasterCaseVerdict::Failed(format!(
@@ -1010,11 +1016,13 @@ pub fn run_everything_at_once_live_rustc_batch(
         .trim()
         .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1051,10 +1059,10 @@ pub fn run_everything_at_once_live_rustc_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -1373,10 +1381,12 @@ fn generate_full_12d_everything_case_inner(
 
 /// Deterministically generates a single valid 12-dimension full-surface `.gift`
 /// program combining all 10 Phase Omega dimensions plus:
-/// - Dimension 11: checked division `/?`, checked modulo `%?`, logical `&&`, `||`,
+///
+///   Dimension 11: checked division `/?`, checked modulo `%?`, logical `&&`, `||`,
 ///   unary `!`, and `String` literal equality (`if label == "vip" { ... } else { ... }`)
 ///   executed on both `gift-vm` (`VmVal::Str`) and Stage 6A Rust-0.
-/// - Dimension 12: conserving `design` state machines with compound
+///
+///   Dimension 12: conserving `design` state machines with compound
 ///   `when amt > 0 && amt <= vault` guards and `spec forbid vault < 0;` invariants
 ///   verified by Stage 5 Wall 2 and real DST simulation.
 pub fn generate_full_12d_everything_case(seed: u64) -> EverythingMasterCase {
@@ -1855,11 +1865,13 @@ pub fn run_full_12d_everything_live_rustc_batch(
         .trim()
         .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1872,9 +1884,9 @@ pub fn run_full_12d_everything_live_rustc_batch(
     let run_out = match Command::new(&bin_path).output() {
         Ok(out) => out,
         Err(err) => {
-            report
-                .parity_mismatches
-                .push(format!("failed to execute compiled 12D batch binary: {err}"));
+            report.parity_mismatches.push(format!(
+                "failed to execute compiled 12D batch binary: {err}"
+            ));
             let _ = fs::remove_dir_all(&tmp_dir);
             return report;
         }
@@ -1896,10 +1908,10 @@ pub fn run_full_12d_everything_live_rustc_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }

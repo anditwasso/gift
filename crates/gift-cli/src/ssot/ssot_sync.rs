@@ -53,7 +53,6 @@ struct SpecFileRecord {
     body: String,
 }
 
-
 #[derive(Debug, Clone)]
 struct LeanModuleRecord {
     file_name: String,
@@ -155,10 +154,20 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
             .and_then(|s| s.to_str())
             .is_some_and(|ext| matches!(ext, "md" | "lean" | "sh" | "json"))
     });
-    let total_sec_orig_docs =
-        count_files_recursive(&repo_root.join("docs").join("archive").join("sec_original_design"), |_| true);
-    let total_sec_alt_docs =
-        count_files_recursive(&repo_root.join("docs").join("archive").join("sec_alternatives"), |_| true);
+    let total_sec_orig_docs = count_files_recursive(
+        &repo_root
+            .join("docs")
+            .join("archive")
+            .join("sec_original_design"),
+        |_| true,
+    );
+    let total_sec_alt_docs = count_files_recursive(
+        &repo_root
+            .join("docs")
+            .join("archive")
+            .join("sec_alternatives"),
+        |_| true,
+    );
 
     let host_lean_available = detect_host_lean_binary().is_some();
 
@@ -178,10 +187,16 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
             .collect();
 
         if matched_lean.is_empty() {
-            unbound_errors.push(format!("{} 缺少 Lean 4 `@spec({})` 证明绑定", spec.rel_path, spec.id));
+            unbound_errors.push(format!(
+                "{} 缺少 Lean 4 `@spec({})` 证明绑定",
+                spec.rel_path, spec.id
+            ));
         }
         if matched_rust.is_empty() {
-            unbound_errors.push(format!("{} 缺少 Rust `// @spec({})` 实现绑定", spec.rel_path, spec.id));
+            unbound_errors.push(format!(
+                "{} 缺少 Rust `// @spec({})` 实现绑定",
+                spec.rel_path, spec.id
+            ));
         }
 
         let lean_files: Vec<String> = matched_lean.iter().map(|m| m.rel_path.clone()).collect();
@@ -217,7 +232,10 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
     }
 
     if !unbound_errors.is_empty() {
-        return Err(format!("OUT_OF_SYNC: 规范三方绑定不完整: {}", unbound_errors.join("; ")));
+        return Err(format!(
+            "OUT_OF_SYNC: 规范三方绑定不完整: {}",
+            unbound_errors.join("; ")
+        ));
     }
     if static_lean_unsafe_hits > 0 {
         return Err(format!(
@@ -341,7 +359,10 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
         let disk_llms = fs::read_to_string(&llms_path)
             .map_err(|e| format!("OUT_OF_SYNC: 读取 llms.txt 失败: {e}"))?;
         if normalize_lf(disk_llms.as_bytes()) != llms_txt.as_bytes() {
-            return Err("OUT_OF_SYNC: llms.txt 与当前权威规范失步，请重新运行 `giftc docs-sync`".to_string());
+            return Err(
+                "OUT_OF_SYNC: llms.txt 与当前权威规范失步，请重新运行 `giftc docs-sync`"
+                    .to_string(),
+            );
         }
 
         let disk_table = fs::read_to_string(&table_path)
@@ -351,7 +372,10 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
         }
 
         if disk_lock != lock {
-            return Err("OUT_OF_SYNC: docs/.sync_lock.json 全局计数已漂移，请重新运行 `giftc docs-sync`".to_string());
+            return Err(
+                "OUT_OF_SYNC: docs/.sync_lock.json 全局计数已漂移，请重新运行 `giftc docs-sync`"
+                    .to_string(),
+            );
         }
 
         let report = MonorepoDocsSyncReport {
@@ -405,7 +429,8 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<(), String> {
         return Ok(());
     }
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建目录 {} 失败: {e}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("创建目录 {} 失败: {e}", parent.display()))?;
     }
     fs::write(path, bytes).map_err(|e| format!("写入 {} 失败: {e}", path.display()))
 }
@@ -443,8 +468,8 @@ where
 
 fn collect_spec_records(repo_root: &Path, spec_dir: &Path) -> Result<Vec<SpecFileRecord>, String> {
     let mut entries = Vec::new();
-    let rd = fs::read_dir(spec_dir)
-        .map_err(|e| format!("读取 {} 失败: {e}", spec_dir.display()))?;
+    let rd =
+        fs::read_dir(spec_dir).map_err(|e| format!("读取 {} 失败: {e}", spec_dir.display()))?;
     for entry in rd {
         let entry = entry.map_err(|e| format!("遍历目录项失败: {e}"))?;
         let path = entry.path();
@@ -463,11 +488,10 @@ fn collect_spec_records(repo_root: &Path, spec_dir: &Path) -> Result<Vec<SpecFil
             .replace('\\', "/");
         let raw = fs::read(&path).map_err(|e| format!("读取 {rel_path} 失败: {e}"))?;
         let norm = normalize_lf(&raw);
-        let text = std::str::from_utf8(&norm)
-            .map_err(|_| format!("{rel_path} 不是合法 UTF-8 文件"))?;
-        let yaml_body = extract_yaml_frontmatter(text).ok_or_else(|| {
-            format!("{rel_path} 缺少顶部 YAML Frontmatter (`--- ... ---`)")
-        })?;
+        let text =
+            std::str::from_utf8(&norm).map_err(|_| format!("{rel_path} 不是合法 UTF-8 文件"))?;
+        let yaml_body = extract_yaml_frontmatter(text)
+            .ok_or_else(|| format!("{rel_path} 缺少顶部 YAML Frontmatter (`--- ... ---`)"))?;
         let fm: SpecFrontmatter = serde_yaml_ng::from_str(yaml_body)
             .map_err(|e| format!("{rel_path} YAML Frontmatter 解析失败: {e}"))?;
         let hash = blake3::hash(&norm).to_hex().to_string();
@@ -509,7 +533,10 @@ fn extract_yaml_frontmatter(text: &str) -> Option<&str> {
     Some(&rest[..end])
 }
 
-fn collect_lean_modules(repo_root: &Path, lean_dir: &Path) -> Result<Vec<LeanModuleRecord>, String> {
+fn collect_lean_modules(
+    repo_root: &Path,
+    lean_dir: &Path,
+) -> Result<Vec<LeanModuleRecord>, String> {
     if !lean_dir.is_dir() {
         return Ok(Vec::new());
     }
@@ -531,8 +558,7 @@ fn collect_lean_modules(repo_root: &Path, lean_dir: &Path) -> Result<Vec<LeanMod
             .to_string();
         let raw = fs::read(&path).map_err(|e| format!("读取 {rel_path} 失败: {e}"))?;
         let norm = normalize_lf(&raw);
-        let text = std::str::from_utf8(&norm)
-            .map_err(|_| format!("{rel_path} 不是合法 UTF-8"))?;
+        let text = std::str::from_utf8(&norm).map_err(|_| format!("{rel_path} 不是合法 UTF-8"))?;
         let specs = extract_tag_values(text, "spec");
         let discipline = extract_tag_values(text, "discipline")
             .into_iter()
@@ -566,8 +592,8 @@ fn collect_rust_sources(
         return Ok((Vec::new(), 0, 0));
     }
     let mut crate_count = 0usize;
-    let rd = fs::read_dir(crates_dir)
-        .map_err(|e| format!("读取 {} 失败: {e}", crates_dir.display()))?;
+    let rd =
+        fs::read_dir(crates_dir).map_err(|e| format!("读取 {} 失败: {e}", crates_dir.display()))?;
     for entry in rd {
         let entry = entry.map_err(|e| format!("遍历 crates 目录失败: {e}"))?;
         let p = entry.path();
@@ -596,8 +622,7 @@ fn collect_rust_sources(
         }
         let raw = fs::read(&path).map_err(|e| format!("读取 {rel_path} 失败: {e}"))?;
         let norm = normalize_lf(&raw);
-        let text = std::str::from_utf8(&norm)
-            .map_err(|_| format!("{rel_path} 不是合法 UTF-8"))?;
+        let text = std::str::from_utf8(&norm).map_err(|_| format!("{rel_path} 不是合法 UTF-8"))?;
 
         // 仅提取注释行中的 `@spec(...)` 标签，避免误识字符串字面量
         let mut comment_buf = String::new();
@@ -849,7 +874,10 @@ fn render_llms_txt(
     sec_alt_count: usize,
 ) -> Result<String, String> {
     let mut out = String::new();
-    let _ = writeln!(out, "# Gift 语言唯一单仓导航图 (giftc docs-sync 自动投影，严禁手写)");
+    let _ = writeln!(
+        out,
+        "# Gift 语言唯一单仓导航图 (giftc docs-sync 自动投影，严禁手写)"
+    );
     let _ = writeln!(
         out,
         "> 规模快照: {} 份规范(SSOT) | {} 个 Lean4 模块({} 定理) | {} Rust Crates | {} Gates | {} ADRs | {} SVG",
@@ -863,23 +891,68 @@ fn render_llms_txt(
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "## 单向主从权威链");
-    let _ = writeln!(out, "- [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): 3 原语, 14+3+2 关键词, 44 LL(1), 14 Pratt, 16KiB 零运行时预算");
-    let _ = writeln!(out, "- [M1 词法物理](docs/spec/M1_LEXER_PHYSICAL.md): NFC+StreamSafe(K<=30)+Bidi拦截+FE-02续行律");
-    let _ = writeln!(out, "- [M2 句法CST](docs/spec/M2_SYNTAX_CST_FMT.md): FE-01圆括号构造/`{{}}`块, rowan CST, pretty幂等排版");
-    let _ = writeln!(out, "- [M3 模块作用域](docs/spec/M3_SCOPE_MODULE_EDITION.md): FE-03零遮蔽/`<-`/`+=`/`-=`局部性, Tarjan DAG");
-    let _ = writeln!(out, "- [M4 语义证明](docs/spec/M4_SEMANTICS_TYPES_PROOFS.md): FE-04边界契约, FE-05 N元守恒位宽, QF_NIA诚实边界");
-    let _ = writeln!(out, "- [M5 工具链同步](docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md): FE-06统一CLI, FE-07 InlayHints, blake3 docs-sync");
-    let _ = writeln!(out, "- [M6 客户端边界](docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md): <16KiB Wasm, StaleView 4态, DbspZSet 增量UI");
-    let _ = writeln!(out, "- [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md): Rust-0子集宪法, 独立3依赖 gift-verifier, GFC1v2");
-    let _ = writeln!(out, "- [M8 16格闭包](docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md): 4x4=16格闭环, 30理论, 自举坩埚");
-    let _ = writeln!(out, "- [信息架构](docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md) | [ADR索引](docs/adr/README.md) | [层2 Lean4](proofs/lean4/) | [层3 Rust](crates/)");
-    let _ = writeln!(out, "- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/architecture/ARCHITECTURE_STANDARD.md)");
+    let _ = writeln!(
+        out,
+        "- [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): 3 原语, 14+3+2 关键词, 44 LL(1), 14 Pratt, 16KiB 零运行时预算"
+    );
+    let _ = writeln!(
+        out,
+        "- [M1 词法物理](docs/spec/M1_LEXER_PHYSICAL.md): NFC+StreamSafe(K<=30)+Bidi拦截+FE-02续行律"
+    );
+    let _ = writeln!(
+        out,
+        "- [M2 句法CST](docs/spec/M2_SYNTAX_CST_FMT.md): FE-01圆括号构造/`{{}}`块, rowan CST, pretty幂等排版"
+    );
+    let _ = writeln!(
+        out,
+        "- [M3 模块作用域](docs/spec/M3_SCOPE_MODULE_EDITION.md): FE-03零遮蔽/`<-`/`+=`/`-=`局部性, Tarjan DAG"
+    );
+    let _ = writeln!(
+        out,
+        "- [M4 语义证明](docs/spec/M4_SEMANTICS_TYPES_PROOFS.md): FE-04边界契约, FE-05 N元守恒位宽, QF_NIA诚实边界"
+    );
+    let _ = writeln!(
+        out,
+        "- [M5 工具链同步](docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md): FE-06统一CLI, FE-07 InlayHints, blake3 docs-sync"
+    );
+    let _ = writeln!(
+        out,
+        "- [M6 客户端边界](docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md): <16KiB Wasm, StaleView 4态, DbspZSet 增量UI"
+    );
+    let _ = writeln!(
+        out,
+        "- [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md): Rust-0子集宪法, 独立3依赖 gift-verifier, GFC1v2"
+    );
+    let _ = writeln!(
+        out,
+        "- [M8 16格闭包](docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md): 4x4=16格闭环, 30理论, 自举坩埚"
+    );
+    let _ = writeln!(
+        out,
+        "- [信息架构](docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md) | [ADR索引](docs/adr/README.md) | [层2 Lean4](proofs/lean4/) | [层3 Rust](crates/)"
+    );
+    let _ = writeln!(
+        out,
+        "- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/architecture/ARCHITECTURE_STANDARD.md)"
+    );
     let _ = writeln!(out);
     let _ = writeln!(out, "## 术语同义词映射表");
-    let _ = writeln!(out, "- `struct`/`class`/`design`/`entity` => `Entity+Law` (`UpperIdent`+`always`/`keep`/`never`)");
-    let _ = writeln!(out, "- `fn`/`def`/`lambda` => `Causal Rule` (`LowerIdent(...) = ...`) | `if` => `when`/`else`");
-    let _ = writeln!(out, "- `effect`/`capability`/`interface` => `port`/`bind` | `u8..i128` => `always`自动合成");
-    let _ = writeln!(out, "- 常用门禁: `cargo test --offline` | `giftc docs-sync --verify-ssot .` | `giftc doctor`");
+    let _ = writeln!(
+        out,
+        "- `struct`/`class`/`design`/`entity` => `Entity+Law` (`UpperIdent`+`always`/`keep`/`never`)"
+    );
+    let _ = writeln!(
+        out,
+        "- `fn`/`def`/`lambda` => `Causal Rule` (`LowerIdent(...) = ...`) | `if` => `when`/`else`"
+    );
+    let _ = writeln!(
+        out,
+        "- `effect`/`capability`/`interface` => `port`/`bind` | `u8..i128` => `always`自动合成"
+    );
+    let _ = writeln!(
+        out,
+        "- 常用门禁: `cargo test --offline` | `giftc docs-sync --verify-ssot .` | `giftc doctor`"
+    );
     let _ = writeln!(out);
     let _ = writeln!(
         out,
@@ -977,7 +1050,12 @@ fn render_master_status_table(
                 .map(|s| s.id.as_str())
                 .collect();
             let hb = explicit_honest_boundary_for_cell(in_id, out_id);
-            let _ = write!(out, "| **已证**: `{}` <br> **边界**: {} ", matching_specs.join(", "), hb);
+            let _ = write!(
+                out,
+                "| **已证**: `{}` <br> **边界**: {} ",
+                matching_specs.join(", "),
+                hb
+            );
         }
         let _ = writeln!(out, "|");
     }
@@ -1007,7 +1085,13 @@ fn render_master_status_table(
         let axes_str: Vec<&str> = axes.into_iter().collect();
         let names: Vec<String> = mods
             .iter()
-            .map(|m| format!("`{}`({})", m.file_name.trim_end_matches(".lean"), m.theorem_count))
+            .map(|m| {
+                format!(
+                    "`{}`({})",
+                    m.file_name.trim_end_matches(".lean"),
+                    m.theorem_count
+                )
+            })
             .collect();
         let _ = writeln!(
             out,
@@ -1032,7 +1116,10 @@ fn render_master_status_table(
     let _ = writeln!(out);
 
     // 3. 逐项同步台账与全仓实测数字总表
-    let _ = writeln!(out, "## 三、三方 BLAKE3 同步台账（`docs/.sync_lock.json`）与全仓实测总表");
+    let _ = writeln!(
+        out,
+        "## 三、三方 BLAKE3 同步台账（`docs/.sync_lock.json`）与全仓实测总表"
+    );
     let _ = writeln!(out);
     let _ = writeln!(
         out,
@@ -1063,20 +1150,59 @@ fn render_master_status_table(
     let _ = writeln!(out);
     let _ = writeln!(out, "| 实测维度 | 自动统计数值 | 说明 / 诚实边界 |");
     let _ = writeln!(out, "|---|---|---|");
-    let _ = writeln!(out, "| 层 1 规范文件数 (`docs/spec/*.md`) | **{}** | 全部携带冻结 YAML Frontmatter 并受 BLAKE3 锁定 |", lock.total_specs);
-    let _ = writeln!(out, "| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **{}** | 含 `ADR-056..070` 帕累托裁决与 `Rejected` 反例 |", lock.total_adrs);
-    let _ = writeln!(out, "| 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **{}** | 合并 `Gift01`..`Gift57` + 44 产生式机检 |", lock.total_lean_modules);
-    let _ = writeln!(out, "| 层 2 实测 `theorem`/`lemma` 总数 | **{}** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |", lock.total_theorems);
+    let _ = writeln!(
+        out,
+        "| 层 1 规范文件数 (`docs/spec/*.md`) | **{}** | 全部携带冻结 YAML Frontmatter 并受 BLAKE3 锁定 |",
+        lock.total_specs
+    );
+    let _ = writeln!(
+        out,
+        "| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **{}** | 含 `ADR-056..070` 帕累托裁决与 `Rejected` 反例 |",
+        lock.total_adrs
+    );
+    let _ = writeln!(
+        out,
+        "| 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **{}** | 合并 `Gift01`..`Gift57` + 44 产生式机检 |",
+        lock.total_lean_modules
+    );
+    let _ = writeln!(
+        out,
+        "| 层 2 实测 `theorem`/`lemma` 总数 | **{}** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |",
+        lock.total_theorems
+    );
     let _ = writeln!(
         out,
         "| 宿主机 Lean 4.36.0 工具链实测状态 | **{}** | `{}` |",
-        if lock.host_lean_available { "在位可用" } else { "宿主机未安装 `lean` 二进制（诚实上报）" },
-        if lock.host_lean_available { "已探测到 `lean` 可执行文件，可执行实机 typecheck" } else { "静态零 sorry/axiom/unsafe 审计通过；活体 Lean check 于缺工具链宿主诚实跳过" }
+        if lock.host_lean_available {
+            "在位可用"
+        } else {
+            "宿主机未安装 `lean` 二进制（诚实上报）"
+        },
+        if lock.host_lean_available {
+            "已探测到 `lean` 可执行文件，可执行实机 typecheck"
+        } else {
+            "静态零 sorry/axiom/unsafe 审计通过；活体 Lean check 于缺工具链宿主诚实跳过"
+        }
     );
-    let _ = writeln!(out, "| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **{}** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |", lock.total_crates);
-    let _ = writeln!(out, "| 层 3 集成门禁测试套件 (`gate*.rs` / `integration/*_e2e.rs`) | **{}** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |", lock.total_gates);
-    let _ = writeln!(out, "| ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **{}** | 由 `giftc docs-sync --out` 生成的全套工程视图 |", lock.total_svgs);
-    let _ = writeln!(out, "| Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |");
+    let _ = writeln!(
+        out,
+        "| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **{}** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |",
+        lock.total_crates
+    );
+    let _ = writeln!(
+        out,
+        "| 层 3 集成门禁测试套件 (`gate*.rs` / `integration/*_e2e.rs`) | **{}** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |",
+        lock.total_gates
+    );
+    let _ = writeln!(
+        out,
+        "| ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **{}** | 由 `giftc docs-sync --out` 生成的全套工程视图 |",
+        lock.total_svgs
+    );
+    let _ = writeln!(
+        out,
+        "| Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |"
+    );
     let _ = writeln!(
         out,
         "| 历史只读归档区 (`docs/archive/`) | **{}** 文件 | 含 `Vol0–9`、原 `sec` 正文 ({sec_orig_count}) 与替代草案 ({sec_alt_count}) |",
@@ -1085,7 +1211,6 @@ fn render_master_status_table(
 
     out
 }
-
 
 /// 纯 Rust 活跃规范文档相对链接体检器（零 Python/Node 外部依赖）。
 pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
@@ -1105,11 +1230,7 @@ pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
             files.push(p);
         }
     }
-    for dir_rel in [
-        "docs/spec",
-        "docs/adr",
-        "docs/generated",
-    ] {
+    for dir_rel in ["docs/spec", "docs/adr", "docs/generated"] {
         let dir = repo_root.join(dir_rel);
         if let Ok(entries) = fs::read_dir(&dir) {
             let mut md_paths: Vec<PathBuf> = entries
@@ -1180,7 +1301,6 @@ pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
     broken
 }
 
-
 /// 统计现役 Rust 生产源码（不含 `gift-kernel-checker` 冻结归档壳）的 `@spec(...)` 标注覆盖率。
 pub fn audit_rust_spec_coverage(repo_root: &Path) -> (usize, usize) {
     let mut total = 0usize;
@@ -1198,10 +1318,10 @@ pub fn audit_rust_spec_coverage(repo_root: &Path) -> (usize, usize) {
                     let p = f.path();
                     if p.extension().and_then(|s| s.to_str()) == Some("rs") {
                         total += 1;
-                        if let Ok(text) = fs::read_to_string(&p) {
-                            if text.contains("@spec(") {
-                                tagged += 1;
-                            }
+                        if let Ok(text) = fs::read_to_string(&p)
+                            && text.contains("@spec(")
+                        {
+                            tagged += 1;
                         }
                     }
                 }
@@ -1211,14 +1331,15 @@ pub fn audit_rust_spec_coverage(repo_root: &Path) -> (usize, usize) {
     (tagged, total)
 }
 
-
 /// 核验 `docs/spec/ref/` 机器可读基准文件是否齐全非空（消除 SSOT 空心化）。
 /// 冻结的证明目标总数（[`SPEC-CONST-00`](../../docs/spec/00_CONSTITUTION_AND_NUMBERS.md) §一：`G-01`–`G-20`）。
 pub const TOTAL_PROOF_GOALS: usize = 20;
 
 /// 规范编号序列 `G-01`…`G-20`。
 pub fn proof_goal_ids() -> Vec<String> {
-    (1..=TOTAL_PROOF_GOALS).map(|i| format!("G-{i:02}")).collect()
+    (1..=TOTAL_PROOF_GOALS)
+        .map(|i| format!("G-{i:02}"))
+        .collect()
 }
 
 /// 抽取文本中所有形如 `G-<两位数字>` 的目标编号，并展开 `G-05`–`G-08` 形式的区间记法。
@@ -1263,7 +1384,10 @@ fn extract_goal_tokens(text: &str) -> Vec<String> {
             && bytes[k + 2].is_ascii_digit()
             && bytes[k + 3].is_ascii_digit()
         {
-            text[k + 2..k + 4].parse::<usize>().ok().filter(|e| *e >= start && *e <= 99)
+            text[k + 2..k + 4]
+                .parse::<usize>()
+                .ok()
+                .filter(|e| *e >= start && *e <= 99)
         } else {
             None
         };
@@ -1316,7 +1440,9 @@ fn extract_spec_tokens_with_owner_mark(cell: &str) -> Vec<(String, bool)> {
 /// 解析 `SPEC-M8` §二 归属表中每一行的 `归属规范（主 / 协）` 列。
 ///
 /// 返回 `Vec<(目标编号, [(规范 ID, 是否主责)], 出处文件)>`。
-fn parse_goal_registry_rows(specs: &[SpecFileRecord]) -> Vec<(String, Vec<(String, bool)>, String)> {
+fn parse_goal_registry_rows(
+    specs: &[SpecFileRecord],
+) -> Vec<(String, Vec<(String, bool)>, String)> {
     let mut rows = Vec::new();
     for spec in specs {
         for line in spec.body.lines() {
@@ -1325,7 +1451,9 @@ fn parse_goal_registry_rows(specs: &[SpecFileRecord]) -> Vec<(String, Vec<(Strin
                 continue;
             }
             let cells: Vec<&str> = trimmed.split('|').collect();
-            let Some(goal) = extract_goal_tokens(cells.get(1).copied().unwrap_or("")).into_iter().next()
+            let Some(goal) = extract_goal_tokens(cells.get(1).copied().unwrap_or(""))
+                .into_iter()
+                .next()
             else {
                 continue;
             };
@@ -1417,7 +1545,9 @@ fn verify_goal_ownership(specs: &[SpecFileRecord]) -> Vec<String> {
     let owned: BTreeSet<String> = owners.keys().cloned().collect();
     if matrix_declared {
         for goal in expected.difference(&owned) {
-            errors.push(format!("[I1] `{goal}` 无任何主责规范（`owns_goals` 全域出现缺口）"));
+            errors.push(format!(
+                "[I1] `{goal}` 无任何主责规范（`owns_goals` 全域出现缺口）"
+            ));
         }
     }
 
@@ -1565,16 +1695,24 @@ fn scan_diagnostic_codes(text: &str) -> BTreeSet<String> {
             continue;
         }
         let mut end = i + 2;
-        while end < bytes.len() && (bytes[end].is_ascii_uppercase() || bytes[end].is_ascii_digit() || bytes[end] == b'-') {
+        while end < bytes.len()
+            && (bytes[end].is_ascii_uppercase()
+                || bytes[end].is_ascii_digit()
+                || bytes[end] == b'-')
+        {
             end += 1;
         }
         let token = &text[i..end];
         let segments: Vec<&str> = token.split('-').skip(1).collect();
         let well_formed = segments.len() >= 2
+            && segments.iter().all(|s| {
+                !s.is_empty()
+                    && s.bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            })
             && segments
                 .iter()
-                .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
-            && segments.iter().any(|s| s.bytes().any(|b| b.is_ascii_uppercase()));
+                .any(|s| s.bytes().any(|b| b.is_ascii_uppercase()));
         if well_formed {
             out.insert(token.to_string());
             i = end;
@@ -1600,7 +1738,8 @@ fn collect_implemented_diagnostic_codes(repo_root: &Path) -> Result<BTreeSet<Str
             let literal = &after[..close];
             if literal.starts_with("E-") && !literal.contains(char::is_whitespace) {
                 let scanned = scan_diagnostic_codes(literal);
-                if scanned.len() == 1 && scanned.iter().next().map(String::as_str) == Some(literal) {
+                if scanned.len() == 1 && scanned.iter().next().map(String::as_str) == Some(literal)
+                {
                     out.insert(literal.to_string());
                 }
             }
@@ -1643,7 +1782,11 @@ fn collect_codes_from_json(value: &serde_json::Value, out: &mut BTreeSet<String>
 fn collect_documented_diagnostic_codes(repo_root: &Path) -> Result<BTreeSet<String>, String> {
     let mut files = Vec::new();
     gather_files_with_ext(&repo_root.join("docs").join("spec"), "md", &mut files)?;
-    gather_files_with_ext(&repo_root.join("docs").join("spec").join("ref"), "json", &mut files)?;
+    gather_files_with_ext(
+        &repo_root.join("docs").join("spec").join("ref"),
+        "json",
+        &mut files,
+    )?;
     gather_files_with_ext(&repo_root.join("docs").join("adr"), "md", &mut files)?;
     let mut out = BTreeSet::new();
     for path in files {
@@ -1698,7 +1841,11 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
     };
     let doc: DiagnosticsPendingDoc = match serde_json::from_str(&raw) {
         Ok(doc) => doc,
-        Err(err) => return vec![format!("[D0] {DIAGNOSTICS_PENDING_REL} JSON 解析失败: {err}")],
+        Err(err) => {
+            return vec![format!(
+                "[D0] {DIAGNOSTICS_PENDING_REL} JSON 解析失败: {err}"
+            )];
+        }
     };
     if doc.schema != "gift.diagnostics-pending/1" {
         errors.push(format!(
@@ -1722,10 +1869,11 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
         Ok(set) => set,
         Err(err) => return vec![format!("[D0] 无法扫描 docs/ 声明侧诊断码: {err}")],
     };
-    let spec_ids: BTreeSet<String> = match collect_spec_records(repo_root, &repo_root.join("docs/spec")) {
-        Ok(specs) => specs.into_iter().map(|s| s.id).collect(),
-        Err(err) => return vec![format!("[D0] 无法装载 docs/spec/: {err}")],
-    };
+    let spec_ids: BTreeSet<String> =
+        match collect_spec_records(repo_root, &repo_root.join("docs/spec")) {
+            Ok(specs) => specs.into_iter().map(|s| s.id).collect(),
+            Err(err) => return vec![format!("[D0] 无法装载 docs/spec/: {err}")],
+        };
 
     let mut pending: BTreeSet<String> = BTreeSet::new();
     for entry in &doc.entries {
@@ -1742,7 +1890,10 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
             errors.push(format!("[D1] `{}` 缺少豁免理由 `reason`", entry.code));
         }
         if entry.declared_in.is_empty() {
-            errors.push(format!("[D1] `{}` 未给出 `declared_in`，属匿名豁免", entry.code));
+            errors.push(format!(
+                "[D1] `{}` 未给出 `declared_in`，属匿名豁免",
+                entry.code
+            ));
             continue;
         }
         for rel in &entry.declared_in {
@@ -1778,7 +1929,6 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
     errors
 }
 
-
 pub fn verify_spec_ref_artifacts(repo_root: &Path) -> Vec<String> {
     let required = [
         "docs/spec/ref/grammar.ebnf",
@@ -1791,7 +1941,9 @@ pub fn verify_spec_ref_artifacts(repo_root: &Path) -> Vec<String> {
     let mut missing = Vec::new();
     for rel in required {
         let p = repo_root.join(rel);
-        let ok = fs::metadata(&p).map(|m| m.is_file() && m.len() > 0).unwrap_or(false);
+        let ok = fs::metadata(&p)
+            .map(|m| m.is_file() && m.len() > 0)
+            .unwrap_or(false);
         if !ok {
             missing.push(rel.to_string());
         }
@@ -1890,8 +2042,14 @@ mod tests {
         )
         .unwrap();
         let err = sync_monorepo_ssot(&dir, true).unwrap_err();
-        assert!(err.contains("OUT_OF_SYNC"), "expected OUT_OF_SYNC, got: {err}");
-        assert!(err.contains("SPEC-M1(Spec)"), "expected SPEC-M1(Spec), got: {err}");
+        assert!(
+            err.contains("OUT_OF_SYNC"),
+            "expected OUT_OF_SYNC, got: {err}"
+        );
+        assert!(
+            err.contains("SPEC-M1(Spec)"),
+            "expected SPEC-M1(Spec), got: {err}"
+        );
 
         // Re-sync, then tamper Rust -> MUST detect SPEC-M1(Rust)
         sync_monorepo_ssot(&dir, false).unwrap();
@@ -1922,7 +2080,10 @@ mod tests {
         let leans = collect_lean_modules(repo_root, &repo_root.join("proofs/lean4")).unwrap();
         assert!(leans.len() >= 57);
         let hits: usize = leans.iter().map(|m| m.unsafe_or_sorry_hits).sum();
-        assert_eq!(hits, 0, "Lean 4 codebase must have zero non-comment sorry/admit/axiom");
+        assert_eq!(
+            hits, 0,
+            "Lean 4 codebase must have zero non-comment sorry/admit/axiom"
+        );
     }
 
     #[test]
@@ -1934,8 +2095,14 @@ mod tests {
         )
         .unwrap();
         let err = sync_monorepo_ssot(&dir, false).expect_err("broken link must be rejected");
-        assert!(err.contains("BROKEN_LINKS"), "expected BROKEN_LINKS, got: {err}");
-        assert!(err.contains("DOES_NOT_EXIST.md"), "expected target name, got: {err}");
+        assert!(
+            err.contains("BROKEN_LINKS"),
+            "expected BROKEN_LINKS, got: {err}"
+        );
+        assert!(
+            err.contains("DOES_NOT_EXIST.md"),
+            "expected target name, got: {err}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

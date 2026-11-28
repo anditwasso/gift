@@ -12,24 +12,32 @@
 //! (original, reversed, rotated, and `SplitMix64` Fisher-Yates shuffles) and
 //! repeated compilations produces **100% bit-identical SHA-256 digests** across
 //! every emitted target artifact:
-//! 1. Stage 1-6A Workspace Spine (`compile_workspace_spine`):
+//!
+//!   Stage 1-6A Workspace Spine (`compile_workspace_spine`):
 //!    `topo_order`, Rust-0 `lib.rs`, and `Cargo.toml`
-//! 2. Multi-Target Emitter (`emit_spine_multitarget_workspace`):
+//!
+//!   Multi-Target Emitter (`emit_spine_multitarget_workspace`):
 //!    `wasm32-wasip2` WIT, `#![no_std]` `no_std_rs`, OpenAPI 3.1 JSON,
 //!    Protobuf v3, TypeScript `.d.ts`, Python `.pyi`, and multi-target Rust-0
-//! 3. Binary Wire Bundle Emitter (`build_and_package_wire_bundle`):
+//!
+//!   Binary Wire Bundle Emitter (`build_and_package_wire_bundle`):
 //!    `GFTSPAN1`, `GFI1`, and `GFC1` binary wire envelopes (with round-trip verification)
-//! 4. Binary Wire Contract Tamper-Detection & Corruption Fuzzer
+//!
+//!   Binary Wire Contract Tamper-Detection & Corruption Fuzzer
 //!    (`run_wire_bundle_tamper_detection_fuzzer`):
 //!    Deterministic byte-level corruption across `GFTSPAN1`, `GFI1`, and `GFC1`
 //!    proving 100% rejection (`false_accepts == 0`) with zero panics.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules (standard FIPS 180-4 SHA-256
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules (standard FIPS 180-4 SHA-256
 //!   via [`crate::workspace_manifest::compute_deterministic_digest`])
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections only
-//! - Rust 2024 edition compliant
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections only
+//!
+//!   Rust 2024 edition compliant
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -212,10 +220,14 @@ fn assemble_topological_single_module(files: &[SourceFile], topo_order: &[String
 }
 
 /// Compiles a single permutation of `files` through:
-/// 1. `compile_workspace_spine` (Rust-0 `lib.rs` + `Cargo.toml` + `topo_order`),
-/// 2. `emit_spine_multitarget_workspace` (`wasm32-wasip2` WIT, `#![no_std]`
+///
+///
+///   `compile_workspace_spine` (Rust-0 `lib.rs` + `Cargo.toml` + `topo_order`),
+///
+///   `emit_spine_multitarget_workspace` (`wasm32-wasip2` WIT, `#![no_std]`
 ///    `no_std_rs`, OpenAPI 3.1 JSON, Protobuf v3, TypeScript `.d.ts`, Python `.pyi`),
-/// 3. `build_and_package_wire_bundle` (`GFTSPAN1`, `GFI1`, `GFC1` binary wire envelopes),
+///
+///   `build_and_package_wire_bundle` (`GFTSPAN1`, `GFI1`, `GFC1` binary wire envelopes),
 /// and returns the complete [`ArtifactDigestManifest`].
 pub fn compile_and_hash_workspace_permutation(
     crate_name: &str,
@@ -246,16 +258,18 @@ pub fn compile_and_hash_workspace_permutation(
     //    falls back to topo-ordered merged SourceFile for cross-module type/fn DAGs).
     let multitarget = match emit_spine_multitarget_workspace(crate_name, files) {
         Ok(bundle) => bundle,
-        Err(_) => emit_spine_multitarget_workspace(crate_name, &[merged_file]).map_err(|diags| {
-            let joined: Vec<String> = diags
-                .iter()
-                .map(|d| format!("[{}] {}", d.code, d.message))
-                .collect();
-            format!(
-                "emit_spine_multitarget_workspace failed: {}",
-                joined.join("; ")
-            )
-        })?,
+        Err(_) => {
+            emit_spine_multitarget_workspace(crate_name, &[merged_file]).map_err(|diags| {
+                let joined: Vec<String> = diags
+                    .iter()
+                    .map(|d| format!("[{}] {}", d.code, d.message))
+                    .collect();
+                format!(
+                    "emit_spine_multitarget_workspace failed: {}",
+                    joined.join("; ")
+                )
+            })?
+        }
     };
 
     let multitarget_lib_rs_sha256 = sha256_hex(multitarget.rust0_artifact.lib_rs.as_bytes());
@@ -276,7 +290,10 @@ pub fn compile_and_hash_workspace_permutation(
                     .iter()
                     .map(|d| format!("[{}] {}", d.code, d.message))
                     .collect();
-                format!("build_and_package_wire_bundle failed: {}", joined.join("; "))
+                format!(
+                    "build_and_package_wire_bundle failed: {}",
+                    joined.join("; ")
+                )
             })?;
 
     if !wire_bundle.roundtrip_verified || !wire_bundle.verify_roundtrip() {
@@ -324,11 +341,16 @@ pub fn compile_and_hash_workspace_permutation(
 }
 
 /// Generates a deterministic permutation of `files` for index `perm_idx`:
-/// - `0`: original order
-/// - `1`: reversed order
-/// - `2`: rotated left by 1
-/// - `3`: rotated right by 1 (and sibling swap when `len >= 4`)
-/// - `4+`: deterministic `SplitMix64` Fisher-Yates shuffle
+///
+///   `0`: original order
+///
+///   `1`: reversed order
+///
+///   `2`: rotated left by 1
+///
+///   `3`: rotated right by 1 (and sibling swap when `len >= 4`)
+///
+///   `4+`: deterministic `SplitMix64` Fisher-Yates shuffle
 pub fn permute_source_files(
     files: &[SourceFile],
     perm_idx: usize,
@@ -535,9 +557,11 @@ pub fn verify_single_workspace_reproducibility(
 /// Diamond DAG workspaces × `permutations` input file-order permutations each.
 ///
 /// Alternates between:
-/// - 5-module cross-module Diamond DAGs (`generate_diamond_workspace_case`:
+///
+///   5-module cross-module Diamond DAGs (`generate_diamond_workspace_case`:
 ///   `types.gift` -> `{left_pricing.gift, right_risk.gift}` -> `aggregator.gift` -> `app.gift`), and
-/// - 5-module self-contained Diamond DAGs with Wall 2 `design` state machines
+///
+///   5-module self-contained Diamond DAGs with Wall 2 `design` state machines
 ///   (`generate_self_contained_diamond_design_workspace`:
 ///   `base.gift` -> `{left.gift, right.gift}` -> `agg.gift` -> `app.gift`).
 pub fn verify_workspace_permutation_reproducibility(
@@ -579,9 +603,8 @@ pub fn verify_workspace_permutation_reproducibility(
     }
 
     let canonical_digest_hex = sha256_hex(corpus_digest_preimage.as_bytes());
-    let bit_exact_reproducible = sha256_drift_incidents == 0
-        && failures.is_empty()
-        && workspaces_tested == workspace_count;
+    let bit_exact_reproducible =
+        sha256_drift_incidents == 0 && failures.is_empty() && workspaces_tested == workspace_count;
 
     ReproDeterminismReport {
         workspaces_tested,
@@ -763,11 +786,16 @@ pub fn main() -> Int {
 
 /// Deterministically injects a guaranteed byte-level corruption into a valid
 /// `GFTSPAN1`, `GFI1`, or `GFC1` wire payload across five fault classes:
-/// - `0`: magic header bit-flip (`0..magic_len`)
-/// - `1`: payload truncation (including empty, partial header, and `-1`/`-8` cutoffs)
-/// - `2`: `u32` LE length/count field corruption (`u32::MAX`, `+1`, `-1`, or bit-flip)
-/// - `3`: hash/digest byte flip (trailing 8-byte FNV-1a64 checksum or `GFI1` 4-hash tuple)
-/// - `4`: version bit-flip, interior payload bit-flip, or trailing-byte injection
+///
+///   `0`: magic header bit-flip (`0..magic_len`)
+///
+///   `1`: payload truncation (including empty, partial header, and `-1`/`-8` cutoffs)
+///
+///   `2`: `u32` LE length/count field corruption (`u32::MAX`, `+1`, `-1`, or bit-flip)
+///
+///   `3`: hash/digest byte flip (trailing 8-byte FNV-1a64 checksum or `GFI1` 4-hash tuple)
+///
+///   `4`: version bit-flip, interior payload bit-flip, or trailing-byte injection
 fn inject_wire_corruption(
     original: &[u8],
     contract: WireContractKind,
@@ -914,12 +942,10 @@ pub fn run_wire_bundle_tamper_detection_fuzzer(
         decode_gftspan1(&bundle.gftspan1_bytes).map_err(|err| {
             format!("clean GFTSPAN1 payload for `{crate_name}` failed decode: {err}")
         })?;
-        decode_gfi1(&bundle.gfi1_bytes).map_err(|err| {
-            format!("clean GFI1 payload for `{crate_name}` failed decode: {err}")
-        })?;
-        decode_gfc1_envelope(&bundle.gfc1_bytes).map_err(|err| {
-            format!("clean GFC1 payload for `{crate_name}` failed decode: {err}")
-        })?;
+        decode_gfi1(&bundle.gfi1_bytes)
+            .map_err(|err| format!("clean GFI1 payload for `{crate_name}` failed decode: {err}"))?;
+        decode_gfc1_envelope(&bundle.gfc1_bytes)
+            .map_err(|err| format!("clean GFC1 payload for `{crate_name}` failed decode: {err}"))?;
 
         bundles_tested += 1;
 
@@ -934,8 +960,12 @@ pub fn run_wire_bundle_tamper_detection_fuzzer(
             let mut mutated_bundle = bundle.clone();
             match contract {
                 WireContractKind::GftSpan1 => {
-                    mutated_bundle.gftspan1_bytes =
-                        inject_wire_corruption(&bundle.gftspan1_bytes, contract, strategy, &mut rng);
+                    mutated_bundle.gftspan1_bytes = inject_wire_corruption(
+                        &bundle.gftspan1_bytes,
+                        contract,
+                        strategy,
+                        &mut rng,
+                    );
                 }
                 WireContractKind::Gfi1 => {
                     mutated_bundle.gfi1_bytes =

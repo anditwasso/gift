@@ -179,7 +179,7 @@ theorem elabInsert_preserves_existing (d : SurfaceDecl)
     · rw [hdx] at hfresh
       rw [hfresh] at hlook
       cases hlook
-    · rw [if_neg hdx]
+    · simp only [hdx, ↓reduceIte]
       exact hlook
 
 /-- Single-step elaboration binds the newly elaborated declaration to its HIR kind. -/
@@ -194,8 +194,7 @@ theorem elabInsert_binds_new (d : SurfaceDecl) (env env' : List HirBinding)
   | none =>
     rw [hfresh] at hins
     cases hins
-    simp only [lookupEnv, elabDecl]
-    rw [if_pos rfl]
+    simp [lookupEnv, elabDecl]
 
 /-- Single-step elaboration preserves lexical scope hygiene. -/
 theorem elabInsert_preserves_hygiene (d : SurfaceDecl) (env env' : List HirBinding)
@@ -318,13 +317,11 @@ def countCovered (S : List TopConstruct) : Nat :=
 
 theorem hasConstruct_cons_eq (c : TopConstruct) (xs : List TopConstruct) :
     hasConstruct c (c :: xs) = true := by
-  unfold hasConstruct
-  rw [if_pos rfl]
+  simp [hasConstruct]
 
 theorem hasConstruct_cons_ne (c x : TopConstruct) (xs : List TopConstruct) (h : x ≠ c) :
     hasConstruct c (x :: xs) = hasConstruct c xs := by
-  unfold hasConstruct
-  rw [if_neg h]
+  simp [hasConstruct, h]
 
 theorem hasConstruct_of_mem (c : TopConstruct) (S : List TopConstruct) (h : c ∈ S) :
     hasConstruct c S = true := by
@@ -333,12 +330,11 @@ theorem hasConstruct_of_mem (c : TopConstruct) (S : List TopConstruct) (h : c �
   | cons x xs ih =>
     unfold hasConstruct
     cases h with
-    | head => rw [if_pos rfl]
+    | head => simp
     | tail _ htail =>
       by_cases hxc : x = c
-      · rw [if_pos hxc]
-      · rw [if_neg hxc]
-        exact ih htail
+      · simp [hxc]
+      · simp [hxc, ih htail]
 
 theorem countCovered_cons_le (x : TopConstruct) (xs : List TopConstruct) :
     countCovered (x :: xs) ≤ countCovered xs + 1 := by
@@ -907,14 +903,18 @@ theorem hop1StrictlyDominates_iff_paretoDominates_dual (L₁ L₂ : UniversalGra
   · intro ⟨⟨h0, h1, h2, h3, h4⟩, hstrict⟩
     refine ⟨fin5_forall h0 h1 h2 h3 h4, ?_⟩
     rcases hstrict with hs0 | hs1 | hs2 | hs3 | hs4
-    · exact ⟨⟨0, by decide⟩, hs0⟩
-    · exact ⟨⟨1, by decide⟩, hs1⟩
-    · exact ⟨⟨2, by decide⟩, hs2⟩
-    · exact ⟨⟨3, by decide⟩, hs3⟩
-    · exact ⟨⟨4, by decide⟩, hs4⟩
+    · refine ⟨⟨0, by decide⟩, ?_⟩; dsimp [hop1CostVec]; exact hs0
+    · refine ⟨⟨1, by decide⟩, ?_⟩; dsimp [hop1CostVec]; exact hs1
+    · refine ⟨⟨2, by decide⟩, ?_⟩; dsimp [hop1CostVec]; exact hs2
+    · refine ⟨⟨3, by decide⟩, ?_⟩; dsimp [hop1CostVec]; exact hs3
+    · refine ⟨⟨4, by decide⟩, ?_⟩; dsimp [hop1CostVec]; exact hs4
   · intro ⟨hle, ⟨⟨v, hv⟩, hlt⟩⟩
-    refine ⟨⟨hle ⟨0, by decide⟩, hle ⟨1, by decide⟩, hle ⟨2, by decide⟩,
-             hle ⟨3, by decide⟩, hle ⟨4, by decide⟩⟩, ?_⟩
+    have h0 : L₁.lookahead ≤ L₂.lookahead := by simpa [hop1CostVec] using hle ⟨0, by decide⟩
+    have h1 : L₁.topHeads ≤ L₂.topHeads := by simpa [hop1CostVec] using hle ⟨1, by decide⟩
+    have h2 : L₁.overloadCount ≤ L₂.overloadCount := by simpa [hop1CostVec] using hle ⟨2, by decide⟩
+    have h3 : L₁.controlTax ≤ L₂.controlTax := by simpa [hop1CostVec] using hle ⟨3, by decide⟩
+    have h4 : mdlCost L₁ ≤ mdlCost L₂ := by simpa [hop1CostVec] using hle ⟨4, by decide⟩
+    refine ⟨⟨h0, h1, h2, h3, h4⟩, ?_⟩
     match v, hv, hlt with
     | 0, _, h => exact Or.inl h
     | 1, _, h => exact Or.inr (Or.inl h)

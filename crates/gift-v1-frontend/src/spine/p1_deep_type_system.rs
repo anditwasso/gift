@@ -16,71 +16,94 @@
 //! # Locked Minimal Pareto-Optimal Designs (#19–#22)
 //!
 //! ## Dimension #19 — Monomorphization Quota, Type-Erased Body Factoring & Pointer-Width Sharing
-//! - **Objective**: Eliminate exponential/unbounded code bloat and compile-time
+//!
+//!   **Objective**: Eliminate exponential/unbounded code bloat and compile-time
 //!   divergence without exposing manual monomorphization pragmas or `unsafe`
 //!   transmutation to users (`+0` keywords).
-//! - **Mechanism**:
-//!   1. Decompose the generic instantiation call graph (`MonoInstanceGraph`) into
+//!
+//!   **Mechanism**:
+//!
+//!   Decompose the generic instantiation call graph (`MonoInstanceGraph`) into
 //!      deterministic Tarjan Strongly Connected Components (SCCs).
-//!   2. For every cyclic SCC, construct the Parameter Flow Graph over
+//!
+//!   For every cyclic SCC, construct the Parameter Flow Graph over
 //!      `(fn_name, param_idx)` with weights `0` (identity), `+1` (type constructor
 //!      wrapping or non-identity const-generic shift), and `-1` (structural peel)
 //!      and run Bellman-Ford positive-cycle detection. Any strictly positive cycle
 //!      is rejected statically as `E-TYPE-POLY-REC`.
-//!   3. Canonicalize concrete instantiation arguments before budgeting: uniform
+//!
+//!   Canonicalize concrete instantiation arguments before budgeting: uniform
 //!      pointer-width types (`&T`, `&mut T`, `Box<T>`, `Arc<T>`, raw thin pointers,
 //!      thin fn pointers) share a single `*const ()` physical body; zero-sized
 //!      types (ZSTs / phantom markers) erase to `()`.
-//!   4. Enforce configurable per-function and crate-wide physical-body quotas and
+//!
+//!   Enforce configurable per-function and crate-wide physical-body quotas and
 //!      flag large polymorphic bodies (`body_ops > factoring_op_threshold`) for
 //!      wrapper/inner type-erased factoring.
 //!
 //! ## Dimension #20 — Recursive ADT Cycle SCC Detector & Auto-Boxing
-//! - **Objective**: Preserve zero-heap `no_std` determinism in Zone A while
+//!
+//!   **Objective**: Preserve zero-heap `no_std` determinism in Zone A while
 //!   eliminating manual `Box<T>` boilerplate on recursive ADTs in Zone B (`+0`
 //!   keywords).
-//! - **Mechanism**:
-//!   1. Build the by-value ADT containment graph (`AdtTypeGraph`), ignoring
+//!
+//!   **Mechanism**:
+//!
+//!   Build the by-value ADT containment graph (`AdtTypeGraph`), ignoring
 //!      edges already behind heap/arena indirection.
-//!   2. Run deterministic Tarjan SCC detection to isolate every infinite-size
+//!
+//!   Run deterministic Tarjan SCC detection to isolate every infinite-size
 //!      recursive cycle (`|scc| > 1` or self-loop).
-//!   3. **Zone A**: Reject every cyclic SCC with `E-ZONEA-RECURSIVE-ADT` and emit
+//!
+//!   **Zone A**: Reject every cyclic SCC with `E-ZONEA-RECURSIVE-ADT` and emit
 //!      a deterministic typed index-arena repair hint (`ArenaIdx<T>` +
 //!      `FixedArena<T, N>`).
-//!   4. **Zone B**: Select a minimal deterministic feedback-arc set (self-loops
+//!
+//!   **Zone B**: Select a minimal deterministic feedback-arc set (self-loops
 //!      plus DFS back-edges) to auto-box (`Box<T>`), then re-verify residual
 //!      acyclicity via a second Tarjan pass.
-//!   5. **Zone C**: Reject by-value recursive cycles across FFI boundaries with
+//!
+//!   **Zone C**: Reject by-value recursive cycles across FFI boundaries with
 //!      `E-ZONEC-RECURSIVE-ADT`.
 //!
 //! ## Dimension #21 — Zero-Keyword Typestate Phantom-ZST & Affine Transition Verifier
-//! - **Objective**: Enforce finite-state protocol compliance at zero runtime
+//!
+//!   **Objective**: Enforce finite-state protocol compliance at zero runtime
 //!   memory cost and zero keyword tax (`+0` keywords).
-//! - **Mechanism**:
-//!   1. Lower each declared protocol state in `TypestateMachine` to a zero-sized
+//!
+//!   **Mechanism**:
+//!
+//!   Lower each declared protocol state in `TypestateMachine` to a zero-sized
 //!      phantom marker struct (`size_bytes = 0`, `align_bytes = 1`,
 //!      `PhantomData<StateMarker>`).
-//!   2. Symbolically execute `TransitionOp` traces under strict affine ownership:
+//!
+//!   Symbolically execute `TransitionOp` traces under strict affine ownership:
 //!      every transition consumes the source handle and binds a fresh target
 //!      handle in the destination state.
-//!   3. Reject replay / use-after-move with `E-TYPESTATE-DOUBLE-USE` and illegal
+//!
+//!   Reject replay / use-after-move with `E-TYPESTATE-DOUBLE-USE` and illegal
 //!      state edges or mismatched observations with `E-TYPESTATE-INVALID-EDGE`.
 //!
 //! ## Dimension #22 — Variance Fixed-Point Inference & Workspace RFC-2451 Orphan Coherence
-//! - **Objective**: Guarantee subtyping soundness and modular open-world
+//!
+//!   **Objective**: Guarantee subtyping soundness and modular open-world
 //!   coherence across multi-package workspaces without manual `+T`/`-T` variance
 //!   annotations (`+0` keywords).
-//! - **Mechanism**:
-//!   1. Solve variance over the 4-point lattice
+//!
+//!   **Mechanism**:
+//!
+//!   Solve variance over the 4-point lattice
 //!      `Bivariant < {Covariant, Contravariant} < Invariant` by monotone
 //!      fixed-point iteration (guaranteed termination in at most
 //!      `2 * total_params + 1` steps).
-//!   2. Enforce RFC-2451 ordered covered-type orphan rules strictly per `PkgId`
+//!
+//!   Enforce RFC-2451 ordered covered-type orphan rules strictly per `PkgId`
 //!      (workspace co-location never bypasses package ownership): a foreign trait
 //!      impl in `impl_pkg` is legal iff some argument `T_k` is local to `impl_pkg`
 //!      and every preceding argument `T_0..T_{k-1}` contains no uncovered type
 //!      parameter (`E-COH-ORPHAN`).
-//!   3. Run first-order Robinson unification across all workspace impls for the
+//!
+//!   Run first-order Robinson unification across all workspace impls for the
 //!      same `(trait_owner_pkg, trait_name)` to detect open-world overlaps
 //!      (`E-COH-OVERLAP`).
 
@@ -131,17 +154,17 @@ fn tarjan_scc(
                 if !state.indices.contains_key(next) {
                     strong_connect(next, state);
                     let next_low = state.lowlinks.get(next).copied().unwrap_or(usize::MAX);
-                    if let Some(cur_low) = state.lowlinks.get_mut(node) {
-                        if next_low < *cur_low {
-                            *cur_low = next_low;
-                        }
+                    if let Some(cur_low) = state.lowlinks.get_mut(node)
+                        && next_low < *cur_low
+                    {
+                        *cur_low = next_low;
                     }
                 } else if state.on_stack.contains(next) {
                     let next_idx = state.indices.get(next).copied().unwrap_or(usize::MAX);
-                    if let Some(cur_low) = state.lowlinks.get_mut(node) {
-                        if next_idx < *cur_low {
-                            *cur_low = next_idx;
-                        }
+                    if let Some(cur_low) = state.lowlinks.get_mut(node)
+                        && next_idx < *cur_low
+                    {
+                        *cur_low = next_idx;
                     }
                 }
             }
@@ -189,10 +212,10 @@ fn is_cyclic_scc(scc: &[String], adjacency: &BTreeMap<String, BTreeSet<String>>)
     if scc.len() > 1 {
         return true;
     }
-    if let Some(only) = scc.first() {
-        if let Some(neighbors) = adjacency.get(only) {
-            return neighbors.contains(only);
-        }
+    if let Some(only) = scc.first()
+        && let Some(neighbors) = adjacency.get(only)
+    {
+        return neighbors.contains(only);
     }
     false
 }
@@ -244,17 +267,11 @@ pub enum MonoTypeArg {
         align_bytes: usize,
     },
     /// Thin pointer-width type canonicalized to `*const ()` for code sharing.
-    PointerLike {
-        kind: PointerKind,
-        pointee: String,
-    },
+    PointerLike { kind: PointerKind, pointee: String },
     /// Zero-sized type (e.g., `()`, phantom typestate marker) erased to `()`.
     ZeroSized(String),
     /// Compile-time const-generic argument.
-    ConstGeneric {
-        name: String,
-        value: i128,
-    },
+    ConstGeneric { name: String, value: i128 },
 }
 
 impl MonoTypeArg {
@@ -860,11 +877,14 @@ fn select_cycle_breaking_edges(
 
 /// Detects recursive by-value ADT cycles via Tarjan SCC and applies zone-specific
 /// resolution:
-/// - `ZoneKind::ZoneA`: rejects cycles with `E-ZONEA-RECURSIVE-ADT` and an
+///
+///   `ZoneKind::ZoneA`: rejects cycles with `E-ZONEA-RECURSIVE-ADT` and an
 ///   index-arena repair hint.
-/// - `ZoneKind::ZoneB`: auto-boxes minimal cycle-breaking edges (`Box<T>`) and
+///
+///   `ZoneKind::ZoneB`: auto-boxes minimal cycle-breaking edges (`Box<T>`) and
 ///   verifies residual acyclicity.
-/// - `ZoneKind::ZoneC`: rejects cycles with `E-ZONEC-RECURSIVE-ADT`.
+///
+///   `ZoneKind::ZoneC`: rejects cycles with `E-ZONEC-RECURSIVE-ADT`.
 pub fn plan_recursive_adt_boxing(graph: &AdtTypeGraph, zone: ZoneKind) -> AdtBoxingPlan {
     let mut boxed_keys: BTreeSet<(String, String, String)> = BTreeSet::new();
     let initial_adj = build_adt_by_value_adjacency(graph, &boxed_keys);
@@ -1031,9 +1051,7 @@ pub enum TransitionOp {
         expected_state: String,
     },
     /// Explicitly terminates/drops `handle_id` (valid in terminal states or affine drop).
-    DropHandle {
-        handle_id: String,
-    },
+    DropHandle { handle_id: String },
 }
 
 /// Zero-sized Rust phantom marker generated for one protocol state.
@@ -1458,7 +1476,10 @@ pub fn infer_type_variances(decls: &[VarianceTypeDecl]) -> VarianceInferenceResu
 
     for decl in decls {
         decl_map.insert(decl.name.clone(), decl);
-        table.insert(decl.name.clone(), vec![Variance::Bivariant; decl.param_count]);
+        table.insert(
+            decl.name.clone(),
+            vec![Variance::Bivariant; decl.param_count],
+        );
         total_params += decl.param_count;
     }
 
@@ -1478,11 +1499,11 @@ pub fn infer_type_variances(decls: &[VarianceTypeDecl]) -> VarianceInferenceResu
             for field_ty in &decl.field_types {
                 collect_expr_variances(field_ty, Variance::Covariant, &snapshot, &mut next_vars);
             }
-            if let Some(current) = table.get_mut(type_name) {
-                if *current != next_vars {
-                    *current = next_vars;
-                    changed = true;
-                }
+            if let Some(current) = table.get_mut(type_name)
+                && *current != next_vars
+            {
+                *current = next_vars;
+                changed = true;
             }
         }
 
@@ -1653,17 +1674,11 @@ fn resolve_subst(
     current
 }
 
-fn occurs_in(
-    var: &str,
-    ty: &CoherenceTypeArg,
-    subst: &BTreeMap<String, CoherenceTypeArg>,
-) -> bool {
+fn occurs_in(var: &str, ty: &CoherenceTypeArg, subst: &BTreeMap<String, CoherenceTypeArg>) -> bool {
     let resolved = resolve_subst(ty, subst);
     match resolved {
         CoherenceTypeArg::TypeParam(name) => name == var,
-        CoherenceTypeArg::Nominal { args, .. } => {
-            args.iter().any(|arg| occurs_in(var, arg, subst))
-        }
+        CoherenceTypeArg::Nominal { args, .. } => args.iter().any(|arg| occurs_in(var, arg, subst)),
         CoherenceTypeArg::Fundamental { inner, .. } => occurs_in(var, &inner, subst),
         CoherenceTypeArg::AssociatedOpaque { base_param, .. } => base_param == var,
     }
@@ -1755,9 +1770,7 @@ fn impls_overlap(lhs: &WorkspaceTraitImpl, rhs: &WorkspaceTraitImpl) -> bool {
 /// Enforces RFC-2451 ordered covered-type orphan rules strictly per package
 /// across a multi-package workspace and checks cross-workspace open-world
 /// overlap via first-order Robinson unification.
-pub fn verify_workspace_orphan_coherence(
-    impls: &[WorkspaceTraitImpl],
-) -> WorkspaceCoherenceReport {
+pub fn verify_workspace_orphan_coherence(impls: &[WorkspaceTraitImpl]) -> WorkspaceCoherenceReport {
     let mut orphan_violations = BTreeSet::new();
     let mut accepted_impls = BTreeSet::new();
     let mut overlap_pairs = Vec::new();
@@ -1931,14 +1944,18 @@ mod tests {
         assert!(!report.is_ok());
         assert!(report.quota_exceeded);
         assert!(report.factoring_candidates.contains("heavy_sort"));
-        assert!(report
-            .diagnostics
-            .iter()
-            .any(|d| d.code == WARN_MONO_QUOTA_FN));
-        assert!(report
-            .diagnostics
-            .iter()
-            .any(|d| d.code == ERR_MONO_QUOTA_TOTAL));
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == WARN_MONO_QUOTA_FN)
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == ERR_MONO_QUOTA_TOTAL)
+        );
     }
 
     // ---- #20 Recursive ADT Cycle SCC Detector & Auto-Boxing ----
@@ -2102,9 +2119,9 @@ mod tests {
             VarianceTypeDecl {
                 name: "Cell".to_string(),
                 param_count: 1,
-                field_types: vec![VarianceTypeExpr::MutRef(Box::new(
-                    VarianceTypeExpr::Param(0),
-                ))],
+                field_types: vec![VarianceTypeExpr::MutRef(Box::new(VarianceTypeExpr::Param(
+                    0,
+                )))],
             },
             VarianceTypeDecl {
                 name: "Unused".to_string(),
@@ -2127,7 +2144,10 @@ mod tests {
 
         let res = infer_type_variances(&decls);
         assert!(res.converged);
-        assert_eq!(res.variances.get("Reader"), Some(&vec![Variance::Covariant]));
+        assert_eq!(
+            res.variances.get("Reader"),
+            Some(&vec![Variance::Covariant])
+        );
         assert_eq!(
             res.variances.get("Sink"),
             Some(&vec![Variance::Contravariant])

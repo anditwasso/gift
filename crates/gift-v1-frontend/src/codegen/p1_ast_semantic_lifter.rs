@@ -245,7 +245,11 @@ impl LiftContext {
                 && cleaned.contains('*')
                 && !is_c_string_type(trimmed))
         {
-            self.record_risk_only(source_line, symbol, "raw pointer type lifted conservatively");
+            self.record_risk_only(
+                source_line,
+                symbol,
+                "raw pointer type lifted conservatively",
+            );
             return "Option<Int>".to_owned();
         }
 
@@ -296,10 +300,10 @@ impl LiftContext {
         }
 
         // Go pointer `*T` -> T (safe Go reference; unsafe.Pointer handled separately)
-        if matches!(self.dialect, SourceDialect::Go) {
-            if let Some(inner_raw) = cleaned.strip_prefix('*') {
-                return self.canonicalize_type(inner_raw, source_line, symbol);
-            }
+        if matches!(self.dialect, SourceDialect::Go)
+            && let Some(inner_raw) = cleaned.strip_prefix('*')
+        {
+            return self.canonicalize_type(inner_raw, source_line, symbol);
         }
 
         // TypeScript `T[]`
@@ -874,23 +878,23 @@ fn tokenize_rust(source: &str) -> Vec<RustToken> {
                 pos = end_pos;
                 continue;
             }
-            if let Some(next_b) = bytes.get(pos + 1).copied() {
-                if next_b.is_ascii_alphabetic() || next_b == b'_' {
-                    let mut end_pos = pos + 2;
-                    while end_pos < len
-                        && (bytes[end_pos].is_ascii_alphanumeric() || bytes[end_pos] == b'_')
-                    {
-                        end_pos += 1;
-                    }
-                    tokens.push(RustToken {
-                        kind: RustTokenKind::Lifetime,
-                        line: start_line,
-                        byte_start: start,
-                        byte_end: end_pos,
-                    });
-                    pos = end_pos;
-                    continue;
+            if let Some(next_b) = bytes.get(pos + 1).copied()
+                && (next_b.is_ascii_alphabetic() || next_b == b'_')
+            {
+                let mut end_pos = pos + 2;
+                while end_pos < len
+                    && (bytes[end_pos].is_ascii_alphanumeric() || bytes[end_pos] == b'_')
+                {
+                    end_pos += 1;
                 }
+                tokens.push(RustToken {
+                    kind: RustTokenKind::Lifetime,
+                    line: start_line,
+                    byte_start: start,
+                    byte_end: end_pos,
+                });
+                pos = end_pos;
+                continue;
             }
             tokens.push(RustToken {
                 kind: RustTokenKind::Punct('\''),
@@ -951,16 +955,16 @@ fn tokenize_rust(source: &str) -> Vec<RustToken> {
             let mut end_pos = pos + 1;
             while end_pos < len {
                 let nb = bytes[end_pos];
-                if nb.is_ascii_alphanumeric() || nb == b'_' {
-                    end_pos += 1;
-                } else if nb == b'.'
-                    && bytes
+                match nb {
+                    b'_' => end_pos += 1,
+                    c if c.is_ascii_alphanumeric() => end_pos += 1,
+                    b'.' if bytes
                         .get(end_pos + 1)
-                        .is_some_and(|after| after.is_ascii_digit())
-                {
-                    end_pos += 1;
-                } else {
-                    break;
+                        .is_some_and(|after| after.is_ascii_digit()) =>
+                    {
+                        end_pos += 1;
+                    }
+                    _ => break,
                 }
             }
             tokens.push(RustToken {
@@ -1073,10 +1077,10 @@ fn scan_rust_char_literal(source: &str, open_quote: usize) -> Option<usize> {
     }
     if first == '\\' {
         let (_, esc) = chars.next()?;
-        if let Some((idx, ch)) = chars.next() {
-            if ch == '\'' {
-                return Some(open_quote + 1 + idx + 1);
-            }
+        if let Some((idx, ch)) = chars.next()
+            && ch == '\''
+        {
+            return Some(open_quote + 1 + idx + 1);
         }
         if esc == 'x' || esc == 'u' || esc.is_ascii_digit() {
             for (idx, ch) in chars {
@@ -1278,7 +1282,11 @@ fn skip_rust_until_semi(tokens: &[RustToken], mut idx: usize, end: usize) -> usi
     end
 }
 
-fn find_rust_top_level_brace_or_semi(tokens: &[RustToken], start: usize, end: usize) -> Option<usize> {
+fn find_rust_top_level_brace_or_semi(
+    tokens: &[RustToken],
+    start: usize,
+    end: usize,
+) -> Option<usize> {
     let mut idx = start;
     while idx < end {
         if let Some(tok) = tokens.get(idx) {
@@ -1327,12 +1335,11 @@ fn find_rust_top_level_brace(tokens: &[RustToken], start: usize, end: usize) -> 
 fn reconstruct_rust_tokens(source: &str, tokens: &[RustToken]) -> String {
     let mut out = String::new();
     for (idx, tok) in tokens.iter().enumerate() {
-        if idx > 0 {
-            if let Some(prev) = tokens.get(idx - 1) {
-                if tok.byte_start > prev.byte_end {
-                    out.push(' ');
-                }
-            }
+        if idx > 0
+            && let Some(prev) = tokens.get(idx - 1)
+            && tok.byte_start > prev.byte_end
+        {
+            out.push(' ');
         }
         if let Some(slice) = source.get(tok.byte_start..tok.byte_end) {
             out.push_str(slice);
@@ -1474,10 +1481,7 @@ fn parse_rust_items(
         let mut unsafe_line = item_line;
         let mut is_extern = false;
 
-        loop {
-            let Some(tok) = tokens.get(idx) else {
-                break;
-            };
+        while let Some(tok) = tokens.get(idx) {
             if rust_is_ident(tok, "default") {
                 idx += 1;
                 continue;
@@ -1634,9 +1638,7 @@ fn parse_rust_items(
         }
 
         // `use`, `type`, `const`
-        if rust_is_ident(head, "use")
-            || rust_is_ident(head, "type")
-            || rust_is_ident(head, "const")
+        if rust_is_ident(head, "use") || rust_is_ident(head, "type") || rust_is_ident(head, "const")
         {
             idx = skip_rust_until_semi(tokens, idx + 1, end);
             continue;
@@ -1681,16 +1683,16 @@ fn match_rust_macro_invocation_head(
     let mut cur = start;
     let mut last_ident: Option<(String, usize)> = None;
     while cur < end {
-        if let Some(tok) = tokens.get(cur) {
-            if let RustTokenKind::Ident(name) = &tok.kind {
-                last_ident = Some((name.clone(), tok.line));
-                cur += 1;
-                if rust_adjacent_punct_pair(tokens, cur, ':', ':') {
-                    cur += 2;
-                    continue;
-                }
-                break;
+        if let Some(tok) = tokens.get(cur)
+            && let RustTokenKind::Ident(name) = &tok.kind
+        {
+            last_ident = Some((name.clone(), tok.line));
+            cur += 1;
+            if rust_adjacent_punct_pair(tokens, cur, ':', ':') {
+                cur += 2;
+                continue;
             }
+            break;
         }
         return None;
     }
@@ -2108,9 +2110,7 @@ fn parse_rust_fn_tokens(
         let mut ret_end = ret_start;
         while ret_end < end {
             if let Some(tok) = tokens.get(ret_end) {
-                if rust_is_ident(tok, "where")
-                    || rust_is_punct(tok, '{')
-                    || rust_is_punct(tok, ';')
+                if rust_is_ident(tok, "where") || rust_is_punct(tok, '{') || rust_is_punct(tok, ';')
                 {
                     break;
                 }
@@ -2158,7 +2158,10 @@ fn parse_rust_fn_tokens(
         ));
     }
 
-    let next_idx = if tokens.get(body_delim).is_some_and(|t| rust_is_punct(t, '{')) {
+    let next_idx = if tokens
+        .get(body_delim)
+        .is_some_and(|t| rust_is_punct(t, '{'))
+    {
         let block_end = skip_rust_balanced(tokens, body_delim, end, '{', '}');
         if block_end > body_delim + 1 {
             let mut lifted = lift_rust_body_tokens(
@@ -2217,10 +2220,11 @@ fn is_rust_self_param(tokens: &[RustToken]) -> bool {
 
 fn extract_rust_param_ident(pat_tokens: &[RustToken]) -> String {
     for tok in pat_tokens {
-        if let RustTokenKind::Ident(name) = &tok.kind {
-            if name != "mut" && name != "ref" {
-                return name.clone();
-            }
+        if let RustTokenKind::Ident(name) = &tok.kind
+            && name != "mut"
+            && name != "ref"
+        {
+            return name.clone();
         }
     }
     "arg".to_owned()
@@ -2280,8 +2284,7 @@ fn lift_rust_body_tokens(
         }
 
         // `loop { ... }`
-        if rust_is_ident(head, "loop")
-            && tokens.get(idx + 1).is_some_and(|t| rust_is_punct(t, '{'))
+        if rust_is_ident(head, "loop") && tokens.get(idx + 1).is_some_and(|t| rust_is_punct(t, '{'))
         {
             let block_end = skip_rust_balanced(tokens, idx + 1, end, '{', '}');
             out.push(ctx.record_hole(
@@ -2309,48 +2312,41 @@ fn lift_rust_body_tokens(
         }
 
         // `for <var> in <iterable> { ... }`
-        if rust_is_ident(head, "for") {
-            if let Some(brace_idx) = find_rust_top_level_brace(tokens, idx + 1, end) {
-                let block_end = skip_rust_balanced(tokens, brace_idx, end, '{', '}');
-                let mut in_pos = None;
-                let mut scan = idx + 1;
-                while scan < brace_idx {
-                    if tokens.get(scan).is_some_and(|t| rust_is_ident(t, "in")) {
-                        in_pos = Some(scan);
-                        break;
-                    }
-                    scan += 1;
+        if rust_is_ident(head, "for")
+            && let Some(brace_idx) = find_rust_top_level_brace(tokens, idx + 1, end)
+        {
+            let block_end = skip_rust_balanced(tokens, brace_idx, end, '{', '}');
+            let mut in_pos = None;
+            let mut scan = idx + 1;
+            while scan < brace_idx {
+                if tokens.get(scan).is_some_and(|t| rust_is_ident(t, "in")) {
+                    in_pos = Some(scan);
+                    break;
                 }
-                if let Some(in_idx) = in_pos {
-                    let var_raw = reconstruct_rust_tokens(source, &tokens[idx + 1..in_idx]);
-                    let iter_raw = reconstruct_rust_tokens(source, &tokens[in_idx + 1..brace_idx]);
-                    let body = if block_end > brace_idx + 1 {
-                        lift_rust_body_tokens(
-                            source,
-                            tokens,
-                            brace_idx + 1,
-                            block_end - 1,
-                            symbol,
-                            ctx,
-                        )
-                    } else {
-                        Vec::new()
-                    };
-                    out.push(LiftedStmt::ForBounded {
-                        var: sanitize_gift_ident(&var_raw),
-                        iterable: sanitize_gift_expr(&iter_raw),
-                        body,
-                    });
-                } else {
-                    out.push(ctx.record_hole(
-                        stmt_line,
-                        symbol,
-                        "for loop without static bound requires verification",
-                    ));
-                }
-                idx = block_end;
-                continue;
+                scan += 1;
             }
+            if let Some(in_idx) = in_pos {
+                let var_raw = reconstruct_rust_tokens(source, &tokens[idx + 1..in_idx]);
+                let iter_raw = reconstruct_rust_tokens(source, &tokens[in_idx + 1..brace_idx]);
+                let body = if block_end > brace_idx + 1 {
+                    lift_rust_body_tokens(source, tokens, brace_idx + 1, block_end - 1, symbol, ctx)
+                } else {
+                    Vec::new()
+                };
+                out.push(LiftedStmt::ForBounded {
+                    var: sanitize_gift_ident(&var_raw),
+                    iterable: sanitize_gift_expr(&iter_raw),
+                    body,
+                });
+            } else {
+                out.push(ctx.record_hole(
+                    stmt_line,
+                    symbol,
+                    "for loop without static bound requires verification",
+                ));
+            }
+            idx = block_end;
+            continue;
         }
 
         // `if ... { ... } [else if ... { ... }] [else { ... }]`
@@ -2362,15 +2358,17 @@ fn lift_rust_body_tokens(
         }
 
         // `match ... { ... }`
-        if rust_is_ident(head, "match") {
-            if let Some(brace_idx) = find_rust_top_level_brace(tokens, idx + 1, end) {
-                let block_end = skip_rust_balanced(tokens, brace_idx, end, '{', '}');
-                let (hole_line, reason) = detect_rust_tokens_risk(&tokens[idx..block_end])
-                    .unwrap_or((stmt_line, "match expression requires exhaustive pattern lifting"));
-                out.push(ctx.record_hole(hole_line, symbol, reason));
-                idx = block_end;
-                continue;
-            }
+        if rust_is_ident(head, "match")
+            && let Some(brace_idx) = find_rust_top_level_brace(tokens, idx + 1, end)
+        {
+            let block_end = skip_rust_balanced(tokens, brace_idx, end, '{', '}');
+            let (hole_line, reason) = detect_rust_tokens_risk(&tokens[idx..block_end]).unwrap_or((
+                stmt_line,
+                "match expression requires exhaustive pattern lifting",
+            ));
+            out.push(ctx.record_hole(hole_line, symbol, reason));
+            idx = block_end;
+            continue;
         }
 
         // Local `use` / `type` / `const`
@@ -2413,7 +2411,8 @@ fn lift_rust_body_tokens(
                 out.push(LiftedStmt::Expr(sanitize_gift_expr(ret_expr.trim())));
             } else if stmt_text == "return" {
                 // Unit return omitted
-            } else if let Some((var_name, rhs)) = parse_local_binding(SourceDialect::Rust, &stmt_text)
+            } else if let Some((var_name, rhs)) =
+                parse_local_binding(SourceDialect::Rust, &stmt_text)
             {
                 out.push(LiftedStmt::Bind {
                     name: sanitize_gift_ident(&var_name),
@@ -2453,7 +2452,9 @@ fn scan_rust_statement_end(tokens: &[RustToken], start: usize, end: usize) -> (u
                     // unless followed by `;` or `.` or binary operator.
                     if cur > start && tokens.get(cur - 1).is_some_and(|t| rust_is_punct(t, '!')) {
                         if after_brace < end
-                            && tokens.get(after_brace).is_some_and(|t| rust_is_punct(t, ';'))
+                            && tokens
+                                .get(after_brace)
+                                .is_some_and(|t| rust_is_punct(t, ';'))
                         {
                             return (after_brace, after_brace + 1);
                         }
@@ -2501,7 +2502,11 @@ fn lift_rust_if_chain_tokens(
     let mut else_branch = Vec::new();
     let mut next_idx = then_end;
 
-    if next_idx < end && tokens.get(next_idx).is_some_and(|t| rust_is_ident(t, "else")) {
+    if next_idx < end
+        && tokens
+            .get(next_idx)
+            .is_some_and(|t| rust_is_ident(t, "else"))
+    {
         let after_else = next_idx + 1;
         if after_else < end
             && tokens
@@ -2519,8 +2524,14 @@ fn lift_rust_if_chain_tokens(
         {
             let else_end = skip_rust_balanced(tokens, after_else, end, '{', '}');
             if else_end > after_else + 1 {
-                else_branch =
-                    lift_rust_body_tokens(source, tokens, after_else + 1, else_end - 1, symbol, ctx);
+                else_branch = lift_rust_body_tokens(
+                    source,
+                    tokens,
+                    after_else + 1,
+                    else_end - 1,
+                    symbol,
+                    ctx,
+                );
             }
             next_idx = else_end;
         }
@@ -2548,7 +2559,10 @@ fn detect_rust_tokens_risk(tokens: &[RustToken]) -> Option<(usize, &'static str)
         if rust_is_ident(tok, "static")
             && tokens.get(idx + 1).is_some_and(|n| rust_is_ident(n, "mut"))
         {
-            return Some((tok.line, "global mutable state requires explicit state passing"));
+            return Some((
+                tok.line,
+                "global mutable state requires explicit state passing",
+            ));
         }
 
         // Raw pointer types `*mut` / `*const`
@@ -2557,7 +2571,10 @@ fn detect_rust_tokens_risk(tokens: &[RustToken]) -> Option<(usize, &'static str)
                 .get(idx + 1)
                 .is_some_and(|n| rust_is_ident(n, "mut") || rust_is_ident(n, "const"))
         {
-            return Some((tok.line, "raw pointer operation requires manual verification"));
+            return Some((
+                tok.line,
+                "raw pointer operation requires manual verification",
+            ));
         }
 
         // `.as_ptr(` / `.as_mut_ptr(`
@@ -2567,7 +2584,10 @@ fn detect_rust_tokens_risk(tokens: &[RustToken]) -> Option<(usize, &'static str)
                 .is_some_and(|n| rust_is_ident(n, "as_ptr") || rust_is_ident(n, "as_mut_ptr"))
             && tokens.get(idx + 2).is_some_and(|n| rust_is_punct(n, '('))
         {
-            return Some((tok.line, "raw pointer operation requires manual verification"));
+            return Some((
+                tok.line,
+                "raw pointer operation requires manual verification",
+            ));
         }
 
         // `transmute` or `as *`
@@ -2580,7 +2600,10 @@ fn detect_rust_tokens_risk(tokens: &[RustToken]) -> Option<(usize, &'static str)
 
         // `downcast_ref` / `downcast_mut`
         if rust_is_ident(tok, "downcast_ref") || rust_is_ident(tok, "downcast_mut") {
-            return Some((tok.line, "dynamic reflection requires explicit typed dispatch"));
+            return Some((
+                tok.line,
+                "dynamic reflection requires explicit typed dispatch",
+            ));
         }
 
         // Fallible unwrapping calls without error handling
@@ -2597,26 +2620,24 @@ fn detect_rust_tokens_risk(tokens: &[RustToken]) -> Option<(usize, &'static str)
         }
 
         // Explicit trap macro invocations
-        if let RustTokenKind::Ident(name) = &tok.kind {
-            if tokens.get(idx + 1).is_some_and(|n| rust_is_punct(n, '!'))
-                && tokens.get(idx + 2).is_some_and(|n| {
-                    rust_is_punct(n, '(') || rust_is_punct(n, '[') || rust_is_punct(n, '{')
-                })
+        if let RustTokenKind::Ident(name) = &tok.kind
+            && tokens.get(idx + 1).is_some_and(|n| rust_is_punct(n, '!'))
+            && tokens.get(idx + 2).is_some_and(|n| {
+                rust_is_punct(n, '(') || rust_is_punct(n, '[') || rust_is_punct(n, '{')
+            })
+        {
+            if name == concat!("pan", "ic")
+                || name == concat!("unreach", "able")
+                || name == concat!("to", "do")
+                || name == concat!("unimple", "mented")
             {
-                if name == concat!("pan", "ic")
-                    || name == concat!("unreach", "able")
-                    || name == concat!("to", "do")
-                    || name == concat!("unimple", "mented")
-                {
-                    return Some((tok.line, "explicit trap call requires total fallback"));
-                }
-                return Some((tok.line, "macro invocation cannot be losslessly lifted"));
+                return Some((tok.line, "explicit trap call requires total fallback"));
             }
+            return Some((tok.line, "macro invocation cannot be losslessly lifted"));
         }
 
         // Closure: `move |...|` or `|...|` / `||` in expression-start position
-        if rust_is_ident(tok, "move")
-            && tokens.get(idx + 1).is_some_and(|n| rust_is_punct(n, '|'))
+        if rust_is_ident(tok, "move") && tokens.get(idx + 1).is_some_and(|n| rust_is_punct(n, '|'))
         {
             return Some((tok.line, "closure capture cannot be losslessly lifted"));
         }
@@ -2640,9 +2661,7 @@ fn detect_rust_tokens_risk(tokens: &[RustToken]) -> Option<(usize, &'static str)
                         RustTokenKind::Punct('<') => angle += 1,
                         RustTokenKind::Punct('>') => angle = angle.saturating_sub(1),
                         RustTokenKind::Punct(';') => break,
-                        RustTokenKind::Punct('|')
-                            if paren == 0 && bracket == 0 && angle == 0 =>
-                        {
+                        RustTokenKind::Punct('|') if paren == 0 && bracket == 0 && angle == 0 => {
                             return Some((tok.line, "closure capture cannot be losslessly lifted"));
                         }
                         _ => {}
@@ -2705,13 +2724,13 @@ fn lift_go(lines: &[SourceLine], ctx: &mut LiftContext) {
             continue;
         }
 
-        if let Some(after_type) = text.strip_prefix("type ") {
-            if after_type.contains("struct") {
-                let end_idx = find_matching_brace_block(lines, i);
-                parse_go_struct(lines, i, end_idx, after_type, ctx);
-                i = end_idx + 1;
-                continue;
-            }
+        if let Some(after_type) = text.strip_prefix("type ")
+            && after_type.contains("struct")
+        {
+            let end_idx = find_matching_brace_block(lines, i);
+            parse_go_struct(lines, i, end_idx, after_type, ctx);
+            i = end_idx + 1;
+            continue;
         }
 
         if let Some(after_func) = text.strip_prefix("func ") {
@@ -2781,8 +2800,9 @@ fn parse_go_func(
     let mut rest = after_func.trim();
 
     // Optional method receiver `(r *Recv)`
-    if rest.starts_with('(') {
-        if let Some((recv_group, after_recv)) = split_leading_paren_group(rest) {
+    if rest.starts_with('(')
+        && let Some((recv_group, after_recv)) = split_leading_paren_group(rest)
+    {
         let recv_parts: Vec<&str> = recv_group.split_whitespace().collect();
         if recv_parts.len() >= 2 {
             let rname = sanitize_gift_ident(recv_parts[0]);
@@ -2793,7 +2813,6 @@ fn parse_go_func(
             });
         }
         rest = after_recv.trim();
-        }
     }
 
     let fn_name = extract_leading_ident(rest);
@@ -2917,13 +2936,13 @@ fn lift_typescript(lines: &[SourceLine], ctx: &mut LiftContext) {
             continue;
         }
 
-        if let Some(after_type) = stripped.strip_prefix("type ") {
-            if after_type.contains('{') {
-                let end_idx = find_matching_brace_block(lines, i);
-                parse_ts_interface(lines, i, end_idx, after_type, ctx);
-                i = end_idx + 1;
-                continue;
-            }
+        if let Some(after_type) = stripped.strip_prefix("type ")
+            && after_type.contains('{')
+        {
+            let end_idx = find_matching_brace_block(lines, i);
+            parse_ts_interface(lines, i, end_idx, after_type, ctx);
+            i = end_idx + 1;
+            continue;
         }
 
         if stripped.starts_with("function ") || stripped.starts_with("async function ") {
@@ -2952,7 +2971,12 @@ fn parse_ts_interface(
     let mut fields = Vec::new();
 
     for line in lines.iter().take(end_idx).skip(start_idx + 1) {
-        let trimmed = line.text.trim().trim_end_matches(';').trim_end_matches(',').trim();
+        let trimmed = line
+            .text
+            .trim()
+            .trim_end_matches(';')
+            .trim_end_matches(',')
+            .trim();
         if trimmed.is_empty() || trimmed == "{" || trimmed == "}" {
             continue;
         }
@@ -3032,11 +3056,8 @@ fn parse_ts_function(
         if let Some(after_colon) = ret_part.strip_prefix(':') {
             let r = after_colon.trim();
             if !r.is_empty() && r != "void" && r != "undefined" {
-                return_type = Some(ctx.canonicalize_type(
-                    r,
-                    lines[start_idx].number,
-                    &clean_fn_name,
-                ));
+                return_type =
+                    Some(ctx.canonicalize_type(r, lines[start_idx].number, &clean_fn_name));
             }
         }
     }
@@ -3125,17 +3146,16 @@ fn parse_python_class(
         if line.indent > class_indent
             && !text.starts_with('@')
             && !text.starts_with("\"\"\"")
+            && let Some((fname_raw, rest)) = text.split_once(':')
         {
-            if let Some((fname_raw, rest)) = text.split_once(':') {
-                let fname = sanitize_gift_ident(fname_raw.trim());
-                let fty_raw = match rest.split_once('=') {
-                    Some((left, _)) => left.trim(),
-                    None => rest.trim(),
-                };
-                if !fname.is_empty() && !fty_raw.is_empty() {
-                    let ty = ctx.canonicalize_type(fty_raw, line.number, &clean_name);
-                    fields.push(LiftedField { name: fname, ty });
-                }
+            let fname = sanitize_gift_ident(fname_raw.trim());
+            let fty_raw = match rest.split_once('=') {
+                Some((left, _)) => left.trim(),
+                None => rest.trim(),
+            };
+            if !fname.is_empty() && !fty_raw.is_empty() {
+                let ty = ctx.canonicalize_type(fty_raw, line.number, &clean_name);
+                fields.push(LiftedField { name: fname, ty });
             }
         }
         idx += 1;
@@ -3199,16 +3219,13 @@ fn parse_python_def(
         if let Some(after_arrow) = tail_trimmed.strip_prefix("->") {
             let r = after_arrow.trim();
             if !r.is_empty() && r != "None" {
-                return_type = Some(ctx.canonicalize_type(
-                    r,
-                    lines[start_idx].number,
-                    &clean_fn_name,
-                ));
+                return_type =
+                    Some(ctx.canonicalize_type(r, lines[start_idx].number, &clean_fn_name));
             }
         }
     }
 
-    let body_slice = if start_idx + 1 <= end_idx {
+    let body_slice = if start_idx < end_idx {
         &lines[start_idx + 1..=end_idx]
     } else {
         &[]
@@ -3260,7 +3277,7 @@ fn lift_python_body_statements(
         if let Some(cond_raw) = text.strip_prefix("if ") {
             let cond = sanitize_gift_expr(cond_raw.trim_end_matches(':').trim());
             let then_end = find_python_block_end(lines, i);
-            let then_slice = if i + 1 <= then_end {
+            let then_slice = if i < then_end {
                 &lines[i + 1..=then_end]
             } else {
                 &[]
@@ -3273,7 +3290,7 @@ fn lift_python_body_statements(
                 let next_text = lines[next_idx].text.as_str();
                 if next_text.starts_with("else:") {
                     let else_end = find_python_block_end(lines, next_idx);
-                    let else_slice = if next_idx + 1 <= else_end {
+                    let else_slice = if next_idx < else_end {
                         &lines[next_idx + 1..=else_end]
                     } else {
                         &[]
@@ -3282,9 +3299,8 @@ fn lift_python_body_statements(
                     next_idx = else_end + 1;
                 } else if let Some(elif_cond_raw) = next_text.strip_prefix("elif ") {
                     let elif_end = find_python_block_end(lines, next_idx);
-                    let elif_cond =
-                        sanitize_gift_expr(elif_cond_raw.trim_end_matches(':').trim());
-                    let elif_slice = if next_idx + 1 <= elif_end {
+                    let elif_cond = sanitize_gift_expr(elif_cond_raw.trim_end_matches(':').trim());
+                    let elif_slice = if next_idx < elif_end {
                         &lines[next_idx + 1..=elif_end]
                     } else {
                         &[]
@@ -3297,7 +3313,7 @@ fn lift_python_body_statements(
                         && lines[after_elif].text.starts_with("else:")
                     {
                         let final_end = find_python_block_end(lines, after_elif);
-                        let final_slice = if after_elif + 1 <= final_end {
+                        let final_slice = if after_elif < final_end {
                             &lines[after_elif + 1..=final_end]
                         } else {
                             &[]
@@ -3329,7 +3345,7 @@ fn lift_python_body_statements(
             if let Some((var_raw, iter_raw)) = header_clean.split_once(" in ") {
                 let var = sanitize_gift_ident(var_raw.trim());
                 let iterable = lift_python_iterable(iter_raw.trim());
-                let body_slice = if i + 1 <= for_end {
+                let body_slice = if i < for_end {
                     &lines[i + 1..=for_end]
                 } else {
                     &[]
@@ -3405,19 +3421,19 @@ fn lift_python_body_statements(
 }
 
 fn lift_python_iterable(raw: &str) -> String {
-    if raw.trim().starts_with("range(") {
-        if let Some(inner) = extract_paren_group(raw) {
-            let args = split_top_level_commas(inner);
-            if args.len() == 1 {
-                return format!("0..{}", sanitize_gift_expr(args[0].trim()));
-            }
-            if args.len() >= 2 {
-                return format!(
-                    "{}..{}",
-                    sanitize_gift_expr(args[0].trim()),
-                    sanitize_gift_expr(args[1].trim())
-                );
-            }
+    if raw.trim().starts_with("range(")
+        && let Some(inner) = extract_paren_group(raw)
+    {
+        let args = split_top_level_commas(inner);
+        if args.len() == 1 {
+            return format!("0..{}", sanitize_gift_expr(args[0].trim()));
+        }
+        if args.len() >= 2 {
+            return format!(
+                "{}..{}",
+                sanitize_gift_expr(args[0].trim()),
+                sanitize_gift_expr(args[1].trim())
+            );
         }
     }
     sanitize_gift_expr(raw)
@@ -3450,7 +3466,10 @@ fn lift_c(lines: &[SourceLine], ctx: &mut LiftContext) {
         }
 
         if text.starts_with("extern ")
-            || (!text.contains('(') && text.contains('=') && text.ends_with(';') && !text.starts_with("const "))
+            || (!text.contains('(')
+                && text.contains('=')
+                && text.ends_with(';')
+                && !text.starts_with("const "))
         {
             let _ = ctx.record_hole(
                 line.number,
@@ -3646,8 +3665,7 @@ fn extract_first_balanced_brace_block(s: &str) -> Option<(&str, &str)> {
     let mut depth = 0usize;
     let mut open_byte: Option<usize> = None;
 
-    for idx in 0..chars.len() {
-        let (byte_pos, ch) = chars[idx];
+    for (idx, &(byte_pos, ch)) in chars.iter().enumerate() {
         if escaped {
             escaped = false;
             continue;
@@ -3926,13 +3944,8 @@ fn lift_brace_if_chain(
         if let Some(after_else) = next_text.strip_prefix("else ") {
             let after_else = after_else.trim();
             if after_else.starts_with("if ") || after_else.starts_with("if(") {
-                let (nested, after_nested) = lift_brace_if_chain_with_prefix(
-                    lines,
-                    next_idx,
-                    after_else,
-                    symbol,
-                    ctx,
-                );
+                let (nested, after_nested) =
+                    lift_brace_if_chain_with_prefix(lines, next_idx, after_else, symbol, ctx);
                 else_branch.push(nested);
                 next_idx = after_nested;
             } else {
@@ -4042,35 +4055,42 @@ fn parse_bounded_for_header(dialect: SourceDialect, header: &str) -> Option<(Str
     let inner = strip_outer_parens(before_brace).trim();
 
     // Rust: `for x in 0..n`
-    if matches!(dialect, SourceDialect::Rust) {
-        if let Some((var, iter)) = inner.split_once(" in ") {
-            return Some((sanitize_gift_ident(var.trim()), sanitize_gift_expr(iter.trim())));
-        }
+    if matches!(dialect, SourceDialect::Rust)
+        && let Some((var, iter)) = inner.split_once(" in ")
+    {
+        return Some((
+            sanitize_gift_ident(var.trim()),
+            sanitize_gift_expr(iter.trim()),
+        ));
     }
 
     // TypeScript: `for (const x of items)`
-    if matches!(dialect, SourceDialect::TypeScript) {
-        if let Some((lhs, iter)) = inner.split_once(" of ") {
-            let var = lhs
-                .trim()
-                .trim_start_matches("const ")
-                .trim_start_matches("let ")
-                .trim_start_matches("var ")
-                .trim();
-            return Some((sanitize_gift_ident(var), sanitize_gift_expr(iter.trim())));
-        }
+    if matches!(dialect, SourceDialect::TypeScript)
+        && let Some((lhs, iter)) = inner.split_once(" of ")
+    {
+        let var = lhs
+            .trim()
+            .trim_start_matches("const ")
+            .trim_start_matches("let ")
+            .trim_start_matches("var ")
+            .trim();
+        return Some((sanitize_gift_ident(var), sanitize_gift_expr(iter.trim())));
     }
 
     // Go: `for _, x := range items` or `for i := range items`
-    if matches!(dialect, SourceDialect::Go) {
-        if let Some((lhs, iter)) = inner.split_once("range ") {
-            let lhs_clean = lhs.trim().trim_end_matches(":=").trim_end_matches('=').trim();
-            let var = match lhs_clean.split_once(',') {
-                Some((_, second)) => second.trim(),
-                None => lhs_clean,
-            };
-            return Some((sanitize_gift_ident(var), sanitize_gift_expr(iter.trim())));
-        }
+    if matches!(dialect, SourceDialect::Go)
+        && let Some((lhs, iter)) = inner.split_once("range ")
+    {
+        let lhs_clean = lhs
+            .trim()
+            .trim_end_matches(":=")
+            .trim_end_matches('=')
+            .trim();
+        let var = match lhs_clean.split_once(',') {
+            Some((_, second)) => second.trim(),
+            None => lhs_clean,
+        };
+        return Some((sanitize_gift_ident(var), sanitize_gift_expr(iter.trim())));
     }
 
     // C-style three-clause `for (int i = 0; i < n; i++)` / Go `for i := 0; i < n; i++` / TS `for (let i = 0; i < n; i++)`
@@ -4112,7 +4132,11 @@ fn parse_local_binding(dialect: SourceDialect, stmt: &str) -> Option<(String, St
     match dialect {
         SourceDialect::Rust => {
             let after_let = stmt.strip_prefix("let ")?;
-            let after_mut = after_let.trim().strip_prefix("mut ").unwrap_or(after_let).trim();
+            let after_mut = after_let
+                .trim()
+                .strip_prefix("mut ")
+                .unwrap_or(after_let)
+                .trim();
             let (lhs, rhs) = split_assignment(after_mut)?;
             let var = lhs.split(':').next().unwrap_or(lhs).trim();
             if is_simple_ident(var) {
@@ -4127,12 +4151,12 @@ fn parse_local_binding(dialect: SourceDialect, stmt: &str) -> Option<(String, St
                     return Some((var.to_owned(), rhs.trim().to_owned()));
                 }
             }
-            if let Some(after_var) = stmt.strip_prefix("var ") {
-                if let Some((lhs, rhs)) = split_assignment(after_var) {
-                    let var = lhs.split_whitespace().next().unwrap_or("");
-                    if is_simple_ident(var) {
-                        return Some((var.to_owned(), rhs.trim().to_owned()));
-                    }
+            if let Some(after_var) = stmt.strip_prefix("var ")
+                && let Some((lhs, rhs)) = split_assignment(after_var)
+            {
+                let var = lhs.split_whitespace().next().unwrap_or("");
+                if is_simple_ident(var) {
+                    return Some((var.to_owned(), rhs.trim().to_owned()));
                 }
             }
             None
@@ -4262,15 +4286,10 @@ fn detect_line_risk(dialect: SourceDialect, text: &str) -> Option<&'static str> 
             }
         }
         SourceDialect::TypeScript => {
-            if text.contains(" as any")
-                || text.contains(" as unknown")
-                || text.contains("<any>")
-            {
+            if text.contains(" as any") || text.contains(" as unknown") || text.contains("<any>") {
                 return Some("unchecked cast requires explicit type refinement");
             }
-            if text.contains("eval(")
-                || text.contains("Reflect.")
-                || text.contains("new Function(")
+            if text.contains("eval(") || text.contains("Reflect.") || text.contains("new Function(")
             {
                 return Some("dynamic reflection or eval requires static replacement");
             }
@@ -4374,7 +4393,12 @@ fn emit_gift_module(ctx: &LiftContext) -> String {
         }
         match &func.return_type {
             Some(ret) => {
-                let _ = writeln!(out, "fn {}({}) -> {ret} {{", func.name, param_parts.join(", "));
+                let _ = writeln!(
+                    out,
+                    "fn {}({}) -> {ret} {{",
+                    func.name,
+                    param_parts.join(", ")
+                );
             }
             None => {
                 let _ = writeln!(out, "fn {}({}) {{", func.name, param_parts.join(", "));
@@ -4769,7 +4793,7 @@ fn strip_outer_parens(s: &str) -> &str {
     let mut cur = s.trim();
     while cur.starts_with('(') && cur.ends_with(')') {
         match split_leading_paren_group(cur) {
-            Some((inner, tail)) if tail.is_empty() => {
+            Some((inner, _)) => {
                 cur = inner.trim();
             }
             _ => break,
@@ -4850,12 +4874,10 @@ mod tests {
                 word.clear();
             }
         }
-        for kw in FORBIDDEN_P1_KEYWORDS {
-            if word == kw {
-                return Some(kw);
-            }
-        }
-        None
+        FORBIDDEN_P1_KEYWORDS
+            .into_iter()
+            .find(|&kw| word == kw)
+            .map(|v| v as _)
     }
 
     #[test]
@@ -4887,8 +4909,13 @@ pub fn handle_vote_request(node: RaftNode, candidate_term: u64, quorum: usize) -
         assert_eq!(out.lifted_functions, 1);
         assert_eq!(out.lifted_invariants, 1);
         assert!(out.decide_holes.is_empty());
-        assert!(out.gift_source.contains("type RaftNode(term: Int, voted_for: Option<Int>, peers: List<Int>)"));
-        assert!(out.gift_source.contains("fn handle_vote_request(node: RaftNode, candidate_term: Int, quorum: Int) -> Bool"));
+        assert!(
+            out.gift_source
+                .contains("type RaftNode(term: Int, voted_for: Option<Int>, peers: List<Int>)")
+        );
+        assert!(out.gift_source.contains(
+            "fn handle_vote_request(node: RaftNode, candidate_term: Int, quorum: Int) -> Bool"
+        ));
         assert!(out.gift_source.contains("always quorum > 0"));
         assert!(out.gift_source.contains("when candidate_term > node.term"));
         assert!(out.gift_source.contains("for peer_idx in 0..quorum"));
@@ -4905,7 +4932,8 @@ pub fn handle_vote_request(node: RaftNode, candidate_term: u64, quorum: usize) -
             "    unsafe {\n",
             "        let raw = *addr;\n",
             "    }\n",
-            "    let val = fallback.un", "wrap();\n",
+            "    let val = fallback.un",
+            "wrap();\n",
             "    val\n",
             "}\n",
         );
@@ -4955,9 +4983,14 @@ func InspectDynamic(v interface{}) bool {
         assert_eq!(out.lifted_invariants, 1);
         assert_eq!(out.decide_holes.len(), 1);
         assert_eq!(out.decide_holes[0].source_line, 23);
-        assert!(out.gift_source.contains("type HeaderPolicy(MaxHeaders: Int, RequireAuth: Bool, AllowedHosts: List<Text>)"));
+        assert!(out.gift_source.contains(
+            "type HeaderPolicy(MaxHeaders: Int, RequireAuth: Bool, AllowedHosts: List<Text>)"
+        ));
         assert!(out.gift_source.contains("for i in 0..count"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [http_gateway:23]:"));
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [http_gateway:23]:")
+        );
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
     }
 
@@ -4994,11 +5027,20 @@ void copy_telemetry(void *dst, void *src, int len) {
         assert_eq!(out.lifted_functions, 2);
         assert_eq!(out.lifted_invariants, 1);
         assert!(out.decide_holes.len() >= 3);
-        assert!(out.gift_source.contains("type PidState(kp: Int, integral: Int, max_out: Int)"));
-        assert!(out.gift_source.contains("fn pid_clamp(state: PidState, error: Int) -> Int"));
+        assert!(
+            out.gift_source
+                .contains("type PidState(kp: Int, integral: Int, max_out: Int)")
+        );
+        assert!(
+            out.gift_source
+                .contains("fn pid_clamp(state: PidState, error: Int) -> Int")
+        );
         assert!(out.gift_source.contains("always state.max_out > 0"));
         assert!(out.gift_source.contains("for step in 0..4"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [drone_pid:22]:"));
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [drone_pid:22]:")
+        );
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
     }
 
@@ -5033,11 +5075,23 @@ def unsafe_eval_hook(expr: str) -> int:
         assert_eq!(out.decide_holes.len(), 2);
         assert_eq!(out.decide_holes[0].source_line, 18);
         assert_eq!(out.decide_holes[1].source_line, 19);
-        assert!(out.gift_source.contains("type TaskSlot(task_id: Int, priority: Int, label: Text)"));
-        assert!(out.gift_source.contains("fn schedule_batch(slot: TaskSlot, budget: Int) -> Int"));
+        assert!(
+            out.gift_source
+                .contains("type TaskSlot(task_id: Int, priority: Int, label: Text)")
+        );
+        assert!(
+            out.gift_source
+                .contains("fn schedule_batch(slot: TaskSlot, budget: Int) -> Int")
+        );
         assert!(out.gift_source.contains("for tick in 0..budget"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [task_scheduler:18]:"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [task_scheduler:19]:"));
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [task_scheduler:18]:")
+        );
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [task_scheduler:19]:")
+        );
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
     }
 
@@ -5076,11 +5130,23 @@ export function coercePayload(raw: string): number {
         assert_eq!(out.decide_holes.len(), 2);
         assert_eq!(out.decide_holes[0].source_line, 21);
         assert_eq!(out.decide_holes[1].source_line, 22);
-        assert!(out.gift_source.contains("type BucketConfig(capacity: Int, refillRate: Int, key: Option<Text>)"));
-        assert!(out.gift_source.contains("fn allowRequest(cfg: BucketConfig, tokens: Int, burst: Int) -> Bool"));
+        assert!(
+            out.gift_source
+                .contains("type BucketConfig(capacity: Int, refillRate: Int, key: Option<Text>)")
+        );
+        assert!(
+            out.gift_source
+                .contains("fn allowRequest(cfg: BucketConfig, tokens: Int, burst: Int) -> Bool")
+        );
         assert!(out.gift_source.contains("for i in 0..burst"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [rate_limiter:21]:"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [rate_limiter:22]:"));
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [rate_limiter:21]:")
+        );
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [rate_limiter:22]:")
+        );
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
     }
 
@@ -5126,7 +5192,10 @@ pub fn check_spec(spec: Spec, mut_flag: bool) -> bool {
             &mut in_block,
         );
         assert!(!stripped.contains("comment"));
-        assert_eq!(brace_delta("fn f<'a>(a: &'a str, b: &'static str) -> char {"), 1);
+        assert_eq!(
+            brace_delta("fn f<'a>(a: &'a str, b: &'static str) -> char {"),
+            1
+        );
         assert_eq!(brace_delta(r"let c = '{'; let d = '\''; let e = '\n';"), 0);
     }
 
@@ -5140,7 +5209,10 @@ pub fn check_spec(spec: Spec, mut_flag: bool) -> bool {
 
         assert_eq!(out_a.decide_holes.len(), 1);
         assert_eq!(out_b.decide_holes.len(), 1);
-        assert_ne!(out_a.decide_holes[0].source_line, out_b.decide_holes[0].source_line);
+        assert_ne!(
+            out_a.decide_holes[0].source_line,
+            out_b.decide_holes[0].source_line
+        );
         assert!(out_a.decide_holes[0].hole_id.starts_with("H-"));
         assert_eq!(out_a.decide_holes[0].hole_id.len(), 18);
         assert_eq!(out_a.decide_holes[0].hole_id, out_b.decide_holes[0].hole_id);
@@ -5184,10 +5256,20 @@ pub(crate) fn apply_entry<'a>(
         assert_eq!(out.lifted_functions, 1);
         assert_eq!(out.lifted_invariants, 1);
         assert!(out.decide_holes.is_empty());
-        assert!(out.gift_source.contains("type LedgerEntry(tx_id: Int, amount: Int, tags: List<Text>)"));
-        assert!(out.gift_source.contains("fn apply_entry(entry: LedgerEntry, balance: Int, cap: Int) -> Option<Int>"));
+        assert!(
+            out.gift_source
+                .contains("type LedgerEntry(tx_id: Int, amount: Int, tags: List<Text>)")
+        );
+        assert!(
+            out.gift_source.contains(
+                "fn apply_entry(entry: LedgerEntry, balance: Int, cap: Int) -> Option<Int>"
+            )
+        );
         assert!(out.gift_source.contains("always cap > 0"));
-        assert!(out.gift_source.contains("bind next_balance = balance + entry.amount"));
+        assert!(
+            out.gift_source
+                .contains("bind next_balance = balance + entry.amount")
+        );
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
     }
 
@@ -5223,8 +5305,14 @@ where
         assert_eq!(out.lifted_functions, 1);
         assert_eq!(out.lifted_invariants, 1);
         assert!(out.decide_holes.is_empty());
-        assert!(out.gift_source.contains("type RingBuffer(items: List<T>, head: Int)"));
-        assert!(out.gift_source.contains("fn select_best(buf: RingBuffer, limit: Int) -> Option<T>"));
+        assert!(
+            out.gift_source
+                .contains("type RingBuffer(items: List<T>, head: Int)")
+        );
+        assert!(
+            out.gift_source
+                .contains("fn select_best(buf: RingBuffer, limit: Int) -> Option<T>")
+        );
         assert!(out.gift_source.contains("for idx in 0..limit"));
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
     }
@@ -5275,10 +5363,22 @@ where
         assert_eq!(out.decide_holes.len(), 1);
         assert_eq!(out.decide_holes[0].source_line, 15);
         assert!(out.gift_source.contains("type ConsensusPhase(tag: Int)"));
-        assert!(out.gift_source.contains("fn verify_term(self_state: StateValidator, term: Int) -> Bool"));
-        assert!(out.gift_source.contains("fn is_ready(self_state: StateValidator) -> Bool"));
-        assert!(out.gift_source.contains("fn verify_term(self_state: ConsensusPhase, term: Int) -> Bool"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [consensus_trait:15]:"));
+        assert!(
+            out.gift_source
+                .contains("fn verify_term(self_state: StateValidator, term: Int) -> Bool")
+        );
+        assert!(
+            out.gift_source
+                .contains("fn is_ready(self_state: StateValidator) -> Bool")
+        );
+        assert!(
+            out.gift_source
+                .contains("fn verify_term(self_state: ConsensusPhase, term: Int) -> Bool")
+        );
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [consensus_trait:15]:")
+        );
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
     }
 
@@ -5349,8 +5449,14 @@ pub fn /* comment in header */ compute_budget(
         assert_eq!(out.lifted_types, 1);
         assert_eq!(out.lifted_functions, 1);
         assert!(out.decide_holes.is_empty());
-        assert!(out.gift_source.contains("type RealConfig(retries: Int, timeout_ms: Int)"));
-        assert!(out.gift_source.contains("fn compute_budget(cfg: RealConfig, scale: Int) -> Int"));
+        assert!(
+            out.gift_source
+                .contains("type RealConfig(retries: Int, timeout_ms: Int)")
+        );
+        assert!(
+            out.gift_source
+                .contains("fn compute_budget(cfg: RealConfig, scale: Int) -> Int")
+        );
         assert!(!out.gift_source.contains("FakeStruct"));
         assert!(!out.gift_source.contains("fake_fn"));
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
@@ -5360,21 +5466,21 @@ pub fn /* comment in header */ compute_budget(
     fn test_rust_unsafe_macro_and_closure_exact_line_spans() {
         let rust_src = concat!(
             "pub fn inspect_pipeline(a: bool, b: bool, items: Vec<u64>) -> u64 {\n", // 1
-            "    if a || b {\n",                                                    // 2
-            "        let ok = 1;\n",                                                // 3
-            "    }\n",                                                              // 4
-            "    unsafe {\n",                                                       // 5
-            "        let raw = 0;\n",                                               // 6
-            "    }\n",                                                              // 7
-            "    let collected = vec![\n",                                          // 8
-            "        1,\n",                                                         // 9
-            "        2,\n",                                                         // 10
-            "    ];\n",                                                             // 11
-            "    let mapper = move |x: u64| {\n",                                   // 12
-            "        x + 1\n",                                                      // 13
-            "    };\n",                                                             // 14
-            "    return 0;\n",                                                      // 15
-            "}\n",                                                                  // 16
+            "    if a || b {\n",                                                     // 2
+            "        let ok = 1;\n",                                                 // 3
+            "    }\n",                                                               // 4
+            "    unsafe {\n",                                                        // 5
+            "        let raw = 0;\n",                                                // 6
+            "    }\n",                                                               // 7
+            "    let collected = vec![\n",                                           // 8
+            "        1,\n",                                                          // 9
+            "        2,\n",                                                          // 10
+            "    ];\n",                                                              // 11
+            "    let mapper = move |x: u64| {\n",                                    // 12
+            "        x + 1\n",                                                       // 13
+            "    };\n",                                                              // 14
+            "    return 0;\n",                                                       // 15
+            "}\n",                                                                   // 16
         );
         let out = lift_source_to_gift("pipeline_holes", SourceDialect::Rust, rust_src);
 
@@ -5384,29 +5490,38 @@ pub fn /* comment in header */ compute_budget(
         assert_eq!(out.decide_holes[1].source_line, 8);
         assert_eq!(out.decide_holes[2].source_line, 12);
         assert!(out.gift_source.contains("when a || b"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [pipeline_holes:5]:"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [pipeline_holes:8]:"));
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [pipeline_holes:12]:"));
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [pipeline_holes:5]:")
+        );
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [pipeline_holes:8]:")
+        );
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [pipeline_holes:12]:")
+        );
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
     }
 
     #[test]
     fn test_rust_unsafe_impl_trait_and_macro_rules_holes() {
         let rust_src = concat!(
-            "macro_rules! gen_flag {\n",                 // 1
+            "macro_rules! gen_flag {\n",                         // 1
             "    ($name:ident) => { const $name: u64 = 1; };\n", // 2
-            "}\n",                                       // 3
-            "pub unsafe trait RawMarker {\n",            // 4
-            "    fn marker_id(&self) -> u64 {\n",        // 5
-            "        return 1;\n",                       // 6
-            "    }\n",                                   // 7
-            "}\n",                                       // 8
-            "unsafe impl RawMarker for u64 {}\n",        // 9
-            "pub unsafe fn raw_entry(\n",                // 10
-            "    ptr: u64,\n",                           // 11
-            ") -> u64 {\n",                              // 12
-            "    return ptr;\n",                         // 13
-            "}\n",                                       // 14
+            "}\n",                                               // 3
+            "pub unsafe trait RawMarker {\n",                    // 4
+            "    fn marker_id(&self) -> u64 {\n",                // 5
+            "        return 1;\n",                               // 6
+            "    }\n",                                           // 7
+            "}\n",                                               // 8
+            "unsafe impl RawMarker for u64 {}\n",                // 9
+            "pub unsafe fn raw_entry(\n",                        // 10
+            "    ptr: u64,\n",                                   // 11
+            ") -> u64 {\n",                                      // 12
+            "    return ptr;\n",                                 // 13
+            "}\n",                                               // 14
         );
         let out = lift_source_to_gift("unsafe_items", SourceDialect::Rust, rust_src);
 
@@ -5416,7 +5531,10 @@ pub fn /* comment in header */ compute_budget(
         assert_eq!(out.decide_holes[1].source_line, 4);
         assert_eq!(out.decide_holes[2].source_line, 9);
         assert_eq!(out.decide_holes[3].source_line, 10);
-        assert!(out.gift_source.contains("decide(\"LIFT-HOLE [unsafe_items:10]:"));
+        assert!(
+            out.gift_source
+                .contains("decide(\"LIFT-HOLE [unsafe_items:10]:")
+        );
         assert_eq!(find_forbidden_keyword(&out.gift_source), None);
     }
 }

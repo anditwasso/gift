@@ -96,7 +96,9 @@ impl EpochRouteDecision {
         match *self {
             Self::OriginalEpochN(epoch)
             | Self::TargetEpochNPlus1(epoch)
-            | Self::PinnedOnEpochN { epoch_id: epoch, .. } => epoch,
+            | Self::PinnedOnEpochN {
+                epoch_id: epoch, ..
+            } => epoch,
         }
     }
 }
@@ -121,7 +123,9 @@ impl NumericBound {
 
     /// Returns `true` if `other` is strictly wider than `self` without narrowing either side.
     pub fn is_widened_by(&self, other: &Self) -> bool {
-        other.min <= self.min && other.max >= self.max && (other.min < self.min || other.max > self.max)
+        other.min <= self.min
+            && other.max >= self.max
+            && (other.min < self.min || other.max > self.max)
     }
 }
 
@@ -149,19 +153,11 @@ pub struct SchemaManifest {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BreakingChange {
     /// An active field from the old epoch was removed in the new epoch.
-    RemovedActiveField {
-        field_name: String,
-        old_tag: u32,
-    },
+    RemovedActiveField { field_name: String, old_tag: u32 },
     /// An active field in the new epoch reuses a permanently tombstoned tag.
-    ReusedTombstoneTag {
-        field_name: String,
-        tag: u32,
-    },
+    ReusedTombstoneTag { field_name: String, tag: u32 },
     /// A tombstone tag reservation from the old epoch was dropped in the new epoch.
-    DroppedTombstoneReservation {
-        tag: u32,
-    },
+    DroppedTombstoneReservation { tag: u32 },
     /// A field's wire/storage tag was reassigned between epochs.
     ChangedFieldTag {
         field_name: String,
@@ -175,14 +171,9 @@ pub enum BreakingChange {
         new_bound: NumericBound,
     },
     /// An existing optional field became required in the new epoch.
-    TightenedRequiredField {
-        field_name: String,
-    },
+    TightenedRequiredField { field_name: String },
     /// A newly added field was marked required without backward compatibility.
-    AddedRequiredField {
-        field_name: String,
-        tag: u32,
-    },
+    AddedRequiredField { field_name: String, tag: u32 },
 }
 
 /// Non-breaking backward-compatible schema change recorded by `diff_gift_schemas`.
@@ -354,19 +345,11 @@ enum LensImpl {
         put_fn: fn(&FieldMap, &FieldMap) -> FieldMap,
     },
     /// Projects `projected` keys into the view and preserves complement keys on `put`.
-    ProjectFields {
-        projected: BTreeSet<String>,
-    },
+    ProjectFields { projected: BTreeSet<String> },
     /// Renames `old_name -> new_name` bijectively across epochs.
-    RenameField {
-        old_name: String,
-        new_name: String,
-    },
+    RenameField { old_name: String, new_name: String },
     /// Bijective exact integer offset on a single field (`get` adds `delta`, `put` subtracts `delta`).
-    AffineShift {
-        field: String,
-        delta: i128,
-    },
+    AffineShift { field: String, delta: i128 },
 }
 
 /// Bidirectional lens translating record fields between `Epoch N` (source `S`) and `Epoch N+1` (view `V`).
@@ -661,20 +644,11 @@ pub fn verify_vwb_lens_laws(
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MigrationError {
     /// Hard block: entity is pinned in-flight and cannot migrate.
-    PinnedInFlightBlocked {
-        entity_id: String,
-        epoch_id: u64,
-    },
+    PinnedInFlightBlocked { entity_id: String, epoch_id: u64 },
     /// Hard block: entity is in Belnap `Unknown(⊥)` pending state and cannot prematurely migrate.
-    UnknownPendingBlocked {
-        entity_id: String,
-        epoch_id: u64,
-    },
+    UnknownPendingBlocked { entity_id: String, epoch_id: u64 },
     /// Target epoch must be strictly greater than original epoch.
-    InvalidEpochOrder {
-        epoch_n: u64,
-        epoch_n_plus_1: u64,
-    },
+    InvalidEpochOrder { epoch_n: u64, epoch_n_plus_1: u64 },
     /// Record's `epoch_id` does not match the router's source `Epoch N`.
     EpochMismatch {
         entity_id: String,
@@ -844,7 +818,12 @@ impl RainbowEpochRouter {
     }
 
     /// Queries the active 4D record for `entity_id` at `(system_time, valid_time)`.
-    pub fn query_4d(&self, entity_id: &str, system_time: i64, valid_time: i64) -> Option<&Record4D> {
+    pub fn query_4d(
+        &self,
+        entity_id: &str,
+        system_time: i64,
+        valid_time: i64,
+    ) -> Option<&Record4D> {
         self.ledger
             .get(entity_id)?
             .iter()

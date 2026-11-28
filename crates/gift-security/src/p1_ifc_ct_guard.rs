@@ -391,10 +391,7 @@ pub enum IfcExpr {
     /// Named variable bound in the analyzer environment.
     Var(String),
     /// Unary operation preserving operand label.
-    Unary {
-        op: String,
-        operand: Box<IfcExpr>,
-    },
+    Unary { op: String, operand: Box<IfcExpr> },
     /// Binary operation propagating the 2D lattice join of operands.
     /// Arithmetic operators additionally reject unsanitized `Untrusted` operands.
     Binary {
@@ -486,10 +483,7 @@ pub enum IfcStmt {
         span: SourceSpan,
     },
     /// Standalone expression statement (checked for timing index and untrusted arithmetic violations).
-    ExprStmt {
-        expr: IfcExpr,
-        span: SourceSpan,
-    },
+    ExprStmt { expr: IfcExpr, span: SourceSpan },
 }
 
 /// Standard built-in trusted sanitizer entry points allowed to endorse `Untrusted -> Verified`
@@ -660,17 +654,10 @@ impl IfcCtAnalyzer {
                 value,
                 span,
             } => {
-                let val_label = self.eval_expr(value, pc);
+                let val_label = self.eval_expr(value);
                 let effective = val_label.join(pc);
                 let new_label = if let Some(target) = *declared {
-                    self.check_label_flow(
-                        name,
-                        val_label,
-                        pc,
-                        target,
-                        "let_binding",
-                        *span,
-                    );
+                    self.check_label_flow(name, val_label, pc, target, "let_binding", *span);
                     target.join(effective)
                 } else {
                     effective
@@ -682,13 +669,9 @@ impl IfcCtAnalyzer {
                 }
             }
             IfcStmt::Assign { name, value, span } => {
-                let val_label = self.eval_expr(value, pc);
+                let val_label = self.eval_expr(value);
                 let effective = val_label.join(pc);
-                let target = self
-                    .env
-                    .get(name)
-                    .copied()
-                    .unwrap_or(SecurityLabel::PUBLIC);
+                let target = self.env.get(name).copied().unwrap_or(SecurityLabel::PUBLIC);
                 self.check_label_flow(name, val_label, pc, target, "assign", *span);
                 if let Some(slot) = self.env.get_mut(name) {
                     *slot = slot.join(effective);
@@ -700,7 +683,7 @@ impl IfcCtAnalyzer {
                 else_body,
                 span,
             } => {
-                let cond_label = self.check_branch(BranchKind::When, cond, pc, *span);
+                let cond_label = self.check_branch(BranchKind::When, cond, *span);
                 let branch_pc = pc.join(cond_label);
                 if then_body.is_empty() && else_body.is_empty() {
                     return;
@@ -741,7 +724,7 @@ impl IfcCtAnalyzer {
                 arms,
                 span,
             } => {
-                let scrutinee_label = self.check_branch(BranchKind::Match, scrutinee, pc, *span);
+                let scrutinee_label = self.check_branch(BranchKind::Match, scrutinee, *span);
                 let branch_pc = pc.join(scrutinee_label);
                 if arms.is_empty() {
                     return;
@@ -784,7 +767,7 @@ impl IfcCtAnalyzer {
                     if iter > 0 {
                         self.env = merged.clone();
                     }
-                    let cond_label = self.check_branch(BranchKind::Loop, cond, pc, *span);
+                    let cond_label = self.check_branch(BranchKind::Loop, cond, *span);
                     let loop_pc = pc.join(cond_label);
                     for s in body {
                         self.analyze_stmt(s, loop_pc);
@@ -803,25 +786,18 @@ impl IfcCtAnalyzer {
                 declared_return,
                 span,
             } => {
-                let val_label = self.eval_expr(expr, pc);
-                self.check_label_flow(
-                    "return",
-                    val_label,
-                    pc,
-                    *declared_return,
-                    "return",
-                    *span,
-                );
+                let val_label = self.eval_expr(expr);
+                self.check_label_flow("return", val_label, pc, *declared_return, "return", *span);
             }
             IfcStmt::ExprStmt { expr, span: _ } => {
-                let _ = self.eval_expr(expr, pc);
+                let _ = self.eval_expr(expr);
             }
         }
     }
 
     /// Evaluates an expression, emitting any inline timing-index or untrusted-arithmetic
     /// violations and returning the resulting [`SecurityLabel`].
-    pub fn eval_expr(&mut self, expr: &IfcExpr, pc: SecurityLabel) -> SecurityLabel {
+    pub fn eval_expr(&mut self, expr: &IfcExpr) -> SecurityLabel {
         match expr {
             IfcExpr::Literal(label) => *label,
             IfcExpr::Var(name) => self
@@ -829,15 +805,15 @@ impl IfcCtAnalyzer {
                 .get(name)
                 .copied()
                 .unwrap_or(SecurityLabel::UNTRUSTED),
-            IfcExpr::Unary { op: _, operand } => self.eval_expr(operand, pc),
+            IfcExpr::Unary { op: _, operand } => self.eval_expr(operand),
             IfcExpr::Binary {
                 op,
                 left,
                 right,
                 span,
             } => {
-                let left_label = self.eval_expr(left, pc);
-                let right_label = self.eval_expr(right, pc);
+                let left_label = self.eval_expr(left);
+                let right_label = self.eval_expr(right);
                 if is_arithmetic_op(op) {
                     if left_label.is_untrusted() {
                         self.emit_untrusted_sink(
@@ -867,8 +843,8 @@ impl IfcCtAnalyzer {
                 left_label.join(right_label)
             }
             IfcExpr::ArrayIndex { array, index, span } => {
-                let array_label = self.eval_expr(array, pc);
-                let index_label = self.eval_expr(index, pc);
+                let array_label = self.eval_expr(array);
+                let index_label = self.eval_expr(index);
                 if index_label.is_secret() {
                     self.emit_timing_branch(
                         expr_symbol(index),
@@ -884,7 +860,7 @@ impl IfcCtAnalyzer {
                 arg,
                 span: _,
             } => {
-                let arg_label = self.eval_expr(arg, pc);
+                let arg_label = self.eval_expr(arg);
                 self.apply_trusted_sanitizer(verifier, arg_label)
             }
             IfcExpr::CtSelect {
@@ -892,14 +868,14 @@ impl IfcCtAnalyzer {
                 on_true,
                 on_false,
             } => {
-                let cond_label = self.eval_expr(cond, pc);
-                let true_label = self.eval_expr(on_true, pc);
-                let false_label = self.eval_expr(on_false, pc);
+                let cond_label = self.eval_expr(cond);
+                let true_label = self.eval_expr(on_true);
+                let false_label = self.eval_expr(on_false);
                 cond_label.join(true_label).join(false_label)
             }
             IfcExpr::CtCompare { left, right } => {
-                let left_label = self.eval_expr(left, pc);
-                let right_label = self.eval_expr(right, pc);
+                let left_label = self.eval_expr(left);
+                let right_label = self.eval_expr(right);
                 left_label.join(right_label)
             }
             IfcExpr::Call {
@@ -909,7 +885,7 @@ impl IfcCtAnalyzer {
             } => {
                 let mut joined = SecurityLabel::PUBLIC;
                 for arg in args {
-                    let arg_label = self.eval_expr(arg, pc);
+                    let arg_label = self.eval_expr(arg);
                     joined = joined.join(arg_label);
                 }
                 self.apply_trusted_sanitizer(callee, joined)
@@ -922,10 +898,9 @@ impl IfcCtAnalyzer {
         &mut self,
         kind: BranchKind,
         cond: &IfcExpr,
-        pc: SecurityLabel,
         span: SourceSpan,
     ) -> SecurityLabel {
-        let cond_label = self.eval_expr(cond, pc);
+        let cond_label = self.eval_expr(cond);
         if cond_label.is_secret() {
             self.emit_timing_branch(expr_symbol(cond), cond_label, kind, span);
         }
@@ -940,7 +915,7 @@ impl IfcCtAnalyzer {
         pc: SecurityLabel,
         span: SourceSpan,
     ) {
-        let expr_label = self.eval_expr(expr, pc);
+        let expr_label = self.eval_expr(expr);
         let effective = expr_label.join(pc);
         let leak_secret = sink.forbids_secret() && effective.is_secret();
         let untrusted_sink = sink.forbids_untrusted() && effective.is_untrusted();
@@ -1035,13 +1010,7 @@ impl IfcCtAnalyzer {
         });
     }
 
-    fn emit_timing_op(
-        &mut self,
-        symbol: String,
-        label: SecurityLabel,
-        op: &str,
-        span: SourceSpan,
-    ) {
+    fn emit_timing_op(&mut self, symbol: String, label: SecurityLabel, op: &str, span: SourceSpan) {
         let message = format!(
             "Secret<T> value '{symbol}' is forbidden in non-constant-time operator '{op}' (timing side-channel)"
         );
@@ -1111,7 +1080,10 @@ fn is_arithmetic_op(op: &str) -> bool {
 
 #[inline]
 fn is_variable_time_div_mod_op(op: &str) -> bool {
-    matches!(op, "/" | "%" | "checked_div" | "checked_rem" | "div_euclid" | "rem_euclid")
+    matches!(
+        op,
+        "/" | "%" | "checked_div" | "checked_rem" | "div_euclid" | "rem_euclid"
+    )
 }
 
 fn expr_symbol(expr: &IfcExpr) -> String {
@@ -1119,7 +1091,9 @@ fn expr_symbol(expr: &IfcExpr) -> String {
         IfcExpr::Literal(label) => format!("<literal:{label}>"),
         IfcExpr::Var(name) => name.clone(),
         IfcExpr::Unary { op, operand } => format!("{op}({})", expr_symbol(operand)),
-        IfcExpr::Binary { op, left, right, .. } => {
+        IfcExpr::Binary {
+            op, left, right, ..
+        } => {
             format!("({} {op} {})", expr_symbol(left), expr_symbol(right))
         }
         IfcExpr::ArrayIndex { array, index, .. } => {

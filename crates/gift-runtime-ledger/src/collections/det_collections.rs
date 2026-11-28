@@ -8,17 +8,13 @@
 //! - Deterministic insertion-order iteration and tombstone-free open addressing (amortized O(1), worst-case bounded N steps)
 //! - Sparse in-place `Clone::clone_from` and `&State` / `&mut StepScratch` double-buffered ABI
 
-
 #![forbid(unsafe_code)]
-
 
 use core::fmt;
 use core::mem;
 
-
 /// Empty-slot sentinel for the index table.
 const EMPTY_SLOT: u32 = u32::MAX;
-
 
 /// Fixed-capacity overflow error (`core_m0` zero-panic contract).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,13 +22,15 @@ pub struct CapacityError {
     pub capacity: usize,
 }
 
-
 impl fmt::Display for CapacityError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "bounded collection capacity exceeded (cap={})", self.capacity)
+        write!(
+            f,
+            "bounded collection capacity exceeded (cap={})",
+            self.capacity
+        )
     }
 }
-
 
 /// Deterministic non-randomized hashing contract (replaces `std::collections::hash_map::RandomState`).
 ///
@@ -40,7 +38,6 @@ impl fmt::Display for CapacityError {
 pub trait DetKeyHash {
     fn det_hash(&self) -> u64;
 }
-
 
 #[inline]
 const fn fnv1a_bytes(bytes: &[u8]) -> u64 {
@@ -54,7 +51,6 @@ const fn fnv1a_bytes(bytes: &[u8]) -> u64 {
     splitmix64(hash)
 }
 
-
 #[inline]
 const fn splitmix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -62,7 +58,6 @@ const fn splitmix64(mut x: u64) -> u64 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
 }
-
 
 macro_rules! impl_det_hash_int {
     ($($ty:ty),* $(,)?) => {
@@ -77,9 +72,9 @@ macro_rules! impl_det_hash_int {
     };
 }
 
-
-impl_det_hash_int!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
-
+impl_det_hash_int!(
+    u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize
+);
 
 impl DetKeyHash for &str {
     #[inline]
@@ -88,7 +83,6 @@ impl DetKeyHash for &str {
     }
 }
 
-
 impl<const M: usize> DetKeyHash for [u8; M] {
     #[inline]
     fn det_hash(&self) -> u64 {
@@ -96,11 +90,9 @@ impl<const M: usize> DetKeyHash for [u8; M] {
     }
 }
 
-
 // ============================================================================
 // 1. DetIndexMap<K, V, const N: usize> (SoA + deterministic insertion order + bounded open addressing)
 // ============================================================================
-
 
 /// Zero-allocation, SoA-layout, fixed-capacity index map with deterministic insertion order.
 #[derive(Debug)]
@@ -112,13 +104,11 @@ pub struct DetIndexMap<K, V, const N: usize> {
     len: usize,
 }
 
-
 impl<K, V, const N: usize> Default for DetIndexMap<K, V, N> {
     fn default() -> Self {
         Self::new()
     }
 }
-
 
 impl<K, V, const N: usize> DetIndexMap<K, V, N> {
     /// Constructs an empty map at zero cost without requiring `K`/`V: Copy + Default`.
@@ -133,13 +123,11 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
         }
     }
 
-
     #[inline]
     #[must_use]
     pub const fn len(&self) -> usize {
         self.len
     }
-
 
     #[inline]
     #[must_use]
@@ -147,20 +135,17 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
         N
     }
 
-
     #[inline]
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
 
-
     #[inline]
     #[must_use]
     pub const fn is_full(&self) -> bool {
         self.len == N
     }
-
 
     /// Sparsely clears only active slots in `0..self.len`.
     pub fn clear(&mut self) {
@@ -173,7 +158,6 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
         self.len = 0;
     }
 
-
     /// Read-only iterator in deterministic insertion order.
     #[inline]
     pub fn iter(&self) -> DetIndexMapIter<'_, K, V, N> {
@@ -182,7 +166,6 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
             cursor: 0,
         }
     }
-
 
     /// Mutable value iterator in deterministic insertion order.
     #[inline]
@@ -194,7 +177,6 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
         }
     }
 }
-
 
 impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     /// Returns `(index_slot_pos, dense_entry_idx)`.
@@ -217,7 +199,6 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         None
     }
 
-
     /// Amortized O(1) lookup with worst-case N-step bound.
     #[inline]
     #[must_use]
@@ -226,7 +207,6 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         let (_, idx) = self.probe_existing(key, hash)?;
         self.values[idx].as_ref()
     }
-
 
     /// Mutable lookup by key.
     #[inline]
@@ -237,14 +217,12 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         self.values[idx].as_mut()
     }
 
-
     #[inline]
     #[must_use]
     pub fn contains_key(&self, key: &K) -> bool {
         let hash = key.det_hash();
         self.probe_existing(key, hash).is_some()
     }
-
 
     /// Panic-free insert or overwrite; returns `Err(CapacityError)` when full.
     pub fn try_insert(&mut self, key: K, value: V) -> Result<Option<V>, CapacityError> {
@@ -258,7 +236,6 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         if self.len >= N {
             return Err(CapacityError { capacity: N });
         }
-
 
         let new_idx = self.len;
         let start = (hash as usize) % N;
@@ -276,14 +253,12 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         Err(CapacityError { capacity: N })
     }
 
-
     /// Insertion-order-preserving removal (O(len) shift + index rebuild, zero tombstones).
     pub fn shift_remove(&mut self, key: &K) -> Option<V> {
         let hash = key.det_hash();
         let (_, pos) = self.probe_existing(key, hash)?;
         let removed_val = self.values[pos].take();
         self.keys[pos] = None;
-
 
         for i in pos..(self.len - 1) {
             self.keys[i] = self.keys[i + 1].take();
@@ -296,7 +271,6 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         removed_val
     }
 
-
     /// O(1) deterministic swap-remove (tombstone-free backward shift; does not preserve tail order).
     pub fn swap_remove(&mut self, key: &K) -> Option<V> {
         let hash = key.det_hash();
@@ -304,7 +278,6 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         let removed_val = self.values[pos].take();
         self.keys[pos] = None;
         self.remove_index_slot_backward_shift(slot);
-
 
         let last = self.len - 1;
         self.len = last;
@@ -320,7 +293,6 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         }
         removed_val
     }
-
 
     /// Tombstone-free backward-shift deletion preserving probe chains (terminates in at most N steps).
     fn remove_index_slot_backward_shift(&mut self, mut hole: usize) {
@@ -346,7 +318,6 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
         }
     }
 
-
     fn repoint_index_entry(&mut self, hash: u64, old_entry: u32, new_entry: u32) {
         let start = (hash as usize) % N;
         for step in 0..N {
@@ -360,7 +331,6 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
             }
         }
     }
-
 
     fn rebuild_index(&mut self) {
         self.index_slots.fill(EMPTY_SLOT);
@@ -380,7 +350,6 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     }
 }
 
-
 /// Sparse in-place `clone_from`: avoids large stack temporaries and O(N) dead-slot cloning.
 impl<K: Clone, V: Clone, const N: usize> Clone for DetIndexMap<K, V, N> {
     fn clone(&self) -> Self {
@@ -388,7 +357,6 @@ impl<K: Clone, V: Clone, const N: usize> Clone for DetIndexMap<K, V, N> {
         out.clone_from(self);
         out
     }
-
 
     fn clone_from(&mut self, source: &Self) {
         let old_len = self.len;
@@ -414,7 +382,6 @@ impl<K: Clone, V: Clone, const N: usize> Clone for DetIndexMap<K, V, N> {
     }
 }
 
-
 impl<K: PartialEq, V: PartialEq, const N: usize> PartialEq for DetIndexMap<K, V, N> {
     fn eq(&self, other: &Self) -> bool {
         if self.len != other.len {
@@ -429,19 +396,15 @@ impl<K: PartialEq, V: PartialEq, const N: usize> PartialEq for DetIndexMap<K, V,
     }
 }
 
-
 impl<K: Eq, V: Eq, const N: usize> Eq for DetIndexMap<K, V, N> {}
-
 
 pub struct DetIndexMapIter<'a, K, V, const N: usize> {
     map: &'a DetIndexMap<K, V, N>,
     cursor: usize,
 }
 
-
 impl<'a, K, V, const N: usize> Iterator for DetIndexMapIter<'a, K, V, N> {
     type Item = (&'a K, &'a V);
-
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.cursor >= self.map.len {
@@ -454,26 +417,21 @@ impl<'a, K, V, const N: usize> Iterator for DetIndexMapIter<'a, K, V, N> {
         Some((k, v))
     }
 
-
     fn size_hint(&self) -> (usize, Option<usize>) {
         let rem = self.map.len.saturating_sub(self.cursor);
         (rem, Some(rem))
     }
 }
 
-
 impl<K, V, const N: usize> ExactSizeIterator for DetIndexMapIter<'_, K, V, N> {}
-
 
 pub struct DetIndexMapIterMut<'a, K, V> {
     keys: core::slice::Iter<'a, Option<K>>,
     values: core::slice::IterMut<'a, Option<V>>,
 }
 
-
 impl<'a, K, V> Iterator for DetIndexMapIterMut<'a, K, V> {
     type Item = (&'a K, &'a mut V);
-
 
     fn next(&mut self) -> Option<Self::Item> {
         let k = self.keys.next()?.as_ref()?;
@@ -482,11 +440,9 @@ impl<'a, K, V> Iterator for DetIndexMapIterMut<'a, K, V> {
     }
 }
 
-
 // ============================================================================
 // 2. BoundedSet<T, const N: usize> (zero-allocation SoA deterministic set)
 // ============================================================================
-
 
 /// Zero-allocation bounded set with deterministic insertion order and bounded-step lookup.
 #[derive(Debug, PartialEq, Eq)]
@@ -497,13 +453,11 @@ pub struct BoundedSet<T, const N: usize> {
     len: usize,
 }
 
-
 impl<T, const N: usize> Default for BoundedSet<T, N> {
     fn default() -> Self {
         Self::new()
     }
 }
-
 
 impl<T, const N: usize> BoundedSet<T, N> {
     #[must_use]
@@ -516,13 +470,11 @@ impl<T, const N: usize> BoundedSet<T, N> {
         }
     }
 
-
     #[inline]
     #[must_use]
     pub const fn len(&self) -> usize {
         self.len
     }
-
 
     #[inline]
     #[must_use]
@@ -530,13 +482,11 @@ impl<T, const N: usize> BoundedSet<T, N> {
         N
     }
 
-
     #[inline]
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
-
 
     pub fn clear(&mut self) {
         for i in 0..self.len {
@@ -547,7 +497,6 @@ impl<T, const N: usize> BoundedSet<T, N> {
         self.len = 0;
     }
 
-
     #[inline]
     pub fn iter(&self) -> BoundedSetIter<'_, T, N> {
         BoundedSetIter {
@@ -556,7 +505,6 @@ impl<T, const N: usize> BoundedSet<T, N> {
         }
     }
 }
-
 
 impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
     fn probe_existing(&self, item: &T, hash: u64) -> Option<(usize, usize)> {
@@ -578,14 +526,12 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
         None
     }
 
-
     #[inline]
     #[must_use]
     pub fn contains(&self, item: &T) -> bool {
         let hash = item.det_hash();
         self.probe_existing(item, hash).is_some()
     }
-
 
     /// Panic-free insert: returns `Ok(true)` if newly inserted, `Ok(false)` if already present.
     pub fn try_insert(&mut self, item: T) -> Result<bool, CapacityError> {
@@ -599,7 +545,6 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
         if self.len >= N {
             return Err(CapacityError { capacity: N });
         }
-
 
         let new_idx = self.len;
         let start = (hash as usize) % N;
@@ -615,7 +560,6 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
         }
         Err(CapacityError { capacity: N })
     }
-
 
     /// Insertion-order-preserving removal.
     pub fn shift_remove(&mut self, item: &T) -> bool {
@@ -633,7 +577,6 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
         self.rebuild_index();
         true
     }
-
 
     fn rebuild_index(&mut self) {
         self.index_slots.fill(EMPTY_SLOT);
@@ -653,14 +596,12 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
     }
 }
 
-
 impl<T: Clone, const N: usize> Clone for BoundedSet<T, N> {
     fn clone(&self) -> Self {
         let mut out = Self::new();
         out.clone_from(self);
         out
     }
-
 
     fn clone_from(&mut self, source: &Self) {
         let old_len = self.len;
@@ -681,16 +622,13 @@ impl<T: Clone, const N: usize> Clone for BoundedSet<T, N> {
     }
 }
 
-
 pub struct BoundedSetIter<'a, T, const N: usize> {
     set: &'a BoundedSet<T, N>,
     cursor: usize,
 }
 
-
 impl<'a, T, const N: usize> Iterator for BoundedSetIter<'a, T, N> {
     type Item = &'a T;
-
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.cursor >= self.set.len {
@@ -701,21 +639,17 @@ impl<'a, T, const N: usize> Iterator for BoundedSetIter<'a, T, N> {
         self.set.items[idx].as_ref()
     }
 
-
     fn size_hint(&self) -> (usize, Option<usize>) {
         let rem = self.set.len.saturating_sub(self.cursor);
         (rem, Some(rem))
     }
 }
 
-
 impl<T, const N: usize> ExactSizeIterator for BoundedSetIter<'_, T, N> {}
-
 
 // ============================================================================
 // 3. Double-buffered `&State` / `&mut StepScratch` ABI primitives (`core_m0` zero-copy Reject)
 // ============================================================================
-
 
 /// Lightweight stack-returned state-machine decision (<= 32 bytes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -725,7 +659,6 @@ pub enum StepDecision<Err> {
     Reject { err: Err },
 }
 
-
 /// Write scratch buffer holding `next_state` and a fixed-capacity outbound event queue.
 #[derive(Debug)]
 pub struct StepScratch<S, E, const MAX_OUTBOX: usize> {
@@ -733,7 +666,6 @@ pub struct StepScratch<S, E, const MAX_OUTBOX: usize> {
     outbox: [Option<E>; MAX_OUTBOX],
     outbox_len: usize,
 }
-
 
 impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
     #[must_use]
@@ -745,7 +677,6 @@ impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
         }
     }
 
-
     /// Called only after read-only pre-validation passes: performs sparse in-place `clone_from` so Reject paths copy zero state.
     #[inline]
     pub fn sync_from(&mut self, current_state: &S)
@@ -756,14 +687,12 @@ impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
         self.clear_outbox();
     }
 
-
     pub fn clear_outbox(&mut self) {
         for i in 0..self.outbox_len {
             self.outbox[i] = None;
         }
         self.outbox_len = 0;
     }
-
 
     pub fn try_emit(&mut self, event: E) -> Result<(), CapacityError> {
         if self.outbox_len >= MAX_OUTBOX {
@@ -776,13 +705,11 @@ impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
         Ok(())
     }
 
-
     #[inline]
     #[must_use]
     pub const fn outbox_len(&self) -> usize {
         self.outbox_len
     }
-
 
     #[inline]
     #[must_use]
@@ -794,14 +721,12 @@ impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
     }
 }
 
-
 /// Double-buffered runner holding `current: S` and `scratch: StepScratch`; O(1) swap on `Commit`/`Park`, zero rollback cost on `Reject`.
 #[derive(Debug)]
 pub struct DoubleBufferedRunner<S, E, const MAX_OUTBOX: usize> {
     current: S,
     scratch: StepScratch<S, E, MAX_OUTBOX>,
 }
-
 
 impl<S, E, const MAX_OUTBOX: usize> DoubleBufferedRunner<S, E, MAX_OUTBOX> {
     #[must_use]
@@ -812,20 +737,17 @@ impl<S, E, const MAX_OUTBOX: usize> DoubleBufferedRunner<S, E, MAX_OUTBOX> {
         }
     }
 
-
     #[inline]
     #[must_use]
     pub const fn state(&self) -> &S {
         &self.current
     }
 
-
     #[inline]
     #[must_use]
     pub const fn scratch(&self) -> &StepScratch<S, E, MAX_OUTBOX> {
         &self.scratch
     }
-
 
     /// Executes one state transition step, exposing `&S` read-only and directing writes to `&mut StepScratch`.
     pub fn execute_step<Ev, Err, F>(&mut self, event: &Ev, step_fn: F) -> StepDecision<Err>
@@ -845,11 +767,9 @@ impl<S, E, const MAX_OUTBOX: usize> DoubleBufferedRunner<S, E, MAX_OUTBOX> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn test_det_index_map_insertion_order_and_removals() {
@@ -860,7 +780,6 @@ mod tests {
         assert_eq!(map.try_insert(40, 400), Ok(None));
         assert_eq!(map.try_insert(50, 500), Err(CapacityError { capacity: 4 }));
 
-
         // Strictly preserves insertion order: 30 -> 10 -> 20 -> 40.
         let mut iter = map.iter();
         assert_eq!(iter.next(), Some((&30, &300)));
@@ -869,11 +788,9 @@ mod tests {
         assert_eq!(iter.next(), Some((&40, &400)));
         assert_eq!(iter.next(), None);
 
-
         // Overwriting an existing key preserves insertion order and does not overflow capacity.
         assert_eq!(map.try_insert(10, 101), Ok(Some(100)));
         assert_eq!(map.get(&10), Some(&101));
-
 
         // `shift_remove` preserves insertion order of remaining keys.
         assert_eq!(map.shift_remove(&10), Some(101));
@@ -886,7 +803,6 @@ mod tests {
         };
         assert_eq!(keys_after_shift, [30, 20, 40]);
 
-
         // `swap_remove` preserves tombstone-free probe correctness.
         assert_eq!(map.swap_remove(&30), Some(300));
         assert_eq!(map.get(&30), None);
@@ -894,7 +810,6 @@ mod tests {
         assert_eq!(map.get(&40), Some(&400));
         assert_eq!(map.len(), 2);
     }
-
 
     #[test]
     fn test_bounded_set_deterministic_and_sparse_clone_from() {
@@ -904,13 +819,11 @@ mod tests {
         assert_eq!(src.try_insert(9), Ok(false));
         assert_eq!(src.try_insert(7), Ok(true));
 
-
         let mut dst: BoundedSet<u32, 8> = BoundedSet::new();
         for x in 100..106 {
             assert_eq!(dst.try_insert(x), Ok(true));
         }
         assert_eq!(dst.len(), 6);
-
 
         // Sparse `clone_from`: copies only 3 active slots and clears stale slots 3..6.
         dst.clone_from(&src);
@@ -920,14 +833,12 @@ mod tests {
         assert!(dst.contains(&7));
         assert!(!dst.contains(&100));
 
-
         let mut it = dst.iter();
         assert_eq!(it.next(), Some(&9));
         assert_eq!(it.next(), Some(&3));
         assert_eq!(it.next(), Some(&7));
         assert_eq!(it.next(), None);
     }
-
 
     #[test]
     fn test_double_buffered_step_abi_zero_copy_on_reject() {
@@ -937,7 +848,6 @@ mod tests {
             seen_nonces: BoundedSet<u64, 8>,
         }
 
-
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         enum LedgerErr {
             DuplicateNonce,
@@ -945,14 +855,12 @@ mod tests {
             CapacityFull,
         }
 
-
         struct Transfer {
             from: u64,
             to: u64,
             amount: u64,
             nonce: u64,
         }
-
 
         fn make_init() -> LedgerState {
             let mut balances = DetIndexMap::new();
@@ -964,10 +872,8 @@ mod tests {
             }
         }
 
-
         let mut runner: DoubleBufferedRunner<LedgerState, u64, 4> =
             DoubleBufferedRunner::new(make_init(), make_init());
-
 
         let step_fn = |state: &LedgerState,
                        ev: &Transfer,
@@ -986,10 +892,14 @@ mod tests {
                 };
             }
 
-
             // Stage 6: mutate `scratch.next_state` directly after sparse sync.
             scratch.sync_from(state);
-            let to_bal = scratch.next_state.balances.get(&ev.to).copied().unwrap_or(0);
+            let to_bal = scratch
+                .next_state
+                .balances
+                .get(&ev.to)
+                .copied()
+                .unwrap_or(0);
             if scratch
                 .next_state
                 .balances
@@ -1008,12 +918,10 @@ mod tests {
                 };
             }
 
-
             StepDecision::Commit {
                 outbox_len: scratch.outbox_len(),
             }
         };
-
 
         // 1. Insufficient balance -> Reject (zero copy, state unchanged).
         let d1 = runner.execute_step(
@@ -1033,7 +941,6 @@ mod tests {
         );
         assert_eq!(runner.state().balances.get(&1), Some(&500));
 
-
         // 2. Valid transfer -> Commit + O(1) double-buffer swap.
         let d2 = runner.execute_step(
             &Transfer {
@@ -1048,7 +955,6 @@ mod tests {
         assert_eq!(runner.state().balances.get(&1), Some(&300));
         assert_eq!(runner.state().balances.get(&2), Some(&300));
         assert_eq!(runner.scratch().outbox_get(0), Some(&42));
-
 
         // 3. Duplicate nonce -> Reject.
         let d3 = runner.execute_step(

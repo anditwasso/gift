@@ -271,8 +271,8 @@ fn ws_split_top_level_args(toks: &[WsTok]) -> Vec<(usize, usize)> {
         } else if t.is_punct("}") {
             brace = brace.saturating_sub(1);
         } else if t.is_punct("<") && paren == 0 && brace == 0 {
-            let looks_like_type_arg = ws_prev_sig(toks, idx)
-                .is_some_and(|p| toks[p].kind == WsTokKind::Ident);
+            let looks_like_type_arg =
+                ws_prev_sig(toks, idx).is_some_and(|p| toks[p].kind == WsTokKind::Ident);
             if looks_like_type_arg {
                 angle += 1;
             }
@@ -360,22 +360,20 @@ fn ws_find_pipe_lhs_start(out_toks: &[WsTok]) -> Option<usize> {
                 break;
             };
             if out_toks[p].is_punct(">") {
-                if let Some(lt) = ws_find_matching_backward(out_toks, p, "<", ">") {
-                    if let Some(head) = ws_prev_sig(out_toks, lt) {
-                        if out_toks[head].kind == WsTokKind::Ident
-                            && !ws_is_pipe_boundary_keyword(&out_toks[head].text)
-                        {
-                            lhs_start = Some(head);
-                            pos = head;
-                            if let Some(before) = ws_prev_sig(out_toks, pos) {
-                                if out_toks[before].is_punct(".") {
-                                    pos = before;
-                                    continue;
-                                }
-                            }
-                            break;
-                        }
+                if let Some(lt) = ws_find_matching_backward(out_toks, p, "<", ">")
+                    && let Some(head) = ws_prev_sig(out_toks, lt)
+                    && out_toks[head].kind == WsTokKind::Ident
+                    && !ws_is_pipe_boundary_keyword(&out_toks[head].text)
+                {
+                    lhs_start = Some(head);
+                    pos = head;
+                    if let Some(before) = ws_prev_sig(out_toks, pos)
+                        && out_toks[before].is_punct(".")
+                    {
+                        pos = before;
+                        continue;
                     }
+                    break;
                 }
                 break;
             }
@@ -384,11 +382,11 @@ fn ws_find_pipe_lhs_start(out_toks: &[WsTok]) -> Option<usize> {
             {
                 lhs_start = Some(p);
                 pos = p;
-                if let Some(before) = ws_prev_sig(out_toks, pos) {
-                    if out_toks[before].is_punct(".") {
-                        pos = before;
-                        continue;
-                    }
+                if let Some(before) = ws_prev_sig(out_toks, pos)
+                    && out_toks[before].is_punct(".")
+                {
+                    pos = before;
+                    continue;
                 }
                 break;
             }
@@ -400,14 +398,12 @@ fn ws_find_pipe_lhs_start(out_toks: &[WsTok]) -> Option<usize> {
                 break;
             };
             if out_toks[p].is_punct(">") {
-                if let Some(lt) = ws_find_matching_backward(out_toks, p, "<", ">") {
-                    if let Some(head) = ws_prev_sig(out_toks, lt) {
-                        if out_toks[head].kind == WsTokKind::Ident
-                            && !ws_is_pipe_boundary_keyword(&out_toks[head].text)
-                        {
-                            lhs_start = Some(head);
-                        }
-                    }
+                if let Some(lt) = ws_find_matching_backward(out_toks, p, "<", ">")
+                    && let Some(head) = ws_prev_sig(out_toks, lt)
+                    && out_toks[head].kind == WsTokKind::Ident
+                    && !ws_is_pipe_boundary_keyword(&out_toks[head].text)
+                {
+                    lhs_start = Some(head);
                 }
                 break;
             }
@@ -430,11 +426,11 @@ fn ws_find_pipe_lhs_start(out_toks: &[WsTok]) -> Option<usize> {
             let Some(before) = ws_prev_sig(out_toks, pos) else {
                 break;
             };
-            if out_toks[before].is_punct(".") {
-                if let Some(prev_obj) = ws_prev_sig(out_toks, before) {
-                    pos = prev_obj;
-                    continue;
-                }
+            if out_toks[before].is_punct(".")
+                && let Some(prev_obj) = ws_prev_sig(out_toks, before)
+            {
+                pos = prev_obj;
+                continue;
             }
             break;
         } else {
@@ -454,56 +450,46 @@ fn ws_desugar_pipes_in_source(src: &str) -> String {
     let mut i = 0usize;
 
     while i < toks.len() {
-        if toks[i].is_punct("|>") {
-            if let Some(lhs_start) = ws_find_pipe_lhs_start(&out_toks) {
-                if let Some(rhs_idx) = ws_next_sig(&toks, i + 1) {
-                    if toks[rhs_idx].kind == WsTokKind::Ident {
-                        let callee_name = toks[rhs_idx].text.clone();
-                        let mut cursor = rhs_idx + 1;
-                        let mut type_arg_suffix = String::new();
+        if toks[i].is_punct("|>")
+            && let Some(lhs_start) = ws_find_pipe_lhs_start(&out_toks)
+            && let Some(rhs_idx) = ws_next_sig(&toks, i + 1)
+            && toks[rhs_idx].kind == WsTokKind::Ident
+        {
+            let callee_name = toks[rhs_idx].text.clone();
+            let mut cursor = rhs_idx + 1;
+            let mut type_arg_suffix = String::new();
 
-                        if let Some(after_name) = ws_next_sig(&toks, cursor) {
-                            if toks[after_name].is_punct("<") {
-                                if let Some(gt_idx) =
-                                    ws_find_matching(&toks, after_name, "<", ">")
-                                {
-                                    type_arg_suffix =
-                                        ws_render_toks(&toks[after_name..=gt_idx]);
-                                    cursor = gt_idx + 1;
-                                }
-                            }
-                        }
-
-                        let mut extra_args: Option<String> = None;
-                        if let Some(after_ty) = ws_next_sig(&toks, cursor) {
-                            if toks[after_ty].is_punct("(") {
-                                if let Some(rp_idx) =
-                                    ws_find_matching(&toks, after_ty, "(", ")")
-                                {
-                                    let inner =
-                                        ws_render_toks(&toks[after_ty + 1..rp_idx])
-                                            .trim()
-                                            .to_string();
-                                    extra_args = Some(inner);
-                                    cursor = rp_idx + 1;
-                                }
-                            }
-                        }
-
-                        let lhs_slice: Vec<WsTok> = out_toks.drain(lhs_start..).collect();
-                        let lhs_str = ws_render_toks(&lhs_slice).trim().to_string();
-                        let call_str = match extra_args {
-                            Some(args) if !args.is_empty() => {
-                                format!("{callee_name}{type_arg_suffix}({lhs_str}, {args})")
-                            }
-                            _ => format!("{callee_name}{type_arg_suffix}({lhs_str})"),
-                        };
-                        out_toks.extend(ws_lex_simple(&call_str));
-                        i = cursor;
-                        continue;
-                    }
-                }
+            if let Some(after_name) = ws_next_sig(&toks, cursor)
+                && toks[after_name].is_punct("<")
+                && let Some(gt_idx) = ws_find_matching(&toks, after_name, "<", ">")
+            {
+                type_arg_suffix = ws_render_toks(&toks[after_name..=gt_idx]);
+                cursor = gt_idx + 1;
             }
+
+            let mut extra_args: Option<String> = None;
+            if let Some(after_ty) = ws_next_sig(&toks, cursor)
+                && toks[after_ty].is_punct("(")
+                && let Some(rp_idx) = ws_find_matching(&toks, after_ty, "(", ")")
+            {
+                let inner = ws_render_toks(&toks[after_ty + 1..rp_idx])
+                    .trim()
+                    .to_string();
+                extra_args = Some(inner);
+                cursor = rp_idx + 1;
+            }
+
+            let lhs_slice: Vec<WsTok> = out_toks.drain(lhs_start..).collect();
+            let lhs_str = ws_render_toks(&lhs_slice).trim().to_string();
+            let call_str = match extra_args {
+                Some(args) if !args.is_empty() => {
+                    format!("{callee_name}{type_arg_suffix}({lhs_str}, {args})")
+                }
+                _ => format!("{callee_name}{type_arg_suffix}({lhs_str})"),
+            };
+            out_toks.extend(ws_lex_simple(&call_str));
+            i = cursor;
+            continue;
         }
         out_toks.push(toks[i].clone());
         i += 1;
@@ -645,204 +631,163 @@ fn ws_collect_workspace_decls(file_toks: &[Vec<WsTok>]) -> WsDeclIndex {
             };
 
             // `type ...`
-            if toks[kw_idx].is_ident("type") {
-                if let Some(name_idx) = ws_next_sig(toks, kw_idx + 1) {
-                    if toks[name_idx].kind == WsTokKind::Ident {
-                        let tname = toks[name_idx].text.clone();
-                        if let Some(after_name) = ws_next_sig(toks, name_idx + 1) {
-                            // Generic record: `pub type Pair<A, B> = { first: A, second: B };`
-                            if toks[after_name].is_punct("<") {
-                                if let Some(gt_idx) =
-                                    ws_find_matching(toks, after_name, "<", ">")
-                                {
-                                    let type_params: Vec<String> = toks[after_name + 1..gt_idx]
-                                        .iter()
-                                        .filter(|t| t.kind == WsTokKind::Ident)
-                                        .map(|t| t.text.clone())
-                                        .collect();
-                                    if !type_params.is_empty() {
-                                        if let Some(eq_idx) = ws_next_sig(toks, gt_idx + 1) {
-                                            if toks[eq_idx].is_punct("=") {
-                                                if let Some(rhs_idx) =
-                                                    ws_next_sig(toks, eq_idx + 1)
-                                                {
-                                                    if toks[rhs_idx].is_punct("{") {
-                                                        if let Some(rb_idx) = ws_find_matching(
-                                                            toks, rhs_idx, "{", "}",
-                                                        ) {
-                                                            let fields = ws_parse_params(
-                                                                &toks[rhs_idx + 1..rb_idx],
-                                                            );
-                                                            let decl_end =
-                                                                ws_next_sig(toks, rb_idx + 1)
-                                                                    .filter(|&s| {
-                                                                        toks[s].is_punct(";")
-                                                                    })
-                                                                    .unwrap_or(rb_idx);
-                                                            let owner_mod =
-                                                                index.file_mods[file_idx].clone();
-                                                            index.generic_records.insert(
-                                                                tname.clone(),
-                                                                WsGenericRecordDef {
-                                                                    owner_file: file_idx,
-                                                                    owner_mod,
-                                                                    is_pub,
-                                                                    name: tname,
-                                                                    type_params,
-                                                                    fields,
-                                                                    decl_start,
-                                                                    decl_end,
-                                                                },
-                                                            );
-                                                            i = decl_end + 1;
-                                                            continue;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else if toks[after_name].is_punct("=") {
-                                if let Some(rhs_idx) = ws_next_sig(toks, after_name + 1) {
-                                    if toks[rhs_idx].is_punct("{") {
-                                        if let Some(rb_idx) =
-                                            ws_find_matching(toks, rhs_idx, "{", "}")
-                                        {
-                                            let fields =
-                                                ws_parse_params(&toks[rhs_idx + 1..rb_idx]);
-                                            index.records.insert(tname, fields);
-                                            let decl_end = ws_next_sig(toks, rb_idx + 1)
-                                                .filter(|&s| toks[s].is_punct(";"))
-                                                .unwrap_or(rb_idx);
-                                            i = decl_end + 1;
-                                            continue;
-                                        }
-                                    } else {
-                                        // Enum type: `pub type Tier = V0 | V1 | V2;`
-                                        let mut scan = rhs_idx;
-                                        let mut variants = Vec::new();
-                                        while scan < toks.len() && !toks[scan].is_punct(";") {
-                                            if toks[scan].kind == WsTokKind::Ident {
-                                                variants.push(toks[scan].text.clone());
-                                            }
-                                            scan += 1;
-                                        }
-                                        if !variants.is_empty() {
-                                            index.enums.insert(tname, variants);
-                                        }
-                                        i = (scan + 1).min(toks.len());
-                                        continue;
-                                    }
-                                }
+            if toks[kw_idx].is_ident("type")
+                && let Some(name_idx) = ws_next_sig(toks, kw_idx + 1)
+                && toks[name_idx].kind == WsTokKind::Ident
+            {
+                let tname = toks[name_idx].text.clone();
+                if let Some(after_name) = ws_next_sig(toks, name_idx + 1) {
+                    // Generic record: `pub type Pair<A, B> = { first: A, second: B };`
+                    if toks[after_name].is_punct("<") {
+                        if let Some(gt_idx) = ws_find_matching(toks, after_name, "<", ">") {
+                            let type_params: Vec<String> = toks[after_name + 1..gt_idx]
+                                .iter()
+                                .filter(|t| t.kind == WsTokKind::Ident)
+                                .map(|t| t.text.clone())
+                                .collect();
+                            if !type_params.is_empty()
+                                && let Some(eq_idx) = ws_next_sig(toks, gt_idx + 1)
+                                && toks[eq_idx].is_punct("=")
+                                && let Some(rhs_idx) = ws_next_sig(toks, eq_idx + 1)
+                                && toks[rhs_idx].is_punct("{")
+                                && let Some(rb_idx) = ws_find_matching(toks, rhs_idx, "{", "}")
+                            {
+                                let fields = ws_parse_params(&toks[rhs_idx + 1..rb_idx]);
+                                let decl_end = ws_next_sig(toks, rb_idx + 1)
+                                    .filter(|&s| toks[s].is_punct(";"))
+                                    .unwrap_or(rb_idx);
+                                let owner_mod = index.file_mods[file_idx].clone();
+                                index.generic_records.insert(
+                                    tname.clone(),
+                                    WsGenericRecordDef {
+                                        owner_file: file_idx,
+                                        owner_mod,
+                                        is_pub,
+                                        name: tname,
+                                        type_params,
+                                        fields,
+                                        decl_start,
+                                        decl_end,
+                                    },
+                                );
+                                i = decl_end + 1;
+                                continue;
                             }
+                        }
+                    } else if toks[after_name].is_punct("=")
+                        && let Some(rhs_idx) = ws_next_sig(toks, after_name + 1)
+                    {
+                        if toks[rhs_idx].is_punct("{") {
+                            if let Some(rb_idx) = ws_find_matching(toks, rhs_idx, "{", "}") {
+                                let fields = ws_parse_params(&toks[rhs_idx + 1..rb_idx]);
+                                index.records.insert(tname, fields);
+                                let decl_end = ws_next_sig(toks, rb_idx + 1)
+                                    .filter(|&s| toks[s].is_punct(";"))
+                                    .unwrap_or(rb_idx);
+                                i = decl_end + 1;
+                                continue;
+                            }
+                        } else {
+                            // Enum type: `pub type Tier = V0 | V1 | V2;`
+                            let mut scan = rhs_idx;
+                            let mut variants = Vec::new();
+                            while scan < toks.len() && !toks[scan].is_punct(";") {
+                                if toks[scan].kind == WsTokKind::Ident {
+                                    variants.push(toks[scan].text.clone());
+                                }
+                                scan += 1;
+                            }
+                            if !variants.is_empty() {
+                                index.enums.insert(tname, variants);
+                            }
+                            i = (scan + 1).min(toks.len());
+                            continue;
                         }
                     }
                 }
             }
 
             // `fn ...`
-            if toks[kw_idx].is_ident("fn") {
-                if let Some(name_idx) = ws_next_sig(toks, kw_idx + 1) {
-                    if toks[name_idx].kind == WsTokKind::Ident {
-                        let fn_name = toks[name_idx].text.clone();
-                        let mut cursor = name_idx + 1;
-                        let mut type_params = Vec::new();
+            if toks[kw_idx].is_ident("fn")
+                && let Some(name_idx) = ws_next_sig(toks, kw_idx + 1)
+                && toks[name_idx].kind == WsTokKind::Ident
+            {
+                let fn_name = toks[name_idx].text.clone();
+                let mut cursor = name_idx + 1;
+                let mut type_params = Vec::new();
 
-                        if let Some(after_name) = ws_next_sig(toks, cursor) {
-                            if toks[after_name].is_punct("<") {
-                                if let Some(gt_idx) =
-                                    ws_find_matching(toks, after_name, "<", ">")
-                                {
-                                    type_params = toks[after_name + 1..gt_idx]
-                                        .iter()
-                                        .filter(|t| t.kind == WsTokKind::Ident)
-                                        .map(|t| t.text.clone())
-                                        .collect();
-                                    cursor = gt_idx + 1;
-                                }
+                if let Some(after_name) = ws_next_sig(toks, cursor)
+                    && toks[after_name].is_punct("<")
+                    && let Some(gt_idx) = ws_find_matching(toks, after_name, "<", ">")
+                {
+                    type_params = toks[after_name + 1..gt_idx]
+                        .iter()
+                        .filter(|t| t.kind == WsTokKind::Ident)
+                        .map(|t| t.text.clone())
+                        .collect();
+                    cursor = gt_idx + 1;
+                }
+
+                if let Some(lp_idx) = ws_next_sig(toks, cursor)
+                    && toks[lp_idx].is_punct("(")
+                    && let Some(rp_idx) = ws_find_matching(toks, lp_idx, "(", ")")
+                {
+                    let params = ws_parse_params(&toks[lp_idx + 1..rp_idx]);
+                    if let Some(arrow_idx) = ws_next_sig(toks, rp_idx + 1)
+                        && toks[arrow_idx].is_punct("->")
+                    {
+                        let ret_start = arrow_idx + 1;
+                        let mut scan = ret_start;
+                        let mut lb_opt = None;
+                        while scan < toks.len() {
+                            if toks[scan].is_punct("{") {
+                                lb_opt = Some(scan);
+                                break;
                             }
+                            scan += 1;
                         }
-
-                        if let Some(lp_idx) = ws_next_sig(toks, cursor) {
-                            if toks[lp_idx].is_punct("(") {
-                                if let Some(rp_idx) =
-                                    ws_find_matching(toks, lp_idx, "(", ")")
-                                {
-                                    let params = ws_parse_params(&toks[lp_idx + 1..rp_idx]);
-                                    if let Some(arrow_idx) = ws_next_sig(toks, rp_idx + 1) {
-                                        if toks[arrow_idx].is_punct("->") {
-                                            let ret_start = arrow_idx + 1;
-                                            let mut scan = ret_start;
-                                            let mut lb_opt = None;
-                                            while scan < toks.len() {
-                                                if toks[scan].is_punct("{") {
-                                                    lb_opt = Some(scan);
-                                                    break;
-                                                }
-                                                scan += 1;
-                                            }
-                                            if let Some(lb_idx) = lb_opt {
-                                                if let Some(rb_idx) = ws_find_matching(
-                                                    toks, lb_idx, "{", "}",
-                                                ) {
-                                                    let mut ret_end = lb_idx;
-                                                    for (k, tok) in toks
-                                                        .iter()
-                                                        .enumerate()
-                                                        .take(lb_idx)
-                                                        .skip(ret_start)
-                                                    {
-                                                        if tok.is_ident("with") {
-                                                            ret_end = k;
-                                                            break;
-                                                        }
-                                                    }
-                                                    let ret_ty =
-                                                        ws_render_toks(&toks[ret_start..ret_end])
-                                                            .trim()
-                                                            .to_string();
-
-                                                    if !type_params.is_empty() {
-                                                        let owner_mod =
-                                                            index.file_mods[file_idx].clone();
-                                                        index.generic_fns.insert(
-                                                            fn_name.clone(),
-                                                            WsGenericFnDef {
-                                                                owner_file: file_idx,
-                                                                owner_mod,
-                                                                is_pub,
-                                                                name: fn_name,
-                                                                type_params,
-                                                                params,
-                                                                ret_ty,
-                                                                body_toks: toks
-                                                                    [lb_idx + 1..rb_idx]
-                                                                    .to_vec(),
-                                                                decl_start,
-                                                                decl_end: rb_idx,
-                                                            },
-                                                        );
-                                                    } else {
-                                                        index.mono_fn_rets.insert(fn_name, ret_ty);
-                                                        index.file_mono_fns[file_idx].push(
-                                                            WsMonoFnSpan {
-                                                                params,
-                                                                sig_start: lp_idx,
-                                                                sig_end: lb_idx,
-                                                                body_start: lb_idx + 1,
-                                                                body_end: rb_idx,
-                                                            },
-                                                        );
-                                                    }
-                                                    i = rb_idx + 1;
-                                                    continue;
-                                                }
-                                            }
-                                        }
-                                    }
+                        if let Some(lb_idx) = lb_opt
+                            && let Some(rb_idx) = ws_find_matching(toks, lb_idx, "{", "}")
+                        {
+                            let mut ret_end = lb_idx;
+                            for (k, tok) in toks.iter().enumerate().take(lb_idx).skip(ret_start) {
+                                if tok.is_ident("with") {
+                                    ret_end = k;
+                                    break;
                                 }
                             }
+                            let ret_ty =
+                                ws_render_toks(&toks[ret_start..ret_end]).trim().to_string();
+
+                            if !type_params.is_empty() {
+                                let owner_mod = index.file_mods[file_idx].clone();
+                                index.generic_fns.insert(
+                                    fn_name.clone(),
+                                    WsGenericFnDef {
+                                        owner_file: file_idx,
+                                        owner_mod,
+                                        is_pub,
+                                        name: fn_name,
+                                        type_params,
+                                        params,
+                                        ret_ty,
+                                        body_toks: toks[lb_idx + 1..rb_idx].to_vec(),
+                                        decl_start,
+                                        decl_end: rb_idx,
+                                    },
+                                );
+                            } else {
+                                index.mono_fn_rets.insert(fn_name, ret_ty);
+                                index.file_mono_fns[file_idx].push(WsMonoFnSpan {
+                                    params,
+                                    sig_start: lp_idx,
+                                    sig_end: lb_idx,
+                                    body_start: lb_idx + 1,
+                                    body_end: rb_idx,
+                                });
+                            }
+                            i = rb_idx + 1;
+                            continue;
                         }
                     }
                 }
@@ -908,11 +853,11 @@ fn ws_subst_type_name(ty: &str, subst: &BTreeMap<String, String>) -> String {
     let toks = ws_lex_simple(trimmed);
     let mut out = String::with_capacity(trimmed.len());
     for t in &toks {
-        if t.kind == WsTokKind::Ident {
-            if let Some(repl) = subst.get(&t.text) {
-                out.push_str(repl);
-                continue;
-            }
+        if t.kind == WsTokKind::Ident
+            && let Some(repl) = subst.get(&t.text)
+        {
+            out.push_str(repl);
+            continue;
         }
         out.push_str(&t.text);
     }
@@ -954,7 +899,8 @@ impl WsRecordMonoWorklist {
                 let concrete_ty = ws_resolve_type_expr(&sub_ty, info, self);
                 resolved_fields.push((fname.clone(), concrete_ty));
             }
-            self.concrete_fields.insert(mangled.clone(), resolved_fields);
+            self.concrete_fields
+                .insert(mangled.clone(), resolved_fields);
             self.mangled_origin
                 .insert(mangled.clone(), (tmpl.name.clone(), type_args.clone()));
             self.ordered.push((tmpl.name.clone(), type_args));
@@ -969,21 +915,21 @@ fn ws_resolve_type_expr(
     rec_worklist: &mut WsRecordMonoWorklist,
 ) -> String {
     let trimmed = ty_str.trim();
-    if let Some(lt) = trimmed.find('<') {
-        if trimmed.ends_with('>') {
-            let head = trimmed[..lt].trim();
-            if let Some(rec_tmpl) = info.generic_records.get(head) {
-                let inner = &trimmed[lt + 1..trimmed.len() - 1];
-                let mut resolved_args: Vec<String> = ws_split_type_args_top_level(inner)
-                    .into_iter()
-                    .map(|arg| ws_resolve_type_expr(&arg, info, rec_worklist))
-                    .collect();
-                while resolved_args.len() < rec_tmpl.type_params.len() {
-                    resolved_args.push("Int".to_string());
-                }
-                resolved_args.truncate(rec_tmpl.type_params.len());
-                return rec_worklist.request(rec_tmpl, resolved_args, info);
+    if let Some(lt) = trimmed.find('<')
+        && trimmed.ends_with('>')
+    {
+        let head = trimmed[..lt].trim();
+        if let Some(rec_tmpl) = info.generic_records.get(head) {
+            let inner = &trimmed[lt + 1..trimmed.len() - 1];
+            let mut resolved_args: Vec<String> = ws_split_type_args_top_level(inner)
+                .into_iter()
+                .map(|arg| ws_resolve_type_expr(&arg, info, rec_worklist))
+                .collect();
+            while resolved_args.len() < rec_tmpl.type_params.len() {
+                resolved_args.push("Int".to_string());
             }
+            resolved_args.truncate(rec_tmpl.type_params.len());
+            return rec_worklist.request(rec_tmpl, resolved_args, info);
         }
     }
     trimmed.to_string()
@@ -1005,25 +951,26 @@ fn ws_bind_type_pattern(
         subst.entry(p.to_string()).or_insert_with(|| a.to_string());
         return;
     }
-    if let Some(p_lt) = p.find('<') {
-        if p.ends_with('>') {
-            let p_head = p[..p_lt].trim();
-            let p_args = ws_split_type_args_top_level(&p[p_lt + 1..p.len() - 1]);
-            if let Some((origin_name, origin_args)) = rec_worklist.mangled_origin.get(a) {
-                if origin_name == p_head {
-                    for (pa, aa) in p_args.iter().zip(origin_args.iter()) {
-                        ws_bind_type_pattern(pa, aa, type_params, subst, rec_worklist);
-                    }
-                    return;
-                }
+    if let Some(p_lt) = p.find('<')
+        && p.ends_with('>')
+    {
+        let p_head = p[..p_lt].trim();
+        let p_args = ws_split_type_args_top_level(&p[p_lt + 1..p.len() - 1]);
+        if let Some((origin_name, origin_args)) = rec_worklist.mangled_origin.get(a)
+            && origin_name == p_head
+        {
+            for (pa, aa) in p_args.iter().zip(origin_args.iter()) {
+                ws_bind_type_pattern(pa, aa, type_params, subst, rec_worklist);
             }
-            if let Some(a_lt) = a.find('<') {
-                if a.ends_with('>') && a[..a_lt].trim() == p_head {
-                    let a_args = ws_split_type_args_top_level(&a[a_lt + 1..a.len() - 1]);
-                    for (pa, aa) in p_args.iter().zip(a_args.iter()) {
-                        ws_bind_type_pattern(pa, aa, type_params, subst, rec_worklist);
-                    }
-                }
+            return;
+        }
+        if let Some(a_lt) = a.find('<')
+            && a.ends_with('>')
+            && a[..a_lt].trim() == p_head
+        {
+            let a_args = ws_split_type_args_top_level(&a[a_lt + 1..a.len() - 1]);
+            for (pa, aa) in p_args.iter().zip(a_args.iter()) {
+                ws_bind_type_pattern(pa, aa, type_params, subst, rec_worklist);
             }
         }
     }
@@ -1095,8 +1042,7 @@ fn ws_infer_expr_type(
                 }
             } else if angle == 0 && matches!(t.text.as_str(), "==" | "!=" | "<=" | ">=") {
                 return Some("Bool".to_string());
-            } else if angle == 0
-                && matches!(t.text.as_str(), "+" | "-" | "*" | "+?" | "-?" | "*?")
+            } else if angle == 0 && matches!(t.text.as_str(), "+" | "-" | "*" | "+?" | "-?" | "*?")
             {
                 has_arith = true;
             }
@@ -1114,10 +1060,10 @@ fn ws_infer_expr_type(
         if t.is_ident("true") || t.is_ident("false") {
             return Some("Bool".to_string());
         }
-        if t.kind == WsTokKind::Ident {
-            if let Some(ty) = local_env.get(&t.text) {
-                return Some(ty.clone());
-            }
+        if t.kind == WsTokKind::Ident
+            && let Some(ty) = local_env.get(&t.text)
+        {
+            return Some(ty.clone());
         }
     }
 
@@ -1174,30 +1120,25 @@ fn ws_infer_expr_type(
         }
     }
 
-    if slice.len() >= 3 && slice[slice.len() - 1].kind == WsTokKind::Ident {
-        if let Some(dot_idx) = ws_prev_sig(slice, slice.len() - 1) {
-            if slice[dot_idx].is_punct(".") {
-                let field_name = &slice[slice.len() - 1].text;
-                if dot_idx == 1
-                    && slice[0].kind == WsTokKind::Ident
-                    && info.enums.contains_key(&slice[0].text)
-                {
-                    return Some(slice[0].text.clone());
-                }
-                if let Some(base_ty) = ws_infer_expr_type(
-                    &slice[..dot_idx],
-                    local_env,
-                    info,
-                    mono_rets,
-                    rec_worklist,
-                ) {
-                    if let Some(fields) = ws_lookup_record_fields(&base_ty, info, rec_worklist) {
-                        for (fname, fty) in fields {
-                            if fname == field_name {
-                                return Some(fty.clone());
-                            }
-                        }
-                    }
+    if slice.len() >= 3
+        && slice[slice.len() - 1].kind == WsTokKind::Ident
+        && let Some(dot_idx) = ws_prev_sig(slice, slice.len() - 1)
+        && slice[dot_idx].is_punct(".")
+    {
+        let field_name = &slice[slice.len() - 1].text;
+        if dot_idx == 1
+            && slice[0].kind == WsTokKind::Ident
+            && info.enums.contains_key(&slice[0].text)
+        {
+            return Some(slice[0].text.clone());
+        }
+        if let Some(base_ty) =
+            ws_infer_expr_type(&slice[..dot_idx], local_env, info, mono_rets, rec_worklist)
+            && let Some(fields) = ws_lookup_record_fields(&base_ty, info, rec_worklist)
+        {
+            for (fname, fty) in fields {
+                if fname == field_name {
+                    return Some(fty.clone());
                 }
             }
         }
@@ -1205,37 +1146,30 @@ fn ws_infer_expr_type(
 
     if slice[0].kind == WsTokKind::Ident
         && ws_lookup_record_fields(&slice[0].text, info, rec_worklist).is_some()
+        && let Some(lb) = ws_next_sig(slice, 1)
+        && slice[lb].is_punct("{")
+        && ws_find_matching(slice, lb, "{", "}") == Some(slice.len() - 1)
     {
-        if let Some(lb) = ws_next_sig(slice, 1) {
-            if slice[lb].is_punct("{")
-                && ws_find_matching(slice, lb, "{", "}") == Some(slice.len() - 1)
-            {
-                return Some(slice[0].text.clone());
-            }
-        }
+        return Some(slice[0].text.clone());
     }
 
     if slice[0].kind == WsTokKind::Ident {
         let callee = &slice[0].text;
         if let Some(after_callee) = ws_next_sig(slice, 1) {
             if slice[after_callee].is_punct("<") {
-                if let Some(gt) = ws_find_matching(slice, after_callee, "<", ">") {
-                    if let Some(lp) = ws_next_sig(slice, gt + 1) {
-                        if slice[lp].is_punct("(")
-                            && ws_find_matching(slice, lp, "(", ")") == Some(slice.len() - 1)
-                        {
-                            if let Some(tmpl) = info.generic_fns.get(callee) {
-                                let targs = ws_split_type_args_top_level(&ws_render_toks(
-                                    &slice[after_callee + 1..gt],
-                                ));
-                                let mut subst = BTreeMap::new();
-                                for (tp, ta) in tmpl.type_params.iter().zip(targs.iter()) {
-                                    subst.insert(tp.clone(), ta.clone());
-                                }
-                                return Some(ws_subst_type_name(&tmpl.ret_ty, &subst));
-                            }
-                        }
+                if let Some(gt) = ws_find_matching(slice, after_callee, "<", ">")
+                    && let Some(lp) = ws_next_sig(slice, gt + 1)
+                    && slice[lp].is_punct("(")
+                    && ws_find_matching(slice, lp, "(", ")") == Some(slice.len() - 1)
+                    && let Some(tmpl) = info.generic_fns.get(callee)
+                {
+                    let targs =
+                        ws_split_type_args_top_level(&ws_render_toks(&slice[after_callee + 1..gt]));
+                    let mut subst = BTreeMap::new();
+                    for (tp, ta) in tmpl.type_params.iter().zip(targs.iter()) {
+                        subst.insert(tp.clone(), ta.clone());
                     }
+                    return Some(ws_subst_type_name(&tmpl.ret_ty, &subst));
                 }
             } else if slice[after_callee].is_punct("(")
                 && ws_find_matching(slice, after_callee, "(", ")") == Some(slice.len() - 1)
@@ -1248,22 +1182,22 @@ fn ws_infer_expr_type(
                     let arg_spans = ws_split_top_level_args(inner);
                     let mut subst = BTreeMap::new();
                     for (idx, (as_, ae)) in arg_spans.iter().enumerate() {
-                        if let Some((_, pty)) = tmpl.params.get(idx) {
-                            if let Some(inferred) = ws_infer_expr_type(
+                        if let Some((_, pty)) = tmpl.params.get(idx)
+                            && let Some(inferred) = ws_infer_expr_type(
                                 &inner[*as_..*ae],
                                 local_env,
                                 info,
                                 mono_rets,
                                 rec_worklist,
-                            ) {
-                                ws_bind_type_pattern(
-                                    pty,
-                                    &inferred,
-                                    &tmpl.type_params,
-                                    &mut subst,
-                                    rec_worklist,
-                                );
-                            }
+                            )
+                        {
+                            ws_bind_type_pattern(
+                                pty,
+                                &inferred,
+                                &tmpl.type_params,
+                                &mut subst,
+                                rec_worklist,
+                            );
                         }
                     }
                     return Some(ws_subst_type_name(&tmpl.ret_ty, &subst));
@@ -1348,19 +1282,19 @@ fn ws_expand_concrete_spread_fields(
             base_expr = Some(rewritten_base.trim().to_string());
         } else if fslice[first_idx].kind == WsTokKind::Ident {
             let fname = fslice[first_idx].text.clone();
-            if let Some(colon_idx) = ws_next_sig(fslice, first_idx + 1) {
-                if fslice[colon_idx].is_punct(":") {
-                    let rewritten_val = ws_rewrite_body_tokens(
-                        &fslice[colon_idx + 1..],
-                        caller_file,
-                        env,
-                        type_subst,
-                        info,
-                        fn_worklist,
-                        rec_worklist,
-                    );
-                    explicit_fields.insert(fname, rewritten_val.trim().to_string());
-                }
+            if let Some(colon_idx) = ws_next_sig(fslice, first_idx + 1)
+                && fslice[colon_idx].is_punct(":")
+            {
+                let rewritten_val = ws_rewrite_body_tokens(
+                    &fslice[colon_idx + 1..],
+                    caller_file,
+                    env,
+                    type_subst,
+                    info,
+                    fn_worklist,
+                    rec_worklist,
+                );
+                explicit_fields.insert(fname, rewritten_val.trim().to_string());
             }
         }
     }
@@ -1393,10 +1327,10 @@ fn ws_rewrite_body_tokens(
     while i < body.len() {
         // Track `for var in ...` loop variables as `Int`
         if body[i].is_ident("for") {
-            if let Some(v_idx) = ws_next_sig(body, i + 1) {
-                if body[v_idx].kind == WsTokKind::Ident {
-                    env.insert(body[v_idx].text.clone(), "Int".to_string());
-                }
+            if let Some(v_idx) = ws_next_sig(body, i + 1)
+                && body[v_idx].kind == WsTokKind::Ident
+            {
+                env.insert(body[v_idx].text.clone(), "Int".to_string());
             }
             out.push_str(&body[i].text);
             i += 1;
@@ -1405,109 +1339,109 @@ fn ws_rewrite_body_tokens(
 
         // Track `let name [: Ty] = expr;` and `var name [: Ty] = expr;`
         if body[i].is_ident("let") || body[i].is_ident("var") {
-            if let Some(name_idx) = ws_next_sig(body, i + 1) {
-                if body[name_idx].kind == WsTokKind::Ident {
-                    let var_name = body[name_idx].text.clone();
-                    if let Some(after_name) = ws_next_sig(body, name_idx + 1) {
-                        let mut explicit_ty: Option<String> = None;
-                        let eq_idx_opt = if body[after_name].is_punct(":") {
-                            let mut scan = after_name + 1;
-                            let mut found_eq = None;
-                            let mut angle = 0usize;
-                            while scan < body.len() {
-                                if body[scan].is_punct("<") {
-                                    angle += 1;
-                                } else if body[scan].is_punct(">") {
-                                    angle = angle.saturating_sub(1);
-                                } else if angle == 0 && body[scan].is_punct("=") {
-                                    found_eq = Some(scan);
-                                    break;
-                                }
-                                scan += 1;
+            if let Some(name_idx) = ws_next_sig(body, i + 1)
+                && body[name_idx].kind == WsTokKind::Ident
+            {
+                let var_name = body[name_idx].text.clone();
+                if let Some(after_name) = ws_next_sig(body, name_idx + 1) {
+                    let mut explicit_ty: Option<String> = None;
+                    let eq_idx_opt = if body[after_name].is_punct(":") {
+                        let mut scan = after_name + 1;
+                        let mut found_eq = None;
+                        let mut angle = 0usize;
+                        while scan < body.len() {
+                            if body[scan].is_punct("<") {
+                                angle += 1;
+                            } else if body[scan].is_punct(">") {
+                                angle = angle.saturating_sub(1);
+                            } else if angle == 0 && body[scan].is_punct("=") {
+                                found_eq = Some(scan);
+                                break;
                             }
-                            if let Some(eq_idx) = found_eq {
-                                explicit_ty = Some(
-                                    ws_render_toks(&body[after_name + 1..eq_idx])
-                                        .trim()
-                                        .to_string(),
-                                );
-                            }
-                            found_eq
-                        } else if body[after_name].is_punct("=") {
-                            Some(after_name)
-                        } else {
-                            None
-                        };
+                            scan += 1;
+                        }
+                        if let Some(eq_idx) = found_eq {
+                            explicit_ty = Some(
+                                ws_render_toks(&body[after_name + 1..eq_idx])
+                                    .trim()
+                                    .to_string(),
+                            );
+                        }
+                        found_eq
+                    } else if body[after_name].is_punct("=") {
+                        Some(after_name)
+                    } else {
+                        None
+                    };
 
-                        if let Some(eq_idx) = eq_idx_opt {
-                            let mut scan = eq_idx + 1;
-                            let mut p = 0usize;
-                            let mut b = 0usize;
-                            let mut semi_idx = None;
-                            while scan < body.len() {
-                                if body[scan].is_punct("(") {
-                                    p += 1;
-                                } else if body[scan].is_punct(")") {
-                                    p = p.saturating_sub(1);
-                                } else if body[scan].is_punct("{") {
-                                    b += 1;
-                                } else if body[scan].is_punct("}") {
-                                    b = b.saturating_sub(1);
-                                } else if body[scan].is_punct(";") && p == 0 && b == 0 {
-                                    semi_idx = Some(scan);
-                                    break;
-                                }
-                                scan += 1;
+                    if let Some(eq_idx) = eq_idx_opt {
+                        let mut scan = eq_idx + 1;
+                        let mut p = 0usize;
+                        let mut b = 0usize;
+                        let mut semi_idx = None;
+                        while scan < body.len() {
+                            if body[scan].is_punct("(") {
+                                p += 1;
+                            } else if body[scan].is_punct(")") {
+                                p = p.saturating_sub(1);
+                            } else if body[scan].is_punct("{") {
+                                b += 1;
+                            } else if body[scan].is_punct("}") {
+                                b = b.saturating_sub(1);
+                            } else if body[scan].is_punct(";") && p == 0 && b == 0 {
+                                semi_idx = Some(scan);
+                                break;
                             }
+                            scan += 1;
+                        }
 
-                            if let Some(semi) = semi_idx {
-                                let rhs_slice = &body[eq_idx + 1..semi];
-                                let resolved_explicit = explicit_ty.map(|ty| {
-                                    let sub = ws_subst_type_name(&ty, type_subst);
-                                    ws_resolve_type_expr(&sub, info, rec_worklist)
-                                });
-                                let rewritten_rhs = ws_rewrite_body_tokens(
-                                    rhs_slice,
-                                    caller_file,
+                        if let Some(semi) = semi_idx {
+                            let rhs_slice = &body[eq_idx + 1..semi];
+                            let resolved_explicit = explicit_ty.map(|ty| {
+                                let sub = ws_subst_type_name(&ty, type_subst);
+                                ws_resolve_type_expr(&sub, info, rec_worklist)
+                            });
+                            let rewritten_rhs = ws_rewrite_body_tokens(
+                                rhs_slice,
+                                caller_file,
+                                &env,
+                                type_subst,
+                                info,
+                                fn_worklist,
+                                rec_worklist,
+                            );
+                            let inferred = resolved_explicit.clone().or_else(|| {
+                                let rtoks = ws_lex_simple(&rewritten_rhs);
+                                ws_infer_expr_type(
+                                    &rtoks,
                                     &env,
-                                    type_subst,
                                     info,
-                                    fn_worklist,
+                                    &fn_worklist.mono_rets,
                                     rec_worklist,
-                                );
-                                let inferred = resolved_explicit.clone().or_else(|| {
-                                    let rtoks = ws_lex_simple(&rewritten_rhs);
+                                )
+                                .or_else(|| {
                                     ws_infer_expr_type(
-                                        &rtoks,
+                                        rhs_slice,
                                         &env,
                                         info,
                                         &fn_worklist.mono_rets,
                                         rec_worklist,
                                     )
-                                    .or_else(|| {
-                                        ws_infer_expr_type(
-                                            rhs_slice,
-                                            &env,
-                                            info,
-                                            &fn_worklist.mono_rets,
-                                            rec_worklist,
-                                        )
-                                    })
-                                });
-                                if let Some(ty) = inferred {
-                                    env.insert(var_name.clone(), ty);
-                                }
-                                if let Some(ref cty) = resolved_explicit {
-                                    let kw = &body[i].text;
-                                    out.push_str(&format!("{kw} {var_name}: {cty} ="));
-                                } else {
-                                    out.push_str(&ws_render_toks(&body[i..=eq_idx]));
-                                }
-                                out.push_str(&rewritten_rhs);
-                                out.push(';');
-                                i = semi + 1;
-                                continue;
+                                })
+                            });
+                            if let Some(ty) = inferred {
+                                env.insert(var_name.clone(), ty);
                             }
+                            if let Some(ref cty) = resolved_explicit {
+                                let kw = &body[i].text;
+                                out.push_str(&format!("{kw} {var_name}: {cty} ="));
+                            } else {
+                                out.push_str(&ws_render_toks(&body[i..=eq_idx]));
+                            }
+                            out.push_str(&rewritten_rhs);
+                            out.push(';');
+                            i = semi + 1;
+                            continue;
                         }
                     }
                 }
@@ -1518,323 +1452,288 @@ fn ws_rewrite_body_tokens(
         }
 
         // Cross-module concrete record spread: `RecName { ..base, f1: v1 }`
-        if body[i].kind == WsTokKind::Ident {
-            if let Some(declared_fields) = info.records.get(&body[i].text) {
-                if let Some(lb_idx) = ws_next_sig(body, i + 1) {
-                    if body[lb_idx].is_punct("{") {
-                        if let Some(rb_idx) = ws_find_matching(body, lb_idx, "{", "}") {
-                            let inner_fields = &body[lb_idx + 1..rb_idx];
-                            if inner_fields.iter().any(|t| t.is_punct("..")) {
-                                if let Some(expanded) = ws_expand_concrete_spread_fields(
-                                    inner_fields,
-                                    declared_fields,
-                                    caller_file,
-                                    &env,
-                                    type_subst,
-                                    info,
-                                    fn_worklist,
-                                    rec_worklist,
-                                ) {
-                                    out.push_str(&body[i].text);
-                                    out.push_str(" { ");
-                                    out.push_str(&expanded);
-                                    out.push_str(" }");
-                                    i = rb_idx + 1;
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                }
+        if body[i].kind == WsTokKind::Ident
+            && let Some(declared_fields) = info.records.get(&body[i].text)
+            && let Some(lb_idx) = ws_next_sig(body, i + 1)
+            && body[lb_idx].is_punct("{")
+            && let Some(rb_idx) = ws_find_matching(body, lb_idx, "{", "}")
+        {
+            let inner_fields = &body[lb_idx + 1..rb_idx];
+            if inner_fields.iter().any(|t| t.is_punct(".."))
+                && let Some(expanded) = ws_expand_concrete_spread_fields(
+                    inner_fields,
+                    declared_fields,
+                    caller_file,
+                    &env,
+                    type_subst,
+                    info,
+                    fn_worklist,
+                    rec_worklist,
+                )
+            {
+                out.push_str(&body[i].text);
+                out.push_str(" { ");
+                out.push_str(&expanded);
+                out.push_str(" }");
+                i = rb_idx + 1;
+                continue;
             }
         }
 
         // Generic record literal: `Pair<A, B> { ... }` or `Pair { ... }`
-        if body[i].kind == WsTokKind::Ident {
-            if let Some(rec_tmpl) = info.generic_records.get(&body[i].text) {
-                if info.is_accessible(
-                    caller_file,
-                    rec_tmpl.owner_file,
-                    rec_tmpl.owner_mod.as_deref(),
-                    &rec_tmpl.name,
-                    rec_tmpl.is_pub,
-                ) {
-                    if let Some(after_name) = ws_next_sig(body, i + 1) {
-                        if body[after_name].is_punct("<") {
-                            if let Some(gt_idx) = ws_find_matching(body, after_name, "<", ">") {
-                                if let Some(lb_idx) = ws_next_sig(body, gt_idx + 1) {
-                                    if body[lb_idx].is_punct("{") {
-                                        if let Some(rb_idx) =
-                                            ws_find_matching(body, lb_idx, "{", "}")
-                                        {
-                                            let raw_args = ws_split_type_args_top_level(
-                                                &ws_render_toks(&body[after_name + 1..gt_idx]),
-                                            );
-                                            let mut targs: Vec<String> = raw_args
-                                                .into_iter()
-                                                .map(|a| {
-                                                    let sub = ws_subst_type_name(&a, type_subst);
-                                                    ws_resolve_type_expr(&sub, info, rec_worklist)
-                                                })
-                                                .collect();
-                                            while targs.len() < rec_tmpl.type_params.len() {
-                                                targs.push("Int".to_string());
-                                            }
-                                            targs.truncate(rec_tmpl.type_params.len());
+        if body[i].kind == WsTokKind::Ident
+            && let Some(rec_tmpl) = info.generic_records.get(&body[i].text)
+            && info.is_accessible(
+                caller_file,
+                rec_tmpl.owner_file,
+                rec_tmpl.owner_mod.as_deref(),
+                &rec_tmpl.name,
+                rec_tmpl.is_pub,
+            )
+            && let Some(after_name) = ws_next_sig(body, i + 1)
+        {
+            if body[after_name].is_punct("<") {
+                if let Some(gt_idx) = ws_find_matching(body, after_name, "<", ">")
+                    && let Some(lb_idx) = ws_next_sig(body, gt_idx + 1)
+                    && body[lb_idx].is_punct("{")
+                    && let Some(rb_idx) = ws_find_matching(body, lb_idx, "{", "}")
+                {
+                    let raw_args = ws_split_type_args_top_level(&ws_render_toks(
+                        &body[after_name + 1..gt_idx],
+                    ));
+                    let mut targs: Vec<String> = raw_args
+                        .into_iter()
+                        .map(|a| {
+                            let sub = ws_subst_type_name(&a, type_subst);
+                            ws_resolve_type_expr(&sub, info, rec_worklist)
+                        })
+                        .collect();
+                    while targs.len() < rec_tmpl.type_params.len() {
+                        targs.push("Int".to_string());
+                    }
+                    targs.truncate(rec_tmpl.type_params.len());
 
-                                            let mangled =
-                                                rec_worklist.request(rec_tmpl, targs, info);
-                                            let inner_fields = &body[lb_idx + 1..rb_idx];
-                                            let rewritten_fields = ws_rewrite_body_tokens(
-                                                inner_fields,
-                                                caller_file,
-                                                &env,
-                                                type_subst,
-                                                info,
-                                                fn_worklist,
-                                                rec_worklist,
-                                            );
-                                            out.push_str(&mangled);
-                                            out.push_str(" {");
-                                            out.push_str(&rewritten_fields);
-                                            out.push('}');
-                                            i = rb_idx + 1;
-                                            continue;
-                                        }
-                                    }
+                    let mangled = rec_worklist.request(rec_tmpl, targs, info);
+                    let inner_fields = &body[lb_idx + 1..rb_idx];
+                    let rewritten_fields = ws_rewrite_body_tokens(
+                        inner_fields,
+                        caller_file,
+                        &env,
+                        type_subst,
+                        info,
+                        fn_worklist,
+                        rec_worklist,
+                    );
+                    out.push_str(&mangled);
+                    out.push_str(" {");
+                    out.push_str(&rewritten_fields);
+                    out.push('}');
+                    i = rb_idx + 1;
+                    continue;
+                }
+            } else if body[after_name].is_punct("{")
+                && let Some(rb_idx) = ws_find_matching(body, after_name, "{", "}")
+            {
+                let inner_fields = &body[after_name + 1..rb_idx];
+                let field_spans = ws_split_top_level_args(inner_fields);
+                let mut inferred_subst: BTreeMap<String, String> = BTreeMap::new();
+                let mut rewritten_parts: Vec<String> = Vec::with_capacity(field_spans.len());
+
+                for (fs, fe) in field_spans {
+                    let fslice = &inner_fields[fs..fe];
+                    let Some(first_idx) = ws_next_sig(fslice, 0) else {
+                        continue;
+                    };
+                    if fslice[first_idx].kind == WsTokKind::Ident {
+                        let fname = fslice[first_idx].text.clone();
+                        if let Some(colon_idx) = ws_next_sig(fslice, first_idx + 1)
+                            && fslice[colon_idx].is_punct(":")
+                        {
+                            let val_slice = &fslice[colon_idx + 1..];
+                            let rewritten_val = ws_rewrite_body_tokens(
+                                val_slice,
+                                caller_file,
+                                &env,
+                                type_subst,
+                                info,
+                                fn_worklist,
+                                rec_worklist,
+                            );
+                            if let Some((_, field_ty_pat)) =
+                                rec_tmpl.fields.iter().find(|(n, _)| n == &fname)
+                            {
+                                let rtoks = ws_lex_simple(&rewritten_val);
+                                let val_ty = ws_infer_expr_type(
+                                    &rtoks,
+                                    &env,
+                                    info,
+                                    &fn_worklist.mono_rets,
+                                    rec_worklist,
+                                )
+                                .or_else(|| {
+                                    ws_infer_expr_type(
+                                        val_slice,
+                                        &env,
+                                        info,
+                                        &fn_worklist.mono_rets,
+                                        rec_worklist,
+                                    )
+                                });
+                                if let Some(vt) = val_ty {
+                                    ws_bind_type_pattern(
+                                        field_ty_pat,
+                                        &vt,
+                                        &rec_tmpl.type_params,
+                                        &mut inferred_subst,
+                                        rec_worklist,
+                                    );
                                 }
                             }
-                        } else if body[after_name].is_punct("{") {
-                            if let Some(rb_idx) = ws_find_matching(body, after_name, "{", "}") {
-                                let inner_fields = &body[after_name + 1..rb_idx];
-                                let field_spans = ws_split_top_level_args(inner_fields);
-                                let mut inferred_subst: BTreeMap<String, String> = BTreeMap::new();
-                                let mut rewritten_parts: Vec<String> =
-                                    Vec::with_capacity(field_spans.len());
-
-                                for (fs, fe) in field_spans {
-                                    let fslice = &inner_fields[fs..fe];
-                                    let Some(first_idx) = ws_next_sig(fslice, 0) else {
-                                        continue;
-                                    };
-                                    if fslice[first_idx].kind == WsTokKind::Ident {
-                                        let fname = fslice[first_idx].text.clone();
-                                        if let Some(colon_idx) = ws_next_sig(fslice, first_idx + 1)
-                                        {
-                                            if fslice[colon_idx].is_punct(":") {
-                                                let val_slice = &fslice[colon_idx + 1..];
-                                                let rewritten_val = ws_rewrite_body_tokens(
-                                                    val_slice,
-                                                    caller_file,
-                                                    &env,
-                                                    type_subst,
-                                                    info,
-                                                    fn_worklist,
-                                                    rec_worklist,
-                                                );
-                                                if let Some((_, field_ty_pat)) = rec_tmpl
-                                                    .fields
-                                                    .iter()
-                                                    .find(|(n, _)| n == &fname)
-                                                {
-                                                    let rtoks = ws_lex_simple(&rewritten_val);
-                                                    let val_ty = ws_infer_expr_type(
-                                                        &rtoks,
-                                                        &env,
-                                                        info,
-                                                        &fn_worklist.mono_rets,
-                                                        rec_worklist,
-                                                    )
-                                                    .or_else(|| {
-                                                        ws_infer_expr_type(
-                                                            val_slice,
-                                                            &env,
-                                                            info,
-                                                            &fn_worklist.mono_rets,
-                                                            rec_worklist,
-                                                        )
-                                                    });
-                                                    if let Some(vt) = val_ty {
-                                                        ws_bind_type_pattern(
-                                                            field_ty_pat,
-                                                            &vt,
-                                                            &rec_tmpl.type_params,
-                                                            &mut inferred_subst,
-                                                            rec_worklist,
-                                                        );
-                                                    }
-                                                }
-                                                rewritten_parts.push(format!(
-                                                    "{fname}: {}",
-                                                    rewritten_val.trim()
-                                                ));
-                                            }
-                                        }
-                                    }
-                                }
-
-                                let targs: Vec<String> = rec_tmpl
-                                    .type_params
-                                    .iter()
-                                    .map(|tp| {
-                                        inferred_subst
-                                            .get(tp)
-                                            .cloned()
-                                            .unwrap_or_else(|| "Int".to_string())
-                                    })
-                                    .collect();
-                                let mangled = rec_worklist.request(rec_tmpl, targs, info);
-                                out.push_str(&mangled);
-                                out.push_str(" { ");
-                                out.push_str(&rewritten_parts.join(", "));
-                                out.push_str(" }");
-                                i = rb_idx + 1;
-                                continue;
-                            }
+                            rewritten_parts.push(format!("{fname}: {}", rewritten_val.trim()));
                         }
                     }
                 }
+
+                let targs: Vec<String> = rec_tmpl
+                    .type_params
+                    .iter()
+                    .map(|tp| {
+                        inferred_subst
+                            .get(tp)
+                            .cloned()
+                            .unwrap_or_else(|| "Int".to_string())
+                    })
+                    .collect();
+                let mangled = rec_worklist.request(rec_tmpl, targs, info);
+                out.push_str(&mangled);
+                out.push_str(" { ");
+                out.push_str(&rewritten_parts.join(", "));
+                out.push_str(" }");
+                i = rb_idx + 1;
+                continue;
             }
         }
 
         // Generic function call: `callee<T1, T2>(args...)` or `callee(args...)`
-        if body[i].kind == WsTokKind::Ident {
-            if let Some(tmpl) = info.generic_fns.get(&body[i].text) {
-                if info.is_accessible(
-                    caller_file,
-                    tmpl.owner_file,
-                    tmpl.owner_mod.as_deref(),
-                    &tmpl.name,
-                    tmpl.is_pub,
-                ) {
-                    if let Some(after_name) = ws_next_sig(body, i + 1) {
-                        // Explicit type args `callee<T1, T2>(args...)`
-                        if body[after_name].is_punct("<") {
-                            if let Some(gt_idx) = ws_find_matching(body, after_name, "<", ">") {
-                                if let Some(lp_idx) = ws_next_sig(body, gt_idx + 1) {
-                                    if body[lp_idx].is_punct("(") {
-                                        if let Some(rp_idx) =
-                                            ws_find_matching(body, lp_idx, "(", ")")
-                                        {
-                                            let raw_targs = ws_split_type_args_top_level(
-                                                &ws_render_toks(&body[after_name + 1..gt_idx]),
-                                            );
-                                            let mut targs: Vec<String> = raw_targs
-                                                .into_iter()
-                                                .map(|a| {
-                                                    let sub = ws_subst_type_name(&a, type_subst);
-                                                    ws_resolve_type_expr(&sub, info, rec_worklist)
-                                                })
-                                                .collect();
-                                            while targs.len() < tmpl.type_params.len() {
-                                                targs.push("Int".to_string());
-                                            }
-                                            targs.truncate(tmpl.type_params.len());
+        if body[i].kind == WsTokKind::Ident
+            && let Some(tmpl) = info.generic_fns.get(&body[i].text)
+            && info.is_accessible(
+                caller_file,
+                tmpl.owner_file,
+                tmpl.owner_mod.as_deref(),
+                &tmpl.name,
+                tmpl.is_pub,
+            )
+            && let Some(after_name) = ws_next_sig(body, i + 1)
+        {
+            // Explicit type args `callee<T1, T2>(args...)`
+            if body[after_name].is_punct("<") {
+                if let Some(gt_idx) = ws_find_matching(body, after_name, "<", ">")
+                    && let Some(lp_idx) = ws_next_sig(body, gt_idx + 1)
+                    && body[lp_idx].is_punct("(")
+                    && let Some(rp_idx) = ws_find_matching(body, lp_idx, "(", ")")
+                {
+                    let raw_targs = ws_split_type_args_top_level(&ws_render_toks(
+                        &body[after_name + 1..gt_idx],
+                    ));
+                    let mut targs: Vec<String> = raw_targs
+                        .into_iter()
+                        .map(|a| {
+                            let sub = ws_subst_type_name(&a, type_subst);
+                            ws_resolve_type_expr(&sub, info, rec_worklist)
+                        })
+                        .collect();
+                    while targs.len() < tmpl.type_params.len() {
+                        targs.push("Int".to_string());
+                    }
+                    targs.truncate(tmpl.type_params.len());
 
-                                            let inner_args = &body[lp_idx + 1..rp_idx];
-                                            let arg_spans = ws_split_top_level_args(inner_args);
-                                            let mut rewritten_parts =
-                                                Vec::with_capacity(arg_spans.len());
-                                            for (as_, ae) in arg_spans {
-                                                let r = ws_rewrite_body_tokens(
-                                                    &inner_args[as_..ae],
-                                                    caller_file,
-                                                    &env,
-                                                    type_subst,
-                                                    info,
-                                                    fn_worklist,
-                                                    rec_worklist,
-                                                );
-                                                rewritten_parts.push(r.trim().to_string());
-                                            }
+                    let inner_args = &body[lp_idx + 1..rp_idx];
+                    let arg_spans = ws_split_top_level_args(inner_args);
+                    let mut rewritten_parts = Vec::with_capacity(arg_spans.len());
+                    for (as_, ae) in arg_spans {
+                        let r = ws_rewrite_body_tokens(
+                            &inner_args[as_..ae],
+                            caller_file,
+                            &env,
+                            type_subst,
+                            info,
+                            fn_worklist,
+                            rec_worklist,
+                        );
+                        rewritten_parts.push(r.trim().to_string());
+                    }
 
-                                            let mangled = fn_worklist.request(
-                                                tmpl,
-                                                targs,
-                                                info,
-                                                rec_worklist,
-                                            );
-                                            out.push_str(&mangled);
-                                            out.push('(');
-                                            out.push_str(&rewritten_parts.join(", "));
-                                            out.push(')');
-                                            i = rp_idx + 1;
-                                            continue;
-                                        }
-                                    }
-                                }
-                            }
-                        } else if body[after_name].is_punct("(") {
-                            if let Some(rp_idx) = ws_find_matching(body, after_name, "(", ")") {
-                                let inner_args = &body[after_name + 1..rp_idx];
-                                let arg_spans = ws_split_top_level_args(inner_args);
-                                let mut subst: BTreeMap<String, String> = BTreeMap::new();
-                                let mut rewritten_parts = Vec::with_capacity(arg_spans.len());
+                    let mangled = fn_worklist.request(tmpl, targs, info, rec_worklist);
+                    out.push_str(&mangled);
+                    out.push('(');
+                    out.push_str(&rewritten_parts.join(", "));
+                    out.push(')');
+                    i = rp_idx + 1;
+                    continue;
+                }
+            } else if body[after_name].is_punct("(")
+                && let Some(rp_idx) = ws_find_matching(body, after_name, "(", ")")
+            {
+                let inner_args = &body[after_name + 1..rp_idx];
+                let arg_spans = ws_split_top_level_args(inner_args);
+                let mut subst: BTreeMap<String, String> = BTreeMap::new();
+                let mut rewritten_parts = Vec::with_capacity(arg_spans.len());
 
-                                for (arg_idx, (as_, ae)) in arg_spans.iter().enumerate() {
-                                    let arg_slice = &inner_args[*as_..*ae];
-                                    let rewritten_arg = ws_rewrite_body_tokens(
-                                        arg_slice,
-                                        caller_file,
-                                        &env,
-                                        type_subst,
-                                        info,
-                                        fn_worklist,
-                                        rec_worklist,
-                                    );
-                                    if let Some((_, pty)) = tmpl.params.get(arg_idx) {
-                                        let rtoks = ws_lex_simple(&rewritten_arg);
-                                        let inferred = ws_infer_expr_type(
-                                            &rtoks,
-                                            &env,
-                                            info,
-                                            &fn_worklist.mono_rets,
-                                            rec_worklist,
-                                        )
-                                        .or_else(|| {
-                                            ws_infer_expr_type(
-                                                arg_slice,
-                                                &env,
-                                                info,
-                                                &fn_worklist.mono_rets,
-                                                rec_worklist,
-                                            )
-                                        });
-                                        if let Some(ty) = inferred {
-                                            ws_bind_type_pattern(
-                                                pty,
-                                                &ty,
-                                                &tmpl.type_params,
-                                                &mut subst,
-                                                rec_worklist,
-                                            );
-                                        }
-                                    }
-                                    rewritten_parts.push(rewritten_arg.trim().to_string());
-                                }
-
-                                let targs: Vec<String> = tmpl
-                                    .type_params
-                                    .iter()
-                                    .map(|tp| {
-                                        subst
-                                            .get(tp)
-                                            .cloned()
-                                            .unwrap_or_else(|| "Int".to_string())
-                                    })
-                                    .collect();
-                                let mangled =
-                                    fn_worklist.request(tmpl, targs, info, rec_worklist);
-                                out.push_str(&mangled);
-                                out.push('(');
-                                out.push_str(&rewritten_parts.join(", "));
-                                out.push(')');
-                                i = rp_idx + 1;
-                                continue;
-                            }
+                for (arg_idx, (as_, ae)) in arg_spans.iter().enumerate() {
+                    let arg_slice = &inner_args[*as_..*ae];
+                    let rewritten_arg = ws_rewrite_body_tokens(
+                        arg_slice,
+                        caller_file,
+                        &env,
+                        type_subst,
+                        info,
+                        fn_worklist,
+                        rec_worklist,
+                    );
+                    if let Some((_, pty)) = tmpl.params.get(arg_idx) {
+                        let rtoks = ws_lex_simple(&rewritten_arg);
+                        let inferred = ws_infer_expr_type(
+                            &rtoks,
+                            &env,
+                            info,
+                            &fn_worklist.mono_rets,
+                            rec_worklist,
+                        )
+                        .or_else(|| {
+                            ws_infer_expr_type(
+                                arg_slice,
+                                &env,
+                                info,
+                                &fn_worklist.mono_rets,
+                                rec_worklist,
+                            )
+                        });
+                        if let Some(ty) = inferred {
+                            ws_bind_type_pattern(
+                                pty,
+                                &ty,
+                                &tmpl.type_params,
+                                &mut subst,
+                                rec_worklist,
+                            );
                         }
                     }
+                    rewritten_parts.push(rewritten_arg.trim().to_string());
                 }
+
+                let targs: Vec<String> = tmpl
+                    .type_params
+                    .iter()
+                    .map(|tp| subst.get(tp).cloned().unwrap_or_else(|| "Int".to_string()))
+                    .collect();
+                let mangled = fn_worklist.request(tmpl, targs, info, rec_worklist);
+                out.push_str(&mangled);
+                out.push('(');
+                out.push_str(&rewritten_parts.join(", "));
+                out.push(')');
+                i = rp_idx + 1;
+                continue;
             }
         }
 
@@ -1853,19 +1752,17 @@ fn ws_rewrite_sig_types(
     let mut out = String::new();
     let mut i = 0usize;
     while i < sig_toks.len() {
-        if sig_toks[i].kind == WsTokKind::Ident && info.generic_records.contains_key(&sig_toks[i].text)
+        if sig_toks[i].kind == WsTokKind::Ident
+            && info.generic_records.contains_key(&sig_toks[i].text)
+            && let Some(lt) = ws_next_sig(sig_toks, i + 1)
+            && sig_toks[lt].is_punct("<")
+            && let Some(gt) = ws_find_matching(sig_toks, lt, "<", ">")
         {
-            if let Some(lt) = ws_next_sig(sig_toks, i + 1) {
-                if sig_toks[lt].is_punct("<") {
-                    if let Some(gt) = ws_find_matching(sig_toks, lt, "<", ">") {
-                        let full_ty = ws_render_toks(&sig_toks[i..=gt]);
-                        let resolved = ws_resolve_type_expr(&full_ty, info, rec_worklist);
-                        out.push_str(&resolved);
-                        i = gt + 1;
-                        continue;
-                    }
-                }
-            }
+            let full_ty = ws_render_toks(&sig_toks[i..=gt]);
+            let resolved = ws_resolve_type_expr(&full_ty, info, rec_worklist);
+            out.push_str(&resolved);
+            i = gt + 1;
+            continue;
         }
         out.push_str(&sig_toks[i].text);
         i += 1;
@@ -1878,11 +1775,14 @@ fn ws_rewrite_sig_types(
 /// spreads (`Rec { ..base, field: val }`) across a multi-file `.gift` workspace.
 ///
 /// Guarantees:
-/// - Respects module export visibility: private (non-`pub`) generic functions are
+///
+///   Respects module export visibility: private (non-`pub`) generic functions are
 ///   never exported or monomorphized for cross-module callers.
-/// - Emits each concrete monomorphized type and function exactly once in its
+///
+///   Emits each concrete monomorphized type and function exactly once in its
 ///   owning module so `merge_resolved_workspace` never sees symbol collisions.
-/// - Idempotent: running twice produces byte-identical output.
+///
+///   Idempotent: running twice produces byte-identical output.
 pub fn normalize_cross_module_generics_in_workspace(files: &[SourceFile]) -> Vec<SourceFile> {
     if files.is_empty() {
         return Vec::new();
@@ -1933,8 +1833,11 @@ pub fn normalize_cross_module_generics_in_workspace(files: &[SourceFile]) -> Vec
         }
 
         for mono in &info.file_mono_fns[file_idx] {
-            let rewritten_sig =
-                ws_rewrite_sig_types(&toks[mono.sig_start..mono.sig_end], &info, &mut rec_worklist);
+            let rewritten_sig = ws_rewrite_sig_types(
+                &toks[mono.sig_start..mono.sig_end],
+                &info,
+                &mut rec_worklist,
+            );
             let mut init_env: BTreeMap<String, String> = BTreeMap::new();
             for (pname, pty) in &mono.params {
                 let resolved_pty = ws_resolve_type_expr(pty, &info, &mut rec_worklist);
@@ -2049,4 +1952,3 @@ pub fn normalize_cross_module_generics_in_workspace(files: &[SourceFile]) -> Vec
 
     out_files
 }
-

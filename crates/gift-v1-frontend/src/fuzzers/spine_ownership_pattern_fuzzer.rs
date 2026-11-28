@@ -13,16 +13,18 @@
 //! vs `gift-vm` differential execution.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `SplitMix64` PRNG
-//! - Deterministic `BTreeMap`/`BTreeSet` collections only (zero `HashMap`/`HashSet`)
-//! - Zero Rust 2024 reserved keyword usage (including `gen`)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `SplitMix64` PRNG
+//!
+//!   Deterministic `BTreeMap`/`BTreeSet` collections only (zero `HashMap`/`HashSet`)
+//!
+//!   Zero Rust 2024 reserved keyword usage (including `gen`)
 
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
 use crate::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
-use crate::spine_stage4_mir::{
-    ERR_PAT_NON_EXHAUSTIVE, WARN_PAT_REDUNDANT, lower_and_optimize_mir,
-};
+use crate::spine_stage4_mir::{ERR_PAT_NON_EXHAUSTIVE, WARN_PAT_REDUNDANT, lower_and_optimize_mir};
 use crate::surface_desugarer::desugar_surface_gift;
 use crate::vm_full_compiler::VmVal;
 use serde::{Deserialize, Serialize};
@@ -69,9 +71,8 @@ const PRIMARY_VARIANT_STEMS: [&str; 8] = [
     "Credit", "Debit", "Fee", "Rebate", "Settle", "Hold", "Sweep", "Mint",
 ];
 
-const SECONDARY_VARIANT_STEMS: [&str; 6] = [
-    "Fast", "Batch", "Direct", "Queued", "Urgent", "Manual",
-];
+const SECONDARY_VARIANT_STEMS: [&str; 6] =
+    ["Fast", "Batch", "Direct", "Queued", "Urgent", "Manual"];
 
 fn fresh_lower(rng: &mut SplitMix64, used: &mut BTreeSet<String>, prefix: &str) -> String {
     loop {
@@ -193,9 +194,7 @@ fn generate_valid_explicit_full_match(seed: u64, rng: &mut SplitMix64) -> Owners
 
     let variant_count = 3 + rng.next_usize(4); // 3..=6 variants
     let variants = make_variants(rng, &PRIMARY_VARIANT_STEMS, variant_count, "E");
-    let weights: Vec<i128> = (0..variant_count)
-        .map(|_| rng.range_i128(2, 12))
-        .collect();
+    let weights: Vec<i128> = (0..variant_count).map(|_| rng.range_i128(2, 12)).collect();
 
     let c1 = rng.range_i128(4, 30);
     let c2 = rng.range_i128(3, 25);
@@ -369,9 +368,7 @@ fn generate_valid_leading_dot_or_match(
     let variants = make_variants(rng, &PRIMARY_VARIANT_STEMS, variant_count, "D");
 
     let w_pair = rng.range_i128(3, 22);
-    let w_rest: Vec<i128> = (0..variant_count)
-        .map(|_| rng.range_i128(2, 10))
-        .collect();
+    let w_rest: Vec<i128> = (0..variant_count).map(|_| rng.range_i128(2, 10)).collect();
 
     let c1 = rng.range_i128(10, 40);
     let c2 = rng.range_i128(1, 9);
@@ -454,9 +451,7 @@ fn generate_valid_guarded_when_match(seed: u64, rng: &mut SplitMix64) -> Ownersh
 
     let variant_count = 3 + rng.next_usize(3); // 3..=5 variants
     let variants = make_variants(rng, &PRIMARY_VARIANT_STEMS, variant_count, "G");
-    let weights: Vec<i128> = (0..variant_count)
-        .map(|_| rng.range_i128(2, 11))
-        .collect();
+    let weights: Vec<i128> = (0..variant_count).map(|_| rng.range_i128(2, 11)).collect();
 
     let thresh = rng.range_i128(12, 28);
     let c1 = rng.range_i128(5, 20);
@@ -663,11 +658,7 @@ fn generate_valid_multi_enum_nested_match(
         let ia = classify_index(i, count_a);
         let ib = classify_index(i, count_b);
         let b = base_val + i;
-        let inner = if ib == 0 {
-            b * w_b0
-        } else {
-            b + w_b_rest
-        };
+        let inner = if ib == 0 { b * w_b0 } else { b + w_b_rest };
         let step = if ia == 0 || ia == 1 {
             inner + w_a0
         } else {
@@ -903,10 +894,7 @@ fn generate_invalid_immutable_let_assign(
 /// Invalid Case 9: Accessing an unknown enum variant `Kind.GhostVariant`
 /// either as an expression or in a `match` arm.
 /// Expected rejection: `E-TYP-UNKNOWN-VARIANT`.
-fn generate_invalid_unknown_variant(
-    seed: u64,
-    rng: &mut SplitMix64,
-) -> OwnershipPatternFuzzCase {
+fn generate_invalid_unknown_variant(seed: u64, rng: &mut SplitMix64) -> OwnershipPatternFuzzCase {
     let mut used = BTreeSet::new();
     let enum_name = fresh_upper(rng, &mut used, "Kind");
     let fn_name = fresh_lower(rng, &mut used, "eval");
@@ -1015,15 +1003,15 @@ fn extract_missing_enum_variants(source: &str) -> Vec<String> {
     let mut declared = Vec::new();
     for line in source.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("type ") {
-            if let Some((_, rhs)) = rest.split_once('=') {
-                let rhs = rhs.trim().trim_end_matches(';').trim();
-                if !rhs.starts_with('{') && rhs.contains('|') {
-                    for part in rhs.split('|') {
-                        let v = part.trim();
-                        if !v.is_empty() {
-                            declared.push(v.to_string());
-                        }
+        if let Some(rest) = trimmed.strip_prefix("type ")
+            && let Some((_, rhs)) = rest.split_once('=')
+        {
+            let rhs = rhs.trim().trim_end_matches(';').trim();
+            if !rhs.starts_with('{') && rhs.contains('|') {
+                for part in rhs.split('|') {
+                    let v = part.trim();
+                    if !v.is_empty() {
+                        declared.push(v.to_string());
                     }
                 }
             }
@@ -1057,9 +1045,7 @@ fn evaluate_single_case(case: &OwnershipPatternFuzzCase) -> CaseVerdict {
         let prog = match crate::parse(&canonical) {
             Ok(p) => p,
             Err(err) => {
-                return CaseVerdict::Failed(format!(
-                    "duplicate-arm case failed to parse: {err}"
-                ));
+                return CaseVerdict::Failed(format!("duplicate-arm case failed to parse: {err}"));
             }
         };
         match lower_and_optimize_mir(&prog) {
@@ -1070,10 +1056,11 @@ fn evaluate_single_case(case: &OwnershipPatternFuzzCase) -> CaseVerdict {
                         .iter()
                         .any(|w| w.starts_with(WARN_PAT_REDUNDANT))
                 });
-                let has_unreachable = mir_prog
-                    .functions
-                    .values()
-                    .any(|f| f.pattern_reports.iter().any(|r| !r.unreachable_arms.is_empty()));
+                let has_unreachable = mir_prog.functions.values().any(|f| {
+                    f.pattern_reports
+                        .iter()
+                        .any(|r| !r.unreachable_arms.is_empty())
+                });
                 if !has_warn || !has_unreachable {
                     return CaseVerdict::Failed(format!(
                         "duplicate-arm case did not emit `{WARN_PAT_REDUNDANT}` with non-empty `unreachable_arms`"
@@ -1134,9 +1121,8 @@ fn evaluate_single_case(case: &OwnershipPatternFuzzCase) -> CaseVerdict {
                         if let Ok(prog) = crate::parse(&canonical) {
                             match lower_and_optimize_mir(&prog) {
                                 Err(mir_diags) => {
-                                    let mir_pat = mir_diags
-                                        .iter()
-                                        .find(|d| d.code == ERR_PAT_NON_EXHAUSTIVE);
+                                    let mir_pat =
+                                        mir_diags.iter().find(|d| d.code == ERR_PAT_NON_EXHAUSTIVE);
                                     let Some(md) = mir_pat else {
                                         return CaseVerdict::Failed(
                                             "Stage 4 MIR did not emit E-PAT-NON-EXHAUSTIVE"
@@ -1231,15 +1217,21 @@ fn evaluate_single_case(case: &OwnershipPatternFuzzCase) -> CaseVerdict {
             ));
         }
     };
-    if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+    if !built
+        .rust_artifact
+        .lib_rs
+        .contains("#![forbid(unsafe_code)]")
+    {
         return CaseVerdict::Failed(
             "Rust-0 output missing `#![forbid(unsafe_code)]` header".to_string(),
         );
     }
-    if !built.rust_artifact.cargo_toml.contains("edition = \"2024\"") {
-        return CaseVerdict::Failed(
-            "Rust-0 Cargo.toml missing `edition = \"2024\"`".to_string(),
-        );
+    if !built
+        .rust_artifact
+        .cargo_toml
+        .contains("edition = \"2024\"")
+    {
+        return CaseVerdict::Failed("Rust-0 Cargo.toml missing `edition = \"2024\"`".to_string());
     }
     if !built.rust_artifact.lib_rs.contains("pub fn main") {
         return CaseVerdict::Failed("Rust-0 output missing `pub fn main`".to_string());
@@ -1439,7 +1431,11 @@ pub fn run_ownership_pattern_live_rustc_batch(
             }
         };
 
-        if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+        if !built
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+        {
             report.rustc_warnings_or_errors.push(format!(
                 "case #{idx} (seed=0x{:016x}): generated Rust-0 missing `#![forbid(unsafe_code)]`",
                 case.seed
@@ -1478,9 +1474,10 @@ pub fn run_ownership_pattern_live_rustc_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -1522,11 +1519,13 @@ pub fn run_ownership_pattern_live_rustc_batch(
         .trim()
         .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1563,10 +1562,10 @@ pub fn run_ownership_pattern_live_rustc_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -1619,10 +1618,7 @@ mod tests {
         assert_eq!(valid_count, 30);
         assert_eq!(invalid_count, 20);
 
-        let codes: BTreeSet<String> = c1
-            .iter()
-            .filter_map(|c| c.expected_code.clone())
-            .collect();
+        let codes: BTreeSet<String> = c1.iter().filter_map(|c| c.expected_code.clone()).collect();
         assert!(codes.contains(ERR_PAT_NON_EXHAUSTIVE));
         assert!(codes.contains(WARN_PAT_REDUNDANT));
         assert!(codes.contains("E-MUT-IMMUTABLE"));

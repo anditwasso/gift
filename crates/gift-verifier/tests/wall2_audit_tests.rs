@@ -10,7 +10,6 @@ use gift_verifier::rust0_ast_verifier::{
 };
 use gift_verifier::{Wall2Error, verify_wall2_bundle};
 
-
 const VALID_RUST0_LEDGER: &str = r#"
 pub struct Ledger {
     pub alice: i64,
@@ -60,7 +59,6 @@ pub fn is_valid_code(code: u8) -> bool {
 }
 "#;
 
-
 fn make_valid_cert(gift_src: &[u8], rs_src: &[u8], bin: &[u8], opcodes: Vec<u8>) -> Gfc1V2Cert {
     Gfc1V2Cert {
         header: Gfc1Header {
@@ -84,9 +82,7 @@ fn make_valid_cert(gift_src: &[u8], rs_src: &[u8], bin: &[u8], opcodes: Vec<u8>)
     }
 }
 
-
 // ---------- 正例测试 ----------
-
 
 #[test]
 fn pos_valid_rust0_and_gfc1_v2_full_bundle_passes() {
@@ -100,7 +96,6 @@ fn pos_valid_rust0_and_gfc1_v2_full_bundle_passes() {
     );
     let raw = cert.encode().expect("encode must succeed");
 
-
     let report = verify_wall2_bundle(
         VALID_RUST0_LEDGER,
         Rust0Config::default(),
@@ -111,16 +106,13 @@ fn pos_valid_rust0_and_gfc1_v2_full_bundle_passes() {
     )
     .expect("valid bundle must pass Wall 2");
 
-
     assert_eq!(report.verified_functions, 3);
     assert!(report.max_estimated_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
     assert!(report.cert_verified);
     assert_eq!(report.fn_symbol.as_deref(), Some("transfer"));
 }
 
-
 // ---------- 反例测试：Rust-0 AST 子集 ----------
-
 
 #[test]
 fn neg_rejects_all_unsafe_forms() {
@@ -143,13 +135,11 @@ fn neg_rejects_all_unsafe_forms() {
     }
 }
 
-
 #[test]
 fn neg_rejects_macro_definitions_and_non_whitelisted_macros() {
     let def_src = "macro_rules! sneaky { () => {}; } pub fn f() {}";
     let errs = verify_rust0_source(def_src, Rust0Config::default()).unwrap_err();
     assert!(errs.iter().any(|e| e.code == "E-W2-MACRO"));
-
 
     for bad_call in [
         "pub fn f() { panic!(\"boom\"); }",
@@ -164,14 +154,22 @@ fn neg_rejects_macro_definitions_and_non_whitelisted_macros() {
     }
 }
 
-
 #[test]
 fn neg_rejects_explicit_lifetime_dyn_hashmap_async() {
     let cases = [
         ("pub fn f<'a>(x: &'a u64) -> &'a u64 { x }", "E-W2-LIFETIME"),
-        ("pub fn f(x: &dyn core::fmt::Debug) { let _ = x; }", "E-W2-DYN"),
-        ("use std::collections::HashMap; pub fn f() {}", "E-W2-HASH-COLL"),
-        ("pub fn f() { let _s: std::collections::HashSet<u32>; }", "E-W2-HASH-COLL"),
+        (
+            "pub fn f(x: &dyn core::fmt::Debug) { let _ = x; }",
+            "E-W2-DYN",
+        ),
+        (
+            "use std::collections::HashMap; pub fn f() {}",
+            "E-W2-HASH-COLL",
+        ),
+        (
+            "pub fn f() { let _s: std::collections::HashSet<u32>; }",
+            "E-W2-HASH-COLL",
+        ),
         ("pub async fn f() -> u32 { 1 }", "E-W2-ASYNC"),
         ("pub fn f() { let _fut = async { 1 }; }", "E-W2-ASYNC"),
     ];
@@ -184,13 +182,11 @@ fn neg_rejects_explicit_lifetime_dyn_hashmap_async() {
     }
 }
 
-
 #[test]
 fn neg_rejects_slice_indexing_and_unwrap_expect() {
     let idx_src = "pub fn f(xs: &[u64], i: usize) -> u64 { xs[i] }";
     let errs = verify_rust0_source(idx_src, Rust0Config::default()).unwrap_err();
     assert!(errs.iter().any(|e| e.code == "E-W2-INDEX"));
-
 
     for src in [
         "pub fn f(x: Option<u64>) -> u64 { x.unwrap() }",
@@ -201,14 +197,12 @@ fn neg_rejects_slice_indexing_and_unwrap_expect() {
     }
 }
 
-
 #[test]
 fn neg_rejects_stack_frame_overflow_and_recursion() {
     // 单函数超 16 KiB
     let big_local = "pub fn blow_stack() -> u8 { let buf: [u8; 16385] = [0u8; 16385]; 0 }";
     let errs = verify_rust0_source(big_local, Rust0Config::default()).unwrap_err();
     assert!(errs.iter().any(|e| e.code == "E-W2-STACK-OVERFLOW"));
-
 
     // 传递调用链合并超 16 KiB（9 KiB + 9 KiB = 18 KiB > 16 KiB）
     let chain = r#"
@@ -218,16 +212,13 @@ fn neg_rejects_stack_frame_overflow_and_recursion() {
     let errs = verify_rust0_source(chain, Rust0Config::default()).unwrap_err();
     assert!(errs.iter().any(|e| e.code == "E-W2-STACK-OVERFLOW"));
 
-
     // 直接递归导致无界栈
     let rec = "pub fn fact(n: u64) -> u64 { if n == 0 { 1 } else { fact(n - 1) } }";
     let errs = verify_rust0_source(rec, Rust0Config::default()).unwrap_err();
     assert!(errs.iter().any(|e| e.code == "E-W2-RECURSION"));
 }
 
-
 // ---------- 反例测试：GFC1 v2 字节级证书与哈希绑定 ----------
-
 
 #[test]
 fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
@@ -237,7 +228,6 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
     let cert = make_valid_cert(gift_src, rs_src, bin, vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE]);
     let raw = cert.encode().expect("encode");
 
-
     // 1. 篡改任意 1 bit -> 尾部 SHA-256 摘要校验失败
     let mut tampered = raw.clone();
     tampered[20] ^= 0x01;
@@ -245,7 +235,6 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
         Gfc1V2Cert::parse_and_verify(&tampered, true),
         Err(CertError::BadCertDigest)
     );
-
 
     // 2. 源码 BLAKE3 不匹配
     let parsed = Gfc1V2Cert::parse_and_verify(&raw, true).expect("parse");
@@ -258,7 +247,6 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
         Err(CertError::GiftSourceHashMismatch)
     );
 
-
     // 3. Rust-0 SHA-256 不匹配
     assert_eq!(
         parsed.verify_bindings(&BindingInputs {
@@ -268,7 +256,6 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
         }),
         Err(CertError::Rust0ArtifactHashMismatch)
     );
-
 
     // 4. 二进制产物 BLAKE3 不匹配
     assert_eq!(
@@ -280,7 +267,6 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
         Err(CertError::TargetBinaryHashMismatch)
     );
 }
-
 
 #[test]
 fn neg_gfc1_v2_rejects_assumed_opcode_in_strict_mode_and_bad_magic() {
@@ -296,13 +282,11 @@ fn neg_gfc1_v2_rejects_assumed_opcode_in_strict_mode_and_bad_magic() {
     cert.header.flags = 0; // 未置位头标志，由 --strict 强制拦截
     let raw = cert.encode().expect("encode");
 
-
     assert_eq!(
         Gfc1V2Cert::parse_and_verify(&raw, true),
         Err(CertError::AssumedStepRejectedInStrictMode)
     );
     assert!(Gfc1V2Cert::parse_and_verify(&raw, false).is_ok());
-
 
     // 端到端 bundle 入口同样拒绝
     let res = verify_wall2_bundle(

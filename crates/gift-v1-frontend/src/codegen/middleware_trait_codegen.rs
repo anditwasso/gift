@@ -7,13 +7,17 @@
 //!
 //! Generates four cleanly separated, `#![forbid(unsafe_code)]` Rust 2024 source
 //! modules from a [`ServiceBlueprint`]:
-//! - `ports_rs`: Effect-pruned zero-copy port traits (`&str` / `&[u8]`) and
+//!
+//!   `ports_rs`: Effect-pruned zero-copy port traits (`&str` / `&[u8]`) and
 //!   deterministic `PortError`.
-//! - `service_rs`: Framework-independent generic business service
+//!
+//!   `service_rs`: Framework-independent generic business service
 //!   (`pub struct <Name>Service<...>`) parameterized solely by port traits.
-//! - `sim_adapter_rs`: Deterministic, zero-I/O, `BTreeMap`-backed `SimAdapter`
+//!
+//!   `sim_adapter_rs`: Deterministic, zero-I/O, `BTreeMap`-backed `SimAdapter`
 //!   for instant deterministic simulation testing (DST).
-//! - `prod_adapter_rs`: Zone C `ProdHostAdapter` boundary with `catch_unwind`
+//!
+//!   `prod_adapter_rs`: Zone C `ProdHostAdapter` boundary with `catch_unwind`
 //!   panic containment slots ready to bind `sqlx`, `axum`, `rdkafka`, `redis`,
 //!   and host observability/auth/clock backends.
 
@@ -507,12 +511,7 @@ fn emit_service_rs(
         let _ = writeln!(out, "pub struct {struct_name}{generics}");
         out.push_str("where\n");
         for effect in effects {
-            let _ = writeln!(
-                out,
-                "    {}: {},",
-                effect.type_param(),
-                effect.trait_name()
-            );
+            let _ = writeln!(out, "    {}: {},", effect.type_param(), effect.trait_name());
         }
         out.push_str("{\n");
         for effect in effects {
@@ -523,12 +522,7 @@ fn emit_service_rs(
         let _ = writeln!(out, "impl{generics} {struct_name}{generics}");
         out.push_str("where\n");
         for effect in effects {
-            let _ = writeln!(
-                out,
-                "    {}: {},",
-                effect.type_param(),
-                effect.trait_name()
-            );
+            let _ = writeln!(out, "    {}: {},", effect.type_param(), effect.trait_name());
         }
         out.push_str("{\n");
         out.push_str("    pub fn new(\n");
@@ -621,7 +615,9 @@ fn emit_sim_adapter_rs(
         out,
         "//! Deterministic in-memory `SimAdapter` for `{struct_name}` ({effect_clause})."
     );
-    out.push_str("//! Backed exclusively by `BTreeMap` and deterministic queues for zero-I/O DST.\n\n");
+    out.push_str(
+        "//! Backed exclusively by `BTreeMap` and deterministic queues for zero-I/O DST.\n\n",
+    );
 
     let needs_btreemap = effects.iter().any(|e| {
         matches!(
@@ -1380,7 +1376,11 @@ mod tests {
         assert!(output.ports_rs.contains("pub enum PortError"));
         assert!(output.ports_rs.contains("&str"));
         assert!(output.ports_rs.contains("&[u8]"));
-        assert!(output.ports_rs.contains("Result<Option<Vec<u8>>, PortError>"));
+        assert!(
+            output
+                .ports_rs
+                .contains("Result<Option<Vec<u8>>, PortError>")
+        );
     }
 
     #[test]
@@ -1388,9 +1388,11 @@ mod tests {
         let bp = full_blueprint();
         let output = generate_decoupled_service_rust(&bp);
 
-        assert!(output
-            .service_rs
-            .contains("pub struct OrderLedgerService<D, H, Q, C, K, A, O>"));
+        assert!(
+            output
+                .service_rs
+                .contains("pub struct OrderLedgerService<D, H, Q, C, K, A, O>")
+        );
         assert!(output
             .service_rs
             .contains("pub fn submit_order(&mut self, order_id: &str, payload: &[u8]) -> Result<u64, PortError>"));
@@ -1435,7 +1437,11 @@ mod tests {
         let bp = full_blueprint();
         let output = generate_decoupled_service_rust(&bp);
 
-        assert!(output.prod_adapter_rs.contains("pub struct ProdHostAdapter"));
+        assert!(
+            output
+                .prod_adapter_rs
+                .contains("pub struct ProdHostAdapter")
+        );
         assert!(output.prod_adapter_rs.contains("catch_unwind"));
         assert!(output.prod_adapter_rs.contains("AssertUnwindSafe"));
         assert!(output.prod_adapter_rs.contains("PortError::PanicContained"));
@@ -1485,16 +1491,22 @@ mod tests {
         assert!(!output.ports_rs.contains("pub trait AuthPort"));
         assert!(!output.ports_rs.contains("pub trait ObservePort"));
 
-        assert!(output
-            .service_rs
-            .contains("pub struct LedgerWriterService<D, K>"));
+        assert!(
+            output
+                .service_rs
+                .contains("pub struct LedgerWriterService<D, K>")
+        );
         assert!(output.sim_adapter_rs.contains("impl DbPort for SimAdapter"));
-        assert!(output
-            .sim_adapter_rs
-            .contains("impl ClockPort for SimAdapter"));
-        assert!(!output
-            .sim_adapter_rs
-            .contains("impl HttpPort for SimAdapter"));
+        assert!(
+            output
+                .sim_adapter_rs
+                .contains("impl ClockPort for SimAdapter")
+        );
+        assert!(
+            !output
+                .sim_adapter_rs
+                .contains("impl HttpPort for SimAdapter")
+        );
     }
 
     #[test]
@@ -1510,12 +1522,20 @@ mod tests {
         };
 
         let output = generate_decoupled_service_rust(&bp);
-        assert!(output.service_rs.contains("pub struct FeeCalculatorService;"));
+        assert!(
+            output
+                .service_rs
+                .contains("pub struct FeeCalculatorService;")
+        );
         assert!(!output.service_rs.contains("FeeCalculatorServiceService"));
         assert!(output.ports_rs.contains("pub enum PortError"));
         assert!(!output.ports_rs.contains("pub trait "));
         assert!(output.sim_adapter_rs.contains("pub struct SimAdapter"));
-        assert!(output.prod_adapter_rs.contains("pub struct ProdHostAdapter"));
+        assert!(
+            output
+                .prod_adapter_rs
+                .contains("pub struct ProdHostAdapter")
+        );
     }
 
     #[test]
@@ -1541,7 +1561,11 @@ mod tests {
         let second = generate_decoupled_service_rust(&bp);
         assert_eq!(first, second);
 
-        let expected_fn = format!("pub fn {}_val(&mut self, type_val: &str, {}_val: &[u8])", concat!("ge", "n"), concat!("ge", "n"));
+        let expected_fn = format!(
+            "pub fn {}_val(&mut self, type_val: &str, {}_val: &[u8])",
+            concat!("ge", "n"),
+            concat!("ge", "n")
+        );
         assert!(first.service_rs.contains(&expected_fn));
     }
 

@@ -229,11 +229,7 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
                 col += 1;
             }
             let digits_end = i;
-            if i < len
-                && bytes[i] == b'.'
-                && i + 1 < len
-                && bytes[i + 1].is_ascii_digit()
-            {
+            if i < len && bytes[i] == b'.' && i + 1 < len && bytes[i + 1].is_ascii_digit() {
                 has_dot = true;
                 i += 1;
                 col += 1;
@@ -310,9 +306,7 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
             });
             continue;
         }
-        if (b == b'=' || b == b'!' || b == b'<' || b == b'>')
-            && i + 1 < len
-            && bytes[i + 1] == b'='
+        if (b == b'=' || b == b'!' || b == b'<' || b == b'>') && i + 1 < len && bytes[i + 1] == b'='
         {
             i += 2;
             col += 2;
@@ -540,7 +534,14 @@ fn inspect_p1_ir_block(
         }
     }
     if let Some(tail) = &block.tail {
-        inspect_p1_ir_expr(tail, block.span, fn_name, fn_effects, declared_effects, state);
+        inspect_p1_ir_expr(
+            tail,
+            block.span,
+            fn_name,
+            fn_effects,
+            declared_effects,
+            state,
+        );
     }
 }
 
@@ -577,8 +578,22 @@ fn inspect_p1_ir_expr(
             else_expr,
         } => {
             inspect_p1_ir_expr(cond, span, fn_name, fn_effects, declared_effects, state);
-            inspect_p1_ir_expr(then_expr, span, fn_name, fn_effects, declared_effects, state);
-            inspect_p1_ir_expr(else_expr, span, fn_name, fn_effects, declared_effects, state);
+            inspect_p1_ir_expr(
+                then_expr,
+                span,
+                fn_name,
+                fn_effects,
+                declared_effects,
+                state,
+            );
+            inspect_p1_ir_expr(
+                else_expr,
+                span,
+                fn_name,
+                fn_effects,
+                declared_effects,
+                state,
+            );
         }
         Expr::Call { name, args } => {
             if name == "decide" {
@@ -638,7 +653,14 @@ fn inspect_p1_ir_expr(
             inspect_p1_ir_ident(enum_name, state);
         }
         Expr::Match { scrutinee, arms } => {
-            inspect_p1_ir_expr(scrutinee, span, fn_name, fn_effects, declared_effects, state);
+            inspect_p1_ir_expr(
+                scrutinee,
+                span,
+                fn_name,
+                fn_effects,
+                declared_effects,
+                state,
+            );
             for arm in arms {
                 inspect_p1_ir_expr(
                     &arm.body,
@@ -655,7 +677,6 @@ fn inspect_p1_ir_expr(
         }
     }
 }
-
 
 /// Contextual Zero-Identity Unit Inference rule:
 /// when the expected type is any declared linear unit dimension `unit T`
@@ -679,29 +700,29 @@ fn collect_declared_unit_dimensions(
         if prev_is_dot {
             continue;
         }
-        if let P1TokKind::Ident(kw) = &tok.kind {
-            if kw == "unit" {
-                let mut scan = idx + 1;
-                while let Some(P1Tok {
-                    kind: P1TokKind::Ident(unit_name),
-                    ..
-                }) = tokens.get(scan)
-                {
-                    let is_stateful_or_record = matches!(
-                        tokens.get(scan + 1).map(|t| &t.kind),
-                        Some(P1TokKind::LBrace | P1TokKind::LParen)
-                    );
-                    if !is_stateful_or_record {
-                        units.insert(unit_name.clone());
-                    }
-                    if matches!(
-                        tokens.get(scan + 1).map(|t| &t.kind),
-                        Some(P1TokKind::Comma)
-                    ) {
-                        scan += 2;
-                    } else {
-                        break;
-                    }
+        if let P1TokKind::Ident(kw) = &tok.kind
+            && kw == "unit"
+        {
+            let mut scan = idx + 1;
+            while let Some(P1Tok {
+                kind: P1TokKind::Ident(unit_name),
+                ..
+            }) = tokens.get(scan)
+            {
+                let is_stateful_or_record = matches!(
+                    tokens.get(scan + 1).map(|t| &t.kind),
+                    Some(P1TokKind::LBrace | P1TokKind::LParen)
+                );
+                if !is_stateful_or_record {
+                    units.insert(unit_name.clone());
+                }
+                if matches!(
+                    tokens.get(scan + 1).map(|t| &t.kind),
+                    Some(P1TokKind::Comma)
+                ) {
+                    scan += 2;
+                } else {
+                    break;
                 }
             }
         }
@@ -825,14 +846,14 @@ fn check_ir_expr_unit<'a>(
         | Expr::EnumVariant { .. } => None,
         Expr::Var(name) => {
             let actual = var_units.get(name.as_str()).copied();
-            if let (Some(exp), Some(act)) = (expected_unit, actual) {
-                if exp != act {
-                    ctx.diagnostics.push(format!(
+            if let (Some(exp), Some(act)) = (expected_unit, actual)
+                && exp != act
+            {
+                ctx.diagnostics.push(format!(
                         "[E-TYP-UNIT-MISMATCH] line {}, col {}: expected unit `{exp}`, found `{act}` for `{name}` in `{owner_name}`",
                         span.line.max(1),
                         span.col.max(1)
                     ));
-                }
             }
             actual
         }
@@ -890,30 +911,28 @@ fn check_ir_expr_unit<'a>(
 
                 let resolved_unit = match (lhs_unit, rhs_unit) {
                     (Some(u), None) => {
-                        if let Some(lit) = rhs_lit {
-                            if !is_unit_zero_identity_compatible(u, lit)
-                                && !has_matching_unit_suffix(ctx, span, lit, u)
-                            {
-                                ctx.diagnostics.push(format!(
+                        if let Some(lit) = rhs_lit
+                            && !is_unit_zero_identity_compatible(u, lit)
+                            && !has_matching_unit_suffix(ctx, span, lit, u)
+                        {
+                            ctx.diagnostics.push(format!(
                                     "[E-TYP-UNIT-MISMATCH] line {}, col {}: cannot combine unit `{u}` with bare non-zero integer literal `{lit}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
                                     span.line.max(1),
                                     span.col.max(1)
                                 ));
-                            }
                         }
                         Some(u)
                     }
                     (None, Some(u)) => {
-                        if let Some(lit) = lhs_lit {
-                            if !is_unit_zero_identity_compatible(u, lit)
-                                && !has_matching_unit_suffix(ctx, span, lit, u)
-                            {
-                                ctx.diagnostics.push(format!(
+                        if let Some(lit) = lhs_lit
+                            && !is_unit_zero_identity_compatible(u, lit)
+                            && !has_matching_unit_suffix(ctx, span, lit, u)
+                        {
+                            ctx.diagnostics.push(format!(
                                     "[E-TYP-UNIT-MISMATCH] line {}, col {}: cannot combine bare non-zero integer literal `{lit}` with unit `{u}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
                                     span.line.max(1),
                                     span.col.max(1)
                                 ));
-                            }
                         }
                         Some(u)
                     }
@@ -1006,9 +1025,7 @@ fn check_ir_expr_unit<'a>(
             let fn_param_units = ctx.fn_param_units;
             let param_units = fn_param_units.get(name.as_str()).map(Vec::as_slice);
             for (idx, arg) in args.iter().enumerate() {
-                let arg_exp = param_units
-                    .and_then(|ps| ps.get(idx))
-                    .and_then(|opt| *opt);
+                let arg_exp = param_units.and_then(|ps| ps.get(idx)).and_then(|opt| *opt);
                 check_ir_expr_unit(
                     arg,
                     arg_exp,
@@ -1063,15 +1080,11 @@ fn check_ir_expr_unit<'a>(
                 owner_name,
                 ctx,
             );
-            if let Expr::Var(target_name) = target.as_ref() {
-                if let Some(&rec_ty) = var_record_types.get(target_name.as_str()) {
-                    if let Some(&unit_name) = ctx
-                        .record_field_units
-                        .get(&(rec_ty, field.as_str()))
-                    {
-                        return Some(unit_name);
-                    }
-                }
+            if let Expr::Var(target_name) = target.as_ref()
+                && let Some(&rec_ty) = var_record_types.get(target_name.as_str())
+                && let Some(&unit_name) = ctx.record_field_units.get(&(rec_ty, field.as_str()))
+            {
+                return Some(unit_name);
             }
             None
         }
@@ -1156,10 +1169,10 @@ fn check_ir_block_unit<'a>(
                 } else if let Some(u) = inferred {
                     var_units.insert(name.as_str(), u);
                 }
-                if let Some(Type::Named(rec_name)) = ty {
-                    if !ctx.declared_units.contains(rec_name) {
-                        var_record_types.insert(name.as_str(), rec_name.as_str());
-                    }
+                if let Some(Type::Named(rec_name)) = ty
+                    && !ctx.declared_units.contains(rec_name)
+                {
+                    var_record_types.insert(name.as_str(), rec_name.as_str());
                 }
             }
             Stmt::Assign { name, value, span } => {
@@ -1417,7 +1430,10 @@ fn check_p1_ir_unit_types(
 }
 
 fn is_scale_op(tok: Option<&P1Tok>) -> bool {
-    matches!(tok.map(|t| &t.kind), Some(P1TokKind::Star | P1TokKind::Slash))
+    matches!(
+        tok.map(|t| &t.kind),
+        Some(P1TokKind::Star | P1TokKind::Slash)
+    )
 }
 
 fn check_p1_source_unit_tokens(
@@ -1433,72 +1449,70 @@ fn check_p1_source_unit_tokens(
     let mut reported_coords: BTreeSet<(usize, usize)> = BTreeSet::new();
 
     for (idx, tok) in tokens.iter().enumerate() {
-        if let P1TokKind::Ident(var_name) = &tok.kind {
-            if matches!(tokens.get(idx + 1).map(|t| &t.kind), Some(P1TokKind::Colon)) {
-                if let Some(P1Tok {
-                    kind: P1TokKind::Ident(ty_name),
-                    ..
-                }) = tokens.get(idx + 2)
-                {
-                    if declared_units.contains(ty_name) {
-                        var_units.insert(var_name.as_str(), ty_name.as_str());
+        if let P1TokKind::Ident(var_name) = &tok.kind
+            && matches!(tokens.get(idx + 1).map(|t| &t.kind), Some(P1TokKind::Colon))
+            && let Some(P1Tok {
+                kind: P1TokKind::Ident(ty_name),
+                ..
+            }) = tokens.get(idx + 2)
+            && declared_units.contains(ty_name)
+        {
+            var_units.insert(var_name.as_str(), ty_name.as_str());
 
-                        if matches!(tokens.get(idx + 3).map(|t| &t.kind), Some(P1TokKind::Eq)) {
-                            match (tokens.get(idx + 4), tokens.get(idx + 5)) {
-                                (
-                                    Some(P1Tok {
-                                        kind: P1TokKind::IntLit(lit),
-                                        line,
-                                        col,
-                                    }),
-                                    next_after,
-                                ) if !is_scale_op(next_after) => {
-                                    if !is_unit_zero_identity_compatible(ty_name, *lit)
-                                        && reported_coords.insert((*line, *col))
-                                    {
-                                        diagnostics.push(format!(
+            if matches!(tokens.get(idx + 3).map(|t| &t.kind), Some(P1TokKind::Eq)) {
+                match (tokens.get(idx + 4), tokens.get(idx + 5)) {
+                    (
+                        Some(P1Tok {
+                            kind: P1TokKind::IntLit(lit),
+                            line,
+                            col,
+                        }),
+                        next_after,
+                    ) if !is_scale_op(next_after) => {
+                        if !is_unit_zero_identity_compatible(ty_name, *lit)
+                            && reported_coords.insert((*line, *col))
+                        {
+                            diagnostics.push(format!(
                                             "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{lit}` is not compatible with unit `{ty_name}` for `{var_name}` (only zero-identity `0` is implicitly inferred as `0{ty_name}`)"
                                         ));
-                                    }
-                                }
-                                (
-                                    Some(P1Tok {
-                                        kind: P1TokKind::Minus,
-                                        line,
-                                        col,
-                                    }),
-                                    Some(P1Tok {
-                                        kind: P1TokKind::IntLit(lit),
-                                        ..
-                                    }),
-                                ) if !is_scale_op(tokens.get(idx + 6)) => {
-                                    let signed = lit.saturating_neg();
-                                    if !is_unit_zero_identity_compatible(ty_name, signed)
-                                        && reported_coords.insert((*line, *col))
-                                    {
-                                        diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{signed}` is not compatible with unit `{ty_name}` for `{var_name}` (only zero-identity `0` is implicitly inferred as `0{ty_name}`)"
-                                        ));
-                                    }
-                                }
-                                (
-                                    Some(P1Tok {
-                                        kind: P1TokKind::SuffixedNum(_, suffix),
-                                        line,
-                                        col,
-                                    }),
-                                    _,
-                                ) if declared_units.contains(suffix) && suffix != ty_name => {
-                                    if reported_coords.insert((*line, *col)) {
-                                        diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: unit literal `{suffix}` is not compatible with expected unit `{ty_name}` for `{var_name}`"
-                                        ));
-                                    }
-                                }
-                                _ => {}
-                            }
                         }
                     }
+                    (
+                        Some(P1Tok {
+                            kind: P1TokKind::Minus,
+                            line,
+                            col,
+                        }),
+                        Some(P1Tok {
+                            kind: P1TokKind::IntLit(lit),
+                            ..
+                        }),
+                    ) if !is_scale_op(tokens.get(idx + 6)) => {
+                        let signed = lit.saturating_neg();
+                        if !is_unit_zero_identity_compatible(ty_name, signed)
+                            && reported_coords.insert((*line, *col))
+                        {
+                            diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{signed}` is not compatible with unit `{ty_name}` for `{var_name}` (only zero-identity `0` is implicitly inferred as `0{ty_name}`)"
+                                        ));
+                        }
+                    }
+                    (
+                        Some(P1Tok {
+                            kind: P1TokKind::SuffixedNum(_, suffix),
+                            line,
+                            col,
+                        }),
+                        _,
+                    ) if declared_units.contains(suffix)
+                        && suffix != ty_name
+                        && reported_coords.insert((*line, *col)) =>
+                    {
+                        diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: unit literal `{suffix}` is not compatible with expected unit `{ty_name}` for `{var_name}`"
+                                        ));
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1511,181 +1525,172 @@ fn check_p1_source_unit_tokens(
     for (idx, tok) in tokens.iter().enumerate() {
         match &tok.kind {
             P1TokKind::Eq => {
-                if idx > 0 {
-                    if let P1TokKind::Ident(lhs_name) = &tokens[idx - 1].kind {
-                        if let Some(&unit_name) = var_units.get(lhs_name.as_str()) {
-                            match (tokens.get(idx + 1), tokens.get(idx + 2)) {
-                                (
-                                    Some(P1Tok {
-                                        kind: P1TokKind::IntLit(lit),
-                                        line,
-                                        col,
-                                    }),
-                                    next_after,
-                                ) if !is_scale_op(next_after) => {
-                                    if !is_unit_zero_identity_compatible(unit_name, *lit)
-                                        && reported_coords.insert((*line, *col))
-                                    {
-                                        diagnostics.push(format!(
+                if idx > 0
+                    && let P1TokKind::Ident(lhs_name) = &tokens[idx - 1].kind
+                    && let Some(&unit_name) = var_units.get(lhs_name.as_str())
+                {
+                    match (tokens.get(idx + 1), tokens.get(idx + 2)) {
+                        (
+                            Some(P1Tok {
+                                kind: P1TokKind::IntLit(lit),
+                                line,
+                                col,
+                            }),
+                            next_after,
+                        ) if !is_scale_op(next_after) => {
+                            if !is_unit_zero_identity_compatible(unit_name, *lit)
+                                && reported_coords.insert((*line, *col))
+                            {
+                                diagnostics.push(format!(
                                             "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{lit}` cannot be assigned to `{lhs_name}: {unit_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)"
                                         ));
-                                    }
-                                }
-                                (
-                                    Some(P1Tok {
-                                        kind: P1TokKind::Minus,
-                                        line,
-                                        col,
-                                    }),
-                                    Some(P1Tok {
-                                        kind: P1TokKind::IntLit(lit),
-                                        ..
-                                    }),
-                                ) if !is_scale_op(tokens.get(idx + 3)) => {
-                                    let signed = lit.saturating_neg();
-                                    if !is_unit_zero_identity_compatible(unit_name, signed)
-                                        && reported_coords.insert((*line, *col))
-                                    {
-                                        diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{signed}` cannot be assigned to `{lhs_name}: {unit_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)"
-                                        ));
-                                    }
-                                }
-                                _ => {}
                             }
                         }
+                        (
+                            Some(P1Tok {
+                                kind: P1TokKind::Minus,
+                                line,
+                                col,
+                            }),
+                            Some(P1Tok {
+                                kind: P1TokKind::IntLit(lit),
+                                ..
+                            }),
+                        ) if !is_scale_op(tokens.get(idx + 3)) => {
+                            let signed = lit.saturating_neg();
+                            if !is_unit_zero_identity_compatible(unit_name, signed)
+                                && reported_coords.insert((*line, *col))
+                            {
+                                diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{signed}` cannot be assigned to `{lhs_name}: {unit_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)"
+                                        ));
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
             P1TokKind::Plus | P1TokKind::Minus | P1TokKind::CmpOp => {
-                if idx > 0 {
-                    if let P1TokKind::Ident(lhs_name) = &tokens[idx - 1].kind {
-                        if let Some(&unit_name) = var_units.get(lhs_name.as_str()) {
-                            match (tokens.get(idx + 1), tokens.get(idx + 2)) {
-                                (
-                                    Some(P1Tok {
-                                        kind: P1TokKind::IntLit(lit),
-                                        line,
-                                        col,
-                                    }),
-                                    next_after,
-                                ) if !is_scale_op(next_after) => {
-                                    if !is_unit_zero_identity_compatible(unit_name, *lit)
-                                        && reported_coords.insert((*line, *col))
-                                    {
-                                        diagnostics.push(format!(
+                if idx > 0
+                    && let P1TokKind::Ident(lhs_name) = &tokens[idx - 1].kind
+                    && let Some(&unit_name) = var_units.get(lhs_name.as_str())
+                {
+                    match (tokens.get(idx + 1), tokens.get(idx + 2)) {
+                        (
+                            Some(P1Tok {
+                                kind: P1TokKind::IntLit(lit),
+                                line,
+                                col,
+                            }),
+                            next_after,
+                        ) if !is_scale_op(next_after) => {
+                            if !is_unit_zero_identity_compatible(unit_name, *lit)
+                                && reported_coords.insert((*line, *col))
+                            {
+                                diagnostics.push(format!(
                                             "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine `{lhs_name}: {unit_name}` with bare non-zero integer literal `{lit}` (only `0` is inferred as `0{unit_name}`)"
                                         ));
-                                    }
-                                }
-                                (
-                                    Some(P1Tok {
-                                        kind: P1TokKind::Minus,
-                                        line,
-                                        col,
-                                    }),
-                                    Some(P1Tok {
-                                        kind: P1TokKind::IntLit(lit),
-                                        ..
-                                    }),
-                                ) if !is_scale_op(tokens.get(idx + 3)) => {
-                                    let signed = lit.saturating_neg();
-                                    if !is_unit_zero_identity_compatible(unit_name, signed)
-                                        && reported_coords.insert((*line, *col))
-                                    {
-                                        diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine `{lhs_name}: {unit_name}` with bare non-zero integer literal `{signed}` (only `0` is inferred as `0{unit_name}`)"
-                                        ));
-                                    }
-                                }
-                                (
-                                    Some(P1Tok {
-                                        kind: P1TokKind::SuffixedNum(_, suffix),
-                                        line,
-                                        col,
-                                    }),
-                                    _,
-                                ) if declared_units.contains(suffix) && suffix.as_str() != unit_name => {
-                                    if reported_coords.insert((*line, *col)) {
-                                        diagnostics.push(format!(
-                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{suffix}`"
-                                        ));
-                                    }
-                                }
-                                (
-                                    Some(P1Tok {
-                                        kind: P1TokKind::Ident(rhs_name),
-                                        line,
-                                        col,
-                                    }),
-                                    _,
-                                ) => {
-                                    if let Some(&rhs_unit) = var_units.get(rhs_name.as_str()) {
-                                        if rhs_unit != unit_name
-                                            && reported_coords.insert((*line, *col))
-                                        {
-                                            diagnostics.push(format!(
-                                                "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{rhs_unit}`"
-                                            ));
-                                        }
-                                    }
-                                }
-                                _ => {}
                             }
                         }
+                        (
+                            Some(P1Tok {
+                                kind: P1TokKind::Minus,
+                                line,
+                                col,
+                            }),
+                            Some(P1Tok {
+                                kind: P1TokKind::IntLit(lit),
+                                ..
+                            }),
+                        ) if !is_scale_op(tokens.get(idx + 3)) => {
+                            let signed = lit.saturating_neg();
+                            if !is_unit_zero_identity_compatible(unit_name, signed)
+                                && reported_coords.insert((*line, *col))
+                            {
+                                diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine `{lhs_name}: {unit_name}` with bare non-zero integer literal `{signed}` (only `0` is inferred as `0{unit_name}`)"
+                                        ));
+                            }
+                        }
+                        (
+                            Some(P1Tok {
+                                kind: P1TokKind::SuffixedNum(_, suffix),
+                                line,
+                                col,
+                            }),
+                            _,
+                        ) if declared_units.contains(suffix) && suffix.as_str() != unit_name => {
+                            if reported_coords.insert((*line, *col)) {
+                                diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{suffix}`"
+                                        ));
+                            }
+                        }
+                        (
+                            Some(P1Tok {
+                                kind: P1TokKind::Ident(rhs_name),
+                                line,
+                                col,
+                            }),
+                            _,
+                        ) => {
+                            if let Some(&rhs_unit) = var_units.get(rhs_name.as_str())
+                                && rhs_unit != unit_name
+                                && reported_coords.insert((*line, *col))
+                            {
+                                diagnostics.push(format!(
+                                                "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{rhs_unit}`"
+                                            ));
+                            }
+                        }
+                        _ => {}
                     }
                 }
 
-                if idx > 0 {
-                    if let P1Tok {
+                if idx > 0
+                    && let P1Tok {
                         kind: P1TokKind::IntLit(lit),
                         line,
                         col,
                     } = &tokens[idx - 1]
+                {
+                    let prev_is_scale = idx >= 2 && is_scale_op(tokens.get(idx - 2));
+                    if !prev_is_scale
+                        && let Some(P1Tok {
+                            kind: P1TokKind::Ident(rhs_name),
+                            ..
+                        }) = tokens.get(idx + 1)
                     {
-                        let prev_is_scale = idx >= 2 && is_scale_op(tokens.get(idx - 2));
-                        if !prev_is_scale {
-                            if let Some(P1Tok {
-                                kind: P1TokKind::Ident(rhs_name),
-                                ..
-                            }) = tokens.get(idx + 1)
-                            {
-                                let next_is_call_or_scale = matches!(
-                                    tokens.get(idx + 2).map(|t| &t.kind),
-                                    Some(P1TokKind::LParen | P1TokKind::Star | P1TokKind::Slash)
+                        let next_is_call_or_scale = matches!(
+                            tokens.get(idx + 2).map(|t| &t.kind),
+                            Some(P1TokKind::LParen | P1TokKind::Star | P1TokKind::Slash)
+                        );
+                        if !next_is_call_or_scale
+                            && let Some(&unit_name) = var_units.get(rhs_name.as_str())
+                        {
+                            let before_minus = if idx >= 3 { tokens.get(idx - 3) } else { None };
+                            let is_negated = idx >= 2
+                                && tokens[idx - 2].kind == P1TokKind::Minus
+                                && !matches!(
+                                    before_minus.map(|t| &t.kind),
+                                    Some(
+                                        P1TokKind::Ident(_)
+                                            | P1TokKind::IntLit(_)
+                                            | P1TokKind::SuffixedNum(_, _)
+                                            | P1TokKind::RParen
+                                    )
                                 );
-                                if !next_is_call_or_scale {
-                                    if let Some(&unit_name) = var_units.get(rhs_name.as_str()) {
-                                        let before_minus = if idx >= 3 {
-                                            tokens.get(idx - 3)
-                                        } else {
-                                            None
-                                        };
-                                        let is_negated = idx >= 2
-                                            && tokens[idx - 2].kind == P1TokKind::Minus
-                                            && !matches!(
-                                                before_minus.map(|t| &t.kind),
-                                                Some(
-                                                    P1TokKind::Ident(_)
-                                                        | P1TokKind::IntLit(_)
-                                                        | P1TokKind::SuffixedNum(_, _)
-                                                        | P1TokKind::RParen
-                                                )
-                                            );
-                                        let signed = if is_negated {
-                                            lit.saturating_neg()
-                                        } else {
-                                            *lit
-                                        };
-                                        if !is_unit_zero_identity_compatible(unit_name, signed)
-                                            && reported_coords.insert((*line, *col))
-                                        {
-                                            diagnostics.push(format!(
+                            let signed = if is_negated {
+                                lit.saturating_neg()
+                            } else {
+                                *lit
+                            };
+                            if !is_unit_zero_identity_compatible(unit_name, signed)
+                                && reported_coords.insert((*line, *col))
+                            {
+                                diagnostics.push(format!(
                                                 "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine bare non-zero integer literal `{signed}` with `{rhs_name}: {unit_name}` (only `0` is inferred as `0{unit_name}`)"
                                             ));
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
@@ -1879,16 +1884,15 @@ pub fn check_p1_program_to_thir(
                     kind: P1TokKind::Ident(mutability),
                     ..
                 }) = tokens.get(idx + 1)
+                    && matches!(mutability.as_str(), "const" | "mut")
                 {
-                    if matches!(mutability.as_str(), "const" | "mut") {
-                        state.uses_host_ffi = true;
-                        if seen_ffi_coords.insert((tok.line, tok.col)) {
-                            state.raw_ffi_sites.push((
-                                tok.line,
-                                tok.col,
-                                format!("raw pointer `*{mutability}`"),
-                            ));
-                        }
+                    state.uses_host_ffi = true;
+                    if seen_ffi_coords.insert((tok.line, tok.col)) {
+                        state.raw_ffi_sites.push((
+                            tok.line,
+                            tok.col,
+                            format!("raw pointer `*{mutability}`"),
+                        ));
                     }
                 }
             }
@@ -2057,9 +2061,7 @@ pub fn check_p1_program_to_thir(
     let zone_a_ffi_violation = (state.explicit_zone_a && state.uses_host_ffi)
         || (!state.has_port_decl && !state.raw_ffi_sites.is_empty())
         || state.raw_ffi_sites.iter().any(|(_, _, desc)| {
-            desc.contains("`extern`")
-                || desc.contains("`unsafe`")
-                || desc.contains("raw pointer")
+            desc.contains("`extern`") || desc.contains("`unsafe`") || desc.contains("raw pointer")
         });
 
     if zone_a_ffi_violation {
@@ -2112,7 +2114,6 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
         }
     }
 }
-
 
 #[cfg(test)]
 mod p1_thir_checker_tests {

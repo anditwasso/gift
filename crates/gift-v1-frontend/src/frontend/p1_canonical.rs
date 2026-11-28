@@ -11,10 +11,14 @@
 //! and Single-Spine Stages 1–5 verification bridge (`spine_driver::spine_p1_check_source`).
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strict 22-keyword P-1 zero-overload budget (16 global + 4 contextual + 2 loop-domain)
-//! - Zero `HashMap`/`HashSet` nondeterminism
-//! - Direct end-to-end bridging into the unified P-1 Single-Spine driver
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strict 22-keyword P-1 zero-overload budget (16 global + 4 contextual + 2 loop-domain)
+//!
+//!   Zero `HashMap`/`HashSet` nondeterminism
+//!
+//!   Direct end-to-end bridging into the unified P-1 Single-Spine driver
 
 // ============================================================================
 // Canonical Re-Exports: P-1 Lexer, CST Parser, Direct Lowerer & Spine Driver
@@ -80,7 +84,12 @@ impl P1CanonicalFrontend {
             let errs = lex_out
                 .diagnostics
                 .iter()
-                .map(|d| format!("[{}] {} ({}:{})", d.code, d.message, d.span.line, d.span.col))
+                .map(|d| {
+                    format!(
+                        "[{}] {} ({}:{})",
+                        d.code, d.message, d.span.line, d.span.col
+                    )
+                })
                 .collect();
             return Err(errs);
         }
@@ -90,7 +99,12 @@ impl P1CanonicalFrontend {
             let errs = cst
                 .diagnostics
                 .iter()
-                .map(|d| format!("[{}] {} ({}:{})", d.code, d.message, d.span.line, d.span.col))
+                .map(|d| {
+                    format!(
+                        "[{}] {} ({}:{})",
+                        d.code, d.message, d.span.line, d.span.col
+                    )
+                })
                 .collect();
             return Err(errs);
         }
@@ -107,7 +121,12 @@ impl P1CanonicalFrontend {
             let errs = hir
                 .diagnostics
                 .iter()
-                .map(|d| format!("[{}] {} ({}:{})", d.code, d.message, d.span.line, d.span.col))
+                .map(|d| {
+                    format!(
+                        "[{}] {} ({}:{})",
+                        d.code, d.message, d.span.line, d.span.col
+                    )
+                })
                 .collect();
             return Err(errs);
         }

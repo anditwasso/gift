@@ -18,7 +18,7 @@ inductive PushResult (α : Type) (cap : Nat) where
   | accepted (q : BoundedQueue α cap)
   | backpressure (q : BoundedQueue α cap)
 
-def BoundedQueue.empty (cap : Nat) : BoundedQueue α cap :=
+def BoundedQueue.empty {α : Type} (cap : Nat) : BoundedQueue α cap :=
   { items := [], bounded := Nat.zero_le cap }
 
 def BoundedQueue.tryPush {α : Type} {cap : Nat} (q : BoundedQueue α cap) (x : α) : PushResult α cap :=

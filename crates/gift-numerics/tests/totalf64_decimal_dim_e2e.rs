@@ -18,9 +18,9 @@ fn hash_of<T: Hash>(value: &T) -> u64 {
 
 #[test]
 fn gate31_decimal_double_entry_conservation() {
-    let alice: Decimal<2> = Decimal::from_mantissa(100_00); // 100.00
-    let bob: Decimal<2> = Decimal::from_mantissa(50_00); // 50.00
-    let amt: Decimal<2> = Decimal::from_mantissa(25_75); // 25.75
+    let alice: Decimal<2> = Decimal::from_mantissa(10_000); // 100.00
+    let bob: Decimal<2> = Decimal::from_mantissa(5_000); // 50.00
+    let amt: Decimal<2> = Decimal::from_mantissa(2_575); // 25.75
 
     let initial_sum = alice.checked_add(bob).expect("initial sum fits");
     let (alice_after, bob_after) =
@@ -110,21 +110,8 @@ fn gate31_total_f64_bits_canonical_zero_nan_and_btreeset_transitivity() {
 
     let mut set = BTreeSet::new();
     for v in [
-        max_nan,
-        pos_two,
-        neg_zero,
-        neg_inf,
-        pos_inf,
-        snan_neg,
-        pos_sub,
-        neg_one,
-        pos_zero,
-        neg_sub,
-        pos_big,
-        neg_big,
-        pos_one,
-        neg_two,
-        qnan_pos,
+        max_nan, pos_two, neg_zero, neg_inf, pos_inf, snan_neg, pos_sub, neg_one, pos_zero,
+        neg_sub, pos_big, neg_big, pos_one, neg_two, qnan_pos,
     ] {
         set.insert(v);
     }
@@ -218,7 +205,13 @@ fn gate31_dimvec_and_qty_dimensional_safety() {
         distance.checked_div(Qty::new(0, DimVec::SECOND)),
         Err(NumericError::DivisionByZero)
     );
-    let max_m = Qty::new(1, DimVec { m: i8::MAX, ..dim_one() });
+    let max_m = Qty::new(
+        1,
+        DimVec {
+            m: i8::MAX,
+            ..dim_one()
+        },
+    );
     assert_eq!(
         max_m.checked_mul(Qty::new(1, DimVec::METER)),
         Err(NumericError::Overflow)

@@ -6,20 +6,24 @@
 //! Cold Error-Path Outlining Pass.
 //!
 //! Operates as a pure, deterministic post-lowering pass over emitted Rust-0 source:
-//! 1. **Strength Reduction** (`reduce_arith_strength`): for variables proven
+//!
+//!   **Strength Reduction** (`reduce_arith_strength`): for variables proven
 //!    non-negative by Wall 2 (or typed unsigned), rewrites power-of-two multiply,
 //!    divide, and remainder into exact bit-shift and bit-mask operations
 //!    (`x * 2^k -> x << k`, `x / 2^k -> x >> k`, `x % 2^k -> x & (2^k - 1)`),
 //!    preserving precedence and integer suffixes. Unproven (potentially negative)
 //!    signed variables are never strength-reduced.
-//! 2. **Algebraic Identity Simplification**: eliminates neutral-element and
+//!
+//!   **Algebraic Identity Simplification**: eliminates neutral-element and
 //!    absorbing-element arithmetic (`x + 0 -> x`, `0 + x -> x`, `x - 0 -> x`,
 //!    `x * 1 -> x`, `1 * x -> x`, `x * 0 -> 0`, `0 * x -> 0`) on side-effect-free
 //!    expressions.
-//! 3. **Branchless Min/Max Lowering**: lowers branchy two-way integer selection
+//!
+//!   **Branchless Min/Max Lowering**: lowers branchy two-way integer selection
 //!    (`if a < b { a } else { b }` -> `a.min(b)`, `if a > b { a } else { b }` -> `a.max(b)`)
 //!    so LLVM emits branchless `cmov`/min/max instructions.
-//! 4. **Cold Error-Path Outlining** (`outline_cold_error_helpers`): annotates every
+//!
+//!   **Cold Error-Path Outlining** (`outline_cold_error_helpers`): annotates every
 //!    emitted error-constructing helper function with `#[cold]` and `#[inline(never)]`
 //!    (replacing any conflicting `#[inline]` / `#[inline(always)]`) so LLVM keeps
 //!    the hot execution path compact in L1i cache.
@@ -128,43 +132,48 @@ pub struct BranchlessPassReport {
 /// Reduces arithmetic strength and simplifies algebraic identities in `expr`.
 ///
 /// Semantics-preserving rules:
-/// - For expressions proven non-negative via `non_neg`:
-///   - `x * 2^k` and `2^k * x` (`k >= 1`) -> `x << k`
-///   - `x / 2^k` (`k >= 1`) -> `x >> k`
-///   - `x % 2^k` (`k >= 1`) -> `x & (2^k - 1)`
-/// - For any side-effect-free integer expression:
-///   - `x + 0`, `0 + x`, `x - 0` -> `x`
-///   - `x * 1`, `1 * x` -> `x`
-///   - `x * 0`, `0 * x` -> `0`
+///
+///   For expressions proven non-negative via `non_neg`:
+///
+///   `x * 2^k` and `2^k * x` (`k >= 1`) -> `x << k`
+///
+///   `x / 2^k` (`k >= 1`) -> `x >> k`
+///
+///   `x % 2^k` (`k >= 1`) -> `x & (2^k - 1)`
+///
+///   For any side-effect-free integer expression:
+///
+///   `x + 0`, `0 + x`, `x - 0` -> `x`
+///
+///   `x * 1`, `1 * x` -> `x`
+///
+///   `x * 0`, `0 * x` -> `0`
 #[must_use]
-pub fn reduce_arith_strength(
-    expr: &str,
-    non_neg: &BTreeSet<String>,
-) -> StrengthReductionResult {
+pub fn reduce_arith_strength(expr: &str, non_neg: &BTreeSet<String>) -> StrengthReductionResult {
     let trimmed = expr.trim();
     if trimmed.is_empty() {
         return empty_reduction_result(expr);
     }
 
-    if let Some(tokens) = tokenize_arith(trimmed) {
-        if let Some(ast) = parse_arith_expr(&tokens) {
-            let mut stats = ReductionAccumulator::default();
-            let reduced = reduce_ast_fixpoint(ast, non_neg, &mut stats);
-            let rewritten = if stats.total_rewrites == 0 {
-                trimmed.to_string()
-            } else {
-                render_arith_expr(&reduced)
-            };
-            return StrengthReductionResult {
-                rewritten,
-                total_rewrites: stats.total_rewrites,
-                shift_mul_count: stats.shift_mul_count,
-                shift_div_count: stats.shift_div_count,
-                mask_rem_count: stats.mask_rem_count,
-                algebraic_identity_count: stats.algebraic_identity_count,
-                records: stats.records,
-            };
-        }
+    if let Some(tokens) = tokenize_arith(trimmed)
+        && let Some(ast) = parse_arith_expr(&tokens)
+    {
+        let mut stats = ReductionAccumulator::default();
+        let reduced = reduce_ast_fixpoint(ast, non_neg, &mut stats);
+        let rewritten = if stats.total_rewrites == 0 {
+            trimmed.to_string()
+        } else {
+            render_arith_expr(&reduced)
+        };
+        return StrengthReductionResult {
+            rewritten,
+            total_rewrites: stats.total_rewrites,
+            shift_mul_count: stats.shift_mul_count,
+            shift_div_count: stats.shift_div_count,
+            mask_rem_count: stats.mask_rem_count,
+            algebraic_identity_count: stats.algebraic_identity_count,
+            records: stats.records,
+        };
     }
 
     // Fallback for expressions containing calls, indexing, or method chains:
@@ -205,65 +214,62 @@ pub fn outline_cold_error_helpers(rust_source: &str) -> ColdOutliningReport {
     while line_idx < lines.len() {
         let line = lines[line_idx];
         let code_slice = strip_comments_updating_depth(line, &mut block_comment_depth);
-        if let Some(fn_name) = extract_fn_decl_name(&code_slice) {
-            if let Some((body_open_line, body_close_line, sig_text, body_text)) =
+        if let Some(fn_name) = extract_fn_decl_name(&code_slice)
+            && let Some((body_open_line, body_close_line, sig_text, body_text)) =
                 extract_fn_sig_and_body(&lines, line_idx)
-            {
-                let return_ty = extract_return_type(&sig_text);
-                if is_error_constructing_helper(&fn_name, &return_ty, &body_text) {
-                    total_error_helpers_verified += 1;
-                    let attr_start = find_preceding_attr_block_start(&lines, line_idx);
-                    let mut has_cold = false;
-                    let mut has_inline_never = false;
-                    let mut conflicting_inline_lines: BTreeSet<usize> = BTreeSet::new();
+        {
+            let return_ty = extract_return_type(&sig_text);
+            if is_error_constructing_helper(&fn_name, &return_ty, &body_text) {
+                total_error_helpers_verified += 1;
+                let attr_start = find_preceding_attr_block_start(&lines, line_idx);
+                let mut has_cold = false;
+                let mut has_inline_never = false;
+                let mut conflicting_inline_lines: BTreeSet<usize> = BTreeSet::new();
 
-                    let mut k = attr_start;
-                    while k < line_idx {
-                        let attr_trimmed = lines[k].trim();
-                        if attr_trimmed == "#[cold]" {
-                            has_cold = true;
-                        } else if attr_trimmed == "#[inline(never)]" {
-                            has_inline_never = true;
-                        } else if attr_trimmed == "#[inline]"
-                            || attr_trimmed == "#[inline(always)]"
-                        {
-                            conflicting_inline_lines.insert(k);
-                        }
-                        k += 1;
+                let mut k = attr_start;
+                while k < line_idx {
+                    let attr_trimmed = lines[k].trim();
+                    if attr_trimmed == "#[cold]" {
+                        has_cold = true;
+                    } else if attr_trimmed == "#[inline(never)]" {
+                        has_inline_never = true;
+                    } else if attr_trimmed == "#[inline]" || attr_trimmed == "#[inline(always)]" {
+                        conflicting_inline_lines.insert(k);
                     }
-
-                    let need_cold = !has_cold;
-                    let need_inline_never = !has_inline_never;
-
-                    if !need_cold && !need_inline_never && conflicting_inline_lines.is_empty() {
-                        already_cold_functions.push(fn_name);
-                    } else {
-                        let indent = leading_whitespace(line).to_string();
-                        if need_cold {
-                            cold_attrs_added += 1;
-                        }
-                        let replaced_count = conflicting_inline_lines.len();
-                        conflicting_inline_replaced += replaced_count;
-                        if need_inline_never {
-                            inline_never_attrs_added += 1;
-                        }
-                        outlined_functions.push(fn_name);
-                        edits.insert(
-                            attr_start,
-                            ColdFnEdit {
-                                indent,
-                                insert_cold: need_cold,
-                                insert_inline_never: need_inline_never && replaced_count == 0,
-                                already_has_inline_never: has_inline_never,
-                                replace_inline_lines: conflicting_inline_lines,
-                            },
-                        );
-                    }
-
-                    // Advance past header; keep scanning inside impl/mod blocks if nested,
-                    // but jump to body_open_line + 1 only if body is non-trivial.
-                    let _ = (body_open_line, body_close_line);
+                    k += 1;
                 }
+
+                let need_cold = !has_cold;
+                let need_inline_never = !has_inline_never;
+
+                if !need_cold && !need_inline_never && conflicting_inline_lines.is_empty() {
+                    already_cold_functions.push(fn_name);
+                } else {
+                    let indent = leading_whitespace(line).to_string();
+                    if need_cold {
+                        cold_attrs_added += 1;
+                    }
+                    let replaced_count = conflicting_inline_lines.len();
+                    conflicting_inline_replaced += replaced_count;
+                    if need_inline_never {
+                        inline_never_attrs_added += 1;
+                    }
+                    outlined_functions.push(fn_name);
+                    edits.insert(
+                        attr_start,
+                        ColdFnEdit {
+                            indent,
+                            insert_cold: need_cold,
+                            insert_inline_never: need_inline_never && replaced_count == 0,
+                            already_has_inline_never: has_inline_never,
+                            replace_inline_lines: conflicting_inline_lines,
+                        },
+                    );
+                }
+
+                // Advance past header; keep scanning inside impl/mod blocks if nested,
+                // but jump to body_open_line + 1 only if body is non-trivial.
+                let _ = (body_open_line, body_close_line);
             }
         }
         line_idx += 1;
@@ -376,29 +382,20 @@ pub fn apply_branchless_and_strength_pass(
             fn_unsigned_vars.clear();
             fn_signed_vars.clear();
             fn_explicit_non_neg_proofs.clear();
-            in_fn_params = record_fn_header_params(
-                trimmed,
-                &mut fn_unsigned_vars,
-                &mut fn_signed_vars,
-            );
+            in_fn_params =
+                record_fn_header_params(trimmed, &mut fn_unsigned_vars, &mut fn_signed_vars);
             rewritten_lines.push(raw_line.to_string());
             continue;
         }
 
         if in_fn_params {
-            in_fn_params = record_fn_continuation_params(
-                trimmed,
-                &mut fn_unsigned_vars,
-                &mut fn_signed_vars,
-            );
+            in_fn_params =
+                record_fn_continuation_params(trimmed, &mut fn_unsigned_vars, &mut fn_signed_vars);
             rewritten_lines.push(raw_line.to_string());
             continue;
         }
 
-        if trimmed.is_empty()
-            || trimmed.starts_with('#')
-            || is_declaration_header(trimmed)
-        {
+        if trimmed.is_empty() || trimmed.starts_with('#') || is_declaration_header(trimmed) {
             rewritten_lines.push(raw_line.to_string());
             continue;
         }
@@ -428,7 +425,8 @@ pub fn apply_branchless_and_strength_pass(
         }
 
         let indent = leading_whitespace(code_part);
-        let trailing_ws_before_comment = trailing_whitespace_before_comment(code_part, comment_part);
+        let trailing_ws_before_comment =
+            trailing_whitespace_before_comment(code_part, comment_part);
 
         let mut current = trimmed.to_string();
 
@@ -548,7 +546,10 @@ pub fn infer_non_negative_vars_from_source(rust_source: &str) -> ProvenNonNegati
 
         // Check `let [mut] name: <ty> = ...`
         if let Some(after_let) = trimmed.strip_prefix("let ") {
-            let after_mut = after_let.trim_start().strip_prefix("mut ").unwrap_or(after_let);
+            let after_mut = after_let
+                .trim_start()
+                .strip_prefix("mut ")
+                .unwrap_or(after_let);
             if let Some((lhs, rest)) = after_mut.split_once(':') {
                 let var_name = lhs.trim();
                 let ty_part = rest
@@ -623,7 +624,10 @@ fn collect_module_var_signedness_summary(
         }
 
         if let Some(after_let) = trimmed.strip_prefix("let ") {
-            let after_mut = after_let.trim_start().strip_prefix("mut ").unwrap_or(after_let);
+            let after_mut = after_let
+                .trim_start()
+                .strip_prefix("mut ")
+                .unwrap_or(after_let);
             if let Some((lhs, rest)) = after_mut.split_once(':') {
                 let var_name = lhs.trim();
                 let ty_part = rest
@@ -852,7 +856,10 @@ impl BinOp {
     }
 
     fn is_non_assoc_rhs(self) -> bool {
-        matches!(self, Self::Sub | Self::Div | Self::Rem | Self::Shl | Self::Shr)
+        matches!(
+            self,
+            Self::Sub | Self::Div | Self::Rem | Self::Shl | Self::Shr
+        )
     }
 }
 
@@ -868,7 +875,10 @@ enum ArithToken {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ArithExpr {
     Var(String),
-    IntLit { value: u128, suffix: String },
+    IntLit {
+        value: u128,
+        suffix: String,
+    },
     Grouped(Box<ArithExpr>),
     UnaryNeg(Box<ArithExpr>),
     BinOp {
@@ -1020,9 +1030,7 @@ fn tokenize_arith(input: &str) -> Option<Vec<ArithToken>> {
 
         if b.is_ascii_digit() {
             let start = i;
-            while i < bytes.len()
-                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_')
-            {
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                 i += 1;
             }
             // Reject decimal points (e.g., numeric dot-access or non-integer literal).
@@ -1074,12 +1082,12 @@ fn parse_int_literal(raw: &str) -> Option<(u128, String)> {
     let mut digits_part = raw;
     let mut suffix = String::new();
     for sfx in INT_SUFFIXES {
-        if let Some(prefix) = raw.strip_suffix(sfx) {
-            if !prefix.is_empty() {
-                digits_part = prefix;
-                suffix = sfx.to_string();
-                break;
-            }
+        if let Some(prefix) = raw.strip_suffix(sfx)
+            && !prefix.is_empty()
+        {
+            digits_part = prefix;
+            suffix = sfx.to_string();
+            break;
         }
     }
 
@@ -1088,12 +1096,20 @@ fn parse_int_literal(raw: &str) -> Option<(u128, String)> {
         return None;
     }
 
-    let value = if let Some(hex) = cleaned.strip_prefix("0x").or_else(|| cleaned.strip_prefix("0X"))
+    let value = if let Some(hex) = cleaned
+        .strip_prefix("0x")
+        .or_else(|| cleaned.strip_prefix("0X"))
     {
         u128::from_str_radix(hex, 16).ok()?
-    } else if let Some(bin) = cleaned.strip_prefix("0b").or_else(|| cleaned.strip_prefix("0B")) {
+    } else if let Some(bin) = cleaned
+        .strip_prefix("0b")
+        .or_else(|| cleaned.strip_prefix("0B"))
+    {
         u128::from_str_radix(bin, 2).ok()?
-    } else if let Some(oct) = cleaned.strip_prefix("0o").or_else(|| cleaned.strip_prefix("0O")) {
+    } else if let Some(oct) = cleaned
+        .strip_prefix("0o")
+        .or_else(|| cleaned.strip_prefix("0O"))
+    {
         u128::from_str_radix(oct, 8).ok()?
     } else {
         cleaned.parse::<u128>().ok()?
@@ -1266,29 +1282,29 @@ fn reduce_ast_once(
                 BinOp::Mul => {
                     // ONLY fold `x * 0 -> 0` / `0 * x -> 0` for simple pure identifiers or literals.
                     // Never fold expressions containing `/`, `%`, or `(` (which could trap or have side effects).
-                    if let ArithExpr::IntLit { value: 0, suffix } = &rhs {
-                        if is_simple_pure_zero_fold_operand(&lhs) {
-                            let zero = ArithExpr::IntLit {
-                                value: 0,
-                                suffix: suffix.clone(),
-                            };
-                            let before = render_arith_expr(&node);
-                            let after = render_arith_expr(&zero);
-                            stats.record(RewriteKind::MulZeroAbsorb, before, after);
-                            return zero;
-                        }
+                    if let ArithExpr::IntLit { value: 0, suffix } = &rhs
+                        && is_simple_pure_zero_fold_operand(&lhs)
+                    {
+                        let zero = ArithExpr::IntLit {
+                            value: 0,
+                            suffix: suffix.clone(),
+                        };
+                        let before = render_arith_expr(&node);
+                        let after = render_arith_expr(&zero);
+                        stats.record(RewriteKind::MulZeroAbsorb, before, after);
+                        return zero;
                     }
-                    if let ArithExpr::IntLit { value: 0, suffix } = &lhs {
-                        if is_simple_pure_zero_fold_operand(&rhs) {
-                            let zero = ArithExpr::IntLit {
-                                value: 0,
-                                suffix: suffix.clone(),
-                            };
-                            let before = render_arith_expr(&node);
-                            let after = render_arith_expr(&zero);
-                            stats.record(RewriteKind::MulZeroAbsorb, before, after);
-                            return zero;
-                        }
+                    if let ArithExpr::IntLit { value: 0, suffix } = &lhs
+                        && is_simple_pure_zero_fold_operand(&rhs)
+                    {
+                        let zero = ArithExpr::IntLit {
+                            value: 0,
+                            suffix: suffix.clone(),
+                        };
+                        let before = render_arith_expr(&node);
+                        let after = render_arith_expr(&zero);
+                        stats.record(RewriteKind::MulZeroAbsorb, before, after);
+                        return zero;
                     }
                     if matches!(unwrap_grouped(&rhs), ArithExpr::IntLit { value: 1, .. }) {
                         let before = render_arith_expr(&node);
@@ -1309,89 +1325,85 @@ fn reduce_ast_once(
             // 2. Strength reductions (ONLY when operand is proven non-negative and constant is 2^k, k >= 1).
             match op {
                 BinOp::Mul => {
-                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&rhs) {
-                        if *value >= 2
-                            && value.is_power_of_two()
-                            && is_proven_non_negative_expr(&lhs, non_neg)
-                        {
-                            let shift = u128::from(value.trailing_zeros());
-                            let replacement = ArithExpr::BinOp {
-                                op: BinOp::Shl,
-                                lhs: Box::new(lhs),
-                                rhs: Box::new(ArithExpr::IntLit {
-                                    value: shift,
-                                    suffix: String::new(),
-                                }),
-                            };
-                            let before = render_arith_expr(&node);
-                            let after = render_arith_expr(&replacement);
-                            stats.record(RewriteKind::MulPow2ToShiftLeft, before, after);
-                            return replacement;
-                        }
+                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&rhs)
+                        && *value >= 2
+                        && value.is_power_of_two()
+                        && is_proven_non_negative_expr(&lhs, non_neg)
+                    {
+                        let shift = u128::from(value.trailing_zeros());
+                        let replacement = ArithExpr::BinOp {
+                            op: BinOp::Shl,
+                            lhs: Box::new(lhs),
+                            rhs: Box::new(ArithExpr::IntLit {
+                                value: shift,
+                                suffix: String::new(),
+                            }),
+                        };
+                        let before = render_arith_expr(&node);
+                        let after = render_arith_expr(&replacement);
+                        stats.record(RewriteKind::MulPow2ToShiftLeft, before, after);
+                        return replacement;
                     }
-                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&lhs) {
-                        if *value >= 2
-                            && value.is_power_of_two()
-                            && is_proven_non_negative_expr(&rhs, non_neg)
-                        {
-                            let shift = u128::from(value.trailing_zeros());
-                            let replacement = ArithExpr::BinOp {
-                                op: BinOp::Shl,
-                                lhs: Box::new(rhs),
-                                rhs: Box::new(ArithExpr::IntLit {
-                                    value: shift,
-                                    suffix: String::new(),
-                                }),
-                            };
-                            let before = render_arith_expr(&node);
-                            let after = render_arith_expr(&replacement);
-                            stats.record(RewriteKind::MulPow2ToShiftLeft, before, after);
-                            return replacement;
-                        }
+                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&lhs)
+                        && *value >= 2
+                        && value.is_power_of_two()
+                        && is_proven_non_negative_expr(&rhs, non_neg)
+                    {
+                        let shift = u128::from(value.trailing_zeros());
+                        let replacement = ArithExpr::BinOp {
+                            op: BinOp::Shl,
+                            lhs: Box::new(rhs),
+                            rhs: Box::new(ArithExpr::IntLit {
+                                value: shift,
+                                suffix: String::new(),
+                            }),
+                        };
+                        let before = render_arith_expr(&node);
+                        let after = render_arith_expr(&replacement);
+                        stats.record(RewriteKind::MulPow2ToShiftLeft, before, after);
+                        return replacement;
                     }
                 }
                 BinOp::Div => {
-                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&rhs) {
-                        if *value >= 2
-                            && value.is_power_of_two()
-                            && is_proven_non_negative_expr(&lhs, non_neg)
-                        {
-                            let shift = u128::from(value.trailing_zeros());
-                            let replacement = ArithExpr::BinOp {
-                                op: BinOp::Shr,
-                                lhs: Box::new(lhs),
-                                rhs: Box::new(ArithExpr::IntLit {
-                                    value: shift,
-                                    suffix: String::new(),
-                                }),
-                            };
-                            let before = render_arith_expr(&node);
-                            let after = render_arith_expr(&replacement);
-                            stats.record(RewriteKind::DivPow2ToShiftRight, before, after);
-                            return replacement;
-                        }
+                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&rhs)
+                        && *value >= 2
+                        && value.is_power_of_two()
+                        && is_proven_non_negative_expr(&lhs, non_neg)
+                    {
+                        let shift = u128::from(value.trailing_zeros());
+                        let replacement = ArithExpr::BinOp {
+                            op: BinOp::Shr,
+                            lhs: Box::new(lhs),
+                            rhs: Box::new(ArithExpr::IntLit {
+                                value: shift,
+                                suffix: String::new(),
+                            }),
+                        };
+                        let before = render_arith_expr(&node);
+                        let after = render_arith_expr(&replacement);
+                        stats.record(RewriteKind::DivPow2ToShiftRight, before, after);
+                        return replacement;
                     }
                 }
                 BinOp::Rem => {
-                    if let ArithExpr::IntLit { value, suffix } = unwrap_grouped(&rhs) {
-                        if *value >= 2
-                            && value.is_power_of_two()
-                            && is_proven_non_negative_expr(&lhs, non_neg)
-                        {
-                            let mask = value - 1;
-                            let replacement = ArithExpr::BinOp {
-                                op: BinOp::BitAnd,
-                                lhs: Box::new(lhs),
-                                rhs: Box::new(ArithExpr::IntLit {
-                                    value: mask,
-                                    suffix: suffix.clone(),
-                                }),
-                            };
-                            let before = render_arith_expr(&node);
-                            let after = render_arith_expr(&replacement);
-                            stats.record(RewriteKind::RemPow2ToBitMask, before, after);
-                            return replacement;
-                        }
+                    if let ArithExpr::IntLit { value, suffix } = unwrap_grouped(&rhs)
+                        && *value >= 2
+                        && value.is_power_of_two()
+                        && is_proven_non_negative_expr(&lhs, non_neg)
+                    {
+                        let mask = value - 1;
+                        let replacement = ArithExpr::BinOp {
+                            op: BinOp::BitAnd,
+                            lhs: Box::new(lhs),
+                            rhs: Box::new(ArithExpr::IntLit {
+                                value: mask,
+                                suffix: suffix.clone(),
+                            }),
+                        };
+                        let before = render_arith_expr(&node);
+                        let after = render_arith_expr(&replacement);
+                        stats.record(RewriteKind::RemPow2ToBitMask, before, after);
+                        return replacement;
                     }
                 }
                 _ => {}
@@ -1473,20 +1485,20 @@ fn reduce_delimited_subexpressions(
             let close = if b == b'(' { b')' } else { b']' };
             if let Some(end_idx) = find_matching_delim(bytes, i, b, close) {
                 let inner = &expr[i + 1..end_idx];
-                if let Some(tokens) = tokenize_arith(inner.trim()) {
-                    if let Some(ast) = parse_arith_expr(&tokens) {
-                        let before_count = stats.total_rewrites;
-                        let reduced = reduce_ast_fixpoint(ast, non_neg, &mut stats);
-                        out.push(b as char);
-                        if stats.total_rewrites > before_count {
-                            out.push_str(&render_arith_expr(&reduced));
-                        } else {
-                            out.push_str(inner);
-                        }
-                        out.push(close as char);
-                        i = end_idx + 1;
-                        continue;
+                if let Some(tokens) = tokenize_arith(inner.trim())
+                    && let Some(ast) = parse_arith_expr(&tokens)
+                {
+                    let before_count = stats.total_rewrites;
+                    let reduced = reduce_ast_fixpoint(ast, non_neg, &mut stats);
+                    out.push(b as char);
+                    if stats.total_rewrites > before_count {
+                        out.push_str(&render_arith_expr(&reduced));
+                    } else {
+                        out.push_str(inner);
                     }
+                    out.push(close as char);
+                    i = end_idx + 1;
+                    continue;
                 }
             }
         }
@@ -1540,10 +1552,14 @@ fn find_matching_delim(bytes: &[u8], start: usize, open: u8, close: u8) -> Optio
 // ---------------------------------------------------------------------------
 
 /// Rewrites single-line branchy integer min/max selections:
-/// - `if a < b { a } else { b }` / `if a <= b { a } else { b }` -> `a.min(b)`
-/// - `if a < b { b } else { a }` / `if a <= b { b } else { a }` -> `a.max(b)`
-/// - `if a > b { a } else { b }` / `if a >= b { a } else { b }` -> `a.max(b)`
-/// - `if a > b { b } else { a }` / `if a >= b { b } else { a }` -> `a.min(b)`
+///
+///   `if a < b { a } else { b }` / `if a <= b { a } else { b }` -> `a.min(b)`
+///
+///   `if a < b { b } else { a }` / `if a <= b { b } else { a }` -> `a.max(b)`
+///
+///   `if a > b { a } else { b }` / `if a >= b { a } else { b }` -> `a.max(b)`
+///
+///   `if a > b { b } else { a }` / `if a >= b { b } else { a }` -> `a.min(b)`
 fn rewrite_branchless_min_max_in_line(line: &str) -> Option<(String, String, String)> {
     let if_pos = line.find("if ")?;
     // Ensure `if` is not part of a longer identifier like `diff `.
@@ -1859,17 +1875,16 @@ fn split_statement_expression(trimmed: &str) -> Option<(&str, &str, &str)> {
         && !trimmed.starts_with("while ")
         && !trimmed.starts_with("for ")
         && !trimmed.starts_with("match ")
+        && let Some(eq_pos) = find_assignment_eq(trimmed)
     {
-        if let Some(eq_pos) = find_assignment_eq(trimmed) {
-            let after_eq = &trimmed[eq_pos + 1..];
-            let ws_len = after_eq.len() - after_eq.trim_start().len();
-            let prefix = &trimmed[..eq_pos + 1 + ws_len];
-            let rhs = &after_eq[ws_len..];
-            if let Some(expr) = rhs.strip_suffix(';') {
-                return Some((prefix, expr.trim(), ";"));
-            }
-            return Some((prefix, rhs.trim(), ""));
+        let after_eq = &trimmed[eq_pos + 1..];
+        let ws_len = after_eq.len() - after_eq.trim_start().len();
+        let prefix = &trimmed[..eq_pos + 1 + ws_len];
+        let rhs = &after_eq[ws_len..];
+        if let Some(expr) = rhs.strip_suffix(';') {
+            return Some((prefix, expr.trim(), ";"));
         }
+        return Some((prefix, rhs.trim(), ""));
     }
 
     // Tail expression or expression statement.
@@ -2066,11 +2081,7 @@ fn trailing_whitespace_before_comment<'a>(code_part: &'a str, comment_part: &str
     }
     let trimmed_len = code_part.trim_end().len();
     let ws = &code_part[trimmed_len..];
-    if ws.is_empty() {
-        " "
-    } else {
-        ws
-    }
+    if ws.is_empty() { " " } else { ws }
 }
 
 fn is_valid_ident(s: &str) -> bool {
@@ -2276,8 +2287,14 @@ fn err_already_cold() -> &'static str {
 ";
         let first = outline_cold_error_helpers(src);
         assert_eq!(first.total_error_helpers_verified, 2);
-        assert_eq!(first.outlined_functions, vec!["err_capacity_exceeded".to_string()]);
-        assert_eq!(first.already_cold_functions, vec!["err_already_cold".to_string()]);
+        assert_eq!(
+            first.outlined_functions,
+            vec!["err_capacity_exceeded".to_string()]
+        );
+        assert_eq!(
+            first.already_cold_functions,
+            vec!["err_already_cold".to_string()]
+        );
         assert_eq!(first.cold_attrs_added, 1);
         assert_eq!(first.conflicting_inline_replaced, 1);
         assert!(!first.rust_source.contains("#[inline(always)]"));
@@ -2326,12 +2343,20 @@ fn err_out_of_bounds() -> &'static str {
         assert_eq!(report.branchless_min_max_rewrites, 2);
         assert_eq!(report.cold_outlining.cold_attrs_added, 1);
 
-        assert!(report.rust_source.contains("// Comment should remain intact: x * 8 and y / 4"));
+        assert!(
+            report
+                .rust_source
+                .contains("// Comment should remain intact: x * 8 and y / 4")
+        );
         assert!(report.rust_source.contains("let stride = x << 3;"));
         assert!(report.rust_source.contains("let bucket = x >> 4;"));
         assert!(report.rust_source.contains("let lane = x & 7;"));
         assert!(report.rust_source.contains("let identity = y;"));
-        assert!(report.rust_source.contains("let clamped = stride.min(limit);"));
+        assert!(
+            report
+                .rust_source
+                .contains("let clamped = stride.min(limit);")
+        );
         assert!(report.rust_source.contains("let upper = bucket.max(lane);"));
         assert!(
             report
@@ -2388,13 +2413,23 @@ pub fn signed_fn(x: i64) -> i64 {
         let report = apply_branchless_and_strength_pass(src, &inferred);
         assert_eq!(report.shift_div_reductions, 1);
         assert_eq!(report.mask_rem_reductions, 1);
-        assert!(report.rust_source.contains("pub fn unsigned_fn(x: u64) -> u64 {\n    let q = x >> 3;\n    let r = x & 3;"));
-        assert!(report.rust_source.contains("pub fn signed_fn(x: i64) -> i64 {\n    let q = x / 8;\n    let r = x % 4;"));
+        assert!(report.rust_source.contains(
+            "pub fn unsigned_fn(x: u64) -> u64 {\n    let q = x >> 3;\n    let r = x & 3;"
+        ));
+        assert!(
+            report.rust_source.contains(
+                "pub fn signed_fn(x: i64) -> i64 {\n    let q = x / 8;\n    let r = x % 4;"
+            )
+        );
 
         // Even if a caller manually passes `non_neg = {"x"}`, signed_fn must NOT be polluted.
         let manual_non_neg = non_neg_set(&["x"]);
         let report2 = apply_branchless_and_strength_pass(src, &manual_non_neg);
-        assert!(report2.rust_source.contains("pub fn signed_fn(x: i64) -> i64 {\n    let q = x / 8;\n    let r = x % 4;"));
+        assert!(
+            report2.rust_source.contains(
+                "pub fn signed_fn(x: i64) -> i64 {\n    let q = x / 8;\n    let r = x % 4;"
+            )
+        );
     }
 
     #[test]

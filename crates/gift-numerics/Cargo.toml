@@ -8,7 +8,6 @@ categories.workspace = true
 keywords.workspace = true
 readme.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Exact fixed-point Decimal<S>, canonical bit-level TotalF64Bits total order, and Z^7 SI dimensional algebra (1:1 aligned with Gift08_TotalF64OrderAndDecimalDim.lean)"
 
 [dependencies]

@@ -5,13 +5,17 @@
 //! Deterministic O(1) String Interner, Flat Typed Arena, and Flat Symbol Table.
 //!
 //! Core memory and symbol primitives for the Gift v1 frontend and compiler spine:
-//! - [`SymbolId`]: compact 32-bit deterministic identifier for interned strings.
-//! - [`StringInterner`]: contiguous UTF-8 byte buffer with O(1) `resolve` and
+//!
+//!   [`SymbolId`]: compact 32-bit deterministic identifier for interned strings.
+//!
+//!   [`StringInterner`]: contiguous UTF-8 byte buffer with O(1) `resolve` and
 //!   deterministic O(log N) `lookup` backed by `BTreeMap` (zero nondeterminism).
-//! - [`Idx<T>`] / [`IdxRange<T>`] / [`TypedArena<T>`]: flat, contiguous,
+//!
+//!   [`Idx<T>`] / [`IdxRange<T>`] / [`TypedArena<T>`]: flat, contiguous,
 //!   type-safe memory pool with O(1) `alloc`/`get`/`get_mut`, zero pointer
 //!   chasing, and Structure-of-Arrays (SoA) friendly dense indices.
-//! - [`SymbolTable<V>`]: O(1) flat symbol table backed by `Vec<Option<V>>`,
+//!
+//!   [`SymbolTable<V>`]: O(1) flat symbol table backed by `Vec<Option<V>>`,
 //!   eliminating linear scans while preserving deterministic `SymbolId` order.
 
 use serde::{Deserialize, Serialize};

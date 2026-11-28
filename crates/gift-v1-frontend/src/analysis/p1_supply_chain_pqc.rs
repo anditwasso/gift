@@ -8,7 +8,8 @@
 //!
 //! # Minimal Pareto-Optimal Architecture Lock (#31-#34)
 //!
-//! - **#31 Per-Dependency Static Effect-Budget Sandbox**:
+//!
+//!   **#31 Per-Dependency Static Effect-Budget Sandbox**:
 //!   Enforces declarative `gift.toml` per-dependency effect port allowlists
 //!   (`DepEffectAllowlist`) statically over the resolved package graph using
 //!   sorted `BTreeMap`/`BTreeSet` fixed-point closure. Rejects unauthorized
@@ -17,7 +18,8 @@
 //!   authority requests with `E-SEC-DEP-AMBIENT-AUTHORITY`. Zero runtime
 //!   sandboxing overhead and +0 language keywords.
 //!
-//! - **#32 Zero-RCE Build Isolation Policy**:
+//!
+//!   **#32 Zero-RCE Build Isolation Policy**:
 //!   Eliminates compile-time arbitrary code execution in Zone C by combining
 //!   `deny.toml` + `cargo-vet` verification evidence with an offline,
 //!   network-isolated, read-only-source sandbox policy (`ZoneCBuildPolicy`).
@@ -25,7 +27,8 @@
 //!   requesting network, filesystem-write, or environment-secret access are
 //!   deterministically rejected by `audit_zero_rce_build_policy`.
 //!
-//! - **#33 SLSA L3/L4 DSSE Provenance Envelope & CycloneDX SBOM**:
+//!
+//!   **#33 SLSA L3/L4 DSSE Provenance Envelope & CycloneDX SBOM**:
 //!   Produces an in-toto Statement v1 / SLSA Provenance v1.0 attestation
 //!   (`SlsaProvenanceV1`) wrapped in a DSSE v1.0 envelope (`DsseEnvelope`)
 //!   with canonical PAE (`DSSEv1`) encoding for Sigstore Cosign signing.
@@ -33,7 +36,8 @@
 //!   a canonical CycloneDX 1.5 JSON SBOM digest, and the Zone C build
 //!   isolation policy digest.
 //!
-//! - **#34 Crypto Agility `AlgId` Envelope & Hybrid PQC**:
+//!
+//!   **#34 Crypto Agility `AlgId` Envelope & Hybrid PQC**:
 //!   Defines a forward-compatible, versioned binary wire envelope
 //!   (`CryptoAgileEnvelope`, magic `GFTAGL01`, version 1) parameterized by
 //!   immutable `u16` `AlgId` discriminants (`MlKem768X25519`, `MlDsa65Ed25519`,
@@ -162,7 +166,7 @@ pub fn base64_encode(input: &[u8]) -> String {
 /// RFC 4648 standard Base64 decoder (strict padding and alphabet validation).
 pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
     let bytes = input.as_bytes();
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err("invalid base64 length".to_owned());
     }
     if bytes.is_empty() {
@@ -595,11 +599,16 @@ pub struct BuildIsolationAudit {
 /// Audit a Zone C build snapshot against `ZoneCBuildPolicy`.
 ///
 /// Enforces:
-/// 1. `deny.toml` presence and clean `cargo-deny` check.
-/// 2. `cargo-vet` certification on every crate in the dependency graph.
-/// 3. Offline, network-isolated, read-only-source sandbox execution.
-/// 4. Strict SHA-256 pinning for any `build.rs` script.
-/// 5. Explicit capability confinement for any proc-macro crate (blocking
+///
+///   `deny.toml` presence and clean `cargo-deny` check.
+///
+///   `cargo-vet` certification on every crate in the dependency graph.
+///
+///   Offline, network-isolated, read-only-source sandbox execution.
+///
+///   Strict SHA-256 pinning for any `build.rs` script.
+///
+///   Explicit capability confinement for any proc-macro crate (blocking
 ///    network, filesystem writes, and unapproved environment reads).
 pub fn audit_zero_rce_build_policy(
     policy: &ZoneCBuildPolicy,
@@ -1019,11 +1028,17 @@ pub fn emit_slsa_dsse_provenance(req: &ProvenanceEmitRequest) -> ProvenanceBundl
     sbom_digest.insert("sha256".to_owned(), sbom_sha256.clone());
 
     let mut policy_digest = BTreeMap::new();
-    policy_digest.insert("sha256".to_owned(), req.build_isolation_policy_sha256.clone());
+    policy_digest.insert(
+        "sha256".to_owned(),
+        req.build_isolation_policy_sha256.clone(),
+    );
 
     let mut external_parameters = BTreeMap::new();
     external_parameters.insert("artifact".to_owned(), req.artifact_name.clone());
-    external_parameters.insert("sourceMerkleSha256".to_owned(), merkle_source_sha256.clone());
+    external_parameters.insert(
+        "sourceMerkleSha256".to_owned(),
+        merkle_source_sha256.clone(),
+    );
     external_parameters.insert("sbomSha256".to_owned(), sbom_sha256.clone());
 
     let mut internal_parameters = BTreeMap::new();
@@ -1114,7 +1129,9 @@ pub fn emit_slsa_dsse_provenance(req: &ProvenanceEmitRequest) -> ProvenanceBundl
 }
 
 /// Verify internal binding consistency of an emitted [`ProvenanceBundle`].
-pub fn verify_dsse_envelope_binding(bundle: &ProvenanceBundle) -> Result<(), ProvenanceVerifyError> {
+pub fn verify_dsse_envelope_binding(
+    bundle: &ProvenanceBundle,
+) -> Result<(), ProvenanceVerifyError> {
     let raw_payload =
         base64_decode(&bundle.envelope.payload).map_err(ProvenanceVerifyError::InvalidBase64)?;
     let decoded_stmt: SlsaProvenanceV1 = serde_json::from_slice(&raw_payload)
@@ -1247,7 +1264,10 @@ pub enum CryptoAgilityError {
     UnsupportedVersion(u16),
     UnknownAlgId(u16),
     EmptyDomainSeparator,
-    InvalidNonceLength { expected: usize, actual: usize },
+    InvalidNonceLength {
+        expected: usize,
+        actual: usize,
+    },
     FieldLengthOverflow,
     TruncatedFrame,
     TrailingBytes,
@@ -1279,7 +1299,11 @@ impl fmt::Display for CryptoAgilityError {
             Self::TrailingBytes => write!(f, "unexpected trailing bytes in wire frame"),
             Self::IntegrityTagMismatch => write!(f, "envelope integrity tag verification failed"),
             Self::AlgorithmUnregistered(alg) => {
-                write!(f, "algorithm {} is not registered in policy", alg.canonical_name())
+                write!(
+                    f,
+                    "algorithm {} is not registered in policy",
+                    alg.canonical_name()
+                )
             }
             Self::AlgorithmSunsetExpired {
                 alg,
@@ -1494,17 +1518,18 @@ impl CryptoAgileEnvelope {
             *pos = end;
             Ok(u64::from_le_bytes(arr))
         };
-        let read_slice = |buf: &[u8], pos: &mut usize, len: usize| -> Result<Vec<u8>, CryptoAgilityError> {
-            let end = pos
-                .checked_add(len)
-                .ok_or(CryptoAgilityError::TruncatedFrame)?;
-            if end > buf.len() {
-                return Err(CryptoAgilityError::TruncatedFrame);
-            }
-            let slice = buf[*pos..end].to_vec();
-            *pos = end;
-            Ok(slice)
-        };
+        let read_slice =
+            |buf: &[u8], pos: &mut usize, len: usize| -> Result<Vec<u8>, CryptoAgilityError> {
+                let end = pos
+                    .checked_add(len)
+                    .ok_or(CryptoAgilityError::TruncatedFrame)?;
+                if end > buf.len() {
+                    return Err(CryptoAgilityError::TruncatedFrame);
+                }
+                let slice = buf[*pos..end].to_vec();
+                *pos = end;
+                Ok(slice)
+            };
 
         let wire_version = read_u16(body, &mut cursor)?;
         if wire_version != CRYPTO_AGILE_WIRE_VERSION {
@@ -1512,13 +1537,15 @@ impl CryptoAgileEnvelope {
         }
 
         let alg_raw = read_u16(body, &mut cursor)?;
-        let alg_id = AlgId::from_wire_u16(alg_raw).ok_or(CryptoAgilityError::UnknownAlgId(alg_raw))?;
+        let alg_id =
+            AlgId::from_wire_u16(alg_raw).ok_or(CryptoAgilityError::UnknownAlgId(alg_raw))?;
         let flags = read_u16(body, &mut cursor)?;
         let created_epoch_secs = read_u64(body, &mut cursor)?;
 
         let key_len = read_u16(body, &mut cursor)? as usize;
         let key_bytes = read_slice(body, &mut cursor, key_len)?;
-        let key_id = String::from_utf8(key_bytes).map_err(|_| CryptoAgilityError::TruncatedFrame)?;
+        let key_id =
+            String::from_utf8(key_bytes).map_err(|_| CryptoAgilityError::TruncatedFrame)?;
 
         let dom_len = read_u16(body, &mut cursor)? as usize;
         let dom_bytes = read_slice(body, &mut cursor, dom_len)?;
@@ -1725,8 +1752,14 @@ transitive_policy = "strict"
     #[test]
     fn test_dim33_slsa_l4_dsse_provenance_and_sbom_binding() {
         let mut source_files = BTreeMap::new();
-        source_files.insert("src/main.gift".to_owned(), b"fn main() -> Int { 42 }".to_vec());
-        source_files.insert("gift.toml".to_owned(), b"[package]\nname = \"demo\"\n".to_vec());
+        source_files.insert(
+            "src/main.gift".to_owned(),
+            b"fn main() -> Int { 42 }".to_vec(),
+        );
+        source_files.insert(
+            "gift.toml".to_owned(),
+            b"[package]\nname = \"demo\"\n".to_vec(),
+        );
 
         let req = ProvenanceEmitRequest {
             artifact_name: "demo-linux-x86_64".to_owned(),

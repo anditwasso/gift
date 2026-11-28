@@ -4,13 +4,11 @@
 //!
 //! Standalone test command: `rustc --edition 2024 --test crates/gift-runtime-ledger/src/distributed/cps_async_bridge.rs`
 
-
 use core::cmp::Reverse;
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use std::collections::{BTreeMap, BinaryHeap};
-
 
 /// Host call descriptor (pure-data yield seam; never leaks `Future` or runtime handles into `core_m0`/`dist_m2`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +18,6 @@ pub enum HostCall {
     SleepUntil { deadline_ms: u64 },
 }
 
-
 /// Deterministic reply returned by the host driver.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostReply {
@@ -28,7 +25,6 @@ pub enum HostReply {
     StreamItem(Option<i64>),
     TimerFired { now_ms: u64 },
 }
-
 
 /// Single-step progress result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +34,6 @@ pub enum StepResult<Out> {
     Cancelled,
     TimedOut,
 }
-
 
 /// Persistent state-machine checkpoint snapshot (aligned with the GSP2 deterministic snapshot model).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +47,6 @@ pub struct CpsSnapshot {
     pub cancel_requested: bool,
 }
 
-
 /// State-machine restore or scheduling error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CpsError {
@@ -60,11 +54,9 @@ pub enum CpsError {
     InvalidStateTag(u32),
 }
 
-
 /// Unified contract for persisted CPS state machines.
 pub trait PersistedCps: Send + Unpin {
     type Output: Clone + PartialEq + core::fmt::Debug + Send;
-
 
     fn schema_hash(&self) -> u64;
     fn step(&mut self, reply: Option<HostReply>, now_ms: u64) -> StepResult<Self::Output>;
@@ -74,7 +66,6 @@ pub trait PersistedCps: Send + Unpin {
     fn checkpoint(&self) -> CpsSnapshot;
     fn restore(&mut self, snap: &CpsSnapshot) -> Result<(), CpsError>;
 }
-
 
 /// Colorless straight-line IR (user code requires no `async`/`await` coloring).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +96,6 @@ pub enum StraightLineExpr {
         multiplier: i64,
     },
 }
-
 
 /// Feeds canonical domain-tagged structural bytes of `expr` into a BLAKE3 hasher.
 fn blake3_feed_expr(expr: &StraightLineExpr, hasher: &mut blake3::Hasher) {
@@ -160,19 +150,16 @@ fn blake3_hash_expr(expr: &StraightLineExpr) -> ([u8; 32], u64) {
     blake3_feed_expr(expr, &mut hasher);
     let digest = *hasher.finalize().as_bytes();
     let prefix = u64::from_le_bytes([
-        digest[0], digest[1], digest[2], digest[3],
-        digest[4], digest[5], digest[6], digest[7],
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
     ]);
     (digest, prefix)
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BranchSide {
     Left,
     Right,
 }
-
 
 impl BranchSide {
     fn flip(self) -> Self {
@@ -182,7 +169,6 @@ impl BranchSide {
         }
     }
 }
-
 
 /// Lowered recursive state-machine node (all state stored explicitly; no implicit call stack).
 #[derive(Debug, Clone)]
@@ -246,7 +232,6 @@ enum LoweredNode {
         cancelled: bool,
     },
 }
-
 
 impl LoweredNode {
     fn from_expr(expr: &StraightLineExpr) -> Self {
@@ -316,7 +301,6 @@ impl LoweredNode {
         }
     }
 
-
     fn request_cancel(&mut self) {
         match self {
             Self::Pure { cancelled, .. }
@@ -360,7 +344,6 @@ impl LoweredNode {
         }
     }
 
-
     fn is_cancelled(&self) -> bool {
         match self {
             Self::Pure { cancelled, .. }
@@ -372,7 +355,6 @@ impl LoweredNode {
             | Self::ForInStream { cancelled, .. } => *cancelled,
         }
     }
-
 
     fn drained_losers(&self) -> u32 {
         match self {
@@ -394,7 +376,6 @@ impl LoweredNode {
         }
     }
 
-
     fn state_tag(&self) -> u32 {
         match self {
             Self::Pure { done, .. } => 10 + u32::from(*done),
@@ -408,7 +389,6 @@ impl LoweredNode {
             Self::ForInStream { done, .. } => 70 + u32::from(*done),
         }
     }
-
 
     fn step(&mut self, mut reply: Option<HostReply>, now_ms: u64) -> StepResult<i64> {
         match self {
@@ -436,7 +416,6 @@ impl LoweredNode {
                 StepResult::Ready(*delta)
             }
 
-
             Self::YieldOnce {
                 value,
                 yielded,
@@ -454,7 +433,6 @@ impl LoweredNode {
                 *done = true;
                 StepResult::Ready(*value)
             }
-
 
             Self::Seq {
                 steps,
@@ -484,7 +462,6 @@ impl LoweredNode {
                 }
             }
 
-
             Self::Parallel {
                 left,
                 right,
@@ -499,7 +476,6 @@ impl LoweredNode {
                     right.request_cancel();
                 }
 
-
                 // Route HostReply back to the branch that initiated the suspension first.
                 if let Some(side) = waiting_on.take() {
                     let branch = match side {
@@ -512,7 +488,8 @@ impl LoweredNode {
                             return StepResult::Yielded(call);
                         }
                         other => {
-                            let failed = matches!(other, StepResult::Cancelled | StepResult::TimedOut);
+                            let failed =
+                                matches!(other, StepResult::Cancelled | StepResult::TimedOut);
                             match side {
                                 BranchSide::Left => {
                                     *left_res = Some(other);
@@ -530,7 +507,6 @@ impl LoweredNode {
                         }
                     }
                 }
-
 
                 // Deterministic lexical poll order (Left = 0, Right = 1).
                 loop {
@@ -581,7 +557,6 @@ impl LoweredNode {
                     break;
                 }
 
-
                 // Both branches finished (including mandatory loser drain); combine via result lattice.
                 match (left_res.clone(), right_res.clone()) {
                     (Some(StepResult::Ready(l)), Some(StepResult::Ready(r))) => {
@@ -593,7 +568,6 @@ impl LoweredNode {
                     _ => StepResult::Cancelled,
                 }
             }
-
 
             Self::Race {
                 left,
@@ -613,7 +587,6 @@ impl LoweredNode {
                     right.request_cancel();
                 }
 
-
                 // 1. Deliver the HostReply for the previous yield.
                 if let Some(side) = waiting_on.take() {
                     let res = match side {
@@ -632,7 +605,6 @@ impl LoweredNode {
                     }
                 }
 
-
                 // 2. Check for a winner; if found, cancel the loser immediately.
                 if winner.is_none() {
                     if let Some(StepResult::Ready(v)) = left_done {
@@ -645,7 +617,6 @@ impl LoweredNode {
                         *left_stashed = None;
                     }
                 }
-
 
                 // 3. Mandatory Loser Drain: fully drain the losing branch before returning the winner.
                 if let Some((win_side, win_val)) = *winner {
@@ -671,7 +642,6 @@ impl LoweredNode {
                     }
                     return StepResult::Ready(win_val);
                 }
-
 
                 // 4. No winner yet: advance both branches in fair round-robin order (Left <-> Right).
                 for _ in 0..2 {
@@ -751,7 +721,6 @@ impl LoweredNode {
                     }
                 }
 
-
                 // If neither branch is Ready (both Cancelled/TimedOut).
                 if matches!(left_done, Some(StepResult::TimedOut))
                     || matches!(right_done, Some(StepResult::TimedOut))
@@ -761,7 +730,6 @@ impl LoweredNode {
                     StepResult::Cancelled
                 }
             }
-
 
             Self::Within {
                 deadline_ms,
@@ -804,7 +772,6 @@ impl LoweredNode {
                 }
             }
 
-
             Self::ForInStream {
                 stream_id,
                 cursor,
@@ -824,12 +791,10 @@ impl LoweredNode {
                     return StepResult::Ready(*acc);
                 }
 
-
                 // Handle acknowledgement for the previous YieldValue.
                 if pending_yield.take().is_some() {
                     // Continue pulling the next stream item.
                 }
-
 
                 // Handle StreamNext reply.
                 if *awaiting_stream {
@@ -853,7 +818,6 @@ impl LoweredNode {
                     }
                 }
 
-
                 *awaiting_stream = true;
                 StepResult::Yielded(HostCall::StreamNext {
                     stream_id: *stream_id,
@@ -863,7 +827,6 @@ impl LoweredNode {
         }
     }
 }
-
 
 /// Unified lowered persistable state machine.
 #[derive(Debug, Clone)]
@@ -880,10 +843,8 @@ impl LoweredCpsMachine {
     }
 }
 
-
 /// Colorless straight-line CPS lowering engine.
 pub struct CpsLoweringEngine;
-
 
 impl CpsLoweringEngine {
     pub fn lower(expr: &StraightLineExpr) -> LoweredCpsMachine {
@@ -896,35 +857,28 @@ impl CpsLoweringEngine {
     }
 }
 
-
 impl PersistedCps for LoweredCpsMachine {
     type Output = i64;
-
 
     fn schema_hash(&self) -> u64 {
         self.schema_hash
     }
 
-
     fn step(&mut self, reply: Option<HostReply>, now_ms: u64) -> StepResult<Self::Output> {
         self.root.step(reply, now_ms)
     }
-
 
     fn request_cancel(&mut self) {
         self.root.request_cancel();
     }
 
-
     fn is_cancelled(&self) -> bool {
         self.root.is_cancelled()
     }
 
-
     fn drained_losers(&self) -> u32 {
         self.root.drained_losers()
     }
-
 
     fn checkpoint(&self) -> CpsSnapshot {
         let (acc, step_index, stream_cursor) = match &self.root {
@@ -943,7 +897,6 @@ impl PersistedCps for LoweredCpsMachine {
         }
     }
 
-
     fn restore(&mut self, snap: &CpsSnapshot) -> Result<(), CpsError> {
         if snap.schema_hash != self.schema_hash {
             return Err(CpsError::SchemaHashMismatch {
@@ -952,7 +905,9 @@ impl PersistedCps for LoweredCpsMachine {
             });
         }
         match &mut self.root {
-            LoweredNode::Seq { steps, idx, acc, .. } => {
+            LoweredNode::Seq {
+                steps, idx, acc, ..
+            } => {
                 let restored_idx = usize::try_from(snap.step_index)
                     .map_err(|_| CpsError::InvalidStateTag(snap.state_tag))?;
                 if restored_idx > steps.len() {
@@ -984,13 +939,11 @@ impl PersistedCps for LoweredCpsMachine {
     }
 }
 
-
 /// Host environment abstraction shared across all three executors for semantic parity.
 pub trait HostBridge: Send + Unpin {
     fn dispatch(&mut self, call: HostCall, now_ms: u64) -> (HostReply, u64);
     fn yielded_values(&self) -> &[i64];
 }
-
 
 /// Deterministic in-memory host stub for Tokio / Embassy / DST parity testing and offline simulation.
 #[derive(Debug, Clone, Default)]
@@ -999,7 +952,6 @@ pub struct DeterministicHost {
     yielded: Vec<i64>,
     tick_per_yield_ms: u64,
 }
-
 
 impl DeterministicHost {
     pub fn new(tick_per_yield_ms: u64) -> Self {
@@ -1010,20 +962,21 @@ impl DeterministicHost {
         }
     }
 
-
     pub fn with_stream(mut self, stream_id: u32, items: Vec<i64>) -> Self {
         self.streams.insert(stream_id, items);
         self
     }
 }
 
-
 impl HostBridge for DeterministicHost {
     fn dispatch(&mut self, call: HostCall, now_ms: u64) -> (HostReply, u64) {
         match call {
             HostCall::YieldValue(v) => {
                 self.yielded.push(v);
-                (HostReply::Ack, now_ms.saturating_add(self.tick_per_yield_ms))
+                (
+                    HostReply::Ack,
+                    now_ms.saturating_add(self.tick_per_yield_ms),
+                )
             }
             HostCall::StreamNext { stream_id, cursor } => {
                 let item = usize::try_from(cursor).ok().and_then(|idx| {
@@ -1043,17 +996,14 @@ impl HostBridge for DeterministicHost {
         }
     }
 
-
     fn yielded_values(&self) -> &[i64] {
         &self.yielded
     }
 }
 
-
 // ============================================================================
 // Bridge 1: Tokio `impl Future` adapter (standard Future contract compatible with `tokio::spawn`)
 // ============================================================================
-
 
 pub struct TokioCpsFuture<M: PersistedCps, H: HostBridge> {
     machine: M,
@@ -1061,7 +1011,6 @@ pub struct TokioCpsFuture<M: PersistedCps, H: HostBridge> {
     pending_reply: Option<HostReply>,
     now_ms: u64,
 }
-
 
 impl<M: PersistedCps, H: HostBridge> TokioCpsFuture<M, H> {
     pub fn new(machine: M, host: H) -> Self {
@@ -1073,21 +1022,17 @@ impl<M: PersistedCps, H: HostBridge> TokioCpsFuture<M, H> {
         }
     }
 
-
     pub fn host(&self) -> &H {
         &self.host
     }
-
 
     pub fn machine(&self) -> &M {
         &self.machine
     }
 }
 
-
 impl<M: PersistedCps, H: HostBridge> Future for TokioCpsFuture<M, H> {
     type Output = StepResult<M::Output>;
-
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
@@ -1105,7 +1050,6 @@ impl<M: PersistedCps, H: HostBridge> Future for TokioCpsFuture<M, H> {
     }
 }
 
-
 /// Factory adapting any `PersistedCps` into a Tokio-compatible `impl Future`.
 pub fn into_tokio_future<M: PersistedCps, H: HostBridge>(
     machine: M,
@@ -1113,7 +1057,6 @@ pub fn into_tokio_future<M: PersistedCps, H: HostBridge>(
 ) -> TokioCpsFuture<M, H> {
     TokioCpsFuture::new(machine, host)
 }
-
 
 /// Zero-dependency standard `Future` poll executor using stable Rust 2024 `Waker::noop()`.
 pub fn drive_future_to_ready<F: Future + Unpin>(mut fut: F) -> (F::Output, F) {
@@ -1126,18 +1069,15 @@ pub fn drive_future_to_ready<F: Future + Unpin>(mut fut: F) -> (F::Output, F) {
     }
 }
 
-
 // ============================================================================
 // Bridge 2: Embassy `no_std` zero-allocation static task bridge
 // ============================================================================
-
 
 /// Fixed-capacity `no_std` wake slot using only `core` primitives without heap allocation.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoStdWakerSlot {
     pub wake_count: u32,
 }
-
 
 /// Embassy-style `no_std` static-capacity CPS task wrapper.
 pub struct EmbassyCpsTask<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> {
@@ -1149,7 +1089,6 @@ pub struct EmbassyCpsTask<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize
     trace_ring: [Option<u8>; TRACE_CAP],
     trace_len: usize,
 }
-
 
 impl<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> EmbassyCpsTask<M, H, TRACE_CAP> {
     pub fn new(machine: M, host: H) -> Self {
@@ -1163,7 +1102,6 @@ impl<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> EmbassyCpsTask<M, H
             trace_len: 0,
         }
     }
-
 
     pub fn poll_embassy(&mut self, cx: &mut Context<'_>) -> Poll<StepResult<M::Output>> {
         let reply = self.pending_reply.take();
@@ -1189,7 +1127,6 @@ impl<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> EmbassyCpsTask<M, H
         }
     }
 
-
     pub fn run_to_completion_no_std(&mut self) -> StepResult<M::Output> {
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
@@ -1200,27 +1137,22 @@ impl<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> EmbassyCpsTask<M, H
         }
     }
 
-
     pub fn host(&self) -> &H {
         &self.host
     }
 
-
     pub fn machine(&self) -> &M {
         &self.machine
     }
-
 
     pub fn wake_count(&self) -> u32 {
         self.waker_slot.wake_count
     }
 }
 
-
 // ============================================================================
 // Bridge 3: Deterministic Simulation Scheduler (DST) and locked event priority queue `EventPQ`
 // ============================================================================
-
 
 /// Locked event priority order: P_CANCEL(0) < P_COMPLETION(1) < P_TIMER(2) < P_SPAWN(3) < P_POOL_WAKE(4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1233,7 +1165,6 @@ pub enum EventPriority {
     PPoolWake = 4,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DstEvent {
     at_ms: u64,
@@ -1242,20 +1173,17 @@ struct DstEvent {
     reply: Option<HostReply>,
 }
 
-
 impl Ord for DstEvent {
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         (self.at_ms, self.priority, self.seq).cmp(&(other.at_ms, other.priority, other.seq))
     }
 }
 
-
 impl PartialOrd for DstEvent {
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
-
 
 /// Deterministic simulation scheduler supporting crash injection and snapshot recovery at any yield index.
 pub struct DstScheduler<H: HostBridge> {
@@ -1266,7 +1194,6 @@ pub struct DstScheduler<H: HostBridge> {
     yield_count: usize,
     crash_restarts: usize,
 }
-
 
 impl<H: HostBridge> DstScheduler<H> {
     pub fn new(host: H) -> Self {
@@ -1280,7 +1207,6 @@ impl<H: HostBridge> DstScheduler<H> {
         }
     }
 
-
     fn enqueue(&mut self, at_ms: u64, priority: EventPriority, reply: Option<HostReply>) {
         let seq = self.next_seq;
         self.next_seq += 1;
@@ -1292,7 +1218,6 @@ impl<H: HostBridge> DstScheduler<H> {
         }));
     }
 
-
     /// Runs the state machine to completion; if `crash_at_yield` is set, simulates a crash and restores from snapshot.
     pub fn run_with_fault_injection(
         &mut self,
@@ -1301,7 +1226,6 @@ impl<H: HostBridge> DstScheduler<H> {
     ) -> Result<(StepResult<i64>, LoweredCpsMachine), CpsError> {
         let mut machine = CpsLoweringEngine::lower(expr);
         self.enqueue(0, EventPriority::PSpawn, None);
-
 
         while let Some(Reverse(ev)) = self.pq.pop() {
             self.now_ms = self.now_ms.max(ev.at_ms);
@@ -1316,7 +1240,6 @@ impl<H: HostBridge> DstScheduler<H> {
                     };
                     let (reply, next_ms) = self.host.dispatch(call, self.now_ms);
 
-
                     if crash_at_yield == Some(self.yield_count) {
                         // Simulate crash: retain only the persisted snapshot, rebuild a clean state machine, and restore.
                         let snap = machine.checkpoint();
@@ -1326,7 +1249,6 @@ impl<H: HostBridge> DstScheduler<H> {
                         self.crash_restarts += 1;
                     }
 
-
                     self.enqueue(next_ms, priority, Some(reply));
                 }
                 terminal => return Ok((terminal, machine)),
@@ -1335,17 +1257,14 @@ impl<H: HostBridge> DstScheduler<H> {
         Ok((StepResult::Cancelled, machine))
     }
 
-
     pub fn host(&self) -> &H {
         &self.host
     }
-
 
     pub fn crash_restarts(&self) -> usize {
         self.crash_restarts
     }
 }
-
 
 /// Summary of 3-backend equivalence execution results.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1356,7 +1275,6 @@ pub struct TriBackendReport {
     pub yielded_trace: Vec<i64>,
     pub drained_losers: u32,
 }
-
 
 /// Asserts bit-exact equivalence of outputs, yield traces, and loser-drain counts across Tokio, Embassy `no_std`, and DST.
 pub fn assert_tri_backend_equivalence(
@@ -1369,14 +1287,12 @@ pub fn assert_tri_backend_equivalence(
     let tokio_yields = tokio_done.host().yielded_values().to_vec();
     let tokio_drains = tokio_done.machine().drained_losers();
 
-
     // 2. Embassy `no_std` backend.
     let mut embassy_task: EmbassyCpsTask<_, _, 64> =
         EmbassyCpsTask::new(CpsLoweringEngine::lower(expr), host_template.clone());
     let embassy_result = embassy_task.run_to_completion_no_std();
     let embassy_yields = embassy_task.host().yielded_values().to_vec();
     let embassy_drains = embassy_task.machine().drained_losers();
-
 
     // 3. DST deterministic simulation backend.
     let mut dst = DstScheduler::new(host_template.clone());
@@ -1386,14 +1302,27 @@ pub fn assert_tri_backend_equivalence(
     };
     let dst_yields = dst.host().yielded_values().to_vec();
 
-
-    assert_eq!(tokio_result, embassy_result, "Tokio vs Embassy result mismatch");
+    assert_eq!(
+        tokio_result, embassy_result,
+        "Tokio vs Embassy result mismatch"
+    );
     assert_eq!(tokio_result, dst_result, "Tokio vs DST result mismatch");
-    assert_eq!(tokio_yields, embassy_yields, "Tokio vs Embassy yield trace mismatch");
-    assert_eq!(tokio_yields, dst_yields, "Tokio vs DST yield trace mismatch");
-    assert_eq!(tokio_drains, embassy_drains, "Tokio vs Embassy drain count mismatch");
-    assert_eq!(tokio_drains, dst_drains, "Tokio vs DST drain count mismatch");
-
+    assert_eq!(
+        tokio_yields, embassy_yields,
+        "Tokio vs Embassy yield trace mismatch"
+    );
+    assert_eq!(
+        tokio_yields, dst_yields,
+        "Tokio vs DST yield trace mismatch"
+    );
+    assert_eq!(
+        tokio_drains, embassy_drains,
+        "Tokio vs Embassy drain count mismatch"
+    );
+    assert_eq!(
+        tokio_drains, dst_drains,
+        "Tokio vs DST drain count mismatch"
+    );
 
     TriBackendReport {
         tokio_result,
@@ -1404,11 +1333,9 @@ pub fn assert_tri_backend_equivalence(
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn test_parallel_and_tri_backend_equivalence() {
@@ -1434,7 +1361,6 @@ mod tests {
         assert_eq!(report.yielded_trace, vec![10, 20]);
     }
 
-
     #[test]
     fn test_race_forces_mandatory_loser_drain() {
         // Left needs 3 yields while Right needs 1 -> Right wins and forces draining Left.
@@ -1451,9 +1377,11 @@ mod tests {
         let host = DeterministicHost::new(1);
         let report = assert_tri_backend_equivalence(&expr, &host);
         assert_eq!(report.tokio_result, StepResult::Ready(99));
-        assert_eq!(report.drained_losers, 1, "Loser branch must be drained before Race returns");
+        assert_eq!(
+            report.drained_losers, 1,
+            "Loser branch must be drained before Race returns"
+        );
     }
-
 
     #[test]
     fn test_within_timeout_and_success_boundaries() {
@@ -1471,15 +1399,12 @@ mod tests {
         };
         let host = DeterministicHost::new(1);
 
-
         let r_timeout = assert_tri_backend_equivalence(&timed_out_expr, &host);
         assert_eq!(r_timeout.dst_result, StepResult::TimedOut);
-
 
         let r_ok = assert_tri_backend_equivalence(&ok_expr, &host);
         assert_eq!(r_ok.dst_result, StepResult::Ready(100));
     }
-
 
     #[test]
     fn test_for_in_stream_yield_and_dst_crash_restore() {
@@ -1490,12 +1415,10 @@ mod tests {
         };
         let host = DeterministicHost::new(1).with_stream(7, vec![2, 4, 6]);
 
-
         // 1. Verify 3-backend equivalence.
         let report = assert_tri_backend_equivalence(&expr, &host);
         assert_eq!(report.tokio_result, StepResult::Ready(36));
         assert_eq!(report.yielded_trace, vec![6, 12, 18]);
-
 
         // 2. Verify DST crash-and-snapshot-restore at a yield point produces identical results.
         let mut dst = DstScheduler::new(host);
@@ -1505,7 +1428,6 @@ mod tests {
         assert_eq!(dst.crash_restarts(), 1);
         assert_eq!(res, StepResult::Ready(36));
     }
-
 
     #[test]
     fn test_snapshot_schema_hash_mismatch_rejected() {

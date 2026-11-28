@@ -123,17 +123,17 @@ pub fn lower_with_proof_erasure(
     expr: &ExprIr,
     env: &BTreeMap<String, VerifiedRange>,
 ) -> ProofErasureResult {
-    let proven_bounds = env
-        .get(&expr.lhs)
-        .zip(env.get(&expr.rhs))
-        .and_then(|(lhs_range, rhs_range)| {
-            let (out_min, out_max) = compute_exact_interval(lhs_range, expr.op, rhs_range)?;
-            if fits_within_i64(out_min, out_max) {
-                Some((lhs_range, rhs_range, out_min, out_max))
-            } else {
-                None
-            }
-        });
+    let proven_bounds =
+        env.get(&expr.lhs)
+            .zip(env.get(&expr.rhs))
+            .and_then(|(lhs_range, rhs_range)| {
+                let (out_min, out_max) = compute_exact_interval(lhs_range, expr.op, rhs_range)?;
+                if fits_within_i64(out_min, out_max) {
+                    Some((lhs_range, rhs_range, out_min, out_max))
+                } else {
+                    None
+                }
+            });
 
     if let Some((lhs_range, rhs_range, out_min, out_max)) = proven_bounds {
         let mut proof_citations = Vec::with_capacity(2);
@@ -261,12 +261,22 @@ mod tests {
         let mut env = BTreeMap::new();
         insert_range(
             &mut env,
-            range("hi", i128::from(i64::MAX) - 10, i128::from(i64::MAX) - 5, "cert-hi"),
+            range(
+                "hi",
+                i128::from(i64::MAX) - 10,
+                i128::from(i64::MAX) - 5,
+                "cert-hi",
+            ),
         );
         insert_range(&mut env, range("delta", 0, 5, "cert-delta"));
         insert_range(
             &mut env,
-            range("lo", i128::from(i64::MIN) + 5, i128::from(i64::MIN) + 10, "cert-lo"),
+            range(
+                "lo",
+                i128::from(i64::MIN) + 5,
+                i128::from(i64::MIN) + 10,
+                "cert-lo",
+            ),
         );
 
         let add_expr = ExprIr {
@@ -293,7 +303,12 @@ mod tests {
         let mut env = BTreeMap::new();
         insert_range(
             &mut env,
-            range("max_val", i128::from(i64::MAX), i128::from(i64::MAX), "cert-max"),
+            range(
+                "max_val",
+                i128::from(i64::MAX),
+                i128::from(i64::MAX),
+                "cert-max",
+            ),
         );
         insert_range(&mut env, range("one", 1, 1, "cert-one"));
 
@@ -315,7 +330,12 @@ mod tests {
         let mut env = BTreeMap::new();
         insert_range(
             &mut env,
-            range("min_val", i128::from(i64::MIN), i128::from(i64::MIN), "cert-min"),
+            range(
+                "min_val",
+                i128::from(i64::MIN),
+                i128::from(i64::MIN),
+                "cert-min",
+            ),
         );
         insert_range(&mut env, range("one", 1, 1, "cert-one"));
 
@@ -368,7 +388,11 @@ mod tests {
         let missing_res = lower_with_proof_erasure(&missing_expr, &env);
         assert_eq!(missing_res.checks_eliminated, 0);
         assert_eq!(missing_res.checks_retained, 1);
-        assert!(missing_res.emitted_rust.starts_with("known.checked_add(unknown)"));
+        assert!(
+            missing_res
+                .emitted_rust
+                .starts_with("known.checked_add(unknown)")
+        );
 
         let inverted_expr = ExprIr {
             lhs: "known".to_owned(),
@@ -378,7 +402,11 @@ mod tests {
         let inverted_res = lower_with_proof_erasure(&inverted_expr, &env);
         assert_eq!(inverted_res.checks_eliminated, 0);
         assert_eq!(inverted_res.checks_retained, 1);
-        assert!(inverted_res.emitted_rust.starts_with("known.checked_mul(bad)"));
+        assert!(
+            inverted_res
+                .emitted_rust
+                .starts_with("known.checked_mul(bad)")
+        );
     }
 
     #[test]

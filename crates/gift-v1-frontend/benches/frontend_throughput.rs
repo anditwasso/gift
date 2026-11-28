@@ -11,11 +11,16 @@
 //! when present) so any superlinear / `O(N^2)` regressions surface immediately.
 //!
 //! Design guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + `gift_v1_frontend` (no external benchmark crate dependencies)
-//! - `std::hint::black_box` strictly inside timed windows; error handling outside
-//! - Strictly deterministic integer fixed-point statistics (median, IQR, MAD, P95, P99, LOC/sec)
-//! - Reproducible JSON and Markdown table output
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + `gift_v1_frontend` (no external benchmark crate dependencies)
+//!
+//!   `std::hint::black_box` strictly inside timed windows; error handling outside
+//!
+//!   Strictly deterministic integer fixed-point statistics (median, IQR, MAD, P95, P99, LOC/sec)
+//!
+//!   Reproducible JSON and Markdown table output
 
 use gift_v1_frontend::spine_driver::{spine_p1_build_source, spine_p1_check_source};
 use std::env;
@@ -65,7 +70,7 @@ fn generate_p1_scaling_module(target_loc: usize) -> String {
     // - Other blocks add `type` (1 line) + `fn` (12 lines) = 13 lines
     while loc < target_loc {
         let remaining = target_loc - loc;
-        let include_unit = (block_idx % 4 == 0) && remaining >= 19;
+        let include_unit = block_idx.is_multiple_of(4) && remaining >= 19;
 
         if include_unit {
             let _ = writeln!(out, "unit Channel{block_idx} {{");
@@ -85,7 +90,10 @@ fn generate_p1_scaling_module(target_loc: usize) -> String {
                 out,
                 "type Frame{block_idx}(flag: Bool, value: Int, weight: Int)"
             );
-            let _ = writeln!(out, "fn step_frame_{block_idx}(f: Frame{block_idx}) -> Int {{");
+            let _ = writeln!(
+                out,
+                "fn step_frame_{block_idx}(f: Frame{block_idx}) -> Int {{"
+            );
             let _ = writeln!(out, "    bind base = {k1} + {k2}");
             let _ = writeln!(out, "    for slot in 0..4 {{");
             let _ = writeln!(out, "        check slot < 4");
@@ -110,8 +118,8 @@ fn generate_p1_scaling_module(target_loc: usize) -> String {
 }
 
 fn load_raft_example_if_present() -> Option<(String, String)> {
-    let manifest_rel =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/systems/raft_consensus_core.gift");
+    let manifest_rel = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/systems/raft_consensus_core.gift");
     if let Ok(content) = fs::read_to_string(&manifest_rel) {
         return Some((
             "examples/systems/raft_consensus_core.gift".to_string(),
@@ -231,8 +239,7 @@ fn compute_stats(
     let denom_ns = median_ns.max(1);
     let loc_u128 = (source_loc as u128).max(1);
     let ns_per_loc = median_ns / loc_u128;
-    let mib_per_sec_x100 =
-        ((source_bytes as u128) * NS_PER_SEC * 100) / (denom_ns * BYTES_PER_MIB);
+    let mib_per_sec_x100 = ((source_bytes as u128) * NS_PER_SEC * 100) / (denom_ns * BYTES_PER_MIB);
     let loc_per_sec = ((source_loc as u128) * NS_PER_SEC) / denom_ns;
 
     BenchStats {
@@ -501,7 +508,9 @@ fn render_markdown(
     let mut out = String::new();
     out.push_str("## Gift P-1 Multi-Scale Frontend Throughput Summary (`BENCH-FRONTEND-01`)\n\n");
     out.push_str("| Workload | Stage | LOC | Iters | Median (us) | IQR (us) | MAD (us) | P95 (us) | P99 (us) | LOC/s | MiB/s | Rust-0 B |\n");
-    out.push_str("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+    out.push_str(
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+    );
     for s in results {
         let _ = writeln!(
             out,
@@ -543,8 +552,7 @@ fn default_iters_for_loc(loc: usize, env_override: Option<usize>) -> usize {
 }
 
 fn main() {
-    let warmup_rounds =
-        parse_env_usize_opt("GIFT_BENCH_WARMUP").unwrap_or(DEFAULT_WARMUP_ROUNDS);
+    let warmup_rounds = parse_env_usize_opt("GIFT_BENCH_WARMUP").unwrap_or(DEFAULT_WARMUP_ROUNDS);
     let env_iters = parse_env_usize_opt("GIFT_BENCH_ITERS");
 
     let mut results: Vec<BenchStats> = Vec::with_capacity(8);

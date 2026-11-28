@@ -6,10 +6,8 @@
 //! designs, invariants, and state transitions. Supports `StrictZeroSorry` mode
 //! (parametric proof obligations, zero `sorry`) and `AutoOmega` tactic mode.
 
-
 use std::collections::BTreeSet;
 use std::fmt::{self, Write};
-
 
 /// Execution zone annotation carried by Gift HIR items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +19,6 @@ pub enum LeanHirZone {
 
 /// Compatibility alias preserving the legacy `v27_lean_exporter::HirZone` path.
 pub type HirZone = LeanHirZone;
-
 
 /// Core Gift HIR types supported by formal proof export.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +34,6 @@ pub enum LeanHirType {
 
 /// Compatibility alias preserving the legacy `v27_lean_exporter::HirType` path.
 pub type HirType = LeanHirType;
-
 
 /// Binary operators in Gift HIR expressions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,14 +51,12 @@ pub enum HirBinOp {
     Or,
 }
 
-
 /// Unary operators in Gift HIR expressions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HirUnOp {
     Not,
     Neg,
 }
-
 
 /// Pure expression AST in Gift HIR (state invariants, guards, and updates).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +86,6 @@ pub enum LeanHirExpr {
 /// Compatibility alias preserving the legacy `v27_lean_exporter::HirExpr` path.
 pub type HirExpr = LeanHirExpr;
 
-
 /// State field declaration inside a Gift `design`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirStateField {
@@ -100,7 +93,6 @@ pub struct HirStateField {
     pub ty: HirType,
     pub init: HirExpr,
 }
-
 
 /// Named safety invariant on a Gift `design`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,14 +104,12 @@ pub struct LeanHirInvariant {
 /// Compatibility alias preserving the legacy `v27_lean_exporter::HirInvariant` path.
 pub type HirInvariant = LeanHirInvariant;
 
-
 /// Event parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirParam {
     pub name: String,
     pub ty: HirType,
 }
-
 
 /// Atomic state transition triggered by a Gift event.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +120,6 @@ pub struct HirTransition {
     /// Pairs of `(state_field_name, next_value_expr)`.
     pub updates: Vec<(String, HirExpr)>,
 }
-
 
 /// A single Gift `design` lowered to HIR.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,7 +134,6 @@ pub struct LeanHirDesign {
 /// Compatibility alias preserving the legacy `v27_lean_exporter::HirDesign` path.
 pub type HirDesign = LeanHirDesign;
 
-
 /// Top-level Gift HIR module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeanHirModule {
@@ -156,7 +144,6 @@ pub struct LeanHirModule {
 /// Compatibility alias preserving the legacy `v27_lean_exporter::HirModule` path.
 pub type HirModule = LeanHirModule;
 
-
 /// Proof emission strategy for generated preservation theorems.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProofStrategy {
@@ -166,7 +153,6 @@ pub enum ProofStrategy {
     StrictZeroSorry,
 }
 
-
 /// Configuration for `LeanExporter`.
 #[derive(Debug, Clone)]
 pub struct LeanExportConfig {
@@ -174,7 +160,6 @@ pub struct LeanExportConfig {
     pub strategy: ProofStrategy,
     pub emit_axiom_audit: bool,
 }
-
 
 impl Default for LeanExportConfig {
     fn default() -> Self {
@@ -186,7 +171,6 @@ impl Default for LeanExportConfig {
     }
 }
 
-
 /// Errors produced during Lean 4 export.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LeanExportError {
@@ -195,34 +179,32 @@ pub enum LeanExportError {
     FormatError(String),
 }
 
-
 impl fmt::Display for LeanExportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyModule => write!(f, "HIR module contains no designs to export"),
             Self::UnknownStateField { design, field } => {
-                write!(f, "design `{design}` update references unknown field `{field}`")
+                write!(
+                    f,
+                    "design `{design}` update references unknown field `{field}`"
+                )
             }
             Self::FormatError(msg) => write!(f, "formatting error: {msg}"),
         }
     }
 }
 
-
 impl std::error::Error for LeanExportError {}
-
 
 /// Production Lean 4 exporter from Gift HIR.
 pub struct LeanExporter {
     config: LeanExportConfig,
 }
 
-
 impl LeanExporter {
     pub fn new(config: LeanExportConfig) -> Self {
         Self { config }
     }
-
 
     /// Exports an entire `HirModule` into a self-contained Lean 4 source file.
     pub fn export_module(&self, module: &HirModule) -> Result<String, LeanExportError> {
@@ -230,10 +212,8 @@ impl LeanExporter {
             return Err(LeanExportError::EmptyModule);
         }
 
-
         let mut out = String::with_capacity(4096);
         let ns = sanitize_lean_type(&module.module_name);
-
 
         writeln!(
             out,
@@ -244,23 +224,17 @@ impl LeanExporter {
         )
         .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
 
-
         writeln!(out, "namespace {ns}\n")
             .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
-
 
         for design in &module.designs {
             self.export_design(&mut out, design)?;
         }
 
-
-        writeln!(out, "end {ns}")
-            .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
-
+        writeln!(out, "end {ns}").map_err(|e| LeanExportError::FormatError(e.to_string()))?;
 
         Ok(out)
     }
-
 
     fn export_design(&self, out: &mut String, design: &HirDesign) -> Result<(), LeanExportError> {
         let dname = sanitize_lean_type(&design.name);
@@ -269,7 +243,6 @@ impl LeanExporter {
         let inv_fn = format!("{dname}Inv");
         let init_fn = format!("{dname}Init");
         let step_fn = format!("{dname}Step");
-
 
         let field_set: BTreeSet<&str> = design.fields.iter().map(|f| f.name.as_str()).collect();
         for tr in &design.transitions {
@@ -283,10 +256,12 @@ impl LeanExporter {
             }
         }
 
-
-        writeln!(out, "/-! ## Design: {} ({:?}) -/\n", design.name, design.zone)
-            .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
-
+        writeln!(
+            out,
+            "/-! ## Design: {} ({:?}) -/\n",
+            design.name, design.zone
+        )
+        .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
 
         // 1. State structure
         writeln!(out, "structure {state_ty} where")
@@ -303,14 +278,16 @@ impl LeanExporter {
         writeln!(out, "  deriving DecidableEq, Repr\n")
             .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
 
-
         // 2. Initial state
         writeln!(out, "def {init_fn} : {state_ty} :=")
             .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
-        writeln!(out, "  {{")
-            .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
+        writeln!(out, "  {{").map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         for (idx, f) in design.fields.iter().enumerate() {
-            let comma = if idx + 1 < design.fields.len() { "," } else { "" };
+            let comma = if idx + 1 < design.fields.len() {
+                ","
+            } else {
+                ""
+            };
             writeln!(
                 out,
                 "    {} := {}{}",
@@ -320,16 +297,13 @@ impl LeanExporter {
             )
             .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         }
-        writeln!(out, "  }}\n")
-            .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
-
+        writeln!(out, "  }}\n").map_err(|e| LeanExportError::FormatError(e.to_string()))?;
 
         // 3. Event inductive type
         writeln!(out, "inductive {event_ty} where")
             .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         if design.transitions.is_empty() {
-            writeln!(out, "  | noop")
-                .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
+            writeln!(out, "  | noop").map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         } else {
             for tr in &design.transitions {
                 write!(out, "  | {}", sanitize_lean_ident(&tr.event_name))
@@ -349,13 +323,11 @@ impl LeanExporter {
         writeln!(out, "  deriving DecidableEq, Repr\n")
             .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
 
-
         // 4. Combined Invariant Prop
         writeln!(out, "def {inv_fn} (s : {state_ty}) : Prop :=")
             .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         if design.invariants.is_empty() {
-            writeln!(out, "  True\n")
-                .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
+            writeln!(out, "  True\n").map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         } else {
             let clauses: Vec<String> = design
                 .invariants
@@ -366,10 +338,12 @@ impl LeanExporter {
                 .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         }
 
-
         // 5. Transition step function
-        writeln!(out, "def {step_fn} (s : {state_ty}) (ev : {event_ty}) : {state_ty} :=")
-            .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
+        writeln!(
+            out,
+            "def {step_fn} (s : {state_ty}) (ev : {event_ty}) : {state_ty} :="
+        )
+        .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         writeln!(out, "  match ev with")
             .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         if design.transitions.is_empty() {
@@ -383,9 +357,7 @@ impl LeanExporter {
                     write!(out, " {}", sanitize_lean_ident(&p.name))
                         .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
                 }
-                writeln!(out, " =>")
-                    .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
-
+                writeln!(out, " =>").map_err(|e| LeanExportError::FormatError(e.to_string()))?;
 
                 let next_record = render_next_record(design, tr);
                 if let Some(guard) = &tr.guard {
@@ -403,12 +375,14 @@ impl LeanExporter {
         }
         writeln!(out).map_err(|e| LeanExportError::FormatError(e.to_string()))?;
 
-
         // 6. Init invariant theorem
         match self.config.strategy {
             ProofStrategy::AutoOmega => {
-                writeln!(out, "theorem {dname}_init_preserves_inv : {inv_fn} {init_fn} := by")
-                    .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
+                writeln!(
+                    out,
+                    "theorem {dname}_init_preserves_inv : {inv_fn} {init_fn} := by"
+                )
+                .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
                 writeln!(out, "  simp [{inv_fn}, {init_fn}] <;> omega\n")
                     .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
             }
@@ -421,10 +395,12 @@ impl LeanExporter {
             }
         }
 
-
         // 7. Per-transition preservation theorems
         for tr in &design.transitions {
-            let thm_name = format!("{dname}_{}_preserves_inv", sanitize_lean_ident(&tr.event_name));
+            let thm_name = format!(
+                "{dname}_{}_preserves_inv",
+                sanitize_lean_ident(&tr.event_name)
+            );
             let param_binders: String = tr
                 .params
                 .iter()
@@ -442,7 +418,6 @@ impl LeanExporter {
                 .map(|p| format!(" {}", sanitize_lean_ident(&p.name)))
                 .collect();
             let ev_expr = format!("(.{}{})", sanitize_lean_ident(&tr.event_name), ev_args);
-
 
             match self.config.strategy {
                 ProofStrategy::AutoOmega => {
@@ -466,17 +441,17 @@ impl LeanExporter {
             }
         }
 
-
         if self.config.emit_axiom_audit {
-            writeln!(out, "-- Audit hook: #print axioms {dname}_init_preserves_inv\n")
-                .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
+            writeln!(
+                out,
+                "-- Audit hook: #print axioms {dname}_init_preserves_inv\n"
+            )
+            .map_err(|e| LeanExportError::FormatError(e.to_string()))?;
         }
-
 
         Ok(())
     }
 }
-
 
 fn render_next_record(design: &HirDesign, tr: &HirTransition) -> String {
     let mut parts = Vec::with_capacity(design.fields.len());
@@ -491,7 +466,6 @@ fn render_next_record(design: &HirDesign, tr: &HirTransition) -> String {
     format!("{{ {} }}", parts.join(", "))
 }
 
-
 fn render_lean_type(ty: &HirType) -> String {
     match ty {
         HirType::Bool => "Bool".to_string(),
@@ -500,12 +474,15 @@ fn render_lean_type(ty: &HirType) -> String {
         HirType::Str => "String".to_string(),
         HirType::Option(inner) => format!("Option ({})", render_lean_type(inner)),
         HirType::BoundedVec { elem, cap } => {
-            format!("{{ xs : List ({}) // xs.length ≤ {} }}", render_lean_type(elem), cap)
+            format!(
+                "{{ xs : List ({}) // xs.length ≤ {} }}",
+                render_lean_type(elem),
+                cap
+            )
         }
         HirType::Named(name) => sanitize_lean_type(name),
     }
 }
-
 
 fn render_lean_expr(expr: &HirExpr, state_var: &str) -> String {
     match expr {
@@ -543,7 +520,11 @@ fn render_lean_expr(expr: &HirExpr, state_var: &str) -> String {
             };
             format!("({l} {sym} {r})")
         }
-        HirExpr::IfThenElse { cond, then_br, else_br } => format!(
+        HirExpr::IfThenElse {
+            cond,
+            then_br,
+            else_br,
+        } => format!(
             "(if {} then {} else {})",
             render_lean_expr(cond, state_var),
             render_lean_expr(then_br, state_var),
@@ -552,12 +533,14 @@ fn render_lean_expr(expr: &HirExpr, state_var: &str) -> String {
     }
 }
 
-
 fn render_lean_prop(expr: &HirExpr, state_var: &str) -> String {
     match expr {
         HirExpr::BoolLit(true) => "True".to_string(),
         HirExpr::BoolLit(false) => "False".to_string(),
-        HirExpr::UnOp { op: HirUnOp::Not, expr } => {
+        HirExpr::UnOp {
+            op: HirUnOp::Not,
+            expr,
+        } => {
             format!("¬({})", render_lean_prop(expr, state_var))
         }
         HirExpr::BinOp { op, lhs, rhs } => match op {
@@ -607,15 +590,38 @@ fn render_lean_prop(expr: &HirExpr, state_var: &str) -> String {
     }
 }
 
-
 fn sanitize_lean_ident(raw: &str) -> String {
     const RESERVED: &[&str] = &[
-        "def", "theorem", "lemma", "structure", "inductive", "match", "with", "if", "then",
-        "else", "let", "in", "by", "fun", "where", "namespace", "end", "axiom", "sorry", "admit",
+        "def",
+        "theorem",
+        "lemma",
+        "structure",
+        "inductive",
+        "match",
+        "with",
+        "if",
+        "then",
+        "else",
+        "let",
+        "in",
+        "by",
+        "fun",
+        "where",
+        "namespace",
+        "end",
+        "axiom",
+        "sorry",
+        "admit",
     ];
     let cleaned: String = raw
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if RESERVED.contains(&cleaned.as_str()) {
         format!("{cleaned}_gift")
@@ -623,7 +629,6 @@ fn sanitize_lean_ident(raw: &str) -> String {
         cleaned
     }
 }
-
 
 fn sanitize_lean_type(raw: &str) -> String {
     let mut chars = sanitize_lean_ident(raw).chars().collect::<Vec<_>>();
@@ -633,11 +638,9 @@ fn sanitize_lean_type(raw: &str) -> String {
     chars.into_iter().collect()
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     fn sample_ledger_module() -> HirModule {
         HirModule {
@@ -708,12 +711,10 @@ mod tests {
         }
     }
 
-
     #[test]
     fn exports_zero_sorry_lean4_module() {
         let exporter = LeanExporter::new(LeanExportConfig::default());
         let lean_src = exporter.export_module(&sample_ledger_module()).unwrap();
-
 
         assert!(lean_src.contains("structure VaultState where"));
         assert!(lean_src.contains("def VaultInv (s : VaultState) : Prop :="));

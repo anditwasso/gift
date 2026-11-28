@@ -10,37 +10,51 @@
 //! large stack `memcpy` traffic across hot state-machine loops by aligning
 //! function return and parameter layouts with hardware register ceilings:
 //!
-//! 1. **Target ABI Register Ceilings** ([`TargetAbi`]):
-//!    - `SysVAmd64`: `16 B` direct register return (`RAX:RDX`), 6 integer
+//!
+//!   **Target ABI Register Ceilings** ([`TargetAbi`]):
+//!
+//!   `SysVAmd64`: `16 B` direct register return (`RAX:RDX`), 6 integer
 //!      argument registers (`RDI`, `RSI`, `RDX`, `RCX`, `R8`, `R9`), hidden
 //!      `sret` consumes `RDI` (8-byte pointer).
-//!    - `Aapcs64`: `16 B` direct register return (`X0:X1`), 8 integer argument
+//!
+//!   `Aapcs64`: `16 B` direct register return (`X0:X1`), 8 integer argument
 //!      registers (`X0..X7`), hidden `sret` uses dedicated `X8` (8-byte pointer).
-//!    - `Wasm32`: `8 B` scalar fast path (`i64` value stack), hidden `sret`
+//!
+//!   `Wasm32`: `8 B` scalar fast path (`i64` value stack), hidden `sret`
 //!      prepends a 4-byte `i32` linear-memory out-pointer parameter.
-//! 2. **Return-Value ABI Classification** ([`analyze_fn_abi_layout`]):
-//!    - Keeps `<= ceiling` (`<= 16 B` on SysV AMD64 / AAPCS64, `<= 8 B` on
+//!
+//!   **Return-Value ABI Classification** ([`analyze_fn_abi_layout`]):
+//!
+//!   Keeps `<= ceiling` (`<= 16 B` on SysV AMD64 / AAPCS64, `<= 8 B` on
 //!      Wasm32) hot returns directly in registers with zero `sret` hidden
 //!      pointer;
-//!    - For Zone A returns `> ceiling`, rewrites to the double-buffered
+//!
+//!   For Zone A returns `> ceiling`, rewrites to the double-buffered
 //!      `&mut StepScratch` out-parameter ABI
 //!      (`fn step(state: &State, out: &mut StepScratch) -> StepDecision`),
 //!      preserving zero-allocation `core_m0` execution while eliminating large
 //!      stack `memcpy`;
-//!    - For Zone B returns `> 1_024 B`, recommends `Box<T>` heap return (single
+//!
+//!   For Zone B returns `> 1_024 B`, recommends `Box<T>` heap return (single
 //!      pointer register) to prevent stack overflow and multi-kilobyte copies;
 //!      Zone B returns in `(ceiling, 1_024]` also use `&mut StepScratch`
 //!      out-parameter passing to avoid heap churn.
-//! 3. **Return Struct Packing** ([`pack_return_struct_for_registers`]):
-//!    - Reorders record fields by descending alignment (then descending size,
+//!
+//!   **Return Struct Packing** ([`pack_return_struct_for_registers`]):
+//!
+//!   Reorders record fields by descending alignment (then descending size,
 //!      then canonical field name) to strip internal padding and rescue structs
 //!      back under the 16-byte / 8-byte register ceiling.
-//! 4. **Parameter Passing ABI Planner** ([`analyze_fn_param_abi`]):
-//!    - Evaluates parameter register-slot budgets, recommends `&T` for large
+//!
+//!   **Parameter Passing ABI Planner** ([`analyze_fn_param_abi`]):
+//!
+//!   Evaluates parameter register-slot budgets, recommends `&T` for large
 //!      read-only arguments exceeding the register ceiling, and tracks stack
 //!      spill pressure.
-//! 5. **Aggregate SRET Savings Accounting** ([`compute_abi_sret_savings`]):
-//!    - Produces exact integer summaries using `BTreeMap` / `BTreeSet` and
+//!
+//!   **Aggregate SRET Savings Accounting** ([`compute_abi_sret_savings`]):
+//!
+//!   Produces exact integer summaries using `BTreeMap` / `BTreeSet` and
 //!      basis-point elimination rates (`10_000 bps = 100%`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -385,15 +399,19 @@ pub struct FnParamAbiPlan {
 /// convention to produce a deterministic register-ABI and SRET-elimination plan.
 ///
 /// Rules:
-/// - `ret_bytes <= target.register_return_ceiling_bytes()` (`16 B` on SysV AMD64
+///
+///   `ret_bytes <= target.register_return_ceiling_bytes()` (`16 B` on SysV AMD64
 ///   and AAPCS64; `8 B` on Wasm32): returns directly in registers
 ///   (`ReturnAbiDecision::RegisterDirect`) with zero `sret`.
-/// - `ret_bytes > ceiling` and `is_zone_a`: returns via caller-owned
+///
+///   `ret_bytes > ceiling` and `is_zone_a`: returns via caller-owned
 ///   `&mut StepScratch` out-parameter (`ReturnAbiDecision::OutParamStepScratch`),
 ///   preserving strict zero-allocation Zone A invariants for any payload size.
-/// - `ret_bytes > 1_024` and `!is_zone_a`: promotes to heap-allocated `Box<T>`
+///
+///   `ret_bytes > 1_024` and `!is_zone_a`: promotes to heap-allocated `Box<T>`
 ///   (`ReturnAbiDecision::BoxedHeapZoneB`), returning a single pointer register.
-/// - `ceiling < ret_bytes <= 1_024` and `!is_zone_a`: uses `&mut StepScratch`
+///
+///   `ceiling < ret_bytes <= 1_024` and `!is_zone_a`: uses `&mut StepScratch`
 ///   out-parameter (`ReturnAbiDecision::OutParamStepScratch`) to eliminate hidden
 ///   `sret` without unnecessary Zone B heap allocations.
 pub fn analyze_fn_abi_layout(
@@ -426,9 +444,8 @@ pub fn analyze_fn_abi_layout(
             target.return_register_pair()
         };
 
-        let recommended_signature = format!(
-            "fn {fn_name}(...) -> Ret /* {ret_bytes}B direct in {reg_label}, zero sret */"
-        );
+        let recommended_signature =
+            format!("fn {fn_name}(...) -> Ret /* {ret_bytes}B direct in {reg_label}, zero sret */");
         let register_note = format!(
             "{}: {}B <= {}B ceiling -> direct register return via {} ({} reg slot(s), zero sret)",
             target.abi_name(),
@@ -494,9 +511,8 @@ pub fn analyze_fn_abi_layout(
 
     let single_reg = target.single_return_register();
     let zone_label = if is_zone_a { "Zone A" } else { "Zone B <=1KiB" };
-    let recommended_signature = format!(
-        "fn {fn_name}(state: &State, out: &mut StepScratch) -> StepDecision"
-    );
+    let recommended_signature =
+        format!("fn {fn_name}(state: &State, out: &mut StepScratch) -> StepDecision");
     let register_note = format!(
         "{}: {} {}B > {}B ceiling -> &mut StepScratch out-param + StepDecision in {} (eliminates hidden sret at {} and {}B stack memcpy)",
         target.abi_name(),
@@ -583,8 +599,7 @@ pub fn compute_abi_sret_savings(plans: &[FnAbiPlan]) -> AbiOptimizationSummary {
     let sret_elimination_rate_bps = if naive_sret_count == 0 {
         BPS_SCALE
     } else {
-        let scaled = (sret_eliminated_count as u128)
-            .saturating_mul(BPS_SCALE as u128)
+        let scaled = (sret_eliminated_count as u128).saturating_mul(BPS_SCALE as u128)
             / (naive_sret_count as u128);
         if scaled > BPS_SCALE as u128 {
             BPS_SCALE
@@ -699,10 +714,13 @@ pub fn pack_return_struct_for_registers(
 
 /// Analyzes parameter passing for a function under `target` ABI.
 ///
-/// - Parameters marked `is_mut_out` are lowered to `&mut StepScratch` (1 register slot).
-/// - Read-only parameters `<= target.register_return_ceiling_bytes()` are passed
+///
+///   Parameters marked `is_mut_out` are lowered to `&mut StepScratch` (1 register slot).
+///
+///   Read-only parameters `<= target.register_return_ceiling_bytes()` are passed
 ///   directly by value in `0..=2` register slots.
-/// - Read-only parameters `> target.register_return_ceiling_bytes()` are rewritten
+///
+///   Read-only parameters `> target.register_return_ceiling_bytes()` are rewritten
 ///   to `&T` shared references (1 register slot), avoiding by-value stack copies.
 pub fn analyze_fn_param_abi(
     fn_name: &str,
@@ -799,9 +817,7 @@ pub fn format_abi_optimization_report(
     let _ = writeln!(
         out,
         "  RegisterDirect={}, OutParamStepScratch={}, BoxedHeapZoneB={}",
-        summary.register_direct_count,
-        summary.out_param_scratch_count,
-        summary.boxed_zone_b_count
+        summary.register_direct_count, summary.out_param_scratch_count, summary.boxed_zone_b_count
     );
     let _ = writeln!(
         out,
@@ -972,7 +988,10 @@ mod tests {
         assert_eq!(summary.sret_elimination_rate_bps, 10_000);
         assert_eq!(summary.total_hidden_ptr_bytes_saved, 8 + 4 + 8);
         assert_eq!(summary.total_stack_memcpy_bytes_saved, 256 + 32 + 2_048);
-        assert_eq!(summary.total_stack_frame_bytes_saved, 256 + 32 + (2_048 - 8));
+        assert_eq!(
+            summary.total_stack_frame_bytes_saved,
+            256 + 32 + (2_048 - 8)
+        );
         assert_eq!(summary.max_ret_bytes, 2_048);
 
         assert_eq!(summary.per_target_counts.get("sysv-amd64"), Some(&2));
@@ -984,7 +1003,10 @@ mod tests {
             .iter()
             .map(String::as_str)
             .collect();
-        assert_eq!(eliminated, vec!["step_kernel", "wasm_frame", "zone_b_report"]);
+        assert_eq!(
+            eliminated,
+            vec!["step_kernel", "wasm_frame", "zone_b_report"]
+        );
     }
 
     #[test]

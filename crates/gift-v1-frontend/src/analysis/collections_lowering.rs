@@ -10,13 +10,18 @@
 //! Rust 2024 source code.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` internal state (zero `HashMap`/`HashSet`)
-//! - Rejects non-deterministic hash collections (`HashMap`, `HashSet`) with
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` internal state (zero `HashMap`/`HashSet`)
+//!
+//!   Rejects non-deterministic hash collections (`HashMap`, `HashSet`) with
 //!   `E-COL-NONDETERMINISTIC`
-//! - Emits capacity-guarded `BoundedVec<T, const CAP: usize>` runtime shim with
+//!
+//!   Emits capacity-guarded `BoundedVec<T, const CAP: usize>` runtime shim with
 //!   `try_push(&mut self, v: T) -> Result<(), &'static str>` enforcing `len < CAP`
-//! - Emits `pub enum` + `impl From<SubErr> for SuperErr` (plus `Display` and
+//!
+//!   Emits `pub enum` + `impl From<SubErr> for SuperErr` (plus `Display` and
 //!   `std::error::Error`) for zero-ceremony `| ..SubErr` error lifting
 
 use serde::{Deserialize, Serialize};
@@ -153,7 +158,9 @@ pub fn lower_collection_type_to_rust(ty: &CollectionType) -> Result<String, Stri
 pub fn emit_bounded_vec_runtime_shim() -> String {
     let mut out = String::new();
     out.push_str("#![forbid(unsafe_code)]\n\n");
-    out.push_str("/// Capacity-guarded vector runtime shim emitted by Gift v1.0 Rust-0 lowering.\n");
+    out.push_str(
+        "/// Capacity-guarded vector runtime shim emitted by Gift v1.0 Rust-0 lowering.\n",
+    );
     out.push_str("#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]\n");
     out.push_str("pub struct BoundedVec<T, const CAP: usize> {\n");
     out.push_str("    inner: Vec<T>,\n");
@@ -346,7 +353,8 @@ mod tests {
         let err_hs = lower_collection_type_to_rust(&hs).unwrap_err();
         assert!(err_hs.contains(ERR_COL_NONDETERMINISTIC));
 
-        let nested = CollectionType::Vec(Box::new(CollectionType::Named("HashMap<u64, u64>".into())));
+        let nested =
+            CollectionType::Vec(Box::new(CollectionType::Named("HashMap<u64, u64>".into())));
         let err_nested = lower_collection_type_to_rust(&nested).unwrap_err();
         assert!(err_nested.contains(ERR_COL_NONDETERMINISTIC));
     }
@@ -362,11 +370,7 @@ mod tests {
 
     #[test]
     fn emits_error_sum_lifting_enum_and_from_impl() {
-        let emitted = emit_error_sum_lifting_enum(
-            "AppErr",
-            &["InvalidInput", "Timeout"],
-            "IoErr",
-        );
+        let emitted = emit_error_sum_lifting_enum("AppErr", &["InvalidInput", "Timeout"], "IoErr");
         assert!(emitted.contains("pub enum AppErr {"));
         assert!(emitted.contains("    InvalidInput,"));
         assert!(emitted.contains("    Timeout,"));

@@ -69,7 +69,6 @@ impl fmt::Display for FrontendDiag {
 
 impl std::error::Error for FrontendDiag {}
 
-
 // ============================================================================
 // AST
 // ============================================================================
@@ -417,4 +416,3 @@ pub struct MatchArm {
     pub body: Expr,
     pub span: Span,
 }
-

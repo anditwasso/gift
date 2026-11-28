@@ -8,9 +8,7 @@
 //! 3. `?.` optional chaining (and `??`) -> explicit `match ... { Some(__vN) => ..., None => ... }`
 //! 4. Map syntax normalization (`Dict`/`HashMap` -> `Map`, `#{ k: v }` / `{ "k": v }` -> `Map { "k" => v }`)
 
-
 #![forbid(unsafe_code)]
-
 
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -18,7 +16,6 @@ use std::path::{Component, Path, PathBuf};
 
 /// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TriviaKind {
@@ -28,13 +25,11 @@ pub enum TriviaKind {
     BlockComment,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trivia {
     pub kind: TriviaKind,
     pub text: String,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenKind {
@@ -45,14 +40,12 @@ pub enum TokenKind {
     Eof,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CstToken {
     pub kind: TokenKind,
     pub text: String,
     pub leading_trivia: Vec<Trivia>,
 }
-
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct MigrationStats {
@@ -61,7 +54,6 @@ pub struct MigrationStats {
     pub optional_chains_lowered: usize,
     pub map_syntaxes_normalized: usize,
 }
-
 
 #[derive(Debug, Clone)]
 pub struct FileMigrationResult {
@@ -73,19 +65,16 @@ pub struct FileMigrationResult {
     pub unified_diff: String,
 }
 
-
 #[derive(Debug, Clone, Copy)]
 pub struct MigrateOptions {
     pub dry_run: bool,
 }
-
 
 /// Lexes source into a lossless token stream preserving full leading trivia.
 pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
     let chars: Vec<char> = src.chars().collect();
     let mut tokens = Vec::new();
     let mut i = 0;
-
 
     loop {
         let mut leading = Vec::new();
@@ -140,7 +129,6 @@ pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
             }
         }
 
-
         if i >= chars.len() {
             tokens.push(CstToken {
                 kind: TokenKind::Eof,
@@ -150,10 +138,8 @@ pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
             break;
         }
 
-
         let c = chars[i];
         let next = chars.get(i + 1).copied();
-
 
         if c == '"' {
             let start = i;
@@ -202,16 +188,7 @@ pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
             let text = if let Some(two) = next.map(|n| format!("{c}{n}")).filter(|s| {
                 matches!(
                     s.as_str(),
-                    "?." | "??"
-                        | "<-"
-                        | "->"
-                        | "=>"
-                        | "#{"
-                        | "=="
-                        | "!="
-                        | "<="
-                        | ">="
-                        | "::"
+                    "?." | "??" | "<-" | "->" | "=>" | "#{" | "==" | "!=" | "<=" | ">=" | "::"
                 )
             }) {
                 i += 2;
@@ -228,10 +205,8 @@ pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
         }
     }
 
-
     tokens
 }
-
 
 pub fn render_tokens(tokens: &[CstToken]) -> String {
     let mut out = String::new();
@@ -244,44 +219,39 @@ pub fn render_tokens(tokens: &[CstToken]) -> String {
     out
 }
 
-
 /// Losslessly migrates a single legacy Gift source file to canonical surface syntax.
 pub fn migrate_source_v23_to_v24(src: &str) -> (String, MigrationStats) {
     let normalized = src.replace("\r\n", "\n");
     let mut stats = MigrationStats::default();
 
-
     // Pass 1: Token/CST-level indentation blocks (`:` -> `{ ... }`, `elif` -> `else if`).
     let mut tokens = tokenize_lossless(&normalized);
     tokens = pass_indent_blocks_to_braces(tokens, &mut stats);
 
-
     // Pass 2: Map syntax normalization (`Dict`/`HashMap` -> `Map`, `#{ k: v }` / `{ "k": v }` -> `Map { k => v }`).
     tokens = pass_normalize_maps(tokens, &mut stats);
-
 
     // Pass 3: `?.` optional chaining (and `??`) -> explicit `match`.
     tokens = pass_lower_optional_chaining(tokens, &mut stats);
 
-
     // Pass 4: Statement-level mutating method calls -> `<-` state transitions.
     tokens = pass_mut_calls_to_transitions(tokens, &mut stats);
 
-
     (render_tokens(&tokens), stats)
 }
-
 
 fn validate_no_parent_traversal(path: &Path) -> io::Result<()> {
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("path traversal component `..` is forbidden: `{}`", path.display()),
+            format!(
+                "path traversal component `..` is forbidden: `{}`",
+                path.display()
+            ),
         ));
     }
     Ok(())
 }
-
 
 fn validate_safe_relative_path(rel: &Path) -> io::Result<()> {
     if rel.is_absolute() {
@@ -307,19 +277,20 @@ fn validate_safe_relative_path(rel: &Path) -> io::Result<()> {
     Ok(())
 }
 
-
 fn reject_symlink_target(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            format!("refusing to overwrite or follow symlink `{}`", path.display()),
+            format!(
+                "refusing to overwrite or follow symlink `{}`",
+                path.display()
+            ),
         )),
         Ok(_) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(err) => Err(err),
     }
 }
-
 
 fn read_bounded_utf8(path: &Path) -> io::Result<String> {
     let file = File::open(path)?;
@@ -344,7 +315,6 @@ fn read_bounded_utf8(path: &Path) -> io::Result<String> {
     })
 }
 
-
 /// Migrates a file or directory recursively, supporting `--dry-run` unified diff preview.
 pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMigrationResult>> {
     validate_no_parent_traversal(path)?;
@@ -362,7 +332,6 @@ pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMig
         collect_gift_files(path, &mut files)?;
     }
     files.sort();
-
 
     let mut results = Vec::new();
     for file in files {
@@ -409,7 +378,6 @@ pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMig
     Ok(results)
 }
 
-
 fn collect_gift_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -429,11 +397,9 @@ fn collect_gift_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-
 // ============================================================================
 // Pass 1: `:` indentation blocks -> `{ ... }`
 // ============================================================================
-
 
 fn is_block_header_keyword(word: &str) -> bool {
     matches!(
@@ -454,12 +420,10 @@ fn is_block_header_keyword(word: &str) -> bool {
     )
 }
 
-
 /// Groups the token stream into logical source lines while preserving each token's full trivia.
 fn split_tokens_by_line(tokens: Vec<CstToken>) -> (Vec<Vec<CstToken>>, Vec<Trivia>) {
     let mut lines: Vec<Vec<CstToken>> = vec![Vec::new()];
     let mut eof_trivia = Vec::new();
-
 
     for tok in tokens {
         if tok.kind == TokenKind::Eof {
@@ -469,7 +433,6 @@ fn split_tokens_by_line(tokens: Vec<CstToken>) -> (Vec<Vec<CstToken>>, Vec<Trivi
         let mut before_nl = Vec::new();
         let mut after_nl = Vec::new();
         let mut saw_nl = false;
-
 
         for tr in tok.leading_trivia {
             if tr.kind == TriviaKind::Newline {
@@ -494,16 +457,15 @@ fn split_tokens_by_line(tokens: Vec<CstToken>) -> (Vec<Vec<CstToken>>, Vec<Trivi
             }
         }
 
-
         if saw_nl {
-            if !before_nl.is_empty() {
-                if let Some(last_line) = lines.last_mut() {
-                    last_line.push(CstToken {
-                        kind: TokenKind::Punct,
-                        text: String::new(),
-                        leading_trivia: before_nl,
-                    });
-                }
+            if !before_nl.is_empty()
+                && let Some(last_line) = lines.last_mut()
+            {
+                last_line.push(CstToken {
+                    kind: TokenKind::Punct,
+                    text: String::new(),
+                    leading_trivia: before_nl,
+                });
             }
             lines.push(vec![CstToken {
                 kind: tok.kind,
@@ -519,10 +481,8 @@ fn split_tokens_by_line(tokens: Vec<CstToken>) -> (Vec<Vec<CstToken>>, Vec<Trivi
         }
     }
 
-
     (lines, eof_trivia)
 }
-
 
 fn line_indent_width(line: &[CstToken]) -> Option<usize> {
     let first_real = line.iter().find(|t| !t.text.is_empty())?;
@@ -537,13 +497,14 @@ fn line_indent_width(line: &[CstToken]) -> Option<usize> {
     Some(width)
 }
 
-
-fn pass_indent_blocks_to_braces(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec<CstToken> {
+fn pass_indent_blocks_to_braces(
+    tokens: Vec<CstToken>,
+    stats: &mut MigrationStats,
+) -> Vec<CstToken> {
     let (mut lines, eof_trivia) = split_tokens_by_line(tokens);
     let mut out_lines: Vec<Vec<CstToken>> = Vec::with_capacity(lines.len() + 8);
     // Track base indentation widths (parent indent) for open indentation blocks.
     let mut open_indents: Vec<usize> = Vec::new();
-
 
     for mut line in lines.drain(..) {
         if let Some(indent) = line_indent_width(&line) {
@@ -557,14 +518,13 @@ fn pass_indent_blocks_to_braces(tokens: Vec<CstToken>, stats: &mut MigrationStat
                 }
             }
 
-
             // `elif` -> `else if`
-            if let Some(first) = line.iter_mut().find(|t| !t.text.is_empty()) {
-                if first.kind == TokenKind::Ident && first.text == "elif" {
-                    first.text = "else if".to_string();
-                }
+            if let Some(first) = line.iter_mut().find(|t| !t.text.is_empty())
+                && first.kind == TokenKind::Ident
+                && first.text == "elif"
+            {
+                first.text = "else if".to_string();
             }
-
 
             // Check whether this line is a `keyword ... :` block header.
             let first_word = line
@@ -574,28 +534,24 @@ fn pass_indent_blocks_to_braces(tokens: Vec<CstToken>, stats: &mut MigrationStat
                 .unwrap_or_default();
             let last_real_idx = line.iter().rposition(|t| !t.text.is_empty());
 
-
-            if is_block_header_keyword(&first_word) {
-                if let Some(idx) = last_real_idx {
-                    if line[idx].kind == TokenKind::Punct && line[idx].text == ":" {
-                        line[idx].text = " {".to_string();
-                        open_indents.push(indent);
-                        stats.indent_blocks_converted += 1;
-                    }
-                }
+            if is_block_header_keyword(&first_word)
+                && let Some(idx) = last_real_idx
+                && line[idx].kind == TokenKind::Punct
+                && line[idx].text == ":"
+            {
+                line[idx].text = " {".to_string();
+                open_indents.push(indent);
+                stats.indent_blocks_converted += 1;
             }
         }
 
-
         out_lines.push(line);
     }
-
 
     // Close any remaining open blocks at end-of-file.
     while let Some(parent_indent) = open_indents.pop() {
         out_lines.push(make_closing_brace_line(parent_indent));
     }
-
 
     let mut rebuilt = String::new();
     for (idx, line) in out_lines.iter().enumerate() {
@@ -615,7 +571,6 @@ fn pass_indent_blocks_to_braces(tokens: Vec<CstToken>, stats: &mut MigrationStat
     tokenize_lossless(&rebuilt)
 }
 
-
 fn make_closing_brace_line(indent: usize) -> Vec<CstToken> {
     let mut trivia = Vec::new();
     if indent > 0 {
@@ -631,20 +586,16 @@ fn make_closing_brace_line(indent: usize) -> Vec<CstToken> {
     }]
 }
 
-
 // ============================================================================
 // Pass 2: Map syntax normalization
 // ============================================================================
-
 
 fn pass_normalize_maps(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec<CstToken> {
     let mut out = Vec::with_capacity(tokens.len() + 8);
     let mut i = 0;
 
-
     while i < tokens.len() {
         let tok = &tokens[i];
-
 
         // 1. Normalize type names: `Dict` / `HashMap` -> `Map`.
         if tok.kind == TokenKind::Ident && (tok.text == "Dict" || tok.text == "HashMap") {
@@ -656,43 +607,40 @@ fn pass_normalize_maps(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec
             continue;
         }
 
-
         // 2. Normalize explicit `#{ k: v, ... }` -> `Map { k => v, ... }`.
-        if tok.kind == TokenKind::Punct && tok.text == "#{" {
-            if let Some(close_idx) = find_matching_brace(&tokens, i) {
-                emit_normalized_map_literal(&tokens[i..=close_idx], &mut out);
-                stats.map_syntaxes_normalized += 1;
-                i = close_idx + 1;
-                continue;
-            }
+        if tok.kind == TokenKind::Punct
+            && tok.text == "#{"
+            && let Some(close_idx) = find_matching_brace(&tokens, i)
+        {
+            emit_normalized_map_literal(&tokens[i..=close_idx], &mut out);
+            stats.map_syntaxes_normalized += 1;
+            i = close_idx + 1;
+            continue;
         }
-
 
         // 3. Normalize string-keyed maps `{ "k": v, ... }` -> `Map { "k" => v, ... }` (keeping `{ field: v }` as a record).
         if tok.kind == TokenKind::Punct
             && tok.text == "{"
-            && tokens.get(i + 1).is_some_and(|n| n.kind == TokenKind::StringLit)
+            && tokens
+                .get(i + 1)
+                .is_some_and(|n| n.kind == TokenKind::StringLit)
             && tokens
                 .get(i + 2)
                 .is_some_and(|n| n.kind == TokenKind::Punct && n.text == ":")
+            && let Some(close_idx) = find_matching_brace(&tokens, i)
         {
-            if let Some(close_idx) = find_matching_brace(&tokens, i) {
-                emit_normalized_map_literal(&tokens[i..=close_idx], &mut out);
-                stats.map_syntaxes_normalized += 1;
-                i = close_idx + 1;
-                continue;
-            }
+            emit_normalized_map_literal(&tokens[i..=close_idx], &mut out);
+            stats.map_syntaxes_normalized += 1;
+            i = close_idx + 1;
+            continue;
         }
-
 
         out.push(tok.clone());
         i += 1;
     }
 
-
     out
 }
-
 
 fn find_matching_brace(tokens: &[CstToken], open_idx: usize) -> Option<usize> {
     let mut depth = 0usize;
@@ -709,13 +657,11 @@ fn find_matching_brace(tokens: &[CstToken], open_idx: usize) -> Option<usize> {
     None
 }
 
-
 fn emit_normalized_map_literal(slice: &[CstToken], out: &mut Vec<CstToken>) {
     let mut first = slice[0].clone();
     first.kind = TokenKind::Ident;
     first.text = "Map {".to_string();
     out.push(first);
-
 
     let mut nested = 0usize;
     for tok in &slice[1..slice.len() - 1] {
@@ -726,7 +672,6 @@ fn emit_normalized_map_literal(slice: &[CstToken], out: &mut Vec<CstToken>) {
         {
             nested = nested.saturating_sub(1);
         }
-
 
         if nested == 0 && tok.kind == TokenKind::Punct && tok.text == ":" {
             let mut arrow = tok.clone();
@@ -745,17 +690,17 @@ fn emit_normalized_map_literal(slice: &[CstToken], out: &mut Vec<CstToken>) {
     out.push(slice[slice.len() - 1].clone());
 }
 
-
 // ============================================================================
 // Pass 3: `?.` optional chaining (+ `??`) -> explicit `match`
 // ============================================================================
 
-
-fn pass_lower_optional_chaining(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec<CstToken> {
+fn pass_lower_optional_chaining(
+    tokens: Vec<CstToken>,
+    stats: &mut MigrationStats,
+) -> Vec<CstToken> {
     let mut out = Vec::with_capacity(tokens.len() + 16);
     let mut i = 0;
     let mut var_counter = 0usize;
-
 
     while i < tokens.len() {
         // Detect `<ident> ?. <member>(args)? (?. ...)* (?? <fallback>)?`.
@@ -768,7 +713,6 @@ fn pass_lower_optional_chaining(tokens: Vec<CstToken>, stats: &mut MigrationStat
             let base = tokens[i].text.clone();
             let mut cursor = i + 1;
             let mut segments: Vec<String> = Vec::new();
-
 
             while cursor < tokens.len()
                 && tokens[cursor].kind == TokenKind::Punct
@@ -808,7 +752,6 @@ fn pass_lower_optional_chaining(tokens: Vec<CstToken>, stats: &mut MigrationStat
                 segments.push(seg);
             }
 
-
             // Check for an immediately following `?? <fallback_atom>`.
             let fallback = if cursor < tokens.len()
                 && tokens[cursor].kind == TokenKind::Punct
@@ -823,8 +766,8 @@ fn pass_lower_optional_chaining(tokens: Vec<CstToken>, stats: &mut MigrationStat
                 None
             };
 
-
-            let lowered = build_nested_match(&base, &segments, fallback.as_deref(), &mut var_counter);
+            let lowered =
+                build_nested_match(&base, &segments, fallback.as_deref(), &mut var_counter);
             out.push(CstToken {
                 kind: TokenKind::Ident,
                 text: lowered,
@@ -835,15 +778,12 @@ fn pass_lower_optional_chaining(tokens: Vec<CstToken>, stats: &mut MigrationStat
             continue;
         }
 
-
         out.push(tokens[i].clone());
         i += 1;
     }
 
-
     out
 }
-
 
 fn build_nested_match(
     base: &str,
@@ -866,11 +806,9 @@ fn build_nested_match(
     }
 }
 
-
 // ============================================================================
 // Pass 4: Mutating method calls -> `<-` state transitions
 // ============================================================================
-
 
 fn is_mutating_method(name: &str) -> bool {
     matches!(
@@ -893,14 +831,12 @@ fn is_mutating_method(name: &str) -> bool {
         || name.starts_with("remove_")
 }
 
-
 fn pass_mut_calls_to_transitions(
     tokens: Vec<CstToken>,
     stats: &mut MigrationStats,
 ) -> Vec<CstToken> {
     let mut out = Vec::with_capacity(tokens.len() + 16);
     let mut i = 0;
-
 
     while i < tokens.len() {
         let is_stmt_start = i == 0
@@ -912,7 +848,6 @@ fn pass_mut_calls_to_transitions(
                 tokens.get(i.saturating_sub(1)).map(|t| t.text.as_str()),
                 Some("{") | Some(";")
             );
-
 
         // Match statement-leading `target.mut_method(...)` (excluding `target <- ...` and `let ...`).
         if is_stmt_start
@@ -929,7 +864,6 @@ fn pass_mut_calls_to_transitions(
         {
             let target = tokens[i].text.clone();
             let leading = tokens[i].leading_trivia.clone();
-
 
             // Emit `target <- `.
             out.push(CstToken {
@@ -959,27 +893,22 @@ fn pass_mut_calls_to_transitions(
             continue;
         }
 
-
         out.push(tokens[i].clone());
         i += 1;
     }
 
-
     out
 }
-
 
 // ============================================================================
 // Pure-Rust deterministic unified diff generator (used by `--dry-run`)
 // ============================================================================
-
 
 pub fn build_unified_diff(path: &str, old: &str, new: &str) -> String {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
     let m = a.len();
     let n = b.len();
-
 
     let mut dp = vec![vec![0usize; n + 1]; m + 1];
     for i in (0..m).rev() {
@@ -991,7 +920,6 @@ pub fn build_unified_diff(path: &str, old: &str, new: &str) -> String {
             };
         }
     }
-
 
     let mut ops: Vec<(char, &str)> = Vec::new();
     let (mut i, mut j) = (0, 0);
@@ -1017,7 +945,6 @@ pub fn build_unified_diff(path: &str, old: &str, new: &str) -> String {
         j += 1;
     }
 
-
     let mut out = format!("--- a/{path}\n+++ b/{path}\n@@ -1,{m} +1,{n} @@\n");
     for (tag, line) in ops {
         out.push(tag);
@@ -1027,11 +954,9 @@ pub fn build_unified_diff(path: &str, old: &str, new: &str) -> String {
     out
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn migrates_all_four_v23_constructs_and_preserves_comments() {
@@ -1046,7 +971,6 @@ fn transfer(ledger: Dict<Str, Int>, user: Option<User>):
     ledger.credit(50)
 "#;
 
-
         let (v24, stats) = migrate_source_v23_to_v24(v23);
         assert!(v24.contains("// 保留顶层注释: 不应被改写 a?.b ledger.push(1)"));
         assert!(v24.contains("fn transfer(ledger: Map<Str, Int>, user: Option<User>) {"));
@@ -1060,12 +984,10 @@ fn transfer(ledger: Dict<Str, Int>, user: Option<User>):
         assert!(v24.contains("ledger <- ledger.credit(50)"));
         assert!(v24.contains("else if rec.amount > 0 {"));
 
-
         assert_eq!(stats.indent_blocks_converted, 3);
         assert_eq!(stats.mut_calls_to_transitions, 2);
         assert_eq!(stats.optional_chains_lowered, 1);
         assert_eq!(stats.map_syntaxes_normalized, 2);
-
 
         // Idempotency check: re-running migration on already-migrated canonical source produces zero diff.
         let (v24_again, stats_again) = migrate_source_v23_to_v24(&v24);
@@ -1073,10 +995,13 @@ fn transfer(ledger: Dict<Str, Int>, user: Option<User>):
         assert_eq!(stats_again, MigrationStats::default());
     }
 
-
     #[test]
     fn dry_run_produces_unified_diff() {
-        let diff = build_unified_diff("demo.gift", "ledger.push(1)\n", "ledger <- ledger.push(1)\n");
+        let diff = build_unified_diff(
+            "demo.gift",
+            "ledger.push(1)\n",
+            "ledger <- ledger.push(1)\n",
+        );
         assert!(diff.contains("--- a/demo.gift"));
         assert!(diff.contains("-ledger.push(1)"));
         assert!(diff.contains("+ledger <- ledger.push(1)"));

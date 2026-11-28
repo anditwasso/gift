@@ -3,11 +3,16 @@
 #![forbid(unsafe_code)]
 
 //! Integration tests for all 5 deep compiler analysis modules in `gift-v1-frontend`:
-//! 1. `borrow_nll` (MVS-2A NLL borrow & aliasing disjointness checker)
-//! 2. `ifc_checker` (Mode 3 IFC/TINI noninterference & branchless `CtSelect`)
-//! 3. `stack_bound` (16 KiB acyclic `core_m0` call-graph stack bound verifier)
-//! 4. `coherence_orphan` (RFC-2451 ordered covered-type coherence & orphan rule)
-//! 5. `unifier_mgu` (Robinson/Damas-Milner first-order MGU unifier with occurs check)
+//!
+//!   `borrow_nll` (MVS-2A NLL borrow & aliasing disjointness checker)
+//!
+//!   `ifc_checker` (Mode 3 IFC/TINI noninterference & branchless `CtSelect`)
+//!
+//!   `stack_bound` (16 KiB acyclic `core_m0` call-graph stack bound verifier)
+//!
+//!   `coherence_orphan` (RFC-2451 ordered covered-type coherence & orphan rule)
+//!
+//!   `unifier_mgu` (Robinson/Damas-Milner first-order MGU unifier with occurs check)
 
 use std::collections::BTreeMap;
 
@@ -82,8 +87,7 @@ fn gate46_borrow_nll_rejects_alias_conflict() {
             loan: "m2".to_string(),
         },
     ];
-    let err2 =
-        check_mvs2a_borrows(&double_mut).expect_err("concurrent mutable borrows must fail");
+    let err2 = check_mvs2a_borrows(&double_mut).expect_err("concurrent mutable borrows must fail");
     assert_eq!(err2.code, "E-MEM-ALIAS-CONFLICT");
     assert_eq!(err2.op_index, 2);
 
@@ -238,8 +242,8 @@ fn gate46_stack_bound_accepts_valid_acyclic_within_16384() {
 #[test]
 fn gate46_stack_bound_rejects_recursion_cycle() {
     let direct = vec![mk_frame("entry", 256, &["entry"])];
-    let err_direct = verify_stack_bound(&direct, "entry")
-        .expect_err("direct self-recursion must be rejected");
+    let err_direct =
+        verify_stack_bound(&direct, "entry").expect_err("direct self-recursion must be rejected");
     assert_eq!(err_direct.code, "E-MEM-STACK-CYCLE");
 
     let mutual = vec![
@@ -247,8 +251,8 @@ fn gate46_stack_bound_rejects_recursion_cycle() {
         mk_frame("ping", 512, &["pong"]),
         mk_frame("pong", 512, &["ping"]),
     ];
-    let err_mutual = verify_stack_bound(&mutual, "entry")
-        .expect_err("mutual recursion cycle must be rejected");
+    let err_mutual =
+        verify_stack_bound(&mutual, "entry").expect_err("mutual recursion cycle must be rejected");
     assert_eq!(err_mutual.code, "E-MEM-STACK-CYCLE");
 }
 
@@ -352,8 +356,12 @@ fn gate46_unifier_mgu_rejects_infinite_type_occurs_check() {
     unify(&UTy::Var(0), &UTy::arrow(UTy::Var(1), UTy::Int), &mut subst)
         .expect("acyclic constraint must succeed");
     let before = subst.clone();
-    let err_indirect = unify(&UTy::Var(1), &UTy::arrow(UTy::Var(0), UTy::Bool), &mut subst)
-        .expect_err("indirect occurs-check cycle must fail");
+    let err_indirect = unify(
+        &UTy::Var(1),
+        &UTy::arrow(UTy::Var(0), UTy::Bool),
+        &mut subst,
+    )
+    .expect_err("indirect occurs-check cycle must fail");
     assert_eq!(err_indirect.code, "E-TYP-INFINITE-TYPE");
     assert_eq!(subst, before);
 }
@@ -362,8 +370,7 @@ fn gate46_unifier_mgu_rejects_infinite_type_occurs_check() {
 fn gate46_unifier_mgu_rejects_type_mismatch() {
     let mut subst = Subst::new();
 
-    let err_prim =
-        unify(&UTy::Int, &UTy::Bool, &mut subst).expect_err("Int vs Bool must fail");
+    let err_prim = unify(&UTy::Int, &UTy::Bool, &mut subst).expect_err("Int vs Bool must fail");
     assert_eq!(err_prim.code, "E-TYP-MISMATCH");
     assert!(subst.is_empty());
 

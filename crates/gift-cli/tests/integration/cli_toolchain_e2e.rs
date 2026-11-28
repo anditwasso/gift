@@ -35,10 +35,7 @@ fn giftc_bin() -> &'static str {
 }
 
 fn make_temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "gift_gate49_{tag}_{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("gift_gate49_{tag}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
@@ -51,7 +48,10 @@ fn gate49_one_command_engineering_graph_projection_and_cli_suite() {
     let demo_toml = demo_dir.join("gift.toml");
     let demo_vault = demo_dir.join("src/vault.gift");
     assert!(demo_toml.is_file(), "workspace demo gift.toml must exist");
-    assert!(demo_vault.is_file(), "workspace demo src/vault.gift must exist");
+    assert!(
+        demo_vault.is_file(),
+        "workspace demo src/vault.gift must exist"
+    );
 
     // 1. One-command `giftc project` on the entire multi-file workspace
     let graph_out = make_temp_dir("graphs");
@@ -207,7 +207,10 @@ fn main() -> Int {
         .output()
         .expect("run giftc repro 2");
     assert!(r1.status.success() && r2.status.success());
-    assert_eq!(r1.stdout, r2.stdout, "repro attestation must be bit-identical");
+    assert_eq!(
+        r1.stdout, r2.stdout,
+        "repro attestation must be bit-identical"
+    );
 
     // 7. Live `giftc lsp` JSON-RPC 2.0 stdio session
     let mut child = Command::new(giftc_bin())
@@ -248,7 +251,9 @@ fn gate49_diagnostics_zone_c_cps_migration_and_wire_contracts() {
         .expect("catalog must be zero-jargon");
     assert_eq!(count, 65);
     assert!(gift_v1_frontend::diagnostics_constitution::lookup_code("E-SYN-NO-AT-ATTR").is_some());
-    assert!(gift_v1_frontend::diagnostics_constitution::lookup_code("E-COL-NONDETERMINISTIC").is_some());
+    assert!(
+        gift_v1_frontend::diagnostics_constitution::lookup_code("E-COL-NONDETERMINISTIC").is_some()
+    );
 
     // 9. Zone C FFI Zero-Contamination Gate
     use gift_v1_frontend::zone_c_ffi_gate::{
@@ -304,15 +309,15 @@ fn gate49_diagnostics_zone_c_cps_migration_and_wire_contracts() {
         field_defaults: BTreeMap::from([(3, 0)]),
         dropped_tags: BTreeSet::new(),
     };
-    let migrated = migrate_cps_frame(&frame, &rule, &[1, 2, 3]).expect("migration must preserve conservation");
+    let migrated =
+        migrate_cps_frame(&frame, &rule, &[1, 2, 3]).expect("migration must preserve conservation");
     assert_eq!(migrated.epoch, 2);
     assert_eq!(migrated.typestate, "PendingV2");
     assert_eq!(migrated.conserved_total, 1000);
 
     // 11. GFTSPAN1 / GFI1 / GFC1 Canonical Wire Contracts
     use gift_v1_frontend::wire_contracts::{
-        GiftInterfaceTuple, SpanRecord, SpanTable, can_early_cutoff, decode_gfi1,
-        decode_gftspan1,
+        GiftInterfaceTuple, SpanRecord, SpanTable, can_early_cutoff, decode_gfi1, decode_gftspan1,
     };
     let table = SpanTable {
         version: 1,

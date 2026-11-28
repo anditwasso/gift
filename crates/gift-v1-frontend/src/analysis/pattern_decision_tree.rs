@@ -126,13 +126,8 @@ pub fn compile_match_arms(
         .filter(|idx| !reached_arms.contains(idx))
         .collect();
 
-    let witness_vecs = synthesize_witnesses(
-        &unguarded_pat_rows,
-        1,
-        &[root_ty_opt],
-        ctors,
-        MAX_WITNESSES,
-    );
+    let witness_vecs =
+        synthesize_witnesses(&unguarded_pat_rows, 1, &[root_ty_opt], ctors, MAX_WITNESSES);
 
     let mut seen_witnesses = BTreeSet::new();
     let mut missing_witnesses = Vec::new();
@@ -325,10 +320,10 @@ fn analyze_column_signature(pats: &[&Pat], ctors: &TypeConstructors) -> ColumnSi
 
     for pat in pats {
         if let Some(head) = Head::from_pat(pat) {
-            if let Head::Ctor { ty, .. } = &head {
-                if ctor_ty.is_none() {
-                    ctor_ty = Some(ty.clone());
-                }
+            if let Head::Ctor { ty, .. } = &head
+                && ctor_ty.is_none()
+            {
+                ctor_ty = Some(ty.clone());
             }
             if matches!(head, Head::Bool(_)) {
                 has_bool = true;
@@ -358,42 +353,41 @@ fn analyze_column_signature(pats: &[&Pat], ctors: &TypeConstructors) -> ColumnSi
         };
     }
 
-    if let Some(ty) = ctor_ty {
-        if let Some(sigs) = ctors.get(&ty) {
-            if !sigs.is_empty() {
-                let mut present = Vec::new();
-                let mut missing = Vec::new();
-                let mut known_set = BTreeSet::new();
+    if let Some(ty) = ctor_ty
+        && let Some(sigs) = ctors.get(&ty)
+        && !sigs.is_empty()
+    {
+        let mut present = Vec::new();
+        let mut missing = Vec::new();
+        let mut known_set = BTreeSet::new();
 
-                for sig in sigs {
-                    let h = Head::Ctor {
-                        ty: ty.clone(),
-                        name: sig.name.clone(),
-                        arity: sig.arity,
-                    };
-                    known_set.insert(h.clone());
-                    if present_set.contains(&h) {
-                        present.push(h);
-                    } else {
-                        missing.push(h);
-                    }
-                }
-
-                // Preserve any extra constructor heads not listed in `ctors[ty]`.
-                for h in appearance_order {
-                    if !known_set.contains(&h) {
-                        present.push(h);
-                    }
-                }
-
-                let complete = missing.is_empty();
-                return ColumnSignature {
-                    present,
-                    missing,
-                    complete,
-                };
+        for sig in sigs {
+            let h = Head::Ctor {
+                ty: ty.clone(),
+                name: sig.name.clone(),
+                arity: sig.arity,
+            };
+            known_set.insert(h.clone());
+            if present_set.contains(&h) {
+                present.push(h);
+            } else {
+                missing.push(h);
             }
         }
+
+        // Preserve any extra constructor heads not listed in `ctors[ty]`.
+        for h in appearance_order {
+            if !known_set.contains(&h) {
+                present.push(h);
+            }
+        }
+
+        let complete = missing.is_empty();
+        return ColumnSignature {
+            present,
+            missing,
+            complete,
+        };
     }
 
     ColumnSignature {
@@ -484,7 +478,14 @@ fn expand_tuple_columns(cols: &[ColInfo], rows: Vec<MatrixRow>) -> (Vec<ColInfo>
 
 fn select_best_column(cols: &[ColInfo], rows: &[MatrixRow], ctors: &TypeConstructors) -> usize {
     let mut best_col = 0usize;
-    let mut best_score = (usize::MAX, usize::MAX, usize::MAX, usize::MAX, usize::MAX, usize::MAX);
+    let mut best_score = (
+        usize::MAX,
+        usize::MAX,
+        usize::MAX,
+        usize::MAX,
+        usize::MAX,
+        usize::MAX,
+    );
 
     for col_idx in 0..cols.len() {
         let col_pats: Vec<&Pat> = rows.iter().map(|r| &r.pats[col_idx]).collect();
@@ -772,10 +773,10 @@ fn optimize_tree(tree: DecisionTree) -> DecisionTree {
             }
 
             // If exhaustive (no default) and all branches are identical, collapse the switch.
-            if let Some((_, first_sub)) = opt_cases.first() {
-                if opt_cases.iter().all(|(_, sub)| sub == first_sub) {
-                    return first_sub.clone();
-                }
+            if let Some((_, first_sub)) = opt_cases.first()
+                && opt_cases.iter().all(|(_, sub)| sub == first_sub)
+            {
+                return first_sub.clone();
             }
 
             DecisionTree::Switch {
@@ -844,9 +845,7 @@ fn tree_mentions_ident(tree: &DecisionTree, ident: &str) -> bool {
             default,
         } => {
             str_mentions_ident(scrutinee, ident)
-                || cases
-                    .iter()
-                    .any(|(_, sub)| tree_mentions_ident(sub, ident))
+                || cases.iter().any(|(_, sub)| tree_mentions_ident(sub, ident))
                 || default
                     .as_deref()
                     .is_some_and(|def| tree_mentions_ident(def, ident))
@@ -888,10 +887,7 @@ fn is_ident_byte(b: u8) -> bool {
 enum WitnessPat {
     Wildcard,
     Bool(bool),
-    Ctor {
-        name: String,
-        args: Vec<WitnessPat>,
-    },
+    Ctor { name: String, args: Vec<WitnessPat> },
     Tuple(Vec<WitnessPat>),
 }
 
@@ -957,26 +953,25 @@ fn synthesize_witnesses(
     }
 
     if rows.is_empty() {
-        if arity == 1 {
-            if let Some(Some(ty)) = col_tys.first() {
-                if ty == "bool" {
-                    let mut out =
-                        vec![vec![WitnessPat::Bool(false)], vec![WitnessPat::Bool(true)]];
-                    out.truncate(limit);
-                    return out;
+        if arity == 1
+            && let Some(Some(ty)) = col_tys.first()
+        {
+            if ty == "bool" {
+                let mut out = vec![vec![WitnessPat::Bool(false)], vec![WitnessPat::Bool(true)]];
+                out.truncate(limit);
+                return out;
+            }
+            if let Some(sigs) = ctors.get(ty)
+                && !sigs.is_empty()
+            {
+                let mut out = Vec::new();
+                for sig in sigs.iter().take(limit) {
+                    out.push(vec![WitnessPat::Ctor {
+                        name: sig.name.clone(),
+                        args: vec![WitnessPat::Wildcard; sig.arity],
+                    }]);
                 }
-                if let Some(sigs) = ctors.get(ty) {
-                    if !sigs.is_empty() {
-                        let mut out = Vec::new();
-                        for sig in sigs.iter().take(limit) {
-                            out.push(vec![WitnessPat::Ctor {
-                                name: sig.name.clone(),
-                                args: vec![WitnessPat::Wildcard; sig.arity],
-                            }]);
-                        }
-                        return out;
-                    }
-                }
+                return out;
             }
         }
         return vec![vec![WitnessPat::Wildcard; arity]];
@@ -1369,10 +1364,7 @@ mod tests {
                 body_rust: "\"active\"".to_string(),
             },
             MatchArm {
-                pat: Pat::Tuple(vec![
-                    ctor0("Status", "Cancelled"),
-                    ctor0("Option", "None"),
-                ]),
+                pat: Pat::Tuple(vec![ctor0("Status", "Cancelled"), ctor0("Option", "None")]),
                 guard: None,
                 body_rust: "\"cancelled-none\"".to_string(),
             },
@@ -1419,10 +1411,7 @@ mod tests {
         let arms = vec![
             MatchArm {
                 pat: Pat::Tuple(vec![
-                    Pat::Or(vec![
-                        ctor0("Status", "Pending"),
-                        ctor0("Status", "Active"),
-                    ]),
+                    Pat::Or(vec![ctor0("Status", "Pending"), ctor0("Status", "Active")]),
                     Pat::Or(vec![
                         ctor0("Option", "None"),
                         ctor1("Option", "Some", Pat::Wildcard),

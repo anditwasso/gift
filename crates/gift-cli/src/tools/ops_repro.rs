@@ -86,9 +86,7 @@ impl fmt::Display for SecretString {
 impl Drop for SecretString {
     fn drop(&mut self) {
         let mut bytes = std::mem::take(&mut self.inner).into_bytes();
-        for byte in &mut bytes {
-            *byte = 0;
-        }
+        bytes.fill(0);
         black_box(&bytes);
         compiler_fence(Ordering::SeqCst);
         bytes.clear();
@@ -123,7 +121,10 @@ impl fmt::Display for ShutdownError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::RejectingNewWork(state) => {
-                write!(f, "rejecting new work while coordinator is in state {state:?}")
+                write!(
+                    f,
+                    "rejecting new work while coordinator is in state {state:?}"
+                )
             }
             Self::NoInFlightWork => f.write_str("cannot finish work: no in-flight requests"),
         }
@@ -391,7 +392,11 @@ fn push_json_escaped(out: &mut String, input: &str) {
 /// Computes FIPS 180-4 SHA-256 via the canonical `sha2` crate returning 64-char lowercase hex.
 fn sha256_hex(data: &[u8]) -> String {
     use sha2::Digest as _;
-    format!("{:x}", sha2::Sha256::digest(data))
+    let digest = sha2::Sha256::digest(data);
+    digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>()
 }
 
 #[cfg(test)]
@@ -517,10 +522,16 @@ mod tests {
     #[test]
     fn repro_attestation_detects_drift_and_forged_root_digest() {
         let mut files_a = BTreeMap::new();
-        files_a.insert("src/main.gift".to_owned(), "fn main() -> i64 { 0 }".to_owned());
+        files_a.insert(
+            "src/main.gift".to_owned(),
+            "fn main() -> i64 { 0 }".to_owned(),
+        );
 
         let mut files_b = BTreeMap::new();
-        files_b.insert("src/main.gift".to_owned(), "fn main() -> i64 { 1 }".to_owned());
+        files_b.insert(
+            "src/main.gift".to_owned(),
+            "fn main() -> i64 { 1 }".to_owned(),
+        );
 
         let att_a = compute_repro_attestation(0, &files_a);
         let att_b = compute_repro_attestation(0, &files_b);
@@ -542,12 +553,7 @@ mod tests {
         files.insert("src/a\"b.gift".to_owned(), "module a;".to_owned());
         files.insert("src/0_first.gift".to_owned(), "module first;".to_owned());
 
-        let att = compute_repro_attestation_with_meta(
-            42,
-            "giftc-1.0.0",
-            "x86_64-linux",
-            &files,
-        );
+        let att = compute_repro_attestation_with_meta(42, "giftc-1.0.0", "x86_64-linux", &files);
         let json = att.to_json();
 
         assert!(json.starts_with("{\"source_date_epoch\":42,"));

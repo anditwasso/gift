@@ -192,8 +192,8 @@ fn parse_p1_type_stack_bytes(
     unit_sizes: &BTreeMap<String, usize>,
 ) -> usize {
     // Fixed-size stack array: `[ElemTy; N]`
-    if matches!(tokens.get(idx), Some(P1TokKind::LBracket)) {
-        if let (
+    if matches!(tokens.get(idx), Some(P1TokKind::LBracket))
+        && let (
             Some(P1TokKind::Ident(elem)),
             Some(P1TokKind::Semi),
             Some(P1TokKind::IntLit(count)),
@@ -203,13 +203,13 @@ fn parse_p1_type_stack_bytes(
             tokens.get(idx + 2),
             tokens.get(idx + 3),
             tokens.get(idx + 4),
-        ) {
-            let elem_sz = unit_sizes
-                .get(elem)
-                .copied()
-                .unwrap_or_else(|| p1_primitive_size(elem));
-            return elem_sz.saturating_mul(*count);
-        }
+        )
+    {
+        let elem_sz = unit_sizes
+            .get(elem)
+            .copied()
+            .unwrap_or_else(|| p1_primitive_size(elem));
+        return elem_sz.saturating_mul(*count);
     }
 
     let Some(P1TokKind::Ident(ty_name)) = tokens.get(idx) else {
@@ -292,39 +292,38 @@ fn collect_p1_unit_sizes(tokens: &[P1TokKind]) -> BTreeMap<String, usize> {
     let mut unit_sizes = BTreeMap::new();
     let mut i = 0;
     while i < tokens.len() {
-        if let Some(P1TokKind::Ident(kw)) = tokens.get(i) {
-            if kw == "unit" {
-                if let Some(P1TokKind::Ident(unit_name)) = tokens.get(i + 1) {
-                    let (open_tok, close_tok) = match tokens.get(i + 2) {
-                        Some(P1TokKind::LParen) => (P1TokKind::LParen, P1TokKind::RParen),
-                        Some(P1TokKind::LBrace) => (P1TokKind::LBrace, P1TokKind::RBrace),
-                        _ => {
-                            i += 1;
-                            continue;
-                        }
-                    };
-                    let mut j = i + 3;
-                    let mut depth = 1usize;
-                    let mut total = 0usize;
-                    while j < tokens.len() && depth > 0 {
-                        if tokens[j] == open_tok {
-                            depth += 1;
-                        } else if tokens[j] == close_tok {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                        } else if depth == 1 && tokens[j] == P1TokKind::Colon {
-                            let field_sz = parse_p1_type_stack_bytes(tokens, j + 1, &unit_sizes);
-                            total = total.saturating_add(field_sz.max(8));
-                        }
-                        j += 1;
-                    }
-                    unit_sizes.insert(unit_name.clone(), total.max(8));
-                    i = j + 1;
+        if let Some(P1TokKind::Ident(kw)) = tokens.get(i)
+            && kw == "unit"
+            && let Some(P1TokKind::Ident(unit_name)) = tokens.get(i + 1)
+        {
+            let (open_tok, close_tok) = match tokens.get(i + 2) {
+                Some(P1TokKind::LParen) => (P1TokKind::LParen, P1TokKind::RParen),
+                Some(P1TokKind::LBrace) => (P1TokKind::LBrace, P1TokKind::RBrace),
+                _ => {
+                    i += 1;
                     continue;
                 }
+            };
+            let mut j = i + 3;
+            let mut depth = 1usize;
+            let mut total = 0usize;
+            while j < tokens.len() && depth > 0 {
+                if tokens[j] == open_tok {
+                    depth += 1;
+                } else if tokens[j] == close_tok {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                } else if depth == 1 && tokens[j] == P1TokKind::Colon {
+                    let field_sz = parse_p1_type_stack_bytes(tokens, j + 1, &unit_sizes);
+                    total = total.saturating_add(field_sz.max(8));
+                }
+                j += 1;
             }
+            unit_sizes.insert(unit_name.clone(), total.max(8));
+            i = j + 1;
+            continue;
         }
         i += 1;
     }
@@ -360,33 +359,32 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                 if matches!(
                     tokens.get(idx + 1),
                     Some(P1TokKind::DoubleColon | P1TokKind::Dot)
-                ) {
-                    if let Some(P1TokKind::Ident(member)) = tokens.get(idx + 2) {
-                        let is_heap_ctor = matches!(
-                            base.as_str(),
-                            "Box"
-                                | "Vec"
-                                | "String"
-                                | "Rc"
-                                | "Arc"
-                                | "BTreeMap"
-                                | "BTreeSet"
-                                | "LinkedList"
-                                | "VecDeque"
-                                | "Heap"
-                        ) && matches!(
-                            member.as_str(),
-                            "new" | "with_capacity" | "from" | "from_iter" | "alloc" | "allocate"
-                        );
-                        let is_alloc_path = base == "alloc"
-                            || (base == "std" && member == "alloc")
-                            || (base == "core" && member == "alloc");
-                        if is_heap_ctor || is_alloc_path {
-                            ok = false;
-                            errors.push(format!(
+                ) && let Some(P1TokKind::Ident(member)) = tokens.get(idx + 2)
+                {
+                    let is_heap_ctor = matches!(
+                        base.as_str(),
+                        "Box"
+                            | "Vec"
+                            | "String"
+                            | "Rc"
+                            | "Arc"
+                            | "BTreeMap"
+                            | "BTreeSet"
+                            | "LinkedList"
+                            | "VecDeque"
+                            | "Heap"
+                    ) && matches!(
+                        member.as_str(),
+                        "new" | "with_capacity" | "from" | "from_iter" | "alloc" | "allocate"
+                    );
+                    let is_alloc_path = base == "alloc"
+                        || (base == "std" && member == "alloc")
+                        || (base == "core" && member == "alloc");
+                    if is_heap_ctor || is_alloc_path {
+                        ok = false;
+                        errors.push(format!(
                                 "E-MIR-ZONE-A-HEAP-ALLOC: dynamic heap allocation primitive `{base}::{member}` is forbidden in Zone A (M0-ANF)"
                             ));
-                        }
                     }
                 }
                 // 2. Dynamic heap generic container types (`Box<T>`, `Vec<T>`, `std::collections::BTreeMap<K, V>`, etc.)
@@ -440,13 +438,12 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                 // 5. Heap-allocating conversion methods (`.to_owned()`, `.to_vec()`, `.into_boxed_slice()`)
                 if let (Some(P1TokKind::Ident(method)), Some(P1TokKind::LParen)) =
                     (tokens.get(idx + 1), tokens.get(idx + 2))
+                    && matches!(method.as_str(), "to_owned" | "to_vec" | "into_boxed_slice")
                 {
-                    if matches!(method.as_str(), "to_owned" | "to_vec" | "into_boxed_slice") {
-                        ok = false;
-                        errors.push(format!(
+                    ok = false;
+                    errors.push(format!(
                             "E-MIR-ZONE-A-HEAP-ALLOC: heap-allocating method `.{method}()` is forbidden in Zone A (M0-ANF)"
                         ));
-                    }
                 }
             }
             _ => {}
@@ -553,8 +550,7 @@ fn analyze_p1_body(
                     if matches!(body_tokens.get(idx + 1), Some(P1TokKind::Ident(_)))
                         && matches!(body_tokens.get(idx + 2), Some(P1TokKind::Colon))
                     {
-                        let ty_bytes =
-                            parse_p1_type_stack_bytes(body_tokens, idx + 3, unit_sizes);
+                        let ty_bytes = parse_p1_type_stack_bytes(body_tokens, idx + 3, unit_sizes);
                         frame_bytes = frame_bytes.saturating_add(ty_bytes);
                     } else {
                         frame_bytes = frame_bytes.saturating_add(16);
@@ -613,9 +609,8 @@ fn compute_p1_call_graph_stack_depth(
     let mut max_callee_depth = 0usize;
     for callee in callees {
         if frames.contains_key(callee) {
-            let depth = compute_p1_call_graph_stack_depth(
-                callee, frames, color, memo, stack_path, errors,
-            );
+            let depth =
+                compute_p1_call_graph_stack_depth(callee, frames, color, memo, stack_path, errors);
             if depth > max_callee_depth {
                 max_callee_depth = depth;
             }
@@ -636,14 +631,7 @@ fn check_p1_ast_type_zone_a(ty: &Type, errors: &mut Vec<String>) -> bool {
             let mut ok = true;
             if matches!(
                 name.as_str(),
-                "Box"
-                    | "Vec"
-                    | "Rc"
-                    | "Arc"
-                    | "BTreeMap"
-                    | "BTreeSet"
-                    | "LinkedList"
-                    | "VecDeque"
+                "Box" | "Vec" | "Rc" | "Arc" | "BTreeMap" | "BTreeSet" | "LinkedList" | "VecDeque"
             ) {
                 ok = false;
                 let msg = format!(
@@ -914,9 +902,7 @@ pub fn lower_p1_program_to_mir(
             }
         }
         if global_brace_depth > 0 {
-            errors.push(
-                "E-MIR-P1-UNBALANCED-BRACE: unclosed `{` block in P-1 source".to_string(),
-            );
+            errors.push("E-MIR-P1-UNBALANCED-BRACE: unclosed `{` block in P-1 source".to_string());
         }
     }
 
@@ -964,15 +950,15 @@ pub fn lower_p1_program_to_mir(
     if program_has_ir {
         // Honor `within` fuel bounds from surface source when present alongside AST IR.
         for (idx, tok) in tokens.iter().enumerate() {
-            if let P1TokKind::Ident(kw) = tok {
-                if kw == "within" {
-                    has_within_fuel_bound = true;
-                    if matches!(tokens.get(idx + 1), Some(P1TokKind::IntLit(0))) {
-                        errors.push(
+            if let P1TokKind::Ident(kw) = tok
+                && kw == "within"
+            {
+                has_within_fuel_bound = true;
+                if matches!(tokens.get(idx + 1), Some(P1TokKind::IntLit(0))) {
+                    errors.push(
                             "E-MIR-P1-ZERO-FUEL: `within` fuel bound must be strictly greater than zero"
                                 .to_string(),
                         );
-                    }
                 }
             }
         }
@@ -984,15 +970,22 @@ pub fn lower_p1_program_to_mir(
                 if !check_p1_ast_type_zone_a(&param.ty, &mut errors) {
                     zero_alloc_zone_a_ok = false;
                 }
-                param_bytes = param_bytes
-                    .saturating_add(p1_ast_type_stack_bytes(&param.ty, &unit_sizes, &enum_names));
+                param_bytes = param_bytes.saturating_add(p1_ast_type_stack_bytes(
+                    &param.ty,
+                    &unit_sizes,
+                    &enum_names,
+                ));
             }
             if !check_p1_ast_type_zone_a(&func.ret_ty, &mut errors) {
                 zero_alloc_zone_a_ok = false;
             }
             let ret_bytes = p1_ast_type_stack_bytes(&func.ret_ty, &unit_sizes, &enum_names);
 
-            let mut acc = P1AstWalkAcc::new(32usize.saturating_add(param_bytes).saturating_add(ret_bytes));
+            let mut acc = P1AstWalkAcc::new(
+                32usize
+                    .saturating_add(param_bytes)
+                    .saturating_add(ret_bytes),
+            );
             walk_p1_ast_block(&func.body, &unit_sizes, &enum_names, &mut acc, &mut errors);
             zero_alloc_zone_a_ok &= acc.zero_alloc_ok;
 
@@ -1024,8 +1017,7 @@ pub fn lower_p1_program_to_mir(
                     if !check_p1_ast_type_zone_a(&tr.param_ty, &mut errors) {
                         zero_alloc_zone_a_ok = false;
                     }
-                    let param_sz =
-                        p1_ast_type_stack_bytes(&tr.param_ty, &unit_sizes, &enum_names);
+                    let param_sz = p1_ast_type_stack_bytes(&tr.param_ty, &unit_sizes, &enum_names);
                     let mut acc = P1AstWalkAcc::new(
                         32usize.saturating_add(state_bytes).saturating_add(param_sz),
                     );
@@ -1035,17 +1027,12 @@ pub fn lower_p1_program_to_mir(
                         walk_p1_ast_expr(guard, &unit_sizes, &enum_names, &mut acc, &mut errors);
                     }
                     for (_, upd_expr) in &tr.updates {
-                        walk_p1_ast_expr(
-                            upd_expr,
-                            &unit_sizes,
-                            &enum_names,
-                            &mut acc,
-                            &mut errors,
-                        );
+                        walk_p1_ast_expr(upd_expr, &unit_sizes, &enum_names, &mut acc, &mut errors);
                     }
                     zero_alloc_zone_a_ok &= acc.zero_alloc_ok;
                     total_basic_blocks = total_basic_blocks.saturating_add(acc.basic_block_count);
-                    total_bounded_loops = total_bounded_loops.saturating_add(acc.bounded_loop_count);
+                    total_bounded_loops =
+                        total_bounded_loops.saturating_add(acc.bounded_loop_count);
                     fn_frames.insert(
                         format!("{}::{}", design.name, tr.cmd_name),
                         (acc.frame_bytes, acc.callees),
@@ -1101,11 +1088,8 @@ pub fn lower_p1_program_to_mir(
                                         }
                                     }
                                     P1TokKind::Colon if paren_depth == 1 => {
-                                        let ty_sz = parse_p1_type_stack_bytes(
-                                            &tokens,
-                                            j + 1,
-                                            &unit_sizes,
-                                        );
+                                        let ty_sz =
+                                            parse_p1_type_stack_bytes(&tokens, j + 1, &unit_sizes);
                                         param_bytes = param_bytes.saturating_add(ty_sz);
                                     }
                                     _ => {}
@@ -1116,15 +1100,15 @@ pub fn lower_p1_program_to_mir(
 
                         // Scan signature header up to body `{` for `within` bound
                         while j < tokens.len() && tokens[j] != P1TokKind::LBrace {
-                            if let P1TokKind::Ident(hdr_kw) = &tokens[j] {
-                                if hdr_kw == "within" {
-                                    has_within_fuel_bound = true;
-                                    if matches!(tokens.get(j + 1), Some(P1TokKind::IntLit(0))) {
-                                        errors.push(
+                            if let P1TokKind::Ident(hdr_kw) = &tokens[j]
+                                && hdr_kw == "within"
+                            {
+                                has_within_fuel_bound = true;
+                                if matches!(tokens.get(j + 1), Some(P1TokKind::IntLit(0))) {
+                                    errors.push(
                                             "E-MIR-P1-ZERO-FUEL: `within` fuel bound must be strictly greater than zero"
                                                 .to_string(),
                                         );
-                                    }
                                 }
                             }
                             j += 1;
@@ -1230,7 +1214,6 @@ pub fn lower_p1_source_to_mir(source: &str) -> Result<P1MirLoweringArtifact, Vec
     lower_p1_program_to_mir(&parsed_program, source)
 }
 
-
 #[cfg(test)]
 mod p1_mir_lowering_tests {
     use super::{
@@ -1268,8 +1251,8 @@ mod p1_mir_lowering_tests {
             }
         "#;
 
-        let artifact: P1MirLoweringArtifact =
-            lower_p1_source_to_mir(src).expect("valid P-1 bounded-loop source should lower cleanly");
+        let artifact: P1MirLoweringArtifact = lower_p1_source_to_mir(src)
+            .expect("valid P-1 bounded-loop source should lower cleanly");
 
         assert_eq!(artifact.bounded_loop_count, 1);
         assert!(artifact.has_within_fuel_bound);
@@ -1357,7 +1340,9 @@ mod p1_mir_lowering_tests {
         let stack_errs = lower_p1_source_to_mir(over_budget_src)
             .expect_err("stack frame exceeding 16_384 bytes must be rejected");
         assert!(
-            stack_errs.iter().any(|e| e.contains("E-MEM-STACK-EXCEEDED")),
+            stack_errs
+                .iter()
+                .any(|e| e.contains("E-MEM-STACK-EXCEEDED")),
             "expected E-MEM-STACK-EXCEEDED, got: {stack_errs:?}"
         );
 

@@ -7,19 +7,28 @@
 //! and Zone A/B/C FFI/`unsafe` Firewall Combinatorial Fuzzer & Verifier.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules (`ifc_checker`,
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules (`ifc_checker`,
 //!   `coherence_orphan`, `zone_c_ffi_gate`, `unified_check_pipeline`,
 //!   `spine_driver`, `combinatorial_fuzzer`, `vm_full_compiler`)
-//! - Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
+//!
+//!   Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
 //!   (zero `HashMap`/`HashSet`)
-//! - Zero `gen` keyword usage (Rust 2024 compliant)
-//! - End-to-end verification across four security & coherence domains:
-//!   1. Mode 3 IFC (`ifc_checker` + surface spine redacted secret handling)
-//!   2. RFC-2451 Ordered Covered-Type Coherence (`coherence_orphan`)
-//!   3. Zone A/B/C FFI & `unsafe` Firewall (`zone_c_ffi_gate` +
+//!
+//!   Zero `gen` keyword usage (Rust 2024 compliant)
+//!
+//!   End-to-end verification across four security & coherence domains:
+//!
+//!   Mode 3 IFC (`ifc_checker` + surface spine redacted secret handling)
+//!
+//!   RFC-2451 Ordered Covered-Type Coherence (`coherence_orphan`)
+//!
+//!   Zone A/B/C FFI & `unsafe` Firewall (`zone_c_ffi_gate` +
 //!      `unified_check_pipeline::run_full_deep_check` + `spine_check_source`)
-//!   4. End-to-End Spine (`spine_check_source`, `spine_build_source`,
+//!
+//!   End-to-End Spine (`spine_check_source`, `spine_build_source`,
 //!      `spine_run_source`) + `unified_check_pipeline::run_full_deep_check` agreement
 
 use crate::coherence_orphan::{
@@ -134,8 +143,17 @@ const FOREIGN_TRAIT_CRATES: [&str; 4] = ["std_proto", "core_codec", "net_wire", 
 const FOREIGN_TYPE_CRATES: [&str; 4] = ["dep_money", "dep_order", "dep_token", "dep_ledger"];
 const ORPHAN_DECL_CRATES: [&str; 4] = ["orphan_app", "edge_plugin", "third_party", "adapter_ext"];
 
-const TRAIT_STEMS: [&str; 6] = ["Serialize", "Verify", "Into", "Redact", "HashKey", "AuditFmt"];
-const TYPE_STEMS: [&str; 6] = ["Account", "Invoice", "Token", "Voucher", "Receipt", "Ledger"];
+const TRAIT_STEMS: [&str; 6] = [
+    "Serialize",
+    "Verify",
+    "Into",
+    "Redact",
+    "HashKey",
+    "AuditFmt",
+];
+const TYPE_STEMS: [&str; 6] = [
+    "Account", "Invoice", "Token", "Voucher", "Receipt", "Ledger",
+];
 const WRAPPER_STEMS: [&str; 4] = ["Option", "List", "Result", "Box"];
 
 const SAFE_ADAPTER_NAMES: [&str; 6] = [
@@ -208,7 +226,10 @@ fn build_ifc_env(rng: &mut SplitMix64) -> (BTreeMap<String, SecLevel>, Vec<Strin
     (env, lows, highs)
 }
 
-fn verify_valid_ifc_non_interference(seed: u64, rng: &mut SplitMix64) -> Result<CaseOutcome, String> {
+fn verify_valid_ifc_non_interference(
+    seed: u64,
+    rng: &mut SplitMix64,
+) -> Result<CaseOutcome, String> {
     let (env, lows, highs) = build_ifc_env(rng);
     let low0 = &lows[0];
     let low1 = &lows[1];
@@ -476,9 +497,8 @@ fn verify_valid_coherence_local_impl(
         },
     ];
 
-    let index = verify_global_coherence_index(&impls).map_err(|diag| {
-        format!("seed {seed}: valid local coherence set rejected: {diag}")
-    })?;
+    let index = verify_global_coherence_index(&impls)
+        .map_err(|diag| format!("seed {seed}: valid local coherence set rejected: {diag}"))?;
     if index.entries.len() != impls.len() {
         return Err(format!(
             "seed {seed}: expected {} coherence entries, got {}",
@@ -523,10 +543,7 @@ fn verify_valid_coherence_local_impl(
     }
 }
 
-fn verify_invalid_coherence_orphan(
-    seed: u64,
-    rng: &mut SplitMix64,
-) -> Result<CaseOutcome, String> {
+fn verify_invalid_coherence_orphan(seed: u64, rng: &mut SplitMix64) -> Result<CaseOutcome, String> {
     let tag = rng.next_u64() % 10_000;
     let decl_crate = (*rng.choose(&ORPHAN_DECL_CRATES)).to_owned();
     let trait_owner = (*rng.choose(&FOREIGN_TRAIT_CRATES)).to_owned();
@@ -732,9 +749,8 @@ fn verify_valid_zone_c_mediated_adapter(
     rng: &mut SplitMix64,
 ) -> Result<CaseOutcome, String> {
     let contract = build_clean_zone_c_contract(rng);
-    let verified = verify_host_adapter(&contract).map_err(|errs| {
-        format!("seed {seed}: valid Zone C adapter rejected: {errs:?}")
-    })?;
+    let verified = verify_host_adapter(&contract)
+        .map_err(|errs| format!("seed {seed}: valid Zone C adapter rejected: {errs:?}"))?;
 
     if verified.caller_zone() != ExecutionZone::ZoneCFfiHost {
         return Err(format!(
@@ -904,7 +920,11 @@ fn verify_invalid_surface_unsafe_or_ffi(
             "seed {seed}: run_full_deep_check failed to reject surface FFI/unsafe snippet"
         ));
     }
-    if !deep.findings.iter().any(|f| f.code.starts_with(expected_prefix)) {
+    if !deep
+        .findings
+        .iter()
+        .any(|f| f.code.starts_with(expected_prefix))
+    {
         return Err(format!(
             "seed {seed}: expected finding prefix `{expected_prefix}` in {:?}",
             deep.findings
@@ -1069,7 +1089,11 @@ fn verify_valid_end_to_end_spine_and_deep_check(
     let built = spine_build_source(&crate_name, &file_name, &src).map_err(|diags| {
         format!("seed {seed}: spine_build_source rejected valid program: {diags:?}")
     })?;
-    if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+    if !built
+        .rust_artifact
+        .lib_rs
+        .contains("#![forbid(unsafe_code)]")
+    {
         return Err(format!(
             "seed {seed}: generated Rust-0 lib.rs missing `#![forbid(unsafe_code)]`"
         ));
@@ -1172,7 +1196,9 @@ pub fn run_security_ifc_coherence_fuzzer(base_seed: u64, count: usize) -> Securi
                 ));
             }
             Ok(Err(msg)) => {
-                report.failures.push(format!("case #{idx} ({kind:?}): {msg}"));
+                report
+                    .failures
+                    .push(format!("case #{idx} ({kind:?}): {msg}"));
             }
             Ok(Ok(outcome)) => match outcome {
                 CaseOutcome::ValidPassed => report.valid_security_cases_passed += 1,
@@ -1265,7 +1291,10 @@ mod tests {
                 Ok(CaseOutcome::IfcLeakRejected)
             );
             assert_eq!(
-                execute_case(SecurityIfcCaseKind::InvalidIfcImplicitTimingLeak, base ^ 0x5A5A),
+                execute_case(
+                    SecurityIfcCaseKind::InvalidIfcImplicitTimingLeak,
+                    base ^ 0x5A5A
+                ),
                 Ok(CaseOutcome::IfcLeakRejected)
             );
         }
@@ -1303,7 +1332,10 @@ mod tests {
                 Ok(CaseOutcome::FfiUnsafeRejected)
             );
             assert_eq!(
-                execute_case(SecurityIfcCaseKind::InvalidSurfaceUnsafeOrFfi, base ^ 0x4444),
+                execute_case(
+                    SecurityIfcCaseKind::InvalidSurfaceUnsafeOrFfi,
+                    base ^ 0x4444
+                ),
                 Ok(CaseOutcome::FfiUnsafeRejected)
             );
         }

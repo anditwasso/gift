@@ -6,10 +6,14 @@
 //! generator for Gift v1 source modules.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure Rust `std` only (zero external crates)
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Self-contained HTML5 output with inline CSS, zero external scripts/CDNs,
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure Rust `std` only (zero external crates)
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Self-contained HTML5 output with inline CSS, zero external scripts/CDNs,
 //!   and complete HTML entity escaping (`<`, `>`, `&`, `"`, `'`)
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -164,11 +168,11 @@ pub fn extract_docs(src: &str) -> ModuleDoc {
                 pending_decl = Some(decl);
             }
             brace_depth = brace_depth.saturating_add(opens).saturating_sub(closes);
-            if let Some((_, open_depth)) = active_design {
-                if brace_depth <= open_depth {
-                    active_design = None;
-                    pending_spec = None;
-                }
+            if let Some((_, open_depth)) = active_design
+                && brace_depth <= open_depth
+            {
+                active_design = None;
+                pending_spec = None;
             }
             continue;
         }
@@ -495,10 +499,7 @@ pub fn render_html(doc: &ModuleDoc) -> String {
         out,
         "    nav.toc a {{ color: var(--accent); text-decoration: none; }}"
     );
-    let _ = writeln!(
-        out,
-        "    nav.toc a:hover {{ text-decoration: underline; }}"
-    );
+    let _ = writeln!(out, "    nav.toc a:hover {{ text-decoration: underline; }}");
     let _ = writeln!(
         out,
         "    .doc-item {{ background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.15rem 1.25rem; margin-bottom: 1rem; }}"
@@ -547,10 +548,7 @@ pub fn render_html(doc: &ModuleDoc) -> String {
         out,
         "    .specs-label {{ font-size: 0.85rem; font-weight: 700; color: var(--spec-ink); margin: 0 0 0.35rem; }}"
     );
-    let _ = writeln!(
-        out,
-        "    .specs ul {{ margin: 0; padding-left: 1.2rem; }}"
-    );
+    let _ = writeln!(out, "    .specs ul {{ margin: 0; padding-left: 1.2rem; }}");
     let _ = writeln!(
         out,
         "    .specs code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; color: var(--spec-ink); }}"
@@ -591,7 +589,10 @@ pub fn render_html(doc: &ModuleDoc) -> String {
 
     // Table of contents.
     if !grouped.is_empty() {
-        let _ = writeln!(out, "    <nav class=\"toc\" aria-label=\"Table of contents\">");
+        let _ = writeln!(
+            out,
+            "    <nav class=\"toc\" aria-label=\"Table of contents\">"
+        );
         let _ = writeln!(out, "      <h2>Contents</h2>");
         let _ = writeln!(out, "      <ul>");
         for (kind, group) in &grouped {
@@ -621,7 +622,11 @@ pub fn render_html(doc: &ModuleDoc) -> String {
     let _ = writeln!(out, "    <main>");
     for (kind, group) in &grouped {
         let _ = writeln!(out, "      <section id=\"section-{}\">", kind.slug());
-        let _ = writeln!(out, "        <h2>{}</h2>", escape_html(kind.section_title()));
+        let _ = writeln!(
+            out,
+            "        <h2>{}</h2>",
+            escape_html(kind.section_title())
+        );
         for item in group {
             let anchor = item_anchor(item);
             let _ = writeln!(
@@ -895,11 +900,11 @@ fn split_decl_terminator(code_trimmed: &str) -> (&str, bool) {
             '{' if paren_depth == 0 && bracket_depth == 0 => {
                 // Distinguish an effect set `{Eff1, Eff2}` right after `with`/`effect`/`effects`/`!`
                 // from the opening body brace `{`.
-                if is_effect_brace(code_trimmed, i) {
-                    if let Some(close_rel) = code_trimmed[i + 1..].find('}') {
-                        i = i + 1 + close_rel + 1;
-                        continue;
-                    }
+                if is_effect_brace(code_trimmed, i)
+                    && let Some(close_rel) = code_trimmed[i + 1..].find('}')
+                {
+                    i = i + 1 + close_rel + 1;
+                    continue;
                 }
                 return (code_trimmed[..i].trim(), true);
             }
@@ -916,15 +921,14 @@ fn is_effect_brace(s: &str, brace_idx: usize) -> bool {
         return true;
     }
     for kw in ["with", "effect", "effects"] {
-        if let Some(before) = prefix.strip_suffix(kw) {
-            if before.is_empty()
+        if let Some(before) = prefix.strip_suffix(kw)
+            && (before.is_empty()
                 || before
                     .chars()
                     .last()
-                    .is_some_and(|c| !(c.is_ascii_alphanumeric() || c == '_'))
-            {
-                return true;
-            }
+                    .is_some_and(|c| !(c.is_ascii_alphanumeric() || c == '_')))
+        {
+            return true;
         }
     }
     false
@@ -982,9 +986,12 @@ fn extract_inline_specs(code_trimmed: &str, specs: &mut Vec<String>) {
 /// Extracts effect annotations from a Gift v1 signature.
 ///
 /// Supports:
-/// - `with [Eff1, Eff2]`, `with {Eff1, Eff2}`, `with (Eff1, Eff2)`, `with Eff1, Eff2`
-/// - `effect [Eff1, Eff2]`, `effects [Eff1, Eff2]`, `effect {Eff1}`, `effects(Eff1)`
-/// - `! [Eff1, Eff2]`, `!{Eff1, Eff2}`, `!(Eff1, Eff2)`, `! Eff1`
+///
+///   `with [Eff1, Eff2]`, `with {Eff1, Eff2}`, `with (Eff1, Eff2)`, `with Eff1, Eff2`
+///
+///   `effect [Eff1, Eff2]`, `effects [Eff1, Eff2]`, `effect {Eff1}`, `effects(Eff1)`
+///
+///   `! [Eff1, Eff2]`, `!{Eff1, Eff2}`, `!(Eff1, Eff2)`, `! Eff1`
 fn extract_effects(signature: &str) -> Vec<String> {
     let mut effects: Vec<String> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -1015,21 +1022,17 @@ fn extract_effects(signature: &str) -> Vec<String> {
         }
 
         // Bang form: `! [Eff1, Eff2]`, `!{Eff1}`, `! Eff1` (ignoring `!=`).
-        if matched_rest.is_none() {
-            if let Some(after) = tail.strip_prefix('!') {
-                let next_ch = after.chars().next();
-                if next_ch != Some('=')
-                    && next_ch.is_some_and(|c| {
-                        c.is_whitespace()
-                            || c == '['
-                            || c == '{'
-                            || c == '('
-                            || c.is_ascii_uppercase()
-                    })
-                {
-                    matched_rest = Some(after);
-                    pos += 1;
-                }
+        if matched_rest.is_none()
+            && let Some(after) = tail.strip_prefix('!')
+        {
+            let next_ch = after.chars().next();
+            if next_ch != Some('=')
+                && next_ch.is_some_and(|c| {
+                    c.is_whitespace() || c == '[' || c == '{' || c == '(' || c.is_ascii_uppercase()
+                })
+            {
+                matched_rest = Some(after);
+                pos += 1;
             }
         }
 
@@ -1045,11 +1048,7 @@ fn extract_effects(signature: &str) -> Vec<String> {
     effects
 }
 
-fn parse_effect_list(
-    input: &str,
-    effects: &mut Vec<String>,
-    seen: &mut BTreeSet<String>,
-) -> usize {
+fn parse_effect_list(input: &str, effects: &mut Vec<String>, seen: &mut BTreeSet<String>) -> usize {
     let trimmed = input.trim_start();
     let leading_ws = input.len() - trimmed.len();
 
@@ -1062,17 +1061,16 @@ fn parse_effect_list(
         '{' => Some('}'),
         '(' => Some(')'),
         _ => None,
-    } {
-        if let Some(close_pos) = trimmed[1..].find(close_delim) {
-            let inner = &trimmed[1..1 + close_pos];
-            for part in inner.split(',') {
-                let eff = part.trim();
-                if is_valid_effect_name(eff) && seen.insert(eff.to_string()) {
-                    effects.push(eff.to_string());
-                }
+    } && let Some(close_pos) = trimmed[1..].find(close_delim)
+    {
+        let inner = &trimmed[1..1 + close_pos];
+        for part in inner.split(',') {
+            let eff = part.trim();
+            if is_valid_effect_name(eff) && seen.insert(eff.to_string()) {
+                effects.push(eff.to_string());
             }
-            return leading_ws + 1 + close_pos + 1;
         }
+        return leading_ws + 1 + close_pos + 1;
     }
 
     // Unbracketed comma-separated effect names, stopping before `->`, `where`, `{`, `;`.

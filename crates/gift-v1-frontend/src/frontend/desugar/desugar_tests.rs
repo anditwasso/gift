@@ -64,11 +64,12 @@ fn main() -> Int {
     assert_eq!(report.pipes_rewritten, 3);
     assert_eq!(report.closures_inlined, 0);
     assert!(!report.canonical_source.contains("|>"));
-    assert!(report.canonical_source.contains("double(add(double(5), 7))"));
-    assert_eq!(
-        src.lines().count(),
-        report.canonical_source.lines().count()
+    assert!(
+        report
+            .canonical_source
+            .contains("double(add(double(5), 7))")
     );
+    assert_eq!(src.lines().count(), report.canonical_source.lines().count());
 
     let prog = crate::parse(&report.canonical_source).unwrap();
     let summary = crate::check_program(&prog).unwrap();
@@ -94,7 +95,11 @@ fn main() -> Int {
     assert_eq!(report.closures_inlined, 2);
     assert_eq!(report.pipes_rewritten, 1);
     assert!(!report.canonical_source.contains("|>"));
-    assert!(report.canonical_source.contains("{ let x = 10; x *? 3 +? 2 }"));
+    assert!(
+        report
+            .canonical_source
+            .contains("{ let x = 10; x *? 3 +? 2 }")
+    );
     assert!(report.canonical_source.contains("let y = inc("));
 
     let prog = crate::parse(&report.canonical_source).unwrap();
@@ -132,10 +137,7 @@ fn main() -> Int {
             .canonical_source
             .contains("TxKind.Transfer => amt +? 5, TxKind.Fee => amt +? 5")
     );
-    assert_eq!(
-        src.lines().count(),
-        report.canonical_source.lines().count()
-    );
+    assert_eq!(src.lines().count(), report.canonical_source.lines().count());
 
     let prog = crate::parse(&report.canonical_source).unwrap();
     let summary = crate::check_program(&prog).unwrap();
@@ -207,7 +209,11 @@ fn main() -> Int {
     let report = desugar_surface_gift(src).unwrap();
     assert_eq!(report.dot_variants_resolved, 5);
     assert!(report.canonical_source.contains("Mode.Fast => 3"));
-    assert!(report.canonical_source.contains("let chosen: Mode = Mode.Fast;"));
+    assert!(
+        report
+            .canonical_source
+            .contains("let chosen: Mode = Mode.Fast;")
+    );
     assert!(report.canonical_source.contains("weight(Mode.Safe)"));
 
     let prog = crate::parse(&report.canonical_source).unwrap();
@@ -234,13 +240,12 @@ fn total_fields(acc: Account) -> Int {
 "#;
     let report = desugar_surface_gift(src).unwrap();
     assert_eq!(report.record_spreads_expanded, 1);
-    assert!(report.canonical_source.contains(
-        "Account { id: acc.id, balance: acc.balance +? delta, nonce: acc.nonce }"
-    ));
-    assert_eq!(
-        src.lines().count(),
-        report.canonical_source.lines().count()
+    assert!(
+        report
+            .canonical_source
+            .contains("Account { id: acc.id, balance: acc.balance +? delta, nonce: acc.nonce }")
     );
+    assert_eq!(src.lines().count(), report.canonical_source.lines().count());
 
     let prog = crate::parse(&report.canonical_source).unwrap();
     let summary = crate::check_program(&prog).unwrap();
@@ -349,10 +354,7 @@ design EscrowVault {
             .canonical_source
             .contains("spec conserves __conserved_sum + __conserved_sink;")
     );
-    assert_eq!(
-        src.lines().count(),
-        report.canonical_source.lines().count()
-    );
+    assert_eq!(src.lines().count(), report.canonical_source.lines().count());
 
     let prog = crate::parse(&report.canonical_source).unwrap();
     let summary = crate::check_program(&prog).unwrap();
@@ -398,10 +400,7 @@ design ClearingHouse {
 "#;
     let report = desugar_surface_gift(src).unwrap();
     assert_eq!(report.nary_conserves_desugared, 1);
-    assert_eq!(
-        src.lines().count(),
-        report.canonical_source.lines().count()
-    );
+    assert_eq!(src.lines().count(), report.canonical_source.lines().count());
 
     let prog = crate::parse(&report.canonical_source).unwrap();
     let summary = crate::check_program(&prog).unwrap();
@@ -449,8 +448,7 @@ design LeakingEscrowVault {
     );
 
     let spine_err =
-        crate::spine_driver::spine_check_source("leaking_escrow_3party.gift", src)
-            .unwrap_err();
+        crate::spine_driver::spine_check_source("leaking_escrow_3party.gift", src).unwrap_err();
     assert!(
         spine_err
             .iter()
@@ -488,18 +486,33 @@ fn main() -> Int {
 "#;
     let report = desugar_surface_gift(src).unwrap();
     assert_eq!(report.pipes_rewritten, 2);
-    assert!(report.canonical_source.contains("fn id_mono_int(x: Int) -> Int"));
-    assert!(report.canonical_source.contains("fn id_mono_bool(x: Bool) -> Bool"));
-    assert!(report.canonical_source.contains("fn id_mono_point(x: Point) -> Point"));
-    assert!(report.canonical_source.contains("fn id_mono_status(x: Status) -> Status"));
+    assert!(
+        report
+            .canonical_source
+            .contains("fn id_mono_int(x: Int) -> Int")
+    );
+    assert!(
+        report
+            .canonical_source
+            .contains("fn id_mono_bool(x: Bool) -> Bool")
+    );
+    assert!(
+        report
+            .canonical_source
+            .contains("fn id_mono_point(x: Point) -> Point")
+    );
+    assert!(
+        report
+            .canonical_source
+            .contains("fn id_mono_status(x: Status) -> Status")
+    );
     assert!(!report.canonical_source.contains("fn id<T>"));
 
     let check = crate::spine_driver::spine_check_source("generic_id.gift", src).unwrap();
     assert!(check.diagnostics.is_empty());
 
-    let build =
-        crate::spine_driver::spine_build_source("generic_id_crate", "generic_id.gift", src)
-            .unwrap();
+    let build = crate::spine_driver::spine_build_source("generic_id_crate", "generic_id.gift", src)
+        .unwrap();
     assert!(build.rust_artifact.lib_rs.contains("pub fn id_mono_int"));
     assert!(build.rust_artifact.lib_rs.contains("pub fn id_mono_bool"));
 
@@ -540,12 +553,9 @@ fn main() -> Int {
     let check = crate::spine_driver::spine_check_source("generic_pair.gift", src).unwrap();
     assert!(check.diagnostics.is_empty());
 
-    let build = crate::spine_driver::spine_build_source(
-        "generic_pair_crate",
-        "generic_pair.gift",
-        src,
-    )
-    .unwrap();
+    let build =
+        crate::spine_driver::spine_build_source("generic_pair_crate", "generic_pair.gift", src)
+            .unwrap();
     assert!(
         build
             .rust_artifact
@@ -574,8 +584,8 @@ fn main() -> Int {
     );
     assert!(report.canonical_source.contains("same_mono_int(10, true)"));
 
-    let err = crate::spine_driver::spine_check_source("generic_conflict.gift", conflicting)
-        .unwrap_err();
+    let err =
+        crate::spine_driver::spine_check_source("generic_conflict.gift", conflicting).unwrap_err();
     assert!(
         err.iter().any(|d| d.code == "E-TYP-MISMATCH"),
         "expected E-TYP-MISMATCH from spine_check_source, got: {err:?}"
@@ -659,8 +669,7 @@ fn main() -> Int {
             .contains("pub fn select_left_mono_int_bool")
     );
 
-    let run =
-        crate::spine_driver::spine_run_source("nested_generics.gift", src, "main").unwrap();
+    let run = crate::spine_driver::spine_run_source("nested_generics.gift", src, "main").unwrap();
     // 42 + 10 + 20 + 8 = 80
     assert_eq!(run.value, crate::vm_full_compiler::VmVal::Int(80));
 }
@@ -701,8 +710,7 @@ fn main() -> Int {
     );
     assert!(!report.canonical_source.contains("<T>"));
 
-    let check =
-        crate::spine_driver::spine_check_source("generic_calls_generic.gift", src).unwrap();
+    let check = crate::spine_driver::spine_check_source("generic_calls_generic.gift", src).unwrap();
     assert!(check.diagnostics.is_empty());
 
     let build = crate::spine_driver::spine_build_source(
@@ -725,8 +733,7 @@ fn main() -> Int {
     );
 
     let run =
-        crate::spine_driver::spine_run_source("generic_calls_generic.gift", src, "main")
-            .unwrap();
+        crate::spine_driver::spine_run_source("generic_calls_generic.gift", src, "main").unwrap();
     // 15 + 27 = 42
     assert_eq!(run.value, crate::vm_full_compiler::VmVal::Int(42));
 }
@@ -791,8 +798,7 @@ fn main() -> Int {
             .contains("pub struct PairMonoIntInt")
     );
 
-    let run =
-        crate::spine_driver::spine_run_source("generic_pair_rec.gift", src, "main").unwrap();
+    let run = crate::spine_driver::spine_run_source("generic_pair_rec.gift", src, "main").unwrap();
     // 10 + 25 + 11 + 14 = 60
     assert_eq!(run.value, crate::vm_full_compiler::VmVal::Int(60));
 }
@@ -841,13 +847,15 @@ fn main() -> Int {
     let check = crate::spine_driver::spine_check_source("generic_boxed.gift", src).unwrap();
     assert!(check.diagnostics.is_empty());
 
-    let build = crate::spine_driver::spine_build_source(
-        "generic_boxed_crate",
-        "generic_boxed.gift",
-        src,
-    )
-    .unwrap();
-    assert!(build.rust_artifact.lib_rs.contains("pub struct BoxedMonoInt"));
+    let build =
+        crate::spine_driver::spine_build_source("generic_boxed_crate", "generic_boxed.gift", src)
+            .unwrap();
+    assert!(
+        build
+            .rust_artifact
+            .lib_rs
+            .contains("pub struct BoxedMonoInt")
+    );
     assert!(
         build
             .rust_artifact
@@ -855,8 +863,7 @@ fn main() -> Int {
             .contains("pub struct BoxedMonoStatus")
     );
 
-    let run =
-        crate::spine_driver::spine_run_source("generic_boxed.gift", src, "main").unwrap();
+    let run = crate::spine_driver::spine_run_source("generic_boxed.gift", src, "main").unwrap();
     // 30 + 12 = 42
     assert_eq!(run.value, crate::vm_full_compiler::VmVal::Int(42));
 }
@@ -890,9 +897,7 @@ fn main() -> Int {
     let report = desugar_surface_gift(src).unwrap();
     assert_eq!(report.generic_enums_desugared, 2);
     assert!(
-        report
-            .canonical_source
-            .contains("type Outcome = Ok | Err;"),
+        report.canonical_source.contains("type Outcome = Ok | Err;"),
         "expected desugared Outcome enum, got:\n{}",
         report.canonical_source
     );
@@ -914,17 +919,13 @@ fn main() -> Int {
     let check = crate::spine_driver::spine_check_source("generic_enum.gift", src).unwrap();
     assert!(check.diagnostics.is_empty());
 
-    let build = crate::spine_driver::spine_build_source(
-        "generic_enum_crate",
-        "generic_enum.gift",
-        src,
-    )
-    .unwrap();
+    let build =
+        crate::spine_driver::spine_build_source("generic_enum_crate", "generic_enum.gift", src)
+            .unwrap();
     assert!(build.rust_artifact.lib_rs.contains("pub enum Outcome"));
     assert!(build.rust_artifact.lib_rs.contains("pub enum Status"));
 
-    let run =
-        crate::spine_driver::spine_run_source("generic_enum.gift", src, "main").unwrap();
+    let run = crate::spine_driver::spine_run_source("generic_enum.gift", src, "main").unwrap();
     // 30 + 12 = 42
     assert_eq!(run.value, crate::vm_full_compiler::VmVal::Int(42));
 
@@ -975,9 +976,7 @@ fn main() -> Int {
         report.canonical_source
     );
     assert!(
-        report
-            .canonical_source
-            .contains("_handle_audit_log(5)"),
+        report.canonical_source.contains("_handle_audit_log(5)"),
         "expected perform Audit.log(5) rewrite, got:\n{}",
         report.canonical_source
     );
@@ -994,12 +993,8 @@ fn main() -> Int {
     let check = crate::spine_driver::spine_check_source("top_handle.gift", src).unwrap();
     assert!(check.diagnostics.is_empty());
 
-    let build = crate::spine_driver::spine_build_source(
-        "top_handle_crate",
-        "top_handle.gift",
-        src,
-    )
-    .unwrap();
+    let build = crate::spine_driver::spine_build_source("top_handle_crate", "top_handle.gift", src)
+        .unwrap();
     assert!(
         build
             .rust_artifact
@@ -1007,8 +1002,7 @@ fn main() -> Int {
             .contains("pub fn _handle_audit_log(code: i128) -> i128")
     );
 
-    let run =
-        crate::spine_driver::spine_run_source("top_handle.gift", src, "main").unwrap();
+    let run = crate::spine_driver::spine_run_source("top_handle.gift", src, "main").unwrap();
     // (5 + 10) + ((2 + 10) + 10) = 15 + 22 = 37
     assert_eq!(run.value, crate::vm_full_compiler::VmVal::Int(37));
 }
@@ -1049,7 +1043,6 @@ fn main() -> Int {
     let check = crate::spine_driver::spine_check_source("top_spec.gift", src).unwrap();
     assert!(check.diagnostics.is_empty());
 
-    let run =
-        crate::spine_driver::spine_run_source("top_spec.gift", src, "main").unwrap();
+    let run = crate::spine_driver::spine_run_source("top_spec.gift", src, "main").unwrap();
     assert_eq!(run.value, crate::vm_full_compiler::VmVal::Int(42));
 }

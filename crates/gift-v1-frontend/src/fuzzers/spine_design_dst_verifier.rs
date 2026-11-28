@@ -7,24 +7,30 @@
 //! Simulation Testing (DST) of `design` state machines.
 //!
 //! Pipeline:
-//! 1. Execute full static verification (`crate::spine_driver::spine_check_source`),
+//!
+//!   Execute full static verification (`crate::spine_driver::spine_check_source`),
 //!    including Stage 0 surface desugaring, Stages 1-4 CST/HIR/THIR/MIR checks,
 //!    and Stage 5 Wall 2 `GFC1` conservation & non-negativity proof certification.
-//! 2. Desugar and parse the canonical `.gift` source into `crate::Program` and
+//!
+//!   Desugar and parse the canonical `.gift` source into `crate::Program` and
 //!    lower each `DesignDecl` directly into `crate::real_design_dst::ParsedDesign`
 //!    (or the extended Spine DST IR when general value-level `if` expressions
 //!    are present), preserving checked arithmetic semantics (including safe
 //!    division and modulo), boolean operators, compound conjunctive `when`
 //!    guards, chained conservation groups, and non-negativity invariants.
-//! 3. Execute deterministic multi-seed `SplitMix64` simulation via
+//!
+//!   Execute deterministic multi-seed `SplitMix64` simulation via
 //!    `crate::real_design_dst::run_single_design_dst` (or the Spine DST
 //!    evaluator for general `if` expressions) and aggregate results with
 //!    `crate::test_dst_runner::DstSuiteReport`.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules only
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections only
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules only
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections only
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
@@ -296,11 +302,11 @@ fn select_dst_param_type(ty: &Type, guard: Option<&Expr>, param_name: &str) -> S
 
 fn unwrap_block(mut expr: &Expr) -> &Expr {
     while let Expr::Block(block) = expr {
-        if block.stmts.is_empty() {
-            if let Some(tail) = block.tail.as_deref() {
-                expr = tail;
-                continue;
-            }
+        if block.stmts.is_empty()
+            && let Some(tail) = block.tail.as_deref()
+        {
+            expr = tail;
+            continue;
         }
         break;
     }
@@ -390,18 +396,12 @@ fn guard_bounds_param_below(guard: &Expr, param_name: &str) -> bool {
             op: BinOp::And,
             lhs,
             rhs,
-        } => {
-            guard_bounds_param_below(lhs, param_name)
-                || guard_bounds_param_below(rhs, param_name)
-        }
+        } => guard_bounds_param_below(lhs, param_name) || guard_bounds_param_below(rhs, param_name),
         Expr::BinOp {
             op: BinOp::Or,
             lhs,
             rhs,
-        } => {
-            guard_bounds_param_below(lhs, param_name)
-                && guard_bounds_param_below(rhs, param_name)
-        }
+        } => guard_bounds_param_below(lhs, param_name) && guard_bounds_param_below(rhs, param_name),
         Expr::Call { name, args } if matches!(name.as_str(), "and" | "all" | "&&") => args
             .iter()
             .any(|arg| guard_bounds_param_below(arg, param_name)),
@@ -619,9 +619,9 @@ fn lower_design_specs(
                 .get(var)
                 .copied()
                 .ok_or_else(|| format!("conserved state variable `{var}` is not declared"))?;
-            expected_sum = expected_sum
-                .checked_add(init_val)
-                .ok_or_else(|| format!("initial sum overflow for conservation group `{group:?}`"))?;
+            expected_sum = expected_sum.checked_add(init_val).ok_or_else(|| {
+                format!("initial sum overflow for conservation group `{group:?}`")
+            })?;
             if init_val >= 0 {
                 non_neg_vars.insert(var.clone());
             }
@@ -1019,9 +1019,9 @@ fn lower_spine_design_specs(
                 .get(var)
                 .copied()
                 .ok_or_else(|| format!("conserved state variable `{var}` is not declared"))?;
-            expected_sum = expected_sum
-                .checked_add(init_val)
-                .ok_or_else(|| format!("initial sum overflow for conservation group `{group:?}`"))?;
+            expected_sum = expected_sum.checked_add(init_val).ok_or_else(|| {
+                format!("initial sum overflow for conservation group `{group:?}`")
+            })?;
             if init_val >= 0 {
                 non_neg_vars.insert(var.clone());
             }
@@ -1092,10 +1092,10 @@ fn eval_spine_dst_expr(
             if let Some(&v) = env.state.get(name) {
                 return Ok(SpineEvalValue::Int(v));
             }
-            if let Some(suffix) = name.strip_prefix("initial_") {
-                if let Some(&v) = env.initial_state.get(suffix) {
-                    return Ok(SpineEvalValue::Int(v));
-                }
+            if let Some(suffix) = name.strip_prefix("initial_")
+                && let Some(&v) = env.initial_state.get(suffix)
+            {
+                return Ok(SpineEvalValue::Int(v));
             }
             Err(SpineEvalError::UndefinedVar(name.clone()))
         }
@@ -1132,9 +1132,9 @@ fn eval_spine_dst_expr(
                 SpineEvalValue::Bool(false) => Ok(SpineEvalValue::Bool(false)),
                 SpineEvalValue::Bool(true) => match eval_spine_dst_expr(rhs, env)? {
                     SpineEvalValue::Bool(b) => Ok(SpineEvalValue::Bool(b)),
-                    SpineEvalValue::Int(_) => Err(SpineEvalError::TypeMismatch(
-                        "`&&` requires bool operands",
-                    )),
+                    SpineEvalValue::Int(_) => {
+                        Err(SpineEvalError::TypeMismatch("`&&` requires bool operands"))
+                    }
                 },
                 SpineEvalValue::Int(_) => {
                     Err(SpineEvalError::TypeMismatch("`&&` requires bool operands"))
@@ -1144,9 +1144,9 @@ fn eval_spine_dst_expr(
                 SpineEvalValue::Bool(true) => Ok(SpineEvalValue::Bool(true)),
                 SpineEvalValue::Bool(false) => match eval_spine_dst_expr(rhs, env)? {
                     SpineEvalValue::Bool(b) => Ok(SpineEvalValue::Bool(b)),
-                    SpineEvalValue::Int(_) => Err(SpineEvalError::TypeMismatch(
-                        "`||` requires bool operands",
-                    )),
+                    SpineEvalValue::Int(_) => {
+                        Err(SpineEvalError::TypeMismatch("`||` requires bool operands"))
+                    }
                 },
                 SpineEvalValue::Int(_) => {
                     Err(SpineEvalError::TypeMismatch("`||` requires bool operands"))
@@ -1157,36 +1157,35 @@ fn eval_spine_dst_expr(
             | SpineDstBinOp::Mul
             | SpineDstBinOp::Div
             | SpineDstBinOp::Mod => {
-                let (SpineEvalValue::Int(a), SpineEvalValue::Int(b)) =
-                    (eval_spine_dst_expr(lhs, env)?, eval_spine_dst_expr(rhs, env)?)
-                else {
+                let (SpineEvalValue::Int(a), SpineEvalValue::Int(b)) = (
+                    eval_spine_dst_expr(lhs, env)?,
+                    eval_spine_dst_expr(rhs, env)?,
+                ) else {
                     return Err(SpineEvalError::TypeMismatch(
                         "arithmetic operator requires integer operands",
                     ));
                 };
                 let res = match op {
-                    SpineDstBinOp::Add => a
-                        .checked_add(b)
-                        .ok_or(SpineEvalError::ArithmeticOverflow)?,
-                    SpineDstBinOp::Sub => a
-                        .checked_sub(b)
-                        .ok_or(SpineEvalError::ArithmeticOverflow)?,
-                    SpineDstBinOp::Mul => a
-                        .checked_mul(b)
-                        .ok_or(SpineEvalError::ArithmeticOverflow)?,
+                    SpineDstBinOp::Add => {
+                        a.checked_add(b).ok_or(SpineEvalError::ArithmeticOverflow)?
+                    }
+                    SpineDstBinOp::Sub => {
+                        a.checked_sub(b).ok_or(SpineEvalError::ArithmeticOverflow)?
+                    }
+                    SpineDstBinOp::Mul => {
+                        a.checked_mul(b).ok_or(SpineEvalError::ArithmeticOverflow)?
+                    }
                     SpineDstBinOp::Div => {
                         if b == 0 {
                             return Err(SpineEvalError::DivisionByZero);
                         }
-                        a.checked_div(b)
-                            .ok_or(SpineEvalError::ArithmeticOverflow)?
+                        a.checked_div(b).ok_or(SpineEvalError::ArithmeticOverflow)?
                     }
                     SpineDstBinOp::Mod => {
                         if b == 0 {
                             return Err(SpineEvalError::ModuloByZero);
                         }
-                        a.checked_rem(b)
-                            .ok_or(SpineEvalError::ArithmeticOverflow)?
+                        a.checked_rem(b).ok_or(SpineEvalError::ArithmeticOverflow)?
                     }
                     SpineDstBinOp::Eq
                     | SpineDstBinOp::Ne
@@ -1222,9 +1221,10 @@ fn eval_spine_dst_expr(
                 }))
             }
             SpineDstBinOp::Gt | SpineDstBinOp::Ge | SpineDstBinOp::Lt | SpineDstBinOp::Le => {
-                let (SpineEvalValue::Int(a), SpineEvalValue::Int(b)) =
-                    (eval_spine_dst_expr(lhs, env)?, eval_spine_dst_expr(rhs, env)?)
-                else {
+                let (SpineEvalValue::Int(a), SpineEvalValue::Int(b)) = (
+                    eval_spine_dst_expr(lhs, env)?,
+                    eval_spine_dst_expr(rhs, env)?,
+                ) else {
                     return Err(SpineEvalError::TypeMismatch(
                         "ordering comparison requires integer operands",
                     ));
@@ -1504,7 +1504,8 @@ fn run_spine_design_dst(design: &SpineParsedDesign, cfg: &DstConfig) -> TestCase
 
             state = next_state;
 
-            if let Err(violation) = check_all_spine_specs(design, &state, &initial_state, initial_sum)
+            if let Err(violation) =
+                check_all_spine_specs(design, &state, &initial_state, initial_sum)
             {
                 let reason = format!(
                     "{violation}; state={}; trace=[{}]",
@@ -1605,8 +1606,11 @@ mod tests {
 
     #[test]
     fn escrow_vault_passes_wall2_and_5000_dst_transitions() {
-        let report = verify_and_simulate_design_spine("escrow_vault.gift", ESCROW_VAULT_SRC, 100, 50)
-            .expect("conserving EscrowVault must pass Stage 1-5 static proof and 5,000 DST steps");
+        let report =
+            verify_and_simulate_design_spine("escrow_vault.gift", ESCROW_VAULT_SRC, 100, 50)
+                .expect(
+                    "conserving EscrowVault must pass Stage 1-5 static proof and 5,000 DST steps",
+                );
 
         assert_eq!(report.check_report.wall2_designs_verified, 1);
         assert_eq!(report.designs_simulated, 1);
@@ -1614,7 +1618,9 @@ mod tests {
         assert_eq!(report.total_transitions_executed, 5_000);
         assert!(report.all_invariants_held);
         assert!(
-            report.dst_summary.contains("[PASS] EscrowVault (100 seeds)"),
+            report
+                .dst_summary
+                .contains("[PASS] EscrowVault (100 seeds)"),
             "unexpected DST summary: {}",
             report.dst_summary
         );
@@ -1622,10 +1628,12 @@ mod tests {
 
     #[test]
     fn deterministic_replay_produces_identical_reports() {
-        let first = verify_and_simulate_design_spine("escrow_vault.gift", ESCROW_VAULT_SRC, 100, 50)
-            .expect("first run must succeed");
-        let second = verify_and_simulate_design_spine("escrow_vault.gift", ESCROW_VAULT_SRC, 100, 50)
-            .expect("second run must succeed");
+        let first =
+            verify_and_simulate_design_spine("escrow_vault.gift", ESCROW_VAULT_SRC, 100, 50)
+                .expect("first run must succeed");
+        let second =
+            verify_and_simulate_design_spine("escrow_vault.gift", ESCROW_VAULT_SRC, 100, 50)
+                .expect("second run must succeed");
         assert_eq!(first, second);
 
         let custom_a =
@@ -1660,7 +1668,8 @@ mod tests {
             .expect_err("Wall 2 must reject leaking design statically before DST starts");
         assert!(!diags.is_empty());
         assert!(
-            diags.iter().all(|d| d.code.starts_with("E-VER-") && (d.stage == STAGE_5 || d.stage == "stage3_thir")),
+            diags.iter().all(|d| d.code.starts_with("E-VER-")
+                && (d.stage == STAGE_5 || d.stage == "stage3_thir")),
             "expected Wall 2 E-VER-* diagnostics, got: {diags:?}"
         );
 
@@ -1681,9 +1690,9 @@ mod tests {
         let weak_diags = verify_and_simulate_design_spine("weak.gift", weak_guard_src, 100, 50)
             .expect_err("Wall 2 must reject under-guarded design before DST starts");
         assert!(
-            weak_diags
-                .iter()
-                .any(|d| d.stage == STAGE_5 && d.code == "E-VER-NONNEG-VIOLATED" && d.witness.is_some()),
+            weak_diags.iter().any(|d| d.stage == STAGE_5
+                && d.code == "E-VER-NONNEG-VIOLATED"
+                && d.witness.is_some()),
             "expected E-VER-NONNEG-VIOLATED with witness, got: {weak_diags:?}"
         );
     }
@@ -1733,8 +1742,7 @@ mod tests {
         let program = crate::parse(leaky_src).expect("leaky design must parse");
         assert_eq!(program.designs.len(), 1);
 
-        let parsed =
-            lower_design_decl_to_dst(&program.designs[0]).expect("lowering must succeed");
+        let parsed = lower_design_decl_to_dst(&program.designs[0]).expect("lowering must succeed");
         let cfg = DstConfig {
             initial_seed: 7,
             num_seeds: 20,

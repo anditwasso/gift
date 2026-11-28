@@ -2,26 +2,21 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::error::Error;
 use std::fmt;
-
 
 /// Distributed consistency epoch number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EpochId(pub u64);
 
-
 /// Dataflow operator node ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlanNodeId(pub u32);
 
-
 /// Globally unique distributed operation ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OpId(pub u64);
-
 
 /// Aggregate operator kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +27,6 @@ pub enum AggregateKind {
     Max,
     Avg,
 }
-
 
 /// Dataflow / ledger operator abstract syntax tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,7 +41,6 @@ pub enum DataflowOp {
     LatticeMerge,
     MonotoneCounterAdd,
 
-
     // --- Non-monotonic operators (CALM: require an Epoch Seal barrier) ---
     AntiJoinNegation,
     UniversalForAll,
@@ -58,7 +51,6 @@ pub enum DataflowOp {
     ChisholmDeadlineCheck,
 }
 
-
 /// Dataflow plan node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanNode {
@@ -67,13 +59,11 @@ pub struct PlanNode {
     pub inputs: Vec<PlanNodeId>,
 }
 
-
 /// Dataflow DAG.
 #[derive(Debug, Default, Clone)]
 pub struct DataflowPlan {
     pub nodes: BTreeMap<PlanNodeId, PlanNode>,
 }
-
 
 impl DataflowPlan {
     pub fn new() -> Self {
@@ -81,7 +71,6 @@ impl DataflowPlan {
             nodes: BTreeMap::new(),
         }
     }
-
 
     pub fn add_node(&mut self, id: u32, op: DataflowOp, inputs: &[u32]) {
         let node_id = PlanNodeId(id);
@@ -96,7 +85,6 @@ impl DataflowPlan {
     }
 }
 
-
 /// CALM monotonicity classification result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MonotonicityClass {
@@ -105,7 +93,6 @@ pub enum MonotonicityClass {
     /// Non-monotonic: must wait for an Epoch Seal barrier before safe evaluation.
     NonMonotone { reason: &'static str },
 }
-
 
 /// CALM static analysis report.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,32 +103,56 @@ pub struct CalmAnalysisReport {
     pub barrier_nodes: BTreeSet<PlanNodeId>,
 }
 
-
 /// CALM and Epoch coordination error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CalmError {
-    MissingInputNode { node: PlanNodeId, missing_input: PlanNodeId },
+    MissingInputNode {
+        node: PlanNodeId,
+        missing_input: PlanNodeId,
+    },
     CyclicDataflowPlan,
     UnknownClusterNode(String),
-    StaleEpochFenced { op_id: OpId, op_epoch: EpochId, current_epoch: EpochId },
-    NonMonotonicNodeWatermark { node: String, prev: EpochId, provided: EpochId },
+    StaleEpochFenced {
+        op_id: OpId,
+        op_epoch: EpochId,
+        current_epoch: EpochId,
+    },
+    NonMonotonicNodeWatermark {
+        node: String,
+        prev: EpochId,
+        provided: EpochId,
+    },
 }
-
 
 impl fmt::Display for CalmError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MissingInputNode { node, missing_input } => {
-                write!(f, "node {:?} references missing input {:?}", node, missing_input)
+            Self::MissingInputNode {
+                node,
+                missing_input,
+            } => {
+                write!(
+                    f,
+                    "node {:?} references missing input {:?}",
+                    node, missing_input
+                )
             }
             Self::CyclicDataflowPlan => write!(f, "dataflow plan contains a cycle"),
             Self::UnknownClusterNode(n) => write!(f, "unknown cluster node '{n}'"),
-            Self::StaleEpochFenced { op_id, op_epoch, current_epoch } => write!(
+            Self::StaleEpochFenced {
+                op_id,
+                op_epoch,
+                current_epoch,
+            } => write!(
                 f,
                 "stale non-monotone op {:?} at epoch {} fenced by active epoch {}",
                 op_id, op_epoch.0, current_epoch.0
             ),
-            Self::NonMonotonicNodeWatermark { node, prev, provided } => write!(
+            Self::NonMonotonicNodeWatermark {
+                node,
+                prev,
+                provided,
+            } => write!(
                 f,
                 "watermark regression on node '{node}': prev={}, provided={}",
                 prev.0, provided.0
@@ -150,13 +161,10 @@ impl fmt::Display for CalmError {
     }
 }
 
-
 impl Error for CalmError {}
-
 
 /// Static CALM monotonicity analyzer.
 pub struct CalmAnalyzer;
-
 
 impl CalmAnalyzer {
     #[inline]
@@ -170,7 +178,6 @@ impl CalmAnalyzer {
             | DataflowOp::AppendFact
             | DataflowOp::LatticeMerge
             | DataflowOp::MonotoneCounterAdd => MonotonicityClass::Monotone,
-
 
             DataflowOp::AntiJoinNegation => MonotonicityClass::NonMonotone {
                 reason: "set difference / negation requires closed-world completeness",
@@ -196,12 +203,10 @@ impl CalmAnalyzer {
         }
     }
 
-
     /// Validates DAG topology and performs static CALM monotonicity classification.
     pub fn analyze(plan: &DataflowPlan) -> Result<CalmAnalysisReport, CalmError> {
         let mut indegree: BTreeMap<PlanNodeId, usize> = BTreeMap::new();
         let mut dependents: BTreeMap<PlanNodeId, Vec<PlanNodeId>> = BTreeMap::new();
-
 
         for (&id, node) in &plan.nodes {
             indegree.entry(id).or_insert(0);
@@ -217,7 +222,6 @@ impl CalmAnalyzer {
             }
         }
 
-
         let mut queue: VecDeque<PlanNodeId> = VecDeque::with_capacity(plan.nodes.len());
         for (&id, &deg) in &indegree {
             if deg == 0 {
@@ -225,11 +229,9 @@ impl CalmAnalyzer {
             }
         }
 
-
         let mut visited = 0usize;
         let mut node_classes = BTreeMap::new();
         let mut barrier_nodes = BTreeSet::new();
-
 
         while let Some(id) = queue.pop_front() {
             let Some(node) = plan.nodes.get(&id) else {
@@ -241,7 +243,6 @@ impl CalmAnalyzer {
                 barrier_nodes.insert(id);
             }
             node_classes.insert(id, class);
-
 
             if let Some(children) = dependents.get(&id) {
                 for &child in children {
@@ -255,11 +256,9 @@ impl CalmAnalyzer {
             }
         }
 
-
         if visited != plan.nodes.len() {
             return Err(CalmError::CyclicDataflowPlan);
         }
-
 
         Ok(CalmAnalysisReport {
             coordination_free: barrier_nodes.is_empty(),
@@ -268,7 +267,6 @@ impl CalmAnalyzer {
         })
     }
 }
-
 
 /// Operation envelope submitted to the distributed Epoch coordinator.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,16 +278,17 @@ pub struct SubmittedOp {
     pub op: DataflowOp,
 }
 
-
 /// Coordinator scheduling decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DispatchDecision {
     /// Monotonic operation: executes immediately without waiting for Epoch sealing.
     ExecuteImmediately { op_id: OpId, epoch: EpochId },
     /// Non-monotonic operation: queued at the barrier until the target Epoch seals.
-    GatedOnEpochBarrier { op_id: OpId, required_epoch: EpochId },
+    GatedOnEpochBarrier {
+        op_id: OpId,
+        required_epoch: EpochId,
+    },
 }
-
 
 /// Sealed Epoch snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -298,7 +297,6 @@ pub struct SealedEpoch {
     /// Non-monotonic operations released in deterministic total order.
     pub released_non_monotone_ops: Vec<OpId>,
 }
-
 
 /// Distributed Epoch consistency coordinator.
 #[derive(Debug)]
@@ -313,7 +311,6 @@ pub struct EpochCoordinator {
     /// Log of coordination-free monotonic operations executed immediately.
     immediate_monotone_log: Vec<OpId>,
 }
-
 
 impl EpochCoordinator {
     pub fn new(cluster_nodes: impl IntoIterator<Item = String>) -> Self {
@@ -330,19 +327,16 @@ impl EpochCoordinator {
         }
     }
 
-
     #[inline]
     pub fn current_epoch(&self) -> EpochId {
         self.current_epoch
     }
-
 
     /// Submits an operation, routing monotonic ops directly and gating non-monotonic ops at the Epoch barrier.
     pub fn submit_op(&mut self, submitted: SubmittedOp) -> Result<DispatchDecision, CalmError> {
         if !self.node_watermarks.contains_key(&submitted.origin_node) {
             return Err(CalmError::UnknownClusterNode(submitted.origin_node));
         }
-
 
         match CalmAnalyzer::classify_op(&submitted.op) {
             MonotonicityClass::Monotone => {
@@ -375,7 +369,6 @@ impl EpochCoordinator {
         }
     }
 
-
     /// Reports a node watermark; automatically seals and advances `current_epoch` once all active nodes confirm.
     pub fn ack_node_watermark(
         &mut self,
@@ -387,18 +380,16 @@ impl EpochCoordinator {
             .get_mut(node)
             .ok_or_else(|| CalmError::UnknownClusterNode(node.to_string()))?;
 
-
-        if let Some(prev) = *entry {
-            if completed_epoch < prev {
-                return Err(CalmError::NonMonotonicNodeWatermark {
-                    node: node.to_string(),
-                    prev,
-                    provided: completed_epoch,
-                });
-            }
+        if let Some(prev) = *entry
+            && completed_epoch < prev
+        {
+            return Err(CalmError::NonMonotonicNodeWatermark {
+                node: node.to_string(),
+                prev,
+                provided: completed_epoch,
+            });
         }
         *entry = Some(completed_epoch);
-
 
         let Some(min_wm) = self.min_node_watermark() else {
             return Ok(Vec::new());
@@ -447,10 +438,8 @@ impl EpochCoordinator {
             self.current_epoch = EpochId(sealing.0 + 1);
         }
 
-
         Ok(newly_sealed)
     }
-
 
     #[inline]
     fn min_node_watermark(&self) -> Option<EpochId> {
@@ -465,13 +454,11 @@ impl EpochCoordinator {
         min_wm
     }
 
-
     #[inline]
     pub fn immediate_monotone_log(&self) -> &[OpId] {
         &self.immediate_monotone_log
     }
 }
-
 
 /// E2 (Eventual-to-Epoch) concurrent write payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -482,10 +469,7 @@ pub enum E2WritePayload {
         elements: BTreeSet<String>,
     },
     /// Escrow quota debit (all pass within budget; excess debits are deterministically rejected with compensation).
-    EscrowDebit {
-        account: String,
-        amount: u64,
-    },
+    EscrowDebit { account: String, amount: u64 },
     /// Non-monotonic same-key state transition (deterministic total order picks one winner; losers receive E2 compensation).
     StateTransition {
         key: String,
@@ -493,7 +477,6 @@ pub enum E2WritePayload {
         next_state: String,
     },
 }
-
 
 /// E2 concurrent write request envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -505,14 +488,12 @@ pub struct E2WriteRequest {
     pub payload: E2WritePayload,
 }
 
-
 /// Single E2 conflict-resolution verdict.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum E2ResolutionOutcome {
     Committed { op_id: OpId },
     RejectedWithCompensation { op_id: OpId, reason: String },
 }
-
 
 /// Deterministic E2 state store and conflict resolver.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -522,12 +503,10 @@ pub struct E2StateStore {
     pub entity_states: BTreeMap<String, String>,
 }
 
-
 impl E2StateStore {
     pub fn new() -> Self {
         Self::default()
     }
-
 
     /// Resolves a batch of concurrent E2 write requests deterministically at an Epoch seal point.
     ///
@@ -543,7 +522,6 @@ impl E2StateStore {
                 b.op_id,
             ))
         });
-
 
         let mut outcomes = Vec::with_capacity(canonical.len());
         for req in canonical {
@@ -620,23 +598,38 @@ impl E2StateStore {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-
     #[test]
     fn calm_static_analyzer_separates_monotone_and_barrier_ops() {
         let mut plan = DataflowPlan::new();
-        plan.add_node(1, DataflowOp::Scan { relation: "payments".into() }, &[]);
-        plan.add_node(2, DataflowOp::Filter { predicate: "amount > 0".into() }, &[1]);
-        plan.add_node(3, DataflowOp::EquiJoin { key: "invoice_id".into() }, &[2]);
+        plan.add_node(
+            1,
+            DataflowOp::Scan {
+                relation: "payments".into(),
+            },
+            &[],
+        );
+        plan.add_node(
+            2,
+            DataflowOp::Filter {
+                predicate: "amount > 0".into(),
+            },
+            &[1],
+        );
+        plan.add_node(
+            3,
+            DataflowOp::EquiJoin {
+                key: "invoice_id".into(),
+            },
+            &[2],
+        );
         // Purely monotonic pipeline -> coordination-free.
         let mono_report = CalmAnalyzer::analyze(&plan).unwrap();
         assert!(mono_report.coordination_free);
         assert!(mono_report.barrier_nodes.is_empty());
-
 
         // Append non-monotonic operators: Chisholm deadline check + aggregation.
         plan.add_node(4, DataflowOp::ChisholmDeadlineCheck, &[3]);
@@ -649,11 +642,9 @@ mod tests {
         );
     }
 
-
     #[test]
     fn epoch_coordinator_routes_monotone_immediately_and_gates_non_monotone() {
         let mut coord = EpochCoordinator::new(["node-a".into(), "node-b".into()]);
-
 
         // Monotonic operation bypasses coordination.
         let d1 = coord
@@ -673,7 +664,6 @@ mod tests {
             }
         );
 
-
         // Non-monotonic operation parks until Epoch 1 seals.
         let d2 = coord
             .submit_op(SubmittedOp {
@@ -692,11 +682,14 @@ mod tests {
             }
         );
 
-
         // With only node-a confirming, Epoch 1 is not yet sealed.
-        assert!(coord.ack_node_watermark("node-a", EpochId(1)).unwrap().is_empty());
+        assert!(
+            coord
+                .ack_node_watermark("node-a", EpochId(1))
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(coord.current_epoch(), EpochId(1));
-
 
         // Once node-b confirms, Epoch 1 seals, releases OpId(202), and advances to Epoch 2.
         let sealed = coord.ack_node_watermark("node-b", EpochId(1)).unwrap();
@@ -704,7 +697,6 @@ mod tests {
         assert_eq!(sealed[0].epoch, EpochId(1));
         assert_eq!(sealed[0].released_non_monotone_ops, vec![OpId(202)]);
         assert_eq!(coord.current_epoch(), EpochId(2));
-
 
         // Stale Epoch 1 non-monotonic write is rejected by fencing.
         let stale = coord.submit_op(SubmittedOp {
@@ -716,7 +708,6 @@ mod tests {
         });
         assert!(matches!(stale, Err(CalmError::StaleEpochFenced { .. })));
     }
-
 
     #[test]
     fn e2_conflict_resolution_is_order_independent_and_preserves_invariants() {
@@ -785,14 +776,12 @@ mod tests {
             },
         };
 
-
         let make_initial_store = || {
             let mut s = E2StateStore::new();
             s.escrow_balances.insert("acct-1".into(), 100);
             s.entity_states.insert("order-9".into(), "OPEN".into());
             s
         };
-
 
         // Replica 1 receives concurrent messages in forward order.
         let mut replica1 = make_initial_store();
@@ -805,23 +794,15 @@ mod tests {
             op_tx_b.clone(),
         ]);
 
-
         // Replica 2 receives concurrent messages in reversed/shuffled order.
         let mut replica2 = make_initial_store();
         let out2 = replica2.resolve_epoch_batch(&[
-            op_tx_b,
-            op_debit_b,
-            op_gset_b,
-            op_tx_a,
-            op_debit_a,
-            op_gset_a,
+            op_tx_b, op_debit_b, op_gset_b, op_tx_a, op_debit_a, op_gset_a,
         ]);
-
 
         // 1) Strong confluence: both replicas reach identical final state and verdict sequences.
         assert_eq!(replica1, replica2);
         assert_eq!(out1, out2);
-
 
         // 2) Invariant check: G-Set fully merged, non-negative balance (30 left), order-9 converges to "PAID".
         assert_eq!(
@@ -830,7 +811,6 @@ mod tests {
         );
         assert_eq!(replica1.escrow_balances["acct-1"], 30);
         assert_eq!(replica1.entity_states["order-9"], "PAID");
-
 
         // 3) Conflict losers (OpId(4) overdraft, OpId(6) concurrent cancel) receive deterministic E2 compensation verdicts.
         assert!(matches!(

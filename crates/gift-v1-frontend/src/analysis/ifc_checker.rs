@@ -9,11 +9,16 @@
 //! dataflow) formalizations.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Rejects explicit `High -> Low` flows (`E-IFC-EXPLICIT-LEAK`)
-//! - Rejects implicit flows to `Low` targets under `pc == High` (`E-IFC-IMPLICIT-LEAK`)
-//! - Allows branchless `CtSelect` writes to `High` targets cleanly
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Rejects explicit `High -> Low` flows (`E-IFC-EXPLICIT-LEAK`)
+//!
+//!   Rejects implicit flows to `Low` targets under `pc == High` (`E-IFC-IMPLICIT-LEAK`)
+//!
+//!   Allows branchless `CtSelect` writes to `High` targets cleanly
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -227,9 +232,12 @@ pub fn check_ifc_stmt(
 /// Statically verifies a sequence of `IfcStmt`s under security environment `env`
 /// and program counter level `pc` (Mode 3 IFC/TINI soundness check).
 ///
-/// - Rejects explicit `High -> Low` assignments with `E-IFC-EXPLICIT-LEAK`.
-/// - Rejects assignments to `Low` targets under `pc == High` with `E-IFC-IMPLICIT-LEAK`.
-/// - Allows branchless `CtSelect` writing to `High` targets cleanly.
+///
+///   Rejects explicit `High -> Low` assignments with `E-IFC-EXPLICIT-LEAK`.
+///
+///   Rejects assignments to `Low` targets under `pc == High` with `E-IFC-IMPLICIT-LEAK`.
+///
+///   Allows branchless `CtSelect` writing to `High` targets cleanly.
 pub fn check_ifc_stmts(
     env: &BTreeMap<String, SecLevel>,
     pc: SecLevel,

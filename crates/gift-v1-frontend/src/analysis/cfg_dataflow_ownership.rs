@@ -360,10 +360,10 @@ pub fn analyze_cfg_ownership(nodes: &[CfgNode], entry: usize) -> DataflowResult 
                 match p_out.get(var) {
                     Some(VarState::Initialized) => return true,
                     Some(VarState::PartiallyMoved(moved_fields)) => {
-                        if let Some(f) = field {
-                            if !moved_fields.contains(f) {
-                                return true;
-                            }
+                        if let Some(f) = field
+                            && !moved_fields.contains(f)
+                        {
+                            return true;
                         }
                     }
                     _ => {}
@@ -464,14 +464,11 @@ pub fn analyze_cfg_ownership(nodes: &[CfgNode], entry: usize) -> DataflowResult 
                                 code: ERR_OWN_USE_AFTER_MOVE.to_string(),
                                 node_id: id,
                                 var: var.clone(),
-                                message: format!(
-                                    "use of moved variable `{var}` at node {id}"
-                                ),
+                                message: format!("use of moved variable `{var}` at node {id}"),
                             });
                         }
                         VarState::PartiallyMoved(fields) => {
-                            let moved_list: Vec<&str> =
-                                fields.iter().map(String::as_str).collect();
+                            let moved_list: Vec<&str> = fields.iter().map(String::as_str).collect();
                             diagnostics.push(OwnershipDiagnostic {
                                 code: ERR_OWN_PARTIAL_MOVE.to_string(),
                                 node_id: id,
@@ -522,8 +519,7 @@ pub fn analyze_cfg_ownership(nodes: &[CfgNode], entry: usize) -> DataflowResult 
                             }
                         }
                         VarState::PartiallyMoved(fields) => {
-                            let moved_list: Vec<&str> =
-                                fields.iter().map(String::as_str).collect();
+                            let moved_list: Vec<&str> = fields.iter().map(String::as_str).collect();
                             diagnostics.push(OwnershipDiagnostic {
                                 code: ERR_OWN_PARTIAL_MOVE.to_string(),
                                 node_id: id,
@@ -679,7 +675,11 @@ mod tests {
         assert_eq!(result.diagnostics[0].code, ERR_OWN_UNINIT);
         assert_eq!(result.diagnostics[0].node_id, 3);
         assert_eq!(result.diagnostics[0].var, "x");
-        assert!(!result.last_use_move_eligible.contains(&(3, "x".to_string())));
+        assert!(
+            !result
+                .last_use_move_eligible
+                .contains(&(3, "x".to_string()))
+        );
     }
 
     #[test]
@@ -714,7 +714,11 @@ mod tests {
         let result = analyze_cfg_ownership(&nodes, 0);
         assert!(result.passed);
         assert!(result.diagnostics.is_empty());
-        assert!(result.last_use_move_eligible.contains(&(3, "x".to_string())));
+        assert!(
+            result
+                .last_use_move_eligible
+                .contains(&(3, "x".to_string()))
+        );
     }
 
     #[test]
@@ -753,10 +757,12 @@ mod tests {
 
         let result = analyze_cfg_ownership(&nodes, 0);
         assert!(!result.passed);
-        assert!(result
-            .diagnostics
-            .iter()
-            .any(|d| d.code == ERR_OWN_MOVE_IN_LOOP && d.node_id == 2 && d.var == "x"));
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| d.code == ERR_OWN_MOVE_IN_LOOP && d.node_id == 2 && d.var == "x")
+        );
     }
 
     #[test]
@@ -780,10 +786,7 @@ mod tests {
             },
             CfgNode {
                 id: 2,
-                ops: vec![
-                    CfgOp::Move("x".to_string()),
-                    CfgOp::Init("x".to_string()),
-                ],
+                ops: vec![CfgOp::Move("x".to_string()), CfgOp::Init("x".to_string())],
                 succs: vec![1],
                 is_loop_header: false,
             },
@@ -798,8 +801,16 @@ mod tests {
         let result = analyze_cfg_ownership(&nodes, 0);
         assert!(result.passed);
         assert!(result.diagnostics.is_empty());
-        assert!(result.last_use_move_eligible.contains(&(2, "x".to_string())));
-        assert!(result.last_use_move_eligible.contains(&(3, "x".to_string())));
+        assert!(
+            result
+                .last_use_move_eligible
+                .contains(&(2, "x".to_string()))
+        );
+        assert!(
+            result
+                .last_use_move_eligible
+                .contains(&(3, "x".to_string()))
+        );
     }
 
     #[test]
@@ -897,8 +908,16 @@ mod tests {
         ];
         let linear_res = analyze_cfg_ownership(&linear, 0);
         assert!(linear_res.passed);
-        assert!(!linear_res.last_use_move_eligible.contains(&(0, "a".to_string())));
-        assert!(linear_res.last_use_move_eligible.contains(&(1, "a".to_string())));
+        assert!(
+            !linear_res
+                .last_use_move_eligible
+                .contains(&(0, "a".to_string()))
+        );
+        assert!(
+            linear_res
+                .last_use_move_eligible
+                .contains(&(1, "a".to_string()))
+        );
 
         // Loop: outer `v` read in loop body is live across back-edge (NOT eligible),
         // while loop-local `tmp` is dead after its read (IS eligible).
@@ -938,10 +957,16 @@ mod tests {
         ];
         let loop_res = analyze_cfg_ownership(&loop_cfg, 0);
         assert!(loop_res.passed);
-        assert!(!loop_res.last_use_move_eligible.contains(&(2, "v".to_string())));
-        assert!(loop_res
-            .last_use_move_eligible
-            .contains(&(2, "tmp".to_string())));
+        assert!(
+            !loop_res
+                .last_use_move_eligible
+                .contains(&(2, "v".to_string()))
+        );
+        assert!(
+            loop_res
+                .last_use_move_eligible
+                .contains(&(2, "tmp".to_string()))
+        );
     }
 
     #[test]

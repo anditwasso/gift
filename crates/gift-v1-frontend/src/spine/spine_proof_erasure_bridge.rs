@@ -10,10 +10,14 @@
 //! metrics and proof-erased Rust 2024 source code.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules
-//! - Deterministic `BTreeMap` / `BTreeSet` collections only
-//! - Rust 2024 keyword hygiene (avoids `gen` and escapes reserved identifiers)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules
+//!
+//!   Deterministic `BTreeMap` / `BTreeSet` collections only
+//!
+//!   Rust 2024 keyword hygiene (avoids `gen` and escapes reserved identifiers)
 
 use crate::proof_erased_codegen::{ArithOp, ExprIr, VerifiedRange, lower_with_proof_erasure};
 use crate::spine_stage5_verify::{
@@ -21,8 +25,7 @@ use crate::spine_stage5_verify::{
     verify_program_spine,
 };
 use crate::{
-    BinOp, Block, DesignDecl, DesignOnDecl, EnumDecl, Expr, FnDecl, Program, RecordDecl, Stmt,
-    Type,
+    BinOp, Block, DesignDecl, DesignOnDecl, EnumDecl, Expr, FnDecl, Program, RecordDecl, Stmt, Type,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -69,8 +72,8 @@ impl ErasureMetrics {
         if self.total_arith_sites == 0 {
             return 0;
         }
-        let scaled = (self.erased_sites as u128).saturating_mul(10_000)
-            / (self.total_arith_sites as u128);
+        let scaled =
+            (self.erased_sites as u128).saturating_mul(10_000) / (self.total_arith_sites as u128);
         u32::try_from(scaled).unwrap_or(10_000)
     }
 }
@@ -125,10 +128,7 @@ const fn binop_to_arith(op: BinOp) -> Option<ArithOp> {
 
 /// Returns `true` when `lhs / rhs` and `lhs % rhs` are provably free of division-by-zero
 /// (`rhs >= 1` or `rhs <= -1`) and `i64::MIN / -1` overflow.
-fn is_div_mod_provably_safe(
-    lhs: Option<&VerifiedRange>,
-    rhs: Option<&VerifiedRange>,
-) -> bool {
+fn is_div_mod_provably_safe(lhs: Option<&VerifiedRange>, rhs: Option<&VerifiedRange>) -> bool {
     let Some(rr) = rhs else {
         return false;
     };
@@ -194,7 +194,11 @@ fn eval_mod_interval(lhs: &VerifiedRange, rhs: &VerifiedRange) -> Option<(i128, 
 }
 
 /// Computes the exact `i128` interval for `lhs op rhs`, returning `None` if inverted or overflowing `i128`.
-fn eval_arith_interval(lhs: &VerifiedRange, op: ArithOp, rhs: &VerifiedRange) -> Option<(i128, i128)> {
+fn eval_arith_interval(
+    lhs: &VerifiedRange,
+    op: ArithOp,
+    rhs: &VerifiedRange,
+) -> Option<(i128, i128)> {
     if lhs.min > lhs.max || rhs.min > rhs.max {
         return None;
     }
@@ -214,11 +218,11 @@ fn eval_arith_interval(lhs: &VerifiedRange, op: ArithOp, rhs: &VerifiedRange) ->
 /// Strips trivial single-tail `Expr::Block` wrappers.
 fn unwrap_block(mut expr: &Expr) -> &Expr {
     while let Expr::Block(block) = expr {
-        if block.stmts.is_empty() {
-            if let Some(tail) = block.tail.as_deref() {
-                expr = tail;
-                continue;
-            }
+        if block.stmts.is_empty()
+            && let Some(tail) = block.tail.as_deref()
+        {
+            expr = tail;
+            continue;
         }
         break;
     }
@@ -465,11 +469,7 @@ fn apply_collected_bounds(
 
 /// Refines `env` using conjunctive comparison guards (`>=`, `>`, `<=`, `<`, `==`, `&&`, `!`,
 /// `if c { t } else { false }`, and `and(...)` / `all(...)` / `&&(...)`).
-fn refine_env_from_guard(
-    guard: &Expr,
-    env: &mut BTreeMap<String, VerifiedRange>,
-    cert_id: &str,
-) {
+fn refine_env_from_guard(guard: &Expr, env: &mut BTreeMap<String, VerifiedRange>, cert_id: &str) {
     let mut partial_min: BTreeMap<String, i128> = BTreeMap::new();
     let mut partial_max: BTreeMap<String, i128> = BTreeMap::new();
     collect_guard_inequalities(guard, env, &mut partial_min, &mut partial_max);
@@ -501,116 +501,116 @@ fn collect_comparison_bounds(
     let rhs_range = eval_expr_range(rhs, env);
 
     // Extract `lhs_var op rhs` bounds.
-    if let Expr::Var(lhs_var) = unwrap_block(lhs) {
-        if let Some(rr) = &rhs_range {
-            match op {
-                BinOp::Ge => {
-                    min_bounds
-                        .entry(lhs_var.clone())
-                        .and_modify(|v| *v = (*v).max(rr.min))
-                        .or_insert(rr.min);
-                }
-                BinOp::Gt => {
-                    if let Some(lo) = rr.min.checked_add(1) {
-                        min_bounds
-                            .entry(lhs_var.clone())
-                            .and_modify(|v| *v = (*v).max(lo))
-                            .or_insert(lo);
-                    }
-                }
-                BinOp::Le => {
-                    max_bounds
-                        .entry(lhs_var.clone())
-                        .and_modify(|v| *v = (*v).min(rr.max))
-                        .or_insert(rr.max);
-                }
-                BinOp::Lt => {
-                    if let Some(hi) = rr.max.checked_sub(1) {
-                        max_bounds
-                            .entry(lhs_var.clone())
-                            .and_modify(|v| *v = (*v).min(hi))
-                            .or_insert(hi);
-                    }
-                }
-                BinOp::Eq => {
-                    min_bounds
-                        .entry(lhs_var.clone())
-                        .and_modify(|v| *v = (*v).max(rr.min))
-                        .or_insert(rr.min);
-                    max_bounds
-                        .entry(lhs_var.clone())
-                        .and_modify(|v| *v = (*v).min(rr.max))
-                        .or_insert(rr.max);
-                }
-                BinOp::Ne
-                | BinOp::Add
-                | BinOp::Sub
-                | BinOp::Mul
-                | BinOp::CheckedAdd
-                | BinOp::CheckedSub
-                | BinOp::CheckedMul
-                | BinOp::CheckedDiv
-                | BinOp::CheckedMod
-                | BinOp::And
-                | BinOp::Or => {}
+    if let Expr::Var(lhs_var) = unwrap_block(lhs)
+        && let Some(rr) = &rhs_range
+    {
+        match op {
+            BinOp::Ge => {
+                min_bounds
+                    .entry(lhs_var.clone())
+                    .and_modify(|v| *v = (*v).max(rr.min))
+                    .or_insert(rr.min);
             }
+            BinOp::Gt => {
+                if let Some(lo) = rr.min.checked_add(1) {
+                    min_bounds
+                        .entry(lhs_var.clone())
+                        .and_modify(|v| *v = (*v).max(lo))
+                        .or_insert(lo);
+                }
+            }
+            BinOp::Le => {
+                max_bounds
+                    .entry(lhs_var.clone())
+                    .and_modify(|v| *v = (*v).min(rr.max))
+                    .or_insert(rr.max);
+            }
+            BinOp::Lt => {
+                if let Some(hi) = rr.max.checked_sub(1) {
+                    max_bounds
+                        .entry(lhs_var.clone())
+                        .and_modify(|v| *v = (*v).min(hi))
+                        .or_insert(hi);
+                }
+            }
+            BinOp::Eq => {
+                min_bounds
+                    .entry(lhs_var.clone())
+                    .and_modify(|v| *v = (*v).max(rr.min))
+                    .or_insert(rr.min);
+                max_bounds
+                    .entry(lhs_var.clone())
+                    .and_modify(|v| *v = (*v).min(rr.max))
+                    .or_insert(rr.max);
+            }
+            BinOp::Ne
+            | BinOp::Add
+            | BinOp::Sub
+            | BinOp::Mul
+            | BinOp::CheckedAdd
+            | BinOp::CheckedSub
+            | BinOp::CheckedMul
+            | BinOp::CheckedDiv
+            | BinOp::CheckedMod
+            | BinOp::And
+            | BinOp::Or => {}
         }
     }
 
     // Extract symmetric `lhs op rhs_var` bounds (e.g. `from_bal >= amt` => `amt <= from_bal.max`).
-    if let Expr::Var(rhs_var) = unwrap_block(rhs) {
-        if let Some(lr) = &lhs_range {
-            match op {
-                BinOp::Ge => {
-                    max_bounds
-                        .entry(rhs_var.clone())
-                        .and_modify(|v| *v = (*v).min(lr.max))
-                        .or_insert(lr.max);
-                }
-                BinOp::Gt => {
-                    if let Some(hi) = lr.max.checked_sub(1) {
-                        max_bounds
-                            .entry(rhs_var.clone())
-                            .and_modify(|v| *v = (*v).min(hi))
-                            .or_insert(hi);
-                    }
-                }
-                BinOp::Le => {
-                    min_bounds
-                        .entry(rhs_var.clone())
-                        .and_modify(|v| *v = (*v).max(lr.min))
-                        .or_insert(lr.min);
-                }
-                BinOp::Lt => {
-                    if let Some(lo) = lr.min.checked_add(1) {
-                        min_bounds
-                            .entry(rhs_var.clone())
-                            .and_modify(|v| *v = (*v).max(lo))
-                            .or_insert(lo);
-                    }
-                }
-                BinOp::Eq => {
-                    min_bounds
-                        .entry(rhs_var.clone())
-                        .and_modify(|v| *v = (*v).max(lr.min))
-                        .or_insert(lr.min);
-                    max_bounds
-                        .entry(rhs_var.clone())
-                        .and_modify(|v| *v = (*v).min(lr.max))
-                        .or_insert(lr.max);
-                }
-                BinOp::Ne
-                | BinOp::Add
-                | BinOp::Sub
-                | BinOp::Mul
-                | BinOp::CheckedAdd
-                | BinOp::CheckedSub
-                | BinOp::CheckedMul
-                | BinOp::CheckedDiv
-                | BinOp::CheckedMod
-                | BinOp::And
-                | BinOp::Or => {}
+    if let Expr::Var(rhs_var) = unwrap_block(rhs)
+        && let Some(lr) = &lhs_range
+    {
+        match op {
+            BinOp::Ge => {
+                max_bounds
+                    .entry(rhs_var.clone())
+                    .and_modify(|v| *v = (*v).min(lr.max))
+                    .or_insert(lr.max);
             }
+            BinOp::Gt => {
+                if let Some(hi) = lr.max.checked_sub(1) {
+                    max_bounds
+                        .entry(rhs_var.clone())
+                        .and_modify(|v| *v = (*v).min(hi))
+                        .or_insert(hi);
+                }
+            }
+            BinOp::Le => {
+                min_bounds
+                    .entry(rhs_var.clone())
+                    .and_modify(|v| *v = (*v).max(lr.min))
+                    .or_insert(lr.min);
+            }
+            BinOp::Lt => {
+                if let Some(lo) = lr.min.checked_add(1) {
+                    min_bounds
+                        .entry(rhs_var.clone())
+                        .and_modify(|v| *v = (*v).max(lo))
+                        .or_insert(lo);
+                }
+            }
+            BinOp::Eq => {
+                min_bounds
+                    .entry(rhs_var.clone())
+                    .and_modify(|v| *v = (*v).max(lr.min))
+                    .or_insert(lr.min);
+                max_bounds
+                    .entry(rhs_var.clone())
+                    .and_modify(|v| *v = (*v).min(lr.max))
+                    .or_insert(lr.max);
+            }
+            BinOp::Ne
+            | BinOp::Add
+            | BinOp::Sub
+            | BinOp::Mul
+            | BinOp::CheckedAdd
+            | BinOp::CheckedSub
+            | BinOp::CheckedMul
+            | BinOp::CheckedDiv
+            | BinOp::CheckedMod
+            | BinOp::And
+            | BinOp::Or => {}
         }
     }
 }
@@ -772,9 +772,7 @@ fn collect_assigned_vars_in_block(block: &Block, out: &mut BTreeSet<String>) {
 fn collect_assigned_vars_in_expr(expr: &Expr, out: &mut BTreeSet<String>) {
     match expr {
         Expr::Block(b) => collect_assigned_vars_in_block(b, out),
-        Expr::UnaryNeg(inner)
-        | Expr::UnaryNot(inner)
-        | Expr::FieldAccess { target: inner, .. } => {
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
             collect_assigned_vars_in_expr(inner, out);
         }
         Expr::BinOp { lhs, rhs, .. } => {
@@ -1130,13 +1128,7 @@ fn emit_expr(
                     });
                     (lowered.emitted_rust, out_r)
                 } else {
-                    (
-                        format!(
-                            "({}).unwrap_or(0)",
-                            lowered.emitted_rust
-                        ),
-                        None,
-                    )
+                    (format!("({}).unwrap_or(0)", lowered.emitted_rust), None)
                 };
 
                 (emitted, result_range)
@@ -1230,7 +1222,10 @@ fn emit_expr(
                 .iter()
                 .map(|a| emit_expr(a, env, design_fields, metrics).0)
                 .collect();
-            (format!("{}({})", sanitize_ident(name), rendered.join(", ")), None)
+            (
+                format!("{}({})", sanitize_ident(name), rendered.join(", ")),
+                None,
+            )
         }
         Expr::Perform {
             effect_name,
@@ -1261,13 +1256,20 @@ fn emit_expr(
                 })
                 .collect();
             (
-                format!("{} {{ {} }}", sanitize_ident(type_name), rendered.join(", ")),
+                format!(
+                    "{} {{ {} }}",
+                    sanitize_ident(type_name),
+                    rendered.join(", ")
+                ),
                 None,
             )
         }
         Expr::FieldAccess { target, field } => {
             let (t_code, _) = emit_expr(target, env, design_fields, metrics);
-            (format!("{}.{}", wrap_operand(&t_code), sanitize_ident(field)), None)
+            (
+                format!("{}.{}", wrap_operand(&t_code), sanitize_ident(field)),
+                None,
+            )
         }
         Expr::EnumVariant { enum_name, variant } => (
             format!("{}::{}", sanitize_ident(enum_name), sanitize_ident(variant)),
@@ -1284,12 +1286,16 @@ fn emit_expr(
                     sanitize_ident(&arm.variant),
                 ));
             }
-            (format!("match {scrut_code} {{ {} }}", arm_strs.join(", ")), None)
+            (
+                format!("match {scrut_code} {{ {} }}", arm_strs.join(", ")),
+                None,
+            )
         }
         Expr::Block(block) => {
             let mut inner_env = env.clone();
             let mut out = String::from("{\n");
-            let tail_range = emit_block_body(block, &mut inner_env, design_fields, metrics, &mut out, 2);
+            let tail_range =
+                emit_block_body(block, &mut inner_env, design_fields, metrics, &mut out, 2);
             out.push('}');
             (out, tail_range)
         }
@@ -1331,7 +1337,11 @@ fn emit_block_body(
                     .as_ref()
                     .map(|t| format!(": {}", type_to_rust_i64(t)))
                     .unwrap_or_default();
-                let _ = writeln!(out, "{pad}let {}{ty_ann} = {val_code};", sanitize_ident(name));
+                let _ = writeln!(
+                    out,
+                    "{pad}let {}{ty_ann} = {val_code};",
+                    sanitize_ident(name)
+                );
             }
             Stmt::Var {
                 name, ty, value, ..
@@ -1401,10 +1411,7 @@ fn emit_block_body(
                                     var: var.clone(),
                                     min: sr.min,
                                     max: hi,
-                                    proof_cert_id: format!(
-                                        "loop-bound:{var}:[{}..={hi}]",
-                                        sr.min
-                                    ),
+                                    proof_cert_id: format!("loop-bound:{var}:[{}..={hi}]", sr.min),
                                 })
                             } else {
                                 None
@@ -1508,34 +1515,34 @@ fn build_transition_env(
             if param_min.is_none() && param_max.is_some() {
                 let mut conservation_cap: Option<i128> = None;
                 for (target, rhs_expr) in &tr.updates {
-                    if let Some(target_range) = meta.verified_ranges.get(target) {
-                        if expr_references_var(rhs_expr, &tr.param_name) {
-                            conservation_cap = Some(
-                                conservation_cap
-                                    .map_or(target_range.max, |prev| prev.max(target_range.max)),
-                            );
-                        }
+                    if let Some(target_range) = meta.verified_ranges.get(target)
+                        && expr_references_var(rhs_expr, &tr.param_name)
+                    {
+                        conservation_cap = Some(
+                            conservation_cap
+                                .map_or(target_range.max, |prev| prev.max(target_range.max)),
+                        );
                     }
                 }
-                if let Some(cap) = conservation_cap {
-                    if let Some(neg_cap) = cap.checked_neg() {
-                        param_min = Some(neg_cap);
-                    }
+                if let Some(cap) = conservation_cap
+                    && let Some(neg_cap) = cap.checked_neg()
+                {
+                    param_min = Some(neg_cap);
                 }
             }
 
-            if let (Some(lo), Some(hi)) = (param_min, param_max) {
-                if fits_i64(lo, hi) {
-                    env.insert(
-                        tr.param_name.clone(),
-                        VerifiedRange {
-                            var: tr.param_name.clone(),
-                            min: lo,
-                            max: hi,
-                            proof_cert_id: guard_cert,
-                        },
-                    );
-                }
+            if let (Some(lo), Some(hi)) = (param_min, param_max)
+                && fits_i64(lo, hi)
+            {
+                env.insert(
+                    tr.param_name.clone(),
+                    VerifiedRange {
+                        var: tr.param_name.clone(),
+                        min: lo,
+                        max: hi,
+                        proof_cert_id: guard_cert,
+                    },
+                );
             }
         }
     }
@@ -1547,9 +1554,7 @@ fn build_transition_env(
 fn expr_references_var(expr: &Expr, needle: &str) -> bool {
     match expr {
         Expr::Var(v) => v == needle,
-        Expr::UnaryNeg(inner)
-        | Expr::UnaryNot(inner)
-        | Expr::FieldAccess { target: inner, .. } => {
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
             expr_references_var(inner, needle)
         }
         Expr::BinOp { lhs, rhs, .. } => {
@@ -1574,11 +1579,10 @@ fn expr_references_var(expr: &Expr, needle: &str) -> bool {
             expr_references_var(scrutinee, needle)
                 || arms.iter().any(|a| expr_references_var(&a.body, needle))
         }
-        Expr::Block(b) => {
-            b.tail
-                .as_deref()
-                .is_some_and(|t| expr_references_var(t, needle))
-        }
+        Expr::Block(b) => b
+            .tail
+            .as_deref()
+            .is_some_and(|t| expr_references_var(t, needle)),
         Expr::IntLit(_)
         | Expr::DecimalLit { .. }
         | Expr::DurationLit { .. }
@@ -1647,7 +1651,12 @@ fn emit_design(
     let _ = writeln!(out, "    pub fn new() -> Self {{");
     let _ = writeln!(out, "        Self {{");
     for st in &design.states {
-        let _ = writeln!(out, "            {}: {}i64,", sanitize_ident(&st.name), st.init);
+        let _ = writeln!(
+            out,
+            "            {}: {}i64,",
+            sanitize_ident(&st.name),
+            st.init
+        );
     }
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "    }}\n");
@@ -1732,12 +1741,15 @@ fn format_stage5_errors(diags: &[crate::spine_stage5_verify::VerifyDiagnostic]) 
 /// into Stage 6A proof-erased Rust-0 emission and metrics.
 ///
 /// Steps:
-/// 1. Runs [`crate::spine_stage5_verify::verify_program_spine`] to certify all `design`
+///
+///   Runs [`crate::spine_stage5_verify::verify_program_spine`] to certify all `design`
 ///    transitions and top-level `spec conserves` laws under live Wall 2 `GFC1`.
-/// 2. Extracts Wall 2 `VerifiedRange` bounds per certified design and performs interval
+///
+///   Extracts Wall 2 `VerifiedRange` bounds per certified design and performs interval
 ///    analysis across function bodies (bounded `for i in a..b` loops, constants, guarded
 ///    branches) and `design` guarded transitions (`when from_bal >= amt`).
-/// 3. Lowers every arithmetic site via [`crate::proof_erased_codegen::lower_with_proof_erasure`],
+///
+///   Lowers every arithmetic site via [`crate::proof_erased_codegen::lower_with_proof_erasure`],
 ///    computing exact erasure counts, basis points (`0..=10000`), and `#![forbid(unsafe_code)]`
 ///    Rust 2024 source code.
 pub fn analyze_and_emit_proof_erased(program: &Program) -> Result<ProofErasureReport, String> {
@@ -1828,7 +1840,11 @@ mod tests {
         assert_eq!(report.erased_sites, 3);
         assert_eq!(report.retained_checked_sites, 0);
         assert_eq!(report.erasure_ratio_bps, 10_000);
-        assert!(report.emitted_proof_erased_rust.starts_with("#![forbid(unsafe_code)]"));
+        assert!(
+            report
+                .emitted_proof_erased_rust
+                .starts_with("#![forbid(unsafe_code)]")
+        );
         assert!(report.emitted_proof_erased_rust.contains("wrapping_mul"));
         assert!(report.emitted_proof_erased_rust.contains("wrapping_add"));
         assert!(!report.emitted_proof_erased_rust.contains("checked_mul"));

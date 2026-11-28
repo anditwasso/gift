@@ -21,7 +21,10 @@ use gift_v1_frontend::vm_full_compiler::VmVal;
 fn gate54_500_case_combinatorial_fuzzer_and_live_rustc_opt3_batch_differential() {
     let fuzz = run_combinatorial_oracle(0x2026_1125, 500);
     assert_eq!(fuzz.total_cases, 500);
-    assert_eq!(fuzz.panics_caught, 0, "zero panics allowed across 500 cases");
+    assert_eq!(
+        fuzz.panics_caught, 0,
+        "zero panics allowed across 500 cases"
+    );
     assert!(
         fuzz.failures.is_empty(),
         "500-case fuzzer failures: {:?}",
@@ -48,9 +51,16 @@ fn gate54_500_case_combinatorial_fuzzer_and_live_rustc_opt3_batch_differential()
 fn gate54_8prefix_proof_diagnostic_audit_and_ergonomic_surface_sugar_e2e() {
     // 1. 8-prefix proof-level diagnostic mutation audit
     let audit = run_8prefix_diagnostic_mutation_suite();
-    assert!(audit.zero_panics, "diagnostic mutation suite must never panic");
+    assert!(
+        audit.zero_panics,
+        "diagnostic mutation suite must never panic"
+    );
     assert!(audit.all_proof_grade, "all diagnostics must be proof-grade");
-    assert_eq!(audit.prefixes_covered.len(), 8, "all 8 prefixes must be covered");
+    assert_eq!(
+        audit.prefixes_covered.len(),
+        8,
+        "all 8 prefixes must be covered"
+    );
     assert!(audit.total_mutations >= 24);
 
     // 2. High-level ergonomic surface syntax flowing automatically through spine_driver
@@ -91,5 +101,10 @@ fn gate54_8prefix_proof_diagnostic_audit_and_ergonomic_surface_sugar_e2e() {
 
     let built = spine_build_source("demo_ergonomic", "ergonomic.gift", ergonomic_src)
         .expect("ergonomic surface program must emit Rust-0");
-    assert!(built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+    assert!(
+        built
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+    );
 }

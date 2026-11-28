@@ -2,20 +2,21 @@
 // @spec(SPEC-M2)
 #![forbid(unsafe_code)]
 
-
 //! Gift P-1 self-hosting Crucible end-to-end test suite (ADR-063 / ADR-064).
 //!
 //! Coverage:
-//! 1. Crucible #1: Lexical state machine (bounded `for ... by ... within ...`, `Set([...])`, `[k: v]`, `match` single `_`, `break`/`continue`, `_helper` module-private visibility);
-//! 2. Crucible #2: Account ledger state transitions (`Vault(k: v)` FE-01, `always`/`keep`/`never` invariants, `<-`/`+=`/`-=`, `round half_even`, `[:]`);
-//! 3. Crucible #3: Timeout-bounded validated rule engine (`port ... within`, `check ... within ... else { Never }`, `else`-less `Unit`-typed `when`);
-//! 4. Negative red-line regression tests (22 P-1 keywords SSOT with legacy 14-keyword compatibility subset lock, <=44 productions, forbidding `?.`, `:` indented blocks, trailing closures, non-`Never` check else, and `break` outside loops).
-
+//!
+//!   Crucible #1: Lexical state machine (bounded `for ... by ... within ...`, `Set([...])`, `[k: v]`, `match` single `_`, `break`/`continue`, `_helper` module-private visibility);
+//!
+//!   Crucible #2: Account ledger state transitions (`Vault(k: v)` FE-01, `always`/`keep`/`never` invariants, `<-`/`+=`/`-=`, `round half_even`, `[:]`);
+//!
+//!   Crucible #3: Timeout-bounded validated rule engine (`port ... within`, `check ... within ... else { Never }`, `else`-less `Unit`-typed `when`);
+//!
+//!   Negative red-line regression tests (22 P-1 keywords SSOT with legacy 14-keyword compatibility subset lock, <=44 productions, forbidding `?.`, `:` indented blocks, trailing closures, non-`Never` check else, and `break` outside loops).
 
 use crate::v27_unified_cst::{GRAMMAR_PRODUCTION_COUNT, parse};
 use crate::v27_unified_direct_lower::{HirItem, HirModule, emit_rust0, lower_program};
 use crate::v27_unified_lexer::{GLOBAL_KEYWORDS, Visibility, lex};
-
 
 fn compile_pipeline(src: &str) -> (HirModule, String) {
     let lex_out = lex(src);
@@ -25,13 +26,20 @@ fn compile_pipeline(src: &str) -> (HirModule, String) {
         lex_out.diagnostics
     );
     let cst = parse(&lex_out.tokens);
-    assert!(cst.diagnostics.is_empty(), "解析错误: {:?}", cst.diagnostics);
+    assert!(
+        cst.diagnostics.is_empty(),
+        "解析错误: {:?}",
+        cst.diagnostics
+    );
     let hir = lower_program(&cst);
-    assert!(hir.diagnostics.is_empty(), "降级错误: {:?}", hir.diagnostics);
+    assert!(
+        hir.diagnostics.is_empty(),
+        "降级错误: {:?}",
+        hir.diagnostics
+    );
     let rust0 = emit_rust0(&hir);
     (hir, rust0)
 }
-
 
 /// Crucible #1: Self-hosting lexical state machine.
 const CRUCIBLE_LEXER_FSM: &str = r#"
@@ -79,7 +87,6 @@ decide scan_stream(limit: Int, sample: Str) -> LexCursor within 200ms {
     cursor
 }
 "#;
-
 
 /// Crucible #2: Account ledger state transitions.
 const CRUCIBLE_LEDGER_TRANSITION: &str = r#"
@@ -134,7 +141,6 @@ decide apply_transfer(src: Vault, dst: Vault, amount: Int) -> Vault round half_e
 }
 "#;
 
-
 /// Crucible #3: Timeout-bounded validated rule engine.
 const CRUCIBLE_RULE_ENGINE: &str = r#"
 unit RuleContext(account_id: Str, score: Int, flagged: Bool)
@@ -181,12 +187,10 @@ decide evaluate_rules(ctx: RuleContext, rules: List<Str>, limit: Int) -> RuleVer
 }
 "#;
 
-
 #[test]
 fn crucible_01_lexer_fsm_end_to_end() {
     let (hir, rust0) = compile_pipeline(CRUCIBLE_LEXER_FSM);
     assert_eq!(hir.items.len(), 3);
-
 
     // Verify FE-04: _classify_keyword is module-private and scan_stream is public
     match &hir.items[1] {
@@ -204,13 +208,11 @@ fn crucible_01_lexer_fsm_end_to_end() {
         other => panic!("期望 Decide，实际为 {:?}", other),
     }
 
-
     assert!(rust0.contains("pub(crate) fn _classify_keyword"));
     assert!(rust0.contains("BTreeSet::from"));
     assert!(rust0.contains("let mut __fuel: i64 = 1024;"));
     assert!(rust0.contains("cursor.state = \"IN_KW\".to_string();"));
 }
-
 
 #[test]
 fn crucible_02_ledger_transition_end_to_end() {
@@ -225,7 +227,6 @@ fn crucible_02_ledger_transition_end_to_end() {
     assert!(rust0.contains("next_src.balance -= total_debit;"));
     assert!(rust0.contains("dst.balance += amount;"));
 }
-
 
 #[test]
 fn crucible_03_rule_engine_timeout_and_check_end_to_end() {
@@ -242,17 +243,13 @@ fn crucible_03_rule_engine_timeout_and_check_end_to_end() {
     assert!(rust0.contains("verdict.passed = false;"));
 }
 
-
 #[test]
 fn spec_locks_keyword_count_and_ll1_production_budget() {
     assert_eq!(GLOBAL_KEYWORDS.len(), 14, "必须冻结为恰好 14 个全局关键字");
-    assert!(
-        GRAMMAR_PRODUCTION_COUNT <= 44,
-        "LL(1) 产生式数量必须 <= 44，当前为 {}",
-        GRAMMAR_PRODUCTION_COUNT
-    );
+    const {
+        assert!(GRAMMAR_PRODUCTION_COUNT <= 44, "LL(1) 产生式数量必须 <= 44");
+    }
 }
-
 
 #[test]
 fn rejects_forbidden_optional_chaining_syntax() {
@@ -266,7 +263,6 @@ fn rejects_forbidden_optional_chaining_syntax() {
         lex_out.diagnostics
     );
 }
-
 
 #[test]
 fn rejects_colon_indentation_block_syntax() {
@@ -282,7 +278,6 @@ fn rejects_colon_indentation_block_syntax() {
     );
 }
 
-
 #[test]
 fn rejects_trailing_closure_syntax() {
     let lex_out = lex("decide f() -> () { run(1) { 2 } }");
@@ -296,7 +291,6 @@ fn rejects_trailing_closure_syntax() {
         cst.diagnostics
     );
 }
-
 
 #[test]
 fn rejects_check_else_non_never_and_when_without_else_non_unit() {
@@ -316,7 +310,6 @@ fn rejects_check_else_non_never_and_when_without_else_non_unit() {
     assert!(cst.diagnostics.is_empty());
     let hir = lower_program(&cst);
 
-
     assert!(
         hir.diagnostics
             .iter()
@@ -332,7 +325,6 @@ fn rejects_check_else_non_never_and_when_without_else_non_unit() {
         hir.diagnostics
     );
 }
-
 
 #[test]
 fn rejects_loop_control_outside_for_loop() {

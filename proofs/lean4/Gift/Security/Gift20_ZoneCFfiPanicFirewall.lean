@@ -15,6 +15,8 @@
 
 namespace Gift20ZoneCFfi
 
+universe u v w z
+
 -- ============================================================================
 -- Section 1: Host FFI Outcomes, Gift 4-Way Outcome Lattice, & Taint Wrappers
 -- ============================================================================
@@ -271,16 +273,16 @@ theorem GiftOutcome.bind_preserves_halt {α : Type u} {β : Type w} {ε : Type v
 theorem ffiCallValidated_complete {α : Type u} {ε : Type v}
     (pred : α → Bool) (onReject : ε) (v : α) (hPred : pred v = true) :
     ffiCallValidated pred onReject (HostOutcome.ok v) = GiftOutcome.ok (Verified.mk v) := by
-  unfold ffiCallValidated ffiFirewall GiftOutcome.bind validateOutcome
-  rw [validate_complete pred (Untrusted.mk v) hPred]
+  simp [ffiCallValidated, ffiFirewall, GiftOutcome.bind, validateOutcome,
+    validate_complete pred (Untrusted.mk v) hPred]
 
 /-- End-to-end rejection soundness: a normal host return failing `pred` is turned into
     a typed domain failure `GiftOutcome.fail onReject` and never produces `Verified`. -/
 theorem ffiCallValidated_rejects_invalid {α : Type u} {ε : Type v}
     (pred : α → Bool) (onReject : ε) (v : α) (hPred : pred v = false) :
     ffiCallValidated pred onReject (HostOutcome.ok v) = GiftOutcome.fail onReject := by
-  unfold ffiCallValidated ffiFirewall GiftOutcome.bind validateOutcome
-  rw [validate_rejects_invalid pred (Untrusted.mk v) hPred]
+  simp [ffiCallValidated, ffiFirewall, GiftOutcome.bind, validateOutcome,
+    validate_rejects_invalid pred (Untrusted.mk v) hPred]
 
 /-- Outcome classification: `ffiCallValidated` produces only `ok`, `fail`, or `halt`,
     never `GiftOutcome.cancel`. -/
@@ -296,11 +298,9 @@ theorem ffiCallValidated_never_cancel {α : Type u} {ε : Type v}
     unfold ffiCallValidated ffiFirewall GiftOutcome.bind validateOutcome at hEq
     cases hv : validate pred (Untrusted.mk v) with
     | none =>
-      rw [hv] at hEq
-      cases hEq
+      simp [hv] at hEq
     | some w =>
-      rw [hv] at hEq
-      cases hEq
+      simp [hv] at hEq
 
 -- ============================================================================
 -- Section 4: Linear FFI Ownership Handoff State Machine

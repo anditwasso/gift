@@ -3,20 +3,23 @@
 //! Perceus `refcount == 1` 原地复用降级器（结合 MVS-2A 值语义分析）
 //!
 //! 职责：
-//! 1. 消费前端 MVS-2A 活跃度/别名分析事实（`Mvs2aBindingFact`）；
-//! 2. 对 `<-`、`+=`、`-=` 结构体字段与集合条目更新执行 Perceus 复用降级：
-//!    - 静态唯一所有权路径 -> `StaticInPlace`（零克隆、零 RC 检查）；
-//!    - 共享托管（Rc/Arc）路径 -> `PerceusDynamicReuse`（`refcount == 1` 原地复用，否则退化 CoW）；
-//!    - 活跃别名/只读借用路径 -> `CowFallback`（显式克隆写时复制，保护值语义）。
-//! 3. 生成降级前后 Rust-0 代码对照与优化统计指标。
-
+//!
+//!   消费前端 MVS-2A 活跃度/别名分析事实（`Mvs2aBindingFact`）；
+//!
+//!   对 `<-`、`+=`、`-=` 结构体字段与集合条目更新执行 Perceus 复用降级：
+//!
+//!   静态唯一所有权路径 -> `StaticInPlace`（零克隆、零 RC 检查）；
+//!
+//!   共享托管（Rc/Arc）路径 -> `PerceusDynamicReuse`（`refcount == 1` 原地复用，否则退化 CoW）；
+//!
+//!   活跃别名/只读借用路径 -> `CowFallback`（显式克隆写时复制，保护值语义）。
+//!
+//!   生成降级前后 Rust-0 代码对照与优化统计指标。
 
 #![forbid(unsafe_code)]
 
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-
 
 /// Gift 表面更新操作符
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +32,6 @@ pub enum UpdateOp {
     SubAssign,
 }
 
-
 impl UpdateOp {
     #[must_use]
     pub const fn rust_symbol(self) -> &'static str {
@@ -39,7 +41,6 @@ impl UpdateOp {
             Self::SubAssign => "-=",
         }
     }
-
 
     #[must_use]
     pub const fn gift_symbol(self) -> &'static str {
@@ -51,7 +52,6 @@ impl UpdateOp {
     }
 }
 
-
 /// 更新目标类型
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateTarget {
@@ -61,7 +61,6 @@ pub enum UpdateTarget {
     CollectionEntry { base: String, key_expr: String },
 }
 
-
 impl UpdateTarget {
     #[must_use]
     pub fn base_binding(&self) -> &str {
@@ -70,7 +69,6 @@ impl UpdateTarget {
         }
     }
 }
-
 
 /// MVS-2A 静态值语义分析事实
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,7 +85,6 @@ pub struct Mvs2aBindingFact {
     pub is_read_only_borrow: bool,
 }
 
-
 impl Mvs2aBindingFact {
     /// 静态唯一所有权路径（无别名、未逃逸、非只读借用）
     #[must_use]
@@ -101,7 +98,6 @@ impl Mvs2aBindingFact {
         }
     }
 
-
     /// 存在活跃静态别名（更新前必须保留原值语义）
     #[must_use]
     pub const fn statically_aliased(alias_count: usize) -> Self {
@@ -114,7 +110,6 @@ impl Mvs2aBindingFact {
         }
     }
 
-
     /// 运行时引用计数承载（可能共享，需 Perceus `refcount == 1` 动态判定）
     #[must_use]
     pub const fn rc_shared(is_last_use: bool) -> Self {
@@ -126,7 +121,6 @@ impl Mvs2aBindingFact {
             is_read_only_borrow: false,
         }
     }
-
 
     /// 只读借用（不可原地修改，必须退化为 CoW）
     #[must_use]
@@ -141,7 +135,6 @@ impl Mvs2aBindingFact {
     }
 }
 
-
 /// 降级前高层 MIR 语句
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HighMirUpdate {
@@ -153,7 +146,6 @@ pub struct HighMirUpdate {
     pub fact: Mvs2aBindingFact,
 }
 
-
 /// 降级后的 Perceus 复用策略
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReuseStrategy {
@@ -164,7 +156,6 @@ pub enum ReuseStrategy {
     /// 强制写时复制：克隆后修改，保护共享别名的值语义
     CowFallback,
 }
-
 
 /// 降级后低层 IR 指令
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,7 +170,6 @@ pub struct LoweredUpdate {
     pub reuse_token: Option<String>,
 }
 
-
 /// 降级统计摘要
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LoweringStats {
@@ -191,7 +181,6 @@ pub struct LoweringStats {
     pub statically_eliminated_clones: usize,
 }
 
-
 /// 降级结果包
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoweredFunction {
@@ -199,7 +188,6 @@ pub struct LoweredFunction {
     pub ops: Vec<LoweredUpdate>,
     pub stats: LoweringStats,
 }
-
 
 /// Perceus + MVS-2A 原地复用降级器
 #[derive(Debug, Default)]
@@ -209,42 +197,35 @@ pub struct PerceusReuseLowerer {
     consumed_bindings: BTreeMap<String, u32>,
 }
 
-
 impl PerceusReuseLowerer {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-
     /// 判定单条更新语句的复用策略
     pub fn classify(&self, stmt: &HighMirUpdate) -> ReuseStrategy {
         let fact = stmt.fact;
         let base = stmt.target.base_binding();
-
 
         // 若原绑定已被更早语句消费或为只读借用，安全退化为 CoW
         if fact.is_read_only_borrow || self.consumed_bindings.contains_key(base) {
             return ReuseStrategy::CowFallback;
         }
 
-
         // 1. MVS-2A 静态唯一所有权：无别名、未逃逸、末次使用且非 RC 共享
         if fact.is_last_use && fact.alias_count == 0 && !fact.is_escaped && !fact.is_rc_backed {
             return ReuseStrategy::StaticInPlace;
         }
-
 
         // 2. RC 承载路径：走 Perceus `refcount == 1` 动态原地复用 + CoW 退化
         if fact.is_rc_backed {
             return ReuseStrategy::PerceusDynamicReuse;
         }
 
-
         // 3. 其余共享/逃逸/非末次使用路径：严格保值语义，退化 CoW
         ReuseStrategy::CowFallback
     }
-
 
     /// 降级整组 MIR 更新语句
     pub fn lower_function(
@@ -258,7 +239,6 @@ impl PerceusReuseLowerer {
             total_updates: stmts.len(),
             ..LoweringStats::default()
         };
-
 
         for stmt in stmts {
             let strategy = self.classify(stmt);
@@ -282,7 +262,6 @@ impl PerceusReuseLowerer {
                 }
             };
 
-
             ops.push(LoweredUpdate {
                 stmt_id: stmt.stmt_id,
                 result_binding: stmt.result_binding.clone(),
@@ -294,7 +273,6 @@ impl PerceusReuseLowerer {
             });
         }
 
-
         LoweredFunction {
             fn_name: fn_name.into(),
             ops,
@@ -302,14 +280,12 @@ impl PerceusReuseLowerer {
         }
     }
 
-
     fn alloc_token(&mut self, prefix: &str) -> String {
         let id = self.next_token_id;
         self.next_token_id += 1;
         format!("__{prefix}_{id}")
     }
 }
-
 
 /// 生成降级前的朴素全 CoW Rust-0 基线代码（用于对比验证）
 #[must_use]
@@ -319,11 +295,17 @@ pub fn emit_naive_cow_rust0(fn_name: &str, stmts: &[HighMirUpdate]) -> String {
     for stmt in stmts {
         let base = stmt.target.base_binding();
         let _ = writeln!(out, "let mut {} = {}.clone();", stmt.result_binding, base);
-        emit_mutation_line(&mut out, &stmt.result_binding, &stmt.target, stmt.op, &stmt.rhs_expr, "");
+        emit_mutation_line(
+            &mut out,
+            &stmt.result_binding,
+            &stmt.target,
+            stmt.op,
+            &stmt.rhs_expr,
+            "",
+        );
     }
     out
 }
-
 
 /// 生成降级后的 Perceus 优化 Rust-0 代码
 #[must_use]
@@ -338,7 +320,6 @@ pub fn emit_lowered_rust0(lowered: &LoweredFunction) -> String {
         lowered.stats.cow_fallback_count
     );
 
-
     for op in &lowered.ops {
         let base = op.target.base_binding();
         match op.strategy {
@@ -348,25 +329,49 @@ pub fn emit_lowered_rust0(lowered: &LoweredFunction) -> String {
                 if op.result_binding != base {
                     let _ = writeln!(out, "let mut {} = {};", op.result_binding, base);
                 }
-                emit_mutation_line(&mut out, &op.result_binding, &op.target, op.op, &op.rhs_expr, "");
+                emit_mutation_line(
+                    &mut out,
+                    &op.result_binding,
+                    &op.target,
+                    op.op,
+                    &op.rhs_expr,
+                    "",
+                );
             }
             ReuseStrategy::PerceusDynamicReuse => {
                 let token = op.reuse_token.as_deref().unwrap_or("__rc1");
-                let _ = writeln!(out, "// perceus: {token} (refcount == 1 in-place, else CoW)");
+                let _ = writeln!(
+                    out,
+                    "// perceus: {token} (refcount == 1 in-place, else CoW)"
+                );
                 let _ = writeln!(out, "let mut {} = {};", op.result_binding, base);
                 let _ = writeln!(
                     out,
                     "if let Some(__unique_ref) = ::std::rc::Rc::get_mut(&mut {}) {{",
                     op.result_binding
                 );
-                emit_mutation_line(&mut out, "__unique_ref", &op.target, op.op, &op.rhs_expr, "    ");
+                emit_mutation_line(
+                    &mut out,
+                    "__unique_ref",
+                    &op.target,
+                    op.op,
+                    &op.rhs_expr,
+                    "    ",
+                );
                 let _ = writeln!(out, "}} else {{");
                 let _ = writeln!(
                     out,
                     "    let mut __cow_cloned = (*{}).clone();",
                     op.result_binding
                 );
-                emit_mutation_line(&mut out, "__cow_cloned", &op.target, op.op, &op.rhs_expr, "    ");
+                emit_mutation_line(
+                    &mut out,
+                    "__cow_cloned",
+                    &op.target,
+                    op.op,
+                    &op.rhs_expr,
+                    "    ",
+                );
                 let _ = writeln!(
                     out,
                     "    {} = ::std::rc::Rc::new(__cow_cloned);",
@@ -377,15 +382,20 @@ pub fn emit_lowered_rust0(lowered: &LoweredFunction) -> String {
             ReuseStrategy::CowFallback => {
                 let _ = writeln!(out, "// perceus: CoW fallback (shared alias preserved)");
                 let _ = writeln!(out, "let mut {} = {}.clone();", op.result_binding, base);
-                emit_mutation_line(&mut out, &op.result_binding, &op.target, op.op, &op.rhs_expr, "");
+                emit_mutation_line(
+                    &mut out,
+                    &op.result_binding,
+                    &op.target,
+                    op.op,
+                    &op.rhs_expr,
+                    "",
+                );
             }
         }
     }
 
-
     out
 }
-
 
 fn emit_mutation_line(
     out: &mut String,
@@ -397,7 +407,11 @@ fn emit_mutation_line(
 ) {
     match target {
         UpdateTarget::StructField { field, .. } => {
-            let _ = writeln!(out, "{indent}{receiver}.{field} {} {rhs};", op.rust_symbol());
+            let _ = writeln!(
+                out,
+                "{indent}{receiver}.{field} {} {rhs};",
+                op.rust_symbol()
+            );
         }
         UpdateTarget::CollectionEntry { key_expr, .. } => match op {
             UpdateOp::Assign => {
@@ -419,10 +433,12 @@ fn emit_mutation_line(
     }
 }
 
-
 /// 运行时 Perceus `Rc` 原地复用辅助原语（对应 `PerceusDynamicReuse` 生成逻辑）
 #[inline]
-pub fn perceus_rc_update<T: Clone>(mut cell: std::rc::Rc<T>, mutate: impl FnOnce(&mut T)) -> std::rc::Rc<T> {
+pub fn perceus_rc_update<T: Clone>(
+    mut cell: std::rc::Rc<T>,
+    mutate: impl FnOnce(&mut T),
+) -> std::rc::Rc<T> {
     if let Some(unique_ref) = std::rc::Rc::get_mut(&mut cell) {
         mutate(unique_ref);
         cell
@@ -433,12 +449,10 @@ pub fn perceus_rc_update<T: Clone>(mut cell: std::rc::Rc<T>, mutate: impl FnOnce
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::rc::Rc;
-
 
     #[test]
     fn test_unique_ownership_lowers_to_static_inplace_zero_clone() {
@@ -467,27 +481,22 @@ mod tests {
             },
         ];
 
-
         let mut lowerer = PerceusReuseLowerer::new();
         let lowered = lowerer.lower_function("apply_credit", &stmts);
-
 
         assert_eq!(lowered.stats.total_updates, 2);
         assert_eq!(lowered.stats.static_inplace_count, 2);
         assert_eq!(lowered.stats.cow_fallback_count, 0);
         assert_eq!(lowered.stats.statically_eliminated_clones, 2);
 
-
         let before_code = emit_naive_cow_rust0("apply_credit", &stmts);
         let after_code = emit_lowered_rust0(&lowered);
-
 
         assert!(before_code.contains(".clone()"));
         assert!(!after_code.contains(".clone()"));
         assert!(after_code.contains("acct_next.balance += delta;"));
         assert!(after_code.contains("acct_next.nonce = next_nonce;"));
     }
-
 
     #[test]
     fn test_shared_and_rc_paths_ir_and_rust0_diff() {
@@ -530,19 +539,15 @@ mod tests {
             },
         ];
 
-
         let mut lowerer = PerceusReuseLowerer::new();
         let lowered = lowerer.lower_function("settle_batch", &stmts);
-
 
         assert_eq!(lowered.ops[0].strategy, ReuseStrategy::CowFallback);
         assert_eq!(lowered.ops[1].strategy, ReuseStrategy::PerceusDynamicReuse);
         assert_eq!(lowered.ops[2].strategy, ReuseStrategy::CowFallback);
 
-
         assert_eq!(lowered.stats.dynamic_perceus_count, 1);
         assert_eq!(lowered.stats.cow_fallback_count, 2);
-
 
         let after_code = emit_lowered_rust0(&lowered);
         assert!(after_code.contains("let mut ledger_v2 = ledger_v1.clone();"));
@@ -551,7 +556,6 @@ mod tests {
         assert!(after_code.contains("snapshot_copy.try_insert(k, v)?;"));
     }
 
-
     #[test]
     fn test_perceus_rc_runtime_pointer_reuse_vs_cow_isolation() {
         #[derive(Clone, Debug, PartialEq, Eq)]
@@ -559,7 +563,6 @@ mod tests {
             balance: i64,
             nonce: u64,
         }
-
 
         // 路径 A：refcount == 1 -> 原地复用，堆指针地址保持一致
         let unique = Rc::new(Account {
@@ -573,8 +576,13 @@ mod tests {
         });
         let ptr_after = Rc::as_ptr(&updated_unique);
         assert_eq!(ptr_before, ptr_after, "refcount == 1 必须原地复用同一堆块");
-        assert_eq!(*updated_unique, Account { balance: 150, nonce: 2 });
-
+        assert_eq!(
+            *updated_unique,
+            Account {
+                balance: 150,
+                nonce: 2
+            }
+        );
 
         // 路径 B：refcount == 2 -> 自动退化 CoW，原句柄值不变且新句柄地址不同
         let shared_a = Rc::clone(&updated_unique);
@@ -582,7 +590,11 @@ mod tests {
         let updated_cow = perceus_rc_update(shared_a, |acc| {
             acc.balance -= 30;
         });
-        assert_ne!(ptr_shared, Rc::as_ptr(&updated_cow), "共享路径必须退化为 CoW 新分配");
+        assert_ne!(
+            ptr_shared,
+            Rc::as_ptr(&updated_cow),
+            "共享路径必须退化为 CoW 新分配"
+        );
         assert_eq!(updated_unique.balance, 150, "原共享引用值语义不得被破坏");
         assert_eq!(updated_cow.balance, 120);
     }

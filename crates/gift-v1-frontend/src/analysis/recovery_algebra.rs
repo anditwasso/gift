@@ -4,13 +4,11 @@
 //!
 //! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-v1-frontend/src/analysis/recovery_algebra.rs`
 
-
 pub const E_REC_RETRY_NON_IDEMPOTENT: &str = "E-REC-RETRY-NON-IDEMPOTENT";
 pub const E_REC_COMPENSATE_NON_IDEMPOTENT: &str = "E-REC-COMPENSATE-NON-IDEMPOTENT";
 pub const E_EFF_CPS_IN_NONCPS: &str = "E-EFF-CPS-IN-NONCPS";
 pub const E_REC_NESTED_COMPENSATE: &str = "E-REC-NESTED-COMPENSATE";
 pub const E_REC_TX_IN_PARALLEL: &str = "E-REC-TX-IN-PARALLEL";
-
 
 /// 4 态结果格：Ok < Fail < Cancel < Halt
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -22,10 +20,8 @@ pub enum Outcome4 {
     Halt = 3,
 }
 
-
 impl Outcome4 {
     pub const ALL: [Self; 4] = [Self::Ok, Self::Fail, Self::Cancel, Self::Halt];
-
 
     /// 格上确界（用于并发分支合并，Halt 吸收一切，Cancel 吸收 Fail/Ok）
     pub const fn join(self, other: Self) -> Self {
@@ -36,7 +32,6 @@ impl Outcome4 {
         }
     }
 
-
     /// 格下确界
     pub const fn meet(self, other: Self) -> Self {
         if (self as u8) <= (other as u8) {
@@ -45,7 +40,6 @@ impl Outcome4 {
             other
         }
     }
-
 
     /// R1 & R2：仅 Fail 允许进入重试；Cancel 与 Halt 绝不重试
     pub const fn apply_retry(self, retries_left: u32, next_attempt: Self) -> Self {
@@ -58,7 +52,6 @@ impl Outcome4 {
         }
     }
 
-
     /// R1 & R2：仅 Fail 触发 fallback；Cancel 与 Halt 穿透 fallback
     pub const fn apply_fallback(self, fallback: Self) -> Self {
         match self {
@@ -69,7 +62,6 @@ impl Outcome4 {
         }
     }
 }
-
 
 /// 5 级幂等格：L0 < L1 < L2 < L3 < L4
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -82,7 +74,6 @@ pub enum IdempotencyLevel {
     L4PureReadOnly = 4,
 }
 
-
 impl IdempotencyLevel {
     pub const ALL: [Self; 5] = [
         Self::L0NonIdempotent,
@@ -91,7 +82,6 @@ impl IdempotencyLevel {
         Self::L3NaturallyIdempotent,
         Self::L4PureReadOnly,
     ];
-
 
     /// 顺序组合幂等性（短板效应）
     pub const fn compose_seq(self, other: Self) -> Self {
@@ -102,25 +92,21 @@ impl IdempotencyLevel {
         }
     }
 
-
     /// 并发组合幂等性（短板效应）
     pub const fn compose_par(self, other: Self) -> Self {
         self.compose_seq(other)
     }
-
 
     /// R3：允许 retry 的最低幂等门禁（>= L1KeyedIdempotent）
     pub const fn allows_retry(self) -> bool {
         (self as u8) >= (Self::L1KeyedIdempotent as u8)
     }
 
-
     /// R4：允许作为补偿动作注册的最低幂等门禁（崩溃重放时补偿可能重复执行，>= L1KeyedIdempotent）
     pub const fn allows_as_compensator(self) -> bool {
         (self as u8) >= (Self::L1KeyedIdempotent as u8)
     }
 }
-
 
 /// 6 种核心恢复与控制上下文构造（构成 6×6 嵌套矩阵的行列轴）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -134,7 +120,6 @@ pub enum RecoveryConstruct {
     Fallback = 5,   // 同步/异步错误降级（on_err / fallback）
 }
 
-
 impl RecoveryConstruct {
     pub const ALL: [Self; 6] = [
         Self::TxSync,
@@ -145,7 +130,6 @@ impl RecoveryConstruct {
         Self::Fallback,
     ];
 
-
     /// R8：是否需要 CPS 挂起/检查点能力
     pub const fn is_cps(self) -> bool {
         matches!(
@@ -155,7 +139,6 @@ impl RecoveryConstruct {
     }
 }
 
-
 /// 6×6 嵌套矩阵判定结果
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NestingDecision {
@@ -163,7 +146,6 @@ pub enum NestingDecision {
     AllowConstrained(&'static str),
     Deny(&'static str),
 }
-
 
 /// 6×6 静态嵌套矩阵：`NESTING_MATRIX[outer as usize][inner as usize]`
 ///
@@ -225,7 +207,6 @@ pub const NESTING_MATRIX: [[NestingDecision; 6]; 6] = [
     ],
 ];
 
-
 pub const fn check_nesting_cell(
     outer: RecoveryConstruct,
     inner: RecoveryConstruct,
@@ -233,14 +214,12 @@ pub const fn check_nesting_cell(
     NESTING_MATRIX[outer as usize][inner as usize]
 }
 
-
 /// 源码位置跨度
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
     pub line: u32,
     pub col: u32,
 }
-
 
 /// 静态检查诊断信息
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -251,7 +230,6 @@ pub struct RecoveryDiagnostic {
     pub inner: RecoveryConstruct,
     pub message: String,
 }
-
 
 /// 恢复代数前端 AST（供静态检查器遍历）
 #[derive(Debug, Clone)]
@@ -295,19 +273,18 @@ pub enum RecoveryExpr {
     },
 }
 
-
 impl RecoveryExpr {
     /// 递归计算表达式的有效幂等等级
     pub fn effective_idempotency(&self) -> IdempotencyLevel {
         match self {
             Self::Op { idempotency, .. } => *idempotency,
-            Self::Seq { items, .. } => items
-                .iter()
-                .map(Self::effective_idempotency)
-                .fold(IdempotencyLevel::L4PureReadOnly, IdempotencyLevel::compose_seq),
-            Self::TxSync { body, .. }
-            | Self::Retry { body, .. }
-            | Self::Within { body, .. } => body.effective_idempotency(),
+            Self::Seq { items, .. } => items.iter().map(Self::effective_idempotency).fold(
+                IdempotencyLevel::L4PureReadOnly,
+                IdempotencyLevel::compose_seq,
+            ),
+            Self::TxSync { body, .. } | Self::Retry { body, .. } | Self::Within { body, .. } => {
+                body.effective_idempotency()
+            }
             Self::Compensate {
                 action,
                 compensator,
@@ -315,10 +292,12 @@ impl RecoveryExpr {
             } => action
                 .effective_idempotency()
                 .compose_seq(compensator.effective_idempotency()),
-            Self::Parallel { branches, .. } => branches
-                .iter()
-                .map(Self::effective_idempotency)
-                .fold(IdempotencyLevel::L4PureReadOnly, IdempotencyLevel::compose_par),
+            Self::Parallel { branches, .. } => {
+                branches.iter().map(Self::effective_idempotency).fold(
+                    IdempotencyLevel::L4PureReadOnly,
+                    IdempotencyLevel::compose_par,
+                )
+            }
             Self::Fallback {
                 primary, backup, ..
             } => primary
@@ -328,7 +307,6 @@ impl RecoveryExpr {
     }
 }
 
-
 /// 6×6 嵌套矩阵与 R3/R4/R6/R8 静态检查器
 #[derive(Debug, Default)]
 pub struct RecoveryStaticChecker {
@@ -336,12 +314,10 @@ pub struct RecoveryStaticChecker {
     clamped_deadlines: Vec<u64>,
 }
 
-
 impl RecoveryStaticChecker {
     pub fn new() -> Self {
         Self::default()
     }
-
 
     pub fn check(expr: &RecoveryExpr) -> Vec<RecoveryDiagnostic> {
         let mut checker = Self::new();
@@ -349,7 +325,6 @@ impl RecoveryStaticChecker {
         checker.visit(expr, &mut stack, false, None);
         checker.diagnostics
     }
-
 
     fn record_nesting_if_denied(
         &mut self,
@@ -359,19 +334,18 @@ impl RecoveryStaticChecker {
         span: Span,
     ) {
         // 1. 直接父子 6×6 矩阵检查
-        if let Some(&outer) = stack.last() {
-            if let NestingDecision::Deny(code) = check_nesting_cell(outer, inner) {
-                self.diagnostics.push(RecoveryDiagnostic {
-                    code,
-                    span,
-                    outer: Some(outer),
-                    inner,
-                    message: format!("forbidden nesting: {inner:?} inside {outer:?}"),
-                });
-                return;
-            }
+        if let Some(&outer) = stack.last()
+            && let NestingDecision::Deny(code) = check_nesting_cell(outer, inner)
+        {
+            self.diagnostics.push(RecoveryDiagnostic {
+                code,
+                span,
+                outer: Some(outer),
+                inner,
+                message: format!("forbidden nesting: {inner:?} inside {outer:?}"),
+            });
+            return;
         }
-
 
         // 2. R8 传递性封闭检查：即便隔着 Fallback，只要处于 !CPS (TxSync) 作用域内就禁止任何 CPS 算子
         if in_non_cps && inner.is_cps() {
@@ -386,7 +360,6 @@ impl RecoveryStaticChecker {
             });
         }
     }
-
 
     fn visit(
         &mut self,
@@ -505,11 +478,9 @@ impl RecoveryStaticChecker {
     }
 }
 
-
 // ============================================================================
 // 8 条恢复代数律（R1–R8）穷举验证器
 // ============================================================================
-
 
 /// R5 LIFO Saga 补偿栈模型
 #[derive(Debug, Default)]
@@ -517,12 +488,10 @@ pub struct LifoCompensationStack {
     committed_steps: Vec<u32>,
 }
 
-
 impl LifoCompensationStack {
     pub fn push_committed(&mut self, step_id: u32) {
         self.committed_steps.push(step_id);
     }
-
 
     pub fn unwind_lifo(&mut self) -> Vec<u32> {
         let mut order = Vec::with_capacity(self.committed_steps.len());
@@ -533,15 +502,12 @@ impl LifoCompensationStack {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LawVerificationReport {
     pub laws_verified: [bool; 8],
 }
 
-
 pub struct RecoveryAlgebraVerifier;
-
 
 impl RecoveryAlgebraVerifier {
     /// 穷举验证全部 8 条恢复代数律（R1–R8）
@@ -557,7 +523,6 @@ impl RecoveryAlgebraVerifier {
             }
         }
 
-
         // R2: Cancel 不可重试且穿透 fallback
         for x in Outcome4::ALL {
             if Outcome4::Cancel.apply_retry(5, x) != Outcome4::Cancel
@@ -567,7 +532,6 @@ impl RecoveryAlgebraVerifier {
             }
         }
 
-
         // R3: Retry 幂等前提律
         for lvl in IdempotencyLevel::ALL {
             let expected = lvl != IdempotencyLevel::L0NonIdempotent;
@@ -576,7 +540,6 @@ impl RecoveryAlgebraVerifier {
             }
         }
 
-
         // R4: Compensate 幂等前提律
         for lvl in IdempotencyLevel::ALL {
             let expected = lvl != IdempotencyLevel::L0NonIdempotent;
@@ -584,7 +547,6 @@ impl RecoveryAlgebraVerifier {
                 return Err("R4 Compensate idempotency precondition violated");
             }
         }
-
 
         // R5: LIFO 补偿栈序律
         let mut stack = LifoCompensationStack::default();
@@ -595,7 +557,6 @@ impl RecoveryAlgebraVerifier {
             return Err("R5 LIFO compensation unwind violated");
         }
 
-
         // R6: Within 单调紧缩律
         for &(d1, d2) in &[(100u64, 50u64), (30, 80), (40, 40)] {
             let clamped = d1.min(d2);
@@ -603,7 +564,6 @@ impl RecoveryAlgebraVerifier {
                 return Err("R6 Deadline monotonicity violated");
             }
         }
-
 
         // R7: Parallel 格合并律（交换律、结合律、幂等律）
         for a in Outcome4::ALL {
@@ -622,7 +582,6 @@ impl RecoveryAlgebraVerifier {
             }
         }
 
-
         // R8: CPS 边界封闭律（TxSync 内禁止一切 CPS 构造）
         for inner in RecoveryConstruct::ALL {
             if inner.is_cps()
@@ -633,30 +592,25 @@ impl RecoveryAlgebraVerifier {
             }
         }
 
-
         Ok(LawVerificationReport {
             laws_verified: [true; 8],
         })
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-
     fn sp(line: u32) -> Span {
         Span { line, col: 1 }
     }
-
 
     #[test]
     fn test_all_eight_recovery_laws_exhaustively() {
         let report = RecoveryAlgebraVerifier::verify_all_laws().expect("R1-R8 must all hold");
         assert_eq!(report.laws_verified, [true; 8]);
     }
-
 
     #[test]
     fn test_idempotency_five_level_lattice_composition() {
@@ -671,7 +625,6 @@ mod tests {
         assert!(!IdempotencyLevel::L0NonIdempotent.allows_retry());
         assert!(IdempotencyLevel::L1KeyedIdempotent.allows_retry());
     }
-
 
     #[test]
     fn test_error_retry_non_idempotent() {
@@ -699,7 +652,6 @@ mod tests {
         assert_eq!(diags[0].code, E_REC_RETRY_NON_IDEMPOTENT);
     }
 
-
     #[test]
     fn test_error_compensate_non_idempotent() {
         let ast = RecoveryExpr::Compensate {
@@ -720,7 +672,6 @@ mod tests {
         assert_eq!(diags[0].code, E_REC_COMPENSATE_NON_IDEMPOTENT);
     }
 
-
     #[test]
     fn test_error_cps_in_noncps_direct_and_transitive() {
         // 1. 直接嵌套：TxSync -> Within
@@ -739,7 +690,6 @@ mod tests {
         let diags1 = RecoveryStaticChecker::check(&direct);
         assert_eq!(diags1.len(), 1);
         assert_eq!(diags1[0].code, E_EFF_CPS_IN_NONCPS);
-
 
         // 2. 传递性嵌套：TxSync -> Fallback -> Retry（隔一层 Fallback 仍必须精准报错）
         let transitive = RecoveryExpr::TxSync {
@@ -767,7 +717,6 @@ mod tests {
         assert_eq!(diags2[0].code, E_EFF_CPS_IN_NONCPS);
     }
 
-
     #[test]
     fn test_full_6x6_nesting_matrix_coverage() {
         let mut denied_cells = 0;
@@ -790,7 +739,6 @@ mod tests {
             NestingDecision::Deny(E_REC_NESTED_COMPENSATE)
         );
     }
-
 
     #[test]
     fn test_valid_composed_workflow_produces_zero_diagnostics() {
@@ -855,7 +803,8 @@ mod outcome4_lattice_conformance_tests {
                 let payload_cmp = payload[i].severity_rank().cmp(&payload[j].severity_rank());
                 let lattice_cmp = lattice[i].cmp(&lattice[j]);
                 assert_eq!(
-                    payload_cmp, lattice_cmp,
+                    payload_cmp,
+                    lattice_cmp,
                     "带载荷 Outcome4 与权威格在 ({i}, {j}) 上的序不一致：                     payload {} vs lattice {}",
                     payload[i].severity_rank(),
                     lattice[i] as u8
@@ -866,10 +815,26 @@ mod outcome4_lattice_conformance_tests {
         // join/meet 必须分别是上确界与下确界。
         for i in 0..4 {
             for j in 0..4 {
-                let hi = if lattice[i] >= lattice[j] { lattice[i] } else { lattice[j] };
-                let lo = if lattice[i] <= lattice[j] { lattice[i] } else { lattice[j] };
-                assert_eq!(lattice[i].join(lattice[j]), hi, "join 必须是上确界（({i}, {j})）");
-                assert_eq!(lattice[i].meet(lattice[j]), lo, "meet 必须是下确界（({i}, {j})）");
+                let hi = if lattice[i] >= lattice[j] {
+                    lattice[i]
+                } else {
+                    lattice[j]
+                };
+                let lo = if lattice[i] <= lattice[j] {
+                    lattice[i]
+                } else {
+                    lattice[j]
+                };
+                assert_eq!(
+                    lattice[i].join(lattice[j]),
+                    hi,
+                    "join 必须是上确界（({i}, {j})）"
+                );
+                assert_eq!(
+                    lattice[i].meet(lattice[j]),
+                    lo,
+                    "meet 必须是下确界（({i}, {j})）"
+                );
             }
         }
     }
@@ -914,9 +879,15 @@ mod outcome4_lattice_conformance_tests {
         }
 
         // 四态许可位两两不同 ⇒ 序是严格的，不存在并列。
-        let bits: std::collections::BTreeSet<u8> =
-            LatticeOutcome::ALL.iter().map(|s| permissions(*s)).collect();
-        assert_eq!(bits.len(), 4, "四态的许可集必须互不相同，否则格序退化为偏序并列");
+        let bits: std::collections::BTreeSet<u8> = LatticeOutcome::ALL
+            .iter()
+            .map(|s| permissions(*s))
+            .collect();
+        assert_eq!(
+            bits.len(),
+            4,
+            "四态的许可集必须互不相同，否则格序退化为偏序并列"
+        );
         assert_eq!(permissions(LatticeOutcome::Ok), 0b111);
         assert_eq!(permissions(LatticeOutcome::Halt), 0b000);
         // 精确钉死被否决的序会破坏的那一格。

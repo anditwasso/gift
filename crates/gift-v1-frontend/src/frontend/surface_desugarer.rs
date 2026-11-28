@@ -9,57 +9,37 @@
 //! syntax diagnostics on malformed sugar.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` with strictly deterministic `BTreeMap`/`BTreeSet` (zero `HashMap`/`HashSet`)
-//! - Comment- and string-literal-aware lossless tokenization
-//! - Already-canonical `.gift` files are returned byte-for-byte untouched
-//! - Line numbers are preserved across all rewrites
-
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` with strictly deterministic `BTreeMap`/`BTreeSet` (zero `HashMap`/`HashSet`)
+//!
+//!   Comment- and string-literal-aware lossless tokenization
+//!
+//!   Already-canonical `.gift` files are returned byte-for-byte untouched
+//!
+//!   Line numbers are preserved across all rewrites
 
 use std::collections::{BTreeMap, BTreeSet};
 
-#[path = "desugar/desugar_types.rs"]
-mod desugar_types;
 #[path = "desugar/desugar_generics.rs"]
 mod desugar_generics;
+#[path = "desugar/desugar_types.rs"]
+mod desugar_types;
 
 pub use desugar_types::{DesugarReport, GuardedArmMeta};
 
 use desugar_generics::{
-    collect_generic_record_names,
-    desugar_generic_enums,
-    desugar_generic_functions,
-    desugar_generic_records,
-    parse_explicit_type_args,
-    rewrite_concrete_generic_record_refs,
+    collect_generic_record_names, desugar_generic_enums, desugar_generic_functions,
+    desugar_generic_records, parse_explicit_type_args, rewrite_concrete_generic_record_refs,
 };
 use desugar_types::{
-    DesugarStats,
-    FileDecls,
-    FnScope,
-    RawKind,
-    RawTok,
-    collect_decls,
-    count_token_newlines,
-    diag,
-    find_matching_delim,
-    find_matching_delim_rev,
-    find_top_level_ident,
-    find_top_level_punct,
-    is_binary_op_punct,
-    is_expr_prefix_keyword,
-    lex_lossless,
-    next_sig,
-    pad_newlines,
-    parse_fn_scope,
-    prev_sig,
-    record_local_let_var_binding,
-    render_tokens,
-    render_tokens_single_line,
-    render_tokens_trimmed,
-    split_top_level_by_punct,
-    split_top_level_semis,
-    token_pos_or_eof,
+    DesugarStats, FileDecls, FnScope, RawKind, RawTok, collect_decls, count_token_newlines, diag,
+    find_matching_delim, find_matching_delim_rev, find_top_level_ident, find_top_level_punct,
+    is_binary_op_punct, is_expr_prefix_keyword, lex_lossless, next_sig, pad_newlines,
+    parse_fn_scope, prev_sig, record_local_let_var_binding, render_tokens,
+    render_tokens_single_line, render_tokens_trimmed, split_top_level_by_punct,
+    split_top_level_semis, token_pos_or_eof,
 };
 
 /// Deterministic surface-to-canonical Gift v1.0 desugarer.
@@ -204,7 +184,6 @@ pub fn desugar_surface_gift_with_meta(
     ))
 }
 
-
 // ============================================================================
 // Pass 0 Extension: P-1 Leading-Pipe & Payload Enum Declaration Collection
 // ============================================================================
@@ -231,110 +210,103 @@ fn augment_p1_enum_decls(toks: &[RawTok], decls: &mut FileDecls) {
             continue;
         }
 
-        if brace_depth == 0 && toks[i].is_ident("type") {
-            if let Some(name_idx) = next_sig(toks, i + 1) {
-                if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                    let type_name = toks[name_idx].text.clone();
-                    let mut eq_scan = next_sig(toks, name_idx + 1);
+        if brace_depth == 0
+            && toks[i].is_ident("type")
+            && let Some(name_idx) = next_sig(toks, i + 1)
+            && toks[name_idx].kind == RawKind::Ident
+            && !toks[name_idx].is_keyword()
+        {
+            let type_name = toks[name_idx].text.clone();
+            let mut eq_scan = next_sig(toks, name_idx + 1);
 
-                    // Skip optional generic parameter list `<T, E>` before `=`
-                    if let Some(lt_idx) = eq_scan {
-                        if toks[lt_idx].is_punct("<") {
-                            let mut angle: usize = 0;
-                            let mut cur = lt_idx;
-                            let mut after_gt = None;
-                            while cur < toks.len() {
-                                if toks[cur].is_punct("<") {
-                                    angle += 1;
-                                } else if toks[cur].is_punct(">") {
-                                    angle = angle.saturating_sub(1);
-                                    if angle == 0 {
-                                        after_gt = next_sig(toks, cur + 1);
-                                        break;
-                                    }
-                                }
-                                cur += 1;
-                            }
-                            eq_scan = after_gt;
+            // Skip optional generic parameter list `<T, E>` before `=`
+            if let Some(lt_idx) = eq_scan
+                && toks[lt_idx].is_punct("<")
+            {
+                let mut angle: usize = 0;
+                let mut cur = lt_idx;
+                let mut after_gt = None;
+                while cur < toks.len() {
+                    if toks[cur].is_punct("<") {
+                        angle += 1;
+                    } else if toks[cur].is_punct(">") {
+                        angle = angle.saturating_sub(1);
+                        if angle == 0 {
+                            after_gt = next_sig(toks, cur + 1);
+                            break;
                         }
                     }
+                    cur += 1;
+                }
+                eq_scan = after_gt;
+            }
 
-                    if let Some(eq_idx) = eq_scan {
-                        if toks[eq_idx].is_punct("=") {
-                            if let Some(rhs_idx) = next_sig(toks, eq_idx + 1) {
-                                if toks[rhs_idx].is_punct("{") {
-                                    if let Some(close_idx) =
-                                        find_matching_delim(toks, rhs_idx, "{", "}")
-                                    {
-                                        i = close_idx + 1;
-                                        continue;
-                                    }
-                                } else if toks[rhs_idx].is_punct("|")
-                                    || (toks[rhs_idx].kind == RawKind::Ident
-                                        && !toks[rhs_idx].is_keyword())
-                                {
-                                    let had_leading_pipe = toks[rhs_idx].is_punct("|");
-                                    let mut cursor_opt = if had_leading_pipe {
-                                        next_sig(toks, rhs_idx + 1)
-                                    } else {
-                                        Some(rhs_idx)
-                                    };
-                                    let mut variants: Vec<String> = Vec::new();
-                                    let mut had_payload = false;
-                                    let mut last_consumed = rhs_idx;
+            if let Some(eq_idx) = eq_scan
+                && toks[eq_idx].is_punct("=")
+                && let Some(rhs_idx) = next_sig(toks, eq_idx + 1)
+            {
+                if toks[rhs_idx].is_punct("{") {
+                    if let Some(close_idx) = find_matching_delim(toks, rhs_idx, "{", "}") {
+                        i = close_idx + 1;
+                        continue;
+                    }
+                } else if toks[rhs_idx].is_punct("|")
+                    || (toks[rhs_idx].kind == RawKind::Ident && !toks[rhs_idx].is_keyword())
+                {
+                    let had_leading_pipe = toks[rhs_idx].is_punct("|");
+                    let mut cursor_opt = if had_leading_pipe {
+                        next_sig(toks, rhs_idx + 1)
+                    } else {
+                        Some(rhs_idx)
+                    };
+                    let mut variants: Vec<String> = Vec::new();
+                    let mut had_payload = false;
+                    let mut last_consumed = rhs_idx;
 
-                                    while let Some(v_idx) = cursor_opt {
-                                        if toks[v_idx].kind != RawKind::Ident
-                                            || toks[v_idx].is_keyword()
-                                        {
-                                            break;
-                                        }
-                                        variants.push(toks[v_idx].text.clone());
-                                        last_consumed = v_idx;
+                    while let Some(v_idx) = cursor_opt {
+                        if toks[v_idx].kind != RawKind::Ident || toks[v_idx].is_keyword() {
+                            break;
+                        }
+                        variants.push(toks[v_idx].text.clone());
+                        last_consumed = v_idx;
 
-                                        let mut after_v = next_sig(toks, v_idx + 1);
-                                        if let Some(lp) = after_v {
-                                            if toks[lp].is_punct("(") {
-                                                if let Some(rp) =
-                                                    find_matching_delim(toks, lp, "(", ")")
-                                                {
-                                                    had_payload = true;
-                                                    last_consumed = rp;
-                                                    after_v = next_sig(toks, rp + 1);
-                                                } else {
-                                                    break;
-                                                }
-                                            }
-                                        }
-
-                                        if let Some(pipe_idx) = after_v {
-                                            if toks[pipe_idx].is_punct("|") {
-                                                last_consumed = pipe_idx;
-                                                cursor_opt = next_sig(toks, pipe_idx + 1);
-                                                continue;
-                                            }
-                                        }
-                                        break;
-                                    }
-
-                                    if !variants.is_empty()
-                                        && (had_leading_pipe || had_payload || variants.len() > 1)
-                                    {
-                                        for v in &variants {
-                                            decls
-                                                .variant_to_enums
-                                                .entry(v.clone())
-                                                .or_default()
-                                                .insert(type_name.clone());
-                                        }
-                                        decls.enums.insert(type_name, variants);
-                                    }
-                                    i = last_consumed + 1;
-                                    continue;
-                                }
+                        let mut after_v = next_sig(toks, v_idx + 1);
+                        if let Some(lp) = after_v
+                            && toks[lp].is_punct("(")
+                        {
+                            if let Some(rp) = find_matching_delim(toks, lp, "(", ")") {
+                                had_payload = true;
+                                last_consumed = rp;
+                                after_v = next_sig(toks, rp + 1);
+                            } else {
+                                break;
                             }
                         }
+
+                        if let Some(pipe_idx) = after_v
+                            && toks[pipe_idx].is_punct("|")
+                        {
+                            last_consumed = pipe_idx;
+                            cursor_opt = next_sig(toks, pipe_idx + 1);
+                            continue;
+                        }
+                        break;
                     }
+
+                    if !variants.is_empty()
+                        && (had_leading_pipe || had_payload || variants.len() > 1)
+                    {
+                        for v in &variants {
+                            decls
+                                .variant_to_enums
+                                .entry(v.clone())
+                                .or_default()
+                                .insert(type_name.clone());
+                        }
+                        decls.enums.insert(type_name, variants);
+                    }
+                    i = last_consumed + 1;
+                    continue;
                 }
             }
         }
@@ -460,26 +432,25 @@ fn desugar_matches_in_slice(
 
     while i < toks.len() {
         // Track function scopes at top level
-        if toks[i].is_ident("fn") {
-            if let Some((body_lbrace, fn_scope)) = parse_fn_scope(toks, i, decls) {
-                if let Some(body_rbrace) = find_matching_delim(toks, body_lbrace, "{", "}") {
-                    out.push_str(&render_tokens(&toks[i..=body_lbrace]));
-                    let (inner_out, inner_changed) = desugar_matches_in_slice(
-                        &toks[body_lbrace + 1..body_rbrace],
-                        decls,
-                        &fn_scope,
-                        stats,
-                        guard_meta,
-                    )?;
-                    if inner_changed {
-                        changed = true;
-                    }
-                    out.push_str(&inner_out);
-                    out.push_str(&toks[body_rbrace].text);
-                    i = body_rbrace + 1;
-                    continue;
-                }
+        if toks[i].is_ident("fn")
+            && let Some((body_lbrace, fn_scope)) = parse_fn_scope(toks, i, decls)
+            && let Some(body_rbrace) = find_matching_delim(toks, body_lbrace, "{", "}")
+        {
+            out.push_str(&render_tokens(&toks[i..=body_lbrace]));
+            let (inner_out, inner_changed) = desugar_matches_in_slice(
+                &toks[body_lbrace + 1..body_rbrace],
+                decls,
+                &fn_scope,
+                stats,
+                guard_meta,
+            )?;
+            if inner_changed {
+                changed = true;
             }
+            out.push_str(&inner_out);
+            out.push_str(&toks[body_rbrace].text);
+            i = body_rbrace + 1;
+            continue;
         }
 
         // Track local `let x: Enum = ...;` / `var x: Enum = ...;`
@@ -561,7 +532,6 @@ fn desugar_matches_in_slice(
     Ok((out, changed))
 }
 
-
 fn desugar_match_arms_body(
     inner: &[RawTok],
     decls: &FileDecls,
@@ -578,15 +548,14 @@ fn desugar_match_arms_body(
         let arm = &inner[s..e];
         if let Some(arrow) = find_top_level_punct(arm, "=>") {
             let lhs = &arm[..arrow];
-            if let Some(first) = next_sig(lhs, 0) {
-                if lhs[first].kind == RawKind::Ident && decls.enums.contains_key(&lhs[first].text) {
-                    if let Some(sep) = next_sig(lhs, first + 1) {
-                        if lhs[sep].is_punct(".") || lhs[sep].is_punct("::") {
-                            sibling_enum = Some(lhs[first].text.clone());
-                            break;
-                        }
-                    }
-                }
+            if let Some(first) = next_sig(lhs, 0)
+                && lhs[first].kind == RawKind::Ident
+                && decls.enums.contains_key(&lhs[first].text)
+                && let Some(sep) = next_sig(lhs, first + 1)
+                && (lhs[sep].is_punct(".") || lhs[sep].is_punct("::"))
+            {
+                sibling_enum = Some(lhs[first].text.clone());
+                break;
             }
         }
     }
@@ -595,10 +564,10 @@ fn desugar_match_arms_body(
     if let Some(en) = scrutinee_enum {
         preferred.push(en);
     }
-    if let Some(ref en) = sibling_enum {
-        if !preferred.contains(&en.as_str()) {
-            preferred.push(en.as_str());
-        }
+    if let Some(ref en) = sibling_enum
+        && !preferred.contains(&en.as_str())
+    {
+        preferred.push(en.as_str());
     }
 
     let mut out = String::new();
@@ -897,13 +866,13 @@ fn desugar_dot_variants(
         }
 
         // Track entering a `fn` body scope
-        if toks[i].is_ident("fn") {
-            if let Some((body_lb, fn_scope)) = parse_fn_scope(toks, i, decls) {
-                scope_stack.push((brace_depth + 1, fn_scope));
-                out.push_str(&render_tokens(&toks[i..body_lb]));
-                i = body_lb;
-                continue;
-            }
+        if toks[i].is_ident("fn")
+            && let Some((body_lb, fn_scope)) = parse_fn_scope(toks, i, decls)
+        {
+            scope_stack.push((brace_depth + 1, fn_scope));
+            out.push_str(&render_tokens(&toks[i..body_lb]));
+            i = body_lb;
+            continue;
         }
 
         if toks[i].is_punct("{") {
@@ -913,10 +882,10 @@ fn desugar_dot_variants(
             continue;
         }
         if toks[i].is_punct("}") {
-            if let Some((depth, _)) = scope_stack.last() {
-                if *depth == brace_depth {
-                    scope_stack.pop();
-                }
+            if let Some((depth, _)) = scope_stack.last()
+                && *depth == brace_depth
+            {
+                scope_stack.pop();
             }
             brace_depth = brace_depth.saturating_sub(1);
             out.push_str(&toks[i].text);
@@ -979,12 +948,11 @@ fn desugar_dot_variants(
                 if let Some(ref le) = pending_let_enum {
                     preferred.push(le.as_str());
                 }
-                if let Some((_, cur_scope)) = scope_stack.last() {
-                    if let Some(ref re) = cur_scope.ret_enum {
-                        if !preferred.contains(&re.as_str()) {
-                            preferred.push(re.as_str());
-                        }
-                    }
+                if let Some((_, cur_scope)) = scope_stack.last()
+                    && let Some(ref re) = cur_scope.ret_enum
+                    && !preferred.contains(&re.as_str())
+                {
+                    preferred.push(re.as_str());
                 }
 
                 let enum_name = decls.resolve_dot_variant(
@@ -995,10 +963,8 @@ fn desugar_dot_variants(
                 )?;
 
                 let orig_newlines = count_token_newlines(&toks[i..=v_idx]);
-                let replacement = pad_newlines(
-                    format!("{enum_name}.{}", toks[v_idx].text),
-                    orig_newlines,
-                );
+                let replacement =
+                    pad_newlines(format!("{enum_name}.{}", toks[v_idx].text), orig_newlines);
                 out.push_str(&replacement);
                 stats.dot_variants_resolved += 1;
                 changed = true;
@@ -1047,180 +1013,176 @@ fn desugar_record_spreads(
                     || toks[p].is_punct("->")
             });
 
-            if !preceded_by_decl_kw {
-                if let Some(lb) = next_sig(toks, i + 1) {
-                    if toks[lb].is_punct("{") {
-                        let Some(rb) = find_matching_delim(toks, lb, "{", "}") else {
-                            // Only error if there is a `..` inside; otherwise leave for parser
-                            if toks[lb + 1..].iter().any(|t| t.is_punct("..")) {
-                                return Err(diag(
-                                    "E-DESUGAR-MALFORMED-SPREAD",
-                                    format!("unterminated record spread literal for `{}`", toks[i].text),
-                                    toks[lb].line,
-                                    toks[lb].col,
-                                ));
-                            }
-                            out.push_str(&toks[i].text);
-                            i += 1;
+            if !preceded_by_decl_kw
+                && let Some(lb) = next_sig(toks, i + 1)
+                && toks[lb].is_punct("{")
+            {
+                let Some(rb) = find_matching_delim(toks, lb, "{", "}") else {
+                    // Only error if there is a `..` inside; otherwise leave for parser
+                    if toks[lb + 1..].iter().any(|t| t.is_punct("..")) {
+                        return Err(diag(
+                            "E-DESUGAR-MALFORMED-SPREAD",
+                            format!("unterminated record spread literal for `{}`", toks[i].text),
+                            toks[lb].line,
+                            toks[lb].col,
+                        ));
+                    }
+                    out.push_str(&toks[i].text);
+                    i += 1;
+                    continue;
+                };
+
+                let inner = &toks[lb + 1..rb];
+                let has_top_level_spread =
+                    split_top_level_by_punct(inner, ",")
+                        .iter()
+                        .any(|&(is, ie)| {
+                            next_sig(&inner[is..ie], 0)
+                                .is_some_and(|first| inner[is + first].is_punct(".."))
+                        });
+
+                if has_top_level_spread {
+                    let type_name = &toks[i].text;
+                    let Some(declared_fields) = decls.records.get(type_name) else {
+                        return Err(diag(
+                            "E-DESUGAR-UNKNOWN-RECORD-SPREAD",
+                            format!(
+                                "record spread on unknown record type `{type_name}` (no matching `type {type_name} = {{ ... }}` in file)"
+                            ),
+                            toks[i].line,
+                            toks[i].col,
+                        ));
+                    };
+
+                    let items = split_top_level_by_punct(inner, ",");
+                    let mut base_expr: Option<String> = None;
+                    let mut explicit_fields: BTreeMap<String, String> = BTreeMap::new();
+                    let mut extra_order: Vec<String> = Vec::new();
+
+                    for &(is, ie) in &items {
+                        let item = &inner[is..ie];
+                        let Some(first) = next_sig(item, 0) else {
                             continue;
                         };
-
-                        let inner = &toks[lb + 1..rb];
-                        let has_top_level_spread = split_top_level_by_punct(inner, ",")
-                            .iter()
-                            .any(|&(is, ie)| {
-                                next_sig(&inner[is..ie], 0)
-                                    .is_some_and(|first| inner[is + first].is_punct(".."))
-                            });
-
-                        if has_top_level_spread {
-                            let type_name = &toks[i].text;
-                            let Some(declared_fields) = decls.records.get(type_name) else {
-                                return Err(diag(
-                                    "E-DESUGAR-UNKNOWN-RECORD-SPREAD",
-                                    format!(
-                                        "record spread on unknown record type `{type_name}` (no matching `type {type_name} = {{ ... }}` in file)"
-                                    ),
-                                    toks[i].line,
-                                    toks[i].col,
-                                ));
-                            };
-
-                            let items = split_top_level_by_punct(inner, ",");
-                            let mut base_expr: Option<String> = None;
-                            let mut explicit_fields: BTreeMap<String, String> = BTreeMap::new();
-                            let mut extra_order: Vec<String> = Vec::new();
-
-                            for &(is, ie) in &items {
-                                let item = &inner[is..ie];
-                                let Some(first) = next_sig(item, 0) else {
-                                    continue;
-                                };
-                                if item[first].is_punct("..") {
-                                    if base_expr.is_some() {
-                                        return Err(diag(
-                                            "E-DESUGAR-MALFORMED-SPREAD",
-                                            format!(
-                                                "duplicate `..` spread in record literal for `{type_name}`"
-                                            ),
-                                            item[first].line,
-                                            item[first].col,
-                                        ));
-                                    }
-                                    let rest = &item[first + 1..];
-                                    if next_sig(rest, 0).is_none() {
-                                        return Err(diag(
-                                            "E-DESUGAR-MALFORMED-SPREAD",
-                                            format!(
-                                                "expected base expression after `..` in record spread for `{type_name}`"
-                                            ),
-                                            item[first].line,
-                                            item[first].col,
-                                        ));
-                                    }
-                                    let (base_desugared, _) =
-                                        desugar_record_spreads(rest, decls, stats)?;
-                                    base_expr = Some(base_desugared.trim().to_string());
-                                } else {
-                                    if item[first].kind != RawKind::Ident || item[first].is_keyword()
-                                    {
-                                        return Err(diag(
-                                            "E-DESUGAR-MALFORMED-SPREAD",
-                                            format!(
-                                                "expected field name in record literal for `{type_name}`, found `{}`",
-                                                item[first].text
-                                            ),
-                                            item[first].line,
-                                            item[first].col,
-                                        ));
-                                    }
-                                    let Some(colon_idx) = next_sig(item, first + 1) else {
-                                        return Err(diag(
-                                            "E-DESUGAR-MALFORMED-SPREAD",
-                                            format!(
-                                                "expected `:` after field `{}` in record literal for `{type_name}`",
-                                                item[first].text
-                                            ),
-                                            item[first].line,
-                                            item[first].col,
-                                        ));
-                                    };
-                                    if !item[colon_idx].is_punct(":") {
-                                        return Err(diag(
-                                            "E-DESUGAR-MALFORMED-SPREAD",
-                                            format!(
-                                                "expected `:` after field `{}` in record literal for `{type_name}`, found `{}`",
-                                                item[first].text, item[colon_idx].text
-                                            ),
-                                            item[colon_idx].line,
-                                            item[colon_idx].col,
-                                        ));
-                                    }
-                                    let val_slice = &item[colon_idx + 1..];
-                                    if next_sig(val_slice, 0).is_none() {
-                                        return Err(diag(
-                                            "E-DESUGAR-MALFORMED-SPREAD",
-                                            format!(
-                                                "expected value expression for field `{}` in record literal for `{type_name}`",
-                                                item[first].text
-                                            ),
-                                            item[colon_idx].line,
-                                            item[colon_idx].col,
-                                        ));
-                                    }
-                                    let (val_desugared, _) =
-                                        desugar_record_spreads(val_slice, decls, stats)?;
-                                    let fname = item[first].text.clone();
-                                    if !declared_fields.contains(&fname)
-                                        && !extra_order.contains(&fname)
-                                    {
-                                        extra_order.push(fname.clone());
-                                    }
-                                    explicit_fields.insert(fname, val_desugared.trim().to_string());
-                                }
-                            }
-
-                            let Some(base_str) = base_expr else {
+                        if item[first].is_punct("..") {
+                            if base_expr.is_some() {
                                 return Err(diag(
                                     "E-DESUGAR-MALFORMED-SPREAD",
-                                    format!("missing `..base` spread in record literal for `{type_name}`"),
-                                    toks[lb].line,
-                                    toks[lb].col,
+                                    format!(
+                                        "duplicate `..` spread in record literal for `{type_name}`"
+                                    ),
+                                    item[first].line,
+                                    item[first].col,
+                                ));
+                            }
+                            let rest = &item[first + 1..];
+                            if next_sig(rest, 0).is_none() {
+                                return Err(diag(
+                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    format!(
+                                        "expected base expression after `..` in record spread for `{type_name}`"
+                                    ),
+                                    item[first].line,
+                                    item[first].col,
+                                ));
+                            }
+                            let (base_desugared, _) = desugar_record_spreads(rest, decls, stats)?;
+                            base_expr = Some(base_desugared.trim().to_string());
+                        } else {
+                            if item[first].kind != RawKind::Ident || item[first].is_keyword() {
+                                return Err(diag(
+                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    format!(
+                                        "expected field name in record literal for `{type_name}`, found `{}`",
+                                        item[first].text
+                                    ),
+                                    item[first].line,
+                                    item[first].col,
+                                ));
+                            }
+                            let Some(colon_idx) = next_sig(item, first + 1) else {
+                                return Err(diag(
+                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    format!(
+                                        "expected `:` after field `{}` in record literal for `{type_name}`",
+                                        item[first].text
+                                    ),
+                                    item[first].line,
+                                    item[first].col,
                                 ));
                             };
-
-                            let base_access = if is_simple_field_base(&base_str) {
-                                base_str
-                            } else {
-                                format!("({base_str})")
-                            };
-
-                            let mut rendered_fields = Vec::new();
-                            for fname in declared_fields {
-                                if let Some(val) = explicit_fields.get(fname) {
-                                    rendered_fields.push(format!("{fname}: {val}"));
-                                } else {
-                                    rendered_fields.push(format!("{fname}: {base_access}.{fname}"));
-                                }
+                            if !item[colon_idx].is_punct(":") {
+                                return Err(diag(
+                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    format!(
+                                        "expected `:` after field `{}` in record literal for `{type_name}`, found `{}`",
+                                        item[first].text, item[colon_idx].text
+                                    ),
+                                    item[colon_idx].line,
+                                    item[colon_idx].col,
+                                ));
                             }
-                            for fname in &extra_order {
-                                if let Some(val) = explicit_fields.get(fname) {
-                                    rendered_fields.push(format!("{fname}: {val}"));
-                                }
+                            let val_slice = &item[colon_idx + 1..];
+                            if next_sig(val_slice, 0).is_none() {
+                                return Err(diag(
+                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    format!(
+                                        "expected value expression for field `{}` in record literal for `{type_name}`",
+                                        item[first].text
+                                    ),
+                                    item[colon_idx].line,
+                                    item[colon_idx].col,
+                                ));
                             }
-
-                            let orig_newlines = count_token_newlines(&toks[i..=rb]);
-                            let replacement = pad_newlines(
-                                format!("{type_name} {{ {} }}", rendered_fields.join(", ")),
-                                orig_newlines,
-                            );
-                            out.push_str(&replacement);
-                            stats.record_spreads_expanded += 1;
-                            changed = true;
-                            i = rb + 1;
-                            continue;
+                            let (val_desugared, _) =
+                                desugar_record_spreads(val_slice, decls, stats)?;
+                            let fname = item[first].text.clone();
+                            if !declared_fields.contains(&fname) && !extra_order.contains(&fname) {
+                                extra_order.push(fname.clone());
+                            }
+                            explicit_fields.insert(fname, val_desugared.trim().to_string());
                         }
                     }
+
+                    let Some(base_str) = base_expr else {
+                        return Err(diag(
+                            "E-DESUGAR-MALFORMED-SPREAD",
+                            format!("missing `..base` spread in record literal for `{type_name}`"),
+                            toks[lb].line,
+                            toks[lb].col,
+                        ));
+                    };
+
+                    let base_access = if is_simple_field_base(&base_str) {
+                        base_str
+                    } else {
+                        format!("({base_str})")
+                    };
+
+                    let mut rendered_fields = Vec::new();
+                    for fname in declared_fields {
+                        if let Some(val) = explicit_fields.get(fname) {
+                            rendered_fields.push(format!("{fname}: {val}"));
+                        } else {
+                            rendered_fields.push(format!("{fname}: {base_access}.{fname}"));
+                        }
+                    }
+                    for fname in &extra_order {
+                        if let Some(val) = explicit_fields.get(fname) {
+                            rendered_fields.push(format!("{fname}: {val}"));
+                        }
+                    }
+
+                    let orig_newlines = count_token_newlines(&toks[i..=rb]);
+                    let replacement = pad_newlines(
+                        format!("{type_name} {{ {} }}", rendered_fields.join(", ")),
+                        orig_newlines,
+                    );
+                    out.push_str(&replacement);
+                    stats.record_spreads_expanded += 1;
+                    changed = true;
+                    i = rb + 1;
+                    continue;
                 }
             }
         }
@@ -1253,37 +1215,37 @@ fn desugar_pipes(toks: &[RawTok], stats: &mut DesugarStats) -> Result<(String, b
 
     while i < toks.len() {
         // Recurse inside `(...)`
-        if toks[i].is_punct("(") {
-            if let Some(rp) = find_matching_delim(toks, i, "(", ")") {
-                let (inner_str, inner_changed) = desugar_pipes(&toks[i + 1..rp], stats)?;
-                if inner_changed {
-                    changed = true;
-                    out_toks.push(toks[i].clone());
-                    out_toks.extend(lex_lossless(&inner_str)?);
-                    out_toks.push(toks[rp].clone());
-                } else {
-                    out_toks.extend_from_slice(&toks[i..=rp]);
-                }
-                i = rp + 1;
-                continue;
+        if toks[i].is_punct("(")
+            && let Some(rp) = find_matching_delim(toks, i, "(", ")")
+        {
+            let (inner_str, inner_changed) = desugar_pipes(&toks[i + 1..rp], stats)?;
+            if inner_changed {
+                changed = true;
+                out_toks.push(toks[i].clone());
+                out_toks.extend(lex_lossless(&inner_str)?);
+                out_toks.push(toks[rp].clone());
+            } else {
+                out_toks.extend_from_slice(&toks[i..=rp]);
             }
+            i = rp + 1;
+            continue;
         }
 
         // Recurse inside `{...}`
-        if toks[i].is_punct("{") {
-            if let Some(rb) = find_matching_delim(toks, i, "{", "}") {
-                let (inner_str, inner_changed) = desugar_pipes(&toks[i + 1..rb], stats)?;
-                if inner_changed {
-                    changed = true;
-                    out_toks.push(toks[i].clone());
-                    out_toks.extend(lex_lossless(&inner_str)?);
-                    out_toks.push(toks[rb].clone());
-                } else {
-                    out_toks.extend_from_slice(&toks[i..=rb]);
-                }
-                i = rb + 1;
-                continue;
+        if toks[i].is_punct("{")
+            && let Some(rb) = find_matching_delim(toks, i, "{", "}")
+        {
+            let (inner_str, inner_changed) = desugar_pipes(&toks[i + 1..rb], stats)?;
+            if inner_changed {
+                changed = true;
+                out_toks.push(toks[i].clone());
+                out_toks.extend(lex_lossless(&inner_str)?);
+                out_toks.push(toks[rb].clone());
+            } else {
+                out_toks.extend_from_slice(&toks[i..=rb]);
             }
+            i = rb + 1;
+            continue;
         }
 
         if toks[i].is_punct("|>") {
@@ -1516,15 +1478,13 @@ fn find_pipe_lhs_start(out_toks: &[RawTok]) -> Option<usize> {
                 // If preceded by a non-keyword ident (optionally with `<T1, ...>`), it's a call
                 if let Some(p) = prev_sig(out_toks, pos) {
                     if out_toks[p].is_punct(">") {
-                        if let Some(lt) = find_matching_delim_rev(out_toks, p, "<", ">") {
-                            if let Some(fn_p) = prev_sig(out_toks, lt) {
-                                if out_toks[fn_p].kind == RawKind::Ident
-                                    && !out_toks[fn_p].is_keyword()
-                                {
-                                    pos = fn_p;
-                                    lhs_start = Some(pos);
-                                }
-                            }
+                        if let Some(lt) = find_matching_delim_rev(out_toks, p, "<", ">")
+                            && let Some(fn_p) = prev_sig(out_toks, lt)
+                            && out_toks[fn_p].kind == RawKind::Ident
+                            && !out_toks[fn_p].is_keyword()
+                        {
+                            pos = fn_p;
+                            lhs_start = Some(pos);
                         }
                     } else if out_toks[p].kind == RawKind::Ident && !out_toks[p].is_keyword() {
                         pos = p;
@@ -1546,20 +1506,18 @@ fn find_pipe_lhs_start(out_toks: &[RawTok]) -> Option<usize> {
                     } else if out_toks[p].kind == RawKind::Ident && !out_toks[p].is_keyword() {
                         pos = p;
                         lhs_start = Some(pos);
-                        if let Some(m) = prev_sig(out_toks, pos) {
-                            if out_toks[m].is_ident("match") {
-                                pos = m;
-                                lhs_start = Some(pos);
-                            }
+                        if let Some(m) = prev_sig(out_toks, pos)
+                            && out_toks[m].is_ident("match")
+                        {
+                            pos = m;
+                            lhs_start = Some(pos);
                         }
                     }
                 }
                 expect_operand = false;
-            } else if matches!(
-                out_toks[pos].kind,
-                RawKind::Number | RawKind::StrLit
-            ) || (out_toks[pos].kind == RawKind::Ident
-                && !is_expr_prefix_keyword(&out_toks[pos].text))
+            } else if matches!(out_toks[pos].kind, RawKind::Number | RawKind::StrLit)
+                || (out_toks[pos].kind == RawKind::Ident
+                    && !is_expr_prefix_keyword(&out_toks[pos].text))
             {
                 lhs_start = Some(pos);
                 expect_operand = false;
@@ -1631,11 +1589,11 @@ fn walk_back_if_chain(toks: &[RawTok], mut else_idx: usize) -> Option<usize> {
             }
         }
         let if_idx = found_if?;
-        if let Some(prev) = prev_sig(toks, if_idx) {
-            if toks[prev].is_ident("else") {
-                else_idx = prev;
-                continue;
-            }
+        if let Some(prev) = prev_sig(toks, if_idx)
+            && toks[prev].is_ident("else")
+        {
+            else_idx = prev;
+            continue;
         }
         return Some(if_idx);
     }
@@ -1862,9 +1820,7 @@ fn desugar_nary_conserves(
     toks: &[RawTok],
     stats: &mut DesugarStats,
 ) -> Result<(String, bool), String> {
-    if !toks.iter().any(|t| t.is_ident("design"))
-        || !toks.iter().any(|t| t.is_ident("conserves"))
-    {
+    if !toks.iter().any(|t| t.is_ident("design")) || !toks.iter().any(|t| t.is_ident("conserves")) {
         return Ok((render_tokens(toks), false));
     }
 
@@ -1874,34 +1830,28 @@ fn desugar_nary_conserves(
     let mut brace_depth: usize = 0;
 
     while i < toks.len() {
-        if brace_depth == 0 && toks[i].is_ident("design") {
-            if let Some(name_idx) = next_sig(toks, i + 1) {
-                if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                    if let Some(lb) = next_sig(toks, name_idx + 1) {
-                        if toks[lb].is_punct("{") {
-                            if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                let design_name = &toks[name_idx].text;
-                                let (rewritten_inner, design_changed) =
-                                    desugar_design_nary_conserves(
-                                        design_name,
-                                        &toks[lb + 1..rb],
-                                        stats,
-                                    )?;
-                                if design_changed {
-                                    out.push_str(&render_tokens(&toks[i..=lb]));
-                                    out.push_str(&rewritten_inner);
-                                    out.push_str(&toks[rb].text);
-                                    changed = true;
-                                } else {
-                                    out.push_str(&render_tokens(&toks[i..=rb]));
-                                }
-                                i = rb + 1;
-                                continue;
-                            }
-                        }
-                    }
-                }
+        if brace_depth == 0
+            && toks[i].is_ident("design")
+            && let Some(name_idx) = next_sig(toks, i + 1)
+            && toks[name_idx].kind == RawKind::Ident
+            && !toks[name_idx].is_keyword()
+            && let Some(lb) = next_sig(toks, name_idx + 1)
+            && toks[lb].is_punct("{")
+            && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+        {
+            let design_name = &toks[name_idx].text;
+            let (rewritten_inner, design_changed) =
+                desugar_design_nary_conserves(design_name, &toks[lb + 1..rb], stats)?;
+            if design_changed {
+                out.push_str(&render_tokens(&toks[i..=lb]));
+                out.push_str(&rewritten_inner);
+                out.push_str(&toks[rb].text);
+                changed = true;
+            } else {
+                out.push_str(&render_tokens(&toks[i..=rb]));
             }
+            i = rb + 1;
+            continue;
         }
 
         if toks[i].is_punct("{") {
@@ -1930,46 +1880,47 @@ fn desugar_design_nary_conserves(
         if inner[idx].is_ident("state") {
             // `state <name>: <Type> = [-]<lit>;`
             let mut next_k = idx + 1;
-            if let Some(name_idx) = next_sig(inner, idx + 1) {
-                if inner[name_idx].kind == RawKind::Ident && !inner[name_idx].is_keyword() {
-                    let field_name = inner[name_idx].text.clone();
-                    // Scan to `=` and `;` at depth 0
-                    let mut scan = name_idx + 1;
-                    let mut eq_idx: Option<usize> = None;
-                    let mut semi_idx: Option<usize> = None;
-                    let mut angle_depth: usize = 0;
-                    while scan < inner.len() {
-                        if inner[scan].is_punct("<") {
-                            angle_depth += 1;
-                        } else if inner[scan].is_punct(">") {
-                            angle_depth = angle_depth.saturating_sub(1);
-                        } else if angle_depth == 0 && inner[scan].is_punct("=") && eq_idx.is_none()
+            if let Some(name_idx) = next_sig(inner, idx + 1)
+                && inner[name_idx].kind == RawKind::Ident
+                && !inner[name_idx].is_keyword()
+            {
+                let field_name = inner[name_idx].text.clone();
+                // Scan to `=` and `;` at depth 0
+                let mut scan = name_idx + 1;
+                let mut eq_idx: Option<usize> = None;
+                let mut semi_idx: Option<usize> = None;
+                let mut angle_depth: usize = 0;
+                while scan < inner.len() {
+                    if inner[scan].is_punct("<") {
+                        angle_depth += 1;
+                    } else if inner[scan].is_punct(">") {
+                        angle_depth = angle_depth.saturating_sub(1);
+                    } else if angle_depth == 0 && inner[scan].is_punct("=") && eq_idx.is_none() {
+                        eq_idx = Some(scan);
+                    } else if angle_depth == 0 && inner[scan].is_punct(";") {
+                        semi_idx = Some(scan);
+                        break;
+                    }
+                    scan += 1;
+                }
+                if let (Some(eq), Some(semi)) = (eq_idx, semi_idx) {
+                    if let Some(mut val_idx) = next_sig(inner, eq + 1) {
+                        let mut neg = false;
+                        if val_idx < semi && inner[val_idx].is_punct("-") {
+                            neg = true;
+                            if let Some(after_neg) = next_sig(inner, val_idx + 1) {
+                                val_idx = after_neg;
+                            }
+                        }
+                        if val_idx < semi
+                            && inner[val_idx].kind == RawKind::Number
+                            && let Some(v) = parse_numeric_lit_i128(&inner[val_idx].text)
                         {
-                            eq_idx = Some(scan);
-                        } else if angle_depth == 0 && inner[scan].is_punct(";") {
-                            semi_idx = Some(scan);
-                            break;
+                            let init = if neg { v.checked_neg().unwrap_or(0) } else { v };
+                            state_inits.insert(field_name, init);
                         }
-                        scan += 1;
                     }
-                    if let (Some(eq), Some(semi)) = (eq_idx, semi_idx) {
-                        if let Some(mut val_idx) = next_sig(inner, eq + 1) {
-                            let mut neg = false;
-                            if val_idx < semi && inner[val_idx].is_punct("-") {
-                                neg = true;
-                                if let Some(after_neg) = next_sig(inner, val_idx + 1) {
-                                    val_idx = after_neg;
-                                }
-                            }
-                            if val_idx < semi && inner[val_idx].kind == RawKind::Number {
-                                if let Some(v) = parse_numeric_lit_i128(&inner[val_idx].text) {
-                                    let init = if neg { v.checked_neg().unwrap_or(0) } else { v };
-                                    state_inits.insert(field_name, init);
-                                }
-                            }
-                        }
-                        next_k = semi + 1;
-                    }
+                    next_k = semi + 1;
                 }
             }
             k = next_k;
@@ -1989,95 +1940,90 @@ fn desugar_design_nary_conserves(
         if inner[idx].is_ident("spec") {
             let spec_line = inner[idx].line;
             let spec_col = inner[idx].col;
-            if let Some(kind_idx) = next_sig(inner, idx + 1) {
-                if inner[kind_idx].is_ident("conserves") {
-                    if let Some(first_idx) = next_sig(inner, kind_idx + 1) {
-                        if inner[first_idx].kind == RawKind::Ident && !inner[first_idx].is_keyword()
+            if let Some(kind_idx) = next_sig(inner, idx + 1)
+                && inner[kind_idx].is_ident("conserves")
+                && let Some(first_idx) = next_sig(inner, kind_idx + 1)
+                && inner[first_idx].kind == RawKind::Ident
+                && !inner[first_idx].is_keyword()
+            {
+                let mut fields = vec![inner[first_idx].text.clone()];
+                let mut cursor = first_idx;
+                let mut semi_idx: Option<usize> = None;
+                while let Some(sep_idx) = next_sig(inner, cursor + 1) {
+                    if inner[sep_idx].is_punct("+") || inner[sep_idx].is_punct(",") {
+                        let Some(next_field_idx) = next_sig(inner, sep_idx + 1) else {
+                            return Err(diag(
+                                "E-DESUGAR-MALFORMED-CONSERVES",
+                                format!(
+                                    "expected state identifier after `{}` in `spec conserves` inside `design {design_name}`",
+                                    inner[sep_idx].text
+                                ),
+                                inner[sep_idx].line,
+                                inner[sep_idx].col,
+                            ));
+                        };
+                        if inner[next_field_idx].kind != RawKind::Ident
+                            || inner[next_field_idx].is_keyword()
                         {
-                            let mut fields = vec![inner[first_idx].text.clone()];
-                            let mut cursor = first_idx;
-                            let mut semi_idx: Option<usize> = None;
-                            loop {
-                                let Some(sep_idx) = next_sig(inner, cursor + 1) else {
-                                    break;
-                                };
-                                if inner[sep_idx].is_punct("+") || inner[sep_idx].is_punct(",") {
-                                    let Some(next_field_idx) = next_sig(inner, sep_idx + 1) else {
-                                        return Err(diag(
-                                            "E-DESUGAR-MALFORMED-CONSERVES",
-                                            format!(
-                                                "expected state identifier after `{}` in `spec conserves` inside `design {design_name}`",
-                                                inner[sep_idx].text
-                                            ),
-                                            inner[sep_idx].line,
-                                            inner[sep_idx].col,
-                                        ));
-                                    };
-                                    if inner[next_field_idx].kind != RawKind::Ident
-                                        || inner[next_field_idx].is_keyword()
-                                    {
-                                        return Err(diag(
-                                            "E-DESUGAR-MALFORMED-CONSERVES",
-                                            format!(
-                                                "expected state identifier in `spec conserves` inside `design {design_name}`, found `{}`",
-                                                inner[next_field_idx].text
-                                            ),
-                                            inner[next_field_idx].line,
-                                            inner[next_field_idx].col,
-                                        ));
-                                    }
-                                    fields.push(inner[next_field_idx].text.clone());
-                                    cursor = next_field_idx;
-                                    continue;
-                                }
-                                if inner[sep_idx].is_punct(";") {
-                                    semi_idx = Some(sep_idx);
-                                    break;
-                                }
-                                if fields.len() >= 3 {
-                                    return Err(diag(
-                                        "E-DESUGAR-MALFORMED-CONSERVES",
-                                        format!(
-                                            "expected `+` or `;` in N-ary `spec conserves` inside `design {design_name}`, found `{}`",
-                                            inner[sep_idx].text
-                                        ),
-                                        inner[sep_idx].line,
-                                        inner[sep_idx].col,
-                                    ));
-                                }
-                                break;
-                            }
-
-                            if let Some(semi) = semi_idx {
-                                // Only desugar N-ary conservation (`k >= 3`); leave 1- and 2-term untouched.
-                                if fields.len() >= 3 {
-                                    let ordinal = nary_items.len();
-                                    let (sum_field, sink_field) = if ordinal == 0 {
-                                        (
-                                            "__conserved_sum".to_string(),
-                                            "__conserved_sink".to_string(),
-                                        )
-                                    } else {
-                                        (
-                                            format!("__conserved_sum_{ordinal}"),
-                                            format!("__conserved_sink_{ordinal}"),
-                                        )
-                                    };
-                                    nary_items.push(NaryConservesItem {
-                                        start_idx: idx,
-                                        end_idx_incl: semi,
-                                        fields,
-                                        sum_field,
-                                        sink_field,
-                                        line: spec_line,
-                                        col: spec_col,
-                                    });
-                                }
-                                k = semi + 1;
-                                continue;
-                            }
+                            return Err(diag(
+                                "E-DESUGAR-MALFORMED-CONSERVES",
+                                format!(
+                                    "expected state identifier in `spec conserves` inside `design {design_name}`, found `{}`",
+                                    inner[next_field_idx].text
+                                ),
+                                inner[next_field_idx].line,
+                                inner[next_field_idx].col,
+                            ));
                         }
+                        fields.push(inner[next_field_idx].text.clone());
+                        cursor = next_field_idx;
+                        continue;
                     }
+                    if inner[sep_idx].is_punct(";") {
+                        semi_idx = Some(sep_idx);
+                        break;
+                    }
+                    if fields.len() >= 3 {
+                        return Err(diag(
+                            "E-DESUGAR-MALFORMED-CONSERVES",
+                            format!(
+                                "expected `+` or `;` in N-ary `spec conserves` inside `design {design_name}`, found `{}`",
+                                inner[sep_idx].text
+                            ),
+                            inner[sep_idx].line,
+                            inner[sep_idx].col,
+                        ));
+                    }
+                    break;
+                }
+
+                if let Some(semi) = semi_idx {
+                    // Only desugar N-ary conservation (`k >= 3`); leave 1- and 2-term untouched.
+                    if fields.len() >= 3 {
+                        let ordinal = nary_items.len();
+                        let (sum_field, sink_field) = if ordinal == 0 {
+                            (
+                                "__conserved_sum".to_string(),
+                                "__conserved_sink".to_string(),
+                            )
+                        } else {
+                            (
+                                format!("__conserved_sum_{ordinal}"),
+                                format!("__conserved_sink_{ordinal}"),
+                            )
+                        };
+                        nary_items.push(NaryConservesItem {
+                            start_idx: idx,
+                            end_idx_incl: semi,
+                            fields,
+                            sum_field,
+                            sink_field,
+                            line: spec_line,
+                            col: spec_col,
+                        });
+                    }
+                    k = semi + 1;
+                    continue;
                 }
             }
             // Skip past `spec must ...;` or any other spec item to its terminating `;`
@@ -2104,11 +2050,11 @@ fn desugar_design_nary_conserves(
         }
 
         // Skip balanced blocks or advance past unexpected token
-        if inner[idx].is_punct("{") {
-            if let Some(rb) = find_matching_delim(inner, idx, "{", "}") {
-                k = rb + 1;
-                continue;
-            }
+        if inner[idx].is_punct("{")
+            && let Some(rb) = find_matching_delim(inner, idx, "{", "}")
+        {
+            k = rb + 1;
+            continue;
         }
         k = idx + 1;
     }
@@ -2299,7 +2245,6 @@ fn scan_design_on_body(inner: &[RawTok], on_idx: usize) -> Option<(usize, usize)
     None
 }
 
-
 fn evaluate_transition_states(
     body: &[RawTok],
     state_inits: &BTreeMap<String, i128>,
@@ -2437,23 +2382,22 @@ fn try_match_handled_perform(
         let sep_idx = next_sig(toks, idx + 1)?;
         if toks[sep_idx].is_punct("::") {
             let op_idx = next_sig(toks, sep_idx + 1)?;
-            if toks[op_idx].kind == RawKind::Ident && !toks[op_idx].is_keyword() {
-                if let Some(mangled) =
+            if toks[op_idx].kind == RawKind::Ident
+                && !toks[op_idx].is_keyword()
+                && let Some(mangled) =
                     handled_ops.get(&(toks[idx].text.clone(), toks[op_idx].text.clone()))
-                {
-                    let has_parens =
-                        next_sig(toks, op_idx + 1).is_some_and(|n| toks[n].is_punct("("));
-                    let mut repl = if has_parens {
-                        mangled.clone()
-                    } else {
-                        format!("{mangled}()")
-                    };
-                    let nl = count_token_newlines(&toks[idx..=op_idx]);
-                    if nl > 0 {
-                        repl = pad_newlines(repl, nl);
-                    }
-                    return Some((repl, op_idx + 1));
+            {
+                let has_parens = next_sig(toks, op_idx + 1).is_some_and(|n| toks[n].is_punct("("));
+                let mut repl = if has_parens {
+                    mangled.clone()
+                } else {
+                    format!("{mangled}()")
+                };
+                let nl = count_token_newlines(&toks[idx..=op_idx]);
+                if nl > 0 {
+                    repl = pad_newlines(repl, nl);
                 }
+                return Some((repl, op_idx + 1));
             }
         }
     }
@@ -2593,7 +2537,9 @@ fn desugar_top_level_handles_and_specs(
                             _ => {
                                 return Err(diag(
                                     "E-DESUGAR-HANDLE-SYNTAX",
-                                    format!("expected `fn` after `pub` inside `handle {effect_name}`"),
+                                    format!(
+                                        "expected `fn` after `pub` inside `handle {effect_name}`"
+                                    ),
                                     toks[pos].line,
                                     toks[pos].col,
                                 ));
@@ -2616,7 +2562,9 @@ fn desugar_top_level_handles_and_specs(
                     let Some(op_idx) = next_sig(toks, fn_idx + 1).filter(|&n| n < rb) else {
                         return Err(diag(
                             "E-DESUGAR-HANDLE-SYNTAX",
-                            format!("expected operation name after `fn` inside `handle {effect_name}`"),
+                            format!(
+                                "expected operation name after `fn` inside `handle {effect_name}`"
+                            ),
                             toks[fn_idx].line,
                             toks[fn_idx].col,
                         ));
@@ -2634,7 +2582,8 @@ fn desugar_top_level_handles_and_specs(
                     }
                     let op_name = toks[op_idx].text.clone();
 
-                    let Some(lp_idx) = next_sig(toks, op_idx + 1).filter(|&n| n < rb && toks[n].is_punct("("))
+                    let Some(lp_idx) =
+                        next_sig(toks, op_idx + 1).filter(|&n| n < rb && toks[n].is_punct("("))
                     else {
                         return Err(diag(
                             "E-DESUGAR-HANDLE-SYNTAX",
@@ -2643,11 +2592,14 @@ fn desugar_top_level_handles_and_specs(
                             toks[op_idx].col,
                         ));
                     };
-                    let Some(rp_idx) = find_matching_delim(toks, lp_idx, "(", ")").filter(|&n| n < rb)
+                    let Some(rp_idx) =
+                        find_matching_delim(toks, lp_idx, "(", ")").filter(|&n| n < rb)
                     else {
                         return Err(diag(
                             "E-DESUGAR-HANDLE-SYNTAX",
-                            format!("unterminated parameter list for `fn {op_name}` in `handle {effect_name}`"),
+                            format!(
+                                "unterminated parameter list for `fn {op_name}` in `handle {effect_name}`"
+                            ),
                             toks[lp_idx].line,
                             toks[lp_idx].col,
                         ));
@@ -2668,7 +2620,9 @@ fn desugar_top_level_handles_and_specs(
                     let Some(body_lb) = body_lb else {
                         return Err(diag(
                             "E-DESUGAR-HANDLE-SYNTAX",
-                            format!("expected `{{` body for `fn {op_name}` in `handle {effect_name}`"),
+                            format!(
+                                "expected `{{` body for `fn {op_name}` in `handle {effect_name}`"
+                            ),
                             toks[rp_idx].line,
                             toks[rp_idx].col,
                         ));
@@ -2678,7 +2632,9 @@ fn desugar_top_level_handles_and_specs(
                     else {
                         return Err(diag(
                             "E-DESUGAR-HANDLE-SYNTAX",
-                            format!("unterminated body for `fn {op_name}` in `handle {effect_name}`"),
+                            format!(
+                                "unterminated body for `fn {op_name}` in `handle {effect_name}`"
+                            ),
                             toks[body_lb].line,
                             toks[body_lb].col,
                         ));
@@ -2705,10 +2661,8 @@ fn desugar_top_level_handles_and_specs(
                     inner = body_rb + 1;
                 }
 
-                handle_blocks_by_start.insert(
-                    handle_start,
-                    ParsedHandleBlock { decl_end_incl, fns },
-                );
+                handle_blocks_by_start
+                    .insert(handle_start, ParsedHandleBlock { decl_end_incl, fns });
                 stats.top_level_handles_desugared += 1;
                 i = decl_end_incl + 1;
                 continue;
@@ -2733,33 +2687,30 @@ fn desugar_top_level_handles_and_specs(
                 (i, None)
             };
 
-            if let Some(spec_idx) = spec_idx_opt {
-                if let Some(after_spec) = next_sig(toks, spec_idx + 1) {
-                    if toks[after_spec].is_ident("must") || toks[after_spec].is_ident("forbid") {
-                        if let Some(semi_idx) = find_stmt_semi_at_depth0(toks, after_spec + 1) {
-                            top_spec_spans_by_start.insert(spec_start, semi_idx);
-                            stats.top_level_specs_normalized += 1;
-                            i = semi_idx + 1;
-                            continue;
-                        }
-                    } else if toks[after_spec].kind == RawKind::Ident
-                        && !toks[after_spec].is_keyword()
-                    {
-                        if let Some(lb) = next_sig(toks, after_spec + 1) {
-                            if toks[lb].is_punct("{") {
-                                if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                    let end_incl = match next_sig(toks, rb + 1) {
-                                        Some(semi) if toks[semi].is_punct(";") => semi,
-                                        _ => rb,
-                                    };
-                                    top_spec_spans_by_start.insert(spec_start, end_incl);
-                                    stats.top_level_specs_normalized += 1;
-                                    i = end_incl + 1;
-                                    continue;
-                                }
-                            }
-                        }
+            if let Some(spec_idx) = spec_idx_opt
+                && let Some(after_spec) = next_sig(toks, spec_idx + 1)
+            {
+                if toks[after_spec].is_ident("must") || toks[after_spec].is_ident("forbid") {
+                    if let Some(semi_idx) = find_stmt_semi_at_depth0(toks, after_spec + 1) {
+                        top_spec_spans_by_start.insert(spec_start, semi_idx);
+                        stats.top_level_specs_normalized += 1;
+                        i = semi_idx + 1;
+                        continue;
                     }
+                } else if toks[after_spec].kind == RawKind::Ident
+                    && !toks[after_spec].is_keyword()
+                    && let Some(lb) = next_sig(toks, after_spec + 1)
+                    && toks[lb].is_punct("{")
+                    && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+                {
+                    let end_incl = match next_sig(toks, rb + 1) {
+                        Some(semi) if toks[semi].is_punct(";") => semi,
+                        _ => rb,
+                    };
+                    top_spec_spans_by_start.insert(spec_start, end_incl);
+                    stats.top_level_specs_normalized += 1;
+                    i = end_incl + 1;
+                    continue;
                 }
             }
         }
@@ -2784,10 +2735,8 @@ fn desugar_top_level_handles_and_specs(
                 for hf in &hblock.fns {
                     let vis = if hf.is_pub { "pub " } else { "" };
                     let sig = render_tokens(&toks[hf.lp_idx..=hf.body_lb]);
-                    let body = rewrite_performs_in_slice(
-                        &toks[hf.body_lb + 1..hf.body_rb],
-                        &handled_ops,
-                    );
+                    let body =
+                        rewrite_performs_in_slice(&toks[hf.body_lb + 1..hf.body_rb], &handled_ops);
                     emitted.push(format!("{vis}fn {}{sig}{body}}}", hf.mangled_name));
                 }
                 out.push_str(&pad_newlines(emitted.join("\n"), orig_newlines));
@@ -2823,8 +2772,6 @@ fn desugar_top_level_handles_and_specs(
 
     Ok((out, true))
 }
-
-
 
 // ============================================================================
 // Pass 0.7: Gift P-1 22-Keyword Surface Constructs -> Canonical Gift v1.0
@@ -2914,47 +2861,41 @@ fn unwrap_p1_outcome_type(toks: &[RawTok], unwrap_outcome: bool) -> String {
     let Some(first) = next_sig(toks, 0) else {
         return String::new();
     };
-    if toks[first].is_ident("Outcome") {
-        if let Some(lt) = next_sig(toks, first + 1) {
-            if toks[lt].is_punct("<") {
-                if let Some(gt) = find_matching_angle_end(toks, lt) {
-                    let inner = &toks[lt + 1..gt];
-                    // Split first type argument before top-level comma
-                    let mut angle: usize = 0;
-                    let mut paren: usize = 0;
-                    let mut bracket: usize = 0;
-                    let mut comma_pos = inner.len();
-                    for (idx, t) in inner.iter().enumerate() {
-                        if t.is_punct("<") {
-                            angle += 1;
-                        } else if t.is_punct(">") {
-                            angle = angle.saturating_sub(1);
-                        } else if t.is_punct("(") {
-                            paren += 1;
-                        } else if t.is_punct(")") {
-                            paren = paren.saturating_sub(1);
-                        } else if t.is_punct("[") {
-                            bracket += 1;
-                        } else if t.is_punct("]") {
-                            bracket = bracket.saturating_sub(1);
-                        } else if angle == 0
-                            && paren == 0
-                            && bracket == 0
-                            && t.is_punct(",")
-                        {
-                            comma_pos = idx;
-                            break;
-                        }
-                    }
-                    let ok_ty = unwrap_p1_outcome_type(&inner[..comma_pos], unwrap_outcome);
-                    let trimmed = ok_ty.trim();
-                    if trimmed.is_empty() || trimmed == "()" || trimmed == "Unit" {
-                        return "Int".to_string();
-                    }
-                    return trimmed.to_string();
-                }
+    if toks[first].is_ident("Outcome")
+        && let Some(lt) = next_sig(toks, first + 1)
+        && toks[lt].is_punct("<")
+        && let Some(gt) = find_matching_angle_end(toks, lt)
+    {
+        let inner = &toks[lt + 1..gt];
+        // Split first type argument before top-level comma
+        let mut angle: usize = 0;
+        let mut paren: usize = 0;
+        let mut bracket: usize = 0;
+        let mut comma_pos = inner.len();
+        for (idx, t) in inner.iter().enumerate() {
+            if t.is_punct("<") {
+                angle += 1;
+            } else if t.is_punct(">") {
+                angle = angle.saturating_sub(1);
+            } else if t.is_punct("(") {
+                paren += 1;
+            } else if t.is_punct(")") {
+                paren = paren.saturating_sub(1);
+            } else if t.is_punct("[") {
+                bracket += 1;
+            } else if t.is_punct("]") {
+                bracket = bracket.saturating_sub(1);
+            } else if angle == 0 && paren == 0 && bracket == 0 && t.is_punct(",") {
+                comma_pos = idx;
+                break;
             }
         }
+        let ok_ty = unwrap_p1_outcome_type(&inner[..comma_pos], unwrap_outcome);
+        let trimmed = ok_ty.trim();
+        if trimmed.is_empty() || trimmed == "()" || trimmed == "Unit" {
+            return "Int".to_string();
+        }
+        return trimmed.to_string();
     }
     render_tokens_trimmed(toks)
 }
@@ -3105,18 +3046,17 @@ fn scan_p1_expr_end(toks: &[RawTok], start: usize) -> (usize, Option<usize>) {
             if tok.is_punct(";") {
                 return (i, Some(i));
             }
-            if tok.kind == RawKind::Whitespace && tok.text.contains('\n') {
-                if let Some(prev_idx) = last_sig {
-                    if !is_p1_continuation_prev(&toks[prev_idx])
-                        && !is_checked_op_question(toks, prev_idx)
-                    {
-                        match next_sig(toks, i + 1) {
-                            None => return (i, None),
-                            Some(nxt) => {
-                                if !is_p1_continuation_next(&toks[nxt]) {
-                                    return (i, None);
-                                }
-                            }
+            if tok.kind == RawKind::Whitespace
+                && tok.text.contains('\n')
+                && let Some(prev_idx) = last_sig
+                && !is_p1_continuation_prev(&toks[prev_idx])
+                && !is_checked_op_question(toks, prev_idx)
+            {
+                match next_sig(toks, i + 1) {
+                    None => return (i, None),
+                    Some(nxt) => {
+                        if !is_p1_continuation_next(&toks[nxt]) {
+                            return (i, None);
                         }
                     }
                 }
@@ -3230,22 +3170,22 @@ fn slice_has_p1_body_markers(
         {
             return true;
         }
-        if unwrap_outcome && toks[i].is_ident("Ok") {
-            if let Some(lp) = next_sig(toks, i + 1) {
-                if toks[lp].is_punct("(") {
-                    return true;
-                }
-            }
+        if unwrap_outcome
+            && toks[i].is_ident("Ok")
+            && let Some(lp) = next_sig(toks, i + 1)
+            && toks[lp].is_punct("(")
+        {
+            return true;
         }
         if is_p1_postfix_try_question(toks, i) {
             return true;
         }
-        if toks[i].kind == RawKind::Ident && p1_record_names.contains(&toks[i].text) {
-            if let Some(lp) = next_sig(toks, i + 1) {
-                if toks[lp].is_punct("(") {
-                    return true;
-                }
-            }
+        if toks[i].kind == RawKind::Ident
+            && p1_record_names.contains(&toks[i].text)
+            && let Some(lp) = next_sig(toks, i + 1)
+            && toks[lp].is_punct("(")
+        {
+            return true;
         }
     }
     false
@@ -3285,19 +3225,19 @@ fn rewrite_p1_expr_slice(
                 }
                 scan += 1;
             }
-            if let Some(lb) = lb_opt {
-                if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                    let orig_nl = count_token_newlines(&toks[i..=rb]);
-                    let inner = rewrite_p1_block_inner(
-                        &toks[lb + 1..rb],
-                        mutated_vars,
-                        p1_record_names,
-                        unwrap_outcome,
-                    );
-                    out.push_str(&pad_newlines(inner.trim().to_string(), orig_nl));
-                    i = rb + 1;
-                    continue;
-                }
+            if let Some(lb) = lb_opt
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                let orig_nl = count_token_newlines(&toks[i..=rb]);
+                let inner = rewrite_p1_block_inner(
+                    &toks[lb + 1..rb],
+                    mutated_vars,
+                    p1_record_names,
+                    unwrap_outcome,
+                );
+                out.push_str(&pad_newlines(inner.trim().to_string(), orig_nl));
+                i = rb + 1;
+                continue;
             }
         }
 
@@ -3309,27 +3249,26 @@ fn rewrite_p1_expr_slice(
         }
 
         // Rewrite `Ok(expr)` -> `expr` (or `0` for `Ok(())`) when `Outcome` is built-in P-1
-        if unwrap_outcome && toks[i].is_ident("Ok") {
-            if let Some(lp) = next_sig(toks, i + 1) {
-                if toks[lp].is_punct("(") {
-                    if let Some(rp) = find_matching_delim(toks, lp, "(", ")") {
-                        let inner = rewrite_p1_expr_slice(
-                            &toks[lp + 1..rp],
-                            mutated_vars,
-                            p1_record_names,
-                            unwrap_outcome,
-                        );
-                        let trimmed = inner.trim();
-                        if trimmed.is_empty() || trimmed == "()" {
-                            out.push('0');
-                        } else {
-                            out.push_str(trimmed);
-                        }
-                        i = rp + 1;
-                        continue;
-                    }
-                }
+        if unwrap_outcome
+            && toks[i].is_ident("Ok")
+            && let Some(lp) = next_sig(toks, i + 1)
+            && toks[lp].is_punct("(")
+            && let Some(rp) = find_matching_delim(toks, lp, "(", ")")
+        {
+            let inner = rewrite_p1_expr_slice(
+                &toks[lp + 1..rp],
+                mutated_vars,
+                p1_record_names,
+                unwrap_outcome,
+            );
+            let trimmed = inner.trim();
+            if trimmed.is_empty() || trimmed == "()" {
+                out.push('0');
+            } else {
+                out.push_str(trimmed);
             }
+            i = rp + 1;
+            continue;
         }
 
         // Strip postfix `?` try operator while preserving checked `/?`, `%?` and forbidden `?.`
@@ -3339,27 +3278,25 @@ fn rewrite_p1_expr_slice(
         }
 
         // Rewrite P-1 record constructor `RecName(f: v, ...)` -> `RecName { f: v, ... }`
-        if toks[i].kind == RawKind::Ident && p1_record_names.contains(&toks[i].text) {
-            if let Some(lp) = next_sig(toks, i + 1) {
-                if toks[lp].is_punct("(") {
-                    if let Some(rp) = find_matching_delim(toks, lp, "(", ")") {
-                        if looks_like_named_record_args(&toks[lp + 1..rp]) {
-                            out.push_str(&toks[i].text);
-                            out.push_str(" {");
-                            let inner = rewrite_p1_expr_slice(
-                                &toks[lp + 1..rp],
-                                mutated_vars,
-                                p1_record_names,
-                                unwrap_outcome,
-                            );
-                            out.push_str(&inner);
-                            out.push('}');
-                            i = rp + 1;
-                            continue;
-                        }
-                    }
-                }
-            }
+        if toks[i].kind == RawKind::Ident
+            && p1_record_names.contains(&toks[i].text)
+            && let Some(lp) = next_sig(toks, i + 1)
+            && toks[lp].is_punct("(")
+            && let Some(rp) = find_matching_delim(toks, lp, "(", ")")
+            && looks_like_named_record_args(&toks[lp + 1..rp])
+        {
+            out.push_str(&toks[i].text);
+            out.push_str(" {");
+            let inner = rewrite_p1_expr_slice(
+                &toks[lp + 1..rp],
+                mutated_vars,
+                p1_record_names,
+                unwrap_outcome,
+            );
+            out.push_str(&inner);
+            out.push('}');
+            i = rp + 1;
+            continue;
         }
 
         // Preserve `match` blocks untouched (Pass 1 handles match arm splitting & dot variants),
@@ -3379,56 +3316,56 @@ fn rewrite_p1_expr_slice(
                 }
                 cursor += 1;
             }
-            if let Some(lb) = lb_opt {
-                if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                    out.push_str(&toks[i].text);
-                    out.push_str(&rewrite_p1_expr_slice(
-                        &toks[i + 1..lb],
-                        mutated_vars,
-                        p1_record_names,
-                        unwrap_outcome,
-                    ));
-                    out.push_str(&render_tokens(&toks[lb..=rb]));
-                    i = rb + 1;
-                    continue;
-                }
+            if let Some(lb) = lb_opt
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                out.push_str(&toks[i].text);
+                out.push_str(&rewrite_p1_expr_slice(
+                    &toks[i + 1..lb],
+                    mutated_vars,
+                    p1_record_names,
+                    unwrap_outcome,
+                ));
+                out.push_str(&render_tokens(&toks[lb..=rb]));
+                i = rb + 1;
+                continue;
             }
         }
 
         // Recursively rewrite `{ ... }` blocks inside expressions (e.g., `if`/`else` branches)
-        if toks[i].is_punct("{") {
-            if let Some(rb) = find_matching_delim(toks, i, "{", "}") {
-                let prev_is_rec_name = match prev_sig(toks, i) {
-                    Some(p) => {
-                        toks[p].kind == RawKind::Ident
-                            && toks[p]
-                                .text
-                                .chars()
-                                .next()
-                                .is_some_and(|c| c.is_ascii_uppercase())
-                    }
-                    None => false,
-                };
-                out.push('{');
-                if prev_is_rec_name {
-                    out.push_str(&rewrite_p1_expr_slice(
-                        &toks[i + 1..rb],
-                        mutated_vars,
-                        p1_record_names,
-                        unwrap_outcome,
-                    ));
-                } else {
-                    out.push_str(&rewrite_p1_block_inner(
-                        &toks[i + 1..rb],
-                        mutated_vars,
-                        p1_record_names,
-                        unwrap_outcome,
-                    ));
+        if toks[i].is_punct("{")
+            && let Some(rb) = find_matching_delim(toks, i, "{", "}")
+        {
+            let prev_is_rec_name = match prev_sig(toks, i) {
+                Some(p) => {
+                    toks[p].kind == RawKind::Ident
+                        && toks[p]
+                            .text
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_uppercase())
                 }
-                out.push('}');
-                i = rb + 1;
-                continue;
+                None => false,
+            };
+            out.push('{');
+            if prev_is_rec_name {
+                out.push_str(&rewrite_p1_expr_slice(
+                    &toks[i + 1..rb],
+                    mutated_vars,
+                    p1_record_names,
+                    unwrap_outcome,
+                ));
+            } else {
+                out.push_str(&rewrite_p1_block_inner(
+                    &toks[i + 1..rb],
+                    mutated_vars,
+                    p1_record_names,
+                    unwrap_outcome,
+                ));
             }
+            out.push('}');
+            i = rb + 1;
+            continue;
         }
 
         out.push_str(&toks[i].text);
@@ -3522,25 +3459,25 @@ fn rewrite_p1_block_inner(
                 }
                 scan += 1;
             }
-            if let Some(lb) = lb_opt {
-                if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                    out.push_str(&rewrite_p1_expr_slice(
-                        &toks[stmt_start..lb],
-                        mutated_vars,
-                        p1_record_names,
-                        unwrap_outcome,
-                    ));
-                    out.push('{');
-                    out.push_str(&rewrite_p1_block_inner(
-                        &toks[lb + 1..rb],
-                        mutated_vars,
-                        p1_record_names,
-                        unwrap_outcome,
-                    ));
-                    out.push('}');
-                    i = rb + 1;
-                    continue;
-                }
+            if let Some(lb) = lb_opt
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                out.push_str(&rewrite_p1_expr_slice(
+                    &toks[stmt_start..lb],
+                    mutated_vars,
+                    p1_record_names,
+                    unwrap_outcome,
+                ));
+                out.push('{');
+                out.push_str(&rewrite_p1_block_inner(
+                    &toks[lb + 1..rb],
+                    mutated_vars,
+                    p1_record_names,
+                    unwrap_outcome,
+                ));
+                out.push('}');
+                i = rb + 1;
+                continue;
             }
         }
 
@@ -3555,19 +3492,19 @@ fn rewrite_p1_block_inner(
                 }
                 scan += 1;
             }
-            if let Some(lb) = lb_opt {
-                if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                    let orig_nl = count_token_newlines(&toks[stmt_start..=rb]);
-                    let inner = rewrite_p1_block_inner(
-                        &toks[lb + 1..rb],
-                        mutated_vars,
-                        p1_record_names,
-                        unwrap_outcome,
-                    );
-                    out.push_str(&pad_newlines(inner.trim().to_string(), orig_nl));
-                    i = rb + 1;
-                    continue;
-                }
+            if let Some(lb) = lb_opt
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                let orig_nl = count_token_newlines(&toks[stmt_start..=rb]);
+                let inner = rewrite_p1_block_inner(
+                    &toks[lb + 1..rb],
+                    mutated_vars,
+                    p1_record_names,
+                    unwrap_outcome,
+                );
+                out.push_str(&pad_newlines(inner.trim().to_string(), orig_nl));
+                i = rb + 1;
+                continue;
             }
         }
 
@@ -3607,7 +3544,9 @@ fn rewrite_p1_block_inner(
                 if single_atom {
                     out.push_str(&format!("{var_name} = {var_name} {op_str} {rhs_trimmed};"));
                 } else {
-                    out.push_str(&format!("{var_name} = {var_name} {op_str} ({rhs_trimmed});"));
+                    out.push_str(&format!(
+                        "{var_name} = {var_name} {op_str} ({rhs_trimmed});"
+                    ));
                 }
                 i = match semi_opt {
                     Some(semi_idx) => semi_idx + 1,
@@ -3763,11 +3702,11 @@ fn parse_p1_entity_method_body(body_toks: &[RawTok]) -> (Vec<String>, Vec<String
                     guards.push(cond);
                 }
                 if let Some(after_else) = next_sig(body_toks, else_idx + 1) {
-                    if body_toks[after_else].is_punct("{") {
-                        if let Some(rb) = find_matching_delim(body_toks, after_else, "{", "}") {
-                            i = rb + 1;
-                            continue;
-                        }
+                    if body_toks[after_else].is_punct("{")
+                        && let Some(rb) = find_matching_delim(body_toks, after_else, "{", "}")
+                    {
+                        i = rb + 1;
+                        continue;
                     }
                     let (end_idx, semi_opt) = scan_p1_expr_end(body_toks, after_else);
                     i = match semi_opt {
@@ -3882,34 +3821,32 @@ fn lower_p1_brace_type_decl(
         if body_toks[pos].is_ident("fn") {
             if let Some(mname_idx) = next_sig(body_toks, pos + 1) {
                 let mname = body_toks[mname_idx].text.clone();
-                if let Some(lp) = next_sig(body_toks, mname_idx + 1) {
-                    if body_toks[lp].is_punct("(") {
-                        if let Some(rp) = find_matching_delim(body_toks, lp, "(", ")") {
-                            let params_text = render_tokens_trimmed(&body_toks[lp + 1..rp]);
-                            let mut scan = rp + 1;
-                            let mut lb_opt = None;
-                            while scan < body_toks.len() {
-                                if body_toks[scan].is_punct("{") {
-                                    lb_opt = Some(scan);
-                                    break;
-                                }
-                                scan += 1;
-                            }
-                            if let Some(lb) = lb_opt {
-                                if let Some(rb) = find_matching_delim(body_toks, lb, "{", "}") {
-                                    let (guards, updates) =
-                                        parse_p1_entity_method_body(&body_toks[lb + 1..rb]);
-                                    methods.push(P1EntityMethod {
-                                        name: mname,
-                                        params_text,
-                                        guards,
-                                        updates,
-                                    });
-                                    i = rb + 1;
-                                    continue;
-                                }
-                            }
+                if let Some(lp) = next_sig(body_toks, mname_idx + 1)
+                    && body_toks[lp].is_punct("(")
+                    && let Some(rp) = find_matching_delim(body_toks, lp, "(", ")")
+                {
+                    let params_text = render_tokens_trimmed(&body_toks[lp + 1..rp]);
+                    let mut scan = rp + 1;
+                    let mut lb_opt = None;
+                    while scan < body_toks.len() {
+                        if body_toks[scan].is_punct("{") {
+                            lb_opt = Some(scan);
+                            break;
                         }
+                        scan += 1;
+                    }
+                    if let Some(lb) = lb_opt
+                        && let Some(rb) = find_matching_delim(body_toks, lb, "{", "}")
+                    {
+                        let (guards, updates) = parse_p1_entity_method_body(&body_toks[lb + 1..rb]);
+                        methods.push(P1EntityMethod {
+                            name: mname,
+                            params_text,
+                            guards,
+                            updates,
+                        });
+                        i = rb + 1;
+                        continue;
                     }
                 }
             }
@@ -3918,58 +3855,60 @@ fn lower_p1_brace_type_decl(
         }
 
         // Field declaration: `name: Type [= init]`
-        if body_toks[pos].kind == RawKind::Ident && !body_toks[pos].is_keyword() {
-            if let Some(colon) = next_sig(body_toks, pos + 1) {
-                if body_toks[colon].is_punct(":") {
-                    let fname = body_toks[pos].text.clone();
-                    let (line_end, semi_opt) = scan_p1_expr_end(body_toks, colon + 1);
-                    let field_slice = &body_toks[colon + 1..line_end];
-                    // Stop at trailing comma if present
-                    let mut effective_end = field_slice.len();
-                    let mut eq_rel = None;
-                    let mut paren: usize = 0;
-                    let mut angle: usize = 0;
-                    for (idx, t) in field_slice.iter().enumerate() {
-                        if t.is_punct("(") {
-                            paren += 1;
-                        } else if t.is_punct(")") {
-                            paren = paren.saturating_sub(1);
-                        } else if t.is_punct("<") {
-                            angle += 1;
-                        } else if t.is_punct(">") {
-                            angle = angle.saturating_sub(1);
-                        } else if paren == 0 && angle == 0 {
-                            if t.is_punct(",") {
-                                effective_end = idx;
-                                break;
-                            }
-                            if t.is_punct("=") && eq_rel.is_none() {
-                                eq_rel = Some(idx);
-                            }
-                        }
+        if body_toks[pos].kind == RawKind::Ident
+            && !body_toks[pos].is_keyword()
+            && let Some(colon) = next_sig(body_toks, pos + 1)
+            && body_toks[colon].is_punct(":")
+        {
+            let fname = body_toks[pos].text.clone();
+            let (line_end, semi_opt) = scan_p1_expr_end(body_toks, colon + 1);
+            let field_slice = &body_toks[colon + 1..line_end];
+            // Stop at trailing comma if present
+            let mut effective_end = field_slice.len();
+            let mut eq_rel = None;
+            let mut paren: usize = 0;
+            let mut angle: usize = 0;
+            for (idx, t) in field_slice.iter().enumerate() {
+                if t.is_punct("(") {
+                    paren += 1;
+                } else if t.is_punct(")") {
+                    paren = paren.saturating_sub(1);
+                } else if t.is_punct("<") {
+                    angle += 1;
+                } else if t.is_punct(">") {
+                    angle = angle.saturating_sub(1);
+                } else if paren == 0 && angle == 0 {
+                    if t.is_punct(",") {
+                        effective_end = idx;
+                        break;
                     }
-                    let (ty_str, init_opt) = match eq_rel {
-                        Some(eq_idx) => (
-                            render_tokens_trimmed(&field_slice[..eq_idx]),
-                            Some(render_tokens_trimmed(&field_slice[eq_idx + 1..effective_end])),
-                        ),
-                        None => (render_tokens_trimmed(&field_slice[..effective_end]), None),
-                    };
-                    state_names.insert(fname.clone());
-                    state_fields.push((fname, ty_str, init_opt));
-                    i = match semi_opt {
-                        Some(s) => s + 1,
-                        None => {
-                            if effective_end < field_slice.len() {
-                                colon + 1 + effective_end + 1
-                            } else {
-                                line_end
-                            }
-                        }
-                    };
-                    continue;
+                    if t.is_punct("=") && eq_rel.is_none() {
+                        eq_rel = Some(idx);
+                    }
                 }
             }
+            let (ty_str, init_opt) = match eq_rel {
+                Some(eq_idx) => (
+                    render_tokens_trimmed(&field_slice[..eq_idx]),
+                    Some(render_tokens_trimmed(
+                        &field_slice[eq_idx + 1..effective_end],
+                    )),
+                ),
+                None => (render_tokens_trimmed(&field_slice[..effective_end]), None),
+            };
+            state_names.insert(fname.clone());
+            state_fields.push((fname, ty_str, init_opt));
+            i = match semi_opt {
+                Some(s) => s + 1,
+                None => {
+                    if effective_end < field_slice.len() {
+                        colon + 1 + effective_end + 1
+                    } else {
+                        line_end
+                    }
+                }
+            };
+            continue;
         }
 
         i = pos + 1;
@@ -3977,8 +3916,8 @@ fn lower_p1_brace_type_decl(
 
     let has_invariants =
         !always_clauses.is_empty() || !keep_conserves.is_empty() || !never_exprs.is_empty();
-    let all_have_init = !state_fields.is_empty()
-        && state_fields.iter().all(|(_, _, init)| init.is_some());
+    let all_have_init =
+        !state_fields.is_empty() && state_fields.iter().all(|(_, _, init)| init.is_some());
 
     let rendered = if !methods.is_empty() && all_have_init {
         let mut lines = Vec::new();
@@ -4054,33 +3993,32 @@ fn desugar_p1_surface_constructs(toks: &[RawTok]) -> Result<(String, bool), Stri
             if depth == 0 && toks[i].is_ident("port") {
                 file_has_p1 = true;
             }
-            if depth == 0 && toks[i].is_ident("type") {
-                if let Some(name_idx) = next_sig(toks, i + 1) {
-                    if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                        let tname = toks[name_idx].text.clone();
-                        declared_type_names.insert(tname.clone());
-                        let mut after_name = next_sig(toks, name_idx + 1);
-                        if let Some(lt) = after_name {
-                            if toks[lt].is_punct("<") {
-                                if let Some(gt) = find_matching_angle_end(toks, lt) {
-                                    after_name = next_sig(toks, gt + 1);
-                                }
-                            }
-                        }
-                        if let Some(tok_idx) = after_name {
-                            if toks[tok_idx].is_punct("(") {
-                                p1_record_names.insert(tname);
-                                file_has_p1 = true;
-                            } else if toks[tok_idx].is_punct("{") {
-                                file_has_p1 = true;
-                            } else if toks[tok_idx].is_punct("=") {
-                                if let Some(rhs) = next_sig(toks, tok_idx + 1) {
-                                    if toks[rhs].is_punct("|") {
-                                        file_has_p1 = true;
-                                    }
-                                }
-                            }
-                        }
+            if depth == 0
+                && toks[i].is_ident("type")
+                && let Some(name_idx) = next_sig(toks, i + 1)
+                && toks[name_idx].kind == RawKind::Ident
+                && !toks[name_idx].is_keyword()
+            {
+                let tname = toks[name_idx].text.clone();
+                declared_type_names.insert(tname.clone());
+                let mut after_name = next_sig(toks, name_idx + 1);
+                if let Some(lt) = after_name
+                    && toks[lt].is_punct("<")
+                    && let Some(gt) = find_matching_angle_end(toks, lt)
+                {
+                    after_name = next_sig(toks, gt + 1);
+                }
+                if let Some(tok_idx) = after_name {
+                    if toks[tok_idx].is_punct("(") {
+                        p1_record_names.insert(tname);
+                        file_has_p1 = true;
+                    } else if toks[tok_idx].is_punct("{") {
+                        file_has_p1 = true;
+                    } else if toks[tok_idx].is_punct("=")
+                        && let Some(rhs) = next_sig(toks, tok_idx + 1)
+                        && toks[rhs].is_punct("|")
+                    {
+                        file_has_p1 = true;
                     }
                 }
             }
@@ -4115,343 +4053,295 @@ fn desugar_p1_surface_constructs(toks: &[RawTok]) -> Result<(String, bool), Stri
             let vis = if is_pub { "pub " } else { "" };
 
             // A. Top-level `type` declarations
-            if toks[kw_idx].is_ident("type") {
-                if let Some(name_idx) = next_sig(toks, kw_idx + 1) {
-                    if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                        let type_name = toks[name_idx].text.clone();
-                        let mut gen_text = String::new();
-                        let mut after_name = next_sig(toks, name_idx + 1);
-                        if let Some(lt) = after_name {
-                            if toks[lt].is_punct("<") {
-                                if let Some(gt) = find_matching_angle_end(toks, lt) {
-                                    gen_text = render_tokens(&toks[lt..=gt]);
-                                    after_name = next_sig(toks, gt + 1);
+            if toks[kw_idx].is_ident("type")
+                && let Some(name_idx) = next_sig(toks, kw_idx + 1)
+                && toks[name_idx].kind == RawKind::Ident
+                && !toks[name_idx].is_keyword()
+            {
+                let type_name = toks[name_idx].text.clone();
+                let mut gen_text = String::new();
+                let mut after_name = next_sig(toks, name_idx + 1);
+                if let Some(lt) = after_name
+                    && toks[lt].is_punct("<")
+                    && let Some(gt) = find_matching_angle_end(toks, lt)
+                {
+                    gen_text = render_tokens(&toks[lt..=gt]);
+                    after_name = next_sig(toks, gt + 1);
+                }
+
+                if let Some(tok_idx) = after_name {
+                    // A1. P-1 parenthesized record: `type Name(f: T, ...) [{ always ... }]`
+                    if toks[tok_idx].is_punct("(")
+                        && let Some(rp) = find_matching_delim(toks, tok_idx, "(", ")")
+                    {
+                        let mut end_incl = rp;
+                        if let Some(after_rp) = next_sig(toks, rp + 1)
+                            && toks[after_rp].is_punct("{")
+                            && let Some(rb) = find_matching_delim(toks, after_rp, "{", "}")
+                        {
+                            end_incl = rb;
+                        }
+                        let orig_nl = count_token_newlines(&toks[decl_start..=end_incl]);
+                        let fields_inner = render_tokens(&toks[tok_idx + 1..rp]);
+                        let rewritten =
+                            format!("{vis}type {type_name}{gen_text} = {{{fields_inner}}};");
+                        out.push_str(&pad_newlines(rewritten, orig_nl));
+                        changed = true;
+                        i = end_incl + 1;
+                        continue;
+                    }
+
+                    // A2. P-1 brace entity/design/record without `=`: `type Name { ... }`
+                    if toks[tok_idx].is_punct("{")
+                        && let Some(rb) = find_matching_delim(toks, tok_idx, "{", "}")
+                    {
+                        let orig_nl = count_token_newlines(&toks[decl_start..=rb]);
+                        let rewritten = lower_p1_brace_type_decl(
+                            vis,
+                            &type_name,
+                            &toks[tok_idx + 1..rb],
+                            orig_nl,
+                        );
+                        out.push_str(&rewritten);
+                        changed = true;
+                        i = rb + 1;
+                        continue;
+                    }
+
+                    // A3. P-1 enum: `type Name = | V1 | V2(x: T)` or semicolon-less `type Name = V1 | V2`
+                    if toks[tok_idx].is_punct("=")
+                        && let Some(rhs_idx) = next_sig(toks, tok_idx + 1)
+                        && (toks[rhs_idx].is_punct("|")
+                            || (toks[rhs_idx].kind == RawKind::Ident
+                                && !toks[rhs_idx].is_keyword()))
+                    {
+                        let had_leading_pipe = toks[rhs_idx].is_punct("|");
+                        let mut cursor_opt = if had_leading_pipe {
+                            next_sig(toks, rhs_idx + 1)
+                        } else {
+                            Some(rhs_idx)
+                        };
+                        let mut variants: Vec<String> = Vec::new();
+                        let mut had_payload = false;
+                        let mut last_consumed = rhs_idx;
+
+                        while let Some(v_idx) = cursor_opt {
+                            if toks[v_idx].kind != RawKind::Ident || toks[v_idx].is_keyword() {
+                                break;
+                            }
+                            variants.push(toks[v_idx].text.clone());
+                            last_consumed = v_idx;
+
+                            let mut after_v = next_sig(toks, v_idx + 1);
+                            if let Some(lp) = after_v
+                                && toks[lp].is_punct("(")
+                            {
+                                if let Some(rp) = find_matching_delim(toks, lp, "(", ")") {
+                                    had_payload = true;
+                                    last_consumed = rp;
+                                    after_v = next_sig(toks, rp + 1);
+                                } else {
+                                    break;
                                 }
                             }
+
+                            if let Some(pipe_idx) = after_v
+                                && toks[pipe_idx].is_punct("|")
+                            {
+                                last_consumed = pipe_idx;
+                                cursor_opt = next_sig(toks, pipe_idx + 1);
+                                continue;
+                            }
+                            break;
                         }
 
-                        if let Some(tok_idx) = after_name {
-                            // A1. P-1 parenthesized record: `type Name(f: T, ...) [{ always ... }]`
-                            if toks[tok_idx].is_punct("(") {
-                                if let Some(rp) = find_matching_delim(toks, tok_idx, "(", ")") {
-                                    let mut end_incl = rp;
-                                    if let Some(after_rp) = next_sig(toks, rp + 1) {
-                                        if toks[after_rp].is_punct("{") {
-                                            if let Some(rb) =
-                                                find_matching_delim(toks, after_rp, "{", "}")
-                                            {
-                                                end_incl = rb;
-                                            }
-                                        }
-                                    }
-                                    let orig_nl = count_token_newlines(&toks[decl_start..=end_incl]);
-                                    let fields_inner = render_tokens(&toks[tok_idx + 1..rp]);
-                                    let rewritten = format!(
-                                        "{vis}type {type_name}{gen_text} = {{{fields_inner}}};"
-                                    );
-                                    out.push_str(&pad_newlines(rewritten, orig_nl));
-                                    changed = true;
-                                    i = end_incl + 1;
-                                    continue;
-                                }
-                            }
+                        let after_last = next_sig(toks, last_consumed + 1);
+                        let semi_idx_opt = match after_last {
+                            Some(idx) if toks[idx].is_punct(";") => Some(idx),
+                            _ => None,
+                        };
+                        let needs_rewrite = !variants.is_empty()
+                            && (had_leading_pipe
+                                || had_payload
+                                || (semi_idx_opt.is_none()
+                                    && variants.len() >= 2
+                                    && is_p1_top_level_boundary(toks, after_last)));
 
-                            // A2. P-1 brace entity/design/record without `=`: `type Name { ... }`
-                            if toks[tok_idx].is_punct("{") {
-                                if let Some(rb) = find_matching_delim(toks, tok_idx, "{", "}") {
-                                    let orig_nl = count_token_newlines(&toks[decl_start..=rb]);
-                                    let rewritten = lower_p1_brace_type_decl(
-                                        vis,
-                                        &type_name,
-                                        &toks[tok_idx + 1..rb],
-                                        orig_nl,
-                                    );
-                                    out.push_str(&rewritten);
-                                    changed = true;
-                                    i = rb + 1;
-                                    continue;
-                                }
-                            }
-
-                            // A3. P-1 enum: `type Name = | V1 | V2(x: T)` or semicolon-less `type Name = V1 | V2`
-                            if toks[tok_idx].is_punct("=") {
-                                if let Some(rhs_idx) = next_sig(toks, tok_idx + 1) {
-                                    if toks[rhs_idx].is_punct("|")
-                                        || (toks[rhs_idx].kind == RawKind::Ident
-                                            && !toks[rhs_idx].is_keyword())
-                                    {
-                                        let had_leading_pipe = toks[rhs_idx].is_punct("|");
-                                        let mut cursor_opt = if had_leading_pipe {
-                                            next_sig(toks, rhs_idx + 1)
-                                        } else {
-                                            Some(rhs_idx)
-                                        };
-                                        let mut variants: Vec<String> = Vec::new();
-                                        let mut had_payload = false;
-                                        let mut last_consumed = rhs_idx;
-
-                                        while let Some(v_idx) = cursor_opt {
-                                            if toks[v_idx].kind != RawKind::Ident
-                                                || toks[v_idx].is_keyword()
-                                            {
-                                                break;
-                                            }
-                                            variants.push(toks[v_idx].text.clone());
-                                            last_consumed = v_idx;
-
-                                            let mut after_v = next_sig(toks, v_idx + 1);
-                                            if let Some(lp) = after_v {
-                                                if toks[lp].is_punct("(") {
-                                                    if let Some(rp) =
-                                                        find_matching_delim(toks, lp, "(", ")")
-                                                    {
-                                                        had_payload = true;
-                                                        last_consumed = rp;
-                                                        after_v = next_sig(toks, rp + 1);
-                                                    } else {
-                                                        break;
-                                                    }
-                                                }
-                                            }
-
-                                            if let Some(pipe_idx) = after_v {
-                                                if toks[pipe_idx].is_punct("|") {
-                                                    last_consumed = pipe_idx;
-                                                    cursor_opt = next_sig(toks, pipe_idx + 1);
-                                                    continue;
-                                                }
-                                            }
-                                            break;
-                                        }
-
-                                        let after_last = next_sig(toks, last_consumed + 1);
-                                        let semi_idx_opt = match after_last {
-                                            Some(idx) if toks[idx].is_punct(";") => Some(idx),
-                                            _ => None,
-                                        };
-                                        let needs_rewrite = !variants.is_empty()
-                                            && (had_leading_pipe
-                                                || had_payload
-                                                || (semi_idx_opt.is_none()
-                                                    && variants.len() >= 2
-                                                    && is_p1_top_level_boundary(toks, after_last)));
-
-                                        if needs_rewrite {
-                                            let end_incl = semi_idx_opt.unwrap_or(last_consumed);
-                                            let orig_nl =
-                                                count_token_newlines(&toks[decl_start..=end_incl]);
-                                            let rewritten = format!(
-                                                "{vis}type {type_name}{gen_text} = {};",
-                                                variants.join(" | ")
-                                            );
-                                            out.push_str(&pad_newlines(rewritten, orig_nl));
-                                            changed = true;
-                                            i = end_incl + 1;
-                                            continue;
-                                        }
-                                    }
-                                }
-                            }
+                        if needs_rewrite {
+                            let end_incl = semi_idx_opt.unwrap_or(last_consumed);
+                            let orig_nl = count_token_newlines(&toks[decl_start..=end_incl]);
+                            let rewritten = format!(
+                                "{vis}type {type_name}{gen_text} = {};",
+                                variants.join(" | ")
+                            );
+                            out.push_str(&pad_newlines(rewritten, orig_nl));
+                            changed = true;
+                            i = end_incl + 1;
+                            continue;
                         }
                     }
                 }
             }
 
             // B. Top-level `port Name { fn op(...) -> Ret }` -> `effect Name { fn op(...) -> Ret; }`
-            if toks[kw_idx].is_ident("port") {
-                if let Some(name_idx) = next_sig(toks, kw_idx + 1) {
-                    if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                        if let Some(lb) = next_sig(toks, name_idx + 1) {
-                            if toks[lb].is_punct("{") {
-                                if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                    let port_name = &toks[name_idx].text;
-                                    let orig_nl = count_token_newlines(&toks[decl_start..=rb]);
-                                    let inner = &toks[lb + 1..rb];
-                                    let mut ops_out = Vec::new();
-                                    let mut cur: usize = 0;
-                                    while let Some(pos) = next_sig(inner, cur) {
-                                        let op_name_idx = if inner[pos].is_ident("fn") {
-                                            match next_sig(inner, pos + 1) {
-                                                Some(n) => n,
-                                                None => break,
-                                            }
-                                        } else {
-                                            pos
-                                        };
-                                        let op_name = &inner[op_name_idx].text;
-                                        if let Some(lp) = next_sig(inner, op_name_idx + 1) {
-                                            if inner[lp].is_punct("(") {
-                                                if let Some(rp) =
-                                                    find_matching_delim(inner, lp, "(", ")")
-                                                {
-                                                    let params_str =
-                                                        render_tokens(&inner[lp..=rp]);
-                                                    let mut next_cur = rp + 1;
-                                                    let mut ret_str = "Int".to_string();
-                                                    if let Some(arrow) = next_sig(inner, rp + 1) {
-                                                        if inner[arrow].is_punct("->") {
-                                                            let mut t_end = arrow + 1;
-                                                            let mut t_angle: usize = 0;
-                                                            let mut t_paren: usize = 0;
-                                                            let mut semi_opt = None;
-                                                            while t_end < inner.len() {
-                                                                if inner[t_end].is_punct("<") {
-                                                                    t_angle += 1;
-                                                                } else if inner[t_end].is_punct(">") {
-                                                                    t_angle = t_angle.saturating_sub(1);
-                                                                } else if inner[t_end].is_punct("(") {
-                                                                    t_paren += 1;
-                                                                } else if inner[t_end].is_punct(")") {
-                                                                    t_paren = t_paren.saturating_sub(1);
-                                                                } else if t_angle == 0 && t_paren == 0 {
-                                                                    if inner[t_end].is_punct(";") {
-                                                                        semi_opt = Some(t_end);
-                                                                        break;
-                                                                    }
-                                                                    if (inner[t_end].kind == RawKind::Whitespace
-                                                                        && inner[t_end].text.contains('\n'))
-                                                                        || inner[t_end].is_ident("fn")
-                                                                    {
-                                                                        break;
-                                                                    }
-                                                                }
-                                                                t_end += 1;
-                                                            }
-                                                            ret_str = unwrap_p1_outcome_type(
-                                                                &inner[arrow + 1..t_end],
-                                                                unwrap_outcome,
-                                                            );
-                                                            next_cur = match semi_opt {
-                                                                Some(s) => s + 1,
-                                                                None => t_end,
-                                                            };
-                                                        }
-                                                    }
-                                                    ops_out.push(format!(
-                                                        "    fn {op_name}{params_str} -> {ret_str};"
-                                                    ));
-                                                    cur = next_cur;
-                                                    continue;
-                                                }
-                                            }
-                                        }
-                                        cur = pos + 1;
-                                    }
-                                    let rewritten = format!(
-                                        "{vis}effect {port_name} {{\n{}\n}}",
-                                        ops_out.join("\n")
-                                    );
-                                    out.push_str(&pad_newlines(rewritten, orig_nl));
-                                    changed = true;
-                                    i = rb + 1;
-                                    continue;
-                                }
-                            }
+            if toks[kw_idx].is_ident("port")
+                && let Some(name_idx) = next_sig(toks, kw_idx + 1)
+                && toks[name_idx].kind == RawKind::Ident
+                && !toks[name_idx].is_keyword()
+                && let Some(lb) = next_sig(toks, name_idx + 1)
+                && toks[lb].is_punct("{")
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                let port_name = &toks[name_idx].text;
+                let orig_nl = count_token_newlines(&toks[decl_start..=rb]);
+                let inner = &toks[lb + 1..rb];
+                let mut ops_out = Vec::new();
+                let mut cur: usize = 0;
+                while let Some(pos) = next_sig(inner, cur) {
+                    let op_name_idx = if inner[pos].is_ident("fn") {
+                        match next_sig(inner, pos + 1) {
+                            Some(n) => n,
+                            None => break,
                         }
+                    } else {
+                        pos
+                    };
+                    let op_name = &inner[op_name_idx].text;
+                    if let Some(lp) = next_sig(inner, op_name_idx + 1)
+                        && inner[lp].is_punct("(")
+                        && let Some(rp) = find_matching_delim(inner, lp, "(", ")")
+                    {
+                        let params_str = render_tokens(&inner[lp..=rp]);
+                        let mut next_cur = rp + 1;
+                        let mut ret_str = "Int".to_string();
+                        if let Some(arrow) = next_sig(inner, rp + 1)
+                            && inner[arrow].is_punct("->")
+                        {
+                            let mut t_end = arrow + 1;
+                            let mut t_angle: usize = 0;
+                            let mut t_paren: usize = 0;
+                            let mut semi_opt = None;
+                            while t_end < inner.len() {
+                                if inner[t_end].is_punct("<") {
+                                    t_angle += 1;
+                                } else if inner[t_end].is_punct(">") {
+                                    t_angle = t_angle.saturating_sub(1);
+                                } else if inner[t_end].is_punct("(") {
+                                    t_paren += 1;
+                                } else if inner[t_end].is_punct(")") {
+                                    t_paren = t_paren.saturating_sub(1);
+                                } else if t_angle == 0 && t_paren == 0 {
+                                    if inner[t_end].is_punct(";") {
+                                        semi_opt = Some(t_end);
+                                        break;
+                                    }
+                                    if (inner[t_end].kind == RawKind::Whitespace
+                                        && inner[t_end].text.contains('\n'))
+                                        || inner[t_end].is_ident("fn")
+                                    {
+                                        break;
+                                    }
+                                }
+                                t_end += 1;
+                            }
+                            ret_str =
+                                unwrap_p1_outcome_type(&inner[arrow + 1..t_end], unwrap_outcome);
+                            next_cur = match semi_opt {
+                                Some(s) => s + 1,
+                                None => t_end,
+                            };
+                        }
+                        ops_out.push(format!("    fn {op_name}{params_str} -> {ret_str};"));
+                        cur = next_cur;
+                        continue;
                     }
+                    cur = pos + 1;
                 }
+                let rewritten = format!("{vis}effect {port_name} {{\n{}\n}}", ops_out.join("\n"));
+                out.push_str(&pad_newlines(rewritten, orig_nl));
+                changed = true;
+                i = rb + 1;
+                continue;
             }
 
             // C. Top-level `fn` with P-1 header (`! Effect` / `Outcome<T, E>`) or P-1 body
-            if toks[kw_idx].is_ident("fn") {
-                if let Some(name_idx) = next_sig(toks, kw_idx + 1) {
-                    if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                        let mut lp_scan = next_sig(toks, name_idx + 1);
-                        if let Some(lt) = lp_scan {
-                            if toks[lt].is_punct("<") {
-                                if let Some(gt) = find_matching_angle_end(toks, lt) {
-                                    lp_scan = next_sig(toks, gt + 1);
-                                }
-                            }
+            if toks[kw_idx].is_ident("fn")
+                && let Some(name_idx) = next_sig(toks, kw_idx + 1)
+                && toks[name_idx].kind == RawKind::Ident
+                && !toks[name_idx].is_keyword()
+            {
+                let mut lp_scan = next_sig(toks, name_idx + 1);
+                if let Some(lt) = lp_scan
+                    && toks[lt].is_punct("<")
+                    && let Some(gt) = find_matching_angle_end(toks, lt)
+                {
+                    lp_scan = next_sig(toks, gt + 1);
+                }
+                if let Some(lp) = lp_scan
+                    && toks[lp].is_punct("(")
+                    && let Some(rp) = find_matching_delim(toks, lp, "(", ")")
+                {
+                    let mut scan = rp + 1;
+                    let mut lb_opt = None;
+                    while scan < toks.len() {
+                        if toks[scan].is_punct("{") {
+                            lb_opt = Some(scan);
+                            break;
                         }
-                        if let Some(lp) = lp_scan {
-                            if toks[lp].is_punct("(") {
-                                if let Some(rp) = find_matching_delim(toks, lp, "(", ")") {
-                                    let mut scan = rp + 1;
-                                    let mut lb_opt = None;
-                                    while scan < toks.len() {
-                                        if toks[scan].is_punct("{") {
-                                            lb_opt = Some(scan);
-                                            break;
-                                        }
-                                        if toks[scan].is_punct(";") {
-                                            break;
-                                        }
-                                        scan += 1;
-                                    }
-                                    if let Some(body_lb) = lb_opt {
-                                        if let Some(body_rb) =
-                                            find_matching_delim(toks, body_lb, "{", "}")
-                                        {
-                                            let ret_and_eff = &toks[rp + 1..body_lb];
-                                            let bang_rel = ret_and_eff
-                                                .iter()
-                                                .position(|t| t.is_punct("!"));
-                                            let has_outcome_ret = unwrap_outcome
-                                                && ret_and_eff
-                                                    .iter()
-                                                    .any(|t| t.is_ident("Outcome"));
-                                            let body_slice = &toks[body_lb + 1..body_rb];
-                                            let body_has_p1 = slice_has_p1_body_markers(
-                                                body_slice,
-                                                &p1_record_names,
-                                                unwrap_outcome,
-                                            );
+                        if toks[scan].is_punct(";") {
+                            break;
+                        }
+                        scan += 1;
+                    }
+                    if let Some(body_lb) = lb_opt
+                        && let Some(body_rb) = find_matching_delim(toks, body_lb, "{", "}")
+                    {
+                        let ret_and_eff = &toks[rp + 1..body_lb];
+                        let bang_rel = ret_and_eff.iter().position(|t| t.is_punct("!"));
+                        let has_outcome_ret =
+                            unwrap_outcome && ret_and_eff.iter().any(|t| t.is_ident("Outcome"));
+                        let body_slice = &toks[body_lb + 1..body_rb];
+                        let body_has_p1 =
+                            slice_has_p1_body_markers(body_slice, &p1_record_names, unwrap_outcome);
 
-                                            if file_has_p1
-                                                || bang_rel.is_some()
-                                                || has_outcome_ret
-                                                || body_has_p1
-                                            {
-                                                out.push_str(&render_tokens(&toks[decl_start..=rp]));
+                        if file_has_p1 || bang_rel.is_some() || has_outcome_ret || body_has_p1 {
+                            out.push_str(&render_tokens(&toks[decl_start..=rp]));
 
-                                                // Rewrite return type & `! Effect` clause
-                                                if let Some(arrow_rel) = ret_and_eff
-                                                    .iter()
-                                                    .position(|t| t.is_punct("->"))
-                                                {
-                                                    out.push_str(&render_tokens(
-                                                        &ret_and_eff[..=arrow_rel],
-                                                    ));
-                                                    let ret_end =
-                                                        bang_rel.unwrap_or(ret_and_eff.len());
-                                                    let ret_ty = unwrap_p1_outcome_type(
-                                                        &ret_and_eff[arrow_rel + 1..ret_end],
-                                                        unwrap_outcome,
-                                                    );
-                                                    out.push(' ');
-                                                    out.push_str(&ret_ty);
-                                                    out.push(' ');
-                                                    if let Some(b_rel) = bang_rel {
-                                                        let effs = render_tokens_trimmed(
-                                                            &ret_and_eff[b_rel + 1..],
-                                                        );
-                                                        out.push_str("with ");
-                                                        out.push_str(&effs);
-                                                        out.push(' ');
-                                                    }
-                                                } else {
-                                                    out.push_str(&render_tokens(ret_and_eff));
-                                                }
-
-                                                let mutated_vars =
-                                                    collect_p1_mutated_vars(body_slice);
-                                                out.push('{');
-                                                out.push_str(&rewrite_p1_block_inner(
-                                                    body_slice,
-                                                    &mutated_vars,
-                                                    &p1_record_names,
-                                                    unwrap_outcome,
-                                                ));
-                                                out.push('}');
-                                                changed = true;
-                                                i = body_rb + 1;
-                                                continue;
-                                            }
-                                        }
-                                    }
+                            // Rewrite return type & `! Effect` clause
+                            if let Some(arrow_rel) =
+                                ret_and_eff.iter().position(|t| t.is_punct("->"))
+                            {
+                                out.push_str(&render_tokens(&ret_and_eff[..=arrow_rel]));
+                                let ret_end = bang_rel.unwrap_or(ret_and_eff.len());
+                                let ret_ty = unwrap_p1_outcome_type(
+                                    &ret_and_eff[arrow_rel + 1..ret_end],
+                                    unwrap_outcome,
+                                );
+                                out.push(' ');
+                                out.push_str(&ret_ty);
+                                out.push(' ');
+                                if let Some(b_rel) = bang_rel {
+                                    let effs = render_tokens_trimmed(&ret_and_eff[b_rel + 1..]);
+                                    out.push_str("with ");
+                                    out.push_str(&effs);
+                                    out.push(' ');
                                 }
+                            } else {
+                                out.push_str(&render_tokens(ret_and_eff));
                             }
+
+                            let mutated_vars = collect_p1_mutated_vars(body_slice);
+                            out.push('{');
+                            out.push_str(&rewrite_p1_block_inner(
+                                body_slice,
+                                &mutated_vars,
+                                &p1_record_names,
+                                unwrap_outcome,
+                            ));
+                            out.push('}');
+                            changed = true;
+                            i = body_rb + 1;
+                            continue;
                         }
                     }
                 }
@@ -4472,7 +4362,6 @@ fn desugar_p1_surface_constructs(toks: &[RawTok]) -> Result<(String, bool), Stri
     }
     Ok((out, true))
 }
-
 
 // ============================================================================
 // Unit Tests

@@ -18,38 +18,50 @@
 //! synthesizes all mechanical concurrency plumbing.
 //!
 //! ## Dimension `#11`: Structured Cancellation & Async-Drop Finalizer Lowering
-//! - **Intent surface (+0 keywords)**: Existing `within <dur> { ... }` scopes
+//!
+//!   **Intent surface (+0 keywords)**: Existing `within <dur> { ... }` scopes
 //!   and linear leases (`std/task.gift` `NurseryScope`, `CancellationToken`).
-//! - **Pareto frontier**: Ad-hoc `Drop` cannot await async release, and
+//!
+//!   **Pareto frontier**: Ad-hoc `Drop` cannot await async release, and
 //!   unstructured `select!` drops corrupt partial side effects; manual
 //!   `try/finally` async coloring adds syntax tax. Lowering every `within`
 //!   scope and its acquired leases into a static reverse-acquisition (LIFO)
 //!   chain of [`UnmaskableFinalizer`] `PersistedCps` states achieves:
-//!   1. Zero leaked leases or orphaned child tasks on `Cancel` or `Fail`.
-//!   2. Unmaskable cleanup execution bounded by an explicit `drain_budget_ms`
+//!
+//!   Zero leaked leases or orphaned child tasks on `Cancel` or `Fail`.
+//!
+//!   Unmaskable cleanup execution bounded by an explicit `drain_budget_ms`
 //!      (escalating to `OutcomeSeverity::Halt` only on drain budget overrun).
-//!   3. Strict preservation of the 4-way recovery lattice
+//!
+//!   Strict preservation of the 4-way recovery lattice
 //!      (`Ok(0) < Fail(1) < Cancel(2) < Halt(3)`), preventing cleanup from
 //!      downgrading uncertain `Cancel`/`Halt` states into retryable `Ok`/`Fail`.
 //!
 //! ## Dimension `#12`: Credit-Based Bounded Backpressure
-//! - **Intent surface (+0 keywords)**: Existing `std/stream.gift` finite
+//!
+//!   **Intent surface (+0 keywords)**: Existing `std/stream.gift` finite
 //!   `max_in_flight` capacities and `BackpressureMode` (`Block`, `DropNewest`,
 //!   `RouteDeadLetter`).
-//! - **Pareto frontier**: Unbounded push queues cause OOM collapse under burst
+//!
+//!   **Pareto frontier**: Unbounded push queues cause OOM collapse under burst
 //!   load; runtime-only semaphores risk permit leaks. Static pull-based linear
 //!   [`CreditToken`] conservation (`granted + in_flight == capacity` with
 //!   `capacity > 0`) plus acyclic demand verification across
 //!   [`BoundedStreamGraph`] achieves:
-//!   1. Zero unbounded queues anywhere in the stream topology.
-//!   2. Exact compile-time memory ceiling (`sum(capacity * max_chunk_bytes)`).
-//!   3. Zero credit-wait deadlocks across blocking edges via deterministic
+//!
+//!   Zero unbounded queues anywhere in the stream topology.
+//!
+//!   Exact compile-time memory ceiling (`sum(capacity * max_chunk_bytes)`).
+//!
+//!   Zero credit-wait deadlocks across blocking edges via deterministic
 //!      topological ordering.
 //!
 //! ## Dimension `#13`: Static Lock-Order Partial Order & Starvation Guard
-//! - **Intent surface (+0 keywords)**: Ordinary resource/lock acquisitions
+//!
+//!   **Intent surface (+0 keywords)**: Ordinary resource/lock acquisitions
 //!   with zero manual lock-rank annotations.
-//! - **Pareto frontier**: Runtime deadlock detection fails only in production,
+//!
+//!   **Pareto frontier**: Runtime deadlock detection fails only in production,
 //!   while manual numeric lock levels force brittle global renumbering. Static
 //!   directed-graph cycle analysis over [`LockHierarchyGraph`]
 //!   (`E-CONC-LOCK-ORDER-CYCLE`) proves deadlock freedom for all static
@@ -58,9 +70,11 @@
 //!   tickets) to guarantee starvation-free scheduling under contention.
 //!
 //! ## Dimension `#14`: Zero-Cost `PersistedCps` Scheduler Target Switch
-//! - **Intent surface (+0 keywords)**: A single `[runtime] scheduler = "..."`
+//!
+//!   **Intent surface (+0 keywords)**: A single `[runtime] scheduler = "..."`
 //!   entry in `gift.toml`; Gift source code stays 100% executor-agnostic.
-//! - **Pareto frontier**: Trait-object executors (`Box<dyn Future>`) impose
+//!
+//!   **Pareto frontier**: Trait-object executors (`Box<dyn Future>`) impose
 //!   heap allocation and vtable overhead incompatible with `#![no_std]` 16 KiB
 //!   embedded targets and break DST replay. Compile-time monomorphization of
 //!   verified `PersistedCps` state machines onto [`SchedulerTarget`]
@@ -130,11 +144,7 @@ impl OutcomeSeverity {
     /// retryable `Ok` or `Fail`.
     #[must_use]
     pub fn join(self, other: Self) -> Self {
-        if self >= other {
-            self
-        } else {
-            other
-        }
+        if self >= other { self } else { other }
     }
 
     /// Numeric lattice rank (`0..=3`) matching `std.core.outcome_rank`.
@@ -228,7 +238,11 @@ pub struct CancellationLoweringError {
 
 impl fmt::Display for CancellationLoweringError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "[{}] scope {}: {}", self.code, self.scope_id, self.detail)
+        write!(
+            f,
+            "[{}] scope {}: {}",
+            self.code, self.scope_id, self.detail
+        )
     }
 }
 
@@ -238,11 +252,14 @@ impl std::error::Error for CancellationLoweringError {}
 /// deterministic reverse-order (LIFO) chain of unmaskable async-drop CPS states.
 ///
 /// Guarantees:
-/// - Every finalizer runs in strict reverse acquisition order (`acquisition_order`
+///
+///   Every finalizer runs in strict reverse acquisition order (`acquisition_order`
 ///   descending, deterministic `finalizer_id` tie-break).
-/// - Every lowered cleanup state is strictly `unmaskable = true` with a bounded
+///
+///   Every lowered cleanup state is strictly `unmaskable = true` with a bounded
 ///   `drain_budget_ms > 0` that escalates to [`OutcomeSeverity::Halt`] on overrun.
-/// - Duplicate `lease_id` bindings within a scope are rejected statically.
+///
+///   Duplicate `lease_id` bindings within a scope are rejected statically.
 pub fn lower_structured_cancellation(
     scope: &CancellationScope,
 ) -> Result<LoweredCancellationPlan, CancellationLoweringError> {
@@ -324,14 +341,13 @@ pub fn lower_structured_cancellation(
                 ),
             });
         }
-        total_drain_budget_ms =
-            total_drain_budget_ms
-                .checked_add(fin.drain_budget_ms)
-                .ok_or_else(|| CancellationLoweringError {
-                    code: ERR_CONC_UNBOUNDED_FINALIZER,
-                    scope_id: scope.scope_id,
-                    detail: "total drain_budget_ms overflowed u64".to_string(),
-                })?;
+        total_drain_budget_ms = total_drain_budget_ms
+            .checked_add(fin.drain_budget_ms)
+            .ok_or_else(|| CancellationLoweringError {
+                code: ERR_CONC_UNBOUNDED_FINALIZER,
+                scope_id: scope.scope_id,
+                detail: "total drain_budget_ms overflowed u64".to_string(),
+            })?;
 
         ordered_finalizers.insert((fin.acquisition_order, fin.finalizer_id.clone()), fin);
     }
@@ -380,12 +396,8 @@ pub fn lower_structured_cancellation(
         });
     }
 
-    let emitted_cps_rust = emit_cancellation_cps_rust(
-        scope,
-        &entry_state,
-        &cleanup_chain,
-        &terminal_join_state,
-    );
+    let emitted_cps_rust =
+        emit_cancellation_cps_rust(scope, &entry_state, &cleanup_chain, &terminal_join_state);
 
     Ok(LoweredCancellationPlan {
         scope_id: scope.scope_id,
@@ -407,7 +419,11 @@ fn emit_cancellation_cps_rust(
     terminal_join_state: &str,
 ) -> String {
     let mut out = String::new();
-    let enum_name = format!("Scope{}_{}_CpsState", scope.scope_id, sanitize_ident(&scope.name));
+    let enum_name = format!(
+        "Scope{}_{}_CpsState",
+        scope.scope_id,
+        sanitize_ident(&scope.name)
+    );
     let _ = writeln!(
         out,
         "// Lowered by p1_structured_concurrency (#11) @spec(CONC-STRUCTURED-50DIM)"
@@ -420,11 +436,7 @@ fn emit_cancellation_cps_rust(
     let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
     let _ = writeln!(out, "pub enum {enum_name} {{");
     let _ = writeln!(out, "    {entry_state},");
-    let _ = writeln!(
-        out,
-        "    Body_{},",
-        sanitize_ident(&scope.body_state)
-    );
+    let _ = writeln!(out, "    Body_{},", sanitize_ident(&scope.body_state));
     for step in cleanup_chain {
         let _ = writeln!(
             out,
@@ -473,7 +485,11 @@ pub struct CreditToken {
 impl CreditToken {
     /// Creates a new linear [`CreditToken`] with all credits initially granted
     /// (available to pull) and zero in-flight chunks.
-    pub fn new(edge_id: impl Into<String>, epoch: u64, capacity: u64) -> Result<Self, BackpressureError> {
+    pub fn new(
+        edge_id: impl Into<String>,
+        epoch: u64,
+        capacity: u64,
+    ) -> Result<Self, BackpressureError> {
         let edge_id = edge_id.into();
         if capacity == 0 {
             return Err(BackpressureError {
@@ -619,7 +635,11 @@ pub struct BackpressureError {
 
 impl fmt::Display for BackpressureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "[{}] edge '{}': {}", self.code, self.edge_id, self.detail)
+        write!(
+            f,
+            "[{}] edge '{}': {}",
+            self.code, self.edge_id, self.detail
+        )
     }
 }
 
@@ -696,13 +716,14 @@ pub fn verify_bounded_backpressure(
                 edge_id: edge_key.clone(),
                 detail: "edge max buffered bytes overflowed u64".to_string(),
             })?;
-        max_buffered_bytes = max_buffered_bytes
-            .checked_add(edge_bytes)
-            .ok_or_else(|| BackpressureError {
-                code: ERR_CONC_UNBOUNDED_QUEUE,
-                edge_id: edge_key.clone(),
-                detail: "total graph max buffered bytes overflowed u64".to_string(),
-            })?;
+        max_buffered_bytes =
+            max_buffered_bytes
+                .checked_add(edge_bytes)
+                .ok_or_else(|| BackpressureError {
+                    code: ERR_CONC_UNBOUNDED_QUEUE,
+                    edge_id: edge_key.clone(),
+                    detail: "total graph max buffered bytes overflowed u64".to_string(),
+                })?;
 
         // Blocking edges participate in pull-demand dependency ordering.
         if edge.mode == StreamBackpressureMode::Block {
@@ -720,10 +741,8 @@ pub fn verify_bounded_backpressure(
                 .entry(edge.from_node.clone())
                 .or_default()
                 .insert(edge.to_node.clone());
-            if inserted {
-                if let Some(deg) = in_degree.get_mut(&edge.to_node) {
-                    *deg += 1;
-                }
+            if inserted && let Some(deg) = in_degree.get_mut(&edge.to_node) {
+                *deg += 1;
             }
         }
     }
@@ -976,10 +995,10 @@ fn dfs_find_cycle(
 
                     let mut witness_sites: Vec<String> = Vec::new();
                     for pair in cycle_path.windows(2) {
-                        if let Some(targets) = graph.edges.get(&pair[0]) {
-                            if let Some(edge_site) = targets.get(&pair[1]) {
-                                witness_sites.push(edge_site.clone());
-                            }
+                        if let Some(targets) = graph.edges.get(&pair[0])
+                            && let Some(edge_site) = targets.get(&pair[1])
+                        {
+                            witness_sites.push(edge_site.clone());
                         }
                     }
                     if witness_sites.is_empty() {
@@ -1133,12 +1152,11 @@ impl SchedulerTarget {
                 in_runtime_section = header == "runtime";
                 continue;
             }
-            if in_runtime_section {
-                if let Some((key, val)) = line.split_once('=') {
-                    if key.trim() == "scheduler" {
-                        return Self::from_gift_toml_value(val);
-                    }
-                }
+            if in_runtime_section
+                && let Some((key, val)) = line.split_once('=')
+                && key.trim() == "scheduler"
+            {
+                return Self::from_gift_toml_value(val);
             }
         }
         Ok(Self::DstDeterministic)
@@ -1297,14 +1315,25 @@ fn emit_tokio_binding_rust(spec: &PersistedCpsSpec) -> String {
         out,
         "// Zero-cost PersistedCps binding: tokio-work-stealing @spec(CONC-STRUCTURED-50DIM)"
     );
-    let _ = writeln!(out, "// Machine: {m} | epoch={} | states={} | frame={}B", spec.epoch, spec.state_count, spec.frame_bytes);
+    let _ = writeln!(
+        out,
+        "// Machine: {m} | epoch={} | states={} | frame={}B",
+        spec.epoch, spec.state_count, spec.frame_bytes
+    );
     let _ = writeln!(out, "pub struct {m}TokioDriver<M> {{");
     let _ = writeln!(out, "    machine: M,");
     let _ = writeln!(out, "}}");
     let _ = writeln!(out, "impl<M> {m}TokioDriver<M> {{");
-    let _ = writeln!(out, "    pub const FUEL_QUANTUM: u64 = {};", spec.fuel_quantum);
+    let _ = writeln!(
+        out,
+        "    pub const FUEL_QUANTUM: u64 = {};",
+        spec.fuel_quantum
+    );
     let _ = writeln!(out, "    #[inline(always)]");
-    let _ = writeln!(out, "    pub const fn new(machine: M) -> Self {{ Self {{ machine }} }}");
+    let _ = writeln!(
+        out,
+        "    pub const fn new(machine: M) -> Self {{ Self {{ machine }} }}"
+    );
     let _ = writeln!(out, "    #[inline(always)]");
     let _ = writeln!(out, "    pub fn into_inner(self) -> M {{ self.machine }}");
     let _ = writeln!(out, "}}");
@@ -1318,25 +1347,42 @@ fn emit_dst_binding_rust(spec: &PersistedCpsSpec) -> String {
         out,
         "// Zero-cost PersistedCps binding: dst-deterministic @spec(CONC-STRUCTURED-50DIM)"
     );
-    let _ = writeln!(out, "// Machine: {m} | epoch={} | states={} | frame={}B", spec.epoch, spec.state_count, spec.frame_bytes);
+    let _ = writeln!(
+        out,
+        "// Machine: {m} | epoch={} | states={} | frame={}B",
+        spec.epoch, spec.state_count, spec.frame_bytes
+    );
     let _ = writeln!(out, "pub struct {m}DstDriver<M> {{");
     let _ = writeln!(out, "    machine: M,");
     let _ = writeln!(out, "    virtual_clock_ms: u64,");
     let _ = writeln!(out, "    seed: u64,");
     let _ = writeln!(out, "}}");
     let _ = writeln!(out, "impl<M> {m}DstDriver<M> {{");
-    let _ = writeln!(out, "    pub const FUEL_QUANTUM: u64 = {};", spec.fuel_quantum);
+    let _ = writeln!(
+        out,
+        "    pub const FUEL_QUANTUM: u64 = {};",
+        spec.fuel_quantum
+    );
     let _ = writeln!(out, "    #[inline(always)]");
-    let _ = writeln!(out, "    pub const fn new(machine: M, seed: u64) -> Self {{");
+    let _ = writeln!(
+        out,
+        "    pub const fn new(machine: M, seed: u64) -> Self {{"
+    );
     let _ = writeln!(out, "        Self {{ machine, virtual_clock_ms: 0, seed }}");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "    #[inline(always)]");
-    let _ = writeln!(out, "    pub const fn now_ms(&self) -> u64 {{ self.virtual_clock_ms }}");
+    let _ = writeln!(
+        out,
+        "    pub const fn now_ms(&self) -> u64 {{ self.virtual_clock_ms }}"
+    );
     let _ = writeln!(out, "    #[inline(always)]");
     let _ = writeln!(out, "    pub const fn seed(&self) -> u64 {{ self.seed }}");
     let _ = writeln!(out, "    #[inline(always)]");
     let _ = writeln!(out, "    pub fn advance_clock(&mut self, delta_ms: u64) {{");
-    let _ = writeln!(out, "        self.virtual_clock_ms = self.virtual_clock_ms.saturating_add(delta_ms);");
+    let _ = writeln!(
+        out,
+        "        self.virtual_clock_ms = self.virtual_clock_ms.saturating_add(delta_ms);"
+    );
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "    #[inline(always)]");
     let _ = writeln!(out, "    pub fn into_inner(self) -> M {{ self.machine }}");
@@ -1351,7 +1397,11 @@ fn emit_embassy_binding_rust(spec: &PersistedCpsSpec) -> String {
         out,
         "// Zero-cost PersistedCps binding: embassy-no-std @spec(CONC-STRUCTURED-50DIM)"
     );
-    let _ = writeln!(out, "// Machine: {m} | epoch={} | states={} | frame={}B", spec.epoch, spec.state_count, spec.frame_bytes);
+    let _ = writeln!(
+        out,
+        "// Machine: {m} | epoch={} | states={} | frame={}B",
+        spec.epoch, spec.state_count, spec.frame_bytes
+    );
     let _ = writeln!(
         out,
         "const _: () = assert!({} <= {EMBASSY_NOSTD_STACK_BUDGET_BYTES});",
@@ -1361,10 +1411,21 @@ fn emit_embassy_binding_rust(spec: &PersistedCpsSpec) -> String {
     let _ = writeln!(out, "    machine: M,");
     let _ = writeln!(out, "}}");
     let _ = writeln!(out, "impl<M> {m}EmbassyDriver<M> {{");
-    let _ = writeln!(out, "    pub const FUEL_QUANTUM: u64 = {};", spec.fuel_quantum);
-    let _ = writeln!(out, "    pub const FRAME_BYTES: usize = {};", spec.frame_bytes);
+    let _ = writeln!(
+        out,
+        "    pub const FUEL_QUANTUM: u64 = {};",
+        spec.fuel_quantum
+    );
+    let _ = writeln!(
+        out,
+        "    pub const FRAME_BYTES: usize = {};",
+        spec.frame_bytes
+    );
     let _ = writeln!(out, "    #[inline(always)]");
-    let _ = writeln!(out, "    pub const fn new(machine: M) -> Self {{ Self {{ machine }} }}");
+    let _ = writeln!(
+        out,
+        "    pub const fn new(machine: M) -> Self {{ Self {{ machine }} }}"
+    );
     let _ = writeln!(out, "    #[inline(always)]");
     let _ = writeln!(out, "    pub fn into_inner(self) -> M {{ self.machine }}");
     let _ = writeln!(out, "}}");
@@ -1486,7 +1547,10 @@ mod tests {
             plan.cleanup_chain[2].next_state.as_deref(),
             Some(plan.terminal_join_state.as_str())
         );
-        assert!(plan.emitted_cps_rust.contains("Scope7_payment_settlement_CpsState"));
+        assert!(
+            plan.emitted_cps_rust
+                .contains("Scope7_payment_settlement_CpsState")
+        );
         // Verify OutcomeSeverity lattice order: Ok < Fail < Cancel < Halt.
         assert_eq!(
             OutcomeSeverity::Fail.join(OutcomeSeverity::Cancel),
@@ -1615,7 +1679,10 @@ mod tests {
     #[test]
     fn test_dim13_lock_partial_order_dag_and_cycle_detection() {
         let mut dag = LockHierarchyGraph::new();
-        dag.record_lock_chain(&["ledger_lock", "account_lock", "audit_lock"], "transfer.gift:42");
+        dag.record_lock_chain(
+            &["ledger_lock", "account_lock", "audit_lock"],
+            "transfer.gift:42",
+        );
         let cert = verify_lock_partial_order(&dag).expect("acyclic lock order");
         assert_eq!(cert.lock_count, 3);
         assert_eq!(cert.edge_count, 2);
@@ -1665,30 +1732,37 @@ mod tests {
             requires_no_std: false,
         };
 
-        let tokio_toml = "[package]\nname = \"demo\"\n[runtime]\nscheduler = \"tokio-work-stealing\"\n";
-        let tokio_art = emit_scheduler_binding_from_toml(tokio_toml, &spec)
-            .expect("tokio binding");
+        let tokio_toml =
+            "[package]\nname = \"demo\"\n[runtime]\nscheduler = \"tokio-work-stealing\"\n";
+        let tokio_art = emit_scheduler_binding_from_toml(tokio_toml, &spec).expect("tokio binding");
         assert_eq!(tokio_art.target, SchedulerTarget::TokioWorkStealing);
         assert!(tokio_art.zero_runtime_overhead);
-        assert!(tokio_art.emitted_rust.contains("OrderSettlementCpsTokioDriver"));
+        assert!(
+            tokio_art
+                .emitted_rust
+                .contains("OrderSettlementCpsTokioDriver")
+        );
 
         let dst_toml = "[package]\nname = \"demo\"\n[runtime]\nscheduler = \"dst-deterministic\"\n";
-        let dst_art = emit_scheduler_binding_from_toml(dst_toml, &spec)
-            .expect("dst binding");
+        let dst_art = emit_scheduler_binding_from_toml(dst_toml, &spec).expect("dst binding");
         assert_eq!(dst_art.target, SchedulerTarget::DstDeterministic);
         assert!(dst_art.deterministic_replay);
         assert!(!dst_art.uses_heap_alloc);
         assert!(dst_art.emitted_rust.contains("OrderSettlementCpsDstDriver"));
 
         let embassy_toml = "[runtime]\nscheduler = \"embassy-no-std\" # embedded\n";
-        let embassy_art = emit_scheduler_binding_from_toml(embassy_toml, &spec)
-            .expect("embassy binding");
+        let embassy_art =
+            emit_scheduler_binding_from_toml(embassy_toml, &spec).expect("embassy binding");
         assert_eq!(embassy_art.target, SchedulerTarget::EmbassyNoStd);
         assert_eq!(
             embassy_art.stack_budget_bytes,
             Some(EMBASSY_NOSTD_STACK_BUDGET_BYTES)
         );
-        assert!(embassy_art.emitted_rust.contains("const _: () = assert!(512 <= 16384);"));
+        assert!(
+            embassy_art
+                .emitted_rust
+                .contains("const _: () = assert!(512 <= 16384);")
+        );
 
         // Oversized frame must fail Embassy 16 KiB static stack budget.
         let mut huge_spec = spec.clone();

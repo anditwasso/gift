@@ -5,14 +5,17 @@
 //! Cross-Crate End-to-End Proof & Execution Equivalence Bridge for Gift v1.0.
 //!
 //! Verifies and certifies simultaneous 3-crate / 3-engine closure across:
-//! 1. **`gift-v1-frontend`** (6-stage single spine: `build_and_package_wire_bundle`,
+//!
+//!   **`gift-v1-frontend`** (6-stage single spine: `build_and_package_wire_bundle`,
 //!    `compile_workspace_spine`, `spine_run_source`, `run_workspace_on_vm`,
 //!    `spine_stage5_verify::verify_program_spine`, `vcgen_wall2_certifier`,
 //!    `wire_contracts` `GFTSPAN1`/`GFI1`/`GFC1`).
-//! 2. **`gift-kernel-checker`** (independent Wall 2 `GFC1 v2` topological-DAG
+//!
+//!   **`gift-kernel-checker`** (independent Wall 2 `GFC1 v2` topological-DAG
 //!    proof kernel `verify_gfc1_proof` certifying conservation and non-negativity
 //!    certificates emitted for every `design` state machine and top-level `spec`).
-//! 3. **`gift-vm`** (register-based bytecode VM `gift_vm::vm_run` / `Gfvm1Module`
+//!
+//!   **`gift-vm`** (register-based bytecode VM `gift_vm::vm_run` / `Gfvm1Module`
 //!    executing `crate::lower_main_to_vm` bytecode and comparing bit-for-bit against
 //!    `spine_stage6_vm` (`spine_run_source` / `run_workspace_on_vm`) AND live
 //!    `rustc --edition 2024 -C opt-level=3 -D warnings` native execution).
@@ -20,12 +23,18 @@
 //! Supports both single-file `.gift` programs and multi-file `.gift` workspaces.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + workspace crates (`gift_kernel_checker`, `gift_vm`, `serde`, `serde_json`)
-//! - Zero floating-point arithmetic (`f32`/`f64`)
-//! - Zero `HashMap`/`HashSet` (strictly deterministic `BTreeMap`/`BTreeSet`)
-//! - Checked `i128` arithmetic throughout (zero silent integer overflow)
-//! - Rust 2024 compliant (zero `gen` identifier usage, zero `-D warnings` issues)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + workspace crates (`gift_kernel_checker`, `gift_vm`, `serde`, `serde_json`)
+//!
+//!   Zero floating-point arithmetic (`f32`/`f64`)
+//!
+//!   Zero `HashMap`/`HashSet` (strictly deterministic `BTreeMap`/`BTreeSet`)
+//!
+//!   Checked `i128` arithmetic throughout (zero silent integer overflow)
+//!
+//!   Rust 2024 compliant (zero `gen` identifier usage, zero `-D warnings` issues)
 
 use std::fmt::Write as _;
 use std::fs;
@@ -467,17 +476,25 @@ fn compile_and_run_native_rustc(
 /// single `.gift` program across `gift-v1-frontend`, `gift-kernel-checker`, and `gift-vm`.
 ///
 /// Pipeline executed:
-/// 1. `build_and_package_wire_bundle(crate_name, file_name, source)` (Stages 0–6A +
+///
+///   `build_and_package_wire_bundle(crate_name, file_name, source)` (Stages 0–6A +
 ///    `GFTSPAN1`, `GFI1`, and `GFC1` binary wire packaging & byte-exact roundtrip).
-/// 2. Explicit `decode_gfc1_envelope` checksum & framing verification on `bundle.gfc1_bytes`.
-/// 3. Live Wall 2 certification of every `design` and top-level `spec` via
+///
+///   Explicit `decode_gfc1_envelope` checksum & framing verification on `bundle.gfc1_bytes`.
+///
+///   Live Wall 2 certification of every `design` and top-level `spec` via
 ///    `spine_stage5_verify::verify_program_spine` (`vcgen_wall2_certifier`) and
 ///    `gift_kernel_checker::verify_gfc1_proof`.
-/// 4. Three independent execution engines:
-///    - Engine 1: `gift-vm` crate (`lower_main_to_vm` -> `Gfvm1Module` -> `gift_vm::vm_run`)
-///    - Engine 2: `spine_stage6_vm` (`spine_run_source` under static `wcf_upper` fuel bound)
-///    - Engine 3: Live `rustc --edition 2024 -C opt-level=3 -D warnings` native binary
-/// 5. Asserts bit-exact `i128` equality across all three engines.
+///
+///   Three independent execution engines:
+///
+///   Engine 1: `gift-vm` crate (`lower_main_to_vm` -> `Gfvm1Module` -> `gift_vm::vm_run`)
+///
+///   Engine 2: `spine_stage6_vm` (`spine_run_source` under static `wcf_upper` fuel bound)
+///
+///   Engine 3: Live `rustc --edition 2024 -C opt-level=3 -D warnings` native binary
+///
+///   Asserts bit-exact `i128` equality across all three engines.
 pub fn verify_three_engine_cross_crate_closure(
     crate_name: &str,
     file_name: &str,
@@ -492,7 +509,10 @@ pub fn verify_three_engine_cross_crate_closure(
             .iter()
             .map(|d| d.render_human().trim().to_string())
             .collect();
-        format!("build_and_package_wire_bundle failed:\n{}", rendered.join("\n"))
+        format!(
+            "build_and_package_wire_bundle failed:\n{}",
+            rendered.join("\n")
+        )
     })?;
 
     if !bundle.roundtrip_verified || !bundle.verify_roundtrip() {
@@ -512,8 +532,8 @@ pub fn verify_three_engine_cross_crate_closure(
         Ok(rep) => rep.canonical_source,
         Err(_) => source.to_string(),
     };
-    let program =
-        parse(&canonical_source).map_err(|diag| format!("parse failed on canonical source: {diag}"))?;
+    let program = parse(&canonical_source)
+        .map_err(|diag| format!("parse failed on canonical source: {diag}"))?;
 
     let (wall2_kernel_proofs_verified, _proof_records) =
         certify_program_wall2_kernel_proofs(&program)?;
@@ -545,8 +565,11 @@ pub fn verify_three_engine_cross_crate_closure(
     };
 
     // 5. Engine 3: Live `rustc --edition 2024 -C opt-level=3 -D warnings` native execution.
-    let native_rustc_value =
-        compile_and_run_native_rustc(crate_name, entry_fn, &bundle.build_output.rust_artifact.lib_rs)?;
+    let native_rustc_value = compile_and_run_native_rustc(
+        crate_name,
+        entry_fn,
+        &bundle.build_output.rust_artifact.lib_rs,
+    )?;
 
     let three_engine_bit_exact =
         gift_vm_crate_value == spine_vm_value && spine_vm_value == native_rustc_value;
@@ -578,17 +601,25 @@ pub fn verify_three_engine_cross_crate_closure(
 /// `gift-vm`, and live `rustc --edition 2024 -C opt-level=3 -D warnings`.
 ///
 /// Pipeline executed:
-/// 1. Compiles the multi-file `.gift` workspace via `compile_workspace_spine(crate_name, files)`.
-/// 2. Certifies all `DesignDecl` state machines (and any top-level `spec`s) in
+///
+///   Compiles the multi-file `.gift` workspace via `compile_workspace_spine(crate_name, files)`.
+///
+///   Certifies all `DesignDecl` state machines (and any top-level `spec`s) in
 ///    `ws_out.merged_program` through `vcgen_wall2_certifier` (`verify_program_spine`)
 ///    and `gift_kernel_checker::verify_gfc1_proof`.
-/// 3. Packages and byte-exact roundtrip-verifies a `GFC1` binary proof envelope binding
+///
+///   Packages and byte-exact roundtrip-verifies a `GFC1` binary proof envelope binding
 ///    the topological module order, Wall 2 kernel proof receipts, and emitted Rust-0 digest.
-/// 4. Executes `ws_out.merged_program` across all three execution engines:
-///    - Engine 1: `gift-vm` register bytecode VM (`lower_main_to_vm` -> `Gfvm1Module` -> `gift_vm::vm_run`)
-///    - Engine 2: `spine_stage6_vm` (`run_workspace_on_vm(files, entry_fn)`)
-///    - Engine 3: Live `rustc --edition 2024 -C opt-level=3 -D warnings` native compiled binary
-/// 5. Asserts bit-exact `i128` equality across all three engines (`three_engine_bit_exact == true`).
+///
+///   Executes `ws_out.merged_program` across all three execution engines:
+///
+///   Engine 1: `gift-vm` register bytecode VM (`lower_main_to_vm` -> `Gfvm1Module` -> `gift_vm::vm_run`)
+///
+///   Engine 2: `spine_stage6_vm` (`run_workspace_on_vm(files, entry_fn)`)
+///
+///   Engine 3: Live `rustc --edition 2024 -C opt-level=3 -D warnings` native compiled binary
+///
+///   Asserts bit-exact `i128` equality across all three engines (`three_engine_bit_exact == true`).
 pub fn verify_workspace_three_engine_cross_crate_closure(
     crate_name: &str,
     files: &[SourceFile],

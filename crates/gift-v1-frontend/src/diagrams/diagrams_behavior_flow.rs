@@ -5,23 +5,32 @@
 //! `diagrams_behavior_flow`: Pure-`std`, strictly deterministic generator for 5 world-standard
 //! Behavioral, Protocol & Concurrency Engineering Diagrams from Gift v1.0 source files:
 //!
-//! 1. **UML State Machine Diagram** (`uml_state_machine`) — States, Guards, Actions,
+//!
+//!   **UML State Machine Diagram** (`uml_state_machine`) — States, Guards, Actions,
 //!    Conservation Invariants, and Error/Halt transitions (Mermaid, Graphviz DOT, PlantUML).
-//! 2. **Sequence Diagram** (`sequence_diagram`) — `Client -> Entry fn -> Design State Machine
+//!
+//!   **Sequence Diagram** (`sequence_diagram`) — `Client -> Entry fn -> Design State Machine
 //!    -> Effect Handler -> Compensation/Return` (Mermaid, Graphviz DOT, PlantUML).
-//! 3. **Control Flow Graph (CFG) & Decision Tree** (`control_flow_graph`) —
+//!
+//!   **Control Flow Graph (CFG) & Decision Tree** (`control_flow_graph`) —
 //!    `Entry -> Branch/Match/Loop -> Exit` basic blocks & back-edges (Mermaid, Graphviz DOT, PlantUML).
-//! 4. **Petri Net Model** (`petri_net_model`) — Token conservation representation of `design`
+//!
+//!   **Petri Net Model** (`petri_net_model`) — Token conservation representation of `design`
 //!    state machines (Mermaid, Graphviz DOT, ISO/IEC 15909-2 PNML XML).
-//! 5. **Saga & 4-Way Outcome Recovery Flow Diagram** (`saga_outcome_recovery`) —
+//!
+//!   **Saga & 4-Way Outcome Recovery Flow Diagram** (`saga_outcome_recovery`) —
 //!    `Ok` / `Fail` / `Cancel` / `Halt` outcomes + reverse idempotent compensation paths
 //!    (Mermaid, Graphviz DOT, PlantUML).
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` only (zero external crate dependencies)
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` iteration
-//! - Rust 2024 edition compliant
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` only (zero external crate dependencies)
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` iteration
+//!
+//!   Rust 2024 edition compliant
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -29,9 +38,12 @@ use std::fmt::Write as _;
 /// A single rendered behavioral, protocol, or concurrency engineering diagram artifact.
 ///
 /// Tuple conventions:
-/// - `nodes`: `(node_id, label, category, detail)`
-/// - `edges`: `(from_id, to_id, label, is_error_or_dashed)`
-/// - `sequence_msgs`: `(from_actor, to_actor, message_label, is_return_or_compensation)`
+///
+///   `nodes`: `(node_id, label, category, detail)`
+///
+///   `edges`: `(from_id, to_id, label, is_error_or_dashed)`
+///
+///   `sequence_msgs`: `(from_actor, to_actor, message_label, is_return_or_compensation)`
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BehaviorDiagramArtifact {
     pub id: String,
@@ -87,11 +99,24 @@ struct ParsedEffect {
 
 #[derive(Debug, Clone)]
 enum CfgStepKind {
-    Branch { cond: String, has_else: bool },
-    Match { scrutinee: String, arms: Vec<String> },
-    Loop { kind: String, cond: String },
-    Fail { reason: String },
-    Call { target: String },
+    Branch {
+        cond: String,
+        has_else: bool,
+    },
+    Match {
+        scrutinee: String,
+        arms: Vec<String>,
+    },
+    Loop {
+        kind: String,
+        cond: String,
+    },
+    Fail {
+        reason: String,
+    },
+    Call {
+        target: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -149,7 +174,7 @@ fn extract_behavior_model(gift_files: &BTreeMap<String, String>) -> BehaviorMode
     let mut functions: BTreeMap<String, ParsedFunction> = BTreeMap::new();
     let mut global_conserves: BTreeSet<String> = BTreeSet::new();
 
-    for (_path, src) in gift_files {
+    for src in gift_files.values() {
         let lines: Vec<&str> = src.lines().collect();
         let mut idx: usize = 0;
 
@@ -209,12 +234,11 @@ fn extract_behavior_model(gift_files: &BTreeMap<String, String>) -> BehaviorMode
                 let (block_lines, next_idx) = collect_braced_block(&lines, idx);
                 let parsed_fn = parse_function_block(&fn_name, is_pub, fn_effects, &block_lines);
                 for step in &parsed_fn.steps {
-                    if let CfgStepKind::Call { target } = step {
-                        if target.starts_with("handle ") {
-                            if let Some(h) = target.strip_prefix("handle ") {
-                                handlers.insert(h.to_string());
-                            }
-                        }
+                    if let CfgStepKind::Call { target } = step
+                        && target.starts_with("handle ")
+                        && let Some(h) = target.strip_prefix("handle ")
+                    {
+                        handlers.insert(h.to_string());
                     }
                 }
                 functions.insert(fn_name, parsed_fn);
@@ -381,10 +405,9 @@ fn parse_effect_block(name: &str, block_lines: &[String]) -> ParsedEffect {
         if let Some(rest) = line
             .strip_prefix("fn ")
             .or_else(|| line.strip_prefix("pub fn "))
+            && let Some(op_name) = take_ident(rest)
         {
-            if let Some(op_name) = take_ident(rest) {
-                ops.push(op_name);
-            }
+            ops.push(op_name);
         }
     }
     ParsedEffect {
@@ -414,12 +437,7 @@ fn parse_function_block(
         }
 
         if let Some(rest) = line.strip_prefix("if ") {
-            let cond = rest
-                .split('{')
-                .next()
-                .unwrap_or("cond")
-                .trim()
-                .to_string();
+            let cond = rest.split('{').next().unwrap_or("cond").trim().to_string();
             let mut has_else = line.contains("else");
             let mut scan = i + 1;
             let limit = (i + 12).min(block_lines.len());
@@ -433,12 +451,7 @@ fn parse_function_block(
             }
             steps.push(CfgStepKind::Branch { cond, has_else });
         } else if let Some(rest) = line.strip_prefix("match ") {
-            let scrutinee = rest
-                .split('{')
-                .next()
-                .unwrap_or("value")
-                .trim()
-                .to_string();
+            let scrutinee = rest.split('{').next().unwrap_or("value").trim().to_string();
             let (match_lines, next_i) = collect_braced_strings(block_lines, i);
             let mut arms = Vec::new();
             for ml in &match_lines {
@@ -458,12 +471,7 @@ fn parse_function_block(
             i = next_i;
             continue;
         } else if let Some(rest) = line.strip_prefix("while ") {
-            let cond = rest
-                .split('{')
-                .next()
-                .unwrap_or("cond")
-                .trim()
-                .to_string();
+            let cond = rest.split('{').next().unwrap_or("cond").trim().to_string();
             steps.push(CfgStepKind::Loop {
                 kind: "while".to_string(),
                 cond,
@@ -649,7 +657,10 @@ fn build_uml_state_machine(project_name: &str, model: &BehaviorModel) -> Behavio
         let _ = writeln!(mmd, "  {fail_id} : Fail (Recoverable)");
         let _ = writeln!(mmd, "  {halt_id} : Halt (Fail-Closed Trap)");
         let _ = writeln!(mmd, "  {check_id} --> {ready_id} : conserves OK / commit");
-        let _ = writeln!(mmd, "  {check_id} --> {halt_id} : invariant violated / Halt");
+        let _ = writeln!(
+            mmd,
+            "  {check_id} --> {halt_id} : invariant violated / Halt"
+        );
         let _ = writeln!(mmd, "  {ready_id} --> [*] : finalize");
 
         // DOT declarations
@@ -693,8 +704,17 @@ fn build_uml_state_machine(project_name: &str, model: &BehaviorModel) -> Behavio
         let _ = writeln!(dot, "    {ready_id} -> {final_id} [label=\"finalize\"];");
 
         // PlantUML declarations
-        let _ = writeln!(puml, "state \"{}\" as {ready_id} : {}", escape_puml(&design.name), escape_puml(&state_summary));
-        let _ = writeln!(puml, "state \"InvariantGate\" as {check_id} : {}", escape_puml(&inv_text));
+        let _ = writeln!(
+            puml,
+            "state \"{}\" as {ready_id} : {}",
+            escape_puml(&design.name),
+            escape_puml(&state_summary)
+        );
+        let _ = writeln!(
+            puml,
+            "state \"InvariantGate\" as {check_id} : {}",
+            escape_puml(&inv_text)
+        );
         let _ = writeln!(puml, "state \"Fail\" as {fail_id} #F8D7DA");
         let _ = writeln!(puml, "state \"Halt\" as {halt_id} #E2D9F3");
         let _ = writeln!(puml, "[*] --> {ready_id} : init");
@@ -796,10 +816,7 @@ fn build_uml_state_machine(project_name: &str, model: &BehaviorModel) -> Behavio
                 "    {ready_id} -> {act_id} [label=\"{}\"];",
                 escape_dot(&tr_label)
             );
-            let _ = writeln!(
-                dot,
-                "    {act_id} -> {check_id} [label=\"verify\"];"
-            );
+            let _ = writeln!(dot, "    {act_id} -> {check_id} [label=\"verify\"];");
             let _ = writeln!(
                 dot,
                 "    {act_id} -> {fail_id} [style=dashed, color=orange, label=\"guard/fail\"];"
@@ -817,11 +834,7 @@ fn build_uml_state_machine(project_name: &str, model: &BehaviorModel) -> Behavio
                 escape_puml(&tr.cmd_name),
                 escape_puml(&action_str)
             );
-            let _ = writeln!(
-                puml,
-                "{ready_id} --> {act_id} : {}",
-                escape_puml(&tr_label)
-            );
+            let _ = writeln!(puml, "{ready_id} --> {act_id} : {}", escape_puml(&tr_label));
             let _ = writeln!(puml, "{act_id} --> {check_id} : verify invariants");
             let _ = writeln!(puml, "{act_id} --> {fail_id} : guard_false / Fail");
             if tr.uses_checked_math {
@@ -914,12 +927,7 @@ fn build_sequence_diagram(project_name: &str, model: &BehaviorModel) -> Behavior
         })
         .unwrap_or_else(|| "dispatch on Transition(cmd)".to_string());
 
-    sequence_msgs.push((
-        actor_entry.clone(),
-        actor_design.clone(),
-        cmd_label,
-        false,
-    ));
+    sequence_msgs.push((actor_entry.clone(), actor_design.clone(), cmd_label, false));
 
     let inv_label = model
         .designs
@@ -1155,8 +1163,17 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
             "Return block".to_string(),
         ));
 
-        let _ = writeln!(mmd, "  subgraph cfg_{fid}[\"fn {} ({})\"]", escape_mermaid(&func.name), escape_mermaid(&eff_note));
-        let _ = writeln!(mmd, "    {entry_id}([\"Entry: {}\"])", escape_mermaid(&func.name));
+        let _ = writeln!(
+            mmd,
+            "  subgraph cfg_{fid}[\"fn {} ({})\"]",
+            escape_mermaid(&func.name),
+            escape_mermaid(&eff_note)
+        );
+        let _ = writeln!(
+            mmd,
+            "    {entry_id}([\"Entry: {}\"])",
+            escape_mermaid(&func.name)
+        );
         let _ = writeln!(
             dot,
             "  subgraph cluster_{fid} {{\n    label=\"fn {} ({})\";",
@@ -1185,7 +1202,10 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
             edges.push((prev_id.clone(), body_id.clone(), "next".to_string(), false));
             let _ = writeln!(mmd, "    {body_id}[\"BB0: linear body\"]");
             let _ = writeln!(mmd, "    {prev_id} --> {body_id}");
-            let _ = writeln!(dot, "    {body_id} [shape=box, label=\"BB0: linear body\"];");
+            let _ = writeln!(
+                dot,
+                "    {body_id} [shape=box, label=\"BB0: linear body\"];"
+            );
             let _ = writeln!(dot, "    {prev_id} -> {body_id};");
             let _ = writeln!(puml, "  :BB0 linear body;");
             prev_id = body_id;
@@ -1221,15 +1241,24 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
                         edges.push((br_id.clone(), then_id.clone(), "true".to_string(), false));
                         edges.push((then_id.clone(), join_id.clone(), "merge".to_string(), false));
 
-                        let _ = writeln!(mmd, "    {br_id}{{\"{}\"}}", escape_mermaid(&format!("if {cond}")));
+                        let _ = writeln!(
+                            mmd,
+                            "    {br_id}{{\"{}\"}}",
+                            escape_mermaid(&format!("if {cond}"))
+                        );
                         let _ = writeln!(mmd, "    {then_id}[\"Then #{s_idx}\"]");
                         let _ = writeln!(mmd, "    {join_id}((\"Merge #{s_idx}\"))");
                         let _ = writeln!(mmd, "    {prev_id} --> {br_id}");
                         let _ = writeln!(mmd, "    {br_id} -->|true| {then_id}");
                         let _ = writeln!(mmd, "    {then_id} --> {join_id}");
 
-                        let _ = writeln!(dot, "    {br_id} [shape=diamond, label=\"if {}\"];", escape_dot(cond));
-                        let _ = writeln!(dot, "    {then_id} [shape=box, label=\"Then #{s_idx}\"];");
+                        let _ = writeln!(
+                            dot,
+                            "    {br_id} [shape=diamond, label=\"if {}\"];",
+                            escape_dot(cond)
+                        );
+                        let _ =
+                            writeln!(dot, "    {then_id} [shape=box, label=\"Then #{s_idx}\"];");
                         let _ = writeln!(dot, "    {join_id} [shape=circle, label=\"M{s_idx}\"];");
                         let _ = writeln!(dot, "    {prev_id} -> {br_id};");
                         let _ = writeln!(dot, "    {br_id} -> {then_id} [label=\"true\"];");
@@ -1245,18 +1274,36 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
                                 "block".to_string(),
                                 "False branch".to_string(),
                             ));
-                            edges.push((br_id.clone(), else_id.clone(), "false".to_string(), false));
-                            edges.push((else_id.clone(), join_id.clone(), "merge".to_string(), false));
+                            edges.push((
+                                br_id.clone(),
+                                else_id.clone(),
+                                "false".to_string(),
+                                false,
+                            ));
+                            edges.push((
+                                else_id.clone(),
+                                join_id.clone(),
+                                "merge".to_string(),
+                                false,
+                            ));
                             let _ = writeln!(mmd, "    {else_id}[\"Else #{s_idx}\"]");
                             let _ = writeln!(mmd, "    {br_id} -->|false| {else_id}");
                             let _ = writeln!(mmd, "    {else_id} --> {join_id}");
-                            let _ = writeln!(dot, "    {else_id} [shape=box, label=\"Else #{s_idx}\"];");
+                            let _ = writeln!(
+                                dot,
+                                "    {else_id} [shape=box, label=\"Else #{s_idx}\"];"
+                            );
                             let _ = writeln!(dot, "    {br_id} -> {else_id} [label=\"false\"];");
                             let _ = writeln!(dot, "    {else_id} -> {join_id};");
                             let _ = writeln!(puml, "  else (false)");
                             let _ = writeln!(puml, "    :Else #{s_idx};");
                         } else {
-                            edges.push((br_id.clone(), join_id.clone(), "false".to_string(), false));
+                            edges.push((
+                                br_id.clone(),
+                                join_id.clone(),
+                                "false".to_string(),
+                                false,
+                            ));
                             let _ = writeln!(mmd, "    {br_id} -->|false| {join_id}");
                             let _ = writeln!(dot, "    {br_id} -> {join_id} [label=\"false\"];");
                         }
@@ -1280,10 +1327,18 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
                         ));
                         edges.push((prev_id.clone(), m_id.clone(), "dispatch".to_string(), false));
 
-                        let _ = writeln!(mmd, "    {m_id}{{\"{}\"}}", escape_mermaid(&format!("match {scrutinee}")));
+                        let _ = writeln!(
+                            mmd,
+                            "    {m_id}{{\"{}\"}}",
+                            escape_mermaid(&format!("match {scrutinee}"))
+                        );
                         let _ = writeln!(mmd, "    {join_id}((\"Join #{s_idx}\"))");
                         let _ = writeln!(mmd, "    {prev_id} --> {m_id}");
-                        let _ = writeln!(dot, "    {m_id} [shape=diamond, label=\"match {}\"];", escape_dot(scrutinee));
+                        let _ = writeln!(
+                            dot,
+                            "    {m_id} [shape=diamond, label=\"match {}\"];",
+                            escape_dot(scrutinee)
+                        );
                         let _ = writeln!(dot, "    {join_id} [shape=circle, label=\"J{s_idx}\"];");
                         let _ = writeln!(dot, "    {prev_id} -> {m_id};");
                         let _ = writeln!(puml, "  switch (match {})", escape_puml(scrutinee));
@@ -1297,13 +1352,30 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
                                 "Match arm body".to_string(),
                             ));
                             edges.push((m_id.clone(), arm_id.clone(), arm.clone(), false));
-                            edges.push((arm_id.clone(), join_id.clone(), "join".to_string(), false));
+                            edges.push((
+                                arm_id.clone(),
+                                join_id.clone(),
+                                "join".to_string(),
+                                false,
+                            ));
 
                             let _ = writeln!(mmd, "    {arm_id}[\"Arm: {}\"]", escape_mermaid(arm));
-                            let _ = writeln!(mmd, "    {m_id} -->|\"{}\"| {arm_id}", escape_mermaid(arm));
+                            let _ = writeln!(
+                                mmd,
+                                "    {m_id} -->|\"{}\"| {arm_id}",
+                                escape_mermaid(arm)
+                            );
                             let _ = writeln!(mmd, "    {arm_id} --> {join_id}");
-                            let _ = writeln!(dot, "    {arm_id} [shape=box, label=\"{}\"];", escape_dot(arm));
-                            let _ = writeln!(dot, "    {m_id} -> {arm_id} [label=\"{}\"];", escape_dot(arm));
+                            let _ = writeln!(
+                                dot,
+                                "    {arm_id} [shape=box, label=\"{}\"];",
+                                escape_dot(arm)
+                            );
+                            let _ = writeln!(
+                                dot,
+                                "    {m_id} -> {arm_id} [label=\"{}\"];",
+                                escape_dot(arm)
+                            );
                             let _ = writeln!(dot, "    {arm_id} -> {join_id};");
                             let _ = writeln!(puml, "  case ({})", escape_puml(arm));
                             let _ = writeln!(puml, "    :Arm {};", escape_puml(arm));
@@ -1335,12 +1407,36 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
                             "Post-loop block".to_string(),
                         ));
 
-                        edges.push((prev_id.clone(), hdr_id.clone(), "enter_loop".to_string(), false));
-                        edges.push((hdr_id.clone(), body_id.clone(), "continue".to_string(), false));
-                        edges.push((body_id.clone(), hdr_id.clone(), "back-edge".to_string(), true));
-                        edges.push((hdr_id.clone(), after_id.clone(), "break / done".to_string(), false));
+                        edges.push((
+                            prev_id.clone(),
+                            hdr_id.clone(),
+                            "enter_loop".to_string(),
+                            false,
+                        ));
+                        edges.push((
+                            hdr_id.clone(),
+                            body_id.clone(),
+                            "continue".to_string(),
+                            false,
+                        ));
+                        edges.push((
+                            body_id.clone(),
+                            hdr_id.clone(),
+                            "back-edge".to_string(),
+                            true,
+                        ));
+                        edges.push((
+                            hdr_id.clone(),
+                            after_id.clone(),
+                            "break / done".to_string(),
+                            false,
+                        ));
 
-                        let _ = writeln!(mmd, "    {hdr_id}{{\"{}\"}}", escape_mermaid(&format!("{kind} {cond}")));
+                        let _ = writeln!(
+                            mmd,
+                            "    {hdr_id}{{\"{}\"}}",
+                            escape_mermaid(&format!("{kind} {cond}"))
+                        );
                         let _ = writeln!(mmd, "    {body_id}[\"Loop Body #{s_idx}\"]");
                         let _ = writeln!(mmd, "    {after_id}[\"After Loop #{s_idx}\"]");
                         let _ = writeln!(mmd, "    {prev_id} --> {hdr_id}");
@@ -1348,15 +1444,34 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
                         let _ = writeln!(mmd, "    {body_id} -.->|back-edge| {hdr_id}");
                         let _ = writeln!(mmd, "    {hdr_id} -->|exit| {after_id}");
 
-                        let _ = writeln!(dot, "    {hdr_id} [shape=diamond, label=\"{} {}\"];", escape_dot(kind), escape_dot(cond));
-                        let _ = writeln!(dot, "    {body_id} [shape=box, label=\"Loop Body #{s_idx}\"];");
-                        let _ = writeln!(dot, "    {after_id} [shape=box, label=\"After Loop #{s_idx}\"];");
+                        let _ = writeln!(
+                            dot,
+                            "    {hdr_id} [shape=diamond, label=\"{} {}\"];",
+                            escape_dot(kind),
+                            escape_dot(cond)
+                        );
+                        let _ = writeln!(
+                            dot,
+                            "    {body_id} [shape=box, label=\"Loop Body #{s_idx}\"];"
+                        );
+                        let _ = writeln!(
+                            dot,
+                            "    {after_id} [shape=box, label=\"After Loop #{s_idx}\"];"
+                        );
                         let _ = writeln!(dot, "    {prev_id} -> {hdr_id};");
                         let _ = writeln!(dot, "    {hdr_id} -> {body_id} [label=\"iterate\"];");
-                        let _ = writeln!(dot, "    {body_id} -> {hdr_id} [style=dashed, label=\"back-edge\"];");
+                        let _ = writeln!(
+                            dot,
+                            "    {body_id} -> {hdr_id} [style=dashed, label=\"back-edge\"];"
+                        );
                         let _ = writeln!(dot, "    {hdr_id} -> {after_id} [label=\"exit\"];");
 
-                        let _ = writeln!(puml, "  while ({} {}) is (iterate)", escape_puml(kind), escape_puml(cond));
+                        let _ = writeln!(
+                            puml,
+                            "  while ({} {}) is (iterate)",
+                            escape_puml(kind),
+                            escape_puml(cond)
+                        );
                         let _ = writeln!(puml, "    :Loop Body #{s_idx};");
                         let _ = writeln!(puml, "  endwhile (done)");
                         prev_id = after_id;
@@ -1364,8 +1479,16 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
                     CfgStepKind::Fail { reason } => {
                         has_error_exit = true;
                         edges.push((prev_id.clone(), err_id.clone(), reason.clone(), true));
-                        let _ = writeln!(mmd, "    {prev_id} -.->|\"{}\"| {err_id}", escape_mermaid(reason));
-                        let _ = writeln!(dot, "    {prev_id} -> {err_id} [style=dashed, color=red, label=\"{}\"];", escape_dot(reason));
+                        let _ = writeln!(
+                            mmd,
+                            "    {prev_id} -.->|\"{}\"| {err_id}",
+                            escape_mermaid(reason)
+                        );
+                        let _ = writeln!(
+                            dot,
+                            "    {prev_id} -> {err_id} [style=dashed, color=red, label=\"{}\"];",
+                            escape_dot(reason)
+                        );
                         let _ = writeln!(puml, "  :{};", escape_puml(reason));
                     }
                     CfgStepKind::Call { target } => {
@@ -1376,10 +1499,19 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
                             "call".to_string(),
                             "Effect / handler invocation".to_string(),
                         ));
-                        edges.push((prev_id.clone(), call_id.clone(), "invoke".to_string(), false));
+                        edges.push((
+                            prev_id.clone(),
+                            call_id.clone(),
+                            "invoke".to_string(),
+                            false,
+                        ));
                         let _ = writeln!(mmd, "    {call_id}[\"{}\"]", escape_mermaid(target));
                         let _ = writeln!(mmd, "    {prev_id} --> {call_id}");
-                        let _ = writeln!(dot, "    {call_id} [shape=box, label=\"{}\"];", escape_dot(target));
+                        let _ = writeln!(
+                            dot,
+                            "    {call_id} [shape=box, label=\"{}\"];",
+                            escape_dot(target)
+                        );
                         let _ = writeln!(dot, "    {prev_id} -> {call_id};");
                         let _ = writeln!(puml, "  :{};", escape_puml(target));
                         prev_id = call_id;
@@ -1417,8 +1549,17 @@ fn build_control_flow_graph(project_name: &str, model: &BehaviorModel) -> Behavi
             );
         }
 
-        edges.push((prev_id.clone(), exit_id.clone(), "return".to_string(), false));
-        let _ = writeln!(mmd, "    {exit_id}([\"Exit: {}\"])", escape_mermaid(&func.name));
+        edges.push((
+            prev_id.clone(),
+            exit_id.clone(),
+            "return".to_string(),
+            false,
+        ));
+        let _ = writeln!(
+            mmd,
+            "    {exit_id}([\"Exit: {}\"])",
+            escape_mermaid(&func.name)
+        );
         let _ = writeln!(mmd, "    {prev_id} --> {exit_id}");
         let _ = writeln!(mmd, "  end");
 
@@ -1533,8 +1674,18 @@ fn build_petri_net_model(project_name: &str, model: &BehaviorModel) -> BehaviorD
             "  {halted_place} [shape=doublecircle, label=\"{}\\nHalted\\n(0)\"];",
             escape_dot(&design.name)
         );
-        emit_pnml_place(&mut pnml, &ready_place, &format!("{}::Ready", design.name), 1);
-        emit_pnml_place(&mut pnml, &halted_place, &format!("{}::Halted", design.name), 0);
+        emit_pnml_place(
+            &mut pnml,
+            &ready_place,
+            &format!("{}::Ready", design.name),
+            1,
+        );
+        emit_pnml_place(
+            &mut pnml,
+            &halted_place,
+            &format!("{}::Halted", design.name),
+            0,
+        );
 
         // State places (token pools)
         let mut state_place_ids: BTreeMap<String, String> = BTreeMap::new();
@@ -1609,11 +1760,7 @@ fn build_petri_net_model(project_name: &str, model: &BehaviorModel) -> BehaviorD
 
         for tr in &transitions {
             let t_id = sanitize_id(&format!("T_{d_id}_{}", tr.cmd_name));
-            let guard_note = tr
-                .guard
-                .as_deref()
-                .unwrap_or("true")
-                .to_string();
+            let guard_note = tr.guard.as_deref().unwrap_or("true").to_string();
 
             nodes.push((
                 t_id.clone(),
@@ -1746,7 +1893,11 @@ fn build_petri_net_model(project_name: &str, model: &BehaviorModel) -> BehaviorD
             dot,
             "  {t_fault} [shape=box, style=filled, fillcolor=\"#f8d7da\", label=\"T: Fault/Halt\"];"
         );
-        emit_pnml_transition(&mut pnml, &t_fault, &format!("{}::InvariantFault", design.name));
+        emit_pnml_transition(
+            &mut pnml,
+            &t_fault,
+            &format!("{}::InvariantFault", design.name),
+        );
 
         arc_counter += 1;
         add_petri_arc(
@@ -1796,7 +1947,11 @@ fn build_petri_net_model(project_name: &str, model: &BehaviorModel) -> BehaviorD
 
 fn emit_pnml_place(out: &mut String, id: &str, name: &str, marking: u128) {
     let _ = writeln!(out, "      <place id=\"{}\">", escape_xml(id));
-    let _ = writeln!(out, "        <name><text>{}</text></name>", escape_xml(name));
+    let _ = writeln!(
+        out,
+        "        <name><text>{}</text></name>",
+        escape_xml(name)
+    );
     let _ = writeln!(
         out,
         "        <initialMarking><text>{marking}</text></initialMarking>"
@@ -1806,7 +1961,11 @@ fn emit_pnml_place(out: &mut String, id: &str, name: &str, marking: u128) {
 
 fn emit_pnml_transition(out: &mut String, id: &str, name: &str) {
     let _ = writeln!(out, "      <transition id=\"{}\">", escape_xml(id));
-    let _ = writeln!(out, "        <name><text>{}</text></name>", escape_xml(name));
+    let _ = writeln!(
+        out,
+        "        <name><text>{}</text></name>",
+        escape_xml(name)
+    );
     let _ = writeln!(out, "      </transition>");
 }
 
@@ -1828,14 +1987,22 @@ fn add_petri_arc(
         is_fault,
     ));
     if is_fault {
-        let _ = writeln!(mmd, "  {source} -.->|\"{}\"| {target}", escape_mermaid(label));
+        let _ = writeln!(
+            mmd,
+            "  {source} -.->|\"{}\"| {target}",
+            escape_mermaid(label)
+        );
         let _ = writeln!(
             dot,
             "  {source} -> {target} [style=dashed, color=red, label=\"{}\"];",
             escape_dot(label)
         );
     } else {
-        let _ = writeln!(mmd, "  {source} -->|\"{}\"| {target}", escape_mermaid(label));
+        let _ = writeln!(
+            mmd,
+            "  {source} -->|\"{}\"| {target}",
+            escape_mermaid(label)
+        );
         let _ = writeln!(
             dot,
             "  {source} -> {target} [label=\"{}\"];",
@@ -1848,10 +2015,7 @@ fn add_petri_arc(
         escape_xml(source),
         escape_xml(target)
     );
-    let _ = writeln!(
-        pnml,
-        "        <inscription><text>1</text></inscription>"
-    );
+    let _ = writeln!(pnml, "        <inscription><text>1</text></inscription>");
     let _ = writeln!(
         pnml,
         "        <name><text>{}</text></name>",
@@ -1987,7 +2151,12 @@ fn build_saga_outcome_recovery(
         edges.push((prev, sid.clone(), "execute".to_string(), false));
         prev = sid.clone();
     }
-    edges.push((prev, "outcome_router".to_string(), "evaluate outcome".to_string(), false));
+    edges.push((
+        prev,
+        "outcome_router".to_string(),
+        "evaluate outcome".to_string(),
+        false,
+    ));
 
     // 4-way outcome dispatch
     edges.push((
@@ -2100,18 +2269,28 @@ fn build_saga_outcome_recovery(
     for (nid, label, cat, _) in &nodes {
         let attrs = match cat.as_str() {
             "decision" => "shape=diamond, style=filled, fillcolor=\"#e2e8f0\"",
-            "outcome_ok" | "terminal_ok" => "shape=box, style=\"rounded,filled\", fillcolor=\"#d4edda\"",
+            "outcome_ok" | "terminal_ok" => {
+                "shape=box, style=\"rounded,filled\", fillcolor=\"#d4edda\""
+            }
             "outcome_fail" => "shape=box, style=\"rounded,filled\", fillcolor=\"#f8d7da\"",
             "outcome_cancel" => "shape=box, style=\"rounded,filled\", fillcolor=\"#fff3cd\"",
-            "outcome_halt" | "terminal_halt" => "shape=octagon, style=filled, fillcolor=\"#e2d9f3\"",
-            "compensation" | "terminal_comp" => "shape=box, style=\"dashed,filled\", fillcolor=\"#fde2e4\"",
+            "outcome_halt" | "terminal_halt" => {
+                "shape=octagon, style=filled, fillcolor=\"#e2d9f3\""
+            }
+            "compensation" | "terminal_comp" => {
+                "shape=box, style=\"dashed,filled\", fillcolor=\"#fde2e4\""
+            }
             "ledger" => "shape=cylinder, style=filled, fillcolor=\"#cfe2ff\"",
             _ => "shape=box, style=rounded",
         };
         let _ = writeln!(dot, "  {nid} [{attrs}, label=\"{}\"];", escape_dot(label));
     }
     for (from, to, label, is_dashed) in &edges {
-        let style = if *is_dashed { ", style=dashed, color=firebrick" } else { "" };
+        let style = if *is_dashed {
+            ", style=dashed, color=firebrick"
+        } else {
+            ""
+        };
         let _ = writeln!(
             dot,
             "  {from} -> {to} [label=\"{}\"{style}];",
@@ -2140,7 +2319,11 @@ fn build_saga_outcome_recovery(
     let _ = writeln!(puml, "  :Record Idempotency Receipt;");
     let _ = writeln!(puml, "case (Cancel)");
     for (_, sname) in &comp_ids {
-        let _ = writeln!(puml, "  :Drain & Compensate {} (idempotent);", escape_puml(sname));
+        let _ = writeln!(
+            puml,
+            "  :Drain & Compensate {} (idempotent);",
+            escape_puml(sname)
+        );
     }
     let _ = writeln!(puml, "  :Record Idempotency Receipt;");
     let _ = writeln!(puml, "case (Halt)\n  :Quarantine & Fail-Closed;");
@@ -2235,11 +2418,7 @@ fn take_ident(s: &str) -> Option<String> {
         .chars()
         .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
         .collect();
-    if ident.is_empty() {
-        None
-    } else {
-        Some(ident)
-    }
+    if ident.is_empty() { None } else { Some(ident) }
 }
 
 fn extract_between_parens(s: &str) -> Option<String> {
@@ -2284,7 +2463,13 @@ fn split_assignment(line: &str) -> Option<(&str, &str)> {
             } else {
                 b' '
             };
-            if prev != b'=' && prev != b'!' && prev != b'<' && prev != b'>' && next != b'=' && next != b'>' {
+            if prev != b'='
+                && prev != b'!'
+                && prev != b'<'
+                && prev != b'>'
+                && next != b'='
+                && next != b'>'
+            {
                 return Some((&line[..idx], &line[idx + 1..]));
             }
         }
@@ -2386,9 +2571,7 @@ fn escape_dot(s: &str) -> String {
 }
 
 fn escape_puml(s: &str) -> String {
-    s.replace('"', "'")
-        .replace('\r', "")
-        .replace('\n', " ")
+    s.replace('"', "'").replace('\r', "").replace('\n', " ")
 }
 
 fn escape_xml(s: &str) -> String {
@@ -2546,10 +2729,11 @@ pub fn main(amount: Int) -> Int with AuditDb {
         assert!(cfg.nodes.iter().any(|(_, _, cat, _)| cat == "loop_header"));
         assert!(cfg.nodes.iter().any(|(_, _, cat, _)| cat == "exit"));
         assert!(cfg.nodes.iter().any(|(_, _, cat, _)| cat == "error_exit"));
-        assert!(cfg
-            .edges
-            .iter()
-            .any(|(_, _, lbl, dashed)| lbl == "back-edge" && *dashed));
+        assert!(
+            cfg.edges
+                .iter()
+                .any(|(_, _, lbl, dashed)| lbl == "back-edge" && *dashed)
+        );
         assert!(cfg.extra_format_body.contains("switch (match amount)"));
     }
 
@@ -2561,17 +2745,26 @@ pub fn main(amount: Int) -> Int with AuditDb {
 
         assert_eq!(pn.id, "petri_net_model");
         assert_eq!(pn.extra_format_name, "PNML XML");
-        assert!(pn
-            .extra_format_body
-            .contains("xmlns=\"http://www.pnml.org/version-2009/grammar/pnml\""));
-        assert!(pn
-            .extra_format_body
-            .contains("<initialMarking><text>1000</text></initialMarking>"));
-        assert!(pn.extra_format_body.contains("<place id=\"P_Ledger_from_bal\">"));
-        assert!(pn.extra_format_body.contains("<place id=\"P_Ledger_to_bal\">"));
-        assert!(pn
-            .extra_format_body
-            .contains("<transition id=\"T_Ledger_Transfer\">"));
+        assert!(
+            pn.extra_format_body
+                .contains("xmlns=\"http://www.pnml.org/version-2009/grammar/pnml\"")
+        );
+        assert!(
+            pn.extra_format_body
+                .contains("<initialMarking><text>1000</text></initialMarking>")
+        );
+        assert!(
+            pn.extra_format_body
+                .contains("<place id=\"P_Ledger_from_bal\">")
+        );
+        assert!(
+            pn.extra_format_body
+                .contains("<place id=\"P_Ledger_to_bal\">")
+        );
+        assert!(
+            pn.extra_format_body
+                .contains("<transition id=\"T_Ledger_Transfer\">")
+        );
         assert!(pn.extra_format_body.contains("<arc id=\"arc_1\""));
         assert!(pn.edges.iter().any(|(_, _, lbl, _)| lbl == "debit(-?)"));
         assert!(pn.edges.iter().any(|(_, _, lbl, _)| lbl == "credit(+?)"));
@@ -2586,20 +2779,27 @@ pub fn main(amount: Int) -> Int with AuditDb {
         assert_eq!(saga.id, "saga_outcome_recovery");
         assert!(saga.nodes.iter().any(|(id, _, _, _)| id == "outcome_ok"));
         assert!(saga.nodes.iter().any(|(id, _, _, _)| id == "outcome_fail"));
-        assert!(saga.nodes.iter().any(|(id, _, _, _)| id == "outcome_cancel"));
+        assert!(
+            saga.nodes
+                .iter()
+                .any(|(id, _, _, _)| id == "outcome_cancel")
+        );
         assert!(saga.nodes.iter().any(|(id, _, _, _)| id == "outcome_halt"));
-        assert!(saga
-            .nodes
-            .iter()
-            .any(|(id, _, _, _)| id == "idempotency_ledger"));
-        assert!(saga
-            .nodes
-            .iter()
-            .any(|(_, _, cat, _)| cat == "compensation"));
-        assert!(saga
-            .edges
-            .iter()
-            .any(|(f, t, _, _)| f == "idempotency_ledger" && t == "idempotency_ledger"));
+        assert!(
+            saga.nodes
+                .iter()
+                .any(|(id, _, _, _)| id == "idempotency_ledger")
+        );
+        assert!(
+            saga.nodes
+                .iter()
+                .any(|(_, _, cat, _)| cat == "compensation")
+        );
+        assert!(
+            saga.edges
+                .iter()
+                .any(|(f, t, _, _)| f == "idempotency_ledger" && t == "idempotency_ledger")
+        );
         assert!(saga.extra_format_body.contains("case (Halt)"));
     }
 
@@ -2628,7 +2828,10 @@ pub fn main(amount: Int) -> Int with AuditDb {
 
     #[test]
     fn escaping_handles_special_xml_dot_and_mermaid_chars() {
-        assert_eq!(escape_xml("a < b & c > \"d\""), "a &lt; b &amp; c &gt; &quot;d&quot;");
+        assert_eq!(
+            escape_xml("a < b & c > \"d\""),
+            "a &lt; b &amp; c &gt; &quot;d&quot;"
+        );
         assert_eq!(escape_dot("a\"b\\c\nd"), "a\\\"b\\\\c\\nd");
         assert_eq!(escape_mermaid("x < y && \"z\""), "x &lt; y && 'z'");
         assert_eq!(sanitize_id("123-abc.def"), "n_123_abc_def");

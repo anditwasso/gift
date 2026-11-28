@@ -44,7 +44,7 @@ pub fn hash_node(left: &Digest32, right: &Digest32) -> Digest32 {
     buf[0] = NODE_DOMAIN_TAG;
     buf[1..33].copy_from_slice(left);
     buf[33..65].copy_from_slice(right);
-    Sha256::digest(&buf).into()
+    Sha256::digest(buf).into()
 }
 
 /// Formats a 32-byte digest as a lowercase 64-character hexadecimal string.
@@ -294,10 +294,13 @@ impl MerkleTree {
         if !self.root.generate_steps(dirs, &mut steps) {
             return None;
         }
-        let leaf_index = self
-            .leaf_paths
-            .iter()
-            .find_map(|(&idx, p)| if p.as_slice() == dirs { Some(idx) } else { None })?;
+        let leaf_index = self.leaf_paths.iter().find_map(|(&idx, p)| {
+            if p.as_slice() == dirs {
+                Some(idx)
+            } else {
+                None
+            }
+        })?;
         Some(MerkleProof { leaf_index, steps })
     }
 

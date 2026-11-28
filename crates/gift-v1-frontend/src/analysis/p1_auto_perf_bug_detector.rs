@@ -7,23 +7,31 @@
 //! Converts senior-staff-engineer performance code review heuristics into deterministic,
 //! zero-allocation-overhead static compiler diagnostics over loop-body IR summaries:
 //!
-//! 1. `E-PERF-N-PLUS-ONE-PORT` (`PerfBugKind::NPlusOnePortCall`):
+//!
+//!   `E-PERF-N-PLUS-ONE-PORT` (`PerfBugKind::NPlusOnePortCall`):
 //!    Detects DB, HTTP, or RPC `port` calls nested inside loops and recommends batching
 //!    (e.g., `port.batch_fetch(ids)`).
-//! 2. `E-PERF-UNBOUNDED-LOOP-ALLOC` (`PerfBugKind::UnboundedLoopAlloc`):
+//!
+//!   `E-PERF-UNBOUNDED-LOOP-ALLOC` (`PerfBugKind::UnboundedLoopAlloc`):
 //!    Detects `.push()`, `Vec::new()`, `String::from()`, and related heap-growth operations
 //!    inside loops without `with_capacity` pre-allocation or a positive Zone A `@cap(N)` bound.
-//! 3. `E-PERF-QUADRATIC-LOOP` (`PerfBugKind::QuadraticNestedScan`):
+//!
+//!   `E-PERF-QUADRATIC-LOOP` (`PerfBugKind::QuadraticNestedScan`):
 //!    Detects nested linear scans (`for a in xs { for b in ys { if a.id == b.id ... } }`)
 //!    and recommends `BTreeMap` indexing (`O((N + M) log M)`).
-//! 4. `E-PERF-UNCLOSED-LEASE` (`PerfBugKind::UnclosedLease`):
+//!
+//!   `E-PERF-UNCLOSED-LEASE` (`PerfBugKind::UnclosedLease`):
 //!    Detects acquired resource leases without a matching release or lexical `within` scope guard.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections
-//! - Zero floating-point arithmetic
-//! - Zero linear iterator-find scans (uses `BTreeMap`/`BTreeSet` O(log N) lookups)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections
+//!
+//!   Zero floating-point arithmetic
+//!
+//!   Zero linear iterator-find scans (uses `BTreeMap`/`BTreeSet` O(log N) lookups)
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -517,7 +525,9 @@ fn detect_unbounded_loop_allocs(summary: &LoopBodySummary, out: &mut Vec<PerfDia
     for alloc in &summary.allocations {
         let site_has_positive_cap = matches!(alloc.zone_a_cap_bound, Some(cap) if cap > 0);
         let binding_preallocated = alloc.has_with_capacity
-            || summary.preallocated_bindings.contains(&alloc.target_binding);
+            || summary
+                .preallocated_bindings
+                .contains(&alloc.target_binding);
 
         if binding_preallocated || site_has_positive_cap || loop_has_positive_cap {
             continue;

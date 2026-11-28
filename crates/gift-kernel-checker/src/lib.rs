@@ -16,11 +16,11 @@
 //! - Checked `i128` integer arithmetic (zero overflow)
 //! - Zero-hole strict mode (`GfcRule::TrustHole` is unconditionally rejected)
 
-pub mod rust0_ast_verifier;
 pub mod core_closure_lock;
+pub mod rust0_ast_verifier;
 
 use serde::{Deserialize, Serialize};
-use std::collections::{btree_map::Entry, BTreeMap};
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt;
 
 /// Canonical wire magic for `GFC1 v2` proof DAG certificates.
@@ -203,8 +203,8 @@ pub enum GfcVerifyError {
         reason: String,
     },
     TargetMismatch {
-        expected: GfcFormula,
-        actual: GfcFormula,
+        expected: Box<GfcFormula>,
+        actual: Box<GfcFormula>,
     },
 }
 
@@ -212,7 +212,10 @@ impl fmt::Display for GfcVerifyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             GfcVerifyError::InvalidMagic { expected, actual } => {
-                write!(f, "invalid GFC1 magic: expected `{expected}`, got `{actual}`")
+                write!(
+                    f,
+                    "invalid GFC1 magic: expected `{expected}`, got `{actual}`"
+                )
             }
             GfcVerifyError::EmptyProof => {
                 write!(f, "proof DAG contains zero steps")
@@ -253,11 +256,11 @@ impl std::error::Error for GfcVerifyError {}
 
 /// Strictly acyclic lookup into previously verified steps (`dep_idx < cur_idx`).
 #[inline]
-fn lookup_prior_step<'a>(
-    steps: &'a [GfcStep],
+fn lookup_prior_step(
+    steps: &[GfcStep],
     cur_idx: usize,
     dep_idx: usize,
-) -> Result<&'a GfcFormula, GfcVerifyError> {
+) -> Result<&GfcFormula, GfcVerifyError> {
     if dep_idx >= cur_idx {
         return Err(GfcVerifyError::CycleOrForwardRef {
             step_idx: cur_idx,
@@ -319,13 +322,19 @@ impl<'a> LinearExpr<'a> {
                 } else {
                     let mut coeffs = BTreeMap::new();
                     coeffs.insert(term, 1);
-                    Ok(Self { constant: 0, coeffs })
+                    Ok(Self {
+                        constant: 0,
+                        coeffs,
+                    })
                 }
             }
             _ => {
                 let mut coeffs = BTreeMap::new();
                 coeffs.insert(term, 1);
-                Ok(Self { constant: 0, coeffs })
+                Ok(Self {
+                    constant: 0,
+                    coeffs,
+                })
             }
         }
     }
@@ -389,7 +398,11 @@ impl<'a> LinearExpr<'a> {
         Ok(())
     }
 
-    fn checked_scale_assign(&mut self, factor: i128, step_idx: usize) -> Result<(), GfcVerifyError> {
+    fn checked_scale_assign(
+        &mut self,
+        factor: i128,
+        step_idx: usize,
+    ) -> Result<(), GfcVerifyError> {
         if factor == 0 {
             self.constant = 0;
             self.coeffs.clear();
@@ -432,12 +445,10 @@ fn conclusion_matches_resolvent(
     c2: &[GfcFormula],
     pivot: &GfcFormula,
 ) -> bool {
-    let mut expected = c1
-        .iter()
-        .filter(|lit| *lit != pivot)
-        .chain(c2.iter().filter(|lit| {
-            !matches!(lit, GfcFormula::Not(inner) if inner.as_ref() == pivot)
-        }));
+    let mut expected = c1.iter().filter(|lit| *lit != pivot).chain(
+        c2.iter()
+            .filter(|lit| !matches!(lit, GfcFormula::Not(inner) if inner.as_ref() == pivot)),
+    );
     match conclusion {
         GfcFormula::Bot => expected.next().is_none(),
         GfcFormula::Clause(actual) => !actual.is_empty() && expected.eq(actual.iter()),
@@ -462,13 +473,13 @@ fn verify_step(
     let step = &steps[step_idx];
     match &step.rule {
         GfcRule::Assume(premise_idx) => {
-            let premise = premises.get(*premise_idx).ok_or(
-                GfcVerifyError::PremiseOutOfBounds {
+            let premise = premises
+                .get(*premise_idx)
+                .ok_or(GfcVerifyError::PremiseOutOfBounds {
                     step_idx,
                     premise_idx: *premise_idx,
                     premise_count: premises.len(),
-                },
-            )?;
+                })?;
             if &step.conclusion != premise {
                 return Err(rule_mismatch(
                     step_idx,
@@ -538,13 +549,11 @@ fn verify_step(
 
         GfcRule::Cong { fn_name, arg_eqs } => {
             let concl_args = match &step.conclusion {
-                GfcFormula::Eq(
-                    GfcTerm::App(lhs_fn, lhs_args),
-                    GfcTerm::App(rhs_fn, rhs_args),
-                ) if lhs_fn == fn_name
-                    && rhs_fn == fn_name
-                    && lhs_args.len() == arg_eqs.len()
-                    && rhs_args.len() == arg_eqs.len() =>
+                GfcFormula::Eq(GfcTerm::App(lhs_fn, lhs_args), GfcTerm::App(rhs_fn, rhs_args))
+                    if lhs_fn == fn_name
+                        && rhs_fn == fn_name
+                        && lhs_args.len() == arg_eqs.len()
+                        && rhs_args.len() == arg_eqs.len() =>
                 {
                     Some((lhs_args.as_slice(), rhs_args.as_slice()))
                 }
@@ -561,10 +570,11 @@ fn verify_step(
                     ));
                 };
                 if args_match {
-                    if let Some((la, ra)) = concl_args {
-                        if a != &la[i] || b != &ra[i] {
+                    match concl_args {
+                        Some((la, ra)) if a != &la[i] || b != &ra[i] => {
                             args_match = false;
                         }
+                        _ => {}
                     }
                 }
             }
@@ -905,8 +915,8 @@ pub fn verify_gfc1_proof(dag: &GfcProofDag) -> Result<GfcVerifyReceipt, GfcVerif
     let last_conclusion = &dag.steps[dag.steps.len() - 1].conclusion;
     if last_conclusion != &dag.target {
         return Err(GfcVerifyError::TargetMismatch {
-            expected: dag.target.clone(),
-            actual: last_conclusion.clone(),
+            expected: Box::new(dag.target.clone()),
+            actual: Box::new(last_conclusion.clone()),
         });
     }
 
@@ -921,7 +931,6 @@ pub fn verify_gfc1_proof(dag: &GfcProofDag) -> Result<GfcVerifyReceipt, GfcVerif
 
 // Wire codec modules.
 pub mod wire_codecs;
-
 
 #[cfg(test)]
 mod kernel_checker_unit_tests {
@@ -939,9 +948,18 @@ mod kernel_checker_unit_tests {
                 GfcFormula::Eq(y.clone(), z.clone()),
             ],
             steps: vec![
-                GfcStep { rule: GfcRule::Assume(0), conclusion: GfcFormula::Eq(x.clone(), y.clone()) },
-                GfcStep { rule: GfcRule::Assume(1), conclusion: GfcFormula::Eq(y, z.clone()) },
-                GfcStep { rule: GfcRule::Trans(0, 1), conclusion: GfcFormula::Eq(x.clone(), z.clone()) },
+                GfcStep {
+                    rule: GfcRule::Assume(0),
+                    conclusion: GfcFormula::Eq(x.clone(), y.clone()),
+                },
+                GfcStep {
+                    rule: GfcRule::Assume(1),
+                    conclusion: GfcFormula::Eq(y, z.clone()),
+                },
+                GfcStep {
+                    rule: GfcRule::Trans(0, 1),
+                    conclusion: GfcFormula::Eq(x.clone(), z.clone()),
+                },
             ],
             target: GfcFormula::Eq(x, z),
         };
@@ -954,7 +972,10 @@ mod kernel_checker_unit_tests {
         let dag = GfcProofDag {
             magic: GFC1_V2_MAGIC.to_string(),
             premises: Vec::new(),
-            steps: vec![GfcStep { rule: GfcRule::TrustHole, conclusion: GfcFormula::Bot }],
+            steps: vec![GfcStep {
+                rule: GfcRule::TrustHole,
+                conclusion: GfcFormula::Bot,
+            }],
             target: GfcFormula::Bot,
         };
         assert_eq!(
@@ -982,7 +1003,10 @@ mod kernel_checker_unit_tests {
         let dag = GfcProofDag {
             magic: GFC1_V2_MAGIC.to_string(),
             premises: Vec::new(),
-            steps: vec![GfcStep { rule: GfcRule::Assume(7), conclusion: GfcFormula::Top }],
+            steps: vec![GfcStep {
+                rule: GfcRule::Assume(7),
+                conclusion: GfcFormula::Top,
+            }],
             target: GfcFormula::Top,
         };
         assert!(matches!(

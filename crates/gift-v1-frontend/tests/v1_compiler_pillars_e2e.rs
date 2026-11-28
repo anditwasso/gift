@@ -3,15 +3,24 @@
 #![forbid(unsafe_code)]
 
 //! Integration tests for all 9 Gift v1.0 compiler pillar modules in `gift-v1-frontend`:
-//! 1. `generics_mono` (deterministic mangling + `E-TYP-POLY-RECURSION`)
-//! 2. `collections_lowering` (`BoundedVec` shim + `| ..SubErr` lifting + `E-COL-NONDETERMINISTIC`)
-//! 3. `loops_and_pipelines` (`ForRange` + fused `|>` pipeline + `E-LOOP-UNBOUNDED` in Zone A)
-//! 4. `design_sm_lowering` (`LedgerEngine` with `Transfer` + `when` guard + Wall 2 `conserves` proof + live `rustc --edition 2024 --crate-type lib`)
-//! 5. `effect_handler_lowering` (`DbTx -> DbRead` attenuation + `DbRead -> DbTx` `E-CAP-ESCALATION` + zero-cost generic evidence)
-//! 6. `decimal_units_lowering` (`Decimal<S>`, SI `Duration`, `E-LIT-DURATION-NO-DAYS`, `E-DIM-MISMATCH`)
-//! 7. `module_resolver` (topological ordering + `E-MOD-IMPORT-CYCLE` + `E-MOD-PRIVATE-ACCESS`)
-//! 8. `maranget_matrix` (nested `Pair(Bool, Bool)` 4-arm exhaustive, 3-arm missing witness, duplicate arm redundant)
-//! 9. `std_prelude_registry` (all 30 `std.*` modules registered + `std.ai::propose` & `std.ffi::call_host` enforce `returns_untrusted == true`)
+//!
+//!   `generics_mono` (deterministic mangling + `E-TYP-POLY-RECURSION`)
+//!
+//!   `collections_lowering` (`BoundedVec` shim + `| ..SubErr` lifting + `E-COL-NONDETERMINISTIC`)
+//!
+//!   `loops_and_pipelines` (`ForRange` + fused `|>` pipeline + `E-LOOP-UNBOUNDED` in Zone A)
+//!
+//!   `design_sm_lowering` (`LedgerEngine` with `Transfer` + `when` guard + Wall 2 `conserves` proof + live `rustc --edition 2024 --crate-type lib`)
+//!
+//!   `effect_handler_lowering` (`DbTx -> DbRead` attenuation + `DbRead -> DbTx` `E-CAP-ESCALATION` + zero-cost generic evidence)
+//!
+//!   `decimal_units_lowering` (`Decimal<S>`, SI `Duration`, `E-LIT-DURATION-NO-DAYS`, `E-DIM-MISMATCH`)
+//!
+//!   `module_resolver` (topological ordering + `E-MOD-IMPORT-CYCLE` + `E-MOD-PRIVATE-ACCESS`)
+//!
+//!   `maranget_matrix` (nested `Pair(Bool, Bool)` 4-arm exhaustive, 3-arm missing witness, duplicate arm redundant)
+//!
+//!   `std_prelude_registry` (all 30 `std.*` modules registered + `std.ai::propose` & `std.ffi::call_host` enforce `returns_untrusted == true`)
 
 use std::collections::BTreeSet;
 use std::process::Command;
@@ -57,8 +66,14 @@ use gift_v1_frontend::std_prelude_registry::{
 
 #[test]
 fn gate47_p1_generics_mono_deterministic_mangling_and_poly_recursion_rejection() {
-    assert_eq!(mangle_mono_name("pair", &["Int", "Bool"]), "pair__Int__Bool");
-    assert_eq!(mangle_mono_name("wrap", &["Vec<Int>"]), "wrap__Vec_lt_Int_gt_");
+    assert_eq!(
+        mangle_mono_name("pair", &["Int", "Bool"]),
+        "pair__Int__Bool"
+    );
+    assert_eq!(
+        mangle_mono_name("wrap", &["Vec<Int>"]),
+        "wrap__Vec_lt_Int_gt_"
+    );
 
     let req_a = vec![
         ("pair", vec!["Int", "Bool"]),
@@ -87,7 +102,10 @@ fn gate47_p1_generics_mono_deterministic_mangling_and_poly_recursion_rejection()
     let ok_defs = vec![GenericFnDef {
         name: "swap_rec".to_string(),
         type_params: vec!["T".to_string(), "U".to_string()],
-        recursive_calls: vec![("swap_rec".to_string(), vec!["U".to_string(), "T".to_string()])],
+        recursive_calls: vec![(
+            "swap_rec".to_string(),
+            vec!["U".to_string(), "T".to_string()],
+        )],
     }];
     assert!(check_no_poly_recursion(&ok_defs).is_ok());
 
@@ -456,8 +474,8 @@ fn gate47_p7_module_resolver_topo_order_cycles_and_private_access() {
         name: name.to_string(),
         vis,
     };
-    let mk_mod = |name: &str, pkg: &str, imports: &[(&str, &str)], exports: Vec<ExportedItem>| {
-        ModuleUnit {
+    let mk_mod =
+        |name: &str, pkg: &str, imports: &[(&str, &str)], exports: Vec<ExportedItem>| ModuleUnit {
             name: name.to_string(),
             pkg: pkg.to_string(),
             imports: imports
@@ -465,23 +483,52 @@ fn gate47_p7_module_resolver_topo_order_cycles_and_private_access() {
                 .map(|(m, i)| ((*m).to_string(), (*i).to_string()))
                 .collect(),
             exports,
-        }
-    };
+        };
 
     // Deterministic topological ordering (dependencies before dependents).
     let dag = vec![
-        mk_mod("app", "main", &[("db", "connect"), ("auth", "verify")], vec![]),
-        mk_mod("db", "main", &[("core", "Cfg")], vec![mk_item("connect", Visibility::Public)]),
-        mk_mod("auth", "main", &[("core", "Cfg")], vec![mk_item("verify", Visibility::PubPkg)]),
-        mk_mod("core", "main", &[], vec![mk_item("Cfg", Visibility::Public)]),
+        mk_mod(
+            "app",
+            "main",
+            &[("db", "connect"), ("auth", "verify")],
+            vec![],
+        ),
+        mk_mod(
+            "db",
+            "main",
+            &[("core", "Cfg")],
+            vec![mk_item("connect", Visibility::Public)],
+        ),
+        mk_mod(
+            "auth",
+            "main",
+            &[("core", "Cfg")],
+            vec![mk_item("verify", Visibility::PubPkg)],
+        ),
+        mk_mod(
+            "core",
+            "main",
+            &[],
+            vec![mk_item("Cfg", Visibility::Public)],
+        ),
     ];
     let order = resolve_workspace_modules(&dag).expect("acyclic workspace DAG must resolve");
     assert_eq!(order, vec!["core", "auth", "db", "app"]);
 
     // Import cycle rejection with E-MOD-IMPORT-CYCLE.
     let cycle = vec![
-        mk_mod("a", "pkg", &[("b", "x")], vec![mk_item("y", Visibility::Public)]),
-        mk_mod("b", "pkg", &[("a", "y")], vec![mk_item("x", Visibility::Public)]),
+        mk_mod(
+            "a",
+            "pkg",
+            &[("b", "x")],
+            vec![mk_item("y", Visibility::Public)],
+        ),
+        mk_mod(
+            "b",
+            "pkg",
+            &[("a", "y")],
+            vec![mk_item("x", Visibility::Public)],
+        ),
     ];
     let cycle_err = resolve_workspace_modules(&cycle).expect_err("import cycle must be rejected");
     assert!(
@@ -491,7 +538,12 @@ fn gate47_p7_module_resolver_topo_order_cycles_and_private_access() {
 
     // Private item access rejection with E-MOD-PRIVATE-ACCESS.
     let private_access = vec![
-        mk_mod("vault", "pkg", &[], vec![mk_item("secret_key", Visibility::Private)]),
+        mk_mod(
+            "vault",
+            "pkg",
+            &[],
+            vec![mk_item("secret_key", Visibility::Private)],
+        ),
         mk_mod("caller", "pkg", &[("vault", "secret_key")], vec![]),
     ];
     let priv_err = resolve_workspace_modules(&private_access)

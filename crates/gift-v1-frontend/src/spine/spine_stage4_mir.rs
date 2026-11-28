@@ -6,13 +6,16 @@
 //! AST -> Typed MIR / SSA + CFG Ownership Dataflow + Maranget Decision Trees.
 //!
 //! Lowers every function in a parsed [`crate::Program`] into:
-//! - [`crate::mir_ssa_optimizer::MirFunction`] and runs fixed-point optimization
+//!
+//!   [`crate::mir_ssa_optimizer::MirFunction`] and runs fixed-point optimization
 //!   (constant folding, copy propagation, reachability pruning, backward liveness DCE,
 //!   and compile-time `i64`/`i128` overflow / division-by-zero rejection across nested
 //!   control flow with exact operand witnesses).
-//! - [`crate::cfg_dataflow_ownership::CfgNode`] graph and runs forward definite-init /
+//!
+//!   [`crate::cfg_dataflow_ownership::CfgNode`] graph and runs forward definite-init /
 //!   move-in-loop / partial-move analysis plus backward last-use move-eligibility analysis.
-//! - [`crate::pattern_decision_tree::MatchArm`] matrices for every `Expr::Match`
+//!
+//!   [`crate::pattern_decision_tree::MatchArm`] matrices for every `Expr::Match`
 //!   expression (including matches nested inside `for`, `if/else`, `let`, `var`,
 //!   `assign`, `return`, and other `match` arms), compiling them via Maranget's
 //!   decision-tree algorithm, rejecting non-exhaustive matches with
@@ -115,7 +118,10 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
                     code: own_diag.code.clone(),
                     function: func.name.clone(),
                     message: own_diag.message.clone(),
-                    witness: Some(format!("node {} variable `{}`", own_diag.node_id, own_diag.var)),
+                    witness: Some(format!(
+                        "node {} variable `{}`",
+                        own_diag.node_id, own_diag.var
+                    )),
                     fix_hint: ownership_fix_hint(&own_diag.code, &own_diag.var),
                 });
             }
@@ -151,30 +157,30 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
     }
 
     // 4. Execute live Zone A (M0-ANF) zero-heap-allocation & static stack-bound verification.
-    if !program.functions.is_empty()
+    if (!program.functions.is_empty()
         || !program.designs.is_empty()
         || !program.records.is_empty()
-        || !program.enums.is_empty()
+        || !program.enums.is_empty())
+        && let Err(zone_a_errs) = lower_p1_program_to_mir(program, "")
     {
-        if let Err(zone_a_errs) = lower_p1_program_to_mir(program, "") {
-            let design_has_heap_collection = design_uses_dynamic_collection(program);
-            for err_msg in zone_a_errs {
-                if err_msg.starts_with("E-MIR-ZONE-A-HEAP-ALLOC") {
-                    let is_zone_b_collection = !design_has_heap_collection
-                        && (err_msg.contains("`Vec<...>`")
-                            || err_msg.contains("`BTreeMap<...>`")
-                            || err_msg.contains("`BTreeSet<...>`"));
-                    if !is_zone_b_collection {
-                        diagnostics.push(MirDiagnostic {
+        let design_has_heap_collection = design_uses_dynamic_collection(program);
+        for err_msg in zone_a_errs {
+            if err_msg.starts_with("E-MIR-ZONE-A-HEAP-ALLOC") {
+                let is_zone_b_collection = !design_has_heap_collection
+                    && (err_msg.contains("`Vec<...>`")
+                        || err_msg.contains("`BTreeMap<...>`")
+                        || err_msg.contains("`BTreeSet<...>`"));
+                if !is_zone_b_collection {
+                    diagnostics.push(MirDiagnostic {
                             code: "E-MIR-ZONE-A-HEAP-ALLOC".to_string(),
                             function: "<zone_a>".to_string(),
                             message: err_msg,
                             witness: Some("Zone A M0-ANF zero-allocation check".to_string()),
                             fix_hint: "Replace dynamic heap allocation with fixed-capacity core_m0 `Bounded*` types or move out of Zone A.".to_string(),
                         });
-                    }
-                } else if err_msg.starts_with("E-MEM-STACK-OVERFLOW") {
-                    diagnostics.push(MirDiagnostic {
+                }
+            } else if err_msg.starts_with("E-MEM-STACK-OVERFLOW") {
+                diagnostics.push(MirDiagnostic {
                         code: "E-MEM-STACK-OVERFLOW".to_string(),
                         function: "<zone_a>".to_string(),
                         message: err_msg,
@@ -183,7 +189,6 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
                         )),
                         fix_hint: "Reduce local stack frame sizes to stay within the 16 KiB Zone A stack budget.".to_string(),
                     });
-                }
             }
         }
     }
@@ -246,10 +251,7 @@ fn build_enum_discriminants(program: &Program) -> BTreeMap<(String, String), i12
     let mut map = BTreeMap::new();
     for enum_decl in &program.enums {
         for (idx, variant) in enum_decl.variants.iter().enumerate() {
-            map.insert(
-                (enum_decl.name.clone(), variant.clone()),
-                idx as i128,
-            );
+            map.insert((enum_decl.name.clone(), variant.clone()), idx as i128);
         }
     }
     map
@@ -333,18 +335,18 @@ fn mir_error_to_diagnostic(func_name: &str, err_msg: String) -> MirDiagnostic {
 
 fn ownership_fix_hint(code: &str, var: &str) -> String {
     match code {
-        ERR_OWN_UNINIT => format!(
-            "Initialize `{var}` on all control-flow paths before reading or moving it."
-        ),
-        ERR_OWN_USE_AFTER_MOVE => format!(
-            "Avoid using `{var}` after it has been moved, or borrow it instead."
-        ),
+        ERR_OWN_UNINIT => {
+            format!("Initialize `{var}` on all control-flow paths before reading or moving it.")
+        }
+        ERR_OWN_USE_AFTER_MOVE => {
+            format!("Avoid using `{var}` after it has been moved, or borrow it instead.")
+        }
         ERR_OWN_MOVE_IN_LOOP => format!(
             "Re-initialize `{var}` before the next loop iteration or borrow it inside the loop."
         ),
-        ERR_OWN_PARTIAL_MOVE => format!(
-            "Do not use `{var}` as a whole after moving one or more of its fields."
-        ),
+        ERR_OWN_PARTIAL_MOVE => {
+            format!("Do not use `{var}` as a whole after moving one or more of its fields.")
+        }
         _ => format!("Review ownership and initialization of `{var}`."),
     }
 }
@@ -377,10 +379,7 @@ struct MirBuilder<'a> {
 }
 
 impl<'a> MirBuilder<'a> {
-    fn new(
-        func: &FnDecl,
-        enum_discriminants: &'a BTreeMap<(String, String), i128>,
-    ) -> Self {
+    fn new(func: &FnDecl, enum_discriminants: &'a BTreeMap<(String, String), i128>) -> Self {
         let mut var_env = BTreeMap::new();
         let mut next_local: u32 = 0;
         for param in &func.params {
@@ -605,12 +604,11 @@ impl<'a> MirBuilder<'a> {
                 }
             }
             Expr::UnaryNeg(inner) => {
-                if let Expr::IntLit(val) = inner.as_ref() {
-                    if let Some(neg) = val.checked_neg() {
-                        if i64::try_from(neg).is_ok() {
-                            return Operand::ConstInt(neg);
-                        }
-                    }
+                if let Expr::IntLit(val) = inner.as_ref()
+                    && let Some(neg) = val.checked_neg()
+                    && i64::try_from(neg).is_ok()
+                {
+                    return Operand::ConstInt(neg);
                 }
                 let inner_op = self.lower_expr(inner);
                 let dst = self.fresh_local();
@@ -804,7 +802,7 @@ impl<'a> MirBuilder<'a> {
                         BinOp::And | BinOp::Or => Operand::ConstBool(false),
                     }
                 }
-            }
+            },
             Expr::If {
                 cond,
                 then_expr,
@@ -967,9 +965,7 @@ impl<'a> MirBuilder<'a> {
 
                 Operand::Local(result_local)
             }
-            Expr::Block(block) => self
-                .lower_block(block)
-                .unwrap_or(Operand::ConstInt(0)),
+            Expr::Block(block) => self.lower_block(block).unwrap_or(Operand::ConstInt(0)),
         }
     }
 }
@@ -1158,11 +1154,7 @@ impl<'a> ConstFoldChecker<'a> {
         }
     }
 
-    fn eval_expr(
-        &mut self,
-        expr: &Expr,
-        env: &mut BTreeMap<String, ConstVal>,
-    ) -> Option<ConstVal> {
+    fn eval_expr(&mut self, expr: &Expr, env: &mut BTreeMap<String, ConstVal>) -> Option<ConstVal> {
         match expr {
             Expr::IntLit(v) => Some(ConstVal::Int(*v)),
             Expr::DecimalLit { mantissa, .. } => Some(ConstVal::Int(*mantissa)),
@@ -1341,7 +1333,9 @@ impl<'a> ConstFoldChecker<'a> {
                 for key in outer_keys {
                     let first = arm_envs[0].get(&key).copied();
                     let all_agree = first.is_some()
-                        && arm_envs.iter().all(|a_env| a_env.get(&key).copied() == first);
+                        && arm_envs
+                            .iter()
+                            .all(|a_env| a_env.get(&key).copied() == first);
                     if let (true, Some(val)) = (all_agree, first) {
                         env.insert(key, val);
                     } else {
@@ -1582,8 +1576,9 @@ fn is_type_copy_cfg(
             "Option" | "Result" => args
                 .iter()
                 .all(|arg| is_type_copy_cfg(arg, records, enums, visiting)),
-            "Vec" | "BTreeMap" | "BTreeSet" | "Box" | "Rc" | "Arc" | "LinkedList"
-            | "VecDeque" => false,
+            "Vec" | "BTreeMap" | "BTreeSet" | "Box" | "Rc" | "Arc" | "LinkedList" | "VecDeque" => {
+                false
+            }
             _ => false,
         },
     }
@@ -2518,7 +2513,11 @@ fn expr_to_rust_str(expr: &Expr) -> String {
                 BinOp::And => "&&",
                 BinOp::Or => "||",
             };
-            format!("({} {sym} {})", expr_to_rust_str(lhs), expr_to_rust_str(rhs))
+            format!(
+                "({} {sym} {})",
+                expr_to_rust_str(lhs),
+                expr_to_rust_str(rhs)
+            )
         }
         Expr::If {
             cond,
@@ -2623,7 +2622,10 @@ mod tests {
             .blocks
             .get(&func.mir.entry)
             .expect("entry block should exist");
-        assert!(entry.stmts.is_empty(), "all dead statements should be eliminated");
+        assert!(
+            entry.stmts.is_empty(),
+            "all dead statements should be eliminated"
+        );
         assert_eq!(entry.term, Terminator::Return(Operand::ConstInt(75)));
         assert!(func.ownership.passed);
     }
@@ -2669,8 +2671,8 @@ mod tests {
             }
         "#;
         let program = parse(src).expect("incomplete match program should parse");
-        let errs = lower_and_optimize_mir(&program)
-            .expect_err("non-exhaustive match must be rejected");
+        let errs =
+            lower_and_optimize_mir(&program).expect_err("non-exhaustive match must be rejected");
 
         let pat_err = errs
             .iter()
@@ -2724,7 +2726,8 @@ mod tests {
             .expect_err("compile-time division by zero must be rejected");
 
         assert!(
-            errs.iter().any(|d| d.code == "E-MIR-DIV-ZERO" && d.function == "bad_div"),
+            errs.iter()
+                .any(|d| d.code == "E-MIR-DIV-ZERO" && d.function == "bad_div"),
             "expected E-MIR-DIV-ZERO diagnostic, got: {errs:?}"
         );
     }
@@ -2742,7 +2745,8 @@ mod tests {
             .expect_err("compile-time i64 overflow must be rejected");
 
         assert!(
-            errs.iter().any(|d| d.code == "E-MIR-OVERFLOW" && d.function == "bad_overflow"),
+            errs.iter()
+                .any(|d| d.code == "E-MIR-OVERFLOW" && d.function == "bad_overflow"),
             "expected E-MIR-OVERFLOW diagnostic, got: {errs:?}"
         );
     }
@@ -2933,4 +2937,3 @@ mod tests {
         );
     }
 }
-

@@ -56,17 +56,14 @@ fn parse_formatted_diag_line(
     let mut col_num: usize = 0;
     let mut message = rest.trim().to_string();
 
-    if let Some(open_paren) = rest.rfind(" (") {
-        if let Some(inner) = rest[open_paren + 2..].strip_suffix(')') {
-            if let Some((l_str, c_str)) = inner.split_once(':') {
-                if let (Ok(l), Ok(c)) = (l_str.parse::<usize>(), c_str.parse::<usize>()) {
+    if let Some(open_paren) = rest.rfind(" (")
+        && let Some(inner) = rest[open_paren + 2..].strip_suffix(')')
+            && let Some((l_str, c_str)) = inner.split_once(':')
+                && let (Ok(l), Ok(c)) = (l_str.parse::<usize>(), c_str.parse::<usize>()) {
                     line_num = l;
                     col_num = c;
                     message = rest[..open_paren].trim().to_string();
                 }
-            }
-        }
-    }
 
     let patch = compact_patch_for_code(&code);
     gift_cli::llm_compact_diag::CompactDiagnostic {

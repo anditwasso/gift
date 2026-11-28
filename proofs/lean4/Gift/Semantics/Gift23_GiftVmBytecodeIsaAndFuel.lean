@@ -284,13 +284,10 @@ theorem compileExpr_fuel_eq_wcfUpper (e : ArithExpr) (dst : Nat) :
     simp [compileExpr, blockFuelCost, fuelCost, wcfUpper]
   | add e₁ e₂ ih₁ ih₂ =>
     simp only [compileExpr, blockFuelCost_append, blockFuelCost, fuelCost, wcfUpper, ih₁, ih₂]
-    omega
   | sub e₁ e₂ ih₁ ih₂ =>
     simp only [compileExpr, blockFuelCost_append, blockFuelCost, fuelCost, wcfUpper, ih₁, ih₂]
-    omega
   | mul e₁ e₂ ih₁ ih₂ =>
     simp only [compileExpr, blockFuelCost_append, blockFuelCost, fuelCost, wcfUpper, ih₁, ih₂]
-    omega
 
 theorem compileExpr_nonempty (e : ArithExpr) (dst : Nat) :
     compileExpr e dst ≠ [] := by

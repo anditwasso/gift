@@ -8,30 +8,40 @@
 //!
 //! Orchestrates multi-file `.gift` workspaces end-to-end through the 6-Stage
 //! Single-Spine Compiler:
-//! 1. Stage 0: Zero-loss surface ergonomics desugaring (`surface_desugarer::desugar_surface_gift`)
-//! 2. Stage 1-2: Lossless CST recovery, Pratt parsing, visibility lattice check, and
+//!
+//!   Stage 0: Zero-loss surface ergonomics desugaring (`surface_desugarer::desugar_surface_gift`)
+//!
+//!   Stage 1-2: Lossless CST recovery, Pratt parsing, visibility lattice check, and
 //!    acyclic topological DAG resolution (`spine_stage1_cst_hir::lower_sources_to_resolved`)
-//! 3. Whole-Program Merge: Deterministic topological merge of exported types (records,
+//!
+//!   Whole-Program Merge: Deterministic topological merge of exported types (records,
 //!    enums), effects, designs, specs, and functions into a unified `crate::Program`
-//! 4. Stages 3-5: Whole-program THIR type/effect checking (`spine_stage3_thir`),
+//!
+//!   Stages 3-5: Whole-program THIR type/effect checking (`spine_stage3_thir`),
 //!    MIR/SSA optimization + CFG ownership + Maranget pattern exhaustiveness
 //!    (`spine_stage4_mir`), and Wall 2 `GFC1` formal verification (`spine_stage5_verify`)
-//! 5. Stage 6A: Single whole-program `#![forbid(unsafe_code)]` Rust 2024 crate emission
+//!
+//!   Stage 6A: Single whole-program `#![forbid(unsafe_code)]` Rust 2024 crate emission
 //!    (`spine_stage6_rust0::emit_program_rust0`) with `step_in_place` engines for `design`s
-//! 6. Stage 6B: Whole-program deterministic `gift-vm` execution with cross-module helper
+//!
+//!   Stage 6B: Whole-program deterministic `gift-vm` execution with cross-module helper
 //!    inlining and exact `wcf_upper` fuel bounds (`spine_stage6_vm::run_program_on_vm`)
-//! 7. Cross-Module `design` DST: Deterministic multi-seed `SplitMix64` simulation over
+//!
+//!   Cross-Module `design` DST: Deterministic multi-seed `SplitMix64` simulation over
 //!    all Wall 2 certified `DesignDecl` state machines across the workspace
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing modules in `gift-v1-frontend`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections only
-//! - Rust 2024 edition compliant
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing modules in `gift-v1-frontend`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections only
+//!
+//!   Rust 2024 edition compliant
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Block, DesignDecl, DesignSpecItem, Expr, Program, Stmt, Type};
 use crate::real_design_dst::run_single_design_dst;
 use crate::spine_design_dst_verifier::{
     DEFAULT_DST_INITIAL_SEED, STAGE_DESIGN_DST, lower_design_decl_to_dst,
@@ -51,6 +61,7 @@ use crate::spine_stage6_vm::{SpineVmRun, run_program_on_vm};
 use crate::surface_desugarer::desugar_surface_gift;
 use crate::test_dst_runner::{DstConfig, DstSuiteReport, TestCaseResult};
 use crate::vm_full_compiler::VmVal;
+use crate::{Block, DesignDecl, DesignSpecItem, Expr, Program, Stmt, Type};
 
 /// Canonical error code emitted when a workspace contains zero source files.
 pub const ERR_PKG_EMPTY_WORKSPACE: &str = "E-PKG-EMPTY-WORKSPACE";
@@ -554,7 +565,12 @@ fn ws_parse_angle_args(toks: &[WsTok], lt_idx: usize) -> Option<(Vec<String>, us
             args.push(trimmed);
             current.clear();
         } else if depth >= 1 {
-            if tok.is_punct(";") || tok.is_punct("{") || tok.is_punct("}") || tok.is_punct("(") || tok.is_punct(")") {
+            if tok.is_punct(";")
+                || tok.is_punct("{")
+                || tok.is_punct("}")
+                || tok.is_punct("(")
+                || tok.is_punct(")")
+            {
                 return None;
             }
             if !tok.is_trivia() {
@@ -584,11 +600,11 @@ fn ws_extract_module_name(file: &SourceFile, toks: &[WsTok]) -> String {
                 if toks[sig].kind == WsTokKind::Ident && !toks[sig].is_keyword() {
                     segs.push(toks[sig].text.clone());
                     cur = sig + 1;
-                    if let Some(after) = ws_next_sig(toks, cur) {
-                        if toks[after].is_punct(".") {
-                            cur = after + 1;
-                            continue;
-                        }
+                    if let Some(after) = ws_next_sig(toks, cur)
+                        && toks[after].is_punct(".")
+                    {
+                        cur = after + 1;
+                        continue;
                     }
                     break;
                 }
@@ -602,11 +618,7 @@ fn ws_extract_module_name(file: &SourceFile, toks: &[WsTok]) -> String {
     }
 
     // Fallback: file stem from path (matching `spine_stage1_cst_hir::resolve_module_name`)
-    let file_name = file
-        .path
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(&file.path);
+    let file_name = file.path.rsplit(['/', '\\']).next().unwrap_or(&file.path);
     file_name
         .strip_suffix(".gift")
         .unwrap_or(file_name)
@@ -821,10 +833,14 @@ fn ws_substitute_record_fields(fields_raw: &str, subst: &BTreeMap<String, String
 }
 
 /// Scans a single file's top-level declarations, collecting:
-/// - `local_types`: all top-level `type` names declared in this file,
-/// - `local_fns`: all top-level `fn` names declared in this file,
-/// - `pub_generic_records`: all `pub type Name<...>` generic record declarations,
-/// - `pub_generic_fns`: all `pub fn name<...>` generic function declarations.
+///
+///   `local_types`: all top-level `type` names declared in this file,
+///
+///   `local_fns`: all top-level `fn` names declared in this file,
+///
+///   `pub_generic_records`: all `pub type Name<...>` generic record declarations,
+///
+///   `pub_generic_fns`: all `pub fn name<...>` generic function declarations.
 fn scan_file_top_level_generics(
     module_name: &str,
     src: &str,
@@ -869,137 +885,96 @@ fn scan_file_top_level_generics(
             };
 
             if toks[kw_idx].is_ident("type") {
-                if let Some(name_idx) = ws_next_sig(toks, kw_idx + 1) {
-                    if toks[name_idx].kind == WsTokKind::Ident && !toks[name_idx].is_keyword() {
-                        let rec_name = toks[name_idx].text.clone();
-                        local_types.insert(rec_name.clone());
+                if let Some(name_idx) = ws_next_sig(toks, kw_idx + 1)
+                    && toks[name_idx].kind == WsTokKind::Ident
+                    && !toks[name_idx].is_keyword()
+                {
+                    let rec_name = toks[name_idx].text.clone();
+                    local_types.insert(rec_name.clone());
 
-                        if is_pub {
-                            if let Some(lt_idx) = ws_next_sig(toks, name_idx + 1) {
-                                if toks[lt_idx].is_punct("<") {
-                                    if let Some((type_params, gt_idx)) =
-                                        ws_parse_angle_args(toks, lt_idx)
-                                    {
-                                        let valid_params = type_params.iter().all(|p| {
-                                            !p.is_empty()
-                                                && !is_ws_keyword(p)
-                                                && p.chars()
-                                                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
-                                        });
-                                        if valid_params {
-                                            if let Some(eq_idx) = ws_next_sig(toks, gt_idx + 1) {
-                                                if toks[eq_idx].is_punct("=") {
-                                                    if let Some(lb) = ws_next_sig(toks, eq_idx + 1) {
-                                                        if toks[lb].is_punct("{") {
-                                                            if let Some(rb) = ws_find_matching(
-                                                                toks, lb, "{", "}",
-                                                            ) {
-                                                                let end_tok = ws_next_sig(
-                                                                    toks,
-                                                                    rb + 1,
-                                                                )
-                                                                .filter(|&s| {
-                                                                    toks[s].is_punct(";")
-                                                                })
-                                                                .unwrap_or(rb);
-                                                                let raw_source = src
-                                                                    [toks[decl_start].start
-                                                                        ..toks[end_tok].end]
-                                                                    .to_string();
-                                                                let fields_raw = src
-                                                                    [toks[lb].end..toks[rb].start]
-                                                                    .to_string();
-                                                                gen_records.push(
-                                                                    CrossModuleGenericDecl {
-                                                                        module_name: module_name
-                                                                            .to_string(),
-                                                                        name: rec_name,
-                                                                        type_params,
-                                                                        raw_source,
-                                                                        record_fields_raw: Some(
-                                                                            fields_raw,
-                                                                        ),
-                                                                    },
-                                                                );
-                                                                i = end_tok + 1;
-                                                                continue;
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                    if is_pub
+                        && let Some(lt_idx) = ws_next_sig(toks, name_idx + 1)
+                        && toks[lt_idx].is_punct("<")
+                        && let Some((type_params, gt_idx)) = ws_parse_angle_args(toks, lt_idx)
+                    {
+                        let valid_params = type_params.iter().all(|p| {
+                            !p.is_empty()
+                                && !is_ws_keyword(p)
+                                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        });
+                        if valid_params
+                            && let Some(eq_idx) = ws_next_sig(toks, gt_idx + 1)
+                            && toks[eq_idx].is_punct("=")
+                            && let Some(lb) = ws_next_sig(toks, eq_idx + 1)
+                            && toks[lb].is_punct("{")
+                            && let Some(rb) = ws_find_matching(toks, lb, "{", "}")
+                        {
+                            let end_tok = ws_next_sig(toks, rb + 1)
+                                .filter(|&s| toks[s].is_punct(";"))
+                                .unwrap_or(rb);
+                            let raw_source =
+                                src[toks[decl_start].start..toks[end_tok].end].to_string();
+                            let fields_raw = src[toks[lb].end..toks[rb].start].to_string();
+                            gen_records.push(CrossModuleGenericDecl {
+                                module_name: module_name.to_string(),
+                                name: rec_name,
+                                type_params,
+                                raw_source,
+                                record_fields_raw: Some(fields_raw),
+                            });
+                            i = end_tok + 1;
+                            continue;
                         }
                     }
                 }
-            } else if toks[kw_idx].is_ident("fn") {
-                if let Some(name_idx) = ws_next_sig(toks, kw_idx + 1) {
-                    if toks[name_idx].kind == WsTokKind::Ident && !toks[name_idx].is_keyword() {
-                        let fn_name = toks[name_idx].text.clone();
-                        local_fns.insert(fn_name.clone());
+            } else if toks[kw_idx].is_ident("fn")
+                && let Some(name_idx) = ws_next_sig(toks, kw_idx + 1)
+                && toks[name_idx].kind == WsTokKind::Ident
+                && !toks[name_idx].is_keyword()
+            {
+                let fn_name = toks[name_idx].text.clone();
+                local_fns.insert(fn_name.clone());
 
-                        if is_pub {
-                            if let Some(lt_idx) = ws_next_sig(toks, name_idx + 1) {
-                                if toks[lt_idx].is_punct("<") {
-                                    if let Some((type_params, gt_idx)) =
-                                        ws_parse_angle_args(toks, lt_idx)
-                                    {
-                                        let valid_params = type_params.iter().all(|p| {
-                                            !p.is_empty()
-                                                && !is_ws_keyword(p)
-                                                && p.chars()
-                                                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
-                                        });
-                                        if valid_params {
-                                            if let Some(lp) = ws_next_sig(toks, gt_idx + 1) {
-                                                if toks[lp].is_punct("(") {
-                                                    if let Some(rp) =
-                                                        ws_find_matching(toks, lp, "(", ")")
-                                                    {
-                                                        let mut scan = rp + 1;
-                                                        let mut body_lb = None;
-                                                        while scan < toks.len() {
-                                                            if toks[scan].is_punct("{") {
-                                                                body_lb = Some(scan);
-                                                                break;
-                                                            }
-                                                            if toks[scan].is_punct(";") {
-                                                                break;
-                                                            }
-                                                            scan += 1;
-                                                        }
-                                                        if let Some(lb) = body_lb {
-                                                            if let Some(rb) = ws_find_matching(
-                                                                toks, lb, "{", "}",
-                                                            ) {
-                                                                let raw_source = src
-                                                                    [toks[decl_start].start
-                                                                        ..toks[rb].end]
-                                                                    .to_string();
-                                                                gen_fns.push(
-                                                                    CrossModuleGenericDecl {
-                                                                        module_name: module_name
-                                                                            .to_string(),
-                                                                        name: fn_name,
-                                                                        type_params,
-                                                                        raw_source,
-                                                                        record_fields_raw: None,
-                                                                    },
-                                                                );
-                                                                i = rb + 1;
-                                                                continue;
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                if is_pub
+                    && let Some(lt_idx) = ws_next_sig(toks, name_idx + 1)
+                    && toks[lt_idx].is_punct("<")
+                    && let Some((type_params, gt_idx)) = ws_parse_angle_args(toks, lt_idx)
+                {
+                    let valid_params = type_params.iter().all(|p| {
+                        !p.is_empty()
+                            && !is_ws_keyword(p)
+                            && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    });
+                    if valid_params
+                        && let Some(lp) = ws_next_sig(toks, gt_idx + 1)
+                        && toks[lp].is_punct("(")
+                        && let Some(rp) = ws_find_matching(toks, lp, "(", ")")
+                    {
+                        let mut scan = rp + 1;
+                        let mut body_lb = None;
+                        while scan < toks.len() {
+                            if toks[scan].is_punct("{") {
+                                body_lb = Some(scan);
+                                break;
                             }
+                            if toks[scan].is_punct(";") {
+                                break;
+                            }
+                            scan += 1;
+                        }
+                        if let Some(lb) = body_lb
+                            && let Some(rb) = ws_find_matching(toks, lb, "{", "}")
+                        {
+                            let raw_source = src[toks[decl_start].start..toks[rb].end].to_string();
+                            gen_fns.push(CrossModuleGenericDecl {
+                                module_name: module_name.to_string(),
+                                name: fn_name,
+                                type_params,
+                                raw_source,
+                                record_fields_raw: None,
+                            });
+                            i = rb + 1;
+                            continue;
                         }
                     }
                 }
@@ -1084,17 +1059,17 @@ fn propagate_cross_module_generics_with_meta(
     // duplicate declarations across modules still trigger `ERR_PKG_SYMBOL_COLLISION`.
     let mut registry = WorkspaceGenericRegistry::default();
     for (name, decls) in rec_candidates {
-        if decls.len() == 1 {
-            if let Some(decl) = decls.into_iter().next() {
-                registry.generic_records.insert(name, decl);
-            }
+        if decls.len() == 1
+            && let Some(decl) = decls.into_iter().next()
+        {
+            registry.generic_records.insert(name, decl);
         }
     }
     for (name, decls) in fn_candidates {
-        if decls.len() == 1 {
-            if let Some(decl) = decls.into_iter().next() {
-                registry.generic_fns.insert(name, decl);
-            }
+        if decls.len() == 1
+            && let Some(decl) = decls.into_iter().next()
+        {
+            registry.generic_fns.insert(name, decl);
         }
     }
 
@@ -1171,23 +1146,21 @@ fn propagate_cross_module_generics_with_meta(
             }
 
             for ident in &newly_referenced {
-                if let Some(decl) = registry.generic_records.get(ident) {
-                    if decl.module_name != scan.module_name
-                        && active_modules.contains(&decl.module_name)
-                        && !scan.local_types.contains(ident)
-                        && injected_recs.insert(ident.clone())
-                    {
-                        added = true;
-                    }
+                if let Some(decl) = registry.generic_records.get(ident)
+                    && decl.module_name != scan.module_name
+                    && active_modules.contains(&decl.module_name)
+                    && !scan.local_types.contains(ident)
+                    && injected_recs.insert(ident.clone())
+                {
+                    added = true;
                 }
-                if let Some(decl) = registry.generic_fns.get(ident) {
-                    if decl.module_name != scan.module_name
-                        && active_modules.contains(&decl.module_name)
-                        && !scan.local_fns.contains(ident)
-                        && injected_fns.insert(ident.clone())
-                    {
-                        added = true;
-                    }
+                if let Some(decl) = registry.generic_fns.get(ident)
+                    && decl.module_name != scan.module_name
+                    && active_modules.contains(&decl.module_name)
+                    && !scan.local_fns.contains(ident)
+                    && injected_fns.insert(ident.clone())
+                {
+                    added = true;
                 }
             }
 
@@ -1293,12 +1266,13 @@ fn normalize_residual_generic_record_refs(
             brace_depth += 1;
         } else if toks[idx].is_punct("}") {
             brace_depth = brace_depth.saturating_sub(1);
-        } else if brace_depth == 0 && toks[idx].is_ident("type") {
-            if let Some(name_idx) = ws_next_sig(&toks, idx + 1) {
-                if toks[name_idx].kind == WsTokKind::Ident && !toks[name_idx].is_keyword() {
-                    existing_records.insert(toks[name_idx].text.clone());
-                }
-            }
+        } else if brace_depth == 0
+            && toks[idx].is_ident("type")
+            && let Some(name_idx) = ws_next_sig(&toks, idx + 1)
+            && toks[name_idx].kind == WsTokKind::Ident
+            && !toks[name_idx].is_keyword()
+        {
+            existing_records.insert(toks[name_idx].text.clone());
         }
         idx += 1;
     }
@@ -1309,53 +1283,41 @@ fn normalize_residual_generic_record_refs(
     let mut i: usize = 0;
 
     while i < toks.len() {
-        if toks[i].kind == WsTokKind::Ident && !toks[i].is_keyword() {
-            if let Some(decl) = registry.generic_records.get(&toks[i].text) {
-                if let Some(lt_idx) = ws_next_sig(&toks, i + 1) {
-                    if toks[lt_idx].is_punct("<") {
-                        if let Some((raw_args, gt_idx)) = ws_parse_angle_args(&toks, lt_idx) {
-                            if raw_args.len() == decl.type_params.len() {
-                                let norm_args: Vec<String> = raw_args
-                                    .iter()
-                                    .map(|a| ws_normalize_type_str(a, registry))
-                                    .collect();
-                                let mangled = ws_mangle_generic_record_name(&decl.name, &norm_args);
-                                out.push_str(&mangled);
-                                changed = true;
+        if toks[i].kind == WsTokKind::Ident
+            && !toks[i].is_keyword()
+            && let Some(decl) = registry.generic_records.get(&toks[i].text)
+            && let Some(lt_idx) = ws_next_sig(&toks, i + 1)
+            && toks[lt_idx].is_punct("<")
+            && let Some((raw_args, gt_idx)) = ws_parse_angle_args(&toks, lt_idx)
+            && raw_args.len() == decl.type_params.len()
+        {
+            let norm_args: Vec<String> = raw_args
+                .iter()
+                .map(|a| ws_normalize_type_str(a, registry))
+                .collect();
+            let mangled = ws_mangle_generic_record_name(&decl.name, &norm_args);
+            out.push_str(&mangled);
+            changed = true;
 
-                                if !existing_records.contains(&mangled)
-                                    && !new_record_decls.contains_key(&mangled)
-                                {
-                                    if let Some(fields_raw) = &decl.record_fields_raw {
-                                        let mut subst = BTreeMap::new();
-                                        for (tp, arg) in
-                                            decl.type_params.iter().zip(norm_args.iter())
-                                        {
-                                            subst.insert(tp.clone(), arg.clone());
-                                        }
-                                        let spec_fields =
-                                            ws_substitute_record_fields(fields_raw, &subst);
-                                        let normalized_fields =
-                                            normalize_residual_generic_record_refs(
-                                                &spec_fields,
-                                                registry,
-                                            );
-                                        new_record_decls.insert(
-                                            mangled.clone(),
-                                            format!(
-                                                "pub type {mangled} = {{{normalized_fields}}};"
-                                            ),
-                                        );
-                                    }
-                                }
-
-                                i = gt_idx + 1;
-                                continue;
-                            }
-                        }
-                    }
+            if !existing_records.contains(&mangled)
+                && !new_record_decls.contains_key(&mangled)
+                && let Some(fields_raw) = &decl.record_fields_raw
+            {
+                let mut subst = BTreeMap::new();
+                for (tp, arg) in decl.type_params.iter().zip(norm_args.iter()) {
+                    subst.insert(tp.clone(), arg.clone());
                 }
+                let spec_fields = ws_substitute_record_fields(fields_raw, &subst);
+                let normalized_fields =
+                    normalize_residual_generic_record_refs(&spec_fields, registry);
+                new_record_decls.insert(
+                    mangled.clone(),
+                    format!("pub type {mangled} = {{{normalized_fields}}};"),
+                );
             }
+
+            i = gt_idx + 1;
+            continue;
         }
         out.push_str(&toks[i].text);
         i += 1;
@@ -1411,7 +1373,9 @@ fn collect_expr_calls_and_types(
         | Expr::StrLit(_)
         | Expr::Var(_)
         | Expr::EnumVariant { .. } => {}
-        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => collect_expr_calls_and_types(inner, calls, types),
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            collect_expr_calls_and_types(inner, calls, types)
+        }
         Expr::BinOp { lhs, rhs, .. } => {
             collect_expr_calls_and_types(lhs, calls, types);
             collect_expr_calls_and_types(rhs, calls, types);
@@ -1556,7 +1520,11 @@ fn desugar_workspace_files(
                     .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                     .next()
                     .unwrap_or("");
-                if !name.is_empty() && name.contains("Mono") && trimmed.contains('{') && trimmed.ends_with(';') {
+                if !name.is_empty()
+                    && name.contains("Mono")
+                    && trimmed.contains('{')
+                    && trimmed.ends_with(';')
+                {
                     !seen_mono_records.insert(name.to_string())
                 } else {
                     false
@@ -1969,12 +1937,16 @@ fn prepare_checked_workspace(
 
 /// Compiles a multi-file `.gift` workspace through the complete 6-stage single-spine
 /// pipeline:
-/// 1. Desugars each file via [`desugar_surface_gift`],
-/// 2. Resolves topological build order and cross-module visibility via
+///
+///   Desugars each file via [`desugar_surface_gift`],
+///
+///   Resolves topological build order and cross-module visibility via
 ///    [`lower_sources_to_resolved`],
-/// 3. Merges exported types (records, enums), effects, designs, specs, and functions
+///
+///   Merges exported types (records, enums), effects, designs, specs, and functions
 ///    across all modules in topological order into a unified whole-program [`Program`],
-/// 4. Runs full whole-program Stages 3-5 checking (THIR, MIR/CFG/Maranget, Wall 2) and
+///
+///   Runs full whole-program Stages 3-5 checking (THIR, MIR/CFG/Maranget, Wall 2) and
 ///    emits a single whole-program Rust 2024 crate via [`emit_program_rust0`].
 pub fn compile_workspace_spine(
     crate_name: &str,
@@ -2028,8 +2000,7 @@ pub fn run_workspace_on_vm(
     files: &[SourceFile],
     entry_fn: &str,
 ) -> Result<SpineVmRun, Vec<UnifiedDiagnostic>> {
-    let (_topo_order, merged_program, _check_report, root_file) =
-        prepare_checked_workspace(files)?;
+    let (_topo_order, merged_program, _check_report, root_file) = prepare_checked_workspace(files)?;
 
     run_program_on_vm(&merged_program, entry_fn, None).map_err(|msg| {
         vec![UnifiedDiagnostic {

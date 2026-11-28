@@ -8,10 +8,14 @@
 //!
 //! Generates 4 world-standard engineering artifacts in a single deterministic pass
 //! using pure Rust 2024 `std` (zero unsafe code, zero hash-randomized maps):
-//! 1. **SysML v2 Textual Model & Block/State Graph** (`sysml_v2_mbse`)
-//! 2. **PLCopen XML (IEC 61131-3 SFC & ST)** (`plcopen_iec61131_sfc`)
-//! 3. **CycloneDX 1.5 SBOM & SLSA Provenance Dependency Graph** (`cyclonedx_slsa_sbom`)
-//! 4. **Production Observability, W3C TraceContext & SIGTERM Graceful-Drain Topology** (`prod_observability_sigterm`)
+//!
+//!   **SysML v2 Textual Model & Block/State Graph** (`sysml_v2_mbse`)
+//!
+//!   **PLCopen XML (IEC 61131-3 SFC & ST)** (`plcopen_iec61131_sfc`)
+//!
+//!   **CycloneDX 1.5 SBOM & SLSA Provenance Dependency Graph** (`cyclonedx_slsa_sbom`)
+//!
+//!   **Production Observability, W3C TraceContext & SIGTERM Graceful-Drain Topology** (`prod_observability_sigterm`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -195,10 +199,11 @@ fn parse_project(
                     invariants: Vec::new(),
                 });
                 design_brace_depth = count_braces(line);
-                if design_brace_depth <= 0 && line.contains('}') {
-                    if let Some(done) = active_design.take() {
-                        designs.push(done);
-                    }
+                if design_brace_depth <= 0
+                    && line.contains('}')
+                    && let Some(done) = active_design.take()
+                {
+                    designs.push(done);
                 }
                 continue;
             }
@@ -217,10 +222,11 @@ fn parse_project(
                     design.events.push(ev);
                 } else if let Some(rest) = line.strip_prefix("guard ") {
                     let g = rest.trim_end_matches(';').trim().to_string();
-                    if let Some(last_ev) = design.events.last_mut() {
-                        if last_ev.guard.is_none() && !g.is_empty() {
-                            last_ev.guard = Some(g);
-                        }
+                    if let Some(last_ev) = design.events.last_mut()
+                        && last_ev.guard.is_none()
+                        && !g.is_empty()
+                    {
+                        last_ev.guard = Some(g);
                     }
                 } else if let Some(rest) = line
                     .strip_prefix("spec ")
@@ -235,10 +241,10 @@ fn parse_project(
                 }
 
                 design_brace_depth += count_braces(line);
-                if design_brace_depth <= 0 {
-                    if let Some(done) = active_design.take() {
-                        designs.push(done);
-                    }
+                if design_brace_depth <= 0
+                    && let Some(done) = active_design.take()
+                {
+                    designs.push(done);
                 }
                 continue;
             }
@@ -337,11 +343,7 @@ fn parse_manifest(default_name: &str, gift_toml: Option<&str>) -> ParsedManifest
                             extract_inline_version(val).unwrap_or_else(|| "0.1.0".to_string())
                         } else {
                             let s = unquote(val);
-                            if s.is_empty() {
-                                "0.1.0".to_string()
-                            } else {
-                                s
-                            }
+                            if s.is_empty() { "0.1.0".to_string() } else { s }
                         };
                         if !key.is_empty() {
                             dependencies.insert(key.to_string(), ver);
@@ -367,12 +369,12 @@ fn parse_manifest(default_name: &str, gift_toml: Option<&str>) -> ParsedManifest
 fn extract_inline_version(table_str: &str) -> Option<String> {
     let inner = table_str.trim_start_matches('{').trim_end_matches('}');
     for pair in inner.split(',') {
-        if let Some((k, v)) = pair.split_once('=') {
-            if k.trim() == "version" {
-                let s = unquote(v.trim());
-                if !s.is_empty() {
-                    return Some(s);
-                }
+        if let Some((k, v)) = pair.split_once('=')
+            && k.trim() == "version"
+        {
+            let s = unquote(v.trim());
+            if !s.is_empty() {
+                return Some(s);
             }
         }
     }
@@ -381,12 +383,11 @@ fn extract_inline_version(table_str: &str) -> Option<String> {
 
 fn unquote(s: &str) -> String {
     let trimmed = s.trim();
-    if (trimmed.starts_with('"') && trimmed.ends_with('"'))
-        || (trimmed.starts_with('\'') && trimmed.ends_with('\''))
+    if ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+        || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+        && trimmed.len() >= 2
     {
-        if trimmed.len() >= 2 {
-            return trimmed[1..trimmed.len() - 1].to_string();
-        }
+        return trimmed[1..trimmed.len() - 1].to_string();
     }
     trimmed.to_string()
 }
@@ -431,12 +432,7 @@ fn parse_state_decl(rest: &str) -> (String, String) {
     let cleaned = rest.trim_end_matches(';').trim_end_matches('{').trim();
     if let Some((left, right)) = cleaned.split_once(':') {
         let name = take_ident(left);
-        let ty = right
-            .split('=')
-            .next()
-            .unwrap_or("i64")
-            .trim()
-            .to_string();
+        let ty = right.split('=').next().unwrap_or("i64").trim().to_string();
         (name, if ty.is_empty() { "i64".to_string() } else { ty })
     } else {
         let name = take_ident(cleaned);
@@ -593,7 +589,10 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
     ));
 
     let mut sysml = String::new();
-    let _ = writeln!(sysml, "// OMG SysML v2 Textual Model generated from Pure Unified Gift v1.0");
+    let _ = writeln!(
+        sysml,
+        "// OMG SysML v2 Textual Model generated from Pure Unified Gift v1.0"
+    );
     let _ = writeln!(sysml, "package {pkg_ident}Model {{");
     let _ = writeln!(sysml, "    private import ScalarValues::*;");
     let _ = writeln!(sysml);
@@ -625,14 +624,14 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
                 "sysml_constraint".to_string(),
             ),
         );
-        edges.insert((root_pkg_id.clone(), req_id.clone(), "owns".to_string(), false));
-        edges.insert((req_id.clone(), con_id.clone(), "requires".to_string(), true));
         edges.insert((
-            sys_part_id.clone(),
-            req_id,
-            "satisfy".to_string(),
-            true,
+            root_pkg_id.clone(),
+            req_id.clone(),
+            "owns".to_string(),
+            false,
         ));
+        edges.insert((req_id.clone(), con_id.clone(), "requires".to_string(), true));
+        edges.insert((sys_part_id.clone(), req_id, "satisfy".to_string(), true));
 
         let _ = writeln!(sysml, "    constraint def {default_con} {{");
         let _ = writeln!(sysml, "        in isDeterministic : Boolean;");
@@ -704,7 +703,10 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
             nodes.insert(
                 req_id.clone(),
                 (
-                    format!("<<requirement def>> {req_name}: {}", truncate_label(inv, 40)),
+                    format!(
+                        "<<requirement def>> {req_name}: {}",
+                        truncate_label(inv, 40)
+                    ),
                     "requirement_def".to_string(),
                     "sysml_req".to_string(),
                 ),
@@ -717,8 +719,18 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
                     "sysml_constraint".to_string(),
                 ),
             );
-            edges.insert((root_pkg_id.clone(), req_id.clone(), "owns".to_string(), false));
-            edges.insert((req_id.clone(), con_id, "require_constraint".to_string(), true));
+            edges.insert((
+                root_pkg_id.clone(),
+                req_id.clone(),
+                "owns".to_string(),
+                false,
+            ));
+            edges.insert((
+                req_id.clone(),
+                con_id,
+                "require_constraint".to_string(),
+                true,
+            ));
             edges.insert((part_id.clone(), req_id, "satisfy".to_string(), true));
         }
 
@@ -731,7 +743,11 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
             let _ = writeln!(sysml, "    }}");
             let _ = writeln!(sysml);
             let _ = writeln!(sysml, "    requirement def {req_name} {{");
-            let _ = writeln!(sysml, "        doc /* Invariant for design {}: {safe_doc} */", design.name);
+            let _ = writeln!(
+                sysml,
+                "        doc /* Invariant for design {}: {safe_doc} */",
+                design.name
+            );
             let _ = writeln!(sysml, "        attribute invariantHolds : Boolean = true;");
             let _ = writeln!(
                 sysml,
@@ -777,12 +793,7 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
                         "sysml_state".to_string(),
                     ),
                 );
-                edges.insert((
-                    state_def_id.clone(),
-                    st_id,
-                    "owns_state".to_string(),
-                    false,
-                ));
+                edges.insert((state_def_id.clone(), st_id, "owns_state".to_string(), false));
             }
         }
 
@@ -798,12 +809,7 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
                     "sysml_state".to_string(),
                 ),
             );
-            edges.insert((
-                state_def_id.clone(),
-                st_id,
-                "owns_state".to_string(),
-                false,
-            ));
+            edges.insert((state_def_id.clone(), st_id, "owns_state".to_string(), false));
         }
 
         // Transitions
@@ -894,10 +900,7 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
             let sysml_ty = map_gift_type_to_sysml(stype);
             let _ = writeln!(sysml, "        attribute {attr_ident} : {sysml_ty};");
         }
-        let _ = writeln!(
-            sysml,
-            "        exhibit state lifecycle : {d_ident}States;"
-        );
+        let _ = writeln!(sysml, "        exhibit state lifecycle : {d_ident}States;");
         let _ = writeln!(sysml, "    }}");
         let _ = writeln!(sysml);
     }
@@ -914,12 +917,7 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
                 "sysml_module".to_string(),
             ),
         );
-        edges.insert((
-            sys_part_id.clone(),
-            m_id,
-            "uses_module".to_string(),
-            false,
-        ));
+        edges.insert((sys_part_id.clone(), m_id, "uses_module".to_string(), false));
         let _ = writeln!(sysml, "    part def Module_{m_ident} {{");
         let _ = writeln!(
             sysml,
@@ -934,10 +932,7 @@ fn build_sysml_v2_artifact(project: &ParsedProject) -> IndustrialOpsArtifact {
     let _ = writeln!(sysml, "    part def {pkg_ident}System {{");
     for design in &project.designs {
         let d_ident = sanitize_sysml_ident(&design.name);
-        let _ = writeln!(
-            sysml,
-            "        part ctrl_{d_ident} : {d_ident}Controller;"
-        );
+        let _ = writeln!(sysml, "        part ctrl_{d_ident} : {d_ident}Controller;");
     }
     for module in &project.modules {
         let m_ident = sanitize_sysml_ident(&module.name);
@@ -978,7 +973,10 @@ fn build_plcopen_xml_artifact(project: &ParsedProject) -> IndustrialOpsArtifact 
 
     let effective_designs: Vec<ParsedDesign> = if project.designs.is_empty() {
         vec![ParsedDesign {
-            name: format!("{}MainController", sanitize_sysml_ident(&project.project_name)),
+            name: format!(
+                "{}MainController",
+                sanitize_sysml_ident(&project.project_name)
+            ),
             module_name: "main".to_string(),
             states: vec![
                 ("Idle".to_string(), "bool".to_string()),
@@ -1110,7 +1108,10 @@ fn build_plcopen_xml_artifact(project: &ParsedProject) -> IndustrialOpsArtifact 
             "            <step localId=\"{init_local}\" name=\"INIT\" initialStep=\"true\">"
         );
         let _ = writeln!(xml, "              <position x=\"100\" y=\"40\"/>");
-        let _ = writeln!(xml, "              <connectionPointOut formalParameter=\"sfc\"/>");
+        let _ = writeln!(
+            xml,
+            "              <connectionPointOut formalParameter=\"sfc\"/>"
+        );
         let _ = writeln!(xml, "            </step>");
 
         let mut ordered_steps: Vec<String> = Vec::new();
@@ -1139,7 +1140,10 @@ fn build_plcopen_xml_artifact(project: &ParsedProject) -> IndustrialOpsArtifact 
                 );
                 let _ = writeln!(xml, "              <position x=\"100\" y=\"{y_pos}\"/>");
                 let _ = writeln!(xml, "              <connectionPointIn/>");
-                let _ = writeln!(xml, "              <connectionPointOut formalParameter=\"sfc\"/>");
+                let _ = writeln!(
+                    xml,
+                    "              <connectionPointOut formalParameter=\"sfc\"/>"
+                );
                 let _ = writeln!(xml, "            </step>");
             }
         }
@@ -1165,7 +1169,10 @@ fn build_plcopen_xml_artifact(project: &ParsedProject) -> IndustrialOpsArtifact 
             );
             let _ = writeln!(xml, "              <position x=\"100\" y=\"120\"/>");
             let _ = writeln!(xml, "              <connectionPointIn/>");
-            let _ = writeln!(xml, "              <connectionPointOut formalParameter=\"sfc\"/>");
+            let _ = writeln!(
+                xml,
+                "              <connectionPointOut formalParameter=\"sfc\"/>"
+            );
             let _ = writeln!(xml, "            </step>");
         }
 
@@ -1261,7 +1268,11 @@ fn build_plcopen_xml_artifact(project: &ParsedProject) -> IndustrialOpsArtifact 
         };
         let _ = writeln!(xml, "            <actionBlock localId=\"{act_lid}\">");
         let _ = writeln!(xml, "              <position x=\"260\" y=\"120\"/>");
-        let _ = writeln!(xml, "              <action localId=\"{}\" qualifier=\"N\">", act_lid + 1);
+        let _ = writeln!(
+            xml,
+            "              <action localId=\"{}\" qualifier=\"N\">",
+            act_lid + 1
+        );
         let _ = writeln!(xml, "                <inline>");
         let _ = writeln!(
             xml,
@@ -1376,7 +1387,10 @@ fn build_cyclonedx_slsa_artifact(project: &ParsedProject) -> IndustrialOpsArtifa
     );
 
     let slsa_node = "slsa_provenance".to_string();
-    let root_node = format!("app_{}", sanitize_sysml_ident(&project.manifest.package_name));
+    let root_node = format!(
+        "app_{}",
+        sanitize_sysml_ident(&project.manifest.package_name)
+    );
 
     nodes.insert(
         slsa_node.clone(),
@@ -1408,7 +1422,8 @@ fn build_cyclonedx_slsa_artifact(project: &ParsedProject) -> IndustrialOpsArtifa
 
     // Collect components & dependency graph deterministically
     // (bom_ref, component_type, name, version, purl, sha256, scope, zone_tag)
-    let mut components: Vec<(String, &str, String, String, String, String, &str, &str)> = Vec::new();
+    let mut components: Vec<(String, &str, String, String, String, String, &str, &str)> =
+        Vec::new();
     let mut dep_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     dep_map.insert(root_ref.clone(), BTreeSet::new());
 
@@ -1509,16 +1524,17 @@ fn build_cyclonedx_slsa_artifact(project: &ParsedProject) -> IndustrialOpsArtifa
         nodes.insert(
             mod_node.clone(),
             (
-                format!(
-                    "Module {} ({}..)",
-                    module.name,
-                    &module.sha256[..8]
-                ),
+                format!("Module {} ({}..)", module.name, &module.sha256[..8]),
                 "module".to_string(),
                 "sbom_module".to_string(),
             ),
         );
-        edges.insert((root_node.clone(), mod_node.clone(), "contains".to_string(), false));
+        edges.insert((
+            root_node.clone(),
+            mod_node.clone(),
+            "contains".to_string(),
+            false,
+        ));
 
         let mod_deps = dep_map.entry(mod_ref).or_default();
         for imp in &module.imports {
@@ -1700,9 +1716,19 @@ fn build_cyclonedx_slsa_artifact(project: &ParsedProject) -> IndustrialOpsArtifa
     let _ = writeln!(json, "      \"bom-ref\": \"slsa-v1-provenance\",");
     let _ = writeln!(json, "      \"workflows\": [");
     let _ = writeln!(json, "        {{");
-    let _ = writeln!(json, "          \"bom-ref\": \"giftc-deterministic-pipeline\",");
-    let _ = writeln!(json, "          \"uid\": \"slsa-provenance-{}\",", &root_sha256[..16]);
-    let _ = writeln!(json, "          \"name\": \"Pure Unified Gift Reproducible Build\",");
+    let _ = writeln!(
+        json,
+        "          \"bom-ref\": \"giftc-deterministic-pipeline\","
+    );
+    let _ = writeln!(
+        json,
+        "          \"uid\": \"slsa-provenance-{}\",",
+        &root_sha256[..16]
+    );
+    let _ = writeln!(
+        json,
+        "          \"name\": \"Pure Unified Gift Reproducible Build\","
+    );
     let _ = writeln!(json, "          \"taskTypes\": [\"build\", \"verify\"]");
     let _ = writeln!(json, "        }}");
     let _ = writeln!(json, "      ]");
@@ -1880,14 +1906,42 @@ fn build_observability_sigterm_artifact(project: &ParsedProject) -> IndustrialOp
 
     // SIGTERM Graceful-Drain Lifecycle Topology
     let drain_stages = [
-        ("sigterm_running", "RUNNING (Healthy / Ready 200)", "drain_state"),
-        ("sigterm_received", "SIGTERM_RECEIVED (Signal Trap)", "drain_signal"),
-        ("sigterm_readiness_503", "READINESS_FAIL_503 (Stop New Ingress)", "drain_gate"),
-        ("sigterm_drain_leases", "DRAIN_INFLIGHT_LEASES (OneShotLease & CPS)", "drain_active"),
-        ("sigterm_flush_otlp", "FLUSH_TELEMETRY_OTLP (ForceFlush Spans)", "drain_flush"),
-        ("sigterm_checkpoint", "CHECKPOINT_LEDGER (Fsync Durable State)", "drain_checkpoint"),
+        (
+            "sigterm_running",
+            "RUNNING (Healthy / Ready 200)",
+            "drain_state",
+        ),
+        (
+            "sigterm_received",
+            "SIGTERM_RECEIVED (Signal Trap)",
+            "drain_signal",
+        ),
+        (
+            "sigterm_readiness_503",
+            "READINESS_FAIL_503 (Stop New Ingress)",
+            "drain_gate",
+        ),
+        (
+            "sigterm_drain_leases",
+            "DRAIN_INFLIGHT_LEASES (OneShotLease & CPS)",
+            "drain_active",
+        ),
+        (
+            "sigterm_flush_otlp",
+            "FLUSH_TELEMETRY_OTLP (ForceFlush Spans)",
+            "drain_flush",
+        ),
+        (
+            "sigterm_checkpoint",
+            "CHECKPOINT_LEDGER (Fsync Durable State)",
+            "drain_checkpoint",
+        ),
         ("sigterm_exit_0", "EXIT_0 (Clean Shutdown)", "drain_exit_ok"),
-        ("sigterm_abort_143", "FORCE_ABORT_143 (Drain Deadline Exceeded)", "drain_exit_timeout"),
+        (
+            "sigterm_abort_143",
+            "FORCE_ABORT_143 (Drain Deadline Exceeded)",
+            "drain_exit_timeout",
+        ),
     ];
 
     for (id, label, cat) in drain_stages {
@@ -1975,19 +2029,29 @@ fn build_observability_sigterm_artifact(project: &ParsedProject) -> IndustrialOp
         escape_json(&project.manifest.package_version)
     );
     let _ = writeln!(json, "  \"w3cTraceContext\": {{");
-    let _ = writeln!(json, "    \"propagators\": [\"traceparent\", \"tracestate\", \"baggage\"],");
+    let _ = writeln!(
+        json,
+        "    \"propagators\": [\"traceparent\", \"tracestate\", \"baggage\"],"
+    );
     let _ = writeln!(json, "    \"version\": \"00\",");
     let _ = writeln!(json, "    \"zonePropagation\": {{");
     let _ = writeln!(json, "      \"ZoneA\": \"read_only_correlation_id\",");
     let _ = writeln!(json, "      \"ZoneB\": \"full_cps_span_context\",");
-    let _ = writeln!(json, "      \"ZoneC\": \"explicit_host_adapter_header_injection\"");
+    let _ = writeln!(
+        json,
+        "      \"ZoneC\": \"explicit_host_adapter_header_injection\""
+    );
     let _ = writeln!(json, "    }}");
     let _ = writeln!(json, "  }},");
     let _ = writeln!(json, "  \"piiAndSecretRedaction\": {{");
     let _ = writeln!(
         json,
         "    \"secretsDetectedInSource\": {},",
-        if project.all_secrets_present { "true" } else { "false" }
+        if project.all_secrets_present {
+            "true"
+        } else {
+            "false"
+        }
     );
     let _ = writeln!(json, "    \"enforced\": true,");
     let _ = write!(json, "    \"redactedModules\": [");
@@ -2290,7 +2354,11 @@ fn escape_dot(s: &str) -> String {
 // ---------------------------------------------------------------------------
 
 fn sha256_hex(input: &[u8]) -> String {
-    format!("{:x}", sha2::Sha256::digest(input))
+    let digest = sha2::Sha256::digest(input);
+    digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>()
 }
 
 fn format_deterministic_uuid(sha_hex: &str) -> String {
@@ -2430,7 +2498,8 @@ gift-telemetry = { version = "0.9.4" }
     #[test]
     fn sysml_v2_artifact_contains_valid_omg_constructs() {
         let files = sample_gift_files();
-        let artifacts = generate_industrial_ops_diagrams("TurbineOps", &files, Some(sample_gift_toml()));
+        let artifacts =
+            generate_industrial_ops_diagrams("TurbineOps", &files, Some(sample_gift_toml()));
         let sysml = &artifacts[0];
 
         assert_eq!(sysml.extra_format_ext, "sysml");
@@ -2450,7 +2519,8 @@ gift-telemetry = { version = "0.9.4" }
     #[test]
     fn plcopen_xml_artifact_contains_valid_iec61131_sfc_and_st() {
         let files = sample_gift_files();
-        let artifacts = generate_industrial_ops_diagrams("TurbineOps", &files, Some(sample_gift_toml()));
+        let artifacts =
+            generate_industrial_ops_diagrams("TurbineOps", &files, Some(sample_gift_toml()));
         let plc = &artifacts[1];
 
         assert_eq!(plc.extra_format_ext, "xml");
@@ -2480,7 +2550,8 @@ gift-telemetry = { version = "0.9.4" }
         );
 
         let files = sample_gift_files();
-        let artifacts = generate_industrial_ops_diagrams("TurbineOps", &files, Some(sample_gift_toml()));
+        let artifacts =
+            generate_industrial_ops_diagrams("TurbineOps", &files, Some(sample_gift_toml()));
         let sbom = &artifacts[2];
 
         assert_eq!(sbom.extra_format_ext, "cdx.json");
@@ -2503,7 +2574,8 @@ gift-telemetry = { version = "0.9.4" }
     #[test]
     fn observability_sigterm_artifact_covers_w3c_and_graceful_drain() {
         let files = sample_gift_files();
-        let artifacts = generate_industrial_ops_diagrams("TurbineOps", &files, Some(sample_gift_toml()));
+        let artifacts =
+            generate_industrial_ops_diagrams("TurbineOps", &files, Some(sample_gift_toml()));
         let obs = &artifacts[3];
 
         assert_eq!(obs.extra_format_ext, "obs.json");
@@ -2530,9 +2602,21 @@ gift-telemetry = { version = "0.9.4" }
         let empty = BTreeMap::new();
         let artifacts = generate_industrial_ops_diagrams("EmptyPlant", &empty, None);
         assert_eq!(artifacts.len(), 4);
-        assert!(artifacts[0].extra_format_body.contains("package EmptyPlantModel {"));
+        assert!(
+            artifacts[0]
+                .extra_format_body
+                .contains("package EmptyPlantModel {")
+        );
         assert!(artifacts[1].extra_format_body.contains("<sfc>"));
-        assert!(artifacts[2].extra_format_body.contains("\"specVersion\": \"1.5\""));
-        assert!(artifacts[3].extra_format_body.contains("\"secretsDetectedInSource\": false"));
+        assert!(
+            artifacts[2]
+                .extra_format_body
+                .contains("\"specVersion\": \"1.5\"")
+        );
+        assert!(
+            artifacts[3]
+                .extra_format_body
+                .contains("\"secretsDetectedInSource\": false")
+        );
     }
 }

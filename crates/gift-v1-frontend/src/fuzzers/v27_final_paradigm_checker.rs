@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Gift Final Paradigm & Soundness Checker (Rust 2024, pure `std`):
-//! 1. Zero mutable-receiver methods (`a.f(b)` strictly pure value).
-//! 2. MVS-2A value semantics & local `for` slot `<-` / `+=` / `-=` legality.
-//! 3. Maranget matrix pattern-matching exhaustiveness & redundant arm detection.
-//! 4. Bounded `for` termination, `check cond else { e : Never }` divergence,
+//!
+//!   Zero mutable-receiver methods (`a.f(b)` strictly pure value).
+//!
+//!   MVS-2A value semantics & local `for` slot `<-` / `+=` / `-=` legality.
+//!
+//!   Maranget matrix pattern-matching exhaustiveness & redundant arm detection.
+//!
+//!   Bounded `for` termination, `check cond else { e : Never }` divergence,
 //!    and unit-typed `when` without `else`.
-
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-
 use crate::llm_compact_diag::{DiagDomain, FixHint, SourceSpan, UnifiedDiagnostic};
-
 
 /// Default static upper bound for bounded `for` loops when not overridden by policy.
 pub const DEFAULT_MAX_LOOP_BOUND: u64 = 1_000_000;
-
 
 /// Core type representation for paradigm and pattern-matrix checking.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -34,12 +34,10 @@ pub enum TypeSig {
     Struct(String),
 }
 
-
 impl TypeSig {
     pub const fn is_numeric(&self) -> bool {
         matches!(self, TypeSig::Int | TypeSig::UInt | TypeSig::Dec)
     }
-
 
     /// Unifies two branch types, coercing `Never` into the peer type.
     pub fn unify(&self, other: &TypeSig) -> Option<TypeSig> {
@@ -52,7 +50,6 @@ impl TypeSig {
         }
     }
 }
-
 
 impl fmt::Display for TypeSig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -73,13 +70,11 @@ impl fmt::Display for TypeSig {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CtorSig {
     pub name: String,
     pub field_types: Vec<TypeSig>,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReceiverKind {
@@ -88,7 +83,6 @@ pub enum ReceiverKind {
     /// Forbidden by Gift's zero-mutable-receiver paradigm.
     MutSelf,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MethodSig {
@@ -100,14 +94,12 @@ pub struct MethodSig {
     pub span: SourceSpan,
 }
 
-
 #[derive(Debug, Default, Clone)]
 pub struct TypeEnv {
     pub enums: BTreeMap<String, Vec<CtorSig>>,
     pub methods: BTreeMap<(TypeSig, String), MethodSig>,
     pub max_loop_bound: u64,
 }
-
 
 impl TypeEnv {
     pub fn new() -> Self {
@@ -118,18 +110,15 @@ impl TypeEnv {
         }
     }
 
-
     pub fn register_enum(&mut self, name: impl Into<String>, ctors: Vec<CtorSig>) {
         self.enums.insert(name.into(), ctors);
     }
-
 
     pub fn register_method(&mut self, sig: MethodSig) {
         self.methods
             .insert((sig.owner.clone(), sig.name.clone()), sig);
     }
 }
-
 
 /// Pattern AST for `match` arms.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +132,6 @@ pub enum Pattern {
     Ctor { name: String, args: Vec<Pattern> },
     Or(Vec<Pattern>),
 }
-
 
 impl fmt::Display for Pattern {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -173,7 +161,6 @@ impl fmt::Display for Pattern {
     }
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotUpdateOp {
     /// `slot <- expr`
@@ -184,7 +171,6 @@ pub enum SlotUpdateOp {
     SubAssign,
 }
 
-
 impl SlotUpdateOp {
     pub const fn symbol(self) -> &'static str {
         match self {
@@ -194,7 +180,6 @@ impl SlotUpdateOp {
         }
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForBound {
@@ -214,7 +199,6 @@ pub enum ForBound {
     Unbounded,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopSlotDecl {
     pub name: String,
@@ -223,7 +207,6 @@ pub struct LoopSlotDecl {
     pub span: SourceSpan,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchArm {
     pub pattern: Pattern,
@@ -231,7 +214,6 @@ pub struct MatchArm {
     pub body: Expr,
     pub span: SourceSpan,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
@@ -281,7 +263,6 @@ pub enum Expr {
     },
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
     Let {
@@ -316,7 +297,6 @@ pub enum Stmt {
     Expr(Expr),
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FnItem {
     pub name: String,
@@ -328,7 +308,6 @@ pub struct FnItem {
     pub span: SourceSpan,
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BindingKind {
     ImmutableVal,
@@ -339,13 +318,11 @@ enum BindingKind {
     },
 }
 
-
 #[derive(Debug, Clone)]
 struct BindingInfo {
     ty: TypeSig,
     kind: BindingKind,
 }
-
 
 /// Final paradigm & soundness checker producing `UnifiedDiagnostic`s.
 pub struct FinalParadigmChecker<'a> {
@@ -355,7 +332,6 @@ pub struct FinalParadigmChecker<'a> {
     closure_depth: usize,
     diags: Vec<UnifiedDiagnostic>,
 }
-
 
 impl<'a> FinalParadigmChecker<'a> {
     pub fn new(env: &'a TypeEnv) -> Self {
@@ -368,7 +344,6 @@ impl<'a> FinalParadigmChecker<'a> {
         }
     }
 
-
     pub fn check_functions(env: &'a TypeEnv, items: &[FnItem]) -> Vec<UnifiedDiagnostic> {
         let mut checker = Self::new(env);
         for sig in env.methods.values() {
@@ -380,23 +355,19 @@ impl<'a> FinalParadigmChecker<'a> {
         checker.diags
     }
 
-
     fn push_scope(&mut self) {
         self.scopes.push(BTreeMap::new());
     }
 
-
     fn pop_scope(&mut self) {
         self.scopes.pop();
     }
-
 
     fn declare(&mut self, name: String, ty: TypeSig, kind: BindingKind) {
         if let Some(top) = self.scopes.last_mut() {
             top.insert(name, BindingInfo { ty, kind });
         }
     }
-
 
     fn lookup(&self, name: &str) -> Option<&BindingInfo> {
         for scope in self.scopes.iter().rev() {
@@ -407,11 +378,9 @@ impl<'a> FinalParadigmChecker<'a> {
         None
     }
 
-
     // ------------------------------------------------------------------------
     // 1. Zero-Mutable-Receiver Check
     // ------------------------------------------------------------------------
-
 
     fn check_method_sig_receiver(&mut self, sig: &MethodSig) {
         if sig.receiver == ReceiverKind::MutSelf {
@@ -434,7 +403,6 @@ impl<'a> FinalParadigmChecker<'a> {
             );
         }
     }
-
 
     fn check_fn(&mut self, item: &FnItem) {
         if item.receiver == ReceiverKind::MutSelf {
@@ -462,17 +430,15 @@ impl<'a> FinalParadigmChecker<'a> {
             );
         }
 
-
         self.push_scope();
-        if let Some(owner) = &item.owner {
-            if item.receiver != ReceiverKind::None {
-                self.declare("self".to_string(), owner.clone(), BindingKind::ImmutableVal);
-            }
+        if let Some(owner) = &item.owner
+            && item.receiver != ReceiverKind::None
+        {
+            self.declare("self".to_string(), owner.clone(), BindingKind::ImmutableVal);
         }
         for (p_name, p_ty) in &item.params {
             self.declare(p_name.clone(), p_ty.clone(), BindingKind::ImmutableVal);
         }
-
 
         let body_ty = self.check_expr(&item.body);
         if body_ty != TypeSig::Never && body_ty != item.ret {
@@ -493,11 +459,9 @@ impl<'a> FinalParadigmChecker<'a> {
         self.pop_scope();
     }
 
-
     // ------------------------------------------------------------------------
     // Statements: MVS-2A Slots, Bounded `for`, `check ... else { Never }`
     // ------------------------------------------------------------------------
-
 
     fn check_stmt(&mut self, stmt: &Stmt) {
         match stmt {
@@ -523,7 +487,6 @@ impl<'a> FinalParadigmChecker<'a> {
                 self.declare(name.clone(), ty.clone(), BindingKind::ImmutableVal);
             }
 
-
             Stmt::DeclLoopSlot(decl) => {
                 if self.loop_depth == 0 {
                     self.diags.push(
@@ -542,7 +505,6 @@ impl<'a> FinalParadigmChecker<'a> {
                 }
                 self.declare_loop_slot(decl);
             }
-
 
             Stmt::SlotUpdate {
                 target,
@@ -563,7 +525,6 @@ impl<'a> FinalParadigmChecker<'a> {
                     );
                     return;
                 };
-
 
                 match binding.kind {
                     BindingKind::ImmutableVal => {
@@ -681,7 +642,6 @@ impl<'a> FinalParadigmChecker<'a> {
                 }
             }
 
-
             Stmt::For {
                 induction_var,
                 bound,
@@ -693,14 +653,12 @@ impl<'a> FinalParadigmChecker<'a> {
                 self.loop_depth += 1;
                 self.push_scope();
 
-
                 let ind_ty = match bound {
                     ForBound::Range { .. } => TypeSig::Int,
                     ForBound::BoundedIter { collection_ty, .. } => collection_ty.clone(),
                     ForBound::Unbounded => TypeSig::Int,
                 };
                 self.declare(induction_var.clone(), ind_ty, BindingKind::InductionVar);
-
 
                 for slot in slots {
                     self.declare_loop_slot(slot);
@@ -709,11 +667,9 @@ impl<'a> FinalParadigmChecker<'a> {
                     self.check_stmt(s);
                 }
 
-
                 self.pop_scope();
                 self.loop_depth -= 1;
             }
-
 
             Stmt::CheckElse {
                 cond,
@@ -749,12 +705,13 @@ impl<'a> FinalParadigmChecker<'a> {
                 }
             }
 
-
             Stmt::Expr(expr) => {
                 let ty = self.check_expr(expr);
-                if let Expr::MethodCall { method, span, .. } = expr {
-                    if ty != TypeSig::Unit && ty != TypeSig::Never {
-                        self.diags.push(
+                if let Expr::MethodCall { method, span, .. } = expr
+                    && ty != TypeSig::Unit
+                    && ty != TypeSig::Never
+                {
+                    self.diags.push(
                             UnifiedDiagnostic::warning(
                                 DiagDomain::Par,
                                 "PURE-CALL-DISCARD",
@@ -766,12 +723,10 @@ impl<'a> FinalParadigmChecker<'a> {
                             .with_symbol(method.clone())
                             .with_fix(FixHint::new("bind the returned value with `let` or `<-`")),
                         );
-                    }
                 }
             }
         }
     }
-
 
     fn declare_loop_slot(&mut self, decl: &LoopSlotDecl) {
         let init_ty = self.check_expr(&decl.init);
@@ -800,7 +755,6 @@ impl<'a> FinalParadigmChecker<'a> {
         );
     }
 
-
     fn check_for_bound(&mut self, bound: &ForBound, span: &SourceSpan) {
         match bound {
             ForBound::Unbounded => {
@@ -811,7 +765,9 @@ impl<'a> FinalParadigmChecker<'a> {
                         span.clone(),
                         "`for` loop lacks a statically verifiable finite upper bound",
                     )
-                    .with_fix(FixHint::new("use a bounded range `0..N` or a `@cap(N)` collection")),
+                    .with_fix(FixHint::new(
+                        "use a bounded range `0..N` or a `@cap(N)` collection",
+                    )),
                 );
             }
             ForBound::Range {
@@ -873,9 +829,10 @@ impl<'a> FinalParadigmChecker<'a> {
                     );
                 }
             }
-            ForBound::BoundedIter { static_cap, .. } => match static_cap {
-                None => {
-                    self.diags.push(
+            ForBound::BoundedIter { static_cap, .. } => {
+                match static_cap {
+                    None => {
+                        self.diags.push(
                         UnifiedDiagnostic::error(
                             DiagDomain::Ver,
                             "UNBOUNDED-FOR",
@@ -884,34 +841,33 @@ impl<'a> FinalParadigmChecker<'a> {
                         )
                         .with_fix(FixHint::new("use `BoundedVec<T, N>` or supply a static bound")),
                     );
-                }
-                Some(cap) if *cap > self.env.max_loop_bound => {
-                    self.diags.push(
-                        UnifiedDiagnostic::error(
-                            DiagDomain::Ver,
-                            "LOOP-BOUND-EXCEEDED",
-                            span.clone(),
-                            format!(
-                                "collection capacity ({cap}) exceeds maximum loop bound ({})",
-                                self.env.max_loop_bound
+                    }
+                    Some(cap) if *cap > self.env.max_loop_bound => {
+                        self.diags.push(
+                            UnifiedDiagnostic::error(
+                                DiagDomain::Ver,
+                                "LOOP-BOUND-EXCEEDED",
+                                span.clone(),
+                                format!(
+                                    "collection capacity ({cap}) exceeds maximum loop bound ({})",
+                                    self.env.max_loop_bound
+                                ),
+                            )
+                            .with_expected_actual(
+                                format!("<= {}", self.env.max_loop_bound),
+                                cap.to_string(),
                             ),
-                        )
-                        .with_expected_actual(
-                            format!("<= {}", self.env.max_loop_bound),
-                            cap.to_string(),
-                        ),
-                    );
+                        );
+                    }
+                    Some(_) => {}
                 }
-                Some(_) => {}
-            },
+            }
         }
     }
-
 
     // ------------------------------------------------------------------------
     // Expressions: Pure Method Calls, `when` without `else`, `match`, Closures
     // ------------------------------------------------------------------------
-
 
     fn check_expr(&mut self, expr: &Expr) -> TypeSig {
         match expr {
@@ -921,12 +877,12 @@ impl<'a> FinalParadigmChecker<'a> {
             Expr::TypedVal(ty) => ty.clone(),
             Expr::Diverge { .. } => TypeSig::Never,
 
-
             Expr::Var { name, span } => match self.lookup(name).cloned() {
                 Some(info) => {
-                    if let BindingKind::LoopSlot { closure_depth, .. } = info.kind {
-                        if self.closure_depth > closure_depth {
-                            self.diags.push(
+                    if let BindingKind::LoopSlot { closure_depth, .. } = info.kind
+                        && self.closure_depth > closure_depth
+                    {
+                        self.diags.push(
                                 UnifiedDiagnostic::error(
                                     DiagDomain::Par,
                                     "SLOT-CAPTURE",
@@ -937,7 +893,6 @@ impl<'a> FinalParadigmChecker<'a> {
                                 )
                                 .with_symbol(name.clone()),
                             );
-                        }
                     }
                     info.ty
                 }
@@ -954,7 +909,6 @@ impl<'a> FinalParadigmChecker<'a> {
                     TypeSig::Unit
                 }
             },
-
 
             Expr::MethodCall {
                 receiver,
@@ -977,7 +931,6 @@ impl<'a> FinalParadigmChecker<'a> {
                     return TypeSig::Unit;
                 };
 
-
                 if sig.receiver == ReceiverKind::MutSelf {
                     self.diags.push(
                         UnifiedDiagnostic::error(
@@ -991,7 +944,6 @@ impl<'a> FinalParadigmChecker<'a> {
                         .with_symbol(format!("{recv_ty}.{method}")),
                     );
                 }
-
 
                 if arg_tys.len() != sig.params.len() {
                     self.diags.push(
@@ -1026,7 +978,6 @@ impl<'a> FinalParadigmChecker<'a> {
                 }
                 sig.ret.clone()
             }
-
 
             Expr::When {
                 cond,
@@ -1090,7 +1041,6 @@ impl<'a> FinalParadigmChecker<'a> {
                 }
             }
 
-
             Expr::Match {
                 scrutinee,
                 arms,
@@ -1098,7 +1048,6 @@ impl<'a> FinalParadigmChecker<'a> {
             } => {
                 let scrut_ty = self.check_expr(scrutinee);
                 let maranget = check_match_exhaustiveness(self.env, &scrut_ty, arms);
-
 
                 for redundant_idx in maranget.redundant_arms {
                     self.diags.push(
@@ -1115,7 +1064,6 @@ impl<'a> FinalParadigmChecker<'a> {
                     );
                 }
 
-
                 if let Some(witness) = maranget.missing_witness {
                     self.diags.push(
                         UnifiedDiagnostic::error(
@@ -1130,7 +1078,6 @@ impl<'a> FinalParadigmChecker<'a> {
                         .with_fix(FixHint::new(format!("add arm `{witness} => ...`"))),
                     );
                 }
-
 
                 let mut result_ty: Option<TypeSig> = None;
                 for arm in arms {
@@ -1153,7 +1100,6 @@ impl<'a> FinalParadigmChecker<'a> {
                     let arm_ty = self.check_expr(&arm.body);
                     self.pop_scope();
 
-
                     match &result_ty {
                         None => result_ty = Some(arm_ty),
                         Some(prev) => match prev.unify(&arm_ty) {
@@ -1164,9 +1110,7 @@ impl<'a> FinalParadigmChecker<'a> {
                                         DiagDomain::Typ,
                                         "MATCH-ARM-MISMATCH",
                                         arm.span.clone(),
-                                        format!(
-                                            "match arm returns `{arm_ty}`, expected `{prev}`"
-                                        ),
+                                        format!("match arm returns `{arm_ty}`, expected `{prev}`"),
                                     )
                                     .with_expected_actual(prev.to_string(), arm_ty.to_string()),
                                 );
@@ -1176,7 +1120,6 @@ impl<'a> FinalParadigmChecker<'a> {
                 }
                 result_ty.unwrap_or(TypeSig::Never)
             }
-
 
             Expr::Closure { params, body, .. } => {
                 self.closure_depth += 1;
@@ -1189,7 +1132,6 @@ impl<'a> FinalParadigmChecker<'a> {
                 self.closure_depth -= 1;
                 ret
             }
-
 
             Expr::Block { stmts, tail, .. } => {
                 self.push_scope();
@@ -1206,7 +1148,6 @@ impl<'a> FinalParadigmChecker<'a> {
         }
     }
 
-
     fn bind_pattern_vars(&mut self, pat: &Pattern, ty: &TypeSig) {
         match pat {
             Pattern::Var(name) => {
@@ -1220,13 +1161,12 @@ impl<'a> FinalParadigmChecker<'a> {
                 }
             }
             Pattern::Ctor { name, args } => {
-                if let TypeSig::Enum(en) = ty {
-                    if let Some(ctors) = self.env.enums.get(en) {
-                        if let Some(sig) = ctors.iter().find(|c| c.name == *name) {
-                            for (p, t) in args.iter().zip(&sig.field_types) {
-                                self.bind_pattern_vars(p, t);
-                            }
-                        }
+                if let TypeSig::Enum(en) = ty
+                    && let Some(ctors) = self.env.enums.get(en)
+                    && let Some(sig) = ctors.iter().find(|c| c.name == *name)
+                {
+                    for (p, t) in args.iter().zip(&sig.field_types) {
+                        self.bind_pattern_vars(p, t);
                     }
                 }
             }
@@ -1240,11 +1180,9 @@ impl<'a> FinalParadigmChecker<'a> {
     }
 }
 
-
 // ============================================================================
 // Maranget Matrix Pattern Exhaustiveness & Redundancy Checker (JFP 2007)
 // ============================================================================
-
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum CtorHead {
@@ -1255,7 +1193,6 @@ enum CtorHead {
     EnumCtor { name: String, arity: usize },
 }
 
-
 impl CtorHead {
     fn arity(&self) -> usize {
         match self {
@@ -1264,7 +1201,6 @@ impl CtorHead {
             CtorHead::EnumCtor { arity, .. } => *arity,
         }
     }
-
 
     fn to_pattern(&self, args: Vec<Pattern>) -> Pattern {
         match self {
@@ -1280,13 +1216,11 @@ impl CtorHead {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarangetReport {
     pub missing_witness: Option<Pattern>,
     pub redundant_arms: Vec<usize>,
 }
-
 
 /// Evaluates exhaustiveness and redundant arms for a `match` expression using Maranget's algorithm.
 pub fn check_match_exhaustiveness(
@@ -1297,7 +1231,6 @@ pub fn check_match_exhaustiveness(
     let mut prefix_matrix: Vec<Vec<Pattern>> = Vec::new();
     let mut redundant_arms = Vec::new();
     let col_types = [scrutinee_ty.clone()];
-
 
     for (idx, arm) in arms.iter().enumerate() {
         let row = [arm.pattern.clone()];
@@ -1310,17 +1243,14 @@ pub fn check_match_exhaustiveness(
         }
     }
 
-
-    let missing_witness = find_missing_witness(env, &prefix_matrix, &col_types)
-        .and_then(|mut w| w.pop());
-
+    let missing_witness =
+        find_missing_witness(env, &prefix_matrix, &col_types).and_then(|mut w| w.pop());
 
     MarangetReport {
         missing_witness,
         redundant_arms,
     }
 }
-
 
 fn ctor_arg_types(env: &TypeEnv, ty: &TypeSig, head: &CtorHead) -> Vec<TypeSig> {
     match (ty, head) {
@@ -1335,7 +1265,6 @@ fn ctor_arg_types(env: &TypeEnv, ty: &TypeSig, head: &CtorHead) -> Vec<TypeSig> 
     }
 }
 
-
 fn collect_col0_ctors(matrix: &[Vec<Pattern>]) -> BTreeSet<CtorHead> {
     let mut out = BTreeSet::new();
     for row in matrix {
@@ -1345,7 +1274,6 @@ fn collect_col0_ctors(matrix: &[Vec<Pattern>]) -> BTreeSet<CtorHead> {
     }
     out
 }
-
 
 fn collect_pat_heads(pat: &Pattern, out: &mut BTreeSet<CtorHead>) {
     match pat {
@@ -1376,7 +1304,6 @@ fn collect_pat_heads(pat: &Pattern, out: &mut BTreeSet<CtorHead>) {
     }
 }
 
-
 fn all_ctors_for_type(env: &TypeEnv, ty: &TypeSig) -> Option<Vec<CtorHead>> {
     match ty {
         TypeSig::Unit => Some(vec![CtorHead::Unit]),
@@ -1397,14 +1324,12 @@ fn all_ctors_for_type(env: &TypeEnv, ty: &TypeSig) -> Option<Vec<CtorHead>> {
     }
 }
 
-
 fn is_complete_signature(env: &TypeEnv, ty: &TypeSig, present: &BTreeSet<CtorHead>) -> bool {
     let Some(all) = all_ctors_for_type(env, ty) else {
         return false;
     };
     all.iter().all(|c| present.contains(c))
 }
-
 
 fn specialize_row(row: &[Pattern], head: &CtorHead) -> Vec<Vec<Pattern>> {
     let Some((first, rest)) = row.split_first() else {
@@ -1450,14 +1375,12 @@ fn specialize_row(row: &[Pattern], head: &CtorHead) -> Vec<Vec<Pattern>> {
     }
 }
 
-
 fn specialize_matrix(matrix: &[Vec<Pattern>], head: &CtorHead) -> Vec<Vec<Pattern>> {
     matrix
         .iter()
         .flat_map(|row| specialize_row(row, head))
         .collect()
 }
-
 
 fn default_row(row: &[Pattern]) -> Vec<Vec<Pattern>> {
     let Some((first, rest)) = row.split_first() else {
@@ -1479,14 +1402,17 @@ fn default_row(row: &[Pattern]) -> Vec<Vec<Pattern>> {
     }
 }
 
-
 fn default_matrix(matrix: &[Vec<Pattern>]) -> Vec<Vec<Pattern>> {
     matrix.iter().flat_map(|row| default_row(row)).collect()
 }
 
-
 /// Maranget usefulness predicate `U(matrix, row)`.
-fn is_useful(env: &TypeEnv, matrix: &[Vec<Pattern>], row: &[Pattern], col_types: &[TypeSig]) -> bool {
+fn is_useful(
+    env: &TypeEnv,
+    matrix: &[Vec<Pattern>],
+    row: &[Pattern],
+    col_types: &[TypeSig],
+) -> bool {
     if matrix.is_empty() {
         return true;
     }
@@ -1496,7 +1422,6 @@ fn is_useful(env: &TypeEnv, matrix: &[Vec<Pattern>], row: &[Pattern], col_types:
     let (first, rest) = (&row[0], &row[1..]);
     let head_ty = &col_types[0];
     let rest_tys = &col_types[1..];
-
 
     let head = match first {
         Pattern::Or(alts) => {
@@ -1543,7 +1468,6 @@ fn is_useful(env: &TypeEnv, matrix: &[Vec<Pattern>], row: &[Pattern], col_types:
         .any(|sr| is_useful(env, &spec_mat, sr, &next_tys))
 }
 
-
 /// Maranget witness synthesis `I(matrix, col_types)` returning a missing pattern vector if any.
 fn find_missing_witness(
     env: &TypeEnv,
@@ -1561,11 +1485,9 @@ fn find_missing_witness(
         return Some(vec![Pattern::Wildcard; col_types.len()]);
     }
 
-
     let head_ty = &col_types[0];
     let rest_tys = &col_types[1..];
     let present = collect_col0_ctors(matrix);
-
 
     if is_complete_signature(env, head_ty, &present) {
         let all = all_ctors_for_type(env, head_ty).unwrap_or_default();
@@ -1607,16 +1529,13 @@ fn find_missing_witness(
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-
     fn sp(line: u32) -> SourceSpan {
         SourceSpan::point("src/test.gift", line, 1)
     }
-
 
     fn sample_env() -> TypeEnv {
         let mut env = TypeEnv::new();
@@ -1644,7 +1563,6 @@ mod tests {
         env
     }
 
-
     #[test]
     fn rejects_mutable_receiver_and_warns_discarded_pure_call() {
         let mut env = sample_env();
@@ -1657,7 +1575,6 @@ mod tests {
             span: sp(2),
         });
 
-
         let f = FnItem {
             name: "run".into(),
             receiver: ReceiverKind::None,
@@ -1665,30 +1582,26 @@ mod tests {
             params: vec![("l".into(), TypeSig::Struct("Ledger".into()))],
             ret: TypeSig::Unit,
             body: Expr::Block {
-                stmts: vec![
-                    Stmt::Expr(Expr::MethodCall {
-                        receiver: Box::new(Expr::Var {
-                            name: "l".into(),
-                            span: sp(10),
-                        }),
-                        method: "credit".into(),
-                        args: vec![Expr::LitInt(5)],
+                stmts: vec![Stmt::Expr(Expr::MethodCall {
+                    receiver: Box::new(Expr::Var {
+                        name: "l".into(),
                         span: sp(10),
                     }),
-                ],
+                    method: "credit".into(),
+                    args: vec![Expr::LitInt(5)],
+                    span: sp(10),
+                })],
                 tail: Some(Box::new(Expr::LitUnit)),
                 span: sp(9),
             },
             span: sp(8),
         };
 
-
         let diags = FinalParadigmChecker::check_functions(&env, &[f]);
         let codes: Vec<String> = diags.iter().map(|d| d.code.full_code()).collect();
         assert!(codes.contains(&"E-PAR-MUT-RECEIVER".to_string()));
         assert!(codes.contains(&"E-PAR-PURE-CALL-DISCARD".to_string()));
     }
-
 
     #[test]
     fn mvs2a_allows_local_for_slots_and_rejects_illegal_updates_or_captures() {
@@ -1709,14 +1622,12 @@ mod tests {
                         inclusive: false,
                         step: 1,
                     },
-                    slots: vec![
-                        LoopSlotDecl {
-                            name: "acc".into(),
-                            ty: TypeSig::Int,
-                            init: Expr::LitInt(0),
-                            span: sp(20),
-                        },
-                    ],
+                    slots: vec![LoopSlotDecl {
+                        name: "acc".into(),
+                        ty: TypeSig::Int,
+                        init: Expr::LitInt(0),
+                        span: sp(20),
+                    }],
                     body: vec![
                         Stmt::SlotUpdate {
                             target: "acc".into(),
@@ -1742,7 +1653,6 @@ mod tests {
             span: sp(17),
         };
         assert!(FinalParadigmChecker::check_functions(&env, &[valid_fn]).is_empty());
-
 
         // Invalid: mutating immutable `let`, mutating induction var, and capturing slot in closure
         let invalid_fn = FnItem {
@@ -1798,14 +1708,12 @@ mod tests {
             span: sp(28),
         };
 
-
         let diags = FinalParadigmChecker::check_functions(&env, &[invalid_fn]);
         let codes: BTreeSet<String> = diags.iter().map(|d| d.code.full_code()).collect();
         assert!(codes.contains("E-PAR-IMMUTABLE-REBIND"));
         assert!(codes.contains("E-PAR-INDUCTION-VAR-MUTATED"));
         assert!(codes.contains("E-PAR-SLOT-CAPTURE"));
     }
-
 
     #[test]
     fn maranget_detects_missing_nested_witness_and_redundant_arms() {
@@ -1850,7 +1758,6 @@ mod tests {
             },
         ];
 
-
         let report = check_match_exhaustiveness(&env, &TypeSig::Enum("OptionBool".into()), &arms);
         assert_eq!(report.redundant_arms, vec![2]);
         assert_eq!(
@@ -1858,7 +1765,6 @@ mod tests {
             Some("Some(false)".to_string())
         );
     }
-
 
     #[test]
     fn checks_bounded_for_check_else_never_and_unit_when_without_else() {
@@ -1918,14 +1824,12 @@ mod tests {
             span: sp(48),
         };
 
-
         let diags = FinalParadigmChecker::check_functions(&env, &[bad_fn]);
         let codes: BTreeSet<String> = diags.iter().map(|d| d.code.full_code()).collect();
         assert!(codes.contains("E-VER-UNBOUNDED-FOR"));
         assert!(codes.contains("E-VER-LOOP-NON-TERMINATING"));
         assert!(codes.contains("E-TYP-GUARD-MUST-BE-NEVER"));
         assert!(codes.contains("E-TYP-WHEN-MISSING-ELSE"));
-
 
         // Valid `check ... else { diverge }` + valid unit `when` without `else`
         let ok_fn = FnItem {

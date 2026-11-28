@@ -10,11 +10,14 @@
 //! (`BTreeMap` / `BTreeSet` exclusively).
 //!
 //! Each shadow case is classified into one of three mutually exclusive outcomes:
-//! 1. **Exact behavioral match**: Legacy and Gift / Rust-0 produce identical outputs with
+//!
+//!   **Exact behavioral match**: Legacy and Gift / Rust-0 produce identical outputs with
 //!    no crash, no static rejection, and no defect flagged.
-//! 2. **Static defect catch**: Legacy panicked, errored, overflowed, or corrupted state
+//!
+//!   **Static defect catch**: Legacy panicked, errored, overflowed, or corrupted state
 //!    while Gift statically rejected or prevented the defect via an invariant or type bound.
-//! 3. **Behavioral divergence**: Outputs disagree (or Gift rejected a valid legacy case)
+//!
+//!   **Behavioral divergence**: Outputs disagree (or Gift rejected a valid legacy case)
 //!    without a documented static defect catch, setting `verdict_pass = false`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,12 +71,24 @@ impl DefectCategory {
     pub const fn description(self) -> &'static str {
         match self {
             Self::IntegerOverflow => "Checked or bounded arithmetic prevented silent wrap/overflow",
-            Self::OutOfBoundsAccess => "Index bound or slice length proof prevented out-of-bounds read/write",
-            Self::UnhandledStateTransition => "Exhaustive typestate/FSM transition check prevented illegal state",
-            Self::NullOrNilDereference => "Non-null option/typestate invariant prevented nil dereference",
-            Self::NonDeterministicIteration => "Ordered collection invariant eliminated non-deterministic iteration",
-            Self::UnboundedResourceGrowth => "Bounded capacity invariant prevented unbounded memory/queue growth",
-            Self::UnsafeFfiBoundary => "Safe zone boundary prevented unchecked raw pointer/FFI access",
+            Self::OutOfBoundsAccess => {
+                "Index bound or slice length proof prevented out-of-bounds read/write"
+            }
+            Self::UnhandledStateTransition => {
+                "Exhaustive typestate/FSM transition check prevented illegal state"
+            }
+            Self::NullOrNilDereference => {
+                "Non-null option/typestate invariant prevented nil dereference"
+            }
+            Self::NonDeterministicIteration => {
+                "Ordered collection invariant eliminated non-deterministic iteration"
+            }
+            Self::UnboundedResourceGrowth => {
+                "Bounded capacity invariant prevented unbounded memory/queue growth"
+            }
+            Self::UnsafeFfiBoundary => {
+                "Safe zone boundary prevented unchecked raw pointer/FFI access"
+            }
         }
     }
 }
@@ -257,12 +272,15 @@ pub fn format_signed_bps_percent(bps: i64) -> String {
 /// Classifies a single [`ShadowCase`] into an exact match, static defect catch, or divergence.
 ///
 /// Classification rules:
-/// 1. **ExactMatch**: neither side crashed/rejected, no defect was flagged, and outputs match.
-/// 2. **StaticDefectCatch**: Gift statically rejected an erroneous/defective legacy case
+///
+///   **ExactMatch**: neither side crashed/rejected, no defect was flagged, and outputs match.
+///
+///   **StaticDefectCatch**: Gift statically rejected an erroneous/defective legacy case
 ///    (`gift_rejected_statically && (legacy_panicked_or_errored || defect_caught.is_some())`).
 ///    A self-attested `defect_caught: Some(...)` without `gift_rejected_statically == true`
 ///    is never accepted as a static catch.
-/// 3. **BehavioralDivergence**: any remaining mismatch (including `legacy_output != gift_rust0_output`
+///
+///   **BehavioralDivergence**: any remaining mismatch (including `legacy_output != gift_rust0_output`
 ///    when `!gift_rejected_statically`), unexplained legacy crash, or false static rejection of
 ///    a valid legacy case.
 #[must_use]
@@ -378,10 +396,10 @@ pub fn evaluate_domain_breakdown(cases: &[ShadowCase]) -> BTreeMap<String, Domai
 pub fn observed_defect_categories(cases: &[ShadowCase]) -> BTreeSet<DefectCategory> {
     let mut observed = BTreeSet::new();
     for case in cases {
-        if classify_shadow_case(case) == CaseOutcome::StaticDefectCatch {
-            if let Some(category) = case.defect_caught {
-                observed.insert(category);
-            }
+        if classify_shadow_case(case) == CaseOutcome::StaticDefectCatch
+            && let Some(category) = case.defect_caught
+        {
+            observed.insert(category);
         }
     }
     observed
@@ -393,7 +411,11 @@ pub fn render_shadow_scorecard_markdown(report: &ShadowOracleReport) -> String {
     let mut out = String::new();
     let verdict_label = if report.verdict_pass { "PASS" } else { "FAIL" };
 
-    let _ = writeln!(out, "# Differential Shadow Verification Scorecard: {}", report.project_name);
+    let _ = writeln!(
+        out,
+        "# Differential Shadow Verification Scorecard: {}",
+        report.project_name
+    );
     let _ = writeln!(out);
     let _ = writeln!(
         out,
@@ -419,19 +441,28 @@ pub fn render_shadow_scorecard_markdown(report: &ShadowOracleReport) -> String {
         out,
         "| Static Defect Catches | {} | {} |",
         report.static_defect_catches,
-        format_bps_percent(ratio_to_bps(report.static_defect_catches, report.total_cases)),
+        format_bps_percent(ratio_to_bps(
+            report.static_defect_catches,
+            report.total_cases
+        )),
     );
     let _ = writeln!(
         out,
         "| Behavioral Divergences | {} | {} |",
         report.behavioral_divergences,
-        format_bps_percent(ratio_to_bps(report.behavioral_divergences, report.total_cases)),
+        format_bps_percent(ratio_to_bps(
+            report.behavioral_divergences,
+            report.total_cases
+        )),
     );
     let _ = writeln!(out);
 
     let _ = writeln!(out, "## Code Footprint Comparison");
     let _ = writeln!(out);
-    let _ = writeln!(out, "| Metric | Legacy | Gift / Rust-0 | Reduction (bps) | Delta |");
+    let _ = writeln!(
+        out,
+        "| Metric | Legacy | Gift / Rust-0 | Reduction (bps) | Delta |"
+    );
     let _ = writeln!(out, "| :--- | ---: | ---: | ---: | ---: |");
     let _ = writeln!(
         out,
@@ -553,8 +584,10 @@ mod tests {
             ShadowCase {
                 case_id: "raft-003".to_owned(),
                 domain: "raft-consensus".to_owned(),
-                input_summary: "Candidate transitions directly to SnapshotInstall without step-down".to_owned(),
-                legacy_output: "PANIC: invalid state transition Candidate->SnapshotInstall".to_owned(),
+                input_summary:
+                    "Candidate transitions directly to SnapshotInstall without step-down".to_owned(),
+                legacy_output: "PANIC: invalid state transition Candidate->SnapshotInstall"
+                    .to_owned(),
                 gift_rust0_output: "STATIC_REJECT: E-TYPESTATE-ILLEGAL-TRANSITION".to_owned(),
                 legacy_panicked_or_errored: true,
                 gift_rejected_statically: true,
@@ -589,8 +622,14 @@ mod tests {
         assert_eq!(report.behavioral_divergences, 0);
         assert_eq!(report.equivalence_bps, 10_000);
         assert!(report.divergence_ids.is_empty());
-        assert_eq!(report.defects_by_category.get("UnhandledStateTransition"), Some(&1));
-        assert_eq!(report.defects_by_category.get("NonDeterministicIteration"), Some(&1));
+        assert_eq!(
+            report.defects_by_category.get("UnhandledStateTransition"),
+            Some(&1)
+        );
+        assert_eq!(
+            report.defects_by_category.get("NonDeterministicIteration"),
+            Some(&1)
+        );
         assert_eq!(report.metrics.loc_reduction_bps(), 5_806);
         assert_eq!(report.metrics.token_reduction_bps(), 6_000);
     }
@@ -621,7 +660,8 @@ mod tests {
             ShadowCase {
                 case_id: "http-003".to_owned(),
                 domain: "http11-parser".to_owned(),
-                input_summary: "Malformed Content-Length: 18446744073709551615 + 16 header bytes".to_owned(),
+                input_summary: "Malformed Content-Length: 18446744073709551615 + 16 header bytes"
+                    .to_owned(),
                 legacy_output: "WrappedLength(15)".to_owned(),
                 gift_rust0_output: "STATIC_REJECT: checked_add bound violation".to_owned(),
                 legacy_panicked_or_errored: false,
@@ -656,7 +696,10 @@ mod tests {
         assert_eq!(report.behavioral_divergences, 0);
         assert_eq!(report.equivalence_bps, 10_000);
         assert_eq!(report.defects_by_category.get("IntegerOverflow"), Some(&1));
-        assert_eq!(report.defects_by_category.get("OutOfBoundsAccess"), Some(&1));
+        assert_eq!(
+            report.defects_by_category.get("OutOfBoundsAccess"),
+            Some(&1)
+        );
         assert_eq!(report.metrics.loc_reduction_bps(), 4_750);
         assert_eq!(report.metrics.token_reduction_bps(), 5_000);
         assert_eq!(report.metrics.branch_reduction_bps(), 5_000);
@@ -758,7 +801,8 @@ mod tests {
                 domain: "lsm-allocator".to_owned(),
                 input_summary: "Compaction WAL queue under stalled disk flush".to_owned(),
                 legacy_output: "ERR: unbounded WAL segment growth".to_owned(),
-                gift_rust0_output: "STATIC_REJECT: WalQueue<MaxSegments=64> backpressure required".to_owned(),
+                gift_rust0_output: "STATIC_REJECT: WalQueue<MaxSegments=64> backpressure required"
+                    .to_owned(),
                 legacy_panicked_or_errored: true,
                 gift_rejected_statically: true,
                 defect_caught: Some(DefectCategory::UnboundedResourceGrowth),
@@ -780,8 +824,14 @@ mod tests {
         assert_eq!(report.exact_match_cases, 1);
         assert_eq!(report.static_defect_catches, 2);
         assert_eq!(report.equivalence_bps, 10_000);
-        assert_eq!(report.defects_by_category.get("NullOrNilDereference"), Some(&1));
-        assert_eq!(report.defects_by_category.get("UnboundedResourceGrowth"), Some(&1));
+        assert_eq!(
+            report.defects_by_category.get("NullOrNilDereference"),
+            Some(&1)
+        );
+        assert_eq!(
+            report.defects_by_category.get("UnboundedResourceGrowth"),
+            Some(&1)
+        );
     }
 
     #[test]
@@ -838,7 +888,10 @@ mod tests {
         assert_eq!(report.equivalence_bps, 3_333);
         assert_eq!(
             report.divergence_ids,
-            vec!["raft-div-output".to_owned(), "http-div-false-reject".to_owned()]
+            vec![
+                "raft-div-output".to_owned(),
+                "http-div-false-reject".to_owned()
+            ]
         );
 
         let breakdown = evaluate_domain_breakdown(&cases);
@@ -923,7 +976,9 @@ mod tests {
 
         let comparison = render_cross_project_comparison_markdown(&[report_a]);
         assert!(comparison.contains("# Cross-Project Differential Shadow Comparison"));
-        assert!(comparison.contains("| lsm-page-allocator | 2 | 1 | 1 | 0 | 100.00% | 55.00% | 55.00% | `PASS` |"));
+        assert!(comparison.contains(
+            "| lsm-page-allocator | 2 | 1 | 1 | 0 | 100.00% | 55.00% | 55.00% | `PASS` |"
+        ));
     }
 
     #[test]
@@ -950,7 +1005,8 @@ mod tests {
             ShadowCase {
                 case_id: "loophole-001".to_owned(),
                 domain: "raft-consensus".to_owned(),
-                input_summary: "Divergent output self-attested as defect without static rejection".to_owned(),
+                input_summary: "Divergent output self-attested as defect without static rejection"
+                    .to_owned(),
                 legacy_output: "Peers([3, 1, 2])".to_owned(),
                 gift_rust0_output: "Peers([1, 2, 3])".to_owned(),
                 legacy_panicked_or_errored: false,

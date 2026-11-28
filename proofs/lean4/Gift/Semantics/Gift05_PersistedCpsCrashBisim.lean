@@ -466,6 +466,8 @@ theorem outbox_atomic_invariant (s : DurableState)
 
 /-! ## Section 5: Saga Compensation Soundness -/
 
+universe u
+
 /-- A compensable Saga step on state space `α` with forward action `doAction`
     and compensating action `undoAction` satisfying `undoAction (doAction s) = s`. -/
 structure SagaStep (α : Type u) where

@@ -13,7 +13,7 @@
 //! Pure `std`, zero-`unsafe`, deterministic (`BTreeMap`/`BTreeSet`), Rust 2024
 //! compliant.
 
-use crate::source_map_traceability::{TraceabilityIndex, GFC1_FORMAT_TAG, GFTSPAN1_FORMAT_TAG};
+use crate::source_map_traceability::{GFC1_FORMAT_TAG, GFTSPAN1_FORMAT_TAG, TraceabilityIndex};
 use crate::spine_driver::{SpineBuildOutput, UnifiedDiagnostic, spine_build_source};
 use crate::wire_contracts::{
     GFC1_VERSION, GiftInterfaceTuple, SpanRecord, SpanTable, WireError, decode_gfc1_envelope,
@@ -78,13 +78,20 @@ pub fn build_and_package_wire_bundle(
 
     // 3. Encode GFTSPAN1 canonical span table (sorted & deduplicated via BTreeSet).
     let span_table = build_span_table(&trace_index);
-    let gftspan1_bytes = span_table
-        .encode_gftspan1()
-        .map_err(|err| vec![wire_roundtrip_diagnostic(file_name, format_wire_error("GFTSPAN1", err))])?;
+    let gftspan1_bytes = span_table.encode_gftspan1().map_err(|err| {
+        vec![wire_roundtrip_diagnostic(
+            file_name,
+            format_wire_error("GFTSPAN1", err),
+        )]
+    })?;
 
     // 4. Compute deterministic domain-separated hashes and encode GFC1 proof envelope.
     let ast_hash = compute_ast_hash(file_name, source);
-    let sig_hash = compute_sig_hash(crate_name, &unique_symbols, &build_output.rust_artifact.lib_rs);
+    let sig_hash = compute_sig_hash(
+        crate_name,
+        &unique_symbols,
+        &build_output.rust_artifact.lib_rs,
+    );
     let effect_hash = compute_effect_hash(&build_output);
 
     let gfc1_payload = build_gfc1_certificate_payload(
@@ -97,8 +104,12 @@ pub fn build_and_package_wire_bundle(
         sig_hash,
         effect_hash,
     );
-    let gfc1_bytes = encode_gfc1_envelope(GFC1_VERSION, &gfc1_payload)
-        .map_err(|err| vec![wire_roundtrip_diagnostic(file_name, format_wire_error("GFC1", err))])?;
+    let gfc1_bytes = encode_gfc1_envelope(GFC1_VERSION, &gfc1_payload).map_err(|err| {
+        vec![wire_roundtrip_diagnostic(
+            file_name,
+            format_wire_error("GFC1", err),
+        )]
+    })?;
 
     // 5. Bind GFI1 proof_hash directly to the canonical GFC1 payload and encode GFI1.
     let proof_hash = domain_sha256_u64(b"GFI1:PROOF\0", &gfc1_payload);
@@ -109,9 +120,12 @@ pub fn build_and_package_wire_bundle(
         effect_hash,
         proof_hash,
     };
-    let gfi1_bytes = iface_tuple
-        .encode_gfi1()
-        .map_err(|err| vec![wire_roundtrip_diagnostic(file_name, format_wire_error("GFI1", err))])?;
+    let gfi1_bytes = iface_tuple.encode_gfi1().map_err(|err| {
+        vec![wire_roundtrip_diagnostic(
+            file_name,
+            format_wire_error("GFI1", err),
+        )]
+    })?;
 
     // 6. Perform strict in-memory decode + byte-exact re-encode round-trip verification.
     let (decoded_spans, decoded_iface, decoded_gfc1) =
@@ -147,7 +161,9 @@ fn build_span_table(trace_index: &TraceabilityIndex) -> SpanTable {
 
     for entry in &trace_index.entries {
         let next_id = u32::try_from(file_ids.len()).unwrap_or(u32::MAX);
-        let file_id = *file_ids.entry(entry.anchor.file.as_str()).or_insert(next_id);
+        let file_id = *file_ids
+            .entry(entry.anchor.file.as_str())
+            .or_insert(next_id);
         let record = SpanRecord {
             file_id,
             start_byte: u32::try_from(entry.anchor.start_byte).unwrap_or(u32::MAX),
@@ -258,9 +274,16 @@ fn verify_wire_payloads_roundtrip(
     gftspan1_bytes: &[u8],
     gfi1_bytes: &[u8],
     gfc1_bytes: &[u8],
-) -> Result<(SpanTable, GiftInterfaceTuple, crate::wire_contracts::Gfc1Envelope), String> {
-    let decoded_spans = decode_gftspan1(gftspan1_bytes)
-        .map_err(|err| format_wire_error("GFTSPAN1", err))?;
+) -> Result<
+    (
+        SpanTable,
+        GiftInterfaceTuple,
+        crate::wire_contracts::Gfc1Envelope,
+    ),
+    String,
+> {
+    let decoded_spans =
+        decode_gftspan1(gftspan1_bytes).map_err(|err| format_wire_error("GFTSPAN1", err))?;
     let reencoded_spans = decoded_spans
         .encode_gftspan1()
         .map_err(|err| format_wire_error("GFTSPAN1", err))?;
@@ -268,8 +291,7 @@ fn verify_wire_payloads_roundtrip(
         return Err("GFTSPAN1 re-encoded bytes did not match original wire payload".to_string());
     }
 
-    let decoded_iface = decode_gfi1(gfi1_bytes)
-        .map_err(|err| format_wire_error("GFI1", err))?;
+    let decoded_iface = decode_gfi1(gfi1_bytes).map_err(|err| format_wire_error("GFI1", err))?;
     let reencoded_iface = decoded_iface
         .encode_gfi1()
         .map_err(|err| format_wire_error("GFI1", err))?;
@@ -277,8 +299,8 @@ fn verify_wire_payloads_roundtrip(
         return Err("GFI1 re-encoded bytes did not match original wire payload".to_string());
     }
 
-    let decoded_gfc1 = decode_gfc1_envelope(gfc1_bytes)
-        .map_err(|err| format_wire_error("GFC1", err))?;
+    let decoded_gfc1 =
+        decode_gfc1_envelope(gfc1_bytes).map_err(|err| format_wire_error("GFC1", err))?;
     let reencoded_gfc1 = encode_gfc1_envelope(decoded_gfc1.version, &decoded_gfc1.payload)
         .map_err(|err| format_wire_error("GFC1", err))?;
     if reencoded_gfc1 != gfc1_bytes {
@@ -305,7 +327,8 @@ fn wire_roundtrip_diagnostic(file_name: &str, reason: String) -> UnifiedDiagnost
             "In-memory decode and byte-exact re-encode verification failed".to_string(),
         ],
         witness: None,
-        fix_hint: "inspect wire contract encoding versions and FNV-1a64 checksum bounds".to_string(),
+        fix_hint: "inspect wire contract encoding versions and FNV-1a64 checksum bounds"
+            .to_string(),
     }
 }
 
@@ -334,8 +357,9 @@ design Vault {
 
     #[test]
     fn wire_bundle_emits_valid_magic_headers_for_all_three_contracts() {
-        let bundle = build_and_package_wire_bundle("ledger_vault", "vault.gift", VALID_VAULT_SOURCE)
-            .expect("valid single-spine program must produce wire bundle");
+        let bundle =
+            build_and_package_wire_bundle("ledger_vault", "vault.gift", VALID_VAULT_SOURCE)
+                .expect("valid single-spine program must produce wire bundle");
 
         assert!(bundle.roundtrip_verified);
         assert_eq!(bundle.build_output.check_report.wall2_designs_verified, 1);
@@ -353,14 +377,15 @@ design Vault {
 
     #[test]
     fn wire_bundle_passes_byte_exact_roundtrip_and_detects_corruption() {
-        let bundle = build_and_package_wire_bundle("ledger_vault", "vault.gift", VALID_VAULT_SOURCE)
-            .expect("wire bundle packaging must succeed");
+        let bundle =
+            build_and_package_wire_bundle("ledger_vault", "vault.gift", VALID_VAULT_SOURCE)
+                .expect("wire bundle packaging must succeed");
 
         assert!(bundle.roundtrip_verified);
         assert!(bundle.verify_roundtrip());
 
-        let decoded_spans = decode_gftspan1(&bundle.gftspan1_bytes)
-            .expect("GFTSPAN1 bytes must decode cleanly");
+        let decoded_spans =
+            decode_gftspan1(&bundle.gftspan1_bytes).expect("GFTSPAN1 bytes must decode cleanly");
         assert_eq!(
             decoded_spans
                 .encode_gftspan1()
@@ -369,8 +394,8 @@ design Vault {
         );
         assert!(!decoded_spans.entries.is_empty());
 
-        let decoded_iface = decode_gfi1(&bundle.gfi1_bytes)
-            .expect("GFI1 bytes must decode cleanly");
+        let decoded_iface =
+            decode_gfi1(&bundle.gfi1_bytes).expect("GFI1 bytes must decode cleanly");
         assert_eq!(decoded_iface.module_name, "ledger_vault");
         assert_eq!(
             decoded_iface
@@ -379,8 +404,8 @@ design Vault {
             bundle.gfi1_bytes
         );
 
-        let decoded_gfc1 = decode_gfc1_envelope(&bundle.gfc1_bytes)
-            .expect("GFC1 envelope must decode cleanly");
+        let decoded_gfc1 =
+            decode_gfc1_envelope(&bundle.gfc1_bytes).expect("GFC1 envelope must decode cleanly");
         assert_eq!(decoded_gfc1.version, GFC1_VERSION);
         assert_eq!(
             encode_gfc1_envelope(decoded_gfc1.version, &decoded_gfc1.payload)
@@ -405,8 +430,9 @@ design Vault {
 
     #[test]
     fn wire_bundle_provides_bidirectional_symbol_and_proof_traceability() {
-        let bundle = build_and_package_wire_bundle("ledger_vault", "vault.gift", VALID_VAULT_SOURCE)
-            .expect("wire bundle packaging must succeed");
+        let bundle =
+            build_and_package_wire_bundle("ledger_vault", "vault.gift", VALID_VAULT_SOURCE)
+                .expect("wire bundle packaging must succeed");
 
         // Expect module + fn + design + 2 states + on + spec mapped.
         assert!(bundle.mapped_symbols >= 6);
@@ -430,8 +456,8 @@ design Vault {
             .expect("CFG diagram node for compute_fee must resolve");
         assert_eq!(node_lookup.anchor.file, "vault.gift");
 
-        let decoded_spans = decode_gftspan1(&bundle.gftspan1_bytes)
-            .expect("GFTSPAN1 bytes must decode");
+        let decoded_spans =
+            decode_gftspan1(&bundle.gftspan1_bytes).expect("GFTSPAN1 bytes must decode");
         let expected_line = u32::try_from(node_lookup.anchor.line).unwrap_or(u32::MAX);
         assert!(
             decoded_spans

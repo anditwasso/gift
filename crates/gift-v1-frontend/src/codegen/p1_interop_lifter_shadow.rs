@@ -13,30 +13,37 @@
 //! ## Locked World-SOTA Minimal Pareto-Optimal Designs (#35–#38)
 //!
 //! ### #35 Legacy Codebase Lifter (`giftc lift`)
-//! - **Objective**: Enable zero-rewrite brownfield adoption from Rust structs, SQL DDL,
+//!
+//!   **Objective**: Enable zero-rewrite brownfield adoption from Rust structs, SQL DDL,
 //!   OpenAPI JSON schemas, and Protobuf messages without adding syntax or keywords.
-//! - **Pareto-Optimal Architecture**: Single-pass deterministic parsers lower all four
+//!
+//!   **Pareto-Optimal Architecture**: Single-pass deterministic parsers lower all four
 //!   legacy ingress formats (`LiftSourceKind::{RustStruct, SqlDdl, OpenApiJson, Protobuf}`)
 //!   into one canonical `LiftedType` IR, then emit ADR-074-compliant Gift `type` records,
 //!   `port` contracts, and typed `decide(...)` holes (zero `@` attributes, +0 keywords).
-//! - **Safety Invariants**: Legacy floats (`f32`/`f64`/`FLOAT`/`DOUBLE`/`number`) are lifted
+//!
+//!   **Safety Invariants**: Legacy floats (`f32`/`f64`/`FLOAT`/`DOUBLE`/`number`) are lifted
 //!   to exact fixed-point `Decimal` with an explicit audit warning; sensitive/PII field names
 //!   are automatically wrapped in `Secret<T>` when enabled.
 //!
 //! ### #36 Production Shadow-Diff Structural Comparator
-//! - **Objective**: Prove behavioral equivalence between a legacy service and its Gift
+//!
+//!   **Objective**: Prove behavioral equivalence between a legacy service and its Gift
 //!   replacement over live/replayed `GFTREC01` streams before production cutover, with zero
 //!   secret/PII leakage into diff artifacts.
-//! - **Pareto-Optimal Architecture**: Indexes legacy and Gift `ShadowRecord` streams by
+//!
+//!   **Pareto-Optimal Architecture**: Indexes legacy and Gift `ShadowRecord` streams by
 //!   `(stream_id, sequence)` in `BTreeMap` (O(log n), zero linear scans), redacts every
 //!   declared or heuristic `Secret`/PII field via domain-separated SHA-256 digests prior to
 //!   comparison and reporting, and mints a cryptographically-bound `CutoverCertificate`
 //!   **if and only if** `divergences.is_empty()` and `matched_records > 0`.
 //!
 //! ### #37 C Header (`.h`) & Versioned WIT Monotonic ABI Evolution Gate
-//! - **Objective**: Guarantee zero-drift polyglot FFI (C11 + Wasm Component Model WIT) and
+//!
+//!   **Objective**: Guarantee zero-drift polyglot FFI (C11 + Wasm Component Model WIT) and
 //!   mechanically forbid ABI-breaking releases.
-//! - **Pareto-Optimal Architecture**: One canonical `AbiExportSchema` generates both C11 `.h`
+//!
+//!   **Pareto-Optimal Architecture**: One canonical `AbiExportSchema` generates both C11 `.h`
 //!   and versioned WIT (`package gift:<pkg>@<major>.<minor>.<patch>;`) from a single source
 //!   of truth. `verify_monotonic_abi_evolution` enforces additive-only evolution (same major,
 //!   non-regressing minor/patch, preserved record field prefix/types, preserved enum variant
@@ -44,10 +51,12 @@
 //!   violation.
 //!
 //! ### #38 Cross-Language Zero-Unwind Panic Firewall
-//! - **Objective**: Make cross-language undefined behavior from Rust panics unwinding across
+//!
+//!   **Objective**: Make cross-language undefined behavior from Rust panics unwinding across
 //!   `extern "C"` or WIT boundaries structurally impossible while preventing panic-payload
 //!   information leaks.
-//! - **Pareto-Optimal Architecture**: Every exported boundary is wrapped in
+//!
+//!   **Pareto-Optimal Architecture**: Every exported boundary is wrapped in
 //!   `std::panic::catch_unwind(std::panic::AssertUnwindSafe(...))`, dropping arbitrary panic
 //!   payloads inside the Rust boundary and folding all outcomes into a fixed, payload-free
 //!   `#[repr(i32)]` `FfiErrorCode`. Provides both safe runtime `firewall_execute(...)` and
@@ -275,8 +284,7 @@ fn parse_rust_structs(
             }
             let (base_gift_type, is_optional) =
                 map_rust_type_to_gift(legacy_type, struct_name, field_name, warnings);
-            let is_secret =
-                options.wrap_sensitive_as_secret && is_sensitive_field_name(field_name);
+            let is_secret = options.wrap_sensitive_as_secret && is_sensitive_field_name(field_name);
             let gift_type = apply_secret_wrapper(&base_gift_type, is_secret);
             fields.push(LiftedField {
                 name: to_snake_case(field_name),
@@ -365,7 +373,8 @@ fn parse_sql_ddl(
             let Some(raw_type) = parts.next() else {
                 continue;
             };
-            let col_name = raw_name.trim_matches(|c: char| c == '"' || c == '`' || c == '[' || c == ']');
+            let col_name =
+                raw_name.trim_matches(|c: char| c == '"' || c == '`' || c == '[' || c == ']');
             let is_not_null = col_upper.contains("NOT NULL") || col_upper.contains("PRIMARY KEY");
             let is_optional = !is_not_null;
             let base_type = map_sql_type_to_gift(raw_type, &type_name, col_name, warnings);
@@ -582,11 +591,7 @@ fn emit_adr074_gift_skeleton(
         let snake = to_snake_case(&ty.name);
         if options.emit_port_contract {
             let _ = writeln!(out, "port Legacy{}Port {{", ty.name);
-            let _ = writeln!(
-                out,
-                "  fn import_{snake}(raw: {}) -> {}",
-                ty.name, ty.name
-            );
+            let _ = writeln!(out, "  fn import_{snake}(raw: {}) -> {}", ty.name, ty.name);
             out.push_str("}\n\n");
         }
 
@@ -696,7 +701,10 @@ fn map_openapi_schema_to_gift(
             let item_val = schema.get("items").unwrap_or(&Value::Null);
             let (inner_legacy, inner_gift) =
                 map_openapi_schema_to_gift(item_val, type_name, prop_name, warnings);
-            (format!("array<{inner_legacy}>"), format!("List<{inner_gift}>"))
+            (
+                format!("array<{inner_legacy}>"),
+                format!("List<{inner_gift}>"),
+            )
         }
         "string" if format == "date-time" || format == "date" => {
             (format!("string({format})"), String::from("Timestamp"))
@@ -978,10 +986,7 @@ pub fn compare_shadow_streams(
                         (Some(lv), Some(gv)) => {
                             let (cmp_l, cmp_g) = if should_redact {
                                 redacted_field_count += 1;
-                                (
-                                    redact_field_value(field, lv),
-                                    redact_field_value(field, gv),
-                                )
+                                (redact_field_value(field, lv), redact_field_value(field, gv))
                             } else {
                                 (lv.clone(), gv.clone())
                             };
@@ -1422,7 +1427,10 @@ fn render_c_header(schema: &AbiExportSchema) -> String {
         pkg_snake.to_ascii_uppercase()
     );
     let mut out = String::new();
-    let _ = writeln!(out, "/* Generated by Gift Monotonic ABI Gate — DO NOT EDIT */");
+    let _ = writeln!(
+        out,
+        "/* Generated by Gift Monotonic ABI Gate — DO NOT EDIT */"
+    );
     let _ = writeln!(
         out,
         "/* Package: {}:{}@{} */",
@@ -1433,9 +1441,21 @@ fn render_c_header(schema: &AbiExportSchema) -> String {
     out.push_str("#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n");
     out.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
 
-    let _ = writeln!(out, "#define GIFT_ABI_VERSION_MAJOR {}u", schema.version.major);
-    let _ = writeln!(out, "#define GIFT_ABI_VERSION_MINOR {}u", schema.version.minor);
-    let _ = writeln!(out, "#define GIFT_ABI_VERSION_PATCH {}u\n", schema.version.patch);
+    let _ = writeln!(
+        out,
+        "#define GIFT_ABI_VERSION_MAJOR {}u",
+        schema.version.major
+    );
+    let _ = writeln!(
+        out,
+        "#define GIFT_ABI_VERSION_MINOR {}u",
+        schema.version.minor
+    );
+    let _ = writeln!(
+        out,
+        "#define GIFT_ABI_VERSION_PATCH {}u\n",
+        schema.version.patch
+    );
 
     out.push_str("typedef enum {\n");
     out.push_str("  GIFT_FFI_OK = 0,\n");
@@ -1447,7 +1467,9 @@ fn render_c_header(schema: &AbiExportSchema) -> String {
     out.push_str("  GIFT_FFI_INTERNAL_FAULT = 6\n");
     out.push_str("} gift_ffi_error_code_t;\n\n");
 
-    out.push_str("typedef struct {\n  const uint8_t* ptr;\n  size_t len;\n} gift_bytes_view_t;\n\n");
+    out.push_str(
+        "typedef struct {\n  const uint8_t* ptr;\n  size_t len;\n} gift_bytes_view_t;\n\n",
+    );
 
     for (enum_name, abi_enum) in &schema.enums {
         let c_name = format!("gift_{pkg_snake}_{}_t", to_snake_case(enum_name));
@@ -1458,7 +1480,11 @@ fn render_c_header(schema: &AbiExportSchema) -> String {
         );
         out.push_str("typedef enum {\n");
         for (idx, var) in abi_enum.variants.iter().enumerate() {
-            let comma = if idx + 1 == abi_enum.variants.len() { "" } else { "," };
+            let comma = if idx + 1 == abi_enum.variants.len() {
+                ""
+            } else {
+                ","
+            };
             let _ = writeln!(
                 out,
                 "  {prefix}_{} = {}{comma}",
@@ -1509,11 +1535,7 @@ fn render_wit_interface(schema: &AbiExportSchema) -> String {
     let ns_kebab = to_kebab_case(&schema.namespace);
     let pkg_kebab = to_kebab_case(&schema.package);
     let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "package {ns_kebab}:{pkg_kebab}@{};",
-        schema.version
-    );
+    let _ = writeln!(out, "package {ns_kebab}:{pkg_kebab}@{};", schema.version);
     out.push('\n');
     let _ = writeln!(out, "interface {pkg_kebab}-api {{");
 
@@ -1760,7 +1782,9 @@ pub fn emit_zero_unwind_ffi_shim(schema: &AbiExportSchema) -> ZeroUnwindShimArti
         c_shim.push_str("    match outcome {\n");
         if func.return_ty.is_some() {
             c_shim.push_str("        Ok(Ok(val)) => {\n");
-            c_shim.push_str("            // SAFETY: null check performed above; caller owns out_result.\n");
+            c_shim.push_str(
+                "            // SAFETY: null check performed above; caller owns out_result.\n",
+            );
             c_shim.push_str("            unsafe { *out_result = val; }\n");
             c_shim.push_str("            FfiErrorCode::Ok as i32\n");
             c_shim.push_str("        }\n");
@@ -1779,7 +1803,13 @@ pub fn emit_zero_unwind_ffi_shim(schema: &AbiExportSchema) -> ZeroUnwindShimArti
         let wit_params: Vec<String> = func
             .params
             .iter()
-            .map(|p| format!("{}: {}", to_snake_case(&p.name), abi_type_to_rust_wit(&p.ty)))
+            .map(|p| {
+                format!(
+                    "{}: {}",
+                    to_snake_case(&p.name),
+                    abi_type_to_rust_wit(&p.ty)
+                )
+            })
             .collect();
         let wit_ret = match &func.return_ty {
             Some(ret) => abi_type_to_rust_wit(ret),
@@ -1894,11 +1924,11 @@ fn strip_sql_comments(input: &str) -> String {
 fn strip_leading_rust_attrs(mut s: &str) -> &str {
     loop {
         let trimmed = s.trim_start();
-        if let Some(after_hash) = trimmed.strip_prefix("#[") {
-            if let Some(end_idx) = after_hash.find(']') {
-                s = &after_hash[end_idx + 1..];
-                continue;
-            }
+        if let Some(after_hash) = trimmed.strip_prefix("#[")
+            && let Some(end_idx) = after_hash.find(']')
+        {
+            s = &after_hash[end_idx + 1..];
+            continue;
         }
         return trimmed;
     }
@@ -2171,8 +2201,9 @@ mod tests {
                 }
             }
         }"#;
-        let skel = lift_to_gift_skeleton(LiftSourceKind::OpenApiJson, spec, &LiftOptions::default())
-            .expect("openapi json should lift");
+        let skel =
+            lift_to_gift_skeleton(LiftSourceKind::OpenApiJson, spec, &LiftOptions::default())
+                .expect("openapi json should lift");
         assert_eq!(skel.types.len(), 1);
         assert_eq!(skel.types[0].name, "UserAccount");
         assert!(skel.gift_source.contains("id: Int,"));
@@ -2204,7 +2235,10 @@ mod tests {
     fn test_shadow_diff_issues_cutover_certificate_on_zero_divergence() {
         let mut payload = BTreeMap::new();
         payload.insert(String::from("status"), String::from("SETTLED"));
-        payload.insert(String::from("customer_email"), String::from("alice@example.com"));
+        payload.insert(
+            String::from("customer_email"),
+            String::from("alice@example.com"),
+        );
 
         let rec = ShadowRecord {
             magic: GFTREC01_MAGIC.to_string(),
@@ -2231,7 +2265,10 @@ mod tests {
     #[test]
     fn test_shadow_diff_redacts_secret_divergence_and_blocks_cutover() {
         let mut leg_payload = BTreeMap::new();
-        leg_payload.insert(String::from("api_key"), String::from("sk_live_LEGACY_SECRET"));
+        leg_payload.insert(
+            String::from("api_key"),
+            String::from("sk_live_LEGACY_SECRET"),
+        );
         let mut gif_payload = BTreeMap::new();
         gif_payload.insert(String::from("api_key"), String::from("sk_live_GIFT_SECRET"));
 
@@ -2278,15 +2315,25 @@ mod tests {
     fn test_emit_c_header_and_wit_consistency() {
         let schema = sample_abi_v1();
         let artifacts = emit_c_header_and_wit(&schema);
-        assert!(artifacts.c_header.contains("#ifndef GIFT_ABI_GIFT_LEDGER_H"));
+        assert!(
+            artifacts
+                .c_header
+                .contains("#ifndef GIFT_ABI_GIFT_LEDGER_H")
+        );
         assert!(artifacts.c_header.contains("GIFT_FFI_PANIC_CONTAINED = 1"));
         assert!(artifacts
             .c_header
             .contains("int32_t gift_ledger_submit_order(gift_ledger_transfer_order_t order, gift_ledger_order_status_t* out_result);"));
-        assert!(artifacts.wit_interface.contains("package gift:ledger@1.0.0;"));
-        assert!(artifacts
-            .wit_interface
-            .contains("submit-order: func(order: transfer-order) -> result<order-status, s32>;"));
+        assert!(
+            artifacts
+                .wit_interface
+                .contains("package gift:ledger@1.0.0;")
+        );
+        assert!(
+            artifacts.wit_interface.contains(
+                "submit-order: func(order: transfer-order) -> result<order-status, s32>;"
+            )
+        );
         assert_eq!(artifacts.schema_sha256.len(), 64);
     }
 
@@ -2358,19 +2405,37 @@ mod tests {
         });
         assert_eq!(panic_res, Err(FfiErrorCode::PanicContained));
         assert_eq!(FfiErrorCode::PanicContained.as_i32(), 1);
-        assert_eq!(FfiErrorCode::from_i32(1), Some(FfiErrorCode::PanicContained));
+        assert_eq!(
+            FfiErrorCode::from_i32(1),
+            Some(FfiErrorCode::PanicContained)
+        );
     }
 
     #[test]
     fn test_emit_zero_unwind_ffi_shim_wraps_all_exports() {
         let schema = sample_abi_v1();
         let shim = emit_zero_unwind_ffi_shim(&schema);
-        assert_eq!(shim.wrapped_exports, vec![String::from("gift_ledger_submit_order")]);
+        assert_eq!(
+            shim.wrapped_exports,
+            vec![String::from("gift_ledger_submit_order")]
+        );
         assert!(shim.c_ffi_shim_rs.contains("#[unsafe(no_mangle)]"));
-        assert!(shim.c_ffi_shim_rs.contains("panic::catch_unwind(AssertUnwindSafe("));
-        assert!(shim.c_ffi_shim_rs.contains("FfiErrorCode::PanicContained as i32"));
-        assert!(shim.c_ffi_shim_rs.contains("FfiErrorCode::NullPointer as i32"));
+        assert!(
+            shim.c_ffi_shim_rs
+                .contains("panic::catch_unwind(AssertUnwindSafe(")
+        );
+        assert!(
+            shim.c_ffi_shim_rs
+                .contains("FfiErrorCode::PanicContained as i32")
+        );
+        assert!(
+            shim.c_ffi_shim_rs
+                .contains("FfiErrorCode::NullPointer as i32")
+        );
         assert!(shim.wit_shim_rs.contains("pub fn wit_submit_order("));
-        assert!(shim.wit_shim_rs.contains("panic::catch_unwind(AssertUnwindSafe("));
+        assert!(
+            shim.wit_shim_rs
+                .contains("panic::catch_unwind(AssertUnwindSafe(")
+        );
     }
 }

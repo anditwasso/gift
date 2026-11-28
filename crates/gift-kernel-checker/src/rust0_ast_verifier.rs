@@ -46,7 +46,10 @@ impl fmt::Display for Rust0VerifyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingForbidUnsafeHeader => {
-                write!(f, "E-VER-WALL2-REJECTED: emitted Rust-0 source missing `#![forbid(unsafe_code)]`")
+                write!(
+                    f,
+                    "E-VER-WALL2-REJECTED: emitted Rust-0 source missing `#![forbid(unsafe_code)]`"
+                )
             }
             Self::ForbiddenTokenFound { token, line } => write!(
                 f,
@@ -57,7 +60,10 @@ impl fmt::Display for Rust0VerifyError {
                 "E-VER-WALL2-REJECTED: Rust-0 source digest mismatch (expected {expected}, got {actual})"
             ),
             Self::Gfc1ProofRejected { reason } => {
-                write!(f, "E-VER-WALL2-REJECTED: GFC1 v2 certificate rejected: {reason}")
+                write!(
+                    f,
+                    "E-VER-WALL2-REJECTED: GFC1 v2 certificate rejected: {reason}"
+                )
             }
         }
     }
@@ -299,16 +305,19 @@ pub fn verify_emitted_rust0_with_gfc1(
 
     let actual_digest = compute_rust0_source_digest(&normalized);
     if let Some(exp) = expected_digest_hex {
-        if !ct_eq_bytes(exp.as_bytes(), actual_digest.as_bytes()) {
-            return Err(Rust0VerifyError::DigestMismatch {
-                expected: exp.to_string(),
-                actual: actual_digest,
-            });
+        match ct_eq_bytes(exp.as_bytes(), actual_digest.as_bytes()) {
+            true => {}
+            false => {
+                return Err(Rust0VerifyError::DigestMismatch {
+                    expected: exp.to_string(),
+                    actual: actual_digest,
+                });
+            }
         }
     }
 
-    let proof_report = verify_gfc1_proof(proof_dag)
-        .map_err(|e| Rust0VerifyError::Gfc1ProofRejected {
+    let proof_report =
+        verify_gfc1_proof(proof_dag).map_err(|e| Rust0VerifyError::Gfc1ProofRejected {
             reason: format!("{e:?}"),
         })?;
 

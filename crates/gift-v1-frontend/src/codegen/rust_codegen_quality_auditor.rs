@@ -6,16 +6,24 @@
 //!
 //! Audits Rust 2024 crates emitted by [`crate::spine_stage6_rust0`] and
 //! [`crate::rust0_master_backend`] against all eight Phase D quality invariants:
-//! 1. Crate-level `#![forbid(unsafe_code)]` present.
-//! 2. Zero `unsafe` blocks/items anywhere in emitted code.
-//! 3. Zero hot-path heap allocations (`Box::new`, `Vec::new`, `Vec::with_capacity`,
+//!
+//!   Crate-level `#![forbid(unsafe_code)]` present.
+//!
+//!   Zero `unsafe` blocks/items anywhere in emitted code.
+//!
+//!   Zero hot-path heap allocations (`Box::new`, `Vec::new`, `Vec::with_capacity`,
 //!    `String::new`, `String::from`, `.to_string()`, `.to_owned()`, `format!`, `vec![`)
 //!    and borrow-first `&str` parameter signatures (no owned read-only `String` params).
-//! 4. Zero redundant `.clone()` calls on the hot path.
-//! 5. Zero `dyn` trait-object dynamic dispatch.
-//! 6. Zero non-deterministic hash collections (`HashMap`, `HashSet`, `RandomState`).
-//! 7. Cache-line alignment (`#[repr(C)]` + `#[repr(align(64))]`) on emitted `design` state structs.
-//! 8. Extreme `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`).
+//!
+//!   Zero redundant `.clone()` calls on the hot path.
+//!
+//!   Zero `dyn` trait-object dynamic dispatch.
+//!
+//!   Zero non-deterministic hash collections (`HashMap`, `HashSet`, `RandomState`).
+//!
+//!   Cache-line alignment (`#[repr(C)]` + `#[repr(align(64))]`) on emitted `design` state structs.
+//!
+//!   Extreme `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`).
 
 use crate::spine_driver::spine_build_source;
 use crate::spine_stage6_rust0::SpineRustArtifact;
@@ -281,10 +289,10 @@ fn check_design_cache_line_alignment(stripped_lines: &[String]) -> Vec<String> {
                 active_impl_struct = Some(name.to_owned());
             }
         }
-        if trimmed.contains("fn step_in_place") {
-            if let Some(ref target) = active_impl_struct {
-                step_impl_structs.insert(target.clone());
-            }
+        if trimmed.contains("fn step_in_place")
+            && let Some(ref target) = active_impl_struct
+        {
+            step_impl_structs.insert(target.clone());
         }
         if trimmed == "}" {
             active_impl_struct = None;
@@ -661,7 +669,11 @@ mod tests {
         assert!(report.cache_line_aligned_designs);
         assert!(report.release_profile_lto_fat);
         assert_eq!(report.quality_score_bps, 10_000);
-        assert!(report.violations.is_empty(), "violations: {:?}", report.violations);
+        assert!(
+            report.violations.is_empty(),
+            "violations: {:?}",
+            report.violations
+        );
     }
 
     #[test]
@@ -687,9 +699,8 @@ mod tests {
                 .contains("pub fn price_with_tier(tier: &str, base: i128, fee: i128) -> i128")
         );
 
-        let report =
-            compile_and_audit_gift_quality("audit_borrow_str", "borrow_str.gift", src)
-                .expect("borrow-first Str program must audit");
+        let report = compile_and_audit_gift_quality("audit_borrow_str", "borrow_str.gift", src)
+            .expect("borrow-first Str program must audit");
         assert_eq!(report.quality_score_bps, 10_000);
         assert!(report.zero_heap_alloc_on_hot_path);
         assert!(report.violations.is_empty());
@@ -733,7 +744,11 @@ mod tests {
         assert!(report.forbid_unsafe_present);
         assert!(report.release_profile_lto_fat);
         assert_eq!(report.quality_score_bps, 10_000);
-        assert!(report.violations.is_empty(), "violations: {:?}", report.violations);
+        assert!(
+            report.violations.is_empty(),
+            "violations: {:?}",
+            report.violations
+        );
 
         // Synthetic design missing `#[repr(align(64))]` must fail cache-line alignment.
         let unaligned_design = make_synthetic_artifact(
@@ -841,8 +856,18 @@ mod tests {
                 .any(|v| v.contains("#![forbid(unsafe_code)]"))
         );
         assert!(report.violations.iter().any(|v| v.contains("`unsafe`")));
-        assert!(report.violations.iter().any(|v| v.contains("opt-level = 3")));
-        assert!(report.violations.iter().any(|v| v.contains("lto = \"fat\"")));
+        assert!(
+            report
+                .violations
+                .iter()
+                .any(|v| v.contains("opt-level = 3"))
+        );
+        assert!(
+            report
+                .violations
+                .iter()
+                .any(|v| v.contains("lto = \"fat\""))
+        );
         assert!(
             report
                 .violations
@@ -868,6 +893,10 @@ mod tests {
         let report = audit_emitted_rust_artifact(&artifact, false);
 
         assert_eq!(report.quality_score_bps, 10_000);
-        assert!(report.violations.is_empty(), "violations: {:?}", report.violations);
+        assert!(
+            report.violations.is_empty(),
+            "violations: {:?}",
+            report.violations
+        );
     }
 }

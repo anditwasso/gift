@@ -1,7 +1,7 @@
-# SPDX-FileCopyrightText: 2026 Jy Yang and contributors
+# SPDX-FileCopyrightText: 2026 Jy Yang
 # SPDX-License-Identifier: MPL-2.0
 {
-  description = "Gift 0.1.0 reproducible dual-toolchain development environment (Rust 1.85.0 + Lean 4.36.0)";
+  description = "Gift 0.1.0 reproducible dual-toolchain development environment (Rust 1.100.0 + Lean 4.36.0)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-24.11";
@@ -64,7 +64,7 @@
             shellHook = ''
               export PATH="$HOME/.elan/bin:$PATH"
               echo "Gift 0.1.0 reproducible devShell (${system})"
-              echo "  Rust toolchain : rust-toolchain.toml (1.85.0 + rustfmt + clippy + wasm32-unknown-unknown)"
+              echo "  Rust toolchain : rust-toolchain.toml (1.100.0 + rustfmt + clippy + wasm32-unknown-unknown)"
               echo "  Lean toolchain : proofs/lean4/lean-toolchain (leanprover/lean4:v4.36.0 via elan)"
               echo "  Tools          : just, python3, cargo-deny, cargo-audit, reuse"
               echo "  Quick start    : just gates"

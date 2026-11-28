@@ -10,43 +10,53 @@
 //! # Locked World-SOTA Minimal Pareto-Optimal Designs
 //!
 //! ## Dimension #47 — Multi-Edition Lossless CST Auto-Migration Engine (`giftc fix --edition`)
-//! - **Single Unified HIR**: Editions (`E2026`, `E2029`, `E2032`) are package-metadata
+//!
+//!   **Single Unified HIR**: Editions (`E2026`, `E2029`, `E2032`) are package-metadata
 //!   declarations (`+0` syntax keywords). All editions lower to a single canonical HIR
 //!   (`HIR-UNIFIED-V1`), allowing mixed-edition dependency graphs without semantic splits.
-//! - **Lossless Trivia-Preserving CST Rewrites**: Source text is partitioned into lossless
+//!
+//!   **Lossless Trivia-Preserving CST Rewrites**: Source text is partitioned into lossless
 //!   spans (`Code`, `LineComment`, `DocComment`, `StringLiteral`, `TripleStringLiteral`).
 //!   Rewrite rules execute strictly on `Code` spans so 100% of comments, doc-tests, and
 //!   string literals remain byte-for-byte untouched.
-//! - **Monotonic Epoch Chain & Fixed-Point Idempotence**: Transitions execute strictly along
+//!
+//!   **Monotonic Epoch Chain & Fixed-Point Idempotence**: Transitions execute strictly along
 //!   `E2026 -> E2029 -> E2032` and verify `migrate(migrate(src)) == migrate(src)` before
 //!   returning a [`MigrationReport`].
 //!
 //! ## Dimension #48 — Executable Doc-Tests (`giftc test --doc`)
-//! - **Zero-Syntax-Overhead Verification**: Extracts fenced ```` ```gift ```` blocks from
+//!
+//!   **Zero-Syntax-Overhead Verification**: Extracts fenced ```` ```gift ```` blocks from
 //!   both `///` doc comments and standalone Markdown files with exact 1-indexed line anchors
 //!   and attached symbol names for compilation, runtime, and proof gating.
-//! - **Explicit Gate Modes**: Supports `run` (default), `no_run` (`CompileOnly`),
+//!
+//!   **Explicit Gate Modes**: Supports `run` (default), `no_run` (`CompileOnly`),
 //!   `compile_fail` (`CompileFail`), `proof` (`ProofCheck`), and `ignore` (`Ignore`).
 //!   Unclosed fences or unknown fence attributes fail deterministically.
 //!
 //! ## Dimension #49 — Unicode 16 NFC/Bidi Lexer Guard, Zero-ReDoS Linear DFA Regex & Explicit IANA `tzdb`
-//! - **Unicode 16 NFC & Trojan Source Bidi Guard**: Rejects all CVE-2021-42574 bidirectional
+//!
+//!   **Unicode 16 NFC & Trojan Source Bidi Guard**: Rejects all CVE-2021-42574 bidirectional
 //!   override/isolate/mark controls (`U+202A..=U+202E`, `U+2066..=U+2069`, `U+200E`, `U+200F`,
 //!   `U+061C`) anywhere in source text and requires every identifier outside strings/comments
 //!   to be in canonical Unicode 16 NFC form (providing the exact NFC replacement on failure).
-//! - **Zero-ReDoS Linear DFA Regex (`LinearDfaRegex`)**: Compiles regular expressions via
+//!
+//!   **Zero-ReDoS Linear DFA Regex (`LinearDfaRegex`)**: Compiles regular expressions via
 //!   Thompson NFA construction + alphabet equivalence-class partitioning + bounded subset
 //!   construction (`NFA -> DFA`), rejecting backreferences and guaranteeing strict `O(n)`
 //!   single-pass matching with zero backtracking and `O(1)` stack space.
-//! - **Explicit IANA `tzdb` Time (`ExplicitTzdbTime`)**: Forbids ambient host/OS timezone
+//!
+//!   **Explicit IANA `tzdb` Time (`ExplicitTzdbTime`)**: Forbids ambient host/OS timezone
 //!   reads by requiring an explicit validated IANA zone identifier, explicit `tzdb` version
 //!   tag (`YYYY[a-z]`), and bounded UTC offset, with pure-integer RFC-3339 canonical formatting.
 //!
 //! ## Dimension #50 — API Deprecation Sunset Lifecycle Gate & On-Demand AI Symbol Skeleton Summarizer
-//! - **3-Phase Sunset Gate (`DeprecationPolicy`)**: Enforces a monotonic lifecycle
+//!
+//!   **3-Phase Sunset Gate (`DeprecationPolicy`)**: Enforces a monotonic lifecycle
 //!   (`Active -> Warn -> DenyInNew -> HardError`) parameterized by `GiftEdition` and callsite
 //!   newness so legacy code upgrades smoothly while new code cannot adopt sunsetting APIs.
-//! - **Token-Bounded AI Symbol Skeleton (`generate_ai_symbol_skeleton`)**: Strips brace-delimited
+//!
+//!   **Token-Bounded AI Symbol Skeleton (`generate_ai_symbol_skeleton`)**: Strips brace-delimited
 //!   implementation bodies (`{ /* ... */ }`) while preserving leading doc summaries, item
 //!   signatures, and contract clauses (`requires`/`ensures`/`invariant`/`with`), enforcing a
 //!   hard deterministic token budget at clean item boundaries.
@@ -153,16 +163,9 @@ pub struct MigrationReport {
 /// Errors returned by [`migrate_source_lossless`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MigrationError {
-    NonMonotonicTransition {
-        from: GiftEdition,
-        to: GiftEdition,
-    },
-    NonIdempotentRewrite {
-        rule_id: String,
-    },
-    EmptyLegacyPattern {
-        rule_id: String,
-    },
+    NonMonotonicTransition { from: GiftEdition, to: GiftEdition },
+    NonIdempotentRewrite { rule_id: String },
+    EmptyLegacyPattern { rule_id: String },
 }
 
 impl fmt::Display for MigrationError {
@@ -172,10 +175,16 @@ impl fmt::Display for MigrationError {
                 write!(f, "cannot migrate backwards from edition {from} to {to}")
             }
             Self::NonIdempotentRewrite { rule_id } => {
-                write!(f, "edition rewrite rule `{rule_id}` failed idempotence verification")
+                write!(
+                    f,
+                    "edition rewrite rule `{rule_id}` failed idempotence verification"
+                )
             }
             Self::EmptyLegacyPattern { rule_id } => {
-                write!(f, "edition rewrite rule `{rule_id}` has an empty legacy pattern")
+                write!(
+                    f,
+                    "edition rewrite rule `{rule_id}` has an empty legacy pattern"
+                )
             }
         }
     }
@@ -271,17 +280,16 @@ fn lex_lossless_cst_spans(source: &str) -> Vec<CstSpan> {
     let mut code_start_line = 1usize;
     let mut code_start_col = 1usize;
 
-    let flush_code =
-        |buf: &mut String, out: &mut Vec<CstSpan>, s_line: usize, s_col: usize| {
-            if !buf.is_empty() {
-                out.push(CstSpan {
-                    kind: CstSpanKind::Code,
-                    text: std::mem::take(buf),
-                    start_line: s_line,
-                    start_col: s_col,
-                });
-            }
-        };
+    let flush_code = |buf: &mut String, out: &mut Vec<CstSpan>, s_line: usize, s_col: usize| {
+        if !buf.is_empty() {
+            out.push(CstSpan {
+                kind: CstSpanKind::Code,
+                text: std::mem::take(buf),
+                start_line: s_line,
+                start_col: s_col,
+            });
+        }
+    };
 
     while i < len {
         // Check for triple-quoted string literal `"""..."""`
@@ -293,11 +301,7 @@ fn lex_lossless_cst_spans(source: &str) -> Vec<CstSpan> {
             i += 3;
             col += 3;
             while i < len {
-                if i + 2 < len
-                    && bytes[i] == b'"'
-                    && bytes[i + 1] == b'"'
-                    && bytes[i + 2] == b'"'
-                {
+                if i + 2 < len && bytes[i] == b'"' && bytes[i + 1] == b'"' && bytes[i + 2] == b'"' {
                     i += 3;
                     col += 3;
                     break;
@@ -527,9 +531,12 @@ fn apply_step_rules(
 /// Applies lossless, trivia-preserving CST rewrites from `from` edition to `to` edition.
 ///
 /// Guarantees:
-/// - Preserves 100% of comments, doc comments, string literals, and whitespace trivia.
-/// - Steps monotonically along `E2026 -> E2029 -> E2032`.
-/// - Verifies strict fixed-point idempotence before returning.
+///
+///   Preserves 100% of comments, doc comments, string literals, and whitespace trivia.
+///
+///   Steps monotonically along `E2026 -> E2029 -> E2032`.
+///
+///   Verifies strict fixed-point idempotence before returning.
 pub fn migrate_source_lossless(
     source: &str,
     from: GiftEdition,
@@ -647,10 +654,16 @@ impl fmt::Display for DocTestExtractError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnclosedFence { open_line } => {
-                write!(f, "unclosed ```gift doc-test fence opened at line {open_line}")
+                write!(
+                    f,
+                    "unclosed ```gift doc-test fence opened at line {open_line}"
+                )
             }
             Self::UnknownAttribute { line, attr } => {
-                write!(f, "unknown doc-test fence attribute `{attr}` at line {line}")
+                write!(
+                    f,
+                    "unknown doc-test fence attribute `{attr}` at line {line}"
+                )
             }
         }
     }
@@ -658,7 +671,10 @@ impl fmt::Display for DocTestExtractError {
 
 impl std::error::Error for DocTestExtractError {}
 
-fn parse_gift_fence_header(raw_info: &str, line: usize) -> Result<Option<DocTestMode>, DocTestExtractError> {
+fn parse_gift_fence_header(
+    raw_info: &str,
+    line: usize,
+) -> Result<Option<DocTestMode>, DocTestExtractError> {
     let trimmed = raw_info.trim();
     if trimmed.is_empty() {
         return Ok(None);
@@ -700,7 +716,9 @@ fn extract_symbol_from_declaration_line(line: &str) -> Option<String> {
         return None;
     }
     let tokens: Vec<&str> = trimmed
-        .split(|c: char| c.is_whitespace() || c == '(' || c == '<' || c == '{' || c == ':' || c == '=')
+        .split(|c: char| {
+            c.is_whitespace() || c == '(' || c == '<' || c == '{' || c == ':' || c == '='
+        })
         .filter(|t| !t.is_empty())
         .collect();
     let mut idx = 0usize;
@@ -1039,7 +1057,10 @@ impl fmt::Display for RegexCompileError {
                 write!(f, "unbalanced parenthesis at byte offset {pos}")
             }
             Self::UnterminatedCharClass { pos } => {
-                write!(f, "unterminated character class starting at byte offset {pos}")
+                write!(
+                    f,
+                    "unterminated character class starting at byte offset {pos}"
+                )
             }
             Self::DanglingQuantifier { pos } => {
                 write!(f, "quantifier without preceding atom at byte offset {pos}")
@@ -1052,7 +1073,10 @@ impl fmt::Display for RegexCompileError {
                 "backreference at byte offset {pos} is forbidden in linear-time DFA regex"
             ),
             Self::StateLimitExceeded { max_states } => {
-                write!(f, "DFA compilation exceeded state budget of {max_states} states")
+                write!(
+                    f,
+                    "DFA compilation exceeded state budget of {max_states} states"
+                )
             }
         }
     }
@@ -1238,7 +1262,11 @@ impl<'a> RegexParser<'a> {
             };
 
             if self.peek() == Some(b'-')
-                && self.bytes.get(self.pos + 1).copied().is_some_and(|n| n != b']')
+                && self
+                    .bytes
+                    .get(self.pos + 1)
+                    .copied()
+                    .is_some_and(|n| n != b']')
             {
                 self.pos += 1; // consume '-'
                 let end = self.bytes[self.pos];
@@ -1545,7 +1573,9 @@ impl LinearDfaRegex {
                 } else {
                     let new_id = transitions.len();
                     if new_id >= max_dfa_states {
-                        return Err(RegexCompileError::StateLimitExceeded { max_states: max_dfa_states });
+                        return Err(RegexCompileError::StateLimitExceeded {
+                            max_states: max_dfa_states,
+                        });
                     }
                     set_to_id.insert(target_set.clone(), new_id);
                     if target_set.contains(&accept_nfa) {
@@ -1620,7 +1650,10 @@ impl fmt::Display for TzdbError {
                 write!(f, "invalid IANA timezone identifier `{zone_id}`")
             }
             Self::InvalidTzdbVersion { version } => {
-                write!(f, "invalid IANA tzdb version tag `{version}` (expected YYYY[a-z])")
+                write!(
+                    f,
+                    "invalid IANA tzdb version tag `{version}` (expected YYYY[a-z])"
+                )
             }
             Self::OffsetOutOfRange { offset_minutes } => write!(
                 f,
@@ -1704,7 +1737,9 @@ impl ExplicitTzdbTime {
             });
         }
         if !(-720..=840).contains(&utc_offset_minutes) {
-            return Err(TzdbError::OffsetOutOfRange { offset_minutes: utc_offset_minutes });
+            return Err(TzdbError::OffsetOutOfRange {
+                offset_minutes: utc_offset_minutes,
+            });
         }
         Ok(Self {
             epoch_seconds,
@@ -1727,7 +1762,11 @@ impl ExplicitTzdbTime {
         let second = rem % 60;
 
         let (year, month, day) = civil_from_unix_days(days);
-        let sign = if self.utc_offset_minutes < 0 { '-' } else { '+' };
+        let sign = if self.utc_offset_minutes < 0 {
+            '-'
+        } else {
+            '+'
+        };
         let abs_off = self.utc_offset_minutes.unsigned_abs();
         let off_h = abs_off / 60;
         let off_m = abs_off % 60;
@@ -1874,8 +1913,7 @@ pub fn audit_callsites_against_sunset(
     let mut results: Vec<(CallsiteRef, DeprecationVerdict)> = Vec::new();
     for callsite in callsites {
         if let Some(policy) = policies.get(&callsite.symbol) {
-            let verdict =
-                check_deprecation_sunset(policy, current_edition, callsite.is_new_code)?;
+            let verdict = check_deprecation_sunset(policy, current_edition, callsite.is_new_code)?;
             results.push((callsite.clone(), verdict));
         } else {
             results.push((callsite.clone(), DeprecationVerdict::Active));
@@ -2099,7 +2137,9 @@ pub fn generate_ai_symbol_skeleton(source: &str, max_tokens: usize) -> AiSkeleto
 
     for (sym, chunk) in extracted_items {
         let chunk_tokens = estimate_token_count(&chunk);
-        if used_tokens + chunk_tokens <= max_tokens || (out_chunks.is_empty() && max_tokens > 0 && chunk_tokens <= max_tokens) {
+        if used_tokens + chunk_tokens <= max_tokens
+            || (out_chunks.is_empty() && max_tokens > 0 && chunk_tokens <= max_tokens)
+        {
             used_tokens += chunk_tokens;
             if let Some(name) = sym {
                 included_symbols.push(name);
@@ -2111,7 +2151,8 @@ pub fn generate_ai_symbol_skeleton(source: &str, max_tokens: usize) -> AiSkeleto
     }
 
     if omitted_symbols > 0 {
-        let notice = format!("// ... {omitted_symbols} item(s) omitted (token budget {max_tokens} reached)");
+        let notice =
+            format!("// ... {omitted_symbols} item(s) omitted (token budget {max_tokens} reached)");
         used_tokens += estimate_token_count(&notice);
         out_chunks.push(notice);
     }
@@ -2150,17 +2191,30 @@ fn boot() {
     }
 }
 "#;
-        let report =
-            migrate_source_lossless(src, GiftEdition::E2026, GiftEdition::E2032, None)
-                .expect("migration E2026 -> E2032 must succeed");
+        let report = migrate_source_lossless(src, GiftEdition::E2026, GiftEdition::E2032, None)
+            .expect("migration E2026 -> E2032 must succeed");
         assert!(report.idempotent_verified);
         assert_eq!(report.unified_hir_edition_tag, UNIFIED_HIR_EDITION_TAG);
         assert_eq!(report.applied.len(), 4);
-        assert!(report.migrated_source.contains("/// Doc comment mentioning legacy_eff(x) and tz_implicit(y) must stay intact."));
-        assert!(report.migrated_source.contains("// Line comment: legacy_handle legacy_match"));
-        assert!(report.migrated_source.contains("\"legacy_eff(x) and legacy_match inside string literal\""));
+        assert!(report.migrated_source.contains(
+            "/// Doc comment mentioning legacy_eff(x) and tz_implicit(y) must stay intact."
+        ));
+        assert!(
+            report
+                .migrated_source
+                .contains("// Line comment: legacy_handle legacy_match")
+        );
+        assert!(
+            report
+                .migrated_source
+                .contains("\"legacy_eff(x) and legacy_match inside string literal\"")
+        );
         assert!(report.migrated_source.contains("let a = eff(io);"));
-        assert!(report.migrated_source.contains("let b = tz_explicit(\"Asia/Singapore\");"));
+        assert!(
+            report
+                .migrated_source
+                .contains("let b = tz_explicit(\"Asia/Singapore\");")
+        );
         assert!(report.migrated_source.contains("handle a {"));
         assert!(report.migrated_source.contains("match b { _ => 0 }"));
 
@@ -2178,8 +2232,9 @@ fn boot() {
 
     #[test]
     fn test_dim47_rejects_backwards_edition_migration() {
-        let err = migrate_source_lossless("fn f() {}", GiftEdition::E2032, GiftEdition::E2026, None)
-            .expect_err("backwards migration must fail");
+        let err =
+            migrate_source_lossless("fn f() {}", GiftEdition::E2032, GiftEdition::E2026, None)
+                .expect_err("backwards migration must fail");
         assert_eq!(
             err,
             MigrationError::NonMonotonicTransition {
@@ -2278,8 +2333,8 @@ pub fn transfer(amount: Int) -> Int {
         assert!(!email_like.is_match("contact: dev_01@other.org"));
 
         // Backreferences must be rejected.
-        let backref_err = LinearDfaRegex::compile("(a)\\1")
-            .expect_err("backreference must be rejected");
+        let backref_err =
+            LinearDfaRegex::compile("(a)\\1").expect_err("backreference must be rejected");
         assert_eq!(
             backref_err,
             RegexCompileError::UnsupportedBackreference { pos: 3 }

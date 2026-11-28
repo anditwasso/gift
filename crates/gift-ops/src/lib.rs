@@ -2,7 +2,6 @@
 // @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
-
 //! Pure Rust Day-2 operations and control-plane crate.
 //!
 //! Modules:
@@ -14,19 +13,16 @@
 //! - [`pkg_resolver`]: Package manager (`gift.lock` v2), PubGrub dependency solver, and zero-RCE build sandbox
 //! - [`repro_build_cache`]: Cross-platform bit-reproducible build keys and `BTreeMap`-backed bounded LRU content-addressed cache
 
-
 pub mod atomic_publish;
 pub mod composition_root_gen;
 pub mod control_plane_rt;
+pub mod p1_workspace_resolver_cache;
 pub mod pitr_gdpr;
 pub mod pkg_resolver;
 pub mod repro_build_cache;
-pub mod p1_workspace_resolver_cache;
 pub mod worktree_settle;
 
-
 use std::path::PathBuf;
-
 
 /// Unified error type for `gift-ops` (all critical gates use fail-closed semantics).
 #[derive(Debug)]
@@ -37,26 +33,40 @@ pub enum OpsError {
     },
     Serde(serde_json::Error),
     InvalidRelativePath(PathBuf),
-    ManifestSignatureMismatch { expected: String, actual: String },
+    ManifestSignatureMismatch {
+        expected: String,
+        actual: String,
+    },
     ArtifactHashMismatch {
         path: String,
         expected: String,
         actual: String,
     },
-    DirtyWorktree { path: PathBuf, porcelain: String },
-    GitCommandFailed { cmd: String, stderr: String },
+    DirtyWorktree {
+        path: PathBuf,
+        porcelain: String,
+    },
+    GitCommandFailed {
+        cmd: String,
+        stderr: String,
+    },
     PolicyViolation(String),
-    DiffHashMismatch { expected: String, actual: String },
+    DiffHashMismatch {
+        expected: String,
+        actual: String,
+    },
     BaseRefDrifted {
         branch: String,
         expected: String,
         actual: String,
     },
     LedgerVerificationFailed(String),
-    InvalidPitrWindow { snapshot_ms: u64, target_ms: u64 },
+    InvalidPitrWindow {
+        snapshot_ms: u64,
+        target_ms: u64,
+    },
     GdprResurrectionDetected(Vec<String>),
 }
-
 
 pub type OpsResult<T> = Result<T, OpsError>;
 impl std::fmt::Display for OpsError {

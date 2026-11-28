@@ -106,7 +106,10 @@ fn real_repo_diagnostic_bindings_are_consistent() {
         "`{DIAGNOSTICS_PENDING_REL}` 是受管基准文件，不得缺失（其存在性同时由 verify_spec_ref_artifacts 强制）"
     );
     let errors = verify_diagnostic_bindings(repo_root);
-    assert!(errors.is_empty(), "真实仓库的诊断三方绑定必须自洽：{errors:#?}");
+    assert!(
+        errors.is_empty(),
+        "真实仓库的诊断三方绑定必须自洽：{errors:#?}"
+    );
 }
 
 fn write_ledger(dir: &Path, entries: &[(&str, &str, &str)]) {
@@ -169,7 +172,10 @@ fn diagnostic_bindings_gate_detects_fabricated_code() {
     );
 
     // 把它登记进豁免账本后 D3 消失；再在源码中实现它，D2 必须立刻报"已实现仍豁免"。
-    write_ledger(&dir, &[("E-SYN-FABRICATED", "SPEC-M1", "docs/spec/M1_TEST.md")]);
+    write_ledger(
+        &dir,
+        &[("E-SYN-FABRICATED", "SPEC-M1", "docs/spec/M1_TEST.md")],
+    );
     let after_ledger = verify_diagnostic_bindings(&dir);
     assert!(
         !after_ledger.iter().any(|e| e.starts_with("[D3]")),

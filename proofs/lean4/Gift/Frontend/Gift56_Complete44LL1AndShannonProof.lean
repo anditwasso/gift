@@ -126,9 +126,8 @@ theorem memBool_false_imp_not_mem {α : Type} [DecidableEq α]
     intro hmem
     unfold memBool at h
     by_cases hxy : x = y
-    · rw [if_pos hxy] at h
-      cases h
-    · rw [if_neg hxy] at h
+    · simp [hxy] at h
+    · simp [hxy] at h
       cases hmem with
       | head => exact hxy rfl
       | tail _ htail => exact ih h htail
@@ -167,13 +166,13 @@ theorem memBool_true_iff {α : Type} [DecidableEq α] (x : α) (ys : List α) :
       by_cases hxy : x = y
       · subst hxy
         exact List.Mem.head rest
-      · rw [if_neg hxy] at h
+      · simp [hxy] at h
         exact List.Mem.tail y (ih.mp h)
     · intro h
       unfold memBool
       by_cases hxy : x = y
-      · rw [if_pos hxy]
-      · rw [if_neg hxy]
+      · simp [hxy]
+      · simp only [hxy, ↓reduceIte]
         cases h with
         | head => exact absurd rfl hxy
         | tail _ htail => exact ih.mpr htail
@@ -280,14 +279,13 @@ theorem allMatch_sound {α β : Type} [DecidableEq β]
       rw [hfa] at h
       cases h
     | some y =>
-      rw [hfa] at h
+      simp only [hfa] at h
       by_cases hy : y = target
-      · rw [if_pos hy] at h
+      · simp only [hy, ↓reduceIte] at h
         cases hmem with
         | head => rw [hfa, hy]
         | tail _ htail => exact ih h x htail
-      · rw [if_neg hy] at h
-        cases h
+      · simp [hy] at h
 
 /-- LL(1) predictive dispatch soundness for all 6 top-level items. -/
 theorem dispatchItem_sound (a : TopItem) (t : Tok) (ht : t ∈ firstItem a) :
@@ -396,7 +394,7 @@ theorem classifyHead_item_suffix_independent (a : TopItem) (t : Tok) (rest : Lis
     (ht : t ∈ firstItem a) :
     classifyHead (t :: rest) = some (Sum.inl a) := by
   have hd : dispatchItem t = some a := dispatchItem_sound a t ht
-  unfold classifyHead
+  dsimp only [classifyHead]
   rw [hd]
 
 /-- Lookahead sufficiency (`k = 1`) for statements: any stream starting with
@@ -409,7 +407,7 @@ theorem classifyHead_stmt_suffix_independent (s : StmtForm) (t : Tok) (rest : Li
     cases h : dispatchItem t with
     | none => rfl
     | some a => exact absurd h (fun hEq => dispatchItem_dispatchStmt_exclusive t a s hEq hds)
-  unfold classifyHead
+  dsimp only [classifyHead]
   rw [hdi, hds]
 
 /-! ## 2. `G-05`: 6 Orthogonal Intent Slots Reference Calculus Encoding -/
@@ -531,10 +529,10 @@ theorem parity_filter_strictly_shrinks_on_mechanical (ms : List SyntaxMarker)
       have hStrict := ih hTail
       cases hx : shouldKeepMarker x with
       | true =>
-        simp [List.filter, hx]
+        simp only [List.filter_cons, hx, ↓reduceIte, List.length_cons]
         omega
       | false =>
-        simp [List.filter, hx]
+        simp only [List.filter_cons, hx, Bool.false_eq_true, ↓reduceIte, List.length_cons]
         omega
 
 end Gift56_Complete44LL1AndShannonProof

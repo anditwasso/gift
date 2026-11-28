@@ -228,7 +228,10 @@ impl fmt::Display for SmtPoolError {
             Self::ProtocolError(msg) => write!(f, "SMT-LIB2 protocol error: {msg}"),
             Self::WorkerPoisoned => write!(f, "SMT worker pool mutex poisoned"),
             Self::FormulaSatisfiable => {
-                write!(f, "formula is satisfiable; no minimal unsatisfiable subset exists")
+                write!(
+                    f,
+                    "formula is satisfiable; no minimal unsatisfiable subset exists"
+                )
             }
             Self::SolverUnknown(reason) => write!(f, "SMT solver returned unknown: {reason}"),
         }
@@ -443,10 +446,8 @@ fn validate_smt_fragment(
         }
     }
 
-    if awaiting_top_head {
-        if let Some(st) = top_head_start {
-            check_forbidden_top_level_head(&text[st..], context, label)?;
-        }
+    if awaiting_top_head && let Some(st) = top_head_start {
+        check_forbidden_top_level_head(&text[st..], context, label)?;
     }
     if in_string {
         let ctx = format_smt_context(context, label);
@@ -630,10 +631,13 @@ impl SubprocessWorker {
                 detail: e.to_string(),
             })?;
 
-        let child_stdin = child.stdin.take().ok_or_else(|| SmtPoolError::SpawnFailed {
-            binary: binary.to_owned(),
-            detail: "failed to capture stdin".to_owned(),
-        })?;
+        let child_stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| SmtPoolError::SpawnFailed {
+                binary: binary.to_owned(),
+                detail: "failed to capture stdin".to_owned(),
+            })?;
         let child_stdout = child
             .stdout
             .take()
@@ -875,14 +879,13 @@ fn evaluate_assertions_in_memory(
                     }
                     if let (Some(&(lo, lo_lbl)), Some(&(hi, hi_lbl))) =
                         (lower_bounds.get(var), upper_bounds.get(var))
+                        && lo > hi
                     {
-                        if lo > hi {
-                            return build_unsat_result(
-                                dedup_sorted_labels(vec![lo_lbl.to_owned(), hi_lbl.to_owned()]),
-                                "lia_generic",
-                                cfg,
-                            );
-                        }
+                        return build_unsat_result(
+                            dedup_sorted_labels(vec![lo_lbl.to_owned(), hi_lbl.to_owned()]),
+                            "lia_generic",
+                            cfg,
+                        );
                     }
                 }
                 SimpleAtom::EqConst { var, value } => {
@@ -896,14 +899,13 @@ fn evaluate_assertions_in_memory(
                     }
                     if let (Some(&(lo, lo_lbl)), Some(&(hi, hi_lbl))) =
                         (lower_bounds.get(var), upper_bounds.get(var))
+                        && lo > hi
                     {
-                        if lo > hi {
-                            return build_unsat_result(
-                                dedup_sorted_labels(vec![lo_lbl.to_owned(), hi_lbl.to_owned()]),
-                                "lia_generic",
-                                cfg,
-                            );
-                        }
+                        return build_unsat_result(
+                            dedup_sorted_labels(vec![lo_lbl.to_owned(), hi_lbl.to_owned()]),
+                            "lia_generic",
+                            cfg,
+                        );
                     }
                 }
                 SimpleAtom::EqVars { lhs, rhs } => {
@@ -1023,10 +1025,11 @@ fn extract_simple_atoms(expr: &str) -> Vec<SimpleAtom<'_>> {
                     let sub_trimmed = sub.trim();
                     if let Some(sub_inner) = strip_outer_parens(sub_trimmed) {
                         let sub_parts = split_top_level_sexpr(sub_inner);
-                        if sub_parts.first().copied() == Some("=") && sub_parts.len() == 3 {
-                            if let (Some(&lhs), Some(&rhs)) = (sub_parts.get(1), sub_parts.get(2)) {
-                                return vec![SimpleAtom::NeqVars { lhs, rhs }];
-                            }
+                        if sub_parts.first().copied() == Some("=")
+                            && sub_parts.len() == 3
+                            && let (Some(&lhs), Some(&rhs)) = (sub_parts.get(1), sub_parts.get(2))
+                        {
+                            return vec![SimpleAtom::NeqVars { lhs, rhs }];
                         }
                     }
                     return vec![SimpleAtom::Neg(sub_trimmed)];
@@ -1050,32 +1053,32 @@ fn extract_simple_atoms(expr: &str) -> Vec<SimpleAtom<'_>> {
                 }
             }
             ">=" | ">" | "<=" | "<" if parts.len() == 3 => {
-                if let (Some(&lhs), Some(&rhs)) = (parts.get(1), parts.get(2)) {
-                    if let Some(c) = parse_smt_int(rhs) {
-                        return match head {
-                            ">=" => vec![SimpleAtom::IntBound {
-                                var: lhs,
-                                lower: Some(c),
-                                upper: None,
-                            }],
-                            ">" => vec![SimpleAtom::IntBound {
-                                var: lhs,
-                                lower: Some(c.saturating_add(1)),
-                                upper: None,
-                            }],
-                            "<=" => vec![SimpleAtom::IntBound {
-                                var: lhs,
-                                lower: None,
-                                upper: Some(c),
-                            }],
-                            "<" => vec![SimpleAtom::IntBound {
-                                var: lhs,
-                                lower: None,
-                                upper: Some(c.saturating_sub(1)),
-                            }],
-                            _ => Vec::new(),
-                        };
-                    }
+                if let (Some(&lhs), Some(&rhs)) = (parts.get(1), parts.get(2))
+                    && let Some(c) = parse_smt_int(rhs)
+                {
+                    return match head {
+                        ">=" => vec![SimpleAtom::IntBound {
+                            var: lhs,
+                            lower: Some(c),
+                            upper: None,
+                        }],
+                        ">" => vec![SimpleAtom::IntBound {
+                            var: lhs,
+                            lower: Some(c.saturating_add(1)),
+                            upper: None,
+                        }],
+                        "<=" => vec![SimpleAtom::IntBound {
+                            var: lhs,
+                            lower: None,
+                            upper: Some(c),
+                        }],
+                        "<" => vec![SimpleAtom::IntBound {
+                            var: lhs,
+                            lower: None,
+                            upper: Some(c.saturating_sub(1)),
+                        }],
+                        _ => Vec::new(),
+                    };
                 }
             }
             _ => {}
@@ -1156,12 +1159,12 @@ fn parse_smt_int(tok: &str) -> Option<i128> {
     }
     if let Some(inner) = strip_outer_parens(t) {
         let parts = split_top_level_sexpr(inner);
-        if parts.first().copied() == Some("-") && parts.len() == 2 {
-            if let Some(&num) = parts.get(1) {
-                if let Ok(v) = num.parse::<i128>() {
-                    return v.checked_neg();
-                }
-            }
+        if parts.first().copied() == Some("-")
+            && parts.len() == 2
+            && let Some(&num) = parts.get(1)
+            && let Ok(v) = num.parse::<i128>()
+        {
+            return v.checked_neg();
         }
     }
     None
@@ -1310,7 +1313,9 @@ impl SmtWorkerPool {
         let next_slot = if result.is_ok() {
             Some(worker)
         } else if self.using_fallback {
-            Some(WorkerBackend::InMemory(InMemorySmtWorker::new(&self.config)))
+            Some(WorkerBackend::InMemory(InMemorySmtWorker::new(
+                &self.config,
+            )))
         } else {
             drop(worker);
             SubprocessWorker::spawn(&self.config)
@@ -1485,10 +1490,10 @@ impl SmtWorkerPool {
                     map.block_down(&seed);
                     let mut mcs_labels = Vec::with_capacity(n.saturating_sub(seed.len()));
                     for i in 0..n {
-                        if !seed.contains(&i) {
-                            if let Some(a) = assertions.get(i) {
-                                mcs_labels.push(a.label.clone());
-                            }
+                        if !seed.contains(&i)
+                            && let Some(a) = assertions.get(i)
+                        {
+                            mcs_labels.push(a.label.clone());
                         }
                     }
                     mcses.push(mcs_labels);
@@ -1635,16 +1640,14 @@ impl MarcoPowerSetMap {
         if let Some(slot) = assignment.get_mut(pos) {
             *slot = Some(true);
         }
-        if self.is_consistent_after_true(pos, assignment) && self.search_seed(pos + 1, assignment)
-        {
+        if self.is_consistent_after_true(pos, assignment) && self.search_seed(pos + 1, assignment) {
             return true;
         }
         // Backtrack to `false` (checking only `BlockDown` complement clauses touching `pos`).
         if let Some(slot) = assignment.get_mut(pos) {
             *slot = Some(false);
         }
-        if self.is_consistent_after_false(pos, assignment)
-            && self.search_seed(pos + 1, assignment)
+        if self.is_consistent_after_false(pos, assignment) && self.search_seed(pos + 1, assignment)
         {
             return true;
         }
@@ -1660,13 +1663,12 @@ impl MarcoPowerSetMap {
             return true;
         };
         for &cid in clause_ids {
-            if let Some(clause) = self.blocked_supersets.get(cid) {
-                if clause
+            if let Some(clause) = self.blocked_supersets.get(cid)
+                && clause
                     .iter()
                     .all(|&idx| assignment.get(idx).copied().flatten() == Some(true))
-                {
-                    return false;
-                }
+            {
+                return false;
             }
         }
         true
@@ -1678,13 +1680,12 @@ impl MarcoPowerSetMap {
             return true;
         };
         for &cid in clause_ids {
-            if let Some(complement) = self.blocked_subsets.get(cid) {
-                if complement
+            if let Some(complement) = self.blocked_subsets.get(cid)
+                && complement
                     .iter()
                     .all(|&idx| assignment.get(idx).copied().flatten() == Some(false))
-                {
-                    return false;
-                }
+            {
+                return false;
             }
         }
         true
@@ -1800,7 +1801,10 @@ mod tests {
         assert!(matches!(
             pool.check_sat_scoped(
                 &[],
-                &[NamedAssertion::new("a1", "true) :named x)) (exit) (assert (! true")]
+                &[NamedAssertion::new(
+                    "a1",
+                    "true) :named x)) (exit) (assert (! true"
+                )]
             ),
             Err(SmtPoolError::ProtocolError(_))
         ));

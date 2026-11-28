@@ -1,0 +1,5 @@
+msrv = "1.100"
+too-many-arguments-threshold = 12
+type-complexity-threshold = 500
+large-error-threshold = 512
+enum-variant-size-threshold = 512

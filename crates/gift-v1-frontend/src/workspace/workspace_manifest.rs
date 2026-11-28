@@ -49,10 +49,7 @@ impl ManifestError {
         Self {
             code: ERR_PKG_CYCLE,
             line: None,
-            message: format!(
-                "cyclic dependency detected: {}",
-                cycle_nodes.join(" -> ")
-            ),
+            message: format!("cyclic dependency detected: {}", cycle_nodes.join(" -> ")),
         }
     }
 
@@ -285,9 +282,9 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                     pkg_version = Some(s);
                 }
                 "license" | "authors" => {
-                        let _ = expect_non_empty_string(value, "package.meta", line_no)?;
-                    }
-                    "edition" => {
+                    let _ = expect_non_empty_string(value, "package.meta", line_no)?;
+                }
+                "edition" => {
                     if pkg_edition.is_some() {
                         return Err(ManifestError::parse(line_no, "duplicate package.edition"));
                     }
@@ -716,7 +713,11 @@ fn parse_toml_value(raw: &str, line_no: usize) -> Result<TomlValue, ManifestErro
     ))
 }
 
-fn split_top_level(input: &str, delimiter: char, line_no: usize) -> Result<Vec<&str>, ManifestError> {
+fn split_top_level(
+    input: &str,
+    delimiter: char,
+    line_no: usize,
+) -> Result<Vec<&str>, ManifestError> {
     let mut parts = Vec::new();
     let mut start = 0usize;
     let mut in_double = false;
@@ -1040,16 +1041,15 @@ impl WorkspaceGraph {
 
         for (pkg_name, manifest) in &self.packages {
             for dep_name in manifest.dependencies.keys() {
-                if self.packages.contains_key(dep_name) {
-                    if let Some(deps) = workspace_deps.get_mut(pkg_name) {
-                        if deps.insert(dep_name.clone()) {
-                            if let Some(deg) = in_degree.get_mut(pkg_name) {
-                                *deg += 1;
-                            }
-                            if let Some(rev) = dependents.get_mut(dep_name) {
-                                rev.insert(pkg_name.clone());
-                            }
-                        }
+                if self.packages.contains_key(dep_name)
+                    && let Some(deps) = workspace_deps.get_mut(pkg_name)
+                    && deps.insert(dep_name.clone())
+                {
+                    if let Some(deg) = in_degree.get_mut(pkg_name) {
+                        *deg += 1;
+                    }
+                    if let Some(rev) = dependents.get_mut(dep_name) {
+                        rev.insert(pkg_name.clone());
                     }
                 }
             }
@@ -1279,7 +1279,14 @@ fn compute_root_digest(entries: &BTreeMap<String, String>) -> String {
 /// Computes a deterministic 256-bit SHA-256 content digest via `sha2` formatted as `sha256:<64 hex chars>`.
 pub fn compute_deterministic_digest(bytes: &[u8]) -> String {
     use sha2::Digest as _;
-    format!("sha256:{:x}", sha2::Sha256::digest(bytes))
+    let digest = sha2::Sha256::digest(bytes);
+    format!(
+        "sha256:{}",
+        digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
 }
 
 #[cfg(test)]
@@ -1562,13 +1569,17 @@ a = { path = "../a" }
 
         // Extra unlocked file triggers E-PKG-LOCK-DRIFT.
         let mut extra = files.clone();
-        extra.insert("src/untracked.gift".to_string(), "module rogue\n".to_string());
+        extra.insert(
+            "src/untracked.gift".to_string(),
+            "module rogue\n".to_string(),
+        );
         let err = lock.verify_lockfile(&extra).unwrap_err();
         assert_eq!(err.code, ERR_PKG_LOCK_DRIFT);
 
         // Tampered root digest triggers E-PKG-LOCK-DRIFT.
         let mut tampered = lock.clone();
-        tampered.root_digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string();
+        tampered.root_digest =
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string();
         let err = tampered.verify_lockfile(&files).unwrap_err();
         assert_eq!(err.code, ERR_PKG_LOCK_DRIFT);
     }

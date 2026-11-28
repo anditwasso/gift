@@ -1,16 +1,13 @@
 # @spec(SPEC-M1) @spec(SPEC-M2) @spec(SPEC-M4) @spec(SPEC-M5)
 # Standalone cargo-fuzz / libFuzzer workspace excluded from root Cargo.toml default build.
 #
-# NOTE: Uses `edition = "2021"` because `libfuzzer-sys = "0.4"`'s `fuzz_target!` macro
-# expands to bare `#[export_name = "..."]` attributes, which are rejected under Rust 2024
-# (requiring `#[unsafe(export_name = "...")]`). Cargo seamlessly supports edition 2021
-# crates depending on edition 2024 workspace crates under `rust-version = "1.85"`.
+# NOTE: This standalone fuzz workspace uses Rust 2024 and targets the latest stable toolchain.
 
 [package]
 name = "gift-fuzz"
 version = "0.0.0"
-edition = "2021"
-rust-version = "1.85"
+edition = "2024"
+rust-version = "1.100"
 license = "MPL-2.0"
 publish = false
 
@@ -20,7 +17,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
-libfuzzer-sys = "0.4"
+libfuzzer-sys = "0.4.13"
 gift-v1-frontend = { path = "../crates/gift-v1-frontend" }
 gift-codec = { path = "../crates/gift-codec" }
 gift-verifier = { path = "../crates/gift-verifier" }

@@ -10,11 +10,16 @@
 //! derive from a single source of truth.
 //!
 //! Guarantees:
-//! - Pure `std` only (zero external crate dependencies)
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections
-//! - Zero floating-point types or operations
-//! - Rust 2024 edition compliant
+//!
+//!   Pure `std` only (zero external crate dependencies)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections
+//!
+//!   Zero floating-point types or operations
+//!
+//!   Rust 2024 edition compliant
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -397,10 +402,10 @@ fn resolve_cross_module_edges(
     // 1. Explicit `use` imports between project modules.
     for (from_mod, imports) in module_imports {
         for imp in imports {
-            if let Some(target) = resolve_module_target(imp, modules, &leaf_to_modules) {
-                if target != *from_mod {
-                    edges.insert((from_mod.clone(), target));
-                }
+            if let Some(target) = resolve_module_target(imp, modules, &leaf_to_modules)
+                && target != *from_mod
+            {
+                edges.insert((from_mod.clone(), target));
             }
         }
     }
@@ -410,29 +415,26 @@ fn resolve_cross_module_edges(
         let local_fns = module_local_fns.get(&func.module);
         for callee in &func.callees {
             if let Some((prefix, _)) = callee.rsplit_once("::") {
-                if let Some(target) = resolve_module_target(prefix, modules, &leaf_to_modules) {
-                    if target != func.module {
-                        edges.insert((func.module.clone(), target));
-                    }
+                if let Some(target) = resolve_module_target(prefix, modules, &leaf_to_modules)
+                    && target != func.module
+                {
+                    edges.insert((func.module.clone(), target));
                 }
             } else if let Some((prefix, _)) = callee.split_once('.') {
-                if let Some(target) = resolve_module_target(prefix, modules, &leaf_to_modules) {
-                    if target != func.module {
-                        edges.insert((func.module.clone(), target));
-                    }
+                if let Some(target) = resolve_module_target(prefix, modules, &leaf_to_modules)
+                    && target != func.module
+                {
+                    edges.insert((func.module.clone(), target));
                 }
             } else {
                 let defined_locally = local_fns.is_some_and(|set| set.contains(callee));
-                if !defined_locally {
-                    if let Some(owners) = fn_to_modules.get(callee) {
-                        if owners.len() == 1 {
-                            if let Some(owner) = owners.iter().next() {
-                                if *owner != func.module {
-                                    edges.insert((func.module.clone(), owner.clone()));
-                                }
-                            }
-                        }
-                    }
+                if !defined_locally
+                    && let Some(owners) = fn_to_modules.get(callee)
+                    && owners.len() == 1
+                    && let Some(owner) = owners.iter().next()
+                    && *owner != func.module
+                {
+                    edges.insert((func.module.clone(), owner.clone()));
                 }
             }
         }
@@ -469,10 +471,10 @@ fn resolve_module_target(
     // Fall back to unique leaf match on the prefix segments (handles `use ledger::transfer`
     // when the module is declared as `module app::ledger`).
     let first_seg = trimmed.split("::").next().unwrap_or(trimmed);
-    if let Some(candidates) = leaf_to_modules.get(first_seg) {
-        if candidates.len() == 1 {
-            return candidates.iter().next().cloned();
-        }
+    if let Some(candidates) = leaf_to_modules.get(first_seg)
+        && candidates.len() == 1
+    {
+        return candidates.iter().next().cloned();
     }
 
     None
@@ -914,10 +916,10 @@ impl GiftParser {
                 if matches!(self.peek(), Some(Token::Str(_))) {
                     self.advance();
                 }
-                if self.peek().is_some_and(|t| t.is_ident("fn")) {
-                    if let Some(func) = self.parse_function(true) {
-                        functions.push(func);
-                    }
+                if self.peek().is_some_and(|t| t.is_ident("fn"))
+                    && let Some(func) = self.parse_function(true)
+                {
+                    functions.push(func);
                 }
                 continue;
             }
@@ -1041,13 +1043,11 @@ impl GiftParser {
         // Consume `fn`
         self.advance();
 
-        let name = match self.peek()?.as_ident() {
-            Some(ident) => {
-                let s = ident.to_string();
-                self.advance();
-                s
-            }
-            None => return None,
+        let name = {
+            let ident = self.peek()?.as_ident()?;
+            let s = ident.to_string();
+            self.advance();
+            s
         };
 
         // Optional generic parameters `<T, U>`
@@ -1134,8 +1134,8 @@ impl GiftParser {
                     depth -= 1;
                     if depth == 0 {
                         if !param_tokens.is_empty() {
-                            total_bytes = total_bytes
-                                .saturating_add(estimate_param_bytes(&param_tokens));
+                            total_bytes =
+                                total_bytes.saturating_add(estimate_param_bytes(&param_tokens));
                         }
                         break;
                     }
@@ -1343,13 +1343,11 @@ impl GiftParser {
         // Consume `design`
         self.advance();
 
-        let name = match self.peek()?.as_ident() {
-            Some(ident) => {
-                let s = ident.to_string();
-                self.advance();
-                s
-            }
-            None => return None,
+        let name = {
+            let ident = self.peek()?.as_ident()?;
+            let s = ident.to_string();
+            self.advance();
+            s
         };
 
         // Optional generics `<T>`
@@ -1524,8 +1522,7 @@ fn parse_design_body(
                 idx += 1;
                 while idx < body.len() {
                     if matches!(body[idx], Token::LBrace) {
-                        let close =
-                            find_matching_delim(body, idx, &Token::LBrace, &Token::RBrace);
+                        let close = find_matching_delim(body, idx, &Token::LBrace, &Token::RBrace);
                         idx = close + 1;
                         break;
                     }
@@ -1546,15 +1543,15 @@ fn parse_design_body(
 fn parse_spec_block(spec_body: &[Token], invariants: &mut Vec<String>) {
     let mut idx = 0usize;
     while idx < spec_body.len() {
-        if let Some(kw) = spec_body[idx].as_ident() {
-            if matches!(kw, "must" | "forbid" | "conserves" | "invariant") {
-                let (clause, next_idx) = collect_invariant_clause(spec_body, idx);
-                if !clause.is_empty() {
-                    invariants.push(clause);
-                }
-                idx = next_idx;
-                continue;
+        if let Some(kw) = spec_body[idx].as_ident()
+            && matches!(kw, "must" | "forbid" | "conserves" | "invariant")
+        {
+            let (clause, next_idx) = collect_invariant_clause(spec_body, idx);
+            if !clause.is_empty() {
+                invariants.push(clause);
             }
+            idx = next_idx;
+            continue;
         }
         idx += 1;
     }
@@ -1760,16 +1757,16 @@ fn is_gift_keyword(ident: &str) -> bool {
 
 fn estimate_param_bytes(tokens: &[Token]) -> u64 {
     // Find type portion after `:`
-    if let Some(colon_pos) = tokens.iter().position(|t| matches!(t, Token::Colon)) {
-        if let Some(first_ty) = tokens.get(colon_pos + 1).and_then(Token::as_ident) {
-            return match first_ty {
-                "bool" | "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u64" | "i64" | "usize"
-                | "isize" => 8,
-                "u128" | "i128" | "Decimal" => 16,
-                "String" | "Vec" | "BTreeMap" | "BTreeSet" => 24,
-                _ => 16,
-            };
-        }
+    if let Some(colon_pos) = tokens.iter().position(|t| matches!(t, Token::Colon))
+        && let Some(first_ty) = tokens.get(colon_pos + 1).and_then(Token::as_ident)
+    {
+        return match first_ty {
+            "bool" | "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u64" | "i64" | "usize"
+            | "isize" => 8,
+            "u128" | "i128" | "Decimal" => 16,
+            "String" | "Vec" | "BTreeMap" | "BTreeSet" => 24,
+            _ => 16,
+        };
     }
     16
 }

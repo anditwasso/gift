@@ -816,10 +816,10 @@ fn eval_expr(expr: &Expr, env: &EvalEnv<'_>) -> Result<Value, EvalError> {
             if let Some(&v) = env.state.get(name) {
                 return Ok(Value::Int(v));
             }
-            if let Some(suffix) = name.strip_prefix("initial_") {
-                if let Some(&v) = env.initial_state.get(suffix) {
-                    return Ok(Value::Int(v));
-                }
+            if let Some(suffix) = name.strip_prefix("initial_")
+                && let Some(&v) = env.initial_state.get(suffix)
+            {
+                return Ok(Value::Int(v));
             }
             Err(EvalError::UndefinedVar(name.clone()))
         }

@@ -484,7 +484,7 @@ theorem zFilter_conj {K : Type} (p₁ p₂ : K → Bool) (a : ZSet K) :
     zFilter p₁ (zFilter p₂ a) = zFilter (fun k => p₁ k && p₂ k) a := by
   funext k
   simp only [zFilter]
-  cases p₁ k <;> cases p₂ k <;> simp
+  by_cases hp₁ : p₁ k = true <;> by_cases hp₂ : p₂ k = true <;> simp [hp₁, hp₂]
 
 /-- `zMap` decomposes additively across appended finite support lists. -/
 theorem zMap_append {K V : Type} [DecidableEq V]

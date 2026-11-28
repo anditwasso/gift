@@ -5,15 +5,21 @@
 //! Lossless canonical formatter and idempotence verifier for Gift P-1 (`ADR-074`).
 //!
 //! Guarantees:
-//! - Pure `std` only (zero external crate dependencies)
-//! - Deterministic execution with zero nondeterministic collections
-//! - 100% lossless preservation of all `//` line comments, `///` doc comments,
+//!
+//!   Pure `std` only (zero external crate dependencies)
+//!
+//!   Deterministic execution with zero nondeterministic collections
+//!
+//!   100% lossless preservation of all `//` line comments, `///` doc comments,
 //!   inline trailing comments, and blank-line paragraph separators
-//! - Canonical 2-space brace indentation, normalized operator spacing,
+//!
+//!   Canonical 2-space brace indentation, normalized operator spacing,
 //!   zero trailing whitespace, and a single trailing LF newline
-//! - Canonical rewrite of legacy single-line `else { Err(.X)? }` guards to
+//!
+//!   Canonical rewrite of legacy single-line `else { Err(.X)? }` guards to
 //!   `ADR-074` concise `else .X`
-//! - Strict idempotence verification: `fmt(fmt(x)) == fmt(x)`
+//!
+//!   Strict idempotence verification: `fmt(fmt(x)) == fmt(x)`
 
 /// Canonical indentation width (2 ASCII spaces per nesting level, `ADR-074`).
 pub const P1_CANONICAL_INDENT_SPACES: usize = 2;
@@ -21,17 +27,22 @@ pub const P1_CANONICAL_INDENT_SPACES: usize = 2;
 /// Formats Gift P-1 source code into its lossless canonical representation (`ADR-074`).
 ///
 /// Behavior:
-/// - Preserves 100% of `//` line comments, `///` doc comments, trailing comments,
+///
+///   Preserves 100% of `//` line comments, `///` doc comments, trailing comments,
 ///   and blank-line paragraph separators (collapsing runs of multiple blank lines
 ///   to a single blank line and trimming leading/trailing blank lines).
-/// - Applies canonical 2-space indentation driven by `{ ... }` brace nesting
+///
+///   Applies canonical 2-space indentation driven by `{ ... }` brace nesting
 ///   (plus 1-level continuation indent for leading `|>` pipelines and multiline
 ///   sum-type `|` variants after `=`).
-/// - Normalizes operator spacing while preserving string, raw string, byte string,
+///
+///   Normalizes operator spacing while preserving string, raw string, byte string,
 ///   triple-quoted multiline string, and char literals verbatim.
-/// - Rewrites legacy single-line `else { Err(.X)? }` (with optional payload args)
+///
+///   Rewrites legacy single-line `else { Err(.X)? }` (with optional payload args)
 ///   into `ADR-074` concise `else .X`.
-/// - Strips all trailing horizontal whitespace and guarantees exactly one trailing
+///
+///   Strips all trailing horizontal whitespace and guarantees exactly one trailing
 ///   `\n` for non-empty output (and `""` for empty or whitespace-only input).
 pub fn format_p1_canonical(source: &str) -> String {
     let mut emitted: Vec<String> = Vec::new();
@@ -217,11 +228,11 @@ fn split_code_and_comment(line: &str) -> (&str, Option<&str>, bool) {
         }
 
         // Char literal: `'x'` or `'\x'`
-        if ch == '\'' {
-            if let Some(advance) = char_literal_len(&plain, i) {
-                i += advance;
-                continue;
-            }
+        if ch == '\''
+            && let Some(advance) = char_literal_len(&plain, i)
+        {
+            i += advance;
+            continue;
         }
 
         // Line comment: `//`
@@ -287,23 +298,23 @@ fn rewrite_legacy_else_err_variant(code: &str) -> String {
             continue;
         }
 
-        if chars[i] == '\'' {
-            if let Some(advance) = char_literal_len(&chars, i) {
-                for &ch in &chars[i..i + advance] {
-                    out.push(ch);
-                }
-                i += advance;
-                continue;
+        if chars[i] == '\''
+            && let Some(advance) = char_literal_len(&chars, i)
+        {
+            for &ch in &chars[i..i + advance] {
+                out.push(ch);
             }
+            i += advance;
+            continue;
         }
 
-        if matches_keyword_at(&chars, i, "else") {
-            if let Some((variant_expr, next_i)) = parse_legacy_else_err_block(&chars, i + 4) {
-                out.push_str("else ");
-                out.push_str(&variant_expr);
-                i = next_i;
-                continue;
-            }
+        if matches_keyword_at(&chars, i, "else")
+            && let Some((variant_expr, next_i)) = parse_legacy_else_err_block(&chars, i + 4)
+        {
+            out.push_str("else ");
+            out.push_str(&variant_expr);
+            i = next_i;
+            continue;
         }
 
         out.push(chars[i]);
@@ -404,11 +415,11 @@ fn find_matching_paren(chars: &[char], open_idx: usize) -> Option<usize> {
             i = skip_quoted_string(chars, i);
             continue;
         }
-        if chars[i] == '\'' {
-            if let Some(advance) = char_literal_len(chars, i) {
-                i += advance;
-                continue;
-            }
+        if chars[i] == '\''
+            && let Some(advance) = char_literal_len(chars, i)
+        {
+            i += advance;
+            continue;
         }
         match chars[i] {
             '(' => depth += 1,
@@ -457,22 +468,19 @@ fn normalize_p1_code_spacing(code: &str) -> String {
         }
 
         // Preserve char literals verbatim.
-        if ch == '\'' {
-            if let Some(advance) = char_literal_len(&chars, i) {
-                for &cc in &chars[i..i + advance] {
-                    out.push(cc);
-                }
-                i += advance;
-                continue;
+        if ch == '\''
+            && let Some(advance) = char_literal_len(&chars, i)
+        {
+            for &cc in &chars[i..i + advance] {
+                out.push(cc);
             }
+            i += advance;
+            continue;
         }
 
         // Collapse horizontal whitespace to a single ASCII space.
         if ch == ' ' || ch == '\t' {
-            if !out.is_empty()
-                && !out.ends_with(' ')
-                && !out.ends_with('(')
-                && !out.ends_with('[')
+            if !out.is_empty() && !out.ends_with(' ') && !out.ends_with('(') && !out.ends_with('[')
             {
                 out.push(' ');
             }
@@ -672,10 +680,7 @@ fn normalize_p1_code_spacing(code: &str) -> String {
         // after for non-empty single-line blocks, none for `{}` or EOL).
         if ch == '{' {
             trim_trailing_spaces(&mut out);
-            if !out.is_empty()
-                && !out.ends_with('(')
-                && !out.ends_with('[')
-                && !out.ends_with('{')
+            if !out.is_empty() && !out.ends_with('(') && !out.ends_with('[') && !out.ends_with('{')
             {
                 out.push(' ');
             }
@@ -746,12 +751,12 @@ fn count_braces_outside_literals(code: &str) -> (usize, usize, usize) {
             continue;
         }
 
-        if chars[i] == '\'' {
-            if let Some(advance) = char_literal_len(&chars, i) {
-                in_prefix = false;
-                i += advance;
-                continue;
-            }
+        if chars[i] == '\''
+            && let Some(advance) = char_literal_len(&chars, i)
+        {
+            in_prefix = false;
+            i += advance;
+            continue;
         }
 
         match chars[i] {
@@ -928,7 +933,22 @@ fn is_unary_minus_context(out: &str) -> bool {
     };
     if matches!(
         last,
-        '(' | '[' | '{' | ',' | ':' | '=' | '<' | '>' | '!' | '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^'
+        '(' | '['
+            | '{'
+            | ','
+            | ':'
+            | '='
+            | '<'
+            | '>'
+            | '!'
+            | '+'
+            | '-'
+            | '*'
+            | '/'
+            | '%'
+            | '&'
+            | '|'
+            | '^'
     ) {
         return true;
     }

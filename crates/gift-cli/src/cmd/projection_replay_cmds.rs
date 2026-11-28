@@ -4,18 +4,19 @@
 
 //! Composition root generation, multi-target codegen, deterministic trace replay,
 //! and engineering atlas projection CLI command handlers for `gift-cli`:
-//! - [`cmd_compose_root`]: `gift_ops::composition_root_gen` (`gift.toml` -> `.gift-build/Cargo.toml` + `src/host_bind.rs`)
-//! - [`cmd_emit_targets`]: `gift_v1_frontend::p1_multitarget_codegen` (`#![no_std]`, Wasm `.wit`, TS/Py/Go SDK)
-//! - [`cmd_replay`]: `gift_runtime_ledger::gftrec01_replay` (deterministic `GFTREC01` trace rewind & replay)
-//! - [`cmd_p1_atlas`]: `gift_v1_frontend::p1_diagram_bridge::project_p1_source_to_engineering_atlas` (24 diagrams + HTML Atlas)
+//! - [`cmd_compose_root`][]: `gift_ops::composition_root_gen` (`gift.toml` -> `.gift-build/Cargo.toml` + `src/host_bind.rs`)
+//! - [`cmd_emit_targets`][]: `gift_v1_frontend::p1_multitarget_codegen` (`#![no_std]`, Wasm `.wit`, TS/Py/Go SDK)
+//! - [`cmd_replay`][]: `gift_runtime_ledger::gftrec01_replay` (deterministic `GFTREC01` trace rewind & replay)
+//! - [`cmd_p1_atlas`][]: `gift_v1_frontend::p1_diagram_bridge::project_p1_source_to_engineering_atlas` (24 diagrams + HTML Atlas)
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use gift_ops::composition_root_gen::{
-    GiftManifest, PortBinding, RequiredPort, TargetProfile,
-    generate_hidden_cargo_workspace, verify_port_coherence,
+    GiftManifest, PortBinding, RequiredPort, TargetProfile, generate_hidden_cargo_workspace,
+    verify_port_coherence,
 };
 use gift_runtime_ledger::gftrec01_replay::{GftRec01Trace, TimeTravelReplayer};
 use gift_v1_frontend::p1_canonical::P1CanonicalFrontend;
@@ -24,7 +25,6 @@ use gift_v1_frontend::p1_multitarget_codegen::{
     emit_p1_nostd_embedded, emit_p1_polyglot_sdks, emit_p1_wasm_wit_component,
 };
 use gift_v1_frontend::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout;
-use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use gift_v1_frontend::spine_stage5_verify::P1VerificationCertificate;
 use serde::Serialize;
 
@@ -382,7 +382,10 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                 json,
                 Some(manifest_display),
                 "E-IO-READ",
-                format!("E-IO-READ: failed to read `{}`: {err}", manifest_file.display()),
+                format!(
+                    "E-IO-READ: failed to read `{}`: {err}",
+                    manifest_file.display()
+                ),
                 GiftExitCode::UsageOrIo,
             );
         }
@@ -498,13 +501,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
     };
 
     if json {
-        return emit_json_envelope(
-            "compose-root",
-            true,
-            &summary,
-            Vec::new(),
-            GiftExitCode::Ok,
-        );
+        return emit_json_envelope("compose-root", true, &summary, Vec::new(), GiftExitCode::Ok);
     }
 
     println!(
@@ -691,7 +688,10 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
         let outputs = [
             (dir.join("no_std/lib.rs"), no_std.rust_source.as_str()),
             (dir.join("wasm/world.wit"), wasm_wit.wit_source.as_str()),
-            (dir.join("wasm/host_glue.rs"), wasm_wit.rust_host_glue.as_str()),
+            (
+                dir.join("wasm/host_glue.rs"),
+                wasm_wit.rust_host_glue.as_str(),
+            ),
             (dir.join("sdk/client.ts"), sdks.typescript_ts.as_str()),
             (dir.join("sdk/client.py"), sdks.python_py.as_str()),
             (dir.join("sdk/client.go"), sdks.go_go.as_str()),

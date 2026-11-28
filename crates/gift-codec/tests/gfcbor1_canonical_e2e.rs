@@ -27,7 +27,10 @@ fn sample_values() -> Vec<WireVal> {
     inner_map.insert(7, WireVal::Bytes(vec![0xde, 0xad, 0xbe, 0xef]));
 
     let mut outer_map = BTreeMap::new();
-    outer_map.insert(10, WireVal::Seq(vec![WireVal::Int(0), WireVal::Int(i128::MAX)]));
+    outer_map.insert(
+        10,
+        WireVal::Seq(vec![WireVal::Int(0), WireVal::Int(i128::MAX)]),
+    );
     outer_map.insert(20, WireVal::Map(inner_map));
     outer_map.insert(3, WireVal::Bytes(Vec::new()));
 
@@ -74,10 +77,16 @@ fn gate28_round_trip_and_canonical_injectivity() {
     for (i, (v1, b1)) in encoded_samples.iter().enumerate() {
         for (j, (v2, b2)) in encoded_samples.iter().enumerate() {
             if b1 == b2 {
-                assert_eq!(v1, v2, "equal encodings at ({i}, {j}) must imply equal values");
+                assert_eq!(
+                    v1, v2,
+                    "equal encodings at ({i}, {j}) must imply equal values"
+                );
             }
             if v1 != v2 {
-                assert_ne!(b1, b2, "distinct values at ({i}, {j}) must produce distinct encodings");
+                assert_ne!(
+                    b1, b2,
+                    "distinct values at ({i}, {j}) must produce distinct encodings"
+                );
             }
         }
     }
@@ -248,7 +257,10 @@ fn property_500_canonical_roundtrip_and_corrupt_bytes_zero_panic() {
 
         let b_ab = encode_gfcbor1(&WireVal::Map(m_ab.clone()), &limits).expect("encode ab");
         let b_ba = encode_gfcbor1(&WireVal::Map(m_ba), &limits).expect("encode ba");
-        assert_eq!(b_ab, b_ba, "canonical bytes must be order-independent on case {case}");
+        assert_eq!(
+            b_ab, b_ba,
+            "canonical bytes must be order-independent on case {case}"
+        );
         let decoded = decode_gfcbor1(&b_ab, &limits).expect("decode canonical");
         assert_eq!(decoded, WireVal::Map(m_ab));
 
@@ -508,8 +520,9 @@ impl<'a> JsonParser<'a> {
                 byte if byte.is_ascii() => out.push(char::from(byte)),
                 _ => {
                     let start = self.pos - 1;
-                    let rest = std::str::from_utf8(&self.bytes[start..])
-                        .map_err(|e| format!("invalid UTF-8 in JSON string at byte {start}: {e}"))?;
+                    let rest = std::str::from_utf8(&self.bytes[start..]).map_err(|e| {
+                        format!("invalid UTF-8 in JSON string at byte {start}: {e}")
+                    })?;
                     let ch = rest
                         .chars()
                         .next()
@@ -678,10 +691,7 @@ fn wire_types_matches_wire_formats_schema_json_byte_for_byte() {
         .get("domain_separation_registry")
         .expect("missing 'domain_separation_registry'")
         .as_object();
-    assert_eq!(
-        registry.get("total").expect("missing 'total'").as_u64(),
-        22
-    );
+    assert_eq!(registry.get("total").expect("missing 'total'").as_u64(), 22);
     assert_eq!(
         registry
             .get("tcb_sha256_count")
@@ -780,7 +790,10 @@ fn wire_types_matches_wire_formats_schema_json_byte_for_byte() {
         let schema_tier = entry.get("tier").expect("missing domain 'tier'").as_str();
         let expected_alg = match schema_alg {
             "SHA-256" => {
-                assert_eq!(schema_tier, "TCB", "SHA-256 domain #{schema_id} must be TCB");
+                assert_eq!(
+                    schema_tier, "TCB",
+                    "SHA-256 domain #{schema_id} must be TCB"
+                );
                 sha256_count += 1;
                 CanonicalHashAlgorithm::Sha256
             }

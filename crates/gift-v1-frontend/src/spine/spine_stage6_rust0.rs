@@ -7,13 +7,17 @@
 //! Lowers a parsed [`crate::Program`] into a self-contained, `#![forbid(unsafe_code)]`,
 //! `rustc --edition 2024 -C opt-level=3 -D warnings`-clean Rust 2024 crate via
 //! [`crate::rust0_master_backend::emit_master_rust0_crate`]:
-//! - Emits nominal `RecordDecl` structs (`#[derive(Debug, Clone, PartialEq, Eq)]`)
+//!
+//!   Emits nominal `RecordDecl` structs (`#[derive(Debug, Clone, PartialEq, Eq)]`)
 //!   and `EnumDecl` enums (`#[derive(Debug, Clone, Copy, PartialEq, Eq)]`).
-//! - Lowers all `FnDecl` functions with borrow-first `&str` / `&[T]` / `&T` ABI,
+//!
+//!   Lowers all `FnDecl` functions with borrow-first `&str` / `&[T]` / `&T` ABI,
 //!   static evidence-passing effect traits, and checked `i128` arithmetic.
-//! - Lowers all `DesignDecl` state machines into zero-allocation, cache-line-aligned
+//!
+//!   Lowers all `DesignDecl` state machines into zero-allocation, cache-line-aligned
 //!   (`#[repr(C)] #[repr(align(64))]`) state structs and `step_in_place` engines.
-//! - Emits an extreme `[profile.release]` `Cargo.toml`.
+//!
+//!   Emits an extreme `[profile.release]` `Cargo.toml`.
 
 use crate::rust0_master_backend::{
     BackendDesignSpec, BackendFnSpec, MasterCrateSpec, emit_master_rust0_crate,
@@ -249,8 +253,9 @@ fn is_type_copy_rust0(
             "Option" | "Result" => args
                 .iter()
                 .all(|arg| is_type_copy_rust0(arg, record_map, enum_names, visiting)),
-            "Vec" | "BTreeMap" | "BTreeSet" | "Box" | "Rc" | "Arc" | "LinkedList"
-            | "VecDeque" => false,
+            "Vec" | "BTreeMap" | "BTreeSet" | "Box" | "Rc" | "Arc" | "LinkedList" | "VecDeque" => {
+                false
+            }
             _ => false,
         },
     }
@@ -277,9 +282,7 @@ fn compute_copy_record_names(
     copy_records
 }
 
-fn build_record_field_type_map(
-    records: &[RecordDecl],
-) -> BTreeMap<String, BTreeMap<String, Type>> {
+fn build_record_field_type_map(records: &[RecordDecl]) -> BTreeMap<String, BTreeMap<String, Type>> {
     let mut map = BTreeMap::new();
     for rec in records {
         let mut fields = BTreeMap::new();
@@ -358,9 +361,9 @@ fn collect_perform_ops_expr(
         | Expr::StrLit(_)
         | Expr::Var(_)
         | Expr::EnumVariant { .. } => Ok(()),
-        Expr::UnaryNeg(inner)
-        | Expr::UnaryNot(inner)
-        | Expr::FieldAccess { target: inner, .. } => collect_perform_ops_expr(inner, ops),
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
+            collect_perform_ops_expr(inner, ops)
+        }
         Expr::BinOp { lhs, rhs, .. } => {
             collect_perform_ops_expr(lhs, ops)?;
             collect_perform_ops_expr(rhs, ops)
@@ -389,7 +392,7 @@ fn collect_perform_ops_expr(
                 collect_perform_ops_expr(arg, ops)?;
             }
             let key = (effect_name.clone(), op.clone());
-            if !ops.contains_key(&key) {
+            if let std::collections::btree_map::Entry::Vacant(e) = ops.entry(key) {
                 validate_ident(effect_name, "effect")?;
                 validate_ident(op, "effect operation")?;
                 let params = args
@@ -405,13 +408,10 @@ fn collect_perform_ops_expr(
                         (format!("arg_{idx}"), ty, is_str)
                     })
                     .collect();
-                ops.insert(
-                    key,
-                    EffectOpSig {
-                        params,
-                        ret_ty: "i128".to_owned(),
-                    },
-                );
+                e.insert(EffectOpSig {
+                    params,
+                    ret_ty: "i128".to_owned(),
+                });
             }
             Ok(())
         }
@@ -456,66 +456,56 @@ fn inject_effect_trait_methods(
 
     for line in base_lib_rs.split_inclusive('\n') {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("pub trait ") {
-            if let Some(trait_name) = rest.strip_suffix(" {") {
-                if ops_by_trait.contains_key(trait_name) {
-                    active_trait = Some(trait_name.to_owned());
-                }
-            }
+        if let Some(rest) = trimmed.strip_prefix("pub trait ")
+            && let Some(trait_name) = rest.strip_suffix(" {")
+            && ops_by_trait.contains_key(trait_name)
+        {
+            active_trait = Some(trait_name.to_owned());
         }
-        if trimmed == "}" {
-            if let Some(trait_name) = active_trait.take() {
-                if let Some(methods) = ops_by_trait.get(&trait_name) {
-                    for (op_name, sig) in methods {
-                        let _ = writeln!(out);
-                        let mut param_list = vec!["&mut self".to_owned()];
-                        for (pname, pty, _) in &sig.params {
-                            param_list.push(format!("{pname}: {pty}"));
-                        }
-                        let default_body = match sig.ret_ty.as_str() {
-                            "i128" => Some("self.evidence_tag() as i128"),
-                            "i64" => Some("self.evidence_tag() as i64"),
-                            "u64" => Some("self.evidence_tag()"),
-                            "bool" => Some("self.evidence_tag() != 0"),
-                            "()" => Some("let _ = self.evidence_tag();"),
-                            _ => None,
-                        };
-                        if let Some(body_expr) = default_body {
-                            let _ = writeln!(out, "    #[inline]");
-                            if sig.ret_ty == "()" {
-                                let _ = writeln!(
-                                    out,
-                                    "    fn {op_name}({}) {{",
-                                    param_list.join(", ")
-                                );
-                            } else {
-                                let _ = writeln!(
-                                    out,
-                                    "    fn {op_name}({}) -> {} {{",
-                                    param_list.join(", "),
-                                    sig.ret_ty
-                                );
-                            }
-                            for (pname, _, _) in &sig.params {
-                                let _ = writeln!(out, "        let _ = &{pname};");
-                            }
-                            let _ = writeln!(out, "        {body_expr}");
-                            let _ = writeln!(out, "    }}");
-                        } else if sig.ret_ty == "()" {
-                            let _ = writeln!(
-                                out,
-                                "    fn {op_name}({});",
-                                param_list.join(", ")
-                            );
-                        } else {
-                            let _ = writeln!(
-                                out,
-                                "    fn {op_name}({}) -> {};",
-                                param_list.join(", "),
-                                sig.ret_ty
-                            );
-                        }
+        if trimmed == "}"
+            && let Some(trait_name) = active_trait.take()
+            && let Some(methods) = ops_by_trait.get(&trait_name)
+        {
+            for (op_name, sig) in methods {
+                let _ = writeln!(out);
+                let mut param_list = vec!["&mut self".to_owned()];
+                for (pname, pty, _) in &sig.params {
+                    param_list.push(format!("{pname}: {pty}"));
+                }
+                let default_body = match sig.ret_ty.as_str() {
+                    "i128" => Some("self.evidence_tag() as i128"),
+                    "i64" => Some("self.evidence_tag() as i64"),
+                    "u64" => Some("self.evidence_tag()"),
+                    "bool" => Some("self.evidence_tag() != 0"),
+                    "()" => Some("let _ = self.evidence_tag();"),
+                    _ => None,
+                };
+                if let Some(body_expr) = default_body {
+                    let _ = writeln!(out, "    #[inline]");
+                    if sig.ret_ty == "()" {
+                        let _ = writeln!(out, "    fn {op_name}({}) {{", param_list.join(", "));
+                    } else {
+                        let _ = writeln!(
+                            out,
+                            "    fn {op_name}({}) -> {} {{",
+                            param_list.join(", "),
+                            sig.ret_ty
+                        );
                     }
+                    for (pname, _, _) in &sig.params {
+                        let _ = writeln!(out, "        let _ = &{pname};");
+                    }
+                    let _ = writeln!(out, "        {body_expr}");
+                    let _ = writeln!(out, "    }}");
+                } else if sig.ret_ty == "()" {
+                    let _ = writeln!(out, "    fn {op_name}({});", param_list.join(", "));
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "    fn {op_name}({}) -> {};",
+                        param_list.join(", "),
+                        sig.ret_ty
+                    );
                 }
             }
         }
@@ -770,7 +760,10 @@ fn lower_design_transition(
         }
     }
 
-    Ok(((tr.cmd_name.clone(), param_ty, body), state.needs_decimal_rescale))
+    Ok((
+        (tr.cmd_name.clone(), param_ty, body),
+        state.needs_decimal_rescale,
+    ))
 }
 
 /// Emits Rust definitions for all `RecordDecl` structs and `EnumDecl` enums.
@@ -889,11 +882,17 @@ fn lower_type(ty: &Type) -> Result<String, String> {
             }
             "BTreeMap" => {
                 let lowered = lower_type_args(args)?;
-                Ok(format!("std::collections::BTreeMap<{}>", lowered.join(", ")))
+                Ok(format!(
+                    "std::collections::BTreeMap<{}>",
+                    lowered.join(", ")
+                ))
             }
             "BTreeSet" => {
                 let lowered = lower_type_args(args)?;
-                Ok(format!("std::collections::BTreeSet<{}>", lowered.join(", ")))
+                Ok(format!(
+                    "std::collections::BTreeSet<{}>",
+                    lowered.join(", ")
+                ))
             }
             "Result" => {
                 let lowered = lower_type_args(args)?;
@@ -1246,14 +1245,14 @@ fn emit_scaled_operand(
     state: &mut LowerState,
     out: &mut String,
 ) -> Result<(), String> {
-    if let (Some(from_s), Some(to_s)) = (expr_scale, target_scale) {
-        if from_s < to_s {
-            state.needs_decimal_rescale = true;
-            out.push_str("gift_decimal_rescale(");
-            emit_expr(expr, indent, ctx, state, out)?;
-            let _ = write!(out, ", {from_s}_u8, {to_s}_u8)");
-            return Ok(());
-        }
+    if let (Some(from_s), Some(to_s)) = (expr_scale, target_scale)
+        && from_s < to_s
+    {
+        state.needs_decimal_rescale = true;
+        out.push_str("gift_decimal_rescale(");
+        emit_expr(expr, indent, ctx, state, out)?;
+        let _ = write!(out, ", {from_s}_u8, {to_s}_u8)");
+        return Ok(());
     }
     if as_receiver {
         emit_operand(expr, indent, ctx, state, out)
@@ -1333,15 +1332,51 @@ fn emit_expr(
             };
             match op {
                 BinOp::CheckedAdd => {
-                    emit_scaled_operand(lhs, lhs_scale, aligned_scale, true, indent, ctx, state, out)?;
+                    emit_scaled_operand(
+                        lhs,
+                        lhs_scale,
+                        aligned_scale,
+                        true,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
                     out.push_str(".checked_add(");
-                    emit_scaled_operand(rhs, rhs_scale, aligned_scale, false, indent, ctx, state, out)?;
+                    emit_scaled_operand(
+                        rhs,
+                        rhs_scale,
+                        aligned_scale,
+                        false,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
                     out.push_str(").expect(\"gift checked_add overflow\")");
                 }
                 BinOp::CheckedSub => {
-                    emit_scaled_operand(lhs, lhs_scale, aligned_scale, true, indent, ctx, state, out)?;
+                    emit_scaled_operand(
+                        lhs,
+                        lhs_scale,
+                        aligned_scale,
+                        true,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
                     out.push_str(".checked_sub(");
-                    emit_scaled_operand(rhs, rhs_scale, aligned_scale, false, indent, ctx, state, out)?;
+                    emit_scaled_operand(
+                        rhs,
+                        rhs_scale,
+                        aligned_scale,
+                        false,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
                     out.push_str(").expect(\"gift checked_sub overflow\")");
                 }
                 BinOp::CheckedMul => {
@@ -1363,15 +1398,51 @@ fn emit_expr(
                     out.push_str(").expect(\"gift checked_mod overflow\")");
                 }
                 BinOp::Add => {
-                    emit_scaled_operand(lhs, lhs_scale, aligned_scale, true, indent, ctx, state, out)?;
+                    emit_scaled_operand(
+                        lhs,
+                        lhs_scale,
+                        aligned_scale,
+                        true,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
                     out.push_str(".checked_add(");
-                    emit_scaled_operand(rhs, rhs_scale, aligned_scale, false, indent, ctx, state, out)?;
+                    emit_scaled_operand(
+                        rhs,
+                        rhs_scale,
+                        aligned_scale,
+                        false,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
                     out.push_str(").expect(\"gift add overflow\")");
                 }
                 BinOp::Sub => {
-                    emit_scaled_operand(lhs, lhs_scale, aligned_scale, true, indent, ctx, state, out)?;
+                    emit_scaled_operand(
+                        lhs,
+                        lhs_scale,
+                        aligned_scale,
+                        true,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
                     out.push_str(".checked_sub(");
-                    emit_scaled_operand(rhs, rhs_scale, aligned_scale, false, indent, ctx, state, out)?;
+                    emit_scaled_operand(
+                        rhs,
+                        rhs_scale,
+                        aligned_scale,
+                        false,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
                     out.push_str(").expect(\"gift sub overflow\")");
                 }
                 BinOp::Mul => {
@@ -1380,12 +1451,78 @@ fn emit_expr(
                     emit_expr(rhs, indent, ctx, state, out)?;
                     out.push_str(").expect(\"gift mul overflow\")");
                 }
-                BinOp::Eq => emit_cmp_binop(" == ", lhs, rhs, lhs_scale, rhs_scale, aligned_scale, indent, ctx, state, out)?,
-                BinOp::Ne => emit_cmp_binop(" != ", lhs, rhs, lhs_scale, rhs_scale, aligned_scale, indent, ctx, state, out)?,
-                BinOp::Lt => emit_cmp_binop(" < ", lhs, rhs, lhs_scale, rhs_scale, aligned_scale, indent, ctx, state, out)?,
-                BinOp::Le => emit_cmp_binop(" <= ", lhs, rhs, lhs_scale, rhs_scale, aligned_scale, indent, ctx, state, out)?,
-                BinOp::Gt => emit_cmp_binop(" > ", lhs, rhs, lhs_scale, rhs_scale, aligned_scale, indent, ctx, state, out)?,
-                BinOp::Ge => emit_cmp_binop(" >= ", lhs, rhs, lhs_scale, rhs_scale, aligned_scale, indent, ctx, state, out)?,
+                BinOp::Eq => emit_cmp_binop(
+                    " == ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Ne => emit_cmp_binop(
+                    " != ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Lt => emit_cmp_binop(
+                    " < ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Le => emit_cmp_binop(
+                    " <= ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Gt => emit_cmp_binop(
+                    " > ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Ge => emit_cmp_binop(
+                    " >= ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
                 BinOp::And => {
                     emit_logical_operand(lhs, true, indent, ctx, state, out)?;
                     out.push_str(" && ");
@@ -1470,9 +1607,7 @@ fn emit_expr(
                 ));
             }
             let trait_name = effect_trait_name(effect_name);
-            let op_sig = ctx
-                .effect_ops
-                .get(&(effect_name.clone(), op.clone()));
+            let op_sig = ctx.effect_ops.get(&(effect_name.clone(), op.clone()));
             let _ = write!(out, "<E as {trait_name}>::{op}(eff");
             for (idx, arg) in args.iter().enumerate() {
                 out.push_str(", ");
@@ -1583,9 +1718,27 @@ fn emit_cmp_binop(
     out: &mut String,
 ) -> Result<(), String> {
     if aligned_scale.is_some() {
-        emit_scaled_operand(lhs, lhs_scale, aligned_scale, false, indent, ctx, state, out)?;
+        emit_scaled_operand(
+            lhs,
+            lhs_scale,
+            aligned_scale,
+            false,
+            indent,
+            ctx,
+            state,
+            out,
+        )?;
         out.push_str(op_str);
-        emit_scaled_operand(rhs, rhs_scale, aligned_scale, false, indent, ctx, state, out)?;
+        emit_scaled_operand(
+            rhs,
+            rhs_scale,
+            aligned_scale,
+            false,
+            indent,
+            ctx,
+            state,
+            out,
+        )?;
         return Ok(());
     }
 
@@ -1662,7 +1815,8 @@ fn is_tight_expr(expr: &Expr) -> bool {
         | Expr::EnumVariant { .. }
         | Expr::UnaryNeg(_)
         | Expr::BinOp {
-            op: BinOp::CheckedAdd
+            op:
+                BinOp::CheckedAdd
                 | BinOp::CheckedSub
                 | BinOp::CheckedMul
                 | BinOp::CheckedDiv
@@ -1883,9 +2037,7 @@ fn is_var_assigned_in_expr_scoped(var_name: &str, expr: &Expr) -> bool {
         | Expr::StrLit(_)
         | Expr::Var(_)
         | Expr::EnumVariant { .. } => false,
-        Expr::UnaryNeg(inner)
-        | Expr::UnaryNot(inner)
-        | Expr::FieldAccess { target: inner, .. } => {
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
             is_var_assigned_in_expr_scoped(var_name, inner)
         }
         Expr::BinOp { lhs, rhs, .. } => {
@@ -1976,9 +2128,7 @@ fn is_var_used_in_expr_scoped(var_name: &str, expr: &Expr) -> bool {
         | Expr::StrLit(_)
         | Expr::EnumVariant { .. } => false,
         Expr::Var(name) => name == var_name,
-        Expr::UnaryNeg(inner)
-        | Expr::UnaryNot(inner)
-        | Expr::FieldAccess { target: inner, .. } => {
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
             is_var_used_in_expr_scoped(var_name, inner)
         }
         Expr::BinOp { lhs, rhs, .. } => {
@@ -2027,9 +2177,7 @@ fn stmt_uses_eff(stmt: &Stmt, ctx: &LowerCtx<'_>) -> bool {
         | Stmt::Return { value, .. } => expr_uses_eff(value, ctx),
         Stmt::For {
             start, end, body, ..
-        } => {
-            expr_uses_eff(start, ctx) || expr_uses_eff(end, ctx) || block_uses_eff(body, ctx)
-        }
+        } => expr_uses_eff(start, ctx) || expr_uses_eff(end, ctx) || block_uses_eff(body, ctx),
         Stmt::Expr { expr, .. } => expr_uses_eff(expr, ctx),
     }
 }
@@ -2043,9 +2191,9 @@ fn expr_uses_eff(expr: &Expr, ctx: &LowerCtx<'_>) -> bool {
         | Expr::StrLit(_)
         | Expr::Var(_)
         | Expr::EnumVariant { .. } => false,
-        Expr::UnaryNeg(inner)
-        | Expr::UnaryNot(inner)
-        | Expr::FieldAccess { target: inner, .. } => expr_uses_eff(inner, ctx),
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
+            expr_uses_eff(inner, ctx)
+        }
         Expr::BinOp { lhs, rhs, .. } => expr_uses_eff(lhs, ctx) || expr_uses_eff(rhs, ctx),
         Expr::If {
             cond,
@@ -2100,9 +2248,11 @@ mod tests {
         assert!(artifact.lib_rs.starts_with("#![forbid(unsafe_code)]"));
         assert!(!artifact.lib_rs.contains("unsafe {"));
         assert!(artifact.hot_path_zero_alloc);
-        assert!(artifact
-            .lib_rs
-            .contains("pub fn price_with_tier(tier: &str, base: i128, fee: i128) -> i128"));
+        assert!(
+            artifact
+                .lib_rs
+                .contains("pub fn price_with_tier(tier: &str, base: i128, fee: i128) -> i128")
+        );
         assert!(artifact.lib_rs.contains(".checked_add("));
         assert!(artifact.lib_rs.contains(".checked_mul("));
         assert!(artifact.cargo_toml.contains("edition = \"2024\""));
@@ -2164,15 +2314,21 @@ mod tests {
         let artifact = emit_program_rust0("gift_ledger_types", &prog).expect("rust0 emit");
 
         assert!(artifact.lib_rs.starts_with("#![forbid(unsafe_code)]"));
-        assert!(artifact
-            .lib_rs
-            .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct Ledger"));
-        assert!(artifact
-            .lib_rs
-            .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum TxKind"));
-        assert!(artifact
-            .lib_rs
-            .contains("pub fn apply_tx(ledger: &Ledger, kind: &TxKind, amt: i128) -> Ledger"));
+        assert!(
+            artifact
+                .lib_rs
+                .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct Ledger")
+        );
+        assert!(
+            artifact
+                .lib_rs
+                .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum TxKind")
+        );
+        assert!(
+            artifact
+                .lib_rs
+                .contains("pub fn apply_tx(ledger: &Ledger, kind: &TxKind, amt: i128) -> Ledger")
+        );
         assert!(artifact.lib_rs.contains("TxKind::Transfer =>"));
         assert!(artifact.lib_rs.contains("TxKind::Fee =>"));
         assert!(artifact.lib_rs.contains("TxKind::Refund =>"));
@@ -2212,8 +2368,16 @@ mod tests {
         assert!(artifact.lib_rs.contains("Release(i128),"));
         assert!(artifact.lib_rs.contains("Reset,"));
         assert!(artifact.lib_rs.contains("if payload > 0_i128 {"));
-        assert!(artifact.lib_rs.contains("self.buyer = self.buyer.checked_sub(payload)"));
-        assert!(artifact.lib_rs.contains("self.seller = self.seller.checked_add(payload)"));
+        assert!(
+            artifact
+                .lib_rs
+                .contains("self.buyer = self.buyer.checked_sub(payload)")
+        );
+        assert!(
+            artifact
+                .lib_rs
+                .contains("self.seller = self.seller.checked_add(payload)")
+        );
         assert!(artifact.hot_path_zero_alloc);
     }
 
@@ -2253,13 +2417,17 @@ mod tests {
             "pub fn tag_event<E: AuditEffect + ClockEffect>(label: &str, amount: i128, eff: &mut E) -> i128"
         ));
         assert!(artifact.lib_rs.contains("<E as ClockEffect>::now(eff)"));
-        assert!(artifact
-            .lib_rs
-            .contains("<E as AuditEffect>::record(eff, amount)"));
+        assert!(
+            artifact
+                .lib_rs
+                .contains("<E as AuditEffect>::record(eff, amount)")
+        );
         assert!(artifact.lib_rs.contains("fn now(&mut self) -> i128"));
-        assert!(artifact
-            .lib_rs
-            .contains("fn record(&mut self, val: i128) -> i128"));
+        assert!(
+            artifact
+                .lib_rs
+                .contains("fn record(&mut self, val: i128) -> i128")
+        );
         assert!(artifact.lib_rs.contains("tag_event(label, amount, eff)"));
         assert!(!artifact.lib_rs.contains("dyn "));
         assert!(artifact.hot_path_zero_alloc);
@@ -2452,26 +2620,46 @@ mod tests {
         let prog = crate::parse(src).expect("valid non-Copy record/Str program");
         let artifact = emit_program_rust0("gift_non_copy_str", &prog).expect("rust0 emit");
 
-        assert!(artifact
-            .lib_rs
-            .contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Inner"));
-        assert!(artifact
-            .lib_rs
-            .contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Outer"));
-        assert!(!artifact
-            .lib_rs
-            .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct Inner"));
-        assert!(!artifact
-            .lib_rs
-            .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct Outer"));
-        assert!(artifact.lib_rs.contains("Mode::Primary => Clone::clone(a),"));
-        assert!(artifact.lib_rs.contains("Mode::Fallback => Clone::clone(b),"));
-        assert!(artifact
-            .lib_rs
-            .contains("pub fn make_label(flag: bool, fallback: &str) -> String"));
-        assert!(artifact
-            .lib_rs
-            .contains("let prefix: String = \"ok\".to_string();"));
+        assert!(
+            artifact
+                .lib_rs
+                .contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Inner")
+        );
+        assert!(
+            artifact
+                .lib_rs
+                .contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Outer")
+        );
+        assert!(
+            !artifact
+                .lib_rs
+                .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct Inner")
+        );
+        assert!(
+            !artifact
+                .lib_rs
+                .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct Outer")
+        );
+        assert!(
+            artifact
+                .lib_rs
+                .contains("Mode::Primary => Clone::clone(a),")
+        );
+        assert!(
+            artifact
+                .lib_rs
+                .contains("Mode::Fallback => Clone::clone(b),")
+        );
+        assert!(
+            artifact
+                .lib_rs
+                .contains("pub fn make_label(flag: bool, fallback: &str) -> String")
+        );
+        assert!(
+            artifact
+                .lib_rs
+                .contains("let prefix: String = \"ok\".to_string();")
+        );
         assert!(artifact.lib_rs.contains("label: \"lit\".to_string()"));
         assert!(artifact.lib_rs.contains("fallback.to_string()"));
     }
@@ -2488,9 +2676,11 @@ mod tests {
         let dec_prog = crate::parse(dec_src).expect("mixed scale decimal program");
         let dec_art = emit_program_rust0("gift_mixed_dec", &dec_prog).expect("rust0 emit");
         assert!(dec_art.lib_rs.contains("fn gift_decimal_rescale("));
-        assert!(dec_art
-            .lib_rs
-            .contains("gift_decimal_rescale(a, 1_u8, 2_u8).checked_add(b)"));
+        assert!(
+            dec_art
+                .lib_rs
+                .contains("gift_decimal_rescale(a, 1_u8, 2_u8).checked_add(b)")
+        );
 
         let bad_eff_src = r#"
             effect Audit {

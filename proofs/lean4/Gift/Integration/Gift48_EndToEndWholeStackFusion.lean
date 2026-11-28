@@ -266,7 +266,8 @@ def concreteGiftStack : GiftStack where
 theorem concreteVerifiedContracts : VerifiedContracts concreteGiftStack where
   wall2_sound := by
     intro a c h
-    exact ⟨c, of_decide_eq_true h⟩
+    simp [concreteGiftStack] at h
+    exact ⟨c, h⟩
   static_safe := by
     intro a _w h
     cases a with
@@ -325,7 +326,7 @@ def sampleBin : ConcreteBin :=
 
 theorem concrete_sample_build_succeeds :
     strictBuild concreteGiftStack sampleSource sampleCert = some sampleBin := by
-  decide
+  rfl
 
 theorem concrete_sample_end_to_end_witness (w : ConcreteWorld) (k : Nat) :
     concreteGiftStack.durableCrashEval sampleBin w k =

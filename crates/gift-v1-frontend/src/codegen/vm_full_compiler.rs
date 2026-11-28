@@ -6,16 +6,26 @@
 //! Deterministic Virtual Machine.
 //!
 //! Supports:
-//! - Mutable `var` local slots (`LoadLocal`, `StoreLocal`)
-//! - Bounded `for` loops with exact static `WCF_upper` worst-case fuel analysis
-//! - `if` / `else` structured branching (`Jump`, `JumpIfFalse`)
-//! - Deterministic `BTreeMap`-backed records (`MakeRecord`, `GetField`)
-//! - Tagged enums and tag dispatch (`MakeEnum`, `MatchTag`)
-//! - String values (`VmVal::Str`, `LoadStr`) and deterministic equality (`CmpEq`, `CmpNe`)
-//! - Boolean logic (`BoolNot`, `BoolAnd`, `BoolOr`)
-//! - Checked `i128` arithmetic traps (`CheckedAdd`, `CheckedSub`, `CheckedMul`, `CheckedDiv`, `CheckedMod`)
-//! - Deterministic algebraic effect execution (`PerformEffect` + `EffectHandlerTable`)
-//! - Strict fuel-bounded execution (`OutOfFuel` containment)
+//!
+//!   Mutable `var` local slots (`LoadLocal`, `StoreLocal`)
+//!
+//!   Bounded `for` loops with exact static `WCF_upper` worst-case fuel analysis
+//!
+//!   `if` / `else` structured branching (`Jump`, `JumpIfFalse`)
+//!
+//!   Deterministic `BTreeMap`-backed records (`MakeRecord`, `GetField`)
+//!
+//!   Tagged enums and tag dispatch (`MakeEnum`, `MatchTag`)
+//!
+//!   String values (`VmVal::Str`, `LoadStr`) and deterministic equality (`CmpEq`, `CmpNe`)
+//!
+//!   Boolean logic (`BoolNot`, `BoolAnd`, `BoolOr`)
+//!
+//!   Checked `i128` arithmetic traps (`CheckedAdd`, `CheckedSub`, `CheckedMul`, `CheckedDiv`, `CheckedMod`)
+//!
+//!   Deterministic algebraic effect execution (`PerformEffect` + `EffectHandlerTable`)
+//!
+//!   Strict fuel-bounded execution (`OutOfFuel` containment)
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -622,10 +632,14 @@ fn wcf_header_to_exit(
 }
 
 /// Compiles a Gift v1.0 demonstration program combining:
-/// - Mutable `var` locals (`sum`, `i`, `summary_rec`)
-/// - Bounded `for i in 0..n` loop accumulating `sum = sum + i`
-/// - Record construction `{ total: sum, count: i }` and field access `.total`
-/// - Exact static `wcf_upper` fuel bound
+///
+///   Mutable `var` locals (`sum`, `i`, `summary_rec`)
+///
+///   Bounded `for i in 0..n` loop accumulating `sum = sum + i`
+///
+///   Record construction `{ total: sum, count: i }` and field access `.total`
+///
+///   Exact static `wcf_upper` fuel bound
 pub fn compile_bounded_loop_and_records_demo(n: i128) -> CompiledProgram {
     let mut b = ProgramBuilder::new();
     let sum_slot = b.alloc_local();
@@ -1007,35 +1021,30 @@ pub fn exec_vm_with_effects(
                     Ok(v) => v,
                     Err(trap) => return trap,
                 };
-                stack.push(VmVal::Enum {
-                    tag: *tag,
-                    payload,
-                });
+                stack.push(VmVal::Enum { tag: *tag, payload });
                 pc += 1;
             }
-            VmOp::MatchTag(expected_tag, mismatch_target) => {
-                match stack.last() {
-                    Some(VmVal::Enum { tag, payload }) if *tag == *expected_tag => {
-                        let unpacked = *payload;
-                        stack.pop();
-                        stack.push(VmVal::Int(unpacked));
-                        pc += 1;
-                    }
-                    Some(VmVal::Enum { .. }) => {
-                        pc = *mismatch_target;
-                    }
-                    Some(other) => {
-                        return VmExecResult::TypeTrap(format!(
-                            "expected Enum on MatchTag({expected_tag}), got {other:?}"
-                        ));
-                    }
-                    None => {
-                        return VmExecResult::TypeTrap(format!(
-                            "stack underflow on MatchTag({expected_tag})"
-                        ));
-                    }
+            VmOp::MatchTag(expected_tag, mismatch_target) => match stack.last() {
+                Some(VmVal::Enum { tag, payload }) if *tag == *expected_tag => {
+                    let unpacked = *payload;
+                    stack.pop();
+                    stack.push(VmVal::Int(unpacked));
+                    pc += 1;
                 }
-            }
+                Some(VmVal::Enum { .. }) => {
+                    pc = *mismatch_target;
+                }
+                Some(other) => {
+                    return VmExecResult::TypeTrap(format!(
+                        "expected Enum on MatchTag({expected_tag}), got {other:?}"
+                    ));
+                }
+                None => {
+                    return VmExecResult::TypeTrap(format!(
+                        "stack underflow on MatchTag({expected_tag})"
+                    ));
+                }
+            },
             VmOp::PerformEffect {
                 effect,
                 op: eff_op,
@@ -1440,10 +1449,7 @@ mod tests {
         let prog = compile_bounded_loop_and_records_demo(100);
         assert_eq!(exec_vm(&prog, 0), VmExecResult::OutOfFuel);
         assert_eq!(exec_vm(&prog, 50), VmExecResult::OutOfFuel);
-        assert_eq!(
-            exec_vm(&prog, prog.wcf_upper - 1),
-            VmExecResult::OutOfFuel
-        );
+        assert_eq!(exec_vm(&prog, prog.wcf_upper - 1), VmExecResult::OutOfFuel);
         assert_eq!(
             exec_vm(&prog, prog.wcf_upper),
             VmExecResult::Ok {

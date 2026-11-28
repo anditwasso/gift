@@ -236,94 +236,94 @@ theorem lowCellsPreserved_trans {σ1 σ2 σ3 : Store}
 /-- Unified small-step operational semantics `Step : (Expr × Store) → (Expr × Store) → Prop`. -/
 inductive Step : (Expr × Store) → (Expr × Store) → Prop where
   -- Application
-  | sAppStep1 :
+  | sAppStep1 {e1 e1' e2 : Expr} {σ σ' : Store} :
       Step (e1, σ) (e1', σ') →
       Step (.app e1 e2, σ) (.app e1' e2, σ')
-  | sAppStep2 :
+  | sAppStep2 {v1 e2 e2' : Expr} {σ σ' : Store} :
       IsVal v1 →
       Step (e2, σ) (e2', σ') →
       Step (.app v1 e2, σ) (.app v1 e2', σ')
-  | sAppBeta :
+  | sAppBeta {argTy : Ty} {body v2 : Expr} {σ : Store} :
       IsVal v2 →
       Step (.app (.vLam argTy body) v2, σ) (subst0 v2 body, σ)
-  | sAppPerf1 :
+  | sAppPerf1 {ef : Eff} {v e2 : Expr} {σ : Store} :
       IsVal v →
       Step (.app (.perform ef v) e2, σ) (.perform ef v, σ)
-  | sAppPerf2 :
+  | sAppPerf2 {ef : Eff} {v1 v : Expr} {σ : Store} :
       IsVal v1 → IsVal v →
       Step (.app v1 (.perform ef v), σ) (.perform ef v, σ)
   -- Let-binding
-  | sLetStep :
+  | sLetStep {e1 e1' e2 : Expr} {σ σ' : Store} :
       Step (e1, σ) (e1', σ') →
       Step (.letIn e1 e2, σ) (.letIn e1' e2, σ')
-  | sLetBeta :
+  | sLetBeta {v1 e2 : Expr} {σ : Store} :
       IsVal v1 →
       Step (.letIn v1 e2, σ) (subst0 v1 e2, σ)
-  | sLetPerf :
+  | sLetPerf {ef : Eff} {v e2 : Expr} {σ : Store} :
       IsVal v →
       Step (.letIn (.perform ef v) e2, σ) (.perform ef v, σ)
   -- Conditional
-  | sIfStep :
+  | sIfStep {c c' t f : Expr} {σ σ' : Store} :
       Step (c, σ) (c', σ') →
       Step (.ifElse c t f, σ) (.ifElse c' t f, σ')
-  | sIfTrue :
+  | sIfTrue {t f : Expr} {σ : Store} :
       Step (.ifElse (.vBool true) t f, σ) (t, σ)
-  | sIfFalse :
+  | sIfFalse {t f : Expr} {σ : Store} :
       Step (.ifElse (.vBool false) t f, σ) (f, σ)
-  | sIfPerf :
+  | sIfPerf {ef : Eff} {v t f : Expr} {σ : Store} :
       IsVal v →
       Step (.ifElse (.perform ef v) t f, σ) (.perform ef v, σ)
   -- Mutable Heap: alloc, deref, assign
-  | sAllocStep :
+  | sAllocStep {l : Sec} {e e' : Expr} {σ σ' : Store} :
       Step (e, σ) (e', σ') →
       Step (.alloc l e, σ) (.alloc l e', σ')
-  | sAllocVal :
+  | sAllocVal {l : Sec} {n : Int} {σ : Store} :
       Step (.alloc l (.vInt n), σ) (.vLoc σ.length, σ ++ [(l, n)])
-  | sAllocPerf :
+  | sAllocPerf {l : Sec} {ef : Eff} {v : Expr} {σ : Store} :
       IsVal v →
       Step (.alloc l (.perform ef v), σ) (.perform ef v, σ)
-  | sDerefStep :
+  | sDerefStep {e e' : Expr} {σ σ' : Store} :
       Step (e, σ) (e', σ') →
       Step (.deref e, σ) (.deref e', σ')
-  | sDerefVal :
+  | sDerefVal {idx : Nat} {l : Sec} {n : Int} {σ : Store} :
       σ[idx]? = some (l, n) →
       Step (.deref (.vLoc idx), σ) (.vInt n, σ)
-  | sDerefPerf :
+  | sDerefPerf {ef : Eff} {v : Expr} {σ : Store} :
       IsVal v →
       Step (.deref (.perform ef v), σ) (.perform ef v, σ)
-  | sAssignStep1 :
+  | sAssignStep1 {e1 e1' e2 : Expr} {σ σ' : Store} :
       Step (e1, σ) (e1', σ') →
       Step (.assign e1 e2, σ) (.assign e1' e2, σ')
-  | sAssignStep2 :
+  | sAssignStep2 {v1 e2 e2' : Expr} {σ σ' : Store} :
       IsVal v1 →
       Step (e2, σ) (e2', σ') →
       Step (.assign v1 e2, σ) (.assign v1 e2', σ')
-  | sAssignVal :
+  | sAssignVal {σ : Store} {idx : Nat} {l : Sec} {old n : Int} :
       σ[idx]? = some (l, old) →
       Step (.assign (.vLoc idx) (.vInt n), σ) (.vUnit, σ.set idx (l, n))
-  | sAssignPerf1 :
+  | sAssignPerf1 {ef : Eff} {v e2 : Expr} {σ : Store} :
       IsVal v →
       Step (.assign (.perform ef v) e2, σ) (.perform ef v, σ)
-  | sAssignPerf2 :
+  | sAssignPerf2 {ef : Eff} {v1 v : Expr} {σ : Store} :
       IsVal v1 → IsVal v →
       Step (.assign v1 (.perform ef v), σ) (.perform ef v, σ)
   -- Algebraic Effects: perform, handle
-  | sPerfStep :
+  | sPerfStep {ef : Eff} {e e' : Expr} {σ σ' : Store} :
       Step (e, σ) (e', σ') →
       Step (.perform ef e, σ) (.perform ef e', σ')
-  | sPerfPerf :
+  | sPerfPerf {ef ef' : Eff} {v : Expr} {σ : Store} :
       IsVal v →
       Step (.perform ef (.perform ef' v), σ) (.perform ef' v, σ)
-  | sHandleStep :
+  | sHandleStep {ef : Eff} {e_body e_body' e_handler : Expr} {σ σ' : Store} :
       Step (e_body, σ) (e_body', σ') →
       Step (.handle ef e_body e_handler, σ) (.handle ef e_body' e_handler, σ')
-  | sHandleVal :
+  | sHandleVal {ef : Eff} {v e_handler : Expr} {σ : Store} :
       IsVal v →
       Step (.handle ef v e_handler, σ) (v, σ)
-  | sHandleCatch :
+  | sHandleCatch {ef : Eff} {v e_handler : Expr} {σ : Store} :
       IsVal v →
       Step (.handle ef (.perform ef v) e_handler, σ) (.app e_handler v, σ)
-  | sHandlePass :
+  | sHandlePass {v : Expr} {ef' ef : Eff} {e_handler : Expr} {σ : Store} :
       IsVal v → ef' ≠ ef →
       Step (.handle ef (.perform ef' v) e_handler, σ) (.perform ef' v, σ)
 
@@ -340,54 +340,54 @@ inductive StepStar : (Expr × Store) → (Expr × Store) → Prop where
     Under variable context `Γ`, store typing `St`, and program-counter label `pc`,
     expression `e` has type `T` and may perform effects in `E`. -/
 inductive HasType : Ctx → StoreTy → Sec → Expr → Ty → EffRow → Prop where
-  | tUnit :
+  | tUnit {Γ : Ctx} {St : StoreTy} {pc : Sec} {E : EffRow} :
       HasType Γ St pc .vUnit .unit E
-  | tInt :
+  | tInt {Γ : Ctx} {St : StoreTy} {pc l : Sec} {n : Int} {E : EffRow} :
       HasType Γ St pc (.vInt n) (.int l) E
-  | tBool :
+  | tBool {Γ : Ctx} {St : StoreTy} {pc l : Sec} {b : Bool} {E : EffRow} :
       HasType Γ St pc (.vBool b) (.bool l) E
-  | tLoc :
+  | tLoc {Γ : Ctx} {St : StoreTy} {pc l : Sec} {idx : Nat} {E : EffRow} :
       St[idx]? = some l →
       HasType Γ St pc (.vLoc idx) (.ref l) E
-  | tLam :
+  | tLam {Γ : Ctx} {St : StoreTy} {pc : Sec} {argTy retTy : Ty} {body : Expr} {eff E : EffRow} :
       HasType (argTy :: Γ) St .high body retTy eff →
       HasType Γ St pc (.vLam argTy body) (.fn argTy retTy eff) E
-  | tVar :
+  | tVar {Γ : Ctx} {St : StoreTy} {pc : Sec} {x : Nat} {T : Ty} {E : EffRow} :
       Γ[x]? = some T →
       HasType Γ St pc (.var x) T E
-  | tApp :
+  | tApp {Γ : Ctx} {St : StoreTy} {pc : Sec} {e1 e2 : Expr} {argTy retTy : Ty} {eff E : EffRow} :
       HasType Γ St pc e1 (.fn argTy retTy eff) E →
       HasType Γ St pc e2 argTy E →
       EffSub eff E →
       HasType Γ St pc (.app e1 e2) retTy E
-  | tLet :
+  | tLet {Γ : Ctx} {St : StoreTy} {pc : Sec} {e1 e2 : Expr} {T1 T2 : Ty} {E : EffRow} :
       HasType Γ St pc e1 T1 E →
       HasType (T1 :: Γ) St pc e2 T2 E →
       HasType Γ St pc (.letIn e1 e2) T2 E
-  | tIf :
+  | tIf {Γ : Ctx} {St : StoreTy} {pc l : Sec} {c t f : Expr} {T : Ty} {E : EffRow} :
       HasType Γ St pc c (.bool l) E →
       HasType Γ St (Sec.join pc l) t T E →
       HasType Γ St (Sec.join pc l) f T E →
       HasType Γ St pc (.ifElse c t f) T E
-  | tAlloc :
+  | tAlloc {Γ : Ctx} {St : StoreTy} {pc l l' : Sec} {e : Expr} {E : EffRow} :
       HasType Γ St pc e (.int l') E →
       Sec.le pc l →
       Sec.le l' l →
       HasType Γ St pc (.alloc l e) (.ref l) E
-  | tDeref :
+  | tDeref {Γ : Ctx} {St : StoreTy} {pc l : Sec} {e : Expr} {E : EffRow} :
       HasType Γ St pc e (.ref l) E →
       HasType Γ St pc (.deref e) (.int l) E
-  | tAssign :
+  | tAssign {Γ : Ctx} {St : StoreTy} {pc l l' : Sec} {e1 e2 : Expr} {E : EffRow} :
       HasType Γ St pc e1 (.ref l) E →
       HasType Γ St pc e2 (.int l') E →
       Sec.le pc l →
       Sec.le l' l →
       HasType Γ St pc (.assign e1 e2) .unit E
-  | tPerform :
+  | tPerform {Γ : Ctx} {St : StoreTy} {pc l : Sec} {ef : Eff} {e : Expr} {T : Ty} {E : EffRow} :
       HasType Γ St pc e (.int l) E →
       ef ∈ E →
       HasType Γ St pc (.perform ef e) T E
-  | tHandle :
+  | tHandle {Γ : Ctx} {St : StoreTy} {pc : Sec} {e_body : Expr} {T : Ty} {ef : Eff} {E : EffRow} {e_handler : Expr} {eff_h : EffRow} :
       HasType Γ St pc e_body T (ef :: E) →
       HasType Γ St pc e_handler (.fn (.int .high) T eff_h) E →
       EffSub eff_h E →

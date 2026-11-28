@@ -5,25 +5,35 @@
 //! Stage 2 -> Stage 3 Single-Spine THIR Checker (`spine_stage3_thir`).
 //!
 //! Lowers a parsed [`crate::Program`] into:
-//! - [`crate::type_inference_engine`] for bidirectional Hindley-Milner type
+//!
+//!   [`crate::type_inference_engine`] for bidirectional Hindley-Milner type
 //!   checking, let-polymorphism, generic function instantiation validation,
 //!   and nominal struct/enum instantiation;
-//! - [`crate::effect_row_solver`] for Rémy-style algebraic effect row
+//!
+//!   [`crate::effect_row_solver`] for Rémy-style algebraic effect row
 //!   containment verification with full caller->callee call-chain derivation
 //!   and zero-cost static evidence lowering;
-//! - [`crate::protocol_monomorphizer`] for effect/protocol coherence, generic
+//!
+//!   [`crate::protocol_monomorphizer`] for effect/protocol coherence, generic
 //!   arity validation, and static polymorphic recursion verification;
-//! - Deterministic `BTreeMap` / `BTreeSet` collection key/value type checking
+//!
+//!   Deterministic `BTreeMap` / `BTreeSet` collection key/value type checking
 //!   and fixed-point decimal / SI duration literal coherence checking;
-//! - [`crate::check_program`] for full record, enum, field, import, and Wall 2
+//!
+//!   [`crate::check_program`] for full record, enum, field, import, and Wall 2
 //!   conservation validation.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing modules in `gift-v1-frontend`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections
-//! - Zero silent `_ =>` type or diagnostic fallbacks
-//! - Exhaustive matching on [`crate::Expr`] and [`crate::Stmt`]
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing modules in `gift-v1-frontend`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections
+//!
+//!   Zero silent `_ =>` type or diagnostic fallbacks
+//!
+//!   Exhaustive matching on [`crate::Expr`] and [`crate::Stmt`]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -111,13 +121,18 @@ impl std::error::Error for ThirDiagnostic {}
 /// Lowers and statically checks a parsed [`Program`] into Stage 3 THIR.
 ///
 /// Runs:
-/// 1. Protocol & generic polymorphic-recursion coherence via [`ProtocolRegistry`];
-/// 2. Deterministic `BTreeMap`/`BTreeSet` collection key/value type checking;
-/// 3. Bidirectional HM type inference, generic instantiation validation, and
+///
+///   Protocol & generic polymorphic-recursion coherence via [`ProtocolRegistry`];
+///
+///   Deterministic `BTreeMap`/`BTreeSet` collection key/value type checking;
+///
+///   Bidirectional HM type inference, generic instantiation validation, and
 ///    decimal/duration literal coherence via [`TypeInferEngine`];
-/// 4. Rémy algebraic effect row verification with full caller->callee call-chain
+///
+///   Rémy algebraic effect row verification with full caller->callee call-chain
 ///    derivation & static evidence lowering via [`crate::effect_row_solver`];
-/// 5. Full record, enum, field, import, and Wall 2 conservation validation via
+///
+///   Full record, enum, field, import, and Wall 2 conservation validation via
 ///    [`crate::check_program`].
 pub fn check_program_to_thir(program: &Program) -> Result<ThirProgram, Vec<ThirDiagnostic>> {
     check_program_thir_internal(program, false)
@@ -166,7 +181,10 @@ fn check_program_thir_internal(
                     format!("coherence check on record `{}`", rec.name),
                     format!("record `{}` is already declared in this module", rec.name),
                 ],
-                format!("Rename or remove the duplicate `type {}` declaration.", rec.name),
+                format!(
+                    "Rename or remove the duplicate `type {}` declaration.",
+                    rec.name
+                ),
             ));
         }
         let mut fields = BTreeMap::new();
@@ -196,7 +214,10 @@ fn check_program_thir_internal(
                 vec![
                     format!("coherence check on enum `{}`", en.name),
                     if collides_record {
-                        format!("record `{}` already occupies nominal type slot `{}`", en.name, en.name)
+                        format!(
+                            "record `{}` already occupies nominal type slot `{}`",
+                            en.name, en.name
+                        )
                     } else {
                         format!("enum `{}` was declared more than once", en.name)
                     },
@@ -234,9 +255,15 @@ fn check_program_thir_internal(
                     ),
                     vec![
                         format!("protocol/type coherence check for effect `{}`", eff.name),
-                        format!("`{}` is already declared as a record or enum in this module", eff.name),
+                        format!(
+                            "`{}` is already declared as a record or enum in this module",
+                            eff.name
+                        ),
                     ],
-                    format!("Rename effect `{}` so protocol and type namespaces stay disjoint.", eff.name),
+                    format!(
+                        "Rename effect `{}` so protocol and type namespaces stay disjoint.",
+                        eff.name
+                    ),
                 ));
             }
             if effect_table.contains_key(&eff.name) {
@@ -246,9 +273,15 @@ fn check_program_thir_internal(
                     format!("duplicate protocol/effect declaration `{}`", eff.name),
                     vec![
                         format!("protocol coherence check for effect `{}`", eff.name),
-                        format!("effect `{}` was already registered in ProtocolRegistry", eff.name),
+                        format!(
+                            "effect `{}` was already registered in ProtocolRegistry",
+                            eff.name
+                        ),
                     ],
-                    format!("Consolidate all operations under a single `effect {} {{ ... }}` block.", eff.name),
+                    format!(
+                        "Consolidate all operations under a single `effect {} {{ ... }}` block.",
+                        eff.name
+                    ),
                 ));
             }
             let mut seen_ops = BTreeSet::new();
@@ -303,7 +336,10 @@ fn check_program_thir_internal(
                 validate_ast_type(
                     &param.ty,
                     param.span,
-                    &format!("parameter `{}` of effect op `{}.{}`", param.name, eff.name, op.name),
+                    &format!(
+                        "parameter `{}` of effect op `{}.{}`",
+                        param.name, eff.name, op.name
+                    ),
                     &record_table,
                     &enum_table,
                     &empty_tp_set,
@@ -344,7 +380,10 @@ fn check_program_thir_internal(
                     ),
                 ));
             }
-            if matches!(tp.as_str(), "Int" | "Bool" | "Unit" | "String" | "Text" | "Str") {
+            if matches!(
+                tp.as_str(),
+                "Int" | "Bool" | "Unit" | "String" | "Text" | "Str"
+            ) {
                 diags.push(ThirDiagnostic::new(
                     "E-TYP-ARITY-MISMATCH",
                     func.span,
@@ -765,7 +804,9 @@ impl<'a> FnLowerCtx<'a> {
                                     format!("in function `{}`", self.current_fn.name),
                                     format!("lookup `{name}` in lexical TypeEnv failed"),
                                 ],
-                                format!("Declare `var {name} = ...;` before assigning to `{name}`."),
+                                format!(
+                                    "Declare `var {name} = ...;` before assigning to `{name}`."
+                                ),
                             ));
                         }
                     }
@@ -1147,7 +1188,9 @@ impl<'a> FnLowerCtx<'a> {
                             self.diags.push(type_error_to_diag(
                                 &err,
                                 span,
-                                format!("arithmetic right operand requires `Int`, found `{rhs_ty}`"),
+                                format!(
+                                    "arithmetic right operand requires `Int`, found `{rhs_ty}`"
+                                ),
                                 vec![
                                     format!("in function `{}`", self.current_fn.name),
                                     format!("binary operator `{op:?}` right operand: `{rhs_ty}`"),
@@ -1172,7 +1215,9 @@ impl<'a> FnLowerCtx<'a> {
                             self.diags.push(type_error_to_diag(
                                 &err,
                                 span,
-                                format!("arithmetic right operand requires `Int`, found `{rhs_ty}`"),
+                                format!(
+                                    "arithmetic right operand requires `Int`, found `{rhs_ty}`"
+                                ),
                                 vec![
                                     format!("in function `{}`", self.current_fn.name),
                                     format!("binary operator `{op:?}` right operand: `{rhs_ty}`"),
@@ -1691,9 +1736,7 @@ impl<'a> FnLowerCtx<'a> {
                                         format!("in function `{}`", self.current_fn.name),
                                         format!("accessing `.{field}` on record `{rec_name}`"),
                                     ],
-                                    format!(
-                                        "Use one of the declared fields on `{rec_name}`."
-                                    ),
+                                    format!("Use one of the declared fields on `{rec_name}`."),
                                 ));
                                 self.engine.fresh_var()
                             }
@@ -1740,25 +1783,25 @@ impl<'a> FnLowerCtx<'a> {
                 // Fallback: uppercase local variable holding a record (matches lib.rs).
                 if let Some(scheme) = env.get(enum_name).cloned() {
                     let var_ty = self.engine.instantiate(&scheme);
-                    if let Ty::Named(ref rec_name, _) = self.engine.apply(&var_ty) {
-                        if let Some(&rec_decl) = self.record_table.get(rec_name) {
-                            if let Some(decl_field) =
-                                rec_decl.fields.iter().find(|f| f.name == *variant)
-                            {
-                                return lower_ast_type(&decl_field.ty, &rigid_tps);
-                            }
-                            self.diags.push(ThirDiagnostic::new(
-                                "E-TYP-UNKNOWN-FIELD",
-                                span,
-                                format!("record `{rec_name}` has no field `{variant}`"),
-                                vec![
-                                    format!("in function `{}`", self.current_fn.name),
-                                    format!("accessing `.{variant}` on `{enum_name}: {rec_name}`"),
-                                ],
-                                format!("Use a declared field of `{rec_name}`."),
-                            ));
-                            return self.engine.fresh_var();
+                    if let Ty::Named(ref rec_name, _) = self.engine.apply(&var_ty)
+                        && let Some(&rec_decl) = self.record_table.get(rec_name)
+                    {
+                        if let Some(decl_field) =
+                            rec_decl.fields.iter().find(|f| f.name == *variant)
+                        {
+                            return lower_ast_type(&decl_field.ty, &rigid_tps);
                         }
+                        self.diags.push(ThirDiagnostic::new(
+                            "E-TYP-UNKNOWN-FIELD",
+                            span,
+                            format!("record `{rec_name}` has no field `{variant}`"),
+                            vec![
+                                format!("in function `{}`", self.current_fn.name),
+                                format!("accessing `.{variant}` on `{enum_name}: {rec_name}`"),
+                            ],
+                            format!("Use a declared field of `{rec_name}`."),
+                        ));
+                        return self.engine.fresh_var();
                     }
                 }
 
@@ -1976,26 +2019,29 @@ fn validate_ast_type(
                 diags.push(ThirDiagnostic::new(
                     "E-COL-NONDETERMINISTIC",
                     span,
-                    format!(
-                        "non-deterministic collection `{name}` is forbidden in {context}"
-                    ),
+                    format!("non-deterministic collection `{name}` is forbidden in {context}"),
                     vec![
                         format!("checking collection type `{name}` in {context}"),
                         "hash-based collections have randomized iteration order".to_string(),
                     ],
                     format!("Replace `{name}` with deterministic `{replacement}`."),
                 ));
-            } else if matches!(name.as_str(), "BTreeMap" | "BTreeSet" | "Vec" | "Option" | "Result")
-            {
+            } else if matches!(
+                name.as_str(),
+                "BTreeMap" | "BTreeSet" | "Vec" | "Option" | "Result"
+            ) {
                 diags.push(ThirDiagnostic::new(
                     "E-COL-INVALID-TYPE",
                     span,
-                    format!("collection `{name}` in {context} is missing required type argument(s)"),
+                    format!(
+                        "collection `{name}` in {context} is missing required type argument(s)"
+                    ),
                     vec![
                         format!("checking generic collection `{name}` in {context}"),
                         format!("`{name}` cannot be used without explicit type parameters"),
                     ],
-                    format!("Supply explicit type arguments, e.g., `BTreeMap<K, V>` or `BTreeSet<K>`."),
+                    "Supply explicit type arguments, e.g., `BTreeMap<K, V>` or `BTreeSet<K>`."
+                        .to_string(),
                 ));
             }
         }
@@ -2014,7 +2060,10 @@ fn validate_ast_type(
                         ty.to_gift_string()
                     ),
                     vec![
-                        format!("checking generic collection `{}` in {context}", ty.to_gift_string()),
+                        format!(
+                            "checking generic collection `{}` in {context}",
+                            ty.to_gift_string()
+                        ),
                         "hash-based collections break deterministic replay".to_string(),
                     ],
                     format!("Replace `{name}` with deterministic `{replacement}`."),
@@ -2240,10 +2289,14 @@ fn check_btree_key_ord(
         Type::Int | Type::Bool => Ok(()),
         Type::Named(name) => {
             if is_banned_float_type(name) {
-                return Err(format!("floating-point type `{name}` has no total order (NaN)"));
+                return Err(format!(
+                    "floating-point type `{name}` has no total order (NaN)"
+                ));
             }
             if is_banned_nondeterministic_collection(name) {
-                return Err(format!("non-deterministic collection `{name}` is not `Ord`"));
+                return Err(format!(
+                    "non-deterministic collection `{name}` is not `Ord`"
+                ));
             }
             if matches!(
                 name.as_str(),
@@ -2268,7 +2321,9 @@ fn check_btree_key_ord(
         }
         Type::Generic { name, args } => {
             if is_banned_nondeterministic_collection(name) {
-                return Err(format!("non-deterministic collection `{name}` is not `Ord`"));
+                return Err(format!(
+                    "non-deterministic collection `{name}` is not `Ord`"
+                ));
             }
             if matches!(
                 name.as_str(),
@@ -2322,7 +2377,11 @@ fn build_call_effect_chain(
     let mut queue: Vec<(String, Vec<String>)> = Vec::new();
 
     let first_step = if let Some(&decl) = fn_table.get(first_callee) {
-        format!("calls fn {} ({})", decl.name, format_decl_effect_label(decl))
+        format!(
+            "calls fn {} ({})",
+            decl.name,
+            format_decl_effect_label(decl)
+        )
     } else {
         format!("calls fn {first_callee}")
     };
@@ -2338,41 +2397,38 @@ fn build_call_effect_chain(
 
         if let Some(edges) = call_graph.get(&curr_fn) {
             for edge in edges {
-                if let EffectEdge::Perform { effect_name, op } = edge {
-                    if effect_name == target_effect {
-                        let mut full = Vec::with_capacity(path.len() + 3);
-                        full.push(format!("fn {caller_name} ({caller_label})"));
-                        full.extend(path);
-                        full.push(format!("performs {effect_name}.{op}"));
-                        full.push(format!("effect {target_effect}"));
-                        return full.join(" -> ");
-                    }
+                if let EffectEdge::Perform { effect_name, op } = edge
+                    && effect_name == target_effect
+                {
+                    let mut full = Vec::with_capacity(path.len() + 3);
+                    full.push(format!("fn {caller_name} ({caller_label})"));
+                    full.extend(path);
+                    full.push(format!("performs {effect_name}.{op}"));
+                    full.push(format!("effect {target_effect}"));
+                    return full.join(" -> ");
                 }
             }
 
-            if fallback_chain.is_none() {
-                if let Some(&decl) = fn_table.get(&curr_fn) {
-                    if decl.effects.contains(target_effect) {
-                        fallback_chain = Some(path.clone());
-                    }
-                }
+            if fallback_chain.is_none()
+                && let Some(&decl) = fn_table.get(&curr_fn)
+                && decl.effects.contains(target_effect)
+            {
+                fallback_chain = Some(path.clone());
             }
 
             for edge in edges {
-                if let EffectEdge::Call(next_callee) = edge {
-                    if let Some(&next_decl) = fn_table.get(next_callee) {
-                        if next_decl.effects.contains(target_effect)
-                            && visited.insert(next_callee.clone())
-                        {
-                            let mut next_path = path.clone();
-                            next_path.push(format!(
-                                "calls fn {} ({})",
-                                next_decl.name,
-                                format_decl_effect_label(next_decl)
-                            ));
-                            queue.push((next_callee.clone(), next_path));
-                        }
-                    }
+                if let EffectEdge::Call(next_callee) = edge
+                    && let Some(&next_decl) = fn_table.get(next_callee)
+                    && next_decl.effects.contains(target_effect)
+                    && visited.insert(next_callee.clone())
+                {
+                    let mut next_path = path.clone();
+                    next_path.push(format!(
+                        "calls fn {} ({})",
+                        next_decl.name,
+                        format_decl_effect_label(next_decl)
+                    ));
+                    queue.push((next_callee.clone(), next_path));
                 }
             }
         }
@@ -2585,7 +2641,9 @@ fn collect_edges_in_expr(
         | Expr::StrLit(_)
         | Expr::Var(_)
         | Expr::EnumVariant { .. } => {}
-        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => collect_edges_in_expr(inner, fn_table, edges),
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            collect_edges_in_expr(inner, fn_table, edges)
+        }
         Expr::BinOp { lhs, rhs, .. } => {
             collect_edges_in_expr(lhs, fn_table, edges);
             collect_edges_in_expr(rhs, fn_table, edges);
@@ -2600,13 +2658,13 @@ fn collect_edges_in_expr(
             collect_edges_in_expr(else_expr, fn_table, edges);
         }
         Expr::Call { name, args } => {
-            if let Some(&callee) = fn_table.get(name) {
-                if !callee.type_params.is_empty() {
-                    edges.push(GenericCallEdge {
-                        callee: name.clone(),
-                        type_arg_exprs: callee.type_params.clone(),
-                    });
-                }
+            if let Some(&callee) = fn_table.get(name)
+                && !callee.type_params.is_empty()
+            {
+                edges.push(GenericCallEdge {
+                    callee: name.clone(),
+                    type_arg_exprs: callee.type_params.clone(),
+                });
             }
             for arg in args {
                 collect_edges_in_expr(arg, fn_table, edges);
@@ -3377,8 +3435,7 @@ mod tests {
                 Db.write(v)
             }
         "#;
-        let missing_prog =
-            crate::parse(missing_eff_src).expect("missing effect source must parse");
+        let missing_prog = crate::parse(missing_eff_src).expect("missing effect source must parse");
         let diags = check_program_to_thir(&missing_prog)
             .expect_err("performing undeclared Db in `with Audit` fn must fail");
         assert!(
@@ -3547,8 +3604,8 @@ mod tests {
             }
         "#;
         let direct_prog = crate::parse(direct_src).expect("direct pure perform must parse");
-        let direct_diags = check_program_to_thir(&direct_prog)
-            .expect_err("direct perform in pure fn must fail");
+        let direct_diags =
+            check_program_to_thir(&direct_prog).expect_err("direct perform in pure fn must fail");
         let direct_viol = direct_diags
             .iter()
             .find(|d| d.code == "E-EFF-PURE-VIOLATION")
@@ -3611,8 +3668,7 @@ mod tests {
                 500ms
             }
         "#;
-        let bad_ret_prog =
-            crate::parse(bad_ret_src).expect("duration returned as Bool must parse");
+        let bad_ret_prog = crate::parse(bad_ret_src).expect("duration returned as Bool must parse");
         let bad_ret_diags = check_program_to_thir(&bad_ret_prog)
             .expect_err("duration returned as Bool must fail THIR");
         assert!(
@@ -3695,4 +3751,3 @@ mod tests {
         );
     }
 }
-

@@ -4,13 +4,11 @@ use crate::{OpsError, OpsResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-
 const DOMAIN_ENTRY: &[u8] = b"gift-ops:shred-tombstone:v1\0";
 const DOMAIN_LEAF: &[u8] = b"gift-ops:merkle-leaf:v1\0";
 const DOMAIN_NODE: &[u8] = b"gift-ops:merkle-node:v1\0";
 const DOMAIN_EMPTY_ROOT: &[u8] = b"gift-ops:merkle-empty:v1\0";
 const GENESIS_PREV_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
-
 
 /// GDPR cryptographic/physical shred tombstone record.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -23,13 +21,11 @@ pub struct ShredTombstone {
     pub entry_hash: String,
 }
 
-
 /// Immutable append-only Merkle shred ledger.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MerkleLedger {
     pub tombstones: Vec<ShredTombstone>,
 }
-
 
 impl MerkleLedger {
     pub fn new() -> Self {
@@ -37,7 +33,6 @@ impl MerkleLedger {
             tombstones: Vec::new(),
         }
     }
-
 
     /// Appends a new shred record chained to `prev_hash`.
     pub fn append_shred(
@@ -56,7 +51,6 @@ impl MerkleLedger {
             .map(|t| t.entry_hash.clone())
             .unwrap_or_else(|| GENESIS_PREV_HASH.to_string());
 
-
         let entry_hash = compute_tombstone_hash(
             &tombstone_id,
             &subject_id,
@@ -64,7 +58,6 @@ impl MerkleLedger {
             &reason,
             &prev_hash,
         );
-
 
         let idx = self.tombstones.len();
         self.tombstones.push(ShredTombstone {
@@ -78,7 +71,6 @@ impl MerkleLedger {
         &self.tombstones[idx]
     }
 
-
     /// Computes the binary BLAKE3 Merkle root of the current ledger.
     pub fn merkle_root(&self) -> String {
         let hashes: Vec<&str> = self
@@ -90,7 +82,6 @@ impl MerkleLedger {
     }
 }
 
-
 /// Historical point-in-time backup snapshot indexed by `subject_id`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PitrSnapshot {
@@ -98,7 +89,6 @@ pub struct PitrSnapshot {
     pub captured_at_unix_ms: u64,
     pub records: BTreeMap<String, Vec<u8>>,
 }
-
 
 /// Report produced by a GDPR-safe PITR recovery.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,10 +102,8 @@ pub struct PitrRestoreReport {
     pub restored_state_blake3: String,
 }
 
-
 /// GDPR-safe point-in-time recovery (PITR) engine.
 pub struct GdprPitrEngine;
-
 
 impl GdprPitrEngine {
     /// Merkle `verify-ledger` precondition gate:
@@ -125,7 +113,6 @@ impl GdprPitrEngine {
     pub fn verify_ledger(ledger: &MerkleLedger, expected_merkle_root: &str) -> OpsResult<()> {
         let mut expected_prev = GENESIS_PREV_HASH.to_string();
 
-
         for (idx, item) in ledger.tombstones.iter().enumerate() {
             if item.prev_hash != expected_prev {
                 return Err(OpsError::LedgerVerificationFailed(format!(
@@ -133,7 +120,6 @@ impl GdprPitrEngine {
                     item.tombstone_id, item.prev_hash
                 )));
             }
-
 
             let recomputed = compute_tombstone_hash(
                 &item.tombstone_id,
@@ -151,7 +137,6 @@ impl GdprPitrEngine {
             expected_prev = item.entry_hash.clone();
         }
 
-
         let actual_root = ledger.merkle_root();
         let expected_hash = blake3::Hash::from_hex(expected_merkle_root).map_err(|_| {
             OpsError::LedgerVerificationFailed(format!(
@@ -162,17 +147,14 @@ impl GdprPitrEngine {
             OpsError::LedgerVerificationFailed(format!("非法计算 Merkle 根: {actual_root}"))
         })?;
 
-
         if expected_hash != actual_hash {
             return Err(OpsError::LedgerVerificationFailed(format!(
                 "Merkle 根不匹配: expected={expected_merkle_root}, actual={actual_root}"
             )));
         }
 
-
         Ok(())
     }
-
 
     /// Executes a GDPR-safe PITR recovery:
     /// - Enforces the `verify_ledger` gate first; rejects recovery on failure
@@ -186,7 +168,6 @@ impl GdprPitrEngine {
     ) -> OpsResult<PitrRestoreReport> {
         Self::verify_ledger(ledger, expected_merkle_root)?;
 
-
         if snapshot.captured_at_unix_ms > target_time_unix_ms {
             return Err(OpsError::InvalidPitrWindow {
                 snapshot_ms: snapshot.captured_at_unix_ms,
@@ -194,17 +175,14 @@ impl GdprPitrEngine {
             });
         }
 
-
         let shredded_subjects: BTreeSet<String> = ledger
             .tombstones
             .iter()
             .map(|t| t.subject_id.clone())
             .collect();
 
-
         let mut restored_records = BTreeMap::new();
         let mut purged_subjects = Vec::new();
-
 
         for (subject_id, payload) in &snapshot.records {
             if shredded_subjects.contains(subject_id) {
@@ -213,7 +191,6 @@ impl GdprPitrEngine {
                 restored_records.insert(subject_id.clone(), payload.clone());
             }
         }
-
 
         // Anti-resurrection secondary gate audit.
         let leaked: Vec<String> = restored_records
@@ -225,7 +202,6 @@ impl GdprPitrEngine {
             return Err(OpsError::GdprResurrectionDetected(leaked));
         }
 
-
         let mut state_hasher = blake3::Hasher::new();
         for (subject_id, payload) in &restored_records {
             state_hasher.update(&(subject_id.len() as u64).to_le_bytes());
@@ -233,7 +209,6 @@ impl GdprPitrEngine {
             state_hasher.update(&(payload.len() as u64).to_le_bytes());
             state_hasher.update(payload);
         }
-
 
         Ok(PitrRestoreReport {
             snapshot_id: snapshot.snapshot_id.clone(),
@@ -246,7 +221,6 @@ impl GdprPitrEngine {
         })
     }
 }
-
 
 fn compute_tombstone_hash(
     tombstone_id: &str,
@@ -268,12 +242,10 @@ fn compute_tombstone_hash(
     h.finalize().to_hex().to_string()
 }
 
-
 fn compute_merkle_root(entry_hashes: &[&str]) -> String {
     if entry_hashes.is_empty() {
         return blake3::hash(DOMAIN_EMPTY_ROOT).to_hex().to_string();
     }
-
 
     let mut level: Vec<blake3::Hash> = entry_hashes
         .iter()
@@ -284,7 +256,6 @@ fn compute_merkle_root(entry_hashes: &[&str]) -> String {
             h.finalize()
         })
         .collect();
-
 
     while level.len() > 1 {
         let mut next = Vec::with_capacity(level.len().div_ceil(2));
@@ -300,15 +271,12 @@ fn compute_merkle_root(entry_hashes: &[&str]) -> String {
         level = next;
     }
 
-
     level[0].to_hex().to_string()
 }
-
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn pitr_replays_future_shred_tombstones_to_prevent_gdpr_resurrection() {
@@ -322,16 +290,14 @@ mod tests {
             ]),
         };
 
-
         // alice submits a GDPR deletion request at t=5000 (after both snapshot time and target recovery time t=2000).
         let mut ledger = MerkleLedger::new();
         ledger.append_shred("tomb-1", "user:alice", 5_000, "GDPR Art.17 erasure");
         let trusted_root = ledger.merkle_root();
 
-
-        let report = GdprPitrEngine::restore_point_in_time(&snapshot, &ledger, &trusted_root, 2_000)
-            .expect("gdpr-safe pitr ok");
-
+        let report =
+            GdprPitrEngine::restore_point_in_time(&snapshot, &ledger, &trusted_root, 2_000)
+                .expect("gdpr-safe pitr ok");
 
         assert_eq!(report.purged_subjects, vec!["user:alice".to_string()]);
         assert!(!report.restored_records.contains_key("user:alice"));
@@ -341,7 +307,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn tampered_ledger_fails_closed_before_restore() {
         let snapshot = PitrSnapshot {
@@ -350,15 +315,12 @@ mod tests {
             records: BTreeMap::from([("user:alice".to_string(), b"alice-pii".to_vec())]),
         };
 
-
         let mut ledger = MerkleLedger::new();
         ledger.append_shred("tomb-1", "user:alice", 5_000, "GDPR Art.17");
         let trusted_root = ledger.merkle_root();
 
-
         // Tamper with `subject_id` in the ledger to attempt bypassing shredding.
         ledger.tombstones[0].subject_id = "user:nobody".to_string();
-
 
         let err = GdprPitrEngine::restore_point_in_time(&snapshot, &ledger, &trusted_root, 2_000)
             .unwrap_err();

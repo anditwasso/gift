@@ -6,11 +6,14 @@
 //!
 //! Implements Algorithm 2 from `03_TOTAL_INFERENCE_AND_ZERO_CONTROL_ALGEBRA.md`
 //! and `WidthSynth` from `05_NUMERICS_DIMENSIONS_BYTES_AND_TEXT_CALCULUS.md`:
-//! - Exact `i128` integer interval abstract domain (`ValueInterval`) with sound
+//!
+//!   Exact `i128` integer interval abstract domain (`ValueInterval`) with sound
 //!   interval arithmetic, lattice join/meet, and division/remainder zero-safety checks.
-//! - Deterministic tightest machine integer synthesis (`OptimalRustInt`:
+//!
+//!   Deterministic tightest machine integer synthesis (`OptimalRustInt`:
 //!   `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`, `i128`).
-//! - Padding-optimal `#[repr(C)]` entity layout synthesis with descending alignment
+//!
+//!   Padding-optimal `#[repr(C)]` entity layout synthesis with descending alignment
 //!   sorting, basis-point memory savings calculation, 64-byte cache-line alignment,
 //!   and deterministic `W-OWN-LAYOUT-WIDENED` regression diagnostics.
 
@@ -105,7 +108,7 @@ impl ValueInterval {
     }
 
     /// Exact interval addition `[a, b] + [c, d] = [a + c, b + d]` (saturating at `i128` extremes).
-    pub fn add(self, other: Self) -> Self {
+    pub fn add_interval(self, other: Self) -> Self {
         if self.is_empty() || other.is_empty() {
             return Self::EMPTY;
         }
@@ -116,7 +119,7 @@ impl ValueInterval {
     }
 
     /// Exact interval subtraction `[a, b] - [c, d] = [a - d, b - c]` (saturating at `i128` extremes).
-    pub fn sub(self, other: Self) -> Self {
+    pub fn sub_interval(self, other: Self) -> Self {
         if self.is_empty() || other.is_empty() {
             return Self::EMPTY;
         }
@@ -128,7 +131,7 @@ impl ValueInterval {
 
     /// Exact interval multiplication `[min(S), max(S)]` where `S = {ac, ad, bc, bd}`
     /// (saturating at `i128` extremes).
-    pub fn mul(self, other: Self) -> Self {
+    pub fn mul_interval(self, other: Self) -> Self {
         if self.is_empty() || other.is_empty() {
             return Self::EMPTY;
         }
@@ -208,6 +211,27 @@ impl ValueInterval {
     }
 }
 
+impl std::ops::Add for ValueInterval {
+    type Output = Self;
+    fn add(self, rhs: Self) -> Self::Output {
+        Self::add_interval(self, rhs)
+    }
+}
+
+impl std::ops::Sub for ValueInterval {
+    type Output = Self;
+    fn sub(self, rhs: Self) -> Self::Output {
+        Self::sub_interval(self, rhs)
+    }
+}
+
+impl std::ops::Mul for ValueInterval {
+    type Output = Self;
+    fn mul(self, rhs: Self) -> Self::Output {
+        Self::mul_interval(self, rhs)
+    }
+}
+
 /// Optimal synthesized Rust primitive integer representation for a proven `ValueInterval`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum OptimalRustInt {
@@ -258,9 +282,11 @@ impl OptimalRustInt {
 /// Synthesizes the tightest lossless Rust primitive integer type for `interval`.
 ///
 /// Priority order:
-/// - Non-negative (`lo >= 0`): `[0, 255]` -> `U8`, `[0, 65535]` -> `U16`,
+///
+///   Non-negative (`lo >= 0`): `[0, 255]` -> `U8`, `[0, 65535]` -> `U16`,
 ///   `[0, u32::MAX]` -> `U32`, `[0, u64::MAX]` -> `U64`, else `I128`.
-/// - Signed (`lo < 0`): `[-128, 127]` -> `I8`, `[-32768, 32767]` -> `I16`,
+///
+///   Signed (`lo < 0`): `[-128, 127]` -> `I8`, `[-32768, 32767]` -> `I16`,
 ///   `[i32::MIN, i32::MAX]` -> `I32`, `[i64::MIN, i64::MAX]` -> `I64`, else `I128`.
 pub fn synthesize_optimal_int(interval: ValueInterval) -> OptimalRustInt {
     if interval.is_empty() {
@@ -316,13 +342,17 @@ pub struct EntityLayoutReport {
 
 /// Synthesizes a padding-optimal `#[repr(C)]` machine layout for `entity_name`.
 ///
-/// - Maps each field's `ValueInterval` to its tightest `OptimalRustInt`.
-/// - Sorts fields by descending alignment (tie-breaking by descending byte size,
+///
+///   Maps each field's `ValueInterval` to its tightest `OptimalRustInt`.
+///
+///   Sorts fields by descending alignment (tie-breaking by descending byte size,
 ///   then lexicographically by field name) to eliminate internal padding.
-/// - Computes `naive_i64_bytes`, `optimal_packed_bytes` (including `#[repr(C)]`
+///
+///   Computes `naive_i64_bytes`, `optimal_packed_bytes` (including `#[repr(C)]`
 ///   trailing alignment), `memory_saved_bps` (basis points saved, `0..=10_000`),
 ///   and `cache_line_aligned_bytes` (rounded up to a multiple of 64 bytes).
-/// - Compares against `previous_layout` (if provided) and emits deterministic
+///
+///   Compares against `previous_layout` (if provided) and emits deterministic
 ///   `W-OWN-LAYOUT-WIDENED` warnings whenever any field's synthesized byte width
 ///   increased.
 pub fn synthesize_entity_layout(
@@ -386,20 +416,16 @@ pub fn synthesize_entity_layout(
 
     let mut layout_widening_warnings = Vec::new();
     if let Some(prev) = previous_layout {
-        let prev_by_name: BTreeMap<&str, &FieldLayout> = prev
-            .fields
-            .iter()
-            .map(|f| (f.name.as_str(), f))
-            .collect();
-        let curr_by_name: BTreeMap<&str, &FieldLayout> = fields
-            .iter()
-            .map(|f| (f.name.as_str(), f))
-            .collect();
+        let prev_by_name: BTreeMap<&str, &FieldLayout> =
+            prev.fields.iter().map(|f| (f.name.as_str(), f)).collect();
+        let curr_by_name: BTreeMap<&str, &FieldLayout> =
+            fields.iter().map(|f| (f.name.as_str(), f)).collect();
 
         for (name, curr) in curr_by_name {
-            if let Some(prev_field) = prev_by_name.get(name) {
-                if curr.byte_size > prev_field.byte_size {
-                    layout_widening_warnings.push(format!(
+            if let Some(prev_field) = prev_by_name.get(name)
+                && curr.byte_size > prev_field.byte_size
+            {
+                layout_widening_warnings.push(format!(
                         "W-OWN-LAYOUT-WIDENED: field `{}.{}` widened from `{}` ({}B, [{}..={}]) to `{}` ({}B, [{}..={}])",
                         entity_name,
                         name,
@@ -412,7 +438,6 @@ pub fn synthesize_entity_layout(
                         curr.interval.lo,
                         curr.interval.hi,
                     ));
-                }
             }
         }
     }
@@ -563,21 +588,21 @@ mod tests {
     fn test_interval_add_sub_mul() {
         let a = ValueInterval::new(0, 150);
         let b = ValueInterval::new(0, 65_535);
-        let sum = a.add(b);
+        let sum = a.add_interval(b);
         assert_eq!(sum, ValueInterval::new(0, 65_685));
         assert_eq!(synthesize_optimal_int(sum), OptimalRustInt::U32);
 
-        let diff = ValueInterval::new(10, 20).sub(ValueInterval::new(5, 15));
+        let diff = ValueInterval::new(10, 20).sub_interval(ValueInterval::new(5, 15));
         assert_eq!(diff, ValueInterval::new(-5, 15));
         assert_eq!(synthesize_optimal_int(diff), OptimalRustInt::I8);
 
-        let prod = ValueInterval::new(-3, 4).mul(ValueInterval::new(-5, 2));
+        let prod = ValueInterval::new(-3, 4).mul_interval(ValueInterval::new(-5, 2));
         assert_eq!(prod, ValueInterval::new(-20, 15));
         assert_eq!(synthesize_optimal_int(prod), OptimalRustInt::I8);
 
-        assert!(a.add(ValueInterval::EMPTY).is_empty());
-        assert!(a.sub(ValueInterval::EMPTY).is_empty());
-        assert!(a.mul(ValueInterval::EMPTY).is_empty());
+        assert!(a.add_interval(ValueInterval::EMPTY).is_empty());
+        assert!(a.sub_interval(ValueInterval::EMPTY).is_empty());
+        assert!(a.mul_interval(ValueInterval::EMPTY).is_empty());
     }
 
     #[test]
@@ -681,7 +706,10 @@ mod tests {
             "FrameHeader",
             &[
                 ("version".to_string(), ValueInterval::half_open(0, 16)),
-                ("seq_no".to_string(), ValueInterval::half_open(0, 4_294_967_296)),
+                (
+                    "seq_no".to_string(),
+                    ValueInterval::half_open(0, 4_294_967_296),
+                ),
                 ("port".to_string(), ValueInterval::half_open(0, 65_536)),
                 ("delta".to_string(), ValueInterval::new(-128, 127)),
             ],

@@ -113,14 +113,20 @@ fn read_bounded_bytes(path: &PathBuf, label: &str) -> Result<Vec<u8>, ExitCode> 
     let file = match File::open(path) {
         Ok(f) => f,
         Err(e) => {
-            eprintln!("E-W2-IO: failed to open {label} file `{}`: {e}", path.display());
+            eprintln!(
+                "E-W2-IO: failed to open {label} file `{}`: {e}",
+                path.display()
+            );
             return Err(ExitCode::from(12));
         }
     };
     let mut limited = file.take(MAX_INPUT_FILE_BYTES);
     let mut buf = Vec::new();
     if let Err(e) = limited.read_to_end(&mut buf) {
-        eprintln!("E-W2-IO: failed to read {label} file `{}`: {e}", path.display());
+        eprintln!(
+            "E-W2-IO: failed to read {label} file `{}`: {e}",
+            path.display()
+        );
         return Err(ExitCode::from(12));
     }
     let mut probe = [0u8; 1];

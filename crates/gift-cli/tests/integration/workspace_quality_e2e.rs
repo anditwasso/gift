@@ -8,14 +8,13 @@
 //! Real `design` Wall 2 + 5,000-Step DST Verification, `GFI1` Early-Cutoff Incremental Session,
 //! `GFTSPAN1`/`GFI1`/`GFC1` Wire Bundle Roundtrip, and 65/65 Diagnostic Constitution Audit.
 
-
 use gift_v1_frontend::combinatorial_fuzzer::{
-    run_combinatorial_oracle, run_ergonomic_combinatorial_oracle,
-    run_live_rustc_differential_batch,
+    run_combinatorial_oracle, run_ergonomic_combinatorial_oracle, run_live_rustc_differential_batch,
 };
 use gift_v1_frontend::diagnostic_mutation_suite::{
     run_8prefix_diagnostic_mutation_suite, verify_all_65_diagnostic_codes_proof_grade,
 };
+use gift_v1_frontend::parse;
 use gift_v1_frontend::rust_codegen_quality_auditor::compile_and_audit_gift_quality;
 use gift_v1_frontend::spine_design_dst_verifier::verify_and_simulate_design_spine;
 use gift_v1_frontend::spine_incremental_salsa_bridge::SpineIncrementalSession;
@@ -27,7 +26,6 @@ use gift_v1_frontend::spine_stage1_cst_hir::SourceFile;
 use gift_v1_frontend::spine_wire_bundle_emitter::build_and_package_wire_bundle;
 use gift_v1_frontend::spine_workspace_compiler::{compile_workspace_spine, run_workspace_on_vm};
 use gift_v1_frontend::vm_full_compiler::VmVal;
-use gift_v1_frontend::parse;
 use std::fs;
 use std::process::Command;
 
@@ -45,7 +43,10 @@ fn gate55_1000fuzz_ergonomic200_live_rustc_and_65codes_constitution() {
         "1,000-case combinatorial fuzzer failures: {:?}",
         report_1000.failures
     );
-    assert_eq!(report_1000.valid_passed + report_1000.invalid_rejected_with_diag, 1_000);
+    assert_eq!(
+        report_1000.valid_passed + report_1000.invalid_rejected_with_diag,
+        1_000
+    );
     assert!(report_1000.valid_passed >= 400);
     assert!(report_1000.invalid_rejected_with_diag >= 250);
 
@@ -187,7 +188,9 @@ pub fn main() -> Int {
         "live rustc -O3 -D warnings failed on multi-file workspace:\n{}",
         String::from_utf8_lossy(&compile.stderr)
     );
-    let exec = Command::new(&driver_bin).output().expect("run ws_driver_bin");
+    let exec = Command::new(&driver_bin)
+        .output()
+        .expect("run ws_driver_bin");
     let _ = fs::remove_dir_all(&tmp_dir);
     assert!(exec.status.success());
     assert_eq!(String::from_utf8_lossy(&exec.stdout).trim(), "1810");
@@ -263,14 +266,17 @@ design Vault {
     assert_eq!(run1.modules_rechecked.len(), 3);
 
     let mut body_edited = workspace_files.clone();
-    body_edited[1].content = body_edited[1]
-        .content
-        .replace("base +? currency_bonus(p.currency)", "currency_bonus(p.currency) +? base");
+    body_edited[1].content = body_edited[1].content.replace(
+        "base +? currency_bonus(p.currency)",
+        "currency_bonus(p.currency) +? base",
+    );
     let run2 = session
         .check_workspace_incremental(&body_edited)
         .expect("body-only incremental run must succeed");
     assert!(
-        run2.modules_early_cutoff.iter().any(|p| p.ends_with("main.gift")),
+        run2.modules_early_cutoff
+            .iter()
+            .any(|p| p.ends_with("main.gift")),
         "downstream main.gift must be early-cutoff shielded on body-only edit: {:?}",
         run2.modules_early_cutoff
     );

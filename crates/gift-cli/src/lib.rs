@@ -7,28 +7,34 @@
 //! `gift-cli`: Unified `giftc` compiler, VM runner, Rust-0 builder, Wall 2 `GFC1`
 //! proof verifier, and 11-crate workspace `doctor` self-verification library (0.1.0).
 
+use clap as _;
+use tokio as _;
+use toml as _;
+
 #[path = "tools/llm_compact_diag.rs"]
 pub mod llm_compact_diag;
 #[path = "lsp/server.rs"]
 pub mod server;
 pub use server as lsp_v1_server;
-#[path = "tools/ops_repro.rs"]
-pub mod ops_repro;
 #[path = "docs/docs_publisher.rs"]
 pub mod docs_publisher;
-#[path = "ssot/ssot_sync.rs"]
-pub mod ssot_sync;
 #[path = "cmd/ecosystem_ops_cmds.rs"]
 pub mod ecosystem_ops_cmds;
 #[path = "cmd/interop_lifter_cmds.rs"]
 pub mod interop_lifter_cmds;
+#[path = "tools/ops_repro.rs"]
+pub mod ops_repro;
+#[path = "ssot/ssot_sync.rs"]
+pub mod ssot_sync;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-use gift_codec::{CodecLimits, WireSchema, WireVal, decode_gfcbor1, encode_gfcbor1, validate_evolution};
+use gift_codec::{
+    CodecLimits, WireSchema, WireVal, decode_gfcbor1, encode_gfcbor1, validate_evolution,
+};
 use gift_kernel_checker::{
     GFC1_V2_MAGIC, GfcFormula, GfcProofDag, GfcRule, GfcStep, GfcTerm, GfcVerifyError,
     verify_gfc1_proof,
@@ -246,7 +252,6 @@ pub enum Surface {
     Legacy,
 }
 
-
 /// 判定源文件表层。规则见 [`Surface`] 文档；无法判定时按兼容决策表层处理。
 pub fn detect_surface(src: &str) -> Surface {
     // 关键：运算符判定必须只看**代码**。注释里谈论 `+?` 不应把整份文件判成 legacy
@@ -273,10 +278,7 @@ pub fn detect_surface(src: &str) -> Surface {
         // 首个判决性记号是**大写标识符**，其后紧跟 `{` 或 `=`。兼容决策表层的顶层项只能以
         // `unit`/`port`/`decide`/不变式/`bind` 开头，因此这一判别不会误伤。
         let after_head = rest[head.len()..].trim_start();
-        if head
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_uppercase())
+        if head.chars().next().is_some_and(|c| c.is_ascii_uppercase())
             && (after_head.starts_with('{') || after_head.starts_with('='))
         {
             return Surface::Unified;
@@ -295,7 +297,6 @@ pub fn detect_surface(src: &str) -> Surface {
     Surface::V24
 }
 
-
 /// 已删除旧表层的**唯一**拒绝点。
 ///
 /// 用 `E-MIG-LEGACY-SURFACE-REMOVED` 而不是「语法错误」，是为了让迁移者拿到确定结论：
@@ -313,7 +314,6 @@ fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String
     };
     Err(format_check_report(&report, json)?)
 }
-
 
 /// 在原生管线上编译源码：lex → parse → lower，任一段有诊断即返回渲染后的错误。
 ///
@@ -350,11 +350,12 @@ pub fn compile_v24(
             .into_iter()
             .map(|(code, message)| format!("[{code}] {message}"))
             .collect::<Vec<_>>()
-            .join("
-")),
+            .join(
+                "
+",
+            )),
     }
 }
-
 
 /// 以原生管线检查源码：`v27_unified_lexer` → `v27_unified_cst` → `v27_unified_direct_lower`。
 pub fn cmd_check_v24(path: &Path, json: bool) -> Result<String, String> {
@@ -374,23 +375,18 @@ pub fn cmd_check_v24(path: &Path, json: bool) -> Result<String, String> {
     }
 }
 
-
 /// 把 `[CODE] message` 行列表还原为结构化报告后渲染。
-fn render_v24_failure(
-    file_label: &str,
-    rendered: &str,
-    json: bool,
-) -> Result<String, String> {
+fn render_v24_failure(file_label: &str, rendered: &str, json: bool) -> Result<String, String> {
     let mut found: Vec<CheckDiagnostic> = Vec::new();
     for line in rendered.lines() {
-        if let Some(rest) = line.strip_prefix('[') {
-            if let Some((code, message)) = rest.split_once("] ") {
-                found.push(CheckDiagnostic {
-                    code: code.to_string(),
-                    message: message.to_string(),
-                });
-                continue;
-            }
+        if let Some(rest) = line.strip_prefix('[')
+            && let Some((code, message)) = rest.split_once("] ")
+        {
+            found.push(CheckDiagnostic {
+                code: code.to_string(),
+                message: message.to_string(),
+            });
+            continue;
         }
         if !line.is_empty() {
             found.push(CheckDiagnostic {
@@ -407,7 +403,6 @@ fn render_v24_failure(
     };
     format_check_report(&report, json)
 }
-
 
 /// 检查入口：按 [`detect_surface`] 分派到现役管线，legacy 表层给出唯一拒绝码。
 pub fn cmd_check(path: &Path, json: bool) -> Result<String, String> {
@@ -447,7 +442,10 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     let rust_body = gift_v1_frontend::v27_unified_direct_lower::emit_rust0(&module);
     let pkg_name = sanitize_crate_name(path);
 
-    let lib_rs = if rust_body.trim_start().starts_with("#![forbid(unsafe_code)]") {
+    let lib_rs = if rust_body
+        .trim_start()
+        .starts_with("#![forbid(unsafe_code)]")
+    {
         rust_body
     } else {
         format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
@@ -483,7 +481,6 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     ])
 }
 
-
 /// 原生管线执行：先校验不变式，再用参考解释器执行 `decide main`，返回其整数结果。
 ///
 /// 为什么不是"编译产物直跑"：`run` 的契约包含**燃料上限**（可判定终止性），而外部进程
@@ -497,19 +494,10 @@ pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
         return Err("E-VM-FUEL: 燃料预算为 0，拒绝执行".to_string());
     }
 
-    gift_v1_frontend::v27_interp::check_invariants(&module, fuel).map_err(|t| {
-        format!(
-            "E-VER-INVARIANT-BROKEN [{}]: {}",
-            t.code, t.message
-        )
-    })?;
+    gift_v1_frontend::v27_interp::check_invariants(&module, fuel)
+        .map_err(|t| format!("E-VER-INVARIANT-BROKEN [{}]: {}", t.code, t.message))?;
 
-    match gift_v1_frontend::v27_interp::run_entry(
-        &module,
-        "main",
-        &[],
-        fuel,
-    ) {
+    match gift_v1_frontend::v27_interp::run_entry(&module, "main", &[], fuel) {
         Ok(gift_v1_frontend::v27_interp::Value::Int(n)) => Ok(n as i128),
         Ok(other) => Err(format!(
             "E-VM-NON-INT: `decide main` 返回非整数值 `{other:?}`"
@@ -517,7 +505,6 @@ pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
         Err(t) => Err(format!("[{}] {}", t.code, t.message)),
     }
 }
-
 
 /// 兼容决策表层格式化：缩进与空白规范化，**逐字保留注释与字面量**。
 ///
@@ -541,7 +528,6 @@ pub fn cmd_fmt_v24(path: &Path, check_only: bool) -> Result<String, String> {
         Ok(format!("{}: formatted", path.display()))
     }
 }
-
 
 /// 去掉行内注释与字符串内容后的"代码骨架"，用于安全地统计花括号。
 fn code_skeleton(line: &str) -> String {
@@ -572,7 +558,6 @@ fn code_skeleton(line: &str) -> String {
     }
     out
 }
-
 
 /// 空白规范化：统一换行为 `\n`、按花括号层级重排缩进、去行尾空白、压缩连续空行、补末尾换行。
 pub fn format_source(src: &str) -> String {
@@ -625,7 +610,6 @@ pub fn format_source(src: &str) -> String {
     out
 }
 
-
 /// 构建入口：按表层分派。
 pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
@@ -638,7 +622,6 @@ pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
         Surface::V24 => cmd_build_v24(path, out_dir),
     }
 }
-
 
 /// 执行入口：按表层分派。
 pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
@@ -653,7 +636,6 @@ pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
     }
 }
 
-
 /// 格式化入口：按表层分派到各自的排版器。
 pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
@@ -666,7 +648,6 @@ pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
         Surface::V24 => cmd_fmt_v24(path, check_only),
     }
 }
-
 
 /// Checks a Gift source file via the canonical P-1 frontend (`p1_canonical` -> Single-Spine Stages 1–5).
 pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
@@ -687,13 +668,13 @@ pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
             let diagnostics: Vec<CheckDiagnostic> = errs
                 .into_iter()
                 .map(|line| {
-                    if let Some(rest) = line.strip_prefix('[') {
-                        if let Some((code, msg)) = rest.split_once("] ") {
-                            return CheckDiagnostic {
-                                code: code.to_string(),
-                                message: msg.to_string(),
-                            };
-                        }
+                    if let Some(rest) = line.strip_prefix('[')
+                        && let Some((code, msg)) = rest.split_once("] ")
+                    {
+                        return CheckDiagnostic {
+                            code: code.to_string(),
+                            message: msg.to_string(),
+                        };
                     }
                     CheckDiagnostic {
                         code: "E-P1-CHECK".to_string(),
@@ -721,14 +702,13 @@ pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
     let program = frontend
         .lower_p1_program(&src)
         .map_err(|errs| errs.join("\n"))?;
-    let vm_run =
-        gift_v1_frontend::spine_driver::spine_run_program(&file_label, &program, "main")
-            .map_err(|errs| {
-                errs.into_iter()
-                    .map(|d| format!("[{}] {}", d.code, d.message))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })?;
+    let vm_run = gift_v1_frontend::spine_driver::spine_run_program(&file_label, &program, "main")
+        .map_err(|errs| {
+        errs.into_iter()
+            .map(|d| format!("[{}] {}", d.code, d.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
     if vm_run.fuel_used > fuel {
         return Err(format!(
             "E-VM-FUEL: execution exhausted fuel budget ({fuel}) after {} step(s)",
@@ -754,20 +734,20 @@ pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, Str
         .map_err(|errs| errs.join("\n"))?;
 
     let pkg_name = sanitize_crate_name(path);
-    let build = gift_v1_frontend::spine_driver::spine_build_program(
-        &pkg_name,
-        &file_label,
-        &program,
-    )
-    .map_err(|errs| {
-        errs.into_iter()
-            .map(|d| format!("[{}] {}", d.code, d.message))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
+    let build =
+        gift_v1_frontend::spine_driver::spine_build_program(&pkg_name, &file_label, &program)
+            .map_err(|errs| {
+                errs.into_iter()
+                    .map(|d| format!("[{}] {}", d.code, d.message))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })?;
 
     let rust_body = build.rust_artifact.lib_rs;
-    let lib_rs = if rust_body.trim_start().starts_with("#![forbid(unsafe_code)]") {
+    let lib_rs = if rust_body
+        .trim_start()
+        .starts_with("#![forbid(unsafe_code)]")
+    {
         rust_body
     } else {
         format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
@@ -851,11 +831,7 @@ pub fn cmd_doctor() -> Result<String, String> {
     let json = serde_json::to_string_pretty(&report)
         .map_err(|err| format!("E-CLI-JSON: failed to serialize doctor report: {err}"))?;
 
-    if overall_healthy {
-        Ok(json)
-    } else {
-        Err(json)
-    }
+    if overall_healthy { Ok(json) } else { Err(json) }
 }
 
 fn doctor_check_kernel_checker() -> DoctorCheck {
@@ -1056,9 +1032,8 @@ fn doctor_check_numerics() -> DoctorCheck {
     match (initial_sum, transferred) {
         (Ok(before), Ok((new_from, new_to))) => {
             let after = new_from.checked_add(new_to);
-            let passed = after == Ok(before)
-                && new_from.mantissa() == 6_975
-                && new_to.mantissa() == 5_575;
+            let passed =
+                after == Ok(before) && new_from.mantissa() == 6_975 && new_to.mantissa() == 5_575;
             DoctorCheck {
                 crate_name: "gift-numerics".to_string(),
                 check: "decimal2_double_entry_conservation".to_string(),
@@ -1105,8 +1080,9 @@ fn doctor_check_runtime_ledger() -> DoctorCheck {
             crate_name: "gift-runtime-ledger".to_string(),
             check: "belnap_unknown_bans_and_conservation".to_string(),
             passed: true,
-            detail: "UnknownDisconnect(⊥) blocked auto-void & CTD; probe converged & budget conserved"
-                .to_string(),
+            detail:
+                "UnknownDisconnect(⊥) blocked auto-void & CTD; probe converged & budget conserved"
+                    .to_string(),
         },
         other => DoctorCheck {
             crate_name: "gift-runtime-ledger".to_string(),
@@ -1139,7 +1115,6 @@ fn doctor_check_v1_frontend() -> DoctorCheck {
         },
     }
 }
-
 
 /// 以唯一 P-1 规范前端 (`p1_canonical` / `v27_unified_cst`) 校验并规范化排版。
 pub fn cmd_fmt_unified(path: &Path, check_only: bool) -> Result<String, String> {
@@ -1192,15 +1167,13 @@ pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
     let program = frontend
         .lower_p1_program(&src)
         .map_err(|errs| errs.join("\n"))?;
-    let check_report =
-        gift_v1_frontend::spine_driver::spine_check_program(&file_label, &program).map_err(
-            |errs| {
-                errs.into_iter()
-                    .map(|d| format!("[{}] {}", d.code, d.message))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            },
-        )?;
+    let check_report = gift_v1_frontend::spine_driver::spine_check_program(&file_label, &program)
+        .map_err(|errs| {
+        errs.into_iter()
+            .map(|d| format!("[{}] {}", d.code, d.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
     let dst = gift_v1_frontend::spine_design_dst_verifier::simulate_program_dst_with_seed(
         &file_label,
         check_report,
@@ -1238,27 +1211,29 @@ pub fn cmd_workspace(manifest_path: &Path) -> Result<String, String> {
     files.insert("gift.toml".to_string(), toml_src);
     if let Some(parent) = manifest_path.parent() {
         let src_dir = parent.join("src");
-        if let Ok(dir_meta) = fs::symlink_metadata(&src_dir) {
-            if dir_meta.is_dir() && !dir_meta.file_type().is_symlink() {
-                if let Ok(entries) = fs::read_dir(&src_dir) {
-                    for entry in entries.flatten() {
-                        let p = entry.path();
-                        let Ok(meta) = fs::symlink_metadata(&p) else {
-                            continue;
-                        };
-                        if meta.file_type().is_symlink() || !meta.is_file() {
-                            continue;
-                        }
-                        if p.extension().and_then(|s| s.to_str()) == Some("gift") {
-                            if let Ok(content) = read_bounded_utf8(&p) {
-                                let key = format!(
-                                    "src/{}",
-                                    p.file_name().and_then(|s| s.to_str()).unwrap_or("file.gift")
-                                );
-                                files.insert(key, content);
-                            }
-                        }
-                    }
+        if let Ok(dir_meta) = fs::symlink_metadata(&src_dir)
+            && dir_meta.is_dir()
+            && !dir_meta.file_type().is_symlink()
+            && let Ok(entries) = fs::read_dir(&src_dir)
+        {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let Ok(meta) = fs::symlink_metadata(&p) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() || !meta.is_file() {
+                    continue;
+                }
+                if p.extension().and_then(|s| s.to_str()) == Some("gift")
+                    && let Ok(content) = read_bounded_utf8(&p)
+                {
+                    let key = format!(
+                        "src/{}",
+                        p.file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("file.gift")
+                    );
+                    files.insert(key, content);
                 }
             }
         }
@@ -1273,7 +1248,11 @@ pub fn cmd_workspace(manifest_path: &Path) -> Result<String, String> {
         .unwrap_or(0);
     Ok(format!(
         "{{\"package\":\"{}\",\"members\":{},\"files_locked\":{},\"root_digest\":\"{}\"}}",
-        manifest.package.as_ref().map(|p| p.name.as_str()).unwrap_or("workspace"),
+        manifest
+            .package
+            .as_ref()
+            .map(|p| p.name.as_str())
+            .unwrap_or("workspace"),
         member_count,
         files.len(),
         lock.root_digest
@@ -1349,8 +1328,8 @@ fn collect_gift_and_toml_files(
     dir: &Path,
     out: &mut BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let entries = fs::read_dir(dir)
-        .map_err(|e| format!("failed to read dir `{}`: {e}", dir.display()))?;
+    let entries =
+        fs::read_dir(dir).map_err(|e| format!("failed to read dir `{}`: {e}", dir.display()))?;
     for entry in entries.flatten() {
         let p = entry.path();
         let meta = match fs::symlink_metadata(&p) {
@@ -1378,7 +1357,6 @@ fn collect_gift_and_toml_files(
     Ok(())
 }
 
-
 /// Run the full unified deep-check pipeline (`giftc check <file.gift> --deep [--sarif]`).
 pub fn cmd_check_deep(path: &Path, sarif: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
@@ -1391,19 +1369,15 @@ pub fn cmd_check_deep(path: &Path, sarif: bool) -> Result<String, String> {
     } else {
         report.human_report
     };
-    if report.passed {
-        Ok(out)
-    } else {
-        Err(out)
-    }
+    if report.passed { Ok(out) } else { Err(out) }
 }
 
 /// Build a full multi-file Gift workspace into a compilable Rust-0 Cargo crate (`giftc build --workspace <gift.toml> --out <dir>`).
 pub fn cmd_build_workspace(manifest_path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
-    let res = gift_v1_frontend::workspace_builder::build_multi_file_workspace(manifest_path, out_dir)?;
+    let res =
+        gift_v1_frontend::workspace_builder::build_multi_file_workspace(manifest_path, out_dir)?;
     Ok(res.generated_files)
 }
-
 
 /// Generate zero-drift Polyglot SDKs & API contracts (`giftc bindgen <dir> --out <dir>`).
 pub fn cmd_bindgen(target: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
@@ -1566,14 +1540,12 @@ fn main() -> Int {
         let (dir, file_path) = write_temp_gift("legacy_reject", ERGONOMIC_SURFACE_PROGRAM);
 
         // 文本与 JSON 两种形态都必须给出同一个唯一迁移码。
-        let text_err = cmd_check(&file_path, false)
-            .expect_err("legacy 表层不得通过 `check`");
+        let text_err = cmd_check(&file_path, false).expect_err("legacy 表层不得通过 `check`");
         assert!(
             text_err.contains("E-MIG-LEGACY-SURFACE-REMOVED"),
             "文本诊断缺少唯一迁移码：{text_err}"
         );
-        let json_err = cmd_check(&file_path, true)
-            .expect_err("legacy 表层不得通过 `check --json`");
+        let json_err = cmd_check(&file_path, true).expect_err("legacy 表层不得通过 `check --json`");
         let report: CheckReport = serde_json::from_str(&json_err)
             .unwrap_or_else(|_| panic!("JSON 诊断不可解析：{json_err}"));
         assert!(!report.ok);
@@ -1603,19 +1575,29 @@ decide main() -> Int {
         let (dir, file_path) = write_temp_gift("v24_e2e", source);
 
         let checked = cmd_check(&file_path, false).expect("v2.4 程序必须通过 check");
-        assert!(checked.contains("OK:"), "unexpected check output: {checked}");
+        assert!(
+            checked.contains("OK:"),
+            "unexpected check output: {checked}"
+        );
 
         let value = cmd_run(&file_path, DEFAULT_FUEL).expect("v2.4 程序必须可执行");
         assert_eq!(value, 20, "p.y 必须为 20");
 
         let out_dir = dir.join("out_crate");
         let written = cmd_build(&file_path, &out_dir).expect("v2.4 构建必须产出 crate");
-        assert_eq!(written.len(), 3, "必须产出 Cargo.toml + src/lib.rs + src/main.rs");
+        assert_eq!(
+            written.len(),
+            3,
+            "必须产出 Cargo.toml + src/lib.rs + src/main.rs"
+        );
         let lib_rs = fs::read_to_string(out_dir.join("src").join("lib.rs"))
             .expect("read emitted src/lib.rs");
         assert!(lib_rs.contains("#![forbid(unsafe_code)]"));
         assert!(lib_rs.contains("pub struct Point"));
-        assert!(lib_rs.contains("pub fn main"), "入口必须以 `main` 暴露：\n{lib_rs}");
+        assert!(
+            lib_rs.contains("pub fn main"),
+            "入口必须以 `main` 暴露：\n{lib_rs}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1683,11 +1665,11 @@ pub mod cli_dispatch;
 pub use cli_dispatch as v27_cli_dispatch;
 #[path = "tools/cli_envelope.rs"]
 pub mod cli_envelope;
-#[path = "cmd/verify_pkg_cmds.rs"]
-pub mod verify_pkg_cmds;
 #[path = "cmd/projection_replay_cmds.rs"]
 pub mod projection_replay_cmds;
+#[path = "cmd/verify_pkg_cmds.rs"]
+pub mod verify_pkg_cmds;
 pub mod cmd {
-    pub use crate::verify_pkg_cmds;
     pub use crate::projection_replay_cmds;
+    pub use crate::verify_pkg_cmds;
 }

@@ -10,7 +10,6 @@
 //! - 10-workspace 3-engine cross-crate (`gift-v1-frontend` × `gift-kernel-checker` × `gift-vm` × live `rustc`) batch
 //! - Live `giftc` CLI execution of `cross-crate` (25 CLI subcommands total)
 
-
 use gift_v1_frontend::spine_cross_crate_kernel_bridge::run_workspace_cross_crate_differential_batch;
 use gift_v1_frontend::spine_diagnostic_mus_minimizer_verifier::run_mus_and_fix_it_convergence_suite;
 use gift_v1_frontend::spine_everything_master_fuzzer::{
@@ -50,7 +49,11 @@ fn gate59_everything500_cross_mod_generics_and_multi_file_3engine_cross_crate() 
     let cmg = run_cross_module_generics_workspace_oracle(0xD68_C601_2026_0003, 80);
     assert_eq!(cmg.total_workspaces, 80);
     assert_eq!(cmg.panics_caught, 0);
-    assert!(cmg.failures.is_empty(), "cross-module generic ws failures: {:?}", cmg.failures);
+    assert!(
+        cmg.failures.is_empty(),
+        "cross-module generic ws failures: {:?}",
+        cmg.failures
+    );
 
     let cmg_live = run_cross_module_generics_workspace_live_rustc_batch(0xD68_C602_2026_0004, 15);
     assert_eq!(cmg_live.cases_compiled, 15);
@@ -90,7 +93,10 @@ fn gate59_fmt300_lsp250_mus_fixit_repro180_and_live_25cli_cross_crate() {
     // 3. MARCO MUS isolation & 8/8 prefix Fix-It self-healing convergence
     let mus = run_mus_and_fix_it_convergence_suite();
     assert!(mus.fix_it_cases_tested >= 24);
-    assert_eq!(mus.fix_it_self_healed_to_clean_rust0, mus.fix_it_cases_tested);
+    assert_eq!(
+        mus.fix_it_self_healed_to_clean_rust0,
+        mus.fix_it_cases_tested
+    );
     assert_eq!(mus.prefixes_healed.len(), 8);
     assert!(mus.all_minimality_invariants_held);
     assert!(mus.failures.is_empty());
@@ -115,5 +121,8 @@ fn gate59_fmt300_lsp250_mus_fixit_repro180_and_live_25cli_cross_crate() {
         String::from_utf8_lossy(&cc_out.stderr)
     );
     let cc_stdout = String::from_utf8_lossy(&cc_out.stdout);
-    assert!(cc_stdout.contains("\"all_three_engine_bit_exact\":true") || cc_stdout.contains("\"all_three_engine_bit_exact\": true"));
+    assert!(
+        cc_stdout.contains("\"all_three_engine_bit_exact\":true")
+            || cc_stdout.contains("\"all_three_engine_bit_exact\": true")
+    );
 }

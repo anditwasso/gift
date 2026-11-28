@@ -3,15 +3,22 @@
 // @spec(SPEC-M4)
 
 //! Multi-Target Deployment Codegen for Gift v1.0:
-//! 1. **Wasm / Edge (`wasm32-wasip2` Component Model WIT + Zero-WASI 5-cap Policy JSON)**
-//! 2. **Embedded `#![no_std]` (ARM Cortex-M / RISC-V / Industrial PLC)**
+//!
+//!   **Wasm / Edge (`wasm32-wasip2` Component Model WIT + Zero-WASI 5-cap Policy JSON)**
+//!
+//!   **Embedded `#![no_std]` (ARM Cortex-M / RISC-V / Industrial PLC)**
 //!
 //! Guarantees:
-//! - Pure `std` only (zero external crate dependencies)
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero `HashMap` / `HashSet`)
-//! - Rust 2024 clean (zero `gen` identifiers, zero compiler warnings)
-//! - Hard `PTR = 4` (32-bit) stack budget enforcement (`<= 16_384` bytes)
+//!
+//!   Pure `std` only (zero external crate dependencies)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero `HashMap` / `HashSet`)
+//!
+//!   Rust 2024 clean (zero `gen` identifiers, zero compiler warnings)
+//!
+//!   Hard `PTR = 4` (32-bit) stack budget enforcement (`<= 16_384` bytes)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -122,11 +129,7 @@ pub fn emit_multi_target_artifacts(
     files: &BTreeMap<String, String>,
 ) -> Result<MultiTargetArtifacts, String> {
     let trimmed_project = project_name.trim();
-    if trimmed_project.is_empty()
-        || !trimmed_project
-            .chars()
-            .any(|ch| ch.is_ascii_alphanumeric())
-    {
+    if trimmed_project.is_empty() || !trimmed_project.chars().any(|ch| ch.is_ascii_alphanumeric()) {
         return Err(format!(
             "{ERR_TARGET_INVALID_PROJECT}: project_name `{project_name}` must contain at least one ASCII alphanumeric character"
         ));
@@ -159,12 +162,8 @@ pub fn emit_multi_target_artifacts(
         schema_fp,
         ptr4_stack_bytes,
     );
-    let wasm_policy_json = emit_wasm_policy_json(
-        trimmed_project,
-        &capabilities,
-        schema_fp,
-        ptr4_stack_bytes,
-    );
+    let wasm_policy_json =
+        emit_wasm_policy_json(trimmed_project, &capabilities, schema_fp, ptr4_stack_bytes);
     let embedded_no_std_rs = emit_embedded_no_std_rs(
         trimmed_project,
         &primary_design,
@@ -715,11 +714,7 @@ fn parse_design_state_field(body: &[String], pos: &mut usize) -> Option<ParsedFi
         if *pos < body.len() {
             let raw = body[*pos].replace('_', "");
             if let Ok(parsed) = raw.parse::<i64>() {
-                init_value = if neg {
-                    parsed.saturating_neg()
-                } else {
-                    parsed
-                };
+                init_value = if neg { parsed.saturating_neg() } else { parsed };
             } else if raw == "true" {
                 init_value = 1;
             }
@@ -845,7 +840,10 @@ fn build_primary_design(project_name: &str, model: &ExtractedModel) -> ParsedDes
             param_name: Some("delta".to_owned()),
             param_ty: Some("Int".to_owned()),
             guard_raw: Some("delta >= 0".to_owned()),
-            updates: vec![("ledger_units".to_owned(), "ledger_units +? delta".to_owned())],
+            updates: vec![(
+                "ledger_units".to_owned(),
+                "ledger_units +? delta".to_owned(),
+            )],
         }],
         invariants: vec!["must ledger_units >= 0".to_owned()],
     }
@@ -864,9 +862,9 @@ fn resolve_zero_wasi_capabilities(model: &ExtractedModel) -> [WasiCapabilitySpec
         lower_signals.insert(u.to_ascii_lowercase());
     }
 
-    let has_http = lower_signals.iter().any(|s| {
-        s.contains("http") || s.contains("rpc") || s.contains("api") || s.contains("web")
-    });
+    let has_http = lower_signals
+        .iter()
+        .any(|s| s.contains("http") || s.contains("rpc") || s.contains("api") || s.contains("web"));
     let has_net_out = has_http
         || lower_signals
             .iter()
@@ -1086,7 +1084,9 @@ fn compute_and_verify_ptr4_stack_bytes(
         .map(|tr| {
             let guard_cost = if tr.guard_raw.is_some() { 16 } else { 0 };
             let update_cost = tr.updates.len().saturating_mul(8);
-            16usize.saturating_add(guard_cost).saturating_add(update_cost)
+            16usize
+                .saturating_add(guard_cost)
+                .saturating_add(update_cost)
         })
         .sum();
 
@@ -1277,7 +1277,11 @@ fn emit_wasm_wit(
     let mut seen_state_fields = BTreeSet::new();
     for (idx, st) in primary_design.states.iter().enumerate() {
         let fallback = format!("state-{idx}");
-        let skebab = unique_name(&to_wit_ident(&st.name, &fallback), '-', &mut seen_state_fields);
+        let skebab = unique_name(
+            &to_wit_ident(&st.name, &fallback),
+            '-',
+            &mut seen_state_fields,
+        );
         let wty = map_gift_ty_to_wit(&st.ty);
         let _ = writeln!(out, "        {skebab}: {wty},");
     }
@@ -1418,15 +1422,27 @@ fn emit_wasm_policy_json(
     let _ = writeln!(out, "  \"schema_version\": \"gift.wasm.policy.v1\",");
     let _ = writeln!(out, "  \"target\": \"wasm32-wasip2\",");
     let _ = writeln!(out, "  \"project\": \"{}\",", escape_json_str(project_name));
-    let _ = writeln!(out, "  \"wit_package\": \"{}\",", escape_json_str(&wit_package));
-    let _ = writeln!(out, "  \"wit_world\": \"{}\",", escape_json_str(&world_name));
+    let _ = writeln!(
+        out,
+        "  \"wit_package\": \"{}\",",
+        escape_json_str(&wit_package)
+    );
+    let _ = writeln!(
+        out,
+        "  \"wit_world\": \"{}\",",
+        escape_json_str(&world_name)
+    );
     let _ = writeln!(out, "  \"schema_fingerprint\": \"0x{schema_fp:016x}\",");
     let _ = writeln!(out, "  \"zero_wasi_default_deny\": true,");
     let _ = writeln!(out, "  \"max_capabilities\": {ZERO_WASI_MAX_CAPABILITIES},");
     let _ = writeln!(out, "  \"enabled_capability_count\": {enabled_count},");
     let _ = writeln!(out, "  \"allowed_capabilities\": [");
     for (idx, cap) in capabilities.iter().enumerate() {
-        let comma = if idx + 1 < capabilities.len() { "," } else { "" };
+        let comma = if idx + 1 < capabilities.len() {
+            ","
+        } else {
+            ""
+        };
         let _ = writeln!(out, "    {{");
         let _ = writeln!(out, "      \"id\": \"{}\",", escape_json_str(cap.id));
         let _ = writeln!(
@@ -1443,7 +1459,11 @@ fn emit_wasm_policy_json(
 
     let _ = writeln!(out, "  \"denied_ambient_wasi\": [");
     for (idx, denied) in denied_ambient.iter().enumerate() {
-        let comma = if idx + 1 < denied_ambient.len() { "," } else { "" };
+        let comma = if idx + 1 < denied_ambient.len() {
+            ","
+        } else {
+            ""
+        };
         let _ = writeln!(out, "    \"{}\"{comma}", escape_json_str(denied));
     }
     let _ = writeln!(out, "  ],");
@@ -1490,12 +1510,15 @@ fn emit_embedded_no_std_rs(
     let mut seen_events = BTreeSet::new();
     for (idx, tr) in primary_design.transitions.iter().enumerate() {
         let fallback = format!("Cmd{idx}");
-        let ename = unique_name(&to_rust_pascal(&tr.cmd_name, &fallback), '_', &mut seen_events);
+        let ename = unique_name(
+            &to_rust_pascal(&tr.cmd_name, &fallback),
+            '_',
+            &mut seen_events,
+        );
         let param = match (&tr.param_name, &tr.param_ty) {
-            (Some(pn), Some(pt)) => Some((
-                to_rust_snake(pn, "arg"),
-                map_gift_ty_to_no_std_rust(pt),
-            )),
+            (Some(pn), Some(pt)) => {
+                Some((to_rust_snake(pn, "arg"), map_gift_ty_to_no_std_rust(pt)))
+            }
             (None, Some(pt)) => Some(("arg".to_owned(), map_gift_ty_to_no_std_rust(pt))),
             _ => None,
         };
@@ -1525,17 +1548,29 @@ fn emit_embedded_no_std_rs(
         "//! Zero heap allocator, zero `std`, `PTR=4` stack budget: {ptr4_stack_bytes}/{MAX_PTR4_STACK_BYTES} bytes."
     );
     let _ = writeln!(out);
-    let _ = writeln!(out, "/// 32-bit pointer width used for stack-bound verification.");
+    let _ = writeln!(
+        out,
+        "/// 32-bit pointer width used for stack-bound verification."
+    );
     let _ = writeln!(out, "pub const PTR_BYTES: usize = {PTR4_BYTES};");
-    let _ = writeln!(out, "/// Hard worst-case stack budget in bytes (`core_m0` / embedded).");
-    let _ = writeln!(out, "pub const MAX_STACK_BYTES: usize = {MAX_PTR4_STACK_BYTES};");
+    let _ = writeln!(
+        out,
+        "/// Hard worst-case stack budget in bytes (`core_m0` / embedded)."
+    );
+    let _ = writeln!(
+        out,
+        "pub const MAX_STACK_BYTES: usize = {MAX_PTR4_STACK_BYTES};"
+    );
     let _ = writeln!(out, "/// Statically verified `PTR=4` stack usage in bytes.");
     let _ = writeln!(
         out,
         "pub const ESTIMATED_PTR4_STACK_BYTES: usize = {ptr4_stack_bytes};"
     );
     let _ = writeln!(out, "/// Deterministic GFI1 schema fingerprint.");
-    let _ = writeln!(out, "pub const SCHEMA_FINGERPRINT: u64 = 0x{schema_fp:016x};");
+    let _ = writeln!(
+        out,
+        "pub const SCHEMA_FINGERPRINT: u64 = 0x{schema_fp:016x};"
+    );
     let _ = writeln!(out, "/// Fixed outbox capacity (zero heap allocation).");
     let _ = writeln!(
         out,
@@ -1549,7 +1584,10 @@ fn emit_embedded_no_std_rs(
     let _ = writeln!(out);
 
     // StepCtx
-    let _ = writeln!(out, "/// Deterministic execution context passed into `step_in_place`.");
+    let _ = writeln!(
+        out,
+        "/// Deterministic execution context passed into `step_in_place`."
+    );
     let _ = writeln!(out, "#[repr(C)]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct StepCtx {{");
@@ -1560,7 +1598,10 @@ fn emit_embedded_no_std_rs(
     let _ = writeln!(out);
 
     // OutboxItem & FixedOutbox
-    let _ = writeln!(out, "/// Fixed-size telemetry or actuator command emitted by a step.");
+    let _ = writeln!(
+        out,
+        "/// Fixed-size telemetry or actuator command emitted by a step."
+    );
     let _ = writeln!(out, "#[repr(C)]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct OutboxItem {{");
@@ -1575,7 +1616,10 @@ fn emit_embedded_no_std_rs(
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
-    let _ = writeln!(out, "/// Static fixed-capacity outbox buffer (zero allocator).");
+    let _ = writeln!(
+        out,
+        "/// Static fixed-capacity outbox buffer (zero allocator)."
+    );
     let _ = writeln!(out, "#[repr(C)]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct FixedOutbox {{");
@@ -1586,12 +1630,18 @@ fn emit_embedded_no_std_rs(
     let _ = writeln!(out, "impl FixedOutbox {{");
     let _ = writeln!(out, "    pub const fn new() -> Self {{");
     let _ = writeln!(out, "        Self {{");
-    let _ = writeln!(out, "            items: [OutboxItem::empty(); OUTBOX_CAPACITY],");
+    let _ = writeln!(
+        out,
+        "            items: [OutboxItem::empty(); OUTBOX_CAPACITY],"
+    );
     let _ = writeln!(out, "            len: 0,");
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
-    let _ = writeln!(out, "    pub fn push(&mut self, item: OutboxItem) -> Result<(), StepError> {{");
+    let _ = writeln!(
+        out,
+        "    pub fn push(&mut self, item: OutboxItem) -> Result<(), StepError> {{"
+    );
     let _ = writeln!(out, "        if self.len >= OUTBOX_CAPACITY {{");
     let _ = writeln!(out, "            return Err(StepError::OutboxFull);");
     let _ = writeln!(out, "        }}");
@@ -1652,7 +1702,10 @@ fn emit_embedded_no_std_rs(
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
-    let _ = writeln!(out, "    /// Verifies state invariants prior to in-place commit.");
+    let _ = writeln!(
+        out,
+        "    /// Verifies state invariants prior to in-place commit."
+    );
     let _ = writeln!(out, "    pub const fn check_invariants(&self) -> bool {{");
     if let Some(ref field) = first_i64_field {
         let _ = writeln!(out, "        self.{field} >= 0");
@@ -1685,14 +1738,20 @@ fn emit_embedded_no_std_rs(
     let _ = writeln!(out, "        &self.state");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
-    let _ = writeln!(out, "    pub fn state_mut(&mut self) -> &mut {state_ident} {{");
+    let _ = writeln!(
+        out,
+        "    pub fn state_mut(&mut self) -> &mut {state_ident} {{"
+    );
     let _ = writeln!(out, "        &mut self.state");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
     // Event enum
-    let _ = writeln!(out, "/// Fixed-size command/event enum for `step_in_place`.");
+    let _ = writeln!(
+        out,
+        "/// Fixed-size command/event enum for `step_in_place`."
+    );
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub enum {event_ident} {{");
     for (ename, param) in &normalized_events {
@@ -1720,14 +1779,26 @@ fn emit_embedded_no_std_rs(
     let _ = writeln!(out, "    outbox: &mut FixedOutbox,");
     let _ = writeln!(out, ") -> StepDecision {{");
     let _ = writeln!(out, "    let _ = ctx.logical_mono_ns;");
-    let _ = writeln!(out, "    // Phase 1 (Read-Only): stage candidate state without mutating `state`.");
+    let _ = writeln!(
+        out,
+        "    // Phase 1 (Read-Only): stage candidate state without mutating `state`."
+    );
     let _ = writeln!(out, "    let mut candidate = *state;");
-    let _ = writeln!(out, "    let Some(next_step_count) = candidate.step_count.checked_add(1) else {{");
-    let _ = writeln!(out, "        return StepDecision::Rejected(StepError::ArithmeticOverflow);");
+    let _ = writeln!(
+        out,
+        "    let Some(next_step_count) = candidate.step_count.checked_add(1) else {{"
+    );
+    let _ = writeln!(
+        out,
+        "        return StepDecision::Rejected(StepError::ArithmeticOverflow);"
+    );
     let _ = writeln!(out, "    }};");
     let _ = writeln!(out, "    candidate.step_count = next_step_count;");
     let _ = writeln!(out);
-    let _ = writeln!(out, "    let (event_tag, event_payload): (u32, i64) = match *event {{");
+    let _ = writeln!(
+        out,
+        "    let (event_tag, event_payload): (u32, i64) = match *event {{"
+    );
     for (idx, (ename, param)) in normalized_events.iter().enumerate() {
         let tag_u32 = u32::try_from(idx + 1).unwrap_or(u32::MAX);
         match param {
@@ -1781,7 +1852,10 @@ fn emit_embedded_no_std_rs(
     );
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
-    let _ = writeln!(out, "    // Phase 2 (Commit): write verified candidate state in-place.");
+    let _ = writeln!(
+        out,
+        "    // Phase 2 (Commit): write verified candidate state in-place."
+    );
     let _ = writeln!(out, "    if let Err(err) = outbox.push(OutboxItem {{");
     let _ = writeln!(out, "        tag: event_tag,");
     let _ = writeln!(out, "        payload: event_payload,");
@@ -1792,7 +1866,10 @@ fn emit_embedded_no_std_rs(
     let _ = writeln!(out, "    StepDecision::Applied {{ emitted: 1 }}");
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
-    let _ = writeln!(out, "/// Returns `true` when the verified `PTR=4` stack usage fits the 16 KiB limit.");
+    let _ = writeln!(
+        out,
+        "/// Returns `true` when the verified `PTR=4` stack usage fits the 16 KiB limit."
+    );
     let _ = writeln!(out, "pub const fn verify_ptr4_stack_budget() -> bool {{");
     let _ = writeln!(out, "    ESTIMATED_PTR4_STACK_BYTES <= MAX_STACK_BYTES");
     let _ = writeln!(out, "}}");
@@ -1928,11 +2005,7 @@ fn to_wit_ident(raw: &str, fallback: &str) -> String {
         trimmed
     };
 
-    if ident
-        .chars()
-        .next()
-        .is_some_and(|ch| ch.is_ascii_digit())
-    {
+    if ident.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
         ident.insert_str(0, "p-");
     }
 
@@ -2015,11 +2088,7 @@ fn to_rust_snake(raw: &str, fallback: &str) -> String {
         trimmed
     };
 
-    if ident
-        .chars()
-        .next()
-        .is_some_and(|ch| ch.is_ascii_digit())
-    {
+    if ident.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
         ident.insert_str(0, "f_");
     }
 
@@ -2051,11 +2120,7 @@ fn to_rust_pascal(raw: &str, fallback: &str) -> String {
     } else {
         out
     };
-    if ident
-        .chars()
-        .next()
-        .is_some_and(|ch| ch.is_ascii_digit())
-    {
+    if ident.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
         ident.insert_str(0, "Gift");
     }
     ident
@@ -2206,7 +2271,11 @@ pub fn preview_fee(amount: Int) -> Int with Http, Clock {
             emit_multi_target_artifacts("Vault_Edge_PLC", &files).expect("codegen should succeed");
 
         // 1. Validate WebAssembly Component Model WIT structure.
-        assert!(artifacts.wasm_wit.contains("package gift:vault-edge-plc@1.0.0;"));
+        assert!(
+            artifacts
+                .wasm_wit
+                .contains("package gift:vault-edge-plc@1.0.0;")
+        );
         assert!(artifacts.wasm_wit.contains("interface types {"));
         assert!(artifacts.wasm_wit.contains("record transfer-receipt {"));
         assert!(artifacts.wasm_wit.contains("record state-snapshot {"));
@@ -2214,28 +2283,92 @@ pub fn preview_fee(amount: Int) -> Int with Http, Clock {
         assert!(artifacts.wasm_wit.contains("deposit(s64),"));
         assert!(artifacts.wasm_wit.contains("withdraw(s64),"));
         assert!(artifacts.wasm_wit.contains("interface core-engine {"));
-        assert!(artifacts.wasm_wit.contains("preview-fee: func(amount: s64) -> result<s64, core-error>;"));
+        assert!(
+            artifacts
+                .wasm_wit
+                .contains("preview-fee: func(amount: s64) -> result<s64, core-error>;")
+        );
         assert!(artifacts.wasm_wit.contains("world vault-edge-plc-edge {"));
-        assert!(artifacts.wasm_wit.contains("import wasi:clocks/monotonic-clock@0.2.0;"));
-        assert!(artifacts.wasm_wit.contains("import wasi:http/outgoing-handler@0.2.0;"));
-        assert!(artifacts.wasm_wit.contains("import wasi:keyvalue/store@0.2.0;"));
-        assert!(artifacts.wasm_wit.contains("export wasi:http/incoming-handler@0.2.0;"));
+        assert!(
+            artifacts
+                .wasm_wit
+                .contains("import wasi:clocks/monotonic-clock@0.2.0;")
+        );
+        assert!(
+            artifacts
+                .wasm_wit
+                .contains("import wasi:http/outgoing-handler@0.2.0;")
+        );
+        assert!(
+            artifacts
+                .wasm_wit
+                .contains("import wasi:keyvalue/store@0.2.0;")
+        );
+        assert!(
+            artifacts
+                .wasm_wit
+                .contains("export wasi:http/incoming-handler@0.2.0;")
+        );
 
         // 2. Validate Zero-WASI 5-cap policy JSON.
-        assert!(artifacts.wasm_policy_json.contains("\"target\": \"wasm32-wasip2\""));
-        assert!(artifacts.wasm_policy_json.contains("\"zero_wasi_default_deny\": true"));
-        assert!(artifacts.wasm_policy_json.contains("\"max_capabilities\": 5"));
-        assert!(artifacts.wasm_policy_json.contains("\"enabled_capability_count\": 5"));
-        assert!(artifacts.wasm_policy_json.contains("wasi:filesystem/types@0.2.0"));
+        assert!(
+            artifacts
+                .wasm_policy_json
+                .contains("\"target\": \"wasm32-wasip2\"")
+        );
+        assert!(
+            artifacts
+                .wasm_policy_json
+                .contains("\"zero_wasi_default_deny\": true")
+        );
+        assert!(
+            artifacts
+                .wasm_policy_json
+                .contains("\"max_capabilities\": 5")
+        );
+        assert!(
+            artifacts
+                .wasm_policy_json
+                .contains("\"enabled_capability_count\": 5")
+        );
+        assert!(
+            artifacts
+                .wasm_policy_json
+                .contains("wasi:filesystem/types@0.2.0")
+        );
         assert!(artifacts.wasm_policy_json.contains("\"ptr_bytes\": 4"));
-        assert!(artifacts.wasm_policy_json.contains("\"max_stack_bytes\": 16384"));
+        assert!(
+            artifacts
+                .wasm_policy_json
+                .contains("\"max_stack_bytes\": 16384")
+        );
 
         // 3. Validate embedded #![no_std] Rust 2024 module.
-        assert!(artifacts.embedded_no_std_rs.starts_with("#![no_std]\n#![forbid(unsafe_code)]"));
-        assert!(artifacts.embedded_no_std_rs.contains("pub struct VaultLedgerState"));
-        assert!(artifacts.embedded_no_std_rs.contains("pub enum VaultLedgerEvent"));
-        assert!(artifacts.embedded_no_std_rs.contains("pub struct StaticStateHolder"));
-        assert!(artifacts.embedded_no_std_rs.contains("pub fn step_in_place("));
+        assert!(
+            artifacts
+                .embedded_no_std_rs
+                .starts_with("#![no_std]\n#![forbid(unsafe_code)]")
+        );
+        assert!(
+            artifacts
+                .embedded_no_std_rs
+                .contains("pub struct VaultLedgerState")
+        );
+        assert!(
+            artifacts
+                .embedded_no_std_rs
+                .contains("pub enum VaultLedgerEvent")
+        );
+        assert!(
+            artifacts
+                .embedded_no_std_rs
+                .contains("pub struct StaticStateHolder")
+        );
+        assert!(
+            artifacts
+                .embedded_no_std_rs
+                .contains("pub fn step_in_place(")
+        );
         assert!(artifacts.embedded_no_std_rs.contains("checked_add"));
         assert!(artifacts.embedded_no_std_rs.contains("checked_sub"));
         assert!(!artifacts.embedded_no_std_rs.contains("std::"));
@@ -2268,26 +2401,34 @@ pub fn clamp_reading(val: Int) -> Int {
         let artifacts =
             emit_multi_target_artifacts("plc_sensor", &files).expect("pure project should succeed");
         // Only monotonic clock is enabled when no HTTP/KV/WallClock effects or designs are present.
-        assert!(artifacts
-            .wasm_policy_json
-            .contains("\"enabled_capability_count\": 1"));
-        assert!(artifacts
-            .wasm_wit
-            .contains("import wasi:clocks/monotonic-clock@0.2.0;"));
-        assert!(!artifacts
-            .wasm_wit
-            .contains("import wasi:http/outgoing-handler@0.2.0;"));
-        assert!(!artifacts
-            .wasm_wit
-            .contains("import wasi:keyvalue/store@0.2.0;"));
+        assert!(
+            artifacts
+                .wasm_policy_json
+                .contains("\"enabled_capability_count\": 1")
+        );
+        assert!(
+            artifacts
+                .wasm_wit
+                .contains("import wasi:clocks/monotonic-clock@0.2.0;")
+        );
+        assert!(
+            !artifacts
+                .wasm_wit
+                .contains("import wasi:http/outgoing-handler@0.2.0;")
+        );
+        assert!(
+            !artifacts
+                .wasm_wit
+                .contains("import wasi:keyvalue/store@0.2.0;")
+        );
         assert!(artifacts.ptr4_stack_bytes <= MAX_PTR4_STACK_BYTES);
     }
 
     #[test]
     fn rejects_empty_project_name_and_empty_files() {
         let files = sample_vault_files();
-        let err_proj = emit_multi_target_artifacts("   ", &files)
-            .expect_err("blank project name must fail");
+        let err_proj =
+            emit_multi_target_artifacts("   ", &files).expect_err("blank project name must fail");
         assert!(err_proj.contains(ERR_TARGET_INVALID_PROJECT));
 
         let empty_files = BTreeMap::new();
@@ -2318,7 +2459,11 @@ pub fn clamp_reading(val: Int) -> Int {
         );
         let artifacts = emit_multi_target_artifacts("comment_ok", &files)
             .expect("@ inside comments must be allowed");
-        assert!(artifacts.wasm_wit.contains("package gift:comment-ok@1.0.0;"));
+        assert!(
+            artifacts
+                .wasm_wit
+                .contains("package gift:comment-ok@1.0.0;")
+        );
     }
 
     #[test]

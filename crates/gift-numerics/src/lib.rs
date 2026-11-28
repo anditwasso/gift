@@ -912,10 +912,7 @@ mod numerics_axiom_unit_tests {
 
             let (new_from, new_to) =
                 Decimal::<2>::transfer_double_entry(from, to, amt).expect("valid transfer");
-            assert_eq!(
-                transfer_double_entry(from, to, amt),
-                Ok((new_from, new_to))
-            );
+            assert_eq!(transfer_double_entry(from, to, amt), Ok((new_from, new_to)));
             assert_eq!(new_from.mantissa(), from_m - amt_m);
             assert_eq!(new_to.mantissa(), to_m + amt_m);
 

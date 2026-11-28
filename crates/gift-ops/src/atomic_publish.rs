@@ -8,12 +8,10 @@ use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
-
 
 /// A single artifact staged for publication.
 #[derive(Debug, Clone)]
@@ -23,14 +21,12 @@ pub struct PublishArtifact {
     pub bytes: Vec<u8>,
 }
 
-
 /// Digest entry recorded in the manifest for a single published file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ManifestEntry {
     pub blake3: String,
     pub size_bytes: u64,
 }
-
 
 /// Unsigned manifest payload (`BTreeMap` guarantees deterministic lexicographical key serialization).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -40,14 +36,12 @@ pub struct PublishManifestPayload {
     pub entries: BTreeMap<String, ManifestEntry>,
 }
 
-
 /// Complete publish manifest signed with a BLAKE3 keyed MAC.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SignedPublishManifest {
     pub payload: PublishManifestPayload,
     pub signature_blake3_mac: String,
 }
-
 
 /// Atomic filesystem publisher (same-filesystem temp file -> `sync_all` -> `rename` -> directory `fsync` -> BLAKE3 manifest signing).
 #[derive(Debug, Clone)]
@@ -56,10 +50,8 @@ pub struct AtomicPublisher {
     signing_key: [u8; 32],
 }
 
-
 impl AtomicPublisher {
     pub const MANIFEST_FILENAME: &'static str = "PUBLISH_MANIFEST.json";
-
 
     pub fn new(publish_root: impl Into<PathBuf>, signing_key: [u8; 32]) -> Self {
         Self {
@@ -67,7 +59,6 @@ impl AtomicPublisher {
             signing_key,
         }
     }
-
 
     /// Atomically publishes a batch of artifacts and writes `PUBLISH_MANIFEST.json` atomically.
     pub fn publish_batch(
@@ -81,16 +72,13 @@ impl AtomicPublisher {
             source,
         })?;
 
-
         let mut entries = BTreeMap::new();
-
 
         for artifact in artifacts {
             let rel = validate_relative_path(&artifact.relative_path)?;
             reject_symlink_chain(&self.publish_root, &rel)?;
             let target_path = self.publish_root.join(&rel);
             atomic_write_file(&target_path, &artifact.bytes)?;
-
 
             let hash = blake3::hash(&artifact.bytes).to_hex().to_string();
             entries.insert(
@@ -102,13 +90,11 @@ impl AtomicPublisher {
             );
         }
 
-
         let payload = PublishManifestPayload {
             schema_version: "gift.atomic-publish.v1".to_string(),
             release_id: release_id.into(),
             entries,
         };
-
 
         let signature_blake3_mac = sign_payload(&self.signing_key, &payload)?;
         let signed = SignedPublishManifest {
@@ -116,15 +102,12 @@ impl AtomicPublisher {
             signature_blake3_mac,
         };
 
-
         let manifest_bytes = serde_json::to_vec_pretty(&signed)?;
         let manifest_path = self.publish_root.join(Self::MANIFEST_FILENAME);
         atomic_write_file(&manifest_path, &manifest_bytes)?;
 
-
         Ok(signed)
     }
-
 
     /// Verifies the on-disk `PUBLISH_MANIFEST.json` signature and the BLAKE3 digest of every published file.
     pub fn verify_published_root(&self) -> OpsResult<SignedPublishManifest> {
@@ -132,7 +115,6 @@ impl AtomicPublisher {
         reject_symlink_target(&manifest_path)?;
         let raw = read_bounded_bytes(&manifest_path, "读取发布清单")?;
         let signed: SignedPublishManifest = serde_json::from_slice(&raw)?;
-
 
         let expected_sig = sign_payload(&self.signing_key, &signed.payload)?;
         let expected_hash = blake3::Hash::from_hex(&expected_sig).map_err(|_| {
@@ -148,7 +130,6 @@ impl AtomicPublisher {
             }
         })?;
 
-
         // `blake3::Hash::eq` uses constant-time comparison to defend against timing side channels.
         if expected_hash != actual_hash {
             return Err(OpsError::ManifestSignatureMismatch {
@@ -156,7 +137,6 @@ impl AtomicPublisher {
                 actual: signed.signature_blake3_mac,
             });
         }
-
 
         for (rel_str, entry) in &signed.payload.entries {
             let rel = validate_relative_path(rel_str)?;
@@ -173,11 +153,9 @@ impl AtomicPublisher {
             }
         }
 
-
         Ok(signed)
     }
 }
-
 
 /// Same-filesystem atomic write primitive:
 /// 1. Create a unique temporary file in the target directory (avoids cross-mount `EXDEV`)
@@ -191,9 +169,9 @@ pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
     {
         return Err(OpsError::InvalidRelativePath(target_path.to_path_buf()));
     }
-    let parent = target_path.parent().ok_or_else(|| {
-        OpsError::InvalidRelativePath(target_path.to_path_buf())
-    })?;
+    let parent = target_path
+        .parent()
+        .ok_or_else(|| OpsError::InvalidRelativePath(target_path.to_path_buf()))?;
     reject_symlink_target(parent)?;
     reject_symlink_target(target_path)?;
     fs::create_dir_all(parent).map_err(|source| OpsError::Io {
@@ -201,12 +179,10 @@ pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
         source,
     })?;
 
-
     let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let tmp_name = format!(".gift-pub-{pid}-{seq}.tmp");
     let tmp_path = parent.join(tmp_name);
-
 
     let write_res = (|| -> OpsResult<()> {
         let mut tmp_file = OpenOptions::new()
@@ -218,28 +194,23 @@ pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
                 source,
             })?;
 
-
         tmp_file.write_all(bytes).map_err(|source| OpsError::Io {
             context: format!("写入临时文件 {}", tmp_path.display()),
             source,
         })?;
-
 
         tmp_file.sync_all().map_err(|source| OpsError::Io {
             context: format!("fsync 临时文件 {}", tmp_path.display()),
             source,
         })?;
 
-
         Ok(())
     })();
-
 
     if let Err(err) = write_res {
         let _ = fs::remove_file(&tmp_path);
         return Err(err);
     }
-
 
     if let Err(source) = fs::rename(&tmp_path, target_path) {
         let _ = fs::remove_file(&tmp_path);
@@ -253,11 +224,9 @@ pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
         });
     }
 
-
     fsync_dir(parent)?;
     Ok(())
 }
-
 
 fn sign_payload(signing_key: &[u8; 32], payload: &PublishManifestPayload) -> OpsResult<String> {
     let canonical = serde_json::to_vec(payload)?;
@@ -265,7 +234,6 @@ fn sign_payload(signing_key: &[u8; 32], payload: &PublishManifestPayload) -> Ops
         .to_hex()
         .to_string())
 }
-
 
 fn validate_relative_path(raw: &str) -> OpsResult<PathBuf> {
     if raw.is_empty() || raw.contains('\\') || raw.starts_with('/') {
@@ -288,7 +256,6 @@ fn validate_relative_path(raw: &str) -> OpsResult<PathBuf> {
     Ok(path.to_path_buf())
 }
 
-
 fn reject_symlink_target(path: &Path) -> OpsResult<()> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => Err(OpsError::PolicyViolation(format!(
@@ -304,7 +271,6 @@ fn reject_symlink_target(path: &Path) -> OpsResult<()> {
     }
 }
 
-
 fn reject_symlink_chain(root: &Path, rel: &Path) -> OpsResult<()> {
     let mut cur = root.to_path_buf();
     for comp in rel.components() {
@@ -313,7 +279,6 @@ fn reject_symlink_chain(root: &Path, rel: &Path) -> OpsResult<()> {
     }
     Ok(())
 }
-
 
 fn read_bounded_bytes(path: &Path, context: &str) -> OpsResult<Vec<u8>> {
     let file = File::open(path).map_err(|source| OpsError::Io {
@@ -337,7 +302,6 @@ fn read_bounded_bytes(path: &Path, context: &str) -> OpsResult<Vec<u8>> {
     Ok(bytes)
 }
 
-
 #[cfg(unix)]
 fn fsync_dir(dir: &Path) -> OpsResult<()> {
     let dir_file = File::open(dir).map_err(|source| OpsError::Io {
@@ -350,25 +314,21 @@ fn fsync_dir(dir: &Path) -> OpsResult<()> {
     })
 }
 
-
 #[cfg(not(unix))]
 fn fsync_dir(_dir: &Path) -> OpsResult<()> {
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::TestTempDir as TempDir;
 
-
     #[test]
     fn atomic_publish_and_verify_roundtrip() {
         let tmp = TempDir::new().expect("tempdir");
         let key = [0x42u8; 32];
         let publisher = AtomicPublisher::new(tmp.path(), key);
-
 
         let manifest = publisher
             .publish_batch(
@@ -386,19 +346,16 @@ mod tests {
             )
             .expect("publish ok");
 
-
         assert_eq!(manifest.payload.entries.len(), 2);
         let verified = publisher.verify_published_root().expect("verify ok");
         assert_eq!(manifest, verified);
     }
-
 
     #[test]
     fn detects_post_publish_tampering_and_path_traversal() {
         let tmp = TempDir::new().expect("tempdir");
         let key = [0x11u8; 32];
         let publisher = AtomicPublisher::new(tmp.path(), key);
-
 
         // Block path traversal.
         let err = publisher
@@ -412,7 +369,6 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, OpsError::InvalidRelativePath(_)));
 
-
         // Tamper with an on-disk file after a valid publish.
         publisher
             .publish_batch(
@@ -424,7 +380,6 @@ mod tests {
             )
             .expect("publish ok");
         fs::write(tmp.path().join("state.json"), b"tampered").expect("tamper");
-
 
         let verify_err = publisher.verify_published_root().unwrap_err();
         assert!(matches!(verify_err, OpsError::ArtifactHashMismatch { .. }));

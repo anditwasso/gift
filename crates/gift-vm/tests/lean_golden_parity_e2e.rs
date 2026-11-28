@@ -202,8 +202,14 @@ fn evidence_level_lattice_monotonicity_and_anti_laundering() {
 
     for &a in &levels {
         assert_eq!(a.meet(a), a);
-        assert_eq!(EvidenceLevelMirror::Draft.meet(a), EvidenceLevelMirror::Draft);
-        assert_eq!(a.meet(EvidenceLevelMirror::Draft), EvidenceLevelMirror::Draft);
+        assert_eq!(
+            EvidenceLevelMirror::Draft.meet(a),
+            EvidenceLevelMirror::Draft
+        );
+        assert_eq!(
+            a.meet(EvidenceLevelMirror::Draft),
+            EvidenceLevelMirror::Draft
+        );
         assert_eq!(EvidenceLevelMirror::Proven.meet(a), a);
         assert_eq!(a.meet(EvidenceLevelMirror::Proven), a);
 
@@ -294,12 +300,12 @@ fn lean_rust_golden_vectors_full_parity() {
 
         match vec_entry.expected_outcome.as_str() {
             "Halted" => {
-                let expected_val_str = vec_entry
-                    .expected_value
-                    .as_deref()
-                    .unwrap_or_else(|| {
-                        panic!("{}: Halted vector missing expected_value", vec_entry.vector_id)
-                    });
+                let expected_val_str = vec_entry.expected_value.as_deref().unwrap_or_else(|| {
+                    panic!(
+                        "{}: Halted vector missing expected_value",
+                        vec_entry.vector_id
+                    )
+                });
                 let expected_val = expected_val_str.parse::<i128>().unwrap_or_else(|e| {
                     panic!(
                         "{}: invalid expected_value '{expected_val_str}': {e}",
@@ -377,7 +383,10 @@ fn lean_rust_golden_vectors_full_parity() {
 
                 let expected_flag: i128 = if expected_valid { 1 } else { 0 };
                 let expected_val_str = vec_entry.expected_value.as_deref().unwrap_or_else(|| {
-                    panic!("{}: Wall 2 vector missing expected_value", vec_entry.vector_id)
+                    panic!(
+                        "{}: Wall 2 vector missing expected_value",
+                        vec_entry.vector_id
+                    )
                 });
                 assert_eq!(
                     expected_val_str,

@@ -301,24 +301,12 @@ theorem hop1_s2h_preserves (e : SurfaceExpr) :
   | ifElse c _ _ ihc iht ihf =>
     intro env
     simp only [lowerS2H, evalHir, evalSurfaceEnv, ihc env, iht env, ihf env]
-    cases evalSurfaceEnv env c with
-    | vInt _ => rfl
-    | vBool bv => cases bv <;> rfl
-    | vErr => rfl
   | andAlso a _ iha ihb =>
     intro env
     simp only [lowerS2H, evalHir, evalSurfaceEnv, iha env, ihb env]
-    cases evalSurfaceEnv env a with
-    | vInt _ => rfl
-    | vBool bv => cases bv <;> rfl
-    | vErr => rfl
   | orElse a _ iha ihb =>
     intro env
     simp only [lowerS2H, evalHir, evalSurfaceEnv, iha env, ihb env]
-    cases evalSurfaceEnv env a with
-    | vInt _ => rfl
-    | vBool bv => cases bv <;> rfl
-    | vErr => rfl
   | letIn _ _ ihr ihb =>
     intro env
     simp only [lowerS2H, evalHir, evalSurfaceEnv, ihr env, ihb]
@@ -339,10 +327,6 @@ theorem hop2_h2t_preserves (h : HirExpr) :
   | branch c _ _ ihc iht ihf =>
     intro env
     simp only [lowerH2T, evalThir, evalHir, ihc env, iht env, ihf env]
-    cases evalHir env c with
-    | vInt _ => rfl
-    | vBool bv => cases bv <;> rfl
-    | vErr => rfl
   | letBind _ _ ihr ihb =>
     intro env
     simp only [lowerH2T, evalThir, evalHir, ihr env, ihb]
@@ -362,10 +346,6 @@ theorem hop3_t2m_vm_preserves (t : ThirExpr) :
   | tCond c _ _ _ ihc iht ihf =>
     intro env
     simp only [lowerT2M, evalVmEnv, evalThir, ihc env, iht env, ihf env]
-    cases evalThir env c with
-    | vInt _ => rfl
-    | vBool bv => cases bv <;> rfl
-    | vErr => rfl
   | tLet _ _ _ _ ihr ihb =>
     intro env
     simp only [lowerT2M, evalVmEnv, evalThir, ihr env, ihb]
@@ -518,7 +498,7 @@ theorem cellCertificate_nonempty_metadata (c : CellId) :
   cases c with
   | mk r k =>
     unfold cellCertificate
-    cases fin4ToAxis4 r <;> cases fin4ToAxis4 k <;> decide
+    cases fin4ToAxis4 r <;> cases fin4ToAxis4 k <;> decide +revert
 
 /-- Explicit enumeration of all 16 cells of the 4×4 Proof Matrix. -/
 def all16Cells : List CellId :=
@@ -587,7 +567,7 @@ theorem allProvable_iff_all_decidable (bs : List Bool) :
   | cons b rest ih =>
     cases b with
     | true =>
-      simp [classifyObligation, ih]
+      simp [classifyObligation]
     | false =>
       simp [classifyObligation]
 

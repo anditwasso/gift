@@ -6,13 +6,17 @@
 //!
 //! Bundles a polished Rust-0 module body into a standalone, reproducible,
 //! `no_std`-compatible Rust 2024 Cargo crate containing:
-//! - `Cargo.toml` with strict `[lints.rust]`, `[lints.clippy]`, full LTO
+//!
+//!   `Cargo.toml` with strict `[lints.rust]`, `[lints.clippy]`, full LTO
 //!   `[profile.release]`, optional `wasm_cdylib` crate-type, and dual `std` /
 //!   `no_std` feature wiring;
-//! - `src/lib.rs` prefixed with `#![forbid(unsafe_code)]`,
+//!
+//!   `src/lib.rs` prefixed with `#![forbid(unsafe_code)]`,
 //!   `#![cfg_attr(not(feature = "std"), no_std)]`, and a canonical module doc header;
-//! - `rustfmt.toml` targeting Rust 2024 with `max_width = 100`;
-//! - `clippy.toml` pinning `msrv = "1.85.0"`.
+//!
+//!   `rustfmt.toml` targeting Rust 2024 with `max_width = 100`;
+//!
+//!   `clippy.toml` pinning `msrv = "1.85.0"`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -85,10 +89,7 @@ impl EmittedRustCrate {
     /// Returns the combined UTF-8 byte length across all emitted files.
     #[must_use]
     pub fn total_bytes(&self) -> usize {
-        self.cargo_toml.len()
-            + self.lib_rs.len()
-            + self.rustfmt_toml.len()
-            + self.clippy_toml.len()
+        self.cargo_toml.len() + self.lib_rs.len() + self.rustfmt_toml.len() + self.clippy_toml.len()
     }
 }
 
@@ -286,57 +287,11 @@ fn normalize_rust0_body(raw: &str) -> String {
 
 fn reserved_rust_keywords() -> BTreeSet<&'static str> {
     BTreeSet::from([
-        "abstract",
-        "as",
-        "async",
-        "await",
-        "become",
-        "box",
-        "break",
-        "const",
-        "continue",
-        "crate",
-        "do",
-        "dyn",
-        "else",
-        "enum",
-        "extern",
-        "false",
-        "final",
-        "fn",
-        "for",
-        "gen",
-        "if",
-        "impl",
-        "in",
-        "let",
-        "loop",
-        "macro",
-        "match",
-        "mod",
-        "move",
-        "mut",
-        "override",
-        "priv",
-        "pub",
-        "ref",
-        "return",
-        "self",
-        "static",
-        "struct",
-        "super",
-        "trait",
-        "true",
-        "try",
-        "type",
-        "typeof",
-        "unsafe",
-        "unsized",
-        "use",
-        "virtual",
-        "where",
-        "while",
-        "yield",
+        "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
+        "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
+        "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub",
+        "ref", "return", "self", "static", "struct", "super", "trait", "true", "try", "type",
+        "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
     ])
 }
 
@@ -469,16 +424,32 @@ mod tests {
             panic!("expected valid default crate emission");
         };
 
-        assert!(crate_bundle.cargo_toml.contains("name = \"gift-ledger-core\""));
+        assert!(
+            crate_bundle
+                .cargo_toml
+                .contains("name = \"gift-ledger-core\"")
+        );
         assert!(crate_bundle.cargo_toml.contains("version = \"0.1.0\""));
         assert!(crate_bundle.cargo_toml.contains("edition = \"2024\""));
-        assert!(crate_bundle.cargo_toml.contains("rust-version = \"1.85.0\""));
+        assert!(
+            crate_bundle
+                .cargo_toml
+                .contains("rust-version = \"1.85.0\"")
+        );
         assert!(crate_bundle.cargo_toml.contains("license = \"MPL-2.0\""));
-        assert!(crate_bundle.cargo_toml.contains("name = \"gift_ledger_core\""));
+        assert!(
+            crate_bundle
+                .cargo_toml
+                .contains("name = \"gift_ledger_core\"")
+        );
         assert!(crate_bundle.cargo_toml.contains("crate-type = [\"rlib\"]"));
         assert!(crate_bundle.cargo_toml.contains("default = [\"std\"]"));
         assert!(crate_bundle.cargo_toml.contains("std = []"));
-        assert!(crate_bundle.cargo_toml.contains("[lints.rust]\nunsafe_code = \"forbid\""));
+        assert!(
+            crate_bundle
+                .cargo_toml
+                .contains("[lints.rust]\nunsafe_code = \"forbid\"")
+        );
         assert!(
             crate_bundle
                 .cargo_toml
@@ -516,7 +487,11 @@ mod tests {
 
         assert!(crate_bundle.cargo_toml.contains("default = []"));
         assert!(crate_bundle.cargo_toml.contains("std = []"));
-        assert!(crate_bundle.cargo_toml.contains("license = \"Apache-2.0 OR MIT\""));
+        assert!(
+            crate_bundle
+                .cargo_toml
+                .contains("license = \"Apache-2.0 OR MIT\"")
+        );
         assert!(crate_bundle.lib_rs.contains("no_std by default"));
         assert!(
             crate_bundle
@@ -539,7 +514,11 @@ mod tests {
             panic!("expected valid wasm cdylib crate emission");
         };
 
-        assert!(crate_bundle.cargo_toml.contains("name = \"gift_wasm_edge\""));
+        assert!(
+            crate_bundle
+                .cargo_toml
+                .contains("name = \"gift_wasm_edge\"")
+        );
         assert!(
             crate_bundle
                 .cargo_toml
@@ -645,7 +624,11 @@ mod tests {
         assert!(!crate_bundle.lib_rs.contains('\r'));
         assert!(!crate_bundle.lib_rs.contains("\n\n\n"));
         for line in crate_bundle.lib_rs.lines() {
-            assert_eq!(line, line.trim_end(), "line has trailing whitespace: {line:?}");
+            assert_eq!(
+                line,
+                line.trim_end(),
+                "line has trailing whitespace: {line:?}"
+            );
         }
         assert!(crate_bundle.lib_rs.ends_with('\n'));
     }

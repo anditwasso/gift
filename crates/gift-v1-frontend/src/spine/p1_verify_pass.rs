@@ -388,8 +388,7 @@ fn collect_p1_ast_asserts_expr(expr: &Expr, counts: &mut P1AstVerifyCounts) {
             if name == "check" {
                 counts.check_call_obligations = counts.check_call_obligations.saturating_add(1);
             } else if matches!(name.as_str(), "assert" | "require" | "ensure") {
-                counts.other_assert_obligations =
-                    counts.other_assert_obligations.saturating_add(1);
+                counts.other_assert_obligations = counts.other_assert_obligations.saturating_add(1);
             }
             for arg in args {
                 collect_p1_ast_asserts_expr(arg, counts);
@@ -472,118 +471,116 @@ pub fn verify_p1_program_ir_spine(
 
     while idx < tokens.len() {
         let tok = &tokens[idx];
-        if let P1TokenKind::Ident(kw) = &tok.kind {
-            if is_p1_contract_keyword(kw) {
-                let is_field_access = matches!(prev_sig, Some(P1TokenKind::Dot));
-                let is_decl_name = matches!(
-                    prev_sig,
-                    Some(P1TokenKind::Ident(prev)) if is_p1_decl_introducer(prev)
-                );
+        if let P1TokenKind::Ident(kw) = &tok.kind
+            && is_p1_contract_keyword(kw)
+        {
+            let is_field_access = matches!(prev_sig, Some(P1TokenKind::Dot));
+            let is_decl_name = matches!(
+                prev_sig,
+                Some(P1TokenKind::Ident(prev)) if is_p1_decl_introducer(prev)
+            );
 
-                // Peek next non-newline token to avoid treating `check: Bool` or `keep = 1`
-                // as a P-1 contract clause.
-                let mut next_sig_idx = idx + 1;
-                while next_sig_idx < tokens.len()
-                    && matches!(tokens[next_sig_idx].kind, P1TokenKind::Newline)
-                {
-                    next_sig_idx += 1;
-                }
-                let is_typed_or_assigned_ident = tokens.get(next_sig_idx).is_some_and(|next| {
-                    matches!(next.kind, P1TokenKind::Colon)
-                        || matches!(&next.kind, P1TokenKind::Op(op) if op == "=")
-                });
+            // Peek next non-newline token to avoid treating `check: Bool` or `keep = 1`
+            // as a P-1 contract clause.
+            let mut next_sig_idx = idx + 1;
+            while next_sig_idx < tokens.len()
+                && matches!(tokens[next_sig_idx].kind, P1TokenKind::Newline)
+            {
+                next_sig_idx += 1;
+            }
+            let is_typed_or_assigned_ident = tokens.get(next_sig_idx).is_some_and(|next| {
+                matches!(next.kind, P1TokenKind::Colon)
+                    || matches!(&next.kind, P1TokenKind::Op(op) if op == "=")
+            });
 
-                if !is_field_access && !is_decl_name && !is_typed_or_assigned_ident {
-                    let kw_line = tok.line;
-                    let mut j = idx + 1;
-                    let mut paren_depth: usize = 0;
-                    let mut brace_depth: usize = 0;
-                    let mut bracket_depth: usize = 0;
-                    let mut body_tokens: Vec<&P1Token> = Vec::new();
+            if !is_field_access && !is_decl_name && !is_typed_or_assigned_ident {
+                let kw_line = tok.line;
+                let mut j = idx + 1;
+                let mut paren_depth: usize = 0;
+                let mut brace_depth: usize = 0;
+                let mut bracket_depth: usize = 0;
+                let mut body_tokens: Vec<&P1Token> = Vec::new();
 
-                    while j < tokens.len() {
-                        let cur = &tokens[j];
-                        let at_top = paren_depth == 0 && brace_depth == 0 && bracket_depth == 0;
-                        if at_top {
-                            match &cur.kind {
-                                P1TokenKind::Newline
-                                | P1TokenKind::Semicolon
-                                | P1TokenKind::RBrace
-                                | P1TokenKind::RParen
-                                | P1TokenKind::RBracket => break,
-                                P1TokenKind::Ident(next_kw)
-                                    if is_p1_contract_keyword(next_kw) =>
-                                {
-                                    break;
-                                }
-                                _ => {}
-                            }
-                        }
-
-                        match cur.kind {
-                            P1TokenKind::LParen => paren_depth += 1,
-                            P1TokenKind::RParen => paren_depth = paren_depth.saturating_sub(1),
-                            P1TokenKind::LBrace => brace_depth += 1,
-                            P1TokenKind::RBrace => brace_depth = brace_depth.saturating_sub(1),
-                            P1TokenKind::LBracket => bracket_depth += 1,
-                            P1TokenKind::RBracket => {
-                                bracket_depth = bracket_depth.saturating_sub(1);
+                while j < tokens.len() {
+                    let cur = &tokens[j];
+                    let at_top = paren_depth == 0 && brace_depth == 0 && bracket_depth == 0;
+                    if at_top {
+                        match &cur.kind {
+                            P1TokenKind::Newline
+                            | P1TokenKind::Semicolon
+                            | P1TokenKind::RBrace
+                            | P1TokenKind::RParen
+                            | P1TokenKind::RBracket => break,
+                            P1TokenKind::Ident(next_kw) if is_p1_contract_keyword(next_kw) => {
+                                break;
                             }
                             _ => {}
                         }
-
-                        if !matches!(cur.kind, P1TokenKind::Newline) {
-                            body_tokens.push(cur);
-                        }
-                        j += 1;
                     }
 
-                    if body_tokens.is_empty() {
-                        errors.push(format!(
-                            "E-VER-P1-SYNTAX: line {kw_line}: empty `{kw}` contract clause"
-                        ));
-                    } else if body_tokens.len() == 2
-                        && matches!(body_tokens[0].kind, P1TokenKind::LBrace)
-                        && matches!(body_tokens[1].kind, P1TokenKind::RBrace)
-                    {
-                        errors.push(format!(
-                            "E-VER-P1-SYNTAX: line {kw_line}: empty block in `{kw}` contract clause"
-                        ));
-                    } else if paren_depth > 0 || brace_depth > 0 || bracket_depth > 0 {
-                        errors.push(format!(
+                    match cur.kind {
+                        P1TokenKind::LParen => paren_depth += 1,
+                        P1TokenKind::RParen => paren_depth = paren_depth.saturating_sub(1),
+                        P1TokenKind::LBrace => brace_depth += 1,
+                        P1TokenKind::RBrace => brace_depth = brace_depth.saturating_sub(1),
+                        P1TokenKind::LBracket => bracket_depth += 1,
+                        P1TokenKind::RBracket => {
+                            bracket_depth = bracket_depth.saturating_sub(1);
+                        }
+                        _ => {}
+                    }
+
+                    if !matches!(cur.kind, P1TokenKind::Newline) {
+                        body_tokens.push(cur);
+                    }
+                    j += 1;
+                }
+
+                if body_tokens.is_empty() {
+                    errors.push(format!(
+                        "E-VER-P1-SYNTAX: line {kw_line}: empty `{kw}` contract clause"
+                    ));
+                } else if body_tokens.len() == 2
+                    && matches!(body_tokens[0].kind, P1TokenKind::LBrace)
+                    && matches!(body_tokens[1].kind, P1TokenKind::RBrace)
+                {
+                    errors.push(format!(
+                        "E-VER-P1-SYNTAX: line {kw_line}: empty block in `{kw}` contract clause"
+                    ));
+                } else if paren_depth > 0 || brace_depth > 0 || bracket_depth > 0 {
+                    errors.push(format!(
                             "E-VER-P1-SYNTAX: line {kw_line}: unclosed delimiter in `{kw}` contract clause"
                         ));
-                    } else if let Some(last) = body_tokens.last() {
-                        match &last.kind {
-                            P1TokenKind::Op(op) if is_p1_dangling_trailing_op(op) => {
-                                errors.push(format!(
+                } else if let Some(last) = body_tokens.last() {
+                    match &last.kind {
+                        P1TokenKind::Op(op) if is_p1_dangling_trailing_op(op) => {
+                            errors.push(format!(
                                     "E-VER-P1-SYNTAX: line {kw_line}: incomplete `{kw}` contract clause ending with `{op}`"
                                 ));
-                            }
-                            P1TokenKind::Comma | P1TokenKind::Dot | P1TokenKind::Colon => {
-                                errors.push(format!(
+                        }
+                        P1TokenKind::Comma | P1TokenKind::Dot | P1TokenKind::Colon => {
+                            errors.push(format!(
                                     "E-VER-P1-SYNTAX: line {kw_line}: incomplete `{kw}` contract clause ending with punctuation"
                                 ));
-                            }
-                            _ => match kw.as_str() {
-                                "always" => src_always_obligations += 1,
-                                "keep" => src_keep_obligations += 1,
-                                "never" => src_never_obligations += 1,
-                                "check" => src_check_obligations += 1,
-                                "by" => src_by_evidence_links += 1,
-                                _ => {}
-                            },
                         }
+                        _ => match kw.as_str() {
+                            "always" => src_always_obligations += 1,
+                            "keep" => src_keep_obligations += 1,
+                            "never" => src_never_obligations += 1,
+                            "check" => src_check_obligations += 1,
+                            "by" => src_by_evidence_links += 1,
+                            _ => {}
+                        },
                     }
-
-                    if let Some(last) = body_tokens.last() {
-                        prev_sig = Some(&last.kind);
-                    } else {
-                        prev_sig = Some(&tok.kind);
-                    }
-                    idx = j;
-                    continue;
                 }
+
+                if let Some(last) = body_tokens.last() {
+                    prev_sig = Some(&last.kind);
+                } else {
+                    prev_sig = Some(&tok.kind);
+                }
+                idx = j;
+                continue;
             }
         }
 
@@ -640,7 +637,8 @@ pub fn verify_p1_program_ir_spine(
                     .iter()
                     .filter(|c| c.wall2_verified)
                     .count();
-                ir_by_evidence_links = certified_designs.saturating_add(verified.spec_receipt_count);
+                ir_by_evidence_links =
+                    certified_designs.saturating_add(verified.spec_receipt_count);
             }
             Err(diags) => {
                 for diag in diags {
@@ -697,7 +695,6 @@ pub fn verify_p1_source_spine(source: &str) -> Result<P1VerificationCertificate,
     verify_p1_program_ir_spine(&parsed_program, source)
 }
 
-
 // ============================================================================
 // Wave V Track 4: Cross-Module Assume-Guarantee Cache & 3-Tier SMT Portfolio
 // ============================================================================
@@ -718,7 +715,6 @@ impl ContractClauseKind {
             ContractClauseKind::Never => "never",
         }
     }
-
 }
 
 /// Cached cross-module Assume-Guarantee contract summary for a verified Gift module.
@@ -759,7 +755,14 @@ impl AssumeGuaranteeCache {
 
     /// Computes a deterministic SHA-256 hex digest of module source text.
     pub fn compute_source_digest(source: &str) -> String {
-        format!("sha256:{:x}", sha2::Sha256::digest(source.as_bytes()))
+        let digest = sha2::Sha256::digest(source.as_bytes());
+        format!(
+            "sha256:{}",
+            digest
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        )
     }
 
     /// Looks up a verified summary matching both `module_name` and `source_digest`.
@@ -789,11 +792,11 @@ impl AssumeGuaranteeCache {
             self.hits = self.hits.saturating_add(1);
             return Some(summary.clone());
         }
-        if let Some((parent, _)) = dep_path.rsplit_once('.') {
-            if let Some(summary) = self.entries.get(parent).filter(|s| s.verified) {
-                self.hits = self.hits.saturating_add(1);
-                return Some(summary.clone());
-            }
+        if let Some((parent, _)) = dep_path.rsplit_once('.')
+            && let Some(summary) = self.entries.get(parent).filter(|s| s.verified)
+        {
+            self.hits = self.hits.saturating_add(1);
+            return Some(summary.clone());
         }
         self.misses = self.misses.saturating_add(1);
         None
@@ -1000,10 +1003,10 @@ impl QfIdlIntervalSolver {
 
         // Fast O(V) interval contradiction check.
         for (lo, hi) in intervals.values() {
-            if let (Some(l), Some(h)) = (*lo, *hi) {
-                if l > h {
-                    return Some(false);
-                }
+            if let (Some(l), Some(h)) = (*lo, *hi)
+                && l > h
+            {
+                return Some(false);
             }
         }
 
@@ -1088,7 +1091,11 @@ impl QfIdlIntervalSolver {
         if r == 0 { q } else { q.saturating_add(1) }
     }
 
-    fn tighten_upper(intervals: &mut BTreeMap<usize, (Option<i128>, Option<i128>)>, id: usize, hi: i128) {
+    fn tighten_upper(
+        intervals: &mut BTreeMap<usize, (Option<i128>, Option<i128>)>,
+        id: usize,
+        hi: i128,
+    ) {
         let entry = intervals.entry(id).or_insert((None, None));
         entry.1 = Some(match entry.1 {
             Some(cur) => cur.min(hi),
@@ -1096,7 +1103,11 @@ impl QfIdlIntervalSolver {
         });
     }
 
-    fn tighten_lower(intervals: &mut BTreeMap<usize, (Option<i128>, Option<i128>)>, id: usize, lo: i128) {
+    fn tighten_lower(
+        intervals: &mut BTreeMap<usize, (Option<i128>, Option<i128>)>,
+        id: usize,
+        lo: i128,
+    ) {
         let entry = intervals.entry(id).or_insert((None, None));
         entry.0 = Some(match entry.0 {
             Some(cur) => cur.max(lo),
@@ -1140,11 +1151,7 @@ impl QfIdlIntervalSolver {
                 if c1.saturating_add(c2) != 0 {
                     return None;
                 }
-                let (pos_var, neg_var, mag) = if c1 > 0 {
-                    (v1, v2, c1)
-                } else {
-                    (v2, v1, c2)
-                };
+                let (pos_var, neg_var, mag) = if c1 > 0 { (v1, v2, c1) } else { (v2, v1, c2) };
                 let u = Self::var_id(var_ids, pos_var);
                 let v = Self::var_id(var_ids, neg_var);
                 let w = Self::floor_div_pos(bound, mag);
@@ -1174,13 +1181,9 @@ impl QfIdlIntervalSolver {
         };
         match op {
             CmpOp::Le => Self::encode_le_into_qf_idl(lhs, rhs, var_ids, intervals, edges),
-            CmpOp::Lt => Self::encode_le_into_qf_idl(
-                lhs,
-                rhs.saturating_sub(1),
-                var_ids,
-                intervals,
-                edges,
-            ),
+            CmpOp::Lt => {
+                Self::encode_le_into_qf_idl(lhs, rhs.saturating_sub(1), var_ids, intervals, edges)
+            }
             CmpOp::Ge => Self::encode_le_into_qf_idl(
                 &neg_lhs,
                 rhs.saturating_neg(),
@@ -1245,27 +1248,23 @@ impl QfIdlIntervalSolver {
         let mut neg_query = assumption_exprs.clone();
         neg_query.push(ConstraintExpr::Not(Box::new(effective_target.clone())));
         match Self::check_conjunction_sat(&neg_query) {
-            Some(false) => {
-                return Tier1Outcome::Discharged {
-                    witness: format!(
-                        "tier1-qf-idl-interval-unsat({}:{})",
-                        obligation.id, obligation.smt_logic
-                    ),
-                };
-            }
+            Some(false) => Tier1Outcome::Discharged {
+                witness: format!(
+                    "tier1-qf-idl-interval-unsat({}:{})",
+                    obligation.id, obligation.smt_logic
+                ),
+            },
             Some(true) => {
                 // If this obligation introduces unconstrained interface variables (no direct contradiction),
                 // check whether `assumptions && effective_target` is satisfiable.
                 assumption_exprs.push(effective_target.clone());
                 match Self::check_conjunction_sat(&assumption_exprs) {
-                    Some(false) => {
-                        return Tier1Outcome::ConflictDetected {
-                            reason: format!(
-                                "obligation `{}` contradicts assumed state/contracts in QF_IDL",
-                                obligation.id
-                            ),
-                        };
-                    }
+                    Some(false) => Tier1Outcome::ConflictDetected {
+                        reason: format!(
+                            "obligation `{}` contradicts assumed state/contracts in QF_IDL",
+                            obligation.id
+                        ),
+                    },
                     Some(true) => {
                         let target_vars = collect_constraint_vars(&effective_target);
                         let context_vars = collect_clauses_vars(assumptions);
@@ -1279,16 +1278,14 @@ impl QfIdlIntervalSolver {
                                 ),
                             };
                         }
-                        return Tier1Outcome::EscalateToTier2 {
+                        Tier1Outcome::EscalateToTier2 {
                             reason: "QF_IDL did not derive entailment; escalating to Tier 2 SMT portfolio".to_string(),
-                        };
+                        }
                     }
-                    None => {
-                        return Tier1Outcome::EscalateToTier2 {
-                            reason: "multi-variable linear or symbolic context requires Tier 2 SMT"
-                                .to_string(),
-                        };
-                    }
+                    None => Tier1Outcome::EscalateToTier2 {
+                        reason: "multi-variable linear or symbolic context requires Tier 2 SMT"
+                            .to_string(),
+                    },
                 }
             }
             None => Tier1Outcome::EscalateToTier2 {
@@ -1330,10 +1327,18 @@ pub struct AletheProofHandle {
 /// Result status returned by an individual Tier 2 SMT portfolio worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SmtSolverStatus {
-    Unsat { alethe_proof_handle: AletheProofHandle },
-    Sat { model_hint: String },
-    Unknown { reason: String },
-    Timeout { elapsed_ms: u64 },
+    Unsat {
+        alethe_proof_handle: AletheProofHandle,
+    },
+    Sat {
+        model_hint: String,
+    },
+    Unknown {
+        reason: String,
+    },
+    Timeout {
+        elapsed_ms: u64,
+    },
 }
 
 /// Outcome of a concurrent `Z3` + `cvc5` SMT-LIB2 Portfolio race.
@@ -1419,17 +1424,25 @@ fn evaluate_linear_portfolio_worker(
             neg_clauses.len().saturating_add(2),
             smtlib2_query
         );
+        let alethe_hash = sha2::Sha256::digest(alethe_payload.as_bytes());
         let alethe_digest = format!(
-            "alethe:sha256:{:x}",
-            sha2::Sha256::digest(alethe_payload.as_bytes())
+            "alethe:sha256:{}",
+            alethe_hash
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
         );
         let gfc1_payload = format!(
             "GFC1-V2|{}|{}|{}",
             obligation.id, obligation.smt_logic, alethe_digest
         );
+        let gfc1_hash = sha2::Sha256::digest(gfc1_payload.as_bytes());
         let gfc1_v2_cert_digest = format!(
-            "GFC1-V2-ALETHE:{:x}",
-            sha2::Sha256::digest(gfc1_payload.as_bytes())
+            "GFC1-V2-ALETHE:{}",
+            gfc1_hash
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
         );
         let handle = AletheProofHandle {
             handle_id: format!("alethe-{}-{}", backend.as_str(), obligation.id),
@@ -1477,17 +1490,25 @@ fn evaluate_linear_portfolio_worker(
             pos_clauses.len().saturating_add(1),
             smtlib2_query
         );
+        let alethe_hash = sha2::Sha256::digest(alethe_payload.as_bytes());
         let alethe_digest = format!(
-            "alethe:sha256:{:x}",
-            sha2::Sha256::digest(alethe_payload.as_bytes())
+            "alethe:sha256:{}",
+            alethe_hash
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
         );
         let gfc1_payload = format!(
             "GFC1-V2|{}|{}|{}",
             obligation.id, obligation.smt_logic, alethe_digest
         );
+        let gfc1_hash = sha2::Sha256::digest(gfc1_payload.as_bytes());
         let gfc1_v2_cert_digest = format!(
-            "GFC1-V2-ALETHE:{:x}",
-            sha2::Sha256::digest(gfc1_payload.as_bytes())
+            "GFC1-V2-ALETHE:{}",
+            gfc1_hash
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
         );
         return SmtSolverStatus::Unsat {
             alethe_proof_handle: AletheProofHandle {
@@ -1618,10 +1639,13 @@ pub enum TierResolution {
 }
 
 /// Three-tier SMT verification portfolio scheduler:
-/// - **Tier 1**: millisecond in-process `QF_IDL` / interval arithmetic solver.
-/// - **Tier 2**: concurrent `Z3` + `cvc5` SMT-LIB2 portfolio race binding an
+///
+///   **Tier 1**: millisecond in-process `QF_IDL` / interval arithmetic solver.
+///
+///   **Tier 2**: concurrent `Z3` + `cvc5` SMT-LIB2 portfolio race binding an
 ///   [`AletheProofHandle`] and `GFC1 v2` certificate digest on the first `unsat`.
-/// - **Tier 3**: timeout / undecidable / conflict rescue invoking MARCO MUS to
+///
+///   **Tier 3**: timeout / undecidable / conflict rescue invoking MARCO MUS to
 ///   pinpoint minimal conflicting cores and emit `by` lemma or Lean 4 offload advice.
 #[derive(Debug, Clone, Default)]
 pub struct PortfolioVerificationScheduler {
@@ -1903,10 +1927,10 @@ fn collect_clauses_vars(clauses: &[InvariantClause]) -> BTreeSet<String> {
 }
 
 fn extract_module_name(program: &Program, source: &str) -> String {
-    if let Some(m) = &program.module {
-        if !m.path.is_empty() {
-            return m.path.join(".");
-        }
+    if let Some(m) = &program.module
+        && !m.path.is_empty()
+    {
+        return m.path.join(".");
     }
     // Fallback: scan surface `module foo.bar;` when source uses P-1 surface extensions.
     for line in source.lines() {
@@ -1927,12 +1951,12 @@ fn extract_module_name(program: &Program, source: &str) -> String {
     }
     for line in source.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("design ") {
-            if let Some(name) = rest.split_whitespace().next() {
-                let clean = name.trim_end_matches('{').trim();
-                if !clean.is_empty() {
-                    return clean.to_string();
-                }
+        if let Some(rest) = trimmed.strip_prefix("design ")
+            && let Some(name) = rest.split_whitespace().next()
+        {
+            let clean = name.trim_end_matches('{').trim();
+            if !clean.is_empty() {
+                return clean.to_string();
             }
         }
     }
@@ -1968,19 +1992,15 @@ fn extract_state_inits(program: &Program, source: &str) -> BTreeMap<String, i128
     // Also scan surface `state name: Int = 1000` lines when P-1 surface syntax didn't parse into AST.
     for line in source.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("state ") {
-            if let Some((lhs, rhs)) = rest.split_once('=') {
-                let var_name = lhs
-                    .split(':')
-                    .next()
-                    .unwrap_or("")
-                    .trim();
-                let val_str = rhs.trim().trim_end_matches(';').trim();
-                if !var_name.is_empty() {
-                    if let Ok(v) = val_str.parse::<i128>() {
-                        inits.entry(var_name.to_string()).or_insert(v);
-                    }
-                }
+        if let Some(rest) = trimmed.strip_prefix("state ")
+            && let Some((lhs, rhs)) = rest.split_once('=')
+        {
+            let var_name = lhs.split(':').next().unwrap_or("").trim();
+            let val_str = rhs.trim().trim_end_matches(';').trim();
+            if !var_name.is_empty()
+                && let Ok(v) = val_str.parse::<i128>()
+            {
+                inits.entry(var_name.to_string()).or_insert(v);
             }
         }
     }
@@ -2037,10 +2057,7 @@ fn lex_surface_expr(input: &str) -> Vec<SurfaceExprTok> {
             while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '_') {
                 i += 1;
             }
-            let digits: String = chars[start..i]
-                .iter()
-                .filter(|&&ch| ch != '_')
-                .collect();
+            let digits: String = chars[start..i].iter().filter(|&&ch| ch != '_').collect();
             if let Ok(v) = digits.parse::<i128>() {
                 toks.push(SurfaceExprTok::Int(v));
             }
@@ -2188,28 +2205,28 @@ impl SurfaceConstraintParser {
         if matches!(self.peek(), Some(SurfaceExprTok::LParen)) {
             let saved = self.pos;
             self.next();
-            if let Some(inner) = self.parse_or() {
-                if matches!(self.peek(), Some(SurfaceExprTok::RParen)) {
-                    self.next();
-                    // Check if a comparison operator follows `(a + b) <= c`.
-                    if !matches!(
-                        self.peek(),
-                        Some(
-                            SurfaceExprTok::Le
-                                | SurfaceExprTok::Lt
-                                | SurfaceExprTok::Ge
-                                | SurfaceExprTok::Gt
-                                | SurfaceExprTok::Eq
-                                | SurfaceExprTok::Ne
-                                | SurfaceExprTok::Plus
-                                | SurfaceExprTok::Minus
-                                | SurfaceExprTok::Star
-                                | SurfaceExprTok::Slash
-                                | SurfaceExprTok::Percent
-                        )
-                    ) {
-                        return Some(inner);
-                    }
+            if let Some(inner) = self.parse_or()
+                && matches!(self.peek(), Some(SurfaceExprTok::RParen))
+            {
+                self.next();
+                // Check if a comparison operator follows `(a + b) <= c`.
+                if !matches!(
+                    self.peek(),
+                    Some(
+                        SurfaceExprTok::Le
+                            | SurfaceExprTok::Lt
+                            | SurfaceExprTok::Ge
+                            | SurfaceExprTok::Gt
+                            | SurfaceExprTok::Eq
+                            | SurfaceExprTok::Ne
+                            | SurfaceExprTok::Plus
+                            | SurfaceExprTok::Minus
+                            | SurfaceExprTok::Star
+                            | SurfaceExprTok::Slash
+                            | SurfaceExprTok::Percent
+                    )
+                ) {
+                    return Some(inner);
                 }
             }
             self.pos = saved;
@@ -2400,10 +2417,10 @@ fn parse_surface_constraint(
     state_inits: &BTreeMap<String, i128>,
 ) -> (Option<ConstraintExpr>, bool) {
     let mut parser = SurfaceConstraintParser::new(expr_text);
-    if let Some(c) = parser.parse_or() {
-        if parser.pos == parser.toks.len() {
-            return (Some(c), parser.is_nonlinear);
-        }
+    if let Some(c) = parser.parse_or()
+        && parser.pos == parser.toks.len()
+    {
+        return (Some(c), parser.is_nonlinear);
     }
     if parser.is_nonlinear {
         return (None, true);
@@ -2412,33 +2429,34 @@ fn parse_surface_constraint(
     // against the initial state sum if all variables have known initial values.
     if kind == ObligationKind::Keep {
         let mut lin_parser = SurfaceConstraintParser::new(expr_text);
-        if let Some(lin) = lin_parser.parse_linear_expr() {
-            if lin_parser.pos == lin_parser.toks.len() && !lin.terms.is_empty() {
-                let mut all_known = true;
-                let mut init_sum = lin.constant;
-                for (var, &coeff) in &lin.terms {
-                    if let Some(&init_val) = state_inits.get(var) {
-                        init_sum = init_sum.saturating_add(coeff.saturating_mul(init_val));
-                    } else {
-                        all_known = false;
-                        break;
-                    }
+        if let Some(lin) = lin_parser.parse_linear_expr()
+            && lin_parser.pos == lin_parser.toks.len()
+            && !lin.terms.is_empty()
+        {
+            let mut all_known = true;
+            let mut init_sum = lin.constant;
+            for (var, &coeff) in &lin.terms {
+                if let Some(&init_val) = state_inits.get(var) {
+                    init_sum = init_sum.saturating_add(coeff.saturating_mul(init_val));
+                } else {
+                    all_known = false;
+                    break;
                 }
-                if all_known {
-                    return (
-                        Some(ConstraintExpr::Cmp {
-                            lhs: LinearExpr {
-                                terms: lin.terms,
-                                constant: 0,
-                            },
-                            op: CmpOp::Eq,
-                            rhs: init_sum.saturating_sub(lin.constant),
-                        }),
-                        false,
-                    );
-                }
-                return (Some(ConstraintExpr::True), false);
             }
+            if all_known {
+                return (
+                    Some(ConstraintExpr::Cmp {
+                        lhs: LinearExpr {
+                            terms: lin.terms,
+                            constant: 0,
+                        },
+                        op: CmpOp::Eq,
+                        rhs: init_sum.saturating_sub(lin.constant),
+                    }),
+                    false,
+                );
+            }
+            return (Some(ConstraintExpr::True), false);
         }
     }
     (None, false)
@@ -2489,7 +2507,9 @@ fn lower_ast_expr_to_constraint(expr: &Expr) -> (Option<ConstraintExpr>, bool) {
             Expr::BoolLit(true) => Some(ConstraintExpr::True),
             Expr::BoolLit(false) => Some(ConstraintExpr::False),
             Expr::Var(name) => Some(ConstraintExpr::BoolVar(name.clone())),
-            Expr::UnaryNot(inner) => Some(ConstraintExpr::Not(Box::new(walk(inner, is_nonlinear)?))),
+            Expr::UnaryNot(inner) => {
+                Some(ConstraintExpr::Not(Box::new(walk(inner, is_nonlinear)?)))
+            }
             Expr::BinOp { op, lhs, rhs } => match op {
                 BinOp::And => Some(ConstraintExpr::And(vec![
                     walk(lhs, is_nonlinear)?,
@@ -2554,7 +2574,12 @@ fn format_ast_expr(expr: &Expr) -> String {
                 BinOp::And => "&&",
                 BinOp::Or => "||",
             };
-            format!("({} {} {})", format_ast_expr(lhs), sym, format_ast_expr(rhs))
+            format!(
+                "({} {} {})",
+                format_ast_expr(lhs),
+                sym,
+                format_ast_expr(rhs)
+            )
         }
         _ => "<expr>".to_string(),
     }
@@ -2582,7 +2607,9 @@ fn render_smtlib2_query(
     out
 }
 
-fn extract_surface_contract_clauses(source: &str) -> Vec<(ObligationKind, usize, String, Option<String>)> {
+fn extract_surface_contract_clauses(
+    source: &str,
+) -> Vec<(ObligationKind, usize, String, Option<String>)> {
     let mut clauses = Vec::new();
     // Strip block comments and line comments while preserving line numbers.
     let chars: Vec<char> = source.chars().collect();
@@ -2692,7 +2719,8 @@ fn extract_p1_obligations(
     for (kind, line, raw_expr, evidence_by) in extract_surface_contract_clauses(source) {
         seq = seq.saturating_add(1);
         let id = format!("{}#{}", kind.as_str(), seq);
-        let (parsed_constraint, is_nonlinear) = parse_surface_constraint(&raw_expr, kind, state_inits);
+        let (parsed_constraint, is_nonlinear) =
+            parse_surface_constraint(&raw_expr, kind, state_inits);
         let smt_logic = if is_nonlinear {
             "QF_NIA".to_string()
         } else {
@@ -2933,16 +2961,15 @@ pub fn verify_p1_program_with_portfolio(
         if matches!(
             ob.kind,
             ObligationKind::Always | ObligationKind::Keep | ObligationKind::Never
-        ) {
-            if let Some(c) = &ob.parsed_constraint {
-                all_invariant_clauses.push(InvariantClause::new(
-                    ob.id.clone(),
-                    ob.kind.to_invariant_kind(),
-                    SourceSpan::new(&module_name, ob.line as u32, 1, ob.line as u32, 1),
-                    c.clone(),
-                    ob.raw_expr.clone(),
-                ));
-            }
+        ) && let Some(c) = &ob.parsed_constraint
+        {
+            all_invariant_clauses.push(InvariantClause::new(
+                ob.id.clone(),
+                ob.kind.to_invariant_kind(),
+                SourceSpan::new(&module_name, ob.line as u32, 1, ob.line as u32, 1),
+                c.clone(),
+                ob.raw_expr.clone(),
+            ));
         }
     }
 
@@ -3041,9 +3068,13 @@ pub fn verify_p1_program_with_portfolio(
         alethe_handles.len(),
         reused_module_summaries.join(",")
     );
+    let portfolio_hash = sha2::Sha256::digest(digest_input.as_bytes());
     let gfc1_v2_portfolio_digest = format!(
-        "GFC1-V2-PORTFOLIO:{:x}",
-        sha2::Sha256::digest(digest_input.as_bytes())
+        "GFC1-V2-PORTFOLIO:{}",
+        portfolio_hash
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
     );
 
     let ag_summary = AssumeGuaranteeSummary {
@@ -3151,8 +3182,8 @@ mod tests {
 
         let cert1 = verify_p1_source_spine(src)
             .expect("valid P-1 risk control source must pass Stage 5 verification");
-        let cert2 = verify_p1_source_spine(src)
-            .expect("repeated P-1 verification must be deterministic");
+        let cert2 =
+            verify_p1_source_spine(src).expect("repeated P-1 verification must be deterministic");
 
         assert_eq!(cert1, cert2);
         assert_eq!(cert1.always_obligations, 1);
@@ -3195,12 +3226,20 @@ mod tests {
         "#;
         let errs_dangling = verify_p1_source_spine(dangling_op)
             .expect_err("contract clause ending with dangling operator must fail");
-        assert!(errs_dangling.iter().any(|e| e.contains("incomplete `never`")));
+        assert!(
+            errs_dangling
+                .iter()
+                .any(|e| e.contains("incomplete `never`"))
+        );
 
         let unclosed_comment = "/* unclosed\nalways x >= 0";
-        let errs_comment = verify_p1_source_spine(unclosed_comment)
-            .expect_err("unclosed block comment must fail");
-        assert!(errs_comment.iter().any(|e| e.contains("unclosed block comment")));
+        let errs_comment =
+            verify_p1_source_spine(unclosed_comment).expect_err("unclosed block comment must fail");
+        assert!(
+            errs_comment
+                .iter()
+                .any(|e| e.contains("unclosed block comment"))
+        );
     }
 
     #[test]
@@ -3380,7 +3419,11 @@ mod tests {
             assert!(handle.alethe_digest.starts_with("alethe:sha256:"));
             assert!(handle.gfc1_v2_cert_digest.starts_with("GFC1-V2-ALETHE:"));
         }
-        assert!(report.gfc1_v2_portfolio_digest.starts_with("GFC1-V2-PORTFOLIO:"));
+        assert!(
+            report
+                .gfc1_v2_portfolio_digest
+                .starts_with("GFC1-V2-PORTFOLIO:")
+        );
     }
 
     #[test]
@@ -3407,10 +3450,12 @@ mod tests {
         assert!(!rescue.mus_cores.is_empty());
         // Minimal core must have exactly the 2 conflicting clauses, excluding `unrelated_quota >= 0`.
         assert_eq!(rescue.mus_cores[0].len(), 2);
-        assert!(rescue.recommendations.iter().any(|r| matches!(
-            r,
-            RescueRecommendation::ByLemmaDecomposition { .. }
-        )));
+        assert!(
+            rescue
+                .recommendations
+                .iter()
+                .any(|r| matches!(r, RescueRecommendation::ByLemmaDecomposition { .. }))
+        );
 
         // Case B: Nonlinear `QF_NIA` obligation triggers Tier 3 Lean 4 offload suggestion.
         let nonlinear_src = r#"
@@ -3427,11 +3472,16 @@ mod tests {
                 .expect("nonlinear QF_NIA obligation should trigger Tier 3 rescue");
         assert!(!nonlinear_report.verified);
         assert!(!nonlinear_report.tier3_rescues.is_empty());
-        assert!(nonlinear_report.tier3_rescues[0].recommendations.iter().any(|r| matches!(
-            r,
-            RescueRecommendation::Lean4OffloadSuggestion { theorem_stub, .. }
-                if theorem_stub.contains("theorem ")
-        )));
+        assert!(
+            nonlinear_report.tier3_rescues[0]
+                .recommendations
+                .iter()
+                .any(|r| matches!(
+                    r,
+                    RescueRecommendation::Lean4OffloadSuggestion { theorem_stub, .. }
+                        if theorem_stub.contains("theorem ")
+                ))
+        );
     }
 
     #[test]
@@ -3454,8 +3504,7 @@ mod tests {
         let p1 = crate::parse(src_v1).unwrap_or_else(|_| empty_test_program());
         let p2 = crate::parse(src_v2).unwrap_or_else(|_| empty_test_program());
 
-        let r1 = verify_p1_program_with_portfolio(&p1, src_v1, &mut cache)
-            .expect("v1 must verify");
+        let r1 = verify_p1_program_with_portfolio(&p1, src_v1, &mut cache).expect("v1 must verify");
         assert!(!r1.cache_hit);
 
         let r2 = verify_p1_program_with_portfolio(&p2, src_v2, &mut cache)
@@ -3464,7 +3513,10 @@ mod tests {
         assert_ne!(r1.source_digest, r2.source_digest);
         assert_eq!(cache.len(), 1);
         assert_eq!(
-            cache.entries.get("cache.versioned").map(|s| s.source_digest.as_str()),
+            cache
+                .entries
+                .get("cache.versioned")
+                .map(|s| s.source_digest.as_str()),
             Some(r2.source_digest.as_str())
         );
     }

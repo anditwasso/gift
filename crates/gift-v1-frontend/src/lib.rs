@@ -6,58 +6,61 @@
 //! `gift-vm` bytecode lowerer, and Rust-0 code generator for Gift v1.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Zero floating-point types or operations
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Hard rejection of `@` attributes (`E-SYN-NO-AT-ATTR`)
-//! - Strict effect containment (`E-EFF-PURE-VIOLATION` / `E-EFF-CONTAINMENT`)
-
-
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Zero floating-point types or operations
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Hard rejection of `@` attributes (`E-SYN-NO-AT-ATTR`)
+//!
+//!   Strict effect containment (`E-EFF-PURE-VIOLATION` / `E-EFF-CONTAINMENT`)
 
 // ============================================================================
 // Frontend (Lexing, Parsing, CST, Desugaring, Formatting & Diagnostics)
 // ============================================================================
 
-#[path = "frontend/module_resolver.rs"]
-pub mod module_resolver;
-#[path = "frontend/formatter.rs"]
-pub mod formatter;
-#[path = "frontend/unified_check_pipeline.rs"]
-pub mod unified_check_pipeline;
-#[path = "frontend/error_recovering_cst.rs"]
-pub mod error_recovering_cst;
-#[path = "frontend/surface_desugarer.rs"]
-pub mod surface_desugarer;
-#[path = "frontend/p1_canonical.rs"]
-pub mod p1_canonical;
-#[path = "frontend/ir_core.rs"]
-pub mod ir_core;
-#[path = "frontend/v1_lexer.rs"]
-pub mod v1_lexer;
-#[path = "frontend/pratt_parser.rs"]
-pub mod pratt_parser;
-#[path = "frontend/interner_arena.rs"]
-pub mod interner_arena;
-#[path = "frontend/sota_wheel_bridges.rs"]
-pub mod sota_wheel_bridges;
-#[path = "frontend/p1_diagnostic_repair_engine.rs"]
-pub mod p1_diagnostic_repair_engine;
-#[path = "frontend/p1_canonical_formatter.rs"]
-pub mod p1_canonical_formatter;
-#[path = "frontend/p1_evolution_doctest_unicode.rs"]
-pub mod p1_evolution_doctest_unicode;
-#[path = "frontend/p1_auto_refactor_engine.rs"]
-pub mod p1_auto_refactor_engine;
-#[path = "util/rust_lex.rs"]
-pub mod rust_lex;
 #[path = "util/det_prng.rs"]
 pub mod det_prng;
-#[path = "frontend/v27_unified_lexer.rs"]
-pub mod v27_unified_lexer;
+#[path = "frontend/error_recovering_cst.rs"]
+pub mod error_recovering_cst;
+#[path = "frontend/formatter.rs"]
+pub mod formatter;
+#[path = "frontend/interner_arena.rs"]
+pub mod interner_arena;
+#[path = "frontend/ir_core.rs"]
+pub mod ir_core;
+#[path = "frontend/module_resolver.rs"]
+pub mod module_resolver;
+#[path = "frontend/p1_auto_refactor_engine.rs"]
+pub mod p1_auto_refactor_engine;
+#[path = "frontend/p1_canonical.rs"]
+pub mod p1_canonical;
+#[path = "frontend/p1_canonical_formatter.rs"]
+pub mod p1_canonical_formatter;
+#[path = "frontend/p1_diagnostic_repair_engine.rs"]
+pub mod p1_diagnostic_repair_engine;
+#[path = "frontend/p1_evolution_doctest_unicode.rs"]
+pub mod p1_evolution_doctest_unicode;
+#[path = "frontend/pratt_parser.rs"]
+pub mod pratt_parser;
+#[path = "util/rust_lex.rs"]
+pub mod rust_lex;
+#[path = "frontend/sota_wheel_bridges.rs"]
+pub mod sota_wheel_bridges;
+#[path = "frontend/surface_desugarer.rs"]
+pub mod surface_desugarer;
+#[path = "frontend/unified_check_pipeline.rs"]
+pub mod unified_check_pipeline;
+#[path = "frontend/v1_lexer.rs"]
+pub mod v1_lexer;
 #[path = "frontend/v27_unified_cst.rs"]
 pub mod v27_unified_cst;
 #[path = "frontend/v27_unified_direct_lower.rs"]
 pub mod v27_unified_direct_lower;
+#[path = "frontend/v27_unified_lexer.rs"]
+pub mod v27_unified_lexer;
 
 // ============================================================================
 // Static Analysis & Semantic Lowering
@@ -65,77 +68,129 @@ pub mod v27_unified_direct_lower;
 
 #[path = "analysis/borrow_nll.rs"]
 pub mod borrow_nll;
+#[path = "analysis/cfg_dataflow_ownership.rs"]
+pub mod cfg_dataflow_ownership;
+#[path = "analysis/closures_hof_lowering.rs"]
+pub mod closures_hof_lowering;
 #[path = "analysis/coherence_orphan.rs"]
 pub mod coherence_orphan;
-#[path = "analysis/ifc_checker.rs"]
-pub mod ifc_checker;
-#[path = "analysis/stack_bound.rs"]
-pub mod stack_bound;
-#[path = "analysis/unifier_mgu.rs"]
-pub mod unifier_mgu;
 #[path = "analysis/collections_lowering.rs"]
 pub mod collections_lowering;
+#[path = "analysis/cps_schema_migration.rs"]
+pub mod cps_schema_migration;
 #[path = "analysis/decimal_units_lowering.rs"]
 pub mod decimal_units_lowering;
 #[path = "analysis/design_sm_lowering.rs"]
 pub mod design_sm_lowering;
 #[path = "analysis/effect_handler_lowering.rs"]
 pub mod effect_handler_lowering;
+#[path = "analysis/effect_row_solver.rs"]
+pub mod effect_row_solver;
 #[path = "analysis/generics_mono.rs"]
 pub mod generics_mono;
+#[path = "analysis/ifc_checker.rs"]
+pub mod ifc_checker;
 #[path = "analysis/loops_and_pipelines.rs"]
 pub mod loops_and_pipelines;
 #[path = "analysis/maranget_matrix.rs"]
 pub mod maranget_matrix;
-#[path = "analysis/zone_c_ffi_gate.rs"]
-pub mod zone_c_ffi_gate;
-#[path = "analysis/cps_schema_migration.rs"]
-pub mod cps_schema_migration;
-#[path = "analysis/closures_hof_lowering.rs"]
-pub mod closures_hof_lowering;
+#[path = "analysis/p1_auto_perf_bug_detector.rs"]
+pub mod p1_auto_perf_bug_detector;
+#[path = "analysis/p1_closed_loop_feedback.rs"]
+pub mod p1_closed_loop_feedback;
+#[path = "analysis/p1_debug_pgo_observability.rs"]
+pub mod p1_debug_pgo_observability;
+#[path = "analysis/p1_resilience_runtime.rs"]
+pub mod p1_resilience_runtime;
+#[path = "analysis/p1_supply_chain_pqc.rs"]
+pub mod p1_supply_chain_pqc;
+#[path = "analysis/p1_world_betterment_audit.rs"]
+pub mod p1_world_betterment_audit;
+#[path = "analysis/pass5_causal_ui.rs"]
+pub mod pass5_causal_ui;
+#[path = "analysis/pattern_decision_tree.rs"]
+pub mod pattern_decision_tree;
+#[path = "analysis/perceus_reuse_lower.rs"]
+pub mod perceus_reuse_lower;
+#[path = "analysis/protocol_monomorphizer.rs"]
+pub mod protocol_monomorphizer;
+#[path = "analysis/recovery_algebra.rs"]
+pub mod recovery_algebra;
+#[path = "analysis/stack_bound.rs"]
+pub mod stack_bound;
 #[path = "analysis/structured_concurrency_lowering.rs"]
 pub mod structured_concurrency_lowering;
 #[path = "analysis/type_inference_engine.rs"]
 pub mod type_inference_engine;
-#[path = "analysis/pattern_decision_tree.rs"]
-pub mod pattern_decision_tree;
-#[path = "analysis/cfg_dataflow_ownership.rs"]
-pub mod cfg_dataflow_ownership;
-#[path = "analysis/effect_row_solver.rs"]
-pub mod effect_row_solver;
+#[path = "analysis/unifier_mgu.rs"]
+pub mod unifier_mgu;
 #[path = "analysis/vcgen_wall2_certifier.rs"]
 pub mod vcgen_wall2_certifier;
-#[path = "analysis/protocol_monomorphizer.rs"]
-pub mod protocol_monomorphizer;
-#[path = "analysis/p1_resilience_runtime.rs"]
-pub mod p1_resilience_runtime;
-#[path = "analysis/p1_debug_pgo_observability.rs"]
-pub mod p1_debug_pgo_observability;
-#[path = "analysis/p1_supply_chain_pqc.rs"]
-pub mod p1_supply_chain_pqc;
-#[path = "analysis/p1_auto_perf_bug_detector.rs"]
-pub mod p1_auto_perf_bug_detector;
-#[path = "analysis/p1_world_betterment_audit.rs"]
-pub mod p1_world_betterment_audit;
-#[path = "analysis/perceus_reuse_lower.rs"]
-pub mod perceus_reuse_lower;
-#[path = "analysis/recovery_algebra.rs"]
-pub mod recovery_algebra;
-#[path = "analysis/pass5_causal_ui.rs"]
-pub mod pass5_causal_ui;
-#[path = "analysis/p1_closed_loop_feedback.rs"]
-pub mod p1_closed_loop_feedback;
+#[path = "analysis/zone_c_ffi_gate.rs"]
+pub mod zone_c_ffi_gate;
 
 // ============================================================================
 // Compiler Spine, MIR, Optimization & Verification
 // ============================================================================
 
+#[path = "spine/p1_abi_register_opt.rs"]
+pub mod p1_abi_register_opt;
+#[path = "spine/p1_auto_parallel_planner.rs"]
+pub mod p1_auto_parallel_planner;
+#[path = "spine/p1_branch_layout_opt.rs"]
+pub mod p1_branch_layout_opt;
+#[path = "spine/p1_cache_affinity_pack.rs"]
+pub mod p1_cache_affinity_pack;
+#[path = "spine/p1_cache_soa_dma_layout.rs"]
+pub mod p1_cache_soa_dma_layout;
+#[path = "spine/p1_closure_and_iter_fusion.rs"]
+pub mod p1_closure_and_iter_fusion;
+#[path = "spine/p1_deep_type_system.rs"]
+pub mod p1_deep_type_system;
+#[path = "spine/p1_egraph_optimizer.rs"]
+pub mod p1_egraph_optimizer;
+#[path = "spine/p1_inline_l1i_budget.rs"]
+pub mod p1_inline_l1i_budget;
+#[path = "spine/p1_loop_bounds_hoist.rs"]
+pub mod p1_loop_bounds_hoist;
+#[path = "spine/p1_maranget_nll.rs"]
+pub mod p1_maranget_nll;
+#[path = "spine/p1_mir_optimizer.rs"]
+pub mod p1_mir_optimizer;
+#[path = "spine/p1_multitarget_codegen.rs"]
+pub mod p1_multitarget_codegen;
+#[path = "spine/p1_proof_erasure_layout.rs"]
+pub mod p1_proof_erasure_layout;
+#[path = "spine/p1_runtime_speed_model.rs"]
+pub mod p1_runtime_speed_model;
+#[path = "spine/p1_scalable_ag_verifier.rs"]
+pub mod p1_scalable_ag_verifier;
+#[path = "spine/p1_smtlib2_solver_bridge.rs"]
+pub mod p1_smtlib2_solver_bridge;
+#[path = "spine/p1_ssa_liveness_moves.rs"]
+pub mod p1_ssa_liveness_moves;
+#[path = "spine/p1_structured_concurrency.rs"]
+pub mod p1_structured_concurrency;
+#[path = "spine/p1_type_representation_synth.rs"]
+pub mod p1_type_representation_synth;
 #[path = "spine/salsa_incremental_engine.rs"]
 pub mod salsa_incremental_engine;
-#[path = "spine/source_map_traceability.rs"]
-pub mod source_map_traceability;
 #[path = "spine/single_spine_hir.rs"]
 pub mod single_spine_hir;
+#[path = "spine/source_map_traceability.rs"]
+pub mod source_map_traceability;
+#[path = "spine/spine_cross_crate_kernel_bridge.rs"]
+pub mod spine_cross_crate_kernel_bridge;
+#[path = "spine/spine_deadcode_hygiene_pass.rs"]
+pub mod spine_deadcode_hygiene_pass;
+#[path = "spine/spine_driver.rs"]
+pub mod spine_driver;
+#[path = "spine/spine_incremental_salsa_bridge.rs"]
+pub mod spine_incremental_salsa_bridge;
+#[path = "spine/spine_multitarget_emitter.rs"]
+pub mod spine_multitarget_emitter;
+#[path = "spine/spine_proof_erasure_bridge.rs"]
+pub mod spine_proof_erasure_bridge;
 #[path = "spine/spine_stage1_cst_hir.rs"]
 pub mod spine_stage1_cst_hir;
 #[path = "spine/spine_stage3_thir.rs"]
@@ -148,141 +203,89 @@ pub mod spine_stage5_verify;
 pub mod spine_stage6_rust0;
 #[path = "spine/spine_stage6_vm.rs"]
 pub mod spine_stage6_vm;
-#[path = "spine/spine_driver.rs"]
-pub mod spine_driver;
-#[path = "spine/system_spec_ir.rs"]
-pub mod system_spec_ir;
-#[path = "spine/spine_workspace_compiler.rs"]
-pub mod spine_workspace_compiler;
-#[path = "spine/spine_proof_erasure_bridge.rs"]
-pub mod spine_proof_erasure_bridge;
-#[path = "spine/spine_multitarget_emitter.rs"]
-pub mod spine_multitarget_emitter;
-#[path = "spine/spine_incremental_salsa_bridge.rs"]
-pub mod spine_incremental_salsa_bridge;
 #[path = "spine/spine_wire_bundle_emitter.rs"]
 pub mod spine_wire_bundle_emitter;
-#[path = "spine/spine_deadcode_hygiene_pass.rs"]
-pub mod spine_deadcode_hygiene_pass;
-#[path = "spine/spine_cross_crate_kernel_bridge.rs"]
-pub mod spine_cross_crate_kernel_bridge;
-#[path = "spine/p1_mir_optimizer.rs"]
-pub mod p1_mir_optimizer;
-#[path = "spine/p1_maranget_nll.rs"]
-pub mod p1_maranget_nll;
-#[path = "spine/p1_proof_erasure_layout.rs"]
-pub mod p1_proof_erasure_layout;
-#[path = "spine/p1_multitarget_codegen.rs"]
-pub mod p1_multitarget_codegen;
-#[path = "spine/p1_type_representation_synth.rs"]
-pub mod p1_type_representation_synth;
-#[path = "spine/p1_closure_and_iter_fusion.rs"]
-pub mod p1_closure_and_iter_fusion;
-#[path = "spine/p1_structured_concurrency.rs"]
-pub mod p1_structured_concurrency;
-#[path = "spine/p1_cache_soa_dma_layout.rs"]
-pub mod p1_cache_soa_dma_layout;
-#[path = "spine/p1_deep_type_system.rs"]
-pub mod p1_deep_type_system;
-#[path = "spine/p1_egraph_optimizer.rs"]
-pub mod p1_egraph_optimizer;
-#[path = "spine/p1_ssa_liveness_moves.rs"]
-pub mod p1_ssa_liveness_moves;
-#[path = "spine/p1_loop_bounds_hoist.rs"]
-pub mod p1_loop_bounds_hoist;
-#[path = "spine/p1_cache_affinity_pack.rs"]
-pub mod p1_cache_affinity_pack;
-#[path = "spine/p1_branch_layout_opt.rs"]
-pub mod p1_branch_layout_opt;
-#[path = "spine/p1_runtime_speed_model.rs"]
-pub mod p1_runtime_speed_model;
-#[path = "spine/p1_inline_l1i_budget.rs"]
-pub mod p1_inline_l1i_budget;
-#[path = "spine/p1_abi_register_opt.rs"]
-pub mod p1_abi_register_opt;
-#[path = "spine/p1_scalable_ag_verifier.rs"]
-pub mod p1_scalable_ag_verifier;
-#[path = "spine/p1_auto_parallel_planner.rs"]
-pub mod p1_auto_parallel_planner;
-#[path = "spine/p1_smtlib2_solver_bridge.rs"]
-pub mod p1_smtlib2_solver_bridge;
+#[path = "spine/spine_workspace_compiler.rs"]
+pub mod spine_workspace_compiler;
+#[path = "spine/system_spec_ir.rs"]
+pub mod system_spec_ir;
 
 // ============================================================================
 // Code Generation, Multi-Target Emission & Lifter
 // ============================================================================
 
-#[path = "codegen/middleware_trait_codegen.rs"]
-pub mod middleware_trait_codegen;
 #[path = "codegen/idiomatic_rust_optimizer.rs"]
 pub mod idiomatic_rust_optimizer;
-#[path = "codegen/perf_zero_alloc_codegen.rs"]
-pub mod perf_zero_alloc_codegen;
-#[path = "codegen/proof_erased_codegen.rs"]
-pub mod proof_erased_codegen;
-#[path = "codegen/polyglot_sdk_bindgen.rs"]
-pub mod polyglot_sdk_bindgen;
-#[path = "codegen/wasm_no_std_targets.rs"]
-pub mod wasm_no_std_targets;
+#[path = "codegen/middleware_trait_codegen.rs"]
+pub mod middleware_trait_codegen;
 #[path = "codegen/mir_ssa_optimizer.rs"]
 pub mod mir_ssa_optimizer;
-#[path = "codegen/vm_full_compiler.rs"]
-pub mod vm_full_compiler;
-#[path = "codegen/rust0_master_backend.rs"]
-pub mod rust0_master_backend;
 #[path = "codegen/omega_bitwidth_synth.rs"]
 pub mod omega_bitwidth_synth;
 #[path = "codegen/omega_stage6_bitwidth_bridge.rs"]
 pub mod omega_stage6_bitwidth_bridge;
-#[path = "codegen/rust_codegen_quality_auditor.rs"]
-pub mod rust_codegen_quality_auditor;
+#[path = "codegen/p1_ast_semantic_lifter.rs"]
+pub mod p1_ast_semantic_lifter;
+#[path = "codegen/p1_bidirectional_sourcemap.rs"]
+pub mod p1_bidirectional_sourcemap;
+#[path = "codegen/p1_compiler_auto_synthesis.rs"]
+pub mod p1_compiler_auto_synthesis;
+#[path = "codegen/p1_differential_shadow_oracle.rs"]
+pub mod p1_differential_shadow_oracle;
 #[path = "codegen/p1_interop_lifter_shadow.rs"]
 pub mod p1_interop_lifter_shadow;
+#[path = "codegen/p1_lift_sync_triage.rs"]
+pub mod p1_lift_sync_triage;
+#[path = "codegen/p1_repo_lifter_scanner.rs"]
+pub mod p1_repo_lifter_scanner;
+#[path = "codegen/p1_rust0_arena_lowering.rs"]
+pub mod p1_rust0_arena_lowering;
 #[path = "codegen/p1_rust0_borrow_elision.rs"]
 pub mod p1_rust0_borrow_elision;
 #[path = "codegen/p1_rust0_branchless_arith.rs"]
 pub mod p1_rust0_branchless_arith;
-#[path = "codegen/p1_rust0_iter_fusion_emit.rs"]
-pub mod p1_rust0_iter_fusion_emit;
-#[path = "codegen/p1_rust0_match_niche_emit.rs"]
-pub mod p1_rust0_match_niche_emit;
-#[path = "codegen/p1_rust0_zero_heap_types.rs"]
-pub mod p1_rust0_zero_heap_types;
 #[path = "codegen/p1_rust0_clippy_pedantic_gate.rs"]
 pub mod p1_rust0_clippy_pedantic_gate;
 #[path = "codegen/p1_rust0_const_eval_emit.rs"]
 pub mod p1_rust0_const_eval_emit;
-#[path = "codegen/p1_rust0_error_ergonomics.rs"]
-pub mod p1_rust0_error_ergonomics;
 #[path = "codegen/p1_rust0_crate_emitter.rs"]
 pub mod p1_rust0_crate_emitter;
+#[path = "codegen/p1_rust0_error_ergonomics.rs"]
+pub mod p1_rust0_error_ergonomics;
+#[path = "codegen/p1_rust0_iter_fusion_emit.rs"]
+pub mod p1_rust0_iter_fusion_emit;
 #[path = "codegen/p1_rust0_lifetime_elision.rs"]
 pub mod p1_rust0_lifetime_elision;
-#[path = "codegen/p1_rust0_workspace_emitter.rs"]
-pub mod p1_rust0_workspace_emitter;
+#[path = "codegen/p1_rust0_match_niche_emit.rs"]
+pub mod p1_rust0_match_niche_emit;
 #[path = "codegen/p1_rust0_simd_autovec.rs"]
 pub mod p1_rust0_simd_autovec;
-#[path = "codegen/p1_rust0_arena_lowering.rs"]
-pub mod p1_rust0_arena_lowering;
-#[path = "codegen/p1_compiler_auto_synthesis.rs"]
-pub mod p1_compiler_auto_synthesis;
+#[path = "codegen/p1_rust0_workspace_emitter.rs"]
+pub mod p1_rust0_workspace_emitter;
+#[path = "codegen/p1_rust0_zero_heap_types.rs"]
+pub mod p1_rust0_zero_heap_types;
+#[path = "codegen/perf_zero_alloc_codegen.rs"]
+pub mod perf_zero_alloc_codegen;
+#[path = "codegen/polyglot_sdk_bindgen.rs"]
+pub mod polyglot_sdk_bindgen;
+#[path = "codegen/proof_erased_codegen.rs"]
+pub mod proof_erased_codegen;
+#[path = "codegen/rust0_master_backend.rs"]
+pub mod rust0_master_backend;
+#[path = "codegen/rust_codegen_quality_auditor.rs"]
+pub mod rust_codegen_quality_auditor;
 #[path = "codegen/v27_interp.rs"]
 pub mod v27_interp;
 #[path = "codegen/v27_lean_exporter.rs"]
 pub mod v27_lean_exporter;
-#[path = "codegen/v27_quint_exporter.rs"]
-pub mod v27_quint_exporter;
 #[path = "codegen/v27_polyglot_sdk_bindgen.rs"]
 pub mod v27_polyglot_sdk_bindgen;
-#[path = "codegen/p1_repo_lifter_scanner.rs"]
-pub mod p1_repo_lifter_scanner;
-#[path = "codegen/p1_ast_semantic_lifter.rs"]
-pub mod p1_ast_semantic_lifter;
-#[path = "codegen/p1_differential_shadow_oracle.rs"]
-pub mod p1_differential_shadow_oracle;
-#[path = "codegen/p1_bidirectional_sourcemap.rs"]
-pub mod p1_bidirectional_sourcemap;
-#[path = "codegen/p1_lift_sync_triage.rs"]
-pub mod p1_lift_sync_triage;
+#[path = "codegen/v27_quint_exporter.rs"]
+pub mod v27_quint_exporter;
+#[path = "codegen/vm_full_compiler.rs"]
+pub mod vm_full_compiler;
+#[path = "codegen/wasm_no_std_targets.rs"]
+pub mod wasm_no_std_targets;
 
 // Canonical unified aliases for active bitwidth synthesis engines (FE-05/FE-06).
 pub use omega_bitwidth_synth as bitwidth_synth;
@@ -292,112 +295,112 @@ pub use omega_stage6_bitwidth_bridge as stage6_bitwidth_bridge;
 // Workspace, Packaging & Wire Contracts
 // ============================================================================
 
-#[path = "workspace/std_prelude_registry.rs"]
-pub mod std_prelude_registry;
-#[path = "workspace/workspace_manifest.rs"]
-pub mod workspace_manifest;
+#[path = "workspace/cross_module_linker.rs"]
+pub mod cross_module_linker;
 #[path = "workspace/diagnostics_constitution.rs"]
 pub mod diagnostics_constitution;
+#[path = "workspace/llm_compact_diag.rs"]
+pub mod llm_compact_diag;
+#[path = "workspace/p1_cross_crate_lto_plan.rs"]
+pub mod p1_cross_crate_lto_plan;
+#[path = "workspace/p1_fast_build_monorepo.rs"]
+pub mod p1_fast_build_monorepo;
+#[path = "workspace/p1_monorepo_governance_graph.rs"]
+pub mod p1_monorepo_governance_graph;
+#[path = "workspace/p1_planetary_scale_index.rs"]
+pub mod p1_planetary_scale_index;
+#[path = "workspace/p1_zero_ops_deploy_gen.rs"]
+pub mod p1_zero_ops_deploy_gen;
+#[path = "workspace/std_prelude_registry.rs"]
+pub mod std_prelude_registry;
 #[path = "workspace/wire_contracts.rs"]
 pub mod wire_contracts;
 #[path = "workspace/workspace_builder.rs"]
 pub mod workspace_builder;
-#[path = "workspace/cross_module_linker.rs"]
-pub mod cross_module_linker;
-#[path = "workspace/p1_fast_build_monorepo.rs"]
-pub mod p1_fast_build_monorepo;
-#[path = "workspace/p1_cross_crate_lto_plan.rs"]
-pub mod p1_cross_crate_lto_plan;
-#[path = "workspace/p1_planetary_scale_index.rs"]
-pub mod p1_planetary_scale_index;
-#[path = "workspace/p1_monorepo_governance_graph.rs"]
-pub mod p1_monorepo_governance_graph;
-#[path = "workspace/p1_zero_ops_deploy_gen.rs"]
-pub mod p1_zero_ops_deploy_gen;
-#[path = "workspace/llm_compact_diag.rs"]
-pub mod llm_compact_diag;
+#[path = "workspace/workspace_manifest.rs"]
+pub mod workspace_manifest;
 
 // ============================================================================
 // Engineering Diagrams & Documentation Projection
 // ============================================================================
 
-#[path = "diagrams/doc_generator.rs"]
-pub mod doc_generator;
-#[path = "diagrams/graph_projector.rs"]
-pub mod graph_projector;
-#[path = "diagrams/svg_layout_engine.rs"]
-pub mod svg_layout_engine;
 #[path = "diagrams/ast_graph_extract.rs"]
 pub mod ast_graph_extract;
+#[path = "diagrams/atlas_composer.rs"]
+pub mod atlas_composer;
 #[path = "diagrams/diagrams_arch_c4.rs"]
 pub mod diagrams_arch_c4;
 #[path = "diagrams/diagrams_behavior_flow.rs"]
 pub mod diagrams_behavior_flow;
 #[path = "diagrams/diagrams_data_security.rs"]
 pub mod diagrams_data_security;
-#[path = "diagrams/diagrams_industrial_ops.rs"]
-pub mod diagrams_industrial_ops;
 #[path = "diagrams/diagrams_enterprise_extra.rs"]
 pub mod diagrams_enterprise_extra;
-#[path = "diagrams/atlas_composer.rs"]
-pub mod atlas_composer;
+#[path = "diagrams/diagrams_industrial_ops.rs"]
+pub mod diagrams_industrial_ops;
+#[path = "diagrams/doc_generator.rs"]
+pub mod doc_generator;
+#[path = "diagrams/graph_projector.rs"]
+pub mod graph_projector;
 #[path = "diagrams/p1_diagram_bridge.rs"]
 pub mod p1_diagram_bridge;
+#[path = "diagrams/svg_layout_engine.rs"]
+pub mod svg_layout_engine;
 
 // ============================================================================
 // Conformance Fuzzers & Verification Harnesses
 // ============================================================================
 
-#[path = "fuzzers/final_paradigm_checker.rs"]
-pub mod final_paradigm_checker;
-#[path = "fuzzers/test_dst_runner.rs"]
-pub mod test_dst_runner;
-#[path = "fuzzers/real_design_dst.rs"]
-pub mod real_design_dst;
-#[path = "fuzzers/perf_benchmark_suite.rs"]
-pub mod perf_benchmark_suite;
+#[path = "fuzzers/adversarial_lexer_parser_fuzzer.rs"]
+pub mod adversarial_lexer_parser_fuzzer;
 #[path = "fuzzers/combinatorial_fuzzer.rs"]
 pub mod combinatorial_fuzzer;
 #[path = "fuzzers/diagnostic_mutation_suite.rs"]
 pub mod diagnostic_mutation_suite;
-#[path = "fuzzers/spine_design_dst_verifier.rs"]
-pub mod spine_design_dst_verifier;
-#[path = "fuzzers/spine_nostd_live_verifier.rs"]
-pub mod spine_nostd_live_verifier;
-#[path = "fuzzers/spine_workspace_fuzzer.rs"]
-pub mod spine_workspace_fuzzer;
-#[path = "fuzzers/adversarial_lexer_parser_fuzzer.rs"]
-pub mod adversarial_lexer_parser_fuzzer;
-#[path = "fuzzers/spine_effect_evidence_verifier.rs"]
-pub mod spine_effect_evidence_verifier;
-#[path = "fuzzers/spine_self_host_suite.rs"]
-pub mod spine_self_host_suite;
-#[path = "fuzzers/spine_generics_fuzzer.rs"]
-pub mod spine_generics_fuzzer;
-#[path = "fuzzers/spine_live_perf_verifier.rs"]
-pub mod spine_live_perf_verifier;
-#[path = "fuzzers/spine_decimal_duration_fuzzer.rs"]
-pub mod spine_decimal_duration_fuzzer;
-#[path = "fuzzers/spine_ownership_pattern_fuzzer.rs"]
-pub mod spine_ownership_pattern_fuzzer;
-#[path = "fuzzers/spine_totality_loop_fuzzer.rs"]
-pub mod spine_totality_loop_fuzzer;
+#[path = "fuzzers/final_paradigm_checker.rs"]
+pub mod final_paradigm_checker;
+#[path = "fuzzers/p1_mutation_diff_jepsen.rs"]
+pub mod p1_mutation_diff_jepsen;
+#[path = "fuzzers/perf_benchmark_suite.rs"]
+pub mod perf_benchmark_suite;
+#[path = "fuzzers/real_design_dst.rs"]
+pub mod real_design_dst;
 #[path = "fuzzers/spine_collection_std_fuzzer.rs"]
 pub mod spine_collection_std_fuzzer;
-#[path = "fuzzers/spine_security_ifc_fuzzer.rs"]
-pub mod spine_security_ifc_fuzzer;
+#[path = "fuzzers/spine_decimal_duration_fuzzer.rs"]
+pub mod spine_decimal_duration_fuzzer;
+#[path = "fuzzers/spine_design_dst_verifier.rs"]
+pub mod spine_design_dst_verifier;
+#[path = "fuzzers/spine_diagnostic_mus_minimizer_verifier.rs"]
+pub mod spine_diagnostic_mus_minimizer_verifier;
+#[path = "fuzzers/spine_effect_evidence_verifier.rs"]
+pub mod spine_effect_evidence_verifier;
 #[path = "fuzzers/spine_everything_master_fuzzer.rs"]
 pub mod spine_everything_master_fuzzer;
 #[path = "fuzzers/spine_fmt_idempotence_fuzzer.rs"]
 pub mod spine_fmt_idempotence_fuzzer;
+#[path = "fuzzers/spine_generics_fuzzer.rs"]
+pub mod spine_generics_fuzzer;
+#[path = "fuzzers/spine_live_perf_verifier.rs"]
+pub mod spine_live_perf_verifier;
 #[path = "fuzzers/spine_lsp_trace_fuzzer.rs"]
 pub mod spine_lsp_trace_fuzzer;
-#[path = "fuzzers/spine_diagnostic_mus_minimizer_verifier.rs"]
-pub mod spine_diagnostic_mus_minimizer_verifier;
+#[path = "fuzzers/spine_nostd_live_verifier.rs"]
+pub mod spine_nostd_live_verifier;
+#[path = "fuzzers/spine_ownership_pattern_fuzzer.rs"]
+pub mod spine_ownership_pattern_fuzzer;
 #[path = "fuzzers/spine_repro_determinism_verifier.rs"]
 pub mod spine_repro_determinism_verifier;
-#[path = "fuzzers/p1_mutation_diff_jepsen.rs"]
-pub mod p1_mutation_diff_jepsen;
+#[path = "fuzzers/spine_security_ifc_fuzzer.rs"]
+pub mod spine_security_ifc_fuzzer;
+#[path = "fuzzers/spine_self_host_suite.rs"]
+pub mod spine_self_host_suite;
+#[path = "fuzzers/spine_totality_loop_fuzzer.rs"]
+pub mod spine_totality_loop_fuzzer;
+#[path = "fuzzers/spine_workspace_fuzzer.rs"]
+pub mod spine_workspace_fuzzer;
+#[path = "fuzzers/test_dst_runner.rs"]
+pub mod test_dst_runner;
 #[cfg(any(test, feature = "fuzz-harness"))]
 #[path = "fuzzers/v27_final_paradigm_checker.rs"]
 pub mod v27_final_paradigm_checker;
@@ -415,12 +418,11 @@ pub fn parse(src: &str) -> Result<Program, FrontendDiag> {
     match pratt_parser::parse(src) {
         Ok(program) => Ok(program),
         Err(orig_err) => {
-            if let Ok(desugared) = surface_desugarer::desugar_surface_gift(src) {
-                if desugared.canonical_source != src {
-                    if let Ok(program) = pratt_parser::parse(&desugared.canonical_source) {
-                        return Ok(program);
-                    }
-                }
+            if let Ok(desugared) = surface_desugarer::desugar_surface_gift(src)
+                && desugared.canonical_source != src
+                && let Ok(program) = pratt_parser::parse(&desugared.canonical_source)
+            {
+                return Ok(program);
             }
             Err(orig_err)
         }
@@ -479,7 +481,11 @@ fn expr_to_sm_string(expr: &Expr) -> String {
                 BinOp::And => "&&",
                 BinOp::Or => "||",
             };
-            format!("({} {op_str} {})", expr_to_sm_string(lhs), expr_to_sm_string(rhs))
+            format!(
+                "({} {op_str} {})",
+                expr_to_sm_string(lhs),
+                expr_to_sm_string(rhs)
+            )
         }
         Expr::FieldAccess { target, field } => format!("{}.{field}", expr_to_sm_string(target)),
         _ => "0".to_string(),
@@ -570,7 +576,11 @@ fn extract_design_conserved_pools(d: &DesignDecl) -> Vec<Vec<String>> {
                 }
             }
         }
-        let ordered_comp: Vec<String> = order.iter().filter(|v| comp.contains(*v)).cloned().collect();
+        let ordered_comp: Vec<String> = order
+            .iter()
+            .filter(|v| comp.contains(*v))
+            .cloned()
+            .collect();
         pools.push(ordered_comp);
     }
     pools
@@ -591,19 +601,13 @@ fn unify_type_params(
                 true
             }
         }
-        (
-            Type::Generic {
-                name: n1,
-                args: a1,
-            },
-            Type::Generic {
-                name: n2,
-                args: a2,
-            },
-        ) if n1 == n2 && a1.len() == a2.len() => a1
-            .iter()
-            .zip(a2.iter())
-            .all(|(p, a)| unify_type_params(p, a, tp_set, subst)),
+        (Type::Generic { name: n1, args: a1 }, Type::Generic { name: n2, args: a2 })
+            if n1 == n2 && a1.len() == a2.len() =>
+        {
+            a1.iter()
+                .zip(a2.iter())
+                .all(|(p, a)| unify_type_params(p, a, tp_set, subst))
+        }
         _ => param_ty == actual_ty,
     }
 }
@@ -785,10 +789,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
             if !seen_fields.insert(field.name.clone()) {
                 diags.push(FrontendDiag::new(
                     "E-NAM-DUPLICATE",
-                    format!(
-                        "duplicate field `{}` in record `{}`",
-                        field.name, rec.name
-                    ),
+                    format!("duplicate field `{}` in record `{}`", field.name, rec.name),
                     field.span,
                 ));
             }
@@ -922,7 +923,8 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
         }
         let sm_spec = design_decl_to_spec(design);
         let pools = extract_design_conserved_pools(design);
-        match crate::design_sm_lowering::compile_design_to_rust_engine_with_pools(&sm_spec, &pools) {
+        match crate::design_sm_lowering::compile_design_to_rust_engine_with_pools(&sm_spec, &pools)
+        {
             Ok(_) => {
                 for item in &design.specs {
                     match item {
@@ -990,7 +992,14 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
         }
         let fn_tps: BTreeSet<String> = f.type_params.iter().cloned().collect();
         for p in &f.params {
-            validate_type_exists(&p.ty, p.span, &record_table, &enum_table, &fn_tps, &mut diags);
+            validate_type_exists(
+                &p.ty,
+                p.span,
+                &record_table,
+                &enum_table,
+                &fn_tps,
+                &mut diags,
+            );
         }
         validate_type_exists(
             &f.ret_ty,
@@ -1175,10 +1184,10 @@ impl<'a> FnChecker<'a> {
                         (None, Some(actual)) => Some(actual),
                         (None, None) => None,
                     };
-                    if let Some(t) = bound_ty {
-                        if let Some(scope) = self.scopes.last_mut() {
-                            scope.insert(name.clone(), t);
-                        }
+                    if let Some(t) = bound_ty
+                        && let Some(scope) = self.scopes.last_mut()
+                    {
+                        scope.insert(name.clone(), t);
                     }
                 }
                 Stmt::Var {
@@ -1239,18 +1248,18 @@ impl<'a> FnChecker<'a> {
                                     *span,
                                 ));
                             }
-                            if let Some(actual) = val_ty {
-                                if actual != target_ty {
-                                    self.diags.push(FrontendDiag::new(
-                                        "E-TYP-MISMATCH",
-                                        format!(
-                                            "cannot assign `{}` to variable `{name}` of type `{}`",
-                                            actual.to_gift_string(),
-                                            target_ty.to_gift_string()
-                                        ),
-                                        *span,
-                                    ));
-                                }
+                            if let Some(actual) = val_ty
+                                && actual != target_ty
+                            {
+                                self.diags.push(FrontendDiag::new(
+                                    "E-TYP-MISMATCH",
+                                    format!(
+                                        "cannot assign `{}` to variable `{name}` of type `{}`",
+                                        actual.to_gift_string(),
+                                        target_ty.to_gift_string()
+                                    ),
+                                    *span,
+                                ));
                             }
                         }
                         None => {
@@ -1269,29 +1278,29 @@ impl<'a> FnChecker<'a> {
                     body,
                     span,
                 } => {
-                    if let Some(st) = self.check_expr(start, *span) {
-                        if st != Type::Int {
-                            self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
-                                format!(
-                                    "`for` range start requires `Int`, found `{}`",
-                                    st.to_gift_string()
-                                ),
-                                *span,
-                            ));
-                        }
+                    if let Some(st) = self.check_expr(start, *span)
+                        && st != Type::Int
+                    {
+                        self.diags.push(FrontendDiag::new(
+                            "E-TYP-MISMATCH",
+                            format!(
+                                "`for` range start requires `Int`, found `{}`",
+                                st.to_gift_string()
+                            ),
+                            *span,
+                        ));
                     }
-                    if let Some(et) = self.check_expr(end, *span) {
-                        if et != Type::Int {
-                            self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
-                                format!(
-                                    "`for` range end requires `Int`, found `{}`",
-                                    et.to_gift_string()
-                                ),
-                                *span,
-                            ));
-                        }
+                    if let Some(et) = self.check_expr(end, *span)
+                        && et != Type::Int
+                    {
+                        self.diags.push(FrontendDiag::new(
+                            "E-TYP-MISMATCH",
+                            format!(
+                                "`for` range end requires `Int`, found `{}`",
+                                et.to_gift_string()
+                            ),
+                            *span,
+                        ));
                     }
                     self.scopes.push(BTreeMap::from([(var.clone(), Type::Int)]));
                     self.mut_scopes.push(BTreeSet::new());
@@ -1300,18 +1309,18 @@ impl<'a> FnChecker<'a> {
                     self.mut_scopes.pop();
                 }
                 Stmt::Return { value, span } => {
-                    if let Some(actual) = self.check_expr(value, *span) {
-                        if actual != self.current_fn.ret_ty {
-                            self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
-                                format!(
-                                    "return expression has type `{}`, expected `{}`",
-                                    actual.to_gift_string(),
-                                    self.current_fn.ret_ty.to_gift_string()
-                                ),
-                                *span,
-                            ));
-                        }
+                    if let Some(actual) = self.check_expr(value, *span)
+                        && actual != self.current_fn.ret_ty
+                    {
+                        self.diags.push(FrontendDiag::new(
+                            "E-TYP-MISMATCH",
+                            format!(
+                                "return expression has type `{}`, expected `{}`",
+                                actual.to_gift_string(),
+                                self.current_fn.ret_ty.to_gift_string()
+                            ),
+                            *span,
+                        ));
                     }
                 }
                 Stmt::Expr { expr, span } => {
@@ -1348,26 +1357,26 @@ impl<'a> FnChecker<'a> {
                 }
             },
             Expr::UnaryNeg(inner) => {
-                if let Some(ty) = self.check_expr(inner, span) {
-                    if ty != Type::Int {
-                        self.diags.push(FrontendDiag::new(
-                            "E-TYP-MISMATCH",
-                            format!("unary `-` requires `Int`, found `{}`", ty.as_str()),
-                            span,
-                        ));
-                    }
+                if let Some(ty) = self.check_expr(inner, span)
+                    && ty != Type::Int
+                {
+                    self.diags.push(FrontendDiag::new(
+                        "E-TYP-MISMATCH",
+                        format!("unary `-` requires `Int`, found `{}`", ty.as_str()),
+                        span,
+                    ));
                 }
                 Some(Type::Int)
             }
             Expr::UnaryNot(inner) => {
-                if let Some(ty) = self.check_expr(inner, span) {
-                    if ty != Type::Bool {
-                        self.diags.push(FrontendDiag::new(
-                            "E-TYP-MISMATCH",
-                            format!("unary `!` requires `Bool`, found `{}`", ty.as_str()),
-                            span,
-                        ));
-                    }
+                if let Some(ty) = self.check_expr(inner, span)
+                    && ty != Type::Bool
+                {
+                    self.diags.push(FrontendDiag::new(
+                        "E-TYP-MISMATCH",
+                        format!("unary `!` requires `Bool`, found `{}`", ty.as_str()),
+                        span,
+                    ));
                 }
                 Some(Type::Bool)
             }
@@ -1381,71 +1390,71 @@ impl<'a> FnChecker<'a> {
                     | BinOp::CheckedAdd
                     | BinOp::CheckedSub
                     | BinOp::CheckedMul => {
-                        if let Some(t) = lt {
-                            if t != Type::Int {
-                                self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
-                                    format!("arithmetic requires `Int`, found `{}`", t.as_str()),
-                                    span,
-                                ));
-                            }
+                        if let Some(t) = lt
+                            && t != Type::Int
+                        {
+                            self.diags.push(FrontendDiag::new(
+                                "E-TYP-MISMATCH",
+                                format!("arithmetic requires `Int`, found `{}`", t.as_str()),
+                                span,
+                            ));
                         }
-                        if let Some(t) = rt {
-                            if t != Type::Int {
-                                self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
-                                    format!("arithmetic requires `Int`, found `{}`", t.as_str()),
-                                    span,
-                                ));
-                            }
+                        if let Some(t) = rt
+                            && t != Type::Int
+                        {
+                            self.diags.push(FrontendDiag::new(
+                                "E-TYP-MISMATCH",
+                                format!("arithmetic requires `Int`, found `{}`", t.as_str()),
+                                span,
+                            ));
                         }
                         Some(Type::Int)
                     }
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                        if let Some(t) = lt {
-                            if t != Type::Int {
-                                self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
-                                    format!(
-                                        "ordering comparison requires `Int`, found `{}`",
-                                        t.as_str()
-                                    ),
-                                    span,
-                                ));
-                            }
+                        if let Some(t) = lt
+                            && t != Type::Int
+                        {
+                            self.diags.push(FrontendDiag::new(
+                                "E-TYP-MISMATCH",
+                                format!(
+                                    "ordering comparison requires `Int`, found `{}`",
+                                    t.as_str()
+                                ),
+                                span,
+                            ));
                         }
-                        if let Some(t) = rt {
-                            if t != Type::Int {
-                                self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
-                                    format!(
-                                        "ordering comparison requires `Int`, found `{}`",
-                                        t.as_str()
-                                    ),
-                                    span,
-                                ));
-                            }
+                        if let Some(t) = rt
+                            && t != Type::Int
+                        {
+                            self.diags.push(FrontendDiag::new(
+                                "E-TYP-MISMATCH",
+                                format!(
+                                    "ordering comparison requires `Int`, found `{}`",
+                                    t.as_str()
+                                ),
+                                span,
+                            ));
                         }
                         Some(Type::Bool)
                     }
                     BinOp::CheckedDiv | BinOp::CheckedMod => {
-                        if let Some(t) = lt {
-                            if t != Type::Int {
-                                self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
-                                    format!("arithmetic requires `Int`, found `{}`", t.as_str()),
-                                    span,
-                                ));
-                            }
+                        if let Some(t) = lt
+                            && t != Type::Int
+                        {
+                            self.diags.push(FrontendDiag::new(
+                                "E-TYP-MISMATCH",
+                                format!("arithmetic requires `Int`, found `{}`", t.as_str()),
+                                span,
+                            ));
                         }
-                        if let Some(t) = rt {
-                            if t != Type::Int {
-                                self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
-                                    format!("arithmetic requires `Int`, found `{}`", t.as_str()),
-                                    span,
-                                ));
-                            }
+                        if let Some(t) = rt
+                            && t != Type::Int
+                        {
+                            self.diags.push(FrontendDiag::new(
+                                "E-TYP-MISMATCH",
+                                format!("arithmetic requires `Int`, found `{}`", t.as_str()),
+                                span,
+                            ));
                         }
                         if matches!(rhs.as_ref(), Expr::IntLit(0)) {
                             self.diags.push(FrontendDiag::new(
@@ -1457,36 +1466,31 @@ impl<'a> FnChecker<'a> {
                         Some(Type::Int)
                     }
                     BinOp::And | BinOp::Or => {
-                        if let Some(t) = lt {
-                            if t != Type::Bool {
-                                self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
-                                    format!(
-                                        "logical operator requires `Bool`, found `{}`",
-                                        t.as_str()
-                                    ),
-                                    span,
-                                ));
-                            }
+                        if let Some(t) = lt
+                            && t != Type::Bool
+                        {
+                            self.diags.push(FrontendDiag::new(
+                                "E-TYP-MISMATCH",
+                                format!("logical operator requires `Bool`, found `{}`", t.as_str()),
+                                span,
+                            ));
                         }
-                        if let Some(t) = rt {
-                            if t != Type::Bool {
-                                self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
-                                    format!(
-                                        "logical operator requires `Bool`, found `{}`",
-                                        t.as_str()
-                                    ),
-                                    span,
-                                ));
-                            }
+                        if let Some(t) = rt
+                            && t != Type::Bool
+                        {
+                            self.diags.push(FrontendDiag::new(
+                                "E-TYP-MISMATCH",
+                                format!("logical operator requires `Bool`, found `{}`", t.as_str()),
+                                span,
+                            ));
                         }
                         Some(Type::Bool)
                     }
                     BinOp::Eq | BinOp::Ne => {
-                        if let (Some(l), Some(r)) = (lt, rt) {
-                            if l != r {
-                                self.diags.push(FrontendDiag::new(
+                        if let (Some(l), Some(r)) = (lt, rt)
+                            && l != r
+                        {
+                            self.diags.push(FrontendDiag::new(
                                     "E-TYP-MISMATCH",
                                     format!(
                                         "equality comparison requires matching types, found `{}` and `{}`",
@@ -1495,7 +1499,6 @@ impl<'a> FnChecker<'a> {
                                     ),
                                     span,
                                 ));
-                            }
                         }
                         Some(Type::Bool)
                     }
@@ -1506,14 +1509,14 @@ impl<'a> FnChecker<'a> {
                 then_expr,
                 else_expr,
             } => {
-                if let Some(ct) = self.check_expr(cond, span) {
-                    if ct != Type::Bool {
-                        self.diags.push(FrontendDiag::new(
-                            "E-TYP-MISMATCH",
-                            format!("`if` condition requires `Bool`, found `{}`", ct.as_str()),
-                            span,
-                        ));
-                    }
+                if let Some(ct) = self.check_expr(cond, span)
+                    && ct != Type::Bool
+                {
+                    self.diags.push(FrontendDiag::new(
+                        "E-TYP-MISMATCH",
+                        format!("`if` condition requires `Bool`, found `{}`", ct.as_str()),
+                        span,
+                    ));
                 }
                 let tt = self.check_expr(then_expr, span);
                 let et = self.check_expr(else_expr, span);
@@ -1609,10 +1612,11 @@ impl<'a> FnChecker<'a> {
                     span,
                 );
 
-                if let Some(&eff_decl) = self.effect_table.get(effect_name) {
-                    if let Some(op_decl) = eff_decl.ops.iter().find(|o| o.name == *op) {
-                        if args.len() != op_decl.params.len() {
-                            self.diags.push(FrontendDiag::new(
+                if let Some(&eff_decl) = self.effect_table.get(effect_name)
+                    && let Some(op_decl) = eff_decl.ops.iter().find(|o| o.name == *op)
+                {
+                    if args.len() != op_decl.params.len() {
+                        self.diags.push(FrontendDiag::new(
                                 "E-TYP-MISMATCH",
                                 format!(
                                     "effect operation `{effect_name}.{op}` expects {} argument(s), found {}",
@@ -1621,12 +1625,13 @@ impl<'a> FnChecker<'a> {
                                 ),
                                 span,
                             ));
-                        }
-                        for (idx, arg) in args.iter().enumerate() {
-                            let arg_ty = self.check_expr(arg, span);
-                            if let (Some(actual), Some(param)) = (arg_ty, op_decl.params.get(idx)) {
-                                if actual != param.ty {
-                                    self.diags.push(FrontendDiag::new(
+                    }
+                    for (idx, arg) in args.iter().enumerate() {
+                        let arg_ty = self.check_expr(arg, span);
+                        if let (Some(actual), Some(param)) = (arg_ty, op_decl.params.get(idx))
+                            && actual != param.ty
+                        {
+                            self.diags.push(FrontendDiag::new(
                                         "E-TYP-MISMATCH",
                                         format!(
                                             "argument `{}` to `{effect_name}.{op}` has type `{}`, expected `{}`",
@@ -1636,11 +1641,9 @@ impl<'a> FnChecker<'a> {
                                         ),
                                         span,
                                     ));
-                                }
-                            }
                         }
-                        return Some(op_decl.ret_ty.clone());
                     }
+                    return Some(op_decl.ret_ty.clone());
                 }
 
                 for arg in args {
@@ -1673,18 +1676,18 @@ impl<'a> FnChecker<'a> {
                         continue;
                     }
                     if let Some(decl_field) = rec_decl.fields.iter().find(|f| f.name == *fname) {
-                        if let Some(actual) = actual_ty {
-                            if actual != decl_field.ty {
-                                self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
-                                    format!(
-                                        "field `{fname}` of `{type_name}` expects `{}`, found `{}`",
-                                        decl_field.ty.as_str(),
-                                        actual.as_str()
-                                    ),
-                                    span,
-                                ));
-                            }
+                        if let Some(actual) = actual_ty
+                            && actual != decl_field.ty
+                        {
+                            self.diags.push(FrontendDiag::new(
+                                "E-TYP-MISMATCH",
+                                format!(
+                                    "field `{fname}` of `{type_name}` expects `{}`, found `{}`",
+                                    decl_field.ty.as_str(),
+                                    actual.as_str()
+                                ),
+                                span,
+                            ));
                         }
                     } else {
                         self.diags.push(FrontendDiag::new(
@@ -1724,7 +1727,8 @@ impl<'a> FnChecker<'a> {
                             ));
                             return None;
                         };
-                        if let Some(decl_field) = rec_decl.fields.iter().find(|f| f.name == *field) {
+                        if let Some(decl_field) = rec_decl.fields.iter().find(|f| f.name == *field)
+                        {
                             Some(decl_field.ty.clone())
                         } else {
                             self.diags.push(FrontendDiag::new(
@@ -1761,20 +1765,18 @@ impl<'a> FnChecker<'a> {
                     return None;
                 }
                 // Fallback: uppercase local variable holding a record
-                if let Some(Type::Named(rec_name)) = self.lookup_var(enum_name) {
-                    if let Some(&rec_decl) = self.record_table.get(&rec_name) {
-                        if let Some(decl_field) =
-                            rec_decl.fields.iter().find(|f| f.name == *variant)
-                        {
-                            return Some(decl_field.ty.clone());
-                        }
-                        self.diags.push(FrontendDiag::new(
-                            "E-TYP-UNKNOWN-FIELD",
-                            format!("record `{rec_name}` has no field `{variant}`"),
-                            span,
-                        ));
-                        return None;
+                if let Some(Type::Named(rec_name)) = self.lookup_var(enum_name)
+                    && let Some(&rec_decl) = self.record_table.get(&rec_name)
+                {
+                    if let Some(decl_field) = rec_decl.fields.iter().find(|f| f.name == *variant) {
+                        return Some(decl_field.ty.clone());
                     }
+                    self.diags.push(FrontendDiag::new(
+                        "E-TYP-UNKNOWN-FIELD",
+                        format!("record `{rec_name}` has no field `{variant}`"),
+                        span,
+                    ));
+                    return None;
                 }
                 self.diags.push(FrontendDiag::new(
                     "E-TYP-UNKNOWN-VARIANT",
@@ -1792,7 +1794,9 @@ impl<'a> FnChecker<'a> {
                         } else {
                             self.diags.push(FrontendDiag::new(
                                 "E-TYP-MISMATCH",
-                                format!("`match` scrutinee must be an enum type, found `{enum_name}`"),
+                                format!(
+                                    "`match` scrutinee must be an enum type, found `{enum_name}`"
+                                ),
                                 span,
                             ));
                             None
@@ -2247,7 +2251,9 @@ impl<'a> VmLowerer<'a> {
                         self.patch_jmp(br1, false_pc);
                         self.patch_jmp(br2, false_pc);
                         self.patch_jmp(jmp_end, end_pc);
-                        Ok(v1.zip(v2).map(|(a, b)| if a != 0 && b != 0 { 1 } else { 0 }))
+                        Ok(v1
+                            .zip(v2)
+                            .map(|(a, b)| if a != 0 && b != 0 { 1 } else { 0 }))
                     }
                     BinOp::Or => {
                         let br1 = self.code.len();
@@ -2268,7 +2274,9 @@ impl<'a> VmLowerer<'a> {
                         self.patch_jmp(br2, false_pc);
                         self.patch_jmp(jmp_end1, end_pc);
                         self.patch_jmp(jmp_end2, end_pc);
-                        Ok(v1.zip(v2).map(|(a, b)| if a != 0 || b != 0 { 1 } else { 0 }))
+                        Ok(v1
+                            .zip(v2)
+                            .map(|(a, b)| if a != 0 || b != 0 { 1 } else { 0 }))
                     }
                     BinOp::Eq => {
                         let r_diff = self.alloc_reg()?;
@@ -2362,7 +2370,9 @@ impl<'a> VmLowerer<'a> {
                 if self.call_stack.iter().any(|f| f == name) {
                     return Err(FrontendDiag::new(
                         "E-VM-RECURSION",
-                        format!("recursive call to `{name}` cannot be inlined into straight-line gift-vm bytecode"),
+                        format!(
+                            "recursive call to `{name}` cannot be inlined into straight-line gift-vm bytecode"
+                        ),
                         Span::zero(),
                     ));
                 }
@@ -2397,17 +2407,23 @@ impl<'a> VmLowerer<'a> {
                 effect_name, op, ..
             } => Err(FrontendDiag::new(
                 "E-VM-EFFECTFUL",
-                format!("cannot lower effect perform `{effect_name}.{op}` to pure gift-vm bytecode"),
+                format!(
+                    "cannot lower effect perform `{effect_name}.{op}` to pure gift-vm bytecode"
+                ),
                 Span::zero(),
             )),
             Expr::RecordLit { type_name, .. } => Err(FrontendDiag::new(
                 "E-VM-UNSUPPORTED-RECORD",
-                format!("record literal `{type_name}` cannot be lowered to scalar gift-vm registers"),
+                format!(
+                    "record literal `{type_name}` cannot be lowered to scalar gift-vm registers"
+                ),
                 Span::zero(),
             )),
             Expr::FieldAccess { field, .. } => Err(FrontendDiag::new(
                 "E-VM-UNSUPPORTED-RECORD",
-                format!("record field access `.{field}` cannot be lowered to scalar gift-vm registers"),
+                format!(
+                    "record field access `.{field}` cannot be lowered to scalar gift-vm registers"
+                ),
                 Span::zero(),
             )),
             Expr::EnumVariant { enum_name, variant } => {
@@ -2568,7 +2584,8 @@ pub fn lower_to_rust0(prog: &Program) -> String {
     for design in &prog.designs {
         let sm_spec = design_decl_to_spec(design);
         let pools = extract_design_conserved_pools(design);
-        match crate::design_sm_lowering::compile_design_to_rust_engine_with_pools(&sm_spec, &pools) {
+        match crate::design_sm_lowering::compile_design_to_rust_engine_with_pools(&sm_spec, &pools)
+        {
             Ok(engine_rs) => {
                 for line in engine_rs.lines() {
                     if line.trim() == "#![forbid(unsafe_code)]" {
@@ -2968,7 +2985,6 @@ fn emit_branch_body(expr: &Expr, indent: usize, enum_names: &BTreeSet<String>, o
     }
 }
 
-
 // ============================================================================
 // Unit Tests
 // ============================================================================
@@ -2984,4 +3000,3 @@ mod self_host_crucible_tests;
 #[cfg(test)]
 #[path = "fuzzers/v27_backend_compiles_tests.rs"]
 mod v27_backend_compiles_tests;
-

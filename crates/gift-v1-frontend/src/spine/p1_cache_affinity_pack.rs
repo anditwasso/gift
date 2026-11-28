@@ -10,27 +10,34 @@
 //! Deterministic co-access weighted graph partitioner and alignment-constrained
 //! cache-line packer going beyond simple descending-alignment struct sorting:
 //!
-//! 1. **False-Sharing Elimination (128-byte Isolation)**:
+//!
+//!   **False-Sharing Elimination (128-byte Isolation)**:
 //!    Every `write_contended` field is isolated into a dedicated 128-byte
 //!    cache-line bucket (`CachePadded<T>`, covering both 64-byte x86-64 spatial
 //!    prefetch pairs and 128-byte ARM64 / Apple Silicon L1/L2 lines), placed
 //!    first at 128-byte-aligned offsets with zero inter-bucket alignment waste.
-//! 2. **Co-Access Weighted Graph Partitioning (64-byte Affinity Lines)**:
+//!
+//!   **Co-Access Weighted Graph Partitioning (64-byte Affinity Lines)**:
 //!    Non-contended fields that fit within a 64-byte cache line are partitioned
 //!    via greedy highest-weight-first edge agglomeration (with deterministic
 //!    lexicographic tie-breaking on canonical field-name pairs) subject to an
 //!    exact 64-byte laid-out span budget. Within every bucket, fields are sorted
 //!    by `(align DESC, size DESC, name ASC)` to minimize internal padding.
-//! 3. **Exact Before/After Telemetry**:
+//!
+//!   **Exact Before/After Telemetry**:
 //!    Computes exact `cache_lines_touched_by_hot_edges` before vs after,
 //!    weighted cross-line co-access traffic, `padding_bytes`, and
 //!    `false_sharing_hazards_eliminated`.
 //!
 //! # Determinism & Hygiene Guarantees
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic ordered maps and sets (`BTreeMap` / `BTreeSet`)
-//! - Exact integer arithmetic only (zero floating-point types or literals)
-//! - Zero linear-scan lookups (`O(log n)` indexed lookups throughout)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic ordered maps and sets (`BTreeMap` / `BTreeSet`)
+//!
+//!   Exact integer arithmetic only (zero floating-point types or literals)
+//!
+//!   Zero linear-scan lookups (`O(log n)` indexed lookups throughout)
 
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -186,7 +193,7 @@ impl AffinityPackReport {
                     } else {
                         out.push_str("[u8; ");
                         out.push_str(&pf.size_bytes.to_string());
-                        out.push_str("]");
+                        out.push(']');
                     }
                     out.push_str(", // @");
                     out.push_str(&pf.offset_bytes.to_string());
@@ -428,14 +435,18 @@ fn compute_cluster_hotness(
 /// false-sharing isolation constraints.
 ///
 /// Guarantees:
-/// - Every `write_contended` field is isolated into its own 128-byte aligned
+///
+///   Every `write_contended` field is isolated into its own 128-byte aligned
 ///   `CachePadded<T>` bucket (`BucketKind::ContendedIsolated128`).
-/// - Co-accessed non-contended fields (size <= 64B) are greedily clustered in
+///
+///   Co-accessed non-contended fields (size <= 64B) are greedily clustered in
 ///   strict `(weight DESC, field_a ASC, field_b ASC)` order into shared 64-byte
 ///   cache lines without exceeding 64 bytes.
-/// - Fields within every 64-byte bucket are ordered by `(align DESC, size DESC,
+///
+///   Fields within every 64-byte bucket are ordered by `(align DESC, size DESC,
 ///   name ASC)` to minimize internal alignment padding.
-/// - Packed layout, buckets, and post-pack metrics are strictly invariant across
+///
+///   Packed layout, buckets, and post-pack metrics are strictly invariant across
 ///   arbitrary permutations of `fields` and `edges`.
 #[must_use]
 pub fn pack_struct_by_cache_affinity(
@@ -590,14 +601,14 @@ pub fn pack_struct_by_cache_affinity(
         candidate.extend(members_drop.iter().cloned());
 
         let sim = simulate_bucket_layout(&candidate, &field_map);
-        if sim.used_span_bytes <= CACHE_LINE_BYTES {
-            if let Some(removed) = clusters.remove(&drop_id) {
-                for m in &removed {
-                    cluster_of.insert(m.clone(), keep);
-                }
-                if let Some(target) = clusters.get_mut(&keep) {
-                    target.extend(removed);
-                }
+        if sim.used_span_bytes <= CACHE_LINE_BYTES
+            && let Some(removed) = clusters.remove(&drop_id)
+        {
+            for m in &removed {
+                cluster_of.insert(m.clone(), keep);
+            }
+            if let Some(target) = clusters.get_mut(&keep) {
+                target.extend(removed);
             }
         }
     }
@@ -611,7 +622,13 @@ pub fn pack_struct_by_cache_affinity(
         let edge_w = compute_internal_edge_weight(&sim.ordered_names, &normalized_edges);
         let hot_w = compute_cluster_hotness(&sim.ordered_names, &field_map);
         let first_name = sim.ordered_names.first().cloned().unwrap_or_default();
-        raw_clusters.push((edge_w, hot_w, sim.used_span_bytes, first_name, sim.ordered_names));
+        raw_clusters.push((
+            edge_w,
+            hot_w,
+            sim.used_span_bytes,
+            first_name,
+            sim.ordered_names,
+        ));
     }
     raw_clusters.sort_by(|x, y| {
         (Reverse(x.0), Reverse(x.1), Reverse(x.2), x.3.as_str()).cmp(&(
@@ -627,8 +644,7 @@ pub fn pack_struct_by_cache_affinity(
         let mut placed_into: Option<usize> = None;
         let mut best_slack: usize = usize::MAX;
         for (idx, existing) in packed_affinity_clusters.iter().enumerate() {
-            let mut candidate: Vec<String> =
-                Vec::with_capacity(existing.len() + incoming.len());
+            let mut candidate: Vec<String> = Vec::with_capacity(existing.len() + incoming.len());
             candidate.extend(existing.iter().cloned());
             candidate.extend(incoming.iter().cloned());
             let sim = simulate_bucket_layout(&candidate, &field_map);
@@ -741,8 +757,7 @@ pub fn pack_struct_by_cache_affinity(
         for (fname, rel_off) in &sim.relative_offsets {
             if let Some(f) = field_map.get(fname) {
                 let abs_off = start_offset.saturating_add(*rel_off);
-                let (start_line, end_line) =
-                    granule_span(abs_off, f.size_bytes, CACHE_LINE_BYTES);
+                let (start_line, end_line) = granule_span(abs_off, f.size_bytes, CACHE_LINE_BYTES);
                 let pf_idx = placed_fields.len();
                 field_index.insert(f.name.clone(), pf_idx);
                 packed_spans.insert(f.name.clone(), (abs_off, f.size_bytes));
@@ -1025,7 +1040,10 @@ mod tests {
             mk_field("alpha", 32, 8, false, 300),
             mk_field("beta", 32, 8, false, 300),
         ];
-        let edges = vec![mk_edge("gamma", "alpha", 250), mk_edge("alpha", "beta", 250)];
+        let edges = vec![
+            mk_edge("gamma", "alpha", 250),
+            mk_edge("alpha", "beta", 250),
+        ];
 
         let report = pack_struct_by_cache_affinity("TieBreak", &fields, &edges);
 
@@ -1127,7 +1145,10 @@ mod tests {
         assert_eq!(report.cache_lines_touched_by_hot_edges_after, 0);
         let payload = report.field("payload").expect("payload placed");
         assert_eq!(payload.size_bytes, 80);
-        assert_eq!(report.buckets[payload.bucket_id].kind, BucketKind::OversizedSpan);
+        assert_eq!(
+            report.buckets[payload.bucket_id].kind,
+            BucketKind::OversizedSpan
+        );
     }
 
     #[test]

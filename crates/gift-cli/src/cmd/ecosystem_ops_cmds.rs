@@ -105,16 +105,14 @@ fn probe_rustc_version() -> String {
             return trimmed.to_owned();
         }
     }
-    if let Some(rustc_bin) = find_executable_in_path(&["rustc", "rustc.exe"]) {
-        if let Ok(output) = Command::new(&rustc_bin).arg("--version").output() {
-            if output.status.success() {
-                if let Ok(text) = String::from_utf8(output.stdout) {
-                    let first_line = text.lines().next().unwrap_or("").trim();
-                    if !first_line.is_empty() {
-                        return first_line.to_owned();
-                    }
-                }
-            }
+    if let Some(rustc_bin) = find_executable_in_path(&["rustc", "rustc.exe"])
+        && let Ok(output) = Command::new(&rustc_bin).arg("--version").output()
+        && output.status.success()
+        && let Ok(text) = String::from_utf8(output.stdout)
+    {
+        let first_line = text.lines().next().unwrap_or("").trim();
+        if !first_line.is_empty() {
+            return first_line.to_owned();
         }
     }
     if let Ok(tc) = env::var("RUSTUP_TOOLCHAIN") {
@@ -677,11 +675,11 @@ pub fn cmd_eject_workspace(args: &[String]) -> i32 {
         let root = Path::new(dir);
         for (rel_path, content) in &workspace.files {
             let full_path = root.join(rel_path);
-            if let Some(parent) = full_path.parent() {
-                if let Err(err) = fs::create_dir_all(parent) {
-                    eprintln!("E-IO-MKDIR: failed to create `{}`: {err}", parent.display());
-                    return GiftExitCode::UsageOrIo.as_i32();
-                }
+            if let Some(parent) = full_path.parent()
+                && let Err(err) = fs::create_dir_all(parent)
+            {
+                eprintln!("E-IO-MKDIR: failed to create `{}`: {err}", parent.display());
+                return GiftExitCode::UsageOrIo.as_i32();
             }
             if let Err(err) = fs::write(&full_path, content) {
                 eprintln!(

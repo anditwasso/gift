@@ -6,10 +6,14 @@
 //! and Linked Workspace IR for Gift v1.0.
 //!
 //! Guarantees:
-//! - Pure `std` only, `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections
-//! - 3-tier visibility lattice (`Private < PubPkg < Pub`)
-//! - Acyclic inter-module dependency DAG verified via deterministic Kahn's topological sort
+//!
+//!   Pure `std` only, `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections
+//!
+//!   3-tier visibility lattice (`Private < PubPkg < Pub`)
+//!
+//!   Acyclic inter-module dependency DAG verified via deterministic Kahn's topological sort
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -268,10 +272,14 @@ pub struct LinkedWorkspace {
 /// Links a slice of [`ModuleUnit`]s into a verified [`LinkedWorkspace`].
 ///
 /// Performs:
-/// 1. Deterministic symbol table construction across all modules.
-/// 2. Import resolution, ambiguity detection, and 3-tier visibility enforcement.
-/// 3. Reference resolution, visibility checking, and call-edge extraction.
-/// 4. Acyclic inter-module dependency verification via deterministic Kahn's topological sort.
+///
+///   Deterministic symbol table construction across all modules.
+///
+///   Import resolution, ambiguity detection, and 3-tier visibility enforcement.
+///
+///   Reference resolution, visibility checking, and call-edge extraction.
+///
+///   Acyclic inter-module dependency verification via deterministic Kahn's topological sort.
 pub fn link_modules(units: &[ModuleUnit]) -> Result<LinkedWorkspace, Vec<LinkError>> {
     let mut errors: Vec<LinkError> = Vec::new();
     let mut seen_errors: BTreeSet<LinkError> = BTreeSet::new();
@@ -376,8 +384,8 @@ pub fn link_modules(units: &[ModuleUnit]) -> Result<LinkedWorkspace, Vec<LinkErr
 
         for (sym_name, sources) in &import_sources {
             let defined_locally = mod_locals.is_some_and(|tbl| tbl.contains_key(sym_name));
-            let has_external_conflict = sources.len() > 1
-                || (defined_locally && sources.iter().any(|src| src != mod_name));
+            let has_external_conflict =
+                sources.len() > 1 || (defined_locally && sources.iter().any(|src| src != mod_name));
 
             if has_external_conflict {
                 let mut candidates_set: BTreeSet<String> = sources.clone();
@@ -390,14 +398,11 @@ pub fn link_modules(units: &[ModuleUnit]) -> Result<LinkedWorkspace, Vec<LinkErr
                     symbol: sym_name.clone(),
                     candidates: candidates_set.into_iter().collect(),
                 });
-            } else if let Some(src_mod) = sources.iter().next() {
-                if let Some(sym) = local_symbols
-                    .get(src_mod)
-                    .and_then(|tbl| tbl.get(sym_name))
-                {
-                    mod_import_map.insert(sym_name.clone(), sym.clone());
-                    resolved_table.insert((mod_name.clone(), sym_name.clone()), sym.clone());
-                }
+            } else if let Some(src_mod) = sources.iter().next()
+                && let Some(sym) = local_symbols.get(src_mod).and_then(|tbl| tbl.get(sym_name))
+            {
+                mod_import_map.insert(sym_name.clone(), sym.clone());
+                resolved_table.insert((mod_name.clone(), sym_name.clone()), sym.clone());
             }
         }
     }
@@ -413,9 +418,8 @@ pub fn link_modules(units: &[ModuleUnit]) -> Result<LinkedWorkspace, Vec<LinkErr
                 if mod_ambiguous.is_some_and(|amb| amb.contains(ref_sym)) {
                     continue;
                 }
-                if let Some(local_sym) = local_symbols
-                    .get(mod_name)
-                    .and_then(|tbl| tbl.get(ref_sym))
+                if let Some(local_sym) =
+                    local_symbols.get(mod_name).and_then(|tbl| tbl.get(ref_sym))
                 {
                     call_edges.insert((
                         mod_name.clone(),
@@ -447,10 +451,7 @@ pub fn link_modules(units: &[ModuleUnit]) -> Result<LinkedWorkspace, Vec<LinkErr
                 continue;
             };
 
-            let Some(sym) = local_symbols
-                .get(ref_mod)
-                .and_then(|tbl| tbl.get(ref_sym))
-            else {
+            let Some(sym) = local_symbols.get(ref_mod).and_then(|tbl| tbl.get(ref_sym)) else {
                 push_error(LinkError::UnresolvedSymbol {
                     from_module: mod_name.clone(),
                     target_module: ref_mod.clone(),
@@ -599,10 +600,10 @@ fn extract_deterministic_cycle(
     let mut stack: Vec<String> = Vec::new();
 
     for start in remaining {
-        if !state.contains_key(start) {
-            if let Some(cycle) = dfs(start, remaining, deps, &mut state, &mut stack) {
-                return cycle;
-            }
+        if !state.contains_key(start)
+            && let Some(cycle) = dfs(start, remaining, deps, &mut state, &mut stack)
+        {
+            return cycle;
         }
     }
 
@@ -727,23 +728,18 @@ mod tests {
                 .resolved_table
                 .contains_key(&("app::main".to_string(), "Ledger".to_string()))
         );
-        assert!(
-            linked
-                .call_edges
-                .contains(&("core::math".to_string(), "core::math::local_helper".to_string()))
-        );
-        assert!(
-            linked.call_edges.contains(&(
-                "core::ledger".to_string(),
-                "core::math::internal_scale".to_string()
-            ))
-        );
-        assert!(
-            linked.call_edges.contains(&(
-                "core::ledger".to_string(),
-                "core::math::checked_add".to_string()
-            ))
-        );
+        assert!(linked.call_edges.contains(&(
+            "core::math".to_string(),
+            "core::math::local_helper".to_string()
+        )));
+        assert!(linked.call_edges.contains(&(
+            "core::ledger".to_string(),
+            "core::math::internal_scale".to_string()
+        )));
+        assert!(linked.call_edges.contains(&(
+            "core::ledger".to_string(),
+            "core::math::checked_add".to_string()
+        )));
         assert!(
             linked
                 .call_edges
@@ -933,8 +929,8 @@ mod tests {
             references: vec![("".to_string(), "Token".to_string())],
         };
 
-        let errs = link_modules(&[left, right, consumer])
-            .expect_err("ambiguous import must be rejected");
+        let errs =
+            link_modules(&[left, right, consumer]).expect_err("ambiguous import must be rejected");
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code(), ERR_PKG_AMBIGUOUS_IMPORT);
         assert_eq!(

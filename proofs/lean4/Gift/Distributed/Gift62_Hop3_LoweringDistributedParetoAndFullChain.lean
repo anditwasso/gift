@@ -262,18 +262,16 @@ theorem checkpoint_restore_roundtrip (s : CpsState) :
     restore (checkpoint s) = some s := by
   cases s with
   | mk pc ep lh pl out =>
-    dsimp [checkpoint, restore]
-    rw [if_pos ⟨rfl, rfl⟩]
-    cases out <;> rfl
+    cases out <;> simp [checkpoint, restore, decodeOutcomeTag, encodeOutcomeTag]
 
 theorem restore_rejects_corrupted_checksum (f : CheckpointFrame)
     (hbad : f.checksum ≠ frameChecksum f.stepPc f.epoch f.leaseHeld f.payload f.tagByte) :
-    restore f = none :=
-  if_neg (fun h => hbad h.2)
+    restore f = none := by
+  simp [restore, hbad]
 
 theorem restore_rejects_wrong_version (f : CheckpointFrame) (hver : f.version ≠ 1) :
-    restore f = none :=
-  if_neg (fun h => hver h.1)
+    restore f = none := by
+  simp [restore, hver]
 
 /-- **G-10 Required Export**: `Outcome4` automatic retry safety
     (`canAutoRetry o = true ↔ o = .fail`) combined with crash-checkpoint
@@ -339,7 +337,7 @@ def whileSteps
     0
 termination_by m s
 decreasing_by
-  exact hdec s hg
+  exact hdec s ‹_›
 
 /-- Exact step-count bound for `whileSteps`: always `≤ m s`. -/
 theorem whileSteps_le_measure
@@ -348,19 +346,16 @@ theorem whileSteps_le_measure
     (s : State) :
     whileSteps guard step m hdec s ≤ m s := by
   rw [whileSteps]
-  cases Decidable.em (guard s = true) with
-  | inl hg =>
-    rw [dif_pos hg]
+  split
+  · rename_i hg
     have hlt : m (step s) < m s := hdec s hg
     have ih : whileSteps guard step m hdec (step s) ≤ m (step s) :=
       whileSteps_le_measure guard step m hdec (step s)
     omega
-  | inr hg =>
-    rw [dif_neg hg]
-    exact Nat.zero_le (m s)
+  · exact Nat.zero_le (m s)
 termination_by m s
 decreasing_by
-  exact hdec s hg
+  exact hdec s ‹_›
 
 /-- Control-flow exit result from a scoped `with_lease` body: either a normal
     return value or an early exit (`?` / `check` / `break` / `Outcome4`). -/
@@ -742,26 +737,16 @@ theorem hop3_pareto_dominates_feasible_universe :
     obtain ⟨enc, hinj⟩ := hF.separatesOutcomes
     have hcard : 4 ≤ L.outcomeCard :=
       outcome_algebra_universal_lower_bound L.outcomeCard enc hinj
-    dsimp [hop3ObjectiveVec] at hj
-    rw [hjv] at hj
-    dsimp [giftHop3] at hj
+    simp only [hop3ObjectiveVec, hjv, giftHop3] at hj
     omega
   | 1 =>
-    dsimp [hop3ObjectiveVec] at hj
-    rw [hjv] at hj
-    dsimp [giftHop3] at hj
+    simp only [hop3ObjectiveVec, hjv, giftHop3, ↓reduceIte] at hj
     have h1 : (if L.coloringTax = 0 then 1 else 0) ≤ 1 := zeroIndicator_le_one L.coloringTax
-    have h2 : (if (0 : Nat) = 0 then 1 else 0) = 1 := rfl
-    rw [h2] at hj
-    exact Nat.not_lt.mpr h1 hj
+    omega
   | 2 =>
-    dsimp [hop3ObjectiveVec] at hj
-    rw [hjv] at hj
-    dsimp [giftHop3] at hj
+    simp only [hop3ObjectiveVec, hjv, giftHop3, ↓reduceIte] at hj
     have h1 : (if L.coreHeapAllocs = 0 then 1 else 0) ≤ 1 := zeroIndicator_le_one L.coreHeapAllocs
-    have h2 : (if (0 : Nat) = 0 then 1 else 0) = 1 := rfl
-    rw [h2] at hj
-    exact Nat.not_lt.mpr h1 hj
+    omega
   | 3 =>
     dsimp [hop3ObjectiveVec] at hj
     rw [hjv] at hj
@@ -798,7 +783,10 @@ theorem hop3_pareto_dominates_feasible_universe :
     dsimp [giftHop3, boolToNat] at hj
     exact Nat.not_lt.mpr (boolToNat_le_one L.claimsLinearizableUnderPartition) hj
   | n + 7 =>
-    have hlt : n + 7 < 7 := hjv ▸ j.isLt
+    have hlt : n + 7 < 7 := by
+      have h := j.isLt
+      rw [hjv] at h
+      exact h
     exact absurd hlt (Nat.not_lt.mpr (Nat.le_add_left 7 n))
 
 /-- Polymorphic feasible-universe transfer lemma: for any `Gift.Pareto.FeasibleUniverse`

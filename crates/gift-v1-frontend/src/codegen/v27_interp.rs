@@ -2,7 +2,6 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
-
 //! Gift v2.4+ HIR 参考解释器（`ADR-068` §4）。
 //!
 //! 定位：`emit_rust0` 是唯一交付后端，本解释器是它的**参考语义**，两者互为对拍对象。
@@ -10,15 +9,17 @@
 //! **燃料上限**这一可判定终止性保证（结构性上界之外的第二道闸）。
 //!
 //! 纪律：
-//! 1. **无隐式兜底**：语义未定义处一律 [`Trap`]，绝不返回"默认值"蒙混过关；
-//! 2. **与发射器同构**：`check ... else` 的 else 分支必须发散（否则 `E-INTERP-CHECK-ELSE-FELL-THROUGH`）；
+//!
+//!   **无隐式兜底**：语义未定义处一律 [`Trap`]，绝不返回"默认值"蒙混过关；
+//!
+//!   **与发射器同构**：`check ... else` 的 else 分支必须发散（否则 `E-INTERP-CHECK-ELSE-FELL-THROUGH`）；
 //!    `List.get(i)` 越界返回元素零值是**唯一**允许的偏函数全化点（`SPEC-M4` §2.4）；
-//! 3. **确定性**：集合按 [`Value`] 的全序存放，与发射出的 `BTreeSet`/`BTreeMap` 同序，
+//!
+//!   **确定性**：集合按 [`Value`] 的全序存放，与发射出的 `BTreeSet`/`BTreeMap` 同序，
 //!    使 `to_list()` 在两个后端逐元素一致。
 //!
 //! 已知差异（诚实记录）：`Float` 相等按 `f64::total_cmp` 判定，故 `-0.0 != 0.0`，而 Rust 的
 //! `==` 认为二者相等。v2.4 无浮点相等用例；该差异登记于 `SPEC-M4` §2.4。
-
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,7 +28,6 @@ use crate::v27_unified_cst::{BinaryOp, InvariantKind, Literal, TransitionOp, Una
 use crate::v27_unified_direct_lower::{
     HirBlock, HirDecide, HirExpr, HirExprKind, HirItem, HirModule, HirPattern, HirStmt, HirType,
 };
-
 
 /// 解释器值域，与 `HirType` 一一对应，外加 `Record`（`unit` 的实例）。
 #[derive(Debug, Clone)]
@@ -43,7 +43,6 @@ pub enum Value {
     Map(BTreeMap<Value, Value>),
     Record(String, BTreeMap<String, Value>),
 }
-
 
 impl Value {
     fn tag(&self) -> u8 {
@@ -61,7 +60,6 @@ impl Value {
         }
     }
 
-
     /// 全序：集合的存放序由此确定，必须与 `BTreeSet`/`BTreeMap` 的 `Ord` 同构。
     fn cmp_total(&self, other: &Self) -> Ordering {
         match (self, other) {
@@ -72,19 +70,17 @@ impl Value {
             (Self::Float(a), Self::Float(b)) => a.total_cmp(b),
             (Self::Str(a), Self::Str(b)) => a.cmp(b),
             (Self::List(a), Self::List(b)) => cmp_seq(a, b),
-            (Self::Set(a), Self::Set(b)) => {
-                cmp_seq(&a.iter().cloned().collect::<Vec<_>>(), &b.iter().cloned().collect::<Vec<_>>())
-            }
-            (Self::Map(a), Self::Map(b)) => {
-                cmp_seq(&flatten_pairs(a), &flatten_pairs(b))
-            }
-            (Self::Record(ta, fa), Self::Record(tb, fb)) => ta.cmp(tb).then_with(|| {
-                cmp_seq(&flatten_named(fa), &flatten_named(fb))
-            }),
+            (Self::Set(a), Self::Set(b)) => cmp_seq(
+                &a.iter().cloned().collect::<Vec<_>>(),
+                &b.iter().cloned().collect::<Vec<_>>(),
+            ),
+            (Self::Map(a), Self::Map(b)) => cmp_seq(&flatten_pairs(a), &flatten_pairs(b)),
+            (Self::Record(ta, fa), Self::Record(tb, fb)) => ta
+                .cmp(tb)
+                .then_with(|| cmp_seq(&flatten_named(fa), &flatten_named(fb))),
             _ => self.tag().cmp(&other.tag()),
         }
     }
-
 
     fn type_name(&self) -> &'static str {
         match self {
@@ -102,18 +98,15 @@ impl Value {
     }
 }
 
-
 fn flatten_pairs(m: &BTreeMap<Value, Value>) -> Vec<Value> {
     m.iter().flat_map(|(k, v)| [k.clone(), v.clone()]).collect()
 }
-
 
 fn flatten_named(m: &BTreeMap<String, Value>) -> Vec<Value> {
     m.iter()
         .flat_map(|(k, v)| [Value::Str(k.clone()), v.clone()])
         .collect()
 }
-
 
 fn cmp_seq(a: &[Value], b: &[Value]) -> Ordering {
     for (x, y) in a.iter().zip(b.iter()) {
@@ -125,7 +118,6 @@ fn cmp_seq(a: &[Value], b: &[Value]) -> Ordering {
     a.len().cmp(&b.len())
 }
 
-
 impl PartialEq for Value {
     fn eq(&self, other: &Self) -> bool {
         self.cmp_total(other) == Ordering::Equal
@@ -134,7 +126,7 @@ impl PartialEq for Value {
 impl Eq for Value {}
 impl PartialOrd for Value {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp_total(other))
+        Some(self.cmp(other))
     }
 }
 impl Ord for Value {
@@ -143,14 +135,12 @@ impl Ord for Value {
     }
 }
 
-
 /// 一次可解释的失败（非 panic：必须可被 CLI 转成诊断码）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trap {
     pub code: String,
     pub message: String,
 }
-
 
 impl Trap {
     fn new(code: &str, message: impl Into<String>) -> Self {
@@ -161,7 +151,6 @@ impl Trap {
     }
 }
 
-
 /// 控制流：正常值 / 循环控制 / 陷入。
 #[derive(Debug, Clone)]
 enum Flow {
@@ -171,9 +160,7 @@ enum Flow {
     Trap(Trap),
 }
 
-
 type Env = Vec<BTreeMap<String, Value>>;
-
 
 /// 解释器硬递归深度上限，防止深嵌套 AST 或递归调用导致栈溢出。
 pub const MAX_RECURSION_DEPTH: usize = 128;
@@ -186,14 +173,17 @@ pub struct Interp<'a> {
     recursion_depth: usize,
 }
 
-
 /// 以 `entry` 为被调函数执行；`args` 为实参。
-pub fn run_entry(module: &HirModule, entry: &str, args: &[Value], fuel: u64) -> Result<Value, Trap> {
+pub fn run_entry(
+    module: &HirModule,
+    entry: &str,
+    args: &[Value],
+    fuel: u64,
+) -> Result<Value, Trap> {
     let mut interp = Interp::new(module, fuel)?;
     let mut env: Env = vec![interp.consts.clone()];
     interp.call(entry, args, &mut env)
 }
-
 
 /// 逐条校验不变式：`always`/`keep` 须为真，`never` 须为假。
 pub fn check_invariants(module: &HirModule, fuel: u64) -> Result<(), Trap> {
@@ -234,7 +224,6 @@ pub fn check_invariants(module: &HirModule, fuel: u64) -> Result<(), Trap> {
     Ok(())
 }
 
-
 impl<'a> Interp<'a> {
     fn new(module: &'a HirModule, fuel: u64) -> Result<Self, Trap> {
         let mut fns = BTreeMap::new();
@@ -269,7 +258,6 @@ impl<'a> Interp<'a> {
         })
     }
 
-
     fn enter_recursion(&mut self) -> Result<(), Trap> {
         if self.recursion_depth >= MAX_RECURSION_DEPTH {
             return Err(Trap::new(
@@ -281,11 +269,9 @@ impl<'a> Interp<'a> {
         Ok(())
     }
 
-
     fn leave_recursion(&mut self) {
         self.recursion_depth = self.recursion_depth.saturating_sub(1);
     }
-
 
     fn burn(&mut self, amount: u64) -> Result<(), Trap> {
         if self.fuel < amount {
@@ -298,14 +284,12 @@ impl<'a> Interp<'a> {
         Ok(())
     }
 
-
     fn call(&mut self, name: &str, args: &[Value], env: &mut Env) -> Result<Value, Trap> {
         self.enter_recursion()?;
         let res = self.call_inner(name, args, env);
         self.leave_recursion();
         res
     }
-
 
     fn call_inner(&mut self, name: &str, args: &[Value], env: &mut Env) -> Result<Value, Trap> {
         self.burn(1)?;
@@ -354,7 +338,6 @@ impl<'a> Interp<'a> {
         }
     }
 
-
     fn eval_block(
         &mut self,
         block: &HirBlock,
@@ -368,7 +351,6 @@ impl<'a> Interp<'a> {
         self.leave_recursion();
         flow
     }
-
 
     fn eval_block_inner(
         &mut self,
@@ -401,7 +383,6 @@ impl<'a> Interp<'a> {
         env.truncate(depth);
         Flow::Val(last)
     }
-
 
     fn eval_stmt(
         &mut self,
@@ -459,7 +440,15 @@ impl<'a> Interp<'a> {
                 step,
                 fuel_bound,
                 body,
-            } => self.eval_for(var, iter, step.as_ref(), fuel_bound.as_ref(), body, env, invariant_params),
+            } => self.eval_for(
+                var,
+                iter,
+                step.as_ref(),
+                fuel_bound.as_ref(),
+                body,
+                env,
+                invariant_params,
+            ),
             HirStmt::StateTransition { target, op, value } => {
                 let v = match self.eval_expr(value, env) {
                     Ok(v) => v,
@@ -476,7 +465,6 @@ impl<'a> Interp<'a> {
             },
         }
     }
-
 
     fn eval_for(
         &mut self,
@@ -506,17 +494,16 @@ impl<'a> Interp<'a> {
             },
             None => None,
         };
-        let mut consumed = 0u64;
-        for element in elements {
-            if let Some(limit) = cap {
-                if consumed >= limit {
-                    return Flow::Trap(Trap::new(
-                        "E-VER-UNBOUNDED-FOR",
-                        format!("`for` 迭代数超过 `within {limit}` 预算"),
-                    ));
-                }
+        for (consumed, element) in elements.into_iter().enumerate() {
+            let consumed = consumed as u64;
+            if let Some(limit) = cap
+                && consumed >= limit
+            {
+                return Flow::Trap(Trap::new(
+                    "E-VER-UNBOUNDED-FOR",
+                    format!("`for` 迭代数超过 `within {limit}` 预算"),
+                ));
             }
-            consumed += 1;
             if let Err(t) = self.burn(1) {
                 return Flow::Trap(t);
             }
@@ -536,7 +523,6 @@ impl<'a> Interp<'a> {
         Flow::Val(Value::Unit)
     }
 
-
     /// 求值 `for` 的被迭代表达式。区间必须在此处展开（区间不是一等值）。
     fn iterate(
         &mut self,
@@ -544,60 +530,61 @@ impl<'a> Interp<'a> {
         step: Option<&HirExpr>,
         env: &mut Env,
     ) -> Result<Vec<Value>, Trap> {
-        if let HirExprKind::Binary { op, lhs, rhs } = &iter.kind {
-            if matches!(op, BinaryOp::Range | BinaryOp::RangeInclusive) {
-                let lo = match self.eval_expr(lhs, env) {
-                    Ok(Value::Int(n)) => n,
-                    Ok(other) => {
-                        return Err(Trap::new(
-                            "E-INTERP-RANGE-NON-INT",
-                            format!("区间起点为 {other:?}"),
-                        ));
-                    }
-                    Err(Flow::Trap(t)) => return Err(t),
-                    Err(_) => return Err(Trap::new("E-INTERP-RANGE", "区间起点求值失败")),
-                };
-                let hi = match self.eval_expr(rhs, env) {
-                    Ok(Value::Int(n)) => n,
-                    Ok(other) => {
-                        return Err(Trap::new(
-                            "E-INTERP-RANGE-NON-INT",
-                            format!("区间终点为 {other:?}"),
-                        ));
-                    }
-                    Err(Flow::Trap(t)) => return Err(t),
-                    Err(_) => return Err(Trap::new("E-INTERP-RANGE", "区间终点求值失败")),
-                };
-                let stride = match step {
-                    Some(s) => match self.eval_expr(s, env) {
-                        Ok(Value::Int(n)) if n > 0 => n,
-                        Ok(other) => {
-                            return Err(Trap::new(
-                                "E-VER-NONPOSITIVE-STEP",
-                                format!("`for ... by` 的步长必须为正整数，实际 {other:?}"),
-                            ));
-                        }
-                        Err(Flow::Trap(t)) => return Err(t),
-                        Err(_) => return Err(Trap::new("E-INTERP-STEP", "步长求值失败")),
-                    },
-                    None => 1,
-                };
-                let end = if matches!(op, BinaryOp::RangeInclusive) { hi + 1 } else { hi };
-                let mut out = Vec::new();
-                let mut cursor = lo;
-                // 结构性上界：范围本身的规模受 fuel 约束，防止 `0..i64::MAX` 直接撑爆内存。
-                while cursor < end {
-                    if out.len() as u64 > self.fuel {
-                        return Err(Trap::new(
-                            "E-VM-FUEL-EXHAUSTED",
-                            "区间展开规模超过燃料预算",
-                        ));
-                    }
-                    out.push(Value::Int(cursor));
-                    cursor = cursor.saturating_add(stride);
+        if let HirExprKind::Binary { op, lhs, rhs } = &iter.kind
+            && matches!(op, BinaryOp::Range | BinaryOp::RangeInclusive)
+        {
+            let lo = match self.eval_expr(lhs, env) {
+                Ok(Value::Int(n)) => n,
+                Ok(other) => {
+                    return Err(Trap::new(
+                        "E-INTERP-RANGE-NON-INT",
+                        format!("区间起点为 {other:?}"),
+                    ));
                 }
-                return Ok(out);
+                Err(Flow::Trap(t)) => return Err(t),
+                Err(_) => return Err(Trap::new("E-INTERP-RANGE", "区间起点求值失败")),
+            };
+            let hi = match self.eval_expr(rhs, env) {
+                Ok(Value::Int(n)) => n,
+                Ok(other) => {
+                    return Err(Trap::new(
+                        "E-INTERP-RANGE-NON-INT",
+                        format!("区间终点为 {other:?}"),
+                    ));
+                }
+                Err(Flow::Trap(t)) => return Err(t),
+                Err(_) => return Err(Trap::new("E-INTERP-RANGE", "区间终点求值失败")),
+            };
+            let stride = match step {
+                Some(s) => match self.eval_expr(s, env) {
+                    Ok(Value::Int(n)) if n > 0 => n,
+                    Ok(other) => {
+                        return Err(Trap::new(
+                            "E-VER-NONPOSITIVE-STEP",
+                            format!("`for ... by` 的步长必须为正整数，实际 {other:?}"),
+                        ));
+                    }
+                    Err(Flow::Trap(t)) => return Err(t),
+                    Err(_) => return Err(Trap::new("E-INTERP-STEP", "步长求值失败")),
+                },
+                None => 1,
+            };
+            let end = if matches!(op, BinaryOp::RangeInclusive) {
+                hi + 1
+            } else {
+                hi
+            };
+            let mut out = Vec::new();
+            let mut cursor = lo;
+            // 结构性上界：范围本身的规模受 fuel 约束，防止 `0..i64::MAX` 直接撑爆内存。
+            while cursor < end {
+                if out.len() as u64 > self.fuel {
+                    return Err(Trap::new("E-VM-FUEL-EXHAUSTED", "区间展开规模超过燃料预算"));
+                }
+                out.push(Value::Int(cursor));
+                cursor = cursor.saturating_add(stride);
             }
+            return Ok(out);
         }
         let value = match self.eval_expr(iter, env) {
             Ok(v) => v,
@@ -611,12 +598,14 @@ impl<'a> Interp<'a> {
             other => {
                 return Err(Trap::new(
                     "E-INTERP-ITER-NON-COLLECTION",
-                    format!("`for` 只能迭代 List/Set/Map/区间，实际为 {}", other.type_name()),
+                    format!(
+                        "`for` 只能迭代 List/Set/Map/区间，实际为 {}",
+                        other.type_name()
+                    ),
                 ));
             }
         })
     }
-
 
     fn eval_expr(&mut self, expr: &HirExpr, env: &mut Env) -> Result<Value, Flow> {
         if let Err(t) = self.enter_recursion() {
@@ -626,7 +615,6 @@ impl<'a> Interp<'a> {
         self.leave_recursion();
         res
     }
-
 
     fn eval_expr_inner(&mut self, expr: &HirExpr, env: &mut Env) -> Result<Value, Flow> {
         if let Err(t) = self.burn(1) {
@@ -681,7 +669,10 @@ impl<'a> Interp<'a> {
                             None => {
                                 return Err(Flow::Trap(Trap::new(
                                     "E-INTERP-CTOR-POSITIONAL",
-                                    format!("`{type_name}` 的第 {} 个位置实参无法绑定字段", idx + 1),
+                                    format!(
+                                        "`{type_name}` 的第 {} 个位置实参无法绑定字段",
+                                        idx + 1
+                                    ),
                                 )));
                             }
                         },
@@ -814,7 +805,6 @@ impl<'a> Interp<'a> {
         }
     }
 
-
     fn eval_binary(
         &mut self,
         op: BinaryOp,
@@ -888,7 +878,6 @@ impl<'a> Interp<'a> {
     }
 }
 
-
 fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
     match (l, r) {
         (Value::Int(a), Value::Int(b)) => {
@@ -944,7 +933,6 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
     }
 }
 
-
 fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap> {
     let arg0 = args.first();
     match (method, recv) {
@@ -993,10 +981,13 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
             )),
         },
         ("get", Value::Map(entries)) => match arg0 {
-            Some(k) => Ok(entries
-                .get(k)
-                .cloned()
-                .unwrap_or_else(|| entries.values().next().map(zero_like).unwrap_or(Value::Unit))),
+            Some(k) => Ok(entries.get(k).cloned().unwrap_or_else(|| {
+                entries
+                    .values()
+                    .next()
+                    .map(zero_like)
+                    .unwrap_or(Value::Unit)
+            })),
             None => Err(Trap::new("E-INTERP-METHOD-ARG", "`Map.get` 缺少键实参")),
         },
         ("to_string", Value::Str(s)) => Ok(Value::Str(s.clone())),
@@ -1011,7 +1002,6 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
     }
 }
 
-
 fn zero_like(v: &Value) -> Value {
     match v {
         Value::Unit => Value::Unit,
@@ -1025,23 +1015,23 @@ fn zero_like(v: &Value) -> Value {
         Value::Map(_) => Value::Map(BTreeMap::new()),
         Value::Record(name, fields) => Value::Record(
             name.clone(),
-            fields.iter().map(|(k, v)| (k.clone(), zero_like(v))).collect(),
+            fields
+                .iter()
+                .map(|(k, v)| (k.clone(), zero_like(v)))
+                .collect(),
         ),
     }
 }
 
-
 fn zero_value_for(items: &[Value]) -> Value {
     items.first().map(zero_like).unwrap_or(Value::Unit)
 }
-
 
 fn zero_of(_ty: &HirType) -> Value {
     // 静态类型在 HIR 中可能为 `Unknown`；此处只在越界路径使用，按 `Unit` 兜底并由
     // 出发点的静态类型检查保证不会真的取到（`List.get` 的零值由 `zero_value_for` 负责）。
     Value::Unit
 }
-
 
 fn literal_value(lit: &Literal) -> Result<Value, Trap> {
     match lit {
@@ -1071,23 +1061,17 @@ fn literal_value(lit: &Literal) -> Result<Value, Trap> {
     }
 }
 
-
 fn lookup(env: &Env, name: &str) -> Option<Value> {
     env.iter().rev().find_map(|scope| scope.get(name).cloned())
 }
 
-
 fn insert_current_scope(env: &mut Env, name: String, value: Value) -> Result<(), Trap> {
     let Some(scope) = env.last_mut() else {
-        return Err(Trap::new(
-            "E-INTERP-EMPTY-SCOPE",
-            "求值环境缺少活动作用域",
-        ));
+        return Err(Trap::new("E-INTERP-EMPTY-SCOPE", "求值环境缺少活动作用域"));
     };
     scope.insert(name, value);
     Ok(())
 }
-
 
 fn bind_pattern(
     pattern: &HirPattern,
@@ -1135,7 +1119,6 @@ fn bind_pattern(
     }
 }
 
-
 fn match_pattern(
     pattern: &HirPattern,
     value: &Value,
@@ -1180,13 +1163,11 @@ fn match_pattern(
     }
 }
 
-
 /// 赋值的左值路径：`root.seg.seg…`，段为字段名或已求值的下标。
 enum Seg {
     Field(String),
     Index(Value),
 }
-
 
 fn decompose(
     expr: &HirExpr,
@@ -1231,7 +1212,6 @@ fn decompose(
     }
 }
 
-
 fn assign_place(
     target: &HirExpr,
     op: TransitionOp,
@@ -1265,7 +1245,6 @@ fn assign_place(
     Ok(())
 }
 
-
 fn navigate<'v>(mut cursor: &'v mut Value, segs: &[Seg]) -> Result<&'v mut Value, Trap> {
     for seg in segs {
         match seg {
@@ -1287,15 +1266,12 @@ fn navigate<'v>(mut cursor: &'v mut Value, segs: &[Seg]) -> Result<&'v mut Value
                             Trap::new("E-INTERP-INDEX-OOB", format!("下标 {n} 越界"))
                         })?,
                         _ => {
-                            return Err(Trap::new(
-                                "E-INTERP-INDEX-TYPE",
-                                "列表下标必须为整数",
-                            ));
+                            return Err(Trap::new("E-INTERP-INDEX-TYPE", "列表下标必须为整数"));
                         }
                     },
-                    Value::Map(entries) => entries.get_mut(idx).ok_or_else(|| {
-                        Trap::new("E-INTERP-INDEX-OOB", "映射中不存在该键")
-                    })?,
+                    Value::Map(entries) => entries
+                        .get_mut(idx)
+                        .ok_or_else(|| Trap::new("E-INTERP-INDEX-OOB", "映射中不存在该键"))?,
                     other => {
                         return Err(Trap::new(
                             "E-INTERP-INDEX-TYPE",

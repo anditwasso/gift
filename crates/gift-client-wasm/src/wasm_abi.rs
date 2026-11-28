@@ -136,13 +136,8 @@ mod wasm32_ffi {
         command_fp: u64,
         client_nonce: u64,
     ) -> usize {
-        let token = IdempotencyToken::derive(
-            schema_fp,
-            entity_id,
-            base_version,
-            command_fp,
-            client_nonce,
-        );
+        let token =
+            IdempotencyToken::derive(schema_fp, entity_id, base_version, command_fp, client_nonce);
         let hex = token.to_hex_bytes();
         // SAFETY:
         // 1. `hex.len() == 32 <= IO_BUF_LEN` (2048), so `[0..hex.len()]` is strictly in bounds.
@@ -309,14 +304,8 @@ mod safe_host_compat {
         command_fp: u64,
         client_nonce: u64,
     ) -> [u8; 32] {
-        IdempotencyToken::derive(
-            schema_fp,
-            entity_id,
-            base_version,
-            command_fp,
-            client_nonce,
-        )
-        .to_hex_bytes()
+        IdempotencyToken::derive(schema_fp, entity_id, base_version, command_fp, client_nonce)
+            .to_hex_bytes()
     }
 }
 

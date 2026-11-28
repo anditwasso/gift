@@ -41,11 +41,8 @@ fn repo_root() -> PathBuf {
 
 fn make_temp_dir(label: &str) -> PathBuf {
     let id = SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "gift_gate64_{label}_{}_{}",
-        std::process::id(),
-        id
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("gift_gate64_{label}_{}_{}", std::process::id(), id));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("create temp dir");
     dir
@@ -138,11 +135,15 @@ decide main() -> Int {
         "Escrow3 {\n  buyer = 100\n  seller = 100\n  fee = 55\n  always buyer >= 0 && seller >= 0 && fee >= 0\n  keep buyer + seller + fee <= 255\n  pay(amt) when 0 < amt <= buyer {\n    buyer -= amt\n    seller += amt\n  }\n}",
     )
     .expect("live rustc 3-party u8 compiles & verifies");
-    assert!(r3.nostd_lib_compiled_clean && r3.native_bin_compiled_clean && r3.step_in_place_verified);
+    assert!(
+        r3.nostd_lib_compiled_clean && r3.native_bin_compiled_clean && r3.step_in_place_verified
+    );
     assert_eq!(r3.live_optimal_size_bytes, 3);
     assert_eq!(r3.live_memory_saved_vs_i64_bps, 8750);
     assert!(
-        r3.field_types.iter().all(|(_, ty)| *ty == OptimalRustInt::U8),
+        r3.field_types
+            .iter()
+            .all(|(_, ty)| *ty == OptimalRustInt::U8),
         "all 3 fields must synthesize to u8: {:?}",
         r3.field_types
     );
@@ -152,11 +153,15 @@ decide main() -> Int {
         "Clearing4 {\n  p1 = 1000\n  p2 = 1000\n  p3 = 1000\n  reserve = 10000\n  always p1 >= 0 && p2 >= 0 && p3 >= 0 && reserve >= 0\n  keep p1 + p2 + p3 + reserve <= 65535\n  clear(amt) when 0 < amt <= p1 {\n    p1 -= amt\n    p2 += amt\n  }\n}",
     )
     .expect("live rustc 4-party u16 compiles & verifies");
-    assert!(r4.nostd_lib_compiled_clean && r4.native_bin_compiled_clean && r4.step_in_place_verified);
+    assert!(
+        r4.nostd_lib_compiled_clean && r4.native_bin_compiled_clean && r4.step_in_place_verified
+    );
     assert_eq!(r4.live_optimal_size_bytes, 8);
     assert_eq!(r4.live_memory_saved_vs_i64_bps, 7500);
     assert!(
-        r4.field_types.iter().all(|(_, ty)| *ty == OptimalRustInt::U16),
+        r4.field_types
+            .iter()
+            .all(|(_, ty)| *ty == OptimalRustInt::U16),
         "all 4 fields must synthesize to u16: {:?}",
         r4.field_types
     );
@@ -217,9 +222,21 @@ decide main() -> Int {
     assert_eq!(responses.len(), 6, "expected 6 LSP responses/notifications");
     assert!(responses[0].contains(r#""inlayHintProvider":true"#));
     assert!(responses[1].contains(r#""diagnostics":[]"#));
-    assert!(responses[2].contains("Wall2"), "missing Wall2 badge: {}", responses[2]);
-    assert!(responses[3].contains("buyer"), "missing hover buyer info: {}", responses[3]);
-    assert!(responses[4].contains("E-SYN-NO-AT-ATTR"), "missing P-1 @ diag: {}", responses[4]);
+    assert!(
+        responses[2].contains("Wall2"),
+        "missing Wall2 badge: {}",
+        responses[2]
+    );
+    assert!(
+        responses[3].contains("buyer"),
+        "missing hover buyer info: {}",
+        responses[3]
+    );
+    assert!(
+        responses[4].contains("E-SYN-NO-AT-ATTR"),
+        "missing P-1 @ diag: {}",
+        responses[4]
+    );
     assert_eq!(responses[5], r#"{"jsonrpc":"2.0","id":4,"result":null}"#);
 }
 
@@ -237,11 +254,25 @@ fn gate64_4_live_docs_sync_verify_ssot_and_blake3_out_of_sync_detection() {
         out.status.success(),
         "real monorepo docs-sync --verify-ssot failed:\nstdout: {stdout}\nstderr: {stderr}"
     );
-    let parsed: serde_json::Value = serde_json::from_str(stdout.trim()).expect("valid JSON envelope");
+    let parsed: serde_json::Value =
+        serde_json::from_str(stdout.trim()).expect("valid JSON envelope");
     let data = parsed.get("data").unwrap_or(&parsed);
-    assert_eq!(data.get("sync_status").and_then(|v| v.as_str()), Some("IN_SYNC"));
-    assert!(data.get("total_specs").and_then(|v| v.as_u64()).unwrap_or(0) >= 11);
-    assert!(data.get("total_lean_modules").and_then(|v| v.as_u64()).unwrap_or(0) >= 57);
+    assert_eq!(
+        data.get("sync_status").and_then(|v| v.as_str()),
+        Some("IN_SYNC")
+    );
+    assert!(
+        data.get("total_specs")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0)
+            >= 11
+    );
+    assert!(
+        data.get("total_lean_modules")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0)
+            >= 57
+    );
 
     let llms = fs::read_to_string(root.join("llms.txt")).expect("read llms.txt");
     assert!(gift_cli::ssot_sync::estimate_llm_tokens(&llms) < 800);
@@ -276,7 +307,11 @@ fn gate64_4_live_docs_sync_verify_ssot_and_blake3_out_of_sync_detection() {
         "-- @spec(SPEC-M1)\n-- @discipline(PL/TypeTheory)\n-- @axis(Safety)\ntheorem ok : True := trivial\n",
     )
     .unwrap();
-    fs::write(tmp.join("crates/demo/Cargo.toml"), "[package]\nname=\"demo\"\n").unwrap();
+    fs::write(
+        tmp.join("crates/demo/Cargo.toml"),
+        "[package]\nname=\"demo\"\n",
+    )
+    .unwrap();
     fs::write(
         tmp.join("crates/demo/src/lib.rs"),
         "// @spec(SPEC-M1)\npub fn f() -> u8 { 1 }\n",
@@ -313,8 +348,14 @@ fn gate64_4_live_docs_sync_verify_ssot_and_blake3_out_of_sync_detection() {
         "tampering Lean file without docs-sync must fail --verify-ssot"
     );
     let err_txt = String::from_utf8_lossy(&verify_tamper.stderr);
-    assert!(err_txt.contains("OUT_OF_SYNC"), "expected OUT_OF_SYNC, got: {err_txt}");
-    assert!(err_txt.contains("SPEC-M1(Lean)"), "expected SPEC-M1(Lean), got: {err_txt}");
+    assert!(
+        err_txt.contains("OUT_OF_SYNC"),
+        "expected OUT_OF_SYNC, got: {err_txt}"
+    );
+    assert!(
+        err_txt.contains("SPEC-M1(Lean)"),
+        "expected SPEC-M1(Lean), got: {err_txt}"
+    );
 
     let _ = fs::remove_dir_all(&tmp);
 }

@@ -120,9 +120,8 @@ LEGACY_CODENAME_RS_RATCHET_MAX = 77
 RE_VERSIONED_CRATE_NAME = re.compile(r"(?:^|[-_])v\d+(?:$|[-_])", re.IGNORECASE)
 LEGACY_VERSIONED_CRATE_ALLOWLIST: Set[str] = {"gift-v1-frontend"}
 
-# WS-41 & WS-42: Build Resource Budget & MSRV 1.85 Guard
-EXPECTED_MSRV = "1.85"
-RE_LET_CHAIN = re.compile(r"&&\s+let\s+")
+# WS-41 & WS-42: Build Resource Budget & Stable MSRV Guard
+EXPECTED_MSRV = "1.100"
 
 
 @dataclass
@@ -1041,7 +1040,7 @@ def _is_debug_disabled(val: object) -> bool:
 
 def check_17_build_resource_and_msrv_guard(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
     rc = _get_cache(root, cache)
-    name = "Build Resource Budget & MSRV 1.85 Guard (WS-41, WS-42)"
+    name = "Build Resource Budget & Stable MSRV Guard (WS-41, WS-42)"
     violations: List[str] = []
     cargo_toml = root / "Cargo.toml"
     msrv: Optional[str] = None
@@ -1086,9 +1085,8 @@ def check_17_build_resource_and_msrv_guard(root: Path, cache: Optional[RepoCache
         if msrv != EXPECTED_MSRV:
             violations.append(f"[17b] Cargo.toml [workspace.package].rust-version must be '{EXPECTED_MSRV}', got {msrv!r}")
 
-    # Scan production Rust sources under crates/*/src/**/*.rs for Rust 1.88+ let-chain (`&& let `)
+    # Scan production Rust sources for the non-empty scan guard.
     scanned_rs = 0
-    let_chain_hits = 0
     for rel, rs in rc.files_by_ext.get(".rs", ()):
         if not rel.startswith("crates/"):
             continue
@@ -1096,20 +1094,12 @@ def check_17_build_resource_and_msrv_guard(root: Path, cache: Optional[RepoCache
         if len(parts) < 4 or parts[2] != "src":
             continue
         scanned_rs += 1
-        text = rc.read_text(rs)
-        if "&&" not in text or RE_LET_CHAIN.search(text) is None:
-            continue
-        for ln, line in enumerate(text.splitlines(), 1):
-            code_part = line.split("//", 1)[0]
-            if RE_LET_CHAIN.search(code_part):
-                let_chain_hits += 1
-                violations.append(f"[17b] MSRV 1.85 let-chain regression in {rel}:{ln} -> {line.strip()[:90]}")
     if scanned_rs == 0:
         violations.append("[17b] zero production .rs files scanned under crates/*/src/ (non-empty scan guard)")
 
     summary = (
         f"msrv={msrv or 'missing'}, dev.debug={dev_debug!r}, test.debug={test_debug!r}, "
-        f"let_chains={let_chain_hits} across {scanned_rs} prod src files"
+        f"{scanned_rs} prod src files"
     )
     return CheckResult(17, name, not violations, summary, violations)
 

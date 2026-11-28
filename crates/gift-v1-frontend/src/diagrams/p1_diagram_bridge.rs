@@ -6,10 +6,14 @@
 //! into the repository's 24-diagram engineering graph engine and self-contained HTML5 Atlas.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero `HashMap` / `HashSet`)
-//! - Zero floating-point types or operations
-//! - Zero drift between P-1 `Program` IR (`type`, `unit`, `fn`, `port`, `bind`, `decide`,
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero `HashMap` / `HashSet`)
+//!
+//!   Zero floating-point types or operations
+//!
+//!   Zero drift between P-1 `Program` IR (`type`, `unit`, `fn`, `port`, `bind`, `decide`,
 //!   `always`/`keep`/`never`, and EB-2 Zone A/B/C boundaries) and the projected SVG / HTML Atlas.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -191,7 +195,9 @@ fn collect_cst_else_mutations(
 fn cst_expr_target_name(expr: &CstExpr) -> Option<String> {
     match expr {
         CstExpr::Ident { name, .. } => Some(name.clone()),
-        CstExpr::FieldAccess { receiver, field, .. } => {
+        CstExpr::FieldAccess {
+            receiver, field, ..
+        } => {
             let prefix = cst_expr_target_name(receiver)?;
             Some(format!("{prefix}.{field}"))
         }
@@ -290,7 +296,11 @@ pub fn extract_project_model_from_p1(
                 .iter()
                 .map(|p| format!("{}: {}", p.name, p.ty.to_gift_string()))
                 .collect();
-            let sig = format!("({}) -> {}", params_sig.join(", "), op.ret_ty.to_gift_string());
+            let sig = format!(
+                "({}) -> {}",
+                params_sig.join(", "),
+                op.ret_ty.to_gift_string()
+            );
             port_fields.push((op.name.clone(), sig));
         }
         types.push(ExtractedType {
@@ -459,10 +469,7 @@ fn extract_p1_fn(
         || stats.uses_heap_literal;
 
     let uses_host_ffi = effects.iter().any(|e| is_zone_c_effect(e, port_names))
-        || stats
-            .calls
-            .iter()
-            .any(|c| is_zone_c_effect(c, port_names))
+        || stats.calls.iter().any(|c| is_zone_c_effect(c, port_names))
         || is_zone_c_fn_name(&f.name);
 
     let eb2_zone = classify_eb2_zone(has_dynamic_heap, uses_host_ffi);
@@ -687,10 +694,10 @@ fn extract_first_guard(block: &Block) -> Option<String> {
             return Some(format_expr_compact(cond));
         }
     }
-    if let Some(tail) = &block.tail {
-        if let Expr::If { cond, .. } = tail.as_ref() {
-            return Some(format_expr_compact(cond));
-        }
+    if let Some(tail) = &block.tail
+        && let Expr::If { cond, .. } = tail.as_ref()
+    {
+        return Some(format_expr_compact(cond));
     }
     None
 }
@@ -813,11 +820,16 @@ fn estimate_fuel(
 // ============================================================================
 
 /// One-shot pipeline from P-1 22-keyword source text to:
-/// 1. Canonical P-1 surface validation, CST parsing, and direct `Program` lowering
-/// 2. Zero-drift [`ProjectModel`] extraction
-/// 3. Direct P-1 core engineering projections (C4, State Machine, Sequence, ER, Trust Boundary, Saga)
-/// 4. Complete 24-diagram repository engine projection across all 6 engineering axes
-/// 5. Self-contained interactive HTML5 Engineering Atlas + deterministic JSON index.
+///
+///   Canonical P-1 surface validation, CST parsing, and direct `Program` lowering
+///
+///   Zero-drift [`ProjectModel`] extraction
+///
+///   Direct P-1 core engineering projections (C4, State Machine, Sequence, ER, Trust Boundary, Saga)
+///
+///   Complete 24-diagram repository engine projection across all 6 engineering axes
+///
+///   Self-contained interactive HTML5 Engineering Atlas + deterministic JSON index.
 pub fn project_p1_source_to_engineering_atlas(
     module_name: &str,
     source: &str,
@@ -1008,11 +1020,7 @@ fn render_model_to_v1_projection_source(model: &ProjectModel) -> String {
             let _ = writeln!(out, "    state {clean}: {sty};");
         }
         for tr in &d.transitions {
-            let params: Vec<String> = tr
-                .params
-                .iter()
-                .map(|(k, v)| format!("{k}: {v}"))
-                .collect();
+            let params: Vec<String> = tr.params.iter().map(|(k, v)| format!("{k}: {v}")).collect();
             let guard_clause = tr
                 .guard
                 .as_ref()
@@ -1042,11 +1050,7 @@ fn render_model_to_v1_projection_source(model: &ProjectModel) -> String {
     }
 
     for f in &m.functions {
-        let params: Vec<String> = f
-            .params
-            .iter()
-            .map(|(k, v)| format!("{k}: {v}"))
-            .collect();
+        let params: Vec<String> = f.params.iter().map(|(k, v)| format!("{k}: {v}")).collect();
         let eff_clause = if f.effects.is_empty() {
             if f.zone == "ZoneC" {
                 " with HostAdapter".to_string()
@@ -1078,10 +1082,7 @@ fn render_model_to_v1_projection_source(model: &ProjectModel) -> String {
 // Direct P-1 Core Engineering Diagram Builders (6 Native IR Views)
 // ============================================================================
 
-fn build_p1_c4_architecture_card(
-    model: &ProjectModel,
-    zones: &P1ZoneSummary,
-) -> AtlasDiagramCard {
+fn build_p1_c4_architecture_card(model: &ProjectModel, zones: &P1ZoneSummary) -> AtlasDiagramCard {
     let mut nodes = Vec::new();
     let mut edges = Vec::new();
     let proj = &model.project_name;
@@ -1162,7 +1163,9 @@ fn build_p1_c4_architecture_card(
         id: "p1_c4_architecture".to_string(),
         category: "0. P-1 Direct IR Projections".to_string(),
         title,
-        purpose: "Direct P-1 C4 container topology partitioned by EB-2 Zone A/B/C and port boundaries.".to_string(),
+        purpose:
+            "Direct P-1 C4 container topology partitioned by EB-2 Zone A/B/C and port boundaries."
+                .to_string(),
         node_count: nodes.len(),
         edge_count: edges.len(),
         svg,
@@ -1269,7 +1272,9 @@ fn build_p1_state_machine_card(model: &ProjectModel) -> AtlasDiagramCard {
         id: "p1_state_machine".to_string(),
         category: "0. P-1 Direct IR Projections".to_string(),
         title,
-        purpose: "Direct P-1 unit state transitions paired with always/keep/never safety invariants.".to_string(),
+        purpose:
+            "Direct P-1 unit state transitions paired with always/keep/never safety invariants."
+                .to_string(),
         node_count: nodes.len(),
         edge_count: edges.len(),
         svg,
@@ -1307,12 +1312,7 @@ fn build_p1_sequence_card(model: &ProjectModel) -> AtlasDiagramCard {
                 if seen_actors.insert(eff.clone()) {
                     actors.push(eff.clone());
                 }
-                msgs.push((
-                    kernel.clone(),
-                    eff.clone(),
-                    format!("port! {eff}"),
-                    false,
-                ));
+                msgs.push((kernel.clone(), eff.clone(), format!("port! {eff}"), false));
                 msgs.push((eff.clone(), kernel.clone(), "ok / ack".to_string(), true));
             }
             msgs.push((
@@ -1326,7 +1326,12 @@ fn build_p1_sequence_card(model: &ProjectModel) -> AtlasDiagramCard {
 
     if msgs.is_empty() {
         let kernel = format!("{proj}::Kernel");
-        msgs.push(("Caller".to_string(), kernel.clone(), "eval()".to_string(), false));
+        msgs.push((
+            "Caller".to_string(),
+            kernel.clone(),
+            "eval()".to_string(),
+            false,
+        ));
         msgs.push((kernel, "Caller".to_string(), "-> Unit".to_string(), true));
     }
 
@@ -1373,7 +1378,9 @@ fn build_p1_sequence_card(model: &ProjectModel) -> AtlasDiagramCard {
         id: "p1_sequence_flow".to_string(),
         category: "0. P-1 Direct IR Projections".to_string(),
         title,
-        purpose: "Direct P-1 call and port-effect interaction sequence across Caller, Kernel, and Ports.".to_string(),
+        purpose:
+            "Direct P-1 call and port-effect interaction sequence across Caller, Kernel, and Ports."
+                .to_string(),
         node_count: actors.len(),
         edge_count: msgs.len(),
         svg,
@@ -1439,7 +1446,12 @@ fn build_p1_er_domain_card(model: &ProjectModel) -> AtlasDiagramCard {
         for ty in &m.types {
             let _ = writeln!(mermaid, "    {} {{", sanitize_id(&ty.name));
             for (fname, fty) in &ty.fields_or_variants {
-                let _ = writeln!(mermaid, "        {} {}", sanitize_id(fty), sanitize_id(fname));
+                let _ = writeln!(
+                    mermaid,
+                    "        {} {}",
+                    sanitize_id(fty),
+                    sanitize_id(fname)
+                );
             }
             let _ = writeln!(mermaid, "    }}");
         }
@@ -1450,7 +1462,9 @@ fn build_p1_er_domain_card(model: &ProjectModel) -> AtlasDiagramCard {
         id: "p1_er_domain".to_string(),
         category: "0. P-1 Direct IR Projections".to_string(),
         title,
-        purpose: "Direct P-1 Entity-Relationship schema covering type records, enums, units, and ports.".to_string(),
+        purpose:
+            "Direct P-1 Entity-Relationship schema covering type records, enums, units, and ports."
+                .to_string(),
         node_count: nodes.len(),
         edge_count: edges.len(),
         svg,
@@ -1461,10 +1475,7 @@ fn build_p1_er_domain_card(model: &ProjectModel) -> AtlasDiagramCard {
     }
 }
 
-fn build_p1_trust_boundary_card(
-    model: &ProjectModel,
-    zones: &P1ZoneSummary,
-) -> AtlasDiagramCard {
+fn build_p1_trust_boundary_card(model: &ProjectModel, zones: &P1ZoneSummary) -> AtlasDiagramCard {
     let mut nodes = Vec::new();
     let mut edges = Vec::new();
     let proj = &model.project_name;
@@ -1662,7 +1673,9 @@ fn build_p1_saga_compensation_card(model: &ProjectModel) -> AtlasDiagramCard {
         id: "p1_saga_compensation".to_string(),
         category: "0. P-1 Direct IR Projections".to_string(),
         title,
-        purpose: "Direct P-1 4-way outcome recovery (Ok/Fail/Cancel/Halt) and reverse compensation flow.".to_string(),
+        purpose:
+            "Direct P-1 4-way outcome recovery (Ok/Fail/Cancel/Halt) and reverse compensation flow."
+                .to_string(),
         node_count: nodes.len(),
         edge_count: edges.len(),
         svg,
@@ -1776,10 +1789,26 @@ never negative_balance { 1 < 0 }
         assert_eq!(m.module_name, "p1_vault");
 
         // Verify type (struct + enum), unit, and port extraction
-        assert!(m.types.iter().any(|t| t.name == "Account" && t.kind == "struct"));
-        assert!(m.types.iter().any(|t| t.name == "Status" && t.kind == "enum"));
-        assert!(m.types.iter().any(|t| t.name == "Ledger" && t.kind == "unit"));
-        assert!(m.types.iter().any(|t| t.name == "audit_log" && t.kind == "port"));
+        assert!(
+            m.types
+                .iter()
+                .any(|t| t.name == "Account" && t.kind == "struct")
+        );
+        assert!(
+            m.types
+                .iter()
+                .any(|t| t.name == "Status" && t.kind == "enum")
+        );
+        assert!(
+            m.types
+                .iter()
+                .any(|t| t.name == "Ledger" && t.kind == "unit")
+        );
+        assert!(
+            m.types
+                .iter()
+                .any(|t| t.name == "audit_log" && t.kind == "port")
+        );
 
         // Verify fn, decide, bind, and Zone A/B classification
         let credit = m
@@ -1807,9 +1836,21 @@ never negative_balance { 1 < 0 }
             .iter()
             .flat_map(|d| d.invariants.iter().map(String::as_str))
             .collect();
-        assert!(all_invs.iter().any(|inv| inv.contains("always non_negative")));
-        assert!(all_invs.iter().any(|inv| inv.contains("keep total_conserved")));
-        assert!(all_invs.iter().any(|inv| inv.contains("never negative_balance")));
+        assert!(
+            all_invs
+                .iter()
+                .any(|inv| inv.contains("always non_negative"))
+        );
+        assert!(
+            all_invs
+                .iter()
+                .any(|inv| inv.contains("keep total_conserved"))
+        );
+        assert!(
+            all_invs
+                .iter()
+                .any(|inv| inv.contains("never negative_balance"))
+        );
     }
 
     #[test]
@@ -1845,9 +1886,27 @@ never negative_balance { 1 < 0 }
         }
 
         // Verify Zone A/B/C boundary partitioning
-        assert!(atlas.zone_summary.zone_a_items.iter().any(|x| x.contains("credit_step")));
-        assert!(atlas.zone_summary.zone_b_items.iter().any(|x| x.contains("transfer")));
-        assert!(atlas.zone_summary.zone_c_items.iter().any(|x| x.contains("audit_log")));
+        assert!(
+            atlas
+                .zone_summary
+                .zone_a_items
+                .iter()
+                .any(|x| x.contains("credit_step"))
+        );
+        assert!(
+            atlas
+                .zone_summary
+                .zone_b_items
+                .iter()
+                .any(|x| x.contains("transfer"))
+        );
+        assert!(
+            atlas
+                .zone_summary
+                .zone_c_items
+                .iter()
+                .any(|x| x.contains("audit_log"))
+        );
 
         // Verify interactive self-contained HTML5 Atlas and deterministic JSON index
         assert!(atlas.html_atlas.contains("<!DOCTYPE html>"));

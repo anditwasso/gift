@@ -59,9 +59,14 @@ impl fmt::Display for MigrationError {
         match self {
             Self::EpochMismatch => write!(f, "epoch mismatch or non-monotonic epoch transition"),
             Self::TagReuseViolation => {
-                write!(f, "incompatible tag type change or reuse of a tombstoned tag")
+                write!(
+                    f,
+                    "incompatible tag type change or reuse of a tombstoned tag"
+                )
             }
-            Self::UnmappedTypestate => write!(f, "typestate has no target mapping in migration rule"),
+            Self::UnmappedTypestate => {
+                write!(f, "typestate has no target mapping in migration rule")
+            }
             Self::ConservationViolated { before, after } => write!(
                 f,
                 "conserved total violated during migration: before={before}, after={after}"
@@ -76,10 +81,14 @@ impl fmt::Display for MigrationError {
 impl std::error::Error for MigrationError {}
 
 /// Validates that evolving from `old` to `new` preserves wire and semantic safety:
-/// - `new.epoch` must be strictly greater than `old.epoch`.
-/// - Every map key must match its [`SchemaField::tag`].
-/// - Tombstoned tags in `old` cannot be resurrected or reused with a different name/type.
-/// - Existing tags in `old` cannot change their type (`ty`) incompatibly in `new`.
+///
+///   `new.epoch` must be strictly greater than `old.epoch`.
+///
+///   Every map key must match its [`SchemaField::tag`].
+///
+///   Tombstoned tags in `old` cannot be resurrected or reused with a different name/type.
+///
+///   Existing tags in `old` cannot change their type (`ty`) incompatibly in `new`.
 pub fn validate_schema_evolution(
     old: &SchemaVersion,
     new: &SchemaVersion,
@@ -124,21 +133,26 @@ fn sum_conserved_tags(payload: &BTreeMap<u32, i128>, conserved_tags: &[u32]) -> 
     let mut visited = BTreeSet::new();
     let mut sum: i128 = 0;
     for &tag in conserved_tags {
-        if visited.insert(tag) {
-            if let Some(&value) = payload.get(&tag) {
-                sum = sum.checked_add(value)?;
-            }
+        if visited.insert(tag)
+            && let Some(&value) = payload.get(&tag)
+        {
+            sum = sum.checked_add(value)?;
         }
     }
     Some(sum)
 }
 
 /// Migrates a persisted CPS frame from `rule.from_epoch` to `rule.to_epoch`:
-/// - Verifies epoch alignment and monotonic epoch progression.
-/// - Remaps `frame.typestate` via `rule.state_remap`.
-/// - Verifies the sum of `conserved_tags` equals `frame.conserved_total` before migration.
-/// - Strips `rule.dropped_tags` and populates missing tags from `rule.field_defaults`.
-/// - Verifies the sum of `conserved_tags` still equals `frame.conserved_total` after migration.
+///
+///   Verifies epoch alignment and monotonic epoch progression.
+///
+///   Remaps `frame.typestate` via `rule.state_remap`.
+///
+///   Verifies the sum of `conserved_tags` equals `frame.conserved_total` before migration.
+///
+///   Strips `rule.dropped_tags` and populates missing tags from `rule.field_defaults`.
+///
+///   Verifies the sum of `conserved_tags` still equals `frame.conserved_total` after migration.
 pub fn migrate_cps_frame(
     frame: &PersistedCpsFrame,
     rule: &MigrationRule,

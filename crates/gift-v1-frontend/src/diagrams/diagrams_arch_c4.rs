@@ -7,10 +7,14 @@
 //!
 //! Produces 4 world-standard architectural views from a deterministic map of
 //! `(relative_path -> gift_source)` and an optional `gift.toml` manifest:
-//! 1. **C4 Context & Container Architecture Diagram** (Structurizr DSL + PlantUML + Mermaid + DOT)
-//! 2. **Module & Package Dependency DAG** (grouped by `workspace` / `local` / `stdlib`)
-//! 3. **Zone A/B/C Deployment & Security Boundary Topology** (`core_m0` Pure / `dist_m2` Effectful / `Zone C` HostAdapter)
-//! 4. **Domain Type & Record/Enum Class Hierarchy Diagram** (Mermaid `classDiagram` + PlantUML + DOT)
+//!
+//!   **C4 Context & Container Architecture Diagram** (Structurizr DSL + PlantUML + Mermaid + DOT)
+//!
+//!   **Module & Package Dependency DAG** (grouped by `workspace` / `local` / `stdlib`)
+//!
+//!   **Zone A/B/C Deployment & Security Boundary Topology** (`core_m0` Pure / `dist_m2` Effectful / `Zone C` HostAdapter)
+//!
+//!   **Domain Type & Record/Enum Class Hierarchy Diagram** (Mermaid `classDiagram` + PlantUML + DOT)
 //!
 //! Pure `std` only (`BTreeMap`/`BTreeSet`), zero `unsafe`, zero `HashMap`/`HashSet`,
 //! and 100% deterministic output across invocations.
@@ -20,8 +24,10 @@ use std::collections::{BTreeMap, BTreeSet};
 /// A single synthesized Architecture & Structural Engineering diagram artifact.
 ///
 /// Tuple conventions:
-/// - `nodes`: `(id, label, kind, group)`
-/// - `edges`: `(from_id, to_id, label, is_dashed)`
+///
+///   `nodes`: `(id, label, kind, group)`
+///
+///   `edges`: `(from_id, to_id, label, is_dashed)`
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchDiagramArtifact {
     pub id: String,
@@ -177,10 +183,10 @@ fn parse_gift_manifest(toml_src: &str) -> ParsedManifest {
                         if let Some(s) = unquote_toml_str(val) {
                             out.package_name = Some(s);
                         }
-                    } else if key == "version" {
-                        if let Some(s) = unquote_toml_str(val) {
-                            out.package_version = Some(s);
-                        }
+                    } else if key == "version"
+                        && let Some(s) = unquote_toml_str(val)
+                    {
+                        out.package_version = Some(s);
                     }
                 }
                 "workspace" => {
@@ -233,9 +239,9 @@ fn strip_toml_comment(line: &str) -> &str {
 
 fn unquote_toml_str(val: &str) -> Option<String> {
     let t = val.trim();
-    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
-        Some(t[1..t.len() - 1].to_string())
-    } else if t.len() >= 2 && t.starts_with('\'') && t.ends_with('\'') {
+    if t.len() >= 2
+        && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+    {
         Some(t[1..t.len() - 1].to_string())
     } else {
         None
@@ -250,10 +256,10 @@ fn parse_toml_string_array(raw: &str) -> Vec<String> {
         .trim_end_matches(']')
         .trim();
     for part in trimmed.split(',') {
-        if let Some(s) = unquote_toml_str(part.trim()) {
-            if !s.is_empty() {
-                items.push(s);
-            }
+        if let Some(s) = unquote_toml_str(part.trim())
+            && !s.is_empty()
+        {
+            items.push(s);
         }
     }
     items
@@ -268,10 +274,10 @@ fn extract_dep_summary(val: &str) -> String {
         for pair in inner.split(',') {
             if let Some((k, v)) = pair.split_once('=') {
                 let k = k.trim();
-                if k == "version" || k == "path" {
-                    if let Some(s) = unquote_toml_str(v.trim()) {
-                        return s;
-                    }
+                if (k == "version" || k == "path")
+                    && let Some(s) = unquote_toml_str(v.trim())
+                {
+                    return s;
                 }
             }
         }
@@ -378,7 +384,10 @@ fn parse_gift_module(path: &str, src: &str) -> ParsedModule {
             continue;
         }
 
-        if clean.starts_with("fn ") || clean.starts_with("extern fn ") || clean.starts_with("extern ") {
+        if clean.starts_with("fn ")
+            || clean.starts_with("extern fn ")
+            || clean.starts_with("extern ")
+        {
             if let Some(func) = parse_function_signature(clean) {
                 for eff in &func.effects {
                     effects.insert(eff.clone());
@@ -489,7 +498,9 @@ fn parse_type_declaration(
         }
     }
 
-    let clean = strip_visibility_prefix(combined.trim()).trim_end_matches(';').trim();
+    let clean = strip_visibility_prefix(combined.trim())
+        .trim_end_matches(';')
+        .trim();
 
     if let Some(rest) = clean.strip_prefix("type ") {
         if let Some((lhs, rhs)) = rest.split_once('=') {
@@ -543,37 +554,39 @@ fn parse_type_declaration(
         .or_else(|| clean.strip_prefix("struct "))
     {
         let name = take_identifier(rest);
-        if let (Some(open), Some(close)) = (rest.find('{'), rest.rfind('}')) {
-            if !name.is_empty() && close > open {
-                let (members, refs) = parse_record_fields(&rest[open + 1..close]);
-                return (
-                    Some(ParsedDomainType {
-                        module_name: mod_name.to_string(),
-                        name,
-                        kind: DomainTypeKind::Record,
-                        members,
-                        referenced_types: refs,
-                    }),
-                    idx,
-                );
-            }
+        if let (Some(open), Some(close)) = (rest.find('{'), rest.rfind('}'))
+            && !name.is_empty()
+            && close > open
+        {
+            let (members, refs) = parse_record_fields(&rest[open + 1..close]);
+            return (
+                Some(ParsedDomainType {
+                    module_name: mod_name.to_string(),
+                    name,
+                    kind: DomainTypeKind::Record,
+                    members,
+                    referenced_types: refs,
+                }),
+                idx,
+            );
         }
     } else if let Some(rest) = clean.strip_prefix("enum ") {
         let name = take_identifier(rest);
-        if let (Some(open), Some(close)) = (rest.find('{'), rest.rfind('}')) {
-            if !name.is_empty() && close > open {
-                let (members, refs) = parse_brace_enum_variants(&rest[open + 1..close]);
-                return (
-                    Some(ParsedDomainType {
-                        module_name: mod_name.to_string(),
-                        name,
-                        kind: DomainTypeKind::Enum,
-                        members,
-                        referenced_types: refs,
-                    }),
-                    idx,
-                );
-            }
+        if let (Some(open), Some(close)) = (rest.find('{'), rest.rfind('}'))
+            && !name.is_empty()
+            && close > open
+        {
+            let (members, refs) = parse_brace_enum_variants(&rest[open + 1..close]);
+            return (
+                Some(ParsedDomainType {
+                    module_name: mod_name.to_string(),
+                    name,
+                    kind: DomainTypeKind::Enum,
+                    members,
+                    referenced_types: refs,
+                }),
+                idx,
+            );
         }
     }
 
@@ -646,10 +659,9 @@ fn parse_function_signature(clean_line: &str) -> Option<ParsedFunction> {
         rest
     } else if let Some(rest) = clean_line.strip_prefix("fn ") {
         rest
-    } else if let Some(pos) = clean_line.find("fn ") {
-        &clean_line[pos + 3..]
     } else {
-        return None;
+        let pos = clean_line.find("fn ")?;
+        &clean_line[pos + 3..]
     };
 
     let name = take_identifier(after_fn);
@@ -662,7 +674,7 @@ fn parse_function_signature(clean_line: &str) -> Option<ParsedFunction> {
 
     if let Some(with_pos) = header.find(" with ") {
         let eff_clause = header[with_pos + 6..].trim().trim_end_matches(';').trim();
-        for part in eff_clause.split(|c: char| c == ',' || c == '+') {
+        for part in eff_clause.split([',', '+']) {
             let eff = take_identifier(part.trim());
             if !eff.is_empty() {
                 effects.insert(eff);
@@ -743,15 +755,15 @@ fn take_identifier(s: &str) -> String {
 
 fn extract_param_types(sig_rest: &str) -> Vec<String> {
     let mut out = Vec::new();
-    if let (Some(open), Some(close)) = (sig_rest.find('('), sig_rest.find(')')) {
-        if close > open {
-            let params = &sig_rest[open + 1..close];
-            for param in split_top_level(params, ',') {
-                if let Some((_, ty)) = param.split_once(':') {
-                    let t = ty.trim();
-                    if !t.is_empty() {
-                        out.push(t.to_string());
-                    }
+    if let (Some(open), Some(close)) = (sig_rest.find('('), sig_rest.find(')'))
+        && close > open
+    {
+        let params = &sig_rest[open + 1..close];
+        for param in split_top_level(params, ',') {
+            if let Some((_, ty)) = param.split_once(':') {
+                let t = ty.trim();
+                if !t.is_empty() {
+                    out.push(t.to_string());
                 }
             }
         }
@@ -785,8 +797,21 @@ fn is_upper_type_ident(s: &str) -> bool {
     }
     !matches!(
         s,
-        "Int" | "Bool" | "Str" | "String" | "Decimal" | "Duration" | "Unit" | "Option" | "Result"
-            | "Vec" | "List" | "Map" | "Set" | "BoundedMap" | "BoundedSet"
+        "Int"
+            | "Bool"
+            | "Str"
+            | "String"
+            | "Decimal"
+            | "Duration"
+            | "Unit"
+            | "Option"
+            | "Result"
+            | "Vec"
+            | "List"
+            | "Map"
+            | "Set"
+            | "BoundedMap"
+            | "BoundedSet"
     )
 }
 
@@ -865,9 +890,7 @@ fn build_c4_context_container_diagram(model: &ParsedWorkspace) -> ArchDiagramArt
         cnt_core.clone(),
         (
             cnt_core.clone(),
-            format!(
-                "Zone A: core_m0 Pure Kernel ({total_designs} designs, {pure_fns} pure fns)"
-            ),
+            format!("Zone A: core_m0 Pure Kernel ({total_designs} designs, {pure_fns} pure fns)"),
             "container".to_string(),
             sys_id.clone(),
         ),
@@ -947,12 +970,7 @@ fn build_c4_context_container_diagram(model: &ParsedWorkspace) -> ArchDiagramArt
                 sys_id.clone(),
             ),
         );
-        edges_set.insert((
-            mid,
-            target_cnt.clone(),
-            "hosted in".to_string(),
-            false,
-        ));
+        edges_set.insert((mid, target_cnt.clone(), "hosted in".to_string(), false));
     }
 
     // Derive external systems from declared effects, effectful std imports, and manifest deps.
@@ -967,10 +985,7 @@ fn build_c4_context_container_diagram(model: &ParsedWorkspace) -> ArchDiagramArt
                 let first_seg = sub.split('.').next().unwrap_or(sub);
                 if matches!(first_seg, "db" | "http" | "net" | "fs" | "clock" | "io") {
                     let eid = sanitize_id(&format!("ext_std_{first_seg}"));
-                    external_systems.insert(
-                        eid,
-                        format!("External Host Runtime: std.{first_seg}"),
-                    );
+                    external_systems.insert(eid, format!("External Host Runtime: std.{first_seg}"));
                 }
             }
         }
@@ -1010,7 +1025,10 @@ fn build_c4_context_container_diagram(model: &ParsedWorkspace) -> ArchDiagramArt
     let mermaid = render_c4_mermaid(&model.project_name, &sys_id, &nodes, &edges);
     let dot = render_clustered_dot(
         "arch_c4_context_container",
-        &format!("C4 Context & Container Architecture — {}", model.project_name),
+        &format!(
+            "C4 Context & Container Architecture — {}",
+            model.project_name
+        ),
         "TB",
         &nodes,
         &edges,
@@ -1260,12 +1278,7 @@ fn build_module_dependency_dag(model: &ParsedWorkspace) -> ArchDiagramArtifact {
                 "workspace".to_string(),
             ),
         );
-        edges_set.insert((
-            root_id.clone(),
-            wid,
-            "workspace member".to_string(),
-            false,
-        ));
+        edges_set.insert((root_id.clone(), wid, "workspace member".to_string(), false));
     }
 
     for (dep_name, dep_ver) in &model.dependencies {
@@ -1284,12 +1297,7 @@ fn build_module_dependency_dag(model: &ParsedWorkspace) -> ArchDiagramArtifact {
                 group.to_string(),
             ),
         );
-        edges_set.insert((
-            root_id.clone(),
-            did,
-            "manifest dep".to_string(),
-            true,
-        ));
+        edges_set.insert((root_id.clone(), did, "manifest dep".to_string(), true));
     }
 
     for (mod_name, module) in &model.modules {
@@ -1509,24 +1517,9 @@ fn build_zone_security_topology(model: &ParsedWorkspace) -> ArchDiagramArtifact 
         for func in &module.functions {
             let fid = sanitize_id(&format!("z_fn_{mod_name}_{}", func.name));
             let (group, gate, edge_label, dashed) = match func.zone {
-                TrustZone::ZoneA => (
-                    "zone_a_core_m0",
-                    &gate_a,
-                    "pure execution",
-                    false,
-                ),
-                TrustZone::ZoneB => (
-                    "zone_b_dist_m2",
-                    &gate_b,
-                    "effectful execution",
-                    false,
-                ),
-                TrustZone::ZoneC => (
-                    "zone_c_host_adapter",
-                    &gate_c,
-                    "FFI host boundary",
-                    true,
-                ),
+                TrustZone::ZoneA => ("zone_a_core_m0", &gate_a, "pure execution", false),
+                TrustZone::ZoneB => ("zone_b_dist_m2", &gate_b, "effectful execution", false),
+                TrustZone::ZoneC => ("zone_c_host_adapter", &gate_c, "FFI host boundary", true),
             };
             nodes_map.insert(
                 fid.clone(),
@@ -1551,8 +1544,14 @@ fn build_zone_security_topology(model: &ParsedWorkspace) -> ArchDiagramArtifact 
 
     let group_titles = [
         ("zone_a_core_m0", "Zone A: core_m0 Pure (Wall 2 Verified)"),
-        ("zone_b_dist_m2", "Zone B: dist_m2 Effectful (Capability-Scoped)"),
-        ("zone_c_host_adapter", "Zone C: HostAdapter FFI (Taint & Panic Barrier)"),
+        (
+            "zone_b_dist_m2",
+            "Zone B: dist_m2 Effectful (Capability-Scoped)",
+        ),
+        (
+            "zone_c_host_adapter",
+            "Zone C: HostAdapter FFI (Taint & Panic Barrier)",
+        ),
     ];
 
     let mermaid = render_grouped_mermaid("TB", &group_titles, &nodes, &edges);
@@ -1682,15 +1681,15 @@ fn build_domain_type_hierarchy(model: &ParsedWorkspace) -> ArchDiagramArtifact {
                 let mut refs = BTreeSet::new();
                 collect_type_identifiers(sty, &mut refs);
                 for r in refs {
-                    if r != d.name {
-                        if let Some(target_id) = type_name_to_id.get(&r) {
-                            edges_set.insert((
-                                did.clone(),
-                                target_id.clone(),
-                                format!("state {sname}"),
-                                false,
-                            ));
-                        }
+                    if r != d.name
+                        && let Some(target_id) = type_name_to_id.get(&r)
+                    {
+                        edges_set.insert((
+                            did.clone(),
+                            target_id.clone(),
+                            format!("state {sname}"),
+                            false,
+                        ));
                     }
                 }
             }
@@ -1700,15 +1699,15 @@ fn build_domain_type_hierarchy(model: &ParsedWorkspace) -> ArchDiagramArtifact {
                     let mut refs = BTreeSet::new();
                     collect_type_identifiers(pty, &mut refs);
                     for r in refs {
-                        if r != d.name {
-                            if let Some(target_id) = type_name_to_id.get(&r) {
-                                edges_set.insert((
-                                    did.clone(),
-                                    target_id.clone(),
-                                    format!("event {ev_name}"),
-                                    true,
-                                ));
-                            }
+                        if r != d.name
+                            && let Some(target_id) = type_name_to_id.get(&r)
+                        {
+                            edges_set.insert((
+                                did.clone(),
+                                target_id.clone(),
+                                format!("event {ev_name}"),
+                                true,
+                            ));
                         }
                     }
                 }
@@ -1924,10 +1923,8 @@ fn render_grouped_mermaid(
     let mut rendered_groups: BTreeSet<&str> = BTreeSet::new();
     for (group_key, group_title) in group_titles {
         rendered_groups.insert(group_key);
-        let group_nodes: Vec<&(String, String, String, String)> = nodes
-            .iter()
-            .filter(|(_, _, _, g)| g == group_key)
-            .collect();
+        let group_nodes: Vec<&(String, String, String, String)> =
+            nodes.iter().filter(|(_, _, _, g)| g == group_key).collect();
         if group_nodes.is_empty() {
             continue;
         }
@@ -1937,10 +1934,7 @@ fn render_grouped_mermaid(
             escape_mermaid(group_title)
         ));
         for (id, label, _, _) in group_nodes {
-            out.push_str(&format!(
-                "        {id}[\"{}\"]\n",
-                escape_mermaid(label)
-            ));
+            out.push_str(&format!("        {id}[\"{}\"]\n", escape_mermaid(label)));
         }
         out.push_str("    end\n");
     }
@@ -2018,10 +2012,8 @@ fn render_grouped_plantuml(
     let mut rendered_groups: BTreeSet<&str> = BTreeSet::new();
     for (group_key, group_title) in group_titles {
         rendered_groups.insert(group_key);
-        let group_nodes: Vec<&(String, String, String, String)> = nodes
-            .iter()
-            .filter(|(_, _, _, g)| g == group_key)
-            .collect();
+        let group_nodes: Vec<&(String, String, String, String)> =
+            nodes.iter().filter(|(_, _, _, g)| g == group_key).collect();
         if group_nodes.is_empty() {
             continue;
         }
@@ -2076,9 +2068,7 @@ fn sanitize_id(raw: &str) -> String {
 }
 
 fn escape_mermaid(s: &str) -> String {
-    s.replace('\\', "\\\\")
-        .replace('"', "'")
-        .replace('\n', " ")
+    s.replace('\\', "\\\\").replace('"', "'").replace('\n', " ")
 }
 
 fn escape_dot(s: &str) -> String {
@@ -2260,10 +2250,11 @@ audit_log = "0.4.0"
 
         assert!(dag.edges.iter().any(|(_, _, lbl, _)| lbl == "use (local)"));
         assert!(dag.edges.iter().any(|(_, _, lbl, _)| lbl == "use (stdlib)"));
-        assert!(dag
-            .edges
-            .iter()
-            .any(|(_, _, lbl, _)| lbl == "use (workspace)"));
+        assert!(
+            dag.edges
+                .iter()
+                .any(|(_, _, lbl, _)| lbl == "use (workspace)")
+        );
     }
 
     #[test]
@@ -2272,31 +2263,36 @@ audit_log = "0.4.0"
         let diagrams = generate_arch_diagrams("flagship_ledger", &files, Some(toml));
         let zone = &diagrams[2];
 
-        assert!(zone
-            .nodes
-            .iter()
-            .any(|(_, lbl, kind, grp)| lbl.contains("VaultEngine")
-                && kind == "design"
-                && grp == "zone_a_core_m0"));
-        assert!(zone
-            .nodes
-            .iter()
-            .any(|(_, lbl, _, grp)| lbl.contains("pure_fee") && grp == "zone_a_core_m0"));
-        assert!(zone
-            .nodes
-            .iter()
-            .any(|(_, lbl, _, grp)| lbl.contains("settle_order") && grp == "zone_b_dist_m2"));
-        assert!(zone
-            .nodes
-            .iter()
-            .any(|(_, lbl, _, grp)| lbl.contains("bridge_bank_gateway")
-                && grp == "zone_c_host_adapter"));
-        assert!(zone
-            .nodes
-            .iter()
-            .any(|(_, lbl, kind, grp)| lbl == "HostAdapter<Db>"
-                && kind == "host_adapter"
-                && grp == "zone_c_host_adapter"));
+        assert!(
+            zone.nodes
+                .iter()
+                .any(|(_, lbl, kind, grp)| lbl.contains("VaultEngine")
+                    && kind == "design"
+                    && grp == "zone_a_core_m0")
+        );
+        assert!(
+            zone.nodes
+                .iter()
+                .any(|(_, lbl, _, grp)| lbl.contains("pure_fee") && grp == "zone_a_core_m0")
+        );
+        assert!(
+            zone.nodes
+                .iter()
+                .any(|(_, lbl, _, grp)| lbl.contains("settle_order") && grp == "zone_b_dist_m2")
+        );
+        assert!(
+            zone.nodes
+                .iter()
+                .any(|(_, lbl, _, grp)| lbl.contains("bridge_bank_gateway")
+                    && grp == "zone_c_host_adapter")
+        );
+        assert!(
+            zone.nodes
+                .iter()
+                .any(|(_, lbl, kind, grp)| lbl == "HostAdapter<Db>"
+                    && kind == "host_adapter"
+                    && grp == "zone_c_host_adapter")
+        );
 
         assert!(zone.mermaid.contains("Zone A: core_m0 Pure"));
         assert!(zone.mermaid.contains("Zone B: dist_m2 Effectful"));
@@ -2319,23 +2315,29 @@ audit_log = "0.4.0"
         assert!(hierarchy.plantuml.contains("class \"Order\""));
 
         // Order -> OrderStatus composition edge
-        assert!(hierarchy
-            .edges
-            .iter()
-            .any(|(f, t, _, dashed)| f == "type_Order" && t == "type_OrderStatus" && !*dashed));
+        assert!(
+            hierarchy
+                .edges
+                .iter()
+                .any(|(f, t, _, dashed)| f == "type_Order" && t == "type_OrderStatus" && !*dashed)
+        );
         // OrderSnapshot -> Order alias edge
-        assert!(hierarchy
-            .edges
-            .iter()
-            .any(|(f, t, lbl, dashed)| f == "type_OrderSnapshot"
-                && t == "type_Order"
-                && lbl == "alias of"
-                && *dashed));
+        assert!(
+            hierarchy
+                .edges
+                .iter()
+                .any(|(f, t, lbl, dashed)| f == "type_OrderSnapshot"
+                    && t == "type_Order"
+                    && lbl == "alias of"
+                    && *dashed)
+        );
         // VaultEngine -> Order state/event edges
-        assert!(hierarchy
-            .edges
-            .iter()
-            .any(|(f, t, _, _)| f == "type_VaultEngine" && t == "type_Order"));
+        assert!(
+            hierarchy
+                .edges
+                .iter()
+                .any(|(f, t, _, _)| f == "type_VaultEngine" && t == "type_Order")
+        );
     }
 
     #[test]
@@ -2343,11 +2345,13 @@ audit_log = "0.4.0"
         let empty = BTreeMap::new();
         let empty_out = generate_arch_diagrams("", &empty, None);
         assert_eq!(empty_out.len(), 4);
-        assert!(empty_out[0]
-            .structurizr_dsl
-            .as_deref()
-            .unwrap_or("")
-            .contains("gift_project"));
+        assert!(
+            empty_out[0]
+                .structurizr_dsl
+                .as_deref()
+                .unwrap_or("")
+                .contains("gift_project")
+        );
         assert!(!empty_out[3].nodes.is_empty());
 
         let mut multiline = BTreeMap::new();
@@ -2370,13 +2374,17 @@ enum Tier {
         );
         let multi_out = generate_arch_diagrams("multi_demo", &multiline, None);
         let hierarchy = &multi_out[3];
-        assert!(hierarchy
-            .edges
-            .iter()
-            .any(|(f, t, _, _)| f == "type_Account" && t == "type_Tier"));
-        assert!(hierarchy
-            .edges
-            .iter()
-            .any(|(f, t, _, _)| f == "type_Tier" && t == "type_Account"));
+        assert!(
+            hierarchy
+                .edges
+                .iter()
+                .any(|(f, t, _, _)| f == "type_Account" && t == "type_Tier")
+        );
+        assert!(
+            hierarchy
+                .edges
+                .iter()
+                .any(|(f, t, _, _)| f == "type_Tier" && t == "type_Account")
+        );
     }
 }

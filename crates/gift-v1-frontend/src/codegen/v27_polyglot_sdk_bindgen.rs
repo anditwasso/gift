@@ -4,17 +4,18 @@
 //!
 //! 从 Gift `GFI1` `SchemaWireManifest`（`port` / `Entity` / `@tag` / `@validate` / `Secret<T>`）
 //! 确定性生成：
-//! 1. OpenAPI 3.1 YAML（含 `X-Gift-Schema-FP`、`Idempotency-Key`、`409 StaleConflict` 与 `Secret<T>` 静态剔除）
-//! 2. TypeScript 类型定义 + 强类型 `fetch` 客户端（`i64`/`u64`/`ScaledI64` 字符串防精度丢失）
-//! 3. WebAssembly Component Model WIT 接口（`package` / `interface types` / `port` / `world`）
-
+//!
+//!   OpenAPI 3.1 YAML（含 `X-Gift-Schema-FP`、`Idempotency-Key`、`409 StaleConflict` 与 `Secret<T>` 静态剔除）
+//!
+//!   TypeScript 类型定义 + 强类型 `fetch` 客户端（`i64`/`u64`/`ScaledI64` 字符串防精度丢失）
+//!
+//!   WebAssembly Component Model WIT 接口（`package` / `interface types` / `port` / `world`）
 
 use std::fmt::Write;
 
 use sha2::{Digest, Sha256};
 
 const SCHEMA_FP_DOMAIN: &[u8] = b"gift.sdk.schema_fp.v1:";
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BindgenWireType {
@@ -25,7 +26,9 @@ pub enum BindgenWireType {
     F64,
     String,
     Bytes,
-    ScaledI64 { scale: u8 },
+    ScaledI64 {
+        scale: u8,
+    },
     TimestampMs,
     /// 仅允许出现在 Request DTO，Response DTO 中静态剔除
     Secret(Box<BindgenWireType>),
@@ -33,7 +36,6 @@ pub enum BindgenWireType {
     List(Box<BindgenWireType>),
     EntityRef(String),
 }
-
 
 impl BindgenWireType {
     pub fn is_secret(&self) -> bool {
@@ -44,11 +46,9 @@ impl BindgenWireType {
         }
     }
 
-
     pub fn is_optional(&self) -> bool {
         matches!(self, BindgenWireType::Option(_))
     }
-
 
     fn hash_into(&self, hasher: &mut Sha256) {
         match self {
@@ -84,7 +84,6 @@ impl BindgenWireType {
     }
 }
 
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ValidationMeta {
     pub min_i64: Option<i64>,
@@ -93,7 +92,6 @@ pub struct ValidationMeta {
     pub max_len: Option<usize>,
     pub pattern: Option<String>,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntityField {
@@ -104,14 +102,12 @@ pub struct EntityField {
     pub doc: String,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntityDef {
     pub name: String,
     pub doc: String,
     pub fields: Vec<EntityField>,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BindgenHttpMethod {
@@ -120,7 +116,6 @@ pub enum BindgenHttpMethod {
     Put,
     Delete,
 }
-
 
 impl BindgenHttpMethod {
     fn as_lower(self) -> &'static str {
@@ -132,7 +127,6 @@ impl BindgenHttpMethod {
         }
     }
 
-
     fn as_upper(self) -> &'static str {
         match self {
             BindgenHttpMethod::Get => "GET",
@@ -142,7 +136,6 @@ impl BindgenHttpMethod {
         }
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortOperation {
@@ -156,14 +149,12 @@ pub struct PortOperation {
     pub doc: String,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortDef {
     pub name: String,
     pub doc: String,
     pub operations: Vec<PortOperation>,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaWireManifest {
@@ -172,7 +163,6 @@ pub struct SchemaWireManifest {
     pub entities: Vec<EntityDef>,
     pub ports: Vec<PortDef>,
 }
-
 
 impl SchemaWireManifest {
     /// 计算确定性 64-bit 契约指纹 `schema_fp`（领域隔离 SHA-256 截断），任何结构/tag/路由变更均会改变指纹。
@@ -208,11 +198,9 @@ impl SchemaWireManifest {
         ])
     }
 
-
     pub fn schema_fp_hex(&self) -> String {
         format!("{:016x}", self.schema_fp())
     }
-
 
     /// 1) 生成 OpenAPI 3.1 YAML（零漂移 + `Secret<T>` 静态隔离）。
     pub fn emit_openapi_3_1_yaml(&self) -> String {
@@ -225,7 +213,6 @@ impl SchemaWireManifest {
         let _ = writeln!(out, "  x-gift-schema-fp: \"{}\"", fp_hex);
         let _ = writeln!(out, "paths:");
 
-
         for port in &self.ports {
             for op in &port.operations {
                 let _ = writeln!(out, "  {}:", op.path);
@@ -233,9 +220,15 @@ impl SchemaWireManifest {
                 let _ = writeln!(out, "      operationId: {}_{}", port.name, op.name);
                 let _ = writeln!(out, "      summary: {}", op.doc);
                 let _ = writeln!(out, "      parameters:");
-                let _ = writeln!(out, "        - $ref: '#/components/parameters/GiftSchemaFp'");
+                let _ = writeln!(
+                    out,
+                    "        - $ref: '#/components/parameters/GiftSchemaFp'"
+                );
                 if op.idempotent {
-                    let _ = writeln!(out, "        - $ref: '#/components/parameters/IdempotencyKey'");
+                    let _ = writeln!(
+                        out,
+                        "        - $ref: '#/components/parameters/IdempotencyKey'"
+                    );
                 }
                 if op.method != BindgenHttpMethod::Get {
                     let _ = writeln!(out, "      requestBody:");
@@ -265,10 +258,12 @@ impl SchemaWireManifest {
                 let _ = writeln!(out, "          content:");
                 let _ = writeln!(out, "            application/json:");
                 let _ = writeln!(out, "              schema:");
-                let _ = writeln!(out, "                $ref: '#/components/schemas/GiftConflictError'");
+                let _ = writeln!(
+                    out,
+                    "                $ref: '#/components/schemas/GiftConflictError'"
+                );
             }
         }
-
 
         let _ = writeln!(out, "components:");
         let _ = writeln!(out, "  parameters:");
@@ -297,7 +292,6 @@ impl SchemaWireManifest {
         let _ = writeln!(out, "          type: string");
         let _ = writeln!(out, "          format: uint64");
 
-
         for ent in &self.entities {
             emit_openapi_entity(&mut out, ent, false);
             emit_openapi_entity(&mut out, ent, true);
@@ -305,27 +299,40 @@ impl SchemaWireManifest {
         out
     }
 
-
     /// 2) 生成 TypeScript 类型定义与零漂移 `fetch` 客户端。
     pub fn emit_typescript(&self) -> String {
         let fp_hex = self.schema_fp_hex();
         let mut out = String::new();
-        let _ = writeln!(out, "// AUTO-GENERATED BY gift-v1-frontend polyglot_sdk_bindgen (DO NOT EDIT)");
-        let _ = writeln!(out, "export const GIFT_SCHEMA_FP = \"{}\" as const;", fp_hex);
-        let _ = writeln!(out, "export type GiftInt64String = string & {{ readonly __giftInt64: unique symbol }};");
-        let _ = writeln!(out, "export type GiftScaledDecimal = string & {{ readonly __giftScaled: unique symbol }};");
-        let _ = writeln!(out, "export type IdempotencyTokenHex = string & {{ readonly __giftIdemToken: unique symbol }};");
+        let _ = writeln!(
+            out,
+            "// AUTO-GENERATED BY gift-v1-frontend polyglot_sdk_bindgen (DO NOT EDIT)"
+        );
+        let _ = writeln!(
+            out,
+            "export const GIFT_SCHEMA_FP = \"{}\" as const;",
+            fp_hex
+        );
+        let _ = writeln!(
+            out,
+            "export type GiftInt64String = string & {{ readonly __giftInt64: unique symbol }};"
+        );
+        let _ = writeln!(
+            out,
+            "export type GiftScaledDecimal = string & {{ readonly __giftScaled: unique symbol }};"
+        );
+        let _ = writeln!(
+            out,
+            "export type IdempotencyTokenHex = string & {{ readonly __giftIdemToken: unique symbol }};"
+        );
         let _ = writeln!(
             out,
             "export type StaleViewPhase = 'Fresh' | 'Submitting' | 'StaleConflict' | 'Recovered';\n"
         );
 
-
         for ent in &self.entities {
             emit_ts_interface(&mut out, ent, false);
             emit_ts_interface(&mut out, ent, true);
         }
-
 
         for port in &self.ports {
             let _ = writeln!(out, "export interface {}Client {{", port.name);
@@ -346,7 +353,6 @@ impl SchemaWireManifest {
                 }
             }
             let _ = writeln!(out, "}}\n");
-
 
             let _ = writeln!(
                 out,
@@ -384,7 +390,11 @@ impl SchemaWireManifest {
                     out,
                     "      if (!res.ok) throw new Error(`Gift HTTP ${{res.status}} (fp=${{GIFT_SCHEMA_FP}})`);"
                 );
-                let _ = writeln!(out, "      return (await res.json()) as {}Response;", op.output_entity);
+                let _ = writeln!(
+                    out,
+                    "      return (await res.json()) as {}Response;",
+                    op.output_entity
+                );
                 let _ = writeln!(out, "    }},");
             }
             let _ = writeln!(out, "  }};");
@@ -393,16 +403,17 @@ impl SchemaWireManifest {
         out
     }
 
-
     /// 3) 生成 WebAssembly Component Model WIT 接口。
     pub fn emit_wit(&self) -> String {
         let fp_hex = self.schema_fp_hex();
         let pkg_kebab = to_kebab_case(&self.package);
         let mut out = String::new();
-        let _ = writeln!(out, "// AUTO-GENERATED BY gift-v1-frontend polyglot_sdk_bindgen");
+        let _ = writeln!(
+            out,
+            "// AUTO-GENERATED BY gift-v1-frontend polyglot_sdk_bindgen"
+        );
         let _ = writeln!(out, "// schema-fp: {}", fp_hex);
         let _ = writeln!(out, "package gift:{}@{};\n", pkg_kebab, self.version);
-
 
         let _ = writeln!(out, "interface types {{");
         for ent in &self.entities {
@@ -410,11 +421,7 @@ impl SchemaWireManifest {
             let _ = writeln!(out, "  /// {}", ent.doc);
             let _ = writeln!(out, "  record {}-request {{", rec_name);
             for f in &ent.fields {
-                let _ = writeln!(
-                    out,
-                    "    // @tag({})",
-                    f.tag
-                );
+                let _ = writeln!(out, "    // @tag({})", f.tag);
                 let _ = writeln!(
                     out,
                     "    {}: {},",
@@ -423,7 +430,6 @@ impl SchemaWireManifest {
                 );
             }
             let _ = writeln!(out, "  }}");
-
 
             let _ = writeln!(out, "  record {}-response {{", rec_name);
             for f in &ent.fields {
@@ -441,7 +447,6 @@ impl SchemaWireManifest {
             let _ = writeln!(out, "  }}\n");
         }
         let _ = writeln!(out, "}}\n");
-
 
         for port in &self.ports {
             let port_kebab = to_kebab_case(&port.name);
@@ -473,7 +478,6 @@ impl SchemaWireManifest {
             let _ = writeln!(out, "}}\n");
         }
 
-
         let _ = writeln!(out, "world gift-client-boundary {{");
         for port in &self.ports {
             let _ = writeln!(out, "  import {};", to_kebab_case(&port.name));
@@ -482,7 +486,6 @@ impl SchemaWireManifest {
         out
     }
 }
-
 
 fn emit_openapi_entity(out: &mut String, ent: &EntityDef, is_response: bool) {
     let suffix = if is_response { "Response" } else { "Request" };
@@ -525,7 +528,6 @@ fn emit_openapi_entity(out: &mut String, ent: &EntityDef, is_response: bool) {
         }
     }
 }
-
 
 fn emit_openapi_type(out: &mut String, ty: &BindgenWireType, is_response: bool, indent: &str) {
     match ty {
@@ -574,11 +576,14 @@ fn emit_openapi_type(out: &mut String, ty: &BindgenWireType, is_response: bool, 
         }
         BindgenWireType::EntityRef(name) => {
             let suffix = if is_response { "Response" } else { "Request" };
-            let _ = writeln!(out, "{}$ref: '#/components/schemas/{}{}'", indent, name, suffix);
+            let _ = writeln!(
+                out,
+                "{}$ref: '#/components/schemas/{}{}'",
+                indent, name, suffix
+            );
         }
     }
 }
-
 
 fn emit_ts_interface(out: &mut String, ent: &EntityDef, is_response: bool) {
     let suffix = if is_response { "Response" } else { "Request" };
@@ -588,11 +593,7 @@ fn emit_ts_interface(out: &mut String, ent: &EntityDef, is_response: bool) {
             continue;
         }
         let opt = if f.ty.is_optional() { "?" } else { "" };
-        let _ = writeln!(
-            out,
-            "  /** @tag({}) {} */",
-            f.tag, f.doc
-        );
+        let _ = writeln!(out, "  /** @tag({}) {} */", f.tag, f.doc);
         let _ = writeln!(
             out,
             "  readonly {}{}: {};",
@@ -604,17 +605,20 @@ fn emit_ts_interface(out: &mut String, ent: &EntityDef, is_response: bool) {
     let _ = writeln!(out, "}}\n");
 }
 
-
 fn wire_to_ts(ty: &BindgenWireType, is_response: bool) -> String {
     match ty {
         BindgenWireType::Bool => "boolean".into(),
         BindgenWireType::I32 | BindgenWireType::F64 => "number".into(),
-        BindgenWireType::I64 | BindgenWireType::U64 | BindgenWireType::TimestampMs => "GiftInt64String".into(),
+        BindgenWireType::I64 | BindgenWireType::U64 | BindgenWireType::TimestampMs => {
+            "GiftInt64String".into()
+        }
         BindgenWireType::String | BindgenWireType::Bytes => "string".into(),
         BindgenWireType::ScaledI64 { .. } => "GiftScaledDecimal".into(),
         BindgenWireType::Secret(inner) => wire_to_ts(inner, is_response),
         BindgenWireType::Option(inner) => format!("{} | null", wire_to_ts(inner, is_response)),
-        BindgenWireType::List(inner) => format!("ReadonlyArray<{}>", wire_to_ts(inner, is_response)),
+        BindgenWireType::List(inner) => {
+            format!("ReadonlyArray<{}>", wire_to_ts(inner, is_response))
+        }
         BindgenWireType::EntityRef(name) => {
             let suffix = if is_response { "Response" } else { "Request" };
             format!("{}{}", name, suffix)
@@ -622,12 +626,13 @@ fn wire_to_ts(ty: &BindgenWireType, is_response: bool) -> String {
     }
 }
 
-
 fn wire_to_wit(ty: &BindgenWireType, is_response: bool) -> String {
     match ty {
         BindgenWireType::Bool => "bool".into(),
         BindgenWireType::I32 => "s32".into(),
-        BindgenWireType::I64 | BindgenWireType::ScaledI64 { .. } | BindgenWireType::TimestampMs => "s64".into(),
+        BindgenWireType::I64 | BindgenWireType::ScaledI64 { .. } | BindgenWireType::TimestampMs => {
+            "s64".into()
+        }
         BindgenWireType::U64 => "u64".into(),
         BindgenWireType::F64 => "f64".into(),
         BindgenWireType::String => "string".into(),
@@ -641,7 +646,6 @@ fn wire_to_wit(ty: &BindgenWireType, is_response: bool) -> String {
         }
     }
 }
-
 
 fn to_kebab_case(input: &str) -> String {
     let mut out = String::with_capacity(input.len() + 4);
@@ -660,7 +664,6 @@ fn to_kebab_case(input: &str) -> String {
     out
 }
 
-
 fn to_camel_case(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut upper_next = false;
@@ -677,11 +680,9 @@ fn to_camel_case(input: &str) -> String {
     out
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     fn sample_manifest() -> SchemaWireManifest {
         SchemaWireManifest {
@@ -739,24 +740,20 @@ mod tests {
         }
     }
 
-
     #[test]
     fn schema_fp_is_deterministic_and_sensitive_to_tag_changes() {
         let m1 = sample_manifest();
         let mut m2 = sample_manifest();
         assert_eq!(m1.schema_fp(), m2.schema_fp());
 
-
         m2.entities[0].fields[0].tag = 99;
         assert_ne!(m1.schema_fp(), m2.schema_fp());
     }
-
 
     #[test]
     fn secret_fields_are_write_only_and_stripped_from_all_responses() {
         let m = sample_manifest();
         let fp = m.schema_fp_hex();
-
 
         // 1. OpenAPI 3.1
         let yaml = m.emit_openapi_3_1_yaml();
@@ -765,14 +762,18 @@ mod tests {
         let resp_section = yaml.split("PaymentOrderResponse:").nth(1).unwrap();
         assert!(!resp_section.contains("card_cvv"));
 
-
         // 2. TypeScript
         let ts = m.emit_typescript();
-        assert!(ts.contains(&format!("export const GIFT_SCHEMA_FP = \"{}\" as const;", fp)));
+        assert!(ts.contains(&format!(
+            "export const GIFT_SCHEMA_FP = \"{}\" as const;",
+            fp
+        )));
         assert!(ts.contains("readonly amount: GiftScaledDecimal;"));
-        let ts_resp = ts.split("export interface PaymentOrderResponse").nth(1).unwrap();
+        let ts_resp = ts
+            .split("export interface PaymentOrderResponse")
+            .nth(1)
+            .unwrap();
         assert!(!ts_resp.contains("card_cvv"));
-
 
         // 3. WIT
         let wit = m.emit_wit();

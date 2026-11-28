@@ -10,30 +10,40 @@
 //! contract/signature edits, the 1-hop direct callers of `F`), never to total
 //! monorepo size `|V|`:
 //!
-//! 1. **Content-Addressed `GFC1` Function Summaries** ([`FnContractSummary`]):
+//!
+//!   **Content-Addressed `GFC1` Function Summaries** ([`FnContractSummary`]):
 //!    Separates each function's identity into orthogonal cryptographic digests:
-//!    - `signature_hash`: canonicalized parameter, return, and effect signature;
-//!    - `contract_hash`: canonicalized Assume-Guarantee specification
+//!
+//!   `signature_hash`: canonicalized parameter, return, and effect signature;
+//!
+//!   `contract_hash`: canonicalized Assume-Guarantee specification
 //!      (`requires` / `ensures` / `invariant`);
-//!    - `body_hash`: canonicalized implementation body;
-//!    - `gfc1_cert_digest`: content-addressed `GFC1` certificate digest binding
+//!
+//!   `body_hash`: canonicalized implementation body;
+//!
+//!   `gfc1_cert_digest`: content-addressed `GFC1` certificate digest binding
 //!      the summary and its direct callee set.
-//! 2. **Incremental Reverse-Dependency & Certificate Store** ([`ModularAgStore`]):
+//!
+//!   **Incremental Reverse-Dependency & Certificate Store** ([`ModularAgStore`]):
 //!    Maintains verified [`FnContractSummary`] records, content-addressed
 //!    [`Gfc1SummaryCert`] entries, and exact 1-hop reverse-dependency edges
 //!    (`callee -> direct callers`) using strictly deterministic `BTreeMap` and
 //!    `BTreeSet` collections.
-//! 3. **Early-Cutoff Proof Stability & 1-Hop AG Boundary**
+//!
+//!   **Early-Cutoff Proof Stability & 1-Hop AG Boundary**
 //!    ([`compute_minimal_reverify_set`]):
-//!    - **Body-only edit**: when only `body_hash` (or private internal callees)
+//!
+//!   **Body-only edit**: when only `body_hash` (or private internal callees)
 //!      changes while `(signature_hash, contract_hash)` stays identical, the
 //!      scheduler re-verifies ONLY that single function (`reverify_set.len() == 1`)
 //!      and skips 100% of its callers without even traversing reverse edges.
-//!    - **Contract or signature edit**: when `contract_hash` or `signature_hash`
+//!
+//!   **Contract or signature edit**: when `contract_hash` or `signature_hash`
 //!      changes, the scheduler invalidates ONLY direct 1-hop callers under
 //!      Assume-Guarantee modularity, never triggering transitive whole-repo
 //!      cascades while those callers' own contracts remain satisfied.
-//!    - **Exact Integer Telemetry**: reports cache hits, work units touched, and
+//!
+//!   **Exact Integer Telemetry**: reports cache hits, work units touched, and
 //!      cache hit rate in exact integer basis points (`10_000 bps = 100.00%`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,7 +83,14 @@ pub fn hash_domain_tagged(domain: &[u8], payload: &[u8]) -> String {
     hasher.update(domain);
     hasher.update((payload.len() as u64).to_le_bytes());
     hasher.update(payload);
-    format!("sha256:{:x}", hasher.finalize())
+    let digest = hasher.finalize();
+    format!(
+        "sha256:{}",
+        digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
 }
 
 /// Computes the canonical `signature_hash` for a normalized function signature.
@@ -116,7 +133,14 @@ pub fn compute_gfc1_cert_digest(
         hasher.update(callee.as_bytes());
     }
 
-    format!("gfc1:sha256:{:x}", hasher.finalize())
+    let digest = hasher.finalize();
+    format!(
+        "gfc1:sha256:{}",
+        digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
 }
 
 /// Computes an exact integer cache hit rate in basis points (`0..=10_000`).
@@ -539,10 +563,12 @@ impl ModularAgStore {
 /// against `store`.
 ///
 /// # Complexity
-/// - **Body-only edits** (`signature_hash` and `contract_hash` unchanged):
+///
+///   **Body-only edits** (`signature_hash` and `contract_hash` unchanged):
 ///   `O(|F| log |V|)` — does NOT inspect reverse-dependency edges at all,
 ///   skipping 100% of callers regardless of fan-in.
-/// - **Contract or signature edits**:
+///
+///   **Contract or signature edits**:
 ///   `O(|F| log |V| + sum_{f in F_iface} deg_in(f) log |V|)` — inspects ONLY
 ///   1-hop direct callers of functions whose contract or signature changed,
 ///   never traversing transitive callers or the full monorepo graph.
@@ -597,10 +623,8 @@ pub fn compute_minimal_reverify_set(
                     // stayed identical. Re-verify ONLY this single function and skip
                     // 100% of callers without reading `reverse_deps`.
                     early_cutoff_count += 1;
-                    edit_classifications.insert(
-                        fn_id.to_string(),
-                        EditClassification::BodyOnlyEarlyCutoff,
-                    );
+                    edit_classifications
+                        .insert(fn_id.to_string(), EditClassification::BodyOnlyEarlyCutoff);
                     reverify_set.insert(fn_id.to_string());
                     reasons.insert(fn_id.to_string(), ReverifyReason::EditedBodyEarlyCutoff);
                 } else {
@@ -613,10 +637,7 @@ pub fn compute_minimal_reverify_set(
                     };
                     edit_classifications.insert(fn_id.to_string(), classification);
                     reverify_set.insert(fn_id.to_string());
-                    reasons.insert(
-                        fn_id.to_string(),
-                        ReverifyReason::EditedContractOrSignature,
-                    );
+                    reasons.insert(fn_id.to_string(), ReverifyReason::EditedContractOrSignature);
 
                     if let Some(callers) = store.direct_callers(fn_id) {
                         for caller_id in callers {
@@ -675,7 +696,13 @@ mod tests {
         items.iter().map(|s| (*s).to_string()).collect()
     }
 
-    fn make_fn(id: &str, sig: &str, contract: &str, body: &str, deps: &[&str]) -> FnContractSummary {
+    fn make_fn(
+        id: &str,
+        sig: &str,
+        contract: &str,
+        body: &str,
+        deps: &[&str],
+    ) -> FnContractSummary {
         FnContractSummary::from_sources(id, sig, contract, body, callees(deps))
     }
 
@@ -807,11 +834,8 @@ mod tests {
 
         let plan = compute_minimal_reverify_set(&store, &[updated_leaf]);
 
-        let expected: BTreeSet<String> = callees(&[
-            "ledger::debit",
-            "ledger::transfer",
-            "ledger::withdraw",
-        ]);
+        let expected: BTreeSet<String> =
+            callees(&["ledger::debit", "ledger::transfer", "ledger::withdraw"]);
         assert_eq!(plan.reverify_set, expected);
         assert_eq!(
             plan.edit_classifications.get("ledger::debit"),
@@ -895,7 +919,13 @@ mod tests {
     fn test_unchanged_edit_achieves_100_percent_cache_hit() {
         let mut store = ModularAgStore::new();
         let f1 = make_fn("m::f1", "fn() -> u64", "ensures result == 1", "1", &[]);
-        let f2 = make_fn("m::f2", "fn() -> u64", "ensures result == 2", "m::f1() + 1", &["m::f1"]);
+        let f2 = make_fn(
+            "m::f2",
+            "fn() -> u64",
+            "ensures result == 2",
+            "m::f1() + 1",
+            &["m::f1"],
+        );
         store.upsert_verified(f1.clone());
         store.upsert_verified(f2.clone());
 
@@ -932,7 +962,13 @@ mod tests {
         let mut store = ModularAgStore::new();
 
         // Body-edited target with 20 callers (all 20 must be skipped).
-        store.upsert_verified(make_fn("a::fast_path", "fn(x: u64) -> u64", "ensures result == x", "x", &[]));
+        store.upsert_verified(make_fn(
+            "a::fast_path",
+            "fn(x: u64) -> u64",
+            "ensures result == x",
+            "x",
+            &[],
+        ));
         for i in 0..20usize {
             store.upsert_verified(make_fn(
                 &format!("a::caller_{i:02}"),
@@ -944,9 +980,27 @@ mod tests {
         }
 
         // Contract-edited target with 2 direct callers and 10 transitive callers.
-        store.upsert_verified(make_fn("b::policy", "fn(x: u64) -> bool", "ensures result == (x > 0)", "x > 0", &[]));
-        store.upsert_verified(make_fn("b::direct_1", "fn(x: u64) -> bool", "ensures true", "b::policy(x)", &["b::policy"]));
-        store.upsert_verified(make_fn("b::direct_2", "fn(x: u64) -> bool", "ensures true", "b::policy(x)", &["b::policy"]));
+        store.upsert_verified(make_fn(
+            "b::policy",
+            "fn(x: u64) -> bool",
+            "ensures result == (x > 0)",
+            "x > 0",
+            &[],
+        ));
+        store.upsert_verified(make_fn(
+            "b::direct_1",
+            "fn(x: u64) -> bool",
+            "ensures true",
+            "b::policy(x)",
+            &["b::policy"],
+        ));
+        store.upsert_verified(make_fn(
+            "b::direct_2",
+            "fn(x: u64) -> bool",
+            "ensures true",
+            "b::policy(x)",
+            &["b::policy"],
+        ));
         for i in 0..10usize {
             store.upsert_verified(make_fn(
                 &format!("b::trans_{i:02}"),
@@ -964,10 +1018,28 @@ mod tests {
         assert_eq!(store.len(), 35);
 
         let batch = vec![
-            make_fn("a::fast_path", "fn(x: u64) -> u64", "ensures result == x", "x + 0", &[]),
-            make_fn("b::policy", "fn(x: u64) -> bool", "ensures result == (x > 10)", "x > 10", &[]),
+            make_fn(
+                "a::fast_path",
+                "fn(x: u64) -> u64",
+                "ensures result == x",
+                "x + 0",
+                &[],
+            ),
+            make_fn(
+                "b::policy",
+                "fn(x: u64) -> bool",
+                "ensures result == (x > 10)",
+                "x > 10",
+                &[],
+            ),
             unchanged,
-            make_fn("d::brand_new", "fn(v: u64) -> u64", "ensures result == v + 1", "v + 1", &[]),
+            make_fn(
+                "d::brand_new",
+                "fn(v: u64) -> u64",
+                "ensures result == v + 1",
+                "v + 1",
+                &[],
+            ),
         ];
 
         let plan = compute_minimal_reverify_set(&store, &batch);
@@ -998,9 +1070,27 @@ mod tests {
     #[test]
     fn test_diamond_call_graph_shared_direct_caller_deduplication() {
         let mut store = ModularAgStore::new();
-        store.upsert_verified(make_fn("d::bottom", "fn() -> u64", "ensures result == 1", "1", &[]));
-        store.upsert_verified(make_fn("d::left", "fn() -> u64", "ensures result == 2", "d::bottom() + 1", &["d::bottom"]));
-        store.upsert_verified(make_fn("d::right", "fn() -> u64", "ensures result == 3", "d::bottom() + 2", &["d::bottom"]));
+        store.upsert_verified(make_fn(
+            "d::bottom",
+            "fn() -> u64",
+            "ensures result == 1",
+            "1",
+            &[],
+        ));
+        store.upsert_verified(make_fn(
+            "d::left",
+            "fn() -> u64",
+            "ensures result == 2",
+            "d::bottom() + 1",
+            &["d::bottom"],
+        ));
+        store.upsert_verified(make_fn(
+            "d::right",
+            "fn() -> u64",
+            "ensures result == 3",
+            "d::bottom() + 2",
+            &["d::bottom"],
+        ));
         store.upsert_verified(make_fn(
             "d::top",
             "fn() -> u64",
@@ -1009,12 +1099,27 @@ mod tests {
             &["d::left", "d::right"],
         ));
 
-        let updated_left = make_fn("d::left", "fn() -> u64", "ensures result == 4", "d::bottom() + 3", &["d::bottom"]);
-        let updated_right = make_fn("d::right", "fn() -> u64", "ensures result == 6", "d::bottom() + 5", &["d::bottom"]);
+        let updated_left = make_fn(
+            "d::left",
+            "fn() -> u64",
+            "ensures result == 4",
+            "d::bottom() + 3",
+            &["d::bottom"],
+        );
+        let updated_right = make_fn(
+            "d::right",
+            "fn() -> u64",
+            "ensures result == 6",
+            "d::bottom() + 5",
+            &["d::bottom"],
+        );
 
         let plan = compute_minimal_reverify_set(&store, &[updated_left, updated_right]);
 
-        assert_eq!(plan.reverify_set, callees(&["d::left", "d::right", "d::top"]));
+        assert_eq!(
+            plan.reverify_set,
+            callees(&["d::left", "d::right", "d::top"])
+        );
         assert_eq!(plan.direct_callers_invalidated, 1);
         assert_eq!(
             plan.reasons.get("d::top"),
@@ -1064,8 +1169,20 @@ mod tests {
     #[test]
     fn test_reverse_dependency_edge_maintenance_on_callee_update_and_remove() {
         let mut store = ModularAgStore::new();
-        store.upsert_verified(make_fn("u::callee_old", "fn() -> u64", "ensures true", "1", &[]));
-        store.upsert_verified(make_fn("u::callee_new", "fn() -> u64", "ensures true", "2", &[]));
+        store.upsert_verified(make_fn(
+            "u::callee_old",
+            "fn() -> u64",
+            "ensures true",
+            "1",
+            &[],
+        ));
+        store.upsert_verified(make_fn(
+            "u::callee_new",
+            "fn() -> u64",
+            "ensures true",
+            "2",
+            &[],
+        ));
         store.upsert_verified(make_fn(
             "u::caller",
             "fn() -> u64",
@@ -1116,7 +1233,7 @@ mod tests {
         assert!(s1.has_valid_cert_digest());
 
         let mut store = ModularAgStore::new();
-        let out1 = store.apply_reverify_outcome(&[s1.clone()]);
+        let out1 = store.apply_reverify_outcome(std::slice::from_ref(&s1));
         assert_eq!(out1.summaries_committed, 1);
         assert_eq!(out1.new_certs_stored, 1);
         assert_eq!(out1.existing_certs_reused, 0);

@@ -9,8 +9,8 @@
 //! - Provides deterministic machine-checkable validation ensuring zero business-domain
 //!   keywords leak into L1 kernel control syntax or primitives.
 
-use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// The 5 irreducible control-structure primitives of the closed M0/M1 Gift kernel.
 /// Domain content (finance, compliance, inventory, healthcare, etc.) MUST remain strictly
@@ -87,30 +87,10 @@ pub const AI_ROLE_POLICY: &str = "EXTERNAL_USER_ONLY";
 /// (16 global + 4 contextual + 2 loop-domain). Strictly zero business-domain vocabulary.
 pub const L1_CONTROL_ONLY_KEYWORDS: &[&str] = &[
     // 16 global keywords
-    "type",
-    "fn",
-    "port",
-    "unit",
-    "bind",
-    "always",
-    "keep",
-    "never",
-    "when",
-    "else",
-    "check",
-    "match",
-    "for",
-    "decide",
-    "true",
-    "false",
-    // 4 contextual keywords
-    "in",
-    "by",
-    "within",
-    "round",
-    // 2 loop-domain keywords
-    "break",
-    "continue",
+    "type", "fn", "port", "unit", "bind", "always", "keep", "never", "when", "else", "check",
+    "match", "for", "decide", "true", "false", // 4 contextual keywords
+    "in", "by", "within", "round", // 2 loop-domain keywords
+    "break", "continue",
 ];
 
 /// Business-domain keywords that MUST NEVER be admitted into L1 kernel syntax or primitives.
@@ -220,7 +200,10 @@ pub fn verify_core_closure_lock() -> Result<CoreClosureReport, Vec<String>> {
         .iter()
         .map(|p| p.id().to_owned())
         .collect();
-    let expected_ids: Vec<String> = LOCKED_PRIMITIVE_IDS.iter().map(|s| (*s).to_owned()).collect();
+    let expected_ids: Vec<String> = LOCKED_PRIMITIVE_IDS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     if primitive_ids != expected_ids {
         errors.push("LOCKED_FIVE_PRIMITIVES IDs diverged from LOCKED_PRIMITIVE_IDS".to_owned());
     }
@@ -238,7 +221,10 @@ pub fn verify_core_closure_lock() -> Result<CoreClosureReport, Vec<String>> {
     let domain_keyword_leaks = match validate_l1_domain_purity(L1_CONTROL_ONLY_KEYWORDS) {
         Ok(()) => Vec::new(),
         Err(leaks) => {
-            errors.push(format!("Business-domain keywords leaked into L1: {:?}", leaks));
+            errors.push(format!(
+                "Business-domain keywords leaked into L1: {:?}",
+                leaks
+            ));
             leaks
         }
     };
@@ -258,8 +244,14 @@ pub fn verify_core_closure_lock() -> Result<CoreClosureReport, Vec<String>> {
         schema: "gift.core-closure-lock/1".to_owned(),
         primitive_count: LOCKED_FIVE_PRIMITIVES.len(),
         primitives: primitive_ids,
-        exclusion_axioms: LOCKED_EXCLUSION_AXIOMS.iter().map(|s| (*s).to_owned()).collect(),
-        irreducible_rules: LOCKED_IRREDUCIBLE_RULES.iter().map(|s| (*s).to_owned()).collect(),
+        exclusion_axioms: LOCKED_EXCLUSION_AXIOMS
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect(),
+        irreducible_rules: LOCKED_IRREDUCIBLE_RULES
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect(),
         l1_keyword_count: L1_CONTROL_ONLY_KEYWORDS.len(),
         domain_keyword_leaks,
         zero_ai_inside_compiler: ZERO_AI_INSIDE_COMPILER,
@@ -279,7 +271,8 @@ pub fn verify_manifest_core_closure(manifest_json: &[u8]) -> Result<(), Vec<Stri
         errors.push("BOUNDARY_MANIFEST.json: core_closure_lock.locked must be true".to_owned());
     }
     if lock["primitive_count"] != serde_json::json!(5) {
-        errors.push("BOUNDARY_MANIFEST.json: core_closure_lock.primitive_count must be 5".to_owned());
+        errors
+            .push("BOUNDARY_MANIFEST.json: core_closure_lock.primitive_count must be 5".to_owned());
     }
     let manifest_prims: Vec<String> = lock["primitives"]
         .as_array()
@@ -289,7 +282,10 @@ pub fn verify_manifest_core_closure(manifest_json: &[u8]) -> Result<(), Vec<Stri
                 .collect()
         })
         .unwrap_or_default();
-    let expected_prims: Vec<String> = LOCKED_PRIMITIVE_IDS.iter().map(|s| (*s).to_owned()).collect();
+    let expected_prims: Vec<String> = LOCKED_PRIMITIVE_IDS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     if manifest_prims != expected_prims {
         errors.push(format!(
             "BOUNDARY_MANIFEST.json: core_closure_lock.primitives mismatch: got {:?}, expected {:?}",

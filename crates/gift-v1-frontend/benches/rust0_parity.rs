@@ -14,11 +14,16 @@
 //!     execution throughput.
 //!
 //! Design guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + `gift_v1_frontend` (no external benchmark crate dependencies)
-//! - `std::hint::black_box` strictly inside timed windows
-//! - Strictly deterministic integer fixed-point statistics (median, IQR, MAD, P95, P99)
-//! - Reproducible JSON and Markdown table output
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + `gift_v1_frontend` (no external benchmark crate dependencies)
+//!
+//!   `std::hint::black_box` strictly inside timed windows
+//!
+//!   Strictly deterministic integer fixed-point statistics (median, IQR, MAD, P95, P99)
+//!
+//!   Reproducible JSON and Markdown table output
 
 use gift_v1_frontend::spine_driver::spine_p1_build_source;
 use std::env;
@@ -248,6 +253,12 @@ impl DronePidState {
     }
 }
 
+impl Default for DronePidState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[inline(never)]
 fn run_drone_pid_step_kernel(state: &mut DronePidState, frames: &[ImuFrame]) -> u64 {
     for &frame in frames {
@@ -270,12 +281,12 @@ fn build_deterministic_imu_frames(count: usize, seed: u64) -> Vec<ImuFrame> {
         let roll_err_mdeg = ((z % 9_001) as i64) - 4_500;
         let pitch_err_mdeg = (((z >> 16) % 9_001) as i64) - 4_500;
         let yaw_rate_mdps = (((z >> 32) % 4_001) as i64) - 2_000;
-        let sensor_age_ms = if (z >> 48) % 64 == 0 {
+        let sensor_age_ms = if (z >> 48).is_multiple_of(64) {
             25
         } else {
             ((z >> 48) % 10) as u32
         };
-        let armed = if (z >> 56) % 32 == 0 { 0 } else { 1 };
+        let armed = if (z >> 56).is_multiple_of(32) { 0 } else { 1 };
 
         frames.push(ImuFrame {
             roll_err_mdeg,
@@ -647,7 +658,10 @@ fn main() {
             "expected Wall 2 GFC1-V2-P1 tag, got `{}`",
             report.wall2_tag
         );
-        assert!(report.maranget_exhaustive, "Maranget exhaustiveness must pass");
+        assert!(
+            report.maranget_exhaustive,
+            "Maranget exhaustiveness must pass"
+        );
         assert!(report.nll_borrow_clean, "NLL borrow check must pass");
 
         last_validation = CompileValidation {

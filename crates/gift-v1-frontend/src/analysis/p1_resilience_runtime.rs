@@ -9,55 +9,76 @@
 //! and `SplitMix64` PRNG for full DST replay parity.
 //!
 //! Types align verbatim with:
-//! - `crates/gift-runtime-ledger/src/distributed/zone_c_host_adapters.rs` (`HostPortKind`)
-//! - `crates/gift-ops/src/composition_root_gen.rs` (`TargetProfile`, `PortZone`)
-//! - `crates/gift-v1-frontend/src/analysis/recovery_algebra.rs` (`E_REC_RETRY_NON_IDEMPOTENT`)
+//!
+//!   `crates/gift-runtime-ledger/src/distributed/zone_c_host_adapters.rs` (`HostPortKind`)
+//!
+//!   `crates/gift-ops/src/composition_root_gen.rs` (`TargetProfile`, `PortZone`)
+//!
+//!   `crates/gift-v1-frontend/src/analysis/recovery_algebra.rs` (`E_REC_RETRY_NON_IDEMPOTENT`)
 //!
 //! # Pareto-Optimal Design Lock (Dimensions #23-#26)
 //!
 //! ## Dimension #23 — Non-Idempotent Retry Static Gate & Full-Jitter Budget
-//! - **Static Gate (+0 keywords)**: Retrying an unguarded side effect causes duplicate mutations.
+//!
+//!   **Static Gate (+0 keywords)**: Retrying an unguarded side effect causes duplicate mutations.
 //!   We enforce a minimal 3-level lattice `IdempotencyLevel::{L0NonIdempotent, L1AtMostOnceKeyed,
 //!   L2NaturallyIdempotent}` via `verify_retry_idempotency`:
-//!   - `L0NonIdempotent` is rejected fail-closed with `E-REC-RETRY-NON-IDEMPOTENT`.
-//!   - `L1AtMostOnceKeyed` requires a non-empty idempotency key; missing keys fail closed with
+//!
+//!   `L0NonIdempotent` is rejected fail-closed with `E-REC-RETRY-NON-IDEMPOTENT`.
+//!
+//!   `L1AtMostOnceKeyed` requires a non-empty idempotency key; missing keys fail closed with
 //!     `E-REC-RETRY-NON-IDEMPOTENT`.
-//!   - `L2NaturallyIdempotent` is unconditionally retryable.
-//! - **Full-Jitter Exponential Backoff**: `sleep = rand_u64(0..=min(max_delay_ms, base * 2^attempt))`
+//!
+//!   `L2NaturallyIdempotent` is unconditionally retryable.
+//!
+//!   **Full-Jitter Exponential Backoff**: `sleep = rand_u64(0..=min(max_delay_ms, base * 2^attempt))`
 //!   using deterministic `SplitMix64` (zero floats), strictly dominating unjittered exponential and
 //!   equal-jitter schedules in minimizing thundering-herd collision load.
-//! - **Token-Bucket Retry Budget**: Caps retry amplification to a fixed basis-point ratio of
+//!
+//!   **Token-Bucket Retry Budget**: Caps retry amplification to a fixed basis-point ratio of
 //!   successful primary traffic (`ratio_bps / 10_000`) plus a bounded minimum floor, preventing
 //!   metastable retry storms without extra background threads.
 //!
 //! ## Dimension #24 — Three-State Circuit Breaker, Semaphore Bulkhead & CoDel Overload Shedder
-//! - **Three-State Circuit Breaker (`CircuitBreaker`)**: `Closed -> Open -> HalfOpen` over a
+//!
+//!   **Three-State Circuit Breaker (`CircuitBreaker`)**: `Closed -> Open -> HalfOpen` over a
 //!   bounded `VecDeque<(u64, bool)>` time window with O(1) incremental failure counting and exact
 //!   basis-point threshold comparison (`failures * 10_000 >= total * threshold_bps`).
-//! - **Semaphore Bulkhead (`BulkheadLimiter`)**: Per-port bounded concurrency permits tracked in a
+//!
+//!   **Semaphore Bulkhead (`BulkheadLimiter`)**: Per-port bounded concurrency permits tracked in a
 //!   `BTreeSet<u64>` (O(log N) acquire/release), isolating slow dependencies from shared pools.
-//! - **CoDel Overload Shedder (`CoDelShedder`)**: Nichols-Jacobson Controlled Delay using pure
+//!
+//!   **CoDel Overload Shedder (`CoDelShedder`)**: Nichols-Jacobson Controlled Delay using pure
 //!   integer sojourn times and integer square root (`interval_ms / isqrt_u64(drop_count)`), shedding
 //!   sustained queue bloat while admitting transient bursts.
-//! - **Composition Wrapper (`emit_port_resilience_wrapper`)**: Generates deterministic Rust 2024
+//!
+//!   **Composition Wrapper (`emit_port_resilience_wrapper`)**: Generates deterministic Rust 2024
 //!   Zone C adapter glue composing `BulkheadLimiter -> CoDelShedder -> CircuitBreaker -> Retry`
 //!   around any `HostPortKind` without contaminating Zone A (`core_m0`) or Zone B (`dist_m2`).
 //!
 //! ## Dimension #25 — Dead-Letter Topic (DLT) Poison-Pill Isolator
-//! - **`PoisonPillRouter`**: Tracks per-idempotency-key delivery counts in `BTreeMap<String, u32>`
+//!
+//!   **`PoisonPillRouter`**: Tracks per-idempotency-key delivery counts in `BTreeMap<String, u32>`
 //!   and per-partition committed watermarks in `BTreeMap<u32, u64>`.
-//! - When an envelope's delivery attempts exceed `max_attempts`, `record_delivery` atomically:
-//!   1. Appends a structured `DeadLetterRecord` to the DLT sink,
-//!   2. Evicts the key from active tracking to bound memory, and
-//!   3. Advances the partition watermark past the poison offset so healthy traffic is never stalled.
+//!
+//!   When an envelope's delivery attempts exceed `max_attempts`, `record_delivery` atomically:
+//!
+//!   Appends a structured `DeadLetterRecord` to the DLT sink,
+//!
+//!   Evicts the key from active tracking to bound memory, and
+//!
+//!   Advances the partition watermark past the poison offset so healthy traffic is never stalled.
 //!
 //! ## Dimension #26 — OS `SIGTERM`/`SIGINT` Graceful Drain Composition Root Hook
-//! - **`GracefulDrainController`**: Deterministic 4-phase lifecycle (`Running -> Draining ->
+//!
+//!   **`GracefulDrainController`**: Deterministic 4-phase lifecycle (`Running -> Draining ->
 //!   Drained | ForceTerminated`) tracking active transaction IDs in `BTreeSet<u64>`.
-//! - Upon `SIGTERM` or `SIGINT`, `/readyz` flips immediately from `200` to `503`, new ingress is
+//!
+//!   Upon `SIGTERM` or `SIGINT`, `/readyz` flips immediately from `200` to `503`, new ingress is
 //!   rejected, and in-flight transactions drain within `drain_deadline_ms` before clean exit (`0`)
 //!   or bounded forced termination (`143` / `130`).
-//! - **`emit_sigterm_drain_bootstrap`**: Generates deterministic `.gift-build/src/host_bind.rs`
+//!
+//!   **`emit_sigterm_drain_bootstrap`**: Generates deterministic `.gift-build/src/host_bind.rs`
 //!   shutdown hook wiring for `TargetProfile::Server` and synthetic signal hooks for `TargetProfile::Dst`.
 
 use serde::{Deserialize, Serialize};
@@ -275,10 +296,14 @@ impl fmt::Display for RetryGateDiagnostic {
 
 /// Verifies at compile time that a retry policy never wraps a non-idempotent operation.
 ///
-/// - `max_attempts <= 1` performs no retries and always passes.
-/// - `L0NonIdempotent` with `max_attempts > 1` fails closed with `E-REC-RETRY-NON-IDEMPOTENT`.
-/// - `L1AtMostOnceKeyed` with `max_attempts > 1` requires `has_idempotency_key == true`.
-/// - `L2NaturallyIdempotent` always passes.
+///
+///   `max_attempts <= 1` performs no retries and always passes.
+///
+///   `L0NonIdempotent` with `max_attempts > 1` fails closed with `E-REC-RETRY-NON-IDEMPOTENT`.
+///
+///   `L1AtMostOnceKeyed` with `max_attempts > 1` requires `has_idempotency_key == true`.
+///
+///   `L2NaturallyIdempotent` always passes.
 pub fn verify_retry_idempotency(req: &RetryGateRequest) -> Result<(), RetryGateDiagnostic> {
     if req.max_attempts <= 1 {
         return Ok(());
@@ -293,15 +318,17 @@ pub fn verify_retry_idempotency(req: &RetryGateRequest) -> Result<(), RetryGateD
                 req.operation, req.max_attempts
             ),
         }),
-        IdempotencyLevel::L1AtMostOnceKeyed if !req.has_idempotency_key => Err(RetryGateDiagnostic {
-            code: E_REC_RETRY_NON_IDEMPOTENT.to_owned(),
-            operation: req.operation.clone(),
-            port: req.port,
-            message: format!(
-                "cannot retry L1AtMostOnceKeyed operation `{}` without a bound idempotency key",
-                req.operation
-            ),
-        }),
+        IdempotencyLevel::L1AtMostOnceKeyed if !req.has_idempotency_key => {
+            Err(RetryGateDiagnostic {
+                code: E_REC_RETRY_NON_IDEMPOTENT.to_owned(),
+                operation: req.operation.clone(),
+                port: req.port,
+                message: format!(
+                    "cannot retry L1AtMostOnceKeyed operation `{}` without a bound idempotency key",
+                    req.operation
+                ),
+            })
+        }
         IdempotencyLevel::L1AtMostOnceKeyed | IdempotencyLevel::L2NaturallyIdempotent => Ok(()),
     }
 }
@@ -349,11 +376,7 @@ impl FullJitterBackoff {
         }
         let mixed = splitmix64(self.seed ^ ((attempt as u64).wrapping_mul(0x517C_C1B7_2722_0A95)));
         let span = ceiling.saturating_add(1);
-        if span == 0 {
-            mixed
-        } else {
-            mixed % span
-        }
+        if span == 0 { mixed } else { mixed % span }
     }
 }
 
@@ -797,18 +820,12 @@ pub fn emit_port_resilience_wrapper(spec: &PortResilienceSpec) -> String {
         "// Port: {} | Profile: {} | Zone: {:?}",
         spec.port, spec.profile, spec.zone
     );
-    let _ = writeln!(
-        out,
-        "use gift_v1_frontend::p1_resilience_runtime::{{"
-    );
+    let _ = writeln!(out, "use gift_v1_frontend::p1_resilience_runtime::{{");
     let _ = writeln!(
         out,
         "    BulkheadLimiter, CircuitBreaker, CircuitBreakerConfig, CoDelDecision, CoDelShedder,"
     );
-    let _ = writeln!(
-        out,
-        "    FullJitterBackoff, IdempotencyLevel, RetryBudget,"
-    );
+    let _ = writeln!(out, "    FullJitterBackoff, IdempotencyLevel, RetryBudget,");
     let _ = writeln!(out, "}};");
     let _ = writeln!(out);
     let _ = writeln!(out, "pub struct {struct_name}<P> {{");
@@ -975,7 +992,8 @@ impl PoisonPillRouter {
         last_failure_reason: &str,
         now_ms: u64,
     ) -> PoisonPillDecision {
-        let attempts = if let Some(count) = self.delivery_counts.get_mut(&envelope.idempotency_key) {
+        let attempts = if let Some(count) = self.delivery_counts.get_mut(&envelope.idempotency_key)
+        {
             *count = count.saturating_add(1);
             *count
         } else {
@@ -1019,7 +1037,10 @@ impl PoisonPillRouter {
 
     /// Returns the current committed watermark offset for `partition` (default `0`).
     pub fn watermark(&self, partition: u32) -> u64 {
-        self.partition_watermarks.get(&partition).copied().unwrap_or(0)
+        self.partition_watermarks
+            .get(&partition)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Returns all dead-letter records emitted so far in deterministic arrival order.
@@ -1155,7 +1176,11 @@ impl GracefulDrainController {
     ///
     /// Flips `/readyz` to `503` immediately. If no transactions are in flight, transitions
     /// straight to [`DrainPhase::Drained`].
-    pub fn trigger_shutdown(&mut self, signal: ResilienceShutdownSignal, now_ms: u64) -> DrainPhase {
+    pub fn trigger_shutdown(
+        &mut self,
+        signal: ResilienceShutdownSignal,
+        now_ms: u64,
+    ) -> DrainPhase {
         if !matches!(self.phase, DrainPhase::Running) {
             return self.phase;
         }
@@ -1241,7 +1266,11 @@ pub fn emit_sigterm_drain_bootstrap(spec: &DrainBootstrapSpec) -> String {
         "use gift_v1_frontend::p1_resilience_runtime::{{DrainPhase, GracefulDrainController, ResilienceShutdownSignal}};"
     );
     let _ = writeln!(out);
-    let _ = writeln!(out, "pub const SERVICE_NAME: &str = {:?};", spec.service_name);
+    let _ = writeln!(
+        out,
+        "pub const SERVICE_NAME: &str = {:?};",
+        spec.service_name
+    );
     let _ = writeln!(out, "pub const READYZ_PATH: &str = {:?};", spec.readyz_path);
     let _ = writeln!(
         out,
@@ -1393,7 +1422,10 @@ mod tests {
         cb.record_success(110);
         cb.record_failure(120);
         cb.record_failure(130);
-        assert!(matches!(cb.state(), CircuitState::Open { opened_at_ms: 130 }));
+        assert!(matches!(
+            cb.state(),
+            CircuitState::Open { opened_at_ms: 130 }
+        ));
         assert!(!cb.allow_request(400));
 
         // Cooldown elapsed at 630ms -> HalfOpen

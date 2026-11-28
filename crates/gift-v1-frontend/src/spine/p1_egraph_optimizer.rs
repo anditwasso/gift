@@ -13,9 +13,12 @@
 //! minimum-cost expression under an exact integer [`CostModel`].
 //!
 //! Architectural guarantees:
-//! - 100% deterministic ordered collections (`BTreeMap`, `BTreeSet`, `Vec`).
-//! - Memory-safe (`#![forbid(unsafe_code)]`), zero floating-point arithmetic, zero panicking arithmetic.
-//! - Soundness-preserving rewrites: division/remainder strength reductions are
+//!
+//!   100% deterministic ordered collections (`BTreeMap`, `BTreeSet`, `Vec`).
+//!
+//!   Memory-safe (`#![forbid(unsafe_code)]`), zero floating-point arithmetic, zero panicking arithmetic.
+//!
+//!   Soundness-preserving rewrites: division/remainder strength reductions are
 //!   strictly gated on e-classes proven non-negative from `non_neg_vars` and
 //!   monotone non-negative constructors.
 
@@ -59,37 +62,37 @@ impl EExpr {
     }
 
     /// Construct an addition expression.
-    pub fn add(lhs: Self, rhs: Self) -> Self {
+    pub fn add_expr(lhs: Self, rhs: Self) -> Self {
         Self::Add(Box::new(lhs), Box::new(rhs))
     }
 
     /// Construct a subtraction expression.
-    pub fn sub(lhs: Self, rhs: Self) -> Self {
+    pub fn sub_expr(lhs: Self, rhs: Self) -> Self {
         Self::Sub(Box::new(lhs), Box::new(rhs))
     }
 
     /// Construct a multiplication expression.
-    pub fn mul(lhs: Self, rhs: Self) -> Self {
+    pub fn mul_expr(lhs: Self, rhs: Self) -> Self {
         Self::Mul(Box::new(lhs), Box::new(rhs))
     }
 
     /// Construct a truncated integer division expression.
-    pub fn div(lhs: Self, rhs: Self) -> Self {
+    pub fn div_expr(lhs: Self, rhs: Self) -> Self {
         Self::Div(Box::new(lhs), Box::new(rhs))
     }
 
     /// Construct a truncated integer remainder expression.
-    pub fn rem(lhs: Self, rhs: Self) -> Self {
+    pub fn rem_expr(lhs: Self, rhs: Self) -> Self {
         Self::Rem(Box::new(lhs), Box::new(rhs))
     }
 
     /// Construct a left-shift expression by a constant shift amount.
-    pub fn shl(lhs: Self, shift: u32) -> Self {
+    pub fn shl_expr(lhs: Self, shift: u32) -> Self {
         Self::Shl(Box::new(lhs), shift)
     }
 
     /// Construct an arithmetic right-shift expression by a constant shift amount.
-    pub fn shr(lhs: Self, shift: u32) -> Self {
+    pub fn shr_expr(lhs: Self, shift: u32) -> Self {
         Self::Shr(Box::new(lhs), shift)
     }
 
@@ -99,7 +102,7 @@ impl EExpr {
     }
 
     /// Construct a unary negation expression.
-    pub fn neg(operand: Self) -> Self {
+    pub fn neg_expr(operand: Self) -> Self {
         Self::Neg(Box::new(operand))
     }
 
@@ -147,20 +150,12 @@ impl EExpr {
             Self::Div(a, b) => {
                 let lhs = a.eval(env)?;
                 let rhs = b.eval(env)?;
-                if rhs == 0 {
-                    None
-                } else {
-                    lhs.checked_div(rhs)
-                }
+                if rhs == 0 { None } else { lhs.checked_div(rhs) }
             }
             Self::Rem(a, b) => {
                 let lhs = a.eval(env)?;
                 let rhs = b.eval(env)?;
-                if rhs == 0 {
-                    None
-                } else {
-                    lhs.checked_rem(rhs)
-                }
+                if rhs == 0 { None } else { lhs.checked_rem(rhs) }
             }
             Self::Shl(a, k) => checked_exact_shl(a.eval(env)?, *k),
             Self::Shr(a, k) => {
@@ -226,6 +221,62 @@ impl ENode {
             Self::BitAnd(a, mask) => Self::BitAnd(f(*a), *mask),
             Self::Neg(a) => Self::Neg(f(*a)),
         }
+    }
+}
+
+impl std::ops::Add for EExpr {
+    type Output = Self;
+    fn add(self, rhs: Self) -> Self::Output {
+        Self::add_expr(self, rhs)
+    }
+}
+
+impl std::ops::Sub for EExpr {
+    type Output = Self;
+    fn sub(self, rhs: Self) -> Self::Output {
+        Self::sub_expr(self, rhs)
+    }
+}
+
+impl std::ops::Mul for EExpr {
+    type Output = Self;
+    fn mul(self, rhs: Self) -> Self::Output {
+        Self::mul_expr(self, rhs)
+    }
+}
+
+impl std::ops::Div for EExpr {
+    type Output = Self;
+    fn div(self, rhs: Self) -> Self::Output {
+        Self::div_expr(self, rhs)
+    }
+}
+
+impl std::ops::Rem for EExpr {
+    type Output = Self;
+    fn rem(self, rhs: Self) -> Self::Output {
+        Self::rem_expr(self, rhs)
+    }
+}
+
+impl std::ops::Shl<u32> for EExpr {
+    type Output = Self;
+    fn shl(self, rhs: u32) -> Self::Output {
+        Self::shl_expr(self, rhs)
+    }
+}
+
+impl std::ops::Shr<u32> for EExpr {
+    type Output = Self;
+    fn shr(self, rhs: u32) -> Self::Output {
+        Self::shr_expr(self, rhs)
+    }
+}
+
+impl std::ops::Neg for EExpr {
+    type Output = Self;
+    fn neg(self) -> Self::Output {
+        Self::neg_expr(self)
     }
 }
 
@@ -609,16 +660,16 @@ impl EGraph {
         let keep = self.uf.union(ra, rb);
         let drop = if keep == ra { rb } else { ra };
 
-        if let Some(drop_cls) = self.classes.remove(&drop) {
-            if let Some(keep_cls) = self.classes.get_mut(&keep) {
-                keep_cls.non_negative = keep_cls.non_negative || drop_cls.non_negative;
-                for node in drop_cls.nodes {
-                    self.hashcons.insert(node.clone(), keep);
-                    keep_cls.nodes.insert(node);
-                }
-                for parent in drop_cls.parents {
-                    keep_cls.parents.insert(parent);
-                }
+        if let Some(drop_cls) = self.classes.remove(&drop)
+            && let Some(keep_cls) = self.classes.get_mut(&keep)
+        {
+            keep_cls.non_negative = keep_cls.non_negative || drop_cls.non_negative;
+            for node in drop_cls.nodes {
+                self.hashcons.insert(node.clone(), keep);
+                keep_cls.nodes.insert(node);
+            }
+            for parent in drop_cls.parents {
+                keep_cls.parents.insert(parent);
             }
         }
 
@@ -767,11 +818,9 @@ impl EGraph {
                         }
                     }
                 }
-                if proven {
-                    if let Some(cls) = self.classes.get_mut(&cid) {
-                        cls.non_negative = true;
-                        changed = true;
-                    }
+                if proven && let Some(cls) = self.classes.get_mut(&cid) {
+                    cls.non_negative = true;
+                    changed = true;
                 }
             }
         }
@@ -972,20 +1021,19 @@ impl EGraph {
                         }
 
                         // Associative constant folding: (x + c1) + c2 = x + (c1 + c2)
-                        if let Some(c2) = self.class_const(cb) {
-                            if let Some(lhs_cls) = self.classes.get(&ca) {
-                                for inner in &lhs_cls.nodes {
-                                    if let ENode::Add(x, c1_id) = *inner {
-                                        if let Some(c1) = self.class_const(c1_id) {
-                                            if let Some(combined) = c1.checked_add(c2) {
-                                                out.insert(RewriteAction::AssocConstAdd {
-                                                    target: cid,
-                                                    operand: self.find(x),
-                                                    combined,
-                                                });
-                                            }
-                                        }
-                                    }
+                        if let Some(c2) = self.class_const(cb)
+                            && let Some(lhs_cls) = self.classes.get(&ca)
+                        {
+                            for inner in &lhs_cls.nodes {
+                                if let ENode::Add(x, c1_id) = *inner
+                                    && let Some(c1) = self.class_const(c1_id)
+                                    && let Some(combined) = c1.checked_add(c2)
+                                {
+                                    out.insert(RewriteAction::AssocConstAdd {
+                                        target: cid,
+                                        operand: self.find(x),
+                                        combined,
+                                    });
                                 }
                             }
                         }
@@ -1059,20 +1107,19 @@ impl EGraph {
                         }
 
                         // Associative constant folding: (x * c1) * c2 = x * (c1 * c2)
-                        if let Some(c2) = self.class_const(cb) {
-                            if let Some(lhs_cls) = self.classes.get(&ca) {
-                                for inner in &lhs_cls.nodes {
-                                    if let ENode::Mul(x, c1_id) = *inner {
-                                        if let Some(c1) = self.class_const(c1_id) {
-                                            if let Some(combined) = c1.checked_mul(c2) {
-                                                out.insert(RewriteAction::AssocConstMul {
-                                                    target: cid,
-                                                    operand: self.find(x),
-                                                    combined,
-                                                });
-                                            }
-                                        }
-                                    }
+                        if let Some(c2) = self.class_const(cb)
+                            && let Some(lhs_cls) = self.classes.get(&ca)
+                        {
+                            for inner in &lhs_cls.nodes {
+                                if let ENode::Mul(x, c1_id) = *inner
+                                    && let Some(c1) = self.class_const(c1_id)
+                                    && let Some(combined) = c1.checked_mul(c2)
+                                {
+                                    out.insert(RewriteAction::AssocConstMul {
+                                        target: cid,
+                                        operand: self.find(x),
+                                        combined,
+                                    });
                                 }
                             }
                         }
@@ -1102,16 +1149,15 @@ impl EGraph {
                         } else if let Some(inner_cls) = self.classes.get(&ca) {
                             // (x << k1) << k2 = x << (k1 + k2) when k1 + k2 < 126
                             for inner in &inner_cls.nodes {
-                                if let ENode::Shl(x, k1) = *inner {
-                                    if let Some(sum_k) = k1.checked_add(k) {
-                                        if sum_k < 126 {
-                                            self.push_add_and_union(
-                                                out,
-                                                cid,
-                                                ENode::Shl(self.find(x), sum_k),
-                                            );
-                                        }
-                                    }
+                                if let ENode::Shl(x, k1) = *inner
+                                    && let Some(sum_k) = k1.checked_add(k)
+                                    && sum_k < 126
+                                {
+                                    self.push_add_and_union(
+                                        out,
+                                        cid,
+                                        ENode::Shl(self.find(x), sum_k),
+                                    );
                                 }
                             }
                         }
@@ -1124,16 +1170,15 @@ impl EGraph {
                         } else if let Some(inner_cls) = self.classes.get(&ca) {
                             // (x >> k1) >> k2 = x >> (k1 + k2) when k1 + k2 < 126
                             for inner in &inner_cls.nodes {
-                                if let ENode::Shr(x, k1) = *inner {
-                                    if let Some(sum_k) = k1.checked_add(k) {
-                                        if sum_k < 126 {
-                                            self.push_add_and_union(
-                                                out,
-                                                cid,
-                                                ENode::Shr(self.find(x), sum_k),
-                                            );
-                                        }
-                                    }
+                                if let ENode::Shr(x, k1) = *inner
+                                    && let Some(sum_k) = k1.checked_add(k)
+                                    && sum_k < 126
+                                {
+                                    self.push_add_and_union(
+                                        out,
+                                        cid,
+                                        ENode::Shr(self.find(x), sum_k),
+                                    );
                                 }
                             }
                         }
@@ -1171,12 +1216,12 @@ impl EGraph {
                     ENode::Mul(a, b) => {
                         let ca = self.find(a);
                         let cb = self.find(b);
-                        if self.is_non_negative(ca) {
-                            if let Some(k) = self.class_const(cb).and_then(power_of_two_exponent) {
-                                if k > 0 && k < 126 {
-                                    self.push_add_and_union(out, cid, ENode::Shl(ca, k));
-                                }
-                            }
+                        if self.is_non_negative(ca)
+                            && let Some(k) = self.class_const(cb).and_then(power_of_two_exponent)
+                            && k > 0
+                            && k < 126
+                        {
+                            self.push_add_and_union(out, cid, ENode::Shl(ca, k));
                         }
                     }
 
@@ -1199,12 +1244,12 @@ impl EGraph {
                     ENode::Div(a, b) => {
                         let ca = self.find(a);
                         let cb = self.find(b);
-                        if self.is_non_negative(ca) {
-                            if let Some(k) = self.class_const(cb).and_then(power_of_two_exponent) {
-                                if k > 0 && k < 126 {
-                                    self.push_add_and_union(out, cid, ENode::Shr(ca, k));
-                                }
-                            }
+                        if self.is_non_negative(ca)
+                            && let Some(k) = self.class_const(cb).and_then(power_of_two_exponent)
+                            && k > 0
+                            && k < 126
+                        {
+                            self.push_add_and_union(out, cid, ENode::Shr(ca, k));
                         }
                     }
 
@@ -1212,18 +1257,13 @@ impl EGraph {
                     ENode::Rem(a, b) => {
                         let ca = self.find(a);
                         let cb = self.find(b);
-                        if self.is_non_negative(ca) {
-                            if let Some(c) = self.class_const(cb) {
-                                if let Some(k) = power_of_two_exponent(c) {
-                                    if k > 0 && k < 126 {
-                                        self.push_add_and_union(
-                                            out,
-                                            cid,
-                                            ENode::BitAnd(ca, c - 1),
-                                        );
-                                    }
-                                }
-                            }
+                        if self.is_non_negative(ca)
+                            && let Some(c) = self.class_const(cb)
+                            && let Some(k) = power_of_two_exponent(c)
+                            && k > 0
+                            && k < 126
+                        {
+                            self.push_add_and_union(out, cid, ENode::BitAnd(ca, c - 1));
                         }
                     }
 
@@ -1355,10 +1395,10 @@ impl EGraph {
         let root_t = self.find(target);
         if let Some(cls) = self.classes.get(&root_c) {
             for node in &cls.nodes {
-                if let ENode::Neg(inner) = *node {
-                    if self.find(inner) == root_t {
-                        return true;
-                    }
+                if let ENode::Neg(inner) = *node
+                    && self.find(inner) == root_t
+                {
+                    return true;
                 }
             }
         }
@@ -1377,10 +1417,10 @@ impl EGraph {
     fn push_add_and_union(&self, out: &mut BTreeSet<RewriteAction>, target: EClassId, node: ENode) {
         let canon_target = self.find(target);
         let canon_node = self.canonicalize_node(&node);
-        if let Some(&existing) = self.hashcons.get(&canon_node) {
-            if self.find(existing) == canon_target {
-                return;
-            }
+        if let Some(&existing) = self.hashcons.get(&canon_node)
+            && self.find(existing) == canon_target
+        {
+            return;
         }
         out.insert(RewriteAction::AddAndUnion {
             target: canon_target,
@@ -1616,32 +1656,32 @@ impl EGraph {
             Some((_, node)) => match node {
                 ENode::Const(v) => EExpr::Const(*v),
                 ENode::Var(name) => EExpr::Var(name.clone()),
-                ENode::Add(a, b) => EExpr::add(
+                ENode::Add(a, b) => EExpr::add_expr(
                     self.reconstruct_expr(*a, best, visiting),
                     self.reconstruct_expr(*b, best, visiting),
                 ),
-                ENode::Sub(a, b) => EExpr::sub(
+                ENode::Sub(a, b) => EExpr::sub_expr(
                     self.reconstruct_expr(*a, best, visiting),
                     self.reconstruct_expr(*b, best, visiting),
                 ),
-                ENode::Mul(a, b) => EExpr::mul(
+                ENode::Mul(a, b) => EExpr::mul_expr(
                     self.reconstruct_expr(*a, best, visiting),
                     self.reconstruct_expr(*b, best, visiting),
                 ),
-                ENode::Div(a, b) => EExpr::div(
+                ENode::Div(a, b) => EExpr::div_expr(
                     self.reconstruct_expr(*a, best, visiting),
                     self.reconstruct_expr(*b, best, visiting),
                 ),
-                ENode::Rem(a, b) => EExpr::rem(
+                ENode::Rem(a, b) => EExpr::rem_expr(
                     self.reconstruct_expr(*a, best, visiting),
                     self.reconstruct_expr(*b, best, visiting),
                 ),
-                ENode::Shl(a, k) => EExpr::shl(self.reconstruct_expr(*a, best, visiting), *k),
-                ENode::Shr(a, k) => EExpr::shr(self.reconstruct_expr(*a, best, visiting), *k),
+                ENode::Shl(a, k) => EExpr::shl_expr(self.reconstruct_expr(*a, best, visiting), *k),
+                ENode::Shr(a, k) => EExpr::shr_expr(self.reconstruct_expr(*a, best, visiting), *k),
                 ENode::BitAnd(a, mask) => {
                     EExpr::bit_and(self.reconstruct_expr(*a, best, visiting), *mask)
                 }
-                ENode::Neg(a) => EExpr::neg(self.reconstruct_expr(*a, best, visiting)),
+                ENode::Neg(a) => EExpr::neg_expr(self.reconstruct_expr(*a, best, visiting)),
             },
             None => EExpr::Const(0),
         };
@@ -1805,11 +1845,11 @@ mod tests {
     #[test]
     fn test_phase_order_independence_factor_and_shift() {
         // (x * 2) + (x * 6) must saturate to (x << 3) regardless of rule application order.
-        let expr = EExpr::add(
-            EExpr::mul(EExpr::v("x"), EExpr::c(2)),
-            EExpr::mul(EExpr::v("x"), EExpr::c(6)),
+        let expr = EExpr::add_expr(
+            EExpr::mul_expr(EExpr::v("x"), EExpr::c(2)),
+            EExpr::mul_expr(EExpr::v("x"), EExpr::c(6)),
         );
-        let expected = EExpr::shl(EExpr::v("x"), 3);
+        let expected = EExpr::shl_expr(EExpr::v("x"), 3);
         let nn = non_neg(&["x"]);
 
         let orders: [[RuleGroup; 4]; 4] = [
@@ -1860,30 +1900,30 @@ mod tests {
     #[test]
     fn test_factoring_x_mul_c_plus_x_to_shift() {
         // x * 3 + x -> x * 4 -> x << 2
-        let expr1 = EExpr::add(EExpr::mul(EExpr::v("x"), EExpr::c(3)), EExpr::v("x"));
+        let expr1 = EExpr::add_expr(EExpr::mul_expr(EExpr::v("x"), EExpr::c(3)), EExpr::v("x"));
         let nn = non_neg(&["x"]);
         let r1 = optimize_expr_egraph(&expr1, &nn);
-        assert_eq!(r1.optimized, EExpr::shl(EExpr::v("x"), 2));
+        assert_eq!(r1.optimized, EExpr::shl_expr(EExpr::v("x"), 2));
         assert_eq!(r1.optimized_cost, 3);
         assert!(r1.cost_saved > 0);
         eval_eq_on_range(&r1.original, &r1.optimized, "x", 0..=25);
 
         // Commuted form: x + (7 * x) -> x << 3
-        let expr2 = EExpr::add(EExpr::v("x"), EExpr::mul(EExpr::c(7), EExpr::v("x")));
+        let expr2 = EExpr::add_expr(EExpr::v("x"), EExpr::mul_expr(EExpr::c(7), EExpr::v("x")));
         let r2 = optimize_expr_egraph(&expr2, &nn);
-        assert_eq!(r2.optimized, EExpr::shl(EExpr::v("x"), 3));
+        assert_eq!(r2.optimized, EExpr::shl_expr(EExpr::v("x"), 3));
         eval_eq_on_range(&r2.original, &r2.optimized, "x", 0..=25);
     }
 
     #[test]
     fn test_strength_reduction_div_and_rem_gated_on_non_negative() {
-        let div_expr = EExpr::div(EExpr::v("x"), EExpr::c(8));
-        let rem_expr = EExpr::rem(EExpr::v("x"), EExpr::c(16));
+        let div_expr = EExpr::div_expr(EExpr::v("x"), EExpr::c(8));
+        let rem_expr = EExpr::rem_expr(EExpr::v("x"), EExpr::c(16));
 
         // Proven non-negative: reduces to >> 3 and & 15.
         let nn = non_neg(&["x"]);
         let r_div_nn = optimize_expr_egraph(&div_expr, &nn);
-        assert_eq!(r_div_nn.optimized, EExpr::shr(EExpr::v("x"), 3));
+        assert_eq!(r_div_nn.optimized, EExpr::shr_expr(EExpr::v("x"), 3));
         assert_eq!(r_div_nn.original_cost, 22);
         assert_eq!(r_div_nn.optimized_cost, 3);
         eval_eq_on_range(&div_expr, &r_div_nn.optimized, "x", 0..=64);
@@ -1905,7 +1945,7 @@ mod tests {
         let mut neg_env = BTreeMap::new();
         neg_env.insert("x".to_string(), -5);
         assert_eq!(div_expr.eval(&neg_env), Some(0));
-        assert_eq!(EExpr::shr(EExpr::v("x"), 3).eval(&neg_env), Some(-1));
+        assert_eq!(EExpr::shr_expr(EExpr::v("x"), 3).eval(&neg_env), Some(-1));
         assert_eq!(rem_expr.eval(&neg_env), Some(-5));
         assert_eq!(EExpr::bit_and(EExpr::v("x"), 15).eval(&neg_env), Some(11));
     }
@@ -1915,29 +1955,29 @@ mod tests {
         let empty = BTreeSet::new();
 
         // (x + y) - y -> x
-        let e1 = EExpr::sub(EExpr::add(EExpr::v("x"), EExpr::v("y")), EExpr::v("y"));
+        let e1 = EExpr::sub_expr(EExpr::add_expr(EExpr::v("x"), EExpr::v("y")), EExpr::v("y"));
         assert_eq!(optimize_expr_egraph(&e1, &empty).optimized, EExpr::v("x"));
 
         // (y + x) - y -> x (relies on commutativity of +)
-        let e2 = EExpr::sub(EExpr::add(EExpr::v("y"), EExpr::v("x")), EExpr::v("y"));
+        let e2 = EExpr::sub_expr(EExpr::add_expr(EExpr::v("y"), EExpr::v("x")), EExpr::v("y"));
         assert_eq!(optimize_expr_egraph(&e2, &empty).optimized, EExpr::v("x"));
 
         // ((x + 0) * 1) - 0 -> x
-        let e3 = EExpr::sub(
-            EExpr::mul(EExpr::add(EExpr::v("x"), EExpr::c(0)), EExpr::c(1)),
+        let e3 = EExpr::sub_expr(
+            EExpr::mul_expr(EExpr::add_expr(EExpr::v("x"), EExpr::c(0)), EExpr::c(1)),
             EExpr::c(0),
         );
         assert_eq!(optimize_expr_egraph(&e3, &empty).optimized, EExpr::v("x"));
 
         // (x * 0) + (y - y) -> 0
-        let e4 = EExpr::add(
-            EExpr::mul(EExpr::v("x"), EExpr::c(0)),
-            EExpr::sub(EExpr::v("y"), EExpr::v("y")),
+        let e4 = EExpr::add_expr(
+            EExpr::mul_expr(EExpr::v("x"), EExpr::c(0)),
+            EExpr::sub_expr(EExpr::v("y"), EExpr::v("y")),
         );
         assert_eq!(optimize_expr_egraph(&e4, &empty).optimized, EExpr::c(0));
 
         // --x -> x
-        let e5 = EExpr::neg(EExpr::neg(EExpr::v("x")));
+        let e5 = EExpr::neg_expr(EExpr::neg_expr(EExpr::v("x")));
         assert_eq!(optimize_expr_egraph(&e5, &empty).optimized, EExpr::v("x"));
     }
 
@@ -1946,10 +1986,10 @@ mod tests {
         let empty = BTreeSet::new();
 
         // (3 + 5) * (10 - 2) / 4 -> 16
-        let expr = EExpr::div(
-            EExpr::mul(
-                EExpr::add(EExpr::c(3), EExpr::c(5)),
-                EExpr::sub(EExpr::c(10), EExpr::c(2)),
+        let expr = EExpr::div_expr(
+            EExpr::mul_expr(
+                EExpr::add_expr(EExpr::c(3), EExpr::c(5)),
+                EExpr::sub_expr(EExpr::c(10), EExpr::c(2)),
             ),
             EExpr::c(4),
         );
@@ -1958,12 +1998,12 @@ mod tests {
         assert_eq!(rep.optimized_cost, 1);
 
         // Division by zero must not panic or fold to a bogus value.
-        let div_zero = EExpr::div(EExpr::c(10), EExpr::c(0));
+        let div_zero = EExpr::div_expr(EExpr::c(10), EExpr::c(0));
         let rep_dz = optimize_expr_egraph(&div_zero, &empty);
         assert_eq!(rep_dz.optimized, div_zero);
 
         // Signed overflow must not panic or wrap.
-        let overflow = EExpr::add(EExpr::c(i128::MAX), EExpr::c(1));
+        let overflow = EExpr::add_expr(EExpr::c(i128::MAX), EExpr::c(1));
         let rep_ov = optimize_expr_egraph(&overflow, &empty);
         assert_eq!(rep_ov.optimized.eval(&BTreeMap::new()), None);
     }
@@ -1987,7 +2027,11 @@ mod tests {
         eg.union(a, b);
         let merges = eg.rebuild();
 
-        assert!(merges >= 2, "expected upward congruence merges, got {}", merges);
+        assert!(
+            merges >= 2,
+            "expected upward congruence merges, got {}",
+            merges
+        );
         assert_eq!(eg.find(a), eg.find(b));
         assert_eq!(eg.find(add_ac), eg.find(add_bc));
         assert_eq!(eg.find(mul_1), eg.find(mul_2));
@@ -2000,18 +2044,18 @@ mod tests {
 
         // Even if (x * 2) was already lowered to (x << 1) upstream, the E-Graph
         // still recovers global optimality: (x << 1) + (x * 6) -> x << 3.
-        let expr1 = EExpr::add(
-            EExpr::shl(EExpr::v("x"), 1),
-            EExpr::mul(EExpr::v("x"), EExpr::c(6)),
+        let expr1 = EExpr::add_expr(
+            EExpr::shl_expr(EExpr::v("x"), 1),
+            EExpr::mul_expr(EExpr::v("x"), EExpr::c(6)),
         );
         let r1 = optimize_expr_egraph(&expr1, &nn);
-        assert_eq!(r1.optimized, EExpr::shl(EExpr::v("x"), 3));
+        assert_eq!(r1.optimized, EExpr::shl_expr(EExpr::v("x"), 3));
         eval_eq_on_range(&expr1, &r1.optimized, "x", 0..=20);
 
         // (x * 2) * 4 -> x * 8 -> x << 3
-        let expr2 = EExpr::mul(EExpr::mul(EExpr::v("x"), EExpr::c(2)), EExpr::c(4));
+        let expr2 = EExpr::mul_expr(EExpr::mul_expr(EExpr::v("x"), EExpr::c(2)), EExpr::c(4));
         let r2 = optimize_expr_egraph(&expr2, &nn);
-        assert_eq!(r2.optimized, EExpr::shl(EExpr::v("x"), 3));
+        assert_eq!(r2.optimized, EExpr::shl_expr(EExpr::v("x"), 3));
         eval_eq_on_range(&expr2, &r2.optimized, "x", 0..=20);
     }
 
@@ -2030,7 +2074,7 @@ mod tests {
         assert_eq!(model.rem_cost, 20);
 
         // x + x (cost 4) vs x * 2 (cost 8) vs x << 1 (cost 3):
-        let expr = EExpr::add(EExpr::v("x"), EExpr::v("x"));
+        let expr = EExpr::add_expr(EExpr::v("x"), EExpr::v("x"));
 
         // Without non-negative proof, x + x (cost 4) beats x * 2 (cost 8).
         let r_signed = optimize_expr_egraph(&expr, &BTreeSet::new());
@@ -2039,15 +2083,15 @@ mod tests {
 
         // With non-negative proof, x << 1 (cost 3) beats x + x (cost 4).
         let r_nn = optimize_expr_egraph(&expr, &non_neg(&["x"]));
-        assert_eq!(r_nn.optimized, EExpr::shl(EExpr::v("x"), 1));
+        assert_eq!(r_nn.optimized, EExpr::shl_expr(EExpr::v("x"), 1));
         assert_eq!(r_nn.optimized_cost, 3);
     }
 
     #[test]
     fn test_determinism_and_budget_limits() {
-        let expr = EExpr::add(
-            EExpr::mul(EExpr::v("x"), EExpr::c(2)),
-            EExpr::mul(EExpr::v("x"), EExpr::c(6)),
+        let expr = EExpr::add_expr(
+            EExpr::mul_expr(EExpr::v("x"), EExpr::c(2)),
+            EExpr::mul_expr(EExpr::v("x"), EExpr::c(6)),
         );
         let nn = non_neg(&["x"]);
 
@@ -2073,22 +2117,22 @@ mod tests {
         // - (y * 5 + y * 3) - (y << 3) -> (y << 3) - (y << 3) -> 0
         // - z % 8 -> z & 7
         // - (x * 2 + x * 6) / 4 -> (x << 3) >> 2
-        let y_cancel = EExpr::sub(
-            EExpr::add(
-                EExpr::mul(EExpr::v("y"), EExpr::c(5)),
-                EExpr::mul(EExpr::v("y"), EExpr::c(3)),
+        let y_cancel = EExpr::sub_expr(
+            EExpr::add_expr(
+                EExpr::mul_expr(EExpr::v("y"), EExpr::c(5)),
+                EExpr::mul_expr(EExpr::v("y"), EExpr::c(3)),
             ),
-            EExpr::shl(EExpr::v("y"), 3),
+            EExpr::shl_expr(EExpr::v("y"), 3),
         );
-        let z_rem = EExpr::rem(EExpr::v("z"), EExpr::c(8));
-        let x_part = EExpr::div(
-            EExpr::add(
-                EExpr::mul(EExpr::v("x"), EExpr::c(2)),
-                EExpr::mul(EExpr::v("x"), EExpr::c(6)),
+        let z_rem = EExpr::rem_expr(EExpr::v("z"), EExpr::c(8));
+        let x_part = EExpr::div_expr(
+            EExpr::add_expr(
+                EExpr::mul_expr(EExpr::v("x"), EExpr::c(2)),
+                EExpr::mul_expr(EExpr::v("x"), EExpr::c(6)),
             ),
             EExpr::c(4),
         );
-        let expr = EExpr::add(EExpr::add(y_cancel, z_rem), x_part);
+        let expr = EExpr::add_expr(EExpr::add_expr(y_cancel, z_rem), x_part);
         let nn = non_neg(&["x", "y", "z"]);
 
         let report = optimize_expr_egraph(&expr, &nn);

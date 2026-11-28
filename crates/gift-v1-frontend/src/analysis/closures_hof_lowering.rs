@@ -5,13 +5,18 @@
 //! Gift v1.0 **Closures & Higher-Order Function (HOF) Lowering** to Zero-Cost Rust 2024 Iterators.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` only with strictly deterministic `BTreeMap`/`BTreeSet` collections
-//! - Capture analysis classifying free outer-scope variables into [`CaptureMode::ByRef`] or
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` only with strictly deterministic `BTreeMap`/`BTreeSet` collections
+//!
+//!   Capture analysis classifying free outer-scope variables into [`CaptureMode::ByRef`] or
 //!   [`CaptureMode::ByValue`]
-//! - Strict purity enforcement (`E-EFF-PURE-VIOLATION`) forbidding side effects inside pure
+//!
+//!   Strict purity enforcement (`E-EFF-PURE-VIOLATION`) forbidding side effects inside pure
 //!   iterator stages
-//! - Zero-allocation Rust 2024 iterator chain lowering (`.iter().filter(...).map(...).fold(...)`)
+//!
+//!   Zero-allocation Rust 2024 iterator chain lowering (`.iter().filter(...).map(...).fold(...)`)
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -93,11 +98,11 @@ enum ExprToken {
 
 /// Rust 2024 reserved/strict keywords disallowed as parameter or binder identifiers.
 const RUST_2024_KEYWORDS: &[&str] = &[
-    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
-    "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move",
-    "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true",
-    "type", "unsafe", "use", "where", "while", "abstract", "become", "box", "do", "final",
-    "macro", "override", "priv", "try", "typeof", "unsized", "virtual", "yield",
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+    "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+    "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type",
+    "unsafe", "use", "where", "while", "abstract", "become", "box", "do", "final", "macro",
+    "override", "priv", "try", "typeof", "unsized", "virtual", "yield",
 ];
 
 /// Returns `true` if `ident` is a valid non-keyword Rust 2024 identifier.
@@ -278,19 +283,18 @@ pub fn analyze_captures(
         match &tokens[idx] {
             ExprToken::Ident(kw) if kw == "let" || kw == "var" => {
                 let mut next = idx + 1;
-                if next < tokens.len() {
-                    if let ExprToken::Ident(maybe_mut) = &tokens[next] {
-                        if maybe_mut == "mut" {
-                            next += 1;
-                        }
-                    }
+                if next < tokens.len()
+                    && let ExprToken::Ident(maybe_mut) = &tokens[next]
+                    && maybe_mut == "mut"
+                {
+                    next += 1;
                 }
-                if next < tokens.len() {
-                    if let ExprToken::Ident(local_name) = &tokens[next] {
-                        pending_local = Some(local_name.clone());
-                        idx = next + 1;
-                        continue;
-                    }
+                if next < tokens.len()
+                    && let ExprToken::Ident(local_name) = &tokens[next]
+                {
+                    pending_local = Some(local_name.clone());
+                    idx = next + 1;
+                    continue;
                 }
                 idx += 1;
             }
@@ -301,8 +305,8 @@ pub fn analyze_captures(
                 idx += 1;
             }
             ExprToken::Ident(name) => {
-                let is_member_or_path = idx > 0
-                    && matches!(tokens[idx - 1], ExprToken::Dot | ExprToken::ColonColon);
+                let is_member_or_path =
+                    idx > 0 && matches!(tokens[idx - 1], ExprToken::Dot | ExprToken::ColonColon);
 
                 if !is_member_or_path && !bound.contains(name) && outer_scope.contains(name) {
                     let is_consuming_call = idx + 2 < tokens.len()
@@ -373,8 +377,9 @@ fn detect_side_effect(expr: &str) -> Option<&'static str> {
                 }
 
                 // Impure macro calls: println!, print!, eprintln!, eprint!, dbg!, panic!, etc.
-                if idx + 1 < tokens.len() && matches!(tokens[idx + 1], ExprToken::Other('!')) {
-                    if matches!(
+                if idx + 1 < tokens.len()
+                    && matches!(tokens[idx + 1], ExprToken::Other('!'))
+                    && matches!(
                         name.as_str(),
                         "print"
                             | "println"
@@ -384,9 +389,9 @@ fn detect_side_effect(expr: &str) -> Option<&'static str> {
                             | "panic"
                             | "todo"
                             | "unimplemented"
-                    ) {
-                        return Some("I/O or panic macro");
-                    }
+                    )
+                {
+                    return Some("I/O or panic macro");
                 }
 
                 // Effectful capability or std I/O access
@@ -472,16 +477,16 @@ pub fn map_gift_type_to_rust(gift_ty: &str) -> String {
         return format!("&{}", map_gift_type_to_rust(rest));
     }
 
-    if let (Some(open), Some(close)) = (ty.find('<'), ty.rfind('>')) {
-        if open < close {
-            let outer = map_gift_type_to_rust(&ty[..open]);
-            let inner_args = split_top_level_args(&ty[open + 1..close])
-                .into_iter()
-                .map(map_gift_type_to_rust)
-                .collect::<Vec<String>>()
-                .join(", ");
-            return format!("{outer}<{inner_args}>");
-        }
+    if let (Some(open), Some(close)) = (ty.find('<'), ty.rfind('>'))
+        && open < close
+    {
+        let outer = map_gift_type_to_rust(&ty[..open]);
+        let inner_args = split_top_level_args(&ty[open + 1..close])
+            .into_iter()
+            .map(map_gift_type_to_rust)
+            .collect::<Vec<String>>()
+            .join(", ");
+        return format!("{outer}<{inner_args}>");
     }
 
     match ty {
@@ -553,9 +558,7 @@ pub fn parse_gift_closure(
 ) -> Result<ClosureSpec, String> {
     let trimmed = src.trim();
     if !trimmed.starts_with('|') {
-        return Err(format!(
-            "{ERR_CLOSURE_SYNTAX}: closure must begin with `|`"
-        ));
+        return Err(format!("{ERR_CLOSURE_SYNTAX}: closure must begin with `|`"));
     }
 
     let rest = &trimmed[1..];
@@ -956,8 +959,7 @@ mod tests {
             .expect_err("stage after terminal `any` must fail");
         assert!(err.starts_with(ERR_HOF_POST_TERMINAL));
 
-        let empty_src = lower_hof_pipeline_to_rust("   ", &[])
-            .expect_err("empty source must fail");
+        let empty_src = lower_hof_pipeline_to_rust("   ", &[]).expect_err("empty source must fail");
         assert!(empty_src.starts_with(ERR_HOF_EMPTY_SOURCE));
 
         let bad_arity = ClosureSpec {
@@ -993,10 +995,7 @@ mod tests {
         assert_eq!(spec.params, vec![("x".to_string(), "Int".to_string())]);
         assert_eq!(spec.captured_vars.get("factor"), Some(&CaptureMode::ByRef));
         assert_eq!(spec.captured_vars.get("bias"), Some(&CaptureMode::ByRef));
-        assert_eq!(
-            lower_closure_to_rust(&spec),
-            "|x: i128| x * factor + bias"
-        );
+        assert_eq!(lower_closure_to_rust(&spec), "|x: i128| x * factor + bias");
 
         let zero_param = parse_gift_closure("|| 42", &outer).expect("nullary closure should parse");
         assert_eq!(lower_closure_to_rust(&zero_param), "|| 42");

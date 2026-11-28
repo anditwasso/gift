@@ -6,19 +6,28 @@
 //! Fuel-Bound & Stack-Bound Combinatorial Fuzzer and 3-Way Oracle.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules (`combinatorial_fuzzer`,
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules (`combinatorial_fuzzer`,
 //!   `spine_driver`, `vm_full_compiler`)
-//! - Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
+//!
+//!   Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
 //!   (zero `HashMap`/`HashSet`)
-//! - Zero `gen` keyword usage (Rust 2024 compliant)
-//! - End-to-end 3-way oracle over REAL `.gift` source text through the unified 6-stage spine:
-//!   1. `crate::spine_driver::spine_check_source` (Stages 1-5: CST/HIR, THIR, MIR/SSA, Wall 2)
-//!   2. `crate::spine_driver::spine_build_source` (Stage 6A: `#![forbid(unsafe_code)]` Rust 2024)
-//!   3. `crate::spine_driver::spine_run_source` (Stage 6B: full-feature `gift-vm` verifying
+//!
+//!   Zero `gen` keyword usage (Rust 2024 compliant)
+//!
+//!   End-to-end 3-way oracle over REAL `.gift` source text through the unified 6-stage spine:
+//!
+//!   `crate::spine_driver::spine_check_source` (Stages 1-5: CST/HIR, THIR, MIR/SSA, Wall 2)
+//!
+//!   `crate::spine_driver::spine_build_source` (Stage 6A: `#![forbid(unsafe_code)]` Rust 2024)
+//!
+//!   `crate::spine_driver::spine_run_source` (Stage 6B: full-feature `gift-vm` verifying
 //!      exact `i128` oracle parity AND the Static WCF Soundness Theorem:
 //!      `0 < vm_run.fuel_used <= vm_run.wcf_upper`)
-//! - Live batch differential oracle compiling N generated valid bounded-loop programs in a
+//!
+//!   Live batch differential oracle compiling N generated valid bounded-loop programs in a
 //!   single `rustc --edition 2024 -C opt-level=3 -D warnings` invocation and checking 100%
 //!   bit-exact parity against `gift-vm`.
 
@@ -809,8 +818,12 @@ fn generate_case_for_kind(
         TotalityLoopCaseKind::ValidChainedMultiStageLoops => {
             generate_valid_chained_multistage_loops(seed, rng)
         }
-        TotalityLoopCaseKind::InvalidDirectRecursion => generate_invalid_direct_recursion(seed, rng),
-        TotalityLoopCaseKind::InvalidMutualRecursion => generate_invalid_mutual_recursion(seed, rng),
+        TotalityLoopCaseKind::InvalidDirectRecursion => {
+            generate_invalid_direct_recursion(seed, rng)
+        }
+        TotalityLoopCaseKind::InvalidMutualRecursion => {
+            generate_invalid_mutual_recursion(seed, rng)
+        }
         TotalityLoopCaseKind::InvalidStaticDivByZero => {
             generate_invalid_static_div_by_zero(seed, rng)
         }
@@ -841,9 +854,16 @@ pub fn generate_totality_loop_corpus(base_seed: u64, count: usize) -> Vec<Genera
 // ============================================================================
 
 enum TotalityCaseVerdict {
-    ValidPassed { fuel_used: u64, wcf_upper: u64 },
+    ValidPassed {
+        fuel_used: u64,
+        wcf_upper: u64,
+    },
     InvalidRejected,
-    WcfViolation { reason: String, fuel_used: u64, wcf_upper: u64 },
+    WcfViolation {
+        reason: String,
+        fuel_used: u64,
+        wcf_upper: u64,
+    },
     Failed(String),
 }
 
@@ -953,12 +973,20 @@ fn evaluate_single_totality_case(case: &GeneratedTotalityCase) -> TotalityCaseVe
             ));
         }
     };
-    if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+    if !built
+        .rust_artifact
+        .lib_rs
+        .contains("#![forbid(unsafe_code)]")
+    {
         return TotalityCaseVerdict::Failed(
             "Rust-0 output missing `#![forbid(unsafe_code)]` header".to_string(),
         );
     }
-    if !built.rust_artifact.cargo_toml.contains("edition = \"2024\"") {
+    if !built
+        .rust_artifact
+        .cargo_toml
+        .contains("edition = \"2024\"")
+    {
         return TotalityCaseVerdict::Failed(
             "Rust-0 Cargo.toml missing `edition = \"2024\"`".to_string(),
         );
@@ -1013,20 +1041,14 @@ fn evaluate_single_totality_case(case: &GeneratedTotalityCase) -> TotalityCaseVe
                 .iter()
                 .map(|d| format!("[{}] {}", d.code, d.message))
                 .collect();
-            TotalityCaseVerdict::Failed(format!(
-                "spine_run_source failed: {}",
-                rendered.join("; ")
-            ))
+            TotalityCaseVerdict::Failed(format!("spine_run_source failed: {}", rendered.join("; ")))
         }
     }
 }
 
 /// Runs the deterministic bounded-loop totality, static `WCF_upper` soundness, and
 /// 3-way combinatorial oracle across `count` generated `.gift` programs seeded by `base_seed`.
-pub fn run_totality_loop_and_wcf_oracle(
-    base_seed: u64,
-    count: usize,
-) -> TotalityLoopFuzzReport {
+pub fn run_totality_loop_and_wcf_oracle(base_seed: u64, count: usize) -> TotalityLoopFuzzReport {
     let corpus = generate_totality_loop_corpus(base_seed, count);
     let mut oracle_report = FuzzOracleReport {
         total_cases: corpus.len(),
@@ -1149,8 +1171,7 @@ pub fn run_totality_loop_live_rustc_batch(
     for idx in 0..valid_count {
         let case_seed = master_rng.next_u64();
         let mut case_rng = SplitMix64::new(case_seed);
-        let kind =
-            TotalityLoopCaseKind::VALID_KINDS[idx % TotalityLoopCaseKind::VALID_KINDS.len()];
+        let kind = TotalityLoopCaseKind::VALID_KINDS[idx % TotalityLoopCaseKind::VALID_KINDS.len()];
         let case = generate_case_for_kind(kind, case_seed, &mut case_rng);
         let file_name = format!("totality_live_{idx}_{:016x}.gift", case.seed);
         let crate_name = format!("totality_live_{idx}_{:016x}", case.seed);
@@ -1218,7 +1239,11 @@ pub fn run_totality_loop_live_rustc_batch(
             }
         };
 
-        if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+        if !built
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+        {
             report.rustc_warnings_or_errors.push(format!(
                 "case #{idx} (seed=0x{:016x}): generated Rust-0 missing `#![forbid(unsafe_code)]`",
                 case.seed
@@ -1257,9 +1282,10 @@ pub fn run_totality_loop_live_rustc_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -1297,13 +1323,17 @@ pub fn run_totality_loop_live_rustc_batch(
         }
     };
 
-    let stderr_text = String::from_utf8_lossy(&compile_out.stderr).trim().to_string();
+    let stderr_text = String::from_utf8_lossy(&compile_out.stderr)
+        .trim()
+        .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1340,10 +1370,10 @@ pub fn run_totality_loop_live_rustc_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }

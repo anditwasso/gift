@@ -2,20 +2,21 @@
 // @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
-
 //! Backend compilability gate for the Gift P-1 direct lowerer.
 //!
 //! `v27_unified_direct_lower::emit_rust0` is the single codegen exit for P-1 programs:
 //! if its emitted Rust is rejected by `rustc`, `build` cannot deliver working artifacts.
 //! This gate enforces that invariant directly:
 //!
-//! 1. For every program in `tests/conformance/crucible/` that passes lexing, parsing, and
+//!
+//!   For every program in `tests/conformance/crucible/` that passes lexing, parsing, and
 //!    lowering with zero diagnostics, emits Rust and compiles it with `rustc --edition 2024`;
-//! 2. On compilation failure, prints full stderr and the generated source for direct diagnosis;
-//! 3. When `rustc` is unavailable, prints `HONEST-SKIP` rather than a false pass.
+//!
+//!   On compilation failure, prints full stderr and the generated source for direct diagnosis;
+//!
+//!   When `rustc` is unavailable, prints `HONEST-SKIP` rather than a false pass.
 //!
 //! Note: This gate verifies compilability only; behavioral equivalence is covered by `v27_interp`.
-
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,7 +24,6 @@ use std::process::Command;
 use crate::v27_unified_cst::parse;
 use crate::v27_unified_direct_lower::{emit_rust0, lower_program};
 use crate::v27_unified_lexer::lex;
-
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -34,9 +34,11 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-
 fn crucible_sources() -> Vec<PathBuf> {
-    let dir = repo_root().join("tests").join("conformance").join("crucible");
+    let dir = repo_root()
+        .join("tests")
+        .join("conformance")
+        .join("crucible");
     let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("读取 {} 失败: {e}", dir.display()))
         .filter_map(|entry| entry.ok().map(|e| e.path()))
@@ -46,7 +48,6 @@ fn crucible_sources() -> Vec<PathBuf> {
     out
 }
 
-
 fn rustc_available() -> bool {
     Command::new("rustc")
         .arg("--version")
@@ -54,7 +55,6 @@ fn rustc_available() -> bool {
         .map(|o| o.status.success())
         .unwrap_or(false)
 }
-
 
 /// Creates a process-unique temporary working directory to avoid collisions across parallel tests.
 fn fresh_dir(tag: &str) -> PathBuf {
@@ -70,7 +70,6 @@ fn fresh_dir(tag: &str) -> PathBuf {
     std::fs::create_dir_all(&dir).expect("创建临时目录");
     dir
 }
-
 
 /// Runs the full P-1 frontend on the given source and returns emitted Rust, or the first stage's diagnostics.
 fn emit_or_diagnostics(src: &str) -> Result<String, Vec<String>> {
@@ -100,7 +99,6 @@ fn emit_or_diagnostics(src: &str) -> Result<String, Vec<String>> {
     }
     Ok(emit_rust0(&hir))
 }
-
 
 #[test]
 #[ignore = "slow: spawns live rustc for every crucible program"]
@@ -178,7 +176,6 @@ fn every_conformant_crucible_program_emits_compilable_rust() {
         "通过后端编译的 Crucible 程序不足 2 份（实际 {compiled}），跳过明细：{skipped:?}"
     );
 }
-
 
 #[test]
 fn forbidden_surfaces_never_reach_the_emitter() {

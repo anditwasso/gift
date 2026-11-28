@@ -34,8 +34,16 @@ def isGiftModule (modName : Name) : Bool :=
   modName.getRoot == `Gift
 
 def collectTransitiveAxioms (env : Environment) (declName : Name) : Array Name :=
-  let (_, state) := ((Lean.CollectAxioms.collect declName).run env).run {}
-  state.axioms
+  let inst : MonadEnv (ReaderM Environment) := {
+    getEnv := read
+    modifyEnv := fun _ => pure ()
+  }
+  @Lean.collectAxioms (ReaderM Environment) _ inst declName env
+
+def isCompilerCtorIdxImpl (declName : Name) : Bool :=
+  match declName with
+  | .str (.str _ "ctorIdx") "_impl" => true
+  | _ => false
 
 def auditEnvironment (env : Environment) : Nat × Nat × Array AuditViolation :=
   let (checked, mods, violations) :=
@@ -44,7 +52,7 @@ def auditEnvironment (env : Environment) : Nat × Nat × Array AuditViolation :=
       | none => (checked, mods, violations)
       | some modIdx =>
         let modName := env.allImportedModuleNames.getD modIdx.toNat .anonymous
-        if !isGiftModule modName then
+        if !isGiftModule modName || isCompilerCtorIdxImpl declName then
           (checked, mods, violations)
         else
           let checked' := checked + 1

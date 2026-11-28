@@ -7,22 +7,27 @@
 //! Eliminates all explicit lifetime syntax (`'a`) from `.gift` source while emitting
 //! borrow-checker-clean Rust 2024 code that resolves all 5 real Rust lifetime traps:
 //!
-//! 1. **Multi-Input Borrowed Return Provenance Inference** ([`infer_fn_lifetimes`]):
+//!
+//!   **Multi-Input Borrowed Return Provenance Inference** ([`infer_fn_lifetimes`]):
 //!    Applies Rust's 3 elision rules to emit zero explicit lifetimes whenever elision
 //!    suffices, and synthesizes minimal `'a` / `'b` parameters and `'b: 'a` outlives
 //!    bounds when multiple borrowed inputs or non-`self` method parameters feed a
 //!    borrowed return value.
-//! 2. **Two-Phase `&mut self` + `self.field` ANF Hoisting** ([`hoist_two_phase_self_borrows`]):
+//!
+//!   **Two-Phase `&mut self` + `self.field` ANF Hoisting** ([`hoist_two_phase_self_borrows`]):
 //!    Rewrites simultaneous mutable-receiver and field-read calls such as
 //!    `self.apply(self.balance)` into `let __gift_arg0 = self.balance; self.apply(__gift_arg0);`
 //!    eliminating `E0502` / `E0499` borrow conflicts.
-//! 3. **Disjoint-Field Struct Split-Borrow Lowering** ([`plan_disjoint_split_borrow`]):
+//!
+//!   **Disjoint-Field Struct Split-Borrow Lowering** ([`plan_disjoint_split_borrow`]):
 //!    Lowers disjoint read/mutable field accesses into `let Self { f1, f2, .. } = self;`
 //!    while deterministically rejecting overlapping read/mut field conflicts.
-//! 4. **Self-Referential Struct Guard** ([`check_no_self_referential_borrow`]):
+//!
+//!   **Self-Referential Struct Guard** ([`check_no_self_referential_borrow`]):
 //!    Rejects stored references borrowing sibling fields or `Self`, recommending
 //!    `ArenaIdx<T>` or `BoundedStr<N>`.
-//! 5. **`PersistedCps` / Async Yield `'static` Boundary Gate** ([`verify_cps_yield_static_boundary`]):
+//!
+//!   **`PersistedCps` / Async Yield `'static` Boundary Gate** ([`verify_cps_yield_static_boundary`]):
 //!    Rejects any non-`'static` reference (`&'a T`, `&T`) or mutable reference (`&mut T`)
 //!    live across a CPS yield point (`E-LIFE-CPS-NON-STATIC`).
 
@@ -192,12 +197,18 @@ pub struct LifetimeAnnotatedSig {
 ///
 /// Follows Rust's 3 lifetime elision rules so zero explicit `'a` annotations are emitted
 /// whenever elision suffices:
-/// - Owned / unit return -> elided.
-/// - Exactly one borrowed input parameter -> elided (Rule 2).
-/// - Method with `&self` / `&mut self` whose return provenance is exclusively `self` -> elided (Rule 3).
-/// - Multi-input borrowed return with uniform borrow kind -> unified `<'a>`.
-/// - Multi-input borrowed return mixing `&mut` and `&` provenance -> `<'a, 'b>` with `where 'b: 'a`.
-/// - Method with `&self` / `&mut self` returning a borrow from a non-`self` parameter -> explicit `<'a>`.
+///
+///   Owned / unit return -> elided.
+///
+///   Exactly one borrowed input parameter -> elided (Rule 2).
+///
+///   Method with `&self` / `&mut self` whose return provenance is exclusively `self` -> elided (Rule 3).
+///
+///   Multi-input borrowed return with uniform borrow kind -> unified `<'a>`.
+///
+///   Multi-input borrowed return mixing `&mut` and `&` provenance -> `<'a, 'b>` with `where 'b: 'a`.
+///
+///   Method with `&self` / `&mut self` returning a borrow from a non-`self` parameter -> explicit `<'a>`.
 #[must_use]
 pub fn infer_fn_lifetimes(sig: &FnBorrowSig) -> LifetimeAnnotatedSig {
     let return_needs_lifetime = match (&sig.return_ty, sig.return_borrow_kind) {
@@ -280,33 +291,33 @@ pub fn infer_fn_lifetimes(sig: &FnBorrowSig) -> LifetimeAnnotatedSig {
     let mut param_lifetimes: BTreeMap<usize, &'static str> = BTreeMap::new();
     let mut lifetime_params: Vec<String> = Vec::new();
     let mut lifetime_bounds: Vec<String> = Vec::new();
-    let rule_applied: ElisionRuleApplied;
 
-    if has_mut_prov && has_shared_prov && provenance_indices.len() >= 2 {
-        lifetime_params.push(String::from("'a"));
-        lifetime_params.push(String::from("'b"));
-        lifetime_bounds.push(String::from("'b: 'a"));
-        for &idx in &provenance_indices {
-            let is_mut = sig.params[idx].kind == BorrowKind::Mutable
-                || contains_mut_reference(&sig.params[idx].ty);
-            if is_mut {
-                param_lifetimes.insert(idx, "'a");
-            } else {
-                param_lifetimes.insert(idx, "'b");
+    let rule_applied: ElisionRuleApplied =
+        if has_mut_prov && has_shared_prov && provenance_indices.len() >= 2 {
+            lifetime_params.push(String::from("'a"));
+            lifetime_params.push(String::from("'b"));
+            lifetime_bounds.push(String::from("'b: 'a"));
+            for &idx in &provenance_indices {
+                let is_mut = sig.params[idx].kind == BorrowKind::Mutable
+                    || contains_mut_reference(&sig.params[idx].ty);
+                if is_mut {
+                    param_lifetimes.insert(idx, "'a");
+                } else {
+                    param_lifetimes.insert(idx, "'b");
+                }
             }
-        }
-        rule_applied = ElisionRuleApplied::ExplicitOutlivesBound;
-    } else {
-        lifetime_params.push(String::from("'a"));
-        for &idx in &provenance_indices {
-            param_lifetimes.insert(idx, "'a");
-        }
-        rule_applied = if self_borrowed_idx.is_some() && !self_in_provenance {
-            ElisionRuleApplied::ExplicitNonSelfMethodReturn
+            ElisionRuleApplied::ExplicitOutlivesBound
         } else {
-            ElisionRuleApplied::ExplicitMultiInputUnified
+            lifetime_params.push(String::from("'a"));
+            for &idx in &provenance_indices {
+                param_lifetimes.insert(idx, "'a");
+            }
+            if self_borrowed_idx.is_some() && !self_in_provenance {
+                ElisionRuleApplied::ExplicitNonSelfMethodReturn
+            } else {
+                ElisionRuleApplied::ExplicitMultiInputUnified
+            }
         };
-    }
 
     let mut annotated_params: Vec<String> = Vec::with_capacity(sig.params.len());
     for (idx, param) in sig.params.iter().enumerate() {
@@ -656,16 +667,17 @@ fn parse_receiver_method_call(expr: &str) -> Option<ParsedMethodCall> {
                         k += 1;
                     }
                     let method = &expr[method_start..k];
-                    if k < len && bytes[k] == b'(' {
-                        if let Some(close_paren) = find_matching_paren(expr, k) {
-                            return Some(ParsedMethodCall {
-                                prefix: expr[..recv_start].to_string(),
-                                receiver: receiver.to_string(),
-                                method: method.to_string(),
-                                args_inner: expr[k + 1..close_paren].to_string(),
-                                suffix: expr[close_paren + 1..].to_string(),
-                            });
-                        }
+                    if k < len
+                        && bytes[k] == b'('
+                        && let Some(close_paren) = find_matching_paren(expr, k)
+                    {
+                        return Some(ParsedMethodCall {
+                            prefix: expr[..recv_start].to_string(),
+                            receiver: receiver.to_string(),
+                            method: method.to_string(),
+                            args_inner: expr[k + 1..close_paren].to_string(),
+                            suffix: expr[close_paren + 1..].to_string(),
+                        });
                     }
                 }
             }
@@ -1155,7 +1167,10 @@ mod tests {
         let inferred = infer_fn_lifetimes(&sig);
         assert!(inferred.elided);
         assert!(inferred.lifetime_params.is_empty());
-        assert_eq!(inferred.rule_applied, ElisionRuleApplied::Rule2SingleInputBorrow);
+        assert_eq!(
+            inferred.rule_applied,
+            ElisionRuleApplied::Rule2SingleInputBorrow
+        );
         assert_eq!(
             inferred.rendered_signature,
             "fn trim_label(input: &str, max_len: usize) -> &str"
@@ -1178,7 +1193,10 @@ mod tests {
         let inferred = infer_fn_lifetimes(&sig);
         assert!(inferred.elided);
         assert!(inferred.lifetime_params.is_empty());
-        assert_eq!(inferred.rule_applied, ElisionRuleApplied::Rule3SelfReceiverBorrow);
+        assert_eq!(
+            inferred.rule_applied,
+            ElisionRuleApplied::Rule3SelfReceiverBorrow
+        );
         assert_eq!(
             inferred.rendered_signature,
             "fn account_name(&self, fallback: &str) -> &str"
@@ -1222,10 +1240,7 @@ mod tests {
             ],
             return_ty: Some(String::from("&str")),
             return_borrow_kind: BorrowKind::Shared,
-            return_provenance: BTreeSet::from([
-                String::from("primary"),
-                String::from("fallback"),
-            ]),
+            return_provenance: BTreeSet::from([String::from("primary"), String::from("fallback")]),
         };
 
         let inferred = infer_fn_lifetimes(&sig);
@@ -1307,7 +1322,9 @@ mod tests {
         let ok_plan = plan_disjoint_split_borrow("Ledger", &read_fields, &mut_fields);
         assert_eq!(
             ok_plan,
-            Ok(String::from("let Self { balance, currency, fee_rate, .. } = self;"))
+            Ok(String::from(
+                "let Self { balance, currency, fee_rate, .. } = self;"
+            ))
         );
 
         let overlapping_mut = BTreeSet::from([String::from("balance"), String::from("fee_rate")]);
@@ -1345,7 +1362,10 @@ mod tests {
 
     #[test]
     fn test_check_no_self_referential_borrow_rejects_direct_self_ref_type() {
-        let fields = vec![StructFieldBorrowSpec::owned("parent", "Option<&'a TreeNode>")];
+        let fields = vec![StructFieldBorrowSpec::owned(
+            "parent",
+            "Option<&'a TreeNode>",
+        )];
         let res = check_no_self_referential_borrow("TreeNode", &fields);
         assert!(res.is_err());
         if let Err(msg) = res {

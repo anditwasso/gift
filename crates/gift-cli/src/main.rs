@@ -239,12 +239,12 @@ fn dispatch(args: &[String]) -> ExitCode {
         "eval-50" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_eval_50(&args[1..])),
         "p1-canonical" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_p1_canonical(&args[1..])),
         "explain" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_explain(&args[1..])),
-        "compose-root" => {
-            exit_from_i32(gift_cli::projection_replay_cmds::cmd_compose_root(&args[1..]))
-        }
-        "emit-targets" => {
-            exit_from_i32(gift_cli::projection_replay_cmds::cmd_emit_targets(&args[1..]))
-        }
+        "compose-root" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_compose_root(
+            &args[1..],
+        )),
+        "emit-targets" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_emit_targets(
+            &args[1..],
+        )),
         "replay" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_replay(&args[1..])),
         "p1-atlas" => exit_from_i32(gift_cli::projection_replay_cmds::cmd_p1_atlas(&args[1..])),
         "lift" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_lift(&args[1..])),
@@ -255,9 +255,9 @@ fn dispatch(args: &[String]) -> ExitCode {
         "mutation-gate" => {
             exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_mutation_gate(&args[1..]))
         }
-        "eject-workspace" => {
-            exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_eject_workspace(&args[1..]))
-        }
+        "eject-workspace" => exit_from_i32(gift_cli::ecosystem_ops_cmds::cmd_eject_workspace(
+            &args[1..],
+        )),
         "lift-repo" => exit_from_i32(gift_cli::interop_lifter_cmds::cmd_lift_repo(&args[1..])),
         "compare-repo" => {
             exit_from_i32(gift_cli::interop_lifter_cmds::cmd_compare_repo(&args[1..]))

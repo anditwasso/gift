@@ -186,10 +186,18 @@ pub(super) fn build_fault_tree_fta(model: &ProjectModel) -> EnterpriseDiagramArt
                 "shape=invtrapezium, style=filled, fillcolor=\"#ede9fe\", color=\"#7c3aed\""
             }
             "and_gate" => "shape=hexagon, style=filled, fillcolor=\"#fef3c7\", color=\"#d97706\"",
-            "basic_event" => "shape=ellipse, style=filled, fillcolor=\"#fff1f2\", color=\"#be123c\"",
+            "basic_event" => {
+                "shape=ellipse, style=filled, fillcolor=\"#fff1f2\", color=\"#be123c\""
+            }
             _ => "shape=box, style=filled, fillcolor=\"#f8fafc\", color=\"#475569\"",
         };
-        let _ = writeln!(dot, "  {} [label=\"{}\", {}];", id, escape_dot(label), attrs);
+        let _ = writeln!(
+            dot,
+            "  {} [label=\"{}\", {}];",
+            id,
+            escape_dot(label),
+            attrs
+        );
     }
     for (from, to, label, dashed) in &g.edges {
         let style = if *dashed { ", style=dashed" } else { "" };
@@ -233,12 +241,7 @@ pub(super) fn build_fault_tree_fta(model: &ProjectModel) -> EnterpriseDiagramArt
         .nodes
         .iter()
         .filter(|(_, _, kind, _)| kind == "or_gate" || kind == "and_gate")
-        .map(|(id, _, kind, _)| {
-            (
-                id.as_str(),
-                if kind == "or_gate" { "OR" } else { "AND" },
-            )
-        })
+        .map(|(id, _, kind, _)| (id.as_str(), if kind == "or_gate" { "OR" } else { "AND" }))
         .collect();
     for (idx, (gid, gtype)) in gates.iter().enumerate() {
         let comma = if idx + 1 < gates.len() { "," } else { "" };
@@ -657,11 +660,11 @@ pub(super) fn build_component_mesh(model: &ProjectModel) -> EnterpriseDiagramArt
     // Connect Ingress to entry services (or first service)
     let mut connected_ingress = false;
     for module in &model.modules {
-        if module.functions.iter().any(|f| f.is_entry) {
-            if let Some(sid) = mod_to_svc.get(&module.name) {
-                g.add_edge("mesh_ingress", sid, "HTTPS / mTLS", false);
-                connected_ingress = true;
-            }
+        if module.functions.iter().any(|f| f.is_entry)
+            && let Some(sid) = mod_to_svc.get(&module.name)
+        {
+            g.add_edge("mesh_ingress", sid, "HTTPS / mTLS", false);
+            connected_ingress = true;
         }
     }
     if !connected_ingress {
@@ -672,10 +675,10 @@ pub(super) fn build_component_mesh(model: &ProjectModel) -> EnterpriseDiagramArt
     for module in &model.modules {
         if let Some(from_sid) = mod_to_svc.get(&module.name) {
             for imp in &module.imports {
-                if let Some(to_sid) = mod_to_svc.get(imp) {
-                    if from_sid != to_sid {
-                        g.add_edge(from_sid, to_sid, "gRPC / Internal Mesh", false);
-                    }
+                if let Some(to_sid) = mod_to_svc.get(imp)
+                    && from_sid != to_sid
+                {
+                    g.add_edge(from_sid, to_sid, "gRPC / Internal Mesh", false);
                 }
             }
             for eff in &module.declared_effects {

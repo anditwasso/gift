@@ -11,13 +11,18 @@
 //! compiles it with live `rustc --edition 2024 -C opt-level=3 -D warnings`, and
 //! executes `iterations` (e.g. `1_000_000`) in-place transitions (`step_in_place`)
 //! to mechanically verify:
-//! - Zero heap allocations on the hot path (`hot_path_heap_allocations == 0`) via
+//!
+//!   Zero heap allocations on the hot path (`hot_path_heap_allocations == 0`) via
 //!   static audit + dynamic `!core::mem::needs_drop::<VaultState>()` and
 //!   `!core::mem::needs_drop::<VaultEvent>()` heap-ownership proofs.
-//! - 64-byte cache-line alignment (`core::mem::align_of::<VaultState>() == 64`).
-//! - Exact conservation invariant preservation (`buyer + escrow == initial_total`).
-//! - Bit-exact final state parity against the analytical closed-form oracle.
-//! - Zero compiler warnings under `rustc --edition 2024 -C opt-level=3 -D warnings`.
+//!
+//!   64-byte cache-line alignment (`core::mem::align_of::<VaultState>() == 64`).
+//!
+//!   Exact conservation invariant preservation (`buyer + escrow == initial_total`).
+//!
+//!   Bit-exact final state parity against the analytical closed-form oracle.
+//!
+//!   Zero compiler warnings under `rustc --edition 2024 -C opt-level=3 -D warnings`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -200,14 +205,18 @@ pub fn run_live_1m_zero_alloc_step_benchmark(
     iterations: u64,
 ) -> Result<LiveMillionStepPerfReport, String> {
     // 1. Run Stages 1-6A through the single spine.
-    let built = spine_build_source("gift_live_perf_vault", "vault_perf.gift", VAULT_PERF_GIFT_SOURCE)
-        .map_err(|diags| {
-            let rendered: Vec<String> = diags
-                .iter()
-                .map(|d| d.render_human().trim().to_owned())
-                .collect();
-            format!("spine_build_source failed:\n{}", rendered.join("\n"))
-        })?;
+    let built = spine_build_source(
+        "gift_live_perf_vault",
+        "vault_perf.gift",
+        VAULT_PERF_GIFT_SOURCE,
+    )
+    .map_err(|diags| {
+        let rendered: Vec<String> = diags
+            .iter()
+            .map(|d| d.render_human().trim().to_owned())
+            .collect();
+        format!("spine_build_source failed:\n{}", rendered.join("\n"))
+    })?;
 
     if built.check_report.wall2_designs_verified < 1 {
         return Err(format!(
@@ -338,8 +347,12 @@ fn main() {{\n\
     let src_path = temp_dir.path().join("vault_perf_bench.rs");
     let bin_path = temp_dir.path().join("vault_perf_bench_bin");
 
-    fs::write(&src_path, &driver_source)
-        .map_err(|err| format!("failed to write benchmark source `{}`: {err}", src_path.display()))?;
+    fs::write(&src_path, &driver_source).map_err(|err| {
+        format!(
+            "failed to write benchmark source `{}`: {err}",
+            src_path.display()
+        )
+    })?;
 
     let compile_out = Command::new("rustc")
         .args([
@@ -597,32 +610,66 @@ mod tests {
 
     #[test]
     fn vault_perf_gift_source_passes_6_stage_spine_and_10000_bps_audit() {
-        let built =
-            spine_build_source("gift_live_perf_unit", "vault_perf.gift", VAULT_PERF_GIFT_SOURCE)
-                .expect("VAULT_PERF_GIFT_SOURCE must compile cleanly through all 6 stages");
+        let built = spine_build_source(
+            "gift_live_perf_unit",
+            "vault_perf.gift",
+            VAULT_PERF_GIFT_SOURCE,
+        )
+        .expect("VAULT_PERF_GIFT_SOURCE must compile cleanly through all 6 stages");
 
         assert_eq!(built.check_report.wall2_designs_verified, 1);
         assert!(built.rust_artifact.hot_path_zero_alloc);
-        assert!(built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+        assert!(
+            built
+                .rust_artifact
+                .lib_rs
+                .contains("#![forbid(unsafe_code)]")
+        );
         assert!(built.rust_artifact.lib_rs.contains("pub struct VaultState"));
         assert!(built.rust_artifact.lib_rs.contains("pub enum VaultEvent"));
-        assert!(built.rust_artifact.lib_rs.contains("pub struct StepScratch"));
+        assert!(
+            built
+                .rust_artifact
+                .lib_rs
+                .contains("pub struct StepScratch")
+        );
         assert!(built.rust_artifact.lib_rs.contains("pub fn step_in_place"));
-        assert!(built.rust_artifact.lib_rs.contains("pub fn net_settlement_delta"));
+        assert!(
+            built
+                .rust_artifact
+                .lib_rs
+                .contains("pub fn net_settlement_delta")
+        );
 
         let audit = audit_emitted_rust_artifact(&built.rust_artifact, true);
         assert_eq!(audit.quality_score_bps, 10_000);
-        assert!(audit.violations.is_empty(), "violations: {:?}", audit.violations);
+        assert!(
+            audit.violations.is_empty(),
+            "violations: {:?}",
+            audit.violations
+        );
         assert_eq!(count_hot_path_alloc_tokens(&built.rust_artifact.lib_rs), 0);
     }
 
     #[test]
     fn analytical_oracle_and_static_hot_path_alloc_detector_are_exact() {
         // Analytical closed-form oracle checks
-        assert_eq!(expected_vault_state(1_000_000_000, 0).unwrap(), (1_000_000_000, 0));
-        assert_eq!(expected_vault_state(1_000_000_000, 1).unwrap(), (999_999_993, 7));
-        assert_eq!(expected_vault_state(1_000_000_000, 2).unwrap(), (999_999_998, 2));
-        assert_eq!(expected_vault_state(1_000_000_000, 3).unwrap(), (999_999_991, 9));
+        assert_eq!(
+            expected_vault_state(1_000_000_000, 0).unwrap(),
+            (1_000_000_000, 0)
+        );
+        assert_eq!(
+            expected_vault_state(1_000_000_000, 1).unwrap(),
+            (999_999_993, 7)
+        );
+        assert_eq!(
+            expected_vault_state(1_000_000_000, 2).unwrap(),
+            (999_999_998, 2)
+        );
+        assert_eq!(
+            expected_vault_state(1_000_000_000, 3).unwrap(),
+            (999_999_991, 9)
+        );
         assert_eq!(
             expected_vault_state(1_000_000_000, 1_000_000).unwrap(),
             (999_000_000, 1_000_000)
@@ -662,9 +709,12 @@ mod tests {
 
         assert_eq!(report.iterations_executed, 1_000_000);
         assert_eq!(report.state_align_bytes, 64);
-        assert!(report.state_size_bytes >= 32 && report.state_size_bytes % 64 == 0);
+        assert!(report.state_size_bytes >= 32 && report.state_size_bytes.is_multiple_of(64));
         assert_eq!(report.hot_path_heap_allocations, 0);
-        assert_eq!(report.initial_conserved_total, DEFAULT_INITIAL_BUYER_BALANCE);
+        assert_eq!(
+            report.initial_conserved_total,
+            DEFAULT_INITIAL_BUYER_BALANCE
+        );
         assert_eq!(report.final_conserved_total, report.initial_conserved_total);
         assert!(report.conservation_held_bit_exact);
         assert!(report.rustc_zero_warnings);
@@ -672,8 +722,8 @@ mod tests {
 
     #[test]
     fn live_odd_and_zero_step_counts_match_closed_form_oracle() {
-        let zero_report = run_live_1m_zero_alloc_step_benchmark(0)
-            .expect("0-step live benchmark must succeed");
+        let zero_report =
+            run_live_1m_zero_alloc_step_benchmark(0).expect("0-step live benchmark must succeed");
         assert_eq!(zero_report.iterations_executed, 0);
         assert_eq!(zero_report.state_align_bytes, 64);
         assert_eq!(zero_report.hot_path_heap_allocations, 0);

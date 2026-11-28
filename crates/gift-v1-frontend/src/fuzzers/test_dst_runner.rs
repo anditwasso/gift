@@ -209,7 +209,11 @@ impl DstSuiteReport {
         }
         for (idx, result) in self.results.iter().enumerate() {
             out.push_str("    {\n");
-            let _ = writeln!(out, "      \"name\": \"{}\",", escape_json_str(&result.name));
+            let _ = writeln!(
+                out,
+                "      \"name\": \"{}\",",
+                escape_json_str(&result.name)
+            );
             let _ = writeln!(out, "      \"passed\": {},", result.passed);
             let _ = writeln!(out, "      \"seeds_run\": {},", result.seeds_run);
             match result.failing_seed {
@@ -266,11 +270,7 @@ impl DstSuiteReport {
         );
         for result in &self.results {
             if result.passed {
-                let _ = writeln!(
-                    out,
-                    "  [PASS] {} ({} seeds)",
-                    result.name, result.seeds_run
-                );
+                let _ = writeln!(out, "  [PASS] {} ({} seeds)", result.name, result.seeds_run);
             } else {
                 let seed_display = result
                     .failing_seed
@@ -636,7 +636,8 @@ mod tests {
         assert_eq!(first_run.repro_cmd.as_deref(), Some(expected_cmd.as_str()));
 
         // Exact single-seed replay must reproduce the identical failure reason and repro_cmd.
-        let replay_cfg = DstConfig::single_seed(failing_seed, cfg.steps_per_seed, cfg.fault_rate_bps);
+        let replay_cfg =
+            DstConfig::single_seed(failing_seed, cfg.steps_per_seed, cfg.fault_rate_bps);
         let replay = run_conservation_dst("double_credit_invariant", &replay_cfg, buggy_step);
         assert!(!replay.passed);
         assert_eq!(replay.seeds_run, 1);
@@ -717,8 +718,12 @@ mod tests {
         assert!(json.contains("\"name\": \"test_conservation\""));
         assert!(json.contains("\"failing_seed\": null"));
         assert!(json.contains("\"failing_seed\": 104"));
-        assert!(json.contains("\"failure_reason\": \"violation \\\"balance\\\" \\\\ drift\\nline2\""));
-        assert!(json.contains("\"repro_cmd\": \"giftc test --seed 104 --filter test_double_spend\""));
+        assert!(
+            json.contains("\"failure_reason\": \"violation \\\"balance\\\" \\\\ drift\\nline2\"")
+        );
+        assert!(
+            json.contains("\"repro_cmd\": \"giftc test --seed 104 --filter test_double_spend\"")
+        );
 
         let summary = report.to_human_summary();
         assert!(summary.contains("DST Suite Summary: 1/2 passed, 1 failed"));

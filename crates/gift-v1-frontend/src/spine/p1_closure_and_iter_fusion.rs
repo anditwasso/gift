@@ -9,21 +9,28 @@
 //! collections (`BTreeMap`, `BTreeSet`, `Vec`) with `#![forbid(unsafe_code)]`.
 //!
 //! Two core P-1 middle-end passes:
-//! 1. **Iterator Pipeline Fusion (Loop Deforestation)**:
-//!    - Scans `&crate::Program` for chained `.filter()` / `.map()` / `.take()` /
+//!
+//!   **Iterator Pipeline Fusion (Loop Deforestation)**:
+//!
+//!   Scans `&crate::Program` for chained `.filter()` / `.map()` / `.take()` /
 //!      `.fold()` (as well as `.filter_map()`, `.flat_map()`, `.skip()`, `.sum()`,
 //!      `.count()`, `.any()`, `.all()`, `.for_each()`, `.collect()`) and `|>` pipe
 //!      chains (including single-use `let`-bound pipeline chains inside blocks).
-//!    - Fuses each chain into a single bounded, zero-intermediate-`Vec` loop plan
+//!
+//!   Fuses each chain into a single bounded, zero-intermediate-`Vec` loop plan
 //!      ([`FusedIterPipeline`]), tracking `fused_iter_pipelines` and
 //!      `eliminated_intermediate_vecs`.
-//! 2. **Minimal Closure Capture Analysis**:
-//!    - Identifies explicit closures, HOF iterator callbacks, and boxed dynamic
+//!
+//!   **Minimal Closure Capture Analysis**:
+//!
+//!   Identifies explicit closures, HOF iterator callbacks, and boxed dynamic
 //!      closure wrappers across functions and `design` transitions.
-//!    - Classifies every captured free variable into the minimal-privilege lattice
+//!
+//!   Classifies every captured free variable into the minimal-privilege lattice
 //!      [`CaptureMode`]: `ByCopy` < `BySharedRef` < `ByMutRef` < `ByMove`,
 //!      deriving the tightest static Rust trait bound (`Fn` / `FnMut` / `FnOnce`).
-//!    - Eliminates unnecessary `.clone()` calls on `Copy` and read-only borrowed
+//!
+//!   Eliminates unnecessary `.clone()` calls on `Copy` and read-only borrowed
 //!      captures and devirtualizes `Box<dyn Fn>` wrappers into zero-cost static
 //!      monomorphized closures.
 
@@ -411,9 +418,7 @@ impl ProgramTypeContext {
                 false
             }
             Type::Generic { name, args } => match name.as_str() {
-                "Option" | "Result" => args
-                    .iter()
-                    .all(|arg| self.is_copy_type_inner(arg, visited)),
+                "Option" | "Result" => args.iter().all(|arg| self.is_copy_type_inner(arg, visited)),
                 _ => false,
             },
         }
@@ -449,9 +454,9 @@ impl ProgramTypeContext {
                 }
             },
             Type::Generic { name, args } => match name.as_str() {
-                "Option" => args
-                    .first()
-                    .map_or(8, |inner| self.estimate_type_size(inner, visited).saturating_add(8)),
+                "Option" => args.first().map_or(8, |inner| {
+                    self.estimate_type_size(inner, visited).saturating_add(8)
+                }),
                 "Result" => {
                     let mut max_arg = 0usize;
                     for a in args {
@@ -519,19 +524,21 @@ impl ProgramTypeContext {
             Expr::Perform { .. } => None,
             Expr::RecordLit { type_name, .. } => Some(Type::Named(type_name.clone())),
             Expr::FieldAccess { target, field } => {
-                if let Some(Type::Named(rec_name)) = self.infer_expr_type(target, env) {
-                    if let Some(fields) = self.record_fields.get(&rec_name) {
-                        for (fname, fty) in fields {
-                            if fname == field {
-                                return Some(fty.clone());
-                            }
+                if let Some(Type::Named(rec_name)) = self.infer_expr_type(target, env)
+                    && let Some(fields) = self.record_fields.get(&rec_name)
+                {
+                    for (fname, fty) in fields {
+                        if fname == field {
+                            return Some(fty.clone());
                         }
                     }
                 }
                 None
             }
             Expr::EnumVariant { enum_name, .. } => Some(Type::Named(enum_name.clone())),
-            Expr::Match { arms, .. } => arms.first().and_then(|arm| self.infer_expr_type(&arm.body, env)),
+            Expr::Match { arms, .. } => arms
+                .first()
+                .and_then(|arm| self.infer_expr_type(&arm.body, env)),
             Expr::Block(blk) => blk
                 .tail
                 .as_deref()
@@ -572,9 +579,7 @@ fn is_heap_type_name(name: &str) -> bool {
 
 fn is_dyn_fn_type(ty: &Type) -> bool {
     match ty {
-        Type::Named(n) => {
-            n.contains("dyn Fn") || n == "DynFn" || n.starts_with("Box<dyn")
-        }
+        Type::Named(n) => n.contains("dyn Fn") || n == "DynFn" || n.starts_with("Box<dyn"),
         Type::Generic { name, args } => {
             if name == "Box" {
                 args.iter().any(is_dyn_fn_type)
@@ -809,32 +814,30 @@ impl FusionAndCaptureAnalyzer {
                 Stmt::Let {
                     name, ty, value, ..
                 } => {
-                    if let Some(declared_ty) = ty {
-                        if is_dyn_fn_type(declared_ty) {
-                            self.extra_eliminated_dyn_boxes += 1;
-                        }
+                    if let Some(declared_ty) = ty
+                        && is_dyn_fn_type(declared_ty)
+                    {
+                        self.extra_eliminated_dyn_boxes += 1;
                     }
 
                     let uses = use_counts.get(name).copied().unwrap_or(0);
                     let mut deferred_pipe = false;
-                    if uses == 1 {
-                        if let Some(raw) = self.try_extract_pipeline(value, &mut single_use_pipe_lets)
-                        {
-                            single_use_pipe_lets.insert(name.clone(), raw);
-                            deferred_pipe = true;
-                        }
+                    if uses == 1
+                        && let Some(raw) =
+                            self.try_extract_pipeline(value, &mut single_use_pipe_lets)
+                    {
+                        single_use_pipe_lets.insert(name.clone(), raw);
+                        deferred_pipe = true;
                     }
 
                     if !deferred_pipe {
                         self.analyze_expr(fn_name, value, env, false, &mut single_use_pipe_lets);
                     }
 
-                    let inferred_ty = ty
-                        .clone()
-                        .or_else(|| self.ctx.infer_expr_type(value, env));
+                    let inferred_ty = ty.clone().or_else(|| self.ctx.infer_expr_type(value, env));
                     let is_copy = inferred_ty
                         .as_ref()
-                        .map_or(false, |t| self.ctx.is_copy_type(t));
+                        .is_some_and(|t| self.ctx.is_copy_type(t));
                     let cloned_from = detect_direct_clone_source(value);
                     env.insert(
                         name.clone(),
@@ -849,18 +852,16 @@ impl FusionAndCaptureAnalyzer {
                 Stmt::Var {
                     name, ty, value, ..
                 } => {
-                    if let Some(declared_ty) = ty {
-                        if is_dyn_fn_type(declared_ty) {
-                            self.extra_eliminated_dyn_boxes += 1;
-                        }
+                    if let Some(declared_ty) = ty
+                        && is_dyn_fn_type(declared_ty)
+                    {
+                        self.extra_eliminated_dyn_boxes += 1;
                     }
                     self.analyze_expr(fn_name, value, env, false, &mut single_use_pipe_lets);
-                    let inferred_ty = ty
-                        .clone()
-                        .or_else(|| self.ctx.infer_expr_type(value, env));
+                    let inferred_ty = ty.clone().or_else(|| self.ctx.infer_expr_type(value, env));
                     let is_copy = inferred_ty
                         .as_ref()
-                        .map_or(false, |t| self.ctx.is_copy_type(t));
+                        .is_some_and(|t| self.ctx.is_copy_type(t));
                     env.insert(
                         name.clone(),
                         VarInfo {
@@ -1012,12 +1013,7 @@ impl FusionAndCaptureAnalyzer {
         }
     }
 
-    fn finalize_raw_pipeline(
-        &mut self,
-        fn_name: &str,
-        raw: RawPipeline,
-        env: &ScopeEnv,
-    ) {
+    fn finalize_raw_pipeline(&mut self, fn_name: &str, raw: RawPipeline, env: &ScopeEnv) {
         if !is_fusible_pipeline(&raw) {
             for cb in &raw.callback_exprs {
                 self.analyze_hof_callback(fn_name, cb.stage_kind, &cb.expr, env);
@@ -1061,8 +1057,7 @@ impl FusionAndCaptureAnalyzer {
             None => LoopBoundSpec::SourceLength(raw.source_expr.clone()),
         };
 
-        let fused_loop_plan_rust =
-            render_fused_loop_plan(&raw.source_expr, &raw.stages, terminal);
+        let fused_loop_plan_rust = render_fused_loop_plan(&raw.source_expr, &raw.stages, terminal);
         let pipeline_id = format!("{}::pipe_{}", fn_name, self.pipelines.len());
 
         self.pipelines.push(FusedIterPipeline {
@@ -1190,13 +1185,14 @@ impl FusionAndCaptureAnalyzer {
         }
 
         // Bare top-level function pointer (e.g., `map(xs, double)`): zero captures.
-        if let Expr::Var(v) = inner_expr {
-            if self.ctx.is_global_symbol(v) && env.lookup(v).is_none() {
-                if dyn_boxes > 0 {
-                    self.extra_eliminated_dyn_boxes += dyn_boxes;
-                }
-                return;
+        if let Expr::Var(v) = inner_expr
+            && self.ctx.is_global_symbol(v)
+            && env.lookup(v).is_none()
+        {
+            if dyn_boxes > 0 {
+                self.extra_eliminated_dyn_boxes += dyn_boxes;
             }
+            return;
         }
 
         // Inline expression or block callback (e.g. `filter(xs, x > threshold)`).
@@ -1222,14 +1218,7 @@ impl FusionAndCaptureAnalyzer {
         }
 
         let mut usage_map: BTreeMap<String, VarUsage> = BTreeMap::new();
-        scan_closure_body(
-            body,
-            &self.ctx,
-            env,
-            &mut local_bound,
-            &mut usage_map,
-            true,
-        );
+        scan_closure_body(body, &self.ctx, env, &mut local_bound, &mut usage_map, true);
 
         let mut captures = BTreeMap::new();
         let mut capture_details = Vec::new();
@@ -1256,9 +1245,9 @@ impl FusionAndCaptureAnalyzer {
                 } else {
                     CaptureMode::ByMutRef
                 }
-            } else if usage.is_consumed && !info.is_copy {
-                CaptureMode::ByMove
-            } else if escapes && !info.is_copy && info.is_local {
+            } else if (usage.is_consumed && !info.is_copy)
+                || (escapes && !info.is_copy && info.is_local)
+            {
                 CaptureMode::ByMove
             } else if info.is_copy {
                 CaptureMode::ByCopy
@@ -1353,15 +1342,11 @@ impl FusionAndCaptureAnalyzer {
         // `extra_eliminated_clones` is already folded into each closure's `eliminated_clones`.
         let _ = self.extra_eliminated_clones;
 
-        let zero_alloc_and_zero_dyn_dispatch = self
-            .pipelines
-            .iter()
-            .all(|p| p.zero_heap_alloc)
+        let zero_alloc_and_zero_dyn_dispatch = self.pipelines.iter().all(|p| p.zero_heap_alloc)
             && self.closures.iter().all(|c| {
                 matches!(
                     c.dispatch_kind,
-                    ClosureDispatchKind::ZeroSizedFnItem
-                        | ClosureDispatchKind::StaticMonomorphized
+                    ClosureDispatchKind::ZeroSizedFnItem | ClosureDispatchKind::StaticMonomorphized
                 )
             });
 
@@ -1429,7 +1414,17 @@ fn is_namespace_prefix(prefix: &str) -> bool {
     let tail = last_segment(prefix);
     matches!(
         tail,
-        "iter" | "vec" | "list" | "slice" | "seq" | "stream" | "std" | "core" | "Iterator" | "Iter" | "Vec"
+        "iter"
+            | "vec"
+            | "list"
+            | "slice"
+            | "seq"
+            | "stream"
+            | "std"
+            | "core"
+            | "Iterator"
+            | "Iter"
+            | "Vec"
     )
 }
 
@@ -1437,16 +1432,16 @@ fn is_namespace_prefix(prefix: &str) -> bool {
 /// `(stage_kind, optional_implicit_receiver_var)`.
 fn classify_call_stage(name: &str, arg_count: usize) -> Option<(IterStageKind, Option<&str>)> {
     let kind = classify_stage_name(name)?;
-    if let Some((prefix, _)) = name.rsplit_once('.') {
-        if !is_namespace_prefix(prefix) {
-            let expected_no_recv = match kind {
-                IterStageKind::Sum | IterStageKind::Count | IterStageKind::Collect => 0,
-                IterStageKind::Fold => 2,
-                _ => 1,
-            };
-            if arg_count == expected_no_recv {
-                return Some((kind, Some(prefix)));
-            }
+    if let Some((prefix, _)) = name.rsplit_once('.')
+        && !is_namespace_prefix(prefix)
+    {
+        let expected_no_recv = match kind {
+            IterStageKind::Sum | IterStageKind::Count | IterStageKind::Collect => 0,
+            IterStageKind::Fold => 2,
+            _ => 1,
+        };
+        if arg_count == expected_no_recv {
+            return Some((kind, Some(prefix)));
         }
     }
     Some((kind, None))
@@ -1559,7 +1554,11 @@ fn build_stage_from_args(
                     binders: Vec::new(),
                     expr_summary: summary,
                     fold_init: None,
-                    static_take_cap: if kind == IterStageKind::Take { cap } else { None },
+                    static_take_cap: if kind == IterStageKind::Take {
+                        cap
+                    } else {
+                        None
+                    },
                     from_pipe,
                 },
                 site,
@@ -1769,12 +1768,7 @@ fn unwrap_dyn_fn_box(expr: &Expr) -> Option<&Expr> {
     if let Expr::Call { name, args } = expr {
         let is_box_wrapper = matches!(
             name.as_str(),
-            "Box::new"
-                | "box_dyn_fn"
-                | "dyn_fn"
-                | "to_dyn_fn"
-                | "boxed_closure"
-                | "box_closure"
+            "Box::new" | "box_dyn_fn" | "dyn_fn" | "to_dyn_fn" | "boxed_closure" | "box_closure"
         );
         if is_box_wrapper && args.len() == 1 {
             return Some(&args[0]);
@@ -1813,15 +1807,17 @@ fn extract_explicit_closure(expr: &Expr) -> Option<(Vec<String>, &Expr)> {
 
 fn detect_direct_clone_source(expr: &Expr) -> Option<String> {
     if let Expr::Call { name, args } = expr {
-        if name == "clone" && args.len() == 1 {
-            if let Expr::Var(src) = &args[0] {
-                return Some(src.clone());
-            }
+        if name == "clone"
+            && args.len() == 1
+            && let Expr::Var(src) = &args[0]
+        {
+            return Some(src.clone());
         }
-        if let Some(target) = name.strip_suffix(".clone") {
-            if args.is_empty() && !target.is_empty() {
-                return Some(target.to_string());
-            }
+        if let Some(target) = name.strip_suffix(".clone")
+            && args.is_empty()
+            && !target.is_empty()
+        {
+            return Some(target.to_string());
         }
     }
     None
@@ -1848,7 +1844,7 @@ fn scan_closure_body(
                 let entry = usage_map.entry(name.clone()).or_default();
                 entry.is_read = true;
                 if in_return_pos {
-                    let is_copy = env.lookup(name).map_or(false, |v| v.is_copy);
+                    let is_copy = env.lookup(name).is_some_and(|v| v.is_copy);
                     if !is_copy {
                         entry.is_consumed = true;
                     }
@@ -1877,62 +1873,62 @@ fn scan_closure_body(
 
         Expr::Call { name, args } => {
             // Check explicit `clone(v)` or `v.clone()`.
-            if name == "clone" && args.len() == 1 {
-                if let Expr::Var(v) = &args[0] {
-                    if is_captured_free_var(v, ctx, env, local_bound) {
-                        let entry = usage_map.entry(v.clone()).or_default();
-                        entry.is_read = true;
-                        entry.clone_calls += 1;
-                        return;
-                    }
-                }
+            if name == "clone"
+                && args.len() == 1
+                && let Expr::Var(v) = &args[0]
+                && is_captured_free_var(v, ctx, env, local_bound)
+            {
+                let entry = usage_map.entry(v.clone()).or_default();
+                entry.is_read = true;
+                entry.clone_calls += 1;
+                return;
             }
-            if let Some(target) = name.strip_suffix(".clone") {
-                if args.is_empty() && is_captured_free_var(target, ctx, env, local_bound) {
-                    let entry = usage_map.entry(target.to_string()).or_default();
-                    entry.is_read = true;
-                    entry.clone_calls += 1;
-                    return;
-                }
+            if let Some(target) = name.strip_suffix(".clone")
+                && args.is_empty()
+                && is_captured_free_var(target, ctx, env, local_bound)
+            {
+                let entry = usage_map.entry(target.to_string()).or_default();
+                entry.is_read = true;
+                entry.clone_calls += 1;
+                return;
             }
 
             // Check dotted method calls like `v.push(x)` (mutating) or `v.into_iter()` (consuming)
             // or `v.len()` (read-only).
-            if let Some((target, method)) = name.rsplit_once('.') {
-                if is_captured_free_var(target, ctx, env, local_bound) {
-                    let entry = usage_map.entry(target.to_string()).or_default();
-                    if is_mutating_op(method) {
-                        entry.is_mutated = true;
-                    } else if is_consuming_op(method) {
-                        entry.is_consumed = true;
-                    } else {
-                        entry.is_read = true;
-                    }
+            if let Some((target, method)) = name.rsplit_once('.')
+                && is_captured_free_var(target, ctx, env, local_bound)
+            {
+                let entry = usage_map.entry(target.to_string()).or_default();
+                if is_mutating_op(method) {
+                    entry.is_mutated = true;
+                } else if is_consuming_op(method) {
+                    entry.is_consumed = true;
+                } else {
+                    entry.is_read = true;
                 }
             }
 
             // Check free-function mutating or consuming calls where arg[0] is the target variable.
             let op_tail = last_segment(name);
             if is_mutating_op(op_tail) {
-                if let Some(Expr::Var(target)) = args.first() {
-                    if is_captured_free_var(target, ctx, env, local_bound) {
-                        usage_map.entry(target.clone()).or_default().is_mutated = true;
-                        for rest in &args[1..] {
-                            scan_closure_body(rest, ctx, env, local_bound, usage_map, false);
-                        }
-                        return;
+                if let Some(Expr::Var(target)) = args.first()
+                    && is_captured_free_var(target, ctx, env, local_bound)
+                {
+                    usage_map.entry(target.clone()).or_default().is_mutated = true;
+                    for rest in &args[1..] {
+                        scan_closure_body(rest, ctx, env, local_bound, usage_map, false);
                     }
+                    return;
                 }
-            } else if is_consuming_op(op_tail) {
-                if let Some(Expr::Var(target)) = args.first() {
-                    if is_captured_free_var(target, ctx, env, local_bound) {
-                        usage_map.entry(target.clone()).or_default().is_consumed = true;
-                        for rest in &args[1..] {
-                            scan_closure_body(rest, ctx, env, local_bound, usage_map, false);
-                        }
-                        return;
-                    }
+            } else if is_consuming_op(op_tail)
+                && let Some(Expr::Var(target)) = args.first()
+                && is_captured_free_var(target, ctx, env, local_bound)
+            {
+                usage_map.entry(target.clone()).or_default().is_consumed = true;
+                for rest in &args[1..] {
+                    scan_closure_body(rest, ctx, env, local_bound, usage_map, false);
                 }
+                return;
             }
 
             for arg in args {
@@ -2132,10 +2128,10 @@ fn count_expr_var_uses(expr: &Expr, counts: &mut BTreeMap<String, usize>) {
             count_expr_var_uses(else_expr, counts);
         }
         Expr::Call { name, args } => {
-            if let Some((prefix, _)) = name.rsplit_once('.') {
-                if !is_namespace_prefix(prefix) {
-                    *counts.entry(prefix.to_string()).or_insert(0) += 1;
-                }
+            if let Some((prefix, _)) = name.rsplit_once('.')
+                && !is_namespace_prefix(prefix)
+            {
+                *counts.entry(prefix.to_string()).or_insert(0) += 1;
             }
             for arg in args {
                 count_expr_var_uses(arg, counts);
@@ -2229,7 +2225,11 @@ fn render_expr(expr: &Expr) -> String {
         Expr::FieldAccess { target, field } => format!("{}.{field}", render_expr(target)),
         Expr::EnumVariant { enum_name, variant } => format!("{enum_name}::{variant}"),
         Expr::Match { scrutinee, arms } => {
-            format!("match {} {{ /* {} arms */ }}", render_expr(scrutinee), arms.len())
+            format!(
+                "match {} {{ /* {} arms */ }}",
+                render_expr(scrutinee),
+                arms.len()
+            )
         }
         Expr::Block(blk) => match &blk.tail {
             Some(t) => format!("{{ {} }}", render_expr(t)),
@@ -2380,7 +2380,10 @@ mod tests {
         assert_eq!(pipe.stages[3].kind, IterStageKind::Fold);
         assert_eq!(pipe.terminal, IterTerminalKind::Fold);
         assert_eq!(pipe.bound, LoopBoundSpec::StaticCap(16));
-        assert!(pipe.fused_loop_plan_rust.contains("if __taken >= (16) { break; }"));
+        assert!(
+            pipe.fused_loop_plan_rust
+                .contains("if __taken >= (16) { break; }")
+        );
 
         // Closures: filter captures `threshold` ByCopy, map captures `factor` ByCopy, fold captures nothing (ZeroSizedFnItem).
         assert_eq!(report.analyzed_closures, 3);
@@ -2442,7 +2445,10 @@ mod tests {
             vec![
                 call(
                     "|>",
-                    vec![Expr::Var("s2".to_string()), call("take", vec![Expr::IntLit(8)])],
+                    vec![
+                        Expr::Var("s2".to_string()),
+                        call("take", vec![Expr::IntLit(8)]),
+                    ],
                 ),
                 Expr::Var("sum".to_string()),
             ],
@@ -2710,7 +2716,10 @@ mod tests {
 
         let report = analyze_p1_closures_and_iter_fusion(&empty_program(vec![func]));
         assert_eq!(report.analyzed_closures, 1);
-        assert_eq!(report.closures[0].captures.get("cfg_copy"), Some(&CaptureMode::ByMove));
+        assert_eq!(
+            report.closures[0].captures.get("cfg_copy"),
+            Some(&CaptureMode::ByMove)
+        );
 
         // When non-escaping (statement position), `cfg_copy` is BySharedRef and eliminates the pre-closure clone.
         let func_non_escaping = make_fn(

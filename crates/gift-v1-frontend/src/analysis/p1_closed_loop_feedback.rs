@@ -6,23 +6,32 @@
 //! Gift v1.0 Four-Stage Closed-Loop Engineering Feedback Engine.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Zero panics in library paths (total error handling, no unchecked indexing)
-//! - Zero floating-point types or operations (integer basis points `0..=10_000`)
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero hash-randomized maps/sets)
-//! - Zero lint suppression attributes
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Zero panics in library paths (total error handling, no unchecked indexing)
+//!
+//!   Zero floating-point types or operations (integer basis points `0..=10_000`)
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero hash-randomized maps/sets)
+//!
+//!   Zero lint suppression attributes
 //!
 //! Four closed-loop stages:
-//! 1. **Evidence Lattice**: Totally ordered `EvidenceLevel` (`Draft < Guarded < Dst < Proven`).
-//! 2. **Feedback Ingestion**: Deterministic conversion of production `FeedbackEvent`s
+//!
+//!   **Evidence Lattice**: Totally ordered `EvidenceLevel` (`Draft < Guarded < Dst < Proven`).
+//!
+//!   **Feedback Ingestion**: Deterministic conversion of production `FeedbackEvent`s
 //!    (`IncidentReplay`, `ShadowDivergence`, `ContractDrift`, `SloBreach`, `RollbackTrigger`)
 //!    into minimal `.gift` regression tests, candidate `always`/`never` constraint patches,
 //!    `decide("INCIDENT-...")` human approval holes, escalated minimum evidence levels,
 //!    and domain-separated SHA-256 fingerprints.
-//! 3. **Spec Traceability Matrix**: Line-accurate `.gift` scanner linking `// @req(...)`
+//!
+//!   **Spec Traceability Matrix**: Line-accurate `.gift` scanner linking `// @req(...)`
 //!    annotations to `unit`/`type`/`port`/`fn` declarations, `always`/`keep`/`never`
 //!    constraints, open `decide(...)` holes, and effective evidence levels.
-//! 4. **Zone A/B/C Evidence Gate**: Policy evaluator enforcing minimum evidence tiers,
+//!
+//!   **Zone A/B/C Evidence Gate**: Policy evaluator enforcing minimum evidence tiers,
 //!    requirement coverage thresholds, open-hole blocking, and rollback recommendations.
 
 #![forbid(unsafe_code)]
@@ -543,7 +552,12 @@ fn compute_feedback_fingerprint(
     );
     hash_len_prefixed(
         &mut hasher,
-        event.requirement_id.as_deref().unwrap_or("").trim().as_bytes(),
+        event
+            .requirement_id
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .as_bytes(),
     );
     let seed_bytes = event.trace_seed.unwrap_or(0).to_le_bytes();
     hash_len_prefixed(&mut hasher, &seed_bytes);
@@ -718,7 +732,9 @@ pub fn build_spec_trace_matrix(source_name: &str, source: &str) -> SpecTraceMatr
 
         let line_reqs = extract_req_annotations(comment_part);
         for req in &line_reqs {
-            req_map.entry(req.clone()).or_insert_with(ReqAccumulator::new);
+            req_map
+                .entry(req.clone())
+                .or_insert_with(ReqAccumulator::new);
             pending_reqs.insert(req.clone());
         }
 
@@ -726,7 +742,9 @@ pub fn build_spec_trace_matrix(source_name: &str, source: &str) -> SpecTraceMatr
             file_evidence_annotations.push(ev);
             pending_evidence = Some(ev);
             for req in &pending_reqs {
-                let entry = req_map.entry(req.clone()).or_insert_with(ReqAccumulator::new);
+                let entry = req_map
+                    .entry(req.clone())
+                    .or_insert_with(ReqAccumulator::new);
                 entry.explicit_evidence = Some(ev);
             }
         }
@@ -755,7 +773,9 @@ pub fn build_spec_trace_matrix(source_name: &str, source: &str) -> SpecTraceMatr
             });
 
             for req in &active_reqs {
-                let entry = req_map.entry(req.clone()).or_insert_with(ReqAccumulator::new);
+                let entry = req_map
+                    .entry(req.clone())
+                    .or_insert_with(ReqAccumulator::new);
                 entry.decl_names.insert(decl_name.clone());
                 if let Some(ev) = effective_ev {
                     entry.explicit_evidence = Some(match entry.explicit_evidence {
@@ -787,7 +807,9 @@ pub fn build_spec_trace_matrix(source_name: &str, source: &str) -> SpecTraceMatr
             active_reqs.extend(pending_reqs.iter().cloned());
 
             for req in &active_reqs {
-                let entry = req_map.entry(req.clone()).or_insert_with(ReqAccumulator::new);
+                let entry = req_map
+                    .entry(req.clone())
+                    .or_insert_with(ReqAccumulator::new);
                 entry.constraint_lines.push(line_no);
                 if let Some(ev) = pending_evidence.or(current_owner_evidence) {
                     entry.explicit_evidence = Some(match entry.explicit_evidence {
@@ -817,7 +839,9 @@ pub fn build_spec_trace_matrix(source_name: &str, source: &str) -> SpecTraceMatr
             for label in line_holes {
                 let is_incident_hole = label.starts_with("INCIDENT-");
                 for req in &active_reqs {
-                    let entry = req_map.entry(req.clone()).or_insert_with(ReqAccumulator::new);
+                    let entry = req_map
+                        .entry(req.clone())
+                        .or_insert_with(ReqAccumulator::new);
                     entry.open_holes.push(label.clone());
                 }
                 holes.push(DecideHoleEntry {
@@ -1382,10 +1406,7 @@ fn sanitize_single_line(raw: &str) -> String {
     for ch in raw.chars() {
         if ch == '\n' || ch == '\r' || ch == '\t' {
             out.push(' ');
-        } else if ch.is_control()
-            || is_bidi_control(ch)
-            || matches!(ch, ';' | '@' | '{' | '}')
-        {
+        } else if ch.is_control() || is_bidi_control(ch) || matches!(ch, ';' | '@' | '{' | '}') {
             // Strip forbidden P-1 syntax tokens, control chars, and Unicode Bidi overrides.
         } else {
             out.push(ch);
@@ -1562,10 +1583,9 @@ fn parse_declaration_head(trimmed_code: &str) -> Option<(DeclKind, String)> {
         (DeclKind::Type, r)
     } else if let Some(r) = strip_keyword(stripped, "port") {
         (DeclKind::Port, r)
-    } else if let Some(r) = strip_keyword(stripped, "fn") {
-        (DeclKind::Fn, r)
     } else {
-        return None;
+        let r = strip_keyword(stripped, "fn")?;
+        (DeclKind::Fn, r)
     };
 
     let name = take_leading_ident(rest.trim_start())?;
@@ -1577,10 +1597,9 @@ fn parse_constraint_line(trimmed_code: &str) -> Option<(ConstraintKind, String)>
         (ConstraintKind::Always, r)
     } else if let Some(r) = strip_keyword(trimmed_code, "keep") {
         (ConstraintKind::Keep, r)
-    } else if let Some(r) = strip_keyword(trimmed_code, "never") {
-        (ConstraintKind::Never, r)
     } else {
-        return None;
+        let r = strip_keyword(trimmed_code, "never")?;
+        (ConstraintKind::Never, r)
     };
 
     let expr = rest.trim().trim_end_matches(';').trim();
@@ -1669,15 +1688,15 @@ fn extract_decide_holes(code: &str) -> Vec<String> {
             if left_boundary_ok && right_boundary_ok {
                 let ws_len = after_kw.len().saturating_sub(after_kw.trim_start().len());
                 let paren_idx = after_kw_idx.saturating_add(ws_len);
-                if let Some(after_ws) = code.get(paren_idx..) {
-                    if after_ws.starts_with('(') {
-                        let args_start = paren_idx.saturating_add(1);
-                        let tail = code.get(args_start..).unwrap_or("");
-                        let (label, consumed) = parse_decide_arg(tail);
-                        holes.push(label);
-                        idx = args_start.saturating_add(consumed);
-                        continue;
-                    }
+                if let Some(after_ws) = code.get(paren_idx..)
+                    && after_ws.starts_with('(')
+                {
+                    let args_start = paren_idx.saturating_add(1);
+                    let tail = code.get(args_start..).unwrap_or("");
+                    let (label, consumed) = parse_decide_arg(tail);
+                    holes.push(label);
+                    idx = args_start.saturating_add(consumed);
+                    continue;
                 }
             }
         }
@@ -1721,9 +1740,7 @@ fn parse_decide_arg(tail: &str) -> (String, usize) {
         } else {
             raw.to_string()
         };
-        let consumed = trimmed_offset
-            .saturating_add(close_paren)
-            .saturating_add(1);
+        let consumed = trimmed_offset.saturating_add(close_paren).saturating_add(1);
         (label, consumed)
     } else {
         ("<unlabeled>".to_string(), tail.len())
@@ -1802,17 +1819,43 @@ mod tests {
         assert_eq!(report_a, report_b);
         assert_eq!(report_a.diagnostic_code, ERR_LOOP_INCIDENT_REPLAY);
         assert_eq!(report_a.required_evidence_level, EvidenceLevel::Dst);
-        assert!(report_a.regression_test_gift.contains("// @req(REQ-LEDGER-001)"));
-        assert!(report_a.regression_test_gift.contains("//~ ERROR E-LOOP-INCIDENT-REPLAY"));
-        assert!(report_a.regression_test_gift.contains("// replay_seed: 99123"));
-        assert!(report_a.constraint_patch_gift.contains("always balance >= 0"));
-        assert!(report_a.constraint_patch_gift.contains("never balance == -50"));
-        assert!(report_a.approval_hole.starts_with("decide(\"INCIDENT-2026_0042:"));
+        assert!(
+            report_a
+                .regression_test_gift
+                .contains("// @req(REQ-LEDGER-001)")
+        );
+        assert!(
+            report_a
+                .regression_test_gift
+                .contains("//~ ERROR E-LOOP-INCIDENT-REPLAY")
+        );
+        assert!(
+            report_a
+                .regression_test_gift
+                .contains("// replay_seed: 99123")
+        );
+        assert!(
+            report_a
+                .constraint_patch_gift
+                .contains("always balance >= 0")
+        );
+        assert!(
+            report_a
+                .constraint_patch_gift
+                .contains("never balance == -50")
+        );
+        assert!(
+            report_a
+                .approval_hole
+                .starts_with("decide(\"INCIDENT-2026_0042:")
+        );
         assert_eq!(report_a.sha256_fingerprint.len(), 64);
-        assert!(report_a
-            .sha256_fingerprint
-            .chars()
-            .all(|c| c.is_ascii_hexdigit()));
+        assert!(
+            report_a
+                .sha256_fingerprint
+                .chars()
+                .all(|c| c.is_ascii_hexdigit())
+        );
     }
 
     #[test]
@@ -1841,10 +1884,26 @@ mod tests {
 
         assert_eq!(report.diagnostic_code, ERR_LOOP_SHADOW_DIVERGENCE);
         assert_eq!(report.required_evidence_level, EvidenceLevel::Proven);
-        assert!(report.constraint_patch_gift.contains("always shadow_parity("));
-        assert!(report.constraint_patch_gift.contains("never shadow_delta(fee_bps) == 17"));
-        assert!(report.regression_test_gift.contains("//~ ERROR E-LOOP-SHADOW-DIVERGENCE"));
-        assert!(report.approval_hole.starts_with("decide(\"INCIDENT-SHD_19:"));
+        assert!(
+            report
+                .constraint_patch_gift
+                .contains("always shadow_parity(")
+        );
+        assert!(
+            report
+                .constraint_patch_gift
+                .contains("never shadow_delta(fee_bps) == 17")
+        );
+        assert!(
+            report
+                .regression_test_gift
+                .contains("//~ ERROR E-LOOP-SHADOW-DIVERGENCE")
+        );
+        assert!(
+            report
+                .approval_hole
+                .starts_with("decide(\"INCIDENT-SHD_19:")
+        );
     }
 
     #[test]
@@ -1873,13 +1932,21 @@ mod tests {
 
         assert_eq!(report.diagnostic_code, ERR_LOOP_CONTRACT_DRIFT);
         assert_eq!(report.required_evidence_level, EvidenceLevel::Dst);
-        assert!(report
-            .constraint_patch_gift
-            .contains("always contract_compat(OrderPort, schema_v)"));
-        assert!(report
-            .constraint_patch_gift
-            .contains("never contract_drift(schema_v) == \"v3_unannounced\""));
-        assert!(report.regression_test_gift.contains("// @req(INCIDENT-DRIFT_04)"));
+        assert!(
+            report
+                .constraint_patch_gift
+                .contains("always contract_compat(OrderPort, schema_v)")
+        );
+        assert!(
+            report
+                .constraint_patch_gift
+                .contains("never contract_drift(schema_v) == \"v3_unannounced\"")
+        );
+        assert!(
+            report
+                .regression_test_gift
+                .contains("// @req(INCIDENT-DRIFT_04)")
+        );
     }
 
     #[test]
@@ -1908,11 +1975,21 @@ mod tests {
 
         assert_eq!(report.diagnostic_code, ERR_LOOP_SLO_BREACH);
         assert_eq!(report.required_evidence_level, EvidenceLevel::Guarded);
-        assert!(report.constraint_patch_gift.contains("always p99_ms <= 250"));
-        assert!(report
-            .constraint_patch_gift
-            .contains("never slo_breach(commit, p99_ms) == 1450"));
-        assert!(report.approval_hole.starts_with("decide(\"INCIDENT-SLO_88:"));
+        assert!(
+            report
+                .constraint_patch_gift
+                .contains("always p99_ms <= 250")
+        );
+        assert!(
+            report
+                .constraint_patch_gift
+                .contains("never slo_breach(commit, p99_ms) == 1450")
+        );
+        assert!(
+            report
+                .approval_hole
+                .starts_with("decide(\"INCIDENT-SLO_88:")
+        );
     }
 
     #[test]
@@ -1941,8 +2018,16 @@ mod tests {
 
         assert_eq!(report.diagnostic_code, ERR_LOOP_ROLLBACK_TRIGGER);
         assert_eq!(report.required_evidence_level, EvidenceLevel::Proven);
-        assert!(report.constraint_patch_gift.contains("never quorum_sigs == 1"));
-        assert!(report.constraint_patch_gift.contains("always quorum_sigs >= 3"));
+        assert!(
+            report
+                .constraint_patch_gift
+                .contains("never quorum_sigs == 1")
+        );
+        assert!(
+            report
+                .constraint_patch_gift
+                .contains("always quorum_sigs >= 3")
+        );
         assert!(report.regression_test_gift.contains("// @evidence(proven)"));
     }
 
@@ -2045,14 +2130,18 @@ unit CoreLedger {
         assert_eq!(report.open_hole_count, 1);
         assert_eq!(report.incident_hole_count, 1);
         assert!(report.rollback_advice.should_rollback);
-        assert!(report
-            .violations
-            .iter()
-            .any(|v| v.code == ERR_GATE_OPEN_DECIDE_HOLE));
-        assert!(report
-            .violations
-            .iter()
-            .any(|v| v.code == ERR_GATE_INCIDENT_HOLE_OPEN));
+        assert!(
+            report
+                .violations
+                .iter()
+                .any(|v| v.code == ERR_GATE_OPEN_DECIDE_HOLE)
+        );
+        assert!(
+            report
+                .violations
+                .iter()
+                .any(|v| v.code == ERR_GATE_INCIDENT_HOLE_OPEN)
+        );
     }
 
     #[test]
@@ -2089,27 +2178,35 @@ unit EdgeAdapter {
         let rep_a_spoof = evaluate_evidence_gate(&m_a, &policy_a_unverified);
         assert!(!rep_a_spoof.passed);
         assert_eq!(rep_a_spoof.achieved_evidence, EvidenceLevel::Draft);
-        assert!(rep_a_spoof
-            .violations
-            .iter()
-            .any(|v| v.code == ERR_GATE_UNVERIFIED_COMMENT));
+        assert!(
+            rep_a_spoof
+                .violations
+                .iter()
+                .any(|v| v.code == ERR_GATE_UNVERIFIED_COMMENT)
+        );
 
         let mut policy_a = EvidenceGatePolicy::for_zone(ExecutionZone::ZoneA)
             .with_proof_certificate(cert_digest, Some(EvidenceLevel::Proven));
-        policy_a.required_requirement_ids.insert("REQ-A-1".to_string());
+        policy_a
+            .required_requirement_ids
+            .insert("REQ-A-1".to_string());
         let rep_a_ok = evaluate_evidence_gate(&m_a, &policy_a);
         assert!(rep_a_ok.passed);
         assert_eq!(rep_a_ok.decision, GateDecision::Allow);
         assert!(!rep_a_ok.rollback_advice.should_rollback);
 
         // Missing mandatory requirement must fail Zone A gate.
-        policy_a.required_requirement_ids.insert("REQ-A-MISSING".to_string());
+        policy_a
+            .required_requirement_ids
+            .insert("REQ-A-MISSING".to_string());
         let rep_a_missing = evaluate_evidence_gate(&m_a, &policy_a);
         assert!(!rep_a_missing.passed);
-        assert!(rep_a_missing
-            .violations
-            .iter()
-            .any(|v| v.code == ERR_GATE_MISSING_REQ));
+        assert!(
+            rep_a_missing
+                .violations
+                .iter()
+                .any(|v| v.code == ERR_GATE_MISSING_REQ)
+        );
 
         // DST module passes Zone B with certificate binding, but fails Zone A with rollback recommendation.
         let m_b = build_spec_trace_matrix("router.gift", dst_source);
@@ -2127,11 +2224,13 @@ unit EdgeAdapter {
 
         // Guarded module passes Zone C, but is blocked (not rollback) in Zone B (1-tier gap).
         let m_c = build_spec_trace_matrix("edge.gift", guarded_source);
-        let rep_c_ok = evaluate_evidence_gate(&m_c, &EvidenceGatePolicy::for_zone(ExecutionZone::ZoneC));
+        let rep_c_ok =
+            evaluate_evidence_gate(&m_c, &EvidenceGatePolicy::for_zone(ExecutionZone::ZoneC));
         assert!(rep_c_ok.passed);
         assert_eq!(rep_c_ok.decision, GateDecision::Allow);
 
-        let rep_c_in_b = evaluate_evidence_gate(&m_c, &EvidenceGatePolicy::for_zone(ExecutionZone::ZoneB));
+        let rep_c_in_b =
+            evaluate_evidence_gate(&m_c, &EvidenceGatePolicy::for_zone(ExecutionZone::ZoneB));
         assert!(!rep_c_in_b.passed);
         assert_eq!(rep_c_in_b.decision, GateDecision::Block);
         assert!(!rep_c_in_b.rollback_advice.should_rollback);

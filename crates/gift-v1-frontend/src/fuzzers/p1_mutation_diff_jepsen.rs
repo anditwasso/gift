@@ -12,38 +12,48 @@
 //! # Locked World-SOTA Minimal Pareto-Optimal Designs
 //!
 //! ## Dimension #43 — Targeted Mutation Testing Gate
-//! - **Objective**: Maximize fault-detection power on the minimal Trusted Computing Base
+//!
+//!   **Objective**: Maximize fault-detection power on the minimal Trusted Computing Base
 //!   (`gift-kernel-checker` and `gift-verifier`) without whole-workspace mutation bloat.
-//! - **Pareto Design**: Fixed-point basis-point kill-rate accounting (`kill_rate_bps = killed * 10_000 / effective`)
+//!
+//!   **Pareto Design**: Fixed-point basis-point kill-rate accounting (`kill_rate_bps = killed * 10_000 / effective`)
 //!   with explicit `Equivalent` mutant accounting (mandatory non-empty proof/justification
 //!   and bounded equivalent-mutant ratio ceiling to prevent equivalent laundering), duplicate
 //!   ID rejection, and per-crate floor enforcement (`>= 8_500` bps = 85.00%).
 //!
 //! ## Dimension #44 — Property-Test Automatic Counterexample Shrinking
-//! - **Objective**: Reduce long failing DST/fuzzer traces to minimal, deterministic,
+//!
+//!   **Objective**: Reduce long failing DST/fuzzer traces to minimal, deterministic,
 //!   bug-preserving reproducible counterexamples with zero search nondeterminism.
-//! - **Pareto Design**: Two-phase deterministic reducer: (1) Zeller's `ddmin` delta-debugging
+//!
+//!   **Pareto Design**: Two-phase deterministic reducer: (1) Zeller's `ddmin` delta-debugging
 //!   (`O(k log N)` oracle calls) enforcing exact `failure_tag` preservation to prevent bug drift,
 //!   followed by (2) binary-search payload magnitude shrinking toward `0` and 1-minimality
 //!   verification. Minimized witnesses are deduplicated in `RegressionSeedVault` keyed by
 //!   canonical FNV-1a trace fingerprint.
 //!
 //! ## Dimension #45 — Three-Way Differential Oracle (VM vs `rustc -O3` vs `wasm32/wasmtime`)
-//! - **Objective**: Detect silent miscompilations, ABI drift, or backend semantic divergence
+//!
+//!   **Objective**: Detect silent miscompilations, ABI drift, or backend semantic divergence
 //!   across `GiftVm`, `RustcO3Native`, and `Wasm32Wasmtime`.
-//! - **Pareto Design**: Canonical FNV-1a semantic digest over `(ExecutionStatus, canonical_value_bytes,
+//!
+//!   **Pareto Design**: Canonical FNV-1a semantic digest over `(ExecutionStatus, canonical_value_bytes,
 //!   stdout_bytes, effect_log, state_digest)` (excluding non-semantic fuel telemetry). Classifies
 //!   outcomes into `BitExactAgreement`, `SingleBackendOutlier` (pinpointing the exact buggy backend
 //!   with field-level diffs), or `ThreeWaySplit`.
 //!
 //! ## Dimension #46 — Jepsen Asymmetric Partition, Negative Clock Jump & Linearizability Verifier
-//! - **Objective**: Exercise distributed consensus/register invariants under unidirectional link
+//!
+//!   **Objective**: Exercise distributed consensus/register invariants under unidirectional link
 //!   asymmetry and backward wall-clock jumps, and decide linearizability of concurrent histories.
-//! - **Pareto Design**:
-//!   1. `AsymmetricPartitionSchedule`: `SplitMix64`-driven directed `(from_node, to_node)` drop
+//!
+//!   **Pareto Design**:
+//!
+//!   `AsymmetricPartitionSchedule`: `SplitMix64`-driven directed `(from_node, to_node)` drop
 //!      windows (allowing `A -> B` drops while `B -> A` delivers) plus negative wall-clock jump
 //!      events (`delta_ms < 0`) queried in `O(log N)` via `BTreeMap`/`BTreeSet`.
-//!   2. `verify_register_linearizability`: Porcupine/Wing-Gong memoized DFS over `(BitSet, i128)`
+//!
+//!   `verify_register_linearizability`: Porcupine/Wing-Gong memoized DFS over `(BitSet, i128)`
 //!      states using the exact `O(N)` real-time precedence frontier (`invoke_time <= min_unlinearized_return`),
 //!      supporting `Write`, `Read`, `Cas`, Herlihy-Wing incomplete in-flight operations, arbitrary
 //!      history lengths via growable `BitSet`, and bounded state-space budgets.
@@ -503,10 +513,7 @@ pub struct ShrinkReport {
 /// so reduction cannot silently drift into an unrelated bug.
 ///
 /// Returns `None` if `trace` does not fail initially.
-pub fn shrink_counterexample<F>(
-    trace: &ShrinkableTrace,
-    mut fails_with: F,
-) -> Option<ShrinkReport>
+pub fn shrink_counterexample<F>(trace: &ShrinkableTrace, mut fails_with: F) -> Option<ShrinkReport>
 where
     F: FnMut(&ShrinkableTrace) -> Option<String>,
 {
@@ -921,7 +928,10 @@ fn collect_pair_diffs(
             left: left.backend,
             right: right.backend,
             field: MismatchField::StateDigest,
-            detail: format!("0x{:016x} != 0x{:016x}", left.state_digest, right.state_digest),
+            detail: format!(
+                "0x{:016x} != 0x{:016x}",
+                left.state_digest, right.state_digest
+            ),
         });
     }
 }
@@ -1517,8 +1527,9 @@ pub fn verify_register_linearizability_with_budget(
     } else {
         LinearizabilityVerdict::NonLinearizable {
             states_explored: ctx.states_explored,
-            reason: "no sequential linearization satisfies all real-time and register-value constraints"
-                .to_owned(),
+            reason:
+                "no sequential linearization satisfies all real-time and register-value constraints"
+                    .to_owned(),
         }
     }
 }
@@ -1722,9 +1733,7 @@ mod tests {
         let outlier = verify_three_way_bit_exact(&vm, &rustc, &wasm_bad);
         match outlier {
             ThreeWayDiffVerdict::SingleBackendOutlier {
-                outlier,
-                ref diffs,
-                ..
+                outlier, ref diffs, ..
             } => {
                 assert_eq!(outlier, ExecutionBackend::Wasm32Wasmtime);
                 assert_eq!(diffs.len(), 1);
@@ -1757,7 +1766,10 @@ mod tests {
                 break;
             }
         }
-        assert!(found_asymmetry, "expected unidirectional partition asymmetry");
+        assert!(
+            found_asymmetry,
+            "expected unidirectional partition asymmetry"
+        );
 
         // Verify negative wall-clock jump causes simulated wall clock to regress.
         let jump = s1.clock_jumps[0];

@@ -522,10 +522,10 @@ fn strip_prefix_case_aware<'a>(path: &'a str, root: &str) -> &'a str {
     if root.is_empty() {
         return path;
     }
-    if let Some(rest) = path.strip_prefix(root) {
-        if rest.is_empty() || rest.starts_with('/') {
-            return rest.trim_start_matches('/');
-        }
+    if let Some(rest) = path.strip_prefix(root)
+        && (rest.is_empty() || rest.starts_with('/'))
+    {
+        return rest.trim_start_matches('/');
     }
     // Handle case-insensitive Windows drive letter (e.g. lowercase vs uppercase drive prefix).
     if path.len() >= root.len()
@@ -641,7 +641,10 @@ mod tests {
 
         let mut windows_env = BTreeMap::new();
         windows_env.insert("USERNAME".to_string(), "alice".to_string());
-        windows_env.insert("TEMP".to_string(), concat!("Z", ":", "\\sandbox\\temp").to_string());
+        windows_env.insert(
+            "TEMP".to_string(),
+            concat!("Z", ":", "\\sandbox\\temp").to_string(),
+        );
 
         let windows_build_reversed = vec![
             ReproBuildInput::new(

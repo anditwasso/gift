@@ -7,13 +7,16 @@
 //! Emits a complete, publishable, zero-vendor-lock-in Rust 2024 Cargo workspace
 //! partitioned into three strictly acyclic architectural zones:
 //!
-//! - **Zone A (`core_domain`)**: Pure `#![no_std]` + `#![forbid(unsafe_code)]`
+//!
+//!   **Zone A (`core_domain`)**: Pure `#![no_std]` + `#![forbid(unsafe_code)]`
 //!   domain kernel with strictly **zero external dependencies** and modules
 //!   `types`, `error`, `state`, and `logic`, plus a deterministic invariant
 //!   integration test suite (`tests/invariants_and_determinism.rs`).
-//! - **Zone B (`app_workflow`)**: Port traits and application workflow
+//!
+//!   **Zone B (`app_workflow`)**: Port traits and application workflow
 //!   orchestration depending **only** on `core_domain`.
-//! - **Zone C (`host_runtime`)**: Effectful executable host and concrete
+//!
+//!   **Zone C (`host_runtime`)**: Effectful executable host and concrete
 //!   adapters depending on `core_domain`, `app_workflow`, and strictly
 //!   effect-pruned ecosystem crates derived from `active_effects`.
 //!
@@ -425,7 +428,10 @@ pub fn emit_ejectable_3zone_workspace(
     );
     files.insert(
         String::from("crates/app_workflow/src/workflow.rs"),
-        render_forbid_unsafe_module("Zone B application workflow orchestration.", &spec.workflow_rs),
+        render_forbid_unsafe_module(
+            "Zone B application workflow orchestration.",
+            &spec.workflow_rs,
+        ),
     );
 
     // Zone C: host_runtime (depends on core_domain + app_workflow + effect-pruned wheels)
@@ -531,12 +537,12 @@ pub fn verify_workspace_zone_dag(workspace: &EjectableRustWorkspace) -> Result<(
     }
 
     // 5. Zone A #![no_std] invariant + zero reverse-zone code references.
-    if let Some(core_lib) = workspace.files.get("crates/core_domain/src/lib.rs") {
-        if !has_active_attribute_line(core_lib, "#![no_std]") {
-            violations.push(String::from(
-                "E-ZONE-A-NOSTD: `crates/core_domain/src/lib.rs` must declare `#![no_std]`",
-            ));
-        }
+    if let Some(core_lib) = workspace.files.get("crates/core_domain/src/lib.rs")
+        && !has_active_attribute_line(core_lib, "#![no_std]")
+    {
+        violations.push(String::from(
+            "E-ZONE-A-NOSTD: `crates/core_domain/src/lib.rs` must declare `#![no_std]`",
+        ));
     }
     for (path, content) in &workspace.files {
         if path.starts_with("crates/core_domain/src/") && path.ends_with(".rs") {
@@ -688,9 +694,15 @@ fn verify_root_manifest(root_toml: &str, violations: &mut Vec<String>) {
 
 fn render_root_cargo_toml(spec: &EjectableWorkspaceSpec) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "# Auto-generated zero-vendor-lock-in Rust 2024 workspace.");
+    let _ = writeln!(
+        out,
+        "# Auto-generated zero-vendor-lock-in Rust 2024 workspace."
+    );
     let _ = writeln!(out, "# Project: {}", spec.project_name);
-    let _ = writeln!(out, "# Strict acyclic 3-zone DAG: core_domain <- app_workflow <- host_runtime");
+    let _ = writeln!(
+        out,
+        "# Strict acyclic 3-zone DAG: core_domain <- app_workflow <- host_runtime"
+    );
     let _ = writeln!(out);
     let _ = writeln!(out, "[workspace]");
     let _ = writeln!(out, "members = [");
@@ -735,7 +747,10 @@ fn render_core_domain_cargo_toml() -> String {
     let _ = writeln!(out, "path = \"src/lib.rs\"");
     let _ = writeln!(out);
     let _ = writeln!(out, "[dependencies]");
-    let _ = writeln!(out, "# Zone A invariant: strictly zero external dependencies.");
+    let _ = writeln!(
+        out,
+        "# Zone A invariant: strictly zero external dependencies."
+    );
     let _ = writeln!(out);
     let _ = writeln!(out, "[lints]");
     let _ = writeln!(out, "workspace = true");
@@ -747,10 +762,7 @@ fn render_core_domain_lib_rs(project_name: &str) -> String {
     let _ = writeln!(out, "#![no_std]");
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
     let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "//! Zone A pure domain kernel for `{project_name}`."
-    );
+    let _ = writeln!(out, "//! Zone A pure domain kernel for `{project_name}`.");
     let _ = writeln!(out, "//!");
     let _ = writeln!(
         out,
@@ -844,10 +856,7 @@ fn render_app_workflow_lib_rs(project_name: &str) -> String {
     out
 }
 
-fn render_host_runtime_cargo_toml(
-    spec: &EjectableWorkspaceSpec,
-    wheels: &[EffectWheel],
-) -> String {
+fn render_host_runtime_cargo_toml(spec: &EjectableWorkspaceSpec, wheels: &[EffectWheel]) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "[package]");
     let _ = writeln!(out, "name = \"{ZONE_C_CRATE}\"");
@@ -896,7 +905,10 @@ fn render_host_adapters_rs(active_effects: &BTreeSet<String>) -> String {
     let _ = writeln!(out, "use app_workflow::ports::StateSink;");
     let _ = writeln!(out, "use core_domain::state::LedgerState;");
     let _ = writeln!(out);
-    let _ = writeln!(out, "/// Active effect capabilities declared for this host build.");
+    let _ = writeln!(
+        out,
+        "/// Active effect capabilities declared for this host build."
+    );
     let _ = writeln!(out, "pub const ACTIVE_EFFECTS: &[&str] = &[");
     for effect in active_effects {
         let _ = writeln!(out, "    \"{}\",", escape_rust_str(effect));
@@ -922,7 +934,10 @@ fn render_host_adapters_rs(active_effects: &BTreeSet<String>) -> String {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
     let _ = writeln!(out, "impl StateSink for InMemoryStateSink {{");
-    let _ = writeln!(out, "    fn record_snapshot(&mut self, state: LedgerState) {{");
+    let _ = writeln!(
+        out,
+        "    fn record_snapshot(&mut self, state: LedgerState) {{"
+    );
     let _ = writeln!(out, "        self.snapshots.push(state);");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "}}");
@@ -934,7 +949,10 @@ fn render_host_main_rs(project_name: &str, raw_body: &str) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
     let _ = writeln!(out);
-    let _ = writeln!(out, "//! Zone C executable entrypoint for `{project_name}`.");
+    let _ = writeln!(
+        out,
+        "//! Zone C executable entrypoint for `{project_name}`."
+    );
     let _ = writeln!(out);
     let _ = writeln!(out, "pub mod adapters;");
     let _ = writeln!(out);
@@ -1140,12 +1158,12 @@ fn is_acyclic_dag(edges: &BTreeMap<&str, BTreeSet<&str>>) -> bool {
     while let Some(current) = ready.pop_first() {
         visited += 1;
         for (&node, deps) in edges {
-            if deps.contains(current) {
-                if let Some(deg) = indegree.get_mut(node) {
-                    *deg = deg.saturating_sub(1);
-                    if *deg == 0 {
-                        ready.insert(node);
-                    }
+            if deps.contains(current)
+                && let Some(deg) = indegree.get_mut(node)
+            {
+                *deg = deg.saturating_sub(1);
+                if *deg == 0 {
+                    ready.insert(node);
                 }
             }
         }
@@ -1279,8 +1297,8 @@ mod tests {
     #[test]
     fn test_emit_complete_3zone_workspace_and_dag_proof() {
         let spec = sample_spec_with_effects(&["Clock", "Db", "Audit"]);
-        let ws = emit_ejectable_3zone_workspace(&spec)
-            .expect("valid 3-zone spec must emit cleanly");
+        let ws =
+            emit_ejectable_3zone_workspace(&spec).expect("valid 3-zone spec must emit cleanly");
 
         assert!(ws.crate_dag_verified);
         assert!(ws.zone_a_zero_deps);
@@ -1323,12 +1341,18 @@ mod tests {
             .get_file("crates/core_domain/src/lib.rs")
             .expect("core_domain lib.rs");
         assert!(has_active_attribute_line(core_lib, "#![no_std]"));
-        assert!(has_active_attribute_line(core_lib, "#![forbid(unsafe_code)]"));
+        assert!(has_active_attribute_line(
+            core_lib,
+            "#![forbid(unsafe_code)]"
+        ));
 
         let inv_test = ws
             .get_file("crates/core_domain/tests/invariants_and_determinism.rs")
             .expect("invariants test");
-        assert!(has_active_attribute_line(inv_test, "#![forbid(unsafe_code)]"));
+        assert!(has_active_attribute_line(
+            inv_test,
+            "#![forbid(unsafe_code)]"
+        ));
     }
 
     #[test]

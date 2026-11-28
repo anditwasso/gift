@@ -9,16 +9,20 @@
 //! instructions automatically without a single `unsafe` block or inner-loop
 //! bounds-check panic:
 //!
-//! 1. **Pre-loop Equal-Length Slice Narrowing**: proves shared slice bounds
+//!
+//!   **Pre-loop Equal-Length Slice Narrowing**: proves shared slice bounds
 //!    before entering the hot loop (`let n = a.len().min(b.len()); let (a, b) = (&a[..n], &b[..n]);`).
-//! 2. **Fixed-Lane `chunks_exact(LANE)` Vector Loop**: processes contiguous
+//!
+//!   **Fixed-Lane `chunks_exact(LANE)` Vector Loop**: processes contiguous
 //!    fixed-width chunks using iterator zipping over slice elements so LLVM
 //!    eliminates all inner-loop bounds checks.
-//! 3. **Independent Multi-Lane Accumulators**: for reduction kernels
+//!
+//!   **Independent Multi-Lane Accumulators**: for reduction kernels
 //!    (`DotProduct`, `PrefixSumFreeReduceAdd`), maintains `let mut acc = [0_<T>; LANE];`
 //!    to break loop-carried dependency chains across iterations, followed by a
 //!    final horizontal lane reduction and clean scalar remainder loop.
-//! 4. **Static Loop Vectorizability Checker** (`check_loop_vectorizability` and
+//!
+//!   **Static Loop Vectorizability Checker** (`check_loop_vectorizability` and
 //!    `check_rust_source_loop_vectorizability`): detects loop-carried RAW/WAR/WAW
 //!    dependencies, early breaks/returns, non-contiguous strided or indirect
 //!    accesses, and buffer aliasing that inhibit LLVM auto-vectorization.
@@ -33,10 +37,10 @@ const SUPPORTED_INT_TYPES: &[&str] = &[
 
 /// Reserved Rust 2024 keywords rejected as kernel function identifiers.
 const RUST_KEYWORDS: &[&str] = &[
-    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
-    "extern", "false", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "match", "mod",
-    "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait",
-    "true", "type", "unsafe", "use", "where", "while",
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+    "false", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
+    "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type",
+    "unsafe", "use", "where", "while",
 ];
 
 // ============================================================================
@@ -284,11 +288,15 @@ pub struct VectorizabilityVerdict {
 ///
 /// # Errors
 /// Returns `Err(String)` when:
-/// - `spec.fn_name` is empty, malformed, or a reserved Rust keyword;
-/// - `spec.elem_ty` is not a supported integer primitive type;
-/// - `spec.scalar_const` is provided for a non-scalar op (`DotProduct`,
+///
+///   `spec.fn_name` is empty, malformed, or a reserved Rust keyword;
+///
+///   `spec.elem_ty` is not a supported integer primitive type;
+///
+///   `spec.scalar_const` is provided for a non-scalar op (`DotProduct`,
 ///   `PrefixSumFreeReduceAdd`, `ZipAdd`, `ZipSub`); or
-/// - `spec.scalar_const` overflows the range of `spec.elem_ty`.
+///
+///   `spec.scalar_const` overflows the range of `spec.elem_ty`.
 pub fn emit_autovec_safe_kernel(spec: &AutoVecKernelSpec) -> Result<AutoVecArtifact, String> {
     validate_fn_name(&spec.fn_name)?;
     validate_elem_ty(&spec.elem_ty)?;
@@ -308,10 +316,26 @@ pub fn emit_autovec_safe_kernel(spec: &AutoVecKernelSpec) -> Result<AutoVecArtif
     let mut code = String::new();
 
     match spec.op {
-        VectorizableOp::MapAdd => emit_map_op(&mut code, &spec.fn_name, ty, lane, spec.scalar_const, "wrapping_add"),
-        VectorizableOp::MapMul => emit_map_op(&mut code, &spec.fn_name, ty, lane, spec.scalar_const, "wrapping_mul"),
+        VectorizableOp::MapAdd => emit_map_op(
+            &mut code,
+            &spec.fn_name,
+            ty,
+            lane,
+            spec.scalar_const,
+            "wrapping_add",
+        ),
+        VectorizableOp::MapMul => emit_map_op(
+            &mut code,
+            &spec.fn_name,
+            ty,
+            lane,
+            spec.scalar_const,
+            "wrapping_mul",
+        ),
         VectorizableOp::DotProduct => emit_dot_product(&mut code, &spec.fn_name, ty, lane),
-        VectorizableOp::PrefixSumFreeReduceAdd => emit_reduce_add(&mut code, &spec.fn_name, ty, lane),
+        VectorizableOp::PrefixSumFreeReduceAdd => {
+            emit_reduce_add(&mut code, &spec.fn_name, ty, lane)
+        }
         VectorizableOp::ZipAdd => emit_zip_op(&mut code, &spec.fn_name, ty, lane, "wrapping_add"),
         VectorizableOp::ZipSub => emit_zip_op(&mut code, &spec.fn_name, ty, lane, "wrapping_sub"),
     }
@@ -383,7 +407,8 @@ pub fn verify_emitted_kernel_invariants(artifact: &AutoVecArtifact) -> Result<()
         violations.push("emitted source contains panic-prone call".to_string());
     }
     if artifact.has_multi_lane_accumulators && !src.contains("let mut acc = [") {
-        violations.push("reduction kernel missing independent multi-lane accumulator array".to_string());
+        violations
+            .push("reduction kernel missing independent multi-lane accumulator array".to_string());
     }
     if !has_balanced_delimiters(src) {
         violations.push("emitted source has unbalanced delimiters".to_string());
@@ -589,7 +614,15 @@ pub fn check_loop_vectorizability(candidate: &LoopCandidate) -> VectorizabilityV
     };
 
     diagnostics.insert("inhibitor_count".to_string(), inhibitors.len().to_string());
-    diagnostics.insert("verdict".to_string(), if is_vectorizable { "vectorizable" } else { "inhibited" }.to_string());
+    diagnostics.insert(
+        "verdict".to_string(),
+        if is_vectorizable {
+            "vectorizable"
+        } else {
+            "inhibited"
+        }
+        .to_string(),
+    );
 
     VectorizabilityVerdict {
         is_vectorizable,
@@ -678,7 +711,9 @@ pub fn check_rust_source_loop_vectorizability(
     if has_nested_bracket_indexing(&stripped) {
         inhibitors.push(VectorizationInhibitor {
             kind: VectorizationInhibitorKind::NonContiguousAccess,
-            detail: "nested indirect indexing (e.g., `a[idx[i]]`) inhibits contiguous SIMD load/store".to_string(),
+            detail:
+                "nested indirect indexing (e.g., `a[idx[i]]`) inhibits contiguous SIMD load/store"
+                    .to_string(),
         });
     }
 
@@ -692,7 +727,12 @@ pub fn check_rust_source_loop_vectorizability(
     diagnostics.insert("inhibitor_count".to_string(), inhibitors.len().to_string());
     diagnostics.insert(
         "verdict".to_string(),
-        if is_vectorizable { "vectorizable" } else { "inhibited" }.to_string(),
+        if is_vectorizable {
+            "vectorizable"
+        } else {
+            "inhibited"
+        }
+        .to_string(),
     );
 
     VectorizabilityVerdict {
@@ -763,10 +803,7 @@ fn emit_map_op(
         out,
         "    for (dst, &src) in out_rem.iter_mut().zip(in_rem.iter()) {{"
     );
-    let _ = writeln!(
-        out,
-        "        *dst = src.{wrapping_method}({scalar_ident});"
-    );
+    let _ = writeln!(out, "        *dst = src.{wrapping_method}({scalar_ident});");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "    n");
     let _ = writeln!(out, "}}");
@@ -838,13 +875,7 @@ fn emit_reduce_add(out: &mut String, fn_name: &str, ty: &str, lane: usize) {
     let _ = writeln!(out, "}}");
 }
 
-fn emit_zip_op(
-    out: &mut String,
-    fn_name: &str,
-    ty: &str,
-    lane: usize,
-    wrapping_method: &str,
-) {
+fn emit_zip_op(out: &mut String, fn_name: &str, ty: &str, lane: usize, wrapping_method: &str) {
     let _ = writeln!(out, "#[must_use]");
     let _ = writeln!(out, "#[inline]");
     let _ = writeln!(
@@ -853,7 +884,10 @@ fn emit_zip_op(
     );
     let _ = writeln!(out, "    const LANE: usize = {lane};");
     let _ = writeln!(out, "    let n = a.len().min(b.len()).min(out.len());");
-    let _ = writeln!(out, "    let (a, b, out) = (&a[..n], &b[..n], &mut out[..n]);");
+    let _ = writeln!(
+        out,
+        "    let (a, b, out) = (&a[..n], &b[..n], &mut out[..n]);"
+    );
     let _ = writeln!(out, "    let a_chunks = a.chunks_exact(LANE);");
     let _ = writeln!(out, "    let a_rem = a_chunks.remainder();");
     let _ = writeln!(out, "    let b_chunks = b.chunks_exact(LANE);");
@@ -890,12 +924,12 @@ fn validate_fn_name(name: &str) -> Result<(), String> {
         return Err("kernel function name must not be empty".to_string());
     }
     let mut chars = name.chars();
-    if let Some(first) = chars.next() {
-        if !(first.is_ascii_alphabetic() || first == '_') {
-            return Err(format!(
-                "invalid kernel function name `{name}`: must start with ASCII letter or `_`"
-            ));
-        }
+    if let Some(first) = chars.next()
+        && !(first.is_ascii_alphabetic() || first == '_')
+    {
+        return Err(format!(
+            "invalid kernel function name `{name}`: must start with ASCII letter or `_`"
+        ));
     }
     for ch in chars {
         if !(ch.is_ascii_alphanumeric() || ch == '_') {
@@ -1020,10 +1054,8 @@ fn has_balanced_delimiters(src: &str) -> bool {
                     return false;
                 }
             }
-            '}' => {
-                if stack.pop() != Some('{') {
-                    return false;
-                }
+            '}' if stack.pop() != Some('{') => {
+                return false;
             }
             _ => {}
         }
@@ -1153,7 +1185,10 @@ mod tests {
         assert!(art.rust_source.contains("let mut acc = [0_i32; LANE];"));
         assert!(art.rust_source.contains("input.chunks_exact(LANE)"));
         assert!(art.rust_source.contains("chunks.remainder()"));
-        assert_eq!(art.audit_notes.get("op").map(String::as_str), Some("prefix_sum_free_reduce_add"));
+        assert_eq!(
+            art.audit_notes.get("op").map(String::as_str),
+            Some("prefix_sum_free_reduce_add")
+        );
     }
 
     #[test]
@@ -1166,10 +1201,18 @@ mod tests {
             scalar_const: Some(42),
         };
         let art_const = emit_autovec_safe_kernel(&const_spec).expect("const MapAdd must succeed");
-        assert!(art_const.rust_source.contains("const SCALAR: i32 = 42_i32;"));
+        assert!(
+            art_const
+                .rust_source
+                .contains("const SCALAR: i32 = 42_i32;")
+        );
         assert!(art_const.rust_source.contains("src.wrapping_add(SCALAR)"));
         assert!(art_const.rust_source.contains("out.chunks_exact_mut(LANE)"));
-        assert!(art_const.rust_source.contains("out_chunks.into_remainder()"));
+        assert!(
+            art_const
+                .rust_source
+                .contains("out_chunks.into_remainder()")
+        );
         assert!(!art_const.has_multi_lane_accumulators);
 
         let runtime_spec = AutoVecKernelSpec {
@@ -1194,7 +1237,11 @@ mod tests {
             scalar_const: None,
         };
         let add_art = emit_autovec_safe_kernel(&add_spec).expect("ZipAdd must emit");
-        assert!(add_art.rust_source.contains("let n = a.len().min(b.len()).min(out.len());"));
+        assert!(
+            add_art
+                .rust_source
+                .contains("let n = a.len().min(b.len()).min(out.len());")
+        );
         assert!(add_art.rust_source.contains("x.wrapping_add(y)"));
 
         let sub_spec = AutoVecKernelSpec {
@@ -1322,10 +1369,12 @@ mod tests {
         let verdict = check_loop_vectorizability(&candidate);
         assert!(!verdict.is_vectorizable);
         assert_eq!(verdict.recommended_lane_width, None);
-        assert!(verdict
-            .inhibitors
-            .iter()
-            .any(|inh| inh.kind == VectorizationInhibitorKind::LoopCarriedDependency));
+        assert!(
+            verdict
+                .inhibitors
+                .iter()
+                .any(|inh| inh.kind == VectorizationInhibitorKind::LoopCarriedDependency)
+        );
     }
 
     #[test]
@@ -1391,6 +1440,9 @@ mod tests {
         "#;
         let clean_verdict = check_rust_source_loop_vectorizability("clean_src", "i64", clean_loop);
         assert!(clean_verdict.is_vectorizable);
-        assert_eq!(clean_verdict.recommended_lane_width, Some(SimdLaneWidth::W4));
+        assert_eq!(
+            clean_verdict.recommended_lane_width,
+            Some(SimdLaneWidth::W4)
+        );
     }
 }

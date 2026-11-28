@@ -130,25 +130,35 @@ impl ClippyLintRule {
             Self::ZeroUnsafeBlock => "Emitted Rust-0 must contain zero `unsafe` tokens",
             Self::ZeroAllowAttr => "Emitted Rust-0 must not suppress warnings via `#[allow(...)]`",
             Self::ZeroTodoOrPanic => {
-                concat!("Emitted Rust-0 must not invoke `todo", "!`, `unimplemented", "!`, `panic", "!`, or `unreachable", "!`")
+                concat!(
+                    "Emitted Rust-0 must not invoke `todo",
+                    "!`, `unimplemented",
+                    "!`, `panic",
+                    "!`, or `unreachable",
+                    "!`"
+                )
             }
             Self::ZeroUnwrapOrExpect => {
-                concat!("Emitted Rust-0 must not call `.", "unwrap", "()` or `.", "expect", "(...)`")
+                concat!(
+                    "Emitted Rust-0 must not call `.",
+                    "unwrap",
+                    "()` or `.",
+                    "expect",
+                    "(...)`"
+                )
             }
-            Self::ZeroTransmute => {
-                "Emitted Rust-0 must not invoke `transmute` or `transmute_copy`"
-            }
+            Self::ZeroTransmute => "Emitted Rust-0 must not invoke `transmute` or `transmute_copy`",
             Self::ZeroNonDetHash => {
                 "Emitted Rust-0 must use deterministic `BTreeMap`/`BTreeSet` instead of hash maps/sets"
             }
-            Self::ZeroLinearIterFind => {
-                "Emitted Rust-0 must avoid linear iterator `.find(` scans"
-            }
+            Self::ZeroLinearIterFind => "Emitted Rust-0 must avoid linear iterator `.find(` scans",
             Self::BalancedDelimiters => {
                 "All delimiters, string literals, and block comments must be balanced"
             }
             Self::ZeroTrailingWhitespace => "Lines must not contain trailing spaces or tabs",
-            Self::NoTripleBlankLines => "Source must not contain three or more consecutive blank lines",
+            Self::NoTripleBlankLines => {
+                "Source must not contain three or more consecutive blank lines"
+            }
             Self::NewWithoutDefault => {
                 "Types with `pub fn new() -> Self` must also implement or derive `Default`"
             }
@@ -343,13 +353,14 @@ fn find_unterminated_literal_or_comment(source: &str) -> (Option<usize>, Option<
         // Raw string literal: `r"..."`, `r#"..."#`, `br#"..."#`, `cr#"..."#`
         let prev_is_ident = i > 0 && is_ident_continue(bytes[i - 1]);
         if !prev_is_ident {
-            let raw_after_prefix = if (b == b'b' || b == b'c') && i + 1 < len && bytes[i + 1] == b'r' {
-                Some(i + 2)
-            } else if b == b'r' {
-                Some(i + 1)
-            } else {
-                None
-            };
+            let raw_after_prefix =
+                if (b == b'b' || b == b'c') && i + 1 < len && bytes[i + 1] == b'r' {
+                    Some(i + 2)
+                } else if b == b'r' {
+                    Some(i + 1)
+                } else {
+                    None
+                };
             if let Some(mut cur) = raw_after_prefix {
                 let mut hashes: usize = 0;
                 while cur < len && bytes[cur] == b'#' {
@@ -389,7 +400,8 @@ fn find_unterminated_literal_or_comment(source: &str) -> (Option<usize>, Option<
         // Standard, byte, or C string literal
         let quote_start = if b == b'"' {
             Some(i + 1)
-        } else if !prev_is_ident && (b == b'b' || b == b'c') && i + 1 < len && bytes[i + 1] == b'"' {
+        } else if !prev_is_ident && (b == b'b' || b == b'c') && i + 1 < len && bytes[i + 1] == b'"'
+        {
             Some(i + 2)
         } else {
             None
@@ -434,7 +446,11 @@ fn find_unterminated_literal_or_comment(source: &str) -> (Option<usize>, Option<
                     i = cur + 1;
                     continue;
                 }
-            } else if i + 2 < len && bytes[i + 1] != b'\n' && bytes[i + 1] != b'\'' && bytes[i + 2] == b'\'' {
+            } else if i + 2 < len
+                && bytes[i + 1] != b'\n'
+                && bytes[i + 1] != b'\''
+                && bytes[i + 2] == b'\''
+            {
                 i += 3;
                 continue;
             }
@@ -611,7 +627,8 @@ fn find_linear_iter_find_lines(stripped_lines: &[String]) -> Vec<usize> {
                                             j += 1;
                                         }
                                         if j < len && bytes[j] == b'(' {
-                                            let line_num = byte_offset_to_line(&line_starts, dot_pos);
+                                            let line_num =
+                                                byte_offset_to_line(&line_starts, dot_pos);
                                             hits.push(line_num);
                                             i = j + 1;
                                             continue;
@@ -648,10 +665,7 @@ fn check_balanced_delimiters(stripped: &StrippedSource) -> Vec<(usize, String)> 
         ));
     }
     if let Some(line) = stripped.unterminated_string_line {
-        issues.push((
-            line,
-            "unterminated string literal detected".to_owned(),
-        ));
+        issues.push((line, "unterminated string literal detected".to_owned()));
     }
 
     let mut stack: Vec<(char, usize)> = Vec::new();
@@ -679,7 +693,9 @@ fn check_balanced_delimiters(stripped: &StrippedSource) -> Vec<(usize, String)> 
                         None => {
                             issues.push((
                                 line_no,
-                                format!("unexpected closing delimiter `{ch}` with no matching opener"),
+                                format!(
+                                    "unexpected closing delimiter `{ch}` with no matching opener"
+                                ),
                             ));
                         }
                     }
@@ -690,10 +706,7 @@ fn check_balanced_delimiters(stripped: &StrippedSource) -> Vec<(usize, String)> 
     }
 
     for (open, open_line) in stack {
-        issues.push((
-            open_line,
-            format!("unclosed opening delimiter `{open}`"),
-        ));
+        issues.push((open_line, format!("unclosed opening delimiter `{open}`")));
     }
 
     issues
@@ -739,24 +752,24 @@ fn check_new_without_default(stripped_lines: &[String]) -> Vec<(usize, String)> 
         let line_no = idx + 1;
         let trimmed = line.trim();
 
-        if current_impl_type.is_none() {
-            if let Some(ty_name) = extract_inherent_impl_target(trimmed) {
-                let target_depth = brace_depth + 1;
-                current_impl_type = Some((ty_name, target_depth));
-            }
+        if current_impl_type.is_none()
+            && let Some(ty_name) = extract_inherent_impl_target(trimmed)
+        {
+            let target_depth = brace_depth + 1;
+            current_impl_type = Some((ty_name, target_depth));
         }
 
-        if let Some((ref ty_name, impl_depth)) = current_impl_type {
-            if brace_depth == impl_depth && is_zero_arg_pub_fn_new(trimmed, ty_name) {
-                if !types_with_default.contains(ty_name) {
-                    issues.push((
+        if let Some((ref ty_name, impl_depth)) = current_impl_type
+            && brace_depth == impl_depth
+            && is_zero_arg_pub_fn_new(trimmed, ty_name)
+            && !types_with_default.contains(ty_name)
+        {
+            issues.push((
                         line_no,
                         format!(
                             "inherent `pub fn new()` on `{ty_name}` lacks a matching `Default` impl or derive"
                         ),
                     ));
-                }
-            }
         }
 
         for ch in line.chars() {
@@ -764,10 +777,10 @@ fn check_new_without_default(stripped_lines: &[String]) -> Vec<(usize, String)> 
                 '{' => brace_depth += 1,
                 '}' => {
                     brace_depth = brace_depth.saturating_sub(1);
-                    if let Some((_, impl_depth)) = current_impl_type {
-                        if brace_depth < impl_depth {
-                            current_impl_type = None;
-                        }
+                    if let Some((_, impl_depth)) = current_impl_type
+                        && brace_depth < impl_depth
+                    {
+                        current_impl_type = None;
                     }
                 }
                 _ => {}
@@ -936,12 +949,12 @@ fn find_redundant_return_lines(stripped_lines: &[String]) -> Vec<usize> {
 
         // Single-line function body: `fn foo() -> i32 { return 1; }`
         if pending_fn && trimmed.contains('{') && trimmed.contains('}') {
-            if let (Some(open_pos), Some(close_pos)) = (trimmed.find('{'), trimmed.rfind('}')) {
-                if open_pos < close_pos {
-                    let body = trimmed[open_pos + 1..close_pos].trim();
-                    if is_redundant_return_stmt(body) {
-                        hits.push(line_no);
-                    }
+            if let (Some(open_pos), Some(close_pos)) = (trimmed.find('{'), trimmed.rfind('}'))
+                && open_pos < close_pos
+            {
+                let body = trimmed[open_pos + 1..close_pos].trim();
+                if is_redundant_return_stmt(body) {
+                    hits.push(line_no);
                 }
             }
             pending_fn = false;
@@ -962,15 +975,15 @@ fn find_redundant_return_lines(stripped_lines: &[String]) -> Vec<usize> {
                     }
                 }
                 '}' => {
-                    if let Some(&(fn_depth, _)) = fn_stack.last() {
-                        if brace_depth == fn_depth {
-                            if let Some((_, Some((stmt_line, stmt_text)))) = fn_stack.pop() {
-                                if is_redundant_return_stmt(&stmt_text) {
-                                    hits.push(stmt_line);
-                                }
-                            }
-                            closed_fn_this_line = true;
+                    if let Some(&(fn_depth, _)) = fn_stack.last()
+                        && brace_depth == fn_depth
+                    {
+                        if let Some((_, Some((stmt_line, stmt_text)))) = fn_stack.pop()
+                            && is_redundant_return_stmt(&stmt_text)
+                        {
+                            hits.push(stmt_line);
                         }
+                        closed_fn_this_line = true;
                     }
                     brace_depth = brace_depth.saturating_sub(1);
                 }
@@ -978,14 +991,16 @@ fn find_redundant_return_lines(stripped_lines: &[String]) -> Vec<usize> {
             }
         }
 
-        if !entered_fn_this_line && !closed_fn_this_line && !trimmed.is_empty() {
-            if let Some(&mut (fn_depth, ref mut last_stmt)) = fn_stack.last_mut() {
-                if brace_depth == fn_depth {
-                    *last_stmt = Some((line_no, trimmed.to_owned()));
-                } else {
-                    // A nested block closed or executed after any prior statement; clear if depth > fn_depth
-                    *last_stmt = None;
-                }
+        if !entered_fn_this_line
+            && !closed_fn_this_line
+            && !trimmed.is_empty()
+            && let Some(&mut (fn_depth, ref mut last_stmt)) = fn_stack.last_mut()
+        {
+            if brace_depth == fn_depth {
+                *last_stmt = Some((line_no, trimmed.to_owned()));
+            } else {
+                // A nested block closed or executed after any prior statement; clear if depth > fn_depth
+                *last_stmt = None;
             }
         }
     }
@@ -1092,7 +1107,10 @@ fn looks_like_documented_item_start(trimmed: &str) -> bool {
 }
 
 /// Checks for pure `pub fn` returning a non-unit type that lack `#[must_use]`.
-fn find_missing_must_use_pure_fns(raw_lines: &[&str], stripped_lines: &[String]) -> Vec<(usize, String)> {
+fn find_missing_must_use_pure_fns(
+    raw_lines: &[&str],
+    stripped_lines: &[String],
+) -> Vec<(usize, String)> {
     let mut hits = Vec::new();
     let len = stripped_lines.len();
 
@@ -1375,17 +1393,17 @@ pub fn autofix_emitted_rust0_pedantic(rust_source: &str) -> PedanticFixResult {
         .into_iter()
         .collect();
     for line_no in redundant_lines {
-        if let Some(raw_line) = lines.get_mut(line_no - 1) {
-            if let Some(rewritten) = rewrite_redundant_return_line(raw_line) {
-                *raw_line = rewritten;
-                redundant_returns_rewritten += 1;
-                applied_fixes.push(AppliedFix {
-                    rule: ClippyLintRule::RedundantReturn,
-                    line: line_no,
-                    description: "rewrote redundant trailing `return expr;` to implicit expression"
-                        .to_owned(),
-                });
-            }
+        if let Some(raw_line) = lines.get_mut(line_no - 1)
+            && let Some(rewritten) = rewrite_redundant_return_line(raw_line)
+        {
+            *raw_line = rewritten;
+            redundant_returns_rewritten += 1;
+            applied_fixes.push(AppliedFix {
+                rule: ClippyLintRule::RedundantReturn,
+                line: line_no,
+                description: "rewrote redundant trailing `return expr;` to implicit expression"
+                    .to_owned(),
+            });
         }
     }
 
@@ -1409,20 +1427,19 @@ pub fn autofix_emitted_rust0_pedantic(rust_source: &str) -> PedanticFixResult {
             while idx < lines.len() && lines[idx].trim().is_empty() {
                 idx += 1;
             }
-            if idx > blank_start && idx < lines.len() {
-                if looks_like_documented_item_start(lines[idx].trim()) {
-                    doc_comment_gaps_removed += idx - blank_start;
-                    applied_fixes.push(AppliedFix {
-                        rule: ClippyLintRule::EmptyLineAfterDocComment,
-                        line: blank_start + 1,
-                        description: "removed blank line(s) after outer doc comment".to_owned(),
-                    });
-                    continue;
-                }
+            if idx > blank_start
+                && idx < lines.len()
+                && looks_like_documented_item_start(lines[idx].trim())
+            {
+                doc_comment_gaps_removed += idx - blank_start;
+                applied_fixes.push(AppliedFix {
+                    rule: ClippyLintRule::EmptyLineAfterDocComment,
+                    line: blank_start + 1,
+                    description: "removed blank line(s) after outer doc comment".to_owned(),
+                });
+                continue;
             }
-            for blank_idx in blank_start..idx {
-                after_doc_gap.push(lines[blank_idx].clone());
-            }
+            after_doc_gap.extend(lines[blank_start..idx].iter().cloned());
         } else {
             after_doc_gap.push(lines[idx].clone());
             idx += 1;
@@ -1501,7 +1518,10 @@ pub fn autofix_emitted_rust0_pedantic(rust_source: &str) -> PedanticFixResult {
 
 /// Removes `.collect::<Vec<_>>().into_iter()` on a line only when confirmed present
 /// in the comment/string-stripped view of that line.
-fn strip_redundant_collect_into_iter_on_line(raw_line: &str, stripped_line: &str) -> (String, usize) {
+fn strip_redundant_collect_into_iter_on_line(
+    raw_line: &str,
+    stripped_line: &str,
+) -> (String, usize) {
     const PATTERN: &str = ".collect::<Vec<_>>().into_iter()";
     if !stripped_line.contains(PATTERN) {
         return (raw_line.to_owned(), 0);
@@ -1582,25 +1602,25 @@ fn rewrite_redundant_return_line(raw_line: &str) -> Option<String> {
     }
 
     // Case B: single-line function `... { return <expr>; }`
-    if let (Some(open_pos), Some(close_pos)) = (trimmed_code.find('{'), trimmed_code.rfind('}')) {
-        if open_pos < close_pos {
-            let inner = trimmed_code[open_pos + 1..close_pos].trim();
-            if is_redundant_return_stmt(inner) {
-                let rest = inner.strip_prefix("return")?.trim();
-                let expr = rest.strip_suffix(';')?.trim();
-                let mut out = String::with_capacity(raw_line.len());
-                out.push_str(indent);
-                out.push_str(&trimmed_code[..=open_pos]);
+    if let (Some(open_pos), Some(close_pos)) = (trimmed_code.find('{'), trimmed_code.rfind('}'))
+        && open_pos < close_pos
+    {
+        let inner = trimmed_code[open_pos + 1..close_pos].trim();
+        if is_redundant_return_stmt(inner) {
+            let rest = inner.strip_prefix("return")?.trim();
+            let expr = rest.strip_suffix(';')?.trim();
+            let mut out = String::with_capacity(raw_line.len());
+            out.push_str(indent);
+            out.push_str(&trimmed_code[..=open_pos]);
+            out.push(' ');
+            out.push_str(expr);
+            out.push(' ');
+            out.push_str(&trimmed_code[close_pos..]);
+            if !comment_part.is_empty() {
                 out.push(' ');
-                out.push_str(expr);
-                out.push(' ');
-                out.push_str(&trimmed_code[close_pos..]);
-                if !comment_part.is_empty() {
-                    out.push(' ');
-                    out.push_str(comment_part);
-                }
-                return Some(out);
+                out.push_str(comment_part);
             }
+            return Some(out);
         }
     }
 
@@ -1611,10 +1631,7 @@ fn rewrite_redundant_return_line(raw_line: &str) -> Option<String> {
 /// `rustc -D warnings` rules, returning per-rule verdicts and exact
 /// `E-RUST0-PEDANTIC-*` diagnostics with zero comment/string false positives.
 #[must_use]
-pub fn audit_emitted_rust0_pedantic(
-    rust_source: &str,
-    zone_a_strict: bool,
-) -> PedanticAuditReport {
+pub fn audit_emitted_rust0_pedantic(rust_source: &str, zone_a_strict: bool) -> PedanticAuditReport {
     let stripped = strip_comments_and_strings(rust_source);
     let raw_lines: Vec<&str> = rust_source
         .split('\n')
@@ -1627,19 +1644,20 @@ pub fn audit_emitted_rust0_pedantic(
         counts.insert(rule, 0);
     }
 
-    let mut push_violation = |rule: ClippyLintRule, line: usize, message: String, fix_hint: &str| {
-        if let Some(c) = counts.get_mut(&rule) {
-            *c += 1;
-        }
-        violations.push(RuleViolation {
-            rule,
-            code: rule.code().to_owned(),
-            lint_name: rule.lint_name().to_owned(),
-            line,
-            message,
-            fix_hint: fix_hint.to_owned(),
-        });
-    };
+    let mut push_violation =
+        |rule: ClippyLintRule, line: usize, message: String, fix_hint: &str| {
+            if let Some(c) = counts.get_mut(&rule) {
+                *c += 1;
+            }
+            violations.push(RuleViolation {
+                rule,
+                code: rule.code().to_owned(),
+                lint_name: rule.lint_name().to_owned(),
+                line,
+                message,
+                fix_hint: fix_hint.to_owned(),
+            });
+        };
 
     // 1. ForbidUnsafeHeader
     let has_forbid_unsafe = stripped
@@ -1987,7 +2005,11 @@ pub fn describe_policy() -> &'static str {
 }
 "##;
         let report = audit_emitted_rust0_pedantic(src, true);
-        assert!(report.is_clean(), "unexpected violations: {:?}", report.violations);
+        assert!(
+            report.is_clean(),
+            "unexpected violations: {:?}",
+            report.violations
+        );
         assert_eq!(report.score_bps, MAX_QUALITY_SCORE_BPS);
     }
 
@@ -2128,7 +2150,11 @@ pub fn ratio(x: f64) -> f64 {
         assert_eq!(first.redundant_collect_into_iter_removed, 1);
         assert!(first.fixed_source.contains("return 0;"));
         assert!(!first.fixed_source.contains("return total;"));
-        assert!(!first.fixed_source.contains(".collect::<Vec<_>>().into_iter()"));
+        assert!(
+            !first
+                .fixed_source
+                .contains(".collect::<Vec<_>>().into_iter()")
+        );
         assert!(!first.fixed_source.contains('\r'));
 
         // Idempotence check: second pass must be a strict no-op.
@@ -2167,10 +2193,16 @@ pub fn ratio(x: f64) -> f64 {
     fn unterminated_block_comment_and_string_trigger_balanced_delimiters() {
         let bad_comment = "#![forbid(unsafe_code)]\n/* unclosed comment\n";
         let r1 = audit_emitted_rust0_pedantic(bad_comment, true);
-        assert!(r1.failed_rules().contains(&ClippyLintRule::BalancedDelimiters));
+        assert!(
+            r1.failed_rules()
+                .contains(&ClippyLintRule::BalancedDelimiters)
+        );
 
         let bad_string = "#![forbid(unsafe_code)]\npub const S: &str = \"unclosed;\n";
         let r2 = audit_emitted_rust0_pedantic(bad_string, true);
-        assert!(r2.failed_rules().contains(&ClippyLintRule::BalancedDelimiters));
+        assert!(
+            r2.failed_rules()
+                .contains(&ClippyLintRule::BalancedDelimiters)
+        );
     }
 }

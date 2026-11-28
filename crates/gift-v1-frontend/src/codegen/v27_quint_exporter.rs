@@ -3,20 +3,21 @@
 //! Production-grade Gift HIR -> Quint (TLA+) State Machine Exporter.
 //!
 //! Translates Gift HIR designs into runnable Quint `.qnt` specifications with:
-//! - explicit state variables (`var`) and `init` action
-//! - per-event transition `action`s with automatic frame conditions (`x' = x`)
-//! - bounded `nondet` parameter domains for Apalache / Quint simulator
-//! - safety invariants (`val safetyInv`) and temporal properties (`always(safetyInv)`)
-
+//!
+//!   explicit state variables (`var`) and `init` action
+//!
+//!   per-event transition `action`s with automatic frame conditions (`x' = x`)
+//!
+//!   bounded `nondet` parameter domains for Apalache / Quint simulator
+//!
+//!   safety invariants (`val safetyInv`) and temporal properties (`always(safetyInv)`)
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
-
 use crate::v27_lean_exporter::{
     HirBinOp, HirDesign, HirExpr, HirModule, HirParam, HirTransition, HirType, HirUnOp,
 };
-
 
 /// Configuration for Quint (TLA+) model generation.
 #[derive(Debug, Clone)]
@@ -27,7 +28,6 @@ pub struct QuintExportConfig {
     pub emit_temporal_safety: bool,
 }
 
-
 impl Default for QuintExportConfig {
     fn default() -> Self {
         Self {
@@ -37,7 +37,6 @@ impl Default for QuintExportConfig {
     }
 }
 
-
 /// Errors produced during Quint export.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QuintExportError {
@@ -46,41 +45,38 @@ pub enum QuintExportError {
     FormatError(String),
 }
 
-
 impl fmt::Display for QuintExportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyModule => write!(f, "HIR module contains no designs to export"),
             Self::UnknownStateField { design, field } => {
-                write!(f, "design `{design}` update references unknown field `{field}`")
+                write!(
+                    f,
+                    "design `{design}` update references unknown field `{field}`"
+                )
             }
             Self::FormatError(msg) => write!(f, "formatting error: {msg}"),
         }
     }
 }
 
-
 impl std::error::Error for QuintExportError {}
-
 
 /// Production Quint (TLA+) exporter from Gift HIR.
 pub struct QuintExporter {
     config: QuintExportConfig,
 }
 
-
 impl QuintExporter {
     pub fn new(config: QuintExportConfig) -> Self {
         Self { config }
     }
-
 
     /// Exports a `HirModule` into one or more Quint modules (one per `HirDesign`).
     pub fn export_module(&self, module: &HirModule) -> Result<String, QuintExportError> {
         if module.designs.is_empty() {
             return Err(QuintExportError::EmptyModule);
         }
-
 
         let mut out = String::with_capacity(4096);
         writeln!(
@@ -90,20 +86,16 @@ impl QuintExporter {
         )
         .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
 
-
         for design in &module.designs {
             self.export_design(&mut out, design)?;
         }
 
-
         Ok(out)
     }
-
 
     fn export_design(&self, out: &mut String, design: &HirDesign) -> Result<(), QuintExportError> {
         let mod_name = format!("{}Spec", sanitize_quint_type(&design.name));
         let field_set: BTreeSet<&str> = design.fields.iter().map(|f| f.name.as_str()).collect();
-
 
         for tr in &design.transitions {
             for (fname, _) in &tr.updates {
@@ -116,10 +108,8 @@ impl QuintExporter {
             }
         }
 
-
         writeln!(out, "module {mod_name} {{")
             .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
-
 
         // 1. State variables
         for f in &design.fields {
@@ -133,12 +123,15 @@ impl QuintExporter {
         }
         writeln!(out).map_err(|e| QuintExportError::FormatError(e.to_string()))?;
 
-
         // 2. Init action
         writeln!(out, "  action init = all {{")
             .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
         for (idx, f) in design.fields.iter().enumerate() {
-            let comma = if idx + 1 < design.fields.len() { "," } else { "" };
+            let comma = if idx + 1 < design.fields.len() {
+                ","
+            } else {
+                ""
+            };
             writeln!(
                 out,
                 "    {}' = {}{}",
@@ -148,9 +141,7 @@ impl QuintExporter {
             )
             .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
         }
-        writeln!(out, "  }}\n")
-            .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
-
+        writeln!(out, "  }}\n").map_err(|e| QuintExportError::FormatError(e.to_string()))?;
 
         // 3. Per-event transition actions (with explicit frame conditions)
         let mut step_calls = Vec::new();
@@ -159,13 +150,21 @@ impl QuintExporter {
             let param_list: Vec<String> = tr
                 .params
                 .iter()
-                .map(|p| format!("{}: {}", sanitize_quint_ident(&p.name), render_quint_type(&p.ty)))
+                .map(|p| {
+                    format!(
+                        "{}: {}",
+                        sanitize_quint_ident(&p.name),
+                        render_quint_type(&p.ty)
+                    )
+                })
                 .collect();
 
-
-            writeln!(out, "  action {act_name}({}) = all {{", param_list.join(", "))
-                .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
-
+            writeln!(
+                out,
+                "  action {act_name}({}) = all {{",
+                param_list.join(", ")
+            )
+            .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
 
             let mut clauses = Vec::new();
             if let Some(guard) = &tr.guard {
@@ -181,32 +180,30 @@ impl QuintExporter {
                 }
             }
 
-
             for (idx, clause) in clauses.iter().enumerate() {
                 let comma = if idx + 1 < clauses.len() { "," } else { "" };
                 writeln!(out, "    {clause}{comma}")
                     .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
             }
-            writeln!(out, "  }}\n")
-                .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
-
+            writeln!(out, "  }}\n").map_err(|e| QuintExportError::FormatError(e.to_string()))?;
 
             step_calls.push(self.render_nondet_step_branch(&act_name, tr));
         }
-
 
         // 4. Stuttering step (preserves deadlock freedom)
         writeln!(out, "  action stutter = all {{")
             .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
         for (idx, f) in design.fields.iter().enumerate() {
             let fname = sanitize_quint_ident(&f.name);
-            let comma = if idx + 1 < design.fields.len() { "," } else { "" };
+            let comma = if idx + 1 < design.fields.len() {
+                ","
+            } else {
+                ""
+            };
             writeln!(out, "    {fname}' = {fname}{comma}")
                 .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
         }
-        writeln!(out, "  }}\n")
-            .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
-
+        writeln!(out, "  }}\n").map_err(|e| QuintExportError::FormatError(e.to_string()))?;
 
         // 5. Top-level step action
         step_calls.push("stutter".to_string());
@@ -217,9 +214,7 @@ impl QuintExporter {
             writeln!(out, "    {branch}{comma}")
                 .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
         }
-        writeln!(out, "  }}\n")
-            .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
-
+        writeln!(out, "  }}\n").map_err(|e| QuintExportError::FormatError(e.to_string()))?;
 
         // 6. Individual & combined safety invariants
         let mut inv_names = Vec::new();
@@ -234,33 +229,23 @@ impl QuintExporter {
             inv_names.push(iname);
         }
 
-
         if inv_names.is_empty() {
             writeln!(out, "  val safetyInv: bool = true")
                 .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
         } else {
-            writeln!(
-                out,
-                "  val safetyInv: bool = and({})",
-                inv_names.join(", ")
-            )
-            .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
+            writeln!(out, "  val safetyInv: bool = and({})", inv_names.join(", "))
+                .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
         }
-
 
         if self.config.emit_temporal_safety {
             writeln!(out, "  temporal alwaysSafe = always(safetyInv)")
                 .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
         }
 
-
-        writeln!(out, "}}\n")
-            .map_err(|e| QuintExportError::FormatError(e.to_string()))?;
-
+        writeln!(out, "}}\n").map_err(|e| QuintExportError::FormatError(e.to_string()))?;
 
         Ok(())
     }
-
 
     fn render_nondet_step_branch(&self, act_name: &str, tr: &HirTransition) -> String {
         if tr.params.is_empty() {
@@ -274,9 +259,12 @@ impl QuintExporter {
             binders.push(format!("nondet {pname} = oneOf({domain})"));
             args.push(pname);
         }
-        format!("{{ {}; {act_name}({}) }}", binders.join("; "), args.join(", "))
+        format!(
+            "{{ {}; {act_name}({}) }}",
+            binders.join("; "),
+            args.join(", ")
+        )
     }
-
 
     fn render_param_domain(&self, param: &HirParam) -> String {
         let max_v = self.config.max_param_domain;
@@ -292,7 +280,6 @@ impl QuintExporter {
     }
 }
 
-
 fn render_quint_type(ty: &HirType) -> String {
     match ty {
         HirType::Bool => "bool".to_string(),
@@ -303,7 +290,6 @@ fn render_quint_type(ty: &HirType) -> String {
         HirType::Named(name) => sanitize_quint_type(name),
     }
 }
-
 
 fn render_quint_expr(expr: &HirExpr) -> String {
     match expr {
@@ -334,7 +320,11 @@ fn render_quint_expr(expr: &HirExpr) -> String {
                 HirBinOp::Or => format!("or({l}, {r})"),
             }
         }
-        HirExpr::IfThenElse { cond, then_br, else_br } => format!(
+        HirExpr::IfThenElse {
+            cond,
+            then_br,
+            else_br,
+        } => format!(
             "(if ({}) {} else {})",
             render_quint_expr(cond),
             render_quint_expr(then_br),
@@ -343,15 +333,20 @@ fn render_quint_expr(expr: &HirExpr) -> String {
     }
 }
 
-
 fn sanitize_quint_ident(raw: &str) -> String {
     const RESERVED: &[&str] = &[
-        "module", "var", "val", "def", "pure", "action", "temporal", "run", "all", "any",
-        "nondet", "if", "else", "and", "or", "not", "type", "import", "export",
+        "module", "var", "val", "def", "pure", "action", "temporal", "run", "all", "any", "nondet",
+        "if", "else", "and", "or", "not", "type", "import", "export",
     ];
     let cleaned: String = raw
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if RESERVED.contains(&cleaned.as_str()) {
         format!("{cleaned}_q")
@@ -359,7 +354,6 @@ fn sanitize_quint_ident(raw: &str) -> String {
         cleaned
     }
 }
-
 
 fn sanitize_quint_type(raw: &str) -> String {
     let mut chars = sanitize_quint_ident(raw).chars().collect::<Vec<_>>();
@@ -369,12 +363,10 @@ fn sanitize_quint_type(raw: &str) -> String {
     chars.into_iter().collect()
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::v27_lean_exporter::{HirInvariant, HirStateField, HirZone};
-
 
     #[test]
     fn exports_quint_spec_with_frame_conditions() {
@@ -445,10 +437,8 @@ mod tests {
             }],
         };
 
-
         let exporter = QuintExporter::new(QuintExportConfig::default());
         let qnt = exporter.export_module(&module).unwrap();
-
 
         assert!(qnt.contains("module VaultSpec {"));
         assert!(qnt.contains("total' = total")); // explicit frame condition

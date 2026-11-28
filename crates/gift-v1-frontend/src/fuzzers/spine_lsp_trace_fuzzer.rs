@@ -7,7 +7,8 @@
 //! Binary Wire Span Table Fuzzer.
 //!
 //! Stress-tests:
-//! 1. **LSP Document Sync / Traceability & Bidirectional Lookups**:
+//!
+//!   **LSP Document Sync / Traceability & Bidirectional Lookups**:
 //!    Runs [`crate::source_map_traceability::TraceabilityIndex::build_from_sources`]
 //!    and [`crate::spine_driver::spine_check_source`] on every generated valid and
 //!    invalid `.gift` source, verifying zero panics, zero banned academic jargon
@@ -15,7 +16,8 @@
 //!    1-based line/column coordinates strictly within `1..=max_line`, byte bounds
 //!    `start_byte <= end_byte <= source.len()`, bidirectional node/symbol/proof
 //!    lookups, `impact_radius` coverage, and deterministic JSON serialization.
-//! 2. **`GFTSPAN1` Binary Span Table Fidelity (Valid Cases)**:
+//!
+//!   **`GFTSPAN1` Binary Span Table Fidelity (Valid Cases)**:
 //!    Packages every valid `.gift` case through
 //!    [`crate::spine_wire_bundle_emitter::build_and_package_wire_bundle`], decodes
 //!    the `GFTSPAN1` binary table via [`crate::wire_contracts::decode_gftspan1`],
@@ -23,7 +25,8 @@
 //!    invariant (`start_byte <= end_byte`, `end_byte <= source.len()`, `line >= 1`,
 //!    `line <= max_line`, `col >= 1`), and asserts full anchor parity with
 //!    `TraceabilityIndex`.
-//! 3. **Diagnostic Span Accuracy (Invalid Cases)**:
+//!
+//!   **Diagnostic Span Accuracy (Invalid Cases)**:
 //!    Verifies that every [`crate::spine_driver::UnifiedDiagnostic`] emitted by
 //!    `spine_check_source` for invalid `.gift` programs satisfies
 //!    `1 <= d.line && d.line <= max_line`, `d.col >= 1`, `!d.code.is_empty()`,
@@ -31,14 +34,16 @@
 //!    academic jargon leaks.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules only
-//! - Strictly deterministic `SplitMix64` PRNG and `BTreeMap` / `BTreeSet`
-//! - Rust 2024 edition compliant
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules only
+//!
+//!   Strictly deterministic `SplitMix64` PRNG and `BTreeMap` / `BTreeSet`
+//!
+//!   Rust 2024 edition compliant
 
-use crate::combinatorial_fuzzer::{
-    GeneratedGiftCase, SplitMix64, generate_combinatorial_corpus,
-};
+use crate::combinatorial_fuzzer::{GeneratedGiftCase, SplitMix64, generate_combinatorial_corpus};
 use crate::diagnostics_constitution::contains_banned_jargon;
 use crate::source_map_traceability::{GFC1_FORMAT_TAG, GFTSPAN1_FORMAT_TAG, TraceabilityIndex};
 use crate::spine_driver::{UnifiedDiagnostic, spine_check_source};
@@ -562,13 +567,13 @@ fn verify_traceability_index(
                 case.seed, a.line, entry.diagram_id
             ));
         }
-        if let Some(proof_id) = entry.proof_step_id.as_deref() {
-            if !impacted.contains(proof_id) {
-                outcome.failures.push(format!(
+        if let Some(proof_id) = entry.proof_step_id.as_deref()
+            && !impacted.contains(proof_id)
+        {
+            outcome.failures.push(format!(
                     "case {idx} (seed={}) impact_radius({file_name}, {}) missing proof step `{proof_id}`",
                     case.seed, a.line
                 ));
-            }
         }
     }
 
@@ -646,13 +651,13 @@ fn verify_diagnostics(
             }
         }
 
-        if let Some(witness) = d.witness.as_deref() {
-            if let Some(term) = contains_banned_jargon(witness) {
-                outcome.failures.push(format!(
+        if let Some(witness) = d.witness.as_deref()
+            && let Some(term) = contains_banned_jargon(witness)
+        {
+            outcome.failures.push(format!(
                     "case {idx} (seed={}) diag[{d_idx}] (`{}`) leaked banned jargon `{term}` in witness",
                     case.seed, d.code
                 ));
-            }
         }
 
         let rendered = d.render_human();
@@ -766,7 +771,8 @@ mod tests {
         let case = generate_valid_multi_decl_trace_case(0x00A1_B2C3_D4E5_F607, &mut rng);
         let max_line = source_line_count(&case.source);
 
-        let outcome = verify_single_case(0, "vault_trace_unit", "vault_trace.gift", &case, max_line);
+        let outcome =
+            verify_single_case(0, "vault_trace_unit", "vault_trace.gift", &case, max_line);
         assert!(outcome.all_spans_in_bounds);
         assert!(
             outcome.failures.is_empty(),

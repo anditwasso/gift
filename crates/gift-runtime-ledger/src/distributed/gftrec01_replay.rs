@@ -51,15 +51,69 @@ const SHA256_H0: [u32; 8] = [
 ];
 
 const SHA256_K: [u32; 64] = [
-    0x428a_2f98, 0x7137_4491, 0xb5c0_fbcf, 0xe9b5_dba5, 0x3956_c25b, 0x59f1_11f1, 0x923f_82a4,
-    0xab1c_5ed5, 0xd807_aa98, 0x1283_5b01, 0x2431_85be, 0x550c_7dc3, 0x72be_5d74, 0x80de_b1fe,
-    0x9bdc_06a7, 0xc19b_f174, 0xe49b_69c1, 0xefbe_4786, 0x0fc1_9dc6, 0x240c_a1cc, 0x2de9_2c6f,
-    0x4a74_84aa, 0x5cb0_a9dc, 0x76f9_88da, 0x983e_5152, 0xa831_c66d, 0xb003_27c8, 0xbf59_7fc7,
-    0xc6e0_0bf3, 0xd5a7_9147, 0x06ca_6351, 0x1429_2967, 0x27b7_0a85, 0x2e1b_2138, 0x4d2c_6dfc,
-    0x5338_0d13, 0x650a_7354, 0x766a_0abb, 0x81c2_c92e, 0x9272_2c85, 0xa2bf_e8a1, 0xa81a_664b,
-    0xc24b_8b70, 0xc76c_51a3, 0xd192_e819, 0xd699_0624, 0xf40e_3585, 0x106a_a070, 0x19a4_c116,
-    0x1e37_6c08, 0x2748_774c, 0x34b0_bcb5, 0x391c_0cb3, 0x4ed8_aa4a, 0x5b9c_ca4f, 0x682e_6ff3,
-    0x748f_82ee, 0x78a5_636f, 0x84c8_7814, 0x8cc7_0208, 0x90be_fffa, 0xa450_6ceb, 0xbef9_a3f7,
+    0x428a_2f98,
+    0x7137_4491,
+    0xb5c0_fbcf,
+    0xe9b5_dba5,
+    0x3956_c25b,
+    0x59f1_11f1,
+    0x923f_82a4,
+    0xab1c_5ed5,
+    0xd807_aa98,
+    0x1283_5b01,
+    0x2431_85be,
+    0x550c_7dc3,
+    0x72be_5d74,
+    0x80de_b1fe,
+    0x9bdc_06a7,
+    0xc19b_f174,
+    0xe49b_69c1,
+    0xefbe_4786,
+    0x0fc1_9dc6,
+    0x240c_a1cc,
+    0x2de9_2c6f,
+    0x4a74_84aa,
+    0x5cb0_a9dc,
+    0x76f9_88da,
+    0x983e_5152,
+    0xa831_c66d,
+    0xb003_27c8,
+    0xbf59_7fc7,
+    0xc6e0_0bf3,
+    0xd5a7_9147,
+    0x06ca_6351,
+    0x1429_2967,
+    0x27b7_0a85,
+    0x2e1b_2138,
+    0x4d2c_6dfc,
+    0x5338_0d13,
+    0x650a_7354,
+    0x766a_0abb,
+    0x81c2_c92e,
+    0x9272_2c85,
+    0xa2bf_e8a1,
+    0xa81a_664b,
+    0xc24b_8b70,
+    0xc76c_51a3,
+    0xd192_e819,
+    0xd699_0624,
+    0xf40e_3585,
+    0x106a_a070,
+    0x19a4_c116,
+    0x1e37_6c08,
+    0x2748_774c,
+    0x34b0_bcb5,
+    0x391c_0cb3,
+    0x4ed8_aa4a,
+    0x5b9c_ca4f,
+    0x682e_6ff3,
+    0x748f_82ee,
+    0x78a5_636f,
+    0x84c8_7814,
+    0x8cc7_0208,
+    0x90be_fffa,
+    0xa450_6ceb,
+    0xbef9_a3f7,
     0xc671_78f2,
 ];
 
@@ -80,11 +134,11 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
 
     let mut h = SHA256_H0;
 
-    for chunk in padded.chunks_exact(64) {
+    for chunk in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for i in 0..16 {
+        for (i, word) in w.iter_mut().take(16).enumerate() {
             let j = i * 4;
-            w[i] = u32::from_be_bytes([chunk[j], chunk[j + 1], chunk[j + 2], chunk[j + 3]]);
+            *word = u32::from_be_bytes([chunk[j], chunk[j + 1], chunk[j + 2], chunk[j + 3]]);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -137,13 +191,8 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     }
 
     let mut out = [0u8; 32];
-    for i in 0..8 {
-        let word = h[i].to_be_bytes();
-        let j = i * 4;
-        out[j] = word[0];
-        out[j + 1] = word[1];
-        out[j + 2] = word[2];
-        out[j + 3] = word[3];
+    for (i, chunk) in out.chunks_mut(4).enumerate() {
+        chunk.copy_from_slice(&h[i].to_be_bytes());
     }
     out
 }
@@ -382,18 +431,16 @@ impl RedactionPolicy {
                 continue;
             }
 
-            if let Some(sep_idx) = token.find('=').or_else(|| token.find(':')) {
-                if let (Some(lhs), Some(sep)) =
+            if let Some(sep_idx) = token.find('=').or_else(|| token.find(':'))
+                && let (Some(lhs), Some(sep)) =
                     (token.get(..sep_idx), token.get(sep_idx..sep_idx + 1))
-                {
-                    if self.is_sensitive_key(lhs) {
-                        out.push_str(lhs);
-                        out.push_str(sep);
-                        out.push_str(&self.replacement);
-                        hits = hits.saturating_add(1);
-                        continue;
-                    }
-                }
+                && self.is_sensitive_key(lhs)
+            {
+                out.push_str(lhs);
+                out.push_str(sep);
+                out.push_str(&self.replacement);
+                hits = hits.saturating_add(1);
+                continue;
             }
 
             out.push_str(token);
@@ -539,13 +586,22 @@ impl fmt::Display for ReplayError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidMagic { expected, found } => {
-                write!(f, "invalid GFTREC01 magic: expected '{expected}', found '{found}'")
+                write!(
+                    f,
+                    "invalid GFTREC01 magic: expected '{expected}', found '{found}'"
+                )
             }
             Self::UnsupportedVersion { expected, found } => {
-                write!(f, "unsupported GFTREC01 version: expected {expected}, found {found}")
+                write!(
+                    f,
+                    "unsupported GFTREC01 version: expected {expected}, found {found}"
+                )
             }
             Self::NonContiguousSequence { expected, found } => {
-                write!(f, "non-contiguous frame sequence: expected {expected}, found {found}")
+                write!(
+                    f,
+                    "non-contiguous frame sequence: expected {expected}, found {found}"
+                )
             }
             Self::NonMonotonicLogicalClock {
                 seq,
@@ -595,10 +651,16 @@ impl fmt::Display for ReplayError {
                 "seek sequence {requested} out of bounds (total_frames={total_frames})"
             ),
             Self::JsonParseError { offset, message } => {
-                write!(f, "deterministic JSON parse error at byte {offset}: {message}")
+                write!(
+                    f,
+                    "deterministic JSON parse error at byte {offset}: {message}"
+                )
             }
             Self::BinaryDecodeError { offset, message } => {
-                write!(f, "GFTREC01 binary decode error at byte {offset}: {message}")
+                write!(
+                    f,
+                    "GFTREC01 binary decode error at byte {offset}: {message}"
+                )
             }
             Self::Blake3DigestMismatch { expected, found } => {
                 write!(
@@ -755,12 +817,8 @@ impl GftRec01Trace {
             });
         }
 
-        let (mut expected_prev_sha, mut running_fnv) = compute_genesis_digests(
-            &self.magic,
-            self.version,
-            self.seed,
-            &self.redaction_policy,
-        );
+        let (mut expected_prev_sha, mut running_fnv) =
+            compute_genesis_digests(&self.magic, self.version, self.seed, &self.redaction_policy);
         let mut last_clock: u64 = 0;
 
         for (idx, frame) in self.frames.iter().enumerate() {
@@ -911,10 +969,12 @@ impl GftRec01Trace {
             });
         }
         let body_len = bytes.len() - 32;
-        let body = bytes.get(..body_len).ok_or_else(|| ReplayError::BinaryDecodeError {
-            offset: 0,
-            message: "invalid GFTREC01 binary body slice".to_string(),
-        })?;
+        let body = bytes
+            .get(..body_len)
+            .ok_or_else(|| ReplayError::BinaryDecodeError {
+                offset: 0,
+                message: "invalid GFTREC01 binary body slice".to_string(),
+            })?;
         let trailer_slice =
             bytes
                 .get(body_len..)
@@ -949,12 +1009,12 @@ impl GftRec01Trace {
         }
         let frame_count = reader.read_u32()? as usize;
 
-        let header_slice = body
-            .get(..reader.pos)
-            .ok_or_else(|| ReplayError::BinaryDecodeError {
-                offset: reader.pos,
-                message: "invalid GFTREC01 header slice".to_string(),
-            })?;
+        let header_slice =
+            body.get(..reader.pos)
+                .ok_or_else(|| ReplayError::BinaryDecodeError {
+                    offset: reader.pos,
+                    message: "invalid GFTREC01 header slice".to_string(),
+                })?;
         let mut prev_blake3 = blake3_bytes("gift.gftrec01.genesis.v1", header_slice);
 
         let mut frames = Vec::with_capacity(frame_count.min(4096));
@@ -1145,13 +1205,13 @@ impl<'a> BinaryReader<'a> {
                 offset: self.pos,
                 message: "binary reader offset overflow".to_string(),
             })?;
-        let slice = self
-            .bytes
-            .get(self.pos..end)
-            .ok_or_else(|| ReplayError::BinaryDecodeError {
-                offset: self.pos,
-                message: format!("unexpected EOF reading {len} bytes"),
-            })?;
+        let slice =
+            self.bytes
+                .get(self.pos..end)
+                .ok_or_else(|| ReplayError::BinaryDecodeError {
+                    offset: self.pos,
+                    message: format!("unexpected EOF reading {len} bytes"),
+                })?;
         self.pos = end;
         Ok(slice)
     }
@@ -1271,13 +1331,14 @@ fn decode_binary_frame_from_reader(
     let frame_fnv1a = reader.read_u64()?;
     let body_end = reader.pos;
 
-    let frame_body = reader
-        .bytes
-        .get(body_start..body_end)
-        .ok_or_else(|| ReplayError::BinaryDecodeError {
-            offset: body_start,
-            message: "invalid frame body slice".to_string(),
-        })?;
+    let frame_body =
+        reader
+            .bytes
+            .get(body_start..body_end)
+            .ok_or_else(|| ReplayError::BinaryDecodeError {
+                offset: body_start,
+                message: "invalid frame body slice".to_string(),
+            })?;
     let frame_blake3 = reader.read_exact_array::<32>()?;
 
     let mut hasher = blake3::Hasher::new_derive_key("gift.gftrec01.frame.v1");
@@ -1349,12 +1410,8 @@ impl GftRec01Recorder {
 
     /// Creates a new recorder with a custom `RedactionPolicy`.
     pub fn with_policy(seed: u64, redaction_policy: RedactionPolicy) -> Self {
-        let (chain_sha256, chain_fnv1a) = compute_genesis_digests(
-            GFTREC01_MAGIC,
-            GFTREC01_VERSION,
-            seed,
-            &redaction_policy,
-        );
+        let (chain_sha256, chain_fnv1a) =
+            compute_genesis_digests(GFTREC01_MAGIC, GFTREC01_VERSION, seed, &redaction_policy);
         Self {
             trace: GftRec01Trace {
                 magic: GFTREC01_MAGIC.to_string(),
@@ -2238,7 +2295,10 @@ fn json_err(message: impl Into<String>) -> ReplayError {
     }
 }
 
-fn expect_obj<'a>(val: &'a JsonValue, ctx: &str) -> Result<&'a BTreeMap<String, JsonValue>, ReplayError> {
+fn expect_obj<'a>(
+    val: &'a JsonValue,
+    ctx: &str,
+) -> Result<&'a BTreeMap<String, JsonValue>, ReplayError> {
     match val {
         JsonValue::Object(map) => Ok(map),
         _ => Err(json_err(format!("expected JSON object for {ctx}"))),
@@ -2479,7 +2539,10 @@ mod tests {
             ("access_token", "tok_live_abcdef"),
             ("db_password", "hunter2_ultra_secret"),
             ("order_id", "ord-42"),
-            ("debug_note", "auth header Bearer topsecret_inline token=inline_tok_123"),
+            (
+                "debug_note",
+                "auth header Bearer topsecret_inline token=inline_tok_123",
+            ),
         ]);
 
         recorder.record_outbound(
@@ -2511,11 +2574,26 @@ mod tests {
 
         // Verify redacted payload values.
         let f0 = &trace.frames[0];
-        assert_eq!(f0.payload.get("Authorization").map(String::as_str), Some(REDACTED_SENTINEL));
-        assert_eq!(f0.payload.get("client_secret").map(String::as_str), Some(REDACTED_SENTINEL));
-        assert_eq!(f0.payload.get("access_token").map(String::as_str), Some(REDACTED_SENTINEL));
-        assert_eq!(f0.payload.get("db_password").map(String::as_str), Some(REDACTED_SENTINEL));
-        assert_eq!(f0.payload.get("order_id").map(String::as_str), Some("ord-42"));
+        assert_eq!(
+            f0.payload.get("Authorization").map(String::as_str),
+            Some(REDACTED_SENTINEL)
+        );
+        assert_eq!(
+            f0.payload.get("client_secret").map(String::as_str),
+            Some(REDACTED_SENTINEL)
+        );
+        assert_eq!(
+            f0.payload.get("access_token").map(String::as_str),
+            Some(REDACTED_SENTINEL)
+        );
+        assert_eq!(
+            f0.payload.get("db_password").map(String::as_str),
+            Some(REDACTED_SENTINEL)
+        );
+        assert_eq!(
+            f0.payload.get("order_id").map(String::as_str),
+            Some("ord-42")
+        );
         assert!(f0.redacted_field_count >= 6);
 
         // Verify zero secret leakage in both serialized JSON and formatted audit logs.
@@ -2626,13 +2704,17 @@ mod tests {
         let state_at_fault1 = replayer.current_state().clone();
 
         // Continue to second fault (Disconnect at seq 5).
-        let fault2 = replayer.run_until_fault().expect("must hit Disconnect fault");
+        let fault2 = replayer
+            .run_until_fault()
+            .expect("must hit Disconnect fault");
         assert_eq!(fault2.seq, 5);
         assert_eq!(fault2.fault_kind, PortFaultKind::Disconnect);
         assert_eq!(replayer.cursor(), 6);
 
         // Continue to third fault (OutOfOrder at seq 6).
-        let fault3 = replayer.run_until_fault().expect("must hit OutOfOrder fault");
+        let fault3 = replayer
+            .run_until_fault()
+            .expect("must hit OutOfOrder fault");
         assert_eq!(fault3.seq, 6);
         assert_eq!(
             fault3.fault_kind,

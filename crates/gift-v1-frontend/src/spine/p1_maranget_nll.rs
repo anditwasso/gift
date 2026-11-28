@@ -6,13 +6,18 @@
 //! MVS-2A Non-Lexical Lifetimes (NLL) Borrow/Move Analyzer (`p1_maranget_nll`).
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]` (zero `unsafe`)
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections
-//! - Zero floating-point types or operations
-//! - Maranget (2008) necessity + minimum branching-factor column selection heuristic,
+//!
+//!   `#![forbid(unsafe_code)]` (zero `unsafe`)
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections
+//!
+//!   Zero floating-point types or operations
+//!
+//!   Maranget (2008) necessity + minimum branching-factor column selection heuristic,
 //!   exact matrix specialization (`specialize`) and default matrix (`default_matrix`),
 //!   static exhaustiveness (`is_exhaustive`), and unreachable arm detection (`unreachable_arms`)
-//! - MVS-2A CFG-based Non-Lexical Lifetimes (NLL) liveness & ownership state tracking
+//!
+//!   MVS-2A CFG-based Non-Lexical Lifetimes (NLL) liveness & ownership state tracking
 //!   (`Owned`, `SharedBorrowed`, `MutBorrowed`, `Moved`) with zero runtime RC/GC
 
 use serde::{Deserialize, Serialize};
@@ -92,10 +97,7 @@ impl TypeRegistry {
     /// Creates a registry pre-populated with built-in closed `Bool` (`true`, `false`).
     pub fn with_builtins() -> Self {
         let mut reg = Self::default();
-        reg.register_type(
-            "Bool",
-            vec![CtorSig::unit("false"), CtorSig::unit("true")],
-        );
+        reg.register_type("Bool", vec![CtorSig::unit("false"), CtorSig::unit("true")]);
         reg
     }
 
@@ -108,7 +110,11 @@ impl TypeRegistry {
     pub fn from_program(program: &Program) -> Self {
         let mut reg = Self::with_builtins();
         for e in &program.enums {
-            let ctors = e.variants.iter().map(|v| CtorSig::unit(v.clone())).collect();
+            let ctors = e
+                .variants
+                .iter()
+                .map(|v| CtorSig::unit(v.clone()))
+                .collect();
             reg.register_type(e.name.clone(), ctors);
         }
         for r in &program.records {
@@ -117,7 +123,10 @@ impl TypeRegistry {
                 .iter()
                 .map(|f| Some(f.ty.to_gift_string()))
                 .collect();
-            reg.register_type(r.name.clone(), vec![CtorSig::with_fields(r.name.clone(), field_types)]);
+            reg.register_type(
+                r.name.clone(),
+                vec![CtorSig::with_fields(r.name.clone(), field_types)],
+            );
         }
         reg
     }
@@ -128,25 +137,34 @@ impl TypeRegistry {
     }
 
     /// Returns field types for a specific constructor of a registered type.
-    pub fn field_types_of(&self, type_name: Option<&str>, ctor_name: &str, arity: usize) -> Vec<Option<String>> {
-        if let Some(ty) = type_name {
-            if let Some(ctors) = self.constructors_of(ty) {
-                let mut ctor_index: BTreeMap<&str, &CtorSig> = BTreeMap::new();
-                for sig in ctors {
-                    ctor_index.entry(sig.name.as_str()).or_insert(sig);
-                }
-                if let Some(&sig) = ctor_index.get(ctor_name) {
-                    if sig.field_types.len() == arity {
-                        return sig.field_types.clone();
-                    }
-                }
+    pub fn field_types_of(
+        &self,
+        type_name: Option<&str>,
+        ctor_name: &str,
+        arity: usize,
+    ) -> Vec<Option<String>> {
+        if let Some(ty) = type_name
+            && let Some(ctors) = self.constructors_of(ty)
+        {
+            let mut ctor_index: BTreeMap<&str, &CtorSig> = BTreeMap::new();
+            for sig in ctors {
+                ctor_index.entry(sig.name.as_str()).or_insert(sig);
+            }
+            if let Some(&sig) = ctor_index.get(ctor_name)
+                && sig.field_types.len() == arity
+            {
+                return sig.field_types.clone();
             }
         }
         vec![None; arity]
     }
 
     /// Checks whether the observed constructor names form a complete signature for `type_name`.
-    pub fn is_complete_signature(&self, type_name: Option<&str>, seen_ctors: &BTreeMap<String, usize>) -> bool {
+    pub fn is_complete_signature(
+        &self,
+        type_name: Option<&str>,
+        seen_ctors: &BTreeMap<String, usize>,
+    ) -> bool {
         let Some(ty) = type_name else {
             return false;
         };
@@ -588,7 +606,9 @@ impl DecisionTree {
     /// Returns all arm indices in `0..total_arms` that are statically unreachable (redundant).
     pub fn unreachable_arms(&self, total_arms: usize) -> Vec<usize> {
         let reachable = self.reachable_arms();
-        (0..total_arms).filter(|idx| !reachable.contains(idx)).collect()
+        (0..total_arms)
+            .filter(|idx| !reachable.contains(idx))
+            .collect()
     }
 
     /// Returns the maximum number of runtime constructor tests (`Switch` nodes) along any path.
@@ -790,10 +810,10 @@ impl NllCfg {
 
     /// Adds a directed CFG edge `from -> to` (deduplicated).
     pub fn add_edge(&mut self, from: usize, to: usize) {
-        if let Some(bb) = self.blocks.get_mut(&from) {
-            if !bb.successors.contains(&to) {
-                bb.successors.push(to);
-            }
+        if let Some(bb) = self.blocks.get_mut(&from)
+            && !bb.successors.contains(&to)
+        {
+            bb.successors.push(to);
         }
     }
 }
@@ -1089,7 +1109,8 @@ impl NllAnalyzer {
                                     variable: var.clone(),
                                     block_id: bb.id,
                                     point_idx: pt_idx,
-                                    message: "cannot read variable while mutably borrowed".to_string(),
+                                    message: "cannot read variable while mutably borrowed"
+                                        .to_string(),
                                 });
                             }
                             OwnershipState::Owned | OwnershipState::SharedBorrowed(_) => {}
@@ -1114,7 +1135,9 @@ impl NllAnalyzer {
                             OwnershipState::SharedBorrowed(_) | OwnershipState::MutBorrowed => {
                                 if !is_copy {
                                     diags.insert(NllDiagnostic {
-                                        code: NllViolationKind::MoveWhileBorrowed.code().to_string(),
+                                        code: NllViolationKind::MoveWhileBorrowed
+                                            .code()
+                                            .to_string(),
                                         kind: NllViolationKind::MoveWhileBorrowed,
                                         function: func_name.to_string(),
                                         variable: var.clone(),
@@ -1166,8 +1189,9 @@ impl NllAnalyzer {
                                     variable: target.clone(),
                                     block_id: bb.id,
                                     point_idx: pt_idx,
-                                    message: "cannot create shared borrow while mutable borrow is active"
-                                        .to_string(),
+                                    message:
+                                        "cannot create shared borrow while mutable borrow is active"
+                                            .to_string(),
                                 });
                             }
                             OwnershipState::Owned | OwnershipState::SharedBorrowed(_) => {
@@ -1551,9 +1575,7 @@ fn analyze_expr_matches(
                 .next()
                 .map(|ty| (*ty).to_owned())
                 .or_else(|| {
-                    let first_ctor = arms
-                        .iter()
-                        .find_map(|a| a.variant.strip_prefix('.'))?;
+                    let first_ctor = arms.iter().find_map(|a| a.variant.strip_prefix('.'))?;
                     registry.types.iter().find_map(|(ty_name, ctors)| {
                         if ctors.iter().any(|c| c.name == first_ctor) {
                             Some(ty_name.clone())
@@ -1645,7 +1667,12 @@ impl CopyTypeOracle {
         let records = program
             .records
             .iter()
-            .map(|r| (r.name.clone(), r.fields.iter().map(|f| f.ty.clone()).collect()))
+            .map(|r| {
+                (
+                    r.name.clone(),
+                    r.fields.iter().map(|f| f.ty.clone()).collect(),
+                )
+            })
             .collect();
         let mut fn_ret_types = BTreeMap::new();
         for f in &program.functions {
@@ -1670,7 +1697,28 @@ impl CopyTypeOracle {
                 if self.enum_names.contains(name)
                     || matches!(
                         name.as_str(),
-                        "Int" | "Bool" | "Decimal" | "Duration" | "USD" | "Bps" | "EUR" | "GBP" | "Unit" | "Lsn" | "Page" | "Byte" | "Ms" | "Sec" | "Hz" | "MilliDeg" | "Pwm" | "Throttle" | "Token" | "Tick" | "Slot" | "Epoch"
+                        "Int"
+                            | "Bool"
+                            | "Decimal"
+                            | "Duration"
+                            | "USD"
+                            | "Bps"
+                            | "EUR"
+                            | "GBP"
+                            | "Unit"
+                            | "Lsn"
+                            | "Page"
+                            | "Byte"
+                            | "Ms"
+                            | "Sec"
+                            | "Hz"
+                            | "MilliDeg"
+                            | "Pwm"
+                            | "Throttle"
+                            | "Token"
+                            | "Tick"
+                            | "Slot"
+                            | "Epoch"
                     )
                 {
                     return true;
@@ -1743,10 +1791,7 @@ impl<'a> AstNllLowerer<'a> {
                 ..
             } => self.infer_expr_is_copy(then_expr) && self.infer_expr_is_copy(else_expr),
             Expr::Match { arms, .. } => arms.iter().all(|a| self.infer_expr_is_copy(&a.body)),
-            Expr::Block(b) => b
-                .tail
-                .as_deref()
-                .map_or(true, |t| self.infer_expr_is_copy(t)),
+            Expr::Block(b) => b.tail.as_deref().is_none_or(|t| self.infer_expr_is_copy(t)),
             Expr::Call { name, .. } => self
                 .oracle
                 .fn_ret_types
@@ -1781,9 +1826,10 @@ impl<'a> AstNllLowerer<'a> {
                 name, ty, value, ..
             } => {
                 cur_bb = self.lower_expr(cur_bb, value, false);
-                let is_copy = ty
-                    .as_ref()
-                    .map_or_else(|| self.infer_expr_is_copy(value), |t| self.oracle.is_copy(t));
+                let is_copy = ty.as_ref().map_or_else(
+                    || self.infer_expr_is_copy(value),
+                    |t| self.oracle.is_copy(t),
+                );
                 self.var_is_copy.insert(name.clone(), is_copy);
                 self.cfg.push_op(
                     cur_bb,
@@ -1853,9 +1899,7 @@ impl<'a> AstNllLowerer<'a> {
                 }
                 cur_bb
             }
-            Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
-                self.lower_expr(cur_bb, inner, true)
-            }
+            Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => self.lower_expr(cur_bb, inner, true),
             Expr::BinOp { lhs, rhs, .. } => {
                 cur_bb = self.lower_expr(cur_bb, lhs, true);
                 self.lower_expr(cur_bb, rhs, true)
@@ -1908,8 +1952,9 @@ impl<'a> AstNllLowerer<'a> {
                 join_bb
             }
             Expr::Call { name, args } => {
-                if name == "borrow_mut" || name == "mut_ref" {
-                    if let [Expr::Var(target)] = args.as_slice() {
+                if (name == "borrow_mut" || name == "mut_ref")
+                    && let [Expr::Var(target)] = args.as_slice()
+                {
                     let loan_id = self.fresh_loan("call_mut");
                     self.cfg.push_op(
                         cur_bb,
@@ -1918,12 +1963,12 @@ impl<'a> AstNllLowerer<'a> {
                             loan_id: loan_id.clone(),
                         },
                     );
-                        self.cfg.push_op(cur_bb, NllOp::UseLoan { loan_id });
-                        return cur_bb;
-                    }
+                    self.cfg.push_op(cur_bb, NllOp::UseLoan { loan_id });
+                    return cur_bb;
                 }
-                if name == "borrow" || name == "shr_ref" {
-                    if let [Expr::Var(target)] = args.as_slice() {
+                if (name == "borrow" || name == "shr_ref")
+                    && let [Expr::Var(target)] = args.as_slice()
+                {
                     let loan_id = self.fresh_loan("call_shr");
                     self.cfg.push_op(
                         cur_bb,
@@ -1932,9 +1977,8 @@ impl<'a> AstNllLowerer<'a> {
                             loan_id: loan_id.clone(),
                         },
                     );
-                        self.cfg.push_op(cur_bb, NllOp::UseLoan { loan_id });
-                        return cur_bb;
-                    }
+                    self.cfg.push_op(cur_bb, NllOp::UseLoan { loan_id });
+                    return cur_bb;
                 }
                 // Check simultaneous borrow arguments inside a single call:
                 // loans created for arguments remain live until the call completes.
@@ -2041,9 +2085,7 @@ fn lower_fn_to_nll_cfg(func: &FnDecl, oracle: &CopyTypeOracle) -> NllCfg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        EnumDecl, MatchArm, Param, RecordDecl, RecordField, Span,
-    };
+    use crate::{EnumDecl, MatchArm, Param, RecordDecl, RecordField, Span};
 
     fn empty_program() -> Program {
         Program {
@@ -2084,13 +2126,20 @@ mod tests {
         );
 
         let selected = matrix.select_column(&reg);
-        assert_eq!(selected, 1, "should select Bool column with branching factor 2 over Quad column with branching factor 4");
+        assert_eq!(
+            selected, 1,
+            "should select Bool column with branching factor 2 over Quad column with branching factor 4"
+        );
 
         let tree = compile_decision_tree(&matrix, &reg);
         assert!(tree.is_exhaustive());
         assert_eq!(tree.max_depth(), 2);
         match tree {
-            DecisionTree::Switch { scrutinee_col, cases, default } => {
+            DecisionTree::Switch {
+                scrutinee_col,
+                cases,
+                default,
+            } => {
                 assert_eq!(scrutinee_col, 1);
                 assert_eq!(cases.len(), 2);
                 assert!(default.is_none(), "Bool signature is complete");
@@ -2197,7 +2246,10 @@ mod tests {
         let matrix = PatternMatrix::new(
             vec![
                 PatternRow::new(
-                    vec![Pattern::or(vec![Pattern::unit("Red"), Pattern::unit("Green")])],
+                    vec![Pattern::or(vec![
+                        Pattern::unit("Red"),
+                        Pattern::unit("Green"),
+                    ])],
                     0,
                 ),
                 PatternRow::new(vec![Pattern::unit("Blue")], 1),
@@ -2214,7 +2266,13 @@ mod tests {
     #[test]
     fn nll_allows_sequential_non_lexical_borrows_and_final_move() {
         let mut cfg = NllCfg::new("nll_sequential_ok");
-        cfg.push_op(0, NllOp::Declare { var: "buf".to_string(), is_copy: false });
+        cfg.push_op(
+            0,
+            NllOp::Declare {
+                var: "buf".to_string(),
+                is_copy: false,
+            },
+        );
         // Shared borrow used immediately -> released by NLL before MutBorrow.
         cfg.push_op(
             0,
@@ -2223,7 +2281,12 @@ mod tests {
                 loan_id: "L_shr".to_string(),
             },
         );
-        cfg.push_op(0, NllOp::UseLoan { loan_id: "L_shr".to_string() });
+        cfg.push_op(
+            0,
+            NllOp::UseLoan {
+                loan_id: "L_shr".to_string(),
+            },
+        );
         // Exclusive mutable borrow used immediately -> released by NLL before Move.
         cfg.push_op(
             0,
@@ -2232,22 +2295,57 @@ mod tests {
                 loan_id: "L_mut".to_string(),
             },
         );
-        cfg.push_op(0, NllOp::UseLoan { loan_id: "L_mut".to_string() });
+        cfg.push_op(
+            0,
+            NllOp::UseLoan {
+                loan_id: "L_mut".to_string(),
+            },
+        );
         // Final move of owned value.
-        cfg.push_op(0, NllOp::Move { var: "buf".to_string() });
+        cfg.push_op(
+            0,
+            NllOp::Move {
+                var: "buf".to_string(),
+            },
+        );
 
         let report = NllAnalyzer::analyze(&cfg);
-        assert!(report.clean, "expected NLL clean, got {:?}", report.diagnostics);
+        assert!(
+            report.clean,
+            "expected NLL clean, got {:?}",
+            report.diagnostics
+        );
         assert_eq!(report.exit_states.get("buf"), Some(&OwnershipState::Moved));
     }
 
     #[test]
     fn nll_detects_move_after_move_and_use_after_move() {
         let mut cfg = NllCfg::new("nll_move_errors");
-        cfg.push_op(0, NllOp::Declare { var: "res".to_string(), is_copy: false });
-        cfg.push_op(0, NllOp::Move { var: "res".to_string() });
-        cfg.push_op(0, NllOp::Move { var: "res".to_string() });
-        cfg.push_op(0, NllOp::UseValue { var: "res".to_string() });
+        cfg.push_op(
+            0,
+            NllOp::Declare {
+                var: "res".to_string(),
+                is_copy: false,
+            },
+        );
+        cfg.push_op(
+            0,
+            NllOp::Move {
+                var: "res".to_string(),
+            },
+        );
+        cfg.push_op(
+            0,
+            NllOp::Move {
+                var: "res".to_string(),
+            },
+        );
+        cfg.push_op(
+            0,
+            NllOp::UseValue {
+                var: "res".to_string(),
+            },
+        );
 
         let report = NllAnalyzer::analyze(&cfg);
         assert!(!report.clean);
@@ -2259,7 +2357,13 @@ mod tests {
     #[test]
     fn nll_detects_mut_borrow_overlap_across_live_points() {
         let mut cfg = NllCfg::new("nll_overlap");
-        cfg.push_op(0, NllOp::Declare { var: "x".to_string(), is_copy: false });
+        cfg.push_op(
+            0,
+            NllOp::Declare {
+                var: "x".to_string(),
+                is_copy: false,
+            },
+        );
         cfg.push_op(
             0,
             NllOp::SharedBorrow {
@@ -2275,8 +2379,18 @@ mod tests {
                 loan_id: "L2".to_string(),
             },
         );
-        cfg.push_op(0, NllOp::UseLoan { loan_id: "L1".to_string() });
-        cfg.push_op(0, NllOp::UseLoan { loan_id: "L2".to_string() });
+        cfg.push_op(
+            0,
+            NllOp::UseLoan {
+                loan_id: "L1".to_string(),
+            },
+        );
+        cfg.push_op(
+            0,
+            NllOp::UseLoan {
+                loan_id: "L2".to_string(),
+            },
+        );
 
         let report = NllAnalyzer::analyze(&cfg);
         assert!(!report.clean);
@@ -2299,19 +2413,45 @@ mod tests {
         let b_else = cfg.new_block();
         let b_join = cfg.new_block();
 
-        cfg.push_op(0, NllOp::Declare { var: "doc".to_string(), is_copy: false });
+        cfg.push_op(
+            0,
+            NllOp::Declare {
+                var: "doc".to_string(),
+                is_copy: false,
+            },
+        );
         cfg.add_edge(0, b_then);
         cfg.add_edge(0, b_else);
 
-        cfg.push_op(b_then, NllOp::Move { var: "doc".to_string() });
+        cfg.push_op(
+            b_then,
+            NllOp::Move {
+                var: "doc".to_string(),
+            },
+        );
         cfg.add_edge(b_then, b_join);
         cfg.add_edge(b_else, b_join);
 
         // Use before re-init must trigger UseAfterMove.
-        cfg.push_op(b_join, NllOp::UseValue { var: "doc".to_string() });
+        cfg.push_op(
+            b_join,
+            NllOp::UseValue {
+                var: "doc".to_string(),
+            },
+        );
         // Re-init restores Owned.
-        cfg.push_op(b_join, NllOp::Assign { var: "doc".to_string() });
-        cfg.push_op(b_join, NllOp::UseValue { var: "doc".to_string() });
+        cfg.push_op(
+            b_join,
+            NllOp::Assign {
+                var: "doc".to_string(),
+            },
+        );
+        cfg.push_op(
+            b_join,
+            NllOp::UseValue {
+                var: "doc".to_string(),
+            },
+        );
 
         let report = NllAnalyzer::analyze(&cfg);
         assert!(!report.clean);
@@ -2451,8 +2591,23 @@ mod tests {
         assert_eq!(report.max_decision_depth, 1);
         assert_eq!(report.unreachable_arms, 1);
         assert!(!report.nll_borrow_clean);
-        assert!(report.diagnostics.iter().any(|d| d.contains(ERR_PAT_NON_EXHAUSTIVE)));
-        assert!(report.diagnostics.iter().any(|d| d.contains(WARN_PAT_REDUNDANT)));
-        assert!(report.diagnostics.iter().any(|d| d.contains(ERR_NLL_MOVE_AFTER_MOVE)));
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.contains(ERR_PAT_NON_EXHAUSTIVE))
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.contains(WARN_PAT_REDUNDANT))
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.contains(ERR_NLL_MOVE_AFTER_MOVE))
+        );
     }
 }

@@ -6,16 +6,22 @@
 //! and Z^7 Dimensional Type Checking & Zero-Cost `i128` Erasure.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` collections (zero `HashMap`/`HashSet`)
-//! - Exact fixed-point `Decimal<S>` literal parsing (`"10.50d"` -> `(1050, 2)`,
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Exact fixed-point `Decimal<S>` literal parsing (`"10.50d"` -> `(1050, 2)`,
 //!   `"-0.005d"` -> `(-5, 3)`) with `E-LIT-DECIMAL-INVALID` rejection
-//! - Exact SI `Duration` literal parsing to milliseconds (`ms`, `s`, `m`, `h`),
+//!
+//!   Exact SI `Duration` literal parsing to milliseconds (`ms`, `s`, `m`, `h`),
 //!   explicitly rejecting civil-time day literals (`"1d"`) with `E-LIT-DURATION-NO-DAYS`
-//! - Abelian dimensional checking (`UnitDim` & full Z^7 `UnitDimZ7`) with
+//!
+//!   Abelian dimensional checking (`UnitDim` & full Z^7 `UnitDimZ7`) with
 //!   `E-DIM-MISMATCH` on additive mismatch and `check_dim_div` for derived rates
 //!   (e.g. `Usd / Sec -> Rate<Usd, Sec>`)
-//! - Zero-cost erasure of all `Decimal<S>`, `Duration`, and `Quantity<D>` values
+//!
+//!   Zero-cost erasure of all `Decimal<S>`, `Duration`, and `Quantity<D>` values
 //!   into unboxed `i128` arithmetic in Rust-0.
 
 use serde::{Deserialize, Serialize};
@@ -52,7 +58,9 @@ pub const MS_PER_HOUR: i128 = 3_600_000;
 /// Forms an abelian group under multiplication (componentwise addition) and
 /// division (componentwise subtraction), and embeds losslessly into the full
 /// 7-axis [`UnitDimZ7`] lattice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct UnitDim {
     pub currency: i8,
     pub sec: i8,
@@ -195,7 +203,9 @@ impl fmt::Display for UnitDim {
 /// Full Z^7 dimensional exponent vector for Gift v1.0 static dimensional analysis.
 ///
 /// Axes: `(currency, sec, meter, bytes, kg, kelvin, count)`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct UnitDimZ7 {
     pub currency: i8,
     pub sec: i8,
@@ -280,10 +290,14 @@ impl From<UnitDim> for UnitDimZ7 {
 /// Parse a Gift v1.0 `Decimal<S>` literal into `(unscaled_mantissa: i128, scale: u8)`.
 ///
 /// Examples:
-/// - `"10.50d"` -> `Ok((1050, 2))`
-/// - `"-0.005d"` -> `Ok((-5, 3))`
-/// - `"42d"` -> `Ok((42, 0))`
-/// - `"1_000.25d"` -> `Ok((100_025, 2))`
+///
+///   `"10.50d"` -> `Ok((1050, 2))`
+///
+///   `"-0.005d"` -> `Ok((-5, 3))`
+///
+///   `"42d"` -> `Ok((42, 0))`
+///
+///   `"1_000.25d"` -> `Ok((100_025, 2))`
 ///
 /// Rejects malformed literals (missing `'d'` suffix, multiple dots, missing digits
 /// around `'.'`, non-digits, or `i128`/scale overflow) with `E-LIT-DECIMAL-INVALID`.
@@ -328,12 +342,12 @@ pub fn parse_decimal_literal(lit: &str) -> Result<(i128, u8), String> {
         ));
     }
 
-    if let Some(frac) = frac_part {
-        if !is_valid_digit_segment(frac) {
-            return Err(format!(
-                "{ERR_LIT_DECIMAL_INVALID}: invalid fractional part in `{lit}`"
-            ));
-        }
+    if let Some(frac) = frac_part
+        && !is_valid_digit_segment(frac)
+    {
+        return Err(format!(
+            "{ERR_LIT_DECIMAL_INVALID}: invalid fractional part in `{lit}`"
+        ));
     }
 
     let mut mantissa: i128 = 0;
@@ -396,30 +410,35 @@ fn accumulate_decimal_digit(
     is_neg: bool,
     lit: &str,
 ) -> Result<i128, String> {
-    let shifted = acc.checked_mul(10).ok_or_else(|| {
-        format!("{ERR_LIT_DECIMAL_INVALID}: mantissa overflows i128 in `{lit}`")
-    })?;
+    let shifted = acc
+        .checked_mul(10)
+        .ok_or_else(|| format!("{ERR_LIT_DECIMAL_INVALID}: mantissa overflows i128 in `{lit}`"))?;
     if is_neg {
         shifted.checked_sub(digit).ok_or_else(|| {
             format!("{ERR_LIT_DECIMAL_INVALID}: mantissa underflows i128 in `{lit}`")
         })
     } else {
-        shifted.checked_add(digit).ok_or_else(|| {
-            format!("{ERR_LIT_DECIMAL_INVALID}: mantissa overflows i128 in `{lit}`")
-        })
+        shifted
+            .checked_add(digit)
+            .ok_or_else(|| format!("{ERR_LIT_DECIMAL_INVALID}: mantissa overflows i128 in `{lit}`"))
     }
 }
 
 /// Parse a Gift v1.0 SI `Duration` literal into unboxed milliseconds (`i128`).
 ///
 /// Supported SI units:
-/// - `ms` -> milliseconds (`x * 1`)
-/// - `s`  -> seconds (`x * 1_000`)
-/// - `m`  -> minutes (`x * 60_000`)
-/// - `h`  -> hours (`x * 3_600_000`)
+///
+///   `ms` -> milliseconds (`x * 1`)
+///
+///   `s`  -> seconds (`x * 1_000`)
+///
+///   `m`  -> minutes (`x * 60_000`)
+///
+///   `h`  -> hours (`x * 3_600_000`)
 ///
 /// Gift Civil-Time Law:
-/// - Explicitly rejects day literals such as `"1d"` (as well as `"day"` / `"days"`)
+///
+///   Explicitly rejects day literals such as `"1d"` (as well as `"day"` / `"days"`)
 ///   with `E-LIT-DURATION-NO-DAYS`, because a calendar day is not a fixed SI
 ///   duration under DST and leap-second rules.
 pub fn parse_duration_literal(lit: &str) -> Result<i128, String> {
@@ -439,9 +458,7 @@ pub fn parse_duration_literal(lit: &str) -> Result<i128, String> {
 
     let split_idx = unsigned
         .find(|c: char| !c.is_ascii_digit() && c != '_')
-        .ok_or_else(|| {
-            format!("{ERR_LIT_DURATION_INVALID}: missing SI unit suffix in `{lit}`")
-        })?;
+        .ok_or_else(|| format!("{ERR_LIT_DURATION_INVALID}: missing SI unit suffix in `{lit}`"))?;
 
     let (num_str, unit) = unsigned.split_at(split_idx);
 
@@ -754,7 +771,9 @@ mod tests {
 
     #[test]
     fn rejects_malformed_decimal_literals() {
-        for bad in ["10.50", "d", "-d", ".5d", "5.d", "1.2.3d", "1e5d", "1__0d", ""] {
+        for bad in [
+            "10.50", "d", "-d", ".5d", "5.d", "1.2.3d", "1e5d", "1__0d", "",
+        ] {
             let err = parse_decimal_literal(bad).unwrap_err();
             assert!(
                 err.contains(ERR_LIT_DECIMAL_INVALID),

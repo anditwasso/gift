@@ -6,14 +6,20 @@
 //!
 //! 1:1 Rust realization of Lean 4 `Gift28` (Luc Maranget, *"Warnings for pattern matching"*,
 //! JFP 2007):
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Closed finite ADT constructor signatures (`TypeSig`) with nested sub-patterns (`Pat`)
-//! - Exact matrix specialization `S(c, P)` (`specialize_matrix`), default matrix `D(P)`
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Closed finite ADT constructor signatures (`TypeSig`) with nested sub-patterns (`Pat`)
+//!
+//!   Exact matrix specialization `S(c, P)` (`specialize_matrix`), default matrix `D(P)`
 //!   (`default_matrix`), and usefulness predicate `U(P, q)` (`is_useful` / `is_useful_typed`)
-//! - Exhaustiveness check emitting `E-PAT-NON-EXHAUSTIVE` with a deterministic counterexample
+//!
+//!   Exhaustiveness check emitting `E-PAT-NON-EXHAUSTIVE` with a deterministic counterexample
 //!   witness when `!is_useful(sigs, arms, &[Pat::Wild])` is false
-//! - Arm-by-arm redundancy check emitting `W-PAT-REDUNDANT` for every arm `i` where
+//!
+//!   Arm-by-arm redundancy check emitting `W-PAT-REDUNDANT` for every arm `i` where
 //!   `!is_useful(sigs, &arms[..i], &[arms[i]])`
 
 use serde::{Deserialize, Serialize};
@@ -146,11 +152,14 @@ pub fn head_constructors(matrix: &[PatRow]) -> BTreeSet<&str> {
 /// Specializes a single pattern row with respect to constructor `ctor_name` of arity `arity`.
 ///
 /// Mirrors Maranget's `S(c, p)` / Lean 4 `Gift28.specializeRow`:
-/// - `[C(r_1, ..., r_a), p_2, ..., p_n]` with `C == ctor_name` and `a == arity`
+///
+///   `[C(r_1, ..., r_a), p_2, ..., p_n]` with `C == ctor_name` and `a == arity`
 ///   -> `Some([r_1, ..., r_a, p_2, ..., p_n])`
-/// - `[C'(...), p_2, ..., p_n]` with `C' != ctor_name` (or mismatched arity)
+///
+///   `[C'(...), p_2, ..., p_n]` with `C' != ctor_name` (or mismatched arity)
 ///   -> `None`
-/// - `[_, p_2, ..., p_n]`
+///
+///   `[_, p_2, ..., p_n]`
 ///   -> `Some([_, ..., _ (arity times), p_2, ..., p_n])`
 pub fn specialize_row(row: &[Pat], ctor_name: &str, arity: usize) -> Option<PatRow> {
     let (head, tail) = row.split_first()?;
@@ -258,20 +267,18 @@ fn resolve_field_types(
     ctor_name: &str,
     arity: usize,
 ) -> Vec<String> {
-    if let Some(ty_name) = col_ty {
-        if let Some(sig) = sigs.get(ty_name) {
-            if let Some(fields) = sig.ctors.get(ctor_name) {
-                if fields.len() == arity {
-                    return fields.clone();
-                }
-            }
-        }
+    if let Some(ty_name) = col_ty
+        && let Some(sig) = sigs.get(ty_name)
+        && let Some(fields) = sig.ctors.get(ctor_name)
+        && fields.len() == arity
+    {
+        return fields.clone();
     }
     for sig in sigs.values() {
-        if let Some(fields) = sig.ctors.get(ctor_name) {
-            if fields.len() == arity {
-                return fields.clone();
-            }
+        if let Some(fields) = sig.ctors.get(ctor_name)
+            && fields.len() == arity
+        {
+            return fields.clone();
         }
     }
     vec![String::new(); arity]
@@ -281,8 +288,10 @@ fn resolve_field_types(
 ///
 /// Agrees identically with [`is_useful`] on all inhabited nominal ADTs with distinct constructor
 /// names, and additionally handles:
-/// - uninhabited (0-constructor) ADTs such as `Never` (empty match is exhaustive), and
-/// - distinct nominal ADTs that happen to share a constructor name.
+///
+///   uninhabited (0-constructor) ADTs such as `Never` (empty match is exhaustive), and
+///
+///   distinct nominal ADTs that happen to share a constructor name.
 pub fn is_useful_typed(
     sigs: &TypeSigs,
     col_types: &[String],
@@ -420,19 +429,17 @@ pub fn find_witness_typed(
                 let def_matrix = default_matrix(matrix);
                 let tail_w = find_witness_typed(sigs, tail_tys, &def_matrix, tail)?;
                 let mut head_w = Pat::Wild;
-                if let Some(sig) = col_sig {
-                    if !head_ctors.is_empty() {
-                        if let Some((missing_ctor, field_tys)) = sig
-                            .ctors
-                            .iter()
-                            .find(|(ctor_name, _)| !head_ctors.contains(ctor_name.as_str()))
-                        {
-                            head_w = Pat::Ctor {
-                                name: missing_ctor.clone(),
-                                sub: vec![Pat::Wild; field_tys.len()],
-                            };
-                        }
-                    }
+                if let Some(sig) = col_sig
+                    && !head_ctors.is_empty()
+                    && let Some((missing_ctor, field_tys)) = sig
+                        .ctors
+                        .iter()
+                        .find(|(ctor_name, _)| !head_ctors.contains(ctor_name.as_str()))
+                {
+                    head_w = Pat::Ctor {
+                        name: missing_ctor.clone(),
+                        sub: vec![Pat::Wild; field_tys.len()],
+                    };
                 }
                 let mut out = Vec::with_capacity(1 + tail_w.len());
                 out.push(head_w);
@@ -498,9 +505,11 @@ impl MatchCheckReport {
 }
 
 /// Checks a single-scrutinee `match` expression on `root_ty` with ordered pattern `arms`:
-/// - Exhaustiveness: `!is_useful_typed(sigs, &[root_ty], &matrix, &[Pat::Wild])`
+///
+///   Exhaustiveness: `!is_useful_typed(sigs, &[root_ty], &matrix, &[Pat::Wild])`
 ///   (emits `E-PAT-NON-EXHAUSTIVE` with a missing witness when `false`).
-/// - Redundancy: every arm index `i` where `!is_useful_typed(sigs, &[root_ty], &matrix[..i], &[arms[i]])`
+///
+///   Redundancy: every arm index `i` where `!is_useful_typed(sigs, &[root_ty], &matrix[..i], &[arms[i]])`
 ///   is recorded in `redundant_arm_indices` and emits `W-PAT-REDUNDANT`.
 pub fn check_match_matrix(sigs: &TypeSigs, root_ty: &str, arms: &[Pat]) -> MatchCheckReport {
     let col_types = vec![root_ty.to_string()];
@@ -525,8 +534,8 @@ pub fn check_match_matrix(sigs: &TypeSigs, root_ty: &str, arms: &[Pat]) -> Match
     }
 
     let wild_row = [Pat::Wild];
-    let missing_witness = find_witness_typed(sigs, &col_types, &prefix_matrix, &wild_row)
-        .and_then(|mut w| w.pop());
+    let missing_witness =
+        find_witness_typed(sigs, &col_types, &prefix_matrix, &wild_row).and_then(|mut w| w.pop());
     let exhaustive = !is_useful_typed(sigs, &col_types, &prefix_matrix, &wild_row);
 
     if !exhaustive {
@@ -672,7 +681,10 @@ mod tests {
         let arms = vec![
             Pat::ctor("Pair", vec![Pat::unit_ctor("True"), Pat::Wild]),
             Pat::ctor("Pair", vec![Pat::Wild, Pat::unit_ctor("False")]),
-            Pat::ctor("Pair", vec![Pat::unit_ctor("False"), Pat::unit_ctor("True")]),
+            Pat::ctor(
+                "Pair",
+                vec![Pat::unit_ctor("False"), Pat::unit_ctor("True")],
+            ),
         ];
         let clean = check_match_matrix(&sigs, "PairBool", &arms);
         assert!(clean.exhaustive);

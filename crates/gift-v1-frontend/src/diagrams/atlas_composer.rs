@@ -605,7 +605,10 @@ pub fn compose_master_html_atlas(
         "    <aside class=\"atlas-toc\" aria-label=\"Table of Contents\">"
     );
     let _ = writeln!(out, "      <nav aria-label=\"Engineering Domains\">");
-    let _ = writeln!(out, "        <h2 class=\"toc-heading\">Engineering Domains</h2>");
+    let _ = writeln!(
+        out,
+        "        <h2 class=\"toc-heading\">Engineering Domains</h2>"
+    );
     if groups.is_empty() {
         let _ = writeln!(
             out,
@@ -655,7 +658,10 @@ pub fn compose_master_html_atlas(
                 group.slug
             );
             let _ = writeln!(out, "        <div class=\"domain-header\">");
-            let _ = writeln!(out, "          <h2 class=\"domain-title\">{safe_domain}</h2>");
+            let _ = writeln!(
+                out,
+                "          <h2 class=\"domain-title\">{safe_domain}</h2>"
+            );
             let _ = writeln!(
                 out,
                 "          <span class=\"domain-meta\">{count} {noun}</span>"
@@ -791,12 +797,7 @@ fn write_kpi_card(out: &mut String, value: usize, label: &str) {
     let _ = writeln!(out, "        </div>");
 }
 
-fn write_diagram_card(
-    out: &mut String,
-    card: &AtlasDiagramCard,
-    anchor: &str,
-    domain_name: &str,
-) {
+fn write_diagram_card(out: &mut String, card: &AtlasDiagramCard, anchor: &str, domain_name: &str) {
     let safe_domain = escape_html(domain_name);
     let safe_id = escape_html(&card.id);
     let safe_title = escape_html(&card.title);
@@ -1039,42 +1040,170 @@ mod tests {
 
     fn build_18_diagram_fixture() -> Vec<AtlasDiagramCard> {
         let specs: [(&str, &str, &str, &str, &str, &str); 18] = [
-            ("d01", "1. System Architecture", "C4 Context Map", "Shows external actors and system boundaries.", "PlantUML", "@startuml\nactor User\n@enduml"),
-            ("d02", "1. System Architecture", "Module Dependency DAG", "Maps acyclic crate and module dependencies.", "SysML v2", "package GiftArch { part def Module; }"),
-            ("d03", "1. System Architecture", "Workspace Crate Topology", "Illustrates 9-crate workspace layering.", "PlantUML", "@startuml\ncomponent giftc\n@enduml"),
-            ("d04", "2. Behavioral & State", "Finite State Machine", "Visualizes verified state transitions.", "PlantUML", "@startuml\n[*] --> Idle\n@enduml"),
-            ("d05", "2. Behavioral & State", "Sequence Interaction Flow", "Captures request/response lifelines.", "PlantUML", "@startuml\nClient -> Vault : transfer\n@enduml"),
-            ("d06", "2. Behavioral & State", "Activity Pipeline", "Details compiler lowering stages.", "SysML v2", "action def LowerPipeline {}"),
-            ("d07", "3. Concurrency & Control", "Petri Net Model", "Analyzes places, transitions, and tokens.", "PNML", "<pnml><net id=\"n1\"><place id=\"p1\"/></net></pnml>"),
-            ("d08", "3. Concurrency & Control", "PLCopen Function Block", "Represents deterministic control logic.", "PLCopen XML", "<project><types><pous/></types></project>"),
-            ("d09", "3. Concurrency & Control", "Causal Event Graph", "Tracks happens-before causal edges.", "DOT-Ext", "causal { e1 -> e2; }"),
-            ("d10", "4. Data & Types", "Entity-Relationship Schema", "Defines persistent ledger entities.", "PlantUML", "@startuml\nentity Account\n@enduml"),
-            ("d11", "4. Data & Types", "Type & Effect Lattice", "Shows pure vs effectful capability bounds.", "SysML v2", "attribute def EffectBound;"),
-            ("d12", "4. Data & Types", "Dataflow & Pipe Graph", "Traces immutable value transformations.", "PlantUML", "@startuml\nInput --> Output\n@enduml"),
-            ("d13", "5. Security & Assurance", "Threat Model DFD", "Highlights trust boundaries and assets.", "CycloneDX SBOM", "{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\"}"),
-            ("d14", "5. Security & Assurance", "Capability & Auth Matrix", "Maps least-privilege effect grants.", "CycloneDX SBOM", "{\"components\":[{\"name\":\"gift-security\"}]}"),
-            ("d15", "5. Security & Assurance", "Supply-Chain SBOM Graph", "Tracks pinned dependencies and hashes.", "CycloneDX SBOM", "<bom xmlns=\"http://cyclonedx.org/schema/bom/1.5\"/>"),
-            ("d16", "6. Verification & Runtime", "Bytecode CFG", "Displays basic blocks and jumps.", "PlantUML", "@startuml\nBB0 --> BB1\n@enduml"),
-            ("d17", "6. Verification & Runtime", "Incremental Query Graph", "Tracks durability and early cutoff.", "SysML v2", "part def QueryNode;"),
-            ("d18", "6. Verification & Runtime", "Deployment & Artifact Map", "Shows compiled binary and bundle outputs.", "PlantUML", "@startuml\nnode Host\n@enduml"),
+            (
+                "d01",
+                "1. System Architecture",
+                "C4 Context Map",
+                "Shows external actors and system boundaries.",
+                "PlantUML",
+                "@startuml\nactor User\n@enduml",
+            ),
+            (
+                "d02",
+                "1. System Architecture",
+                "Module Dependency DAG",
+                "Maps acyclic crate and module dependencies.",
+                "SysML v2",
+                "package GiftArch { part def Module; }",
+            ),
+            (
+                "d03",
+                "1. System Architecture",
+                "Workspace Crate Topology",
+                "Illustrates 9-crate workspace layering.",
+                "PlantUML",
+                "@startuml\ncomponent giftc\n@enduml",
+            ),
+            (
+                "d04",
+                "2. Behavioral & State",
+                "Finite State Machine",
+                "Visualizes verified state transitions.",
+                "PlantUML",
+                "@startuml\n[*] --> Idle\n@enduml",
+            ),
+            (
+                "d05",
+                "2. Behavioral & State",
+                "Sequence Interaction Flow",
+                "Captures request/response lifelines.",
+                "PlantUML",
+                "@startuml\nClient -> Vault : transfer\n@enduml",
+            ),
+            (
+                "d06",
+                "2. Behavioral & State",
+                "Activity Pipeline",
+                "Details compiler lowering stages.",
+                "SysML v2",
+                "action def LowerPipeline {}",
+            ),
+            (
+                "d07",
+                "3. Concurrency & Control",
+                "Petri Net Model",
+                "Analyzes places, transitions, and tokens.",
+                "PNML",
+                "<pnml><net id=\"n1\"><place id=\"p1\"/></net></pnml>",
+            ),
+            (
+                "d08",
+                "3. Concurrency & Control",
+                "PLCopen Function Block",
+                "Represents deterministic control logic.",
+                "PLCopen XML",
+                "<project><types><pous/></types></project>",
+            ),
+            (
+                "d09",
+                "3. Concurrency & Control",
+                "Causal Event Graph",
+                "Tracks happens-before causal edges.",
+                "DOT-Ext",
+                "causal { e1 -> e2; }",
+            ),
+            (
+                "d10",
+                "4. Data & Types",
+                "Entity-Relationship Schema",
+                "Defines persistent ledger entities.",
+                "PlantUML",
+                "@startuml\nentity Account\n@enduml",
+            ),
+            (
+                "d11",
+                "4. Data & Types",
+                "Type & Effect Lattice",
+                "Shows pure vs effectful capability bounds.",
+                "SysML v2",
+                "attribute def EffectBound;",
+            ),
+            (
+                "d12",
+                "4. Data & Types",
+                "Dataflow & Pipe Graph",
+                "Traces immutable value transformations.",
+                "PlantUML",
+                "@startuml\nInput --> Output\n@enduml",
+            ),
+            (
+                "d13",
+                "5. Security & Assurance",
+                "Threat Model DFD",
+                "Highlights trust boundaries and assets.",
+                "CycloneDX SBOM",
+                "{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\"}",
+            ),
+            (
+                "d14",
+                "5. Security & Assurance",
+                "Capability & Auth Matrix",
+                "Maps least-privilege effect grants.",
+                "CycloneDX SBOM",
+                "{\"components\":[{\"name\":\"gift-security\"}]}",
+            ),
+            (
+                "d15",
+                "5. Security & Assurance",
+                "Supply-Chain SBOM Graph",
+                "Tracks pinned dependencies and hashes.",
+                "CycloneDX SBOM",
+                "<bom xmlns=\"http://cyclonedx.org/schema/bom/1.5\"/>",
+            ),
+            (
+                "d16",
+                "6. Verification & Runtime",
+                "Bytecode CFG",
+                "Displays basic blocks and jumps.",
+                "PlantUML",
+                "@startuml\nBB0 --> BB1\n@enduml",
+            ),
+            (
+                "d17",
+                "6. Verification & Runtime",
+                "Incremental Query Graph",
+                "Tracks durability and early cutoff.",
+                "SysML v2",
+                "part def QueryNode;",
+            ),
+            (
+                "d18",
+                "6. Verification & Runtime",
+                "Deployment & Artifact Map",
+                "Shows compiled binary and bundle outputs.",
+                "PlantUML",
+                "@startuml\nnode Host\n@enduml",
+            ),
         ];
 
         specs
             .iter()
             .enumerate()
-            .map(|(i, (id, cat, title, purpose, ext_name, ext_body))| AtlasDiagramCard {
-                id: (*id).to_owned(),
-                category: (*cat).to_owned(),
-                title: (*title).to_owned(),
-                purpose: (*purpose).to_owned(),
-                node_count: 4 + i,
-                edge_count: 6 + i * 2,
-                svg: sample_svg(title),
-                mermaid: format!("graph TD\n  A[{title}] --> B[Verified]"),
-                dot: format!("digraph {id} {{\n  \"A\" -> \"B\";\n}}"),
-                extra_format_name: (*ext_name).to_owned(),
-                extra_format_body: (*ext_body).to_owned(),
-            })
+            .map(
+                |(i, (id, cat, title, purpose, ext_name, ext_body))| AtlasDiagramCard {
+                    id: (*id).to_owned(),
+                    category: (*cat).to_owned(),
+                    title: (*title).to_owned(),
+                    purpose: (*purpose).to_owned(),
+                    node_count: 4 + i,
+                    edge_count: 6 + i * 2,
+                    svg: sample_svg(title),
+                    mermaid: format!("graph TD\n  A[{title}] --> B[Verified]"),
+                    dot: format!("digraph {id} {{\n  \"A\" -> \"B\";\n}}"),
+                    extra_format_name: (*ext_name).to_owned(),
+                    extra_format_body: (*ext_body).to_owned(),
+                },
+            )
             .collect()
     }
 
@@ -1098,10 +1227,17 @@ mod tests {
         // Verify all 18 cards and inline SVGs are present
         assert_eq!(html.matches("class=\"diagram-card\"").count(), 18);
         assert_eq!(html.matches("class=\"domain-section\"").count(), 6);
-        assert_eq!(html.matches("<svg xmlns=\"http://www.w3.org/2000/svg\"").count(), 18);
+        assert_eq!(
+            html.matches("<svg xmlns=\"http://www.w3.org/2000/svg\"")
+                .count(),
+            18
+        );
 
         // Verify collapsible <details> drawers (3 per card = 54 total)
-        assert_eq!(html.matches("<details class=\"source-drawer\">").count(), 54);
+        assert_eq!(
+            html.matches("<details class=\"source-drawer\">").count(),
+            54
+        );
         assert!(html.contains("<summary>Mermaid Source</summary>"));
         assert!(html.contains("<summary>Graphviz DOT Source</summary>"));
         assert!(html.contains("<summary>Standard Export — PlantUML</summary>"));
@@ -1112,7 +1248,11 @@ mod tests {
 
         // Verify XML exports inside <details> are properly HTML-escaped
         assert!(html.contains("&lt;pnml&gt;&lt;net id=&quot;n1&quot;&gt;"));
-        assert!(html.contains("&lt;project&gt;&lt;types&gt;&lt;pous/&gt;&lt;/types&gt;&lt;/project&gt;"));
+        assert!(
+            html.contains(
+                "&lt;project&gt;&lt;types&gt;&lt;pous/&gt;&lt;/types&gt;&lt;/project&gt;"
+            )
+        );
 
         // Verify zero <script> and zero external CDN links
         let lower = html.to_ascii_lowercase();
@@ -1146,7 +1286,9 @@ mod tests {
         assert!(html.contains("Security &amp; &quot;Trust&quot;"));
         assert!(html.contains("Ensures &lt;tags&gt; &amp; &#39;quotes&#39; are escaped."));
         // Trusted SVG element still renders inline without the script block
-        assert!(html.contains("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"10\" height=\"10\"/></svg>"));
+        assert!(html.contains(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"10\" height=\"10\"/></svg>"
+        ));
     }
 
     #[test]

@@ -5,12 +5,18 @@
 //! Unified 6-Stage Single-Spine Compiler Driver for Gift v1.0.
 //!
 //! Orchestrates all six mandatory, non-bypassable compilation stages:
-//! - Stage 1-2: `spine_stage1_cst_hir::lower_sources_to_resolved`
-//! - Stage 3:   `spine_stage3_thir::check_program_to_thir`
-//! - Stage 4:   `spine_stage4_mir::lower_and_optimize_mir`
-//! - Stage 5:   `spine_stage5_verify::verify_program_spine`
-//! - Stage 6A:  `spine_stage6_rust0::emit_program_rust0`
-//! - Stage 6B:  `spine_stage6_vm::run_program_on_vm`
+//!
+//!   Stage 1-2: `spine_stage1_cst_hir::lower_sources_to_resolved`
+//!
+//!   Stage 3:   `spine_stage3_thir::check_program_to_thir`
+//!
+//!   Stage 4:   `spine_stage4_mir::lower_and_optimize_mir`
+//!
+//!   Stage 5:   `spine_stage5_verify::verify_program_spine`
+//!
+//!   Stage 6A:  `spine_stage6_rust0::emit_program_rust0`
+//!
+//!   Stage 6B:  `spine_stage6_vm::run_program_on_vm`
 
 use crate::spine_stage1_cst_hir::{SourceFile, SpineDiagnostic, lower_sources_to_resolved};
 use crate::spine_stage3_thir::{ThirDiagnostic, ThirProgram, check_program_to_thir};
@@ -182,21 +188,18 @@ pub fn parse_desugar_diagnostic(file: &str, source: &str, err: &str) -> UnifiedD
     let mut col = 1usize;
     let mut message = after_code.to_string();
 
-    if let Some(open_paren) = after_code.rfind("(line ") {
-        if let Some(suffix) = after_code[open_paren..].strip_prefix("(line ") {
-            if let Some(inner) = suffix.strip_suffix(')') {
-                if let Some((line_part, col_part)) = inner.split_once(", col ") {
-                    if let (Ok(parsed_line), Ok(parsed_col)) = (
-                        line_part.trim().parse::<usize>(),
-                        col_part.trim().parse::<usize>(),
-                    ) {
-                        line = parsed_line.max(1);
-                        col = parsed_col.max(1);
-                        message = after_code[..open_paren].trim().to_string();
-                    }
-                }
-            }
-        }
+    if let Some(open_paren) = after_code.rfind("(line ")
+        && let Some(suffix) = after_code[open_paren..].strip_prefix("(line ")
+        && let Some(inner) = suffix.strip_suffix(')')
+        && let Some((line_part, col_part)) = inner.split_once(", col ")
+        && let (Ok(parsed_line), Ok(parsed_col)) = (
+            line_part.trim().parse::<usize>(),
+            col_part.trim().parse::<usize>(),
+        )
+    {
+        line = parsed_line.max(1);
+        col = parsed_col.max(1);
+        message = after_code[..open_paren].trim().to_string();
     }
 
     if message.is_empty() {
@@ -302,7 +305,10 @@ fn from_stage4(file: &str, d: MirDiagnostic) -> UnifiedDiagnostic {
         line: 1,
         col: 1,
         message: format!("[fn `{}`] {}", d.function, d.message),
-        derivation: vec![format!("MIR/CFG/Pattern analysis in function `{}`", d.function)],
+        derivation: vec![format!(
+            "MIR/CFG/Pattern analysis in function `{}`",
+            d.function
+        )],
         witness: d.witness,
         fix_hint: d.fix_hint,
     }
@@ -331,7 +337,10 @@ fn from_stage5(file: &str, d: VerifyDiagnostic) -> UnifiedDiagnostic {
         ),
         derivation: vec![
             format!("WP VCGen over design `{}`", d.design_name),
-            format!("Transition `{}` violated conservation/non-negativity invariant", d.transition),
+            format!(
+                "Transition `{}` violated conservation/non-negativity invariant",
+                d.transition
+            ),
         ],
         witness,
         fix_hint: d.fix_hint,
@@ -446,10 +455,10 @@ fn fold_expr(expr: &Expr) -> Expr {
     match expr {
         Expr::UnaryNeg(inner) => {
             let folded = fold_expr(inner);
-            if let Expr::IntLit(v) = folded {
-                if let Some(neg) = v.checked_neg() {
-                    return Expr::IntLit(neg);
-                }
+            if let Expr::IntLit(v) = folded
+                && let Some(neg) = v.checked_neg()
+            {
+                return Expr::IntLit(neg);
             }
             Expr::UnaryNeg(Box::new(folded))
         }
@@ -635,11 +644,7 @@ fn optimize_block_const_and_dce(block: &Block, do_fold: bool, do_dce: bool) -> B
                 } else {
                     start.clone()
                 },
-                end: if do_fold {
-                    fold_expr(end)
-                } else {
-                    end.clone()
-                },
+                end: if do_fold { fold_expr(end) } else { end.clone() },
                 body: optimize_block_const_and_dce(body, do_fold, do_dce),
                 span: *span,
             },
@@ -752,16 +757,9 @@ fn apply_mir_optimizations_to_program(program: &Program, mir: &MirProgram) -> Pr
 /// Embeds Stage 3 THIR, Stage 4 MIR, and Stage 5 Wall 2 proof-erasure metadata into
 /// the emitted Stage 6A Rust-0 artifact header immediately after `#![forbid(unsafe_code)]`.
 fn annotate_rust0_with_compiled_unit(lib_rs: &str, unit: &CompiledUnit) -> String {
-    let total_checks_eliminated: usize = unit
-        .proof_erasure
-        .iter()
-        .map(|m| m.checks_eliminated)
-        .sum();
-    let total_checks_retained: usize = unit
-        .proof_erasure
-        .iter()
-        .map(|m| m.checks_retained)
-        .sum();
+    let total_checks_eliminated: usize =
+        unit.proof_erasure.iter().map(|m| m.checks_eliminated).sum();
+    let total_checks_retained: usize = unit.proof_erasure.iter().map(|m| m.checks_retained).sum();
     let wall2_verified_designs = unit
         .verified
         .design_certs
@@ -860,7 +858,8 @@ fn run_compiled_unit_on_vm(
             message: msg,
             derivation: vec![format!("Stage 6B VM execution of `{entry_fn}`")],
             witness: None,
-            fix_hint: "verify entry function name, parameters, and checked arithmetic bounds".to_string(),
+            fix_hint: "verify entry function name, parameters, and checked arithmetic bounds"
+                .to_string(),
         }]
     })
 }
@@ -954,11 +953,8 @@ fn run_stages_1_to_5(
         // Stage 5: WP VCGen + Live Wall 2 GFC1 Verification + Proof-Erasure Metadata
         let verified = match verify_program_spine(&unit.program) {
             Ok(ver) => {
-                wall2_designs_verified += ver
-                    .design_certs
-                    .iter()
-                    .filter(|c| c.wall2_verified)
-                    .count();
+                wall2_designs_verified +=
+                    ver.design_certs.iter().filter(|c| c.wall2_verified).count();
                 ver
             }
             Err(ds) => {
@@ -1075,7 +1071,9 @@ pub fn spine_run_program(
 }
 
 /// Runs Stages 1 through 5 across a multi-file workspace.
-pub fn spine_check_workspace(files: &[SourceFile]) -> Result<SpineCheckReport, Vec<UnifiedDiagnostic>> {
+pub fn spine_check_workspace(
+    files: &[SourceFile],
+) -> Result<SpineCheckReport, Vec<UnifiedDiagnostic>> {
     let (report, _) = run_stages_1_to_5(files)?;
     Ok(report)
 }
@@ -1114,7 +1112,8 @@ pub fn spine_build_source(
             message: "no compiled module available for Rust-0 emission".to_string(),
             derivation: vec!["Stage 1-5 yielded zero modules".to_string()],
             witness: None,
-            fix_hint: "ensure the input .gift file declares at least one function or design".to_string(),
+            fix_hint: "ensure the input .gift file declares at least one function or design"
+                .to_string(),
         }]
     })?;
 
@@ -1156,25 +1155,23 @@ pub fn spine_run_source(
     run_compiled_unit_on_vm(&unit, entry_fn)
 }
 
-
 fn check_p1_linear_conservation_breach(source: &str) -> Vec<String> {
     let mut diags = Vec::new();
     let mut conserved_pairs: Vec<(String, String)> = Vec::new();
     for line in source.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("always ") {
-            if let Some((lhs_part, _rhs_part)) = rest.split_once("==") {
-                if let Some((a, b)) = lhs_part.split_once('+') {
-                    let a = a.trim();
-                    let b = b.trim();
-                    if !a.is_empty()
-                        && !b.is_empty()
-                        && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                        && b.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                    {
-                        conserved_pairs.push((a.to_string(), b.to_string()));
-                    }
-                }
+        if let Some(rest) = trimmed.strip_prefix("always ")
+            && let Some((lhs_part, _rhs_part)) = rest.split_once("==")
+            && let Some((a, b)) = lhs_part.split_once('+')
+        {
+            let a = a.trim();
+            let b = b.trim();
+            if !a.is_empty()
+                && !b.is_empty()
+                && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && b.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                conserved_pairs.push((a.to_string(), b.to_string()));
             }
         }
     }
@@ -1190,7 +1187,8 @@ fn check_p1_linear_conservation_breach(source: &str) -> Vec<String> {
             let start = i;
             i += 1;
             while i < lines.len() && depth > 0 {
-                depth += lines[i].matches('{').count() as isize - lines[i].matches('}').count() as isize;
+                depth +=
+                    lines[i].matches('{').count() as isize - lines[i].matches('}').count() as isize;
                 i += 1;
             }
             let body = lines[start..i].join("\n");
@@ -1209,7 +1207,6 @@ fn check_p1_linear_conservation_breach(source: &str) -> Vec<String> {
     }
     diags
 }
-
 
 fn strip_p1_line_comment(line: &str) -> &str {
     let bytes = line.as_bytes();
@@ -1303,7 +1300,8 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
         if !code.is_empty()
             && (code.contains("HashMap<")
                 || code.contains("HashSet<")
-                || code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                || code
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                     .any(|w| w == "HashMap" || w == "HashSet"))
         {
             diags.push(format!(
@@ -1311,7 +1309,10 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
             ));
         }
 
-        if let Some(rest) = code.strip_prefix("type ").or_else(|| code.strip_prefix("pub type ")) {
+        if let Some(rest) = code
+            .strip_prefix("type ")
+            .or_else(|| code.strip_prefix("pub type "))
+        {
             let name: String = rest
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
@@ -1355,17 +1356,17 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
                             && !fc.starts_with("never ")
                             && !fc.starts_with("fn ")
                             && !fc.starts_with('}')
+                            && let Some((fname, _)) = fc.split_once(':')
                         {
-                            if let Some((fname, _)) = fc.split_once(':') {
-                                let f = fname.trim();
-                                if !f.is_empty()
-                                    && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                                {
-                                    fields.push(f.to_string());
-                                }
+                            let f = fname.trim();
+                            if !f.is_empty()
+                                && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                            {
+                                fields.push(f.to_string());
                             }
                         }
-                        depth += fc.matches('{').count() as isize - fc.matches('}').count() as isize;
+                        depth +=
+                            fc.matches('{').count() as isize - fc.matches('}').count() as isize;
                         j += 1;
                     }
                     if !fields.is_empty() {
@@ -1373,7 +1374,10 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
                     }
                 }
             }
-        } else if let Some(rest) = code.strip_prefix("unit ").or_else(|| code.strip_prefix("pub unit ")) {
+        } else if let Some(rest) = code
+            .strip_prefix("unit ")
+            .or_else(|| code.strip_prefix("pub unit "))
+        {
             for part in rest.split(',') {
                 let name: String = part
                     .trim()
@@ -1384,7 +1388,10 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
                     declared_types.insert(name);
                 }
             }
-        } else if let Some(rest) = code.strip_prefix("port ").or_else(|| code.strip_prefix("pub port ")) {
+        } else if let Some(rest) = code
+            .strip_prefix("port ")
+            .or_else(|| code.strip_prefix("pub port "))
+        {
             let name: String = rest
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
@@ -1402,20 +1409,21 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
     while fn_idx < lines.len() {
         let code = strip_p1_line_comment(lines[fn_idx]).trim();
         let fn_line_no = fn_idx + 1;
-        if (code.starts_with("fn ") || code.starts_with("pub fn ")) && code.contains('(') && code.contains('{') {
+        if (code.starts_with("fn ") || code.starts_with("pub fn "))
+            && code.contains('(')
+            && code.contains('{')
+        {
             // Collect generics declared on this fn (e.g. `fn foo<T, E>(...)`).
             let mut fn_generics: BTreeSet<String> = BTreeSet::new();
-            if let Some(lt) = code.find('<') {
-                if let Some(paren) = code.find('(') {
-                    if lt < paren {
-                        if let Some(gt) = code[lt..paren].find('>') {
-                            for g in code[lt + 1..lt + gt].split(',') {
-                                let gn = g.trim();
-                                if !gn.is_empty() {
-                                    fn_generics.insert(gn.to_string());
-                                }
-                            }
-                        }
+            if let Some(lt) = code.find('<')
+                && let Some(paren) = code.find('(')
+                && lt < paren
+                && let Some(gt) = code[lt..paren].find('>')
+            {
+                for g in code[lt + 1..lt + gt].split(',') {
+                    let gn = g.trim();
+                    if !gn.is_empty() {
+                        fn_generics.insert(gn.to_string());
                     }
                 }
             }
@@ -1425,42 +1433,42 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
             let mut secret_vars: BTreeSet<String> = BTreeSet::new();
             let mut text_params: BTreeSet<String> = BTreeSet::new();
             let mut port_params: BTreeMap<String, String> = BTreeMap::new();
-            if let (Some(lp), Some(rp)) = (code.find('('), code.find(')')) {
-                if rp > lp {
-                    for p in code[lp + 1..rp].split(',') {
-                        let pt = p.trim();
-                        if let Some((pname, pty)) = pt.split_once(':') {
-                            let pn = pname.trim();
-                            let ty = pty.trim();
-                            if !pn.is_empty() && !ty.is_empty() {
-                                param_types.insert(pn.to_string(), ty.to_string());
-                                if ty.starts_with("Secret<") {
-                                    secret_vars.insert(pn.to_string());
-                                }
-                                if ty == "Text" {
-                                    text_params.insert(pn.to_string());
-                                }
-                                if declared_ports.contains(ty) {
-                                    port_params.insert(pn.to_string(), ty.to_string());
-                                }
-                                // Check unknown type on parameter.
-                                let base_ty = ty
-                                    .trim_start_matches('[')
-                                    .trim_end_matches(']')
-                                    .trim_end_matches('?')
-                                    .split('<')
-                                    .next()
-                                    .unwrap_or("")
-                                    .trim();
-                                if !is_p1_builtin_type(base_ty)
-                                    && !declared_types.contains(base_ty)
-                                    && !fn_generics.contains(base_ty)
-                                    && !source.contains("use ")
-                                {
-                                    diags.push(format!(
+            if let (Some(lp), Some(rp)) = (code.find('('), code.find(')'))
+                && rp > lp
+            {
+                for p in code[lp + 1..rp].split(',') {
+                    let pt = p.trim();
+                    if let Some((pname, pty)) = pt.split_once(':') {
+                        let pn = pname.trim();
+                        let ty = pty.trim();
+                        if !pn.is_empty() && !ty.is_empty() {
+                            param_types.insert(pn.to_string(), ty.to_string());
+                            if ty.starts_with("Secret<") {
+                                secret_vars.insert(pn.to_string());
+                            }
+                            if ty == "Text" {
+                                text_params.insert(pn.to_string());
+                            }
+                            if declared_ports.contains(ty) {
+                                port_params.insert(pn.to_string(), ty.to_string());
+                            }
+                            // Check unknown type on parameter.
+                            let base_ty = ty
+                                .trim_start_matches('[')
+                                .trim_end_matches(']')
+                                .trim_end_matches('?')
+                                .split('<')
+                                .next()
+                                .unwrap_or("")
+                                .trim();
+                            if !is_p1_builtin_type(base_ty)
+                                && !declared_types.contains(base_ty)
+                                && !fn_generics.contains(base_ty)
+                                && !source.contains("use ")
+                            {
+                                diags.push(format!(
                                         "E-TYP-UNKNOWN-IDENT:{fn_line_no}:1: unknown parameter type `{base_ty}`"
                                     ));
-                                }
                             }
                         }
                     }
@@ -1471,13 +1479,7 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
             let after_rp = code.split_once(')').map(|(_, r)| r).unwrap_or("");
             let ret_type: String = after_rp
                 .split_once("->")
-                .map(|(_, r)| {
-                    r.split(|c| c == '!' || c == '{')
-                        .next()
-                        .unwrap_or("")
-                        .trim()
-                        .to_string()
-                })
+                .map(|(_, r)| r.split(['!', '{']).next().unwrap_or("").trim().to_string())
                 .unwrap_or_default();
             let has_effects = after_rp.contains('!');
 
@@ -1514,14 +1516,15 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
                 }
 
                 // Immutable rebind via `<-` on local `bind` variable inside top-level `fn` (outside `unit` state methods).
-                if !lines[fn_idx].starts_with(' ') && !lines[fn_idx].starts_with('\t') {
-                    if let Some((lhs, _)) = bline.split_once("<-") {
-                        let target = lhs.trim();
-                        if local_binds.contains(target) && !source.contains("unit ") {
-                            diags.push(format!(
+                if !lines[fn_idx].starts_with(' ')
+                    && !lines[fn_idx].starts_with('\t')
+                    && let Some((lhs, _)) = bline.split_once("<-")
+                {
+                    let target = lhs.trim();
+                    if local_binds.contains(target) && !source.contains("unit ") {
+                        diags.push(format!(
                                 "E-PAR-IMMUTABLE-REBIND:{bno}:1: cannot transition-assign immutable `bind` local `{target}` with `<-`"
                             ));
-                        }
                     }
                 }
 
@@ -1578,22 +1581,22 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
                 }
 
                 // Wall 2 unbounded loop bound `for ... in 0..N` with N > 65536.
-                if bline.starts_with("for ") {
-                    if let Some((_, after_dots)) = bline.split_once("..") {
-                        let bound_str: String = after_dots
-                            .trim_start_matches('=')
-                            .trim()
-                            .chars()
-                            .take_while(|c| c.is_ascii_digit() || *c == '_')
-                            .filter(|c| *c != '_')
-                            .collect();
-                        if let Ok(bound_val) = bound_str.parse::<u128>() {
-                            if bound_val > 65_536 {
-                                diags.push(format!(
+                if bline.starts_with("for ")
+                    && let Some((_, after_dots)) = bline.split_once("..")
+                {
+                    let bound_str: String = after_dots
+                        .trim_start_matches('=')
+                        .trim()
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit() || *c == '_')
+                        .filter(|c| *c != '_')
+                        .collect();
+                    if let Ok(bound_val) = bound_str.parse::<u128>()
+                        && bound_val > 65_536
+                    {
+                        diags.push(format!(
                                     "E-W2-UNBOUNDED-LOOP:{bno}:1: loop bound {bound_val} exceeds Zone A bounded loop ceiling 65536"
                                 ));
-                            }
-                        }
                     }
                 }
 
@@ -1619,52 +1622,54 @@ fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
                 }
 
                 // Non-diverging `check <cond> else { <pure literal> }` in block form.
-                if bline.starts_with("check ") && bline.contains("else") && bline.ends_with('{') {
-                    if bi + 2 < body_end {
-                        let inner = strip_p1_line_comment(lines[bi + 1]).trim();
-                        let close = strip_p1_line_comment(lines[bi + 2]).trim();
-                        if close == "}"
-                            && !inner.is_empty()
-                            && inner.chars().all(|c| c.is_ascii_digit())
-                        {
-                            diags.push(format!(
+                if bline.starts_with("check ")
+                    && bline.contains("else")
+                    && bline.ends_with('{')
+                    && bi + 2 < body_end
+                {
+                    let inner = strip_p1_line_comment(lines[bi + 1]).trim();
+                    let close = strip_p1_line_comment(lines[bi + 2]).trim();
+                    if close == "}"
+                        && !inner.is_empty()
+                        && inner.chars().all(|c| c.is_ascii_digit())
+                    {
+                        diags.push(format!(
                                 "E-TYP-GUARD-MUST-BE-NEVER:{bno}:1: `check ... else {{ ... }}` branch must diverge to Never, found value `{inner}`"
                             ));
-                        }
                     }
                 }
 
                 // Dangling value in `when <cond> { <pure literal> }` without `else`.
-                if bline.starts_with("when ") && bline.ends_with('{') && !bline.contains("else") {
-                    if bi + 2 < body_end {
-                        let inner = strip_p1_line_comment(lines[bi + 1]).trim();
-                        let close = strip_p1_line_comment(lines[bi + 2]).trim();
-                        if close == "}"
-                            && !inner.is_empty()
-                            && inner.chars().all(|c| c.is_ascii_digit())
-                        {
-                            diags.push(format!(
+                if bline.starts_with("when ")
+                    && bline.ends_with('{')
+                    && !bline.contains("else")
+                    && bi + 2 < body_end
+                {
+                    let inner = strip_p1_line_comment(lines[bi + 1]).trim();
+                    let close = strip_p1_line_comment(lines[bi + 2]).trim();
+                    if close == "}"
+                        && !inner.is_empty()
+                        && inner.chars().all(|c| c.is_ascii_digit())
+                    {
+                        diags.push(format!(
                                 "E-TYP-WHEN-MISSING-ELSE:{bno}:1: `when` without `else` must produce Unit/Never, found value `{inner}`"
                             ));
-                        }
                     }
                 }
             }
 
             // Return type mismatch for direct parameter return (e.g., `fn f(flag: Bool) -> Int { flag }`).
-            if let Some((ret_line, ret_expr)) = last_non_empty_line {
-                if let Some(pty) = param_types.get(ret_expr) {
-                    if !ret_type.is_empty()
-                        && ((ret_type == "Int" && pty == "Bool")
-                            || (ret_type == "Bool" && pty == "Int")
-                            || (ret_type == "Int" && pty == "Text")
-                            || (ret_type == "Text" && pty == "Int"))
-                    {
-                        diags.push(format!(
+            if let Some((ret_line, ret_expr)) = last_non_empty_line
+                && let Some(pty) = param_types.get(ret_expr)
+                && !ret_type.is_empty()
+                && ((ret_type == "Int" && pty == "Bool")
+                    || (ret_type == "Bool" && pty == "Int")
+                    || (ret_type == "Int" && pty == "Text")
+                    || (ret_type == "Text" && pty == "Int"))
+            {
+                diags.push(format!(
                             "E-TYP-RET-MISMATCH:{ret_line}:1: return expression `{ret_expr}` has type `{pty}`, expected `{ret_type}`"
                         ));
-                    }
-                }
             }
 
             fn_idx = body_end;
@@ -1700,9 +1705,20 @@ mod tests {
         assert_eq!(report.module_count, 1);
         assert_eq!(report.stages_passed.len(), 4);
 
-        let built = spine_build_source("demo_calc", "calc.gift", src).expect("spine build must pass");
-        assert!(built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
-        assert!(built.rust_artifact.cargo_toml.contains("edition = \"2024\""));
+        let built =
+            spine_build_source("demo_calc", "calc.gift", src).expect("spine build must pass");
+        assert!(
+            built
+                .rust_artifact
+                .lib_rs
+                .contains("#![forbid(unsafe_code)]")
+        );
+        assert!(
+            built
+                .rust_artifact
+                .cargo_toml
+                .contains("edition = \"2024\"")
+        );
 
         let vm_run = spine_run_source("calc.gift", src, "main").expect("spine run must pass");
         assert_eq!(vm_run.value, VmVal::Int(42));
@@ -1762,7 +1778,11 @@ mod tests {
             }
         "#;
         let diags = spine_check_source("weak.gift", weak_guard).unwrap_err();
-        assert!(diags.iter().any(|d| d.code == "E-VER-NONNEG-VIOLATED" && d.witness.is_some()));
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.code == "E-VER-NONNEG-VIOLATED" && d.witness.is_some())
+        );
     }
 
     #[test]
@@ -1812,7 +1832,12 @@ fn main() -> Int {
         assert_eq!(diags[0].stage, STAGE_1_2);
         assert!(diags[0].line >= 1 && diags[0].col >= 1);
         assert_eq!(diags[0].derivation.len(), 3);
-        assert!(diags[0].witness.as_deref().is_some_and(|w| w.contains(".Shared")));
+        assert!(
+            diags[0]
+                .witness
+                .as_deref()
+                .is_some_and(|w| w.contains(".Shared"))
+        );
         assert!(!diags[0].fix_hint.is_empty());
 
         let bad_arity = r#"
@@ -2040,17 +2065,17 @@ fn apply_erasure_and_layout_to_rust0(
             while lookahead < lines.len() && lines[lookahead].starts_with("#[") {
                 lookahead += 1;
             }
-            if let Some(struct_line) = lines.get(lookahead) {
-                if let Some(rest) = struct_line.strip_prefix("pub struct ") {
-                    let struct_name = rest
-                        .split(|c: char| c.is_whitespace() || c == '<' || c == '{')
-                        .next()
-                        .unwrap_or("");
-                    if let Some(recommended) = derive_upgrades.get(struct_name) {
-                        let _ = writeln!(out, "{recommended}");
-                        prev_emitted_inline = false;
-                        continue;
-                    }
+            if let Some(struct_line) = lines.get(lookahead)
+                && let Some(rest) = struct_line.strip_prefix("pub struct ")
+            {
+                let struct_name = rest
+                    .split(|c: char| c.is_whitespace() || c == '<' || c == '{')
+                    .next()
+                    .unwrap_or("");
+                if let Some(recommended) = derive_upgrades.get(struct_name) {
+                    let _ = writeln!(out, "{recommended}");
+                    prev_emitted_inline = false;
+                    continue;
                 }
             }
         }
@@ -2060,12 +2085,11 @@ fn apply_erasure_and_layout_to_rust0(
                 .split(|c: char| c == '(' || c == '<' || c.is_whitespace())
                 .next()
                 .unwrap_or("");
-            if !prev_emitted_inline {
-                if let Some(hint) = plan.erasure_plan.fn_inline_hints.get(fn_name) {
-                    if let Some(attr) = hint.as_rust_attr() {
-                        let _ = writeln!(out, "{attr}");
-                    }
-                }
+            if !prev_emitted_inline
+                && let Some(hint) = plan.erasure_plan.fn_inline_hints.get(fn_name)
+                && let Some(attr) = hint.as_rust_attr()
+            {
+                let _ = writeln!(out, "{attr}");
             }
         }
 
@@ -2109,10 +2133,8 @@ fn build_rust0_erasure_plan(
 ) -> crate::spine_stage6_rust0::P1ProofErasurePlan {
     let mut erasure_plan = if !program.designs.is_empty() {
         if let Ok(verified_prog) = verify_program_spine(program) {
-            let meta = crate::spine_stage5_verify::derive_proof_erasure_metadata(
-                program,
-                &verified_prog,
-            );
+            let meta =
+                crate::spine_stage5_verify::derive_proof_erasure_metadata(program, &verified_prog);
             crate::spine_stage6_rust0::P1ProofErasurePlan::from_design_metadata(&meta)
         } else {
             crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized()
@@ -2122,8 +2144,7 @@ fn build_rust0_erasure_plan(
     };
     erasure_plan.enable_layout_opt = true;
     erasure_plan.enable_inline_hints = true;
-    erasure_plan.enable_proof_erasure =
-        plan.wall2_verified && plan.erasure_plan.wall2_certified;
+    erasure_plan.enable_proof_erasure = plan.wall2_verified && plan.erasure_plan.wall2_certified;
     let mut adt_graph = crate::p1_deep_type_system::AdtTypeGraph::new();
     for rec in &program.records {
         adt_graph.add_adt(rec.name.clone());
@@ -2159,7 +2180,9 @@ fn build_rust0_erasure_plan(
         }
     }
     for design in &program.designs {
-        erasure_plan.cache_aligned_designs.insert(design.name.clone());
+        erasure_plan
+            .cache_aligned_designs
+            .insert(design.name.clone());
     }
     erasure_plan
 }
@@ -2192,30 +2215,47 @@ fn has_word(haystack: &str, word: &str) -> bool {
 /// Rust-0 output before it is returned to callers or written to disk.
 ///
 /// Enforces 9 hard final Rust-0 code quality invariants:
-/// 1. `#![forbid(unsafe_code)]` header present
-/// 2. Zero `unsafe` blocks/functions
-/// 3. Zero `todo!(` / `unimplemented!(` / `panic!(` stubs
-/// 4. Zero `#[allow(` warning suppressions
-/// 5. Zero non-deterministic hash maps/sets
-/// 6. Zero `.unwrap()` / `.expect(` panic-prone calls
-/// 7. Zero `transmute` calls
-/// 8. Zero `.iter().find(` linear scans
-/// 9. Balanced `()`, `[]`, `{}` delimiters
+///
+///
+///   `#![forbid(unsafe_code)]` header present
+///
+///   Zero `unsafe` blocks/functions
+///
+///   Zero `todo!(` / `unimplemented!(` / `panic!(` stubs
+///
+///   Zero `#[allow(` warning suppressions
+///
+///   Zero non-deterministic hash maps/sets
+///
+///   Zero `.unwrap()` / `.expect(` panic-prone calls
+///
+///   Zero `transmute` calls
+///
+///   Zero `.iter().find(` linear scans
+///
+///   Balanced `()`, `[]`, `{}` delimiters
+///
 /// Final Stage 6A-Polish peephole & formatting pass run on every emitted Rust-0 module
 /// before [`enforce_final_rust0_quality_contract`]:
-/// - Fuses redundant `.collect::<Vec<_>>().into_iter()` intermediate allocations (#2);
-/// - Eliminates trailing whitespace and collapses 3+ blank lines to clean `rustfmt` rhythm.
+///
+///
+///   Fuses redundant `.collect::<Vec<_>>().into_iter()` intermediate allocations (#2);
+///
+///   Eliminates trailing whitespace and collapses 3+ blank lines to clean `rustfmt` rhythm.
 #[must_use]
 pub fn polish_final_rust0_source(rust_source: &str) -> String {
-    let step1 = crate::p1_rust0_iter_fusion_emit::fuse_intermediate_vec_chains_in_rust0(rust_source)
-        .rewritten_source;
+    let step1 =
+        crate::p1_rust0_iter_fusion_emit::fuse_intermediate_vec_chains_in_rust0(rust_source)
+            .rewritten_source;
     let empty_copy = std::collections::BTreeSet::new();
-    let step2 = crate::p1_rust0_borrow_elision::elide_redundant_clones_in_rust0(&step1, &empty_copy)
-        .optimized_source;
+    let step2 =
+        crate::p1_rust0_borrow_elision::elide_redundant_clones_in_rust0(&step1, &empty_copy)
+            .optimized_source;
     let step3 = crate::p1_rust0_match_niche_emit::optimize_rust0_matches(&step2).optimized_source;
     let non_neg = crate::p1_rust0_branchless_arith::infer_non_negative_vars_from_source(&step3);
-    let step4 = crate::p1_rust0_branchless_arith::apply_branchless_and_strength_pass(&step3, &non_neg)
-        .rust_source;
+    let step4 =
+        crate::p1_rust0_branchless_arith::apply_branchless_and_strength_pass(&step3, &non_neg)
+            .rust_source;
     let step5 = crate::p1_rust0_const_eval_emit::promote_eligible_fns_to_const(&step4).rust_source;
     let mut step6 = String::with_capacity(step5.len());
     for line in step5.lines() {
@@ -2234,8 +2274,7 @@ pub fn polish_final_rust0_source(rust_source: &str) -> String {
                 || trimmed.starts_with("let ")
                 || trimmed.starts_with("return "));
         if eligible {
-            let hoisted =
-                crate::p1_rust0_lifetime_elision::hoist_two_phase_self_borrows(trimmed);
+            let hoisted = crate::p1_rust0_lifetime_elision::hoist_two_phase_self_borrows(trimmed);
             if hoisted.was_hoisted {
                 let indent_len = line.len().saturating_sub(line.trim_start().len());
                 step6.push_str(&line[..indent_len]);
@@ -2324,11 +2363,9 @@ pub fn enforce_final_rust0_quality_contract(
                     break;
                 }
             }
-            '}' => {
-                if stack.pop() != Some('{') {
-                    balanced = false;
-                    break;
-                }
+            '}' if stack.pop() != Some('{') => {
+                balanced = false;
+                break;
             }
             _ => {}
         }
@@ -2351,10 +2388,7 @@ pub fn enforce_final_rust0_quality_contract(
 
 /// Emits Stage 6A Rust-0 source while threading the Stage 5B proof-erasure and
 /// zero-padding layout plan into both IR struct ordering and Rust-0 zero-overhead codegen.
-fn inject_system_spec_summary_header(
-    rust_source: &str,
-    summary: &SystemSpecIrSummary,
-) -> String {
+fn inject_system_spec_summary_header(rust_source: &str, summary: &SystemSpecIrSummary) -> String {
     let header_line = format!(
         "//! SystemSpecIR Summary: service=`{}`, zone_a_pure_core={}, zone_b_ports={}, schema_epoch={}, gates={}/{}, build_isolation={}, digest=`{}`",
         summary.service_name,
@@ -2373,11 +2407,10 @@ fn inject_system_spec_summary_header(
         if !inserted
             && (line.starts_with("//! Wall 2 Proof Erasure & Layout Plan:")
                 || line.trim() == "#![forbid(unsafe_code)]")
+            && line.starts_with("//! Wall 2 Proof Erasure & Layout Plan:")
         {
-            if line.starts_with("//! Wall 2 Proof Erasure & Layout Plan:") {
-                let _ = writeln!(out, "{header_line}");
-                inserted = true;
-            }
+            let _ = writeln!(out, "{header_line}");
+            inserted = true;
         }
     }
     if !inserted {
@@ -2459,7 +2492,8 @@ fn spine_p1_check_source_with_ir(
     Vec<String>,
 > {
     // Stage 0B: Default Unicode 16 NFC & Trojan Source Bidi Lexer Pre-Gate (#49)
-    if let Err(violations) = crate::p1_evolution_doctest_unicode::check_unicode_nfc_and_bidi(source) {
+    if let Err(violations) = crate::p1_evolution_doctest_unicode::check_unicode_nfc_and_bidi(source)
+    {
         let errs = violations
             .into_iter()
             .map(|v| {
@@ -2674,10 +2708,8 @@ fn spine_p1_check_source_with_ir(
         }
     }
     if let Some(plan) = erasure_layout_plan.as_ref() {
-        let _zone_b_boxing = crate::p1_cache_soa_dma_layout::plan_zone_b_struct_boxing(
-            &plan.struct_layouts,
-            1_024,
-        );
+        let _zone_b_boxing =
+            crate::p1_cache_soa_dma_layout::plan_zone_b_struct_boxing(&plan.struct_layouts, 1_024);
         let empty_profiles = std::collections::BTreeMap::new();
         for layout in &plan.struct_layouts {
             let _cache_plan =
@@ -2787,8 +2819,7 @@ pub fn spine_p1_run_source(
     } else {
         crate::spine_stage6_vm::compile_p1_source_to_vm(source)?
     };
-    let vm_res =
-        crate::spine_stage6_vm::run_p1_vm_program(&vm_prog).map_err(|err| vec![err])?;
+    let vm_res = crate::spine_stage6_vm::run_p1_vm_program(&vm_prog).map_err(|err| vec![err])?;
     if !vm_res.halted_cleanly {
         return Err(vec![
             "E-VM-P1-ABNORMAL-HALT: P-1 Stage 6B VM execution did not halt cleanly".to_string(),
@@ -2866,15 +2897,27 @@ fn settle(o: Order) -> Int {
         assert!(ran.vm_steps > 0);
         assert_eq!(ran.wall2_tag, checked.wall2_tag);
         assert_eq!(ran.rust0_bytes, built_report.rust0_bytes);
-        assert_eq!(ran.mir_opt_folded_constants, checked.mir_opt_folded_constants);
+        assert_eq!(
+            ran.mir_opt_folded_constants,
+            checked.mir_opt_folded_constants
+        );
         assert_eq!(ran.mir_opt_gvn_eliminated, checked.mir_opt_gvn_eliminated);
-        assert_eq!(ran.mir_opt_hoisted_invariants, checked.mir_opt_hoisted_invariants);
+        assert_eq!(
+            ran.mir_opt_hoisted_invariants,
+            checked.mir_opt_hoisted_invariants
+        );
         assert_eq!(ran.mir_opt_dce_removed, checked.mir_opt_dce_removed);
         assert_eq!(ran.proof_erased_checks, checked.proof_erased_checks);
-        assert_eq!(ran.layout_padding_bytes_saved, checked.layout_padding_bytes_saved);
+        assert_eq!(
+            ran.layout_padding_bytes_saved,
+            checked.layout_padding_bytes_saved
+        );
         assert_eq!(ran.sso_strings_inlined, checked.sso_strings_inlined);
         assert_eq!(ran.scaled_i64_decimals, checked.scaled_i64_decimals);
-        assert_eq!(ran.auto_boxed_enum_variants, checked.auto_boxed_enum_variants);
+        assert_eq!(
+            ran.auto_boxed_enum_variants,
+            checked.auto_boxed_enum_variants
+        );
         assert_eq!(ran.small_stack_maps, checked.small_stack_maps);
         assert_eq!(ran.fused_iter_pipelines, checked.fused_iter_pipelines);
     }
@@ -2969,9 +3012,18 @@ let café_日本語 = 42;
 let ch = 'é';
 "##;
         let stripped = crate::rust_lex::strip_rust_comments_and_strings(sample);
-        assert!(!stripped.contains("unsafe"), "raw strings must be stripped: {stripped}");
-        assert!(stripped.contains("café_日本語"), "UTF-8 identifiers must be preserved: {stripped}");
-        assert!(!stripped.contains('\''), "char literal must be stripped: {stripped}");
+        assert!(
+            !stripped.contains("unsafe"),
+            "raw strings must be stripped: {stripped}"
+        );
+        assert!(
+            stripped.contains("café_日本語"),
+            "UTF-8 identifiers must be preserved: {stripped}"
+        );
+        assert!(
+            !stripped.contains('\''),
+            "char literal must be stripped: {stripped}"
+        );
     }
 
     #[test]
@@ -3003,7 +3055,10 @@ let ch = 'é';
         let built = spine_build_source("demo_opt", "opt.gift", src)
             .expect("spine build with constant folding and dead let must pass");
         assert!(
-            built.rust_artifact.lib_rs.contains("// Spine Stage 3-5 Context:"),
+            built
+                .rust_artifact
+                .lib_rs
+                .contains("// Spine Stage 3-5 Context:"),
             "Stage 6A Rust-0 artifact must record Stage 3-5 compiled context"
         );
         assert!(

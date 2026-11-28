@@ -5,12 +5,18 @@
 //! Damas-Milner / Robinson First-Order Type Unifier with Occurs Check & Idempotent MGU.
 //!
 //! 1:1 Rust realization of Lean 4 formal proof `Gift32_BidirectionalUnificationMgu.lean`:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` substitutions (zero `HashMap`/`HashSet`, zero floats)
-//! - Soundness (`apply_subst(u, t1) == apply_subst(u, t2)`)
-//! - Strict idempotency (`dom(u) ∩ FV(rng(u)) = ∅`, so `apply_subst(u, apply_subst(u, t)) == apply_subst(u, t)`)
-//! - Occurs-check acyclicity guard rejecting infinite cyclic types (`E-TYP-INFINITE-TYPE`)
-//! - Structural mismatch rejection (`E-TYP-MISMATCH`)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` substitutions (zero `HashMap`/`HashSet`, zero floats)
+//!
+//!   Soundness (`apply_subst(u, t1) == apply_subst(u, t2)`)
+//!
+//!   Strict idempotency (`dom(u) ∩ FV(rng(u)) = ∅`, so `apply_subst(u, apply_subst(u, t)) == apply_subst(u, t)`)
+//!
+//!   Occurs-check acyclicity guard rejecting infinite cyclic types (`E-TYP-INFINITE-TYPE`)
+//!
+//!   Structural mismatch rejection (`E-TYP-MISMATCH`)
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -380,8 +386,12 @@ mod tests {
         let snapshot = subst.clone();
 
         // Closing the cycle: Var(1) = Var(0) -> Bool introduces Var(1) -> Fn(Var(1), Int) -> Bool.
-        let err = unify(&UTy::Var(1), &UTy::arrow(UTy::Var(0), UTy::Bool), &mut subst)
-            .expect_err("indirect cycle must be rejected");
+        let err = unify(
+            &UTy::Var(1),
+            &UTy::arrow(UTy::Var(0), UTy::Bool),
+            &mut subst,
+        )
+        .expect_err("indirect cycle must be rejected");
         assert_eq!(err.code, ERR_INFINITE_TYPE);
         assert_eq!(subst, snapshot, "subst must remain unmodified on failure");
     }

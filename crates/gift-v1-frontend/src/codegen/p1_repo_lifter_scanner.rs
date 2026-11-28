@@ -7,12 +7,15 @@
 //!
 //! Supports deterministic static scanning of Rust, Go, TypeScript, Python, and C/C++
 //! source trees without executing foreign toolchains:
-//! - **Zone A (`ZoneAPureCore`)**: pure computational logic free of I/O and FFI/unsafe
+//!
+//!   **Zone A (`ZoneAPureCore`)**: pure computational logic free of I/O and FFI/unsafe
 //!   boundaries; highest readiness for direct lifting into Gift `core_m0`.
-//! - **Zone B (`ZoneBIoPort`)**: modules performing network, filesystem, clock,
+//!
+//!   **Zone B (`ZoneBIoPort`)**: modules performing network, filesystem, clock,
 //!   environment, database, HTTP, socket, or async-runtime I/O; lifted as typed Gift
 //!   `port` contracts.
-//! - **Zone C (`ZoneCFfiFirewall`)**: modules containing `unsafe`, `extern "C"`,
+//!
+//!   **Zone C (`ZoneCFfiFirewall`)**: modules containing `unsafe`, `extern "C"`,
 //!   raw pointers, inline assembly, manual heap allocation, `cgo`, or `ctypes`;
 //!   isolated behind the Zone C FFI panic firewall.
 //!
@@ -192,10 +195,17 @@ pub fn scan_source_tree(root_label: &str, files: &BTreeMap<String, String>) -> R
 /// Recursively scans a directory on disk, skipping build/vendor/VCS folders, and
 /// returns a deterministic `RepoScanReport`.
 pub fn scan_directory_on_disk(dir: &Path) -> Result<RepoScanReport, String> {
-    let root_meta = fs::symlink_metadata(dir)
-        .map_err(|err| format!("scan root does not exist or cannot be inspected: {}: {err}", dir.display()))?;
+    let root_meta = fs::symlink_metadata(dir).map_err(|err| {
+        format!(
+            "scan root does not exist or cannot be inspected: {}: {err}",
+            dir.display()
+        )
+    })?;
     if root_meta.file_type().is_symlink() {
-        return Err(format!("scan root must not be a symlink: {}", dir.display()));
+        return Err(format!(
+            "scan root must not be a symlink: {}",
+            dir.display()
+        ));
     }
     if !root_meta.file_type().is_dir() {
         return Err(format!("scan root is not a directory: {}", dir.display()));
@@ -218,7 +228,11 @@ pub fn scan_directory_on_disk(dir: &Path) -> Result<RepoScanReport, String> {
 pub fn render_scan_markdown(report: &RepoScanReport) -> String {
     let mut out = String::new();
 
-    let _ = writeln!(out, "# Gift 3-Zone Repo Scan Report: `{}`", report.root_label);
+    let _ = writeln!(
+        out,
+        "# Gift 3-Zone Repo Scan Report: `{}`",
+        report.root_label
+    );
     let _ = writeln!(out);
     let _ = writeln!(out, "## Summary");
     let _ = writeln!(out);
@@ -313,14 +327,14 @@ pub fn render_scan_markdown(report: &RepoScanReport) -> String {
     out
 }
 
-fn collect_disk_files(
-    root: &Path,
-    out: &mut BTreeMap<String, String>,
-) -> Result<(), String> {
+fn collect_disk_files(root: &Path, out: &mut BTreeMap<String, String>) -> Result<(), String> {
     let root_meta = fs::symlink_metadata(root)
         .map_err(|err| format!("failed to stat root {}: {err}", root.display()))?;
     if root_meta.file_type().is_symlink() {
-        return Err(format!("scan root must not be a symlink: {}", root.display()));
+        return Err(format!(
+            "scan root must not be a symlink: {}",
+            root.display()
+        ));
     }
     if !root_meta.file_type().is_dir() {
         return Err(format!("scan root is not a directory: {}", root.display()));
@@ -367,9 +381,12 @@ fn collect_disk_files(
                 if collected_files >= MAX_FILES {
                     break;
                 }
-                let rel = path
-                    .strip_prefix(root)
-                    .map_err(|err| format!("failed to compute relative path for {}: {err}", path.display()))?;
+                let rel = path.strip_prefix(root).map_err(|err| {
+                    format!(
+                        "failed to compute relative path for {}: {err}",
+                        path.display()
+                    )
+                })?;
                 let rel_str = normalize_rel_path(&rel.to_string_lossy());
                 if rel_str.is_empty() || should_skip_path(&rel_str) {
                     continue;
@@ -510,7 +527,8 @@ fn scan_single_unit(rel_path: &str, lang: ForeignLang, content: &str) -> Scanned
     let imports = extract_imports(lang, &stripped_lines);
     let fn_count = count_functions(lang, &stripped_lines);
     let io_signals = detect_io_signals(lang, &stripped_lines, &imports);
-    let unsafe_or_ffi_signals = detect_unsafe_or_ffi_signals(lang, content, &stripped_lines, &imports);
+    let unsafe_or_ffi_signals =
+        detect_unsafe_or_ffi_signals(lang, content, &stripped_lines, &imports);
 
     let zone = if !unsafe_or_ffi_signals.is_empty() {
         LiftZone::ZoneCFfiFirewall
@@ -660,7 +678,8 @@ fn strip_python_comments(src: &str) -> Vec<String> {
 
         while idx < len {
             if let Some(tq) = in_triple_quote {
-                if idx + 2 < len && bytes[idx] == tq && bytes[idx + 1] == tq && bytes[idx + 2] == tq {
+                if idx + 2 < len && bytes[idx] == tq && bytes[idx + 1] == tq && bytes[idx + 2] == tq
+                {
                     in_triple_quote = None;
                     idx += 3;
                     clean.push(' ');
@@ -765,10 +784,10 @@ fn extract_rust_imports(lines: &[String], out: &mut BTreeSet<String>) {
 }
 
 fn strip_rust_visibility(s: &str) -> &str {
-    if let Some(rest) = s.strip_prefix("pub(") {
-        if let Some(close_idx) = rest.find(')') {
-            return rest[close_idx + 1..].trim_start();
-        }
+    if let Some(rest) = s.strip_prefix("pub(")
+        && let Some(close_idx) = rest.find(')')
+    {
+        return rest[close_idx + 1..].trim_start();
     }
     if let Some(rest) = s.strip_prefix("pub ") {
         return rest.trim_start();
@@ -803,10 +822,10 @@ fn extract_go_imports(lines: &[String], out: &mut BTreeSet<String>) {
                 if let Some(pkg) = extract_first_quoted(rest, '"') {
                     out.insert(pkg);
                 }
-            } else if after_import.starts_with(' ') || after_import.starts_with('\t') {
-                if let Some(pkg) = extract_first_quoted(rest, '"') {
-                    out.insert(pkg);
-                }
+            } else if (after_import.starts_with(' ') || after_import.starts_with('\t'))
+                && let Some(pkg) = extract_first_quoted(rest, '"')
+            {
+                out.insert(pkg);
             }
         }
     }
@@ -819,17 +838,19 @@ fn extract_ts_imports(lines: &[String], out: &mut BTreeSet<String>) {
             continue;
         }
         if trimmed.starts_with("import ") || trimmed.starts_with("export ") {
-            if let Some(from_idx) = trimmed.find(" from ") {
-                let after = &trimmed[from_idx + 6..];
+            if let Some(after) = trimmed
+                .strip_prefix("import ")
+                .and_then(|rest| rest.find(" from ").map(|idx| &rest[idx + 6..]))
+            {
                 if let Some(spec) = extract_js_string(after) {
                     out.insert(spec);
                 }
-            } else if trimmed.starts_with("import ") {
-                let after = trimmed[7..].trim();
-                if after.starts_with('"') || after.starts_with('\'') {
-                    if let Some(spec) = extract_js_string(after) {
-                        out.insert(spec);
-                    }
+            } else if let Some(after) = trimmed.strip_prefix("import ") {
+                let after = after.trim();
+                if (after.starts_with('"') || after.starts_with('\''))
+                    && let Some(spec) = extract_js_string(after)
+                {
+                    out.insert(spec);
                 }
             }
         }
@@ -847,17 +868,17 @@ fn extract_python_imports(lines: &[String], out: &mut BTreeSet<String>) {
         let trimmed = line.trim();
         if let Some(after_import) = trimmed.strip_prefix("import ") {
             for part in after_import.split(',') {
-                let mod_name = part.trim().split_whitespace().next().unwrap_or("");
+                let mod_name = part.split_whitespace().next().unwrap_or("");
                 if !mod_name.is_empty() {
                     out.insert(mod_name.to_owned());
                 }
             }
-        } else if let Some(after_from) = trimmed.strip_prefix("from ") {
-            if let Some(imp_idx) = after_from.find(" import ") {
-                let mod_name = after_from[..imp_idx].trim();
-                if !mod_name.is_empty() {
-                    out.insert(mod_name.to_owned());
-                }
+        } else if let Some(after_from) = trimmed.strip_prefix("from ")
+            && let Some(imp_idx) = after_from.find(" import ")
+        {
+            let mod_name = after_from[..imp_idx].trim();
+            if !mod_name.is_empty() {
+                out.insert(mod_name.to_owned());
             }
         }
     }
@@ -919,9 +940,7 @@ fn count_functions(lang: ForeignLang, lines: &[String]) -> usize {
             ForeignLang::Rust => is_rust_fn_line(trimmed),
             ForeignLang::Go => trimmed.starts_with("func "),
             ForeignLang::TypeScript => is_ts_fn_line(trimmed),
-            ForeignLang::Python => {
-                trimmed.starts_with("def ") || trimmed.starts_with("async def ")
-            }
+            ForeignLang::Python => trimmed.starts_with("def ") || trimmed.starts_with("async def "),
             ForeignLang::Cpp => is_cpp_fn_line(trimmed),
         };
         if is_fn {
@@ -945,11 +964,11 @@ fn is_rust_fn_line(trimmed: &str) -> bool {
             cursor = next.trim_start();
         } else if let Some(next) = cursor.strip_prefix("extern ") {
             let after_ext = next.trim_start();
-            if let Some(after_q) = after_ext.strip_prefix('"') {
-                if let Some(end_q) = after_q.find('"') {
-                    cursor = after_q[end_q + 1..].trim_start();
-                    continue;
-                }
+            if let Some(after_q) = after_ext.strip_prefix('"')
+                && let Some(end_q) = after_q.find('"')
+            {
+                cursor = after_q[end_q + 1..].trim_start();
+                continue;
             }
             cursor = after_ext;
         } else {
@@ -1293,7 +1312,8 @@ fn detect_unsafe_or_ffi_signals(
         {
             signals.insert("ffi:bridge".to_owned());
         }
-        if imp == "core::arch" || imp.starts_with("core::arch::") || imp.starts_with("std::arch::") {
+        if imp == "core::arch" || imp.starts_with("core::arch::") || imp.starts_with("std::arch::")
+        {
             signals.insert("ffi:asm".to_owned());
         }
         if imp == "dlfcn.h" || imp == "sys/mman.h" {
@@ -1530,13 +1550,13 @@ fn compute_migration_order(units: &[ScannedUnit]) -> Vec<String> {
             order.push(current.clone());
             if let Some(rev_set) = dependents.get(&current) {
                 for next in rev_set {
-                    if let Some(deg) = in_degree.get_mut(next) {
-                        if *deg > 0 {
-                            *deg -= 1;
-                            if *deg == 0 {
-                                let inv_score = inv_readiness(&by_path, next.as_str());
-                                ready.insert((inv_score, next.clone()));
-                            }
+                    if let Some(deg) = in_degree.get_mut(next)
+                        && *deg > 0
+                    {
+                        *deg -= 1;
+                        if *deg == 0 {
+                            let inv_score = inv_readiness(&by_path, next.as_str());
+                            ready.insert((inv_score, next.clone()));
                         }
                     }
                 }
@@ -2023,15 +2043,36 @@ def load_driver(path: str):
     #[test]
     fn test_skip_ignored_directories_and_unsupported_files() {
         let mut files: BTreeMap<String, String> = BTreeMap::new();
-        files.insert("target/debug/generated.rs".to_owned(), "pub fn a() {}".to_owned());
-        files.insert("node_modules/pkg/index.ts".to_owned(), "export function b() {}".to_owned());
+        files.insert(
+            "target/debug/generated.rs".to_owned(),
+            "pub fn a() {}".to_owned(),
+        );
+        files.insert(
+            "node_modules/pkg/index.ts".to_owned(),
+            "export function b() {}".to_owned(),
+        );
         files.insert(".git/hooks/check.py".to_owned(), "def c(): pass".to_owned());
-        files.insert("vendor/thirdparty/net.go".to_owned(), "func d() {}".to_owned());
-        files.insert("__pycache__/cached.py".to_owned(), "def e(): pass".to_owned());
-        files.insert("dist/bundle.ts".to_owned(), "export const f = () => 1;".to_owned());
-        files.insert("build/out.cpp".to_owned(), "int g() { return 0; }".to_owned());
+        files.insert(
+            "vendor/thirdparty/net.go".to_owned(),
+            "func d() {}".to_owned(),
+        );
+        files.insert(
+            "__pycache__/cached.py".to_owned(),
+            "def e(): pass".to_owned(),
+        );
+        files.insert(
+            "dist/bundle.ts".to_owned(),
+            "export const f = () => 1;".to_owned(),
+        );
+        files.insert(
+            "build/out.cpp".to_owned(),
+            "int g() { return 0; }".to_owned(),
+        );
         files.insert("README.md".to_owned(), "# Not a source file".to_owned());
-        files.insert("src/core.rs".to_owned(), "pub fn add(a: i64, b: i64) -> i64 { a + b }".to_owned());
+        files.insert(
+            "src/core.rs".to_owned(),
+            "pub fn add(a: i64, b: i64) -> i64 { a + b }".to_owned(),
+        );
 
         let report = scan_source_tree("filtered-repo", &files);
         assert_eq!(report.total_files, 1);
@@ -2041,10 +2082,8 @@ def load_driver(path: str):
 
     #[test]
     fn test_scan_directory_on_disk_and_render_markdown() {
-        let tmp_root = std::env::temp_dir().join(format!(
-            "gift_lifter_scanner_test_{}",
-            std::process::id()
-        ));
+        let tmp_root =
+            std::env::temp_dir().join(format!("gift_lifter_scanner_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp_root);
         fs::create_dir_all(tmp_root.join("src")).expect("create src dir");
         fs::create_dir_all(tmp_root.join("target")).expect("create target dir");
@@ -2055,11 +2094,8 @@ def load_driver(path: str):
             "def step_pid(err: int) -> int:\n    return err * 4\n",
         )
         .expect("write pid.py");
-        fs::write(
-            tmp_root.join("target/ignored.rs"),
-            "pub fn ignored() {}\n",
-        )
-        .expect("write ignored.rs");
+        fs::write(tmp_root.join("target/ignored.rs"), "pub fn ignored() {}\n")
+            .expect("write ignored.rs");
         fs::write(
             tmp_root.join("drivers/hw.c"),
             "#include <stdlib.h>\nvoid* alloc_hw(size_t n) { return malloc(n); }\n",
@@ -2091,7 +2127,8 @@ def load_driver(path: str):
         );
         files.insert(
             "src/beta.rs".to_owned(),
-            "use crate::alpha::step_a;\npub fn step_b(x: i32) -> i32 { step_a(x - 1) }\n".to_owned(),
+            "use crate::alpha::step_a;\npub fn step_b(x: i32) -> i32 { step_a(x - 1) }\n"
+                .to_owned(),
         );
 
         let r1 = scan_source_tree("cyclic-core", &files);
@@ -2126,8 +2163,14 @@ def load_driver(path: str):
 
         let mut files: BTreeMap<String, String> = BTreeMap::new();
         files.insert("../../../pwn.rs".to_owned(), "pub fn pwn() {}".to_owned());
-        files.insert("..\\..\\..\\pwn.rs".to_owned(), "pub fn pwn2() {}".to_owned());
-        files.insert("src/safe.rs".to_owned(), "pub fn ok(x: i32) -> i32 { x }".to_owned());
+        files.insert(
+            "..\\..\\..\\pwn.rs".to_owned(),
+            "pub fn pwn2() {}".to_owned(),
+        );
+        files.insert(
+            "src/safe.rs".to_owned(),
+            "pub fn ok(x: i32) -> i32 { x }".to_owned(),
+        );
         let report = scan_source_tree("traversal-test", &files);
         assert_eq!(report.total_files, 1);
         assert_eq!(report.units[0].rel_path, "src/safe.rs");

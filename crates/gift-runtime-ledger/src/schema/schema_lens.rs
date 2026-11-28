@@ -2,17 +2,14 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
-
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
-
 /// Monotonically increasing schema version number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SchemaVersion(pub u32);
-
 
 /// Generic serialized field value.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -23,7 +20,6 @@ pub enum FieldValue {
     Text(String),
     Bytes(Vec<u8>),
 }
-
 
 /// Record envelope supporting mixed N-1 / N+1 cluster coexistence.
 ///
@@ -37,29 +33,54 @@ pub struct RecordEnvelope {
     pub unknown_fields: BTreeMap<String, FieldValue>,
 }
 
-
 /// Lens and DDL generation error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LensError {
-    MissingLensStep { from: SchemaVersion, to: SchemaVersion },
-    MissingField { field: String, version: SchemaVersion },
-    TransformFailed { field: String, message: String },
-    RoundtripViolation { expected: RecordEnvelope, actual: RecordEnvelope },
-    CasRevisionConflict { row_id: u64, expected: u64, actual: u64 },
+    MissingLensStep {
+        from: SchemaVersion,
+        to: SchemaVersion,
+    },
+    MissingField {
+        field: String,
+        version: SchemaVersion,
+    },
+    TransformFailed {
+        field: String,
+        message: String,
+    },
+    RoundtripViolation {
+        expected: Box<RecordEnvelope>,
+        actual: Box<RecordEnvelope>,
+    },
+    CasRevisionConflict {
+        row_id: u64,
+        expected: u64,
+        actual: u64,
+    },
     RowNotFound(u64),
     InvalidPgIdentifier(String),
-    UnsafeBlockingDdl { sql: String, reason: String },
+    UnsafeBlockingDdl {
+        sql: String,
+        reason: String,
+    },
 }
-
 
 impl fmt::Display for LensError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingLensStep { from, to } => {
-                write!(f, "no schema_lens registered for transition v{} -> v{}", from.0, to.0)
+                write!(
+                    f,
+                    "no schema_lens registered for transition v{} -> v{}",
+                    from.0, to.0
+                )
             }
             Self::MissingField { field, version } => {
-                write!(f, "required field '{field}' missing at schema v{}", version.0)
+                write!(
+                    f,
+                    "required field '{field}' missing at schema v{}",
+                    version.0
+                )
             }
             Self::TransformFailed { field, message } => {
                 write!(f, "lens transform failed for field '{field}': {message}")
@@ -67,7 +88,11 @@ impl fmt::Display for LensError {
             Self::RoundtripViolation { .. } => {
                 write!(f, "schema_lens roundtrip compatibility check failed")
             }
-            Self::CasRevisionConflict { row_id, expected, actual } => {
+            Self::CasRevisionConflict {
+                row_id,
+                expected,
+                actual,
+            } => {
                 write!(
                     f,
                     "CAS conflict on row {row_id}: expected rev={expected}, actual rev={actual}"
@@ -84,12 +109,9 @@ impl fmt::Display for LensError {
     }
 }
 
-
 impl Error for LensError {}
 
-
 pub type FieldTransformFn = Arc<dyn Fn(&FieldValue) -> Result<FieldValue, LensError> + Send + Sync>;
-
 
 /// Declarative bidirectional `@schema_lens` atomic transformation primitive.
 #[derive(Clone)]
@@ -100,10 +122,7 @@ pub enum LensOp {
         default_value: FieldValue,
     },
     /// Losslessly rename a field.
-    RenameColumn {
-        old_name: String,
-        new_name: String,
-    },
+    RenameColumn { old_name: String, new_name: String },
     /// Reversible value transformation (e.g., unit scaling or format normalization).
     TransformColumn {
         name: String,
@@ -117,11 +136,13 @@ pub enum LensOp {
     },
 }
 
-
 impl fmt::Debug for LensOp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::AddColumn { name, default_value } => f
+            Self::AddColumn {
+                name,
+                default_value,
+            } => f
                 .debug_struct("AddColumn")
                 .field("name", name)
                 .field("default_value", default_value)
@@ -137,7 +158,10 @@ impl fmt::Debug for LensOp {
                 .field("forward", &"<fn>")
                 .field("backward", &"<fn>")
                 .finish(),
-            Self::DeprecateColumn { name, fallback_default } => f
+            Self::DeprecateColumn {
+                name,
+                fallback_default,
+            } => f
                 .debug_struct("DeprecateColumn")
                 .field("name", name)
                 .field("fallback_default", fallback_default)
@@ -146,7 +170,6 @@ impl fmt::Debug for LensOp {
     }
 }
 
-
 /// Bidirectional `@schema_lens` for a single adjacent version step (`v -> v+1`).
 #[derive(Debug, Clone)]
 pub struct VersionLens {
@@ -154,7 +177,6 @@ pub struct VersionLens {
     pub to: SchemaVersion,
     pub ops: Vec<LensOp>,
 }
-
 
 impl VersionLens {
     pub fn new(from: u32, to: u32, ops: Vec<LensOp>) -> Self {
@@ -165,13 +187,15 @@ impl VersionLens {
         }
     }
 
-
     /// Forward upgrade: `from -> to` (used by N+1 nodes reading N-1 data).
     pub fn upgrade(&self, input: &RecordEnvelope) -> Result<RecordEnvelope, LensError> {
         let mut out = input.clone();
         for op in &self.ops {
             match op {
-                LensOp::AddColumn { name, default_value } => {
+                LensOp::AddColumn {
+                    name,
+                    default_value,
+                } => {
                     if let Some(preserved) = out.unknown_fields.remove(name) {
                         out.fields.insert(name.clone(), preserved);
                     } else {
@@ -181,19 +205,23 @@ impl VersionLens {
                     }
                 }
                 LensOp::RenameColumn { old_name, new_name } => {
-                    let val = out.fields.remove(old_name).ok_or_else(|| {
-                        LensError::MissingField {
-                            field: old_name.clone(),
-                            version: self.from,
-                        }
-                    })?;
+                    let val =
+                        out.fields
+                            .remove(old_name)
+                            .ok_or_else(|| LensError::MissingField {
+                                field: old_name.clone(),
+                                version: self.from,
+                            })?;
                     out.fields.insert(new_name.clone(), val);
                 }
                 LensOp::TransformColumn { name, forward, .. } => {
-                    let val = out.fields.get(name).ok_or_else(|| LensError::MissingField {
-                        field: name.clone(),
-                        version: self.from,
-                    })?;
+                    let val = out
+                        .fields
+                        .get(name)
+                        .ok_or_else(|| LensError::MissingField {
+                            field: name.clone(),
+                            version: self.from,
+                        })?;
                     let next = forward(val)?;
                     out.fields.insert(name.clone(), next);
                 }
@@ -208,7 +236,6 @@ impl VersionLens {
         Ok(out)
     }
 
-
     /// Backward downgrade: `to -> from` (used by N-1 nodes reading N+1 data while preserving unknown fields).
     pub fn downgrade(&self, input: &RecordEnvelope) -> Result<RecordEnvelope, LensError> {
         let mut out = input.clone();
@@ -220,19 +247,23 @@ impl VersionLens {
                     }
                 }
                 LensOp::RenameColumn { old_name, new_name } => {
-                    let val = out.fields.remove(new_name).ok_or_else(|| {
-                        LensError::MissingField {
-                            field: new_name.clone(),
-                            version: self.to,
-                        }
-                    })?;
+                    let val =
+                        out.fields
+                            .remove(new_name)
+                            .ok_or_else(|| LensError::MissingField {
+                                field: new_name.clone(),
+                                version: self.to,
+                            })?;
                     out.fields.insert(old_name.clone(), val);
                 }
                 LensOp::TransformColumn { name, backward, .. } => {
-                    let val = out.fields.get(name).ok_or_else(|| LensError::MissingField {
-                        field: name.clone(),
-                        version: self.to,
-                    })?;
+                    let val = out
+                        .fields
+                        .get(name)
+                        .ok_or_else(|| LensError::MissingField {
+                            field: name.clone(),
+                            version: self.to,
+                        })?;
                     let prev = backward(val)?;
                     out.fields.insert(name.clone(), prev);
                 }
@@ -253,14 +284,12 @@ impl VersionLens {
     }
 }
 
-
 /// Multi-version `@schema_lens` registry supporting multi-hop translation and round-trip verification.
 #[derive(Debug, Default)]
 pub struct LensRegistry {
     /// Indexes each `v -> v+1` lens by its `from` version.
     steps: BTreeMap<SchemaVersion, VersionLens>,
 }
-
 
 impl LensRegistry {
     pub fn new() -> Self {
@@ -269,11 +298,9 @@ impl LensRegistry {
         }
     }
 
-
     pub fn register(&mut self, lens: VersionLens) {
         self.steps.insert(lens.from, lens);
     }
-
 
     /// Translates a record between any two schema versions (supporting `N-1 <-> N <-> N+1` coexistence).
     pub fn translate(
@@ -309,7 +336,6 @@ impl LensRegistry {
         Ok(current)
     }
 
-
     /// Verifies lossless round-trip translation: `translate(translate(r, target), r.schema_version) == r`.
     pub fn verify_roundtrip(
         &self,
@@ -320,14 +346,13 @@ impl LensRegistry {
         let restored = self.translate(&migrated, sample.schema_version)?;
         if restored != *sample {
             return Err(LensError::RoundtripViolation {
-                expected: sample.clone(),
-                actual: restored,
+                expected: Box::new(sample.clone()),
+                actual: Box::new(restored),
             });
         }
         Ok(())
     }
 }
-
 
 /// Storage row with an optimistic concurrency version.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -336,13 +361,11 @@ pub struct StoredRow {
     pub revision: u64,
 }
 
-
 /// Versioned store supporting lazy read migration and CAS write-back.
 #[derive(Debug, Default)]
 pub struct VersionedStore {
     rows: BTreeMap<u64, StoredRow>,
 }
-
 
 impl VersionedStore {
     pub fn new() -> Self {
@@ -350,7 +373,6 @@ impl VersionedStore {
             rows: BTreeMap::new(),
         }
     }
-
 
     pub fn insert(&mut self, envelope: RecordEnvelope) {
         self.rows.insert(
@@ -362,11 +384,9 @@ impl VersionedStore {
         );
     }
 
-
     pub fn get_raw(&self, row_id: u64) -> Option<&StoredRow> {
         self.rows.get(&row_id)
     }
-
 
     /// Optimistic CAS update preventing background backfill or lazy write-back from clobbering concurrent writes.
     pub fn compare_and_swap(
@@ -391,7 +411,6 @@ impl VersionedStore {
         Ok(entry.revision)
     }
 
-
     /// Lazy read migration: returns a target-version view and optionally writes back via CAS if underlying data is older.
     pub fn read_lazy(
         &mut self,
@@ -406,7 +425,6 @@ impl VersionedStore {
             .cloned()
             .ok_or(LensError::RowNotFound(row_id))?;
 
-
         let translated = registry.translate(&raw.envelope, local_node_version)?;
         if write_back && raw.envelope.schema_version < local_node_version {
             // On CAS conflict, a concurrent write already updated the row; safely return the current view.
@@ -415,17 +433,18 @@ impl VersionedStore {
         Ok(translated)
     }
 
-
     /// Scans up to `limit` rows with primary key strictly greater than `after_row_id`.
     pub fn scan_after(&self, after_row_id: u64, limit: usize) -> Vec<StoredRow> {
         self.rows
-            .range((std::ops::Bound::Excluded(after_row_id), std::ops::Bound::Unbounded))
+            .range((
+                std::ops::Bound::Excluded(after_row_id),
+                std::ops::Bound::Unbounded,
+            ))
             .take(limit)
             .map(|(_, row)| row.clone())
             .collect()
     }
 }
-
 
 /// Deterministic token-bucket rate limiter driven by logical clock `now_ms` (no real sleep needed).
 #[derive(Debug, Clone)]
@@ -435,7 +454,6 @@ pub struct TokenBucketLimiter {
     available_millitokens: u64,
     last_refill_ms: u64,
 }
-
 
 impl TokenBucketLimiter {
     pub fn new(rate_per_sec: u64, burst_capacity: u64, start_ms: u64) -> Self {
@@ -447,17 +465,16 @@ impl TokenBucketLimiter {
         }
     }
 
-
     fn refill(&mut self, now_ms: u64) {
         if now_ms > self.last_refill_ms {
             let elapsed_ms = now_ms - self.last_refill_ms;
             let added = elapsed_ms.saturating_mul(self.rate_per_sec);
             let max_mt = self.capacity.saturating_mul(1000);
-            self.available_millitokens = self.available_millitokens.saturating_add(added).min(max_mt);
+            self.available_millitokens =
+                self.available_millitokens.saturating_add(added).min(max_mt);
             self.last_refill_ms = now_ms;
         }
     }
-
 
     pub fn try_acquire(&mut self, now_ms: u64, permits: u64) -> bool {
         self.refill(now_ms);
@@ -471,7 +488,6 @@ impl TokenBucketLimiter {
     }
 }
 
-
 /// Idempotent checkpoint for background cold-row backfill (persistable for safe restart resume).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackfillCheckpoint {
@@ -482,7 +498,6 @@ pub struct BackfillCheckpoint {
     pub cas_retries: u64,
     pub completed: bool,
 }
-
 
 impl BackfillCheckpoint {
     pub fn new(target_version: SchemaVersion) -> Self {
@@ -497,7 +512,6 @@ impl BackfillCheckpoint {
     }
 }
 
-
 /// Execution report for a single cold-row backfill batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackfillBatchReport {
@@ -508,7 +522,6 @@ pub struct BackfillBatchReport {
     pub checkpoint: BackfillCheckpoint,
 }
 
-
 /// Rate-limited, checkpointed background cold-row backfill scheduler.
 #[derive(Debug)]
 pub struct BackfillScheduler {
@@ -516,7 +529,6 @@ pub struct BackfillScheduler {
     limiter: TokenBucketLimiter,
     checkpoint: BackfillCheckpoint,
 }
-
 
 impl BackfillScheduler {
     pub fn new(
@@ -533,7 +545,6 @@ impl BackfillScheduler {
         }
     }
 
-
     /// Restores the scheduler from a persisted checkpoint (strictly idempotent).
     pub fn from_checkpoint(
         checkpoint: BackfillCheckpoint,
@@ -549,11 +560,9 @@ impl BackfillScheduler {
         }
     }
 
-
     pub fn checkpoint(&self) -> &BackfillCheckpoint {
         &self.checkpoint
     }
-
 
     /// Advances one rate-limited backfill batch.
     pub fn step_batch(
@@ -572,7 +581,6 @@ impl BackfillScheduler {
             });
         }
 
-
         let candidates = store.scan_after(self.checkpoint.cursor_row_id, self.batch_size);
         if candidates.is_empty() {
             self.checkpoint.completed = true;
@@ -585,11 +593,9 @@ impl BackfillScheduler {
             });
         }
 
-
         let mut batch_migrated = 0u64;
         let mut batch_skipped = 0u64;
         let mut rate_limited = false;
-
 
         for row in candidates {
             let row_id = row.envelope.row_id;
@@ -601,12 +607,10 @@ impl BackfillScheduler {
                 continue;
             }
 
-
             if !self.limiter.try_acquire(now_ms, 1) {
                 rate_limited = true;
                 break;
             }
-
 
             let upgraded = registry.translate(&row.envelope, self.checkpoint.target_version)?;
             match store.compare_and_swap(row_id, row.revision, upgraded) {
@@ -624,7 +628,6 @@ impl BackfillScheduler {
             }
         }
 
-
         Ok(BackfillBatchReport {
             batch_migrated,
             batch_skipped,
@@ -635,7 +638,6 @@ impl BackfillScheduler {
     }
 }
 
-
 /// Expand -> Backfill -> Contract three-phase schema evolution stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MigrationPhase {
@@ -644,7 +646,6 @@ pub enum MigrationPhase {
     Contract,
 }
 
-
 /// Expected PostgreSQL lock level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PgLockMode {
@@ -652,7 +653,6 @@ pub enum PgLockMode {
     RowExclusive,
     BriefAccessExclusiveMetadataOnly,
 }
-
 
 /// Single zero-lock DDL or backfill SQL statement.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -665,7 +665,6 @@ pub struct DdlStep {
     pub rationale: String,
 }
 
-
 /// Automatically decomposed three-phase online migration plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZeroLockMigrationPlan {
@@ -673,7 +672,6 @@ pub struct ZeroLockMigrationPlan {
     pub backfill: Vec<DdlStep>,
     pub contract: Vec<DdlStep>,
 }
-
 
 /// PostgreSQL schema change descriptor supporting automatic safe phase splitting.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -704,24 +702,23 @@ pub enum PgSchemaChange {
     },
 }
 
-
 fn validate_pg_ident(ident: &str) -> Result<(), LensError> {
     let valid = !ident.is_empty()
         && ident.len() <= 63
-        && ident
-            .bytes()
-            .enumerate()
-            .all(|(idx, b)| {
-                let is_alpha = b.is_ascii_alphabetic() || b == b'_';
-                let is_digit = b.is_ascii_digit();
-                if idx == 0 { is_alpha } else { is_alpha || is_digit }
-            });
+        && ident.bytes().enumerate().all(|(idx, b)| {
+            let is_alpha = b.is_ascii_alphabetic() || b == b'_';
+            let is_digit = b.is_ascii_digit();
+            if idx == 0 {
+                is_alpha
+            } else {
+                is_alpha || is_digit
+            }
+        });
     if !valid {
         return Err(LensError::InvalidPgIdentifier(ident.to_string()));
     }
     Ok(())
 }
-
 
 /// Zero-lock online PostgreSQL DDL generator (splits into Expand -> Backfill -> Contract).
 #[derive(Debug, Clone)]
@@ -729,7 +726,6 @@ pub struct ZeroLockPgDdlGenerator {
     pub lock_timeout_ms: u64,
     pub statement_timeout_ms: u64,
 }
-
 
 impl ZeroLockPgDdlGenerator {
     pub fn new(lock_timeout_ms: u64, statement_timeout_ms: u64) -> Self {
@@ -739,14 +735,12 @@ impl ZeroLockPgDdlGenerator {
         }
     }
 
-
     fn with_timeouts(&self, body: &str) -> String {
         format!(
             "SET LOCAL lock_timeout = '{}ms'; SET LOCAL statement_timeout = '{}ms'; {}",
             self.lock_timeout_ms, self.statement_timeout_ms, body
         )
     }
-
 
     pub fn generate_plan(
         &self,
@@ -755,7 +749,6 @@ impl ZeroLockPgDdlGenerator {
         let mut expand = Vec::new();
         let mut backfill = Vec::new();
         let mut contract = Vec::new();
-
 
         for change in changes {
             match change {
@@ -770,7 +763,6 @@ impl ZeroLockPgDdlGenerator {
                     validate_pg_ident(column)?;
                     let check_name = format!("chk_{table}_{column}_not_null");
                     validate_pg_ident(&check_name)?;
-
 
                     // Expand: metadata-only nullable column + NOT VALID CHECK (no table scan, non-blocking).
                     expand.push(DdlStep {
@@ -792,7 +784,6 @@ impl ZeroLockPgDdlGenerator {
                         rationale: "Enforce NOT NULL for new writes without scanning existing rows".into(),
                     });
 
-
                     // Backfill: populate cold rows in primary-key cursor batches.
                     backfill.push(DdlStep {
                         phase: MigrationPhase::Backfill,
@@ -802,9 +793,9 @@ impl ZeroLockPgDdlGenerator {
                         ),
                         lock_mode: PgLockMode::RowExclusive,
                         requires_outside_tx: false,
-                        rationale: "Batched idempotent cold-row backfill with cursor pagination".into(),
+                        rationale: "Batched idempotent cold-row backfill with cursor pagination"
+                            .into(),
                     });
-
 
                     // Contract: non-blocking VALIDATE CONSTRAINT -> instant PG12+ SET NOT NULL -> drop temporary CHECK.
                     contract.push(DdlStep {
@@ -814,7 +805,8 @@ impl ZeroLockPgDdlGenerator {
                         ),
                         lock_mode: PgLockMode::ShareUpdateExclusive,
                         requires_outside_tx: true,
-                        rationale: "Validate CHECK concurrently without blocking reads/writes".into(),
+                        rationale: "Validate CHECK concurrently without blocking reads/writes"
+                            .into(),
                     });
                     contract.push(DdlStep {
                         phase: MigrationPhase::Contract,
@@ -850,7 +842,6 @@ impl ZeroLockPgDdlGenerator {
                     validate_pg_ident(&fn_name)?;
                     validate_pg_ident(&trg_name)?;
 
-
                     // Expand: add target column + dual-write sync trigger for N-1 / N+1 coexistence.
                     expand.push(DdlStep {
                         phase: MigrationPhase::Expand,
@@ -878,7 +869,6 @@ impl ZeroLockPgDdlGenerator {
                         rationale: "Dual-write trigger keeps old and new columns synchronized across N-1/N+1".into(),
                     });
 
-
                     // Backfill: copy historical rows in batches.
                     backfill.push(DdlStep {
                         phase: MigrationPhase::Backfill,
@@ -890,7 +880,6 @@ impl ZeroLockPgDdlGenerator {
                         requires_outside_tx: false,
                         rationale: "Batched copy from old column to new column".into(),
                     });
-
 
                     // Contract: remove trigger and legacy column once all nodes run N+1.
                     contract.push(DdlStep {
@@ -956,7 +945,6 @@ impl ZeroLockPgDdlGenerator {
             }
         }
 
-
         let plan = ZeroLockMigrationPlan {
             expand,
             backfill,
@@ -966,7 +954,6 @@ impl ZeroLockPgDdlGenerator {
         Ok(plan)
     }
 
-
     /// Static zero-lock safety check rejecting SQL statements that acquire full-table blocking locks.
     pub fn validate_zero_lock_safety(plan: &ZeroLockMigrationPlan) -> Result<(), LensError> {
         let all_steps = plan
@@ -974,7 +961,6 @@ impl ZeroLockPgDdlGenerator {
             .iter()
             .chain(plan.backfill.iter())
             .chain(plan.contract.iter());
-
 
         for step in all_steps {
             let upper = step.sql.to_ascii_uppercase();
@@ -984,10 +970,14 @@ impl ZeroLockPgDdlGenerator {
                     reason: "CREATE INDEX without CONCURRENTLY blocks writes".into(),
                 });
             }
-            if upper.contains("ADD COLUMN") && upper.contains("NOT NULL") && !upper.contains("NOT VALID") {
+            if upper.contains("ADD COLUMN")
+                && upper.contains("NOT NULL")
+                && !upper.contains("NOT VALID")
+            {
                 return Err(LensError::UnsafeBlockingDdl {
                     sql: step.sql.clone(),
-                    reason: "ADD COLUMN ... NOT NULL without NOT VALID CHECK may block table".into(),
+                    reason: "ADD COLUMN ... NOT NULL without NOT VALID CHECK may block table"
+                        .into(),
                 });
             }
             if upper.contains("CONCURRENTLY") && !step.requires_outside_tx {
@@ -1001,11 +991,9 @@ impl ZeroLockPgDdlGenerator {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     fn sample_registry() -> LensRegistry {
         let mut reg = LensRegistry::new();
@@ -1046,7 +1034,6 @@ mod tests {
         reg
     }
 
-
     #[test]
     fn bidirectional_lens_preserves_n_minus_1_and_n_plus_1_coexistence() {
         let reg = sample_registry();
@@ -1054,14 +1041,12 @@ mod tests {
         v2_fields.insert("amount_cents".into(), FieldValue::Int(2500));
         v2_fields.insert("currency".into(), FieldValue::Text("SGD".into()));
 
-
         let v2_rec = RecordEnvelope {
             row_id: 1,
             schema_version: SchemaVersion(2),
             fields: v2_fields,
             unknown_fields: BTreeMap::new(),
         };
-
 
         // N-1 node reads v2 record: gets amt=25 while SGD is preserved in `unknown_fields`.
         let v1_view = reg.translate(&v2_rec, SchemaVersion(1)).unwrap();
@@ -1071,17 +1056,14 @@ mod tests {
             Some(&FieldValue::Text("SGD".into()))
         );
 
-
         // N+1 node re-reads the record: currency "SGD" is losslessly restored rather than overwritten by "USD".
         reg.verify_roundtrip(&v2_rec, SchemaVersion(1)).unwrap();
     }
-
 
     #[test]
     fn lazy_read_and_rate_limited_idempotent_backfill() {
         let reg = sample_registry();
         let mut store = VersionedStore::new();
-
 
         for id in 1..=5u64 {
             let mut fields = BTreeMap::new();
@@ -1094,18 +1076,13 @@ mod tests {
             });
         }
 
-
         // Hot row_id=2 is lazily read by an N+1 node and written back via CAS to v2.
-        let hot = store
-            .read_lazy(2, SchemaVersion(2), &reg, true)
-            .unwrap();
+        let hot = store.read_lazy(2, SchemaVersion(2), &reg, true).unwrap();
         assert_eq!(hot.schema_version, SchemaVersion(2));
         assert_eq!(hot.fields.get("amount_cents"), Some(&FieldValue::Int(2000)));
 
-
         // Background cold-row backfill: rate-limited to 2 rows/sec, burst capacity 2.
         let mut sched = BackfillScheduler::new(SchemaVersion(2), 5, 2, 2, 0);
-
 
         // t=0ms: spends 2 tokens migrating rows 1 & 3, idempotently skips upgraded row 2, throttles at row 4.
         let r1 = sched.step_batch(0, &mut store, &reg).unwrap();
@@ -1114,23 +1091,22 @@ mod tests {
         assert!(r1.rate_limited);
         assert_eq!(r1.checkpoint.cursor_row_id, 3);
 
-
         // Simulate process restart: restore from checkpoint, refill 2 tokens at t=1000ms, finish rows 4 & 5.
-        let mut resumed =
-            BackfillScheduler::from_checkpoint(r1.checkpoint, 5, 2, 2, 1000);
+        let mut resumed = BackfillScheduler::from_checkpoint(r1.checkpoint, 5, 2, 2, 1000);
         let r2 = resumed.step_batch(1000, &mut store, &reg).unwrap();
         assert_eq!(r2.batch_migrated, 2);
         assert!(!r2.rate_limited);
-
 
         // Next batch confirms full scan completion.
         let r3 = resumed.step_batch(2000, &mut store, &reg).unwrap();
         assert!(r3.completed);
         for id in 1..=5u64 {
-            assert_eq!(store.get_raw(id).unwrap().envelope.schema_version, SchemaVersion(2));
+            assert_eq!(
+                store.get_raw(id).unwrap().envelope.schema_version,
+                SchemaVersion(2)
+            );
         }
     }
-
 
     #[test]
     fn zero_lock_pg_ddl_generates_expand_backfill_contract_plan() {
@@ -1152,7 +1128,6 @@ mod tests {
                 },
             ])
             .unwrap();
-
 
         assert_eq!(plan.expand.len(), 3);
         assert_eq!(plan.backfill.len(), 1);

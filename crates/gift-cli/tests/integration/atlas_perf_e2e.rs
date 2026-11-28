@@ -145,7 +145,10 @@ fn gate50_unified_deep_check_workspace_build_and_real_design_dst() {
     };
     let good_src = std::fs::read_to_string(&ws_vault).unwrap();
     let good_rep = gift_v1_frontend::real_design_dst::run_real_user_design_dst(&good_src, &cfg);
-    assert_eq!(good_rep.failed, 0, "valid Vault must pass 100-seed real DST");
+    assert_eq!(
+        good_rep.failed, 0,
+        "valid Vault must pass 100-seed real DST"
+    );
 
     let buggy_src = r#"
         design LeakyVault {
@@ -157,7 +160,10 @@ fn gate50_unified_deep_check_workspace_build_and_real_design_dst() {
         }
     "#;
     let bad_rep = gift_v1_frontend::real_design_dst::run_real_user_design_dst(buggy_src, &cfg);
-    assert!(bad_rep.failed > 0, "buggy LeakyVault must be caught by real DST");
+    assert!(
+        bad_rep.failed > 0,
+        "buggy LeakyVault must be caught by real DST"
+    );
 
     let _ = std::fs::remove_dir_all(&flat_ws_dir);
     let _ = std::fs::remove_dir_all(&ws_out);
@@ -185,7 +191,10 @@ fn gate50_extreme_perf_zero_alloc_rustc_opt3_benchmark_and_middleware_ports() {
         ]),
         operations: vec![(
             "settle_transfer".to_string(),
-            vec![("account_id".into(), "String".into()), ("amount".into(), "i128".into())],
+            vec![
+                ("account_id".into(), "String".into()),
+                ("amount".into(), "i128".into()),
+            ],
             "Result<i128, PortError>".to_string(),
         )],
     };
@@ -203,8 +212,14 @@ fn gate50_extreme_perf_zero_alloc_rustc_opt3_benchmark_and_middleware_ports() {
 
     let engine_rs = emit_zero_alloc_step_engine(
         "UltraLedger",
-        &[("balance".into(), "i128".into()), ("escrow".into(), "i128".into())],
-        &[("Deposit".into(), "i128".into()), ("Lock".into(), "i128".into())],
+        &[
+            ("balance".into(), "i128".into()),
+            ("escrow".into(), "i128".into()),
+        ],
+        &[
+            ("Deposit".into(), "i128".into()),
+            ("Lock".into(), "i128".into()),
+        ],
     );
     audit_zero_alloc_hot_path(&engine_rs).expect("hot path must have zero heap allocations");
 
@@ -236,7 +251,9 @@ fn gate50_extreme_perf_zero_alloc_rustc_opt3_benchmark_and_middleware_ports() {
     );
 
     let t0 = Instant::now();
-    let run = Command::new(&bench_bin).output().expect("run 1M-step bench");
+    let run = Command::new(&bench_bin)
+        .output()
+        .expect("run 1M-step bench");
     let wall_ms = t0.elapsed().as_millis();
     assert!(run.status.success());
     let stdout = String::from_utf8_lossy(&run.stdout);
@@ -244,7 +261,10 @@ fn gate50_extreme_perf_zero_alloc_rustc_opt3_benchmark_and_middleware_ports() {
         stdout.contains("OK_1M_STEPS"),
         "unexpected bench output: {stdout}"
     );
-    assert!(wall_ms < 5_000, "1M zero-alloc steps took too long: {wall_ms}ms");
+    assert!(
+        wall_ms < 5_000,
+        "1M zero-alloc steps took too long: {wall_ms}ms"
+    );
 
     // 4. Verify Closures/HOF & Structured Concurrency lowering
     let hof = gift_v1_frontend::closures_hof_lowering::lower_hof_pipeline_to_rust(
@@ -263,7 +283,10 @@ fn gate50_extreme_perf_zero_alloc_rustc_opt3_benchmark_and_middleware_ports() {
 
     let conc = gift_v1_frontend::structured_concurrency_lowering::lower_concurrency_to_rust(
         &gift_v1_frontend::structured_concurrency_lowering::ConcurrencyBlock::Parallel {
-            branches: vec![("a".into(), "fetch_a()".into()), ("b".into(), "fetch_b()".into())],
+            branches: vec![
+                ("a".into(), "fetch_a()".into()),
+                ("b".into(), "fetch_b()".into()),
+            ],
         },
     );
     assert!(!conc.is_empty());

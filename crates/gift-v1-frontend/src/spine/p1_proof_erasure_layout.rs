@@ -6,29 +6,40 @@
 //! for Gift P-1 (`p1_proof_erasure_layout`).
 //!
 //! Responsibilities:
-//! 1. **Zero-Padding Alignment Layout**:
-//!    - Computes exact `(size, align)` for every P-1 field type (`Bool`/`U8` -> `(1, 1)`,
+//!
+//!   **Zero-Padding Alignment Layout**:
+//!
+//!   Computes exact `(size, align)` for every P-1 field type (`Bool`/`U8` -> `(1, 1)`,
 //!      `I32`/`U32` -> `(4, 4)`, `I64`/`U64`/`Int`/`Decimal` -> `(8, 8)`,
 //!      `I128`/`U128` -> `(16, 16)`, `String`/`Vec` -> `(24, 8)`, plus enums,
 //!      nested records, and standard generic wrappers).
-//!    - Reorders struct fields deterministically by `(align DESC, size DESC, name ASC)`
+//!
+//!   Reorders struct fields deterministically by `(align DESC, size DESC, name ASC)`
 //!      to eliminate interior padding and reports exact `original_size`,
 //!      `optimized_size`, and `padding_bytes_saved`.
-//!    - Automatically classifies small all-`Copy` value types (`optimized_size <= 24`)
+//!
+//!   Automatically classifies small all-`Copy` value types (`optimized_size <= 24`)
 //!      for zero-heap pass-by-value `#[derive(Copy, Clone)]`.
-//! 2. **Wall 2 Proof-Erasure Engine**:
-//!    - Consumes `&crate::Program` and `&crate::spine_stage5_verify::P1VerificationCertificate`.
-//!    - Performs sound `i128` interval and guard-refinement analysis gated strictly on
+//!
+//!   **Wall 2 Proof-Erasure Engine**:
+//!
+//!   Consumes `&crate::Program` and `&crate::spine_stage5_verify::P1VerificationCertificate`.
+//!
+//!   Performs sound `i128` interval and guard-refinement analysis gated strictly on
 //!      Wall 2 certification (`cert.verified && !cert.wall2_gfc1_tag.is_empty()`).
-//!    - Emits [`ProofErasurePlan`] recording `erased_overflow_ops`,
+//!
+//!   Emits [`ProofErasurePlan`] recording `erased_overflow_ops`,
 //!      `erased_bounds_checks`, `erased_div_zero_checks`, `total_erased_checks`,
 //!      `residual_runtime_checks`, and per-function `#[inline]` / `#[inline(always)]`
 //!      hints.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections only
-//! - Zero proof laundering: unverified certificates erase zero checks
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections only
+//!
+//!   Zero proof laundering: unverified certificates erase zero checks
 
 use crate::spine_stage5_verify::P1VerificationCertificate;
 use crate::{
@@ -227,7 +238,11 @@ fn resolve_type_layout(
         Type::Int => (8, 8, true),
         Type::Named(name) => {
             if let Some(enum_decl) = enums.get(name) {
-                let size = if enum_decl.variants.len() <= 256 { 1 } else { 2 };
+                let size = if enum_decl.variants.len() <= 256 {
+                    1
+                } else {
+                    2
+                };
                 return (size, size, true);
             }
             if let Some(rec_decl) = records.get(name) {
@@ -283,7 +298,9 @@ fn resolve_type_layout(
 }
 
 /// Computes `(placed_fields, total_size, struct_align)` in exact `#[repr(C)]` order.
-fn pack_fields_in_order(fields: &[(String, String, usize, usize, bool)]) -> (Vec<FieldLayout>, usize, usize) {
+fn pack_fields_in_order(
+    fields: &[(String, String, usize, usize, bool)],
+) -> (Vec<FieldLayout>, usize, usize) {
     let mut placed = Vec::with_capacity(fields.len());
     let mut offset: usize = 0;
     let mut max_align: usize = 1;
@@ -367,7 +384,13 @@ pub fn optimize_record_layout(record: &RecordDecl) -> StructLayoutPlan {
     let records = BTreeMap::new();
     let enums = BTreeMap::new();
     let mut visiting = BTreeSet::new();
-    compute_record_layout(&record.name, &record.fields, &records, &enums, &mut visiting)
+    compute_record_layout(
+        &record.name,
+        &record.fields,
+        &records,
+        &enums,
+        &mut visiting,
+    )
 }
 
 // ============================================================================
@@ -449,8 +472,12 @@ fn eval_i64_arith_bounds(op: BinOp, lhs: ValueBounds, rhs: ValueBounds) -> Optio
         return None;
     }
     let (lo, hi) = match op {
-        BinOp::Add | BinOp::CheckedAdd => (lhs.min.checked_add(rhs.min)?, lhs.max.checked_add(rhs.max)?),
-        BinOp::Sub | BinOp::CheckedSub => (lhs.min.checked_sub(rhs.max)?, lhs.max.checked_sub(rhs.min)?),
+        BinOp::Add | BinOp::CheckedAdd => {
+            (lhs.min.checked_add(rhs.min)?, lhs.max.checked_add(rhs.max)?)
+        }
+        BinOp::Sub | BinOp::CheckedSub => {
+            (lhs.min.checked_sub(rhs.max)?, lhs.max.checked_sub(rhs.min)?)
+        }
         BinOp::Mul | BinOp::CheckedMul => {
             let p1 = lhs.min.checked_mul(rhs.min)?;
             let p2 = lhs.min.checked_mul(rhs.max)?;
@@ -500,7 +527,8 @@ fn eval_i64_div_mod_bounds(
                 let q2 = l.min.checked_div(r.max)?;
                 let q3 = l.max.checked_div(r.min)?;
                 let q4 = l.max.checked_div(r.max)?;
-                let out = ValueBounds::range(q1.min(q2).min(q3).min(q4), q1.max(q2).max(q3).max(q4));
+                let out =
+                    ValueBounds::range(q1.min(q2).min(q3).min(q4), q1.max(q2).max(q3).max(q4));
                 if out.fits_i64() { Some(out) } else { None }
             } else {
                 // `r.non_zero` with interval spanning 0: quotient bounded by `[-max_abs(l), max_abs(l)]`.
@@ -575,10 +603,10 @@ fn refine_env_from_guard(cond: &Expr, env: &mut BTreeMap<String, ValueBounds>) {
                 apply_var_const_refinement(var, *op, c, env);
             }
             // Pattern 2: `const <op> var` (flip operator)
-            if let (Some(c), Expr::Var(var)) = (literal_int_value(lhs), rhs.as_ref()) {
-                if let Some(flipped) = flip_comparison(*op) {
-                    apply_var_const_refinement(var, flipped, c, env);
-                }
+            if let (Some(c), Expr::Var(var)) = (literal_int_value(lhs), rhs.as_ref())
+                && let Some(flipped) = flip_comparison(*op)
+            {
+                apply_var_const_refinement(var, flipped, c, env);
             }
             // Pattern 3: `var1 <op> var2` (transfer upper/lower bounds and mark index in-bounds)
             if let (Expr::Var(left_var), Expr::Var(right_var)) = (lhs.as_ref(), rhs.as_ref()) {
@@ -586,10 +614,10 @@ fn refine_env_from_guard(cond: &Expr, env: &mut BTreeMap<String, ValueBounds>) {
             }
         }
         Expr::Block(block) => {
-            if block.stmts.is_empty() {
-                if let Some(tail) = block.tail.as_deref() {
-                    refine_env_from_guard(tail, env);
-                }
+            if block.stmts.is_empty()
+                && let Some(tail) = block.tail.as_deref()
+            {
+                refine_env_from_guard(tail, env);
             }
         }
         _ => {}
@@ -651,10 +679,8 @@ fn apply_var_var_refinement(
             let mut updated = left_existing.unwrap_or(ValueBounds::range(0, I64_MAX_I128));
             updated.in_bounds = true;
             if let Some(rb) = right_existing {
-                updated = updated.intersect(ValueBounds::range(
-                    I64_MIN_I128,
-                    rb.max.saturating_sub(1),
-                ));
+                updated =
+                    updated.intersect(ValueBounds::range(I64_MIN_I128, rb.max.saturating_sub(1)));
             }
             env.insert(left_var.to_string(), updated);
         }
@@ -680,10 +706,8 @@ fn apply_var_var_refinement(
             let mut updated = right_existing.unwrap_or(ValueBounds::range(0, I64_MAX_I128));
             updated.in_bounds = true;
             if let Some(lb) = left_existing {
-                updated = updated.intersect(ValueBounds::range(
-                    I64_MIN_I128,
-                    lb.max.saturating_sub(1),
-                ));
+                updated =
+                    updated.intersect(ValueBounds::range(I64_MIN_I128, lb.max.saturating_sub(1)));
             }
             env.insert(right_var.to_string(), updated);
         }
@@ -788,14 +812,14 @@ impl ErasureWalkState {
                 let _ = self.walk_expr(value, env);
             }
             Stmt::Expr { expr, .. } => {
-                if let Expr::Call { name, args } = expr {
-                    if is_guard_assertion_call(name) {
-                        for arg in args {
-                            let _ = self.walk_expr(arg, env);
-                            refine_env_from_guard(arg, env);
-                        }
-                        return;
+                if let Expr::Call { name, args } = expr
+                    && is_guard_assertion_call(name)
+                {
+                    for arg in args {
+                        let _ = self.walk_expr(arg, env);
+                        refine_env_from_guard(arg, env);
                     }
+                    return;
                 }
                 let _ = self.walk_expr(expr, env);
             }
@@ -1080,20 +1104,18 @@ fn analyze_design_transitions(
                 DesignSpecItem::ConservesPair(a, b) => {
                     if let (Some(&ia), Some(&ib)) =
                         (init_map.get(a.as_str()), init_map.get(b.as_str()))
+                        && let Some(total) = ia.checked_add(ib)
+                        && (0..=I64_MAX_I128).contains(&total)
                     {
-                        if let Some(total) = ia.checked_add(ib) {
-                            if total >= 0 && total <= I64_MAX_I128 {
-                                base_env.insert(a.clone(), ValueBounds::range(0, total));
-                                base_env.insert(b.clone(), ValueBounds::range(0, total));
-                            }
-                        }
+                        base_env.insert(a.clone(), ValueBounds::range(0, total));
+                        base_env.insert(b.clone(), ValueBounds::range(0, total));
                     }
                 }
                 DesignSpecItem::ConservesSingle(a) => {
-                    if let Some(&ia) = init_map.get(a.as_str()) {
-                        if ia >= 0 && ia <= I64_MAX_I128 {
-                            base_env.insert(a.clone(), ValueBounds::range(0, ia));
-                        }
+                    if let Some(&ia) = init_map.get(a.as_str())
+                        && (0..=I64_MAX_I128).contains(&ia)
+                    {
+                        base_env.insert(a.clone(), ValueBounds::range(0, ia));
                     }
                 }
                 DesignSpecItem::Must(cond) => {
@@ -1161,8 +1183,7 @@ fn analyze_single_transition(
     *erased_overflow_ops = erased_overflow_ops.saturating_add(walk.erased_overflow_ops);
     *erased_bounds_checks = erased_bounds_checks.saturating_add(walk.erased_bounds_checks);
     *erased_div_zero_checks = erased_div_zero_checks.saturating_add(walk.erased_div_zero_checks);
-    *residual_runtime_checks =
-        residual_runtime_checks.saturating_add(walk.residual_runtime_checks);
+    *residual_runtime_checks = residual_runtime_checks.saturating_add(walk.residual_runtime_checks);
     erased_sites.extend(walk.erased_sites);
 }
 
@@ -1210,7 +1231,13 @@ pub fn build_p1_proof_erasure_and_layout(
                 .map(|st| {
                     let (size, align, is_copy) =
                         resolve_type_layout(&st.ty, &record_map, &enum_map, &mut visiting);
-                    (st.name.clone(), st.ty.to_gift_string(), size, align, is_copy)
+                    (
+                        st.name.clone(),
+                        st.ty.to_gift_string(),
+                        size,
+                        align,
+                        is_copy,
+                    )
                 })
                 .collect();
             design_state_layouts.push(compute_layout_from_specs(
@@ -1249,8 +1276,7 @@ pub fn build_p1_proof_erasure_and_layout(
     let mut erased_sites = Vec::new();
 
     for fn_decl in &program.functions {
-        let (fn_plan, sites) =
-            analyze_function(fn_decl, wall2_certified, has_cert_obligations);
+        let (fn_plan, sites) = analyze_function(fn_decl, wall2_certified, has_cert_obligations);
         erased_overflow_ops = erased_overflow_ops.saturating_add(fn_plan.erased_overflow_ops);
         erased_bounds_checks = erased_bounds_checks.saturating_add(fn_plan.erased_bounds_checks);
         erased_div_zero_checks =
@@ -1663,11 +1689,11 @@ mod tests {
         assert_eq!(ep.total_erased_checks, 4);
         assert_eq!(ep.residual_runtime_checks, 1);
 
-        assert_eq!(ep.fn_inline_hints.get("const_add"), Some(&InlineHint::Always));
         assert_eq!(
-            InlineHint::Always.as_rust_attr(),
-            Some("#[inline(always)]")
+            ep.fn_inline_hints.get("const_add"),
+            Some(&InlineHint::Always)
         );
+        assert_eq!(InlineHint::Always.as_rust_attr(), Some("#[inline(always)]"));
         assert_eq!(
             ep.fn_inline_hints.get("sum_first_ten"),
             Some(&InlineHint::Standard)

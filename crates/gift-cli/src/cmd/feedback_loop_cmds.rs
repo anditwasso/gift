@@ -33,8 +33,7 @@ const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 const USAGE_FEEDBACK_INGEST: &str =
     "Usage: giftc feedback-ingest <event.json> [--out-dir <dir>] [--json]";
 const USAGE_SPEC_TRACE: &str = "Usage: giftc spec-trace <file.gift> [--json]";
-const USAGE_EVIDENCE_GATE: &str =
-    "Usage: giftc evidence-gate <file.gift> [--zone <a|b|c>] [--require-req <id>]... [--zone-a-min <draft|guarded|dst|proven>] [--proof-digest <hex>] [--verified-evidence <draft|guarded|dst|proven>] [--json]";
+const USAGE_EVIDENCE_GATE: &str = "Usage: giftc evidence-gate <file.gift> [--zone <a|b|c>] [--require-req <id>]... [--zone-a-min <draft|guarded|dst|proven>] [--proof-digest <hex>] [--verified-evidence <draft|guarded|dst|proven>] [--json]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ParseOutcome<T> {
@@ -142,7 +141,10 @@ fn validate_safe_out_dir(raw_dir: &str) -> Result<PathBuf, String> {
                     "E-IO-PATH: path traversal `..` in `--out-dir` (`{trimmed}`) is forbidden"
                 ));
             }
-            Component::Prefix(_) | Component::RootDir | Component::CurDir | Component::Normal(_) => {
+            Component::Prefix(_)
+            | Component::RootDir
+            | Component::CurDir
+            | Component::Normal(_) => {
                 cur.push(comp);
                 reject_symlink_path(&cur)?;
             }
@@ -179,7 +181,9 @@ fn validate_safe_rel_filename(rel: &str) -> Result<PathBuf, String> {
         }
     }
     if !has_normal {
-        return Err(format!("E-IO-PATH: invalid relative output filename `{rel}`"));
+        return Err(format!(
+            "E-IO-PATH: invalid relative output filename `{rel}`"
+        ));
     }
     Ok(path.to_path_buf())
 }
@@ -248,7 +252,9 @@ fn emit_json_envelope<T: Serialize>(
             Err(io_code) => io_code,
         },
         Err(err) => {
-            write_stderr_str(&format!("E-CLI-JSON: failed to serialize `{command}` envelope: {err}"));
+            write_stderr_str(&format!(
+                "E-CLI-JSON: failed to serialize `{command}` envelope: {err}"
+            ));
             GiftExitCode::UsageOrIo.as_i32()
         }
     }
@@ -301,7 +307,9 @@ fn emit_cli_error(
 
 fn parse_feedback_ingest_args(args: &[String]) -> Result<ParseOutcome<FeedbackIngestArgs>, String> {
     if args.is_empty() {
-        return Err(format!("missing <event.json> argument\n{USAGE_FEEDBACK_INGEST}"));
+        return Err(format!(
+            "missing <event.json> argument\n{USAGE_FEEDBACK_INGEST}"
+        ));
     }
     let mut event_json_path: Option<String> = None;
     let mut out_dir: Option<String> = None;
@@ -335,9 +343,7 @@ fn parse_feedback_ingest_args(args: &[String]) -> Result<ParseOutcome<FeedbackIn
                 idx = idx.saturating_add(1);
             }
             other if other.starts_with('-') => {
-                return Err(format!(
-                    "unknown option `{other}`\n{USAGE_FEEDBACK_INGEST}"
-                ));
+                return Err(format!("unknown option `{other}`\n{USAGE_FEEDBACK_INGEST}"));
             }
             positional => {
                 if event_json_path.is_some() {
@@ -352,7 +358,9 @@ fn parse_feedback_ingest_args(args: &[String]) -> Result<ParseOutcome<FeedbackIn
     }
 
     let Some(path) = event_json_path else {
-        return Err(format!("missing <event.json> argument\n{USAGE_FEEDBACK_INGEST}"));
+        return Err(format!(
+            "missing <event.json> argument\n{USAGE_FEEDBACK_INGEST}"
+        ));
     };
 
     Ok(ParseOutcome::Parsed(FeedbackIngestArgs {
@@ -421,9 +429,7 @@ fn parse_evidence_gate_args(args: &[String]) -> Result<ParseOutcome<EvidenceGate
             }
             "--zone" => {
                 let Some(val) = args.get(idx.saturating_add(1)) else {
-                    return Err(format!(
-                        "missing value for `--zone`\n{USAGE_EVIDENCE_GATE}"
-                    ));
+                    return Err(format!("missing value for `--zone`\n{USAGE_EVIDENCE_GATE}"));
                 };
                 zone = ExecutionZone::parse(val)
                     .map_err(|err| format!("{err}\n{USAGE_EVIDENCE_GATE}"))?;
@@ -563,7 +569,10 @@ fn format_feedback_ingest_text(output: &FeedbackIngestCliOutput) -> String {
     lines.push(format!("approval_hole: {}", report.approval_hole));
     lines.push(format!("sha256: {}", report.sha256_fingerprint));
     if !output.written_files.is_empty() {
-        lines.push(format!("written_files: {}", output.written_files.join(", ")));
+        lines.push(format!(
+            "written_files: {}",
+            output.written_files.join(", ")
+        ));
     }
     lines.push("--- constraint_patch ---".to_string());
     lines.push(report.constraint_patch_gift.clone());
@@ -957,18 +966,11 @@ mod tests {
             }))
         );
 
-        let invalid_tier = parse_evidence_gate_args(&[
-            s("ledger.gift"),
-            s("--zone-a-min"),
-            s("unknown_tier"),
-        ]);
+        let invalid_tier =
+            parse_evidence_gate_args(&[s("ledger.gift"), s("--zone-a-min"), s("unknown_tier")]);
         assert!(invalid_tier.is_err());
 
-        let invalid_zone = parse_evidence_gate_args(&[
-            s("ledger.gift"),
-            s("--zone"),
-            s("z"),
-        ]);
+        let invalid_zone = parse_evidence_gate_args(&[s("ledger.gift"), s("--zone"), s("z")]);
         assert!(invalid_zone.is_err());
     }
 

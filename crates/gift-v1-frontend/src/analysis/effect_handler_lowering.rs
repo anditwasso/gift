@@ -6,11 +6,15 @@
 //! Static Evidence-Passing Lowering for Gift v1.0.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Sound capability attenuation partial order (`DbTx <: DbRead`, `NetFull <: NetAllowlist`,
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Sound capability attenuation partial order (`DbTx <: DbRead`, `NetFull <: NetAllowlist`,
 //!   `∀c. c <: Pure`; strictly forbids capability escalation such as `DbRead -> DbTx`)
-//! - Zero-cost static-dispatch monomorphized Rust evidence-passing lowering
+//!
+//!   Zero-cost static-dispatch monomorphized Rust evidence-passing lowering
 //!   (`pub fn <name><E: <Trait>>(ev: &mut E, ...)`, zero `dyn` / heap allocation)
 
 use serde::{Deserialize, Serialize};
@@ -87,10 +91,14 @@ impl fmt::Display for CapKind {
 /// requested capability `to` (`from <: to` in the capability attenuation order).
 ///
 /// Permitted attenuations:
-/// - Reflexive: `c -> c` for all `c`
-/// - Database narrowing: `DbTx -> DbRead` (`Db.Tx <: Db.Read`)
-/// - Network narrowing: `NetFull -> NetAllowlist` (`Net.Full <: Net.Allowlist`)
-/// - Dropping effects: `c -> Pure` for all `c`
+///
+///   Reflexive: `c -> c` for all `c`
+///
+///   Database narrowing: `DbTx -> DbRead` (`Db.Tx <: Db.Read`)
+///
+///   Network narrowing: `NetFull -> NetAllowlist` (`Net.Full <: Net.Allowlist`)
+///
+///   Dropping effects: `c -> Pure` for all `c`
 ///
 /// All escalations (including `DbRead -> DbTx`, `NetAllowlist -> NetFull`,
 /// `Pure -> <effect>`, and cross-domain coercions) return `false`.
@@ -299,12 +307,14 @@ impl EffectLoweringEnv {
 
     /// Verifies that `caller` may invoke `callee` without capability escalation.
     pub fn verify_call_attenuation(&self, caller: &str, callee: &str) -> Result<(), String> {
-        let caller_row = self.fn_effects.get(caller).ok_or_else(|| {
-            format!("{ERR_EFFECT_UNHANDLED}: unknown caller function `{caller}`")
-        })?;
-        let callee_row = self.fn_effects.get(callee).ok_or_else(|| {
-            format!("{ERR_EFFECT_UNHANDLED}: unknown callee function `{callee}`")
-        })?;
+        let caller_row = self
+            .fn_effects
+            .get(caller)
+            .ok_or_else(|| format!("{ERR_EFFECT_UNHANDLED}: unknown caller function `{caller}`"))?;
+        let callee_row = self
+            .fn_effects
+            .get(callee)
+            .ok_or_else(|| format!("{ERR_EFFECT_UNHANDLED}: unknown callee function `{callee}`"))?;
         caller_row.verify_attenuation_to(callee_row)
     }
 
@@ -355,7 +365,10 @@ mod tests {
     fn cap_attenuation_is_reflexive_transitive_and_antisymmetric() {
         // Reflexivity
         for &c in &CapKind::ALL {
-            assert!(can_attenuate(c, c), "expected reflexive attenuation for {c:?}");
+            assert!(
+                can_attenuate(c, c),
+                "expected reflexive attenuation for {c:?}"
+            );
             assert!(can_attenuate(c, CapKind::Pure), "expected {c:?} -> Pure");
         }
 
@@ -447,15 +460,24 @@ mod tests {
     #[test]
     fn effect_row_and_lowering_env_enforce_attenuation() {
         let mut env = EffectLoweringEnv::new();
-        env.register_fn("tx_handler", EffectRow::from_caps([CapKind::DbTx, CapKind::NetFull]));
+        env.register_fn(
+            "tx_handler",
+            EffectRow::from_caps([CapKind::DbTx, CapKind::NetFull]),
+        );
         env.register_fn(
             "readonly_audit",
             EffectRow::from_caps([CapKind::DbRead, CapKind::NetAllowlist]),
         );
         env.register_fn("pure_helper", EffectRow::pure());
 
-        assert!(env.verify_call_attenuation("tx_handler", "readonly_audit").is_ok());
-        assert!(env.verify_call_attenuation("readonly_audit", "pure_helper").is_ok());
+        assert!(
+            env.verify_call_attenuation("tx_handler", "readonly_audit")
+                .is_ok()
+        );
+        assert!(
+            env.verify_call_attenuation("readonly_audit", "pure_helper")
+                .is_ok()
+        );
 
         let err = env
             .verify_call_attenuation("readonly_audit", "tx_handler")
@@ -472,7 +494,10 @@ mod tests {
                 "ev.query(acct)",
             )
             .expect("DbTx -> DbRead attenuation must succeed");
-        assert!(lowered.contains("pub fn audit_account<E: GiftDbReadEv>(ev: &mut E, acct: i128) -> i128"));
+        assert!(
+            lowered
+                .contains("pub fn audit_account<E: GiftDbReadEv>(ev: &mut E, acct: i128) -> i128")
+        );
         assert_eq!(env.lowered_items().len(), 1);
     }
 }

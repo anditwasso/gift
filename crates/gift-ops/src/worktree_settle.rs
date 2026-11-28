@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-
 static WORKTREE_SEQ: AtomicU64 = AtomicU64::new(1);
-
 
 /// Validates a Git branch name against option injection (leading `-`), path traversal (`..`),
 /// control characters, whitespace, and illegal Git ref characters.
@@ -54,7 +52,6 @@ pub fn validate_git_branch_name(branch: &str) -> OpsResult<()> {
     Ok(())
 }
 
-
 /// Worktree settlement policy enforcing path boundaries and change-size limits.
 #[derive(Debug, Clone)]
 pub struct SettlementPolicy {
@@ -66,7 +63,6 @@ pub struct SettlementPolicy {
     pub max_changed_files: usize,
 }
 
-
 impl Default for SettlementPolicy {
     fn default() -> Self {
         Self {
@@ -77,7 +73,6 @@ impl Default for SettlementPolicy {
     }
 }
 
-
 /// Deterministic diff audit report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffAudit {
@@ -85,7 +80,6 @@ pub struct DiffAudit {
     pub diff_blake3: String,
     pub diff_bytes: usize,
 }
-
 
 /// Receipt for an atomic merge settlement.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,7 +90,6 @@ pub struct SettlementReceipt {
     pub diff_audit: DiffAudit,
 }
 
-
 /// Isolated Git worktree settler.
 #[derive(Debug, Clone)]
 pub struct WorktreeSettler {
@@ -104,7 +97,6 @@ pub struct WorktreeSettler {
     worktree_base_dir: PathBuf,
     policy: SettlementPolicy,
 }
-
 
 impl WorktreeSettler {
     pub fn new(
@@ -119,7 +111,6 @@ impl WorktreeSettler {
         }
     }
 
-
     /// Dirty-state gate: fails closed if any uncommitted or untracked files are present.
     pub fn assert_clean(dir: &Path) -> OpsResult<()> {
         let out = run_git(dir, &["status", "--porcelain=v1", "--untracked-files=all"])?;
@@ -132,16 +123,10 @@ impl WorktreeSettler {
         Ok(())
     }
 
-
     /// Creates an isolated Git worktree and temporary settlement branch.
-    pub fn open_isolated(
-        &self,
-        task_id: &str,
-        target_branch: &str,
-    ) -> OpsResult<IsolatedWorktree> {
+    pub fn open_isolated(&self, task_id: &str, target_branch: &str) -> OpsResult<IsolatedWorktree> {
         validate_git_branch_name(target_branch)?;
         Self::assert_clean(&self.repo_root)?;
-
 
         let target_ref = format!("refs/heads/{target_branch}");
         let base_commit = run_git(
@@ -151,23 +136,28 @@ impl WorktreeSettler {
         .trim()
         .to_string();
 
-
         fs::create_dir_all(&self.worktree_base_dir).map_err(|source| OpsError::Io {
             context: format!("创建 worktree 基目录 {}", self.worktree_base_dir.display()),
             source,
         })?;
 
-
         let seq = WORKTREE_SEQ.fetch_add(1, Ordering::Relaxed);
         let sanitized_task: String = task_id
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let wt_branch = format!("gift-wt/{sanitized_task}-{seq}");
         validate_git_branch_name(&wt_branch)?;
-        let wt_path = self.worktree_base_dir.join(format!("{sanitized_task}-{seq}"));
+        let wt_path = self
+            .worktree_base_dir
+            .join(format!("{sanitized_task}-{seq}"));
         let wt_path_str = wt_path.to_string_lossy().to_string();
-
 
         run_git(
             &self.repo_root,
@@ -182,7 +172,6 @@ impl WorktreeSettler {
             ],
         )?;
 
-
         Ok(IsolatedWorktree {
             repo_root: self.repo_root.clone(),
             worktree_path: wt_path,
@@ -195,7 +184,6 @@ impl WorktreeSettler {
     }
 }
 
-
 /// RAII-managed isolated Git worktree that cleans up its temporary worktree and branch on drop.
 pub struct IsolatedWorktree {
     repo_root: PathBuf,
@@ -207,17 +195,14 @@ pub struct IsolatedWorktree {
     cleaned: bool,
 }
 
-
 impl IsolatedWorktree {
     pub fn path(&self) -> &Path {
         &self.worktree_path
     }
 
-
     pub fn base_commit(&self) -> &str {
         &self.base_commit
     }
-
 
     /// Audits the deterministic diff of `base_commit..HEAD` on the isolated branch:
     /// 1. Requires the isolated worktree to have no uncommitted dirty files
@@ -226,13 +211,11 @@ impl IsolatedWorktree {
     pub fn audit_deterministic_diff(&self) -> OpsResult<DiffAudit> {
         WorktreeSettler::assert_clean(&self.worktree_path)?;
 
-
         let range = format!("{}..HEAD", self.base_commit);
         let raw_names = run_git_bytes(
             &self.worktree_path,
             &["diff", "--name-only", "-z", &range, "--"],
         )?;
-
 
         let mut sorted_files = BTreeSet::new();
         for chunk in raw_names.split(|b| *b == 0) {
@@ -243,7 +226,6 @@ impl IsolatedWorktree {
             sorted_files.insert(path_str);
         }
 
-
         if sorted_files.len() > self.policy.max_changed_files {
             return Err(OpsError::PolicyViolation(format!(
                 "变更文件数 {} 超过上限 {}",
@@ -251,7 +233,6 @@ impl IsolatedWorktree {
                 self.policy.max_changed_files
             )));
         }
-
 
         for file in &sorted_files {
             for forbidden in &self.policy.forbidden_prefixes {
@@ -274,7 +255,6 @@ impl IsolatedWorktree {
             }
         }
 
-
         let changed_files: Vec<String> = sorted_files.into_iter().collect();
         let mut diff_args: Vec<&str> = vec![
             "diff",
@@ -289,7 +269,6 @@ impl IsolatedWorktree {
             diff_args.push(f.as_str());
         }
 
-
         let diff_bytes = if changed_files.is_empty() {
             Vec::new()
         } else {
@@ -297,14 +276,12 @@ impl IsolatedWorktree {
         };
         let diff_blake3 = blake3::hash(&diff_bytes).to_hex().to_string();
 
-
         Ok(DiffAudit {
             changed_files,
             diff_blake3,
             diff_bytes: diff_bytes.len(),
         })
     }
-
 
     /// Atomic merge settlement:
     /// 1. Re-verifies both the primary repository and the worktree are clean
@@ -317,22 +294,19 @@ impl IsolatedWorktree {
         WorktreeSettler::assert_clean(&self.repo_root)?;
         let diff_audit = self.audit_deterministic_diff()?;
 
-
-        if let Some(expected) = expected_diff_blake3 {
-            if diff_audit.diff_blake3 != expected {
-                return Err(OpsError::DiffHashMismatch {
-                    expected: expected.to_string(),
-                    actual: diff_audit.diff_blake3,
-                });
-            }
+        if let Some(expected) = expected_diff_blake3
+            && diff_audit.diff_blake3 != expected
+        {
+            return Err(OpsError::DiffHashMismatch {
+                expected: expected.to_string(),
+                actual: diff_audit.diff_blake3,
+            });
         }
-
 
         validate_git_branch_name(&self.target_branch)?;
         let settled_commit = run_git(&self.worktree_path, &["rev-parse", "--verify", "HEAD"])?
             .trim()
             .to_string();
-
 
         let target_ref = format!("refs/heads/{}", self.target_branch);
         let current_target = run_git(
@@ -342,7 +316,6 @@ impl IsolatedWorktree {
         .trim()
         .to_string();
 
-
         if current_target != self.base_commit {
             return Err(OpsError::BaseRefDrifted {
                 branch: self.target_branch.clone(),
@@ -351,10 +324,9 @@ impl IsolatedWorktree {
             });
         }
 
-
         // If the primary repo currently has the target branch checked out, fast-forward with `--ff-only`; otherwise advance atomically via `git update-ref` CAS.
-        let head_symref = run_git(&self.repo_root, &["symbolic-ref", "-q", "HEAD"])
-            .unwrap_or_default();
+        let head_symref =
+            run_git(&self.repo_root, &["symbolic-ref", "-q", "HEAD"]).unwrap_or_default();
         if head_symref.trim() == target_ref {
             run_git(
                 &self.repo_root,
@@ -373,9 +345,7 @@ impl IsolatedWorktree {
             )?;
         }
 
-
         self.cleanup_now();
-
 
         Ok(SettlementReceipt {
             target_branch: self.target_branch.clone(),
@@ -384,7 +354,6 @@ impl IsolatedWorktree {
             diff_audit,
         })
     }
-
 
     fn cleanup_now(&mut self) {
         if self.cleaned {
@@ -401,19 +370,16 @@ impl IsolatedWorktree {
     }
 }
 
-
 impl Drop for IsolatedWorktree {
     fn drop(&mut self) {
         self.cleanup_now();
     }
 }
 
-
 fn run_git(dir: &Path, args: &[&str]) -> OpsResult<String> {
     let bytes = run_git_bytes(dir, args)?;
     Ok(String::from_utf8_lossy(&bytes).to_string())
 }
-
 
 fn run_git_bytes(dir: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
     let output = Command::new("git")
@@ -425,7 +391,6 @@ fn run_git_bytes(dir: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
             source,
         })?;
 
-
     if !output.status.success() {
         return Err(OpsError::GitCommandFailed {
             cmd: format!("git {}", args.join(" ")),
@@ -435,12 +400,10 @@ fn run_git_bytes(dir: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
     Ok(output.stdout)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::TestTempDir as TempDir;
-
 
     fn init_test_repo() -> (TempDir, PathBuf) {
         let tmp = TempDir::new().expect("tempdir");
@@ -456,20 +419,20 @@ mod tests {
         (tmp, repo)
     }
 
-
     #[test]
     fn dirty_repo_is_blocked_and_clean_worktree_settles_atomically() {
         let (tmp, repo) = init_test_repo();
         let wt_dir = tmp.path().join("worktrees");
         let settler = WorktreeSettler::new(&repo, &wt_dir, SettlementPolicy::default());
 
-
         // 1. Dirty-state gate.
         fs::write(repo.join("untracked.tmp"), b"dirty").expect("dirty");
-        let dirty_err = settler.open_isolated("job-1", "main").err().expect("must fail");
+        let dirty_err = settler
+            .open_isolated("job-1", "main")
+            .err()
+            .expect("must fail");
         assert!(matches!(dirty_err, OpsError::DirtyWorktree { .. }));
         fs::remove_file(repo.join("untracked.tmp")).expect("clean");
-
 
         // 2. Isolated execution and atomic settlement.
         let wt = settler.open_isolated("job-2", "main").expect("open wt");
@@ -478,10 +441,8 @@ mod tests {
         run_git(wt.path(), &["add", "crates/ops.txt"]).expect("add");
         run_git(wt.path(), &["commit", "-m", "add ops artifact"]).expect("commit");
 
-
         let audit = wt.audit_deterministic_diff().expect("audit");
         assert_eq!(audit.changed_files, vec!["crates/ops.txt".to_string()]);
-
 
         let receipt = wt
             .settle_atomic(Some(&audit.diff_blake3))
@@ -493,13 +454,11 @@ mod tests {
         );
     }
 
-
     #[test]
     fn forbidden_legacy_prefix_is_rejected() {
         let (tmp, repo) = init_test_repo();
         let wt_dir = tmp.path().join("worktrees");
         let settler = WorktreeSettler::new(&repo, &wt_dir, SettlementPolicy::default());
-
 
         let wt = settler.open_isolated("job-3", "main").expect("open wt");
         fs::create_dir_all(wt.path().join("legacy/sec-ts-control-plane")).expect("mkdir");
@@ -511,16 +470,17 @@ mod tests {
         run_git(wt.path(), &["add", "."]).expect("add");
         run_git(wt.path(), &["commit", "-m", "touch legacy"]).expect("commit");
 
-
         let err = wt.audit_deterministic_diff().unwrap_err();
         assert!(matches!(err, OpsError::PolicyViolation(_)));
     }
 
-
     #[test]
     fn rejects_unsafe_git_branch_names() {
         for valid in ["main", "release/v1.0", "feat_ok-2"] {
-            assert!(validate_git_branch_name(valid).is_ok(), "should accept {valid}");
+            assert!(
+                validate_git_branch_name(valid).is_ok(),
+                "should accept {valid}"
+            );
         }
         for bad in [
             "",
@@ -545,7 +505,10 @@ mod tests {
             ".hidden",
         ] {
             let err = validate_git_branch_name(bad).unwrap_err();
-            assert!(matches!(err, OpsError::PolicyViolation(_)), "should reject {bad:?}");
+            assert!(
+                matches!(err, OpsError::PolicyViolation(_)),
+                "should reject {bad:?}"
+            );
         }
     }
 }

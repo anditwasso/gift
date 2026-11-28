@@ -16,6 +16,7 @@ use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use gift_v1_frontend::p1_ast_semantic_lifter::{SourceDialect, lift_source_to_gift};
 use gift_v1_frontend::p1_bidirectional_sourcemap::{
     BidirectionalSourceMap, remap_folded_flamegraph, remap_panic_backtrace,
@@ -23,29 +24,24 @@ use gift_v1_frontend::p1_bidirectional_sourcemap::{
 use gift_v1_frontend::p1_differential_shadow_oracle::{
     CodeMetricComparison, ShadowCase, evaluate_shadow_corpus, render_shadow_scorecard_markdown,
 };
+use gift_v1_frontend::p1_lift_sync_triage::{
+    GiftLiftLockfile, HoleTriageInput, HumanSymbolSnapshot, UpstreamSymbolSnapshot,
+    rank_holes_for_triage, render_sync_markdown, render_triage_markdown, sync_upstream_lockfile,
+};
 use gift_v1_frontend::p1_repo_lifter_scanner::{
     ForeignLang, LiftZone, is_safe_rel_path, render_scan_markdown, scan_directory_on_disk,
 };
 use gift_v1_frontend::p1_smtlib2_solver_bridge::{
     SmtQuerySpec, SolverBackend, emit_smtlib2_script, translate_smt_response,
 };
-use gift_v1_frontend::p1_lift_sync_triage::{
-    GiftLiftLockfile, HoleTriageInput, HumanSymbolSnapshot, UpstreamSymbolSnapshot,
-    rank_holes_for_triage, render_sync_markdown, render_triage_markdown, sync_upstream_lockfile,
-};
-use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use serde::{Deserialize, Serialize};
 
-const USAGE_LIFT_REPO: &str =
-    "Usage: giftc lift-repo <repo_dir> [--out <dir>] [--json]";
-const USAGE_COMPARE_REPO: &str =
-    "Usage: giftc compare-repo <corpus_json> [--json]";
+const USAGE_LIFT_REPO: &str = "Usage: giftc lift-repo <repo_dir> [--out <dir>] [--json]";
+const USAGE_COMPARE_REPO: &str = "Usage: giftc compare-repo <corpus_json> [--json]";
 const USAGE_REMAP_TRACE: &str =
     "Usage: giftc remap-trace --map <sourcemap.json> [--flamegraph] <trace_file>";
-const USAGE_SMT_CHECK: &str =
-    "Usage: giftc smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>] [--response <stdout.txt>] [--json]";
-const USAGE_HOLES_TRIAGE: &str =
-    "Usage: giftc holes-triage <holes_json> [--top <N>] [--json]";
+const USAGE_SMT_CHECK: &str = "Usage: giftc smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>] [--response <stdout.txt>] [--json]";
+const USAGE_HOLES_TRIAGE: &str = "Usage: giftc holes-triage <holes_json> [--top <N>] [--json]";
 const USAGE_SYNC_UPSTREAM: &str =
     "Usage: giftc sync-upstream <sync_manifest_json> [--out-lock <gift-lift.lock.json>] [--json]";
 
@@ -217,7 +213,9 @@ fn parse_lift_repo_args(args: &[String]) -> Result<ParseOutcome<LiftRepoArgs>, S
         match args[i].as_str() {
             "--out" => {
                 if i + 1 >= args.len() {
-                    return Err(String::from("E-LIFT-REPO-ARGS: --out requires a directory path"));
+                    return Err(String::from(
+                        "E-LIFT-REPO-ARGS: --out requires a directory path",
+                    ));
                 }
                 out_dir = Some(args[i + 1].clone());
                 i += 2;
@@ -299,10 +297,7 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
 
         let mut stem_counts: BTreeMap<PathBuf, usize> = BTreeMap::new();
         for unit in &report.units {
-            if !matches!(
-                unit.zone,
-                LiftZone::ZoneAPureCore | LiftZone::ZoneBIoPort
-            ) {
+            if !matches!(unit.zone, LiftZone::ZoneAPureCore | LiftZone::ZoneBIoPort) {
                 continue;
             }
             let base_out = Path::new(&unit.rel_path).with_extension("gift");
@@ -311,10 +306,7 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
         }
 
         for unit in &report.units {
-            if !matches!(
-                unit.zone,
-                LiftZone::ZoneAPureCore | LiftZone::ZoneBIoPort
-            ) {
+            if !matches!(unit.zone, LiftZone::ZoneAPureCore | LiftZone::ZoneBIoPort) {
                 continue;
             }
             if !is_safe_rel_path(&unit.rel_path) {
@@ -328,10 +320,7 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
             let source = match read_to_string_bounded(&src_path) {
                 Ok(text) => text,
                 Err(err) => {
-                    eprintln!(
-                        "E-IO-READ: failed to read `{}`: {err}",
-                        src_path.display()
-                    );
+                    eprintln!("E-IO-READ: failed to read `{}`: {err}", src_path.display());
                     return 1;
                 }
             };
@@ -344,9 +333,7 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
             let rel_out = lifted_output_rel_path(&unit.rel_path, collides);
             let rel_out_str = rel_out.to_string_lossy().into_owned();
             if !is_safe_rel_path(&rel_out_str) {
-                eprintln!(
-                    "E-LIFT-REPO-PATH: unsafe relative output path `{rel_out_str}`"
-                );
+                eprintln!("E-LIFT-REPO-PATH: unsafe relative output path `{rel_out_str}`");
                 return 1;
             }
 
@@ -359,10 +346,7 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
                 return 1;
             };
             if let Err(err) = fs::create_dir_all(parent) {
-                eprintln!(
-                    "E-IO-MKDIR: failed to create `{}`: {err}",
-                    parent.display()
-                );
+                eprintln!("E-IO-MKDIR: failed to create `{}`: {err}", parent.display());
                 return 1;
             }
             let canonical_parent = match fs::canonicalize(parent) {
@@ -397,14 +381,14 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
                 );
                 return 1;
             }
-            if let Ok(existing_meta) = fs::symlink_metadata(&safe_final_out) {
-                if existing_meta.file_type().is_symlink() {
-                    eprintln!(
-                        "E-LIFT-REPO-PATH: refusing to overwrite symlink `{}`",
-                        safe_final_out.display()
-                    );
-                    return 1;
-                }
+            if let Ok(existing_meta) = fs::symlink_metadata(&safe_final_out)
+                && existing_meta.file_type().is_symlink()
+            {
+                eprintln!(
+                    "E-LIFT-REPO-PATH: refusing to overwrite symlink `{}`",
+                    safe_final_out.display()
+                );
+                return 1;
             }
             if let Err(err) = fs::write(&safe_final_out, &lifted.gift_source) {
                 eprintln!(
@@ -525,7 +509,11 @@ pub fn cmd_compare_repo(args: &[String]) -> i32 {
         print_preserving_newline(&markdown);
     }
 
-    if report.verdict_pass { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
+    if report.verdict_pass {
+        GiftExitCode::Ok.as_i32()
+    } else {
+        GiftExitCode::Failure.as_i32()
+    }
 }
 
 fn parse_remap_trace_args(args: &[String]) -> Result<ParseOutcome<RemapTraceArgs>, String> {
@@ -612,7 +600,10 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
     let sourcemap = match BidirectionalSourceMap::from_json(&map_json) {
         Ok(map) => map,
         Err(err) => {
-            eprintln!("E-REMAP-SOURCEMAP: invalid sourcemap `{}`: {err}", opts.map_path);
+            eprintln!(
+                "E-REMAP-SOURCEMAP: invalid sourcemap `{}`: {err}",
+                opts.map_path
+            );
             return 1;
         }
     };
@@ -1028,14 +1019,14 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
 
     if let Some(out_lock_path) = opts.out_lock.as_deref() {
         let out_path = Path::new(out_lock_path);
-        if let Ok(meta) = fs::symlink_metadata(out_path) {
-            if meta.file_type().is_symlink() {
-                eprintln!(
-                    "E-SYNC-UPSTREAM-PATH: refusing to overwrite symlink `{}`",
-                    out_path.display()
-                );
-                return 1;
-            }
+        if let Ok(meta) = fs::symlink_metadata(out_path)
+            && meta.file_type().is_symlink()
+        {
+            eprintln!(
+                "E-SYNC-UPSTREAM-PATH: refusing to overwrite symlink `{}`",
+                out_path.display()
+            );
+            return 1;
         }
         let lock_json = match report.updated_lockfile.to_canonical_json() {
             Ok(rendered) => rendered,
@@ -1061,7 +1052,10 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
             vec![CliDiagnosticEntry::new(
                 "E-SYNC-UPSTREAM-CONFLICT",
                 "error",
-                format!("{} upstream merge conflict(s) detected", report.conflict_count),
+                format!(
+                    "{} upstream merge conflict(s) detected",
+                    report.conflict_count
+                ),
             )]
         };
         let json_status = emit_json_envelope("sync-upstream", ok, &report, diags);
@@ -1073,7 +1067,11 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
         print_preserving_newline(&markdown);
     }
 
-    if report.conflict_count == 0 { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
+    if report.conflict_count == 0 {
+        GiftExitCode::Ok.as_i32()
+    } else {
+        GiftExitCode::Failure.as_i32()
+    }
 }
 
 #[cfg(test)]

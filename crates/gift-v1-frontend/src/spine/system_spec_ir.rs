@@ -8,14 +8,22 @@
 //! (plus optional `gift.toml` workspace/deployment policy) into one deterministic
 //! [`SystemSpecIr`] and driving all eight engineering verification engines from
 //! that single source of truth:
-//! 1. `ifc_checker` — Mode 3 IFC / TINI non-interference verification
-//! 2. `recovery_algebra` — 6x6 recovery nesting matrix & algebraic law verification
-//! 3. `p1_resilience_runtime` — retry idempotency gate & Zone C resilience wrapper synthesis
-//! 4. `p1_debug_pgo_observability` — static metric cardinality proofs & W3C TraceContext validation
-//! 5. `cps_schema_migration` — monotonic epoch & tombstone-safe persistence schema evolution
-//! 6. `zone_c_ffi_gate` — Zone A/B zero-contamination, taint sanitization & panic containment
-//! 7. `p1_zero_ops_deploy_gen` — distroless Containerfile, K8s Deployment & Prometheus alerts
-//! 8. `p1_supply_chain_pqc` — dependency effect-budget sandbox & Zero-RCE build isolation audit
+//!
+//!   `ifc_checker` — Mode 3 IFC / TINI non-interference verification
+//!
+//!   `recovery_algebra` — 6x6 recovery nesting matrix & algebraic law verification
+//!
+//!   `p1_resilience_runtime` — retry idempotency gate & Zone C resilience wrapper synthesis
+//!
+//!   `p1_debug_pgo_observability` — static metric cardinality proofs & W3C TraceContext validation
+//!
+//!   `cps_schema_migration` — monotonic epoch & tombstone-safe persistence schema evolution
+//!
+//!   `zone_c_ffi_gate` — Zone A/B zero-contamination, taint sanitization & panic containment
+//!
+//!   `p1_zero_ops_deploy_gen` — distroless Containerfile, K8s Deployment & Prometheus alerts
+//!
+//!   `p1_supply_chain_pqc` — dependency effect-budget sandbox & Zero-RCE build isolation audit
 
 use crate::cps_schema_migration::{SchemaField, SchemaVersion, validate_schema_evolution};
 use crate::ifc_checker::{IfcStmt, SecLevel, check_ifc_stmts};
@@ -33,9 +41,7 @@ use crate::p1_supply_chain_pqc::{
     WorkspaceEffectSandboxPolicy, ZoneCBuildPolicy, audit_zero_rce_build_policy,
     parse_gift_toml_effect_allowlists, sha256_hex, verify_dependency_effect_budget,
 };
-use crate::p1_zero_ops_deploy_gen::{
-    ServiceDeploySpec, ZeroOpsBundle, synthesize_zero_ops_bundle,
-};
+use crate::p1_zero_ops_deploy_gen::{ServiceDeploySpec, ZeroOpsBundle, synthesize_zero_ops_bundle};
 use crate::recovery_algebra::{
     IdempotencyLevel as AlgebraIdempotencyLevel, NestingDecision, RecoveryAlgebraVerifier,
     RecoveryConstruct, RecoveryExpr, RecoveryStaticChecker, Span as RecoverySpan,
@@ -424,11 +430,7 @@ fn extract_ident_after_keyword(line: &str, keyword: &str) -> Option<String> {
         .chars()
         .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
         .collect();
-    if ident.is_empty() {
-        None
-    } else {
-        Some(ident)
-    }
+    if ident.is_empty() { None } else { Some(ident) }
 }
 
 fn infer_host_port_kind(port_name: &str) -> HostPortKind {
@@ -508,24 +510,24 @@ fn extract_schema_fields_from_p1(source: &str) -> BTreeMap<u32, SpecSchemaField>
             continue;
         }
         if line.starts_with("type ") {
-            if let (Some(open), Some(close)) = (line.find('('), line.rfind(')')) {
-                if close > open + 1 {
-                    for part in line[open + 1..close].split(',') {
-                        if let Some((fname, fty)) = part.split_once(':') {
-                            let name = fname.trim();
-                            let ty = fty.trim();
-                            if !name.is_empty() && !ty.is_empty() {
-                                fields.insert(
-                                    next_tag,
-                                    SpecSchemaField {
-                                        tag: next_tag,
-                                        name: name.to_owned(),
-                                        ty: ty.to_owned(),
-                                        tombstoned: false,
-                                    },
-                                );
-                                next_tag = next_tag.saturating_add(1);
-                            }
+            if let (Some(open), Some(close)) = (line.find('('), line.rfind(')'))
+                && close > open + 1
+            {
+                for part in line[open + 1..close].split(',') {
+                    if let Some((fname, fty)) = part.split_once(':') {
+                        let name = fname.trim();
+                        let ty = fty.trim();
+                        if !name.is_empty() && !ty.is_empty() {
+                            fields.insert(
+                                next_tag,
+                                SpecSchemaField {
+                                    tag: next_tag,
+                                    name: name.to_owned(),
+                                    ty: ty.to_owned(),
+                                    tombstoned: false,
+                                },
+                            );
+                            next_tag = next_tag.saturating_add(1);
                         }
                     }
                 }
@@ -601,16 +603,26 @@ fn extract_ifc_policy_from_p1(source: &str) -> IfcSecurityPolicy {
             .or_else(|| line.strip_prefix("let "))
             .unwrap_or(line);
         if let Some((lhs_raw, rhs_raw)) = assign_candidate.split_once('=') {
-            if rhs_raw.starts_with('=') || lhs_raw.ends_with('!') || lhs_raw.ends_with('<') || lhs_raw.ends_with('>') {
+            if rhs_raw.starts_with('=')
+                || lhs_raw.ends_with('!')
+                || lhs_raw.ends_with('<')
+                || lhs_raw.ends_with('>')
+            {
                 continue;
             }
             let target = lhs_raw.split(':').next().unwrap_or("").trim();
             let rhs = rhs_raw.trim();
-            if target.is_empty() || !target.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            if target.is_empty()
+                || !target
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
                 continue;
             }
             if target.starts_with("secret_") {
-                var_levels.entry(target.to_owned()).or_insert(SecLevel::High);
+                var_levels
+                    .entry(target.to_owned())
+                    .or_insert(SecLevel::High);
             } else if target.starts_with("public_") || target.starts_with("telemetry_") {
                 var_levels.entry(target.to_owned()).or_insert(SecLevel::Low);
             }
@@ -668,7 +680,9 @@ pub fn compile_system_spec_ir(
 ) -> Result<SystemSpecIr, Vec<String>> {
     let mut errors = Vec::new();
     if p1_source.trim().is_empty() {
-        errors.push("E-IR-EMPTY-SOURCE: cannot compile empty P-1 source into SystemSpecIr".to_owned());
+        errors.push(
+            "E-IR-EMPTY-SOURCE: cannot compile empty P-1 source into SystemSpecIr".to_owned(),
+        );
         return Err(errors);
     }
 
@@ -1041,7 +1055,8 @@ pub fn verify_single_source_engineering_gates(ir: &SystemSpecIr) -> SingleSource
     // ------------------------------------------------------------------------
     // Gate 1: Mode 3 IFC / TINI Security Gate (`ifc_checker`)
     // ------------------------------------------------------------------------
-    if let Err(ifc_diag) = check_ifc_stmts(&ir.ifc.var_levels, ir.ifc.initial_pc, &ir.ifc.statements)
+    if let Err(ifc_diag) =
+        check_ifc_stmts(&ir.ifc.var_levels, ir.ifc.initial_pc, &ir.ifc.statements)
     {
         failed_gates.insert("ifc_checker");
         diagnostics.push(SingleSourceDiagnostic {
@@ -1066,8 +1081,10 @@ pub fn verify_single_source_engineering_gates(ir: &SystemSpecIr) -> SingleSource
     }
 
     for (idx, retry_pol) in ir.resilience.retry_policies.iter().enumerate() {
-        let alg_idem =
-            map_runtime_to_algebra_idempotency(retry_pol.idempotency, retry_pol.has_idempotency_key);
+        let alg_idem = map_runtime_to_algebra_idempotency(
+            retry_pol.idempotency,
+            retry_pol.has_idempotency_key,
+        );
         let span = RecoverySpan {
             line: (idx as u32).saturating_add(1),
             col: 1,
@@ -1096,19 +1113,20 @@ pub fn verify_single_source_engineering_gates(ir: &SystemSpecIr) -> SingleSource
         if let (Some(outer), Some(inner)) = (
             parse_recovery_construct(&rule.outer),
             parse_recovery_construct(&rule.inner),
-        ) {
-            if let NestingDecision::Deny(code) = check_nesting_cell(outer, inner) {
-                failed_gates.insert("recovery_algebra");
-                diagnostics.push(SingleSourceDiagnostic {
-                    code: code.to_owned(),
-                    subsystem: "recovery_algebra".to_owned(),
-                    message: format!(
-                        "forbidden recovery nesting: `{}` inside `{}`",
-                        rule.inner, rule.outer
-                    ),
-                    remediation: "restructure recovery combinators to comply with the 6x6 nesting matrix".to_owned(),
-                });
-            }
+        ) && let NestingDecision::Deny(code) = check_nesting_cell(outer, inner)
+        {
+            failed_gates.insert("recovery_algebra");
+            diagnostics.push(SingleSourceDiagnostic {
+                code: code.to_owned(),
+                subsystem: "recovery_algebra".to_owned(),
+                message: format!(
+                    "forbidden recovery nesting: `{}` inside `{}`",
+                    rule.inner, rule.outer
+                ),
+                remediation:
+                    "restructure recovery combinators to comply with the 6x6 nesting matrix"
+                        .to_owned(),
+            });
         }
     }
 
@@ -1224,7 +1242,8 @@ pub fn verify_single_source_engineering_gates(ir: &SystemSpecIr) -> SingleSource
     // ------------------------------------------------------------------------
     let schema_migration_check = if let Some(prev_epoch) = ir.persistence.previous_epoch {
         let old_schema = to_schema_version(prev_epoch, &ir.persistence.previous_fields);
-        let new_schema = to_schema_version(ir.persistence.current_epoch, &ir.persistence.current_fields);
+        let new_schema =
+            to_schema_version(ir.persistence.current_epoch, &ir.persistence.current_fields);
         match validate_schema_evolution(&old_schema, &new_schema) {
             Ok(()) => SchemaMigrationGateArtifact {
                 passed: true,
@@ -1276,7 +1295,10 @@ pub fn verify_single_source_engineering_gates(ir: &SystemSpecIr) -> SingleSource
             from_epoch: None,
             to_epoch: ir.persistence.current_epoch,
             field_count: ir.persistence.current_fields.len(),
-            detail: format!("initial schema epoch {} verified", ir.persistence.current_epoch),
+            detail: format!(
+                "initial schema epoch {} verified",
+                ir.persistence.current_epoch
+            ),
         }
     };
 
@@ -1293,7 +1315,9 @@ pub fn verify_single_source_engineering_gates(ir: &SystemSpecIr) -> SingleSource
             code: v.diagnostic_code().to_owned(),
             subsystem: "zone_c_ffi_gate".to_owned(),
             message: v.to_string(),
-            remediation: "isolate all FFI calls behind a sanitized, panic-contained Zone C host adapter".to_owned(),
+            remediation:
+                "isolate all FFI calls behind a sanitized, panic-contained Zone C host adapter"
+                    .to_owned(),
         });
     }
 
@@ -1437,7 +1461,9 @@ pub fn verify_single_source_engineering_gates(ir: &SystemSpecIr) -> SingleSource
                     code: v.code.clone(),
                     subsystem: "p1_supply_chain_pqc".to_owned(),
                     message: v.detail.clone(),
-                    remediation: "enforce offline, network-isolated, read-only Zone C builds with cargo-deny".to_owned(),
+                    remediation:
+                        "enforce offline, network-isolated, read-only Zone C builds with cargo-deny"
+                            .to_owned(),
                 });
             }
         } else {
@@ -1747,8 +1773,7 @@ fn process_command() -> Int {
         );
         assert!(
             report.diagnostics.iter().any(|d| {
-                d.code == "E-OBS-CARDINALITY-PRODUCT"
-                    && d.subsystem == "p1_debug_pgo_observability"
+                d.code == "E-OBS-CARDINALITY-PRODUCT" && d.subsystem == "p1_debug_pgo_observability"
             }),
             "expected E-OBS-CARDINALITY-PRODUCT, got: {:?}",
             report.diagnostics
@@ -1983,7 +2008,11 @@ fn endpoint() -> Str {
 
         let standalone_rep = verify_single_source_engineering_gates(&ir);
         assert!(standalone_rep.passed);
-        assert!(!standalone_rep.supply_chain_policy_check.build_isolation_compliant);
+        assert!(
+            !standalone_rep
+                .supply_chain_policy_check
+                .build_isolation_compliant
+        );
 
         let insecure_toml = r#"
 [supply_chain]
@@ -2001,6 +2030,10 @@ cargo_deny_passed = true
         let insecure_rep = verify_single_source_engineering_gates(&insecure_ir);
         assert!(!insecure_rep.passed);
         assert!(!insecure_rep.supply_chain_policy_check.passed);
-        assert!(!insecure_rep.supply_chain_policy_check.build_isolation_compliant);
+        assert!(
+            !insecure_rep
+                .supply_chain_policy_check
+                .build_isolation_compliant
+        );
     }
 }

@@ -191,7 +191,10 @@ impl fmt::Display for CoherenceError {
                 cycle_path.join(" -> ")
             ),
             Self::UnknownProtocol { protocol } => {
-                write!(f, "[E-COH-UNKNOWN-PROTOCOL] protocol `{protocol}` is not registered")
+                write!(
+                    f,
+                    "[E-COH-UNKNOWN-PROTOCOL] protocol `{protocol}` is not registered"
+                )
             }
             Self::UnknownMethod {
                 receiver_type,
@@ -201,7 +204,10 @@ impl fmt::Display for CoherenceError {
                 "[E-COH-UNKNOWN-METHOD] no method `{method_name}` found for receiver `{receiver_type}`"
             ),
             Self::UnknownGeneric { generic_name } => {
-                write!(f, "[E-MONO-UNKNOWN-GENERIC] generic `{generic_name}` is not registered")
+                write!(
+                    f,
+                    "[E-MONO-UNKNOWN-GENERIC] generic `{generic_name}` is not registered"
+                )
             }
             Self::ArityMismatch {
                 generic_name,
@@ -292,10 +298,12 @@ impl ProtocolRegistry {
     }
 
     /// Registers an [`ImplBlock`] after enforcing:
-    /// 1. Protocol existence
-    /// 2. Orphan rule (`impl_crate` must own either the protocol or the head target type)
-    /// 3. Completeness (every protocol method is implemented)
-    /// 4. Coherence / non-overlap (no duplicate or unifiable overlapping impls)
+    ///
+    ///   1. Protocol existence
+    ///
+    ///   2. Orphan rule (`impl_crate` must own either the protocol or the head target type)
+    ///   3. Completeness (every protocol method is implemented)
+    ///   4. Coherence / non-overlap (no duplicate or unifiable overlapping impls)
     pub fn register_impl(&mut self, mut block: ImplBlock) -> Result<(), CoherenceError> {
         let protocol_def = self
             .protocols
@@ -396,7 +404,8 @@ impl ProtocolRegistry {
                 .map(|p| substitute_type_params(p, &bindings))
                 .collect();
             let substituted_body = substitute_type_params(&raw_body, &bindings);
-            let mangled_symbol = mangle_method_symbol(&normalized_receiver, proto_name, method_name);
+            let mangled_symbol =
+                mangle_method_symbol(&normalized_receiver, proto_name, method_name);
 
             matches.push(ResolvedMethod {
                 protocol: proto_name.clone(),
@@ -433,19 +442,20 @@ impl ProtocolRegistry {
         receiver_type: &str,
         method_name: &str,
     ) -> Result<ResolvedMethod, CoherenceError> {
-        let proto_def = self
-            .protocols
-            .get(protocol)
-            .ok_or_else(|| CoherenceError::UnknownProtocol {
-                protocol: protocol.to_string(),
-            })?;
-        let param_sig = proto_def
-            .methods
-            .get(method_name)
-            .ok_or_else(|| CoherenceError::UnknownMethod {
-                receiver_type: normalize_type_str(receiver_type),
-                method_name: method_name.to_string(),
-            })?;
+        let proto_def =
+            self.protocols
+                .get(protocol)
+                .ok_or_else(|| CoherenceError::UnknownProtocol {
+                    protocol: protocol.to_string(),
+                })?;
+        let param_sig =
+            proto_def
+                .methods
+                .get(method_name)
+                .ok_or_else(|| CoherenceError::UnknownMethod {
+                    receiver_type: normalize_type_str(receiver_type),
+                    method_name: method_name.to_string(),
+                })?;
 
         let normalized_receiver = normalize_type_str(receiver_type);
         let receiver_term = parse_type_term(&normalized_receiver);
@@ -559,7 +569,8 @@ impl ProtocolRegistry {
         generic_name: &str,
         type_args: &[String],
     ) -> Result<MonoInstance, CoherenceError> {
-        let normalized_args: Vec<String> = type_args.iter().map(|a| normalize_type_str(a)).collect();
+        let normalized_args: Vec<String> =
+            type_args.iter().map(|a| normalize_type_str(a)).collect();
         let mut active_stack: Vec<(String, Vec<String>)> = Vec::new();
         self.monomorphize_recursive(generic_name, &normalized_args, &mut active_stack)?;
 
@@ -645,7 +656,10 @@ impl ProtocolRegistry {
         }
 
         // 3. Dynamic polymorphic recursion & circuit breaker guard.
-        let current_size: usize = type_args.iter().map(|a| type_term_size(&parse_type_term(a))).sum();
+        let current_size: usize = type_args
+            .iter()
+            .map(|a| type_term_size(&parse_type_term(a)))
+            .sum();
         if let Some(pos) = active_stack.iter().position(|(n, _)| n == generic_name) {
             let prev_size: usize = active_stack[pos]
                 .1
@@ -704,7 +718,9 @@ impl ProtocolRegistry {
         // 5. Emit deterministic mangled zero-overhead Rust code.
         let mangled_name = mangle_generic_name(generic_name, type_args);
         let emitted_rust = match template.kind {
-            GenericKind::Struct => self.emit_struct_rust(&template, type_args, &bindings, &mangled_name),
+            GenericKind::Struct => {
+                self.emit_struct_rust(&template, type_args, &bindings, &mangled_name)
+            }
             GenericKind::Function => emit_function_rust(&template, &bindings, &mangled_name),
         };
 
@@ -813,9 +829,8 @@ impl ProtocolRegistry {
 
     /// Static polymorphic recursion detector using a weighted Parameter Flow Graph `G_param`.
     /// Nodes are `(generic_name, param_index)`.
-    /// Edge weights:
-    /// - `0` when parameter `p_i` flows unchanged (`tau_j == p_i`)
-    /// - `+1` when parameter `p_i` is strictly wrapped in a constructor (`tau_j == C<...p_i...>`)
+    /// Edge weights: `0` when parameter `p_i` flows unchanged (`tau_j == p_i`),
+    /// or `+1` when parameter `p_i` is strictly wrapped in a constructor (`tau_j == C<...p_i...>`).
     /// Any reachable cycle with strictly positive total weight is rejected as `PolyRecursionCycle`.
     fn check_poly_recursion_for(&self, start_name: &str) -> Result<(), CoherenceError> {
         let Some(start_tpl) = self.templates.get(start_name) else {
@@ -831,7 +846,8 @@ impl ProtocolRegistry {
             }
             if let Some(tpl) = self.templates.get(&curr) {
                 for edge in &tpl.recursive_calls {
-                    if !reachable.contains(&edge.callee) && self.templates.contains_key(&edge.callee)
+                    if !reachable.contains(&edge.callee)
+                        && self.templates.contains_key(&edge.callee)
                     {
                         queue.push(edge.callee.clone());
                     }
@@ -946,9 +962,12 @@ fn dfs_positive_cycle(
 }
 
 /// Computes the parameter flow edge weight from `param_name` into `arg_term`:
-/// - `Some(0)` if `arg_term` is identically `Var(param_name)`
-/// - `Some(1)` if `param_name` appears strictly inside a type constructor `App { .. }`
-/// - `None` if `param_name` does not occur in `arg_term`.
+///
+///   `Some(0)` if `arg_term` is identically `Var(param_name)`
+///
+///   `Some(1)` if `param_name` appears strictly inside a type constructor `App { .. }`
+///
+///   `None` if `param_name` does not occur in `arg_term`.
 fn param_flow_weight(param_name: &str, arg_term: &TypeTerm) -> Option<i32> {
     match arg_term {
         TypeTerm::Var(v) => {
@@ -1176,17 +1195,17 @@ fn is_type_var_name(name: &str) -> bool {
 
 fn parse_type_term(input: &str) -> TypeTerm {
     let trimmed = input.trim();
-    if trimmed.ends_with('>') {
-        if let Some(lt_idx) = trimmed.find('<') {
-            let head = trimmed[..lt_idx].trim().to_string();
-            let inner = &trimmed[lt_idx + 1..trimmed.len() - 1];
-            let args = split_top_level_args(inner)
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .map(|s| parse_type_term(&s))
-                .collect();
-            return TypeTerm::App { name: head, args };
-        }
+    if trimmed.ends_with('>')
+        && let Some(lt_idx) = trimmed.find('<')
+    {
+        let head = trimmed[..lt_idx].trim().to_string();
+        let inner = &trimmed[lt_idx + 1..trimmed.len() - 1];
+        let args = split_top_level_args(inner)
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .map(|s| parse_type_term(&s))
+            .collect();
+        return TypeTerm::App { name: head, args };
     }
     if is_type_var_name(trimmed) {
         TypeTerm::Var(trimmed.to_string())
@@ -1276,11 +1295,7 @@ fn occurs_in(var: &str, term: &TypeTerm, subst: &BTreeMap<String, TypeTerm>) -> 
     }
 }
 
-fn unify_terms(
-    lhs: &TypeTerm,
-    rhs: &TypeTerm,
-    subst: &mut BTreeMap<String, TypeTerm>,
-) -> bool {
+fn unify_terms(lhs: &TypeTerm, rhs: &TypeTerm, subst: &mut BTreeMap<String, TypeTerm>) -> bool {
     let a = apply_subst(lhs, subst);
     let b = apply_subst(rhs, subst);
     match (a, b) {
@@ -1293,16 +1308,7 @@ fn unify_terms(
                 true
             }
         }
-        (
-            TypeTerm::App {
-                name: n1,
-                args: a1,
-            },
-            TypeTerm::App {
-                name: n2,
-                args: a2,
-            },
-        ) => {
+        (TypeTerm::App { name: n1, args: a1 }, TypeTerm::App { name: n2, args: a2 }) => {
             if n1 != n2 || a1.len() != a2.len() {
                 return false;
             }
@@ -1323,10 +1329,7 @@ fn terms_overlap(a: &TypeTerm, b: &TypeTerm) -> bool {
 
 /// One-way pattern match from an impl target pattern (e.g. `Vault<T>`) against
 /// a concrete receiver type (e.g. `Vault<i128>`), returning type-var bindings.
-fn match_type_pattern(
-    pattern: &TypeTerm,
-    concrete: &TypeTerm,
-) -> Option<BTreeMap<String, String>> {
+fn match_type_pattern(pattern: &TypeTerm, concrete: &TypeTerm) -> Option<BTreeMap<String, String>> {
     let mut bindings = BTreeMap::new();
     if match_pattern_inner(pattern, concrete, &mut bindings) {
         Some(bindings)
@@ -1353,16 +1356,7 @@ fn match_pattern_inner(
                 true
             }
         }
-        (
-            TypeTerm::App {
-                name: pn,
-                args: pa,
-            },
-            TypeTerm::App {
-                name: cn,
-                args: ca,
-            },
-        ) => {
+        (TypeTerm::App { name: pn, args: pa }, TypeTerm::App { name: cn, args: ca }) => {
             if pn != cn || pa.len() != ca.len() {
                 return false;
             }
@@ -1437,7 +1431,12 @@ mod tests {
         ));
         reg.register_type_owner("Ledger", "fin_core");
 
-        let incomplete = make_impl("Settlement", "Ledger<u64>", "fin_core", &[("commit", "arg0")]);
+        let incomplete = make_impl(
+            "Settlement",
+            "Ledger<u64>",
+            "fin_core",
+            &[("commit", "arg0")],
+        );
         let err = reg.register_impl(incomplete).unwrap_err();
         assert_eq!(
             err,
@@ -1460,7 +1459,12 @@ mod tests {
         assert!(reg.register_impl(generic_impl).is_ok());
 
         // Overlapping specialized impl `Vault<i128>` must be rejected.
-        let overlap = make_impl("Serializable", "Vault<i128>", "fin_core", &[("encode", "1")]);
+        let overlap = make_impl(
+            "Serializable",
+            "Vault<i128>",
+            "fin_core",
+            &[("encode", "1")],
+        );
         let err = reg.register_impl(overlap).unwrap_err();
         assert!(matches!(
             err,
@@ -1630,23 +1634,31 @@ mod tests {
         // BTreeMap ordering puts Ledger before Vault.
         assert_eq!(instances[0].generic_name, "Ledger");
         assert_eq!(instances[0].mangled_name, "gift_mono__Ledger__u64");
-        assert!(instances[0]
-            .emitted_rust
-            .contains("pub struct gift_mono__Ledger__u64"));
+        assert!(
+            instances[0]
+                .emitted_rust
+                .contains("pub struct gift_mono__Ledger__u64")
+        );
         assert!(instances[0].emitted_rust.contains("pub seq: u64,"));
-        assert!(instances[0]
-            .emitted_rust
-            .contains("pub fn record(&mut self, delta: u64) -> u64"));
+        assert!(
+            instances[0]
+                .emitted_rust
+                .contains("pub fn record(&mut self, delta: u64) -> u64")
+        );
 
         assert_eq!(instances[1].generic_name, "Vault");
         assert_eq!(instances[1].mangled_name, "gift_mono__Vault__i128");
-        assert!(instances[1]
-            .emitted_rust
-            .contains("pub struct gift_mono__Vault__i128"));
+        assert!(
+            instances[1]
+                .emitted_rust
+                .contains("pub struct gift_mono__Vault__i128")
+        );
         assert!(instances[1].emitted_rust.contains("pub balance: i128,"));
-        assert!(instances[1]
-            .emitted_rust
-            .contains("pub fn deposit(&mut self, amount: i128) -> i128"));
+        assert!(
+            instances[1]
+                .emitted_rust
+                .contains("pub fn deposit(&mut self, amount: i128) -> i128")
+        );
     }
 
     #[test]
@@ -1730,11 +1742,14 @@ mod tests {
             }],
         );
 
-        let inst = reg.monomorphize("sum_chain", &["i128".to_string()]).unwrap();
+        let inst = reg
+            .monomorphize("sum_chain", &["i128".to_string()])
+            .unwrap();
         assert_eq!(inst.mangled_name, "gift_mono__sum_chain__i128");
-        assert!(inst
-            .emitted_rust
-            .contains("pub fn gift_mono__sum_chain__i128(acc: i128) -> i128"));
+        assert!(
+            inst.emitted_rust
+                .contains("pub fn gift_mono__sum_chain__i128(acc: i128) -> i128")
+        );
     }
 
     #[test]

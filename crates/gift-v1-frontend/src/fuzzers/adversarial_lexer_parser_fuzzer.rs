@@ -6,21 +6,29 @@
 //! for Gift v1.0.
 //!
 //! Stress-tests the complete Gift v1.0 frontend pipeline:
-//! - `crate::surface_desugarer::desugar_surface_gift`
-//! - `crate::error_recovering_cst::{parse_lossless_cst, reconstruct_source}`
-//! - `crate::spine_driver::{spine_check_source, spine_build_source, spine_run_source}`
-//! - `crate::diagnostics_constitution::{RenderedDiagnostic, contains_banned_jargon}`
+//!
+//!   `crate::surface_desugarer::desugar_surface_gift`
+//!
+//!   `crate::error_recovering_cst::{parse_lossless_cst, reconstruct_source}`
+//!
+//!   `crate::spine_driver::{spine_check_source, spine_build_source, spine_run_source}`
+//!
+//!   `crate::diagnostics_constitution::{RenderedDiagnostic, contains_banned_jargon}`
 //!
 //! Guarantees verified across 500+ and 1,000-case deterministic adversarial mutations:
-//! 1. **Zero Panics**: Every entrypoint executes safely under `std::panic::catch_unwind`.
-//! 2. **100% Lossless CST Roundtrip**: `reconstruct_source(&parse_lossless_cst(src).root) == src`
+//!
+//!   **Zero Panics**: Every entrypoint executes safely under `std::panic::catch_unwind`.
+//!
+//!   **100% Lossless CST Roundtrip**: `reconstruct_source(&parse_lossless_cst(src).root) == src`
 //!    holds byte-for-byte on arbitrary, truncated, deeply nested, and multi-byte UTF-8 inputs.
-//! 3. **Proof-Grade Rejection**: Every malformed input is rejected with at least one
+//!
+//!   **Proof-Grade Rejection**: Every malformed input is rejected with at least one
 //!    `UnifiedDiagnostic` carrying a non-empty canonical code, valid stage, 1-based
 //!    `line >= 1` and `col >= 1`, non-empty `derivation`, and non-empty `fix_hint` —
 //!    and never silently succeeds in `spine_check_source`, `spine_build_source`, or
 //!    `spine_run_source`.
-//! 4. **Zero-Jargon & SARIF v2.1.0 Audit**: Every diagnostic emitted across 1,000 adversarial
+//!
+//!   **Zero-Jargon & SARIF v2.1.0 Audit**: Every diagnostic emitted across 1,000 adversarial
 //!    cases is free of banned academic jargon and round-trips through valid SARIF v2.1.0 JSON.
 
 use crate::diagnostics_constitution::{RenderedDiagnostic, contains_banned_jargon};
@@ -196,7 +204,8 @@ fn build_mutated_source(seed: u64, idx: usize, category: AdversarialCategory) ->
     }
 }
 
-/// 1. `TruncatedPrefix`: Valid `.gift` program truncated at an arbitrary UTF-8 character
+///
+///   `TruncatedPrefix`: Valid `.gift` program truncated at an arbitrary UTF-8 character
 /// boundary strictly inside the function body before the final closing `}`, guaranteeing
 /// the brace depth remains >= 1 (or cuts inside a string/comment/keyword/expression).
 fn build_truncated_prefix(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
@@ -249,7 +258,8 @@ fn build_truncated_prefix(rng: &mut SplitMix64, id: usize, tag: usize) -> String
     base[..cut].to_string()
 }
 
-/// 2. `UnclosedDelimiters`: Nested `(((`, `{{{`, `[[[` without matching closing delimiters.
+///
+///   `UnclosedDelimiters`: Nested `(((`, `{{{`, `[[[` without matching closing delimiters.
 fn build_unclosed_delimiters(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     let depth = 3 + rng.next_usize(24);
     match rng.next_usize(4) {
@@ -288,7 +298,8 @@ fn build_unclosed_delimiters(rng: &mut SplitMix64, id: usize, tag: usize) -> Str
     }
 }
 
-/// 3. `ForbiddenAtAttributes`: Injected `@inline`, `@derive(Debug)`, `@route("/api")`,
+///
+///   `ForbiddenAtAttributes`: Injected `@inline`, `@derive(Debug)`, `@route("/api")`,
 /// `@pure`, `@test`, `@dst` at top-level, inside records, or before functions.
 fn build_forbidden_at_attributes(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     const ATTRS: [&str; 6] = [
@@ -322,7 +333,8 @@ fn build_forbidden_at_attributes(rng: &mut SplitMix64, id: usize, tag: usize) ->
     }
 }
 
-/// 4. `UnterminatedStringAndEscape`: Unclosed `"hello...` string literals, trailing
+///
+///   `UnterminatedStringAndEscape`: Unclosed `"hello...` string literals, trailing
 /// backslash escapes, or invalid escape sequences.
 fn build_unterminated_string_and_escape(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     match rng.next_usize(5) {
@@ -352,7 +364,8 @@ fn build_unterminated_string_and_escape(rng: &mut SplitMix64, id: usize, tag: us
     }
 }
 
-/// 5. `MalformedDurationAndDecimal`: Forbidden day duration `15d` (`E-LIT-DURATION-NO-DAYS`),
+///
+///   `MalformedDurationAndDecimal`: Forbidden day duration `15d` (`E-LIT-DURATION-NO-DAYS`),
 /// `i128` integer overflow, malformed decimal literals, invalid duration units, and broken ops.
 fn build_malformed_duration_and_decimal(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     match rng.next_usize(6) {
@@ -396,7 +409,8 @@ fn build_malformed_duration_and_decimal(rng: &mut SplitMix64, id: usize, tag: us
     }
 }
 
-/// 6. `DanglingPipeAndClosure`: `x |>`, `|> f`, `x |> | |`, `x |> |123|`, `x |> |a|`, `x |> |> f`.
+///
+///   `DanglingPipeAndClosure`: `x |>`, `|> f`, `x |> | |`, `x |> |123|`, `x |> |a|`, `x |> |> f`.
 fn build_dangling_pipe_and_closure(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     let body = match rng.next_usize(6) {
         0 => "x |>".to_string(),
@@ -415,7 +429,8 @@ fn build_dangling_pipe_and_closure(rng: &mut SplitMix64, id: usize, tag: usize) 
     )
 }
 
-/// 7. `MalformedRecordSpread`: `Acct { .. }`, `Acct { ..a, ..b }`, `Acct { 123: 1 }`,
+///
+///   `MalformedRecordSpread`: `Acct { .. }`, `Acct { ..a, ..b }`, `Acct { 123: 1 }`,
 /// `UnknownRec { ..r, f: 1 }`, and missing field value after spread.
 fn build_malformed_record_spread(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     let body = match rng.next_usize(5) {
@@ -434,7 +449,8 @@ fn build_malformed_record_spread(rng: &mut SplitMix64, id: usize, tag: usize) ->
     )
 }
 
-/// 8. `MalformedMatchAndOrPattern`: `match x { | A => 1 }`, `match x { A | => 1 }`,
+///
+///   `MalformedMatchAndOrPattern`: `match x { | A => 1 }`, `match x { A | => 1 }`,
 /// `match x { }`, missing arm body, missing guard expression, or double `| |`.
 fn build_malformed_match_and_or_pattern(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     let body = match rng.next_usize(6) {
@@ -454,7 +470,8 @@ fn build_malformed_match_and_or_pattern(rng: &mut SplitMix64, id: usize, tag: us
     )
 }
 
-/// 9. `UnexpectedControlTokens`: Stray `;`, `=>`, `..`, `::`, `!?` at top-level or
+///
+///   `UnexpectedControlTokens`: Stray `;`, `=>`, `..`, `::`, `!?` at top-level or
 /// inside parameter lists.
 fn build_unexpected_control_tokens(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     const TOKENS: [&str; 5] = [";", "=>", "..", "::", "!?"];
@@ -476,7 +493,8 @@ fn build_unexpected_control_tokens(rng: &mut SplitMix64, id: usize, tag: usize) 
     }
 }
 
-/// 10. `UnicodeAndCommentChaos`: Multi-byte UTF-8 identifiers/comments (`// 礼记编译器 αβγ 🚀`),
+///
+///   `UnicodeAndCommentChaos`: Multi-byte UTF-8 identifiers/comments (`// 礼记编译器 αβγ 🚀`),
 /// nested block/line comment edges paired with guaranteed syntax/lex errors.
 fn build_unicode_and_comment_chaos(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     match rng.next_usize(5) {
@@ -508,7 +526,8 @@ fn build_unicode_and_comment_chaos(rng: &mut SplitMix64, id: usize, tag: usize) 
     }
 }
 
-/// 11. `TokenDeletion`: Deterministically deletes a mandatory structural token (`fn`, `->`,
+///
+///   `TokenDeletion`: Deterministically deletes a mandatory structural token (`fn`, `->`,
 /// `:`, `=`, `(`, `{`, `module`, `,`) from a valid Gift v1.0 program.
 fn build_token_deletion_mutation(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     let extra = (rng.next_u64() % 89) + 1;
@@ -548,7 +567,8 @@ fn build_token_deletion_mutation(rng: &mut SplitMix64, id: usize, tag: usize) ->
     }
 }
 
-/// 12. `OperatorDuplication`: Duplicates a binary or structural operator token (`+? +?`,
+///
+///   `OperatorDuplication`: Duplicates a binary or structural operator token (`+? +?`,
 /// `-? -?`, `*? *?`, `== ==`, `-> ->`, `= =`, `=> =>`, `|> |>`).
 fn build_operator_duplication_mutation(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     match rng.next_usize(8) {
@@ -589,7 +609,8 @@ fn build_operator_duplication_mutation(rng: &mut SplitMix64, id: usize, tag: usi
     }
 }
 
-/// 13. `DeepDelimiterAndByteSplice`: Deep delimiter nesting (24..=64 levels) and
+///
+///   `DeepDelimiterAndByteSplice`: Deep delimiter nesting (24..=64 levels) and
 /// UTF-8 char-boundary byte splices across two distinct `.gift` programs with
 /// guaranteed brace imbalance (`+2` net open braces, zero closing braces).
 fn build_deep_delimiter_and_byte_splice_mutation(
@@ -693,9 +714,7 @@ fn validate_sarif_v2_1_0_payload(sarif_json: &str) -> Result<(), String> {
         serde_json::from_str(sarif_json).map_err(|e| format!("invalid SARIF JSON: {e}"))?;
     let version = value.get("version").and_then(|v| v.as_str());
     if version != Some("2.1.0") {
-        return Err(format!(
-            "expected SARIF version \"2.1.0\", got {version:?}"
-        ));
+        return Err(format!("expected SARIF version \"2.1.0\", got {version:?}"));
     }
     let results_non_empty = value
         .get("runs")
@@ -826,7 +845,9 @@ pub fn run_adversarial_syntax_fuzzer(base_seed: u64, count: usize) -> Adversaria
         }
 
         // 5. Stage 6B VM execution: must never panic or execute malformed input
-        match catch_unwind(AssertUnwindSafe(|| spine_run_source(&file_name, src, "main"))) {
+        match catch_unwind(AssertUnwindSafe(|| {
+            spine_run_source(&file_name, src, "main")
+        })) {
             Ok(Ok(_)) => {
                 if !case_unexpected_accept {
                     report.unexpected_accepts += 1;
@@ -861,11 +882,15 @@ pub fn run_adversarial_syntax_fuzzer(base_seed: u64, count: usize) -> Adversaria
 /// and deep-delimiter / UTF-8 byte-splice stress mutations.
 ///
 /// For every single case, verifies:
-/// 1. 100% lossless CST roundtrip (`reconstruct_source(&parse_lossless_cst(src).root) == src`).
-/// 2. Zero-panic rejection in `spine_check_source` with proof-grade [`UnifiedDiagnostic`]s.
-/// 3. Zero banned academic/internal compiler jargon in every diagnostic message, derivation
+///
+///   100% lossless CST roundtrip (`reconstruct_source(&parse_lossless_cst(src).root) == src`).
+///
+///   Zero-panic rejection in `spine_check_source` with proof-grade [`UnifiedDiagnostic`]s.
+///
+///   Zero banned academic/internal compiler jargon in every diagnostic message, derivation
 ///    step, and fix hint via [`contains_banned_jargon`].
-/// 4. Valid SARIF v2.1.0 JSON serialization roundtrip (`version == "2.1.0"` and non-empty
+///
+///   Valid SARIF v2.1.0 JSON serialization roundtrip (`version == "2.1.0"` and non-empty
 ///    `runs[0].results`).
 pub fn run_1000_case_adversarial_and_sarif_fuzzer(base_seed: u64) -> AdversarialSarifAuditReport {
     const TOTAL_CASES: usize = 1_000;

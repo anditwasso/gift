@@ -8,15 +8,22 @@
 //! invariants), `fn` signatures (generics, parameters, return types, effects), and
 //! user-defined `type`/`struct`/`enum` declarations from Gift v1.0 `.gift` sources,
 //! then deterministically emits four synchronized contract artifacts:
-//! 1. OpenAPI 3.1.0 JSON specification (`paths` + `components.schemas`)
-//! 2. Protobuf v3 (`syntax = "proto3";`) message, enum, and service definitions
-//! 3. TypeScript `.d.ts` strict interfaces, discriminated unions, and client signatures
-//! 4. Python 3.11+ `@dataclass(frozen=True)` typed models and `Protocol` clients
+//!
+//!   OpenAPI 3.1.0 JSON specification (`paths` + `components.schemas`)
+//!
+//!   Protobuf v3 (`syntax = "proto3";`) message, enum, and service definitions
+//!
+//!   TypeScript `.d.ts` strict interfaces, discriminated unions, and client signatures
+//!
+//!   Python 3.11+ `@dataclass(frozen=True)` typed models and `Protocol` clients
 //!
 //! Guarantees:
-//! - Pure Rust 2024 `std` only (zero external crate dependencies)
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections
+//!
+//!   Pure Rust 2024 `std` only (zero external crate dependencies)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -120,10 +127,7 @@ pub fn generate_polyglot_contracts(
 }
 
 /// Extracts the canonical `ContractIr` from a deterministic map of `(path -> source)`.
-pub fn extract_contract_ir(
-    project_name: &str,
-    files: &BTreeMap<String, String>,
-) -> ContractIr {
+pub fn extract_contract_ir(project_name: &str, files: &BTreeMap<String, String>) -> ContractIr {
     let mut types_by_name: BTreeMap<String, TypeContract> = BTreeMap::new();
     let mut designs: Vec<DesignContract> = Vec::new();
     let mut functions: Vec<FnContract> = Vec::new();
@@ -715,11 +719,7 @@ impl Parser {
         let guard = if self.is_ident("when") {
             self.pos += 1;
             let text = self.collect_until_brace_or_semi();
-            if text.is_empty() {
-                None
-            } else {
-                Some(text)
-            }
+            if text.is_empty() { None } else { Some(text) }
         } else {
             None
         };
@@ -1151,32 +1151,32 @@ fn parse_gift_type(raw: &str, generics: &[String]) -> ParsedType {
     }
 
     // Parameterized types: Option<T>, List<T>, Vec<T>, Map<K, V>, Result<T, E>
-    if s.ends_with('>') {
-        if let Some(lt_idx) = s.find('<') {
-            let head = s[..lt_idx].trim();
-            let inner = &s[lt_idx + 1..s.len() - 1];
-            let args = split_top_level_comma(inner);
-            match head {
-                "Option" | "Optional" if args.len() == 1 => {
-                    return ParsedType::Option(Box::new(parse_gift_type(&args[0], generics)));
-                }
-                "List" | "Vec" | "Seq" | "Array" if args.len() == 1 => {
-                    return ParsedType::List(Box::new(parse_gift_type(&args[0], generics)));
-                }
-                "Map" | "BTreeMap" | "Dict" if args.len() == 2 => {
-                    return ParsedType::Map(
-                        Box::new(parse_gift_type(&args[0], generics)),
-                        Box::new(parse_gift_type(&args[1], generics)),
-                    );
-                }
-                "Result" if args.len() == 2 => {
-                    return ParsedType::Result(
-                        Box::new(parse_gift_type(&args[0], generics)),
-                        Box::new(parse_gift_type(&args[1], generics)),
-                    );
-                }
-                _ => {}
+    if s.ends_with('>')
+        && let Some(lt_idx) = s.find('<')
+    {
+        let head = s[..lt_idx].trim();
+        let inner = &s[lt_idx + 1..s.len() - 1];
+        let args = split_top_level_comma(inner);
+        match head {
+            "Option" | "Optional" if args.len() == 1 => {
+                return ParsedType::Option(Box::new(parse_gift_type(&args[0], generics)));
             }
+            "List" | "Vec" | "Seq" | "Array" if args.len() == 1 => {
+                return ParsedType::List(Box::new(parse_gift_type(&args[0], generics)));
+            }
+            "Map" | "BTreeMap" | "Dict" if args.len() == 2 => {
+                return ParsedType::Map(
+                    Box::new(parse_gift_type(&args[0], generics)),
+                    Box::new(parse_gift_type(&args[1], generics)),
+                );
+            }
+            "Result" if args.len() == 2 => {
+                return ParsedType::Result(
+                    Box::new(parse_gift_type(&args[0], generics)),
+                    Box::new(parse_gift_type(&args[1], generics)),
+                );
+            }
+            _ => {}
         }
     }
 
@@ -1320,10 +1320,10 @@ fn sanitize_python_ident(name: &str) -> String {
     let snake = to_snake_case(name);
     match snake.as_str() {
         "false" | "none" | "true" | "and" | "as" | "assert" | "async" | "await" | "break"
-        | "class" | "continue" | "def" | "del" | "elif" | "else" | "except" | "finally"
-        | "for" | "from" | "global" | "if" | "import" | "in" | "is" | "lambda" | "nonlocal"
-        | "not" | "or" | "pass" | "raise" | "return" | "try" | "while" | "with" | "yield"
-        | "match" | "case" | "type" => format!("{}_", snake),
+        | "class" | "continue" | "def" | "del" | "elif" | "else" | "except" | "finally" | "for"
+        | "from" | "global" | "if" | "import" | "in" | "is" | "lambda" | "nonlocal" | "not"
+        | "or" | "pass" | "raise" | "return" | "try" | "while" | "with" | "yield" | "match"
+        | "case" | "type" => format!("{}_", snake),
         _ => snake,
     }
 }
@@ -1334,8 +1334,8 @@ fn sanitize_ts_ident(name: &str) -> String {
         "break" | "case" | "catch" | "class" | "const" | "continue" | "debugger" | "default"
         | "delete" | "do" | "else" | "enum" | "export" | "extends" | "false" | "finally"
         | "for" | "function" | "if" | "import" | "in" | "instanceof" | "new" | "null"
-        | "return" | "super" | "switch" | "this" | "throw" | "true" | "try" | "typeof"
-        | "var" | "void" | "while" | "with" | "yield" => format!("{}_", camel),
+        | "return" | "super" | "switch" | "this" | "throw" | "true" | "try" | "typeof" | "var"
+        | "void" | "while" | "with" | "yield" => format!("{}_", camel),
         _ => camel,
     }
 }
@@ -1378,9 +1378,7 @@ fn openapi_schema_for_type(ty: &ParsedType, known_types: &BTreeSet<String>) -> S
         ParsedType::Decimal => "{\"type\": \"string\", \"format\": \"decimal\"}".to_string(),
         ParsedType::Bool => "{\"type\": \"boolean\"}".to_string(),
         ParsedType::Str => "{\"type\": \"string\"}".to_string(),
-        ParsedType::Bytes => {
-            "{\"type\": \"string\", \"contentEncoding\": \"base64\"}".to_string()
-        }
+        ParsedType::Bytes => "{\"type\": \"string\", \"contentEncoding\": \"base64\"}".to_string(),
         ParsedType::Unit => "{\"type\": \"null\"}".to_string(),
         ParsedType::Option(inner) => format!(
             "{{\"oneOf\": [{}, {{\"type\": \"null\"}}]}}",
@@ -1502,14 +1500,15 @@ fn emit_openapi_3_1_json(ir: &ContractIr, known_types: &BTreeSet<String>) -> Str
                 build_openapi_object_schema(&ev.params, &[], known_types),
             );
 
-            let endpoint = format!("/designs/{}/events/{}", design_slug, to_snake_case(&ev.name));
+            let endpoint = format!(
+                "/designs/{}/events/{}",
+                design_slug,
+                to_snake_case(&ev.name)
+            );
             let op_id = format!("{}_{}", design.name, ev.name);
             let summary = format!("Dispatch {} event on {}", ev.name, design.name);
             let guard_extra = match &ev.guard {
-                Some(g) => format!(
-                    ",\n        \"x-gift-guard\": {}",
-                    escape_json_str(g)
-                ),
+                Some(g) => format!(",\n        \"x-gift-guard\": {}", escape_json_str(g)),
                 None => String::new(),
             };
 
@@ -1958,7 +1957,11 @@ fn emit_typescript_dts(ir: &ContractIr, known_types: &BTreeSet<String>) -> Strin
             } else {
                 format!("<{}>", func.generics.join(", "))
             };
-            let _ = writeln!(out, "export interface {}Request{} {{", pascal_fn, type_params);
+            let _ = writeln!(
+                out,
+                "export interface {}Request{} {{",
+                pascal_fn, type_params
+            );
             for param in &func.params {
                 let parsed = parse_gift_type(&param.gift_type, &func.generics);
                 let _ = writeln!(
@@ -2284,7 +2287,10 @@ mod tests {
                 b'f' => self.expect_literal(b"false"),
                 b'n' => self.expect_literal(b"null"),
                 b'-' | b'0'..=b'9' => self.validate_number(),
-                _ => Err(format!("unexpected byte {} at offset {}", b as char, self.pos)),
+                _ => Err(format!(
+                    "unexpected byte {} at offset {}",
+                    b as char, self.pos
+                )),
             }
         }
 
@@ -2453,7 +2459,11 @@ fn identity<T>(value: T) -> T {
                 .openapi_3_1_json
                 .contains("\"/designs/vault_engine/events/withdraw\"")
         );
-        assert!(bundle.openapi_3_1_json.contains("\"/functions/compute_fee\""));
+        assert!(
+            bundle
+                .openapi_3_1_json
+                .contains("\"/functions/compute_fee\"")
+        );
         assert!(bundle.openapi_3_1_json.contains("\"components\": {"));
         assert!(bundle.openapi_3_1_json.contains("\"schemas\": {"));
         assert!(bundle.openapi_3_1_json.contains("\"VaultEngineState\""));
@@ -2513,7 +2523,11 @@ fn identity<T>(value: T) -> T {
                 .typescript_dts
                 .contains("export type TxKind = \"Deposit\" | \"Withdraw\";")
         );
-        assert!(bundle.typescript_dts.contains("export interface LedgerEntry {"));
+        assert!(
+            bundle
+                .typescript_dts
+                .contains("export interface LedgerEntry {")
+        );
         assert!(
             bundle
                 .typescript_dts
@@ -2541,11 +2555,9 @@ fn identity<T>(value: T) -> T {
                 .typescript_dts
                 .contains("export interface VaultCoreClient {")
         );
-        assert!(
-            bundle
-                .typescript_dts
-                .contains("computeFee(amount: number, bps: number, tags: readonly string[]): Promise<number>;")
-        );
+        assert!(bundle.typescript_dts.contains(
+            "computeFee(amount: number, bps: number, tags: readonly string[]): Promise<number>;"
+        ));
         assert!(
             bundle
                 .typescript_dts
@@ -2573,25 +2585,19 @@ fn identity<T>(value: T) -> T {
         assert!(bundle.python_typed_py.contains("class VaultEngineState:"));
         assert!(bundle.python_typed_py.contains("    balance: int"));
         assert!(bundle.python_typed_py.contains("    frozen: bool"));
-        assert!(
-            bundle
-                .python_typed_py
-                .contains("    memo: str | None")
-        );
+        assert!(bundle.python_typed_py.contains("    memo: str | None"));
         assert!(
             bundle
                 .python_typed_py
                 .contains("class VaultEngineClient(Protocol):")
         );
+        assert!(bundle.python_typed_py.contains(
+            "def deposit(self, req: VaultEngineDepositRequest) -> VaultEngineState: ..."
+        ));
         assert!(
-            bundle
-                .python_typed_py
-                .contains("def deposit(self, req: VaultEngineDepositRequest) -> VaultEngineState: ...")
-        );
-        assert!(
-            bundle
-                .python_typed_py
-                .contains("def compute_fee(self, amount: int, bps: int, tags: list[str]) -> int: ...")
+            bundle.python_typed_py.contains(
+                "def compute_fee(self, amount: int, bps: int, tags: list[str]) -> int: ..."
+            )
         );
     }
 
@@ -2625,10 +2631,16 @@ fn score(metrics: Map<Str, Int>) -> Int {
 "#
             .to_string(),
         );
-        files_a.insert("gift.toml".to_string(), "[package]\nname = \"demo\"\n".to_string());
+        files_a.insert(
+            "gift.toml".to_string(),
+            "[package]\nname = \"demo\"\n".to_string(),
+        );
 
         let mut files_b = BTreeMap::new();
-        files_b.insert("gift.toml".to_string(), "[package]\nname = \"demo\"\n".to_string());
+        files_b.insert(
+            "gift.toml".to_string(),
+            "[package]\nname = \"demo\"\n".to_string(),
+        );
         files_b.insert(
             "b_risk.gift".to_string(),
             files_a.get("b_risk.gift").unwrap().clone(),
@@ -2648,7 +2660,11 @@ fn score(metrics: Map<Str, Int>) -> Int {
         // Verify Python reserved keyword escaping (`from` -> `from_`)
         assert!(bundle_1.python_typed_py.contains("    from_: int"));
         // Verify zero-param event emits valid `pass` body in Python
-        assert!(bundle_1.python_typed_py.contains("class OrderMachineResetRequest:\n    pass"));
+        assert!(
+            bundle_1
+                .python_typed_py
+                .contains("class OrderMachineResetRequest:\n    pass")
+        );
     }
 
     #[test]
@@ -2662,6 +2678,10 @@ fn score(metrics: Map<Str, Int>) -> Int {
         assert!(bundle.openapi_3_1_json.contains("\"openapi\": \"3.1.0\""));
         assert!(bundle.protobuf_v3.starts_with("syntax = \"proto3\";"));
         assert!(bundle.typescript_dts.contains("empty_app"));
-        assert!(bundle.python_typed_py.contains("from __future__ import annotations"));
+        assert!(
+            bundle
+                .python_typed_py
+                .contains("from __future__ import annotations")
+        );
     }
 }

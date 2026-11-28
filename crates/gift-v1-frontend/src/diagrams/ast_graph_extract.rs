@@ -6,11 +6,16 @@
 //! for multi-file Pure Unified Gift v1.0 projects.
 //!
 //! Guarantees:
-//! - Pure `std` only (zero external crate or private `crate::lib` dependencies)
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero unordered maps/sets)
-//! - Zero floating-point types or operations
-//! - Resilient recursive-descent extraction over multi-line signatures, `module`, `use`,
+//!
+//!   Pure `std` only (zero external crate or private `crate::lib` dependencies)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero unordered maps/sets)
+//!
+//!   Zero floating-point types or operations
+//!
+//!   Resilient recursive-descent extraction over multi-line signatures, `module`, `use`,
 //!   `type`/`struct`/`enum`, `design { state/on/when/spec/must/forbid/conserves }`,
 //!   `fn<T>(...) -> ... with ...`, control flow (`if`/`match`/`for`/`while`/`loop`/`return`),
 //!   call sites, and `///` doc comments without panicking on partial syntax.
@@ -1208,10 +1213,13 @@ fn find_top_level_sym(tokens: &[TokenKind], target: &str) -> Option<usize> {
     let mut angle = 0usize;
 
     for (idx, tok) in tokens.iter().enumerate() {
-        if paren == 0 && brace == 0 && bracket == 0 && angle == 0 {
-            if matches!(tok, TokenKind::Sym(s) if s == target) {
-                return Some(idx);
-            }
+        if paren == 0
+            && brace == 0
+            && bracket == 0
+            && angle == 0
+            && matches!(tok, TokenKind::Sym(s) if s == target)
+        {
+            return Some(idx);
         }
         match tok {
             TokenKind::Sym(s) if s == "(" => paren += 1,
@@ -1415,26 +1423,25 @@ fn extract_mutated_states(body: &[TokenKind], param_names: &BTreeSet<String>) ->
         if matches!(
             tok,
             TokenKind::Sym(s) if matches!(s.as_str(), "=" | "+=" | "-=" | "*=" | "/=" | "%=")
-        ) {
-            if let Some((target, is_self_qualified)) = resolve_assignment_target(body, idx) {
-                // Skip `let target = ...` initialization.
-                let is_let_init = idx >= 2
-                    && matches!(
-                        body.get(idx.saturating_sub(2)),
-                        Some(TokenKind::Ident(s)) if s == "let" || s == "var"
-                    );
-                if !is_let_init
-                    && (is_self_qualified
-                        || (!locals.contains(&target) && !param_names.contains(&target)))
-                {
-                    mutated.insert(target);
-                }
+        ) && let Some((target, is_self_qualified)) = resolve_assignment_target(body, idx)
+        {
+            // Skip `let target = ...` initialization.
+            let is_let_init = idx >= 2
+                && matches!(
+                    body.get(idx.saturating_sub(2)),
+                    Some(TokenKind::Ident(s)) if s == "let" || s == "var"
+                );
+            if !is_let_init
+                && (is_self_qualified
+                    || (!locals.contains(&target) && !param_names.contains(&target)))
+            {
+                mutated.insert(target);
             }
         }
 
         // Detect mutating method calls such as `balances.insert(...)` or `queue.push(...)`.
-        if matches!(tok, TokenKind::Sym(s) if s == ".") {
-            if let (
+        if matches!(tok, TokenKind::Sym(s) if s == ".")
+            && let (
                 Some(TokenKind::Ident(receiver)),
                 Some(TokenKind::Ident(method)),
                 Some(TokenKind::Sym(lparen)),
@@ -1442,28 +1449,26 @@ fn extract_mutated_states(body: &[TokenKind], param_names: &BTreeSet<String>) ->
                 idx.checked_sub(1).and_then(|p| body.get(p)),
                 body.get(idx + 1),
                 body.get(idx + 2),
-            ) {
-                if lparen == "("
-                    && matches!(
-                        method.as_str(),
-                        "insert"
-                            | "remove"
-                            | "push"
-                            | "pop"
-                            | "set"
-                            | "clear"
-                            | "append"
-                            | "extend"
-                            | "swap"
-                            | "update"
-                    )
-                    && !locals.contains(receiver)
-                    && !param_names.contains(receiver)
-                    && receiver != "self"
-                {
-                    mutated.insert(receiver.clone());
-                }
-            }
+            )
+            && lparen == "("
+            && matches!(
+                method.as_str(),
+                "insert"
+                    | "remove"
+                    | "push"
+                    | "pop"
+                    | "set"
+                    | "clear"
+                    | "append"
+                    | "extend"
+                    | "swap"
+                    | "update"
+            )
+            && !locals.contains(receiver)
+            && !param_names.contains(receiver)
+            && receiver != "self"
+        {
+            mutated.insert(receiver.clone());
         }
     }
 
@@ -1498,14 +1503,13 @@ fn resolve_assignment_target(body: &[TokenKind], assign_idx: usize) -> Option<(S
     };
 
     // Check if preceded by `self.` or `state.`.
-    if cur >= 2 {
-        if let (Some(TokenKind::Ident(prefix)), Some(TokenKind::Sym(dot))) =
+    if cur >= 2
+        && let (Some(TokenKind::Ident(prefix)), Some(TokenKind::Sym(dot))) =
             (body.get(cur - 2), body.get(cur - 1))
-        {
-            if dot == "." && (prefix == "self" || prefix == "state") {
-                return Some((ident.clone(), true));
-            }
-        }
+        && dot == "."
+        && (prefix == "self" || prefix == "state")
+    {
+        return Some((ident.clone(), true));
     }
 
     Some((ident.clone(), false))
@@ -1606,9 +1610,7 @@ fn extract_call_sites(body: &[TokenKind]) -> Vec<String> {
                     sep = "::";
                     back -= 2;
                     continue;
-                } else if prev_sep == "."
-                    && segments.len() == 1
-                    && !is_non_call_keyword(prev_ident)
+                } else if prev_sep == "." && segments.len() == 1 && !is_non_call_keyword(prev_ident)
                 {
                     segments.push(prev_ident.clone());
                     sep = ".";

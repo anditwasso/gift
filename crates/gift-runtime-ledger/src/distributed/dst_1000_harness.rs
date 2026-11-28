@@ -462,10 +462,10 @@ pub fn run_single_seed(
 
         // Advance logical clocks monotonically for all live nodes.
         for node_id in 0..nodes {
-            if !crashed_nodes.contains(&node_id) {
-                if let Some(clock) = node_clocks_ms.get_mut(&node_id) {
-                    *clock = clock.saturating_add(10);
-                }
+            if !crashed_nodes.contains(&node_id)
+                && let Some(clock) = node_clocks_ms.get_mut(&node_id)
+            {
+                *clock = clock.saturating_add(10);
             }
         }
 
@@ -642,18 +642,18 @@ pub fn run_single_seed(
                 if can_transfer {
                     let src_bal = node_balances.get(&src).copied().unwrap_or(0);
                     let transfer = i128::from(rng.next_range(2_500) + 1);
-                    if src_bal >= transfer {
-                        if let (Some(next_src), Some(next_dst)) = (
+                    if src_bal >= transfer
+                        && let (Some(next_src), Some(next_dst)) = (
                             src_bal.checked_sub(transfer),
                             node_balances
                                 .get(&dst)
                                 .copied()
                                 .unwrap_or(0)
                                 .checked_add(transfer),
-                        ) {
-                            node_balances.insert(src, next_src);
-                            node_balances.insert(dst, next_dst);
-                        }
+                        )
+                    {
+                        node_balances.insert(src, next_src);
+                        node_balances.insert(dst, next_dst);
                     }
                 }
             }

@@ -7,27 +7,36 @@
 //! Diagnostics, and Proof-Erasure Metadata Synthesis.
 //!
 //! Responsibilities:
-//! - Extract all `DesignDecl` state machines and top-level `SpecConservesDecl` laws
+//!
+//!   Extract all `DesignDecl` state machines and top-level `SpecConservesDecl` laws
 //!   from a parsed `crate::Program`.
-//! - Recursively lower each `design`'s `spec conserves` (including chained and
+//!
+//!   Recursively lower each `design`'s `spec conserves` (including chained and
 //!   disjoint multi-pair conservation laws), `spec must`, and `on` transitions
 //!   (supporting constant and symbolic parameter deltas, reversed guard orientations,
 //!   and compound conjunctive guard lower bounds) into
 //!   `vcgen_wall2_certifier::ConservationObligation`.
-//! - Emit explicit `E-VER-NONLINEAR-TRANSITION` / `E-VER-UNKNOWN-STATE` diagnostics
+//!
+//!   Emit explicit `E-VER-NONLINEAR-TRANSITION` / `E-VER-UNKNOWN-STATE` diagnostics
 //!   instead of silently skipping unsupported or undeclared transition updates.
-//! - Execute LIVE Wall 2 `GFC1 v2` certification via
+//!
+//!   Execute LIVE Wall 2 `GFC1 v2` certification via
 //!   `vcgen_wall2_certifier::certify_conservation_with_wall2` and
 //!   `crate::synthesize_conservation_proof` + `gift_kernel_checker::verify_gfc1_proof`.
-//! - Synthesize `proof_erased_codegen::VerifiedRange` metadata for certified designs
+//!
+//!   Synthesize `proof_erased_codegen::VerifiedRange` metadata for certified designs
 //!   OR emit deterministic `VerifyDiagnostic` records carrying concrete counterexample
 //!   witness states and actionable fix hints.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules + `gift_kernel_checker`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections only
-//! - Checked `i128` arithmetic throughout (zero silent overflow)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules + `gift_kernel_checker`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections only
+//!
+//!   Checked `i128` arithmetic throughout (zero silent overflow)
 
 use crate::proof_erased_codegen::{ArithOp, ExprIr, VerifiedRange, lower_with_proof_erasure};
 use crate::vcgen_wall2_certifier::{
@@ -156,11 +165,11 @@ impl AstLinearForm {
 /// Strips single-tail empty-statement `Expr::Block` wrappers cleanly.
 fn unwrap_block(mut expr: &Expr) -> &Expr {
     while let Expr::Block(block) = expr {
-        if block.stmts.is_empty() {
-            if let Some(tail) = block.tail.as_deref() {
-                expr = tail;
-                continue;
-            }
+        if block.stmts.is_empty()
+            && let Some(tail) = block.tail.as_deref()
+        {
+            expr = tail;
+            continue;
         }
         break;
     }
@@ -601,11 +610,7 @@ fn checked_div_ceil_pos(num: i128, den: i128) -> Option<i128> {
     }
     let q = num.checked_div(den)?;
     let r = num.checked_rem(den)?;
-    if r > 0 {
-        q.checked_add(1)
-    } else {
-        Some(q)
-    }
+    if r > 0 { q.checked_add(1) } else { Some(q) }
 }
 
 /// Evaluates the tightest (maximum) lower bound among all conjunctive guard lower
@@ -908,22 +913,19 @@ fn extract_non_negative_vars_from_must_inner(
             };
 
             // Match `coeff * state_var + constant >= 0` with `coeff > 0` and `ceil(-constant / coeff) >= 0`.
-            if let Some(diff) = diff {
-                if diff.coeffs.len() == 1 {
-                    if let Some((var_name, &coeff)) = diff.coeffs.iter().next() {
-                        if coeff > 0 && declared_states.contains(var_name) {
-                            if let Some(lb) = diff
-                                .constant
-                                .checked_neg()
-                                .and_then(|n| checked_div_ceil_pos(n, coeff))
-                            {
-                                if lb >= 0 && seen.insert(var_name.clone()) {
-                                    out.push(var_name.clone());
-                                }
-                            }
-                        }
-                    }
-                }
+            if let Some(diff) = diff
+                && diff.coeffs.len() == 1
+                && let Some((var_name, &coeff)) = diff.coeffs.iter().next()
+                && coeff > 0
+                && declared_states.contains(var_name)
+                && let Some(lb) = diff
+                    .constant
+                    .checked_neg()
+                    .and_then(|n| checked_div_ceil_pos(n, coeff))
+                && lb >= 0
+                && seen.insert(var_name.clone())
+            {
+                out.push(var_name.clone());
             }
             Ok(())
         }
@@ -1328,19 +1330,19 @@ fn extract_guard_bounds_rec(
 
             for diff in diffs {
                 // Case 1: Pure parameter lower bound `c_p * param + k >= 0` with `c_p > 0`.
-                if !param_name.is_empty() && diff.coeffs.len() == 1 {
-                    if let Some(&c_p) = diff.coeffs.get(param_name) {
-                        if c_p > 0 {
-                            if let Some(lb) = diff
-                                .constant
-                                .checked_neg()
-                                .and_then(|n| checked_div_ceil_pos(n, c_p))
-                            {
-                                *param_lb = Some(param_lb.map_or(lb, |prev| prev.max(lb)));
-                            }
-                            continue;
-                        }
+                if !param_name.is_empty()
+                    && diff.coeffs.len() == 1
+                    && let Some(&c_p) = diff.coeffs.get(param_name)
+                    && c_p > 0
+                {
+                    if let Some(lb) = diff
+                        .constant
+                        .checked_neg()
+                        .and_then(|n| checked_div_ceil_pos(n, c_p))
+                    {
+                        *param_lb = Some(param_lb.map_or(lb, |prev| prev.max(lb)));
                     }
+                    continue;
                 }
 
                 // Case 2: Single state variable `v` with optional `param` term:
@@ -1373,10 +1375,13 @@ fn extract_guard_bounds_rec(
                         if let (Some(const_part), Some(param_coeff)) =
                             (diff.constant.checked_neg(), c_p.checked_neg())
                         {
-                            state_lbs.entry(state_var).or_default().push(AffineLowerBound {
-                                const_part,
-                                param_coeff,
-                            });
+                            state_lbs
+                                .entry(state_var)
+                                .or_default()
+                                .push(AffineLowerBound {
+                                    const_part,
+                                    param_coeff,
+                                });
                         }
                     } else if c_v > 1 && c_p == 0 {
                         if let Some(const_part) = diff
@@ -1384,23 +1389,30 @@ fn extract_guard_bounds_rec(
                             .checked_neg()
                             .and_then(|n| checked_div_ceil_pos(n, c_v))
                         {
-                            state_lbs.entry(state_var).or_default().push(AffineLowerBound {
-                                const_part,
-                                param_coeff: 0,
-                            });
+                            state_lbs
+                                .entry(state_var)
+                                .or_default()
+                                .push(AffineLowerBound {
+                                    const_part,
+                                    param_coeff: 0,
+                                });
                         }
-                    } else if c_v > 1 && c_p.checked_rem(c_v) == Some(0) {
-                        if let (Some(const_part), Some(param_coeff)) = (
+                    } else if c_v > 1
+                        && c_p.checked_rem(c_v) == Some(0)
+                        && let (Some(const_part), Some(param_coeff)) = (
                             diff.constant
                                 .checked_neg()
                                 .and_then(|n| checked_div_ceil_pos(n, c_v)),
                             c_p.checked_neg().and_then(|n| n.checked_div(c_v)),
-                        ) {
-                            state_lbs.entry(state_var).or_default().push(AffineLowerBound {
+                        )
+                    {
+                        state_lbs
+                            .entry(state_var)
+                            .or_default()
+                            .push(AffineLowerBound {
                                 const_part,
                                 param_coeff,
                             });
-                        }
                     }
                 }
             }
@@ -1522,10 +1534,12 @@ fn build_conserved_groups(
 
 /// Chooses a deterministic representative parameter value `param_val >= 1` (respecting
 /// any guard lower bound on `param`) that preserves symbolic soundness:
-/// - If conservation is symbolically violated in any conservation group
+///
+///   If conservation is symbolically violated in any conservation group
 ///   (`const_sum != 0 || param_coeff_sum != 0`), selects a `param_val` that makes
 ///   the concrete net delta non-zero.
-/// - If any non-negative variable has an unguarded or insufficiently guarded symbolic
+///
+///   If any non-negative variable has an unguarded or insufficiently guarded symbolic
 ///   debit (`max_lb_slope + delta_param_coeff < 0`), selects a `param_val` large enough
 ///   to trigger the exact non-negativity counterexample.
 fn select_representative_param_value(
@@ -1557,10 +1571,7 @@ fn select_representative_param_value(
     for var in non_negative_vars {
         let delta = tr.deltas.get(var).copied().unwrap_or_default();
         let lbs = tr.guard_lbs.get(var).map(Vec::as_slice).unwrap_or(&[]);
-        let max_lb_slope = lbs
-            .iter()
-            .map(|lb| lb.param_coeff)
-            .fold(0i128, i128::max);
+        let max_lb_slope = lbs.iter().map(|lb| lb.param_coeff).fold(0i128, i128::max);
         let net_slope = max_lb_slope.saturating_add(delta.param_coeff);
         if net_slope < 0 {
             let mut max_const_offset: i128 = 0;
@@ -1573,10 +1584,10 @@ fn select_representative_param_value(
                 .saturating_add(delta.const_part)
                 .saturating_add(1);
             let denom = net_slope.saturating_neg().max(1);
-            if let Some(needed) = checked_div_ceil_pos(numerator.max(1), denom) {
-                if needed > param_val {
-                    param_val = needed;
-                }
+            if let Some(needed) = checked_div_ceil_pos(numerator.max(1), denom)
+                && needed > param_val
+            {
+                param_val = needed;
             }
         }
     }
@@ -2236,11 +2247,7 @@ pub fn derive_proof_erasure_metadata(
         } else {
             conserved_vars.iter().try_fold(0i128, |acc, var| {
                 let val = init_state.get(var).copied().unwrap_or(0);
-                if val < 0 {
-                    None
-                } else {
-                    acc.checked_add(val)
-                }
+                if val < 0 { None } else { acc.checked_add(val) }
             })
         };
 
@@ -2728,21 +2735,23 @@ mod tests {
         });
 
         // Add `spec forbid (buyer < 0 || seller < 0);` represented as `Must(UnaryNot(Or(...)))`.
-        design.specs.push(DesignSpecItem::Must(Expr::UnaryNot(Box::new(
-            Expr::BinOp {
-                op: BinOp::Or,
-                lhs: Box::new(Expr::BinOp {
-                    op: BinOp::Lt,
-                    lhs: Box::new(Expr::Var("buyer".to_string())),
-                    rhs: Box::new(Expr::IntLit(0)),
-                }),
-                rhs: Box::new(Expr::BinOp {
-                    op: BinOp::Lt,
-                    lhs: Box::new(Expr::Var("seller".to_string())),
-                    rhs: Box::new(Expr::IntLit(0)),
-                }),
-            },
-        ))));
+        design
+            .specs
+            .push(DesignSpecItem::Must(Expr::UnaryNot(Box::new(
+                Expr::BinOp {
+                    op: BinOp::Or,
+                    lhs: Box::new(Expr::BinOp {
+                        op: BinOp::Lt,
+                        lhs: Box::new(Expr::Var("buyer".to_string())),
+                        rhs: Box::new(Expr::IntLit(0)),
+                    }),
+                    rhs: Box::new(Expr::BinOp {
+                        op: BinOp::Lt,
+                        lhs: Box::new(Expr::Var("seller".to_string())),
+                        rhs: Box::new(Expr::IntLit(0)),
+                    }),
+                },
+            ))));
 
         let verified = verify_program_spine(&program)
             .expect("native `&&` guard and `spec forbid` De Morgan invariant must pass Wall 2");
@@ -2765,8 +2774,8 @@ mod tests {
             }),
         })));
 
-        let verified_demorgan = verify_program_spine(&program)
-            .expect("De Morgan negated `||` guard must pass Wall 2");
+        let verified_demorgan =
+            verify_program_spine(&program).expect("De Morgan negated `||` guard must pass Wall 2");
         assert!(verified_demorgan.all_wall2_verified);
     }
 

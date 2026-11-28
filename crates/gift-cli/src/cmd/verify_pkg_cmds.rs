@@ -4,16 +4,17 @@
 
 //! Verification, package resolution, deterministic simulation, benchmark audit,
 //! and canonical frontend CLI command handlers for `gift-cli`:
-//! - [`cmd_smt_verify`]: `gift_verifier::smt_worker_pool` + `gift_verifier::alethe_to_gfc1`
-//! - [`cmd_pkg_resolve`]: `gift_ops::pkg_resolver` (`gift.lock` v2 + PubGrub + Zero-RCE sandbox)
-//! - [`cmd_dst_1000`]: `gift_runtime_ledger::dst_1000_harness` (deterministic fault injection)
-//! - [`cmd_eval_50`]: `tests/eval/gift_eval_50_manifest.json` 50-task benchmark manifest audit
-//! - [`cmd_p1_canonical`]: `gift_v1_frontend::p1_canonical::P1CanonicalFrontend` P-1 checks
+//! - [`cmd_smt_verify`][]: `gift_verifier::smt_worker_pool` + `gift_verifier::alethe_to_gfc1`
+//! - [`cmd_pkg_resolve`][]: `gift_ops::pkg_resolver` (`gift.lock` v2 + PubGrub + Zero-RCE sandbox)
+//! - [`cmd_dst_1000`][]: `gift_runtime_ledger::dst_1000_harness` (deterministic fault injection)
+//! - [`cmd_eval_50`][]: `tests/eval/gift_eval_50_manifest.json` 50-task benchmark manifest audit
+//! - [`cmd_p1_canonical`][]: `gift_v1_frontend::p1_canonical::P1CanonicalFrontend` P-1 checks
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use gift_ops::pkg_resolver::{
     GiftLockV2, LOCK_DIGEST_DOMAIN, PackageBuildInput, PackageManifest, PackageRegistry,
     PubGrubResolver, SemVer, VersionReq, ZeroRceBuildSandbox, compute_domain_blake3,
@@ -28,7 +29,6 @@ use gift_verifier::alethe_to_gfc1::{translate_alethe_str, verify_gfc1_proof_fram
 use gift_verifier::smt_worker_pool::{
     NamedAssertion, SmtQueryResult, SmtSolverKind, SmtWorkerConfig, SmtWorkerPool,
 };
-use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_EVAL_50_MANIFEST: &str = "tests/eval/gift_eval_50_manifest.json";
@@ -394,10 +394,9 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
             vec![CliDiagnosticEntry::new(
                 "E-SMT-VERIFY-FAILED",
                 "error",
-                summary
-                    .detail
-                    .clone()
-                    .unwrap_or_else(|| format!("SMT verification failed with status `{}`", summary.status)),
+                summary.detail.clone().unwrap_or_else(|| {
+                    format!("SMT verification failed with status `{}`", summary.status)
+                }),
             )]
         };
         let code = emit_json_envelope("smt-verify", summary.ok, &summary, diags);
@@ -451,7 +450,8 @@ struct PkgResolveSummary {
     detail: Option<String>,
 }
 
-fn build_demo_registry_and_roots() -> Result<(PackageRegistry, BTreeMap<String, VersionReq>), String> {
+fn build_demo_registry_and_roots() -> Result<(PackageRegistry, BTreeMap<String, VersionReq>), String>
+{
     let mut registry = PackageRegistry::new();
 
     let mut ledger_deps = BTreeMap::new();
@@ -546,8 +546,7 @@ fn parse_pkg_gift_toml(raw: &str, fallback_name: &str) -> Result<PackageManifest
             },
             "dependencies" => {
                 let req_str = if raw_val.starts_with('{') {
-                    extract_inline_table_field(raw_val, "version")
-                        .unwrap_or_else(|| "*".to_owned())
+                    extract_inline_table_field(raw_val, "version").unwrap_or_else(|| "*".to_owned())
                 } else {
                     strip_toml_quotes(raw_val)
                 };
@@ -620,7 +619,10 @@ fn load_workspace_registry_and_roots(
             continue;
         }
         let entries = fs::read_dir(&sub_dir).map_err(|err| {
-            format!("E-IO-READ: failed to read dir `{}`: {err}", sub_dir.display())
+            format!(
+                "E-IO-READ: failed to read dir `{}`: {err}",
+                sub_dir.display()
+            )
         })?;
         let mut sorted_children = BTreeSet::new();
         for entry in entries {
@@ -855,7 +857,8 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
         defaults.insert(
             "src/lib.gift".to_owned(),
             "unit Ledger { total: Int }
-".to_owned(),
+"
+            .to_owned(),
         );
         defaults
     } else {
@@ -864,21 +867,21 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
 
     let build_input = PackageBuildInput::pure_gift("gift-workspace-root", sandbox_files);
     let sandbox = ZeroRceBuildSandbox::new();
-    let (sandbox_passed, sandbox_violations, sandbox_budget_blake3) = match sandbox.audit(&build_input)
-    {
-        Ok(report) => (
-            report.passed,
-            report.violations.len(),
-            report.effective_budget_blake3,
-        ),
-        Err(err) => {
-            detail = Some(match detail {
-                Some(prev) => format!("{prev}; {err}"),
-                None => err.to_string(),
-            });
-            (false, 1, String::new())
-        }
-    };
+    let (sandbox_passed, sandbox_violations, sandbox_budget_blake3) =
+        match sandbox.audit(&build_input) {
+            Ok(report) => (
+                report.passed,
+                report.violations.len(),
+                report.effective_budget_blake3,
+            ),
+            Err(err) => {
+                detail = Some(match detail {
+                    Some(prev) => format!("{prev}; {err}"),
+                    None => err.to_string(),
+                });
+                (false, 1, String::new())
+            }
+        };
 
     let ok = lock_integrity_ok && resolved.diamond_report.isolated_cleanly && sandbox_passed;
     let summary = PkgResolveSummary {
@@ -903,10 +906,9 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
             vec![CliDiagnosticEntry::new(
                 "E-PKG-RESOLVE-FAILED",
                 "error",
-                summary
-                    .detail
-                    .clone()
-                    .unwrap_or_else(|| "package resolution or sandbox verification failed".to_owned()),
+                summary.detail.clone().unwrap_or_else(|| {
+                    "package resolution or sandbox verification failed".to_owned()
+                }),
             )]
         };
         let code = emit_json_envelope("pkg-resolve", summary.ok, &summary, diags);
@@ -1014,8 +1016,10 @@ pub fn cmd_dst_1000(args: &[String]) -> i32 {
 
     let report = match node_count {
         Some(nodes) => {
-            let mut schedule = FaultSchedule::default();
-            schedule.node_count = nodes;
+            let schedule = FaultSchedule {
+                node_count: nodes,
+                ..FaultSchedule::default()
+            };
             run_dst_suite_with_schedule(seeds, steps_per_seed, schedule)
         }
         None => run_dst_1000_suite(seeds, steps_per_seed),
@@ -1059,7 +1063,11 @@ pub fn cmd_dst_1000(args: &[String]) -> i32 {
         }
     }
 
-    if report.passed { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
+    if report.passed {
+        GiftExitCode::Ok.as_i32()
+    } else {
+        GiftExitCode::Failure.as_i32()
+    }
 }
 
 // ============================================================================
@@ -1131,9 +1139,7 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
     while i < args.len() {
         match args[i].as_str() {
             "-h" | "--help" => {
-                println!(
-                    "USAGE: giftc eval-50 [<manifest.json>] [--manifest <path>] [--json]"
-                );
+                println!("USAGE: giftc eval-50 [<manifest.json>] [--manifest <path>] [--json]");
                 return 0;
             }
             "--json" => {
@@ -1230,7 +1236,9 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
         }
         *by_domain.entry(task.domain.clone()).or_insert(0) += 1;
         *by_zone.entry(task.zone.clone()).or_insert(0) += 1;
-        *by_evidence_tier.entry(task.evidence_tier.clone()).or_insert(0) += 1;
+        *by_evidence_tier
+            .entry(task.evidence_tier.clone())
+            .or_insert(0) += 1;
         *by_difficulty.entry(task.difficulty.clone()).or_insert(0) += 1;
     }
 
@@ -1319,7 +1327,11 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
         }
     }
 
-    if summary.ok { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
+    if summary.ok {
+        GiftExitCode::Ok.as_i32()
+    } else {
+        GiftExitCode::Failure.as_i32()
+    }
 }
 
 // ============================================================================
@@ -1499,7 +1511,11 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
         }
     }
 
-    if summary.ok { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
+    if summary.ok {
+        GiftExitCode::Ok.as_i32()
+    } else {
+        GiftExitCode::Failure.as_i32()
+    }
 }
 
 // ============================================================================
@@ -1879,7 +1895,9 @@ fn default_fix_for_domain(domain: &str) -> &'static str {
         "E-SSOT" => {
             "Run `giftc docs-sync --verify-ssot` to repair traceability tags, broken links, or `.sync_lock.json` digests."
         }
-        _ => "Inspect the diagnostic span and consult `docs/spec/ref/error_codes.json` for full specification details.",
+        _ => {
+            "Inspect the diagnostic span and consult `docs/spec/ref/error_codes.json` for full specification details."
+        }
     }
 }
 
@@ -1919,38 +1937,37 @@ fn build_explain_catalog() -> (BTreeMap<String, ExplainRecord>, BTreeMap<String,
         );
     }
 
-    if let Some(path) = find_spec_error_codes_path() {
-        if let Ok(raw) = fs::read_to_string(&path) {
-            if let Ok(catalog) = serde_json::from_str::<SpecErrorCodeCatalog>(&raw) {
-                for spec in catalog.codes {
-                    let canonical = spec.code.to_ascii_uppercase();
-                    for alias in &spec.aliases {
-                        aliases.insert(alias.to_ascii_uppercase(), canonical.clone());
-                    }
-                    if let Some(existing) = entries.get_mut(&canonical) {
-                        if !spec.source.is_empty() {
-                            existing.source = format!("built-in + {}", spec.source);
-                        }
-                    } else {
-                        let source_label = if spec.source.is_empty() {
-                            SPEC_ERROR_CODES_REL_PATH.to_owned()
-                        } else {
-                            spec.source
-                        };
-                        let fix = default_fix_for_domain(&spec.domain).to_owned();
-                        entries.insert(
-                            canonical.clone(),
-                            ExplainRecord {
-                                code: canonical,
-                                domain: spec.domain,
-                                title: spec.description.clone(),
-                                explanation: spec.description,
-                                fix,
-                                source: source_label,
-                            },
-                        );
-                    }
+    if let Some(path) = find_spec_error_codes_path()
+        && let Ok(raw) = fs::read_to_string(&path)
+        && let Ok(catalog) = serde_json::from_str::<SpecErrorCodeCatalog>(&raw)
+    {
+        for spec in catalog.codes {
+            let canonical = spec.code.to_ascii_uppercase();
+            for alias in &spec.aliases {
+                aliases.insert(alias.to_ascii_uppercase(), canonical.clone());
+            }
+            if let Some(existing) = entries.get_mut(&canonical) {
+                if !spec.source.is_empty() {
+                    existing.source = format!("built-in + {}", spec.source);
                 }
+            } else {
+                let source_label = if spec.source.is_empty() {
+                    SPEC_ERROR_CODES_REL_PATH.to_owned()
+                } else {
+                    spec.source
+                };
+                let fix = default_fix_for_domain(&spec.domain).to_owned();
+                entries.insert(
+                    canonical.clone(),
+                    ExplainRecord {
+                        code: canonical,
+                        domain: spec.domain,
+                        title: spec.description.clone(),
+                        explanation: spec.description,
+                        fix,
+                        source: source_label,
+                    },
+                );
             }
         }
     }
@@ -1974,9 +1991,7 @@ pub fn cmd_explain(args: &[String]) -> i32 {
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => {
-                println!(
-                    "USAGE: giftc explain <E-CODE> [--json] | giftc explain --list [--json]"
-                );
+                println!("USAGE: giftc explain <E-CODE> [--json] | giftc explain --list [--json]");
                 return 0;
             }
             "--list" => list_all = true,

@@ -7,13 +7,19 @@
 //! vs `gift-vm` Batch Differential Harness.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules (`spine_workspace_compiler`,
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules (`spine_workspace_compiler`,
 //!   `spine_stage1_cst_hir`, `combinatorial_fuzzer`, `vm_full_compiler`)
-//! - Strictly deterministic `SplitMix64` PRNG
-//! - Deterministic `BTreeMap` / `BTreeSet` collections only (zero `HashMap` / `HashSet`)
-//! - Zero `gen` keyword usage (Rust 2024 compliant)
-//! - Zero `#[allow(dead_code)]` in emitted Rust-0 differential batches: every generated
+//!
+//!   Strictly deterministic `SplitMix64` PRNG
+//!
+//!   Deterministic `BTreeMap` / `BTreeSet` collections only (zero `HashMap` / `HashSet`)
+//!
+//!   Zero `gen` keyword usage (Rust 2024 compliant)
+//!
+//!   Zero `#[allow(dead_code)]` in emitted Rust-0 differential batches: every generated
 //!   enum variant, record field, and cross-module helper function is constructed and
 //!   referenced from `pub fn main() -> Int`.
 
@@ -63,21 +69,20 @@ pub struct WorkspaceFuzzReport {
     pub failures: Vec<String>,
 }
 
-
 #[path = "parts/workspace_fuzzer_corpus.rs"]
 mod workspace_fuzzer_corpus;
 #[path = "parts/workspace_fuzzer_normalizer.rs"]
 mod workspace_fuzzer_normalizer;
 
+pub use workspace_fuzzer_corpus::{
+    generate_cross_module_generics_workspace_corpus, generate_stateful_design_workspace_corpus,
+    generate_workspace_corpus,
+};
 use workspace_fuzzer_corpus::{
     generate_valid_cross_module_generic_diamond, generate_valid_cross_module_generic_selector,
     generate_valid_cross_module_generic_settlement, generate_valid_four_file_diamond,
     generate_valid_three_file_classic, generate_valid_three_file_pipe,
     generate_valid_two_file_compact,
-};
-pub use workspace_fuzzer_corpus::{
-    generate_cross_module_generics_workspace_corpus, generate_stateful_design_workspace_corpus,
-    generate_workspace_corpus,
 };
 pub use workspace_fuzzer_normalizer::normalize_cross_module_generics_in_workspace;
 
@@ -138,13 +143,13 @@ fn evaluate_single_workspace(idx: usize, case: &GeneratedWorkspaceCase) -> Works
                 }
             }
 
-            if let Some(ref prefix) = case.expected_error_prefix {
-                if !diags.iter().any(|d| d.code.starts_with(prefix.as_str())) {
-                    let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
-                    return WorkspaceVerdict::Failed(format!(
-                        "expected diagnostic prefix `{prefix}`, got {codes:?}"
-                    ));
-                }
+            if let Some(ref prefix) = case.expected_error_prefix
+                && !diags.iter().any(|d| d.code.starts_with(prefix.as_str()))
+            {
+                let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+                return WorkspaceVerdict::Failed(format!(
+                    "expected diagnostic prefix `{prefix}`, got {codes:?}"
+                ));
             }
 
             // Verify VM path rejects the invalid workspace consistently.
@@ -427,9 +432,10 @@ pub fn run_workspace_live_rustc_differential_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -471,11 +477,13 @@ pub fn run_workspace_live_rustc_differential_batch(
         .trim()
         .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -488,9 +496,9 @@ pub fn run_workspace_live_rustc_differential_batch(
     let run_out = match Command::new(&bin_path).output() {
         Ok(out) => out,
         Err(err) => {
-            report
-                .parity_mismatches
-                .push(format!("failed to execute compiled workspace batch binary: {err}"));
+            report.parity_mismatches.push(format!(
+                "failed to execute compiled workspace batch binary: {err}"
+            ));
             let _ = fs::remove_dir_all(&tmp_dir);
             return report;
         }
@@ -512,10 +520,10 @@ pub fn run_workspace_live_rustc_differential_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("WS:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -540,7 +548,6 @@ pub fn run_workspace_live_rustc_differential_batch(
 
     report
 }
-
 
 // ============================================================================
 // 5-Module Diamond DAG Workspace Generator & Incremental GFI1 Edit Fuzzer
@@ -617,12 +624,12 @@ impl DiamondWorkspaceParams {
     }
 
     fn expected_sum(&self, left_bias: i128) -> i128 {
-        let q0 = self.eval_left(self.p0, self.f0, 0, left_bias)
-            + self.eval_right(self.p0, self.f0, 0);
-        let q1 = self.eval_left(self.p1, self.f1, 1, left_bias)
-            + self.eval_right(self.p1, self.f1, 1);
-        let q2 = self.eval_left(self.p2, self.f2, 2, left_bias)
-            + self.eval_right(self.p2, self.f2, 2);
+        let q0 =
+            self.eval_left(self.p0, self.f0, 0, left_bias) + self.eval_right(self.p0, self.f0, 0);
+        let q1 =
+            self.eval_left(self.p1, self.f1, 1, left_bias) + self.eval_right(self.p1, self.f1, 1);
+        let q2 =
+            self.eval_left(self.p2, self.f2, 2, left_bias) + self.eval_right(self.p2, self.f2, 2);
         q0 + q1 + q2
     }
 }
@@ -684,7 +691,7 @@ fn build_diamond_workspace_files(
         pub fn aggregate_order(o: Order) -> Int {\n\
         \x20   compute_left_quote(o) +? compute_right_risk(o)\n\
         }\n"
-        .to_string();
+    .to_string();
 
     let app_src = format!(
         "module pkg.app;\n\n\
@@ -852,7 +859,10 @@ fn evaluate_incremental_diamond_sequence(seq_idx: usize, seq_seed: u64) -> Diamo
 
     let only_left_rechecked = run2.modules_rechecked == vec!["src/left_pricing.gift".to_string()];
     let app_early_cutoff = !run2.modules_early_cutoff.is_empty()
-        && run2.modules_early_cutoff.iter().any(|p| p == "src/app.gift")
+        && run2
+            .modules_early_cutoff
+            .iter()
+            .any(|p| p == "src/app.gift")
         && run2
             .modules_early_cutoff
             .iter()
@@ -939,11 +949,14 @@ fn evaluate_incremental_diamond_sequence(seq_idx: usize, seq_seed: u64) -> Diamo
 
 /// Runs `sequence_count` deterministic 3-step incremental edit sequences over 5-module
 /// diamond workspaces (`types` -> `{left_pricing, right_risk}` -> `aggregator` -> `app`):
-/// 1. Cold build: verifies all 5 modules are checked.
-/// 2. Body-only edit in `src/left_pricing.gift`: verifies `GFI1` early cutoff shields
+///
+///   Cold build: verifies all 5 modules are checked.
+///
+///   Body-only edit in `src/left_pricing.gift`: verifies `GFI1` early cutoff shields
 ///    downstream `src/aggregator.gift` and `src/app.gift`, and verifies `gift-vm` parity
 ///    against the updated analytical oracle.
-/// 3. Signature edit in `src/left_pricing.gift` (`pub fn extra_left_marker() -> Int { 1 }`):
+///
+///   Signature edit in `src/left_pricing.gift` (`pub fn extra_left_marker() -> Int { 1 }`):
 ///    verifies downstream dependents are invalidated and rechecked.
 pub fn run_incremental_diamond_workspace_fuzzer(
     base_seed: u64,
@@ -987,7 +1000,6 @@ pub fn run_incremental_diamond_workspace_fuzzer(
 
     report
 }
-
 
 // ============================================================================
 // Multi-Module Stateful `design` Workspace 3-Way Oracle
@@ -1034,13 +1046,13 @@ fn evaluate_single_stateful_design_workspace(
                 }
             }
 
-            if let Some(ref prefix) = case.expected_error_prefix {
-                if !diags.iter().any(|d| d.code.starts_with(prefix.as_str())) {
-                    let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
-                    return WorkspaceVerdict::Failed(format!(
-                        "expected diagnostic prefix `{prefix}`, got {codes:?}"
-                    ));
-                }
+            if let Some(ref prefix) = case.expected_error_prefix
+                && !diags.iter().any(|d| d.code.starts_with(prefix.as_str()))
+            {
+                let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+                return WorkspaceVerdict::Failed(format!(
+                    "expected diagnostic prefix `{prefix}`, got {codes:?}"
+                ));
             }
 
             if run_workspace_on_vm(&case.files, "main").is_ok() {
@@ -1148,10 +1160,7 @@ fn evaluate_single_stateful_design_workspace(
 /// Wall 2 `wall2_designs_verified >= 1` + `#[repr(C)] #[repr(align(64))]`
 /// Rust-0 verification, `run_workspace_on_vm`, and analytical `i128` parity)
 /// inside `std::panic::catch_unwind`.
-pub fn run_stateful_design_workspace_oracle(
-    base_seed: u64,
-    count: usize,
-) -> WorkspaceFuzzReport {
+pub fn run_stateful_design_workspace_oracle(base_seed: u64, count: usize) -> WorkspaceFuzzReport {
     let corpus = generate_stateful_design_workspace_corpus(base_seed, count);
     let mut report = WorkspaceFuzzReport {
         total_workspaces: corpus.len(),
@@ -1190,7 +1199,6 @@ pub fn run_stateful_design_workspace_oracle(
 
     report
 }
-
 
 // ============================================================================
 // Cross-Module Generic & Polymorphic Workspace 3-Way Oracle & Live Rustc Batch
@@ -1521,9 +1529,10 @@ pub fn run_cross_module_generics_workspace_live_rustc_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -1565,11 +1574,13 @@ pub fn run_cross_module_generics_workspace_live_rustc_batch(
         .trim()
         .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1606,10 +1617,10 @@ pub fn run_cross_module_generics_workspace_live_rustc_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("WSG:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -1634,7 +1645,6 @@ pub fn run_cross_module_generics_workspace_live_rustc_batch(
 
     report
 }
-
 
 // ============================================================================
 // Unit Tests

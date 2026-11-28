@@ -170,7 +170,10 @@ impl fmt::Display for CodecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MaxDepthExceeded { depth, max_depth } => {
-                write!(f, "max nesting depth exceeded: depth {depth} > max_depth {max_depth}")
+                write!(
+                    f,
+                    "max nesting depth exceeded: depth {depth} > max_depth {max_depth}"
+                )
             }
             Self::MaxBytesExceeded { actual, max_bytes } => {
                 write!(f, "max byte length exceeded: {actual} > {max_bytes}")
@@ -180,7 +183,10 @@ impl fmt::Display for CodecError {
             }
             Self::UnexpectedEof => write!(f, "unexpected end of GFCBOR1 input"),
             Self::TrailingBytes { remaining } => {
-                write!(f, "trailing garbage after GFCBOR1 value: {remaining} byte(s)")
+                write!(
+                    f,
+                    "trailing garbage after GFCBOR1 value: {remaining} byte(s)"
+                )
             }
             Self::InvalidMagic => write!(f, "invalid GFCBOR1 magic header"),
             Self::Crc32cMismatch { expected, actual } => {
@@ -204,7 +210,10 @@ impl fmt::Display for CodecError {
                 write!(f, "non-monotonic tombstones: tag {tag} was dropped")
             }
             Self::TombstoneReused { tag } => {
-                write!(f, "permanent tombstone reuse violation: tag {tag} cannot become active")
+                write!(
+                    f,
+                    "permanent tombstone reuse violation: tag {tag} cannot become active"
+                )
             }
             Self::RetiredTagNotTombstoned { tag } => {
                 write!(f, "retired active tag {tag} must be permanently tombstoned")
@@ -527,7 +536,10 @@ impl<'a> Cursor<'a> {
 
     #[inline]
     fn read_exact(&mut self, len: usize) -> Result<&'a [u8], CodecError> {
-        let end = self.pos.checked_add(len).ok_or(CodecError::LengthOverflow)?;
+        let end = self
+            .pos
+            .checked_add(len)
+            .ok_or(CodecError::LengthOverflow)?;
         if end > self.bytes.len() {
             return Err(CodecError::UnexpectedEof);
         }

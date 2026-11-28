@@ -154,9 +154,9 @@ theorem with_lease_early_exit_linear (body : Unit → StepRes) (code : Nat)
 
 /-! ## Theorem 3: `Qual<T, C, I>` Commutative Product Lattice & Non-Interference -/
 
-/-- Confidentiality axis (`public ≤ secret`). -/
+/-- Confidentiality axis (`pub ≤ secret`). -/
 inductive Conf where
-  | public
+  | pub
   | secret
   deriving DecidableEq, Repr
 
@@ -173,13 +173,13 @@ structure SecQual where
   deriving DecidableEq, Repr
 
 def confJoin : Conf → Conf → Conf
-  | .secret, _       => .secret
-  | _, .secret       => .secret
-  | .public, .public => .public
+  | .secret, _    => .secret
+  | _, .secret    => .secret
+  | .pub, .pub    => .pub
 
 def confMeet : Conf → Conf → Conf
-  | .public, _       => .public
-  | _, .public       => .public
+  | .pub, _          => .pub
+  | _, .pub          => .pub
   | .secret, .secret => .secret
 
 def integJoin : Integ → Integ → Integ
@@ -288,12 +288,12 @@ theorem qualMeet_idem (a : SecQual) : qualMeet a a = a := by
     dsimp [qualMeet]
     rw [confMeet_idem ac, integMeet_idem ai]
 
-/-- Confidentiality non-interference: `secret` never downgrades to `public`
+/-- Confidentiality non-interference: `secret` never downgrades to `pub`
     under `qualJoin` without an explicit `declassify` gate. -/
 theorem qual_secret_no_downgrade (a b : SecQual) (h : a.conf = .secret) :
     (qualJoin a b).conf = .secret ∧
     (qualJoin b a).conf = .secret ∧
-    (qualJoin a b).conf ≠ .public := by
+    (qualJoin a b).conf ≠ .pub := by
   cases a with
   | mk ac _ =>
     cases b with
@@ -435,6 +435,7 @@ def whileDecreases
     (hdec : ∀ s : State, guard s = true → m (step s) < m s)
     (s : State) : State :=
   if hg : guard s = true then
+    let _ := hg
     whileDecreases guard step m hdec (step s)
   else
     s
@@ -450,17 +451,14 @@ theorem while_decreases_postcondition
     (s : State) :
     guard (whileDecreases guard step m hdec s) = false := by
   rw [whileDecreases]
-  cases Decidable.em (guard s = true) with
-  | inl hg =>
-    rw [dif_pos hg]
-    exact while_decreases_postcondition guard step m hdec (step s)
-  | inr hg =>
-    rw [dif_neg hg]
+  split
+  · exact while_decreases_postcondition guard step m hdec (step s)
+  · rename_i hg
     cases hb : guard s with
     | false => rfl
     | true => exact absurd hb hg
 termination_by m s
 decreasing_by
-  exact hdec s hg
+  exact hdec s ‹_›
 
 end Gift58_UnifiedV3ClosureAndSoundness

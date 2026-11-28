@@ -330,9 +330,9 @@ theorem evMeet_monotone (a1 a2 b1 b2 : Evidence)
   rw [evRank_evMeet, evRank_evMeet]
   omega
 
-/-- Confidentiality axis `C` of `Qual<T, C, I>` (`public ≤ secret`). -/
+/-- Confidentiality axis `C` of `Qual<T, C, I>` (`pub ≤ secret`). -/
 inductive Conf where
-  | public
+  | pub
   | secret
   deriving DecidableEq, Repr
 
@@ -356,9 +356,9 @@ structure Qual (α : Type) where
   deriving DecidableEq, Repr
 
 def confJoin : Conf → Conf → Conf
-  | .secret, _       => .secret
-  | _, .secret       => .secret
-  | .public, .public => .public
+  | .secret, _ => .secret
+  | _, .secret => .secret
+  | .pub, .pub => .pub
 
 def integJoin : Integ → Integ → Integ
   | .untrusted, _      => .untrusted
@@ -369,10 +369,10 @@ def integJoin : Integ → Integ → Integ
 def qualJoin (a b : SecQual) : SecQual :=
   { conf := confJoin a.conf b.conf, integ := integJoin a.integ b.integ }
 
-/-- Permitted confidentiality information flow (`secret` cannot flow to `public`). -/
+/-- Permitted confidentiality information flow (`secret` cannot flow to `pub`). -/
 def confFlows : Conf → Conf → Bool
-  | .secret, .public => false
-  | _, _             => true
+  | .secret, .pub => false
+  | _, _          => true
 
 /-- Permitted integrity information flow (`untrusted` cannot flow to `trusted`). -/
 def integFlows : Integ → Integ → Bool
@@ -383,10 +383,10 @@ def integFlows : Integ → Integ → Bool
 def qualFlows (src dst : SecQual) : Bool :=
   confFlows src.conf dst.conf && integFlows src.integ dst.integ
 
-/-- Public-observer projection: only `.public` payloads are observable at low sinks. -/
+/-- Public-observer projection: only `.pub` payloads are observable at low sinks. -/
 def obsPublic {α : Type} (q : Qual α) : Option α :=
   match q.qual.conf with
-  | .public => some q.val
+  | .pub    => some q.val
   | .secret => none
 
 /-- Trusted-sink projection: only `.trusted` payloads are accepted at trusted sinks. -/
@@ -459,7 +459,7 @@ theorem hop2_g06_soundness :
     (∀ e : Evidence, evMeet .draft e = .draft ∧ evMeet e .draft = .draft) ∧
     (∀ a b : Evidence, evMeet a b = evMeet b a ∧ evLe (evMeet a b) a ∧ evLe (evMeet a b) b) ∧
     (∀ i1 i2 : Integ,
-      qualFlows { conf := .secret, integ := i1 } { conf := .public, integ := i2 } = false) ∧
+      qualFlows { conf := .secret, integ := i1 } { conf := .pub, integ := i2 } = false) ∧
     (∀ c1 c2 : Conf,
       qualFlows { conf := c1, integ := .untrusted } { conf := c2, integ := .trusted } = false) ∧
     (∀ (α : Type) (s1 s2 : α) (i1 i2 : Integ),
@@ -602,17 +602,11 @@ inductive Phase2Verdict where
     fragments and returns `.unknownHB01` on `QF_NIA` without ever false-accepting. -/
 def runPhase2 : Obligation → Phase2Verdict
   | .linearBound lo x hi =>
-    match inferInstanceAs (Decidable (lo ≤ x ∧ x ≤ hi)) with
-    | isTrue _  => .proven
-    | isFalse _ => .refuted
+    if lo ≤ x ∧ x ≤ hi then .proven else .refuted
   | .diffBound x y c =>
-    match inferInstanceAs (Decidable (x - y ≤ c)) with
-    | isTrue _  => .proven
-    | isFalse _ => .refuted
+    if x - y ≤ c then .proven else .refuted
   | .linearEq a b c =>
-    match inferInstanceAs (Decidable (a + b = c)) with
-    | isTrue _  => .proven
-    | isFalse _ => .refuted
+    if a + b = c then .proven else .refuted
   | .nonLinearNia _ _ _ =>
     .unknownHB01
 
@@ -623,19 +617,13 @@ theorem runPhase2_sound (ob : Obligation) :
   cases ob with
   | linearBound lo x hi =>
     dsimp [runPhase2, obligationHolds]
-    cases inferInstanceAs (Decidable (lo ≤ x ∧ x ≤ hi)) with
-    | isTrue hp => intro _; exact hp
-    | isFalse _ => intro h; cases h
+    by_cases h : lo ≤ x ∧ x ≤ hi <;> simp [h]
   | diffBound x y c =>
     dsimp [runPhase2, obligationHolds]
-    cases inferInstanceAs (Decidable (x - y ≤ c)) with
-    | isTrue hp => intro _; exact hp
-    | isFalse _ => intro h; cases h
+    by_cases h : x - y ≤ c <;> simp [h]
   | linearEq a b c =>
     dsimp [runPhase2, obligationHolds]
-    cases inferInstanceAs (Decidable (a + b = c)) with
-    | isTrue hp => intro _; exact hp
-    | isFalse _ => intro h; cases h
+    by_cases h : a + b = c <;> simp [h]
   | nonLinearNia _ _ _ =>
     intro h
     cases h
@@ -647,19 +635,13 @@ theorem runPhase2_refuted_sound (ob : Obligation) :
   cases ob with
   | linearBound lo x hi =>
     dsimp [runPhase2, obligationHolds]
-    cases inferInstanceAs (Decidable (lo ≤ x ∧ x ≤ hi)) with
-    | isTrue _   => intro h; cases h
-    | isFalse hn => intro _; exact hn
+    by_cases h : lo ≤ x ∧ x ≤ hi <;> simp [h]
   | diffBound x y c =>
     dsimp [runPhase2, obligationHolds]
-    cases inferInstanceAs (Decidable (x - y ≤ c)) with
-    | isTrue _   => intro h; cases h
-    | isFalse hn => intro _; exact hn
+    by_cases h : x - y ≤ c <;> simp [h]
   | linearEq a b c =>
     dsimp [runPhase2, obligationHolds]
-    cases inferInstanceAs (Decidable (a + b = c)) with
-    | isTrue _   => intro h; cases h
-    | isFalse hn => intro _; exact hn
+    by_cases h : a + b = c <;> simp [h]
   | nonLinearNia _ _ _ =>
     intro h
     cases h
@@ -672,19 +654,13 @@ theorem runPhase2_linear_decidable (ob : Obligation)
   cases ob with
   | linearBound lo x hi =>
     dsimp [runPhase2]
-    cases inferInstanceAs (Decidable (lo ≤ x ∧ x ≤ hi)) with
-    | isTrue _  => exact Or.inl rfl
-    | isFalse _ => exact Or.inr rfl
+    by_cases h : lo ≤ x ∧ x ≤ hi <;> simp [h]
   | diffBound x y c =>
     dsimp [runPhase2]
-    cases inferInstanceAs (Decidable (x - y ≤ c)) with
-    | isTrue _  => exact Or.inl rfl
-    | isFalse _ => exact Or.inr rfl
+    by_cases h : x - y ≤ c <;> simp [h]
   | linearEq a b c =>
     dsimp [runPhase2]
-    cases inferInstanceAs (Decidable (a + b = c)) with
-    | isTrue _  => exact Or.inl rfl
-    | isFalse _ => exact Or.inr rfl
+    by_cases h : a + b = c <;> simp [h]
   | nonLinearNia _ _ _ =>
     exact absurd rfl hlin
 
@@ -867,14 +843,23 @@ theorem strictlyDominates_iff_paretoDominates (a b : StaticLanguageDesign) :
       | 4, _     => exact h4
       | n + 5, h => exact absurd h (Nat.not_lt.mpr (Nat.le_add_left 5 n))
     · rcases hStrict with h | h | h | h | h
-      · exact ⟨⟨0, by decide⟩, h⟩
-      · exact ⟨⟨1, by decide⟩, h⟩
-      · exact ⟨⟨2, by decide⟩, h⟩
-      · exact ⟨⟨3, by decide⟩, h⟩
-      · exact ⟨⟨4, by decide⟩, h⟩
+      · refine ⟨⟨0, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
+      · refine ⟨⟨1, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
+      · refine ⟨⟨2, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
+      · refine ⟨⟨3, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
+      · refine ⟨⟨4, by decide⟩, ?_⟩; dsimp [hop2ObjectiveVec]; exact h
   · intro ⟨hle, j, hj⟩
-    refine ⟨⟨hle ⟨0, by decide⟩, hle ⟨1, by decide⟩, hle ⟨2, by decide⟩,
-             hle ⟨3, by decide⟩, hle ⟨4, by decide⟩⟩, ?_⟩
+    have h0 : boolScore b.turingComplete ≤ boolScore a.turingComplete := by
+      simpa [hop2ObjectiveVec] using hle ⟨0, by decide⟩
+    have h1 : boolScore b.soundZeroFalseAccept ≤ boolScore a.soundZeroFalseAccept := by
+      simpa [hop2ObjectiveVec] using hle ⟨1, by decide⟩
+    have h2 : boolScore b.decidableTotalCheck ≤ boolScore a.decidableTotalCheck := by
+      simpa [hop2ObjectiveVec] using hle ⟨2, by decide⟩
+    have h3 : boolScore b.zeroMechanicalTax ≤ boolScore a.zeroMechanicalTax := by
+      simpa [hop2ObjectiveVec] using hle ⟨3, by decide⟩
+    have h4 : boolScore b.zeroIntentAnnotation ≤ boolScore a.zeroIntentAnnotation := by
+      simpa [hop2ObjectiveVec] using hle ⟨4, by decide⟩
+    refine ⟨⟨h0, h1, h2, h3, h4⟩, ?_⟩
     rcases j with ⟨v, hv⟩
     match v, hv, hj with
     | 0, _, hj    => exact Or.inl hj

@@ -142,15 +142,32 @@ fn three_module_workspace_compiles_in_topo_order_and_emits_rust0() {
     assert_eq!(output.merged_program.designs[0].name, "SettlementVault");
     assert_eq!(output.merged_program.functions.len(), 4);
 
-    assert!(output
-        .rust_artifact
-        .lib_rs
-        .starts_with("#![forbid(unsafe_code)]"));
-    assert!(output.rust_artifact.lib_rs.contains("pub struct SettlementOrder"));
+    assert!(
+        output
+            .rust_artifact
+            .lib_rs
+            .starts_with("#![forbid(unsafe_code)]")
+    );
+    assert!(
+        output
+            .rust_artifact
+            .lib_rs
+            .contains("pub struct SettlementOrder")
+    );
     assert!(output.rust_artifact.lib_rs.contains("pub enum FeeTier"));
-    assert!(output.rust_artifact.lib_rs.contains("pub fn compute_total_charge"));
+    assert!(
+        output
+            .rust_artifact
+            .lib_rs
+            .contains("pub fn compute_total_charge")
+    );
     assert!(output.rust_artifact.lib_rs.contains("pub fn main"));
-    assert!(output.rust_artifact.cargo_toml.contains("edition = \"2024\""));
+    assert!(
+        output
+            .rust_artifact
+            .cargo_toml
+            .contains("edition = \"2024\"")
+    );
     assert!(output.rust_artifact.hot_path_zero_alloc);
 }
 
@@ -277,10 +294,7 @@ fn multi_module_vm_and_rust0_bit_exact_parity() {
         .output()
         .is_ok_and(|o| o.status.success())
     {
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "gift_ws_parity_{}",
-            std::process::id()
-        ));
+        let tmp_dir = std::env::temp_dir().join(format!("gift_ws_parity_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir).expect("create temp parity dir");
 
@@ -289,8 +303,7 @@ fn multi_module_vm_and_rust0_bit_exact_parity() {
         let driver_path = tmp_dir.join("driver.rs");
         let bin_path = tmp_dir.join("driver_bin");
 
-        std::fs::write(&lib_path, &compiled.rust_artifact.lib_rs)
-            .expect("write emitted lib.rs");
+        std::fs::write(&lib_path, &compiled.rust_artifact.lib_rs).expect("write emitted lib.rs");
         std::fs::write(
             &driver_path,
             "fn main() { println!(\"{}\", settlement_parity_ws::main()); }\n",
@@ -489,11 +502,7 @@ pub type ClearingTicket = {
 
     assert_eq!(
         report.topo_order,
-        vec![
-            "types".to_string(),
-            "vault".to_string(),
-            "app".to_string(),
-        ]
+        vec!["types".to_string(), "vault".to_string(), "app".to_string(),]
     );
     assert_eq!(report.wall2_designs_verified, 1);
     assert_eq!(report.designs_simulated, 1);
@@ -562,7 +571,9 @@ pub fn main() -> Int {
 
     let errs =
         verify_and_simulate_workspace_designs("leaking_ws_crate", &files, 100, 50, Some("main"))
-            .expect_err("leaking design in vault.gift must be rejected statically before DST starts");
+            .expect_err(
+                "leaking design in vault.gift must be rejected statically before DST starts",
+            );
 
     assert!(
         errs.iter().any(|d| d.code == "E-VER-WALL2-REJECTED"),
@@ -631,9 +642,8 @@ pub design Vault {
         "witness must identify duplicate design and both modules, got: {witness}"
     );
 
-    let dst_errs =
-        verify_and_simulate_workspace_designs("dup_design_ws", &files, 20, 25, None)
-            .expect_err("verify_and_simulate_workspace_designs must reject duplicate designs");
+    let dst_errs = verify_and_simulate_workspace_designs("dup_design_ws", &files, 20, 25, None)
+        .expect_err("verify_and_simulate_workspace_designs must reject duplicate designs");
     assert!(dst_errs.iter().any(|d| d.code == ERR_MOD_DUPLICATE_DESIGN));
 }
 
@@ -666,10 +676,12 @@ pub fn main() -> Int {
         },
     ];
 
-    let with_vm =
-        verify_and_simulate_workspace_designs("pure_ws", &files, 25, 20, Some("main"))
-            .expect("pure workspace without designs must succeed");
-    assert_eq!(with_vm.topo_order, vec!["math_lib".to_string(), "entry".to_string()]);
+    let with_vm = verify_and_simulate_workspace_designs("pure_ws", &files, 25, 20, Some("main"))
+        .expect("pure workspace without designs must succeed");
+    assert_eq!(
+        with_vm.topo_order,
+        vec!["math_lib".to_string(), "entry".to_string()]
+    );
     assert_eq!(with_vm.wall2_designs_verified, 0);
     assert_eq!(with_vm.designs_simulated, 0);
     assert_eq!(with_vm.seeds_per_design, 25);
@@ -677,9 +689,8 @@ pub fn main() -> Int {
     assert!(with_vm.all_invariants_held);
     assert_eq!(with_vm.vm_entry_result, Some(VmVal::Int(42)));
 
-    let without_vm =
-        verify_and_simulate_workspace_designs("pure_ws", &files, 25, 20, None)
-            .expect("pure workspace without entry_fn must succeed");
+    let without_vm = verify_and_simulate_workspace_designs("pure_ws", &files, 25, 20, None)
+        .expect("pure workspace without entry_fn must succeed");
     assert_eq!(without_vm.vm_entry_result, None);
     assert!(without_vm.all_invariants_held);
 }
@@ -776,22 +787,25 @@ pub fn id<T>(x: T) -> T {
         "merged functions must have zero duplicate names"
     );
 
-    assert!(compiled
-        .rust_artifact
-        .lib_rs
-        .contains("pub struct PairMonoIntBool"));
-    assert!(compiled
-        .rust_artifact
-        .lib_rs
-        .contains("pub struct PairMonoIntInt"));
-    assert!(compiled
-        .rust_artifact
-        .lib_rs
-        .contains("pub fn id_mono_int"));
-    assert!(compiled
-        .rust_artifact
-        .lib_rs
-        .contains("pub fn id_mono_bool"));
+    assert!(
+        compiled
+            .rust_artifact
+            .lib_rs
+            .contains("pub struct PairMonoIntBool")
+    );
+    assert!(
+        compiled
+            .rust_artifact
+            .lib_rs
+            .contains("pub struct PairMonoIntInt")
+    );
+    assert!(compiled.rust_artifact.lib_rs.contains("pub fn id_mono_int"));
+    assert!(
+        compiled
+            .rust_artifact
+            .lib_rs
+            .contains("pub fn id_mono_bool")
+    );
 
     let vm_run = run_workspace_on_vm(&files, "main")
         .expect("cross-module generic workspace must execute cleanly on gift-vm");
@@ -969,10 +983,8 @@ pub fn main() -> Int {
         .output()
         .is_ok_and(|o| o.status.success())
     {
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "gift_ws_gen_parity_{}",
-            std::process::id()
-        ));
+        let tmp_dir =
+            std::env::temp_dir().join(format!("gift_ws_gen_parity_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir).expect("create temp generic parity dir");
 

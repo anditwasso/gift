@@ -3,10 +3,8 @@
 //! Gift Unified Diagnostics, 8-Prefix Error Taxonomy, MARCO MUS Conflict Core Finder,
 //! `--llm-compact` low-token formatter, and structured JSON emitter (Rust 2024, pure `std`).
 
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-
 
 /// 8-prefix canonical error taxonomy for the Gift compiler and verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -29,7 +27,6 @@ pub enum DiagDomain {
     Ver,
 }
 
-
 impl DiagDomain {
     pub const ALL: [DiagDomain; 8] = [
         DiagDomain::Syn,
@@ -41,7 +38,6 @@ impl DiagDomain {
         DiagDomain::Sec,
         DiagDomain::Ver,
     ];
-
 
     pub const fn prefix(self) -> &'static str {
         match self {
@@ -55,7 +51,6 @@ impl DiagDomain {
             DiagDomain::Ver => "E-VER",
         }
     }
-
 
     pub fn from_prefix(prefix: &str) -> Option<Self> {
         match prefix {
@@ -72,13 +67,11 @@ impl DiagDomain {
     }
 }
 
-
 impl fmt::Display for DiagDomain {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.prefix())
     }
 }
-
 
 /// Canonical error code of the form `E-<DOMAIN>-<SLUG>`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -86,7 +79,6 @@ pub struct ErrorCode {
     pub domain: DiagDomain,
     pub slug: String,
 }
-
 
 impl ErrorCode {
     pub fn new(domain: DiagDomain, slug: impl Into<String>) -> Self {
@@ -100,7 +92,6 @@ impl ErrorCode {
         );
         Self { domain, slug }
     }
-
 
     pub fn parse(raw: &str) -> Option<Self> {
         if raw.len() < 7 || !raw.starts_with("E-") {
@@ -125,12 +116,10 @@ impl ErrorCode {
         })
     }
 
-
     pub fn full_code(&self) -> String {
         format!("{}-{}", self.domain.prefix(), self.slug)
     }
 }
-
 
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -138,14 +127,12 @@ impl fmt::Display for ErrorCode {
     }
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
     Error,
     Warning,
     Note,
 }
-
 
 impl Severity {
     pub const fn as_str(self) -> &'static str {
@@ -156,7 +143,6 @@ impl Severity {
         }
     }
 
-
     pub const fn compact_tag(self) -> &'static str {
         match self {
             Severity::Error => "E",
@@ -166,13 +152,11 @@ impl Severity {
     }
 }
 
-
 impl fmt::Display for Severity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SourceSpan {
@@ -183,15 +167,8 @@ pub struct SourceSpan {
     pub end_col: u32,
 }
 
-
 impl SourceSpan {
-    pub fn new(
-        file: impl Into<String>,
-        line: u32,
-        col: u32,
-        end_line: u32,
-        end_col: u32,
-    ) -> Self {
+    pub fn new(file: impl Into<String>, line: u32, col: u32, end_line: u32, end_col: u32) -> Self {
         Self {
             file: file.into(),
             line,
@@ -201,17 +178,14 @@ impl SourceSpan {
         }
     }
 
-
     pub fn point(file: impl Into<String>, line: u32, col: u32) -> Self {
         Self::new(file, line, col, line, col)
     }
-
 
     pub fn compact_loc(&self) -> String {
         format!("{}:{}:{}", self.file, self.line, self.col)
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FixHint {
@@ -219,7 +193,6 @@ pub struct FixHint {
     pub replacement: Option<String>,
     pub span: Option<SourceSpan>,
 }
-
 
 impl FixHint {
     pub fn new(summary: impl Into<String>) -> Self {
@@ -230,7 +203,6 @@ impl FixHint {
         }
     }
 
-
     pub fn with_replacement(mut self, replacement: impl Into<String>, span: SourceSpan) -> Self {
         self.replacement = Some(replacement.into());
         self.span = Some(span);
@@ -238,14 +210,12 @@ impl FixHint {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConflictCore {
     pub mus_index: usize,
     pub clause_ids: Vec<String>,
     pub summary: String,
 }
-
 
 /// Unified diagnostic record shared across Gift frontend, paradigm checker, and invariant verifier.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,7 +231,6 @@ pub struct UnifiedDiagnostic {
     pub mus_cores: Vec<ConflictCore>,
     pub related_spans: Vec<(SourceSpan, String)>,
 }
-
 
 impl UnifiedDiagnostic {
     pub fn error(
@@ -284,7 +253,6 @@ impl UnifiedDiagnostic {
         }
     }
 
-
     pub fn warning(
         domain: DiagDomain,
         slug: impl Into<String>,
@@ -296,12 +264,10 @@ impl UnifiedDiagnostic {
         diag
     }
 
-
     pub fn with_symbol(mut self, symbol: impl Into<String>) -> Self {
         self.symbol = Some(symbol.into());
         self
     }
-
 
     pub fn with_expected_actual(
         mut self,
@@ -313,24 +279,20 @@ impl UnifiedDiagnostic {
         self
     }
 
-
     pub fn with_fix(mut self, fix: FixHint) -> Self {
         self.fix_hint = Some(fix);
         self
     }
-
 
     pub fn with_mus_core(mut self, core: ConflictCore) -> Self {
         self.mus_cores.push(core);
         self
     }
 
-
     pub fn with_related(mut self, span: SourceSpan, label: impl Into<String>) -> Self {
         self.related_spans.push((span, label.into()));
         self
     }
-
 
     /// Formats this diagnostic in `--llm-compact` ultra-low-token single-line format:
     /// `<CODE>@<file>:<line>:<col>[|sev=W][|sym=...][|exp=...][|got=...][|mus=...]|msg=...[|fix=...]`
@@ -371,7 +333,6 @@ impl UnifiedDiagnostic {
         out
     }
 
-
     /// Formats this diagnostic as an RFC 8259 compliant JSON object.
     pub fn format_json(&self) -> String {
         let mut buf = String::with_capacity(256);
@@ -380,16 +341,13 @@ impl UnifiedDiagnostic {
         push_json_kv_str(&mut buf, "domain", self.code.domain.prefix(), false);
         push_json_kv_str(&mut buf, "severity", self.severity.as_str(), false);
 
-
         buf.push_str(",\"span\":");
         push_json_span(&mut buf, &self.span);
-
 
         push_json_kv_str(&mut buf, "message", &self.message, false);
         push_json_kv_opt_str(&mut buf, "symbol", self.symbol.as_deref());
         push_json_kv_opt_str(&mut buf, "expected", self.expected.as_deref());
         push_json_kv_opt_str(&mut buf, "actual", self.actual.as_deref());
-
 
         buf.push_str(",\"fix_hint\":");
         if let Some(fix) = &self.fix_hint {
@@ -407,14 +365,16 @@ impl UnifiedDiagnostic {
             buf.push_str("null");
         }
 
-
         buf.push_str(",\"mus_cores\":[");
         for (idx, core) in self.mus_cores.iter().enumerate() {
             if idx > 0 {
                 buf.push(',');
             }
             buf.push('{');
-            buf.push_str(&format!("\"mus_index\":{},\"clause_ids\":[", core.mus_index));
+            buf.push_str(&format!(
+                "\"mus_index\":{},\"clause_ids\":[",
+                core.mus_index
+            ));
             for (c_idx, cid) in core.clause_ids.iter().enumerate() {
                 if c_idx > 0 {
                     buf.push(',');
@@ -426,7 +386,6 @@ impl UnifiedDiagnostic {
             buf.push('}');
         }
         buf.push(']');
-
 
         buf.push_str(",\"related_spans\":[");
         for (idx, (sp, label)) in self.related_spans.iter().enumerate() {
@@ -440,12 +399,10 @@ impl UnifiedDiagnostic {
         }
         buf.push(']');
 
-
         buf.push('}');
         buf
     }
 }
-
 
 /// Output mode selector for CLI (`--llm-compact` vs `--format json`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -454,7 +411,6 @@ pub enum DiagOutputFormat {
     Json,
 }
 
-
 /// Renders a batch of `UnifiedDiagnostic`s in the requested format.
 pub fn render_diagnostics(diags: &[UnifiedDiagnostic], format: DiagOutputFormat) -> String {
     match format {
@@ -462,7 +418,6 @@ pub fn render_diagnostics(diags: &[UnifiedDiagnostic], format: DiagOutputFormat)
         DiagOutputFormat::Json => render_json_batch(diags),
     }
 }
-
 
 pub fn render_llm_compact_batch(diags: &[UnifiedDiagnostic]) -> String {
     if diags.is_empty() {
@@ -475,7 +430,6 @@ pub fn render_llm_compact_batch(diags: &[UnifiedDiagnostic]) -> String {
         .join("\n")
 }
 
-
 pub fn render_json_batch(diags: &[UnifiedDiagnostic]) -> String {
     let error_count = diags
         .iter()
@@ -485,7 +439,6 @@ pub fn render_json_batch(diags: &[UnifiedDiagnostic]) -> String {
         .iter()
         .filter(|d| d.severity == Severity::Warning)
         .count();
-
 
     let mut out = String::with_capacity(128 + diags.len() * 256);
     out.push_str("{\"schema\":\"gift.diag.v1\"");
@@ -505,12 +458,10 @@ pub fn render_json_batch(diags: &[UnifiedDiagnostic]) -> String {
     out
 }
 
-
 /// Rough token estimate (ceil(chars / 4)) useful for verifying `--llm-compact` budgets.
 pub fn estimate_token_count(text: &str) -> usize {
     text.chars().count().div_ceil(4)
 }
-
 
 fn sanitize_compact_field(s: &str) -> String {
     s.chars()
@@ -523,7 +474,6 @@ fn sanitize_compact_field(s: &str) -> String {
         .trim()
         .to_string()
 }
-
 
 fn push_json_str(buf: &mut String, s: &str) {
     buf.push('"');
@@ -543,7 +493,6 @@ fn push_json_str(buf: &mut String, s: &str) {
     buf.push('"');
 }
 
-
 fn push_json_kv_str(buf: &mut String, key: &str, val: &str, first: bool) {
     if !first {
         buf.push(',');
@@ -552,7 +501,6 @@ fn push_json_kv_str(buf: &mut String, key: &str, val: &str, first: bool) {
     buf.push(':');
     push_json_str(buf, val);
 }
-
 
 fn push_json_kv_opt_str(buf: &mut String, key: &str, val: Option<&str>) {
     buf.push(',');
@@ -564,7 +512,6 @@ fn push_json_kv_opt_str(buf: &mut String, key: &str, val: Option<&str>) {
     }
 }
 
-
 fn push_json_span(buf: &mut String, span: &SourceSpan) {
     buf.push('{');
     push_json_kv_str(buf, "file", &span.file, true);
@@ -575,11 +522,9 @@ fn push_json_span(buf: &mut String, span: &SourceSpan) {
     buf.push('}');
 }
 
-
 // ============================================================================
 // MARCO MUS (Minimal Unsatisfiable Subset) Engine for `always`/`keep`/`never`
 // ============================================================================
-
 
 /// Gift contract clause kind participating in invariant consistency verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -592,7 +537,6 @@ pub enum InvariantKind {
     Never,
 }
 
-
 impl InvariantKind {
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -603,13 +547,11 @@ impl InvariantKind {
     }
 }
 
-
 impl fmt::Display for InvariantKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CmpOp {
@@ -620,7 +562,6 @@ pub enum CmpOp {
     Eq,
     Ne,
 }
-
 
 impl CmpOp {
     pub const fn negate(self) -> Self {
@@ -635,14 +576,12 @@ impl CmpOp {
     }
 }
 
-
 /// Linear integer expression: `sum(coeff * var) + constant`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinearExpr {
     pub terms: BTreeMap<String, i128>,
     pub constant: i128,
 }
-
 
 impl LinearExpr {
     pub fn var(name: impl Into<String>) -> Self {
@@ -651,8 +590,10 @@ impl LinearExpr {
         Self { terms, constant: 0 }
     }
 
-
-    pub fn from_terms(terms: impl IntoIterator<Item = (impl Into<String>, i128)>, constant: i128) -> Self {
+    pub fn from_terms(
+        terms: impl IntoIterator<Item = (impl Into<String>, i128)>,
+        constant: i128,
+    ) -> Self {
         let mut map = BTreeMap::new();
         for (k, v) in terms {
             let entry = map.entry(k.into()).or_insert(0);
@@ -665,7 +606,6 @@ impl LinearExpr {
         }
     }
 }
-
 
 /// Decidable propositional + linear integer constraint AST for Gift invariants.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -684,7 +624,6 @@ pub enum ConstraintExpr {
     },
 }
 
-
 impl ConstraintExpr {
     pub fn cmp_var(var: impl Into<String>, op: CmpOp, rhs: i128) -> Self {
         Self::Cmp {
@@ -694,17 +633,14 @@ impl ConstraintExpr {
         }
     }
 
-
     pub fn implies(ante: ConstraintExpr, cons: ConstraintExpr) -> Self {
         Self::Implies(Box::new(ante), Box::new(cons))
     }
-
 
     pub fn negated(self) -> Self {
         Self::Not(Box::new(self))
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvariantClause {
@@ -714,7 +650,6 @@ pub struct InvariantClause {
     pub expr: ConstraintExpr,
     pub raw_text: String,
 }
-
 
 impl InvariantClause {
     pub fn new(
@@ -733,7 +668,6 @@ impl InvariantClause {
         }
     }
 
-
     /// Returns the effective logical formula (`never P` becomes `Not(P)`).
     pub fn effective_expr(&self) -> ConstraintExpr {
         match self.kind {
@@ -743,18 +677,15 @@ impl InvariantClause {
     }
 }
 
-
 /// Pluggable satisfiability oracle for MARCO (default: pure-`std` `LinearBoolOracle`).
 pub trait SatOracle {
     fn is_sat(&self, clauses: &[InvariantClause], subset: &[usize]) -> bool;
 }
 
-
 /// Pure-`std` satisfiability oracle combining NNF + DPLL with exact integer-tightened
 /// Fourier-Motzkin linear inequality elimination.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LinearBoolOracle;
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct LinearIneq {
@@ -762,7 +693,6 @@ struct LinearIneq {
     coeffs: BTreeMap<String, i128>,
     rhs: i128,
 }
-
 
 impl LinearIneq {
     fn normalize(mut coeffs: BTreeMap<String, i128>, rhs: i128) -> Self {
@@ -790,7 +720,6 @@ impl LinearIneq {
     }
 }
 
-
 fn gcd_i128(mut a: i128, mut b: i128) -> i128 {
     a = a.abs();
     b = b.abs();
@@ -801,7 +730,6 @@ fn gcd_i128(mut a: i128, mut b: i128) -> i128 {
     }
     a
 }
-
 
 fn to_nnf(expr: &ConstraintExpr, negated: bool) -> ConstraintExpr {
     match (expr, negated) {
@@ -856,7 +784,6 @@ fn to_nnf(expr: &ConstraintExpr, negated: bool) -> ConstraintExpr {
     }
 }
 
-
 fn cmp_to_ineqs(lhs: &LinearExpr, op: CmpOp, rhs: i128) -> Vec<LinearIneq> {
     let eff_rhs = rhs - lhs.constant;
     let pos = lhs.terms.clone();
@@ -873,7 +800,6 @@ fn cmp_to_ineqs(lhs: &LinearExpr, op: CmpOp, rhs: i128) -> Vec<LinearIneq> {
         CmpOp::Ne => Vec::new(),
     }
 }
-
 
 fn check_linear_conjunction(ineqs: &[LinearIneq]) -> bool {
     let mut current: BTreeMap<BTreeMap<String, i128>, i128> = BTreeMap::new();
@@ -894,7 +820,6 @@ fn check_linear_conjunction(ineqs: &[LinearIneq]) -> bool {
             .or_insert(ineq.rhs);
     }
 
-
     loop {
         // Collect all remaining variables and pick the one minimizing pos * neg pairs.
         let mut stats: BTreeMap<String, (usize, usize)> = BTreeMap::new();
@@ -908,18 +833,13 @@ fn check_linear_conjunction(ineqs: &[LinearIneq]) -> bool {
                 }
             }
         }
-        let Some((elim_var, _)) = stats
-            .into_iter()
-            .min_by_key(|(_, (p, n))| (p * n, p + n))
-        else {
+        let Some((elim_var, _)) = stats.into_iter().min_by_key(|(_, (p, n))| (p * n, p + n)) else {
             return true;
         };
-
 
         let mut pos: Vec<(i128, BTreeMap<String, i128>, i128)> = Vec::new();
         let mut neg: Vec<(i128, BTreeMap<String, i128>, i128)> = Vec::new();
         let mut next: BTreeMap<BTreeMap<String, i128>, i128> = BTreeMap::new();
-
 
         for (mut coeffs, rhs) in current {
             if let Some(c) = coeffs.remove(&elim_var) {
@@ -938,7 +858,6 @@ fn check_linear_conjunction(ineqs: &[LinearIneq]) -> bool {
                     .or_insert(rhs);
             }
         }
-
 
         for (cp, rp, bp) in &pos {
             for (cn, rn, bn) in &neg {
@@ -973,14 +892,12 @@ fn check_linear_conjunction(ineqs: &[LinearIneq]) -> bool {
     }
 }
 
-
 #[derive(Default, Clone)]
 struct OracleState {
     bools: BTreeMap<String, bool>,
     ineqs: Vec<LinearIneq>,
     disjunctions: Vec<Vec<ConstraintExpr>>,
 }
-
 
 impl OracleState {
     fn add_nnf(&mut self, expr: &ConstraintExpr) -> bool {
@@ -1052,7 +969,6 @@ impl OracleState {
         }
     }
 
-
     fn solve(mut self) -> bool {
         if !check_linear_conjunction(&self.ineqs) {
             return false;
@@ -1070,7 +986,6 @@ impl OracleState {
     }
 }
 
-
 impl SatOracle for LinearBoolOracle {
     fn is_sat(&self, clauses: &[InvariantClause], subset: &[usize]) -> bool {
         let mut state = OracleState::default();
@@ -1084,14 +999,12 @@ impl SatOracle for LinearBoolOracle {
     }
 }
 
-
 /// Propositional map solver over `N` clause selector bits used by MARCO to explore
 /// the power set `2^N` without revisiting supersets of MUSes or subsets of MSSes.
 struct MapSolver {
     num_vars: usize,
     cnf: Vec<Vec<i32>>,
 }
-
 
 impl MapSolver {
     fn new(num_vars: usize) -> Self {
@@ -1101,13 +1014,11 @@ impl MapSolver {
         }
     }
 
-
     /// Blocks all supersets of `mus`: `OR_{i in mus} (!s_i)`.
     fn block_up(&mut self, mus: &[usize]) {
         let clause = mus.iter().map(|&i| -((i + 1) as i32)).collect();
         self.cnf.push(clause);
     }
-
 
     /// Blocks all subsets of `mss`: `OR_{i not in mss} (s_i)`.
     fn block_down(&mut self, mss: &[usize]) {
@@ -1118,7 +1029,6 @@ impl MapSolver {
             .collect();
         self.cnf.push(clause);
     }
-
 
     /// Finds an unexplored seed subset, biasing toward maximal seeds (`true` first).
     fn next_seed(&self) -> Option<Vec<usize>> {
@@ -1135,7 +1045,6 @@ impl MapSolver {
         }
     }
 
-
     fn dpll(&self, assign: &mut [Option<bool>]) -> bool {
         // Unit propagation loop.
         let mut propagated = Vec::new();
@@ -1145,7 +1054,6 @@ impl MapSolver {
                 let mut sat = false;
                 let mut unassigned_lit: Option<i32> = None;
                 let mut unassigned_count = 0usize;
-
 
                 for &lit in clause {
                     let var = (lit.unsigned_abs() as usize) - 1;
@@ -1171,13 +1079,13 @@ impl MapSolver {
                     }
                     return false;
                 }
-                if unassigned_count == 1 {
-                    if let Some(lit) = unassigned_lit {
-                        let var = (lit.unsigned_abs() as usize) - 1;
-                        assign[var] = Some(lit > 0);
-                        propagated.push(var);
-                        changed = true;
-                    }
+                if unassigned_count == 1
+                    && let Some(lit) = unassigned_lit
+                {
+                    let var = (lit.unsigned_abs() as usize) - 1;
+                    assign[var] = Some(lit > 0);
+                    propagated.push(var);
+                    changed = true;
                 }
             }
             if !changed {
@@ -1185,12 +1093,10 @@ impl MapSolver {
             }
         }
 
-
         // Choose next unassigned variable (try `true` first for MARCO-Max seed bias).
         let Some(next_var) = assign.iter().position(Option::is_none) else {
             return true;
         };
-
 
         for candidate in [true, false] {
             assign[next_var] = Some(candidate);
@@ -1206,7 +1112,6 @@ impl MapSolver {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarcoResult {
     /// All discovered Minimal Unsatisfiable Subsets (indices into input clauses).
@@ -1217,12 +1122,10 @@ pub struct MarcoResult {
     pub explored_all: bool,
 }
 
-
 /// MARCO MUS enumerator (Liffiton & Malik) for locating minimal conflicting invariant cores.
 pub struct MarcoMusFinder<O: SatOracle = LinearBoolOracle> {
     oracle: O,
 }
-
 
 impl Default for MarcoMusFinder<LinearBoolOracle> {
     fn default() -> Self {
@@ -1230,12 +1133,10 @@ impl Default for MarcoMusFinder<LinearBoolOracle> {
     }
 }
 
-
 impl<O: SatOracle> MarcoMusFinder<O> {
     pub fn new(oracle: O) -> Self {
         Self { oracle }
     }
-
 
     pub fn find_muses(&self, clauses: &[InvariantClause], max_muses: usize) -> MarcoResult {
         if clauses.is_empty() {
@@ -1246,12 +1147,10 @@ impl<O: SatOracle> MarcoMusFinder<O> {
             };
         }
 
-
         let mut map = MapSolver::new(clauses.len());
         let mut muses = Vec::new();
         let mut msses = Vec::new();
         let mut explored_all = true;
-
 
         loop {
             if muses.len() >= max_muses {
@@ -1272,14 +1171,12 @@ impl<O: SatOracle> MarcoMusFinder<O> {
             }
         }
 
-
         MarcoResult {
             muses,
             msses,
             explored_all,
         }
     }
-
 
     fn grow(&self, clauses: &[InvariantClause], mut seed: Vec<usize>) -> Vec<usize> {
         let mut in_seed: BTreeSet<usize> = seed.iter().copied().collect();
@@ -1298,7 +1195,6 @@ impl<O: SatOracle> MarcoMusFinder<O> {
         seed
     }
 
-
     fn shrink(&self, clauses: &[InvariantClause], mut seed: Vec<usize>) -> Vec<usize> {
         seed.sort_unstable();
         let mut i = 0;
@@ -1314,7 +1210,6 @@ impl<O: SatOracle> MarcoMusFinder<O> {
     }
 }
 
-
 /// Runs MARCO MUS analysis over a set of `always`/`keep`/`never` invariants and converts
 /// every minimal unsatisfiable subset into an `E-INV-CONFLICT-MUS` `UnifiedDiagnostic`.
 pub fn diagnose_invariant_conflicts(
@@ -1324,7 +1219,6 @@ pub fn diagnose_invariant_conflicts(
     let finder = MarcoMusFinder::default();
     let result = finder.find_muses(clauses, max_muses);
     let mut diags = Vec::with_capacity(result.muses.len());
-
 
     for (mus_idx, mus) in result.muses.iter().enumerate() {
         if mus.is_empty() {
@@ -1337,8 +1231,10 @@ pub fn diagnose_invariant_conflicts(
             .map(|&i| format!("{}({})", clauses[i].kind, clauses[i].raw_text))
             .collect();
 
-
-        let summary = format!("minimal conflicting invariants: {}", clause_descs.join(" & "));
+        let summary = format!(
+            "minimal conflicting invariants: {}",
+            clause_descs.join(" & ")
+        );
         let mut diag = UnifiedDiagnostic::error(
             DiagDomain::Inv,
             "CONFLICT-MUS",
@@ -1359,7 +1255,6 @@ pub fn diagnose_invariant_conflicts(
             clause_ids.join(", ")
         )));
 
-
         for &idx in &mus[1..] {
             let c = &clauses[idx];
             diag = diag.with_related(
@@ -1370,15 +1265,12 @@ pub fn diagnose_invariant_conflicts(
         diags.push(diag);
     }
 
-
     diags
 }
-
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn all_eight_error_prefixes_roundtrip() {
@@ -1404,7 +1296,6 @@ mod tests {
         assert_eq!(ErrorCode::parse("E-FOO-BAR"), None);
         assert_eq!(ErrorCode::parse("E-SYN-bad"), None);
     }
-
 
     #[test]
     fn marco_finds_single_minimal_conflict_excluding_noise() {
@@ -1433,11 +1324,9 @@ mod tests {
             ),
         ];
 
-
         let res = MarcoMusFinder::default().find_muses(&clauses, 10);
         assert!(res.explored_all);
         assert_eq!(res.muses, vec![vec![0, 2]]);
-
 
         let diags = diagnose_invariant_conflicts(&clauses, 10);
         assert_eq!(diags.len(), 1);
@@ -1447,7 +1336,6 @@ mod tests {
             vec!["inv_min_bal", "inv_forbid_high"]
         );
     }
-
 
     #[test]
     fn marco_enumerates_multiple_disjoint_and_overlapping_muses() {
@@ -1493,7 +1381,6 @@ mod tests {
             ),
         ];
 
-
         let res = MarcoMusFinder::default().find_muses(&clauses, 16);
         assert!(res.explored_all);
         let mus_set: BTreeSet<Vec<usize>> = res.muses.into_iter().collect();
@@ -1501,7 +1388,6 @@ mod tests {
             [vec![0, 1], vec![0, 2], vec![3, 4]].into_iter().collect();
         assert_eq!(mus_set, expected);
     }
-
 
     #[test]
     fn marco_handles_implication_and_linear_conservation_conflict() {
@@ -1514,7 +1400,13 @@ mod tests {
             rhs: 100,
         };
         let clauses = vec![
-            InvariantClause::new("c_sum", InvariantKind::Always, sp(1), sum_eq_100, "a + b == 100"),
+            InvariantClause::new(
+                "c_sum",
+                InvariantKind::Always,
+                sp(1),
+                sum_eq_100,
+                "a + b == 100",
+            ),
             InvariantClause::new(
                 "c_imp",
                 InvariantKind::Always,
@@ -1541,11 +1433,9 @@ mod tests {
             ),
         ];
 
-
         let res = MarcoMusFinder::default().find_muses(&clauses, 10);
         assert_eq!(res.muses, vec![vec![0, 1, 2, 3]]);
     }
-
 
     #[test]
     fn marco_returns_empty_muses_when_invariants_are_consistent() {
@@ -1567,13 +1457,11 @@ mod tests {
             ),
         ];
 
-
         let res = MarcoMusFinder::default().find_muses(&clauses, 10);
         assert!(res.muses.is_empty());
         assert_eq!(res.msses, vec![vec![0, 1]]);
         assert!(diagnose_invariant_conflicts(&clauses, 10).is_empty());
     }
-
 
     #[test]
     fn llm_compact_and_json_formats_are_valid_and_compact() {
@@ -1587,16 +1475,15 @@ mod tests {
         .with_expected_actual("self", "mut self")
         .with_fix(FixHint::new("return updated Account by value"));
 
-
         let compact = render_diagnostics(std::slice::from_ref(&diag), DiagOutputFormat::LlmCompact);
         let json = render_diagnostics(std::slice::from_ref(&diag), DiagOutputFormat::Json);
 
-
-        assert!(compact.starts_with("E-PAR-MUT-RECEIVER@src/account.gift:14:5|sym=Account.deposit|"));
+        assert!(
+            compact.starts_with("E-PAR-MUT-RECEIVER@src/account.gift:14:5|sym=Account.deposit|")
+        );
         assert!(compact.contains("|exp=self|got=mut self|"));
         assert!(compact.contains("|fix=return updated Account by value"));
         assert!(!compact.contains('\n'));
-
 
         assert!(json.contains("\"schema\":\"gift.diag.v1\""));
         assert!(json.contains("\"code\":\"E-PAR-MUT-RECEIVER\""));

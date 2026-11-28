@@ -5,15 +5,20 @@
 //! Single-Pass Iterator Fusion Emitter & Zero-Intermediate-`Vec` Rust-0 Rewriter.
 //!
 //! Provides two deterministic, memory-safe capabilities for Stage 6A Rust-0 codegen:
-//! 1. **Direct Fused Emission**:
-//!    - [`emit_fused_rust0_pipeline`] lowers a [`PipeStage`] sequence plus [`PipeTerminal`]
+//!
+//!   **Direct Fused Emission**:
+//!
+//!   [`emit_fused_rust0_pipeline`] lowers a [`PipeStage`] sequence plus [`PipeTerminal`]
 //!      into a single-pass, zero-intermediate-`Vec` idiomatic Rust 2024 iterator chain
 //!      (`.iter().copied()` for `Copy` elements, `.iter()` for borrowed elements, and
 //!      `Vec::with_capacity(...)` pre-allocation when collecting with a known capacity hint).
-//!    - [`emit_fused_imperative_loop`] lowers the same pipeline into a Zone A zero-alloc
+//!
+//!   [`emit_fused_imperative_loop`] lowers the same pipeline into a Zone A zero-alloc
 //!      `#![no_std]` hot loop with explicit short-circuiting (`break` / `continue`).
-//! 2. **Post-Emission Rust-0 Source Rewriter**:
-//!    - [`fuse_intermediate_vec_chains_in_rust0`] performs a comment- and string-literal-aware
+//!
+//!   **Post-Emission Rust-0 Source Rewriter**:
+//!
+//!   [`fuse_intermediate_vec_chains_in_rust0`] performs a comment- and string-literal-aware
 //!      fixed-point pass over emitted Rust-0 source to eliminate redundant
 //!      `.collect::<Vec<...>>().into_iter()` materializations and rewrite `.iter().cloned()`
 //!      on verified `Copy` element collections to `.iter().copied()`.
@@ -26,8 +31,8 @@ const MAX_FUSION_PASSES: usize = 8;
 
 /// Built-in Rust integer and scalar `Copy` types (strictly integer/bool/char/unit).
 const BUILTIN_COPY_TYPES: &[&str] = &[
-    "bool", "char", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64",
-    "u128", "usize", "()",
+    "bool", "char", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128",
+    "usize", "()",
 ];
 
 // ============================================================================
@@ -239,7 +244,10 @@ pub fn emit_fused_rust0_pipeline(
                 );
                 let mut block = String::new();
                 let _ = writeln!(block, "{{");
-                let _ = writeln!(block, "    let mut __gift_out = Vec::with_capacity({hint});");
+                let _ = writeln!(
+                    block,
+                    "    let mut __gift_out = Vec::with_capacity({hint});"
+                );
                 let _ = writeln!(block, "    __gift_out.extend({chain});");
                 let _ = writeln!(block, "    __gift_out");
                 block.push('}');
@@ -575,13 +583,7 @@ fn run_single_fusion_pass(
             // Pattern 2: .iter().cloned() on verified Copy element collections
             if let Some(end_pos) = match_iter_cloned(src, code_mask, pos) {
                 let scoped_map = binding_map_for_pos(pos, fn_scopes, module_binding_copy_map);
-                let is_copy = receiver_or_suffix_is_copy(
-                    src,
-                    pos,
-                    end_pos,
-                    copy_types,
-                    scoped_map,
-                );
+                let is_copy = receiver_or_suffix_is_copy(src, pos, end_pos, copy_types, scoped_map);
                 if is_copy {
                     let line = count_line_number(src, pos);
                     out.push_str(".iter().copied()");
@@ -697,12 +699,7 @@ fn match_iter_cloned(src: &str, code_mask: &[bool], start: usize) -> Option<usiz
     Some(cur)
 }
 
-fn consume_literal_active(
-    src: &str,
-    code_mask: &[bool],
-    start: usize,
-    lit: &str,
-) -> Option<usize> {
+fn consume_literal_active(src: &str, code_mask: &[bool], start: usize, lit: &str) -> Option<usize> {
     let end = start.checked_add(lit.len())?;
     if end > src.len() || !src.as_bytes()[start..end].eq(lit.as_bytes()) {
         return None;
@@ -896,13 +893,12 @@ fn collect_binding_copy_elements(
                 idx += 1;
                 continue;
             }
-            if let Some(binding_name) = extract_ident_before(src, idx) {
-                if let Some(ty_str) = extract_type_after_colon(src, idx + 1) {
-                    if let Some(elem_ty) = extract_collection_elem_type(&ty_str) {
-                        let is_copy = is_known_copy_type(&elem_ty, copy_types);
-                        record_binding_copy(&mut map, binding_name, is_copy);
-                    }
-                }
+            if let Some(binding_name) = extract_ident_before(src, idx)
+                && let Some(ty_str) = extract_type_after_colon(src, idx + 1)
+                && let Some(elem_ty) = extract_collection_elem_type(&ty_str)
+            {
+                let is_copy = is_known_copy_type(&elem_ty, copy_types);
+                record_binding_copy(&mut map, binding_name, is_copy);
             }
         }
         idx += 1;
@@ -923,10 +919,10 @@ fn collect_binding_copy_elements(
             if let Some(eq_idx) = rest.find('=') {
                 let lhs = rest[..eq_idx].trim();
                 let rhs = rest[eq_idx + 1..].trim();
-                if is_simple_ident(lhs) {
-                    if let Some(is_copy) = infer_literal_collection_is_copy(rhs) {
-                        record_binding_copy(&mut map, lhs.to_string(), is_copy);
-                    }
+                if is_simple_ident(lhs)
+                    && let Some(is_copy) = infer_literal_collection_is_copy(rhs)
+                {
+                    record_binding_copy(&mut map, lhs.to_string(), is_copy);
                 }
             }
         }
@@ -1006,24 +1002,20 @@ fn extract_type_after_colon(src: &str, start_pos: usize) -> Option<String> {
 fn extract_collection_elem_type(raw_ty: &str) -> Option<String> {
     let mut ty = raw_ty.trim();
     // Strip leading reference qualifiers (`&`, `&mut`, `&'a`, `&'static`).
-    loop {
-        if let Some(rest) = ty.strip_prefix('&') {
-            let mut r = rest.trim_start();
-            if r.starts_with('\'') {
-                let mut skip = 1usize;
-                let rb = r.as_bytes();
-                while skip < rb.len() && is_ident_byte(rb[skip]) {
-                    skip += 1;
-                }
-                r = r[skip..].trim_start();
+    while let Some(rest) = ty.strip_prefix('&') {
+        let mut r = rest.trim_start();
+        if r.starts_with('\'') {
+            let mut skip = 1usize;
+            let rb = r.as_bytes();
+            while skip < rb.len() && is_ident_byte(rb[skip]) {
+                skip += 1;
             }
-            if let Some(after_mut) = r.strip_prefix("mut ") {
-                r = after_mut.trim_start();
-            }
-            ty = r;
-        } else {
-            break;
+            r = r[skip..].trim_start();
         }
+        if let Some(after_mut) = r.strip_prefix("mut ") {
+            r = after_mut.trim_start();
+        }
+        ty = r;
     }
 
     // Slice `[T]` or fixed array `[T; N]`.
@@ -1040,12 +1032,12 @@ fn extract_collection_elem_type(raw_ty: &str) -> Option<String> {
 
     // `Vec<T>` or `std::vec::Vec<T>` or `BTreeSet<T>`.
     for prefix in &["Vec<", "std::vec::Vec<", "alloc::vec::Vec<", "BTreeSet<"] {
-        if let Some(rest) = ty.strip_prefix(prefix) {
-            if let Some(inner) = rest.strip_suffix('>') {
-                let elem = inner.trim();
-                if !elem.is_empty() {
-                    return Some(elem.to_string());
-                }
+        if let Some(rest) = ty.strip_prefix(prefix)
+            && let Some(inner) = rest.strip_suffix('>')
+        {
+            let elem = inner.trim();
+            if !elem.is_empty() {
+                return Some(elem.to_string());
             }
         }
     }
@@ -1085,10 +1077,9 @@ fn infer_literal_collection_is_copy(rhs: &str) -> Option<bool> {
     let trimmed = rhs.trim().trim_end_matches(';').trim();
     let inner = if let Some(rest) = trimmed.strip_prefix("vec![") {
         rest.strip_suffix(']')?
-    } else if let Some(rest) = trimmed.strip_prefix('[') {
-        rest.strip_suffix(']')?
     } else {
-        return None;
+        let rest = trimmed.strip_prefix('[')?;
+        rest.strip_suffix(']')?
     };
     let first = inner.split(',').next()?.trim();
     if first.is_empty() {
@@ -1106,11 +1097,7 @@ fn infer_literal_collection_is_copy(rhs: &str) -> Option<bool> {
             .next()
             .map(|c| c.is_ascii_digit())
             .unwrap_or(false);
-    if is_int_or_bool_lit {
-        Some(true)
-    } else {
-        None
-    }
+    if is_int_or_bool_lit { Some(true) } else { None }
 }
 
 /// Determines whether `<receiver>.iter().cloned()` operates on a proven `Copy` element type
@@ -1123,20 +1110,20 @@ fn receiver_or_suffix_is_copy(
     binding_copy_map: &BTreeMap<String, bool>,
 ) -> bool {
     // 1. Check receiver identifier before `.iter().cloned()`.
-    if let Some(ident) = extract_ident_before(src, dot_pos) {
-        if let Some(&is_copy) = binding_copy_map.get(&ident) {
-            return is_copy;
-        }
+    if let Some(ident) = extract_ident_before(src, dot_pos)
+        && let Some(&is_copy) = binding_copy_map.get(&ident)
+    {
+        return is_copy;
     }
 
     // 2. Check inline literal receiver like `[1, 2, 3].iter().cloned()`.
     let prefix_trimmed = src[..dot_pos].trim_end();
-    if prefix_trimmed.ends_with(']') {
-        if let Some(open_bracket) = prefix_trimmed.rfind('[') {
-            let lit_slice = &prefix_trimmed[open_bracket..];
-            if let Some(is_copy) = infer_literal_collection_is_copy(lit_slice) {
-                return is_copy;
-            }
+    if prefix_trimmed.ends_with(']')
+        && let Some(open_bracket) = prefix_trimmed.rfind('[')
+    {
+        let lit_slice = &prefix_trimmed[open_bracket..];
+        if let Some(is_copy) = infer_literal_collection_is_copy(lit_slice) {
+            return is_copy;
         }
     }
 
@@ -1145,12 +1132,12 @@ fn receiver_or_suffix_is_copy(
     if suffix.starts_with(".sum()") || suffix.starts_with(".sum::<") {
         return true;
     }
-    if let Some(rest) = suffix.strip_prefix(".collect::<Vec<") {
-        if let Some(close) = rest.find(">>()") {
-            let elem_ty = rest[..close].trim();
-            if elem_ty != "_" && is_known_copy_type(elem_ty, copy_types) {
-                return true;
-            }
+    if let Some(rest) = suffix.strip_prefix(".collect::<Vec<")
+        && let Some(close) = rest.find(">>()")
+    {
+        let elem_ty = rest[..close].trim();
+        if elem_ty != "_" && is_known_copy_type(elem_ty, copy_types) {
+            return true;
         }
     }
 
@@ -1354,7 +1341,11 @@ mod tests {
         };
 
         let artifact = emit_fused_rust0_pipeline("rows", false, &stages, &terminal);
-        assert!(artifact.rust_expr.contains("Vec::with_capacity(rows.len())"));
+        assert!(
+            artifact
+                .rust_expr
+                .contains("Vec::with_capacity(rows.len())")
+        );
         assert!(artifact.rust_expr.contains(
             "__gift_out.extend(rows.iter().skip(2).enumerate().map(|(i, row)| (i, row.id)));"
         ));
@@ -1415,15 +1406,29 @@ mod tests {
         assert!(!artifact.is_iterator_chain);
         assert!(artifact.is_zero_alloc);
         assert!(!artifact.rust_expr.contains("Vec"));
-        assert!(artifact.rust_expr.contains("for __gift_item in (samples).iter().copied()"));
+        assert!(
+            artifact
+                .rust_expr
+                .contains("for __gift_item in (samples).iter().copied()")
+        );
         assert!(artifact.rust_expr.contains("if __gift_skip_0 < 1"));
-        assert!(artifact.rust_expr.contains("if !(|&x| x > 10)(&__gift_item)"));
-        assert!(artifact.rust_expr.contains("let __gift_s2 = (|x| x * 3)(__gift_item);"));
+        assert!(
+            artifact
+                .rust_expr
+                .contains("if !(|&x| x > 10)(&__gift_item)")
+        );
+        assert!(
+            artifact
+                .rust_expr
+                .contains("let __gift_s2 = (|x| x * 3)(__gift_item);")
+        );
         assert!(artifact.rust_expr.contains("if __gift_take_3 >= 5"));
         assert!(artifact.rust_expr.contains("break;"));
-        assert!(artifact
-            .rust_expr
-            .contains("__gift_acc = (|acc, v| acc + v)(__gift_acc, __gift_s2);"));
+        assert!(
+            artifact
+                .rust_expr
+                .contains("__gift_acc = (|acc, v| acc + v)(__gift_acc, __gift_s2);")
+        );
     }
 
     #[test]
@@ -1433,10 +1438,16 @@ mod tests {
 
         let artifact = emit_fused_imperative_loop("buf", true, &stages, &terminal);
         assert!(artifact.is_zero_alloc);
-        assert!(artifact.rust_expr.contains("let mut __gift_enum_0: usize = 0;"));
-        assert!(artifact
-            .rust_expr
-            .contains("let __gift_s0 = (__gift_enum_0, __gift_item);"));
+        assert!(
+            artifact
+                .rust_expr
+                .contains("let mut __gift_enum_0: usize = 0;")
+        );
+        assert!(
+            artifact
+                .rust_expr
+                .contains("let __gift_s0 = (__gift_enum_0, __gift_item);")
+        );
         assert!(artifact.rust_expr.contains("__gift_acc = true;"));
         assert!(artifact.rust_expr.contains("break;"));
     }
@@ -1457,8 +1468,16 @@ pub fn sum_scaled(xs: &[i64]) -> i64 {
 "#;
         let report = fuse_intermediate_vec_chains_in_rust0(src);
         assert_eq!(report.intermediate_vecs_eliminated, 2);
-        assert!(!report.rewritten_source.contains(".collect::<Vec<_>>().into_iter()"));
-        assert!(!report.rewritten_source.contains(".collect::<Vec<i64>>().into_iter()"));
+        assert!(
+            !report
+                .rewritten_source
+                .contains(".collect::<Vec<_>>().into_iter()")
+        );
+        assert!(
+            !report
+                .rewritten_source
+                .contains(".collect::<Vec<i64>>().into_iter()")
+        );
         assert!(report.rewritten_source.contains(".filter(|&x| x > 0)"));
         assert!(report.rewritten_source.contains(".map(|x| x * 2)"));
         assert!(report.rewritten_source.contains(".sum()"));
@@ -1484,15 +1503,21 @@ pub fn process(nums: &[i64], ticks: &Vec<Tick>, labels: &[String]) -> (Vec<i64>,
         assert!(report.discovered_copy_types.contains("Tick"));
         assert_eq!(report.cloned_to_copied_rewrites, 2);
         assert_eq!(report.preserved_non_copy_clones, 1);
-        assert!(report
-            .rewritten_source
-            .contains("let a = nums.iter().copied().collect::<Vec<_>>();"));
-        assert!(report
-            .rewritten_source
-            .contains("let b = ticks.iter().copied().collect::<Vec<_>>();"));
-        assert!(report
-            .rewritten_source
-            .contains("let c = labels.iter().cloned().collect::<Vec<_>>();"));
+        assert!(
+            report
+                .rewritten_source
+                .contains("let a = nums.iter().copied().collect::<Vec<_>>();")
+        );
+        assert!(
+            report
+                .rewritten_source
+                .contains("let b = ticks.iter().copied().collect::<Vec<_>>();")
+        );
+        assert!(
+            report
+                .rewritten_source
+                .contains("let c = labels.iter().cloned().collect::<Vec<_>>();")
+        );
     }
 
     #[test]
@@ -1508,15 +1533,19 @@ pub fn doc_example(xs: &[i64]) -> (&'static str, i64) {
         let report = fuse_intermediate_vec_chains_in_rust0(src);
         assert_eq!(report.intermediate_vecs_eliminated, 1);
         assert_eq!(report.cloned_to_copied_rewrites, 1);
-        assert!(report
-            .rewritten_source
-            .contains("// Example pattern: xs.collect::<Vec<_>>().into_iter() and xs.iter().cloned()"));
         assert!(report.rewritten_source.contains(
-            "\"do not rewrite .collect::<Vec<_>>().into_iter() or .iter().cloned()\""
+            "// Example pattern: xs.collect::<Vec<_>>().into_iter() and xs.iter().cloned()"
         ));
-        assert!(report
-            .rewritten_source
-            .contains("let total = xs.iter().copied().sum();"));
+        assert!(
+            report.rewritten_source.contains(
+                "\"do not rewrite .collect::<Vec<_>>().into_iter() or .iter().cloned()\""
+            )
+        );
+        assert!(
+            report
+                .rewritten_source
+                .contains("let total = xs.iter().copied().sum();")
+        );
     }
 
     #[test]
@@ -1551,9 +1580,9 @@ pub fn a(xs: Vec<i32>) -> Vec<i32> {
         assert!(report1
             .rewritten_source
             .contains("pub fn b(xs: Vec<String>) -> Vec<String> {\n    xs.iter().cloned().collect::<Vec<_>>()\n}"));
-        assert!(report1
-            .rewritten_source
-            .contains("pub fn a(xs: Vec<i32>) -> Vec<i32> {\n    xs.iter().copied().collect::<Vec<_>>()\n}"));
+        assert!(report1.rewritten_source.contains(
+            "pub fn a(xs: Vec<i32>) -> Vec<i32> {\n    xs.iter().copied().collect::<Vec<_>>()\n}"
+        ));
 
         let src_copy_first = r#"
 pub fn a(xs: Vec<i32>) -> Vec<i32> {
@@ -1567,9 +1596,9 @@ pub fn b(xs: Vec<String>) -> Vec<String> {
         let report2 = fuse_intermediate_vec_chains_in_rust0(src_copy_first);
         assert_eq!(report2.cloned_to_copied_rewrites, 1);
         assert_eq!(report2.preserved_non_copy_clones, 1);
-        assert!(report2
-            .rewritten_source
-            .contains("pub fn a(xs: Vec<i32>) -> Vec<i32> {\n    xs.iter().copied().collect::<Vec<_>>()\n}"));
+        assert!(report2.rewritten_source.contains(
+            "pub fn a(xs: Vec<i32>) -> Vec<i32> {\n    xs.iter().copied().collect::<Vec<_>>()\n}"
+        ));
         assert!(report2
             .rewritten_source
             .contains("pub fn b(xs: Vec<String>) -> Vec<String> {\n    xs.iter().cloned().collect::<Vec<_>>()\n}"));
@@ -1587,8 +1616,10 @@ pub fn shadowed(xs: &[i32]) -> Vec<String> {
         let report = fuse_intermediate_vec_chains_in_rust0(src);
         assert_eq!(report.cloned_to_copied_rewrites, 0);
         assert_eq!(report.preserved_non_copy_clones, 1);
-        assert!(report
-            .rewritten_source
-            .contains("xs.iter().cloned().collect::<Vec<_>>()"));
+        assert!(
+            report
+                .rewritten_source
+                .contains("xs.iter().cloned().collect::<Vec<_>>()")
+        );
     }
 }

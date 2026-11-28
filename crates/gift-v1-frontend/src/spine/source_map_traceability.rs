@@ -565,7 +565,11 @@ fn extract_decl_name(tokens: &[Token], kw_idx: usize, kind: DeclKind) -> Option<
 
 /// Scans forward from `scan_start_idx` to locate the exact `end_byte` of a declaration.
 /// Returns `(end_byte, has_brace_body)`.
-fn find_decl_end_byte(tokens: &[Token], scan_start_idx: usize, fallback_end: usize) -> (usize, bool) {
+fn find_decl_end_byte(
+    tokens: &[Token],
+    scan_start_idx: usize,
+    fallback_end: usize,
+) -> (usize, bool) {
     let mut paren_depth: usize = 0;
     let mut bracket_depth: usize = 0;
     let mut last_content_end = if scan_start_idx > 0 && scan_start_idx <= tokens.len() {
@@ -615,7 +619,9 @@ fn find_decl_end_byte(tokens: &[Token], scan_start_idx: usize, fallback_end: usi
                 {
                     lookahead += 1;
                 }
-                if lookahead < tokens.len() && matches!(tokens[lookahead].kind, TokenKind::Punct(b'{')) {
+                if lookahead < tokens.len()
+                    && matches!(tokens[lookahead].kind, TokenKind::Punct(b'{'))
+                {
                     let end = find_matching_closing_brace(tokens, lookahead);
                     return (end, true);
                 }
@@ -936,10 +942,7 @@ fn push_json_string(out: &mut String, value: &str) {
             '\t' => out.push_str("\\t"),
             c if (c as u32) < 0x20 => {
                 let code = c as u32;
-                let hex = [
-                    b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9', b'a', b'b', b'c',
-                    b'd', b'e', b'f',
-                ];
+                let hex = *b"0123456789abcdef";
                 out.push_str("\\u00");
                 out.push(hex[((code >> 4) & 0xF) as usize] as char);
                 out.push(hex[(code & 0xF) as usize] as char);
@@ -959,27 +962,27 @@ mod tests {
         files.insert(
             "src/payments.gift".to_string(),
             concat!(
-                "module payments;\n",                                // line 1
-                "\n",                                                // line 2
-                "// design IgnoredComment { state Fake }\n",         // line 3
-                "design Escrow {\n",                                 // line 4
-                "    state Pending;\n",                              // line 5
-                "    state Settled {\n",                             // line 6
-                "        receipt_id: u64,\n",                        // line 7
-                "    }\n",                                           // line 8
-                "    on Approve(amount: u64) {\n",                   // line 9
-                "        let msg = \"fn fake_in_string() {}\";\n",   // line 10
-                "        let s = self.state;\n",                     // line 11
-                "    }\n",                                           // line 12
-                "}\n",                                               // line 13
-                "\n",                                                // line 14
-                "pub fn transfer(from: u64, to: u64) -> bool {\n",   // line 15
-                "    from > 0 && to > 0\n",                          // line 16
-                "}\n",                                               // line 17
-                "\n",                                                // line 18
-                "spec balance_non_negative {\n",                     // line 19
-                "    balance >= 0\n",                                // line 20
-                "}\n",                                               // line 21
+                "module payments;\n",                              // line 1
+                "\n",                                              // line 2
+                "// design IgnoredComment { state Fake }\n",       // line 3
+                "design Escrow {\n",                               // line 4
+                "    state Pending;\n",                            // line 5
+                "    state Settled {\n",                           // line 6
+                "        receipt_id: u64,\n",                      // line 7
+                "    }\n",                                         // line 8
+                "    on Approve(amount: u64) {\n",                 // line 9
+                "        let msg = \"fn fake_in_string() {}\";\n", // line 10
+                "        let s = self.state;\n",                   // line 11
+                "    }\n",                                         // line 12
+                "}\n",                                             // line 13
+                "\n",                                              // line 14
+                "pub fn transfer(from: u64, to: u64) -> bool {\n", // line 15
+                "    from > 0 && to > 0\n",                        // line 16
+                "}\n",                                             // line 17
+                "\n",                                              // line 18
+                "spec balance_non_negative {\n",                   // line 19
+                "    balance >= 0\n",                              // line 20
+                "}\n",                                             // line 21
             )
             .to_string(),
         );
@@ -1016,9 +1019,7 @@ mod tests {
             src[design_entry.anchor.start_byte..design_entry.anchor.end_byte]
                 .starts_with("design Escrow {")
         );
-        assert!(
-            src[design_entry.anchor.start_byte..design_entry.anchor.end_byte].ends_with('}')
-        );
+        assert!(src[design_entry.anchor.start_byte..design_entry.anchor.end_byte].ends_with('}'));
         assert_eq!(
             design_entry.proof_step_id.as_deref(),
             Some("GFC1::design::payments::Escrow::inv_01")
@@ -1044,10 +1045,7 @@ mod tests {
 
         // 4. on Approve(...) { ... }
         let on_entry = index
-            .lookup_by_node(
-                "behavior_sequence",
-                "seq::on::payments::Escrow::Approve",
-            )
+            .lookup_by_node("behavior_sequence", "seq::on::payments::Escrow::Approve")
             .expect("on Approve entry");
         assert_eq!(on_entry.anchor.line, 9);
         assert_eq!(on_entry.anchor.col, 5);
@@ -1090,8 +1088,16 @@ mod tests {
         );
 
         // Comments, strings, and `.state` member accesses must not produce phantom entries.
-        assert!(index.lookup_by_symbol("payments::IgnoredComment").is_empty());
-        assert!(index.lookup_by_symbol("payments::Escrow::fake_in_string").is_empty());
+        assert!(
+            index
+                .lookup_by_symbol("payments::IgnoredComment")
+                .is_empty()
+        );
+        assert!(
+            index
+                .lookup_by_symbol("payments::Escrow::fake_in_string")
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1146,7 +1152,11 @@ mod tests {
         assert_eq!(by_proof.len(), 3);
         assert_eq!(by_proof[0].anchor.line, 15);
 
-        assert!(index.lookup_by_node("enterprise_call_graph", "nonexistent").is_none());
+        assert!(
+            index
+                .lookup_by_node("enterprise_call_graph", "nonexistent")
+                .is_none()
+        );
     }
 
     #[test]
@@ -1167,10 +1177,7 @@ mod tests {
             )
             .to_string(),
         );
-        files.insert(
-            "b.gift".to_string(),
-            "fn borrow() {\n}\n".to_string(),
-        );
+        files.insert("b.gift".to_string(), "fn borrow() {\n}\n".to_string());
 
         let index = TraceabilityIndex::build_from_sources(&files);
 

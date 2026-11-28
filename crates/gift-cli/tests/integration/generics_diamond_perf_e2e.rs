@@ -10,7 +10,6 @@
 //! - 250-case bounded loop totality & static `wcf_upper` fuel-bound fuzzer + 25-case live `rustc -O3 -D warnings` differential batch
 //! - Live `giftc` CLI execution of `hygiene` and `self-host` subcommands (22 CLI subcommands total)
 
-
 use gift_v1_frontend::adversarial_lexer_parser_fuzzer::run_1000_case_adversarial_and_sarif_fuzzer;
 use gift_v1_frontend::spine_decimal_duration_fuzzer::{
     run_decimal_duration_live_rustc_batch, run_decimal_duration_oracle,
@@ -35,7 +34,11 @@ fn gate57_generics_diamond_ws_1000adv_sarif_and_live_1m_zero_alloc_perf() {
     let gen200 = run_generics_combinatorial_oracle(0xD66_0200_2026_0001, 200);
     assert_eq!(gen200.total_cases, 200);
     assert_eq!(gen200.panics_caught, 0);
-    assert!(gen200.failures.is_empty(), "generics fuzzer failures: {:?}", gen200.failures);
+    assert!(
+        gen200.failures.is_empty(),
+        "generics fuzzer failures: {:?}",
+        gen200.failures
+    );
 
     let gen_live = run_generics_live_rustc_differential_batch(0xD66_0025_2026_0002, 25);
     assert_eq!(gen_live.cases_compiled, 25);
@@ -49,7 +52,11 @@ fn gate57_generics_diamond_ws_1000adv_sarif_and_live_1m_zero_alloc_perf() {
     assert_eq!(inc_rep.body_edit_early_cutoffs_verified, 40);
     assert_eq!(inc_rep.signature_edit_rechecks_verified, 40);
     assert_eq!(inc_rep.vm_parity_after_edits_verified, 40);
-    assert!(inc_rep.failures.is_empty(), "incremental diamond failures: {:?}", inc_rep.failures);
+    assert!(
+        inc_rep.failures.is_empty(),
+        "incremental diamond failures: {:?}",
+        inc_rep.failures
+    );
 
     // 3. 1,000-case adversarial malformed lexer/parser fuzzer + SARIF v2.1.0 roundtrip
     let adv1000 = run_1000_case_adversarial_and_sarif_fuzzer(0xD66_1000_2026_0004);
@@ -129,7 +136,8 @@ fn gate57_decimal_ownership_totality_fuzzers_and_live_22cli_hygiene_selfhost() {
     let sh_stdout = String::from_utf8_lossy(&sh_out.stdout);
     assert!(sh_stdout.contains("\"ok\":true") || sh_stdout.contains("\"ok\": true"));
 
-    let settlement_path = format!("{manifest_dir}/../../examples/blueprints/settlement_engine.gift");
+    let settlement_path =
+        format!("{manifest_dir}/../../examples/blueprints/settlement_engine.gift");
     let hyg_out = Command::new(giftc_bin)
         .args(["hygiene", &settlement_path, "--entry", "main"])
         .output()
@@ -140,5 +148,8 @@ fn gate57_decimal_ownership_totality_fuzzers_and_live_22cli_hygiene_selfhost() {
         String::from_utf8_lossy(&hyg_out.stderr)
     );
     let hyg_stdout = String::from_utf8_lossy(&hyg_out.stdout);
-    assert!(hyg_stdout.contains("\"zero_allow_attributes_verified\":true") || hyg_stdout.contains("\"zero_allow_attributes_verified\": true"));
+    assert!(
+        hyg_stdout.contains("\"zero_allow_attributes_verified\":true")
+            || hyg_stdout.contains("\"zero_allow_attributes_verified\": true")
+    );
 }

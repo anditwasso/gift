@@ -2,20 +2,16 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 
-
 /// Positive-infinity timestamp sentinel (indicates currently valid / currently believed).
 pub const TIME_INFINITY: i64 = i64::MAX;
-
 
 /// Unique record identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RecordId(pub u64);
-
 
 /// Half-open time interval `[start, end)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -23,7 +19,6 @@ pub struct TimeInterval {
     pub start: i64,
     pub end: i64,
 }
-
 
 impl TimeInterval {
     pub fn new(start: i64, end: i64) -> Result<Self, LedgerError> {
@@ -33,18 +28,15 @@ impl TimeInterval {
         Ok(Self { start, end })
     }
 
-
     pub fn from_open(start: i64) -> Result<Self, LedgerError> {
         Self::new(start, TIME_INFINITY)
     }
-
 
     #[inline]
     pub fn contains(&self, instant: i64) -> bool {
         instant >= self.start && instant < self.end
     }
 }
-
 
 /// Structured fact payload supported by the ledger.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -54,7 +46,6 @@ pub enum FactValue {
     DecimalScaled { mantissa: i128, scale: u8 },
     Text(String),
 }
-
 
 /// Belnap four-valued logic (information order <=_k and truth order <=_t forming bilattice FOUR).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -69,7 +60,6 @@ pub enum BelnapValue {
     Conflict,
 }
 
-
 impl BelnapValue {
     /// Constructs a four-valued truth value from the presence of positive and negative evidence.
     #[inline]
@@ -82,7 +72,6 @@ impl BelnapValue {
         }
     }
 
-
     /// Information-order join (⊕_k): merges evidence from multiple sources.
     #[inline]
     pub fn k_join(self, other: Self) -> Self {
@@ -93,7 +82,6 @@ impl BelnapValue {
             _ => Self::Conflict,
         }
     }
-
 
     /// Information-order meet (⊗_k): extracts consensus across multiple sources.
     #[inline]
@@ -106,7 +94,6 @@ impl BelnapValue {
         }
     }
 
-
     /// Truth-order negation (¬).
     #[inline]
     pub fn t_not(self) -> Self {
@@ -117,7 +104,6 @@ impl BelnapValue {
             Self::Conflict => Self::Conflict,
         }
     }
-
 
     /// Truth-order conjunction (∧; in bilattice FOUR, Unknown ∧ Conflict = False).
     #[inline]
@@ -131,7 +117,6 @@ impl BelnapValue {
         }
     }
 
-
     /// Truth-order disjunction (∨; in bilattice FOUR, Unknown ∨ Conflict = True).
     #[inline]
     pub fn t_or(self, other: Self) -> Self {
@@ -144,7 +129,6 @@ impl BelnapValue {
         }
     }
 }
-
 
 /// Immutable bitemporal fact record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,7 +145,6 @@ pub struct BitemporalFact {
     pub reason: String,
 }
 
-
 /// Tamper-evident append-only log event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerPayload {
@@ -175,7 +158,6 @@ pub enum LedgerPayload {
     },
 }
 
-
 /// Hash-chain-sealed ledger event envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SealedLedgerEvent {
@@ -184,7 +166,6 @@ pub struct SealedLedgerEvent {
     pub prev_hash: u128,
     pub event_hash: u128,
 }
-
 
 /// Belnap evaluation and conflict diagnostic for a single attribute at `(vt, tt)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,7 +176,6 @@ pub struct AttributeEvaluation {
     pub negative_payloads: BTreeSet<FactValue>,
 }
 
-
 /// Complete time-travel snapshot of an entity at `(vt, tt)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntitySnapshot {
@@ -204,7 +184,6 @@ pub struct EntitySnapshot {
     pub tt: i64,
     pub attributes: BTreeMap<String, AttributeEvaluation>,
 }
-
 
 impl EntitySnapshot {
     /// Returns whether any attribute in this entity snapshot has a Belnap conflict.
@@ -222,46 +201,76 @@ impl EntitySnapshot {
     }
 }
 
-
 /// Ledger error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerError {
-    InvalidInterval { start: i64, end: i64 },
-    NonMonotonicTransactionTime { last_tt: i64, provided_tt: i64 },
+    InvalidInterval {
+        start: i64,
+        end: i64,
+    },
+    NonMonotonicTransactionTime {
+        last_tt: i64,
+        provided_tt: i64,
+    },
     RecordNotFound(RecordId),
-    AlreadySuperseded { record_id: RecordId, superseded_at_tt: i64 },
-    ChainTampered { seq: u64, expected: u128, actual: u128 },
-    InvalidObligationDeadlines { primary_deadline_vt: i64, ctd_deadline_vt: i64 },
+    AlreadySuperseded {
+        record_id: RecordId,
+        superseded_at_tt: i64,
+    },
+    ChainTampered {
+        seq: u64,
+        expected: u128,
+        actual: u128,
+    },
+    InvalidObligationDeadlines {
+        primary_deadline_vt: i64,
+        ctd_deadline_vt: i64,
+    },
 }
-
 
 impl fmt::Display for LedgerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidInterval { start, end } => {
-                write!(f, "invalid time interval [{start}, {end}): start must be < end")
+                write!(
+                    f,
+                    "invalid time interval [{start}, {end}): start must be < end"
+                )
             }
-            Self::NonMonotonicTransactionTime { last_tt, provided_tt } => {
+            Self::NonMonotonicTransactionTime {
+                last_tt,
+                provided_tt,
+            } => {
                 write!(
                     f,
                     "transaction time must be monotonic: last={last_tt}, provided={provided_tt}"
                 )
             }
             Self::RecordNotFound(id) => write!(f, "record {:?} not found", id),
-            Self::AlreadySuperseded { record_id, superseded_at_tt } => {
+            Self::AlreadySuperseded {
+                record_id,
+                superseded_at_tt,
+            } => {
                 write!(
                     f,
                     "record {:?} was already superseded at tt={superseded_at_tt}",
                     record_id
                 )
             }
-            Self::ChainTampered { seq, expected, actual } => {
+            Self::ChainTampered {
+                seq,
+                expected,
+                actual,
+            } => {
                 write!(
                     f,
                     "ledger hash chain tampered at seq={seq}: expected={expected:#034x}, actual={actual:#034x}"
                 )
             }
-            Self::InvalidObligationDeadlines { primary_deadline_vt, ctd_deadline_vt } => {
+            Self::InvalidObligationDeadlines {
+                primary_deadline_vt,
+                ctd_deadline_vt,
+            } => {
                 write!(
                     f,
                     "CTD deadline ({ctd_deadline_vt}) must be strictly greater than primary deadline ({primary_deadline_vt})"
@@ -271,24 +280,19 @@ impl fmt::Display for LedgerError {
     }
 }
 
-
 impl Error for LedgerError {}
-
 
 /// Deterministic 128-bit FNV-1a digest (zero-dependency, cross-platform; hosts may swap in SHA-256/BLAKE3).
 const FNV_OFFSET_BASIS_128: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
 const FNV_PRIME_128: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
 
-
 struct Hasher128(u128);
-
 
 impl Hasher128 {
     #[inline]
     fn new() -> Self {
         Self(FNV_OFFSET_BASIS_128)
     }
-
 
     #[inline]
     fn write_bytes(&mut self, bytes: &[u8]) {
@@ -298,13 +302,11 @@ impl Hasher128 {
         }
     }
 
-
     #[inline]
     fn write_str(&mut self, s: &str) {
         self.write_bytes(&(s.len() as u64).to_le_bytes());
         self.write_bytes(s.as_bytes());
     }
-
 
     #[inline]
     fn write_fact_value(&mut self, val: &FactValue) {
@@ -327,12 +329,10 @@ impl Hasher128 {
         }
     }
 
-
     fn finish(self) -> u128 {
         self.0
     }
 }
-
 
 fn compute_event_hash(seq: u64, prev_hash: u128, payload: &LedgerPayload) -> u128 {
     let mut h = Hasher128::new();
@@ -380,7 +380,6 @@ fn compute_event_hash(seq: u64, prev_hash: u128, payload: &LedgerPayload) -> u12
     h.finish()
 }
 
-
 /// Input parameters for [`BitemporalLedger::assert_fact`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FactAssertionInput {
@@ -417,7 +416,6 @@ pub struct BitemporalLedger {
     last_tx_time: Option<i64>,
 }
 
-
 impl BitemporalLedger {
     pub fn new() -> Self {
         Self {
@@ -430,20 +428,18 @@ impl BitemporalLedger {
         }
     }
 
-
     #[inline]
     fn ensure_monotonic_tt(&self, tt: i64) -> Result<(), LedgerError> {
-        if let Some(last_tt) = self.last_tx_time {
-            if tt < last_tt {
-                return Err(LedgerError::NonMonotonicTransactionTime {
-                    last_tt,
-                    provided_tt: tt,
-                });
-            }
+        if let Some(last_tt) = self.last_tx_time
+            && tt < last_tt
+        {
+            return Err(LedgerError::NonMonotonicTransactionTime {
+                last_tt,
+                provided_tt: tt,
+            });
         }
         Ok(())
     }
-
 
     fn append_event(&mut self, payload: LedgerPayload) {
         let seq = self.events.len() as u64;
@@ -457,14 +453,12 @@ impl BitemporalLedger {
         });
     }
 
-
     /// Appends a new bitemporal fact assertion.
     pub fn assert_fact(&mut self, input: FactAssertionInput) -> Result<RecordId, LedgerError> {
         self.ensure_monotonic_tt(input.tx_time)?;
         let record_id = RecordId(self.next_record_id);
         self.next_record_id = self.next_record_id.saturating_add(1);
         self.last_tx_time = Some(input.tx_time);
-
 
         let fact = BitemporalFact {
             record_id,
@@ -478,7 +472,6 @@ impl BitemporalLedger {
             reason: input.reason,
         };
 
-
         if let Some(ids) = self.entity_index.get_mut(fact.entity_id.as_str()) {
             ids.push(record_id);
         } else {
@@ -489,7 +482,6 @@ impl BitemporalLedger {
         self.append_event(LedgerPayload::Assert(fact));
         Ok(record_id)
     }
-
 
     /// Tamper-evident correction: logically closes `target_id` at `correction_tt` and appends a superseding record.
     pub fn correct_fact(&mut self, input: FactCorrectionInput) -> Result<RecordId, LedgerError> {
@@ -510,11 +502,9 @@ impl BitemporalLedger {
             (old_fact.entity_id.clone(), old_fact.attribute.clone())
         };
 
-
         let new_id = RecordId(self.next_record_id);
         self.next_record_id = self.next_record_id.saturating_add(1);
         self.last_tx_time = Some(correction_tt);
-
 
         let reason_str = input.reason;
         self.superseded_at.insert(target_id, correction_tt);
@@ -524,7 +514,6 @@ impl BitemporalLedger {
             replaced_by: Some(new_id),
             reason: reason_str.clone(),
         });
-
 
         let replacement = BitemporalFact {
             record_id: new_id,
@@ -538,7 +527,6 @@ impl BitemporalLedger {
             reason: reason_str,
         };
 
-
         if let Some(ids) = self.entity_index.get_mut(replacement.entity_id.as_str()) {
             ids.push(new_id);
         } else {
@@ -550,9 +538,11 @@ impl BitemporalLedger {
         Ok(new_id)
     }
 
-
     /// Traces the full correction chain along `supersedes` pointers from the given record back to the initial assertion.
-    pub fn correction_chain(&self, record_id: RecordId) -> Result<Vec<&BitemporalFact>, LedgerError> {
+    pub fn correction_chain(
+        &self,
+        record_id: RecordId,
+    ) -> Result<Vec<&BitemporalFact>, LedgerError> {
         let mut chain = Vec::new();
         let mut current = Some(record_id);
         while let Some(id) = current {
@@ -562,7 +552,6 @@ impl BitemporalLedger {
         }
         Ok(chain)
     }
-
 
     /// Verifies that the entire append-only hash chain has not been tampered with.
     pub fn verify_chain_integrity(&self) -> Result<(), LedgerError> {
@@ -589,15 +578,19 @@ impl BitemporalLedger {
         Ok(())
     }
 
-
     /// Time-travel query at arbitrary `(vt, tt)`: evaluates a single entity attribute with Belnap conflict detection.
-    pub fn evaluate_attribute(&self, entity_id: &str, attribute: &str, vt: i64, tt: i64) -> AttributeEvaluation {
+    pub fn evaluate_attribute(
+        &self,
+        entity_id: &str,
+        attribute: &str,
+        vt: i64,
+        tt: i64,
+    ) -> AttributeEvaluation {
         let mut active_records = Vec::new();
         let mut positive_payloads = BTreeSet::new();
         let mut negative_payloads = BTreeSet::new();
         let mut has_true = false;
         let mut has_false = false;
-
 
         if let Some(ids) = self.entity_index.get(entity_id) {
             for &id in ids {
@@ -608,7 +601,11 @@ impl BitemporalLedger {
                     {
                         continue;
                     }
-                    let tx_end = self.superseded_at.get(&id).copied().unwrap_or(TIME_INFINITY);
+                    let tx_end = self
+                        .superseded_at
+                        .get(&id)
+                        .copied()
+                        .unwrap_or(TIME_INFINITY);
                     if tt < tx_end {
                         active_records.push(id);
                         if fact.assertion {
@@ -623,7 +620,6 @@ impl BitemporalLedger {
             }
         }
 
-
         // 1) Both positive and negative assertions exist -> Belnap Conflict;
         // 2) Multiple distinct positive payloads for the same single-valued attribute -> Belnap Conflict.
         let value = if positive_payloads.len() > 1 {
@@ -632,7 +628,6 @@ impl BitemporalLedger {
             BelnapValue::from_evidence(has_true, has_false)
         };
 
-
         AttributeEvaluation {
             value,
             active_records,
@@ -640,7 +635,6 @@ impl BitemporalLedger {
             negative_payloads,
         }
     }
-
 
     /// Time-travel query at arbitrary `(vt, tt)`: returns the full entity snapshot at that coordinate.
     pub fn query_snapshot(&self, entity_id: &str, vt: i64, tt: i64) -> EntitySnapshot {
@@ -653,7 +647,11 @@ impl BitemporalLedger {
                 if !fact.valid_time.contains(vt) || tt < fact.tx_start {
                     continue;
                 }
-                let tx_end = self.superseded_at.get(&id).copied().unwrap_or(TIME_INFINITY);
+                let tx_end = self
+                    .superseded_at
+                    .get(&id)
+                    .copied()
+                    .unwrap_or(TIME_INFINITY);
                 if tt >= tx_end {
                     continue;
                 }
@@ -696,7 +694,6 @@ impl BitemporalLedger {
             };
         }
 
-
         EntitySnapshot {
             entity_id: entity_id.to_string(),
             vt,
@@ -705,13 +702,11 @@ impl BitemporalLedger {
         }
     }
 
-
     #[inline]
     pub fn event_count(&self) -> usize {
         self.events.len()
     }
 }
-
 
 /// Chisholm Contrary-to-Duty (CTD) obligation specification.
 ///
@@ -730,7 +725,6 @@ pub struct ChisholmObligationSpec {
     pub ctd_description: String,
     pub escalation_action: String,
 }
-
 
 /// Input parameters for [`ChisholmObligationSpec::new`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -766,7 +760,6 @@ impl ChisholmObligationSpec {
     }
 }
 
-
 /// Evaluation state of the Chisholm CTD obligation state machine at `(vt, tt)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChisholmState {
@@ -790,7 +783,6 @@ pub enum ChisholmState {
     },
 }
 
-
 /// Evaluates the Chisholm CTD obligation state machine at bitemporal coordinate `(vt, tt)`.
 pub fn evaluate_chisholm_obligation(
     ledger: &BitemporalLedger,
@@ -805,8 +797,12 @@ pub fn evaluate_chisholm_obligation(
     } else {
         spec.primary_deadline_vt.saturating_sub(1)
     };
-    let primary_eval = ledger.evaluate_attribute(&spec.entity_id, &spec.primary_fact_attr, primary_probe_vt, tt);
-
+    let primary_eval = ledger.evaluate_attribute(
+        &spec.entity_id,
+        &spec.primary_fact_attr,
+        primary_probe_vt,
+        tt,
+    );
 
     match primary_eval.value {
         BelnapValue::Conflict => {
@@ -829,15 +825,14 @@ pub fn evaluate_chisholm_obligation(
         }
     }
 
-
     // Primary obligation violated: evaluate Contrary-to-Duty (CTD) state.
     let ctd_probe_vt = if vt < spec.ctd_deadline_vt {
         vt
     } else {
         spec.ctd_deadline_vt.saturating_sub(1)
     };
-    let ctd_eval = ledger.evaluate_attribute(&spec.entity_id, &spec.ctd_fact_attr, ctd_probe_vt, tt);
-
+    let ctd_eval =
+        ledger.evaluate_attribute(&spec.entity_id, &spec.ctd_fact_attr, ctd_probe_vt, tt);
 
     match ctd_eval.value {
         BelnapValue::Conflict => ChisholmState::Conflicted {
@@ -862,26 +857,34 @@ pub fn evaluate_chisholm_obligation(
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-
     #[test]
     fn belnap_bilattice_laws_hold() {
-        assert_eq!(BelnapValue::Unknown.k_join(BelnapValue::True), BelnapValue::True);
-        assert_eq!(BelnapValue::True.k_join(BelnapValue::False), BelnapValue::Conflict);
-        assert_eq!(BelnapValue::Unknown.t_and(BelnapValue::Conflict), BelnapValue::False);
-        assert_eq!(BelnapValue::Unknown.t_or(BelnapValue::Conflict), BelnapValue::True);
+        assert_eq!(
+            BelnapValue::Unknown.k_join(BelnapValue::True),
+            BelnapValue::True
+        );
+        assert_eq!(
+            BelnapValue::True.k_join(BelnapValue::False),
+            BelnapValue::Conflict
+        );
+        assert_eq!(
+            BelnapValue::Unknown.t_and(BelnapValue::Conflict),
+            BelnapValue::False
+        );
+        assert_eq!(
+            BelnapValue::Unknown.t_or(BelnapValue::Conflict),
+            BelnapValue::True
+        );
         assert_eq!(BelnapValue::Conflict.t_not(), BelnapValue::Conflict);
     }
-
 
     #[test]
     fn bitemporal_time_travel_and_immutable_correction_chain() {
         let mut ledger = BitemporalLedger::new();
-
 
         // tt=100: record invoice amount 1000 with valid time [10, +inf).
         let r1 = ledger
@@ -896,7 +899,6 @@ mod tests {
             })
             .unwrap();
 
-
         // tt=200: correct entry error to 1200 via tamper-evident append-only supersession.
         let r2 = ledger
             .correct_fact(FactCorrectionInput {
@@ -909,22 +911,25 @@ mod tests {
             })
             .unwrap();
 
-
         // Historical audit view (vt=50, tt=150) still observes 1000.
         let snap_past = ledger.query_snapshot("inv-001", 50, 150);
         assert_eq!(
-            snap_past.attributes["amount"].positive_payloads.iter().next(),
+            snap_past.attributes["amount"]
+                .positive_payloads
+                .iter()
+                .next(),
             Some(&FactValue::Int(1000))
         );
-
 
         // Current view (vt=50, tt=250) observes the corrected 1200.
         let snap_now = ledger.query_snapshot("inv-001", 50, 250);
         assert_eq!(
-            snap_now.attributes["amount"].positive_payloads.iter().next(),
+            snap_now.attributes["amount"]
+                .positive_payloads
+                .iter()
+                .next(),
             Some(&FactValue::Int(1200))
         );
-
 
         // Verify correction chain and hash chain integrity.
         let chain = ledger.correction_chain(r2).unwrap();
@@ -934,11 +939,9 @@ mod tests {
         assert!(ledger.verify_chain_integrity().is_ok());
     }
 
-
     #[test]
     fn belnap_conflict_detection_for_contradictory_facts() {
         let mut ledger = BitemporalLedger::new();
-
 
         // Two upstream replicas write contradictory positive/negative assertions over overlapping (vt, tt).
         let _r1 = ledger
@@ -964,12 +967,10 @@ mod tests {
             })
             .unwrap();
 
-
         let snap = ledger.query_snapshot("acct-7", 5, 20);
         assert_eq!(snap.attributes["kyc_verified"].value, BelnapValue::Conflict);
         assert_eq!(snap.conflicted_attributes(), vec!["kyc_verified"]);
     }
-
 
     #[test]
     fn chisholm_ctd_state_machine_and_retroactive_bitemporal_cure() {
@@ -978,21 +979,21 @@ mod tests {
             obligation_id: "ob-inv-42".to_string(),
             entity_id: "inv-42".to_string(),
             primary_fact_attr: "invoice_paid".to_string(),
-            primary_deadline_vt: 50,  // Primary deadline vt=50
+            primary_deadline_vt: 50, // Primary deadline vt=50
             ctd_fact_attr: "late_fee_paid".to_string(),
-            ctd_deadline_vt: 80,  // CTD grace deadline vt=80
+            ctd_deadline_vt: 80, // CTD grace deadline vt=80
             ctd_description: "Pay 5% late fee".to_string(),
             escalation_action: "Freeze account and escalate to arbitration".to_string(),
         })
         .unwrap();
 
-
         // vt=30, tt=30: not yet due -> Pending.
         assert_eq!(
             evaluate_chisholm_obligation(&ledger, &spec, 30, 30),
-            ChisholmState::Pending { primary_deadline_vt: 50 }
+            ChisholmState::Pending {
+                primary_deadline_vt: 50
+            }
         );
-
 
         // vt=60, tt=60: past primary deadline with no payment -> triggers CTD.
         assert_eq!(
@@ -1003,7 +1004,6 @@ mod tests {
             }
         );
 
-
         // vt=90, tt=90: past CTD deadline with no late fee -> escalates.
         assert_eq!(
             evaluate_chisholm_obligation(&ledger, &spec, 90, 90),
@@ -1011,7 +1011,6 @@ mod tests {
                 escalation_action: "Freeze account and escalate to arbitration".to_string(),
             }
         );
-
 
         // tt=100: delayed bank reconciliation records that the user actually paid on time at vt=45.
         let r_pay = ledger
@@ -1026,7 +1025,6 @@ mod tests {
             })
             .unwrap();
 
-
         // Re-evaluating vt=60 at latest transaction time tt=100: primary obligation fulfilled on time.
         assert_eq!(
             evaluate_chisholm_obligation(&ledger, &spec, 60, 100),
@@ -1034,7 +1032,6 @@ mod tests {
                 evidence_records: vec![r_pay],
             }
         );
-
 
         // Historical audit view at tt=60 for vt=60 faithfully reproduces the CTD state observed at that time.
         assert_eq!(

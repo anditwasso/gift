@@ -16,6 +16,8 @@
 
 namespace Gift41
 
+universe u v
+
 /-! ## Section 1: Lawvere Fixed-Point Theorem & Cantor Diagonalization -/
 
 /-- **Lawvere's Fixed-Point Theorem** (point-surjective form):

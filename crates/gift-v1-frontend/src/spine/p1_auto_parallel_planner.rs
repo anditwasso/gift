@@ -10,29 +10,41 @@
 //! reduction results across 1, 4, 8, 16, or 64 worker cores by decoupling the
 //! mathematical reduction tree from the runtime thread count:
 //!
-//! 1. **Fail-Closed Soundness Gate**:
+//!
+//!   **Fail-Closed Soundness Gate**:
 //!    Rejects parallelization immediately if any of the following holds:
-//!    - `!candidate.is_zone_a_pure` (Zone B/C or impure control flow),
-//!    - `candidate.has_effects` (any effect row / I/O / mutable state), or
-//!    - `candidate.reduction_op == ReductionOp::NonAssociative` (re-association
+//!
+//!   `!candidate.is_zone_a_pure` (Zone B/C or impure control flow),
+//!
+//!   `candidate.has_effects` (any effect row / I/O / mutable state), or
+//!
+//!   `candidate.reduction_op == ReductionOp::NonAssociative` (re-association
 //!      would alter semantics).
-//! 2. **Profitability Threshold Gate**:
+//!
+//!   **Profitability Threshold Gate**:
 //!    Only enables parallel dispatch when:
-//!    - `candidate.estimated_len >= MIN_PARALLEL_LEN` (`4_096` elements), and
-//!    - `candidate.estimated_len * candidate.per_elem_cycles >= PARALLEL_SPAWN_THRESHOLD_CYCLES`
+//!
+//!   `candidate.estimated_len >= MIN_PARALLEL_LEN` (`4_096` elements), and
+//!
+//!   `candidate.estimated_len * candidate.per_elem_cycles >= PARALLEL_SPAWN_THRESHOLD_CYCLES`
 //!      (`65_536` cycles, avoiding thread-spawn overhead on small inputs).
-//! 3. **Worker-Invariant Chunking & Balanced Binary Tree Reduction**:
-//!    - Partitions `0..estimated_len` into fixed deterministic chunks of
+//!
+//!   **Worker-Invariant Chunking & Balanced Binary Tree Reduction**:
+//!
+//!   Partitions `0..estimated_len` into fixed deterministic chunks of
 //!      `CANONICAL_CHUNK_SIZE` (`1_024` elements), strictly independent of
 //!      `worker_threads`.
-//!    - Constructs a canonical left-complete balanced binary reduction tree
+//!
+//!   Constructs a canonical left-complete balanced binary reduction tree
 //!      over the leaf chunks (`(0, 1), (2, 3), ...`, promoting an unpaired
 //!      trailing node unchanged to the next level).
-//!    - `worker_threads` controls only how many scoped worker threads evaluate
+//!
+//!   `worker_threads` controls only how many scoped worker threads evaluate
 //!      the fixed leaf chunks concurrently; the chunk boundaries, leaf values,
 //!      tree merge order, and `determinism_fingerprint` are identical across
 //!      all core counts.
-//! 4. **Rust-0 Deterministic Code Emitter** ([`emit_deterministic_tree_reduce_rust0`]):
+//!
+//!   **Rust-0 Deterministic Code Emitter** ([`emit_deterministic_tree_reduce_rust0`]):
 //!    Emits self-contained, zero-unsafe Rust-0 code using `std::thread::scope`
 //!    for multi-core leaf evaluation and an identical balanced binary tree
 //!    reduction loop for both single-core and multi-core targets.
@@ -144,11 +156,9 @@ impl ReductionOp {
     pub const fn elem_rust0_type(self) -> &'static str {
         match self {
             Self::BoolAnd | Self::BoolOr => "bool",
-            Self::IntAdd
-            | Self::IntMul
-            | Self::IntMin
-            | Self::IntMax
-            | Self::NonAssociative => "i64",
+            Self::IntAdd | Self::IntMul | Self::IntMin | Self::IntMax | Self::NonAssociative => {
+                "i64"
+            }
         }
     }
 
@@ -205,11 +215,9 @@ impl ReductionOp {
         match self {
             Self::BoolAnd => Some(lhs && rhs),
             Self::BoolOr => Some(lhs || rhs),
-            Self::IntAdd
-            | Self::IntMul
-            | Self::IntMin
-            | Self::IntMax
-            | Self::NonAssociative => None,
+            Self::IntAdd | Self::IntMul | Self::IntMin | Self::IntMax | Self::NonAssociative => {
+                None
+            }
         }
     }
 
@@ -218,11 +226,9 @@ impl ReductionOp {
         match self {
             Self::BoolAnd => Some(true),
             Self::BoolOr => Some(false),
-            Self::IntAdd
-            | Self::IntMul
-            | Self::IntMin
-            | Self::IntMax
-            | Self::NonAssociative => None,
+            Self::IntAdd | Self::IntMul | Self::IntMin | Self::IntMax | Self::NonAssociative => {
+                None
+            }
         }
     }
 }
@@ -553,13 +559,16 @@ fn compute_determinism_fingerprint(
 /// candidate given the target `worker_threads`.
 ///
 /// # Soundness & Profitability Rules
-/// - Fails closed to [`AutoParDecision::SequentialFallback`] if
+///
+///   Fails closed to [`AutoParDecision::SequentialFallback`] if
 ///   `!candidate.is_zone_a_pure`, `candidate.has_effects`, or
 ///   `candidate.reduction_op == ReductionOp::NonAssociative`.
-/// - Fails closed to [`AutoParDecision::SequentialFallback`] if
+///
+///   Fails closed to [`AutoParDecision::SequentialFallback`] if
 ///   `candidate.estimated_len < MIN_PARALLEL_LEN` (`4_096`) or
 ///   `estimated_len * per_elem_cycles < PARALLEL_SPAWN_THRESHOLD_CYCLES`.
-/// - For eligible candidates, fixes `chunk_size = CANONICAL_CHUNK_SIZE` and
+///
+///   For eligible candidates, fixes `chunk_size = CANONICAL_CHUNK_SIZE` and
 ///   constructs a worker-invariant balanced binary tree reduction schedule so
 ///   the computed output is bit-exact identical across 1, 4, 8, or 64 cores.
 pub fn plan_deterministic_auto_parallel(
@@ -736,20 +745,14 @@ pub fn evaluate_tree_reduction_i64(
         }
         for chunk in &chunks {
             if !visited.contains(&chunk.chunk_id) {
-                leaf_partials[chunk.chunk_id] = reduce_slice_i64(
-                    &data[chunk.start..chunk.end],
-                    plan.reduction_op,
-                    identity,
-                )?;
+                leaf_partials[chunk.chunk_id] =
+                    reduce_slice_i64(&data[chunk.start..chunk.end], plan.reduction_op, identity)?;
             }
         }
     } else {
         for chunk in &chunks {
-            leaf_partials[chunk.chunk_id] = reduce_slice_i64(
-                &data[chunk.start..chunk.end],
-                plan.reduction_op,
-                identity,
-            )?;
+            leaf_partials[chunk.chunk_id] =
+                reduce_slice_i64(&data[chunk.start..chunk.end], plan.reduction_op, identity)?;
         }
     }
 
@@ -783,7 +786,9 @@ pub fn evaluate_tree_reduction_bool(data: &[bool], plan: &AutoParPlan) -> Option
         while step_idx < schedule.steps.len() && schedule.steps[step_idx].level == level {
             let step = schedule.steps[step_idx];
             let merged = match step.right_node {
-                Some(r) => plan.reduction_op.eval_bool(current[step.left_node], current[r])?,
+                Some(r) => plan
+                    .reduction_op
+                    .eval_bool(current[step.left_node], current[r])?,
                 None => current[step.left_node],
             };
             next.push(merged);
@@ -848,13 +853,16 @@ fn sanitize_rust0_ident(raw: &str) -> String {
 
 /// Emits self-contained, zero-unsafe Rust-0 code implementing `plan`.
 ///
-/// - For [`AutoParDecision::ParallelTreeReduce`]: emits a scoped multi-threaded
+///
+///   For [`AutoParDecision::ParallelTreeReduce`]: emits a scoped multi-threaded
 ///   leaf chunk reducer (`std::thread::scope`) followed by the canonical
 ///   left-complete balanced binary tree reduction loop.
-/// - For [`AutoParDecision::SingleThreadTreeReduce`]: emits the exact same
+///
+///   For [`AutoParDecision::SingleThreadTreeReduce`]: emits the exact same
 ///   fixed-chunk leaf reduction and balanced binary tree reduction loop
 ///   without thread-spawn overhead.
-/// - For [`AutoParDecision::SequentialFallback`]: emits a fail-closed
+///
+///   For [`AutoParDecision::SequentialFallback`]: emits a fail-closed
 ///   sequential fold annotated with the exact rejection reason.
 pub fn emit_deterministic_tree_reduce_rust0(plan: &AutoParPlan) -> String {
     let ident = sanitize_rust0_ident(&plan.fn_name);
@@ -910,10 +918,7 @@ pub fn emit_deterministic_tree_reduce_rust0(plan: &AutoParPlan) -> String {
         AutoParDecision::ParallelTreeReduce | AutoParDecision::SingleThreadTreeReduce => {}
     }
 
-    let identity = plan
-        .reduction_op
-        .identity_rust0_expr()
-        .unwrap_or("0_i64");
+    let identity = plan.reduction_op.identity_rust0_expr().unwrap_or("0_i64");
     let combine = plan
         .reduction_op
         .combine_rust0_expr()
@@ -945,7 +950,10 @@ pub fn emit_deterministic_tree_reduce_rust0(plan: &AutoParPlan) -> String {
     let _ = writeln!(out, "    if input.is_empty() {{");
     let _ = writeln!(out, "        return {identity};");
     let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "    let chunk_count: usize = input.len().div_ceil(CHUNK_SIZE);");
+    let _ = writeln!(
+        out,
+        "    let chunk_count: usize = input.len().div_ceil(CHUNK_SIZE);"
+    );
     let _ = writeln!(
         out,
         "    let mut leaf_partials: Vec<{elem_ty}> = vec![{identity}; chunk_count];"
@@ -982,8 +990,14 @@ pub fn emit_deterministic_tree_reduce_rust0(plan: &AutoParPlan) -> String {
             out,
             "                    let end: usize = start.saturating_add(CHUNK_SIZE).min(input.len());"
         );
-        let _ = writeln!(out, "                    let mut acc: {elem_ty} = {identity};");
-        let _ = writeln!(out, "                    for &elem in &input[start..end] {{");
+        let _ = writeln!(
+            out,
+            "                    let mut acc: {elem_ty} = {identity};"
+        );
+        let _ = writeln!(
+            out,
+            "                    for &elem in &input[start..end] {{"
+        );
         let _ = writeln!(out, "                        let lhs = acc;");
         let _ = writeln!(out, "                        let rhs = elem;");
         let _ = writeln!(out, "                        acc = {combine};");
@@ -994,10 +1008,7 @@ pub fn emit_deterministic_tree_reduce_rust0(plan: &AutoParPlan) -> String {
         let _ = writeln!(out, "        }}");
         let _ = writeln!(out, "    }});");
     } else {
-        let _ = writeln!(
-            out,
-            "    let _ = EFFECTIVE_WORKERS;"
-        );
+        let _ = writeln!(out, "    let _ = EFFECTIVE_WORKERS;");
         let _ = writeln!(
             out,
             "    for (chunk_id, slot) in leaf_partials.iter_mut().enumerate() {{"
@@ -1095,7 +1106,10 @@ mod tests {
             assert_eq!(plan.chunk_size, baseline.chunk_size);
             assert_eq!(plan.chunks, baseline.chunks);
             assert_eq!(plan.tree_schedule, baseline.tree_schedule);
-            assert_eq!(plan.determinism_fingerprint, baseline.determinism_fingerprint);
+            assert_eq!(
+                plan.determinism_fingerprint,
+                baseline.determinism_fingerprint
+            );
         }
 
         // Verify bit-exact numeric parity across all worker counts and reversed completion order.
@@ -1302,8 +1316,14 @@ mod tests {
         let batch = plan_batch_auto_parallel(&candidates, 4);
         assert_eq!(batch.plans.len(), 3);
         assert!(batch.parallelized_fns.contains("par_ok"));
-        assert_eq!(batch.rejection_counts.get(&RejectReason::BelowMinLength), Some(&1));
-        assert_eq!(batch.rejection_counts.get(&RejectReason::HasEffects), Some(&1));
+        assert_eq!(
+            batch.rejection_counts.get(&RejectReason::BelowMinLength),
+            Some(&1)
+        );
+        assert_eq!(
+            batch.rejection_counts.get(&RejectReason::HasEffects),
+            Some(&1)
+        );
 
         // Zero workers clamps safely to 1 without panicking.
         let zero_plan = plan_deterministic_auto_parallel(&candidates[0], 0);

@@ -11,15 +11,22 @@
 //! (`250ms`, `15s`, `3m`, `1h`, lowered to exact milliseconds `i128`) interact with
 //! nominal records, exhaustive enum `match`, bounded `for` loops, surface `|>` pipes,
 //! and Wall 2 `design` state machines across all 6 stages of the unified single spine:
-//! - Stage 1-5: `crate::spine_driver::spine_check_source`
-//! - Stage 6A:  `crate::spine_driver::spine_build_source` (`#![forbid(unsafe_code)]` Rust 2024)
-//! - Stage 6B:  `crate::spine_driver::spine_run_source` (full-feature `gift-vm` vs exact `i128` oracle)
+//!
+//!   Stage 1-5: `crate::spine_driver::spine_check_source`
+//!
+//!   Stage 6A:  `crate::spine_driver::spine_build_source` (`#![forbid(unsafe_code)]` Rust 2024)
+//!
+//!   Stage 6B:  `crate::spine_driver::spine_run_source` (full-feature `gift-vm` vs exact `i128` oracle)
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Zero IEEE-754 floating-point types or operations
-//! - Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
-//! - Rust 2024 edition compliant (zero `gen` identifier usage, `-D warnings` clean)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Zero IEEE-754 floating-point types or operations
+//!
+//!   Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
+//!
+//!   Rust 2024 edition compliant (zero `gen` identifier usage, `-D warnings` clean)
 
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
 use crate::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
@@ -392,7 +399,8 @@ fn generate_valid_escrow_design(seed: u64, rng: &mut SplitMix64) -> DecimalDurat
     let (buyer_raw, buyer_m) = random_decimal_lit(rng, 400, scale);
     let (seller_raw, seller_m) = random_decimal_lit(rng, 200, scale);
     let (fee_raw, fee_m) = random_decimal_lit(rng, 15, scale);
-    let sla_unit = rng.next_usize(3); let (sla_raw, sla_ms) = random_duration_lit(rng, sla_unit);
+    let sla_unit = rng.next_usize(3);
+    let (sla_raw, sla_ms) = random_duration_lit(rng, sla_unit);
 
     let expected = (buyer_m + seller_m + fee_m) + sla_ms;
 
@@ -598,7 +606,10 @@ fn generate_invalid_float_type(seed: u64, rng: &mut SplitMix64) -> DecimalDurati
 
 /// Invalid Generator 3: Type mismatch between `DecimalLit` or `DurationLit` arithmetic
 /// and `Bool` (`10.50d +? true`, `30s -? false`), rejected with `E-TYP-MISMATCH`.
-fn generate_invalid_bool_arith_mismatch(seed: u64, rng: &mut SplitMix64) -> DecimalDurationFuzzCase {
+fn generate_invalid_bool_arith_mismatch(
+    seed: u64,
+    rng: &mut SplitMix64,
+) -> DecimalDurationFuzzCase {
     let mut used = BTreeSet::new();
     let fn_name = fresh_lower(rng, &mut used, "bad_arith");
     let bool_lit = if rng.next_usize(2) == 0 {
@@ -614,7 +625,10 @@ fn generate_invalid_bool_arith_mismatch(seed: u64, rng: &mut SplitMix64) -> Deci
     let lhs_lit = if rng.next_usize(2) == 0 {
         random_decimal_lit(rng, 90, 2).0
     } else {
-        { let u = rng.next_usize(4); random_duration_lit(rng, u).0 }
+        {
+            let u = rng.next_usize(4);
+            random_duration_lit(rng, u).0
+        }
     };
 
     let source = format!(
@@ -674,7 +688,8 @@ fn generate_invalid_decimal_duration_unit_mismatch(
     let mut used = BTreeSet::new();
     let fn_name = fresh_lower(rng, &mut used, "bad_unit");
     let (dec_raw, _) = random_decimal_lit(rng, 100, 2);
-    let dur_unit = rng.next_usize(4); let (dur_raw, _) = random_duration_lit(rng, dur_unit);
+    let dur_unit = rng.next_usize(4);
+    let (dur_raw, _) = random_duration_lit(rng, dur_unit);
     let op = if rng.next_usize(2) == 0 { "+?" } else { "-?" };
 
     let source = format!(
@@ -720,7 +735,9 @@ pub fn generate_decimal_duration_corpus(
                 1 => generate_valid_duration_sla_loop(case_seed, &mut case_rng),
                 2 => generate_valid_pipe_decimal_duration(case_seed, &mut case_rng),
                 3 => generate_valid_escrow_design(case_seed, &mut case_rng),
-                _ => generate_valid_combined_decimal_duration_multifeature(case_seed, &mut case_rng),
+                _ => {
+                    generate_valid_combined_decimal_duration_multifeature(case_seed, &mut case_rng)
+                }
             }
         } else {
             // 7 / 20 = 35% invalid cases prioritizing day-duration, float, and Bool-mismatch guards
@@ -780,17 +797,16 @@ fn evaluate_single_case(case: &DecimalDurationFuzzCase) -> CaseVerdict {
                     "invalid case rejected with empty diagnostics list".to_string(),
                 );
             }
-            if let Some(ref expected_code) = case.expected_diag_code {
-                if !diags
+            if let Some(ref expected_code) = case.expected_diag_code
+                && !diags
                     .iter()
                     .any(|d| diag_code_matches(expected_code, &d.code))
-                {
-                    let got: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
-                    return CaseVerdict::Failed(format!(
-                        "expected diagnostic code `{expected_code}`, got [{}]",
-                        got.join(", ")
-                    ));
-                }
+            {
+                let got: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+                return CaseVerdict::Failed(format!(
+                    "expected diagnostic code `{expected_code}`, got [{}]",
+                    got.join(", ")
+                ));
             }
             return CaseVerdict::InvalidRejected;
         }
@@ -844,19 +860,16 @@ fn evaluate_single_case(case: &DecimalDurationFuzzCase) -> CaseVerdict {
         .cargo_toml
         .contains("edition = \"2024\"")
     {
-        return CaseVerdict::Failed(
-            "Stage 6A Cargo.toml missing `edition = \"2024\"`".to_string(),
-        );
+        return CaseVerdict::Failed("Stage 6A Cargo.toml missing `edition = \"2024\"`".to_string());
     }
-    if has_design {
-        if !built.rust_artifact.lib_rs.contains("#[repr(C)]")
+    if has_design
+        && (!built.rust_artifact.lib_rs.contains("#[repr(C)]")
             || !built.rust_artifact.lib_rs.contains("#[repr(align(64))]")
-            || !built.rust_artifact.lib_rs.contains("step_in_place")
-        {
-            return CaseVerdict::Failed(
+            || !built.rust_artifact.lib_rs.contains("step_in_place"))
+    {
+        return CaseVerdict::Failed(
                 "Stage 6A Rust-0 design output missing `#[repr(C)]` / `#[repr(align(64))]` / `step_in_place`".to_string(),
             );
-        }
     }
 
     // Oracle Leg 3: Stage 6B `gift-vm` execution vs exact analytical `i128` oracle.
@@ -895,9 +908,7 @@ fn evaluate_single_case(case: &DecimalDurationFuzzCase) -> CaseVerdict {
         VmVal::Int(actual) => CaseVerdict::Failed(format!(
             "analytical oracle mismatch: gift-vm produced {actual}, expected {expected}"
         )),
-        other => CaseVerdict::Failed(format!(
-            "expected VmVal::Int({expected}), got {other:?}"
-        )),
+        other => CaseVerdict::Failed(format!("expected VmVal::Int({expected}), got {other:?}")),
     }
 }
 
@@ -1101,9 +1112,10 @@ pub fn run_decimal_duration_live_rustc_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -1145,11 +1157,13 @@ pub fn run_decimal_duration_live_rustc_batch(
         .trim()
         .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1186,10 +1200,10 @@ pub fn run_decimal_duration_live_rustc_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -1227,18 +1241,36 @@ mod tests {
     fn decimal_duration_corpus_is_deterministic_and_balanced() {
         let c1 = generate_decimal_duration_corpus(0xDEC1_D0AA_0001, 100);
         let c2 = generate_decimal_duration_corpus(0xDEC1_D0AA_0001, 100);
-        assert_eq!(c1, c2, "SplitMix64 corpus generation must be strictly deterministic");
+        assert_eq!(
+            c1, c2,
+            "SplitMix64 corpus generation must be strictly deterministic"
+        );
         assert_eq!(c1.len(), 100);
 
         let valid_count = c1.iter().filter(|c| c.expect_valid).count();
         let invalid_count = c1.iter().filter(|c| !c.expect_valid).count();
-        assert_eq!(valid_count, 65, "expected exact 65% valid ratio on 100 cases");
-        assert_eq!(invalid_count, 35, "expected exact 35% invalid ratio on 100 cases");
+        assert_eq!(
+            valid_count, 65,
+            "expected exact 65% valid ratio on 100 cases"
+        );
+        assert_eq!(
+            invalid_count, 35,
+            "expected exact 35% invalid ratio on 100 cases"
+        );
 
         assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("|>")));
-        assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("design ")));
-        assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("match ")));
-        assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("for ")));
+        assert!(
+            c1.iter()
+                .any(|c| c.expect_valid && c.source.contains("design "))
+        );
+        assert!(
+            c1.iter()
+                .any(|c| c.expect_valid && c.source.contains("match "))
+        );
+        assert!(
+            c1.iter()
+                .any(|c| c.expect_valid && c.source.contains("for "))
+        );
 
         let codes: BTreeSet<&str> = c1
             .iter()
@@ -1343,7 +1375,12 @@ mod tests {
 
         let built = spine_build_source("escrow_dec", "escrow_dec.gift", &case.source)
             .expect("valid decimal escrow design must build to Rust-0");
-        assert!(built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+        assert!(
+            built
+                .rust_artifact
+                .lib_rs
+                .contains("#![forbid(unsafe_code)]")
+        );
         assert!(built.rust_artifact.lib_rs.contains("#[repr(C)]"));
         assert!(built.rust_artifact.lib_rs.contains("#[repr(align(64))]"));
         assert!(built.rust_artifact.lib_rs.contains("step_in_place"));

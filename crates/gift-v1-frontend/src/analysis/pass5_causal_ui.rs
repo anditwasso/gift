@@ -2,14 +2,15 @@
 // @spec(SPEC-M6)
 //! SPEC-M6 Lifeline 4 (#29): Pass-5 Causal UI & DBSP Z-Set 增量差分投影算子。
 //!
-//! - `DbspZSet<T>`: 有限支撑 Z-Set（`BTreeMap<T, i64>`），保证零权重自动消去与确定性序。
-//! - 算子集：`add`, `negate`, `sub`, `map`, `filter`, `flat_map`, `join_delta`, `distinct_delta`,
+//!
+//!   `DbspZSet<T>`: 有限支撑 Z-Set（`BTreeMap<T, i64>`），保证零权重自动消去与确定性序。
+//!
+//!   算子集：`add`, `negate`, `sub`, `map`, `filter`, `flat_map`, `join_delta`, `distinct_delta`,
 //!   `DbspIntegrator` (∫), `DbspDifferentiator` (Δ)。
-//! - `Pass5CausalUiEngine`: 强制因果时钟与 `schema_fp` 一致性，输出 O(|Δ|) 的 `UiPatchBatch<V>`。
-
+//!
+//!   `Pass5CausalUiEngine`: 强制因果时钟与 `schema_fp` 一致性，输出 O(|Δ|) 的 `UiPatchBatch<V>`。
 
 use std::collections::{BTreeMap, BTreeSet};
-
 
 /// 因果批次纪元（防乱序渲染、防重复投递、防契约漂移）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,13 +20,17 @@ pub struct CausalEpoch {
     pub schema_fp: u64,
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CausalUiError {
-    SchemaDrift { expected: u64, actual: u64 },
-    OutOfOrder { last_clock: u64, received_clock: u64 },
+    SchemaDrift {
+        expected: u64,
+        actual: u64,
+    },
+    OutOfOrder {
+        last_clock: u64,
+        received_clock: u64,
+    },
 }
-
 
 /// DBSP Z-Set：元素到有符号整数权重（i64）的有限支撑映射。
 /// 核心不变式：所有存储条目权重严格非零（`w != 0`）。
@@ -34,13 +39,11 @@ pub struct DbspZSet<T: Ord> {
     weights: BTreeMap<T, i64>,
 }
 
-
 impl<T: Ord> Default for DbspZSet<T> {
     fn default() -> Self {
         Self::empty()
     }
 }
-
 
 impl<T: Ord> DbspZSet<T> {
     pub fn empty() -> Self {
@@ -49,13 +52,11 @@ impl<T: Ord> DbspZSet<T> {
         }
     }
 
-
     pub fn singleton(item: T, weight: i64) -> Self {
         let mut z = Self::empty();
         z.insert_delta(item, weight);
         z
     }
-
 
     pub fn from_pairs<I: IntoIterator<Item = (T, i64)>>(iter: I) -> Self {
         let mut z = Self::empty();
@@ -64,7 +65,6 @@ impl<T: Ord> DbspZSet<T> {
         }
         z
     }
-
 
     /// 累加增量权重，归零时立即删除以维持有限支撑不变式。
     pub fn insert_delta(&mut self, item: T, delta: i64) {
@@ -86,33 +86,27 @@ impl<T: Ord> DbspZSet<T> {
         }
     }
 
-
     pub fn weight(&self, item: &T) -> i64 {
         self.weights.get(item).copied().unwrap_or(0)
     }
-
 
     pub fn len(&self) -> usize {
         self.weights.len()
     }
 
-
     pub fn is_empty(&self) -> bool {
         self.weights.is_empty()
     }
 
-
     pub fn iter(&self) -> impl Iterator<Item = (&T, i64)> {
         self.weights.iter().map(|(k, &w)| (k, w))
     }
-
 
     /// 检查是否退化为严格集合（所有权重均为 +1）。
     pub fn is_positive_set(&self) -> bool {
         self.weights.values().all(|&w| w == 1)
     }
 }
-
 
 impl<T: Ord + Clone> DbspZSet<T> {
     /// 阿贝尔群加法：`self + rhs`
@@ -124,7 +118,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-
     /// 阿贝尔群加法逆元：`-self`
     pub fn negate(&self) -> Self {
         let mut out = Self::empty();
@@ -134,7 +127,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-
     /// 阿贝尔群减法：`self - rhs`
     pub fn sub(&self, rhs: &Self) -> Self {
         let mut out = self.clone();
@@ -143,7 +135,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
         }
         out
     }
-
 
     /// 线性算子 `filter`：满足 `L(a + b) = L(a) + L(b)`
     pub fn filter<P>(&self, mut pred: P) -> Self
@@ -159,7 +150,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-
     /// 线性算子 `map`：满足 `L(a + b) = L(a) + L(b)`
     pub fn map<U, F>(&self, mut f: F) -> DbspZSet<U>
     where
@@ -172,7 +162,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
         }
         out
     }
-
 
     /// 线性算子 `flat_map`
     pub fn flat_map<U, I, F>(&self, mut f: F) -> DbspZSet<U>
@@ -190,7 +179,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-
     /// 全量去重（将正权重归一化为 1，非正权重置 0）。
     pub fn distinct(&self) -> Self {
         let mut out = Self::empty();
@@ -201,7 +189,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
         }
         out
     }
-
 
     /// DBSP 增量去重算子 `Δ(distinct)`：
     /// 仅遍历 `delta` 中的键，复杂度 O(|Δ| log |S|)，与全量重算 100% 等价。
@@ -219,7 +206,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
         }
         out
     }
-
 
     /// 全量等值连接 `self ⋈ rhs`（双线性算子，权重相乘）。
     pub fn join<U, K, O, FK1, FK2, FM>(
@@ -242,7 +228,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
             rhs_index.entry(key_r(r)).or_default().push((r, wr));
         }
 
-
         let mut out = DbspZSet::empty();
         for (l, wl) in self.iter() {
             let kl = key_l(l);
@@ -254,7 +239,6 @@ impl<T: Ord + Clone> DbspZSet<T> {
         }
         out
     }
-
 
     /// DBSP 双线性增量连接：
     /// `Δ(A ⋈ B) = (ΔA ⋈ B_prev) + (A_prev ⋈ ΔB) + (ΔA ⋈ ΔB)`
@@ -282,20 +266,17 @@ impl<T: Ord + Clone> DbspZSet<T> {
     }
 }
 
-
 /// DBSP 积分算子 `∫`：持续累加 Z-Set 差分得到当前物化状态。
 #[derive(Debug, Clone)]
 pub struct DbspIntegrator<T: Ord + Clone> {
     state: DbspZSet<T>,
 }
 
-
 impl<T: Ord + Clone> Default for DbspIntegrator<T> {
     fn default() -> Self {
         Self::new()
     }
 }
-
 
 impl<T: Ord + Clone> DbspIntegrator<T> {
     pub fn new() -> Self {
@@ -304,7 +285,6 @@ impl<T: Ord + Clone> DbspIntegrator<T> {
         }
     }
 
-
     pub fn step(&mut self, delta: &DbspZSet<T>) -> &DbspZSet<T> {
         for (k, w) in delta.iter() {
             self.state.insert_delta(k.clone(), w);
@@ -312,12 +292,10 @@ impl<T: Ord + Clone> DbspIntegrator<T> {
         &self.state
     }
 
-
     pub fn current(&self) -> &DbspZSet<T> {
         &self.state
     }
 }
-
 
 /// DBSP 微分算子 `Δ`：输出当前状态与上一时刻的差分 `S_t - S_{t-1}`。
 #[derive(Debug, Clone)]
@@ -325,13 +303,11 @@ pub struct DbspDifferentiator<T: Ord + Clone> {
     prev: DbspZSet<T>,
 }
 
-
 impl<T: Ord + Clone> Default for DbspDifferentiator<T> {
     fn default() -> Self {
         Self::new()
     }
 }
-
 
 impl<T: Ord + Clone> DbspDifferentiator<T> {
     pub fn new() -> Self {
@@ -340,14 +316,12 @@ impl<T: Ord + Clone> DbspDifferentiator<T> {
         }
     }
 
-
     pub fn step(&mut self, current: &DbspZSet<T>) -> DbspZSet<T> {
         let delta = current.sub(&self.prev);
         self.prev = current.clone();
         delta
     }
 }
-
 
 /// 客户端 UI 框架无关的最小差分补丁指令。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -356,7 +330,6 @@ pub enum UiPatchOp<V> {
     Remove(V),
 }
 
-
 /// Pass-5 因果 UI 投影输出的确定性差分批次。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiPatchBatch<V> {
@@ -364,7 +337,6 @@ pub struct UiPatchBatch<V> {
     pub deduplicated_tx: bool,
     pub ops: Vec<UiPatchOp<V>>,
 }
-
 
 /// Pass-5 因果 UI 增量投影引擎：
 /// 输入源表增量 `DbspZSet<Row>`，执行 `filter -> map -> distinct_delta -> ∫`，
@@ -386,7 +358,6 @@ where
     _marker: core::marker::PhantomData<Row>,
 }
 
-
 impl<Row, View, Pred, Proj> Pass5CausalUiEngine<Row, View, Pred, Proj>
 where
     Row: Ord + Clone,
@@ -406,7 +377,6 @@ where
             _marker: core::marker::PhantomData,
         }
     }
-
 
     /// 推送一个带因果纪元的源表增量批次，返回严格最小化的 UI 补丁。
     pub fn apply_delta(
@@ -435,23 +405,19 @@ where
             });
         }
 
-
         // Step 1: 线性过滤 + 线性投影（仅处理 Δ，复杂度 O(|Δ|)）
         let filtered = row_delta.filter(|r| (self.predicate)(r));
         let view_multiset_delta = filtered.map(|r| (self.projector)(r));
 
-
         // Step 2: 增量去重 Δ(distinct)
         let distinct_patch =
             DbspZSet::distinct_delta(self.projected_multiset.current(), &view_multiset_delta);
-
 
         // Step 3: 推进内部积分状态与因果水位
         self.projected_multiset.step(&view_multiset_delta);
         self.distinct_view.step(&distinct_patch);
         self.last_clock = epoch.logical_clock;
         self.seen_txs.insert(epoch.causal_tx_id);
-
 
         // Step 4: 将 ±1 Z-Set 差分转为框架无关的 UiPatchOp
         let mut ops = Vec::with_capacity(distinct_patch.len());
@@ -463,7 +429,6 @@ where
             }
         }
 
-
         Ok(UiPatchBatch {
             epoch,
             deduplicated_tx: false,
@@ -471,23 +436,19 @@ where
         })
     }
 
-
     pub fn materialized_view(&self) -> &DbspZSet<View> {
         self.distinct_view.current()
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn zset_abelian_group_and_linearity_laws() {
         let a = DbspZSet::from_pairs([("x", 2), ("y", -1)]);
         let b = DbspZSet::from_pairs([("y", 1), ("z", 3)]);
-
 
         // 零权重消去与逆元律
         let sum = a.add(&b);
@@ -495,24 +456,20 @@ mod tests {
         assert_eq!(sum.len(), 2);
         assert!(sum.add(&sum.negate()).is_empty());
 
-
         // 线性算子同态性：L(a + b) == L(a) + L(b)
         let lhs = a.add(&b).map(|s| s.len());
         let rhs = a.map(|s| s.len()).add(&b.map(|s| s.len()));
         assert_eq!(lhs, rhs);
     }
 
-
     #[test]
     fn integrator_and_differentiator_are_inverses() {
         let mut diff = DbspDifferentiator::new();
         let mut integ = DbspIntegrator::new();
 
-
         let s1 = DbspZSet::from_pairs([(1, 1), (2, 2)]);
         let s2 = DbspZSet::from_pairs([(2, 1), (3, 1)]);
         let s3 = DbspZSet::from_pairs([(3, 4)]);
-
 
         for s in [&s1, &s2, &s3] {
             let d = diff.step(s);
@@ -520,12 +477,10 @@ mod tests {
         }
     }
 
-
     #[test]
     fn distinct_delta_matches_full_recomputation() {
         let mut integ_raw = DbspIntegrator::new();
         let mut integ_distinct = DbspIntegrator::new();
-
 
         let deltas = [
             DbspZSet::from_pairs([("a", 1), ("b", 2)]),
@@ -533,7 +488,6 @@ mod tests {
             DbspZSet::from_pairs([("b", -1), ("a", 3)]),
             DbspZSet::from_pairs([("a", -4)]),
         ];
-
 
         for d in &deltas {
             let dd = DbspZSet::distinct_delta(integ_raw.current(), d);
@@ -544,29 +498,24 @@ mod tests {
         }
     }
 
-
     #[test]
     fn join_delta_matches_full_join() {
         let a0 = DbspZSet::from_pairs([((1u64, "alice"), 1), ((2u64, "bob"), 1)]);
         let b0 = DbspZSet::from_pairs([((1u64, 100i64), 1)]);
 
-
         let da = DbspZSet::from_pairs([((2u64, "bob"), -1), ((3u64, "carol"), 1)]);
         let db = DbspZSet::from_pairs([((1u64, 200i64), 1), ((3u64, 300i64), 1)]);
-
 
         let a1 = a0.add(&da);
         let b1 = b0.add(&db);
 
-
         let full0 = a0.join(&b0, |l| l.0, |r| r.0, |l, r| (l.0, l.1, r.1));
         let full1 = a1.join(&b1, |l| l.0, |r| r.0, |l, r| (l.0, l.1, r.1));
-        let inc = DbspZSet::join_delta(&a0, &da, &b0, &db, |l| l.0, |r| r.0, |l, r| (l.0, l.1, r.1));
-
+        let inc =
+            DbspZSet::join_delta(&a0, &da, &b0, &db, |l| l.0, |r| r.0, |l, r| (l.0, l.1, r.1));
 
         assert_eq!(full0.add(&inc), full1);
     }
-
 
     #[test]
     fn pass5_causal_ui_enforces_order_dedup_and_emits_minimal_patches() {
@@ -577,7 +526,6 @@ mod tests {
             customer: &'static str,
         }
 
-
         let fp = 0x1234_5678_9abc_def0;
         let mut engine = Pass5CausalUiEngine::new(
             fp,
@@ -585,44 +533,101 @@ mod tests {
             |r: &OrderRow| (r.id, r.customer),
         );
 
-
         // 1. 正常增量写入：1 条活跃、1 条非活跃（被过滤）
         let d1 = DbspZSet::from_pairs([
-            (OrderRow { id: 1, active: true, customer: "Ada" }, 1),
-            (OrderRow { id: 2, active: false, customer: "Bob" }, 1),
+            (
+                OrderRow {
+                    id: 1,
+                    active: true,
+                    customer: "Ada",
+                },
+                1,
+            ),
+            (
+                OrderRow {
+                    id: 2,
+                    active: false,
+                    customer: "Bob",
+                },
+                1,
+            ),
         ]);
         let p1 = engine
-            .apply_delta(CausalEpoch { logical_clock: 10, causal_tx_id: 1, schema_fp: fp }, &d1)
+            .apply_delta(
+                CausalEpoch {
+                    logical_clock: 10,
+                    causal_tx_id: 1,
+                    schema_fp: fp,
+                },
+                &d1,
+            )
             .unwrap();
         assert_eq!(p1.ops, vec![UiPatchOp::Upsert((1, "Ada"))]);
 
-
         // 2. 重复事务幂等去重
         let p_dup = engine
-            .apply_delta(CausalEpoch { logical_clock: 10, causal_tx_id: 1, schema_fp: fp }, &d1)
+            .apply_delta(
+                CausalEpoch {
+                    logical_clock: 10,
+                    causal_tx_id: 1,
+                    schema_fp: fp,
+                },
+                &d1,
+            )
             .unwrap();
         assert!(p_dup.deduplicated_tx);
         assert!(p_dup.ops.is_empty());
 
-
         // 3. 因果时钟倒退拒绝
         assert_eq!(
-            engine.apply_delta(CausalEpoch { logical_clock: 9, causal_tx_id: 2, schema_fp: fp }, &d1),
-            Err(CausalUiError::OutOfOrder { last_clock: 10, received_clock: 9 })
+            engine.apply_delta(
+                CausalEpoch {
+                    logical_clock: 9,
+                    causal_tx_id: 2,
+                    schema_fp: fp
+                },
+                &d1
+            ),
+            Err(CausalUiError::OutOfOrder {
+                last_clock: 10,
+                received_clock: 9
+            })
         );
-
 
         // 4. Schema 指纹漂移拒绝
         assert_eq!(
-            engine.apply_delta(CausalEpoch { logical_clock: 11, causal_tx_id: 3, schema_fp: 0x999 }, &d1),
-            Err(CausalUiError::SchemaDrift { expected: fp, actual: 0x999 })
+            engine.apply_delta(
+                CausalEpoch {
+                    logical_clock: 11,
+                    causal_tx_id: 3,
+                    schema_fp: 0x999
+                },
+                &d1
+            ),
+            Err(CausalUiError::SchemaDrift {
+                expected: fp,
+                actual: 0x999
+            })
         );
 
-
         // 5. 删除活跃订单触发 Remove 补丁
-        let d2 = DbspZSet::from_pairs([(OrderRow { id: 1, active: true, customer: "Ada" }, -1)]);
+        let d2 = DbspZSet::from_pairs([(
+            OrderRow {
+                id: 1,
+                active: true,
+                customer: "Ada",
+            },
+            -1,
+        )]);
         let p2 = engine
-            .apply_delta(CausalEpoch { logical_clock: 12, causal_tx_id: 4, schema_fp: fp }, &d2)
+            .apply_delta(
+                CausalEpoch {
+                    logical_clock: 12,
+                    causal_tx_id: 4,
+                    schema_fp: fp,
+                },
+                &d2,
+            )
             .unwrap();
         assert_eq!(p2.ops, vec![UiPatchOp::Remove((1, "Ada"))]);
         assert!(engine.materialized_view().is_empty());

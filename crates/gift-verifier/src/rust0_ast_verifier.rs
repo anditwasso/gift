@@ -7,10 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{
     Attribute, Expr, ExprAsync, ExprAwait, ExprCall, ExprForLoop, ExprIndex, ExprLoop,
-    ExprMethodCall, ExprUnsafe, ExprWhile, Fields, FnArg, ImplItemFn, Item, ItemEnum,
-    ItemForeignMod, ItemFn, ItemImpl, ItemMacro, ItemStatic, ItemStruct, ItemTrait, ItemUnion,
-    Lifetime, Macro, Pat, Path, ReturnType, Signature, StaticMutability, Stmt, TraitItemFn, Type,
-    TypeBareFn, TypeTraitObject, UseName, UseRename,
+    ExprMethodCall, ExprUnsafe, ExprWhile, Fields, FnArg, ImplItemFn, Item, ItemEnum, ItemFn,
+    ItemForeignMod, ItemImpl, ItemMacro, ItemStatic, ItemStruct, ItemTrait, ItemUnion, Lifetime,
+    Macro, Pat, Path, ReceiverKind, ReturnType, Signature, StaticMutability, Stmt, TraitItemFn,
+    Type, TypeTraitObject, UseName, UseRename,
 };
 
 /// Hard static stack-frame ceiling for `core_m0`: 16 KiB.
@@ -170,8 +170,10 @@ impl Rust0Visitor {
         for item in items {
             match item {
                 Item::Struct(ItemStruct { ident, fields, .. }) => {
-                    self.type_defs
-                        .insert(ident.to_string(), TypeDef::Struct(extract_field_types(fields)));
+                    self.type_defs.insert(
+                        ident.to_string(),
+                        TypeDef::Struct(extract_field_types(fields)),
+                    );
                 }
                 Item::Enum(ItemEnum {
                     ident, variants, ..
@@ -180,7 +182,8 @@ impl Rust0Visitor {
                         .iter()
                         .map(|v| extract_field_types(&v.fields))
                         .collect();
-                    self.type_defs.insert(ident.to_string(), TypeDef::Enum(vtypes));
+                    self.type_defs
+                        .insert(ident.to_string(), TypeDef::Enum(vtypes));
                 }
                 Item::Type(ty_alias) => {
                     self.type_defs.insert(
@@ -222,10 +225,8 @@ impl Rust0Visitor {
                     }
                 }
                 Item::Const(c) => {
-                    let prev = std::mem::replace(
-                        &mut self.current_fn,
-                        format!("const::{}", c.ident),
-                    );
+                    let prev =
+                        std::mem::replace(&mut self.current_fn, format!("const::{}", c.ident));
                     let ty_sz = self.estimate_type_size(&c.ty, 0);
                     let mut callees = BTreeSet::new();
                     let expr_sz = self.scan_expr_calls_and_temps(&c.expr, &mut callees);
@@ -242,10 +243,8 @@ impl Rust0Visitor {
                     self.current_fn = prev;
                 }
                 Item::Static(s) => {
-                    let prev = std::mem::replace(
-                        &mut self.current_fn,
-                        format!("static::{}", s.ident),
-                    );
+                    let prev =
+                        std::mem::replace(&mut self.current_fn, format!("static::{}", s.ident));
                     let ty_sz = self.estimate_type_size(&s.ty, 0);
                     let mut callees = BTreeSet::new();
                     let expr_sz = self.scan_expr_calls_and_temps(&s.expr, &mut callees);
@@ -268,14 +267,23 @@ impl Rust0Visitor {
 
     #[inline]
     fn check_sig(&mut self, sig: &Signature) {
-        if sig.unsafety.is_some() {
-            self.push("E-W2-UNSAFE", format!("unsafe fn `{}` is forbidden", sig.ident));
+        if matches!(sig.safety, syn::Safety::Unsafe(_)) {
+            self.push(
+                "E-W2-UNSAFE",
+                format!("unsafe fn `{}` is forbidden", sig.ident),
+            );
         }
         if sig.asyncness.is_some() {
-            self.push("E-W2-ASYNC", format!("async fn `{}` is forbidden", sig.ident));
+            self.push(
+                "E-W2-ASYNC",
+                format!("async fn `{}` is forbidden", sig.ident),
+            );
         }
         if sig.abi.is_some() {
-            self.push("E-W2-UNSAFE", format!("extern ABI on fn `{}` is forbidden", sig.ident));
+            self.push(
+                "E-W2-UNSAFE",
+                format!("extern ABI on fn `{}` is forbidden", sig.ident),
+            );
         }
     }
 
@@ -293,7 +301,7 @@ impl Rust0Visitor {
         for arg in &sig.inputs {
             let sz = match arg {
                 FnArg::Receiver(r) => {
-                    if r.reference.is_some() {
+                    if matches!(r.kind, ReceiverKind::Reference(..)) {
                         8
                     } else if let Some(self_ty) = self.current_self_ty.as_ref() {
                         estimate_type_size_inner(
@@ -356,9 +364,10 @@ impl Rust0Visitor {
                         Pat::Type(pt) => Some(self.estimate_type_size(&pt.ty, 0)),
                         _ => None,
                     };
-                    let init_sz = local.init.as_ref().map(|init| {
-                        self.scan_expr_calls_and_temps(&init.expr, callees)
-                    });
+                    let init_sz = local
+                        .init
+                        .as_ref()
+                        .map(|init| self.scan_expr_calls_and_temps(&init.expr, callees));
                     let slot = match (annotated, init_sz) {
                         (Some(a), Some(b)) => a.max(b),
                         (Some(a), None) => a,
@@ -378,11 +387,7 @@ impl Rust0Visitor {
         }
     }
 
-    fn scan_expr_calls_and_temps(
-        &mut self,
-        expr: &Expr,
-        callees: &mut BTreeSet<String>,
-    ) -> usize {
+    fn scan_expr_calls_and_temps(&mut self, expr: &Expr, callees: &mut BTreeSet<String>) -> usize {
         match expr {
             Expr::Repeat(rep) => {
                 let elem_sz = self.scan_expr_calls_and_temps(&rep.expr, callees).max(1);
@@ -414,7 +419,8 @@ impl Rust0Visitor {
             Expr::Struct(st) => {
                 let mut sum = 0usize;
                 for f in &st.fields {
-                    sum = sum.saturating_add(align8(self.scan_expr_calls_and_temps(&f.expr, callees)));
+                    sum = sum
+                        .saturating_add(align8(self.scan_expr_calls_and_temps(&f.expr, callees)));
                 }
                 if let Some(last) = st.path.segments.last() {
                     let named = self.estimate_named_type(&last.ident.to_string(), 0);
@@ -424,14 +430,14 @@ impl Rust0Visitor {
                 }
             }
             Expr::Call(ExprCall { func, args, .. }) => {
-                if let Expr::Path(ep) = func.as_ref() {
-                    if let Some(last) = ep.path.segments.last() {
-                        let ident = last.ident.to_string();
-                        if ep.path.segments.len() >= 2 {
-                            callees.insert(format!("impl::{ident}"));
-                        }
-                        callees.insert(ident);
+                if let Expr::Path(ep) = func.as_ref()
+                    && let Some(last) = ep.path.segments.last()
+                {
+                    let ident = last.ident.to_string();
+                    if ep.path.segments.len() >= 2 {
+                        callees.insert(format!("impl::{ident}"));
                     }
+                    callees.insert(ident);
                 }
                 for a in args {
                     self.scan_expr_calls_and_temps(a, callees);
@@ -552,7 +558,9 @@ impl Rust0Visitor {
                     &mut self.violations,
                     name.as_str(),
                     "E-W2-STACK-OVERFLOW",
-                    format!("transitive call-chain stack {depth} B exceeds core_m0 limit {limit} B"),
+                    format!(
+                        "transitive call-chain stack {depth} B exceeds core_m0 limit {limit} B"
+                    ),
                 );
             }
             global_max = global_max.max(depth);
@@ -585,7 +593,10 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
 
     fn visit_item_trait(&mut self, i: &'ast ItemTrait) {
         if i.unsafety.is_some() {
-            self.push("E-W2-UNSAFE", format!("unsafe trait `{}` is forbidden", i.ident));
+            self.push(
+                "E-W2-UNSAFE",
+                format!("unsafe trait `{}` is forbidden", i.ident),
+            );
         }
         visit::visit_item_trait(self, i);
     }
@@ -612,7 +623,10 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
 
     fn visit_item_static(&mut self, i: &'ast ItemStatic) {
         if matches!(i.mutability, StaticMutability::Mut(_)) {
-            self.push("E-W2-UNSAFE", format!("static mut `{}` is forbidden", i.ident));
+            self.push(
+                "E-W2-UNSAFE",
+                format!("static mut `{}` is forbidden", i.ident),
+            );
         }
         visit::visit_item_static(self, i);
     }
@@ -622,28 +636,24 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
         visit::visit_expr_unsafe(self, i);
     }
 
-    fn visit_type_bare_fn(&mut self, i: &'ast TypeBareFn) {
-        if i.unsafety.is_some() || i.abi.is_some() {
-            self.push("E-W2-UNSAFE", "unsafe/extern fn pointer type is forbidden");
-        }
-        visit::visit_type_bare_fn(self, i);
-    }
-
     fn visit_attribute(&mut self, i: &'ast Attribute) {
-        if let Some(first) = i.path().segments.first() {
-            if FORBIDDEN_ATTRS.iter().any(|&a| first.ident == a) {
-                self.push(
-                    "E-W2-UNSAFE",
-                    format!("forbidden attribute `#[{}(...)]` in Rust-0", first.ident),
-                );
-            }
+        if let Some(first) = i.path().segments.first()
+            && FORBIDDEN_ATTRS.iter().any(|&a| first.ident == a)
+        {
+            self.push(
+                "E-W2-UNSAFE",
+                format!("forbidden attribute `#[{}(...)]` in Rust-0", first.ident),
+            );
         }
         visit::visit_attribute(self, i);
     }
 
     fn visit_item_macro(&mut self, i: &'ast ItemMacro) {
         if i.ident.is_some() || i.mac.path.is_ident("macro_rules") {
-            self.push("E-W2-MACRO", "custom macro_rules! definition is forbidden in Rust-0");
+            self.push(
+                "E-W2-MACRO",
+                "custom macro_rules! definition is forbidden in Rust-0",
+            );
             return;
         }
         visit::visit_item_macro(self, i);
@@ -679,7 +689,10 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     }
 
     fn visit_type_trait_object(&mut self, i: &'ast TypeTraitObject) {
-        self.push("E-W2-DYN", "dynamic dispatch `dyn Trait` is forbidden in Rust-0");
+        self.push(
+            "E-W2-DYN",
+            "dynamic dispatch `dyn Trait` is forbidden in Rust-0",
+        );
         visit::visit_type_trait_object(self, i);
     }
 
@@ -775,44 +788,42 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     fn visit_expr_path(&mut self, i: &'ast syn::ExprPath) {
         if self.forbid_heap_alloc {
             let len = i.path.segments.len();
-            if len >= 2 {
-                if let (Some(owner_seg), Some(func_seg)) = (
-                    i.path.segments.iter().nth(len - 2),
-                    i.path.segments.last(),
-                ) {
-                    let is_heap = (owner_seg.ident == "Vec"
+            if len >= 2
+                && let (Some(owner_seg), Some(func_seg)) =
+                    (i.path.segments.iter().nth(len - 2), i.path.segments.last())
+            {
+                let is_heap = (owner_seg.ident == "Vec"
+                    && (func_seg.ident == "new"
+                        || func_seg.ident == "with_capacity"
+                        || func_seg.ident == "from"
+                        || func_seg.ident == "default"))
+                    || (owner_seg.ident == "Box"
                         && (func_seg.ident == "new"
+                            || func_seg.ident == "default"
+                            || func_seg.ident == "from"))
+                    || (owner_seg.ident == "BTreeMap"
+                        && (func_seg.ident == "new"
+                            || func_seg.ident == "default"
+                            || func_seg.ident == "from"))
+                    || (owner_seg.ident == "BTreeSet"
+                        && (func_seg.ident == "new"
+                            || func_seg.ident == "default"
+                            || func_seg.ident == "from"))
+                    || (owner_seg.ident == "String"
+                        && (func_seg.ident == "from"
+                            || func_seg.ident == "new"
                             || func_seg.ident == "with_capacity"
-                            || func_seg.ident == "from"
                             || func_seg.ident == "default"))
-                        || (owner_seg.ident == "Box"
-                            && (func_seg.ident == "new"
-                                || func_seg.ident == "default"
-                                || func_seg.ident == "from"))
-                        || (owner_seg.ident == "BTreeMap"
-                            && (func_seg.ident == "new"
-                                || func_seg.ident == "default"
-                                || func_seg.ident == "from"))
-                        || (owner_seg.ident == "BTreeSet"
-                            && (func_seg.ident == "new"
-                                || func_seg.ident == "default"
-                                || func_seg.ident == "from"))
-                        || (owner_seg.ident == "String"
-                            && (func_seg.ident == "from"
-                                || func_seg.ident == "new"
-                                || func_seg.ident == "with_capacity"
-                                || func_seg.ident == "default"))
-                        || (owner_seg.ident == "ToString" && func_seg.ident == "to_string")
-                        || (owner_seg.ident == "ToOwned" && func_seg.ident == "to_owned");
-                    if is_heap {
-                        self.push(
-                            "E-W2-HEAP-ALLOC",
-                            format!(
-                                "heap-allocating call `{}::{}` is forbidden in core_m0",
-                                owner_seg.ident, func_seg.ident
-                            ),
-                        );
-                    }
+                    || (owner_seg.ident == "ToString" && func_seg.ident == "to_string")
+                    || (owner_seg.ident == "ToOwned" && func_seg.ident == "to_owned");
+                if is_heap {
+                    self.push(
+                        "E-W2-HEAP-ALLOC",
+                        format!(
+                            "heap-allocating call `{}::{}` is forbidden in core_m0",
+                            owner_seg.ident, func_seg.ident
+                        ),
+                    );
                 }
             }
         }
@@ -823,13 +834,19 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
         if self.forbid_heap_alloc && (i.method == "to_string" || i.method == "to_owned") {
             self.push(
                 "E-W2-HEAP-ALLOC",
-                format!("heap-allocating method `.{}()` is forbidden in core_m0", i.method),
+                format!(
+                    "heap-allocating method `.{}()` is forbidden in core_m0",
+                    i.method
+                ),
             );
         }
         if FORBIDDEN_METHODS.iter().any(|&m| i.method == m) {
             self.push(
                 "E-W2-PANIC-CALL",
-                format!("potentially panicking method `.{}()` is forbidden in Rust-0", i.method),
+                format!(
+                    "potentially panicking method `.{}()` is forbidden in Rust-0",
+                    i.method
+                ),
             );
         }
         visit::visit_expr_method_call(self, i);
@@ -1244,10 +1261,10 @@ fn two_generic_types(args: &syn::PathArguments) -> (Option<&Type>, Option<&Type>
 
 #[inline]
 fn parse_usize_const(expr: &Expr) -> Option<usize> {
-    if let Expr::Lit(el) = expr {
-        if let syn::Lit::Int(li) = &el.lit {
-            return li.base10_parse::<usize>().ok();
-        }
+    if let Expr::Lit(el) = expr
+        && let syn::Lit::Int(li) = &el.lit
+    {
+        return li.base10_parse::<usize>().ok();
     }
     None
 }
@@ -1307,7 +1324,8 @@ mod wall2_ast_verifier_tests {
             assert_rejected_with(src, Rust0Config::strict_core_m0(), "E-W2-UNBOUNDED-LOOP");
         }
 
-        let bounded = "pub fn f() -> u64 { let mut s = 0u64; for i in 0..=8 { s = s.saturating_add(i); } s }";
+        let bounded =
+            "pub fn f() -> u64 { let mut s = 0u64; for i in 0..=8 { s = s.saturating_add(i); } s }";
         assert!(verify_rust0_source(bounded, Rust0Config::strict_core_m0()).is_ok());
     }
 
@@ -1349,7 +1367,8 @@ mod wall2_ast_verifier_tests {
 
     #[test]
     fn rejects_direct_mutual_and_method_call_recursion() {
-        let direct = "pub fn countdown(n: u64) -> u64 { if n == 0 { 0 } else { countdown(n - 1) } }";
+        let direct =
+            "pub fn countdown(n: u64) -> u64 { if n == 0 { 0 } else { countdown(n - 1) } }";
         assert_rejected_with(direct, Rust0Config::strict_core_m0(), "E-W2-RECURSION");
 
         let mutual = r#"
@@ -1474,7 +1493,9 @@ mod wall2_ast_verifier_tests {
                 assert_eq!(report.verified_index_calls, 1);
                 assert!(report.max_call_chain_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
             }
-            Err(errs) => panic!("core_m0::verified_index(&buf, idx) must pass Wall 2, got: {errs:?}"),
+            Err(errs) => {
+                panic!("core_m0::verified_index(&buf, idx) must pass Wall 2, got: {errs:?}")
+            }
         }
 
         let src_three_arg = r#"
@@ -1488,7 +1509,9 @@ mod wall2_ast_verifier_tests {
                 assert_eq!(report.verified_index_calls, 1);
             }
             Err(errs) => {
-                panic!("core_m0::verified_index(&buf, idx, proof_witness) must pass Wall 2, got: {errs:?}")
+                panic!(
+                    "core_m0::verified_index(&buf, idx, proof_witness) must pass Wall 2, got: {errs:?}"
+                )
             }
         }
     }

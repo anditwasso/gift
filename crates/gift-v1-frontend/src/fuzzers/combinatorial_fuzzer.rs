@@ -8,17 +8,27 @@
 //! Differential Oracle.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules (`spine_driver`, `vm_full_compiler`,
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules (`spine_driver`, `vm_full_compiler`,
 //!   `parse`, `check_program`)
-//! - Strictly deterministic `SplitMix64` PRNG
-//! - Deterministic `BTreeMap`/`BTreeSet` collections only (zero `HashMap`/`HashSet`)
-//! - Zero `gen` keyword usage (Rust 2024 compliant)
-//! - End-to-end 3-way oracle over REAL `.gift` source text through the unified 6-stage spine:
-//!   1. `crate::spine_driver::spine_check_source` (Stages 1-5: CST/HIR, THIR, MIR/SSA, Wall 2)
-//!   2. `crate::spine_driver::spine_build_source` (Stage 6A: `#![forbid(unsafe_code)]` Rust-0)
-//!   3. `crate::spine_driver::spine_run_source` (Stage 6B: full-feature `gift-vm` vs exact `i128` oracle)
-//! - Live batch differential oracle compiling N generated multi-feature modules in a single
+//!
+//!   Strictly deterministic `SplitMix64` PRNG
+//!
+//!   Deterministic `BTreeMap`/`BTreeSet` collections only (zero `HashMap`/`HashSet`)
+//!
+//!   Zero `gen` keyword usage (Rust 2024 compliant)
+//!
+//!   End-to-end 3-way oracle over REAL `.gift` source text through the unified 6-stage spine:
+//!
+//!   `crate::spine_driver::spine_check_source` (Stages 1-5: CST/HIR, THIR, MIR/SSA, Wall 2)
+//!
+//!   `crate::spine_driver::spine_build_source` (Stage 6A: `#![forbid(unsafe_code)]` Rust-0)
+//!
+//!   `crate::spine_driver::spine_run_source` (Stage 6B: full-feature `gift-vm` vs exact `i128` oracle)
+//!
+//!   Live batch differential oracle compiling N generated multi-feature modules in a single
 //!   `rustc --edition 2024 -C opt-level=3 -D warnings` invocation and checking 100% bit-exact
 //!   parity against `gift-vm`.
 
@@ -140,7 +150,9 @@ const VARIANT_STEMS: [&str; 8] = [
     "Credit", "Debit", "Fee", "Rebate", "Settle", "Hold", "Sweep", "Mint",
 ];
 
-const EFFECT_STEMS: [&str; 6] = ["AuditIo", "NetRpc", "DiskLog", "ClockSys", "DbStore", "KeyHsm"];
+const EFFECT_STEMS: [&str; 6] = [
+    "AuditIo", "NetRpc", "DiskLog", "ClockSys", "DbStore", "KeyHsm",
+];
 
 const AT_ATTR_STEMS: [&str; 6] = ["derive", "inline", "test", "dst", "cap", "cold"];
 
@@ -182,13 +194,20 @@ fn eval_cmp(cmp_idx: usize, lhs: i128, rhs: i128) -> (&'static str, bool) {
 // ============================================================================
 
 /// Generates a rich multi-feature `.gift` program combining in a single file:
-/// - Nominal `Enum` (3 or 4 variants, all constructed to keep `-D warnings` clean)
-/// - Nominal `Record` holding both `Int` fields and the `Enum` field
-/// - Exhaustive `match` helper `fn` over the `Enum`
-/// - Variant-classifier helper `fn` with chained `if` / `else if` / `else`
-/// - Record-evaluator helper `fn` combining field projection, comparison branch, and `match` call
-/// - Accumulator helper `fn` combining `var`, `for` loop, record construction, and helper calls
-/// - Entry `main() -> Int` combining loop accumulation, closing record evaluation, and checked math
+///
+///   Nominal `Enum` (3 or 4 variants, all constructed to keep `-D warnings` clean)
+///
+///   Nominal `Record` holding both `Int` fields and the `Enum` field
+///
+///   Exhaustive `match` helper `fn` over the `Enum`
+///
+///   Variant-classifier helper `fn` with chained `if` / `else if` / `else`
+///
+///   Record-evaluator helper `fn` combining field projection, comparison branch, and `match` call
+///
+///   Accumulator helper `fn` combining `var`, `for` loop, record construction, and helper calls
+///
+///   Entry `main() -> Int` combining loop accumulation, closing record evaluation, and checked math
 fn generate_valid_multifeature_program(seed: u64, rng: &mut SplitMix64) -> GeneratedGiftCase {
     let mut used = BTreeSet::new();
     let rec_name = fresh_upper(rng, &mut used, "Rec");
@@ -232,9 +251,7 @@ fn generate_valid_multifeature_program(seed: u64, rng: &mut SplitMix64) -> Gener
         variants.push(format!("{stem}{idx}"));
     }
 
-    let weights: Vec<i128> = (0..variant_count)
-        .map(|_| rng.range_i128(2, 11))
-        .collect();
+    let weights: Vec<i128> = (0..variant_count).map(|_| rng.range_i128(2, 11)).collect();
     let cmp_idx = rng.next_usize(6);
     let (cmp_op, _) = eval_cmp(cmp_idx, 0, 0);
     let bonus = rng.range_i128(1, 25);
@@ -1197,7 +1214,11 @@ fn generate_valid_ergonomic_kitchen_sink(seed: u64, rng: &mut SplitMix64) -> Gen
 
     let eval_oracle = |v1_val: i128, v2_val: i128, v_idx: usize| -> i128 {
         let (_, cond) = eval_cmp(cmp_idx, v1_val, v2_val);
-        let adj = if cond { v1_val + v2_val } else { v1_val - v2_val };
+        let adj = if cond {
+            v1_val + v2_val
+        } else {
+            v1_val - v2_val
+        };
         let scored = if v_idx == 0 || v_idx == 1 {
             adj + w01
         } else {
@@ -1317,10 +1338,7 @@ fn generate_invalid_ergonomic_non_exhaustive_or(
     }
 }
 
-fn generate_invalid_ergonomic_spread_or_pipe(
-    seed: u64,
-    rng: &mut SplitMix64,
-) -> GeneratedGiftCase {
+fn generate_invalid_ergonomic_spread_or_pipe(seed: u64, rng: &mut SplitMix64) -> GeneratedGiftCase {
     let mut used = BTreeSet::new();
     match rng.next_usize(3) {
         0 => {
@@ -1540,10 +1558,7 @@ fn generate_invalid_weak_guard_design_case(seed: u64, rng: &mut SplitMix64) -> G
     }
 }
 
-fn generate_invalid_string_int_mismatch_case(
-    seed: u64,
-    rng: &mut SplitMix64,
-) -> GeneratedGiftCase {
+fn generate_invalid_string_int_mismatch_case(seed: u64, rng: &mut SplitMix64) -> GeneratedGiftCase {
     let mut used = BTreeSet::new();
     used.insert("label".to_string());
     let classify_fn = fresh_lower(rng, &mut used, "classify_bad");
@@ -1661,15 +1676,21 @@ fn evaluate_single_case_spine(case: &GeneratedGiftCase) -> CaseVerdict {
             ));
         }
     };
-    if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+    if !built
+        .rust_artifact
+        .lib_rs
+        .contains("#![forbid(unsafe_code)]")
+    {
         return CaseVerdict::Failed(
             "Rust-0 output missing `#![forbid(unsafe_code)]` header".to_string(),
         );
     }
-    if !built.rust_artifact.cargo_toml.contains("edition = \"2024\"") {
-        return CaseVerdict::Failed(
-            "Rust-0 Cargo.toml missing `edition = \"2024\"`".to_string(),
-        );
+    if !built
+        .rust_artifact
+        .cargo_toml
+        .contains("edition = \"2024\"")
+    {
+        return CaseVerdict::Failed("Rust-0 Cargo.toml missing `edition = \"2024\"`".to_string());
     }
     let expected_fn_sig = format!("pub fn {}", case.expected_entry);
     if !built.rust_artifact.lib_rs.contains(&expected_fn_sig) {
@@ -1901,7 +1922,8 @@ fn evaluate_corpus_spine(corpus: &[GeneratedGiftCase]) -> FuzzOracleReport {
 ///
 /// Pipeline per generated `.gift` source:
 /// `catch_unwind` -> `spine_check_source` (Stages 1-5) -> `spine_build_source` (Stage 6A Rust-0)
-/// -> `spine_run_source` (Stage 6B full-feature `gift-vm`).
+///
+///   -> `spine_run_source` (Stage 6B full-feature `gift-vm`).
 pub fn run_combinatorial_oracle(base_seed: u64, count: usize) -> FuzzOracleReport {
     let corpus = generate_combinatorial_corpus(base_seed, count);
     evaluate_corpus_spine(&corpus)
@@ -1986,15 +2008,21 @@ fn evaluate_single_design_or_borrow_case(case: &GeneratedGiftCase) -> CaseVerdic
             ));
         }
     };
-    if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+    if !built
+        .rust_artifact
+        .lib_rs
+        .contains("#![forbid(unsafe_code)]")
+    {
         return CaseVerdict::Failed(
             "Rust-0 output missing `#![forbid(unsafe_code)]` header".to_string(),
         );
     }
-    if !built.rust_artifact.cargo_toml.contains("edition = \"2024\"") {
-        return CaseVerdict::Failed(
-            "Rust-0 Cargo.toml missing `edition = \"2024\"`".to_string(),
-        );
+    if !built
+        .rust_artifact
+        .cargo_toml
+        .contains("edition = \"2024\"")
+    {
+        return CaseVerdict::Failed("Rust-0 Cargo.toml missing `edition = \"2024\"`".to_string());
     }
     let expected_fn_sig = format!("pub fn {}", case.expected_entry);
     if !built.rust_artifact.lib_rs.contains(&expected_fn_sig) {
@@ -2004,9 +2032,7 @@ fn evaluate_single_design_or_borrow_case(case: &GeneratedGiftCase) -> CaseVerdic
     }
     if is_design_case {
         if !built.rust_artifact.lib_rs.contains("#[repr(C)]") {
-            return CaseVerdict::Failed(
-                "Rust-0 design output missing `#[repr(C)]`".to_string(),
-            );
+            return CaseVerdict::Failed("Rust-0 design output missing `#[repr(C)]`".to_string());
         }
         if !built.rust_artifact.lib_rs.contains("#[repr(align(64))]") {
             return CaseVerdict::Failed(
@@ -2014,9 +2040,7 @@ fn evaluate_single_design_or_borrow_case(case: &GeneratedGiftCase) -> CaseVerdic
             );
         }
         if !built.rust_artifact.lib_rs.contains("step_in_place") {
-            return CaseVerdict::Failed(
-                "Rust-0 design output missing `step_in_place`".to_string(),
-            );
+            return CaseVerdict::Failed("Rust-0 design output missing `step_in_place`".to_string());
         }
     }
     if is_borrow_string_case && !built.rust_artifact.lib_rs.contains("label: &str") {
@@ -2074,8 +2098,9 @@ pub fn run_design_and_borrow_oracle(base_seed: u64, count: usize) -> FuzzOracleR
     };
 
     for (idx, case) in corpus.iter().enumerate() {
-        let outcome =
-            catch_unwind(AssertUnwindSafe(|| evaluate_single_design_or_borrow_case(case)));
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            evaluate_single_design_or_borrow_case(case)
+        }));
 
         match outcome {
             Err(_) => {
@@ -2114,9 +2139,8 @@ pub fn run_phase_d_plus_2000_case_oracle(base_seed: u64) -> FuzzOracleReport {
     let ergonomic_report =
         run_ergonomic_combinatorial_oracle(base_seed ^ 0xD650_0500_A5A5_5A5A, ERGONOMIC_COUNT);
 
-    let mut failures = Vec::with_capacity(
-        core_report.failures.len() + ergonomic_report.failures.len(),
-    );
+    let mut failures =
+        Vec::with_capacity(core_report.failures.len() + ergonomic_report.failures.len());
     for f in core_report.failures {
         failures.push(format!("[core] {f}"));
     }
@@ -2260,7 +2284,11 @@ pub fn run_live_rustc_differential_batch(
             }
         };
 
-        if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+        if !built
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+        {
             report.rustc_warnings_or_errors.push(format!(
                 "case #{idx} (seed=0x{:016x}): generated Rust-0 missing `#![forbid(unsafe_code)]`",
                 case.seed
@@ -2300,9 +2328,10 @@ pub fn run_live_rustc_differential_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -2340,13 +2369,17 @@ pub fn run_live_rustc_differential_batch(
         }
     };
 
-    let stderr_text = String::from_utf8_lossy(&compile_out.stderr).trim().to_string();
+    let stderr_text = String::from_utf8_lossy(&compile_out.stderr)
+        .trim()
+        .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -2383,10 +2416,10 @@ pub fn run_live_rustc_differential_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -2548,7 +2581,10 @@ mod tests {
             "unexpected 2000-case Phase D+ oracle failures: {:?}",
             report.failures
         );
-        assert_eq!(report.valid_passed + report.invalid_rejected_with_diag, 2_000);
+        assert_eq!(
+            report.valid_passed + report.invalid_rejected_with_diag,
+            2_000
+        );
         assert!(report.valid_passed > 0);
         assert!(report.invalid_rejected_with_diag > 0);
     }

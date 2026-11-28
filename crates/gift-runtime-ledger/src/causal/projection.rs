@@ -394,7 +394,10 @@ impl DerivedOp {
     /// Evaluates this derived expression purely from `state` using checked integer arithmetic.
     pub fn eval(&self, state: &SignalState) -> Result<i64, CausalDagError> {
         let read = |id: NodeId| -> Result<i64, CausalDagError> {
-            state.get(&id).copied().ok_or(CausalDagError::UnknownNode(id))
+            state
+                .get(&id)
+                .copied()
+                .ok_or(CausalDagError::UnknownNode(id))
         };
         match self {
             DerivedOp::Identity(d) => read(*d),
@@ -599,9 +602,7 @@ impl CausalUiDag {
 
             if let Some(children) = dependents.get(&u) {
                 for &v in children {
-                    let deg = indegree
-                        .get_mut(&v)
-                        .ok_or(CausalDagError::UnknownNode(v))?;
+                    let deg = indegree.get_mut(&v).ok_or(CausalDagError::UnknownNode(v))?;
                     *deg -= 1;
                     if *deg == 0 {
                         ready.insert(v);
@@ -695,12 +696,12 @@ impl CausalUiDag {
                 )));
             }
             let r = ranks[&id];
-            if let Some(pr) = prev_rank {
-                if r < pr {
-                    return Err(CausalDagError::InvalidTopoOrder(format!(
-                        "rank inversion at node {id}: rank {r} < previous rank {pr}"
-                    )));
-                }
+            if let Some(pr) = prev_rank
+                && r < pr
+            {
+                return Err(CausalDagError::InvalidTopoOrder(format!(
+                    "rank inversion at node {id}: rank {r} < previous rank {pr}"
+                )));
             }
             prev_rank = Some(r);
         }

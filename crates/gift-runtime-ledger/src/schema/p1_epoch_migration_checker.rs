@@ -137,10 +137,9 @@ impl WireType {
                 let int_digits_2 = p2 - s2;
                 *s2 >= *s1 && int_digits_2 >= int_digits_1
             }
-            (
-                Self::Utf8String { max_bytes: m1 },
-                Self::Utf8String { max_bytes: m2 },
-            ) => optional_ceiling_covers(*m1, *m2),
+            (Self::Utf8String { max_bytes: m1 }, Self::Utf8String { max_bytes: m2 }) => {
+                optional_ceiling_covers(*m1, *m2)
+            }
             (Self::Bytes { max_len: m1 }, Self::Bytes { max_len: m2 }) => {
                 optional_ceiling_covers(*m1, *m2)
             }
@@ -396,7 +395,8 @@ impl EpochSchemaSnapshot {
 
     /// Inserts a `PersistedCps` checkpoint layout keyed by its `workflow_name`.
     pub fn with_cps_layout(mut self, layout: CpsCheckpointLayout) -> Self {
-        self.cps_layouts.insert(layout.workflow_name.clone(), layout);
+        self.cps_layouts
+            .insert(layout.workflow_name.clone(), layout);
         self
     }
 }
@@ -415,13 +415,9 @@ pub enum LensRuleKind {
         bidirectional_verified: bool,
     },
     /// Deterministic value synthesizer for a newly added or tightened required field.
-    SynthesizeRequiredField {
-        field: String,
-    },
+    SynthesizeRequiredField { field: String },
     /// Archival/sidecar preservation lens for a removed field whose wire tag is tombstoned.
-    ArchiveRemovedField {
-        field: String,
-    },
+    ArchiveRemovedField { field: String },
 }
 
 /// Static descriptor of a registered `@epoch_migrate(from_epoch -> to_epoch)` lens.
@@ -473,9 +469,7 @@ impl fmt::Display for CompatibilityVerdict {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MigrationViolation {
     /// Epoch ordering violated (`new_epoch <= old_epoch`) or schema names differ.
-    InvalidEpochTransition {
-        detail: String,
-    },
+    InvalidEpochTransition { detail: String },
     /// Two active fields in the same epoch share a wire tag.
     DuplicateWireTag {
         epoch_id: u64,
@@ -495,9 +489,7 @@ pub enum MigrationViolation {
         conflict_source: String,
     },
     /// A tombstone tag reservation from `old_epoch` was dropped in `new_epoch`.
-    DroppedTombstoneTag {
-        wire_tag: u32,
-    },
+    DroppedTombstoneTag { wire_tag: u32 },
     /// An existing field's wire tag was reassigned in-place between epochs.
     WireTagReassigned {
         field_name: String,
@@ -511,24 +503,13 @@ pub enum MigrationViolation {
         new_type: WireType,
     },
     /// Newly added required field lacks a default value and verified synthesis lens.
-    RequiredFieldWithoutDefault {
-        field_name: String,
-        wire_tag: u32,
-    },
+    RequiredFieldWithoutDefault { field_name: String, wire_tag: u32 },
     /// Existing optional field was tightened to required without a default value or synthesis lens.
-    TightenedRequiredWithoutDefault {
-        field_name: String,
-        wire_tag: u32,
-    },
+    TightenedRequiredWithoutDefault { field_name: String, wire_tag: u32 },
     /// Registered lens failed purity/totality or VWB bidirectional verification.
-    UnverifiedLens {
-        lens_name: String,
-        reason: String,
-    },
+    UnverifiedLens { lens_name: String, reason: String },
     /// Axiom A2: `PersistedCps` workflow was removed without drain continuity.
-    CpsWorkflowRemoved {
-        workflow_name: String,
-    },
+    CpsWorkflowRemoved { workflow_name: String },
     /// Axiom A2: `PersistedCps` state tag conflict (duplicate, tombstoned, dropped tombstone, or reassigned).
     CpsStateTagConflict {
         workflow_name: String,
@@ -537,13 +518,9 @@ pub enum MigrationViolation {
         reason: String,
     },
     /// Axiom A2: Tier III control/invariant/compensation cut has zero `drain_ttl_secs`.
-    CpsZeroDrainTtlOnTier3Cut {
-        workflow_name: String,
-    },
+    CpsZeroDrainTtlOnTier3Cut { workflow_name: String },
     /// Axiom A2: Tier III cut failed to retain prior-epoch `CompensateFrame` handlers.
-    CpsPriorCompensationDropped {
-        workflow_name: String,
-    },
+    CpsPriorCompensationDropped { workflow_name: String },
     /// Axiom A2: Long-lived `PersistedCps` workflow lacks an `@epoch_cutover` policy on a Tier III cut.
     CpsLongLivedDrainDeadlock {
         workflow_name: String,
@@ -583,7 +560,10 @@ impl fmt::Display for MigrationViolation {
                 "wire tag {wire_tag} reuse conflict on field '{field_name}': {conflict_source}"
             ),
             Self::DroppedTombstoneTag { wire_tag } => {
-                write!(f, "dropped monotonic tombstone reservation for wire tag {wire_tag}")
+                write!(
+                    f,
+                    "dropped monotonic tombstone reservation for wire tag {wire_tag}"
+                )
             }
             Self::WireTagReassigned {
                 field_name,
@@ -594,7 +574,10 @@ impl fmt::Display for MigrationViolation {
                 "field '{field_name}' reassigned wire tag {old_wire_tag} -> {new_wire_tag}"
             ),
             Self::IncompatibleTypeNarrowing { field_name, .. } => {
-                write!(f, "incompatible wire type narrowing on field '{field_name}'")
+                write!(
+                    f,
+                    "incompatible wire type narrowing on field '{field_name}'"
+                )
             }
             Self::RequiredFieldWithoutDefault {
                 field_name,
@@ -614,7 +597,10 @@ impl fmt::Display for MigrationViolation {
                 write!(f, "unverified lens '{lens_name}': {reason}")
             }
             Self::CpsWorkflowRemoved { workflow_name } => {
-                write!(f, "Axiom A2 violation: PersistedCps workflow '{workflow_name}' removed")
+                write!(
+                    f,
+                    "Axiom A2 violation: PersistedCps workflow '{workflow_name}' removed"
+                )
             }
             Self::CpsStateTagConflict {
                 workflow_name,
@@ -696,8 +682,7 @@ pub struct MigrationAuditReport {
 impl MigrationAuditReport {
     /// Returns `true` if the transition is permitted for zero-downtime deployment.
     pub fn is_safe_to_deploy(&self) -> bool {
-        !matches!(self.verdict, CompatibilityVerdict::BlockedBreaking)
-            && self.violations.is_empty()
+        !matches!(self.verdict, CompatibilityVerdict::BlockedBreaking) && self.violations.is_empty()
     }
 }
 
@@ -861,8 +846,9 @@ pub fn audit_epoch_transition(
         }
 
         // Check if covered by a verified RenameField lens.
-        if let Some((renamed_target, lens_name)) = lens_idx.rename_old_to_new.get(old_name) {
-            if let Some(new_field) = new_epoch.fields.get(renamed_target) {
+        if let Some((renamed_target, lens_name)) = lens_idx.rename_old_to_new.get(old_name)
+            && let Some(new_field) = new_epoch.fields.get(renamed_target)
+        {
             used_lens_for_schema = true;
             notices.push(MigrationNotice::LensMediatedTransition {
                 lens_name: lens_name.clone(),
@@ -876,23 +862,22 @@ pub fn audit_epoch_transition(
                 &mut notices,
                 &mut used_lens_for_schema,
             );
-                continue;
-            }
+            continue;
         }
 
         // Check if covered by a verified ArchiveRemovedField lens AND properly tombstoned.
-        if let Some(lens_name) = lens_idx.archived_fields.get(old_name) {
-            if new_epoch.tombstoned_tags.contains(&old_field.wire_tag) {
-                used_lens_for_schema = true;
-                notices.push(MigrationNotice::LensMediatedTransition {
-                    lens_name: lens_name.clone(),
-                    detail: format!(
-                        "archived removed field '{old_name}' with tombstoned wire tag {}",
-                        old_field.wire_tag
-                    ),
-                });
-                continue;
-            }
+        if let Some(lens_name) = lens_idx.archived_fields.get(old_name)
+            && new_epoch.tombstoned_tags.contains(&old_field.wire_tag)
+        {
+            used_lens_for_schema = true;
+            notices.push(MigrationNotice::LensMediatedTransition {
+                lens_name: lens_name.clone(),
+                detail: format!(
+                    "archived removed field '{old_name}' with tombstoned wire tag {}",
+                    old_field.wire_tag
+                ),
+            });
+            continue;
         }
 
         violations.push(MigrationViolation::DestructiveFieldDeletion {
@@ -915,8 +900,9 @@ pub fn audit_epoch_transition(
         }
 
         // Hard ban: hijacking a wire tag previously owned by a different field (unless renamed via verified lens).
-        if let Some(prev_owner) = old_tag_to_field.get(&new_field.wire_tag) {
-            if prev_owner != new_name {
+        if let Some(prev_owner) = old_tag_to_field.get(&new_field.wire_tag)
+            && prev_owner != new_name
+        {
             let is_verified_rename = lens_idx
                 .rename_new_to_old
                 .get(new_name)
@@ -930,7 +916,6 @@ pub fn audit_epoch_transition(
                         old_epoch.epoch_id
                     ),
                 });
-                }
             }
         }
 
@@ -1198,9 +1183,7 @@ fn audit_cps_layouts(
                             workflow_name: wf_name.clone(),
                             state_name: old_state.clone(),
                             state_tag: new_tag,
-                            reason: format!(
-                                "CPS state tag reassigned from {old_tag} to {new_tag}"
-                            ),
+                            reason: format!("CPS state tag reassigned from {old_tag} to {new_tag}"),
                         });
                     }
                 }
@@ -1423,12 +1406,14 @@ mod tests {
         assert_eq!(report.verdict, CompatibilityVerdict::BlockedBreaking);
         assert!(!report.is_safe_to_deploy());
         assert!(!report.forward_compatible);
-        assert!(report.violations.contains(
-            &MigrationViolation::DestructiveFieldDeletion {
-                field_name: "memo".to_owned(),
-                old_wire_tag: 3,
-            }
-        ));
+        assert!(
+            report
+                .violations
+                .contains(&MigrationViolation::DestructiveFieldDeletion {
+                    field_name: "memo".to_owned(),
+                    old_wire_tag: 3,
+                })
+        );
     }
 
     #[test]
@@ -1586,18 +1571,22 @@ mod tests {
         assert_eq!(report.verdict, CompatibilityVerdict::BlockedBreaking);
         assert!(!report.backward_compatible);
         assert!(report.forward_compatible);
-        assert!(report.violations.contains(
-            &MigrationViolation::TightenedRequiredWithoutDefault {
-                field_name: "memo".to_owned(),
-                wire_tag: 3,
-            }
-        ));
-        assert!(report.violations.contains(
-            &MigrationViolation::RequiredFieldWithoutDefault {
-                field_name: "tenant_id".to_owned(),
-                wire_tag: 8,
-            }
-        ));
+        assert!(
+            report
+                .violations
+                .contains(&MigrationViolation::TightenedRequiredWithoutDefault {
+                    field_name: "memo".to_owned(),
+                    wire_tag: 3,
+                })
+        );
+        assert!(
+            report
+                .violations
+                .contains(&MigrationViolation::RequiredFieldWithoutDefault {
+                    field_name: "tenant_id".to_owned(),
+                    wire_tag: 8,
+                })
+        );
     }
 
     #[test]
@@ -1689,12 +1678,14 @@ mod tests {
 
         let report = audit_epoch_transition(&v1, &v2, &[bad_lens]);
         assert_eq!(report.verdict, CompatibilityVerdict::BlockedBreaking);
-        assert!(report.violations.contains(
-            &MigrationViolation::RequiredFieldWithoutDefault {
-                field_name: "tenant_id".to_owned(),
-                wire_tag: 8,
-            }
-        ));
+        assert!(
+            report
+                .violations
+                .contains(&MigrationViolation::RequiredFieldWithoutDefault {
+                    field_name: "tenant_id".to_owned(),
+                    wire_tag: 8,
+                })
+        );
         let mut saw_unverified = false;
         for v in &report.violations {
             if matches!(v, MigrationViolation::UnverifiedLens { lens_name, .. } if lens_name == "impure_lens")
@@ -1726,23 +1717,29 @@ mod tests {
         let report = audit_epoch_transition(&v1, &v2, &[]);
         assert_eq!(report.verdict, CompatibilityVerdict::BlockedBreaking);
         assert!(!report.cps_drain_safe);
-        assert!(report.violations.contains(
-            &MigrationViolation::CpsZeroDrainTtlOnTier3Cut {
-                workflow_name: "checkout_saga".to_owned(),
-            }
-        ));
-        assert!(report.violations.contains(
-            &MigrationViolation::CpsPriorCompensationDropped {
-                workflow_name: "checkout_saga".to_owned(),
-            }
-        ));
-        assert!(report.violations.contains(
-            &MigrationViolation::CpsLongLivedDrainDeadlock {
-                workflow_name: "checkout_saga".to_owned(),
-                drain_ttl_secs: 0,
-                max_await_secs: 604_800,
-            }
-        ));
+        assert!(
+            report
+                .violations
+                .contains(&MigrationViolation::CpsZeroDrainTtlOnTier3Cut {
+                    workflow_name: "checkout_saga".to_owned(),
+                })
+        );
+        assert!(
+            report
+                .violations
+                .contains(&MigrationViolation::CpsPriorCompensationDropped {
+                    workflow_name: "checkout_saga".to_owned(),
+                })
+        );
+        assert!(
+            report
+                .violations
+                .contains(&MigrationViolation::CpsLongLivedDrainDeadlock {
+                    workflow_name: "checkout_saga".to_owned(),
+                    drain_ttl_secs: 0,
+                    max_await_secs: 604_800,
+                })
+        );
     }
 
     #[test]
@@ -1795,11 +1792,13 @@ mod tests {
         let report = audit_epoch_transition(&v1, &v2, &[]);
         assert_eq!(report.verdict, CompatibilityVerdict::BlockedBreaking);
         assert!(!report.cps_drain_safe);
-        assert!(report.violations.contains(
-            &MigrationViolation::CpsWorkflowRemoved {
-                workflow_name: "refund_saga".to_owned(),
-            }
-        ));
+        assert!(
+            report
+                .violations
+                .contains(&MigrationViolation::CpsWorkflowRemoved {
+                    workflow_name: "refund_saga".to_owned(),
+                })
+        );
         let mut saw_state_conflict = false;
         for v in &report.violations {
             if matches!(

@@ -49,16 +49,31 @@ fn gate51_deep_water_compiler_subsystems_all_verified() {
         broken_src,
         "CST must be 100% byte-exact lossless even with syntax errors"
     );
-    assert!(!cst.errors.is_empty(), "broken source must record error nodes");
+    assert!(
+        !cst.errors.is_empty(),
+        "broken source must record error nodes"
+    );
     assert!(cst.recovered_symbols.iter().any(|s| s.contains("Vault")));
 
     // 2. Salsa Incremental Engine + GFI1 4-Hash Early Cutoff
     let mut db = gift_v1_frontend::salsa_incremental_engine::IncrementalDb::new();
-    db.set_file("ledger.gift", "module ledger;\nfn fee(x: i64) -> i64 { return x + 1; }\n");
-    db.set_file("app.gift", "module app;\nuse ledger;\nfn main() -> i64 { return fee(10); }\n");
+    db.set_file(
+        "ledger.gift",
+        "module ledger;\nfn fee(x: i64) -> i64 { return x + 1; }\n",
+    );
+    db.set_file(
+        "app.gift",
+        "module app;\nuse ledger;\nfn main() -> i64 { return fee(10); }\n",
+    );
     // Body-only edit in ledger.gift -> MUST trigger early cutoff (0 downstream recompiles)
-    let stats = db.set_file("ledger.gift", "module ledger;\nfn fee(x: i64) -> i64 { return x + 2; }\n");
-    assert!(stats.early_cutoffs >= 1, "body-only edit must trigger GFI1 early cutoff");
+    let stats = db.set_file(
+        "ledger.gift",
+        "module ledger;\nfn fee(x: i64) -> i64 { return x + 2; }\n",
+    );
+    assert!(
+        stats.early_cutoffs >= 1,
+        "body-only edit must trigger GFI1 early cutoff"
+    );
 
     // 3. Bidirectional Traceability & Impact Radius
     let mut files = BTreeMap::new();
@@ -66,10 +81,14 @@ fn gate51_deep_water_compiler_subsystems_all_verified() {
         "src/vault.gift".to_string(),
         "module vault;\ndesign Vault {\n    state balance: i64;\n    on Deposit(amt: i64) when amt > 0 { balance = balance + amt; }\n    spec conserves balance >= 0;\n}\n".to_string(),
     );
-    let trace = gift_v1_frontend::source_map_traceability::TraceabilityIndex::build_from_sources(&files);
+    let trace =
+        gift_v1_frontend::source_map_traceability::TraceabilityIndex::build_from_sources(&files);
     assert!(!trace.entries.is_empty());
     let impacted = trace.impact_radius("src/vault.gift", 2);
-    assert!(!impacted.is_empty(), "editing design line must report impacted diagrams/proofs");
+    assert!(
+        !impacted.is_empty(),
+        "editing design line must report impacted diagrams/proofs"
+    );
 
     // 4. Single-Spine Multi-File Semantic HIR
     let hir = gift_v1_frontend::single_spine_hir::lower_to_semantic_hir("demo", &files);
@@ -81,9 +100,32 @@ fn gate51_deep_water_compiler_subsystems_all_verified() {
         ArithOp, ExprIr, VerifiedRange, lower_with_proof_erasure,
     };
     let mut env = BTreeMap::new();
-    env.insert("a".into(), VerifiedRange { var: "a".into(), min: 0, max: 1_000_000, proof_cert_id: "GFC1#1".into() });
-    env.insert("b".into(), VerifiedRange { var: "b".into(), min: 0, max: 1_000_000, proof_cert_id: "GFC1#2".into() });
-    let erased = lower_with_proof_erasure(&ExprIr { lhs: "a".into(), op: ArithOp::Add, rhs: "b".into() }, &env);
+    env.insert(
+        "a".into(),
+        VerifiedRange {
+            var: "a".into(),
+            min: 0,
+            max: 1_000_000,
+            proof_cert_id: "GFC1#1".into(),
+        },
+    );
+    env.insert(
+        "b".into(),
+        VerifiedRange {
+            var: "b".into(),
+            min: 0,
+            max: 1_000_000,
+            proof_cert_id: "GFC1#2".into(),
+        },
+    );
+    let erased = lower_with_proof_erasure(
+        &ExprIr {
+            lhs: "a".into(),
+            op: ArithOp::Add,
+            rhs: "b".into(),
+        },
+        &env,
+    );
     assert_eq!(erased.checks_eliminated, 1);
     assert!(erased.emitted_rust.contains("wrapping_add"));
 
@@ -146,18 +188,53 @@ fn gate51_cli_bindgen_and_inrepo_docs_sync() {
     assert!(docs_out.join("README.md").is_file());
     assert!(docs_out.join("ENGINEERING_MANIFEST.json").is_file());
     assert!(docs_out.join("01_architecture/INDEX.md").is_file());
-    assert!(docs_out.join("02_behavior_and_protocols/INDEX.md").is_file());
-    assert!(docs_out.join("03_data_security_and_proofs/INDEX.md").is_file());
-    assert!(docs_out.join("04_industrial_mbse_and_ops/INDEX.md").is_file());
+    assert!(
+        docs_out
+            .join("02_behavior_and_protocols/INDEX.md")
+            .is_file()
+    );
+    assert!(
+        docs_out
+            .join("03_data_security_and_proofs/INDEX.md")
+            .is_file()
+    );
+    assert!(
+        docs_out
+            .join("04_industrial_mbse_and_ops/INDEX.md")
+            .is_file()
+    );
     assert!(docs_out.join("05_enterprise_views/INDEX.md").is_file());
-    assert!(docs_out.join("06_contracts_and_targets/openapi_3_1.json").is_file());
-    assert!(docs_out.join("06_contracts_and_targets/component.wit").is_file());
-    assert!(docs_out.join("06_contracts_and_targets/embedded_no_std.rs").is_file());
-    assert!(docs_out.join("06_contracts_and_targets/traceability_index.json").is_file());
-    assert!(docs_out.join("06_contracts_and_targets/perf_parity.md").is_file());
+    assert!(
+        docs_out
+            .join("06_contracts_and_targets/openapi_3_1.json")
+            .is_file()
+    );
+    assert!(
+        docs_out
+            .join("06_contracts_and_targets/component.wit")
+            .is_file()
+    );
+    assert!(
+        docs_out
+            .join("06_contracts_and_targets/embedded_no_std.rs")
+            .is_file()
+    );
+    assert!(
+        docs_out
+            .join("06_contracts_and_targets/traceability_index.json")
+            .is_file()
+    );
+    assert!(
+        docs_out
+            .join("06_contracts_and_targets/perf_parity.md")
+            .is_file()
+    );
 
     // 3. Verify ISO/IEC/IEEE 42010 in-repo engineering standard docs exist
-    assert!(root.join("docs/architecture/ARCHITECTURE_STANDARD.md").is_file());
+    assert!(
+        root.join("docs/architecture/ARCHITECTURE_STANDARD.md")
+            .is_file()
+    );
     assert!(root.join("docs/reference/CLI_REFERENCE.md").is_file());
 
     let _ = std::fs::remove_dir_all(&bindgen_out);

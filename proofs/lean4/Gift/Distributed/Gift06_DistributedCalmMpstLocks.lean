@@ -225,6 +225,8 @@ SECTION 3: CALM Monotone Convergence (Join-Semilattice)
 
 section CalmConvergence
 
+universe u
+
 /-- A Join-Semilattice `(α, ⊔)` with associative, commutative, and idempotent `join`. -/
 class JoinSemilattice (α : Type u) where
   join : α → α → α

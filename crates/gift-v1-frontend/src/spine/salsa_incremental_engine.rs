@@ -5,14 +5,22 @@
 //! Salsa-style multi-file incremental compilation engine with `GFI1` 4-hash Early Cutoff.
 //!
 //! Guarantees:
-//! - Pure `std` only, `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` / `VecDeque` collections (zero hash-randomized maps/sets)
-//! - Orthogonal 4-hash `GFI1` interface fingerprinting:
-//!   - `ast_hash`: full raw source hash
-//!   - `sig_hash`: canonicalized public `fn` / `type` / `design` signatures
-//!   - `effect_hash`: canonicalized `with ...` effect clauses
-//!   - `proof_hash`: canonicalized `spec ...` specification clauses
-//! - Early Cutoff: body-only edits change `ast_hash` while preserving `(sig_hash, effect_hash, proof_hash)`,
+//!
+//!   Pure `std` only, `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` / `VecDeque` collections (zero hash-randomized maps/sets)
+//!
+//!   Orthogonal 4-hash `GFI1` interface fingerprinting:
+//!
+//!   `ast_hash`: full raw source hash
+//!
+//!   `sig_hash`: canonicalized public `fn` / `type` / `design` signatures
+//!
+//!   `effect_hash`: canonicalized `with ...` effect clauses
+//!
+//!   `proof_hash`: canonicalized `spec ...` specification clauses
+//!
+//!   Early Cutoff: body-only edits change `ast_hash` while preserving `(sig_hash, effect_hash, proof_hash)`,
 //!   recompiling only the edited file with zero downstream invalidations.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -231,10 +239,10 @@ impl IncrementalDb {
 
             for target in &to_recompile {
                 self.record_compile(target);
-                if target != &key {
-                    if let Some(dep_rev) = self.files.get_mut(target) {
-                        dep_rev.rev = rev;
-                    }
+                if target != &key
+                    && let Some(dep_rev) = self.files.get_mut(target)
+                {
+                    dep_rev.rev = rev;
                 }
             }
 
@@ -276,10 +284,10 @@ impl IncrementalDb {
 
         for target in &to_recompile {
             self.record_compile(target);
-            if target != &key {
-                if let Some(dep_rev) = self.files.get_mut(target) {
-                    dep_rev.rev = rev;
-                }
+            if target != &key
+                && let Some(dep_rev) = self.files.get_mut(target)
+            {
+                dep_rev.rev = rev;
             }
         }
 
@@ -996,14 +1004,15 @@ fn collect_with_clause(tokens: &[Tok], start: usize) -> (String, usize) {
 
     while idx < tokens.len() {
         let tok = &tokens[idx];
-        if idx > start && paren_depth == 0 && bracket_depth == 0 {
-            if matches!(tok, Tok::LBrace | Tok::RBrace | Tok::Semi | Tok::Arrow)
+        if idx > start
+            && paren_depth == 0
+            && bracket_depth == 0
+            && (matches!(tok, Tok::LBrace | Tok::RBrace | Tok::Semi | Tok::Arrow)
                 || tok.is_ident("spec")
                 || tok.is_ident("where")
-                || tok.is_ident("with")
-            {
-                break;
-            }
+                || tok.is_ident("with"))
+        {
+            break;
         }
         match tok {
             Tok::LParen => paren_depth += 1,
@@ -1027,14 +1036,15 @@ fn collect_header_spec_clause(tokens: &[Tok], start: usize) -> (String, usize) {
 
     while idx < tokens.len() {
         let tok = &tokens[idx];
-        if idx > start && paren_depth == 0 && bracket_depth == 0 {
-            if matches!(tok, Tok::LBrace | Tok::RBrace | Tok::Semi | Tok::Arrow)
+        if idx > start
+            && paren_depth == 0
+            && bracket_depth == 0
+            && (matches!(tok, Tok::LBrace | Tok::RBrace | Tok::Semi | Tok::Arrow)
                 || tok.is_ident("with")
                 || tok.is_ident("spec")
-                || tok.is_ident("where")
-            {
-                break;
-            }
+                || tok.is_ident("where"))
+        {
+            break;
         }
         match tok {
             Tok::LParen => paren_depth += 1,
@@ -1126,16 +1136,16 @@ fn canonical_module_keys(path: &str, declared_module: Option<&str>) -> Vec<Strin
     keys.insert(stripped_ext.to_string());
     keys.insert(stripped_ext.replace('/', "::"));
 
-    if let Some(stem) = stripped_ext.rsplit('/').next() {
-        if !stem.is_empty() {
-            keys.insert(stem.to_string());
-        }
+    if let Some(stem) = stripped_ext.rsplit('/').next()
+        && !stem.is_empty()
+    {
+        keys.insert(stem.to_string());
     }
 
-    if let Some(mod_name) = declared_module {
-        if !mod_name.is_empty() {
-            keys.insert(mod_name.to_string());
-        }
+    if let Some(mod_name) = declared_module
+        && !mod_name.is_empty()
+    {
+        keys.insert(mod_name.to_string());
     }
 
     keys.into_iter().collect()
@@ -1151,10 +1161,10 @@ fn import_matches_target(import_spec: &str, target_keys: &[String]) -> bool {
         if normalized == key || import_spec == key {
             return true;
         }
-        if let Some(rest) = normalized.strip_prefix(key.as_str()) {
-            if rest.starts_with("::") {
-                return true;
-            }
+        if let Some(rest) = normalized.strip_prefix(key.as_str())
+            && rest.starts_with("::")
+        {
+            return true;
         }
     }
     false
@@ -1436,7 +1446,8 @@ pub design Vault {
 "#;
         let left = "module left; use core; pub fn l(x: i64) -> i64 { return x; }";
         let right = "module right; use core; pub fn r(x: i64) -> i64 { return x; }";
-        let top = "module top; use left; use right; pub fn t(x: i64) -> i64 { return l(x) + r(x); }";
+        let top =
+            "module top; use left; use right; pub fn t(x: i64) -> i64 { return l(x) + r(x); }";
 
         db.set_file("core.gift", core_v1);
         db.set_file("left.gift", left);

@@ -12,7 +12,6 @@
 //! - Flagship `examples/blueprints/` self-host verification suite
 //! - Live `giftc` CLI execution of `audit`, `multitarget`, `dst`, and `workspace` subcommands
 
-
 use gift_v1_frontend::adversarial_lexer_parser_fuzzer::run_adversarial_syntax_fuzzer;
 use gift_v1_frontend::combinatorial_fuzzer::{
     run_design_and_borrow_oracle, run_phase_d_plus_2000_case_oracle,
@@ -149,8 +148,9 @@ design Vault {
     spec conserves buyer + escrow;
 }
 "#;
-    let nostd_rep = verify_live_rustc_nostd_and_rust0_source("embedded_escrow", "escrow.gift", nostd_src)
-        .expect("live rustc #![no_std] + Rust-0 verification must succeed");
+    let nostd_rep =
+        verify_live_rustc_nostd_and_rust0_source("embedded_escrow", "escrow.gift", nostd_src)
+            .expect("live rustc #![no_std] + Rust-0 verification must succeed");
     assert!(nostd_rep.rust0_lib_compiled_clean);
     assert!(nostd_rep.nostd_lib_compiled_clean);
     assert!(nostd_rep.forbid_unsafe_verified);
@@ -186,8 +186,18 @@ pub fn main() -> Int {
     let (hygienic_art, hygiene_rep) =
         compile_hygienic_workspace_binary_rust0("hygiene_bin", &hygiene_files, "main")
             .expect("hygienic workspace binary build must succeed");
-    assert!(hygiene_rep.pruned_dead_functions.iter().any(|f| f == "dead_helper"));
-    assert!(hygiene_rep.pruned_dead_records.iter().any(|r| r == "UnusedRec"));
+    assert!(
+        hygiene_rep
+            .pruned_dead_functions
+            .iter()
+            .any(|f| f == "dead_helper")
+    );
+    assert!(
+        hygiene_rep
+            .pruned_dead_records
+            .iter()
+            .any(|r| r == "UnusedRec")
+    );
     assert_eq!(hygiene_rep.unused_locals_prefixed, 1);
     assert!(hygiene_rep.zero_allow_attributes_verified);
     audit_zero_warning_suppression(&hygienic_art.lib_rs).expect("zero #[allow] audit must pass");
@@ -196,7 +206,8 @@ pub fn main() -> Int {
     let eff_scenarios = run_effect_row_soundness_suite().expect("effect soundness suite must pass");
     assert!(eff_scenarios >= 12);
 
-    let self_host = run_spine_flagship_self_host_suite().expect("flagship self-host suite must pass");
+    let self_host =
+        run_spine_flagship_self_host_suite().expect("flagship self-host suite must pass");
     assert!(self_host.all_passed);
     assert!(self_host.positive_programs.len() >= 4);
     assert!(self_host.negative_blocks_rejected >= 3);
@@ -204,7 +215,8 @@ pub fn main() -> Int {
     // 5. Live `giftc` CLI binary check for `audit`, `dst`, and `multitarget` subcommands
     let giftc_bin = env!("CARGO_BIN_EXE_giftc");
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let escrow_path = format!("{manifest_dir}/../../examples/blueprints/verified_escrow_design.gift");
+    let escrow_path =
+        format!("{manifest_dir}/../../examples/blueprints/verified_escrow_design.gift");
 
     let audit_out = Command::new(giftc_bin)
         .args(["audit", &escrow_path, "--strict"])

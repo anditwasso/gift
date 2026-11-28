@@ -51,11 +51,11 @@ impl BitemporalChisholmLedger {
     }
 
     pub fn fulfill(&mut self, id: &str) -> bool {
-        if let Some(ob) = self.obligations.get_mut(id) {
-            if ob.status == ObligationStatus::Active {
-                ob.status = ObligationStatus::Fulfilled;
-                return true;
-            }
+        if let Some(ob) = self.obligations.get_mut(id)
+            && ob.status == ObligationStatus::Active
+        {
+            ob.status = ObligationStatus::Fulfilled;
+            return true;
         }
         false
     }

@@ -200,7 +200,7 @@ theorem unresolvedHoleCount_pos_of_mem
     simp only [unresolvedHoleCount]
     cases h_mem with
     | head =>
-      rw [holeWeight_of_unresolved hd h_unres]
+      rw [holeWeight_of_unresolved x h_unres]
       omega
     | tail _ h_tl =>
       have h_pos := ih h_tl
@@ -211,10 +211,9 @@ theorem unresolvedHoleCount_append (a b : List ModuleItem) :
     unresolvedHoleCount (a ++ b) = unresolvedHoleCount a + unresolvedHoleCount b := by
   induction a with
   | nil =>
-    simp only [unresolvedHoleCount]
-    omega
+    simp [unresolvedHoleCount]
   | cons hd tl ih =>
-    simp only [unresolvedHoleCount, ih]
+    simp only [List.cons_append, unresolvedHoleCount, ih]
     omega
 
 /-- `decide()` Hole Conservatism: any module containing an unresolved `decide()` hole

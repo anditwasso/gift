@@ -13,70 +13,86 @@
 //! # Locked Minimal Pareto-Optimal Designs (#15–#18)
 //!
 //! ## Dimension #15 — Cache-Line Isolation & Hot/Cold Field Splitting
-//! - **Pareto-Optimal Design**: Two-tier hot/cold field segregation paired with
+//!
+//!   **Pareto-Optimal Design**: Two-tier hot/cold field segregation paired with
 //!   128-byte false-sharing isolation (`#[repr(align(128))]` [`CachePadded<T>`]),
 //!   covering both 64-byte x86-64 spatial-prefetch pairs and 128-byte ARM64 /
 //!   Apple Silicon L1/L2 cache lines.
-//! - **Selective Control (+0 keywords)**: Driven strictly from compiler-derived
+//!
+//!   **Selective Control (+0 keywords)**: Driven strictly from compiler-derived
 //!   or profile-guided [`FieldAccessProfile`] metadata. Contended atomic counters
 //!   are wrapped in `CachePadded<T>` (`align = 128`, `size = round_up(size, 128)`).
 //!   Cold fields are split into an out-of-line `Box<<Name>Cold>` record only when
 //!   doing so strictly shrinks the hot struct's cache-line footprint (or removes
 //!   at least one full 64-byte line of cold payload).
-//! - **Why Pareto-Optimal**: Eliminates cross-core MESI/MOESI cache-line
+//!
+//!   **Why Pareto-Optimal**: Eliminates cross-core MESI/MOESI cache-line
 //!   ping-pong on contended atomics and maximizes hot L1d density without
 //!   penalizing small all-hot structs with pointer indirection or adding layout
 //!   keywords to the surface grammar.
 //!
 //! ## Dimension #16 — Automatic SoA vs AoS Loop-Projection Lowering
-//! - **Pareto-Optimal Design**: Compiler-driven AoS-to-SoA lowering triggered by
+//!
+//!   **Pareto-Optimal Design**: Compiler-driven AoS-to-SoA lowering triggered by
 //!   exact integer rational projection ratio (`projected_bytes / aos_stride <=
 //!   threshold_bps / 10_000`, default 50%), minimum element count (default 64
 //!   to amortize multi-stream hardware prefetching and TLB entries), and
 //!   whole-element non-escape verification.
-//! - **Selective Control (+0 keywords)**: Developers author normal AoS records
+//!
+//!   **Selective Control (+0 keywords)**: Developers author normal AoS records
 //!   and loops; [`plan_soa_auto_layout`] inspects [`LoopProjectionProfile`] and
 //!   lowers qualifying collections into parallel typed column arrays
 //!   ([`SoaColumnPlan`]) while retaining AoS whenever loops read most fields,
 //!   collections are small, or element addresses escape.
-//! - **Why Pareto-Optimal**: Maximizes cache-line utilization and SIMD
+//!
+//!   **Why Pareto-Optimal**: Maximizes cache-line utilization and SIMD
 //!   vectorization on sparse hot-loop projections without degrading dense
 //!   whole-record accesses or introducing manual AoS/SoA container annotations.
 //!
 //! ## Dimension #17 — Zero-Copy Linear `OwnedBuf` DMA / `io_uring` Transfer
-//! - **Pareto-Optimal Design**: Static linear typestate automaton
+//!
+//!   **Pareto-Optimal Design**: Static linear typestate automaton
 //!   (`Owned -> InFlight { op_id, cancel_requested } -> Owned` on CQE completion,
 //!   or `Owned -> Released` on drop) verified by [`verify_dma_linear_ownership`].
-//! - **Selective Control (+0 keywords)**: `Submit` consumes user-space ownership
+//!
+//!   **Selective Control (+0 keywords)**: `Submit` consumes user-space ownership
 //!   of an `OwnedBuf`; `Cancel` marks the operation cancel-requested *without*
 //!   restoring user-space access; only kernel `Complete` (matching `op_id`)
 //!   restores `Owned`. Any read, write, double-submit, or drop while `InFlight`
 //!   fails statically with `E-DMA-USE-AFTER-SUBMIT`; any buffer remaining
 //!   `InFlight` at scope exit fails with `E-DMA-LEAKED-INFLIGHT`.
-//! - **Why Pareto-Optimal**: Achieves zero-copy kernel-bypass DMA / `io_uring`
+//!
+//!   **Why Pareto-Optimal**: Achieves zero-copy kernel-bypass DMA / `io_uring`
 //!   throughput with zero runtime reference-counting overhead while making
 //!   cancel-UAF structurally unrepresentable at compile time.
 //!
 //! ## Dimension #18 — `.stack_sizes` ELF Section Verifier & Large-Struct Overflow Guard
-//! - **Pareto-Optimal Design**: Two-layer stack safety combining post-codegen
+//!
+//!   **Pareto-Optimal Design**: Two-layer stack safety combining post-codegen
 //!   binary verification of real LLVM/rustc `.stack_sizes` frames in Zone A
 //!   (`core_m0`, hard 16 KiB = 16,384-byte ceiling aligned with
 //!   `stack_bound::MAX_COREM0_STACK_BYTES`, covering both single-frame and
 //!   acyclic call-graph cumulative worst-case depth) with automatic Zone B
 //!   large-struct boxing ([`plan_zone_b_struct_boxing`], promoting structs above
 //!   `ZONE_B_BOX_THRESHOLD_BYTES = 1_024` bytes to `Box<T>`).
-//! - **Selective Control (+0 keywords)**: Eliminates source-vs-machine frame
+//!
+//!   **Selective Control (+0 keywords)**: Eliminates source-vs-machine frame
 //!   drift (register spills, alignment padding) in Zone A with zero runtime
 //!   stack-probing overhead, and prevents Zone B stack-frame blowups from large
 //!   value records without requiring manual `Box<T>` annotations.
-//! - **Why Pareto-Optimal**: Strict zero-overhead binary proof in Zone A paired
+//!
+//!   **Why Pareto-Optimal**: Strict zero-overhead binary proof in Zone A paired
 //!   with selective heap promotion only above the stack-frame threshold in Zone B.
 //!
 //! # Determinism & Hygiene Guarantees
-//! - `#![forbid(unsafe_code)]`
-//! - Zero floating-point types or operations (exact integer rational arithmetic)
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections only (zero hash-based maps/sets)
-//! - Zero linear-scan lookups (all lookups are O(log n) tree lookups)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Zero floating-point types or operations (exact integer rational arithmetic)
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections only (zero hash-based maps/sets)
+//!
+//!   Zero linear-scan lookups (all lookups are O(log n) tree lookups)
 
 use crate::p1_proof_erasure_layout::{FieldLayout, StructLayoutPlan};
 use crate::stack_bound::MAX_COREM0_STACK_BYTES;
@@ -242,8 +258,11 @@ fn pack_fields_deterministic(fields: &[FieldLayout]) -> (Vec<FieldLayout>, usize
     }
     let mut sorted: Vec<FieldLayout> = fields.to_vec();
     sorted.sort_by(|a, b| {
-        (Reverse(a.align), Reverse(a.size), &a.name)
-            .cmp(&(Reverse(b.align), Reverse(b.size), &b.name))
+        (Reverse(a.align), Reverse(a.size), &a.name).cmp(&(
+            Reverse(b.align),
+            Reverse(b.size),
+            &b.name,
+        ))
     });
 
     let mut offset = 0usize;
@@ -449,10 +468,7 @@ pub struct SoaPlan {
 /// Evaluates whether an AoS collection should be lowered to parallel SoA arrays
 /// based on exact integer projected-width ratio, element count, and escape safety.
 #[must_use]
-pub fn plan_soa_auto_layout(
-    layout: &StructLayoutPlan,
-    profile: &LoopProjectionProfile,
-) -> SoaPlan {
+pub fn plan_soa_auto_layout(layout: &StructLayoutPlan, profile: &LoopProjectionProfile) -> SoaPlan {
     let source_fields: &[FieldLayout] = if layout.optimized_fields.is_empty() {
         &layout.original_fields
     } else {
@@ -1238,8 +1254,7 @@ pub fn verify_elf_stack_sizes(
             }
         }
 
-        if !root_failed {
-            if let Some((total_bytes, path)) = memo.get(root) {
+        if !root_failed && let Some((total_bytes, path)) = memo.get(root) {
             per_entrypoint_bytes.insert(root.clone(), *total_bytes);
             if *total_bytes > max_call_chain_bytes {
                 max_call_chain_bytes = *total_bytes;
@@ -1247,7 +1262,7 @@ pub fn verify_elf_stack_sizes(
             }
             if *total_bytes > ceiling_bytes {
                 let formatted = path.join(" -> ");
-                    diagnostics.push(ElfStackDiagnostic {
+                diagnostics.push(ElfStackDiagnostic {
                         code: ERR_ELF_STACK_EXCEEDED.to_string(),
                         symbol: root.clone(),
                         observed_bytes: *total_bytes,
@@ -1257,7 +1272,6 @@ pub fn verify_elf_stack_sizes(
                             "Zone A worst-case .stack_sizes call chain {total_bytes} bytes exceeds ceiling {ceiling_bytes} bytes along: {formatted}"
                         ),
                     });
-                }
             }
         }
     }
@@ -1439,10 +1453,7 @@ mod tests {
         assert!(plan.padded_atomic_fields.contains("tx_counter"));
         assert_eq!(plan.hot_struct_align, 128);
         assert!(plan.cold_split_applied);
-        assert_eq!(
-            plan.cold_struct_name.as_deref(),
-            Some("OrderBookShardCold")
-        );
+        assert_eq!(plan.cold_struct_name.as_deref(), Some("OrderBookShardCold"));
         assert_eq!(plan.cold_fields.len(), 2);
         assert!(plan.cold_struct_size >= 152);
     }
@@ -1463,8 +1474,14 @@ mod tests {
         projected.insert("pos_x".to_string());
         projected.insert("pos_y".to_string());
 
-        let profile =
-            LoopProjectionProfile::with_defaults("integrate_pos", "particles", projected, 4096, 100_000, false);
+        let profile = LoopProjectionProfile::with_defaults(
+            "integrate_pos",
+            "particles",
+            projected,
+            4096,
+            100_000,
+            false,
+        );
 
         let plan = plan_soa_auto_layout(&layout, &profile);
         assert_eq!(plan.decision, SoaDecision::LowerToSoa);
@@ -1489,14 +1506,21 @@ mod tests {
         projected.insert("a".to_string());
         projected.insert("b".to_string());
 
-        let dense_profile =
-            LoopProjectionProfile::with_defaults("sum_all", "pairs", projected.clone(), 1024, 50_000, false);
+        let dense_profile = LoopProjectionProfile::with_defaults(
+            "sum_all",
+            "pairs",
+            projected.clone(),
+            1024,
+            50_000,
+            false,
+        );
         let dense_plan = plan_soa_auto_layout(&layout, &dense_profile);
         assert_eq!(dense_plan.decision, SoaDecision::KeepAos);
         assert_eq!(dense_plan.bandwidth_saved_bps, 0);
 
-        let escaping_profile =
-            LoopProjectionProfile::with_defaults("ffi_scan", "pairs", projected, 1024, 50_000, true);
+        let escaping_profile = LoopProjectionProfile::with_defaults(
+            "ffi_scan", "pairs", projected, 1024, 50_000, true,
+        );
         let escaping_plan = plan_soa_auto_layout(&layout, &escaping_profile);
         assert_eq!(escaping_plan.decision, SoaDecision::KeepAos);
     }
@@ -1612,10 +1636,7 @@ mod tests {
 
     #[test]
     fn test_dim18_zone_b_large_struct_boxing_guard() {
-        let small = make_struct_plan(
-            "SmallHeader",
-            vec![make_field("id", "u64", 8, 8, true)],
-        );
+        let small = make_struct_plan("SmallHeader", vec![make_field("id", "u64", 8, 8, true)]);
         let huge = make_struct_plan(
             "HugeSnapshot",
             vec![make_field("payload", "[u8; 4096]", 4096, 8, true)],

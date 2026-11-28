@@ -10,17 +10,23 @@
 //! lifetime parameter (`'a`) pollution or heap allocation.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]` in both this module and all emitted Rust-0 source
-//! - `#![no_std]`-compatible emitted code using `core::` primitives only
-//! - `ArenaIdx<T>` backed by `core::num::NonZeroU32` (4 bytes, `Copy`, `Option<ArenaIdx<T>>`
+//!
+//!   `#![forbid(unsafe_code)]` in both this module and all emitted Rust-0 source
+//!
+//!   `#![no_std]`-compatible emitted code using `core::` primitives only
+//!
+//!   `ArenaIdx<T>` backed by `core::num::NonZeroU32` (4 bytes, `Copy`, `Option<ArenaIdx<T>>`
 //!   remains 4 bytes via niche optimization, zero `'a` lifetime infection)
-//! - Optional generational `ArenaIdx<T>` backed by `(core::num::NonZeroU32, u32)` (8 bytes,
+//!
+//!   Optional generational `ArenaIdx<T>` backed by `(core::num::NonZeroU32, u32)` (8 bytes,
 //!   `Option<ArenaIdx<T>>` remains 8 bytes via niche optimization) preventing ABA stale-handle
 //!   bugs in O(1)
-//! - `StaticArena<T, const N: usize>` with `const fn new()`, `alloc`, `get`, `get_mut`, `len`,
+//!
+//!   `StaticArena<T, const N: usize>` with `const fn new()`, `alloc`, `get`, `get_mut`, `len`,
 //!   `capacity` (plus `remove` and `get_checked` in generational mode), zero heap allocation,
 //!   and zero panicking unwraps
-//! - Deterministic `BTreeMap`/`BTreeSet` collections, zero linear iterator find scans,
+//!
+//!   Deterministic `BTreeMap`/`BTreeSet` collections, zero linear iterator find scans,
 //!   zero lint-suppression attributes, zero floats, and zero unimplemented stubs
 
 use serde::{Deserialize, Serialize};
@@ -173,9 +179,12 @@ impl core::error::Error for ArenaError {}
 /// Zero-lifetime-pollution, niche-optimized arena handle backed by `core::num::NonZeroU32`.
 ///
 /// Layout guarantees:
-/// - `core::mem::size_of::<ArenaIdx<T>>() == 4`
-/// - `core::mem::size_of::<Option<ArenaIdx<T>>>() == 4`
-/// - Implements `Copy` regardless of whether `T: Copy`
+///
+///   `core::mem::size_of::<ArenaIdx<T>>() == 4`
+///
+///   `core::mem::size_of::<Option<ArenaIdx<T>>>() == 4`
+///
+///   Implements `Copy` regardless of whether `T: Copy`
 #[repr(transparent)]
 pub struct ArenaIdx<T> {
     raw: core::num::NonZeroU32,
@@ -330,9 +339,12 @@ impl<T, const N: usize> Default for StaticArena<T, N> {
 /// Generational, niche-optimized arena handle backed by `(core::num::NonZeroU32, u32)`.
 ///
 /// Layout guarantees:
-/// - `core::mem::size_of::<GenArenaIdx<T>>() == 8`
-/// - `core::mem::size_of::<Option<GenArenaIdx<T>>>() == 8` (via `NonZeroU32` niche)
-/// - Prevents ABA stale-handle aliasing in O(1)
+///
+///   `core::mem::size_of::<GenArenaIdx<T>>() == 8`
+///
+///   `core::mem::size_of::<Option<GenArenaIdx<T>>>() == 8` (via `NonZeroU32` niche)
+///
+///   Prevents ABA stale-handle aliasing in O(1)
 pub struct GenArenaIdx<T> {
     raw: core::num::NonZeroU32,
     generation: u32,
@@ -513,16 +525,18 @@ impl<T, const N: usize> GenStaticArena<T, N> {
                 index: slot_idx,
                 capacity: N,
             })?;
-        let removed = slot.take().ok_or(ArenaError::EmptySlot { index: slot_idx })?;
+        let removed = slot
+            .take()
+            .ok_or(ArenaError::EmptySlot { index: slot_idx })?;
 
         let next_gen = slot_gen.wrapping_add(1);
         *slot_gen = if next_gen == 0 { 1 } else { next_gen };
 
-        if let Ok(slot_u32) = u32::try_from(slot_idx) {
-            if let Some(free_entry) = self.free_list.get_mut(self.free_len) {
-                *free_entry = slot_u32;
-                self.free_len += 1;
-            }
+        if let Ok(slot_u32) = u32::try_from(slot_idx)
+            && let Some(free_entry) = self.free_list.get_mut(self.free_len)
+        {
+            *free_entry = slot_u32;
+            self.free_len += 1;
         }
         self.live_len = self.live_len.saturating_sub(1);
         Ok(removed)
@@ -821,7 +835,10 @@ fn sanitize_type_alias_stem(elem_type: &str) -> String {
 }
 
 fn write_emitted_arena_error(out: &mut String, generational: bool) {
-    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]");
+    let _ = writeln!(
+        out,
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
+    );
     let _ = writeln!(out, "pub enum ArenaError {{");
     let _ = writeln!(out, "    CapacityExceeded {{ capacity: usize }},");
     let _ = writeln!(out, "    IndexOverflow,");
@@ -1457,15 +1474,43 @@ mod tests {
         assert!(emission.source.contains("// @spec(RUST0-ZERO-ALLOC-ARENA)"));
         assert!(emission.source.contains("core::num::NonZeroU32"));
         assert!(emission.source.contains("pub struct ArenaIdx<T>"));
-        assert!(emission.source.contains("pub struct StaticArena<T, const N: usize>"));
+        assert!(
+            emission
+                .source
+                .contains("pub struct StaticArena<T, const N: usize>")
+        );
         assert!(emission.source.contains("pub const fn new() -> Self"));
-        assert!(emission.source.contains("pub fn alloc(&mut self, value: T)"));
-        assert!(emission.source.contains("pub fn get(&self, idx: ArenaIdx<T>)"));
-        assert!(emission.source.contains("pub fn get_mut(&mut self, idx: ArenaIdx<T>)"));
+        assert!(
+            emission
+                .source
+                .contains("pub fn alloc(&mut self, value: T)")
+        );
+        assert!(
+            emission
+                .source
+                .contains("pub fn get(&self, idx: ArenaIdx<T>)")
+        );
+        assert!(
+            emission
+                .source
+                .contains("pub fn get_mut(&mut self, idx: ArenaIdx<T>)")
+        );
         assert!(emission.source.contains("pub const fn len(&self) -> usize"));
-        assert!(emission.source.contains("pub const fn capacity(&self) -> usize"));
-        assert!(emission.source.contains("pub type AstNodeIdx = ArenaIdx<AstNode>;"));
-        assert!(emission.source.contains("pub type AstNodeArena = StaticArena<AstNode, 64>;"));
+        assert!(
+            emission
+                .source
+                .contains("pub const fn capacity(&self) -> usize")
+        );
+        assert!(
+            emission
+                .source
+                .contains("pub type AstNodeIdx = ArenaIdx<AstNode>;")
+        );
+        assert!(
+            emission
+                .source
+                .contains("pub type AstNodeArena = StaticArena<AstNode, 64>;")
+        );
         assert!(!emission.source.contains("generation: u32"));
         assert!(!emission.source.contains("std::"));
         assert!(!emission.source.contains("alloc::"));
@@ -1487,13 +1532,19 @@ mod tests {
 
         assert!(emission.source.contains("generation: u32"));
         assert!(emission.source.contains("StaleGeneration"));
-        assert!(emission.source.contains("pub fn remove(&mut self, idx: ArenaIdx<T>)"));
-        assert!(emission.source.contains("pub fn get_checked(&self, idx: ArenaIdx<T>)"));
         assert!(
             emission
                 .source
-                .contains("pub type CrateGraphEdgeU32Arena = StaticArena<crate::graph::Edge<u32>, 128>;")
+                .contains("pub fn remove(&mut self, idx: ArenaIdx<T>)")
         );
+        assert!(
+            emission
+                .source
+                .contains("pub fn get_checked(&self, idx: ArenaIdx<T>)")
+        );
+        assert!(emission.source.contains(
+            "pub type CrateGraphEdgeU32Arena = StaticArena<crate::graph::Edge<u32>, 128>;"
+        ));
         assert!(!emission.source.contains("unwrap("));
     }
 
@@ -1502,15 +1553,9 @@ mod tests {
         assert!(emit_static_arena_rust0(&ArenaSpec::non_generational("", 8)).is_err());
         assert!(emit_static_arena_rust0(&ArenaSpec::non_generational("   ", 8)).is_err());
         assert!(emit_static_arena_rust0(&ArenaSpec::non_generational("Node", 0)).is_err());
-        assert!(
-            emit_static_arena_rust0(&ArenaSpec::non_generational("Node<'a>", 8)).is_err()
-        );
-        assert!(
-            emit_static_arena_rust0(&ArenaSpec::non_generational("Node<u32", 8)).is_err()
-        );
-        assert!(
-            emit_static_arena_rust0(&ArenaSpec::non_generational("Node; evil", 8)).is_err()
-        );
+        assert!(emit_static_arena_rust0(&ArenaSpec::non_generational("Node<'a>", 8)).is_err());
+        assert!(emit_static_arena_rust0(&ArenaSpec::non_generational("Node<u32", 8)).is_err());
+        assert!(emit_static_arena_rust0(&ArenaSpec::non_generational("Node; evil", 8)).is_err());
     }
 
     #[test]

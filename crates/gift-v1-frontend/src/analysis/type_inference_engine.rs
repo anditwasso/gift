@@ -857,8 +857,7 @@ impl TypeInferEngine {
                 Ok(self.apply(&then_ty))
             }
             InferExpr::Construct { type_name, fields } => {
-                let (constructed_ty, expected_fields) =
-                    self.resolve_construct_target(type_name)?;
+                let (constructed_ty, expected_fields) = self.resolve_construct_target(type_name)?;
                 self.check_construct_fields(env, type_name, fields, &expected_fields)?;
                 Ok(self.apply(&constructed_ty))
             }
@@ -942,8 +941,7 @@ impl TypeInferEngine {
                 self.check_expr(&body_env, body, &expected_resolved)
             }
             (InferExpr::Construct { type_name, fields }, _) => {
-                let (constructed_ty, expected_fields) =
-                    self.resolve_construct_target(type_name)?;
+                let (constructed_ty, expected_fields) = self.resolve_construct_target(type_name)?;
                 // Propagate expected generic type arguments into fields before checking them.
                 self.unify_with_context(&expected_resolved, &constructed_ty, "type construction")?;
                 self.check_construct_fields(env, type_name, fields, &expected_fields)?;
@@ -1196,10 +1194,7 @@ mod tests {
         let map_fresh = engine.instantiate_btree_map(None, Some(vec_fresh.clone()));
         let concrete_map = Ty::Named(
             "BTreeMap".to_string(),
-            vec![
-                Ty::Str,
-                Ty::Named("Vec".to_string(), vec![Ty::Decimal(2)]),
-            ],
+            vec![Ty::Str, Ty::Named("Vec".to_string(), vec![Ty::Decimal(2)])],
         );
         engine
             .unify(&map_fresh, &concrete_map)

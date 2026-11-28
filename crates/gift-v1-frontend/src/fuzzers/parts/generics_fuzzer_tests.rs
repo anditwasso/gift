@@ -47,7 +47,11 @@ fn normalize_generic_calls_is_idempotent_and_specializes_explicit_and_inferred()
     let norm1 = normalize_generic_calls_for_spine(src);
     let norm2 = normalize_generic_calls_for_spine(&norm1);
     assert_eq!(norm1, norm2, "normalizer must be strictly idempotent");
-    assert!(norm1.to_ascii_lowercase().contains("id_mono_int") || norm1.to_ascii_lowercase().contains("id_mono_int"), "norm1 was:\n{norm1}");
+    assert!(
+        norm1.to_ascii_lowercase().contains("id_mono_int")
+            || norm1.to_ascii_lowercase().contains("id_mono_int"),
+        "norm1 was:\n{norm1}"
+    );
     assert!(norm1.to_ascii_lowercase().contains("id_mono_rec"));
     assert!(norm1.to_ascii_lowercase().contains("id_mono_kind"));
 
@@ -217,7 +221,10 @@ fn generic_enum_and_handle_generator_is_deterministic_and_covers_all_constructs(
     assert!(c1.source.contains("Outcome.Ok"));
     assert!(c1.source.contains("Outcome.Err"));
     assert!(c1.source.contains("type Boxed<T> = { val: T };"));
-    assert!(c1.source.contains("fn unwrap_or<T>(b: Boxed<T>, ok: Bool, fallback: T) -> T"));
+    assert!(
+        c1.source
+            .contains("fn unwrap_or<T>(b: Boxed<T>, ok: Bool, fallback: T) -> T")
+    );
     assert!(c1.source.contains("effect Audit"));
     assert!(c1.source.contains("handle Audit"));
     assert!(c1.source.contains("perform Audit.tag"));

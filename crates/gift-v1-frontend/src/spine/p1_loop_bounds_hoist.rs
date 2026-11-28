@@ -15,16 +15,19 @@
 //!
 //! # Soundness Contract (Fail-Closed)
 //!
-//! 1. **Complete Integer Lattice**: [`Interval`] forms a complete lattice over
+//!
+//!   **Complete Integer Lattice**: [`Interval`] forms a complete lattice over
 //!    `i128` with canonical empty bottom (`min > max`) and unbounded top
 //!    (`[i128::MIN, i128::MAX]`). All arithmetic operations use checked `i128`
 //!    math and widen to [`Interval::TOP`] on any overflow, guaranteeing zero
 //!    arithmetic panics and sound over-approximation.
-//! 2. **No Underflow / No Overflow**: Hoisting succeeds if and only if every
+//!
+//!   **No Underflow / No Overflow**: Hoisting succeeds if and only if every
 //!    slice access is proven non-negative (`min >= 0`), strictly within the
 //!    hoisted slice length (`max < hoisted_len`), and—when a static array
 //!    length interval is known—strictly within `0..known_len.min`.
-//! 3. **Borrow-Checker & Panic Equivalence**: Conflicting mutable aliases to
+//!
+//!   **Borrow-Checker & Panic Equivalence**: Conflicting mutable aliases to
 //!    the same slice are rejected; loops that may execute zero iterations when
 //!    an offset or stride widens the hoisted length emit a pre-loop non-empty
 //!    guard so zero-trip executions never introduce a spurious panic.
@@ -647,7 +650,9 @@ pub fn analyze_and_hoist_loop_bounds(loop_spec: &LoopSpec) -> BoundsHoistPlan {
                 ident: acc.array_name.clone(),
             });
         }
-        let entry = access_counts.entry(acc.array_name.clone()).or_insert((0, 0));
+        let entry = access_counts
+            .entry(acc.array_name.clone())
+            .or_insert((0, 0));
         entry.0 += 1;
         if acc.mode.is_mutable() {
             entry.1 += 1;
@@ -730,18 +735,17 @@ pub fn analyze_and_hoist_loop_bounds(loop_spec: &LoopSpec) -> BoundsHoistPlan {
 
             // Obligation 3: When static array length is known, prove strict containment
             // in `0..known_len.min` (fail-closed if any length in known_len could overflow).
-            if let Some(known_len) = acc.known_len {
-                if known_len.is_bottom()
+            if let Some(known_len) = acc.known_len
+                && (known_len.is_bottom()
                     || !known_len.is_non_negative()
-                    || !access_iv.is_strictly_within(0, known_len.min)
-                {
-                    rejections.push(HoistRejectionReason::PotentialOverflow {
-                        array_name: acc.array_name.clone(),
-                        access_interval: access_iv,
-                        known_len,
-                    });
-                    continue;
-                }
+                    || !access_iv.is_strictly_within(0, known_len.min))
+            {
+                rejections.push(HoistRejectionReason::PotentialOverflow {
+                    array_name: acc.array_name.clone(),
+                    access_interval: access_iv,
+                    known_len,
+                });
+                continue;
             }
 
             // Check whether a zero-trip guard is required to preserve panic equivalence.
@@ -899,12 +903,21 @@ mod tests {
 
         assert_eq!(a.add(b), Interval::new(6, 15));
         assert_eq!(a.sub(b), Interval::new(-8, 1));
-        assert_eq!(Interval::new(-2, 3).mul(Interval::new(-4, 5)), Interval::new(-12, 15));
+        assert_eq!(
+            Interval::new(-2, 3).mul(Interval::new(-4, 5)),
+            Interval::new(-12, 15)
+        );
         assert_eq!(Interval::new(-3, 7).neg(), Interval::new(-7, 3));
 
         // Sound overflow widening to TOP.
-        assert_eq!(Interval::point(i128::MAX).add(Interval::point(1)), Interval::TOP);
-        assert_eq!(Interval::point(i128::MAX).mul(Interval::point(2)), Interval::TOP);
+        assert_eq!(
+            Interval::point(i128::MAX).add(Interval::point(1)),
+            Interval::TOP
+        );
+        assert_eq!(
+            Interval::point(i128::MAX).mul(Interval::point(2)),
+            Interval::TOP
+        );
 
         // Predicates.
         assert!(Interval::new(0, 9).is_non_negative());
@@ -915,7 +928,10 @@ mod tests {
         assert!(!Interval::new(-1, 5).is_strictly_within(0, 10));
 
         // Widening.
-        assert_eq!(Interval::new(0, 4).widen(Interval::new(0, 8)), Interval::new(0, i128::MAX));
+        assert_eq!(
+            Interval::new(0, 4).widen(Interval::new(0, 8)),
+            Interval::new(0, i128::MAX)
+        );
     }
 
     #[test]
@@ -934,7 +950,10 @@ mod tests {
         assert_eq!(plan.eliminated_bounds_checks, 1);
         assert!(!plan.requires_non_empty_guard);
         assert_eq!(plan.hoisted_bindings.len(), 1);
-        assert_eq!(plan.hoisted_bindings[0].narrowing_stmt, "let arr_slice = &arr[..n];");
+        assert_eq!(
+            plan.hoisted_bindings[0].narrowing_stmt,
+            "let arr_slice = &arr[..n];"
+        );
         assert_eq!(plan.hoisted_bindings[0].iter_expr, "arr_slice.iter()");
 
         let code = plan.emitted_rust0.as_deref().unwrap_or("");
@@ -954,7 +973,10 @@ mod tests {
 
         let plan = analyze_and_hoist_loop_bounds(&spec);
         assert!(plan.is_hoisted());
-        assert_eq!(plan.hoisted_bindings[0].access_interval, Interval::new(1, 63));
+        assert_eq!(
+            plan.hoisted_bindings[0].access_interval,
+            Interval::new(1, 63)
+        );
         assert_eq!(plan.hoisted_bindings[0].hoisted_len_bound, 64);
         assert_eq!(plan.hoisted_bindings[0].hoisted_len_expr, "n + 1");
         assert_eq!(
@@ -1000,7 +1022,10 @@ mod tests {
 
         let plan = analyze_and_hoist_loop_bounds(&spec);
         assert!(plan.is_hoisted());
-        assert_eq!(plan.hoisted_bindings[0].access_interval, Interval::new(0, 30));
+        assert_eq!(
+            plan.hoisted_bindings[0].access_interval,
+            Interval::new(0, 30)
+        );
         assert_eq!(
             plan.hoisted_bindings[0].narrowing_stmt,
             "let prev_slice = &prev[..n - 1];"
@@ -1100,7 +1125,10 @@ mod tests {
         let plan = analyze_and_hoist_loop_bounds(&spec);
         assert!(plan.is_hoisted());
         assert!(plan.requires_non_empty_guard);
-        assert_eq!(plan.hoisted_bindings[0].access_interval, Interval::new(0, 30));
+        assert_eq!(
+            plan.hoisted_bindings[0].access_interval,
+            Interval::new(0, 30)
+        );
         assert_eq!(plan.hoisted_bindings[0].hoisted_len_bound, 31);
 
         let code = plan.emitted_rust0.as_deref().unwrap_or("");

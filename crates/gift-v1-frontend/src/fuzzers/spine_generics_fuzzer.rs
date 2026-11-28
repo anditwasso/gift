@@ -8,12 +8,17 @@
 //! Verifier.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules (`combinatorial_fuzzer`,
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules (`combinatorial_fuzzer`,
 //!   `spine_driver`, `surface_desugarer`, `vm_full_compiler`)
-//! - Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
-//! - Zero `gen` keyword usage (Rust 2024 compliant)
-//! - Zero `unused_variables` or `dead_code` warnings under live `rustc -O3 -D warnings`
+//!
+//!   Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
+//!
+//!   Zero `gen` keyword usage (Rust 2024 compliant)
+//!
+//!   Zero `unused_variables` or `dead_code` warnings under live `rustc -O3 -D warnings`
 
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
 use crate::rust_codegen_quality_auditor::audit_emitted_rust_artifact;
@@ -528,7 +533,11 @@ fn generate_invalid_conflicting_type_param(seed: u64, rng: &mut SplitMix64) -> G
     let mut used = BTreeSet::new();
     let fn_name = fresh_lower(rng, &mut used, "must_match");
     let n = rng.range_i128(1, 200);
-    let b_lit = if rng.next_usize(2) == 0 { "true" } else { "false" };
+    let b_lit = if rng.next_usize(2) == 0 {
+        "true"
+    } else {
+        "false"
+    };
 
     let source = if rng.next_usize(2) == 0 {
         format!(
@@ -567,7 +576,11 @@ fn generate_invalid_conflicting_type_param(seed: u64, rng: &mut SplitMix64) -> G
 fn generate_invalid_explicit_type_arg_mismatch(seed: u64, rng: &mut SplitMix64) -> GenericFuzzCase {
     let mut used = BTreeSet::new();
     let n = rng.range_i128(1, 200);
-    let b_lit = if rng.next_usize(2) == 0 { "true" } else { "false" };
+    let b_lit = if rng.next_usize(2) == 0 {
+        "true"
+    } else {
+        "false"
+    };
 
     let source = if rng.next_usize(2) == 0 {
         let id_fn = fresh_lower(rng, &mut used, "id");
@@ -747,12 +760,20 @@ fn evaluate_single_generic_case(case: &GenericFuzzCase) -> GenericVerdict {
             ));
         }
     };
-    if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+    if !built
+        .rust_artifact
+        .lib_rs
+        .contains("#![forbid(unsafe_code)]")
+    {
         return GenericVerdict::Failed(
             "Rust-0 output missing `#![forbid(unsafe_code)]`".to_string(),
         );
     }
-    if !built.rust_artifact.cargo_toml.contains("edition = \"2024\"") {
+    if !built
+        .rust_artifact
+        .cargo_toml
+        .contains("edition = \"2024\"")
+    {
         return GenericVerdict::Failed(
             "Rust-0 Cargo.toml missing `edition = \"2024\"`".to_string(),
         );
@@ -786,10 +807,7 @@ fn evaluate_single_generic_case(case: &GenericFuzzCase) -> GenericVerdict {
                     .iter()
                     .map(|d| format!("[{}] {}", d.code, d.message))
                     .collect();
-                GenericVerdict::Failed(format!(
-                    "spine_run_source failed: {}",
-                    rendered.join("; ")
-                ))
+                GenericVerdict::Failed(format!("spine_run_source failed: {}", rendered.join("; ")))
             }
         }
     } else {
@@ -950,7 +968,11 @@ pub fn run_generics_live_rustc_differential_batch(
             }
         };
 
-        if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+        if !built
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+        {
             report.rustc_warnings_or_errors.push(format!(
                 "case #{idx} (seed=0x{:016x}): generated Rust-0 missing `#![forbid(unsafe_code)]`",
                 case.seed
@@ -989,9 +1011,10 @@ pub fn run_generics_live_rustc_differential_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -1029,13 +1052,17 @@ pub fn run_generics_live_rustc_differential_batch(
         }
     };
 
-    let stderr_text = String::from_utf8_lossy(&compile_out.stderr).trim().to_string();
+    let stderr_text = String::from_utf8_lossy(&compile_out.stderr)
+        .trim()
+        .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1072,10 +1099,10 @@ pub fn run_generics_live_rustc_differential_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -1316,7 +1343,11 @@ fn generate_invalid_nested_type_mismatch(seed: u64, rng: &mut SplitMix64) -> Gen
     let id_fn = fresh_lower(rng, &mut used, "id");
     let mm_fn = fresh_lower(rng, &mut used, "must_match");
     let n = rng.range_i128(1, 200);
-    let b_lit = if rng.next_usize(2) == 0 { "true" } else { "false" };
+    let b_lit = if rng.next_usize(2) == 0 {
+        "true"
+    } else {
+        "false"
+    };
 
     let source = format!(
         "fn {id_fn}<T>(x: T) -> T {{\n\
@@ -1346,7 +1377,11 @@ fn generate_invalid_generic_record_field_mismatch(
     let mut used = BTreeSet::new();
     let id_fn = fresh_lower(rng, &mut used, "id");
     let n = rng.range_i128(1, 200);
-    let b_lit = if rng.next_usize(2) == 0 { "true" } else { "false" };
+    let b_lit = if rng.next_usize(2) == 0 {
+        "true"
+    } else {
+        "false"
+    };
 
     let source = format!(
         "type Pair<A, B> = {{ first: A, second: B }};\n\n\
@@ -1375,7 +1410,11 @@ fn generate_invalid_piped_nested_mismatch(seed: u64, rng: &mut SplitMix64) -> Ge
     let id_fn = fresh_lower(rng, &mut used, "id");
     let mm_fn = fresh_lower(rng, &mut used, "must_match");
     let n = rng.range_i128(1, 200);
-    let b_lit = if rng.next_usize(2) == 0 { "true" } else { "false" };
+    let b_lit = if rng.next_usize(2) == 0 {
+        "true"
+    } else {
+        "false"
+    };
 
     let source = format!(
         "fn {id_fn}<T>(x: T) -> T {{\n\
@@ -1566,7 +1605,11 @@ pub fn run_nested_generics_live_rustc_batch(
             }
         };
 
-        if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+        if !built
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+        {
             report.rustc_warnings_or_errors.push(format!(
                 "nested case #{idx} (seed=0x{:016x}): generated Rust-0 missing `#![forbid(unsafe_code)]`",
                 case.seed
@@ -1605,9 +1648,10 @@ pub fn run_nested_generics_live_rustc_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -1645,13 +1689,17 @@ pub fn run_nested_generics_live_rustc_batch(
         }
     };
 
-    let stderr_text = String::from_utf8_lossy(&compile_out.stderr).trim().to_string();
+    let stderr_text = String::from_utf8_lossy(&compile_out.stderr)
+        .trim()
+        .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1688,10 +1736,10 @@ pub fn run_nested_generics_live_rustc_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -1722,15 +1770,20 @@ pub fn run_nested_generics_live_rustc_batch(
 // ============================================================================
 
 /// Deterministically generates a `.gift` program combining:
-/// - Generic unit-variant enum `type Outcome<T, E> = Ok | Err;` in type
+///
+///   Generic unit-variant enum `type Outcome<T, E> = Ok | Err;` in type
 ///   positions (`Outcome<Int, String>`) and variant expressions/patterns
 ///   (`Outcome.Ok`, `Outcome.Err`),
-/// - Generic record `type Boxed<T> = { val: T };`,
-/// - Generic helper `fn unwrap_or<T>(b: Boxed<T>, ok: Bool, fallback: T) -> T`,
-/// - `effect Audit { fn tag(x: Int) -> Int; }` with a top-level
+///
+///   Generic record `type Boxed<T> = { val: T };`,
+///
+///   Generic helper `fn unwrap_or<T>(b: Boxed<T>, ok: Bool, fallback: T) -> T`,
+///
+///   `effect Audit { fn tag(x: Int) -> Int; }` with a top-level
 ///   `handle Audit { fn tag(x: Int) -> Int { x +? k } }` block and
 ///   `perform Audit.tag(...)` calls,
-/// - Checked integer and boolean operators (`/?`, `%?`, `&&`, `||`, `!`),
+///
+///   Checked integer and boolean operators (`/?`, `%?`, `&&`, `||`, `!`),
 /// alongside its independent exact `i128` Rust arithmetic oracle.
 fn generate_generic_enum_and_handle_case(seed: u64, rng: &mut SplitMix64) -> GenericFuzzCase {
     let base_a = rng.range_i128(20, 400);
@@ -1868,17 +1921,18 @@ pub fn run_generic_enum_and_handle_fuzzer(base_seed: u64, count: usize) -> Resul
         let crate_name = format!("gen_enum_handle_{idx}_{:016x}", case.seed);
 
         let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
-            let built = spine_build_source(&crate_name, &file_name, &case.source).map_err(|diags| {
-                let rendered: Vec<String> = diags
-                    .iter()
-                    .map(|d| format!("[{}] ({}): {}", d.code, d.stage, d.message))
-                    .collect();
-                format!(
-                    "case #{idx} (seed=0x{:016x}): spine_build_source failed: {}",
-                    case.seed,
-                    rendered.join("; ")
-                )
-            })?;
+            let built =
+                spine_build_source(&crate_name, &file_name, &case.source).map_err(|diags| {
+                    let rendered: Vec<String> = diags
+                        .iter()
+                        .map(|d| format!("[{}] ({}): {}", d.code, d.stage, d.message))
+                        .collect();
+                    format!(
+                        "case #{idx} (seed=0x{:016x}): spine_build_source failed: {}",
+                        case.seed,
+                        rendered.join("; ")
+                    )
+                })?;
 
             if !built.check_report.diagnostics.is_empty() {
                 let rendered: Vec<String> = built
@@ -1948,7 +2002,6 @@ pub fn run_generic_enum_and_handle_fuzzer(base_seed: u64, count: usize) -> Resul
 
     Ok(passed)
 }
-
 
 // ============================================================================
 // Unit Tests

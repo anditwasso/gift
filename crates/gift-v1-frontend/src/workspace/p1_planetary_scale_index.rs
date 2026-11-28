@@ -13,20 +13,24 @@
 //!
 //! ## Architectural Invariants
 //!
-//! 1. **Compact Module Interface Stubs (`CompactGfi1Stub`)**: Retains only the
+//!
+//!   **Compact Module Interface Stubs (`CompactGfi1Stub`)**: Retains only the
 //!    module identifier, 32-byte SHA-256 `interface_hash`, sorted exported
 //!    symbol set, and sorted direct dependency module set (~128 B baseline per
 //!    module).
-//! 2. **Deterministic Sharded Symbol Table (`ShardedSymbolIndex`)**: Partitions
+//!
+//!   **Deterministic Sharded Symbol Table (`ShardedSymbolIndex`)**: Partitions
 //!    qualified symbols across deterministic shard buckets
 //!    (`BTreeMap<u8, BTreeMap<String, SymbolLoc>>`) using a platform-invariant
 //!    64-bit FNV-1a bucket assignment, supporting O(log N) lookup and
 //!    order-invariant parallel shard construction.
-//! 3. **Strictly Bounded Streaming CST Cache (`BoundedCstCache`)**: Enforces
+//!
+//!   **Strictly Bounded Streaming CST Cache (`BoundedCstCache`)**: Enforces
 //!    both `max_resident_bytes` and `max_resident_modules` ceilings via a
 //!    deterministic logical clock (`BTreeMap<u64, String>`), guaranteeing
 //!    resident RAM stays strictly bounded regardless of total repository LOC.
-//! 4. **Exact Integer Memory Budgeting (`estimate_monorepo_memory_budget`)**:
+//!
+//!   **Exact Integer Memory Budgeting (`estimate_monorepo_memory_budget`)**:
 //!    Computes exact stub RAM, bounded CST cache RAM, naive full-AST RAM, and
 //!    integer-scaled compression metrics with zero floating-point arithmetic.
 
@@ -445,7 +449,10 @@ impl ShardedSymbolIndex {
     /// Estimates total resident RAM consumed by all stored `CompactGfi1Stub`
     /// records in bytes.
     pub fn estimated_stub_ram_bytes(&self) -> usize {
-        self.stubs.values().map(CompactGfi1Stub::estimated_bytes).sum()
+        self.stubs
+            .values()
+            .map(CompactGfi1Stub::estimated_bytes)
+            .sum()
     }
 
     /// Computes distribution statistics across all shard buckets.
@@ -607,8 +614,10 @@ pub struct CstCacheStats {
 /// eviction (`BTreeMap<u64, String>`).
 ///
 /// Guarantees that at every point in time:
-/// - `resident_bytes <= max_resident_bytes`
-/// - `resident_modules <= max_resident_modules`
+///
+///   `resident_bytes <= max_resident_bytes`
+///
+///   `resident_modules <= max_resident_modules`
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoundedCstCache {
     max_resident_bytes: usize,
@@ -985,11 +994,7 @@ pub struct PlanetaryScaleWorkspaceIndex {
 impl PlanetaryScaleWorkspaceIndex {
     /// Creates an integrated workspace index with explicit shard count and
     /// strict resident CST memory bounds.
-    pub fn new(
-        shard_count: u8,
-        max_resident_bytes: usize,
-        max_resident_modules: usize,
-    ) -> Self {
+    pub fn new(shard_count: u8, max_resident_bytes: usize, max_resident_modules: usize) -> Self {
         Self {
             symbol_index: ShardedSymbolIndex::new(shard_count),
             cst_cache: BoundedCstCache::new(max_resident_bytes, max_resident_modules),
@@ -1085,7 +1090,11 @@ mod tests {
         assert!(index.lookup("app::orders::legacy_fn").is_some());
 
         // Replace with v2 removing `legacy_fn` and adding `settle`.
-        let v2 = make_stub("app::orders", &["create", "cancel", "settle"], &["core::ledger"]);
+        let v2 = make_stub(
+            "app::orders",
+            &["create", "cancel", "settle"],
+            &["core::ledger"],
+        );
         assert_eq!(index.upsert_stub(v2), 3);
         assert_eq!(index.total_modules(), 1);
         assert_eq!(index.total_symbols(), 3);
@@ -1248,7 +1257,8 @@ mod tests {
             }
 
             let stub = CompactGfi1Stub::from_exports_and_deps(mod_id, exports, deps);
-            let outcome = engine.ingest_streaming_module(stub, SIMULATED_CST_BYTES, 1_200, Vec::new());
+            let outcome =
+                engine.ingest_streaming_module(stub, SIMULATED_CST_BYTES, 1_200, Vec::new());
             assert!(matches!(outcome, CstInsertOutcome::Inserted { .. }));
 
             // Strict bound proof at every streaming step:
@@ -1262,7 +1272,10 @@ mod tests {
 
         let shard_stats = engine.symbol_index.stats();
         assert_eq!(shard_stats.shard_count, DEFAULT_SHARD_COUNT);
-        assert_eq!(shard_stats.non_empty_shards, usize::from(DEFAULT_SHARD_COUNT));
+        assert_eq!(
+            shard_stats.non_empty_shards,
+            usize::from(DEFAULT_SHARD_COUNT)
+        );
         assert!(shard_stats.min_shard_symbols > 0);
 
         // Verify O(log N) resolution of earliest (evicted CST) and latest (resident CST) symbols.
@@ -1273,7 +1286,11 @@ mod tests {
         assert!(!first_resident);
 
         let last_idx = TOTAL_MODULES - 1;
-        let last_key = format!("repo::pkg_{:02}::m_{:05}::run_{last_idx}", last_idx % 32, last_idx);
+        let last_key = format!(
+            "repo::pkg_{:02}::m_{:05}::run_{last_idx}",
+            last_idx % 32,
+            last_idx
+        );
         let (last_loc, last_resident) = engine
             .resolve_symbol(&last_key)
             .expect("last module symbol must remain indexed");
@@ -1303,7 +1320,10 @@ mod tests {
         assert_eq!(planetary.total_loc, 100_000_000);
         assert_eq!(planetary.scale_tier, ScaleTier::PlanetaryMonorepo);
         assert_eq!(planetary.stub_ram_bytes, 25_600_000);
-        assert_eq!(planetary.bounded_cst_cache_bytes, DEFAULT_CST_CACHE_MAX_BYTES as u64);
+        assert_eq!(
+            planetary.bounded_cst_cache_bytes,
+            DEFAULT_CST_CACHE_MAX_BYTES as u64
+        );
         assert_eq!(planetary.naive_full_ast_ram_bytes, 51_200_000_000);
         assert_eq!(planetary.compression_ratio_x100, 200_000);
         assert!(planetary.total_savings_bps >= 9_980);
@@ -1322,7 +1342,10 @@ mod tests {
     fn test_serde_roundtrip_and_scale_tier_display() {
         let report = estimate_monorepo_memory_budget(10_000, 250);
         assert_eq!(report.scale_tier, ScaleTier::LargeMonorepo);
-        assert_eq!(format!("{}", report.scale_tier), "LargeMonorepo (1M-10M LOC)");
+        assert_eq!(
+            format!("{}", report.scale_tier),
+            "LargeMonorepo (1M-10M LOC)"
+        );
 
         let json = serde_json::to_string(&report).expect("serialize ScaleMemoryReport");
         let decoded: ScaleMemoryReport =

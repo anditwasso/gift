@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
-
 //! Dual-backend differential equivalence tests for the canonical Gift surface.
 //!
 //! Verification chain (each link must hold independently):
@@ -18,7 +17,6 @@
 //! Comparing two independent execution paths catches semantic drift that hand-written
 //! reference implementations might share with the source under test.
 
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,11 +24,9 @@ use std::process::Command;
 use gift_cli::{cmd_check, cmd_run, compile_v24};
 use gift_v1_frontend::v27_unified_direct_lower::{emit_rust0, rename_decide};
 
-
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
-
 
 fn collect_gift_files(dir: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = fs::read_dir(dir)
@@ -42,26 +38,21 @@ fn collect_gift_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-
 fn programs() -> Vec<PathBuf> {
     collect_gift_files(&repo_root().join("examples/basics"))
 }
-
 
 fn systems_examples() -> Vec<PathBuf> {
     collect_gift_files(&repo_root().join("examples/systems"))
 }
 
-
 fn ui_pass_programs() -> Vec<PathBuf> {
     collect_gift_files(&repo_root().join("tests/ui/pass"))
 }
 
-
 fn negative_programs() -> Vec<PathBuf> {
     collect_gift_files(&repo_root().join("tests/ui/fail"))
 }
-
 
 fn name_of(path: &Path) -> String {
     path.file_name()
@@ -70,16 +61,13 @@ fn name_of(path: &Path) -> String {
         .to_string()
 }
 
-
 fn is_negative(path: &Path) -> bool {
     let name = name_of(path);
     name.starts_with("reject_") || name.contains("_reject_")
 }
 
-
 /// Positive fixtures excluded from execution differential checks (`03` crosses a Zone C port with no bound host in the interpreter).
 const NON_EXECUTABLE: &[&str] = &["03_port_boundary_audit.gift"];
-
 
 /// Parses `//~ ERROR <CODE>` directives from a negative UI fixture.
 ///
@@ -90,11 +78,7 @@ fn extract_ui_expected_errors(source: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (idx, line) in source.lines().enumerate() {
         if let Some((prefix, rest)) = line.split_once("//~ ERROR ") {
-            let code = rest
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .trim();
+            let code = rest.split_whitespace().next().unwrap_or("").trim();
             if !code.is_empty() {
                 let target_line = if prefix.trim().is_empty() {
                     idx + 2
@@ -107,7 +91,6 @@ fn extract_ui_expected_errors(source: &str) -> Vec<(usize, String)> {
     }
     out
 }
-
 
 /// Checks whether `text` contains `code` as a standalone diagnostic code token
 /// (not as a loose prefix/substring of a longer code).
@@ -133,41 +116,32 @@ fn contains_exact_code(text: &str, code: &str) -> bool {
     false
 }
 
-
 /// Extracts a 1-based line number from a single diagnostic line if present
 /// (supports both `CODE:line:col:` and `(line:col)` formats).
 fn extract_diag_line(diag_line: &str) -> Option<usize> {
     for token in diag_line.split_whitespace() {
-        let trimmed =
-            token.trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ',' | ';'));
+        let trimmed = token.trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ',' | ';'));
         let mut triple = trimmed.split(':');
         if let (Some(first), Some(second), Some(third)) =
             (triple.next(), triple.next(), triple.next())
+            && (first.starts_with("E-") || first.starts_with("W-"))
+            && third.parse::<usize>().is_ok()
+            && let Ok(line) = second.parse::<usize>()
+            && line > 0
         {
-            if (first.starts_with("E-") || first.starts_with("W-"))
-                && third.parse::<usize>().is_ok()
-            {
-                if let Ok(line) = second.parse::<usize>() {
-                    if line > 0 {
-                        return Some(line);
-                    }
-                }
-            }
+            return Some(line);
         }
         let mut pair = trimmed.split(':');
-        if let (Some(l), Some(c), None) = (pair.next(), pair.next(), pair.next()) {
-            if c.parse::<usize>().is_ok() {
-                if let Ok(line) = l.parse::<usize>() {
-                    if line > 0 {
-                        return Some(line);
-                    }
-                }
-            }
+        if let (Some(l), Some(c), None) = (pair.next(), pair.next(), pair.next())
+            && c.parse::<usize>().is_ok()
+            && let Ok(line) = l.parse::<usize>()
+            && line > 0
+        {
+            return Some(line);
         }
     }
     None
 }
-
 
 fn assert_diagnostic_matches(name: &str, err: &str, expected_line: usize, expected_code: &str) {
     let matching_lines: Vec<&str> = err
@@ -190,7 +164,6 @@ fn assert_diagnostic_matches(name: &str, err: &str, expected_line: usize, expect
         );
     }
 }
-
 
 #[test]
 fn gate74_1_positive_programs_check_clean() {
@@ -247,7 +220,6 @@ fn gate74_1_positive_programs_check_clean() {
     }
 }
 
-
 #[test]
 fn gate74_2_negative_programs_hit_declared_codes() {
     let fixtures = negative_programs();
@@ -259,8 +231,8 @@ fn gate74_2_negative_programs_hit_declared_codes() {
 
     for path in &fixtures {
         let name = name_of(path);
-        let src = fs::read_to_string(path)
-            .unwrap_or_else(|e| panic!("读取负例 `{name}` 失败: {e}"));
+        let src =
+            fs::read_to_string(path).unwrap_or_else(|e| panic!("读取负例 `{name}` 失败: {e}"));
         let line_count = src.lines().count();
         let expected = extract_ui_expected_errors(&src);
         assert!(
@@ -281,7 +253,6 @@ fn gate74_2_negative_programs_hit_declared_codes() {
         }
     }
 }
-
 
 #[test]
 #[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
@@ -315,8 +286,8 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
 
     for path in &sources {
         let name = name_of(path);
-        let via_interp = cmd_run(path, 100_000)
-            .unwrap_or_else(|e| panic!("`{name}` 解释执行失败：{e}"));
+        let via_interp =
+            cmd_run(path, 100_000).unwrap_or_else(|e| panic!("`{name}` 解释执行失败：{e}"));
 
         let src = fs::read_to_string(path).expect("读取源码");
         let mut module =
@@ -368,25 +339,20 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
     let _ = fs::remove_dir_all(&work);
 }
 
-
 #[test]
 fn gate74_4_legacy_surface_is_gone() {
     // The retired 30-keyword surface must be rejected with the dedicated migration diagnostic and no bypass flag.
     let dir = std::env::temp_dir().join(format!("gift_gate74_legacy_{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
     let file = dir.join("legacy.gift");
-    fs::write(&file, "fn main() -> Int {\n    return 1200 +? 1;\n}\n")
-        .expect("写入 legacy 夹具");
-    let err = cmd_check(&file, false)
-        .err()
-        .expect("legacy 表层必须被拒绝");
+    fs::write(&file, "fn main() -> Int {\n    return 1200 +? 1;\n}\n").expect("写入 legacy 夹具");
+    let err = cmd_check(&file, false).expect_err("legacy 表层必须被拒绝");
     assert!(
         contains_exact_code(&err, "E-MIG-LEGACY-SURFACE-REMOVED"),
         "legacy 拒绝码必须为 E-MIG-LEGACY-SURFACE-REMOVED，实际：\n{err}"
     );
     let _ = fs::remove_dir_all(&dir);
 }
-
 
 #[test]
 fn ui_fail_fixtures_all_declare_and_match_error_directives() {

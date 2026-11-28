@@ -299,12 +299,11 @@ fn extract_perf_loop_summaries(
             pending_cap = Some(cap);
         }
 
-        if trimmed.contains("with_capacity(") {
-            if let Some(binding) = extract_binding_name_before_eq(trimmed) {
+        if trimmed.contains("with_capacity(")
+            && let Some(binding) = extract_binding_name_before_eq(trimmed) {
                 preallocated.insert(binding.clone());
                 current_summary.preallocated_bindings.insert(binding);
             }
-        }
 
         if let Some(fn_name) = extract_ident_after_prefix(trimmed, "fn ")
             .or_else(|| extract_ident_after_prefix(trimmed, "pub fn "))
@@ -338,9 +337,9 @@ fn extract_perf_loop_summaries(
 
             let mut iter_var = "item".to_string();
             let mut collection = "items".to_string();
-            if opens_for {
-                if let Some(rest) = trimmed.strip_prefix("for ") {
-                    if let Some((lhs, rhs)) = rest.split_once(" in ") {
+            if opens_for
+                && let Some(rest) = trimmed.strip_prefix("for ")
+                    && let Some((lhs, rhs)) = rest.split_once(" in ") {
                         let v = lhs.trim();
                         if !v.is_empty() {
                             iter_var = v.to_string();
@@ -350,8 +349,6 @@ fn extract_perf_loop_summaries(
                             collection = col.to_string();
                         }
                     }
-                }
-            }
 
             let outer_info = loop_stack.last().cloned();
             loop_stack.push((brace_depth, iter_var.clone(), collection.clone()));
@@ -361,8 +358,8 @@ fn extract_perf_loop_summaries(
             current_summary.zone_a_loop_cap = pending_cap.take();
             current_summary.preallocated_bindings = preallocated.clone();
 
-            if depth >= 2 {
-                if let Some((_, outer_var, outer_col)) = outer_info {
+            if depth >= 2
+                && let Some((_, outer_var, outer_col)) = outer_info {
                     current_summary.nested_scans.push(NestedScanSite {
                         outer_iter_var: outer_var,
                         outer_collection: outer_col,
@@ -375,7 +372,6 @@ fn extract_perf_loop_summaries(
                         span: SourceSpan::new(file_name, line_num, 1),
                     });
                 }
-            }
         }
 
         if current_summary.nesting_depth > 0 {

@@ -425,13 +425,19 @@ pub fn render_layered_svg(title: &str, nodes: &[SvgNode], edges: &[SvgEdge]) -> 
         svg,
         "    <marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\">"
     );
-    let _ = writeln!(svg, "      <path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#475569\"/>");
+    let _ = writeln!(
+        svg,
+        "      <path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#475569\"/>"
+    );
     let _ = writeln!(svg, "    </marker>");
     let _ = writeln!(
         svg,
         "    <marker id=\"arrow-back\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\">"
     );
-    let _ = writeln!(svg, "      <path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#e11d48\"/>");
+    let _ = writeln!(
+        svg,
+        "      <path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#e11d48\"/>"
+    );
     let _ = writeln!(svg, "    </marker>");
     let _ = writeln!(svg, "  </defs>");
 
@@ -519,9 +525,8 @@ pub fn render_layered_svg(title: &str, nodes: &[SvgNode], edges: &[SvgEdge]) -> 
             let cx = ux + NODE_W + 56.0 + offset_slot * 14.0;
             let cy1 = uy - 10.0;
             let cy2 = uy + NODE_H + 10.0;
-            let d = format!(
-                "M {sx:.1} {sy:.1} C {cx:.1} {cy1:.1}, {cx:.1} {cy2:.1}, {tx:.1} {ty:.1}"
-            );
+            let d =
+                format!("M {sx:.1} {sy:.1} C {cx:.1} {cy1:.1}, {cx:.1} {cy2:.1}, {tx:.1} {ty:.1}");
             (d, cx - 8.0, uy + NODE_H / 2.0, "#e11d48", "arrow-back")
         } else if node_layers[v] > node_layers[u] {
             // Standard downward Sugiyama edge.
@@ -548,9 +553,8 @@ pub fn render_layered_svg(title: &str, nodes: &[SvgNode], edges: &[SvgEdge]) -> 
             let ty = vy - 2.0;
             let lift = 36.0 + offset_slot.abs() * 14.0;
             let cy = uy - lift;
-            let d = format!(
-                "M {sx:.1} {sy:.1} C {sx:.1} {cy:.1}, {tx:.1} {cy:.1}, {tx:.1} {ty:.1}"
-            );
+            let d =
+                format!("M {sx:.1} {sy:.1} C {sx:.1} {cy:.1}, {tx:.1} {cy:.1}, {tx:.1} {ty:.1}");
             let mx = (sx + tx) / 2.0;
             let my = 0.25 * sy + 0.75 * cy;
             (d, mx, my, "#475569", "arrow")
@@ -563,9 +567,8 @@ pub fn render_layered_svg(title: &str, nodes: &[SvgNode], edges: &[SvgEdge]) -> 
             let tx = vx + NODE_W + 2.0;
             let ty = vy + NODE_H / 2.0;
             let cx = ux.max(vx) + NODE_W + 58.0 + bump;
-            let d = format!(
-                "M {sx:.1} {sy:.1} C {cx:.1} {sy:.1}, {cx:.1} {ty:.1}, {tx:.1} {ty:.1}"
-            );
+            let d =
+                format!("M {sx:.1} {sy:.1} C {cx:.1} {sy:.1}, {cx:.1} {ty:.1}, {tx:.1} {ty:.1}");
             let mx = 0.25 * (sx + tx) / 2.0 + 0.75 * cx;
             let my = (sy + ty) / 2.0;
             (d, mx, my, "#e11d48", "arrow-back")
@@ -733,8 +736,8 @@ pub fn render_sequence_svg(
     let has_self_msg = messages.iter().any(|(from, to, _, _)| from == to);
     let extra_right = if has_self_msg { 96.0 } else { 0.0 };
 
-    let content_w = (num_actors as f64) * ACTOR_W
-        + ((num_actors.saturating_sub(1)) as f64) * ACTOR_GAP;
+    let content_w =
+        (num_actors as f64) * ACTOR_W + ((num_actors.saturating_sub(1)) as f64) * ACTOR_GAP;
     let svg_w = (content_w + 2.0 * MARGIN_X + extra_right).max(640.0);
 
     let top_actor_y = HEADER_H + 14.0;
@@ -758,13 +761,19 @@ pub fn render_sequence_svg(
         svg,
         "    <marker id=\"seq-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\">"
     );
-    let _ = writeln!(svg, "      <path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#1e293b\"/>");
+    let _ = writeln!(
+        svg,
+        "      <path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#1e293b\"/>"
+    );
     let _ = writeln!(svg, "    </marker>");
     let _ = writeln!(
         svg,
         "    <marker id=\"seq-arrow-dashed\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\">"
     );
-    let _ = writeln!(svg, "      <path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#b45309\"/>");
+    let _ = writeln!(
+        svg,
+        "      <path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#b45309\"/>"
+    );
     let _ = writeln!(svg, "    </marker>");
     let _ = writeln!(svg, "  </defs>");
 
@@ -830,7 +839,12 @@ pub fn render_sequence_svg(
         let step_num = step_idx + 1;
 
         let (stroke_color, dash_attr, marker_id, badge_bg) = if *is_dashed {
-            ("#b45309", " stroke-dasharray=\"6,4\"", "seq-arrow-dashed", "#fef3c7")
+            (
+                "#b45309",
+                " stroke-dasharray=\"6,4\"",
+                "seq-arrow-dashed",
+                "#fef3c7",
+            )
         } else {
             ("#1e293b", "", "seq-arrow", "#e0e7ff")
         };
@@ -1165,7 +1179,10 @@ mod tests {
         let svg_a = render_layered_svg("Vault State Graph", &nodes, &edges);
         let svg_b = render_layered_svg("Vault State Graph", &nodes, &edges);
 
-        assert_eq!(svg_a, svg_b, "layout output must be byte-for-byte deterministic");
+        assert_eq!(
+            svg_a, svg_b,
+            "layout output must be byte-for-byte deterministic"
+        );
         assert!(svg_a.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\""));
         assert!(svg_a.trim_end().ends_with("</svg>"));
         assert!(svg_a.contains("<marker id=\"arrow\""));
@@ -1356,12 +1373,8 @@ mod tests {
         let empty_svg = render_bar_heatmap_svg("Empty Heatmap", &[], "Redline", 1024);
         assert!(empty_svg.contains("No metrics to display"));
 
-        let zero_redline_svg = render_bar_heatmap_svg(
-            "No Redline",
-            &[("fn_a".to_string(), 256, 10)],
-            "None",
-            0,
-        );
+        let zero_redline_svg =
+            render_bar_heatmap_svg("No Redline", &[("fn_a".to_string(), 256, 10)], "None", 0);
         assert!(zero_redline_svg.contains("fn_a"));
         assert!(!zero_redline_svg.contains("id=\"redline\""));
         assert!(!zero_redline_svg.contains("NaN"));

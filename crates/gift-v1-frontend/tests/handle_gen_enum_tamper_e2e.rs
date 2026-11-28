@@ -5,16 +5,20 @@
 //! End-to-end verification for top-level effect handlers, generic enums, wire tamper detection, and production blueprints.
 //!
 //! Verifies end-to-end:
-//! 1. All 3 canonical v1 production blueprints (`multi_currency_clearinghouse`,
+//!
+//!   All 3 canonical v1 production blueprints (`multi_currency_clearinghouse`,
 //!    `rate_limited_api_gateway`, `audited_ai_proposal_escrow`) compile through Stages 0-6,
 //!    pass Wall 2 + DST + `gift-vm`, AND execute bit-for-bit identically on live
 //!    `rustc --edition 2024 -C opt-level=3 -D warnings` (ignored slow tier).
-//! 2. Top-level `handle Effect { fn op(...) }` + generic enum `type Outcome<T, E> = Ok | Err;`
+//!
+//!   Top-level `handle Effect { fn op(...) }` + generic enum `type Outcome<T, E> = Ok | Err;`
 //!    work end-to-end on `gift-vm` (default fast tier) and with live `rustc -O3 -D warnings`
 //!    bit-exact parity (ignored slow tier).
-//! 3. Wire contract tamper-detection fuzzer (`GFTSPAN1`/`GFI1`/`GFC1`) achieves 100% detection
+//!
+//!   Wire contract tamper-detection fuzzer (`GFTSPAN1`/`GFI1`/`GFC1`) achieves 100% detection
 //!    (`false_accepts == 0`) across 150+ mutations (ignored slow tier).
-//! 4. Flagship `03_effectful_audit_pipeline.gift` executes deterministically via `EffectHandlerTable`
+//!
+//!   Flagship `03_effectful_audit_pipeline.gift` executes deterministically via `EffectHandlerTable`
 //!    recording 3 `Audit.log` trace entries while preserving pure-VM `E-VM-EFFECTFUL-ENTRY` containment
 //!    (default fast tier + slow tier).
 
@@ -432,7 +436,10 @@ fn run_flagship03_v1_effect_handler_table() -> (i128, usize) {
         vm_run.wcf_upper
     );
     let VmVal::Int(checksum) = vm_run.value else {
-        panic!("expected VmVal::Int from flagship 03 main(), got {:?}", vm_run.value);
+        panic!(
+            "expected VmVal::Int from flagship 03 main(), got {:?}",
+            vm_run.value
+        );
     };
     for (idx, entry) in table.trace.iter().enumerate() {
         assert_eq!(entry.effect, "Audit", "trace[{idx}] unexpected effect");
@@ -442,11 +449,7 @@ fn run_flagship03_v1_effect_handler_table() -> (i128, usize) {
 }
 
 fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> String {
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "gift_gate61_{}_{}",
-        tag,
-        std::process::id()
-    ));
+    let tmp_dir = std::env::temp_dir().join(format!("gift_gate61_{}_{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_dir);
     std::fs::create_dir_all(&tmp_dir).expect("create temp dir");
 
@@ -458,9 +461,8 @@ fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> Stri
         .filter(|l| !l.trim_start().starts_with("#![no_std]"))
         .collect::<Vec<_>>()
         .join("\n");
-    let full_src = format!(
-        "{stripped}\n\nfn main() {{\n    println!(\"{{}}\", {entry_call});\n}}\n"
-    );
+    let full_src =
+        format!("{stripped}\n\nfn main() {{\n    println!(\"{{}}\", {entry_call});\n}}\n");
     std::fs::write(&rs_path, &full_src).expect("write generated rust0");
 
     let compile = Command::new("rustc")
@@ -477,7 +479,9 @@ fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> Stri
         full_src
     );
 
-    let run = Command::new(&bin_path).output().expect("run compiled binary");
+    let run = Command::new(&bin_path)
+        .output()
+        .expect("run compiled binary");
     assert!(
         run.status.success(),
         "compiled binary failed for {tag}: {}",
@@ -492,7 +496,12 @@ fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> Stri
 fn gate61_fast_handle_generic_enum_and_effect_handler_table_in_memory() {
     let build = spine_build_source("gate61_handle", "handle_gen.gift", HANDLE_GEN_ENUM_SRC)
         .expect("top-level handle + generic enum must build cleanly");
-    assert!(build.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+    assert!(
+        build
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+    );
     assert!(build.rust_artifact.lib_rs.contains("pub fn entry("));
 
     let vm_run = spine_run_source("handle_gen.gift", HANDLE_GEN_ENUM_SRC, "entry")
@@ -526,14 +535,21 @@ fn gate61_01_all_3_production_blueprints_pass_spine_dst_vm_and_live_rustc_parity
     ];
 
     for (file_name, src, tag) in blueprints {
-        let build = spine_build_source(tag, file_name, src)
-            .unwrap_or_else(|e| panic!("{file_name} must build cleanly through Stages 0-6A: {e:?}"));
+        let build = spine_build_source(tag, file_name, src).unwrap_or_else(|e| {
+            panic!("{file_name} must build cleanly through Stages 0-6A: {e:?}")
+        });
         let vm_run = spine_run_source(file_name, src, "main")
             .unwrap_or_else(|e| panic!("{file_name} must execute main() on gift-vm: {e:?}"));
         let VmVal::Int(vm_int) = vm_run.value else {
-            panic!("{file_name} main() must return VmVal::Int, got {:?}", vm_run.value);
+            panic!(
+                "{file_name} main() must return VmVal::Int, got {:?}",
+                vm_run.value
+            );
         };
-        assert_ne!(vm_int, 0, "{file_name} main() must return non-zero checksum");
+        assert_ne!(
+            vm_int, 0,
+            "{file_name} main() must return non-zero checksum"
+        );
 
         // Replace `pub fn main` -> `pub fn gift_entry_main` so our test harness `fn main()` doesn't collide
         let lib_renamed = build

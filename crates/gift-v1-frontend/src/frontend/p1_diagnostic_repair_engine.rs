@@ -6,12 +6,16 @@
 //! AI 1-Step Deterministic JSON Repair Protocol (`SPEC-M5`).
 //!
 //! Design invariants:
-//! - Strictly memory-safe Rust 2024 (enforced at crate root).
-//! - Strictly deterministic ordered collections (`BTreeMap` / `BTreeSet`).
-//! - Covers all 8 canonical Gift P-1 diagnostic prefixes:
+//!
+//!   Strictly memory-safe Rust 2024 (enforced at crate root).
+//!
+//!   Strictly deterministic ordered collections (`BTreeMap` / `BTreeSet`).
+//!
+//!   Covers all 8 canonical Gift P-1 diagnostic prefixes:
 //!   `E-LEX-*`, `E-SYN-*`, `E-TYP-*`, `E-OWN-*`, `E-PAT-*`, `E-TOT-*`,
 //!   `E-VER-*`, and `E-ZON-*`.
-//! - Every repairable diagnostic emits exact UTF-8 byte/line/column
+//!
+//!   Every repairable diagnostic emits exact UTF-8 byte/line/column
 //!   [`DiagnosticSpan`] coordinates, deterministic [`FixItEdit`] patches, and
 //!   minimal constructive [`CounterexampleWitness`] payloads where applicable.
 
@@ -520,12 +524,7 @@ impl P1StructuredDiagnostic {
         }
         format!(
             "{} | {}:{}:{} | {} | {}",
-            self.code,
-            self.span.file,
-            self.span.start_line,
-            self.span.start_col,
-            witness,
-            patch
+            self.code, self.span.file, self.span.start_line, self.span.start_col, witness, patch
         )
     }
 
@@ -600,9 +599,12 @@ pub struct AiRepairEnvelope {
 /// deterministic pass, returning the repaired source string.
 ///
 /// Guarantees:
-/// - Ignores non-`MachineApplicable` edits (`MaybeIncorrect`, `HasPlaceholders`, `Unspecified`).
-/// - Validates UTF-8 char boundaries and source length bounds (never panics on malformed spans).
-/// - Deduplicates identical edits and resolves overlapping spans deterministically in ascending
+///
+///   Ignores non-`MachineApplicable` edits (`MaybeIncorrect`, `HasPlaceholders`, `Unspecified`).
+///
+///   Validates UTF-8 char boundaries and source length bounds (never panics on malformed spans).
+///
+///   Deduplicates identical edits and resolves overlapping spans deterministically in ascending
 ///   byte-offset order.
 pub fn apply_machine_applicable_fixes(
     source: &str,
@@ -1058,18 +1060,11 @@ impl P1DiagnosticRepairEngine {
                             let rhs = skip_inline_ws(bytes, after_ty + 1);
                             if let Some((num_start, num_end)) =
                                 scan_bare_numeric_literal(bytes, code_mask, rhs)
+                                && reported_offsets.insert(num_start)
                             {
-                                if reported_offsets.insert(num_start) {
-                                    emit_missing_unit_diag(
-                                        file,
-                                        source,
-                                        line_index,
-                                        num_start,
-                                        num_end,
-                                        ty_name,
-                                        out,
-                                    );
-                                }
+                                emit_missing_unit_diag(
+                                    file, source, line_index, num_start, num_end, ty_name, out,
+                                );
                             }
                         }
                     }
@@ -1094,18 +1089,17 @@ impl P1DiagnosticRepairEngine {
                     let rhs = skip_inline_ws(bytes, after_op);
                     if let Some((num_start, num_end)) =
                         scan_bare_numeric_literal(bytes, code_mask, rhs)
+                        && reported_offsets.insert(num_start)
                     {
-                        if reported_offsets.insert(num_start) {
-                            emit_missing_unit_diag(
-                                file,
-                                source,
-                                line_index,
-                                num_start,
-                                num_end,
-                                expected_unit,
-                                out,
-                            );
-                        }
+                        emit_missing_unit_diag(
+                            file,
+                            source,
+                            line_index,
+                            num_start,
+                            num_end,
+                            expected_unit,
+                            out,
+                        );
                     }
                 }
             }
@@ -1685,7 +1679,10 @@ mod tests {
 
         let json_a = render_ai_repair_json(&diagnostics);
         let json_b = render_ai_repair_json(&diagnostics);
-        assert_eq!(json_a, json_b, "JSON output must be byte-for-byte deterministic");
+        assert_eq!(
+            json_a, json_b,
+            "JSON output must be byte-for-byte deterministic"
+        );
 
         let envelope: AiRepairEnvelope =
             serde_json::from_str(&json_a).expect("AI repair JSON must deserialize");

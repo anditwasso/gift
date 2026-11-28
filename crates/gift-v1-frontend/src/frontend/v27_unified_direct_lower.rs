@@ -2,25 +2,30 @@
 // @spec(SPEC-M4) @adr(ADR-072, ADR-073, ADR-074)
 #![forbid(unsafe_code)]
 
-
 //! Gift P-1 CST -> HIR / Rust-0 IR direct lowerer (aligned with ADR-072 / ADR-073 / ADR-074, succeeding ADR-063 / ADR-064).
 //!
 //! EB-2 hybrid bootstrap three-zone routing contract (ADR-073):
-//! - `ZoneACoreM0` (`core_m0`): deterministic pure kernel with no dynamic heap and no host FFI;
-//! - `ZoneBDistM2` (`dist_m2`): managed dynamic heap / algorithm / orchestration layer (direct host FFI forbidden);
-//! - `ZoneCAppHost` (`app_host`): host FFI adapter boundary with strict one-way isolation (`ZoneC -> ZoneB -> ZoneA` only).
+//!
+//!   `ZoneACoreM0` (`core_m0`): deterministic pure kernel with no dynamic heap and no host FFI;
+//!
+//!   `ZoneBDistM2` (`dist_m2`): managed dynamic heap / algorithm / orchestration layer (direct host FFI forbidden);
+//!
+//!   `ZoneCAppHost` (`app_host`): host FFI adapter boundary with strict one-way isolation (`ZoneC -> ZoneB -> ZoneA` only).
 //!
 //! Core static lowering invariants:
-//! 1. `check cond else { e : Never }`: enforces that the `else` branch has type `HirType::Never`;
-//! 2. Bounded `for` loops: tracks loop depth, validates `break`/`continue` (`Never`) scoping, and preserves `within` fuel bounds;
-//! 3. `else`-less `when`: permits only `Unit` / `Never` branch bodies and lowers to `Unit`;
-//! 4. Unique state-transition operators `<-`/`+=`/`-=` lower explicitly to `HirStmt::StateTransition` with zero mutable-receiver methods;
-//! 5. Preserves FE-04 module-private visibility (`_helper` -> `pub(crate)`) and emits deterministic Rust-0 source.
-
+//!
+//!   `check cond else { e : Never }`: enforces that the `else` branch has type `HirType::Never`;
+//!
+//!   Bounded `for` loops: tracks loop depth, validates `break`/`continue` (`Never`) scoping, and preserves `within` fuel bounds;
+//!
+//!   `else`-less `when`: permits only `Unit` / `Never` branch bodies and lowers to `Unit`;
+//!
+//!   Unique state-transition operators `<-`/`+=`/`-=` lower explicitly to `HirStmt::StateTransition` with zero mutable-receiver methods;
+//!
+//!   Preserves FE-04 module-private visibility (`_helper` -> `pub(crate)`) and emits deterministic Rust-0 source.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-
 
 use crate::v27_unified_cst::{
     BinaryOp, BindStmt, Block, CallArg, CstItem, CstProgram, CstType, DecideDecl, ElseBranch, Expr,
@@ -28,7 +33,6 @@ use crate::v27_unified_cst::{
     TransitionOp, UnaryOp, UnitDecl, WhenExpr,
 };
 use crate::v27_unified_lexer::{Span, Visibility, visibility_of};
-
 
 /// Hard recursion depth limit to prevent stack overflow on deeply nested CST/HIR trees.
 pub const MAX_RECURSION_DEPTH: usize = 128;
@@ -39,7 +43,6 @@ pub struct LowerDiagnostic {
     pub message: String,
     pub span: Span,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HirType {
@@ -57,12 +60,10 @@ pub enum HirType {
     Unknown,
 }
 
-
 impl HirType {
     pub fn is_never(&self) -> bool {
         matches!(self, Self::Never)
     }
-
 
     pub fn unify(&self, other: &Self) -> Self {
         match (self, other) {
@@ -72,7 +73,6 @@ impl HirType {
             _ => Self::Unknown,
         }
     }
-
 
     /// Returns whether this type contains any unresolved component (`Unknown` or nested `Unknown`).
     ///
@@ -88,7 +88,6 @@ impl HirType {
         }
     }
 
-
     /// Returns whether this type is `Copy` on the Rust side.
     ///
     /// Gift value semantics allow reusing any value freely, whereas Rust moves `String`/`Vec`/`BTreeMap`/structs.
@@ -100,7 +99,6 @@ impl HirType {
             Self::Unit | Self::Never | Self::Bool | Self::Int | Self::Float | Self::Duration
         )
     }
-
 
     pub fn to_rust0(&self) -> String {
         match self {
@@ -128,11 +126,9 @@ impl HirType {
     }
 }
 
-
 /// Built-in diverging primitives. Must match the built-in table registered in `DirectLowerer::new` verbatim
 /// to prevent dangling symbols accepted during lowering but missing during emission.
 pub const BUILTIN_DIVERGING: [&str; 4] = ["reject", "abort", "halt", "fail"];
-
 
 /// Single source of truth for the pure-method registry: `(receiver_type, method_name, arg_count) -> result_type`.
 ///
@@ -141,9 +137,11 @@ pub const BUILTIN_DIVERGING: [&str; 4] = ["reject", "abort", "halt", "fail"];
 /// passing is sufficient for `giftc build` compilability.
 ///
 /// Semantic contract (aligned with `SPEC-M4` §2.4):
-/// - Out-of-bounds `List.get(i)` returns the element type's zero value, isomorphic to missing-key `Map.get(k)` --
+///
+///   Out-of-bounds `List.get(i)` returns the element type's zero value, isomorphic to missing-key `Map.get(k)` --
 ///   both are **total functions**; callers needing branching should use `match` or `when` with length checks.
-/// - All methods take an immutable receiver (`&recv`), matching FE-04 pure value methods.
+///
+///   All methods take an immutable receiver (`&recv`), matching FE-04 pure value methods.
 fn resolve_pure_method(receiver: &HirType, method: &str, argc: usize) -> Option<HirType> {
     use HirType::{Bool, Duration, Float, Int, List, Map, Set, Str};
     let arity_ok = |n: usize| argc == n;
@@ -170,7 +168,6 @@ fn resolve_pure_method(receiver: &HirType, method: &str, argc: usize) -> Option<
         _ => None,
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirModule {
@@ -213,14 +210,12 @@ pub struct HirFnDecl {
     pub body_src: String,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirUnit {
     pub name: String,
     pub visibility: Visibility,
     pub fields: Vec<(String, HirType)>,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirPort {
@@ -230,7 +225,6 @@ pub struct HirPort {
     pub ret_ty: HirType,
     pub within: Option<HirExpr>,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirDecide {
@@ -243,7 +237,6 @@ pub struct HirDecide {
     pub body: HirBlock,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirInvariant {
     pub kind: InvariantKind,
@@ -251,13 +244,11 @@ pub struct HirInvariant {
     pub body: HirBlock,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirBlock {
     pub stmts: Vec<HirStmt>,
     pub ty: HirType,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HirStmt {
@@ -286,13 +277,11 @@ pub enum HirStmt {
     Expr(HirExpr),
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirExpr {
     pub kind: HirExprKind,
     pub ty: HirType,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HirExprKind {
@@ -346,13 +335,11 @@ pub enum HirExprKind {
     },
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HirMatchArm {
     pub pattern: HirPattern,
     pub body: HirBlock,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HirPattern {
@@ -364,7 +351,6 @@ pub enum HirPattern {
         fields: Vec<(String, Option<HirPattern>)>,
     },
 }
-
 
 /// Fallibly lowers a Gift P-1 CST to HIR, returning `Err` if recursion depth or lowering diagnostics occur.
 pub fn try_lower_program(program: &CstProgram) -> Result<HirModule, Vec<LowerDiagnostic>> {
@@ -406,7 +392,6 @@ pub fn lower_program(program: &CstProgram) -> HirModule {
     module
 }
 
-
 /// Collects undeclared `Named` type names appearing in a module.
 fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
     const BUILTIN: [&str; 9] = [
@@ -426,23 +411,21 @@ fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
         }
     }
     let mut found: BTreeSet<String> = BTreeSet::new();
-    let visit_ty = |ty: &HirType, found: &mut BTreeSet<String>| {
-        match ty {
-            HirType::Named(name, args) => {
-                if !declared.contains(name) {
-                    found.insert(name.clone());
-                }
-                for a in args {
-                    walk_ty(a, &declared, found, 1);
-                }
+    let visit_ty = |ty: &HirType, found: &mut BTreeSet<String>| match ty {
+        HirType::Named(name, args) => {
+            if !declared.contains(name) {
+                found.insert(name.clone());
             }
-            HirType::List(t) | HirType::Set(t) => walk_ty(t, &declared, found, 1),
-            HirType::Map(k, v) => {
-                walk_ty(k, &declared, found, 1);
-                walk_ty(v, &declared, found, 1);
+            for a in args {
+                walk_ty(a, &declared, found, 1);
             }
-            _ => {}
         }
+        HirType::List(t) | HirType::Set(t) => walk_ty(t, &declared, found, 1),
+        HirType::Map(k, v) => {
+            walk_ty(k, &declared, found, 1);
+            walk_ty(v, &declared, found, 1);
+        }
+        _ => {}
     };
     for item in &module.items {
         match item {
@@ -484,13 +467,7 @@ fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
     found
 }
 
-
-fn walk_ty(
-    ty: &HirType,
-    declared: &BTreeSet<String>,
-    found: &mut BTreeSet<String>,
-    depth: usize,
-) {
+fn walk_ty(ty: &HirType, declared: &BTreeSet<String>, found: &mut BTreeSet<String>, depth: usize) {
     if depth >= MAX_RECURSION_DEPTH {
         return;
     }
@@ -512,7 +489,6 @@ fn walk_ty(
     }
 }
 
-
 struct DirectLowerer {
     fn_ret_types: BTreeMap<String, HirType>,
     unit_fields: BTreeMap<String, BTreeMap<String, HirType>>,
@@ -523,7 +499,6 @@ struct DirectLowerer {
     recursion_depth: usize,
     diagnostics: Vec<LowerDiagnostic>,
 }
-
 
 impl DirectLowerer {
     fn new() -> Self {
@@ -562,23 +537,19 @@ impl DirectLowerer {
         self.recursion_depth = self.recursion_depth.saturating_sub(1);
     }
 
-
     fn push_scope(&mut self) {
         self.scopes.push(BTreeMap::new());
     }
 
-
     fn pop_scope(&mut self) {
         self.scopes.pop();
     }
-
 
     fn define_var(&mut self, name: String, ty: HirType) {
         if let Some(top) = self.scopes.last_mut() {
             top.insert(name, ty);
         }
     }
-
 
     fn lookup_var(&self, name: &str) -> HirType {
         for scope in self.scopes.iter().rev() {
@@ -589,12 +560,10 @@ impl DirectLowerer {
         HirType::Unknown
     }
 
-
     /// Returns whether a name is bound (distinct from being bound with an unknown type).
     fn is_bound(&self, name: &str) -> bool {
         self.scopes.iter().any(|scope| scope.contains_key(name))
     }
-
 
     fn register_signatures(&mut self, items: &[CstItem]) {
         for item in items {
@@ -606,8 +575,10 @@ impl DirectLowerer {
                     }
                     // Declaration order must be stored separately: `unit_fields` is a BTreeMap (sorted by name),
                     // whereas positional arguments in `Ctor(a, b)` bind by **declaration order**.
-                    self.unit_field_order
-                        .insert(u.name.clone(), u.fields.iter().map(|f| f.name.clone()).collect());
+                    self.unit_field_order.insert(
+                        u.name.clone(),
+                        u.fields.iter().map(|f| f.name.clone()).collect(),
+                    );
                     self.unit_fields.insert(u.name.clone(), fields);
                 }
                 CstItem::Port(p) => {
@@ -650,7 +621,6 @@ impl DirectLowerer {
             }
         }
     }
-
 
     fn lower_type(ty: &CstType) -> HirType {
         Self::lower_type_depth(ty, 0)
@@ -696,7 +666,6 @@ impl DirectLowerer {
             },
         }
     }
-
 
     fn lower_item(&mut self, item: &CstItem) -> HirItem {
         match item {
@@ -747,7 +716,6 @@ impl DirectLowerer {
         }
     }
 
-
     fn lower_unit(&self, u: &UnitDecl) -> HirUnit {
         HirUnit {
             name: u.name.clone(),
@@ -759,7 +727,6 @@ impl DirectLowerer {
                 .collect(),
         }
     }
-
 
     fn lower_port(&mut self, p: &PortDecl) -> HirPort {
         HirPort {
@@ -778,7 +745,6 @@ impl DirectLowerer {
             within: p.within.as_ref().map(|e| self.lower_expr(e)),
         }
     }
-
 
     fn lower_decide(&mut self, d: &DecideDecl) -> HirDecide {
         self.push_scope();
@@ -809,7 +775,6 @@ impl DirectLowerer {
         }
     }
 
-
     fn lower_invariant(&mut self, inv: &InvariantDecl) -> HirInvariant {
         let body = self.lower_block(&inv.body);
         HirInvariant {
@@ -818,7 +783,6 @@ impl DirectLowerer {
             body,
         }
     }
-
 
     fn lower_block(&mut self, block: &Block) -> HirBlock {
         if self.enter_recursion(block.span).is_err() {
@@ -838,7 +802,6 @@ impl DirectLowerer {
         let mut block_ty = HirType::Unit;
         let mut diverged = false;
 
-
         for (idx, stmt) in block.stmts.iter().enumerate() {
             let (hir_stmt, stmt_ty) = self.lower_stmt(stmt);
             if stmt_ty.is_never() {
@@ -850,7 +813,6 @@ impl DirectLowerer {
             stmts.push(hir_stmt);
         }
 
-
         if diverged {
             block_ty = HirType::Never;
         }
@@ -861,12 +823,9 @@ impl DirectLowerer {
         }
     }
 
-
     fn lower_stmt(&mut self, stmt: &Stmt) -> (HirStmt, HirType) {
         match stmt {
-            Stmt::Bind(BindStmt {
-                pattern, value, ..
-            }) => {
+            Stmt::Bind(BindStmt { pattern, value, .. }) => {
                 let hir_val = self.lower_expr(value);
                 // The sole type source is the RHS expression: the language has no local type annotations.
                 let resolved_ty = hir_val.ty.clone();
@@ -970,7 +929,16 @@ impl DirectLowerer {
                     _ => HirType::Unknown,
                 };
                 self.push_scope();
-                self.define_var(var.clone(), elem_ty);
+                if var.starts_with('(') && var.ends_with(')') {
+                    for part in var[1..var.len() - 1].split(',') {
+                        let ident = part.trim().trim_matches(|c| c == '(' || c == ')');
+                        if !ident.is_empty() && ident != "_" {
+                            self.define_var(ident.to_string(), HirType::Unknown);
+                        }
+                    }
+                } else {
+                    self.define_var(var.clone(), elem_ty);
+                }
                 self.loop_depth += 1;
                 let hir_body = self.lower_block(body);
                 self.loop_depth -= 1;
@@ -1017,7 +985,6 @@ impl DirectLowerer {
             }
         }
     }
-
 
     fn lower_when(&mut self, w: &WhenExpr) -> HirExpr {
         if self.enter_recursion(w.span).is_err() {
@@ -1075,7 +1042,6 @@ impl DirectLowerer {
         }
     }
 
-
     /// Lowers `match` expressions with exhaustiveness checking.
     ///
     /// `Str` is an **open type**: no finite set of literal arms can exhaust it, so an explicit
@@ -1087,12 +1053,9 @@ impl DirectLowerer {
             return expr;
         };
         let open = matches!(scrutinee.ty, HirType::Str);
-        let has_catch_all = arms.iter().any(|arm| {
-            matches!(
-                arm.pattern,
-                HirPattern::Wildcard | HirPattern::Ident(_)
-            )
-        });
+        let has_catch_all = arms
+            .iter()
+            .any(|arm| matches!(arm.pattern, HirPattern::Wildcard | HirPattern::Ident(_)));
         if open && !has_catch_all {
             self.diagnostics.push(LowerDiagnostic {
                 code: "E-TYP-NON-EXHAUSTIVE-MATCH",
@@ -1103,7 +1066,6 @@ impl DirectLowerer {
         }
         expr
     }
-
 
     fn lower_match(&mut self, m: &MatchExpr) -> HirExpr {
         if self.enter_recursion(m.span).is_err() {
@@ -1121,7 +1083,6 @@ impl DirectLowerer {
         let scrutinee = self.lower_expr(&m.scrutinee);
         let mut arms = Vec::with_capacity(m.arms.len());
         let mut result_ty = HirType::Never;
-
 
         for arm in &m.arms {
             self.push_scope();
@@ -1142,11 +1103,9 @@ impl DirectLowerer {
             arms.push(HirMatchArm { pattern: pat, body });
         }
 
-
         if arms.is_empty() {
             result_ty = HirType::Unit;
         }
-
 
         HirExpr {
             kind: HirExprKind::Match {
@@ -1156,7 +1115,6 @@ impl DirectLowerer {
             ty: result_ty,
         }
     }
-
 
     fn lower_pattern(&mut self, pat: &Pattern, expected_ty: &HirType) -> HirPattern {
         if self.enter_recursion(Span::new(0, 0, 0, 0)).is_err() {
@@ -1202,7 +1160,6 @@ impl DirectLowerer {
             }
         }
     }
-
 
     fn lower_expr(&mut self, expr: &Expr) -> HirExpr {
         if self.enter_recursion(expr.span()).is_err() {
@@ -1298,9 +1255,8 @@ impl DirectLowerer {
                 let hr = self.lower_expr(rhs);
                 // Operand typing obligations: arithmetic requires matching numeric types (or both `Duration`;
                 // `Str + Str` concatenation is allowed), and comparisons require matching types.
-                let numeric = |t: &HirType| {
-                    matches!(t, HirType::Int | HirType::Float | HirType::Duration)
-                };
+                let numeric =
+                    |t: &HirType| matches!(t, HirType::Int | HirType::Float | HirType::Duration);
                 let operands_ok = match op {
                     BinaryOp::Add => {
                         (numeric(&hl.ty) && numeric(&hr.ty))
@@ -1313,7 +1269,9 @@ impl DirectLowerer {
                     BinaryOp::Or | BinaryOp::And => {
                         hl.ty == HirType::Bool && hr.ty == HirType::Bool
                     }
-                    BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Range | BinaryOp::RangeInclusive => true,
+                    BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Range | BinaryOp::RangeInclusive => {
+                        true
+                    }
                 };
                 if !operands_ok {
                     self.diagnostics.push(LowerDiagnostic {
@@ -1376,9 +1334,7 @@ impl DirectLowerer {
                         0 => {
                             self.diagnostics.push(LowerDiagnostic {
                                 code: "E-LOW-DIVERGE-ARITY",
-                                message: format!(
-                                    "内建发散原语 `{callee}` 至少需要一个诊断码实参"
-                                ),
+                                message: format!("内建发散原语 `{callee}` 至少需要一个诊断码实参"),
                                 span: expr.span(),
                             });
                         }
@@ -1448,7 +1404,7 @@ impl DirectLowerer {
                 for (idx, (name, value)) in raw.into_iter().enumerate() {
                     match name {
                         Some(field) => {
-                            if !declared.is_empty() && !declared.iter().any(|k| *k == field) {
+                            if !declared.is_empty() && !declared.contains(&field) {
                                 self.diagnostics.push(LowerDiagnostic {
                                     code: "E-LOW-UNKNOWN-CTOR-FIELD",
                                     message: format!(
@@ -1633,19 +1589,15 @@ impl DirectLowerer {
         }
     }
 
-
     fn lower_args(&mut self, args: &[CallArg]) -> Vec<(Option<String>, HirExpr)> {
         args.iter()
             .map(|arg| match arg {
                 CallArg::Positional(e) => (None, self.lower_expr(e)),
-                CallArg::Named { name, value, .. } => {
-                    (Some(name.clone()), self.lower_expr(value))
-                }
+                CallArg::Named { name, value, .. } => (Some(name.clone()), self.lower_expr(value)),
             })
             .collect()
     }
 }
-
 
 /// Emits deterministic Rust-0 IR source text from lowered HIR.
 pub fn emit_rust0(module: &HirModule) -> String {
@@ -1683,7 +1635,6 @@ pub fn emit_rust0(module: &HirModule) -> String {
     out
 }
 
-
 fn vis_prefix(vis: Visibility) -> &'static str {
     match vis {
         Visibility::Public => "pub ",
@@ -1691,13 +1642,14 @@ fn vis_prefix(vis: Visibility) -> &'static str {
     }
 }
 
-
 /// Generates a deterministic, type-exact Rust-0 default or unbound-host return expression for the given HIR type.
 ///
-/// - `zone_c_unbound = true` (Zone C ports): `Result<T, Str>` / `Result<T, &str>` explicitly returns
+///
+///   `zone_c_unbound = true` (Zone C ports): `Result<T, Str>` / `Result<T, &str>` explicitly returns
 ///   `Err("zone_c_host_port_unbound")` (or `Err(String::from(...))`), `Never` diverges via `std::process::exit(1)`,
 ///   and all other types return deterministic default values/structs;
-/// - `zone_c_unbound = false`: type-matched default return fallback for P-1 `fn` bodies.
+///
+///   `zone_c_unbound = false`: type-matched default return fallback for P-1 `fn` bodies.
 fn emit_deterministic_default_expr(
     ty: &HirType,
     module: &HirModule,
@@ -1733,30 +1685,21 @@ fn emit_deterministic_default_expr(
             if name == "Result" && args.len() == 2 {
                 if zone_c_unbound {
                     let err_expr = match &args[1] {
-                        HirType::Str => {
-                            "String::from(\"zone_c_host_port_unbound\")".to_string()
-                        }
+                        HirType::Str => "String::from(\"zone_c_host_port_unbound\")".to_string(),
                         HirType::Named(err_name, err_args)
                             if err_args.is_empty()
                                 && (err_name == "&str" || err_name == "&'static str") =>
                         {
                             "\"zone_c_host_port_unbound\"".to_string()
                         }
-                        other => emit_deterministic_default_expr(
-                            other,
-                            module,
-                            visited,
-                            zone_c_unbound,
-                        ),
+                        other => {
+                            emit_deterministic_default_expr(other, module, visited, zone_c_unbound)
+                        }
                     };
                     return format!("Err({err_expr})");
                 }
-                let ok_expr = emit_deterministic_default_expr(
-                    &args[0],
-                    module,
-                    visited,
-                    zone_c_unbound,
-                );
+                let ok_expr =
+                    emit_deterministic_default_expr(&args[0], module, visited, zone_c_unbound);
                 return format!("Ok({ok_expr})");
             }
             if name == "Option" {
@@ -1831,7 +1774,6 @@ fn emit_deterministic_default_expr(
     }
 }
 
-
 fn hir_type_to_gift_surface(ty: &HirType) -> String {
     match ty {
         HirType::Unit | HirType::Unknown => "Unit".to_string(),
@@ -1855,7 +1797,6 @@ fn hir_type_to_gift_surface(ty: &HirType) -> String {
         }
     }
 }
-
 
 /// Re-parses and lowers `HirFnDecl.body_src` into a typed `HirBlock` for real statement emission in `emit_rust0`.
 fn lower_hir_fn_body_to_block(module: &HirModule, f: &HirFnDecl) -> Option<HirBlock> {
@@ -1914,7 +1855,9 @@ fn lower_hir_fn_body_to_block(module: &HirModule, f: &HirFnDecl) -> Option<HirBl
                 lowerer.unit_fields.insert(t.name.clone(), fields);
             }
             HirItem::Port(p) => {
-                lowerer.fn_ret_types.insert(p.name.clone(), p.ret_ty.clone());
+                lowerer
+                    .fn_ret_types
+                    .insert(p.name.clone(), p.ret_ty.clone());
             }
             HirItem::Decide(dec) => {
                 lowerer
@@ -1940,7 +1883,6 @@ fn lower_hir_fn_body_to_block(module: &HirModule, f: &HirFnDecl) -> Option<HirBl
     Some(lowered.body)
 }
 
-
 fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
     match item {
         HirItem::Unit(u) => {
@@ -1964,7 +1906,11 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
                 .map(|(n, t)| format!("{}: {}", n, t.to_rust0()))
                 .collect();
             if let Some(w) = &p.within {
-                let _ = writeln!(out, "/// Zone C 端口 `{}` 的超时预算（静态声明，运行期由宿主实施）。", p.name);
+                let _ = writeln!(
+                    out,
+                    "/// Zone C 端口 `{}` 的超时预算（静态声明，运行期由宿主实施）。",
+                    p.name
+                );
                 let _ = writeln!(out, "/// within: {}", fmt_expr(w));
             }
             let _ = writeln!(
@@ -2069,16 +2015,20 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
                 for variant in &t.variants {
                     let _ = writeln!(out, "    {},", variant);
                 }
-                out.push_str("}
-");
+                out.push_str(
+                    "}
+",
+                );
             } else if !t.fields.is_empty() {
                 let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq)]");
                 let _ = writeln!(out, "{}struct {} {{", vis_prefix(t.visibility), t.name);
                 for (fname, fty) in &t.fields {
                     let _ = writeln!(out, "    pub {}: {},", fname, fty.to_rust0());
                 }
-                out.push_str("}
-");
+                out.push_str(
+                    "}
+",
+                );
             } else if let Some(target) = &t.alias_target {
                 if let Some(ref_cond) = &t.refinement {
                     let _ = writeln!(out, "// refinement: {}", ref_cond);
@@ -2134,16 +2084,11 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
                     }
                 } else {
                     emit_block_body(out, &block, 1);
-                    if !block.ty.is_never()
-                        && (block.stmts.is_empty() || block.ty == HirType::Unit)
+                    if !block.ty.is_never() && (block.stmts.is_empty() || block.ty == HirType::Unit)
                     {
                         let mut visited = BTreeSet::new();
-                        let default_ret = emit_deterministic_default_expr(
-                            &f.ret_ty,
-                            module,
-                            &mut visited,
-                            false,
-                        );
+                        let default_ret =
+                            emit_deterministic_default_expr(&f.ret_ty, module, &mut visited, false);
                         let _ = writeln!(out, "    {default_ret}");
                     }
                 }
@@ -2155,8 +2100,7 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
                     }
                 }
                 if !f.params.is_empty() {
-                    let refs: Vec<String> =
-                        f.params.iter().map(|(n, _)| format!("&{n}")).collect();
+                    let refs: Vec<String> = f.params.iter().map(|(n, _)| format!("&{n}")).collect();
                     let _ = writeln!(out, "    let _ = ({},);", refs.join(", "));
                 }
                 let mut visited = BTreeSet::new();
@@ -2168,7 +2112,6 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
         }
     }
 }
-
 
 fn emit_block_body(out: &mut String, block: &HirBlock, indent: usize) {
     let pad = "    ".repeat(indent);
@@ -2275,7 +2218,6 @@ fn emit_block_body(out: &mut String, block: &HirBlock, indent: usize) {
     }
 }
 
-
 /// Renders a literal in pattern position.
 ///
 /// Unlike expression position, Rust `match` arm patterns reject expressions like `"x".to_string()`.
@@ -2302,14 +2244,12 @@ fn fmt_pattern(pat: &HirPattern) -> String {
     }
 }
 
-
 fn fmt_pattern_literal(lit: &Literal) -> String {
     match lit {
         Literal::Str(s) => format!("{s:?}"),
         other => fmt_literal(other),
     }
 }
-
 
 /// Renders a `match` scrutinee: borrows `String` via `.as_str()` so `&str` literal patterns type-check.
 fn fmt_match_scrutinee(scrutinee: &HirExpr) -> String {
@@ -2319,7 +2259,6 @@ fn fmt_match_scrutinee(scrutinee: &HirExpr) -> String {
         _ => rendered,
     }
 }
-
 
 /// Renders a place (lvalue): assignment targets, method receivers, and field/index bases.
 ///
@@ -2338,7 +2277,6 @@ fn fmt_place(expr: &HirExpr) -> String {
         _ => fmt_expr(expr),
     }
 }
-
 
 /// Emits Rust for pure methods, corresponding 1:1 to entries in [`resolve_pure_method`].
 ///
@@ -2371,19 +2309,20 @@ fn fmt_pure_method(receiver: &HirExpr, method: &str, args: &[(Option<String>, Hi
     }
 }
 
-
 fn fmt_literal(lit: &Literal) -> String {
     match lit {
         Literal::Int(s) | Literal::Float(s) => s.clone(),
         Literal::Duration(s) => {
-            let digits: String = s.chars().take_while(|c| c.is_ascii_digit() || *c == '_').collect();
+            let digits: String = s
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '_')
+                .collect();
             format!("{}u64 /* {} */", digits, s)
         }
         Literal::Str(s) => format!("{:?}.to_string()", s),
         Literal::Bool(b) => b.to_string(),
     }
 }
-
 
 fn fmt_expr(expr: &HirExpr) -> String {
     match &expr.kind {
@@ -2454,13 +2393,21 @@ fn fmt_expr(expr: &HirExpr) -> String {
             // Render the base as a place to avoid moving the receiver; clone non-`Copy` fields so
             // `x.field` does not trigger a partial move of `x`.
             let place = format!("{}.{}", fmt_place(receiver), field);
-            if expr.ty.is_copy() { place } else { format!("{place}.clone()") }
+            if expr.ty.is_copy() {
+                place
+            } else {
+                format!("{place}.clone()")
+            }
         }
         HirExprKind::Index { target, index } => {
             // Rust sequence indexing requires `usize` whereas Gift `Int` is `i64`; convert explicitly
             // to avoid `[String] cannot be indexed by i64`.
             let place = format!("({})[({}) as usize]", fmt_place(target), fmt_expr(index));
-            if expr.ty.is_copy() { place } else { format!("{place}.clone()") }
+            if expr.ty.is_copy() {
+                place
+            } else {
+                format!("{place}.clone()")
+            }
         }
         HirExprKind::ListLit(elems) => {
             let parts: Vec<String> = elems.iter().map(fmt_expr).collect();
@@ -2512,8 +2459,10 @@ fn fmt_expr(expr: &HirExpr) -> String {
 /// Renames a `decide` declaration together with all of its call sites.
 ///
 /// Used for:
-/// 1. `giftc build` exposing an entry `main` as `gift_main` to avoid colliding with generated `bin/main.rs`;
-/// 2. Differential gates placing emitted code alongside a synthetic `fn main()` in the same file.
+///
+///   `giftc build` exposing an entry `main` as `gift_main` to avoid colliding with generated `bin/main.rs`;
+///
+///   Differential gates placing emitted code alongside a synthetic `fn main()` in the same file.
 ///
 /// Updates only `Call.callee` and the declaration name; same-named `Port`/`Unit` symbols are untouched.
 pub fn rename_decide(module: &mut HirModule, from: &str, to: &str) {
@@ -2531,7 +2480,6 @@ pub fn rename_decide(module: &mut HirModule, from: &str, to: &str) {
         }
     }
 }
-
 
 fn rename_block(block: &mut HirBlock, from: &str, to: &str) {
     for stmt in &mut block.stmts {
@@ -2567,7 +2515,6 @@ fn rename_block(block: &mut HirBlock, from: &str, to: &str) {
         }
     }
 }
-
 
 fn rename_expr(expr: &mut HirExpr, from: &str, to: &str) {
     match &mut expr.kind {
@@ -2677,9 +2624,12 @@ impl Eb2ExecutionZone {
 
 /// Classifies the target execution zone per ADR-073's EB-2 three-zone contract based on heap and host FFI usage.
 ///
-/// - Pure kernel (`!has_dynamic_heap && !uses_host_ffi`) -> [`Eb2ExecutionZone::ZoneACoreM0`]
-/// - Dynamic heap / algorithms / orchestration (`has_dynamic_heap && !uses_host_ffi`) -> [`Eb2ExecutionZone::ZoneBDistM2`]
-/// - Host FFI (`uses_host_ffi`, regardless of dynamic heap usage) -> [`Eb2ExecutionZone::ZoneCAppHost`]
+///
+///   Pure kernel (`!has_dynamic_heap && !uses_host_ffi`) -> [`Eb2ExecutionZone::ZoneACoreM0`]
+///
+///   Dynamic heap / algorithms / orchestration (`has_dynamic_heap && !uses_host_ffi`) -> [`Eb2ExecutionZone::ZoneBDistM2`]
+///
+///   Host FFI (`uses_host_ffi`, regardless of dynamic heap usage) -> [`Eb2ExecutionZone::ZoneCAppHost`]
 pub fn classify_eb2_zone(has_dynamic_heap: bool, uses_host_ffi: bool) -> Eb2ExecutionZone {
     if uses_host_ffi {
         Eb2ExecutionZone::ZoneCAppHost
@@ -2805,22 +2755,22 @@ fn parse_hir_type_str_depth(raw: &str, depth: usize) -> HirType {
         }
         return HirType::List(Box::new(parse_hir_type_str_depth(inner, depth + 1)));
     }
-    if let (Some(lt), Some(gt)) = (s.find('<'), s.rfind('>')) {
-        if lt < gt {
-            let base = s[..lt].trim();
-            let args: Vec<HirType> = split_top_level_args(&s[lt + 1..gt])
-                .into_iter()
-                .map(|arg| parse_hir_type_str_depth(arg, depth + 1))
-                .collect();
-            return match base {
-                "List" if args.len() == 1 => HirType::List(Box::new(args[0].clone())),
-                "Set" if args.len() == 1 => HirType::Set(Box::new(args[0].clone())),
-                "Map" if args.len() == 2 => {
-                    HirType::Map(Box::new(args[0].clone()), Box::new(args[1].clone()))
-                }
-                _ => HirType::Named(base.to_string(), args),
-            };
-        }
+    if let (Some(lt), Some(gt)) = (s.find('<'), s.rfind('>'))
+        && lt < gt
+    {
+        let base = s[..lt].trim();
+        let args: Vec<HirType> = split_top_level_args(&s[lt + 1..gt])
+            .into_iter()
+            .map(|arg| parse_hir_type_str_depth(arg, depth + 1))
+            .collect();
+        return match base {
+            "List" if args.len() == 1 => HirType::List(Box::new(args[0].clone())),
+            "Set" if args.len() == 1 => HirType::Set(Box::new(args[0].clone())),
+            "Map" if args.len() == 2 => {
+                HirType::Map(Box::new(args[0].clone()), Box::new(args[1].clone()))
+            }
+            _ => HirType::Named(base.to_string(), args),
+        };
     }
     match s {
         "Bool" => HirType::Bool,
@@ -2859,18 +2809,18 @@ fn parse_core_type_str_depth(raw: &str, depth: usize) -> crate::Type {
             args: vec![parse_core_type_str_depth(inner, depth + 1)],
         };
     }
-    if let (Some(lt), Some(gt)) = (s.find('<'), s.rfind('>')) {
-        if lt < gt {
-            let base = s[..lt].trim();
-            let args: Vec<crate::Type> = split_top_level_args(&s[lt + 1..gt])
-                .into_iter()
-                .map(|arg| parse_core_type_str_depth(arg, depth + 1))
-                .collect();
-            return crate::Type::Generic {
-                name: base.to_string(),
-                args,
-            };
-        }
+    if let (Some(lt), Some(gt)) = (s.find('<'), s.rfind('>'))
+        && lt < gt
+    {
+        let base = s[..lt].trim();
+        let args: Vec<crate::Type> = split_top_level_args(&s[lt + 1..gt])
+            .into_iter()
+            .map(|arg| parse_core_type_str_depth(arg, depth + 1))
+            .collect();
+        return crate::Type::Generic {
+            name: base.to_string(),
+            args,
+        };
     }
     match s {
         "Int" => crate::Type::Int,
@@ -3017,10 +2967,7 @@ fn lower_cst_match_to_core(m: &MatchExpr, depth: usize) -> Result<crate::Expr, S
     Ok(crate::Expr::Match { scrutinee, arms })
 }
 
-fn lower_cst_call_args_to_core(
-    args: &[CallArg],
-    depth: usize,
-) -> Result<Vec<crate::Expr>, String> {
+fn lower_cst_call_args_to_core(args: &[CallArg], depth: usize) -> Result<Vec<crate::Expr>, String> {
     let mut out = Vec::with_capacity(args.len());
     for arg in args {
         let e = match arg {
@@ -3220,11 +3167,7 @@ fn lower_cst_block_to_core(block: &Block, depth: usize) -> Result<crate::Block, 
                         span: to_core_span(b.span),
                     });
                 }
-                Pattern::Construct {
-                    fields,
-                    has_rest: _,
-                    ..
-                } => {
+                Pattern::Construct { fields, .. } => {
                     // ADR-074: constructor destructuring patterns (including trailing `..`) pass through deterministically, binding only explicit fields.
                     if fields.is_empty() {
                         stmts.push(crate::Stmt::Let {
@@ -3348,7 +3291,10 @@ fn lower_cst_block_to_core(block: &Block, depth: usize) -> Result<crate::Block, 
                         lower_cst_expr_to_core(lhs, depth + 1)?,
                         lower_cst_expr_to_core(rhs, depth + 1)?,
                     ),
-                    other => (crate::Expr::IntLit(0), lower_cst_expr_to_core(other, depth + 1)?),
+                    other => (
+                        crate::Expr::IntLit(0),
+                        lower_cst_expr_to_core(other, depth + 1)?,
+                    ),
                 };
                 stmts.push(crate::Stmt::For {
                     var: var.clone(),
@@ -3435,9 +3381,12 @@ fn lower_cst_block_to_core(block: &Block, depth: usize) -> Result<crate::Block, 
 /// Lowers the preserved `body_src` of `CstItem::Fn` into a canonical `crate::Block`.
 ///
 /// Parse priority:
-/// 1. Direct P-1 lexer/CST lowering (wrapped in a `decide` block), natively supporting `bind`/`when`/`match`/`for`/`check`;
-/// 2. Fallback to canonical `crate::parse` (supporting explicit `let`/`if`/`return` blocks);
-/// 3. If still empty or non-statement text, preserve `body_src` semantics verbatim to avoid data loss.
+///
+///   Direct P-1 lexer/CST lowering (wrapped in a `decide` block), natively supporting `bind`/`when`/`match`/`for`/`check`;
+///
+///   Fallback to canonical `crate::parse` (supporting explicit `let`/`if`/`return` blocks);
+///
+///   If still empty or non-statement text, preserve `body_src` semantics verbatim to avoid data loss.
 fn lower_fn_body_src(
     params: &[(String, String)],
     ret_type: Option<&str>,
@@ -3478,10 +3427,10 @@ fn lower_fn_body_src(
     let lex_out = crate::v27_unified_lexer::lex(&p1_wrapper);
     if lex_out.diagnostics.is_empty() {
         let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
-        if cst.diagnostics.is_empty() {
-            if let Some(CstItem::Decide(d)) = cst.items.first() {
-                return lower_cst_block_to_core(&d.body, depth + 1);
-            }
+        if cst.diagnostics.is_empty()
+            && let Some(CstItem::Decide(d)) = cst.items.first()
+        {
+            return lower_cst_block_to_core(&d.body, depth + 1);
         }
     }
 
@@ -3491,10 +3440,10 @@ fn lower_fn_body_src(
         .filter(|s| !s.is_empty())
         .unwrap_or("Int");
     let v1_wrapper = format!("fn __p1_body({param_list}) -> {v1_ret} {{ {inner} }}");
-    if let Ok(prog) = crate::parse(&v1_wrapper) {
-        if let Some(func) = prog.functions.into_iter().next() {
-            return Ok(func.body);
-        }
+    if let Ok(prog) = crate::parse(&v1_wrapper)
+        && let Some(func) = prog.functions.into_iter().next()
+    {
+        return Ok(func.body);
     }
 
     // Path 3: Preserve raw body semantics as fallback
@@ -3504,7 +3453,6 @@ fn lower_fn_body_src(
         span,
     })
 }
-
 
 const ADR074_EVIDENCE_META_CALL: &str = "__evidence_by";
 
@@ -3526,17 +3474,16 @@ pub fn extract_invariant_evidence(program: &crate::Program) -> BTreeMap<String, 
     let mut out = BTreeMap::new();
     for design in &program.designs {
         for spec in &design.specs {
-            if let crate::DesignSpecItem::Must(crate::Expr::Call { name, args }) = spec {
-                if name == ADR074_EVIDENCE_META_CALL && args.len() == 3 {
-                    if let (
-                        crate::Expr::StrLit(_kind),
-                        crate::Expr::StrLit(inv_name),
-                        crate::Expr::StrLit(proof_path),
-                    ) = (&args[0], &args[1], &args[2])
-                    {
-                        out.insert(inv_name.clone(), proof_path.clone());
-                    }
-                }
+            if let crate::DesignSpecItem::Must(crate::Expr::Call { name, args }) = spec
+                && name == ADR074_EVIDENCE_META_CALL
+                && args.len() == 3
+                && let (
+                    crate::Expr::StrLit(_kind),
+                    crate::Expr::StrLit(inv_name),
+                    crate::Expr::StrLit(proof_path),
+                ) = (&args[0], &args[1], &args[2])
+            {
+                out.insert(inv_name.clone(), proof_path.clone());
             }
         }
     }
@@ -3549,7 +3496,12 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
         let errs = cst
             .diagnostics
             .iter()
-            .map(|d| format!("[{}] {} ({}:{})", d.code, d.message, d.span.line, d.span.col))
+            .map(|d| {
+                format!(
+                    "[{}] {} ({}:{})",
+                    d.code, d.message, d.span.line, d.span.col
+                )
+            })
             .collect();
         return Err(errs);
     }
@@ -3778,7 +3730,12 @@ pub fn lower_p1_source_direct(source: &str) -> Result<crate::Program, Vec<String
         let errs = lex_out
             .diagnostics
             .iter()
-            .map(|d| format!("[{}] {} ({}:{})", d.code, d.message, d.span.line, d.span.col))
+            .map(|d| {
+                format!(
+                    "[{}] {} ({}:{})",
+                    d.code, d.message, d.span.line, d.span.col
+                )
+            })
             .collect();
         return Err(errs);
     }
@@ -3855,9 +3812,21 @@ fn compute(x: Int) -> Int { x + 1 }
             "unexpected HIR diagnostics: {:?}",
             hir.diagnostics
         );
-        assert!(hir.items.iter().any(|it| matches!(it, HirItem::Type(t) if t.name == "Order")));
-        assert!(hir.items.iter().any(|it| matches!(it, HirItem::Type(t) if t.name == "Phase")));
-        assert!(hir.items.iter().any(|it| matches!(it, HirItem::Fn(f) if f.name == "compute")));
+        assert!(
+            hir.items
+                .iter()
+                .any(|it| matches!(it, HirItem::Type(t) if t.name == "Order"))
+        );
+        assert!(
+            hir.items
+                .iter()
+                .any(|it| matches!(it, HirItem::Type(t) if t.name == "Phase"))
+        );
+        assert!(
+            hir.items
+                .iter()
+                .any(|it| matches!(it, HirItem::Fn(f) if f.name == "compute"))
+        );
 
         let rust0 = emit_rust0(&hir);
         assert!(rust0.contains("pub struct Order"));
@@ -3904,7 +3873,10 @@ always non_negative { 1 >= 0 }
         );
 
         assert_eq!(parse_hir_type_str("Int"), HirType::Int);
-        assert_eq!(parse_hir_type_str("List<Str>"), HirType::List(Box::new(HirType::Str)));
+        assert_eq!(
+            parse_hir_type_str("List<Str>"),
+            HirType::List(Box::new(HirType::Str))
+        );
         assert_eq!(
             parse_hir_type_str("Map<Str, Int>"),
             HirType::Map(Box::new(HirType::Str), Box::new(HirType::Int))
@@ -3939,10 +3911,7 @@ port read_verdict(id: Str) -> RuleVerdict
             name: "query_balance".to_string(),
             visibility: crate::v27_unified_lexer::Visibility::Public,
             params: vec![("acct".to_string(), HirType::Str)],
-            ret_ty: HirType::Named(
-                "Result".to_string(),
-                vec![HirType::Int, HirType::Str],
-            ),
+            ret_ty: HirType::Named("Result".to_string(), vec![HirType::Int, HirType::Str]),
             within: None,
         }));
 
@@ -3962,7 +3931,9 @@ port read_verdict(id: Str) -> RuleVerdict
         assert!(rust0.contains(
             "RuleVerdict { passed: false, penalty: 0i64, reason: String::from(\"zone_c_host_port_unbound\") }"
         ));
-        assert!(rust0.contains("[zone_c_host_port_unbound] Zone C port `halt_pipeline` is unbound"));
+        assert!(
+            rust0.contains("[zone_c_host_port_unbound] Zone C port `halt_pipeline` is unbound")
+        );
     }
 
     #[test]
@@ -4069,9 +4040,9 @@ fn withdraw(balance: Int, amount: Int) -> Int {
                             }
                         );
                     }
-                    other => panic!(
-                        "期望 Return Outcome::Fail(.InvalidAmount(amount))，实际: {other:?}"
-                    ),
+                    other => {
+                        panic!("期望 Return Outcome::Fail(.InvalidAmount(amount))，实际: {other:?}")
+                    }
                 }
                 assert!(matches!(
                     else_expr.as_ref(),
@@ -4084,10 +4055,9 @@ fn withdraw(balance: Int, amount: Int) -> Int {
         // Second: `check balance >= amount else .InsufficientFunds` (unit variant without arguments)
         match &body.stmts[1] {
             crate::Stmt::Expr {
-                expr:
-                    crate::Expr::If {
-                        cond, then_expr, ..
-                    },
+                expr: crate::Expr::If {
+                    cond, then_expr, ..
+                },
                 ..
             } => {
                 assert!(matches!(cond.as_ref(), crate::Expr::UnaryNot(_)));
@@ -4108,9 +4078,9 @@ fn withdraw(balance: Int, amount: Int) -> Int {
                             }]
                         );
                     }
-                    other => panic!(
-                        "期望 Return Outcome::Fail(.InsufficientFunds)，实际: {other:?}"
-                    ),
+                    other => {
+                        panic!("期望 Return Outcome::Fail(.InsufficientFunds)，实际: {other:?}")
+                    }
                 }
             }
             other => panic!("期望脱糖为 If，实际: {other:?}"),
@@ -4130,8 +4100,8 @@ fn inspect_order(o: Order) -> Int {
     }
 }
 ";
-        let program =
-            lower_p1_source_direct(src).expect("ADR-074 trailing `..` pattern should lower cleanly");
+        let program = lower_p1_source_direct(src)
+            .expect("ADR-074 trailing `..` pattern should lower cleanly");
         assert_eq!(program.functions.len(), 1);
         let body = &program.functions[0].body;
         // `bind Order(amount, ..) = o` destructures into a temp binding + field extraction, skipping `..`
@@ -4183,7 +4153,10 @@ fn read_cube(c: [[[Int]]], x: Int, y: Int, z: Int) -> Int {
                 crate::Expr::Var("j".to_string()),
             ],
         };
-        assert_eq!(program.functions[0].body.tail.as_deref(), Some(&expected_2d));
+        assert_eq!(
+            program.functions[0].body.tail.as_deref(),
+            Some(&expected_2d)
+        );
 
         // c[x, y + 1, z] -> __index(__index(__index(c, x), y + 1), z)
         let expected_3d = crate::Expr::Call {
@@ -4209,7 +4182,10 @@ fn read_cube(c: [[[Int]]], x: Int, y: Int, z: Int) -> Int {
                 crate::Expr::Var("z".to_string()),
             ],
         };
-        assert_eq!(program.functions[1].body.tail.as_deref(), Some(&expected_3d));
+        assert_eq!(
+            program.functions[1].body.tail.as_deref(),
+            Some(&expected_3d)
+        );
     }
 
     #[test]
@@ -4220,8 +4196,8 @@ keep conservation { 2 + 3 == 5 } by Proof.Conservation
 never negative_bal by Safety.NoUnderflow { 0 < 0 }
 always plain_inv { true }
 ";
-        let program = lower_p1_source_direct(src)
-            .expect("ADR-074 invariant `by Path` should lower cleanly");
+        let program =
+            lower_p1_source_direct(src).expect("ADR-074 invariant `by Path` should lower cleanly");
         assert_eq!(program.designs.len(), 4);
         assert_eq!(program.designs[0].name, "non_negative");
         assert_eq!(program.designs[0].specs.len(), 2);
@@ -4248,4 +4224,3 @@ always plain_inv { true }
         assert!(!evidence.contains_key("plain_inv"));
     }
 }
-

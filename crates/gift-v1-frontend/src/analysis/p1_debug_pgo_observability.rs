@@ -8,8 +8,10 @@
 //!
 //! # Locked World-SOTA Minimal Pareto-Optimal Designs
 //!
-//! - **#27 `GFTSPAN1` -> DWARF `.debug_line` Builder & Thin DAP Proxy**
-//!   - *Pareto frontier*: Zero custom debugger and zero runtime instrumentation. The compiler emits a
+//!
+//!   **#27 `GFTSPAN1` -> DWARF `.debug_line` Builder & Thin DAP Proxy**
+//!
+//!   *Pareto frontier*: Zero custom debugger and zero runtime instrumentation. The compiler emits a
 //!     canonically sorted `GFTSPAN1` table (`GftSpanEntry`) linking generated `.rs` coordinates to
 //!     `.gift` file/line/column coordinates, qualified symbols, and frame roles (`UserCode`,
 //!     `CpsResume`, `RuntimeGlue`, `HideFrame`). `build_dwarf_line_map` compiles that table into both
@@ -18,8 +20,10 @@
 //!     `translate_dap_location` implements the stateless thin DAP proxy over `lldb-dap`: IDE `.gift`
 //!     breakpoints translate to `.rs` lines, while `lldb` stop events translate back to `.gift` lines
 //!     with automatic step-over flags for compiler-synthesized glue frames.
-//! - **#28 Flamegraph Symbol Restorer & Two-Stage PGO/BOLT Driver**
-//!   - *Pareto frontier*: Reuses universal folded-stack tooling (`perf`, `dtrace`, `inferno`) and
+//!
+//!   **#28 Flamegraph Symbol Restorer & Two-Stage PGO/BOLT Driver**
+//!
+//!   *Pareto frontier*: Reuses universal folded-stack tooling (`perf`, `dtrace`, `inferno`) and
 //!     LLVM's native PGO/BOLT toolchain instead of inventing a custom profiler or binary rewriter.
 //!     `demangle_folded_stack` indexes `GFTSPAN1` symbols in a `BTreeMap` (`O(log N)` per frame),
 //!     strips Rust disambiguator hashes (`::h<16hex>`), restores `gift_module::gift_fn` names with
@@ -27,8 +31,10 @@
 //!     stacks. `generate_pgo_bolt_pipeline` emits a deterministic, shell-safe multi-stage `PgoBuildPlan`
 //!     (instrumented build -> deterministic workload profile capture -> `llvm-profdata merge` ->
 //!     PGO rebuild -> optional `perf2bolt`/`llvm-bolt` post-link layout pass).
-//! - **#29 Static Metric Cardinality Explosion Guard (`E-OBS-UNBOUNDED-CARDINALITY`)**
-//!   - *Pareto frontier*: Enforces Prometheus/OpenTelemetry time-series safety purely in the type
+//!
+//!   **#29 Static Metric Cardinality Explosion Guard (`E-OBS-UNBOUNDED-CARDINALITY`)**
+//!
+//!   *Pareto frontier*: Enforces Prometheus/OpenTelemetry time-series safety purely in the type
 //!     checker (`+0` keywords, zero runtime hash-table overhead on valid metrics). `check_metric_cardinality`
 //!     accepts only closed finite domains (`Bool`, non-empty `ClosedEnum`, static `BoundedIntRange`,
 //!     `@cardinality(max=N)` `BoundedDomain`, and `StaticLiteralSet`), statically rejects unbounded
@@ -36,8 +42,10 @@
 //!     `E-OBS-UNBOUNDED-CARDINALITY`, rejects `Secret<T>` with `E-OBS-SECRET-LEAK` (preserving
 //!     `Secret<T>: !ObsSafe` non-interference), and verifies the checked Cartesian product
 //!     `Pi |D_i| <= min(requested_cap, 16_384)` (default `1_024`, else `E-OBS-CARDINALITY-PRODUCT`).
-//! - **#30 W3C TraceContext 24B Automatic CPS Propagation**
-//!   - *Pareto frontier*: Zero heap allocation and zero manual context threading across suspended
+//!
+//!   **#30 W3C TraceContext 24B Automatic CPS Propagation**
+//!
+//!   *Pareto frontier*: Zero heap allocation and zero manual context threading across suspended
 //!     continuations. `W3cTraceContext` is a `Copy` 24-byte identity (`trace_id: [u8; 16]`,
 //!     `span_id: [u8; 8]`) plus 1-byte `trace_flags`, with strict W3C TraceContext v00 `traceparent`
 //!     parsing/formatting and SQLCommenter rendering. `inject_cps_trace_header` and
@@ -411,7 +419,13 @@ pub fn build_dwarf_line_map(spans: &[GftSpanEntry]) -> DwarfLineMap {
         let _ = writeln!(
             dwarf_loc_directives,
             ".loc {} {} {} # {} -> {}:{}:{}",
-            m.dwarf_file_id, m.gift_line, m.gift_col, m.gift_symbol, m.rust_file, m.rust_line, m.rust_col
+            m.dwarf_file_id,
+            m.gift_line,
+            m.gift_col,
+            m.gift_symbol,
+            m.rust_file,
+            m.rust_line,
+            m.rust_col
         );
 
         if m.dwarf_file_id != current_file_id {
@@ -473,10 +487,10 @@ fn resolve_index(
     }
 
     // Nearest preceding line in the same file via O(log N) BTreeMap range scan.
-    if let Some((_found_line, cols)) = lines.range(..=line).next_back() {
-        if let Some((_, &idx)) = cols.iter().next() {
-            return Some((idx, false));
-        }
+    if let Some((_found_line, cols)) = lines.range(..=line).next_back()
+        && let Some((_, &idx)) = cols.iter().next()
+    {
+        return Some((idx, false));
     }
 
     None
@@ -547,10 +561,11 @@ pub struct DemangledFlamegraph {
 
 /// Strips trailing Rust legacy/v0 symbol hash suffix (`::h<16 lowercase hex digits>`) if present.
 fn strip_rust_symbol_hash(frame: &str) -> &str {
-    if let Some((prefix, suffix)) = frame.rsplit_once("::h") {
-        if suffix.len() == 16 && suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return prefix;
-        }
+    if let Some((prefix, suffix)) = frame.rsplit_once("::h")
+        && suffix.len() == 16
+        && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return prefix;
     }
     frame
 }
@@ -593,12 +608,14 @@ pub fn demangle_folded_stack(
                 detail: "missing space-separated sample count".to_string(),
             });
         };
-        let count: u64 = count_part.trim().parse().map_err(|_| {
-            DebugObsError::MalformedFoldedStackLine {
-                line_number: line_idx + 1,
-                detail: format!("invalid u64 sample count `{count_part}`"),
-            }
-        })?;
+        let count: u64 =
+            count_part
+                .trim()
+                .parse()
+                .map_err(|_| DebugObsError::MalformedFoldedStackLine {
+                    line_number: line_idx + 1,
+                    detail: format!("invalid u64 sample count `{count_part}`"),
+                })?;
 
         let mut restored_stack: Vec<String> = Vec::new();
         let mut last_zone: Option<ObsExecutionZone> = None;
@@ -720,7 +737,8 @@ fn validate_safe_token(field: &str, value: &str) -> Result<(), DebugObsError> {
 }
 
 /// Generates a deterministic two-stage PGO (`-Cprofile-generate` -> workload -> `llvm-profdata merge`
-/// -> `-Cprofile-use`) and optional LLVM BOLT (`perf2bolt` -> `llvm-bolt`) build plan.
+///
+///   -> `-Cprofile-use`) and optional LLVM BOLT (`perf2bolt` -> `llvm-bolt`) build plan.
 pub fn generate_pgo_bolt_pipeline(config: &PgoBuildConfig) -> Result<PgoBuildPlan, DebugObsError> {
     validate_safe_token("binary_name", &config.binary_name)?;
     validate_safe_token("target_triple", &config.target_triple)?;
@@ -1194,11 +1212,16 @@ impl fmt::Display for TraceContextError {
             Self::ZeroTraceId => write!(f, "W3C trace_id must not be all zeros"),
             Self::ZeroSpanId => write!(f, "W3C span_id must not be all zeros"),
             Self::TruncatedCpsFrame => {
-                write!(f, "CPS frame shorter than {GFCP_CPS_HEADER_BYTES}-byte GFCP header")
+                write!(
+                    f,
+                    "CPS frame shorter than {GFCP_CPS_HEADER_BYTES}-byte GFCP header"
+                )
             }
             Self::InvalidCpsMagic => write!(f, "CPS frame missing GFCP magic header"),
             Self::UnsupportedCpsVersion(v) => write!(f, "unsupported GFCP header version {v}"),
-            Self::NonZeroCpsReserved(r) => write!(f, "non-zero GFCP reserved header bytes: 0x{r:04x}"),
+            Self::NonZeroCpsReserved(r) => {
+                write!(f, "non-zero GFCP reserved header bytes: 0x{r:04x}")
+            }
         }
     }
 }
@@ -1413,10 +1436,10 @@ pub fn extract_cps_trace_header(
 
 /// Resumes a `GFCP`-framed `PersistedCps` buffer by minting a child span linked back to the
 /// suspended yield span (`SpanLink`).
-pub fn resume_cps_with_child_span<'a>(
-    frame: &'a [u8],
+pub fn resume_cps_with_child_span(
+    frame: &[u8],
     new_span_id: [u8; 8],
-) -> Result<(CpsResumedTrace, &'a [u8]), TraceContextError> {
+) -> Result<(CpsResumedTrace, &[u8]), TraceContextError> {
     let (yield_ctx, yield_point_id, payload) = extract_cps_trace_header(frame)?;
     let active_ctx = yield_ctx.derive_child_span(new_span_id)?;
     Ok((
@@ -1485,7 +1508,11 @@ mod tests {
 
         assert_eq!(line_map.file_table.get("src/ledger.gift"), Some(&1));
         assert_eq!(line_map.mappings.len(), 3);
-        assert!(line_map.dwarf_loc_directives.contains(".file 1 \"src/ledger.gift\""));
+        assert!(
+            line_map
+                .dwarf_loc_directives
+                .contains(".file 1 \"src/ledger.gift\"")
+        );
         assert!(line_map.dwarf_loc_directives.contains(".loc 1 14 5"));
         assert!(!line_map.line_program_bytes.is_empty());
 
@@ -1549,12 +1576,14 @@ main;gift_gen::ledger::settle_cps 15
         assert_eq!(out.total_samples, 65);
         assert_eq!(out.collapsed_glue_frames, 1);
         assert_eq!(out.restored_frames, 3);
-        assert!(out
-            .folded_output
-            .contains("main;ledger::transfer [ZoneA] 50\n"));
-        assert!(out
-            .folded_output
-            .contains("main;ledger::settle_cps [ZoneB] 15\n"));
+        assert!(
+            out.folded_output
+                .contains("main;ledger::transfer [ZoneA] 50\n")
+        );
+        assert!(
+            out.folded_output
+                .contains("main;ledger::settle_cps [ZoneB] 15\n")
+        );
         assert_eq!(out.leaf_samples_by_zone.get("ZoneA"), Some(&50));
         assert_eq!(out.leaf_samples_by_zone.get("ZoneB"), Some(&15));
     }
@@ -1573,11 +1602,13 @@ main;gift_gen::ledger::settle_cps 15
         assert_eq!(plan.stages.len(), 7);
         assert_eq!(plan.stages[0].name, "pgo_instrument_build");
         assert_eq!(plan.stages[2].program, "llvm-profdata");
-        assert!(plan.stages[3]
-            .env
-            .get("RUSTFLAGS")
-            .expect("RUSTFLAGS present")
-            .contains("-Wl,--emit-relocs"));
+        assert!(
+            plan.stages[3]
+                .env
+                .get("RUSTFLAGS")
+                .expect("RUSTFLAGS present")
+                .contains("-Wl,--emit-relocs")
+        );
         assert_eq!(plan.stages[6].program, "llvm-bolt");
         assert!(plan.final_binary_path.ends_with(".bolt"));
 
@@ -1708,8 +1739,8 @@ main;gift_gen::ledger::settle_cps 15
 
         // Inject into PersistedCps / GFCP frame and resume with child span
         let payload = b"persisted_cps_state_cbor_bytes";
-        let framed = inject_cps_trace_header(ctx, 7, payload)
-            .expect("GFCP header injection should succeed");
+        let framed =
+            inject_cps_trace_header(ctx, 7, payload).expect("GFCP header injection should succeed");
         assert_eq!(framed.len(), GFCP_CPS_HEADER_BYTES + payload.len());
         assert_eq!(&framed[0..4], GFCP_MAGIC);
 

@@ -6,22 +6,31 @@
 //!
 //! Wires all Gift v1.0 static analyzers into a single deterministic, pure-safe
 //! Rust 2024 entry point (`run_full_deep_check`):
-//! 1. Syntax & Zero-`@` (`E-SYN-NO-AT-ATTR`, `crate::parse`)
-//! 2. Type & Effect Containment (`crate::check_program`, `E-TYP-*`, `E-EFF-*`)
-//! 3. Determinism Ban (`HashMap`/`HashSet` -> `E-COL-NONDETERMINISTIC`,
+//!
+//!   Syntax & Zero-`@` (`E-SYN-NO-AT-ATTR`, `crate::parse`)
+//!
+//!   Type & Effect Containment (`crate::check_program`, `E-TYP-*`, `E-EFF-*`)
+//!
+//!   Determinism Ban (`HashMap`/`HashSet` -> `E-COL-NONDETERMINISTIC`,
 //!    day duration `1d` -> `E-LIT-DURATION-NO-DAYS`)
-//! 4. Zone C FFI Zero-Contamination (`extern`/`unsafe`/raw pointers in Zone A/B
+//!
+//!   Zone C FFI Zero-Contamination (`extern`/`unsafe`/raw pointers in Zone A/B
 //!    -> `E-EFF-*` / `E-OWN-*`, backed by `crate::zone_c_ffi_gate`)
-//! 5. Stack-Depth & Unbounded-Loop Guard (`while true` / `loop` without
+//!
+//!   Stack-Depth & Unbounded-Loop Guard (`while true` / `loop` without
 //!    `max_iters`/`decreases` -> `E-VER-TERMINATION-UNPROVEN`, unbounded
 //!    recursion / excessive static call depth -> `E-OWN-STACK-OVERFLOW-BOUND`)
-//! 6. Exhaustiveness & Conservation Spec Check (`E-TYP-NON-EXHAUSTIVE-MATCH`,
+//!
+//!   Exhaustiveness & Conservation Spec Check (`E-TYP-NON-EXHAUSTIVE-MATCH`,
 //!    `E-TYP-UNREACHABLE-ARM`, `E-VER-CONSERVATION-FAIL`)
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Zero `HashMap`/`HashSet` (strict `BTreeMap`/`BTreeSet` determinism)
-//! - Canonical 65-code `diagnostics_constitution` lookup + human & SARIF 2.1.0 output
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Zero `HashMap`/`HashSet` (strict `BTreeMap`/`BTreeSet` determinism)
+//!
+//!   Canonical 65-code `diagnostics_constitution` lookup + human & SARIF 2.1.0 output
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -101,17 +110,17 @@ pub fn run_full_deep_check(file: &str, src: &str) -> DeepCheckReport {
 
     // Pass 2: Type & Effect Containment
     scan_forbidden_float_types(&masked, &mut collector);
-    if let Some(ref prog) = parsed_program {
-        if let Err(diags) = check_program(prog) {
-            for diag in diags {
-                let normalized = normalize_diagnostic_code(&diag.code);
-                collector.push(
-                    normalized,
-                    diag.span.line.max(1),
-                    diag.span.col.max(1),
-                    diag.message,
-                );
-            }
+    if let Some(ref prog) = parsed_program
+        && let Err(diags) = check_program(prog)
+    {
+        for diag in diags {
+            let normalized = normalize_diagnostic_code(&diag.code);
+            collector.push(
+                normalized,
+                diag.span.line.max(1),
+                diag.span.col.max(1),
+                diag.message,
+            );
         }
     }
 
@@ -574,22 +583,21 @@ fn line_has_termination_bound(raw_lines: &[&str], one_based_line: usize) -> bool
         let lower = text.to_ascii_lowercase();
         lower.contains("max_iters") || lower.contains("decreases")
     };
-    if let Some(curr) = raw_lines.get(idx) {
-        if check_line(curr) {
-            return true;
-        }
+    if let Some(curr) = raw_lines.get(idx)
+        && check_line(curr)
+    {
+        return true;
     }
-    if idx > 0 {
-        if let Some(prev) = raw_lines.get(idx - 1) {
-            if check_line(prev) {
-                return true;
-            }
-        }
+    if idx > 0
+        && let Some(prev) = raw_lines.get(idx - 1)
+        && check_line(prev)
+    {
+        return true;
     }
-    if let Some(next) = raw_lines.get(idx + 1) {
-        if check_line(next) {
-            return true;
-        }
+    if let Some(next) = raw_lines.get(idx + 1)
+        && check_line(next)
+    {
+        return true;
     }
     false
 }
@@ -881,7 +889,9 @@ fn expr_has_unconditional_call_to(expr: &Expr, fn_name: &str) -> bool {
                     .iter()
                     .any(|arg| expr_has_unconditional_call_to(arg, fn_name))
         }
-        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => expr_has_unconditional_call_to(inner, fn_name),
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            expr_has_unconditional_call_to(inner, fn_name)
+        }
         Expr::BinOp { lhs, rhs, .. } => {
             expr_has_unconditional_call_to(lhs, fn_name)
                 || expr_has_unconditional_call_to(rhs, fn_name)
@@ -1006,31 +1016,33 @@ fn check_expr_matches(
                 check_expr_matches(&arm.body, enum_variants, collector);
             }
 
-            if let Some(enum_name) = matched_enum {
-                if let Some(expected_variants) = enum_variants.get(enum_name) {
-                    let missing: Vec<&str> = expected_variants
-                        .difference(&seen_variants)
-                        .map(String::as_str)
-                        .collect();
-                    if !missing.is_empty() {
-                        let (line, col) = arms
-                            .first()
-                            .map(|a| (a.span.line.max(1), a.span.col.max(1)))
-                            .unwrap_or((1, 1));
-                        collector.push(
-                            "E-TYP-NON-EXHAUSTIVE-MATCH",
-                            line,
-                            col,
-                            format!(
-                                "non-exhaustive match on `{enum_name}`: missing variant(s) {}",
-                                missing.join(", ")
-                            ),
-                        );
-                    }
+            if let Some(enum_name) = matched_enum
+                && let Some(expected_variants) = enum_variants.get(enum_name)
+            {
+                let missing: Vec<&str> = expected_variants
+                    .difference(&seen_variants)
+                    .map(String::as_str)
+                    .collect();
+                if !missing.is_empty() {
+                    let (line, col) = arms
+                        .first()
+                        .map(|a| (a.span.line.max(1), a.span.col.max(1)))
+                        .unwrap_or((1, 1));
+                    collector.push(
+                        "E-TYP-NON-EXHAUSTIVE-MATCH",
+                        line,
+                        col,
+                        format!(
+                            "non-exhaustive match on `{enum_name}`: missing variant(s) {}",
+                            missing.join(", ")
+                        ),
+                    );
                 }
             }
         }
-        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => check_expr_matches(inner, enum_variants, collector),
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            check_expr_matches(inner, enum_variants, collector)
+        }
         Expr::BinOp { lhs, rhs, .. } => {
             check_expr_matches(lhs, enum_variants, collector);
             check_expr_matches(rhs, enum_variants, collector);
@@ -1420,7 +1432,11 @@ mod tests {
         assert!(report.findings.is_empty());
         assert_eq!(report.file, "ledger.gift");
         assert_eq!(report.passes_executed.len(), 6);
-        assert!(report.human_report.contains("passed all 6 deep-check passes"));
+        assert!(
+            report
+                .human_report
+                .contains("passed all 6 deep-check passes")
+        );
         assert!(report.sarif_json.contains("\"version\": \"2.1.0\""));
         assert!(report.sarif_json.contains("\"results\": []"));
     }
@@ -1440,7 +1456,11 @@ mod tests {
         assert!(!finding.plain_explanation.is_empty());
         assert!(!finding.fix_hint.is_empty());
         assert!(report.human_report.contains("error[E-SYN-NO-AT-ATTR]"));
-        assert!(report.sarif_json.contains("\"ruleId\": \"E-SYN-NO-AT-ATTR\""));
+        assert!(
+            report
+                .sarif_json
+                .contains("\"ruleId\": \"E-SYN-NO-AT-ATTR\"")
+        );
     }
 
     #[test]
@@ -1652,7 +1672,10 @@ mod tests {
         let r1 = run_full_deep_check("dir\\sub\"file.gift", src);
         let r2 = run_full_deep_check("dir\\sub\"file.gift", src);
         assert_eq!(r1, r2);
-        assert!(r1.sarif_json.contains("\"uri\": \"dir\\\\sub\\\"file.gift\""));
+        assert!(
+            r1.sarif_json
+                .contains("\"uri\": \"dir\\\\sub\\\"file.gift\"")
+        );
         assert!(r1.sarif_json.contains("\"id\": \"E-SYN-NO-AT-ATTR\""));
         assert!(r1.sarif_json.contains("\"id\": \"E-COL-NONDETERMINISTIC\""));
     }
@@ -1688,9 +1711,12 @@ pub fn check_p1_canonical_pipeline(
 }
 
 /// 核验 ADR-072 / ADR-073 管线核心不变量：
-/// 1. EB-2 三区执行域路由与单向依赖边界（`ZoneC -> ZoneB -> ZoneA`，禁止反向耦合 Zone C）；
-/// 2. Zone C 宿主 FFI 零污染门禁（Zone A / Zone B 拒绝 `extern` / `unsafe`）；
-/// 3. P-1 22 词零重载表层契约（合法源码通过，`;` / `@` / `/*` / `?.` / 遗留顶层关键字被拒绝）。
+///
+///   EB-2 三区执行域路由与单向依赖边界（`ZoneC -> ZoneB -> ZoneA`，禁止反向耦合 Zone C）；
+///
+///   Zone C 宿主 FFI 零污染门禁（Zone A / Zone B 拒绝 `extern` / `unsafe`）；
+///
+///   P-1 22 词零重载表层契约（合法源码通过，`;` / `@` / `/*` / `?.` / 遗留顶层关键字被拒绝）。
 pub fn verify_adr073_pipeline_invariants() -> bool {
     use crate::v27_unified_cst::validate_p1_zero_overload_surface;
     use crate::v27_unified_direct_lower::{Eb2ExecutionZone, classify_eb2_zone};
@@ -1729,8 +1755,7 @@ pub fn verify_adr073_pipeline_invariants() -> bool {
                 .is_empty();
 
     // 3. P-1 22 词零重载表层契约校验
-    let p1_valid_sample =
-        "unit Account { balance: Int }\ndecide credit(a: Account, amt: Int) -> Int {\n    a.balance + amt\n}\n";
+    let p1_valid_sample = "unit Account { balance: Int }\ndecide credit(a: Account, amt: Int) -> Int {\n    a.balance + amt\n}\n";
     let p1_forbidden_samples = [
         "unit A { x: Int };\n",
         "@inline\ndecide f() -> Int { 1 }\n",

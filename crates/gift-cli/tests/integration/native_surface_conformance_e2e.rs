@@ -11,7 +11,6 @@
 //! 4. Permanently rejected constructs (`?.`, `:` indentation blocks, trailing closures)
 //!    are rejected by the canonical frontend with dedicated diagnostic codes.
 
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -75,10 +74,7 @@ fn scratch_dir(label: &str) -> PathBuf {
 ///
 /// Acts as a strict ratchet: once an example is updated to pass, it must be removed
 /// from this list or the test fails.
-const KNOWN_NON_CONFORMANT: &[&str] = &[
-    "wall2_gfc1_verifier.gift",
-    "workspace_governance.gift",
-];
+const KNOWN_NON_CONFORMANT: &[&str] = &["workspace_governance.gift"];
 
 #[test]
 fn gate73_1_crucible_conformance_partition_is_exact() {
@@ -127,11 +123,14 @@ fn gate73_2_legacy_surface_is_rejected_without_any_escape_hatch() {
     let dir = std::env::temp_dir().join(format!("gift_gate73_legacy_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let legacy = dir.join("legacy.gift");
-    std::fs::write(&legacy, "fn main() -> Int {
+    std::fs::write(
+        &legacy,
+        "fn main() -> Int {
     return 700 +? 300;
 }
-")
-        .expect("写入 legacy 夹具");
+",
+    )
+    .expect("写入 legacy 夹具");
 
     let default_out = run_check(&legacy, &[]);
     assert!(
@@ -157,7 +156,6 @@ fn gate73_2_legacy_surface_is_rejected_without_any_escape_hatch() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
-
 
 #[test]
 fn gate73_3_permanently_rejected_syntax_has_dedicated_codes() {

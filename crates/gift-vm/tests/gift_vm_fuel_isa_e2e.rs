@@ -172,7 +172,6 @@ fn gate36_branch_mov_pc_oob_and_gfvm1_serde() {
     assert_eq!(decoded, module);
 }
 
-
 #[test]
 fn property_500_vm_eval_equivalence_and_fuel_monotonicity() {
     let mut state: u64 = 0xD1B5_4A32_D192_ED03;

@@ -5,9 +5,12 @@
 //! Gift v1.0 Canonical Cross-Crate Binary Wire Contracts.
 //!
 //! Deterministic, little-endian binary codecs protected by domain-separated SHA-256 digests for:
-//! - **GFTSPAN1** (`target/gift_spans.bin`): source span table with 32-byte SHA-256 integrity digest.
-//! - **GFI1** (`.gift_iface`): 4-hash module interface tuple for incremental early-cutoff decisions.
-//! - **GFC1**: FlexCert proof envelope framing and header/digest verification.
+//!
+//!   **GFTSPAN1** (`target/gift_spans.bin`): source span table with 32-byte SHA-256 integrity digest.
+//!
+//!   **GFI1** (`.gift_iface`): 4-hash module interface tuple for incremental early-cutoff decisions.
+//!
+//!   **GFC1**: FlexCert proof envelope framing and header/digest verification.
 
 use sha2::{Digest, Sha256};
 use std::error::Error;
@@ -504,7 +507,9 @@ mod tests {
     #[test]
     fn gftspan1_roundtrip_empty_table() {
         let table = SpanTable::new(Vec::new());
-        let encoded = table.encode_gftspan1().expect("empty GFTSPAN1 should encode");
+        let encoded = table
+            .encode_gftspan1()
+            .expect("empty GFTSPAN1 should encode");
         let decoded = decode_gftspan1(&encoded).expect("empty GFTSPAN1 table should decode");
         assert_eq!(decoded, table);
     }
@@ -530,7 +535,10 @@ mod tests {
             entries: Vec::new(),
         };
         let encoded = table.encode_gftspan1().expect("GFTSPAN1 should encode");
-        assert_eq!(decode_gftspan1(&encoded), Err(WireError::UnsupportedVersion));
+        assert_eq!(
+            decode_gftspan1(&encoded),
+            Err(WireError::UnsupportedVersion)
+        );
     }
 
     #[test]
@@ -552,7 +560,10 @@ mod tests {
 
         let mut flipped_body = encoded.clone();
         flipped_body[14] ^= 0x01;
-        assert_eq!(decode_gftspan1(&flipped_body), Err(WireError::ChecksumMismatch));
+        assert_eq!(
+            decode_gftspan1(&flipped_body),
+            Err(WireError::ChecksumMismatch)
+        );
 
         let mut flipped_checksum = encoded.clone();
         let last_idx = flipped_checksum.len() - 1;
@@ -594,7 +605,10 @@ mod tests {
         let mut bad_version = encoded.clone();
         bad_version[4] = 2;
         bad_version[5] = 0;
-        assert_eq!(decode_gfi1(&bad_version), Err(WireError::UnsupportedVersion));
+        assert_eq!(
+            decode_gfi1(&bad_version),
+            Err(WireError::UnsupportedVersion)
+        );
 
         assert_eq!(
             decode_gfi1(&encoded[..encoded.len() - 4]),
@@ -684,7 +698,10 @@ mod tests {
         );
 
         // Truncation rejection.
-        assert_eq!(decode_gfc1_envelope(b"GF"), Err(WireError::TruncatedPayload));
+        assert_eq!(
+            decode_gfc1_envelope(b"GF"),
+            Err(WireError::TruncatedPayload)
+        );
         assert_eq!(
             decode_gfc1_envelope(&encoded[..encoded.len() - 1]),
             Err(WireError::TruncatedPayload)

@@ -5,10 +5,14 @@
 //! Gift v1 **16 KB Acyclic Call-Graph Stack Bound Analyzer** (`core_m0`).
 //!
 //! Aligned 1:1 with Lean 4 `Gift03` and Pure Unified Gift Vol. 2 §4:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Hard budget `MAX_COREM0_STACK_BYTES = 16_384` (16 KiB) for 128 KiB musl / Wasm / embedded safety
-//! - Iterative O(|V| + |E|) 3-color DFS cycle detection + memoized DAG dynamic programming
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Hard budget `MAX_COREM0_STACK_BYTES = 16_384` (16 KiB) for 128 KiB musl / Wasm / embedded safety
+//!
+//!   Iterative O(|V| + |E|) 3-color DFS cycle detection + memoized DAG dynamic programming
 //!   computing exact worst-case stack depth `frame_bytes + max(callee_stack)`.
 
 use serde::{Deserialize, Serialize};
@@ -153,9 +157,12 @@ struct DfsFrame<'a> {
 ///
 /// Returns the exact worst-case stack usage in bytes on success, or a deterministic
 /// [`StackDiag`] on failure:
-/// - `E-MEM-STACK-CYCLE` if any recursion cycle exists.
-/// - `E-MEM-STACK-EXCEEDED` if worst-case stack depth is `> 16_384`.
-/// - `E-MEM-STACK-MISSING-ENTRY` / `E-MEM-STACK-DUPLICATE-FN` / `E-MEM-STACK-UNKNOWN-CALLEE`
+///
+///   `E-MEM-STACK-CYCLE` if any recursion cycle exists.
+///
+///   `E-MEM-STACK-EXCEEDED` if worst-case stack depth is `> 16_384`.
+///
+///   `E-MEM-STACK-MISSING-ENTRY` / `E-MEM-STACK-DUPLICATE-FN` / `E-MEM-STACK-UNKNOWN-CALLEE`
 ///   for malformed call graphs.
 pub fn verify_stack_bound(fns: &[FnFrame], entry: &str) -> Result<usize, StackDiag> {
     let report = analyze_stack_bound(fns, entry)?;
@@ -453,10 +460,7 @@ mod tests {
 
     #[test]
     fn prevents_usize_overflow_wraparound() {
-        let fns = vec![
-            frame("step", usize::MAX, &["leaf"]),
-            frame("leaf", 64, &[]),
-        ];
+        let fns = vec![frame("step", usize::MAX, &["leaf"]), frame("leaf", 64, &[])];
         let err = verify_stack_bound(&fns, "step").expect_err("overflow must be rejected");
         assert_eq!(err.code, ERR_MEM_STACK_EXCEEDED);
         assert_eq!(err.observed_bytes, usize::MAX);

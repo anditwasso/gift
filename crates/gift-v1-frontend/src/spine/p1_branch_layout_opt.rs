@@ -11,20 +11,28 @@
 //! integer arithmetic (`10_000 bps = 100%`).
 //!
 //! Responsibilities:
-//! 1. **Static branch-weight estimation**: assigns Ball-Larus-style heuristic
+//!
+//!   **Static branch-weight estimation**: assigns Ball-Larus-style heuristic
 //!    weights when `static_weight_bps == 0` and normalizes all arm weights to
 //!    sum to exactly `10_000` bps via largest-remainder apportionment.
-//! 2. **Dispatch strategy selection**:
-//!    - `DirectJumpTable { span, density_bps }` when distinct tagged
+//!
+//!   **Dispatch strategy selection**:
+//!
+//!   `DirectJumpTable { span, density_bps }` when distinct tagged
 //!      `arm_count >= 4` and exact integer density `arm_count * 10_000 / span >= 5_000` bps;
-//!    - `BinarySearchTree` when sparse and `arm_count >= 6`;
-//!    - `LinearFallthrough` ordered hot-first otherwise;
-//!    - `MatchesMacro` via membership-predicate planning when a match reduces
+//!
+//!   `BinarySearchTree` when sparse and `arm_count >= 6`;
+//!
+//!   `LinearFallthrough` ordered hot-first otherwise;
+//!
+//!   `MatchesMacro` via membership-predicate planning when a match reduces
 //!      to a small pure tag-membership test.
-//! 3. **Pettis-Hansen hot/cold ordering**: places hot arms first in descending
+//!
+//!   **Pettis-Hansen hot/cold ordering**: places hot arms first in descending
 //!    weight order, sinks all `is_error_or_halt` arms to the tail, and emits
 //!    `#[cold]` + `#[inline(never)]` helper metadata for every sunk cold arm.
-//! 4. **Exact expected comparison accounting**: computes exact fixed-point
+//!
+//!   **Exact expected comparison accounting**: computes exact fixed-point
 //!    expected comparisons (scaled by `10_000`) before and after reordering,
 //!    plus exact dispatch comparisons under the chosen strategy.
 
@@ -295,9 +303,12 @@ pub fn compute_tag_density(arms: &[BranchArm]) -> (usize, Option<i64>, Option<i6
 
 /// Selects the canonical dispatch strategy from distinct tag count, span, and
 /// exact integer basis-point density:
-/// - `DirectJumpTable` when `arm_count >= 4` and `density_bps >= 5_000` bps;
-/// - `BinarySearchTree` when sparse and `arm_count >= 6`;
-/// - `LinearFallthrough` otherwise.
+///
+///   `DirectJumpTable` when `arm_count >= 4` and `density_bps >= 5_000` bps;
+///
+///   `BinarySearchTree` when sparse and `arm_count >= 6`;
+///
+///   `LinearFallthrough` otherwise.
 pub fn select_dispatch_strategy(
     distinct_tag_count: usize,
     span: u64,
@@ -315,18 +326,31 @@ pub fn select_dispatch_strategy(
 /// Plans match dispatch strategy and Pettis-Hansen hot/cold arm ordering.
 ///
 /// Guarantees:
-/// - Selects `DirectJumpTable` when distinct tagged `arm_count >= 4` and
+///
+///   Selects `DirectJumpTable` when distinct tagged `arm_count >= 4` and
 ///   exact density `arm_count * 10_000 / span >= 5_000` bps;
-/// - Selects `BinarySearchTree` when sparse and `arm_count >= 6`;
-/// - Selects `LinearFallthrough` ordered hot-first otherwise;
-/// - Sinks every `is_error_or_halt` arm to the tail and attaches
+///
+///   Selects `BinarySearchTree` when sparse and `arm_count >= 6`;
+///
+///   Selects `LinearFallthrough` ordered hot-first otherwise;
+///
+///   Sinks every `is_error_or_halt` arm to the tail and attaches
 ///   `#[cold]` and `#[inline(never)]` helper metadata;
-/// - Computes exact expected comparisons before vs after reordering in
+///
+///   Computes exact expected comparisons before vs after reordering in
 ///   integer basis points (`10_000` = 1 comparison).
 pub fn plan_match_dispatch_and_layout(arms: &[BranchArm]) -> BranchLayoutPlan {
     let (distinct_tag_count, min_tag, max_tag, tag_span, density_bps) = compute_tag_density(arms);
     let strategy = select_dispatch_strategy(distinct_tag_count, tag_span, density_bps);
-    build_layout_plan(arms, strategy, distinct_tag_count, min_tag, max_tag, tag_span, density_bps)
+    build_layout_plan(
+        arms,
+        strategy,
+        distinct_tag_count,
+        min_tag,
+        max_tag,
+        tag_span,
+        density_bps,
+    )
 }
 
 /// Specialized planner for pure boolean membership predicates (e.g.
@@ -341,8 +365,7 @@ pub fn plan_membership_predicate_dispatch(arms: &[BranchArm]) -> BranchLayoutPla
     let wildcard_count = arms.iter().filter(|arm| arm.tag_value.is_none()).count();
 
     if !has_error_arm
-        && distinct_tag_count >= 1
-        && distinct_tag_count <= MATCHES_MACRO_MAX_ARMS
+        && (1..=MATCHES_MACRO_MAX_ARMS).contains(&distinct_tag_count)
         && wildcard_count <= 1
     {
         build_layout_plan(
@@ -581,11 +604,7 @@ fn compute_balanced_bst_expected_comparisons_bps(ordered_arms: &[PlannedBranchAr
 
 /// Recursively assigns 1-based probe depths for a balanced binary search tree
 /// over a sorted slice of tags.
-fn assign_balanced_bst_depths(
-    sorted_tags: &[i64],
-    depth: u64,
-    depths: &mut BTreeMap<i64, u64>,
-) {
+fn assign_balanced_bst_depths(sorted_tags: &[i64], depth: u64, depths: &mut BTreeMap<i64, u64>) {
     if sorted_tags.is_empty() {
         return;
     }
@@ -784,7 +803,12 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            vec!["fast_path", "secondary_path", "err_invalid", "panic_overflow"]
+            vec![
+                "fast_path",
+                "secondary_path",
+                "err_invalid",
+                "panic_overflow"
+            ]
         );
 
         // Cold arms carry exact #[cold] #[inline(never)] attributes.

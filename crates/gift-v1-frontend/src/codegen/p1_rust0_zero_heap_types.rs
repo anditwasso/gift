@@ -9,13 +9,20 @@
 //! strictly on demand based on identifier references in the generated Rust-0 body.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]` in both this emitter and every emitted primitive
-//! - Strictly `#![no_std]` emitted primitives using `core::` only (zero heap, zero `std::`)
-//! - Zero unused helper structs emitted (dead-helper elision + idempotency guard)
-//! - Deterministic `BTreeSet` emission order
-//! - Zero floating-point types or operations
-//! - Zero panicking `.unwrap()`/`.expect()`/`panic!()`/`todo!()`/`unimplemented!()`
-//! - Zero suppressed warnings (`#[allow(...)]`) and zero `.iter().find()` linear scans
+//!
+//!   `#![forbid(unsafe_code)]` in both this emitter and every emitted primitive
+//!
+//!   Strictly `#![no_std]` emitted primitives using `core::` only (zero heap, zero `std::`)
+//!
+//!   Zero unused helper structs emitted (dead-helper elision + idempotency guard)
+//!
+//!   Deterministic `BTreeSet` emission order
+//!
+//!   Zero floating-point types or operations
+//!
+//!   Zero panicking `.unwrap()`/`.expect()`/`panic!()`/`todo!()`/`unimplemented!()`
+//!
+//!   Zero suppressed warnings (`#[allow(...)]`) and zero `.iter().find()` linear scans
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -338,12 +345,12 @@ fn strip_rust_comments_and_literals(src: &str) -> String {
         }
 
         // Character literal: 'a', '\n', '\x7f', '\u{1f600}' (distinguished from lifetimes like 'a)
-        if bytes[i] == b'\'' {
-            if let Some(end) = match_char_literal_end(bytes, i) {
-                i = end;
-                out.push(' ');
-                continue;
-            }
+        if bytes[i] == b'\''
+            && let Some(end) = match_char_literal_end(bytes, i)
+        {
+            i = end;
+            out.push(' ');
+            continue;
         }
 
         if let Some(ch) = src[i..].chars().next() {
@@ -744,10 +751,8 @@ mod tests {
                         return false;
                     }
                 }
-                '}' => {
-                    if stack.pop() != Some('{') {
-                        return false;
-                    }
+                '}' if stack.pop() != Some('{') => {
+                    return false;
                 }
                 _ => {}
             }
@@ -794,15 +799,39 @@ mod tests {
         assert!(!emitted.contains(ZeroHeapHelperKind::ScaledI64));
         assert!(!emitted.contains(ZeroHeapHelperKind::CachePadded));
 
-        assert!(emitted.source.contains("pub struct BoundedStr<const N: usize>"));
+        assert!(
+            emitted
+                .source
+                .contains("pub struct BoundedStr<const N: usize>")
+        );
         assert!(emitted.source.contains("pub const fn new() -> Self"));
-        assert!(emitted.source.contains("pub const fn try_from_str(s: &str) -> Option<Self>"));
+        assert!(
+            emitted
+                .source
+                .contains("pub const fn try_from_str(s: &str) -> Option<Self>")
+        );
         assert!(emitted.source.contains("pub fn as_str(&self) -> &str"));
         assert!(emitted.source.contains("core::str::from_utf8"));
-        assert!(emitted.source.contains("impl<const N: usize> PartialEq for BoundedStr<N>"));
-        assert!(emitted.source.contains("impl<const N: usize> Eq for BoundedStr<N>"));
-        assert!(emitted.source.contains("impl<const N: usize> Ord for BoundedStr<N>"));
-        assert!(emitted.source.contains("impl<const N: usize> core::hash::Hash for BoundedStr<N>"));
+        assert!(
+            emitted
+                .source
+                .contains("impl<const N: usize> PartialEq for BoundedStr<N>")
+        );
+        assert!(
+            emitted
+                .source
+                .contains("impl<const N: usize> Eq for BoundedStr<N>")
+        );
+        assert!(
+            emitted
+                .source
+                .contains("impl<const N: usize> Ord for BoundedStr<N>")
+        );
+        assert!(
+            emitted
+                .source
+                .contains("impl<const N: usize> core::hash::Hash for BoundedStr<N>")
+        );
         assert!(!emitted.source.contains("pub struct SmallLinearMap"));
         assert!(!emitted.source.contains("pub struct ScaledI64"));
         assert!(!emitted.source.contains("pub struct CachePadded"));
@@ -815,12 +844,28 @@ mod tests {
 
         assert_eq!(emitted.helper_count, 1);
         assert!(emitted.contains(ZeroHeapHelperKind::SmallLinearMap));
-        assert!(emitted.source.contains("pub struct SmallLinearMap<K, V, const N: usize>"));
+        assert!(
+            emitted
+                .source
+                .contains("pub struct SmallLinearMap<K, V, const N: usize>")
+        );
         assert!(emitted.source.contains("entries: [const { None }; N]"));
-        assert!(emitted.source.contains("pub fn get(&self, key: &K) -> Option<&V>"));
-        assert!(emitted.source.contains("pub fn insert(&mut self, k: K, v: V) -> Result<Option<V>, (K, V)>"));
+        assert!(
+            emitted
+                .source
+                .contains("pub fn get(&self, key: &K) -> Option<&V>")
+        );
+        assert!(
+            emitted
+                .source
+                .contains("pub fn insert(&mut self, k: K, v: V) -> Result<Option<V>, (K, V)>")
+        );
         assert!(emitted.source.contains("pub const fn len(&self) -> usize"));
-        assert!(emitted.source.contains("pub const fn is_empty(&self) -> bool"));
+        assert!(
+            emitted
+                .source
+                .contains("pub const fn is_empty(&self) -> bool")
+        );
         assert!(!emitted.source.contains("pub struct BoundedStr"));
         assert!(!emitted.source.contains("pub struct ScaledI64"));
         assert!(!emitted.source.contains("pub struct CachePadded"));
@@ -834,11 +879,29 @@ mod tests {
         assert_eq!(emitted.helper_count, 1);
         assert!(emitted.contains(ZeroHeapHelperKind::ScaledI64));
         assert!(emitted.source.contains("#[repr(transparent)]"));
-        assert!(emitted.source.contains("pub const fn from_scaled(raw: i64) -> Self"));
-        assert!(emitted.source.contains("pub const fn checked_add(self, rhs: Self) -> Option<Self>"));
-        assert!(emitted.source.contains("pub const fn checked_sub(self, rhs: Self) -> Option<Self>"));
-        assert!(emitted.source.contains("pub const fn checked_mul_half_even(self, rhs: Self, scale: i64) -> Option<Self>"));
-        assert!(emitted.source.contains("impl core::fmt::Display for ScaledI64"));
+        assert!(
+            emitted
+                .source
+                .contains("pub const fn from_scaled(raw: i64) -> Self")
+        );
+        assert!(
+            emitted
+                .source
+                .contains("pub const fn checked_add(self, rhs: Self) -> Option<Self>")
+        );
+        assert!(
+            emitted
+                .source
+                .contains("pub const fn checked_sub(self, rhs: Self) -> Option<Self>")
+        );
+        assert!(emitted.source.contains(
+            "pub const fn checked_mul_half_even(self, rhs: Self, scale: i64) -> Option<Self>"
+        ));
+        assert!(
+            emitted
+                .source
+                .contains("impl core::fmt::Display for ScaledI64")
+        );
         assert!(!emitted.source.contains("pub struct BoundedStr"));
         assert!(!emitted.source.contains("pub struct SmallLinearMap"));
         assert!(!emitted.source.contains("pub struct CachePadded"));
@@ -852,9 +915,17 @@ mod tests {
         assert_eq!(emitted.helper_count, 1);
         assert!(emitted.contains(ZeroHeapHelperKind::CachePadded));
         assert!(emitted.source.contains("#[repr(align(128))]"));
-        assert!(emitted.source.contains("pub const fn new(value: T) -> Self"));
+        assert!(
+            emitted
+                .source
+                .contains("pub const fn new(value: T) -> Self")
+        );
         assert!(emitted.source.contains("pub const fn get(&self) -> &T"));
-        assert!(emitted.source.contains("pub fn get_mut(&mut self) -> &mut T"));
+        assert!(
+            emitted
+                .source
+                .contains("pub fn get_mut(&mut self) -> &mut T")
+        );
         assert!(emitted.source.contains("pub fn into_inner(self) -> T"));
         assert!(!emitted.source.contains("pub struct BoundedStr"));
         assert!(!emitted.source.contains("pub struct SmallLinearMap"));

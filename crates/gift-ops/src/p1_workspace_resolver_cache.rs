@@ -184,12 +184,12 @@ impl PackageManifest {
                 section = line[1..line.len() - 1].trim().to_string();
                 continue;
             }
-            let (raw_key, raw_val) = line.split_once('=').ok_or_else(|| {
-                ResolveError::ManifestParseError {
-                    line: line_idx + 1,
-                    detail: format!("expected key = value, got `{line}`"),
-                }
-            })?;
+            let (raw_key, raw_val) =
+                line.split_once('=')
+                    .ok_or_else(|| ResolveError::ManifestParseError {
+                        line: line_idx + 1,
+                        detail: format!("expected key = value, got `{line}`"),
+                    })?;
             let key = raw_key.trim();
             let val = parse_toml_string(raw_val.trim()).ok_or_else(|| {
                 ResolveError::ManifestParseError {
@@ -231,9 +231,8 @@ impl PackageManifest {
             line: 0,
             detail: "missing [package].version".to_string(),
         })?;
-        let digest = source_digest.unwrap_or_else(|| {
-            blake3_hex(format!("{pkg_name}@{pkg_version}").as_bytes())
-        });
+        let digest = source_digest
+            .unwrap_or_else(|| blake3_hex(format!("{pkg_name}@{pkg_version}").as_bytes()));
 
         Ok(Self {
             name: pkg_name,
@@ -560,20 +559,19 @@ fn detect_cycle_dfs(
     let mut colors: BTreeMap<String, DfsColor> = BTreeMap::new();
     let mut stack: Vec<String> = Vec::new();
 
-    if let Some(start) = preferred_start {
-        if adj.contains_key(start) {
-            if let Some(cycle) = dfs_visit(start, adj, &mut colors, &mut stack) {
-                return Some(cycle);
-            }
-        }
+    if let Some(start) = preferred_start
+        && adj.contains_key(start)
+        && let Some(cycle) = dfs_visit(start, adj, &mut colors, &mut stack)
+    {
+        return Some(cycle);
     }
 
     for node in adj.keys() {
         let color = colors.get(node).copied().unwrap_or(DfsColor::Unvisited);
-        if color == DfsColor::Unvisited {
-            if let Some(cycle) = dfs_visit(node, adj, &mut colors, &mut stack) {
-                return Some(cycle);
-            }
+        if color == DfsColor::Unvisited
+            && let Some(cycle) = dfs_visit(node, adj, &mut colors, &mut stack)
+        {
+            return Some(cycle);
         }
     }
     None
@@ -1002,10 +1000,7 @@ impl WorkspaceSymbolResolver {
                     });
                 }
 
-                let local_name = imp
-                    .alias
-                    .clone()
-                    .unwrap_or_else(|| target_sym.name.clone());
+                let local_name = imp.alias.clone().unwrap_or_else(|| target_sym.name.clone());
                 refs.push(ResolvedSymbolRef {
                     importing_module: mod_path.clone(),
                     local_name,
@@ -1459,7 +1454,9 @@ mod tests {
             "sha-raft-core-100",
         );
 
-        let lock = resolver.resolve(&root).expect("MVS resolution should succeed");
+        let lock = resolver
+            .resolve(&root)
+            .expect("MVS resolution should succeed");
         assert_eq!(lock.packages["lsm_store"].version, SemVer::new(1, 3, 0));
         assert_eq!(lock.packages["net_http"].version, SemVer::new(2, 0, 0));
         assert!(
@@ -1521,8 +1518,8 @@ source_digest = "digest-flight-ctrl"
 raft_core = "1.2.0"
 net_http = "2.1.0"
 "#;
-        let root = PackageManifest::parse_gift_toml(root_toml)
-            .expect("valid gift.toml should parse");
+        let root =
+            PackageManifest::parse_gift_toml(root_toml).expect("valid gift.toml should parse");
 
         let pkgs = vec![
             PackageManifest::new(
@@ -1834,8 +1831,8 @@ net_http = "2.1.0"
             },
         ];
 
-        let mut cache = DiskIncrementalCache::open_or_create(&cache_file)
-            .expect("initialize empty cache");
+        let mut cache =
+            DiskIncrementalCache::open_or_create(&cache_file).expect("initialize empty cache");
         cache.record_compiled_inputs(&initial_inputs, |inp| {
             blake3_hex(format!("artifact:{}", inp.input_hash).as_bytes())
         });
@@ -1914,8 +1911,7 @@ net_http = "2.1.0"
             },
         ];
 
-        let mut cache = DiskIncrementalCache::open_or_create(&cache_file)
-            .expect("create cache");
+        let mut cache = DiskIncrementalCache::open_or_create(&cache_file).expect("create cache");
         cache.record_compiled_inputs(&inputs_v1, |inp| {
             blake3_hex(format!("obj:{}", inp.input_hash).as_bytes())
         });

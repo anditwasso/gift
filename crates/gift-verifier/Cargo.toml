@@ -8,7 +8,6 @@ categories.workspace = true
 keywords.workspace = true
 readme.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Independent minimal Wall 2 TCB verifier for Gift Rust-0 AST and GFC1 v2 certificates"
 
 
@@ -24,6 +23,6 @@ path = "src/main.rs"
 
 [dependencies]
 # 仅保留绝对必需的 3 个最小依赖；严禁 serde / serde_json / tokio / clap / anyhow
-syn = { version = "2.0", default-features = false, features = ["full", "parsing", "visit", "clone-impls", "extra-traits"] }
-sha2 = { version = "0.10", default-features = false, features = ["std"] }
-blake3 = { version = "1.5", default-features = false, features = ["std"] }
+syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "visit", "clone-impls", "extra-traits"] }
+sha2 = "0.11.2"
+blake3 = { version = "1.8.8", default-features = false, features = ["std"] }

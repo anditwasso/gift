@@ -125,7 +125,10 @@ pub enum AletheError {
     SyntaxError(String),
     UnsupportedRule(String),
     DuplicateStepId(String),
-    UnknownPremise { step_id: String, premise: String },
+    UnknownPremise {
+        step_id: String,
+        premise: String,
+    },
     InvalidInferenceStep {
         step_id: String,
         rule: AletheRule,
@@ -425,10 +428,10 @@ pub fn parse_alethe_proof(input: &str) -> Result<Vec<AletheStep>, AletheError> {
             }
         }
 
-        if let Some(id_str) = items.get(1).and_then(SExpr::as_atom) {
-            if !defined_ids.insert(id_str) {
-                return Err(AletheError::DuplicateStepId(step.id));
-            }
+        if let Some(id_str) = items.get(1).and_then(SExpr::as_atom)
+            && !defined_ids.insert(id_str)
+        {
+            return Err(AletheError::DuplicateStepId(step.id));
         }
 
         steps.push(step);
@@ -1238,10 +1241,7 @@ pub fn translate_alethe_str(input: &str, strict: bool) -> Result<Gfc1ProofFrame,
 }
 
 /// Independent Wall 2 frame verifier: checks magic, version, flags, opcode validity, empty-clause termination, and deterministic SHA-256 digest.
-pub fn verify_gfc1_proof_frame(
-    frame: &Gfc1ProofFrame,
-    strict: bool,
-) -> Result<(), AletheError> {
+pub fn verify_gfc1_proof_frame(frame: &Gfc1ProofFrame, strict: bool) -> Result<(), AletheError> {
     if frame.magic != GFC1_MAGIC {
         return Err(AletheError::BadMagic);
     }
@@ -1294,12 +1294,8 @@ pub fn verify_gfc1_proof_frame(
         return Err(AletheError::EmptyProof);
     }
 
-    let expected = compute_frame_digest(
-        frame.magic,
-        frame.version,
-        frame.flags,
-        &frame.step_opcodes,
-    );
+    let expected =
+        compute_frame_digest(frame.magic, frame.version, frame.flags, &frame.step_opcodes);
     if !ct_eq_32(&expected, &frame.digest) {
         return Err(AletheError::DigestMismatch);
     }
@@ -1476,7 +1472,8 @@ mod tests {
         );
 
         // Strict mode rejects OPCODE_ASSUMED_TRUSTED
-        let assumed_frame = Gfc1ProofFrame::new(0, vec![OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE]);
+        let assumed_frame =
+            Gfc1ProofFrame::new(0, vec![OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE]);
         assert!(verify_gfc1_proof_frame(&assumed_frame, false).is_ok());
         assert_eq!(
             verify_gfc1_proof_frame(&assumed_frame, true),
@@ -1524,8 +1521,7 @@ mod tests {
 
     #[test]
     fn translator_rejects_forged_resolution_and_unsound_rule_steps() {
-        let forged_single_res =
-            "(assume h0 true)\n(step t1 (cl) :rule resolution :premises (h0))";
+        let forged_single_res = "(assume h0 true)\n(step t1 (cl) :rule resolution :premises (h0))";
         assert!(matches!(
             translate_alethe_str(forged_single_res, true),
             Err(AletheError::InvalidInferenceStep {
@@ -1544,8 +1540,7 @@ mod tests {
             })
         ));
 
-        let forged_and =
-            "(assume h0 (and p q))\n(step t1 (cl r) :rule and_elim :premises (h0))";
+        let forged_and = "(assume h0 (and p q))\n(step t1 (cl r) :rule and_elim :premises (h0))";
         assert!(matches!(
             translate_alethe_str(forged_and, true),
             Err(AletheError::InvalidInferenceStep {
@@ -1554,8 +1549,7 @@ mod tests {
             })
         ));
 
-        let forged_or =
-            "(assume h0 p)\n(step t1 (cl) :rule or_intro :premises (h0))";
+        let forged_or = "(assume h0 p)\n(step t1 (cl) :rule or_intro :premises (h0))";
         assert!(matches!(
             translate_alethe_str(forged_or, true),
             Err(AletheError::InvalidInferenceStep {
@@ -1564,8 +1558,7 @@ mod tests {
             })
         ));
 
-        let forged_lia =
-            "(assume h0 true)\n(step t1 (cl) :rule lia_generic :premises (h0))";
+        let forged_lia = "(assume h0 true)\n(step t1 (cl) :rule lia_generic :premises (h0))";
         assert!(matches!(
             translate_alethe_str(forged_lia, true),
             Err(AletheError::InvalidInferenceStep {
@@ -1574,8 +1567,7 @@ mod tests {
             })
         ));
 
-        let forged_eq =
-            "(assume h0 (= a b))\n(step t1 (cl) :rule eq_congruent :premises (h0))";
+        let forged_eq = "(assume h0 (= a b))\n(step t1 (cl) :rule eq_congruent :premises (h0))";
         assert!(matches!(
             translate_alethe_str(forged_eq, true),
             Err(AletheError::InvalidInferenceStep {

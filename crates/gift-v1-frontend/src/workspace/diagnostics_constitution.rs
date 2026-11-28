@@ -622,11 +622,16 @@ pub fn validate_zero_jargon_catalog() -> Result<usize, String> {
 }
 
 /// Verify structural integrity of [`DIAGNOSTIC_CATALOG`]:
-/// - exact count equals [`CATALOG_SIZE`] (65)
-/// - all codes are unique
-/// - every code starts with its category's canonical prefix plus `-`
-/// - all 8 categories are represented
-/// - zero-jargon policy passes
+///
+///   exact count equals [`CATALOG_SIZE`] (65)
+///
+///   all codes are unique
+///
+///   every code starts with its category's canonical prefix plus `-`
+///
+///   all 8 categories are represented
+///
+///   zero-jargon policy passes
 pub fn validate_catalog_integrity() -> Result<usize, String> {
     let mut seen_codes = BTreeSet::new();
     let mut seen_categories = BTreeSet::new();
@@ -693,14 +698,7 @@ pub struct RenderedDiagnostic {
 
 impl RenderedDiagnostic {
     /// Construct a fully rendered diagnostic with both human and SARIF outputs.
-    pub fn new(
-        file: &str,
-        src: &str,
-        line: usize,
-        col: usize,
-        code: &str,
-        detail: &str,
-    ) -> Self {
+    pub fn new(file: &str, src: &str, line: usize, col: usize, code: &str, detail: &str) -> Self {
         let safe_line = line.max(1);
         let safe_col = col.max(1);
         let spec = lookup_code(code);
@@ -1071,7 +1069,9 @@ mod tests {
         assert!(sarif.contains("\"startLine\": 1"));
         assert!(sarif.contains("\"startColumn\": 9"));
         assert!(sarif.contains("HashMap is forbidden in Gift v1.0"));
-        assert!(sarif.contains("Replace `HashMap` or `HashSet` with ordered `BTreeMap` or `BTreeSet`."));
+        assert!(
+            sarif.contains("Replace `HashMap` or `HashSet` with ordered `BTreeMap` or `BTreeSet`.")
+        );
     }
 
     #[test]

@@ -8,19 +8,26 @@
 //! static compiler checks (`+0` language keywords, pure integer arithmetic,
 //! deterministic `BTreeMap`/`BTreeSet` collections):
 //!
-//! 1. **Privacy & GDPR Crypto-Shredding Audit** (`audit_pii_privacy_compliance`):
-//!    - Rejects any `Pii` or `Secret` field written to `Log`, `Metric`, or
+//!
+//!   **Privacy & GDPR Crypto-Shredding Audit** (`audit_pii_privacy_compliance`):
+//!
+//!   Rejects any `Pii` or `Secret` field written to `Log`, `Metric`, or
 //!      `ErrorMessage` sinks (`E-PRIVACY-SINK-LEAK`).
-//!    - Requires every persisted `Pii` field to declare `retention_ttl_days > 0`
+//!
+//!   Requires every persisted `Pii` field to declare `retention_ttl_days > 0`
 //!      (`E-PRIVACY-PII-NO-TTL`) and a non-empty `crypto_shred_key_id`
 //!      (`E-PRIVACY-NO-SHRED-KEY`) for GDPR Article 17 cryptographic erasure.
-//! 2. **Quantitative Energy / Carbon Efficiency Estimator** (`estimate_energy_efficiency`):
-//!    - Pure integer microjoule (`uJ`) and gram-CO2e comparison against a baseline
+//!
+//!   **Quantitative Energy / Carbon Efficiency Estimator** (`estimate_energy_efficiency`):
+//!
+//!   Pure integer microjoule (`uJ`) and gram-CO2e comparison against a baseline
 //!      GC/interpreted runtime, surfacing concrete energy and carbon savings from
 //!      Gift's zero-alloc, proof-erased Rust-0 output.
-//! 3. **High-Stakes Automated Decision Explainability Gate**
+//!
+//!   **High-Stakes Automated Decision Explainability Gate**
 //!    (`verify_decision_explainability`):
-//!    - For `Finance`, `Healthcare`, and `PublicInfra` domains, requires every
+//!
+//!   For `Finance`, `Healthcare`, and `PublicInfra` domains, requires every
 //!      automated decision function to emit a deterministically replayable
 //!      `GFTREC01` causal explanation trace (`E-EXPLAIN-MISSING-CAUSAL-TRACE`).
 
@@ -229,9 +236,11 @@ pub struct PrivacyAuditReport {
 /// Audits declared data fields and static sink writes for privacy non-interference
 /// and GDPR Article 17 crypto-shredding compliance.
 ///
-/// - Rejects any `Pii` or `Secret` field written to `Log`, `Metric`, or
+///
+///   Rejects any `Pii` or `Secret` field written to `Log`, `Metric`, or
 ///   `ErrorMessage` sinks with `E-PRIVACY-SINK-LEAK`.
-/// - Requires every persisted `Pii` field to specify `retention_ttl_days > 0`
+///
+///   Requires every persisted `Pii` field to specify `retention_ttl_days > 0`
 ///   (`E-PRIVACY-PII-NO-TTL`) and a non-empty `crypto_shred_key_id`
 ///   (`E-PRIVACY-NO-SHRED-KEY`).
 pub fn audit_pii_privacy_compliance(
@@ -440,7 +449,8 @@ pub fn estimate_energy_efficiency(
     let baseline_pj_per_op = baseline_cycle_pj.saturating_add(baseline_alloc_pj);
 
     // Convert per-op energy to microjoules (saturating to u64).
-    let gift_uj_per_op = u64::try_from(gift_pj_per_op / PICOJOULES_PER_MICROJOULE).unwrap_or(u64::MAX);
+    let gift_uj_per_op =
+        u64::try_from(gift_pj_per_op / PICOJOULES_PER_MICROJOULE).unwrap_or(u64::MAX);
     let baseline_gc_uj_per_op =
         u64::try_from(baseline_pj_per_op / PICOJOULES_PER_MICROJOULE).unwrap_or(u64::MAX);
 
@@ -460,7 +470,8 @@ pub fn estimate_energy_efficiency(
     let savings_bps = if baseline_gc_daily_uj > 0 {
         let ratio = saved_daily_uj
             .saturating_mul(BASIS_POINTS_SCALE)
-            / baseline_gc_daily_uj;
+            .checked_div(baseline_gc_daily_uj)
+            .unwrap_or(BASIS_POINTS_SCALE);
         let clamped = ratio.min(BASIS_POINTS_SCALE);
         u16::try_from(clamped).unwrap_or(10_000)
     } else {
@@ -618,9 +629,7 @@ pub struct ExplainabilityReport {
 /// and `PublicInfra` domains emits a deterministically replayable `GFTREC01`
 /// causal explanation trace, rejecting non-compliant functions with
 /// `E-EXPLAIN-MISSING-CAUSAL-TRACE`.
-pub fn verify_decision_explainability(
-    decisions: &[AutomatedDecisionSpec],
-) -> ExplainabilityReport {
+pub fn verify_decision_explainability(decisions: &[AutomatedDecisionSpec]) -> ExplainabilityReport {
     let mut high_stakes_decisions: usize = 0;
     let mut compliant_high_stakes_decisions: usize = 0;
     let mut compliant_functions: BTreeSet<String> = BTreeSet::new();
@@ -648,10 +657,7 @@ pub fn verify_decision_explainability(
                     spec.domain, spec.function_name
                 )
             } else if !magic_ok {
-                let found = spec
-                    .trace_format_magic
-                    .as_deref()
-                    .unwrap_or("<none>");
+                let found = spec.trace_format_magic.as_deref().unwrap_or("<none>");
                 format!(
                     "high-stakes {} decision `{}` uses trace format `{found}` instead of `{GFTREC01_TRACE_MAGIC}`",
                     spec.domain, spec.function_name
@@ -1081,27 +1087,15 @@ mod tests {
             source_span: "finance/limit.gift:18:1".to_string(),
         }];
 
-        let passing = run_world_betterment_audit(
-            &fields,
-            &sinks,
-            1_500,
-            0,
-            5_000_000_000,
-            &decisions,
-        );
+        let passing =
+            run_world_betterment_audit(&fields, &sinks, 1_500, 0, 5_000_000_000, &decisions);
         assert!(passing.overall_passed);
         assert!(passing.privacy.passed);
         assert!(passing.explainability.passed);
         assert_eq!(passing.energy.tier, EnergyEfficiencyTier::ZeroAllocOptimal);
 
-        let failing_budget = run_world_betterment_audit(
-            &fields,
-            &sinks,
-            1_500,
-            10,
-            5_000_000_000,
-            &decisions,
-        );
+        let failing_budget =
+            run_world_betterment_audit(&fields, &sinks, 1_500, 10, 5_000_000_000, &decisions);
         assert!(!failing_budget.overall_passed);
         assert_eq!(
             failing_budget.energy.tier,

@@ -6,10 +6,14 @@
 //!
 //! Maintains canonically sorted [`SpanMapping`] entries linking `.gift` source locations
 //! and symbols to lowered Rust-0 locations and symbols, with:
-//! - Deterministic `binary_search` / `BTreeMap`-indexed bidirectional lookups;
-//! - Self-contained RFC 8259 / canonical JSON serialization and deserialization using `std` only;
-//! - Production Rust panic backtrace remapping (`panicked at ...` and `at file:line:col` frames);
-//! - `perf` / `samply` folded flamegraph stack remapping with deterministic sample aggregation.
+//!
+//!   Deterministic `binary_search` / `BTreeMap`-indexed bidirectional lookups;
+//!
+//!   Self-contained RFC 8259 / canonical JSON serialization and deserialization using `std` only;
+//!
+//!   Production Rust panic backtrace remapping (`panicked at ...` and `at file:line:col` frames);
+//!
+//!   `perf` / `samply` folded flamegraph stack remapping with deterministic sample aggregation.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -77,10 +81,11 @@ impl BidirectionalSourceMap {
         let idx = self
             .mappings
             .partition_point(|m| (m.gift_file.as_str(), m.gift_line) < (gift_file, gift_line));
-        if let Some(candidate) = self.mappings.get(idx) {
-            if candidate.gift_file == gift_file && candidate.gift_line == gift_line {
-                return Some(candidate);
-            }
+        if let Some(candidate) = self.mappings.get(idx)
+            && candidate.gift_file == gift_file
+            && candidate.gift_line == gift_line
+        {
+            return Some(candidate);
         }
         // Fallback for manually constructed unsorted instances via BTreeMap index.
         if !self.mappings.is_sorted() {
@@ -214,12 +219,11 @@ pub fn remap_panic_backtrace(map: &BidirectionalSourceMap, raw_backtrace: &str) 
         }
 
         if let Some((remapped_at, matched_mapping)) = remap_at_location_line(line, &loc_index) {
-            if let Some(prev) = out_lines.last_mut() {
-                if let Some(rewritten_prev) =
+            if let Some(prev) = out_lines.last_mut()
+                && let Some(rewritten_prev) =
                     rewrite_numbered_frame_symbol(prev, &matched_mapping.gift_symbol)
-                {
-                    *prev = rewritten_prev;
-                }
+            {
+                *prev = rewritten_prev;
             }
             out_lines.push(remapped_at);
             continue;
@@ -412,22 +416,22 @@ fn resolve_rust_symbol<'a>(
     }
 
     // Match the final path segment after `::` (e.g. `crate::mod::fn_name`).
-    if let Some((_, tail)) = without_hash.rsplit_once("::") {
-        if let Some(found) = sym_index.get(tail) {
-            return Some(*found);
-        }
+    if let Some((_, tail)) = without_hash.rsplit_once("::")
+        && let Some(found) = sym_index.get(tail)
+    {
+        return Some(*found);
     }
 
     None
 }
 
 fn strip_rust_hash_suffix(symbol: &str) -> &str {
-    if let Some((prefix, suffix)) = symbol.rsplit_once("::") {
-        if let Some(hex_part) = suffix.strip_prefix('h') {
-            if hex_part.len() == 16 && hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return prefix;
-            }
-        }
+    if let Some((prefix, suffix)) = symbol.rsplit_once("::")
+        && let Some(hex_part) = suffix.strip_prefix('h')
+        && hex_part.len() == 16
+        && hex_part.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return prefix;
     }
     symbol
 }
@@ -761,8 +765,8 @@ impl<'a> V0Demangler<'a> {
         }
         let b = self.peek()?;
         match b {
-            b'a' | b'b' | b'c' | b'd' | b'e' | b'f' | b'h' | b'i' | b'j' | b'l' | b'm'
-            | b'n' | b'o' | b'p' | b's' | b't' | b'u' | b'v' | b'x' | b'y' | b'z' => {
+            b'a' | b'b' | b'c' | b'd' | b'e' | b'f' | b'h' | b'i' | b'j' | b'l' | b'm' | b'n'
+            | b'o' | b'p' | b's' | b't' | b'u' | b'v' | b'x' | b'y' | b'z' => {
                 self.pos += 1;
                 Some(())
             }
@@ -854,17 +858,16 @@ fn parse_location_prefix(input: &str) -> Option<ParsedLocation<'_>> {
     let last_num = last_seg.parse::<usize>().ok()?;
 
     // Check whether `before_last` also ends with `:<line>` (meaning `file:line:col`).
-    if let Some((file_part, line_seg)) = before_last.rsplit_once(':') {
-        if let Ok(line_num) = line_seg.parse::<usize>() {
-            if !file_part.is_empty() {
-                return Some(ParsedLocation {
-                    file: file_part,
-                    line: line_num,
-                    has_col: true,
-                    end_offset: token_end,
-                });
-            }
-        }
+    if let Some((file_part, line_seg)) = before_last.rsplit_once(':')
+        && let Ok(line_num) = line_seg.parse::<usize>()
+        && !file_part.is_empty()
+    {
+        return Some(ParsedLocation {
+            file: file_part,
+            line: line_num,
+            has_col: true,
+            end_offset: token_end,
+        });
     }
 
     if before_last.is_empty() {
@@ -901,31 +904,30 @@ fn remap_panicked_at_line(
     let after_marker = &line[after_marker_start..];
 
     // Case 1: Rust 1.73+ format: `thread 'main' panicked at src/gen_raft.rs:42:9:`
-    if let Some(parsed) = parse_location_prefix(after_marker) {
-        if let Some(mapping) = lookup_rust_location_in_index(loc_index, parsed.file, parsed.line) {
-            let mut rewritten = String::with_capacity(line.len() + 32);
-            rewritten.push_str(&line[..after_marker_start]);
-            rewritten.push_str(&format_gift_location(mapping, parsed.has_col));
-            let remainder = &after_marker[parsed.end_offset..];
-            rewritten.push_str(&replace_symbol_tokens_in_text(remainder, sym_index));
-            return Some(rewritten);
-        }
+    if let Some(parsed) = parse_location_prefix(after_marker)
+        && let Some(mapping) = lookup_rust_location_in_index(loc_index, parsed.file, parsed.line)
+    {
+        let mut rewritten = String::with_capacity(line.len() + 32);
+        rewritten.push_str(&line[..after_marker_start]);
+        rewritten.push_str(&format_gift_location(mapping, parsed.has_col));
+        let remainder = &after_marker[parsed.end_offset..];
+        rewritten.push_str(&replace_symbol_tokens_in_text(remainder, sym_index));
+        return Some(rewritten);
     }
 
     // Case 2: Legacy format: `thread 'main' panicked at 'msg', src/gen_raft.rs:42:9`
     if let Some(comma_rel) = after_marker.rfind(", ") {
         let loc_start = after_marker_start + comma_rel + 2;
         let loc_slice = &line[loc_start..];
-        if let Some(parsed) = parse_location_prefix(loc_slice) {
-            if let Some(mapping) =
+        if let Some(parsed) = parse_location_prefix(loc_slice)
+            && let Some(mapping) =
                 lookup_rust_location_in_index(loc_index, parsed.file, parsed.line)
-            {
-                let mut rewritten = String::with_capacity(line.len() + 32);
-                rewritten.push_str(&line[..loc_start]);
-                rewritten.push_str(&format_gift_location(mapping, parsed.has_col));
-                rewritten.push_str(&loc_slice[parsed.end_offset..]);
-                return Some(rewritten);
-            }
+        {
+            let mut rewritten = String::with_capacity(line.len() + 32);
+            rewritten.push_str(&line[..loc_start]);
+            rewritten.push_str(&format_gift_location(mapping, parsed.has_col));
+            rewritten.push_str(&loc_slice[parsed.end_offset..]);
+            return Some(rewritten);
         }
     }
 
@@ -961,18 +963,17 @@ fn remap_numbered_frame_line(
     if let Some(at_rel) = rest.find(" at ") {
         let sym_part = rest[..at_rel].trim();
         let after_at = &rest[at_rel + 4..];
-        if let Some(parsed) = parse_location_prefix(after_at) {
-            if let Some(mapping) =
+        if let Some(parsed) = parse_location_prefix(after_at)
+            && let Some(mapping) =
                 lookup_rust_location_in_index(loc_index, parsed.file, parsed.line)
-            {
-                let mut rewritten = String::with_capacity(line.len() + 32);
-                rewritten.push_str(&line[..prefix_end]);
-                rewritten.push_str(&mapping.gift_symbol);
-                rewritten.push_str(" at ");
-                rewritten.push_str(&format_gift_location(mapping, parsed.has_col));
-                rewritten.push_str(&after_at[parsed.end_offset..]);
-                return Some(rewritten);
-            }
+        {
+            let mut rewritten = String::with_capacity(line.len() + 32);
+            rewritten.push_str(&line[..prefix_end]);
+            rewritten.push_str(&mapping.gift_symbol);
+            rewritten.push_str(" at ");
+            rewritten.push_str(&format_gift_location(mapping, parsed.has_col));
+            rewritten.push_str(&after_at[parsed.end_offset..]);
+            return Some(rewritten);
         }
         if let Some(mapping) = resolve_rust_symbol(sym_index, sym_part) {
             let mut rewritten = String::with_capacity(line.len() + 32);
@@ -1012,10 +1013,7 @@ fn split_numbered_frame_prefix(line: &str) -> Option<(usize, &str)> {
     Some((prefix_end, &line[prefix_end..]))
 }
 
-fn replace_symbol_tokens_in_text(
-    text: &str,
-    sym_index: &BTreeMap<&str, &SpanMapping>,
-) -> String {
+fn replace_symbol_tokens_in_text(text: &str, sym_index: &BTreeMap<&str, &SpanMapping>) -> String {
     if text.is_empty() {
         return String::new();
     }
@@ -1362,8 +1360,9 @@ fn extract_usize(
     idx: usize,
 ) -> Result<usize, String> {
     match obj.get(field) {
-        Some(JsonValue::Uint(n)) => usize::try_from(*n)
-            .map_err(|_| format!("mappings[{idx}].{field} overflows usize")),
+        Some(JsonValue::Uint(n)) => {
+            usize::try_from(*n).map_err(|_| format!("mappings[{idx}].{field} overflows usize"))
+        }
         Some(_) => Err(format!(
             "mappings[{idx}].{field} must be a non-negative JSON integer"
         )),

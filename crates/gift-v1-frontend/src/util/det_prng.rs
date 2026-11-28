@@ -10,10 +10,14 @@
 //! across fuzzers and deterministic simulation testing (DST) harnesses.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Bit-exact across all target architectures (strictly wrapping integer arithmetic)
-//! - Zero wall-clock or OS entropy
-//! - Zero floating-point types or operations
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Bit-exact across all target architectures (strictly wrapping integer arithmetic)
+//!
+//!   Zero wall-clock or OS entropy
+//!
+//!   Zero floating-point types or operations
 
 use serde::{Deserialize, Serialize};
 

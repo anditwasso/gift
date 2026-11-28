@@ -199,10 +199,9 @@ pub fn encode_gfvm1(module: &Gfvm1Module) -> Result<Vec<u8>, VmError> {
     let instr_count =
         u32::try_from(module.instructions.len()).map_err(|_| VmError::InstructionCountOverflow)?;
 
-    let instr_bytes = module
-        .instructions
-        .iter()
-        .fold(0usize, |acc, instr| acc.saturating_add(encoded_instr_len(instr)));
+    let instr_bytes = module.instructions.iter().fold(0usize, |acc, instr| {
+        acc.saturating_add(encoded_instr_len(instr))
+    });
     let mut out = Vec::with_capacity(51usize.saturating_add(instr_bytes));
     out.extend_from_slice(GFVM1_MAGIC_BYTES);
     out.push(GFVM1_FORMAT_VERSION);
@@ -940,7 +939,11 @@ fn wcf_upper_depth(e: &ArithExpr, depth: usize) -> Result<u64, VmError> {
 /// Enforces [`MAX_EXPR_DEPTH`] and returns `Err(VmError::RegisterAllocationOverflow)`
 /// if register allocation would exceed `u16::MAX`.
 pub fn compile_expr(e: &ArithExpr, dst: u16) -> Result<Vec<Instr>, VmError> {
-    let init_cap = if matches!(e, ArithExpr::Lit(_)) { 1 } else { 16 };
+    let init_cap = if matches!(e, ArithExpr::Lit(_)) {
+        1
+    } else {
+        16
+    };
     let mut out = Vec::with_capacity(init_cap);
     compile_expr_into(e, dst, 0, &mut out)?;
     Ok(out)
@@ -1012,19 +1015,13 @@ mod vm_adversarial_unit_tests {
 
     #[test]
     fn fuel_zero_returns_exact_out_of_fuel() {
-        let prog = [
-            Instr::LoadImm { dst: 0, val: 42 },
-            Instr::Ret { reg: 0 },
-        ];
+        let prog = [Instr::LoadImm { dst: 0, val: 42 }, Instr::Ret { reg: 0 }];
         assert_eq!(vm_run(&prog, 0), (VmOutcome::OutOfFuel, 0));
     }
 
     #[test]
     fn fuel_one_exhausts_before_second_instruction_and_before_mul() {
-        let prog_two = [
-            Instr::LoadImm { dst: 0, val: 42 },
-            Instr::Ret { reg: 0 },
-        ];
+        let prog_two = [Instr::LoadImm { dst: 0, val: 42 }, Instr::Ret { reg: 0 }];
         assert_eq!(vm_run(&prog_two, 1), (VmOutcome::OutOfFuel, 1));
 
         let prog_mul = [
@@ -1212,10 +1209,7 @@ mod vm_adversarial_unit_tests {
 
         let prog_br_oob = [
             Instr::LoadImm { dst: 0, val: 0 },
-            Instr::BrZero {
-                reg: 0,
-                target: 42,
-            },
+            Instr::BrZero { reg: 0, target: 42 },
             Instr::Ret { reg: 0 },
         ];
         assert_eq!(vm_run(&prog_br_oob, 10), (VmOutcome::PcOutOfBounds, 2));
@@ -1233,13 +1227,7 @@ mod vm_adversarial_unit_tests {
         ];
         assert_eq!(vm_run(&prog_fall, 10), (VmOutcome::Halted(1), 3));
 
-        let prog_uninit = [
-            Instr::Mov {
-                dst: 1,
-                src: 7,
-            },
-            Instr::Ret { reg: 1 },
-        ];
+        let prog_uninit = [Instr::Mov { dst: 1, src: 7 }, Instr::Ret { reg: 1 }];
         assert_eq!(
             vm_run(&prog_uninit, 10),
             (VmOutcome::UninitializedRegister(7), 1)
@@ -1254,13 +1242,7 @@ mod vm_adversarial_unit_tests {
 
     #[test]
     fn differential_eval_expr_vs_compiled_vm_across_boundary_values() {
-        let bounds: [i128; 5] = [
-            0,
-            1,
-            -1,
-            i128::from(i64::MAX),
-            i128::from(i64::MIN),
-        ];
+        let bounds: [i128; 5] = [0, 1, -1, i128::from(i64::MAX), i128::from(i64::MIN)];
 
         for a in bounds {
             for b in bounds {

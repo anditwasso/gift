@@ -10,15 +10,18 @@
 //! budget (default `32_768` bytes / 32 KiB).
 //!
 //! # Planning Algorithm
-//! 1. **Cold Error Exclusion (`ColdNever`)**:
+//!
+//!   **Cold Error Exclusion (`ColdNever`)**:
 //!    Every function with `is_cold_error == true` is unconditionally assigned
 //!    `InlineDecision::ColdNever` (`#[cold]\n#[inline(never)]`) so error, trap,
 //!    and panic paths are sunk into cold text sections and never pollute L1i.
-//! 2. **Tiny Leaf Inlining (`InlineAlways`)**:
+//!
+//!   **Tiny Leaf Inlining (`InlineAlways`)**:
 //!    Every non-cold leaf function with `ir_op_count <= 12` is unconditionally
 //!    assigned `InlineDecision::InlineAlways` (`#[inline(always)]`) to eliminate
 //!    call-frame overhead on trivial helpers.
-//! 3. **Greedy Benefit-per-Byte Allocation (`InlineHint`)**:
+//!
+//!   **Greedy Benefit-per-Byte Allocation (`InlineHint`)**:
 //!    Remaining non-cold functions with `call_site_count > 0` are ranked in
 //!    descending order of exact rational benefit-per-byte:
 //!    `(call_site_count * CALL_OVERHEAD_SAVED) / expanded_bytes`
@@ -26,7 +29,8 @@
 //!    zero truncation bias), with deterministic tie-breaking. Candidates are
 //!    greedily marked `InlineDecision::InlineHint` (`#[inline]`) while keeping
 //!    total hot L1i footprint strictly within `l1i_budget_bytes`.
-//! 4. **Fallback (`DefaultHeuristic`)**:
+//!
+//!   **Fallback (`DefaultHeuristic`)**:
 //!    Functions that exceed remaining L1i headroom or have zero local call sites
 //!    are left to `InlineDecision::DefaultHeuristic` (no forced attribute),
 //!    preventing instruction-cache thrashing.
@@ -287,11 +291,13 @@ fn compare_greedy_candidates(a: &GreedyCandidate, b: &GreedyCandidate) -> Orderi
 /// Computes the net additional L1i instruction-cache bytes introduced if
 /// `profile` is inlined at all `call_site_count` local call sites.
 ///
-/// - For private functions (`!is_public_cross_crate`), the out-of-line body can
+///
+///   For private functions (`!is_public_cross_crate`), the out-of-line body can
 ///   be eliminated once all local call sites are inlined, so net growth is
 ///   `estimated_code_bytes * call_site_count.saturating_sub(1)` (`0` for a
 ///   single-caller private function).
-/// - For cross-crate public functions (`is_public_cross_crate`), the exported
+///
+///   For cross-crate public functions (`is_public_cross_crate`), the exported
 ///   out-of-line symbol must remain, so every local call site adds a copy:
 ///   `estimated_code_bytes * call_site_count`.
 pub fn compute_expanded_bytes(profile: &FnInlineProfile) -> usize {
@@ -518,9 +524,7 @@ pub fn plan_l1i_optimal_inlining(
     let l1i_utilization_bps = if l1i_budget_bytes == 0 {
         0
     } else {
-        let bps = (total_l1i_bytes as u128)
-            .saturating_mul(BPS_SCALE)
-            / (l1i_budget_bytes as u128);
+        let bps = (total_l1i_bytes as u128).saturating_mul(BPS_SCALE) / (l1i_budget_bytes as u128);
         if bps > u32::MAX as u128 {
             u32::MAX
         } else {
@@ -654,7 +658,10 @@ mod tests {
             Some(&InlineDecision::ColdNever)
         );
         assert_eq!(
-            report.attribute_by_name.get("cold_panic_trap").map(String::as_str),
+            report
+                .attribute_by_name
+                .get("cold_panic_trap")
+                .map(String::as_str),
             Some("#[cold]\n#[inline(never)]")
         );
         assert_eq!(report.cold_never_count, 2);
@@ -681,7 +688,10 @@ mod tests {
             Some(&InlineDecision::InlineAlways)
         );
         assert_eq!(
-            report.attribute_by_name.get("leaf_12_ops").map(String::as_str),
+            report
+                .attribute_by_name
+                .get("leaf_12_ops")
+                .map(String::as_str),
             Some("#[inline(always)]")
         );
         assert_eq!(

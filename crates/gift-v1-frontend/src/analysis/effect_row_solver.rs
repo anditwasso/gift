@@ -217,7 +217,10 @@ impl EvidenceLowering {
             format!(" -> {}", return_type.trim())
         };
 
-        format!("pub fn {fn_name}{generics}({}){ret_suffix}", all_args.join(", "))
+        format!(
+            "pub fn {fn_name}{generics}({}){ret_suffix}",
+            all_args.join(", ")
+        )
     }
 }
 
@@ -227,10 +230,16 @@ pub fn unify_effect_rows(
     expected: &EffectRow,
     actual: &EffectRow,
 ) -> Result<BTreeMap<String, EffectRow>, RowSolveError> {
-    let extra_in_actual: BTreeSet<String> =
-        actual.concrete.difference(&expected.concrete).cloned().collect();
-    let extra_in_expected: BTreeSet<String> =
-        expected.concrete.difference(&actual.concrete).cloned().collect();
+    let extra_in_actual: BTreeSet<String> = actual
+        .concrete
+        .difference(&expected.concrete)
+        .cloned()
+        .collect();
+    let extra_in_expected: BTreeSet<String> = expected
+        .concrete
+        .difference(&actual.concrete)
+        .cloned()
+        .collect();
 
     let mut subst = BTreeMap::new();
 
@@ -371,9 +380,12 @@ pub fn apply_handlers(body_row: &EffectRow, handlers: &[EffectHandlerSpec]) -> E
 /// Lowers an effect row into zero-cost Rust 2024 static evidence-passing parameters.
 ///
 /// Each concrete effect `Eff` is lowered to:
-/// - generic parameter `E_<Eff>: <Eff>Port`
-/// - where bound `E_<Eff>: <Eff>Port`
-/// - evidence argument `ev_<eff>: &E_<Eff>`
+///
+///   generic parameter `E_<Eff>: <Eff>Port`
+///
+///   where bound `E_<Eff>: <Eff>Port`
+///
+///   evidence argument `ev_<eff>: &E_<Eff>`
 ///
 /// Concrete effects are completely discharged into static generic parameters (zero
 /// `dyn Trait`, zero heap boxing). Any open polymorphic tail variable remains in
@@ -495,7 +507,8 @@ mod tests {
     fn pure_violation_on_open_effectful_row() {
         let expected = EffectRow::pure();
         let actual = EffectRow::open(["Http"], "E");
-        let err = unify_effect_rows(&expected, &actual).expect_err("must reject open pure violation");
+        let err =
+            unify_effect_rows(&expected, &actual).expect_err("must reject open pure violation");
         assert!(matches!(err, RowSolveError::PureViolation(_)));
     }
 
@@ -664,13 +677,22 @@ mod tests {
 
         assert_eq!(
             lowered.generic_params,
-            vec!["E_Db: DbPort".to_string(), "E_FileIo: FileIoPort".to_string()]
+            vec![
+                "E_Db: DbPort".to_string(),
+                "E_FileIo: FileIoPort".to_string()
+            ]
         );
         assert_eq!(
             lowered.evidence_args,
-            vec!["ev_db: &E_Db".to_string(), "ev_file_io: &E_FileIo".to_string()]
+            vec![
+                "ev_db: &E_Db".to_string(),
+                "ev_file_io: &E_FileIo".to_string()
+            ]
         );
-        assert_eq!(lowered.residual_row, EffectRow::open(Vec::<String>::new(), "E"));
+        assert_eq!(
+            lowered.residual_row,
+            EffectRow::open(Vec::<String>::new(), "E")
+        );
         assert_eq!(lowered.residual_row.to_string(), "{| E}");
     }
 

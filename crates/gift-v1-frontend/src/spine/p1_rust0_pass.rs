@@ -262,17 +262,16 @@ fn extract_contract_len_upper_bounds(contracts: &P1Contracts) -> BTreeMap<String
                     .and_then(|s| s.strip_suffix(')'))
                     .map(str::trim)
             };
-            if let Some(fname) = field_name {
-                if !fname.is_empty()
-                    && fname
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                {
-                    bounds
-                        .entry(fname.to_owned())
-                        .and_modify(|cur| *cur = (*cur).min(max_len))
-                        .or_insert(max_len);
-                }
+            if let Some(fname) = field_name
+                && !fname.is_empty()
+                && fname
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                bounds
+                    .entry(fname.to_owned())
+                    .and_modify(|cur| *cur = (*cur).min(max_len))
+                    .or_insert(max_len);
             }
         }
     }
@@ -300,43 +299,43 @@ fn extract_contract_narrow_decimal_fields(
             let expr = strip_outer_parens(conjunct);
             if let Some((l, r)) = expr.split_once(">=") {
                 let lhs = l.trim();
-                if decimal_names.contains(lhs) {
-                    if let Some(val) = parse_i128_literal(r) {
-                        min_bounds
-                            .entry(lhs.to_owned())
-                            .and_modify(|cur| *cur = (*cur).max(val))
-                            .or_insert(val);
-                    }
+                if decimal_names.contains(lhs)
+                    && let Some(val) = parse_i128_literal(r)
+                {
+                    min_bounds
+                        .entry(lhs.to_owned())
+                        .and_modify(|cur| *cur = (*cur).max(val))
+                        .or_insert(val);
                 }
             } else if let Some((l, r)) = expr.split_once("<=") {
                 let lhs = l.trim();
-                if decimal_names.contains(lhs) {
-                    if let Some(val) = parse_i128_literal(r) {
-                        max_bounds
-                            .entry(lhs.to_owned())
-                            .and_modify(|cur| *cur = (*cur).min(val))
-                            .or_insert(val);
-                    }
+                if decimal_names.contains(lhs)
+                    && let Some(val) = parse_i128_literal(r)
+                {
+                    max_bounds
+                        .entry(lhs.to_owned())
+                        .and_modify(|cur| *cur = (*cur).min(val))
+                        .or_insert(val);
                 }
             } else if let Some((l, r)) = expr.split_once('>') {
                 let lhs = l.trim();
-                if decimal_names.contains(lhs) {
-                    if let Some(val) = parse_i128_literal(r).and_then(|v| v.checked_add(1)) {
-                        min_bounds
-                            .entry(lhs.to_owned())
-                            .and_modify(|cur| *cur = (*cur).max(val))
-                            .or_insert(val);
-                    }
+                if decimal_names.contains(lhs)
+                    && let Some(val) = parse_i128_literal(r).and_then(|v| v.checked_add(1))
+                {
+                    min_bounds
+                        .entry(lhs.to_owned())
+                        .and_modify(|cur| *cur = (*cur).max(val))
+                        .or_insert(val);
                 }
             } else if let Some((l, r)) = expr.split_once('<') {
                 let lhs = l.trim();
-                if decimal_names.contains(lhs) {
-                    if let Some(val) = parse_i128_literal(r).and_then(|v| v.checked_sub(1)) {
-                        max_bounds
-                            .entry(lhs.to_owned())
-                            .and_modify(|cur| *cur = (*cur).min(val))
-                            .or_insert(val);
-                    }
+                if decimal_names.contains(lhs)
+                    && let Some(val) = parse_i128_literal(r).and_then(|v| v.checked_sub(1))
+                {
+                    max_bounds
+                        .entry(lhs.to_owned())
+                        .and_modify(|cur| *cur = (*cur).min(val))
+                        .or_insert(val);
                 }
             }
         }
@@ -344,10 +343,12 @@ fn extract_contract_narrow_decimal_fields(
 
     let mut narrow = BTreeSet::new();
     for name in decimal_names {
-        if let (Some(&lo), Some(&hi)) = (min_bounds.get(name), max_bounds.get(name)) {
-            if lo <= hi && lo >= i64::MIN as i128 && hi <= i64::MAX as i128 {
-                narrow.insert(name.to_owned());
-            }
+        if let (Some(&lo), Some(&hi)) = (min_bounds.get(name), max_bounds.get(name))
+            && lo <= hi
+            && lo >= i64::MIN as i128
+            && hi <= i64::MAX as i128
+        {
+            narrow.insert(name.to_owned());
         }
     }
     narrow
@@ -361,44 +362,39 @@ fn refine_p1_fields_with_contracts(fields: &mut [P1Field], contracts: &P1Contrac
     let narrow_decimals = extract_contract_narrow_decimal_fields(contracts, fields);
 
     for field in fields.iter_mut() {
-        if field.ty == "String" {
-            if let Some(&cap) = len_bounds.get(&field.name) {
-                if (1..=BOUNDED_STR_MAX_INLINE_BYTES).contains(&cap) {
-                    field.ty = format!("BoundedStr<{cap}>");
-                    continue;
-                }
-            }
+        if field.ty == "String"
+            && let Some(&cap) = len_bounds.get(&field.name)
+            && (1..=BOUNDED_STR_MAX_INLINE_BYTES).contains(&cap)
+        {
+            field.ty = format!("BoundedStr<{cap}>");
+            continue;
         }
         if field.is_decimal && field.ty == "i128" && narrow_decimals.contains(&field.name) {
             field.ty = "ScaledI64".to_owned();
             continue;
         }
-        if let Some(&cap) = len_bounds.get(&field.name) {
-            if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
-                if let Some(inner) = field
-                    .ty
-                    .strip_prefix("std::collections::BTreeMap<")
-                    .and_then(|s| s.strip_suffix('>'))
-                {
-                    let kv = split_top_level(inner, b',');
-                    if kv.len() == 2 {
-                        field.ty = format!(
-                            "SmallLinearMap<{}, {}, {cap}>",
-                            kv[0].trim(),
-                            kv[1].trim()
-                        );
-                        continue;
-                    }
+        if let Some(&cap) = len_bounds.get(&field.name)
+            && (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap)
+        {
+            if let Some(inner) = field
+                .ty
+                .strip_prefix("std::collections::BTreeMap<")
+                .and_then(|s| s.strip_suffix('>'))
+            {
+                let kv = split_top_level(inner, b',');
+                if kv.len() == 2 {
+                    field.ty = format!("SmallLinearMap<{}, {}, {cap}>", kv[0].trim(), kv[1].trim());
+                    continue;
                 }
-                if let Some(inner) = field
-                    .ty
-                    .strip_prefix("std::collections::BTreeSet<")
-                    .and_then(|s| s.strip_suffix('>'))
-                {
-                    let elem = inner.trim();
-                    if !elem.is_empty() {
-                        field.ty = format!("SmallLinearMap<{elem}, (), {cap}>");
-                    }
+            }
+            if let Some(inner) = field
+                .ty
+                .strip_prefix("std::collections::BTreeSet<")
+                .and_then(|s| s.strip_suffix('>'))
+            {
+                let elem = inner.trim();
+                if !elem.is_empty() {
+                    field.ty = format!("SmallLinearMap<{elem}, (), {cap}>");
                 }
             }
         }
@@ -469,10 +465,7 @@ fn emit_p1_optimal_repr_helpers(body: &str, out: &mut String) {
     if body.contains("SmallLinearMap<") && !body.contains("pub struct SmallLinearMap<") {
         let _ = writeln!(out);
         let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
-        let _ = writeln!(
-            out,
-            "pub struct SmallLinearMap<K, V, const N: usize> {{"
-        );
+        let _ = writeln!(out, "pub struct SmallLinearMap<K, V, const N: usize> {{");
         let _ = writeln!(out, "    pub entries: [Option<(K, V)>; N],");
         let _ = writeln!(out, "    pub len: usize,");
         let _ = writeln!(out, "}}");
@@ -874,10 +867,10 @@ fn format_p1_ir_type(ty: &Type) -> String {
                     }
                 }
                 "Decimal" if !lowered_args.is_empty() && lowered_args.len() <= 2 => {
-                    if let Some(scale) = parse_const_usize_arg(&lowered_args[0]) {
-                        if scale <= NARROW_DECIMAL_MAX_SCALE {
-                            return "ScaledI64".to_owned();
-                        }
+                    if let Some(scale) = parse_const_usize_arg(&lowered_args[0])
+                        && scale <= NARROW_DECIMAL_MAX_SCALE
+                    {
+                        return "ScaledI64".to_owned();
                     }
                     "i128".to_owned()
                 }
@@ -890,13 +883,13 @@ fn format_p1_ir_type(ty: &Type) -> String {
                 "BTreeMap" | "Map" | "BoundedMap" | "SmallLinearMap" | "DetIndexMap"
                     if lowered_args.len() == 3 =>
                 {
-                    if let Some(cap) = parse_const_usize_arg(&lowered_args[2]) {
-                        if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
-                            return format!(
-                                "SmallLinearMap<{}, {}, {cap}>",
-                                lowered_args[0], lowered_args[1]
-                            );
-                        }
+                    if let Some(cap) = parse_const_usize_arg(&lowered_args[2])
+                        && (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap)
+                    {
+                        return format!(
+                            "SmallLinearMap<{}, {}, {cap}>",
+                            lowered_args[0], lowered_args[1]
+                        );
                     }
                     format!(
                         "std::collections::BTreeMap<{}, {}>",
@@ -910,10 +903,10 @@ fn format_p1_ir_type(ty: &Type) -> String {
                     )
                 }
                 "BTreeSet" | "Set" | "BoundedSet" if lowered_args.len() == 2 => {
-                    if let Some(cap) = parse_const_usize_arg(&lowered_args[1]) {
-                        if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
-                            return format!("SmallLinearMap<{}, (), {cap}>", lowered_args[0]);
-                        }
+                    if let Some(cap) = parse_const_usize_arg(&lowered_args[1])
+                        && (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap)
+                    {
+                        return format!("SmallLinearMap<{}, (), {cap}>", lowered_args[0]);
                     }
                     format!("std::collections::BTreeSet<{}>", lowered_args[0])
                 }
@@ -931,14 +924,14 @@ fn format_p1_ir_type_with_range(
     item_name: &str,
     ranges: &BTreeMap<String, VerifiedRange>,
 ) -> String {
-    if let Type::Named(name) = ty {
-        if name == "Decimal" {
-            if let Some(vr) = ranges.get(item_name) {
-                if vr.min <= vr.max && vr.min >= i64::MIN as i128 && vr.max <= i64::MAX as i128 {
-                    return "ScaledI64".to_owned();
-                }
-            }
-        }
+    if let Type::Named(name) = ty
+        && name == "Decimal"
+        && let Some(vr) = ranges.get(item_name)
+        && vr.min <= vr.max
+        && vr.min >= i64::MIN as i128
+        && vr.max <= i64::MAX as i128
+    {
+        return "ScaledI64".to_owned();
     }
     format_p1_ir_type(ty)
 }
@@ -1013,10 +1006,7 @@ fn p1_ir_block_uses_perform(block: &Block) -> bool {
             return true;
         }
     }
-    block
-        .tail
-        .as_deref()
-        .is_some_and(p1_ir_expr_uses_perform)
+    block.tail.as_deref().is_some_and(p1_ir_expr_uses_perform)
 }
 
 /// Pre-indexed `BTreeMap`/`BTreeSet` symbol, type, port, and layout tables for
@@ -1057,10 +1047,11 @@ impl ProgramIrIndex {
                 }
                 let aligned_size = align_up(total_size, max_align);
                 type_layouts.insert(rec.name.clone(), (max_align, aligned_size));
-                if all_copy && aligned_size <= SMALL_COPY_RECORD_MAX_BYTES {
-                    if copy_types.insert(rec.name.clone()) {
-                        changed = true;
-                    }
+                if all_copy
+                    && aligned_size <= SMALL_COPY_RECORD_MAX_BYTES
+                    && copy_types.insert(rec.name.clone())
+                {
+                    changed = true;
                 }
             }
             if !changed {
@@ -1938,13 +1929,13 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                 return;
             }
 
-            if ctx.erasure_enabled && matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod) {
-                if let Some(budget) = ctx.erased_budget.as_deref_mut() {
-                    if budget.div_zero > 0 {
-                        budget.div_zero -= 1;
-                        ctx.erased_in_stmt = true;
-                    }
-                }
+            if ctx.erasure_enabled
+                && matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod)
+                && let Some(budget) = ctx.erased_budget.as_deref_mut()
+                && budget.div_zero > 0
+            {
+                budget.div_zero -= 1;
+                ctx.erased_in_stmt = true;
             }
             let op_str = match op {
                 BinOp::CheckedAdd | BinOp::Add => "+",
@@ -1985,14 +1976,19 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                 let leaf = name.rsplit('.').next().unwrap_or(name.as_str());
                 if matches!(
                     leaf,
-                    "get" | "at" | "index" | "nth" | "slice" | "vec_get" | "array_get" | "bounds_get"
-                ) {
-                    if let Some(budget) = ctx.erased_budget.as_deref_mut() {
-                        if budget.bounds > 0 {
-                            budget.bounds -= 1;
-                            ctx.erased_in_stmt = true;
-                        }
-                    }
+                    "get"
+                        | "at"
+                        | "index"
+                        | "nth"
+                        | "slice"
+                        | "vec_get"
+                        | "array_get"
+                        | "bounds_get"
+                ) && let Some(budget) = ctx.erased_budget.as_deref_mut()
+                    && budget.bounds > 0
+                {
+                    budget.bounds -= 1;
+                    ctx.erased_in_stmt = true;
                 }
             }
             out.push_str(name);
@@ -2097,18 +2093,18 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                 } else {
                     out.push_str(";\n");
                 }
-                if ctx.erasure_enabled {
-                    if let Some((lo, hi)) = eval_ir_expr_interval(value, &local_ranges) {
-                        local_ranges.insert(
-                            name.clone(),
-                            VerifiedRange {
-                                var: name.clone(),
-                                min: lo,
-                                max: hi,
-                                proof_cert_id: "wall2-local".to_owned(),
-                            },
-                        );
-                    }
+                if ctx.erasure_enabled
+                    && let Some((lo, hi)) = eval_ir_expr_interval(value, &local_ranges)
+                {
+                    local_ranges.insert(
+                        name.clone(),
+                        VerifiedRange {
+                            var: name.clone(),
+                            min: lo,
+                            max: hi,
+                            proof_cert_id: "wall2-local".to_owned(),
+                        },
+                    );
                 }
             }
             Stmt::Var {
@@ -2138,18 +2134,18 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                 } else {
                     out.push_str(";\n");
                 }
-                if ctx.erasure_enabled {
-                    if let Some((lo, hi)) = eval_ir_expr_interval(value, &local_ranges) {
-                        local_ranges.insert(
-                            name.clone(),
-                            VerifiedRange {
-                                var: name.clone(),
-                                min: lo,
-                                max: hi,
-                                proof_cert_id: "wall2-local".to_owned(),
-                            },
-                        );
-                    }
+                if ctx.erasure_enabled
+                    && let Some((lo, hi)) = eval_ir_expr_interval(value, &local_ranges)
+                {
+                    local_ranges.insert(
+                        name.clone(),
+                        VerifiedRange {
+                            var: name.clone(),
+                            min: lo,
+                            max: hi,
+                            proof_cert_id: "wall2-local".to_owned(),
+                        },
+                    );
                 }
             }
             Stmt::Assign { name, value, .. } => {
@@ -2300,12 +2296,17 @@ pub fn emit_p1_program_to_rust0(
 /// Emits zero-overhead, `#![forbid(unsafe_code)]`, zero-warning Rust 2024 source
 /// from a strongly-typed [`crate::Program`] IR (or P-1 surface fallback) under
 /// an explicit Stage 5B [`P1ErasureAndLayoutPlan`]:
-/// - Applies exact alignment-descending struct and design-state field reordering from `plan`;
-/// - Emits `#[repr(transparent)]` zero-cost newtypes for `unit <Name>` declarations;
-/// - Emits `#[must_use]` and `#[inline]`/`#[inline(always)]` on Zone A pure functions;
-/// - Emits Wall 2 proof-erased `wrapping_*` arithmetic with `// proof-erased by Wall 2`
+///
+///   Applies exact alignment-descending struct and design-state field reordering from `plan`;
+///
+///   Emits `#[repr(transparent)]` zero-cost newtypes for `unit <Name>` declarations;
+///
+///   Emits `#[must_use]` and `#[inline]`/`#[inline(always)]` on Zone A pure functions;
+///
+///   Emits Wall 2 proof-erased `wrapping_*` arithmetic with `// proof-erased by Wall 2`
 ///   annotations and `checked_*` fallback for unproven operations;
-/// - Guarantees zero `#[allow(...)]`, zero `todo!()`, zero `unimplemented!()`, and zero
+///
+///   Guarantees zero `#[allow(...)]`, zero `todo!()`, zero `unimplemented!()`, and zero
 ///   `HashMap`/`HashSet`.
 pub fn emit_p1_program_to_rust0_optimized(
     module_name: &str,
@@ -2341,12 +2342,11 @@ fn emit_p1_program_to_rust0_internal(
     if let Err(err) = validate_ident(module_name, "module") {
         errors.push(err);
     }
-    if !source.trim().is_empty() {
-        if let Err(mut surface_errs) =
+    if !source.trim().is_empty()
+        && let Err(mut surface_errs) =
             crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
-        {
-            errors.append(&mut surface_errs);
-        }
+    {
+        errors.append(&mut surface_errs);
     }
     if !errors.is_empty() {
         return Err(errors);
@@ -2434,7 +2434,10 @@ fn emit_p1_program_to_rust0_internal(
         if !en.variants.is_empty() && en.variants.len() <= 256 {
             let _ = writeln!(out, "#[repr(u8)]");
         }
-        let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]");
+        let _ = writeln!(
+            out,
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
+        );
         let _ = writeln!(out, "pub enum {} {{", en.name);
         for v in &en.variants {
             let _ = writeln!(out, "    {v},");
@@ -2681,7 +2684,10 @@ fn emit_p1_program_to_rust0_internal(
                 };
                 emit_p1_ir_expr(expr, &mut upd_ctx, &mut ebuf);
                 if upd_ctx.erased_in_stmt {
-                    let _ = writeln!(out, "        self.{field} = {ebuf}; // proof-erased by Wall 2");
+                    let _ = writeln!(
+                        out,
+                        "        self.{field} = {ebuf}; // proof-erased by Wall 2"
+                    );
                 } else {
                     let _ = writeln!(out, "        self.{field} = {ebuf};");
                 }
@@ -2949,11 +2955,11 @@ fn strip_p1_line_comments(source: &str) -> String {
                     out.push(ch);
                     i += ch.len_utf8();
                 }
-                if i < bytes.len() {
-                    if let Some(ch) = source[i..].chars().next() {
-                        out.push(ch);
-                        i += ch.len_utf8();
-                    }
+                if i < bytes.len()
+                    && let Some(ch) = source[i..].chars().next()
+                {
+                    out.push(ch);
+                    i += ch.len_utf8();
                 }
                 continue;
             }
@@ -3390,8 +3396,7 @@ fn parse_p1_member_block(
                     };
                     validate_ident(field_name, "field")?;
                     let mut lowered_ty = lower_p1_type_str(ty_part)?;
-                    if lowered_ty == "String"
-                        && default_part.is_some_and(is_static_string_literal)
+                    if lowered_ty == "String" && default_part.is_some_and(is_static_string_literal)
                     {
                         lowered_ty = "&'static str".to_owned();
                     }
@@ -3583,93 +3588,93 @@ fn lower_p1_type_str(raw: &str) -> Result<String, String> {
         return Ok("ScaledI64".to_owned());
     }
 
-    if let Some(lt_idx) = trimmed.find('<') {
-        if trimmed.ends_with('>') {
-            let base = trimmed[..lt_idx].trim();
-            let inner = &trimmed[lt_idx + 1..trimmed.len() - 1];
-            let mut lowered_args = Vec::new();
-            for arg in split_top_level(inner, b',') {
-                let a = arg.trim();
-                if a.is_empty() {
-                    continue;
-                }
-                if a == "static" || a == "'static" {
-                    lowered_args.push("static".to_owned());
-                } else if parse_const_usize_arg(a).is_some() {
-                    lowered_args.push(a.to_owned());
-                } else {
-                    lowered_args.push(lower_p1_type_str(a)?);
-                }
+    if let Some(lt_idx) = trimmed.find('<')
+        && trimmed.ends_with('>')
+    {
+        let base = trimmed[..lt_idx].trim();
+        let inner = &trimmed[lt_idx + 1..trimmed.len() - 1];
+        let mut lowered_args = Vec::new();
+        for arg in split_top_level(inner, b',') {
+            let a = arg.trim();
+            if a.is_empty() {
+                continue;
             }
-            return match base {
-                "Text" | "Str" | "String" | "BoundedStr" if lowered_args.len() == 1 => {
-                    if lowered_args[0] == "static" {
-                        Ok("&'static str".to_owned())
-                    } else if let Some(cap) = parse_const_usize_arg(&lowered_args[0]) {
-                        if (1..=BOUNDED_STR_MAX_INLINE_BYTES).contains(&cap) {
-                            Ok(format!("BoundedStr<{cap}>"))
-                        } else {
-                            Ok("String".to_owned())
-                        }
+            if a == "static" || a == "'static" {
+                lowered_args.push("static".to_owned());
+            } else if parse_const_usize_arg(a).is_some() {
+                lowered_args.push(a.to_owned());
+            } else {
+                lowered_args.push(lower_p1_type_str(a)?);
+            }
+        }
+        return match base {
+            "Text" | "Str" | "String" | "BoundedStr" if lowered_args.len() == 1 => {
+                if lowered_args[0] == "static" {
+                    Ok("&'static str".to_owned())
+                } else if let Some(cap) = parse_const_usize_arg(&lowered_args[0]) {
+                    if (1..=BOUNDED_STR_MAX_INLINE_BYTES).contains(&cap) {
+                        Ok(format!("BoundedStr<{cap}>"))
                     } else {
                         Ok("String".to_owned())
                     }
+                } else {
+                    Ok("String".to_owned())
                 }
-                "Decimal" if !lowered_args.is_empty() && lowered_args.len() <= 2 => {
-                    if let Some(scale) = parse_const_usize_arg(&lowered_args[0]) {
-                        if scale <= NARROW_DECIMAL_MAX_SCALE {
-                            return Ok("ScaledI64".to_owned());
-                        }
-                    }
-                    Ok("i128".to_owned())
-                }
-                "Outcome" | "Result" if lowered_args.len() == 2 => {
-                    Ok(format!("Result<{}, {}>", lowered_args[0], lowered_args[1]))
-                }
-                "Option" | "Maybe" if lowered_args.len() == 1 => {
-                    Ok(format!("Option<{}>", lowered_args[0]))
-                }
-                "Box" if lowered_args.len() == 1 => Ok(format!("Box<{}>", lowered_args[0])),
-                "List" | "Vec" | "Seq" if lowered_args.len() == 1 => {
-                    Ok(format!("Vec<{}>", lowered_args[0]))
-                }
-                "Map" | "BTreeMap" | "BoundedMap" | "SmallLinearMap" | "DetIndexMap"
-                    if lowered_args.len() == 3 =>
+            }
+            "Decimal" if !lowered_args.is_empty() && lowered_args.len() <= 2 => {
+                if let Some(scale) = parse_const_usize_arg(&lowered_args[0])
+                    && scale <= NARROW_DECIMAL_MAX_SCALE
                 {
-                    if let Some(cap) = parse_const_usize_arg(&lowered_args[2]) {
-                        if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
-                            return Ok(format!(
-                                "SmallLinearMap<{}, {}, {cap}>",
-                                lowered_args[0], lowered_args[1]
-                            ));
-                        }
-                    }
-                    Ok(format!(
-                        "std::collections::BTreeMap<{}, {}>",
-                        lowered_args[0], lowered_args[1]
-                    ))
+                    return Ok("ScaledI64".to_owned());
                 }
-                "Map" | "BTreeMap" | "HashMap" if lowered_args.len() == 2 => Ok(format!(
+                Ok("i128".to_owned())
+            }
+            "Outcome" | "Result" if lowered_args.len() == 2 => {
+                Ok(format!("Result<{}, {}>", lowered_args[0], lowered_args[1]))
+            }
+            "Option" | "Maybe" if lowered_args.len() == 1 => {
+                Ok(format!("Option<{}>", lowered_args[0]))
+            }
+            "Box" if lowered_args.len() == 1 => Ok(format!("Box<{}>", lowered_args[0])),
+            "List" | "Vec" | "Seq" if lowered_args.len() == 1 => {
+                Ok(format!("Vec<{}>", lowered_args[0]))
+            }
+            "Map" | "BTreeMap" | "BoundedMap" | "SmallLinearMap" | "DetIndexMap"
+                if lowered_args.len() == 3 =>
+            {
+                if let Some(cap) = parse_const_usize_arg(&lowered_args[2])
+                    && (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap)
+                {
+                    return Ok(format!(
+                        "SmallLinearMap<{}, {}, {cap}>",
+                        lowered_args[0], lowered_args[1]
+                    ));
+                }
+                Ok(format!(
                     "std::collections::BTreeMap<{}, {}>",
                     lowered_args[0], lowered_args[1]
-                )),
-                "Set" | "BTreeSet" | "BoundedSet" if lowered_args.len() == 2 => {
-                    if let Some(cap) = parse_const_usize_arg(&lowered_args[1]) {
-                        if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
-                            return Ok(format!("SmallLinearMap<{}, (), {cap}>", lowered_args[0]));
-                        }
-                    }
-                    Ok(format!("std::collections::BTreeSet<{}>", lowered_args[0]))
+                ))
+            }
+            "Map" | "BTreeMap" | "HashMap" if lowered_args.len() == 2 => Ok(format!(
+                "std::collections::BTreeMap<{}, {}>",
+                lowered_args[0], lowered_args[1]
+            )),
+            "Set" | "BTreeSet" | "BoundedSet" if lowered_args.len() == 2 => {
+                if let Some(cap) = parse_const_usize_arg(&lowered_args[1])
+                    && (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap)
+                {
+                    return Ok(format!("SmallLinearMap<{}, (), {cap}>", lowered_args[0]));
                 }
-                "Set" | "BTreeSet" | "HashSet" if lowered_args.len() == 1 => {
-                    Ok(format!("std::collections::BTreeSet<{}>", lowered_args[0]))
-                }
-                other => {
-                    validate_ident(other, "generic type")?;
-                    Ok(format!("{other}<{}>", lowered_args.join(", ")))
-                }
-            };
-        }
+                Ok(format!("std::collections::BTreeSet<{}>", lowered_args[0]))
+            }
+            "Set" | "BTreeSet" | "HashSet" if lowered_args.len() == 1 => {
+                Ok(format!("std::collections::BTreeSet<{}>", lowered_args[0]))
+            }
+            other => {
+                validate_ident(other, "generic type")?;
+                Ok(format!("{other}<{}>", lowered_args.join(", ")))
+            }
+        };
     }
 
     match trimmed {
@@ -3884,11 +3889,7 @@ fn emit_p1_type_decl(
             for v in variants {
                 if !v.fields.is_empty() {
                     if let Some(payload_struct_name) = boxed_struct_variants.get(v.name.as_str()) {
-                        let _ = writeln!(
-                            out,
-                            "    {}(Box<{payload_struct_name}{gen_s}>),",
-                            v.name
-                        );
+                        let _ = writeln!(out, "    {}(Box<{payload_struct_name}{gen_s}>),", v.name);
                     } else {
                         let ordered_vfields = reorder_p1_fields_by_alignment(
                             &v.fields,
@@ -3913,8 +3914,7 @@ fn emit_p1_type_decl(
                         total_size = total_size.saturating_add(s);
                     }
                     let aligned_size = align_up(total_size, max_align);
-                    if allow_zone_b_boxing
-                        && aligned_size > ZONE_B_ENUM_VARIANT_BOX_THRESHOLD_BYTES
+                    if allow_zone_b_boxing && aligned_size > ZONE_B_ENUM_VARIANT_BOX_THRESHOLD_BYTES
                     {
                         if v.tuple_tys.len() == 1 {
                             let inner = v.tuple_tys[0].trim();
@@ -3924,12 +3924,8 @@ fn emit_p1_type_decl(
                                 let _ = writeln!(out, "    {}(Box<{inner}>),", v.name);
                             }
                         } else {
-                            let _ = writeln!(
-                                out,
-                                "    {}(Box<({})>),",
-                                v.name,
-                                v.tuple_tys.join(", ")
-                            );
+                            let _ =
+                                writeln!(out, "    {}(Box<({})>),", v.name, v.tuple_tys.join(", "));
                         }
                     } else {
                         let _ = writeln!(out, "    {}({}),", v.name, v.tuple_tys.join(", "));
@@ -4139,7 +4135,10 @@ fn emit_p1_impl_block(
         let _ = writeln!(out, "    #[must_use]");
         let _ = writeln!(out, "    #[cold]");
         let _ = writeln!(out, "    #[inline(never)]");
-        let _ = writeln!(out, "    pub fn contract_violation_failed(&self) -> bool {{");
+        let _ = writeln!(
+            out,
+            "    pub fn contract_violation_failed(&self) -> bool {{"
+        );
         let _ = writeln!(out, "        !self.verify_invariants()");
         let _ = writeln!(out, "    }}");
     }
@@ -4199,7 +4198,11 @@ fn emit_p1_method(
         let _ = writeln!(out, "    #[must_use]");
     }
     if erasure_plan.enable_inline_hints && is_pure {
-        let _ = writeln!(out, "    {}", surface_inline_attr_for_pure_fn(&method.body_raw));
+        let _ = writeln!(
+            out,
+            "    {}",
+            surface_inline_attr_for_pure_fn(&method.body_raw)
+        );
     }
     let (gen_clause, eff_param) = format_fn_generics_and_effects(&method.generics, &method.effects);
     let ret_is_copy = is_copy_rust_type(method.ret_ty.trim(), &index.copy_types);
@@ -4326,21 +4329,20 @@ fn emit_p1_top_fn(
     );
 
     let param_names: BTreeSet<String> = func.params.iter().map(|p| p.name.clone()).collect();
-    if func.effects.is_empty() {
-        if let Some((lowered_body, used_params)) =
+    if func.effects.is_empty()
+        && let Some((lowered_body, used_params)) =
             try_lower_p1_pure_expr(&func.body_raw, &param_names, &effective_ret_ty)
-        {
-            for p in &func.params {
-                if !used_params.contains(&p.name) {
-                    let _ = writeln!(out, "    let _ = &{};", p.name);
-                }
+    {
+        for p in &func.params {
+            if !used_params.contains(&p.name) {
+                let _ = writeln!(out, "    let _ = &{};", p.name);
             }
-            for line in lowered_body.lines() {
-                let _ = writeln!(out, "    {line}");
-            }
-            let _ = writeln!(out, "}}");
-            return;
         }
+        for line in lowered_body.lines() {
+            let _ = writeln!(out, "    {line}");
+        }
+        let _ = writeln!(out, "}}");
+        return;
     }
 
     let empty_fields: BTreeSet<String> = BTreeSet::new();
@@ -4415,11 +4417,11 @@ fn lower_p1_contract_expr_with_scaled(
                     out.push(ch);
                     i += ch.len_utf8();
                 }
-                if i < bytes.len() {
-                    if let Some(ch) = expr[i..].chars().next() {
-                        out.push(ch);
-                        i += ch.len_utf8();
-                    }
+                if i < bytes.len()
+                    && let Some(ch) = expr[i..].chars().next()
+                {
+                    out.push(ch);
+                    i += ch.len_utf8();
                 }
                 continue;
             }
@@ -4647,8 +4649,7 @@ fn find_top_level_keyword(text: &str, kw: &str) -> Option<usize> {
             _ if paren_depth == 0
                 && brace_depth == 0
                 && bytes[i..].starts_with(kw_bytes)
-                && (i == 0
-                    || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_'))
+                && (i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_'))
                 && bytes
                     .get(i + kw_bytes.len())
                     .is_none_or(|n| !n.is_ascii_alphanumeric() && *n != b'_') =>
@@ -5043,8 +5044,7 @@ fn try_lower_p1_body(
     }
 
     if !stmts.is_empty()
-        && (ret_ty.trim() == "()"
-            || stmts.last().is_some_and(|s| s.starts_with("return ")))
+        && (ret_ty.trim() == "()" || stmts.last().is_some_and(|s| s.starts_with("return ")))
     {
         return Some((stmts.join("\n"), used_params));
     }
@@ -5178,11 +5178,11 @@ fn lower_p1_stmt_expr(
                     out.push(ch);
                     i += ch.len_utf8();
                 }
-                if i < bytes.len() {
-                    if let Some(ch) = trimmed[i..].chars().next() {
-                        out.push(ch);
-                        i += ch.len_utf8();
-                    }
+                if i < bytes.len()
+                    && let Some(ch) = trimmed[i..].chars().next()
+                {
+                    out.push(ch);
+                    i += ch.len_utf8();
                 }
                 continue;
             }
@@ -5308,9 +5308,7 @@ fn synthesize_p1_default_return(
     }
     let mut param_by_ty: BTreeMap<&str, &str> = BTreeMap::new();
     for p in params {
-        param_by_ty
-            .entry(p.ty.trim())
-            .or_insert(p.name.as_str());
+        param_by_ty.entry(p.ty.trim()).or_insert(p.name.as_str());
     }
     if let Some(&matching_param) = param_by_ty.get(ret_ty.trim()) {
         return (matching_param.to_owned(), Some(matching_param.to_owned()));
@@ -5321,11 +5319,7 @@ fn synthesize_p1_default_return(
     ("Default::default()".to_owned(), None)
 }
 
-fn synthesize_p1_default_expr(
-    ty: &str,
-    index: &P1ModuleIndex<'_>,
-    depth: usize,
-) -> Option<String> {
+fn synthesize_p1_default_expr(ty: &str, index: &P1ModuleIndex<'_>, depth: usize) -> Option<String> {
     if depth >= 8 {
         return None;
     }
@@ -5376,12 +5370,11 @@ fn synthesize_p1_default_expr(
         if err_ty == "String" {
             return Some("Result::Err(String::from(\"unimplemented_p1_contract\"))".to_owned());
         }
-        if let Some(err_decl) = index.types_by_name.get(err_ty) {
-            if matches!(err_decl.kind, P1TypeKind::Enum { .. }) {
-                if let Some(err_expr) = synthesize_p1_default_expr(err_ty, index, depth + 1) {
-                    return Some(format!("Result::Err({err_expr})"));
-                }
-            }
+        if let Some(err_decl) = index.types_by_name.get(err_ty)
+            && matches!(err_decl.kind, P1TypeKind::Enum { .. })
+            && let Some(err_expr) = synthesize_p1_default_expr(err_ty, index, depth + 1)
+        {
+            return Some(format!("Result::Err({err_expr})"));
         }
         if let Some(ok_expr) = synthesize_p1_default_expr(ok_ty, index, depth + 1) {
             return Some(format!("Result::Ok({ok_expr})"));
@@ -5435,7 +5428,12 @@ fn synthesize_p1_default_expr(
                     for t in &first.tuple_tys {
                         args.push(synthesize_p1_default_expr(t, index, depth + 1)?);
                     }
-                    Some(format!("{}::{}({})", decl.name, first.name, args.join(", ")))
+                    Some(format!(
+                        "{}::{}({})",
+                        decl.name,
+                        first.name,
+                        args.join(", ")
+                    ))
                 } else {
                     let mut inits = Vec::with_capacity(first.fields.len());
                     for f in &first.fields {
@@ -5543,11 +5541,17 @@ fn audit_then_increment(x: Int) -> Outcome<Int, AuditError> ! AuditLog {
 
         // Sum type & product record with verify_invariants
         assert!(out.rust_source.contains("pub enum AuditError {"));
-        assert!(out.rust_source.contains("PortUnavailable { detail: String },"));
+        assert!(
+            out.rust_source
+                .contains("PortUnavailable { detail: String },")
+        );
         assert!(out.rust_source.contains("LimitExceeded,"));
         assert!(out.rust_source.contains("pub struct TransferResult {"));
         assert!(out.rust_source.contains("pub from_balance: i128,"));
-        assert!(out.rust_source.contains("pub fn verify_invariants(&self) -> bool {"));
+        assert!(
+            out.rust_source
+                .contains("pub fn verify_invariants(&self) -> bool {")
+        );
         assert!(
             out.rust_source
                 .contains("(self.from_balance >= 0 && self.to_balance >= 0)")
@@ -5641,14 +5645,23 @@ fn sum_coords(p: Point) -> Int {
             out.rust_source
                 .contains("(self.x >= 0 && self.y >= 0) && !(self.x < 0)")
         );
-        assert!(out.rust_source.contains("pub fn sum_coords(p: Point) -> i128 {"));
+        assert!(
+            out.rust_source
+                .contains("pub fn sum_coords(p: Point) -> i128 {")
+        );
         assert!(out.rust_source.contains("p.x + p.y"));
 
         let invalid = "pub fn legacy() -> Int { 1; }\n";
         let errs = emit_p1_source_to_rust0("bad_p1", invalid)
             .expect_err("legacy P-1 surface violations must be rejected");
-        assert!(errs.iter().any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON")));
-        assert!(errs.iter().any(|e| e.contains("E-SYN-P1-FORBIDDEN-LEGACY-DECL")));
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("E-SYN-P1-FORBIDDEN-LEGACY-DECL"))
+        );
     }
 
     #[test]
@@ -5737,7 +5750,10 @@ fn sum_coords(p: Point) -> Int {
         assert!(out.rust_source.contains("pub struct Order {"));
         assert!(out.rust_source.contains("pub struct Vault {"));
         assert!(out.rust_source.contains("((self.balance >= 0))"));
-        assert!(out.rust_source.contains("pub fn net_amount(o: Order) -> i128 {"));
+        assert!(
+            out.rust_source
+                .contains("pub fn net_amount(o: Order) -> i128 {")
+        );
         assert!(out.rust_source.contains("let fee: i128 = 5;"));
         assert!(!out.rust_source.contains("todo!("));
         assert!(!out.rust_source.contains("unimplemented!("));
@@ -5796,7 +5812,10 @@ fn empty_generic<T>(x: T) -> T {
         assert!(!out.rust_source.contains("panic!("));
 
         // Explicit method body lowering
-        assert!(out.rust_source.contains("pub fn read_count(&mut self) -> i128 {\n        self.count\n    }"));
+        assert!(
+            out.rust_source
+                .contains("pub fn read_count(&mut self) -> i128 {\n        self.count\n    }")
+        );
 
         // Deterministic panic-free fallbacks by return type
         assert!(
@@ -5811,9 +5830,16 @@ fn empty_generic<T>(x: T) -> T {
             out.rust_source
                 .contains("LedgerSnap { total: 0_i128, ok: false }")
         );
-        assert!(out.rust_source.contains("pub fn empty_option(k: i128) -> Option<i128> {\n    let _ = &k;\n    None\n}"));
-        assert!(out.rust_source.contains("pub fn empty_vec(n: i128) -> Vec<i128> {\n    let _ = &n;\n    Vec::new()\n}"));
-        assert!(out.rust_source.contains("pub fn empty_generic<T>(x: T) -> T {\n    x\n}"));
+        assert!(out.rust_source.contains(
+            "pub fn empty_option(k: i128) -> Option<i128> {\n    let _ = &k;\n    None\n}"
+        ));
+        assert!(out.rust_source.contains(
+            "pub fn empty_vec(n: i128) -> Vec<i128> {\n    let _ = &n;\n    Vec::new()\n}"
+        ));
+        assert!(
+            out.rust_source
+                .contains("pub fn empty_generic<T>(x: T) -> T {\n    x\n}")
+        );
     }
 
     #[test]
@@ -5878,14 +5904,22 @@ fn invoice_total(inv: Invoice) -> Int {
         assert!(inv_total_pos < inv_memo_pos && inv_memo_pos < inv_settled_pos);
 
         // Small value record derives Copy; non-Copy record derives Clone only and is borrowed by &T.
-        assert!(out.rust_source.contains(
-            "#[derive(Debug, Copy, Clone, PartialEq, Eq)]\npub struct CompactTick {"
-        ));
-        assert!(out.rust_source.contains(
-            "#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Invoice {"
-        ));
-        assert!(out.rust_source.contains("pub fn tick_price(t: CompactTick) -> i128 {"));
-        assert!(out.rust_source.contains("pub fn invoice_total(inv: &Invoice) -> i128 {"));
+        assert!(
+            out.rust_source
+                .contains("#[derive(Debug, Copy, Clone, PartialEq, Eq)]\npub struct CompactTick {")
+        );
+        assert!(
+            out.rust_source
+                .contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Invoice {")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub fn tick_price(t: CompactTick) -> i128 {")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub fn invoice_total(inv: &Invoice) -> i128 {")
+        );
 
         // Zone A pure leaf functions emit #[inline(always)] and contract violation helper emits #[cold].
         assert!(out.rust_source.contains("#[inline(always)]"));
@@ -6128,12 +6162,14 @@ fn invoice_total(inv: Invoice) -> Int {
         assert!(led_bal < led_act);
 
         // Auto-Copy on SmallPoint, non-Copy &T borrow on AuditNote.
-        assert!(out.rust_source.contains(
-            "#[derive(Debug, Copy, Clone, PartialEq, Eq)]\npub struct SmallPoint {"
-        ));
-        assert!(out.rust_source.contains(
-            "#[derive(Debug, Clone, PartialEq, Eq)]\npub struct AuditNote {"
-        ));
+        assert!(
+            out.rust_source
+                .contains("#[derive(Debug, Copy, Clone, PartialEq, Eq)]\npub struct SmallPoint {")
+        );
+        assert!(
+            out.rust_source
+                .contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct AuditNote {")
+        );
         assert!(
             out.rust_source
                 .contains("pub fn read_note_amount(note: &AuditNote) -> i128 {")
@@ -6143,13 +6179,19 @@ fn invoice_total(inv: Invoice) -> Int {
         assert!(out.rust_source.contains("#[inline]"));
         assert!(out.rust_source.contains("#[inline(always)]"));
         assert!(out.rust_source.contains("#[cold]"));
-        assert!(out.rust_source.contains("fn contract_guard_violation() -> bool"));
+        assert!(
+            out.rust_source
+                .contains("fn contract_guard_violation() -> bool")
+        );
 
         // Proof-erased wrapping_add with Wall 2 comment vs retained checked_mul.
         assert!(out.rust_source.contains(".wrapping_add("));
         assert!(out.rust_source.contains("// proof-erased by Wall 2"));
         assert!(out.rust_source.contains(".checked_mul("));
-        assert!(out.rust_source.contains("fn __gift_cold_arith_overflow() -> i128"));
+        assert!(
+            out.rust_source
+                .contains("fn __gift_cold_arith_overflow() -> i128")
+        );
     }
 
     #[test]
@@ -6177,7 +6219,11 @@ fn noop_unit(x: Int) -> () {
             .expect("P-1 surface codegen should succeed");
 
         assert!(surface_out.forbid_unsafe);
-        assert!(surface_out.rust_source.starts_with("#![forbid(unsafe_code)]"));
+        assert!(
+            surface_out
+                .rust_source
+                .starts_with("#![forbid(unsafe_code)]")
+        );
         assert!(surface_out.rust_source.contains(
             "#[repr(transparent)]\n#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]\npub struct USD(pub i128);"
         ));
@@ -6190,8 +6236,16 @@ fn noop_unit(x: Int) -> () {
         assert!(surface_out.rust_source.contains(
             "#[must_use]\n#[inline(always)]\npub fn double_amount(p: PricePoint) -> i128 {"
         ));
-        assert!(!surface_out.rust_source.contains("#[must_use]\n#[inline(always)]\npub fn noop_unit"));
-        assert!(!surface_out.rust_source.contains("#[must_use]\n#[inline]\npub fn noop_unit"));
+        assert!(
+            !surface_out
+                .rust_source
+                .contains("#[must_use]\n#[inline(always)]\npub fn noop_unit")
+        );
+        assert!(
+            !surface_out
+                .rust_source
+                .contains("#[must_use]\n#[inline]\npub fn noop_unit")
+        );
         assert!(!surface_out.rust_source.contains("#[allow("));
         assert!(!surface_out.rust_source.contains("todo!("));
         assert!(!surface_out.rust_source.contains("unimplemented!("));
@@ -6302,16 +6356,13 @@ fn noop_unit(x: Int) -> () {
             wall2_gfc1_tag: "GFC1-V2-P1:always=1,check=1,by=1".to_owned(),
             verified: true,
         };
-        let plan = crate::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout(
-            &ir_program,
-            &cert,
-        );
+        let plan =
+            crate::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout(&ir_program, &cert);
         assert!(plan.wall2_verified);
         assert!(plan.erasure_plan.erased_overflow_ops >= 1);
 
-        let opt_out =
-            emit_p1_program_to_rust0_optimized("wave_x_plan_mod", &ir_program, "", &plan)
-                .expect("P1ErasureAndLayoutPlan Rust-0 emission should succeed");
+        let opt_out = emit_p1_program_to_rust0_optimized("wave_x_plan_mod", &ir_program, "", &plan)
+            .expect("P1ErasureAndLayoutPlan Rust-0 emission should succeed");
 
         assert!(opt_out.forbid_unsafe);
         assert!(opt_out.rust_source.starts_with("#![forbid(unsafe_code)]"));
@@ -6342,7 +6393,8 @@ fn noop_unit(x: Int) -> () {
         assert!(price_pos < active_pos && price_pos < is_bid_pos);
     }
     #[test]
-    fn emits_all_8_optimal_physical_reprs_bounded_str_static_str_scaled_i64_boxed_enum_and_small_linear_map() {
+    fn emits_all_8_optimal_physical_reprs_bounded_str_static_str_scaled_i64_boxed_enum_and_small_linear_map()
+     {
         let surface_src = r#"
 unit USD
 
@@ -6409,7 +6461,10 @@ fn api_banner() -> Text {
         assert!(!out.rust_source.contains("unimplemented!("));
 
         // 1. Short bounded Text (<= 24B) -> BoundedStr<N>; static const -> &'static str; > 24B -> String.
-        assert!(out.rust_source.contains("pub currency_code: BoundedStr<8>,"));
+        assert!(
+            out.rust_source
+                .contains("pub currency_code: BoundedStr<8>,")
+        );
         assert!(out.rust_source.contains("pub code: BoundedStr<16>,"));
         assert!(out.rust_source.contains("pub issuer: &'static str,"));
         assert!(out.rust_source.contains("pub tag: &'static str,"));
@@ -6418,7 +6473,10 @@ fn api_banner() -> Text {
             out.rust_source
                 .contains("pub fn api_banner() -> &'static str {\n    \"GIFT-V1-OPTIMAL\"\n}")
         );
-        assert!(out.rust_source.contains("pub struct BoundedStr<const N: usize> {"));
+        assert!(
+            out.rust_source
+                .contains("pub struct BoundedStr<const N: usize> {")
+        );
 
         // 2. Narrow-range Decimal -> ScaledI64 (8B integer arithmetic); wide Decimal -> i128.
         assert!(out.rust_source.contains("pub price: ScaledI64,"));
@@ -6434,8 +6492,14 @@ fn api_banner() -> Text {
         //    small unit variant remains unboxed.
         assert!(out.rust_source.contains("pub enum LedgerEvent {"));
         assert!(out.rust_source.contains("    Ping,"));
-        assert!(out.rust_source.contains("    Snapshot(Box<LargeSnapshot>),"));
-        assert!(out.rust_source.contains("pub struct LedgerEventHeavyAuditPayload {"));
+        assert!(
+            out.rust_source
+                .contains("    Snapshot(Box<LargeSnapshot>),")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub struct LedgerEventHeavyAuditPayload {")
+        );
         assert!(
             out.rust_source
                 .contains("    HeavyAudit(Box<LedgerEventHeavyAuditPayload>),")
@@ -6613,5 +6677,3 @@ fn api_banner() -> Text {
         assert!(!out.rust_source.contains("unimplemented!("));
     }
 }
-
-

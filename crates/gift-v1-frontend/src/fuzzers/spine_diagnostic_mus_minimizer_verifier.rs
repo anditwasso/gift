@@ -9,28 +9,36 @@
 //! canonical Gift v1.0 error prefixes (`E-SYN`, `E-TYP`, `E-EFF`, `E-OWN`,
 //! `E-PAT`, `E-COH`, `E-VER`, `E-PKG`):
 //!
-//! 1. **Fix-It Self-Healing Convergence (`verify_fix_it_self_healing_convergence`)**:
+//!
+//!   **Fix-It Self-Healing Convergence (`verify_fix_it_self_healing_convergence`)**:
 //!    Executes a deterministic suite of 26 broken `.gift` programs spanning all
 //!    8 canonical prefixes, verifies each emits a proof-grade `UnifiedDiagnostic`
 //!    (canonical code, derivation chain, witness/counterexample, and `fix_hint`),
 //!    applies the deterministic fix-it patch, and verifies the healed program
 //!    passes both `spine_check_source` and `spine_build_source` to emit a clean
 //!    `#![forbid(unsafe_code)]` Rust 2024 crate.
-//! 2. **Multi-Error Accumulation & MARCO MUS Isolation (`verify_multi_error_mus_isolation`)**:
+//!
+//!   **Multi-Error Accumulation & MARCO MUS Isolation (`verify_multi_error_mus_isolation`)**:
 //!    Tests composite `.gift` programs containing 2 to 4 independent errors across
 //!    different functions and `design` declarations, runs MARCO-style minimal
 //!    unsatisfiable core slicing (`extract_minimal_failing_declaration_slices`),
 //!    and verifies both:
-//!    - Removing all isolated failing MUS declarations leaves a valid `.gift`
+//!
+//!   Removing all isolated failing MUS declarations leaves a valid `.gift`
 //!      kernel (Maximally Satisfiable Subset) that passes `spine_check_source`.
-//!    - Every isolated MUS declaration slice alone reproduces its exact canonical
+//!
+//!   Every isolated MUS declaration slice alone reproduces its exact canonical
 //!      `UnifiedDiagnostic` and is minimal with respect to context declarations.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules only
-//! - Strictly deterministic `BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Rust 2024 edition compliant
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules only
+//!
+//!   Strictly deterministic `BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Rust 2024 edition compliant
 
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -148,8 +156,8 @@ fn extract_witness_or_offending_token(diag: &UnifiedDiagnostic) -> Option<String
     }
 
     let mut tokens: Vec<String> = Vec::new();
-    for text in std::iter::once(diag.message.as_str())
-        .chain(diag.derivation.iter().map(String::as_str))
+    for text in
+        std::iter::once(diag.message.as_str()).chain(diag.derivation.iter().map(String::as_str))
     {
         let mut rest = text;
         while let Some(open) = rest.find('`') {
@@ -251,16 +259,16 @@ fn check_source_all_8_prefixes(
         diags.extend(spine_diags.into_iter().map(normalize_unified_diagnostic));
     }
 
-    if let Ok(program) = parse(source) {
-        if let Err(coh_diags) = check_program_with_protocol_coherence(&program) {
-            for d in coh_diags {
-                if d.code.starts_with("E-COH-")
-                    && !diags
-                        .iter()
-                        .any(|existing| existing.code == d.code && existing.message == d.message)
-                {
-                    diags.push(thir_diag_to_unified(file_name, d));
-                }
+    if let Ok(program) = parse(source)
+        && let Err(coh_diags) = check_program_with_protocol_coherence(&program)
+    {
+        for d in coh_diags {
+            if d.code.starts_with("E-COH-")
+                && !diags
+                    .iter()
+                    .any(|existing| existing.code == d.code && existing.message == d.message)
+            {
+                diags.push(thir_diag_to_unified(file_name, d));
             }
         }
     }
@@ -288,10 +296,10 @@ fn select_matching_diagnostic<'a>(
     prefix: &str,
     expected_code: &str,
 ) -> Option<&'a UnifiedDiagnostic> {
-    if !expected_code.is_empty() {
-        if let Some(d) = diags.iter().find(|d| d.code == expected_code) {
-            return Some(d);
-        }
+    if !expected_code.is_empty()
+        && let Some(d) = diags.iter().find(|d| d.code == expected_code)
+    {
+        return Some(d);
     }
     let prefix_dash = format!("{prefix}-");
     diags.iter().find(|d| d.code.starts_with(&prefix_dash))
@@ -634,18 +642,16 @@ pub fn verify_fix_it_self_healing_convergence() -> FixItConvergenceReport {
                 Err(diags) => diags,
             };
 
-            let matched = select_matching_diagnostic(
-                &broken_diags,
-                case.prefix,
-                case.expected_code,
-            )
-            .ok_or_else(|| {
-                let codes: Vec<&str> = broken_diags.iter().map(|d| d.code.as_str()).collect();
-                format!(
-                    "[{}] expected diagnostic with prefix `{}` (code `{}`), got {:?}",
-                    case.name, case.prefix, case.expected_code, codes
-                )
-            })?;
+            let matched =
+                select_matching_diagnostic(&broken_diags, case.prefix, case.expected_code)
+                    .ok_or_else(|| {
+                        let codes: Vec<&str> =
+                            broken_diags.iter().map(|d| d.code.as_str()).collect();
+                        format!(
+                            "[{}] expected diagnostic with prefix `{}` (code `{}`), got {:?}",
+                            case.name, case.prefix, case.expected_code, codes
+                        )
+                    })?;
 
             if !is_proof_grade_diagnostic(matched) {
                 return Err(format!(
@@ -690,13 +696,21 @@ pub fn verify_fix_it_self_healing_convergence() -> FixItConvergenceReport {
                     )
                 })?;
 
-            if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+            if !built
+                .rust_artifact
+                .lib_rs
+                .contains("#![forbid(unsafe_code)]")
+            {
                 return Err(format!(
                     "[{}] emitted Rust-0 lib.rs missing `#![forbid(unsafe_code)]`",
                     case.name
                 ));
             }
-            if !built.rust_artifact.cargo_toml.contains("edition = \"2024\"") {
+            if !built
+                .rust_artifact
+                .cargo_toml
+                .contains("edition = \"2024\"")
+            {
                 return Err(format!(
                     "[{}] emitted Cargo.toml missing `edition = \"2024\"`",
                     case.name
@@ -712,7 +726,10 @@ pub fn verify_fix_it_self_healing_convergence() -> FixItConvergenceReport {
                 prefixes_healed.insert(case.prefix.to_string());
             }
             Ok(Err(msg)) => failures.push(msg),
-            Err(_) => failures.push(format!("[{}] panicked during fix-it verification", case.name)),
+            Err(_) => failures.push(format!(
+                "[{}] panicked during fix-it verification",
+                case.name
+            )),
         }
     }
 
@@ -833,34 +850,34 @@ fn split_top_level_declarations(source: &str) -> Vec<TopLevelDecl> {
             }
             b'}' => {
                 brace_depth = brace_depth.saturating_sub(1);
-                if brace_depth == 0 {
-                    if let Some(start) = decl_start {
-                        let snippet = source[start..=i].trim();
-                        let kind = classify_top_level_decl(snippet);
-                        // Record declarations (`type Pair = { ... };`) end at the trailing `;`.
-                        if kind != TopLevelDeclKind::Type {
-                            decls.push(TopLevelDecl {
-                                kind,
-                                text: snippet.to_string(),
-                            });
-                            decl_start = None;
-                        }
+                if brace_depth == 0
+                    && let Some(start) = decl_start
+                {
+                    let snippet = source[start..=i].trim();
+                    let kind = classify_top_level_decl(snippet);
+                    // Record declarations (`type Pair = { ... };`) end at the trailing `;`.
+                    if kind != TopLevelDeclKind::Type {
+                        decls.push(TopLevelDecl {
+                            kind,
+                            text: snippet.to_string(),
+                        });
+                        decl_start = None;
                     }
                 }
                 i += 1;
             }
             b';' => {
-                if brace_depth == 0 {
-                    if let Some(start) = decl_start {
-                        let snippet = source[start..=i].trim();
-                        if !snippet.is_empty() {
-                            decls.push(TopLevelDecl {
-                                kind: classify_top_level_decl(snippet),
-                                text: snippet.to_string(),
-                            });
-                        }
-                        decl_start = None;
+                if brace_depth == 0
+                    && let Some(start) = decl_start
+                {
+                    let snippet = source[start..=i].trim();
+                    if !snippet.is_empty() {
+                        decls.push(TopLevelDecl {
+                            kind: classify_top_level_decl(snippet),
+                            text: snippet.to_string(),
+                        });
                     }
+                    decl_start = None;
                 }
                 i += 1;
             }
@@ -944,13 +961,13 @@ fn shrink_to_minimal_core(
     final_decls.push(failing_decl);
     let final_src = join_decls(&final_decls);
 
-    if best_diags.is_empty() {
-        if let Err(diags) = spine_check_source("mus_final.gift", &final_src) {
-            best_diags = diags
-                .into_iter()
-                .map(normalize_unified_diagnostic)
-                .collect();
-        }
+    if best_diags.is_empty()
+        && let Err(diags) = spine_check_source("mus_final.gift", &final_src)
+    {
+        best_diags = diags
+            .into_iter()
+            .map(normalize_unified_diagnostic)
+            .collect();
     }
 
     (final_src, best_diags)
@@ -961,9 +978,11 @@ fn shrink_to_minimal_core(
 ///
 /// Isolates each independent minimal failing declaration slice `(slice_src, diags)`
 /// such that:
-/// - Removing all isolated failing declarations leaves a valid `.gift` kernel
+///
+///   Removing all isolated failing declarations leaves a valid `.gift` kernel
 ///   that passes `spine_check_source`, AND
-/// - Each isolated slice alone reproduces its exact canonical `UnifiedDiagnostic`(s)
+///
+///   Each isolated slice alone reproduces its exact canonical `UnifiedDiagnostic`(s)
 ///   and cannot be shrunk further by removing any context declaration without
 ///   losing or altering its canonical diagnostic code.
 pub fn extract_minimal_failing_declaration_slices(
@@ -975,14 +994,10 @@ pub fn extract_minimal_failing_declaration_slices(
     }
 
     let decls = split_top_level_declarations(source);
-    let context_decls: Vec<&TopLevelDecl> = decls
-        .iter()
-        .filter(|d| d.is_context_schema())
-        .collect();
-    let candidate_decls: Vec<&TopLevelDecl> = decls
-        .iter()
-        .filter(|d| !d.is_context_schema())
-        .collect();
+    let context_decls: Vec<&TopLevelDecl> =
+        decls.iter().filter(|d| d.is_context_schema()).collect();
+    let candidate_decls: Vec<&TopLevelDecl> =
+        decls.iter().filter(|d| !d.is_context_schema()).collect();
 
     let mut cores: Vec<(String, Vec<UnifiedDiagnostic>)> = Vec::new();
 
@@ -1173,8 +1188,7 @@ pub fn verify_multi_error_mus_isolation() -> MusIsolationReport {
                 for expected_prefix in case.expected_prefixes {
                     let prefix_dash = format!("{expected_prefix}-");
                     if !full_diags.iter().any(|d| d.code.starts_with(&prefix_dash)) {
-                        let codes: Vec<&str> =
-                            full_diags.iter().map(|d| d.code.as_str()).collect();
+                        let codes: Vec<&str> = full_diags.iter().map(|d| d.code.as_str()).collect();
                         return Err(format!(
                             "[{}] direct spine_check_source bailed early; missing `{expected_prefix}-*` in {:?}",
                             case.name, codes
@@ -1211,7 +1225,7 @@ pub fn verify_multi_error_mus_isolation() -> MusIsolationReport {
                 }
 
                 // Exact standalone reproduction check.
-                let rechecked = spine_check_source("mus_recheck.gift", slice_src).map_err(|d| d);
+                let rechecked = spine_check_source("mus_recheck.gift", slice_src);
                 let recheck_diags = match rechecked {
                     Ok(_) => {
                         return Err(format!(
@@ -1245,14 +1259,14 @@ pub fn verify_multi_error_mus_isolation() -> MusIsolationReport {
                         continue;
                     }
                     let reduced_src = join_decls(&reduced_refs);
-                    if let Err(reduced_diags) = spine_check_source("mus_min_check.gift", &reduced_src)
+                    if let Err(reduced_diags) =
+                        spine_check_source("mus_min_check.gift", &reduced_src)
+                        && diag_code_set(&reduced_diags) == expected_codes
                     {
-                        if diag_code_set(&reduced_diags) == expected_codes {
-                            return Err(format!(
-                                "[{}] MUS #{idx} is not minimal: dropping decl #{drop_idx} still reproduced {:?}",
-                                case.name, expected_codes
-                            ));
-                        }
+                        return Err(format!(
+                            "[{}] MUS #{idx} is not minimal: dropping decl #{drop_idx} still reproduced {:?}",
+                            case.name, expected_codes
+                        ));
                     }
                 }
             }
@@ -1434,7 +1448,10 @@ fn sum_pair(p: Pair) -> Int {
         let rep = run_mus_and_fix_it_convergence_suite();
 
         assert!(rep.fix_it_cases_tested >= 24);
-        assert_eq!(rep.fix_it_self_healed_to_clean_rust0, rep.fix_it_cases_tested);
+        assert_eq!(
+            rep.fix_it_self_healed_to_clean_rust0,
+            rep.fix_it_cases_tested
+        );
         assert_eq!(rep.prefixes_healed.len(), 8);
         assert!(rep.composite_mus_programs_tested >= 4);
         assert!(rep.minimal_cores_isolated >= 12);

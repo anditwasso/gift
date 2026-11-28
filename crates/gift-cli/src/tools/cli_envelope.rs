@@ -180,16 +180,8 @@ mod tests {
             status: "failed".to_string(),
         };
         let diags = vec![
-            CliDiagnosticEntry::new(
-                "E-SSOT-LOCK-001",
-                "error",
-                "lockfile out of sync",
-            ),
-            CliDiagnosticEntry::new(
-                "W-CLI-DEP-001",
-                "warning",
-                "optional tool missing",
-            ),
+            CliDiagnosticEntry::new("E-SSOT-LOCK-001", "error", "lockfile out of sync"),
+            CliDiagnosticEntry::new("W-CLI-DEP-001", "warning", "optional tool missing"),
         ];
         let env = GiftCliJsonEnvelope::err_json("docs-sync", payload.clone(), diags.clone());
         assert_eq!(env.schema, CLI_ENVELOPE_SCHEMA);

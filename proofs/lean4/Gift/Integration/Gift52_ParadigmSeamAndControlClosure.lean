@@ -279,7 +279,7 @@ theorem interpFold_some_clean_iff_all_clean (ts : List Taint) :
             | inl h => exact h
             | inr h => exact hrest_clean x h
           · intro _
-            rfl
+            trivial
         | untrusted =>
           simp only [interpJoin]
           constructor

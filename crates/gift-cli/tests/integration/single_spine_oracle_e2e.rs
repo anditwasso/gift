@@ -56,7 +56,12 @@ fn gate53_real_gift_suite_runs_through_6_stage_spine_and_matches_live_rustc_opt3
         &settlement_src,
     )
     .expect("spine build must pass");
-    assert!(built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+    assert!(
+        built
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+    );
 
     // Compile generated Rust-0 with live rustc --edition 2024 -C opt-level=3 -D warnings
     // and assert bit-exact result parity with gift-vm!

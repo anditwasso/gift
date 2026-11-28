@@ -8,12 +8,16 @@
 //! `.gift` programs (core combinatorial, ergonomic surface syntax, and extended-operator
 //! `/?`, `%?`, `&&`, `||`, `!expr`, `spec must`, `spec forbid`, `spec conserves`,
 //! and compound `when` guard constructs):
-//! 1. **Idempotence Law**: `format(format(x)) == format(x)` and `check_formatted(format(x)) == true`.
-//! 2. **Stage 1-5 Check Equivalence**: Both perturbed and formatted sources pass
+//!
+//!   **Idempotence Law**: `format(format(x)) == format(x)` and `check_formatted(format(x)) == true`.
+//!
+//!   **Stage 1-5 Check Equivalence**: Both perturbed and formatted sources pass
 //!    `spine_check_source` with identical `wall2_designs_verified`.
-//! 3. **Stage 6A Rust-0 Byte-Identical Equivalence**: `spine_build_source` emits
+//!
+//!   **Stage 6A Rust-0 Byte-Identical Equivalence**: `spine_build_source` emits
 //!    byte-identical Rust 2024 `lib_rs` before and after formatting.
-//! 4. **Stage 6B `gift-vm` Execution Equivalence**: `spine_run_source` produces
+//!
+//!   **Stage 6B `gift-vm` Execution Equivalence**: `spine_run_source` produces
 //!    identical `VmVal` results before and after formatting.
 
 use crate::combinatorial_fuzzer::{
@@ -39,13 +43,20 @@ pub struct FmtIdempotenceFuzzReport {
 
 /// Deterministically perturbs a valid `.gift` source string with non-canonical
 /// formatting while preserving exact language semantics:
-/// - Leading and trailing blank lines (including whitespace-only lines)
-/// - Extra consecutive blank lines between statements/declarations
-/// - Mixed tab/space indentation
-/// - Trailing horizontal spaces/tabs
-/// - Extra horizontal spaces/tabs and tightened operator spacing outside literals
-/// - Standalone `//` / `///` comment lines and safe inline `// note` comments
-/// - Occasional CRLF (`\r\n`) line endings
+///
+///   Leading and trailing blank lines (including whitespace-only lines)
+///
+///   Extra consecutive blank lines between statements/declarations
+///
+///   Mixed tab/space indentation
+///
+///   Trailing horizontal spaces/tabs
+///
+///   Extra horizontal spaces/tabs and tightened operator spacing outside literals
+///
+///   Standalone `//` / `///` comment lines and safe inline `// note` comments
+///
+///   Occasional CRLF (`\r\n`) line endings
 pub fn perturb_gift_source(src: &str, seed: u64) -> String {
     let mut rng = SplitMix64::new(seed ^ 0xF1A7_9901_22CC_44EE);
     let mut out = String::with_capacity(src.len() + 256);
@@ -208,11 +219,7 @@ fn perturb_code_spacing(code: &str, rng: &mut SplitMix64) -> String {
 
         // Preserve char literals verbatim.
         if ch == '\'' {
-            if i + 2 < len
-                && chars[i + 1] != '\\'
-                && chars[i + 1] != '\''
-                && chars[i + 2] == '\''
-            {
+            if i + 2 < len && chars[i + 1] != '\\' && chars[i + 1] != '\'' && chars[i + 2] == '\'' {
                 out.push(chars[i]);
                 out.push(chars[i + 1]);
                 out.push(chars[i + 2]);
@@ -300,13 +307,13 @@ fn permute_specs<'a>(
 }
 
 /// Generates `count` deterministic valid `.gift` programs exercising extended operators and `spec forbid`:
-/// - `/?`, `%?`, `&&`, `||`, and `!expr`
-/// - `design` blocks with `spec must`, `spec forbid`, `spec conserves` across all 6 orderings
-/// - Compound `when a > 0 && a <= s` and De Morgan `when !(a <= 0 || a > s)` guards
-fn generate_new_ops_and_spec_forbid_corpus(
-    base_seed: u64,
-    count: usize,
-) -> Vec<GeneratedGiftCase> {
+///
+///   `/?`, `%?`, `&&`, `||`, and `!expr`
+///
+///   `design` blocks with `spec must`, `spec forbid`, `spec conserves` across all 6 orderings
+///
+///   Compound `when a > 0 && a <= s` and De Morgan `when !(a <= 0 || a > s)` guards
+fn generate_new_ops_and_spec_forbid_corpus(base_seed: u64, count: usize) -> Vec<GeneratedGiftCase> {
     let mut rng = SplitMix64::new(base_seed ^ 0x6970_A1B2_C3D4_E5F6);
     let mut cases = Vec::with_capacity(count);
 
@@ -628,14 +635,12 @@ fn collect_valid_corpus(base_seed: u64, count: usize) -> Vec<GeneratedGiftCase> 
 
     // `generate_ergonomic_combinatorial_corpus` yields 4 valid cases per 6 generated cases.
     let ergo_request = ergonomic_target.saturating_mul(2).saturating_add(6);
-    let ergo_valid: Vec<GeneratedGiftCase> = generate_ergonomic_combinatorial_corpus(
-        base_seed ^ 0xE260_F02A_55AA_11CC,
-        ergo_request,
-    )
-    .into_iter()
-    .filter(|c| c.expect_valid)
-    .take(ergonomic_target)
-    .collect();
+    let ergo_valid: Vec<GeneratedGiftCase> =
+        generate_ergonomic_combinatorial_corpus(base_seed ^ 0xE260_F02A_55AA_11CC, ergo_request)
+            .into_iter()
+            .filter(|c| c.expect_valid)
+            .take(ergonomic_target)
+            .collect();
 
     let m69_valid =
         generate_new_ops_and_spec_forbid_corpus(base_seed ^ 0x6970_C0DE_1122_3344, m69_target);

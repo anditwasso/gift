@@ -5,11 +5,15 @@
 //! RFC-2451 Ordered Covered-Type Coherence & Orphan Rule Checker for Gift v1.
 //!
 //! 1:1 correspondence with Lean 4 `Gift11` & Vol. 2 §5:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Orphan rule enforcement (`E-COH-ORPHAN-IMPL`):
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Orphan rule enforcement (`E-COH-ORPHAN-IMPL`):
 //!   `decl_crate == trait_owner || decl_crate == type_owner`
-//! - Ordered covered-type ownership tie-break & global uniqueness of
+//!
+//!   Ordered covered-type ownership tie-break & global uniqueness of
 //!   `(trait_id, target_type)` across all crates (`E-COH-OVERLAP-IMPL`).
 
 use serde::{Deserialize, Serialize};
@@ -48,11 +52,7 @@ impl CoherenceDiag {
             kind: CoherenceErrorKind::OrphanImpl,
             message: format!(
                 "orphan impl in crate `{}`: trait `{}` (owned by `{}`) cannot be implemented for foreign type `{}` (owned by `{}`)",
-                decl.decl_crate,
-                decl.trait_id,
-                decl.trait_owner,
-                decl.target_type,
-                decl.type_owner,
+                decl.decl_crate, decl.trait_id, decl.trait_owner, decl.target_type, decl.type_owner,
             ),
             decl_crate: decl.decl_crate.clone(),
             trait_id: decl.trait_id.clone(),
@@ -85,11 +85,7 @@ impl CoherenceDiag {
         }
     }
 
-    pub fn overlap(
-        existing: &ImplDecl,
-        duplicate: &ImplDecl,
-        preferred_owner: &str,
-    ) -> Self {
+    pub fn overlap(existing: &ImplDecl, duplicate: &ImplDecl, preferred_owner: &str) -> Self {
         Self {
             code: ERR_COH_OVERLAP_IMPL.to_owned(),
             kind: CoherenceErrorKind::OverlapImpl,
@@ -188,9 +184,11 @@ pub fn covered_type_tie_break_owner(decl: &ImplDecl) -> &str {
 
 /// Verifies global coherence across all `ImplDecl`s and returns the populated `CoherenceIndex`.
 ///
-/// 1. Pass 1 (Orphan Rule): Every declaration must satisfy
+///
+///   Pass 1 (Orphan Rule): Every declaration must satisfy
 ///    `decl_crate == trait_owner || decl_crate == type_owner` (`E-COH-ORPHAN-IMPL`).
-/// 2. Pass 2 (Global Overlap & Ordered Covered-Type Tie-Break): Enforces zero duplicate
+///
+///   Pass 2 (Global Overlap & Ordered Covered-Type Tie-Break): Enforces zero duplicate
 ///    `(trait_id, target_type)` across all crates (`E-COH-OVERLAP-IMPL`).
 pub fn verify_global_coherence_index(impls: &[ImplDecl]) -> Result<CoherenceIndex, CoherenceDiag> {
     let mut index = CoherenceIndex::default();
@@ -228,8 +226,10 @@ pub fn verify_global_coherence_index(impls: &[ImplDecl]) -> Result<CoherenceInde
 /// Verifies global RFC-2451 coherence and orphan rules across all declarations.
 ///
 /// 1:1 entry point with Lean 4 `Gift11.verify_global_coherence`:
-/// - Rejects any foreign trait on foreign type with `E-COH-ORPHAN-IMPL`.
-/// - Rejects any duplicate `(trait_id, target_type)` across crates with `E-COH-OVERLAP-IMPL`.
+///
+///   Rejects any foreign trait on foreign type with `E-COH-ORPHAN-IMPL`.
+///
+///   Rejects any duplicate `(trait_id, target_type)` across crates with `E-COH-OVERLAP-IMPL`.
 pub fn verify_global_coherence(impls: &[ImplDecl]) -> Result<(), CoherenceDiag> {
     verify_global_coherence_index(impls).map(|_| ())
 }
@@ -295,10 +295,14 @@ pub struct OrderedCoveredImpl {
 /// Evaluates the RFC-2451 ordered covered-type orphan rule on `ordered_types = [T_0..T_n]`.
 ///
 /// Valid iff:
-/// 1. `decl_crate == trait_owner`, OR
-/// 2. There exists `k` in `0..ordered_types.len()` such that:
-///    - `ordered_types[k].is_local_to(&decl_crate)`, AND
-///    - Every preceding `ordered_types[0..k]` contains NO uncovered type parameter.
+///
+///   `decl_crate == trait_owner`, OR
+///
+///   There exists `k` in `0..ordered_types.len()` such that:
+///
+///   `ordered_types[k].is_local_to(&decl_crate)`, AND
+///
+///   Every preceding `ordered_types[0..k]` contains NO uncovered type parameter.
 pub fn check_rfc2451_ordered_covered_orphan(
     decl: &OrderedCoveredImpl,
 ) -> Result<OwnershipBasis, CoherenceDiag> {
@@ -392,7 +396,13 @@ mod tests {
 
     #[test]
     fn rejects_foreign_trait_on_foreign_type_orphan() {
-        let impls = [mk_decl("crate_c", "StdDisplay", "std", "DepMoney", "crate_b")];
+        let impls = [mk_decl(
+            "crate_c",
+            "StdDisplay",
+            "std",
+            "DepMoney",
+            "crate_b",
+        )];
         let err = verify_global_coherence(&impls).expect_err("must reject orphan impl");
         assert_eq!(err.code, ERR_COH_ORPHAN_IMPL);
         assert_eq!(err.kind, CoherenceErrorKind::OrphanImpl);

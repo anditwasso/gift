@@ -8,18 +8,24 @@
 //! Produces 6 classic enterprise engineering diagrams (bringing the Gift Atlas
 //! to 24 total engineering diagram kinds) from a sorted map of
 //! `(relative_path -> gift_source)`:
-//! 1. **DFD Data Flow Diagram (Level 0/1)** (`dfd_data_flow`):
+//!
+//!   **DFD Data Flow Diagram (Level 0/1)** (`dfd_data_flow`):
 //!    External Entities -> Processes -> Data Stores with trust boundaries.
-//! 2. **BPMN 2.0 Cross-Role Swimlane / Activity Diagram** (`bpmn_swimlane`):
+//!
+//!   **BPMN 2.0 Cross-Role Swimlane / Activity Diagram** (`bpmn_swimlane`):
 //!    Actors/Lanes (Client, API/Entry, Core Design, Storage/Effects) with gateway decisions.
-//! 3. **Full Project Call Graph** (`call_graph`):
+//!
+//!   **Full Project Call Graph** (`call_graph`):
 //!    Caller -> Callee directed graph with fan-in/fan-out annotations.
-//! 4. **Fault Tree Analysis (FTA)** (`fault_tree_fta`):
+//!
+//!   **Fault Tree Analysis (FTA)** (`fault_tree_fta`):
 //!    Top failure event -> OR/AND gates -> basic fault events
 //!    (overflow, guard violation, network partition, timeout).
-//! 5. **Event Storming Diagram** (`event_storming`):
+//!
+//!   **Event Storming Diagram** (`event_storming`):
 //!    Command -> Aggregate/Design -> Domain Event -> Policy -> Read Model.
-//! 6. **Component & Service Mesh Interaction Topology** (`component_mesh`):
+//!
+//!   **Component & Service Mesh Interaction Topology** (`component_mesh`):
 //!    Services, Effect Ports (`Db`, `Http`, `Queue`, `Cache`), and protocol edges.
 //!
 //! Pure `std` only (`BTreeMap`/`BTreeSet`), `#![forbid(unsafe_code)]`, zero
@@ -30,15 +36,15 @@ use std::fmt::Write as _;
 
 #[path = "extra_parts/enterprise_extra_part2.rs"]
 mod enterprise_extra_part2;
-use enterprise_extra_part2::{
-    build_component_mesh, build_event_storming, build_fault_tree_fta,
-};
+use enterprise_extra_part2::{build_component_mesh, build_event_storming, build_fault_tree_fta};
 
 /// A single synthesized Enterprise Engineering diagram artifact.
 ///
 /// Tuple conventions:
-/// - `nodes`: `(id, label, kind_or_sublabel, group)`
-/// - `edges`: `(from_id, to_id, label, is_dashed)`
+///
+///   `nodes`: `(id, label, kind_or_sublabel, group)`
+///
+///   `edges`: `(from_id, to_id, label, is_dashed)`
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnterpriseDiagramArtifact {
     pub id: String,
@@ -311,7 +317,7 @@ fn normalize_effect_port(raw: &str) -> String {
 }
 
 fn parse_effect_list(text: &str, target: &mut BTreeSet<String>) {
-    for part in text.split(|c: char| c == ',' || c == '+' || c == '|') {
+    for part in text.split([',', '+', '|']) {
         let tok = part.trim();
         if let Some(ident) = extract_leading_ident(tok) {
             let normalized = normalize_effect_port(ident);
@@ -520,28 +526,28 @@ fn parse_design_block(name: &str, block: &str) -> ParsedDesign {
     for line in block.lines() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("state ") {
-            if let Some(ident) = extract_leading_ident(rest) {
-                if !states.iter().any(|s| s == ident) {
-                    states.push(ident.to_string());
-                }
+            if let Some(ident) = extract_leading_ident(rest)
+                && !states.iter().any(|s| s == ident)
+            {
+                states.push(ident.to_string());
             }
         } else if let Some(rest) = trimmed.strip_prefix("event ") {
-            if let Some(ident) = extract_leading_ident(rest) {
-                if !events.iter().any(|e| e == ident) {
-                    events.push(ident.to_string());
-                }
+            if let Some(ident) = extract_leading_ident(rest)
+                && !events.iter().any(|e| e == ident)
+            {
+                events.push(ident.to_string());
             }
         } else if let Some(rest) = trimmed.strip_prefix("on ") {
-            if let Some(ident) = extract_leading_ident(rest) {
-                if !events.iter().any(|e| e == ident) {
-                    events.push(ident.to_string());
-                }
+            if let Some(ident) = extract_leading_ident(rest)
+                && !events.iter().any(|e| e == ident)
+            {
+                events.push(ident.to_string());
             }
         } else if let Some(rest) = trimmed.strip_prefix("command ") {
-            if let Some(ident) = extract_leading_ident(rest) {
-                if !commands.iter().any(|c| c == ident) {
-                    commands.push(ident.to_string());
-                }
+            if let Some(ident) = extract_leading_ident(rest)
+                && !commands.iter().any(|c| c == ident)
+            {
+                commands.push(ident.to_string());
             }
         } else if let Some(rest) = trimmed.strip_prefix("invariant ") {
             let expr = rest.trim().trim_end_matches(';').trim();
@@ -696,14 +702,13 @@ fn parse_module(path: &str, raw_source: &str) -> ParsedModule {
         if let Some(rest) = trimmed
             .strip_prefix("design ")
             .or_else(|| trimmed.strip_prefix("pub design "))
+            && let Some(name) = extract_leading_ident(rest)
         {
-            if let Some(name) = extract_leading_ident(rest) {
-                let (block, end_idx) = collect_block_from_lines(&lines, idx);
-                designs.push(parse_design_block(name, &block));
-                idx = end_idx + 1;
-                pending_zone = None;
-                continue;
-            }
+            let (block, end_idx) = collect_block_from_lines(&lines, idx);
+            designs.push(parse_design_block(name, &block));
+            idx = end_idx + 1;
+            pending_zone = None;
+            continue;
         }
 
         let fn_rest = trimmed
@@ -718,67 +723,67 @@ fn parse_module(path: &str, raw_source: &str) -> ParsedModule {
             .or_else(|| trimmed.strip_prefix("pub fn "))
             .or_else(|| trimmed.strip_prefix("fn "));
 
-        if let Some(rest) = fn_rest {
-            if let Some(fn_name) = extract_leading_ident(rest) {
-                let (block, end_idx) = collect_block_from_lines(&lines, idx);
-                let mut fn_effects = BTreeSet::new();
-                extract_bracket_effects(trimmed, &mut fn_effects);
-                let mut calls = BTreeSet::new();
-                let mut qualified_calls = BTreeSet::new();
-                scan_calls_in_body(&block, &mut calls, &mut qualified_calls, &mut fn_effects);
-                calls.remove(fn_name);
-                if let Some(brace_pos) = block.find('{') {
-                    let body_only = &block[brace_pos + 1..];
-                    let self_call_pattern = format!("{fn_name}(");
-                    if body_only.contains(&self_call_pattern) {
-                        calls.insert(fn_name.to_string());
-                    }
+        if let Some(rest) = fn_rest
+            && let Some(fn_name) = extract_leading_ident(rest)
+        {
+            let (block, end_idx) = collect_block_from_lines(&lines, idx);
+            let mut fn_effects = BTreeSet::new();
+            extract_bracket_effects(trimmed, &mut fn_effects);
+            let mut calls = BTreeSet::new();
+            let mut qualified_calls = BTreeSet::new();
+            scan_calls_in_body(&block, &mut calls, &mut qualified_calls, &mut fn_effects);
+            calls.remove(fn_name);
+            if let Some(brace_pos) = block.find('{') {
+                let body_only = &block[brace_pos + 1..];
+                let self_call_pattern = format!("{fn_name}(");
+                if body_only.contains(&self_call_pattern) {
+                    calls.insert(fn_name.to_string());
                 }
-
-                for eff in &fn_effects {
-                    declared_effects.insert(eff.clone());
-                }
-
-                let low_name = fn_name.to_ascii_lowercase();
-                let is_entry = trimmed.contains("entry fn")
-                    || trimmed.contains("handler fn")
-                    || low_name.starts_with("handle_")
-                    || low_name.starts_with("api_")
-                    || low_name.starts_with("on_")
-                    || low_name == "main"
-                    || low_name.contains("ingress")
-                    || low_name.contains("endpoint");
-                let is_policy = trimmed.contains("policy fn")
-                    || low_name.starts_with("policy_")
-                    || low_name.starts_with("react_")
-                    || low_name.contains("notify")
-                    || low_name.contains("audit")
-                    || low_name.contains("project_");
-
-                let zone = if let Some(z) = pending_zone.take() {
-                    z
-                } else if block.to_ascii_lowercase().contains("extern ")
-                    || block.to_ascii_lowercase().contains("host_adapter")
-                {
-                    TrustZone::ZoneC
-                } else if !fn_effects.is_empty() || is_entry {
-                    TrustZone::ZoneB
-                } else {
-                    TrustZone::ZoneA
-                };
-
-                functions.push(ParsedFunction {
-                    name: fn_name.to_string(),
-                    zone,
-                    is_entry,
-                    is_policy,
-                    calls,
-                    qualified_calls,
-                });
-
-                idx = end_idx + 1;
-                continue;
             }
+
+            for eff in &fn_effects {
+                declared_effects.insert(eff.clone());
+            }
+
+            let low_name = fn_name.to_ascii_lowercase();
+            let is_entry = trimmed.contains("entry fn")
+                || trimmed.contains("handler fn")
+                || low_name.starts_with("handle_")
+                || low_name.starts_with("api_")
+                || low_name.starts_with("on_")
+                || low_name == "main"
+                || low_name.contains("ingress")
+                || low_name.contains("endpoint");
+            let is_policy = trimmed.contains("policy fn")
+                || low_name.starts_with("policy_")
+                || low_name.starts_with("react_")
+                || low_name.contains("notify")
+                || low_name.contains("audit")
+                || low_name.contains("project_");
+
+            let zone = if let Some(z) = pending_zone.take() {
+                z
+            } else if block.to_ascii_lowercase().contains("extern ")
+                || block.to_ascii_lowercase().contains("host_adapter")
+            {
+                TrustZone::ZoneC
+            } else if !fn_effects.is_empty() || is_entry {
+                TrustZone::ZoneB
+            } else {
+                TrustZone::ZoneA
+            };
+
+            functions.push(ParsedFunction {
+                name: fn_name.to_string(),
+                zone,
+                is_entry,
+                is_policy,
+                calls,
+                qualified_calls,
+            });
+
+            idx = end_idx + 1;
+            continue;
         }
 
         idx += 1;
@@ -1039,10 +1044,7 @@ fn build_dfd_data_flow(model: &ProjectModel) -> EnterpriseDiagramArtifact {
         ));
     }
     if model.all_effects.contains("Cache") {
-        data_stores.push((
-            "ds_cache".to_string(),
-            "D2: Low-Latency Cache".to_string(),
-        ));
+        data_stores.push(("ds_cache".to_string(), "D2: Low-Latency Cache".to_string()));
     }
     if model.all_effects.contains("Queue") {
         data_stores.push((
@@ -1179,7 +1181,12 @@ fn build_dfd_data_flow(model: &ProjectModel) -> EnterpriseDiagramArtifact {
         "  subgraph cluster_external {{ label=\"Trust Boundary: External\"; style=dashed; color=\"#e11d48\";"
     );
     for (id, label) in &external_entities {
-        let _ = writeln!(dot, "    {} [label=\"{}\", shape=box];", id, escape_dot(label));
+        let _ = writeln!(
+            dot,
+            "    {} [label=\"{}\", shape=box];",
+            id,
+            escape_dot(label)
+        );
     }
     let _ = writeln!(dot, "  }}");
     let _ = writeln!(
@@ -1362,7 +1369,12 @@ fn build_bpmn_swimlane(model: &ProjectModel) -> EnterpriseDiagramArtifact {
     let has_parallel_effects = effect_tasks.len() > 1;
 
     // Lane 1: Client
-    g.add_node("bpmn_start", "Start: Client Request", "start_event", "entry");
+    g.add_node(
+        "bpmn_start",
+        "Start: Client Request",
+        "start_event",
+        "entry",
+    );
     g.add_node("task_client_send", "Submit Signed Command", "task", "entry");
     g.add_node(
         "bpmn_end_ok",
@@ -1370,7 +1382,12 @@ fn build_bpmn_swimlane(model: &ProjectModel) -> EnterpriseDiagramArtifact {
         "end_event",
         "entry",
     );
-    g.add_node("bpmn_end_err", "End: Rejected / Error", "end_event", "fault");
+    g.add_node(
+        "bpmn_end_err",
+        "End: Rejected / Error",
+        "end_event",
+        "fault",
+    );
 
     // Lane 2: API/Entry
     g.add_node("task_api_ingress", &entry_label, "task", "http");
@@ -1380,12 +1397,7 @@ fn build_bpmn_swimlane(model: &ProjectModel) -> EnterpriseDiagramArtifact {
         "xor_gateway",
         "gate",
     );
-    g.add_node(
-        "task_api_reply",
-        "Format & Return Response",
-        "task",
-        "http",
-    );
+    g.add_node("task_api_reply", "Format & Return Response", "task", "http");
 
     // Lane 3: Core Design
     g.add_node("task_core_design", &design_label, "task", "core");
@@ -1451,10 +1463,7 @@ fn build_bpmn_swimlane(model: &ProjectModel) -> EnterpriseDiagramArtifact {
     let _ = writeln!(mermaid, "  subgraph Lane_Client[\"Lane: Client\"]");
     let _ = writeln!(mermaid, "    bpmn_start((\"Start: Client Request\"))");
     let _ = writeln!(mermaid, "    task_client_send[\"Submit Signed Command\"]");
-    let _ = writeln!(
-        mermaid,
-        "    bpmn_end_ok(((\"End: Confirmed Response\")))"
-    );
+    let _ = writeln!(mermaid, "    bpmn_end_ok(((\"End: Confirmed Response\")))");
     let _ = writeln!(mermaid, "    bpmn_end_err(((\"End: Rejected / Error\")))");
     let _ = writeln!(mermaid, "  end");
     let _ = writeln!(mermaid, "  subgraph Lane_ApiEntry[\"Lane: API/Entry\"]");
@@ -1540,7 +1549,10 @@ fn build_bpmn_swimlane(model: &ProjectModel) -> EnterpriseDiagramArtifact {
         "    task_api_ingress [label=\"{}\", shape=box, style=rounded];",
         escape_dot(&entry_label)
     );
-    let _ = writeln!(dot, "    gw_api_valid [label=\"XOR: Valid?\", shape=diamond];");
+    let _ = writeln!(
+        dot,
+        "    gw_api_valid [label=\"XOR: Valid?\", shape=diamond];"
+    );
     let _ = writeln!(
         dot,
         "    task_api_reply [label=\"Format & Return Response\", shape=box, style=rounded];"
@@ -1613,13 +1625,22 @@ fn build_bpmn_swimlane(model: &ProjectModel) -> EnterpriseDiagramArtifact {
     );
     let _ = writeln!(xml, "    <bpmn:laneSet id=\"laneset_main\">");
     let _ = writeln!(xml, "      <bpmn:lane id=\"lane_client\" name=\"Client\">");
-    let _ = writeln!(xml, "        <bpmn:flowNodeRef>bpmn_start</bpmn:flowNodeRef>");
+    let _ = writeln!(
+        xml,
+        "        <bpmn:flowNodeRef>bpmn_start</bpmn:flowNodeRef>"
+    );
     let _ = writeln!(
         xml,
         "        <bpmn:flowNodeRef>task_client_send</bpmn:flowNodeRef>"
     );
-    let _ = writeln!(xml, "        <bpmn:flowNodeRef>bpmn_end_ok</bpmn:flowNodeRef>");
-    let _ = writeln!(xml, "        <bpmn:flowNodeRef>bpmn_end_err</bpmn:flowNodeRef>");
+    let _ = writeln!(
+        xml,
+        "        <bpmn:flowNodeRef>bpmn_end_ok</bpmn:flowNodeRef>"
+    );
+    let _ = writeln!(
+        xml,
+        "        <bpmn:flowNodeRef>bpmn_end_err</bpmn:flowNodeRef>"
+    );
     let _ = writeln!(xml, "      </bpmn:lane>");
     let _ = writeln!(
         xml,
@@ -1629,7 +1650,10 @@ fn build_bpmn_swimlane(model: &ProjectModel) -> EnterpriseDiagramArtifact {
         xml,
         "        <bpmn:flowNodeRef>task_api_ingress</bpmn:flowNodeRef>"
     );
-    let _ = writeln!(xml, "        <bpmn:flowNodeRef>gw_api_valid</bpmn:flowNodeRef>");
+    let _ = writeln!(
+        xml,
+        "        <bpmn:flowNodeRef>gw_api_valid</bpmn:flowNodeRef>"
+    );
     let _ = writeln!(
         xml,
         "        <bpmn:flowNodeRef>task_api_reply</bpmn:flowNodeRef>"
@@ -1657,7 +1681,10 @@ fn build_bpmn_swimlane(model: &ProjectModel) -> EnterpriseDiagramArtifact {
         "      <bpmn:lane id=\"lane_storage_effects\" name=\"Storage/Effects\">"
     );
     if has_parallel_effects {
-        let _ = writeln!(xml, "        <bpmn:flowNodeRef>gw_eff_fork</bpmn:flowNodeRef>");
+        let _ = writeln!(
+            xml,
+            "        <bpmn:flowNodeRef>gw_eff_fork</bpmn:flowNodeRef>"
+        );
     }
     for (tid, _) in &effect_tasks {
         let _ = writeln!(
@@ -1667,7 +1694,10 @@ fn build_bpmn_swimlane(model: &ProjectModel) -> EnterpriseDiagramArtifact {
         );
     }
     if has_parallel_effects {
-        let _ = writeln!(xml, "        <bpmn:flowNodeRef>gw_eff_join</bpmn:flowNodeRef>");
+        let _ = writeln!(
+            xml,
+            "        <bpmn:flowNodeRef>gw_eff_join</bpmn:flowNodeRef>"
+        );
     }
     let _ = writeln!(xml, "      </bpmn:lane>");
     let _ = writeln!(xml, "    </bpmn:laneSet>");
@@ -1812,10 +1842,8 @@ fn build_call_graph(model: &ProjectModel) -> EnterpriseDiagramArtifact {
                 for callee in &func.calls {
                     if let Some(target_id) = symbol_to_id.get(callee) {
                         let is_self = target_id == &caller_id;
-                        if is_self {
-                            if let Some(meta) = node_meta.get_mut(&caller_id) {
-                                meta.is_recursive = true;
-                            }
+                        if is_self && let Some(meta) = node_meta.get_mut(&caller_id) {
+                            meta.is_recursive = true;
                         }
                         raw_edges.insert((
                             caller_id.clone(),
@@ -2177,9 +2205,10 @@ pub policy fn policy_audit_settlement(evt: TransferSettled) ![Vault] {
         let dfd = &diagrams[0];
         assert_eq!(dfd.id, "dfd_data_flow");
         assert!(dfd.mermaid.contains("Trust Boundary: Zone A Pure Core"));
-        assert!(dfd
-            .mermaid
-            .contains("Trust Boundary: Zone B Effects & Data Stores"));
+        assert!(
+            dfd.mermaid
+                .contains("Trust Boundary: Zone B Effects & Data Stores")
+        );
         assert!(dfd.dot.contains("cluster_zone_a_core"));
         assert!(dfd.extra_format_body.contains("\"crosses_trust_boundary\""));
         assert!(dfd.nodes.iter().any(|(_, _, k, _)| k == "external_entity"));
@@ -2208,17 +2237,20 @@ pub policy fn policy_audit_settlement(evt: TransferSettled) ![Vault] {
         let diagrams = generate_enterprise_extra_diagrams("AuroraPay", &files);
         let cg = &diagrams[2];
         assert_eq!(cg.id, "call_graph");
-        assert!(cg
-            .nodes
-            .iter()
-            .any(|(_, label, _, _)| label.contains("apply_transfer") && label.contains("in:1")));
-        assert!(cg
-            .edges
-            .iter()
-            .any(|(_, _, label, dashed)| label == "recursive" && *dashed));
-        assert!(cg
-            .extra_format_body
-            .contains("node_id,module,symbol,zone,fan_in,fan_out"));
+        assert!(
+            cg.nodes
+                .iter()
+                .any(|(_, label, _, _)| label.contains("apply_transfer") && label.contains("in:1"))
+        );
+        assert!(
+            cg.edges
+                .iter()
+                .any(|(_, _, label, dashed)| label == "recursive" && *dashed)
+        );
+        assert!(
+            cg.extra_format_body
+                .contains("node_id,module,symbol,zone,fan_in,fan_out")
+        );
     }
 
     #[test]
@@ -2230,14 +2262,16 @@ pub policy fn policy_audit_settlement(evt: TransferSettled) ![Vault] {
         assert!(fta.nodes.iter().any(|(_, _, k, _)| k == "or_gate"));
         assert!(fta.nodes.iter().any(|(_, _, k, _)| k == "and_gate"));
         assert!(fta.nodes.iter().any(|(id, _, _, _)| id == "be_overflow"));
-        assert!(fta
-            .nodes
-            .iter()
-            .any(|(id, _, _, _)| id == "be_guard_violation"));
-        assert!(fta
-            .nodes
-            .iter()
-            .any(|(id, _, _, _)| id == "be_network_partition"));
+        assert!(
+            fta.nodes
+                .iter()
+                .any(|(id, _, _, _)| id == "be_guard_violation")
+        );
+        assert!(
+            fta.nodes
+                .iter()
+                .any(|(id, _, _, _)| id == "be_network_partition")
+        );
         assert!(fta.nodes.iter().any(|(id, _, _, _)| id == "be_timeout"));
         assert!(fta.extra_format_body.contains("\"minimal_cut_sets\""));
         assert!(fta.extra_format_body.contains("be_network_partition"));
@@ -2249,7 +2283,13 @@ pub policy fn policy_audit_settlement(evt: TransferSettled) ![Vault] {
         let diagrams = generate_enterprise_extra_diagrams("AuroraPay", &files);
         let es = &diagrams[4];
         assert_eq!(es.id, "event_storming");
-        for kind in ["command", "aggregate", "domain_event", "policy", "read_model"] {
+        for kind in [
+            "command",
+            "aggregate",
+            "domain_event",
+            "policy",
+            "read_model",
+        ] {
             assert!(
                 es.nodes.iter().any(|(_, _, k, _)| k == kind),
                 "missing sticky kind {}",
@@ -2269,14 +2309,14 @@ pub policy fn policy_audit_settlement(evt: TransferSettled) ![Vault] {
         assert_eq!(mesh.id, "component_mesh");
         for port in ["Db", "Http", "Queue", "Cache"] {
             assert!(
-                mesh.nodes.iter().any(|(_, label, _, _)| label.contains(port)),
+                mesh.nodes
+                    .iter()
+                    .any(|(_, label, _, _)| label.contains(port)),
                 "missing effect port {}",
                 port
             );
         }
-        assert!(mesh
-            .extra_format_body
-            .contains("kind: ServiceMeshTopology"));
+        assert!(mesh.extra_format_body.contains("kind: ServiceMeshTopology"));
         assert!(mesh.extra_format_body.contains("SQL / TLS 1.3"));
         assert!(mesh.extra_format_body.contains("HTTPS / mTLS"));
         assert!(mesh.extra_format_body.contains("AMQP / Outbox"));

@@ -5,23 +5,33 @@
 //! `graph_projector`: Master One-Command 24-Diagram Engineering Atlas Projector for Gift v1.0.
 //!
 //! Unifies all 6 orthogonal engineering projection axes into a single deterministic command:
-//! 1. Architecture & Structure (4 diagrams: C4 Context/Container, Module DAG, Zone Topology, Domain Class Hierarchy)
-//! 2. Behavior, Protocol & Concurrency (5 diagrams: UML State Machine, Sequence, CFG, Petri Net/PNML, Saga 4-Way Recovery)
-//! 3. Data, Memory & Security (5 diagrams: ERD + Schema Evolution, IFC/STRIDE Threat Model, MVS-2A Borrow Lifetime, Wall 2 GFC1 Proof DAG, 16KB Stack & Fuel Heatmap)
-//! 4. Industrial MBSE & Automation (2 diagrams: SysML v2 Model, IEC 61131-3 PLCopen XML SFC/ST)
-//! 5. Supply-Chain & Production Ops (2 diagrams: CycloneDX 1.5 SBOM + SLSA Provenance, Observability & SIGTERM Drain)
-//! 6. Classic Enterprise Engineering Views (6 diagrams: DFD Data Flow, BPMN 2.0 Swimlane, Call Graph, Fault Tree FTA, Event Storming, Component/Service Mesh)
+//!
+//!   Architecture & Structure (4 diagrams: C4 Context/Container, Module DAG, Zone Topology, Domain Class Hierarchy)
+//!
+//!   Behavior, Protocol & Concurrency (5 diagrams: UML State Machine, Sequence, CFG, Petri Net/PNML, Saga 4-Way Recovery)
+//!
+//!   Data, Memory & Security (5 diagrams: ERD + Schema Evolution, IFC/STRIDE Threat Model, MVS-2A Borrow Lifetime, Wall 2 GFC1 Proof DAG, 16KB Stack & Fuel Heatmap)
+//!
+//!   Industrial MBSE & Automation (2 diagrams: SysML v2 Model, IEC 61131-3 PLCopen XML SFC/ST)
+//!
+//!   Supply-Chain & Production Ops (2 diagrams: CycloneDX 1.5 SBOM + SLSA Provenance, Observability & SIGTERM Drain)
+//!
+//!   Classic Enterprise Engineering Views (6 diagrams: DFD Data Flow, BPMN 2.0 Swimlane, Call Graph, Fault Tree FTA, Event Storming, Component/Service Mesh)
 //!
 //! Wheel-First SVG Rendering:
-//! - Uses real Graphviz (`dot -Tsvg`) when installed on `PATH` for layered topologies
-//! - Uses built-in `#![forbid(unsafe_code)]` deterministic SVG renderer for Sequence diagrams,
+//!
+//!   Uses real Graphviz (`dot -Tsvg`) when installed on `PATH` for layered topologies
+//!
+//!   Uses built-in `#![forbid(unsafe_code)]` deterministic SVG renderer for Sequence diagrams,
 //!   16KB Stack Heatmaps, and offline zero-dependency fallback.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use crate::atlas_composer::{AtlasDiagramCard, compose_master_html_atlas, compose_master_json_index};
+use crate::atlas_composer::{
+    AtlasDiagramCard, compose_master_html_atlas, compose_master_json_index,
+};
 use crate::diagrams_arch_c4::generate_arch_diagrams;
 use crate::diagrams_behavior_flow::generate_behavior_diagrams;
 use crate::diagrams_data_security::generate_data_security_diagrams;
@@ -85,21 +95,17 @@ fn try_render_graphviz_svg(dot_src: &str) -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    if let Some(stdin) = child.stdin.as_mut() {
-        if stdin.write_all(dot_src.as_bytes()).is_err() {
-            return None;
-        }
+    if let Some(stdin) = child.stdin.as_mut()
+        && stdin.write_all(dot_src.as_bytes()).is_err()
+    {
+        return None;
     }
     let output = child.wait_with_output().ok()?;
     if !output.status.success() {
         return None;
     }
     let raw = String::from_utf8(output.stdout).ok()?;
-    if let Some(pos) = raw.find("<svg") {
-        Some(raw[pos..].to_string())
-    } else {
-        None
-    }
+    raw.find("<svg").map(|pos| raw[pos..].to_string())
 }
 
 fn tuples_to_svg_nodes(raw: &[(String, String, String, String)]) -> Vec<SvgNode> {
@@ -406,10 +412,16 @@ pub fn project_all_engineering_graphs(
         });
     }
 
-    let mut mermaid_bundle = format!("# Gift v1.0 24-Diagram Engineering Atlas — {project_name}\n\n");
+    let mut mermaid_bundle =
+        format!("# Gift v1.0 24-Diagram Engineering Atlas — {project_name}\n\n");
     let mut dot_bundle = String::new();
     for c in &cards {
-        mermaid_bundle.push_str(&format!("## {} (`{}`)\n\n```mermaid\n{}\n```\n\n", c.title, c.id, c.mermaid.trim()));
+        mermaid_bundle.push_str(&format!(
+            "## {} (`{}`)\n\n```mermaid\n{}\n```\n\n",
+            c.title,
+            c.id,
+            c.mermaid.trim()
+        ));
         dot_bundle.push_str(c.dot.trim());
         dot_bundle.push_str("\n\n");
     }

@@ -6,13 +6,17 @@
 //! and Static Polymorphic Recursion Rejection (`E-TYP-POLY-RECURSION`) for Gift v1.0.
 //!
 //! Design invariants:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`).
-//! - Static polymorphic recursion rejection via Tarjan SCC decomposition over the
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`).
+//!
+//!   Static polymorphic recursion rejection via Tarjan SCC decomposition over the
 //!   Parameter Flow Graph `G_param` (`O(|V| + |E|)`): a recursive cycle is rejected
 //!   with `E-TYP-POLY-RECURSION` iff any growing (`+1`) parameter edge lies inside a
 //!   strongly connected component (including self-loops).
-//! - Deterministic, collision-free concrete instance mangling and sorted deduplication.
+//!
+//!   Deterministic, collision-free concrete instance mangling and sorted deduplication.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,8 +28,10 @@ pub const ERR_TYP_POLY_RECURSION: &str = "E-TYP-POLY-RECURSION";
 /// recursive/generic call edges.
 ///
 /// Each entry in `recursive_calls` is `(target_fn_name, type_arg_exprs)`, e.g.:
-/// - `("f".into(), vec!["T".into()])` (non-growing recursive call)
-/// - `("f".into(), vec!["Box<T>".into()])` (growing recursive call -> `E-TYP-POLY-RECURSION`)
+///
+///   `("f".into(), vec!["T".into()])` (non-growing recursive call)
+///
+///   `("f".into(), vec!["Box<T>".into()])` (growing recursive call -> `E-TYP-POLY-RECURSION`)
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GenericFnDef {
     pub name: String,
@@ -85,9 +91,12 @@ fn sanitize_type_arg(arg: &str) -> String {
 /// Deterministically mangle a generic function name with its concrete type arguments.
 ///
 /// Examples:
-/// - `mangle_mono_name("pair", &["Int", "Bool"])` -> `"pair__Int__Bool"`
-/// - `mangle_mono_name("id", &["Int"])` -> `"id__Int"`
-/// - `mangle_mono_name("unit_fn", &[])` -> `"unit_fn"`
+///
+///   `mangle_mono_name("pair", &["Int", "Bool"])` -> `"pair__Int__Bool"`
+///
+///   `mangle_mono_name("id", &["Int"])` -> `"id__Int"`
+///
+///   `mangle_mono_name("unit_fn", &[])` -> `"unit_fn"`
 pub fn mangle_mono_name(base: &str, concrete_args: &[&str]) -> String {
     let base_trimmed = base.trim();
     if concrete_args.is_empty() {
@@ -116,8 +125,10 @@ pub fn monomorphize_instantiations(requests: &[(&str, Vec<&str>)]) -> BTreeSet<S
 type ParamNode<'a> = (&'a str, usize);
 
 /// Edge weight in `G_param`:
-/// - `Identity` (`0`): type parameter is passed through unchanged (`T -> T`).
-/// - `Growing` (`+1`): type parameter is strictly wrapped inside a type constructor (`T -> Box<T>`).
+///
+///   `Identity` (`0`): type parameter is passed through unchanged (`T -> T`).
+///
+///   `Growing` (`+1`): type parameter is strictly wrapped inside a type constructor (`T -> Box<T>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum FlowWeight {
     Identity,
@@ -152,9 +163,12 @@ fn extract_ident_tokens(expr: &str) -> BTreeSet<&str> {
 }
 
 /// Classify how a caller's type parameter `param` flows into `arg_expr`:
-/// - `None`: `param` does not appear as an identifier token in `arg_expr` (ground/unrelated).
-/// - `Some(FlowWeight::Identity)`: `arg_expr` (trimmed) is identically `param`.
-/// - `Some(FlowWeight::Growing)`: `param` appears inside a larger type constructor expression.
+///
+///   `None`: `param` does not appear as an identifier token in `arg_expr` (ground/unrelated).
+///
+///   `Some(FlowWeight::Identity)`: `arg_expr` (trimmed) is identically `param`.
+///
+///   `Some(FlowWeight::Growing)`: `param` appears inside a larger type constructor expression.
 fn classify_param_flow(param: &str, arg_expr: &str) -> Option<FlowWeight> {
     let trimmed = arg_expr.trim();
     if trimmed == param {
@@ -210,17 +224,17 @@ impl<'a> TarjanState<'a> {
                 if !self.indices.contains_key(&w) {
                     self.strongconnect(w, adj);
                     let low_w = self.lowlinks[&w];
-                    if let Some(low_v) = self.lowlinks.get_mut(&v) {
-                        if low_w < *low_v {
-                            *low_v = low_w;
-                        }
+                    if let Some(low_v) = self.lowlinks.get_mut(&v)
+                        && low_w < *low_v
+                    {
+                        *low_v = low_w;
                     }
                 } else if self.on_stack.contains(&w) {
                     let idx_w = self.indices[&w];
-                    if let Some(low_v) = self.lowlinks.get_mut(&v) {
-                        if idx_w < *low_v {
-                            *low_v = idx_w;
-                        }
+                    if let Some(low_v) = self.lowlinks.get_mut(&v)
+                        && idx_w < *low_v
+                    {
+                        *low_v = idx_w;
                     }
                 }
             }
@@ -301,9 +315,7 @@ pub fn check_no_poly_recursion(defs: &[GenericFnDef]) -> Result<(), String> {
             continue;
         };
         for edge in edges {
-            if edge.weight == FlowWeight::Growing
-                && tarjan.scc_id.get(&edge.to) == Some(&src_scc)
-            {
+            if edge.weight == FlowWeight::Growing && tarjan.scc_id.get(&edge.to) == Some(&src_scc) {
                 let src_param = &fn_map[src.0].type_params[src.1];
                 let dst_param = &fn_map[edge.to.0].type_params[edge.to.1];
                 return Err(format!(
@@ -329,7 +341,10 @@ mod tests {
 
     #[test]
     fn mangle_basic_and_nested_names() {
-        assert_eq!(mangle_mono_name("pair", &["Int", "Bool"]), "pair__Int__Bool");
+        assert_eq!(
+            mangle_mono_name("pair", &["Int", "Bool"]),
+            "pair__Int__Bool"
+        );
         assert_eq!(mangle_mono_name("id", &["Int"]), "id__Int");
         assert_eq!(mangle_mono_name("unit_fn", &[]), "unit_fn");
         assert_eq!(

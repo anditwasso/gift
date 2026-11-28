@@ -32,7 +32,6 @@ pub struct GuardedArmMeta {
     pub line: usize,
 }
 
-
 #[derive(Debug, Default)]
 pub(super) struct DesugarStats {
     pub(super) pipes_rewritten: usize,
@@ -440,7 +439,12 @@ pub(super) fn prev_sig(toks: &[RawTok], mut i: usize) -> Option<usize> {
     None
 }
 
-pub(super) fn find_matching_delim(toks: &[RawTok], open_idx: usize, open: &str, close: &str) -> Option<usize> {
+pub(super) fn find_matching_delim(
+    toks: &[RawTok],
+    open_idx: usize,
+    open: &str,
+    close: &str,
+) -> Option<usize> {
     let mut depth: usize = 0;
     for (idx, tok) in toks.iter().enumerate().skip(open_idx) {
         if tok.is_punct(open) {
@@ -592,10 +596,10 @@ impl FileDecls {
     ) -> Result<String, String> {
         // 1. Check contextually preferred enum types first (e.g., match scrutinee, sibling arm, local annotation).
         for &pref in preferred_enums {
-            if let Some(variants) = self.enums.get(pref) {
-                if variants.iter().any(|v| v == variant) {
-                    return Ok(pref.to_string());
-                }
+            if let Some(variants) = self.enums.get(pref)
+                && variants.iter().any(|v| v == variant)
+            {
+                return Ok(pref.to_string());
             }
         }
 
@@ -618,7 +622,9 @@ impl FileDecls {
             }
             _ => Err(diag(
                 "E-DESUGAR-UNKNOWN-VARIANT",
-                format!("unknown leading-dot enum variant `.{variant}` (no matching `type` enum in file)"),
+                format!(
+                    "unknown leading-dot enum variant `.{variant}` (no matching `type` enum in file)"
+                ),
                 line,
                 col,
             )),
@@ -643,65 +649,58 @@ pub(super) fn collect_decls(toks: &[RawTok]) -> FileDecls {
             continue;
         }
 
-        if brace_depth == 0 && toks[i].is_ident("type") {
-            if let Some(name_idx) = next_sig(toks, i + 1) {
-                if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                    let type_name = toks[name_idx].text.clone();
-                    if let Some(eq_idx) = next_sig(toks, name_idx + 1) {
-                        if toks[eq_idx].is_punct("=") {
-                            if let Some(rhs_idx) = next_sig(toks, eq_idx + 1) {
-                                if toks[rhs_idx].is_punct("{") {
-                                    // Record declaration: `type Name = { field: Type, ... };`
-                                    if let Some(close_idx) =
-                                        find_matching_delim(toks, rhs_idx, "{", "}")
-                                    {
-                                        let fields =
-                                            parse_record_decl_fields(&toks[rhs_idx + 1..close_idx]);
-                                        decls.records.insert(type_name, fields);
-                                        i = close_idx + 1;
-                                        continue;
-                                    }
-                                } else if toks[rhs_idx].kind == RawKind::Ident
-                                    && !toks[rhs_idx].is_keyword()
-                                {
-                                    // Enum declaration: `type Name = V1 | V2 | ...;`
-                                    let mut variants = Vec::new();
-                                    let mut cursor = rhs_idx;
-                                    loop {
-                                        if toks[cursor].kind == RawKind::Ident
-                                            && !toks[cursor].is_keyword()
-                                        {
-                                            variants.push(toks[cursor].text.clone());
-                                        }
-                                        let Some(next_idx) = next_sig(toks, cursor + 1) else {
-                                            break;
-                                        };
-                                        if toks[next_idx].is_punct("|") {
-                                            if let Some(v_idx) = next_sig(toks, next_idx + 1) {
-                                                cursor = v_idx;
-                                                continue;
-                                            }
-                                            break;
-                                        }
-                                        cursor = next_idx;
-                                        break;
-                                    }
-                                    if !variants.is_empty() {
-                                        for v in &variants {
-                                            decls
-                                                .variant_to_enums
-                                                .entry(v.clone())
-                                                .or_default()
-                                                .insert(type_name.clone());
-                                        }
-                                        decls.enums.insert(type_name, variants);
-                                    }
-                                    i = cursor + 1;
-                                    continue;
-                                }
-                            }
-                        }
+        if brace_depth == 0
+            && toks[i].is_ident("type")
+            && let Some(name_idx) = next_sig(toks, i + 1)
+            && toks[name_idx].kind == RawKind::Ident
+            && !toks[name_idx].is_keyword()
+        {
+            let type_name = toks[name_idx].text.clone();
+            if let Some(eq_idx) = next_sig(toks, name_idx + 1)
+                && toks[eq_idx].is_punct("=")
+                && let Some(rhs_idx) = next_sig(toks, eq_idx + 1)
+            {
+                if toks[rhs_idx].is_punct("{") {
+                    // Record declaration: `type Name = { field: Type, ... };`
+                    if let Some(close_idx) = find_matching_delim(toks, rhs_idx, "{", "}") {
+                        let fields = parse_record_decl_fields(&toks[rhs_idx + 1..close_idx]);
+                        decls.records.insert(type_name, fields);
+                        i = close_idx + 1;
+                        continue;
                     }
+                } else if toks[rhs_idx].kind == RawKind::Ident && !toks[rhs_idx].is_keyword() {
+                    // Enum declaration: `type Name = V1 | V2 | ...;`
+                    let mut variants = Vec::new();
+                    let mut cursor = rhs_idx;
+                    loop {
+                        if toks[cursor].kind == RawKind::Ident && !toks[cursor].is_keyword() {
+                            variants.push(toks[cursor].text.clone());
+                        }
+                        let Some(next_idx) = next_sig(toks, cursor + 1) else {
+                            break;
+                        };
+                        if toks[next_idx].is_punct("|") {
+                            if let Some(v_idx) = next_sig(toks, next_idx + 1) {
+                                cursor = v_idx;
+                                continue;
+                            }
+                            break;
+                        }
+                        cursor = next_idx;
+                        break;
+                    }
+                    if !variants.is_empty() {
+                        for v in &variants {
+                            decls
+                                .variant_to_enums
+                                .entry(v.clone())
+                                .or_default()
+                                .insert(type_name.clone());
+                        }
+                        decls.enums.insert(type_name, variants);
+                    }
+                    i = cursor + 1;
+                    continue;
                 }
             }
         }
@@ -754,7 +753,11 @@ pub(super) struct FnScope {
 }
 
 /// Inspect a `fn` header starting at `fn_idx` and return `(body_lbrace_idx, FnScope)` if valid.
-pub(super) fn parse_fn_scope(toks: &[RawTok], fn_idx: usize, decls: &FileDecls) -> Option<(usize, FnScope)> {
+pub(super) fn parse_fn_scope(
+    toks: &[RawTok],
+    fn_idx: usize,
+    decls: &FileDecls,
+) -> Option<(usize, FnScope)> {
     let mut scope = FnScope::default();
     let name_idx = next_sig(toks, fn_idx + 1)?;
     if toks[name_idx].kind != RawKind::Ident {
@@ -785,21 +788,18 @@ pub(super) fn parse_fn_scope(toks: &[RawTok], fn_idx: usize, decls: &FileDecls) 
     let param_slice = &toks[cursor + 1..rparen];
     let mut p: usize = 0;
     while let Some(pname_idx) = next_sig(param_slice, p) {
-        if param_slice[pname_idx].kind == RawKind::Ident && !param_slice[pname_idx].is_keyword() {
-            if let Some(colon_idx) = next_sig(param_slice, pname_idx + 1) {
-                if param_slice[colon_idx].is_punct(":") {
-                    if let Some(ty_idx) = next_sig(param_slice, colon_idx + 1) {
-                        if param_slice[ty_idx].kind == RawKind::Ident
-                            && decls.enums.contains_key(&param_slice[ty_idx].text)
-                        {
-                            scope.var_enums.insert(
-                                param_slice[pname_idx].text.clone(),
-                                param_slice[ty_idx].text.clone(),
-                            );
-                        }
-                    }
-                }
-            }
+        if param_slice[pname_idx].kind == RawKind::Ident
+            && !param_slice[pname_idx].is_keyword()
+            && let Some(colon_idx) = next_sig(param_slice, pname_idx + 1)
+            && param_slice[colon_idx].is_punct(":")
+            && let Some(ty_idx) = next_sig(param_slice, colon_idx + 1)
+            && param_slice[ty_idx].kind == RawKind::Ident
+            && decls.enums.contains_key(&param_slice[ty_idx].text)
+        {
+            scope.var_enums.insert(
+                param_slice[pname_idx].text.clone(),
+                param_slice[ty_idx].text.clone(),
+            );
         }
         // Advance to next comma at angle depth 0
         let mut angle: usize = 0;
@@ -862,7 +862,6 @@ pub(super) fn record_local_let_var_binding(
     }
     None
 }
-
 
 // ============================================================================
 // Top-Level Delimiter Splitting Helpers
@@ -953,4 +952,3 @@ pub(super) fn split_top_level_semis(toks: &[RawTok]) -> Vec<&[RawTok]> {
     }
     stmts
 }
-

@@ -83,7 +83,8 @@ pub fn emit_zero_alloc_step_engine(
     let struct_name = sanitize_pascal_ident(design_name, "GiftDesign");
     let state_ident = format!("{struct_name}State");
 
-    let mut normalized_fields: Vec<(String, String)> = Vec::with_capacity(state_fields.len().max(1));
+    let mut normalized_fields: Vec<(String, String)> =
+        Vec::with_capacity(state_fields.len().max(1));
     if state_fields.is_empty() {
         normalized_fields.push(("ledger_fixed".to_owned(), "i128".to_owned()));
     } else {
@@ -130,10 +131,16 @@ pub fn emit_zero_alloc_step_engine(
         "// Cache-line-aligned #[repr(C)] state + double-buffered StepScratch + unboxed i128 math."
     );
     let _ = writeln!(out);
-    let _ = writeln!(out, "/// Fixed-point nanounit scale (10^9) for unboxed i128 arithmetic.");
+    let _ = writeln!(
+        out,
+        "/// Fixed-point nanounit scale (10^9) for unboxed i128 arithmetic."
+    );
     let _ = writeln!(out, "pub const FIXED_SCALE: i128 = 1_000_000_000;");
     let _ = writeln!(out);
-    let _ = writeln!(out, "/// Result status of a single in-place state transition.");
+    let _ = writeln!(
+        out,
+        "/// Result status of a single in-place state transition."
+    );
     let _ = writeln!(out, "#[repr(u8)]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub enum StepStatus {{");
@@ -145,17 +152,26 @@ pub fn emit_zero_alloc_step_engine(
 
     // Fixed-point unboxed i128 arithmetic primitives.
     let _ = writeln!(out, "#[inline(always)]");
-    let _ = writeln!(out, "pub const fn fixed_add_i128(lhs: i128, rhs: i128) -> Option<i128> {{");
+    let _ = writeln!(
+        out,
+        "pub const fn fixed_add_i128(lhs: i128, rhs: i128) -> Option<i128> {{"
+    );
     let _ = writeln!(out, "    lhs.checked_add(rhs)");
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
     let _ = writeln!(out, "#[inline(always)]");
-    let _ = writeln!(out, "pub const fn fixed_sub_i128(lhs: i128, rhs: i128) -> Option<i128> {{");
+    let _ = writeln!(
+        out,
+        "pub const fn fixed_sub_i128(lhs: i128, rhs: i128) -> Option<i128> {{"
+    );
     let _ = writeln!(out, "    lhs.checked_sub(rhs)");
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
     let _ = writeln!(out, "#[inline(always)]");
-    let _ = writeln!(out, "pub const fn fixed_mul_i128(lhs: i128, rhs: i128) -> Option<i128> {{");
+    let _ = writeln!(
+        out,
+        "pub const fn fixed_mul_i128(lhs: i128, rhs: i128) -> Option<i128> {{"
+    );
     let _ = writeln!(out, "    match lhs.checked_mul(rhs) {{");
     let _ = writeln!(out, "        Some(prod) => prod.checked_div(FIXED_SCALE),");
     let _ = writeln!(out, "        None => None,");
@@ -164,7 +180,10 @@ pub fn emit_zero_alloc_step_engine(
     let _ = writeln!(out);
 
     // Cache-line-friendly #[repr(C)] state struct.
-    let _ = writeln!(out, "/// Cache-line-friendly, zero-heap-allocation state layout.");
+    let _ = writeln!(
+        out,
+        "/// Cache-line-friendly, zero-heap-allocation state layout."
+    );
     let _ = writeln!(out, "#[repr(C)]");
     let _ = writeln!(out, "#[repr(align(64))]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
@@ -270,7 +289,9 @@ pub fn emit_zero_alloc_step_engine(
             Some("i128") => {
                 let _ = writeln!(out, "            Event::{ev_name}(val) => val,");
             }
-            Some("i64" | "i32" | "i16" | "i8" | "u64" | "u32" | "u16" | "u8" | "isize" | "usize") => {
+            Some(
+                "i64" | "i32" | "i16" | "i8" | "u64" | "u32" | "u16" | "u8" | "isize" | "usize",
+            ) => {
                 let _ = writeln!(out, "            Event::{ev_name}(val) => val as i128,");
             }
             Some("bool") => {
@@ -295,7 +316,10 @@ pub fn emit_zero_alloc_step_engine(
             "        match fixed_add_i128(scratch.next_state.{target_field}, delta) {{"
         );
         let _ = writeln!(out, "            Some(updated) => {{");
-        let _ = writeln!(out, "                scratch.next_state.{target_field} = updated;");
+        let _ = writeln!(
+            out,
+            "                scratch.next_state.{target_field} = updated;"
+        );
         let _ = writeln!(out, "                scratch.delta_fixed = delta;");
         let _ = writeln!(out, "                *self = scratch.next_state;");
         let _ = writeln!(
@@ -306,7 +330,10 @@ pub fn emit_zero_alloc_step_engine(
         let _ = writeln!(out, "                StepStatus::Ok");
         let _ = writeln!(out, "            }}");
         let _ = writeln!(out, "            None => {{");
-        let _ = writeln!(out, "                scratch.last_status = StepStatus::Overflow;");
+        let _ = writeln!(
+            out,
+            "                scratch.last_status = StepStatus::Overflow;"
+        );
         let _ = writeln!(out, "                StepStatus::Overflow");
         let _ = writeln!(out, "            }}");
         let _ = writeln!(out, "        }}");
@@ -572,12 +599,12 @@ fn strip_comments_and_string_bodies(src: &str) -> Vec<(usize, String)> {
         }
 
         // Character literal (distinguished from lifetimes like `'a` or `'static`)
-        if b == b'\'' {
-            if let Some(char_lit_end) = try_consume_char_literal(bytes, i) {
-                current.push_str("' '");
-                i = char_lit_end;
-                continue;
-            }
+        if b == b'\''
+            && let Some(char_lit_end) = try_consume_char_literal(bytes, i)
+        {
+            current.push_str("' '");
+            i = char_lit_end;
+            continue;
         }
 
         if b == b'\n' {
@@ -695,8 +722,8 @@ fn extract_fn_decl_name(slice: &str) -> Option<(String, usize)> {
 fn map_unboxed_type(raw: &str) -> String {
     let trimmed = raw.trim();
     match trimmed {
-        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64"
-        | "u128" | "usize" | "bool" | "f32" | "f64" | "char" => trimmed.to_owned(),
+        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128"
+        | "usize" | "bool" | "f32" | "f64" | "char" => trimmed.to_owned(),
         "Fixed" | "Fixed128" | "Decimal" | "Money" | "Int" => "i128".to_owned(),
         _ => "i128".to_owned(),
     }
@@ -738,10 +765,8 @@ fn sanitize_snake_ident(raw: &str, fallback: &str) -> String {
     for ch in raw.chars() {
         if ch.is_ascii_alphanumeric() {
             out.push(ch.to_ascii_lowercase());
-        } else if ch == '_' || ch == '-' || ch == ' ' {
-            if !out.ends_with('_') && !out.is_empty() {
-                out.push('_');
-            }
+        } else if (ch == '_' || ch == '-' || ch == ' ') && !out.ends_with('_') && !out.is_empty() {
+            out.push('_');
         }
     }
     while out.ends_with('_') {
@@ -865,9 +890,8 @@ mod tests {
         assert!(emitted.contains("pub struct StepScratch"));
         assert!(emitted.contains("#[inline(always)]"));
         assert!(
-            emitted.contains(
-                "pub fn step_in_place(&mut self, ev: Event, scratch: &mut StepScratch)"
-            )
+            emitted
+                .contains("pub fn step_in_place(&mut self, ev: Event, scratch: &mut StepScratch)")
         );
         assert!(emitted.contains("pub const FIXED_SCALE: i128 = 1_000_000_000;"));
         assert!(emitted.contains("scratch.next_state = *self;"));

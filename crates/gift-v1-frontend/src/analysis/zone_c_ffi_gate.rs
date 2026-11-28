@@ -120,9 +120,7 @@ impl fmt::Display for ZoneCViolation {
             Self::RawPointerInSurfaceAbi => {
                 "Raw pointers (*const/*mut) are forbidden in the Gift surface ABI"
             }
-            Self::ForbiddenUnsafeBlock => {
-                "Forbidden unsafe block or unsafe ABI token detected"
-            }
+            Self::ForbiddenUnsafeBlock => "Forbidden unsafe block or unsafe ABI token detected",
         };
         write!(f, "[{}] {}", self.diagnostic_code(), detail)
     }
@@ -157,10 +155,16 @@ impl fmt::Display for FfiBoundaryError {
                 )
             }
             Self::SanitizationFailed { adapter_id } => {
-                write!(f, "FfiBoundaryError::SanitizationFailed(adapter={adapter_id})")
+                write!(
+                    f,
+                    "FfiBoundaryError::SanitizationFailed(adapter={adapter_id})"
+                )
             }
             Self::HostCallRejected { adapter_id } => {
-                write!(f, "FfiBoundaryError::HostCallRejected(adapter={adapter_id})")
+                write!(
+                    f,
+                    "FfiBoundaryError::HostCallRejected(adapter={adapter_id})"
+                )
             }
         }
     }
@@ -260,7 +264,8 @@ pub fn verify_host_adapter(
     }
 
     // 4. No Raw Pointers in Surface ABI.
-    let mut raw_ptr_detected = contract.uses_raw_ptr || contains_raw_pointer_type(&contract.return_ty);
+    let mut raw_ptr_detected =
+        contract.uses_raw_ptr || contains_raw_pointer_type(&contract.return_ty);
     for param in &contract.params {
         if contains_raw_pointer_type(&param.ty) {
             raw_ptr_detected = true;
@@ -364,11 +369,7 @@ pub fn emit_panic_contained_rust_wrapper(adapter: &VerifiedAdapter) -> String {
         let _ = writeln!(out, "    {p_ident}: {},", param.ty);
     }
     let _ = writeln!(out, "    host_impl: F,");
-    let _ = writeln!(
-        out,
-        ") -> Result<{}, FfiBoundaryError>",
-        adapter.return_ty
-    );
+    let _ = writeln!(out, ") -> Result<{}, FfiBoundaryError>", adapter.return_ty);
 
     let param_types: Vec<&str> = adapter.params.iter().map(|p| p.ty.as_str()).collect();
     let _ = writeln!(out, "where");
@@ -398,16 +399,8 @@ pub fn emit_panic_contained_rust_wrapper(adapter: &VerifiedAdapter) -> String {
         out,
         "        Err(_panic_payload) => Err(FfiBoundaryError::PanicContained {{"
     );
-    let _ = writeln!(
-        out,
-        "            adapter_id: {:?},",
-        adapter.name
-    );
-    let _ = writeln!(
-        out,
-        "            symbol: {:?},",
-        adapter.extern_symbol
-    );
+    let _ = writeln!(out, "            adapter_id: {:?},", adapter.name);
+    let _ = writeln!(out, "            symbol: {:?},", adapter.extern_symbol);
     let _ = writeln!(out, "        }}),");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "}}");
@@ -588,8 +581,7 @@ mod tests {
             ty: "*const u8".to_string(),
             taint: TaintState::Clean,
         });
-        let errs_param =
-            verify_host_adapter(&typed).expect_err("*const u8 param must be rejected");
+        let errs_param = verify_host_adapter(&typed).expect_err("*const u8 param must be rejected");
         assert_eq!(errs_param, vec![ZoneCViolation::RawPointerInSurfaceAbi]);
 
         let mut ret_typed = sample_clean_zone_c_contract();
@@ -671,10 +663,8 @@ mod tests {
     #[test]
     fn scans_surface_source_for_zone_a_and_b_contamination() {
         let bad_zone_a = "unsafe { extern \"C\" { fn raw_op(p: *mut u8); } }";
-        let errs_a = scan_surface_source_for_zone_c_violations(
-            ExecutionZone::ZoneACoreM0,
-            bad_zone_a,
-        );
+        let errs_a =
+            scan_surface_source_for_zone_c_violations(ExecutionZone::ZoneACoreM0, bad_zone_a);
         assert_eq!(
             errs_a,
             vec![
@@ -685,17 +675,13 @@ mod tests {
         );
 
         let bad_zone_b = "extern \"C\" fn direct_b() {}";
-        let errs_b = scan_surface_source_for_zone_c_violations(
-            ExecutionZone::ZoneBDistM2,
-            bad_zone_b,
-        );
+        let errs_b =
+            scan_surface_source_for_zone_c_violations(ExecutionZone::ZoneBDistM2, bad_zone_b);
         assert_eq!(errs_b, vec![ZoneCViolation::DirectZoneBToFfi]);
 
         let clean_zone_a = "pub fn pure_step(x: u64) -> u64 { x.saturating_add(1) }";
-        let errs_clean = scan_surface_source_for_zone_c_violations(
-            ExecutionZone::ZoneACoreM0,
-            clean_zone_a,
-        );
+        let errs_clean =
+            scan_surface_source_for_zone_c_violations(ExecutionZone::ZoneACoreM0, clean_zone_a);
         assert!(errs_clean.is_empty());
     }
 }

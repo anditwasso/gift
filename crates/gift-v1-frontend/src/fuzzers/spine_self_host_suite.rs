@@ -8,22 +8,31 @@
 //! all four canonical `.gift` flagship suite files in `examples/blueprints/`
 //! plus an ergonomic v1.0 surface-syntax showcase through the entire 6-stage
 //! single-spine compiler:
-//! - Stage 0: Surface ergonomics desugaring (`surface_desugarer`)
-//! - Stages 1–5: Lossless CST/HIR, THIR type/effect row checking, MIR/SSA +
+//!
+//!   Stage 0: Surface ergonomics desugaring (`surface_desugarer`)
+//!
+//!   Stages 1–5: Lossless CST/HIR, THIR type/effect row checking, MIR/SSA +
 //!   Maranget exhaustiveness, and Wall 2 `GFC1` conservation verification (`spine_driver`)
-//! - Stage 6A: Zero-`unsafe`, zero-alloc Rust 2024 codegen (`10,000 bps` audit via
+//!
+//!   Stage 6A: Zero-`unsafe`, zero-alloc Rust 2024 codegen (`10,000 bps` audit via
 //!   `rust_codegen_quality_auditor`)
-//! - Wire Contracts: Byte-exact `GFTSPAN1` + `GFI1` + `GFC1` roundtrip
+//!
+//!   Wire Contracts: Byte-exact `GFTSPAN1` + `GFI1` + `GFC1` roundtrip
 //!   (`spine_wire_bundle_emitter`)
-//! - Stage 5 DST: 5,000-step (`100` seeds × `50` steps) deterministic `SplitMix64`
+//!
+//!   Stage 5 DST: 5,000-step (`100` seeds × `50` steps) deterministic `SplitMix64`
 //!   simulation for `design` state machines (`spine_design_dst_verifier`)
-//! - Stage 6B: Deterministic `gift-vm` execution under exact static `wcf_upper`
+//!
+//!   Stage 6B: Deterministic `gift-vm` execution under exact static `wcf_upper`
 //!   fuel bounds (`spine_driver::spine_run_source`)
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Zero filesystem I/O (all canonical `.gift` fixtures embedded via `include_str!`)
-//! - Pure `std` + existing `gift-v1-frontend` modules, zero floating-point, zero `HashMap`/`HashSet`
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Zero filesystem I/O (all canonical `.gift` fixtures embedded via `include_str!`)
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules, zero floating-point, zero `HashMap`/`HashSet`
 
 use crate::rust_codegen_quality_auditor::audit_emitted_rust_artifact;
 use crate::spine_design_dst_verifier::{STAGE_DESIGN_DST, verify_and_simulate_design_spine};
@@ -381,8 +390,12 @@ pub fn verify_effectful_audit_pipeline() -> Result<FlagshipProgramVerdict, Strin
 /// returning `(checksum, trace_len)`.
 pub fn verify_effectful_audit_pipeline_with_handler_table() -> Result<(i128, usize), String> {
     let file_name = "03_effectful_audit_pipeline.gift";
-    let program = crate::parse(EFFECTFUL_AUDIT_PIPELINE_GIFT)
-        .map_err(|diag| format!("{file_name}: parse failed ({}): {}", diag.code, diag.message))?;
+    let program = crate::parse(EFFECTFUL_AUDIT_PIPELINE_GIFT).map_err(|diag| {
+        format!(
+            "{file_name}: parse failed ({}): {}",
+            diag.code, diag.message
+        )
+    })?;
 
     let mut table = EffectHandlerTable::default();
     let vm_run = run_program_on_vm_with_effects(&program, "main", None, &mut table)
@@ -475,7 +488,8 @@ pub fn verify_ergonomic_pipeline_showcase() -> Result<FlagshipProgramVerdict, St
         ));
     }
 
-    let mut stages_passed = Vec::with_capacity(bundle.build_output.check_report.stages_passed.len() + 3);
+    let mut stages_passed =
+        Vec::with_capacity(bundle.build_output.check_report.stages_passed.len() + 3);
     stages_passed.push(STAGE_0_DESUGAR.to_string());
     stages_passed.extend(bundle.build_output.check_report.stages_passed.clone());
     stages_passed.push(STAGE_WIRE_BUNDLE.to_string());
@@ -663,7 +677,6 @@ fn assert_proof_grade_rejection(
     Ok(())
 }
 
-
 fn extract_brace_block(source: &str, header_prefix: &str) -> Result<String, String> {
     let lines: Vec<&str> = source.lines().collect();
     let start_idx = lines
@@ -694,7 +707,9 @@ fn extract_brace_block(source: &str, header_prefix: &str) -> Result<String, Stri
         }
     }
 
-    Err(format!("fixture block `{header_prefix}` has unbalanced braces"))
+    Err(format!(
+        "fixture block `{header_prefix}` has unbalanced braces"
+    ))
 }
 
 fn extract_vm_int(file_name: &str, value: &VmVal) -> Result<i128, String> {

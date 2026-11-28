@@ -9,16 +9,21 @@
 //! static `wcf_upper` worst-case fuel bound.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing modules in `gift-v1-frontend`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections only
-//! - Exhaustive matching on `crate::Stmt`, `crate::Expr`, and `crate::BinOp`
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing modules in `gift-v1-frontend`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections only
+//!
+//!   Exhaustive matching on `crate::Stmt`, `crate::Expr`, and `crate::BinOp`
 //!   (no silent `_ =>` drops; unsupported constructs return explicit `Err(String)`)
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::vm_full_compiler::{
-    CompiledProgram, ProgramBuilder, VmExecResult, VmOp, VmVal, EffectHandlerTable, exec_vm, exec_vm_with_effects,
+    CompiledProgram, EffectHandlerTable, ProgramBuilder, VmExecResult, VmOp, VmVal, exec_vm,
+    exec_vm_with_effects,
 };
 use crate::{BinOp, Block, Expr, FnDecl, Program, Stmt};
 
@@ -258,7 +263,11 @@ impl<'a> VmLowerer<'a> {
         self.lower_entry_inner(entry_fn, false)
     }
 
-    fn lower_entry_inner(mut self, entry_fn: &str, allow_effects: bool) -> Result<CompiledProgram, String> {
+    fn lower_entry_inner(
+        mut self,
+        entry_fn: &str,
+        allow_effects: bool,
+    ) -> Result<CompiledProgram, String> {
         self.allow_effects = allow_effects;
         let decl = *self.fn_map.get(entry_fn).ok_or_else(|| {
             format!("E-VM-NO-ENTRY: entry function `{entry_fn}` not found in program")
@@ -344,10 +353,10 @@ impl<'a> VmLowerer<'a> {
                 return Ok(());
             }
         }
-        if let Some(tail) = &block.tail {
-            if self.lower_expr_checked(tail)? {
-                self.builder.emit(VmOp::StoreLocal(self.discard_slot));
-            }
+        if let Some(tail) = &block.tail
+            && self.lower_expr_checked(tail)?
+        {
+            self.builder.emit(VmOp::StoreLocal(self.discard_slot));
         }
         self.pop_scope();
         Ok(())
@@ -874,12 +883,7 @@ impl<'a> VmLowerer<'a> {
         // Switch to isolated callee lexical scope.
         let mut callee_scope = BTreeMap::new();
         let mut callee_ranges = BTreeMap::new();
-        for ((param, slot), int_range) in callee
-            .params
-            .iter()
-            .zip(arg_slots.into_iter())
-            .zip(arg_ranges.into_iter())
-        {
+        for ((param, slot), int_range) in callee.params.iter().zip(arg_slots).zip(arg_ranges) {
             callee_scope.insert(
                 param.name.clone(),
                 LocalBinding {
@@ -926,10 +930,7 @@ impl<'a> VmLowerer<'a> {
 
 /// Compiles a parsed `crate::Program` entry function directly into a
 /// `vm_full_compiler::CompiledProgram` with exact static `wcf_upper` fuel bound.
-pub fn compile_program_to_vm(
-    program: &Program,
-    entry_fn: &str,
-) -> Result<CompiledProgram, String> {
+pub fn compile_program_to_vm(program: &Program, entry_fn: &str) -> Result<CompiledProgram, String> {
     let lowerer = VmLowerer::new(program)?;
     lowerer.lower_entry(entry_fn)
 }
@@ -1307,8 +1308,8 @@ fn extract_p1_int_consts(line: &str) -> Vec<i64> {
             while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
                 i += 1;
             }
-            let next_is_ident_or_dot = i < len
-                && (bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' || bytes[i] == b'.');
+            let next_is_ident_or_dot =
+                i < len && (bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' || bytes[i] == b'.');
             if !prev_is_ident && !next_is_ident_or_dot {
                 let cleaned = line[start..i].replace('_', "");
                 if let Ok(val) = cleaned.parse::<i64>() {
@@ -1587,11 +1588,7 @@ pub fn compile_p1_program_to_vm(
     source: &str,
 ) -> Result<P1VmProgram, Vec<String>> {
     if !source.trim().is_empty() {
-        if let Err(surface_errs) =
-            crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
-        {
-            return Err(surface_errs);
-        }
+        crate::v27_unified_cst::validate_p1_zero_overload_surface(source)?;
     }
 
     if p1_vm_program_is_empty(program) {
@@ -1628,9 +1625,7 @@ pub fn compile_p1_program_to_vm(
                     ops.push(P1VmOp::CheckInvariant(format!("keep conserves({field})")));
                 }
                 crate::DesignSpecItem::ConservesPair(a, b) => {
-                    ops.push(P1VmOp::CheckInvariant(format!(
-                        "keep conserves({a}, {b})"
-                    )));
+                    ops.push(P1VmOp::CheckInvariant(format!("keep conserves({a}, {b})")));
                 }
             }
         }
@@ -1683,8 +1678,7 @@ pub fn compile_p1_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<String>>
 fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<String>> {
     let mut errors: Vec<String> = Vec::new();
 
-    if let Err(mut surface_errs) =
-        crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
+    if let Err(mut surface_errs) = crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
     {
         errors.append(&mut surface_errs);
     }
@@ -1717,17 +1711,11 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
                 brace_depth -= closes;
             }
 
-            while loop_brace_depths
-                .last()
-                .is_some_and(|&d| brace_depth < d)
-            {
+            while loop_brace_depths.last().is_some_and(|&d| brace_depth < d) {
                 loop_brace_depths.pop();
                 ops.push(P1VmOp::LoopContinue);
             }
-            while fn_brace_depths
-                .last()
-                .is_some_and(|&d| brace_depth < d)
-            {
+            while fn_brace_depths.last().is_some_and(|&d| brace_depth < d) {
                 fn_brace_depths.pop();
                 ops.push(P1VmOp::ReturnVal);
             }
@@ -1748,12 +1736,12 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
                 fn_brace_depths.push(brace_depth);
             } else if opens > 0 && opens == closes {
                 // Single-line function body: extract constants inside the body and emit ReturnVal
-                if let (Some(l), Some(r)) = (line.find('{'), line.rfind('}')) {
-                    if r > l {
-                        let body = line[l + 1..r].trim();
-                        for c in extract_p1_int_consts(body) {
-                            ops.push(P1VmOp::LoadConst(c));
-                        }
+                if let (Some(l), Some(r)) = (line.find('{'), line.rfind('}'))
+                    && r > l
+                {
+                    let body = line[l + 1..r].trim();
+                    for c in extract_p1_int_consts(body) {
+                        ops.push(P1VmOp::LoadConst(c));
                     }
                 }
                 ops.push(P1VmOp::ReturnVal);
@@ -1798,15 +1786,15 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
                         loop_brace_depths.push(brace_depth);
                     } else if opens > 0 && opens == closes {
                         // Single-line loop body
-                        if let (Some(l), Some(r)) = (line.find('{'), line.rfind('}')) {
-                            if r > l {
-                                let body = line[l + 1..r].trim();
-                                for c in extract_p1_int_consts(body) {
-                                    ops.push(P1VmOp::LoadConst(c));
-                                }
-                                if line_contains_p1_word(body, "break") {
-                                    ops.push(P1VmOp::LoopBreak);
-                                }
+                        if let (Some(l), Some(r)) = (line.find('{'), line.rfind('}'))
+                            && r > l
+                        {
+                            let body = line[l + 1..r].trim();
+                            for c in extract_p1_int_consts(body) {
+                                ops.push(P1VmOp::LoadConst(c));
+                            }
+                            if line_contains_p1_word(body, "break") {
+                                ops.push(P1VmOp::LoopBreak);
                             }
                         }
                         ops.push(P1VmOp::LoopContinue);
@@ -1856,17 +1844,11 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
             } else {
                 brace_depth -= closes;
             }
-            while loop_brace_depths
-                .last()
-                .is_some_and(|&d| brace_depth < d)
-            {
+            while loop_brace_depths.last().is_some_and(|&d| brace_depth < d) {
                 loop_brace_depths.pop();
                 ops.push(P1VmOp::LoopContinue);
             }
-            while fn_brace_depths
-                .last()
-                .is_some_and(|&d| brace_depth < d)
-            {
+            while fn_brace_depths.last().is_some_and(|&d| brace_depth < d) {
                 fn_brace_depths.pop();
                 ops.push(P1VmOp::ReturnVal);
             }
@@ -2333,7 +2315,8 @@ mod tests {
         "#;
 
         let prog = parse(src).expect("should parse nested for + match + record program");
-        let run = run_program_on_vm(&prog, "main", None).expect("loop match record run should succeed");
+        let run =
+            run_program_on_vm(&prog, "main", None).expect("loop match record run should succeed");
         // (10 - 10) + (20 - 20) + (30 + 25) + (40 + 35) = 130.
         assert_eq!(run.value, VmVal::Int(130));
         assert!(run.fuel_used <= run.wcf_upper);
@@ -2354,7 +2337,8 @@ mod tests {
         "#;
 
         let prog = parse(src).expect("should parse decimal + duration program");
-        let run = run_program_on_vm(&prog, "main", None).expect("decimal/duration run should succeed");
+        let run =
+            run_program_on_vm(&prog, "main", None).expect("decimal/duration run should succeed");
         // 1250 + 75 + 2000 + 500 = 3825.
         assert_eq!(run.value, VmVal::Int(3825));
         assert!(run.fuel_used <= run.wcf_upper);
@@ -2382,7 +2366,8 @@ mod tests {
         "#;
 
         let prog = parse(src).expect("should parse comparison parity program");
-        let run = run_program_on_vm(&prog, "main", None).expect("comparison parity run should succeed");
+        let run =
+            run_program_on_vm(&prog, "main", None).expect("comparison parity run should succeed");
         // m_lt = 2 + 4 + 8 = 14, m_eq = 1 + 8 + 32 = 41, m_gt = 2 + 16 + 32 = 50 => 144150.
         assert_eq!(run.value, VmVal::Int(144150));
         assert!(run.fuel_used <= run.wcf_upper);
@@ -2485,12 +2470,19 @@ mod tests {
         let invalid_semicolon = "fn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
         let errs = compile_p1_source_to_vm(invalid_semicolon)
             .expect_err("P-1 surface must reject semicolons");
-        assert!(errs.iter().any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON")));
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON"))
+        );
 
         let invalid_break = "fn bad() -> Int {\n    break\n}\n";
         let break_errs = compile_p1_source_to_vm(invalid_break)
             .expect_err("break outside loop must fail compilation");
-        assert!(break_errs.iter().any(|e| e.contains("E-VM-P1-BREAK-OUTSIDE-LOOP")));
+        assert!(
+            break_errs
+                .iter()
+                .any(|e| e.contains("E-VM-P1-BREAK-OUTSIDE-LOOP"))
+        );
     }
 
     #[test]
@@ -2576,7 +2568,8 @@ mod tests {
         assert!(vm_prog.ops.contains(&P1VmOp::LoadConst(1)));
         assert_eq!(vm_prog.ops.last(), Some(&P1VmOp::Halt));
 
-        let res = run_p1_vm_program(&vm_prog).expect("IR-compiled VM program should execute cleanly");
+        let res =
+            run_p1_vm_program(&vm_prog).expect("IR-compiled VM program should execute cleanly");
         assert!(res.halted_cleanly);
         assert_eq!(res.invariants_checked, 5);
         assert!(res.steps_executed <= vm_prog.fuel_budget);

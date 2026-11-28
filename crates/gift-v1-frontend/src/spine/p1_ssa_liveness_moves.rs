@@ -10,20 +10,25 @@
 //! sound, deterministic graph-theoretic dataflow analyses operating solely
 //! over ordered collections (`BTreeMap`, `BTreeSet`, `Vec`):
 //!
-//! 1. **Cooper-Harvey-Kennedy (2001) Iterative Dominator Tree**
+//!
+//!   **Cooper-Harvey-Kennedy (2001) Iterative Dominator Tree**
 //!    ([`compute_dominators`]) — iterative reverse post-order (RPO) traversal,
 //!    exact immediate dominator (`idom`) fixed point, dominator tree queries
 //!    ([`DominatorTree::dominates`], [`DominatorTree::strictly_dominates`]),
 //!    and dominance frontiers ([`DominatorTree::dominance_frontiers`]).
-//! 2. **Sparse Backward Fixed-Point Liveness** ([`compute_liveness`]) —
+//!
+//!   **Sparse Backward Fixed-Point Liveness** ([`compute_liveness`]) —
 //!    computes exact block-level `live_in` / `live_out` sets and exact
 //!    per-instruction `live_before` / `live_after` sets across arbitrary
 //!    CFGs including diamonds, loops, and irreducible control flow.
-//! 3. **Last-Use Move Conversion & Dead-Store Elimination**
+//!
+//!   **Last-Use Move Conversion & Dead-Store Elimination**
 //!    ([`optimize_cfg_liveness_and_moves`]) — iterates to a fixed point:
-//!    - eliminates pure dead stores whose defined variable is not live after
+//!
+//!   eliminates pure dead stores whose defined variable is not live after
 //!      the instruction (preserving all impure / side-effecting operations);
-//!    - converts `CloneCall { dst, src }` to a zero-cost `Move { dst, src }`
+//!
+//!   converts `CloneCall { dst, src }` to a zero-cost `Move { dst, src }`
 //!      whenever `src` is not live after the instruction (or `dst == src`),
 //!      while soundly preserving clones when `src` remains live across
 //!      branches or loop back-edges.
@@ -54,15 +59,9 @@ pub enum MirInstr {
     /// Explicit `.clone()` of `src` into `dst`.
     /// Converted to [`MirInstr::Move`] when `src` is dead after this point,
     /// or eliminated when `dst` is dead after this point.
-    CloneCall {
-        dst: String,
-        src: String,
-    },
+    CloneCall { dst: String, src: String },
     /// Zero-cost ownership transfer from `src` into `dst`.
-    Move {
-        dst: String,
-        src: String,
-    },
+    Move { dst: String, src: String },
     /// Function call reading `args` and optionally binding `dst`.
     /// Only pure calls with a dead `dst` may be eliminated.
     Call {
@@ -72,22 +71,18 @@ pub enum MirInstr {
         pure: bool,
     },
     /// Observable read of a variable (e.g., branch predicate, sink, or I/O).
-    UseVar {
-        var: String,
-    },
+    UseVar { var: String },
     /// Function return terminator optionally returning `var`.
-    Return {
-        var: Option<String>,
-    },
+    Return { var: Option<String> },
 }
 
 impl MirInstr {
     /// Returns the variable defined (written) by this instruction, if any.
     pub fn defined_var(&self) -> Option<&str> {
         match self {
-            Self::Assign { dst, .. }
-            | Self::CloneCall { dst, .. }
-            | Self::Move { dst, .. } => Some(dst.as_str()),
+            Self::Assign { dst, .. } | Self::CloneCall { dst, .. } | Self::Move { dst, .. } => {
+                Some(dst.as_str())
+            }
             Self::Call { dst, .. } => dst.as_deref(),
             Self::UseVar { .. } | Self::Return { .. } => None,
         }
@@ -408,10 +403,10 @@ pub fn compute_dominators(cfg: &ControlFlowGraph) -> DominatorTree {
         if let Some(parent_idx) = doms[idx] {
             let parent_id = rpo[parent_idx];
             idom.insert(block_id, parent_id);
-            if idx != 0 {
-                if let Some(child_list) = children.get_mut(&parent_id) {
-                    child_list.push(block_id);
-                }
+            if idx != 0
+                && let Some(child_list) = children.get_mut(&parent_id)
+            {
+                child_list.push(block_id);
             }
         }
     }
@@ -509,13 +504,11 @@ pub fn compute_liveness(cfg: &ControlFlowGraph) -> LivenessInfo {
                 }
             }
 
-            let mut new_in: BTreeSet<String> = block_use
-                .get(&block_id)
-                .cloned()
-                .unwrap_or_default();
+            let mut new_in: BTreeSet<String> =
+                block_use.get(&block_id).cloned().unwrap_or_default();
             let defs = block_def.get(&block_id);
             for var in &new_out {
-                let killed = defs.map_or(false, |d| d.contains(var));
+                let killed = defs.is_some_and(|d| d.contains(var));
                 if !killed {
                     new_in.insert(var.clone());
                 }
@@ -534,10 +527,7 @@ pub fn compute_liveness(cfg: &ControlFlowGraph) -> LivenessInfo {
     // Reconstruct exact per-instruction liveness in a single backward sweep per block.
     let mut instr_liveness: BTreeMap<BasicBlockId, Vec<InstrLiveness>> = BTreeMap::new();
     for (&block_id, block) in &cfg.blocks {
-        let mut live = block_live_out
-            .get(&block_id)
-            .cloned()
-            .unwrap_or_default();
+        let mut live = block_live_out.get(&block_id).cloned().unwrap_or_default();
         let mut per_instr: Vec<InstrLiveness> = vec![InstrLiveness::default(); block.instrs.len()];
         for (idx, instr) in block.instrs.iter().enumerate().rev() {
             let live_after = live.clone();
@@ -588,10 +578,13 @@ pub struct LivenessOptReport {
 /// Runs fixed-point Dead-Store Elimination (DSE) and Last-Use Move Conversion
 /// over `cfg` using exact backward liveness analysis.
 ///
-/// - Any pure instruction whose `dst` is not in `live_after` is eliminated.
-/// - Any live `CloneCall { dst, src }` whose `src` is not in `live_after`
+///
+///   Any pure instruction whose `dst` is not in `live_after` is eliminated.
+///
+///   Any live `CloneCall { dst, src }` whose `src` is not in `live_after`
 ///   (or where `dst == src`) is converted in place to `MirInstr::Move { dst, src }`.
-/// - Repeats until a fixed point is reached so DSE cascades and unlocks
+///
+///   Repeats until a fixed point is reached so DSE cascades and unlocks
 ///   further last-use move conversions cleanly.
 pub fn optimize_cfg_liveness_and_moves(cfg: &mut ControlFlowGraph) -> LivenessOptReport {
     let mut report = LivenessOptReport::default();
@@ -616,30 +609,28 @@ pub fn optimize_cfg_liveness_and_moves(cfg: &mut ControlFlowGraph) -> LivenessOp
 
             let mut updated_instrs: Vec<MirInstr> = Vec::with_capacity(block.instrs.len());
             for (idx, instr) in block.instrs.drain(..).enumerate() {
-                let live_after = per_instr
-                    .get(idx)
-                    .map(|il| &il.live_after);
+                let live_after = per_instr.get(idx).map(|il| &il.live_after);
 
                 // 1. Dead-Store Elimination: remove pure defs whose dst is not live after.
-                if instr.is_pure() {
-                    if let Some(dst) = instr.defined_var() {
-                        let dst_live = live_after.map_or(true, |set| set.contains(dst));
-                        if !dst_live {
-                            report.dead_stores_eliminated =
-                                report.dead_stores_eliminated.saturating_add(1);
-                            report
-                                .eliminated_dead_stores
-                                .push((block_id, dst.to_string()));
-                            round_changed = true;
-                            continue;
-                        }
+                if instr.is_pure()
+                    && let Some(dst) = instr.defined_var()
+                {
+                    let dst_live = live_after.is_none_or(|set| set.contains(dst));
+                    if !dst_live {
+                        report.dead_stores_eliminated =
+                            report.dead_stores_eliminated.saturating_add(1);
+                        report
+                            .eliminated_dead_stores
+                            .push((block_id, dst.to_string()));
+                        round_changed = true;
+                        continue;
                     }
                 }
 
                 // 2. Last-Use Move Conversion: convert CloneCall -> Move when src is not live after.
                 match instr {
                     MirInstr::CloneCall { dst, src } => {
-                        let src_live_after = live_after.map_or(true, |set| set.contains(&src));
+                        let src_live_after = live_after.is_none_or(|set| set.contains(&src));
                         if !src_live_after || dst == src {
                             let new_idx = updated_instrs.len();
                             report.clones_converted_to_moves =
@@ -873,9 +864,11 @@ mod tests {
         let liveness = compute_liveness(&cfg);
         assert!(liveness.block_live_in[&BasicBlockId(1)].contains("a"));
         assert!(liveness.block_live_out[&BasicBlockId(1)].contains("a"));
-        assert!(liveness.instr_liveness[&BasicBlockId(1)][0]
-            .live_after
-            .contains("a"));
+        assert!(
+            liveness.instr_liveness[&BasicBlockId(1)][0]
+                .live_after
+                .contains("a")
+        );
 
         let report = optimize_cfg_liveness_and_moves(&mut cfg);
         assert_eq!(report.clones_converted_to_moves, 0);

@@ -188,11 +188,7 @@ pub fn build_multi_file_workspace(
             meta.and_then(|m| m.entry.clone()),
         )
     } else {
-        (
-            "gift_workspace".to_string(),
-            "0.1.0".to_string(),
-            None,
-        )
+        ("gift_workspace".to_string(), "0.1.0".to_string(), None)
     };
 
     // Discover all `src/*.gift` modules in deterministic `BTreeMap` order.
@@ -201,7 +197,13 @@ pub fn build_multi_file_workspace(
     if root_manifest.package.is_some() || member_dirs.is_empty() {
         let root_src_dir = workspace_root.join("src");
         if root_src_dir.is_dir() {
-            discover_gift_dir(&root_src_dir, "src", None, &mut discovered, &mut lock_inputs)?;
+            discover_gift_dir(
+                &root_src_dir,
+                "src",
+                None,
+                &mut discovered,
+                &mut lock_inputs,
+            )?;
         }
     }
 
@@ -272,11 +274,21 @@ pub fn build_multi_file_workspace(
     let crate_name = sanitize_cargo_name(&package_name);
     let lib_name = sanitize_rust_ident(&crate_name);
     let cargo_toml = render_cargo_toml(&crate_name, &lib_name, &package_version, &external_deps);
-    write_output_file(out_dir, "Cargo.toml", cargo_toml.as_bytes(), &mut generated_files)?;
+    write_output_file(
+        out_dir,
+        "Cargo.toml",
+        cargo_toml.as_bytes(),
+        &mut generated_files,
+    )?;
 
     // 2. Emit gift.lock for offline reproducibility.
     let lock_text = lockfile.to_lock_string();
-    write_output_file(out_dir, "gift.lock", lock_text.as_bytes(), &mut generated_files)?;
+    write_output_file(
+        out_dir,
+        "gift.lock",
+        lock_text.as_bytes(),
+        &mut generated_files,
+    )?;
 
     // 3. Emit src/<mod_name>.rs for every discovered .gift module + collect spans & GFI1 ifaces.
     let mut all_spans: Vec<SpanRecord> = Vec::new();
@@ -289,7 +301,12 @@ pub fn build_multi_file_workspace(
 
         let rust_source = emit_rust_module(module)?;
         let rel_rs = format!("src/{mod_name}.rs");
-        write_output_file(out_dir, &rel_rs, rust_source.as_bytes(), &mut generated_files)?;
+        write_output_file(
+            out_dir,
+            &rel_rs,
+            rust_source.as_bytes(),
+            &mut generated_files,
+        )?;
 
         let file_id = u32::try_from(file_idx).unwrap_or(u32::MAX);
         for local in &module.parsed.spans {
@@ -313,7 +330,12 @@ pub fn build_multi_file_workspace(
 
     // 4. Emit src/lib.rs (#![forbid(unsafe_code)], re-exporting all generated submodules).
     let lib_rs = render_lib_rs(&build_order);
-    write_output_file(out_dir, "src/lib.rs", lib_rs.as_bytes(), &mut generated_files)?;
+    write_output_file(
+        out_dir,
+        "src/lib.rs",
+        lib_rs.as_bytes(),
+        &mut generated_files,
+    )?;
 
     // 5. Emit src/main.rs calling the entry module and printing deterministic verification output.
     let entry_mod = select_entry_module(&build_order, entry_hint.as_deref());
@@ -324,7 +346,12 @@ pub fn build_multi_file_workspace(
         &build_order,
         &lock_digest,
     );
-    write_output_file(out_dir, "src/main.rs", main_rs.as_bytes(), &mut generated_files)?;
+    write_output_file(
+        out_dir,
+        "src/main.rs",
+        main_rs.as_bytes(),
+        &mut generated_files,
+    )?;
 
     // 6. Emit target/gift_spans.bin (GFTSPAN1 binary wire file).
     let span_table = SpanTable::new(all_spans);
@@ -367,12 +394,8 @@ fn discover_gift_dir(
 
     let mut paths: BTreeMap<String, PathBuf> = BTreeMap::new();
     for entry_res in entries {
-        let entry = entry_res.map_err(|err| {
-            format!(
-                "failed to inspect entry in '{}': {err}",
-                src_dir.display()
-            )
-        })?;
+        let entry = entry_res
+            .map_err(|err| format!("failed to inspect entry in '{}': {err}", src_dir.display()))?;
         let path = entry.path();
         if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("gift") {
             let file_name = entry.file_name().to_string_lossy().to_string();
@@ -392,9 +415,8 @@ fn discover_gift_dir(
             }
             _ => base_ident,
         };
-        let source = fs::read_to_string(&path).map_err(|err| {
-            format!("failed to read Gift source '{}': {err}", path.display())
-        })?;
+        let source = fs::read_to_string(&path)
+            .map_err(|err| format!("failed to read Gift source '{}': {err}", path.display()))?;
         let rel_path = normalize_rel_path(&format!("{rel_prefix}/{file_name}"));
         lock_inputs.insert(rel_path.clone(), source.clone());
         let parsed = parse_gift_source(&source, &rel_path)?;
@@ -429,7 +451,9 @@ fn resolve_module_build_order(
         alias_to_mod.insert(mod_name.clone(), mod_name.clone());
         if let Some(decl) = &info.parsed.declared_module {
             let clean = sanitize_rust_ident(decl);
-            alias_to_mod.entry(clean).or_insert_with(|| mod_name.clone());
+            alias_to_mod
+                .entry(clean)
+                .or_insert_with(|| mod_name.clone());
         }
     }
 
@@ -440,14 +464,14 @@ fn resolve_module_build_order(
                 if &dep_mod == mod_name {
                     continue;
                 }
-                if let Some(deps) = deps_map.get_mut(mod_name) {
-                    if deps.insert(dep_mod.clone()) {
-                        if let Some(deg) = in_degree.get_mut(mod_name) {
-                            *deg += 1;
-                        }
-                        if let Some(rev) = dependents.get_mut(&dep_mod) {
-                            rev.insert(mod_name.clone());
-                        }
+                if let Some(deps) = deps_map.get_mut(mod_name)
+                    && deps.insert(dep_mod.clone())
+                {
+                    if let Some(deg) = in_degree.get_mut(mod_name) {
+                        *deg += 1;
+                    }
+                    if let Some(rev) = dependents.get_mut(&dep_mod) {
+                        rev.insert(mod_name.clone());
                     }
                 }
             }
@@ -494,10 +518,7 @@ fn resolve_import_target(
     raw_import: &str,
     alias_to_mod: &BTreeMap<String, String>,
 ) -> Option<String> {
-    let normalized = raw_import
-        .trim()
-        .trim_end_matches(';')
-        .replace("::", ".");
+    let normalized = raw_import.trim().trim_end_matches(';').replace("::", ".");
     let segments: Vec<&str> = normalized
         .split('.')
         .map(str::trim)
@@ -841,19 +862,19 @@ fn parse_design_block(source: &str, start: usize) -> Option<(GiftDesign, usize)>
         }
         let slice = &inner[pos..];
 
-        if strip_keyword(slice, "state").is_some() {
-            if let Some(rel_b) = find_top_level_char(slice, '{') {
-                let sb = pos + rel_b;
-                if let Some(eb) = find_matching_brace(inner, sb) {
-                    parse_state_fields(&inner[sb + 1..eb], &mut fields);
-                    pos = eb + 1;
-                    continue;
-                }
+        if strip_keyword(slice, "state").is_some()
+            && let Some(rel_b) = find_top_level_char(slice, '{')
+        {
+            let sb = pos + rel_b;
+            if let Some(eb) = find_matching_brace(inner, sb) {
+                parse_state_fields(&inner[sb + 1..eb], &mut fields);
+                pos = eb + 1;
+                continue;
             }
         }
 
-        if let Some(after_inv) = strip_keyword(slice, "invariant")
-            .or_else(|| strip_keyword(slice, "conserves"))
+        if let Some(after_inv) =
+            strip_keyword(slice, "invariant").or_else(|| strip_keyword(slice, "conserves"))
         {
             let line_end = find_line_end(inner, pos);
             let inv_text = after_inv
@@ -872,24 +893,19 @@ fn parse_design_block(source: &str, start: usize) -> Option<(GiftDesign, usize)>
             continue;
         }
 
-        if strip_keyword(slice, "on").is_some()
+        if (strip_keyword(slice, "on").is_some()
             || strip_keyword(slice, "transition").is_some()
-            || strip_keyword(slice, "fn").is_some()
+            || strip_keyword(slice, "fn").is_some())
+            && let Some((trans, next_pos)) = parse_transition_block(inner, pos)
         {
-            if let Some((trans, next_pos)) = parse_transition_block(inner, pos) {
-                transitions.push(trans);
-                pos = next_pos;
-                continue;
-            }
+            transitions.push(trans);
+            pos = next_pos;
+            continue;
         }
 
         // Single-line field declaration directly inside `design { ... }`.
         let line_end = find_line_end(inner, pos);
-        let line = inner[pos..line_end]
-            .split("//")
-            .next()
-            .unwrap_or("")
-            .trim();
+        let line = inner[pos..line_end].split("//").next().unwrap_or("").trim();
         if let Some(field) = parse_single_field_line(line) {
             fields.push(field);
         }
@@ -933,11 +949,7 @@ fn parse_single_field_line(line: &str) -> Option<GiftStateField> {
         .trim();
     let colon_idx = trimmed.find(':')?;
     let name = trimmed[..colon_idx].trim();
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
     let after_colon = trimmed[colon_idx + 1..].trim();
@@ -980,8 +992,7 @@ fn parse_transition_block(inner: &str, start: usize) -> Option<(GiftTransition, 
 
     let (raw_name, params) = if let Some(paren_open) = after_kw.find('(') {
         let name = after_kw[..paren_open].trim();
-        let paren_close =
-            find_matching_delim(&after_kw[paren_open..], '(', ')')? + paren_open;
+        let paren_close = find_matching_delim(&after_kw[paren_open..], '(', ')')? + paren_open;
         let params = parse_param_list(&after_kw[paren_open + 1..paren_close]);
         (name, params)
     } else {
@@ -1142,11 +1153,13 @@ fn render_cargo_toml(
             .into_iter()
             .collect();
 
-        if let Some(ver) = &spec.version {
-            if spec.path.is_none() && !spec.optional && sorted_features.is_empty() {
-                let _ = writeln!(out, "{key} = \"{}\"", escape_toml_string(ver));
-                continue;
-            }
+        if let Some(ver) = &spec.version
+            && spec.path.is_none()
+            && !spec.optional
+            && sorted_features.is_empty()
+        {
+            let _ = writeln!(out, "{key} = \"{}\"", escape_toml_string(ver));
+            continue;
         }
 
         let mut parts: Vec<String> = Vec::new();
@@ -1297,7 +1310,12 @@ fn emit_design_struct(out: &mut String, design: &GiftDesign, struct_name: &str) 
     }
 
     if fields.is_empty() {
-        fields.push(("balance".to_string(), "i64".to_string(), "0_i64".to_string(), true));
+        fields.push((
+            "balance".to_string(),
+            "i64".to_string(),
+            "0_i64".to_string(),
+            true,
+        ));
     }
 
     let field_names: BTreeSet<String> = fields.iter().map(|(n, _, _, _)| n.clone()).collect();
@@ -1562,9 +1580,7 @@ fn emit_rust_function(out: &mut String, func: &GiftFunction, fn_name: &str) -> R
         if line.is_empty() {
             continue;
         }
-        if let Some(after_let) = strip_keyword(line, "let")
-            .or_else(|| strip_keyword(line, "var"))
-        {
+        if let Some(after_let) = strip_keyword(line, "let").or_else(|| strip_keyword(line, "var")) {
             let is_mut = strip_keyword(line, "var").is_some();
             if let Some(eq_idx) = after_let.find('=') {
                 let lhs_raw = after_let[..eq_idx].split(':').next().unwrap_or("").trim();
@@ -1694,10 +1710,10 @@ fn lower_default_expr(rust_ty: &str, raw_default: Option<&str>) -> String {
                     return trimmed.to_string();
                 }
             }
-            "String" => {
-                if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
-                    return format!("String::from({trimmed})");
-                }
+            "String"
+                if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 =>
+            {
+                return format!("String::from({trimmed})");
             }
             _ => {}
         }
@@ -1730,9 +1746,8 @@ fn write_output_file(
 ) -> Result<(), String> {
     let full_path = out_dir.join(rel_path);
     if let Some(parent) = full_path.parent() {
-        fs::create_dir_all(parent).map_err(|err| {
-            format!("failed to create directory '{}': {err}", parent.display())
-        })?;
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("failed to create directory '{}': {err}", parent.display()))?;
     }
     fs::write(&full_path, bytes)
         .map_err(|err| format!("failed to write '{}': {err}", full_path.display()))?;
@@ -1772,9 +1787,7 @@ fn sanitize_rust_ident(raw: &str) -> String {
         out = out.replace("__", "_");
     }
     let out = out.trim_matches('_').to_string();
-    let mut ident = if out.is_empty()
-        || out.chars().next().is_some_and(|c| c.is_ascii_digit())
-    {
+    let mut ident = if out.is_empty() || out.chars().next().is_some_and(|c| c.is_ascii_digit()) {
         format!("gift_{out}")
     } else {
         out
@@ -1874,18 +1887,18 @@ fn skip_ws_and_comments(source: &str, pos: &mut usize) {
     let len = bytes.len();
     while *pos < len {
         let rest = &source[*pos..];
-        if let Some(ch) = rest.chars().next() {
-            if ch.is_whitespace() {
-                *pos += ch.len_utf8();
-                continue;
-            }
+        if let Some(ch) = rest.chars().next()
+            && ch.is_whitespace()
+        {
+            *pos += ch.len_utf8();
+            continue;
         }
         if rest.starts_with("//") {
             *pos = find_line_end(source, *pos);
             continue;
         }
-        if rest.starts_with("/*") {
-            if let Some(end_rel) = rest[2..].find("*/") {
+        if let Some(after) = rest.strip_prefix("/*") {
+            if let Some(end_rel) = after.find("*/") {
                 *pos += 2 + end_rel + 2;
             } else {
                 *pos = len;
@@ -2131,8 +2144,16 @@ fn entry_check(x: i64) -> i64 {
             "[package]\nname = \"repro-demo\"\nversion = \"0.2.0\"\n",
         )
         .unwrap();
-        fs::write(src_dir.join("zeta.gift"), "fn z(a: i64) -> i64 { return a }\n").unwrap();
-        fs::write(src_dir.join("alpha.gift"), "fn a(b: i64) -> i64 { return b }\n").unwrap();
+        fs::write(
+            src_dir.join("zeta.gift"),
+            "fn z(a: i64) -> i64 { return a }\n",
+        )
+        .unwrap();
+        fs::write(
+            src_dir.join("alpha.gift"),
+            "fn a(b: i64) -> i64 { return b }\n",
+        )
+        .unwrap();
 
         let out_a = root.join("out_a");
         let out_b = root.join("out_b");
@@ -2202,11 +2223,19 @@ fn entry_check(x: i64) -> i64 {
             "[package]\nname = \"cycle-test\"\nversion = \"0.1.0\"\n",
         )
         .unwrap();
-        fs::write(src_dir.join("a.gift"), "use b\nfn fa() -> i64 { return 1 }\n").unwrap();
-        fs::write(src_dir.join("b.gift"), "use a\nfn fb() -> i64 { return 2 }\n").unwrap();
+        fs::write(
+            src_dir.join("a.gift"),
+            "use b\nfn fa() -> i64 { return 1 }\n",
+        )
+        .unwrap();
+        fs::write(
+            src_dir.join("b.gift"),
+            "use a\nfn fb() -> i64 { return 2 }\n",
+        )
+        .unwrap();
 
-        let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
-            .unwrap_err();
+        let err =
+            build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out")).unwrap_err();
         assert!(err.contains("E-MOD-CYCLE"));
 
         let _ = fs::remove_dir_all(&root);
@@ -2282,8 +2311,8 @@ core-pkg = { path = "../core" }
         )
         .unwrap();
 
-        let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
-            .unwrap_err();
+        let err =
+            build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out")).unwrap_err();
         assert!(err.contains("no .gift source modules discovered"));
 
         let _ = fs::remove_dir_all(&root);
@@ -2360,7 +2389,12 @@ features = ["maths"]
         assert_eq!(parsed.package.as_ref().unwrap().name, "payments-host");
         assert_eq!(parsed.dependencies.len(), 5);
         assert_eq!(
-            parsed.dependencies.get("blake3").unwrap().version.as_deref(),
+            parsed
+                .dependencies
+                .get("blake3")
+                .unwrap()
+                .version
+                .as_deref(),
             Some("1.5")
         );
         assert_eq!(
@@ -2443,10 +2477,9 @@ sqlx = { version = "0.8", features = ["runtime-tokio"] }
 
         let cargo_toml = fs::read_to_string(out_dir.join("Cargo.toml")).unwrap();
         assert!(cargo_toml.contains("blake3 = \"1.5\""));
-        assert!(
-            cargo_toml
-                .contains("sqlx = { version = \"0.8\", features = [\"postgres\", \"runtime-tokio\"] }")
-        );
+        assert!(cargo_toml.contains(
+            "sqlx = { version = \"0.8\", features = [\"postgres\", \"runtime-tokio\"] }"
+        ));
         assert!(!cargo_toml.contains("core-pkg ="));
 
         let _ = fs::remove_dir_all(&root);

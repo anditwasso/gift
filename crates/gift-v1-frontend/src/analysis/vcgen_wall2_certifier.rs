@@ -7,11 +7,16 @@
 //! `gift_kernel_checker::verify_gfc1_proof` Certifier, and Counterexample Synthesizer.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Uses `std` + `gift_kernel_checker` only
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Checked `i128` arithmetic throughout (zero silent integer overflow)
-//! - Live Wall 2 `GFC1 v2` topological-DAG proof verification via `verify_gfc1_proof`
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Uses `std` + `gift_kernel_checker` only
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Checked `i128` arithmetic throughout (zero silent integer overflow)
+//!
+//!   Live Wall 2 `GFC1 v2` topological-DAG proof verification via `verify_gfc1_proof`
 
 use gift_kernel_checker::{
     GFC1_V2_MAGIC, GfcFormula, GfcProofDag, GfcRule, GfcStep, GfcTerm, GfcVerifyReceipt,

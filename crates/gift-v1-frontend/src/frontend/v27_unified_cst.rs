@@ -2,70 +2,111 @@
 // @spec(SPEC-M2) @adr(ADR-072, ADR-073, ADR-074)
 #![forbid(unsafe_code)]
 
-
 //! Gift P-1 零重载真 LL(1) CST 解析器（对齐 ADR-072 / ADR-073，承接 ADR-063 / ADR-064）。
 //!
 //! 规范对齐与架构边界：
-//! - **P-1 22 词零重载表层（ADR-072）**：锁定 `16` 全局 + `4` 上下文（`in`/`by`/`within`/`round`）+ `2` 循环域（`break`/`continue`）
+//!
+//!   **P-1 22 词零重载表层（ADR-072）**：锁定 `16` 全局 + `4` 上下文（`in`/`by`/`within`/`round`）+ `2` 循环域（`break`/`continue`）
 //!   的零重载正交表层（`docs/spec/ref/grammar.ebnf`），物理禁止 `;`、`@`、`/*`、`?.` 及遗留膨胀顶层声明关键字
 //!   （由 `validate_p1_zero_overload_surface` 执行静态契约检查）。
-//! - **EB-2 混合自举三区边界（ADR-073）**：本模块归属 Zone A（`core_m0` ~60% 纯核 LL(1) 解析与语法契约判定）与
+//!
+//!   **EB-2 混合自举三区边界（ADR-073）**：本模块归属 Zone A（`core_m0` ~60% 纯核 LL(1) 解析与语法契约判定）与
 //!   Zone B（`dist_m2` ~30% 托管 CST 树构造）交界，严格零 `unsafe`、零 OS/FFI 依赖、零反向耦合 Zone C（`app_host` ~10%）。
-//! - **下游兼容性冻结**：保留既有 42 条运行期产生式（<= 44）及全部公开 CST 类型与 `parse` 签名，确保零破坏平滑演进。
+//!
+//!   **下游兼容性冻结**：保留既有 42 条运行期产生式（<= 44）及全部公开 CST 类型与 `parse` 签名，确保零破坏平滑演进。
 //!
 //! 严格单 Token 前瞻（仅 `peek()`，零回溯、零 `peek2()`），共 42 条产生式（<= 44）：
-//!  1. Program             -> Item* EOF
-//!  2. Item                -> UnitDecl | PortDecl | DecideDecl | InvariantDecl | BindStmt
-//!  3. UnitDecl            -> 'unit' Ident ( '(' FieldList ')' | '{' FieldList '}' )
-//!  4. PortDecl            -> 'port' Ident '(' ParamList ')' RetType? WithinClause?
-//!  5. DecideDecl          -> 'decide' Ident '(' ParamList ')' RetType? WithinClause? RoundClause? Block
-//!  6. InvariantDecl       -> ('always' | 'keep' | 'never') Ident ('by' Path)? Block ('by' Path)?
-//!  7. FieldList           -> (Field (',' Field)* ','?)?
-//!  8. Field               -> Ident ':' Type
-//!  9. ParamList           -> (Param (',' Param)* ','?)?
-//! 10. Param               -> Ident ':' Type
-//! 11. RetType             -> '->' Type
-//! 12. WithinClause        -> 'within' Expr
-//! 13. RoundClause         -> 'round' Ident
-//! 14. Type                -> Ident TypeArgs? | '[' Type (':' Type)? ']' | '(' ')'
-//! 15. TypeArgs            -> '<' Type (',' Type)* ','? '>'
-//! 16. Block               -> '{' Stmt* '}'
-//! 17. Stmt                -> BindStmt | CheckStmt | ForStmt | WhenStmt | MatchStmt | ExprOrTransStmt
-//! 18. BindStmt            -> 'bind' Pattern '=' Expr ';'?   （局部类型标注不属语言：可推导）
-//! 19. CheckStmt           -> 'check' Expr WithinClause? 'else' (Block | '.' Ident ('(' ArgList ')')?)
-//! 20. ForStmt             -> 'for' Ident 'in' Expr ByClause? WithinClause? Block
-//! 21. ByClause            -> 'by' Expr
-//! 22. WhenStmt            -> 'when' Expr Block ('else' (WhenStmt | Block))?
-//! 23. MatchStmt           -> 'match' Expr '{' MatchArm* '}'
-//! 24. MatchArm            -> Pattern '=>' (Block | Expr) ','?
-//! 25. ExprOrTransStmt     -> Expr (('<-' | '+=' | '-=') Expr)? ';'?
-//! 26. Pattern             -> '_' | Literal | '.'? Ident ('(' PatternFields? ')')?
-//! 27. PatternFields       -> (PatternField (',' PatternField)* (',' '..')? | '..') ','?
-//! 28. PatternField        -> Ident (':' Pattern)?
-//! 29. Expr                -> LogicOr
-//! 30. LogicOr             -> LogicAnd ('||' LogicAnd)*
-//! 31. LogicAnd            -> Equality ('&&' Equality)*
-//! 32. Equality            -> Comparison (('==' | '!=') Comparison)*
-//! 33. Comparison          -> Range (('<' | '<=' | '>' | '>=') Range)*
-//! 34. Range               -> Additive (('..' | '..=') Additive)?
-//! 35. Additive            -> Multiplicative (('+' | '-') Multiplicative)*
-//! 36. Multiplicative      -> Unary (('*' | '/' | '%') Unary)*
-//! 37. Unary               -> ('!' | '-') Unary | Postfix
-//! 38. Postfix             -> Primary ('.' Ident? ('(' ArgList ')')? | '[' Expr (',' Expr)* ','? ']')*
-//! 39. Primary             -> Literal | '_' | '.' Ident? ('(' ArgList ')')? | Ident ('(' ArgList ')')? | '(' Expr ')' | BracketLit | WhenStmt | MatchStmt
-//! 40. BracketLit          -> '[' (']' | ':' ']' | Expr (':' Expr MapTail | ListTail) ']')
-//! 41. ArgList             -> (Arg (',' Arg)* ','?)?
-//! 42. Arg                 -> Expr (':' Expr)?
-
+//!
+//!   Program             -> Item* EOF
+//!
+//!   Item                -> UnitDecl | PortDecl | DecideDecl | InvariantDecl | BindStmt
+//!
+//!   UnitDecl            -> 'unit' Ident ( '(' FieldList ')' | '{' FieldList '}' )
+//!
+//!   PortDecl            -> 'port' Ident '(' ParamList ')' RetType? WithinClause?
+//!
+//!   DecideDecl          -> 'decide' Ident '(' ParamList ')' RetType? WithinClause? RoundClause? Block
+//!
+//!   InvariantDecl       -> ('always' | 'keep' | 'never') Ident ('by' Path)? Block ('by' Path)?
+//!
+//!   FieldList           -> (Field (',' Field)* ','?)?
+//!
+//!   Field               -> Ident ':' Type
+//!
+//!   ParamList           -> (Param (',' Param)* ','?)?
+//!
+//!   Param               -> Ident ':' Type
+//!
+//!   RetType             -> '->' Type
+//!
+//!   WithinClause        -> 'within' Expr
+//!
+//!   RoundClause         -> 'round' Ident
+//!
+//!   Type                -> Ident TypeArgs? | '[' Type (':' Type)? ']' | '(' ')'
+//!
+//!   TypeArgs            -> '<' Type (',' Type)* ','? '>'
+//!
+//!   Block               -> '{' Stmt* '}'
+//!
+//!   Stmt                -> BindStmt | CheckStmt | ForStmt | WhenStmt | MatchStmt | ExprOrTransStmt
+//!
+//!   BindStmt            -> 'bind' Pattern '=' Expr ';'?   （局部类型标注不属语言：可推导）
+//!
+//!   CheckStmt           -> 'check' Expr WithinClause? 'else' (Block | '.' Ident ('(' ArgList ')')?)
+//!
+//!   ForStmt             -> 'for' Ident 'in' Expr ByClause? WithinClause? Block
+//!
+//!   ByClause            -> 'by' Expr
+//!
+//!   WhenStmt            -> 'when' Expr Block ('else' (WhenStmt | Block))?
+//!
+//!   MatchStmt           -> 'match' Expr '{' MatchArm* '}'
+//!
+//!   MatchArm            -> Pattern '=>' (Block | Expr) ','?
+//!
+//!   ExprOrTransStmt     -> Expr (('<-' | '+=' | '-=') Expr)? ';'?
+//!
+//!   Pattern             -> '_' | Literal | '.'? Ident ('(' PatternFields? ')')?
+//!
+//!   PatternFields       -> (PatternField (',' PatternField)* (',' '..')? | '..') ','?
+//!
+//!   PatternField        -> Ident (':' Pattern)?
+//!
+//!   Expr                -> LogicOr
+//!
+//!   LogicOr             -> LogicAnd ('||' LogicAnd)*
+//!
+//!   LogicAnd            -> Equality ('&&' Equality)*
+//!
+//!   Equality            -> Comparison (('==' | '!=') Comparison)*
+//!
+//!   Comparison          -> Range (('<' | '<=' | '>' | '>=') Range)*
+//!
+//!   Range               -> Additive (('..' | '..=') Additive)?
+//!
+//!   Additive            -> Multiplicative (('+' | '-') Multiplicative)*
+//!
+//!   Multiplicative      -> Unary (('*' | '/' | '%') Unary)*
+//!
+//!   Unary               -> ('!' | '-') Unary | Postfix
+//!
+//!   Postfix             -> Primary ('.' Ident? ('(' ArgList ')')? | '[' Expr (',' Expr)* ','? ']')*
+//!
+//!   Primary             -> Literal | '_' | '.' Ident? ('(' ArgList ')')? | Ident ('(' ArgList ')')? | '(' Expr ')' | BracketLit | WhenStmt | MatchStmt
+//!
+//!   BracketLit          -> '[' (']' | ':' ']' | Expr (':' Expr MapTail | ListTail) ']')
+//!
+//!   ArgList             -> (Arg (',' Arg)* ','?)?
+//!
+//!   Arg                 -> Expr (':' Expr)?
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::v27_unified_lexer::{Span, Token, TokenKind, Visibility, visibility_of};
 
-
 /// 语法产生式总数冻结常量（必须 <= 44）。
 pub const GRAMMAR_PRODUCTION_COUNT: usize = 42;
-
 
 /// 语法解析诊断。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,13 +116,11 @@ pub struct ParseDiagnostic {
     pub span: Span,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CstProgram {
     pub items: Vec<CstItem>,
     pub diagnostics: Vec<ParseDiagnostic>,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CstTypeDecl {
@@ -94,7 +133,6 @@ pub struct CstTypeDecl {
     pub refinement: Option<String>,
     pub span: Span,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CstFnDecl {
@@ -109,7 +147,6 @@ pub struct CstFnDecl {
     pub span: Span,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CstItem {
     Unit(UnitDecl),
@@ -121,7 +158,6 @@ pub enum CstItem {
     Fn(CstFnDecl),
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitDecl {
     pub name: String,
@@ -130,14 +166,12 @@ pub struct UnitDecl {
     pub span: Span,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldDecl {
     pub name: String,
     pub ty: CstType,
     pub span: Span,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortDecl {
@@ -148,7 +182,6 @@ pub struct PortDecl {
     pub within: Option<Expr>,
     pub span: Span,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecideDecl {
@@ -162,7 +195,6 @@ pub struct DecideDecl {
     pub span: Span,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParamDecl {
     pub name: String,
@@ -170,14 +202,12 @@ pub struct ParamDecl {
     pub span: Span,
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvariantKind {
     Always,
     Keep,
     Never,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvariantDecl {
@@ -188,7 +218,6 @@ pub struct InvariantDecl {
     pub body: Block,
     pub span: Span,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CstType {
@@ -209,13 +238,11 @@ pub enum CstType {
     Unit(Span),
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
     pub stmts: Vec<Stmt>,
     pub span: Span,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransitionOp {
@@ -224,14 +251,12 @@ pub enum TransitionOp {
     SubAssign, // -=
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindStmt {
     pub pattern: Pattern,
     pub value: Expr,
     pub span: Span,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
@@ -261,7 +286,6 @@ pub enum Stmt {
     Expr(Expr),
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhenExpr {
     pub cond: Box<Expr>,
@@ -270,13 +294,11 @@ pub struct WhenExpr {
     pub span: Span,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ElseBranch {
     ElseWhen(WhenExpr),
     ElseBlock(Block),
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchExpr {
@@ -285,7 +307,6 @@ pub struct MatchExpr {
     pub span: Span,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchArm {
     pub pattern: Pattern,
@@ -293,13 +314,11 @@ pub struct MatchArm {
     pub span: Span,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MatchArmBody {
     Block(Block),
     Expr(Expr),
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pattern {
@@ -315,7 +334,6 @@ pub enum Pattern {
     },
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatternField {
     pub name: String,
@@ -323,13 +341,11 @@ pub struct PatternField {
     pub span: Span,
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnaryOp {
     Not,
     Neg,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOp {
@@ -350,7 +366,6 @@ pub enum BinaryOp {
     Rem,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallArg {
     Positional(Expr),
@@ -361,7 +376,6 @@ pub enum CallArg {
     },
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Literal {
     Int(String),
@@ -370,7 +384,6 @@ pub enum Literal {
     Str(String),
     Bool(bool),
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
@@ -449,7 +462,6 @@ pub enum Expr {
     },
 }
 
-
 impl Expr {
     pub fn span(&self) -> Span {
         match self {
@@ -476,7 +488,6 @@ impl Expr {
     }
 }
 
-
 /// 解析 Token 流为 Gift v2.4+ CST。
 pub fn parse(tokens: &[Token]) -> CstProgram {
     let mut parser = Parser::new(tokens);
@@ -489,7 +500,6 @@ pub fn parse(tokens: &[Token]) -> CstProgram {
         diagnostics: parser.diagnostics,
     }
 }
-
 
 /// 最大递归解析深度上限，防止恶意深层嵌套触发栈溢出 DoS。
 pub const MAX_PARSE_DEPTH: usize = 128;
@@ -510,7 +520,6 @@ struct Parser<'a> {
     diagnostics: Vec<ParseDiagnostic>,
 }
 
-
 impl<'a> Parser<'a> {
     fn new(tokens: &'a [Token]) -> Self {
         Self {
@@ -522,7 +531,6 @@ impl<'a> Parser<'a> {
             diagnostics: Vec::new(),
         }
     }
-
 
     fn enter_depth(&mut self) -> bool {
         if self.depth >= MAX_PARSE_DEPTH {
@@ -538,11 +546,9 @@ impl<'a> Parser<'a> {
         true
     }
 
-
     fn exit_depth(&mut self) {
         self.depth = self.depth.saturating_sub(1);
     }
-
 
     /// 真 LL(1) 唯一前瞻方法：仅查看当前 Token（空切片时返回合成 EOF）。
     fn peek(&self) -> &'a Token {
@@ -552,11 +558,9 @@ impl<'a> Parser<'a> {
             .unwrap_or(&SYNTHETIC_EOF_TOKEN)
     }
 
-
     fn peek_kind(&self) -> TokenKind {
         self.peek().kind
     }
-
 
     fn prev_line(&self) -> u32 {
         self.pos
@@ -565,11 +569,9 @@ impl<'a> Parser<'a> {
             .map_or(0, |t| t.span.line)
     }
 
-
     fn is_contextual(&self, kw: &str) -> bool {
         self.peek_kind() == TokenKind::Ident && self.peek().lexeme == kw
     }
-
 
     fn bump(&mut self) -> &'a Token {
         let tok = self.peek();
@@ -579,7 +581,6 @@ impl<'a> Parser<'a> {
         tok
     }
 
-
     fn error(&mut self, code: &'static str, message: impl Into<String>, span: Span) {
         self.diagnostics.push(ParseDiagnostic {
             code,
@@ -587,7 +588,6 @@ impl<'a> Parser<'a> {
             span,
         });
     }
-
 
     fn expect_token(&mut self, kind: TokenKind, expected: &str) -> Option<&'a Token> {
         if self.peek_kind() == kind {
@@ -602,7 +602,6 @@ impl<'a> Parser<'a> {
             None
         }
     }
-
 
     fn expect_ident(&mut self, label: &str) -> Option<(String, Span)> {
         if self.peek_kind() == TokenKind::Ident {
@@ -619,7 +618,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-
     /// 块开头强制校验：若遇到 `:` 则直接报 `E-SYN-BLOCK-BRACE-ONLY`。
     fn reject_colon_block_if_present(&mut self) -> bool {
         if self.peek_kind() == TokenKind::Colon {
@@ -635,7 +633,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-
     fn parse_program(&mut self) -> Vec<CstItem> {
         let mut items = Vec::with_capacity(self.tokens.len() / 16 + 1);
         while self.peek_kind() != TokenKind::Eof {
@@ -649,7 +646,6 @@ impl<'a> Parser<'a> {
         }
         items
     }
-
 
     fn is_top_level_item_start(kind: TokenKind) -> bool {
         matches!(
@@ -666,7 +662,6 @@ impl<'a> Parser<'a> {
                 | TokenKind::Eof
         )
     }
-
 
     fn parse_angle_type_params(&mut self) -> Vec<String> {
         if self.peek_kind() != TokenKind::Lt {
@@ -700,15 +695,15 @@ impl<'a> Parser<'a> {
                 }
                 _ => {
                     let tok = self.bump();
-                    if current.ends_with(':') || current.ends_with(',') {
-                        current.push(' ');
-                    } else if !current.is_empty()
-                        && !current.ends_with('<')
-                        && !matches!(
-                            tok.kind,
-                            TokenKind::Colon | TokenKind::Comma | TokenKind::Gt | TokenKind::Lt
-                        )
-                    {
+                    let needs_separator = current.ends_with(':')
+                        || current.ends_with(',')
+                        || (!current.is_empty()
+                            && !current.ends_with('<')
+                            && !matches!(
+                                tok.kind,
+                                TokenKind::Colon | TokenKind::Comma | TokenKind::Gt | TokenKind::Lt
+                            ));
+                    if needs_separator {
                         current.push(' ');
                     }
                     current.push_str(&tok.lexeme);
@@ -721,7 +716,6 @@ impl<'a> Parser<'a> {
         }
         params
     }
-
 
     fn parse_variant_payload_types(&mut self) -> (Vec<String>, Span) {
         let open = self.bump();
@@ -761,9 +755,7 @@ impl<'a> Parser<'a> {
                     bracket_depth = bracket_depth.saturating_sub(1);
                     current.push_str(&tok.lexeme);
                 }
-                TokenKind::Comma
-                    if paren_depth == 1 && angle_depth == 0 && bracket_depth == 0 =>
-                {
+                TokenKind::Comma if paren_depth == 1 && angle_depth == 0 && bracket_depth == 0 => {
                     let trimmed = current.trim();
                     if !trimmed.is_empty() {
                         payloads.push(trimmed.to_string());
@@ -771,22 +763,22 @@ impl<'a> Parser<'a> {
                     current.clear();
                 }
                 _ => {
-                    if current.ends_with(':') || current.ends_with(',') {
-                        current.push(' ');
-                    } else if !current.is_empty()
-                        && !current.ends_with('<')
-                        && !current.ends_with('(')
-                        && !current.ends_with('[')
-                        && !matches!(
-                            tok.kind,
-                            TokenKind::Colon
-                                | TokenKind::Comma
-                                | TokenKind::RParen
-                                | TokenKind::RBracket
-                                | TokenKind::Gt
-                                | TokenKind::Lt
-                        )
-                    {
+                    let needs_separator = current.ends_with(':')
+                        || current.ends_with(',')
+                        || (!current.is_empty()
+                            && !current.ends_with('<')
+                            && !current.ends_with('(')
+                            && !current.ends_with('[')
+                            && !matches!(
+                                tok.kind,
+                                TokenKind::Colon
+                                    | TokenKind::Comma
+                                    | TokenKind::RParen
+                                    | TokenKind::RBracket
+                                    | TokenKind::Gt
+                                    | TokenKind::Lt
+                            ));
+                    if needs_separator {
                         current.push(' ');
                     }
                     current.push_str(&tok.lexeme);
@@ -799,7 +791,6 @@ impl<'a> Parser<'a> {
         }
         (payloads, last_span)
     }
-
 
     fn parse_item(&mut self) -> Option<CstItem> {
         match self.peek_kind() {
@@ -826,7 +817,6 @@ impl<'a> Parser<'a> {
             }
         }
     }
-
 
     /// 解析 P-1 `type` 声明：记录 `type Foo { a: Int }` / `type Foo(a: Int)`、
     /// 枚举 `type E = A | B`、别名 `type Alias = Int` 与精化 `type Pos = Int when it > 0`。
@@ -903,7 +893,9 @@ impl<'a> Parser<'a> {
                     let mut variants = Vec::new();
                     let mut variant_payloads = Vec::new();
                     let mut end_span = kw.span;
-                    while self.peek_kind() == TokenKind::Pipe || self.peek_kind() == TokenKind::Ident {
+                    while self.peek_kind() == TokenKind::Pipe
+                        || self.peek_kind() == TokenKind::Ident
+                    {
                         if self.peek_kind() == TokenKind::Pipe {
                             self.bump();
                         }
@@ -1026,7 +1018,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-
     /// 解析 `type Name { ... }` 或 `type Name(...) { ... }` 中的字段（含可选 `= 默认值`）、
     /// 实体级不变式（`always`/`keep`/`never`）与方法（`fn`）。
     fn parse_type_body_members(
@@ -1053,10 +1044,7 @@ impl<'a> Parser<'a> {
                     };
                     if self.peek_kind() != TokenKind::Colon
                         && fields.is_empty()
-                        && fname
-                            .chars()
-                            .next()
-                            .is_some_and(|c| c.is_ascii_uppercase())
+                        && fname.chars().next().is_some_and(|c| c.is_ascii_uppercase())
                         && matches!(self.peek_kind(), TokenKind::Comma | TokenKind::RBrace)
                     {
                         variants.push(fname);
@@ -1093,7 +1081,6 @@ impl<'a> Parser<'a> {
         Some(close.span)
     }
 
-
     /// 解析 `unit { ... }` / `type { ... }` / `port { ... }` 块内联不变式子句（`always`/`keep`/`never`）。
     fn parse_inline_invariant_clause(&mut self) {
         self.bump();
@@ -1116,7 +1103,6 @@ impl<'a> Parser<'a> {
             self.bump();
         }
     }
-
 
     /// 解析 P-1 `fn` 声明：`fn f(x: Int) -> Int ! Db { ... }`。
     fn parse_p1_fn_decl(&mut self) -> Option<CstFnDecl> {
@@ -1142,10 +1128,7 @@ impl<'a> Parser<'a> {
         let mut effects = Vec::new();
         if self.peek_kind() == TokenKind::Bang {
             self.bump();
-            loop {
-                let Some((mut eff, _)) = self.expect_ident("效应名称") else {
-                    break;
-                };
+            while let Some((mut eff, _)) = self.expect_ident("效应名称") {
                 while self.peek_kind() == TokenKind::Dot {
                     self.bump();
                     if let Some((seg, _)) = self.expect_ident("效应路径段") {
@@ -1191,7 +1174,6 @@ impl<'a> Parser<'a> {
             span,
         })
     }
-
 
     fn parse_unit_decl(&mut self) -> Option<UnitDecl> {
         let kw = self.bump();
@@ -1246,7 +1228,6 @@ impl<'a> Parser<'a> {
         })
     }
 
-
     fn parse_field_list(&mut self, closing: TokenKind) -> Vec<FieldDecl> {
         let mut fields = Vec::with_capacity(if self.peek_kind() == closing { 0 } else { 4 });
         while self.peek_kind() != closing && self.peek_kind() != TokenKind::Eof {
@@ -1299,7 +1280,6 @@ impl<'a> Parser<'a> {
         }
         fields
     }
-
 
     fn parse_port_body_members(&mut self) -> Option<Span> {
         self.bump(); // `{`
@@ -1383,7 +1363,6 @@ impl<'a> Parser<'a> {
         Some(close.span)
     }
 
-
     fn parse_port_decl(&mut self) -> Option<PortDecl> {
         let kw = self.bump();
         let (name, _) = self.expect_ident("port 名称")?;
@@ -1436,7 +1415,6 @@ impl<'a> Parser<'a> {
         })
     }
 
-
     fn parse_decide_decl(&mut self) -> Option<DecideDecl> {
         let kw = self.bump();
         let (name, _) = self.expect_ident("decide 函数名")?;
@@ -1484,7 +1462,6 @@ impl<'a> Parser<'a> {
         })
     }
 
-
     fn parse_dotted_path(&mut self, label: &str) -> Option<(String, Span)> {
         let (mut path, start_span) = self.expect_ident(label)?;
         let mut end_span = start_span;
@@ -1497,7 +1474,6 @@ impl<'a> Parser<'a> {
         }
         Some((path, start_span.merge(end_span)))
     }
-
 
     fn parse_invariant_decl(&mut self) -> Option<InvariantDecl> {
         let kw = self.bump();
@@ -1546,10 +1522,12 @@ impl<'a> Parser<'a> {
         })
     }
 
-
     fn parse_param_list(&mut self) -> Vec<ParamDecl> {
-        let mut params =
-            Vec::with_capacity(if self.peek_kind() == TokenKind::RParen { 0 } else { 4 });
+        let mut params = Vec::with_capacity(if self.peek_kind() == TokenKind::RParen {
+            0
+        } else {
+            4
+        });
         while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
             let Some((name, start)) = self.expect_ident("参数") else {
                 break;
@@ -1580,7 +1558,6 @@ impl<'a> Parser<'a> {
         params
     }
 
-
     fn parse_within_clause(&mut self) -> Option<Expr> {
         self.bump(); // consume contextual `within`
         let prev = self.in_header_expr;
@@ -1589,7 +1566,6 @@ impl<'a> Parser<'a> {
         self.in_header_expr = prev;
         expr
     }
-
 
     fn parse_type(&mut self) -> Option<CstType> {
         if !self.enter_depth() {
@@ -1671,7 +1647,6 @@ impl<'a> Parser<'a> {
         Some(ty)
     }
 
-
     fn parse_block(&mut self) -> Option<Block> {
         if !self.enter_depth() {
             return None;
@@ -1683,8 +1658,11 @@ impl<'a> Parser<'a> {
 
     fn parse_block_inner(&mut self) -> Option<Block> {
         let open = self.expect_token(TokenKind::LBrace, "`{`")?;
-        let mut stmts =
-            Vec::with_capacity(if self.peek_kind() == TokenKind::RBrace { 0 } else { 4 });
+        let mut stmts = Vec::with_capacity(if self.peek_kind() == TokenKind::RBrace {
+            0
+        } else {
+            4
+        });
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
             if let Some(stmt) = self.parse_stmt() {
@@ -1700,7 +1678,6 @@ impl<'a> Parser<'a> {
             span: open.span.merge(close.span),
         })
     }
-
 
     fn parse_loop_ctrl_expr(&mut self) -> Option<Expr> {
         let tok = self.bump();
@@ -1718,7 +1695,6 @@ impl<'a> Parser<'a> {
             _ => Some(Expr::Continue(tok.span)),
         }
     }
-
 
     fn parse_stmt(&mut self) -> Option<Stmt> {
         match self.peek_kind() {
@@ -1765,39 +1741,37 @@ impl<'a> Parser<'a> {
         }
     }
 
-
     fn parse_bind_stmt(&mut self) -> Option<BindStmt> {
         let kw = self.bump();
         let pattern = self.parse_pattern()?;
         // 局部类型标注已被删除：`bind` 的类型 100% 由右侧表达式决定。
         // 若此处见到 `:`，交给 `expect_token('=')` 产生明确的语法诊断，而不是静默忽略。
         // 支持模块导入形式 `bind std.core` / `bind std.core.math`（`parse_pattern` 已将前两段解析为 `Pattern::Construct`）
-        if self.peek_kind() != TokenKind::Eq {
-            if let Pattern::Construct {
+        if self.peek_kind() != TokenKind::Eq
+            && let Pattern::Construct {
                 ref name,
                 ref fields,
                 has_rest: false,
                 span: pat_span,
             } = pattern
-            {
-                if fields.is_empty() && name.contains('.') {
-                    let mut full = name.clone();
-                    let mut end_span = pat_span;
-                    while self.peek_kind() == TokenKind::Dot {
-                        self.bump();
-                        let (seg, seg_span) = self.expect_ident("模块路径段")?;
-                        full.push('.');
-                        full.push_str(&seg);
-                        end_span = seg_span;
-                    }
-                    let span = kw.span.merge(end_span);
-                    return Some(BindStmt {
-                        pattern,
-                        value: Expr::Ident { name: full, span },
-                        span,
-                    });
-                }
+            && fields.is_empty()
+            && name.contains('.')
+        {
+            let mut full = name.clone();
+            let mut end_span = pat_span;
+            while self.peek_kind() == TokenKind::Dot {
+                self.bump();
+                let (seg, seg_span) = self.expect_ident("模块路径段")?;
+                full.push('.');
+                full.push_str(&seg);
+                end_span = seg_span;
             }
+            let span = kw.span.merge(end_span);
+            return Some(BindStmt {
+                pattern,
+                value: Expr::Ident { name: full, span },
+                span,
+            });
         }
         self.expect_token(TokenKind::Eq, "`=`")?;
         let value = self.parse_expr()?;
@@ -1811,7 +1785,6 @@ impl<'a> Parser<'a> {
             span,
         })
     }
-
 
     fn parse_check_stmt(&mut self) -> Option<Stmt> {
         let kw = self.bump();
@@ -1860,23 +1833,69 @@ impl<'a> Parser<'a> {
         })
     }
 
-
     fn parse_for_stmt(&mut self) -> Option<Stmt> {
         let kw = self.bump();
-        let is_for_in = matches!(self.peek_kind(), TokenKind::Underscore | TokenKind::Ident)
+        let is_simple_for_in = matches!(self.peek_kind(), TokenKind::Underscore | TokenKind::Ident)
             && self
                 .tokens
                 .get(self.pos + 1)
                 .map(|t| t.kind == TokenKind::Ident && t.lexeme == "in")
                 .unwrap_or(false);
+        let is_paren_for_in = self.peek_kind() == TokenKind::LParen && {
+            let mut idx = self.pos;
+            let mut depth = 0usize;
+            while let Some(tok) = self.tokens.get(idx) {
+                match tok.kind {
+                    TokenKind::LParen => depth += 1,
+                    TokenKind::RParen => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            idx += 1;
+                            break;
+                        }
+                    }
+                    TokenKind::Eof => break,
+                    _ => {}
+                }
+                idx += 1;
+            }
+            self.tokens
+                .get(idx)
+                .is_some_and(|t| t.kind == TokenKind::Ident && t.lexeme == "in")
+        };
         let prev = self.in_header_expr;
         self.in_header_expr = true;
-        let (var, iter, step) = if is_for_in {
-            let (var, _) = if self.peek_kind() == TokenKind::Underscore {
-                let tok = self.bump();
-                ("_".to_string(), tok.span)
+        let (var, iter, step) = if is_simple_for_in || is_paren_for_in {
+            let var = if is_paren_for_in {
+                self.bump(); // consume `(`
+                let mut parts = Vec::new();
+                while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
+                    if self.peek_kind() == TokenKind::Underscore {
+                        self.bump();
+                        parts.push("_".to_string());
+                    } else if self.peek_kind() == TokenKind::Ident {
+                        parts.push(self.bump().lexeme.clone());
+                    } else {
+                        let (name, _) = self.expect_ident("循环模式变量")?;
+                        parts.push(name);
+                    }
+                    if self.peek_kind() == TokenKind::Comma {
+                        self.bump();
+                    } else {
+                        break;
+                    }
+                }
+                if self.expect_token(TokenKind::RParen, "`)`").is_none() {
+                    self.in_header_expr = prev;
+                    return None;
+                }
+                format!("({})", parts.join(", "))
+            } else if self.peek_kind() == TokenKind::Underscore {
+                self.bump();
+                "_".to_string()
             } else {
-                self.expect_ident("循环变量")?
+                let (v, _) = self.expect_ident("循环变量")?;
+                v
             };
             self.bump(); // consume `in`
             let Some(iter) = self.parse_expr() else {
@@ -1938,7 +1957,6 @@ impl<'a> Parser<'a> {
         })
     }
 
-
     fn parse_when_expr(&mut self) -> Option<WhenExpr> {
         let kw = self.bump();
         let prev = self.in_header_expr;
@@ -1975,7 +1993,6 @@ impl<'a> Parser<'a> {
         })
     }
 
-
     fn parse_match_expr(&mut self) -> Option<MatchExpr> {
         let kw = self.bump();
         let prev = self.in_header_expr;
@@ -1986,8 +2003,11 @@ impl<'a> Parser<'a> {
             return None;
         }
         self.expect_token(TokenKind::LBrace, "`{`")?;
-        let mut arms =
-            Vec::with_capacity(if self.peek_kind() == TokenKind::RBrace { 0 } else { 4 });
+        let mut arms = Vec::with_capacity(if self.peek_kind() == TokenKind::RBrace {
+            0
+        } else {
+            4
+        });
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let first_pattern = self.parse_pattern()?;
             let mut patterns = vec![first_pattern];
@@ -2039,7 +2059,6 @@ impl<'a> Parser<'a> {
             span: kw.span.merge(close.span),
         })
     }
-
 
     fn parse_pattern(&mut self) -> Option<Pattern> {
         if !self.enter_depth() {
@@ -2102,8 +2121,7 @@ impl<'a> Parser<'a> {
                 if self.peek_kind() == TokenKind::Dot {
                     self.bump();
                     let (vname, vspan) = self.expect_ident("变体模式")?;
-                    let mut full_name =
-                        String::with_capacity(tok.lexeme.len() + 1 + vname.len());
+                    let mut full_name = String::with_capacity(tok.lexeme.len() + 1 + vname.len());
                     full_name.push_str(&tok.lexeme);
                     full_name.push('.');
                     full_name.push_str(&vname);
@@ -2135,7 +2153,6 @@ impl<'a> Parser<'a> {
             }
         }
     }
-
 
     /// 解析构造模式字段列表，支持 ADR-074 尾部 `..` 字段省略语法（如 `Order(id, ..)`）。
     fn parse_pattern_construct_fields(&mut self, name: String, name_span: Span) -> Option<Pattern> {
@@ -2192,7 +2209,6 @@ impl<'a> Parser<'a> {
         })
     }
 
-
     fn parse_expr(&mut self) -> Option<Expr> {
         if !self.enter_depth() {
             return None;
@@ -2213,7 +2229,9 @@ impl<'a> Parser<'a> {
                             args: vec![CallArg::Positional(cur)],
                             span,
                         }),
-                        Expr::Call { callee, mut args, .. } => {
+                        Expr::Call {
+                            callee, mut args, ..
+                        } => {
                             args.insert(0, CallArg::Positional(cur));
                             Some(Expr::Call { callee, args, span })
                         }
@@ -2232,7 +2250,6 @@ impl<'a> Parser<'a> {
         lhs
     }
 
-
     fn parse_logic_or(&mut self) -> Option<Expr> {
         let mut lhs = self.parse_logic_and()?;
         while self.peek_kind() == TokenKind::OrOr {
@@ -2249,7 +2266,6 @@ impl<'a> Parser<'a> {
         Some(lhs)
     }
 
-
     fn parse_logic_and(&mut self) -> Option<Expr> {
         let mut lhs = self.parse_equality()?;
         while self.peek_kind() == TokenKind::AndAnd {
@@ -2265,7 +2281,6 @@ impl<'a> Parser<'a> {
         }
         Some(lhs)
     }
-
 
     fn parse_equality(&mut self) -> Option<Expr> {
         let mut lhs = self.parse_comparison()?;
@@ -2286,7 +2301,6 @@ impl<'a> Parser<'a> {
         }
         Some(lhs)
     }
-
 
     fn parse_comparison(&mut self) -> Option<Expr> {
         let lhs = self.parse_range()?;
@@ -2333,7 +2347,6 @@ impl<'a> Parser<'a> {
         Some(expr)
     }
 
-
     fn parse_range(&mut self) -> Option<Expr> {
         let lhs = self.parse_additive()?;
         let op = match self.peek_kind() {
@@ -2356,7 +2369,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-
     fn parse_additive(&mut self) -> Option<Expr> {
         let mut lhs = self.parse_multiplicative()?;
         while let Some(op) = match self.peek_kind() {
@@ -2376,7 +2388,6 @@ impl<'a> Parser<'a> {
         }
         Some(lhs)
     }
-
 
     fn parse_multiplicative(&mut self) -> Option<Expr> {
         let mut lhs = self.parse_unary()?;
@@ -2398,7 +2409,6 @@ impl<'a> Parser<'a> {
         }
         Some(lhs)
     }
-
 
     fn parse_unary(&mut self) -> Option<Expr> {
         if !self.enter_depth() {
@@ -2435,7 +2445,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-
     /// 判断 `.` 后是否已遇到换行或块/分隔边界，触发 LSP 实时联想残缺输入恢复。
     fn is_incomplete_dot_boundary(&self, dot_span: Span) -> bool {
         let next = self.peek();
@@ -2452,7 +2461,6 @@ impl<'a> Parser<'a> {
             || (self.in_header_expr && next.kind == TokenKind::LBrace)
     }
 
-
     /// 解析 ADR-074 前导点变体表达式 `.Variant` / `.Variant(...)`，
     /// 并在 `== .` / `else .` 后遇换行或 `}` 时恢复为 `IncompleteLeadingDotVariant`。
     fn parse_leading_dot_variant(&mut self) -> Option<Expr> {
@@ -2463,9 +2471,7 @@ impl<'a> Parser<'a> {
                 "前导点变体 `.` 后缺少变体标识符（已触发 LSP 残缺输入恢复）",
                 dot_tok.span,
             );
-            return Some(Expr::IncompleteLeadingDotVariant {
-                span: dot_tok.span,
-            });
+            return Some(Expr::IncompleteLeadingDotVariant { span: dot_tok.span });
         }
         let (variant, vspan) = self.expect_ident("前导点变体")?;
         let mut type_name = String::with_capacity(1 + variant.len());
@@ -2491,7 +2497,6 @@ impl<'a> Parser<'a> {
             })
         }
     }
-
 
     fn parse_postfix(&mut self) -> Option<Expr> {
         let mut expr = self.parse_primary()?;
@@ -2566,7 +2571,6 @@ impl<'a> Parser<'a> {
         Some(expr)
     }
 
-
     fn reject_trailing_closure_if_present(&mut self) {
         if !self.in_header_expr && self.peek_kind() == TokenKind::LBrace {
             let tok = self.peek();
@@ -2577,7 +2581,6 @@ impl<'a> Parser<'a> {
             );
         }
     }
-
 
     fn parse_primary(&mut self) -> Option<Expr> {
         match self.peek_kind() {
@@ -2706,7 +2709,6 @@ impl<'a> Parser<'a> {
                     };
                 }
 
-
                 if self.peek_kind() == TokenKind::LParen {
                     self.bump();
                     let mut args = self.parse_arg_list();
@@ -2714,19 +2716,15 @@ impl<'a> Parser<'a> {
                     self.reject_trailing_closure_if_present();
                     let span = tok.span.merge(close.span);
 
-
                     // `Set([...])` 集合字面量
                     if tok.lexeme == "Set"
                         && args.len() == 1
                         && matches!(&args[0], CallArg::Positional(Expr::ListLit { .. }))
-                    {
-                        if let Some(CallArg::Positional(Expr::ListLit { elements, .. })) =
+                        && let Some(CallArg::Positional(Expr::ListLit { elements, .. })) =
                             args.pop()
-                        {
-                            return Some(Expr::SetLit { elements, span });
-                        }
+                    {
+                        return Some(Expr::SetLit { elements, span });
                     }
-
 
                     // FE-01 括号构造语法：大写首字母类型名 `Vault(k: v)`
                     if tok
@@ -2741,7 +2739,6 @@ impl<'a> Parser<'a> {
                             span,
                         });
                     }
-
 
                     Some(Expr::Call {
                         callee: tok.lexeme.clone(),
@@ -2768,7 +2765,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-
     /// 真 LL(1) 左因子分解：`[]`、`[:]`、`[a, b]`、`[k: v]`。
     fn parse_bracket_lit(&mut self) -> Option<Expr> {
         let open = self.bump(); // `[`
@@ -2787,7 +2783,6 @@ impl<'a> Parser<'a> {
                 span: open.span.merge(close.span),
             });
         }
-
 
         let first = self.parse_expr()?;
         if self.peek_kind() == TokenKind::Colon {
@@ -2826,11 +2821,13 @@ impl<'a> Parser<'a> {
         }
     }
 
-
     /// 真 LL(1) 左因子分解参数列表：支持位置参数、命名参数 `k: v` 与记录展开更新 `..base`。
     fn parse_arg_list(&mut self) -> Vec<CallArg> {
-        let mut args =
-            Vec::with_capacity(if self.peek_kind() == TokenKind::RParen { 0 } else { 4 });
+        let mut args = Vec::with_capacity(if self.peek_kind() == TokenKind::RParen {
+            0
+        } else {
+            4
+        });
         while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
             if self.peek_kind() == TokenKind::DotDot {
                 let dotdot = self.bump();
@@ -2888,7 +2885,6 @@ impl<'a> Parser<'a> {
     }
 }
 
-
 /// P-1 CST 静态检查上下文：校验和类型 `match` 穷尽性与纯函数效应边界。
 struct P1CstStaticContext<'a> {
     enum_variants: BTreeMap<&'a str, BTreeSet<&'a str>>,
@@ -2929,10 +2925,8 @@ fn check_p1_cst_exhaustiveness_and_effects(
                     ctx.fn_effects.insert(f.name.as_str(), effs);
                 }
             }
-            CstItem::Unit(_)
-            | CstItem::Decide(_)
-            | CstItem::Invariant(_)
-            | CstItem::TopBind(_) => {}
+            CstItem::Unit(_) | CstItem::Decide(_) | CstItem::Invariant(_) | CstItem::TopBind(_) => {
+            }
         }
     }
 
@@ -3100,7 +3094,9 @@ fn resolve_scrutinee_enum<'a>(
     match scrutinee {
         Expr::Ident { name, .. } => {
             let ty = var_types.get(name)?;
-            ctx.enum_variants.get_key_value(ty.as_str()).map(|(k, _)| *k)
+            ctx.enum_variants
+                .get_key_value(ty.as_str())
+                .map(|(k, _)| *k)
         }
         Expr::FieldAccess {
             receiver, field, ..
@@ -3137,47 +3133,39 @@ fn check_p1_match_static(
     let has_catch_all = m.arms.iter().any(|arm| match &arm.pattern {
         Pattern::Wildcard(_) => true,
         Pattern::Ident(name, _) => {
-            !name.starts_with('.')
-                && name
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_ascii_lowercase())
+            !name.starts_with('.') && name.chars().next().is_some_and(|c| c.is_ascii_lowercase())
         }
         Pattern::Literal(_, _) | Pattern::Construct { .. } => false,
     });
 
-    if !has_catch_all {
-        if let Some(enum_name) = resolve_scrutinee_enum(&m.scrutinee, var_types, ctx) {
-            if let Some(expected_variants) = ctx.enum_variants.get(enum_name) {
-                let mut covered: BTreeSet<&str> = BTreeSet::new();
-                for arm in &m.arms {
-                    match &arm.pattern {
-                        Pattern::Construct { name, .. } => {
-                            let v = name.rsplit('.').next().unwrap_or(name.as_str());
-                            covered.insert(v);
-                        }
-                        Pattern::Ident(name, _) => {
-                            let v = name.rsplit('.').next().unwrap_or(name.as_str());
-                            covered.insert(v);
-                        }
-                        Pattern::Wildcard(_) | Pattern::Literal(_, _) => {}
-                    }
+    if !has_catch_all
+        && let Some(enum_name) = resolve_scrutinee_enum(&m.scrutinee, var_types, ctx)
+        && let Some(expected_variants) = ctx.enum_variants.get(enum_name)
+    {
+        let mut covered: BTreeSet<&str> = BTreeSet::new();
+        for arm in &m.arms {
+            match &arm.pattern {
+                Pattern::Construct { name, .. } => {
+                    let v = name.rsplit('.').next().unwrap_or(name.as_str());
+                    covered.insert(v);
                 }
-                let missing: Vec<&str> = expected_variants
-                    .difference(&covered)
-                    .copied()
-                    .collect();
-                if !missing.is_empty() {
-                    diagnostics.push(ParseDiagnostic {
-                        code: "E-TYP-NON-EXHAUSTIVE-MATCH",
-                        message: format!(
-                            "函数 `{fn_name}` 中对 `{enum_name}` 的 `match` 非穷尽，缺少变体 {}",
-                            missing.join(", ")
-                        ),
-                        span: m.span,
-                    });
+                Pattern::Ident(name, _) => {
+                    let v = name.rsplit('.').next().unwrap_or(name.as_str());
+                    covered.insert(v);
                 }
+                Pattern::Wildcard(_) | Pattern::Literal(_, _) => {}
             }
+        }
+        let missing: Vec<&str> = expected_variants.difference(&covered).copied().collect();
+        if !missing.is_empty() {
+            diagnostics.push(ParseDiagnostic {
+                code: "E-TYP-NON-EXHAUSTIVE-MATCH",
+                message: format!(
+                    "函数 `{fn_name}` 中对 `{enum_name}` 的 `match` 非穷尽，缺少变体 {}",
+                    missing.join(", ")
+                ),
+                span: m.span,
+            });
         }
     }
 
@@ -3207,14 +3195,7 @@ fn check_p1_call_args_static(
                 check_p1_expr_static(fn_name, e, var_types, allowed_effects, ctx, diagnostics);
             }
             CallArg::Named { value, .. } => {
-                check_p1_expr_static(
-                    fn_name,
-                    value,
-                    var_types,
-                    allowed_effects,
-                    ctx,
-                    diagnostics,
-                );
+                check_p1_expr_static(fn_name, value, var_types, allowed_effects, ctx, diagnostics);
             }
         }
     }
@@ -3275,18 +3256,17 @@ fn check_p1_expr_static(
             args,
             span,
         } => {
-            if let Expr::Ident { name, .. } = receiver.as_ref() {
-                if ctx.declared_ports.contains(name.as_str())
-                    && !effect_is_allowed(allowed_effects, name.as_str())
-                {
-                    diagnostics.push(ParseDiagnostic {
-                        code: "E-EFF-CORE-M0-IMPURE",
-                        message: format!(
-                            "纯函数 `{fn_name}` 未声明端口效应 `! {name}`，禁止调用 `{name}.{method}`"
-                        ),
-                        span: *span,
-                    });
-                }
+            if let Expr::Ident { name, .. } = receiver.as_ref()
+                && ctx.declared_ports.contains(name.as_str())
+                && !effect_is_allowed(allowed_effects, name.as_str())
+            {
+                diagnostics.push(ParseDiagnostic {
+                    code: "E-EFF-CORE-M0-IMPURE",
+                    message: format!(
+                        "纯函数 `{fn_name}` 未声明端口效应 `! {name}`，禁止调用 `{name}.{method}`"
+                    ),
+                    span: *span,
+                });
             }
             check_p1_expr_static(
                 fn_name,
@@ -3337,7 +3317,6 @@ fn check_p1_expr_static(
     }
 }
 
-
 impl CstType {
     pub fn span(&self) -> Span {
         match self {
@@ -3349,7 +3328,6 @@ impl CstType {
     }
 }
 
-
 impl Pattern {
     pub fn span(&self) -> Span {
         match self {
@@ -3360,7 +3338,6 @@ impl Pattern {
         }
     }
 }
-
 
 fn write_cst_type(ty: &CstType, out: &mut String) {
     match ty {
@@ -3393,18 +3370,16 @@ fn write_cst_type(ty: &CstType, out: &mut String) {
     }
 }
 
-
 fn format_cst_type(ty: &CstType) -> String {
-    if let CstType::Named { name, args, .. } = ty {
-        if args.is_empty() {
-            return name.clone();
-        }
+    if let CstType::Named { name, args, .. } = ty
+        && args.is_empty()
+    {
+        return name.clone();
     }
     let mut out = String::with_capacity(24);
     write_cst_type(ty, &mut out);
     out
 }
-
 
 fn format_token_slice(tokens: &[Token]) -> String {
     let cap: usize = tokens
@@ -3427,7 +3402,6 @@ fn format_token_slice(tokens: &[Token]) -> String {
     out
 }
 
-
 /// ADR-072 / ADR-073 P-1 零重载表层禁止的遗留膨胀顶层声明关键字。
 const P1_FORBIDDEN_TOP_LEVEL_KEYWORDS: [&str; 15] = [
     "pub",
@@ -3447,15 +3421,19 @@ const P1_FORBIDDEN_TOP_LEVEL_KEYWORDS: [&str; 15] = [
     "return",
 ];
 
-
 /// 静态校验源码是否满足 ADR-072 / ADR-073 锁定的 P-1 22 词零重载物理边界契约。
 ///
 /// 校验规则（自动跳过字符串字面量与 `//` 单行注释，零 `unwrap()` 风险）：
-/// - 禁止分号 `;`（`E-SYN-P1-FORBIDDEN-SEMICOLON`）；
-/// - 禁止 `@` 属性前缀（`E-SYN-P1-FORBIDDEN-ATTR`）；
-/// - 禁止 `/*` 块注释（`E-SYN-P1-FORBIDDEN-BLOCK-COMMENT`）；
-/// - 禁止 `?.` 可选链操作符（`E-SYN-P1-FORBIDDEN-OPT-CHAIN`）；
-/// - 禁止遗留膨胀关键字顶层声明（`E-SYN-P1-FORBIDDEN-LEGACY-DECL`）。
+///
+///   禁止分号 `;`（`E-SYN-P1-FORBIDDEN-SEMICOLON`）；
+///
+///   禁止 `@` 属性前缀（`E-SYN-P1-FORBIDDEN-ATTR`）；
+///
+///   禁止 `/*` 块注释（`E-SYN-P1-FORBIDDEN-BLOCK-COMMENT`）；
+///
+///   禁止 `?.` 可选链操作符（`E-SYN-P1-FORBIDDEN-OPT-CHAIN`）；
+///
+///   禁止遗留膨胀关键字顶层声明（`E-SYN-P1-FORBIDDEN-LEGACY-DECL`）。
 pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -3615,7 +3593,6 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
     }
 }
 
-
 #[cfg(test)]
 mod p1_zero_overload_surface_tests {
     use super::validate_p1_zero_overload_surface;
@@ -3644,12 +3621,14 @@ fn move_x(p: Point, dx: Int) -> Point {
 
     #[test]
     fn rejects_forbidden_semicolon_attr_block_comment_and_opt_chain() {
-        let src = "@derive(Eq)\n/* legacy */\nfn f(a: Box) -> Int {\n    bind x = a?.v;\n    x\n}\n";
+        let src =
+            "@derive(Eq)\n/* legacy */\nfn f(a: Box) -> Int {\n    bind x = a?.v;\n    x\n}\n";
         let Err(errs) = validate_p1_zero_overload_surface(src) else {
             panic!("预期检测到 P-1 物理边界违规");
         };
         assert!(
-            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")),
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")),
             "应报告 @ 属性违规: {errs:?}"
         );
         assert!(
@@ -3695,7 +3674,6 @@ fn move_x(p: Point, dx: Int) -> Point {
         assert!(errs[0].starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:1:26:"));
     }
 }
-
 
 #[cfg(test)]
 mod p1_ll1_cst_parser_tests {
@@ -3890,9 +3868,7 @@ fn bad_continue(x: Int) -> Int {
 }
 #[cfg(test)]
 mod adr074_syntax_and_lsp_recovery_tests {
-    use super::{
-        BinaryOp, CallArg, CstItem, Expr, InvariantKind, Literal, Pattern, Stmt, parse,
-    };
+    use super::{BinaryOp, CallArg, CstItem, Expr, InvariantKind, Literal, Pattern, Stmt, parse};
     use crate::v27_unified_lexer::lex;
 
     #[test]
@@ -4104,7 +4080,9 @@ decide lookup(m: Grid, cube: Cube, arr: [Int], i: Int, j: Int, k: Int) -> Int {
                     extra_indices,
                     ..
                 } => {
-                    assert!(matches!(index.as_ref(), Expr::Literal(Literal::Int(v), _) if v == "0"));
+                    assert!(
+                        matches!(index.as_ref(), Expr::Literal(Literal::Int(v), _) if v == "0")
+                    );
                     assert!(extra_indices.is_empty());
                 }
                 other => panic!("期望一维 Expr::Index，实际: {other:?}"),
@@ -4209,7 +4187,12 @@ decide complete_member_rbrace(user: User) -> Int {
         let CstItem::Fn(f) = &cst.items[0] else {
             panic!("期望 CstItem::Fn");
         };
-        assert_eq!(f.body.stmts.len(), 3, "后续语句不应被丢弃: {:?}", f.body.stmts);
+        assert_eq!(
+            f.body.stmts.len(),
+            3,
+            "后续语句不应被丢弃: {:?}",
+            f.body.stmts
+        );
         assert!(matches!(
             &f.body.stmts[0],
             Stmt::Bind(b) if matches!(
@@ -4273,7 +4256,12 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         let CstItem::Fn(f) = &cst.items[0] else {
             panic!("期望 CstItem::Fn");
         };
-        assert_eq!(f.body.stmts.len(), 2, "后续语句不应被丢弃: {:?}", f.body.stmts);
+        assert_eq!(
+            f.body.stmts.len(),
+            2,
+            "后续语句不应被丢弃: {:?}",
+            f.body.stmts
+        );
         assert!(matches!(
             &f.body.stmts[0],
             Stmt::Bind(b) if matches!(

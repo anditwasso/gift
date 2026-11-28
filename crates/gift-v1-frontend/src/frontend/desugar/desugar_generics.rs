@@ -8,22 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::desugar_types::{
-    DesugarStats,
-    FileDecls,
-    RawKind,
-    RawTok,
-    count_token_newlines,
-    diag,
-    find_matching_delim,
-    find_top_level_punct,
-    lex_lossless,
-    next_sig,
-    pad_newlines,
-    prev_sig,
-    render_tokens,
-    render_tokens_trimmed,
-    split_top_level_by_punct,
-    split_top_level_semis,
+    DesugarStats, FileDecls, RawKind, RawTok, count_token_newlines, diag, find_matching_delim,
+    find_top_level_punct, lex_lossless, next_sig, pad_newlines, prev_sig, render_tokens,
+    render_tokens_trimmed, split_top_level_by_punct, split_top_level_semis,
 };
 
 // ============================================================================
@@ -166,8 +153,10 @@ impl<'a> RecordMonoContext<'a> {
                 ));
             }
             self.known_concrete_records.insert(mangled.clone());
-            self.mangled_to_args
-                .insert(mangled.clone(), (rec_name.to_string(), concrete_tys.clone()));
+            self.mangled_to_args.insert(
+                mangled.clone(),
+                (rec_name.to_string(), concrete_tys.clone()),
+            );
             if let Some(tmpl) = self.templates.get(rec_name) {
                 let mut subst = BTreeMap::new();
                 for (tp, concrete) in tmpl.type_params.iter().zip(concrete_tys.iter()) {
@@ -204,11 +193,10 @@ fn resolve_field_access_chain(
         if slice[field_idx].kind != RawKind::Ident {
             break;
         }
-        if let Some(fty) = record_field_types.get(&(cur_ty.clone(), slice[field_idx].text.clone())) {
+        {
+            let fty = record_field_types.get(&(cur_ty.clone(), slice[field_idx].text.clone()))?;
             cur_ty = fty.clone();
             cursor = field_idx;
-        } else {
-            return None;
         }
     }
     Some(cur_ty)
@@ -223,12 +211,12 @@ fn infer_record_expr_type(
     let last = prev_sig(expr_toks, expr_toks.len())?;
     let slice = &expr_toks[first..=last];
 
-    if slice[0].is_punct("(") && slice[slice.len() - 1].is_punct(")") {
-        if let Some(rp) = find_matching_delim(slice, 0, "(", ")") {
-            if rp == slice.len() - 1 {
-                return infer_record_expr_type(&slice[1..rp], var_types, ctx);
-            }
-        }
+    if slice[0].is_punct("(")
+        && slice[slice.len() - 1].is_punct(")")
+        && let Some(rp) = find_matching_delim(slice, 0, "(", ")")
+        && rp == slice.len() - 1
+    {
+        return infer_record_expr_type(&slice[1..rp], var_types, ctx);
     }
 
     let mut paren: usize = 0;
@@ -255,18 +243,14 @@ fn infer_record_expr_type(
                             slice[after].is_punct("(") || slice[after].is_punct("{")
                         })
                     });
-                if is_generic_args {
-                    if let Some((_, gt)) = parse_explicit_type_args(slice, idx) {
-                        idx = gt + 1;
-                        continue;
-                    }
+                if is_generic_args && let Some((_, gt)) = parse_explicit_type_args(slice, idx) {
+                    idx = gt + 1;
+                    continue;
                 }
                 has_cmp = true;
             } else if matches!(t.text.as_str(), "==" | "!=" | "<=" | ">" | ">=") {
                 has_cmp = true;
-            } else if idx > 0
-                && matches!(t.text.as_str(), "+" | "-" | "*" | "+?" | "-?" | "*?")
-            {
+            } else if idx > 0 && matches!(t.text.as_str(), "+" | "-" | "*" | "+?" | "-?" | "*?") {
                 has_arith = true;
             }
         }
@@ -294,14 +278,13 @@ fn infer_record_expr_type(
         };
     }
 
-    if slice[0].is_punct("{") {
-        if let Some(rb) = find_matching_delim(slice, 0, "{", "}") {
-            if rb == slice.len() - 1 {
-                let stmts = split_top_level_semis(&slice[1..rb]);
-                if let Some(tail) = stmts.last() {
-                    return infer_record_expr_type(tail, var_types, ctx);
-                }
-            }
+    if slice[0].is_punct("{")
+        && let Some(rb) = find_matching_delim(slice, 0, "{", "}")
+        && rb == slice.len() - 1
+    {
+        let stmts = split_top_level_semis(&slice[1..rb]);
+        if let Some(tail) = stmts.last() {
+            return infer_record_expr_type(tail, var_types, ctx);
         }
     }
 
@@ -361,24 +344,24 @@ fn infer_record_expr_type(
             {
                 return Some(head.clone());
             }
-            if slice[next].is_punct("(") {
-                if let Some(ret) = ctx.fn_rets.get(head) {
-                    let norm_ret = normalize_generic_record_type_str(ret, ctx.templates);
-                    if let Some(rp) = find_matching_delim(slice, next, "(", ")") {
-                        return resolve_field_access_chain(
-                            slice,
-                            rp,
-                            &norm_ret,
-                            &ctx.record_field_types,
-                        );
-                    }
-                    return Some(norm_ret);
+            if slice[next].is_punct("(")
+                && let Some(ret) = ctx.fn_rets.get(head)
+            {
+                let norm_ret = normalize_generic_record_type_str(ret, ctx.templates);
+                if let Some(rp) = find_matching_delim(slice, next, "(", ")") {
+                    return resolve_field_access_chain(
+                        slice,
+                        rp,
+                        &norm_ret,
+                        &ctx.record_field_types,
+                    );
                 }
+                return Some(norm_ret);
             }
-            if slice[next].is_punct(".") {
-                if let Some(base_ty) = var_types.get(head) {
-                    return resolve_field_access_chain(slice, 0, base_ty, &ctx.record_field_types);
-                }
+            if slice[next].is_punct(".")
+                && let Some(base_ty) = var_types.get(head)
+            {
+                return resolve_field_access_chain(slice, 0, base_ty, &ctx.record_field_types);
             }
         }
     }
@@ -409,71 +392,61 @@ fn rewrite_record_slice(
 
     while i < toks.len() {
         // Track `let name [: Ty] = rhs;` and `var name [: Ty] = rhs;`
-        if toks[i].is_ident("let") || toks[i].is_ident("var") {
-            if let Some(name_idx) = next_sig(toks, i + 1) {
-                if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                    if let Some((eq_idx, semi_idx)) = find_stmt_eq_and_semi(toks, name_idx + 1) {
-                        let var_name = toks[name_idx].text.clone();
-                        let colon_opt = next_sig(toks, name_idx + 1)
-                            .filter(|&c_idx| c_idx < eq_idx && toks[c_idx].is_punct(":"));
+        if (toks[i].is_ident("let") || toks[i].is_ident("var"))
+            && let Some(name_idx) = next_sig(toks, i + 1)
+            && toks[name_idx].kind == RawKind::Ident
+            && !toks[name_idx].is_keyword()
+            && let Some((eq_idx, semi_idx)) = find_stmt_eq_and_semi(toks, name_idx + 1)
+        {
+            let var_name = toks[name_idx].text.clone();
+            let colon_opt = next_sig(toks, name_idx + 1)
+                .filter(|&c_idx| c_idx < eq_idx && toks[c_idx].is_punct(":"));
 
-                        let (header_rewritten, explicit_ty) = if let Some(c_idx) = colon_opt {
-                            let ty_rewritten = rewrite_record_slice(
-                                &toks[c_idx + 1..eq_idx],
-                                &var_types,
-                                in_scope_tps,
-                                ctx,
-                            )?;
-                            let trimmed_ty = ty_rewritten.trim().to_string();
-                            let header = format!(
-                                "{}{}{}",
-                                render_tokens(&toks[i..=c_idx]),
-                                ty_rewritten,
-                                toks[eq_idx].text
-                            );
-                            let opt_ty = if trimmed_ty.is_empty() {
-                                None
-                            } else {
-                                Some(trimmed_ty)
-                            };
-                            (header, opt_ty)
-                        } else {
-                            (render_tokens(&toks[i..=eq_idx]), None)
-                        };
+            let (header_rewritten, explicit_ty) = if let Some(c_idx) = colon_opt {
+                let ty_rewritten =
+                    rewrite_record_slice(&toks[c_idx + 1..eq_idx], &var_types, in_scope_tps, ctx)?;
+                let trimmed_ty = ty_rewritten.trim().to_string();
+                let header = format!(
+                    "{}{}{}",
+                    render_tokens(&toks[i..=c_idx]),
+                    ty_rewritten,
+                    toks[eq_idx].text
+                );
+                let opt_ty = if trimmed_ty.is_empty() {
+                    None
+                } else {
+                    Some(trimmed_ty)
+                };
+                (header, opt_ty)
+            } else {
+                (render_tokens(&toks[i..=eq_idx]), None)
+            };
 
-                        let rhs_rewritten = rewrite_record_slice(
-                            &toks[eq_idx + 1..semi_idx],
-                            &var_types,
-                            in_scope_tps,
-                            ctx,
-                        )?;
+            let rhs_rewritten =
+                rewrite_record_slice(&toks[eq_idx + 1..semi_idx], &var_types, in_scope_tps, ctx)?;
 
-                        if let Some(ty) = explicit_ty {
-                            var_types.insert(var_name, ty);
-                        } else if let Ok(rhs_toks) = lex_lossless(&rhs_rewritten) {
-                            if let Some(inferred) =
-                                infer_record_expr_type(&rhs_toks, &var_types, ctx)
-                            {
-                                var_types.insert(var_name, inferred);
-                            }
-                        }
-
-                        out.push_str(&header_rewritten);
-                        out.push_str(&rhs_rewritten);
-                        out.push_str(&toks[semi_idx].text);
-                        i = semi_idx + 1;
-                        continue;
-                    }
-                }
+            if let Some(ty) = explicit_ty {
+                var_types.insert(var_name, ty);
+            } else if let Ok(rhs_toks) = lex_lossless(&rhs_rewritten)
+                && let Some(inferred) = infer_record_expr_type(&rhs_toks, &var_types, ctx)
+            {
+                var_types.insert(var_name, inferred);
             }
+
+            out.push_str(&header_rewritten);
+            out.push_str(&rhs_rewritten);
+            out.push_str(&toks[semi_idx].text);
+            i = semi_idx + 1;
+            continue;
         }
 
         // Track `for v in ...`
         if toks[i].is_ident("for") {
-            if let Some(v_idx) = next_sig(toks, i + 1) {
-                if toks[v_idx].kind == RawKind::Ident && !toks[v_idx].is_keyword() {
-                    var_types.insert(toks[v_idx].text.clone(), "Int".to_string());
-                }
+            if let Some(v_idx) = next_sig(toks, i + 1)
+                && toks[v_idx].kind == RawKind::Ident
+                && !toks[v_idx].is_keyword()
+            {
+                var_types.insert(toks[v_idx].text.clone(), "Int".to_string());
             }
             out.push_str(&toks[i].text);
             i += 1;
@@ -481,16 +454,15 @@ fn rewrite_record_slice(
         }
 
         // Recurse into `{ ... }` blocks with a cloned lexical scope
-        if toks[i].is_punct("{") {
-            if let Some(rb) = find_matching_delim(toks, i, "{", "}") {
-                out.push_str(&toks[i].text);
-                let inner_out =
-                    rewrite_record_slice(&toks[i + 1..rb], &var_types, in_scope_tps, ctx)?;
-                out.push_str(&inner_out);
-                out.push_str(&toks[rb].text);
-                i = rb + 1;
-                continue;
-            }
+        if toks[i].is_punct("{")
+            && let Some(rb) = find_matching_delim(toks, i, "{", "}")
+        {
+            out.push_str(&toks[i].text);
+            let inner_out = rewrite_record_slice(&toks[i + 1..rb], &var_types, in_scope_tps, ctx)?;
+            out.push_str(&inner_out);
+            out.push_str(&toks[rb].text);
+            i = rb + 1;
+            continue;
         }
 
         // Generic record reference: `RecName<Arg1, ...>` (type annotation or explicit construction)
@@ -503,195 +475,171 @@ fn rewrite_record_slice(
                 toks[p].is_punct(".") || toks[p].is_punct("::") || toks[p].is_ident("type")
             });
 
-            if !is_member_or_decl {
-                if let Some(next_idx) = next_sig(toks, i + 1) {
-                    // Explicit type arguments: `RecName<T1, T2>` (optionally followed by `{ ... }`)
-                    if toks[next_idx].is_punct("<") {
-                        if let Some((raw_args, gt_idx)) =
-                            parse_explicit_type_args(toks, next_idx)
-                        {
-                            let tmpl = ctx.templates[&toks[i].text].clone();
-                            let mut resolved_args = Vec::with_capacity(raw_args.len());
-                            for raw in &raw_args {
-                                resolved_args.push(rewrite_record_type_str(
-                                    raw,
-                                    in_scope_tps,
-                                    ctx,
-                                )?);
-                            }
+            if !is_member_or_decl && let Some(next_idx) = next_sig(toks, i + 1) {
+                // Explicit type arguments: `RecName<T1, T2>` (optionally followed by `{ ... }`)
+                if toks[next_idx].is_punct("<")
+                    && let Some((raw_args, gt_idx)) = parse_explicit_type_args(toks, next_idx)
+                {
+                    let tmpl = ctx.templates[&toks[i].text].clone();
+                    let mut resolved_args = Vec::with_capacity(raw_args.len());
+                    for raw in &raw_args {
+                        resolved_args.push(rewrite_record_type_str(raw, in_scope_tps, ctx)?);
+                    }
 
-                            if resolved_args.len() != tmpl.type_params.len() {
-                                return Err(diag(
-                                    "E-TYP-GENERIC-ARITY",
-                                    format!(
-                                        "generic record `{}` expects {} type argument(s), found {}",
-                                        tmpl.name,
-                                        tmpl.type_params.len(),
-                                        resolved_args.len()
-                                    ),
-                                    toks[i].line,
-                                    toks[i].col,
-                                ));
-                            }
+                    if resolved_args.len() != tmpl.type_params.len() {
+                        return Err(diag(
+                            "E-TYP-GENERIC-ARITY",
+                            format!(
+                                "generic record `{}` expects {} type argument(s), found {}",
+                                tmpl.name,
+                                tmpl.type_params.len(),
+                                resolved_args.len()
+                            ),
+                            toks[i].line,
+                            toks[i].col,
+                        ));
+                    }
 
-                            if resolved_args
-                                .iter()
-                                .any(|a| type_str_mentions_any_tp(a, in_scope_tps))
+                    if resolved_args
+                        .iter()
+                        .any(|a| type_str_mentions_any_tp(a, in_scope_tps))
+                    {
+                        out.push_str(&format!("{}<{}>", tmpl.name, resolved_args.join(", ")));
+                        i = gt_idx + 1;
+                        continue;
+                    }
+
+                    let mangled = ctx.request_instantiation(
+                        &tmpl.name,
+                        resolved_args,
+                        toks[i].line,
+                        toks[i].col,
+                    )?;
+                    out.push_str(&mangled);
+                    i = gt_idx + 1;
+                    continue;
+                }
+
+                // Inferred record construction: `RecName { f1: e1, f2: e2 }`
+                if toks[next_idx].is_punct("{")
+                    && let Some(rb) = find_matching_delim(toks, next_idx, "{", "}")
+                {
+                    let tmpl = ctx.templates[&toks[i].text].clone();
+                    let fields_inner = &toks[next_idx + 1..rb];
+                    let entry_ranges = split_top_level_by_punct(fields_inner, ",");
+
+                    let mut rewritten_entries = Vec::with_capacity(entry_ranges.len());
+                    let mut inferred_map: BTreeMap<String, String> = BTreeMap::new();
+
+                    for &(es, ee) in &entry_ranges {
+                        let entry = &fields_inner[es..ee];
+                        let Some(first_e) = next_sig(entry, 0) else {
+                            rewritten_entries.push(render_tokens(entry));
+                            continue;
+                        };
+
+                        // Spread entry `..base`
+                        if entry[first_e].is_punct("..") {
+                            let base_rewritten = rewrite_record_slice(
+                                &entry[first_e + 1..],
+                                &var_types,
+                                in_scope_tps,
+                                ctx,
+                            )?;
+                            if let Ok(base_toks) = lex_lossless(&base_rewritten)
+                                && let Some(base_ty) =
+                                    infer_record_expr_type(&base_toks, &var_types, ctx)
+                                && let Some((orig_rec, orig_args)) =
+                                    ctx.mangled_to_args.get(&base_ty)
+                                && orig_rec == &tmpl.name
                             {
-                                out.push_str(&format!(
-                                    "{}<{}>",
-                                    tmpl.name,
-                                    resolved_args.join(", ")
-                                ));
-                                i = gt_idx + 1;
-                                continue;
-                            }
-
-                            let mangled = ctx.request_instantiation(
-                                &tmpl.name,
-                                resolved_args,
-                                toks[i].line,
-                                toks[i].col,
-                            )?;
-                            out.push_str(&mangled);
-                            i = gt_idx + 1;
-                            continue;
-                        }
-                    }
-
-                    // Inferred record construction: `RecName { f1: e1, f2: e2 }`
-                    if toks[next_idx].is_punct("{") {
-                        if let Some(rb) = find_matching_delim(toks, next_idx, "{", "}") {
-                            let tmpl = ctx.templates[&toks[i].text].clone();
-                            let fields_inner = &toks[next_idx + 1..rb];
-                            let entry_ranges = split_top_level_by_punct(fields_inner, ",");
-
-                            let mut rewritten_entries = Vec::with_capacity(entry_ranges.len());
-                            let mut inferred_map: BTreeMap<String, String> = BTreeMap::new();
-
-                            for &(es, ee) in &entry_ranges {
-                                let entry = &fields_inner[es..ee];
-                                let Some(first_e) = next_sig(entry, 0) else {
-                                    rewritten_entries.push(render_tokens(entry));
-                                    continue;
-                                };
-
-                                // Spread entry `..base`
-                                if entry[first_e].is_punct("..") {
-                                    let base_rewritten = rewrite_record_slice(
-                                        &entry[first_e + 1..],
-                                        &var_types,
-                                        in_scope_tps,
-                                        ctx,
-                                    )?;
-                                    if let Ok(base_toks) = lex_lossless(&base_rewritten) {
-                                        if let Some(base_ty) =
-                                            infer_record_expr_type(&base_toks, &var_types, ctx)
-                                        {
-                                            if let Some((orig_rec, orig_args)) =
-                                                ctx.mangled_to_args.get(&base_ty)
-                                            {
-                                                if orig_rec == &tmpl.name {
-                                                    for (tp, concrete) in tmpl
-                                                        .type_params
-                                                        .iter()
-                                                        .zip(orig_args.iter())
-                                                    {
-                                                        inferred_map
-                                                            .entry(tp.clone())
-                                                            .or_insert_with(|| concrete.clone());
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    rewritten_entries.push(format!(
-                                        "{}{}",
-                                        render_tokens(&entry[..=first_e]),
-                                        base_rewritten
-                                    ));
-                                    continue;
-                                }
-
-                                // Named field entry `fname: val_expr`
-                                if entry[first_e].kind == RawKind::Ident
-                                    && !entry[first_e].is_keyword()
+                                for (tp, concrete) in tmpl.type_params.iter().zip(orig_args.iter())
                                 {
-                                    if let Some(colon_idx) = next_sig(entry, first_e + 1) {
-                                        if entry[colon_idx].is_punct(":") {
-                                            let fname = &entry[first_e].text;
-                                            let val_rewritten = rewrite_record_slice(
-                                                &entry[colon_idx + 1..],
-                                                &var_types,
-                                                in_scope_tps,
-                                                ctx,
-                                            )?;
-                                            if let Some((_, declared_fty)) =
-                                                tmpl.fields.iter().find(|(f, _)| f == fname)
-                                            {
-                                                if let Ok(val_toks) = lex_lossless(&val_rewritten) {
-                                                    if let Some(val_ty) = infer_record_expr_type(
-                                                        &val_toks, &var_types, ctx,
-                                                    ) {
-                                                        bind_type_pattern(
-                                                            declared_fty,
-                                                            &val_ty,
-                                                            &tmpl.type_params,
-                                                            &mut inferred_map,
-                                                        );
-                                                    }
-                                                }
-                                            }
-                                            rewritten_entries.push(format!(
-                                                "{}{}",
-                                                render_tokens(&entry[..=colon_idx]),
-                                                val_rewritten
-                                            ));
-                                            continue;
-                                        }
-                                    }
-                                }
-
-                                rewritten_entries.push(rewrite_record_slice(
-                                    entry,
-                                    &var_types,
-                                    in_scope_tps,
-                                    ctx,
-                                )?);
-                            }
-
-                            let mut concrete_tys = Vec::with_capacity(tmpl.type_params.len());
-                            for tp in &tmpl.type_params {
-                                if let Some(ty) = inferred_map.get(tp) {
-                                    concrete_tys.push(ty.clone());
-                                } else {
-                                    return Err(diag(
-                                        "E-TYP-GENERIC-INFER",
-                                        format!(
-                                            "could not infer type parameter `{tp}` in construction of generic record `{}`",
-                                            tmpl.name
-                                        ),
-                                        toks[i].line,
-                                        toks[i].col,
-                                    ));
+                                    inferred_map
+                                        .entry(tp.clone())
+                                        .or_insert_with(|| concrete.clone());
                                 }
                             }
-
-                            let mangled = ctx.request_instantiation(
-                                &tmpl.name,
-                                concrete_tys,
-                                toks[i].line,
-                                toks[i].col,
-                            )?;
-                            out.push_str(&format!(
-                                "{mangled}{}{{{}}}",
-                                render_tokens(&toks[i + 1..next_idx]),
-                                rewritten_entries.join(",")
+                            rewritten_entries.push(format!(
+                                "{}{}",
+                                render_tokens(&entry[..=first_e]),
+                                base_rewritten
                             ));
-                            i = rb + 1;
                             continue;
                         }
+
+                        // Named field entry `fname: val_expr`
+                        if entry[first_e].kind == RawKind::Ident
+                            && !entry[first_e].is_keyword()
+                            && let Some(colon_idx) = next_sig(entry, first_e + 1)
+                            && entry[colon_idx].is_punct(":")
+                        {
+                            let fname = &entry[first_e].text;
+                            let val_rewritten = rewrite_record_slice(
+                                &entry[colon_idx + 1..],
+                                &var_types,
+                                in_scope_tps,
+                                ctx,
+                            )?;
+                            if let Some((_, declared_fty)) =
+                                tmpl.fields.iter().find(|(f, _)| f == fname)
+                                && let Ok(val_toks) = lex_lossless(&val_rewritten)
+                                && let Some(val_ty) =
+                                    infer_record_expr_type(&val_toks, &var_types, ctx)
+                            {
+                                bind_type_pattern(
+                                    declared_fty,
+                                    &val_ty,
+                                    &tmpl.type_params,
+                                    &mut inferred_map,
+                                );
+                            }
+                            rewritten_entries.push(format!(
+                                "{}{}",
+                                render_tokens(&entry[..=colon_idx]),
+                                val_rewritten
+                            ));
+                            continue;
+                        }
+
+                        rewritten_entries.push(rewrite_record_slice(
+                            entry,
+                            &var_types,
+                            in_scope_tps,
+                            ctx,
+                        )?);
                     }
+
+                    let mut concrete_tys = Vec::with_capacity(tmpl.type_params.len());
+                    for tp in &tmpl.type_params {
+                        if let Some(ty) = inferred_map.get(tp) {
+                            concrete_tys.push(ty.clone());
+                        } else {
+                            return Err(diag(
+                                "E-TYP-GENERIC-INFER",
+                                format!(
+                                    "could not infer type parameter `{tp}` in construction of generic record `{}`",
+                                    tmpl.name
+                                ),
+                                toks[i].line,
+                                toks[i].col,
+                            ));
+                        }
+                    }
+
+                    let mangled = ctx.request_instantiation(
+                        &tmpl.name,
+                        concrete_tys,
+                        toks[i].line,
+                        toks[i].col,
+                    )?;
+                    out.push_str(&format!(
+                        "{mangled}{}{{{}}}",
+                        render_tokens(&toks[i + 1..next_idx]),
+                        rewritten_entries.join(",")
+                    ));
+                    i = rb + 1;
+                    continue;
                 }
             }
         }
@@ -716,9 +664,10 @@ fn specialize_record_template(
     let spec_fields = rewrite_record_slice(&field_toks, &empty_vars, &empty_tps, ctx)?;
     let vis = if tmpl.is_pub { "pub " } else { "" };
     let semi = if tmpl.has_trailing_semi { ";" } else { "" };
-    Ok(format!("{vis}type {concrete_name} = {{{spec_fields}}}{semi}"))
+    Ok(format!(
+        "{vis}type {concrete_name} = {{{spec_fields}}}{semi}"
+    ))
 }
-
 
 pub(super) fn collect_generic_record_names(toks: &[RawTok]) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
@@ -735,35 +684,31 @@ pub(super) fn collect_generic_record_names(toks: &[RawTok]) -> BTreeSet<String> 
             i += 1;
             continue;
         }
-        if brace_depth == 0 && toks[i].is_ident("type") {
-            if let Some(name_idx) = next_sig(toks, i + 1) {
-                if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                    if let Some(lt_idx) = next_sig(toks, name_idx + 1) {
-                        if toks[lt_idx].is_punct("<") {
-                            let mut j = lt_idx + 1;
-                            let mut depth = 1usize;
-                            while j < toks.len() && depth > 0 {
-                                if toks[j].is_punct("<") {
-                                    depth += 1;
-                                } else if toks[j].is_punct(">") {
-                                    depth -= 1;
-                                }
-                                j += 1;
-                            }
-                            if depth == 0 {
-                                if let Some(eq_idx) = next_sig(toks, j) {
-                                    if toks[eq_idx].is_punct("=") {
-                                        if let Some(rhs_idx) = next_sig(toks, eq_idx + 1) {
-                                            if toks[rhs_idx].is_punct("{") {
-                                                names.insert(toks[name_idx].text.clone());
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+        if brace_depth == 0
+            && toks[i].is_ident("type")
+            && let Some(name_idx) = next_sig(toks, i + 1)
+            && toks[name_idx].kind == RawKind::Ident
+            && !toks[name_idx].is_keyword()
+            && let Some(lt_idx) = next_sig(toks, name_idx + 1)
+            && toks[lt_idx].is_punct("<")
+        {
+            let mut j = lt_idx + 1;
+            let mut depth = 1usize;
+            while j < toks.len() && depth > 0 {
+                if toks[j].is_punct("<") {
+                    depth += 1;
+                } else if toks[j].is_punct(">") {
+                    depth -= 1;
                 }
+                j += 1;
+            }
+            if depth == 0
+                && let Some(eq_idx) = next_sig(toks, j)
+                && toks[eq_idx].is_punct("=")
+                && let Some(rhs_idx) = next_sig(toks, eq_idx + 1)
+                && toks[rhs_idx].is_punct("{")
+            {
+                names.insert(toks[name_idx].text.clone());
             }
         }
         i += 1;
@@ -779,53 +724,53 @@ pub(super) fn rewrite_concrete_generic_record_refs(
     let mut changed = false;
     let mut i = 0usize;
     while i < toks.len() {
-        if toks[i].kind == RawKind::Ident && known_records.contains(&toks[i].text) {
-            if let Some(lt_idx) = next_sig(toks, i + 1) {
-                if toks[lt_idx].is_punct("<") {
-                    let mut j = lt_idx + 1;
-                    let mut depth = 1usize;
-                    let mut args: Vec<String> = Vec::new();
-                    let mut cur = String::new();
-                    let mut valid = true;
-                    while j < toks.len() && depth > 0 {
-                        if toks[j].is_punct("<") {
-                            depth += 1;
-                            cur.push('<');
-                        } else if toks[j].is_punct(">") {
-                            depth -= 1;
-                            if depth > 0 {
-                                cur.push('>');
-                            }
-                        } else if toks[j].is_punct(",") && depth == 1 {
-                            let trimmed = cur.trim().to_string();
-                            if trimmed.is_empty() {
-                                valid = false;
-                                break;
-                            }
-                            args.push(trimmed);
-                            cur.clear();
-                        } else if !toks[j].is_trivia() {
-                            if toks[j].is_punct(";") || toks[j].is_punct("{") || toks[j].is_punct("}") {
-                                valid = false;
-                                break;
-                            }
-                            cur.push_str(&toks[j].text);
-                        }
-                        j += 1;
+        if toks[i].kind == RawKind::Ident
+            && known_records.contains(&toks[i].text)
+            && let Some(lt_idx) = next_sig(toks, i + 1)
+            && toks[lt_idx].is_punct("<")
+        {
+            let mut j = lt_idx + 1;
+            let mut depth = 1usize;
+            let mut args: Vec<String> = Vec::new();
+            let mut cur = String::new();
+            let mut valid = true;
+            while j < toks.len() && depth > 0 {
+                if toks[j].is_punct("<") {
+                    depth += 1;
+                    cur.push('<');
+                } else if toks[j].is_punct(">") {
+                    depth -= 1;
+                    if depth > 0 {
+                        cur.push('>');
                     }
-                    if valid && depth == 0 {
-                        let trimmed = cur.trim().to_string();
-                        if !trimmed.is_empty() {
-                            args.push(trimmed);
-                        }
-                        if !args.is_empty() {
-                            let mangled = mangle_generic_record_name(&toks[i].text, &args);
-                            out.push_str(&mangled);
-                            changed = true;
-                            i = j;
-                            continue;
-                        }
+                } else if toks[j].is_punct(",") && depth == 1 {
+                    let trimmed = cur.trim().to_string();
+                    if trimmed.is_empty() {
+                        valid = false;
+                        break;
                     }
+                    args.push(trimmed);
+                    cur.clear();
+                } else if !toks[j].is_trivia() {
+                    if toks[j].is_punct(";") || toks[j].is_punct("{") || toks[j].is_punct("}") {
+                        valid = false;
+                        break;
+                    }
+                    cur.push_str(&toks[j].text);
+                }
+                j += 1;
+            }
+            if valid && depth == 0 {
+                let trimmed = cur.trim().to_string();
+                if !trimmed.is_empty() {
+                    args.push(trimmed);
+                }
+                if !args.is_empty() {
+                    let mangled = mangle_generic_record_name(&toks[i].text, &args);
+                    out.push_str(&mangled);
+                    changed = true;
+                    i = j;
+                    continue;
                 }
             }
         }
@@ -875,64 +820,47 @@ pub(super) fn desugar_generic_records(
                 (i, false, None)
             };
 
-            if let Some(type_idx) = type_idx_opt {
-                if let Some(name_idx) = next_sig(toks, type_idx + 1) {
-                    if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                        if let Some(lt_idx) = next_sig(toks, name_idx + 1) {
-                            if toks[lt_idx].is_punct("<") {
-                                if let Some((type_params, gt_idx)) =
-                                    parse_explicit_type_args(toks, lt_idx)
-                                {
-                                    if let Some(eq_idx) = next_sig(toks, gt_idx + 1) {
-                                        if toks[eq_idx].is_punct("=") {
-                                            if let Some(lb) = next_sig(toks, eq_idx + 1) {
-                                                if toks[lb].is_punct("{") {
-                                                    if let Some(rb) =
-                                                        find_matching_delim(toks, lb, "{", "}")
-                                                    {
-                                                        let (decl_end_incl, has_trailing_semi) =
-                                                            if let Some(semi) =
-                                                                next_sig(toks, rb + 1)
-                                                            {
-                                                                if toks[semi].is_punct(";") {
-                                                                    (semi, true)
-                                                                } else {
-                                                                    (rb, false)
-                                                                }
-                                                            } else {
-                                                                (rb, false)
-                                                            };
-                                                        let rec_name =
-                                                            toks[name_idx].text.clone();
-                                                        let fields_toks =
-                                                            toks[lb + 1..rb].to_vec();
-                                                        let fields = parse_fn_params(&fields_toks);
-                                                        templates.insert(
-                                                            rec_name.clone(),
-                                                            GenericRecordTemplate {
-                                                                name: rec_name.clone(),
-                                                                is_pub,
-                                                                decl_end_incl,
-                                                                type_params,
-                                                                fields,
-                                                                fields_toks,
-                                                                has_trailing_semi,
-                                                            },
-                                                        );
-                                                        template_by_start
-                                                            .insert(decl_start, rec_name);
-                                                        i = decl_end_incl + 1;
-                                                        continue;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            if let Some(type_idx) = type_idx_opt
+                && let Some(name_idx) = next_sig(toks, type_idx + 1)
+                && toks[name_idx].kind == RawKind::Ident
+                && !toks[name_idx].is_keyword()
+                && let Some(lt_idx) = next_sig(toks, name_idx + 1)
+                && toks[lt_idx].is_punct("<")
+                && let Some((type_params, gt_idx)) = parse_explicit_type_args(toks, lt_idx)
+                && let Some(eq_idx) = next_sig(toks, gt_idx + 1)
+                && toks[eq_idx].is_punct("=")
+                && let Some(lb) = next_sig(toks, eq_idx + 1)
+                && toks[lb].is_punct("{")
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                let (decl_end_incl, has_trailing_semi) = if let Some(semi) = next_sig(toks, rb + 1)
+                {
+                    if toks[semi].is_punct(";") {
+                        (semi, true)
+                    } else {
+                        (rb, false)
                     }
-                }
+                } else {
+                    (rb, false)
+                };
+                let rec_name = toks[name_idx].text.clone();
+                let fields_toks = toks[lb + 1..rb].to_vec();
+                let fields = parse_fn_params(&fields_toks);
+                templates.insert(
+                    rec_name.clone(),
+                    GenericRecordTemplate {
+                        name: rec_name.clone(),
+                        is_pub,
+                        decl_end_incl,
+                        type_params,
+                        fields,
+                        fields_toks,
+                        has_trailing_semi,
+                    },
+                );
+                template_by_start.insert(decl_start, rec_name);
+                i = decl_end_incl + 1;
+                continue;
             }
 
             // Record non-generic function return types for field-value expression inference
@@ -943,37 +871,34 @@ pub(super) fn desugar_generic_records(
             } else {
                 None
             };
-            if let Some(fn_idx) = fn_idx_opt {
-                if let Some(name_idx) = next_sig(toks, fn_idx + 1) {
-                    if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                        if let Some(after_name) = next_sig(toks, name_idx + 1) {
-                            if toks[after_name].is_punct("(") {
-                                if let Some(rp) = find_matching_delim(toks, after_name, "(", ")") {
-                                    let mut scan = rp + 1;
-                                    let mut body_lb = None;
-                                    while scan < toks.len() {
-                                        if toks[scan].is_punct("{") {
-                                            body_lb = Some(scan);
-                                            break;
-                                        }
-                                        if toks[scan].is_punct(";") {
-                                            break;
-                                        }
-                                        scan += 1;
-                                    }
-                                    if let Some(lb) = body_lb {
-                                        let ret_ty = extract_ret_ty_str(&toks[rp + 1..lb]);
-                                        if !ret_ty.is_empty() {
-                                            fn_rets.insert(toks[name_idx].text.clone(), ret_ty);
-                                        }
-                                        if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                            i = rb + 1;
-                                            continue;
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            if let Some(fn_idx) = fn_idx_opt
+                && let Some(name_idx) = next_sig(toks, fn_idx + 1)
+                && toks[name_idx].kind == RawKind::Ident
+                && !toks[name_idx].is_keyword()
+                && let Some(after_name) = next_sig(toks, name_idx + 1)
+                && toks[after_name].is_punct("(")
+                && let Some(rp) = find_matching_delim(toks, after_name, "(", ")")
+            {
+                let mut scan = rp + 1;
+                let mut body_lb = None;
+                while scan < toks.len() {
+                    if toks[scan].is_punct("{") {
+                        body_lb = Some(scan);
+                        break;
+                    }
+                    if toks[scan].is_punct(";") {
+                        break;
+                    }
+                    scan += 1;
+                }
+                if let Some(lb) = body_lb {
+                    let ret_ty = extract_ret_ty_str(&toks[rp + 1..lb]);
+                    if !ret_ty.is_empty() {
+                        fn_rets.insert(toks[name_idx].text.clone(), ret_ty);
+                    }
+                    if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
+                        i = rb + 1;
+                        continue;
                     }
                 }
             }
@@ -1033,104 +958,93 @@ pub(super) fn desugar_generic_records(
             } else {
                 None
             };
-            if let Some(fn_idx) = fn_idx_opt {
-                if let Some(name_idx) = next_sig(toks, fn_idx + 1) {
-                    if let Some(after_name) = next_sig(toks, name_idx + 1) {
-                        let (in_scope_tps, lp_opt) = if toks[after_name].is_punct("<") {
-                            if let Some((tps, gt)) = parse_explicit_type_args(toks, after_name) {
-                                let tp_set: BTreeSet<String> = tps.into_iter().collect();
-                                (tp_set, next_sig(toks, gt + 1))
-                            } else {
-                                (BTreeSet::new(), None)
-                            }
-                        } else {
-                            (BTreeSet::new(), Some(after_name))
-                        };
-                        if let Some(lp) = lp_opt {
-                            if toks[lp].is_punct("(") {
-                                if let Some(rp) = find_matching_delim(toks, lp, "(", ")") {
-                                    let mut scan = rp + 1;
-                                    let mut body_lb = None;
-                                    while scan < toks.len() {
-                                        if toks[scan].is_punct("{") {
-                                            body_lb = Some(scan);
-                                            break;
-                                        }
-                                        if toks[scan].is_punct(";") {
-                                            break;
-                                        }
-                                        scan += 1;
-                                    }
-                                    if let Some(lb) = body_lb {
-                                        if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                            let empty_vars = BTreeMap::new();
-                                            let params_out = rewrite_record_slice(
-                                                &toks[lp + 1..rp],
-                                                &empty_vars,
-                                                &in_scope_tps,
-                                                &mut ctx,
-                                            )?;
-                                            let after_params_out = rewrite_record_slice(
-                                                &toks[rp + 1..lb],
-                                                &empty_vars,
-                                                &in_scope_tps,
-                                                &mut ctx,
-                                            )?;
-                                            let mut fn_vars: BTreeMap<String, String> =
-                                                BTreeMap::new();
-                                            if let Ok(p_toks) = lex_lossless(&params_out) {
-                                                for (pname, pty) in parse_fn_params(&p_toks) {
-                                                    fn_vars.insert(pname, pty);
-                                                }
-                                            }
-                                            let body_out = rewrite_record_slice(
-                                                &toks[lb + 1..rb],
-                                                &fn_vars,
-                                                &in_scope_tps,
-                                                &mut ctx,
-                                            )?;
-                                            current_text
-                                                .push_str(&render_tokens(&toks[idx..=lp]));
-                                            current_text.push_str(&params_out);
-                                            current_text.push_str(&toks[rp].text);
-                                            current_text.push_str(&after_params_out);
-                                            current_text.push_str(&toks[lb].text);
-                                            current_text.push_str(&body_out);
-                                            current_text.push_str(&toks[rb].text);
-                                            idx = rb + 1;
-                                            continue;
-                                        }
-                                    }
-                                }
+            if let Some(fn_idx) = fn_idx_opt
+                && let Some(name_idx) = next_sig(toks, fn_idx + 1)
+                && let Some(after_name) = next_sig(toks, name_idx + 1)
+            {
+                let (in_scope_tps, lp_opt) = if toks[after_name].is_punct("<") {
+                    if let Some((tps, gt)) = parse_explicit_type_args(toks, after_name) {
+                        let tp_set: BTreeSet<String> = tps.into_iter().collect();
+                        (tp_set, next_sig(toks, gt + 1))
+                    } else {
+                        (BTreeSet::new(), None)
+                    }
+                } else {
+                    (BTreeSet::new(), Some(after_name))
+                };
+                if let Some(lp) = lp_opt
+                    && toks[lp].is_punct("(")
+                    && let Some(rp) = find_matching_delim(toks, lp, "(", ")")
+                {
+                    let mut scan = rp + 1;
+                    let mut body_lb = None;
+                    while scan < toks.len() {
+                        if toks[scan].is_punct("{") {
+                            body_lb = Some(scan);
+                            break;
+                        }
+                        if toks[scan].is_punct(";") {
+                            break;
+                        }
+                        scan += 1;
+                    }
+                    if let Some(lb) = body_lb
+                        && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+                    {
+                        let empty_vars = BTreeMap::new();
+                        let params_out = rewrite_record_slice(
+                            &toks[lp + 1..rp],
+                            &empty_vars,
+                            &in_scope_tps,
+                            &mut ctx,
+                        )?;
+                        let after_params_out = rewrite_record_slice(
+                            &toks[rp + 1..lb],
+                            &empty_vars,
+                            &in_scope_tps,
+                            &mut ctx,
+                        )?;
+                        let mut fn_vars: BTreeMap<String, String> = BTreeMap::new();
+                        if let Ok(p_toks) = lex_lossless(&params_out) {
+                            for (pname, pty) in parse_fn_params(&p_toks) {
+                                fn_vars.insert(pname, pty);
                             }
                         }
+                        let body_out = rewrite_record_slice(
+                            &toks[lb + 1..rb],
+                            &fn_vars,
+                            &in_scope_tps,
+                            &mut ctx,
+                        )?;
+                        current_text.push_str(&render_tokens(&toks[idx..=lp]));
+                        current_text.push_str(&params_out);
+                        current_text.push_str(&toks[rp].text);
+                        current_text.push_str(&after_params_out);
+                        current_text.push_str(&toks[lb].text);
+                        current_text.push_str(&body_out);
+                        current_text.push_str(&toks[rb].text);
+                        idx = rb + 1;
+                        continue;
                     }
                 }
             }
 
             // Top-level `design Name { ... }`
-            if toks[idx].is_ident("design") {
-                if let Some(name_idx) = next_sig(toks, idx + 1) {
-                    if let Some(lb) = next_sig(toks, name_idx + 1) {
-                        if toks[lb].is_punct("{") {
-                            if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                let empty_vars = BTreeMap::new();
-                                let empty_tps = BTreeSet::new();
-                                current_text.push_str(&render_tokens(&toks[idx..=lb]));
-                                let body_out = rewrite_record_slice(
-                                    &toks[lb + 1..rb],
-                                    &empty_vars,
-                                    &empty_tps,
-                                    &mut ctx,
-                                )?;
-                                current_text.push_str(&body_out);
-                                current_text.push_str(&toks[rb].text);
-                                idx = rb + 1;
-                                continue;
-                            }
-                        }
-                    }
-                }
+            if toks[idx].is_ident("design")
+                && let Some(name_idx) = next_sig(toks, idx + 1)
+                && let Some(lb) = next_sig(toks, name_idx + 1)
+                && toks[lb].is_punct("{")
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                let empty_vars = BTreeMap::new();
+                let empty_tps = BTreeSet::new();
+                current_text.push_str(&render_tokens(&toks[idx..=lb]));
+                let body_out =
+                    rewrite_record_slice(&toks[lb + 1..rb], &empty_vars, &empty_tps, &mut ctx)?;
+                current_text.push_str(&body_out);
+                current_text.push_str(&toks[rb].text);
+                idx = rb + 1;
+                continue;
             }
 
             // Top-level concrete record referencing a generic record in its fields
@@ -1141,32 +1055,23 @@ pub(super) fn desugar_generic_records(
             } else {
                 None
             };
-            if let Some(t_idx) = concrete_type_idx {
-                if let Some(name_idx) = next_sig(toks, t_idx + 1) {
-                    if let Some(eq_idx) = next_sig(toks, name_idx + 1) {
-                        if toks[eq_idx].is_punct("=") {
-                            if let Some(lb) = next_sig(toks, eq_idx + 1) {
-                                if toks[lb].is_punct("{") {
-                                    if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                        let empty_vars = BTreeMap::new();
-                                        let empty_tps = BTreeSet::new();
-                                        let fields_out = rewrite_record_slice(
-                                            &toks[lb + 1..rb],
-                                            &empty_vars,
-                                            &empty_tps,
-                                            &mut ctx,
-                                        )?;
-                                        current_text.push_str(&render_tokens(&toks[idx..=lb]));
-                                        current_text.push_str(&fields_out);
-                                        current_text.push_str(&toks[rb].text);
-                                        idx = rb + 1;
-                                        continue;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            if let Some(t_idx) = concrete_type_idx
+                && let Some(name_idx) = next_sig(toks, t_idx + 1)
+                && let Some(eq_idx) = next_sig(toks, name_idx + 1)
+                && toks[eq_idx].is_punct("=")
+                && let Some(lb) = next_sig(toks, eq_idx + 1)
+                && toks[lb].is_punct("{")
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                let empty_vars = BTreeMap::new();
+                let empty_tps = BTreeSet::new();
+                let fields_out =
+                    rewrite_record_slice(&toks[lb + 1..rb], &empty_vars, &empty_tps, &mut ctx)?;
+                current_text.push_str(&render_tokens(&toks[idx..=lb]));
+                current_text.push_str(&fields_out);
+                current_text.push_str(&toks[rb].text);
+                idx = rb + 1;
+                continue;
             }
         }
 
@@ -1275,7 +1180,10 @@ struct GenericFnTemplate {
 
 enum TopSegment {
     Text(String),
-    Template { fn_name: String, orig_newlines: usize },
+    Template {
+        fn_name: String,
+        orig_newlines: usize,
+    },
 }
 
 struct MonoContext<'a> {
@@ -1335,7 +1243,10 @@ impl<'a> MonoContext<'a> {
 /// Parses a `<Ty1, Ty2, ...>` type-argument or type-parameter list starting at `lt_idx`.
 /// Returns `None` if any non-type token (such as a numeric literal, keyword, or operator)
 /// appears before the matching `>`, preventing false positives on `<` comparisons.
-pub(super) fn parse_explicit_type_args(toks: &[RawTok], lt_idx: usize) -> Option<(Vec<String>, usize)> {
+pub(super) fn parse_explicit_type_args(
+    toks: &[RawTok],
+    lt_idx: usize,
+) -> Option<(Vec<String>, usize)> {
     if !toks.get(lt_idx)?.is_punct("<") {
         return None;
     }
@@ -1472,19 +1383,22 @@ fn bind_type_pattern(
         return;
     }
     if type_params.iter().any(|tp| tp == p) {
-        inferred.entry(p.to_string()).or_insert_with(|| a.to_string());
+        inferred
+            .entry(p.to_string())
+            .or_insert_with(|| a.to_string());
         return;
     }
-    if let (Some(p_lt), Some(a_lt)) = (p.find('<'), a.find('<')) {
-        if p.ends_with('>') && a.ends_with('>') {
-            let p_head = p[..p_lt].trim();
-            let a_head = a[..a_lt].trim();
-            if p_head == a_head {
-                let p_args = split_type_args_str(&p[p_lt + 1..p.len() - 1]);
-                let a_args = split_type_args_str(&a[a_lt + 1..a.len() - 1]);
-                for (pa, aa) in p_args.iter().zip(a_args.iter()) {
-                    bind_type_pattern(pa, aa, type_params, inferred);
-                }
+    if let (Some(p_lt), Some(a_lt)) = (p.find('<'), a.find('<'))
+        && p.ends_with('>')
+        && a.ends_with('>')
+    {
+        let p_head = p[..p_lt].trim();
+        let a_head = a[..a_lt].trim();
+        if p_head == a_head {
+            let p_args = split_type_args_str(&p[p_lt + 1..p.len() - 1]);
+            let a_args = split_type_args_str(&a[a_lt + 1..a.len() - 1]);
+            for (pa, aa) in p_args.iter().zip(a_args.iter()) {
+                bind_type_pattern(pa, aa, type_params, inferred);
             }
         }
     }
@@ -1505,27 +1419,25 @@ fn collect_record_field_types(toks: &[RawTok]) -> BTreeMap<(String, String), Str
             i += 1;
             continue;
         }
-        if brace_depth == 0 && toks[i].is_ident("type") {
-            if let Some(name_idx) = next_sig(toks, i + 1) {
-                if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                    let rec_name = toks[name_idx].text.clone();
-                    if let Some(eq_idx) = next_sig(toks, name_idx + 1) {
-                        if toks[eq_idx].is_punct("=") {
-                            if let Some(lb) = next_sig(toks, eq_idx + 1) {
-                                if toks[lb].is_punct("{") {
-                                    if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                        let inner = &toks[lb + 1..rb];
-                                        for (pname, pty) in parse_fn_params(inner) {
-                                            field_types.insert((rec_name.clone(), pname), pty);
-                                        }
-                                        i = rb + 1;
-                                        continue;
-                                    }
-                                }
-                            }
-                        }
-                    }
+        if brace_depth == 0
+            && toks[i].is_ident("type")
+            && let Some(name_idx) = next_sig(toks, i + 1)
+            && toks[name_idx].kind == RawKind::Ident
+            && !toks[name_idx].is_keyword()
+        {
+            let rec_name = toks[name_idx].text.clone();
+            if let Some(eq_idx) = next_sig(toks, name_idx + 1)
+                && toks[eq_idx].is_punct("=")
+                && let Some(lb) = next_sig(toks, eq_idx + 1)
+                && toks[lb].is_punct("{")
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                let inner = &toks[lb + 1..rb];
+                for (pname, pty) in parse_fn_params(inner) {
+                    field_types.insert((rec_name.clone(), pname), pty);
                 }
+                i = rb + 1;
+                continue;
             }
         }
         i += 1;
@@ -1653,64 +1565,57 @@ fn substitute_body_type_annotations(
     let mut i: usize = 0;
     while i < body_toks.len() {
         // `let x: T = ...;` or `var x: T = ...;`
-        if body_toks[i].is_ident("let") || body_toks[i].is_ident("var") {
-            if let Some(name_idx) = next_sig(body_toks, i + 1) {
-                if let Some(colon_idx) = next_sig(body_toks, name_idx + 1) {
-                    if body_toks[colon_idx].is_punct(":") {
-                        out.push_str(&render_tokens(&body_toks[i..=colon_idx]));
-                        let mut k = colon_idx + 1;
-                        let mut angle: usize = 0;
-                        while k < body_toks.len() {
-                            if body_toks[k].is_punct("<") {
-                                angle += 1;
-                                out.push_str(&body_toks[k].text);
-                            } else if body_toks[k].is_punct(">") {
-                                angle = angle.saturating_sub(1);
-                                out.push_str(&body_toks[k].text);
-                            } else if angle == 0
-                                && (body_toks[k].is_punct("=") || body_toks[k].is_punct(";"))
-                            {
-                                break;
-                            } else if body_toks[k].kind == RawKind::Ident {
-                                if let Some(repl) = subst.get(&body_toks[k].text) {
-                                    out.push_str(repl);
-                                } else {
-                                    out.push_str(&body_toks[k].text);
-                                }
-                            } else {
-                                out.push_str(&body_toks[k].text);
-                            }
-                            k += 1;
-                        }
-                        i = k;
-                        continue;
+        if (body_toks[i].is_ident("let") || body_toks[i].is_ident("var"))
+            && let Some(name_idx) = next_sig(body_toks, i + 1)
+            && let Some(colon_idx) = next_sig(body_toks, name_idx + 1)
+            && body_toks[colon_idx].is_punct(":")
+        {
+            out.push_str(&render_tokens(&body_toks[i..=colon_idx]));
+            let mut k = colon_idx + 1;
+            let mut angle: usize = 0;
+            while k < body_toks.len() {
+                if body_toks[k].is_punct("<") {
+                    angle += 1;
+                    out.push_str(&body_toks[k].text);
+                } else if body_toks[k].is_punct(">") {
+                    angle = angle.saturating_sub(1);
+                    out.push_str(&body_toks[k].text);
+                } else if angle == 0 && (body_toks[k].is_punct("=") || body_toks[k].is_punct(";")) {
+                    break;
+                } else if body_toks[k].kind == RawKind::Ident {
+                    if let Some(repl) = subst.get(&body_toks[k].text) {
+                        out.push_str(repl);
+                    } else {
+                        out.push_str(&body_toks[k].text);
                     }
+                } else {
+                    out.push_str(&body_toks[k].text);
                 }
+                k += 1;
             }
+            i = k;
+            continue;
         }
 
         // Explicit type arguments on nested calls: `callee<T, U>(...)`
-        if body_toks[i].kind == RawKind::Ident && !body_toks[i].is_keyword() {
-            if let Some(lt) = next_sig(body_toks, i + 1) {
-                if body_toks[lt].is_punct("<") {
-                    if let Some((type_args, gt)) = parse_explicit_type_args(body_toks, lt) {
-                        if let Some(lp) = next_sig(body_toks, gt + 1) {
-                            if body_toks[lp].is_punct("(") {
-                                let sub_args: Vec<String> = type_args
-                                    .iter()
-                                    .map(|a| substitute_type_str(a, subst))
-                                    .collect();
-                                out.push_str(&body_toks[i].text);
-                                out.push('<');
-                                out.push_str(&sub_args.join(", "));
-                                out.push('>');
-                                i = gt + 1;
-                                continue;
-                            }
-                        }
-                    }
-                }
-            }
+        if body_toks[i].kind == RawKind::Ident
+            && !body_toks[i].is_keyword()
+            && let Some(lt) = next_sig(body_toks, i + 1)
+            && body_toks[lt].is_punct("<")
+            && let Some((type_args, gt)) = parse_explicit_type_args(body_toks, lt)
+            && let Some(lp) = next_sig(body_toks, gt + 1)
+            && body_toks[lp].is_punct("(")
+        {
+            let sub_args: Vec<String> = type_args
+                .iter()
+                .map(|a| substitute_type_str(a, subst))
+                .collect();
+            out.push_str(&body_toks[i].text);
+            out.push('<');
+            out.push_str(&sub_args.join(", "));
+            out.push('>');
+            i = gt + 1;
+            continue;
         }
 
         out.push_str(&body_toks[i].text);
@@ -1729,12 +1634,12 @@ fn infer_expr_type(
     let slice = &expr_toks[first..=last];
 
     // Unwrap balanced outer parentheses `(expr)`
-    if slice[0].is_punct("(") && slice[slice.len() - 1].is_punct(")") {
-        if let Some(rp) = find_matching_delim(slice, 0, "(", ")") {
-            if rp == slice.len() - 1 {
-                return infer_expr_type(&slice[1..rp], var_types, ctx);
-            }
-        }
+    if slice[0].is_punct("(")
+        && slice[slice.len() - 1].is_punct(")")
+        && let Some(rp) = find_matching_delim(slice, 0, "(", ")")
+        && rp == slice.len() - 1
+    {
+        return infer_expr_type(&slice[1..rp], var_types, ctx);
     }
 
     // Check top-level binary operators (comparisons -> Bool, arithmetic -> Int)
@@ -1762,18 +1667,14 @@ fn infer_expr_type(
                             slice[after].is_punct("(") || slice[after].is_punct("{")
                         })
                     });
-                if is_generic_args {
-                    if let Some((_, gt)) = parse_explicit_type_args(slice, idx) {
-                        idx = gt + 1;
-                        continue;
-                    }
+                if is_generic_args && let Some((_, gt)) = parse_explicit_type_args(slice, idx) {
+                    idx = gt + 1;
+                    continue;
                 }
                 has_cmp = true;
             } else if matches!(t.text.as_str(), "==" | "!=" | "<=" | ">" | ">=") {
                 has_cmp = true;
-            } else if idx > 0
-                && matches!(t.text.as_str(), "+" | "-" | "*" | "+?" | "-?" | "*?")
-            {
+            } else if idx > 0 && matches!(t.text.as_str(), "+" | "-" | "*" | "+?" | "-?" | "*?") {
                 has_arith = true;
             }
         }
@@ -1804,14 +1705,13 @@ fn infer_expr_type(
     }
 
     // Block expression `{ ...; tail }`
-    if slice[0].is_punct("{") {
-        if let Some(rb) = find_matching_delim(slice, 0, "{", "}") {
-            if rb == slice.len() - 1 {
-                let stmts = split_top_level_semis(&slice[1..rb]);
-                if let Some(tail) = stmts.last() {
-                    return infer_expr_type(tail, var_types, ctx);
-                }
-            }
+    if slice[0].is_punct("{")
+        && let Some(rb) = find_matching_delim(slice, 0, "{", "}")
+        && rb == slice.len() - 1
+    {
+        let stmts = split_top_level_semis(&slice[1..rb]);
+        if let Some(tail) = stmts.last() {
+            return infer_expr_type(tail, var_types, ctx);
         }
     }
 
@@ -1877,32 +1777,23 @@ fn infer_expr_type(
                 return Some(head.clone());
             }
             // Explicit generic call `g_name<T1, ...>(inner_args)`
-            if slice[next].is_punct("<") {
-                if let Some((type_args, gt)) = parse_explicit_type_args(slice, next) {
-                    if let Some(lp) = next_sig(slice, gt + 1) {
-                        if slice[lp].is_punct("(") {
-                            if let Some(tmpl) = ctx.templates.get(head) {
-                                if tmpl.type_params.len() == type_args.len() {
-                                    let mut subst = BTreeMap::new();
-                                    for (tp, arg) in tmpl.type_params.iter().zip(type_args.iter()) {
-                                        subst.insert(tp.clone(), arg.clone());
-                                    }
-                                    let ret = substitute_type_str(&tmpl.ret_ty_str, &subst);
-                                    if !ret.is_empty() {
-                                        if let Some(rp) = find_matching_delim(slice, lp, "(", ")") {
-                                            return resolve_field_access_chain(
-                                                slice,
-                                                rp,
-                                                &ret,
-                                                ctx.record_field_types,
-                                            );
-                                        }
-                                        return Some(ret);
-                                    }
-                                }
-                            }
-                        }
+            if slice[next].is_punct("<")
+                && let Some((type_args, gt)) = parse_explicit_type_args(slice, next)
+                && let Some(lp) = next_sig(slice, gt + 1)
+                && slice[lp].is_punct("(")
+                && let Some(tmpl) = ctx.templates.get(head)
+                && tmpl.type_params.len() == type_args.len()
+            {
+                let mut subst = BTreeMap::new();
+                for (tp, arg) in tmpl.type_params.iter().zip(type_args.iter()) {
+                    subst.insert(tp.clone(), arg.clone());
+                }
+                let ret = substitute_type_str(&tmpl.ret_ty_str, &subst);
+                if !ret.is_empty() {
+                    if let Some(rp) = find_matching_delim(slice, lp, "(", ")") {
+                        return resolve_field_access_chain(slice, rp, &ret, ctx.record_field_types);
                     }
+                    return Some(ret);
                 }
             }
             // `callee(...)` — already-monomorphized, non-generic, or nested generic call
@@ -1919,44 +1810,46 @@ fn infer_expr_type(
                     }
                     return Some(ret.clone());
                 }
-                if let Some(tmpl) = ctx.templates.get(head) {
-                    if let Some(rp) = find_matching_delim(slice, next, "(", ")") {
-                        let inner = &slice[next + 1..rp];
-                        let arg_ranges = split_top_level_by_punct(inner, ",");
-                        let mut inferred_map: BTreeMap<String, String> = BTreeMap::new();
-                        for (arg_idx, &(as_, ae)) in arg_ranges.iter().enumerate() {
-                            if let Some((_, param_ty)) = tmpl.params.get(arg_idx) {
-                                if let Some(arg_ty) =
-                                    infer_expr_type(&inner[as_..ae], var_types, ctx)
-                                {
-                                    bind_type_pattern(
-                                        param_ty,
-                                        &arg_ty,
-                                        &tmpl.type_params,
-                                        &mut inferred_map,
-                                    );
-                                }
-                            }
+                if let Some(tmpl) = ctx.templates.get(head)
+                    && let Some(rp) = find_matching_delim(slice, next, "(", ")")
+                {
+                    let inner = &slice[next + 1..rp];
+                    let arg_ranges = split_top_level_by_punct(inner, ",");
+                    let mut inferred_map: BTreeMap<String, String> = BTreeMap::new();
+                    for (arg_idx, &(as_, ae)) in arg_ranges.iter().enumerate() {
+                        if let Some((_, param_ty)) = tmpl.params.get(arg_idx)
+                            && let Some(arg_ty) = infer_expr_type(&inner[as_..ae], var_types, ctx)
+                        {
+                            bind_type_pattern(
+                                param_ty,
+                                &arg_ty,
+                                &tmpl.type_params,
+                                &mut inferred_map,
+                            );
                         }
-                        if tmpl.type_params.iter().all(|tp| inferred_map.contains_key(tp)) {
-                            let ret = substitute_type_str(&tmpl.ret_ty_str, &inferred_map);
-                            if !ret.is_empty() {
-                                return resolve_field_access_chain(
-                                    slice,
-                                    rp,
-                                    &ret,
-                                    ctx.record_field_types,
-                                );
-                            }
+                    }
+                    if tmpl
+                        .type_params
+                        .iter()
+                        .all(|tp| inferred_map.contains_key(tp))
+                    {
+                        let ret = substitute_type_str(&tmpl.ret_ty_str, &inferred_map);
+                        if !ret.is_empty() {
+                            return resolve_field_access_chain(
+                                slice,
+                                rp,
+                                &ret,
+                                ctx.record_field_types,
+                            );
                         }
                     }
                 }
             }
             // `var.field` (supports chained `.f1.f2`)
-            if slice[next].is_punct(".") {
-                if let Some(base_ty) = var_types.get(head) {
-                    return resolve_field_access_chain(slice, 0, base_ty, ctx.record_field_types);
-                }
+            if slice[next].is_punct(".")
+                && let Some(base_ty) = var_types.get(head)
+            {
+                return resolve_field_access_chain(slice, 0, base_ty, ctx.record_field_types);
             }
         }
     }
@@ -2002,47 +1895,47 @@ fn rewrite_calls_in_slice(
 
     while i < toks.len() {
         // Track `let name [: Ty] = rhs;` and `var name [: Ty] = rhs;`
-        if toks[i].is_ident("let") || toks[i].is_ident("var") {
-            if let Some(name_idx) = next_sig(toks, i + 1) {
-                if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                    if let Some((eq_idx, semi_idx)) = find_stmt_eq_and_semi(toks, name_idx + 1) {
-                        let var_name = toks[name_idx].text.clone();
-                        let explicit_ty = next_sig(toks, name_idx + 1).and_then(|c_idx| {
-                            if c_idx < eq_idx && toks[c_idx].is_punct(":") {
-                                let ty_s = render_tokens_trimmed(&toks[c_idx + 1..eq_idx]);
-                                if ty_s.is_empty() { None } else { Some(ty_s) }
-                            } else {
-                                None
-                            }
-                        });
-
-                        let rhs_rewritten =
-                            rewrite_calls_in_slice(&toks[eq_idx + 1..semi_idx], &var_types, ctx)?;
-
-                        if let Some(ty) = explicit_ty {
-                            var_types.insert(var_name, ty);
-                        } else if let Ok(rhs_toks) = lex_lossless(&rhs_rewritten) {
-                            if let Some(inferred) = infer_expr_type(&rhs_toks, &var_types, ctx) {
-                                var_types.insert(var_name, inferred);
-                            }
-                        }
-
-                        out.push_str(&render_tokens(&toks[i..=eq_idx]));
-                        out.push_str(&rhs_rewritten);
-                        out.push_str(&toks[semi_idx].text);
-                        i = semi_idx + 1;
-                        continue;
-                    }
+        if (toks[i].is_ident("let") || toks[i].is_ident("var"))
+            && let Some(name_idx) = next_sig(toks, i + 1)
+            && toks[name_idx].kind == RawKind::Ident
+            && !toks[name_idx].is_keyword()
+            && let Some((eq_idx, semi_idx)) = find_stmt_eq_and_semi(toks, name_idx + 1)
+        {
+            let var_name = toks[name_idx].text.clone();
+            let explicit_ty = next_sig(toks, name_idx + 1).and_then(|c_idx| {
+                if c_idx < eq_idx && toks[c_idx].is_punct(":") {
+                    let ty_s = render_tokens_trimmed(&toks[c_idx + 1..eq_idx]);
+                    if ty_s.is_empty() { None } else { Some(ty_s) }
+                } else {
+                    None
                 }
+            });
+
+            let rhs_rewritten =
+                rewrite_calls_in_slice(&toks[eq_idx + 1..semi_idx], &var_types, ctx)?;
+
+            if let Some(ty) = explicit_ty {
+                var_types.insert(var_name, ty);
+            } else if let Ok(rhs_toks) = lex_lossless(&rhs_rewritten)
+                && let Some(inferred) = infer_expr_type(&rhs_toks, &var_types, ctx)
+            {
+                var_types.insert(var_name, inferred);
             }
+
+            out.push_str(&render_tokens(&toks[i..=eq_idx]));
+            out.push_str(&rhs_rewritten);
+            out.push_str(&toks[semi_idx].text);
+            i = semi_idx + 1;
+            continue;
         }
 
         // Track `for v in ...`
         if toks[i].is_ident("for") {
-            if let Some(v_idx) = next_sig(toks, i + 1) {
-                if toks[v_idx].kind == RawKind::Ident && !toks[v_idx].is_keyword() {
-                    var_types.insert(toks[v_idx].text.clone(), "Int".to_string());
-                }
+            if let Some(v_idx) = next_sig(toks, i + 1)
+                && toks[v_idx].kind == RawKind::Ident
+                && !toks[v_idx].is_keyword()
+            {
+                var_types.insert(toks[v_idx].text.clone(), "Int".to_string());
             }
             out.push_str(&toks[i].text);
             i += 1;
@@ -2050,15 +1943,15 @@ fn rewrite_calls_in_slice(
         }
 
         // Recurse into `{ ... }` blocks with a cloned lexical scope
-        if toks[i].is_punct("{") {
-            if let Some(rb) = find_matching_delim(toks, i, "{", "}") {
-                out.push_str(&toks[i].text);
-                let inner_out = rewrite_calls_in_slice(&toks[i + 1..rb], &var_types, ctx)?;
-                out.push_str(&inner_out);
-                out.push_str(&toks[rb].text);
-                i = rb + 1;
-                continue;
-            }
+        if toks[i].is_punct("{")
+            && let Some(rb) = find_matching_delim(toks, i, "{", "}")
+        {
+            out.push_str(&toks[i].text);
+            let inner_out = rewrite_calls_in_slice(&toks[i + 1..rb], &var_types, ctx)?;
+            out.push_str(&inner_out);
+            out.push_str(&toks[rb].text);
+            i = rb + 1;
+            continue;
         }
 
         // Generic function call site: `name<Arg1, ...>(args)` or `name(args)`
@@ -2070,116 +1963,105 @@ fn rewrite_calls_in_slice(
                 toks[p].is_punct(".") || toks[p].is_punct("::") || toks[p].is_ident("fn")
             });
 
-            if !is_member_or_decl {
-                if let Some(next_idx) = next_sig(toks, i + 1) {
-                    // Explicit type arguments: `name<T1, T2>(args...)`
-                    if toks[next_idx].is_punct("<") {
-                        if let Some((explicit_args, gt_idx)) =
-                            parse_explicit_type_args(toks, next_idx)
-                        {
-                            if let Some(lp) = next_sig(toks, gt_idx + 1) {
-                                if toks[lp].is_punct("(") {
-                                    if let Some(rp) = find_matching_delim(toks, lp, "(", ")") {
-                                        let tmpl = ctx.templates[&toks[i].text].clone();
-                                        if explicit_args.len() != tmpl.type_params.len() {
-                                            return Err(diag(
-                                                "E-TYP-GENERIC-ARITY",
-                                                format!(
-                                                    "generic function `{}` expects {} type argument(s), found {}",
-                                                    tmpl.name,
-                                                    tmpl.type_params.len(),
-                                                    explicit_args.len()
-                                                ),
-                                                toks[i].line,
-                                                toks[i].col,
-                                            ));
-                                        }
-                                        let rewritten_args = rewrite_calls_in_slice(
-                                            &toks[lp + 1..rp],
-                                            &var_types,
-                                            ctx,
-                                        )?;
-                                        let mangled = ctx.request_instantiation(
-                                            &tmpl.name,
-                                            explicit_args,
-                                            toks[i].line,
-                                            toks[i].col,
-                                        )?;
-                                        out.push_str(&format!("{mangled}({rewritten_args})"));
-                                        i = rp + 1;
-                                        continue;
-                                    }
-                                }
-                            }
+            if !is_member_or_decl && let Some(next_idx) = next_sig(toks, i + 1) {
+                // Explicit type arguments: `name<T1, T2>(args...)`
+                if toks[next_idx].is_punct("<")
+                    && let Some((explicit_args, gt_idx)) = parse_explicit_type_args(toks, next_idx)
+                    && let Some(lp) = next_sig(toks, gt_idx + 1)
+                    && toks[lp].is_punct("(")
+                    && let Some(rp) = find_matching_delim(toks, lp, "(", ")")
+                {
+                    let tmpl = ctx.templates[&toks[i].text].clone();
+                    if explicit_args.len() != tmpl.type_params.len() {
+                        return Err(diag(
+                            "E-TYP-GENERIC-ARITY",
+                            format!(
+                                "generic function `{}` expects {} type argument(s), found {}",
+                                tmpl.name,
+                                tmpl.type_params.len(),
+                                explicit_args.len()
+                            ),
+                            toks[i].line,
+                            toks[i].col,
+                        ));
+                    }
+                    let rewritten_args =
+                        rewrite_calls_in_slice(&toks[lp + 1..rp], &var_types, ctx)?;
+                    let mangled = ctx.request_instantiation(
+                        &tmpl.name,
+                        explicit_args,
+                        toks[i].line,
+                        toks[i].col,
+                    )?;
+                    out.push_str(&format!("{mangled}({rewritten_args})"));
+                    i = rp + 1;
+                    continue;
+                }
+
+                // Inferred type arguments: `name(args...)`
+                if toks[next_idx].is_punct("(")
+                    && let Some(rp) = find_matching_delim(toks, next_idx, "(", ")")
+                {
+                    let tmpl = ctx.templates[&toks[i].text].clone();
+                    let args_inner = &toks[next_idx + 1..rp];
+                    let arg_ranges = split_top_level_by_punct(args_inner, ",");
+
+                    let mut rewritten_parts = Vec::with_capacity(arg_ranges.len());
+                    let mut inferred_arg_tys: Vec<Option<String>> =
+                        Vec::with_capacity(arg_ranges.len());
+
+                    for &(as_, ae) in &arg_ranges {
+                        let arg_slice = &args_inner[as_..ae];
+                        let rewritten = rewrite_calls_in_slice(arg_slice, &var_types, ctx)?;
+                        let arg_ty = if next_sig(arg_slice, 0).is_some() {
+                            lex_lossless(&rewritten)
+                                .ok()
+                                .and_then(|rt| infer_expr_type(&rt, &var_types, ctx))
+                        } else {
+                            None
+                        };
+                        rewritten_parts.push(rewritten);
+                        inferred_arg_tys.push(arg_ty);
+                    }
+
+                    let mut inferred_map: BTreeMap<String, String> = BTreeMap::new();
+                    for (idx, (_, param_ty)) in tmpl.params.iter().enumerate() {
+                        if let Some(Some(arg_ty)) = inferred_arg_tys.get(idx) {
+                            bind_type_pattern(
+                                param_ty,
+                                arg_ty,
+                                &tmpl.type_params,
+                                &mut inferred_map,
+                            );
                         }
                     }
 
-                    // Inferred type arguments: `name(args...)`
-                    if toks[next_idx].is_punct("(") {
-                        if let Some(rp) = find_matching_delim(toks, next_idx, "(", ")") {
-                            let tmpl = ctx.templates[&toks[i].text].clone();
-                            let args_inner = &toks[next_idx + 1..rp];
-                            let arg_ranges = split_top_level_by_punct(args_inner, ",");
-
-                            let mut rewritten_parts = Vec::with_capacity(arg_ranges.len());
-                            let mut inferred_arg_tys: Vec<Option<String>> =
-                                Vec::with_capacity(arg_ranges.len());
-
-                            for &(as_, ae) in &arg_ranges {
-                                let arg_slice = &args_inner[as_..ae];
-                                let rewritten =
-                                    rewrite_calls_in_slice(arg_slice, &var_types, ctx)?;
-                                let arg_ty = if next_sig(arg_slice, 0).is_some() {
-                                    lex_lossless(&rewritten)
-                                        .ok()
-                                        .and_then(|rt| infer_expr_type(&rt, &var_types, ctx))
-                                } else {
-                                    None
-                                };
-                                rewritten_parts.push(rewritten);
-                                inferred_arg_tys.push(arg_ty);
-                            }
-
-                            let mut inferred_map: BTreeMap<String, String> = BTreeMap::new();
-                            for (idx, (_, param_ty)) in tmpl.params.iter().enumerate() {
-                                if let Some(Some(arg_ty)) = inferred_arg_tys.get(idx) {
-                                    bind_type_pattern(
-                                        param_ty,
-                                        arg_ty,
-                                        &tmpl.type_params,
-                                        &mut inferred_map,
-                                    );
-                                }
-                            }
-
-                            let mut concrete_tys = Vec::with_capacity(tmpl.type_params.len());
-                            for tp in &tmpl.type_params {
-                                if let Some(ty) = inferred_map.get(tp) {
-                                    concrete_tys.push(ty.clone());
-                                } else {
-                                    return Err(diag(
-                                        "E-TYP-GENERIC-INFER",
-                                        format!(
-                                            "could not infer type parameter `{tp}` in call to generic function `{}`",
-                                            tmpl.name
-                                        ),
-                                        toks[i].line,
-                                        toks[i].col,
-                                    ));
-                                }
-                            }
-
-                            let mangled = ctx.request_instantiation(
-                                &tmpl.name,
-                                concrete_tys,
+                    let mut concrete_tys = Vec::with_capacity(tmpl.type_params.len());
+                    for tp in &tmpl.type_params {
+                        if let Some(ty) = inferred_map.get(tp) {
+                            concrete_tys.push(ty.clone());
+                        } else {
+                            return Err(diag(
+                                "E-TYP-GENERIC-INFER",
+                                format!(
+                                    "could not infer type parameter `{tp}` in call to generic function `{}`",
+                                    tmpl.name
+                                ),
                                 toks[i].line,
                                 toks[i].col,
-                            )?;
-                            out.push_str(&format!("{mangled}({})", rewritten_parts.join(",")));
-                            i = rp + 1;
-                            continue;
+                            ));
                         }
                     }
+
+                    let mangled = ctx.request_instantiation(
+                        &tmpl.name,
+                        concrete_tys,
+                        toks[i].line,
+                        toks[i].col,
+                    )?;
+                    out.push_str(&format!("{mangled}({})", rewritten_parts.join(",")));
+                    i = rp + 1;
+                    continue;
                 }
             }
         }
@@ -2211,8 +2093,7 @@ fn specialize_template(
         && body_toks[0].is_punct("{")
         && body_toks[body_toks.len() - 1].is_punct("}")
     {
-        let inner =
-            rewrite_calls_in_slice(&body_toks[1..body_toks.len() - 1], &spec_vars, ctx)?;
+        let inner = rewrite_calls_in_slice(&body_toks[1..body_toks.len() - 1], &spec_vars, ctx)?;
         format!("{{{inner}}}")
     } else {
         rewrite_calls_in_slice(&body_toks, &spec_vars, ctx)?
@@ -2265,94 +2146,83 @@ pub(super) fn desugar_generic_functions(
                 (i, false, None)
             };
 
-            if let Some(fn_idx) = fn_idx_opt {
-                if let Some(name_idx) = next_sig(toks, fn_idx + 1) {
-                    if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                        let fn_name = toks[name_idx].text.clone();
-                        if let Some(after_name) = next_sig(toks, name_idx + 1) {
-                            if toks[after_name].is_punct("<") {
-                                // Generic function declaration: `fn name<T1, T2>(...) -> Ret { body }`
-                                if let Some((type_params, gt_idx)) =
-                                    parse_explicit_type_args(toks, after_name)
-                                {
-                                    if let Some(lp) = next_sig(toks, gt_idx + 1) {
-                                        if toks[lp].is_punct("(") {
-                                            if let Some(rp) =
-                                                find_matching_delim(toks, lp, "(", ")")
-                                            {
-                                                let mut scan = rp + 1;
-                                                let mut body_lb = None;
-                                                while scan < toks.len() {
-                                                    if toks[scan].is_punct("{") {
-                                                        body_lb = Some(scan);
-                                                        break;
-                                                    }
-                                                    if toks[scan].is_punct(";") {
-                                                        break;
-                                                    }
-                                                    scan += 1;
-                                                }
-                                                if let Some(lb) = body_lb {
-                                                    if let Some(rb) =
-                                                        find_matching_delim(toks, lb, "{", "}")
-                                                    {
-                                                        let params_toks =
-                                                            toks[lp + 1..rp].to_vec();
-                                                        let params = parse_fn_params(&params_toks);
-                                                        let after_params_toks =
-                                                            toks[rp + 1..lb].to_vec();
-                                                        let ret_ty_str =
-                                                            extract_ret_ty_str(&after_params_toks);
-                                                        let body_toks = toks[lb..=rb].to_vec();
-                                                        templates.insert(
-                                                            fn_name.clone(),
-                                                            GenericFnTemplate {
-                                                                name: fn_name.clone(),
-                                                                is_pub,
-                                                                decl_end_incl: rb,
-                                                                type_params,
-                                                                params,
-                                                                params_toks,
-                                                                after_params_toks,
-                                                                body_toks,
-                                                                ret_ty_str,
-                                                            },
-                                                        );
-                                                        template_by_start
-                                                            .insert(decl_start, fn_name);
-                                                        i = rb + 1;
-                                                        continue;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+            if let Some(fn_idx) = fn_idx_opt
+                && let Some(name_idx) = next_sig(toks, fn_idx + 1)
+                && toks[name_idx].kind == RawKind::Ident
+                && !toks[name_idx].is_keyword()
+            {
+                let fn_name = toks[name_idx].text.clone();
+                if let Some(after_name) = next_sig(toks, name_idx + 1) {
+                    if toks[after_name].is_punct("<") {
+                        // Generic function declaration: `fn name<T1, T2>(...) -> Ret { body }`
+                        if let Some((type_params, gt_idx)) =
+                            parse_explicit_type_args(toks, after_name)
+                            && let Some(lp) = next_sig(toks, gt_idx + 1)
+                            && toks[lp].is_punct("(")
+                            && let Some(rp) = find_matching_delim(toks, lp, "(", ")")
+                        {
+                            let mut scan = rp + 1;
+                            let mut body_lb = None;
+                            while scan < toks.len() {
+                                if toks[scan].is_punct("{") {
+                                    body_lb = Some(scan);
+                                    break;
                                 }
-                            } else if toks[after_name].is_punct("(") {
-                                // Non-generic function: record its return type for call inference
-                                if let Some(rp) = find_matching_delim(toks, after_name, "(", ")") {
-                                    let mut scan = rp + 1;
-                                    let mut body_lb = None;
-                                    while scan < toks.len() {
-                                        if toks[scan].is_punct("{") {
-                                            body_lb = Some(scan);
-                                            break;
-                                        }
-                                        if toks[scan].is_punct(";") {
-                                            break;
-                                        }
-                                        scan += 1;
-                                    }
-                                    if let Some(lb) = body_lb {
-                                        let ret_ty = extract_ret_ty_str(&toks[rp + 1..lb]);
-                                        if !ret_ty.is_empty() {
-                                            fn_rets.insert(fn_name, ret_ty);
-                                        }
-                                        if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                            i = rb + 1;
-                                            continue;
-                                        }
-                                    }
+                                if toks[scan].is_punct(";") {
+                                    break;
+                                }
+                                scan += 1;
+                            }
+                            if let Some(lb) = body_lb
+                                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+                            {
+                                let params_toks = toks[lp + 1..rp].to_vec();
+                                let params = parse_fn_params(&params_toks);
+                                let after_params_toks = toks[rp + 1..lb].to_vec();
+                                let ret_ty_str = extract_ret_ty_str(&after_params_toks);
+                                let body_toks = toks[lb..=rb].to_vec();
+                                templates.insert(
+                                    fn_name.clone(),
+                                    GenericFnTemplate {
+                                        name: fn_name.clone(),
+                                        is_pub,
+                                        decl_end_incl: rb,
+                                        type_params,
+                                        params,
+                                        params_toks,
+                                        after_params_toks,
+                                        body_toks,
+                                        ret_ty_str,
+                                    },
+                                );
+                                template_by_start.insert(decl_start, fn_name);
+                                i = rb + 1;
+                                continue;
+                            }
+                        }
+                    } else if toks[after_name].is_punct("(") {
+                        // Non-generic function: record its return type for call inference
+                        if let Some(rp) = find_matching_delim(toks, after_name, "(", ")") {
+                            let mut scan = rp + 1;
+                            let mut body_lb = None;
+                            while scan < toks.len() {
+                                if toks[scan].is_punct("{") {
+                                    body_lb = Some(scan);
+                                    break;
+                                }
+                                if toks[scan].is_punct(";") {
+                                    break;
+                                }
+                                scan += 1;
+                            }
+                            if let Some(lb) = body_lb {
+                                let ret_ty = extract_ret_ty_str(&toks[rp + 1..lb]);
+                                if !ret_ty.is_empty() {
+                                    fn_rets.insert(fn_name, ret_ty);
+                                }
+                                if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
+                                    i = rb + 1;
+                                    continue;
                                 }
                             }
                         }
@@ -2410,68 +2280,54 @@ pub(super) fn desugar_generic_functions(
                 None
             };
 
-            if let Some(fn_idx) = fn_idx_opt {
-                if let Some(name_idx) = next_sig(toks, fn_idx + 1) {
-                    if let Some(lp) = next_sig(toks, name_idx + 1) {
-                        if toks[lp].is_punct("(") {
-                            if let Some(rp) = find_matching_delim(toks, lp, "(", ")") {
-                                let mut scan = rp + 1;
-                                let mut body_lb = None;
-                                while scan < toks.len() {
-                                    if toks[scan].is_punct("{") {
-                                        body_lb = Some(scan);
-                                        break;
-                                    }
-                                    if toks[scan].is_punct(";") {
-                                        break;
-                                    }
-                                    scan += 1;
-                                }
-                                if let Some(lb) = body_lb {
-                                    if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                        let mut fn_vars: BTreeMap<String, String> = BTreeMap::new();
-                                        for (pname, pty) in parse_fn_params(&toks[lp + 1..rp]) {
-                                            fn_vars.insert(pname, pty);
-                                        }
-                                        current_text.push_str(&render_tokens(&toks[idx..=lb]));
-                                        let body_out = rewrite_calls_in_slice(
-                                            &toks[lb + 1..rb],
-                                            &fn_vars,
-                                            &mut ctx,
-                                        )?;
-                                        current_text.push_str(&body_out);
-                                        current_text.push_str(&toks[rb].text);
-                                        idx = rb + 1;
-                                        continue;
-                                    }
-                                }
-                            }
-                        }
+            if let Some(fn_idx) = fn_idx_opt
+                && let Some(name_idx) = next_sig(toks, fn_idx + 1)
+                && let Some(lp) = next_sig(toks, name_idx + 1)
+                && toks[lp].is_punct("(")
+                && let Some(rp) = find_matching_delim(toks, lp, "(", ")")
+            {
+                let mut scan = rp + 1;
+                let mut body_lb = None;
+                while scan < toks.len() {
+                    if toks[scan].is_punct("{") {
+                        body_lb = Some(scan);
+                        break;
                     }
+                    if toks[scan].is_punct(";") {
+                        break;
+                    }
+                    scan += 1;
+                }
+                if let Some(lb) = body_lb
+                    && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+                {
+                    let mut fn_vars: BTreeMap<String, String> = BTreeMap::new();
+                    for (pname, pty) in parse_fn_params(&toks[lp + 1..rp]) {
+                        fn_vars.insert(pname, pty);
+                    }
+                    current_text.push_str(&render_tokens(&toks[idx..=lb]));
+                    let body_out = rewrite_calls_in_slice(&toks[lb + 1..rb], &fn_vars, &mut ctx)?;
+                    current_text.push_str(&body_out);
+                    current_text.push_str(&toks[rb].text);
+                    idx = rb + 1;
+                    continue;
                 }
             }
 
             // Top-level `design Name { ... }`: rewrite any generic calls inside transitions
-            if toks[idx].is_ident("design") {
-                if let Some(name_idx) = next_sig(toks, idx + 1) {
-                    if let Some(lb) = next_sig(toks, name_idx + 1) {
-                        if toks[lb].is_punct("{") {
-                            if let Some(rb) = find_matching_delim(toks, lb, "{", "}") {
-                                let empty_vars = BTreeMap::new();
-                                current_text.push_str(&render_tokens(&toks[idx..=lb]));
-                                let body_out = rewrite_calls_in_slice(
-                                    &toks[lb + 1..rb],
-                                    &empty_vars,
-                                    &mut ctx,
-                                )?;
-                                current_text.push_str(&body_out);
-                                current_text.push_str(&toks[rb].text);
-                                idx = rb + 1;
-                                continue;
-                            }
-                        }
-                    }
-                }
+            if toks[idx].is_ident("design")
+                && let Some(name_idx) = next_sig(toks, idx + 1)
+                && let Some(lb) = next_sig(toks, name_idx + 1)
+                && toks[lb].is_punct("{")
+                && let Some(rb) = find_matching_delim(toks, lb, "{", "}")
+            {
+                let empty_vars = BTreeMap::new();
+                current_text.push_str(&render_tokens(&toks[idx..=lb]));
+                let body_out = rewrite_calls_in_slice(&toks[lb + 1..rb], &empty_vars, &mut ctx)?;
+                current_text.push_str(&body_out);
+                current_text.push_str(&toks[rb].text);
+                idx = rb + 1;
+                continue;
             }
         }
 
@@ -2497,7 +2353,8 @@ pub(super) fn desugar_generic_functions(
         }
         let mangled = mangle_generic_name(&fn_name, &concrete_tys);
         let spec_src = specialize_template(&tmpl, &mangled, &subst, &mut ctx)?;
-        ctx.specialized_fns.insert((fn_name, concrete_tys), spec_src);
+        ctx.specialized_fns
+            .insert((fn_name, concrete_tys), spec_src);
     }
 
     // Fallback for uncalled generic functions: emit a default `Int` specialization keeping
@@ -2523,7 +2380,8 @@ pub(super) fn desugar_generic_functions(
         }
         let mangled = mangle_generic_name(&fn_name, &concrete_tys);
         let spec_src = specialize_template(&tmpl, &mangled, &subst, &mut ctx)?;
-        ctx.specialized_fns.insert((fn_name, concrete_tys), spec_src);
+        ctx.specialized_fns
+            .insert((fn_name, concrete_tys), spec_src);
     }
 
     // Reassemble output in original declaration order
@@ -2544,10 +2402,7 @@ pub(super) fn desugar_generic_functions(
                 let rendered = if !specs.is_empty() {
                     specs.join("\n")
                 } else {
-                    uncalled_defaults
-                        .get(&fn_name)
-                        .cloned()
-                        .unwrap_or_default()
+                    uncalled_defaults.get(&fn_name).cloned().unwrap_or_default()
                 };
                 out.push_str(&pad_newlines(rendered, orig_newlines));
             }
@@ -2556,7 +2411,6 @@ pub(super) fn desugar_generic_functions(
 
     Ok((out, true))
 }
-
 
 // ============================================================================
 // Pass 0.5: Generic Enum Declarations & Type-Argument Erasure
@@ -2594,73 +2448,53 @@ pub(super) fn desugar_generic_enums(
                 None
             };
 
-            if let Some(type_idx) = type_idx_opt {
-                if let Some(name_idx) = next_sig(toks, type_idx + 1) {
-                    if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
-                        if let Some(lt_idx) = next_sig(toks, name_idx + 1) {
-                            if toks[lt_idx].is_punct("<") {
-                                if let Some((type_params, gt_idx)) =
-                                    parse_explicit_type_args(toks, lt_idx)
-                                {
-                                    if !type_params.is_empty() {
-                                        if let Some(eq_idx) = next_sig(toks, gt_idx + 1) {
-                                            if toks[eq_idx].is_punct("=") {
-                                                if let Some(rhs_idx) = next_sig(toks, eq_idx + 1) {
-                                                    if !toks[rhs_idx].is_punct("{")
-                                                        && toks[rhs_idx].kind == RawKind::Ident
-                                                        && !toks[rhs_idx].is_keyword()
-                                                    {
-                                                        let mut cursor = rhs_idx;
-                                                        let mut valid_enum = true;
-                                                        loop {
-                                                            if toks[cursor].kind != RawKind::Ident
-                                                                || toks[cursor].is_keyword()
-                                                            {
-                                                                valid_enum = false;
-                                                                break;
-                                                            }
-                                                            let Some(next_idx) =
-                                                                next_sig(toks, cursor + 1)
-                                                            else {
-                                                                valid_enum = false;
-                                                                break;
-                                                            };
-                                                            if toks[next_idx].is_punct("|") {
-                                                                let Some(v_idx) =
-                                                                    next_sig(toks, next_idx + 1)
-                                                                else {
-                                                                    valid_enum = false;
-                                                                    break;
-                                                                };
-                                                                cursor = v_idx;
-                                                                continue;
-                                                            }
-                                                            if toks[next_idx].is_punct(";") {
-                                                                cursor = next_idx;
-                                                                break;
-                                                            }
-                                                            valid_enum = false;
-                                                            break;
-                                                        }
-                                                        if valid_enum {
-                                                            generic_enums.insert(
-                                                                toks[name_idx].text.clone(),
-                                                                type_params.len(),
-                                                            );
-                                                            decl_lt_indices.insert(lt_idx);
-                                                            stats.generic_enums_desugared += 1;
-                                                            i = cursor + 1;
-                                                            continue;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            if let Some(type_idx) = type_idx_opt
+                && let Some(name_idx) = next_sig(toks, type_idx + 1)
+                && toks[name_idx].kind == RawKind::Ident
+                && !toks[name_idx].is_keyword()
+                && let Some(lt_idx) = next_sig(toks, name_idx + 1)
+                && toks[lt_idx].is_punct("<")
+                && let Some((type_params, gt_idx)) = parse_explicit_type_args(toks, lt_idx)
+                && !type_params.is_empty()
+                && let Some(eq_idx) = next_sig(toks, gt_idx + 1)
+                && toks[eq_idx].is_punct("=")
+                && let Some(rhs_idx) = next_sig(toks, eq_idx + 1)
+                && !toks[rhs_idx].is_punct("{")
+                && toks[rhs_idx].kind == RawKind::Ident
+                && !toks[rhs_idx].is_keyword()
+            {
+                let mut cursor = rhs_idx;
+                let mut valid_enum = true;
+                loop {
+                    if toks[cursor].kind != RawKind::Ident || toks[cursor].is_keyword() {
+                        valid_enum = false;
+                        break;
                     }
+                    let Some(next_idx) = next_sig(toks, cursor + 1) else {
+                        valid_enum = false;
+                        break;
+                    };
+                    if toks[next_idx].is_punct("|") {
+                        let Some(v_idx) = next_sig(toks, next_idx + 1) else {
+                            valid_enum = false;
+                            break;
+                        };
+                        cursor = v_idx;
+                        continue;
+                    }
+                    if toks[next_idx].is_punct(";") {
+                        cursor = next_idx;
+                        break;
+                    }
+                    valid_enum = false;
+                    break;
+                }
+                if valid_enum {
+                    generic_enums.insert(toks[name_idx].text.clone(), type_params.len());
+                    decl_lt_indices.insert(lt_idx);
+                    stats.generic_enums_desugared += 1;
+                    i = cursor + 1;
+                    continue;
                 }
             }
         }
@@ -2676,35 +2510,33 @@ pub(super) fn desugar_generic_enums(
     let mut out = String::new();
     let mut idx: usize = 0;
     while idx < toks.len() {
-        if toks[idx].kind == RawKind::Ident && !toks[idx].is_keyword() {
-            if let Some(&expected_arity) = generic_enums.get(&toks[idx].text) {
-                if let Some(lt_idx) = next_sig(toks, idx + 1) {
-                    if toks[lt_idx].is_punct("<") {
-                        if let Some((args, gt_idx)) = parse_explicit_type_args(toks, lt_idx) {
-                            if !decl_lt_indices.contains(&lt_idx) && args.len() != expected_arity {
-                                return Err(diag(
-                                    "E-TYP-GENERIC-ARITY",
-                                    format!(
-                                        "generic enum `{}` expects {} type argument(s), got {}",
-                                        toks[idx].text,
-                                        expected_arity,
-                                        args.len()
-                                    ),
-                                    toks[idx].line,
-                                    toks[idx].col,
-                                ));
-                            }
-                            out.push_str(&toks[idx].text);
-                            let nl = count_token_newlines(&toks[idx + 1..=gt_idx]);
-                            if nl > 0 {
-                                out.push_str(&pad_newlines(String::new(), nl));
-                            }
-                            idx = gt_idx + 1;
-                            continue;
-                        }
-                    }
-                }
+        if toks[idx].kind == RawKind::Ident
+            && !toks[idx].is_keyword()
+            && let Some(&expected_arity) = generic_enums.get(&toks[idx].text)
+            && let Some(lt_idx) = next_sig(toks, idx + 1)
+            && toks[lt_idx].is_punct("<")
+            && let Some((args, gt_idx)) = parse_explicit_type_args(toks, lt_idx)
+        {
+            if !decl_lt_indices.contains(&lt_idx) && args.len() != expected_arity {
+                return Err(diag(
+                    "E-TYP-GENERIC-ARITY",
+                    format!(
+                        "generic enum `{}` expects {} type argument(s), got {}",
+                        toks[idx].text,
+                        expected_arity,
+                        args.len()
+                    ),
+                    toks[idx].line,
+                    toks[idx].col,
+                ));
             }
+            out.push_str(&toks[idx].text);
+            let nl = count_token_newlines(&toks[idx + 1..=gt_idx]);
+            if nl > 0 {
+                out.push_str(&pad_newlines(String::new(), nl));
+            }
+            idx = gt_idx + 1;
+            continue;
         }
         out.push_str(&toks[idx].text);
         idx += 1;
@@ -2712,4 +2544,3 @@ pub(super) fn desugar_generic_enums(
 
     Ok((out, true))
 }
-

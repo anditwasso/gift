@@ -8,32 +8,43 @@
 //! Synthesizes optimal, zero-cost Rust 2024 physical representations across all
 //! 8 Gift data type families from a parsed [`crate::Program`]:
 //!
-//! 1. **Integers & Dimensions**: Interval inference derives minimal exact bit width
+//!
+//!   **Integers & Dimensions**: Interval inference derives minimal exact bit width
 //!    (`u8`/`u16`/`u32`/`u64`/`i8`/`i16`/`i32`/`i64`/`i128`) + `#[repr(transparent)]`;
 //!    unbounded `Int` defaults to `i64` (preventing 2.1B overflow); financial dimensions
 //!    default to `i128`.
-//! 2. **Fixed-Point `Decimal`**: Narrow interval / small precision auto-downgrades to
+//!
+//!   **Fixed-Point `Decimal`**: Narrow interval / small precision auto-downgrades to
 //!    8-byte `ScaledI64` (`scaled_i64_decimals`); wide ranges fall back to `i128` /
 //!    `rust_decimal::Decimal`.
-//! 3. **Strings `Text`**: Compile-time constants -> `&'static str`; known short upper
+//!
+//!   **Strings `Text`**: Compile-time constants -> `&'static str`; known short upper
 //!    bound (`<= 24B`) -> stack-inlined `BoundedStr<N>` (SSO zero-heap,
 //!    `sso_strings_inlined`); unbounded -> `String` or `Arc<str>`.
-//! 4. **Bytes `Bytes`**: Read-only -> `&[u8]`; fixed small upper bound (`<= 64B`) ->
+//!
+//!   **Bytes `Bytes`**: Read-only -> `&[u8]`; fixed small upper bound (`<= 64B`) ->
 //!    `[u8; N]`; large streams -> zero-copy chunked slice (`bytes::Bytes`).
-//! 5. **Enums / Sum Types**: Niche optimization + automatic `Box<LargeVariant>`
+//!
+//!   **Enums / Sum Types**: Niche optimization + automatic `Box<LargeVariant>`
 //!    unboxing when `size > 64B && size > 2 * median_size` in Zone B
 //!    (`auto_boxed_enum_variants`).
-//! 6. **Structs / Records**: Alignment-descending zero-padding layout + automatic
+//!
+//!   **Structs / Records**: Alignment-descending zero-padding layout + automatic
 //!    `#[derive(Copy, Clone)]` for all-`Copy` structs with `optimized_size <= 24B`.
-//! 7. **Collections (`Map`/`Set`/`Vec`)**: Bounded `N <= 16` `Map`/`Set` auto-downgrade
+//!
+//!   **Collections (`Map`/`Set`/`Vec`)**: Bounded `N <= 16` `Map`/`Set` auto-downgrade
 //!    to contiguous stack array `SmallLinearMap<K, V, N>` / `SmallLinearSet<T, N>`
 //!    (`small_stack_maps`); `N > 16` uses `BoundedMap` in Zone A and `BTreeMap` in Zone B.
-//! 8. **Time**: Monotonic nanoseconds `u64` / `i128` + civil calendar `jiff`.
+//!
+//!   **Time**: Monotonic nanoseconds `u64` / `i128` + civil calendar `jiff`.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections only
-//! - Zero floating-point arithmetic
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections only
+//!
+//!   Zero floating-point arithmetic
 
 use crate::omega_bitwidth_synth::{OptimalRustInt, ValueInterval, synthesize_optimal_int};
 use crate::{BinOp, Block, DesignDecl, EnumDecl, Expr, FnDecl, Program, RecordDecl, Stmt, Type};
@@ -446,10 +457,14 @@ pub fn is_dimensional_type_name(name: &str) -> bool {
 
 /// Family 1: Synthesizes optimal integer / dimensional representation.
 ///
-/// - Proven `ValueInterval` -> tightest machine integer (`u8`..`i128`).
-/// - Unbounded financial dimension -> `i128` + `#[repr(transparent)]`.
-/// - Unbounded general `Int` -> `i64` (prevents 2.1B `i32` overflow).
-/// - Dimensional or bounded newtype wrappers receive `#[repr(transparent)]`.
+///
+///   Proven `ValueInterval` -> tightest machine integer (`u8`..`i128`).
+///
+///   Unbounded financial dimension -> `i128` + `#[repr(transparent)]`.
+///
+///   Unbounded general `Int` -> `i64` (prevents 2.1B `i32` overflow).
+///
+///   Dimensional or bounded newtype wrappers receive `#[repr(transparent)]`.
 #[must_use]
 pub fn synthesize_int_repr(
     symbol: &str,
@@ -465,9 +480,7 @@ pub fn synthesize_int_repr(
             } else {
                 OptimalRustInt::I64
             }
-        } else if is_financial_dimension
-            && (iv.lo < I64_MIN_I128 || iv.hi > I64_MAX_I128)
-        {
+        } else if is_financial_dimension && (iv.lo < I64_MIN_I128 || iv.hi > I64_MAX_I128) {
             OptimalRustInt::I128
         } else {
             synthesize_optimal_int(iv)
@@ -481,7 +494,10 @@ pub fn synthesize_int_repr(
 
     let repr_transparent = is_dimensional || is_financial_dimension || interval.is_some();
     let rust_type = if is_dimensional || is_financial_dimension {
-        format!("#[repr(transparent)] pub struct {symbol}({})", rust_int.rust_type_name())
+        format!(
+            "#[repr(transparent)] pub struct {symbol}({})",
+            rust_int.rust_type_name()
+        )
     } else {
         rust_int.rust_type_name().to_string()
     };
@@ -502,10 +518,12 @@ pub fn synthesize_int_repr(
 
 /// Family 2: Synthesizes optimal fixed-point `Decimal` representation.
 ///
-/// - Narrow interval (`mantissa in [i64::MIN, i64::MAX]`) and small precision
+///
+///   Narrow interval (`mantissa in [i64::MIN, i64::MAX]`) and small precision
 ///   (`scale <= 9`), or explicit narrow `Decimal<S>` with `S <= 4` and no out-of-range
 ///   mantissa -> 8-byte `ScaledI64<S>`.
-/// - Larger range or higher precision -> `i128` (`ScaledI128`) or `rust_decimal::Decimal`.
+///
+///   Larger range or higher precision -> `i128` (`ScaledI128`) or `rust_decimal::Decimal`.
 #[must_use]
 pub fn synthesize_decimal_repr(
     symbol: &str,
@@ -541,12 +559,7 @@ pub fn synthesize_decimal_repr(
                 8,
             )
         } else {
-            (
-                DecimalPhysicalRepr::ScaledI128,
-                "i128".to_string(),
-                16,
-                16,
-            )
+            (DecimalPhysicalRepr::ScaledI128, "i128".to_string(), 16, 16)
         };
 
     DecimalReprDecision {
@@ -563,15 +576,14 @@ pub fn synthesize_decimal_repr(
 
 /// Family 3: Synthesizes optimal `Text` string representation.
 ///
-/// - Compile-time constant -> `&'static str`.
-/// - Known short upper bound `<= 24B` -> stack-inlined `BoundedStr<N>` (SSO zero-heap).
-/// - Unbounded -> `String` (owned) or `Arc<str>` (shared).
+///
+///   Compile-time constant -> `&'static str`.
+///
+///   Known short upper bound `<= 24B` -> stack-inlined `BoundedStr<N>` (SSO zero-heap).
+///
+///   Unbounded -> `String` (owned) or `Arc<str>` (shared).
 #[must_use]
-pub fn synthesize_text_repr(
-    symbol: &str,
-    source_type: &str,
-    usage: TextUsage,
-) -> TextReprDecision {
+pub fn synthesize_text_repr(symbol: &str, source_type: &str, usage: TextUsage) -> TextReprDecision {
     let (repr, rust_type, is_sso_inlined, byte_size, align) = match usage {
         TextUsage::CompileTimeConst => (
             TextPhysicalRepr::StaticStr,
@@ -621,9 +633,12 @@ pub fn synthesize_text_repr(
 
 /// Family 4: Synthesizes optimal `Bytes` representation.
 ///
-/// - Read-only -> `&[u8]`.
-/// - Fixed small upper bound (`<= 64B`) -> `[u8; N]` (`Copy`, stack).
-/// - Large stream -> zero-copy chunked slice (`bytes::Bytes`).
+///
+///   Read-only -> `&[u8]`.
+///
+///   Fixed small upper bound (`<= 64B`) -> `[u8; N]` (`Copy`, stack).
+///
+///   Large stream -> zero-copy chunked slice (`bytes::Bytes`).
 #[must_use]
 pub fn synthesize_bytes_repr(
     symbol: &str,
@@ -698,9 +713,11 @@ const fn align_up(offset: usize, align: usize) -> usize {
 
 /// Family 5: Synthesizes optimal enum / sum-type representation.
 ///
-/// - Enables niche optimization when tag has spare bit patterns (`variants <= 255` or
+///
+///   Enables niche optimization when tag has spare bit patterns (`variants <= 255` or
 ///   `<= 65535`) or when a payload exposes a niche (e.g. `bool`, `NonZero`, `Box`, `&T`).
-/// - In `MemoryZone::ZoneB`, any variant with `size > 64B && size > 2 * median_size`
+///
+///   In `MemoryZone::ZoneB`, any variant with `size > 64B && size > 2 * median_size`
 ///   is automatically boxed as `Box<LargeVariant>`.
 #[must_use]
 pub fn synthesize_enum_repr(
@@ -873,9 +890,11 @@ fn pack_synth_fields(
 
 /// Family 7: Synthesizes optimal collection representation.
 ///
-/// - Bounded `Map`/`Set` with `N <= 16` -> contiguous stack `SmallLinearMap<K, V, N>` /
+///
+///   Bounded `Map`/`Set` with `N <= 16` -> contiguous stack `SmallLinearMap<K, V, N>` /
 ///   `SmallLinearSet<T, N>` (cache locality far exceeds `BTreeMap`).
-/// - `N > 16` or unbounded: Zone A -> `BoundedMap`/`BoundedSet`; Zone B -> `BTreeMap`/`BTreeSet`.
+///
+///   `N > 16` or unbounded: Zone A -> `BoundedMap`/`BoundedSet`; Zone B -> `BTreeMap`/`BTreeSet`.
 #[must_use]
 pub fn synthesize_collection_repr(
     symbol: &str,
@@ -903,9 +922,7 @@ pub fn synthesize_collection_repr(
                 CollectionPhysicalRepr::BoundedMap {
                     cap: DEFAULT_ZONE_A_COLLECTION_CAP,
                 },
-                format!(
-                    "BoundedMap<{key_or_elem_rust}, {val}, {DEFAULT_ZONE_A_COLLECTION_CAP}>"
-                ),
+                format!("BoundedMap<{key_or_elem_rust}, {val}, {DEFAULT_ZONE_A_COLLECTION_CAP}>"),
                 false,
             ),
             _ => (
@@ -973,47 +990,13 @@ pub fn synthesize_collection_repr(
 
 /// Family 8: Synthesizes optimal temporal representation (monotonic ns `u64`/`i128` + `jiff`).
 #[must_use]
-pub fn synthesize_time_repr(
-    symbol: &str,
-    source_type: &str,
-    kind: TimeKind,
-) -> TimeReprDecision {
+pub fn synthesize_time_repr(symbol: &str, source_type: &str, kind: TimeKind) -> TimeReprDecision {
     let (rust_type, repr_transparent, uses_jiff, byte_size, align) = match kind {
-        TimeKind::MonotonicUnsignedNs => (
-            "u64".to_string(),
-            true,
-            false,
-            8,
-            8,
-        ),
-        TimeKind::MonotonicSignedNs => (
-            "i128".to_string(),
-            true,
-            false,
-            16,
-            16,
-        ),
-        TimeKind::CivilDate => (
-            "jiff::civil::Date".to_string(),
-            false,
-            true,
-            4,
-            2,
-        ),
-        TimeKind::CivilDateTime => (
-            "jiff::civil::DateTime".to_string(),
-            false,
-            true,
-            12,
-            4,
-        ),
-        TimeKind::CivilZoned => (
-            "jiff::Zoned".to_string(),
-            false,
-            true,
-            24,
-            8,
-        ),
+        TimeKind::MonotonicUnsignedNs => ("u64".to_string(), true, false, 8, 8),
+        TimeKind::MonotonicSignedNs => ("i128".to_string(), true, false, 16, 16),
+        TimeKind::CivilDate => ("jiff::civil::Date".to_string(), false, true, 4, 2),
+        TimeKind::CivilDateTime => ("jiff::civil::DateTime".to_string(), false, true, 12, 4),
+        TimeKind::CivilZoned => ("jiff::Zoned".to_string(), false, true, 24, 8),
     };
 
     TimeReprDecision {
@@ -1056,12 +1039,23 @@ pub fn synthesize_p1_type_representations(program: &Program) -> TypeReprPlan {
     let mut seen_symbols: BTreeSet<String> = BTreeSet::new();
 
     for design in &program.designs {
-        analyze_design(design, &mut inferred_intervals, &mut plan, &mut seen_symbols);
+        analyze_design(
+            design,
+            &mut inferred_intervals,
+            &mut plan,
+            &mut seen_symbols,
+        );
     }
 
     for func in &program.functions {
         let fn_zone = infer_fn_zone(func, default_zone);
-        analyze_function(func, fn_zone, &mut inferred_intervals, &mut plan, &mut seen_symbols);
+        analyze_function(
+            func,
+            fn_zone,
+            &mut inferred_intervals,
+            &mut plan,
+            &mut seen_symbols,
+        );
     }
 
     // 2. Synthesize record fields (all 8 families) and compute zero-padding struct layouts
@@ -1135,11 +1129,7 @@ fn recompute_plan_counters(plan: &mut TypeReprPlan) {
         .filter(|d| d.repr == DecimalPhysicalRepr::ScaledI64)
         .count();
 
-    plan.sso_strings_inlined = plan
-        .text_reprs
-        .iter()
-        .filter(|d| d.is_sso_inlined)
-        .count();
+    plan.sso_strings_inlined = plan.text_reprs.iter().filter(|d| d.is_sso_inlined).count();
 
     plan.zero_copy_bytes_count = plan
         .bytes_reprs
@@ -1154,17 +1144,9 @@ fn recompute_plan_counters(plan: &mut TypeReprPlan) {
         })
         .count();
 
-    plan.auto_boxed_enum_variants = plan
-        .enum_reprs
-        .iter()
-        .map(|e| e.boxed_variant_count)
-        .sum();
+    plan.auto_boxed_enum_variants = plan.enum_reprs.iter().map(|e| e.boxed_variant_count).sum();
 
-    plan.niche_optimized_enums = plan
-        .enum_reprs
-        .iter()
-        .filter(|e| e.niche_optimized)
-        .count();
+    plan.niche_optimized_enums = plan.enum_reprs.iter().filter(|e| e.niche_optimized).count();
 
     plan.struct_padding_bytes_saved = plan
         .struct_reprs
@@ -1172,11 +1154,7 @@ fn recompute_plan_counters(plan: &mut TypeReprPlan) {
         .map(|s| s.padding_bytes_saved)
         .sum();
 
-    plan.auto_copy_structs = plan
-        .struct_reprs
-        .iter()
-        .filter(|s| s.auto_copy)
-        .count();
+    plan.auto_copy_structs = plan.struct_reprs.iter().filter(|s| s.auto_copy).count();
 
     plan.small_stack_maps = plan
         .collection_reprs
@@ -1184,17 +1162,9 @@ fn recompute_plan_counters(plan: &mut TypeReprPlan) {
         .filter(|c| c.is_small_stack_map)
         .count();
 
-    plan.monotonic_ns_times = plan
-        .time_reprs
-        .iter()
-        .filter(|t| !t.uses_jiff)
-        .count();
+    plan.monotonic_ns_times = plan.time_reprs.iter().filter(|t| !t.uses_jiff).count();
 
-    plan.civil_jiff_times = plan
-        .time_reprs
-        .iter()
-        .filter(|t| t.uses_jiff)
-        .count();
+    plan.civil_jiff_times = plan.time_reprs.iter().filter(|t| t.uses_jiff).count();
 }
 
 /// Infers the primary execution zone of `program`.
@@ -1209,9 +1179,7 @@ fn infer_program_zone(program: &Program) -> MemoryZone {
             return MemoryZone::ZoneC;
         }
     }
-    if !program.effects.is_empty()
-        || program.functions.iter().any(|f| !f.effects.is_empty())
-    {
+    if !program.effects.is_empty() || program.functions.iter().any(|f| !f.effects.is_empty()) {
         return MemoryZone::ZoneB;
     }
     MemoryZone::ZoneA
@@ -1238,21 +1206,21 @@ fn parse_enum_variant_spec(
     records: &BTreeMap<String, &RecordDecl>,
     struct_size_cache: &BTreeMap<String, (usize, usize, bool)>,
 ) -> EnumVariantSpec {
-    if let (Some(open), Some(close)) = (raw.find('('), raw.rfind(')')) {
-        if open < close {
-            let var_name = raw[..open].trim().to_string();
-            let payload_str = raw[open + 1..close].trim();
-            if !payload_str.is_empty() {
-                let (size, align, has_niche) =
-                    estimate_named_payload_layout(payload_str, records, struct_size_cache);
-                return EnumVariantSpec {
-                    name: var_name,
-                    payload_type: Some(payload_str.to_string()),
-                    payload_size: size,
-                    payload_align: align,
-                    has_niche,
-                };
-            }
+    if let (Some(open), Some(close)) = (raw.find('('), raw.rfind(')'))
+        && open < close
+    {
+        let var_name = raw[..open].trim().to_string();
+        let payload_str = raw[open + 1..close].trim();
+        if !payload_str.is_empty() {
+            let (size, align, has_niche) =
+                estimate_named_payload_layout(payload_str, records, struct_size_cache);
+            return EnumVariantSpec {
+                name: var_name,
+                payload_type: Some(payload_str.to_string()),
+                payload_size: size,
+                payload_align: align,
+                has_niche,
+            };
         }
     }
 
@@ -1281,10 +1249,9 @@ fn estimate_named_payload_layout(
     if let Some(inner) = payload_str
         .strip_prefix("[u8;")
         .and_then(|s| s.strip_suffix(']'))
+        && let Ok(n) = inner.trim().parse::<usize>()
     {
-        if let Ok(n) = inner.trim().parse::<usize>() {
-            return (n, 1, false);
-        }
+        return (n, 1, false);
     }
     match payload_str {
         "Bool" | "bool" => (1, 1, true),
@@ -1383,7 +1350,8 @@ fn classify_named_type(
             rust_type: dec.rust_type.clone(),
             size: dec.byte_size,
             align: dec.align,
-            is_copy: !dec.uses_jiff || matches!(time_kind, TimeKind::CivilDate | TimeKind::CivilDateTime),
+            is_copy: !dec.uses_jiff
+                || matches!(time_kind, TimeKind::CivilDate | TimeKind::CivilDateTime),
         };
         if seen_symbols.insert(format!("time:{symbol}")) {
             plan.time_reprs.push(dec);
@@ -1408,7 +1376,10 @@ fn classify_named_type(
     }
 
     // Family 3: Text / String
-    if matches!(name, "Text" | "String" | "StaticStr" | "ConstText" | "SharedText") {
+    if matches!(
+        name,
+        "Text" | "String" | "StaticStr" | "ConstText" | "SharedText"
+    ) {
         let usage = match name {
             "StaticStr" | "ConstText" => TextUsage::CompileTimeConst,
             "SharedText" => TextUsage::UnboundedShared,
@@ -1419,7 +1390,10 @@ fn classify_named_type(
             rust_type: dec.rust_type.clone(),
             size: dec.byte_size,
             align: dec.align,
-            is_copy: matches!(dec.repr, TextPhysicalRepr::StaticStr | TextPhysicalRepr::BoundedStrSso { .. }),
+            is_copy: matches!(
+                dec.repr,
+                TextPhysicalRepr::StaticStr | TextPhysicalRepr::BoundedStrSso { .. }
+            ),
         };
         if seen_symbols.insert(format!("text:{symbol}")) {
             plan.text_reprs.push(dec);
@@ -1650,8 +1624,14 @@ fn classify_generic_type(
 
     // Family 7: Collections (Map / BoundedMap / BTreeMap / Set / BoundedSet / BTreeSet / Vec / BoundedVec)
     if matches!(name, "Map" | "BoundedMap" | "BTreeMap") {
-        let k = args.first().map(Type::to_rust_string).unwrap_or_else(|| "i64".to_string());
-        let v = args.get(1).map(Type::to_rust_string).unwrap_or_else(|| "i64".to_string());
+        let k = args
+            .first()
+            .map(Type::to_rust_string)
+            .unwrap_or_else(|| "i64".to_string());
+        let v = args
+            .get(1)
+            .map(Type::to_rust_string)
+            .unwrap_or_else(|| "i64".to_string());
         let cap = args.get(2).and_then(parse_const_usize_type_arg);
         let dec = synthesize_collection_repr(
             symbol,
@@ -1663,7 +1643,9 @@ fn classify_generic_type(
             zone,
         );
         let size = match dec.repr {
-            CollectionPhysicalRepr::SmallLinearMap { cap: c } => c.saturating_mul(16).saturating_add(8),
+            CollectionPhysicalRepr::SmallLinearMap { cap: c } => {
+                c.saturating_mul(16).saturating_add(8)
+            }
             CollectionPhysicalRepr::BoundedMap { cap: c } => c.saturating_mul(16).saturating_add(8),
             _ => 24,
         };
@@ -1680,7 +1662,10 @@ fn classify_generic_type(
     }
 
     if matches!(name, "Set" | "BoundedSet" | "BTreeSet") {
-        let elem = args.first().map(Type::to_rust_string).unwrap_or_else(|| "i64".to_string());
+        let elem = args
+            .first()
+            .map(Type::to_rust_string)
+            .unwrap_or_else(|| "i64".to_string());
         let cap = args.get(1).and_then(parse_const_usize_type_arg);
         let dec = synthesize_collection_repr(
             symbol,
@@ -1692,7 +1677,9 @@ fn classify_generic_type(
             zone,
         );
         let size = match dec.repr {
-            CollectionPhysicalRepr::SmallLinearSet { cap: c } => c.saturating_mul(8).saturating_add(8),
+            CollectionPhysicalRepr::SmallLinearSet { cap: c } => {
+                c.saturating_mul(8).saturating_add(8)
+            }
             CollectionPhysicalRepr::BoundedSet { cap: c } => c.saturating_mul(8).saturating_add(8),
             _ => 24,
         };
@@ -1709,7 +1696,10 @@ fn classify_generic_type(
     }
 
     if matches!(name, "Vec" | "BoundedVec") {
-        let elem = args.first().map(Type::to_rust_string).unwrap_or_else(|| "i64".to_string());
+        let elem = args
+            .first()
+            .map(Type::to_rust_string)
+            .unwrap_or_else(|| "i64".to_string());
         let cap = args.get(1).and_then(parse_const_usize_type_arg);
         let dec = synthesize_collection_repr(
             symbol,
@@ -1733,39 +1723,39 @@ fn classify_generic_type(
     }
 
     // Option<T> / Result<T, E> niche-aware layout
-    if name == "Option" {
-        if let Some(inner) = args.first() {
-            let inner_info = classify_and_record_type(
-                &format!("{symbol}.some"),
-                inner,
-                interval,
-                zone,
-                records,
-                enums,
-                struct_size_cache,
-                plan,
-                seen_symbols,
-            );
-            let has_niche = matches!(inner, Type::Bool)
-                || inner_info.rust_type == "bool"
-                || inner_info.rust_type == "String"
-                || inner_info.rust_type.starts_with("Box<")
-                || inner_info.rust_type.starts_with('&');
-            let size = if has_niche {
-                inner_info.size
-            } else {
-                align_up(
-                    align_up(1, inner_info.align).saturating_add(inner_info.size),
-                    inner_info.align,
-                )
-            };
-            return ResolvedTypeInfo {
-                rust_type: format!("Option<{}>", inner_info.rust_type),
-                size,
-                align: inner_info.align,
-                is_copy: inner_info.is_copy,
-            };
-        }
+    if name == "Option"
+        && let Some(inner) = args.first()
+    {
+        let inner_info = classify_and_record_type(
+            &format!("{symbol}.some"),
+            inner,
+            interval,
+            zone,
+            records,
+            enums,
+            struct_size_cache,
+            plan,
+            seen_symbols,
+        );
+        let has_niche = matches!(inner, Type::Bool)
+            || inner_info.rust_type == "bool"
+            || inner_info.rust_type == "String"
+            || inner_info.rust_type.starts_with("Box<")
+            || inner_info.rust_type.starts_with('&');
+        let size = if has_niche {
+            inner_info.size
+        } else {
+            align_up(
+                align_up(1, inner_info.align).saturating_add(inner_info.size),
+                inner_info.align,
+            )
+        };
+        return ResolvedTypeInfo {
+            rust_type: format!("Option<{}>", inner_info.rust_type),
+            size,
+            align: inner_info.align,
+            is_copy: inner_info.is_copy,
+        };
     }
 
     ResolvedTypeInfo {
@@ -1798,8 +1788,14 @@ fn explicit_int_interval(name: &str) -> Option<ValueInterval> {
         "U32" | "u32" => Some(ValueInterval::new(0, i128::from(u32::MAX))),
         "U64" | "u64" => Some(ValueInterval::new(0, i128::from(u64::MAX))),
         "I8" | "i8" => Some(ValueInterval::new(i128::from(i8::MIN), i128::from(i8::MAX))),
-        "I16" | "i16" => Some(ValueInterval::new(i128::from(i16::MIN), i128::from(i16::MAX))),
-        "I32" | "i32" => Some(ValueInterval::new(i128::from(i32::MIN), i128::from(i32::MAX))),
+        "I16" | "i16" => Some(ValueInterval::new(
+            i128::from(i16::MIN),
+            i128::from(i16::MAX),
+        )),
+        "I32" | "i32" => Some(ValueInterval::new(
+            i128::from(i32::MIN),
+            i128::from(i32::MAX),
+        )),
         "I64" | "i64" => Some(ValueInterval::new(I64_MIN_I128, I64_MAX_I128)),
         "I128" | "i128" => Some(ValueInterval::new(i128::MIN, i128::MAX)),
         _ => None,
@@ -1935,14 +1931,7 @@ fn analyze_function(
         seen_symbols,
     );
 
-    scan_block(
-        &func.name,
-        &func.body,
-        zone,
-        intervals,
-        plan,
-        seen_symbols,
-    );
+    scan_block(&func.name, &func.body, zone, intervals, plan, seen_symbols);
 }
 
 fn scan_block(
@@ -1997,10 +1986,7 @@ fn scan_block(
                     }
                     Expr::StrLit(s) => {
                         // Immutable `let` string literal -> &'static str unless bounded type annotation requested.
-                        let usage = if let Some(Type::Generic {
-                            name: tn, args,
-                        }) = ty
-                        {
+                        let usage = if let Some(Type::Generic { name: tn, args }) = ty {
                             if matches!(tn.as_str(), "BoundedStr" | "Text" | "Str") {
                                 let cap = args
                                     .first()
@@ -2244,10 +2230,10 @@ fn collect_block_guard_intervals(block: &Block, out: &mut BTreeMap<String, Value
             _ => {}
         }
     }
-    if let Some(tail) = &block.tail {
-        if let Expr::If { cond, .. } = tail.as_ref() {
-            extract_guard_intervals(cond, out);
-        }
+    if let Some(tail) = &block.tail
+        && let Expr::If { cond, .. } = tail.as_ref()
+    {
+        extract_guard_intervals(cond, out);
     }
 }
 
@@ -2333,20 +2319,44 @@ mod tests {
     #[test]
     fn family1_integers_and_dimensions_optimal_width_and_defaults() {
         // Narrow interval -> u8 / u16 / i32 / u64 / i64 / i128
-        let pct = synthesize_int_repr("Percent", "Int", Some(ValueInterval::new(0, 100)), false, true);
+        let pct = synthesize_int_repr(
+            "Percent",
+            "Int",
+            Some(ValueInterval::new(0, 100)),
+            false,
+            true,
+        );
         assert_eq!(pct.rust_int, OptimalRustInt::U8);
         assert!(pct.repr_transparent);
         assert!(pct.rust_type.contains("#[repr(transparent)]"));
         assert!(pct.rust_type.contains("(u8)"));
 
-        let port = synthesize_int_repr("Port", "Int", Some(ValueInterval::new(0, 65535)), false, true);
+        let port = synthesize_int_repr(
+            "Port",
+            "Int",
+            Some(ValueInterval::new(0, 65535)),
+            false,
+            true,
+        );
         assert_eq!(port.rust_int, OptimalRustInt::U16);
         assert_eq!(port.byte_size, 2);
 
-        let delta = synthesize_int_repr("Delta", "Int", Some(ValueInterval::new(-50_000, 50_000)), false, false);
+        let delta = synthesize_int_repr(
+            "Delta",
+            "Int",
+            Some(ValueInterval::new(-50_000, 50_000)),
+            false,
+            false,
+        );
         assert_eq!(delta.rust_int, OptimalRustInt::I32);
 
-        let big_u = synthesize_int_repr("Counter", "Int", Some(ValueInterval::new(0, 10_000_000_000)), false, false);
+        let big_u = synthesize_int_repr(
+            "Counter",
+            "Int",
+            Some(ValueInterval::new(0, 10_000_000_000)),
+            false,
+            false,
+        );
         assert_eq!(big_u.rust_int, OptimalRustInt::U64);
 
         // Unbounded Int defaults to i64 (prevents 2.1B i32 overflow)
@@ -2428,7 +2438,8 @@ mod tests {
         assert_eq!(ro.rust_type, "&[u8]");
         assert!(ro.is_copy);
 
-        let hash = synthesize_bytes_repr("sha256", "Bytes<32>", BytesUsage::FixedBounded { cap: 32 });
+        let hash =
+            synthesize_bytes_repr("sha256", "Bytes<32>", BytesUsage::FixedBounded { cap: 32 });
         assert_eq!(hash.repr, BytesPhysicalRepr::FixedArray { cap: 32 });
         assert_eq!(hash.rust_type, "[u8; 32]");
         assert_eq!(hash.byte_size, 32);
@@ -2513,9 +2524,30 @@ mod tests {
         // Naive order: u8 (1) + [7 pad] + u64 (8) + u8 (1) + [7 pad] = 24B
         // Optimal order: u64 (8) + u8 (1) + u8 (1) + [6 pad] = 16B (8B saved, <=24B auto Copy)
         let fields = vec![
-            ("flag_a".to_string(), "Bool".to_string(), "bool".to_string(), 1, 1, true),
-            ("ts".to_string(), "U64".to_string(), "u64".to_string(), 8, 8, true),
-            ("flag_b".to_string(), "Bool".to_string(), "bool".to_string(), 1, 1, true),
+            (
+                "flag_a".to_string(),
+                "Bool".to_string(),
+                "bool".to_string(),
+                1,
+                1,
+                true,
+            ),
+            (
+                "ts".to_string(),
+                "U64".to_string(),
+                "u64".to_string(),
+                8,
+                8,
+                true,
+            ),
+            (
+                "flag_b".to_string(),
+                "Bool".to_string(),
+                "bool".to_string(),
+                1,
+                1,
+                true,
+            ),
         ];
         let plan = synthesize_struct_repr("CompactEvent", &fields);
         assert_eq!(plan.original_size, 24);
@@ -2538,7 +2570,10 @@ mod tests {
             Some(8),
             MemoryZone::ZoneB,
         );
-        assert_eq!(small.repr, CollectionPhysicalRepr::SmallLinearMap { cap: 8 });
+        assert_eq!(
+            small.repr,
+            CollectionPhysicalRepr::SmallLinearMap { cap: 8 }
+        );
         assert_eq!(small.rust_type, "SmallLinearMap<BoundedStr<16>, i64, 8>");
         assert!(small.is_small_stack_map);
 
@@ -2552,7 +2587,10 @@ mod tests {
             Some(64),
             MemoryZone::ZoneA,
         );
-        assert_eq!(zone_a_big.repr, CollectionPhysicalRepr::BoundedMap { cap: 64 });
+        assert_eq!(
+            zone_a_big.repr,
+            CollectionPhysicalRepr::BoundedMap { cap: 64 }
+        );
         assert!(!zone_a_big.is_small_stack_map);
 
         // N > 16 in Zone B -> BTreeMap
@@ -2566,7 +2604,10 @@ mod tests {
             MemoryZone::ZoneB,
         );
         assert_eq!(zone_b_big.repr, CollectionPhysicalRepr::BTreeMap);
-        assert_eq!(zone_b_big.rust_type, "std::collections::BTreeMap<u64, String>");
+        assert_eq!(
+            zone_b_big.rust_type,
+            "std::collections::BTreeMap<u64, String>"
+        );
     }
 
     #[test]

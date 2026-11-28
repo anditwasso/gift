@@ -7,14 +7,11 @@
 //! - Pure `core` / `no_std` with zero heap allocation and zero `unsafe`
 //! - Cross-arena misuse protection (`arena_id`), O(1) reset dangling protection (`generation`), and overflow-safe subslice bounds checks
 
-
 #![forbid(unsafe_code)]
-
 
 use core::fmt;
 use core::marker::PhantomData;
 use core::str;
-
 
 /// Slice access and bounds validation error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +40,6 @@ pub enum SliceError {
     },
     InvalidUtf8,
 }
-
 
 impl fmt::Display for SliceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -85,7 +81,6 @@ impl fmt::Display for SliceError {
     }
 }
 
-
 /// Lifetime-free read-only slice handle (16 bytes, `Copy` without requiring `T: Copy`).
 pub struct SliceRef<T> {
     arena_id: u32,
@@ -95,13 +90,10 @@ pub struct SliceRef<T> {
     _marker: PhantomData<fn() -> T>,
 }
 
-
 /// Byte-window alias for network frames, ledger payloads, and UTF-8 text views.
 pub type ByteSliceRef = SliceRef<u8>;
 
-
 impl<T> Copy for SliceRef<T> {}
-
 
 impl<T> Clone for SliceRef<T> {
     #[inline]
@@ -109,7 +101,6 @@ impl<T> Clone for SliceRef<T> {
         *self
     }
 }
-
 
 impl<T> PartialEq for SliceRef<T> {
     #[inline]
@@ -121,9 +112,7 @@ impl<T> PartialEq for SliceRef<T> {
     }
 }
 
-
 impl<T> Eq for SliceRef<T> {}
-
 
 impl<T> fmt::Debug for SliceRef<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -135,7 +124,6 @@ impl<T> fmt::Debug for SliceRef<T> {
             .finish()
     }
 }
-
 
 impl<T> SliceRef<T> {
     #[inline]
@@ -150,13 +138,11 @@ impl<T> SliceRef<T> {
         }
     }
 
-
     #[inline]
     #[must_use]
     pub const fn arena_id(self) -> u32 {
         self.arena_id
     }
-
 
     #[inline]
     #[must_use]
@@ -164,13 +150,11 @@ impl<T> SliceRef<T> {
         self.generation
     }
 
-
     #[inline]
     #[must_use]
     pub const fn offset(self) -> usize {
         self.offset as usize
     }
-
 
     #[inline]
     #[must_use]
@@ -178,13 +162,11 @@ impl<T> SliceRef<T> {
         self.len as usize
     }
 
-
     #[inline]
     #[must_use]
     pub const fn is_empty(self) -> bool {
         self.len == 0
     }
-
 
     /// O(1) zero-copy subslice window with strict `start <= end <= self.len()` and overflow checks.
     pub fn subslice(self, start: usize, end: usize) -> Result<Self, SliceError> {
@@ -209,9 +191,13 @@ impl<T> SliceRef<T> {
             end,
             window_len,
         })?;
-        Ok(Self::new(self.arena_id, self.generation, new_offset, new_len))
+        Ok(Self::new(
+            self.arena_id,
+            self.generation,
+            new_offset,
+            new_len,
+        ))
     }
-
 
     /// O(1) zero-copy split at index.
     pub fn split_at(self, mid: usize) -> Result<(Self, Self), SliceError> {
@@ -221,11 +207,9 @@ impl<T> SliceRef<T> {
     }
 }
 
-
 // ============================================================================
 // 1. ContiguousArena<T: Copy, const CAP: usize> (contiguous zero-copy `&[T]`)
 // ============================================================================
-
 
 /// Contiguous arena for `Copy` elements (such as `u8`/`u32`/`u64`) yielding zero-copy `&[T]`.
 #[derive(Debug)]
@@ -236,10 +220,8 @@ pub struct ContiguousArena<T: Copy, const CAP: usize> {
     len: usize,
 }
 
-
 /// Zero-copy byte arena alias.
 pub type ByteArena<const CAP: usize> = ContiguousArena<u8, CAP>;
-
 
 impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
     #[must_use]
@@ -252,13 +234,11 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
         }
     }
 
-
     #[inline]
     #[must_use]
     pub const fn arena_id(&self) -> u32 {
         self.arena_id
     }
-
 
     #[inline]
     #[must_use]
@@ -266,13 +246,11 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
         self.generation
     }
 
-
     #[inline]
     #[must_use]
     pub const fn len(&self) -> usize {
         self.len
     }
-
 
     #[inline]
     #[must_use]
@@ -280,13 +258,11 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
         self.len == 0
     }
 
-
     #[inline]
     #[must_use]
     pub const fn remaining(&self) -> usize {
         CAP - self.len
     }
-
 
     /// Resets in O(1) and increments generation, immediately invalidating all prior `SliceRef<T>` handles.
     #[inline]
@@ -297,7 +273,6 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
             self.generation = 1;
         }
     }
-
 
     /// Writes read-only data and returns a lifetime-free `SliceRef<T>` handle.
     pub fn alloc_slice(&mut self, data: &[T]) -> Result<SliceRef<T>, SliceError> {
@@ -313,7 +288,6 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
         self.buf[start..end].copy_from_slice(data);
         self.len = end;
 
-
         let offset_u32 = u32::try_from(start).map_err(|_| SliceError::CapacityExceeded {
             requested: data.len(),
             available,
@@ -322,9 +296,13 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
             requested: data.len(),
             available,
         })?;
-        Ok(SliceRef::new(self.arena_id, self.generation, offset_u32, len_u32))
+        Ok(SliceRef::new(
+            self.arena_id,
+            self.generation,
+            offset_u32,
+            len_u32,
+        ))
     }
-
 
     /// Resolves a handle into a contiguous `&[T]` slice (zero-copy; checks arena_id, generation, and bounds).
     #[inline]
@@ -359,18 +337,15 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
     }
 }
 
-
 impl<const CAP: usize> ByteArena<CAP> {
     #[must_use]
     pub const fn new(arena_id: u32) -> Self {
         Self::new_filled(arena_id, 0u8)
     }
 
-
     pub fn alloc_str(&mut self, text: &str) -> Result<ByteSliceRef, SliceError> {
         self.alloc_slice(text.as_bytes())
     }
-
 
     /// Zero-copy UTF-8 string view resolution.
     pub fn resolve_str(&self, handle: ByteSliceRef) -> Result<&str, SliceError> {
@@ -379,11 +354,9 @@ impl<const CAP: usize> ByteArena<CAP> {
     }
 }
 
-
 // ============================================================================
 // 2. RecordArena<T, const CAP: usize> (zero-copy view for non-`Copy` records)
 // ============================================================================
-
 
 /// Zero-allocation arena for arbitrary non-`Copy` struct records.
 #[derive(Debug)]
@@ -393,7 +366,6 @@ pub struct RecordArena<T, const CAP: usize> {
     slots: [Option<T>; CAP],
     len: usize,
 }
-
 
 impl<T, const CAP: usize> RecordArena<T, CAP> {
     #[must_use]
@@ -406,20 +378,17 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
         }
     }
 
-
     #[inline]
     #[must_use]
     pub const fn len(&self) -> usize {
         self.len
     }
 
-
     #[inline]
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
-
 
     /// Drops active slots and increments generation, immediately invalidating prior `SliceRef<T>` handles.
     pub fn reset(&mut self) {
@@ -432,7 +401,6 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
             self.generation = 1;
         }
     }
-
 
     /// Appends a batch of records and issues a read-only window handle.
     pub fn alloc_from_iter<I>(&mut self, iter: I) -> Result<SliceRef<T>, SliceError>
@@ -465,9 +433,13 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
             requested: count,
             available: CAP - start,
         })?;
-        Ok(SliceRef::new(self.arena_id, self.generation, offset_u32, len_u32))
+        Ok(SliceRef::new(
+            self.arena_id,
+            self.generation,
+            offset_u32,
+            len_u32,
+        ))
     }
-
 
     fn validate_bounds(&self, handle: SliceRef<T>) -> Result<(usize, usize), SliceError> {
         if handle.arena_id != self.arena_id {
@@ -499,7 +471,6 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
         Ok((start, end))
     }
 
-
     /// Zero-copy access to the record at `index` within the window.
     pub fn get(&self, handle: SliceRef<T>, index: usize) -> Result<&T, SliceError> {
         let (start, end) = self.validate_bounds(handle)?;
@@ -522,7 +493,6 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
         })
     }
 
-
     /// Zero-copy read-only window iterator (borrow lifetime stays local and never leaks into `SliceRef<T>`).
     pub fn iter(&self, handle: SliceRef<T>) -> Result<RecordSliceIter<'_, T>, SliceError> {
         let (start, end) = self.validate_bounds(handle)?;
@@ -532,26 +502,21 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
     }
 }
 
-
 pub struct RecordSliceIter<'a, T> {
     inner: core::slice::Iter<'a, Option<T>>,
 }
 
-
 impl<'a, T> Iterator for RecordSliceIter<'a, T> {
     type Item = &'a T;
-
 
     fn next(&mut self) -> Option<Self::Item> {
         self.inner.next()?.as_ref()
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     /// Example top-level Gift struct: carries no `'a` lifetime parameters and is freely `Copy`/storable.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -561,17 +526,16 @@ mod tests {
         payload: ByteSliceRef,
     }
 
-
     #[test]
     fn test_zero_lifetime_zero_copy_subslice_and_split() {
         let mut arena: ByteArena<128> = ByteArena::new(7);
-        let raw_handle = arena.alloc_str("HDR:V1|PAY:TRANSFER_100").expect("alloc ok");
-
+        let raw_handle = arena
+            .alloc_str("HDR:V1|PAY:TRANSFER_100")
+            .expect("alloc ok");
 
         // O(1) zero-copy split: copies zero bytes.
         let (header, rest) = raw_handle.split_at(6).expect("split ok");
         let payload = rest.subslice(1, rest.len()).expect("subslice ok");
-
 
         let frame = GiftLedgerFrame {
             tx_id: 9001,
@@ -579,11 +543,9 @@ mod tests {
             payload,
         };
 
-
         let raw_slice = arena.resolve(raw_handle).expect("resolve raw");
         let hdr_str = arena.resolve_str(frame.header).expect("resolve hdr");
         let pay_str = arena.resolve_str(frame.payload).expect("resolve pay");
-
 
         assert_eq!(hdr_str, "HDR:V1");
         assert_eq!(pay_str, "PAY:TRANSFER_100");
@@ -592,15 +554,12 @@ mod tests {
         assert_eq!(pay_str.as_ptr(), raw_slice[7..].as_ptr());
     }
 
-
     #[test]
     fn test_bounds_cross_arena_and_generation_safety() {
         let mut arena_a: ByteArena<32> = ByteArena::new(1);
         let arena_b: ByteArena<32> = ByteArena::new(2);
 
-
         let h = arena_a.alloc_str("gift-core-m0").expect("alloc");
-
 
         // 1. Out-of-bounds subslice rejected.
         assert_eq!(
@@ -612,7 +571,6 @@ mod tests {
             })
         );
 
-
         // 2. Cross-arena handle misuse rejected.
         assert_eq!(
             arena_b.resolve(h),
@@ -621,7 +579,6 @@ mod tests {
                 actual_arena: 1
             })
         );
-
 
         // 3. O(1) reset invalidates prior generation to prevent dangling reads.
         arena_a.reset();
@@ -634,7 +591,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn test_record_arena_non_copy_struct_view() {
         #[derive(Debug, PartialEq, Eq)]
@@ -642,7 +598,6 @@ mod tests {
             id: u32,
             amount: i64,
         }
-
 
         let mut arena: RecordArena<Entry, 8> = RecordArena::new(42);
         let window = arena
@@ -653,12 +608,10 @@ mod tests {
             ])
             .expect("alloc entries");
 
-
         let sub = window.subslice(1, 3).expect("subslice");
         assert_eq!(arena.get(sub, 0), Ok(&Entry { id: 2, amount: -5 }));
         assert_eq!(arena.get(sub, 1), Ok(&Entry { id: 3, amount: 25 }));
         assert!(arena.get(sub, 2).is_err());
-
 
         let sum: i64 = arena.iter(sub).expect("iter").map(|e| e.amount).sum();
         assert_eq!(sum, 20);

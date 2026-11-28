@@ -26,6 +26,8 @@ Self-contained Lean 4.36.0 formalization (pure Lean 4 core, zero Mathlib, zero `
 
 namespace Gift40
 
+universe u v
+
 /-! ============================================================================
 SECTION 1: Knaster-Tarski Least and Greatest Fixed Points on `(α → Prop)`
 ============================================================================ -/

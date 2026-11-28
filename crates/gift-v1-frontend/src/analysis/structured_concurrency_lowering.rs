@@ -24,11 +24,15 @@ use std::fmt::{self, Write};
 /// Ordering `Cancel` below `Fail` would yield `Fail ⊔ Cancel = Fail`, falsely claiming automatic retry is safe
 /// and discarding the possibility of an already-committed timed-out branch (risking duplicate charges/orders).
 ///
-/// - `Ok(T)`: normal completion with a value.
-/// - `Fail(E)`: recoverable domain/typed failure.
-/// - `Cancel(String)`: cooperative structured cancellation (e.g., sibling failed,
+///
+///   `Ok(T)`: normal completion with a value.
+///
+///   `Fail(E)`: recoverable domain/typed failure.
+///
+///   `Cancel(String)`: cooperative structured cancellation (e.g., sibling failed,
 ///   race lost, or timeout elapsed).
-/// - `Halt(String)`: non-recoverable fatal fault or invariant violation; always
+///
+///   `Halt(String)`: non-recoverable fatal fault or invariant violation; always
 ///   dominates `Ok`, `Cancel`, and `Fail` and cannot be caught by recovery handlers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome4<T, E> {
@@ -285,11 +289,14 @@ pub enum ConcurrencyBlock {
 /// Validates that a `ConcurrencyBlock` is permitted in the given execution zone
 /// and satisfies deterministic structural invariants.
 ///
-/// - Zone A (`core_m0`): rejects all unbounded or non-deterministic structured
+///
+///   Zone A (`core_m0`): rejects all unbounded or non-deterministic structured
 ///   concurrency constructs (`parallel`, `race`, `with Clock.timeout`, `for ... in stream`).
-/// - Zone B (`dist_m2`): allows all structurally valid concurrency blocks under
+///
+///   Zone B (`dist_m2`): allows all structurally valid concurrency blocks under
 ///   deterministic join order and cooperative cancellation semantics.
-/// - Any other zone: rejected.
+///
+///   Any other zone: rejected.
 pub fn validate_concurrency_zone(zone: &str, block: &ConcurrencyBlock) -> Result<(), String> {
     validate_block_structure(block)?;
 
@@ -329,7 +336,9 @@ fn validate_block_structure(block: &ConcurrencyBlock) -> Result<(), String> {
     match block {
         ConcurrencyBlock::Parallel { branches } => {
             if branches.is_empty() {
-                return Err("E-CONC-EMPTY-PARALLEL: parallel block requires at least 1 branch".to_string());
+                return Err(
+                    "E-CONC-EMPTY-PARALLEL: parallel block requires at least 1 branch".to_string(),
+                );
             }
             validate_branches("parallel", branches)
         }
@@ -355,7 +364,9 @@ fn validate_block_structure(block: &ConcurrencyBlock) -> Result<(), String> {
                 ));
             }
             if source.trim().is_empty() {
-                return Err("E-CONC-EMPTY-SOURCE: stream source expression cannot be empty".to_string());
+                return Err(
+                    "E-CONC-EMPTY-SOURCE: stream source expression cannot be empty".to_string(),
+                );
             }
             if body.trim().is_empty() {
                 return Err("E-CONC-EMPTY-BODY: stream loop body cannot be empty".to_string());
@@ -477,7 +488,10 @@ fn lower_parallel(branches: &[(String, String)]) -> String {
 
     for (idx, (name, body)) in branches.iter().enumerate() {
         let safe_name = sanitize_ident(name);
-        let _ = writeln!(out, "        let handle_{idx}_{safe_name} = scope.spawn(|| {{");
+        let _ = writeln!(
+            out,
+            "        let handle_{idx}_{safe_name} = scope.spawn(|| {{"
+        );
         let _ = writeln!(
             out,
             "            if cancel_token.load(::std::sync::atomic::Ordering::Acquire) {{"
@@ -502,8 +516,15 @@ fn lower_parallel(branches: &[(String, String)]) -> String {
         let _ = writeln!(out, "        }});");
     }
 
-    let _ = writeln!(out, "        // Deterministic join in declared lexical order");
-    let _ = writeln!(out, "        let mut joined_outcomes = Vec::with_capacity({});", branches.len());
+    let _ = writeln!(
+        out,
+        "        // Deterministic join in declared lexical order"
+    );
+    let _ = writeln!(
+        out,
+        "        let mut joined_outcomes = Vec::with_capacity({});",
+        branches.len()
+    );
     for (idx, (name, _)) in branches.iter().enumerate() {
         let safe_name = sanitize_ident(name);
         let _ = writeln!(
@@ -546,7 +567,10 @@ fn lower_race(branches: &[(String, String)]) -> String {
 
     for (idx, (name, body)) in branches.iter().enumerate() {
         let safe_name = sanitize_ident(name);
-        let _ = writeln!(out, "        let handle_{idx}_{safe_name} = scope.spawn(|| {{");
+        let _ = writeln!(
+            out,
+            "        let handle_{idx}_{safe_name} = scope.spawn(|| {{"
+        );
         let _ = writeln!(
             out,
             "            if cancel_token.load(::std::sync::atomic::Ordering::Acquire) {{"
@@ -582,7 +606,11 @@ fn lower_race(branches: &[(String, String)]) -> String {
         out,
         "        // Deterministic join of all branches before scope exit (zero leaked tasks)"
     );
-    let _ = writeln!(out, "        let mut race_outcomes = Vec::with_capacity({});", branches.len());
+    let _ = writeln!(
+        out,
+        "        let mut race_outcomes = Vec::with_capacity({});",
+        branches.len()
+    );
     for (idx, (name, _)) in branches.iter().enumerate() {
         let safe_name = sanitize_ident(name);
         let _ = writeln!(
@@ -728,7 +756,10 @@ fn lower_stream_for(var: &str, source: &str, body: &str) -> String {
         out,
         "                cancel_token.store(true, ::std::sync::atomic::Ordering::Release);"
     );
-    let _ = writeln!(out, "                stream_outcome = Outcome4::Halt(reason);");
+    let _ = writeln!(
+        out,
+        "                stream_outcome = Outcome4::Halt(reason);"
+    );
     let _ = writeln!(out, "                break;");
     let _ = writeln!(out, "            }}");
     let _ = writeln!(out, "        }}");
@@ -773,7 +804,10 @@ mod tests {
         // Cancel must bypass recover_fail.
         let cancel_bypass = Outcome4::<i32, &str>::Cancel("parent stopped".to_string())
             .recover_fail(|_| Outcome4::Ok(0));
-        assert_eq!(cancel_bypass, Outcome4::Cancel("parent stopped".to_string()));
+        assert_eq!(
+            cancel_bypass,
+            Outcome4::Cancel("parent stopped".to_string())
+        );
 
         // Halt must bypass both recover_fail and recover_cancel.
         let halt_bypass = Outcome4::<i32, &str>::Halt("fatal fault".to_string())
@@ -798,15 +832,18 @@ mod tests {
         );
         // Safety rank: a timed-out/race-losing Cancel branch may have committed externally and must dominate business rejection Fail.
         assert_eq!(
-            Outcome4::<i32, &str>::Cancel("c1".to_string()).join_pair(Outcome4::<i32, &str>::Fail("f1")),
+            Outcome4::<i32, &str>::Cancel("c1".to_string())
+                .join_pair(Outcome4::<i32, &str>::Fail("f1")),
             Outcome4::Cancel("c1".to_string())
         );
         assert_eq!(
-            Outcome4::<i32, &str>::Fail("f1").join_pair(Outcome4::<i32, &str>::Cancel("c1".to_string())),
+            Outcome4::<i32, &str>::Fail("f1")
+                .join_pair(Outcome4::<i32, &str>::Cancel("c1".to_string())),
             Outcome4::Cancel("c1".to_string())
         );
         assert_eq!(
-            Outcome4::<i32, &str>::Fail("f1").join_pair(Outcome4::<i32, &str>::Halt("h1".to_string())),
+            Outcome4::<i32, &str>::Fail("f1")
+                .join_pair(Outcome4::<i32, &str>::Halt("h1".to_string())),
             Outcome4::Halt("h1".to_string())
         );
 
@@ -856,7 +893,10 @@ mod tests {
             Outcome4::Fail("e1"),
             Outcome4::Fail("e2"),
         ]);
-        assert_eq!(timeout_dominates_failures, Outcome4::Cancel("c".to_string()));
+        assert_eq!(
+            timeout_dominates_failures,
+            Outcome4::Cancel("c".to_string())
+        );
 
         let all_failed = Outcome4::race_all(vec![
             Outcome4::<&str, &str>::Fail("e1"),
@@ -940,33 +980,41 @@ mod tests {
                 ("dup".to_string(), "Outcome4::Ok(2)".to_string()),
             ],
         };
-        assert!(validate_concurrency_zone("dist_m2", &dup_par)
-            .unwrap_err()
-            .contains("E-CONC-DUP-BRANCH"));
+        assert!(
+            validate_concurrency_zone("dist_m2", &dup_par)
+                .unwrap_err()
+                .contains("E-CONC-DUP-BRANCH")
+        );
 
         let single_race = ConcurrencyBlock::Race {
             branches: vec![("only_one".to_string(), "Outcome4::Ok(1)".to_string())],
         };
-        assert!(validate_concurrency_zone("dist_m2", &single_race)
-            .unwrap_err()
-            .contains("E-CONC-MIN-RACE"));
+        assert!(
+            validate_concurrency_zone("dist_m2", &single_race)
+                .unwrap_err()
+                .contains("E-CONC-MIN-RACE")
+        );
 
         let zero_timeout = ConcurrencyBlock::Timeout {
             duration_ms: 0,
             body: "Outcome4::Ok(1)".to_string(),
         };
-        assert!(validate_concurrency_zone("dist_m2", &zero_timeout)
-            .unwrap_err()
-            .contains("E-CONC-ZERO-TIMEOUT"));
+        assert!(
+            validate_concurrency_zone("dist_m2", &zero_timeout)
+                .unwrap_err()
+                .contains("E-CONC-ZERO-TIMEOUT")
+        );
 
         let reserved_var = ConcurrencyBlock::StreamFor {
             var: "gen".to_string(),
             source: "items".to_string(),
             body: "Outcome4::Ok(())".to_string(),
         };
-        assert!(validate_concurrency_zone("dist_m2", &reserved_var)
-            .unwrap_err()
-            .contains("E-CONC-BAD-IDENT"));
+        assert!(
+            validate_concurrency_zone("dist_m2", &reserved_var)
+                .unwrap_err()
+                .contains("E-CONC-BAD-IDENT")
+        );
     }
 
     #[test]
@@ -988,7 +1036,10 @@ mod tests {
 
         let pos_alpha = code.find("handle_0_alpha.join()").expect("alpha join");
         let pos_beta = code.find("handle_1_beta.join()").expect("beta join");
-        assert!(pos_alpha < pos_beta, "joins must follow declared lexical order");
+        assert!(
+            pos_alpha < pos_beta,
+            "joins must follow declared lexical order"
+        );
 
         // Determinism check.
         assert_eq!(code, lower_concurrency_to_rust(&block));

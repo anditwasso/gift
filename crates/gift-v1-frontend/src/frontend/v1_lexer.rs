@@ -181,6 +181,7 @@ pub enum TokenKind {
     Arrow,
     FatArrow,
     Eq,
+    Question,
 
     // Operators
     PlusQuestion,
@@ -513,6 +514,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, FrontendDiag> {
             b'<' => Some(TokenKind::Lt),
             b'>' => Some(TokenKind::Gt),
             b'!' => Some(TokenKind::Bang),
+            b'?' => Some(TokenKind::Question),
             _ => None,
         };
         if let Some(kind) = one_kind {
@@ -536,4 +538,3 @@ pub fn lex(src: &str) -> Result<Vec<Token>, FrontendDiag> {
 
     Ok(tokens)
 }
-

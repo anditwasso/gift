@@ -5,21 +5,24 @@
 // @spec(ADR-074) Full alignment of 7 extended literal classes (HexLit/BinLit/OctLit/SciLit/RawStrLit/ByteStrLit/TripleStrLit)
 #![forbid(unsafe_code)]
 
-
 //! Gift unified lexer aligned with the single P-1 22-keyword zero-overload SSOT
 //! (`ADR-072` / `ADR-073` and `docs/spec/ref/tokens.json`).
 //!
 //! Constraints:
-//! - Single P-1 22-keyword SSOT (`16 global + 4 contextual + 2 loop-domain` across
+//!
+//!   Single P-1 22-keyword SSOT (`16 global + 4 contextual + 2 loop-domain` across
 //!   `P1_GLOBAL_KEYWORDS[16]`, `P1_CONTEXTUAL_KEYWORDS[4]`, and `P1_LOOP_DOMAIN_KEYWORDS[2]`):
 //!   16 global keywords (`type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`,
 //!   `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`),
 //!   4 contextual keywords (`in`, `by`, `within`, `round`), and 2 loop-domain keywords (`break`, `continue`);
-//! - Retains legacy `GLOBAL_KEYWORDS` and `TokenKind` public signatures for downstream CST/lowerer/CLI compatibility;
-//! - Single `{ ... }` block mode (zero indentation tokens);
-//! - Explicitly distinguishes single underscore `_` from module-private `_helper` identifiers (FE-04);
-//! - Hard-rejects `?.` optional chaining and `@` attribute prefixes.
-
+//!
+//!   Retains legacy `GLOBAL_KEYWORDS` and `TokenKind` public signatures for downstream CST/lowerer/CLI compatibility;
+//!
+//!   Single `{ ... }` block mode (zero indentation tokens);
+//!
+//!   Explicitly distinguishes single underscore `_` from module-private `_helper` identifiers (FE-04);
+//!
+//!   Hard-rejects `?.` optional chaining and `@` attribute prefixes.
 
 /// Legacy compatibility subset (14 keywords) retained for downstream compatibility;
 /// the active P-1 22-keyword SSOT is `16 global + 4 contextual + 2 loop-domain`
@@ -29,14 +32,11 @@ pub const GLOBAL_KEYWORDS: [&str; 14] = [
     "decide", "true", "false",
 ];
 
-
 /// Legacy compatibility subset (3 contextual keywords); see `P1_CONTEXTUAL_KEYWORDS` (4 contextual keywords) for the active P-1 22-keyword SSOT.
 pub const CONTEXTUAL_KEYWORDS: [&str; 3] = ["by", "within", "round"];
 
-
 /// 2 loop-domain keywords (type `Never`, valid only inside `for` loop bodies).
 pub const LOOP_KEYWORDS: [&str; 2] = ["break", "continue"];
-
 
 /// P-1 22-keyword zero-overload SSOT (ADR-072 / ADR-073, `docs/spec/ref/tokens.json`): 16 global keywords.
 pub const P1_GLOBAL_KEYWORDS: [&str; 16] = [
@@ -44,14 +44,11 @@ pub const P1_GLOBAL_KEYWORDS: [&str; 16] = [
     "match", "for", "decide", "true", "false",
 ];
 
-
 /// P-1 22-keyword zero-overload SSOT (ADR-072 / ADR-073, `docs/spec/ref/tokens.json`): 4 contextual keywords.
 pub const P1_CONTEXTUAL_KEYWORDS: [&str; 4] = ["in", "by", "within", "round"];
 
-
 /// P-1 22-keyword zero-overload SSOT (ADR-072 / ADR-073, `docs/spec/ref/tokens.json`): 2 loop-domain keywords.
 pub const P1_LOOP_DOMAIN_KEYWORDS: [&str; 2] = ["break", "continue"];
-
 
 /// P-1 22-keyword zero-overload classification result (16 global + 4 contextual + 2 loop-domain; ADR-072 / ADR-073).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,7 +62,6 @@ pub enum P1KeywordClass {
     /// Not a P-1 keyword (ordinary identifier or retired legacy keyword).
     NotAKeyword,
 }
-
 
 /// Classifies a lexeme under the P-1 22-keyword zero-overload SSOT (`ADR-072` / `ADR-073`).
 ///
@@ -85,7 +81,6 @@ pub fn classify_p1_keyword(lexeme: &str) -> P1KeywordClass {
     }
 }
 
-
 /// Source byte offsets and line/column span.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Span {
@@ -94,7 +89,6 @@ pub struct Span {
     pub line: u32,
     pub col: u32,
 }
-
 
 impl Span {
     pub const fn new(start: u32, end: u32, line: u32, col: u32) -> Self {
@@ -106,7 +100,6 @@ impl Span {
         }
     }
 
-
     pub const fn merge(self, other: Self) -> Self {
         Self {
             start: self.start,
@@ -117,14 +110,12 @@ impl Span {
     }
 }
 
-
 /// Identifier visibility (FE-04: `_helper` is module-private; single `_` is a wildcard).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
     Public,
     ModulePrivate,
 }
-
 
 /// Determines visibility from an identifier's prefix (FE-04).
 pub fn visibility_of(name: &str) -> Visibility {
@@ -135,7 +126,6 @@ pub fn visibility_of(name: &str) -> Visibility {
     }
 }
 
-
 /// Lexical diagnostic error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexDiagnostic {
@@ -143,7 +133,6 @@ pub struct LexDiagnostic {
     pub message: String,
     pub span: Span,
 }
-
 
 /// Lexical token kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,7 +158,6 @@ pub enum TokenKind {
     KwBreak,
     KwContinue,
 
-
     // Identifiers, single underscore, and literals
     Ident,
     Underscore,
@@ -186,12 +174,10 @@ pub enum TokenKind {
     ByteStrLit,
     TripleStrLit,
 
-
     // Unique state-transition operators
     ArrowLeft, // <-
     PlusEq,    // +=
     MinusEq,   // -=
-
 
     // Delimiters (single `{ ... }` block mode only)
     LParen,
@@ -200,7 +186,6 @@ pub enum TokenKind {
     RBrace,
     LBracket,
     RBracket,
-
 
     // Punctuation and arrows
     Comma,
@@ -213,7 +198,6 @@ pub enum TokenKind {
     FatArrow, // =>
     Pipe,     // |
     Question, // ?
-
 
     // Assignment, comparison, logical, and arithmetic operators
     Eq,
@@ -232,10 +216,8 @@ pub enum TokenKind {
     Slash,
     Percent,
 
-
     Eof,
 }
-
 
 /// Token with source span and original lexeme slice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -245,14 +227,12 @@ pub struct Token {
     pub span: Span,
 }
 
-
 /// Lexer output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexOutput {
     pub tokens: Vec<Token>,
     pub diagnostics: Vec<LexDiagnostic>,
 }
-
 
 /// Hard upper bound on lexer input size (16 MiB) to prevent memory/CPU DoS.
 pub const MAX_LEX_INPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -343,14 +323,12 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
     }
 }
 
-
 #[derive(Clone, Copy)]
 enum Radix {
     Hex,
     Bin,
     Oct,
 }
-
 
 struct Lexer<'a> {
     src: &'a str,
@@ -362,7 +340,6 @@ struct Lexer<'a> {
     tokens: Vec<Token>,
     diagnostics: Vec<LexDiagnostic>,
 }
-
 
 impl<'a> Lexer<'a> {
     fn new(src: &'a str, strict_p1: bool) -> Self {
@@ -377,7 +354,6 @@ impl<'a> Lexer<'a> {
             diagnostics: Vec::new(),
         }
     }
-
 
     fn run(&mut self) {
         while !self.is_eof() {
@@ -395,21 +371,17 @@ impl<'a> Lexer<'a> {
         });
     }
 
-
     fn is_eof(&self) -> bool {
         self.pos >= self.bytes.len()
     }
-
 
     fn peek(&self) -> Option<u8> {
         self.bytes.get(self.pos).copied()
     }
 
-
     fn peek_next(&self) -> Option<u8> {
         self.bytes.get(self.pos + 1).copied()
     }
-
 
     fn advance(&mut self) -> Option<u8> {
         let b = self.peek()?;
@@ -422,7 +394,6 @@ impl<'a> Lexer<'a> {
         }
         Some(b)
     }
-
 
     fn skip_whitespace_and_comments(&mut self) {
         loop {
@@ -483,7 +454,6 @@ impl<'a> Lexer<'a> {
         }
     }
 
-
     fn scan_token(&mut self) {
         let start = self.pos;
         let line = self.line;
@@ -491,7 +461,6 @@ impl<'a> Lexer<'a> {
         let Some(b) = self.advance() else {
             return;
         };
-
 
         match b {
             b'(' => self.push(TokenKind::LParen, start, line, col),
@@ -668,7 +637,6 @@ impl<'a> Lexer<'a> {
         }
     }
 
-
     fn scan_string(&mut self, start: usize, line: u32, col: u32) {
         let mut value = String::new();
         while let Some(b) = self.advance() {
@@ -719,7 +687,6 @@ impl<'a> Lexer<'a> {
         });
     }
 
-
     fn peek_raw_string_hashes(&self, offset: usize) -> Option<usize> {
         let mut idx = offset;
         while self.bytes.get(idx) == Some(&b'#') {
@@ -731,7 +698,6 @@ impl<'a> Lexer<'a> {
             None
         }
     }
-
 
     fn scan_raw_string(
         &mut self,
@@ -789,7 +755,6 @@ impl<'a> Lexer<'a> {
         });
     }
 
-
     fn hex_digit_value(b: u8) -> Option<u8> {
         match b {
             b'0'..=b'9' => Some(b - b'0'),
@@ -798,7 +763,6 @@ impl<'a> Lexer<'a> {
             _ => None,
         }
     }
-
 
     fn scan_byte_string(&mut self, start: usize, line: u32, col: u32) {
         // Consume opening '"'
@@ -877,7 +841,6 @@ impl<'a> Lexer<'a> {
         });
     }
 
-
     fn scan_triple_string(&mut self, start: usize, line: u32, col: u32) {
         let mut value = String::new();
         let mut seg_start = self.pos;
@@ -930,7 +893,6 @@ impl<'a> Lexer<'a> {
         });
     }
 
-
     fn scan_radix_number(&mut self, start: usize, line: u32, col: u32, radix: Radix) {
         // Consume radix prefix 'x'/'X'/'b'/'B'/'o'/'O'
         self.advance();
@@ -976,7 +938,6 @@ impl<'a> Lexer<'a> {
         self.push(kind, start, line, col);
     }
 
-
     fn scan_number(&mut self, start: usize, line: u32, col: u32) {
         // ADR-074: non-decimal integer literals (0x / 0b / 0o)
         if self.bytes[start] == b'0' {
@@ -985,7 +946,12 @@ impl<'a> Lexer<'a> {
                     self.scan_radix_number(start, line, col, Radix::Hex);
                     return;
                 }
-                Some(b'b' | b'B') if !matches!(self.bytes.get(self.pos + 1), Some(b'a'..=b'z' | b'A'..=b'Z')) => {
+                Some(b'b' | b'B')
+                    if !matches!(
+                        self.bytes.get(self.pos + 1),
+                        Some(b'a'..=b'z' | b'A'..=b'Z')
+                    ) =>
+                {
                     self.scan_radix_number(start, line, col, Radix::Bin);
                     return;
                 }
@@ -1005,7 +971,6 @@ impl<'a> Lexer<'a> {
             }
         }
 
-
         // Distinguish floating-point decimal dot from range operator `..`
         let mut has_fraction = false;
         if self.peek() == Some(b'.') && self.peek_next().is_some_and(|n| n.is_ascii_digit()) {
@@ -1019,7 +984,6 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
-
 
         // ADR-074: scientific-notation exponent suffix `[eE][+-]?[0-9][0-9_]*`
         if matches!(self.peek(), Some(b'e' | b'E')) {
@@ -1050,7 +1014,6 @@ impl<'a> Lexer<'a> {
             return;
         }
 
-
         if has_fraction {
             if self.strict_p1 {
                 self.diagnostics.push(LexDiagnostic {
@@ -1064,7 +1027,6 @@ impl<'a> Lexer<'a> {
             return;
         }
 
-
         // Check timeout/duration unit suffix: ns / us / ms / s / m
         if let Some(suffix_len) = self.match_duration_suffix() {
             for _ in 0..suffix_len {
@@ -1073,7 +1035,6 @@ impl<'a> Lexer<'a> {
             self.push(TokenKind::DurationLit, start, line, col);
             return;
         }
-
 
         if self.bytes.get(self.pos) == Some(&b'd')
             && !self
@@ -1085,7 +1046,8 @@ impl<'a> Lexer<'a> {
             self.advance();
             self.diagnostics.push(LexDiagnostic {
                 code: "E-LIT-DURATION-NO-DAYS",
-                message: "禁止使用天 (`d`) 作为时长单位，请使用精确 SI 单位 (ns/us/ms/s/min/h)".to_string(),
+                message: "禁止使用天 (`d`) 作为时长单位，请使用精确 SI 单位 (ns/us/ms/s/min/h)"
+                    .to_string(),
                 span: Span::new(start as u32, self.pos as u32, line, col),
             });
             self.push(TokenKind::DurationLit, start, line, col);
@@ -1094,7 +1056,6 @@ impl<'a> Lexer<'a> {
 
         self.push(TokenKind::IntLit, start, line, col);
     }
-
 
     fn match_duration_suffix(&self) -> Option<usize> {
         let rest = &self.bytes[self.pos..];
@@ -1112,7 +1073,6 @@ impl<'a> Lexer<'a> {
         }
         None
     }
-
 
     fn scan_ident_or_keyword(&mut self, start: usize, line: u32, col: u32) {
         while let Some(b) = self.peek() {
@@ -1148,7 +1108,6 @@ impl<'a> Lexer<'a> {
         self.push(kind, start, line, col);
     }
 
-
     fn push(&mut self, kind: TokenKind, start: usize, line: u32, col: u32) {
         self.tokens.push(Token {
             kind,
@@ -1157,7 +1116,6 @@ impl<'a> Lexer<'a> {
         });
     }
 }
-
 
 #[cfg(test)]
 mod p1_keyword_tests {
@@ -1436,7 +1394,10 @@ mod adr074_literal_tests {
         let cases: [(&str, &str); 3] = [
             (r#"r"hello\nworld""#, r"hello\nworld"),
             (r##"r#"say "hi" \t {x}"#"##, r#"say "hi" \t {x}"#),
-            (r###"r##"inner "# still raw"##"###, r##"inner "# still raw"##),
+            (
+                r###"r##"inner "# still raw"##"###,
+                r##"inner "# still raw"##,
+            ),
         ];
 
         for &(src, expected_lexeme) in &cases {
@@ -1512,7 +1473,11 @@ mod adr074_literal_tests {
     #[test]
     fn lex_triple_string_literals_and_empty_str_disambiguation() {
         let multiline = lex("\"\"\"line1\nline2\nline3\"\"\" after");
-        assert!(multiline.diagnostics.is_empty(), "{:?}", multiline.diagnostics);
+        assert!(
+            multiline.diagnostics.is_empty(),
+            "{:?}",
+            multiline.diagnostics
+        );
         assert_eq!(multiline.tokens.len(), 3);
         assert_eq!(multiline.tokens[0].kind, TokenKind::TripleStrLit);
         assert_eq!(multiline.tokens[0].lexeme, "line1\nline2\nline3");
@@ -1551,7 +1516,8 @@ mod adr074_literal_tests {
 
     #[test]
     fn lex_all_seven_adr074_literals_in_single_stream() {
-        let src = "0xDEAD_BEEF 0b1010_0101 0o755 2.5e-3 r\"raw\\n\" b\"abc\" \"\"\"multi\nline\"\"\"";
+        let src =
+            "0xDEAD_BEEF 0b1010_0101 0o755 2.5e-3 r\"raw\\n\" b\"abc\" \"\"\"multi\nline\"\"\"";
         let out = lex(src);
         assert!(
             out.diagnostics.is_empty(),
@@ -1600,7 +1566,9 @@ mod adr074_literal_tests {
         for src in samples {
             let out = lex(src);
             assert!(
-                out.diagnostics.iter().any(|d| d.code == "E-SYN-BIDI-TROJAN"),
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == "E-SYN-BIDI-TROJAN"),
                 "expected E-SYN-BIDI-TROJAN for {:?}, got {:?}",
                 src,
                 out.diagnostics

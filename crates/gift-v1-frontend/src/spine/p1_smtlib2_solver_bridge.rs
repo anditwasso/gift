@@ -11,11 +11,15 @@
 //! process command construction.
 //!
 //! Design invariants:
-//! - Strictly deterministic collection ordering (`BTreeMap` / `BTreeSet` only).
-//! - Zero external dependencies beyond `std` and `serde::{Serialize, Deserialize}`.
-//! - Iterative (stack-based) S-expression parser immune to stack overflow on deep
+//!
+//!   Strictly deterministic collection ordering (`BTreeMap` / `BTreeSet` only).
+//!
+//!   Zero external dependencies beyond `std` and `serde::{Serialize, Deserialize}`.
+//!
+//!   Iterative (stack-based) S-expression parser immune to stack overflow on deep
 //!   solver models.
-//! - Panic-free handling of truncated, malformed, or `unknown`/`unsat` solver
+//!
+//!   Panic-free handling of truncated, malformed, or `unknown`/`unsat` solver
 //!   stdout streams.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -223,7 +227,11 @@ pub fn build_solver_command(config: &SmtWorkerPoolConfig) -> SolverCommandSpec {
 /// Emits a deterministic, valid SMT-LIB2 script for `spec` targeting `backend`.
 pub fn emit_smtlib2_script(spec: &SmtQuerySpec, backend: SolverBackend) -> String {
     let mut out = String::with_capacity(512);
-    let _ = writeln!(out, "; gift-smtlib2-query: {}", sanitize_comment(&spec.query_id));
+    let _ = writeln!(
+        out,
+        "; gift-smtlib2-query: {}",
+        sanitize_comment(&spec.query_id)
+    );
     let _ = writeln!(out, "; backend: {}", backend.as_str());
     let _ = writeln!(out, "(set-option :produce-models true)");
 
@@ -430,8 +438,10 @@ fn tokenize_smtlib2(input: &str) -> Vec<Token> {
                 let start = i;
                 while i < len {
                     let cur = bytes[i];
-                    if matches!(cur, b' ' | b'\t' | b'\r' | b'\n' | b'(' | b')' | b';' | b'"' | b'|')
-                    {
+                    if matches!(
+                        cur,
+                        b' ' | b'\t' | b'\r' | b'\n' | b'(' | b')' | b';' | b'"' | b'|'
+                    ) {
                         break;
                     }
                     i += 1;
@@ -498,18 +508,20 @@ fn format_atom_value(atom: &str) -> String {
         return atom.to_owned();
     }
     if let Some(hex_digits) = atom.strip_prefix("#x").or_else(|| atom.strip_prefix("#X")) {
-        if !hex_digits.is_empty() && hex_digits.len() <= 32 {
-            if let Ok(val) = u128::from_str_radix(hex_digits, 16) {
-                return format!("#x{} ({})", hex_digits, val);
-            }
+        if !hex_digits.is_empty()
+            && hex_digits.len() <= 32
+            && let Ok(val) = u128::from_str_radix(hex_digits, 16)
+        {
+            return format!("#x{} ({})", hex_digits, val);
         }
         return atom.to_owned();
     }
     if let Some(bin_digits) = atom.strip_prefix("#b").or_else(|| atom.strip_prefix("#B")) {
-        if !bin_digits.is_empty() && bin_digits.len() <= 128 {
-            if let Ok(val) = u128::from_str_radix(bin_digits, 2) {
-                return format!("#b{} ({})", bin_digits, val);
-            }
+        if !bin_digits.is_empty()
+            && bin_digits.len() <= 128
+            && let Ok(val) = u128::from_str_radix(bin_digits, 2)
+        {
+            return format!("#b{} ({})", bin_digits, val);
         }
         return atom.to_owned();
     }
@@ -521,38 +533,33 @@ fn format_list_value(items: &[SExpr]) -> String {
         return String::from("()");
     }
     // Unary negation: (- 5) or (- (/ 3 2))
-    if items.len() == 2 {
-        if let SExpr::Atom(op) = &items[0] {
-            if op == "-" {
-                let inner = format_smt_value(&items[1]);
-                if let Some(stripped) = inner.strip_prefix('-') {
-                    return stripped.to_owned();
-                }
-                return format!("-{}", inner);
-            }
+    if items.len() == 2
+        && let SExpr::Atom(op) = &items[0]
+        && op == "-"
+    {
+        let inner = format_smt_value(&items[1]);
+        if let Some(stripped) = inner.strip_prefix('-') {
+            return stripped.to_owned();
         }
+        return format!("-{}", inner);
     }
     // Rational division: (/ num den)
-    if items.len() == 3 {
-        if let SExpr::Atom(op) = &items[0] {
-            if op == "/" {
-                let num = format_smt_value(&items[1]);
-                let den = format_smt_value(&items[2]);
-                return format!("{}/{}", num, den);
-            }
-        }
+    if items.len() == 3
+        && let SExpr::Atom(op) = &items[0]
+        && op == "/"
+    {
+        let num = format_smt_value(&items[1]);
+        let den = format_smt_value(&items[2]);
+        return format!("{}/{}", num, den);
     }
     // Indexed bitvector literal: (_ bv<N> <width>)
-    if items.len() == 3 {
-        if let (SExpr::Atom(us), SExpr::Atom(bv), SExpr::Atom(width)) =
+    if items.len() == 3
+        && let (SExpr::Atom(us), SExpr::Atom(bv), SExpr::Atom(width)) =
             (&items[0], &items[1], &items[2])
-        {
-            if us == "_" {
-                if let Some(num) = bv.strip_prefix("bv") {
-                    return format!("{} (bv{})", num, width);
-                }
-            }
-        }
+        && us == "_"
+        && let Some(num) = bv.strip_prefix("bv")
+    {
+        return format!("{} (bv{})", num, width);
     }
     render_raw_sexpr(&SExpr::List(items.to_vec()))
 }
@@ -659,14 +666,12 @@ fn extract_verdict(exprs: &[SExpr]) -> &'static str {
 
 fn extract_unknown_reason(exprs: &[SExpr]) -> Option<String> {
     for expr in exprs {
-        if let SExpr::List(items) = expr {
-            if items.len() >= 2 {
-                if let SExpr::Atom(head) = &items[0] {
-                    if head == ":reason-unknown" || head == "error" {
-                        return Some(render_raw_sexpr(&items[1]).trim_matches('"').to_owned());
-                    }
-                }
-            }
+        if let SExpr::List(items) = expr
+            && items.len() >= 2
+            && let SExpr::Atom(head) = &items[0]
+            && (head == ":reason-unknown" || head == "error")
+        {
+            return Some(render_raw_sexpr(&items[1]).trim_matches('"').to_owned());
         }
     }
     None
@@ -907,15 +912,24 @@ sat
         let translated = translate_smt_response(&spec, raw_stdout);
         assert_eq!(translated.verdict, "sat");
         assert_eq!(
-            translated.gift_assignments.get("pid.thrust_cmd").map(String::as_str),
+            translated
+                .gift_assignments
+                .get("pid.thrust_cmd")
+                .map(String::as_str),
             Some("-145")
         );
         assert_eq!(
-            translated.gift_assignments.get("pid.integral_err").map(String::as_str),
+            translated
+                .gift_assignments
+                .get("pid.integral_err")
+                .map(String::as_str),
             Some("-32")
         );
         assert_eq!(
-            translated.gift_assignments.get("pid.armed").map(String::as_str),
+            translated
+                .gift_assignments
+                .get("pid.armed")
+                .map(String::as_str),
             Some("true")
         );
         assert_eq!(
@@ -927,7 +941,11 @@ sat
             ]
         );
         assert!(translated.human_summary.contains("pid.thrust_cmd = -145"));
-        assert!(translated.human_summary.contains("flight/drone_pid.gift:84"));
+        assert!(
+            translated
+                .human_summary
+                .contains("flight/drone_pid.gift:84")
+        );
     }
 
     #[test]
@@ -986,15 +1004,24 @@ sat
         let translated = translate_smt_response(&spec, raw_stdout);
         assert_eq!(translated.verdict, "sat");
         assert_eq!(
-            translated.gift_assignments.get("frame.header_len").map(String::as_str),
+            translated
+                .gift_assignments
+                .get("frame.header_len")
+                .map(String::as_str),
             Some("#x0400 (1024)")
         );
         assert_eq!(
-            translated.gift_assignments.get("frame.flags").map(String::as_str),
+            translated
+                .gift_assignments
+                .get("frame.flags")
+                .map(String::as_str),
             Some("#b10110001 (177)")
         );
         assert_eq!(
-            translated.gift_assignments.get("frame.buf_overflow").map(String::as_str),
+            translated
+                .gift_assignments
+                .get("frame.buf_overflow")
+                .map(String::as_str),
             Some("true")
         );
         assert_eq!(
@@ -1024,7 +1051,9 @@ sat
             ],
             assertions: vec![
                 String::from("(not (= __smt_slot_a __smt_slot_b))"),
-                String::from("(= (select __smt_page_keys __smt_slot_a) (select __smt_page_keys __smt_slot_b))"),
+                String::from(
+                    "(= (select __smt_page_keys __smt_slot_a) (select __smt_page_keys __smt_slot_b))",
+                ),
             ],
             source_bindings: vec![
                 SourceVarBinding {
@@ -1058,11 +1087,17 @@ sat
         let translated = translate_smt_response(&spec, raw_stdout);
         assert_eq!(translated.verdict, "sat");
         assert_eq!(
-            translated.gift_assignments.get("page.slot_left").map(String::as_str),
+            translated
+                .gift_assignments
+                .get("page.slot_left")
+                .map(String::as_str),
             Some("7 (bv16)")
         );
         assert_eq!(
-            translated.gift_assignments.get("page.slot_right").map(String::as_str),
+            translated
+                .gift_assignments
+                .get("page.slot_right")
+                .map(String::as_str),
             Some("12 (bv16)")
         );
         assert_eq!(

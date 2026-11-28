@@ -5,13 +5,20 @@
 //! End-to-end verification for core operators, VM string/effect execution, loop totality, and `spec forbid`.
 //!
 //! Verifies end-to-end:
-//! 1. Core operators `/?`, `%?`, `&&`, `||`, `!` through all 6 stages + live `rustc --edition 2024 -C opt-level=3 -D warnings` vs `gift-vm` bit-exact parity.
-//! 2. Static literal zero-divisor rejection (`E-VER-DIV-ZERO`).
-//! 3. `String` (`VmVal::Str`) execution & equality in `gift-vm` with bit-exact Rust-0 parity.
-//! 4. Deterministic `Expr::Perform` execution in `gift-vm` via `EffectHandlerTable`.
-//! 5. Frozen `while` / `loop` rejection with canonical `E-TOT-UNBOUNDED-LOOP`.
-//! 6. `design` with compound `when a && b` guard, `spec forbid`, and general `if`/`else` in Wall 2 + real DST.
-//! 7. Proof erasure on `/?` / `%?` when divisor is statically proven positive.
+//!
+//!   Core operators `/?`, `%?`, `&&`, `||`, `!` through all 6 stages + live `rustc --edition 2024 -C opt-level=3 -D warnings` vs `gift-vm` bit-exact parity.
+//!
+//!   Static literal zero-divisor rejection (`E-VER-DIV-ZERO`).
+//!
+//!   `String` (`VmVal::Str`) execution & equality in `gift-vm` with bit-exact Rust-0 parity.
+//!
+//!   Deterministic `Expr::Perform` execution in `gift-vm` via `EffectHandlerTable`.
+//!
+//!   Frozen `while` / `loop` rejection with canonical `E-TOT-UNBOUNDED-LOOP`.
+//!
+//!   `design` with compound `when a && b` guard, `spec forbid`, and general `if`/`else` in Wall 2 + real DST.
+//!
+//!   Proof erasure on `/?` / `%?` when divisor is statically proven positive.
 
 use std::process::Command;
 
@@ -58,11 +65,7 @@ fn entry() -> Int {
 "#;
 
 fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> String {
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "gift_gate60_{}_{}",
-        tag,
-        std::process::id()
-    ));
+    let tmp_dir = std::env::temp_dir().join(format!("gift_gate60_{}_{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_dir);
     std::fs::create_dir_all(&tmp_dir).expect("create temp dir");
 
@@ -74,9 +77,8 @@ fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> Stri
         .filter(|l| !l.trim_start().starts_with("#![no_std]"))
         .collect::<Vec<_>>()
         .join("\n");
-    let full_src = format!(
-        "{stripped}\n\nfn main() {{\n    println!(\"{{}}\", {entry_call});\n}}\n"
-    );
+    let full_src =
+        format!("{stripped}\n\nfn main() {{\n    println!(\"{{}}\", {entry_call});\n}}\n");
     std::fs::write(&rs_path, &full_src).expect("write generated rust0");
 
     let compile = Command::new("rustc")
@@ -93,7 +95,9 @@ fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> Stri
         full_src
     );
 
-    let run = Command::new(&bin_path).output().expect("run compiled binary");
+    let run = Command::new(&bin_path)
+        .output()
+        .expect("run compiled binary");
     assert!(
         run.status.success(),
         "compiled binary failed: {}",
@@ -108,9 +112,14 @@ fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> Stri
 fn gate60_fast_core_ops_and_string_vm_in_memory() {
     let ops_build = spine_build_source("gate60_ops", "ops.gift", CORE_OPS_SRC)
         .expect("core ops program must build cleanly");
-    assert!(ops_build.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
-    let ops_vm = spine_run_source("ops.gift", CORE_OPS_SRC, "entry")
-        .expect("gift-vm must execute entry()");
+    assert!(
+        ops_build
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+    );
+    let ops_vm =
+        spine_run_source("ops.gift", CORE_OPS_SRC, "entry").expect("gift-vm must execute entry()");
     assert_eq!(
         ops_vm.value,
         VmVal::Int(5),
@@ -119,7 +128,12 @@ fn gate60_fast_core_ops_and_string_vm_in_memory() {
 
     let str_build = spine_build_source("gate60_str", "str_ops.gift", STRING_EQ_SRC)
         .expect("string program must build cleanly");
-    assert!(str_build.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+    assert!(
+        str_build
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+    );
     let str_vm = spine_run_source("str_ops.gift", STRING_EQ_SRC, "entry")
         .expect("gift-vm must execute String equality ops");
     assert_eq!(str_vm.value, VmVal::Int(350));
@@ -152,8 +166,7 @@ fn bad_div(x: Int) -> Int {
     x /? 0
 }
 "#;
-    let err =
-        spine_check_source("div_zero.gift", src).expect_err("literal /? 0 must be rejected");
+    let err = spine_check_source("div_zero.gift", src).expect_err("literal /? 0 must be rejected");
     assert!(
         err.iter()
             .any(|d| d.code.contains("E-VER-DIV-ZERO") || d.message.contains("E-VER-DIV-ZERO")),

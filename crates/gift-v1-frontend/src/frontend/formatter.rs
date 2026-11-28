@@ -5,12 +5,18 @@
 //! Canonical deterministic `gift fmt` formatter for Gift v1 source code.
 //!
 //! Guarantees:
-//! - Pure `std` only (zero external crates)
-//! - `#![forbid(unsafe_code)]`-clean
-//! - Strictly deterministic (`BTreeMap`, zero `HashMap`/`HashSet`)
-//! - Preserves `//` line comments and `///` doc comments via [`TriviaMap`]
-//! - Rejects `@` attribute syntax outside strings and comments (`E-SYN-NO-AT-ATTR`)
-//! - Strictly idempotent: `format(format(x)) == format(x)`
+//!
+//!   Pure `std` only (zero external crates)
+//!
+//!   `#![forbid(unsafe_code)]`-clean
+//!
+//!   Strictly deterministic (`BTreeMap`, zero `HashMap`/`HashSet`)
+//!
+//!   Preserves `//` line comments and `///` doc comments via [`TriviaMap`]
+//!
+//!   Rejects `@` attribute syntax outside strings and comments (`E-SYN-NO-AT-ATTR`)
+//!
+//!   Strictly idempotent: `format(format(x)) == format(x)`
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -405,7 +411,11 @@ fn split_code_and_comment(line: &str, line_no: usize) -> Result<(&str, Option<&s
 /// or `None` if it is not a closed char literal.
 fn char_literal_len(chars: &[(usize, char)], start: usize) -> Option<usize> {
     let len = chars.len();
-    if start + 2 < len && chars[start + 1].1 != '\\' && chars[start + 1].1 != '\'' && chars[start + 2].1 == '\'' {
+    if start + 2 < len
+        && chars[start + 1].1 != '\\'
+        && chars[start + 1].1 != '\''
+        && chars[start + 2].1 == '\''
+    {
         return Some(3);
     }
     if start + 3 < len && chars[start + 1].1 == '\\' && chars[start + 3].1 == '\'' {
@@ -416,22 +426,27 @@ fn char_literal_len(chars: &[(usize, char)], start: usize) -> Option<usize> {
 
 /// Retrieves the comment text for a 1-based line number from the sidecar [`TriviaMap`].
 fn find_comment_text(trivia_map: &TriviaMap, line_no: usize) -> Option<&str> {
-    trivia_map.get_line(line_no).iter().find_map(|entry| {
-        match entry.kind {
+    trivia_map
+        .get_line(line_no)
+        .iter()
+        .find_map(|entry| match entry.kind {
             TriviaKind::LineComment | TriviaKind::DocComment => Some(entry.text.as_str()),
             TriviaKind::BlankLine => None,
-        }
-    })
+        })
 }
 
 /// Normalizes horizontal whitespace and operator spacing on a code-only line segment.
 ///
 /// Operators normalized:
-/// - Binary/arrow/pipe operators (`==`, `!=`, `<=`, `>=`, `->`, `|>`, `=>`,
+///
+///   Binary/arrow/pipe operators (`==`, `!=`, `<=`, `>=`, `->`, `|>`, `=>`,
 ///   `+=`, `-=`, `*=`, `/=`, `%=`, `=`): single space on both sides (no trailing space at EOL).
-/// - Colon (`:`): no space before, single space after (while preserving `::` without spaces).
-/// - Inclusive range (`..=`): preserved intact without splitting `=`.
-/// - String and char literals: preserved verbatim.
+///
+///   Colon (`:`): no space before, single space after (while preserving `::` without spaces).
+///
+///   Inclusive range (`..=`): preserved intact without splitting `=`.
+///
+///   String and char literals: preserved verbatim.
 fn normalize_code_spacing(code: &str) -> String {
     let chars: Vec<char> = code.trim().chars().collect();
     let len = chars.len();
@@ -463,14 +478,14 @@ fn normalize_code_spacing(code: &str) -> String {
         }
 
         // Preserve char literals verbatim.
-        if ch == '\'' {
-            if let Some(advance) = char_literal_len_plain(&chars, i) {
-                for &cc in &chars[i..i + advance] {
-                    out.push(cc);
-                }
-                i += advance;
-                continue;
+        if ch == '\''
+            && let Some(advance) = char_literal_len_plain(&chars, i)
+        {
+            for &cc in &chars[i..i + advance] {
+                out.push(cc);
             }
+            i += advance;
+            continue;
         }
 
         // Collapse horizontal whitespace to a single ASCII space.
@@ -567,7 +582,11 @@ fn normalize_code_spacing(code: &str) -> String {
 /// Plain-slice version of [`char_literal_len`] for `normalize_code_spacing`.
 fn char_literal_len_plain(chars: &[char], start: usize) -> Option<usize> {
     let len = chars.len();
-    if start + 2 < len && chars[start + 1] != '\\' && chars[start + 1] != '\'' && chars[start + 2] == '\'' {
+    if start + 2 < len
+        && chars[start + 1] != '\\'
+        && chars[start + 1] != '\''
+        && chars[start + 2] == '\''
+    {
         return Some(3);
     }
     if start + 3 < len && chars[start + 1] == '\\' && chars[start + 3] == '\'' {
@@ -622,12 +641,12 @@ fn count_braces_outside_literals(code: &str) -> (usize, usize, usize) {
             continue;
         }
 
-        if ch == '\'' {
-            if let Some(advance) = char_literal_len_plain(&chars, i) {
-                in_prefix = false;
-                i += advance;
-                continue;
-            }
+        if ch == '\''
+            && let Some(advance) = char_literal_len_plain(&chars, i)
+        {
+            in_prefix = false;
+            i += advance;
+            continue;
         }
 
         match ch {
@@ -906,7 +925,8 @@ return 0;
         let first = format_gift_source(messy, &cfg).expect("first pass should succeed");
         assert!(first.changed);
 
-        let second = format_gift_source(&first.formatted, &cfg).expect("second pass should succeed");
+        let second =
+            format_gift_source(&first.formatted, &cfg).expect("second pass should succeed");
         assert_eq!(first.formatted, second.formatted);
         assert!(!second.changed);
         assert!(second.diff_lines.is_empty());
@@ -1024,8 +1044,7 @@ fn transfer(src: Int, dst: Int) -> Int {
     let x = 1;
 }
 ";
-        let err = verify_p1_canonical_format(src)
-            .expect_err("must reject code-region semicolon");
+        let err = verify_p1_canonical_format(src).expect_err("must reject code-region semicolon");
         assert!(err.contains("line 2"));
         assert!(err.contains("';'"));
     }
@@ -1036,8 +1055,7 @@ fn transfer(src: Int, dst: Int) -> Int {
 fn main() {
 }
 ";
-        let err = verify_p1_canonical_format(src)
-            .expect_err("must reject '@' attribute");
+        let err = verify_p1_canonical_format(src).expect_err("must reject '@' attribute");
         assert!(err.contains("line 1"));
         assert!(err.contains(ERR_SYN_NO_AT_ATTR));
     }
@@ -1049,8 +1067,7 @@ fn main() {
     return 0
 }
 ";
-        let err = verify_p1_canonical_format(src)
-            .expect_err("must reject '/*' block comment");
+        let err = verify_p1_canonical_format(src).expect_err("must reject '/*' block comment");
         assert!(err.contains("line 2"));
         assert!(err.contains("'/*'"));
     }

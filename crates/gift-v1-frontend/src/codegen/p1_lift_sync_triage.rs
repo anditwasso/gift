@@ -6,10 +6,14 @@
 //! merge for upstream synchronization, and deterministic 500-hole triage ranking (C-20).
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Zero floating-point types or operations
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections exclusively
-//! - Stable `H-<32-hex>` SHA-256 content-addressed hole identifiers invariant to line insertions
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Zero floating-point types or operations
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections exclusively
+//!
+//!   Stable `H-<32-hex>` SHA-256 content-addressed hole identifiers invariant to line insertions
 //!   and comment/whitespace shifts
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -215,11 +219,15 @@ pub enum MergeAction {
 }
 
 /// Performs a 3-way semantic merge for one lifted symbol against its lockfile base:
-/// - Upstream deleted (`upstream_new_ast_hash == None`) -> `MergeAction::ArchiveDeleted`
-/// - Upstream unchanged (`new == base.upstream_ast_hash`) -> `MergeAction::KeepHuman`
+///
+///   Upstream deleted (`upstream_new_ast_hash == None`) -> `MergeAction::ArchiveDeleted`
+///
+///   Upstream unchanged (`new == base.upstream_ast_hash`) -> `MergeAction::KeepHuman`
 ///   (preserving all human-resolved holes and local `.gift` refinements)
-/// - Upstream changed and human untouched -> `MergeAction::FastForwardUpstream`
-/// - Upstream changed AND human edited (hash or resolved holes differ from base) ->
+///
+///   Upstream changed and human untouched -> `MergeAction::FastForwardUpstream`
+///
+///   Upstream changed AND human edited (hash or resolved holes differ from base) ->
 ///   `MergeAction::ConflictPendingReview { symbol, conflict_code: "E-SYNC-CONFLICT" }`
 ///   downgrading only this conflicting symbol.
 pub fn three_way_merge_symbol(
@@ -238,8 +246,7 @@ pub fn three_way_merge_symbol(
 
     let base_holes: BTreeSet<&str> = base.resolved_holes.iter().map(String::as_str).collect();
     let curr_holes: BTreeSet<&str> = current_resolved_holes.iter().map(String::as_str).collect();
-    let human_edited =
-        current_human_gift_hash != base.base_gift_hash || curr_holes != base_holes;
+    let human_edited = current_human_gift_hash != base.base_gift_hash || curr_holes != base_holes;
 
     if human_edited {
         MergeAction::ConflictPendingReview {
@@ -594,8 +601,7 @@ mod tests {
         let diff_ordinal = HoleId::compute("src/net.rs", "send_rpc", &norm, 1);
         let diff_symbol = HoleId::compute("src/net.rs", "recv_rpc", &norm, 0);
         let diff_path = HoleId::compute("src/rpc.rs", "send_rpc", &norm, 0);
-        let diff_subtree =
-            HoleId::compute("src/net.rs", "send_rpc", "decide(\"retry_jitter\")", 0);
+        let diff_subtree = HoleId::compute("src/net.rs", "send_rpc", "decide(\"retry_jitter\")", 0);
 
         let all: BTreeSet<HoleId> = [base, diff_ordinal, diff_symbol, diff_path, diff_subtree]
             .into_iter()
@@ -728,7 +734,10 @@ mod tests {
         assert_eq!(report.fast_forwarded_count, 1);
         assert_eq!(report.kept_human_count, 1);
         assert_eq!(report.archived_deleted_count, 0);
-        assert_eq!(report.downgraded_symbols, vec![String::from("append_entries")]);
+        assert_eq!(
+            report.downgraded_symbols,
+            vec![String::from("append_entries")]
+        );
         assert_eq!(
             report.actions.get("src/raft.rs::append_entries"),
             Some(&MergeAction::ConflictPendingReview {
@@ -876,7 +885,10 @@ mod tests {
         let h2 = content_hash_hex("fn f() { 1 }");
         assert_eq!(h1, h2);
         assert_eq!(h1.len(), 64);
-        assert!(h1.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(
+            h1.chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
         assert_eq!(
             encode_hex_lower(&sha256_bytes(b"")),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

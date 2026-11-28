@@ -198,7 +198,9 @@ fn gate52_all_nine_compiler_root_fix_engines_end_to_end() {
             else_br: Box::new(InferExpr::IntLit(0)),
         }),
     };
-    let ty = ti.infer_expr(&TypeEnv::default(), &poly).expect("let-poly must infer");
+    let ty = ti
+        .infer_expr(&TypeEnv::default(), &poly)
+        .expect("let-poly must infer");
     assert_eq!(ty, Ty::Int);
 
     // 2. Cross-module linker (valid topological order + cycle rejection)
@@ -469,7 +471,7 @@ fn gate52_all_nine_compiler_root_fix_engines_end_to_end() {
         other => panic!("expected VmVal::Int(5050), got {other:?}"),
     }
     match exec_vm(&prog, 5) {
-        VmExecResult::OutOfFuel { .. } => {}
+        VmExecResult::OutOfFuel => {}
         other => panic!("expected OutOfFuel containment, got {other:?}"),
     }
 }

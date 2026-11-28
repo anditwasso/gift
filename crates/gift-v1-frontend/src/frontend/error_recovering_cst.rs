@@ -5,11 +5,16 @@
 //! Lossless, error-recovering Concrete Syntax Tree (CST) for Gift v1.0.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]` and pure `std` only (zero external crates).
-//! - Strictly deterministic collections (`BTreeSet` only, zero `HashMap`/`HashSet`).
-//! - Never panics or aborts on malformed, truncated, or arbitrary UTF-8 input.
-//! - 100% byte-exact lossless round-trip: `reconstruct_source(&res.root) == src` ALWAYS holds.
-//! - Panic-mode recovery at sync points (`;`, `}`, `fn`, `design`, `module`, `use`, `type`)
+//!
+//!   `#![forbid(unsafe_code)]` and pure `std` only (zero external crates).
+//!
+//!   Strictly deterministic collections (`BTreeSet` only, zero `HashMap`/`HashSet`).
+//!
+//!   Never panics or aborts on malformed, truncated, or arbitrary UTF-8 input.
+//!
+//!   100% byte-exact lossless round-trip: `reconstruct_source(&res.root) == src` ALWAYS holds.
+//!
+//!   Panic-mode recovery at sync points (`;`, `}`, `fn`, `design`, `module`, `use`, `type`)
 //!   with IDE/LSP symbol recovery even on incomplete files.
 
 use std::collections::BTreeSet;
@@ -137,11 +142,11 @@ fn tokenize_lossless(src: &str) -> (Vec<RawToken<'_>>, Vec<CstError>) {
             }
             // Extend through any contiguous Unicode whitespace
             while pos < len {
-                if let Some(ch) = src[pos..].chars().next() {
-                    if ch.is_whitespace() {
-                        pos += ch.len_utf8();
-                        continue;
-                    }
+                if let Some(ch) = src[pos..].chars().next()
+                    && ch.is_whitespace()
+                {
+                    pos += ch.len_utf8();
+                    continue;
                 }
                 break;
             }
@@ -155,60 +160,60 @@ fn tokenize_lossless(src: &str) -> (Vec<RawToken<'_>>, Vec<CstError>) {
         }
 
         // Non-ASCII character check (could be Unicode whitespace, identifier, or invalid)
-        if b >= 0x80 {
-            if let Some(ch) = src[pos..].chars().next() {
-                if ch.is_whitespace() {
-                    pos += ch.len_utf8();
-                    while pos < len {
-                        if let Some(next_ch) = src[pos..].chars().next() {
-                            if next_ch.is_whitespace() {
-                                pos += next_ch.len_utf8();
-                                continue;
-                            }
-                        }
-                        break;
-                    }
-                    tokens.push(RawToken {
-                        kind: RawKind::Whitespace,
-                        text: &src[start..pos],
-                        start,
-                        end: pos,
-                    });
-                    continue;
-                }
-                if ch.is_alphabetic() {
-                    pos += ch.len_utf8();
-                    while pos < len {
-                        if let Some(next_ch) = src[pos..].chars().next() {
-                            if next_ch.is_alphanumeric() || next_ch == '_' {
-                                pos += next_ch.len_utf8();
-                                continue;
-                            }
-                        }
-                        break;
-                    }
-                    tokens.push(RawToken {
-                        kind: RawKind::Ident,
-                        text: &src[start..pos],
-                        start,
-                        end: pos,
-                    });
-                    continue;
-                }
+        if b >= 0x80
+            && let Some(ch) = src[pos..].chars().next()
+        {
+            if ch.is_whitespace() {
                 pos += ch.len_utf8();
-                errors.push(CstError {
-                    message: format!("unexpected character '{}'", ch),
-                    start_byte: start,
-                    end_byte: pos,
-                });
+                while pos < len {
+                    if let Some(next_ch) = src[pos..].chars().next()
+                        && next_ch.is_whitespace()
+                    {
+                        pos += next_ch.len_utf8();
+                        continue;
+                    }
+                    break;
+                }
                 tokens.push(RawToken {
-                    kind: RawKind::Invalid,
+                    kind: RawKind::Whitespace,
                     text: &src[start..pos],
                     start,
                     end: pos,
                 });
                 continue;
             }
+            if ch.is_alphabetic() {
+                pos += ch.len_utf8();
+                while pos < len {
+                    if let Some(next_ch) = src[pos..].chars().next()
+                        && (next_ch.is_alphanumeric() || next_ch == '_')
+                    {
+                        pos += next_ch.len_utf8();
+                        continue;
+                    }
+                    break;
+                }
+                tokens.push(RawToken {
+                    kind: RawKind::Ident,
+                    text: &src[start..pos],
+                    start,
+                    end: pos,
+                });
+                continue;
+            }
+            pos += ch.len_utf8();
+            errors.push(CstError {
+                message: format!("unexpected character '{}'", ch),
+                start_byte: start,
+                end_byte: pos,
+            });
+            tokens.push(RawToken {
+                kind: RawKind::Invalid,
+                text: &src[start..pos],
+                start,
+                end: pos,
+            });
+            continue;
         }
 
         // 2. Comments: // line comment or /* nested block comment */
@@ -369,11 +374,11 @@ fn tokenize_lossless(src: &str) -> (Vec<RawToken<'_>>, Vec<CstError>) {
                 if cur.is_ascii_alphanumeric() || cur == b'_' {
                     pos += 1;
                 } else if cur >= 0x80 {
-                    if let Some(ch) = src[pos..].chars().next() {
-                        if ch.is_alphanumeric() {
-                            pos += ch.len_utf8();
-                            continue;
-                        }
+                    if let Some(ch) = src[pos..].chars().next()
+                        && ch.is_alphanumeric()
+                    {
+                        pos += ch.len_utf8();
+                        continue;
                     }
                     break;
                 } else {
@@ -415,7 +420,9 @@ fn tokenize_lossless(src: &str) -> (Vec<RawToken<'_>>, Vec<CstError>) {
         if b == b'@' {
             pos += 1;
             errors.push(CstError {
-                message: String::from("E-SYN-NO-AT-ATTR: '@' attributes are forbidden in Gift v1.0"),
+                message: String::from(
+                    "E-SYN-NO-AT-ATTR: '@' attributes are forbidden in Gift v1.0",
+                ),
                 start_byte: start,
                 end_byte: pos,
             });
@@ -901,11 +908,12 @@ impl<'a> CstParser<'a> {
         }
 
         // Optional generic parameters `<...>`
-        if let Some(next_tok) = self.peek_non_trivia() {
-            if next_tok.kind == RawKind::Punct && next_tok.text == "<" {
-                self.consume_trivia_into(&mut children);
-                self.consume_delimited_header(&mut children, "<", ">", "generic parameter list");
-            }
+        if let Some(next_tok) = self.peek_non_trivia()
+            && next_tok.kind == RawKind::Punct
+            && next_tok.text == "<"
+        {
+            self.consume_trivia_into(&mut children);
+            self.consume_delimited_header(&mut children, "<", ">", "generic parameter list");
         }
 
         // Parameter list `(...)`
@@ -915,11 +923,19 @@ impl<'a> CstParser<'a> {
                 self.consume_delimited_header(&mut children, "(", ")", "parameter list");
             } else {
                 let err_end = children.last().map_or(start_pos, |c| c.end_byte);
-                self.push_error("expected '(' for function parameter list", start_pos, err_end);
+                self.push_error(
+                    "expected '(' for function parameter list",
+                    start_pos,
+                    err_end,
+                );
             }
         } else {
             let err_end = children.last().map_or(start_pos, |c| c.end_byte);
-            self.push_error("expected '(' for function parameter list", start_pos, err_end);
+            self.push_error(
+                "expected '(' for function parameter list",
+                start_pos,
+                err_end,
+            );
             return make_composite(CstKind::FnDecl, children, start_pos);
         }
 
@@ -1450,7 +1466,10 @@ mod tests {
         );
         if !node.children.is_empty() {
             assert_eq!(node.start_byte, node.children[0].start_byte);
-            assert_eq!(node.end_byte, node.children[node.children.len() - 1].end_byte);
+            assert_eq!(
+                node.end_byte,
+                node.children[node.children.len() - 1].end_byte
+            );
             for window in node.children.windows(2) {
                 assert_eq!(
                     window[0].end_byte, window[1].start_byte,
@@ -1534,15 +1553,23 @@ type RecoveredId = u64;
         let res = parse_lossless_cst(src);
         assert_eq!(reconstruct_source(&res.root), src);
         assert_spans_contiguous(&res.root);
-        assert!(!res.errors.is_empty(), "expected syntax errors to be recorded");
         assert!(
-            res.errors.iter().any(|e| e.message.contains("E-SYN-NO-AT-ATTR")),
+            !res.errors.is_empty(),
+            "expected syntax errors to be recorded"
+        );
+        assert!(
+            res.errors
+                .iter()
+                .any(|e| e.message.contains("E-SYN-NO-AT-ATTR")),
             "expected E-SYN-NO-AT-ATTR error, got: {:?}",
             res.errors
         );
         assert!(res.recovered_symbols.contains(&String::from("broken.mod")));
         assert!(res.recovered_symbols.contains(&String::from("half_typed")));
-        assert!(res.recovered_symbols.contains(&String::from("RecoveredVault")));
+        assert!(
+            res.recovered_symbols
+                .contains(&String::from("RecoveredVault"))
+        );
         assert!(res.recovered_symbols.contains(&String::from("settle")));
         assert!(res.recovered_symbols.contains(&String::from("RecoveredId")));
     }

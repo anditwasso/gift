@@ -34,6 +34,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write};
 use std::str::FromStr;
 
+struct BestUndecided<'a> {
+    candidate_count: usize,
+    slot: &'a SlotKey,
+    combined_req: VersionReq,
+    candidates: Vec<SemVer>,
+    blocking_clause_ids: BTreeSet<usize>,
+}
+
 /// Protocol version number for `gift.lock` v2.
 pub const GIFT_LOCK_V2_VERSION: u32 = 2;
 
@@ -126,7 +134,10 @@ impl fmt::Display for PkgError {
                 write!(f, "{ERR_PKG_SEMVER}: invalid semver `{input}` ({reason})")
             }
             Self::InvalidVersionReq { input, reason } => {
-                write!(f, "{ERR_PKG_REQ}: invalid version requirement `{input}` ({reason})")
+                write!(
+                    f,
+                    "{ERR_PKG_REQ}: invalid version requirement `{input}` ({reason})"
+                )
             }
             Self::ResolutionConflict {
                 code, explanation, ..
@@ -359,8 +370,16 @@ fn compare_prerelease(a: &str, b: &str) -> Ordering {
             (None, Some(_)) => return Ordering::Less,
             (Some(_), None) => return Ordering::Greater,
             (Some(ai), Some(bi)) => {
-                let a_num = ai.bytes().all(|c| c.is_ascii_digit()).then(|| ai.parse::<u64>().ok()).flatten();
-                let b_num = bi.bytes().all(|c| c.is_ascii_digit()).then(|| bi.parse::<u64>().ok()).flatten();
+                let a_num = ai
+                    .bytes()
+                    .all(|c| c.is_ascii_digit())
+                    .then(|| ai.parse::<u64>().ok())
+                    .flatten();
+                let b_num = bi
+                    .bytes()
+                    .all(|c| c.is_ascii_digit())
+                    .then(|| bi.parse::<u64>().ok())
+                    .flatten();
                 let ord = match (a_num, b_num) {
                     (Some(an), Some(bn)) => an.cmp(&bn),
                     (Some(_), None) => Ordering::Less,
@@ -1138,28 +1157,25 @@ impl PubGrubResolver {
         if enable_major_split
             && self.policy.allow_major_split.contains(dep_name)
             && !req.is_empty()
+            && let Some(ver_map) = registry.version_map(dep_name)
         {
-            if let Some(ver_map) = registry.version_map(dep_name) {
-                let mut single_major: Option<u64> = None;
-                let mut multiple = false;
-                for (v, _) in ver_map.range(req.bound_range()) {
-                    match single_major {
-                        None => single_major = Some(v.major),
-                        Some(m) if m != v.major => {
-                            multiple = true;
-                            break;
-                        }
-                        Some(_) => {}
+            let mut single_major: Option<u64> = None;
+            let mut multiple = false;
+            for (v, _) in ver_map.range(req.bound_range()) {
+                match single_major {
+                    None => single_major = Some(v.major),
+                    Some(m) if m != v.major => {
+                        multiple = true;
+                        break;
                     }
+                    Some(_) => {}
                 }
-                if !multiple {
-                    if let Some(major) = single_major {
-                        return SlotKey {
-                            package: dep_name.to_string(),
-                            major_slot: Some(major),
-                        };
-                    }
-                }
+            }
+            if !multiple && let Some(major) = single_major {
+                return SlotKey {
+                    package: dep_name.to_string(),
+                    major_slot: Some(major),
+                };
             }
         }
         SlotKey {
@@ -1282,13 +1298,7 @@ impl PubGrubResolver {
             }
 
             // 3. Select the unassigned active slot with the fewest candidates (canonical SlotKey tie-break via BTreeMap order).
-            let mut best_undecided: Option<(
-                usize,
-                &SlotKey,
-                VersionReq,
-                Vec<SemVer>,
-                BTreeSet<usize>,
-            )> = None;
+            let mut best_undecided: Option<BestUndecided<'_>> = None;
 
             for (slot, reqs) in &active_reqs {
                 if assigned_by_slot.contains_key(slot) {
@@ -1302,55 +1312,63 @@ impl PubGrubResolver {
                 let mut candidates = Vec::new();
                 let mut blocking_clause_ids = BTreeSet::new();
 
-                if !combined.is_empty() {
-                    if let Some(ver_map) = registry.version_map(&slot.package) {
-                        candidates.reserve(ver_map.len());
-                        let slot_label = slot.label();
-                        let slot_clauses = clauses_by_assignment.get(slot_label.as_str());
-                        for (ver, _) in ver_map.range(combined.bound_range()) {
-                            if let Some(m) = slot.major_slot {
-                                if ver.major != m {
-                                    continue;
-                                }
-                            }
-                            if let Some(by_ver) = slot_clauses {
-                                if let Some(cid) = find_blocking_clause(
-                                    slot_label.as_str(),
-                                    ver,
-                                    &assigned_by_label,
-                                    &learned_clauses,
-                                    by_ver,
-                                ) {
-                                    blocking_clause_ids.insert(cid);
-                                    continue;
-                                }
-                            }
-                            candidates.push(ver.clone());
+                if !combined.is_empty()
+                    && let Some(ver_map) = registry.version_map(&slot.package)
+                {
+                    candidates.reserve(ver_map.len());
+                    let slot_label = slot.label();
+                    let slot_clauses = clauses_by_assignment.get(slot_label.as_str());
+                    for (ver, _) in ver_map.range(combined.bound_range()) {
+                        if let Some(m) = slot.major_slot
+                            && ver.major != m
+                        {
+                            continue;
                         }
+                        if let Some(by_ver) = slot_clauses
+                            && let Some(cid) = find_blocking_clause(
+                                slot_label.as_str(),
+                                ver,
+                                &assigned_by_label,
+                                &learned_clauses,
+                                by_ver,
+                            )
+                        {
+                            blocking_clause_ids.insert(cid);
+                            continue;
+                        }
+                        candidates.push(ver.clone());
                     }
                 }
 
                 let cand_len = candidates.len();
                 let is_better = match &best_undecided {
                     None => true,
-                    Some((best_len, _, _, _, _)) => cand_len < *best_len,
+                    Some(best) => cand_len < best.candidate_count,
                 };
                 if is_better {
                     if let SelectionStrategy::HighestCompatible = self.policy.strategy {
                         candidates.reverse();
                     }
-                    best_undecided = Some((cand_len, slot, combined, candidates, blocking_clause_ids));
+                    best_undecided = Some(BestUndecided {
+                        candidate_count: cand_len,
+                        slot,
+                        combined_req: combined,
+                        candidates,
+                        blocking_clause_ids,
+                    });
                     if cand_len == 0 {
                         break;
                     }
                 }
             }
 
-            let Some((_, target_slot_ref, combined_req, candidates, blocking_clause_ids)) =
-                best_undecided
-            else {
+            let Some(best) = best_undecided else {
                 break;
             };
+            let target_slot_ref = best.slot;
+            let combined_req = best.combined_req;
+            let candidates = best.candidates;
+            let blocking_clause_ids = best.blocking_clause_ids;
             let target_slot = target_slot_ref.clone();
 
             if let Some(chosen_ver) = candidates.into_iter().next() {
@@ -1379,12 +1397,12 @@ impl PubGrubResolver {
             }
             let target_label = target_slot.label();
             for cid in blocking_clause_ids {
-                if let Some(&clause_idx) = clause_index_by_id.get(&cid) {
-                    if let Some(clause) = learned_clauses.get(clause_idx) {
-                        for (k, v) in &clause.forbidden_assignments {
-                            if k != &target_label {
-                                forbidden.insert(k.clone(), v.clone());
-                            }
+                if let Some(&clause_idx) = clause_index_by_id.get(&cid)
+                    && let Some(clause) = learned_clauses.get(clause_idx)
+                {
+                    for (k, v) in &clause.forbidden_assignments {
+                        if k != &target_label {
+                            forbidden.insert(k.clone(), v.clone());
                         }
                     }
                 }
@@ -1865,10 +1883,12 @@ impl GiftLockV2 {
             if !in_package {
                 match key {
                     "version" => {
-                        let parsed = val.parse::<u32>().map_err(|_| PkgError::LockfileParseError {
-                            line: line_no,
-                            reason: format!("invalid integer version `{val}`"),
-                        })?;
+                        let parsed =
+                            val.parse::<u32>()
+                                .map_err(|_| PkgError::LockfileParseError {
+                                    line: line_no,
+                                    reason: format!("invalid integer version `{val}`"),
+                                })?;
                         version = Some(parsed);
                     }
                     "sysroot_blake3" => {
@@ -2615,12 +2635,22 @@ mod tests {
             SemVer::new(1, 1, 0),
             deps(&[("beta", "^1.0.0")]),
         ));
-        reg.add_package(PackageManifest::new("beta", SemVer::new(1, 0, 0), deps(&[])));
-        reg.add_package(PackageManifest::new("beta", SemVer::new(2, 0, 0), deps(&[])));
+        reg.add_package(PackageManifest::new(
+            "beta",
+            SemVer::new(1, 0, 0),
+            deps(&[]),
+        ));
+        reg.add_package(PackageManifest::new(
+            "beta",
+            SemVer::new(2, 0, 0),
+            deps(&[]),
+        ));
 
         let resolver = PubGrubResolver::with_default_policy();
         let root = deps(&[("alpha", ">=1.0.0"), ("gamma", ">=1.0.0")]);
-        let graph = resolver.resolve(&reg, &root).expect("should backtrack and solve");
+        let graph = resolver
+            .resolve(&reg, &root)
+            .expect("should backtrack and solve");
 
         assert_eq!(graph.versions_for("alpha"), vec![SemVer::new(1, 0, 0)]);
         assert_eq!(graph.versions_for("beta"), vec![SemVer::new(1, 0, 0)]);
@@ -2641,8 +2671,16 @@ mod tests {
             SemVer::new(1, 0, 0),
             deps(&[("shared", "^2.0.0")]),
         ));
-        reg.add_package(PackageManifest::new("shared", SemVer::new(1, 0, 0), deps(&[])));
-        reg.add_package(PackageManifest::new("shared", SemVer::new(2, 0, 0), deps(&[])));
+        reg.add_package(PackageManifest::new(
+            "shared",
+            SemVer::new(1, 0, 0),
+            deps(&[]),
+        ));
+        reg.add_package(PackageManifest::new(
+            "shared",
+            SemVer::new(2, 0, 0),
+            deps(&[]),
+        ));
 
         let resolver = PubGrubResolver::with_default_policy();
         let root = deps(&[("alpha", "^1.0.0"), ("beta", "^1.0.0")]);
@@ -2664,9 +2702,21 @@ mod tests {
             SemVer::new(1, 0, 0),
             deps(&[("core", "^1.2.0")]),
         ));
-        reg.add_package(PackageManifest::new("core", SemVer::new(1, 0, 0), deps(&[])));
-        reg.add_package(PackageManifest::new("core", SemVer::new(1, 2, 0), deps(&[])));
-        reg.add_package(PackageManifest::new("core", SemVer::new(2, 0, 0), deps(&[])));
+        reg.add_package(PackageManifest::new(
+            "core",
+            SemVer::new(1, 0, 0),
+            deps(&[]),
+        ));
+        reg.add_package(PackageManifest::new(
+            "core",
+            SemVer::new(1, 2, 0),
+            deps(&[]),
+        ));
+        reg.add_package(PackageManifest::new(
+            "core",
+            SemVer::new(2, 0, 0),
+            deps(&[]),
+        ));
 
         let resolver = PubGrubResolver::with_default_policy();
         let converged = resolver
@@ -2711,7 +2761,10 @@ mod tests {
     fn gift_lock_v2_canonical_roundtrip_and_digest_pinning() {
         let sysroot = compute_domain_blake3(b"gift.sysroot.v1\0", b"sysroot-1.0");
         let mut files_a = BTreeMap::new();
-        files_a.insert("src/lib.gift".to_string(), b"fn add(x: i64) -> i64 { x + 1 }".to_vec());
+        files_a.insert(
+            "src/lib.gift".to_string(),
+            b"fn add(x: i64) -> i64 { x + 1 }".to_vec(),
+        );
         let tree_a = compute_source_tree_blake3(&files_a);
         let gfi1_a = compute_domain_blake3(GFI1_DIGEST_DOMAIN, b"gfi1:alpha:1.0.0");
         let budget_a = compute_effect_budget_blake3(CapabilityZone::ZoneA, &BTreeSet::new());
@@ -2773,12 +2826,16 @@ mod tests {
                 effect_budget_blake3: budget_b,
             },
         );
-        parsed.verify_package_digests(&snapshots).expect("digests match");
+        parsed
+            .verify_package_digests(&snapshots)
+            .expect("digests match");
 
         let mut escalated = BTreeSet::new();
         escalated.insert("NetIO".to_string());
-        snapshots.get_mut("alpha@1.0.0").unwrap().effect_budget_blake3 =
-            compute_effect_budget_blake3(CapabilityZone::ZoneB, &escalated);
+        snapshots
+            .get_mut("alpha@1.0.0")
+            .unwrap()
+            .effect_budget_blake3 = compute_effect_budget_blake3(CapabilityZone::ZoneB, &escalated);
         let drift_err = parsed
             .verify_package_digests(&snapshots)
             .expect_err("budget drift must fail");
@@ -2812,9 +2869,11 @@ mod tests {
             .expect_err("build.rs must be rejected");
         assert_eq!(err.code(), ERR_PKG_RCE_FORBIDDEN);
         if let PkgError::RceForbidden { violations, .. } = err {
-            assert!(violations
-                .iter()
-                .any(|v| v.rule == RceViolationKind::BuildScriptForbidden));
+            assert!(
+                violations
+                    .iter()
+                    .any(|v| v.rule == RceViolationKind::BuildScriptForbidden)
+            );
         } else {
             panic!("expected RceForbidden");
         }
@@ -2836,12 +2895,16 @@ mod tests {
             .expect_err("network/subprocess escape must be rejected");
         assert_eq!(escape_err.code(), ERR_PKG_RCE_FORBIDDEN);
         if let PkgError::RceForbidden { violations, .. } = escape_err {
-            assert!(violations
-                .iter()
-                .any(|v| v.rule == RceViolationKind::NetworkAccessForbidden));
-            assert!(violations
-                .iter()
-                .any(|v| v.rule == RceViolationKind::SubprocessEscapeForbidden));
+            assert!(
+                violations
+                    .iter()
+                    .any(|v| v.rule == RceViolationKind::NetworkAccessForbidden)
+            );
+            assert!(
+                violations
+                    .iter()
+                    .any(|v| v.rule == RceViolationKind::SubprocessEscapeForbidden)
+            );
         } else {
             panic!("expected RceForbidden");
         }
@@ -2853,7 +2916,9 @@ mod tests {
         let child_sandbox = parent_sandbox.attenuate(CapabilityZone::ZoneA, &BTreeSet::new());
 
         let mut escalated_child = clean;
-        escalated_child.requested_effects.insert("Clock".to_string());
+        escalated_child
+            .requested_effects
+            .insert("Clock".to_string());
         let att_err = child_sandbox
             .audit(&escalated_child)
             .expect_err("attenuated child cannot smuggle Clock effect");

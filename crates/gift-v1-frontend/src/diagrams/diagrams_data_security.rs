@@ -5,11 +5,16 @@
 //! `diagrams_data_security`: Standalone deterministic generator for 5 world-standard
 //! Data, Memory, Security & Verification Engineering Diagrams for Pure Unified Gift v1.0:
 //!
-//! 1. **Entity-Relationship Diagram (ERD) & Schema Epoch Evolution** (`erd_schema_epoch`)
-//! 2. **Information Flow & Threat Model Diagram (IFC / TINI / STRIDE)** (`ifc_tini_stride`)
-//! 3. **Ownership & MVS-2A Borrow Lifetime Graph** (`mvs2a_borrow_lifetime`)
-//! 4. **Wall 2 Formal Proof Dependency DAG (`GFC1`)** (`wall2_gfc1_proof_dag`)
-//! 5. **Call-Stack Depth (16KB Redline) & Fuel Cost Heatmap** (`stack_redline_fuel_heatmap`)
+//!
+//!   **Entity-Relationship Diagram (ERD) & Schema Epoch Evolution** (`erd_schema_epoch`)
+//!
+//!   **Information Flow & Threat Model Diagram (IFC / TINI / STRIDE)** (`ifc_tini_stride`)
+//!
+//!   **Ownership & MVS-2A Borrow Lifetime Graph** (`mvs2a_borrow_lifetime`)
+//!
+//!   **Wall 2 Formal Proof Dependency DAG (`GFC1`)** (`wall2_gfc1_proof_dag`)
+//!
+//!   **Call-Stack Depth (16KB Redline) & Fuel Cost Heatmap** (`stack_redline_fuel_heatmap`)
 //!
 //! Pure Rust 2024 `std`-only module: zero `unsafe`, zero `HashMap`/`HashSet`,
 //! deterministic `BTreeMap`/`BTreeSet` ordering across all platforms.
@@ -130,10 +135,7 @@ fn parse_gift_project(gift_files: &BTreeMap<String, String>) -> ParsedProject {
     let mut project = ParsedProject::default();
 
     for (path, source) in gift_files {
-        let lines: Vec<String> = source
-            .lines()
-            .map(strip_line_comment)
-            .collect();
+        let lines: Vec<String> = source.lines().map(strip_line_comment).collect();
         let mut idx = 0usize;
 
         while idx < lines.len() {
@@ -148,7 +150,8 @@ fn parse_gift_project(gift_files: &BTreeMap<String, String>) -> ParsedProject {
                     let clean_name = clean_ident(name);
                     if !clean_name.is_empty() {
                         if rhs.contains('{') {
-                            let (block, next_idx) = collect_delimited_statement(&lines, idx, '{', '}');
+                            let (block, next_idx) =
+                                collect_delimited_statement(&lines, idx, '{', '}');
                             let record = parse_record_def(path, &clean_name, &block);
                             project.records.push(record);
                             idx = next_idx;
@@ -180,7 +183,9 @@ fn parse_gift_project(gift_files: &BTreeMap<String, String>) -> ParsedProject {
                 let dname = clean_ident(rest.split('{').next().unwrap_or("").trim());
                 let (body_lines, next_idx) = collect_brace_block(&lines, idx);
                 if !dname.is_empty() {
-                    project.designs.push(parse_design_def(path, &dname, &body_lines));
+                    project
+                        .designs
+                        .push(parse_design_def(path, &dname, &body_lines));
                 }
                 idx = next_idx;
                 continue;
@@ -411,7 +416,12 @@ fn parse_design_def(file: &str, name: &str, body_lines: &[String]) -> DesignDef 
             continue;
         }
         if let Some(rest) = strip_keyword_prefix(line, "state") {
-            let decl = rest.split('=').next().unwrap_or(rest).trim_end_matches(';').trim();
+            let decl = rest
+                .split('=')
+                .next()
+                .unwrap_or(rest)
+                .trim_end_matches(';')
+                .trim();
             if let Some((sname, stype)) = split_once_trimmed(decl, ':') {
                 let clean_s = clean_ident(sname);
                 if !clean_s.is_empty() {
@@ -510,7 +520,11 @@ fn parse_spec_line(file: &str, line: &str) -> Option<SpecDef> {
 }
 
 fn parse_fn_def(file: &str, header_after_fn: &str, body_lines: &[String]) -> Option<FnDef> {
-    let header = header_after_fn.split('{').next().unwrap_or(header_after_fn).trim();
+    let header = header_after_fn
+        .split('{')
+        .next()
+        .unwrap_or(header_after_fn)
+        .trim();
     let name_part = header
         .split('(')
         .next()
@@ -648,10 +662,7 @@ fn build_erd_schema_epoch_diagram(
     push_line(&mut mmd, "erDiagram");
     push_line(
         &mut dot,
-        &format!(
-            "digraph erd_schema_epoch_{} {{",
-            sanitize_id(project_name)
-        ),
+        &format!("digraph erd_schema_epoch_{} {{", sanitize_id(project_name)),
     );
     push_line(&mut dot, "  rankdir=LR;");
     push_line(&mut dot, "  node [shape=record, fontname=\"Helvetica\"];");
@@ -836,7 +847,10 @@ fn build_erd_schema_epoch_diagram(
         // DBML extra format
         push_line(
             &mut dbml,
-            &format!("Table {}_v{} {{ // source: {}", rec.name, rec.epoch_v1, rec.file),
+            &format!(
+                "Table {}_v{} {{ // source: {}",
+                rec.name, rec.epoch_v1, rec.file
+            ),
         );
         push_line(&mut dbml, "  schema_epoch u32 [pk, default: 1]");
         for (fname, ftype) in &rec.fields {
@@ -845,14 +859,20 @@ fn build_erd_schema_epoch_diagram(
         push_line(&mut dbml, "}");
         push_line(
             &mut dbml,
-            &format!("Table {}_v{} {{ // migrated from v{}", rec.name, rec.epoch_v2, rec.epoch_v1),
+            &format!(
+                "Table {}_v{} {{ // migrated from v{}",
+                rec.name, rec.epoch_v2, rec.epoch_v1
+            ),
         );
         push_line(&mut dbml, "  schema_epoch u32 [pk, default: 2]");
         for (fname, ftype) in &rec.fields {
             push_line(&mut dbml, &format!("  {fname} {ftype}"));
         }
         for tb in &rec.tombstones {
-            push_line(&mut dbml, &format!("  {tb} tombstone [note: 'RETIRED_SLOT']"));
+            push_line(
+                &mut dbml,
+                &format!("  {tb} tombstone [note: 'RETIRED_SLOT']"),
+            );
         }
         push_line(&mut dbml, "}");
 
@@ -861,25 +881,41 @@ fn build_erd_schema_epoch_diagram(
             let base_type = clean_ident(ftype);
             if known_records.contains(&base_type) && base_type != rec.name {
                 let target_id = sanitize_id(&format!("ent_{base_type}_v2"));
-                edges.push((v2_id.clone(), target_id.clone(), format!("field {fname}"), false));
+                edges.push((
+                    v2_id.clone(),
+                    target_id.clone(),
+                    format!("field {fname}"),
+                    false,
+                ));
                 push_line(
                     &mut mmd,
                     &format!("    {v2_id} }}o--|| {target_id} : \"{fname}\""),
                 );
                 push_line(
                     &mut dot,
-                    &format!("  {v2_id} -> {target_id} [label=\"{}\"];", escape_dot(fname)),
+                    &format!(
+                        "  {v2_id} -> {target_id} [label=\"{}\"];",
+                        escape_dot(fname)
+                    ),
                 );
             } else if known_enums.contains(&base_type) {
                 let target_id = sanitize_id(&format!("enum_{base_type}"));
-                edges.push((v2_id.clone(), target_id.clone(), format!("enum {fname}"), false));
+                edges.push((
+                    v2_id.clone(),
+                    target_id.clone(),
+                    format!("enum {fname}"),
+                    false,
+                ));
                 push_line(
                     &mut mmd,
                     &format!("    {v2_id} }}o--|| {target_id} : \"{fname}\""),
                 );
                 push_line(
                     &mut dot,
-                    &format!("  {v2_id} -> {target_id} [label=\"{}\"];", escape_dot(fname)),
+                    &format!(
+                        "  {v2_id} -> {target_id} [label=\"{}\"];",
+                        escape_dot(fname)
+                    ),
                 );
             }
         }
@@ -1229,7 +1265,12 @@ fn build_ifc_tini_stride_diagram(
             func.name.clone(),
             lattice_tag.to_string(),
             stride_cat.to_string(),
-            if critical { "GUARDED_BOUNDARY" } else { "CLEAN_FLOW" }.to_string(),
+            if critical {
+                "GUARDED_BOUNDARY"
+            } else {
+                "CLEAN_FLOW"
+            }
+            .to_string(),
         ));
     }
 
@@ -1270,10 +1311,16 @@ fn build_ifc_tini_stride_diagram(
     // Render Mermaid flowchart
     let mut mmd = String::new();
     push_line(&mut mmd, "flowchart LR");
-    push_line(&mut mmd, "    subgraph HIGH[\"High / Secret Lattice (TINI)\"]");
+    push_line(
+        &mut mmd,
+        "    subgraph HIGH[\"High / Secret Lattice (TINI)\"]",
+    );
     for (id, label, group, _) in &nodes {
         if group == "high_secret" {
-            push_line(&mut mmd, &format!("        {id}[\"{}\"]", escape_mermaid(label)));
+            push_line(
+                &mut mmd,
+                &format!("        {id}[\"{}\"]", escape_mermaid(label)),
+            );
         }
     }
     push_line(&mut mmd, "    end");
@@ -1281,23 +1328,38 @@ fn build_ifc_tini_stride_diagram(
     push_line(&mut mmd, "    subgraph TAINT[\"Ingress Taint Boundary\"]");
     for (id, label, group, _) in &nodes {
         if group == "ingress_taint" {
-            push_line(&mut mmd, &format!("        {id}[\"{}\"]", escape_mermaid(label)));
+            push_line(
+                &mut mmd,
+                &format!("        {id}[\"{}\"]", escape_mermaid(label)),
+            );
         }
     }
     push_line(&mut mmd, "    end");
 
-    push_line(&mut mmd, "    subgraph SANITIZE[\"Sanitizer & Declassify Gate\"]");
+    push_line(
+        &mut mmd,
+        "    subgraph SANITIZE[\"Sanitizer & Declassify Gate\"]",
+    );
     for (id, label, group, _) in &nodes {
         if group == "sanitizer" {
-            push_line(&mut mmd, &format!("        {id}{{\"{}\"}}", escape_mermaid(label)));
+            push_line(
+                &mut mmd,
+                &format!("        {id}{{\"{}\"}}", escape_mermaid(label)),
+            );
         }
     }
     push_line(&mut mmd, "    end");
 
-    push_line(&mut mmd, "    subgraph LOW[\"Low / Public Clean Boundary\"]");
+    push_line(
+        &mut mmd,
+        "    subgraph LOW[\"Low / Public Clean Boundary\"]",
+    );
     for (id, label, group, _) in &nodes {
         if group == "low_public" {
-            push_line(&mut mmd, &format!("        {id}[\"{}\"]", escape_mermaid(label)));
+            push_line(
+                &mut mmd,
+                &format!("        {id}[\"{}\"]", escape_mermaid(label)),
+            );
         }
     }
     push_line(&mut mmd, "    end");
@@ -1317,7 +1379,10 @@ fn build_ifc_tini_stride_diagram(
         &format!("digraph ifc_tini_stride_{} {{", sanitize_id(project_name)),
     );
     push_line(&mut dot, "  rankdir=LR;");
-    push_line(&mut dot, "  node [shape=box, style=filled, fontname=\"Helvetica\"];");
+    push_line(
+        &mut dot,
+        "  node [shape=box, style=filled, fontname=\"Helvetica\"];",
+    );
     for (id, label, group, _) in &nodes {
         let fill = match group.as_str() {
             "high_secret" => "#fdecec",
@@ -1327,7 +1392,10 @@ fn build_ifc_tini_stride_diagram(
         };
         push_line(
             &mut dot,
-            &format!("  {id} [label=\"{}\", fillcolor=\"{fill}\"];", escape_dot(label)),
+            &format!(
+                "  {id} [label=\"{}\", fillcolor=\"{fill}\"];",
+                escape_dot(label)
+            ),
         );
     }
     for (from, to, label, critical) in &edges {
@@ -1345,8 +1413,14 @@ fn build_ifc_tini_stride_diagram(
 
     // Render STRIDE / TINI Matrix Markdown
     let mut matrix = String::new();
-    push_line(&mut matrix, &format!("# IFC / TINI / STRIDE Threat Matrix — {project_name}"));
-    push_line(&mut matrix, "| Symbol | Lattice Level | STRIDE Threat Surface | Status |");
+    push_line(
+        &mut matrix,
+        &format!("# IFC / TINI / STRIDE Threat Matrix — {project_name}"),
+    );
+    push_line(
+        &mut matrix,
+        "| Symbol | Lattice Level | STRIDE Threat Surface | Status |",
+    );
     push_line(&mut matrix, "| :--- | :--- | :--- | :--- |");
     if stride_rows.is_empty() {
         push_line(
@@ -1355,7 +1429,10 @@ fn build_ifc_tini_stride_diagram(
         );
     } else {
         for (sym, lat, stride, status) in &stride_rows {
-            push_line(&mut matrix, &format!("| {sym} | {lat} | {stride} | {status} |"));
+            push_line(
+                &mut matrix,
+                &format!("| {sym} | {lat} | {stride} | {status} |"),
+            );
         }
     }
 
@@ -1407,12 +1484,15 @@ fn extract_scope_lifetimes(
 
     for line in body_lines {
         let trimmed = line.trim();
-        if let Some(rest) = strip_keyword_prefix(trimmed, "let")
-            .or_else(|| strip_keyword_prefix(trimmed, "var"))
+        if let Some(rest) =
+            strip_keyword_prefix(trimmed, "let").or_else(|| strip_keyword_prefix(trimmed, "var"))
         {
             if let Some((lhs, rhs)) = split_once_trimmed(rest, '=') {
                 let var_name = clean_ident(lhs.split(':').next().unwrap_or(lhs));
-                if !var_name.is_empty() && !var_name.starts_with('_') && owner_set.insert(var_name.clone()) {
+                if !var_name.is_empty()
+                    && !var_name.starts_with('_')
+                    && owner_set.insert(var_name.clone())
+                {
                     owners.push(var_name.clone());
                 }
                 for existing in &owners {
@@ -1531,7 +1611,10 @@ fn build_mvs2a_borrow_lifetime_diagram(
         scopes.push(ScopeLifetime {
             scope_name: "fn_baseline".to_string(),
             owners: vec!["state_val".to_string()],
-            borrows: vec![("state_val".to_string(), "shared_borrow -> reader".to_string())],
+            borrows: vec![(
+                "state_val".to_string(),
+                "shared_borrow -> reader".to_string(),
+            )],
             moves: vec![("state_val".to_string(), "return_move".to_string())],
             releases: vec!["state_val".to_string()],
         });
@@ -1546,10 +1629,16 @@ fn build_mvs2a_borrow_lifetime_diagram(
     push_line(&mut mmd, "flowchart TD");
     push_line(
         &mut dot,
-        &format!("digraph mvs2a_borrow_lifetime_{} {{", sanitize_id(project_name)),
+        &format!(
+            "digraph mvs2a_borrow_lifetime_{} {{",
+            sanitize_id(project_name)
+        ),
     );
     push_line(&mut dot, "  rankdir=LR;");
-    push_line(&mut dot, "  node [shape=box, style=filled, fontname=\"Helvetica\"];");
+    push_line(
+        &mut dot,
+        "  node [shape=box, style=filled, fontname=\"Helvetica\"];",
+    );
     push_line(
         &mut trace,
         &format!("# MVS-2A Ownership, Borrow & Release Trace — {project_name}"),
@@ -1561,7 +1650,10 @@ fn build_mvs2a_borrow_lifetime_diagram(
 
         push_line(
             &mut mmd,
-            &format!("    subgraph {sc_id}[\"{}\"]", escape_mermaid(&scope.scope_name)),
+            &format!(
+                "    subgraph {sc_id}[\"{}\"]",
+                escape_mermaid(&scope.scope_name)
+            ),
         );
         push_line(&mut trace, &format!("\n## Scope: {}", scope.scope_name));
 
@@ -1618,14 +1710,25 @@ fn build_mvs2a_borrow_lifetime_diagram(
                 format!("owner={owner}; scope={}", scope.scope_name),
             ));
             edges.push((own_id.clone(), bor_id.clone(), "borrow".to_string(), false));
-            edges.push((bor_id.clone(), rel_id.clone(), "end_borrow".to_string(), true));
+            edges.push((
+                bor_id.clone(),
+                rel_id.clone(),
+                "end_borrow".to_string(),
+                true,
+            ));
 
             push_line(
                 &mut mmd,
                 &format!("        {bor_id}[\"Borrow: {}\"]", escape_mermaid(detail)),
             );
-            push_line(&mut mmd, &format!("        {own_id} -->|\"borrow\"| {bor_id}"));
-            push_line(&mut mmd, &format!("        {bor_id} -.->|\"end_borrow\"| {rel_id}"));
+            push_line(
+                &mut mmd,
+                &format!("        {own_id} -->|\"borrow\"| {bor_id}"),
+            );
+            push_line(
+                &mut mmd,
+                &format!("        {bor_id} -.->|\"end_borrow\"| {rel_id}"),
+            );
 
             push_line(
                 &mut dot,
@@ -1634,12 +1737,18 @@ fn build_mvs2a_borrow_lifetime_diagram(
                     escape_dot(detail)
                 ),
             );
-            push_line(&mut dot, &format!("  {own_id} -> {bor_id} [label=\"borrow\"];"));
+            push_line(
+                &mut dot,
+                &format!("  {own_id} -> {bor_id} [label=\"borrow\"];"),
+            );
             push_line(
                 &mut dot,
                 &format!("  {bor_id} -> {rel_id} [label=\"end_borrow\", style=dashed];"),
             );
-            push_line(&mut trace, &format!("  - BORROW {owner} -> {detail} -> release"));
+            push_line(
+                &mut trace,
+                &format!("  - BORROW {owner} -> {detail} -> release"),
+            );
         }
 
         for (idx, (owner, detail)) in scope.moves.iter().enumerate() {
@@ -1652,13 +1761,21 @@ fn build_mvs2a_borrow_lifetime_diagram(
                 format!("owner={owner}; consumes_binding=true"),
             ));
             edges.push((own_id.clone(), mov_id.clone(), "move".to_string(), true));
-            edges.push((mov_id.clone(), rel_id.clone(), "transfer_complete".to_string(), false));
+            edges.push((
+                mov_id.clone(),
+                rel_id.clone(),
+                "transfer_complete".to_string(),
+                false,
+            ));
 
             push_line(
                 &mut mmd,
                 &format!("        {mov_id}[\"Move: {}\"]", escape_mermaid(detail)),
             );
-            push_line(&mut mmd, &format!("        {own_id} -.->|\"move\"| {mov_id}"));
+            push_line(
+                &mut mmd,
+                &format!("        {own_id} -.->|\"move\"| {mov_id}"),
+            );
             push_line(
                 &mut mmd,
                 &format!("        {mov_id} -->|\"transfer\"| {rel_id}"),
@@ -1673,17 +1790,28 @@ fn build_mvs2a_borrow_lifetime_diagram(
             );
             push_line(
                 &mut dot,
-                &format!("  {own_id} -> {mov_id} [label=\"move\", style=dashed, color=\"#cf222e\"];"),
+                &format!(
+                    "  {own_id} -> {mov_id} [label=\"move\", style=dashed, color=\"#cf222e\"];"
+                ),
             );
-            push_line(&mut dot, &format!("  {mov_id} -> {rel_id} [label=\"transfer\"];"));
+            push_line(
+                &mut dot,
+                &format!("  {mov_id} -> {rel_id} [label=\"transfer\"];"),
+            );
             push_line(&mut trace, &format!("  - MOVE {owner} -> {detail}"));
         }
 
         for rel_owner in &scope.releases {
             let own_id = sanitize_id(&format!("{sc_id}_own_{rel_owner}"));
             edges.push((own_id.clone(), rel_id.clone(), "release".to_string(), false));
-            push_line(&mut mmd, &format!("        {own_id} -->|\"release\"| {rel_id}"));
-            push_line(&mut dot, &format!("  {own_id} -> {rel_id} [label=\"release\"];"));
+            push_line(
+                &mut mmd,
+                &format!("        {own_id} -->|\"release\"| {rel_id}"),
+            );
+            push_line(
+                &mut dot,
+                &format!("  {own_id} -> {rel_id} [label=\"release\"];"),
+            );
             push_line(&mut trace, &format!("  - RELEASE {rel_owner}"));
         }
 
@@ -1759,7 +1887,11 @@ fn build_wall2_gfc1_proof_dag_diagram(
     let mut has_exhaustive_match = false;
     for func in &parsed.functions {
         let joined = func.body_lines.join(" ");
-        if joined.contains("+?") || joined.contains("-?") || joined.contains("*?") || joined.contains("/?") {
+        if joined.contains("+?")
+            || joined.contains("-?")
+            || joined.contains("*?")
+            || joined.contains("/?")
+        {
             has_checked_arith = true;
             let id = sanitize_id(&format!("rule_arith_{}", func.name));
             rules.push((
@@ -1832,10 +1964,20 @@ fn build_wall2_gfc1_proof_dag_diagram(
         nodes.push((id.clone(), label.clone(), "axiom".to_string(), meta.clone()));
     }
     for (id, label, meta) in &rules {
-        nodes.push((id.clone(), label.clone(), "checked_rule".to_string(), meta.clone()));
+        nodes.push((
+            id.clone(),
+            label.clone(),
+            "checked_rule".to_string(),
+            meta.clone(),
+        ));
     }
     for (id, label, meta) in &invariants {
-        nodes.push((id.clone(), label.clone(), "invariant".to_string(), meta.clone()));
+        nodes.push((
+            id.clone(),
+            label.clone(),
+            "invariant".to_string(),
+            meta.clone(),
+        ));
     }
     nodes.push((
         cert_id.clone(),
@@ -1884,17 +2026,29 @@ fn build_wall2_gfc1_proof_dag_diagram(
     push_line(&mut mmd, "flowchart LR");
     push_line(&mut mmd, "    subgraph AXIOMS[\"Preconditions & Axioms\"]");
     for (id, label, _) in &axioms {
-        push_line(&mut mmd, &format!("        {id}[\"{}\"]", escape_mermaid(label)));
+        push_line(
+            &mut mmd,
+            &format!("        {id}[\"{}\"]", escape_mermaid(label)),
+        );
     }
     push_line(&mut mmd, "    end");
     push_line(&mut mmd, "    subgraph RULES[\"Wall 2 Checked Rules\"]");
     for (id, label, _) in &rules {
-        push_line(&mut mmd, &format!("        {id}[\"{}\"]", escape_mermaid(label)));
+        push_line(
+            &mut mmd,
+            &format!("        {id}[\"{}\"]", escape_mermaid(label)),
+        );
     }
     push_line(&mut mmd, "    end");
-    push_line(&mut mmd, "    subgraph INVARIANTS[\"Conserved Invariants (GFC1)\"]");
+    push_line(
+        &mut mmd,
+        "    subgraph INVARIANTS[\"Conserved Invariants (GFC1)\"]",
+    );
     for (id, label, _) in &invariants {
-        push_line(&mut mmd, &format!("        {id}[\"{}\"]", escape_mermaid(label)));
+        push_line(
+            &mut mmd,
+            &format!("        {id}[\"{}\"]", escape_mermaid(label)),
+        );
     }
     push_line(
         &mut mmd,
@@ -1913,10 +2067,16 @@ fn build_wall2_gfc1_proof_dag_diagram(
     let mut dot = String::new();
     push_line(
         &mut dot,
-        &format!("digraph wall2_gfc1_proof_dag_{} {{", sanitize_id(project_name)),
+        &format!(
+            "digraph wall2_gfc1_proof_dag_{} {{",
+            sanitize_id(project_name)
+        ),
     );
     push_line(&mut dot, "  rankdir=LR;");
-    push_line(&mut dot, "  node [shape=box, style=filled, fontname=\"Helvetica\"];");
+    push_line(
+        &mut dot,
+        "  node [shape=box, style=filled, fontname=\"Helvetica\"];",
+    );
     for (id, label, group, _) in &nodes {
         let fill = match group.as_str() {
             "axiom" => "#eef6ff",
@@ -1926,7 +2086,10 @@ fn build_wall2_gfc1_proof_dag_diagram(
         };
         push_line(
             &mut dot,
-            &format!("  {id} [label=\"{}\", fillcolor=\"{fill}\"];", escape_dot(label)),
+            &format!(
+                "  {id} [label=\"{}\", fillcolor=\"{fill}\"];",
+                escape_dot(label)
+            ),
         );
     }
     for (from, to, label, critical) in &edges {
@@ -2004,10 +2167,7 @@ fn estimate_type_bytes(ty: &str, record_sizes: &BTreeMap<String, u64>) -> u64 {
     }
 }
 
-fn estimate_local_stack_and_fuel(
-    func: &FnDef,
-    record_sizes: &BTreeMap<String, u64>,
-) -> (u64, u64) {
+fn estimate_local_stack_and_fuel(func: &FnDef, record_sizes: &BTreeMap<String, u64>) -> (u64, u64) {
     // Base call frame prologue/return address/saved registers (64 bytes).
     let mut stack_bytes: u64 = 64;
     let mut fuel_units: u64 = 10;
@@ -2068,7 +2228,11 @@ fn compute_transitive_metrics(
     let (local_stack, local_fuel) = local_metrics.get(fn_name).copied().unwrap_or((64, 10));
     if !visiting.insert(fn_name.to_string()) {
         // Recursion detected: conservative bounded-recursion penalty crossing redline if deep.
-        return (local_stack.saturating_add(STACK_REDLINE_BYTES), local_fuel.saturating_mul(16), true);
+        return (
+            local_stack.saturating_add(STACK_REDLINE_BYTES),
+            local_fuel.saturating_mul(16),
+            true,
+        );
     }
 
     let mut max_callee_stack = 0u64;
@@ -2188,10 +2352,16 @@ fn build_stack_redline_fuel_heatmap_diagram(
     let mut dot = String::new();
     push_line(
         &mut dot,
-        &format!("digraph stack_fuel_heatmap_{} {{", sanitize_id(project_name)),
+        &format!(
+            "digraph stack_fuel_heatmap_{} {{",
+            sanitize_id(project_name)
+        ),
     );
     push_line(&mut dot, "  rankdir=LR;");
-    push_line(&mut dot, "  node [shape=box, style=filled, fontname=\"Helvetica\"];");
+    push_line(
+        &mut dot,
+        "  node [shape=box, style=filled, fontname=\"Helvetica\"];",
+    );
     push_line(
         &mut dot,
         &format!(
@@ -2232,7 +2402,10 @@ fn build_stack_redline_fuel_heatmap_diagram(
             fid.clone(),
             redline_id.clone(),
             if exceeds {
-                format!("EXCEEDS by {} B", stack_b.saturating_sub(STACK_REDLINE_BYTES))
+                format!(
+                    "EXCEEDS by {} B",
+                    stack_b.saturating_sub(STACK_REDLINE_BYTES)
+                )
             } else {
                 format!("headroom {headroom} B")
             },
@@ -2259,7 +2432,11 @@ fn build_stack_redline_fuel_heatmap_diagram(
             &mut dot,
             &format!(
                 "  {fid} -> {redline_id} [label=\"{}\"{}];",
-                if exceeds { "REDLINE_BREACH" } else { "within_16kb" },
+                if exceeds {
+                    "REDLINE_BREACH"
+                } else {
+                    "within_16kb"
+                },
                 if exceeds {
                     ", style=dashed, color=\"#cf222e\""
                 } else {
@@ -2386,9 +2563,7 @@ fn sanitize_erd_type(raw: &str) -> String {
 }
 
 fn escape_mermaid(raw: &str) -> String {
-    raw.replace('\n', " ")
-        .replace('\r', "")
-        .replace('"', "'")
+    raw.replace('\n', " ").replace('\r', "").replace('"', "'")
 }
 
 fn escape_dot(raw: &str) -> String {
@@ -2526,7 +2701,10 @@ design VaultEngine {
         assert_eq!(erd.extra_format_name, "dbml");
         assert!(erd.extra_format_body.contains("Table Account_v1"));
         assert!(erd.extra_format_body.contains("Table Account_v2"));
-        assert!(erd.extra_format_body.contains("legacy_iban_tombstone tombstone"));
+        assert!(
+            erd.extra_format_body
+                .contains("legacy_iban_tombstone tombstone")
+        );
     }
 
     #[test]
@@ -2540,9 +2718,21 @@ design VaultEngine {
         assert!(ifc.mermaid.contains("Ingress Taint Boundary"));
         assert!(ifc.mermaid.contains("Sanitizer & Declassify Gate"));
         assert!(ifc.mermaid.contains("Low / Public Clean Boundary"));
-        assert!(ifc.nodes.iter().any(|(_, l, g, _)| g == "high_secret" && l.contains("read_secret_key")));
-        assert!(ifc.nodes.iter().any(|(_, l, g, _)| g == "ingress_taint" && l.contains("parse_ingress_request")));
-        assert!(ifc.nodes.iter().any(|(_, l, g, _)| g == "sanitizer" && l.contains("sanitize_amount")));
+        assert!(
+            ifc.nodes
+                .iter()
+                .any(|(_, l, g, _)| g == "high_secret" && l.contains("read_secret_key"))
+        );
+        assert!(
+            ifc.nodes
+                .iter()
+                .any(|(_, l, g, _)| g == "ingress_taint" && l.contains("parse_ingress_request"))
+        );
+        assert!(
+            ifc.nodes
+                .iter()
+                .any(|(_, l, g, _)| g == "sanitizer" && l.contains("sanitize_amount"))
+        );
         assert_eq!(ifc.extra_format_name, "stride_matrix_md");
         assert!(ifc.extra_format_body.contains("STRIDE Threat Surface"));
     }
@@ -2575,9 +2765,21 @@ design VaultEngine {
         assert!(gfc1.nodes.iter().any(|(_, _, g, _)| g == "axiom"));
         assert!(gfc1.nodes.iter().any(|(_, _, g, _)| g == "checked_rule"));
         assert!(gfc1.nodes.iter().any(|(_, _, g, _)| g == "invariant"));
-        assert!(gfc1.nodes.iter().any(|(id, _, _, _)| id == "gfc1_certificate_root"));
-        assert!(gfc1.edges.iter().any(|(_, _, lbl, _)| lbl == "entails_precondition"));
-        assert!(gfc1.edges.iter().any(|(_, _, lbl, crit)| lbl == "discharges_invariant" && *crit));
+        assert!(
+            gfc1.nodes
+                .iter()
+                .any(|(id, _, _, _)| id == "gfc1_certificate_root")
+        );
+        assert!(
+            gfc1.edges
+                .iter()
+                .any(|(_, _, lbl, _)| lbl == "entails_precondition")
+        );
+        assert!(
+            gfc1.edges
+                .iter()
+                .any(|(_, _, lbl, crit)| lbl == "discharges_invariant" && *crit)
+        );
         assert_eq!(gfc1.extra_format_name, "gfc1_certificate");
         assert!(gfc1.extra_format_body.contains("GFC1_PROOF_DAG_V1"));
         assert!(gfc1.extra_format_body.contains("STATUS=VERIFIED_ACYCLIC"));
@@ -2617,7 +2819,11 @@ fn recursive_fn(n: Int) -> Int {
         assert!(hm.mermaid.contains("16384"));
         assert_eq!(hm.extra_format_name, "flame_metrics_csv");
         assert!(hm.extra_format_body.contains("REDLINE_EXCEEDED"));
-        assert!(hm.edges.iter().any(|(_, _, lbl, crit)| *crit && lbl.contains("EXCEEDS")));
+        assert!(
+            hm.edges
+                .iter()
+                .any(|(_, _, lbl, crit)| *crit && lbl.contains("EXCEEDS"))
+        );
     }
 
     #[test]
@@ -2639,7 +2845,10 @@ fn recursive_fn(n: Int) -> Int {
     #[test]
     fn special_characters_are_sanitized_in_ids_and_labels() {
         let mut files = BTreeMap::new();
-        files.insert("src/a.gift".to_string(), "fn end(x: Int) -> Int { return x; }\n".to_string());
+        files.insert(
+            "src/a.gift".to_string(),
+            "fn end(x: Int) -> Int { return x; }\n".to_string(),
+        );
         let artifacts = generate_data_security_diagrams("Proj \"Alpha\" / v1", &files);
 
         for art in &artifacts {

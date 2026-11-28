@@ -31,14 +31,20 @@ pub enum GovernanceError {
         held_by_lease: String,
         held_by_owner: String,
     },
-    UnknownLease { lease_id: String },
+    UnknownLease {
+        lease_id: String,
+    },
     StaleFencingToken {
         lease_id: String,
         expected: u64,
         provided: u64,
     },
-    LeaseNotActive { lease_id: String },
-    UnverifiedSessionSettlement { session_id: String },
+    LeaseNotActive {
+        lease_id: String,
+    },
+    UnverifiedSessionSettlement {
+        session_id: String,
+    },
     InvalidSessionTransition {
         session_id: String,
         from: String,
@@ -74,7 +80,10 @@ impl fmt::Display for GovernanceError {
                 session_id,
                 from,
                 to,
-            } => write!(f, "invalid session `{session_id}` transition: {from} -> {to}"),
+            } => write!(
+                f,
+                "invalid session `{session_id}` transition: {from} -> {to}"
+            ),
         }
     }
 }
@@ -101,7 +110,11 @@ impl LeaseManager {
         owner: impl Into<String>,
         owned_paths: BTreeSet<String>,
     ) -> Result<WriteLease, GovernanceError> {
-        for active in self.leases.values().filter(|l| l.state == LeaseState::Active) {
+        for active in self
+            .leases
+            .values()
+            .filter(|l| l.state == LeaseState::Active)
+        {
             for path in &owned_paths {
                 if active.owned_paths.contains(path) {
                     return Err(GovernanceError::WriteConflict {
@@ -277,11 +290,7 @@ pub struct VerificationSession {
 }
 
 impl VerificationSession {
-    pub fn new(
-        session_id: impl Into<String>,
-        lease: &WriteLease,
-        impact: &ImpactReport,
-    ) -> Self {
+    pub fn new(session_id: impl Into<String>, lease: &WriteLease, impact: &ImpactReport) -> Self {
         Self {
             session_id: session_id.into(),
             lease_id: lease.lease_id.clone(),
@@ -382,7 +391,8 @@ mod tests {
         let lease1 = mgr.acquire("lease-1", "agent-a", paths.clone()).unwrap();
         assert_eq!(lease1.fencing_token, 1);
         assert!(matches!(
-            mgr.acquire("lease-2", "agent-b", paths.clone()).unwrap_err(),
+            mgr.acquire("lease-2", "agent-b", paths.clone())
+                .unwrap_err(),
             GovernanceError::WriteConflict { .. }
         ));
         assert!(matches!(
@@ -429,9 +439,14 @@ mod tests {
             session.settle(&mut mgr, "blake3:bad").unwrap_err(),
             GovernanceError::UnverifiedSessionSettlement { .. }
         ));
-        session.mark_rejected(vec!["E-VER-WALL2-REJECTED".to_string()]).unwrap();
+        session
+            .mark_rejected(vec!["E-VER-WALL2-REJECTED".to_string()])
+            .unwrap();
         let receipt = session.recover(&mut mgr, "wall2 failed").unwrap();
         assert_eq!(receipt.impacted_count, 2);
-        assert!(matches!(mgr.get("lease-v1").unwrap().state, LeaseState::Aborted { .. }));
+        assert!(matches!(
+            mgr.get("lease-v1").unwrap().state,
+            LeaseState::Aborted { .. }
+        ));
     }
 }

@@ -85,7 +85,11 @@ fn gate21_valid_mccarthy_adt_disjoint_and_farkas_contra_proofs() {
     let k1 = var("k1");
     let k2 = var("k2");
     let v = GfcTerm::IntLit(42);
-    let stored = GfcTerm::Store(Box::new(m.clone()), Box::new(k1.clone()), Box::new(v.clone()));
+    let stored = GfcTerm::Store(
+        Box::new(m.clone()),
+        Box::new(k1.clone()),
+        Box::new(v.clone()),
+    );
 
     let mccarthy_target = GfcFormula::Eq(
         GfcTerm::Select(Box::new(stored.clone()), Box::new(k2.clone())),

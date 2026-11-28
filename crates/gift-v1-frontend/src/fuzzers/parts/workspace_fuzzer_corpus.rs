@@ -115,9 +115,7 @@ pub(super) fn generate_valid_three_file_classic(
         variants.push(format!("{stem}{i}"));
     }
 
-    let weights: Vec<i128> = (0..variant_count)
-        .map(|_| rng.range_i128(2, 11))
-        .collect();
+    let weights: Vec<i128> = (0..variant_count).map(|_| rng.range_i128(2, 11)).collect();
     let cmp_idx = rng.next_usize(6);
     let (cmp_op, _) = eval_cmp(cmp_idx, 0, 0);
     let bonus = rng.range_i128(1, 25);
@@ -364,7 +362,11 @@ pub(super) fn generate_valid_three_file_pipe(
             w2
         };
         let raw = amt * mult + units;
-        let rebated = if raw > threshold { raw - rebate_amt } else { raw };
+        let rebated = if raw > threshold {
+            raw - rebate_amt
+        } else {
+            raw
+        };
         let final_step = rebated + bump_add;
         expected += final_step;
     }
@@ -516,7 +518,11 @@ pub(super) fn generate_valid_four_file_diamond(
             (r2, reb2)
         };
         let gross = p * rate + s;
-        let capped = if gross > cap_limit { gross - cap_trim } else { gross };
+        let capped = if gross > cap_limit {
+            gross - cap_trim
+        } else {
+            gross
+        };
         expected += capped - reb;
     }
 
@@ -734,10 +740,7 @@ pub(super) fn generate_valid_two_file_compact(
 /// Category 1: Cross-module private visibility violation (`E-PKG-PRIVATE-ACCESS`).
 /// File 1 declares both a `pub fn` (activating strict `Pub` vs `Private` lattice)
 /// and a private `fn` (or private `type`), and File 2 explicitly imports the private symbol.
-fn generate_invalid_private_visibility(
-    seed: u64,
-    rng: &mut SplitMix64,
-) -> GeneratedWorkspaceCase {
+fn generate_invalid_private_visibility(seed: u64, rng: &mut SplitMix64) -> GeneratedWorkspaceCase {
     let mut used = BTreeSet::new();
     let pub_fn = fresh_lower(rng, &mut used, "public_api");
     let priv_fn = fresh_lower(rng, &mut used, "secret_calc");
@@ -784,10 +787,7 @@ fn generate_invalid_private_visibility(
 
 /// Category 2: Cyclic module dependency (`E-PKG-CYCLE`), alternating 2-file and
 /// 3-file dependency rings.
-fn generate_invalid_cyclic_dependency(
-    seed: u64,
-    rng: &mut SplitMix64,
-) -> GeneratedWorkspaceCase {
+fn generate_invalid_cyclic_dependency(seed: u64, rng: &mut SplitMix64) -> GeneratedWorkspaceCase {
     let mut used = BTreeSet::new();
     let fa = fresh_lower(rng, &mut used, "step_a");
     let fb = fresh_lower(rng, &mut used, "step_b");
@@ -989,7 +989,6 @@ pub fn generate_workspace_corpus(base_seed: u64, count: usize) -> Vec<GeneratedW
 
     corpus
 }
-
 
 // ============================================================================
 // Multi-Module Stateful `design` Workspace Corpus & 3-Way Oracle
@@ -1642,8 +1641,8 @@ pub fn generate_stateful_design_workspace_corpus(
         let case_seed = master_rng.next_u64();
         let mut case_rng = SplitMix64::new(case_seed);
         let case = match idx % 10 {
-            0 | 1 | 2 => generate_valid_four_file_design_workspace(case_seed, &mut case_rng),
-            3 | 4 | 5 => generate_valid_three_file_design_workspace(case_seed, &mut case_rng),
+            0..=2 => generate_valid_four_file_design_workspace(case_seed, &mut case_rng),
+            3..=5 => generate_valid_three_file_design_workspace(case_seed, &mut case_rng),
             6 => generate_invalid_design_conservation_leak_workspace(case_seed, &mut case_rng),
             7 => generate_invalid_design_weak_guard_workspace(case_seed, &mut case_rng),
             8 => generate_invalid_design_private_visibility_workspace(case_seed, &mut case_rng),
@@ -1654,7 +1653,6 @@ pub fn generate_stateful_design_workspace_corpus(
 
     corpus
 }
-
 
 // ============================================================================
 // Cross-Module Generic & Polymorphic Workspace Generators
@@ -1999,12 +1997,10 @@ pub(super) fn generate_valid_cross_module_generic_diamond(
     let p2 = rng.range_i128(15, 55);
     let q2 = rng.range_i128(4, 22);
 
-    let eval_one = |a: i128, b: i128, mult: i128, reb: i128| -> i128 {
-        ((a + eng_bump) + b) * mult - reb
-    };
-    let expected = eval_one(p0, q0, r0, reb0)
-        + eval_one(p1, q1, r1, reb1)
-        + eval_one(p2, q2, r2, reb2);
+    let eval_one =
+        |a: i128, b: i128, mult: i128, reb: i128| -> i128 { ((a + eng_bump) + b) * mult - reb };
+    let expected =
+        eval_one(p0, q0, r0, reb0) + eval_one(p1, q1, r1, reb1) + eval_one(p2, q2, r2, reb2);
 
     let types_src = format!(
         "module pkg.types;\n\n\
@@ -2101,7 +2097,8 @@ pub(super) fn generate_valid_cross_module_generic_diamond(
 
 /// Invalid Generic Category 1: Calling an imported generic function with
 /// conflicting type arguments (`must_match(10, true)` across module boundaries)
-/// -> rejected with `E-TYP-MISMATCH`.
+///
+///   -> rejected with `E-TYP-MISMATCH`.
 fn generate_invalid_cross_module_generic_type_conflict(
     seed: u64,
     rng: &mut SplitMix64,
@@ -2109,7 +2106,11 @@ fn generate_invalid_cross_module_generic_type_conflict(
     let mut used = BTreeSet::new();
     let must_match_fn = fresh_lower(rng, &mut used, "must_match");
     let n = rng.range_i128(5, 180);
-    let b_lit = if rng.next_usize(2) == 0 { "true" } else { "false" };
+    let b_lit = if rng.next_usize(2) == 0 {
+        "true"
+    } else {
+        "false"
+    };
 
     let types_src = format!(
         "module pkg.types;\n\n\
@@ -2229,4 +2230,3 @@ pub fn generate_cross_module_generics_workspace_corpus(
 
     corpus
 }
-

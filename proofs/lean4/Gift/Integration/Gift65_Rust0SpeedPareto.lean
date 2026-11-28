@@ -83,14 +83,14 @@ theorem proof_erasure_semantic_eq_and_speed_dominance
   have hMod : (a + b) % M = a + b := Nat.mod_eq_of_lt hBound
   refine ⟨hMod, ?_, ?_⟩
   · unfold evalAdd
-    rw [if_pos hBound, hMod]
+    simp [hBound, hMod]
   · decide
 
 /-- Corollary: Across any non-empty loop of `n > 0` Wall 2 proof-erased additions,
     total wrapping cycle cost is strictly lower than checked cycle cost. -/
 theorem proof_erasure_loop_speedup (n : Nat) (hPos : 0 < n) :
     n * cycleCost .wrapping < n * cycleCost .checked := by
-  unfold cycleCost
+  dsimp only [cycleCost]
   omega
 
 /-! ## 2. Descending Alignment Layout: Zero Internal Padding Optimality -/
@@ -125,7 +125,7 @@ theorem alignUp_eq_of_dvd (offset align : Nat) (hDvd : align ∣ offset) :
   · rfl
   · dsimp only
     have hMod : offset % align = 0 := Nat.mod_eq_zero_of_dvd hDvd
-    rw [if_pos hMod]
+    simp [hMod]
 
 /-- Any smaller power of two divides any larger power of two. -/
 theorem pow2_dvd_of_le (k1 k2 : Nat) (hLe : k2 ≤ k1) : 2 ^ k2 ∣ 2 ^ k1 := by
@@ -169,9 +169,8 @@ theorem descending_alignment_strictly_less_padding
     omega
   have hAlign21 : alignUp a2 a1 = a2 + (a1 - a2) := by
     unfold alignUp
-    rw [if_neg hA1Ne]
-    dsimp only
-    rw [if_neg hRemNe, hMod]
+    simp only [hA1Ne, ↓reduceIte, hMod]
+    simp only [show a2 ≠ 0 by omega, ↓reduceIte]
   have hPad21 : internalPadding a2 a1 = a1 - a2 := by
     unfold internalPadding
     rw [hAlign21]
@@ -268,7 +267,7 @@ theorem egraph_extraction_greatest_lower_bound (lb : Nat) :
     le_min2 lb x (minCost (y :: rest))
       (hAll x List.mem_cons_self)
       (egraph_extraction_greatest_lower_bound lb (y :: rest)
-        (fun h => List.noConfusion h)
+        (fun h => by cases h)
         (fun c hc => hAll c (List.mem_cons_of_mem x hc)))
 
 /-! ## 4. Three-Zone Acyclic Trust Isolation (`ZoneA < ZoneB < ZoneC`) -/
@@ -451,15 +450,15 @@ theorem giftRust0_strictly_dominates_suboptimal
   | mk za pe fu det ej =>
     cases za
     · refine ⟨⟨0, by decide⟩, ?_⟩
-      cases pe <;> decide
+      cases pe <;> decide +revert
     · cases pe
-      · exact ⟨⟨0, by decide⟩, by decide⟩
+      · exact ⟨⟨0, by decide⟩, by decide +revert⟩
       · cases fu
-        · exact ⟨⟨1, by decide⟩, by decide⟩
+        · exact ⟨⟨1, by decide⟩, by decide +revert⟩
         · cases det
-          · exact ⟨⟨2, by decide⟩, by decide⟩
+          · exact ⟨⟨2, by decide⟩, by decide +revert⟩
           · cases ej
-            · exact ⟨⟨3, by decide⟩, by decide⟩
+            · exact ⟨⟨3, by decide⟩, by decide +revert⟩
             · exact absurd rfl hNe
 
 /-! ## 6. Infinite-Space Universal `∀ L` Rust-0 Pareto Frontier -/
@@ -546,6 +545,7 @@ theorem giftRust0Optimal_feasible (B : Rust0Bounds) :
     FeasibleRust0Universe B (giftRust0Optimal B) := by
   have hTcbPos : 1 ≤ B.minWall2Tcb := B.minWall2Tcb_pos
   unfold FeasibleRust0Universe giftRust0Optimal
+  dsimp only
   refine ⟨Nat.le_refl _, ?_, ?_, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
   · intro _ hZero
     omega
@@ -603,6 +603,7 @@ theorem checkedSafeNoWall2_on_nontrivial_frontier (B : Rust0Bounds) :
   have hTcbPos : 1 ≤ B.minWall2Tcb := B.minWall2Tcb_pos
   constructor
   · unfold FeasibleRust0Universe checkedSafeNoWall2
+    dsimp only
     refine ⟨by omega, ?_, ?_, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
     · intro _ _
       exact Nat.le_refl _
@@ -611,6 +612,7 @@ theorem checkedSafeNoWall2_on_nontrivial_frontier (B : Rust0Bounds) :
   · intro hDom
     unfold StrictlyDominatesUniversal WeaklyDominatesUniversal giftRust0Optimal checkedSafeNoWall2 at hDom
     rcases hDom with ⟨⟨_, _, _, _, hTcbLe, _⟩, _⟩
+    dsimp only at hTcbLe
     omega
 
 /-- Any feasible design `L` that employs a Wall-2 proof-checking kernel

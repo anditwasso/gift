@@ -56,11 +56,14 @@ pub struct MatchNicheReport {
 /// Selects the tightest Rust scalar type for a Wall 2 proven closed integer interval
 /// `[min_val, max_val]`, preferring `core::num::NonZero*` whenever zero is uninhabited.
 ///
-/// - When `min_val >= 1`, selects `core::num::NonZeroU8` / `NonZeroU16` / `NonZeroU32` /
+///
+///   When `min_val >= 1`, selects `core::num::NonZeroU8` / `NonZeroU16` / `NonZeroU32` /
 ///   `NonZeroU64` (or `NonZeroI128` above `u64::MAX`) so `Option<T>` has zero tag overhead.
-/// - When `max_val <= -1`, selects `core::num::NonZeroI8` / `NonZeroI16` / `NonZeroI32` /
+///
+///   When `max_val <= -1`, selects `core::num::NonZeroI8` / `NonZeroI16` / `NonZeroI32` /
 ///   `NonZeroI64` / `NonZeroI128` with the same zero-overhead niche guarantee.
-/// - Otherwise selects the tightest primitive among `u8`, `i8`, `u16`, `i16`, `u32`, `i32`,
+///
+///   Otherwise selects the tightest primitive among `u8`, `i8`, `u16`, `i16`, `u32`, `i32`,
 ///   `u64`, `i64`, and `i128`.
 #[must_use]
 pub fn select_niche_scalar_type(min_val: i128, max_val: i128) -> NicheScalarChoice {
@@ -282,9 +285,12 @@ const fn select_signed_primitive(lo: i128, hi: i128) -> NicheScalarChoice {
 }
 
 /// Selects the tightest compact enum discriminant attribute for `variant_count`:
-/// - `1..=256` -> `Some("#[repr(u8)]")`
-/// - `257..=65536` -> `Some("#[repr(u16)]")`
-/// - `0` or `> 65536` -> `None`
+///
+///   `1..=256` -> `Some("#[repr(u8)]")`
+///
+///   `257..=65536` -> `Some("#[repr(u16)]")`
+///
+///   `0` or `> 65536` -> `None`
 #[must_use]
 pub const fn select_compact_enum_repr(variant_count: usize) -> Option<&'static str> {
     match variant_count {
@@ -298,16 +304,16 @@ pub const fn select_compact_enum_repr(variant_count: usize) -> Option<&'static s
 /// or a formatted `match` expression for the given `scrutinee` and `(pattern, body)` arms.
 ///
 /// Transformations performed:
-/// 1. Boolean-returning `match x { A | B => true, _ => false }` (or multiple `true` arms
+///
+///   Boolean-returning `match x { A | B => true, _ => false }` (or multiple `true` arms
 ///    followed by `_ => false`) collapses into `matches!(x, A | B)`.
-/// 2. Negated boolean `match x { A | B => false, _ => true }` collapses into `!matches!(x, A | B)`.
-/// 3. Binding-free two-arm `match x { A => expr, _ => default }` collapses into
+///
+///   Negated boolean `match x { A | B => false, _ => true }` collapses into `!matches!(x, A | B)`.
+///
+///   Binding-free two-arm `match x { A => expr, _ => default }` collapses into
 ///    `if matches!(x, A) { expr } else { default }` when single-line and concise.
 #[must_use]
-pub fn emit_idiomatic_match_or_matches_macro(
-    scrutinee: &str,
-    arms: &[(String, String)],
-) -> String {
+pub fn emit_idiomatic_match_or_matches_macro(scrutinee: &str, arms: &[(String, String)]) -> String {
     let scrutinee = scrutinee.trim();
     if arms.is_empty() {
         return format!("match {scrutinee} {{}}");
@@ -330,9 +336,11 @@ pub fn emit_idiomatic_match_or_matches_macro(
 }
 
 /// Optimizes emitted Rust-0 source in a single deterministic pass:
-/// 1. Annotates `enum` declarations lacking `#[repr(...)]` with `#[repr(u8)]` or `#[repr(u16)]`
+///
+///   Annotates `enum` declarations lacking `#[repr(...)]` with `#[repr(u8)]` or `#[repr(u16)]`
 ///    via [`select_compact_enum_repr`].
-/// 2. Collapses eligible `match` expressions into `matches!(...)` or
+///
+///   Collapses eligible `match` expressions into `matches!(...)` or
 ///    `if matches!(...) { ... } else { ... }` via [`emit_idiomatic_match_or_matches_macro`].
 #[must_use]
 pub fn optimize_rust0_matches(rust_source: &str) -> MatchNicheReport {
@@ -416,7 +424,8 @@ fn try_collapse_two_arm_if_matches(scrutinee: &str, arms: &[(&str, &str)]) -> Op
         return None;
     }
 
-    let candidate = format!("if matches!({scrutinee}, {pat}) {{ {expr} }} else {{ {default_expr} }}");
+    let candidate =
+        format!("if matches!({scrutinee}, {pat}) {{ {expr} }} else {{ {default_expr} }}");
     if candidate.len() <= MAX_IF_MATCHES_LINE_LEN {
         Some(candidate)
     } else {
@@ -457,14 +466,15 @@ fn contains_top_level_if_guard(pat: &str) -> bool {
             b']' => bracket = bracket.saturating_sub(1),
             b'{' => brace += 1,
             b'}' => brace = brace.saturating_sub(1),
-            b'i' if paren == 0 && bracket == 0 && brace == 0 => {
-                if i + 2 <= bytes.len()
-                    && bytes[i + 1] == b'f'
-                    && is_ident_boundary_before(bytes, i)
-                    && is_ident_boundary_after(bytes, i + 2)
-                {
-                    return true;
-                }
+            b'i' if paren == 0
+                && bracket == 0
+                && brace == 0
+                && i + 2 <= bytes.len()
+                && bytes[i + 1] == b'f'
+                && is_ident_boundary_before(bytes, i)
+                && is_ident_boundary_after(bytes, i + 2) =>
+            {
+                return true;
             }
             _ => {}
         }
@@ -508,9 +518,11 @@ fn pattern_binds_variables(pat: &str) -> bool {
                     continue;
                 }
                 let starts_upper = bytes[start].is_ascii_uppercase();
-                let followed_by_path_sep = i + 1 < bytes.len() && bytes[i] == b':' && bytes[i + 1] == b':';
-                let followed_by_field_colon =
-                    i < bytes.len() && bytes[i] == b':' && !(i + 1 < bytes.len() && bytes[i + 1] == b':');
+                let followed_by_path_sep =
+                    i + 1 < bytes.len() && bytes[i] == b':' && bytes[i + 1] == b':';
+                let followed_by_field_colon = i < bytes.len()
+                    && bytes[i] == b':'
+                    && !(i + 1 < bytes.len() && bytes[i + 1] == b':');
                 if starts_upper || followed_by_path_sep || followed_by_field_colon {
                     continue;
                 }
@@ -536,18 +548,16 @@ fn annotate_compact_enum_reprs(
     let mut line_idx = 0usize;
     while line_idx < lines.len() {
         let trimmed = lines[line_idx].trim();
-        if let Some(enum_name) = parse_enum_decl_name(trimmed) {
-            if !has_preceding_repr_attr(&lines, line_idx) {
-                if let Some(variant_count) = count_enum_variants(&lines, line_idx) {
-                    if let Some(repr_attr) = select_compact_enum_repr(variant_count) {
-                        let indent_len = lines[line_idx].len() - lines[line_idx].trim_start().len();
-                        let indent = &lines[line_idx][..indent_len];
-                        insertions.insert(line_idx, format!("{indent}{repr_attr}"));
-                        enum_repr_map.insert(enum_name, repr_attr);
-                        added += 1;
-                    }
-                }
-            }
+        if let Some(enum_name) = parse_enum_decl_name(trimmed)
+            && !has_preceding_repr_attr(&lines, line_idx)
+            && let Some(variant_count) = count_enum_variants(&lines, line_idx)
+            && let Some(repr_attr) = select_compact_enum_repr(variant_count)
+        {
+            let indent_len = lines[line_idx].len() - lines[line_idx].trim_start().len();
+            let indent = &lines[line_idx][..indent_len];
+            insertions.insert(line_idx, format!("{indent}{repr_attr}"));
+            enum_repr_map.insert(enum_name, repr_attr);
+            added += 1;
         }
         line_idx += 1;
     }
@@ -582,10 +592,8 @@ fn parse_enum_decl_name(trimmed_line: &str) -> Option<String> {
         after
     } else if let Some(after) = trimmed_line.strip_prefix("pub(super) enum ") {
         after
-    } else if let Some(after) = trimmed_line.strip_prefix("enum ") {
-        after
     } else {
-        return None;
+        trimmed_line.strip_prefix("enum ")?
     };
 
     let mut end = 0usize;
@@ -786,24 +794,20 @@ fn rewrite_match_expressions(
                     let inner = &source[body_start..block_end - 1];
                     let followed_by_dot = next_non_ws_byte(bytes, block_end) == Some(b'.');
 
-                    if !followed_by_dot {
-                        if let Some(arms) = parse_match_arms(inner) {
-                            let rewritten =
-                                emit_idiomatic_match_or_matches_macro(scrutinee, &arms);
-                            if rewritten.starts_with("matches!(")
-                                || rewritten.starts_with("!matches!(")
-                            {
-                                *matches_macros_emitted += 1;
-                                out.push_str(&rewritten);
-                                i = block_end;
-                                continue;
-                            }
-                            if rewritten.starts_with("if matches!(") {
-                                *if_matches_emitted += 1;
-                                out.push_str(&rewritten);
-                                i = block_end;
-                                continue;
-                            }
+                    if !followed_by_dot && let Some(arms) = parse_match_arms(inner) {
+                        let rewritten = emit_idiomatic_match_or_matches_macro(scrutinee, &arms);
+                        if rewritten.starts_with("matches!(") || rewritten.starts_with("!matches!(")
+                        {
+                            *matches_macros_emitted += 1;
+                            out.push_str(&rewritten);
+                            i = block_end;
+                            continue;
+                        }
+                        if rewritten.starts_with("if matches!(") {
+                            *if_matches_emitted += 1;
+                            out.push_str(&rewritten);
+                            i = block_end;
+                            continue;
                         }
                     }
                 }
@@ -1000,11 +1004,7 @@ fn parse_match_arms(inner: &str) -> Option<Vec<(String, String)>> {
         }
     }
 
-    if arms.is_empty() {
-        None
-    } else {
-        Some(arms)
-    }
+    if arms.is_empty() { None } else { Some(arms) }
 }
 
 fn starts_with_keyword(bytes: &[u8], pos: usize, kw: &[u8]) -> bool {
@@ -1148,12 +1148,18 @@ mod tests {
         assert_eq!(select_niche_scalar_type(-128, 127).rust_type, "i8");
         assert_eq!(select_niche_scalar_type(0, 65_535).rust_type, "u16");
         assert_eq!(select_niche_scalar_type(-32_768, 32_767).rust_type, "i16");
-        assert_eq!(select_niche_scalar_type(0, u32::MAX as i128).rust_type, "u32");
+        assert_eq!(
+            select_niche_scalar_type(0, u32::MAX as i128).rust_type,
+            "u32"
+        );
         assert_eq!(
             select_niche_scalar_type(i32::MIN as i128, i32::MAX as i128).rust_type,
             "i32"
         );
-        assert_eq!(select_niche_scalar_type(0, u64::MAX as i128).rust_type, "u64");
+        assert_eq!(
+            select_niche_scalar_type(0, u64::MAX as i128).rust_type,
+            "u64"
+        );
         assert_eq!(
             select_niche_scalar_type(i64::MIN as i128, i64::MAX as i128).rust_type,
             "i64"
@@ -1184,7 +1190,10 @@ mod tests {
     #[test]
     fn test_emit_matches_macro_boolean_collapse() {
         let arms = vec![
-            ("State::Ready | State::Running".to_string(), "true".to_string()),
+            (
+                "State::Ready | State::Running".to_string(),
+                "true".to_string(),
+            ),
             ("_".to_string(), "false".to_string()),
         ];
         assert_eq!(
@@ -1277,15 +1286,21 @@ pub fn unwrap_plus(opt: Option<u32>) -> u32 {
         assert_eq!(report.matches_macros_emitted, 1);
         assert_eq!(report.if_matches_emitted, 1);
         assert_eq!(report.total_matches_inspected, 3);
-        assert!(report
-            .optimized_source
-            .contains("#[repr(u8)]\npub enum Phase {"));
-        assert!(report
-            .optimized_source
-            .contains("matches!(phase, Phase::Init | Phase::Active)"));
-        assert!(report
-            .optimized_source
-            .contains("if matches!(phase, Phase::Active) { 10 } else { 1 }"));
+        assert!(
+            report
+                .optimized_source
+                .contains("#[repr(u8)]\npub enum Phase {")
+        );
+        assert!(
+            report
+                .optimized_source
+                .contains("matches!(phase, Phase::Init | Phase::Active)")
+        );
+        assert!(
+            report
+                .optimized_source
+                .contains("if matches!(phase, Phase::Active) { 10 } else { 1 }")
+        );
         assert!(report.optimized_source.contains("Some(v) => v + 1,"));
     }
 

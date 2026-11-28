@@ -4,11 +4,16 @@
 //!
 //! Provides a pure-`std`, zero-`unsafe`, deterministic (`BTreeMap`/`BTreeSet`)
 //! middle-end optimizer with:
-//! - Fixed-point constant folding with compile-time `i64` overflow & division-by-zero detection
-//! - Global SSA + local intra-block copy & constant propagation
-//! - Constant & degenerate branch folding
-//! - BFS reachability pruning with `W-DEAD-CODE` diagnostics
-//! - Full-CFG backward liveness analysis and dead-code elimination (DCE)
+//!
+//!   Fixed-point constant folding with compile-time `i64` overflow & division-by-zero detection
+//!
+//!   Global SSA + local intra-block copy & constant propagation
+//!
+//!   Constant & degenerate branch folding
+//!
+//!   BFS reachability pruning with `W-DEAD-CODE` diagnostics
+//!
+//!   Full-CFG backward liveness analysis and dead-code elimination (DCE)
 
 #![forbid(unsafe_code)]
 
@@ -125,12 +130,18 @@ pub struct OptStats {
 /// Runs the fixed-point MIR/SSA optimization pipeline on `func`.
 ///
 /// Passes executed to convergence:
-/// 1. Branch folding (`Branch { cond: ConstBool(b), .. }` -> `Goto`)
-/// 2. BFS reachability pruning (emitting `W-DEAD-CODE` warnings)
-/// 3. Global SSA + local intra-block copy & constant propagation
-/// 4. Constant folding with compile-time `i64` overflow & division-by-zero errors
-/// 5. Post-fold branch folding & reachability pruning
-/// 6. Full-CFG backward liveness analysis and dead-code elimination (DCE)
+///
+///   Branch folding (`Branch { cond: ConstBool(b), .. }` -> `Goto`)
+///
+///   BFS reachability pruning (emitting `W-DEAD-CODE` warnings)
+///
+///   Global SSA + local intra-block copy & constant propagation
+///
+///   Constant folding with compile-time `i64` overflow & division-by-zero errors
+///
+///   Post-fold branch folding & reachability pruning
+///
+///   Full-CFG backward liveness analysis and dead-code elimination (DCE)
 pub fn optimize_mir(func: &mut MirFunction) -> Result<OptStats, String> {
     if !func.blocks.contains_key(&func.entry) {
         return Err(format!(
@@ -301,10 +312,10 @@ fn propagate_copies(func: &mut MirFunction, stats: &mut OptStats) -> bool {
     // Resolve chains in the SSA copy map while breaking any copy cycles cleanly.
     let mut ssa_copies: BTreeMap<LocalId, Operand> = BTreeMap::new();
     for &local in raw_ssa_copies.keys() {
-        if let Some(resolved) = resolve_ssa_copy(local, &raw_ssa_copies) {
-            if resolved != Operand::Local(local) {
-                ssa_copies.insert(local, resolved);
-            }
+        if let Some(resolved) = resolve_ssa_copy(local, &raw_ssa_copies)
+            && resolved != Operand::Local(local)
+        {
+            ssa_copies.insert(local, resolved);
         }
     }
 
@@ -317,12 +328,12 @@ fn propagate_copies(func: &mut MirFunction, stats: &mut OptStats) -> bool {
             let mut stmt_changed = false;
             match &mut stmt.rhs {
                 Rvalue::Use(op) => {
-                    if let Some(replacement) = lookup_copy(*op, &local_copies, &ssa_copies) {
-                        if replacement != Operand::Local(stmt.dst) {
-                            *op = replacement;
-                            stats.copies_propagated += 1;
-                            stmt_changed = true;
-                        }
+                    if let Some(replacement) = lookup_copy(*op, &local_copies, &ssa_copies)
+                        && replacement != Operand::Local(stmt.dst)
+                    {
+                        *op = replacement;
+                        stats.copies_propagated += 1;
+                        stmt_changed = true;
                     }
                 }
                 Rvalue::Binary(_, lhs, rhs) => {
@@ -348,10 +359,10 @@ fn propagate_copies(func: &mut MirFunction, stats: &mut OptStats) -> bool {
             local_copies.retain(|k, v| *k != dst && *v != Operand::Local(dst));
 
             // Record intra-block copy if this statement is a simple `Use`.
-            if let Rvalue::Use(op) = stmt.rhs {
-                if op != Operand::Local(dst) {
-                    local_copies.insert(dst, op);
-                }
+            if let Rvalue::Use(op) = stmt.rhs
+                && op != Operand::Local(dst)
+            {
+                local_copies.insert(dst, op);
             }
         }
 
@@ -371,10 +382,7 @@ fn propagate_copies(func: &mut MirFunction, stats: &mut OptStats) -> bool {
 }
 
 /// Follows a chain in `raw_copies` until a non-copy root is reached, returning `None` on cycles.
-fn resolve_ssa_copy(
-    start: LocalId,
-    raw_copies: &BTreeMap<LocalId, Operand>,
-) -> Option<Operand> {
+fn resolve_ssa_copy(start: LocalId, raw_copies: &BTreeMap<LocalId, Operand>) -> Option<Operand> {
     let mut visited: BTreeSet<LocalId> = BTreeSet::new();
     let mut current = start;
     visited.insert(current);
@@ -736,7 +744,10 @@ mod tests {
         let stats = optimize_mir(&mut func).expect("optimization should succeed");
 
         let entry = func.blocks.get(&BlockId(0)).expect("entry block exists");
-        assert!(entry.stmts.is_empty(), "all dead statements should be eliminated");
+        assert!(
+            entry.stmts.is_empty(),
+            "all dead statements should be eliminated"
+        );
         assert_eq!(entry.term, Terminator::Return(Operand::ConstInt(15)));
         assert_eq!(stats.constants_folded, 4);
         assert!(stats.copies_propagated >= 5);
@@ -852,11 +863,7 @@ mod tests {
             id: BlockId(0),
             stmts: vec![MirStmt {
                 dst: LocalId(1),
-                rhs: Rvalue::Binary(
-                    BinOp::Div,
-                    Operand::Local(LocalId(0)),
-                    Operand::ConstInt(0),
-                ),
+                rhs: Rvalue::Binary(BinOp::Div, Operand::Local(LocalId(0)), Operand::ConstInt(0)),
             }],
             term: Terminator::Return(Operand::Local(LocalId(1))),
         };
@@ -1015,11 +1022,7 @@ mod tests {
             id: BlockId(2),
             stmts: vec![MirStmt {
                 dst: LocalId(1),
-                rhs: Rvalue::Binary(
-                    BinOp::Add,
-                    Operand::Local(LocalId(1)),
-                    Operand::ConstInt(1),
-                ),
+                rhs: Rvalue::Binary(BinOp::Add, Operand::Local(LocalId(1)), Operand::ConstInt(1)),
             }],
             term: Terminator::Goto(BlockId(1)),
         };

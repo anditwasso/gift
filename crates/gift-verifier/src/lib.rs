@@ -11,23 +11,19 @@
 //! proof certificate validation, Alethe-to-`GFC1` proof translation, and a
 //! deterministic SMT-LIB2 worker pool with MARCO MUS extraction.
 
-
 pub mod alethe_to_gfc1;
 pub mod gfc1_cert;
 pub mod rust0_ast_verifier;
 pub mod smt_worker_pool;
 
-
 use gfc1_cert::{BindingInputs, CertError, Gfc1V2Cert};
 use rust0_ast_verifier::{AstViolation, Rust0Config, verify_rust0_source};
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wall2Error {
     Ast(Vec<AstViolation>),
     Cert(CertError),
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wall2Report {
@@ -36,7 +32,6 @@ pub struct Wall2Report {
     pub cert_verified: bool,
     pub fn_symbol: Option<String>,
 }
-
 
 /// Unified Wall 2 verification entry point: validates the Rust-0 AST and 16 KiB stack-frame bound, then verifies the `GFC1 v2` certificate and hash bindings.
 pub fn verify_wall2_bundle(
@@ -48,7 +43,6 @@ pub fn verify_wall2_bundle(
     strict: bool,
 ) -> Result<Wall2Report, Wall2Error> {
     let ast_report = verify_rust0_source(rust0_src, ast_cfg).map_err(Wall2Error::Ast)?;
-
 
     if let Some(raw_cert) = cert_bytes {
         let cert = Gfc1V2Cert::parse_and_verify(raw_cert, strict).map_err(Wall2Error::Cert)?;
@@ -71,7 +65,6 @@ pub fn verify_wall2_bundle(
             fn_symbol: Some(cert.meta.fn_symbol),
         });
     }
-
 
     Ok(Wall2Report {
         verified_functions: ast_report.function_count,

@@ -10,10 +10,14 @@
 //! `nll_steps_preserves_disjointness`).
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` state (zero `HashMap` / `HashSet`)
-//! - Zero floating-point types or operations
-//! - Enforces `E-MEM-USE-AFTER-MOVE` and `E-MEM-ALIAS-CONFLICT`
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` state (zero `HashMap` / `HashSet`)
+//!
+//!   Zero floating-point types or operations
+//!
+//!   Enforces `E-MEM-USE-AFTER-MOVE` and `E-MEM-ALIAS-CONFLICT`
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,9 +133,12 @@ impl std::error::Error for BorrowDiag {}
 /// Stateful MVS-2A NLL borrow and aliasing disjointness checker.
 ///
 /// Maintains the `NoDataRace` invariant from `Gift03_Mvs2aOwnershipPerceus.lean`:
-/// - At most one active `Mutable` loan per target variable, never coexisting with `Shared` loans.
-/// - Any number of concurrent `Shared` loans may coexist on the same target variable.
-/// - Releasing all active loans via `EndLoan` transitions the target back to `Perm::Owned`.
+///
+///   At most one active `Mutable` loan per target variable, never coexisting with `Shared` loans.
+///
+///   Any number of concurrent `Shared` loans may coexist on the same target variable.
+///
+///   Releasing all active loans via `EndLoan` transitions the target back to `Perm::Owned`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mvs2aBorrowChecker {
     perms: BTreeMap<String, Perm>,
@@ -279,7 +286,9 @@ impl Mvs2aBorrowChecker {
                 match perm {
                     Perm::Moved => Err(BorrowDiag::new(
                         E_MEM_USE_AFTER_MOVE,
-                        format!("cannot create shared borrow `{loan}` of moved variable `{target}`"),
+                        format!(
+                            "cannot create shared borrow `{loan}` of moved variable `{target}`"
+                        ),
                         op_index,
                         target.clone(),
                     )),
@@ -521,12 +530,18 @@ impl Mvs2aBorrowChecker {
 /// Top-level MVS-2A NLL borrow and aliasing disjointness static checker entry point.
 ///
 /// Verifies that `ops` obeys:
-/// 1. No use-after-move (`E-MEM-USE-AFTER-MOVE`).
-/// 2. Aliasing disjointness / `NoDataRace` (`E-MEM-ALIAS-CONFLICT`):
-///    - Concurrent `BorrowShr` loans are permitted.
-///    - `BorrowMut` is exclusive against both `ShrBorrowed(>0)` and `MutBorrowed`.
-///    - `BorrowShr` is rejected while `MutBorrowed` is active.
-/// 3. NLL loan release (`EndLoan`) cleanly restores `Perm::Owned` once all loans end.
+///
+///   No use-after-move (`E-MEM-USE-AFTER-MOVE`).
+///
+///   Aliasing disjointness / `NoDataRace` (`E-MEM-ALIAS-CONFLICT`):
+///
+///   Concurrent `BorrowShr` loans are permitted.
+///
+///   `BorrowMut` is exclusive against both `ShrBorrowed(>0)` and `MutBorrowed`.
+///
+///   `BorrowShr` is rejected while `MutBorrowed` is active.
+///
+///   NLL loan release (`EndLoan`) cleanly restores `Perm::Owned` once all loans end.
 pub fn check_mvs2a_borrows(ops: &[BorrowOp]) -> Result<(), BorrowDiag> {
     let mut checker = Mvs2aBorrowChecker::new();
     checker.check_ops(ops)
@@ -578,10 +593,7 @@ mod tests {
 
     #[test]
     fn rejects_use_after_move_across_all_ops() {
-        let base = vec![
-            BorrowOp::Declare("x".into()),
-            BorrowOp::MoveUse("x".into()),
-        ];
+        let base = vec![BorrowOp::Declare("x".into()), BorrowOp::MoveUse("x".into())];
 
         let bad_ops = vec![
             BorrowOp::MoveUse("x".into()),
@@ -720,7 +732,9 @@ mod tests {
             BorrowOp::Write("r1".into()),
         ];
         assert_eq!(
-            check_mvs2a_borrows(&write_through_shr_loan).unwrap_err().code,
+            check_mvs2a_borrows(&write_through_shr_loan)
+                .unwrap_err()
+                .code,
             E_MEM_ALIAS_CONFLICT
         );
     }

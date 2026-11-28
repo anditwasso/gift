@@ -6,23 +6,36 @@
 //! and Zero-Dependency Offline Kernel Implementations.
 //!
 //! This module defines three canonical trait facades for the Gift P-1 frontend:
-//! - [`CanonicalLexerBackend`]: lexical scanning producing [`LexOutput`].
-//! - [`CanonicalDiagnosticRenderer`]: deterministic source-snippet diagnostic rendering.
-//! - [`CanonicalIncrementalQueryEngine`]: memoized incremental file query & GFI1 early-cutoff tracking.
+//!
+//!   [`CanonicalLexerBackend`]: lexical scanning producing [`LexOutput`].
+//!
+//!   [`CanonicalDiagnosticRenderer`]: deterministic source-snippet diagnostic rendering.
+//!
+//!   [`CanonicalIncrementalQueryEngine`]: memoized incremental file query & GFI1 early-cutoff tracking.
 //!
 //! Two backends share the exact same trait contracts and test suite:
-//! 1. **Default offline zero-dependency kernel** (always compiled):
-//!    - [`OfflineV27LexerBackend`] -> directly delegates to [`crate::v27_unified_lexer::lex`]
-//!    - [`OfflineDeterministicDiagnosticRenderer`] -> pure-`std` deterministic snippet renderer
-//!    - [`OfflineIncrementalQueryEngine`] -> [`crate::salsa_incremental_engine::IncrementalDb`] + memoized `BTreeMap`
-//! 2. **Production SOTA wheels** (`#[cfg(feature = "sota-wheels")]`):
-//!    - [`LogosDfaLexerBackend`] -> `logos` DFA-accelerated lexer with 1:1 `v27_unified_lexer` parity
-//!    - [`MietteDiagnosticRenderer`] -> `miette` structured source-snippet diagnostic renderer
-//!    - [`SalsaIncrementalQueryEngine`] -> `salsa` memoized incremental query database
+//!
+//!   **Default offline zero-dependency kernel** (always compiled):
+//!
+//!   [`OfflineV27LexerBackend`] -> directly delegates to [`crate::v27_unified_lexer::lex`]
+//!
+//!   [`OfflineDeterministicDiagnosticRenderer`] -> pure-`std` deterministic snippet renderer
+//!
+//!   [`OfflineIncrementalQueryEngine`] -> [`crate::salsa_incremental_engine::IncrementalDb`] + memoized `BTreeMap`
+//!
+//!   **Production SOTA wheels** (`#[cfg(feature = "sota-wheels")]`):
+//!
+//!   [`LogosDfaLexerBackend`] -> `logos` DFA-accelerated lexer with 1:1 `v27_unified_lexer` parity
+//!
+//!   [`MietteDiagnosticRenderer`] -> `miette` structured source-snippet diagnostic renderer
+//!
+//!   [`SalsaIncrementalQueryEngine`] -> `salsa` memoized incremental query database
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero hash-randomized maps/sets)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero hash-randomized maps/sets)
 
 use crate::salsa_incremental_engine::{IncrementalDb, IncrementalStats, InterfaceHashes};
 use crate::v27_unified_lexer::{LexDiagnostic, LexOutput, Span, TokenKind, lex as v27_lex};
@@ -272,7 +285,10 @@ impl LineIndex {
             .partition_point(|&start| start <= clamped)
             .saturating_sub(1);
         let line_start = self.line_starts[line_idx];
-        ((line_idx + 1) as u32, (clamped.saturating_sub(line_start) + 1) as u32)
+        (
+            (line_idx + 1) as u32,
+            (clamped.saturating_sub(line_start) + 1) as u32,
+        )
     }
 
     /// Extracts the 1-based line text without trailing `\r` or `\n`.
@@ -431,19 +447,21 @@ fn clamp_char_boundary(text: &str, mut byte_idx: usize) -> usize {
 fn starts_with_top_level_decl_keyword(trimmed: &str) -> bool {
     const KEYWORDS: [&str; 4] = ["fn", "type", "effect", "design"];
     for kw in KEYWORDS {
-        if let Some(rest) = trimmed.strip_prefix(kw) {
-            if rest.starts_with(char::is_whitespace) {
-                return true;
-            }
+        if let Some(rest) = trimmed.strip_prefix(kw)
+            && rest.starts_with(char::is_whitespace)
+        {
+            return true;
         }
     }
     false
 }
 
 /// Normalizes Gift P-1 source for [`IncrementalDb`]:
-/// 1. Terminates newline-delimited `module` and `use` header lines with `;` so module/import
+///
+///   Terminates newline-delimited `module` and `use` header lines with `;` so module/import
 ///    declarations cleanly delimit from subsequent items.
-/// 2. Promotes top-level Gift P-1 declarations (`fn`, `type`, `effect`, `design`) without the
+///
+///   Promotes top-level Gift P-1 declarations (`fn`, `type`, `effect`, `design`) without the
 ///    retired `pub` keyword to `pub <decl>` so [`IncrementalDb`] hashes their signatures into
 ///    `sig_hash` and propagates interface invalidation to dependent files.
 fn normalize_headers_for_incremental_db(source: &str) -> String {
@@ -526,7 +544,8 @@ impl CanonicalIncrementalQueryEngine for OfflineIncrementalQueryEngine {
     }
 
     fn upsert_file(&mut self, path: &str, source: &str) -> IncrementalUpdateOutcome {
-        self.raw_sources.insert(path.to_string(), source.to_string());
+        self.raw_sources
+            .insert(path.to_string(), source.to_string());
         let normalized = normalize_headers_for_incremental_db(source);
         let stats = self.db.set_file(path, &normalized);
         let recompiled_paths = self.db.last_recompiled().to_vec();
@@ -1159,8 +1178,7 @@ pub mod sota_wheels {
                     existing.set_source(&mut self.db).to(source.to_string());
                 }
             } else {
-                let input =
-                    SalsaSourceInput::new(&self.db, path.to_string(), source.to_string());
+                let input = SalsaSourceInput::new(&self.db, path.to_string(), source.to_string());
                 self.inputs.insert(path.to_string(), input);
             }
 

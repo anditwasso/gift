@@ -180,10 +180,7 @@ pub fn gift_step_into(cur: &GiftState, ev: StepEvent, next: &mut GiftState) {
 
     let next_step = cur.step_count.wrapping_add(1);
     let next_epoch = next_step >> 10;
-    let fold = (next_a as u64)
-        ^ (next_b as u64).rotate_left(17)
-        ^ next_vol
-        ^ next_rej;
+    let fold = (next_a as u64) ^ (next_b as u64).rotate_left(17) ^ next_vol ^ next_rej;
     let next_checksum = cur
         .checksum
         .wrapping_mul(1_099_511_628_211)
@@ -555,8 +552,10 @@ mod tests {
             baseline_ns: 0,
             ..report
         };
-        assert!(zero_baseline
-            .to_markdown_table()
-            .contains("| Gift / Baseline Ratio | N/A |"));
+        assert!(
+            zero_baseline
+                .to_markdown_table()
+                .contains("| Gift / Baseline Ratio | N/A |")
+        );
     }
 }

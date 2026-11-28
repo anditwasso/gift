@@ -161,12 +161,9 @@ impl WireFormatKind {
     /// Detects the wire format kind from the leading magic bytes of `input`.
     #[must_use]
     pub fn detect_magic(input: &[u8]) -> Option<Self> {
-        for kind in Self::ALL {
-            if input.starts_with(kind.magic()) {
-                return Some(kind);
-            }
-        }
-        None
+        Self::ALL
+            .into_iter()
+            .find(|&kind| input.starts_with(kind.magic()))
     }
 }
 
@@ -448,7 +445,8 @@ pub fn encode_domain_separated_frame(
     }
 
     let domain_len = u16::try_from(domain.len()).map_err(|_| CanonicalWireError::LengthOverflow)?;
-    let field_count = u32::try_from(fields.len()).map_err(|_| CanonicalWireError::LengthOverflow)?;
+    let field_count =
+        u32::try_from(fields.len()).map_err(|_| CanonicalWireError::LengthOverflow)?;
 
     let mut total_len: usize = 2usize
         .checked_add(domain.len())
@@ -666,7 +664,10 @@ impl fmt::Display for CanonicalWireError {
             }
             Self::InvalidMagic => write!(f, "invalid canonical wire magic header"),
             Self::InvalidDomainTag => {
-                write!(f, "invalid cryptographic domain separation tag (expected GIFT:<X>:V1\\0)")
+                write!(
+                    f,
+                    "invalid cryptographic domain separation tag (expected GIFT:<X>:V1\\0)"
+                )
             }
             Self::UnsupportedSchemaVersion(v) => {
                 write!(f, "unsupported canonical schema version: {v}")
@@ -691,9 +692,14 @@ impl fmt::Display for CanonicalWireError {
             Self::DuplicateKey => write!(f, "duplicate key in canonical wire map"),
             Self::LimitExceeded(ctx) => write!(f, "canonical wire DoS limit exceeded: {ctx}"),
             Self::MaxDepthExceeded { depth, max_depth } => {
-                write!(f, "canonical wire max depth exceeded: {depth} > {max_depth}")
+                write!(
+                    f,
+                    "canonical wire max depth exceeded: {depth} > {max_depth}"
+                )
             }
-            Self::InvalidUtf8OrNul => write!(f, "invalid UTF-8 or interior NUL byte in wire string"),
+            Self::InvalidUtf8OrNul => {
+                write!(f, "invalid UTF-8 or interior NUL byte in wire string")
+            }
             Self::InvalidTag(tag) => write!(f, "invalid canonical wire tag byte: 0x{tag:02x}"),
         }
     }
@@ -729,7 +735,10 @@ mod wire_types_unit_tests {
             assert!(unique.insert(m_i), "duplicate wire magic at index {i}");
             assert_eq!(ALL_WIRE_MAGICS[i], m_i);
             assert_eq!(WireFormatKind::ALL[i].magic(), m_i);
-            assert_eq!(WireFormatKind::detect_magic(m_i), Some(WireFormatKind::ALL[i]));
+            assert_eq!(
+                WireFormatKind::detect_magic(m_i),
+                Some(WireFormatKind::ALL[i])
+            );
 
             for (j, &m_j) in magics.iter().enumerate() {
                 if i != j {
@@ -821,7 +830,10 @@ mod wire_types_unit_tests {
         expected.extend_from_slice(&d_len.to_le_bytes());
         expected.extend_from_slice(DOMAIN_TAG_01);
         expected.extend_from_slice(&0u32.to_le_bytes());
-        assert_eq!(encode_domain_separated_frame(DOMAIN_TAG_01, &[]), Ok(expected));
+        assert_eq!(
+            encode_domain_separated_frame(DOMAIN_TAG_01, &[]),
+            Ok(expected)
+        );
 
         // Reject malformed domain tags.
         assert_eq!(
@@ -885,6 +897,9 @@ mod wire_types_unit_tests {
 
         assert_eq!(CanonicalHashAlgorithm::Sha256.digest_len(), 32);
         assert_eq!(CanonicalHashAlgorithm::Blake3.digest_len(), 32);
-        assert_ne!(CanonicalHashAlgorithm::Sha256, CanonicalHashAlgorithm::Blake3);
+        assert_ne!(
+            CanonicalHashAlgorithm::Sha256,
+            CanonicalHashAlgorithm::Blake3
+        );
     }
 }

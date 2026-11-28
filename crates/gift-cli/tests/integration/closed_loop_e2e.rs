@@ -21,10 +21,7 @@ use gift_v1_frontend::p1_closed_loop_feedback::{
 };
 
 fn is_valid_sha256_hex(digest: &str) -> bool {
-    digest.len() == 64
-        && digest
-            .chars()
-            .all(|ch| matches!(ch, '0'..='9' | 'a'..='f'))
+    digest.len() == 64 && digest.chars().all(|ch| matches!(ch, '0'..='9' | 'a'..='f'))
 }
 
 fn assert_no_forbidden_gift_chars(gift_src: &str, context: &str) {
@@ -97,20 +94,29 @@ unit AuditGuard {
     assert_eq!(open_matrix.achieved_evidence, EvidenceLevel::Draft);
     assert!(is_valid_sha256_hex(&open_matrix.matrix_sha256));
 
-    assert!(open_matrix
-        .declarations
-        .iter()
-        .any(|d| d.kind == DeclKind::Unit && d.name == "LedgerCore"));
-    assert!(open_matrix
-        .declarations
-        .iter()
-        .any(|d| d.kind == DeclKind::Fn && d.name == "settle"));
-    assert!(open_matrix
-        .constraints
-        .iter()
-        .all(|c| c.kind == ConstraintKind::Always));
+    assert!(
+        open_matrix
+            .declarations
+            .iter()
+            .any(|d| d.kind == DeclKind::Unit && d.name == "LedgerCore")
+    );
+    assert!(
+        open_matrix
+            .declarations
+            .iter()
+            .any(|d| d.kind == DeclKind::Fn && d.name == "settle")
+    );
+    assert!(
+        open_matrix
+            .constraints
+            .iter()
+            .all(|c| c.kind == ConstraintKind::Always)
+    );
     assert_eq!(open_matrix.holes.len(), 1);
-    assert_eq!(open_matrix.holes[0].label, "REQ-01-APPROVAL: confirm fee cap");
+    assert_eq!(
+        open_matrix.holes[0].label,
+        "REQ-01-APPROVAL: confirm fee cap"
+    );
     assert!(!open_matrix.holes[0].is_incident_hole);
 
     let req_01 = open_matrix
@@ -206,27 +212,35 @@ unit CustodyVault {
     assert_eq!(blocked_report.required_evidence, EvidenceLevel::Proven);
     assert_eq!(blocked_report.open_hole_count, 1);
     assert!(blocked_report.rollback_advice.should_rollback);
-    assert!(blocked_report
-        .violations
-        .iter()
-        .any(|v| v.code == ERR_GATE_OPEN_DECIDE_HOLE));
-    assert!(blocked_report
-        .violations
-        .iter()
-        .any(|v| v.code == ERR_GATE_EVIDENCE_INSUFFICIENT));
-    assert!(blocked_report
-        .violations
-        .iter()
-        .any(|v| v.code == ERR_GATE_COVERAGE_LOW));
+    assert!(
+        blocked_report
+            .violations
+            .iter()
+            .any(|v| v.code == ERR_GATE_OPEN_DECIDE_HOLE)
+    );
+    assert!(
+        blocked_report
+            .violations
+            .iter()
+            .any(|v| v.code == ERR_GATE_EVIDENCE_INSUFFICIENT)
+    );
+    assert!(
+        blocked_report
+            .violations
+            .iter()
+            .any(|v| v.code == ERR_GATE_COVERAGE_LOW)
+    );
 
     let closed_matrix = build_spec_trace_matrix("custody_closed.gift", source_closed);
     let spoof_report = evaluate_evidence_gate(&closed_matrix, &zone_a_policy);
     assert!(!spoof_report.passed);
     assert_eq!(spoof_report.achieved_evidence, EvidenceLevel::Draft);
-    assert!(spoof_report
-        .violations
-        .iter()
-        .any(|v| v.code == ERR_GATE_UNVERIFIED_COMMENT));
+    assert!(
+        spoof_report
+            .violations
+            .iter()
+            .any(|v| v.code == ERR_GATE_UNVERIFIED_COMMENT)
+    );
 
     let verified_zone_a_policy = zone_a_policy.with_proof_certificate(
         "gfc1:0123456789abcdef0123456789abcdef",
@@ -346,8 +360,8 @@ fn stage4_to_stage1_ingest_all_five_feedback_kinds_and_close_loop() {
     for (event, expected_diag, expected_evidence) in &cases {
         let report = ingest_feedback_event(event)
             .expect("valid production feedback event must ingest cleanly");
-        let report_repeat = ingest_feedback_event(event)
-            .expect("repeat ingestion must succeed deterministically");
+        let report_repeat =
+            ingest_feedback_event(event).expect("repeat ingestion must succeed deterministically");
         assert_eq!(report, report_repeat);
 
         assert_eq!(report.kind, event.kind);
@@ -433,14 +447,18 @@ fn stage4_to_stage1_ingest_all_five_feedback_kinds_and_close_loop() {
         assert_eq!(gate_open.open_hole_count, 1);
         assert_eq!(gate_open.incident_hole_count, 1);
         assert!(gate_open.rollback_advice.should_rollback);
-        assert!(gate_open
-            .violations
-            .iter()
-            .any(|v| v.code == ERR_GATE_OPEN_DECIDE_HOLE));
-        assert!(gate_open
-            .violations
-            .iter()
-            .any(|v| v.code == ERR_GATE_INCIDENT_HOLE_OPEN));
+        assert!(
+            gate_open
+                .violations
+                .iter()
+                .any(|v| v.code == ERR_GATE_OPEN_DECIDE_HOLE)
+        );
+        assert!(
+            gate_open
+                .violations
+                .iter()
+                .any(|v| v.code == ERR_GATE_INCIDENT_HOLE_OPEN)
+        );
 
         // Close the `INCIDENT-...` hole and elevate evidence to `proven` with certificate binding.
         let ev_tag = format!("// @evidence({})", report.required_evidence_level.as_str());
@@ -459,10 +477,12 @@ fn stage4_to_stage1_ingest_all_five_feedback_kinds_and_close_loop() {
         let gate_unverified = evaluate_evidence_gate(&closed_matrix, &zone_a_policy);
         assert!(!gate_unverified.passed);
         assert_eq!(gate_unverified.achieved_evidence, EvidenceLevel::Draft);
-        assert!(gate_unverified
-            .violations
-            .iter()
-            .any(|v| v.code == ERR_GATE_UNVERIFIED_COMMENT));
+        assert!(
+            gate_unverified
+                .violations
+                .iter()
+                .any(|v| v.code == ERR_GATE_UNVERIFIED_COMMENT)
+        );
 
         let gate_closed = evaluate_evidence_gate(&closed_matrix, &verified_zone_a_policy);
         assert!(gate_closed.passed);

@@ -10,20 +10,24 @@
 //!
 //! ## Rust Cross-Crate Inlining Invariants
 //!
-//! 1. **Non-generic `pub fn` boundary barrier**: In Rust, non-generic `pub fn`
+//!
+//!   **Non-generic `pub fn` boundary barrier**: In Rust, non-generic `pub fn`
 //!    items compiled into one crate (`core_domain`) cannot be inlined into a
 //!    downstream crate (`app_workflow`) unless either `#[inline]` is attached
 //!    (causing `rustc` to serialize MIR into `.rlib` metadata) or cross-crate
 //!    LTO (`thin` or `fat`) is enabled.
-//! 2. **Zero-cost `core_domain` hot leaves**: Public non-generic `core_domain`
+//!
+//!   **Zero-cost `core_domain` hot leaves**: Public non-generic `core_domain`
 //!    leaf functions with `ir_ops <= 24` automatically receive `#[inline]` so
 //!    `app_workflow` achieves zero-cost inlining even in `DevFast` and
 //!    `ReleaseThinLto` builds without bloating `.rlib` metadata.
-//! 3. **Incremental `<50ms` rebuild firewall**: Cold IO adapters in
+//!
+//!   **Incremental `<50ms` rebuild firewall**: Cold IO adapters in
 //!    `host_runtime` are explicitly pinned out-of-line with `#[inline(never)]`
 //!    so host-side I/O glue never pollutes hot callers or triggers cascading
 //!    incremental dev rebuilds.
-//! 4. **Exact Cargo `[profile.*]` synthesis**: Emits exact Cargo profile
+//!
+//!   **Exact Cargo `[profile.*]` synthesis**: Emits exact Cargo profile
 //!    parameters (`opt-level`, `lto`, `codegen-units`, `panic`, `strip`,
 //!    `incremental`) for `DevFast`, `ReleaseThinLto`, and `ReleaseFatLto`.
 
@@ -443,22 +447,26 @@ pub const fn canonical_zone_dag() -> [(WorkspaceZone, WorkspaceZone); 2] {
 /// Validates whether `caller` is permitted to depend on `callee` in the 3-zone acyclic DAG.
 ///
 /// Allowed directions:
-/// - Same zone (`caller == callee`)
-/// - `AppWorkflow` -> `CoreDomain`
-/// - `HostRuntime` -> `AppWorkflow` or `CoreDomain`
+///
+///   Same zone (`caller == callee`)
+///
+///   `AppWorkflow` -> `CoreDomain`
+///
+///   `HostRuntime` -> `AppWorkflow` or `CoreDomain`
 #[must_use]
 pub const fn validate_zone_dependency(caller: WorkspaceZone, callee: WorkspaceZone) -> bool {
-    match (caller, callee) {
-        (WorkspaceZone::CoreDomain, WorkspaceZone::CoreDomain) => true,
-        (WorkspaceZone::AppWorkflow, WorkspaceZone::CoreDomain | WorkspaceZone::AppWorkflow) => {
-            true
-        }
-        (
-            WorkspaceZone::HostRuntime,
-            WorkspaceZone::CoreDomain | WorkspaceZone::AppWorkflow | WorkspaceZone::HostRuntime,
-        ) => true,
-        _ => false,
-    }
+    matches!(
+        (caller, callee),
+        (WorkspaceZone::CoreDomain, WorkspaceZone::CoreDomain)
+            | (
+                WorkspaceZone::AppWorkflow,
+                WorkspaceZone::CoreDomain | WorkspaceZone::AppWorkflow,
+            )
+            | (
+                WorkspaceZone::HostRuntime,
+                WorkspaceZone::CoreDomain | WorkspaceZone::AppWorkflow | WorkspaceZone::HostRuntime,
+            )
+    )
 }
 
 /// Builds the exact Cargo `[profile.*]` settings for a given `BuildMode`.
@@ -603,7 +611,10 @@ fn compute_plan_digest(
         hasher.update(b"|");
         hasher.update(d.attribute.as_rust_attr().as_bytes());
         hasher.update(b"|");
-        hasher.update([u8::from(d.cross_crate_inlinable), u8::from(d.relies_on_inline_attr)]);
+        hasher.update([
+            u8::from(d.cross_crate_inlinable),
+            u8::from(d.relies_on_inline_attr),
+        ]);
         hasher.update(b"\n");
     }
     let digest = hasher.finalize();
@@ -691,8 +702,8 @@ pub fn plan_cross_crate_inlining_and_lto(
     let estimated_dev_rebuild_ms = DEV_INCREMENTAL_BASE_MS
         .saturating_add(inline_overhead_ms)
         .saturating_add(leak_penalty_ms);
-    let dev_budget_protected =
-        host_runtime_inline_leaks == 0 && estimated_dev_rebuild_ms <= DEV_INCREMENTAL_REBUILD_BUDGET_MS;
+    let dev_budget_protected = host_runtime_inline_leaks == 0
+        && estimated_dev_rebuild_ms <= DEV_INCREMENTAL_REBUILD_BUDGET_MS;
 
     let incremental_guard = IncrementalRebuildGuard {
         dev_rebuild_budget_ms: DEV_INCREMENTAL_REBUILD_BUDGET_MS,
@@ -745,7 +756,15 @@ mod tests {
     fn hot_pub_core_domain_leaf_gets_inline_across_all_modes() {
         let fns = vec![
             mk_fn("core_domain", "add_checked", true, false, true, 6, false),
-            mk_fn("core_domain", "boundary_24_ops", true, false, true, 24, false),
+            mk_fn(
+                "core_domain",
+                "boundary_24_ops",
+                true,
+                false,
+                true,
+                24,
+                false,
+            ),
         ];
 
         for mode in [
@@ -811,7 +830,15 @@ mod tests {
     #[test]
     fn host_runtime_cold_adapter_forced_inline_never_even_when_small_and_pub() {
         let fns = vec![
-            mk_fn("host_runtime", "pg_exec_query", true, false, false, 10, true),
+            mk_fn(
+                "host_runtime",
+                "pg_exec_query",
+                true,
+                false,
+                false,
+                10,
+                true,
+            ),
             mk_fn("host_runtime", "http_send_wire", true, true, true, 4, true),
         ];
 
@@ -962,8 +989,24 @@ mod tests {
     #[test]
     fn permutation_invariance_and_canonical_digest() {
         let a = mk_fn("core_domain", "fee_bps", true, false, true, 9, false);
-        let b = mk_fn("app_workflow", "run_settlement", true, false, true, 18, false);
-        let c = mk_fn("host_runtime", "write_wal_sync", true, false, false, 16, true);
+        let b = mk_fn(
+            "app_workflow",
+            "run_settlement",
+            true,
+            false,
+            true,
+            18,
+            false,
+        );
+        let c = mk_fn(
+            "host_runtime",
+            "write_wal_sync",
+            true,
+            false,
+            false,
+            16,
+            true,
+        );
         let d = mk_fn("core_domain", "hash_header", true, false, true, 24, false);
 
         let plan_forward = plan_cross_crate_inlining_and_lto(

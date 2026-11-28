@@ -110,7 +110,13 @@ fn diamond_workspace_case_5_module_dag_and_live_rustc_o3_parity() {
     assert!(paths.contains("src/aggregator.gift"));
     assert!(paths.contains("src/app.gift"));
 
-    let seeds = [0xD1A0_0001_u64, 0xD1A0_0002, 0xD1A0_0003, 0xD1A0_0004, 0xD1A0_0005];
+    let seeds = [
+        0xD1A0_0001_u64,
+        0xD1A0_0002,
+        0xD1A0_0003,
+        0xD1A0_0004,
+        0xD1A0_0005,
+    ];
     let mut bundled_rs = String::from("#![forbid(unsafe_code)]\n\n");
     let mut expected_cases: Vec<(usize, i128, i128)> = Vec::with_capacity(seeds.len());
 
@@ -131,10 +137,12 @@ fn diamond_workspace_case_5_module_dag_and_live_rustc_o3_parity() {
 
         let compiled = compile_workspace_spine(&format!("diamond_ws_{idx}"), &case.files)
             .expect("diamond workspace must compile through 6-stage spine");
-        assert!(compiled
-            .rust_artifact
-            .lib_rs
-            .contains("#![forbid(unsafe_code)]"));
+        assert!(
+            compiled
+                .rust_artifact
+                .lib_rs
+                .contains("#![forbid(unsafe_code)]")
+        );
 
         let mod_body = strip_crate_header_for_ws_module(&compiled.rust_artifact.lib_rs);
         let _ = writeln!(bundled_rs, "pub mod diamond_{idx} {{");
@@ -203,11 +211,10 @@ fn diamond_workspace_case_5_module_dag_and_live_rustc_o3_parity() {
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("DM:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
-                {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -307,7 +314,11 @@ fn stateful_design_workspace_corpus_is_deterministic_with_3_to_4_module_dags() {
             .find(|f| f.path == "src/vault_design.gift")
             .expect("every stateful design workspace must include src/vault_design.gift");
         assert!(vault_file.content.contains("pub design "));
-        assert!(vault_file.content.contains("spec conserves buyer + escrow;"));
+        assert!(
+            vault_file
+                .content
+                .contains("spec conserves buyer + escrow;")
+        );
     }
     assert!(file_counts.contains(&3));
     assert!(file_counts.contains(&4));
@@ -335,16 +346,14 @@ fn stateful_design_invalid_categories_emit_wall2_and_pkg_diagnostics() {
 
     for (idx, case) in corpus.iter().enumerate() {
         if case.expect_valid {
-            let compiled =
-                compile_workspace_spine(&format!("valid_design_ws_{idx}"), &case.files)
-                    .expect("valid stateful design workspace must compile");
+            let compiled = compile_workspace_spine(&format!("valid_design_ws_{idx}"), &case.files)
+                .expect("valid stateful design workspace must compile");
             assert!(compiled.check_report.wall2_designs_verified >= 1);
             assert!(compiled.rust_artifact.lib_rs.contains("#[repr(C)]"));
             assert!(compiled.rust_artifact.lib_rs.contains("#[repr(align(64))]"));
         } else {
-            let errs =
-                compile_workspace_spine(&format!("invalid_design_ws_{idx}"), &case.files)
-                    .expect_err("invalid stateful design workspace must be rejected");
+            let errs = compile_workspace_spine(&format!("invalid_design_ws_{idx}"), &case.files)
+                .expect_err("invalid stateful design workspace must be rejected");
             assert!(!errs.is_empty());
             for d in &errs {
                 assert!(

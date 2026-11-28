@@ -7,25 +7,31 @@
 //!
 //! Verifies that algebraic effect rows declared in `.gift` source
 //! (`fn f(...) -> T with E1, E2`) satisfy all three spine guarantees:
-//! 1. **Stage 3 THIR Effect-Row Soundness (`effect_row_solver` / `spine_stage3_thir`)**:
+//!
+//!   **Stage 3 THIR Effect-Row Soundness (`effect_row_solver` / `spine_stage3_thir`)**:
 //!    Every pure function is statically prevented from calling effectful callees or
 //!    performing effects (`E-EFF-PURE-VIOLATION` with full call-graph witness chain),
 //!    and every effectful caller's declared row must contain the union of all direct
 //!    and transitive callee effects (`E-EFF-CONTAINMENT`).
-//! 2. **Stage 6A Zero-Cost Static Evidence Passing (`spine_stage6_rust0` -> `rust0_master_backend`)**:
+//!
+//!   **Stage 6A Zero-Cost Static Evidence Passing (`spine_stage6_rust0` -> `rust0_master_backend`)**:
 //!    Every declared effect is lowered to a dedicated Rust 2024 trait (`pub trait <Eff>Effect`),
 //!    every effectful function is lowered to a monomorphized generic signature carrying
 //!    `eff: &mut E` (or `eff: &mut __Eff`) bounded by every required effect trait, pure
 //!    functions incur zero evidence-passing overhead, and emitted `lib.rs` contains zero
 //!    `dyn` trait objects or dynamic dispatch.
-//! 3. **Stage 6B Deterministic Capability Accounting (`spine_stage6_vm`)**:
+//!
+//!   **Stage 6B Deterministic Capability Accounting (`spine_stage6_vm`)**:
 //!    Pure entry points execute deterministically within their static `wcf_upper` fuel bound,
 //!    while effectful entry points are explicitly gated with `E-VM-EFFECTFUL-ENTRY`.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Exhaustive AST traversal with zero silent `_ =>` catchalls
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Exhaustive AST traversal with zero silent `_ =>` catchalls
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -98,9 +104,7 @@ pub fn verify_effect_evidence_pipeline(
             line: diag.span.line.max(1),
             col: diag.span.col.max(1),
             message: diag.message,
-            derivation: vec![
-                "Re-parsing canonical source for effect-evidence audit".to_owned(),
-            ],
+            derivation: vec!["Re-parsing canonical source for effect-evidence audit".to_owned()],
             witness: None,
             fix_hint: "Ensure the .gift source parses cleanly before auditing effect evidence."
                 .to_owned(),
@@ -184,9 +188,10 @@ pub fn verify_effect_evidence_pipeline(
                     "effect_row_solver produced dynamic/boxed evidence for `{}`: `{rendered_ref}`",
                     func.name
                 ),
-                derivation: vec![
-                    format!("lower_to_static_evidence(`{}`) for row {declared_row}", func.name),
-                ],
+                derivation: vec![format!(
+                    "lower_to_static_evidence(`{}`) for row {declared_row}",
+                    func.name
+                )],
                 witness: Some(rendered_ref),
                 fix_hint: "Lower concrete effects strictly to monomorphized static generics."
                     .to_owned(),
@@ -267,7 +272,10 @@ pub fn verify_effect_evidence_pipeline(
                         "function `{}` not found in Stage 6A emitted lib.rs",
                         func.name
                     ),
-                    derivation: vec![format!("searching emitted lib.rs for `pub fn {}`", func.name)],
+                    derivation: vec![format!(
+                        "searching emitted lib.rs for `pub fn {}`",
+                        func.name
+                    )],
                     witness: Some(func.name.clone()),
                     fix_hint: "Ensure Stage 6A lowers every function declared in the .gift module."
                         .to_owned(),
@@ -913,10 +921,7 @@ fn verify_call_graph_effect_inclusion(
     while changed {
         changed = false;
         for (name, direct) in &direct_map {
-            let mut merged = transitive_required
-                .get(name)
-                .cloned()
-                .unwrap_or_default();
+            let mut merged = transitive_required.get(name).cloned().unwrap_or_default();
             for callee in &direct.callees {
                 if let Some(callee_req) = transitive_required.get(callee) {
                     for eff in callee_req {
@@ -1136,8 +1141,10 @@ fn has_evidence_param(sig: &str) -> bool {
 
 /// Returns `true` if `sig` declares static generic bounds covering every expected trait.
 fn has_static_evidence_bounds(sig: &str, expected_traits: &[String]) -> bool {
-    let has_generic_decl =
-        sig.contains("<E:") || sig.contains("<__Eff:") || sig.contains("where __Eff:") || sig.contains("where E:");
+    let has_generic_decl = sig.contains("<E:")
+        || sig.contains("<__Eff:")
+        || sig.contains("where __Eff:")
+        || sig.contains("where E:");
     if !has_generic_decl {
         return false;
     }
@@ -1225,7 +1232,6 @@ fn render_diags(diags: &[UnifiedDiagnostic]) -> String {
         .collect::<Vec<String>>()
         .join("\n")
 }
-
 
 // ============================================================================
 // Live `rustc --edition 2024 -C opt-level=3 -D warnings` Static Evidence-Passing
@@ -1380,13 +1386,20 @@ fn strip_crate_header_for_effectful_module(lib_rs: &str) -> String {
 }
 
 /// Deterministically generates a rich effectful `.gift` program combining:
-/// - 1 to 3 declared effects (`with Db`, `with Db, Audit`, `with Db, Net, Clock`, etc.)
-/// - Nominal 3-variant `Enum` and 3-field `Record`
-/// - Pure helpers (classifier, exhaustive `match` scorer, record evaluator)
-/// - Pure 0-arg `pure_oracle() -> Int` anchor executable on `gift-vm`
-/// - Multi-hop effectful helpers calling pure helpers and effectful callees
-/// - Bounded `for` loop with mutable `var` accumulator
-/// - Effectful entry `fn main() -> Int with ...`
+///
+///   1 to 3 declared effects (`with Db`, `with Db, Audit`, `with Db, Net, Clock`, etc.)
+///
+///   Nominal 3-variant `Enum` and 3-field `Record`
+///
+///   Pure helpers (classifier, exhaustive `match` scorer, record evaluator)
+///
+///   Pure 0-arg `pure_oracle() -> Int` anchor executable on `gift-vm`
+///
+///   Multi-hop effectful helpers calling pure helpers and effectful callees
+///
+///   Bounded `for` loop with mutable `var` accumulator
+///
+///   Effectful entry `fn main() -> Int with ...`
 fn generate_effectful_diff_case(
     idx: usize,
     seed: u64,
@@ -1835,7 +1848,11 @@ pub fn run_effectful_live_rustc_differential_batch(
             }
         };
 
-        if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+        if !built
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+        {
             report.rustc_warnings_or_errors.push(format!(
                 "case #{idx} (seed=0x{:016x}): generated Rust-0 missing `#![forbid(unsafe_code)]`",
                 case.seed
@@ -1897,9 +1914,10 @@ pub fn run_effectful_live_rustc_differential_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -1941,11 +1959,13 @@ pub fn run_effectful_live_rustc_differential_batch(
         .trim()
         .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1982,10 +2002,10 @@ pub fn run_effectful_live_rustc_differential_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }

@@ -7,17 +7,25 @@
 //! Integrates [`crate::wasm_no_std_targets`] and [`crate::polyglot_sdk_bindgen`]
 //! directly into the 6-Stage Single-Spine pipeline ([`crate::spine_driver`]) so
 //! any verified single-file or multi-file `.gift` program deterministically emits:
-//! 1. Native Rust 2024 crate (`Cargo.toml` + `src/lib.rs`) via Stage 6A Rust-0,
-//! 2. `wasm32-wasip2` Component Model WIT world + Zero-WASI 5-cap policy,
-//! 3. Embedded `#![no_std]` (`PTR=4`, `<= 16 KiB` static stack budget) Rust crate,
-//! 4. Synchronized Polyglot contracts (OpenAPI 3.1 JSON, Protobuf v3,
+//!
+//!   Native Rust 2024 crate (`Cargo.toml` + `src/lib.rs`) via Stage 6A Rust-0,
+//!
+//!   `wasm32-wasip2` Component Model WIT world + Zero-WASI 5-cap policy,
+//!
+//!   Embedded `#![no_std]` (`PTR=4`, `<= 16 KiB` static stack budget) Rust crate,
+//!
+//!   Synchronized Polyglot contracts (OpenAPI 3.1 JSON, Protobuf v3,
 //!    TypeScript `.d.ts`, Python typed stub).
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules only
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections
-//! - Rust 2024 clean (no `gen` identifiers)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules only
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections
+//!
+//!   Rust 2024 clean (no `gen` identifiers)
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -292,9 +300,7 @@ fn validate_wasm_policy_json(
     Ok(())
 }
 
-fn merge_resolved_programs(
-    resolved: &crate::spine_stage1_cst_hir::ResolvedWorkspace,
-) -> Program {
+fn merge_resolved_programs(resolved: &crate::spine_stage1_cst_hir::ResolvedWorkspace) -> Program {
     let mut merged = Program {
         module: None,
         uses: Vec::new(),
@@ -457,8 +463,18 @@ design Vault {
                 .iter()
                 .any(|s| s == STAGE_6_MULTITARGET)
         );
-        assert!(bundle.rust0_artifact.cargo_toml.contains("edition = \"2024\""));
-        assert!(bundle.rust0_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+        assert!(
+            bundle
+                .rust0_artifact
+                .cargo_toml
+                .contains("edition = \"2024\"")
+        );
+        assert!(
+            bundle
+                .rust0_artifact
+                .lib_rs
+                .contains("#![forbid(unsafe_code)]")
+        );
         assert!(bundle.rust0_artifact.lib_rs.contains("pub fn add_fee"));
         assert!(bundle.rust0_artifact.lib_rs.contains("Vault"));
 
@@ -484,7 +500,9 @@ design Vault {
         assert!(bundle.protobuf_proto.contains("syntax = \"proto3\";"));
         assert!(bundle.protobuf_proto.contains("Vault"));
         assert!(bundle.typescript_dts.contains("Vault"));
-        assert!(bundle.typescript_dts.contains("addFee") || bundle.typescript_dts.contains("add_fee"));
+        assert!(
+            bundle.typescript_dts.contains("addFee") || bundle.typescript_dts.contains("add_fee")
+        );
         assert!(bundle.python_pyi.contains("Vault"));
         assert!(bundle.python_pyi.contains("add_fee"));
     }
@@ -528,13 +546,22 @@ design Vault {
         let bundle = emit_spine_multitarget_bundle("vault_core", "vault.gift", SAMPLE_VAULT_GIFT)
             .expect("emission must succeed");
 
-        assert!(bundle.no_std_rs.starts_with("#![no_std]\n#![forbid(unsafe_code)]"));
+        assert!(
+            bundle
+                .no_std_rs
+                .starts_with("#![no_std]\n#![forbid(unsafe_code)]")
+        );
         assert!(
             bundle
                 .no_std_rs
                 .contains("const _: () = assert!(ESTIMATED_PTR4_STACK_BYTES <= MAX_STACK_BYTES);")
         );
-        assert!(bundle.rust0_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+        assert!(
+            bundle
+                .rust0_artifact
+                .lib_rs
+                .contains("#![forbid(unsafe_code)]")
+        );
     }
 
     #[test]
@@ -609,7 +636,11 @@ design Vault {
         assert_eq!(bundle.check_report.wall2_designs_verified, 1);
         assert!(bundle.rust0_artifact.lib_rs.contains("pub fn add_bonus"));
         assert!(bundle.rust0_artifact.lib_rs.contains("Vault"));
-        assert!(bundle.no_std_rs.starts_with("#![no_std]\n#![forbid(unsafe_code)]"));
+        assert!(
+            bundle
+                .no_std_rs
+                .starts_with("#![no_std]\n#![forbid(unsafe_code)]")
+        );
         assert!(bundle.max_stack_bytes_ptr4 <= MAX_PTR4_STACK_BYTES);
     }
 }

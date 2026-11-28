@@ -208,8 +208,7 @@ def verifiedIndex {α : Type} (arr : Array α) (i : Nat) : Option α :=
 /-- In-bounds `core_m0::verified_index` always returns `some arr[i]`. -/
 theorem verifiedIndex_in_bounds {α : Type} (arr : Array α) (i : Nat) (h : i < arr.size) :
     verifiedIndex arr i = some arr[i] := by
-  unfold verifiedIndex
-  exact dif_pos h
+  simp [verifiedIndex, h]
 
 /-- In-bounds `core_m0::verified_index` never returns `none` (zero panic / zero trap). -/
 theorem verifiedIndex_no_panic {α : Type} (arr : Array α) (i : Nat) (h : i < arr.size) :
@@ -221,8 +220,7 @@ theorem verifiedIndex_no_panic {α : Type} (arr : Array α) (i : Nat) (h : i < a
 /-- Out-of-bounds `verifiedIndex` safely yields `none` rather than panicking. -/
 theorem verifiedIndex_oob_safe {α : Type} (arr : Array α) (i : Nat) (h : ¬ i < arr.size) :
     verifiedIndex arr i = none := by
-  unfold verifiedIndex
-  exact dif_neg h
+  simp [verifiedIndex, h]
 
 /-- Gift execution zone classification (`core_m0`, effectful Zone B, FFI Zone C). -/
 inductive ExecZone where
@@ -293,7 +291,7 @@ theorem zoneC_firewall_requires_validation {α : Type}
   | true =>
     simp [hp] at h
     subst h
-    exact ⟨hp, rfl⟩
+    exact ⟨rfl, rfl⟩
 
 /-- Required Export (`G-14`): Unified Wall 2 certificate soundness + `core_m0::verified_index`
     bounds-erased safety + Zone C `Untrusted` taint firewall. -/
@@ -375,10 +373,10 @@ theorem runWeightedFuel_decreases_fuel {σ : Type} (step : σ → OpKind → σ)
   | cons op rest ih =>
     dsimp [runWeightedFuel]
     by_cases h : opWeight op ≤ fuel
-    · rw [if_pos h]
+    · simp only [h, ↓reduceIte]
       have hsub := ih (fuel - opWeight op) (step st op)
       omega
-    · rw [if_neg h]
+    · simp only [h, ↓reduceIte]
       exact Nat.le_refl fuel
 
 /-- Weighted fuel completeness: any trace with budget `traceWeight ops ≤ fuel` halts cleanly
@@ -395,7 +393,7 @@ theorem runWeightedFuel_halts_if_enough_fuel {σ : Type} (step : σ → OpKind �
     dsimp [traceWeight] at h_fuel
     have h_op : opWeight op ≤ fuel := by omega
     dsimp [runWeightedFuel, traceWeight]
-    rw [if_pos h_op]
+    simp only [h_op, ↓reduceIte]
     have h_rest : traceWeight rest ≤ fuel - opWeight op := by omega
     rcases ih (fuel - opWeight op) (step st op) h_rest with ⟨finalSt, h_eq⟩
     refine ⟨finalSt, ?_⟩
@@ -636,7 +634,7 @@ def FeasibleHop4 (K_min : Nat) (L : UniversalHop4Arch) : Prop :=
 
 /-- Cross-link to `Gift.Pareto.FeasibleUniverse`: the infinite feasible Hop-4 universe
     parameterized by the minimal Wall 2 verification kernel size `K_min`. -/
-def hop4FeasibleUniverse (K_min : Nat) : Gift.Pareto.FeasibleUniverse UniversalHop4Arch :=
+def hop4FeasibleUniverse (K_min : Nat) : UniversalHop4Arch → Prop :=
   fun L => FeasibleHop4 K_min L
 
 /-- Componentwise weak dominance on the 4 Hop-4 axes:

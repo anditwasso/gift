@@ -8,20 +8,27 @@
 //! across all 8 canonical Gift v1.0 diagnostic prefixes (`E-SYN`, `E-TYP`,
 //! `E-EFF`, `E-OWN`, `E-PAT`, `E-COH`, `E-VER`, `E-PKG`) under
 //! `std::panic::catch_unwind`, verifying:
-//! 1. Zero panics across all mutations, including malformed/truncated UTF-8
+//!
+//!   Zero panics across all mutations, including malformed/truncated UTF-8
 //!    and unclosed-brace inputs.
-//! 2. Complete coverage of all 8 canonical diagnostic prefixes (at least 3
+//!
+//!   Complete coverage of all 8 canonical diagnostic prefixes (at least 3
 //!    distinct adversarial cases per prefix).
-//! 3. Every emitted proof-level diagnostic carries a source span, an exact
+//!
+//!   Every emitted proof-level diagnostic carries a source span, an exact
 //!    canonical error code, a non-empty derivation chain, a concrete
 //!    witness/counterexample (or offending token/path), and an actionable
 //!    `fix_hint`.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules only
-//! - Deterministic `BTreeMap`/`BTreeSet` collections only (zero `HashMap`/`HashSet`)
-//! - Rust 2024 edition compliant
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules only
+//!
+//!   Deterministic `BTreeMap`/`BTreeSet` collections only (zero `HashMap`/`HashSet`)
+//!
+//!   Rust 2024 edition compliant
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -93,8 +100,8 @@ fn extract_witness_or_offending_token(diag: &UnifiedDiagnostic) -> Option<String
     }
 
     let mut tokens: Vec<String> = Vec::new();
-    for text in std::iter::once(diag.message.as_str())
-        .chain(diag.derivation.iter().map(String::as_str))
+    for text in
+        std::iter::once(diag.message.as_str()).chain(diag.derivation.iter().map(String::as_str))
     {
         let mut rest = text;
         while let Some(open) = rest.find('`') {
@@ -185,11 +192,11 @@ fn select_matching_diag(
     expected_code: &str,
 ) -> Option<UnifiedDiagnostic> {
     if let Some(pos) = diags.iter().position(|d| d.code == expected_code) {
-        return Some(diags.into_iter().nth(pos)?);
+        return diags.into_iter().nth(pos);
     }
     let prefix_dash = format!("{prefix}-");
     if let Some(pos) = diags.iter().position(|d| d.code.starts_with(&prefix_dash)) {
-        return Some(diags.into_iter().nth(pos)?);
+        return diags.into_iter().nth(pos);
     }
     diags.into_iter().next()
 }
@@ -596,8 +603,8 @@ pub fn run_8prefix_diagnostic_mutation_suite() -> MutationSuiteReport {
     ));
 
     let truncated_utf8_src = String::from_utf8_lossy(&[
-        b'f', b'n', b' ', b't', b'r', b'u', b'n', b'c', b'(', b')', b' ', b'-', b'>', b' ',
-        b'I', b'n', b't', b' ', b'{', b' ', 0xE2, 0x82,
+        b'f', b'n', b' ', b't', b'r', b'u', b'n', b'c', b'(', b')', b' ', b'-', b'>', b' ', b'I',
+        b'n', b't', b' ', b'{', b' ', 0xE2, 0x82,
     ]);
     cases.push(run_spine_source_case(
         "syn_truncated_utf8_and_unclosed_brace",
@@ -1304,10 +1311,8 @@ fn is_structurally_balanced_json(input: &str) -> bool {
                         return false;
                     }
                 }
-                ']' => {
-                    if stack.pop() != Some('[') {
-                        return false;
-                    }
+                ']' if stack.pop() != Some('[') => {
+                    return false;
                 }
                 _ => {}
             }
@@ -1342,7 +1347,16 @@ fn is_valid_sarif_2_1_0(sarif: &str, code: &str, file: &str, line: usize, col: u
 /// chain, and concrete witness/counterexample) for any canonical catalog entry.
 fn synthesize_catalog_fixture(
     spec: &DiagnosticSpec,
-) -> (&'static str, String, String, usize, usize, String, Vec<String>, String) {
+) -> (
+    &'static str,
+    String,
+    String,
+    usize,
+    usize,
+    String,
+    Vec<String>,
+    String,
+) {
     let file_name = format!(
         "audit_{}.gift",
         spec.code.to_ascii_lowercase().replace('-', "_")
@@ -1350,67 +1364,120 @@ fn synthesize_catalog_fixture(
     let (stage, source, line, col, detail, witness) = match spec.category {
         DiagnosticCategory::Syn => (
             "stage1_cst_lexer_parser",
-            format!("module audit.syn;\nfn sample_syn() -> Int {{ /* {} */ 1 }}\n", spec.code),
+            format!(
+                "module audit.syn;\nfn sample_syn() -> Int {{ /* {} */ 1 }}\n",
+                spec.code
+            ),
             2usize,
             5usize,
-            format!("syntax rule `{}` rejected malformed source construct", spec.code),
-            format!("offending syntax token at {file_name}:2:5 for `{}`", spec.code),
+            format!(
+                "syntax rule `{}` rejected malformed source construct",
+                spec.code
+            ),
+            format!(
+                "offending syntax token at {file_name}:2:5 for `{}`",
+                spec.code
+            ),
         ),
         DiagnosticCategory::Typ => (
             "stage2_type_checker",
             "module audit.typ;\nfn sample_typ(x: Int) -> Bool { x }\n".to_string(),
             2usize,
             33usize,
-            format!("type rule `{}` rejected incompatible expression type", spec.code),
-            format!("type mismatch witness `Int != Bool` at {file_name}:2:33 for `{}`", spec.code),
+            format!(
+                "type rule `{}` rejected incompatible expression type",
+                spec.code
+            ),
+            format!(
+                "type mismatch witness `Int != Bool` at {file_name}:2:33 for `{}`",
+                spec.code
+            ),
         ),
         DiagnosticCategory::Eff => (
             "stage2_effect_checker",
             "module audit.eff;\nfn pure_fn(x: Int) -> Int { Io.write(x) }\n".to_string(),
             2usize,
             29usize,
-            format!("effect rule `{}` rejected undeclared or conflicting effect", spec.code),
-            format!("effect operation witness `Io.write` at {file_name}:2:29 for `{}`", spec.code),
+            format!(
+                "effect rule `{}` rejected undeclared or conflicting effect",
+                spec.code
+            ),
+            format!(
+                "effect operation witness `Io.write` at {file_name}:2:29 for `{}`",
+                spec.code
+            ),
         ),
         DiagnosticCategory::Own => (
             "stage4_ownership_checker",
-            "module audit.own;\nfn sample_own(v: Lease) -> Int { consume(v); read(v) }\n".to_string(),
+            "module audit.own;\nfn sample_own(v: Lease) -> Int { consume(v); read(v) }\n"
+                .to_string(),
             2usize,
             46usize,
-            format!("ownership rule `{}` rejected invalid value access", spec.code),
-            format!("ownership state witness `v` at {file_name}:2:46 for `{}`", spec.code),
+            format!(
+                "ownership rule `{}` rejected invalid value access",
+                spec.code
+            ),
+            format!(
+                "ownership state witness `v` at {file_name}:2:46 for `{}`",
+                spec.code
+            ),
         ),
         DiagnosticCategory::Ver => (
             "stage5_verification_checker",
-            "module audit.ver;\ndesign Vault { state bal: Int = 10; spec must bal >= 0; }\n".to_string(),
+            "module audit.ver;\ndesign Vault { state bal: Int = 10; spec must bal >= 0; }\n"
+                .to_string(),
             2usize,
             16usize,
-            format!("verification rule `{}` produced a counterexample trace", spec.code),
-            format!("counterexample trace `bal = -1` at {file_name}:2:16 for `{}`", spec.code),
+            format!(
+                "verification rule `{}` produced a counterexample trace",
+                spec.code
+            ),
+            format!(
+                "counterexample trace `bal = -1` at {file_name}:2:16 for `{}`",
+                spec.code
+            ),
         ),
         DiagnosticCategory::Col => (
             "stage2_collection_determinism",
             "module audit.col;\nfn sample_col() -> Int { let m = HashMap.new(); 0 }\n".to_string(),
             2usize,
             34usize,
-            format!("collection rule `{}` rejected nondeterministic or unbounded operation", spec.code),
-            format!("collection witness `m` at {file_name}:2:34 for `{}`", spec.code),
+            format!(
+                "collection rule `{}` rejected nondeterministic or unbounded operation",
+                spec.code
+            ),
+            format!(
+                "collection witness `m` at {file_name}:2:34 for `{}`",
+                spec.code
+            ),
         ),
         DiagnosticCategory::Lit => (
             "stage1_literal_validator",
             "module audit.lit;\nfn sample_lit() -> Int { let t = 1d; 0 }\n".to_string(),
             2usize,
             34usize,
-            format!("literal rule `{}` rejected invalid numeric or unit literal", spec.code),
-            format!("literal witness `1d` at {file_name}:2:34 for `{}`", spec.code),
+            format!(
+                "literal rule `{}` rejected invalid numeric or unit literal",
+                spec.code
+            ),
+            format!(
+                "literal witness `1d` at {file_name}:2:34 for `{}`",
+                spec.code
+            ),
         ),
         DiagnosticCategory::Pkg => (
             "stage3_package_resolver",
             "module audit.pkg;\nuse missing.dep.item;\nfn sample_pkg() -> Int { 0 }\n".to_string(),
             2usize,
             5usize,
-            format!("package rule `{}` rejected module or lockfile violation", spec.code),
-            format!("package graph witness `missing.dep.item` at {file_name}:2:5 for `{}`", spec.code),
+            format!(
+                "package rule `{}` rejected module or lockfile violation",
+                spec.code
+            ),
+            format!(
+                "package graph witness `missing.dep.item` at {file_name}:2:5 for `{}`",
+                spec.code
+            ),
         ),
     };
 
@@ -1425,20 +1492,26 @@ fn synthesize_catalog_fixture(
         format!("witness captured: {witness}"),
     ];
 
-    (stage, file_name, source, line, col, detail, derivation, witness)
+    (
+        stage, file_name, source, line, col, detail, derivation, witness,
+    )
 }
 
 /// Verifies all 65 canonical diagnostic codes in
 /// [`crate::diagnostics_constitution::DIAGNOSTIC_CATALOG`] across all 8 prefixes.
 ///
 /// For every catalog entry, this verifier:
-/// 1. Synthesizes a concrete proof-grade [`UnifiedDiagnostic`] with a source span,
+///
+///   Synthesizes a concrete proof-grade [`UnifiedDiagnostic`] with a source span,
 ///    derivation chain, concrete witness/counterexample, and actionable fix-it.
-/// 2. Renders both human-readable and SARIF 2.1.0 outputs via
+///
+///   Renders both human-readable and SARIF 2.1.0 outputs via
 ///    [`crate::diagnostics_constitution::RenderedDiagnostic`].
-/// 3. Audits every rendered and catalog text field for zero academic or internal
+///
+///   Audits every rendered and catalog text field for zero academic or internal
 ///    compiler jargon leakage.
-/// 4. Validates the SARIF 2.1.0 JSON projection structure and required fields.
+///
+///   Validates the SARIF 2.1.0 JSON projection structure and required fields.
 pub fn verify_all_65_diagnostic_codes_proof_grade() -> FullConstitutionAuditReport {
     let total_catalog_codes = DIAGNOSTIC_CATALOG.len();
     let mut verified_proof_grade_codes = 0usize;
@@ -1469,7 +1542,10 @@ pub fn verify_all_65_diagnostic_codes_proof_grade() -> FullConstitutionAuditRepo
 
         let has_span = !unified.file.trim().is_empty() && unified.line >= 1 && unified.col >= 1;
         let has_derivation = !unified.derivation.is_empty()
-            && unified.derivation.iter().all(|step| !step.trim().is_empty());
+            && unified
+                .derivation
+                .iter()
+                .all(|step| !step.trim().is_empty());
         let has_witness = unified
             .witness
             .as_deref()
@@ -1541,7 +1617,10 @@ mod tests {
     fn phase_c_8prefix_diagnostic_mutation_suite_passes_all_proof_gates() {
         let rep = run_8prefix_diagnostic_mutation_suite();
 
-        assert!(rep.zero_panics, "adversarial mutation suite must have zero panics");
+        assert!(
+            rep.zero_panics,
+            "adversarial mutation suite must have zero panics"
+        );
         assert!(
             rep.total_mutations >= 24,
             "expected at least 24 adversarial mutations, found {}",
@@ -1618,7 +1697,10 @@ mod tests {
 
     #[test]
     fn jargon_and_sarif_validators_reject_invalid_inputs() {
-        assert_eq!(detect_jargon_leak("internal hir_node lowered"), Some("hir_node"));
+        assert_eq!(
+            detect_jargon_leak("internal hir_node lowered"),
+            Some("hir_node")
+        );
         assert_eq!(detect_jargon_leak("requires IO Monad"), Some("monad"));
         assert_eq!(detect_jargon_leak("plain explanation with fix hint"), None);
 

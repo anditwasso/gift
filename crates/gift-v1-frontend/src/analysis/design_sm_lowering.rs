@@ -7,11 +7,15 @@
 //! Live Wall 2 `GFC1 v2` Proof Check.
 //!
 //! Hard invariants:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Live Wall 2 `GFC1 v2` conservation proof verification via
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Live Wall 2 `GFC1 v2` conservation proof verification via
 //!   `gift_kernel_checker::verify_gfc1_proof` (rejects with `E-VER-WALL2-REJECTED`)
-//! - Emits a complete, self-contained, immediately compilable `#![forbid(unsafe_code)]`
+//!
+//!   Emits a complete, self-contained, immediately compilable `#![forbid(unsafe_code)]`
 //!   Rust 2024 state-machine engine with atomic `step(&State, Cmd) -> Result<State, &'static str>`
 
 use gift_kernel_checker::{
@@ -383,7 +387,8 @@ impl<'a> ArithParser<'a> {
             Some(ExprToken::Int(n)) => Ok(ArithExpr::Int(*n)),
             Some(ExprToken::Ident(name)) => {
                 // Normalize `state.<field>` or `next.<field>` to `<field>`.
-                if (name == "state" || name == "next") && matches!(self.peek(), Some(ExprToken::Dot))
+                if (name == "state" || name == "next")
+                    && matches!(self.peek(), Some(ExprToken::Dot))
                 {
                     self.bump();
                     match self.bump() {
@@ -446,7 +451,9 @@ fn eval_linear(expr: &ArithExpr) -> Option<LinearExpr> {
             let la = eval_linear(a)?;
             let lb = eval_linear(b)?;
             if la.coeffs.is_empty() && lb.coeffs.is_empty() && lb.constant != 0 {
-                la.constant.checked_div(lb.constant).map(LinearExpr::constant)
+                la.constant
+                    .checked_div(lb.constant)
+                    .map(LinearExpr::constant)
             } else {
                 None
             }
@@ -455,7 +462,9 @@ fn eval_linear(expr: &ArithExpr) -> Option<LinearExpr> {
             let la = eval_linear(a)?;
             let lb = eval_linear(b)?;
             if la.coeffs.is_empty() && lb.coeffs.is_empty() && lb.constant != 0 {
-                la.constant.checked_rem(lb.constant).map(LinearExpr::constant)
+                la.constant
+                    .checked_rem(lb.constant)
+                    .map(LinearExpr::constant)
             } else {
                 None
             }
@@ -584,13 +593,12 @@ fn rewrite_bool_expr(
                 if (ident == "state" || ident == "next")
                     && i + 2 < tokens.len()
                     && matches!(tokens[i + 1], ExprToken::Dot)
+                    && let ExprToken::Ident(field) = &tokens[i + 2]
                 {
-                    if let ExprToken::Ident(field) = &tokens[i + 2] {
-                        let _ = write!(out, "{receiver}.{field}");
-                        used_idents.insert(field.clone());
-                        i += 3;
-                        continue;
-                    }
+                    let _ = write!(out, "{receiver}.{field}");
+                    used_idents.insert(field.clone());
+                    i += 3;
+                    continue;
                 }
                 if field_set.contains(ident) {
                     let _ = write!(out, "{receiver}.{ident}");
@@ -761,7 +769,8 @@ pub fn verify_nary_conservation_gfc1(
             _ => None,
         };
     }
-    let conserved_symbolically = post_sum_lin_opt.is_some_and(|post_lin| post_lin == pre_sum_linear);
+    let conserved_symbolically =
+        post_sum_lin_opt.is_some_and(|post_lin| post_lin == pre_sum_linear);
 
     let mut premises = Vec::with_capacity(pool.len() + 1);
     let mut steps = Vec::with_capacity(pool.len() * 2 + 2);
@@ -859,7 +868,11 @@ pub fn verify_transition_conservation_gfc1(
     rhs_field: &str,
     field_set: &BTreeSet<String>,
 ) -> Result<GfcProofDag, String> {
-    verify_nary_conservation_gfc1(tr, &[lhs_field.to_string(), rhs_field.to_string()], field_set)
+    verify_nary_conservation_gfc1(
+        tr,
+        &[lhs_field.to_string(), rhs_field.to_string()],
+        field_set,
+    )
 }
 
 /// Verifies all transitions of a `DesignSpec` against Wall 2 `GFC1 v2` conservation
@@ -887,10 +900,10 @@ pub fn compile_design_to_rust_engine_with_pools(
         .collect();
 
     let mut effective_pools: Vec<Vec<String>> = conserved_pools.to_vec();
-    if effective_pools.is_empty() {
-        if let Some((lhs_field, rhs_field)) = &spec.conserves_fields {
-            effective_pools.push(vec![lhs_field.clone(), rhs_field.clone()]);
-        }
+    if effective_pools.is_empty()
+        && let Some((lhs_field, rhs_field)) = &spec.conserves_fields
+    {
+        effective_pools.push(vec![lhs_field.clone(), rhs_field.clone()]);
     }
 
     // 1. Live Wall 2 GFC1 v2 conservation verification across every conserved pool.
@@ -904,12 +917,14 @@ pub fn compile_design_to_rust_engine_with_pools(
         }
         let mut init_sum: i128 = 0;
         for f in pool {
-            init_sum = init_sum.checked_add(field_inits[f.as_str()]).ok_or_else(|| {
-                format!(
-                    "{ERR_VER_WALL2_REJECTED}: initial conserved sum `{}` overflows i128",
-                    pool.join(" + ")
-                )
-            })?;
+            init_sum = init_sum
+                .checked_add(field_inits[f.as_str()])
+                .ok_or_else(|| {
+                    format!(
+                        "{ERR_VER_WALL2_REJECTED}: initial conserved sum `{}` overflows i128",
+                        pool.join(" + ")
+                    )
+                })?;
         }
         let _ = init_sum;
         for tr in &spec.transitions {
@@ -1048,8 +1063,12 @@ pub fn compile_design_to_rust_engine_with_pools(
             let mut pre_expr = format!("state.{first}");
             let mut post_expr = format!("next.{first}");
             for f in rest {
-                pre_expr = format!("{pre_expr}.checked_add(state.{f}).ok_or(\"E-RT-CONSERVATION-OVERFLOW\")?");
-                post_expr = format!("{post_expr}.checked_add(next.{f}).ok_or(\"E-RT-CONSERVATION-OVERFLOW\")?");
+                pre_expr = format!(
+                    "{pre_expr}.checked_add(state.{f}).ok_or(\"E-RT-CONSERVATION-OVERFLOW\")?"
+                );
+                post_expr = format!(
+                    "{post_expr}.checked_add(next.{f}).ok_or(\"E-RT-CONSERVATION-OVERFLOW\")?"
+                );
             }
             let _ = writeln!(out, "    let pre_conserved_{pool_idx} = {pre_expr};");
             let _ = writeln!(out, "    let post_conserved_{pool_idx} = {post_expr};");
@@ -1117,7 +1136,9 @@ mod tests {
         assert!(code.starts_with("#![forbid(unsafe_code)]"));
         assert!(code.contains("pub struct LedgerState"));
         assert!(code.contains("pub enum LedgerCmd"));
-        assert!(code.contains("pub fn step(state: &LedgerState, cmd: LedgerCmd) -> Result<LedgerState, &'static str>"));
+        assert!(code.contains(
+            "pub fn step(state: &LedgerState, cmd: LedgerCmd) -> Result<LedgerState, &'static str>"
+        ));
         assert!(code.contains("E-RT-GUARD-FAILED"));
         assert!(code.contains("E-RT-INVARIANT-VIOLATED"));
         assert!(code.contains("E-RT-CONSERVATION-VIOLATED"));

@@ -167,7 +167,10 @@ fn classify_panic_payload(payload: &(dyn std::any::Any + Send)) -> PanicKind {
         PanicKind::ArithmeticOverflow
     } else if text.contains("index out of bounds") || text.contains("range end index") {
         PanicKind::IndexOutOfBounds
-    } else if text.contains("unwrap") || text.contains("called `Option::") || text.contains("called `Result::") {
+    } else if text.contains("unwrap")
+        || text.contains("called `Option::")
+        || text.contains("called `Result::")
+    {
         PanicKind::UnwrapFailure
     } else if text.contains("worker_aborted") || text.contains("aborted") {
         PanicKind::WorkerAborted
@@ -368,22 +371,23 @@ where
     if policy_id.trim().is_empty() {
         return Err(IngressPolicyError::EmptyPolicyId);
     }
-    if let Some(expected_port) = allowed_port {
-        if tainted.source_port != expected_port {
-            return Err(IngressPolicyError::DisallowedSourcePort {
-                policy_id: policy_id.to_string(),
-                port: tainted.source_port,
-            });
-        }
+    if let Some(expected_port) = allowed_port
+        && tainted.source_port != expected_port
+    {
+        return Err(IngressPolicyError::DisallowedSourcePort {
+            policy_id: policy_id.to_string(),
+            port: tainted.source_port,
+        });
     }
     let source_port = tainted.source_port;
     let origin_tag = tainted.origin_tag;
     let verified_at_ns = tainted.received_at_ns;
-    let value = transformer(tainted.payload).map_err(|reason| IngressPolicyError::PolicyRejected {
-        policy_id: policy_id.to_string(),
-        port: source_port,
-        reason,
-    })?;
+    let value =
+        transformer(tainted.payload).map_err(|reason| IngressPolicyError::PolicyRejected {
+            policy_id: policy_id.to_string(),
+            port: source_port,
+            reason,
+        })?;
     Ok(VerifiedIngress {
         value,
         policy_id: policy_id.to_string(),
@@ -440,7 +444,9 @@ impl fmt::Display for HttpPortError {
         match self {
             Self::InvalidScheme(u) => write!(f, "disallowed HTTP scheme in url '{u}'"),
             Self::SsrfBlocked(u) => write!(f, "SSRF gate blocked destination '{u}'"),
-            Self::Timeout { timeout_ms } => write!(f, "HTTP request timed out after {timeout_ms}ms"),
+            Self::Timeout { timeout_ms } => {
+                write!(f, "HTTP request timed out after {timeout_ms}ms")
+            }
             Self::TransportFailure(msg) => write!(f, "HTTP transport failure: {msg}"),
             Self::RouteNotFound(u) => write!(f, "HTTP route not found: '{u}'"),
         }
@@ -451,7 +457,10 @@ impl Error for HttpPortError {}
 
 /// Zone C host port for `std.http` (production: `reqwest`).
 pub trait HttpHostPort: Send {
-    fn execute(&mut self, request: HttpRequest) -> Result<IngressTainted<HttpResponse>, HttpPortError>;
+    fn execute(
+        &mut self,
+        request: HttpRequest,
+    ) -> Result<IngressTainted<HttpResponse>, HttpPortError>;
 }
 
 // --- 3.2 DbHostPort (`std.db` / `sqlx`) ---
@@ -748,7 +757,10 @@ impl fmt::Display for CryptoPortError {
         match self {
             Self::EmptyKey => f.write_str("keyed MAC requires a non-empty key"),
             Self::DomainTooLong { actual, max } => {
-                write!(f, "crypto domain tag {actual} bytes exceeds max {max} bytes")
+                write!(
+                    f,
+                    "crypto domain tag {actual} bytes exceeds max {max} bytes"
+                )
             }
         }
     }
@@ -810,7 +822,10 @@ impl fmt::Display for AuthPortError {
             Self::InvalidTokenFormat => f.write_str("invalid JWT token format"),
             Self::SignatureMismatch => f.write_str("JWT signature verification failed"),
             Self::AudienceMismatch { expected, actual } => {
-                write!(f, "JWT audience mismatch: expected '{expected}', got '{actual}'")
+                write!(
+                    f,
+                    "JWT audience mismatch: expected '{expected}', got '{actual}'"
+                )
             }
             Self::TokenExpired {
                 expired_at_s,
@@ -963,14 +978,14 @@ impl ZoneCHostAdapterRegistry {
             let db = &mut self.db;
             catch_host_panic(HostPortKind::Db, "query", || db.query(query))
         };
-        if outcome.is_contained_panic() {
-            if let Some(tx) = tx_token {
-                let db = &mut self.db;
-                let _ = catch_host_panic(HostPortKind::Db, "quarantine_rollback", || {
-                    db.rollback_tx(tx)
-                });
-                self.telemetry.auto_rollbacks_on_panic += 1;
-            }
+        if outcome.is_contained_panic()
+            && let Some(tx) = tx_token
+        {
+            let db = &mut self.db;
+            let _ = catch_host_panic(HostPortKind::Db, "quarantine_rollback", || {
+                db.rollback_tx(tx)
+            });
+            self.telemetry.auto_rollbacks_on_panic += 1;
         }
         self.record_outcome(HostPortKind::Db, &outcome);
         outcome
@@ -997,9 +1012,7 @@ impl ZoneCHostAdapterRegistry {
         event: EventEnvelope,
     ) -> HostAdapterOutcome<EventPublishReceipt, EventBusPortError> {
         let events = &mut self.events;
-        let outcome = catch_host_panic(HostPortKind::EventBus, "publish", || {
-            events.publish(event)
-        });
+        let outcome = catch_host_panic(HostPortKind::EventBus, "publish", || events.publish(event));
         self.record_outcome(HostPortKind::EventBus, &outcome);
         outcome
     }
@@ -1019,7 +1032,9 @@ impl ZoneCHostAdapterRegistry {
 
     // --- Port 4: std.time ---
 
-    pub fn clock_now_monotonic_ns(&mut self) -> HostAdapterOutcome<MonotonicInstantNs, ClockPortError> {
+    pub fn clock_now_monotonic_ns(
+        &mut self,
+    ) -> HostAdapterOutcome<MonotonicInstantNs, ClockPortError> {
         let clock = &mut self.clock;
         let outcome = catch_host_panic(HostPortKind::MonotonicClock, "now_monotonic_ns", || {
             clock.now_monotonic_ns()
@@ -1051,7 +1066,10 @@ impl ZoneCHostAdapterRegistry {
 
     // --- Port 5: std.decimal ---
 
-    pub fn decimal_parse(&mut self, raw: &str) -> HostAdapterOutcome<FixedDecimal, DecimalPortError> {
+    pub fn decimal_parse(
+        &mut self,
+        raw: &str,
+    ) -> HostAdapterOutcome<FixedDecimal, DecimalPortError> {
         let decimal = &self.decimal;
         let outcome = catch_host_panic(HostPortKind::Decimal, "parse", || decimal.parse(raw));
         self.record_outcome(HostPortKind::Decimal, &outcome);
@@ -1248,15 +1266,69 @@ fn fnv1a_mix_bytes(mut acc: u64, bytes: &[u8]) -> u64 {
 /// Pure safe FIPS 180-4 SHA-256 implementation (zero external crate deps, zero floats).
 fn sha256_bytes(input: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
-        0x428a_2f98, 0x7137_4491, 0xb5c0_fbcf, 0xe9b5_dba5, 0x3956_c25b, 0x59f1_11f1, 0x923f_82a4,
-        0xab1c_5ed5, 0xd807_aa98, 0x1283_5b01, 0x2431_85be, 0x550c_7dc3, 0x72be_5d74, 0x80de_b1fe,
-        0x9bdc_06a7, 0xc19b_f174, 0xe49b_69c1, 0xefbe_4786, 0x0fc1_9dc6, 0x240c_a1cc, 0x2de9_2c6f,
-        0x4a74_84aa, 0x5cb0_a9dc, 0x76f9_88da, 0x983e_5152, 0xa831_c66d, 0xb003_27c8, 0xbf59_7fc7,
-        0xc6e0_0bf3, 0xd5a7_9147, 0x06ca_6351, 0x1429_2967, 0x27b7_0a85, 0x2e1b_2138, 0x4d2c_6dfc,
-        0x5338_0d13, 0x650a_7354, 0x766a_0abb, 0x81c2_c92e, 0x9272_2c85, 0xa2bf_e8a1, 0xa81a_664b,
-        0xc24b_8b70, 0xc76c_51a3, 0xd192_e819, 0xd699_0624, 0xf40e_3585, 0x106a_a070, 0x19a4_c116,
-        0x1e37_6c08, 0x2748_774c, 0x34b0_bcb5, 0x391c_0cb3, 0x4ed8_aa4a, 0x5b9c_ca4f, 0x682e_6ff3,
-        0x748f_82ee, 0x78a5_636f, 0x84c8_7814, 0x8cc7_0208, 0x90be_fffa, 0xa450_6ceb, 0xbef9_a3f7,
+        0x428a_2f98,
+        0x7137_4491,
+        0xb5c0_fbcf,
+        0xe9b5_dba5,
+        0x3956_c25b,
+        0x59f1_11f1,
+        0x923f_82a4,
+        0xab1c_5ed5,
+        0xd807_aa98,
+        0x1283_5b01,
+        0x2431_85be,
+        0x550c_7dc3,
+        0x72be_5d74,
+        0x80de_b1fe,
+        0x9bdc_06a7,
+        0xc19b_f174,
+        0xe49b_69c1,
+        0xefbe_4786,
+        0x0fc1_9dc6,
+        0x240c_a1cc,
+        0x2de9_2c6f,
+        0x4a74_84aa,
+        0x5cb0_a9dc,
+        0x76f9_88da,
+        0x983e_5152,
+        0xa831_c66d,
+        0xb003_27c8,
+        0xbf59_7fc7,
+        0xc6e0_0bf3,
+        0xd5a7_9147,
+        0x06ca_6351,
+        0x1429_2967,
+        0x27b7_0a85,
+        0x2e1b_2138,
+        0x4d2c_6dfc,
+        0x5338_0d13,
+        0x650a_7354,
+        0x766a_0abb,
+        0x81c2_c92e,
+        0x9272_2c85,
+        0xa2bf_e8a1,
+        0xa81a_664b,
+        0xc24b_8b70,
+        0xc76c_51a3,
+        0xd192_e819,
+        0xd699_0624,
+        0xf40e_3585,
+        0x106a_a070,
+        0x19a4_c116,
+        0x1e37_6c08,
+        0x2748_774c,
+        0x34b0_bcb5,
+        0x391c_0cb3,
+        0x4ed8_aa4a,
+        0x5b9c_ca4f,
+        0x682e_6ff3,
+        0x748f_82ee,
+        0x78a5_636f,
+        0x84c8_7814,
+        0x8cc7_0208,
+        0x90be_fffa,
+        0xa450_6ceb,
+        0xbef9_a3f7,
         0xc671_78f2,
     ];
 
@@ -1280,11 +1352,11 @@ fn sha256_bytes(input: &[u8]) -> [u8; 32] {
     }
     padded.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in padded.chunks_exact(64) {
+    for chunk in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for i in 0..16 {
+        for (i, word) in w.iter_mut().take(16).enumerate() {
             let base = i * 4;
-            w[i] = u32::from_be_bytes([
+            *word = u32::from_be_bytes([
                 chunk[base],
                 chunk[base + 1],
                 chunk[base + 2],
@@ -1537,9 +1609,17 @@ impl SimHostAdapter {
     }
 
     /// Registers a deterministic HTTP response for `(method, url)`.
-    pub fn register_http_route(&self, method: HttpMethod, url: impl Into<String>, response: HttpResponse) {
+    pub fn register_http_route(
+        &self,
+        method: HttpMethod,
+        url: impl Into<String>,
+        response: HttpResponse,
+    ) {
         let mut st = self.lock_state();
-        st.http_routes.entry(method).or_default().insert(url.into(), response);
+        st.http_routes
+            .entry(method)
+            .or_default()
+            .insert(url.into(), response);
     }
 
     /// Configures whether plain `http://` URLs are accepted in simulation (defaults to `false`).
@@ -1642,7 +1722,10 @@ fn is_numeric_label(label: &str) -> bool {
     if label.is_empty() {
         return false;
     }
-    if let Some(hex) = label.strip_prefix("0x").or_else(|| label.strip_prefix("0X")) {
+    if let Some(hex) = label
+        .strip_prefix("0x")
+        .or_else(|| label.strip_prefix("0X"))
+    {
         !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
     } else {
         label.bytes().all(|b| b.is_ascii_digit())
@@ -1678,7 +1761,10 @@ fn eq_or_subdomain_ignore_ascii_case(host: &str, domain: &str) -> bool {
 }
 
 fn is_ssrf_blocked_url(url: &str) -> bool {
-    if url.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace()) {
+    if url
+        .bytes()
+        .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
         return true;
     }
     let bytes = url.as_bytes();
@@ -1747,19 +1833,20 @@ fn is_ssrf_blocked_url(url: &str) -> bool {
         return is_blocked_ipv4(v4);
     }
 
-    if is_obfuscated_ip_host(host_clean) {
-        return true;
-    }
-
-    false
+    is_obfuscated_ip_host(host_clean)
 }
 
 impl HttpHostPort for SimHostAdapter {
-    fn execute(&mut self, request: HttpRequest) -> Result<IngressTainted<HttpResponse>, HttpPortError> {
+    fn execute(
+        &mut self,
+        request: HttpRequest,
+    ) -> Result<IngressTainted<HttpResponse>, HttpPortError> {
         let (inject_panic, result) = {
             let mut st = self.lock_state();
             st.monotonic_ns = st.monotonic_ns.saturating_add(1_000);
             st.record_trace(0x01, request.url.as_bytes());
+            let timeout_bps = st.faults.http_timeout_bps;
+            let timeout_hit = st.rng.chance_bps(timeout_bps);
             if st.should_inject_panic() {
                 (true, Err(HttpPortError::TransportFailure(String::new())))
             } else if !request.url.starts_with("https://")
@@ -1768,7 +1855,7 @@ impl HttpHostPort for SimHostAdapter {
                 (false, Err(HttpPortError::InvalidScheme(request.url)))
             } else if is_ssrf_blocked_url(&request.url) {
                 (false, Err(HttpPortError::SsrfBlocked(request.url)))
-            } else if { let bps = st.faults.http_timeout_bps; st.rng.chance_bps(bps) } {
+            } else if timeout_hit {
                 (
                     false,
                     Err(HttpPortError::Timeout {
@@ -1840,9 +1927,11 @@ impl DbHostPort for SimHostAdapter {
             let mut st = self.lock_state();
             st.monotonic_ns = st.monotonic_ns.saturating_add(1_000);
             st.record_trace(0x0202, query.sql.as_bytes());
+            let conflict_bps = st.faults.db_conflict_bps;
+            let conflict_hit = st.rng.chance_bps(conflict_bps);
             if st.should_inject_panic() {
                 (true, Err(DbPortError::SerializationConflict))
-            } else if { let bps = st.faults.db_conflict_bps; st.rng.chance_bps(bps) } {
+            } else if conflict_hit {
                 (false, Err(DbPortError::SerializationConflict))
             } else {
                 let trimmed = query.sql.trim();
@@ -1877,9 +1966,7 @@ impl DbHostPort for SimHostAdapter {
                         ),
                         None => (
                             false,
-                            Err(DbPortError::TxNotFound(
-                                query.tx_id.map_or(0, |t| t.0),
-                            )),
+                            Err(DbPortError::TxNotFound(query.tx_id.map_or(0, |t| t.0))),
                         ),
                     }
                 } else if verb_raw.eq_ignore_ascii_case("INSERT") {
@@ -1993,8 +2080,13 @@ impl EventBusHostPort for SimHostAdapter {
             let mut st = self.lock_state();
             st.monotonic_ns = st.monotonic_ns.saturating_add(500);
             st.record_trace(0x0301, event.topic.as_bytes());
+            let drop_bps = st.faults.event_drop_bps;
+            let drop_hit = st.rng.chance_bps(drop_bps);
             if st.should_inject_panic() {
-                (true, Err(EventBusPortError::BrokerUnavailable(String::new())))
+                (
+                    true,
+                    Err(EventBusPortError::BrokerUnavailable(String::new())),
+                )
             } else if event.topic.trim().is_empty() {
                 (false, Err(EventBusPortError::InvalidTopic(event.topic)))
             } else if event.payload.len() > MAX_EVENT_PAYLOAD_BYTES {
@@ -2014,7 +2106,7 @@ impl EventBusHostPort for SimHostAdapter {
                         event.idempotency_key,
                     )),
                 )
-            } else if { let bps = st.faults.event_drop_bps; st.rng.chance_bps(bps) } {
+            } else if drop_hit {
                 (
                     false,
                     Err(EventBusPortError::BrokerUnavailable(
@@ -2025,8 +2117,9 @@ impl EventBusHostPort for SimHostAdapter {
                 if !event.idempotency_key.is_empty() {
                     st.seen_event_keys.insert(event.idempotency_key);
                 }
-                let partition = (fnv1a_mix_bytes(FNV1A_OFFSET_BASIS, event.partition_key.as_bytes())
-                    % 8) as u32;
+                let partition =
+                    (fnv1a_mix_bytes(FNV1A_OFFSET_BASIS, event.partition_key.as_bytes()) % 8)
+                        as u32;
                 let offset = if let Some(queue) = st.event_topics.get_mut(event.topic.as_str()) {
                     let offset = queue.len() as u64;
                     queue.push(PolledEvent {
@@ -2039,15 +2132,14 @@ impl EventBusHostPort for SimHostAdapter {
                     });
                     offset
                 } else {
-                    let mut queue = Vec::with_capacity(1);
-                    queue.push(PolledEvent {
+                    let queue = vec![PolledEvent {
                         topic: event.topic.clone(),
                         partition,
                         offset: 0,
                         partition_key: event.partition_key,
                         payload: event.payload,
                         headers: event.headers,
-                    });
+                    }];
                     st.event_topics.insert(event.topic.clone(), queue);
                     0
                 };
@@ -2086,7 +2178,8 @@ impl EventBusHostPort for SimHostAdapter {
         }
         let cursor = *st.event_read_cursors.get(topic).unwrap_or(&0);
         let now_ns = st.utc_ns;
-        let tainted: Vec<IngressTainted<PolledEvent>> = if let Some(q) = st.event_topics.get(topic) {
+        let tainted: Vec<IngressTainted<PolledEvent>> = if let Some(q) = st.event_topics.get(topic)
+        {
             let available = q.len().saturating_sub(cursor);
             let take_count = available.min(max_records);
             let mut out = Vec::with_capacity(take_count);
@@ -2586,7 +2679,7 @@ pub fn run_sim_dst_parity_session(
         // 2. Clock + Decimal + Crypto deterministic receipt
         let _ = registry.clock_now_monotonic_ns();
         let _ = registry.clock_now_utc_ns();
-        let _ = registry.decimal_add(FixedDecimal::new(250_00, 2), FixedDecimal::new(0, 2));
+        let _ = registry.decimal_add(FixedDecimal::new(25_000, 2), FixedDecimal::new(0, 2));
         let receipt_hex = match registry.crypto_hash(
             HashAlgorithm::Sha256,
             "gift.dst.receipt",
@@ -2639,7 +2732,10 @@ pub fn run_sim_dst_parity_session(
                         reason: "sim_host_fault_or_panic".to_string(),
                     },
                 );
-                if matches!(ledger.state(voucher_id), Some(BelnapVoucherState::Aborted { .. })) {
+                if matches!(
+                    ledger.state(voucher_id),
+                    Some(BelnapVoucherState::Aborted { .. })
+                ) {
                     aborted_vouchers += 1;
                 }
             }
@@ -2683,10 +2779,9 @@ pub mod sota_production_adapters {
         CryptoPortError, DbHostPort, DbPortError, DbQuery, DbQueryResult, DbRow, DbTxToken,
         DbValue, DecimalHostPort, DecimalPortError, EventBusHostPort, FixedDecimal, HashAlgorithm,
         HostAdapterOutcome, HostPortKind, HttpHostPort, HttpMethod, HttpPortError, HttpRequest,
-        HttpResponse, IngressTainted, MAX_DECIMAL_SCALE, MAX_HTTP_RESPONSE_BYTES, MonotonicClockPort,
-        MonotonicInstantNs,
-        RoundingMode, TlsPeerIdentity, UtcTimestampNs, ZoneCHostAdapterRegistry, catch_host_panic,
-        is_ssrf_blocked_url, pow10_i128,
+        HttpResponse, IngressTainted, MAX_DECIMAL_SCALE, MAX_HTTP_RESPONSE_BYTES,
+        MonotonicClockPort, MonotonicInstantNs, RoundingMode, TlsPeerIdentity, UtcTimestampNs,
+        ZoneCHostAdapterRegistry, catch_host_panic, is_ssrf_blocked_url, pow10_i128,
     };
     use rust_decimal::{Decimal, RoundingStrategy};
     use serde::Deserialize;
@@ -2824,8 +2919,8 @@ pub mod sota_production_adapters {
 
     impl MonotonicClockPort for JiffClockAdapter {
         fn now_monotonic_ns(&mut self) -> Result<MonotonicInstantNs, ClockPortError> {
-            let elapsed_ns =
-                u64::try_from(self.origin.elapsed().as_nanos()).map_err(|_| ClockPortError::Overflow)?;
+            let elapsed_ns = u64::try_from(self.origin.elapsed().as_nanos())
+                .map_err(|_| ClockPortError::Overflow)?;
             let observed = elapsed_ns
                 .checked_add(self.synthetic_offset_ns)
                 .ok_or(ClockPortError::Overflow)?;
@@ -2900,7 +2995,9 @@ pub mod sota_production_adapters {
             raw: &str,
             origin_tag: impl Into<String>,
         ) -> HostAdapterOutcome<IngressTainted<FixedDecimal>, DecimalPortError> {
-            run_firewalled_tainted(HostPortKind::Decimal, "parse", origin_tag, || self.parse(raw))
+            run_firewalled_tainted(HostPortKind::Decimal, "parse", origin_tag, || {
+                self.parse(raw)
+            })
         }
 
         /// Firewalled exact division returning `HostAdapterOutcome`.
@@ -2931,21 +3028,33 @@ pub mod sota_production_adapters {
             Ok(Self::from_rust_decimal(dec))
         }
 
-        fn add(&self, lhs: FixedDecimal, rhs: FixedDecimal) -> Result<FixedDecimal, DecimalPortError> {
+        fn add(
+            &self,
+            lhs: FixedDecimal,
+            rhs: FixedDecimal,
+        ) -> Result<FixedDecimal, DecimalPortError> {
             let a = Self::to_rust_decimal(lhs)?;
             let b = Self::to_rust_decimal(rhs)?;
             let sum = a.checked_add(b).ok_or(DecimalPortError::Overflow)?;
             Ok(Self::from_rust_decimal(sum))
         }
 
-        fn sub(&self, lhs: FixedDecimal, rhs: FixedDecimal) -> Result<FixedDecimal, DecimalPortError> {
+        fn sub(
+            &self,
+            lhs: FixedDecimal,
+            rhs: FixedDecimal,
+        ) -> Result<FixedDecimal, DecimalPortError> {
             let a = Self::to_rust_decimal(lhs)?;
             let b = Self::to_rust_decimal(rhs)?;
             let diff = a.checked_sub(b).ok_or(DecimalPortError::Overflow)?;
             Ok(Self::from_rust_decimal(diff))
         }
 
-        fn mul(&self, lhs: FixedDecimal, rhs: FixedDecimal) -> Result<FixedDecimal, DecimalPortError> {
+        fn mul(
+            &self,
+            lhs: FixedDecimal,
+            rhs: FixedDecimal,
+        ) -> Result<FixedDecimal, DecimalPortError> {
             let a = Self::to_rust_decimal(lhs)?;
             let b = Self::to_rust_decimal(rhs)?;
             let prod = a.checked_mul(b).ok_or(DecimalPortError::Overflow)?;
@@ -3200,10 +3309,12 @@ pub mod sota_production_adapters {
                 request.headers.len() + usize::from(request.idempotency_key.is_some()),
             );
             for (k, v) in &request.headers {
-                let name = reqwest::header::HeaderName::from_str(k)
-                    .map_err(|e| HttpPortError::TransportFailure(format!("invalid header '{k}': {e}")))?;
-                let value = reqwest::header::HeaderValue::from_str(v)
-                    .map_err(|e| HttpPortError::TransportFailure(format!("invalid header value: {e}")))?;
+                let name = reqwest::header::HeaderName::from_str(k).map_err(|e| {
+                    HttpPortError::TransportFailure(format!("invalid header '{k}': {e}"))
+                })?;
+                let value = reqwest::header::HeaderValue::from_str(v).map_err(|e| {
+                    HttpPortError::TransportFailure(format!("invalid header value: {e}"))
+                })?;
                 header_map.insert(name, value);
             }
             if let Some(ref idem_key) = request.idempotency_key {
@@ -3326,7 +3437,9 @@ pub mod sota_production_adapters {
                 adapter_view.execute_async(request).await
             })
             .ok_or_else(|| {
-                HttpPortError::TransportFailure("async runtime bridge dropped HTTP future".to_string())
+                HttpPortError::TransportFailure(
+                    "async runtime bridge dropped HTTP future".to_string(),
+                )
             })?
         }
     }
@@ -3467,7 +3580,9 @@ pub mod sota_production_adapters {
         ) -> Result<IngressTainted<DbQueryResult>, DbPortError> {
             let trimmed = query.sql.trim();
             if trimmed.is_empty() {
-                return Err(DbPortError::QueryRejected("SQL query must not be empty".to_string()));
+                return Err(DbPortError::QueryRejected(
+                    "SQL query must not be empty".to_string(),
+                ));
             }
             let is_read = Self::is_read_statement(trimmed);
             if query.read_only && !is_read {
@@ -3508,7 +3623,10 @@ pub mod sota_production_adapters {
                 None => {
                     let q = Self::bind_params(trimmed, &query.params);
                     if returns_rows {
-                        let pg_rows = q.fetch_all(&self.pool).await.map_err(Self::map_sqlx_error)?;
+                        let pg_rows = q
+                            .fetch_all(&self.pool)
+                            .await
+                            .map_err(Self::map_sqlx_error)?;
                         let rows: Vec<DbRow> = pg_rows.iter().map(Self::decode_pg_row).collect();
                         let rows_affected = if is_read { 0 } else { rows.len() as u64 };
                         DbQueryResult {
@@ -3569,7 +3687,9 @@ pub mod sota_production_adapters {
                 ));
             };
             drive_with_bridge(bridge.as_ref(), self.begin_tx_async()).ok_or_else(|| {
-                DbPortError::ConnectionFailed("async runtime bridge dropped begin_tx future".to_string())
+                DbPortError::ConnectionFailed(
+                    "async runtime bridge dropped begin_tx future".to_string(),
+                )
             })?
         }
 
@@ -3581,7 +3701,9 @@ pub mod sota_production_adapters {
                 ));
             };
             drive_with_bridge(bridge.as_ref(), self.query_async(query)).ok_or_else(|| {
-                DbPortError::ConnectionFailed("async runtime bridge dropped query future".to_string())
+                DbPortError::ConnectionFailed(
+                    "async runtime bridge dropped query future".to_string(),
+                )
             })?
         }
 
@@ -3593,7 +3715,9 @@ pub mod sota_production_adapters {
                 ));
             };
             drive_with_bridge(bridge.as_ref(), self.commit_tx_async(tx)).ok_or_else(|| {
-                DbPortError::ConnectionFailed("async runtime bridge dropped commit_tx future".to_string())
+                DbPortError::ConnectionFailed(
+                    "async runtime bridge dropped commit_tx future".to_string(),
+                )
             })?
         }
 
@@ -3896,8 +4020,8 @@ pub mod sota_production_adapters {
 
     #[cfg(test)]
     mod sota_tests {
-        use super::*;
         use super::super::verify_ingress;
+        use super::*;
 
         #[test]
         fn test_jiff_clock_and_firewall_taint() {
@@ -3998,7 +4122,8 @@ pub mod sota_production_adapters {
             )
             .expect("encode jwt");
 
-            let mut auth = SotaAuthAdapter::from_hs256_secret(secret, Some("gift-auth".to_string()));
+            let mut auth =
+                SotaAuthAdapter::from_hs256_secret(secret, Some("gift-auth".to_string()));
             let tainted = auth
                 .verify_jwt_firewalled(&token, "gift-ledger", 1_700_000_100)
                 .ok()
@@ -4163,10 +4288,7 @@ mod tests {
             Box::new(sim),
         );
 
-        let tx = reg
-            .db_begin_tx()
-            .ok()
-            .expect("begin_tx must succeed");
+        let tx = reg.db_begin_tx().ok().expect("begin_tx must succeed");
         let out = reg.db_query(DbQuery {
             sql: "SELECT accounts".to_string(),
             params: Vec::new(),
@@ -4455,15 +4577,17 @@ mod tests {
 
     #[test]
     fn test_sim_host_adapter_dst_replay_determinism_and_conservation() {
-        let report_a = run_sim_dst_parity_session(0xCAFE_BABE_0001, 128, SimFaultConfig::dst_chaos());
-        let report_b = run_sim_dst_parity_session(0xCAFE_BABE_0001, 128, SimFaultConfig::dst_chaos());
+        let report_a =
+            run_sim_dst_parity_session(0xCAFE_BABE_0001, 128, SimFaultConfig::dst_chaos());
+        let report_b =
+            run_sim_dst_parity_session(0xCAFE_BABE_0001, 128, SimFaultConfig::dst_chaos());
 
-        assert_eq!(report_a, report_b, "identical seed must yield bit-exact DST replay");
-        assert!(report_a.conservation_ok);
         assert_eq!(
-            report_a.committed_vouchers + report_a.aborted_vouchers,
-            128
+            report_a, report_b,
+            "identical seed must yield bit-exact DST replay"
         );
+        assert!(report_a.conservation_ok);
+        assert_eq!(report_a.committed_vouchers + report_a.aborted_vouchers, 128);
         assert!(report_a.telemetry.contained_panics > 0);
         assert!(report_a.telemetry.typed_err_calls > 0);
     }

@@ -11,20 +11,24 @@
 //! `10_000 bps = 100%`) and ordered collections (`BTreeMap`, `BTreeSet`, `Vec`).
 //!
 //! Responsibilities:
-//! 1. **`SpeedCostVector`**: 6-dimensional exact `u64` runtime cost model
+//!
+//!   **`SpeedCostVector`**: 6-dimensional exact `u64` runtime cost model
 //!    (lower is better) tracking `estimated_cycles`, `heap_allocations`,
 //!    `dynamic_dispatches`, `branch_mispredict_risk`, `l1d_cache_lines`, and
 //!    `stack_frame_bytes`.
-//! 2. **`ParetoObjectiveVector`**: 4-dimensional multi-objective quality vector
+//!
+//!   **`ParetoObjectiveVector`**: 4-dimensional multi-objective quality vector
 //!    (higher is better, `0..=10_000` bps) unifying `speed_score_bps`,
 //!    `safety_score_bps`, `determinism_score_bps`, and `ejectability_score_bps`.
-//! 3. **`estimate_rust0_speed_cost`**: deterministic static analyzer over emitted
+//!
+//!   **`estimate_rust0_speed_cost`**: deterministic static analyzer over emitted
 //!    Rust-0 source code scoring `wrapping_*` vs `checked_*`, `.clone()`,
 //!    `Vec::new` / `Box::new` heap allocations, `dyn ` trait objects,
 //!    `match` / `if` branch sites, `chunks_exact` vectorized slices,
 //!    `#[repr(align(128))]` / `#[repr(C, align(64))]` cache-line alignment,
 //!    and `const fn` compile-time evaluability.
-//! 4. **`pareto_dominates` & `compare_baseline_vs_optimized_speed`**: strict
+//!
+//!   **`pareto_dominates` & `compare_baseline_vs_optimized_speed`**: strict
 //!    multi-objective Pareto dominance predicate, exact integer `speedup_bps`
 //!    computation, zero-regression verification, and multi-candidate Pareto
 //!    frontier extraction.
@@ -441,12 +445,12 @@ pub const fn speed_cost_to_score_bps(cost: &SpeedCostVector) -> u64 {
 /// perturbs cost accounting.
 pub fn analyze_rust0_speed_features(rust_source: &str) -> Rust0SpeedFeatureCounts {
     let cleaned = strip_comments_and_strings(rust_source);
-    let mut counts = Rust0SpeedFeatureCounts::default();
-
-    // Attribute-level patterns (normalized by removing whitespace inside `#[...]`).
-    counts.aligned_repr_attrs = count_aligned_repr_attrs(&cleaned);
-    counts.inline_hints = count_attr_prefix(&cleaned, "#[inline");
-    counts.cold_hints = count_attr_exact(&cleaned, "#[cold]");
+    let mut counts = Rust0SpeedFeatureCounts {
+        aligned_repr_attrs: count_aligned_repr_attrs(&cleaned),
+        inline_hints: count_attr_prefix(&cleaned, "#[inline"),
+        cold_hints: count_attr_exact(&cleaned, "#[cold]"),
+        ..Rust0SpeedFeatureCounts::default()
+    };
 
     // Method & constructor call patterns.
     counts.wrapping_ops = count_ident_prefix_calls(&cleaned, "wrapping_");
@@ -525,7 +529,11 @@ pub const fn cost_from_features(features: &Rust0SpeedFeatureCounts) -> SpeedCost
     let branch_savings = features
         .chunks_exact_calls
         .saturating_mul(BRANCH_RISK_CHUNKS_EXACT_SAVING)
-        .saturating_add(features.cold_hints.saturating_mul(BRANCH_RISK_COLD_HINT_SAVING));
+        .saturating_add(
+            features
+                .cold_hints
+                .saturating_mul(BRANCH_RISK_COLD_HINT_SAVING),
+        );
     let branch_mispredict_risk = raw_branch_risk.saturating_sub(branch_savings);
 
     // Stack frame bytes: runtime fn overhead + local bindings + fixed-size arrays, 8-byte aligned.
@@ -574,7 +582,11 @@ pub const fn cost_from_features(features: &Rust0SpeedFeatureCounts) -> SpeedCost
                 .const_fn_decls
                 .saturating_mul(CYCLES_CONST_FN_SAVING),
         )
-        .saturating_add(features.inline_hints.saturating_mul(CYCLES_INLINE_HINT_SAVING));
+        .saturating_add(
+            features
+                .inline_hints
+                .saturating_mul(CYCLES_INLINE_HINT_SAVING),
+        );
 
     // Preserve a non-zero cycle floor of 1 whenever any executable code exists.
     let has_code = features.runtime_fn_decls > 0
@@ -621,8 +633,8 @@ pub fn score_rust0_objectives(rust_source: &str, cost: &SpeedCostVector) -> Pare
     let expect_calls = count_method_call(&cleaned, "expect");
     let panic_macros = count_substring(&cleaned, concat!("panic", "!("));
     let transmute_calls = count_substring(&cleaned, "transmute");
-    let raw_ptrs = count_substring(&cleaned, "*mut ")
-        .saturating_add(count_substring(&cleaned, "*const "));
+    let raw_ptrs =
+        count_substring(&cleaned, "*mut ").saturating_add(count_substring(&cleaned, "*const "));
     let safety_penalty = unsafe_tokens
         .saturating_mul(2_500)
         .saturating_add(unwrap_calls.saturating_mul(400))
@@ -638,8 +650,8 @@ pub fn score_rust0_objectives(rust_source: &str, cost: &SpeedCostVector) -> Pare
         .saturating_add(count_substring(&cleaned, "BuildHasher"));
     let nondet_time = count_substring(&cleaned, "SystemTime")
         .saturating_add(count_substring(&cleaned, "Instant::now"));
-    let nondet_rng = count_substring(&cleaned, "thread_rng")
-        .saturating_add(count_substring(&cleaned, "rand::"));
+    let nondet_rng =
+        count_substring(&cleaned, "thread_rng").saturating_add(count_substring(&cleaned, "rand::"));
     let nondet_penalty = nondet_hash
         .saturating_mul(2_000)
         .saturating_add(nondet_time.saturating_mul(1_500))
@@ -1206,12 +1218,12 @@ fn estimate_fixed_array_bytes(tokens: &[String]) -> u64 {
     while i + 4 < tokens.len() {
         if tokens[i] == "[" && tokens[i + 2] == ";" && tokens[i + 4] == "]" {
             let elem_bytes = primitive_type_bytes(tokens[i + 1].as_str());
-            if elem_bytes > 0 {
-                if let Some(count) = parse_decimal_u64(tokens[i + 3].as_str()) {
-                    total_bytes = total_bytes.saturating_add(elem_bytes.saturating_mul(count));
-                    i += 5;
-                    continue;
-                }
+            if elem_bytes > 0
+                && let Some(count) = parse_decimal_u64(tokens[i + 3].as_str())
+            {
+                total_bytes = total_bytes.saturating_add(elem_bytes.saturating_mul(count));
+                i += 5;
+                continue;
             }
         }
         i += 1;

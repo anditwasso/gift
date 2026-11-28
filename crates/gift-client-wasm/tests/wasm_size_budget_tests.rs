@@ -122,7 +122,9 @@ fn gift_client_wasm_declares_zero_external_dependencies() {
         if line.starts_with('[') {
             in_deps = matches!(
                 line,
-                "[dependencies]" | "[build-dependencies]" | "[target.'cfg(target_arch = \"wasm32\")'.dependencies]"
+                "[dependencies]"
+                    | "[build-dependencies]"
+                    | "[target.'cfg(target_arch = \"wasm32\")'.dependencies]"
             );
             continue;
         }

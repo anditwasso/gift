@@ -5,14 +5,19 @@
 //! Gift v1.0 **Bounded Loops & Fused `|>` Pipeline Lowering** to Zero-Alloc Rust Iterators.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Zone A (`core_m0`) totality enforcement: rejects unbounded `while` loops lacking both a
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Zone A (`core_m0`) totality enforcement: rejects unbounded `while` loops lacking both a
 //!   `decreases` rank expression and a `max_iters` fuel cap with [`ERR_LOOP_UNBOUNDED`]
 //!   (`"E-LOOP-UNBOUNDED"`).
-//! - Deterministic lowering of `ForRange` loops to `for <var> in <start>i128..<end>i128 { ... }`
+//!
+//!   Deterministic lowering of `ForRange` loops to `for <var> in <start>i128..<end>i128 { ... }`
 //!   and `WhileBounded` loops to fuel/rank-guarded Rust loops.
-//! - Zero-allocation fused pipeline lowering (`|>`) to chained `.iter().copied().map(...).filter(...).sum::<i128>()`
+//!
+//!   Zero-allocation fused pipeline lowering (`|>`) to chained `.iter().copied().map(...).filter(...).sum::<i128>()`
 //!   iterator adapters with no intermediate `Vec` allocations.
 
 use serde::{Deserialize, Serialize};
@@ -132,8 +137,10 @@ fn indent_body(body: &str, spaces: usize) -> String {
 /// (`"E-LOOP-UNBOUNDED"`).
 ///
 /// # Lowering Rules
-/// - [`LoopSpec::ForRange`] lowers to `for <var> in <start>i128..<end>i128 { ... }`.
-/// - [`LoopSpec::WhileBounded`] lowers to a fuel- and/or rank-guarded Rust `while` loop
+///
+///   [`LoopSpec::ForRange`] lowers to `for <var> in <start>i128..<end>i128 { ... }`.
+///
+///   [`LoopSpec::WhileBounded`] lowers to a fuel- and/or rank-guarded Rust `while` loop
 ///   wrapped in a hygienic block `{ ... }` so guard variables cannot collide with user bindings.
 pub fn lower_loop_to_rust(spec: &LoopSpec, zone_a: bool) -> Result<String, String> {
     match spec {

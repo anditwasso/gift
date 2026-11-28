@@ -5,18 +5,25 @@
 //! Live `rustc` Verifier for Stage 6A Rust-0 and Embedded `#![no_std]` Artifacts.
 //!
 //! Verifies that for any valid single-file or multi-file `.gift` program, BOTH:
-//! 1. The Stage 6A `#![forbid(unsafe_code)]` Rust-0 `lib.rs` artifact, AND
-//! 2. The embedded `#![no_std]` (`PTR=4`, `<= 16 KiB` static stack budget) Rust artifact
+//!
+//!
+//!   The Stage 6A `#![forbid(unsafe_code)]` Rust-0 `lib.rs` artifact, AND
+//!
+//!   The embedded `#![no_std]` (`PTR=4`, `<= 16 KiB` static stack budget) Rust artifact
 //!    emitted by [`crate::spine_multitarget_emitter`]
 //! compile cleanly with **zero warnings and zero errors** under a live invocation of:
 //! `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings`.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Unique per-invocation temporary directories under `std::env::temp_dir()`
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Unique per-invocation temporary directories under `std::env::temp_dir()`
 //!   (PID + atomic counter) with guaranteed RAII cleanup via `fs::remove_dir_all`
-//! - Pure `std` + existing `gift-v1-frontend` modules only
-//! - Strictly deterministic canonicalization and reporting (Rust 2024 clean)
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules only
+//!
+//!   Strictly deterministic canonicalization and reporting (Rust 2024 clean)
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -78,9 +85,12 @@ impl Drop for TempDirGuard {
 
 /// Deterministically canonicalizes an emitted embedded `#![no_std]` Rust module
 /// so it compiles cleanly under `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings`:
-/// - Preserves `#![no_std]` and `#![forbid(unsafe_code)]` at the crate root.
-/// - Strips any `#[panic_handler]` item (which is disallowed in `--crate-type lib` on host targets).
-/// - Promotes any un-indented private `struct`, `enum`, `fn`, `const fn`, or `type`
+///
+///   Preserves `#![no_std]` and `#![forbid(unsafe_code)]` at the crate root.
+///
+///   Strips any `#[panic_handler]` item (which is disallowed in `--crate-type lib` on host targets).
+///
+///   Promotes any un-indented private `struct`, `enum`, `fn`, `const fn`, or `type`
 ///   items to `pub` so exported state structs, command enums, and `step_in_place` /
 ///   pure functions never trigger `dead_code` lints under `-D warnings`.
 pub fn prepare_nostd_lib_for_live_rustc(no_std_rs: &str) -> String {
@@ -131,16 +141,16 @@ pub fn prepare_nostd_lib_for_live_rustc(no_std_rs: &str) -> String {
         }
 
         // Promote un-indented private top-level items to `pub` (preserving `const _: () = ...`).
-        if !line.starts_with(' ') && !line.starts_with('\t') {
-            if line.starts_with("struct ")
+        if !line.starts_with(' ')
+            && !line.starts_with('\t')
+            && (line.starts_with("struct ")
                 || line.starts_with("enum ")
                 || line.starts_with("fn ")
                 || line.starts_with("const fn ")
-                || line.starts_with("type ")
-            {
-                output_lines.push(format!("pub {line}"));
-                continue;
-            }
+                || line.starts_with("type "))
+        {
+            output_lines.push(format!("pub {line}"));
+            continue;
         }
 
         output_lines.push(line.to_owned());
@@ -206,7 +216,8 @@ fn verify_bundle_with_live_rustc(
         diagnostics.push("Stage 6A Rust-0 lib.rs is missing `#![forbid(unsafe_code)]`".to_owned());
     }
     if !nostd_has_forbid {
-        diagnostics.push("Embedded no_std artifact is missing `#![forbid(unsafe_code)]`".to_owned());
+        diagnostics
+            .push("Embedded no_std artifact is missing `#![forbid(unsafe_code)]`".to_owned());
     }
 
     let nostd_attribute_verified =
@@ -351,11 +362,7 @@ fn sanitize_crate_ident(raw: &str) -> String {
     if trimmed.is_empty() {
         return "gift_crate".to_owned();
     }
-    if trimmed
-        .chars()
-        .next()
-        .is_some_and(|ch| ch.is_ascii_digit())
-    {
+    if trimmed.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
         format!("gift_{trimmed}")
     } else {
         trimmed
@@ -478,12 +485,11 @@ fn spin(n: Int) -> Int {
 }
 "#;
 
-        let diags = verify_live_rustc_nostd_and_rust0_source(
-            "rec_cycle",
-            "rec.gift",
-            recursive_gift,
-        )
-        .expect_err("direct recursion violating PTR=4 stack bound must be rejected before emission");
+        let diags =
+            verify_live_rustc_nostd_and_rust0_source("rec_cycle", "rec.gift", recursive_gift)
+                .expect_err(
+                    "direct recursion violating PTR=4 stack bound must be rejected before emission",
+                );
 
         assert!(!diags.is_empty());
         assert!(

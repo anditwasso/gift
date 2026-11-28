@@ -17,12 +17,12 @@ pub mod bitemporal_chisholm;
 pub mod dbsp_zset;
 #[path = "schema/epoch_migration_4d.rs"]
 pub mod epoch_migration_4d;
-#[path = "schema/p1_epoch_migration_checker.rs"]
-pub mod p1_epoch_migration_checker;
 #[path = "distributed/escrow_crdt.rs"]
 pub mod escrow_crdt;
 #[path = "distributed/gftrec01_replay.rs"]
 pub mod gftrec01_replay;
+#[path = "schema/p1_epoch_migration_checker.rs"]
+pub mod p1_epoch_migration_checker;
 #[path = "causal/projection.rs"]
 pub mod projection;
 pub use projection as pass5_causal_ui;
@@ -112,7 +112,10 @@ impl fmt::Display for LedgerError {
                 "insufficient available budget: available={available}, requested={requested}"
             ),
             LedgerError::ForbiddenAutoVoidOnUnknown => {
-                write!(f, "auto-void is strictly forbidden while voucher is in UnknownDisconnect")
+                write!(
+                    f,
+                    "auto-void is strictly forbidden while voucher is in UnknownDisconnect"
+                )
             }
             LedgerError::ForbiddenCtdOnUnknown => {
                 write!(
@@ -364,9 +367,7 @@ impl VoucherLedger {
             .ok_or(LedgerError::VoucherNotFound(voucher_id))?;
 
         match record.state {
-            BelnapVoucherState::UnknownDisconnect { .. } => {
-                Err(LedgerError::ForbiddenCtdOnUnknown)
-            }
+            BelnapVoucherState::UnknownDisconnect { .. } => Err(LedgerError::ForbiddenCtdOnUnknown),
             BelnapVoucherState::Committed { .. } => {
                 if record.tier == EffectTier::OpaqueIrreversible {
                     return Err(LedgerError::ForbiddenCtdOnIrreversible);
@@ -975,19 +976,19 @@ fn fnv1a_mix_u64(mut hash: u64, value: u64) -> u64 {
 }
 
 // Integrated runtime ledger modules
+#[path = "temporal/bitemporal_audit.rs"]
+pub mod bitemporal_audit;
+#[path = "distributed/cps_async_bridge.rs"]
+pub mod cps_async_bridge;
 #[path = "collections/det_collections.rs"]
 pub mod det_collections;
 #[path = "collections/slice_ref.rs"]
 pub mod slice_ref;
-#[path = "distributed/cps_async_bridge.rs"]
-pub mod cps_async_bridge;
-#[path = "temporal/bitemporal_audit.rs"]
-pub mod bitemporal_audit;
 pub use bitemporal_audit as bitemporal_chisholm_v27;
-#[path = "schema/schema_lens.rs"]
-pub mod schema_lens;
 #[path = "temporal/calm_epoch.rs"]
 pub mod calm_epoch;
+#[path = "schema/schema_lens.rs"]
+pub mod schema_lens;
 
 // E-09 / SPEC-M5 1,000-seed deterministic simulation testing (DST) harness
 #[path = "distributed/dst_1000_harness.rs"]

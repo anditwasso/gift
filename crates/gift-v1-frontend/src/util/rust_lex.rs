@@ -239,10 +239,14 @@ fn scan_block_comment_end(bytes: &[u8], start: usize) -> usize {
 /// and character literals (`'a'`, `'\n'`, `b'a'`) from `src`.
 ///
 /// Guarantees:
-/// - 100% UTF-8 safe: multi-byte characters outside comments/strings are preserved verbatim.
-/// - Preserves `\n` after line comments so line structure remains intact.
-/// - Preserves Rust lifetimes (`'a`, `'static`) untouched.
-/// - Replaces stripped block comments, strings, and char literals with a single ASCII space
+///
+///   100% UTF-8 safe: multi-byte characters outside comments/strings are preserved verbatim.
+///
+///   Preserves `\n` after line comments so line structure remains intact.
+///
+///   Preserves Rust lifetimes (`'a`, `'static`) untouched.
+///
+///   Replaces stripped block comments, strings, and char literals with a single ASCII space
 ///   so adjacent tokens never fuse.
 pub fn strip_rust_comments_and_strings(src: &str) -> String {
     let bytes = src.as_bytes();
@@ -361,9 +365,8 @@ pub fn find_matching_delimiter(src: &str, open_idx: usize, open: u8, close: u8) 
 #[cfg(test)]
 mod tests {
     use super::{
-        align_up, align_up_u64, find_matching_delimiter, is_ident_continue,
-        is_ident_continue_char, is_ident_start, is_ident_start_char,
-        strip_rust_comments_and_strings,
+        align_up, align_up_u64, find_matching_delimiter, is_ident_continue, is_ident_continue_char,
+        is_ident_start, is_ident_start_char, strip_rust_comments_and_strings,
     };
 
     #[test]
@@ -429,7 +432,8 @@ mod tests {
 
     #[test]
     fn test_find_matching_delimiter_skips_strings_comments_and_chars() {
-        let src = "fn demo() { let s = r#\"}}}\"#; let c = '}'; /* } */ let inner = { 1 + 2 }; } tail";
+        let src =
+            "fn demo() { let s = r#\"}}}\"#; let c = '}'; /* } */ let inner = { 1 + 2 }; } tail";
         let open_idx = src.find('{').expect("opening brace exists");
         let close_idx = find_matching_delimiter(src, open_idx, b'{', b'}')
             .expect("matching closing brace exists");
@@ -440,7 +444,10 @@ mod tests {
     fn test_find_matching_delimiter_handles_unclosed_and_invalid_start() {
         let unclosed = "fn broken() { let x = (1 + 2);";
         let open_idx = unclosed.find('{').expect("opening brace exists");
-        assert_eq!(find_matching_delimiter(unclosed, open_idx, b'{', b'}'), None);
+        assert_eq!(
+            find_matching_delimiter(unclosed, open_idx, b'{', b'}'),
+            None
+        );
         assert_eq!(find_matching_delimiter(unclosed, 0, b'{', b'}'), None);
         assert_eq!(find_matching_delimiter(unclosed, 999, b'{', b'}'), None);
     }

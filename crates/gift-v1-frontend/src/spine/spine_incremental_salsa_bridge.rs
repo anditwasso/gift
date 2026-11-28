@@ -8,19 +8,27 @@
 //! Connects [`crate::spine_driver::spine_check_workspace`] and
 //! [`crate::spine_stage1_cst_hir::SourceFile`] directly with
 //! [`crate::salsa_incremental_engine::IncrementalDb`] so multi-file `.gift` workspaces:
-//! - Perform full workspace verification on cold builds,
-//! - Detect body-only edits via `GFI1` 4-hash `(ast_hash, sig_hash, effect_hash, proof_hash)`
+//!
+//!   Perform full workspace verification on cold builds,
+//!
+//!   Detect body-only edits via `GFI1` 4-hash `(ast_hash, sig_hash, effect_hash, proof_hash)`
 //!   fingerprinting and record downstream dependents as early-cutoff cache hits,
-//! - Invalidate and recheck transitive downstream modules whenever a public signature,
+//!
+//!   Invalidate and recheck transitive downstream modules whenever a public signature,
 //!   effect row, proof specification, or module declaration changes, and
-//! - Propagate proof-level [`crate::spine_driver::UnifiedDiagnostic`] errors without
+//!
+//!   Propagate proof-level [`crate::spine_driver::UnifiedDiagnostic`] errors without
 //!   corrupting the last-known-good incremental session state.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing modules in `gift-v1-frontend`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` / `VecDeque` collections
-//! - Rust 2024 edition compliant
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing modules in `gift-v1-frontend`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` / `VecDeque` collections
+//!
+//!   Rust 2024 edition compliant
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -258,10 +266,7 @@ fn transitive_dependents_with_dotted_imports(
     db: &IncrementalDb,
     target_path: &str,
 ) -> BTreeSet<String> {
-    let mut visited: BTreeSet<String> = db
-        .transitive_dependents(target_path)
-        .into_iter()
-        .collect();
+    let mut visited: BTreeSet<String> = db.transitive_dependents(target_path).into_iter().collect();
 
     let mut declared_by_path: BTreeMap<String, String> = BTreeMap::new();
     for (path, rev) in db.files() {
@@ -459,7 +464,10 @@ pub fn add_fee(a: Int, b: Int, bonus: Int) -> Int {
         // Verify GFI1 4-hash orthogonality: ast_hash changed, interface hashes identical.
         assert_ne!(math_hashes_before.ast_hash, math_hashes_after.ast_hash);
         assert_eq!(math_hashes_before.sig_hash, math_hashes_after.sig_hash);
-        assert_eq!(math_hashes_before.effect_hash, math_hashes_after.effect_hash);
+        assert_eq!(
+            math_hashes_before.effect_hash,
+            math_hashes_after.effect_hash
+        );
         assert_eq!(math_hashes_before.proof_hash, math_hashes_after.proof_hash);
         assert_eq!(
             math_hashes_before.gfi1_interface_fingerprint(),
@@ -471,8 +479,14 @@ pub fn add_fee(a: Int, b: Int, bonus: Int) -> Int {
         );
 
         // Downstream compile counts remain untouched while math.gift increments by 1.
-        assert_eq!(session.compile_count("src/math.gift"), math_compiles_before + 1);
-        assert_eq!(session.compile_count("src/ledger.gift"), ledger_compiles_before);
+        assert_eq!(
+            session.compile_count("src/math.gift"),
+            math_compiles_before + 1
+        );
+        assert_eq!(
+            session.compile_count("src/ledger.gift"),
+            ledger_compiles_before
+        );
         assert_eq!(session.compile_count("src/app.gift"), app_compiles_before);
     }
 
@@ -520,7 +534,10 @@ pub fn add_fee(a: Int, b: Int, bonus: Int) -> Int {
             session.compile_count("src/ledger.gift"),
             ledger_compiles_before + 1
         );
-        assert_eq!(session.compile_count("src/app.gift"), app_compiles_before + 1);
+        assert_eq!(
+            session.compile_count("src/app.gift"),
+            app_compiles_before + 1
+        );
     }
 
     #[test]
@@ -546,7 +563,9 @@ pub fn add_fee(a: Int, b: Int) -> Int {
 
         assert!(!diags.is_empty(), "expected at least one UnifiedDiagnostic");
         assert!(
-            diags.iter().any(|d| d.code == "E-SYN-NO-AT-ATTR" && d.file == "src/math.gift"),
+            diags
+                .iter()
+                .any(|d| d.code == "E-SYN-NO-AT-ATTR" && d.file == "src/math.gift"),
             "expected E-SYN-NO-AT-ATTR on src/math.gift, got: {diags:?}"
         );
 

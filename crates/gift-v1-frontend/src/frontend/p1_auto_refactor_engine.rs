@@ -6,12 +6,17 @@
 //! (`@spec(AUTO-REFACTOR-ENGINE)`).
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic ordered collections (`BTreeMap` / `BTreeSet` only)
-//! - Zero floating-point types or operations
-//! - Lossless lexical partitioning so 100% of comments and string literals
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic ordered collections (`BTreeMap` / `BTreeSet` only)
+//!
+//!   Zero floating-point types or operations
+//!
+//!   Lossless lexical partitioning so 100% of comments and string literals
 //!   remain byte-for-byte untouched during identifier renaming and refactoring
-//! - Strict rejection of P-1 reserved keywords and cross-workspace symbol
+//!
+//!   Strict rejection of P-1 reserved keywords and cross-workspace symbol
 //!   collisions (`E-REFACTOR-COLLISION`)
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -244,8 +249,7 @@ pub fn scan_p1_tokens(source: &str) -> Vec<LexToken> {
                     i += 2;
                     continue;
                 }
-                if bytes[i] == b'"' && i + 2 < len && bytes[i + 1] == b'"' && bytes[i + 2] == b'"'
-                {
+                if bytes[i] == b'"' && i + 2 < len && bytes[i + 1] == b'"' && bytes[i + 2] == b'"' {
                     i += 3;
                     break;
                 }
@@ -509,11 +513,15 @@ fn collect_protected_slices(source: &str) -> Vec<(LexTokenKind, String)> {
 /// Renames `old_ident` to `new_ident` across all files in `files`.
 ///
 /// Invariants:
-/// - Rejects invalid identifiers (`E-REFACTOR-INVALID-IDENT`).
-/// - Rejects any of the 22 reserved Gift P-1 keywords (`E-REFACTOR-RESERVED-KEYWORD`).
-/// - Rejects any cross-workspace name collision where `new_ident` already appears
+///
+///   Rejects invalid identifiers (`E-REFACTOR-INVALID-IDENT`).
+///
+///   Rejects any of the 22 reserved Gift P-1 keywords (`E-REFACTOR-RESERVED-KEYWORD`).
+///
+///   Rejects any cross-workspace name collision where `new_ident` already appears
 ///   as a code identifier in any file (`E-REFACTOR-COLLISION`).
-/// - Operates strictly on `LexTokenKind::Ident` tokens, guaranteeing 100%
+///
+///   Operates strictly on `LexTokenKind::Ident` tokens, guaranteeing 100%
 ///   byte-for-byte preservation of all comments and string literals.
 pub fn workspace_rename_symbol(
     files: &BTreeMap<String, String>,
@@ -692,7 +700,8 @@ pub fn prune_unused_binds_and_dead_fns(
         }
         match item.kind {
             TopLevelItemKind::TopBind => {
-                let (rm_start, rm_end) = expand_removal_span(source, item.span_start, item.span_end);
+                let (rm_start, rm_end) =
+                    expand_removal_span(source, item.span_start, item.span_end);
                 let edit = TextEdit {
                     start: rm_start,
                     end: rm_end,
@@ -707,7 +716,8 @@ pub fn prune_unused_binds_and_dead_fns(
                 });
             }
             TopLevelItemKind::PrivateDecide => {
-                let (rm_start, rm_end) = expand_removal_span(source, item.span_start, item.span_end);
+                let (rm_start, rm_end) =
+                    expand_removal_span(source, item.span_start, item.span_end);
                 let edit = TextEdit {
                     start: rm_start,
                     end: rm_end,
@@ -783,7 +793,12 @@ fn extract_top_level_items(source: &str, tokens: &[LexToken]) -> Vec<TopLevelIte
                 i = next_i;
                 continue;
             }
-            if text == "decide" || text == "fn" || text == "always" || text == "keep" || text == "never" {
+            if text == "decide"
+                || text == "fn"
+                || text == "always"
+                || text == "keep"
+                || text == "never"
+            {
                 let (item_opt, next_i) = parse_top_block_decl(source, tokens, i, text);
                 if let Some(item) = item_opt {
                     items.push(item);
@@ -820,7 +835,12 @@ fn parse_top_bind_item(
     while scan < tokens.len() {
         let t = tokens[scan];
         let s = &source[t.start..t.end];
-        if t.kind == LexTokenKind::Whitespace && paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 && s.contains('\n') {
+        if t.kind == LexTokenKind::Whitespace
+            && paren_depth == 0
+            && bracket_depth == 0
+            && brace_depth == 0
+            && s.contains('\n')
+        {
             break;
         }
         if t.kind == LexTokenKind::Punct {
@@ -1027,13 +1047,18 @@ fn expand_removal_span(source: &str, start: usize, end: usize) -> (usize, usize)
 /// the call `new_fn_name(arg1, arg2, ...)`.
 ///
 /// Invariants:
-/// - Validates UTF-8 char boundaries, non-empty expression, and balanced delimiters.
-/// - Rejects spans that split a comment or string literal (`E-REFACTOR-SPLIT-LITERAL`).
-/// - Rejects reserved P-1 keywords (`E-REFACTOR-RESERVED-KEYWORD`) and existing
+///
+///   Validates UTF-8 char boundaries, non-empty expression, and balanced delimiters.
+///
+///   Rejects spans that split a comment or string literal (`E-REFACTOR-SPLIT-LITERAL`).
+///
+///   Rejects reserved P-1 keywords (`E-REFACTOR-RESERVED-KEYWORD`) and existing
 ///   symbol collisions (`E-REFACTOR-COLLISION`).
-/// - Rejects impure expressions containing state transitions (`<-`, `+=`, `-=`)
+///
+///   Rejects impure expressions containing state transitions (`<-`, `+=`, `-=`)
 ///   or loop control jumps (`break`, `continue`) (`E-REFACTOR-IMPURE-EXPR`).
-/// - Preserves 100% of comments and string literals verbatim.
+///
+///   Preserves 100% of comments and string literals verbatim.
 pub fn extract_pure_function_refactor(
     source: &str,
     expr_span: (usize, usize),
@@ -1316,9 +1341,14 @@ fn compute_fee(x: Int) -> Int {
     #[test]
     fn workspace_rename_rejects_reserved_p1_keywords_and_wildcard() {
         let mut files = BTreeMap::new();
-        files.insert("main.gift".to_string(), "fn alpha(x: Int) -> Int { x }\n".to_string());
+        files.insert(
+            "main.gift".to_string(),
+            "fn alpha(x: Int) -> Int { x }\n".to_string(),
+        );
 
-        for kw in ["decide", "bind", "when", "within", "round", "break", "continue"] {
+        for kw in [
+            "decide", "bind", "when", "within", "round", "break", "continue",
+        ] {
             let err = workspace_rename_symbol(&files, "alpha", kw)
                 .expect_err("reserved P-1 keyword must be rejected");
             assert!(err.contains("E-REFACTOR-RESERVED-KEYWORD"));
@@ -1332,8 +1362,14 @@ fn compute_fee(x: Int) -> Int {
     #[test]
     fn workspace_rename_rejects_cross_file_collision() {
         let mut files = BTreeMap::new();
-        files.insert("a.gift".to_string(), "fn alpha(x: Int) -> Int { x + 1 }\n".to_string());
-        files.insert("b.gift".to_string(), "fn beta(y: Int) -> Int { y + 2 }\n".to_string());
+        files.insert(
+            "a.gift".to_string(),
+            "fn alpha(x: Int) -> Int { x + 1 }\n".to_string(),
+        );
+        files.insert(
+            "b.gift".to_string(),
+            "fn beta(y: Int) -> Int { y + 2 }\n".to_string(),
+        );
 
         let err = workspace_rename_symbol(&files, "alpha", "beta")
             .expect_err("collision with existing symbol must fail");
@@ -1383,11 +1419,27 @@ decide _dead_inner(v: Int) -> Int {
             vec!["_dead_outer".to_string(), "_dead_inner".to_string()]
         );
         assert_eq!(report.removal_edits.len(), 4);
-        assert!(report.pruned_source.contains("// Keep top-level doc comment"));
-        assert!(report.pruned_source.contains("bind used_const = std.math.scale"));
+        assert!(
+            report
+                .pruned_source
+                .contains("// Keep top-level doc comment")
+        );
+        assert!(
+            report
+                .pruned_source
+                .contains("bind used_const = std.math.scale")
+        );
         assert!(report.pruned_source.contains("decide main(x: Int) -> Int"));
-        assert!(report.pruned_source.contains("decide public_api(x: Int) -> Int"));
-        assert!(report.pruned_source.contains("decide _live_helper(v: Int) -> Int"));
+        assert!(
+            report
+                .pruned_source
+                .contains("decide public_api(x: Int) -> Int")
+        );
+        assert!(
+            report
+                .pruned_source
+                .contains("decide _live_helper(v: Int) -> Int")
+        );
         assert!(!report.pruned_source.contains("unused_mod"));
         assert!(!report.pruned_source.contains("dead_only_bind"));
         assert!(!report.pruned_source.contains("_dead_outer"));
@@ -1508,14 +1560,9 @@ decide run(acc: Int) -> Int {
 
         // Splitting inside string literal `"hello world"`
         let lit_start = src.find("hello").expect("literal present");
-        let split_err = extract_pure_function_refactor(
-            src,
-            (lit_start, lit_start + 5),
-            "_greet",
-            &[],
-            "Str",
-        )
-        .expect_err("splitting string literal must fail");
+        let split_err =
+            extract_pure_function_refactor(src, (lit_start, lit_start + 5), "_greet", &[], "Str")
+                .expect_err("splitting string literal must fail");
         assert!(split_err.contains("E-REFACTOR-SPLIT-LITERAL"));
     }
 

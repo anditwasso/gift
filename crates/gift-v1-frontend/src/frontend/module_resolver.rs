@@ -6,11 +6,16 @@
 //! `Private`), and Acyclic Topological Dependency Resolver for Gift v1.0.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
-//! - Detects direct, indirect, and self import cycles (`E-MOD-IMPORT-CYCLE`)
-//! - Enforces the 4-tier visibility lattice (`E-MOD-PRIVATE-ACCESS`)
-//! - Produces a canonical, input-order-independent topological compilation order
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!
+//!   Detects direct, indirect, and self import cycles (`E-MOD-IMPORT-CYCLE`)
+//!
+//!   Enforces the 4-tier visibility lattice (`E-MOD-PRIVATE-ACCESS`)
+//!
+//!   Produces a canonical, input-order-independent topological compilation order
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -250,10 +255,10 @@ fn find_deterministic_cycle<'a>(deps: &BTreeMap<&'a str, BTreeSet<&'a str>>) -> 
     let mut stack: Vec<&'a str> = Vec::new();
 
     for &node in deps.keys() {
-        if state.get(node).copied().unwrap_or(0) == 0 {
-            if let Some(cycle) = dfs_find_cycle(node, deps, &mut state, &mut stack) {
-                return cycle;
-            }
+        if state.get(node).copied().unwrap_or(0) == 0
+            && let Some(cycle) = dfs_find_cycle(node, deps, &mut state, &mut stack)
+        {
+            return cycle;
         }
     }
 
@@ -274,7 +279,8 @@ fn dfs_find_cycle<'a>(
             match state.get(next).copied().unwrap_or(0) {
                 1 => {
                     let start_idx = stack.iter().position(|&n| n == next).unwrap_or(0);
-                    let mut cycle: Vec<&'a str> = stack.get(start_idx..).unwrap_or_default().to_vec();
+                    let mut cycle: Vec<&'a str> =
+                        stack.get(start_idx..).unwrap_or_default().to_vec();
                     cycle.push(next);
                     return Some(cycle);
                 }
@@ -324,10 +330,30 @@ mod tests {
     #[test]
     fn resolves_diamond_dag_in_deterministic_topological_order() {
         let mods_a = vec![
-            module("app", "main_pkg", &[("db", "connect"), ("auth", "verify")], vec![]),
-            module("db", "main_pkg", &[("core", "Config")], vec![item("connect", Visibility::Public)]),
-            module("auth", "main_pkg", &[("core", "Config")], vec![item("verify", Visibility::PubPkg)]),
-            module("core", "main_pkg", &[], vec![item("Config", Visibility::Public)]),
+            module(
+                "app",
+                "main_pkg",
+                &[("db", "connect"), ("auth", "verify")],
+                vec![],
+            ),
+            module(
+                "db",
+                "main_pkg",
+                &[("core", "Config")],
+                vec![item("connect", Visibility::Public)],
+            ),
+            module(
+                "auth",
+                "main_pkg",
+                &[("core", "Config")],
+                vec![item("verify", Visibility::PubPkg)],
+            ),
+            module(
+                "core",
+                "main_pkg",
+                &[],
+                vec![item("Config", Visibility::Public)],
+            ),
         ];
         let mods_b: Vec<ModuleUnit> = mods_a.iter().cloned().rev().collect();
 
@@ -341,19 +367,50 @@ mod tests {
     #[test]
     fn detects_direct_and_indirect_import_cycles() {
         let direct = vec![
-            module("a", "pkg", &[("b", "x")], vec![item("y", Visibility::Public)]),
-            module("b", "pkg", &[("a", "y")], vec![item("x", Visibility::Public)]),
+            module(
+                "a",
+                "pkg",
+                &[("b", "x")],
+                vec![item("y", Visibility::Public)],
+            ),
+            module(
+                "b",
+                "pkg",
+                &[("a", "y")],
+                vec![item("x", Visibility::Public)],
+            ),
         ];
         let err = resolve_workspace_modules(&direct).expect_err("direct cycle must fail");
-        assert!(err.starts_with(ERR_MOD_IMPORT_CYCLE), "unexpected error: {err}");
+        assert!(
+            err.starts_with(ERR_MOD_IMPORT_CYCLE),
+            "unexpected error: {err}"
+        );
 
         let indirect = vec![
-            module("a", "pkg", &[("b", "x")], vec![item("z", Visibility::Public)]),
-            module("b", "pkg", &[("c", "y")], vec![item("x", Visibility::Public)]),
-            module("c", "pkg", &[("a", "z")], vec![item("y", Visibility::Public)]),
+            module(
+                "a",
+                "pkg",
+                &[("b", "x")],
+                vec![item("z", Visibility::Public)],
+            ),
+            module(
+                "b",
+                "pkg",
+                &[("c", "y")],
+                vec![item("x", Visibility::Public)],
+            ),
+            module(
+                "c",
+                "pkg",
+                &[("a", "z")],
+                vec![item("y", Visibility::Public)],
+            ),
         ];
         let err = resolve_workspace_modules(&indirect).expect_err("3-node cycle must fail");
-        assert!(err.starts_with(ERR_MOD_IMPORT_CYCLE), "unexpected error: {err}");
+        assert!(
+            err.starts_with(ERR_MOD_IMPORT_CYCLE),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
@@ -365,13 +422,21 @@ mod tests {
             vec![item("f", Visibility::Public)],
         )];
         let err = resolve_workspace_modules(&self_cycle).expect_err("self-import must fail");
-        assert!(err.starts_with(ERR_MOD_IMPORT_CYCLE), "unexpected error: {err}");
+        assert!(
+            err.starts_with(ERR_MOD_IMPORT_CYCLE),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
     fn enforces_private_and_pub_pkg_visibility() {
         let private_cross_mod = vec![
-            module("secret", "pkg_a", &[], vec![item("key", Visibility::Private)]),
+            module(
+                "secret",
+                "pkg_a",
+                &[],
+                vec![item("key", Visibility::Private)],
+            ),
             module("reader", "pkg_a", &[("secret", "key")], vec![]),
         ];
         let err = resolve_workspace_modules(&private_cross_mod)
@@ -382,7 +447,12 @@ mod tests {
         );
 
         let pub_pkg_cross_pkg = vec![
-            module("internal", "pkg_a", &[], vec![item("helper", Visibility::PubPkg)]),
+            module(
+                "internal",
+                "pkg_a",
+                &[],
+                vec![item("helper", Visibility::PubPkg)],
+            ),
             module("consumer", "pkg_b", &[("internal", "helper")], vec![]),
         ];
         let err = resolve_workspace_modules(&pub_pkg_cross_pkg)
@@ -404,8 +474,18 @@ mod tests {
     #[test]
     fn enforces_pub_super_visibility_hierarchy() {
         let valid_sibling = vec![
-            module("app::net::tcp", "pkg_a", &[], vec![item("socket", Visibility::PubSuper)]),
-            module("app::net::tls", "pkg_a", &[("app::net::tcp", "socket")], vec![]),
+            module(
+                "app::net::tcp",
+                "pkg_a",
+                &[],
+                vec![item("socket", Visibility::PubSuper)],
+            ),
+            module(
+                "app::net::tls",
+                "pkg_a",
+                &[("app::net::tcp", "socket")],
+                vec![],
+            ),
             module("app::net", "pkg_a", &[("app::net::tcp", "socket")], vec![]),
         ];
         let order = resolve_workspace_modules(&valid_sibling)
@@ -413,8 +493,18 @@ mod tests {
         assert_eq!(order, vec!["app::net::tcp", "app::net", "app::net::tls"]);
 
         let invalid_cousin = vec![
-            module("app::net::tcp", "pkg_a", &[], vec![item("socket", Visibility::PubSuper)]),
-            module("app::storage", "pkg_a", &[("app::net::tcp", "socket")], vec![]),
+            module(
+                "app::net::tcp",
+                "pkg_a",
+                &[],
+                vec![item("socket", Visibility::PubSuper)],
+            ),
+            module(
+                "app::storage",
+                "pkg_a",
+                &[("app::net::tcp", "socket")],
+                vec![],
+            ),
         ];
         let err = resolve_workspace_modules(&invalid_cousin)
             .expect_err("outside parent scope must not access PubSuper");
@@ -424,8 +514,18 @@ mod tests {
         );
 
         let invalid_other_pkg = vec![
-            module("app::net::tcp", "pkg_a", &[], vec![item("socket", Visibility::PubSuper)]),
-            module("app::net::tls", "pkg_b", &[("app::net::tcp", "socket")], vec![]),
+            module(
+                "app::net::tcp",
+                "pkg_a",
+                &[],
+                vec![item("socket", Visibility::PubSuper)],
+            ),
+            module(
+                "app::net::tls",
+                "pkg_b",
+                &[("app::net::tcp", "socket")],
+                vec![],
+            ),
         ];
         let err = resolve_workspace_modules(&invalid_other_pkg)
             .expect_err("different package must not access PubSuper");
@@ -439,13 +539,19 @@ mod tests {
     fn rejects_unknown_module_and_unknown_item() {
         let missing_mod = vec![module("a", "pkg", &[("missing", "x")], vec![])];
         let err = resolve_workspace_modules(&missing_mod).expect_err("missing module must fail");
-        assert!(err.starts_with(ERR_MOD_UNKNOWN_MODULE), "unexpected error: {err}");
+        assert!(
+            err.starts_with(ERR_MOD_UNKNOWN_MODULE),
+            "unexpected error: {err}"
+        );
 
         let missing_item = vec![
             module("b", "pkg", &[], vec![item("present", Visibility::Public)]),
             module("a", "pkg", &[("b", "absent")], vec![]),
         ];
         let err = resolve_workspace_modules(&missing_item).expect_err("missing item must fail");
-        assert!(err.starts_with(ERR_MOD_UNKNOWN_ITEM), "unexpected error: {err}");
+        assert!(
+            err.starts_with(ERR_MOD_UNKNOWN_ITEM),
+            "unexpected error: {err}"
+        );
     }
 }

@@ -40,7 +40,7 @@ namespace Gift.OptimizerAndLspSoundness
     accesses `i + offset` strictly within `sliceLen`. -/
 theorem bounds_hoist_in_range
     (start i limit offset sliceLen : Nat)
-    (h_lo : start ≤ i)
+    (_h_lo : start ≤ i)
     (h_hi : i < limit)
     (h_hoist : limit + offset ≤ sliceLen) :
     i + offset < sliceLen := by
@@ -49,7 +49,7 @@ theorem bounds_hoist_in_range
 /-- Zero-offset special case of hoisted loop bounds safety. -/
 theorem bounds_hoist_base_in_range
     (start i limit sliceLen : Nat)
-    (h_lo : start ≤ i)
+    (_h_lo : start ≤ i)
     (h_hi : i < limit)
     (h_hoist : limit ≤ sliceLen) :
     i < sliceLen := by
@@ -59,7 +59,7 @@ theorem bounds_hoist_base_in_range
     fits within `sliceLen`. -/
 theorem bounds_hoist_window_in_range
     (start i limit offset windowLen sliceLen : Nat)
-    (h_lo : start ≤ i)
+    (_h_lo : start ≤ i)
     (h_hi : i + windowLen ≤ limit)
     (h_hoist : limit + offset ≤ sliceLen) :
     i + offset + windowLen ≤ sliceLen := by
@@ -161,7 +161,8 @@ theorem dma_active_step_no_complete
     (s : DmaBufState) (e : DmaEvent)
     (h_act : DmaActive s) (h_nc : e ≠ .complete) :
     DmaActive (dmaStep s e) := by
-  rcases h_act with rfl | rfl <;> cases e <;> simp [dmaStep] at *
+  rcases h_act with rfl | rfl <;> cases e <;> simp [dmaStep, DmaActive] at *
+  all_goals exact absurd rfl h_nc
 
 /-- Any trace of events without `complete` starting from a DMA-active state
     never grants `UserReadable` or `UserWritable`. -/
@@ -175,8 +176,8 @@ theorem dma_no_user_access_until_complete
   induction es generalizing s with
   | nil =>
     rcases h_act with rfl | rfl
-    · exact ⟨Or.inl rfl, by intro h; cases h, by intro h; cases h⟩
-    · exact ⟨Or.inr rfl, by intro h; cases h, by intro h; cases h⟩
+    · exact ⟨Or.inl rfl, by decide, by decide⟩
+    · exact ⟨Or.inr rfl, by decide, by decide⟩
   | cons e rest ih =>
     have he : e ≠ .complete := h_nc e (List.Mem.head rest)
     have hrest : ∀ x ∈ rest, x ≠ .complete := fun x hx => h_nc x (List.Mem.tail e hx)

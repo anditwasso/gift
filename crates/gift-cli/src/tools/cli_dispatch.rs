@@ -181,9 +181,7 @@ fn cmd_p1_build(args: &[String]) -> i32 {
                 }
                 path_arg => {
                     if input_path.is_some() {
-                        eprintln!(
-                            "p1-build: expected a single input file, got extra `{path_arg}`"
-                        );
+                        eprintln!("p1-build: expected a single input file, got extra `{path_arg}`");
                         return GiftExitCode::UsageOrIo.as_i32();
                     }
                     input_path = Some(PathBuf::from(path_arg));
@@ -213,11 +211,11 @@ fn cmd_p1_build(args: &[String]) -> i32 {
 
     match spine_p1_build_source(&module_name, &source) {
         Ok((report, rust0_source)) => {
-            if let Some(target) = out_path {
-                if let Err(err) = fs::write(&target, &rust0_source) {
-                    eprintln!("p1-build: failed to write `{}`: {err}", target.display());
-                    return GiftExitCode::UsageOrIo.as_i32();
-                }
+            if let Some(target) = out_path
+                && let Err(err) = fs::write(&target, &rust0_source)
+            {
+                eprintln!("p1-build: failed to write `{}`: {err}", target.display());
+                return GiftExitCode::UsageOrIo.as_i32();
             }
             println!(
                 "p1-build ok: module={}, types={}, fns={}, units={}, stack_bytes={}, rust0_bytes={}, wall2_tag={}",
@@ -272,9 +270,7 @@ fn cmd_p1_run(args: &[String]) -> i32 {
 
 fn cmd_lsp_stdio(args: &[String]) -> i32 {
     if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
-        println!(
-            "usage: giftc lsp-stdio  # Run P-1 JSON-RPC 2.0 Content-Length stdio LSP server"
-        );
+        println!("usage: giftc lsp-stdio  # Run P-1 JSON-RPC 2.0 Content-Length stdio LSP server");
         return GiftExitCode::Ok.as_i32();
     }
     if !args.is_empty() {
@@ -459,12 +455,12 @@ fn cmd_ssot_v27(args: &[String]) -> i32 {
 
 fn resolve_gift_verifier_binary() -> PathBuf {
     let bin_name = format!("gift-verifier{}", std::env::consts::EXE_SUFFIX);
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            let sibling = parent.join(&bin_name);
-            if sibling.is_file() {
-                return sibling;
-            }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        let sibling = parent.join(&bin_name);
+        if sibling.is_file() {
+            return sibling;
         }
     }
     PathBuf::from(bin_name)
@@ -472,7 +468,9 @@ fn resolve_gift_verifier_binary() -> PathBuf {
 
 fn validate_verifier_path_arg(flag: &str, raw: &str) -> Result<String, String> {
     if raw.is_empty() || raw.starts_with('-') || raw.contains('\0') {
-        return Err(format!("verify-wall2: invalid path value `{raw}` for `{flag}`"));
+        return Err(format!(
+            "verify-wall2: invalid path value `{raw}` for `{flag}`"
+        ));
     }
     if !Path::new(raw).exists() {
         return Err(format!("verify-wall2: target path does not exist: `{raw}`"));
@@ -710,17 +708,11 @@ fn settle(o: Order) -> Int {
 
     #[test]
     fn test_v27_lex_inline_and_missing_arg_in_memory() {
-        assert_eq!(
-            try_dispatch_v27_subcommand(&to_args(&["v27-lex"])),
-            Some(2)
-        );
+        assert_eq!(try_dispatch_v27_subcommand(&to_args(&["v27-lex"])), Some(2));
         let lexed = v27_unified_lexer::lex("let amount = 100;");
         assert!(!lexed.tokens.is_empty());
-        let code = try_dispatch_v27_subcommand(&to_args(&[
-            "v27-lex",
-            "--inline",
-            "let amount = 100;",
-        ]));
+        let code =
+            try_dispatch_v27_subcommand(&to_args(&["v27-lex", "--inline", "let amount = 100;"]));
         assert!(matches!(code, Some(0) | Some(1)));
     }
 

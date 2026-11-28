@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-
 /// 5-stage ordered graceful drain state machine aligned with `ShutdownCoordinator`.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,7 +22,6 @@ pub enum ShutdownPhase {
     ObserveFlush = 5,
     Terminated = 6,
 }
-
 
 impl ShutdownPhase {
     fn from_u8(v: u8) -> Self {
@@ -39,7 +37,6 @@ impl ShutdownPhase {
     }
 }
 
-
 /// OTLP/JSON-compatible span status code.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum OtlpStatusCode {
@@ -47,7 +44,6 @@ pub enum OtlpStatusCode {
     Ok = 1,
     Error = 2,
 }
-
 
 /// OTLP/JSON-compatible span structure (`BTreeMap` ensures deterministic attribute ordering).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -62,7 +58,6 @@ pub struct OtlpSpan {
     pub attributes: BTreeMap<String, String>,
 }
 
-
 /// OTLP batch export payload.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OtlpTraceBatch {
@@ -71,7 +66,6 @@ pub struct OtlpTraceBatch {
     pub spans: Vec<OtlpSpan>,
 }
 
-
 /// Thread-safe OTLP span buffer.
 #[derive(Debug)]
 pub struct SpanRecorder {
@@ -79,7 +73,6 @@ pub struct SpanRecorder {
     service_version: String,
     spans: Mutex<Vec<OtlpSpan>>,
 }
-
 
 impl SpanRecorder {
     pub fn new(service_name: impl Into<String>, service_version: impl Into<String>) -> Self {
@@ -90,13 +83,11 @@ impl SpanRecorder {
         }
     }
 
-
     pub fn record(&self, span: OtlpSpan) {
         if let Ok(mut guard) = self.spans.lock() {
             guard.push(span);
         }
     }
-
 
     pub fn now_unix_nano() -> u128 {
         SystemTime::now()
@@ -104,7 +95,6 @@ impl SpanRecorder {
             .unwrap_or_default()
             .as_nanos()
     }
-
 
     pub fn drain_batch(&self) -> OtlpTraceBatch {
         let drained = match self.spans.lock() {
@@ -119,7 +109,6 @@ impl SpanRecorder {
     }
 }
 
-
 /// Prometheus text exposition format (0.0.4) metrics registry.
 #[derive(Debug, Default)]
 pub struct MetricsRegistry {
@@ -128,7 +117,6 @@ pub struct MetricsRegistry {
     pub worktree_settlements_total: AtomicU64,
     pub pitr_tombstones_replayed_total: AtomicU64,
 }
-
 
 impl MetricsRegistry {
     /// Renders deterministic metrics text conforming to Prometheus text exposition format 0.0.4.
@@ -192,7 +180,6 @@ impl MetricsRegistry {
             ),
         );
 
-
         let mut out = String::new();
         for (name, (help, kind, val)) in metrics {
             out.push_str(&format!("# HELP {name} {help}\n"));
@@ -202,7 +189,6 @@ impl MetricsRegistry {
         out
     }
 }
-
 
 /// Execution report for graceful drain.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -214,7 +200,6 @@ pub struct DrainReport {
     pub flushed_spans: usize,
 }
 
-
 /// Graceful `SIGTERM` drain coordinator (5-stage budget: 0% / 40% / 30% / 20% / 10%).
 #[derive(Debug)]
 pub struct ShutdownCoordinator {
@@ -225,10 +210,8 @@ pub struct ShutdownCoordinator {
     in_flight: AtomicU64,
 }
 
-
 impl ShutdownCoordinator {
     pub const DEFAULT_GRACE_MS: u64 = 25_000;
-
 
     pub fn new(grace_period: Duration) -> Self {
         Self {
@@ -240,38 +223,31 @@ impl ShutdownCoordinator {
         }
     }
 
-
     /// `/livez` remains alive even during drain until process exit.
     pub fn is_live(&self) -> bool {
         self.phase() != ShutdownPhase::Terminated
     }
-
 
     /// `/readyz` flips to `false` (HTTP 503) immediately when `SIGTERM` triggers stage 1.
     pub fn is_ready(&self) -> bool {
         self.ready.load(Ordering::Acquire)
     }
 
-
     pub fn phase(&self) -> ShutdownPhase {
         ShutdownPhase::from_u8(self.phase.load(Ordering::Acquire))
     }
-
 
     pub fn in_flight(&self) -> u64 {
         self.in_flight.load(Ordering::Acquire)
     }
 
-
     pub fn enter_in_flight(&self) {
         self.in_flight.fetch_add(1, Ordering::AcqRel);
     }
 
-
     pub fn leave_in_flight(&self) {
         self.in_flight.fetch_sub(1, Ordering::AcqRel);
     }
-
 
     /// Triggers stage 1 (Ingress Fence), immediately setting `/readyz` to `503`.
     pub fn trigger_sigterm(&self) {
@@ -279,7 +255,6 @@ impl ShutdownCoordinator {
         self.phase
             .store(ShutdownPhase::IngressFence as u8, Ordering::Release);
     }
-
 
     /// Runs the 5-stage ordered drain and flushes buffered OTLP spans in stage 5.
     pub fn execute_ordered_drain<F1, F2, F3>(
@@ -296,10 +271,8 @@ impl ShutdownCoordinator {
     {
         self.trigger_sigterm();
 
-
         let total_ms = self.grace_period.as_millis().max(10) as u64;
         let in_flight_budget = Duration::from_millis((total_ms * 40) / 100);
-
 
         // Stage 2: wait for in-flight requests/transactions to drain (40% budget).
         self.phase
@@ -309,18 +282,17 @@ impl ShutdownCoordinator {
             thread::sleep(Duration::from_millis(5));
         }
 
-
         // Stage 3: persist `PersistedCps` checkpoints and release leases (30% budget).
-        self.phase
-            .store(ShutdownPhase::CheckpointLeaseRelease as u8, Ordering::Release);
+        self.phase.store(
+            ShutdownPhase::CheckpointLeaseRelease as u8,
+            Ordering::Release,
+        );
         checkpoint_leases();
-
 
         // Stage 4: settle in-flight outbox items (20% budget; never reset timed-out DISPATCHING).
         self.phase
             .store(ShutdownPhase::OutboxSettle as u8, Ordering::Release);
         settle_outbox();
-
 
         // Stage 5: flush telemetry and close listeners (10% budget).
         self.phase
@@ -329,11 +301,9 @@ impl ShutdownCoordinator {
         let flushed_spans = batch.spans.len();
         flush_telemetry(batch);
 
-
         self.stop_accept.store(true, Ordering::Release);
         self.phase
             .store(ShutdownPhase::Terminated as u8, Ordering::Release);
-
 
         let remaining = self.in_flight();
         let clean = remaining == 0;
@@ -346,14 +316,12 @@ impl ShutdownCoordinator {
     }
 }
 
-
 /// Standard-library-only control-plane HTTP server exposing `/livez`, `/readyz`, and `/metrics`.
 pub struct ControlPlaneServer {
     local_addr: SocketAddr,
     coordinator: Arc<ShutdownCoordinator>,
     handle: Option<JoinHandle<()>>,
 }
-
 
 impl ControlPlaneServer {
     pub fn spawn(
@@ -365,15 +333,16 @@ impl ControlPlaneServer {
             context: format!("绑定控制面端口 {bind_addr}"),
             source,
         })?;
-        listener.set_nonblocking(true).map_err(|source| OpsError::Io {
-            context: "设置监听套接字非阻塞".to_string(),
-            source,
-        })?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|source| OpsError::Io {
+                context: "设置监听套接字非阻塞".to_string(),
+                source,
+            })?;
         let local_addr = listener.local_addr().map_err(|source| OpsError::Io {
             context: "读取绑定地址".to_string(),
             source,
         })?;
-
 
         let coord_clone = Arc::clone(&coordinator);
         let handle = thread::spawn(move || {
@@ -390,7 +359,6 @@ impl ControlPlaneServer {
             }
         });
 
-
         Ok(Self {
             local_addr,
             coordinator,
@@ -398,11 +366,9 @@ impl ControlPlaneServer {
         })
     }
 
-
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
     }
-
 
     pub fn stop(mut self) {
         self.coordinator.stop_accept.store(true, Ordering::Release);
@@ -411,7 +377,6 @@ impl ControlPlaneServer {
         }
     }
 }
-
 
 fn handle_http_connection(
     mut stream: TcpStream,
@@ -427,11 +392,9 @@ fn handle_http_connection(
     let _ = reader.read_line(&mut request_line);
     metrics.http_requests_total.fetch_add(1, Ordering::Relaxed);
 
-
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
-
 
     let (status, content_type, body) = match (method, path) {
         ("GET", "/livez") => {
@@ -473,7 +436,6 @@ fn handle_http_connection(
         ),
     };
 
-
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -488,12 +450,10 @@ fn handle_http_connection(
     Ok(())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Read;
-
 
     fn http_get(addr: SocketAddr, path: &str) -> String {
         // Connection retry: `ControlPlaneServer::spawn` binds its listener on a background thread
@@ -511,11 +471,13 @@ mod tests {
                 Err(err) => panic!("控制面 {addr} 在 30s 预算内未开始监听：{err}"),
             }
         };
-        let req = format!("GET {path} HTTP/1.1
+        let req = format!(
+            "GET {path} HTTP/1.1
 Host: localhost
 Connection: close
 
-");
+"
+        );
         s.write_all(req.as_bytes()).expect("write");
         // Chunked read: the server closes with `Connection: close`, which under high concurrency
         // can surface as `ConnectionReset` before the kernel buffer drains. Treat peer-reset as
@@ -542,34 +504,28 @@ Connection: close
         resp
     }
 
-
     #[test]
     fn probes_metrics_and_five_phase_graceful_drain() {
         let coord = Arc::new(ShutdownCoordinator::new(Duration::from_millis(200)));
         let metrics = Arc::new(MetricsRegistry::default());
         let recorder = SpanRecorder::new("gift-ops", "0.1.0");
 
-
         let server =
             ControlPlaneServer::spawn("127.0.0.1:0", Arc::clone(&coord), Arc::clone(&metrics))
                 .expect("spawn");
         let addr = server.local_addr();
 
-
         assert!(http_get(addr, "/livez").starts_with("HTTP/1.1 200 OK"));
         assert!(http_get(addr, "/readyz").starts_with("HTTP/1.1 200 OK"));
-
 
         let prom = http_get(addr, "/metrics");
         assert!(prom.contains("# TYPE gift_ops_ready gauge"));
         assert!(prom.contains("gift_ops_ready 1"));
 
-
         // Trigger SIGTERM stage 1: `/readyz` immediately returns 503 while `/livez` stays 200.
         coord.trigger_sigterm();
         assert!(http_get(addr, "/readyz").starts_with("HTTP/1.1 503 Service Unavailable"));
         assert!(http_get(addr, "/livez").starts_with("HTTP/1.1 200 OK"));
-
 
         // Record an OTLP span and run the full 5-stage drain.
         let now = SpanRecorder::now_unix_nano();
@@ -584,7 +540,6 @@ Connection: close
             attributes: BTreeMap::from([("component".to_string(), "gift-ops".to_string())]),
         });
 
-
         let mut exported = 0usize;
         let report = coord.execute_ordered_drain(
             &recorder,
@@ -598,7 +553,6 @@ Connection: close
         assert_eq!(report.exit_code, 0);
         assert_eq!(report.flushed_spans, 1);
         assert_eq!(exported, 1);
-
 
         server.stop();
     }

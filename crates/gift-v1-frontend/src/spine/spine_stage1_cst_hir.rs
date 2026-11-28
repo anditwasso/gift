@@ -5,22 +5,30 @@
 //! Stage 1 -> Stage 2 of the Gift v1.0 6-Stage Single-Spine Compiler.
 //!
 //! Bridges raw multi-file `.gift` source texts through:
-//! 1. Lightweight deterministic source pre-normalization (UTF-8 BOM stripping and
+//!
+//!   Lightweight deterministic source pre-normalization (UTF-8 BOM stripping and
 //!    LF line-ending normalization) so spans and witnesses are platform-independent.
-//! 2. Lossless error-recovering CST parsing (`crate::error_recovering_cst::parse_lossless_cst`)
+//!
+//!   Lossless error-recovering CST parsing (`crate::error_recovering_cst::parse_lossless_cst`)
 //!    to capture multi-error syntax diagnostics and recovered IDE symbols.
-//! 3. Strict Pratt AST parsing (`crate::parse`) to produce typed `crate::Program` units.
-//! 4. Cross-module symbol extraction (`ModuleUnit`) and workspace linking
+//!
+//!   Strict Pratt AST parsing (`crate::parse`) to produce typed `crate::Program` units.
+//!
+//!   Cross-module symbol extraction (`ModuleUnit`) and workspace linking
 //!    (`crate::cross_module_linker::link_modules`) to verify the 3-tier visibility
 //!    lattice (`Private < PubPkg < Pub`) and acyclic topological build order,
 //!    emitting proof-level derivation chains, counterexample witnesses, and
 //!    exhaustive per-code fix hints with zero catch-all fallbacks.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + existing `gift-v1-frontend` modules only
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero `HashMap` / `HashSet`)
-//! - Rust 2024 edition compliant
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Pure `std` + existing `gift-v1-frontend` modules only
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero `HashMap` / `HashSet`)
+//!
+//!   Rust 2024 edition compliant
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -33,7 +41,6 @@ use crate::{
     Block, DesignDecl, EnumDecl, Expr, FnDecl, FrontendDiag, Keyword, Program, RecordDecl, Span,
     Stmt, TokenKind, lex, parse,
 };
-
 
 /// Verifies lossless byte-exact CST roundtrip for Stage 1 single-spine convergence,
 /// wired directly to canonical `v27_unified_cst` alongside `error_recovering_cst`.
@@ -207,17 +214,18 @@ fn lower_sources_internal(
                 (normalized_file.content.clone(), cst_res, Ok(program))
             }
             Err(parse_diag) => {
-                let mut recovered: Option<(String, crate::error_recovering_cst::CstParseResult, Program)> =
-                    None;
+                let mut recovered: Option<(
+                    String,
+                    crate::error_recovering_cst::CstParseResult,
+                    Program,
+                )> = None;
                 if let Ok(desugared) =
                     crate::surface_desugarer::desugar_surface_gift(&normalized_file.content)
+                    && desugared.canonical_source != normalized_file.content
+                    && let Ok(program) = parse(&desugared.canonical_source)
                 {
-                    if desugared.canonical_source != normalized_file.content {
-                        if let Ok(program) = parse(&desugared.canonical_source) {
-                            let cst_res = parse_lossless_cst(&desugared.canonical_source);
-                            recovered = Some((desugared.canonical_source, cst_res, program));
-                        }
-                    }
+                    let cst_res = parse_lossless_cst(&desugared.canonical_source);
+                    recovered = Some((desugared.canonical_source, cst_res, program));
                 }
                 match recovered {
                     Some((canon, cst_res, program)) => (canon, cst_res, Ok(program)),
@@ -305,20 +313,12 @@ fn lower_sources_internal(
                         cst_err,
                         &cst_result.recovered_symbols,
                     );
-                    emitted_keys.insert((
-                        spine_diag.code.clone(),
-                        spine_diag.line,
-                        spine_diag.col,
-                    ));
+                    emitted_keys.insert((spine_diag.code.clone(), spine_diag.line, spine_diag.col));
                     diagnostics.push(spine_diag);
                 }
 
                 let parse_spine = frontend_diag_to_spine(&normalized_file, &parse_diag);
-                let parse_key = (
-                    parse_spine.code.clone(),
-                    parse_spine.line,
-                    parse_spine.col,
-                );
+                let parse_key = (parse_spine.code.clone(), parse_spine.line, parse_spine.col);
                 if !emitted_keys.contains(&parse_key) {
                     diagnostics.push(parse_spine);
                 }
@@ -384,10 +384,12 @@ fn lower_sources_internal(
 
                 if let Some(target_syms) = exported_by_module.get(&full_path) {
                     for sym in target_syms {
-                        if sym
-                            .visibility
-                            .is_accessible_from(&full_path, target_pkg, module_name, &pkg)
-                        {
+                        if sym.visibility.is_accessible_from(
+                            &full_path,
+                            target_pkg,
+                            module_name,
+                            &pkg,
+                        ) {
                             let pair = (full_path.clone(), sym.name.clone());
                             if seen_imports.insert(pair.clone()) {
                                 imports.push(pair);
@@ -434,13 +436,7 @@ fn lower_sources_internal(
             }
         }
 
-        let references = extract_references(
-            module_name,
-            &unit.program,
-            &units,
-            &symbols,
-            &imports,
-        );
+        let references = extract_references(module_name, &unit.program, &units, &symbols, &imports);
 
         module_units.push(ModuleUnit {
             name: module_name.clone(),
@@ -464,32 +460,32 @@ fn lower_sources_internal(
     };
 
     // Guard against degenerate cycles between empty modules that exported zero symbols.
-    if !empty_module_use_edges.is_empty() {
-        if let Some(cycle) = detect_empty_module_cycle(&empty_module_use_edges) {
-            let first_mod = cycle.first().cloned().unwrap_or_default();
-            let (file_path, span) = module_header_span(&units, &first_mod);
-            let cycle_path = cycle.join(" -> ");
-            let cycle_files = format_cycle_files(&cycle, &units);
-            return Err(vec![SpineDiagnostic {
-                code: crate::cross_module_linker::ERR_PKG_CYCLE.to_string(),
-                stage: "stage1_link".to_string(),
-                file: file_path,
-                line: span.line.max(1),
-                col: span.col.max(1),
-                message: format!("cyclic module dependency detected: {cycle_path}"),
-                derivation: vec![
-                    "Stage 1->2 cross-module dependency DAG check failed".to_string(),
-                    format!(
-                        "acyclic invariant violated: back-edge closes cycle of {} hop(s)",
-                        cycle.len().saturating_sub(1)
-                    ),
-                    format!("exact cycle path: {cycle_path}"),
-                    format!("participating files: {cycle_files}"),
-                ],
-                witness: Some(cycle_path.clone()),
-                fix_hint: fix_hint_for_kind(Stage1DiagKind::PkgCycle, &cycle_path),
-            }]);
-        }
+    if !empty_module_use_edges.is_empty()
+        && let Some(cycle) = detect_empty_module_cycle(&empty_module_use_edges)
+    {
+        let first_mod = cycle.first().cloned().unwrap_or_default();
+        let (file_path, span) = module_header_span(&units, &first_mod);
+        let cycle_path = cycle.join(" -> ");
+        let cycle_files = format_cycle_files(&cycle, &units);
+        return Err(vec![SpineDiagnostic {
+            code: crate::cross_module_linker::ERR_PKG_CYCLE.to_string(),
+            stage: "stage1_link".to_string(),
+            file: file_path,
+            line: span.line.max(1),
+            col: span.col.max(1),
+            message: format!("cyclic module dependency detected: {cycle_path}"),
+            derivation: vec![
+                "Stage 1->2 cross-module dependency DAG check failed".to_string(),
+                format!(
+                    "acyclic invariant violated: back-edge closes cycle of {} hop(s)",
+                    cycle.len().saturating_sub(1)
+                ),
+                format!("exact cycle path: {cycle_path}"),
+                format!("participating files: {cycle_files}"),
+            ],
+            witness: Some(cycle_path.clone()),
+            fix_hint: fix_hint_for_kind(Stage1DiagKind::PkgCycle, &cycle_path),
+        }]);
     }
 
     let topo_order = linked.topo_order.clone();
@@ -505,10 +501,10 @@ fn lower_sources_internal(
 // ============================================================================
 
 fn resolve_module_name(file: &SourceFile, program: &Program) -> String {
-    if let Some(ref mod_decl) = program.module {
-        if !mod_decl.path.is_empty() {
-            return mod_decl.path.join(".");
-        }
+    if let Some(ref mod_decl) = program.module
+        && !mod_decl.path.is_empty()
+    {
+        return mod_decl.path.join(".");
     }
     let filename = file
         .path
@@ -648,13 +644,13 @@ fn format_design_signature(design: &DesignDecl) -> String {
 }
 
 fn format_fn_signature(func: &FnDecl) -> String {
-    let params: Vec<String> = func
-        .params
-        .iter()
-        .map(|p| p.ty.to_gift_string())
-        .collect();
+    let params: Vec<String> = func.params.iter().map(|p| p.ty.to_gift_string()).collect();
     if func.effects.is_empty() {
-        format!("fn({}) -> {}", params.join(", "), func.ret_ty.to_gift_string())
+        format!(
+            "fn({}) -> {}",
+            params.join(", "),
+            func.ret_ty.to_gift_string()
+        )
     } else {
         let effs: Vec<&str> = func.effects.iter().map(String::as_str).collect();
         format!(
@@ -1045,10 +1041,10 @@ fn detect_empty_module_cycle(edges: &BTreeMap<String, BTreeSet<String>>) -> Opti
     let mut state: BTreeMap<String, State> = BTreeMap::new();
     let mut stack: Vec<String> = Vec::new();
     for start in edges.keys() {
-        if !state.contains_key(start) {
-            if let Some(cycle) = dfs(start, edges, &mut state, &mut stack) {
-                return Some(cycle);
-            }
+        if !state.contains_key(start)
+            && let Some(cycle) = dfs(start, edges, &mut state, &mut stack)
+        {
+            return Some(cycle);
         }
     }
     None
@@ -1106,9 +1102,7 @@ impl Stage1DiagKind {
             Self::SynUnexpectedChar => {
                 "Source tokens may only contain legal Gift lexical characters"
             }
-            Self::SynIntOverflow => {
-                "Integer literals must fit within signed 64-bit (`i64`) bounds"
-            }
+            Self::SynIntOverflow => "Integer literals must fit within signed 64-bit (`i64`) bounds",
             Self::SynUnexpectedEof => {
                 "Every declaration, parameter list, and brace-delimited block must terminate before EOF"
             }
@@ -1200,9 +1194,7 @@ fn fix_hint_for_kind(kind: Stage1DiagKind, context: &str) -> String {
             )
         }
         Stage1DiagKind::SynExpectedSemi => {
-            format!(
-                "Insert a terminating `;` after the declaration or statement ({context})."
-            )
+            format!("Insert a terminating `;` after the declaration or statement ({context}).")
         }
         Stage1DiagKind::SynExpectedIdent => {
             format!(
@@ -1481,17 +1473,17 @@ fn extract_syntax_witness(
     col: usize,
     kind: Stage1DiagKind,
 ) -> String {
-    if kind == Stage1DiagKind::SynNoAtAttr {
-        if let Some(attr) = extract_at_attribute_snippet(src, start_byte) {
-            if let Some(line_snip) = source_line_snippet(src, line) {
-                if line_snip != attr {
-                    return format!(
-                        "offending attribute `{attr}` at line {line}, col {col} in `{line_snip}`"
-                    );
-                }
-            }
-            return format!("offending attribute `{attr}` at line {line}, col {col}");
+    if kind == Stage1DiagKind::SynNoAtAttr
+        && let Some(attr) = extract_at_attribute_snippet(src, start_byte)
+    {
+        if let Some(line_snip) = source_line_snippet(src, line)
+            && line_snip != attr
+        {
+            return format!(
+                "offending attribute `{attr}` at line {line}, col {col} in `{line_snip}`"
+            );
         }
+        return format!("offending attribute `{attr}` at line {line}, col {col}");
     }
 
     if kind == Stage1DiagKind::SynUnterminatedString {
@@ -1507,10 +1499,10 @@ fn extract_syntax_witness(
     }
 
     if let Some(tok) = safe_source_slice(src, start_byte, end_byte) {
-        if let Some(line_snip) = source_line_snippet(src, line) {
-            if line_snip != tok {
-                return format!("token `{tok}` at line {line}, col {col} in `{line_snip}`");
-            }
+        if let Some(line_snip) = source_line_snippet(src, line)
+            && line_snip != tok
+        {
+            return format!("token `{tok}` at line {line}, col {col} in `{line_snip}`");
         }
         return format!("token `{tok}` at line {line}, col {col}");
     }
@@ -1588,7 +1580,10 @@ fn frontend_diag_to_spine(file: &SourceFile, diag: &FrontendDiag) -> SpineDiagno
         format!("grammar rule: {}", kind.rule_description()),
     ];
     if canonical_code != diag.code {
-        derivation.push(format!("normalized from raw lexer diagnostic `{}`", diag.code));
+        derivation.push(format!(
+            "normalized from raw lexer diagnostic `{}`",
+            diag.code
+        ));
     }
 
     SpineDiagnostic {
@@ -1657,9 +1652,7 @@ fn link_error_to_diagnostic(
                 f,
                 s,
                 vec![
-                    format!(
-                        "Stage 1->2 cross-module import resolution for `{from_module}`"
-                    ),
+                    format!("Stage 1->2 cross-module import resolution for `{from_module}`"),
                     format!("import directive targets module `{target_module}`"),
                     format!(
                         "workspace module registry check failed; available modules: [{available_modules}]"
@@ -1759,9 +1752,7 @@ fn link_error_to_diagnostic(
                 f,
                 s,
                 vec![
-                    format!(
-                        "Stage 1->2 unqualified symbol binding check in module `{module}`"
-                    ),
+                    format!("Stage 1->2 unqualified symbol binding check in module `{module}`"),
                     format!(
                         "symbol `{symbol}` resolves to {} conflicting declarations",
                         candidates.len()
@@ -1919,10 +1910,13 @@ fn verify_p1_keyword_table_audit() -> bool {
 }
 
 /// Bridges and lowers P-1 zero-overload source into a Single-Spine Stage 1 HIR summary:
-/// 1. Pre-normalizes source text (strips UTF-8 BOM and normalizes line endings to LF);
-/// 2. Calls `crate::v27_unified_cst::validate_p1_zero_overload_surface` to verify no semicolons,
+///
+///   Pre-normalizes source text (strips UTF-8 BOM and normalizes line endings to LF);
+///
+///   Calls `crate::v27_unified_cst::validate_p1_zero_overload_surface` to verify no semicolons,
 ///    no `@` attributes, no `/*` block comments, no `?.` optional chaining, and no legacy bloated top-level keywords;
-/// 3. Calls `crate::v27_unified_lexer::lex` to scan the full token stream, collect lexical diagnostics,
+///
+///   Calls `crate::v27_unified_lexer::lex` to scan the full token stream, collect lexical diagnostics,
 ///    and count top-level `type` / `fn` / `unit` / `port` / `decide` declarations.
 pub fn lower_p1_source_to_stage1_hir(
     module_name: &str,
@@ -1975,13 +1969,11 @@ pub fn lower_p1_source_to_stage1_hir(
             P1TokenKind::RBracket => {
                 bracket_depth = bracket_depth.saturating_sub(1);
             }
-            P1TokenKind::Semicolon => {
-                if !has_surface_semicolon {
-                    diagnostics.push(format!(
-                        "E-SYN-P1-FORBIDDEN-SEMICOLON:{}:{}: P-1 词法流禁止分号 `;`",
-                        tok.span.line, tok.span.col
-                    ));
-                }
+            P1TokenKind::Semicolon if !has_surface_semicolon => {
+                diagnostics.push(format!(
+                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{}:{}: P-1 词法流禁止分号 `;`",
+                    tok.span.line, tok.span.col
+                ));
             }
             _ => {}
         }
@@ -2050,8 +2042,7 @@ pub fn lower_p1_source_to_stage1_hir(
 mod tests {
     use super::*;
     use crate::cross_module_linker::{
-        ERR_PKG_CYCLE, ERR_PKG_PRIVATE_ACCESS, ERR_PKG_UNRESOLVED_MODULE,
-        ERR_PKG_UNRESOLVED_SYMBOL,
+        ERR_PKG_CYCLE, ERR_PKG_PRIVATE_ACCESS, ERR_PKG_UNRESOLVED_MODULE, ERR_PKG_UNRESOLVED_SYMBOL,
     };
 
     #[test]
@@ -2167,11 +2158,10 @@ pub fn add_checked(a: Int, b: Int) -> Int {
             ]
         );
         assert_eq!(ws.units.len(), 3);
-        assert!(
-            ws.linked
-                .call_edges
-                .contains(&("core.ledger".to_string(), "core.math::add_checked".to_string()))
-        );
+        assert!(ws.linked.call_edges.contains(&(
+            "core.ledger".to_string(),
+            "core.math::add_checked".to_string()
+        )));
         assert!(
             ws.linked
                 .call_edges
@@ -2210,8 +2200,9 @@ fn missing_body(x: Int) -> Int
             "expected E-SYN-NO-AT-ATTR in diagnostics: {errs:?}"
         );
         assert!(
-            errs.iter()
-                .all(|d| d.file == "src/broken.gift" && !d.fix_hint.is_empty() && d.witness.is_some()),
+            errs.iter().all(|d| d.file == "src/broken.gift"
+                && !d.fix_hint.is_empty()
+                && d.witness.is_some()),
             "every diagnostic must carry file path, witness, and actionable fix_hint"
         );
     }
@@ -2354,8 +2345,9 @@ pub fn main() -> Int {
     fn test_proof_witness_and_fix_hint_for_at_attribute() {
         let files = vec![SourceFile {
             path: "src/at_attr.gift".to_string(),
-            content: "\u{FEFF}module demo.attr;\r\n@pure\r\npub fn calc(x: Int) -> Int { x +? 1 }\r\n"
-                .to_string(),
+            content:
+                "\u{FEFF}module demo.attr;\r\n@pure\r\npub fn calc(x: Int) -> Int { x +? 1 }\r\n"
+                    .to_string(),
         }];
 
         let errs = lower_sources_to_resolved(&files)
@@ -2643,9 +2635,7 @@ decide RiskPolicy {
             "应包含 P-1 `@` 表层违规诊断: {at_errs:?}"
         );
         assert!(
-            at_errs
-                .iter()
-                .any(|e| e.starts_with("E-SYN-NO-AT-ATTR:")),
+            at_errs.iter().any(|e| e.starts_with("E-SYN-NO-AT-ATTR:")),
             "应包含词法层 `@` 拦截诊断: {at_errs:?}"
         );
 
@@ -2699,14 +2689,17 @@ always non_negative {
             .expect("lower_p1_source_to_program 应返回强类型 Program");
         assert_eq!(&direct, prog);
 
-        let err = lower_p1_source_to_program("fn bad() -> Int {
+        let err = lower_p1_source_to_program(
+            "fn bad() -> Int {
     bind x = 1;
     x
 }
-")
-            .expect_err("lower_p1_source_to_program 必须拦截非法分号");
+",
+        )
+        .expect_err("lower_p1_source_to_program 必须拦截非法分号");
         assert!(
-            err.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),
+            err.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),
             "expected semicolon diagnostic, got: {err:?}"
         );
     }
@@ -2717,8 +2710,9 @@ always non_negative {
     1
 }
 ";
-        let errs = lower_p1_source_to_stage1_hir("bad.direct_lower", malformed)
-            .expect_err("Stage 1 HIR must propagate lower_p1_source_direct errors instead of swallowing them");
+        let errs = lower_p1_source_to_stage1_hir("bad.direct_lower", malformed).expect_err(
+            "Stage 1 HIR must propagate lower_p1_source_direct errors instead of swallowing them",
+        );
         assert!(
             !errs.is_empty(),
             "expected non-empty diagnostics propagated from lower_p1_source_direct"

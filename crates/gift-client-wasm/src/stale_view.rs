@@ -3,9 +3,7 @@
 //! 4-state `StaleView<E>` state machine (`Fresh` / `Submitting` / `StaleConflict` / `Recovered`)
 //! and deterministic deduplicating idempotency tokens (`#![no_std]`).
 
-
 use crate::sha256_nostd;
-
 
 /// Lifecycle phase of the 4-state client view.
 #[repr(u8)]
@@ -17,21 +15,14 @@ pub enum ViewPhase {
     Recovered = 3,
 }
 
-
 #[inline(always)]
 const fn nibble_to_hex(n: u8) -> u8 {
-    if n < 10 {
-        b'0' + n
-    } else {
-        b'a' + (n - 10)
-    }
+    if n < 10 { b'0' + n } else { b'a' + (n - 10) }
 }
-
 
 /// Deterministic 128-bit idempotency token preventing duplicate submissions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IdempotencyToken(pub [u8; 16]);
-
 
 impl IdempotencyToken {
     /// Deterministically derives a 128-bit token from `schema_fp`, `entity_id`, `base_version`, `command_fp`, and `client_nonce`.
@@ -65,13 +56,11 @@ impl IdempotencyToken {
         }
         let digest = sha256_nostd(&buf);
         Self([
-            digest[0], digest[1], digest[2], digest[3],
-            digest[4], digest[5], digest[6], digest[7],
-            digest[8], digest[9], digest[10], digest[11],
-            digest[12], digest[13], digest[14], digest[15],
+            digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+            digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14],
+            digest[15],
         ])
     }
-
 
     /// Zero-allocation encoding into 32 lowercase hexadecimal ASCII bytes (suitable for an `Idempotency-Key` HTTP header).
     pub const fn to_hex_bytes(&self) -> [u8; 32] {
@@ -87,7 +76,6 @@ impl IdempotencyToken {
     }
 }
 
-
 /// Submission ticket indicating whether the caller is reusing an existing token for an idempotent retry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubmitTicket {
@@ -96,7 +84,6 @@ pub struct SubmitTicket {
     pub attempt: u32,
     pub reused: bool,
 }
-
 
 /// Error codes for invalid view state transitions.
 #[repr(u16)]
@@ -116,7 +103,6 @@ pub enum TransitionError {
     MissingServerSnapshot = 2006,
 }
 
-
 /// Non-generic state metadata factored out of `StaleView<E>` so state-machine
 /// transitions and SHA-256 token derivation compile once per Wasm module
 /// regardless of how many entity types `E` are instantiated.
@@ -131,7 +117,6 @@ struct ViewMeta {
     active_token: Option<IdempotencyToken>,
     submit_attempts: u32,
 }
-
 
 impl ViewMeta {
     const fn new(entity_id: u64, schema_fp: u64, initial_version: u64) -> Self {
@@ -174,16 +159,16 @@ impl ViewMeta {
                 })
             }
             ViewPhase::Submitting => {
-                if self.active_command_fp == Some(command_fp) {
-                    if let Some(token) = self.active_token {
-                        self.submit_attempts = self.submit_attempts.saturating_add(1);
-                        return Ok(SubmitTicket {
-                            token,
-                            base_version: self.view_version,
-                            attempt: self.submit_attempts,
-                            reused: true,
-                        });
-                    }
+                if self.active_command_fp == Some(command_fp)
+                    && let Some(token) = self.active_token
+                {
+                    self.submit_attempts = self.submit_attempts.saturating_add(1);
+                    return Ok(SubmitTicket {
+                        token,
+                        base_version: self.view_version,
+                        attempt: self.submit_attempts,
+                        reused: true,
+                    });
                 }
                 Err(TransitionError::InFlightDifferentCommand)
             }
@@ -229,7 +214,6 @@ impl ViewMeta {
     }
 }
 
-
 /// Client-side 4-state view machine: `Fresh` / `Submitting` / `StaleConflict` / `Recovered`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaleView<E> {
@@ -237,7 +221,6 @@ pub struct StaleView<E> {
     local_draft: E,
     server_snapshot: Option<E>,
 }
-
 
 impl<E> StaleView<E> {
     pub const fn new(entity_id: u64, schema_fp: u64, initial_version: u64, entity: E) -> Self {
@@ -248,30 +231,25 @@ impl<E> StaleView<E> {
         }
     }
 
-
     #[inline]
     pub const fn phase(&self) -> ViewPhase {
         self.meta.phase
     }
-
 
     #[inline]
     pub const fn view_version(&self) -> u64 {
         self.meta.view_version
     }
 
-
     #[inline]
     pub const fn server_version(&self) -> u64 {
         self.meta.server_version
     }
 
-
     #[inline]
     pub const fn local_draft(&self) -> &E {
         &self.local_draft
     }
-
 
     #[inline]
     pub fn local_draft_mut(&mut self) -> Result<&mut E, TransitionError> {
@@ -281,18 +259,15 @@ impl<E> StaleView<E> {
         Ok(&mut self.local_draft)
     }
 
-
     #[inline]
     pub const fn server_snapshot(&self) -> Option<&E> {
         self.server_snapshot.as_ref()
     }
 
-
     #[inline]
     pub const fn active_token(&self) -> Option<IdempotencyToken> {
         self.meta.active_token
     }
-
 
     /// Initiates or retries a submission:
     /// - `Fresh` / `Recovered` -> issues a new token and transitions to `Submitting`
@@ -308,7 +283,6 @@ impl<E> StaleView<E> {
         self.meta.begin_submit(command_fp, client_nonce)
     }
 
-
     /// Server commit acknowledgement (`200`/`201`): `Submitting` -> `Fresh`.
     #[inline]
     pub fn on_commit_ok(&mut self, new_version: u64, committed: E) -> Result<(), TransitionError> {
@@ -317,7 +291,6 @@ impl<E> StaleView<E> {
         self.server_snapshot = None;
         Ok(())
     }
-
 
     /// Handles a server version conflict (`409 Conflict`) or stale-view push notification, transitioning to `StaleConflict`.
     #[inline]
@@ -330,7 +303,6 @@ impl<E> StaleView<E> {
         self.server_snapshot = Some(server_snapshot);
         Ok(())
     }
-
 
     /// Deterministic rebase recovery: `StaleConflict` -> `Recovered`.
     /// `merge_fn(local_draft, server_snapshot) -> merged_draft`
@@ -351,7 +323,6 @@ impl<E> StaleView<E> {
         Ok(())
     }
 
-
     /// Discards the local draft and adopts the server snapshot directly: `StaleConflict` -> `Recovered`.
     pub fn accept_server_snapshot(&mut self) -> Result<(), TransitionError> {
         if self.meta.phase != ViewPhase::StaleConflict {
@@ -367,11 +338,9 @@ impl<E> StaleView<E> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct OrderDraft {
@@ -379,22 +348,27 @@ mod tests {
         note_code: u32,
     }
 
-
     #[test]
     fn duplicate_submit_reuses_exact_idempotency_token() {
-        let mut view = StaleView::new(42, 0xdeadbeef, 1, OrderDraft { amount_cents: 500, note_code: 1 });
+        let mut view = StaleView::new(
+            42,
+            0xdeadbeef,
+            1,
+            OrderDraft {
+                amount_cents: 500,
+                note_code: 1,
+            },
+        );
         let t1 = view.begin_submit(0x1111, 99).unwrap();
         assert!(!t1.reused);
         assert_eq!(t1.attempt, 1);
         assert_eq!(view.phase(), ViewPhase::Submitting);
-
 
         // Double-click or network timeout retry (reuses the exact same token for the same `command_fp` even with a different nonce).
         let t2 = view.begin_submit(0x1111, 100).unwrap();
         assert!(t2.reused);
         assert_eq!(t2.attempt, 2);
         assert_eq!(t1.token, t2.token);
-
 
         // A different command is rejected while a submission is in flight.
         assert_eq!(
@@ -403,26 +377,37 @@ mod tests {
         );
     }
 
-
     #[test]
     fn full_4_state_conflict_recovery_and_resubmit_cycle() {
-        let mut view = StaleView::new(7, 0xcafe, 3, OrderDraft { amount_cents: 1000, note_code: 10 });
+        let mut view = StaleView::new(
+            7,
+            0xcafe,
+            3,
+            OrderDraft {
+                amount_cents: 1000,
+                note_code: 10,
+            },
+        );
         let t1 = view.begin_submit(0xaaaa, 1).unwrap();
         assert_eq!(view.phase(), ViewPhase::Submitting);
 
-
         // Server has advanced to version 5 and returns 409 Conflict.
-        view.on_stale_conflict(5, OrderDraft { amount_cents: 1200, note_code: 10 }).unwrap();
+        view.on_stale_conflict(
+            5,
+            OrderDraft {
+                amount_cents: 1200,
+                note_code: 10,
+            },
+        )
+        .unwrap();
         assert_eq!(view.phase(), ViewPhase::StaleConflict);
         assert_eq!(view.active_token(), None);
-
 
         // Resubmission is forbidden until recovery completes.
         assert_eq!(
             view.begin_submit(0xaaaa, 2),
             Err(TransitionError::MustRecoverBeforeSubmit)
         );
-
 
         // Merge recovery (keep local `note_code`, adopt server `amount_cents`).
         view.recover_with(|local, server| OrderDraft {
@@ -433,20 +418,24 @@ mod tests {
         assert_eq!(view.phase(), ViewPhase::Recovered);
         assert_eq!(view.view_version(), 5);
 
-
         // Issue a new token based on the updated base version 5 and resubmit.
         let t2 = view.begin_submit(0xaaaa, 2).unwrap();
         assert!(!t2.reused);
         assert_ne!(t1.token, t2.token);
         assert_eq!(t2.base_version, 5);
 
-
         // Final submission succeeds and returns to `Fresh`.
-        view.on_commit_ok(6, OrderDraft { amount_cents: 1200, note_code: 10 }).unwrap();
+        view.on_commit_ok(
+            6,
+            OrderDraft {
+                amount_cents: 1200,
+                note_code: 10,
+            },
+        )
+        .unwrap();
         assert_eq!(view.phase(), ViewPhase::Fresh);
         assert_eq!(view.view_version(), 6);
     }
-
 
     #[test]
     fn token_hex_encoding_is_lowercase_32_ascii() {

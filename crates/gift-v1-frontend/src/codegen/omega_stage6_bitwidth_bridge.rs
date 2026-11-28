@@ -6,26 +6,34 @@
 //!
 //! Bridges [`crate::omega_bitwidth_synth`] (`ValueInterval`, `OptimalRustInt`,
 //! `synthesize_entity_layout`) to real Stage 6 Rust 2024 code generation:
-//! - Parses Gift Ω entity field declarations, `always` range bounds (both
+//!
+//!   Parses Gift Ω entity field declarations, `always` range bounds (both
 //!   conjunctive `0 <= r && r < 256` and chained `0 <= r < 256`), `keep`
 //!   conservation invariants, and state transitions.
-//! - Infers exact `ValueInterval` bounds for every field via lattice
+//!
+//!   Infers exact `ValueInterval` bounds for every field via lattice
 //!   intersection (`ValueInterval::intersect`).
-//! - Emits a complete `#![forbid(unsafe_code)]`, `#![no_std]`-compatible
+//!
+//!   Emits a complete `#![forbid(unsafe_code)]`, `#![no_std]`-compatible
 //!   Rust 2024 `#[repr(C)]` struct with optimal primitive integer types
 //!   (`u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`, `i128`) sorted in
 //!   padding-optimal descending alignment order, checked constructors,
 //!   invariant checks, and `step_in_place` transition methods.
-//! - Verifies the emitted optimal struct against a naive `i128` baseline by
+//!
+//!   Verifies the emitted optimal struct against a naive `i128` baseline by
 //!   compiling BOTH with live `rustc --edition 2024 -C opt-level=3 -D warnings`,
 //!   executing the native binary, and reading back actual machine-code
 //!   `core::mem::size_of`, `core::mem::align_of`, and `core::mem::offset_of!`.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections only
-//! - Zero warnings under `rustc --edition 2024 -C opt-level=3 -D warnings`
-//! - Guaranteed RAII cleanup of all temporary build directories
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections only
+//!
+//!   Zero warnings under `rustc --edition 2024 -C opt-level=3 -D warnings`
+//!
+//!   Guaranteed RAII cleanup of all temporary build directories
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -165,8 +173,9 @@ pub fn parse_omega_entity_intervals(omega_entity_src: &str) -> Result<ParsedOmeg
         ));
     }
 
-    let entity_name = entity_name
-        .ok_or_else(|| "no Gift entity header (`EntityName {` or `EntityName:`) found in source".to_string())?;
+    let entity_name = entity_name.ok_or_else(|| {
+        "no Gift entity header (`EntityName {` or `EntityName:`) found in source".to_string()
+    })?;
 
     let mut field_order: Vec<String> = Vec::new();
     let mut fields_by_name: BTreeMap<String, RawFieldDecl> = BTreeMap::new();
@@ -243,9 +252,7 @@ pub fn parse_omega_entity_intervals(omega_entity_src: &str) -> Result<ParsedOmeg
     }
 
     if field_order.is_empty() {
-        return Err(format!(
-            "entity `{entity_name}` declares no integer fields"
-        ));
+        return Err(format!("entity `{entity_name}` declares no integer fields"));
     }
 
     // Apply N-ary (n >= 2, incl. 3-party / 4-party+) Karr Affine (== M) & Template Polyhedra (<= M)
@@ -355,13 +362,16 @@ fn parse_field_decl(decl: &str) -> Result<RawFieldDecl, String> {
     };
 
     if !is_valid_value_ident(field_name) {
-        return Err(format!("invalid field identifier `{field_name}` in `{decl}`"));
+        return Err(format!(
+            "invalid field identifier `{field_name}` in `{decl}`"
+        ));
     }
 
     match rhs_opt {
         Some(rhs) => {
-            let val = parse_i128_literal(rhs)
-                .ok_or_else(|| format!("invalid integer initializer `{rhs}` for field `{field_name}`"))?;
+            let val = parse_i128_literal(rhs).ok_or_else(|| {
+                format!("invalid integer initializer `{rhs}` for field `{field_name}`")
+            })?;
             Ok(RawFieldDecl {
                 name: field_name.to_string(),
                 init_value: val,
@@ -700,7 +710,12 @@ fn desugar_guard_expr(guard: &str) -> Result<String, String> {
         if tokens.len() >= 3 && tokens.len() % 2 == 1 {
             let mut i = 0;
             while i + 2 < tokens.len() {
-                parts.push(format!("({} {} {})", tokens[i], tokens[i + 1], tokens[i + 2]));
+                parts.push(format!(
+                    "({} {} {})",
+                    tokens[i],
+                    tokens[i + 1],
+                    tokens[i + 2]
+                ));
                 i += 2;
             }
         } else if !conjunct.is_empty() {
@@ -726,15 +741,9 @@ pub fn emit_stage6_bitwidth_rust(omega_entity_src: &str) -> Result<Stage6Bitwidt
         .collect();
 
     let layout = synthesize_entity_layout(&entity.entity_name, &field_intervals, None);
-    let optimal_align = layout
-        .fields
-        .iter()
-        .map(|f| f.align)
-        .max()
-        .unwrap_or(1);
+    let optimal_align = layout.fields.iter().map(|f| f.align).max().unwrap_or(1);
     let naive_i128_bytes = entity.fields.len().saturating_mul(16);
-    let memory_saved_vs_i128_bps =
-        compute_saved_bps(naive_i128_bytes, layout.optimal_packed_bytes);
+    let memory_saved_vs_i128_bps = compute_saved_bps(naive_i128_bytes, layout.optimal_packed_bytes);
 
     let rust_no_std_lib_rs = render_stage6_nostd_module(&entity, &layout);
 
@@ -931,11 +940,19 @@ fn render_stage6_nostd_module(entity: &ParsedOmegaEntity, layout: &EntityLayoutR
         let _ = writeln!(out, "        let v_{} = {val_expr};", f.name);
         if needs_lo {
             let lo_lit = format_i128_expr(f.interval.lo);
-            let _ = writeln!(out, "        if v_{} < {lo_lit} {{ return false; }}", f.name);
+            let _ = writeln!(
+                out,
+                "        if v_{} < {lo_lit} {{ return false; }}",
+                f.name
+            );
         }
         if needs_hi {
             let hi_lit = format_i128_expr(f.interval.hi);
-            let _ = writeln!(out, "        if v_{} > {hi_lit} {{ return false; }}", f.name);
+            let _ = writeln!(
+                out,
+                "        if v_{} > {hi_lit} {{ return false; }}",
+                f.name
+            );
         }
     }
     let _ = writeln!(out, "        true");
@@ -995,15 +1012,16 @@ fn render_stage6_nostd_module(entity: &ParsedOmegaEntity, layout: &EntityLayoutR
                 } else {
                     ""
                 };
-                let layout_field = layout
-                    .fields
-                    .iter()
-                    .find(|lf| lf.name == f.name);
+                let layout_field = layout.fields.iter().find(|lf| lf.name == f.name);
                 let rhs = match layout_field.map(|lf| lf.rust_ty) {
                     Some(OptimalRustInt::I128) => format!("self.{}", f.name),
                     _ => format!("self.{} as i128", f.name),
                 };
-                let _ = writeln!(out, "                let {mut_kw}f_{}: i128 = {rhs};", f.name);
+                let _ = writeln!(
+                    out,
+                    "                let {mut_kw}f_{}: i128 = {rhs};",
+                    f.name
+                );
             }
 
             if let Some(guard) = &tr.guard {
@@ -1196,21 +1214,20 @@ pub fn verify_bitwidth_layout_live_rustc(
             live_naive_align = v.parse::<usize>().ok();
         } else if let Some(v) = trimmed.strip_prefix("STEP_OK=") {
             step_ok = v == "true";
-        } else if let Some(rest) = trimmed.strip_prefix("OFFSET:") {
-            if let Some((fname, off_str)) = rest.split_once('=') {
-                if let Ok(off) = off_str.parse::<usize>() {
-                    field_offsets_bytes.insert(fname.to_string(), off);
-                }
-            }
+        } else if let Some(rest) = trimmed.strip_prefix("OFFSET:")
+            && let Some((fname, off_str)) = rest.split_once('=')
+            && let Ok(off) = off_str.parse::<usize>()
+        {
+            field_offsets_bytes.insert(fname.to_string(), off);
         }
     }
 
-    let live_optimal_size_bytes = live_opt_size
-        .ok_or_else(|| format!("missing SIZE_OPT in probe output:\n{stdout}"))?;
-    let live_optimal_align_bytes = live_opt_align
-        .ok_or_else(|| format!("missing ALIGN_OPT in probe output:\n{stdout}"))?;
-    let live_naive_i128_size_bytes = live_naive_size
-        .ok_or_else(|| format!("missing SIZE_NAIVE in probe output:\n{stdout}"))?;
+    let live_optimal_size_bytes =
+        live_opt_size.ok_or_else(|| format!("missing SIZE_OPT in probe output:\n{stdout}"))?;
+    let live_optimal_align_bytes =
+        live_opt_align.ok_or_else(|| format!("missing ALIGN_OPT in probe output:\n{stdout}"))?;
+    let live_naive_i128_size_bytes =
+        live_naive_size.ok_or_else(|| format!("missing SIZE_NAIVE in probe output:\n{stdout}"))?;
     let live_naive_i128_align_bytes = live_naive_align
         .ok_or_else(|| format!("missing ALIGN_NAIVE in probe output:\n{stdout}"))?;
 
@@ -1273,22 +1290,13 @@ fn render_live_probe_main(codegen: &Stage6BitwidthCodegen) -> String {
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "fn main() {{");
-    let _ = writeln!(
-        out,
-        "    let mut state = {name}::default_init();"
-    );
-    let _ = writeln!(
-        out,
-        "    let inv_before = state.check_invariants();"
-    );
+    let _ = writeln!(out, "    let mut state = {name}::default_init();");
+    let _ = writeln!(out, "    let inv_before = state.check_invariants();");
     let _ = writeln!(
         out,
         "    let step_res = state.step_in_place({cmd_name}::Reset).is_ok();"
     );
-    let _ = writeln!(
-        out,
-        "    let inv_after = state.check_invariants();"
-    );
+    let _ = writeln!(out, "    let inv_after = state.check_invariants();");
     let _ = writeln!(
         out,
         "    println!(\"SIZE_OPT={{}}\", core::mem::size_of::<{name}>());"
@@ -1486,7 +1494,11 @@ RGBA:
                 ("r".to_string(), OptimalRustInt::U8),
             ]
         );
-        assert!(report.emitted_rust_source.contains("#![forbid(unsafe_code)]"));
+        assert!(
+            report
+                .emitted_rust_source
+                .contains("#![forbid(unsafe_code)]")
+        );
         assert!(report.emitted_rust_source.contains("#![no_std]"));
         assert!(report.emitted_rust_source.contains("#[repr(C)]"));
     }
@@ -1682,8 +1694,9 @@ Escrow3 {
   }
 }
 "#;
-        let rep3 = verify_bitwidth_layout_live_rustc(escrow3_brace)
-            .expect("Escrow3 N-ary u8 brace layout must compile cleanly under rustc -O3 -D warnings");
+        let rep3 = verify_bitwidth_layout_live_rustc(escrow3_brace).expect(
+            "Escrow3 N-ary u8 brace layout must compile cleanly under rustc -O3 -D warnings",
+        );
         assert_eq!(rep3.live_optimal_size_bytes, 3);
         assert_eq!(rep3.live_naive_i128_size_bytes, 48);
         assert_eq!(rep3.live_memory_saved_vs_i128_bps, 9375);

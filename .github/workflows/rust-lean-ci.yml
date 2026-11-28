@@ -114,10 +114,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust 1.85.0 + wasm32 target
+      - name: Install Rust 1.100.0 + wasm32 target
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
-          toolchain: "1.85.0"
+          toolchain: "1.100.0"
           targets: wasm32-unknown-unknown
           components: clippy, rustfmt
 
@@ -188,10 +188,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust 1.85.0
+      - name: Install Rust 1.100.0
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
-          toolchain: "1.85.0"
+          toolchain: "1.100.0"
 
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -231,12 +231,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Lean 4.36.0 via pinned elan v4.2.4 with SHA-256 verification
+      - name: Install Lean 4.36.0 via pinned elan v4.4.0 with SHA-256 verification
         shell: bash
         env:
-          ELAN_VERSION: v4.2.4
+          ELAN_VERSION: v4.4.0
           ELAN_TARBALL: elan-x86_64-unknown-linux-gnu.tar.gz
-          ELAN_SHA256: 42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63
+          ELAN_SHA256: 0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2
         run: |
           set -euo pipefail
           tmp_dir="$(mktemp -d)"

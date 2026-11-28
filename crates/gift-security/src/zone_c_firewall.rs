@@ -4,11 +4,9 @@
 //!
 //! Standalone test invocation: `rustc --edition 2024 --test crates/gift-security/src/zone_c_firewall.rs`
 
-
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
-
 
 /// Classification of Zone C external native call backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +17,6 @@ pub enum NativeBackendKind {
     InlineAsm,
     CudaKernel,
 }
-
 
 impl NativeBackendKind {
     pub fn as_str(self) -> &'static str {
@@ -33,7 +30,6 @@ impl NativeBackendKind {
     }
 }
 
-
 /// Closed, sanitized panic classification enum preventing `Secret<T>` leakage through dynamic strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanicKind {
@@ -45,7 +41,6 @@ pub enum PanicKind {
     UnknownNonStringPayload,
 }
 
-
 /// Deterministic cross-boundary panic descriptor containing no dynamic user strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostPanicErr {
@@ -55,7 +50,6 @@ pub struct HostPanicErr {
     pub backend: NativeBackendKind,
     pub panic_kind: PanicKind,
 }
-
 
 /// Unified algebraic failure type for Zone C calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +61,6 @@ pub enum HostFailure {
     AdapterError { code: u32, message: &'static str },
 }
 
-
 /// Taint isolation container: all Zone C external return values are wrapped in this type and cannot enter `core_m0` or `dist_m2` directly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Untrusted<T> {
@@ -75,7 +68,6 @@ pub struct Untrusted<T> {
     origin: NativeBackendKind,
     taint_id: u64,
 }
-
 
 /// Sealed sanitized wrapper constructible only via `Untrusted::validate`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +77,6 @@ pub struct Validated<T> {
     taint_id: u64,
 }
 
-
 /// Type witness permitting ingress into `core_m0` (accepts only `Validated<T>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreM0Ingress<T> {
@@ -93,14 +84,12 @@ pub struct CoreM0Ingress<T> {
     taint_id: u64,
 }
 
-
 /// Type witness permitting ingress into `dist_m2` (accepts only `Validated<T>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DistM2Ingress<T> {
     value: T,
     taint_id: u64,
 }
-
 
 impl<T> Untrusted<T> {
     fn new(inner: T, origin: NativeBackendKind, taint_id: u64) -> Self {
@@ -111,16 +100,13 @@ impl<T> Untrusted<T> {
         }
     }
 
-
     pub fn origin(&self) -> NativeBackendKind {
         self.origin
     }
 
-
     pub fn taint_id(&self) -> u64 {
         self.taint_id
     }
-
 
     /// Sole legal sanitization channel: values must pass explicit `validate` checks before taint removal.
     pub fn validate<F, E>(self, validator: F) -> Result<Validated<T>, E>
@@ -136,17 +122,10 @@ impl<T> Untrusted<T> {
     }
 }
 
-
 impl<T> Validated<T> {
-    pub fn as_ref(&self) -> &T {
-        &self.inner
-    }
-
-
     pub fn origin(&self) -> NativeBackendKind {
         self.origin
     }
-
 
     pub fn into_core_m0(self) -> CoreM0Ingress<T> {
         CoreM0Ingress {
@@ -154,7 +133,6 @@ impl<T> Validated<T> {
             taint_id: self.taint_id,
         }
     }
-
 
     pub fn into_dist_m2(self) -> DistM2Ingress<T> {
         DistM2Ingress {
@@ -164,30 +142,31 @@ impl<T> Validated<T> {
     }
 }
 
+impl<T> AsRef<T> for Validated<T> {
+    fn as_ref(&self) -> &T {
+        &self.inner
+    }
+}
 
 impl<T> CoreM0Ingress<T> {
     pub fn into_inner(self) -> T {
         self.value
     }
 
-
     pub fn taint_id(&self) -> u64 {
         self.taint_id
     }
 }
-
 
 impl<T> DistM2Ingress<T> {
     pub fn into_inner(self) -> T {
         self.value
     }
 
-
     pub fn taint_id(&self) -> u64 {
         self.taint_id
     }
 }
-
 
 /// `within` deadline budget supporting deterministic virtual clock advancement to avoid test flakiness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,7 +174,6 @@ pub struct DeadlineBudget {
     pub deadline_ms: u64,
     pub elapsed_ms: u64,
 }
-
 
 impl DeadlineBudget {
     pub fn new(deadline_ms: u64) -> Self {
@@ -205,11 +183,9 @@ impl DeadlineBudget {
         }
     }
 
-
     pub fn advance(&mut self, delta_ms: u64) {
         self.elapsed_ms = self.elapsed_ms.saturating_add(delta_ms);
     }
-
 
     pub fn check(&self) -> Result<(), HostFailure> {
         if self.elapsed_ms > self.deadline_ms {
@@ -223,14 +199,12 @@ impl DeadlineBudget {
     }
 }
 
-
 /// Deterministic fuel budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FuelBudget {
     pub remaining: u64,
     pub consumed: u64,
 }
-
 
 impl FuelBudget {
     pub fn new(initial: u64) -> Self {
@@ -239,7 +213,6 @@ impl FuelBudget {
             consumed: 0,
         }
     }
-
 
     pub fn try_consume(&mut self, cost: u64) -> Result<(), HostFailure> {
         if cost > self.remaining {
@@ -254,7 +227,6 @@ impl FuelBudget {
     }
 }
 
-
 /// Resource quarantine event log verifying automatic rollback or quarantine of external handles on Panic / Timeout / FuelExhausted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuarantineEvent {
@@ -263,18 +235,15 @@ pub struct QuarantineEvent {
     pub reason: &'static str,
 }
 
-
 #[derive(Debug, Clone, Default)]
 pub struct QuarantineLedger {
     events: Arc<Mutex<Vec<QuarantineEvent>>>,
 }
 
-
 impl QuarantineLedger {
     pub fn new() -> Self {
         Self::default()
     }
-
 
     pub fn record(&self, event: QuarantineEvent) {
         if let Ok(mut guard) = self.events.lock() {
@@ -282,15 +251,10 @@ impl QuarantineLedger {
         }
     }
 
-
     pub fn snapshot(&self) -> Vec<QuarantineEvent> {
-        self.events
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.events.lock().map(|g| g.clone()).unwrap_or_default()
     }
 }
-
 
 /// RAII quarantine guard: unless `commit()` is called explicitly, `Drop` (including unwind paths) automatically quarantines/rolls back external resources.
 #[derive(Debug)]
@@ -301,7 +265,6 @@ pub struct QuarantineGuard {
     committed: bool,
     ledger: QuarantineLedger,
 }
-
 
 impl QuarantineGuard {
     pub fn new(resource_id: u64, adapter_id: u32, ledger: QuarantineLedger) -> Self {
@@ -314,17 +277,14 @@ impl QuarantineGuard {
         }
     }
 
-
     pub fn set_abort_reason(&mut self, reason: &'static str) {
         self.reason = reason;
     }
-
 
     pub fn commit(mut self) {
         self.committed = true;
     }
 }
-
 
 impl Drop for QuarantineGuard {
     fn drop(&mut self) {
@@ -337,7 +297,6 @@ impl Drop for QuarantineGuard {
         }
     }
 }
-
 
 /// Context for a single firewall-guarded invocation.
 #[derive(Debug, Clone)]
@@ -352,7 +311,6 @@ pub struct FirewallCallCtx {
     pub fuel: FuelBudget,
 }
 
-
 /// Classifies an arbitrary panic payload into a closed `PanicKind` without retaining the raw string.
 fn classify_and_redact_panic(payload: Box<dyn Any + Send>) -> PanicKind {
     if let Some(s) = payload.downcast_ref::<&str>() {
@@ -363,7 +321,6 @@ fn classify_and_redact_panic(payload: Box<dyn Any + Send>) -> PanicKind {
         PanicKind::UnknownNonStringPayload
     }
 }
-
 
 fn classify_str_only(msg: &str) -> PanicKind {
     if msg.contains("assertion") {
@@ -379,24 +336,20 @@ fn classify_str_only(msg: &str) -> PanicKind {
     }
 }
 
-
 /// Automatic Zone C firewall executor.
 #[derive(Debug)]
 pub struct ZoneCFirewall {
     ledger: QuarantineLedger,
 }
 
-
 impl ZoneCFirewall {
     pub fn new(ledger: QuarantineLedger) -> Self {
         Self { ledger }
     }
 
-
     pub fn ledger(&self) -> &QuarantineLedger {
         &self.ledger
     }
-
 
     /// Enforces `catch_unwind`, `QuarantineGuard`, `within` deadline, fuel budget, and `Untrusted<T>` wrapping.
     ///
@@ -424,16 +377,13 @@ impl ZoneCFirewall {
         ctx.fuel.try_consume(ctx.base_fuel_cost)?;
         ctx.deadline.check()?;
 
-
         // 2. Arm the resource quarantine guard.
         let mut guard = QuarantineGuard::new(resource_id, ctx.adapter_id, self.ledger.clone());
-
 
         // 3. Enforce `catch_unwind` to contain Rust unwinding panics (`panic = "unwind"`)
         //    within Zone C. Note: foreign FFI aborts (`SIGABRT`/`SIGSEGV`) and `panic = "abort"`
         //    cannot be caught by `catch_unwind` and require OS/process-level isolation.
         let outcome = panic::catch_unwind(AssertUnwindSafe(f));
-
 
         match outcome {
             Err(payload) => {
@@ -469,11 +419,9 @@ impl ZoneCFirewall {
     }
 }
 
-
 // ============================================================================
 // Zone C automatic firewall codegen templates and static self-audit.
 // ============================================================================
-
 
 /// External native call declaration spec used by the code generator to emit standard firewall wrappers.
 #[derive(Debug, Clone)]
@@ -491,10 +439,8 @@ pub struct ForeignCallSpec {
     pub return_type: String,
 }
 
-
 #[derive(Debug)]
 pub struct ZoneCFirewallCodegen;
-
 
 impl ZoneCFirewallCodegen {
     /// Generates a Rust 2024 firewall wrapper template for Rust / C / Zig / ASM / CUDA external calls.
@@ -524,7 +470,6 @@ impl ZoneCFirewallCodegen {
                 spec.target_symbol, spec.call_args
             ),
         };
-
 
         format!(
             r#"/// Auto-generated Zone C Firewall Wrapper [{backend}]
@@ -565,7 +510,6 @@ pub fn {wrapper_fn}(
         )
     }
 
-
     /// Statically audits generated code to verify presence of `catch_unwind`, `Untrusted`, `within`, and fuel budget enforcement.
     pub fn audit_generated_wrapper(src: &str) -> Result<(), Vec<&'static str>> {
         let mut missing = Vec::new();
@@ -592,11 +536,9 @@ pub fn {wrapper_fn}(
     }
 }
 
-
 // ============================================================================
 // Runtime theorem assertions: Panic Containment and Zero Contamination.
 // ============================================================================
-
 
 /// Simulated deterministic `core_m0` state kernel accepting only `CoreM0Ingress<T>` sanitized via `Validated<T>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -604,7 +546,6 @@ pub struct CoreM0State {
     pub balance: i64,
     pub accepted_taints: Vec<u64>,
 }
-
 
 impl CoreM0State {
     pub fn new(balance: i64) -> Self {
@@ -614,12 +555,10 @@ impl CoreM0State {
         }
     }
 
-
     pub fn apply_ingress(&mut self, ingress: CoreM0Ingress<i64>) {
         self.accepted_taints.push(ingress.taint_id());
         self.balance = self.balance.saturating_add(ingress.into_inner());
     }
-
 
     /// Deterministic state fingerprint used to verify the Zero Contamination theorem.
     pub fn fingerprint(&self) -> u64 {
@@ -633,7 +572,6 @@ impl CoreM0State {
         h
     }
 }
-
 
 /// Runtime verification for the Panic Containment theorem (fallible, panic-free):
 /// 1) External Rust unwinding panics must be caught and converted into `HostFailure::Panic`;
@@ -685,7 +623,6 @@ where
     }
 }
 
-
 /// Runtime verification for the Zero Contamination theorem (fallible, panic-free):
 /// 1) The `core_m0` state fingerprint remains byte-identical across Zone C failures (Panic / Timeout / FuelExhausted / taint validation failure);
 /// 2) Source token audits of `core_m0` / `dist_m2` guarantee zero `unsafe`, `extern "C"`, `#[link]`, and `tokio::`.
@@ -713,11 +650,9 @@ pub fn assert_zero_contamination_theorem(
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     fn sample_ctx(backend: NativeBackendKind) -> FirewallCallCtx {
         FirewallCallCtx {
@@ -732,7 +667,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn test_taint_isolation_requires_explicit_validate() {
         let fw = ZoneCFirewall::new(QuarantineLedger::new());
@@ -740,11 +674,9 @@ mod tests {
         let mut state = CoreM0State::new(1000);
         let fp_before = state.fingerprint();
 
-
         // External call returns a negative value (invalid domain input).
         let tainted = fw.invoke(&mut ctx, 1, 5, 5, || -500).expect("call ok");
         assert_eq!(tainted.origin(), NativeBackendKind::CFfi);
-
 
         // Validation fails: ingress into `core_m0` is rejected with zero state contamination.
         let rejected = tainted.validate(|&v| {
@@ -759,7 +691,6 @@ mod tests {
         assert!(matches!(rejected, Err(HostFailure::TaintRejected { .. })));
         assert_eq!(state.fingerprint(), fp_before);
 
-
         // Validation succeeds: enters `core_m0` safely via `Validated` -> `CoreM0Ingress`.
         let mut ctx2 = sample_ctx(NativeBackendKind::ZigFfi);
         let tainted_ok = fw.invoke(&mut ctx2, 2, 5, 5, || 250).expect("call ok");
@@ -770,13 +701,11 @@ mod tests {
         assert_eq!(state.balance, 1250);
     }
 
-
     #[test]
     fn test_panic_containment_and_secret_redaction() {
         let fw = ZoneCFirewall::new(QuarantineLedger::new());
         let mut ctx = sample_ctx(NativeBackendKind::RustCrate);
         let secret = "sk_live_SUPER_SECRET_TOKEN_999";
-
 
         let err = assert_panic_containment_theorem(&fw, &mut ctx, 77, secret, || {
             panic!("assertion failed while auth header={secret}");
@@ -787,11 +716,9 @@ mod tests {
         assert_eq!(err.backend, NativeBackendKind::RustCrate);
     }
 
-
     #[test]
     fn test_within_deadline_and_fuel_exhaustion_quarantine() {
         let fw = ZoneCFirewall::new(QuarantineLedger::new());
-
 
         // Timeout path.
         let mut ctx_timeout = sample_ctx(NativeBackendKind::CudaKernel);
@@ -804,7 +731,6 @@ mod tests {
             })
         ));
 
-
         // Fuel-exhausted path.
         let mut ctx_fuel = sample_ctx(NativeBackendKind::InlineAsm);
         let res_fuel = fw.invoke(&mut ctx_fuel, 89, 10, 100, || 456);
@@ -816,7 +742,6 @@ mod tests {
             })
         ));
 
-
         // Both failures must trigger `QuarantineGuard`.
         let events = fw.ledger().snapshot();
         assert_eq!(events.len(), 2);
@@ -824,13 +749,11 @@ mod tests {
         assert_eq!(events[1].resource_id, 89);
     }
 
-
     #[test]
     fn test_zero_contamination_theorem_and_token_audit() {
         let fw = ZoneCFirewall::new(QuarantineLedger::new());
         let state = CoreM0State::new(500);
         let fp = state.fingerprint();
-
 
         let mut ctx = sample_ctx(NativeBackendKind::CFfi);
         let _ = assert_panic_containment_theorem(&fw, &mut ctx, 91, "SECRET", || {
@@ -838,11 +761,11 @@ mod tests {
         })
         .expect("panic containment theorem must hold");
 
-
         let clean_core_m0 = "pub fn step(balance: i64, delta: i64) -> i64 { balance + delta }";
         let clean_dist_m2 = "pub fn workflow() -> Result<i64, u32> { Ok(1) }";
-        assert!(assert_zero_contamination_theorem(fp, &state, clean_core_m0, clean_dist_m2).is_ok());
-
+        assert!(
+            assert_zero_contamination_theorem(fp, &state, clean_core_m0, clean_dist_m2).is_ok()
+        );
 
         // If `core_m0` contains `unsafe` or `tokio`, the zero-contamination audit must fail.
         let polluted = "unsafe { tokio::spawn(async {}) }";
@@ -851,7 +774,6 @@ mod tests {
         assert!(audit_err.contains(&"unsafe"));
         assert!(audit_err.contains(&"tokio::"));
     }
-
 
     #[test]
     fn test_codegen_templates_for_all_five_native_backends() {

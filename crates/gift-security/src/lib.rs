@@ -53,13 +53,22 @@ impl fmt::Display for SecurityError {
         match self {
             Self::UnknownVariable { var } => write!(f, "unknown IFC variable: {var}"),
             Self::ExplicitIfcLeak { var } => {
-                write!(f, "explicit IFC leak: High expression assigned to Low variable '{var}'")
+                write!(
+                    f,
+                    "explicit IFC leak: High expression assigned to Low variable '{var}'"
+                )
             }
             Self::ImplicitIfcLeak { var } => {
-                write!(f, "implicit IFC leak: write to Low variable '{var}' under High pc")
+                write!(
+                    f,
+                    "implicit IFC leak: write to Low variable '{var}' under High pc"
+                )
             }
             Self::CtSelectLeak => {
-                write!(f, "constant-time select leak: High condition or pc targeting Low sink")
+                write!(
+                    f,
+                    "constant-time select leak: High condition or pc targeting Low sink"
+                )
             }
             Self::MissingDependency { pkg, dep } => {
                 write!(f, "package '{pkg}' declares missing dependency '{dep}'")
@@ -301,10 +310,7 @@ pub enum RelPlan {
     /// Bag union of two plans.
     Union(Box<RelPlan>, Box<RelPlan>),
     /// Injected mandatory tenant isolation predicate (`row.tenant_id == tenant_id`).
-    TenantFilter {
-        tenant_id: u64,
-        inner: Box<RelPlan>,
-    },
+    TenantFilter { tenant_id: u64, inner: Box<RelPlan> },
 }
 
 /// Structurally rewrites `plan` to inject mandatory `TenantFilter` predicates for `tenant`
@@ -465,9 +471,7 @@ fn resolve_pkg_caps(
         }
         match state.get(dep).copied() {
             Some(VisitState::Visiting) => {
-                return Err(SecurityError::CyclicDependency {
-                    pkg: dep.clone(),
-                });
+                return Err(SecurityError::CyclicDependency { pkg: dep.clone() });
             }
             Some(VisitState::Visited) => {}
             None => {

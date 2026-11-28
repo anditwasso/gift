@@ -9,7 +9,6 @@
 //! - 10-case 3-engine cross-crate closure (`gift-v1-frontend` × `gift-kernel-checker` Wall 2 `GFC1` × `gift-vm` register VM × live `rustc -O3 -D warnings`)
 //! - Live `giftc` CLI execution of `perf` and `nostd-check` (24 CLI subcommands total)
 
-
 use gift_v1_frontend::spine_collection_std_fuzzer::{
     run_collection_std_live_rustc_batch, run_collection_std_oracle,
 };
@@ -32,7 +31,11 @@ fn gate58_nested_generics_effect_rustc_ws_design_and_cross_crate_3engine() {
     let ng100 = run_nested_generics_and_records_oracle(0xD67_4E57_2026_0001, 100);
     assert_eq!(ng100.total_cases, 100);
     assert_eq!(ng100.panics_caught, 0);
-    assert!(ng100.failures.is_empty(), "nested generics failures: {:?}", ng100.failures);
+    assert!(
+        ng100.failures.is_empty(),
+        "nested generics failures: {:?}",
+        ng100.failures
+    );
 
     let ng_live = run_nested_generics_live_rustc_batch(0xD67_4E58_2026_0002, 20);
     assert_eq!(ng_live.cases_compiled, 20);
@@ -105,8 +108,9 @@ pub fn main() -> Int {
             .to_string(),
         },
     ];
-    let ws_dst = verify_and_simulate_workspace_designs("clearing_ws", &ws_files, 100, 50, Some("main"))
-        .expect("cross-module design workspace Wall 2 + 5,000-step DST must pass");
+    let ws_dst =
+        verify_and_simulate_workspace_designs("clearing_ws", &ws_files, 100, 50, Some("main"))
+            .expect("cross-module design workspace Wall 2 + 5,000-step DST must pass");
     assert_eq!(ws_dst.wall2_designs_verified, 1);
     assert_eq!(ws_dst.designs_simulated, 1);
     assert_eq!(ws_dst.total_transitions_executed, 5_000);
@@ -167,9 +171,13 @@ fn gate58_std_collections_security_ifc_and_live_24cli_perf_nostd() {
         String::from_utf8_lossy(&perf_out.stderr)
     );
     let perf_stdout = String::from_utf8_lossy(&perf_out.stdout);
-    assert!(perf_stdout.contains("\"hot_path_heap_allocations\":0") || perf_stdout.contains("\"hot_path_heap_allocations\": 0"));
+    assert!(
+        perf_stdout.contains("\"hot_path_heap_allocations\":0")
+            || perf_stdout.contains("\"hot_path_heap_allocations\": 0")
+    );
 
-    let escrow_path = format!("{manifest_dir}/../../examples/blueprints/verified_escrow_design.gift");
+    let escrow_path =
+        format!("{manifest_dir}/../../examples/blueprints/verified_escrow_design.gift");
     let nostd_out = Command::new(giftc_bin)
         .args(["nostd-check", &escrow_path])
         .output()
@@ -180,5 +188,8 @@ fn gate58_std_collections_security_ifc_and_live_24cli_perf_nostd() {
         String::from_utf8_lossy(&nostd_out.stderr)
     );
     let nostd_stdout = String::from_utf8_lossy(&nostd_out.stdout);
-    assert!(nostd_stdout.contains("\"nostd_lib_compiled_clean\":true") || nostd_stdout.contains("\"nostd_lib_compiled_clean\": true"));
+    assert!(
+        nostd_stdout.contains("\"nostd_lib_compiled_clean\":true")
+            || nostd_stdout.contains("\"nostd_lib_compiled_clean\": true")
+    );
 }

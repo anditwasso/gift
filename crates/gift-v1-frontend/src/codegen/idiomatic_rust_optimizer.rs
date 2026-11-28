@@ -173,9 +173,12 @@ fn returns_result(return_ty: &str) -> bool {
 /// Infers a zero-copy borrowed type for a read-only owned parameter type.
 ///
 /// Returns `Some(borrowed_type)` when rewriting is idiomatic:
-/// - `String` / `std::string::String` -> `&str`
-/// - `Vec<T>` / `std::vec::Vec<T>` -> `&[T]`
-/// - Owned structs / nominal types `T` -> `&T`
+///
+///   `String` / `std::string::String` -> `&str`
+///
+///   `Vec<T>` / `std::vec::Vec<T>` -> `&[T]`
+///
+///   Owned structs / nominal types `T` -> `&T`
 ///
 /// Returns `None` for primitives, unit, and already-borrowed types.
 fn infer_read_only_borrow(ty: &str) -> Option<String> {
@@ -200,11 +203,7 @@ fn strip_vec_inner(ty: &str) -> Option<&str> {
         .strip_prefix("Vec<")
         .or_else(|| ty.strip_prefix("std::vec::Vec<"))?;
     let inner = rest.strip_suffix('>')?.trim();
-    if inner.is_empty() {
-        None
-    } else {
-        Some(inner)
-    }
+    if inner.is_empty() { None } else { Some(inner) }
 }
 
 /// Returns `true` for primitive `Copy` types that should be passed by value.
@@ -352,15 +351,13 @@ fn eliminate_clones_in_line(
 
             let ident_start = find_trailing_ident_start(&out);
             let ident = &out[ident_start..];
-            let preceded_by_member_or_path = ident_start > 0
-                && matches!(out.as_bytes()[ident_start - 1], b'.' | b':');
+            let preceded_by_member_or_path =
+                ident_start > 0 && matches!(out.as_bytes()[ident_start - 1], b'.' | b':');
 
-            let is_direct_borrowed = !ident.is_empty()
-                && !preceded_by_member_or_path
-                && borrowed_params.contains(ident);
-            let is_direct_copy = !ident.is_empty()
-                && !preceded_by_member_or_path
-                && copy_params.contains(ident);
+            let is_direct_borrowed =
+                !ident.is_empty() && !preceded_by_member_or_path && borrowed_params.contains(ident);
+            let is_direct_copy =
+                !ident.is_empty() && !preceded_by_member_or_path && copy_params.contains(ident);
 
             let preceded_by_single_amp = ident_start > 0
                 && out.as_bytes()[ident_start - 1] == b'&'
@@ -491,14 +488,26 @@ mod tests {
 
         assert_eq!(report.borrows_inferred, 3);
         assert_eq!(report.clones_eliminated, 5);
-        assert!(report.rust_source.contains("let tag = \"owner.clone().len()\";"));
+        assert!(
+            report
+                .rust_source
+                .contains("let tag = \"owner.clone().len()\";")
+        );
         assert!(report.rust_source.contains("// account.clone().balance"));
-        assert!(report.rust_source.contains("let name_len = owner.len() as u64;"));
+        assert!(
+            report
+                .rust_source
+                .contains("let name_len = owner.len() as u64;")
+        );
         assert!(report.rust_source.contains("let first = items[0];"));
         assert!(report.rust_source.contains("let bal = account.balance;"));
         assert!(report.rust_source.contains("let factor = scale;"));
         assert!(report.rust_source.contains("let _ = helper(owner);"));
-        assert!(report.rust_source.contains("let mut copy = local_vec.clone();"));
+        assert!(
+            report
+                .rust_source
+                .contains("let mut copy = local_vec.clone();")
+        );
     }
 
     #[test]
@@ -562,7 +571,11 @@ mod tests {
         assert_eq!(report.inline_added, 1);
         assert_eq!(report.clones_eliminated, 1);
         assert_eq!(report.borrows_inferred, 2);
-        assert!(report.rust_source.contains("#[must_use]\n#[inline]\npub fn add_fee"));
+        assert!(
+            report
+                .rust_source
+                .contains("#[must_use]\n#[inline]\npub fn add_fee")
+        );
         assert!(report.rust_source.contains("#[must_use]\nfn complex_calc"));
         assert!(!report.rust_source.contains("#[inline]\nfn complex_calc"));
         assert!(report.rust_source.contains("#[must_use]\npub fn commit_tx"));

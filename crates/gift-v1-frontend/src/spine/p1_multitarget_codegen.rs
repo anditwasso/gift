@@ -8,27 +8,34 @@
 //! [`crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan`]) into three
 //! synchronized deployment targets without AST re-parsing or runtime drift:
 //!
-//! 1. **Embedded `#![no_std]` (16 KiB Static Stack Budget)**:
+//!
+//!   **Embedded `#![no_std]` (16 KiB Static Stack Budget)**:
 //!    [`emit_p1_nostd_embedded`] emits standalone `#![no_std]` +
 //!    `#![forbid(unsafe_code)]` Rust 2024 code with compile-time 16 KiB stack
 //!    assertions (`const _: () = assert!(...)`), zero-heap `StaticDoubleBuf<T>`,
 //!    atomic 2-phase `step_in_place` ABI, zero-padding struct layouts from
 //!    `P1ErasureAndLayoutPlan`, and proof-erased pure helpers.
-//! 2. **Wasm Component Model (`wasm32-wasip2` WIT + Host Bridge Glue)**:
+//!
+//!   **Wasm Component Model (`wasm32-wasip2` WIT + Host Bridge Glue)**:
 //!    [`emit_p1_wasm_wit_component`] emits standard Component Model `.wit`
 //!    interfaces (`types`, per-port `port-*`, `service`, and `world`) paired
 //!    with `#![forbid(unsafe_code)]` `wasm32-wasip2` host bridge glue.
-//! 3. **Zero-Drift Polyglot Client SDKs (TypeScript, Python, Go)**:
+//!
+//!   **Zero-Drift Polyglot Client SDKs (TypeScript, Python, Go)**:
 //!    [`emit_p1_polyglot_sdks`] emits synchronized `.ts` (`interface` + runtime
 //!    type-guard validators), `.py` (`@dataclass(frozen=True)` + guards +
 //!    `Protocol` ports), and `.go` (`struct` + `Validate() error` + port
 //!    interfaces) sharing an identical FNV-1a64 schema fingerprint.
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]` (zero `unsafe` in both compiler and emitted code)
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections (ordered B-tree maps and sets exclusively)
-//! - Never emits `todo!()` or `unimplemented!()` in any generated output
-//! - Rust 2024 clean (no `gen` identifiers)
+//!
+//!   `#![forbid(unsafe_code)]` (zero `unsafe` in both compiler and emitted code)
+//!
+//!   Strictly deterministic `BTreeMap` / `BTreeSet` collections (ordered B-tree maps and sets exclusively)
+//!
+//!   Never emits `todo!()` or `unimplemented!()` in any generated output
+//!
+//!   Rust 2024 clean (no `gen` identifiers)
 
 use crate::p1_proof_erasure_layout::{InlineHint, P1ErasureAndLayoutPlan, StructLayoutPlan};
 use crate::{
@@ -182,10 +189,7 @@ pub fn emit_p1_nostd_embedded(
         plan.wall2_verified, plan.total_padding_bytes_saved
     );
     let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "pub const PTR_BYTES: usize = {P1_NOSTD_PTR_BYTES};"
-    );
+    let _ = writeln!(out, "pub const PTR_BYTES: usize = {P1_NOSTD_PTR_BYTES};");
     let _ = writeln!(
         out,
         "pub const MAX_STACK_BYTES: usize = {P1_NOSTD_STACK_BUDGET_BYTES};"
@@ -239,14 +243,22 @@ pub fn emit_p1_nostd_embedded(
     // Enums from Program.
     let mut emitted_type_names: BTreeSet<String> = BTreeSet::new();
     for en in &program.enums {
-        let ename = unique_ident(&to_rust_pascal(&en.name, "Enum"), '_', &mut emitted_type_names);
+        let ename = unique_ident(
+            &to_rust_pascal(&en.name, "Enum"),
+            '_',
+            &mut emitted_type_names,
+        );
         emit_nostd_enum(&mut out, &ename, en);
         emitted_types += 1;
     }
 
     // Records from Program, using zero-padding field order from P1ErasureAndLayoutPlan.
     for rec in &program.records {
-        let rname = unique_ident(&to_rust_pascal(&rec.name, "Record"), '_', &mut emitted_type_names);
+        let rname = unique_ident(
+            &to_rust_pascal(&rec.name, "Record"),
+            '_',
+            &mut emitted_type_names,
+        );
         let opt_layout = layout_by_name.get(rec.name.as_str()).copied();
         emit_nostd_record(&mut out, &rname, rec, opt_layout);
         let _ = writeln!(
@@ -282,7 +294,11 @@ pub fn emit_p1_nostd_embedded(
         if !func.effects.is_empty() {
             continue;
         }
-        let fname = unique_ident(&to_rust_snake(&func.name, "helper"), '_', &mut emitted_fn_names);
+        let fname = unique_ident(
+            &to_rust_snake(&func.name, "helper"),
+            '_',
+            &mut emitted_fn_names,
+        );
         let hint = plan
             .erasure_plan
             .fn_inline_hints
@@ -363,9 +379,15 @@ fn compute_nostd_stack_bytes(program: &Program, plan: &P1ErasureAndLayoutPlan) -
 }
 
 fn emit_nostd_core_runtime(out: &mut String) {
-    let _ = writeln!(out, "/// Zero-cost dimensional newtype for monotonic logical nanoseconds.");
+    let _ = writeln!(
+        out,
+        "/// Zero-cost dimensional newtype for monotonic logical nanoseconds."
+    );
     let _ = writeln!(out, "#[repr(transparent)]");
-    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]");
+    let _ = writeln!(
+        out,
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]"
+    );
     let _ = writeln!(out, "pub struct LogicalNanos(pub u64);");
     let _ = writeln!(out);
     let _ = writeln!(out, "impl LogicalNanos {{");
@@ -381,9 +403,15 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
-    let _ = writeln!(out, "/// Zero-cost dimensional newtype for wall-clock seconds.");
+    let _ = writeln!(
+        out,
+        "/// Zero-cost dimensional newtype for wall-clock seconds."
+    );
     let _ = writeln!(out, "#[repr(transparent)]");
-    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]");
+    let _ = writeln!(
+        out,
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]"
+    );
     let _ = writeln!(out, "pub struct WallClockSecs(pub u64);");
     let _ = writeln!(out);
     let _ = writeln!(out, "impl WallClockSecs {{");
@@ -399,9 +427,15 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
-    let _ = writeln!(out, "/// Zero-cost dimensional newtype for millisecond durations.");
+    let _ = writeln!(
+        out,
+        "/// Zero-cost dimensional newtype for millisecond durations."
+    );
     let _ = writeln!(out, "#[repr(transparent)]");
-    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]");
+    let _ = writeln!(
+        out,
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]"
+    );
     let _ = writeln!(out, "pub struct DurationMillis(pub i64);");
     let _ = writeln!(out);
     let _ = writeln!(out, "impl DurationMillis {{");
@@ -417,9 +451,15 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
-    let _ = writeln!(out, "/// Zero-cost dimensional newtype for fixed-point decimal mantissas.");
+    let _ = writeln!(
+        out,
+        "/// Zero-cost dimensional newtype for fixed-point decimal mantissas."
+    );
     let _ = writeln!(out, "#[repr(transparent)]");
-    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]");
+    let _ = writeln!(
+        out,
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]"
+    );
     let _ = writeln!(out, "pub struct FixedDecimal(pub i64);");
     let _ = writeln!(out);
     let _ = writeln!(out, "impl FixedDecimal {{");
@@ -435,7 +475,10 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
-    let _ = writeln!(out, "/// Deterministic execution context for `step_in_place`.");
+    let _ = writeln!(
+        out,
+        "/// Deterministic execution context for `step_in_place`."
+    );
     let _ = writeln!(out, "#[repr(C)]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct StepCtx {{");
@@ -445,7 +488,10 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
-    let _ = writeln!(out, "/// Fixed-size telemetry or actuator record emitted by a step.");
+    let _ = writeln!(
+        out,
+        "/// Fixed-size telemetry or actuator record emitted by a step."
+    );
     let _ = writeln!(out, "#[repr(C)]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct OutboxItem {{");
@@ -473,12 +519,18 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub const fn new() -> Self {{");
     let _ = writeln!(out, "        Self {{");
-    let _ = writeln!(out, "            items: [OutboxItem::empty(); OUTBOX_CAPACITY],");
+    let _ = writeln!(
+        out,
+        "            items: [OutboxItem::empty(); OUTBOX_CAPACITY],"
+    );
     let _ = writeln!(out, "            len: 0,");
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
-    let _ = writeln!(out, "    pub fn push(&mut self, item: OutboxItem) -> Result<(), StepError> {{");
+    let _ = writeln!(
+        out,
+        "    pub fn push(&mut self, item: OutboxItem) -> Result<(), StepError> {{"
+    );
     let _ = writeln!(out, "        if self.len >= OUTBOX_CAPACITY {{");
     let _ = writeln!(out, "            return Err(StepError::OutboxFull);");
     let _ = writeln!(out, "        }}");
@@ -498,12 +550,21 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
-    let _ = writeln!(out, "/// Encodes a static UTF-8 string slice into a fixed-size `[u8; 64]` buffer (zero heap).");
+    let _ = writeln!(
+        out,
+        "/// Encodes a static UTF-8 string slice into a fixed-size `[u8; 64]` buffer (zero heap)."
+    );
     let _ = writeln!(out, "#[must_use]");
-    let _ = writeln!(out, "pub const fn fixed_bytes_from_str(s: &str) -> [u8; 64] {{");
+    let _ = writeln!(
+        out,
+        "pub const fn fixed_bytes_from_str(s: &str) -> [u8; 64] {{"
+    );
     let _ = writeln!(out, "    let bytes = s.as_bytes();");
     let _ = writeln!(out, "    let mut buf = [0_u8; 64];");
-    let _ = writeln!(out, "    let limit = if bytes.len() < 64 {{ bytes.len() }} else {{ 64 }};");
+    let _ = writeln!(
+        out,
+        "    let limit = if bytes.len() < 64 {{ bytes.len() }} else {{ 64 }};"
+    );
     let _ = writeln!(out, "    let mut i = 0;");
     let _ = writeln!(out, "    while i < limit {{");
     let _ = writeln!(out, "        buf[i] = bytes[i];");
@@ -709,7 +770,8 @@ fn emit_nostd_state_and_step(
         if let Some(layout) = opt_layout {
             for fl in &layout.optimized_fields {
                 if let Some((ty, init)) = by_name.get(fl.name.as_str()) {
-                    let rname = unique_ident(&to_rust_snake(&fl.name, "state"), '_', &mut seen_fields);
+                    let rname =
+                        unique_ident(&to_rust_snake(&fl.name, "state"), '_', &mut seen_fields);
                     let rty = map_type_to_nostd_rust(ty);
                     orig_to_rust.insert(fl.name.clone(), rname.clone());
                     state_fields.push((fl.name.clone(), rname, rty, clamp_i128_to_i64(*init)));
@@ -733,7 +795,12 @@ fn emit_nostd_state_and_step(
     }
 
     if seen_fields.insert("step_count".to_owned()) {
-        state_fields.push(("step_count".to_owned(), "step_count".to_owned(), "u64".to_owned(), 0));
+        state_fields.push((
+            "step_count".to_owned(),
+            "step_count".to_owned(),
+            "u64".to_owned(),
+            0,
+        ));
     }
 
     // Emit State struct.
@@ -762,7 +829,10 @@ fn emit_nostd_state_and_step(
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
 
-    let _ = writeln!(out, "    /// Verifies state invariants prior to atomic double-buffer swap.");
+    let _ = writeln!(
+        out,
+        "    /// Verifies state invariants prior to atomic double-buffer swap."
+    );
     let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub fn check_invariants(&self) -> bool {{");
     let mut invariant_checks: Vec<String> = Vec::new();
@@ -770,7 +840,13 @@ fn emit_nostd_state_and_step(
         for spec in &design.specs {
             match spec {
                 DesignSpecItem::Must(expr) => {
-                    invariant_checks.push(lower_expr_nostd(expr, "self", &orig_to_rust, false, NostdDivMode::BoolInvariant));
+                    invariant_checks.push(lower_expr_nostd(
+                        expr,
+                        "self",
+                        &orig_to_rust,
+                        false,
+                        NostdDivMode::BoolInvariant,
+                    ));
                 }
                 DesignSpecItem::ConservesSingle(field) => {
                     if let Some(rf) = orig_to_rust.get(field) {
@@ -779,9 +855,8 @@ fn emit_nostd_state_and_step(
                 }
                 DesignSpecItem::ConservesPair(a, b) => {
                     if let (Some(ra), Some(rb)) = (orig_to_rust.get(a), orig_to_rust.get(b)) {
-                        invariant_checks.push(format!(
-                            "self.{ra}.checked_add(self.{rb}).is_some()"
-                        ));
+                        invariant_checks
+                            .push(format!("self.{ra}.checked_add(self.{rb}).is_some()"));
                     }
                 }
             }
@@ -797,8 +872,11 @@ fn emit_nostd_state_and_step(
     let _ = writeln!(out);
 
     // Emit Event enum.
-    let mut events: Vec<(String, Option<(String, String)>, Option<&crate::DesignOnDecl>)> =
-        Vec::new();
+    let mut events: Vec<(
+        String,
+        Option<(String, String)>,
+        Option<&crate::DesignOnDecl>,
+    )> = Vec::new();
     let mut seen_events = BTreeSet::new();
     if let Some(design) = primary_design {
         for (idx, tr) in design.transitions.iter().enumerate() {
@@ -816,7 +894,10 @@ fn emit_nostd_state_and_step(
         events.push(("Tick".to_owned(), None, None));
     }
 
-    let _ = writeln!(out, "/// Fixed-size command/event enum for `step_in_place`.");
+    let _ = writeln!(
+        out,
+        "/// Fixed-size command/event enum for `step_in_place`."
+    );
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub enum {event_ident} {{");
     for (ename, param, _) in &events {
@@ -844,7 +925,10 @@ fn emit_nostd_state_and_step(
     let _ = writeln!(out, "    ctx: &StepCtx,");
     let _ = writeln!(out, "    outbox: &mut FixedOutbox,");
     let _ = writeln!(out, ") -> StepDecision {{");
-    let _ = writeln!(out, "    let _ = (ctx.logical_mono_ns, ctx.wall_clock_sec, ctx.sequence_no);");
+    let _ = writeln!(
+        out,
+        "    let _ = (ctx.logical_mono_ns, ctx.wall_clock_sec, ctx.sequence_no);"
+    );
     let _ = writeln!(out, "    let candidate = buf.stage_from_active();");
     let _ = writeln!(
         out,
@@ -857,7 +941,10 @@ fn emit_nostd_state_and_step(
     let _ = writeln!(out, "    }};");
     let _ = writeln!(out, "    candidate.step_count = next_step;");
     let _ = writeln!(out);
-    let _ = writeln!(out, "    let (event_tag, event_payload): (u32, i64) = match *event {{");
+    let _ = writeln!(
+        out,
+        "    let (event_tag, event_payload): (u32, i64) = match *event {{"
+    );
 
     for (idx, (ename, param, tr_opt)) in events.iter().enumerate() {
         let tag_u32 = u32::try_from(idx + 1).unwrap_or(u32::MAX);
@@ -905,7 +992,10 @@ fn emit_nostd_state_and_step(
                 let _ = writeln!(out, "        }}");
             }
             _ => {
-                let _ = writeln!(out, "        {event_ident}::{ename} => ({tag_u32}_u32, 0_i64),");
+                let _ = writeln!(
+                    out,
+                    "        {event_ident}::{ename} => ({tag_u32}_u32, 0_i64),"
+                );
             }
         }
     }
@@ -939,10 +1029,7 @@ enum NostdDivMode {
 
 fn block_uses_checked_div_mod(block: &Block) -> bool {
     block.stmts.iter().any(stmt_uses_checked_div_mod)
-        || block
-            .tail
-            .as_deref()
-            .is_some_and(expr_uses_checked_div_mod)
+        || block.tail.as_deref().is_some_and(expr_uses_checked_div_mod)
 }
 
 fn stmt_uses_checked_div_mod(stmt: &Stmt) -> bool {
@@ -971,9 +1058,9 @@ fn expr_uses_checked_div_mod(expr: &Expr) -> bool {
         | Expr::StrLit(_)
         | Expr::Var(_)
         | Expr::EnumVariant { .. } => false,
-        Expr::UnaryNeg(inner)
-        | Expr::UnaryNot(inner)
-        | Expr::FieldAccess { target: inner, .. } => expr_uses_checked_div_mod(inner),
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
+            expr_uses_checked_div_mod(inner)
+        }
         Expr::BinOp { op, lhs, rhs } => {
             matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod)
                 || expr_uses_checked_div_mod(lhs)
@@ -991,9 +1078,7 @@ fn expr_uses_checked_div_mod(expr: &Expr) -> bool {
         Expr::Call { args, .. } | Expr::Perform { args, .. } => {
             args.iter().any(expr_uses_checked_div_mod)
         }
-        Expr::RecordLit { fields, .. } => {
-            fields.iter().any(|(_, v)| expr_uses_checked_div_mod(v))
-        }
+        Expr::RecordLit { fields, .. } => fields.iter().any(|(_, v)| expr_uses_checked_div_mod(v)),
         Expr::Match { scrutinee, arms } => {
             expr_uses_checked_div_mod(scrutinee)
                 || arms.iter().any(|arm| expr_uses_checked_div_mod(&arm.body))
@@ -1070,9 +1155,12 @@ fn emit_nostd_block_body(
     let pad = "    ".repeat(indent);
     for stmt in &block.stmts {
         match stmt {
-            Stmt::Let { name, ty, value, .. } => {
+            Stmt::Let {
+                name, ty, value, ..
+            } => {
                 let lname = to_rust_snake(name, "local");
-                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
+                let expr =
+                    lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
                 if let Some(t) = ty {
                     let rty = map_type_to_nostd_rust(t);
                     let _ = writeln!(out, "{pad}let {lname}: {rty} = {expr};");
@@ -1080,9 +1168,12 @@ fn emit_nostd_block_body(
                     let _ = writeln!(out, "{pad}let {lname} = {expr};");
                 }
             }
-            Stmt::Var { name, ty, value, .. } => {
+            Stmt::Var {
+                name, ty, value, ..
+            } => {
                 let lname = to_rust_snake(name, "local");
-                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
+                let expr =
+                    lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
                 if let Some(t) = ty {
                     let rty = map_type_to_nostd_rust(t);
                     let _ = writeln!(out, "{pad}let mut {lname}: {rty} = {expr};");
@@ -1092,7 +1183,8 @@ fn emit_nostd_block_body(
             }
             Stmt::Assign { name, value, .. } => {
                 let lname = to_rust_snake(name, "local");
-                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
+                let expr =
+                    lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
                 let _ = writeln!(out, "{pad}{lname} = {expr};");
             }
             Stmt::For {
@@ -1121,7 +1213,8 @@ fn emit_nostd_block_body(
                 let _ = writeln!(out, "{pad}}}");
             }
             Stmt::Return { value, .. } => {
-                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
+                let expr =
+                    lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
                 if wrap_return_ok {
                     let _ = writeln!(out, "{pad}return Ok({expr});");
                 } else {
@@ -1243,10 +1336,20 @@ fn lower_expr_nostd(
             else_expr,
         } => {
             let c = lower_expr_nostd(cond, state_receiver, state_map, erasure_active, div_mode);
-            let t =
-                lower_expr_nostd(then_expr, state_receiver, state_map, erasure_active, div_mode);
-            let e =
-                lower_expr_nostd(else_expr, state_receiver, state_map, erasure_active, div_mode);
+            let t = lower_expr_nostd(
+                then_expr,
+                state_receiver,
+                state_map,
+                erasure_active,
+                div_mode,
+            );
+            let e = lower_expr_nostd(
+                else_expr,
+                state_receiver,
+                state_map,
+                erasure_active,
+                div_mode,
+            );
             format!("(if {c} {{ {t} }} else {{ {e} }})")
         }
         Expr::Call { name, args } => {
@@ -1298,8 +1401,13 @@ fn lower_expr_nostd(
             format!("{en}::{vr}")
         }
         Expr::Match { scrutinee, arms } => {
-            let sc =
-                lower_expr_nostd(scrutinee, state_receiver, state_map, erasure_active, div_mode);
+            let sc = lower_expr_nostd(
+                scrutinee,
+                state_receiver,
+                state_map,
+                erasure_active,
+                div_mode,
+            );
             let mut rendered_arms = Vec::with_capacity(arms.len());
             for arm in arms {
                 let en = to_rust_pascal(&arm.enum_name, "Enum");
@@ -1442,7 +1550,11 @@ pub fn emit_p1_wasm_wit_component(module_name: &str, program: &Program) -> P1Was
 
     // Enums
     for en in &program.enums {
-        let ekebab = unique_ident(&to_wit_kebab(&en.name, "enum-type"), '-', &mut emitted_wit_types);
+        let ekebab = unique_ident(
+            &to_wit_kebab(&en.name, "enum-type"),
+            '-',
+            &mut emitted_wit_types,
+        );
         let _ = writeln!(wit, "    enum {ekebab} {{");
         let mut seen_vars = BTreeSet::new();
         if en.variants.is_empty() {
@@ -1592,7 +1704,11 @@ pub fn emit_p1_wasm_wit_component(module_name: &str, program: &Program) -> P1Was
 
     for design in &program.designs {
         let dkebab = to_wit_kebab(&design.name, "design");
-        let init_fn = unique_ident(&format!("{dkebab}-initial-state"), '-', &mut emitted_service_fns);
+        let init_fn = unique_ident(
+            &format!("{dkebab}-initial-state"),
+            '-',
+            &mut emitted_service_fns,
+        );
         let step_fn = unique_ident(&format!("{dkebab}-step"), '-', &mut emitted_service_fns);
         let _ = writeln!(wit, "    {init_fn}: func() -> {dkebab}-state;");
         let _ = writeln!(
@@ -1602,7 +1718,11 @@ pub fn emit_p1_wasm_wit_component(module_name: &str, program: &Program) -> P1Was
     }
 
     for func in &program.functions {
-        let fkebab = unique_ident(&to_wit_kebab(&func.name, "op"), '-', &mut emitted_service_fns);
+        let fkebab = unique_ident(
+            &to_wit_kebab(&func.name, "op"),
+            '-',
+            &mut emitted_service_fns,
+        );
         let mut seen_p = BTreeSet::new();
         let params: Vec<String> = func
             .params
@@ -1637,13 +1757,8 @@ pub fn emit_p1_wasm_wit_component(module_name: &str, program: &Program) -> P1Was
     let _ = writeln!(wit, "    export service;");
     let _ = writeln!(wit, "}}");
 
-    let rust_host_glue = emit_wasip2_host_glue(
-        &clean_module,
-        &wit_package,
-        &wit_world,
-        schema_fp,
-        program,
-    );
+    let rust_host_glue =
+        emit_wasip2_host_glue(&clean_module, &wit_package, &wit_world, schema_fp, program);
 
     P1WasmWitArtifact {
         module_name: clean_module,
@@ -1671,11 +1786,17 @@ fn emit_wasip2_host_glue(
         out,
         "//! Auto-emitted `wasm32-wasip2` Component Model host bridge glue for `{module_name}`."
     );
-    let _ = writeln!(out, "//! WIT Package: `{wit_package}` | World: `{wit_world}`");
+    let _ = writeln!(
+        out,
+        "//! WIT Package: `{wit_package}` | World: `{wit_world}`"
+    );
     let _ = writeln!(out);
     let _ = writeln!(out, "pub const WIT_PACKAGE: &str = \"{wit_package}\";");
     let _ = writeln!(out, "pub const WIT_WORLD: &str = \"{wit_world}\";");
-    let _ = writeln!(out, "pub const SCHEMA_FINGERPRINT: u64 = 0x{schema_fp:016x};");
+    let _ = writeln!(
+        out,
+        "pub const SCHEMA_FINGERPRINT: u64 = 0x{schema_fp:016x};"
+    );
     let _ = writeln!(out);
     let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct HostCoreError {{");
@@ -1702,7 +1823,10 @@ fn emit_wasip2_host_glue(
         );
         let _ = writeln!(out, "pub trait {trait_name} {{");
         if eff.ops.is_empty() {
-            let _ = writeln!(out, "    fn ping(&mut self) -> Result<bool, HostCoreError>;");
+            let _ = writeln!(
+                out,
+                "    fn ping(&mut self) -> Result<bool, HostCoreError>;"
+            );
         } else {
             let mut seen_ops = BTreeSet::new();
             for (idx, op) in eff.ops.iter().enumerate() {
@@ -1728,7 +1852,10 @@ fn emit_wasip2_host_glue(
                     .collect();
                 let ret = map_type_to_host_rust(&op.ret_ty);
                 if params.is_empty() {
-                    let _ = writeln!(out, "    fn {oname}(&mut self) -> Result<{ret}, HostCoreError>;");
+                    let _ = writeln!(
+                        out,
+                        "    fn {oname}(&mut self) -> Result<{ret}, HostCoreError>;"
+                    );
                 } else {
                     let _ = writeln!(
                         out,
@@ -1762,7 +1889,10 @@ fn emit_wasip2_host_glue(
     let _ = writeln!(out, "impl {bridge_name} {{");
     let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub const fn new() -> Self {{");
-    let _ = writeln!(out, "        Self {{ expected_schema_fp: SCHEMA_FINGERPRINT }}");
+    let _ = writeln!(
+        out,
+        "        Self {{ expected_schema_fp: SCHEMA_FINGERPRINT }}"
+    );
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
     let _ = writeln!(out, "    #[must_use]");
@@ -1774,9 +1904,15 @@ fn emit_wasip2_host_glue(
         out,
         "    pub fn verify_ctx(&self, ctx: &HostStepCtx) -> Result<(), HostCoreError> {{"
     );
-    let _ = writeln!(out, "        if ctx.schema_fp != self.expected_schema_fp {{");
+    let _ = writeln!(
+        out,
+        "        if ctx.schema_fp != self.expected_schema_fp {{"
+    );
     let _ = writeln!(out, "            return Err(HostCoreError {{");
-    let _ = writeln!(out, "                code: \"E-WASM-SCHEMA-DRIFT\".to_owned(),");
+    let _ = writeln!(
+        out,
+        "                code: \"E-WASM-SCHEMA-DRIFT\".to_owned(),"
+    );
     let _ = writeln!(
         out,
         "                detail: format!(\"expected 0x{{:016x}}, got 0x{{:016x}}\", self.expected_schema_fp, ctx.schema_fp),"
@@ -1935,7 +2071,10 @@ fn emit_typescript_sdk(
         out,
         "// Auto-emitted P-1 Stage 6 Zero-Drift TypeScript SDK for `{module_name}`"
     );
-    let _ = writeln!(out, "export const SCHEMA_FINGERPRINT = \"0x{schema_fp:016x}\" as const;");
+    let _ = writeln!(
+        out,
+        "export const SCHEMA_FINGERPRINT = \"0x{schema_fp:016x}\" as const;"
+    );
     let _ = writeln!(out);
 
     // Enums + validators
@@ -1946,14 +2085,20 @@ fn emit_typescript_sdk(
         } else {
             en.variants.clone()
         };
-        let union_str: Vec<String> = variants.iter().map(|v| format!("\"{}\"", escape_string_lit(v))).collect();
+        let union_str: Vec<String> = variants
+            .iter()
+            .map(|v| format!("\"{}\"", escape_string_lit(v)))
+            .collect();
         let _ = writeln!(out, "export type {ename} = {};", union_str.join(" | "));
         let _ = writeln!(
             out,
             "export const {ename}_VALUES: ReadonlySet<string> = new Set([{}]);",
             union_str.join(", ")
         );
-        let _ = writeln!(out, "export function validate{ename}(value: unknown): value is {ename} {{");
+        let _ = writeln!(
+            out,
+            "export function validate{ename}(value: unknown): value is {ename} {{"
+        );
         let _ = writeln!(
             out,
             "  return typeof value === \"string\" && {ename}_VALUES.has(value);"
@@ -1974,14 +2119,25 @@ fn emit_typescript_sdk(
         let _ = writeln!(out, "}}");
         let _ = writeln!(out);
 
-        let _ = writeln!(out, "export function validate{rname}(value: unknown): value is {rname} {{");
-        let _ = writeln!(out, "  if (typeof value !== \"object\" || value === null) {{");
+        let _ = writeln!(
+            out,
+            "export function validate{rname}(value: unknown): value is {rname} {{"
+        );
+        let _ = writeln!(
+            out,
+            "  if (typeof value !== \"object\" || value === null) {{"
+        );
         let _ = writeln!(out, "    return false;");
         let _ = writeln!(out, "  }}");
         let _ = writeln!(out, "  const rec = value as Record<string, unknown>;");
         for f in &rec.fields {
             let fname = to_ts_ident(&f.name, "field");
-            let check = ts_field_validator(&format!("rec[\"{fname}\"]"), &f.ty, known_enums, known_records);
+            let check = ts_field_validator(
+                &format!("rec[\"{fname}\"]"),
+                &f.ty,
+                known_enums,
+                known_records,
+            );
             let _ = writeln!(out, "  if (!({check})) {{ return false; }}");
         }
         let _ = writeln!(out, "  return true;");
@@ -2003,14 +2159,25 @@ fn emit_typescript_sdk(
         let _ = writeln!(out, "}}");
         let _ = writeln!(out);
 
-        let _ = writeln!(out, "export function validate{sname}(value: unknown): value is {sname} {{");
-        let _ = writeln!(out, "  if (typeof value !== \"object\" || value === null) {{");
+        let _ = writeln!(
+            out,
+            "export function validate{sname}(value: unknown): value is {sname} {{"
+        );
+        let _ = writeln!(
+            out,
+            "  if (typeof value !== \"object\" || value === null) {{"
+        );
         let _ = writeln!(out, "    return false;");
         let _ = writeln!(out, "  }}");
         let _ = writeln!(out, "  const rec = value as Record<string, unknown>;");
         for st in &design.states {
             let fnm = to_ts_ident(&st.name, "state");
-            let check = ts_field_validator(&format!("rec[\"{fnm}\"]"), &st.ty, known_enums, known_records);
+            let check = ts_field_validator(
+                &format!("rec[\"{fnm}\"]"),
+                &st.ty,
+                known_enums,
+                known_records,
+            );
             let _ = writeln!(out, "  if (!({check})) {{ return false; }}");
         }
         let _ = writeln!(
@@ -2078,17 +2245,25 @@ fn map_type_to_ts(
                 "Int" | "I8" | "i8" | "U8" | "u8" | "I16" | "i16" | "U16" | "u16" | "I32"
                 | "i32" | "U32" | "u32" | "I64" | "i64" | "U64" | "u64" | "Duration"
                 | "Timestamp" => "number".to_owned(),
-                "Decimal" | "Str" | "String" | "Text" | "I128" | "i128" | "U128" | "u128" => "string".to_owned(),
+                "Decimal" | "Str" | "String" | "Text" | "I128" | "i128" | "U128" | "u128" => {
+                    "string".to_owned()
+                }
                 "Bytes" => "Uint8Array".to_owned(),
                 other => to_pascal(other, "Record"),
             }
         }
         Type::Generic { name, args } => match (name.as_str(), args.as_slice()) {
             ("Option", [inner]) => {
-                format!("{} | null", map_type_to_ts(inner, known_enums, known_records))
+                format!(
+                    "{} | null",
+                    map_type_to_ts(inner, known_enums, known_records)
+                )
             }
             ("Vec", [inner]) => {
-                format!("readonly ({})[]", map_type_to_ts(inner, known_enums, known_records))
+                format!(
+                    "readonly ({})[]",
+                    map_type_to_ts(inner, known_enums, known_records)
+                )
             }
             ("BTreeMap" | "Map", [k, v]) => format!(
                 "Record<{}, {}>",
@@ -2135,7 +2310,9 @@ fn ts_field_validator(
             }
             ("Vec", [inner]) => {
                 let elem_v = ts_field_validator("item", inner, known_enums, known_records);
-                format!("(Array.isArray({expr}) && ({expr} as unknown[]).every((item) => {elem_v}))")
+                format!(
+                    "(Array.isArray({expr}) && ({expr} as unknown[]).every((item) => {elem_v}))"
+                )
             }
             _ => format!("{expr} !== undefined"),
         },
@@ -2321,10 +2498,16 @@ fn map_type_to_py(
         }
         Type::Generic { name, args } => match (name.as_str(), args.as_slice()) {
             ("Option", [inner]) => {
-                format!("Optional[{}]", map_type_to_py(inner, known_enums, known_records))
+                format!(
+                    "Optional[{}]",
+                    map_type_to_py(inner, known_enums, known_records)
+                )
             }
             ("Vec", [inner]) => {
-                format!("tuple[{}, ...]", map_type_to_py(inner, known_enums, known_records))
+                format!(
+                    "tuple[{}, ...]",
+                    map_type_to_py(inner, known_enums, known_records)
+                )
             }
             ("BTreeMap" | "Map", [k, v]) => format!(
                 "dict[{}, {}]",
@@ -2369,7 +2552,9 @@ fn py_field_guard(
             }
             ("Vec", [inner]) => {
                 let elem_g = py_field_guard("item", inner, known_enums, known_records);
-                format!("(isinstance({expr}, (list, tuple)) and all(({elem_g}) for item in {expr}))")
+                format!(
+                    "(isinstance({expr}, (list, tuple)) and all(({elem_g}) for item in {expr}))"
+                )
             }
             _ => "True".to_owned(),
         },
@@ -2427,10 +2612,7 @@ fn emit_go_sdk(
         let _ = writeln!(out, "\tcase {}:", const_names.join(", "));
         let _ = writeln!(out, "\t\treturn nil");
         let _ = writeln!(out, "\tdefault:");
-        let _ = writeln!(
-            out,
-            "\t\treturn errors.New(\"invalid {ename} variant\")"
-        );
+        let _ = writeln!(out, "\t\treturn errors.New(\"invalid {ename} variant\")");
         let _ = writeln!(out, "\t}}");
         let _ = writeln!(out, "}}");
         let _ = writeln!(out);
@@ -2520,7 +2702,10 @@ fn emit_go_field_validation(
 ) {
     match ty {
         Type::Named(name) if known_enums.contains(name) || known_records.contains(name) => {
-            let _ = writeln!(out, "\tif err := v.{field_pascal}.Validate(); err != nil {{");
+            let _ = writeln!(
+                out,
+                "\tif err := v.{field_pascal}.Validate(); err != nil {{"
+            );
             let _ = writeln!(out, "\t\treturn err");
             let _ = writeln!(out, "\t}}");
         }
@@ -2533,25 +2718,28 @@ fn emit_go_field_validation(
             let _ = writeln!(out, "\t}}");
         }
         Type::Generic { name, args } if name == "Option" => {
-            if let Some(Type::Named(inner)) = args.first() {
-                if known_enums.contains(inner) || known_records.contains(inner) {
+            if let Some(Type::Named(inner)) = args.first()
+                && (known_enums.contains(inner) || known_records.contains(inner))
+            {
                 let _ = writeln!(out, "\tif v.{field_pascal} != nil {{");
-                let _ = writeln!(out, "\t\tif err := v.{field_pascal}.Validate(); err != nil {{");
+                let _ = writeln!(
+                    out,
+                    "\t\tif err := v.{field_pascal}.Validate(); err != nil {{"
+                );
                 let _ = writeln!(out, "\t\t\treturn err");
                 let _ = writeln!(out, "\t\t}}");
-                    let _ = writeln!(out, "\t}}");
-                }
+                let _ = writeln!(out, "\t}}");
             }
         }
         Type::Generic { name, args } if name == "Vec" => {
-            if let Some(Type::Named(inner)) = args.first() {
-                if known_enums.contains(inner) || known_records.contains(inner) {
+            if let Some(Type::Named(inner)) = args.first()
+                && (known_enums.contains(inner) || known_records.contains(inner))
+            {
                 let _ = writeln!(out, "\tfor _, item := range v.{field_pascal} {{");
                 let _ = writeln!(out, "\t\tif err := item.Validate(); err != nil {{");
                 let _ = writeln!(out, "\t\t\treturn err");
                 let _ = writeln!(out, "\t\t}}");
-                    let _ = writeln!(out, "\t}}");
-                }
+                let _ = writeln!(out, "\t}}");
             }
         }
         _ => {}
@@ -2581,7 +2769,9 @@ fn map_type_to_go(
                 "I32" | "i32" => "int32".to_owned(),
                 "U64" | "u64" => "uint64".to_owned(),
                 "I64" | "i64" | "Int" | "Duration" | "Timestamp" => "int64".to_owned(),
-                "Decimal" | "Str" | "String" | "Text" | "I128" | "i128" | "U128" | "u128" => "string".to_owned(),
+                "Decimal" | "Str" | "String" | "Text" | "I128" | "i128" | "U128" | "u128" => {
+                    "string".to_owned()
+                }
                 "Bytes" => "[]byte".to_owned(),
                 other => to_pascal(other, "Record"),
             }
@@ -2957,7 +3147,8 @@ fn is_rust_keyword(s: &str) -> bool {
 fn is_wit_keyword(s: &str) -> bool {
     matches!(
         s,
-        "use" | "type"
+        "use"
+            | "type"
             | "func"
             | "u8"
             | "u16"
@@ -3001,7 +3192,8 @@ fn is_wit_keyword(s: &str) -> bool {
 fn is_ts_keyword(s: &str) -> bool {
     matches!(
         s,
-        "break" | "case"
+        "break"
+            | "case"
             | "catch"
             | "class"
             | "const"
@@ -3046,7 +3238,8 @@ fn is_ts_keyword(s: &str) -> bool {
 fn is_py_keyword(s: &str) -> bool {
     matches!(
         s,
-        "False" | "None"
+        "False"
+            | "None"
             | "True"
             | "and"
             | "as"
@@ -3086,7 +3279,8 @@ fn is_py_keyword(s: &str) -> bool {
 fn is_go_keyword(s: &str) -> bool {
     matches!(
         s,
-        "break" | "case"
+        "break"
+            | "case"
             | "chan"
             | "const"
             | "continue"
@@ -3122,9 +3316,7 @@ mod tests {
     use super::*;
     use crate::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout;
     use crate::spine_stage5_verify::P1VerificationCertificate;
-    use crate::{
-        DesignOnDecl, DesignStateDecl, EffectOp, Param, RecordField, Span,
-    };
+    use crate::{DesignOnDecl, DesignStateDecl, EffectOp, Param, RecordField, Span};
 
     fn sample_verified_cert() -> P1VerificationCertificate {
         P1VerificationCertificate {
@@ -3360,22 +3552,45 @@ mod tests {
             artifact.exported_interfaces,
             vec!["types".to_owned(), "service".to_owned()]
         );
-        assert_eq!(artifact.imported_ports, vec!["port-ledger-store".to_owned()]);
+        assert_eq!(
+            artifact.imported_ports,
+            vec!["port-ledger-store".to_owned()]
+        );
 
-        assert!(artifact.wit_source.contains("package gift:ledger-core@1.0.0;"));
+        assert!(
+            artifact
+                .wit_source
+                .contains("package gift:ledger-core@1.0.0;")
+        );
         assert!(artifact.wit_source.contains("interface types {"));
         assert!(artifact.wit_source.contains("enum tx-kind {"));
         assert!(artifact.wit_source.contains("record ledger-entry {"));
-        assert!(artifact.wit_source.contains("interface port-ledger-store {"));
+        assert!(
+            artifact
+                .wit_source
+                .contains("interface port-ledger-store {")
+        );
         assert!(artifact.wit_source.contains("append-entry: func("));
         assert!(artifact.wit_source.contains("interface service {"));
-        assert!(artifact.wit_source.contains("world ledger-core-component {"));
+        assert!(
+            artifact
+                .wit_source
+                .contains("world ledger-core-component {")
+        );
         assert!(artifact.wit_source.contains("import port-ledger-store;"));
         assert!(artifact.wit_source.contains("export service;"));
 
         assert!(artifact.rust_host_glue.contains("#![forbid(unsafe_code)]"));
-        assert!(artifact.rust_host_glue.contains("pub trait LedgerStoreHostPort"));
-        assert!(artifact.rust_host_glue.contains("pub struct LedgerCoreWasmHostBridge"));
+        assert!(
+            artifact
+                .rust_host_glue
+                .contains("pub trait LedgerStoreHostPort")
+        );
+        assert!(
+            artifact
+                .rust_host_glue
+                .contains("pub struct LedgerCoreWasmHostBridge")
+        );
         assert!(artifact.rust_host_glue.contains("E-WASM-SCHEMA-DRIFT"));
     }
 
@@ -3391,10 +3606,26 @@ mod tests {
         // TypeScript
         assert!(bundle.typescript_ts.contains(&fp_hex));
         assert!(bundle.typescript_ts.contains("export type TxKind ="));
-        assert!(bundle.typescript_ts.contains("export function validateTxKind("));
-        assert!(bundle.typescript_ts.contains("export interface LedgerEntry {"));
-        assert!(bundle.typescript_ts.contains("export function validateLedgerEntry("));
-        assert!(bundle.typescript_ts.contains("export interface LedgerStorePort {"));
+        assert!(
+            bundle
+                .typescript_ts
+                .contains("export function validateTxKind(")
+        );
+        assert!(
+            bundle
+                .typescript_ts
+                .contains("export interface LedgerEntry {")
+        );
+        assert!(
+            bundle
+                .typescript_ts
+                .contains("export function validateLedgerEntry(")
+        );
+        assert!(
+            bundle
+                .typescript_ts
+                .contains("export interface LedgerStorePort {")
+        );
 
         // Python
         assert!(bundle.python_py.contains(&fp_hex));
@@ -3403,7 +3634,11 @@ mod tests {
         assert!(bundle.python_py.contains("@dataclass(frozen=True)"));
         assert!(bundle.python_py.contains("class LedgerEntry:"));
         assert!(bundle.python_py.contains("def guard_ledger_entry("));
-        assert!(bundle.python_py.contains("class LedgerStorePort(Protocol):"));
+        assert!(
+            bundle
+                .python_py
+                .contains("class LedgerStorePort(Protocol):")
+        );
 
         // Go
         assert!(bundle.go_go.contains(&fp_hex));
@@ -3411,7 +3646,11 @@ mod tests {
         assert!(bundle.go_go.contains("type TxKind string"));
         assert!(bundle.go_go.contains("func (v TxKind) Validate() error"));
         assert!(bundle.go_go.contains("type LedgerEntry struct {"));
-        assert!(bundle.go_go.contains("func (v LedgerEntry) Validate() error"));
+        assert!(
+            bundle
+                .go_go
+                .contains("func (v LedgerEntry) Validate() error")
+        );
         assert!(bundle.go_go.contains("type LedgerStorePort interface {"));
     }
 
@@ -3458,7 +3697,10 @@ mod tests {
         let forbidden_hash_map = concat!("Hash", "Map");
         let forbidden_hash_set = concat!("Hash", "Set");
         for output in all_outputs {
-            assert!(!output.contains("todo!("), "emitted output must never contain todo!()");
+            assert!(
+                !output.contains("todo!("),
+                "emitted output must never contain todo!()"
+            );
             assert!(
                 !output.contains("unimplemented!("),
                 "emitted output must never contain unimplemented!()"
@@ -3527,7 +3769,10 @@ mod tests {
 
         let sdks = emit_p1_polyglot_sdks("type", &program);
         assert!(sdks.typescript_ts.contains("readonly class_val: boolean;"));
-        assert!(sdks.typescript_ts.contains("readonly type_val: string | null;"));
+        assert!(
+            sdks.typescript_ts
+                .contains("readonly type_val: string | null;")
+        );
         assert!(sdks.python_py.contains("class_val: bool"));
         assert!(sdks.go_go.contains("package typesdk"));
     }
@@ -3581,19 +3826,23 @@ mod tests {
         let nostd = emit_p1_nostd_embedded("ledger_core", &program, &plan);
 
         assert!(nostd.rust_source.contains("DivisionByZero,"));
-        assert!(nostd
-            .rust_source
-            .contains("pub fn safe_ratio(num: i64, den: i64) -> Result<i64, StepError>"));
-        assert!(nostd
-            .rust_source
-            .contains(".checked_div(den).ok_or(StepError::DivisionByZero)?"));
+        assert!(
+            nostd
+                .rust_source
+                .contains("pub fn safe_ratio(num: i64, den: i64) -> Result<i64, StepError>")
+        );
+        assert!(
+            nostd
+                .rust_source
+                .contains(".checked_div(den).ok_or(StepError::DivisionByZero)?")
+        );
         assert!(!nostd.rust_source.contains("if _d == 0 { 0_i64 }"));
-        assert!(nostd
-            .rust_source
-            .contains("pub fn default_tag() -> [u8; 64]"));
-        assert!(nostd
-            .rust_source
-            .contains(r#"fixed_bytes_from_str("vip")"#));
+        assert!(
+            nostd
+                .rust_source
+                .contains("pub fn default_tag() -> [u8; 64]")
+        );
+        assert!(nostd.rust_source.contains(r#"fixed_bytes_from_str("vip")"#));
         assert!(nostd.rust_source.contains("pub trait LedgerStorePort"));
 
         let perf_expr = Expr::Perform {

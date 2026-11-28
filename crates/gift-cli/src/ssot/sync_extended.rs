@@ -8,9 +8,7 @@
 //! 2. 计算并校验/更新 BLAKE3 锁文件 `.sync_lock.json`
 //! 3. 自动投影 `docs/MASTER_STATUS_TABLE.md` 与受 Token 预算硬约束的 `llms.txt`
 
-
 #![forbid(unsafe_code)]
-
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -18,10 +16,8 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
-
 
 /// 默认 Lean 最小模块数门禁阈值
 pub const MIN_LEAN_MODULES: usize = 56;
@@ -35,7 +31,6 @@ pub const REF_KIT_FILES: [&str; 4] = [
     "error_codes.json",
 ];
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncMode {
     /// 只读校验模式：任何门禁失败或 `.sync_lock.json` 漂移均返回 exit code 1
@@ -43,7 +38,6 @@ pub enum SyncMode {
     /// 同步写入模式：门禁全部通过后原子更新 `.sync_lock.json`、`MASTER_STATUS_TABLE.md`、`llms.txt`
     WriteProjections,
 }
-
 
 #[derive(Debug, Clone)]
 pub struct SsotSyncConfig {
@@ -54,7 +48,6 @@ pub struct SsotSyncConfig {
     /// 允许跳过 `@spec` 门禁的冻结兼容 crate 目录名（例如 `gift-kernel-checker`）
     pub frozen_crates: BTreeSet<String>,
 }
-
 
 impl SsotSyncConfig {
     pub fn default_for(repo_root: impl Into<PathBuf>, mode: SyncMode) -> Self {
@@ -68,7 +61,6 @@ impl SsotSyncConfig {
     }
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GateViolation {
     pub code: String,
@@ -76,7 +68,6 @@ pub struct GateViolation {
     pub path: String,
     pub detail: String,
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SyncLockFile {
@@ -87,7 +78,6 @@ pub struct SyncLockFile {
     pub ref_kit_blake3: String,
     pub files: BTreeMap<String, String>,
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpecCoverageMetrics {
@@ -103,7 +93,6 @@ pub struct SpecCoverageMetrics {
     pub llms_txt_estimated_tokens: usize,
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SsotSyncReport {
     pub passed: bool,
@@ -115,7 +104,6 @@ pub struct SsotSyncReport {
     pub lock: SyncLockFile,
 }
 
-
 impl SsotSyncReport {
     pub fn exit_code(&self) -> ExitCode {
         if self.passed {
@@ -126,19 +114,16 @@ impl SsotSyncReport {
     }
 }
 
-
 /// 执行完整的 SSOT 强门禁校验与可选投影同步
 pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
     let root = &cfg.repo_root;
     let mut violations = Vec::new();
-
 
     // 1. 收集 docs/spec 注册表（YAML frontmatter 中的 `id:`）
     let spec_dir = root.join("docs/spec");
     let spec_files = collect_files_with_ext(&spec_dir, "md", &["archive"])?;
     let mut known_spec_ids: BTreeSet<String> = BTreeSet::new();
     let mut spec_titles: BTreeMap<String, (String, String)> = BTreeMap::new(); // id -> (rel_path, status)
-
 
     for path in &spec_files {
         let rel = rel_posix(root, path);
@@ -150,17 +135,14 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         }
     }
 
-
     // 2. 门禁 A：活性 Rust 源码 @spec 覆盖率必须 100%
     let crates_dir = root.join("crates");
     let mut active_rust_files = Vec::new();
     collect_active_rust_files(&crates_dir, &cfg.frozen_crates, &mut active_rust_files)?;
     active_rust_files.sort();
 
-
     let mut covered_rust_files = 0usize;
     let mut spec_to_rust: BTreeMap<String, Vec<String>> = BTreeMap::new();
-
 
     for rs_path in &active_rust_files {
         let rel = rel_posix(root, rs_path);
@@ -194,25 +176,26 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         }
     }
 
-
     let coverage_pct_bps = if active_rust_files.is_empty() {
         10_000
     } else {
         ((covered_rust_files as u64 * 10_000) / active_rust_files.len() as u64) as u32
     };
 
-
     // 3. 门禁 B：活性文档死链必须为 0（严格排除 docs/archive）
     let mut active_docs = Vec::new();
     active_docs.extend(spec_files.iter().cloned());
-    active_docs.extend(collect_files_with_ext(&root.join("docs/adr"), "md", &["archive"])?);
+    active_docs.extend(collect_files_with_ext(
+        &root.join("docs/adr"),
+        "md",
+        &["archive"],
+    )?);
     let readme = root.join("README.md");
     if readme.is_file() {
         active_docs.push(readme);
     }
     active_docs.sort();
     active_docs.dedup();
-
 
     // 预构建文件标题锚点索引与文件名索引（用于 Obsidian [[wikilink]] 解析）
     let mut heading_index: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
@@ -221,10 +204,12 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         let text = read_normalized_lf(doc)?;
         heading_index.insert(doc.clone(), extract_markdown_anchors(&text));
         if let Some(stem) = doc.file_stem().and_then(|s| s.to_str()) {
-            stem_index.entry(stem.to_string()).or_default().push(doc.clone());
+            stem_index
+                .entry(stem.to_string())
+                .or_default()
+                .push(doc.clone());
         }
     }
-
 
     let mut broken_doc_links = 0usize;
     for doc in &active_docs {
@@ -244,14 +229,12 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         }
     }
 
-
     // 4. 门禁 C：Lean 56+ 模块且 sorry/admit/axiom 必须为 0
     let lean_dir = root.join("proofs/lean4");
     let lean_files = collect_files_with_ext(&lean_dir, "lean", &["archive", ".lake"])?;
     let mut lean_theorem_count = 0usize;
     let mut lean_forbidden_hits = 0usize;
     let mut spec_to_lean: BTreeMap<String, Vec<String>> = BTreeMap::new();
-
 
     if lean_files.len() < cfg.min_lean_modules {
         violations.push(GateViolation {
@@ -266,7 +249,6 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         });
     }
 
-
     for lean_path in &lean_files {
         let rel = rel_posix(root, lean_path);
         let text = read_normalized_lf(lean_path)?;
@@ -275,7 +257,6 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         }
         let stripped = strip_lean_comments_and_strings(&text);
         lean_theorem_count += count_lean_theorems(&stripped);
-
 
         for (line_no, kw) in find_forbidden_lean_keywords(&stripped) {
             lean_forbidden_hits += 1;
@@ -287,7 +268,6 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
             });
         }
     }
-
 
     // 5. 门禁 D：docs/spec/ref/ 4 件套 JSON/EBNF 校验
     let ref_dir = root.join("docs/spec/ref");
@@ -323,7 +303,6 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         }
     }
 
-
     // 6. 计算分层 BLAKE3 哈希锁
     let lock = compute_sync_lock(
         root,
@@ -332,7 +311,6 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         &lean_files,
         &active_rust_files,
     )?;
-
 
     // 7. 生成投影内容并检查 llms.txt Token 预算
     let llms_txt = render_llms_txt(&spec_titles, &lock, cfg.llms_token_budget);
@@ -349,7 +327,6 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         });
     }
 
-
     let lock_path = root.join(".sync_lock.json");
     let existing_lock: Option<SyncLockFile> = if lock_path.is_file() {
         let raw = fs::read_to_string(&lock_path)?;
@@ -357,7 +334,6 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
     } else {
         None
     };
-
 
     let lock_matches = existing_lock.as_ref() == Some(&lock);
     let lock_status = match cfg.mode {
@@ -383,7 +359,6 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         }
     };
 
-
     let metrics = SpecCoverageMetrics {
         active_rust_files: active_rust_files.len(),
         covered_rust_files,
@@ -397,9 +372,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         llms_txt_estimated_tokens: llms_tokens,
     };
 
-
     let passed = violations.is_empty();
-
 
     // 仅在全部门禁通过且处于写入模式时，原子更新锁文件与投影文件
     if passed && cfg.mode == SyncMode::WriteProjections {
@@ -407,18 +380,11 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         atomic_write(&lock_path, &(lock_json + "\n"))?;
 
-
-        let status_table = render_master_status_table(
-            &metrics,
-            &lock,
-            &spec_titles,
-            &spec_to_lean,
-            &spec_to_rust,
-        );
+        let status_table =
+            render_master_status_table(&metrics, &lock, &spec_titles, &spec_to_lean, &spec_to_rust);
         atomic_write(&root.join("docs/MASTER_STATUS_TABLE.md"), &status_table)?;
         atomic_write(&root.join("llms.txt"), &llms_txt)?;
     }
-
 
     Ok(SsotSyncReport {
         passed,
@@ -431,7 +397,6 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
     })
 }
 
-
 fn compute_sync_lock(
     root: &Path,
     spec_files: &[PathBuf],
@@ -441,12 +406,10 @@ fn compute_sync_lock(
 ) -> io::Result<SyncLockFile> {
     let mut files = BTreeMap::new();
 
-
     let spec_layer_blake3 = hash_layer(root, spec_files, &mut files)?;
     let ref_kit_blake3 = hash_layer(root, ref_files, &mut files)?;
     let lean_layer_blake3 = hash_layer(root, lean_files, &mut files)?;
     let rust_layer_blake3 = hash_layer(root, rust_files, &mut files)?;
-
 
     Ok(SyncLockFile {
         schema_version: 1,
@@ -458,7 +421,6 @@ fn compute_sync_lock(
     })
 }
 
-
 fn hash_layer(
     root: &Path,
     paths: &[PathBuf],
@@ -467,7 +429,6 @@ fn hash_layer(
     let mut sorted = paths.to_vec();
     sorted.sort();
     sorted.dedup();
-
 
     let mut layer_hasher = blake3::Hasher::new();
     for p in sorted {
@@ -483,7 +444,6 @@ fn hash_layer(
     Ok(layer_hasher.finalize().to_hex().to_string())
 }
 
-
 fn render_master_status_table(
     m: &SpecCoverageMetrics,
     lock: &SyncLockFile,
@@ -493,7 +453,9 @@ fn render_master_status_table(
 ) -> String {
     let mut out = String::new();
     out.push_str("# Gift Monorepo Master Status Table (Auto-Generated)\n\n");
-    out.push_str("> DO NOT EDIT MANUALLY. Projected deterministically by `giftc docs-sync --write`.\n\n");
+    out.push_str(
+        "> DO NOT EDIT MANUALLY. Projected deterministically by `giftc docs-sync --write`.\n\n",
+    );
     out.push_str("## 1. Hard Gate Telemetry\n\n");
     out.push_str("| Gate | Measured | Threshold | Status |\n");
     out.push_str("| --- | --- | --- | --- |\n");
@@ -502,12 +464,20 @@ fn render_master_status_table(
         m.covered_rust_files,
         m.active_rust_files,
         m.coverage_pct_bps as f64 / 100.0,
-        if m.coverage_pct_bps == 10_000 { "PASS" } else { "FAIL" }
+        if m.coverage_pct_bps == 10_000 {
+            "PASS"
+        } else {
+            "FAIL"
+        }
     ));
     out.push_str(&format!(
         "| Active Doc Broken Links | {} | 0 | {} |\n",
         m.broken_doc_links,
-        if m.broken_doc_links == 0 { "PASS" } else { "FAIL" }
+        if m.broken_doc_links == 0 {
+            "PASS"
+        } else {
+            "FAIL"
+        }
     ));
     out.push_str(&format!(
         "| Lean 4 Modules / Theorems | {} mods / {} thms ({} forbidden) | >= {} mods & 0 forbidden | {} |\n",
@@ -520,22 +490,36 @@ fn render_master_status_table(
     out.push_str(&format!(
         "| `docs/spec/ref/` 4-Piece Kit | {}/4 | 4/4 | {} |\n",
         m.ref_kit_valid_count,
-        if m.ref_kit_valid_count == 4 { "PASS" } else { "FAIL" }
+        if m.ref_kit_valid_count == 4 {
+            "PASS"
+        } else {
+            "FAIL"
+        }
     ));
     out.push_str(&format!(
         "| `llms.txt` Token Budget | {} tokens | <= {} tokens | PASS |\n\n",
         m.llms_txt_estimated_tokens, LLMS_TXT_MAX_TOKENS
     ));
 
-
     out.push_str("## 2. Layer BLAKE3 Digests\n\n");
     out.push_str("| Layer | BLAKE3 Prefix |\n");
     out.push_str("| --- | --- |\n");
-    out.push_str(&format!("| Layer 1 (`docs/spec/`) | `{}` |\n", &lock.spec_layer_blake3[..16]));
-    out.push_str(&format!("| Layer 1 Ref Kit (`docs/spec/ref/`) | `{}` |\n", &lock.ref_kit_blake3[..16]));
-    out.push_str(&format!("| Layer 2 (`proofs/lean4/`) | `{}` |\n", &lock.lean_layer_blake3[..16]));
-    out.push_str(&format!("| Layer 3 (`crates/`) | `{}` |\n\n", &lock.rust_layer_blake3[..16]));
-
+    out.push_str(&format!(
+        "| Layer 1 (`docs/spec/`) | `{}` |\n",
+        &lock.spec_layer_blake3[..16]
+    ));
+    out.push_str(&format!(
+        "| Layer 1 Ref Kit (`docs/spec/ref/`) | `{}` |\n",
+        &lock.ref_kit_blake3[..16]
+    ));
+    out.push_str(&format!(
+        "| Layer 2 (`proofs/lean4/`) | `{}` |\n",
+        &lock.lean_layer_blake3[..16]
+    ));
+    out.push_str(&format!(
+        "| Layer 3 (`crates/`) | `{}` |\n\n",
+        &lock.rust_layer_blake3[..16]
+    ));
 
     out.push_str("## 3. Spec ↔ Lean ↔ Rust Traceability Matrix\n\n");
     out.push_str("| Spec ID | Status | Spec File | Lean Modules | Rust Files |\n");
@@ -549,7 +533,6 @@ fn render_master_status_table(
     }
     out
 }
-
 
 fn render_llms_txt(
     spec_titles: &BTreeMap<String, (String, String)>,
@@ -579,7 +562,6 @@ fn render_llms_txt(
     out.push_str("- Status Ledger: `docs/MASTER_STATUS_TABLE.md`\n\n");
     out.push_str("## Active Specs\n");
 
-
     let mut omitted = 0usize;
     for (spec_id, (rel, status)) in spec_titles {
         let line = format!("- [{spec_id}] ({status}): `{rel}`\n");
@@ -598,7 +580,6 @@ fn render_llms_txt(
     out
 }
 
-
 /// 确定性保守 Token 估算（兼容中英文与代码符号，1 token ≈ 3.5 chars 或词块数取大）
 pub fn estimate_tokens(text: &str) -> usize {
     let char_est = text.chars().count().div_ceil(3);
@@ -609,13 +590,11 @@ pub fn estimate_tokens(text: &str) -> usize {
     char_est.max(word_est)
 }
 
-
 fn validate_ebnf(text: &str) -> Result<(), String> {
     let mut rule_count = 0usize;
     let mut paren = 0i32;
     let mut bracket = 0i32;
     let mut brace = 0i32;
-
 
     for (idx, raw_line) in text.lines().enumerate() {
         let line = strip_ebnf_line_comment(raw_line).trim();
@@ -624,7 +603,11 @@ fn validate_ebnf(text: &str) -> Result<(), String> {
         }
         if let Some((lhs, rhs)) = line.split_once("::=").or_else(|| line.split_once(":=")) {
             let lhs = lhs.trim();
-            if lhs.is_empty() || !lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            if lhs.is_empty()
+                || !lhs
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
                 return Err(format!("EBNF 第 {} 行非法非终结符 `{lhs}`", idx + 1));
             }
             if rhs.trim().is_empty() {
@@ -632,7 +615,6 @@ fn validate_ebnf(text: &str) -> Result<(), String> {
             }
             rule_count += 1;
         }
-
 
         let mut in_single = false;
         let mut in_double = false;
@@ -675,7 +657,6 @@ fn validate_ebnf(text: &str) -> Result<(), String> {
         }
     }
 
-
     if rule_count == 0 {
         return Err("EBNF 未包含任何产生式规则".to_string());
     }
@@ -684,7 +665,6 @@ fn validate_ebnf(text: &str) -> Result<(), String> {
     }
     Ok(())
 }
-
 
 fn strip_ebnf_line_comment(line: &str) -> &str {
     let mut in_single = false;
@@ -705,7 +685,6 @@ fn strip_ebnf_line_comment(line: &str) -> &str {
     }
     line
 }
-
 
 fn validate_ref_json(file_name: &str, text: &str) -> Result<(), String> {
     let val: JsonValue = serde_json::from_str(text).map_err(|e| format!("JSON 解析失败: {e}"))?;
@@ -728,7 +707,6 @@ fn validate_ref_json(file_name: &str, text: &str) -> Result<(), String> {
     }
 }
 
-
 /// 剥离 Lean 4 单行注释 (`--`)、嵌套块注释 (`/- ... -/`) 与字符串字面量，保持行号不变
 pub fn strip_lean_comments_and_strings(src: &str) -> String {
     let chars: Vec<char> = src.chars().collect();
@@ -738,11 +716,9 @@ pub fn strip_lean_comments_and_strings(src: &str) -> String {
     let mut in_line_comment = false;
     let mut in_string = false;
 
-
     while i < chars.len() {
         let c = chars[i];
         let next = chars.get(i + 1).copied();
-
 
         if in_line_comment {
             if c == '\n' {
@@ -754,7 +730,6 @@ pub fn strip_lean_comments_and_strings(src: &str) -> String {
             i += 1;
             continue;
         }
-
 
         if block_depth > 0 {
             if c == '/' && next == Some('-') {
@@ -772,7 +747,6 @@ pub fn strip_lean_comments_and_strings(src: &str) -> String {
             continue;
         }
 
-
         if in_string {
             if c == '\\' && next.is_some() {
                 out.push_str("  ");
@@ -787,7 +761,6 @@ pub fn strip_lean_comments_and_strings(src: &str) -> String {
             }
             continue;
         }
-
 
         if c == '-' && next == Some('-') {
             in_line_comment = true;
@@ -809,7 +782,6 @@ pub fn strip_lean_comments_and_strings(src: &str) -> String {
     out
 }
 
-
 fn find_forbidden_lean_keywords(stripped: &str) -> Vec<(usize, &'static str)> {
     const FORBIDDEN: [&str; 3] = ["sorry", "admit", "axiom"];
     let mut hits = Vec::new();
@@ -825,7 +797,6 @@ fn find_forbidden_lean_keywords(stripped: &str) -> Vec<(usize, &'static str)> {
     hits
 }
 
-
 fn count_lean_theorems(stripped: &str) -> usize {
     stripped
         .lines()
@@ -834,12 +805,10 @@ fn count_lean_theorems(stripped: &str) -> usize {
         .count()
 }
 
-
 fn split_ident_words(line: &str) -> impl Iterator<Item = &str> {
     line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '\''))
         .filter(|s| !s.is_empty())
 }
-
 
 fn extract_spec_tags(src: &str) -> Vec<String> {
     let mut tags = Vec::new();
@@ -863,7 +832,6 @@ fn extract_spec_tags(src: &str) -> Vec<String> {
     tags
 }
 
-
 fn parse_frontmatter_id_and_status(text: &str) -> (Option<String>, String) {
     let mut lines = text.lines();
     if lines.next().map(str::trim) != Some("---") {
@@ -884,7 +852,6 @@ fn parse_frontmatter_id_and_status(text: &str) -> (Option<String>, String) {
     }
     (id, status)
 }
-
 
 fn extract_markdown_anchors(text: &str) -> BTreeSet<String> {
     let mut anchors = BTreeSet::new();
@@ -919,7 +886,6 @@ fn extract_markdown_anchors(text: &str) -> BTreeSet<String> {
     anchors
 }
 
-
 fn extract_doc_links(text: &str) -> Vec<String> {
     let mut links = Vec::new();
     let mut in_fence = false;
@@ -936,35 +902,38 @@ fn extract_doc_links(text: &str) -> Vec<String> {
         let bytes = line.as_bytes();
         let mut i = 0;
         while i < bytes.len() {
-            if bytes[i] == b']' && i + 1 < bytes.len() && bytes[i + 1] == b'(' {
-                if let Some(close) = line[i + 2..].find(')') {
-                    let target = line[i + 2..i + 2 + close].trim();
-                    let target = target.split_whitespace().next().unwrap_or("");
-                    if !target.is_empty() {
-                        links.push(target.to_string());
-                    }
-                    i = i + 2 + close + 1;
-                    continue;
+            if bytes[i] == b']'
+                && i + 1 < bytes.len()
+                && bytes[i + 1] == b'('
+                && let Some(close) = line[i + 2..].find(')')
+            {
+                let target = line[i + 2..i + 2 + close].trim();
+                let target = target.split_whitespace().next().unwrap_or("");
+                if !target.is_empty() {
+                    links.push(target.to_string());
                 }
+                i = i + 2 + close + 1;
+                continue;
             }
             // Obsidian wikilinks: [[target]] or [[target|alias]]
-            if bytes[i] == b'[' && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
-                if let Some(close) = line[i + 2..].find("]]") {
-                    let inner = &line[i + 2..i + 2 + close];
-                    let target = inner.split('|').next().unwrap_or("").trim();
-                    if !target.is_empty() {
-                        links.push(format!("wikilink:{target}"));
-                    }
-                    i = i + 2 + close + 2;
-                    continue;
+            if bytes[i] == b'['
+                && i + 1 < bytes.len()
+                && bytes[i + 1] == b'['
+                && let Some(close) = line[i + 2..].find("]]")
+            {
+                let inner = &line[i + 2..i + 2 + close];
+                let target = inner.split('|').next().unwrap_or("").trim();
+                if !target.is_empty() {
+                    links.push(format!("wikilink:{target}"));
                 }
+                i = i + 2 + close + 2;
+                continue;
             }
             i += 1;
         }
     }
     links
 }
-
 
 fn validate_doc_link(
     root: &Path,
@@ -977,7 +946,9 @@ fn validate_doc_link(
         return None;
     }
     if let Some(wiki) = link.strip_prefix("wikilink:") {
-        let (target, anchor) = wiki.split_once('#').map_or((wiki, None), |(t, a)| (t, Some(a)));
+        let (target, anchor) = wiki
+            .split_once('#')
+            .map_or((wiki, None), |(t, a)| (t, Some(a)));
         let Some(candidates) = stem_index.get(target) else {
             return Some("未找到匹配的 Obsidian 目标文档".to_string());
         };
@@ -993,7 +964,6 @@ fn validate_doc_link(
         return None;
     }
 
-
     if let Some(anchor) = link.strip_prefix('#') {
         let ok = heading_index
             .get(source_doc)
@@ -1005,23 +975,22 @@ fn validate_doc_link(
         };
     }
 
-
-    let (path_part, anchor) = link.split_once('#').map_or((link, None), |(p, a)| (p, Some(a)));
+    let (path_part, anchor) = link
+        .split_once('#')
+        .map_or((link, None), |(p, a)| (p, Some(a)));
     let base_dir = source_doc.parent().unwrap_or(root);
     let resolved = normalize_path(&base_dir.join(path_part));
     if !resolved.exists() {
         return Some(format!("目标路径 `{}` 不存在", rel_posix(root, &resolved)));
     }
-    if let Some(a) = anchor {
-        if let Some(anchors) = heading_index.get(&resolved) {
-            if !anchors.contains(&a.to_lowercase()) {
-                return Some(format!("目标文件缺少锚点 `#{a}`"));
-            }
-        }
+    if let Some(a) = anchor
+        && let Some(anchors) = heading_index.get(&resolved)
+        && !anchors.contains(&a.to_lowercase())
+    {
+        return Some(format!("目标文件缺少锚点 `#{a}`"));
     }
     None
 }
-
 
 fn collect_active_rust_files(
     crates_dir: &Path,
@@ -1049,8 +1018,11 @@ fn collect_active_rust_files(
     Ok(())
 }
 
-
-fn collect_files_with_ext(dir: &Path, ext: &str, exclude_dirs: &[&str]) -> io::Result<Vec<PathBuf>> {
+fn collect_files_with_ext(
+    dir: &Path,
+    ext: &str,
+    exclude_dirs: &[&str],
+) -> io::Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     if !dir.is_dir() {
         return Ok(out);
@@ -1074,11 +1046,9 @@ fn collect_files_with_ext(dir: &Path, ext: &str, exclude_dirs: &[&str]) -> io::R
     Ok(out)
 }
 
-
 fn read_normalized_lf(path: &Path) -> io::Result<String> {
     Ok(fs::read_to_string(path)?.replace("\r\n", "\n"))
 }
-
 
 fn atomic_write(path: &Path, content: &str) -> io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -1090,7 +1060,6 @@ fn atomic_write(path: &Path, content: &str) -> io::Result<()> {
     Ok(())
 }
 
-
 fn rel_posix(root: &Path, path: &Path) -> String {
     let rel = path.strip_prefix(root).unwrap_or(path);
     rel.components()
@@ -1101,7 +1070,6 @@ fn rel_posix(root: &Path, path: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
-
 
 fn normalize_path(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
@@ -1117,12 +1085,10 @@ fn normalize_path(path: &Path) -> PathBuf {
     out
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
-
 
     fn make_temp_repo(tag: &str) -> PathBuf {
         let nanos = SystemTime::now()
@@ -1134,7 +1100,6 @@ mod tests {
         fs::create_dir_all(dir.join("docs/adr")).unwrap();
         fs::create_dir_all(dir.join("proofs/lean4")).unwrap();
         fs::create_dir_all(dir.join("crates/gift-demo/src")).unwrap();
-
 
         fs::write(
             dir.join("docs/spec/01_core.md"),
@@ -1176,7 +1141,6 @@ mod tests {
         dir
     }
 
-
     #[test]
     fn full_ssot_sync_write_then_verify_passes() {
         let dir = make_temp_repo("pass");
@@ -1188,7 +1152,6 @@ mod tests {
         assert!(dir.join("docs/MASTER_STATUS_TABLE.md").is_file());
         assert!(dir.join("llms.txt").is_file());
 
-
         let cfg_v = SsotSyncConfig::default_for(&dir, SyncMode::VerifyOnly);
         let rep_v = run_ssot_sync(&cfg_v).unwrap();
         assert!(rep_v.passed, "verify failed: {:?}", rep_v.violations);
@@ -1196,11 +1159,14 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-
     #[test]
     fn hard_fails_on_missing_spec_dead_link_and_lean_sorry() {
         let dir = make_temp_repo("fail");
-        fs::write(dir.join("crates/gift-demo/src/untagged.rs"), "pub fn bad() {}\n").unwrap();
+        fs::write(
+            dir.join("crates/gift-demo/src/untagged.rs"),
+            "pub fn bad() {}\n",
+        )
+        .unwrap();
         fs::write(
             dir.join("docs/spec/02_broken.md"),
             "---\nid: CORE-002\nstatus: draft\n---\nSee [Missing](nonexistent.md).\n",
@@ -1211,7 +1177,6 @@ mod tests {
             "theorem broken : True := by sorry\n",
         )
         .unwrap();
-
 
         let cfg = SsotSyncConfig::default_for(&dir, SyncMode::VerifyOnly);
         let rep = run_ssot_sync(&cfg).unwrap();

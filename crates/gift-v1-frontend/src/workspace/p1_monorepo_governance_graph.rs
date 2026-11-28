@@ -8,16 +8,19 @@
 //! Deterministic, integer-only, zero-unsafe monorepo governance engine designed
 //! for multi-thousand-engineer Gift workspaces:
 //!
-//! 1. **4-Tier Visibility Lattice** (`VisibilityTier::{Private, Package,
+//!
+//!   **4-Tier Visibility Lattice** (`VisibilityTier::{Private, Package,
 //!    Workspace, Public}`): Enforces strict symbol-boundary access control via
 //!    [`check_symbol_visibility`] with diagnostic code `E-VIS-DENIED`.
-//! 2. **Iterative Tarjan SCC Package Acyclicity** ([`verify_package_dag_acyclic`]):
+//!
+//!   **Iterative Tarjan SCC Package Acyclicity** ([`verify_package_dag_acyclic`]):
 //!    Detects every cyclic strongly connected component (including self-loops)
 //!    in `O(V + E)` time without recursion-depth overflow (`E-PKG-CYCLE`),
 //!    computes canonical topological build order when acyclic, and synthesizes
 //!    exact minimal cycle-breaking edge sets (minimum feedback arc set for
 //!    bounded SCCs, inclusion-minimal verified fallback for dense tangles).
-//! 3. **Deterministic Minimal Version Selection (MVS)** ([`resolve_mvs_diamond_deps`]):
+//!
+//!   **Deterministic Minimal Version Selection (MVS)** ([`resolve_mvs_diamond_deps`]):
 //!    Resolves diamond dependency graphs in a single deterministic `O(V + E)`
 //!    pass by selecting the highest minimum-required [`SemVer`] per package
 //!    while fail-closing on incompatible major versions (`E-DEP-MAJOR-CONFLICT`).
@@ -89,10 +92,14 @@ impl fmt::Display for VisibilityTier {
 /// symbol in `(target_pkg, target_ws)` declared with visibility `vis`.
 ///
 /// Rules:
-/// - [`VisibilityTier::Public`]: always permitted.
-/// - [`VisibilityTier::Workspace`]: permitted iff `caller_ws == target_ws`.
-/// - [`VisibilityTier::Package`]: permitted iff `caller_ws == target_ws && caller_pkg == target_pkg`.
-/// - [`VisibilityTier::Private`]: always denied across symbol-export boundaries (`E-VIS-DENIED`).
+///
+///   [`VisibilityTier::Public`]: always permitted.
+///
+///   [`VisibilityTier::Workspace`]: permitted iff `caller_ws == target_ws`.
+///
+///   [`VisibilityTier::Package`]: permitted iff `caller_ws == target_ws && caller_pkg == target_pkg`.
+///
+///   [`VisibilityTier::Private`]: always denied across symbol-export boundaries (`E-VIS-DENIED`).
 pub fn check_symbol_visibility(
     caller_pkg: &str,
     caller_ws: &str,
@@ -212,9 +219,11 @@ pub struct PackageDagReport {
 /// Verifies that the workspace package dependency graph `pkg_deps`
 /// (`pkg -> set of dependencies`) is acyclic using iterative Tarjan SCC.
 ///
-/// - When acyclic, computes the canonical dependency-first topological order
+///
+///   When acyclic, computes the canonical dependency-first topological order
 ///   (dependencies appear before dependents; ties broken lexicographically).
-/// - When cyclic, emits `E-PKG-CYCLE` diagnostics for every cyclic SCC along
+///
+///   When cyclic, emits `E-PKG-CYCLE` diagnostics for every cyclic SCC along
 ///   with exact minimal cycle-breaking edge suggestions.
 pub fn verify_package_dag_acyclic(
     pkg_deps: &BTreeMap<String, BTreeSet<String>>,
@@ -276,11 +285,11 @@ pub fn verify_package_dag_acyclic(
         let mut internal_edges: Vec<(String, String)> = Vec::new();
         for &u in &comp {
             for &v in &adj[u] {
-                if comp_set.contains(&v) {
-                    if let (Some(&lu), Some(&lv)) = (local_id.get(&u), local_id.get(&v)) {
-                        local_edges.push((lu, lv));
-                        internal_edges.push((id_to_node[u].clone(), id_to_node[v].clone()));
-                    }
+                if comp_set.contains(&v)
+                    && let (Some(&lu), Some(&lv)) = (local_id.get(&u), local_id.get(&v))
+                {
+                    local_edges.push((lu, lv));
+                    internal_edges.push((id_to_node[u].clone(), id_to_node[v].clone()));
                 }
             }
         }
@@ -400,12 +409,11 @@ fn tarjan_scc_iterative(node_count: usize, adj: &[Vec<usize>]) -> Vec<Vec<usize>
                     tarjan_stack.push(w);
                     on_stack[w] = true;
                     call_stack.push((w, 0));
-                } else if on_stack[w] {
-                    if let Some(w_idx) = indices[w] {
-                        if w_idx < lowlink[v] {
-                            lowlink[v] = w_idx;
-                        }
-                    }
+                } else if on_stack[w]
+                    && let Some(w_idx) = indices[w]
+                    && w_idx < lowlink[v]
+                {
+                    lowlink[v] = w_idx;
                 }
             } else {
                 if indices[v] == Some(lowlink[v]) {
@@ -419,10 +427,10 @@ fn tarjan_scc_iterative(node_count: usize, adj: &[Vec<usize>]) -> Vec<Vec<usize>
                     }
                     sccs.push(component);
                 }
-                if let Some(&(parent, _)) = call_stack.last() {
-                    if lowlink[v] < lowlink[parent] {
-                        lowlink[parent] = lowlink[v];
-                    }
+                if let Some(&(parent, _)) = call_stack.last()
+                    && lowlink[v] < lowlink[parent]
+                {
+                    lowlink[parent] = lowlink[v];
                 }
             }
         }
@@ -804,12 +812,15 @@ impl fmt::Display for SemVer {
 /// Resolves diamond dependencies deterministically in `O(V + E)` using Minimal
 /// Version Selection (MVS) with strict major-version compatibility checking.
 ///
-/// - `requirements` maps each requesting package name to its list of
+///
+///   `requirements` maps each requesting package name to its list of
 ///   `(dependency_pkg, minimum_required_version)` requirements.
-/// - For every dependency package, MVS selects the **maximum** of all declared
+///
+///   For every dependency package, MVS selects the **maximum** of all declared
 ///   minimum versions (the smallest version that simultaneously satisfies every
 ///   requester).
-/// - If any dependency package is required at two or more distinct major
+///
+///   If any dependency package is required at two or more distinct major
 ///   versions, resolution fails closed and returns `Err(diagnostics)` where
 ///   every conflict is reported with `E-DEP-MAJOR-CONFLICT` in canonical
 ///   lexicographic order.
@@ -888,24 +899,28 @@ mod tests {
     #[test]
     fn test_visibility_4_tier_lattice_matrix() {
         // Public is always allowed across packages and workspaces.
-        assert!(check_symbol_visibility(
-            "pkg_a",
-            "ws_alpha",
-            "pkg_b",
-            "ws_beta",
-            VisibilityTier::Public
-        )
-        .is_ok());
+        assert!(
+            check_symbol_visibility(
+                "pkg_a",
+                "ws_alpha",
+                "pkg_b",
+                "ws_beta",
+                VisibilityTier::Public
+            )
+            .is_ok()
+        );
 
         // Workspace allows same-workspace cross-package, denies cross-workspace.
-        assert!(check_symbol_visibility(
-            "pkg_a",
-            "ws_core",
-            "pkg_b",
-            "ws_core",
-            VisibilityTier::Workspace
-        )
-        .is_ok());
+        assert!(
+            check_symbol_visibility(
+                "pkg_a",
+                "ws_core",
+                "pkg_b",
+                "ws_core",
+                VisibilityTier::Workspace
+            )
+            .is_ok()
+        );
         let ws_err = check_symbol_visibility(
             "pkg_a",
             "ws_other",
@@ -917,14 +932,16 @@ mod tests {
         assert!(ws_err.starts_with(DIAG_VIS_DENIED));
 
         // Package allows same-package + same-workspace, denies cross-package and cross-workspace.
-        assert!(check_symbol_visibility(
-            "pkg_a",
-            "ws_core",
-            "pkg_a",
-            "ws_core",
-            VisibilityTier::Package
-        )
-        .is_ok());
+        assert!(
+            check_symbol_visibility(
+                "pkg_a",
+                "ws_core",
+                "pkg_a",
+                "ws_core",
+                VisibilityTier::Package
+            )
+            .is_ok()
+        );
         let pkg_err = check_symbol_visibility(
             "pkg_b",
             "ws_core",
@@ -963,16 +980,18 @@ mod tests {
 
     #[test]
     fn test_module_visibility_private_same_module_only() {
-        assert!(check_module_symbol_visibility(
-            "ledger",
-            "billing",
-            "ws_fin",
-            "ledger",
-            "billing",
-            "ws_fin",
-            VisibilityTier::Private
-        )
-        .is_ok());
+        assert!(
+            check_module_symbol_visibility(
+                "ledger",
+                "billing",
+                "ws_fin",
+                "ledger",
+                "billing",
+                "ws_fin",
+                VisibilityTier::Private
+            )
+            .is_ok()
+        );
 
         let sibling_err = check_module_symbol_visibility(
             "invoice",
@@ -1099,8 +1118,14 @@ mod tests {
         assert!(report.is_acyclic);
         assert_eq!(report.total_packages, 300);
         assert_eq!(report.total_edges, 299);
-        assert_eq!(report.topological_order.first().map(String::as_str), Some("pkg_0000"));
-        assert_eq!(report.topological_order.last().map(String::as_str), Some("pkg_0299"));
+        assert_eq!(
+            report.topological_order.first().map(String::as_str),
+            Some("pkg_0000")
+        );
+        assert_eq!(
+            report.topological_order.last().map(String::as_str),
+            Some("pkg_0299")
+        );
     }
 
     #[test]

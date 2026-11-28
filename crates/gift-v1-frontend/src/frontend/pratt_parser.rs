@@ -483,6 +483,92 @@ impl Parser {
         })
     }
 
+    fn parse_record_brace_decl(
+        &mut self,
+        kw_tok: &Token,
+        name: String,
+    ) -> Result<RecordDecl, FrontendDiag> {
+        self.advance();
+        let mut fields = Vec::new();
+        while !self.check_kind(&TokenKind::RBrace) {
+            if self.peek().is_none() {
+                return Err(FrontendDiag::new(
+                    "E-SYN-UNEXPECTED-EOF",
+                    "unterminated record type declaration",
+                    self.current_span(),
+                ));
+            }
+            let (field_name, field_span) = self.expect_ident("record field name")?;
+            self.expect_kind(TokenKind::Colon, "`:`")?;
+            let field_ty = self.parse_type()?;
+            fields.push(RecordField {
+                name: field_name,
+                ty: field_ty,
+                span: field_span,
+            });
+            if self.check_kind(&TokenKind::Comma) {
+                self.advance();
+                if self.check_kind(&TokenKind::RBrace) {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        let rbrace = self.expect_kind(TokenKind::RBrace, "`}`")?;
+        let end = if self.check_kind(&TokenKind::Semi) {
+            self.advance().map_or(rbrace.span.end, |t| t.span.end)
+        } else {
+            rbrace.span.end
+        };
+        Ok(RecordDecl {
+            name,
+            fields,
+            span: Span::new(kw_tok.span.start, end, kw_tok.span.line, kw_tok.span.col),
+        })
+    }
+
+    fn parse_enum_variants_decl(
+        &mut self,
+        kw_tok: &Token,
+        name: String,
+    ) -> Result<EnumDecl, FrontendDiag> {
+        if self.check_kind(&TokenKind::Pipe) {
+            self.advance();
+        }
+        let mut variants = Vec::new();
+        loop {
+            let (next_variant, _) = self.expect_ident("enum variant name")?;
+            variants.push(next_variant);
+            if self.check_kind(&TokenKind::LParen) {
+                self.advance();
+                while !self.check_kind(&TokenKind::RParen) {
+                    if self.peek().is_none() {
+                        break;
+                    }
+                    self.advance();
+                }
+                if self.check_kind(&TokenKind::RParen) {
+                    self.advance();
+                }
+            }
+            if !self.check_kind(&TokenKind::Pipe) {
+                break;
+            }
+            self.advance();
+        }
+        let end = if self.check_kind(&TokenKind::Semi) {
+            self.advance().map_or(kw_tok.span.end, |t| t.span.end)
+        } else {
+            kw_tok.span.end
+        };
+        Ok(EnumDecl {
+            name,
+            variants,
+            span: Span::new(kw_tok.span.start, end, kw_tok.span.line, kw_tok.span.col),
+        })
+    }
+
     fn parse_type_decl(
         &mut self,
         records: &mut Vec<RecordDecl>,
@@ -490,19 +576,10 @@ impl Parser {
     ) -> Result<(), FrontendDiag> {
         let kw_tok = self.expect_kw(Keyword::Type)?;
         let (name, _) = self.expect_ident("type name")?;
-        self.expect_kind(TokenKind::Eq, "`=`")?;
-
-        if self.check_kind(&TokenKind::LBrace) {
+        if self.check_kind(&TokenKind::LParen) {
             self.advance();
             let mut fields = Vec::new();
-            while !self.check_kind(&TokenKind::RBrace) {
-                if self.peek().is_none() {
-                    return Err(FrontendDiag::new(
-                        "E-SYN-UNEXPECTED-EOF",
-                        "unterminated record type declaration",
-                        self.current_span(),
-                    ));
-                }
+            while !self.check_kind(&TokenKind::RParen) {
                 let (field_name, field_span) = self.expect_ident("record field name")?;
                 self.expect_kind(TokenKind::Colon, "`:`")?;
                 let field_ty = self.parse_type()?;
@@ -513,44 +590,57 @@ impl Parser {
                 });
                 if self.check_kind(&TokenKind::Comma) {
                     self.advance();
-                    if self.check_kind(&TokenKind::RBrace) {
-                        break;
-                    }
                 } else {
                     break;
                 }
             }
-            let rbrace = self.expect_kind(TokenKind::RBrace, "`}`")?;
-            let end = if self.check_kind(&TokenKind::Semi) {
-                self.advance().map_or(rbrace.span.end, |t| t.span.end)
-            } else {
-                rbrace.span.end
-            };
+            let rparen = self.expect_kind(TokenKind::RParen, "`)`")?;
+            if self.check_kind(&TokenKind::LBrace) {
+                self.advance();
+                let mut depth = 1u32;
+                while depth > 0 {
+                    if self.check_kind(&TokenKind::LBrace) {
+                        depth += 1;
+                        self.advance();
+                    } else if self.check_kind(&TokenKind::RBrace) {
+                        depth -= 1;
+                        self.advance();
+                    } else if self.peek().is_none() {
+                        break;
+                    } else {
+                        self.advance();
+                    }
+                }
+            }
+            let end = rparen.span.end;
             records.push(RecordDecl {
                 name,
                 fields,
                 span: Span::new(kw_tok.span.start, end, kw_tok.span.line, kw_tok.span.col),
             });
             Ok(())
-        } else {
-            let (first_variant, _) = self.expect_ident("enum variant name")?;
-            let mut variants = vec![first_variant];
-            while self.check_kind(&TokenKind::Pipe) {
-                self.advance();
-                let (next_variant, _) = self.expect_ident("enum variant name")?;
-                variants.push(next_variant);
+        } else if self.check_kind(&TokenKind::Eq) {
+            self.advance();
+            if self.check_kind(&TokenKind::LBrace) {
+                records.push(self.parse_record_brace_decl(&kw_tok, name)?);
+                Ok(())
+            } else if self.check_kind(&TokenKind::Pipe)
+                || matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Ident(_)))
+            {
+                enums.push(self.parse_enum_variants_decl(&kw_tok, name)?);
+                Ok(())
+            } else {
+                Err(FrontendDiag::new(
+                    "E-SYN-EXPECTED-TYPE-BODY",
+                    "expected record `(...)` / `{...}` or enum `| Variant(...)`",
+                    self.current_span(),
+                ))
             }
-            let semi = self.expect_kind(TokenKind::Semi, "`;`")?;
-            enums.push(EnumDecl {
-                name,
-                variants,
-                span: Span::new(
-                    kw_tok.span.start,
-                    semi.span.end,
-                    kw_tok.span.line,
-                    kw_tok.span.col,
-                ),
-            });
+        } else if self.check_kind(&TokenKind::LBrace) {
+            records.push(self.parse_record_brace_decl(&kw_tok, name)?);
+            Ok(())
+        } else {
+            enums.push(self.parse_enum_variants_decl(&kw_tok, name)?);
             Ok(())
         }
     }
@@ -776,7 +866,70 @@ impl Parser {
                 ));
             }
 
-            if self.check_kw(Keyword::Let) {
+            if let Some(TokenKind::Ident(name)) = self.peek().map(|tok| tok.kind.clone())
+                && name == "bind"
+            {
+                let bind_tok = self.advance().ok_or_else(|| {
+                    FrontendDiag::new(
+                        "E-SYN-UNEXPECTED-EOF",
+                        "unterminated `bind` statement",
+                        self.current_span(),
+                    )
+                })?;
+                let (name, _) = self.expect_ident("bind variable name")?;
+                self.expect_kind(TokenKind::Eq, "`=`")?;
+                let value = self.parse_expr(0)?;
+                if self.check_kind(&TokenKind::Semi) {
+                    let semi = self.advance().ok_or_else(|| {
+                        FrontendDiag::new(
+                            "E-SYN-UNEXPECTED-EOF",
+                            "unterminated `bind` statement",
+                            self.current_span(),
+                        )
+                    })?;
+                    stmts.push(Stmt::Let {
+                        name,
+                        ty: None,
+                        value,
+                        span: Span::new(
+                            bind_tok.span.start,
+                            semi.span.end,
+                            bind_tok.span.line,
+                            bind_tok.span.col,
+                        ),
+                    });
+                } else {
+                    stmts.push(Stmt::Let {
+                        name,
+                        ty: None,
+                        value,
+                        span: bind_tok.span,
+                    });
+                }
+            } else if let Some(TokenKind::Ident(name)) = self.peek().map(|tok| tok.kind.clone())
+                && name == "check"
+            {
+                let check_tok = self.advance().ok_or_else(|| {
+                    FrontendDiag::new(
+                        "E-SYN-UNEXPECTED-EOF",
+                        "unterminated `check` statement",
+                        self.current_span(),
+                    )
+                })?;
+                let cond = self.parse_expr(0)?;
+                self.expect_kw(Keyword::Else)?;
+                let fallback = self.parse_expr(0)?;
+                if self.check_kind(&TokenKind::Semi) {
+                    self.advance();
+                }
+                stmts.push(Stmt::Expr {
+                    expr: Expr::Call {
+                        name: "check".to_string(),
+                        args: vec![cond, fallback],
+                    },
+                    span: check_tok.span,
+                });
+            } else if self.check_kw(Keyword::Let) {
                 let let_tok = self.expect_kw(Keyword::Let)?;
                 let (name, _) = self.expect_ident("variable name")?;
                 let ty = if self.check_kind(&TokenKind::Colon) {
@@ -877,12 +1030,7 @@ impl Parser {
                 };
                 stmts.push(Stmt::Return {
                     value,
-                    span: Span::new(
-                        ret_tok.span.start,
-                        end,
-                        ret_tok.span.line,
-                        ret_tok.span.col,
-                    ),
+                    span: Span::new(ret_tok.span.start, end, ret_tok.span.line, ret_tok.span.col),
                 });
             } else {
                 let expr_span = self.current_span();
@@ -944,6 +1092,18 @@ impl Parser {
         let mut lhs = self.parse_prefix_expr(allow_struct_lit)?;
 
         loop {
+            if self.check_kind(&TokenKind::Question) {
+                if 50 < min_bp {
+                    break;
+                }
+                self.advance();
+                lhs = Expr::Call {
+                    name: "gift_try".to_string(),
+                    args: vec![lhs],
+                };
+                continue;
+            }
+
             // Postfix `.ident` (field access, enum variant, or `Effect.op(...)` perform)
             if self.check_kind(&TokenKind::Dot) {
                 if 50 < min_bp {
@@ -1060,8 +1220,8 @@ impl Parser {
             }
             TokenKind::DurationLit(raw) => {
                 self.advance();
-                let millis = crate::decimal_units_lowering::parse_duration_literal(&raw).map_err(
-                    |msg| {
+                let millis =
+                    crate::decimal_units_lowering::parse_duration_literal(&raw).map_err(|msg| {
                         let code = if msg
                             .starts_with(crate::decimal_units_lowering::ERR_LIT_DURATION_NO_DAYS)
                         {
@@ -1070,8 +1230,7 @@ impl Parser {
                             crate::decimal_units_lowering::ERR_LIT_DURATION_INVALID
                         };
                         FrontendDiag::new(code, msg, tok.span)
-                    },
-                )?;
+                    })?;
                 Ok(Expr::DurationLit { raw, millis })
             }
             TokenKind::Keyword(Keyword::True) => {
@@ -1112,6 +1271,38 @@ impl Parser {
             TokenKind::LBrace => {
                 let block = self.parse_block()?;
                 Ok(block_to_expr(block))
+            }
+            TokenKind::Dot => {
+                self.advance();
+                let (variant, _) = self.expect_ident("enum variant name after `.`")?;
+                let args = if self.check_kind(&TokenKind::LParen) {
+                    self.advance();
+                    let mut args = Vec::new();
+                    while !self.check_kind(&TokenKind::RParen) {
+                        if let Some(TokenKind::Ident(_)) = self.peek().map(|tok| tok.kind.clone()) {
+                            self.advance();
+                            if self.check_kind(&TokenKind::Colon) {
+                                self.advance();
+                            }
+                            args.push(self.parse_expr(0)?);
+                        } else {
+                            args.push(self.parse_expr(0)?);
+                        }
+                        if self.check_kind(&TokenKind::Comma) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    self.expect_kind(TokenKind::RParen, "`)`")?;
+                    args
+                } else {
+                    Vec::new()
+                };
+                Ok(Expr::Call {
+                    name: variant,
+                    args,
+                })
             }
             TokenKind::Keyword(Keyword::If) => self.parse_if_expr(),
             TokenKind::Keyword(Keyword::Match) => self.parse_match_expr(),
@@ -1292,6 +1483,12 @@ impl Parser {
         let mut args = Vec::new();
         if !self.check_kind(&TokenKind::RParen) {
             loop {
+                if matches!(self.peek_at(1).map(|t| &t.kind), Some(TokenKind::Colon))
+                    && matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Ident(_)))
+                {
+                    self.advance();
+                    self.advance();
+                }
                 args.push(self.parse_expr(0)?);
                 if self.check_kind(&TokenKind::Comma) {
                     self.advance();
@@ -1309,10 +1506,10 @@ impl Parser {
 }
 
 fn block_to_expr(block: Block) -> Expr {
-    if block.stmts.is_empty() {
-        if let Some(tail) = block.tail {
-            return *tail;
-        }
+    if block.stmts.is_empty()
+        && let Some(tail) = block.tail
+    {
+        return *tail;
     }
     Expr::Block(block)
 }
@@ -1349,3 +1546,69 @@ fn infix_binding_power(op: BinOp) -> (u8, u8) {
     }
 }
 
+#[cfg(test)]
+mod ledger_parser_tests {
+    use super::parse;
+
+    #[test]
+    fn full_ledger_example_parses() {
+        let src = include_str!("../../../../examples/basics/01_ledger_transfer.gift");
+        let program = parse(src).expect("full ledger example must parse");
+        assert_eq!(program.functions.len(), 2);
+        let generic_src = "fn main() -> Outcome<Int, Int> { bind result = transfer_balance(700)? Ok(result.net_total) }";
+        let lexed_generic = crate::v27_unified_lexer::lex(generic_src);
+        let cst_generic = crate::v27_unified_cst::parse(&lexed_generic.tokens);
+        assert!(
+            cst_generic.diagnostics.is_empty(),
+            "generic CST diagnostics: {:?}",
+            cst_generic.diagnostics
+        );
+        let transfer_src = "fn transfer_balance(from_bal: Int, to_bal: Int, amt: Int) -> Outcome<Int, Int> { check amt > 0 else .InvalidAmount(amount: amt) bind new_from = from_bal - amt bind new_to = to_bal + amt Ok(new_to) }";
+        let lexed_transfer = crate::v27_unified_lexer::lex(transfer_src);
+        let cst_transfer = crate::v27_unified_cst::parse(&lexed_transfer.tokens);
+        assert!(
+            cst_transfer.diagnostics.is_empty(),
+            "transfer CST diagnostics: {:?}",
+            cst_transfer.diagnostics
+        );
+        let transfer_main_src = "fn transfer_balance(from_bal: Int, to_bal: Int, amt: Int) -> Outcome<Int, Int> { bind new_from = from_bal - amt bind new_to = to_bal + amt Ok(new_to) } fn main() -> Outcome<Int, Int> { bind result = transfer_balance(700,300,250)? Ok(result) }";
+        let lexed_tm = crate::v27_unified_lexer::lex(transfer_main_src);
+        let cst_tm = crate::v27_unified_cst::parse(&lexed_tm.tokens);
+        assert!(
+            cst_tm.diagnostics.is_empty(),
+            "transfer+main CST diagnostics: {:?}",
+            cst_tm.diagnostics
+        );
+
+        let lexed = crate::v27_unified_lexer::lex(src);
+        assert!(
+            lexed.diagnostics.is_empty(),
+            "ledger lexer diagnostics: {:?}",
+            lexed.diagnostics
+        );
+        let cst = crate::v27_unified_cst::parse(&lexed.tokens);
+        assert!(
+            cst.diagnostics.is_empty(),
+            "ledger CST diagnostics: {:?}",
+            cst.diagnostics
+        );
+    }
+
+    #[test]
+    fn ledger_example_parses_fn_and_try_propagation() {
+        let src = r#"module demo;
+
+fn transfer_balance(from_bal: Int, to_bal: Int, amt: Int) -> Outcome<Int, Int> {
+  bind result = transfer_balance(700, 300, 250)?
+  return result
+}
+
+fn main() -> Outcome<Int, Int> {
+  bind result = transfer_balance(700, 300, 250)?
+  Ok(result)
+}
+"#;
+        let program = parse(src).expect("ledger example must parse");
+        assert_eq!(program.functions.len(), 2);
+    }
+}

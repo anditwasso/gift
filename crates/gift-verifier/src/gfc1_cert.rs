@@ -129,7 +129,10 @@ impl Gfc1V2Cert {
         }
 
         // 1. Verify trailing 32-byte domain-separated SHA-256 integrity digest (constant-time comparison).
-        let body_end = bytes.len().checked_sub(GFC1_TRAILER_LEN).ok_or(CertError::TooShort)?;
+        let body_end = bytes
+            .len()
+            .checked_sub(GFC1_TRAILER_LEN)
+            .ok_or(CertError::TooShort)?;
         let body = bytes.get(..body_end).ok_or(CertError::TooShort)?;
         let trailer = bytes.get(body_end..).ok_or(CertError::TooShort)?;
         let expected_digest = domain_sha256(DOMAIN_CERT_V2, body);
@@ -196,18 +199,22 @@ impl Gfc1V2Cert {
             if reserved != 0 || reserved_flags != 0 {
                 return Err(CertError::NonZeroReservedBits);
             }
-            if let Some(pt) = prev_tag {
-                if tag <= pt {
-                    return Err(CertError::SectionNotAscending);
-                }
+            if let Some(pt) = prev_tag
+                && tag <= pt
+            {
+                return Err(CertError::SectionNotAscending);
             }
             prev_tag = Some(tag);
 
             if offset != expected_off {
                 return Err(CertError::SectionNotContiguous);
             }
-            let end = offset.checked_add(len).ok_or(CertError::SectionNotContiguous)?;
-            let slice = body.get(offset..end).ok_or(CertError::SectionNotContiguous)?;
+            let end = offset
+                .checked_add(len)
+                .ok_or(CertError::SectionNotContiguous)?;
+            let slice = body
+                .get(offset..end)
+                .ok_or(CertError::SectionNotContiguous)?;
             expected_off = end;
             sec_slices.push((tag, slice));
         }
@@ -597,7 +604,10 @@ mod gfc1_cert_unit_tests {
 
     #[test]
     fn accepts_valid_minimal_proof_and_bindings() {
-        let cert = minimal_cert(vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE], FLAG_STRICT_NO_ASSUMED);
+        let cert = minimal_cert(
+            vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        );
         let raw = encode_ok(&cert);
         let parsed = match Gfc1V2Cert::parse_and_verify(&raw, true) {
             Ok(c) => c,

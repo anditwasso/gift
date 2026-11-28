@@ -12,53 +12,64 @@
 //! ## Locked Minimal Pareto-Optimal Designs (`#39`–`#42`)
 //!
 //! ### `#39` `<50ms` Dev Compile/Link Profile Generator
-//! - **Pareto Lock**: Keep the source language untouched (`+0` keywords) and
+//!
+//!   **Pareto Lock**: Keep the source language untouched (`+0` keywords) and
 //!   concentrate all dev-loop acceleration into a generated
 //!   `.gift-build/.cargo/config.toml` paired with an ABI-keyed prebuilt `.rlib`
 //!   sysroot cache (`$GIFT_HOME/sysroot/<abi_key>/precompiled/`).
-//! - **Orthogonal Levers**:
-//!   1. **Cranelift dev backend** (`-Zcodegen-backend=cranelift`) for sub-20ms
+//!
+//!   **Orthogonal Levers**:
+//!
+//!   **Cranelift dev backend** (`-Zcodegen-backend=cranelift`) for sub-20ms
 //!      unoptimized codegen, strictly isolated from `--release` and Wall-2
 //!      verification builds.
-//!   2. **Parallel native linker probe** (`mold` -> `lld` on Linux, `ld_prime`
+//!
+//!   **Parallel native linker probe** (`mold` -> `lld` on Linux, `ld_prime`
 //!      with `split-debuginfo = "unpacked"` on macOS, `lld-link` on Windows)
 //!      combined with `[profile.dev]` `debug = "line-tables-only"` (relying on
 //!      `GFTSPAN1`) and `[profile.dev.package."*"]` `opt-level = 1`,
 //!      `debug = 0`, `strip = "debuginfo"`.
-//!   3. **ABI-keyed prebuilt sysroot descriptor** (`SysrootAbiDescriptor`)
+//!
+//!   **ABI-keyed prebuilt sysroot descriptor** (`SysrootAbiDescriptor`)
 //!      hashed over `(rustc_version, target_triple, profile, normalized_flags,
 //!      sysroot_lock_sha256)` so mismatched toolchains fall back cleanly with
 //!      zero `E0460`/`E0514` ABI errors.
 //!
 //! ### `#40` Parallel Frontend Partitioner & REAPI v2 Remote CAS Adapter
-//! - **Pareto Lock**: Partition independent frontend modules into balanced
+//!
+//!   **Pareto Lock**: Partition independent frontend modules into balanced
 //!   worker shards via deterministic Longest-Processing-Time-First (LPT)
 //!   bin-packing over `BTreeMap`-canonicalized inputs (lexicographic tie-break
 //!   by canonical module path), ensuring shard boundaries and digests are 100%
 //!   invariant to input permutation and host thread scheduling.
-//! - **Remote Execution API v2 (REAPI v2)**: Emit canonical SHA-256
+//!
+//!   **Remote Execution API v2 (REAPI v2)**: Emit canonical SHA-256
 //!   `ReapiDigest` (`hash` + `size_bytes`), `ReapiActionDigest`
 //!   (`action_digest`, `command_digest`, `input_root_digest`, sorted
 //!   `platform_properties`), and `ReapiCasEnvelope` for zero-drift remote CAS
 //!   lookup and upload across developer workstations and CI runners.
 //!
 //! ### `#41` Effect-Row Dependency Tree-Shaker & Native Binary Size Gate
-//! - **Pareto Lock**: Derive the exact retained subset of `One-Best-Default`
+//!
+//!   **Pareto Lock**: Derive the exact retained subset of `One-Best-Default`
 //!   runtime wheels solely from the program's reachable non-handled effect
 //!   rows (`BTreeSet<String>`), eliminating unconditional `app_host` dependency
 //!   bloat and proc-macro overhead for Tier-0 CLI and Tier-2 DST targets.
-//! - **Fail-Closed Size Gate**: Enforce exact-byte ceilings for LTO native and
+//!
+//!   **Fail-Closed Size Gate**: Enforce exact-byte ceilings for LTO native and
 //!   Wasm binaries via `BinarySizeBudgetGate`, reporting deterministic headroom
 //!   or overflow bytes with stable diagnostic codes.
 //!
 //! ### `#42` Per-Package `.rlib` Workspace Emission & `GFI1` Early-Cutoff Stub
-//! - **Pareto Lock**: Schedule per-package `.rlib` emission in deterministic
+//!
+//!   **Pareto Lock**: Schedule per-package `.rlib` emission in deterministic
 //!   Kahn topological DAG order (lexicographic ready queue, fail-closed cycle
 //!   rejection `E-BUILD-PKG-CYCLE`) paired with a 4-hash `GFI1` interface stub
 //!   (`pub_signatures_hash`, `pub_types_hash`, `pub_effects_hash`,
 //!   `pub_contracts_hash` -> `gfi1_interface_hash_hex`) physically separated
 //!   from `private_body_hash_hex`.
-//! - **Early-Cutoff Invariant**: Any edit confined to private function bodies
+//!
+//!   **Early-Cutoff Invariant**: Any edit confined to private function bodies
 //!   alters `private_body_hash_hex` while preserving `gfi1_interface_hash_hex`,
 //!   restricting recompilation strictly to the edited package and skipping all
 //!   transitive downstream package rebuilds (`O(1)` incremental cost).
@@ -147,7 +158,10 @@ impl fmt::Display for FastBuildError {
                 write!(f, "fast-build field `{field}` must not be empty")
             }
             Self::InvalidNumericParameter { field, value } => {
-                write!(f, "fast-build numeric field `{field}` has invalid value {value}")
+                write!(
+                    f,
+                    "fast-build numeric field `{field}` has invalid value {value}"
+                )
             }
             Self::ReproIsolationViolation { detail } => {
                 write!(f, "reproducible build isolation violated: {detail}")
@@ -651,11 +665,19 @@ pub enum ReapiCasOperation {
 impl ReapiCasOperation {
     pub const fn rpc_method(self) -> &'static str {
         match self {
-            Self::FindMissingBlobs => "build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs",
-            Self::BatchReadBlobs => "build.bazel.remote.execution.v2.ContentAddressableStorage/BatchReadBlobs",
-            Self::BatchUpdateBlobs => "build.bazel.remote.execution.v2.ContentAddressableStorage/BatchUpdateBlobs",
+            Self::FindMissingBlobs => {
+                "build.bazel.remote.execution.v2.ContentAddressableStorage/FindMissingBlobs"
+            }
+            Self::BatchReadBlobs => {
+                "build.bazel.remote.execution.v2.ContentAddressableStorage/BatchReadBlobs"
+            }
+            Self::BatchUpdateBlobs => {
+                "build.bazel.remote.execution.v2.ContentAddressableStorage/BatchUpdateBlobs"
+            }
             Self::GetActionResult => "build.bazel.remote.execution.v2.ActionCache/GetActionResult",
-            Self::UpdateActionResult => "build.bazel.remote.execution.v2.ActionCache/UpdateActionResult",
+            Self::UpdateActionResult => {
+                "build.bazel.remote.execution.v2.ActionCache/UpdateActionResult"
+            }
         }
     }
 }
@@ -685,9 +707,11 @@ pub struct ReapiCasEnvelope {
 /// Longest-Processing-Time-First (LPT) scheduling (`#40`).
 ///
 /// Guarantees:
-/// - 100% permutation-invariant: identical module sets in any input order
+///
+///   100% permutation-invariant: identical module sets in any input order
 ///   produce bit-identical shards and `plan_digest`.
-/// - Zero linear `.find()` scans: deduplication uses a `BTreeMap` keyed by
+///
+///   Zero linear `.find()` scans: deduplication uses a `BTreeMap` keyed by
 ///   normalized module path, and shard selection uses a `BTreeSet` priority
 ///   queue keyed by `(total_cost_units, shard_index)`.
 pub fn partition_modules_for_parallel_frontend(
@@ -724,7 +748,10 @@ pub fn partition_modules_for_parallel_frontend(
         }
         let mut cleaned = unit.clone();
         cleaned.module_path = norm_path.clone();
-        if canonical_by_path.insert(norm_path.clone(), cleaned).is_some() {
+        if canonical_by_path
+            .insert(norm_path.clone(), cleaned)
+            .is_some()
+        {
             return Err(FastBuildError::DuplicateModulePath {
                 module_path: norm_path,
             });
@@ -1031,7 +1058,9 @@ impl BinarySizeBudgetGate {
     /// native or Wasm LTO byte ceiling.
     pub fn evaluate(&self, target: BinarySizeTarget, actual_bytes: u64) -> BinarySizeGateVerdict {
         let (budget_bytes, overflow_code) = match target {
-            BinarySizeTarget::NativeLto => (self.native_lto_max_bytes, ERR_BUILD_SIZE_NATIVE_OVERFLOW),
+            BinarySizeTarget::NativeLto => {
+                (self.native_lto_max_bytes, ERR_BUILD_SIZE_NATIVE_OVERFLOW)
+            }
             BinarySizeTarget::WasmLto => (self.wasm_lto_max_bytes, ERR_BUILD_SIZE_WASM_OVERFLOW),
         };
         if actual_bytes <= budget_bytes {
@@ -1209,8 +1238,10 @@ pub fn default_one_best_wheel_catalog() -> BTreeMap<String, WheelSpec> {
 /// Prunes unused `One-Best-Default` wheels strictly from `active_effects` (`#41`).
 ///
 /// A wheel is retained iff:
-/// - its `trigger_effects` set is empty (unconditional minimal axioms), OR
-/// - its `trigger_effects` intersects `active_effects` (via `BTreeSet::is_disjoint`).
+///
+///   its `trigger_effects` set is empty (unconditional minimal axioms), OR
+///
+///   its `trigger_effects` intersects `active_effects` (via `BTreeSet::is_disjoint`).
 ///
 /// Tier-0 direct `rustc` bypass is eligible iff `max_tier == RuntimeTier::Tier0Cli`
 /// and `!has_zone_a`.
@@ -1506,13 +1537,15 @@ pub fn plan_workspace_rlib_emission(
 /// consecutive [`WorkspaceRlibPlan`] snapshots (`#42`).
 ///
 /// Invariant proven by construction:
-/// - If package `P` changes only `private_body_hash_hex` (preserving
+///
+///   If package `P` changes only `private_body_hash_hex` (preserving
 ///   `gfi1_interface_hash_hex`), `P` is placed in `rebuilt_packages` and
 ///   `private_only_changed_packages`, while every downstream package `D`
 ///   transitively depending on `P` (whose own sources and upstream interfaces
 ///   are unchanged) is placed in `early_cutoff_skipped_packages` rather than
 ///   `rebuilt_packages`.
-/// - If package `P` changes `gfi1_interface_hash_hex` (or its direct dep set),
+///
+///   If package `P` changes `gfi1_interface_hash_hex` (or its direct dep set),
 ///   `P` and all transitive dependents of `P` are placed in `rebuilt_packages`.
 pub fn compute_gfi1_early_cutoff(
     previous: &WorkspaceRlibPlan,
@@ -1617,7 +1650,10 @@ mod tests {
             "rustc 1.85.0 (pinned)",
             "x86_64-unknown-linux-gnu",
             "dev-fast",
-            &["-Cdebuginfo=1".to_owned(), "-Zcodegen-backend=cranelift".to_owned()],
+            &[
+                "-Cdebuginfo=1".to_owned(),
+                "-Zcodegen-backend=cranelift".to_owned(),
+            ],
             "deadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567",
             &precompiled,
         )
@@ -1640,10 +1676,26 @@ mod tests {
         assert!(emitted.meets_latency_target);
         assert!(emitted.estimated_warm_ms <= DEFAULT_DEV_FAST_LATENCY_MS);
         assert!(emitted.cargo_config_toml.contains("-fuse-ld=mold"));
-        assert!(emitted.cargo_config_toml.contains("-Zcodegen-backend=cranelift"));
-        assert!(emitted.cargo_config_toml.contains("$GIFT_HOME/target-cache/"));
-        assert!(emitted.profile_toml_snippet.contains("debug = \"line-tables-only\""));
-        assert!(emitted.profile_toml_snippet.contains("strip = \"debuginfo\""));
+        assert!(
+            emitted
+                .cargo_config_toml
+                .contains("-Zcodegen-backend=cranelift")
+        );
+        assert!(
+            emitted
+                .cargo_config_toml
+                .contains("$GIFT_HOME/target-cache/")
+        );
+        assert!(
+            emitted
+                .profile_toml_snippet
+                .contains("debug = \"line-tables-only\"")
+        );
+        assert!(
+            emitted
+                .profile_toml_snippet
+                .contains("strip = \"debuginfo\"")
+        );
     }
 
     #[test]
@@ -1672,7 +1724,10 @@ mod tests {
         };
 
         let err = emit_dev_fast_cargo_config(&profile).expect_err("must reject");
-        assert!(matches!(err, FastBuildError::ReproIsolationViolation { .. }));
+        assert!(matches!(
+            err,
+            FastBuildError::ReproIsolationViolation { .. }
+        ));
     }
 
     #[test]
@@ -1770,7 +1825,10 @@ mod tests {
         assert!(cli_report.pruned_wheel_ids.contains("rt-tls"));
 
         let gate = BinarySizeBudgetGate::default();
-        let wasm_ok = gate.evaluate(BinarySizeTarget::WasmLto, cli_report.estimated_wasm_lto_bytes);
+        let wasm_ok = gate.evaluate(
+            BinarySizeTarget::WasmLto,
+            cli_report.estimated_wasm_lto_bytes,
+        );
         assert!(wasm_ok.passed);
         assert_eq!(wasm_ok.overflow_bytes, 0);
 
@@ -1786,12 +1844,7 @@ mod tests {
         );
     }
 
-    fn make_pkg(
-        name: &str,
-        deps: &[&str],
-        sig: &str,
-        private_body: &str,
-    ) -> PackageSourceUnit {
+    fn make_pkg(name: &str, deps: &[&str], sig: &str, private_body: &str) -> PackageSourceUnit {
         let mut public_exports = BTreeMap::new();
         let mut effs = BTreeSet::new();
         effs.insert("Pure".to_owned());
@@ -1827,11 +1880,21 @@ mod tests {
         );
         ws_v1.insert(
             "pkg_domain".to_owned(),
-            make_pkg("pkg_domain", &["pkg_core"], "fn compute(x: i64) -> i64", "core(x) * 2"),
+            make_pkg(
+                "pkg_domain",
+                &["pkg_core"],
+                "fn compute(x: i64) -> i64",
+                "core(x) * 2",
+            ),
         );
         ws_v1.insert(
             "pkg_app".to_owned(),
-            make_pkg("pkg_app", &["pkg_domain"], "fn compute(x: i64) -> i64", "domain(x)"),
+            make_pkg(
+                "pkg_app",
+                &["pkg_domain"],
+                "fn compute(x: i64) -> i64",
+                "domain(x)",
+            ),
         );
         ws_v1.insert(
             "pkg_util".to_owned(),
@@ -1850,8 +1913,12 @@ mod tests {
 
         // Verify GFI1 interface hash is preserved while private body hash changed.
         assert_eq!(
-            plan_v1.packages["pkg_core"].gfi1_stub.gfi1_interface_hash_hex,
-            plan_v2.packages["pkg_core"].gfi1_stub.gfi1_interface_hash_hex
+            plan_v1.packages["pkg_core"]
+                .gfi1_stub
+                .gfi1_interface_hash_hex,
+            plan_v2.packages["pkg_core"]
+                .gfi1_stub
+                .gfi1_interface_hash_hex
         );
         assert_ne!(
             plan_v1.packages["pkg_core"].gfi1_stub.private_body_hash_hex,

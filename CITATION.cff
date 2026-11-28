@@ -7,7 +7,7 @@ date-released: "2026-11-27"
 abstract: "Gift is a Rust 2024 and Lean 4 monorepo providing a formally grounded compiler toolchain, runtime, and mechanized specification suite. Source code is licensed under MPL-2.0; documentation and specifications are licensed under CC-BY-4.0."
 authors:
   - family-names: "Yang"
-    given-names: "Jeremy"
+    given-names: "Jy"
 repository-code: "https://github.com/gift-lang/gift"
 url: "https://github.com/gift-lang/gift"
 license: "MPL-2.0"

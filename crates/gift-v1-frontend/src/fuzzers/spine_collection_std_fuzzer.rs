@@ -12,23 +12,34 @@
 //! collection types (`Option<T>`, `Vec<T>`, `BTreeMap<K, V>`, `BTreeSet<T>`) interact
 //! with nominal records, enums, exhaustive `match`, `|>` pipes, bounded `for` loops,
 //! and helper functions across all 6 stages of the unified single spine:
-//! - Stage 1-5: `crate::spine_driver::spine_check_source`
-//! - Stage 6A:  `crate::spine_driver::spine_build_source` (`#![forbid(unsafe_code)]` Rust 2024)
-//! - Stage 6B:  `crate::spine_driver::spine_run_source` (`gift-vm` vs exact `i128` oracle)
+//!
+//!   Stage 1-5: `crate::spine_driver::spine_check_source`
+//!
+//!   Stage 6A:  `crate::spine_driver::spine_build_source` (`#![forbid(unsafe_code)]` Rust 2024)
+//!
+//!   Stage 6B:  `crate::spine_driver::spine_run_source` (`gift-vm` vs exact `i128` oracle)
 //!
 //! Invalid corpus (~40%) verifies hard determinism and module registry rejections:
-//! - Forbidden `HashMap` / `HashSet` -> `E-COL-NONDETERMINISTIC`
-//! - Unknown `use std.<bogus>;` module -> `E-MOD-UNKNOWN-STD`
-//! - Unknown `use std.<mod>.<bogus>;` symbol -> `E-MOD-UNKNOWN-SYMBOL`
-//! - Forbidden floating-point collection element (`Vec<f64>`, `BTreeMap<Int, Float>`,
+//!
+//!   Forbidden `HashMap` / `HashSet` -> `E-COL-NONDETERMINISTIC`
+//!
+//!   Unknown `use std.<bogus>;` module -> `E-MOD-UNKNOWN-STD`
+//!
+//!   Unknown `use std.<mod>.<bogus>;` symbol -> `E-MOD-UNKNOWN-SYMBOL`
+//!
+//!   Forbidden floating-point collection element (`Vec<f64>`, `BTreeMap<Int, Float>`,
 //!   `Option<f32>`, `BTreeSet<Float64>`) -> `E-TYP-NO-FLOAT`
-//! - Malformed collection type arity (`BTreeMap<Int>`, `BTreeSet<Int, Int>`,
+//!
+//!   Malformed collection type arity (`BTreeMap<Int>`, `BTreeSet<Int, Int>`,
 //!   `Vec<Int, Int>`, `Option<Int, Int>`) -> `E-COL-INVALID-TYPE`
 //!
 //! Guarantees:
-//! - `#![forbid(unsafe_code)]`
-//! - Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
-//! - Rust 2024 edition compliant (zero `gen` identifier usage, `-D warnings` clean)
+//!
+//!   `#![forbid(unsafe_code)]`
+//!
+//!   Strictly deterministic `SplitMix64` PRNG and `BTreeMap`/`BTreeSet` collections
+//!
+//!   Rust 2024 edition compliant (zero `gen` identifier usage, `-D warnings` clean)
 
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
 use crate::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
@@ -179,7 +190,10 @@ fn pick_canonical_std_imports(valid_idx: usize, rng: &mut SplitMix64) -> Vec<&'s
 
 /// Picks a valid qualified `(module, fn_name)` from `STD_FN_SIGNATURES` belonging to
 /// one of the 30 canonical `std.*` modules.
-fn pick_canonical_std_fn_import(valid_idx: usize, rng: &mut SplitMix64) -> (&'static str, &'static str) {
+fn pick_canonical_std_fn_import(
+    valid_idx: usize,
+    rng: &mut SplitMix64,
+) -> (&'static str, &'static str) {
     let canonical_sigs: Vec<(&'static str, &'static str)> = STD_FN_SIGNATURES
         .iter()
         .filter(|sig| CANONICAL_STD_MODULES.contains(&sig.module))
@@ -194,12 +208,18 @@ fn pick_canonical_std_fn_import(valid_idx: usize, rng: &mut SplitMix64) -> (&'st
 // ============================================================================
 
 /// Generates a valid `.gift` program combining:
-/// - `1..=4` canonical `use std.<module>;` imports (plus optional `use std.<mod>.<fn>;`)
-/// - Nominal 3-or-4-variant `Enum` and `Record`
-/// - Exhaustive `match` helper `fn`
-/// - Surface `|>` pipe chain helper `fn`s
-/// - Deterministic collection-typed helper `fn` (`Option<T>`, `Vec<T>`, `BTreeMap<K, V>`, `BTreeSet<T>`)
-/// - Bounded `for` loop accumulator and `main() -> Int` with exact analytical `i128` oracle
+///
+///   `1..=4` canonical `use std.<module>;` imports (plus optional `use std.<mod>.<fn>;`)
+///
+///   Nominal 3-or-4-variant `Enum` and `Record`
+///
+///   Exhaustive `match` helper `fn`
+///
+///   Surface `|>` pipe chain helper `fn`s
+///
+///   Deterministic collection-typed helper `fn` (`Option<T>`, `Vec<T>`, `BTreeMap<K, V>`, `BTreeSet<T>`)
+///
+///   Bounded `for` loop accumulator and `main() -> Int` with exact analytical `i128` oracle
 fn generate_valid_std_collection_program(
     seed: u64,
     valid_idx: usize,
@@ -266,9 +286,7 @@ fn generate_valid_std_collection_program(
         variants.push(format!("{stem}{idx}"));
     }
 
-    let weights: Vec<i128> = (0..variant_count)
-        .map(|_| rng.range_i128(2, 11))
-        .collect();
+    let weights: Vec<i128> = (0..variant_count).map(|_| rng.range_i128(2, 11)).collect();
     let cmp_idx = rng.next_usize(6);
     let (cmp_op, _) = eval_cmp(cmp_idx, 0, 0);
     let pipe_bias = rng.range_i128(1, 19);
@@ -479,11 +497,16 @@ fn generate_valid_std_collection_program(
 // ============================================================================
 
 /// Generates an invalid `.gift` program exercising one of 5 hard rejection paths:
-/// 0. Forbidden `HashMap` / `HashSet` -> `E-COL-NONDETERMINISTIC`
-/// 1. Unknown `use std.<bogus>;` module -> `E-MOD-UNKNOWN-STD`
-/// 2. Forbidden floating-point collection element (`Vec<f64>`, `BTreeMap<Int, Float>`, ...) -> `E-TYP-NO-FLOAT`
-/// 3. Unknown symbol in valid `use std.<mod>.<bogus>;` -> `E-MOD-UNKNOWN-SYMBOL`
-/// 4. Invalid collection generic arity (`BTreeMap<Int>`, `BTreeSet<Int, Int>`, ...) -> `E-COL-INVALID-TYPE`
+///
+///   Forbidden `HashMap` / `HashSet` -> `E-COL-NONDETERMINISTIC`
+///
+///   Unknown `use std.<bogus>;` module -> `E-MOD-UNKNOWN-STD`
+///
+///   Forbidden floating-point collection element (`Vec<f64>`, `BTreeMap<Int, Float>`, ...) -> `E-TYP-NO-FLOAT`
+///
+///   Unknown symbol in valid `use std.<mod>.<bogus>;` -> `E-MOD-UNKNOWN-SYMBOL`
+///
+///   Invalid collection generic arity (`BTreeMap<Int>`, `BTreeSet<Int, Int>`, ...) -> `E-COL-INVALID-TYPE`
 fn generate_invalid_std_collection_case(
     seed: u64,
     invalid_idx: usize,
@@ -649,11 +672,13 @@ pub fn generate_collection_std_corpus(base_seed: u64, count: usize) -> Vec<Colle
         let mut case_rng = SplitMix64::new(case_seed);
         // Exact 60% valid / 40% invalid split (3 valid, 2 invalid per 5-case stride).
         if idx % 5 < 3 {
-            let generated = generate_valid_std_collection_program(case_seed, valid_idx, &mut case_rng);
+            let generated =
+                generate_valid_std_collection_program(case_seed, valid_idx, &mut case_rng);
             valid_idx += 1;
             corpus.push(generated.case);
         } else {
-            let generated = generate_invalid_std_collection_case(case_seed, invalid_idx, &mut case_rng);
+            let generated =
+                generate_invalid_std_collection_case(case_seed, invalid_idx, &mut case_rng);
             invalid_idx += 1;
             corpus.push(generated);
         }
@@ -664,9 +689,12 @@ pub fn generate_collection_std_corpus(base_seed: u64, count: usize) -> Vec<Colle
 
 /// Runs the 3-way Single-Spine Oracle over `count` generated Standard Library &
 /// Deterministic Collections `.gift` programs:
-/// 1. `spine_check_source` (Stages 1-5)
-/// 2. `spine_build_source` (Stage 6A: `#![forbid(unsafe_code)]` Rust-0)
-/// 3. `spine_run_source` (Stage 6B: `gift-vm` vs exact analytical `i128` oracle)
+///
+///   `spine_check_source` (Stages 1-5)
+///
+///   `spine_build_source` (Stage 6A: `#![forbid(unsafe_code)]` Rust-0)
+///
+///   `spine_run_source` (Stage 6B: `gift-vm` vs exact analytical `i128` oracle)
 pub fn run_collection_std_oracle(base_seed: u64, count: usize) -> FuzzOracleReport {
     let corpus = generate_collection_std_corpus(base_seed, count);
     let mut report = FuzzOracleReport {
@@ -689,20 +717,29 @@ pub fn run_collection_std_oracle(base_seed: u64, count: usize) -> FuzzOracleRepo
                         .iter()
                         .map(|d| format!("[{}] {}", d.code, d.message))
                         .collect();
-                    format!("valid case failed spine_check_source: {}", summary.join("; "))
+                    format!(
+                        "valid case failed spine_check_source: {}",
+                        summary.join("; ")
+                    )
                 })?;
 
                 // Stage 6A: Build `#![forbid(unsafe_code)]` Rust-0
-                let built = spine_build_source(&crate_name, &file_name, &case.source).map_err(
-                    |diags| {
+                let built =
+                    spine_build_source(&crate_name, &file_name, &case.source).map_err(|diags| {
                         let summary: Vec<String> = diags
                             .iter()
                             .map(|d| format!("[{}] {}", d.code, d.message))
                             .collect();
-                        format!("valid case failed spine_build_source: {}", summary.join("; "))
-                    },
-                )?;
-                if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+                        format!(
+                            "valid case failed spine_build_source: {}",
+                            summary.join("; ")
+                        )
+                    })?;
+                if !built
+                    .rust_artifact
+                    .lib_rs
+                    .contains("#![forbid(unsafe_code)]")
+                {
                     return Err("generated Rust-0 missing `#![forbid(unsafe_code)]`".to_string());
                 }
 
@@ -728,9 +765,9 @@ pub fn run_collection_std_oracle(base_seed: u64, count: usize) -> FuzzOracleRepo
                     .ok_or_else(|| "missing expected_int_result on valid case".to_string())?;
                 match vm_run.value {
                     VmVal::Int(actual) if actual == expected => Ok(true),
-                    VmVal::Int(actual) => {
-                        Err(format!("oracle mismatch: expected {expected}, gift-vm returned {actual}"))
-                    }
+                    VmVal::Int(actual) => Err(format!(
+                        "oracle mismatch: expected {expected}, gift-vm returned {actual}"
+                    )),
                     other => Err(format!("expected VmVal::Int({expected}), got {other:?}")),
                 }
             } else {
@@ -738,7 +775,9 @@ pub fn run_collection_std_oracle(base_seed: u64, count: usize) -> FuzzOracleRepo
                     Ok(_) => Err("invalid case unexpectedly passed spine_check_source".to_string()),
                     Err(diags) => {
                         if diags.is_empty() {
-                            return Err("invalid case rejected with empty diagnostic list".to_string());
+                            return Err(
+                                "invalid case rejected with empty diagnostic list".to_string()
+                            );
                         }
                         for d in &diags {
                             if d.code.trim().is_empty()
@@ -750,15 +789,15 @@ pub fn run_collection_std_oracle(base_seed: u64, count: usize) -> FuzzOracleRepo
                                 ));
                             }
                         }
-                        if let Some(ref prefix) = case.expected_code_prefix {
-                            if !diags.iter().any(|d| d.code.starts_with(prefix.as_str())) {
-                                let actual_codes: Vec<&str> =
-                                    diags.iter().map(|d| d.code.as_str()).collect();
-                                return Err(format!(
-                                    "expected diagnostic starting with `{prefix}`, got {:?}",
-                                    actual_codes
-                                ));
-                            }
+                        if let Some(ref prefix) = case.expected_code_prefix
+                            && !diags.iter().any(|d| d.code.starts_with(prefix.as_str()))
+                        {
+                            let actual_codes: Vec<&str> =
+                                diags.iter().map(|d| d.code.as_str()).collect();
+                            return Err(format!(
+                                "expected diagnostic starting with `{prefix}`, got {:?}",
+                                actual_codes
+                            ));
                         }
                         Ok(false)
                     }
@@ -907,7 +946,11 @@ pub fn run_collection_std_live_rustc_batch(
             }
         };
 
-        if !built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]") {
+        if !built
+            .rust_artifact
+            .lib_rs
+            .contains("#![forbid(unsafe_code)]")
+        {
             report.rustc_warnings_or_errors.push(format!(
                 "case #{idx} (seed=0x{:016x}): generated Rust-0 missing `#![forbid(unsafe_code)]`",
                 case.seed
@@ -940,10 +983,14 @@ pub fn run_collection_std_live_rustc_batch(
     bundled_rs.push_str("    let opt_int: Option<i128> = Some(1);\n");
     bundled_rs.push_str("    let vec_int: Vec<i128> = vec![1, 2];\n");
     bundled_rs.push_str("    let map_ii: std::collections::BTreeMap<i128, i128> = std::collections::BTreeMap::new();\n");
-    bundled_rs.push_str("    let set_i: std::collections::BTreeSet<i128> = std::collections::BTreeSet::new();\n");
+    bundled_rs.push_str(
+        "    let set_i: std::collections::BTreeSet<i128> = std::collections::BTreeSet::new();\n",
+    );
     bundled_rs.push_str("    let opt_vec: Option<Vec<i128>> = Some(vec![3]);\n");
     bundled_rs.push_str("    let map_iv: std::collections::BTreeMap<i128, Vec<i128>> = std::collections::BTreeMap::new();\n");
-    bundled_rs.push_str("    let set_b: std::collections::BTreeSet<bool> = std::collections::BTreeSet::new();\n");
+    bundled_rs.push_str(
+        "    let set_b: std::collections::BTreeSet<bool> = std::collections::BTreeSet::new();\n",
+    );
     bundled_rs.push_str("    let map_bi: std::collections::BTreeMap<bool, i128> = std::collections::BTreeMap::new();\n");
     bundled_rs.push_str("    let vec_opt: Vec<Option<i128>> = vec![Some(4), None];\n");
     bundled_rs.push_str("    let _ = (&opt_int, &vec_int, &map_ii, &set_i, &opt_vec, &map_iv, &set_b, &map_bi, &vec_opt);\n");
@@ -990,9 +1037,10 @@ pub fn run_collection_std_live_rustc_batch(
     ));
     let _ = fs::remove_dir_all(&tmp_dir);
     if let Err(err) = fs::create_dir_all(&tmp_dir) {
-        report
-            .rustc_warnings_or_errors
-            .push(format!("failed to create temp dir {}: {err}", tmp_dir.display()));
+        report.rustc_warnings_or_errors.push(format!(
+            "failed to create temp dir {}: {err}",
+            tmp_dir.display()
+        ));
         return report;
     }
 
@@ -1030,13 +1078,17 @@ pub fn run_collection_std_live_rustc_batch(
         }
     };
 
-    let stderr_text = String::from_utf8_lossy(&compile_out.stderr).trim().to_string();
+    let stderr_text = String::from_utf8_lossy(&compile_out.stderr)
+        .trim()
+        .to_string();
     if !compile_out.status.success() {
-        report.rustc_warnings_or_errors.push(if stderr_text.is_empty() {
-            format!("rustc exited with status {}", compile_out.status)
-        } else {
-            stderr_text
-        });
+        report
+            .rustc_warnings_or_errors
+            .push(if stderr_text.is_empty() {
+                format!("rustc exited with status {}", compile_out.status)
+            } else {
+                stderr_text
+            });
         let _ = fs::remove_dir_all(&tmp_dir);
         return report;
     }
@@ -1073,10 +1125,10 @@ pub fn run_collection_std_live_rustc_batch(
     for line in stdout_text.lines() {
         if let Some(rest) = line.strip_prefix("CASE:") {
             let mut parts = rest.splitn(2, ':');
-            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next()) {
-                if let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>()) {
-                    native_results.insert(idx, val);
-                }
+            if let (Some(idx_str), Some(val_str)) = (parts.next(), parts.next())
+                && let (Ok(idx), Ok(val)) = (idx_str.parse::<usize>(), val_str.parse::<i128>())
+            {
+                native_results.insert(idx, val);
             }
         }
     }
@@ -1126,26 +1178,51 @@ mod tests {
 
         let valid_count = c1.iter().filter(|c| c.expect_valid).count();
         let invalid_count = c1.iter().filter(|c| !c.expect_valid).count();
-        assert_eq!(valid_count, 60, "expected exact 60% valid ratio on 100 cases");
-        assert_eq!(invalid_count, 40, "expected exact 40% invalid ratio on 100 cases");
+        assert_eq!(
+            valid_count, 60,
+            "expected exact 60% valid ratio on 100 cases"
+        );
+        assert_eq!(
+            invalid_count, 40,
+            "expected exact 40% invalid ratio on 100 cases"
+        );
 
         // All 30 frozen canonical `std.*` modules must appear across valid cases.
         for std_mod in CANONICAL_STD_MODULES {
             let needle = format!("use {std_mod};");
             assert!(
-                c1.iter().any(|c| c.expect_valid && c.source.contains(&needle)),
+                c1.iter()
+                    .any(|c| c.expect_valid && c.source.contains(&needle)),
                 "expected canonical module `{std_mod}` to appear in valid corpus"
             );
         }
 
         // Deterministic collection types, pipes, match, and loops must appear in valid cases.
-        assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("Option<")));
-        assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("Vec<")));
-        assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("BTreeMap<")));
-        assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("BTreeSet<")));
+        assert!(
+            c1.iter()
+                .any(|c| c.expect_valid && c.source.contains("Option<"))
+        );
+        assert!(
+            c1.iter()
+                .any(|c| c.expect_valid && c.source.contains("Vec<"))
+        );
+        assert!(
+            c1.iter()
+                .any(|c| c.expect_valid && c.source.contains("BTreeMap<"))
+        );
+        assert!(
+            c1.iter()
+                .any(|c| c.expect_valid && c.source.contains("BTreeSet<"))
+        );
         assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("|>")));
-        assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("match ")));
-        assert!(c1.iter().any(|c| c.expect_valid && c.source.contains("for ")));
+        assert!(
+            c1.iter()
+                .any(|c| c.expect_valid && c.source.contains("match "))
+        );
+        assert!(
+            c1.iter()
+                .any(|c| c.expect_valid && c.source.contains("for "))
+        );
 
         let prefixes: BTreeSet<&str> = c1
             .iter()
@@ -1247,7 +1324,12 @@ mod tests {
                 .unwrap_or_else(|e| panic!("canonical module `{std_mod}` failed check: {e:?}"));
             let built = spine_build_source(&crate_name, &file_name, &src)
                 .unwrap_or_else(|e| panic!("canonical module `{std_mod}` failed build: {e:?}"));
-            assert!(built.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+            assert!(
+                built
+                    .rust_artifact
+                    .lib_rs
+                    .contains("#![forbid(unsafe_code)]")
+            );
             let vm_run = spine_run_source(&file_name, &src, "main")
                 .unwrap_or_else(|e| panic!("canonical module `{std_mod}` failed VM run: {e:?}"));
             assert_eq!(vm_run.value, VmVal::Int(expected));

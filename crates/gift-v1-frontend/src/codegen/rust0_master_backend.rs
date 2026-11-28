@@ -6,12 +6,17 @@
 //!
 //! Unifies five optimization pillars into a single standalone, pure-`std`,
 //! deterministic Rust 2024 crate emitter:
-//! 1. Borrow-first function signatures (`&str`, `&[T]`, `&T`) with redundant `.clone()` elimination.
-//! 2. Wall 2 proof-erased arithmetic emission with `#[inline(always)]` and `#[must_use]`.
-//! 3. Zero-allocation, cache-line-aligned (`#[repr(C)] #[repr(align(64))]`) state machines
+//!
+//!   Borrow-first function signatures (`&str`, `&[T]`, `&T`) with redundant `.clone()` elimination.
+//!
+//!   Wall 2 proof-erased arithmetic emission with `#[inline(always)]` and `#[must_use]`.
+//!
+//!   Zero-allocation, cache-line-aligned (`#[repr(C)] #[repr(align(64))]`) state machines
 //!    with in-place `step_in_place(&mut self, event, scratch)` transitions.
-//! 4. Static evidence-passing effect traits (monomorphized generics, zero `dyn` / zero `Box`).
-//! 5. Extreme release `Cargo.toml` profile emission (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`).
+//!
+//!   Static evidence-passing effect traits (monomorphized generics, zero `dyn` / zero `Box`).
+//!
+//!   Extreme release `Cargo.toml` profile emission (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -250,15 +255,15 @@ fn validate_crate_spec(spec: &MasterCrateSpec) -> Result<(), String> {
         for eff in &func.effects {
             let trimmed = eff.trim();
             if trimmed.is_empty() {
-                return Err(format!(
-                    "empty effect name in function `{}`",
-                    func.name
-                ));
+                return Err(format!("empty effect name in function `{}`", func.name));
             }
             validate_ident(trimmed, "effect")?;
         }
 
-        validate_safe_body(&func.proof_erased_body, &format!("function `{}`", func.name))?;
+        validate_safe_body(
+            &func.proof_erased_body,
+            &format!("function `{}`", func.name),
+        )?;
     }
 
     let mut design_names: BTreeSet<String> = BTreeSet::new();
@@ -319,9 +324,7 @@ fn validate_crate_name(name: &str) -> Result<(), String> {
         ));
     }
     if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-        return Err(format!(
-            "crate_name `{name}` contains invalid characters"
-        ));
+        return Err(format!("crate_name `{name}` contains invalid characters"));
     }
     let normalized = name.replace('-', "_");
     if is_rust_2024_keyword(&normalized) {
@@ -360,9 +363,7 @@ fn validate_ident(name: &str, role: &str) -> Result<(), String> {
 /// Rejects `unsafe`, `HashMap`, and `HashSet` in lowered body code.
 fn validate_safe_body(body: &str, context: &str) -> Result<(), String> {
     if contains_ident_token(body, "unsafe") {
-        return Err(format!(
-            "{context} contains forbidden `unsafe` token"
-        ));
+        return Err(format!("{context} contains forbidden `unsafe` token"));
     }
     if contains_ident_token(body, "HashMap") || contains_ident_token(body, "HashSet") {
         return Err(format!(
@@ -396,7 +397,10 @@ fn emit_cargo_toml(crate_name: &str) -> String {
     let _ = writeln!(out, "opt-level = 3");
     let _ = writeln!(out, "lto = \"fat\"");
     let _ = writeln!(out, "codegen-units = 1");
-    let _ = writeln!(out, "panic = \"unwind\" # Required for Zone C catch_unwind firewall isolation");
+    let _ = writeln!(
+        out,
+        "panic = \"unwind\" # Required for Zone C catch_unwind firewall isolation"
+    );
     let _ = writeln!(out, "strip = \"symbols\"");
     out
 }
@@ -669,10 +673,15 @@ fn emit_design(out: &mut String, design: &BackendDesignSpec) {
 }
 
 /// Infers a borrow-first type for a read-only owned parameter:
-/// - `String` -> `&str`
-/// - `Vec<T>` -> `&[T]`
-/// - `Box<T>` -> `&T`
-/// - Other non-Copy owned types `T` -> `&T`
+///
+///
+///   `String` -> `&str`
+///
+///   `Vec<T>` -> `&[T]`
+///
+///   `Box<T>` -> `&T`
+///
+///   Other non-Copy owned types `T` -> `&T`
 /// Returns `None` for already-borrowed types and `Copy` primitives.
 fn infer_borrow_first_type(raw_ty: &str) -> Option<String> {
     let ty = raw_ty.trim();
@@ -682,13 +691,13 @@ fn infer_borrow_first_type(raw_ty: &str) -> Option<String> {
     if ty == "String" || ty == "std::string::String" {
         return Some("&str".to_owned());
     }
-    if let Some(inner) = strip_generic_wrapper(ty, "Vec")
-        .or_else(|| strip_generic_wrapper(ty, "std::vec::Vec"))
+    if let Some(inner) =
+        strip_generic_wrapper(ty, "Vec").or_else(|| strip_generic_wrapper(ty, "std::vec::Vec"))
     {
         return Some(format!("&[{inner}]"));
     }
-    if let Some(inner) = strip_generic_wrapper(ty, "Box")
-        .or_else(|| strip_generic_wrapper(ty, "std::boxed::Box"))
+    if let Some(inner) =
+        strip_generic_wrapper(ty, "Box").or_else(|| strip_generic_wrapper(ty, "std::boxed::Box"))
     {
         return Some(format!("&{inner}"));
     }
@@ -810,19 +819,18 @@ fn eliminate_redundant_clones(body: &str, eligible_params: &BTreeSet<&str>) -> (
             && i + 1 < len
             && bytes[i + 1] == b'\''
             && (i == 0 || !is_ident_continue(bytes[i - 1]))
+            && let Some(end) = scan_char_literal(body, i + 1)
         {
-            if let Some(end) = scan_char_literal(body, i + 1) {
-                out.push_str(&body[i..end]);
-                i = end;
-                continue;
-            }
+            out.push_str(&body[i..end]);
+            i = end;
+            continue;
         }
-        if bytes[i] == b'\'' {
-            if let Some(end) = scan_char_literal(body, i) {
-                out.push_str(&body[i..end]);
-                i = end;
-                continue;
-            }
+        if bytes[i] == b'\''
+            && let Some(end) = scan_char_literal(body, i)
+        {
+            out.push_str(&body[i..end]);
+            i = end;
+            continue;
         }
 
         // 6. Identifier token in code: rewrite `<param>.clone()` -> `<param>`.
@@ -1065,7 +1073,9 @@ mod tests {
 
         let emitted = emit_master_rust0_crate(&spec).expect("valid crate spec");
         assert!(emitted.lib_rs.starts_with("#![forbid(unsafe_code)]"));
-        assert!(emitted.lib_rs.contains("pub fn score_batch(label: &str, weights: &[i64], base: i64, mut acc: i64) -> i64"));
+        assert!(emitted.lib_rs.contains(
+            "pub fn score_batch(label: &str, weights: &[i64], base: i64, mut acc: i64) -> i64"
+        ));
         assert!(emitted.lib_rs.contains("#[must_use]"));
         assert!(emitted.lib_rs.contains("#[inline(always)]"));
         assert_eq!(emitted.clones_eliminated, 3);
@@ -1106,7 +1116,9 @@ mod tests {
                 return_ty: "u64".to_owned(),
                 effects: sample_effects(&["Db", "Clock"]),
                 is_pure: false,
-                proof_erased_body: "eff.evidence_tag().wrapping_add(amount as u64).wrapping_add(memo.len() as u64)".to_owned(),
+                proof_erased_body:
+                    "eff.evidence_tag().wrapping_add(amount as u64).wrapping_add(memo.len() as u64)"
+                        .to_owned(),
             }],
             designs: Vec::new(),
         };
@@ -1154,9 +1166,9 @@ mod tests {
         assert!(emitted.lib_rs.contains("pub enum VaultLedgerEvent"));
         assert!(emitted.lib_rs.contains("Deposit(i128),"));
         assert!(emitted.lib_rs.contains("Tick,"));
-        assert!(emitted
-            .lib_rs
-            .contains("pub fn step_in_place(&mut self, event: VaultLedgerEvent, scratch: &mut StepScratch)"));
+        assert!(emitted.lib_rs.contains(
+            "pub fn step_in_place(&mut self, event: VaultLedgerEvent, scratch: &mut StepScratch)"
+        ));
         assert!(emitted.hot_path_zero_alloc);
     }
 
@@ -1170,7 +1182,8 @@ mod tests {
                 return_ty: "usize".to_owned(),
                 effects: BTreeSet::new(),
                 is_pure: true,
-                proof_erased_body: "let buf: Vec<u8> = Vec::with_capacity(n);\nbuf.len()".to_owned(),
+                proof_erased_body: "let buf: Vec<u8> = Vec::with_capacity(n);\nbuf.len()"
+                    .to_owned(),
             }],
             designs: Vec::new(),
         };
@@ -1304,7 +1317,9 @@ mod tests {
         let (rewritten, removed) = eliminate_redundant_clones(body, &eligible);
         assert_eq!(removed, 2);
         assert!(rewritten.contains("// keep x.clone() in line comment"));
-        assert!(rewritten.contains("/* keep label.clone() /* nested x.clone() */ still comment */"));
+        assert!(
+            rewritten.contains("/* keep label.clone() /* nested x.clone() */ still comment */")
+        );
         assert!(rewritten.contains(r#"let s1 = "x.clone() and \"label.clone()\"";"#));
         assert!(rewritten.contains(r##"let s2 = r#"raw x.clone() and label.clone()"#;"##));
         assert!(rewritten.contains("let real = x + label.len() as i64;"));
