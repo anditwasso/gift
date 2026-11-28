@@ -3,7 +3,7 @@
 // @spec(SPEC-M5)
 
 //! Standalone quantitative performance parity verifier comparing a Gift-style
-//! `#[repr(C)] #[repr(align(64))]` zero-allocation double-buffered state machine
+//! `#[repr(C)]` zero-allocation single-writer double-buffered state machine
 //! against an equivalent hand-written expert Rust baseline.
 
 use std::hint::black_box;
@@ -13,13 +13,12 @@ use std::time::Instant;
 /// Maximum permitted state footprint (in bytes) for Gift hot-path parity.
 pub const MAX_STATE_SIZE_BYTES: usize = 128;
 
-/// Gift-generated cache-line aligned, `#[repr(C)]` deterministic state.
+/// Gift-generated single-writer `#[repr(C)]` deterministic state.
 ///
-/// Exactly 64 bytes (one cache line) and `Copy`, guaranteeing zero heap
-/// allocations on the hot transition path.
+/// Compact 64-byte `Copy` layout without blind `#[repr(align(64))]`, guaranteeing
+/// zero heap allocations on the hot transition path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
-#[repr(align(64))]
 pub struct GiftState {
     pub balance_a: i64,
     pub balance_b: i64,
@@ -303,7 +302,7 @@ impl PerfParityReport {
     }
 }
 
-/// Runs both the Gift-style `#[repr(C)] #[repr(align(64))]` zero-alloc
+/// Runs both the Gift-style `#[repr(C)]` single-writer zero-alloc
 /// double-buffered state machine and the hand-written expert Rust baseline
 /// for `iterations` steps, verifying bit-exact state parity and recording
 /// real wall-clock timing and throughput metrics.
@@ -378,7 +377,7 @@ mod tests {
 
     #[test]
     fn test_gift_state_layout_and_alignment() {
-        assert_eq!(mem::align_of::<GiftState>(), 64);
+        assert_eq!(mem::align_of::<GiftState>(), mem::align_of::<u64>());
         assert_eq!(mem::size_of::<GiftState>(), 64);
         assert!(mem::size_of::<GiftState>() <= MAX_STATE_SIZE_BYTES);
     }

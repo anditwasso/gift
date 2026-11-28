@@ -14,8 +14,8 @@
 //!   Lowers all `FnDecl` functions with borrow-first `&str` / `&[T]` / `&T` ABI,
 //!   static evidence-passing effect traits, and checked `i128` arithmetic.
 //!
-//!   Lowers all `DesignDecl` state machines into zero-allocation, cache-line-aligned
-//!   (`#[repr(C)] #[repr(align(64))]`) state structs and `step_in_place` engines.
+//!   Lowers all `DesignDecl` state machines into zero-allocation, single-writer `#[repr(C)]`
+//!   state structs and `step_in_place` engines (explicit-opt-in alignment only; no blind `#[repr(align(64))]`).
 //!
 //!   Emits an extreme `[profile.release]` `Cargo.toml`.
 
@@ -33,13 +33,18 @@ pub use p1_rust0_pass::*;
 #[cfg(test)]
 mod tests;
 
+use crate::rust0_error_ergonomics::{
+    InternalErrorUnionMember, InternalErrorUnionSpec, emit_internal_error_union, is_copy_field_type,
+};
 use crate::rust0_master_backend::{MasterCrateSpec, emit_master_rust0_crate};
-use crate::{Program, Type};
+use crate::{EnumDecl, Program, Type};
+use analysis::to_pascal_case;
 use decls::{collect_fn_call_sigs, lower_design_decl, lower_fn_decl};
 use effects::{collect_effect_op_sigs, inject_effect_trait_methods};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use types::{
-    build_record_field_type_map, compute_copy_record_names, emit_records_and_enums,
+    build_record_field_type_map, compute_copy_record_names, emit_records_and_enums, lower_type,
     merge_type_defs_into_lib_rs, validate_program_types,
 };
 
@@ -103,6 +108,179 @@ struct LowerCtx<'a> {
     design_param: Option<String>,
 }
 
+fn is_error_enum_name(name: &str) -> bool {
+    (name.ends_with("Error") && name.len() > "Error".len())
+        || (name.ends_with("Err") && name.len() > "Err".len())
+}
+
+fn strip_error_suffix(name: &str) -> &str {
+    if let Some(stem) = name.strip_suffix("Error")
+        && !stem.is_empty()
+    {
+        return stem;
+    }
+    if let Some(stem) = name.strip_suffix("Err")
+        && !stem.is_empty()
+    {
+        return stem;
+    }
+    name
+}
+
+fn emit_enum_display_impl(en: &EnumDecl, out: &mut String) {
+    let _ = writeln!(out);
+    let _ = writeln!(out, "impl core::fmt::Display for {} {{", en.name);
+    let _ = writeln!(
+        out,
+        "    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {{"
+    );
+    if en.variants.is_empty() {
+        let _ = writeln!(out, "        match *self {{}}");
+    } else {
+        let _ = writeln!(out, "        match self {{");
+        for variant in &en.variants {
+            let _ = writeln!(
+                out,
+                "            Self::{variant} => f.write_str(\"{}::{variant}\"),",
+                en.name
+            );
+        }
+        let _ = writeln!(out, "        }}");
+    }
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+}
+
+/// Synthesizes a closed, zero-allocation internal error union (zero `impl From` glue)
+/// when a module defines multiple internal error enums or multiple distinct fallible
+/// `Result<T, E>` function error types. Returns `Ok(None)` when fewer than 2 error
+/// union candidates exist so non-error programs emit zero extra boilerplate.
+fn synthesize_internal_error_union(
+    crate_name: &str,
+    program: &Program,
+    enum_names: &BTreeSet<String>,
+    copy_record_names: &BTreeSet<String>,
+) -> Result<Option<String>, String> {
+    let enum_map: BTreeMap<&str, &EnumDecl> = program
+        .enums
+        .iter()
+        .map(|en| (en.name.as_str(), en))
+        .collect();
+
+    // Collect distinct error types in deterministic declaration order.
+    let mut candidate_err_types: Vec<String> = Vec::new();
+    let mut seen_err_types: BTreeSet<String> = BTreeSet::new();
+
+    for func in &program.functions {
+        if let Type::Generic { name, args } = &func.ret_ty
+            && name == "Result"
+            && let Some(err_ty) = args.get(1)
+        {
+            let lowered = lower_type(err_ty)?;
+            if seen_err_types.insert(lowered.clone()) {
+                candidate_err_types.push(lowered);
+            }
+        }
+    }
+
+    for en in &program.enums {
+        if is_error_enum_name(&en.name) && seen_err_types.insert(en.name.clone()) {
+            candidate_err_types.push(en.name.clone());
+        }
+    }
+
+    if candidate_err_types.len() < 2 {
+        return Ok(None);
+    }
+
+    let mut existing_types: BTreeSet<&str> = BTreeSet::new();
+    for rec in &program.records {
+        existing_types.insert(rec.name.as_str());
+    }
+    for en in &program.enums {
+        existing_types.insert(en.name.as_str());
+    }
+
+    let pascal_crate = to_pascal_case(crate_name);
+    let candidate_union = if pascal_crate.is_empty()
+        || pascal_crate
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit())
+    {
+        "ModuleInternalError".to_owned()
+    } else {
+        format!("{pascal_crate}InternalError")
+    };
+    let union_name = if existing_types.contains(candidate_union.as_str()) {
+        "ModuleInternalError".to_owned()
+    } else {
+        candidate_union
+    };
+
+    let mut members: Vec<InternalErrorUnionMember> = Vec::with_capacity(candidate_err_types.len());
+    let mut used_variants: BTreeSet<String> = BTreeSet::new();
+    let mut enum_display_decls: Vec<&EnumDecl> = Vec::new();
+
+    for err_ty in &candidate_err_types {
+        let stripped = strip_error_suffix(err_ty);
+        let variant_base = to_pascal_case(stripped);
+        let variant_name = if !variant_base.is_empty()
+            && !variant_base
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit())
+            && used_variants.insert(variant_base.clone())
+        {
+            variant_base
+        } else {
+            let full = to_pascal_case(err_ty);
+            used_variants.insert(full.clone());
+            full
+        };
+
+        let is_enum = enum_names.contains(err_ty);
+        let is_copy = is_enum || copy_record_names.contains(err_ty) || is_copy_field_type(err_ty);
+        let is_no_std_clean = is_enum
+            || !(err_ty.contains("std::")
+                || err_ty.contains("alloc::")
+                || err_ty == "String"
+                || err_ty.starts_with("Vec<")
+                || err_ty.starts_with("Box<"));
+
+        if let Some(en) = enum_map.get(err_ty.as_str()) {
+            enum_display_decls.push(*en);
+        }
+
+        let code_tag = variant_name.to_ascii_uppercase();
+        members.push(InternalErrorUnionMember {
+            variant_name: variant_name.clone(),
+            callee_key: variant_name.clone(),
+            error_type: err_ty.clone(),
+            code: format!("E-UNION-{code_tag}"),
+            message: format!("{} error", variant_name.to_ascii_lowercase()),
+            is_copy,
+            is_no_std_clean,
+        });
+    }
+
+    let no_std_compatible = members.iter().all(|m| m.is_no_std_clean);
+    let union_spec = InternalErrorUnionSpec {
+        union_name,
+        no_std_compatible,
+        members,
+    };
+
+    let emitted_union = emit_internal_error_union(&union_spec)?;
+    let mut out = String::new();
+    for en in enum_display_decls {
+        emit_enum_display_impl(en, &mut out);
+    }
+    let _ = writeln!(out);
+    out.push_str(&emitted_union);
+    Ok(Some(out))
+}
+
 /// Lowers a parsed [`crate::Program`] into a complete Rust 2024 crate artifact via
 /// [`crate::rust0_master_backend::emit_master_rust0_crate`].
 pub fn emit_program_rust0(
@@ -154,6 +332,11 @@ pub fn emit_program_rust0(
     let emitted = emit_master_rust0_crate(&spec)?;
     let mut type_defs =
         emit_records_and_enums(&program.records, &program.enums, &copy_record_names)?;
+    if let Some(error_union_src) =
+        synthesize_internal_error_union(crate_name, program, &enum_names, &copy_record_names)?
+    {
+        type_defs.push_str(&error_union_src);
+    }
     if needs_decimal_rescale {
         type_defs.push_str(
             r#"

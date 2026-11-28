@@ -18,9 +18,9 @@ Runs 6 strict static checks across the Gift P-1 compiler core and positive `.gif
   5. ADR-074 positive `.gift` corpus zero-residue check (68+ positive `.gift` files):
      0 legacy `else { Err(` and 0 redundant Prelude `bind std.security.Untrusted` /
      `bind std.decimal.HalfEven`.
-  6. Rust-0 mechanization constitution enforcement across `limits.rs`,
-     `rust0_const_eval_emit.rs`, `rust0_simd_autovec.rs`, `ir_emit.rs`, and
-     `rust0_clippy_pedantic_gate.rs`.
+  6. Rust-0 mechanization constitution & anti-orphan wiring enforcement across
+     `limits.rs`, `rust0_const_eval_emit.rs`, `rust0_simd_autovec.rs`, `ir_emit.rs`,
+     `rust0_clippy_pedantic_gate.rs`, and production pipeline callers.
 
 Exits 0 on PASS, 1 on FAIL.
 """
@@ -41,6 +41,25 @@ CONST_EVAL_REL = Path("crates/gift-v1-frontend/src/codegen/rust0/rust0_const_eva
 SIMD_AUTOVEC_REL = Path("crates/gift-v1-frontend/src/codegen/rust0/rust0_simd_autovec.rs")
 IR_EMIT_REL = Path("crates/gift-v1-frontend/src/spine/passes/rust0_pass/ir_emit.rs")
 CLIPPY_GATE_REL = Path("crates/gift-v1-frontend/src/codegen/rust0/rust0_clippy_pedantic_gate.rs")
+
+MECHANIZATION_WIRING_PAIRS: tuple[tuple[Path, str], ...] = (
+    (
+        Path("crates/gift-v1-frontend/src/codegen/opt/stage6_bitwidth_bridge.rs"),
+        "select_niche_scalar_type_gated",
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/spine/stages/spine_stage6_rust0/decls.rs"),
+        "analyze_cow_str_eligibility",
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/spine/stages/spine_stage6_rust0/mod.rs"),
+        "emit_internal_error_union",
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/spine/stages/spine_driver/rust0_quality.rs"),
+        "promote_eligible_fns_to_const_with_policy",
+    ),
+)
 
 P1_CORE_FILES: tuple[Path, ...] = (
     Path("crates/gift-v1-frontend/src/frontend/unified_lexer.rs"),
@@ -742,11 +761,11 @@ def check_5_adr074_corpus_clean(repo_root: Path) -> CheckResult:
 
 
 def check_6_rust0_mechanization_constitution(repo_root: Path) -> CheckResult:
-    """Check 6: Enforce the locked Rust-0 mechanization constitution across 5 files."""
+    """Check 6: Enforce the locked Rust-0 mechanization constitution & anti-orphan wiring (6a..6f)."""
     check_name = "6. Rust-0 mechanization constitution"
     violations: list[Violation] = []
     subchecks_passed = 0
-    subchecks_total = 5
+    subchecks_total = 6
 
     # 6a. limits.rs: Rust0MechanizationLimits struct, LimitsConfig field, and fail-closed defaults.
     limits_path = repo_root / LIMITS_REL
@@ -923,6 +942,44 @@ def check_6_rust0_mechanization_constitution(repo_root: Path) -> CheckResult:
                     )
                 )
     if clippy_ok:
+        subchecks_passed += 1
+
+    # 6f. Anti-Orphan Wiring Ratchet: verify all 4 core mechanization passes are
+    # actively called in non-test production compiler pipeline callers.
+    wiring_ok = True
+    for caller_rel_path, callee_name in MECHANIZATION_WIRING_PAIRS:
+        caller_full = repo_root / caller_rel_path
+        caller_rel = caller_rel_path.as_posix()
+        if not caller_full.is_file():
+            wiring_ok = False
+            violations.append(
+                Violation(
+                    check_name,
+                    caller_rel,
+                    1,
+                    1,
+                    "E-GATE-MISSING-FILE",
+                    f"missing mechanization pipeline caller {caller_rel}",
+                )
+            )
+            continue
+        caller_code = strip_rust_source(
+            strip_cfg_test_items(caller_full.read_text(encoding="utf-8")),
+            strip_strings=True,
+        )
+        if not re.search(rf"\b{re.escape(callee_name)}\s*\(", caller_code):
+            wiring_ok = False
+            violations.append(
+                Violation(
+                    check_name,
+                    caller_rel,
+                    1,
+                    1,
+                    "E-GATE-MECH-ZERO-ORPHAN-WIRING",
+                    f"orphan mechanization helper: missing non-test call to `{callee_name}(...)`",
+                )
+            )
+    if wiring_ok:
         subchecks_passed += 1
 
     summary = f"{subchecks_passed}/{subchecks_total} mechanization gates verified, {len(violations)} violations"

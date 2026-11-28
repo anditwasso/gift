@@ -2367,9 +2367,9 @@ def check_30_rust0_mechanization_ssot_ratchet(
                 f"[30b] {preflight_rel} does not actively invoke `check_rust0_codegen_quality.py`"
             )
 
-    # 30c. Verify HIR-01..HIR-08 in HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md
-    # and AUTO_MECHANIZE / GATED_MECHANIZE / EXPLICIT_HUMAN_CHOICE_OR_LLVM in
-    # RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md.
+    # 30c. Verify HIR-01..HIR-09 in HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md,
+    # AUTO_MECHANIZE / GATED_MECHANIZE / EXPLICIT_HUMAN_CHOICE_OR_LLVM and §2.5
+    # paradigm/GoF determinism classification in RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md.
     honest_rel = "docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md"
     honest_path = root / honest_rel
     hir_found = 0
@@ -2377,7 +2377,7 @@ def check_30_rust0_mechanization_ssot_ratchet(
         violations.append(f"[30c] missing required constitution doc: {honest_rel}")
     else:
         honest_text = rc.read_text(honest_path)
-        for idx in range(1, 9):
+        for idx in range(1, 10):
             hir_id = f"HIR-{idx:02d}"
             if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(hir_id)}(?![A-Za-z0-9_-])", honest_text):
                 hir_found += 1
@@ -2392,6 +2392,7 @@ def check_30_rust0_mechanization_ssot_ratchet(
         "EXPLICIT_HUMAN_CHOICE_OR_LLVM",
     )
     tiers_found = 0
+    has_sec25 = False
     if not decid_path.is_file():
         violations.append(f"[30c] missing required decidability doc: {decid_rel}")
     else:
@@ -2401,11 +2402,65 @@ def check_30_rust0_mechanization_ssot_ratchet(
                 tiers_found += 1
             else:
                 violations.append(f"[30c] {decid_rel} missing required mechanization tier `{tier}`")
+        if re.search(r"(?:^###\s+2\.5\b|§\s*2\.5\b)", decid_text, re.M):
+            has_sec25 = True
+        else:
+            violations.append(
+                f"[30c] {decid_rel} missing required §2.5 paradigm/GoF determinism classification"
+            )
+
+    # 30d. Verify [mechanization_governance] in docs/DOMAIN_OWNERSHIP.toml.
+    dom_rel = "docs/DOMAIN_OWNERSHIP.toml"
+    dom_path = root / dom_rel
+    mech_gov_ok = False
+    if not dom_path.is_file():
+        violations.append(f"[30d] missing required governance registry: {dom_rel}")
+    else:
+        dom_text = rc.read_text(dom_path)
+        if tomllib is not None:
+            try:
+                dom_data = tomllib.loads(dom_text)
+                mg = dom_data.get("mechanization_governance")
+                if not isinstance(mg, dict):
+                    violations.append(
+                        f"[30d] {dom_rel} missing [mechanization_governance] table"
+                    )
+                else:
+                    red_lines_cnt = mg.get("human_intent_red_lines_count")
+                    zero_orphan = mg.get("require_zero_orphan_mechanization_helpers")
+                    if red_lines_cnt != 9:
+                        violations.append(
+                            f"[30d] {dom_rel} [mechanization_governance].human_intent_red_lines_count "
+                            f"must be 9, got {red_lines_cnt!r}"
+                        )
+                    if zero_orphan is not True:
+                        violations.append(
+                            f"[30d] {dom_rel} [mechanization_governance].require_zero_orphan_mechanization_helpers "
+                            f"must be true, got {zero_orphan!r}"
+                        )
+                    mech_gov_ok = (red_lines_cnt == 9) and (zero_orphan is True)
+            except Exception as exc:
+                violations.append(f"[30d] failed to parse {dom_rel}: {exc}")
+        else:
+            has_tbl = bool(re.search(r"^\s*\[mechanization_governance\]\s*(?:#.*)?$", dom_text, re.M))
+            has_cnt = bool(re.search(r"^\s*human_intent_red_lines_count\s*=\s*9\b", dom_text, re.M))
+            has_orphan = bool(
+                re.search(r"^\s*require_zero_orphan_mechanization_helpers\s*=\s*true\b", dom_text, re.M)
+            )
+            if not has_tbl:
+                violations.append(f"[30d] {dom_rel} missing [mechanization_governance] table")
+            if not has_cnt:
+                violations.append(f"[30d] {dom_rel} missing human_intent_red_lines_count = 9")
+            if not has_orphan:
+                violations.append(f"[30d] {dom_rel} missing require_zero_orphan_mechanization_helpers = true")
+            mech_gov_ok = has_tbl and has_cnt and has_orphan
 
     summary = (
         f"limits={'ok' if limits_ok else 'fail'}, "
         f"preflight={'ok' if preflight_ok else 'fail'}, "
-        f"HIR={hir_found}/8, tiers={tiers_found}/{len(tiers_required)} "
+        f"HIR={hir_found}/9, tiers={tiers_found}/{len(tiers_required)}, "
+        f"sec2.5={'ok' if has_sec25 else 'missing'}, "
+        f"mech_gov={'ok' if mech_gov_ok else 'fail'} "
         f"({len(violations)} issues)"
     )
     return CheckResult(30, name, not violations, summary, violations)

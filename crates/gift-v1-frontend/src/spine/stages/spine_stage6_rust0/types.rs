@@ -416,6 +416,19 @@ pub(super) fn infer_expr_decimal_scale(expr: &Expr, state: &LowerState) -> Optio
     }
 }
 
+/// Returns `true` if `rust_ty` is a lowered Gift `Bytes` vector (`Vec<u8>`,
+/// `std::vec::Vec<u8>`, or `alloc::vec::Vec<u8>`), eligible for zero-copy `&[u8]` lowering.
+#[must_use]
+pub(super) fn is_bytes_rust_ty(rust_ty: &str) -> bool {
+    crate::rust0_borrow_elision::is_bytes_vec_type(rust_ty)
+}
+
+/// Returns the canonical gated D2 `Cow<'_, str>` return type string.
+#[must_use]
+pub(super) fn lower_cow_str_return_ty() -> &'static str {
+    "std::borrow::Cow<'_, str>"
+}
+
 /// Mirrors `rust0_master_backend::infer_borrow_first_type` to predict borrow-first ABI.
 pub(super) fn will_backend_borrow_first(rust_ty: &str) -> bool {
     let ty = rust_ty.trim();

@@ -8,7 +8,7 @@
   - **编译器复杂度、代码生成质量与生态轮子规范**：[`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md)
   - **端到端成品代码对照指南**：[`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](../guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)
   - **单主干编译器架构与 Wall 2 宪法**：[`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) · [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
-  - **诚实边界与八条人类意图红线（`SPEC-HB-01`）**：[`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)
+  - **诚实边界与九条人类意图红线（`SPEC-HB-01`）**：[`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)
   - **Rust 代码质量可判定性与三级机械化分诊标准**：[`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md)
   - **核心驱动与静态门禁源码**：[`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/stages/spine_driver/mod.rs) · [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/passes/rust0_pass/mod.rs) · [`check_rust0_codegen_quality.py`](../../scripts/check_rust0_codegen_quality.py)
 
@@ -83,7 +83,7 @@ Stage 6A 终态管线由 **9 个职责正交、顺序确定的编译遍**组成�
 
 ### 2.3 9 遍管线的意图红线与越界阻断边界（委托 SSOT）
 
-全部 9 遍代码生成均严格服从 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4` 的三级机械化分诊标准与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 的八条人类意图红线（`HIR-01`–`HIR-08`，不复写主表）。针对 Rust-0 发射器最易发生越界机械化的四类高风险变换，本标准确立以下刚性禁令：
+全部 9 遍代码生成均严格服从 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4` 三级机械化分诊标准、`§2.5` 编程范式/GoF 模式/架构风格确定性三分类及 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 九条人类意图红线（`HIR-01`–`HIR-09`，不复写主表）。针对 Rust-0 发射器最易发生越界机械化的四类高风险变换，本标准确立以下刚性禁令：
 
 1. **禁止盲目 `align(64)` 填充（`HIR-06` / `HIR-08`）**：Pass 5 **MUST NOT** 对一般 `record`、值对象或公开 `#[repr(C)]` ABI 结构体盲目施加 `#[repr(C, align(64))]` 或 128B 填充；64B 缓存行对齐仅限显式声明的 `design` 状态机根或满足 `gift.toml [limits.rust0_mechanization]` 与 PGO `#28` 门禁的私有热点类型。
 2. **禁止全量盲目 `#[inline]`（`EXPLICIT_HUMAN_CHOICE_OR_LLVM` · `DEL-01`/`DEL-08`）**：Pass 1 与 Pass 8 **MUST NOT** 对任意函数批量施加无差别 `#[inline]` 或 `#[inline(always)]` 覆盖 LLVM 内联代价模型；仅明确界定的极短无分支纯辅助函数与热点 `step_in_place` 入口点可按门禁标注，其余内联决策全权委派 `rustc`/LLVM。

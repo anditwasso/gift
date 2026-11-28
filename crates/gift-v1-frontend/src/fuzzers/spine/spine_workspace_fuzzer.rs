@@ -1095,9 +1095,9 @@ fn evaluate_single_stateful_design_workspace(
                 );
             }
 
-            if !output.rust_artifact.lib_rs.contains("#[repr(align(64))]") {
+            if output.rust_artifact.lib_rs.contains("#[repr(align(64))]") {
                 return WorkspaceVerdict::Failed(
-                    "Rust-0 design artifact missing `#[repr(align(64))]`".to_string(),
+                    "Rust-0 design artifact must not emit blind `#[repr(align(64))]`".to_string(),
                 );
             }
 
@@ -1157,7 +1157,7 @@ fn evaluate_single_stateful_design_workspace(
 
 /// Evaluates `count` deterministically generated multi-file stateful `design`
 /// `.gift` workspaces through the 3-way oracle (`compile_workspace_spine` with
-/// Wall 2 `wall2_designs_verified >= 1` + `#[repr(C)] #[repr(align(64))]`
+/// Wall 2 `wall2_designs_verified >= 1` + single-writer `#[repr(C)]`
 /// Rust-0 verification, `run_workspace_on_vm`, and analytical `i128` parity)
 /// inside `std::panic::catch_unwind`.
 pub fn run_stateful_design_workspace_oracle(base_seed: u64, count: usize) -> WorkspaceFuzzReport {

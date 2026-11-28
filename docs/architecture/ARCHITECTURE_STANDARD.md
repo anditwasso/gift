@@ -8,7 +8,7 @@
   - **16 格证明矩阵（`G-01`–`G-20`）、30 门理论（`T-01`–`T-30`）与 Token 经济学**：[`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
   - **实时指标与仓库验证快照**：[`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)
   - **单主干编译器实现规范、v0.1 纵向单主干核对清单、ADR 谱系与需求追溯**：[`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) · [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md) · [`ADR_LINEAGE_MASTER.md`](../adr/ADR_LINEAGE_MASTER.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](../governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)
-  - **诚实边界、八条人类意图红线与 Rust-0 三级机械化分诊**：[`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) · [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) · [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md)
+  - **诚实边界、九条人类意图红线与 Rust-0 三级机械化分诊/范式分类**：[`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) · [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) · [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md)
 - **遵循标准**：ISO/IEC/IEEE 42010:2022（系统与软件工程——架构描述）、RFC 2119 / RFC 8174（规范性关键词）
 - **适用范围**：Pure Unified Gift **11-Crate** Rust 2024 编译器、静态分析器、确定性虚拟机、Wall 2 证明核验器、纯 Rust 控制面与工程图谱投影工具链（与根目录 [`Cargo.toml`](../../Cargo.toml) 完全对齐）
 - **安全基线**：全工作区强制 `#![forbid(unsafe_code)]`、零 `HashMap`/`HashSet`（严格 `BTreeMap`/`BTreeSet` 确定性集合）、零编译期 AI 依赖
@@ -59,7 +59,7 @@ Gift 编译器与前端架构 **MUST** 遵循 **纯意图目标函数原则（Pu
 | 10 | `omittedInferableTypeAnnot`（可推导内部 `: Type`/`: Int` 标注） | `DerivableTax.omittedInferableTypeAnnot` | `V1=0` 静态类型健全；`J2` 内部 `Param`/`Field`/`TypeFieldDecl` 零冗余标注 | 双向 HM 推导 + `GFI1.sig_hash`；**MUST** 在外部 `port` FFI 边界显式标注领域类型 |
 | 11 | `implicitOutcomeWrapper`（冗余 `Outcome`/`Ok(...)` 包装） | `DerivableTax.implicitOutcomeWrapper` | `V1=0` Belnap/Saga 四态恢复完备；`J2` 纯内部流零机械包装税 | 自动错误并集提升与 `?` 传播；**SHALL** 在外部 `port`/`within` 边界统一收敛为四态 `Outcome<T, E>` |
 
-> **对偶边界委托（不复写）**：上表 11 项 `DerivableTax` 界定编译器**必须机械化**的零熵机械税域；其对偶补集——编译器**严禁静默机械化**的**八条人类意图红线（`HIR-01`–`HIR-08`）**与 **Rust-0 三级机械化分诊标准**——分别唯一归属 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 与 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4`。
+> **对偶边界委托（不复写）**：上表 11 项 `DerivableTax` 界定编译器**必须机械化**的零熵机械税域；其对偶补集——编译器**严禁静默机械化**的**九条人类意图红线（`HIR-01`–`HIR-09`）**及 **Rust-0 三级机械化分诊与范式/设计模式/架构风格三分类**——分别唯一归属 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 与 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4`–`§2.5`。
 
 ---
 
@@ -290,9 +290,9 @@ panic = "abort"
 
 Zone A（`core_m0`）及全三区 Rust 2024 代码生成不重复定义机械化规则，统一委托以下规范真源执行：
 
-- **三级机械化分诊（`AUTO_MECHANIZE` / `GATED_MECHANIZE` / `EXPLICIT_HUMAN_CHOICE_OR_LLVM`）**：唯一归属 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4`。
+- **三级机械化分诊与范式/GoF 模式/架构风格确定性三分类**：唯一归属 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4`–`§2.5`。
 - **9 遍 Rust-0 代码生成管线与越界阻断门禁**：唯一归属 [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md) `§2.1` 与 `§2.3`（禁止盲目 `align(64)`、全量 `#[inline]`、静默 `pub const fn` 与静默 `AoS -> SoA`/SIMD 分块）。
-- **八条人类意图红线（`HIR-01`–`HIR-08`，含 `HIR-06`–`HIR-08` 三条新锁红线）**：唯一归属 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6`。
+- **九条人类意图红线（`HIR-01`–`HIR-09`，含 `HIR-06`–`HIR-09` 四条工程与宏观架构红线）**：唯一归属 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6`。
 
 ---
 
@@ -386,8 +386,8 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 遵循正交四层信息架构，本文档不复写归属 `docs/spec/` 的形式化语言理论、16 格证明矩阵或 Token 经济学主表，仅锁定工程边界归属：
 
-- **语言宪法、冻结数值、诚实边界（`HB-01`–`HB-08`）与八条人类意图红线（`HIR-01`–`HIR-08`）**：冻结数值与语法/边缘裁决唯一归属 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（P-1 零重载 22 词拐点）与 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)（`EB-2` 混合自举分区）；五大定律、`HB-01`–`HB-08` 与 `HIR-01`–`HIR-08` 唯一归属 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)（`SPEC-HB-01`）。
-- **Rust-0 三级机械化分诊与 9 遍代码生成标准**：三级机械化分诊（`AUTO_MECHANIZE` / `GATED_MECHANIZE` / `EXPLICIT_HUMAN_CHOICE_OR_LLVM`）唯一归属 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4`；9 遍管线与 16 条终态门禁唯一归属 [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md)。
+- **语言宪法、冻结数值、诚实边界（`HB-01`–`HB-08`）与九条人类意图红线（`HIR-01`–`HIR-09`）**：冻结数值与语法/边缘裁决唯一归属 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（P-1 零重载 22 词拐点）与 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)（`EB-2` 混合自举分区）；五大定律、`HB-01`–`HB-08` 与 `HIR-01`–`HIR-09` 唯一归属 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)（`SPEC-HB-01`）。
+- **Rust-0 三级机械化分诊、范式/模式/架构风格三分类与 9 遍代码生成标准**：三级机械化分诊与范式/GoF 模式/架构风格确定性三分类唯一归属 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4`–`§2.5`；9 遍管线与 16 条终态门禁唯一归属 [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md)。
 - **形式化语言理论、16 格证明矩阵（`G-01`–`G-20`）、30 门理论（`T-01`–`T-30`）与 Token 经济学**：唯一归属 [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)（词法与静态语义细节分别见 [`M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)、[`M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) 与 [`M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md)）。
 - **v0.1 纵向单主干落地清单**：唯一归属 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md)。
 - **子系统落地层级边界**：
@@ -464,7 +464,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 ## 14. 全仓十大世界最优工程支柱总纲与机械棘轮映射（10-Pillar Engineering Constitution & Ratchet Map）
 
-为将 Gift 单仓跨语言理论、编译器架构、可信计算基、形式化证明、测试门禁与信息架构的全部现行硬约束收敛为单一可审计总纲，全仓 **MUST** 共同遵守以下 **十大工程支柱（`P1`–`P10`）**。其机读参数统一固化于 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]` 与 `[dependency_governance]` 表，并由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 1–29** 与单一薄预检入口 [`scripts/preflight.py`](../../scripts/preflight.py) 执行机械防熵增棘轮校验。
+为将 Gift 单仓跨语言理论、编译器架构、可信计算基、形式化证明、测试门禁与信息架构的全部现行硬约束收敛为单一可审计总纲，全仓 **MUST** 共同遵守以下 **十大工程支柱（`P1`–`P10`）**。其机读参数统一固化于 [`docs/DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]` 与 `[dependency_governance]` 表，并由 [`scripts/check_ssot.py`](../../scripts/check_ssot.py) **Check 1–30** 与单一薄预检入口 [`scripts/preflight.py`](../../scripts/preflight.py) 执行机械防熵增棘轮校验。
 
 | 支柱编号 | 支柱名称与核心不变量 | 权威规范真源（SSOT） | 机械 CI 棘轮映射（`check_ssot.py`） |
 | :---: | :--- | :--- | :--- |
@@ -477,4 +477,4 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 | **P7** | **WS-43 零垃圾测试与全链路一致性验证**（WS-43 Zero-Junk-Test & Full-Chain Conformance）：正向示例与负向测试物理隔离、单一 CLI 集成测试入口与零垃圾断言上限（`ws43_junk_assertions_ceiling = 0`）；严禁纯 `.contains()` 代码生成断言、盲 `.is_err()` 负向断言与表演式门禁，强制语义级可执行与三路差分一致性校验。 | [`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md) (`R-TEST-01..06`)、[`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) (`WS-40`/`WS-43`) | **Check 10、Check 12、Check 28** |
 | **P8** | **单一诊断与开发者体验真源**（Single Diagnostics & DX SSOT）：全仓诊断码、修复提示与 SARIF/LSP 语义契约唯一收口于 `docs/spec/ref/diagnostics.json`；严禁未闭合 `Pending` 诊断、双语混杂诊断与非公开级夸张措辞，保证人类与 AI 工具链一致体验。 | [`docs/spec/ref/diagnostics.json`](../spec/ref/diagnostics.json)、[`M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md) | **Check 6、Check 22、Check 26** |
 | **P9** | **薄三视图信息架构与单仓零丢失**（Thin 3-View IA & Single-Monorepo Zero-Loss）：严格实施 `thin-3-view` 与至多 12 个单一主权权威域（`docs/DOMAIN_OWNERSHIP.toml`），并坚守单仓零丢失策略（24 张原生 `<svg>`、全量 Lean 4 模块、规范与活跃/替代 ADR 全部留存仓内），实现零断链、零孤儿文档与零本机路径泄露。 | [`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml)、[`GOVERNANCE.md`](../../GOVERNANCE.md)、本文档 **§5、§11** | **Check 3、Check 5、Check 7、Check 12、Check 14、Check 20、Check 24** |
-| **P10** | **防熵增机械 CI 棘轮总控（Checks 1–29）**（Anti-Entropy Mechanical CI Ratchets Checks 1–29）：将 `P1`–`P9` 全部规范化为 **29 项**具备可证伪失败模式与非空扫描基数守卫的只紧不松机械棘轮（`total_ssot_checks = 29`），统一经由 `scripts/preflight.py` 与 `scripts/check_ssot.py` 在本地预检与 CI 合并前自动执行阻断。 | [`scripts/check_ssot.py`](../../scripts/check_ssot.py)、[`scripts/preflight.py`](../../scripts/preflight.py)、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]` | **Check 1–29（全量 29 项机械棘轮）** |
+| **P10** | **防熵增机械 CI 棘轮总控（Checks 1–30）**（Anti-Entropy Mechanical CI Ratchets Checks 1–30）：将 `P1`–`P9` 全部规范化为 **30 项**具备可证伪失败模式与非空扫描基数守卫的只紧不松机械棘轮（`total_ssot_checks = 30`），统一经由 `scripts/preflight.py` 与 `scripts/check_ssot.py` 在本地预检与 CI 合并前自动执行阻断。 | [`scripts/check_ssot.py`](../../scripts/check_ssot.py)、[`scripts/preflight.py`](../../scripts/preflight.py)、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[world_standards]` | **Check 1–30（全量 30 项机械棘轮）** |

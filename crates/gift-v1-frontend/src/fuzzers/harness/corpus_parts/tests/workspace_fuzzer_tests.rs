@@ -350,7 +350,7 @@ fn stateful_design_invalid_categories_emit_wall2_and_pkg_diagnostics() {
                 .expect("valid stateful design workspace must compile");
             assert!(compiled.check_report.wall2_designs_verified >= 1);
             assert!(compiled.rust_artifact.lib_rs.contains("#[repr(C)]"));
-            assert!(compiled.rust_artifact.lib_rs.contains("#[repr(align(64))]"));
+            assert!(!compiled.rust_artifact.lib_rs.contains("#[repr(align(64))]"));
         } else {
             let errs = compile_workspace_spine(&format!("invalid_design_ws_{idx}"), &case.files)
                 .expect_err("invalid stateful design workspace must be rejected");

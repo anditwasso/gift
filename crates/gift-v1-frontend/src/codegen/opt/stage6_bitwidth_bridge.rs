@@ -47,6 +47,9 @@ use serde::{Deserialize, Serialize};
 use crate::bitwidth_synth::{
     EntityLayoutReport, OptimalRustInt, ValueInterval, synthesize_entity_layout,
 };
+use crate::rust0_match_niche_emit::{
+    NicheScalarChoice, TypeBoundary, select_niche_scalar_type_gated,
+};
 
 static LIVE_PROOF_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -81,10 +84,17 @@ pub struct ParsedOmegaTransition {
     pub ops: Vec<OmegaTransitionOp>,
 }
 
+const fn default_type_boundary() -> TypeBoundary {
+    TypeBoundary::PrivateInternal
+}
+
 /// Parsed Gift Ω entity ready for bit-width layout synthesis and Stage 6 codegen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParsedOmegaEntity {
     pub entity_name: String,
+    /// Visibility / ABI boundary governing gated `NonZero*` niche selection.
+    #[serde(skip, default = "default_type_boundary")]
+    pub boundary: TypeBoundary,
     pub fields: Vec<ParsedOmegaField>,
     pub transitions: Vec<ParsedOmegaTransition>,
 }
@@ -141,6 +151,7 @@ pub fn parse_omega_entity_intervals(omega_entity_src: &str) -> Result<ParsedOmeg
     let raw_lines: Vec<&str> = normalized.lines().collect();
 
     let mut entity_name: Option<String> = None;
+    let mut boundary = TypeBoundary::PrivateInternal;
     let mut header_idx: usize = 0;
     let mut is_brace_entity = false;
 
@@ -149,7 +160,21 @@ pub fn parse_omega_entity_intervals(omega_entity_src: &str) -> Result<ParsedOmeg
         if stripped.is_empty() {
             continue;
         }
-        if let Some(name) = stripped.strip_suffix('{') {
+        if matches!(stripped, "@port" | "@wire" | "@ffi" | "#[port]" | "#[wire]" | "#[ffi]") {
+            boundary = TypeBoundary::WireOrFfiOrPort;
+            continue;
+        }
+        let header_body = if let Some(rest) = stripped
+            .strip_prefix("port ")
+            .or_else(|| stripped.strip_prefix("wire "))
+            .or_else(|| stripped.strip_prefix("ffi "))
+        {
+            boundary = TypeBoundary::WireOrFfiOrPort;
+            rest.trim()
+        } else {
+            stripped
+        };
+        if let Some(name) = header_body.strip_suffix('{') {
             let trimmed_name = name.trim();
             if is_valid_type_ident(trimmed_name) {
                 entity_name = Some(trimmed_name.to_string());
@@ -158,7 +183,7 @@ pub fn parse_omega_entity_intervals(omega_entity_src: &str) -> Result<ParsedOmeg
                 break;
             }
         }
-        if let Some(name) = stripped.strip_suffix(':') {
+        if let Some(name) = header_body.strip_suffix(':') {
             let trimmed_name = name.trim();
             if is_valid_type_ident(trimmed_name) {
                 entity_name = Some(trimmed_name.to_string());
@@ -340,6 +365,7 @@ pub fn parse_omega_entity_intervals(omega_entity_src: &str) -> Result<ParsedOmeg
 
     Ok(ParsedOmegaEntity {
         entity_name,
+        boundary,
         fields,
         transitions,
     })
@@ -745,7 +771,25 @@ pub fn emit_stage6_bitwidth_rust_with_const_opt_in(
     explicit_pub_const: bool,
 ) -> Result<Stage6BitwidthCodegen, String> {
     let entity = parse_omega_entity_intervals(omega_entity_src)?;
+    emit_parsed_entity_rust(&entity, explicit_pub_const)
+}
 
+/// Synthesizes a padding-optimal `#[repr(C)]` Rust 2024 `#![no_std]` module under an
+/// explicit [`TypeBoundary`] override (`PrivateInternal` vs `WireOrFfiOrPort`).
+pub fn emit_stage6_bitwidth_rust_with_boundary(
+    omega_entity_src: &str,
+    boundary: TypeBoundary,
+    explicit_pub_const: bool,
+) -> Result<Stage6BitwidthCodegen, String> {
+    let mut entity = parse_omega_entity_intervals(omega_entity_src)?;
+    entity.boundary = boundary;
+    emit_parsed_entity_rust(&entity, explicit_pub_const)
+}
+
+fn emit_parsed_entity_rust(
+    entity: &ParsedOmegaEntity,
+    explicit_pub_const: bool,
+) -> Result<Stage6BitwidthCodegen, String> {
     let field_intervals: Vec<(String, ValueInterval)> = entity
         .fields
         .iter()
@@ -757,10 +801,10 @@ pub fn emit_stage6_bitwidth_rust_with_const_opt_in(
     let naive_i128_bytes = entity.fields.len().saturating_mul(16);
     let memory_saved_vs_i128_bps = compute_saved_bps(naive_i128_bytes, layout.optimal_packed_bytes);
 
-    let rust_no_std_lib_rs = render_stage6_nostd_module(&entity, &layout, explicit_pub_const);
+    let rust_no_std_lib_rs = render_stage6_nostd_module(entity, &layout, explicit_pub_const);
 
     Ok(Stage6BitwidthCodegen {
-        entity_name: entity.entity_name,
+        entity_name: entity.entity_name.clone(),
         optimal_packed_bytes: layout.optimal_packed_bytes,
         memory_saved_vs_i64_bps: layout.memory_saved_bps,
         layout,
@@ -785,6 +829,17 @@ fn render_stage6_nostd_module(
         .fields
         .iter()
         .map(|f| (f.name.as_str(), f.init_value))
+        .collect();
+
+    let niche_by_name: BTreeMap<&str, NicheScalarChoice> = layout
+        .fields
+        .iter()
+        .map(|f| {
+            (
+                f.name.as_str(),
+                select_niche_scalar_type_gated(f.interval.lo, f.interval.hi, entity.boundary),
+            )
+        })
         .collect();
 
     let field_set: BTreeSet<&str> = entity.fields.iter().map(|f| f.name.as_str()).collect();
@@ -823,11 +878,14 @@ fn render_stage6_nostd_module(
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct {name} {{");
     for f in &layout.fields {
+        let field_ty_name = niche_by_name
+            .get(f.name.as_str())
+            .map_or(f.rust_ty.rust_type_name(), |c| c.rust_type);
         let _ = writeln!(
             out,
             "    pub {}: {}, // proven [{}..={}] (size={}B, align={}B)",
             f.name,
-            f.rust_ty.rust_type_name(),
+            field_ty_name,
             f.interval.lo,
             f.interval.hi,
             f.byte_size,
@@ -894,7 +952,17 @@ fn render_stage6_nostd_module(
     for f in &layout.fields {
         let init_val = *init_by_name.get(f.name.as_str()).unwrap_or(&0);
         let lit = format_typed_int_literal(init_val, f.rust_ty);
-        let _ = writeln!(out, "            {}: {lit},", f.name);
+        if let Some(choice) = niche_by_name.get(f.name.as_str())
+            && choice.is_niche_optimized
+        {
+            let _ = writeln!(
+                out,
+                "            {}: match {}::new({lit}) {{ Some(v) => v, None => {}::MIN }},",
+                f.name, choice.rust_type, choice.rust_type
+            );
+        } else {
+            let _ = writeln!(out, "            {}: {lit},", f.name);
+        }
     }
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "    }}");
@@ -929,7 +997,31 @@ fn render_stage6_nostd_module(
     }
     let _ = writeln!(out, "        Ok(Self {{");
     for f in &layout.fields {
-        if f.rust_ty == OptimalRustInt::I128 {
+        let is_niche = niche_by_name
+            .get(f.name.as_str())
+            .is_some_and(|c| c.is_niche_optimized);
+        if is_niche
+            && let Some(choice) = niche_by_name.get(f.name.as_str())
+        {
+            if f.rust_ty == OptimalRustInt::I128 {
+                let _ = writeln!(
+                    out,
+                    "            {}: {}::new({}).ok_or(\"nonzero invariant violated: {}\")?,",
+                    f.name, choice.rust_type, f.name, f.name
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "            {}: {}::new({}::try_from({}).map_err(|_| \"narrowing cast out of range: {}\")?).ok_or(\"nonzero invariant violated: {}\")?,",
+                    f.name,
+                    choice.rust_type,
+                    f.rust_ty.rust_type_name(),
+                    f.name,
+                    f.name,
+                    f.name
+                );
+            }
+        } else if f.rust_ty == OptimalRustInt::I128 {
             let _ = writeln!(out, "            {},", f.name);
         } else {
             let _ = writeln!(
@@ -954,10 +1046,14 @@ fn render_stage6_nostd_module(
         if !needs_lo && !needs_hi {
             continue;
         }
-        let val_expr = if f.rust_ty == OptimalRustInt::I128 {
-            format!("self.{}", f.name)
-        } else {
-            format!("i128::from(self.{})", f.name)
+        let is_niche = niche_by_name
+            .get(f.name.as_str())
+            .is_some_and(|c| c.is_niche_optimized);
+        let val_expr = match (f.rust_ty == OptimalRustInt::I128, is_niche) {
+            (true, true) => format!("self.{}.get()", f.name),
+            (true, false) => format!("self.{}", f.name),
+            (false, true) => format!("i128::from(self.{}.get())", f.name),
+            (false, false) => format!("i128::from(self.{})", f.name),
         };
         let _ = writeln!(out, "        let v_{} = {val_expr};", f.name);
         if needs_lo {
@@ -1035,9 +1131,14 @@ fn render_stage6_nostd_module(
                     ""
                 };
                 let layout_field = layout.fields.iter().find(|lf| lf.name == f.name);
-                let rhs = match layout_field.map(|lf| lf.rust_ty) {
-                    Some(OptimalRustInt::I128) => format!("self.{}", f.name),
-                    _ => format!("i128::from(self.{})", f.name),
+                let is_niche = niche_by_name
+                    .get(f.name.as_str())
+                    .is_some_and(|c| c.is_niche_optimized);
+                let rhs = match (layout_field.map(|lf| lf.rust_ty), is_niche) {
+                    (Some(OptimalRustInt::I128), true) => format!("self.{}.get()", f.name),
+                    (Some(OptimalRustInt::I128), false) => format!("self.{}", f.name),
+                    (_, true) => format!("i128::from(self.{}.get())", f.name),
+                    (_, false) => format!("i128::from(self.{})", f.name),
                 };
                 let _ = writeln!(
                     out,
@@ -1782,5 +1883,68 @@ RGBA:
                 .rust_no_std_lib_rs
                 .contains("pub const fn default_init() -> Self")
         );
+    }
+
+    #[test]
+    fn test_gated_nonzero_niche_private_vs_wire_ffi_port_boundary() {
+        let private_omega = r#"
+InternalSlot:
+  slot_id = 1, neg_offset = -1
+  always 1 <= slot_id && slot_id <= 255
+  always -100 <= neg_offset && neg_offset <= -1
+"#;
+        let parsed_priv =
+            parse_omega_entity_intervals(private_omega).expect("private entity must parse");
+        assert_eq!(parsed_priv.boundary, TypeBoundary::PrivateInternal);
+
+        let priv_gen =
+            emit_stage6_bitwidth_rust(private_omega).expect("private niche emission must succeed");
+        assert!(
+            priv_gen
+                .rust_no_std_lib_rs
+                .contains("pub slot_id: core::num::NonZeroU8,")
+        );
+        assert!(
+            priv_gen
+                .rust_no_std_lib_rs
+                .contains("pub neg_offset: core::num::NonZeroI8,")
+        );
+        assert!(
+            priv_gen
+                .rust_no_std_lib_rs
+                .contains("core::num::NonZeroU8::new(")
+        );
+        assert!(
+            priv_gen
+                .rust_no_std_lib_rs
+                .contains("i128::from(self.slot_id.get())")
+        );
+
+        let wire_gen = emit_stage6_bitwidth_rust_with_boundary(
+            private_omega,
+            TypeBoundary::WireOrFfiOrPort,
+            false,
+        )
+        .expect("wire boundary emission must succeed");
+        assert!(wire_gen.rust_no_std_lib_rs.contains("pub slot_id: u8,"));
+        assert!(wire_gen.rust_no_std_lib_rs.contains("pub neg_offset: i8,"));
+        assert!(!wire_gen.rust_no_std_lib_rs.contains("NonZero"));
+
+        let port_marked_omega = r#"
+@port
+WireSlot:
+  slot_id = 1, neg_offset = -1
+  always 1 <= slot_id && slot_id <= 255
+  always -100 <= neg_offset && neg_offset <= -1
+"#;
+        let parsed_port =
+            parse_omega_entity_intervals(port_marked_omega).expect("@port entity must parse");
+        assert_eq!(parsed_port.boundary, TypeBoundary::WireOrFfiOrPort);
+
+        let port_gen =
+            emit_stage6_bitwidth_rust(port_marked_omega).expect("@port emission must succeed");
+        assert!(port_gen.rust_no_std_lib_rs.contains("pub slot_id: u8,"));
+        assert!(port_gen.rust_no_std_lib_rs.contains("pub neg_offset: i8,"));
+        assert!(!port_gen.rust_no_std_lib_rs.contains("NonZero"));
     }
 }

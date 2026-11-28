@@ -154,13 +154,32 @@ impl AffinityPackReport {
 
     /// Renders a deterministic `#[repr(C)]` Rust layout sketch showing bucket
     /// boundaries, `CachePadded<T>` isolation wrappers, and field byte offsets.
+    ///
+    /// By default (`explicit_cache_line_align_opt_in = false`), `#[repr(align(64))]`
+    /// is never blindly emitted on single-writer structs; `#[repr(align(128))]` is
+    /// emitted only when multi-core `write_contended` fields (`cache_padded_fields`)
+    /// are present.
     #[must_use]
     pub fn render_rust_layout_sketch(&self) -> String {
+        self.render_rust_layout_sketch_with_opt_in(false)
+    }
+
+    /// Renders a deterministic `#[repr(C)]` Rust layout sketch with an explicit
+    /// multi-core contention / PGO opt-in gate for `#[repr(align(64))]`.
+    #[must_use]
+    pub fn render_rust_layout_sketch_with_opt_in(
+        &self,
+        explicit_cache_line_align_opt_in: bool,
+    ) -> String {
         let mut out = String::new();
         out.push_str("#[repr(C)]\n");
-        if self.struct_align_bytes >= CONTENDED_ISOLATION_BYTES {
+        if !self.cache_padded_fields.is_empty()
+            && self.struct_align_bytes >= CONTENDED_ISOLATION_BYTES
+        {
             out.push_str("#[repr(align(128))]\n");
-        } else if self.struct_align_bytes >= CACHE_LINE_BYTES {
+        } else if explicit_cache_line_align_opt_in
+            && self.struct_align_bytes >= CACHE_LINE_BYTES
+        {
             out.push_str("#[repr(align(64))]\n");
         }
         out.push_str("pub struct ");
@@ -1190,7 +1209,31 @@ mod tests {
 
         let sketch = report.render_rust_layout_sketch();
         assert!(sketch.contains("#[repr(C)]"));
+        assert!(sketch.contains("#[repr(align(128))]"));
+        assert!(!sketch.contains("#[repr(align(64))]"));
         assert!(sketch.contains("pub struct PipelineCtx"));
         assert!(sketch.contains("CachePadded<[u8; 8]>"));
+    }
+
+    #[test]
+    fn test_single_writer_sketch_forbids_blind_align64_unless_explicitly_opted_in() {
+        let fields = vec![
+            mk_field("hot_a", 32, 8, false, 1_000),
+            mk_field("hot_b", 32, 8, false, 1_000),
+            mk_field("cold_a", 32, 8, false, 10),
+        ];
+        let edges = vec![mk_edge("hot_a", "hot_b", 5_000)];
+
+        let report = pack_struct_by_cache_affinity("SingleWriterState", &fields, &edges);
+        assert!(report.cache_padded_fields.is_empty());
+        assert!(report.struct_align_bytes >= CACHE_LINE_BYTES);
+
+        let default_sketch = report.render_rust_layout_sketch();
+        assert!(default_sketch.contains("#[repr(C)]"));
+        assert!(!default_sketch.contains("#[repr(align(64))]"));
+        assert!(!default_sketch.contains("#[repr(align(128))]"));
+
+        let opt_in_sketch = report.render_rust_layout_sketch_with_opt_in(true);
+        assert!(opt_in_sketch.contains("#[repr(align(64))]"));
     }
 }

@@ -111,7 +111,7 @@ fn lowers_records_enums_and_exhaustive_match_with_derives() {
 }
 
 #[test]
-fn lowers_design_state_machine_with_align_64_and_guards() {
+fn lowers_design_state_machine_without_blind_align_64_and_with_guards() {
     let src = r#"
         design EscrowVault {
             state buyer: Int = 1000;
@@ -136,7 +136,8 @@ fn lowers_design_state_machine_with_align_64_and_guards() {
     let artifact = emit_program_rust0("gift_escrow_sm", &prog).expect("rust0 emit");
 
     assert!(artifact.lib_rs.starts_with("#![forbid(unsafe_code)]"));
-    assert!(artifact.lib_rs.contains("#[repr(C)]\n#[repr(align(64))]"));
+    assert!(artifact.lib_rs.contains("#[repr(C)]"));
+    assert!(!artifact.lib_rs.contains("align(64)"));
     assert!(artifact.lib_rs.contains("pub struct StepScratch"));
     assert!(artifact.lib_rs.contains("pub struct EscrowVaultState"));
     assert!(artifact.lib_rs.contains("pub enum EscrowVaultEvent"));
@@ -470,4 +471,64 @@ fn aligns_mixed_scale_decimals_and_rejects_undeclared_effects() {
     let err = emit_program_rust0("gift_bad_eff", &bad_eff_prog)
         .expect_err("undeclared effect perform must fail compilation");
     assert!(err.contains("E-EFF-UNDECLARED"));
+}
+
+#[test]
+fn synthesizes_closed_internal_error_union_without_from_glue() {
+    let src = r#"
+        type StorageError = DiskFull | Timeout;
+        type AuthError = Expired | Denied;
+
+        fn check_storage(ok: Bool) -> StorageError {
+            if ok {
+                StorageError.Timeout
+            } else {
+                StorageError.DiskFull
+            }
+        }
+
+        fn check_auth(ok: Bool) -> AuthError {
+            if ok {
+                AuthError.Expired
+            } else {
+                AuthError.Denied
+            }
+        }
+    "#;
+
+    let prog = crate::parse(src).expect("valid multi-error Gift program");
+    let artifact = emit_program_rust0("gift_transfer_ops", &prog).expect("rust0 emit");
+
+    assert!(artifact.lib_rs.starts_with("#![forbid(unsafe_code)]"));
+    assert!(
+        artifact
+            .lib_rs
+            .contains("pub enum GiftTransferOpsInternalError {")
+    );
+    assert!(artifact.lib_rs.contains("Storage(StorageError),"));
+    assert!(artifact.lib_rs.contains("Auth(AuthError),"));
+    assert!(artifact.lib_rs.contains(
+        "#[cold]\n    #[inline(never)]\n    #[must_use]\n    pub const fn lift_storage(err: StorageError) -> Self {"
+    ));
+    assert!(artifact.lib_rs.contains(
+        "#[cold]\n    #[inline(never)]\n    #[must_use]\n    pub const fn lift_auth(err: AuthError) -> Self {"
+    ));
+    assert!(
+        artifact
+            .lib_rs
+            .contains("impl core::error::Error for GiftTransferOpsInternalError {}")
+    );
+    assert!(
+        artifact
+            .lib_rs
+            .contains("impl core::fmt::Display for StorageError {")
+    );
+    assert!(
+        artifact
+            .lib_rs
+            .contains("impl core::fmt::Display for AuthError {")
+    );
+    assert!(!artifact.lib_rs.contains("impl From<"));
+    assert!(!artifact.lib_rs.contains("#[non_exhaustive]"));
+    assert!(artifact.hot_path_zero_alloc);
 }

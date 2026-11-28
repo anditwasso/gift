@@ -21,7 +21,7 @@
 //!
 //!   Zero non-deterministic hash collections (`HashMap`, `HashSet`, `RandomState`).
 //!
-//!   Cache-line alignment (`#[repr(C)]` + `#[repr(align(64))]`) on emitted `design` state structs.
+//!   Deterministic `#[repr(C)]` layout on emitted `design` state structs (with optional opt-in `#[repr(align(64))]` for multi-core contention lines).
 //!
 //!   Extreme `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`).
 
@@ -149,7 +149,7 @@ pub fn audit_emitted_rust_artifact(
         }
     }
 
-    // 7. Cache-line-aligned (`#[repr(C)]` + `#[repr(align(64))]`) design state structs.
+    // 7. Deterministic `#[repr(C)]` layout on design state structs (optional opt-in `#[repr(align(64))]`).
     let cache_line_aligned_designs = if has_designs {
         let design_issues = check_design_cache_line_alignment(&stripped_lines);
         if design_issues.is_empty() {
@@ -269,8 +269,9 @@ fn check_borrow_first_str_params(stripped_lines: &[String]) -> Vec<String> {
     issues
 }
 
-/// Verifies that emitted `design` state structs (and `StepScratch` when present) carry both
-/// `#[repr(C)]` and `#[repr(align(64))]`.
+/// Verifies that emitted `design` state structs (and `StepScratch` when present) carry
+/// `#[repr(C)]`. Single-writer state machines are NOT failed for omitting blind
+/// `#[repr(align(64))]`, which is allowed only as an explicit multi-core contention opt-in.
 fn check_design_cache_line_alignment(stripped_lines: &[String]) -> Vec<String> {
     let mut issues = Vec::new();
 
@@ -324,7 +325,7 @@ fn check_design_cache_line_alignment(stripped_lines: &[String]) -> Vec<String> {
         pending_attrs.clear();
     }
 
-    // Determine the set of design state structs that must be 64-byte cache-line aligned.
+    // Determine the set of design state structs that must carry deterministic `#[repr(C)]` layout.
     let mut target_structs: BTreeSet<String> = step_impl_structs;
     if struct_attrs.contains_key("StepScratch") {
         target_structs.insert("StepScratch".to_owned());
@@ -339,7 +340,7 @@ fn check_design_cache_line_alignment(stripped_lines: &[String]) -> Vec<String> {
 
     if target_structs.is_empty() {
         issues.push(
-            "design program emitted no cache-line-aligned state struct (`pub struct <Name>State`)"
+            "design program emitted no `#[repr(C)]` state struct (`pub struct <Name>State`)"
                 .to_owned(),
         );
         return issues;
@@ -353,7 +354,6 @@ fn check_design_cache_line_alignment(stripped_lines: &[String]) -> Vec<String> {
             continue;
         };
         let mut has_repr_c = false;
-        let mut has_align_64 = false;
         for attr in attrs {
             let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
             if compact.contains("#[repr(C)]")
@@ -362,18 +362,10 @@ fn check_design_cache_line_alignment(stripped_lines: &[String]) -> Vec<String> {
             {
                 has_repr_c = true;
             }
-            if compact.contains("#[repr(align(64))]") || compact.contains("align(64)") {
-                has_align_64 = true;
-            }
         }
         if !has_repr_c {
             issues.push(format!(
                 "design state struct `{struct_name}` is missing `#[repr(C)]`"
-            ));
-        }
-        if !has_align_64 {
-            issues.push(format!(
-                "design state struct `{struct_name}` is missing `#[repr(align(64))]`"
             ));
         }
     }
@@ -750,19 +742,38 @@ mod tests {
             report.violations
         );
 
-        // Synthetic design missing `#[repr(align(64))]` must fail cache-line alignment.
-        let unaligned_design = make_synthetic_artifact(
+        // Single-writer `#[repr(C)]` design without blind `#[repr(align(64))]` must PASS.
+        let single_writer_design = make_synthetic_artifact(
             "#![forbid(unsafe_code)]\n#[repr(C)]\npub struct VaultState { pub bal: i128 }\nimpl VaultState { pub fn step_in_place(&mut self) {} }\n",
             &clean_release_cargo_toml(),
         );
-        let bad_report = audit_emitted_rust_artifact(&unaligned_design, true);
+        let sw_report = audit_emitted_rust_artifact(&single_writer_design, true);
+        assert!(sw_report.cache_line_aligned_designs);
+        assert_eq!(sw_report.quality_score_bps, 10_000);
+        assert!(sw_report.violations.is_empty());
+
+        // Explicit multi-core opt-in `#[repr(C)] #[repr(align(64))]` must also PASS.
+        let aligned_design = make_synthetic_artifact(
+            "#![forbid(unsafe_code)]\n#[repr(C)]\n#[repr(align(64))]\npub struct VaultState { pub bal: i128 }\nimpl VaultState { pub fn step_in_place(&mut self) {} }\n",
+            &clean_release_cargo_toml(),
+        );
+        let aligned_report = audit_emitted_rust_artifact(&aligned_design, true);
+        assert!(aligned_report.cache_line_aligned_designs);
+        assert_eq!(aligned_report.quality_score_bps, 10_000);
+
+        // Synthetic design missing `#[repr(C)]` must fail layout check.
+        let missing_repr_c = make_synthetic_artifact(
+            "#![forbid(unsafe_code)]\npub struct VaultState { pub bal: i128 }\nimpl VaultState { pub fn step_in_place(&mut self) {} }\n",
+            &clean_release_cargo_toml(),
+        );
+        let bad_report = audit_emitted_rust_artifact(&missing_repr_c, true);
         assert!(!bad_report.cache_line_aligned_designs);
         assert_eq!(bad_report.quality_score_bps, 8_750);
         assert!(
             bad_report
                 .violations
                 .iter()
-                .any(|v| v.contains("#[repr(align(64))]"))
+                .any(|v| v.contains("#[repr(C)]"))
         );
     }
 

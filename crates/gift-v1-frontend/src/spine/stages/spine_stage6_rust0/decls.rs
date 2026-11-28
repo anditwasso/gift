@@ -8,8 +8,15 @@ use super::analysis::{
 };
 use super::expr_emit::emit_expr;
 use super::stmt_emit::{emit_block_contents, emit_owned_return_expr};
-use super::types::{is_type_copy_resolved, lower_type, will_backend_borrow_first};
+use super::types::{
+    is_bytes_rust_ty, is_type_copy_resolved, lower_cow_str_return_ty, lower_type,
+    will_backend_borrow_first,
+};
 use super::{EffectOpSig, FnCallSig, LowerCtx, LowerState};
+use crate::rust0_borrow_elision::{
+    CowGatePolicy, CowSynthesisDecision, analyze_cow_str_eligibility,
+};
+use crate::rust0_lifetime_elision::{BorrowKind, BorrowParam, FnBorrowSig, infer_fn_lifetimes};
 use crate::rust0_master_backend::{BackendDesignSpec, BackendFnSpec};
 use crate::{DesignDecl, DesignOnDecl, FnDecl, Program, Type};
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,7 +103,7 @@ pub(super) fn lower_fn_decl(
                 borrowed_str_params.insert(p.name.clone());
             } else {
                 borrowed_non_str_params.insert(p.name.clone());
-                if is_vec_ty(&rust_ty) {
+                if is_vec_ty(&rust_ty) || is_bytes_rust_ty(&rust_ty) {
                     borrowed_vec_params.insert(p.name.clone());
                 } else if is_type_copy_resolved(&p.ty, copy_record_names, enum_names) {
                     borrowed_copy_params.insert(p.name.clone());
@@ -106,8 +113,9 @@ pub(super) fn lower_fn_decl(
         params.push((p.name.clone(), rust_ty, is_mutated));
     }
 
-    let return_ty = lower_type(&func.ret_ty)?;
+    let mut return_ty = lower_type(&func.ret_ty)?;
     let fn_returns_string = is_owned_string_ty(&return_ty);
+    let fn_returns_result = return_ty.starts_with("Result<") && return_ty.ends_with('>');
     let has_eff = !func.effects.is_empty();
 
     let ctx = LowerCtx {
@@ -122,6 +130,7 @@ pub(super) fn lower_fn_decl(
         borrowed_str_params,
         borrowed_vec_params,
         fn_returns_string,
+        fn_returns_result,
         fn_effects: func.effects.clone(),
         has_eff,
         design_fields: BTreeSet::new(),
@@ -153,6 +162,43 @@ pub(super) fn lower_fn_decl(
         &mut body_out,
     )?;
 
+    let body_src = body_out.trim_end().to_owned();
+    let cow_policy = CowGatePolicy::default();
+    if fn_returns_string && !ctx.borrowed_str_params.is_empty() {
+        for param_name in &ctx.borrowed_str_params {
+            if let CowSynthesisDecision::SynthesizeCowStr { .. } =
+                analyze_cow_str_eligibility(&body_src, param_name, &return_ty, &cow_policy)
+            {
+                let cow_ret = lower_cow_str_return_ty().to_owned();
+                let borrow_sig = build_fn_borrow_sig(
+                    &func.name,
+                    &params,
+                    &ctx,
+                    Some(cow_ret),
+                    BorrowKind::Shared,
+                    BTreeSet::from([param_name.clone()]),
+                );
+                let _inferred = infer_fn_lifetimes(&borrow_sig);
+                break;
+            }
+        }
+    } else if return_ty.starts_with('&') || return_ty.contains("Cow<'_,") {
+        let borrow_sig = build_fn_borrow_sig(
+            &func.name,
+            &params,
+            &ctx,
+            Some(return_ty.clone()),
+            BorrowKind::Shared,
+            ctx.borrowed_params.clone(),
+        );
+        let inferred = infer_fn_lifetimes(&borrow_sig);
+        if inferred.elided
+            && let Some(annotated_ret) = inferred.annotated_return_ty
+        {
+            return_ty = annotated_ret;
+        }
+    }
+
     Ok((
         BackendFnSpec {
             name: func.name.clone(),
@@ -160,10 +206,52 @@ pub(super) fn lower_fn_decl(
             return_ty,
             effects: func.effects.clone(),
             is_pure: !has_eff,
-            proof_erased_body: body_out.trim_end().to_owned(),
+            proof_erased_body: body_src,
         },
         state.needs_decimal_rescale,
     ))
+}
+
+/// Builds a [`FnBorrowSig`] from lowered parameter metadata for D2 lifetime elision.
+fn build_fn_borrow_sig(
+    fn_name: &str,
+    params: &[(String, String, bool)],
+    ctx: &LowerCtx<'_>,
+    return_ty: Option<String>,
+    return_borrow_kind: BorrowKind,
+    return_provenance: BTreeSet<String>,
+) -> FnBorrowSig {
+    let mut borrow_params = Vec::with_capacity(params.len());
+    for (p_name, p_ty, is_mutated) in params {
+        if *is_mutated {
+            if p_ty.trim().starts_with("&mut ") {
+                borrow_params.push(BorrowParam::mutable(p_name.clone(), p_ty.clone()));
+            } else {
+                borrow_params.push(BorrowParam::owned(p_name.clone(), p_ty.clone()));
+            }
+        } else if ctx.borrowed_str_params.contains(p_name) {
+            borrow_params.push(BorrowParam::shared(p_name.clone(), "&str"));
+        } else if ctx.borrowed_params.contains(p_name) {
+            let borrowed_ty = if is_bytes_rust_ty(p_ty) {
+                "&[u8]".to_owned()
+            } else if p_ty.trim().starts_with('&') {
+                p_ty.clone()
+            } else {
+                format!("&{p_ty}")
+            };
+            borrow_params.push(BorrowParam::shared(p_name.clone(), borrowed_ty));
+        } else {
+            borrow_params.push(BorrowParam::owned(p_name.clone(), p_ty.clone()));
+        }
+    }
+
+    FnBorrowSig {
+        fn_name: fn_name.to_owned(),
+        params: borrow_params,
+        return_ty,
+        return_borrow_kind,
+        return_provenance,
+    }
 }
 
 /// Lowers a single `DesignDecl` into a `BackendDesignSpec`.
@@ -258,6 +346,7 @@ fn lower_design_transition(
         borrowed_str_params: BTreeSet::new(),
         borrowed_vec_params: BTreeSet::new(),
         fn_returns_string: false,
+        fn_returns_result: false,
         fn_effects: BTreeSet::new(),
         has_eff: false,
         design_fields: design_fields.clone(),

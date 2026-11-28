@@ -25,7 +25,7 @@
 //!    Rust-0 source code scoring `wrapping_*` vs `checked_*`, `.clone()`,
 //!    `Vec::new` / `Box::new` heap allocations, `dyn ` trait objects,
 //!    `match` / `if` branch sites, `chunks_exact` vectorized slices,
-//!    `#[repr(align(128))]` / `#[repr(C, align(64))]` cache-line alignment,
+//!    explicitly opted-in multi-core/PGO `#[repr(align(128))]` / `#[repr(C, align(64))]` cache-line alignment,
 //!    and `const fn` compile-time evaluability.
 //!
 //!   **`pareto_dominates` & `compare_baseline_vs_optimized_speed`**: strict
@@ -77,8 +77,9 @@ pub const CYCLES_BRANCH_SITE: u64 = 3;
 /// Estimated cycle saving per `chunks_exact` / `chunks_exact_mut` vectorizable loop.
 pub const CYCLES_CHUNKS_EXACT_SAVING: u64 = 6;
 
-/// Estimated cycle saving per cache-line alignment attribute
-/// (`#[repr(align(128))]`, `#[repr(C, align(64))]`, etc.).
+/// Estimated cycle saving per explicitly opted-in multi-core/PGO cache-line
+/// alignment attribute (`#[repr(align(128))]`, opted-in `#[repr(C, align(64))]`).
+/// Blind `align(64)` on single-writer structs receives zero saving.
 pub const CYCLES_ALIGNED_REPR_SAVING: u64 = 8;
 
 /// Estimated cycle saving per `const fn` compile-time evaluable function.
@@ -309,7 +310,9 @@ pub struct Rust0SpeedFeatureCounts {
     pub if_exprs: u64,
     /// Count of `chunks_exact` / `chunks_exact_mut` calls.
     pub chunks_exact_calls: u64,
-    /// Count of cache-line alignment attributes (`#[repr(align(128))]`, `#[repr(C, align(64))]`, etc.).
+    /// Count of explicitly opted-in multi-core/PGO cache-line alignment attributes
+    /// (`#[repr(align(128))]`, opted-in `#[repr(C, align(64))]`). Blind `align(64)` on
+    /// single-writer structs is not credited.
     pub aligned_repr_attrs: u64,
     /// Count of `const fn` declarations.
     pub const_fn_decls: u64,
@@ -446,7 +449,7 @@ pub const fn speed_cost_to_score_bps(cost: &SpeedCostVector) -> u64 {
 pub fn analyze_rust0_speed_features(rust_source: &str) -> Rust0SpeedFeatureCounts {
     let cleaned = strip_comments_and_strings(rust_source);
     let mut counts = Rust0SpeedFeatureCounts {
-        aligned_repr_attrs: count_aligned_repr_attrs(&cleaned),
+        aligned_repr_attrs: count_aligned_repr_attrs(rust_source, &cleaned),
         inline_hints: count_attr_prefix(&cleaned, "#[inline"),
         cold_hints: count_attr_exact(&cleaned, "#[cold]"),
         ..Rust0SpeedFeatureCounts::default()
@@ -1159,9 +1162,25 @@ fn extract_normalized_attrs(cleaned: &str) -> Vec<String> {
     attrs
 }
 
-/// Counts cache-line alignment attributes such as `#[repr(align(128))]`,
-/// `#[repr(C, align(64))]`, `#[repr(align(64))]`, and `#[repr(C, align(128))]`.
-fn count_aligned_repr_attrs(cleaned: &str) -> u64 {
+/// Returns `true` iff the source explicitly opts into multi-core contention or
+/// PGO cache-line alignment (`@cache-align-opt-in`, `@pgo-cache-align`,
+/// `@multi-core-contended`, `CachePadded`, or `Atomic*` types).
+fn has_explicit_cache_align_opt_in(raw_source: &str, cleaned: &str) -> bool {
+    raw_source.contains("@cache-align-opt-in")
+        || raw_source.contains("@pgo-cache-align")
+        || raw_source.contains("@multi-core-contended")
+        || cleaned.contains("CachePadded")
+        || cleaned.contains("Atomic")
+}
+
+/// Counts cache-line alignment attributes (`#[repr(align(128))]`,
+/// `#[repr(C, align(64))]`, `#[repr(align(64))]`, `#[repr(C, align(128))]`)
+/// strictly when gated by explicit multi-core contention or PGO opt-in.
+/// Blind `align(64)` on single-writer state structs is never credited.
+fn count_aligned_repr_attrs(raw_source: &str, cleaned: &str) -> u64 {
+    if !has_explicit_cache_align_opt_in(raw_source, cleaned) {
+        return 0;
+    }
     let attrs = extract_normalized_attrs(cleaned);
     let mut count: u64 = 0;
     for attr in attrs {
@@ -1322,7 +1341,6 @@ mod tests {
         "#;
 
         let optimized = r#"
-            #[repr(C, align(64))]
             pub struct Accumulator {
                 pub total: u64,
             }
@@ -1345,7 +1363,7 @@ mod tests {
         assert_eq!(report.baseline_cost.dynamic_dispatches, 1);
         assert_eq!(report.optimized_cost.dynamic_dispatches, 0);
         assert_eq!(report.optimized_features.chunks_exact_calls, 1);
-        assert_eq!(report.optimized_features.aligned_repr_attrs, 1);
+        assert_eq!(report.optimized_features.aligned_repr_attrs, 0);
         assert!(report.heap_alloc_delta < 0);
         assert!(report.dynamic_dispatch_delta < 0);
         assert!(report.speedup_bps > 5_000);
@@ -1369,7 +1387,29 @@ mod tests {
             }
         "#;
 
-        let aligned = r#"
+        // Blind align(64)/align(128) on single-writer structs without multi-core/PGO opt-in
+        // must NOT be credited as a speed win.
+        let blind_aligned = r#"
+            #[repr(align(128))]
+            pub struct HotCounter {
+                pub value: u64,
+            }
+            #[repr(C, align(64))]
+            pub struct ColdCounter {
+                pub value: u64,
+            }
+            pub fn bump(c: &mut HotCounter) -> u64 {
+                c.value = c.value.wrapping_add(1);
+                c.value
+            }
+        "#;
+        let blind_report = compare_baseline_vs_optimized_speed(unaligned, blind_aligned);
+        assert_eq!(blind_report.optimized_features.aligned_repr_attrs, 0);
+        assert_eq!(blind_report.speedup_bps, 0);
+
+        // Explicit multi-core contention / PGO opt-in credits cache-line alignment.
+        let opted_in_aligned = r#"
+            // @cache-align-opt-in
             #[repr(align(128))]
             pub struct HotCounter {
                 pub value: u64,
@@ -1384,7 +1424,7 @@ mod tests {
             }
         "#;
 
-        let report = compare_baseline_vs_optimized_speed(unaligned, aligned);
+        let report = compare_baseline_vs_optimized_speed(unaligned, opted_in_aligned);
         assert_eq!(report.baseline_features.aligned_repr_attrs, 0);
         assert_eq!(report.optimized_features.aligned_repr_attrs, 2);
         assert!(report.l1d_cache_line_delta < 0);

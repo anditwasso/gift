@@ -235,7 +235,7 @@ pub fn verify_settlement_engine() -> Result<FlagshipProgramVerdict, String> {
 
 /// Verifies `02_verified_escrow_design.gift`: Stages 0–5 with live Wall 2 `GFC1`
 /// conservation proof for `EscrowVault`, `10,000 bps` quality audit
-/// (`#[repr(C)] #[repr(align(64))]`), 5,000-step (`100 × 50`) `SplitMix64` DST
+/// (`#[repr(C)]` single-writer layout), 5,000-step (`100 × 50`) `SplitMix64` DST
 /// simulation, wire bundle roundtrip, and Stage 6B `gift-vm` execution.
 pub fn verify_verified_escrow_design() -> Result<FlagshipProgramVerdict, String> {
     let file_name = "02_verified_escrow_design.gift";

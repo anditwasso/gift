@@ -153,7 +153,7 @@ abbrev g21UniversalQuotientCompletenessProp : Prop :=
 
 /-- Pillar `G-21`: Target-language-derived syntax quotient completeness, zero-conditional-entropy
     strict Pareto optimality across all 6 compilation targets, 11 derivable mechanical taxes,
-    6 irreducible Selective Control coordinates, 3 mechanization tiers, and 8 human intent red lines
+    6 irreducible Selective Control coordinates, 3 mechanization tiers, and 9 human intent red lines
     with constructive non-dominance counterexamples (`Gift68`). -/
 theorem g21_universal_quotient_completeness : g21UniversalQuotientCompletenessProp :=
   ⟨@Gift.TargetQuotient.universal_target_derived_syntax_optimality,

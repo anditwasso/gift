@@ -112,7 +112,7 @@ covers_goals: []
 | **验证器 · CHC / 循环不变式** | 约束霍恩子句（CHC）不动点合成、跨模块 Assume–Guarantee 归纳不变式与自动秩函数搜索 | 半可判定（递归可枚举，无停机保证） | 无统一时间上界 | `Law 1`, `HB-01`, `HB-05` | 受硬超时截断；未收敛时要求人类显式书写 `always`/`keep` 不变式、显式 `decreases m` 良基测度或转入外部 Lean 4 证明槽 |
 | **验证器 · 非线性算术（`QF_NIA`）** | 一般无界整数多项式约束与非线性费率/乘积不变量判定 | 不可判定（Hilbert 第十问题 / Matiyasevich 定理） | 不可判定 | `Law 1`, `HB-01` | 强制报 `E-VER-NONLINEAR-UNPROVED`；通过有界区间收紧、显式 `round(...)`、运行期 `check` 守卫或 `decide("reason")` 显式升级 |
 | **优化器 · 静态优化与布局** | Perceus `rc == 1` 原地复用、SSA 支配分析、死代码/溢出检查擦除、对齐降序 `#[repr(C)]` 与 `core_m0` 双缓冲 | 确定性可判定（保守充分条件） | P（线性至 $O(n \log n)$ / $O(n^2)$ 数据流不动点） | `Law 4`, `HB-06`, `HIR-06`–`HIR-08` | 遵循 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](../architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4` 三级机械化分诊；保守静态条件或红线门禁不满足时回退至安全拷贝、受检算术或标准布局，严禁破坏行为精化双模拟与 `§6` 人类意图红线 |
-| **优化器 · 全局最优代码生成** | 任意程序在所有语义等价变换中的全局最短/最快指令序列与寄存器最优着色 | 寄存器着色为 NP-complete；全局语义等价最优为不可判定（Rice 定理） | NP-complete / 不可判定 | `Law 1`, `Law 4`, `HB-06`, `HIR-05`–`HIR-08` | 归入 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](../architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4` `EXPLICIT_HUMAN_CHOICE_OR_LLVM`；算法/布局/ABI 权衡留归人类显式选择（`§6`），底层寄存器着色/指令调度与 SIMD 委派宿主机 `rustc`/LLVM（`DEL-01`/`DEL-08`）并由三路 DDC 守门 |
+| **优化器 · 全局最优代码生成** | 任意程序在所有语义等价变换中的全局最短/最快指令序列与寄存器最优着色 | 寄存器着色为 NP-complete；全局语义等价最优为不可判定（Rice 定理） | NP-complete / 不可判定 | `Law 1`, `Law 4`, `HB-06`, `HIR-05`–`HIR-09` | 归入 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](../architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4`–`§2.5` `EXPLICIT_HUMAN_CHOICE_OR_LLVM`；算法/布局/ABI/宏观架构权衡留归人类显式选择（`§6`），底层寄存器着色/指令调度与 SIMD 委派宿主机 `rustc`/LLVM（`DEL-01`/`DEL-08`）并由三路 DDC 守门 |
 | **反编译器 · 句法/控制流提升** | 外部源语言（Rust/Go/TS/Solidity 等）AST 解析、SSA 控制流重构与确定性机械语法映射 | 确定性可判定 | $O(n)$ 至 P | `Law 2`, `HB-08` | 遇到不可映射的动态反射、裸指针或未定义宏时，静态隔离至 Zone C `port` 封装壳或生成显式 `decide("lift: ...")` 待决洞 |
 | **反编译器 · 通用语义等价提升** | 对任意图灵完备外部程序自动反编译为完全等价的纯 Zone A/B Gift 规约并恢复全部隐含业务不变式 | 不可判定（Rice 定理 + 规约–意图鸿沟） | 不可判定 | `Law 1`, `Law 3`, `HB-01`, `HB-02`, `HB-07` | **严禁宣称全自动无损语义反编译**：仅允许受限可判定子集自动提升；其余部分强制封装为 Zone C FFI + `Untrusted<T>`，并通过 `decide("reason")`、外部 SMT/Lean 证据槽与 Shadow Oracle 黑盒差分回放（`GFTREC01`）逐项收口 |
 
@@ -138,18 +138,18 @@ covers_goals: []
 - **禁止 `Cancel`/`Halt` 降格重试**：受 `Law 5` 约束，`Outcome::Cancel`（可能已部分提交）与 `Outcome::Halt`（不可恢复故障）永久禁止自动重试或降格为 `Outcome::Fail`。
 - **禁止循环信任证明闭环**：受 `Law 3` 与 `Law 4` 约束，任何由 LLM 或启发式代理生成的提案、引理或反编译结果均须独立通过 Wall 2 `GFC1 v2` 复验或人类显式审批，不得以生成方自检替代独立核验。
 
-## 6. 八条人类意图红线宪法（Complete 8 Human-Intent Red Lines · `HIR-01`–`HIR-08`）
+## 6. 九条人类意图红线宪法（Complete 9 Human-Intent Red Lines · `HIR-01`–`HIR-09`）
 
-本节确立全仓唯一的**八条人类意图红线（`HIR-01`–`HIR-08`）**规范真源，由 5 条既有核心意图红线（`HIR-01`–`HIR-05`）与 3 条新锁定工程红线（`HIR-06`–`HIR-08`）共同构成。凡落入 `HIR-01`–`HIR-08` 的语义与权衡决策，均属于**不可由编译器静默机械化替代的人类主权边界**；所有架构与代码生成文档（含 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](../architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) 与 [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](../architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md)）均**必须**引用本节，不得另行复写红线主表。
+本节确立全仓唯一的**九条人类意图红线（`HIR-01`–`HIR-09`）**规范真源，由 5 条既有核心意图红线（`HIR-01`–`HIR-05`）、3 条 Rust-0 工程红线（`HIR-06`–`HIR-08`）与 1 条宏观架构拓扑红线（`HIR-09`）共同构成。凡落入 `HIR-01`–`HIR-09` 的语义与权衡决策，均属于**不可由编译器静默机械化替代的人类主权边界**；所有架构与代码生成文档（含 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](../architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) 与 [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](../architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md)）均**必须**引用本节，不得另行复写红线主表。
 
 ### 6.1 规范定位与 `Gift68` 可派生机械税的对偶关系
 
 在 [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) 建立的观测商分解下，编译器机械化边界严格呈对偶闭合：
 
 - **可消除机械税域（必须机械化）**：`Gift68` 形式化的 11 项零条件熵 `DerivableTax`（详见 [`ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md) `§1.4`），属于目标纤维冗余，编译器**必须**自动综合消除。
-- **人类意图红线域（严禁静默机械化）**：`HIR-01`–`HIR-08` 覆盖不可约领域语义、物理访问权衡、失败可观测性与跨版本契约稳定性；若编译器在缺乏显式人类声明或可验证门禁的前提下擅自改写，即构成对 `Law 1`、`Law 3`、`Law 4` 或 `Law 5` 的实质违背。
+- **人类意图红线域（严禁静默机械化）**：`HIR-01`–`HIR-09` 覆盖不可约领域语义、物理访问权衡、失败可观测性、跨版本契约稳定性与宏观架构演化拓扑；若编译器在缺乏显式人类声明或可验证门禁的前提下擅自改写，即构成对 `Law 1`、`Law 3`、`Law 4` 或 `Law 5` 的实质违背。
 
-### 6.2 八条人类意图红线唯一权威总表（`HIR-01`–`HIR-08`）
+### 6.2 九条人类意图红线唯一权威总表（`HIR-01`–`HIR-09`）
 
 | 红线编号 | 规范名称 | 锁定分组 | 定律与诚实边界锚点 | 严禁静默机械化行为（MUST NOT） | 强制显式表层或契约出口（MUST） |
 | :---: | :--- | :---: | :---: | :--- | :--- |
@@ -158,18 +158,20 @@ covers_goals: []
 | **`HIR-03`** | **效应权限、三区隔离与安全/污点边界**（Effects, Zones & Security/Authority） | 既有 5 条 | `Law 3`, `Law 4`, `HB-02` | 严禁静默扩大 `! Effect` 权限集、跨 Zone A/B/C 自动迁移代码、剥离 `Untrusted<T>`/`Secret<T>` 污点或绕过 HITL 审批阈值。 | 须通过显式 `! Effect`、`port`、`HostAdapterContract` 与 `HumanApprovalToken` 声明。 |
 | **`HIR-04`** | **分布式协调、超时与四态恢复语义**（Coordination, Timeouts & Outcome4 Recovery） | 既有 5 条 | `Law 5`, `HB-07` | 严禁对 `Outcome::Cancel`/`Halt` 静默自动重试、凭空捏造 `within d` 超时上界或注入隐式墙钟读取。 | 须显式声明 `within d` 因果超时，并对 `Outcome<T, E>` 四态分别编写对账或终止分支。 |
 | **`HIR-05`** | **算法级语义等价替换与不可判定证明义务**（Algorithm Choice & Undecidable Proofs） | 既有 5 条 | `Law 1`, `HB-01`, `HB-04` | 严禁以不同渐近复杂度或行为特征的算法静默替换原实现，严禁擦除 `decide("reason")` 或将 `Unknown` 伪升为 `Proven`。 | 须由人类显式选择算法、拆解引理、保留 `decide("reason")` 或通过 `by` 槽委托 Lean 4 证明。 |
-| **`HIR-06`** | **访问模式与内存布局权衡**（Access-Pattern / Layout Trade-off） | **新锁 3 条** | `Law 4`, `HB-06` | 严禁静默将 `AoS` 翻转为 `SoA`、静默变更容器/索引访问拓扑（如 `BTreeMap` / `SmallLinearMap` / 稠密数组互换）、静默执行改变内存占用与缓存带宽帕累托前沿的 SIMD 分块或盲目施加 `align(64)` 填充。 | 访问模式与缓存行权衡须由人类显式选择，或严格限定于满足 `[limits.rust0_mechanization]` 的私有非 ABI 类型并经 PGO/BOLT 门禁显式启用。 |
-| **`HIR-07`** | **失败点可见性**（Failure-Point Visibility） | **新锁 3 条** | `Law 3`, `Law 5`, `HB-07` | 严禁静默吞并、重排、合并或隐藏源码中可观测的失败点、早退点、可失败分配或取消边界（`?`、`check ... else`、`within d`、`Outcome`），严禁将可失败操作降级为静默 panic/`.unwrap()`。 | 每个可观测失败点必须在生成代码与诊断跨度（`GFTSPAN2`）中保持一一可见，错误路径显式落入 `Result`/`Outcome` 并标注 `#[cold]`。 |
-| **`HIR-08`** | **公共 SemVer 与 ABI 稳定性**（Public SemVer / ABI Stability） | **新锁 3 条** | `Law 3`, `Law 4`, `HB-02`, `DEL-01` | 严禁静默重排导出 `pub`/`port` 的 `#[repr(C)]` 字段顺序、变更公开枚举判别值（`#[repr(u8)]`）、静默将公开函数提升为 `pub const fn`（形成不可逆 SemVer 承诺）或漂移 `GFI1.sig_hash` / `GFCBOR1` 线协议标签与墓碑。 | 公共符号签名、ABI 布局、线协议标签与 `pub const fn` 承诺均须显式锁定于源码/`port` 契约与 `GFI1` 接口哈希，受 SemVer 兼容性门禁保护。 |
+| **`HIR-06`** | **访问模式与内存布局权衡**（Access-Pattern / Layout Trade-off） | **Rust-0 3 条** | `Law 4`, `HB-06` | 严禁静默将 `AoS` 翻转为 `SoA`、静默变更容器/索引访问拓扑（如 `BTreeMap` / `SmallLinearMap` / 稠密数组互换）、静默执行改变内存占用与缓存带宽帕累托前沿的 SIMD 分块或盲目施加 `align(64)` 填充。 | 访问模式与缓存行权衡须由人类显式选择，或严格限定于满足 `[limits.rust0_mechanization]` 的私有非 ABI 类型并经 PGO/BOLT 门禁显式启用。 |
+| **`HIR-07`** | **失败点可见性**（Failure-Point Visibility） | **Rust-0 3 条** | `Law 3`, `Law 5`, `HB-07` | 严禁静默吞并、重排、合并或隐藏源码中可观测的失败点、早退点、可失败分配或取消边界（`?`、`check ... else`、`within d`、`Outcome`），严禁将可失败操作降级为静默 panic/`.unwrap()`。 | 每个可观测失败点必须在生成代码与诊断跨度（`GFTSPAN2`）中保持一一可见，错误路径显式落入 `Result`/`Outcome` 并标注 `#[cold]`。 |
+| **`HIR-08`** | **公共 SemVer 与 ABI 稳定性**（Public SemVer / ABI Stability） | **Rust-0 3 条** | `Law 3`, `Law 4`, `HB-02`, `DEL-01` | 严禁静默重排导出 `pub`/`port` 的 `#[repr(C)]` 字段顺序、变更公开枚举判别值（`#[repr(u8)]`）、静默将公开函数提升为 `pub const fn`（形成不可逆 SemVer 承诺）或漂移 `GFI1.sig_hash` / `GFCBOR1` 线协议标签与墓碑。 | 公共符号签名、ABI 布局、线协议标签与 `pub const fn` 承诺均须显式锁定于源码/`port` 契约与 `GFI1` 接口哈希，受 SemVer 兼容性门禁保护。 |
+| **`HIR-09`** | **宏观架构与演进拓扑权衡**（Macro Architecture & Evolution Topology Trade-off） | **宏观架构锁定** | `Law 3`, `Law 5`, `HB-07` | 严禁编译器静默猜测或自动切换事件溯源（Event Sourcing）与 CRUD 持久化模型、CQRS 读写分离边界、Saga 补偿拓扑、同步 RPC 与异步消息代理、单体静态分发与开放动态插件 ABI，或擅自裁决 CAP/Conway 一致性与部署边界权衡。 | 宏观架构拓扑、部署边界与一致性模型须由人类显式通过 `port`、模块/包边界、`design`/Saga 显式补偿流与外部协议契约声明（详见 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](../architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.5`）。 |
 
-### 6.3 面向 Rust-0 代码生成的三条新锁硬门禁（`HIR-06`–`HIR-08`）与 `[limits.rust0_mechanization]`
+### 6.3 面向 Rust-0 代码生成与宏观架构的硬门禁（`HIR-06`–`HIR-09`）与 `[limits.rust0_mechanization]`
 
-面向 Rust-0 代码生成后端（[`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](../architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md) 与 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](../architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4`），三条新锁红线实施以下不可旁路的 RFC 2119 工程门禁：
+面向 Rust-0 代码生成后端与架构映射层（[`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](../architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md) 与 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](../architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4`–`§2.5`），`HIR-06`–`HIR-09` 实施以下不可旁路的 RFC 2119 工程门禁：
 
 1. **访问模式与布局门禁（`HIR-06`）**：编译器 **MUST NOT** 在无显式人类声明或 PGO 门禁授权下，对结构体/集合静默实施 `AoS -> SoA` 转置、SIMD 分块重写或盲目 `#[repr(C, align(64))]` 膨胀；私有非 ABI 类型的受控缓存行重排 **MUST** 受 `gift.toml [limits.rust0_mechanization]` 预算与显式开关约束，并在超界时失效封闭回退至自然对齐降序布局。
 2. **失败点可见性门禁（`HIR-07`）**：所有代码生成优化遍（含借用消除、迭代器融合、错误降级与常量折叠）**MUST** 保持全部可观测失败点、早退顺序与 `Outcome<T, E>` 变体语义不变，**MUST NOT** 静默吸收、重排或合并跨副作用边界的失败点。
 3. **公共 SemVer/ABI 稳定性门禁（`HIR-08`）**：所有 `pub` / `port` 导出类型与函数 **MUST** 冻结其 ABI 布局与签名的语义承诺；编译器 **MUST NOT** 对公开导出函数静默添加 `pub const fn`（仅私有内部纯函数或显式声明的 `const` 公开接口允许提升），亦 **MUST NOT** 对公开 `#[repr(C)]` 结构体实施字段重排或对公开枚举静默变更判别式映射。
-4. **机械化配置锚点（`gift.toml [limits.rust0_mechanization]`）**：所有属于 `GATED_MECHANIZE` 的可调预算与显式授权开关（如 `allow_private_cache_affinity_pack`、`max_align_padding_ratio`、`allow_private_const_fn_promotion`、`pgo_profile_required_for_soa`）**SHALL** 统一收口于项目级 `gift.toml [limits.rust0_mechanization]`（遵循零硬编码魔数原则），默认全部采用保守失效封闭值。
+4. **宏观架构拓扑门禁（`HIR-09`）**：编译器 **MUST NOT** 在源码与 `port` 契约之外静默推断或重写 Event Sourcing / CRUD 形态、CQRS 读写模型切分、Saga 补偿路径、同步直调与异步队列边界、封闭静态分发与开放动态插件 ABI，或隐式弱化强一致性为最终一致性。
+5. **机械化配置锚点（`gift.toml [limits.rust0_mechanization]`）**：所有属于 `GATED_MECHANIZE` 的可调预算与显式授权开关（如 `allow_private_cache_affinity_pack`、`max_align_padding_ratio`、`allow_private_const_fn_promotion`、`pgo_profile_required_for_soa`）**SHALL** 统一收口于项目级 `gift.toml [limits.rust0_mechanization]`（遵循零硬编码魔数原则），默认全部采用保守失效封闭值。
 
 ## 知识图谱关联边
 

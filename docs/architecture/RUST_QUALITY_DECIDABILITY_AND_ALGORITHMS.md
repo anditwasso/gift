@@ -9,7 +9,7 @@
   - **端到端旗舰成品代码对照指南**：[`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](../guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)
   - **编译器渐近复杂度与代码生成质量规范**：[`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md)
   - **单主干编译器架构与 Wall 2 宪法**：[`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) · [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
-  - **诚实边界、五大定律与八条人类意图红线（`SPEC-HB-01`）**：[`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)
+  - **诚实边界、五大定律与九条人类意图红线（`SPEC-HB-01`）**：[`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)
   - **语言设计认识论与意图边界**：[`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](../guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)
 
 ## 1. 核心命题与诚实结论：并非所有 Rust 代码质量问题皆可机判
@@ -92,13 +92,23 @@ Gift 编译器拒绝“以单层静态规则包打天下”的虚幻承诺，而
 
 ### 2.4 Rust-0 三级机械化分诊标准（3-Tier Rust-0 Mechanization Triage）
 
-前文 `§2.1`–`§2.3` 回答的是“某类质量属性在理论上**能否**由机器判定”；面向编译器工程落地，本节进一步确立全仓唯一的 **Rust-0 三级机械化分诊标准（3-Tier Rust-0 Mechanization Triage）**，回答“给定一项具体的 Rust-0 优化或变换，编译器**应当**自动执行、持门禁有条件执行，还是严格拒绝对其静默机械化”。本标准与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6`（八条人类意图红线 `HIR-01`–`HIR-08`）构成正交闭合，不复写红线主表。
+前文 `§2.1`–`§2.3` 回答的是“某类质量属性在理论上**能否**由机器判定”；面向编译器工程落地，本节进一步确立全仓唯一的 **Rust-0 三级机械化分诊标准（3-Tier Rust-0 Mechanization Triage）**，回答“给定一项具体的 Rust-0 优化或变换，编译器**应当**自动执行、持门禁有条件执行，还是严格拒绝对其静默机械化”。本标准与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6`（九条人类意图红线 `HIR-01`–`HIR-09`）构成正交闭合，不复写红线主表。
 
 | 机械化分级 | 准入判据（Entry Criterion） | 失效封闭与红线守卫（Fail-Closed Rule） | 归属 Rust-0 遍与 SSA/CFG/E-Graph 模块 |
 | :--- | :--- | :--- | :--- |
-| **`AUTO_MECHANIZE`**<br>（无条件确定性机械化） | 零条件熵可派生机械税（`Gift68::DerivableTax`）、多项式时间（$O(N)$ 至 $O(N \log N)$）、严格语义保真、不依赖外部证明/剖面且与 `HIR-01`–`HIR-08` 零冲突。 | 默认管线中确定性自动执行（严格 `BTreeMap`/`BTreeSet`）；合规性由 `p1_rust0_clippy_pedantic_gate`（`R01`–`R16`）硬阻断。 | Pass 1（私有/非 ABI 只读借用降级与死 `.clone()` 消除，`p1_ssa_liveness_moves.rs`）、Pass 3（零中间 `Vec` 迭代器融合）、Pass 4（Maranget 决策树与私有无载荷 `#[repr(u8)]`）、Pass 5（私有非 ABI 记录自然对齐降序与 `#[repr(transparent)]` 量纲新类型）、Pass 7（保留 `HIR-07` 失败点可见性的 `#![no_std]` 错误枚举与 `#[cold]`）、Pass 8–9（门禁与确定性打包）、`p1_egraph_optimizer.rs`（有界燃料纯代数恒等式）。 |
+| **`AUTO_MECHANIZE`**<br>（无条件确定性机械化） | 零条件熵可派生机械税（`Gift68::DerivableTax`）、多项式时间（$O(N)$ 至 $O(N \log N)$）、严格语义保真、不依赖外部证明/剖面且与 `HIR-01`–`HIR-09` 零冲突。 | 默认管线中确定性自动执行（严格 `BTreeMap`/`BTreeSet`）；合规性由 `p1_rust0_clippy_pedantic_gate`（`R01`–`R16`）硬阻断。 | Pass 1（私有/非 ABI 只读借用降级与死 `.clone()` 消除，`p1_ssa_liveness_moves.rs`）、Pass 3（零中间 `Vec` 迭代器融合）、Pass 4（Maranget 决策树与私有无载荷 `#[repr(u8)]`）、Pass 5（私有非 ABI 记录自然对齐降序与 `#[repr(transparent)]` 量纲新类型）、Pass 7（保留 `HIR-07` 失败点可见性的 `#![no_std]` 错误枚举与 `#[cold]`）、Pass 8–9（门禁与确定性打包）、`p1_egraph_optimizer.rs`（有界燃料纯代数恒等式）。 |
 | **`GATED_MECHANIZE`**<br>（证明/剖面/契约门控机械化） | 仅当显式可验证前置门禁同时满足时方可触发：Wall 2 `VerifiedRange`/`GFC1 v2` 证书、Rust 2024 `const fn` 纯度与非公开 SemVer 约束、PGO/BOLT `#28` 实测权重，或 `gift.toml [limits.rust0_mechanization]` 显式授权。 | 门禁缺失、求解超时、燃料耗尽或触及 `HIR-06`–`HIR-08` 时，**MUST** 失效封闭回退至保守安全形态（保留 `checked_*`、标准布局或非 `const` 签名），绝不猜测或引入 `unsafe`。 | Pass 2（`p1_rust0_branchless_arith`：持 Wall 2 `VerifiedRange` 方可擦除 `checked_*`）、Pass 4（`NonZero*` 空位优化：持非零证明且不破 `HIR-08`）、Pass 5（`p1_cache_affinity_pack.rs` / 64B–128B 对齐打包：限于私有非 ABI 或显式声明/PGO `#28` 授权，严守 `HIR-06`/`HIR-08`）、Pass 6（`p1_rust0_const_eval_emit`：限于私有纯函数或显式 `const` 公开契约，严守 `HIR-08`）、`p1_loop_bounds_hoist.rs`（区间抽象解释支配证明门控）、`p1_branch_layout_opt.rs`（PGO `#28` 或确定性静态启发式门控）。 |
-| **`EXPLICIT_HUMAN_CHOICE_OR_LLVM`**<br>（禁止静默机械化：人类显式抉择 / LLVM 后端委派） | **子轨 A（`EXPLICIT_HUMAN_CHOICE`）**：落入 [`SPEC-HB-01`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 八条人类意图红线（`HIR-01`–`HIR-08`）的不可约领域、访问模式、失败可见性与公共 SemVer/ABI 抉择。<br>**子轨 B（`DELEGATE_TO_LLVM`）**：NP-complete/不可判定或高度依赖宿主机硅片微架构的底层代码生成（`DEL-01`/`DEL-08`、`HB-06`）。 | Gift 前中端与 Rust-0 发射器 **MUST NOT** 对任一子轨实施静默猜测或覆盖：子轨 A 须保留人类显式表层/契约接口；子轨 B 须保持干净惯用 Rust-0 语义并全权交由 `rustc`/LLVM 后端与三路 DDC 差分预言机闭环。 | **子轨 A**：`AoS <-> SoA` 与容器拓扑选型、盲目 `align(64)` 取舍（`HIR-06`）；失败点可见性（`HIR-07`）；公开 `pub`/`port` ABI 布局与 `pub const fn` SemVer 承诺（`HIR-08`）；领域建模/舍入/效应/四态恢复/不可判定证明（`HIR-01`–`HIR-05`）。<br>**子轨 B**：寄存器着色与溢写、指令调度、SIMD 自动向量化与目标微架构内联启发式（含禁止滥用全量 `#[inline]`）、调用约定与 `lto = "fat"` 链接期优化（`DEL-01`/`DEL-08`）。 |
+| **`EXPLICIT_HUMAN_CHOICE_OR_LLVM`**<br>（禁止静默机械化：人类显式抉择 / LLVM 后端委派） | **子轨 A（`EXPLICIT_HUMAN_CHOICE`）**：落入 [`SPEC-HB-01`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 九条人类意图红线（`HIR-01`–`HIR-09`）的不可约领域、访问模式、失败可见性、公共 SemVer/ABI 与宏观架构拓扑抉择。<br>**子轨 B（`DELEGATE_TO_LLVM`）**：NP-complete/不可判定或高度依赖宿主机硅片微架构的底层代码生成（`DEL-01`/`DEL-08`、`HB-06`）。 | Gift 前中端与 Rust-0 发射器 **MUST NOT** 对任一子轨实施静默猜测或覆盖：子轨 A 须保留人类显式表层/契约接口；子轨 B 须保持干净惯用 Rust-0 语义并全权交由 `rustc`/LLVM 后端与三路 DDC 差分预言机闭环。 | **子轨 A**：`AoS <-> SoA` 与容器拓扑选型、盲目 `align(64)` 取舍（`HIR-06`）；失败点可见性（`HIR-07`）；公开 `pub`/`port` ABI 布局与 `pub const fn` SemVer 承诺（`HIR-08`）；宏观架构与演进拓扑（`HIR-09`，见 `§2.5`）；领域建模/舍入/效应/四态恢复/不可判定证明（`HIR-01`–`HIR-05`）。<br>**子轨 B**：寄存器着色与溢写、指令调度、SIMD 自动向量化与目标微架构内联启发式（含禁止滥用全量 `#[inline]`）、调用约定与 `lto = "fat"` 链接期优化（`DEL-01`/`DEL-08`）。 |
+
+### 2.5 编程范式、GoF 设计模式与架构风格的确定性三分类
+
+在 `§2.4` 三级机械化分诊标准之下，本节作为全仓唯一权威真源（其他文档仅链接委托、严禁复写），将主流编程范式、GoF 23 种设计模式及软件架构风格严格归入以下三类确定性工程边界：
+
+| 确定性分类 | 对应分诊层级 | 覆盖范式 / GoF 模式 / 架构风格 | Gift 语言与 Rust-0 确定性落盘机制 |
+| :--- | :---: | :--- | :--- |
+| **A. 语言固有消融**<br>（零模式样板） | `AUTO_MECHANIZE` | **Strategy / Command / Template Method**；**Visitor**；**Iterator**；**Null Object**；**State**；**RAII / Guard**；**Builder**；**Singleton** | • **Strategy / Command / Template Method**：闭式代数枚举或一等函数经静态单态化内联，零 `dyn Trait` 虚表与堆装箱。<br>• **Visitor**：代数和类型配合穷尽 `match` + Maranget 最优决策树，消除双分派样板。<br>• **Iterator**：流式管道 `|>` 经纯度门控融合迭代器降级为单遍零中间 `Vec` 循环。<br>• **Null Object**：显式 `Option<T>` + 流敏感收窄 + 私有非零 `NonZero*` Niche 空位优化。<br>• **State**：`design` 类型状态机降级为 `step_in_place` 原地零分配状态转移。<br>• **RAII / Guard**：线性 `OneShotLease` 与词法 `with_lease` 精确一次清理，静态拒止资源逃逸。<br>• **Builder**：原生命名参数 + 默认值 + 结构展开更新，消除流式构造器样板类。<br>• **Singleton**：编译期永久禁止全局可变状态，强制以显式 `port` 静态依赖注入（Static DI）替代。 |
+| **B. 确定性后端映射**<br>（编译器统一落盘） | `GATED_MECHANIZE` | **Hexagonal / Ports-and-Adapters（六边形架构）**；**Actor / CSP / Async 并发范式**；**封闭静态分发 vs 显式开放插件边界** | • **Hexagonal / Ports-and-Adapters**：由 `port` 与 `! Effect` 静态证据 trait 在类型与三区隔离层（Zone A/B/C）天然强制，适配器合约受 `HostAdapterContract` 静态门禁。<br>• **Actor / CSP / Async**：表层保持无红蓝染色同步直白逻辑与显式 `within d` 超时，由编译器按区域门控确定性降级为 Zone A 单写者状态机或 Zone B `PersistedCps` 可重放持久化状态机。<br>• **封闭静态分发 vs 显式开放插件边界**：默认对模块内/工作区内封闭枚举执行静态单态化零虚表分发；仅当人类显式声明 Zone C 开放插件 `port`/FFI 边界时，按 `HIR-08` 锁定稳定 ABI 封送层。 |
+| **C. 不可机器化宏观权衡**<br>（人类显式架构主权） | `EXPLICIT_HUMAN_CHOICE`<br>（委托 [`SPEC-HB-01`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6 HIR-09`） | **Event Sourcing vs CRUD**；**CQRS 读写分离**；**Saga 补偿拓扑**；**强一致 vs 最终一致（CAP）**；**同步直调 RPC vs 异步消息队列**；**单体静态部署 vs 独立微服务部署（Conway 边界）** | 受 `Law 3`、`Law 5` 与 [`SPEC-HB-01`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6 HIR-09` 刚性保护：上述权衡直接耦合组织边界、故障域隔离、业务补偿语义与延迟/一致性物理上限，编译器 **MUST NOT** 静默猜测或自动切换，必须由人类在源码架构边界与 `port` 契约中显式锁定。 |
 
 ## 3. 文本级正则窥孔 vs. SSA/CFG/E-Graph 算法优化：本质差异与升级路线
 
@@ -142,7 +152,7 @@ Gift 编译器拒绝“以单层静态规则包打天下”的虚幻承诺，而
 
 1. **确定性容器与复杂度红线**：所有第一层算法优化模块 **MUST NOT** 使用 `HashMap`、`HashSet` 或 `RandomState`，**MUST NOT** 引入 `.iter().find(` 隐式 $O(N^2)$ 线性退化；所有图/格遍历 **MUST** 具备显式迭代或燃料上界。
 2. **失效封闭（Fail-Closed）红线**：任何算法遍在遇到未知外部调用、不可证非线性边界或燃料耗尽时，**MUST** 保持原语义安全形态并保留受检算术/边界检查，**MUST NOT** 猜测或发射 `unsafe`。
-3. **机械化分诊与意图红线红线**：所有优化遍与代码生成变换 **MUST** 严格遵守 `§2.4` 三级机械化分诊标准（`AUTO_MECHANIZE` / `GATED_MECHANIZE` / `EXPLICIT_HUMAN_CHOICE_OR_LLVM`）及 [`SPEC-HB-01`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 八条人类意图红线（`HIR-01`–`HIR-08`）；任何触及 `GATED_MECHANIZE` 未达门禁条件或 `EXPLICIT_HUMAN_CHOICE_OR_LLVM` 边界的优化 **MUST** 失效封闭保留原安全语义。
+3. **机械化分诊、范式分类与意图红线**：所有优化遍与代码生成变换 **MUST** 严格遵守 `§2.4` 三级机械化分诊标准、`§2.5` 编程范式/GoF 模式/架构风格确定性三分类及 [`SPEC-HB-01`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 九条人类意图红线（`HIR-01`–`HIR-09`）；任何触及 `GATED_MECHANIZE` 未达门禁条件或 `EXPLICIT_HUMAN_CHOICE_OR_LLVM` 边界的优化 **MUST** 失效封闭保留原安全语义。
 4. **诚实边界声明**：静态门禁脚本用于高速拦截结构、确定性、文档链接与规范漂移，**不能替代**目标主机上的实机 `rustc`、`clippy::pedantic`、Lean 4 定理编译校验以及真实硬件 PGO/BOLT 与 Jepsen 动态压测。
 
 ### 4.2 本地静动态复核命令

@@ -70,15 +70,28 @@ pub fn emit_extreme_release_cargo_profile(cfg: &PerfProfileConfig) -> String {
     out
 }
 
-/// Emits a standalone, `#![forbid(unsafe_code)]`, zero-heap-allocation, cache-line-friendly
+/// Emits a standalone, `#![forbid(unsafe_code)]`, zero-heap-allocation, single-writer
 /// `#[repr(C)]` state struct and `&mut StepScratch` double-buffered `#[inline(always)]`
 /// `step_in_place(&mut self, ev: Event, scratch: &mut StepScratch)` engine using unboxed
-/// fixed-point `i128` arithmetic.
+/// fixed-point `i128` arithmetic (without blind `#[repr(align(64))]`).
 #[must_use]
 pub fn emit_zero_alloc_step_engine(
     design_name: &str,
     state_fields: &[(String, String)],
     events: &[(String, String)],
+) -> String {
+    emit_zero_alloc_step_engine_with_options(design_name, state_fields, events, false)
+}
+
+/// Emits a standalone, `#![forbid(unsafe_code)]`, zero-heap-allocation `#[repr(C)]`
+/// step engine. Emits `#[repr(align(64))]` ONLY when `align_cache_line` is explicitly
+/// opted in for multi-core contention lines.
+#[must_use]
+pub fn emit_zero_alloc_step_engine_with_options(
+    design_name: &str,
+    state_fields: &[(String, String)],
+    events: &[(String, String)],
+    align_cache_line: bool,
 ) -> String {
     let struct_name = sanitize_pascal_ident(design_name, "GiftDesign");
     let state_ident = format!("{struct_name}State");
@@ -128,7 +141,7 @@ pub fn emit_zero_alloc_step_engine(
     );
     let _ = writeln!(
         out,
-        "// Cache-line-aligned #[repr(C)] state + double-buffered StepScratch + unboxed i128 math."
+        "// Zero-heap #[repr(C)] state + double-buffered StepScratch + unboxed i128 math."
     );
     let _ = writeln!(out);
     let _ = writeln!(
@@ -179,13 +192,15 @@ pub fn emit_zero_alloc_step_engine(
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
-    // Cache-line-friendly #[repr(C)] state struct.
+    // Single-writer #[repr(C)] state struct (opt-in align(64) only for multi-core contention).
     let _ = writeln!(
         out,
-        "/// Cache-line-friendly, zero-heap-allocation state layout."
+        "/// Zero-heap-allocation `#[repr(C)]` state layout."
     );
     let _ = writeln!(out, "#[repr(C)]");
-    let _ = writeln!(out, "#[repr(align(64))]");
+    if align_cache_line {
+        let _ = writeln!(out, "#[repr(align(64))]");
+    }
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct {state_ident} {{");
     for (field_name, field_ty) in &normalized_fields {
@@ -239,7 +254,9 @@ pub fn emit_zero_alloc_step_engine(
         "/// Pre-allocated double-buffered scratch space for zero-allocation stepping."
     );
     let _ = writeln!(out, "#[repr(C)]");
-    let _ = writeln!(out, "#[repr(align(64))]");
+    if align_cache_line {
+        let _ = writeln!(out, "#[repr(align(64))]");
+    }
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct StepScratch {{");
     let _ = writeln!(out, "    pub next_state: {state_ident},");
@@ -885,7 +902,7 @@ mod tests {
 
         assert!(emitted.contains("#![forbid(unsafe_code)]"));
         assert!(emitted.contains("#[repr(C)]"));
-        assert!(emitted.contains("#[repr(align(64))]"));
+        assert!(!emitted.contains("#[repr(align(64))]"));
         assert!(emitted.contains("pub struct LedgerCoreState"));
         assert!(emitted.contains("pub struct StepScratch"));
         assert!(emitted.contains("#[inline(always)]"));
@@ -899,6 +916,17 @@ mod tests {
 
         // Emitted engine must pass the zero-alloc hot-path static auditor cleanly.
         assert_eq!(audit_zero_alloc_hot_path(&emitted), Ok(()));
+
+        // Multi-core contention opt-in explicitly emits #[repr(align(64))].
+        let aligned = emit_zero_alloc_step_engine_with_options(
+            "LedgerCore",
+            &state_fields,
+            &events,
+            true,
+        );
+        assert!(aligned.contains("#[repr(C)]"));
+        assert!(aligned.contains("#[repr(align(64))]"));
+        assert_eq!(audit_zero_alloc_hot_path(&aligned), Ok(()));
     }
 
     #[test]

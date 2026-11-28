@@ -864,12 +864,16 @@ fn evaluate_single_case(case: &DecimalDurationFuzzCase) -> CaseVerdict {
     }
     if has_design
         && (!built.rust_artifact.lib_rs.contains("#[repr(C)]")
-            || !built.rust_artifact.lib_rs.contains("#[repr(align(64))]")
             || !built.rust_artifact.lib_rs.contains("step_in_place"))
     {
         return CaseVerdict::Failed(
-                "Stage 6A Rust-0 design output missing `#[repr(C)]` / `#[repr(align(64))]` / `step_in_place`".to_string(),
-            );
+            "Stage 6A Rust-0 design output missing `#[repr(C)]` / `step_in_place`".to_string(),
+        );
+    }
+    if has_design && built.rust_artifact.lib_rs.contains("#[repr(align(64))]") {
+        return CaseVerdict::Failed(
+            "Stage 6A Rust-0 design output must not emit blind `#[repr(align(64))]`".to_string(),
+        );
     }
 
     // Oracle Leg 3: Stage 6B `gift-vm` execution vs exact analytical `i128` oracle.
@@ -1382,7 +1386,7 @@ mod tests {
                 .contains("#![forbid(unsafe_code)]")
         );
         assert!(built.rust_artifact.lib_rs.contains("#[repr(C)]"));
-        assert!(built.rust_artifact.lib_rs.contains("#[repr(align(64))]"));
+        assert!(!built.rust_artifact.lib_rs.contains("#[repr(align(64))]"));
         assert!(built.rust_artifact.lib_rs.contains("step_in_place"));
 
         let vm_run = spine_run_source("escrow_dec.gift", &case.source, "main")

@@ -402,7 +402,7 @@ fn evaluate_single_design_or_borrow_case(case: &GeneratedGiftCase) -> CaseVerdic
     }
 
     // Oracle Leg 2: Stage 6A Rust-0 codegen checks `#![forbid(unsafe_code)]`,
-    // cache-line-aligned `#[repr(C)] #[repr(align(64))]` + `step_in_place` for `design`,
+    // single-writer `#[repr(C)]` + `step_in_place` for `design` (no blind `#[repr(align(64))]`),
     // and borrow-first `label: &str` for `String` parameters.
     let built = match spine_build_source(&crate_name, &file_name, &case.source) {
         Ok(b) => b,
@@ -443,9 +443,9 @@ fn evaluate_single_design_or_borrow_case(case: &GeneratedGiftCase) -> CaseVerdic
         if !built.rust_artifact.lib_rs.contains("#[repr(C)]") {
             return CaseVerdict::Failed("Rust-0 design output missing `#[repr(C)]`".to_string());
         }
-        if !built.rust_artifact.lib_rs.contains("#[repr(align(64))]") {
+        if built.rust_artifact.lib_rs.contains("#[repr(align(64))]") {
             return CaseVerdict::Failed(
-                "Rust-0 design output missing `#[repr(align(64))]`".to_string(),
+                "Rust-0 design output must not emit blind `#[repr(align(64))]`".to_string(),
             );
         }
         if !built.rust_artifact.lib_rs.contains("step_in_place") {
@@ -494,7 +494,7 @@ fn evaluate_single_design_or_borrow_case(case: &GeneratedGiftCase) -> CaseVerdic
 }
 
 /// Run the end-to-end 3-way combinatorial oracle over `count` deterministically generated
-/// stateful `design` (Wall 2 conservation/non-negativity + `#[repr(C)] #[repr(align(64))]`
+/// stateful `design` (Wall 2 conservation/non-negativity + single-writer `#[repr(C)]`
 /// `step_in_place`) and borrow-first `String` (`label: &str`) `.gift` programs.
 pub fn run_design_and_borrow_oracle(base_seed: u64, count: usize) -> FuzzOracleReport {
     let corpus = generate_design_and_borrow_corpus(base_seed, count);

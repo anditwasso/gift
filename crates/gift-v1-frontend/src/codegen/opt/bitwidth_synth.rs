@@ -14,14 +14,17 @@
 //!   `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`, `i128`).
 //!
 //!   Padding-optimal `#[repr(C)]` entity layout synthesis with descending alignment
-//!   sorting, basis-point memory savings calculation, 64-byte cache-line alignment,
-//!   and deterministic `W-OWN-LAYOUT-WIDENED` regression diagnostics.
+//!   sorting, basis-point memory savings calculation, 64-byte cache-line accounting
+//!   (explicit multi-core contention opt-in only—never blind `#[repr(align(64))]` on
+//!   single-writer structs), and deterministic `W-OWN-LAYOUT-WIDENED` regression diagnostics.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Cache-line alignment granularity in bytes (`#[repr(C)] #[repr(align(64))]`).
+/// Cache-line granularity in bytes (64B) for footprint accounting and explicit
+/// multi-core contention opt-in (`#[repr(align(64))]` is NEVER applied blindly to
+/// single-writer structs).
 pub const CACHE_LINE_BYTES: usize = 64;
 
 /// Inclusive integer interval `[lo, hi]` over exact `i128` bounds.
