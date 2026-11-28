@@ -166,6 +166,54 @@ pub struct FusedIterStage {
     pub from_pipe: bool,
 }
 
+/// Monotone 4-point effect-purity lattice governing iterator deforestation fusion:
+/// `Pure < ReadOnly < LocalMut < ExternalPort` (height 4).
+///
+/// Deforestation fusion is permitted ONLY when `joined_purity <= EffectPurityLattice::ReadOnly`
+/// and no short-circuiting stage exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum EffectPurityLattice {
+    /// Side-effect-free computation over literals, local bindings, and pure callees.
+    Pure,
+    /// Reads outer-scope or immutable reference state without mutating or performing effects.
+    ReadOnly,
+    /// Mutates captured outer state or invokes a local mutating operation (`ByMutRef`/`FnMut`).
+    LocalMut,
+    /// Performs an algebraic effect (`Expr::Perform`), declares non-empty `FnDecl.effects`,
+    /// or calls an external I/O / port operation.
+    ExternalPort,
+}
+
+impl EffectPurityLattice {
+    /// Monotone lattice join (`max` in `Pure < ReadOnly < LocalMut < ExternalPort`).
+    #[must_use]
+    pub const fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::ExternalPort, _) | (_, Self::ExternalPort) => Self::ExternalPort,
+            (Self::LocalMut, _) | (_, Self::LocalMut) => Self::LocalMut,
+            (Self::ReadOnly, _) | (_, Self::ReadOnly) => Self::ReadOnly,
+            (Self::Pure, Self::Pure) => Self::Pure,
+        }
+    }
+
+    /// Returns `true` iff this purity level permits single-pass deforestation fusion
+    /// (`self <= EffectPurityLattice::ReadOnly`).
+    #[must_use]
+    pub const fn is_fusion_eligible(self) -> bool {
+        matches!(self, Self::Pure | Self::ReadOnly)
+    }
+
+    /// Lifts a closure [`CaptureMode`] into the effect-purity lattice.
+    #[must_use]
+    pub const fn from_capture_mode(mode: CaptureMode) -> Self {
+        match mode {
+            CaptureMode::ByCopy => Self::Pure,
+            CaptureMode::BySharedRef => Self::ReadOnly,
+            CaptureMode::ByMutRef | CaptureMode::ByMove => Self::LocalMut,
+        }
+    }
+}
+
 /// Reason why a candidate iterator or `|>` pipe chain was rejected by the
 /// D5/D6 `GATED_MECHANIZE` fusion gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -200,6 +248,7 @@ pub struct FusedIterPipeline {
     pub bound: LoopBoundSpec,
     pub eliminated_intermediate_vecs: usize,
     pub zero_heap_alloc: bool,
+    pub effect_purity: EffectPurityLattice,
     pub fused_loop_plan_rust: String,
 }
 
@@ -355,7 +404,8 @@ impl P1ClosureIterFusionReport {
 /// (loop deforestation) and minimal closure capture classification.
 pub fn analyze_p1_closures_and_iter_fusion(program: &Program) -> P1ClosureIterFusionReport {
     let prog_ctx = ProgramTypeContext::from_program(program);
-    let mut analyzer = FusionAndCaptureAnalyzer::new(prog_ctx);
+    let fn_purity = self::pipeline_helpers::compute_program_effect_purity(program);
+    let mut analyzer = FusionAndCaptureAnalyzer::new(prog_ctx, fn_purity);
 
     for func in &program.functions {
         analyzer.analyze_function(func);

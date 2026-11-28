@@ -549,3 +549,103 @@ fn test_stage3_thir_invokes_native_final_paradigm_bridge() {
     assert!(codes.contains("E-TYP-REDUNDANT-ARM"), "got: {codes:?}");
     assert!(codes.contains("E-TYP-NON-EXHAUSTIVE"), "got: {codes:?}");
 }
+
+#[test]
+fn test_union_find_path_compression_and_union_by_rank() {
+    let mut uf = UnionFindUnifier::new();
+    let chain_len: u32 = 256;
+    let vars: Vec<u32> = (0..chain_len).map(|_| uf.fresh_var_id()).collect();
+
+    for pair in vars.windows(2) {
+        uf.unify(&Ty::Var(pair[0]), &Ty::Var(pair[1]))
+            .expect("variable chain union must succeed");
+    }
+
+    let root = uf.find(vars[0]);
+    let max_rank = (0..chain_len)
+        .filter_map(|v| uf.rank_of(v))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_rank <= 9,
+        "union by rank must keep tree rank logarithmic (<= 9), got {max_rank}"
+    );
+
+    // Path compression: after find(v), every node's immediate parent is `root`.
+    for &v in &vars {
+        assert_eq!(uf.find(v), root);
+        assert_eq!(uf.parent_of(v), Some(root));
+    }
+
+    uf.unify(&Ty::Var(vars[(chain_len - 1) as usize]), &Ty::Int)
+        .expect("binding tail of chain to Int must succeed");
+    assert_eq!(uf.resolve(&Ty::Var(vars[0])), Ty::Int);
+}
+
+#[test]
+fn test_union_find_transitive_unification() {
+    let mut uf = UnionFindUnifier::new();
+    let a = uf.fresh_var();
+    let b = uf.fresh_var();
+    let c = uf.fresh_var();
+    let d = uf.fresh_var();
+
+    uf.unify(&a, &b).expect("a = b");
+    uf.unify(&b, &Ty::Named("Option".to_string(), vec![c.clone()]))
+        .expect("b = Option<c>");
+    uf.unify(&c, &d).expect("c = d");
+    uf.unify(&d, &Ty::Int).expect("d = Int");
+
+    let expected = Ty::Named("Option".to_string(), vec![Ty::Int]);
+    assert_eq!(uf.resolve(&a), expected);
+    assert_eq!(uf.resolve(&b), expected);
+    assert_eq!(uf.resolve(&c), Ty::Int);
+    assert_eq!(uf.resolve(&d), Ty::Int);
+}
+
+#[test]
+fn test_union_find_occurs_check_rejects_infinite_type() {
+    let mut uf = UnionFindUnifier::new();
+    let a = uf.fresh_var();
+    let self_wrap = Ty::Named("Option".to_string(), vec![a.clone()]);
+    let err = uf
+        .unify(&a, &self_wrap)
+        .expect_err("direct recursive type a = Option<a> must fail occurs-check");
+    assert!(
+        matches!(err, TypeError::InfiniteType { .. }),
+        "expected InfiniteType, got {err:?}"
+    );
+
+    // Two-hop mutual cycle: x = Option<y>, y = Vec<x>.
+    let x = uf.fresh_var();
+    let y = uf.fresh_var();
+    uf.unify(&x, &Ty::Named("Option".to_string(), vec![y.clone()]))
+        .expect("x = Option<y> is acyclic before closing cycle");
+    let err2 = uf
+        .unify(&y, &Ty::Named("Vec".to_string(), vec![x.clone()]))
+        .expect_err("mutual cycle y = Vec<x> must fail occurs-check");
+    assert!(
+        matches!(err2, TypeError::InfiniteType { .. }),
+        "expected InfiniteType on mutual cycle, got {err2:?}"
+    );
+}
+
+#[test]
+fn test_omitted_return_type_resolves_concrete_in_thir() {
+    let src = r#"
+        fn add_one(x: Int) -> _ {
+            x + 1
+        }
+    "#;
+    let program = crate::parse(src).expect("omitted return type must parse");
+    let thir = check_program_to_thir(&program).expect("omitted return type must lower to THIR");
+    let f = thir
+        .functions
+        .get("add_one")
+        .expect("add_one must be in THIR");
+    assert_eq!(
+        f.inferred_ret,
+        Ty::Int,
+        "ThirFunction.inferred_ret must resolve to concrete Ty::Int, not placeholder `_`"
+    );
+}

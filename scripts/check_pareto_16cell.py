@@ -33,7 +33,8 @@ Verifies four mechanical gates across the Gift monorepo:
        `universal_target_derived_syntax_optimality`,
        `no_universal_silent_mechanization`,
        `mechanization_tier_and_red_line_master`,
-       `generated_rust_arch_determinism_master`.
+       `generated_rust_arch_determinism_master`,
+       `algorithmic_optimality_master`.
      - `Gift42` declares `flp_async_consensus_impossible`.
      - Proof interconnection imports hold (14/14):
        `Gift61` imports `Gift41`; `Gift62` imports `Gift42`;
@@ -124,6 +125,7 @@ REQUIRED_UNIVERSAL_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (68, "no_universal_silent_mechanization"),
     (68, "mechanization_tier_and_red_line_master"),
     (68, "generated_rust_arch_determinism_master"),
+    (68, "algorithmic_optimality_master"),
 )
 REQUIRED_IMPOSSIBILITY_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (42, "flp_async_consensus_impossible"),

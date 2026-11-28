@@ -13,12 +13,12 @@ use super::closure_scanner::{
 };
 use super::pipeline_helpers::{
     build_stage_from_args, check_pipeline_fusion_gate, classify_call_stage,
-    extract_pipe_rhs_stage, is_candidate_pipeline, is_fusible_pipeline, render_fused_loop_plan,
+    extract_pipe_rhs_stage, is_candidate_pipeline, render_fused_loop_plan,
 };
 use super::type_context::{ProgramTypeContext, ScopeEnv, VarInfo, is_dyn_fn_type};
 use super::{
     CaptureMode, CapturedVarDetail, ClosureCapturePlan, ClosureDispatchKind, ClosureTraitKind,
-    FusedIterPipeline, FusedIterStage, FusionGateRejection, IterStageKind, IterTerminalKind,
+    EffectPurityLattice, FusedIterPipeline, FusedIterStage, IterStageKind, IterTerminalKind,
     LoopBoundSpec, P1ClosureIterFusionReport, RejectedIterPipeline,
 };
 
@@ -47,6 +47,7 @@ pub(super) struct CallbackSite {
 
 pub(super) struct FusionAndCaptureAnalyzer {
     ctx: ProgramTypeContext,
+    fn_purity: BTreeMap<String, EffectPurityLattice>,
     pipelines: Vec<FusedIterPipeline>,
     rejected_pipelines: Vec<RejectedIterPipeline>,
     closures: Vec<ClosureCapturePlan>,
@@ -55,9 +56,13 @@ pub(super) struct FusionAndCaptureAnalyzer {
 }
 
 impl FusionAndCaptureAnalyzer {
-    pub(super) fn new(ctx: ProgramTypeContext) -> Self {
+    pub(super) fn new(
+        ctx: ProgramTypeContext,
+        fn_purity: BTreeMap<String, EffectPurityLattice>,
+    ) -> Self {
         Self {
             ctx,
+            fn_purity,
             pipelines: Vec::new(),
             rejected_pipelines: Vec::new(),
             closures: Vec::new(),
@@ -165,7 +170,7 @@ impl FusionAndCaptureAnalyzer {
                         && let Some(raw) =
                             self.try_extract_pipeline(value, &mut single_use_pipe_lets)
                     {
-                        if check_pipeline_fusion_gate(&raw).is_ok() {
+                        if check_pipeline_fusion_gate(&raw, &self.fn_purity, EffectPurityLattice::Pure).is_ok() {
                             single_use_pipe_lets.insert(name.clone(), raw);
                             deferred_pipe = true;
                         } else if is_candidate_pipeline(&raw) {
@@ -378,31 +383,30 @@ impl FusionAndCaptureAnalyzer {
             self.analyze_hof_callback(fn_name, cb.stage_kind, &cb.expr, env);
         }
 
-        // Enforce D5/D6 `GATED_MECHANIZE` gate: reject short-circuiting, FlatMap,
-        // impure effects, and mutable captures.
-        if let Err(reason) = check_pipeline_fusion_gate(&raw) {
-            self.rejected_pipelines.push(RejectedIterPipeline {
-                function_name: fn_name.to_string(),
-                source_expr: raw.source_expr,
-                reason,
-            });
-            return;
+        // Compute joined capture purity across all callback closures in this pipeline.
+        let mut capture_purity = EffectPurityLattice::Pure;
+        for cl in &self.closures[closures_before..] {
+            if cl.trait_kind == ClosureTraitKind::FnMut {
+                capture_purity = capture_purity.join(EffectPurityLattice::LocalMut);
+            }
+            for mode in cl.captures.values() {
+                capture_purity = capture_purity.join(EffectPurityLattice::from_capture_mode(*mode));
+            }
         }
-        let has_mutable_capture = self.closures[closures_before..].iter().any(|cl| {
-            cl.trait_kind == ClosureTraitKind::FnMut
-                || cl
-                    .captures
-                    .values()
-                    .any(|mode| *mode == CaptureMode::ByMutRef)
-        });
-        if has_mutable_capture || !is_fusible_pipeline(&raw) {
-            self.rejected_pipelines.push(RejectedIterPipeline {
-                function_name: fn_name.to_string(),
-                source_expr: raw.source_expr,
-                reason: FusionGateRejection::MutableCapture,
-            });
-            return;
-        }
+
+        // Enforce D5/D6 `GATED_MECHANIZE` gate via EffectPurityLattice: allow fusion ONLY
+        // when `joined_purity <= EffectPurityLattice::ReadOnly` and no short-circuiting stage exists.
+        let joined_purity = match check_pipeline_fusion_gate(&raw, &self.fn_purity, capture_purity) {
+            Ok(purity) => purity,
+            Err(reason) => {
+                self.rejected_pipelines.push(RejectedIterPipeline {
+                    function_name: fn_name.to_string(),
+                    source_expr: raw.source_expr,
+                    reason,
+                });
+                return;
+            }
+        };
 
         let terminal = raw
             .stages
@@ -441,6 +445,7 @@ impl FusionAndCaptureAnalyzer {
             bound,
             eliminated_intermediate_vecs,
             zero_heap_alloc,
+            effect_purity: joined_purity,
             fused_loop_plan_rust,
         });
     }

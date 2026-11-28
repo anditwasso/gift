@@ -74,6 +74,55 @@ ARCH_SYNTH_MODULES: tuple[str, ...] = (
 FRONTEND_LIB_REL = Path("crates/gift-v1-frontend/src/lib.rs")
 WORKSPACE_EMITTER_REL = Path("crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs")
 
+# Wave 19: Real compiler algorithm optimality ratchet (path, symbol, require_call)
+ALGO_OPTIMALITY_SPECS: tuple[tuple[Path, str, bool], ...] = (
+    (
+        Path("crates/gift-v1-frontend/src/spine/stages/spine_stage3_thir"),
+        "UnionFindUnifier",
+        False,
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/spine/stages/spine_stage4_mir"),
+        "run_worklist_sccp_and_dce",
+        False,
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/spine/passes/rust0_pass/layout.rs"),
+        "compute_optimal_struct_layout_bytes",
+        False,
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/codegen/arch/topology_planner.rs"),
+        "tarjan_scc_modules",
+        False,
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/codegen/arch/typestate_synth.rs"),
+        "analyze_state_graph_scc_and_reachability",
+        False,
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/codegen/arch/dispatch_synth.rs"),
+        "compute_monomorph_code_size_pareto",
+        False,
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/spine/stages/spine_stage6_rust0/types.rs"),
+        "emit_parse_dont_validate_struct",
+        True,
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/codegen/arch/macro_skeletons.rs"),
+        "verify_saga_compensation_dag_kahn",
+        False,
+    ),
+    (
+        Path("crates/gift-v1-frontend/src/spine/passes/closure_and_iter_fusion"),
+        "EffectPurityLattice",
+        False,
+    ),
+)
+
 P1_CORE_FILES: tuple[Path, ...] = (
     Path("crates/gift-v1-frontend/src/frontend/unified_lexer.rs"),
     Path("crates/gift-v1-frontend/src/frontend/unified_cst.rs"),
@@ -774,11 +823,11 @@ def check_5_adr074_corpus_clean(repo_root: Path) -> CheckResult:
 
 
 def check_6_rust0_mechanization_constitution(repo_root: Path) -> CheckResult:
-    """Check 6: Enforce the locked Rust-0 mechanization constitution & anti-orphan wiring (6a..6g)."""
+    """Check 6: Enforce the locked Rust-0 mechanization constitution, wiring & algorithmic optimality (6a..6h)."""
     check_name = "6. Rust-0 mechanization constitution"
     violations: list[Violation] = []
     subchecks_passed = 0
-    subchecks_total = 7
+    subchecks_total = 8
 
     # 6a. limits.rs: Rust0MechanizationLimits struct, LimitsConfig field, and fail-closed defaults.
     limits_path = repo_root / LIMITS_REL
@@ -1092,6 +1141,46 @@ def check_6_rust0_mechanization_constitution(repo_root: Path) -> CheckResult:
             )
 
     if arch_ok:
+        subchecks_passed += 1
+
+    # 6h. Algorithmic optimality anti-toy-stub ratchet (E-GATE-ALGO-OPTIMALITY).
+    algo_ok = True
+    for target_rel_path, symbol, require_call in ALGO_OPTIMALITY_SPECS:
+        target_rel = target_rel_path.as_posix()
+        raw_non_test = _read_module_non_test_source(repo_root, target_rel_path)
+        if raw_non_test is None:
+            algo_ok = False
+            violations.append(
+                Violation(
+                    check_name,
+                    target_rel,
+                    1,
+                    1,
+                    "E-GATE-MISSING-FILE",
+                    f"missing algorithmic optimality target `{target_rel}`",
+                )
+            )
+            continue
+        code_only = strip_rust_source(raw_non_test, strip_strings=True)
+        pattern = (
+            rf"\b{re.escape(symbol)}\s*\("
+            if require_call
+            else rf"\b{re.escape(symbol)}\b"
+        )
+        if not re.search(pattern, code_only):
+            algo_ok = False
+            kind_msg = f"call to `{symbol}(...)`" if require_call else f"real compiler algorithm `{symbol}`"
+            violations.append(
+                Violation(
+                    check_name,
+                    target_rel,
+                    1,
+                    1,
+                    "E-GATE-ALGO-OPTIMALITY",
+                    f"missing required non-test {kind_msg}",
+                )
+            )
+    if algo_ok:
         subchecks_passed += 1
 
     summary = f"{subchecks_passed}/{subchecks_total} mechanization gates verified, {len(violations)} violations"

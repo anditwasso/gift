@@ -630,6 +630,7 @@ fn default_rust0_architecture_limits_match_class2_spec() {
     assert_eq!(arch, Rust0ArchitectureLimits::default());
     assert_eq!(arch.typestate_max_states, 8);
     assert_eq!(arch.monomorph_max_port_combos, 16);
+    assert_eq!(arch.monomorph_max_code_bytes, 65_536);
     assert!(arch.auto_upgrade_workspace_on_io_ports);
     assert!(arch.auto_privatize_invariant_fields);
     assert!(arch.forbid_box_dyn_in_core);
@@ -646,6 +647,7 @@ version = "1.0.0"
 [limits.rust0_architecture]
 typestate_max_states = 12
 monomorph_max_port_combos = 32
+monomorph_max_code_bytes = 131_072
 auto_upgrade_workspace_on_io_ports = false
 auto_privatize_invariant_fields = false
 forbid_box_dyn_in_core = true
@@ -657,6 +659,7 @@ forbid_silent_macro_architecture_guess = true
     let arch = &manifest.limits.rust0_architecture;
     assert_eq!(arch.typestate_max_states, 12);
     assert_eq!(arch.monomorph_max_port_combos, 32);
+    assert_eq!(arch.monomorph_max_code_bytes, 131_072);
     assert!(!arch.auto_upgrade_workspace_on_io_ports);
     assert!(!arch.auto_privatize_invariant_fields);
     assert!(arch.forbid_box_dyn_in_core);

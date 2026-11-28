@@ -17,6 +17,37 @@ pub(super) fn is_inferred_type_name(name: &str) -> bool {
     matches!(name, "_" | "Inferred")
 }
 
+/// Validates that a public/port/effect boundary type does not leave an omitted
+/// `"_"` / `"Inferred"` placeholder (emitting `E-TYP-PUB-ANNOTATION-REQUIRED`).
+pub(super) fn reject_inferred_on_boundary(
+    ty: &Type,
+    span: Span,
+    context: &str,
+    diags: &mut Vec<ThirDiagnostic>,
+) {
+    match ty {
+        Type::Named(name) if is_inferred_type_name(name) => {
+            diags.push(ThirDiagnostic::new(
+                "E-TYP-PUB-ANNOTATION-REQUIRED",
+                span,
+                format!("omitted type `{name}` is forbidden on public/port boundary in {context}"),
+                vec![
+                    format!("checking boundary type annotation in {context}"),
+                    "zero-annotation inference is restricted to private/internal items".to_string(),
+                ],
+                "Provide an explicit concrete type annotation on this boundary signature."
+                    .to_string(),
+            ));
+        }
+        Type::Generic { args, .. } => {
+            for arg in args {
+                reject_inferred_on_boundary(arg, span, context, diags);
+            }
+        }
+        Type::Int | Type::Bool | Type::Named(_) => {}
+    }
+}
+
 /// Returns `true` when `ty` is or recursively contains an omitted / inferred
 /// placeholder (`Ty::Named("_" | "Inferred", [])`).
 pub(super) fn ty_contains_inferred(ty: &Ty) -> bool {

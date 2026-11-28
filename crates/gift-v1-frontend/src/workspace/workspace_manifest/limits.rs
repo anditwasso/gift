@@ -336,6 +336,8 @@ pub struct Rust0ArchitectureLimits {
     pub typestate_max_states: usize,
     /// Maximum monomorphized port-trait combinations before boundary partitioning.
     pub monomorph_max_port_combos: usize,
+    /// Maximum monomorphized generated code footprint in bytes before dispatch fallback.
+    pub monomorph_max_code_bytes: usize,
     /// Automatically upgrades single-crate emission to a Cargo workspace when I/O ports exist.
     pub auto_upgrade_workspace_on_io_ports: bool,
     /// Automatically privatizes struct fields governed by formal invariants behind validated constructors.
@@ -351,6 +353,7 @@ impl Default for Rust0ArchitectureLimits {
         Self {
             typestate_max_states: 8,
             monomorph_max_port_combos: 16,
+            monomorph_max_code_bytes: 65_536,
             auto_upgrade_workspace_on_io_ports: true,
             auto_privatize_invariant_fields: true,
             forbid_box_dyn_in_core: true,

@@ -16,7 +16,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// How a function parameter is used inside a Rust-0 function body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -897,6 +897,64 @@ pub fn analyze_param_usage(fn_body: &str, param_name: &str) -> ParamUsageMode {
     }
 
     mode
+}
+
+/// Propagates interprocedural parameter usage modes across a module call graph to a
+/// monotone fixed point using [`ParamUsageMode::join`] (`ReadOnly < MutatedInPlace < MovedOrReturned`).
+///
+/// Each entry `(caller_fn, caller_param_idx) -> [(callee_fn, callee_param_idx), ...]` in
+/// `call_edges` records that the caller's parameter flows into the listed callee parameter(s).
+/// Whenever a callee's parameter mode increases, every upstream caller parameter is monotonically
+/// joined and re-queued via a deterministic `VecDeque` worklist. Because the [`ParamUsageMode`]
+/// lattice has height 3, each edge is relaxed at most 3 times (`O(V + E)` worst-case time).
+#[must_use]
+pub fn propagate_param_usage_fixpoint(
+    call_edges: &BTreeMap<(String, usize), Vec<(String, usize)>>,
+    local_modes: &BTreeMap<(String, usize), ParamUsageMode>,
+) -> BTreeMap<(String, usize), ParamUsageMode> {
+    let mut modes: BTreeMap<(String, usize), ParamUsageMode> = local_modes.clone();
+    let mut reverse_edges: BTreeMap<(String, usize), BTreeSet<(String, usize)>> = BTreeMap::new();
+
+    for (caller_param, callees) in call_edges {
+        modes
+            .entry(caller_param.clone())
+            .or_insert(ParamUsageMode::ReadOnly);
+        for callee_param in callees {
+            modes
+                .entry(callee_param.clone())
+                .or_insert(ParamUsageMode::ReadOnly);
+            reverse_edges
+                .entry(callee_param.clone())
+                .or_default()
+                .insert(caller_param.clone());
+        }
+    }
+
+    let mut queue: VecDeque<(String, usize)> = modes.keys().cloned().collect();
+    let mut in_queue: BTreeSet<(String, usize)> = modes.keys().cloned().collect();
+
+    while let Some(callee_param) = queue.pop_front() {
+        in_queue.remove(&callee_param);
+        let callee_mode = modes
+            .get(&callee_param)
+            .copied()
+            .unwrap_or(ParamUsageMode::ReadOnly);
+        if let Some(callers) = reverse_edges.get(&callee_param) {
+            for caller_param in callers {
+                if let Some(caller_mode) = modes.get_mut(caller_param) {
+                    let joined = caller_mode.join(callee_mode);
+                    if joined != *caller_mode {
+                        *caller_mode = joined;
+                        if in_queue.insert(caller_param.clone()) {
+                            queue.push_back(caller_param.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    modes
 }
 
 /// Classifies whether an in-place mutation of a `Vec<T>` parameter only mutates slice
@@ -2703,5 +2761,44 @@ pub fn inspect_and_mutate(
         assert!(report.optimized_source.contains("raw_bytes: &[u8]"));
         assert!(report.optimized_source.contains("scratch: &mut [u8]"));
         assert!(report.optimized_source.contains("log: &mut Vec<u8>"));
+    }
+
+    #[test]
+    fn test_propagate_param_usage_fixpoint_linear_chain_and_diamond() {
+        let mut local_modes = BTreeMap::new();
+        local_modes.insert(("top".to_string(), 0), ParamUsageMode::ReadOnly);
+        local_modes.insert(("mid_a".to_string(), 0), ParamUsageMode::ReadOnly);
+        local_modes.insert(("mid_b".to_string(), 0), ParamUsageMode::MutatedInPlace);
+        local_modes.insert(("leaf".to_string(), 0), ParamUsageMode::MovedOrReturned);
+        local_modes.insert(("pure_fn".to_string(), 0), ParamUsageMode::ReadOnly);
+
+        let mut call_edges: BTreeMap<(String, usize), Vec<(String, usize)>> = BTreeMap::new();
+        call_edges.insert(
+            ("top".to_string(), 0),
+            vec![("mid_a".to_string(), 0), ("mid_b".to_string(), 0)],
+        );
+        call_edges.insert(("mid_a".to_string(), 0), vec![("leaf".to_string(), 0)]);
+
+        let solved = propagate_param_usage_fixpoint(&call_edges, &local_modes);
+        assert_eq!(solved.get(&("leaf".to_string(), 0)), Some(&ParamUsageMode::MovedOrReturned));
+        assert_eq!(solved.get(&("mid_a".to_string(), 0)), Some(&ParamUsageMode::MovedOrReturned));
+        assert_eq!(solved.get(&("mid_b".to_string(), 0)), Some(&ParamUsageMode::MutatedInPlace));
+        assert_eq!(solved.get(&("top".to_string(), 0)), Some(&ParamUsageMode::MovedOrReturned));
+        assert_eq!(solved.get(&("pure_fn".to_string(), 0)), Some(&ParamUsageMode::ReadOnly));
+    }
+
+    #[test]
+    fn test_propagate_param_usage_fixpoint_mutual_recursion_cycle() {
+        let mut local_modes = BTreeMap::new();
+        local_modes.insert(("even".to_string(), 0), ParamUsageMode::ReadOnly);
+        local_modes.insert(("odd".to_string(), 0), ParamUsageMode::MutatedInPlace);
+
+        let mut call_edges: BTreeMap<(String, usize), Vec<(String, usize)>> = BTreeMap::new();
+        call_edges.insert(("even".to_string(), 0), vec![("odd".to_string(), 0)]);
+        call_edges.insert(("odd".to_string(), 0), vec![("even".to_string(), 0)]);
+
+        let solved = propagate_param_usage_fixpoint(&call_edges, &local_modes);
+        assert_eq!(solved.get(&("even".to_string(), 0)), Some(&ParamUsageMode::MutatedInPlace));
+        assert_eq!(solved.get(&("odd".to_string(), 0)), Some(&ParamUsageMode::MutatedInPlace));
     }
 }

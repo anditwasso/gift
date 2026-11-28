@@ -346,3 +346,128 @@ fn test_stage4_zone_a_zero_alloc_check_wired_in_lower_and_optimize_mir() {
         "expected E-MIR-ZONE-A-HEAP-ALLOC diagnostic, got: {errs:?}"
     );
 }
+
+#[test]
+fn test_stage4_worklist_sccp_constant_propagation_and_unreachable_branch_pruning() {
+    use crate::mir_ssa_optimizer::{BasicBlock, BinOp as MirBinOp, BlockId, LocalId, MirStmt, Rvalue};
+    use std::collections::BTreeMap;
+
+    // bb0:
+    //   _0 = 6 * 7       -> 42
+    //   _1 = _0 == 42    -> true
+    //   _2 = 999 + 1     (dead assignment)
+    //   branch _1 ? bb1 : bb2
+    // bb1 (reachable):
+    //   _3 = _0 + 8      -> 50
+    //   return _3        -> return 50
+    // bb2 (unreachable dead branch):
+    //   _4 = 1234
+    //   return _4
+    let mut blocks = BTreeMap::new();
+    blocks.insert(
+        BlockId(0),
+        BasicBlock {
+            id: BlockId(0),
+            stmts: vec![
+                MirStmt {
+                    dst: LocalId(0),
+                    rhs: Rvalue::Binary(MirBinOp::Mul, Operand::ConstInt(6), Operand::ConstInt(7)),
+                },
+                MirStmt {
+                    dst: LocalId(1),
+                    rhs: Rvalue::Binary(
+                        MirBinOp::Eq,
+                        Operand::Local(LocalId(0)),
+                        Operand::ConstInt(42),
+                    ),
+                },
+                MirStmt {
+                    dst: LocalId(2),
+                    rhs: Rvalue::Binary(
+                        MirBinOp::Add,
+                        Operand::ConstInt(999),
+                        Operand::ConstInt(1),
+                    ),
+                },
+            ],
+            term: Terminator::Branch {
+                cond: Operand::Local(LocalId(1)),
+                then_bb: BlockId(1),
+                else_bb: BlockId(2),
+            },
+        },
+    );
+    blocks.insert(
+        BlockId(1),
+        BasicBlock {
+            id: BlockId(1),
+            stmts: vec![MirStmt {
+                dst: LocalId(3),
+                rhs: Rvalue::Binary(MirBinOp::Add, Operand::Local(LocalId(0)), Operand::ConstInt(8)),
+            }],
+            term: Terminator::Return(Operand::Local(LocalId(3))),
+        },
+    );
+    blocks.insert(
+        BlockId(2),
+        BasicBlock {
+            id: BlockId(2),
+            stmts: vec![MirStmt {
+                dst: LocalId(4),
+                rhs: Rvalue::Use(Operand::ConstInt(1234)),
+            }],
+            term: Terminator::Return(Operand::Local(LocalId(4))),
+        },
+    );
+
+    let mut mir = MirFunction {
+        name: String::from("sccp_branch_prune"),
+        blocks,
+        entry: BlockId(0),
+    };
+
+    let stats = run_worklist_sccp_and_dce(&mut mir).expect("worklist SCCP + DCE should succeed");
+    assert_eq!(stats.unreachable_blocks_removed, 1);
+    assert!(stats.constants_folded >= 4);
+    assert!(stats.dead_stmts_removed >= 4);
+    assert!(!mir.blocks.contains_key(&BlockId(2)));
+    assert!(
+        stats
+            .warnings
+            .iter()
+            .any(|w| w.contains("W-DEAD-CODE") && w.contains("bb2"))
+    );
+
+    let bb0 = mir.blocks.get(&BlockId(0)).expect("bb0 must remain");
+    assert!(bb0.stmts.is_empty());
+    assert_eq!(bb0.term, Terminator::Goto(BlockId(1)));
+
+    let bb1 = mir.blocks.get(&BlockId(1)).expect("bb1 must remain");
+    assert!(bb1.stmts.is_empty());
+    assert_eq!(bb1.term, Terminator::Return(Operand::ConstInt(50)));
+}
+
+#[test]
+fn test_stage4_worklist_sccp_preserves_parameter_and_eliminates_dead_stores() {
+    let src = r#"
+        fn keep_param_prune_dead(x: Int) -> Int {
+            let dead_a = x + 10;
+            let dead_b = dead_a * 2;
+            if 1 == 1 {
+                x + 5
+            } else {
+                dead_b
+            }
+        }
+    "#;
+    let program = parse(src).expect("valid Gift program should parse");
+    let compiled = lower_and_optimize_mir(&program).expect("Stage 4 MIR pipeline should succeed");
+    let func = compiled
+        .functions
+        .get("keep_param_prune_dead")
+        .expect("function should be present");
+
+    assert!(func.opt_stats.unreachable_blocks_removed >= 1);
+    assert!(func.opt_stats.dead_stmts_removed >= 2);
+    assert!(func.ownership.passed);
+}

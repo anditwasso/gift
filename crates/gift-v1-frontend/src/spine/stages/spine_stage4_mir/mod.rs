@@ -23,13 +23,16 @@
 //!   with `W-PAT-REDUNDANT`.
 
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::cfg_dataflow_ownership::{
     DataflowResult, ERR_OWN_MOVE_IN_LOOP, ERR_OWN_PARTIAL_MOVE, ERR_OWN_UNINIT,
     ERR_OWN_USE_AFTER_MOVE, analyze_cfg_ownership,
 };
-use crate::mir_ssa_optimizer::{MirFunction, OptStats, optimize_mir};
+use crate::mir_ssa_optimizer::{
+    BinOp as MirBinOp, BlockId, LocalId, MirFunction, Operand, OptStats, Rvalue, Terminator,
+    optimize_mir,
+};
 use crate::pattern_decision_tree::{CtorSig, PatternCompileReport, TypeConstructors};
 use crate::{FnDecl, Program, Type};
 
@@ -99,10 +102,24 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
     let mut total_dead_stmts_removed: usize = 0;
 
     for func in &program.functions {
-        // 1. Lower AST -> Typed MIR and run fixed-point optimizer.
+        // 1. Lower AST -> Typed MIR and run O(V+E) Wegman-Zadeck worklist SCCP + DCE,
+        //    followed by convergent copy-propagation cleanup.
         let mut mir = lower_fn_to_mir(func, &enum_discriminants);
-        let mut opt_stats = match optimize_mir(&mut mir) {
-            Ok(stats) => stats,
+        let mut opt_stats = match run_worklist_sccp_and_dce(&mut mir) {
+            Ok(mut sccp_stats) => match optimize_mir(&mut mir) {
+                Ok(post_stats) => {
+                    sccp_stats.constants_folded += post_stats.constants_folded;
+                    sccp_stats.copies_propagated += post_stats.copies_propagated;
+                    sccp_stats.dead_stmts_removed += post_stats.dead_stmts_removed;
+                    sccp_stats.unreachable_blocks_removed += post_stats.unreachable_blocks_removed;
+                    sccp_stats.warnings.extend(post_stats.warnings);
+                    sccp_stats
+                }
+                Err(err_msg) => {
+                    diagnostics.push(mir_error_to_diagnostic(&func.name, err_msg));
+                    sccp_stats
+                }
+            },
             Err(err_msg) => {
                 diagnostics.push(mir_error_to_diagnostic(&func.name, err_msg));
                 OptStats::default()
@@ -206,6 +223,602 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
         })
     } else {
         Err(diagnostics)
+    }
+}
+
+// ============================================================================
+// Wave 19: Wegman-Zadeck Worklist SCCP + Unreachable Pruning + Worklist DCE
+// ============================================================================
+
+/// Monotone 3-level Wegman-Zadeck SCCP lattice: `Top < Const(v) < Bottom`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SccpLattice {
+    Top,
+    ConstInt(i128),
+    ConstBool(bool),
+    Bottom,
+}
+
+impl SccpLattice {
+    const fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Top, x) | (x, Self::Top) => x,
+            (Self::Bottom, _) | (_, Self::Bottom) => Self::Bottom,
+            (Self::ConstInt(a), Self::ConstInt(b)) if a == b => Self::ConstInt(a),
+            (Self::ConstBool(a), Self::ConstBool(b)) if a == b => Self::ConstBool(a),
+            _ => Self::Bottom,
+        }
+    }
+
+    const fn as_const_operand(self) -> Option<Operand> {
+        match self {
+            Self::ConstInt(v) => Some(Operand::ConstInt(v)),
+            Self::ConstBool(b) => Some(Operand::ConstBool(b)),
+            Self::Top | Self::Bottom => None,
+        }
+    }
+}
+
+/// Runs Wegman-Zadeck Sparse Conditional Constant Propagation (SCCP) over a monotone
+/// `Top < Const(v) < Bottom` worklist, prunes unreachable CFG basic blocks (emitting
+/// `W-DEAD-CODE`), and eliminates dead assignments via a predecessor-driven worklist
+/// backward liveness pass in `O(V + E)` deterministic `BTreeMap`/`BTreeSet`/`VecDeque` time.
+pub fn run_worklist_sccp_and_dce(func: &mut MirFunction) -> Result<OptStats, String> {
+    if !func.blocks.contains_key(&func.entry) {
+        return Err(format!(
+            "E-MIR-ENTRY: function `{}` is missing entry block {}",
+            func.name, func.entry
+        ));
+    }
+
+    let mut stats = OptStats::default();
+    let func_name = func.name.clone();
+
+    // 1. Single linear pre-index: def counts and sparse use-sites (`LocalId -> blocks`).
+    let mut def_counts: BTreeMap<LocalId, usize> = BTreeMap::new();
+    let mut use_sites: BTreeMap<LocalId, BTreeSet<BlockId>> = BTreeMap::new();
+    let mut all_locals: BTreeSet<LocalId> = BTreeSet::new();
+
+    for (&bb_id, block) in &func.blocks {
+        for stmt in &block.stmts {
+            *def_counts.entry(stmt.dst).or_insert(0) += 1;
+            all_locals.insert(stmt.dst);
+            sccp_record_rvalue_uses(stmt.rhs, bb_id, &mut use_sites, &mut all_locals);
+        }
+        sccp_record_term_uses(block.term, bb_id, &mut use_sites, &mut all_locals);
+    }
+
+    // Parameters / external locals (0 defs) start at `Bottom` (overdefined).
+    let mut lattice: BTreeMap<LocalId, SccpLattice> = BTreeMap::new();
+    for local in all_locals {
+        if def_counts.get(&local).copied().unwrap_or(0) == 0 {
+            lattice.insert(local, SccpLattice::Bottom);
+        } else {
+            lattice.insert(local, SccpLattice::Top);
+        }
+    }
+
+    // 2. Dual Wegman-Zadeck worklists (CFG edges + SSA value transitions).
+    let mut sccp = SccpWorklistState {
+        lattice,
+        cfg_worklist: VecDeque::new(),
+        ssa_worklist: VecDeque::new(),
+        ssa_in_queue: BTreeSet::new(),
+        executable_blocks: BTreeSet::new(),
+        executable_edges: BTreeSet::new(),
+    };
+    sccp.cfg_worklist.push_back((None, func.entry));
+
+    while !sccp.cfg_worklist.is_empty() || !sccp.ssa_worklist.is_empty() {
+        while let Some((_from, bb_id)) = sccp.cfg_worklist.pop_front() {
+            if !func.blocks.contains_key(&bb_id) {
+                continue;
+            }
+            sccp.executable_blocks.insert(bb_id);
+            sccp.eval_block(func, &func_name, bb_id)?;
+        }
+
+        while let Some(local) = sccp.ssa_worklist.pop_front() {
+            sccp.ssa_in_queue.remove(&local);
+            let Some(blocks_using) = use_sites.get(&local) else {
+                continue;
+            };
+            for &use_bb in blocks_using {
+                if sccp.executable_blocks.contains(&use_bb) {
+                    sccp.eval_block(func, &func_name, use_bb)?;
+                }
+            }
+        }
+    }
+
+    let lattice = sccp.lattice;
+    let executable_blocks = sccp.executable_blocks;
+
+    // 3. Prune unreachable basic blocks discovered by SCCP.
+    let unreachable: Vec<BlockId> = func
+        .blocks
+        .keys()
+        .copied()
+        .filter(|id| !executable_blocks.contains(id))
+        .collect();
+    for bb_id in unreachable {
+        func.blocks.remove(&bb_id);
+        stats.unreachable_blocks_removed += 1;
+        stats.warnings.push(format!(
+            "W-DEAD-CODE: unreachable basic block {bb_id} removed in function `{func_name}`"
+        ));
+    }
+
+    // 4. Materialize proven constants into statements and terminators.
+    for (&bb_id, block) in &mut func.blocks {
+        for stmt in &mut block.stmts {
+            match &mut stmt.rhs {
+                Rvalue::Use(op) => {
+                    if let Operand::Local(id) = *op
+                        && let Some(const_op) = lattice
+                            .get(&id)
+                            .copied()
+                            .and_then(SccpLattice::as_const_operand)
+                    {
+                        *op = const_op;
+                        stats.copies_propagated += 1;
+                    }
+                }
+                Rvalue::Binary(op, lhs, rhs) => {
+                    if let Operand::Local(id) = *lhs
+                        && let Some(const_op) = lattice
+                            .get(&id)
+                            .copied()
+                            .and_then(SccpLattice::as_const_operand)
+                    {
+                        *lhs = const_op;
+                        stats.copies_propagated += 1;
+                    }
+                    if let Operand::Local(id) = *rhs
+                        && let Some(const_op) = lattice
+                            .get(&id)
+                            .copied()
+                            .and_then(SccpLattice::as_const_operand)
+                    {
+                        *rhs = const_op;
+                        stats.copies_propagated += 1;
+                    }
+                    let lv = sccp_operand_const(*lhs);
+                    let rv = sccp_operand_const(*rhs);
+                    if let Some(folded) =
+                        sccp_eval_binary(*op, lv, rv, &func_name, bb_id, stmt.dst)?
+                            .as_const_operand()
+                    {
+                        stmt.rhs = Rvalue::Use(folded);
+                        stats.constants_folded += 1;
+                    }
+                }
+            }
+        }
+
+        match &mut block.term {
+            Terminator::Return(op) => {
+                if let Operand::Local(id) = *op
+                    && let Some(const_op) = lattice
+                        .get(&id)
+                        .copied()
+                        .and_then(SccpLattice::as_const_operand)
+                {
+                    *op = const_op;
+                    stats.copies_propagated += 1;
+                }
+            }
+            Terminator::Branch {
+                cond,
+                then_bb,
+                else_bb,
+            } => {
+                if let Operand::Local(id) = *cond
+                    && let Some(const_op) = lattice
+                        .get(&id)
+                        .copied()
+                        .and_then(SccpLattice::as_const_operand)
+                {
+                    *cond = const_op;
+                    stats.copies_propagated += 1;
+                }
+                match *cond {
+                    Operand::ConstBool(true) => {
+                        block.term = Terminator::Goto(*then_bb);
+                        stats.constants_folded += 1;
+                    }
+                    Operand::ConstBool(false) => {
+                        block.term = Terminator::Goto(*else_bb);
+                        stats.constants_folded += 1;
+                    }
+                    Operand::ConstInt(val) => {
+                        return Err(format!(
+                            "E-MIR-TYPE: branch condition in `{func_name}` ({bb_id}) must be bool, found integer {val}"
+                        ));
+                    }
+                    Operand::Local(_) if *then_bb == *else_bb => {
+                        block.term = Terminator::Goto(*then_bb);
+                    }
+                    Operand::Local(_) => {}
+                }
+            }
+            Terminator::Goto(_) => {}
+        }
+    }
+
+    // 5. Predecessor-driven worklist backward liveness & dead assignment elimination (DCE).
+    sccp_worklist_dce(func, &mut stats);
+
+    Ok(stats)
+}
+
+struct SccpWorklistState {
+    lattice: BTreeMap<LocalId, SccpLattice>,
+    cfg_worklist: VecDeque<(Option<BlockId>, BlockId)>,
+    ssa_worklist: VecDeque<LocalId>,
+    ssa_in_queue: BTreeSet<LocalId>,
+    executable_blocks: BTreeSet<BlockId>,
+    executable_edges: BTreeSet<(BlockId, BlockId)>,
+}
+
+impl SccpWorklistState {
+    fn eval_block(
+        &mut self,
+        func: &MirFunction,
+        func_name: &str,
+        bb_id: BlockId,
+    ) -> Result<(), String> {
+        let Some(block) = func.blocks.get(&bb_id) else {
+            return Ok(());
+        };
+
+        let mut local_env: BTreeMap<LocalId, SccpLattice> = BTreeMap::new();
+
+        for stmt in &block.stmts {
+            let val = match stmt.rhs {
+                Rvalue::Use(op) => sccp_lookup_operand(op, &local_env, &self.lattice),
+                Rvalue::Binary(op, lhs, rhs) => {
+                    let lv = sccp_lookup_operand(lhs, &local_env, &self.lattice);
+                    let rv = sccp_lookup_operand(rhs, &local_env, &self.lattice);
+                    sccp_eval_binary(op, lv, rv, func_name, bb_id, stmt.dst)?
+                }
+            };
+
+            local_env.insert(stmt.dst, val);
+            let prev = self
+                .lattice
+                .get(&stmt.dst)
+                .copied()
+                .unwrap_or(SccpLattice::Top);
+            let merged = prev.meet(val);
+            if merged != prev {
+                self.lattice.insert(stmt.dst, merged);
+                if self.ssa_in_queue.insert(stmt.dst) {
+                    self.ssa_worklist.push_back(stmt.dst);
+                }
+            }
+        }
+
+        match block.term {
+            Terminator::Return(_) => {}
+            Terminator::Goto(target) => {
+                if self.executable_edges.insert((bb_id, target)) {
+                    self.cfg_worklist.push_back((Some(bb_id), target));
+                }
+            }
+            Terminator::Branch {
+                cond,
+                then_bb,
+                else_bb,
+            } => {
+                let cond_val = sccp_lookup_operand(cond, &local_env, &self.lattice);
+                match cond_val {
+                    SccpLattice::ConstBool(true) => {
+                        if self.executable_edges.insert((bb_id, then_bb)) {
+                            self.cfg_worklist.push_back((Some(bb_id), then_bb));
+                        }
+                    }
+                    SccpLattice::ConstBool(false) => {
+                        if self.executable_edges.insert((bb_id, else_bb)) {
+                            self.cfg_worklist.push_back((Some(bb_id), else_bb));
+                        }
+                    }
+                    SccpLattice::ConstInt(val) => {
+                        return Err(format!(
+                            "E-MIR-TYPE: branch condition in `{func_name}` ({bb_id}) must be bool, found integer {val}"
+                        ));
+                    }
+                    SccpLattice::Bottom => {
+                        if self.executable_edges.insert((bb_id, then_bb)) {
+                            self.cfg_worklist.push_back((Some(bb_id), then_bb));
+                        }
+                        if self.executable_edges.insert((bb_id, else_bb)) {
+                            self.cfg_worklist.push_back((Some(bb_id), else_bb));
+                        }
+                    }
+                    SccpLattice::Top => {}
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
+fn sccp_lookup_operand(
+    op: Operand,
+    local_env: &BTreeMap<LocalId, SccpLattice>,
+    lattice: &BTreeMap<LocalId, SccpLattice>,
+) -> SccpLattice {
+    match op {
+        Operand::ConstInt(v) => SccpLattice::ConstInt(v),
+        Operand::ConstBool(b) => SccpLattice::ConstBool(b),
+        Operand::Local(id) => local_env
+            .get(&id)
+            .copied()
+            .or_else(|| lattice.get(&id).copied())
+            .unwrap_or(SccpLattice::Top),
+    }
+}
+
+const fn sccp_operand_const(op: Operand) -> SccpLattice {
+    match op {
+        Operand::ConstInt(v) => SccpLattice::ConstInt(v),
+        Operand::ConstBool(b) => SccpLattice::ConstBool(b),
+        Operand::Local(_) => SccpLattice::Bottom,
+    }
+}
+
+fn sccp_eval_binary(
+    op: MirBinOp,
+    lhs: SccpLattice,
+    rhs: SccpLattice,
+    func_name: &str,
+    bb_id: BlockId,
+    dst: LocalId,
+) -> Result<SccpLattice, String> {
+    if op == MirBinOp::Div && rhs == SccpLattice::ConstInt(0) {
+        return Err(format!(
+            "E-MIR-DIV-ZERO: compile-time division by zero in `{func_name}` ({bb_id}) assigning {dst}"
+        ));
+    }
+
+    match (lhs, rhs) {
+        (SccpLattice::Bottom, _) | (_, SccpLattice::Bottom) => Ok(SccpLattice::Bottom),
+        (SccpLattice::Top, _) | (_, SccpLattice::Top) => Ok(SccpLattice::Top),
+        (SccpLattice::ConstInt(a), SccpLattice::ConstInt(b)) => match op {
+            MirBinOp::Add | MirBinOp::Sub | MirBinOp::Mul | MirBinOp::Div => {
+                let a_i64 = sccp_checked_i64(a, op, func_name, bb_id, dst)?;
+                let b_i64 = sccp_checked_i64(b, op, func_name, bb_id, dst)?;
+                let res = match op {
+                    MirBinOp::Add => a_i64.checked_add(b_i64).ok_or_else(|| {
+                        format!(
+                            "E-MIR-OVERFLOW: compile-time i64 addition overflow ({a_i64} + {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                        )
+                    })?,
+                    MirBinOp::Sub => a_i64.checked_sub(b_i64).ok_or_else(|| {
+                        format!(
+                            "E-MIR-OVERFLOW: compile-time i64 subtraction overflow ({a_i64} - {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                        )
+                    })?,
+                    MirBinOp::Mul => a_i64.checked_mul(b_i64).ok_or_else(|| {
+                        format!(
+                            "E-MIR-OVERFLOW: compile-time i64 multiplication overflow ({a_i64} * {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                        )
+                    })?,
+                    MirBinOp::Div => a_i64.checked_div(b_i64).ok_or_else(|| {
+                        format!(
+                            "E-MIR-OVERFLOW: compile-time i64 division overflow ({a_i64} / {b_i64}) in `{func_name}` ({bb_id}) assigning {dst}"
+                        )
+                    })?,
+                    MirBinOp::Eq | MirBinOp::Lt | MirBinOp::Gt => return Ok(SccpLattice::Bottom),
+                };
+                Ok(SccpLattice::ConstInt(i128::from(res)))
+            }
+            MirBinOp::Eq => Ok(SccpLattice::ConstBool(a == b)),
+            MirBinOp::Lt => Ok(SccpLattice::ConstBool(a < b)),
+            MirBinOp::Gt => Ok(SccpLattice::ConstBool(a > b)),
+        },
+        (SccpLattice::ConstBool(a), SccpLattice::ConstBool(b)) => match op {
+            MirBinOp::Eq => Ok(SccpLattice::ConstBool(a == b)),
+            _ => Err(format!(
+                "E-MIR-TYPE: operator `{op}` is invalid for bool operands in `{func_name}` ({bb_id}) assigning {dst}"
+            )),
+        },
+        (SccpLattice::ConstInt(_), SccpLattice::ConstBool(_))
+        | (SccpLattice::ConstBool(_), SccpLattice::ConstInt(_)) => Err(format!(
+            "E-MIR-TYPE: mismatched operand types for `{op}` in `{func_name}` ({bb_id}) assigning {dst}"
+        )),
+    }
+}
+
+fn sccp_checked_i64(
+    val: i128,
+    op: MirBinOp,
+    func_name: &str,
+    bb_id: BlockId,
+    dst: LocalId,
+) -> Result<i64, String> {
+    i64::try_from(val).map_err(|_| {
+        format!(
+            "E-MIR-OVERFLOW: compile-time i64 range overflow for operand {val} in `{op}` inside `{func_name}` ({bb_id}) assigning {dst} (valid range {}..={})",
+            i64::MIN,
+            i64::MAX
+        )
+    })
+}
+
+fn sccp_record_operand_use(
+    op: Operand,
+    bb_id: BlockId,
+    use_sites: &mut BTreeMap<LocalId, BTreeSet<BlockId>>,
+    all_locals: &mut BTreeSet<LocalId>,
+) {
+    if let Operand::Local(id) = op {
+        all_locals.insert(id);
+        use_sites.entry(id).or_default().insert(bb_id);
+    }
+}
+
+fn sccp_record_rvalue_uses(
+    rhs: Rvalue,
+    bb_id: BlockId,
+    use_sites: &mut BTreeMap<LocalId, BTreeSet<BlockId>>,
+    all_locals: &mut BTreeSet<LocalId>,
+) {
+    match rhs {
+        Rvalue::Use(op) => sccp_record_operand_use(op, bb_id, use_sites, all_locals),
+        Rvalue::Binary(_, lhs, rhs_op) => {
+            sccp_record_operand_use(lhs, bb_id, use_sites, all_locals);
+            sccp_record_operand_use(rhs_op, bb_id, use_sites, all_locals);
+        }
+    }
+}
+
+fn sccp_record_term_uses(
+    term: Terminator,
+    bb_id: BlockId,
+    use_sites: &mut BTreeMap<LocalId, BTreeSet<BlockId>>,
+    all_locals: &mut BTreeSet<LocalId>,
+) {
+    match term {
+        Terminator::Return(op) | Terminator::Branch { cond: op, .. } => {
+            sccp_record_operand_use(op, bb_id, use_sites, all_locals);
+        }
+        Terminator::Goto(_) => {}
+    }
+}
+
+fn sccp_term_succs(term: Terminator) -> Vec<BlockId> {
+    match term {
+        Terminator::Return(_) => Vec::new(),
+        Terminator::Goto(target) => vec![target],
+        Terminator::Branch {
+            then_bb, else_bb, ..
+        } => {
+            if then_bb == else_bb {
+                vec![then_bb]
+            } else {
+                vec![then_bb, else_bb]
+            }
+        }
+    }
+}
+
+fn sccp_collect_rvalue_locals(rhs: Rvalue, out: &mut BTreeSet<LocalId>) {
+    match rhs {
+        Rvalue::Use(Operand::Local(id)) => {
+            out.insert(id);
+        }
+        Rvalue::Binary(_, lhs, rhs_op) => {
+            if let Operand::Local(id) = lhs {
+                out.insert(id);
+            }
+            if let Operand::Local(id) = rhs_op {
+                out.insert(id);
+            }
+        }
+        Rvalue::Use(_) => {}
+    }
+}
+
+fn sccp_collect_term_locals(term: Terminator, out: &mut BTreeSet<LocalId>) {
+    match term {
+        Terminator::Return(Operand::Local(id))
+        | Terminator::Branch {
+            cond: Operand::Local(id),
+            ..
+        } => {
+            out.insert(id);
+        }
+        Terminator::Return(_) | Terminator::Branch { .. } | Terminator::Goto(_) => {}
+    }
+}
+
+/// Predecessor-driven worklist backward liveness and dead assignment elimination.
+fn sccp_worklist_dce(func: &mut MirFunction, stats: &mut OptStats) {
+    let mut preds: BTreeMap<BlockId, Vec<BlockId>> = BTreeMap::new();
+    let mut live_in: BTreeMap<BlockId, BTreeSet<LocalId>> = BTreeMap::new();
+    let mut live_out: BTreeMap<BlockId, BTreeSet<LocalId>> = BTreeMap::new();
+
+    for (&bb_id, block) in &func.blocks {
+        preds.entry(bb_id).or_default();
+        live_in.insert(bb_id, BTreeSet::new());
+        live_out.insert(bb_id, BTreeSet::new());
+        for succ in sccp_term_succs(block.term) {
+            if func.blocks.contains_key(&succ) {
+                preds.entry(succ).or_default().push(bb_id);
+            }
+        }
+    }
+
+    let mut worklist: VecDeque<BlockId> = VecDeque::new();
+    let mut in_queue: BTreeSet<BlockId> = BTreeSet::new();
+    for &bb_id in func.blocks.keys().rev() {
+        worklist.push_back(bb_id);
+        in_queue.insert(bb_id);
+    }
+
+    while let Some(bb_id) = worklist.pop_front() {
+        in_queue.remove(&bb_id);
+        let Some(block) = func.blocks.get(&bb_id) else {
+            continue;
+        };
+
+        let mut out_set: BTreeSet<LocalId> = BTreeSet::new();
+        for succ in sccp_term_succs(block.term) {
+            if let Some(succ_in) = live_in.get(&succ) {
+                out_set.extend(succ_in.iter().copied());
+            }
+        }
+
+        let mut in_set = out_set.clone();
+        sccp_collect_term_locals(block.term, &mut in_set);
+        for stmt in block.stmts.iter().rev() {
+            if in_set.remove(&stmt.dst) {
+                sccp_collect_rvalue_locals(stmt.rhs, &mut in_set);
+            }
+        }
+
+        live_out.insert(bb_id, out_set);
+        if live_in.get(&bb_id) != Some(&in_set) {
+            live_in.insert(bb_id, in_set);
+            if let Some(bb_preds) = preds.get(&bb_id) {
+                for &pred in bb_preds {
+                    if in_queue.insert(pred) {
+                        worklist.push_back(pred);
+                    }
+                }
+            }
+        }
+    }
+
+    // Single linear sweep removing dead assignments across all remaining blocks.
+    for (&bb_id, block) in &mut func.blocks {
+        let mut live = live_out.get(&bb_id).cloned().unwrap_or_default();
+        sccp_collect_term_locals(block.term, &mut live);
+
+        let mut keep = vec![false; block.stmts.len()];
+        for (idx, stmt) in block.stmts.iter().enumerate().rev() {
+            if live.remove(&stmt.dst) {
+                keep[idx] = true;
+                sccp_collect_rvalue_locals(stmt.rhs, &mut live);
+            }
+        }
+
+        let mut new_stmts = Vec::with_capacity(block.stmts.len());
+        let mut removed = 0usize;
+        for (idx, stmt) in block.stmts.iter().copied().enumerate() {
+            if keep.get(idx).copied().unwrap_or(false) {
+                new_stmts.push(stmt);
+            } else {
+                removed += 1;
+            }
+        }
+        if removed > 0 {
+            block.stmts = new_stmts;
+            stats.dead_stmts_removed += removed;
+        }
     }
 }
 

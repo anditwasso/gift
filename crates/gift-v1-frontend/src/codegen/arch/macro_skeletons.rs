@@ -11,7 +11,7 @@
 //! emission fails with `E-ARCH-HIR09-EXPLICIT-REQUIRED` instead of guessing.
 
 use crate::workspace_manifest::Rust0ArchitectureLimits;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 /// Explicitly declared macro-architecture pattern for a Gift domain module (HIR-09).
@@ -23,6 +23,24 @@ pub enum ExplicitMacroArchitecture {
     Saga,
 }
 
+/// Idempotency-kind lattice for Saga workflow steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum IdempotencyKind {
+    StrictlyIdempotent,
+    IdempotentWithKey,
+    NonIdempotentRequiresCompensation,
+    IrreversibleHaltOnly,
+}
+
+/// Directed Saga step node participating in compensation-DAG verification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SagaStepNode {
+    pub name: String,
+    pub depends_on: Vec<String>,
+    pub idempotency: IdempotencyKind,
+    pub compensation_action: Option<String>,
+}
+
 /// Input specification for emitting a macro-architecture Rust-0 skeleton.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MacroArchSpec {
@@ -30,6 +48,137 @@ pub struct MacroArchSpec {
     pub declared: Option<ExplicitMacroArchitecture>,
     pub events_or_steps: Vec<String>,
     pub query_fields: Vec<(String, String)>,
+}
+
+/// Verifies a Saga step dependency DAG using Kahn's `O(V + E)` topological sort and
+/// idempotency-kind lattice completeness, returning the exact reverse-topological
+/// compensation execution order.
+///
+/// # Errors
+/// - `E-ARCH-SAGA-EMPTY`: `steps` is empty.
+/// - `E-ARCH-SAGA-INVALID-STEP` / `E-ARCH-SAGA-DUP-STEP`: invalid or duplicate step name.
+/// - `E-ARCH-SAGA-MISSING-COMPENSATION` / `E-ARCH-SAGA-INVALID-COMPENSATION`:
+///   a `NonIdempotentRequiresCompensation` step lacks a valid `compensation_action`,
+///   or a declared `compensation_action` is not a valid identifier.
+/// - `E-ARCH-SAGA-UNKNOWN-DEP`: `depends_on` references an undeclared step.
+/// - `E-ARCH-SAGA-CYCLE`: dependency graph contains a self-loop or cycle.
+pub fn verify_saga_compensation_dag_kahn(steps: &[SagaStepNode]) -> Result<Vec<String>, String> {
+    if steps.is_empty() {
+        return Err("E-ARCH-SAGA-EMPTY: saga DAG must contain at least one step".to_string());
+    }
+
+    let mut decl_index: BTreeMap<String, usize> = BTreeMap::new();
+    let mut in_degree: BTreeMap<String, usize> = BTreeMap::new();
+    let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+    for (idx, node) in steps.iter().enumerate() {
+        let name = node.name.trim();
+        if !is_valid_ident(name) {
+            return Err(format!(
+                "E-ARCH-SAGA-INVALID-STEP: invalid saga step identifier `{}`",
+                node.name
+            ));
+        }
+        if decl_index.insert(name.to_owned(), idx).is_some() {
+            return Err(format!(
+                "E-ARCH-SAGA-DUP-STEP: duplicate saga step `{name}`"
+            ));
+        }
+
+        match node.idempotency {
+            IdempotencyKind::NonIdempotentRequiresCompensation => {
+                let Some(action) = node.compensation_action.as_deref() else {
+                    return Err(format!(
+                        "E-ARCH-SAGA-MISSING-COMPENSATION: non-idempotent saga step `{name}` requires an explicit compensation_action"
+                    ));
+                };
+                let trimmed = action.trim();
+                if !is_valid_ident(trimmed) {
+                    return Err(format!(
+                        "E-ARCH-SAGA-INVALID-COMPENSATION: invalid compensation_action `{action}` for step `{name}`"
+                    ));
+                }
+            }
+            IdempotencyKind::StrictlyIdempotent
+            | IdempotencyKind::IdempotentWithKey
+            | IdempotencyKind::IrreversibleHaltOnly => {
+                if let Some(action) = node.compensation_action.as_deref() {
+                    let trimmed = action.trim();
+                    if !is_valid_ident(trimmed) {
+                        return Err(format!(
+                            "E-ARCH-SAGA-INVALID-COMPENSATION: invalid compensation_action `{action}` for step `{name}`"
+                        ));
+                    }
+                }
+            }
+        }
+
+        in_degree.insert(name.to_owned(), 0);
+        dependents.insert(name.to_owned(), BTreeSet::new());
+    }
+
+    for node in steps {
+        let name = node.name.trim();
+        for raw_dep in &node.depends_on {
+            let dep = raw_dep.trim();
+            if dep == name {
+                return Err(format!(
+                    "E-ARCH-SAGA-CYCLE: self-dependency detected on saga step `{name}`"
+                ));
+            }
+            if !decl_index.contains_key(dep) {
+                return Err(format!(
+                    "E-ARCH-SAGA-UNKNOWN-DEP: saga step `{name}` depends on unknown step `{dep}`"
+                ));
+            }
+            if let Some(children) = dependents.get_mut(dep)
+                && children.insert(name.to_owned())
+                && let Some(deg) = in_degree.get_mut(name)
+            {
+                *deg = deg.saturating_add(1);
+            }
+        }
+    }
+
+    let mut ready: BTreeSet<(usize, String)> = BTreeSet::new();
+    for (name, &deg) in &in_degree {
+        if deg == 0
+            && let Some(&idx) = decl_index.get(name)
+        {
+            ready.insert((idx, name.clone()));
+        }
+    }
+
+    let mut forward_order: Vec<String> = Vec::with_capacity(steps.len());
+    while let Some((_, current)) = ready.pop_first() {
+        forward_order.push(current.clone());
+        if let Some(children) = dependents.get(&current) {
+            for child in children {
+                if let Some(deg) = in_degree.get_mut(child) {
+                    *deg = deg.saturating_sub(1);
+                    if *deg == 0
+                        && let Some(&child_idx) = decl_index.get(child)
+                    {
+                        ready.insert((child_idx, child.clone()));
+                    }
+                }
+            }
+        }
+    }
+
+    if forward_order.len() != steps.len() {
+        let cyclic: Vec<String> = in_degree
+            .into_iter()
+            .filter_map(|(name, deg)| (deg > 0).then_some(name))
+            .collect();
+        return Err(format!(
+            "E-ARCH-SAGA-CYCLE: cycle detected in saga compensation DAG involving [{}]",
+            cyclic.join(", ")
+        ));
+    }
+
+    forward_order.reverse();
+    Ok(forward_order)
 }
 
 fn is_rust_keyword(ident: &str) -> bool {
@@ -434,6 +583,23 @@ fn emit_cqrs(
 }
 
 fn emit_saga(name: &str, name_snake: &str, steps: &[String]) -> Result<String, String> {
+    let mut dag_nodes: Vec<SagaStepNode> = Vec::with_capacity(steps.len());
+    for (idx, step) in steps.iter().enumerate() {
+        let depends_on = if idx == 0 {
+            Vec::new()
+        } else {
+            vec![steps[idx - 1].clone()]
+        };
+        let comp_fn = format!("compensate_{}", to_snake_ident(step));
+        dag_nodes.push(SagaStepNode {
+            name: step.clone(),
+            depends_on,
+            idempotency: IdempotencyKind::NonIdempotentRequiresCompensation,
+            compensation_action: Some(comp_fn),
+        });
+    }
+    let compensation_order = verify_saga_compensation_dag_kahn(&dag_nodes)?;
+
     let mut out = String::new();
     let _ = writeln!(out, "// @spec(SPEC-M5) Explicit Macro-Architecture: Saga");
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
@@ -445,6 +611,20 @@ fn emit_saga(name: &str, name_snake: &str, steps: &[String]) -> Result<String, S
         let _ = writeln!(out, "    {step},");
     }
     let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "/// Kahn-verified reverse-topological compensation order for `{name}`."
+    );
+    let _ = writeln!(
+        out,
+        "pub const {upper}_COMPENSATION_ORDER: &[{name}SagaStep] = &[",
+        upper = name_snake.to_ascii_uppercase(),
+    );
+    for comp_step in &compensation_order {
+        let _ = writeln!(out, "    {name}SagaStep::{comp_step},");
+    }
+    let _ = writeln!(out, "];");
     let _ = writeln!(out);
     let _ = writeln!(
         out,
@@ -660,6 +840,75 @@ mod tests {
         assert!(saga.contains("pub enum Outcome4 {"));
         assert!(saga.contains("pub struct PaymentOutboxEnvelope {"));
         assert!(saga.contains("pub trait PaymentSagaCoordinator {"));
+        assert!(saga.contains("pub const PAYMENT_COMPENSATION_ORDER: &[PaymentSagaStep] = &["));
         assert!(saga.contains("ZERO auto-retry on `Outcome4::Halt`"));
+    }
+
+    #[test]
+    fn kahn_saga_dag_verifies_diamond_reverse_order_and_idempotency_lattice() {
+        let nodes = vec![
+            SagaStepNode {
+                name: "ReserveStock".to_string(),
+                depends_on: Vec::new(),
+                idempotency: IdempotencyKind::NonIdempotentRequiresCompensation,
+                compensation_action: Some("release_stock".to_string()),
+            },
+            SagaStepNode {
+                name: "AuthorizeCard".to_string(),
+                depends_on: vec!["ReserveStock".to_string()],
+                idempotency: IdempotencyKind::IdempotentWithKey,
+                compensation_action: None,
+            },
+            SagaStepNode {
+                name: "LogAudit".to_string(),
+                depends_on: vec!["ReserveStock".to_string()],
+                idempotency: IdempotencyKind::StrictlyIdempotent,
+                compensation_action: None,
+            },
+            SagaStepNode {
+                name: "CapturePayment".to_string(),
+                depends_on: vec!["AuthorizeCard".to_string(), "LogAudit".to_string()],
+                idempotency: IdempotencyKind::IrreversibleHaltOnly,
+                compensation_action: None,
+            },
+        ];
+
+        let comp_order = verify_saga_compensation_dag_kahn(&nodes)
+            .expect("valid diamond DAG should verify cleanly");
+        assert_eq!(
+            comp_order,
+            vec!["CapturePayment", "LogAudit", "AuthorizeCard", "ReserveStock"]
+        );
+    }
+
+    #[test]
+    fn kahn_saga_dag_rejects_cycles_and_missing_non_idempotent_compensation() {
+        let cyclic = vec![
+            SagaStepNode {
+                name: "StepA".to_string(),
+                depends_on: vec!["StepB".to_string()],
+                idempotency: IdempotencyKind::StrictlyIdempotent,
+                compensation_action: None,
+            },
+            SagaStepNode {
+                name: "StepB".to_string(),
+                depends_on: vec!["StepA".to_string()],
+                idempotency: IdempotencyKind::StrictlyIdempotent,
+                compensation_action: None,
+            },
+        ];
+        let cycle_err = verify_saga_compensation_dag_kahn(&cyclic)
+            .expect_err("cyclic saga DAG must be rejected");
+        assert!(cycle_err.starts_with("E-ARCH-SAGA-CYCLE:"));
+
+        let missing_comp = vec![SagaStepNode {
+            name: "DebitLedger".to_string(),
+            depends_on: Vec::new(),
+            idempotency: IdempotencyKind::NonIdempotentRequiresCompensation,
+            compensation_action: None,
+        }];
+        let comp_err = verify_saga_compensation_dag_kahn(&missing_comp)
+            .expect_err("NonIdempotentRequiresCompensation without action must be rejected");
+        assert!(comp_err.starts_with("E-ARCH-SAGA-MISSING-COMPENSATION:"));
     }
 }

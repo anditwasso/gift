@@ -2,80 +2,72 @@
 // @spec(SPEC-M2)
 #![forbid(unsafe_code)]
 
-use crate::{BinOp, Block, Expr, Stmt};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use crate::{BinOp, Block, Expr, Program, Stmt};
 
 use super::analyzer::{CallbackSite, RawPipeline};
 use super::ast_utils::render_expr;
 use super::closure_scanner::{extract_explicit_closure, unwrap_dyn_fn_box};
-use super::{FusedIterStage, FusionGateRejection, IterStageKind, IterTerminalKind};
+use super::{
+    EffectPurityLattice, FusedIterStage, FusionGateRejection, IterStageKind, IterTerminalKind,
+};
 
 // ============================================================================
-// Pipeline Recognition & Loop Plan Rendering Helpers
+// Monotone Effect-Purity Lattice & Interprocedural Worklist (O(V + E))
 // ============================================================================
 
-fn is_known_impure_call(name: &str) -> bool {
-    matches!(
-        last_segment(name),
+fn classify_builtin_call_purity(name: &str) -> EffectPurityLattice {
+    match last_segment(name) {
+        "write"
+        | "print"
+        | "println"
+        | "eprint"
+        | "eprintln"
+        | "log"
+        | "emit"
+        | "send"
+        | "panic"
+        | "for_each" => EffectPurityLattice::ExternalPort,
         "push"
-            | "pop"
-            | "insert"
-            | "remove"
-            | "clear"
-            | "set"
-            | "write"
-            | "print"
-            | "println"
-            | "eprint"
-            | "eprintln"
-            | "log"
-            | "emit"
-            | "send"
-            | "panic"
-            | "for_each"
-            | "inspect"
-            | "mutate"
-            | "append"
-            | "extend"
-            | "swap"
-            | "drain"
-    )
+        | "pop"
+        | "insert"
+        | "remove"
+        | "clear"
+        | "set"
+        | "inspect"
+        | "mutate"
+        | "append"
+        | "extend"
+        | "swap"
+        | "drain" => EffectPurityLattice::LocalMut,
+        _ => EffectPurityLattice::Pure,
+    }
 }
 
-fn is_block_pure_for_fusion(block: &Block) -> bool {
+fn collect_direct_callees_in_block(block: &Block, callees: &mut BTreeSet<String>) {
     for stmt in &block.stmts {
         match stmt {
-            Stmt::Let { value, .. } | Stmt::Var { value, .. } | Stmt::Return { value, .. } => {
-                if !is_expr_pure_for_fusion(value) {
-                    return false;
-                }
-            }
-            Stmt::Assign { .. } => return false,
+            Stmt::Let { value, .. }
+            | Stmt::Var { value, .. }
+            | Stmt::Assign { value, .. }
+            | Stmt::Return { value, .. } => collect_direct_callees_in_expr(value, callees),
             Stmt::For {
                 start, end, body, ..
             } => {
-                if !is_expr_pure_for_fusion(start)
-                    || !is_expr_pure_for_fusion(end)
-                    || !is_block_pure_for_fusion(body)
-                {
-                    return false;
-                }
+                collect_direct_callees_in_expr(start, callees);
+                collect_direct_callees_in_expr(end, callees);
+                collect_direct_callees_in_block(body, callees);
             }
-            Stmt::Expr { expr, .. } => {
-                if !is_expr_pure_for_fusion(expr) {
-                    return false;
-                }
-            }
+            Stmt::Expr { expr, .. } => collect_direct_callees_in_expr(expr, callees),
         }
     }
-    block
-        .tail
-        .as_deref()
-        .is_none_or(is_expr_pure_for_fusion)
+    if let Some(tail) = &block.tail {
+        collect_direct_callees_in_expr(tail, callees);
+    }
 }
 
-/// Returns `true` iff `expr` is free of `Expr::Perform`, assignments, and known
-/// side-effecting calls so it is eligible for D5/D6 `GATED_MECHANIZE` fusion.
-pub(super) fn is_expr_pure_for_fusion(expr: &Expr) -> bool {
+fn collect_direct_callees_in_expr(expr: &Expr, callees: &mut BTreeSet<String>) {
     match expr {
         Expr::IntLit(_)
         | Expr::DecimalLit { .. }
@@ -83,38 +75,244 @@ pub(super) fn is_expr_pure_for_fusion(expr: &Expr) -> bool {
         | Expr::BoolLit(_)
         | Expr::StrLit(_)
         | Expr::Var(_)
-        | Expr::EnumVariant { .. } => true,
-        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => is_expr_pure_for_fusion(inner),
+        | Expr::EnumVariant { .. } => {}
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            collect_direct_callees_in_expr(inner, callees);
+        }
         Expr::BinOp { lhs, rhs, .. } => {
-            is_expr_pure_for_fusion(lhs) && is_expr_pure_for_fusion(rhs)
+            collect_direct_callees_in_expr(lhs, callees);
+            collect_direct_callees_in_expr(rhs, callees);
         }
         Expr::If {
             cond,
             then_expr,
             else_expr,
         } => {
-            is_expr_pure_for_fusion(cond)
-                && is_expr_pure_for_fusion(then_expr)
-                && is_expr_pure_for_fusion(else_expr)
+            collect_direct_callees_in_expr(cond, callees);
+            collect_direct_callees_in_expr(then_expr, callees);
+            collect_direct_callees_in_expr(else_expr, callees);
         }
-        Expr::Perform { .. } => false,
         Expr::Call { name, args } => {
-            !is_known_impure_call(name) && args.iter().all(is_expr_pure_for_fusion)
+            callees.insert(name.clone());
+            callees.insert(last_segment(name).to_string());
+            for arg in args {
+                collect_direct_callees_in_expr(arg, callees);
+            }
         }
-        Expr::RecordLit { fields, .. } => fields.iter().all(|(_, v)| is_expr_pure_for_fusion(v)),
-        Expr::FieldAccess { target, .. } => is_expr_pure_for_fusion(target),
+        Expr::Perform { args, .. } => {
+            for arg in args {
+                collect_direct_callees_in_expr(arg, callees);
+            }
+        }
+        Expr::RecordLit { fields, .. } => {
+            for (_, v) in fields {
+                collect_direct_callees_in_expr(v, callees);
+            }
+        }
+        Expr::FieldAccess { target, .. } => collect_direct_callees_in_expr(target, callees),
         Expr::Match { scrutinee, arms } => {
-            is_expr_pure_for_fusion(scrutinee)
-                && arms.iter().all(|arm| is_expr_pure_for_fusion(&arm.body))
+            collect_direct_callees_in_expr(scrutinee, callees);
+            for arm in arms {
+                collect_direct_callees_in_expr(&arm.body, callees);
+            }
         }
-        Expr::Block(blk) => is_block_pure_for_fusion(blk),
+        Expr::Block(blk) => collect_direct_callees_in_block(blk, callees),
     }
 }
 
-/// Evaluates the D5/D6 `GATED_MECHANIZE` fusion gate on a candidate pipeline.
-/// Rejects short-circuiting stages (`Take`, `Any`, `All`), `FlatMap`, `ForEach`,
-/// and any impure source or callback expressions.
-pub(super) fn check_pipeline_fusion_gate(raw: &RawPipeline) -> Result<(), FusionGateRejection> {
+/// Computes interprocedural [`EffectPurityLattice`] summaries for all functions in `program`
+/// via a deterministic monotone reverse-call-graph worklist (`O(V + E)`, height 4).
+pub(super) fn compute_program_effect_purity(
+    program: &Program,
+) -> BTreeMap<String, EffectPurityLattice> {
+    let empty_purity: BTreeMap<String, EffectPurityLattice> = BTreeMap::new();
+    let mut fn_purity: BTreeMap<String, EffectPurityLattice> = BTreeMap::new();
+    let mut reverse_callers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+    for func in &program.functions {
+        let mut local_vars: BTreeSet<String> = func.params.iter().map(|p| p.name.clone()).collect();
+        let mut seed = if func.effects.is_empty() {
+            EffectPurityLattice::Pure
+        } else {
+            EffectPurityLattice::ExternalPort
+        };
+        seed = seed.join(block_effect_purity(&func.body, &empty_purity, &mut local_vars));
+        fn_purity.insert(func.name.clone(), seed);
+
+        let mut direct_callees = BTreeSet::new();
+        collect_direct_callees_in_block(&func.body, &mut direct_callees);
+        for callee in direct_callees {
+            reverse_callers
+                .entry(callee)
+                .or_default()
+                .insert(func.name.clone());
+        }
+    }
+
+    let mut queue: VecDeque<String> = fn_purity.keys().cloned().collect();
+    let mut in_queue: BTreeSet<String> = fn_purity.keys().cloned().collect();
+
+    while let Some(callee) = queue.pop_front() {
+        in_queue.remove(&callee);
+        let callee_purity = fn_purity
+            .get(&callee)
+            .copied()
+            .unwrap_or(EffectPurityLattice::Pure);
+        if let Some(callers) = reverse_callers.get(&callee) {
+            for caller in callers {
+                if let Some(caller_purity) = fn_purity.get_mut(caller) {
+                    let joined = caller_purity.join(callee_purity);
+                    if joined != *caller_purity {
+                        *caller_purity = joined;
+                        if in_queue.insert(caller.clone()) {
+                            queue.push_back(caller.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn_purity
+}
+
+fn block_effect_purity(
+    block: &Block,
+    fn_purity: &BTreeMap<String, EffectPurityLattice>,
+    local_vars: &mut BTreeSet<String>,
+) -> EffectPurityLattice {
+    let mut purity = EffectPurityLattice::Pure;
+    let mut newly_bound = Vec::new();
+
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let { name, value, .. } | Stmt::Var { name, value, .. } => {
+                purity = purity.join(expr_effect_purity(value, fn_purity, local_vars));
+                if local_vars.insert(name.clone()) {
+                    newly_bound.push(name.clone());
+                }
+            }
+            Stmt::Return { value, .. } => {
+                purity = purity.join(expr_effect_purity(value, fn_purity, local_vars));
+            }
+            Stmt::Assign { name, value, .. } => {
+                purity = purity.join(expr_effect_purity(value, fn_purity, local_vars));
+                if !local_vars.contains(name) {
+                    purity = purity.join(EffectPurityLattice::LocalMut);
+                }
+            }
+            Stmt::For {
+                var,
+                start,
+                end,
+                body,
+                ..
+            } => {
+                purity = purity.join(expr_effect_purity(start, fn_purity, local_vars));
+                purity = purity.join(expr_effect_purity(end, fn_purity, local_vars));
+                let inserted = local_vars.insert(var.clone());
+                purity = purity.join(block_effect_purity(body, fn_purity, local_vars));
+                if inserted {
+                    local_vars.remove(var);
+                }
+            }
+            Stmt::Expr { expr, .. } => {
+                purity = purity.join(expr_effect_purity(expr, fn_purity, local_vars));
+            }
+        }
+    }
+
+    if let Some(tail) = &block.tail {
+        purity = purity.join(expr_effect_purity(tail, fn_purity, local_vars));
+    }
+
+    for name in newly_bound {
+        local_vars.remove(&name);
+    }
+
+    purity
+}
+
+/// Evaluates the [`EffectPurityLattice`] level of `expr` by monotonically joining
+/// subexpressions, variable reads, assignments, `Expr::Perform`, and callee summaries.
+pub(super) fn expr_effect_purity(
+    expr: &Expr,
+    fn_purity: &BTreeMap<String, EffectPurityLattice>,
+    local_vars: &BTreeSet<String>,
+) -> EffectPurityLattice {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::EnumVariant { .. } => EffectPurityLattice::Pure,
+        Expr::Var(name) => {
+            if local_vars.contains(name) {
+                EffectPurityLattice::Pure
+            } else {
+                EffectPurityLattice::ReadOnly
+            }
+        }
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            expr_effect_purity(inner, fn_purity, local_vars)
+        }
+        Expr::BinOp { lhs, rhs, .. } => expr_effect_purity(lhs, fn_purity, local_vars)
+            .join(expr_effect_purity(rhs, fn_purity, local_vars)),
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => expr_effect_purity(cond, fn_purity, local_vars)
+            .join(expr_effect_purity(then_expr, fn_purity, local_vars))
+            .join(expr_effect_purity(else_expr, fn_purity, local_vars)),
+        Expr::Perform { .. } => EffectPurityLattice::ExternalPort,
+        Expr::Call { name, args } => {
+            let mut acc = fn_purity
+                .get(name)
+                .or_else(|| fn_purity.get(last_segment(name)))
+                .copied()
+                .unwrap_or_else(|| classify_builtin_call_purity(name));
+            for arg in args {
+                acc = acc.join(expr_effect_purity(arg, fn_purity, local_vars));
+            }
+            acc
+        }
+        Expr::RecordLit { fields, .. } => {
+            let mut acc = EffectPurityLattice::Pure;
+            for (_, v) in fields {
+                acc = acc.join(expr_effect_purity(v, fn_purity, local_vars));
+            }
+            acc
+        }
+        Expr::FieldAccess { target, .. } => expr_effect_purity(target, fn_purity, local_vars),
+        Expr::Match { scrutinee, arms } => {
+            let mut acc = expr_effect_purity(scrutinee, fn_purity, local_vars);
+            for arm in arms {
+                acc = acc.join(expr_effect_purity(&arm.body, fn_purity, local_vars));
+            }
+            acc
+        }
+        Expr::Block(blk) => {
+            let mut scoped_locals = local_vars.clone();
+            block_effect_purity(blk, fn_purity, &mut scoped_locals)
+        }
+    }
+}
+
+/// Evaluates the D5/D6 `GATED_MECHANIZE` fusion gate on a candidate pipeline using
+/// [`EffectPurityLattice::join`] across source, stages, callbacks, and closure captures.
+///
+/// Allows deforestation fusion ONLY when `joined_purity <= EffectPurityLattice::ReadOnly`
+/// and no short-circuiting (`Take`, `Any`, `All`) or `FlatMap` stage exists.
+pub(super) fn check_pipeline_fusion_gate(
+    raw: &RawPipeline,
+    fn_purity: &BTreeMap<String, EffectPurityLattice>,
+    capture_purity: EffectPurityLattice,
+) -> Result<EffectPurityLattice, FusionGateRejection> {
+    let mut joined_purity = capture_purity;
+    let empty_locals = BTreeSet::new();
+
     for stage in &raw.stages {
         match stage.kind {
             IterStageKind::Take | IterStageKind::Any | IterStageKind::All => {
@@ -133,28 +331,50 @@ pub(super) fn check_pipeline_fusion_gate(raw: &RawPipeline) -> Result<(), Fusion
             | IterStageKind::Fold
             | IterStageKind::Sum
             | IterStageKind::Count
-            | IterStageKind::Collect => {}
+            | IterStageKind::Collect => {
+                let stage_op_purity = fn_purity
+                    .get(&stage.op_name)
+                    .or_else(|| fn_purity.get(last_segment(&stage.op_name)))
+                    .copied()
+                    .unwrap_or_else(|| classify_builtin_call_purity(&stage.op_name));
+                joined_purity = joined_purity.join(stage_op_purity);
+            }
         }
     }
-    if let Some(src) = &raw.source_ast
-        && !is_expr_pure_for_fusion(src)
-    {
-        return Err(FusionGateRejection::ImpureEffect);
+
+    if let Some(src) = &raw.source_ast {
+        joined_purity = joined_purity.join(expr_effect_purity(src, fn_purity, &empty_locals));
     }
+
     for cb in &raw.callback_exprs {
-        if !is_expr_pure_for_fusion(&cb.expr) {
-            return Err(FusionGateRejection::ImpureEffect);
-        }
+        let mut cb_locals = BTreeSet::new();
+        let body_expr = match extract_explicit_closure(unwrap_dyn_fn_box(&cb.expr).unwrap_or(&cb.expr)) {
+            Some((params, body)) => {
+                for p in params {
+                    cb_locals.insert(p);
+                }
+                body
+            }
+            None => &cb.expr,
+        };
+        joined_purity = joined_purity.join(expr_effect_purity(body_expr, fn_purity, &cb_locals));
     }
-    Ok(())
+
+    if !joined_purity.is_fusion_eligible() {
+        return Err(match joined_purity {
+            EffectPurityLattice::ExternalPort => FusionGateRejection::ImpureEffect,
+            EffectPurityLattice::LocalMut => FusionGateRejection::MutableCapture,
+            EffectPurityLattice::Pure | EffectPurityLattice::ReadOnly => {
+                FusionGateRejection::ImpureEffect
+            }
+        });
+    }
+
+    Ok(joined_purity)
 }
 
 pub(super) fn is_candidate_pipeline(raw: &RawPipeline) -> bool {
     raw.stages.len() >= 2 || (raw.has_pipe_syntax && !raw.stages.is_empty())
-}
-
-pub(super) fn is_fusible_pipeline(raw: &RawPipeline) -> bool {
-    is_candidate_pipeline(raw) && check_pipeline_fusion_gate(raw).is_ok()
 }
 
 pub(super) fn last_segment(name: &str) -> &str {

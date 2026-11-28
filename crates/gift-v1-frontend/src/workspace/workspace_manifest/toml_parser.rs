@@ -877,6 +877,13 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                             line_no,
                         )?;
                     }
+                    "monomorph_max_code_bytes" => {
+                        limits.rust0_architecture.monomorph_max_code_bytes = expect_usize(
+                            value,
+                            "limits.rust0_architecture.monomorph_max_code_bytes",
+                            line_no,
+                        )?;
+                    }
                     "auto_upgrade_workspace_on_io_ports" => {
                         limits.rust0_architecture.auto_upgrade_workspace_on_io_ports = expect_bool(
                             value,

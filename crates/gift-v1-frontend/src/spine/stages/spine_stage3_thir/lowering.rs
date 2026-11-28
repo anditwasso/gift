@@ -12,16 +12,23 @@ use super::*;
 // ============================================================================
 
 /// Replaces every omitted / inferred placeholder (`"_"` or `"Inferred"`) inside
-/// `ty` with a fresh Hindley-Milner type variable from `engine`.
-fn freshen_inferred_ty(engine: &mut TypeInferEngine, ty: &Ty) -> Ty {
+/// `ty` with a fresh Hindley-Milner type variable registered in both `engine`
+/// and the `O(n alpha(n))` [`UnionFindUnifier`].
+fn freshen_inferred_ty(
+    engine: &mut TypeInferEngine,
+    unifier: &mut UnionFindUnifier,
+    ty: &Ty,
+) -> Ty {
     match ty {
         Ty::Named(name, args) if args.is_empty() && is_inferred_type_name(name) => {
-            engine.fresh_var()
+            let id = engine.fresh_var_id();
+            unifier.ensure_var(id);
+            Ty::Var(id)
         }
         Ty::Named(name, args) => Ty::Named(
             name.clone(),
             args.iter()
-                .map(|a| freshen_inferred_ty(engine, a))
+                .map(|a| freshen_inferred_ty(engine, unifier, a))
                 .collect(),
         ),
         Ty::Fn {
@@ -31,15 +38,15 @@ fn freshen_inferred_ty(engine: &mut TypeInferEngine, ty: &Ty) -> Ty {
         } => Ty::Fn {
             params: params
                 .iter()
-                .map(|p| freshen_inferred_ty(engine, p))
+                .map(|p| freshen_inferred_ty(engine, unifier, p))
                 .collect(),
-            ret: Box::new(freshen_inferred_ty(engine, ret)),
+            ret: Box::new(freshen_inferred_ty(engine, unifier, ret)),
             effects: effects.clone(),
         },
         Ty::Tuple(elems) => Ty::Tuple(
             elems
                 .iter()
-                .map(|e| freshen_inferred_ty(engine, e))
+                .map(|e| freshen_inferred_ty(engine, unifier, e))
                 .collect(),
         ),
         Ty::Int | Ty::Bool | Ty::Str | Ty::Decimal(_) | Ty::Unit | Ty::Var(_) => ty.clone(),
@@ -74,6 +81,7 @@ struct InferenceScope {
 
 pub(super) struct FnLowerCtx<'a> {
     pub(super) engine: &'a mut TypeInferEngine,
+    pub(super) unifier: &'a mut UnionFindUnifier,
     pub(super) record_table: &'a BTreeMap<String, &'a RecordDecl>,
     pub(super) enum_table: &'a BTreeMap<String, &'a EnumDecl>,
     pub(super) effect_table: &'a BTreeMap<String, &'a EffectDecl>,
@@ -90,8 +98,26 @@ pub(super) struct FnLowerCtx<'a> {
 }
 
 impl<'a> FnLowerCtx<'a> {
+    /// Unifies two types in the `O(n alpha(n))` Union-Find unifier (with path
+    /// compression, union by rank, and occurs-check) and mirrors the binding into
+    /// `self.engine` for downstream type-scheme instantiation.
+    fn unify_with_uf(&mut self, expected: &Ty, found: &Ty) -> Result<(), TypeError> {
+        let lhs = self.unifier.resolve(&self.engine.apply(expected));
+        let rhs = self.unifier.resolve(&self.engine.apply(found));
+        self.unifier.unify(&lhs, &rhs)?;
+        let _ = self.engine.unify(&lhs, &rhs);
+        Ok(())
+    }
+
+    /// Resolves `ty` transitively through both the Union-Find forest and `self.engine`.
+    fn resolve_with_uf(&mut self, ty: &Ty) -> Ty {
+        let eng = self.engine.apply(ty);
+        self.unifier.resolve(&eng)
+    }
+
     pub(super) fn check_block(&mut self, parent_env: &TypeEnv, block: &Block) -> Option<Ty> {
-        let active_expected_ret = freshen_inferred_ty(self.engine, self.expected_ret);
+        let active_expected_ret =
+            freshen_inferred_ty(self.engine, self.unifier, self.unifier, self.expected_ret);
         let has_implicit_outcome = block_has_implicit_outcome_check(block);
 
         let mut scope = InferenceScope {
@@ -115,7 +141,7 @@ impl<'a> FnLowerCtx<'a> {
         for param in &self.current_fn.params {
             let raw_ty = lower_ast_type(&param.ty, &empty_tps);
             if ty_contains_inferred(&raw_ty) {
-                let fresh_ty = freshen_inferred_ty(self.engine, &raw_ty);
+                let fresh_ty = freshen_inferred_ty(self.engine, self.unifier, self.unifier, &raw_ty);
                 fn_env.insert_mono(param.name.clone(), fresh_ty);
             }
         }
@@ -129,10 +155,7 @@ impl<'a> FnLowerCtx<'a> {
             } else if !ends_with_return {
                 let _ = self.unify_with_expected_return(&scope, &Ty::Unit, block.span, true);
             }
-            // Return the original placeholder shape so mod.rs's outer unification
-            // against `expected_ret` does not emit a spurious `_` vs concrete error
-            // after inner bidirectional checks have already run.
-            return Some(self.expected_ret.clone());
+            return Some(self.resolve_with_uf(&scope.active_expected_ret));
         }
 
         if scope.has_implicit_outcome {
@@ -183,7 +206,7 @@ impl<'a> FnLowerCtx<'a> {
             for field in &rec.fields {
                 let raw = lower_ast_type(&field.ty, &empty_tps);
                 if ty_contains_inferred(&raw) {
-                    let fresh = freshen_inferred_ty(self.engine, &raw);
+                    let fresh = freshen_inferred_ty(self.engine, self.unifier, &raw);
                     scope
                         .inferred_field_tys
                         .insert((rec.name.clone(), field.name.clone()), fresh);
@@ -199,10 +222,10 @@ impl<'a> FnLowerCtx<'a> {
             let mut local_env: BTreeMap<String, Ty> = BTreeMap::new();
             for param in &func.params {
                 let raw = lower_ast_type(&param.ty, &empty_tps);
-                let ty = freshen_inferred_ty(self.engine, &raw);
+                let ty = freshen_inferred_ty(self.engine, self.unifier, &raw);
                 local_env.insert(param.name.clone(), ty);
             }
-            let fn_ret = freshen_inferred_ty(self.engine, &lower_ast_type(&func.ret_ty, &empty_tps));
+            let fn_ret = freshen_inferred_ty(self.engine, self.unifier, &lower_ast_type(&func.ret_ty, &empty_tps));
             let fn_has_outcome = block_has_implicit_outcome_check(&func.body);
             let _ = self.harvest_block_constraints(
                 &func.body,
@@ -214,7 +237,8 @@ impl<'a> FnLowerCtx<'a> {
         }
 
         for ty in scope.inferred_field_tys.values_mut() {
-            *ty = self.engine.apply(ty);
+            let eng = self.engine.apply(ty);
+            *ty = self.unifier.resolve(&eng);
         }
     }
 
@@ -236,7 +260,7 @@ impl<'a> FnLowerCtx<'a> {
         let mut param_tys: Vec<Ty> = Vec::with_capacity(callee_decl.params.len());
         for param in &callee_decl.params {
             let raw = lower_ast_type(&param.ty, &empty_tps);
-            let ty = freshen_inferred_ty(self.engine, &raw);
+            let ty = freshen_inferred_ty(self.engine, self.unifier, &raw);
             local_env.insert(param.name.clone(), ty.clone());
             param_tys.push(ty);
         }
@@ -256,8 +280,11 @@ impl<'a> FnLowerCtx<'a> {
             self.harvest_unify_return(&ret_ty, &tail_ty, has_outcome);
         }
 
-        let resolved_params: Vec<Ty> = param_tys.iter().map(|t| self.engine.apply(t)).collect();
-        let resolved_ret = self.engine.apply(&ret_ty);
+        let resolved_params: Vec<Ty> = param_tys
+            .iter()
+            .map(|t| self.resolve_with_uf(t))
+            .collect();
+        let resolved_ret = self.resolve_with_uf(&ret_ty);
         let fn_ty = Ty::Fn {
             params: resolved_params,
             ret: Box::new(resolved_ret),
@@ -278,30 +305,30 @@ impl<'a> FnLowerCtx<'a> {
     }
 
     fn harvest_unify_return(&mut self, expected_ret: &Ty, actual_ty: &Ty, has_outcome: bool) {
-        let exp = self.engine.apply(expected_ret);
-        let act = self.engine.apply(actual_ty);
+        let exp = self.resolve_with_uf(expected_ret);
+        let act = self.resolve_with_uf(actual_ty);
         match (&exp, &act) {
             (Ty::Named(en, eargs), Ty::Named(an, aargs))
                 if en == "Outcome" && an == "Outcome" =>
             {
                 if eargs.len() == aargs.len() {
-                    let _ = self.engine.unify(&exp, &act);
+                    let _ = self.unify_with_uf(&exp, &act);
                 } else if let (Some(e_ok), Some(a_ok)) = (eargs.first(), aargs.first()) {
-                    let _ = self.engine.unify(e_ok, a_ok);
+                    let _ = self.unify_with_uf(e_ok, a_ok);
                 }
             }
             (Ty::Named(en, eargs), _) if en == "Outcome" && has_outcome => {
                 if let Some(e_ok) = eargs.first() {
-                    let _ = self.engine.unify(e_ok, &act);
+                    let _ = self.unify_with_uf(e_ok, &act);
                 }
             }
             (_, Ty::Named(an, aargs)) if an == "Outcome" && has_outcome => {
                 if let Some(a_ok) = aargs.first() {
-                    let _ = self.engine.unify(&exp, a_ok);
+                    let _ = self.unify_with_uf(&exp, a_ok);
                 }
             }
             _ => {
-                let _ = self.engine.unify(&exp, &act);
+                let _ = self.unify_with_uf(&exp, &act);
             }
         }
     }
@@ -333,7 +360,7 @@ impl<'a> FnLowerCtx<'a> {
                     let bound = match ty {
                         Some(ann) => {
                             let expected =
-                                freshen_inferred_ty(self.engine, &lower_ast_type(ann, &empty_tps));
+                                freshen_inferred_ty(self.engine, self.unifier, &lower_ast_type(ann, &empty_tps));
                             let _ = self.engine.unify(&expected, &val_ty);
                             self.engine.apply(&expected)
                         }
@@ -553,7 +580,7 @@ impl<'a> FnLowerCtx<'a> {
                         }
                     }
                     let r_raw = lower_ast_type(&callee.ret_ty, &empty_tps);
-                    return freshen_inferred_ty(self.engine, &r_raw);
+                    return freshen_inferred_ty(self.engine, self.unifier, &r_raw);
                 }
                 self.engine.fresh_var()
             }
@@ -573,7 +600,7 @@ impl<'a> FnLowerCtx<'a> {
                 {
                     for (param, arg_ty) in op_decl.params.iter().zip(arg_tys.iter()) {
                         let p_ty =
-                            freshen_inferred_ty(self.engine, &lower_ast_type(&param.ty, &empty_tps));
+                            freshen_inferred_ty(self.engine, self.unifier, &lower_ast_type(&param.ty, &empty_tps));
                         let _ = self.engine.unify(&p_ty, arg_ty);
                     }
                     return freshen_inferred_ty(
@@ -738,7 +765,7 @@ impl<'a> FnLowerCtx<'a> {
             if let Some(existing) = scope.inferred_field_tys.get(&key) {
                 self.engine.apply(existing)
             } else {
-                let fresh = freshen_inferred_ty(self.engine, &raw);
+                let fresh = freshen_inferred_ty(self.engine, self.unifier, &raw);
                 scope.inferred_field_tys.insert(key, fresh.clone());
                 fresh
             }
@@ -817,15 +844,15 @@ impl<'a> FnLowerCtx<'a> {
         span: Span,
         emit_mismatch_diag: bool,
     ) -> Ty {
-        let expected = self.engine.apply(&scope.active_expected_ret);
-        let actual = self.engine.apply(actual_ty);
+        let expected = self.resolve_with_uf(&scope.active_expected_ret);
+        let actual = self.resolve_with_uf(actual_ty);
 
         match (&expected, &actual) {
             (Ty::Named(en, eargs), Ty::Named(an, aargs))
                 if en == "Outcome" && an == "Outcome" =>
             {
                 let unify_res = if eargs.len() == aargs.len() {
-                    self.engine.unify(&expected, &actual)
+                    self.unify_with_uf(&expected, &actual)
                 } else if let (Some(e_ok), Some(a_ok)) = (eargs.first(), aargs.first()) {
                     self.engine.unify(e_ok, a_ok)
                 } else {
@@ -1669,7 +1696,7 @@ impl<'a> FnLowerCtx<'a> {
                             .params
                             .iter()
                             .map(|p| {
-                                freshen_inferred_ty(self.engine, &lower_ast_type(&p.ty, &fresh_map))
+                                freshen_inferred_ty(self.engine, self.unifier, &lower_ast_type(&p.ty, &fresh_map))
                             })
                             .collect();
                         let ret_ty = freshen_inferred_ty(
@@ -1687,7 +1714,7 @@ impl<'a> FnLowerCtx<'a> {
                             self.engine.instantiate(&inferred_scheme)
                         } else {
                             let inst = self.engine.instantiate(&scheme);
-                            freshen_inferred_ty(self.engine, &inst)
+                            freshen_inferred_ty(self.engine, self.unifier, &inst)
                         }
                     } else {
                         self.engine.instantiate(&scheme)
@@ -1695,13 +1722,13 @@ impl<'a> FnLowerCtx<'a> {
                 } else {
                     let inst = self.engine.instantiate(&scheme);
                     if ty_contains_inferred(&inst) {
-                        freshen_inferred_ty(self.engine, &inst)
+                        freshen_inferred_ty(self.engine, self.unifier, &inst)
                     } else {
                         inst
                     }
                 };
                 let inst_callee = if ty_contains_inferred(&raw_inst_callee) {
-                    freshen_inferred_ty(self.engine, &raw_inst_callee)
+                    freshen_inferred_ty(self.engine, self.unifier, &raw_inst_callee)
                 } else {
                     raw_inst_callee
                 };
@@ -1974,7 +2001,7 @@ impl<'a> FnLowerCtx<'a> {
                                 if let Some(shared_ty) = scope.inferred_field_tys.get(&key) {
                                     self.engine.apply(shared_ty)
                                 } else {
-                                    let fresh = freshen_inferred_ty(self.engine, expected_ty);
+                                    let fresh = freshen_inferred_ty(self.engine, self.unifier, expected_ty);
                                     scope.inferred_field_tys.insert(key, fresh.clone());
                                     fresh
                                 }

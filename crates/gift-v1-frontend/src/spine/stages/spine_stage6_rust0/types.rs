@@ -204,15 +204,38 @@ pub(super) fn build_record_field_type_map(
     map
 }
 
-/// Emits Rust definitions for all `RecordDecl` structs and `EnumDecl` enums.
+/// Emits Rust definitions for all `RecordDecl` structs and `EnumDecl` enums,
+/// delegating to [`emit_records_and_enums_with_invariants`] under default architecture limits.
 pub(super) fn emit_records_and_enums(
     records: &[RecordDecl],
     enums: &[EnumDecl],
     copy_record_names: &BTreeSet<String>,
 ) -> Result<String, String> {
+    let empty_invariants: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    emit_records_and_enums_with_invariants(
+        records,
+        enums,
+        copy_record_names,
+        &empty_invariants,
+        &crate::workspace_manifest::Rust0ArchitectureLimits::default(),
+    )
+}
+
+/// Emits Rust definitions for all `RecordDecl` structs and `EnumDecl` enums, wiring
+/// [`crate::rust0_arch_synth::parse_dont_validate::emit_parse_dont_validate_struct`]
+/// for any public record carrying `always` invariants.
+pub(super) fn emit_records_and_enums_with_invariants(
+    records: &[RecordDecl],
+    enums: &[EnumDecl],
+    copy_record_names: &BTreeSet<String>,
+    record_invariants: &BTreeMap<String, Vec<String>>,
+    limits: &crate::workspace_manifest::Rust0ArchitectureLimits,
+) -> Result<String, String> {
     if records.is_empty() && enums.is_empty() {
         return Ok(String::new());
     }
+
+    let enum_names: BTreeSet<String> = enums.iter().map(|e| e.name.clone()).collect();
 
     let mut out = String::new();
     let _ = writeln!(out);
@@ -228,17 +251,46 @@ pub(super) fn emit_records_and_enums(
 
     for rec in records {
         let _ = writeln!(out);
-        if copy_record_names.contains(&rec.name) {
-            let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+        if let Some(invariants) = record_invariants.get(&rec.name)
+            && !invariants.is_empty()
+        {
+            let mut fields = Vec::with_capacity(rec.fields.len());
+            for field in &rec.fields {
+                let rust_ty = lower_type(&field.ty)?;
+                let is_copy = is_type_copy_resolved(&field.ty, copy_record_names, &enum_names);
+                fields.push(
+                    crate::rust0_arch_synth::parse_dont_validate::InvariantFieldSpec {
+                        name: field.name.clone(),
+                        rust_ty,
+                        is_copy,
+                    },
+                );
+            }
+            let spec = crate::rust0_arch_synth::parse_dont_validate::InvariantStructSpec {
+                name: rec.name.clone(),
+                is_public: true,
+                error_ty: "&'static str".to_owned(),
+                fields,
+                always_predicates: invariants.clone(),
+            };
+            let emitted =
+                crate::rust0_arch_synth::parse_dont_validate::emit_parse_dont_validate_struct(
+                    &spec, limits,
+                );
+            out.push_str(&emitted);
         } else {
-            let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+            if copy_record_names.contains(&rec.name) {
+                let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+            } else {
+                let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+            }
+            let _ = writeln!(out, "pub struct {} {{", rec.name);
+            for field in &rec.fields {
+                let rust_ty = lower_type(&field.ty)?;
+                let _ = writeln!(out, "    pub {}: {rust_ty},", field.name);
+            }
+            let _ = writeln!(out, "}}");
         }
-        let _ = writeln!(out, "pub struct {} {{", rec.name);
-        for field in &rec.fields {
-            let rust_ty = lower_type(&field.ty)?;
-            let _ = writeln!(out, "    pub {}: {rust_ty},", field.name);
-        }
-        let _ = writeln!(out, "}}");
     }
 
     for en in enums {
@@ -453,4 +505,55 @@ fn is_copy_primitive(ty: &str) -> bool {
             | "char"
             | "()"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RecordField, Span};
+
+    #[test]
+    fn emits_parse_dont_validate_for_invariant_records_and_prunes_tautologies() {
+        let sp = Span::new(0, 0, 1, 1);
+        let records = vec![
+            RecordDecl {
+                name: "Vault".to_owned(),
+                fields: vec![RecordField {
+                    name: "balance".to_owned(),
+                    ty: Type::Int,
+                    span: sp,
+                }],
+                span: sp,
+            },
+            RecordDecl {
+                name: "Counter".to_owned(),
+                fields: vec![RecordField {
+                    name: "ticks".to_owned(),
+                    ty: Type::Named("u64".to_owned()),
+                    span: sp,
+                }],
+                span: sp,
+            },
+        ];
+        let copy_names = compute_copy_record_names(&records, &BTreeSet::new());
+        let mut invariants = BTreeMap::new();
+        invariants.insert("Vault".to_owned(), vec!["balance >= 0".to_owned()]);
+        invariants.insert("Counter".to_owned(), vec!["ticks >= 0".to_owned()]);
+
+        let code = emit_records_and_enums_with_invariants(
+            &records,
+            &[],
+            &copy_names,
+            &invariants,
+            &crate::workspace_manifest::Rust0ArchitectureLimits::default(),
+        )
+        .expect("record emission must succeed");
+
+        assert!(code.contains("pub struct Vault {"));
+        assert!(code.contains("    balance: i128,"));
+        assert!(code.contains("pub fn try_new(balance: i128) -> Result<Self, &'static str>"));
+        assert!(code.contains("pub struct Counter {"));
+        assert!(code.contains("    pub ticks: u64,"));
+        assert!(!code.contains("ticks >= 0"));
+    }
 }

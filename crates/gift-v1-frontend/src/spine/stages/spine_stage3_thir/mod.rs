@@ -115,6 +115,324 @@ impl fmt::Display for ThirDiagnostic {
 impl std::error::Error for ThirDiagnostic {}
 
 // ============================================================================
+// O(n alpha(n)) Disjoint-Set Union-Find Hindley-Milner Unifier
+// ============================================================================
+
+/// Disjoint-set Union-Find Hindley-Milner unifier with iterative path
+/// compression, union by rank (`O(n alpha(n))` amortized), and occurs-check
+/// rejecting infinite recursive types (`TypeError::InfiniteType`).
+#[derive(Debug, Clone, Default)]
+pub struct UnionFindUnifier {
+    parent: Vec<u32>,
+    rank: Vec<u8>,
+    bound: Vec<Option<Ty>>,
+}
+
+impl UnionFindUnifier {
+    /// Creates an empty Union-Find unifier.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Ensures `var` and all lower IDs exist as initialized singleton sets.
+    pub fn ensure_var(&mut self, var: u32) {
+        let target = (var as usize).saturating_add(1);
+        while self.parent.len() < target {
+            let id = self.parent.len() as u32;
+            self.parent.push(id);
+            self.rank.push(0);
+            self.bound.push(None);
+        }
+    }
+
+    /// Allocates a fresh type variable ID inside the Union-Find forest.
+    pub fn fresh_var_id(&mut self) -> u32 {
+        let id = self.parent.len() as u32;
+        self.parent.push(id);
+        self.rank.push(0);
+        self.bound.push(None);
+        id
+    }
+
+    /// Allocates a fresh `Ty::Var` inside the Union-Find forest.
+    pub fn fresh_var(&mut self) -> Ty {
+        Ty::Var(self.fresh_var_id())
+    }
+
+    /// Returns the immediate parent link of `var` (useful for verifying path compression).
+    #[must_use]
+    pub fn parent_of(&self, var: u32) -> Option<u32> {
+        self.parent.get(var as usize).copied()
+    }
+
+    /// Returns the current union-by-rank value of `var`.
+    #[must_use]
+    pub fn rank_of(&self, var: u32) -> Option<u8> {
+        self.rank.get(var as usize).copied()
+    }
+
+    /// Finds the canonical representative of `var` with iterative path compression.
+    pub fn find(&mut self, var: u32) -> u32 {
+        self.ensure_var(var);
+        let mut root = var;
+        while let Some(&p) = self.parent.get(root as usize) {
+            if p == root {
+                break;
+            }
+            root = p;
+        }
+        let mut cur = var;
+        while let Some(&p) = self.parent.get(cur as usize) {
+            if p == root {
+                break;
+            }
+            if let Some(slot) = self.parent.get_mut(cur as usize) {
+                *slot = root;
+            }
+            cur = p;
+        }
+        root
+    }
+
+    /// Resolves `ty` transitively through the Union-Find equivalence classes
+    /// and bindings, compressing variable paths along the way.
+    pub fn resolve(&mut self, ty: &Ty) -> Ty {
+        let mut visiting = BTreeSet::new();
+        self.resolve_inner(ty, &mut visiting)
+    }
+
+    fn resolve_inner(&mut self, ty: &Ty, visiting: &mut BTreeSet<u32>) -> Ty {
+        match ty {
+            Ty::Var(id) => {
+                let root = self.find(*id);
+                if !visiting.insert(root) {
+                    return Ty::Var(root);
+                }
+                let bound = self.bound.get(root as usize).and_then(Clone::clone);
+                let out = match bound {
+                    Some(b) => self.resolve_inner(&b, visiting),
+                    None => Ty::Var(root),
+                };
+                visiting.remove(&root);
+                out
+            }
+            Ty::Fn {
+                params,
+                ret,
+                effects,
+            } => Ty::Fn {
+                params: params
+                    .iter()
+                    .map(|p| self.resolve_inner(p, visiting))
+                    .collect(),
+                ret: Box::new(self.resolve_inner(ret, visiting)),
+                effects: effects.clone(),
+            },
+            Ty::Named(name, args) => Ty::Named(
+                name.clone(),
+                args.iter()
+                    .map(|a| self.resolve_inner(a, visiting))
+                    .collect(),
+            ),
+            Ty::Tuple(elems) => Ty::Tuple(
+                elems
+                    .iter()
+                    .map(|e| self.resolve_inner(e, visiting))
+                    .collect(),
+            ),
+            Ty::Int | Ty::Bool | Ty::Str | Ty::Decimal(_) | Ty::Unit => ty.clone(),
+        }
+    }
+
+    fn resolve_head(&mut self, ty: &Ty) -> Ty {
+        let mut current = ty.clone();
+        let mut seen = BTreeSet::new();
+        while let Ty::Var(id) = current {
+            let root = self.find(id);
+            if !seen.insert(root) {
+                return Ty::Var(root);
+            }
+            if let Some(bound) = self.bound.get(root as usize).and_then(Clone::clone) {
+                current = bound;
+            } else {
+                return Ty::Var(root);
+            }
+        }
+        current
+    }
+
+    /// Iterative occurs-check: returns `true` iff `var`'s equivalence class occurs
+    /// anywhere inside `ty` under current bindings.
+    pub fn occurs_in(&mut self, var: u32, ty: &Ty) -> bool {
+        let target_root = self.find(var);
+        let mut stack: Vec<Ty> = vec![ty.clone()];
+        let mut visited_roots: BTreeSet<u32> = BTreeSet::new();
+        while let Some(cur) = stack.pop() {
+            match cur {
+                Ty::Var(v) => {
+                    let root = self.find(v);
+                    if root == target_root {
+                        return true;
+                    }
+                    if visited_roots.insert(root)
+                        && let Some(bound) = self.bound.get(root as usize).and_then(Clone::clone)
+                    {
+                        stack.push(bound);
+                    }
+                }
+                Ty::Fn { params, ret, .. } => {
+                    for p in params {
+                        stack.push(p);
+                    }
+                    stack.push(*ret);
+                }
+                Ty::Named(_, args) | Ty::Tuple(args) => {
+                    for a in args {
+                        stack.push(a);
+                    }
+                }
+                Ty::Int | Ty::Bool | Ty::Str | Ty::Decimal(_) | Ty::Unit => {}
+            }
+        }
+        false
+    }
+
+    /// Unifies `expected` and `found` using Union-Find (path compression + union by rank)
+    /// and occurs-check (`TypeError::InfiniteType`).
+    ///
+    /// # Errors
+    /// Returns [`TypeError::InfiniteType`] on cyclic recursive types or
+    /// [`TypeError::Mismatch`] on incompatible type constructors.
+    pub fn unify(&mut self, expected: &Ty, found: &Ty) -> Result<(), TypeError> {
+        let lhs = self.resolve_head(expected);
+        let rhs = self.resolve_head(found);
+        if lhs == rhs {
+            return Ok(());
+        }
+        match (lhs, rhs) {
+            (Ty::Var(a), Ty::Var(b)) => self.union_vars(a, b),
+            (Ty::Var(v), other) => self.bind_root(v, other),
+            (other, Ty::Var(v)) => self.bind_root(v, other),
+            (
+                Ty::Fn {
+                    params: p1,
+                    ret: r1,
+                    effects: e1,
+                },
+                Ty::Fn {
+                    params: p2,
+                    ret: r2,
+                    effects: e2,
+                },
+            ) => {
+                if p1.len() != p2.len() || e1 != e2 {
+                    return Err(TypeError::Mismatch {
+                        expected: Ty::Fn {
+                            params: p1,
+                            ret: r1,
+                            effects: e1,
+                        },
+                        found: Ty::Fn {
+                            params: p2,
+                            ret: r2,
+                            effects: e2,
+                        },
+                        context: "union-find unification".to_string(),
+                    });
+                }
+                for (a, b) in p1.iter().zip(p2.iter()) {
+                    self.unify(a, b)?;
+                }
+                self.unify(&r1, &r2)
+            }
+            (Ty::Named(n1, args1), Ty::Named(n2, args2))
+                if n1 == n2 && args1.len() == args2.len() =>
+            {
+                for (a, b) in args1.iter().zip(args2.iter()) {
+                    self.unify(a, b)?;
+                }
+                Ok(())
+            }
+            (Ty::Tuple(e1), Ty::Tuple(e2)) if e1.len() == e2.len() => {
+                for (a, b) in e1.iter().zip(e2.iter()) {
+                    self.unify(a, b)?;
+                }
+                Ok(())
+            }
+            (l, r) => Err(TypeError::Mismatch {
+                expected: l,
+                found: r,
+                context: "union-find unification".to_string(),
+            }),
+        }
+    }
+
+    fn union_vars(&mut self, a: u32, b: u32) -> Result<(), TypeError> {
+        let ra = self.find(a);
+        let rb = self.find(b);
+        if ra == rb {
+            return Ok(());
+        }
+        let bound_a = self.bound.get(ra as usize).and_then(Clone::clone);
+        let bound_b = self.bound.get(rb as usize).and_then(Clone::clone);
+        if let (Some(ta), Some(tb)) = (&bound_a, &bound_b) {
+            self.unify(ta, tb)?;
+        }
+        let ra = self.find(a);
+        let rb = self.find(b);
+        if ra == rb {
+            return Ok(());
+        }
+        let rank_a = self.rank.get(ra as usize).copied().unwrap_or(0);
+        let rank_b = self.rank.get(rb as usize).copied().unwrap_or(0);
+        let (new_root, child) = if rank_a < rank_b {
+            (rb, ra)
+        } else {
+            if rank_a == rank_b
+                && let Some(r_slot) = self.rank.get_mut(ra as usize)
+            {
+                *r_slot = r_slot.saturating_add(1);
+            }
+            (ra, rb)
+        };
+        if let Some(p_slot) = self.parent.get_mut(child as usize) {
+            *p_slot = new_root;
+        }
+        let merged_bound = self
+            .bound
+            .get(new_root as usize)
+            .and_then(Clone::clone)
+            .or_else(|| self.bound.get(child as usize).and_then(Clone::clone));
+        if let Some(b_slot) = self.bound.get_mut(new_root as usize) {
+            *b_slot = merged_bound;
+        }
+        Ok(())
+    }
+
+    fn bind_root(&mut self, var: u32, ty: Ty) -> Result<(), TypeError> {
+        let root = self.find(var);
+        if let Ty::Var(other) = ty {
+            return self.union_vars(root, other);
+        }
+        if self.occurs_in(root, &ty) {
+            let resolved = self.resolve(&ty);
+            return Err(TypeError::InfiniteType {
+                var: root,
+                ty: resolved,
+            });
+        }
+        if let Some(existing) = self.bound.get(root as usize).and_then(Clone::clone) {
+            return self.unify(&existing, &ty);
+        }
+        if let Some(slot) = self.bound.get_mut(root as usize) {
+            *slot = Some(ty);
+        }
+        Ok(())
+    }
+}
+
+// ============================================================================
 // Public Entry Points
 // ============================================================================
 
@@ -168,6 +486,7 @@ fn check_program_thir_internal(
 ) -> Result<ThirProgram, Vec<ThirDiagnostic>> {
     let mut diags: Vec<ThirDiagnostic> = Vec::new();
     let mut engine = TypeInferEngine::new();
+    let mut unifier = UnionFindUnifier::new();
 
     // 1. Build lookup tables and register nominal records/enums with HM engine.
     let mut record_table: BTreeMap<String, &RecordDecl> = BTreeMap::new();
@@ -333,23 +652,27 @@ fn check_program_thir_internal(
     for eff in &program.effects {
         for op in &eff.ops {
             for param in &op.params {
+                let param_ctx = format!(
+                    "parameter `{}` of effect op `{}.{}`",
+                    param.name, eff.name, op.name
+                );
+                reject_inferred_on_boundary(&param.ty, param.span, &param_ctx, &mut diags);
                 validate_ast_type(
                     &param.ty,
                     param.span,
-                    &format!(
-                        "parameter `{}` of effect op `{}.{}`",
-                        param.name, eff.name, op.name
-                    ),
+                    &param_ctx,
                     &record_table,
                     &enum_table,
                     &empty_tp_set,
                     &mut diags,
                 );
             }
+            let ret_ctx = format!("return type of effect op `{}.{}`", eff.name, op.name);
+            reject_inferred_on_boundary(&op.ret_ty, op.span, &ret_ctx, &mut diags);
             validate_ast_type(
                 &op.ret_ty,
                 op.span,
-                &format!("return type of effect op `{}.{}`", eff.name, op.name),
+                &ret_ctx,
                 &record_table,
                 &enum_table,
                 &empty_tp_set,
@@ -557,6 +880,7 @@ fn check_program_thir_internal(
 
         let mut ctx = FnLowerCtx {
             engine: &mut engine,
+            unifier: &mut unifier,
             record_table: &record_table,
             enum_table: &enum_table,
             effect_table: &effect_table,
@@ -574,31 +898,37 @@ fn check_program_thir_internal(
 
         let body_ty = ctx.check_block(&fn_env, &func.body);
         let ends_with_return = matches!(func.body.stmts.last(), Some(Stmt::Return { .. }));
+        let ret_was_inferred = ty_contains_inferred(&expected_ret);
 
         let final_inferred_ret = match body_ty {
             Some(actual_ty) => {
-                if let Err(err) = ctx.engine.unify(&expected_ret, &actual_ty) {
+                let resolved_actual = ctx.unifier.resolve(&ctx.engine.apply(&actual_ty));
+                if !ret_was_inferred
+                    && let Err(err) = ctx.engine.unify(&expected_ret, &resolved_actual)
+                {
                     ctx.diags.push(type_error_to_diag(
                         &err,
                         func.span,
                         format!(
-                            "function `{}` return type mismatch: declared `{expected_ret}`, body inferred `{actual_ty}`",
+                            "function `{}` return type mismatch: declared `{expected_ret}`, body inferred `{resolved_actual}`",
                             func.name
                         ),
                         vec![
                             format!("checking function `{}`", func.name),
                             format!("declared return type: {expected_ret}"),
-                            format!("inferred body type: {actual_ty}"),
+                            format!("inferred body type: {resolved_actual}"),
                         ],
                     ));
                 }
-                ctx.engine.apply(&actual_ty)
+                ctx.unifier.resolve(&ctx.engine.apply(&resolved_actual))
             }
             None => {
                 if ends_with_return {
-                    ctx.engine.apply(&expected_ret)
+                    ctx.unifier.resolve(&ctx.engine.apply(&expected_ret))
                 } else {
-                    if let Err(err) = ctx.engine.unify(&expected_ret, &Ty::Unit) {
+                    if !ret_was_inferred
+                        && let Err(err) = ctx.engine.unify(&expected_ret, &Ty::Unit)
+                    {
                         ctx.diags.push(type_error_to_diag(
                             &err,
                             func.span,

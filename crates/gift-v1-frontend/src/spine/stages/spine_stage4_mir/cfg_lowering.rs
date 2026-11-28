@@ -70,6 +70,7 @@ fn is_type_copy_cfg(
 
 struct CfgBuilder<'a> {
     nodes: Vec<CfgNode>,
+    succ_sets: Vec<BTreeSet<usize>>,
     current: usize,
     terminated: bool,
     records: &'a BTreeMap<String, Vec<Type>>,
@@ -98,6 +99,7 @@ impl<'a> CfgBuilder<'a> {
         };
         Self {
             nodes: vec![entry],
+            succ_sets: vec![BTreeSet::new()],
             current: 0,
             terminated: false,
             records,
@@ -121,6 +123,7 @@ impl<'a> CfgBuilder<'a> {
             succs: Vec::new(),
             is_loop_header,
         });
+        self.succ_sets.push(BTreeSet::new());
         id
     }
 
@@ -134,8 +137,11 @@ impl<'a> CfgBuilder<'a> {
     }
 
     fn connect(&mut self, from: usize, to: usize) {
-        if !self.nodes[from].succs.contains(&to) {
-            self.nodes[from].succs.push(to);
+        if let Some(seen) = self.succ_sets.get_mut(from)
+            && seen.insert(to)
+            && let Some(node) = self.nodes.get_mut(from)
+        {
+            node.succs.push(to);
         }
     }
 
