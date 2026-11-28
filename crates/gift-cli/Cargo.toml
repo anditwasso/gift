@@ -19,7 +19,7 @@ name = "giftc"
 path = "src/main.rs"
 
 [dependencies]
-blake3 = { version = "1.8.8", features = ["pure"] }
+blake3 = { workspace = true, features = ["pure"] }
 gift-v1-frontend = { version = "0.1.0", path = "../gift-v1-frontend" }
 gift-vm = { version = "0.1.0", path = "../gift-vm" }
 gift-kernel-checker = { version = "0.1.0", path = "../gift-kernel-checker" }
@@ -37,8 +37,8 @@ tokio = { workspace = true }
 miette = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml_ng = "0.10.0"
-sha2 = "0.11.2"
+serde_yaml_ng = { workspace = true }
+sha2 = { workspace = true }
 
 [features]
 default = []

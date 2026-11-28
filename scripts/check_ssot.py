@@ -2132,6 +2132,195 @@ def check_28_ws43_zero_junk_test_hygiene_and_conformance_ratchet(
     return CheckResult(28, name, not violations, summary, violations)
 
 
+
+def check_29_dependency_governance_and_workspace_inheritance(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "World-Standard Dependency Governance & Workspace-Inheritance Ratchet"
+    violations: List[str] = []
+
+    if tomllib is None:
+        return CheckResult(
+            29,
+            name,
+            False,
+            "Python stdlib tomllib unavailable (requires Python 3.11+)",
+            ["[29] Python stdlib tomllib unavailable (requires Python 3.11+)"],
+        )
+
+    # 29a. Verify [dependency_governance] exists in docs/DOMAIN_OWNERSHIP.toml
+    # with require_workspace_inheritance = true.
+    dom_path = root / "docs/DOMAIN_OWNERSHIP.toml"
+    dep_gov_ok = False
+    if not dom_path.is_file():
+        violations.append("[29a] missing docs/DOMAIN_OWNERSHIP.toml")
+    else:
+        try:
+            dom_data = tomllib.loads(rc.read_text(dom_path))
+            dep_gov = dom_data.get("dependency_governance")
+            if not isinstance(dep_gov, dict):
+                violations.append(
+                    "[29a] docs/DOMAIN_OWNERSHIP.toml missing [dependency_governance] table"
+                )
+            elif dep_gov.get("require_workspace_inheritance") is not True:
+                violations.append(
+                    "[29a] docs/DOMAIN_OWNERSHIP.toml [dependency_governance].require_workspace_inheritance must be true"
+                )
+            else:
+                dep_gov_ok = True
+        except Exception as exc:
+            violations.append(f"[29a] failed to parse docs/DOMAIN_OWNERSHIP.toml: {exc}")
+
+    # 29b & 29c. Parse root Cargo.toml ([workspace.dependencies]) and ALL crates/*/Cargo.toml.
+    root_cargo_path = root / "Cargo.toml"
+    ws_deps: Dict[str, object] = {}
+    if not root_cargo_path.is_file():
+        violations.append("[29b] missing root Cargo.toml")
+    else:
+        try:
+            root_cargo = tomllib.loads(rc.read_text(root_cargo_path))
+            raw_ws_deps = root_cargo.get("workspace", {}).get("dependencies")
+            if not isinstance(raw_ws_deps, dict) or len(raw_ws_deps) == 0:
+                violations.append(
+                    "[29c] root Cargo.toml missing non-empty [workspace.dependencies]"
+                )
+            else:
+                ws_deps = raw_ws_deps
+        except Exception as exc:
+            violations.append(f"[29b] failed to parse root Cargo.toml: {exc}")
+
+    crate_manifests = (
+        sorted((root / "crates").glob("*/Cargo.toml"))
+        if (root / "crates").is_dir()
+        else []
+    )
+    if not crate_manifests:
+        violations.append("[29b] scan guard failed: 0 crates/*/Cargo.toml manifests found")
+
+    hardcoded_count = 0
+    referenced_ws_deps: Set[str] = set()
+    dep_section_names = ("dependencies", "dev-dependencies", "build-dependencies")
+
+    for manifest_path in crate_manifests:
+        rel = to_posix(manifest_path, root)
+        try:
+            parsed = tomllib.loads(rc.read_text(manifest_path))
+        except Exception as exc:
+            violations.append(f"[29b] failed to parse {rel}: {exc}")
+            continue
+
+        dep_tables: List[Tuple[str, Dict[str, object]]] = []
+        for sec in dep_section_names:
+            tbl = parsed.get(sec)
+            if isinstance(tbl, dict):
+                dep_tables.append((sec, tbl))
+        target_tbl = parsed.get("target")
+        if isinstance(target_tbl, dict):
+            for target_cfg, target_val in target_tbl.items():
+                if not isinstance(target_val, dict):
+                    continue
+                for sec in dep_section_names:
+                    tbl = target_val.get(sec)
+                    if isinstance(tbl, dict):
+                        dep_tables.append((f"target.{target_cfg}.{sec}", tbl))
+
+        for sec_label, tbl in dep_tables:
+            for dep_key, dep_spec in tbl.items():
+                if isinstance(dep_spec, str):
+                    hardcoded_count += 1
+                    violations.append(
+                        f"[29b] {rel} [{sec_label}] external dependency '{dep_key}' "
+                        f"hardcodes version={dep_spec!r} instead of workspace = true"
+                    )
+                elif isinstance(dep_spec, dict):
+                    # Internal workspace path dependency (e.g. path = "../gift-vm")
+                    if "path" in dep_spec:
+                        continue
+                    if dep_spec.get("workspace") is True:
+                        referenced_ws_deps.add(str(dep_key))
+                        pkg = dep_spec.get("package")
+                        if isinstance(pkg, str) and pkg.strip():
+                            referenced_ws_deps.add(pkg.strip())
+                        if "version" in dep_spec:
+                            hardcoded_count += 1
+                            violations.append(
+                                f"[29b] {rel} [{sec_label}] dependency '{dep_key}' "
+                                f"combines workspace = true with hardcoded version={dep_spec['version']!r}"
+                            )
+                    elif "version" in dep_spec:
+                        hardcoded_count += 1
+                        violations.append(
+                            f"[29b] {rel} [{sec_label}] external dependency '{dep_key}' "
+                            f"hardcodes version={dep_spec['version']!r} instead of workspace = true"
+                        )
+
+    unused_ws_deps = sorted(set(ws_deps.keys()) - referenced_ws_deps) if ws_deps else []
+    for dep_name in unused_ws_deps:
+        violations.append(
+            f"[29c] unused [workspace.dependencies] entry in root Cargo.toml: '{dep_name}'"
+        )
+
+    # 29d. Verify rust-toolchain.toml, proofs/lean4/lean-toolchain, and deny.toml (yanked = "deny").
+    rust_tc_path = root / "rust-toolchain.toml"
+    rust_tc_ok = False
+    if not rust_tc_path.is_file():
+        violations.append("[29d] missing rust-toolchain.toml")
+    else:
+        try:
+            rust_tc = tomllib.loads(rc.read_text(rust_tc_path))
+            tc_tbl = rust_tc.get("toolchain")
+            if (
+                not isinstance(tc_tbl, dict)
+                or not isinstance(tc_tbl.get("channel"), str)
+                or not tc_tbl["channel"].strip()
+            ):
+                violations.append("[29d] rust-toolchain.toml missing [toolchain].channel")
+            else:
+                rust_tc_ok = True
+        except Exception as exc:
+            violations.append(f"[29d] rust-toolchain.toml invalid TOML: {exc}")
+
+    lean_tc_path = root / "proofs/lean4/lean-toolchain"
+    lean_tc_ok = False
+    if not lean_tc_path.is_file():
+        violations.append("[29d] missing proofs/lean4/lean-toolchain")
+    else:
+        lean_tc_txt = rc.read_text(lean_tc_path).strip()
+        if not lean_tc_txt:
+            violations.append("[29d] proofs/lean4/lean-toolchain is empty")
+        else:
+            lean_tc_ok = True
+
+    deny_path = root / "deny.toml"
+    deny_ok = False
+    if not deny_path.is_file():
+        violations.append("[29d] missing deny.toml")
+    else:
+        try:
+            deny_data = tomllib.loads(rc.read_text(deny_path))
+            adv_tbl = deny_data.get("advisories")
+            if not isinstance(adv_tbl, dict) or adv_tbl.get("yanked") != "deny":
+                violations.append(
+                    f"[29d] deny.toml [advisories].yanked must be 'deny', got "
+                    f"{adv_tbl.get('yanked') if isinstance(adv_tbl, dict) else None!r}"
+                )
+            else:
+                deny_ok = True
+        except Exception as exc:
+            violations.append(f"[29d] deny.toml invalid TOML: {exc}")
+
+    toolchains_ok = rust_tc_ok and lean_tc_ok and deny_ok
+    summary = (
+        f"dep_gov={'ok' if dep_gov_ok else 'fail'}, "
+        f"hardcoded_versions={hardcoded_count}/{len(crate_manifests)}crates, "
+        f"unused_ws_deps={len(unused_ws_deps)}/{len(ws_deps)}, "
+        f"toolchains+deny={'ok' if toolchains_ok else 'fail'} "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(29, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     cache = RepoCache(root)
@@ -2164,6 +2353,7 @@ def main() -> int:
         check_26_zero_pending_diagnostics_closure,
         check_27_code_layout_placement_and_naming_ratchet,
         check_28_ws43_zero_junk_test_hygiene_and_conformance_ratchet,
+        check_29_dependency_governance_and_workspace_inheritance,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]

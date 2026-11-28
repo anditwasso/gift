@@ -436,10 +436,10 @@ def _check_axis5_class1_limits_laws(root: Path, errors: list[str]) -> None:
 
 
 def _check_axis6_lean_soundness(root: Path, leaves: list[Path], errors: list[str]) -> None:
-    """Axis 6: All 68 Lean 4 leaf modules under proofs/lean4/Gift/ have 0 sorry/admit/axiom."""
-    if len(leaves) != EXPECTED_LEAN_LEAF_COUNT:
+    """Axis 6: All >=68 Lean 4 leaf modules under proofs/lean4/Gift/ have 0 sorry/admit/axiom."""
+    if len(leaves) < EXPECTED_LEAN_LEAF_COUNT:
         errors.append(
-            f"Axis 6: Expected {EXPECTED_LEAN_LEAF_COUNT} Lean 4 leaf modules under proofs/lean4/Gift/, found {len(leaves)}"
+            f"Axis 6: Expected at least {EXPECTED_LEAN_LEAF_COUNT} Lean 4 leaf modules under proofs/lean4/Gift/, found {len(leaves)}"
         )
     for lp in leaves:
         rel = lp.relative_to(root).as_posix()
@@ -527,6 +527,7 @@ def main() -> int:
         for e in errs:
             print(f"  - {e}")
         return 1
+    leaf_count = len(_discover_lean_leaf_modules(root))
     print(
         "[PASS] 7-Axis Deep Lean-Rust Parity verified: "
         "Axis 1 (22 keywords / 150 LL(1) productions), "
@@ -534,8 +535,8 @@ def main() -> int:
         "Axis 3 (22 crypto domains: 12 SHA-256 + 10 BLAKE3 incl. GFTSPAN2 Domain 18), "
         "Axis 4 (thread_stack_bytes / 4 target-derived stack bound), "
         "Axis 5 (7 Class 1 limits laws), "
-        "Axis 6 (68 Lean 4 leaf modules: 0 sorry / 0 admit / 0 custom axiom), "
-        "Axis 7 (THEOREM_INDEX.md 68/68 coverage)."
+        f"Axis 6 ({leaf_count} Lean 4 leaf modules (>={EXPECTED_LEAN_LEAF_COUNT}): 0 sorry / 0 admit / 0 custom axiom), "
+        f"Axis 7 (THEOREM_INDEX.md {leaf_count}/{leaf_count} coverage)."
     )
     return 0
 

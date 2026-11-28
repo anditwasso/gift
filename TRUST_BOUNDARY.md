@@ -1,6 +1,6 @@
 # 信任边界与安全审计复核手册（`<10` 分钟计时指南）
 
-> **适用基线**：Gift `v0.1.0`（**10-Pillar World-Optimal Standard** · `28/28` SSOT 机械化门禁 · `11/11` 零 Panic Crate · `WS-39` `0/0` 棘轮 · `100%` 特性门控）  
+> **适用基线**：Gift `v0.1.0`（**10-Pillar World-Optimal Standard** · `29/29` SSOT 机械化门禁 · `11/11` 零 Panic Crate · `WS-39` `0/0` 棘轮 · `100%` 特性门控 · **Check 29** 27 项最新稳定依赖 100% 工作区继承）  
 > **目标读者**：独立安全审计师、形式化方法评审员、供应链安全工程师  
 > **复核模式**：全部命令均为只读静态核验与离线校验脚本，可在不触发全量编译与网络访问的前提下完成核心信任边界复核。权威架构边界与实时指标另见 [`ARCHITECTURE.md`](ARCHITECTURE.md)、[`BOUNDARY_MANIFEST.json`](BOUNDARY_MANIFEST.json) 与 [`docs/MASTER_STATUS_TABLE.md`](docs/MASTER_STATUS_TABLE.md)。
 
@@ -110,8 +110,8 @@ sed -n '43,105p' crates/gift-verifier/src/lib.rs
 核实形式化证明层的工具链锁定、零网络依赖、公理白名单与跨语言对齐：
 - **固定工具链**：[`proofs/lean4/lean-toolchain`](proofs/lean4/lean-toolchain) 锁定为 `leanprover/lean4:v4.36.0`。
 - **零外部网络依赖**：[`proofs/lean4/lakefile.toml`](proofs/lean4/lakefile.toml) 启用 `autoImplicit = false`、`relaxedAutoImplicit = false`、`warningAsError = true`，默认构建目标 `["Gift", "Audit"]` 与可执行目标 `axiom-check` 无任何活跃 `[[require]]` 外部包拉取。
-- **公理白名单**：[`proofs/lean4/Audit/AxiomCheck.lean`](proofs/lean4/Audit/AxiomCheck.lean) 强制全部 68 个模块中的每个声明仅传递依赖 `[propext, Classical.choice, Quot.sound]`，禁止自定义 `axiom` 与 `unsafe`，并设置声明数下限 `minCheckedDeclarations = 1700` 与模块数下限 `minGiftModules = 68` 防止静默丢弃导入。
-- **规模与零占位**：当前索引覆盖 **68 个叶模块 / 1,434 条实质性定理（移除 `-35.6%` 冗余膨胀）/ `0 sorry` / `0 axiom`**（分布在 `Core`、`Frontend`、`Semantics`、`Distributed`、`Security`、`Wall2`、`Integration` 七大无环域，详见 [`proofs/THEOREM_INDEX.md`](proofs/THEOREM_INDEX.md) 与 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](docs/generated/SSOT_METRICS_SNAPSHOT.md)）。
+- **公理白名单**：[`proofs/lean4/Audit/AxiomCheck.lean`](proofs/lean4/Audit/AxiomCheck.lean) 强制全部 69 个叶模块中的每个声明仅传递依赖 `[propext, Classical.choice, Quot.sound]`，禁止自定义 `axiom` 与 `unsafe`，并设置声明数下限与模块数下限防止静默丢弃导入。
+- **规模与零占位**：当前索引覆盖 **69 个叶模块**（含 `proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean` — `Target-Language-Derived Quotient & Zero-Conditional-Entropy Syntax Optimality`）/ **`0 sorry` / `0 custom axiom`**（分布在 `Core`、`Frontend`、`Semantics`、`Distributed`、`Security`、`Wall2`、`Integration` 七大无环域，详见 [`proofs/THEOREM_INDEX.md`](proofs/THEOREM_INDEX.md) 与 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](docs/generated/SSOT_METRICS_SNAPSHOT.md)）。
 
 ### 只读复核命令
 
@@ -124,7 +124,7 @@ grep -nE "^(name|defaultTargets|autoImplicit|relaxedAutoImplicit|warningAsError|
 # 2. 核验 Audit/AxiomCheck.lean 公理白名单与模块/声明下限
 sed -n '1,45p' proofs/lean4/Audit/AxiomCheck.lean
 
-# 3. 核验 68 个叶模块 / 1,434 条实质性定理 / 0 sorry 索引统计
+# 3. 核验 69 个叶模块 / 0 sorry / 0 custom axiom 索引统计
 head -n 22 proofs/THEOREM_INDEX.md
 
 # 4. 运行静态零 sorry / admit / native_decide / unsafe / 自定义 axiom 扫描
@@ -144,11 +144,11 @@ python3 scripts/check_lean_rust_parity.py
 
 ---
 
-## Step 4（8–10 min）：供应链 SLSA L4 溯源、PQC 密码敏捷性与 `28/28` SSOT 门禁复核
+## Step 4（8–10 min）：供应链 SLSA L4 溯源、PQC 密码敏捷性与 `29/29` SSOT 门禁复核
 
 ### 审计目标
 
-核实供应链完整性、构建隔离门禁、SLSA L4 溯源原语、后量子密码（PQC）敏捷信封及全仓 **`28/28`** SSOT 机械化棘轮的实现与诚实边界：
+核实供应链完整性、构建隔离门禁、SLSA L4 溯源原语、后量子密码（PQC）敏捷信封及全仓 **`29/29`** SSOT 机械化棘轮的实现与诚实边界：
 1. **域分离 SHA-256 Merkle 与 SLSA L4 溯源原语（[`crates/gift-security/src/merkle_slsa.rs`](crates/gift-security/src/merkle_slsa.rs)）**：
    - 叶节点域分离 `SHA256(0x00 || data)`（`LEAF_DOMAIN_TAG = 0x00`），内部节点域分离 `SHA256(0x01 || left || right)`（`NODE_DOMAIN_TAG = 0x01`），与 Lean 4 模块 `Gift44_MerkleTreeBlake3AndSlsaBinding.lean` 对齐。
    - 提供确定性包含证明校验（`MerkleProof`、`verify_inclusion_proof`）、`SlsaProvenance` 三树绑定（`source_tree`、`recipe_tree`、`artifact_tree`）及基于 `BTreeMap` 的内容寻址存储 `ContentAddressedStore`（`GFCAS2`）。
@@ -157,9 +157,9 @@ python3 scripts/check_lean_rust_parity.py
    - Zone C Zero-RCE 构建隔离策略（`ZoneCBuildPolicy`、`audit_zero_rce_build_policy`），拦截未经 SHA-256 钉扎的 `build.rs` 与越权过程宏。
    - in-toto Statement v1 / SLSA Provenance v1.0（`SlsaProvenanceV1`）、DSSE v1.0 信封（`DsseEnvelope`）与 CycloneDX 1.5 SBOM（`CycloneDxSbom`）的确定性构造。
    - 密码敏捷二进制信封 `CryptoAgileEnvelope`（魔数 `GFTAGL01`），以不可变 `u16` `AlgId` 标识支持混合 PQC 与对称算法切换（`MlKem768X25519`、`MlDsa65Ed25519`、`Aes256GcmHkdfSha384`、`Blake3Keyed`）。
-3. **依赖来源硬门禁与 `28/28` SSOT 棘轮（[`deny.toml`](deny.toml)、[`scripts/check_ssot.py`](scripts/check_ssot.py)）**：
+3. **依赖来源硬门禁与 `29/29` SSOT 棘轮（[`deny.toml`](deny.toml)、[`scripts/check_ssot.py`](scripts/check_ssot.py)）**：
    - `cargo-deny` v2 配置禁止已撤回版本（`yanked = "deny"`）、禁止通配符依赖（`wildcards = "deny"`）、禁止未知注册表与任意 Git 依赖（`unknown-registry = "deny"`、`unknown-git = "deny"`、`allow-git = []`），并限制许可证白名单。
-   - `scripts/check_ssot.py` 执行全量 **28/28** 项机械化静态门禁：Check 16 将 `WS-39` 历史代号棘轮锁定在 **`0/0`**；Check 25 强制 **`11/11`** 工作区零 Panic Crate、根 `deny.toml` 与 `[workspace.lints.clippy]` 基线；Check 26 强制 [`docs/spec/ref/diagnostics.json`](docs/spec/ref/diagnostics.json) 保持 `216 implemented / 0 pending / 4 deprecated` 零待实现覆盖率；**Check 27** 强制代码布局、落位、无时效命名及 **`100%` 特性门控**（`fuzzers`/`diagrams`/`experimental-passes`）；**Check 28** 强制 `WS-43` 零垃圾测试与全链路一致性门禁。
+   - `scripts/check_ssot.py` 执行全量 **29/29** 项机械化静态门禁：Check 16 将 `WS-39` 历史代号棘轮锁定在 **`0/0`**；Check 25 强制 **`11/11`** 工作区零 Panic Crate、根 `deny.toml` 与 `[workspace.lints.clippy]` 基线；Check 26 强制 [`docs/spec/ref/diagnostics.json`](docs/spec/ref/diagnostics.json) 保持 `216 implemented / 0 pending / 4 deprecated` 零待实现覆盖率；**Check 27** 强制代码布局、落位、无时效命名及 **`100%` 特性门控**（`fuzzers`/`diagrams`/`experimental-passes`）；**Check 28** 强制 `WS-43` 零垃圾测试与全链路一致性门禁；**Check 29** 强制依赖治理与 27 项最新稳定依赖 `100%` 工作区继承（Dependency Governance & 100% Workspace Inheritance across 27 latest stable deps）。
 
 ### 诚实边界披露
 
@@ -181,8 +181,8 @@ grep -nE "^pub (enum|struct|fn) .*(DepEffect|ZoneCBuild|Slsa|Dsse|CycloneDx|AlgI
 # 3. 核验 deny.toml 的依赖来源、通配符、撤回版本与许可证门禁
 cat deny.toml
 
-# 4. 运行 28/28 SSOT 机械化门禁（含 Check 16 WS-39 0/0、Check 25 11/11 零 panic、
-#    Check 26 诊断零 pending、Check 27 布局/命名/100% 特性门控、Check 28 WS-43 零垃圾测试与全链路一致性）
+# 4. 运行 29/29 SSOT 机械化门禁（含 Check 16 WS-39 0/0、Check 25 11/11 零 panic、
+#    Check 26 诊断零 pending、Check 27 布局/命名/100% 特性门控、Check 28 WS-43 零垃圾测试与全链路一致性、Check 29 依赖治理与 27 项最新稳定依赖 100% 工作区继承）
 python3 scripts/check_ssot.py
 ```
 
@@ -191,7 +191,7 @@ python3 scripts/check_ssot.py
 1. `merkle_slsa.rs` 顶部声明 `#![forbid(unsafe_code)]`，明确分离 `0x00` 叶节点与 `0x01` 内部节点哈希域，使用 `BTreeMap` 保证确定性序列化。
 2. `supply_chain_pqc.rs` 完整定义依赖效应预算校验、Zero-RCE 构建策略、`SlsaProvenanceV1`/`DsseEnvelope`/`CycloneDxSbom` 与 `AlgId`/`CryptoAgileEnvelope`。
 3. `deny.toml` 强制 `yanked = "deny"`、`wildcards = "deny"`、`unknown-registry = "deny"`、`unknown-git = "deny"` 与 `allow-git = []`。
-4. `python3 scripts/check_ssot.py` 输出 `28/28` 全部 `[PASS]` 并以退出码 `0` 结束。
+4. `python3 scripts/check_ssot.py` 输出 `29/29` 全部 `[PASS]` 并以退出码 `0` 结束。
 
 ---
 
@@ -201,5 +201,5 @@ python3 scripts/check_ssot.py
 | :--- | :--- | :--- | :--- | :--- |
 | **Step 1** | 0–2 min | 全仓 `unsafe`、`11/11` 零 Panic Crate 与 `wasm32` 例外 | 10/11 crate 无条件 `#![forbid(unsafe_code)]`；`11/11` crate 非测试 `deny(unwrap_used/expect_used/panic)`（10/11 含 `indexing_slicing`）；`[workspace.lints.clippy]`；`wasm_abi.rs` 仅限单线程 `wasm32` | 唯一 `unsafe` 例外已显式隔离并由 `LinearChannelGate` 保护 |
 | **Step 2** | 2–5 min | `crates/gift-verifier/`（Wall 2） | 严格 `{syn, sha2}`、22 操作码（`0x00` fail-closed、`0xFF` `--strict` 硬拒）、`<= thread_stack_bytes / 4`、`Wall2VerifiedReceipt` | 零 `blake3`、零 `serde`、零 `unsafe`、零任意 LOC 上限 |
-| **Step 3** | 5–8 min | `proofs/lean4/`（Lean 4.36.0） | `v4.36.0`、零外部网络依赖、公理白名单 `[propext, Classical.choice, Quot.sound]`、68 叶模块 / 1,434 实质性定理（`-35.6%` 冗余移除） / `0 sorry` / `0 axiom` | `verify_lean_zero_sorry.sh` 与 `check_lean_rust_parity.py` 可离线复核 |
-| **Step 4** | 8–10 min | 供应链 SLSA L4、PQC 敏捷性与 `28/28` SSOT 门禁 | `merkle_slsa.rs`、`supply_chain_pqc.rs`、`deny.toml`、`scripts/check_ssot.py`（Check 16 `WS-39` `0/0`、Check 25 `11/11` 零 Panic、Check 26 `216/0/4`、Check 27 布局/命名/`100%` 特性门控 `fuzzers`/`diagrams`/`experimental-passes`、Check 28 `WS-43` 零垃圾测试与全链路一致性） | 已实现确定性验证原语、静态门禁与 `216/0/4` 诊断覆盖；未托管外部硬件 HSM/Sigstore 线上签发（To-Be） |
+| **Step 3** | 5–8 min | `proofs/lean4/`（Lean 4.36.0） | `v4.36.0`、零外部网络依赖、公理白名单 `[propext, Classical.choice, Quot.sound]`、69 叶模块（含 `proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean`）/ `0 sorry` / `0 custom axiom` | `verify_lean_zero_sorry.sh` 与 `check_lean_rust_parity.py` 可离线复核 |
+| **Step 4** | 8–10 min | 供应链 SLSA L4、PQC 敏捷性与 `29/29` SSOT 门禁 | `merkle_slsa.rs`、`supply_chain_pqc.rs`、`deny.toml`、`scripts/check_ssot.py`（Check 16 `WS-39` `0/0`、Check 25 `11/11` 零 Panic、Check 26 `216/0/4`、Check 27 布局/命名/`100%` 特性门控 `fuzzers`/`diagrams`/`experimental-passes`、Check 28 `WS-43` 零垃圾测试与全链路一致性、**Check 29** 依赖治理与 27 项最新稳定依赖 100% 工作区继承） | 已实现确定性验证原语、静态门禁与 `216/0/4` 诊断覆盖；未托管外部硬件 HSM/Sigstore 线上签发（To-Be） |

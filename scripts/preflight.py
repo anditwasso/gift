@@ -73,7 +73,7 @@ CORE_GATES: tuple[GateSpec, ...] = (
         script="check_ssot.py",
         args=(),
         label="check_ssot.py",
-        description="28/28 SSOT, link, DAG, WS-39/41/42/43 & hygiene gate",
+        description="29/29 SSOT, link, DAG, WS-39/41/42/43 & hygiene gate",
         weight=10,
     ),
     GateSpec(

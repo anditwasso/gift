@@ -481,9 +481,10 @@ def check_gate1_lean_modules(repo_root: Path) -> GateResult:
                 )
 
     found_leaf_count = sum(1 for n in EXPECTED_LEAF_RANGE if n in leaf_by_num)
+    total_numbered_leaves = len(leaf_by_num)
     passed = len(violations) == 0
     summary = (
-        f"{found_leaf_count}/67 leaf modules found; "
+        f"{total_numbered_leaves} numbered leaf modules found ({found_leaf_count}/67 baseline); "
         f"sorry={counts['sorry']}, axiom={counts['axiom']}, "
         f"admit={counts['admit']}, partial={counts['partial']}, "
         f"broken_imports={counts['broken_imports']}/{counts['checked_imports']}"
@@ -1132,6 +1133,8 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
 
     unmapped_goals: List[str] = []
     out_of_range_refs: List[str] = []
+    _, discovered_leaves = discover_lean_files(repo_root)
+    max_allowed_leaf = max(68, max(discovered_leaves.keys(), default=68))
     for goal_id in EXPECTED_GOALS:
         mods = goal_to_modules.get(goal_id, [])
         if not mods:
@@ -1143,11 +1146,11 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
         else:
             for mod in mods:
                 num = int(mod[4:])
-                if num not in EXPECTED_LEAF_RANGE:
+                if num < 1 or num > max_allowed_leaf:
                     out_of_range_refs.append(f"{goal_id}->{mod}")
                     violations.append(
                         f"Goal `{goal_id}` references out-of-range module `{mod}` "
-                        f"(expected Gift01..Gift67)"
+                        f"(expected Gift01..Gift{max_allowed_leaf:02d})"
                     )
 
     # 2. Verify all 8 global objectives (O1..O8) are mapped in the document body.

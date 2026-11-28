@@ -202,3 +202,5 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 - `[realizes]` $\to$ [`ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
 - `[realizes]` $\to$ [`ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
 - `[realizes]` $\to$ [`ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
+
+- **目标语言商纤维与零条件熵语法最优性证明（Target-Derived Syntax Quotient）**：由 [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) 形式化证明 `target_quotient_roundtrip`、`derivable_fiber_zero_conditional_entropy`、`strict_dominance_of_zero_tax_quotient`、`irreducible_basis_completeness` 与总定理 `universal_target_derived_syntax_optimality`（0 `sorry` / 0 自定义公理）。

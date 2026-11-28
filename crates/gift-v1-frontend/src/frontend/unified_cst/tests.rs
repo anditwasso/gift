@@ -83,6 +83,129 @@ fn move_x(p: Point, dx: Int) -> Point {
         };
         assert_eq!(errs.len(), 1, "字符串内分号不应误报: {errs:?}");
         assert!(errs[0].starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:1:26:"));
+        assert!(errs[0].contains("[E-SYN-FORBIDDEN-SEMICOLON]"));
+    }
+
+    #[test]
+    fn rejects_target_derived_mechanical_taxes_with_canonical_codes() {
+        let src = r#"
+@inline
+async fn fetch<'a>(x: &'a Int) -> &'static Int {
+    bind parsed = parse::<Int>(x);
+    bind sub = async { parsed }
+    sub.await
+}
+"#;
+        let Err(errs) = validate_p1_zero_overload_surface(src) else {
+            panic!("预期检测到全部目标语言机械税违规");
+        };
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")
+                && e.contains("[E-SYN-NO-AT-ATTR]")),
+            "应报告 @ 属性与规范码 E-SYN-NO-AT-ATTR: {errs:?}"
+        );
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LIFETIME:")
+                && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
+                && e.contains("[E-W2-LIFETIME]")
+                && e.contains("`'a`")),
+            "应报告显式生命周期 'a 与规范码 E-SYN-UNEXPECTED-TOKEN / E-W2-LIFETIME: {errs:?}"
+        );
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LIFETIME:")
+                && e.contains("`'static`")),
+            "应报告显式生命周期 'static: {errs:?}"
+        );
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-TURBOFISH:")
+                && e.contains("[E-SYN-UNEXPECTED-TOKEN]")),
+            "应报告 turbofish ::<T> 与规范码 E-SYN-UNEXPECTED-TOKEN: {errs:?}"
+        );
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:")
+                && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
+                && e.contains("[E-W2-ASYNC]")
+                && e.contains("`async`")),
+            "应报告 async 与规范码 E-W2-ASYNC: {errs:?}"
+        );
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:")
+                && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
+                && e.contains("[E-W2-ASYNC]")
+                && e.contains("`await`")),
+            "应报告 await 与规范码 E-W2-ASYNC: {errs:?}"
+        );
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")
+                && e.contains("[E-SYN-FORBIDDEN-SEMICOLON]")),
+            "应报告分号与规范码 E-SYN-FORBIDDEN-SEMICOLON: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn allows_mechanical_tax_tokens_inside_strings_comments_and_ident_substrings() {
+        let src = r#"
+// @derive(Debug) 'a 'static ::<T> async await ;
+fn async_worker(await_count: Int) -> Str {
+    bind msg = "@tag 'a ::<Int> async await;"
+    when await_count > 0 {
+        msg
+    } else {
+        "ok"
+    }
+}
+"#;
+        assert_eq!(validate_p1_zero_overload_surface(src), Ok(()));
+    }
+
+    #[test]
+    fn rust0_quality_contract_enforces_zero_async_await_and_explicit_lifetimes() {
+        use crate::spine_driver::enforce_final_rust0_quality_contract;
+
+        let clean_rust0 = r#"
+#![forbid(unsafe_code)]
+// comment mentioning async await 'a
+pub fn banner() -> &'static str {
+    "async await 'a"
+}
+pub fn add(a: i64, b: i64) -> i64 {
+    a.saturating_add(b)
+}
+"#;
+        let Ok(audit) = enforce_final_rust0_quality_contract(clean_rust0) else {
+            panic!("合法 Rust-0 输出（含 &'static str）应通过质量门禁");
+        };
+        assert!(audit.forbid_unsafe_present);
+        assert_eq!(audit.invariants_passed, audit.invariants_total);
+
+        let async_rust0 = r#"
+#![forbid(unsafe_code)]
+pub async fn bad_async() -> i64 {
+    let x = async { 1 };
+    x.await
+}
+"#;
+        let Err(async_errs) = enforce_final_rust0_quality_contract(async_rust0) else {
+            panic!("包含 async/await 的 Rust-0 必须被 E-W2-ASYNC 拒绝");
+        };
+        assert!(
+            async_errs.iter().any(|e| e.starts_with("E-W2-ASYNC:")),
+            "应报告 E-W2-ASYNC: {async_errs:?}"
+        );
+
+        let lifetime_rust0 = r#"
+#![forbid(unsafe_code)]
+pub fn borrow<'a>(x: &'a i64) -> &'a i64 {
+    x
+}
+"#;
+        let Err(lifetime_errs) = enforce_final_rust0_quality_contract(lifetime_rust0) else {
+            panic!("包含显式生命周期 'a 的 Rust-0 必须被 E-W2-LIFETIME 拒绝");
+        };
+        assert!(
+            lifetime_errs.iter().any(|e| e.starts_with("E-W2-LIFETIME:")),
+            "应报告 E-W2-LIFETIME: {lifetime_errs:?}"
+        );
     }
 }
 

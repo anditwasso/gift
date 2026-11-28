@@ -47,6 +47,8 @@ rowan = "0.17.0"
 salsa = "0.28.6"
 lsp-server = "0.10.0"
 miette = "7.6.0"
+syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "visit", "clone-impls", "extra-traits"] }
+unicode-normalization = "0.1.26"
 
 # --- 2. 包管理 / 密码学 / 规范编解码 / 精确金融 / 时区时间 ---
 pubgrub = "0.4.0"
@@ -72,6 +74,7 @@ lsp-types = "0.97.0"
 clap = "4.6.10"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+serde_yaml_ng = "0.10.0"
 toml = "1.2.3"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 

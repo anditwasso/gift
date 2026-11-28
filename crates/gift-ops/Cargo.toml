@@ -11,11 +11,11 @@ repository.workspace = true
 description = "Pure Rust Day-2 operations, atomic publishing, Git worktree settlement, and GDPR-safe PITR control plane"
 
 [dependencies]
-blake3 = "1.8.8"
+blake3 = { workspace = true }
 jiff = { workspace = true, optional = true }
 pubgrub = { workspace = true, optional = true }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [features]
 default = []

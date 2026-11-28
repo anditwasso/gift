@@ -13,8 +13,8 @@ description = "Gift vNext Mode 3 IFC/TINI, mandatory multi-tenant RLS, zero-RCE 
 [dependencies]
 jsonwebtoken = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
-serde = { version = "1.0.229", features = ["derive"] }
-sha2 = "0.11.2"
+serde = { workspace = true }
+sha2 = { workspace = true }
 subtle = { workspace = true, optional = true }
 
 [features]

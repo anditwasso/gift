@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// @spec(FMT-DOCTOR-001)
+// @spec(SPEC-M5)
 //! Gift 规范化格式化器 (`giftc fmt`) 与一站式健康诊断 (`giftc doctor`)
 
 #![forbid(unsafe_code)]
@@ -12,8 +12,8 @@ use std::process::{Command, ExitCode};
 
 use serde::{Deserialize, Serialize};
 
-use crate::migrate_v24::{CstToken, TokenKind, TriviaKind, tokenize_lossless};
-use crate::ssot_sync_v27::{SsotSyncConfig, SyncMode, run_ssot_sync};
+use crate::migrate::{CstToken, TokenKind, TriviaKind, tokenize_lossless};
+use crate::sync_extended::{SsotSyncConfig, SyncMode, run_ssot_sync};
 
 /// 默认格式化参数（可通过 [`FmtConfig`] 覆盖，默认兼容原值）
 pub const FMT_MAX_WIDTH: usize = 100;
@@ -604,6 +604,10 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
         });
     }
 
+    // 5. Wall 2 TCB 最小依赖审计与全仓零 panic 门禁覆盖率
+    checks.push(check_wall2_tcb(repo_root, MAX_FILE_BYTES as u64));
+    checks.push(check_zero_panic_coverage(repo_root, MAX_FILE_BYTES as u64));
+
     if opts.offline {
         let lock_ok = repo_root.join("Cargo.lock").is_file();
         checks.push(DoctorCheck {
@@ -651,7 +655,7 @@ fn check_repro_environment(repo_root: &Path) -> DoctorCheck {
             category: "env".to_string(),
             status: CheckStatus::Fail,
             summary: "`rust-toolchain.toml` 使用了浮动通道（stable/nightly）".to_string(),
-            remediation: Some("锁定精确版本号（如 `channel = \"1.85.0\"`）".to_string()),
+            remediation: Some("锁定精确版本号（如 `channel = \"1.100.0\"`）".to_string()),
         };
     }
     DoctorCheck {
@@ -766,7 +770,7 @@ pub fn analyze_workspace_crate_dag_with_limit(
                 .find(|p| p.is_file());
             if let Some(rs) = entry_rs {
                 let src = read_bounded_utf8_with_limit(&rs, max_file_bytes)?;
-                if !src.contains("#![forbid(unsafe_code)]") {
+                if !has_forbid_unsafe_attr(&src) {
                     missing_forbid_unsafe.push(pkg_name.clone());
                 }
             }
@@ -840,6 +844,187 @@ pub fn analyze_workspace_crate_dag_with_limit(
         missing_forbid_unsafe,
         nondeterministic_map_hits,
     })
+}
+
+fn has_forbid_unsafe_attr(src: &str) -> bool {
+    src.lines().any(|line| {
+        let code = line.split("//").next().unwrap_or("").trim();
+        code.contains("#![forbid(unsafe_code)]")
+            || (code.contains("#![cfg_attr(") && code.contains("forbid(unsafe_code)"))
+    })
+}
+
+fn check_wall2_tcb(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
+    let verifier_dir = repo_root.join("crates/gift-verifier");
+    let manifest = verifier_dir.join("Cargo.toml");
+    if !manifest.is_file() {
+        return DoctorCheck {
+            id: "wall2.tcb_minimal".to_string(),
+            category: "wall2_tcb".to_string(),
+            status: CheckStatus::Warn,
+            summary: "未检测到 `crates/gift-verifier/Cargo.toml`，跳过 Wall 2 TCB 依赖审计"
+                .to_string(),
+            remediation: Some("确认工作区包含独立 Wall 2 TCB crate `crates/gift-verifier`".to_string()),
+        };
+    }
+
+    let manifest_text = match read_bounded_utf8_with_limit(&manifest, max_file_bytes) {
+        Ok(t) => t,
+        Err(err) => {
+            return DoctorCheck {
+                id: "wall2.tcb_minimal".to_string(),
+                category: "wall2_tcb".to_string(),
+                status: CheckStatus::Fail,
+                summary: format!("读取 `crates/gift-verifier/Cargo.toml` 失败: {err}"),
+                remediation: Some("检查 `crates/gift-verifier/Cargo.toml` 权限与编码".to_string()),
+            };
+        }
+    };
+
+    let allowed: BTreeSet<&str> = BTreeSet::from(["sha2", "syn"]);
+    let actual: BTreeSet<String> = parse_cargo_dep_names(&manifest_text).into_iter().collect();
+    let forbidden: Vec<String> = actual
+        .iter()
+        .filter(|dep| !allowed.contains(dep.as_str()))
+        .cloned()
+        .collect();
+
+    let lib_rs = verifier_dir.join("src/lib.rs");
+    let forbid_unsafe_ok = lib_rs.is_file()
+        && read_bounded_utf8_with_limit(&lib_rs, max_file_bytes)
+            .map(|s| has_forbid_unsafe_attr(&s))
+            .unwrap_or(false);
+
+    if forbidden.is_empty() && forbid_unsafe_ok {
+        let dep_list: Vec<&str> = actual.iter().map(String::as_str).collect();
+        DoctorCheck {
+            id: "wall2.tcb_minimal".to_string(),
+            category: "wall2_tcb".to_string(),
+            status: CheckStatus::Pass,
+            summary: format!(
+                "Wall 2 TCB (`gift-verifier`) 最小依赖合规：{{{}}}，已启用 `#![forbid(unsafe_code)]`",
+                dep_list.join(", ")
+            ),
+            remediation: None,
+        }
+    } else {
+        let mut issues = Vec::new();
+        if !forbidden.is_empty() {
+            issues.push(format!("发现越界依赖: {}", forbidden.join(", ")));
+        }
+        if !forbid_unsafe_ok {
+            issues.push("缺少 `#![forbid(unsafe_code)]`".to_string());
+        }
+        DoctorCheck {
+            id: "wall2.tcb_minimal".to_string(),
+            category: "wall2_tcb".to_string(),
+            status: CheckStatus::Fail,
+            summary: format!("Wall 2 TCB (`gift-verifier`) 审计失败：{}", issues.join("；")),
+            remediation: Some(
+                "将 `crates/gift-verifier` 依赖严格收敛在 `{sha2, syn}` 并保留 `#![forbid(unsafe_code)]`"
+                    .to_string(),
+            ),
+        }
+    }
+}
+
+fn check_zero_panic_coverage(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
+    let crates_dir = repo_root.join("crates");
+    if !crates_dir.is_dir() {
+        return DoctorCheck {
+            id: "dag.zero_panic".to_string(),
+            category: "crate_dag".to_string(),
+            status: CheckStatus::Warn,
+            summary: "未检测到 `crates/` 目录，跳过零 panic 门禁审计".to_string(),
+            remediation: None,
+        };
+    }
+
+    let entries = match fs::read_dir(&crates_dir) {
+        Ok(rd) => {
+            let mut dirs: Vec<PathBuf> = rd
+                .filter_map(|e| e.ok().map(|x| x.path()))
+                .filter(|p| p.is_dir())
+                .collect();
+            dirs.sort();
+            dirs
+        }
+        Err(err) => {
+            return DoctorCheck {
+                id: "dag.zero_panic".to_string(),
+                category: "crate_dag".to_string(),
+                status: CheckStatus::Fail,
+                summary: format!("读取 `crates/` 目录失败: {err}"),
+                remediation: None,
+            };
+        }
+    };
+
+    let mut total_crates = 0usize;
+    let mut core_covered = 0usize;
+    let mut indexing_covered = 0usize;
+    let mut missing_core = Vec::new();
+
+    for crate_dir in entries {
+        let manifest = crate_dir.join("Cargo.toml");
+        if !manifest.is_file() {
+            continue;
+        }
+        let Ok(manifest_text) = read_bounded_utf8_with_limit(&manifest, max_file_bytes) else {
+            continue;
+        };
+        let Some(pkg_name) = parse_cargo_package_name(&manifest_text) else {
+            continue;
+        };
+        let entry_rs = [crate_dir.join("src/lib.rs"), crate_dir.join("src/main.rs")]
+            .into_iter()
+            .find(|p| p.is_file());
+        let Some(rs) = entry_rs else {
+            continue;
+        };
+        total_crates += 1;
+        let Ok(src) = read_bounded_utf8_with_limit(&rs, max_file_bytes) else {
+            missing_core.push(pkg_name);
+            continue;
+        };
+        let has_core = src.contains("clippy::unwrap_used")
+            && src.contains("clippy::expect_used")
+            && src.contains("clippy::panic");
+        if has_core {
+            core_covered += 1;
+        } else {
+            missing_core.push(pkg_name);
+        }
+        if src.contains("clippy::indexing_slicing") {
+            indexing_covered += 1;
+        }
+    }
+
+    if missing_core.is_empty() {
+        DoctorCheck {
+            id: "dag.zero_panic".to_string(),
+            category: "crate_dag".to_string(),
+            status: CheckStatus::Pass,
+            summary: format!(
+                "{core_covered}/{total_crates} crates 启用零 panic 门禁 (unwrap_used/expect_used/panic)，{indexing_covered}/{total_crates} 同时启用 indexing_slicing"
+            ),
+            remediation: None,
+        }
+    } else {
+        DoctorCheck {
+            id: "dag.zero_panic".to_string(),
+            category: "crate_dag".to_string(),
+            status: CheckStatus::Fail,
+            summary: format!(
+                "以下 crate 缺少零 panic 门禁 (unwrap_used/expect_used/panic): {}",
+                missing_core.join(", ")
+            ),
+            remediation: Some(
+                "在 crate 入口添加 `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]`"
+                    .to_string(),
+            ),
+        }
+    }
 }
 
 fn parse_cargo_package_name(toml: &str) -> Option<String> {
@@ -1002,5 +1187,32 @@ return a
         let res = format_gift_source_with_config(src, cfg);
         assert!(res.formatted.contains("    return a"), "got:
 {}", res.formatted);
+    }
+
+    #[test]
+    fn doctor_checks_wall2_tcb_and_zero_panic_coverage() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("gift_doctor_wall2_zp_{nanos}"));
+        fs::create_dir_all(dir.join("crates/gift-verifier/src")).unwrap();
+        fs::write(
+            dir.join("crates/gift-verifier/Cargo.toml"),
+            "[package]\nname = \"gift-verifier\"\n[dependencies]\nsyn = \"2\"\nsha2 = \"0.11\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("crates/gift-verifier/src/lib.rs"),
+            "#![forbid(unsafe_code)]\n#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]\n",
+        )
+        .unwrap();
+
+        let tcb = check_wall2_tcb(&dir, MAX_FILE_BYTES as u64);
+        assert_eq!(tcb.status, CheckStatus::Pass);
+        let zp = check_zero_panic_coverage(&dir, MAX_FILE_BYTES as u64);
+        assert_eq!(zp.status, CheckStatus::Pass);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

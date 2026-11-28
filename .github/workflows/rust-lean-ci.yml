@@ -46,6 +46,12 @@ jobs:
       - name: Run unified preflight core hard gates (WS-40 / WS-43)
         run: python3 -B scripts/preflight.py
 
+      - name: Verify Lean-Rust 7-axis parity gate
+        run: python3 -B scripts/check_lean_rust_parity.py
+
+      - name: Verify 16-cell Pareto frontier gate
+        run: python3 -B scripts/check_pareto_16cell.py
+
       - name: Validate Gift-Eval-50 manifest JSON and 50-task completeness
         shell: bash
         run: |
@@ -140,6 +146,9 @@ jobs:
 
       - name: Check all workspace targets cleanly
         run: cargo check --workspace --all-targets --locked
+
+      - name: Check gift-v1-frontend without default features
+        run: cargo check -p gift-v1-frontend --no-default-features --locked
 
       - name: Run fast workspace test tier (excludes #[ignore] slow tests)
         run: cargo test --workspace --locked

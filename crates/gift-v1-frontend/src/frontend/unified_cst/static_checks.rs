@@ -457,19 +457,26 @@ const P1_FORBIDDEN_TOP_LEVEL_KEYWORDS: [&str; 15] = [
     "return",
 ];
 
-/// 静态校验源码是否满足 ADR-072 / ADR-073 锁定的 P-1 22 词零重载物理边界契约。
+/// 静态校验源码是否满足 ADR-072 / ADR-073 与 `Gift68_TargetDerivedSyntaxQuotient.lean`
+/// 锁定的 P-1 22 词零重载与零目标语言机械税物理边界契约。
 ///
 /// 校验规则（自动跳过字符串字面量与 `//` 单行注释，零 `unwrap()` 风险）：
 ///
-///   禁止分号 `;`（`E-SYN-P1-FORBIDDEN-SEMICOLON`）；
+///   禁止分号 `;`（`E-SYN-P1-FORBIDDEN-SEMICOLON` / `[E-SYN-FORBIDDEN-SEMICOLON]`）；
 ///
-///   禁止 `@` 属性前缀（`E-SYN-P1-FORBIDDEN-ATTR`）；
+///   禁止 `@` 属性前缀（`E-SYN-P1-FORBIDDEN-ATTR` / `[E-SYN-NO-AT-ATTR]`）；
 ///
-///   禁止 `/*` 块注释（`E-SYN-P1-FORBIDDEN-BLOCK-COMMENT`）；
+///   禁止显式生命周期标注 `'a`（`E-SYN-P1-FORBIDDEN-LIFETIME` / `[E-SYN-UNEXPECTED-TOKEN]` `[E-W2-LIFETIME]`）；
 ///
-///   禁止 `?.` 可选链操作符（`E-SYN-P1-FORBIDDEN-OPT-CHAIN`）；
+///   禁止 turbofish `::<T>`（`E-SYN-P1-FORBIDDEN-TURBOFISH` / `[E-SYN-UNEXPECTED-TOKEN]`）；
 ///
-///   禁止遗留膨胀关键字顶层声明（`E-SYN-P1-FORBIDDEN-LEGACY-DECL`）。
+///   禁止目标语言异步关键字 `async`/`await`（`E-SYN-P1-FORBIDDEN-ASYNC-AWAIT` / `[E-SYN-UNEXPECTED-TOKEN]` `[E-W2-ASYNC]`）；
+///
+///   禁止 `/*` 块注释（`E-SYN-P1-FORBIDDEN-BLOCK-COMMENT` / `[E-SYN-FORBIDDEN-BLOCK-COMMENT]`）；
+///
+///   禁止 `?.` 可选链操作符（`E-SYN-P1-FORBIDDEN-OPT-CHAIN` / `[E-SYN-FORBIDDEN-OPT-CHAIN]`）；
+///
+///   禁止遗留膨胀关键字顶层声明（`E-SYN-P1-FORBIDDEN-LEGACY-DECL` / `[E-SYN-EXPECTED-ITEM]`）。
 pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -569,15 +576,47 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b'@' => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-ATTR:{line}:{col}: P-1 物理边界禁止 `@` 属性前缀"
+                    "E-SYN-P1-FORBIDDEN-ATTR:{line}:{col}: [E-SYN-NO-AT-ATTR] P-1 物理边界禁止 `@` 属性前缀"
                 ));
                 at_line_start = false;
                 col += 1;
                 i += 1;
             }
+            b'''
+                if bytes
+                    .get(i + 1)
+                    .is_some_and(|next| next.is_ascii_alphabetic() || *next == b'_') =>
+            {
+                let start = i;
+                let start_col = col;
+                let mut end = i + 2;
+                while end < len && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+                    end += 1;
+                }
+                if bytes.get(end) != Some(&b''') {
+                    let lifetime = &source[start..end];
+                    violations.push(format!(
+                        "E-SYN-P1-FORBIDDEN-LIFETIME:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-LIFETIME] P-1 物理边界禁止目标语言显式生命周期标注 `{lifetime}`，借用与生命周期由编译器自动推导"
+                    ));
+                    col += end - start;
+                    i = end;
+                } else {
+                    col += 1;
+                    i += 1;
+                }
+                at_line_start = false;
+            }
+            b':' if bytes.get(i + 1) == Some(&b':') && bytes.get(i + 2) == Some(&b'<') => {
+                violations.push(format!(
+                    "E-SYN-P1-FORBIDDEN-TURBOFISH:{line}:{col}: [E-SYN-UNEXPECTED-TOKEN] P-1 物理边界禁止目标语言 turbofish 语法 `::<T>`，请使用零重载类型参数或目标推导"
+                ));
+                at_line_start = false;
+                col += 3;
+                i += 3;
+            }
             b'?' if bytes.get(i + 1) == Some(&b'.') => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-OPT-CHAIN:{line}:{col}: P-1 物理边界禁止 `?.` 可选链，请使用显式模式匹配或后缀 `?`"
+                    "E-SYN-P1-FORBIDDEN-OPT-CHAIN:{line}:{col}: [E-SYN-FORBIDDEN-OPT-CHAIN] P-1 物理边界禁止 `?.` 可选链，请使用显式模式匹配或后缀 `?`"
                 ));
                 at_line_start = false;
                 col += 2;
@@ -602,13 +641,18 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                     i += 1;
                     col += 1;
                 }
-                if brace_depth == 0 && at_line_start {
-                    let ident = &source[start..i];
-                    if P1_FORBIDDEN_TOP_LEVEL_KEYWORDS.contains(&ident) {
-                        violations.push(format!(
-                            "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: [E-SYN-EXPECTED-ITEM] P-1 22 词零重载表层禁止顶层遗留膨胀关键字 `{ident}`"
-                        ));
-                    }
+                let ident = &source[start..i];
+                if ident == "async" || ident == "await" {
+                    violations.push(format!(
+                        "E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-ASYNC] P-1 物理边界禁止目标语言异步语法关键字 `{ident}`，请使用显式效应 `! Port`"
+                    ));
+                } else if brace_depth == 0
+                    && at_line_start
+                    && P1_FORBIDDEN_TOP_LEVEL_KEYWORDS.contains(&ident)
+                {
+                    violations.push(format!(
+                        "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: [E-SYN-EXPECTED-ITEM] P-1 22 词零重载表层禁止顶层遗留膨胀关键字 `{ident}`"
+                    ));
                 }
                 at_line_start = false;
             }

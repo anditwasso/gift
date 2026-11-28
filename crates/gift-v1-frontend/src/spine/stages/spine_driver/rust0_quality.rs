@@ -48,10 +48,38 @@ fn has_word(haystack: &str, word: &str) -> bool {
     false
 }
 
+fn has_explicit_non_static_lifetime(code_only: &str) -> bool {
+    let bytes = code_only.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        if bytes[i] == b'''
+            && let Some(&next) = bytes.get(i + 1)
+            && (next.is_ascii_alphabetic() || next == b'_')
+        {
+            let mut end = i + 2;
+            while end < len && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+                end += 1;
+            }
+            if bytes.get(end) != Some(&b''') {
+                let ident = &code_only[i + 1..end];
+                if ident != "static" {
+                    return true;
+                }
+            }
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Mandatory, non-bypassable Stage 6A-Post quality gate run on EVERY default-compiled
 /// Rust-0 output before it is returned to callers or written to disk.
 ///
-/// Enforces 9 hard final Rust-0 code quality invariants:
+/// Enforces 11 hard final Rust-0 code quality invariants (aligned with Wall 2 and
+/// `Gift68_TargetDerivedSyntaxQuotient.lean`):
 ///
 ///
 ///   `#![forbid(unsafe_code)]` header present
@@ -69,6 +97,10 @@ fn has_word(haystack: &str, word: &str) -> bool {
 ///   Zero `transmute` calls
 ///
 ///   Zero `.iter().find(` linear scans
+///
+///   Zero `async` / `await` constructs (`E-W2-ASYNC`)
+///
+///   Zero explicit non-`'static` lifetime annotations (`E-W2-LIFETIME`)
 ///
 ///   Balanced `()`, `[]`, `{}` delimiters
 ///
@@ -182,6 +214,18 @@ pub fn enforce_final_rust0_quality_contract(
                 .to_string(),
         );
     }
+    if has_word(&code_only, "async") || has_word(&code_only, "await") {
+        errs.push(
+            "E-W2-ASYNC: final emitted Rust-0 contains forbidden `async`/`await` syntax"
+                .to_string(),
+        );
+    }
+    if has_explicit_non_static_lifetime(&code_only) {
+        errs.push(
+            "E-W2-LIFETIME: final emitted Rust-0 contains forbidden explicit lifetime annotation"
+                .to_string(),
+        );
+    }
 
     let mut stack: Vec<char> = Vec::new();
     let mut balanced = true;
@@ -218,8 +262,8 @@ pub fn enforce_final_rust0_quality_contract(
     }
     Ok(Rust0QualityAudit {
         forbid_unsafe_present,
-        invariants_passed: 9,
-        invariants_total: 9,
+        invariants_passed: 11,
+        invariants_total: 11,
     })
 }
 
