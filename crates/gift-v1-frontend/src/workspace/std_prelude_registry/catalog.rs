@@ -42,12 +42,13 @@ pub const CANONICAL_STD_MODULES: [&str; 30] = [
     "std.ui",
 ];
 
-/// Helper `std.*` modules registered alongside the 30 canonical modules.
-pub const HELPER_STD_MODULES: [&str; 2] = ["std.ffi", "std.test"];
+/// Helper `std.*` modules registered alongside the 30 canonical modules
+/// (`std.ffi`, `std.test`, `std.console`, `std.fs`).
+pub const HELPER_STD_MODULES: [&str; 4] = ["std.ffi", "std.test", "std.console", "std.fs"];
 
-/// Core kernel `std.*` modules registered alongside the 30 canonical and 2 helper modules
-/// to achieve 34/34 1:1 parity with `std/*.gift` on disk.
-pub const CORE_KERNEL_STD_MODULES: [&str; 2] = ["std.core", "std.security"];
+/// Core kernel `std.*` modules registered alongside the 30 canonical and 4 helper modules
+/// to achieve 37/37 1:1 parity with `std/*.gift` on disk.
+pub const CORE_KERNEL_STD_MODULES: [&str; 3] = ["std.core", "std.security", "std.float"];
 
 /// Minimal auto-imported `std.prelude` types, constructors, and coherent effects.
 ///
@@ -96,16 +97,20 @@ pub const STD_PRELUDE_SYMBOLS: [&str; 35] = [
 ///
 /// Scoped authority effects (`Db`, `Http`, `Clock`, `Ai`, `Ffi`, etc.) remain
 /// strictly excluded and require explicit capability imports.
-pub const CORE_P1_PRELUDE_SYMBOLS: [&str; 9] = [
+pub const CORE_P1_PRELUDE_SYMBOLS: [&str; 13] = [
     "Untrusted",
     "Outcome",
+    "Outcome4",
     "Option",
     "Result",
     "Decimal",
     "HalfEven",
+    "TotalF64",
     "Text",
     "Bytes",
     "Unit",
+    "Console",
+    "Fs",
 ];
 
 /// Zero-keyword deterministic bounded iteration method combinators registered on
@@ -144,12 +149,12 @@ pub enum Eb3StdTier {
 pub fn classify_std_module_tier(module_name: &str) -> Eb3StdTier {
     match module_name {
         "std.prelude" | "std.core" | "std.mem" | "std.collections" | "std.math" | "std.decimal"
-        | "std.units" | "std.text" | "std.bytes" | "std.codec" | "std.test" => {
+        | "std.float" | "std.units" | "std.text" | "std.bytes" | "std.codec" | "std.test" => {
             Eb3StdTier::V01VerticalSpine
         }
         "std.security" | "std.sync" | "std.task" | "std.stream" | "std.time" | "std.db"
         | "std.net" | "std.http" | "std.auth" | "std.crypto" | "std.observe" | "std.env"
-        | "std.ffi" => Eb3StdTier::V05ProductionCore,
+        | "std.ffi" | "std.console" | "std.fs" => Eb3StdTier::V05ProductionCore,
         _ => Eb3StdTier::V10FullEcosystem,
     }
 }

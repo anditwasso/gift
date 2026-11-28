@@ -828,9 +828,13 @@ impl<'a> Lexer<'a> {
 
     fn scan_string(&mut self, start: usize, line: u32, col: u32) {
         let mut value = String::new();
+        let mut seg_start = self.pos;
         while let Some(b) = self.advance() {
             match b {
                 b'"' => {
+                    if let Some(seg) = self.src.get(seg_start..self.pos.saturating_sub(1)) {
+                        value.push_str(seg);
+                    }
                     self.tokens.push(Token {
                         kind: TokenKind::StrLit,
                         lexeme: value,
@@ -838,16 +842,41 @@ impl<'a> Lexer<'a> {
                     });
                     return;
                 }
+                b'{' if self.peek() == Some(b'{') => {
+                    if let Some(seg) = self.src.get(seg_start..self.pos.saturating_sub(1)) {
+                        value.push_str(seg);
+                    }
+                    self.advance();
+                    value.push('{');
+                    seg_start = self.pos;
+                }
+                b'}' if self.peek() == Some(b'}') => {
+                    if let Some(seg) = self.src.get(seg_start..self.pos.saturating_sub(1)) {
+                        value.push_str(seg);
+                    }
+                    self.advance();
+                    value.push('}');
+                    seg_start = self.pos;
+                }
                 b'\\' => {
-                    let Some(esc) = self.advance() else {
+                    if let Some(seg) = self.src.get(seg_start..self.pos.saturating_sub(1)) {
+                        value.push_str(seg);
+                    }
+                    let Some(esc_char) = self.src.get(self.pos..).and_then(|s| s.chars().next())
+                    else {
                         break;
                     };
-                    match esc {
-                        b'n' => value.push('\n'),
-                        b'r' => value.push('\r'),
-                        b't' => value.push('\t'),
-                        b'"' => value.push('"'),
-                        b'\\' => value.push('\\'),
+                    let step = esc_char.len_utf8();
+                    for _ in 0..step {
+                        self.advance();
+                    }
+                    match esc_char {
+                        'n' => value.push('\n'),
+                        'r' => value.push('\r'),
+                        't' => value.push('\t'),
+                        '"' => value.push('"'),
+                        '\\' => value.push('\\'),
+                        'u' => self.scan_unicode_escape(start, line, col, &mut value),
                         other => {
                             let code = if self.strict_p1 {
                                 "E-SYN-LEX-INVALID-ESCAPE"
@@ -856,12 +885,13 @@ impl<'a> Lexer<'a> {
                             };
                             self.diagnostics.push(LexDiagnostic {
                                 code,
-                                message: format!("无效的字符串转义 `\\{}`", other as char),
+                                message: format!("无效的字符串转义 `\\{}`", other),
                                 span: Span::new(start as u32, self.pos as u32, line, col),
                             });
-                            value.push(other as char);
+                            value.push(other);
                         }
                     }
+                    seg_start = self.pos;
                 }
                 b'\n' => {
                     let code = if self.strict_p1 {
@@ -876,7 +906,7 @@ impl<'a> Lexer<'a> {
                     });
                     return;
                 }
-                other => value.push(other as char),
+                _ => {}
             }
         }
         let code = if self.strict_p1 {
@@ -965,6 +995,73 @@ impl<'a> Lexer<'a> {
             b'a'..=b'f' => Some(b - b'a' + 10),
             b'A'..=b'F' => Some(b - b'A' + 10),
             _ => None,
+        }
+    }
+
+    fn scan_unicode_escape(&mut self, start: usize, line: u32, col: u32, value: &mut String) {
+        let code = if self.strict_p1 {
+            "E-SYN-LEX-INVALID-ESCAPE"
+        } else {
+            "E-LEX-INVALID-ESCAPE"
+        };
+        if self.peek() != Some(b'{') {
+            self.diagnostics.push(LexDiagnostic {
+                code,
+                message: "无效的 Unicode 转义：`\\u` 后必须紧跟 `{H...H}`".to_string(),
+                span: Span::new(start as u32, self.pos as u32, line, col),
+            });
+            return;
+        }
+        self.advance();
+
+        let mut codepoint: u32 = 0;
+        let mut digit_count: usize = 0;
+        let mut has_invalid_digit = false;
+        let mut closed = false;
+
+        while let Some(b) = self.peek() {
+            if b == b'}' {
+                self.advance();
+                closed = true;
+                break;
+            }
+            if b == b'"' || b == b'\n' {
+                break;
+            }
+            if let Some(digit) = Self::hex_digit_value(b) {
+                self.advance();
+                digit_count += 1;
+                if digit_count <= 6 {
+                    codepoint = (codepoint << 4) | u32::from(digit);
+                }
+            } else {
+                has_invalid_digit = true;
+                self.advance();
+            }
+        }
+
+        if !closed || digit_count == 0 || digit_count > 6 || has_invalid_digit {
+            self.diagnostics.push(LexDiagnostic {
+                code,
+                message: "无效的 Unicode 转义：`\\u{...}` 必须包含 1 到 6 位十六进制数字并由 `}` 闭合"
+                    .to_string(),
+                span: Span::new(start as u32, self.pos as u32, line, col),
+            });
+            return;
+        }
+
+        match char::from_u32(codepoint) {
+            Some(ch) => value.push(ch),
+            None => {
+                self.diagnostics.push(LexDiagnostic {
+                    code,
+                    message: format!(
+                        "无效的 Unicode 标量值 `\\u{{{:X}}}`（禁止 UTF-16 代理项 0xD800..=0xDFFF 及 > 0x10FFFF）",
+                        codepoint
+                    ),
+                    span: Span::new(start as u32, self.pos as u32, line, col),
+                });
+            }
         }
     }
 
@@ -1061,9 +1158,28 @@ impl<'a> Lexer<'a> {
                     });
                     return;
                 }
+                b'{' if self.peek() == Some(b'{') => {
+                    if let Some(seg) = self.src.get(seg_start..self.pos.saturating_sub(1)) {
+                        value.push_str(seg);
+                    }
+                    self.advance();
+                    value.push('{');
+                    seg_start = self.pos;
+                }
+                b'}' if self.peek() == Some(b'}') => {
+                    if let Some(seg) = self.src.get(seg_start..self.pos.saturating_sub(1)) {
+                        value.push_str(seg);
+                    }
+                    self.advance();
+                    value.push('}');
+                    seg_start = self.pos;
+                }
                 b'\\' => {
-                    value.push_str(&self.src[seg_start..self.pos - 1]);
-                    let Some(esc_char) = self.src[self.pos..].chars().next() else {
+                    if let Some(seg) = self.src.get(seg_start..self.pos.saturating_sub(1)) {
+                        value.push_str(seg);
+                    }
+                    let Some(esc_char) = self.src.get(self.pos..).and_then(|s| s.chars().next())
+                    else {
                         break;
                     };
                     let step = esc_char.len_utf8();
@@ -1076,6 +1192,7 @@ impl<'a> Lexer<'a> {
                         't' => value.push('\t'),
                         '"' => value.push('"'),
                         '\\' => value.push('\\'),
+                        'u' => self.scan_unicode_escape(start, line, col, &mut value),
                         other => {
                             self.diagnostics.push(LexDiagnostic {
                                 code: "E-LEX-INVALID-ESCAPE",
@@ -2264,6 +2381,91 @@ mod wave4_w42_diag_tests {
                 .any(|d| d.code == "E-SYN-STREAM-SAFE-OVERFLOW"),
             "expected E-SYN-STREAM-SAFE-OVERFLOW, got {:?}",
             overflow_out.diagnostics
+        );
+    }
+
+    #[test]
+    fn lex_unicode_scalar_escapes_in_regular_and_triple_strings() {
+        let regular = lex(r#""\u{41}-\u{00E9}-\u{4E2D}-\u{1F680}""#);
+        assert!(
+            regular.diagnostics.is_empty(),
+            "valid \\u{{...}} in regular string must lex cleanly: {:?}",
+            regular.diagnostics
+        );
+        assert_eq!(
+            regular.tokens.first().map(|t| (t.kind, t.lexeme.as_str())),
+            Some((TokenKind::StrLit, "A-é-中-🚀"))
+        );
+
+        let triple = lex(r#""""line1 \u{41}\nline2 \u{1F680}""""#);
+        assert!(
+            triple.diagnostics.is_empty(),
+            "valid \\u{{...}} in triple string must lex cleanly: {:?}",
+            triple.diagnostics
+        );
+        assert_eq!(
+            triple.tokens.first().map(|t| (t.kind, t.lexeme.as_str())),
+            Some((TokenKind::TripleStrLit, "line1 A\nline2 🚀"))
+        );
+    }
+
+    #[test]
+    fn lex_unicode_scalar_escape_rejects_invalid_and_surrogates() {
+        let invalid_samples = [
+            r#""\u{}""#,
+            r#""\u{D800}""#,
+            r#""\u{DFFF}""#,
+            r#""\u{110000}""#,
+            r#""\u{1234567}""#,
+            r#""\u{ZZ}""#,
+            r#""\u41""#,
+            r#""\u{41""#,
+        ];
+        for src in invalid_samples {
+            let out = lex(src);
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == "E-LEX-INVALID-ESCAPE"),
+                "expected E-LEX-INVALID-ESCAPE for {:?}, got {:?}",
+                src,
+                out.diagnostics
+            );
+
+            let strict_out = lex_strict_p1(src);
+            assert!(
+                strict_out
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code == "E-SYN-LEX-INVALID-ESCAPE"),
+                "expected E-SYN-LEX-INVALID-ESCAPE for {:?}, got {:?}",
+                src,
+                strict_out.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn lex_escaped_literal_braces_in_strings_and_raw_passthrough() {
+        let regular = lex(r#""{{x}} and a {{ b }} c""#);
+        assert!(regular.diagnostics.is_empty(), "{:?}", regular.diagnostics);
+        assert_eq!(
+            regular.tokens.first().map(|t| (t.kind, t.lexeme.as_str())),
+            Some((TokenKind::StrLit, "{x} and a { b } c"))
+        );
+
+        let triple = lex(r#""""json: {{"k": 1}}""""#);
+        assert!(triple.diagnostics.is_empty(), "{:?}", triple.diagnostics);
+        assert_eq!(
+            triple.tokens.first().map(|t| (t.kind, t.lexeme.as_str())),
+            Some((TokenKind::TripleStrLit, "json: {\"k\": 1}"))
+        );
+
+        let raw = lex(r#"r"{{x}}""#);
+        assert!(raw.diagnostics.is_empty(), "{:?}", raw.diagnostics);
+        assert_eq!(
+            raw.tokens.first().map(|t| (t.kind, t.lexeme.as_str())),
+            Some((TokenKind::RawStrLit, "{{x}}"))
         );
     }
 }

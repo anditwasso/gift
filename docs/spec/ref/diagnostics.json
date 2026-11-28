@@ -969,10 +969,10 @@
       "domain": "E-NUM",
       "owner_spec": "SPEC-M4",
       "prefix": "E-NUM",
-      "reason": "规范正文引用的诊断，源码尚未实现",
+      "reason": "Dimensional safety violation in unit arithmetic or comparison",
       "severity": "error",
       "status": "implemented",
-      "summary": "规范正文引用的诊断，源码尚未实现"
+      "summary": "Incompatible physical or currency units in arithmetic or comparison expression; attach matching unit suffix or explicit conversion"
     },
     {
       "code": "E-OBS-UNBOUNDED-CARDINALITY",
@@ -1622,6 +1622,60 @@
       "summary": "Invalid UTF-8 byte sequence"
     },
     {
+      "code": "E-SYN-LEGACY-IF",
+      "domain": "E-SYN",
+      "prefix": "E-SYN",
+      "severity": "error",
+      "spec": "SPEC-M2",
+      "status": "implemented",
+      "summary": "Retired keyword 'if' is forbidden in Gift P-1; replace with 'when'"
+    },
+    {
+      "code": "E-SYN-LEGACY-LET",
+      "domain": "E-SYN",
+      "prefix": "E-SYN",
+      "severity": "error",
+      "spec": "SPEC-M2",
+      "status": "implemented",
+      "summary": "Retired keyword 'let' is forbidden in Gift P-1; replace with 'bind'"
+    },
+    {
+      "code": "E-SYN-LEGACY-PRINTLN",
+      "domain": "E-SYN",
+      "prefix": "E-SYN",
+      "severity": "error",
+      "spec": "SPEC-M2",
+      "status": "implemented",
+      "summary": "Rust/C 'println!' or 'print' is forbidden in Gift P-1; use typed port 'Console.write_line(...)' with '! Console'"
+    },
+    {
+      "code": "E-SYN-LEGACY-RETURN",
+      "domain": "E-SYN",
+      "prefix": "E-SYN",
+      "severity": "error",
+      "spec": "SPEC-M2",
+      "status": "implemented",
+      "summary": "Retired keyword 'return' is forbidden in Gift P-1; use a tail expression or 'check <cond> else .Variant'"
+    },
+    {
+      "code": "E-SYN-LEGACY-VAR",
+      "domain": "E-SYN",
+      "prefix": "E-SYN",
+      "severity": "error",
+      "spec": "SPEC-M2",
+      "status": "implemented",
+      "summary": "Retired keyword 'var' is forbidden in Gift P-1; replace with 'bind' (and '<-'/'+'/'-' inside bounded 'for')"
+    },
+    {
+      "code": "E-SYN-LEGACY-WHILE",
+      "domain": "E-SYN",
+      "prefix": "E-SYN",
+      "severity": "error",
+      "spec": "SPEC-M2",
+      "status": "implemented",
+      "summary": "Unbounded 'while' is forbidden in Gift P-1; replace with bounded 'for <cond> by <rank>' or 'for x in xs'"
+    },
+    {
       "aliases": [
         "E-LEX-INVALID-ESCAPE"
       ],
@@ -1903,6 +1957,15 @@
       "summary": "Argument type does not match expected parameter type"
     },
     {
+      "code": "E-TYP-CHECK-ELSE-NOT-NEVER",
+      "domain": "E-TYP",
+      "prefix": "E-TYP",
+      "severity": "error",
+      "spec": "SPEC-M2",
+      "status": "implemented",
+      "summary": "'check ... else { Err(...) }' branch is missing '?' to diverge with type Never"
+    },
+    {
       "code": "E-TYP-COND-NOT-BOOL",
       "declared_in": [
         "docs/spec/ref/diagnostics.json"
@@ -1985,6 +2048,15 @@
       "spec": "SPEC-M2",
       "status": "implemented",
       "summary": "Required Entity/Record field omitted in constructor"
+    },
+    {
+      "code": "E-TYP-MISSING-UNIT",
+      "domain": "E-TYP",
+      "prefix": "E-TYP",
+      "severity": "error",
+      "spec": "SPEC-M4",
+      "status": "implemented",
+      "summary": "Numeric literal used with unit-typed binding is missing its required physical or currency unit suffix"
     },
     {
       "code": "E-TYP-NO-RUNTIME-TYPE-INSPECT",
@@ -2801,7 +2873,7 @@
   "schema": "gift.diagnostics/1",
   "spec_alignment": "Gift 0.1.0 (ADR-074)",
   "spec_revision": "ADR-074",
-  "total": 220,
+  "total": 228,
   "version": "0.1.0",
   "zero_internal_leakage": true
 }

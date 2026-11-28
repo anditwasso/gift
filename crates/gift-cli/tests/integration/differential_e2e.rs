@@ -77,10 +77,11 @@ fn is_negative(path: &Path) -> bool {
 struct NonDualBackend {
     file: &'static str,
     reason: &'static str,
-    /// Diagnostic the reference interpreter must fail closed with.
-    run_diagnostic: &'static str,
-    /// Diagnostic the Rust-0 codegen must fail closed with (when the construct is also
-    /// outside the Wall 2 subset rather than merely unhosted at runtime).
+    /// Diagnostic the reference interpreter must fail closed with (when the construct
+    /// is unhosted or unexecutable in the pure reference VM).
+    run_diagnostic: Option<&'static str>,
+    /// Diagnostic the Rust-0 codegen must fail closed with (when the construct is outside
+    /// the Wall 2 representable subset, e.g. C-15 non-literal loop bounds).
     build_diagnostic: Option<&'static str>,
 }
 
@@ -88,14 +89,14 @@ const NON_DUAL_BACKEND: &[NonDualBackend] = &[
     NonDualBackend {
         file: "03_port_boundary_audit.gift",
         reason: "effectful `main` (Zone C port) has no bound host in the pure reference VM",
-        run_diagnostic: "E-VM-EFFECTFUL-ENTRY",
+        run_diagnostic: Some("E-VM-EFFECTFUL-ENTRY"),
         build_diagnostic: None,
     },
     NonDualBackend {
         file: "09_bounded_dijkstra_zone_a.gift",
-        reason: "list literals / index expressions / loop control are outside the Rust-0 Wall 2 subset (C-15/C-17)",
-        run_diagnostic: "E-VM-UNSUPPORTED-COLLECTION",
-        build_diagnostic: Some("E-CGN-P1-UNSUPPORTED-COLLECTION"),
+        reason: "dynamic non-literal loop bounds (`for remaining > 0 by remaining` / `for edge in edges`) remain outside the Rust-0 Wall 2 subset (C-15); list literals, `verified_index`, and `break`/`continue` are now lowered",
+        run_diagnostic: None,
+        build_diagnostic: Some("E-CGN-P1-UNSUPPORTED-LOOP-BOUND"),
     },
 ];
 
@@ -300,8 +301,8 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
         .filter(|p| non_dual_backend_reason(&name_of(p)).is_none())
         .collect();
     assert!(
-        sources.len() >= 6,
-        "可执行正例不足 6 个（实际 {}）",
+        sources.len() >= 9,
+        "可执行正例不足 9 个（实际 {}）",
         sources.len()
     );
 
@@ -469,18 +470,24 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
 fn gate74_5_declared_exclusions_fail_closed() {
     let basics = repo_root().join("examples/basics");
     for entry in NON_DUAL_BACKEND {
-        let path = basics.join(entry.file);
-        let run_err = cmd_run(&path, 100_000).expect_err(&format!(
-            "`{}` 被声明为不可执行，但解释执行成功",
-            entry.file
-        ));
         assert!(
-            contains_exact_code(&run_err, entry.run_diagnostic),
-            "`{}` 必须以 `{}` 失败关闭（原因：{}），实际：\n{run_err}",
-            entry.file,
-            entry.run_diagnostic,
-            entry.reason
+            entry.run_diagnostic.is_some() || entry.build_diagnostic.is_some(),
+            "`{}` 在 NON_DUAL_BACKEND 中必须至少声明一条 run 或 build 失败关闭诊断",
+            entry.file
         );
+        let path = basics.join(entry.file);
+        if let Some(run_code) = entry.run_diagnostic {
+            let run_err = cmd_run(&path, 100_000).expect_err(&format!(
+                "`{}` 被声明为不可执行，但解释执行成功",
+                entry.file
+            ));
+            assert!(
+                contains_exact_code(&run_err, run_code),
+                "`{}` 必须以 `{run_code}` 失败关闭（原因：{}），实际：\n{run_err}",
+                entry.file,
+                entry.reason
+            );
+        }
 
         if let Some(build_code) = entry.build_diagnostic {
             let src = fs::read_to_string(&path).expect("读取正例源码");

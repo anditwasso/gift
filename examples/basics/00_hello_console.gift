@@ -1,0 +1,26 @@
+// Gift P-1 22-keyword zero-overload Hello World console example.
+// Demonstrates explicit Zone C `std.console.Console` capability binding and
+// deterministic `within` budget framing for stdout/stderr output.
+
+bind std.console.Console
+
+type ConsoleError =
+  | WriteFailed(detail: Text)
+
+fn greet(name: Text) -> Outcome<Int, ConsoleError> ! Console {
+  bind ok = within 100ms {
+    Console.write_line("Hello, Gift!")
+  }?
+  when name == "" {
+    bind _ = within 100ms {
+      Console.write_err("warning: empty greeting target")
+    }?
+    Ok(0)
+  } else {
+    Ok(ok)
+  }
+}
+
+fn main() -> Outcome<Int, ConsoleError> ! Console {
+  greet("Gift")
+}

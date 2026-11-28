@@ -458,6 +458,40 @@ const P1_FORBIDDEN_TOP_LEVEL_KEYWORDS: [&str; 15] = [
     "return",
 ];
 
+/// Returns a deterministic, actionable newcomer Fix-It hint for a retired/legacy keyword.
+fn p1_newcomer_fixit_hint(ident: &str) -> &'static str {
+    match ident {
+        "let" => "Fix-It: replace `let` with `bind`",
+        "var" => "Fix-It: replace `var` with `bind` (use `<-`/`+=`/`-=` inside bounded `for` for accumulators)",
+        "if" => "Fix-It: replace `if` with `when`",
+        "while" => "Fix-It: replace unbounded `while` with bounded `for <cond> by <rank>` or `for x in xs`",
+        "return" => "Fix-It: remove `return` and use a tail expression (or `check <cond> else .Variant` for early exit)",
+        "pub" => "Fix-It: omit `pub` (declarations are public by default; prefix `_` for private)",
+        "use" => "Fix-It: replace `use` with `bind <module.path>`",
+        "struct" | "enum" | "entity" => "Fix-It: replace with unified `type` declaration",
+        "mut" => "Fix-It: omit `mut` (MVS-2A infers ownership and borrowing automatically)",
+        "unsafe" => "Fix-It: remove `unsafe` (Zone A/B forbid unsafe; isolate FFI behind a Zone C `port`)",
+        "decreases" => "Fix-It: replace `decreases` with `for <cond> by <rank>`",
+        "with_lease" => "Fix-It: replace keyword `with_lease` with library call `std.lease.with_lease`",
+        _ => "Fix-It: replace with a P-1 22-keyword surface construct",
+    }
+}
+
+/// Canonical diagnostic code for Rust/C `println!` / `print` newcomer mistakes.
+const ERR_SYN_LEGACY_PRINTLN: &str = "E-SYN-LEGACY-PRINTLN";
+
+/// Maps body-level retired newcomer keywords to their canonical `diagnostics.json` error code.
+fn p1_newcomer_body_code(ident: &str) -> Option<&'static str> {
+    match ident {
+        "let" => Some("E-SYN-LEGACY-LET"),
+        "var" => Some("E-SYN-LEGACY-VAR"),
+        "if" => Some("E-SYN-LEGACY-IF"),
+        "while" => Some("E-SYN-LEGACY-WHILE"),
+        "return" => Some("E-SYN-LEGACY-RETURN"),
+        _ => None,
+    }
+}
+
 /// 静态校验源码是否满足 ADR-072 / ADR-073 与 `Gift68_TargetDerivedSyntaxQuotient.lean`
 /// 锁定的 P-1 22 词零重载与零目标语言机械税物理边界契约。
 ///
@@ -569,7 +603,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b';' => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{line}:{col}: [E-SYN-FORBIDDEN-SEMICOLON] P-1 物理边界禁止分号 `;`，请使用确定性换行分隔语句"
+                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{line}:{col}: [E-SYN-FORBIDDEN-SEMICOLON] [E-SYN-NO-SEMICOLON] P-1 物理边界禁止分号 `;`，请使用确定性换行分隔语句 (Fix-It: remove the trailing `;`)"
                 ));
                 at_line_start = false;
                 col += 1;
@@ -643,7 +677,21 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                     col += 1;
                 }
                 let ident = &source[start..i];
-                if ident == "async" || ident == "await" {
+                let is_println_macro =
+                    matches!(ident, "println" | "print" | "eprintln") && bytes.get(i) == Some(&b'!');
+                let is_bare_print_call =
+                    matches!(ident, "println" | "print") && bytes.get(i) == Some(&b'(');
+                if is_println_macro {
+                    violations.push(format!(
+                        "{ERR_SYN_LEGACY_PRINTLN}:{line}:{start_col}: Rust/C macro `{ident}!` is not part of Gift P-1; Fix-It: replace with typed port call `Console.write_line(...)` and declare `! Console`"
+                    ));
+                    i += 1;
+                    col += 1;
+                } else if is_bare_print_call && brace_depth > 0 && at_line_start {
+                    violations.push(format!(
+                        "{ERR_SYN_LEGACY_PRINTLN}:{line}:{start_col}: bare `{ident}(...)` is not part of Gift P-1; Fix-It: replace with typed port call `Console.write_line(...)` and declare `! Console`"
+                    ));
+                } else if ident == "async" || ident == "await" {
                     violations.push(format!(
                         "E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-ASYNC] P-1 物理边界禁止目标语言异步语法关键字 `{ident}`，请使用显式效应 `! Port`"
                     ));
@@ -651,9 +699,24 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                     && at_line_start
                     && P1_FORBIDDEN_TOP_LEVEL_KEYWORDS.contains(&ident)
                 {
+                    let hint = p1_newcomer_fixit_hint(ident);
                     violations.push(format!(
-                        "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: [E-SYN-EXPECTED-ITEM] P-1 22 词零重载表层禁止顶层遗留膨胀关键字 `{ident}`"
+                        "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: [E-SYN-EXPECTED-ITEM] P-1 22 词零重载表层禁止顶层遗留膨胀关键字 `{ident}` ({hint})"
                     ));
+                } else if brace_depth > 0 && at_line_start {
+                    let next_non_ws = bytes.get(i..).and_then(|rest| {
+                        rest.iter()
+                            .copied()
+                            .find(|b| !matches!(b, b' ' | b'	'))
+                    });
+                    if next_non_ws != Some(b':')
+                        && let Some(code) = p1_newcomer_body_code(ident)
+                    {
+                        let hint = p1_newcomer_fixit_hint(ident);
+                        violations.push(format!(
+                            "{code}:{line}:{start_col}: retired keyword `{ident}` is forbidden in Gift P-1 ({hint})"
+                        ));
+                    }
                 }
                 at_line_start = false;
             }

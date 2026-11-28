@@ -21,6 +21,12 @@ enum BindingKind {
         loop_depth: usize,
         closure_depth: usize,
     },
+    /// Local `bind` declared outside a `for` loop; may be accumulated (`<-` inside `for`,
+    /// or `+=`/`-=` accumulator update) under M2:50, but forbids non-loop `<-` rebind
+    /// and forbids mutation capture in closures.
+    LocalAccum {
+        closure_depth: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -153,7 +159,7 @@ impl<'a> FinalParadigmChecker<'a> {
         let body_ty = self.check_expr(&item.body);
         let ret_is_inferred =
             matches!(&item.ret, TypeSig::Struct(n) if n == "_" || n == "Inferred");
-        if body_ty != TypeSig::Never && !ret_is_inferred && body_ty != item.ret {
+        if body_ty != TypeSig::Never && !ret_is_inferred && !body_ty.compatible_with(&item.ret) {
             self.diags.push(
                 UnifiedDiagnostic::error(
                     DiagDomain::Typ,
@@ -184,7 +190,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 span,
             } => {
                 let val_ty = self.check_expr(value);
-                if val_ty != TypeSig::Never && val_ty != *ty {
+                if val_ty != TypeSig::Never && !val_ty.compatible_with(ty) {
                     self.diags.push(
                         paradigm_error(
                             "E-TYP-LET-MISMATCH",
@@ -196,6 +202,33 @@ impl<'a> FinalParadigmChecker<'a> {
                     );
                 }
                 self.declare(name.clone(), ty.clone(), BindingKind::ImmutableVal);
+            }
+
+            Stmt::DeclLocalAccum {
+                name,
+                ty,
+                value,
+                span,
+            } => {
+                let val_ty = self.check_expr(value);
+                if val_ty != TypeSig::Never && !val_ty.compatible_with(ty) {
+                    self.diags.push(
+                        paradigm_error(
+                            "E-TYP-LET-MISMATCH",
+                            span.clone(),
+                            format!("binding `{name}` expected `{ty}`, got `{val_ty}`"),
+                        )
+                        .with_symbol(name.clone())
+                        .with_expected_actual(ty.to_string(), val_ty.to_string()),
+                    );
+                }
+                self.declare(
+                    name.clone(),
+                    ty.clone(),
+                    BindingKind::LocalAccum {
+                        closure_depth: self.closure_depth,
+                    },
+                );
             }
 
             Stmt::DeclLoopSlot(decl) => {
@@ -297,7 +330,7 @@ impl<'a> FinalParadigmChecker<'a> {
                         }
                         match op {
                             SlotUpdateOp::Assign => {
-                                if val_ty != TypeSig::Never && val_ty != binding.ty {
+                                if val_ty != TypeSig::Never && !val_ty.compatible_with(&binding.ty) {
                                     self.diags.push(
                                         paradigm_error(
                                             "E-TYP-SLOT-ASSIGN-MISMATCH",
@@ -327,7 +360,7 @@ impl<'a> FinalParadigmChecker<'a> {
                                         .with_symbol(target.clone())
                                         .with_expected_actual("Int|UInt|Dec", binding.ty.to_string()),
                                     );
-                                } else if val_ty != TypeSig::Never && val_ty != binding.ty {
+                                } else if val_ty != TypeSig::Never && !val_ty.compatible_with(&binding.ty) {
                                     self.diags.push(
                                         paradigm_error(
                                             "E-TYP-SLOT-OP-MISMATCH",
@@ -340,6 +373,96 @@ impl<'a> FinalParadigmChecker<'a> {
                                         )
                                         .with_symbol(target.clone())
                                         .with_expected_actual(binding.ty.to_string(), val_ty.to_string()),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    BindingKind::LocalAccum {
+                        closure_depth: slot_closure_depth,
+                    } => {
+                        if self.closure_depth > slot_closure_depth {
+                            self.diags.push(
+                                UnifiedDiagnostic::error(
+                                    DiagDomain::Par,
+                                    "SLOT-CAPTURE",
+                                    span.clone(),
+                                    format!(
+                                        "MVS-2A forbids mutating local accumulator `{target}` inside a closure"
+                                    ),
+                                )
+                                .with_symbol(target.clone()),
+                            );
+                        }
+                        match op {
+                            SlotUpdateOp::Assign => {
+                                if self.loop_depth == 0 {
+                                    self.diags.push(
+                                        UnifiedDiagnostic::error(
+                                            DiagDomain::Par,
+                                            "IMMUTABLE-REBIND",
+                                            span.clone(),
+                                            format!(
+                                                "cannot apply `{}` to immutable local `{target}` outside a bounded `for` loop under MVS-2A",
+                                                op.symbol()
+                                            ),
+                                        )
+                                        .with_symbol(target.clone())
+                                        .with_fix(FixHint::new("bind a new value or accumulate inside a bounded `for` loop")),
+                                    );
+                                } else if val_ty != TypeSig::Never
+                                    && !val_ty.compatible_with(&binding.ty)
+                                {
+                                    self.diags.push(
+                                        paradigm_error(
+                                            "E-TYP-SLOT-ASSIGN-MISMATCH",
+                                            span.clone(),
+                                            format!(
+                                                "slot `{target}` has type `{}`, cannot assign `{val_ty}` via `<-`",
+                                                binding.ty
+                                            ),
+                                        )
+                                        .with_symbol(target.clone())
+                                        .with_expected_actual(
+                                            binding.ty.to_string(),
+                                            val_ty.to_string(),
+                                        ),
+                                    );
+                                }
+                            }
+                            SlotUpdateOp::AddAssign | SlotUpdateOp::SubAssign => {
+                                if !binding.ty.is_numeric() {
+                                    self.diags.push(
+                                        paradigm_error(
+                                            "E-TYP-SLOT-NON-NUMERIC",
+                                            span.clone(),
+                                            format!(
+                                                "operator `{}` requires numeric slot, but `{target}` is `{}`",
+                                                op.symbol(),
+                                                binding.ty
+                                            ),
+                                        )
+                                        .with_symbol(target.clone())
+                                        .with_expected_actual("Int|UInt|Dec", binding.ty.to_string()),
+                                    );
+                                } else if val_ty != TypeSig::Never
+                                    && !val_ty.compatible_with(&binding.ty)
+                                {
+                                    self.diags.push(
+                                        paradigm_error(
+                                            "E-TYP-SLOT-OP-MISMATCH",
+                                            span.clone(),
+                                            format!(
+                                                "slot `{target}` (`{}`) cannot apply `{}` with `{val_ty}`",
+                                                binding.ty,
+                                                op.symbol()
+                                            ),
+                                        )
+                                        .with_symbol(target.clone())
+                                        .with_expected_actual(
+                                            binding.ty.to_string(),
+                                            val_ty.to_string(),
+                                        ),
                                     );
                                 }
                             }
@@ -435,7 +558,7 @@ impl<'a> FinalParadigmChecker<'a> {
 
     fn declare_loop_slot(&mut self, decl: &LoopSlotDecl) {
         let init_ty = self.check_expr(&decl.init);
-        if init_ty != TypeSig::Never && init_ty != decl.ty {
+        if init_ty != TypeSig::Never && !init_ty.compatible_with(&decl.ty) {
             self.diags.push(
                 paradigm_error(
                     "E-TYP-SLOT-INIT-MISMATCH",
@@ -692,7 +815,7 @@ impl<'a> FinalParadigmChecker<'a> {
                     );
                 } else {
                     for (idx, (got, exp)) in arg_tys.iter().zip(&sig.params).enumerate() {
-                        if *got != TypeSig::Never && got != exp {
+                        if *got != TypeSig::Never && !got.compatible_with(exp) {
                             self.diags.push(
                                 paradigm_error(
                                     "E-TYP-ARG-MISMATCH",

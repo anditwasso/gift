@@ -25,8 +25,23 @@ pub(super) enum BlockOutcome {
     Value,
     /// Block fell through without a tail expression (unit `()`).
     Unit,
-    /// Block diverged via `Stmt::Return` (jumped to the active function epilogue).
+    /// Block diverged via `Stmt::Return`, `break`, or `continue`.
     Diverged,
+}
+
+/// Static layout metadata for a lowered collection stored in a VM local slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum CollectionLayout {
+    List { len: usize },
+    Map { len: usize },
+    Set { len: usize },
+}
+
+/// Active loop jump-patching targets for `break` (loop exit) and `continue` (loop step).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct LoopControlFrame {
+    pub(super) break_jumps: Vec<usize>,
+    pub(super) continue_jumps: Vec<usize>,
 }
 
 pub(super) struct VmLowerer<'a> {
@@ -35,11 +50,13 @@ pub(super) struct VmLowerer<'a> {
     pub(super) enum_tags: BTreeMap<(String, String), u16>,
     pub(super) scopes: Vec<BTreeMap<String, LocalBinding>>,
     pub(super) int_ranges: Vec<BTreeMap<String, Option<(i128, i128)>>>,
+    pub(super) slot_collections: BTreeMap<usize, CollectionLayout>,
+    pub(super) last_expr_collection: Option<CollectionLayout>,
     pub(super) return_frames: Vec<Vec<usize>>,
+    pub(super) loop_frames: Vec<LoopControlFrame>,
     pub(super) call_stack: Vec<String>,
     pub(super) allow_effects: bool,
     pub(super) discard_slot: usize,
-    pub(super) loop_depth: usize,
 }
 
 impl<'a> VmLowerer<'a> {
@@ -84,11 +101,13 @@ impl<'a> VmLowerer<'a> {
             enum_tags,
             scopes: vec![BTreeMap::new()],
             int_ranges: vec![BTreeMap::new()],
+            slot_collections: BTreeMap::new(),
+            last_expr_collection: None,
             return_frames: Vec::new(),
+            loop_frames: Vec::new(),
             call_stack: Vec::new(),
             allow_effects: false,
             discard_slot,
-            loop_depth: 0,
         })
     }
 
@@ -349,7 +368,11 @@ impl<'a> VmLowerer<'a> {
                 if !self.lower_expr_checked(value)? {
                     return Ok(true);
                 }
+                let col_layout = self.last_expr_collection.take();
                 let slot = self.bind_local(name.clone(), false, int_range);
+                if let Some(layout) = col_layout {
+                    self.slot_collections.insert(slot, layout);
+                }
                 self.builder.emit(VmOp::StoreLocal(slot));
                 Ok(false)
             }
@@ -362,7 +385,11 @@ impl<'a> VmLowerer<'a> {
                 if !self.lower_expr_checked(value)? {
                     return Ok(true);
                 }
+                let col_layout = self.last_expr_collection.take();
                 let slot = self.bind_local(name.clone(), true, None);
+                if let Some(layout) = col_layout {
+                    self.slot_collections.insert(slot, layout);
+                }
                 self.builder.emit(VmOp::StoreLocal(slot));
                 Ok(false)
             }
@@ -381,6 +408,11 @@ impl<'a> VmLowerer<'a> {
                 }
                 if !self.lower_expr_checked(value)? {
                     return Ok(true);
+                }
+                if let Some(layout) = self.last_expr_collection.take() {
+                    self.slot_collections.insert(binding.slot, layout);
+                } else {
+                    self.slot_collections.remove(&binding.slot);
                 }
                 self.builder.emit(VmOp::StoreLocal(binding.slot));
                 Ok(false)
@@ -444,12 +476,16 @@ impl<'a> VmLowerer<'a> {
                     rscope.insert(var.clone(), iter_range);
                 }
 
-                self.loop_depth += 1;
+                self.loop_frames.push(LoopControlFrame::default());
                 let body_res = self.lower_block_void(body);
-                self.loop_depth -= 1;
+                let loop_frame = self.loop_frames.pop().unwrap_or_default();
                 self.pop_scope();
                 body_res?;
 
+                let step_pc = self.builder.current_pc();
+                for cont_jmp in loop_frame.continue_jumps {
+                    self.builder.patch_jump(cont_jmp, step_pc);
+                }
                 self.builder.emit(VmOp::LoadLocal(iter_slot));
                 self.builder.emit(VmOp::PushInt(1));
                 self.builder.emit(VmOp::CheckedAdd);
@@ -458,13 +494,16 @@ impl<'a> VmLowerer<'a> {
                 let back_edge_pc = self.builder.emit(VmOp::Jump(header_pc));
                 let exit_pc = self.builder.current_pc();
                 self.builder.patch_jump(exit_jump_pc, exit_pc);
+                for brk_jmp in loop_frame.break_jumps {
+                    self.builder.patch_jump(brk_jmp, exit_pc);
+                }
                 self.builder
                     .register_bounded_loop(header_pc, back_edge_pc, exit_pc, max_iters);
 
                 Ok(false)
             }
             Stmt::Return { value, span: _ } => {
-                if self.loop_depth > 0 {
+                if !self.loop_frames.is_empty() {
                     return Err(
                         "E-VM-RETURN-IN-LOOP: `return` inside a bounded `for` loop is not supported in exact-WCF VM lowering".to_string(),
                     );

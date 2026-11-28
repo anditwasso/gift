@@ -623,3 +623,279 @@ fn emits_all_20_canonical_typ_and_par_codes_on_real_violations() {
         );
     }
 }
+
+#[test]
+fn p1_normalization_unifies_outcome_units_generics_and_loop_bind_accumulators() {
+    let sp = crate::Span::new(0, 0, 1, 1);
+
+    // 1. Ok(x) / Err(x) unified with Outcome<T, E>
+    let outcome_fn = crate::FnDecl {
+        name: "parse_positive".to_string(),
+        type_params: Vec::new(),
+        params: vec![crate::Param {
+            name: "x".to_string(),
+            ty: crate::Type::Int,
+            span: sp,
+        }],
+        ret_ty: crate::Type::Generic {
+            name: "Outcome".to_string(),
+            args: vec![crate::Type::Int, crate::Type::Named("Str".to_string())],
+        },
+        effects: BTreeSet::new(),
+        body: crate::Block {
+            stmts: Vec::new(),
+            tail: Some(Box::new(crate::Expr::If {
+                cond: Box::new(crate::Expr::BinOp {
+                    op: crate::BinOp::Gt,
+                    lhs: Box::new(crate::Expr::Var("x".to_string())),
+                    rhs: Box::new(crate::Expr::IntLit(0)),
+                }),
+                then_expr: Box::new(crate::Expr::Call {
+                    name: "Ok".to_string(),
+                    args: vec![crate::Expr::Var("x".to_string())],
+                }),
+                else_expr: Box::new(crate::Expr::Call {
+                    name: "Err".to_string(),
+                    args: vec![crate::Expr::StrLit("non-positive".to_string())],
+                }),
+            })),
+            span: sp,
+        },
+        span: sp,
+    };
+
+    // 2. Nominal unit USD / Bps compared via i128 erased view
+    let usd_unit = crate::RecordDecl {
+        name: "USD".to_string(),
+        fields: Vec::new(),
+        is_unit: true,
+        span: sp,
+    };
+    let bps_unit = crate::RecordDecl {
+        name: "Bps".to_string(),
+        fields: Vec::new(),
+        is_unit: true,
+        span: sp,
+    };
+    let unit_fn = crate::FnDecl {
+        name: "apply_fee".to_string(),
+        type_params: Vec::new(),
+        params: vec![
+            crate::Param {
+                name: "principal".to_string(),
+                ty: crate::Type::Named("USD".to_string()),
+                span: sp,
+            },
+            crate::Param {
+                name: "rate".to_string(),
+                ty: crate::Type::Named("Bps".to_string()),
+                span: sp,
+            },
+        ],
+        ret_ty: crate::Type::Named("USD".to_string()),
+        effects: BTreeSet::new(),
+        body: crate::Block {
+            stmts: vec![crate::Stmt::Let {
+                name: "fee".to_string(),
+                ty: Some(crate::Type::Named("USD".to_string())),
+                value: crate::Expr::BinOp {
+                    op: crate::BinOp::CheckedAdd,
+                    lhs: Box::new(crate::Expr::Var("principal".to_string())),
+                    rhs: Box::new(crate::Expr::Var("rate".to_string())),
+                },
+                span: sp,
+            }],
+            tail: Some(Box::new(crate::Expr::Var("fee".to_string()))),
+            span: sp,
+        },
+        span: sp,
+    };
+
+    // 3. Generic type params A / B / T unified cleanly
+    let generic_fn = crate::FnDecl {
+        name: "pick_first".to_string(),
+        type_params: vec!["A".to_string(), "B".to_string()],
+        params: vec![
+            crate::Param {
+                name: "flag".to_string(),
+                ty: crate::Type::Bool,
+                span: sp,
+            },
+            crate::Param {
+                name: "a".to_string(),
+                ty: crate::Type::Named("A".to_string()),
+                span: sp,
+            },
+            crate::Param {
+                name: "b".to_string(),
+                ty: crate::Type::Named("B".to_string()),
+                span: sp,
+            },
+        ],
+        ret_ty: crate::Type::Named("A".to_string()),
+        effects: BTreeSet::new(),
+        body: crate::Block {
+            stmts: Vec::new(),
+            tail: Some(Box::new(crate::Expr::If {
+                cond: Box::new(crate::Expr::Var("flag".to_string())),
+                then_expr: Box::new(crate::Expr::Var("a".to_string())),
+                else_expr: Box::new(crate::Expr::Var("b".to_string())),
+            })),
+            span: sp,
+        },
+        span: sp,
+    };
+
+    // 4. Outer `bind` accumulated (`+=` and `<-`) inside bounded `for` loop
+    let accum_fn = crate::FnDecl {
+        name: "sum_bounded".to_string(),
+        type_params: Vec::new(),
+        params: vec![crate::Param {
+            name: "n".to_string(),
+            ty: crate::Type::Int,
+            span: sp,
+        }],
+        ret_ty: crate::Type::Int,
+        effects: BTreeSet::new(),
+        body: crate::Block {
+            stmts: vec![
+                crate::Stmt::Let {
+                    name: "acc".to_string(),
+                    ty: Some(crate::Type::Int),
+                    value: crate::Expr::IntLit(0),
+                    span: sp,
+                },
+                crate::Stmt::Let {
+                    name: "last".to_string(),
+                    ty: Some(crate::Type::Int),
+                    value: crate::Expr::IntLit(0),
+                    span: sp,
+                },
+                crate::Stmt::For {
+                    var: "i".to_string(),
+                    start: crate::Expr::IntLit(0),
+                    end: crate::Expr::Var("n".to_string()),
+                    body: crate::Block {
+                        stmts: vec![
+                            crate::Stmt::Assign {
+                                name: "acc".to_string(),
+                                value: crate::Expr::BinOp {
+                                    op: crate::BinOp::CheckedAdd,
+                                    lhs: Box::new(crate::Expr::Var("acc".to_string())),
+                                    rhs: Box::new(crate::Expr::Var("i".to_string())),
+                                },
+                                span: sp,
+                            },
+                            crate::Stmt::Assign {
+                                name: "last".to_string(),
+                                value: crate::Expr::Var("i".to_string()),
+                                span: sp,
+                            },
+                        ],
+                        tail: None,
+                        span: sp,
+                    },
+                    span: sp,
+                },
+            ],
+            tail: Some(Box::new(crate::Expr::BinOp {
+                op: crate::BinOp::CheckedAdd,
+                lhs: Box::new(crate::Expr::Var("acc".to_string())),
+                rhs: Box::new(crate::Expr::Var("last".to_string())),
+            })),
+            span: sp,
+        },
+        span: sp,
+    };
+
+    let prog = crate::Program {
+        module: None,
+        uses: Vec::new(),
+        records: vec![usd_unit, bps_unit],
+        enums: Vec::new(),
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        functions: vec![outcome_fn, unit_fn, generic_fn, accum_fn],
+    };
+
+    let diags = check_hir_with_final_paradigm("p1_norm.gift", &prog);
+    assert!(
+        diags.is_empty(),
+        "expected zero false positives across all 4 P-1 normalizations, got: {diags:?}"
+    );
+}
+
+#[test]
+fn p1_normalization_still_rejects_param_mutation_and_non_loop_bind_rebind() {
+    let sp = crate::Span::new(0, 0, 1, 1);
+
+    let bad_param_fn = crate::FnDecl {
+        name: "mutate_param".to_string(),
+        type_params: Vec::new(),
+        params: vec![crate::Param {
+            name: "p".to_string(),
+            ty: crate::Type::Int,
+            span: sp,
+        }],
+        ret_ty: crate::Type::Int,
+        effects: BTreeSet::new(),
+        body: crate::Block {
+            stmts: vec![crate::Stmt::Assign {
+                name: "p".to_string(),
+                value: crate::Expr::IntLit(9),
+                span: sp,
+            }],
+            tail: Some(Box::new(crate::Expr::Var("p".to_string()))),
+            span: sp,
+        },
+        span: sp,
+    };
+
+    let bad_outer_rebind_fn = crate::FnDecl {
+        name: "rebind_outside_loop".to_string(),
+        type_params: Vec::new(),
+        params: Vec::new(),
+        ret_ty: crate::Type::Int,
+        effects: BTreeSet::new(),
+        body: crate::Block {
+            stmts: vec![
+                crate::Stmt::Let {
+                    name: "x".to_string(),
+                    ty: Some(crate::Type::Int),
+                    value: crate::Expr::IntLit(1),
+                    span: sp,
+                },
+                crate::Stmt::Assign {
+                    name: "x".to_string(),
+                    value: crate::Expr::IntLit(2),
+                    span: sp,
+                },
+            ],
+            tail: Some(Box::new(crate::Expr::Var("x".to_string()))),
+            span: sp,
+        },
+        span: sp,
+    };
+
+    let prog = crate::Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        functions: vec![bad_param_fn, bad_outer_rebind_fn],
+    };
+
+    let diags = check_hir_with_final_paradigm("p1_bad_rebind.gift", &prog);
+    let rebind_count = diags
+        .iter()
+        .filter(|d| d.code.full_code() == "E-PAR-IMMUTABLE-REBIND")
+        .count();
+    assert_eq!(
+        rebind_count, 2,
+        "expected E-PAR-IMMUTABLE-REBIND for both read-only param mutation and outer non-loop bind rebind, got: {diags:?}"
+    );
+}

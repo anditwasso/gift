@@ -57,6 +57,27 @@ fn is_outcome_ty(ty: &Ty) -> bool {
     matches!(ty, Ty::Named(name, args) if name == "Outcome" && !args.is_empty())
 }
 
+fn is_total_f64_ty(ty: &Ty) -> bool {
+    matches!(ty, Ty::Named(name, args) if name == "TotalF64" && args.is_empty())
+}
+
+fn total_f64_ty() -> Ty {
+    Ty::Named("TotalF64".to_string(), Vec::new())
+}
+
+/// Returns `true` strictly for syntactic decimal literals (or negated decimal literals)
+/// eligible for compile-time bidirectional narrowing to `TotalF64`.
+///
+/// Runtime `Decimal` variables, calls, and field accesses always return `false` so
+/// narrowing never causes silent runtime precision loss.
+fn is_narrowable_dec_literal(expr: &Expr) -> bool {
+    match expr {
+        Expr::DecimalLit { .. } => true,
+        Expr::UnaryNeg(inner) => matches!(inner.as_ref(), Expr::DecimalLit { .. }),
+        _ => false,
+    }
+}
+
 struct InferenceScope {
     /// Active expected return type for the current function (with any `"_"` /
     /// `"Inferred"` placeholders freshened to HM type variables).
@@ -345,13 +366,6 @@ impl<'a> FnLowerCtx<'a> {
                 | Stmt::Var {
                     name, ty, value, ..
                 } => {
-                    let val_ty = self.harvest_expr_constraints(
-                        value,
-                        local_env,
-                        expected_ret,
-                        has_outcome,
-                        scope,
-                    );
                     let bound = match ty {
                         Some(ann) => {
                             let expected = freshen_inferred_ty(
@@ -359,10 +373,33 @@ impl<'a> FnLowerCtx<'a> {
                                 self.unifier,
                                 &lower_ast_type(ann, &empty_tps),
                             );
+                            let resolved_exp = self.resolve_with_uf(&expected);
+                            let val_ty = if is_total_f64_ty(&resolved_exp)
+                                && is_narrowable_dec_literal(value)
+                            {
+                                total_f64_ty()
+                            } else {
+                                self.harvest_expr_constraints(
+                                    value,
+                                    local_env,
+                                    expected_ret,
+                                    has_outcome,
+                                    scope,
+                                )
+                            };
                             let _ = self.engine.unify(&expected, &val_ty);
                             self.engine.apply(&expected)
                         }
-                        None => self.engine.apply(&val_ty),
+                        None => {
+                            let val_ty = self.harvest_expr_constraints(
+                                value,
+                                local_env,
+                                expected_ret,
+                                has_outcome,
+                                scope,
+                            );
+                            self.engine.apply(&val_ty)
+                        }
                     };
                     local_env.insert(name.clone(), bound);
                 }
@@ -462,8 +499,13 @@ impl<'a> FnLowerCtx<'a> {
                     has_outcome,
                     scope,
                 );
-                let _ = self.engine.unify(&Ty::Int, &t);
-                Ty::Int
+                let resolved = self.resolve_with_uf(&t);
+                if is_total_f64_ty(&resolved) {
+                    total_f64_ty()
+                } else {
+                    let _ = self.engine.unify(&Ty::Int, &t);
+                    Ty::Int
+                }
             }
             Expr::UnaryNot(inner) => {
                 let t = self.harvest_expr_constraints(
@@ -477,10 +519,52 @@ impl<'a> FnLowerCtx<'a> {
                 Ty::Bool
             }
             Expr::BinOp { op, lhs, rhs } => {
-                let lt =
-                    self.harvest_expr_constraints(lhs, local_env, expected_ret, has_outcome, scope);
-                let rt =
-                    self.harvest_expr_constraints(rhs, local_env, expected_ret, has_outcome, scope);
+                let (lt, rt) = if is_narrowable_dec_literal(lhs) && !is_narrowable_dec_literal(rhs)
+                {
+                    let rt = self.harvest_expr_constraints(
+                        rhs,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                    let rt_res = self.resolve_with_uf(&rt);
+                    let lt = if is_total_f64_ty(&rt_res) {
+                        total_f64_ty()
+                    } else {
+                        self.harvest_expr_constraints(
+                            lhs,
+                            local_env,
+                            expected_ret,
+                            has_outcome,
+                            scope,
+                        )
+                    };
+                    (lt, rt)
+                } else {
+                    let lt = self.harvest_expr_constraints(
+                        lhs,
+                        local_env,
+                        expected_ret,
+                        has_outcome,
+                        scope,
+                    );
+                    let lt_res = self.resolve_with_uf(&lt);
+                    let rt = if is_total_f64_ty(&lt_res) && is_narrowable_dec_literal(rhs) {
+                        total_f64_ty()
+                    } else {
+                        self.harvest_expr_constraints(
+                            rhs,
+                            local_env,
+                            expected_ret,
+                            has_outcome,
+                            scope,
+                        )
+                    };
+                    (lt, rt)
+                };
+                let either_tf64 = is_total_f64_ty(&self.resolve_with_uf(&lt))
+                    || is_total_f64_ty(&self.resolve_with_uf(&rt));
                 match op {
                     BinOp::Add
                     | BinOp::Sub
@@ -490,13 +574,26 @@ impl<'a> FnLowerCtx<'a> {
                     | BinOp::CheckedMul
                     | BinOp::CheckedDiv
                     | BinOp::CheckedMod => {
-                        let _ = self.engine.unify(&Ty::Int, &lt);
-                        let _ = self.engine.unify(&Ty::Int, &rt);
-                        Ty::Int
+                        if either_tf64 {
+                            let tf64 = total_f64_ty();
+                            let _ = self.engine.unify(&tf64, &lt);
+                            let _ = self.engine.unify(&tf64, &rt);
+                            tf64
+                        } else {
+                            let _ = self.engine.unify(&Ty::Int, &lt);
+                            let _ = self.engine.unify(&Ty::Int, &rt);
+                            Ty::Int
+                        }
                     }
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                        let _ = self.engine.unify(&Ty::Int, &lt);
-                        let _ = self.engine.unify(&Ty::Int, &rt);
+                        if either_tf64 {
+                            let tf64 = total_f64_ty();
+                            let _ = self.engine.unify(&tf64, &lt);
+                            let _ = self.engine.unify(&tf64, &rt);
+                        } else {
+                            let _ = self.engine.unify(&Ty::Int, &lt);
+                            let _ = self.engine.unify(&Ty::Int, &rt);
+                        }
                         Ty::Bool
                     }
                     BinOp::And | BinOp::Or => {
@@ -959,7 +1056,6 @@ impl<'a> FnLowerCtx<'a> {
                     value,
                     span,
                 } => {
-                    let val_ty = self.infer_expr(&env, value, *span, scope);
                     let bound_ty = match ty {
                         Some(ann) => {
                             validate_ast_type(
@@ -975,6 +1071,13 @@ impl<'a> FnLowerCtx<'a> {
                                 self.engine,
                                 self.unifier,
                                 &lower_ast_type(ann, &rigid_tps),
+                            );
+                            let val_ty = self.check_expr_with_expected(
+                                &env,
+                                value,
+                                Some(&expected),
+                                *span,
+                                scope,
                             );
                             if let Err(err) = self.engine.unify(&expected, &val_ty) {
                                 self.diags.push(type_error_to_diag(
@@ -992,7 +1095,10 @@ impl<'a> FnLowerCtx<'a> {
                             }
                             self.engine.apply(&expected)
                         }
-                        None => self.engine.apply(&val_ty),
+                        None => {
+                            let val_ty = self.infer_expr(&env, value, *span, scope);
+                            self.engine.apply(&val_ty)
+                        }
                     };
                     let scheme = self.engine.generalize(&env, &bound_ty);
                     env.insert(name.clone(), scheme);
@@ -1003,7 +1109,6 @@ impl<'a> FnLowerCtx<'a> {
                     value,
                     span,
                 } => {
-                    let val_ty = self.infer_expr(&env, value, *span, scope);
                     let bound_ty = match ty {
                         Some(ann) => {
                             validate_ast_type(
@@ -1019,6 +1124,13 @@ impl<'a> FnLowerCtx<'a> {
                                 self.engine,
                                 self.unifier,
                                 &lower_ast_type(ann, &rigid_tps),
+                            );
+                            let val_ty = self.check_expr_with_expected(
+                                &env,
+                                value,
+                                Some(&expected),
+                                *span,
+                                scope,
                             );
                             if let Err(err) = self.engine.unify(&expected, &val_ty) {
                                 self.diags.push(type_error_to_diag(
@@ -1036,15 +1148,24 @@ impl<'a> FnLowerCtx<'a> {
                             }
                             self.engine.apply(&expected)
                         }
-                        None => self.engine.apply(&val_ty),
+                        None => {
+                            let val_ty = self.infer_expr(&env, value, *span, scope);
+                            self.engine.apply(&val_ty)
+                        }
                     };
                     env.insert_mono(name.clone(), bound_ty);
                 }
                 Stmt::Assign { name, value, span } => {
-                    let val_ty = self.infer_expr(&env, value, *span, scope);
                     match env.get(name).cloned() {
                         Some(scheme) => {
                             let target_ty = self.engine.instantiate(&scheme);
+                            let val_ty = self.check_expr_with_expected(
+                                &env,
+                                value,
+                                Some(&target_ty),
+                                *span,
+                                scope,
+                            );
                             if let Err(err) = self.engine.unify(&target_ty, &val_ty) {
                                 self.diags.push(type_error_to_diag(
                                     &err,
@@ -1061,6 +1182,7 @@ impl<'a> FnLowerCtx<'a> {
                             }
                         }
                         None => {
+                            let _ = self.infer_expr(&env, value, *span, scope);
                             self.diags.push(ThirDiagnostic::new(
                                 "E-NAM-UNDEFINED",
                                 *span,
@@ -1111,7 +1233,14 @@ impl<'a> FnLowerCtx<'a> {
                     let _ = self.check_block_inner(&loop_env, body, scope);
                 }
                 Stmt::Return { value, span } => {
-                    let ret_ty = self.infer_expr(&env, value, *span, scope);
+                    let expected_ret = scope.active_expected_ret.clone();
+                    let ret_ty = self.check_expr_with_expected(
+                        &env,
+                        value,
+                        Some(&expected_ret),
+                        *span,
+                        scope,
+                    );
                     let _ = self.unify_with_expected_return(scope, &ret_ty, *span, true);
                 }
                 Stmt::Expr { expr, span } => {
@@ -1120,10 +1249,10 @@ impl<'a> FnLowerCtx<'a> {
             }
         }
 
-        block
-            .tail
-            .as_ref()
-            .map(|tail_expr| self.infer_expr(&env, tail_expr, block.span, scope))
+        let expected_tail = scope.active_expected_ret.clone();
+        block.tail.as_ref().map(|tail_expr| {
+            self.check_expr_with_expected(&env, tail_expr, Some(&expected_tail), block.span, scope)
+        })
     }
 
     fn verify_effect_containment(
@@ -1309,6 +1438,56 @@ impl<'a> FnLowerCtx<'a> {
         }
     }
 
+    /// Bidirectional check-mode entrypoint: when `expected` resolves to `TotalF64` and
+    /// `expr` is a syntactic decimal literal (or negated decimal literal), narrows the
+    /// literal directly to `TotalF64` at compile time while still enforcing decimal scale
+    /// validity. Runtime `Decimal` variables never narrow and still require explicit
+    /// `TotalF64.from_dec(...)`.
+    fn check_expr_with_expected(
+        &mut self,
+        env: &TypeEnv,
+        expr: &Expr,
+        expected: Option<&Ty>,
+        span: Span,
+        scope: &mut InferenceScope,
+    ) -> Ty {
+        if let Some(exp) = expected {
+            let resolved_exp = self.resolve_with_uf(exp);
+            if is_total_f64_ty(&resolved_exp) && is_narrowable_dec_literal(expr) {
+                self.checked_expr_count += 1;
+                let inner_dec = match expr {
+                    Expr::UnaryNeg(inner) => inner.as_ref(),
+                    other => other,
+                };
+                if let Expr::DecimalLit {
+                    raw,
+                    mantissa,
+                    scale,
+                } = inner_dec
+                    && *scale > 18
+                {
+                    self.diags.push(ThirDiagnostic::new(
+                        "E-LIT-DECIMAL-INVALID",
+                        span,
+                        format!(
+                            "decimal literal `{raw}` has scale {scale}, exceeding maximum supported scale 18"
+                        ),
+                        vec![
+                            format!("in function `{}`", self.current_fn.name),
+                            format!(
+                                "decimal literal `{raw}` parsed with mantissa {mantissa}, scale {scale}"
+                            ),
+                        ],
+                        "Reduce the fractional precision of the decimal literal to at most 18 digits."
+                            .to_string(),
+                    ));
+                }
+                return total_f64_ty();
+            }
+        }
+        self.infer_expr(env, expr, span, scope)
+    }
+
     fn infer_expr(
         &mut self,
         env: &TypeEnv,
@@ -1396,18 +1575,23 @@ impl<'a> FnLowerCtx<'a> {
             }
             Expr::UnaryNeg(inner) => {
                 let inner_ty = self.infer_expr(env, inner, span, scope);
-                if let Err(err) = self.engine.unify(&Ty::Int, &inner_ty) {
-                    self.diags.push(type_error_to_diag(
-                        &err,
-                        span,
-                        format!("unary `-` requires `Int`, found `{inner_ty}`"),
-                        vec![
-                            format!("in function `{}`", self.current_fn.name),
-                            format!("unary negation operand inferred as `{inner_ty}`"),
-                        ],
-                    ));
+                let resolved_inner = self.resolve_with_uf(&inner_ty);
+                if is_total_f64_ty(&resolved_inner) {
+                    total_f64_ty()
+                } else {
+                    if let Err(err) = self.engine.unify(&Ty::Int, &inner_ty) {
+                        self.diags.push(type_error_to_diag(
+                            &err,
+                            span,
+                            format!("unary `-` requires `Int`, found `{inner_ty}`"),
+                            vec![
+                                format!("in function `{}`", self.current_fn.name),
+                                format!("unary negation operand inferred as `{inner_ty}`"),
+                            ],
+                        ));
+                    }
+                    Ty::Int
                 }
-                Ty::Int
             }
             Expr::UnaryNot(inner) => {
                 let inner_ty = self.infer_expr(env, inner, span, scope);
@@ -1426,8 +1610,32 @@ impl<'a> FnLowerCtx<'a> {
             }
             Expr::BinOp { op, lhs, rhs } => {
                 self.check_literal_binop_coherence(*op, lhs, rhs, span);
-                let lhs_ty = self.infer_expr(env, lhs, span, scope);
-                let rhs_ty = self.infer_expr(env, rhs, span, scope);
+                let (lhs_ty, rhs_ty) =
+                    if is_narrowable_dec_literal(lhs) && !is_narrowable_dec_literal(rhs) {
+                        let rhs_ty = self.infer_expr(env, rhs, span, scope);
+                        let rhs_resolved = self.resolve_with_uf(&rhs_ty);
+                        let lhs_ty = self.check_expr_with_expected(
+                            env,
+                            lhs,
+                            is_total_f64_ty(&rhs_resolved).then_some(&rhs_resolved),
+                            span,
+                            scope,
+                        );
+                        (lhs_ty, rhs_ty)
+                    } else {
+                        let lhs_ty = self.infer_expr(env, lhs, span, scope);
+                        let lhs_resolved = self.resolve_with_uf(&lhs_ty);
+                        let rhs_ty = self.check_expr_with_expected(
+                            env,
+                            rhs,
+                            is_total_f64_ty(&lhs_resolved).then_some(&lhs_resolved),
+                            span,
+                            scope,
+                        );
+                        (lhs_ty, rhs_ty)
+                    };
+                let either_tf64 = is_total_f64_ty(&self.resolve_with_uf(&lhs_ty))
+                    || is_total_f64_ty(&self.resolve_with_uf(&rhs_ty));
                 match op {
                     BinOp::Add
                     | BinOp::Sub
@@ -1435,23 +1643,26 @@ impl<'a> FnLowerCtx<'a> {
                     | BinOp::CheckedAdd
                     | BinOp::CheckedSub
                     | BinOp::CheckedMul => {
-                        if let Err(err) = self.engine.unify(&Ty::Int, &lhs_ty) {
+                        let expected_num = if either_tf64 { total_f64_ty() } else { Ty::Int };
+                        if let Err(err) = self.engine.unify(&expected_num, &lhs_ty) {
                             self.diags.push(type_error_to_diag(
                                 &err,
                                 span,
-                                format!("arithmetic left operand requires `Int`, found `{lhs_ty}`"),
+                                format!(
+                                    "arithmetic left operand requires `{expected_num}`, found `{lhs_ty}`"
+                                ),
                                 vec![
                                     format!("in function `{}`", self.current_fn.name),
                                     format!("binary operator `{op:?}` left operand: `{lhs_ty}`"),
                                 ],
                             ));
                         }
-                        if let Err(err) = self.engine.unify(&Ty::Int, &rhs_ty) {
+                        if let Err(err) = self.engine.unify(&expected_num, &rhs_ty) {
                             self.diags.push(type_error_to_diag(
                                 &err,
                                 span,
                                 format!(
-                                    "arithmetic right operand requires `Int`, found `{rhs_ty}`"
+                                    "arithmetic right operand requires `{expected_num}`, found `{rhs_ty}`"
                                 ),
                                 vec![
                                     format!("in function `{}`", self.current_fn.name),
@@ -1459,26 +1670,29 @@ impl<'a> FnLowerCtx<'a> {
                                 ],
                             ));
                         }
-                        Ty::Int
+                        expected_num
                     }
                     BinOp::CheckedDiv | BinOp::CheckedMod => {
-                        if let Err(err) = self.engine.unify(&Ty::Int, &lhs_ty) {
+                        let expected_num = if either_tf64 { total_f64_ty() } else { Ty::Int };
+                        if let Err(err) = self.engine.unify(&expected_num, &lhs_ty) {
                             self.diags.push(type_error_to_diag(
                                 &err,
                                 span,
-                                format!("arithmetic left operand requires `Int`, found `{lhs_ty}`"),
+                                format!(
+                                    "arithmetic left operand requires `{expected_num}`, found `{lhs_ty}`"
+                                ),
                                 vec![
                                     format!("in function `{}`", self.current_fn.name),
                                     format!("binary operator `{op:?}` left operand: `{lhs_ty}`"),
                                 ],
                             ));
                         }
-                        if let Err(err) = self.engine.unify(&Ty::Int, &rhs_ty) {
+                        if let Err(err) = self.engine.unify(&expected_num, &rhs_ty) {
                             self.diags.push(type_error_to_diag(
                                 &err,
                                 span,
                                 format!(
-                                    "arithmetic right operand requires `Int`, found `{rhs_ty}`"
+                                    "arithmetic right operand requires `{expected_num}`, found `{rhs_ty}`"
                                 ),
                                 vec![
                                     format!("in function `{}`", self.current_fn.name),
@@ -1486,7 +1700,10 @@ impl<'a> FnLowerCtx<'a> {
                                 ],
                             ));
                         }
-                        if matches!(rhs.as_ref(), Expr::IntLit(0)) {
+                        if matches!(
+                            rhs.as_ref(),
+                            Expr::IntLit(0) | Expr::DecimalLit { mantissa: 0, .. }
+                        ) {
                             let op_sym = if matches!(op, BinOp::CheckedDiv) {
                                 "/"
                             } else {
@@ -1503,15 +1720,15 @@ impl<'a> FnLowerCtx<'a> {
                                     format!(
                                         "binary operator `{op:?}` has constant right-hand divisor `0`"
                                     ),
-                                    "Gift checked integer division/remainder forbids zero divisors"
+                                    "Gift checked division/remainder forbids zero divisors"
                                         .to_string(),
                                 ],
                                 format!(
-                                    "Replace the literal `0` divisor in `{op_sym}` with a non-zero `Int` or guard against zero before dividing."
+                                    "Replace the literal `0` divisor in `{op_sym}` with a non-zero `{expected_num}` or guard against zero before dividing."
                                 ),
                             ));
                         }
-                        Ty::Int
+                        expected_num
                     }
                     BinOp::And | BinOp::Or => {
                         if let Err(err) = self.engine.unify(&Ty::Bool, &lhs_ty) {
@@ -1539,12 +1756,13 @@ impl<'a> FnLowerCtx<'a> {
                         Ty::Bool
                     }
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                        if let Err(err) = self.engine.unify(&Ty::Int, &lhs_ty) {
+                        let expected_num = if either_tf64 { total_f64_ty() } else { Ty::Int };
+                        if let Err(err) = self.engine.unify(&expected_num, &lhs_ty) {
                             self.diags.push(type_error_to_diag(
                                 &err,
                                 span,
                                 format!(
-                                    "ordering comparison left operand requires `Int`, found `{lhs_ty}`"
+                                    "ordering comparison left operand requires `{expected_num}`, found `{lhs_ty}`"
                                 ),
                                 vec![
                                     format!("in function `{}`", self.current_fn.name),
@@ -1552,12 +1770,12 @@ impl<'a> FnLowerCtx<'a> {
                                 ],
                             ));
                         }
-                        if let Err(err) = self.engine.unify(&Ty::Int, &rhs_ty) {
+                        if let Err(err) = self.engine.unify(&expected_num, &rhs_ty) {
                             self.diags.push(type_error_to_diag(
                                 &err,
                                 span,
                                 format!(
-                                    "ordering comparison right operand requires `Int`, found `{rhs_ty}`"
+                                    "ordering comparison right operand requires `{expected_num}`, found `{rhs_ty}`"
                                 ),
                                 vec![
                                     format!("in function `{}`", self.current_fn.name),
@@ -1767,8 +1985,15 @@ impl<'a> FnLowerCtx<'a> {
                         for (idx, (expected_param, actual_arg)) in
                             params.iter().zip(arg_tys.iter()).enumerate()
                         {
-                            let expected_resolved = self.engine.apply(expected_param);
-                            if let Err(err) = self.engine.unify(&expected_resolved, actual_arg) {
+                            let expected_resolved = self.resolve_with_uf(expected_param);
+                            let narrowed_arg = if is_total_f64_ty(&expected_resolved)
+                                && args.get(idx).is_some_and(is_narrowable_dec_literal)
+                            {
+                                total_f64_ty()
+                            } else {
+                                actual_arg.clone()
+                            };
+                            if let Err(err) = self.engine.unify(&expected_resolved, &narrowed_arg) {
                                 let mut deriv = vec![
                                     format!("in function `{}`", self.current_fn.name),
                                     format!("calling `{name}`"),

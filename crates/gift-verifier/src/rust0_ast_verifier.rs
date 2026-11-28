@@ -6,7 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Expr, ExprAsync, ExprAwait, ExprCall, ExprClosure, ExprForLoop, ExprIndex, ExprLoop,
+    Attribute, Expr, ExprAsync, ExprAwait, ExprBreak, ExprCall, ExprClosure, ExprContinue,
+    ExprForLoop, ExprIndex, ExprLoop,
     ExprMethodCall, ExprUnsafe, ExprWhile, Fields, FnArg, ImplItemFn, Item, ItemEnum, ItemFn,
     ItemForeignMod, ItemImpl, ItemMacro, ItemStatic, ItemStruct, ItemTrait, ItemUnion, Lifetime,
     Macro, Pat, Path, ReceiverKind, ReturnType, Signature, StaticMutability, Stmt, TraitItemFn,
@@ -238,6 +239,7 @@ pub fn verify_rust0_source(
         fn_local_frames: BTreeMap::new(),
         call_graph: BTreeMap::new(),
         verified_index_calls: 0,
+        bounded_for_depth: 0,
     };
 
     // Pass 1: Collect all `struct`/`enum`/`type` definitions in this file (including nested modules) for the static stack-frame estimator.
@@ -273,6 +275,7 @@ struct Rust0Visitor {
     fn_local_frames: BTreeMap<String, usize>,
     call_graph: BTreeMap<String, BTreeSet<String>>,
     verified_index_calls: usize,
+    bounded_for_depth: usize,
 }
 
 impl Rust0Visitor {
@@ -1023,13 +1026,40 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     }
 
     fn visit_expr_for_loop(&mut self, i: &'ast ExprForLoop) {
-        if !is_bounded_literal_range(&i.expr) {
+        let is_bounded = is_bounded_literal_range(&i.expr);
+        if !is_bounded {
             self.push(
                 "E-W2-UNBOUNDED-LOOP",
                 "`for` loop iterator must be a statically bounded integer literal range `start..end` or `start..=end` in Rust-0 (Wall 2 C-15)",
             );
         }
+        if is_bounded {
+            self.bounded_for_depth = self.bounded_for_depth.saturating_add(1);
+        }
         visit::visit_expr_for_loop(self, i);
+        if is_bounded {
+            self.bounded_for_depth = self.bounded_for_depth.saturating_sub(1);
+        }
+    }
+
+    fn visit_expr_break(&mut self, i: &'ast ExprBreak) {
+        if self.bounded_for_depth == 0 || i.expr.is_some() {
+            self.push(
+                "E-W2-UNBOUNDED-LOOP",
+                "`break` is permitted only without a value inside a statically bounded literal-range `for` loop in Rust-0 (Wall 2 C-15)",
+            );
+        }
+        visit::visit_expr_break(self, i);
+    }
+
+    fn visit_expr_continue(&mut self, i: &'ast ExprContinue) {
+        if self.bounded_for_depth == 0 {
+            self.push(
+                "E-W2-UNBOUNDED-LOOP",
+                "`continue` is permitted only inside a statically bounded literal-range `for` loop in Rust-0 (Wall 2 C-15)",
+            );
+        }
+        visit::visit_expr_continue(self, i);
     }
 
     fn visit_expr_while(&mut self, i: &'ast ExprWhile) {
@@ -1782,6 +1812,46 @@ mod wall2_ast_verifier_tests {
                 assert!(report.max_call_chain_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
             }
             Err(errs) => panic!("valid Rust-0 must pass Wall 2, got: {errs:?}"),
+        }
+    }
+
+    #[test]
+    fn accepts_inline_core_m0_verified_index_and_bounded_break_continue_c15_c17() {
+        let src = r#"
+            mod core_m0 {
+                #[inline]
+                pub fn verified_index(buf: &[i128], idx: i128) -> i128 {
+                    match usize::try_from(idx) {
+                        Ok(i) => buf.get(i).copied().unwrap_or_default(),
+                        Err(_) => 0_i128,
+                    }
+                }
+            }
+
+            pub fn scan_bounded(buf: &[i128]) -> i128 {
+                let mut acc: i128 = 0;
+                for i in 0..8 {
+                    if i == 2 {
+                        continue;
+                    }
+                    if i == 6 {
+                        break;
+                    }
+                    acc = acc.saturating_add(core_m0::verified_index(buf, i));
+                }
+                acc
+            }
+        "#;
+        match verify_rust0_source(src, Rust0Config::strict_core_m0()) {
+            Ok(report) => {
+                assert_eq!(report.verified_index_calls, 1);
+            }
+            Err(errs) => {
+                assert!(
+                    errs.is_empty(),
+                    "inline core_m0::verified_index + bounded break/continue must pass Wall 2, got: {errs:?}"
+                );
+            }
         }
     }
 }

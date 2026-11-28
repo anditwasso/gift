@@ -7,12 +7,12 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
-fn catalog_contains_all_34_std_modules() {
+fn catalog_contains_all_37_std_modules() {
     let catalog = std_module_catalog();
     assert_eq!(CANONICAL_STD_MODULES.len(), 30);
-    assert_eq!(HELPER_STD_MODULES.len(), 2);
-    assert_eq!(CORE_KERNEL_STD_MODULES.len(), 2);
-    assert_eq!(catalog.len(), 34);
+    assert_eq!(HELPER_STD_MODULES.len(), 4);
+    assert_eq!(CORE_KERNEL_STD_MODULES.len(), 3);
+    assert_eq!(catalog.len(), 37);
 
     for module in CANONICAL_STD_MODULES {
         assert!(
@@ -22,8 +22,11 @@ fn catalog_contains_all_34_std_modules() {
     }
     assert!(catalog.contains("std.ffi"));
     assert!(catalog.contains("std.test"));
+    assert!(catalog.contains("std.console"));
+    assert!(catalog.contains("std.fs"));
     assert!(catalog.contains("std.core"));
     assert!(catalog.contains("std.security"));
+    assert!(catalog.contains("std.float"));
 }
 
 #[test]
@@ -172,19 +175,23 @@ fn prelude_excludes_ambient_authority_effects() {
 #[test]
 fn core_p1_prelude_symbols_are_complete_unique_and_pure() {
     let symbols = core_p1_prelude_symbols();
-    assert_eq!(CORE_P1_PRELUDE_SYMBOLS.len(), 9);
+    assert_eq!(CORE_P1_PRELUDE_SYMBOLS.len(), 13);
     assert_eq!(symbols.len(), CORE_P1_PRELUDE_SYMBOLS.len());
 
     for expected in [
         "Untrusted",
         "Outcome",
+        "Outcome4",
         "Option",
         "Result",
         "Decimal",
         "HalfEven",
+        "TotalF64",
         "Text",
         "Bytes",
         "Unit",
+        "Console",
+        "Fs",
     ] {
         assert!(
             is_core_prelude_symbol(expected),
@@ -281,9 +288,9 @@ fn eb3_std_tier_classification_partitions_catalog() {
 }
 
 #[test]
-fn embedded_std_source_loads_all_34_catalog_modules_non_empty() {
+fn embedded_std_source_loads_all_37_catalog_modules_non_empty() {
     let catalog = std_module_catalog();
-    assert_eq!(catalog.len(), 34);
+    assert_eq!(catalog.len(), 37);
     for module in &catalog {
         let source = embedded_std_source(module)
             .unwrap_or_else(|| panic!("missing embedded std source for {module}"));
@@ -421,9 +428,9 @@ fn extract_std_exports_resolves_ports_and_units() {
 }
 
 #[test]
-fn extract_std_exports_is_deterministic_across_all_34_modules() {
+fn extract_std_exports_is_deterministic_across_all_37_modules() {
     let catalog = std_module_catalog();
-    assert_eq!(catalog.len(), 34);
+    assert_eq!(catalog.len(), 37);
     for module in &catalog {
         let first = extract_std_exports(module)
             .unwrap_or_else(|| panic!("failed to extract exports for {module}"));
@@ -442,7 +449,7 @@ fn extract_std_exports_is_deterministic_across_all_34_modules() {
 #[test]
 fn all_std_fn_signatures_exist_verbatim_in_embedded_std_sources() {
     let catalog = std_module_catalog();
-    assert_eq!(catalog.len(), 34);
+    assert_eq!(catalog.len(), 37);
 
     let mut registered_by_module: BTreeMap<&'static str, BTreeSet<&'static str>> = BTreeMap::new();
 

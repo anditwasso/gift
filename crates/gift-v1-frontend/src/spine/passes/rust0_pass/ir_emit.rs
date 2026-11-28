@@ -18,6 +18,25 @@ use crate::proof_erasure_layout::{P1ErasureAndLayoutPlan, StructLayoutPlan};
 use crate::{BinOp, Block, Expr, Stmt, Type};
 use std::fmt::Write as _;
 
+/// Tracks which inline `mod core_m0` bounds-checked helpers are referenced by emitted IR
+/// so only actually-used helpers are synthesized (zero `-D warnings` dead-code lints).
+#[derive(Debug, Default, Clone, Copy)]
+struct CoreM0HelperUsage {
+    verified_index: bool,
+    verified_index_set: bool,
+    verified_index_add_assign: bool,
+    verified_index_sub_assign: bool,
+}
+
+impl CoreM0HelperUsage {
+    const fn any_used(self) -> bool {
+        self.verified_index
+            || self.verified_index_set
+            || self.verified_index_add_assign
+            || self.verified_index_sub_assign
+    }
+}
+
 struct IrEmitCtx<'a> {
     state_fields: &'a BTreeSet<String>,
     has_eff: bool,
@@ -26,6 +45,7 @@ struct IrEmitCtx<'a> {
     erased_budget: Option<&'a mut OwnerErasureBudget>,
     erased_in_stmt: bool,
     used_cold_overflow: &'a mut bool,
+    core_m0_helpers: &'a mut CoreM0HelperUsage,
     ret_err_ty: Option<&'a str>,
     enum_variant_payloads: &'a BTreeMap<(String, String), Vec<String>>,
     effectful_fns: &'a BTreeSet<String>,
@@ -312,68 +332,34 @@ fn emit_p1_cond_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
     emit_p1_ir_expr(expr, ctx, out);
 }
 
-/// Classifies a collection/loop intrinsic that the Stage 6A Rust-0 backend cannot lower.
-///
-/// Returns `(diagnostic-code-suffix, construct-description, subset-reason)`.
-fn unsupported_intrinsic_kind(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
-    match name {
-        "__list" => Some((
-            "COLLECTION",
-            "a list literal",
-            "no raw indexing, no collection runtime",
-        )),
-        "__map" => Some((
-            "COLLECTION",
-            "a map literal",
-            "no raw indexing, no collection runtime",
-        )),
-        "__set" => Some((
-            "COLLECTION",
-            "a set literal",
-            "no raw indexing, no collection runtime",
-        )),
-        "__index" => Some((
-            "COLLECTION",
-            "an index expression",
-            "no raw indexing, no collection runtime",
-        )),
-        "__index_set" => Some((
-            "COLLECTION",
-            "an index assignment",
-            "no raw indexing, no collection runtime",
-        )),
-        "break" => Some((
-            "LOOP-CONTROL",
-            "`break`",
-            "loop control is restricted to literal-range `for` bodies",
-        )),
-        "continue" => Some((
-            "LOOP-CONTROL",
-            "`continue`",
-            "loop control is restricted to literal-range `for` bodies",
-        )),
-        _ => None,
-    }
+/// Returns `true` when `expr` is a valid `__index(target, idx)` / `__index_get(target, idx)`
+/// call form eligible for `core_m0::verified_index` / `core_m0::verified_index_set` lowering.
+fn is_valid_index_call(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Call { name, args }
+            if (name == "__index" || name == "__index_get") && args.len() == 2
+    )
 }
 
 /// Collects deterministic, source-ordered diagnostics for constructs outside the
 /// frozen Rust-0 / Wall 2 representable subset.
 ///
-/// The subset forbids raw indexing (Wall 2 C-17) and non-literal loop bounds
-/// (Wall 2 C-15), and no collection runtime exists for the emitted crate, so these
-/// constructs must be reported at codegen time rather than emitted as ill-formed Rust.
+/// Preserves Wall 2 C-15 (statically bounded integer literal `for` ranges; `break`/`continue`
+/// permitted strictly inside bounded `for` loops) and Wall 2 C-17 (safe bounds-checked
+/// `core_m0::verified_index` lowering, never raw unchecked indexing).
 fn collect_p1_unsupported_constructs(program: &crate::Program) -> Vec<String> {
     let mut out = UnsupportedSink::default();
     for f in &program.functions {
-        collect_unsupported_in_block(&f.name, &f.body, &mut out);
+        collect_unsupported_in_block(&f.name, &f.body, 0, &mut out);
     }
     for design in &program.designs {
         for tr in &design.transitions {
             for (_, expr) in &tr.updates {
-                collect_unsupported_in_expr(&design.name, expr, &mut out);
+                collect_unsupported_in_expr(&design.name, expr, 0, &mut out);
             }
             if let Some(guard) = &tr.guard {
-                collect_unsupported_in_expr(&design.name, guard, &mut out);
+                collect_unsupported_in_expr(&design.name, guard, 0, &mut out);
             }
         }
     }
@@ -400,7 +386,12 @@ impl UnsupportedSink {
     }
 }
 
-fn collect_unsupported_in_block(fn_name: &str, block: &Block, out: &mut UnsupportedSink) {
+fn collect_unsupported_in_block(
+    fn_name: &str,
+    block: &Block,
+    loop_depth: usize,
+    out: &mut UnsupportedSink,
+) {
     for stmt in &block.stmts {
         match stmt {
             Stmt::Let { value, .. }
@@ -408,13 +399,13 @@ fn collect_unsupported_in_block(fn_name: &str, block: &Block, out: &mut Unsuppor
             | Stmt::Assign { value, .. }
             | Stmt::Return { value, .. }
             | Stmt::Expr { expr: value, .. } => {
-                collect_unsupported_in_expr(fn_name, value, out);
+                collect_unsupported_in_expr(fn_name, value, loop_depth, out);
             }
             Stmt::For {
                 start, end, body, ..
             } => {
-                collect_unsupported_in_expr(fn_name, start, out);
-                if !is_literal_integer_bound(end) {
+                collect_unsupported_in_expr(fn_name, start, loop_depth, out);
+                if !is_literal_integer_bound(start) || !is_literal_integer_bound(end) {
                     out.push(format!(
                         "E-CGN-P1-UNSUPPORTED-LOOP-BOUND: `{fn_name}` iterates over a \
                              non-literal loop bound, which the Rust-0 Wall 2 subset rejects \
@@ -422,13 +413,13 @@ fn collect_unsupported_in_block(fn_name: &str, block: &Block, out: &mut Unsuppor
                              `start..end`)"
                     ));
                 }
-                collect_unsupported_in_expr(fn_name, end, out);
-                collect_unsupported_in_block(fn_name, body, out);
+                collect_unsupported_in_expr(fn_name, end, loop_depth, out);
+                collect_unsupported_in_block(fn_name, body, loop_depth.saturating_add(1), out);
             }
         }
     }
     if let Some(tail) = &block.tail {
-        collect_unsupported_in_expr(fn_name, tail, out);
+        collect_unsupported_in_expr(fn_name, tail, loop_depth, out);
     }
 }
 
@@ -442,53 +433,90 @@ fn is_literal_integer_bound(expr: &Expr) -> bool {
     }
 }
 
-fn collect_unsupported_in_expr(fn_name: &str, expr: &Expr, out: &mut UnsupportedSink) {
+fn collect_unsupported_in_expr(
+    fn_name: &str,
+    expr: &Expr,
+    loop_depth: usize,
+    out: &mut UnsupportedSink,
+) {
     match expr {
         Expr::Call { name, args } => {
-            if let Some((code, kind, reason)) = unsupported_intrinsic_kind(name) {
-                out.push(format!(
-                    "E-CGN-P1-UNSUPPORTED-{code}: `{fn_name}` uses {kind}, which is outside \
-                     the Rust-0 Wall 2 subset (C-15/C-17: {reason})"
-                ));
+            match name.as_str() {
+                "break" | "continue" => {
+                    if loop_depth == 0 || !args.is_empty() {
+                        out.push(format!(
+                            "E-CGN-P1-UNSUPPORTED-LOOP-CONTROL: `{fn_name}` uses `{name}`, \
+                             which is restricted to zero-argument statements inside statically \
+                             bounded literal-range `for` bodies (Wall 2 C-15)"
+                        ));
+                    }
+                }
+                "__map" if args.len() % 2 != 0 => {
+                    out.push(format!(
+                        "E-CGN-P1-UNSUPPORTED-COLLECTION: `{fn_name}` uses malformed `__map` \
+                         literal with odd argument count {} (Wall 2 C-17)",
+                        args.len()
+                    ));
+                }
+                "__index" | "__index_get" if args.len() != 2 => {
+                    out.push(format!(
+                        "E-CGN-P1-UNSUPPORTED-COLLECTION: `{fn_name}` uses malformed index \
+                         expression with {} arguments (expected 2 for `core_m0::verified_index`)",
+                        args.len()
+                    ));
+                }
+                "__index_set" => {
+                    let valid_shape = (args.len() == 2 || args.len() == 3)
+                        && args.first().is_some_and(is_valid_index_call);
+                    if !valid_shape {
+                        out.push(format!(
+                            "E-CGN-P1-UNSUPPORTED-COLLECTION: `{fn_name}` uses unsupported \
+                             index assignment shape outside `core_m0::verified_index_set` (Wall 2 C-17)"
+                        ));
+                    }
+                }
+                _ => {}
             }
             for arg in args {
-                collect_unsupported_in_expr(fn_name, arg, out);
+                collect_unsupported_in_expr(fn_name, arg, loop_depth, out);
             }
         }
         Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
-            collect_unsupported_in_expr(fn_name, inner, out);
+            collect_unsupported_in_expr(fn_name, inner, loop_depth, out);
         }
         Expr::BinOp { lhs, rhs, .. } => {
-            collect_unsupported_in_expr(fn_name, lhs, out);
-            collect_unsupported_in_expr(fn_name, rhs, out);
+            collect_unsupported_in_expr(fn_name, lhs, loop_depth, out);
+            collect_unsupported_in_expr(fn_name, rhs, loop_depth, out);
         }
         Expr::If {
             cond,
             then_expr,
             else_expr,
         } => {
-            collect_unsupported_in_expr(fn_name, cond, out);
-            collect_unsupported_in_expr(fn_name, then_expr, out);
-            collect_unsupported_in_expr(fn_name, else_expr, out);
+            collect_unsupported_in_expr(fn_name, cond, loop_depth, out);
+            collect_unsupported_in_expr(fn_name, then_expr, loop_depth, out);
+            collect_unsupported_in_expr(fn_name, else_expr, loop_depth, out);
         }
         Expr::Perform { args, .. } => {
             for arg in args {
-                collect_unsupported_in_expr(fn_name, arg, out);
+                collect_unsupported_in_expr(fn_name, arg, loop_depth, out);
             }
         }
         Expr::RecordLit { fields, .. } => {
             for (_, value) in fields {
-                collect_unsupported_in_expr(fn_name, value, out);
+                collect_unsupported_in_expr(fn_name, value, loop_depth, out);
             }
         }
-        Expr::FieldAccess { target, .. } => collect_unsupported_in_expr(fn_name, target, out),
+        Expr::FieldAccess { target, .. } => {
+            collect_unsupported_in_expr(fn_name, target, loop_depth, out);
+        }
         Expr::Match { scrutinee, arms } => {
-            collect_unsupported_in_expr(fn_name, scrutinee, out);
+            collect_unsupported_in_expr(fn_name, scrutinee, loop_depth, out);
             for arm in arms {
-                collect_unsupported_in_expr(fn_name, &arm.body, out);
+                collect_unsupported_in_expr(fn_name, &arm.body, loop_depth, out);
             }
         }
-        Expr::Block(block) => collect_unsupported_in_block(fn_name, block, out),
+        Expr::Block(block) => collect_unsupported_in_block(fn_name, block, loop_depth, out),
         Expr::IntLit(_)
         | Expr::DecimalLit { .. }
         | Expr::DurationLit { .. }
@@ -684,6 +712,111 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
             }
         }
         Expr::Call { name, args } => {
+            if (name == "break" || name == "continue") && args.is_empty() {
+                out.push_str(name);
+                return;
+            }
+            if name == "__list" {
+                if args.is_empty() {
+                    out.push_str("Vec::new()");
+                } else {
+                    out.push_str("Vec::from([");
+                    for (idx, arg) in args.iter().enumerate() {
+                        if idx > 0 {
+                            out.push_str(", ");
+                        }
+                        emit_p1_ir_expr(arg, ctx, out);
+                    }
+                    out.push_str("])");
+                }
+                return;
+            }
+            if name == "__map" {
+                if args.is_empty() {
+                    out.push_str("std::collections::BTreeMap::new()");
+                } else {
+                    out.push_str("std::collections::BTreeMap::from([");
+                    for (pair_idx, pair) in args.chunks_exact(2).enumerate() {
+                        if pair_idx > 0 {
+                            out.push_str(", ");
+                        }
+                        out.push('(');
+                        if let Some(k) = pair.first() {
+                            emit_p1_ir_expr(k, ctx, out);
+                        }
+                        out.push_str(", ");
+                        if let Some(v) = pair.get(1) {
+                            emit_p1_ir_expr(v, ctx, out);
+                        }
+                        out.push(')');
+                    }
+                    out.push_str("])");
+                }
+                return;
+            }
+            if name == "__set" {
+                if args.is_empty() {
+                    out.push_str("std::collections::BTreeSet::new()");
+                } else {
+                    out.push_str("std::collections::BTreeSet::from([");
+                    for (idx, arg) in args.iter().enumerate() {
+                        if idx > 0 {
+                            out.push_str(", ");
+                        }
+                        emit_p1_ir_expr(arg, ctx, out);
+                    }
+                    out.push_str("])");
+                }
+                return;
+            }
+            if (name == "__index" || name == "__index_get")
+                && args.len() == 2
+                && let (Some(target), Some(index_expr)) = (args.first(), args.get(1))
+            {
+                ctx.core_m0_helpers.verified_index = true;
+                out.push_str(CORE_M0_VERIFIED_INDEX_PATH);
+                out.push_str("(&");
+                emit_p1_ir_primary(target, ctx, out);
+                out.push_str(", ");
+                emit_p1_cond_expr(index_expr, ctx, out);
+                out.push(')');
+                return;
+            }
+            if name == "__index_set"
+                && let (
+                    Some(Expr::Call {
+                        name: idx_name,
+                        args: idx_args,
+                    }),
+                    Some(val_expr),
+                ) = (args.first(), args.get(1))
+                && (idx_name == "__index" || idx_name == "__index_get")
+                && let (Some(target), Some(index_expr)) = (idx_args.first(), idx_args.get(1))
+            {
+                let helper_fn = match args.get(2) {
+                    Some(Expr::StrLit(op)) if op == "+=" => {
+                        ctx.core_m0_helpers.verified_index_add_assign = true;
+                        "core_m0::verified_index_add_assign"
+                    }
+                    Some(Expr::StrLit(op)) if op == "-=" => {
+                        ctx.core_m0_helpers.verified_index_sub_assign = true;
+                        "core_m0::verified_index_sub_assign"
+                    }
+                    _ => {
+                        ctx.core_m0_helpers.verified_index_set = true;
+                        "core_m0::verified_index_set"
+                    }
+                };
+                out.push_str(helper_fn);
+                out.push_str("(&mut ");
+                emit_p1_ir_primary(target, ctx, out);
+                out.push_str(", ");
+                emit_p1_cond_expr(index_expr, ctx, out);
+                out.push_str(", ");
+                emit_p1_cond_expr(val_expr, ctx, out);
+                out.push(')');
+                return;
+            }
             if name == "__try" && args.len() == 1 {
                 let inner = &args[0];
                 let needs_parens = !matches!(
@@ -862,6 +995,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    core_m0_helpers: ctx.core_m0_helpers,
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
@@ -906,6 +1040,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    core_m0_helpers: ctx.core_m0_helpers,
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
@@ -948,6 +1083,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    core_m0_helpers: ctx.core_m0_helpers,
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
@@ -998,6 +1134,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    core_m0_helpers: ctx.core_m0_helpers,
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
@@ -1023,6 +1160,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    core_m0_helpers: ctx.core_m0_helpers,
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
@@ -1048,6 +1186,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
+                    core_m0_helpers: ctx.core_m0_helpers,
                     ret_err_ty: ctx.ret_err_ty,
                     enum_variant_payloads: ctx.enum_variant_payloads,
                     effectful_fns: ctx.effectful_fns,
@@ -1076,6 +1215,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
             erased_budget: ctx.erased_budget.as_deref_mut(),
             erased_in_stmt: false,
             used_cold_overflow: ctx.used_cold_overflow,
+                    core_m0_helpers: ctx.core_m0_helpers,
             ret_err_ty: ctx.ret_err_ty,
             enum_variant_payloads: ctx.enum_variant_payloads,
             effectful_fns: ctx.effectful_fns,
@@ -1239,6 +1379,7 @@ fn emit_p1_program_to_rust0_internal(
     let mut emitted_fns: usize = 0;
     let mut emitted_units: usize = 0;
     let mut used_cold_overflow = false;
+    let mut core_m0_helpers = CoreM0HelperUsage::default();
     let empty_fields: BTreeSet<String> = BTreeSet::new();
     let empty_ranges: BTreeMap<String, VerifiedRange> = BTreeMap::new();
 
@@ -1485,6 +1626,7 @@ fn emit_p1_program_to_rust0_internal(
                         erased_budget: None,
                         erased_in_stmt: false,
                         used_cold_overflow: &mut used_cold_overflow,
+                        core_m0_helpers: &mut core_m0_helpers,
                         ret_err_ty: None,
                         enum_variant_payloads: &enum_variant_payloads,
                         effectful_fns: &empty_effectful_fns,
@@ -1556,6 +1698,7 @@ fn emit_p1_program_to_rust0_internal(
                     erased_budget: None,
                     erased_in_stmt: false,
                     used_cold_overflow: &mut used_cold_overflow,
+                        core_m0_helpers: &mut core_m0_helpers,
                     ret_err_ty: None,
                     enum_variant_payloads: &enum_variant_payloads,
                     effectful_fns: &empty_effectful_fns,
@@ -1580,6 +1723,7 @@ fn emit_p1_program_to_rust0_internal(
                     erased_budget: owner_budgets.get_mut(&owner_key),
                     erased_in_stmt: false,
                     used_cold_overflow: &mut used_cold_overflow,
+                        core_m0_helpers: &mut core_m0_helpers,
                     ret_err_ty: None,
                     enum_variant_payloads: &enum_variant_payloads,
                     effectful_fns: &empty_effectful_fns,
@@ -1707,6 +1851,7 @@ fn emit_p1_program_to_rust0_internal(
             erased_budget: owner_budgets.get_mut(&func.name),
             erased_in_stmt: false,
             used_cold_overflow: &mut used_cold_overflow,
+                        core_m0_helpers: &mut core_m0_helpers,
             ret_err_ty: fn_err_ty.as_deref(),
             enum_variant_payloads: &enum_variant_payloads,
             effectful_fns: &effectful_fns,
@@ -1755,6 +1900,10 @@ fn emit_p1_program_to_rust0_internal(
         let _ = writeln!(out, "}}");
     }
 
+    if core_m0_helpers.any_used() {
+        emit_inline_core_m0_index_helpers(core_m0_helpers, &mut out);
+    }
+
     let emitted_body = out.clone();
     emit_p1_optimal_repr_helpers(&emitted_body, &mut out);
 
@@ -1765,4 +1914,59 @@ fn emit_p1_program_to_rust0_internal(
         emitted_units,
         forbid_unsafe: true,
     })
+}
+
+fn emit_inline_core_m0_index_helpers(usage: CoreM0HelperUsage, out: &mut String) {
+    let _ = writeln!(out);
+    let _ = writeln!(out, "mod core_m0 {{");
+    if usage.verified_index {
+        let _ = writeln!(out, "    #[must_use]");
+        let _ = writeln!(out, "    #[inline]");
+        let _ = writeln!(out, "    pub fn verified_index(buf: &[i128], idx: i128) -> i128 {{");
+        let _ = writeln!(out, "        match usize::try_from(idx) {{");
+        let _ = writeln!(out, "            Ok(i) => buf.get(i).copied().unwrap_or_default(),");
+        let _ = writeln!(out, "            Err(_) => 0_i128,");
+        let _ = writeln!(out, "        }}");
+        let _ = writeln!(out, "    }}");
+    }
+    if usage.verified_index_set {
+        let _ = writeln!(out, "    #[inline]");
+        let _ = writeln!(
+            out,
+            "    pub fn verified_index_set(buf: &mut [i128], idx: i128, val: i128) {{"
+        );
+        let _ = writeln!(out, "        if let Ok(i) = usize::try_from(idx)");
+        let _ = writeln!(out, "            && let Some(slot) = buf.get_mut(i)");
+        let _ = writeln!(out, "        {{");
+        let _ = writeln!(out, "            *slot = val;");
+        let _ = writeln!(out, "        }}");
+        let _ = writeln!(out, "    }}");
+    }
+    if usage.verified_index_add_assign {
+        let _ = writeln!(out, "    #[inline]");
+        let _ = writeln!(
+            out,
+            "    pub fn verified_index_add_assign(buf: &mut [i128], idx: i128, delta: i128) {{"
+        );
+        let _ = writeln!(out, "        if let Ok(i) = usize::try_from(idx)");
+        let _ = writeln!(out, "            && let Some(slot) = buf.get_mut(i)");
+        let _ = writeln!(out, "        {{");
+        let _ = writeln!(out, "            *slot = slot.saturating_add(delta);");
+        let _ = writeln!(out, "        }}");
+        let _ = writeln!(out, "    }}");
+    }
+    if usage.verified_index_sub_assign {
+        let _ = writeln!(out, "    #[inline]");
+        let _ = writeln!(
+            out,
+            "    pub fn verified_index_sub_assign(buf: &mut [i128], idx: i128, delta: i128) {{"
+        );
+        let _ = writeln!(out, "        if let Ok(i) = usize::try_from(idx)");
+        let _ = writeln!(out, "            && let Some(slot) = buf.get_mut(i)");
+        let _ = writeln!(out, "        {{");
+        let _ = writeln!(out, "            *slot = slot.saturating_sub(delta);");
+        let _ = writeln!(out, "        }}");
+        let _ = writeln!(out, "    }}");
+    }
+    let _ = writeln!(out, "}}");
 }

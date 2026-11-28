@@ -1022,6 +1022,30 @@ use validation::*;
 mod p1_thir_pass;
 pub use p1_thir_pass::*;
 
+/// Stage 3 P-1 THIR entry point wiring [`crate::unified_paradigm_checker`] into
+/// [`p1_thir_pass::check_p1_program_to_thir`] as the single source of truth for
+/// MVS-2A `E-PAR-*` diagnostics (`OPEN_GAPS.md §3.6`).
+pub fn check_p1_program_to_thir(
+    program: &crate::Program,
+    source: &str,
+) -> Result<p1_thir_pass::P1ThirCheckSummary, Vec<String>> {
+    match p1_thir_pass::check_p1_program_to_thir(program, source) {
+        Ok(summary) => {
+            let mut paradigm_diags = Vec::new();
+            merge_p1_final_paradigm_diagnostics(program, &mut paradigm_diags);
+            if paradigm_diags.is_empty() {
+                Ok(summary)
+            } else {
+                Err(paradigm_diags)
+            }
+        }
+        Err(mut diags) => {
+            merge_p1_final_paradigm_diagnostics(program, &mut diags);
+            Err(diags)
+        }
+    }
+}
+
 // ============================================================================
 // Unit Tests
 // ============================================================================

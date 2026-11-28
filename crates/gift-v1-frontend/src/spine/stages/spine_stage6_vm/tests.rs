@@ -600,3 +600,322 @@ fn test_p1_compile_and_run_directly_from_program_ir() {
     assert_eq!(res.invariants_checked, 5);
     assert!(res.steps_executed <= vm_prog.fuel_budget);
 }
+#[test]
+fn test_vm_list_index_get_and_index_set_bounds_checked() {
+    use crate::{BinOp, Block, Expr, FnDecl, Program, Span, Stmt, Type};
+
+    let span = Span::zero();
+    let idx_expr = |i: i128, intrinsic: &str| Expr::Call {
+        name: intrinsic.to_string(),
+        args: vec![Expr::Var("xs".to_string()), Expr::IntLit(i)],
+    };
+
+    let prog = Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        specs: Vec::new(),
+        functions: vec![FnDecl {
+            name: "main".to_string(),
+            type_params: Vec::new(),
+            params: Vec::new(),
+            ret_ty: Type::Int,
+            effects: std::collections::BTreeSet::new(),
+            body: Block {
+                stmts: vec![
+                    Stmt::Var {
+                        name: "xs".to_string(),
+                        ty: None,
+                        value: Expr::Call {
+                            name: "__list".to_string(),
+                            args: vec![Expr::IntLit(10), Expr::IntLit(20), Expr::IntLit(30)],
+                        },
+                        span,
+                    },
+                    Stmt::Expr {
+                        expr: Expr::Call {
+                            name: "__index_set".to_string(),
+                            args: vec![
+                                idx_expr(1, "__index"),
+                                Expr::IntLit(5),
+                                Expr::StrLit("+=".to_string()),
+                            ],
+                        },
+                        span,
+                    },
+                    Stmt::Expr {
+                        expr: Expr::Call {
+                            name: "__index_set".to_string(),
+                            args: vec![idx_expr(2, "__index"), Expr::IntLit(99)],
+                        },
+                        span,
+                    },
+                ],
+                tail: Some(Box::new(Expr::BinOp {
+                    op: BinOp::CheckedAdd,
+                    lhs: Box::new(Expr::BinOp {
+                        op: BinOp::CheckedAdd,
+                        lhs: Box::new(idx_expr(0, "__index_get")),
+                        rhs: Box::new(idx_expr(1, "__index")),
+                    }),
+                    rhs: Box::new(idx_expr(2, "__index")),
+                })),
+                span,
+            },
+            span,
+        }],
+    };
+
+    let run = run_program_on_vm(&prog, "main", None).expect("list get/set must run cleanly");
+    assert_eq!(run.value, VmVal::Int(134));
+    assert!(run.fuel_used <= run.wcf_upper);
+
+    // Out-of-bounds index must trap cleanly (zero panic).
+    let oob_prog = Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        specs: Vec::new(),
+        functions: vec![FnDecl {
+            name: "main".to_string(),
+            type_params: Vec::new(),
+            params: Vec::new(),
+            ret_ty: Type::Int,
+            effects: std::collections::BTreeSet::new(),
+            body: Block {
+                stmts: vec![Stmt::Let {
+                    name: "xs".to_string(),
+                    ty: None,
+                    value: Expr::Call {
+                        name: "__list".to_string(),
+                        args: vec![Expr::IntLit(1), Expr::IntLit(2)],
+                    },
+                    span,
+                }],
+                tail: Some(Box::new(idx_expr(5, "__index"))),
+                span,
+            },
+            span,
+        }],
+    };
+    let oob_err = run_program_on_vm(&oob_prog, "main", None)
+        .expect_err("out-of-bounds list index must trap");
+    assert!(oob_err.contains("E-VM-TYPE-TRAP"), "got: {oob_err}");
+}
+
+#[test]
+fn test_vm_map_and_set_collections() {
+    use crate::{Block, Expr, FnDecl, Program, Span, Stmt, Type};
+
+    let span = Span::zero();
+    let prog = Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        specs: Vec::new(),
+        functions: vec![FnDecl {
+            name: "main".to_string(),
+            type_params: Vec::new(),
+            params: Vec::new(),
+            ret_ty: Type::Int,
+            effects: std::collections::BTreeSet::new(),
+            body: Block {
+                stmts: vec![
+                    Stmt::Var {
+                        name: "m".to_string(),
+                        ty: None,
+                        value: Expr::Call {
+                            name: "__map".to_string(),
+                            args: vec![
+                                Expr::IntLit(1),
+                                Expr::IntLit(100),
+                                Expr::IntLit(2),
+                                Expr::IntLit(200),
+                            ],
+                        },
+                        span,
+                    },
+                    Stmt::Expr {
+                        expr: Expr::Call {
+                            name: "__index_set".to_string(),
+                            args: vec![
+                                Expr::Call {
+                                    name: "__index".to_string(),
+                                    args: vec![Expr::Var("m".to_string()), Expr::IntLit(1)],
+                                },
+                                Expr::IntLit(777),
+                            ],
+                        },
+                        span,
+                    },
+                    Stmt::Let {
+                        name: "s".to_string(),
+                        ty: None,
+                        value: Expr::Call {
+                            name: "__set".to_string(),
+                            args: vec![Expr::IntLit(10), Expr::IntLit(20)],
+                        },
+                        span,
+                    },
+                ],
+                tail: Some(Box::new(Expr::If {
+                    cond: Box::new(Expr::Call {
+                        name: "__index".to_string(),
+                        args: vec![Expr::Var("s".to_string()), Expr::IntLit(20)],
+                    }),
+                    then_expr: Box::new(Expr::Call {
+                        name: "__index".to_string(),
+                        args: vec![Expr::Var("m".to_string()), Expr::IntLit(1)],
+                    }),
+                    else_expr: Box::new(Expr::IntLit(0)),
+                })),
+                span,
+            },
+            span,
+        }],
+    };
+
+    let run = run_program_on_vm(&prog, "main", None).expect("map/set execution must succeed");
+    assert_eq!(run.value, VmVal::Int(777));
+    assert!(run.fuel_used <= run.wcf_upper);
+}
+
+#[test]
+fn test_vm_for_loop_break_and_continue_with_wcf() {
+    use crate::{BinOp, Block, Expr, FnDecl, Program, Span, Stmt, Type};
+
+    let span = Span::zero();
+    // var acc = 0;
+    // for i in 0..10 {
+    //   if i == 2 { continue } else { 0 };
+    //   if i == 5 { break } else { 0 };
+    //   acc = acc + i;
+    // }
+    // acc => 0 + 1 + 3 + 4 = 8
+    let prog = Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        specs: Vec::new(),
+        functions: vec![FnDecl {
+            name: "main".to_string(),
+            type_params: Vec::new(),
+            params: Vec::new(),
+            ret_ty: Type::Int,
+            effects: std::collections::BTreeSet::new(),
+            body: Block {
+                stmts: vec![
+                    Stmt::Var {
+                        name: "acc".to_string(),
+                        ty: None,
+                        value: Expr::IntLit(0),
+                        span,
+                    },
+                    Stmt::For {
+                        var: "i".to_string(),
+                        start: Expr::IntLit(0),
+                        end: Expr::IntLit(10),
+                        body: Block {
+                            stmts: vec![
+                                Stmt::Expr {
+                                    expr: Expr::If {
+                                        cond: Box::new(Expr::BinOp {
+                                            op: BinOp::Eq,
+                                            lhs: Box::new(Expr::Var("i".to_string())),
+                                            rhs: Box::new(Expr::IntLit(2)),
+                                        }),
+                                        then_expr: Box::new(Expr::Call {
+                                            name: "continue".to_string(),
+                                            args: Vec::new(),
+                                        }),
+                                        else_expr: Box::new(Expr::IntLit(0)),
+                                    },
+                                    span,
+                                },
+                                Stmt::Expr {
+                                    expr: Expr::If {
+                                        cond: Box::new(Expr::BinOp {
+                                            op: BinOp::Eq,
+                                            lhs: Box::new(Expr::Var("i".to_string())),
+                                            rhs: Box::new(Expr::IntLit(5)),
+                                        }),
+                                        then_expr: Box::new(Expr::Call {
+                                            name: "break".to_string(),
+                                            args: Vec::new(),
+                                        }),
+                                        else_expr: Box::new(Expr::IntLit(0)),
+                                    },
+                                    span,
+                                },
+                                Stmt::Assign {
+                                    name: "acc".to_string(),
+                                    value: Expr::BinOp {
+                                        op: BinOp::CheckedAdd,
+                                        lhs: Box::new(Expr::Var("acc".to_string())),
+                                        rhs: Box::new(Expr::Var("i".to_string())),
+                                    },
+                                    span,
+                                },
+                            ],
+                            tail: None,
+                            span,
+                        },
+                        span,
+                    },
+                ],
+                tail: Some(Box::new(Expr::Var("acc".to_string()))),
+                span,
+            },
+            span,
+        }],
+    };
+
+    let run = run_program_on_vm(&prog, "main", None).expect("break/continue loop must run");
+    assert_eq!(run.value, VmVal::Int(8));
+    assert!(run.fuel_used <= run.wcf_upper);
+
+    // `break` outside a loop must fail closed.
+    let bad_break = Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        specs: Vec::new(),
+        functions: vec![FnDecl {
+            name: "main".to_string(),
+            type_params: Vec::new(),
+            params: Vec::new(),
+            ret_ty: Type::Int,
+            effects: std::collections::BTreeSet::new(),
+            body: Block {
+                stmts: vec![Stmt::Expr {
+                    expr: Expr::Call {
+                        name: "break".to_string(),
+                        args: Vec::new(),
+                    },
+                    span,
+                }],
+                tail: Some(Box::new(Expr::IntLit(0))),
+                span,
+            },
+            span,
+        }],
+    };
+    let err = run_program_on_vm(&bad_break, "main", None)
+        .expect_err("break outside loop must fail compilation");
+    assert!(err.contains("E-VM-BREAK-OUTSIDE-LOOP"), "got: {err}");
+}

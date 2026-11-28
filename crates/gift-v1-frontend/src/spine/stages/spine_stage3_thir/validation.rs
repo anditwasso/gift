@@ -222,6 +222,29 @@ pub(super) fn merge_final_paradigm_diagnostics(program: &Program, diags: &mut Ve
     }
 }
 
+/// Runs [`crate::unified_paradigm_checker::check_hir_with_final_paradigm`] on a
+/// P-1 lowered [`Program`] and merges deduplicated MVS-2A paradigm diagnostics
+/// (`E-PAR-*` and `E-TYP-RUNTIME-TYPE-INSPECT`) into the P-1 Stage 3 diagnostic
+/// stream (`OPEN_GAPS.md §3.6` single source of truth).
+pub(super) fn merge_p1_final_paradigm_diagnostics(program: &Program, diags: &mut Vec<String>) {
+    let mut seen: BTreeSet<(String, usize, usize)> = BTreeSet::new();
+    for pdiag in crate::unified_paradigm_checker::check_hir_with_final_paradigm("<p1-hir>", program)
+    {
+        let code = pdiag.code.full_code();
+        if !code.starts_with("E-PAR-") && code != "E-TYP-RUNTIME-TYPE-INSPECT" {
+            continue;
+        }
+        let line = (pdiag.span.line as usize).max(1);
+        let col = (pdiag.span.col as usize).max(1);
+        if seen.insert((code.clone(), line, col)) {
+            let formatted = format!("[{code}] line {line}, col {col}: {}", pdiag.message);
+            if !diags.iter().any(|existing| existing == &formatted) {
+                diags.push(formatted);
+            }
+        }
+    }
+}
+
 pub(super) fn validate_ast_type(
     ty: &Type,
     span: Span,

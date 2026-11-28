@@ -3,11 +3,11 @@
 // @spec(SPEC-M4)
 // @spec(ADR-073:EB-3)
 
-//! Complete static Layer-2 signature table for all 34 `std.*` modules.
+//! Complete static Layer-2 signature table for all 37 `std.*` modules.
 
 use super::StdFnSig;
 
-/// Complete static table of all 34 `std.*` module function signatures (30 canonical, `std.ffi`, `std.test`, `std.core`, and `std.security`),
+/// Complete static table of all 37 `std.*` module function signatures (30 canonical, 4 helper, and 3 core kernel),
 /// 1:1 aligned with every top-level `fn` declaration in `std/*.gift` (zero ghost APIs).
 pub const STD_FN_SIGNATURES: &[StdFnSig] = &[
     // 1. std.mem
@@ -1437,6 +1437,153 @@ pub const STD_FN_SIGNATURES: &[StdFnSig] = &[
         "validate_authz_proof",
         "proof: AuthzProof, now_ms: Int",
         "Outcome<AuthzProof, SecurityError>",
+        "Pure",
+        false,
+    ),
+    // 35. std.console
+    StdFnSig::with_signature(
+        "std.console",
+        "console_print",
+        "text: Text",
+        "Outcome<(), ConsoleError>",
+        "Console",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.console",
+        "console_write_line",
+        "text: Text",
+        "Outcome<(), ConsoleError>",
+        "Console",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.console",
+        "console_write_err",
+        "text: Text",
+        "Outcome<(), ConsoleError>",
+        "Console",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.console",
+        "console_eprint",
+        "text: Text",
+        "Outcome<(), ConsoleError>",
+        "Console",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.console",
+        "console_read_line",
+        "max_bytes: Int",
+        "Outcome<Untrusted<Text>, ConsoleError>",
+        "Console",
+        true,
+    ),
+    // 36. std.fs
+    StdFnSig::with_signature(
+        "std.fs",
+        "validate_safe_rel_path",
+        "raw: Text, has_parent_ref: Bool, is_absolute: Bool, has_null_byte: Bool, depth: Int",
+        "Outcome<SafeRelPath, FsError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.fs",
+        "fs_read_text",
+        "path: SafeRelPath, max_bytes: Int",
+        "Outcome<Untrusted<Text>, FsError>",
+        "Fs",
+        true,
+    ),
+    StdFnSig::with_signature(
+        "std.fs",
+        "fs_write_text",
+        "path: SafeRelPath, content: Text",
+        "Outcome<(), FsError>",
+        "Fs",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.fs",
+        "fs_read_bytes",
+        "path: SafeRelPath, max_bytes: Int",
+        "Outcome<Untrusted<Bytes>, FsError>",
+        "Fs",
+        true,
+    ),
+    StdFnSig::with_signature(
+        "std.fs",
+        "fs_exists",
+        "path: SafeRelPath",
+        "Outcome<Bool, FsError>",
+        "Fs",
+        false,
+    ),
+    // 37. std.float
+    StdFnSig::with_signature(
+        "std.float",
+        "from_dec",
+        "value: Decimal",
+        "TotalF64",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.float",
+        "total_order_key",
+        "bits: Int",
+        "Int",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.float",
+        "total_cmp",
+        "left: TotalF64, right: TotalF64",
+        "Ordering",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.float",
+        "add",
+        "left: TotalF64, right: TotalF64",
+        "Outcome<TotalF64, FloatError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.float",
+        "sub",
+        "left: TotalF64, right: TotalF64",
+        "Outcome<TotalF64, FloatError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.float",
+        "mul",
+        "left: TotalF64, right: TotalF64",
+        "Outcome<TotalF64, FloatError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.float",
+        "div",
+        "left: TotalF64, right: TotalF64",
+        "Outcome<TotalF64, FloatError>",
+        "Pure",
+        false,
+    ),
+    StdFnSig::with_signature(
+        "std.float",
+        "require_finite",
+        "value: TotalF64, class: FloatClass",
+        "Outcome<TotalF64, FloatError>",
         "Pure",
         false,
     ),

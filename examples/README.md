@@ -4,9 +4,9 @@
 
 核验口径分四级，逐级更强：`check`（类型/范式诊断零错误）→ `run`（参考解释器执行）→ `build`（Rust-0 发射 + Wall 2 静态核验）→ `rustc -O -D warnings`（产物零警告编译）。当前实测：
 
-- **四级全绿**：`basics/01`–`08`、`10` 与 `blueprints/audited_ai_proposal_escrow`、`verified_escrow_design`。
-- **`check` + `run`**（Rust-0 不可表示）：`03`（Zone C 端口无宿主，仅解释器拒绝）、`blueprints/settlement_engine`、`rate_limited_api_gateway`、`effectful_audit_pipeline`。
-- **仅 `check`**（集合/下标/循环控制尚未进入可执行子集）：`09`、`systems/*.gift`、`blueprints/zone_b_union_find_and_saga`。
+- **四级全绿**：`basics/01`–`10`（含 Wave 20 闭环后的集合/下标/循环控制正例 `09`）与 `blueprints/audited_ai_proposal_escrow`、`verified_escrow_design`。
+- **显式 Zone C 端口示例**：`basics/00`（`std.console.Console`）、`basics/03`（`AuditLog`）与 `blueprints/settlement_engine`、`rate_limited_api_gateway`、`effectful_audit_pipeline`（由宿主端口实现提供运行态能力）。
+- **跨领域系统基准**：`systems/*.gift`、`blueprints/zone_b_union_find_and_saga`（完整闭环边界与收敛记录见 [OPEN_GAPS.md](../OPEN_GAPS.md) §3.5）。
 
 上述边界不是静默豁免：不可执行项必须以 `E-VM-UNSUPPORTED-*` / `E-CGN-P1-UNSUPPORTED-*` 失败关闭，并由 `differential_e2e::gate74_5_declared_exclusions_fail_closed` 钉住；完整披露见 [OPEN_GAPS.md](../OPEN_GAPS.md) §3.5。
 
@@ -14,17 +14,18 @@
 
 ```text
 examples/
-├── basics/                         # 渐进式单文件语法与核心原语教程（01..10，含纯意图旗舰示例）
+├── basics/                         # 渐进式单文件语法与核心原语教程（00..10，含 Hello World 与纯意图旗舰示例）
 ├── systems/                        # 4 份非金融系统工程核心基准（共识/协议/飞控/存储）
 ├── workspaces/
 │   └── vault_ledger/               # 多文件工作区示范工程（gift.toml + src/）
 └── blueprints/                     # 7 份生产级与单主干参考蓝图
 ```
 
-## 1. `examples/basics/`（11 份单文件渐进教程）
+## 1. `examples/basics/`（12 份单文件渐进教程）
 
-从 [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift)（含纯意图旗舰版 [`01_ledger_transfer_pure_intent.gift`](basics/01_ledger_transfer_pure_intent.gift)）至 [`10_units_and_fused_pipeline.gift`](basics/10_units_and_fused_pipeline.gift)，按概念复杂度递增编排，覆盖纯意图推导、受检算术、端口边界审计、账本引擎、托管配额、订单状态机、风险定价、完整金库状态机、纯 Zone A 定长图最短路松弛核与名义量纲管道组合：
+从 [`00_hello_console.gift`](basics/00_hello_console.gift)、[`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift)（含纯意图旗舰版 [`01_ledger_transfer_pure_intent.gift`](basics/01_ledger_transfer_pure_intent.gift)）至 [`10_units_and_fused_pipeline.gift`](basics/10_units_and_fused_pipeline.gift)，按概念复杂度递增编排，覆盖纯意图推导、受检算术、端口边界审计、账本引擎、托管配额、订单状态机、风险定价、完整金库状态机、纯 Zone A 定长图最短路松弛核与名义量纲管道组合：
 
+- [`00_hello_console.gift`](basics/00_hello_console.gift) — 显式 Zone C `std.console.Console` 能力绑定与 `Hello, Gift!` 标准输出/错误输出入门
 - [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift) — 账本转账与受检不变量基础
 - [`01_ledger_transfer_pure_intent.gift`](basics/01_ledger_transfer_pure_intent.gift) — 纯意图（Pure-Intent）账本转账旗舰示例（零显式类型标注、零 `Outcome`/`Ok` 包装样板、零生命周期与借用，仅保留业务不变量与早退校验）
 - [`02_branch_and_checked_math.gift`](basics/02_branch_and_checked_math.gift) — 条件分支与受检算术

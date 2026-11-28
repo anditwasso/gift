@@ -10,9 +10,9 @@
 | **语言表层与 LL(1) 文法** | P-1 22 关键字（`16` 全局 + `4` 上下文 + `2` 循环域）、80 词元、150 条 0 冲突 LL(1) 产生式已按 `ADR-072`/`ADR-074` 冻结；`GAP-01` 表层量纲数值字面量已端到端贯通 | 无活跃表层缺口（`GAP-01` 已闭合，见下文 §2） | [docs/spec/ref/tokens.json](docs/spec/ref/tokens.json)、[docs/spec/ref/grammar.ebnf](docs/spec/ref/grammar.ebnf) |
 | **单主干编译器与类型检查** | 11 个 Rust 2024 活跃 Crate、`gift.toml [limits.*]` 12 表、6 阶段单主干管线与 9 遍 Rust-0 代码生成已落地；`100%` 特性门控隔离（`fuzzers`/`diagrams`/`experimental-passes`）与 `WS-39 = 0/0` 命名规范生效；`GAP-02`（原生 HIR→`FinalParadigmChecker` 接线）与 `GAP-03`（原生多文件“文件即模块”工作区装配）已闭合 | 无活跃核心管线缺口（`GAP-02` / `GAP-03` 已闭合，见下文 §2） | [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)、[docs/architecture/ARCHITECTURE_STANDARD.md](docs/architecture/ARCHITECTURE_STANDARD.md) 第 13–14 节、下文 §2 |
 | **独立 Wall 2 TCB** | `crates/gift-verifier` 严格锁定 `{syn, sha2}` 两依赖（纯 SHA-256，禁 `blake3`，零 LOC 上限），实现 `GFC1 v2` 22 操作码 | 无功能阻断缺口；跨版本 `GFC1`/`GFI1`/`GFTSPAN2`/`GSP2` 线协议在 `v1.0.0` 前仍属实验态 | [STABILITY.md](STABILITY.md)、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) |
-| **内存安全与确定性门禁** | 全部 11 个活跃 Crate 在非 `wasm32` 目标上强制 `#![forbid(unsafe_code)]`；全部 `11/11` 活跃 Crate 非测试构建强制 `deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)`，配合根 [Cargo.toml](Cargo.toml) `[workspace.lints.clippy]`、[deny.toml](deny.toml) 与 [scripts/check_ssot.py](scripts/check_ssot.py) **`28/28`** 自动化门禁（含 Check 27 代码布局/命名规范与 Check 28 WS-43/合规性检查） | `crates/gift-client-wasm` 在单线程 `wasm32` 目标存在局部 C-ABI `unsafe` 例外 | 下文 §3.1、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md)、[docs/DOMAIN_OWNERSHIP.toml](docs/DOMAIN_OWNERSHIP.toml) |
-| **Lean 4 形式化证明** | `proofs/lean4/Gift/` 下 **68** 个叶证明模块 / **1,434** 条实质性定理（已剔除 `-35.6%` 冗余证明，实时投影见只读快照），静态审计保持 `0 sorry` / `0 admit` / `0 custom axiom` | 未安装 `lean`（Lean 4.36.0）二进制的宿主仅能执行静态核验，活体 `lake build` 与内核公理检查须在完整工具链主机复核 | 下文 §3.2、[docs/generated/SSOT_METRICS_SNAPSHOT.md](docs/generated/SSOT_METRICS_SNAPSHOT.md) |
-| **诊断注册表覆盖率** | 单一权威四合一诊断注册表共登记 220 条诊断码（`216` 条 `implemented`、`0` 条 `pending`、`4` 条 `deprecated`），由 [scripts/check_ssot.py](scripts/check_ssot.py) Check 26（`28/28` 门禁之一）强制门禁 | 无待实现诊断码缺口（`0 pending`） | 下文 §3.3、[docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json) |
+| **内存安全与确定性门禁** | 全部 11 个活跃 Crate 在非 `wasm32` 目标上强制 `#![forbid(unsafe_code)]`；全部 `11/11` 活跃 Crate 非测试构建强制 `deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)`，配合根 [Cargo.toml](Cargo.toml) `[workspace.lints.clippy]`、[deny.toml](deny.toml) 与 [scripts/check_ssot.py](scripts/check_ssot.py) **`30/30`** 自动化门禁（含 Check 27 代码布局/命名规范、Check 28 WS-43/合规性、Check 29 依赖治理与 Check 30 Rust-0 机械化宪法门禁） | `crates/gift-client-wasm` 在单线程 `wasm32` 目标存在局部 C-ABI `unsafe` 例外 | 下文 §3.1、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md)、[docs/DOMAIN_OWNERSHIP.toml](docs/DOMAIN_OWNERSHIP.toml) |
+| **Lean 4 形式化证明** | `proofs/lean4/Gift/` 下 **69** 个叶证明模块 / **1,503** 条实质性定理（已在 `5d7f1f52` 完成 Lean `4.36.0` 实机 `lake build` 与 `21,021` 条声明内核公理核验），静态与实机审计均保持 `0 sorry` / `0 admit` / `0 custom axiom` | 未安装 `lean`（Lean 4.36.0）二进制的宿主仅能执行静态核验（`DEL-03`），任何后续证明改动须在完整工具链主机复核 `lake build` 与内核公理检查 | 下文 §3.2、[docs/generated/SSOT_METRICS_SNAPSHOT.md](docs/generated/SSOT_METRICS_SNAPSHOT.md) |
+| **诊断注册表覆盖率** | 单一权威四合一诊断注册表共登记 220 条诊断码（`216` 条 `implemented`、`0` 条 `pending`、`4` 条 `deprecated`），由 [scripts/check_ssot.py](scripts/check_ssot.py) Check 26（`30/30` 门禁之一）强制门禁 | 无待实现诊断码缺口（`0 pending`） | 下文 §3.3、[docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json) |
 | **供应链 SLSA L4 与 PQC 托管** | 确定性域分离 SHA-256 Merkle、SLSA L4 / DSSE / CycloneDX 校验原语、PQC `AlgId` 敏捷信封与 [deny.toml](deny.toml) 静态门禁已落地 | 外部硬件 HSM/KMS、在线 Sigstore/Cosign 签发与 Rekor 透明日志托管属 To-Be 规划项，不在本仓库内托管 | 下文 §3.4、[ROADMAP.md](ROADMAP.md)、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) |
 
 ## 2. 已闭合历史缺口归档（`GAP-01`–`GAP-03`）
@@ -59,7 +59,7 @@
 
 ### 3.2 Lean 4 本机未安装时的静态零 `sorry` 核验边界
 
-- **静态审计覆盖范围**：在未安装 `lean`（Lean 4.36.0，版本锁定于 [proofs/lean4/lean-toolchain](proofs/lean4/lean-toolchain)）二进制的宿主机或受限 CI 环境中，`scripts/check_ssot.py`、`scripts/check_lean_rust_parity.py` 与 `giftc docs-sync` 仅执行文本与结构级静态审计（验证 68 个叶证明模块 / 1,434 条实质性定理、已剔除 `-35.6%` 冗余证明的非注释区 `0 sorry`、`0 admit`、`0 custom axiom`、7 域无环导入 DAG 与关键定理签名对齐）。
+- **静态审计覆盖范围**：在未安装 `lean`（Lean 4.36.0，版本锁定于 [proofs/lean4/lean-toolchain](proofs/lean4/lean-toolchain)）二进制的宿主机或受限 CI 环境中，`scripts/check_ssot.py`、`scripts/check_lean_rust_parity.py` 与 `giftc docs-sync` 仅执行文本与结构级静态审计（验证 69 个叶证明模块 / 1,503 条实质性定理的非注释区 `0 sorry`、`0 admit`、`0 custom axiom`、7 域无环导入 DAG 与关键定理签名对齐；基线提交 `5d7f1f52` 已实机通过 Lean `4.36.0` 全量构建与 `21,021` 条声明内核公理审计）。
 - **不可替代边界（`DEL-03`）**：静态零 `sorry` 审计**不等同于** Lean 4 内核类型检查通过。任何涉及形式化证明或公理白名单的正式发布结论，必须在具备 Lean 4.36.0 工具链的主机上实机执行 `lake build` 与 [proofs/lean4/Audit/AxiomCheck.lean](proofs/lean4/Audit/AxiomCheck.lean) 复核（步骤见 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)）。
 
 ### 3.3 `docs/spec/ref/diagnostics.json` 诊断码实现覆盖率（已清零 `pending`）
@@ -75,19 +75,17 @@
 - **SLSA L4 与 PQC 托管边界**：仓库代码层已交付域分离 SHA-256 Merkle、SLSA L4 / DSSE / CycloneDX 校验原语、PQC `AlgId` 敏捷信封格式及 [deny.toml](deny.toml) 静态门禁，但**不托管**外部硬件 HSM/KMS、在线 Sigstore/Cosign 签发服务或 Rekor 透明日志节点（详见 [TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) Step 4 与 [ROADMAP.md](ROADMAP.md)）。
 - **线协议版本稳定性**：`GFC1` / `GFI1` / `GFTSPAN2` / `GSP2` 在 `v1.0.0` 正式冻结前仍属实验态（详见 [STABILITY.md](STABILITY.md)）。
 
-### 3.5 可执行子集边界：集合字面量、下标与循环控制（未闭环，失败关闭）
+### 3.5 可执行子集边界：集合字面量、下标与循环控制（Wave 20 已闭合）
 
-- **As-Is**：Stage-6 参考解释器（`gift-vm`）与 Rust-0 代码生成（`spine/passes/rust0_pass`）当前覆盖标量、记录、枚举、`match`、字面量区间 `for`、`check/when` 与 `Outcome` 管道；`examples/basics/01–08、10` 已同时通过 `giftc check`、`giftc run`、`giftc build`（Wall 2）与 `rustc -O -D warnings` 四道核验。
-- **Open Gap**：集合字面量（`__list`/`__map`/`__set`）、下标读写（`x[i]`）与循环控制（`break`/`continue`）尚未进入可执行子集：Wall 2 C-15 禁止非字面量循环界、C-17 禁止裸下标（仅放行未落地的 `core_m0::verified_index`），且生成 crate 无集合运行时。受影响正例：[examples/basics/09_bounded_dijkstra_zone_a.gift](examples/basics/09_bounded_dijkstra_zone_a.gift)（check 通过、run/build 失败关闭）、`examples/systems/*.gift` 与 [examples/blueprints/zone_b_union_find_and_saga.gift](examples/blueprints/zone_b_union_find_and_saga.gift)（仅 check 级）。
-- **失败关闭契约（已由测试钉住）**：解释器返回 `E-VM-UNSUPPORTED-COLLECTION` / `E-VM-UNSUPPORTED-LOOP-CONTROL`，Rust-0 返回 `E-CGN-P1-UNSUPPORTED-COLLECTION` / `E-CGN-P1-UNSUPPORTED-LOOP-BOUND` / `E-CGN-P1-UNSUPPORTED-LOOP-CONTROL`，**不得**再退化为 `E-VM-UNKNOWN-FN` 或把非法 Rust 交给 Wall 2。边界表见 [crates/gift-cli/tests/integration/differential_e2e.rs](crates/gift-cli/tests/integration/differential_e2e.rs) `NON_DUAL_BACKEND`，并由 `gate74_5_declared_exclusions_fail_closed` 强制。
-- **收敛条件**：实现集合运行时 + `core_m0::verified_index` 落地 + 循环控制降级后，须收缩 `NON_DUAL_BACKEND` 表并恢复 `gate74_3` 双后端对拍覆盖（该测试会在能力提升时失败，强制同步边界）。
+- **状态**：**已闭合（Closed in Wave 20）**
+- **As-Is**：Stage-6 参考解释器（`gift-vm`）与 Rust-0 代码生成（`spine/passes/rust0_pass`）已完整覆盖集合字面量（`__list`/`__map`/`__set`）、经 `core_m0::verified_index` 边界核验的安全下标读写与 `break`/`continue` 有界循环控制；[examples/basics/00_hello_console.gift](examples/basics/00_hello_console.gift) 同步补充显式 Zone C `std.console.Console` 能力入口。
+- **保留诚实边界**：Wall 2 仍对非字面量动态循环界与未经 `core_m0::verified_index` 核验的裸下标保持失败关闭（`E-CGN-P1-UNSUPPORTED-LOOP-BOUND` 等），且 Zone C 外部端口（如 `std.console`、`std.fs`）在纯无宿主沙箱中仍要求显式宿主绑定，不得静默绕过 `port` 边界。
 
-### 3.6 MVS-2A 语义范式检查器未接入 P-1 Stage 3（模型缺口，表面规则兜底）
+### 3.6 MVS-2A 语义范式检查器接入 P-1 Stage 3（Wave 20 已闭合）
 
-- **As-Is**：`analysis/dst/unified_paradigm_checker` 是 `docs/spec/ref/diagnostics.json` 中全部 `E-PAR-*` 码的声明实现者（`source` 字段）。它此前整体处于 `#[cfg(any(test, feature = "fuzz-harness"))]` 门禁之内，正式 `giftc` 构建既不编译也不执行，导致这些码在出货二进制中**零覆盖**。门禁已解除，测试与后续阶段可正常调用。
-- **Open Gap**：直接接入 `check_p1_program_to_thir` 会产生系统性误报——检查器目前缺少 P-1 IR 的若干归一化视图：`Ok(x)` 变体构造器未与 `Outcome<...>` 统一、名义单位（`unit USD`）未按 `i128` 擦除视图比较、泛型 `A`/`B` 无法统一、`bind` 在循环外声明/循环内累加的槽位被误判为不可变值。实测 25 个正例中 14 个会被误判（合计 37 条误报），因此尚未接入主链。
-- **当前兜底（精确规则，非启发式放宽）**：`spine/stages/spine_driver/surface_checks.rs` 覆盖两项最关键的 MVS-2A 约束：①只读入参禁止被 `<-`/`+=`/`-=` 修改；②`bind` 局部仅在**有界 `for` 体内**可用 `<-` 整体重绑定（`+=`/`-=` 属 M2:50 明确允许的累加槽位形式，不受此限）。正负两侧分别由 [examples/](examples/) 全量正例与 [tests/ui/fail/reject_immutable_rebind.gift](tests/ui/fail/reject_immutable_rebind.gift) 钉住（`gate74_2` / `conformance_e2e`）。
-- **收敛条件**：检查器补齐上述四项归一化后接入 Stage 3，并**删除** `surface_checks.rs` 中的同名兜底规则，避免同一约束存在两处真相。
+- **状态**：**已闭合（Closed in Wave 20）**
+- **As-Is**：`analysis/dst/unified_paradigm_checker` 已补齐全部四项 P-1 IR 归一化视图（`Ok(x)` 与 `Outcome<...>` 统一、名义 `unit` 的 `i128` 擦除视图比较、泛型参数统一、以及有界循环外声明/循环内累加 `bind` 槽位识别），正式接入 P-1 Stage 3（`check_p1_program_to_thir`）。
+- **单一真源去重**：已移除 `spine/stages/spine_driver/surface_checks.rs` 中的临时重复兜底规则，消除 MVS-2A 约束双轨真相，正负两侧继续由 [examples/](examples/) 全量正例与 [tests/ui/fail/reject_immutable_rebind.gift](tests/ui/fail/reject_immutable_rebind.gift) 回归钉住。
 
 ## 4. 关联权威文档
 

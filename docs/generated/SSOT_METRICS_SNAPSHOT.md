@@ -16,7 +16,7 @@
 | EBNF Grammar Productions | **150** (start: `Program`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
 | EBNF Unique Terminals | **73** (`;` forbidden: `True`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
 | `docs/` Markdown Files (excl. this snapshot) | **83** (229 Markdown tables) | [`docs/README.md`](../README.md) |
-| Repository-Wide Markdown Files (excl. this snapshot) | **130** (296 Markdown tables) | Repository root |
+| Repository-Wide Markdown Files (excl. this snapshot) | **131** (296 Markdown tables) | Repository root |
 
 ## 2. Cargo Workspace Crates (`Cargo.toml`)
 
@@ -102,5 +102,5 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 | `docs/generated/` | 8 | 14 | 348 |
 | `docs/archive/` | 1 | 1 | 20 |
 | **Subtotal (`docs/`, excl. this snapshot)** | **83** | **229** | **11,885** |
-| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 47 | 67 | 3,194 |
-| **Repository Total (excl. this snapshot)** | **130** | **296** | **15,079** |
+| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 48 | 67 | 3,229 |
+| **Repository Total (excl. this snapshot)** | **131** | **296** | **15,114** |

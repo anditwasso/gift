@@ -51,6 +51,7 @@ fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
     let mut declared: BTreeSet<String> = BUILTIN.iter().map(|s| (*s).to_string()).collect();
     declared.insert("Map".to_string());
     declared.insert("Outcome".to_string());
+    declared.insert("TotalF64".to_string());
     for item in &module.items {
         match item {
             HirItem::Unit(u) => {
@@ -222,6 +223,51 @@ impl DirectLowerer {
     /// Returns whether a name is bound (distinct from being bound with an unknown type).
     pub(super) fn is_bound(&self, name: &str) -> bool {
         self.scopes.iter().any(|scope| scope.contains_key(name))
+    }
+
+    pub(super) fn is_total_f64_hir_ty(ty: &HirType) -> bool {
+        matches!(ty, HirType::Named(name, args) if name == "TotalF64" && args.is_empty())
+    }
+
+    pub(super) fn total_f64_hir_ty() -> HirType {
+        HirType::Named("TotalF64".to_string(), Vec::new())
+    }
+
+    /// Returns `true` strictly for syntactic decimal/float literals (or negated literals)
+    /// eligible for compile-time bidirectional narrowing to `TotalF64`.
+    /// Runtime `Decimal` identifiers and expressions always return `false`.
+    pub(super) fn is_narrowable_hir_dec_literal(expr: &Expr) -> bool {
+        match expr {
+            Expr::Literal(Literal::Float(_), _) => true,
+            Expr::Literal(Literal::Unit { unit, .. }, _) if unit == "d" => true,
+            Expr::Unary {
+                op: UnaryOp::Neg,
+                expr: inner,
+                ..
+            } => match inner.as_ref() {
+                Expr::Literal(Literal::Float(_), _) => true,
+                Expr::Literal(Literal::Unit { unit, .. }, _) => unit == "d",
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Lowers `expr` with an optional expected `HirType`: when `expected` is `TotalF64`
+    /// and `expr` is a syntactic decimal literal, narrows its HIR type cleanly to `TotalF64`
+    /// without allowing silent runtime `Decimal` variable coercion.
+    pub(super) fn lower_expr_with_expected(
+        &mut self,
+        expr: &Expr,
+        expected: Option<&HirType>,
+    ) -> HirExpr {
+        let mut lowered = self.lower_expr(expr);
+        if expected.is_some_and(Self::is_total_f64_hir_ty)
+            && Self::is_narrowable_hir_dec_literal(expr)
+        {
+            lowered.ty = Self::total_f64_hir_ty();
+        }
+        lowered
     }
 
     fn register_signatures(&mut self, items: &[CstItem]) {
@@ -698,6 +744,14 @@ impl DirectLowerer {
         let mut body = self.lower_block(&d.body);
         self.pop_scope();
         let ret_ty = self.compute_decide_ret_ty(d, Some(&body.ty));
+        if Self::is_total_f64_hir_ty(&ret_ty)
+            && let Some(Stmt::Expr(tail_cst)) = d.body.stmts.last()
+            && Self::is_narrowable_hir_dec_literal(tail_cst)
+            && let Some(HirStmt::Expr(tail_hir)) = body.stmts.last_mut()
+        {
+            tail_hir.ty = Self::total_f64_hir_ty();
+            body.ty = Self::total_f64_hir_ty();
+        }
         if super::program_lower::block_has_check_else_variant(&d.body, 0) {
             Self::lift_hir_block_tail_to_outcome(&mut body, &ret_ty);
         }
@@ -905,7 +959,7 @@ impl DirectLowerer {
                 target, op, value, ..
             } => {
                 let hir_target = self.lower_expr(target);
-                let hir_value = self.lower_expr(value);
+                let hir_value = self.lower_expr_with_expected(value, Some(&hir_target.ty));
                 (
                     HirStmt::StateTransition {
                         target: hir_target,

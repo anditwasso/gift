@@ -164,6 +164,10 @@ fn compile_p1_ir_expr_to_vm(expr: &Expr, ops: &mut Vec<P1VmOp>, errors: &mut Vec
                     .map(format_p1_vm_ir_expr)
                     .unwrap_or_else(|| "true".to_owned());
                 ops.push(P1VmOp::CheckInvariant(format!("{name} {clause}")));
+            } else if name == "break" {
+                ops.push(P1VmOp::LoopBreak);
+            } else if name == "continue" {
+                ops.push(P1VmOp::LoopContinue);
             } else {
                 for arg in args {
                     compile_p1_ir_expr_to_vm(arg, ops, errors);

@@ -22,22 +22,36 @@ pub enum TypeSig {
     Tuple(Vec<TypeSig>),
     Enum(String),
     Struct(String),
+    /// Generic type parameter (`A`, `B`, `T`, etc.) that unifies with any concrete peer type.
+    TypeVar(String),
 }
 
 impl TypeSig {
     pub const fn is_numeric(&self) -> bool {
-        matches!(self, TypeSig::Int | TypeSig::UInt | TypeSig::Dec)
+        matches!(
+            self,
+            TypeSig::Int | TypeSig::UInt | TypeSig::Dec | TypeSig::TypeVar(_)
+        )
     }
 
-    /// Unifies two branch types, coercing `Never` into the peer type.
+    /// Unifies two branch types, coercing `Never` and generic `TypeVar` into the concrete peer type.
     pub fn unify(&self, other: &TypeSig) -> Option<TypeSig> {
         if *self == TypeSig::Never {
             Some(other.clone())
         } else if *other == TypeSig::Never || self == other {
             Some(self.clone())
+        } else if matches!(self, TypeSig::TypeVar(_)) {
+            Some(other.clone())
+        } else if matches!(other, TypeSig::TypeVar(_)) {
+            Some(self.clone())
         } else {
             None
         }
+    }
+
+    /// Returns `true` when `self` and `other` are compatible under `Never` and `TypeVar` unification.
+    pub fn compatible_with(&self, other: &TypeSig) -> bool {
+        self.unify(other).is_some()
     }
 }
 
@@ -55,7 +69,9 @@ impl fmt::Display for TypeSig {
                 let parts: Vec<String> = elems.iter().map(ToString::to_string).collect();
                 write!(f, "({})", parts.join(", "))
             }
-            TypeSig::Enum(name) | TypeSig::Struct(name) => f.write_str(name),
+            TypeSig::Enum(name) | TypeSig::Struct(name) | TypeSig::TypeVar(name) => {
+                f.write_str(name)
+            }
         }
     }
 }
@@ -268,6 +284,14 @@ pub enum Expr {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
     Let {
+        name: String,
+        ty: TypeSig,
+        value: Expr,
+        span: SourceSpan,
+    },
+    /// Local `bind` declaration that may be accumulated inside a bounded `for` loop (`<-`/`+=`/`-=`)
+    /// under M2:50 while still forbidding non-loop `<-` rebind outside `for`.
+    DeclLocalAccum {
         name: String,
         ty: TypeSig,
         value: Expr,

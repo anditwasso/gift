@@ -80,27 +80,6 @@ fn brace_delta(code: &str) -> isize {
     code.matches('{').count() as isize - code.matches('}').count() as isize
 }
 
-/// Splits `lhs <op> rhs` for the P-1 transition operators, returning `(op, lhs)` when the
-/// left-hand side is a bare identifier.
-///
-/// Only identifiers are reported: `xs[i] <- v` and `s.field <- v` are legitimate LValues,
-/// which is why the caller intersects the result with the function's parameter names.
-fn p1_assignment_target(line: &str) -> Option<(&'static str, &str)> {
-    for op in ["<-", "+=", "-="] {
-        let Some(pos) = line.find(op) else { continue };
-        let lhs = line[..pos].trim();
-        let is_bare_ident = lhs
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-            && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if is_bare_ident {
-            return Some((op, lhs));
-        }
-    }
-    None
-}
-
 fn is_p1_builtin_type(ty: &str) -> bool {
     let base = ty
         .trim()
@@ -408,10 +387,6 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
             }
 
             let mut last_non_empty_line: Option<(usize, &str)> = None;
-            // Names introduced by `bind x = ...` in this fn, and the `{`-nesting stack that
-            // tells whether the current line sits inside a bounded `for` body.
-            let mut local_binds: BTreeSet<String> = BTreeSet::new();
-            let mut block_kinds: Vec<bool> = Vec::new();
 
             for bi in body_start..body_end.saturating_sub(1) {
                 let bline = strip_p1_line_comment(lines[bi]).trim();
@@ -420,48 +395,6 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                     continue;
                 }
                 last_non_empty_line = Some((bno, bline));
-
-                // Maintain the block-kind stack: `true` marks a block opened by `for ... {`.
-                // Mutating a bounded local accumulator slot is legal only inside such a block.
-                for _ in 0..bline.matches('}').count() {
-                    block_kinds.pop();
-                }
-                let inside_for = block_kinds.iter().any(|is_for| *is_for);
-
-                if let Some(rest) = bline.strip_prefix("bind ") {
-                    let vname: String = rest
-                        .chars()
-                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                        .collect();
-                    if !vname.is_empty() {
-                        local_binds.insert(vname);
-                    }
-                }
-
-                // MVS-2A transition assignment legality. The discriminating factor is the
-                // *write site* together with the operator:
-                //   * a read-only parameter is immutable under every operator (M2:50);
-                //   * `<-` replaces the whole value, so a `bind` local may only take it
-                //     inside a bounded `for` body, where it is a local accumulator slot;
-                //   * `+=` / `-=` *are* the sanctioned accumulator-slot update form, so they
-                //     stay legal for a slot that also outlives the loop.
-                // A `bind` local that is rebound outside any bounded `for` is therefore an
-                // immutable value binding and must be rejected.
-                if let Some((op, target)) = p1_assignment_target(bline) {
-                    if param_types.contains_key(target) {
-                        diags.push(format!(
-                            "E-PAR-IMMUTABLE-REBIND:{bno}:1: cannot apply `{op}` to read-only parameter `{target}` under MVS-2A"
-                        ));
-                    } else if op == "<-" && local_binds.contains(target) && !inside_for {
-                        diags.push(format!(
-                            "E-PAR-IMMUTABLE-REBIND:{bno}:1: cannot apply `<-` to immutable value `{target}` outside a bounded `for` loop under MVS-2A"
-                        ));
-                    }
-                }
-
-                for _ in 0..bline.matches('{').count() {
-                    block_kinds.push(bline.starts_with("for "));
-                }
 
                 // Secret<T> interpolated inside string literal.
                 if bline.contains('"') && !secret_vars.is_empty() {

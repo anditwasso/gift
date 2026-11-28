@@ -8,7 +8,7 @@
 use serde::Serialize;
 use std::collections::BTreeSet;
 
-/// Compile-time embedded `.gift` source for all 34 canonical, helper, and core kernel
+/// Compile-time embedded `.gift` source for all 37 canonical, helper, and core kernel
 /// `std.*` standard-library modules.
 pub fn embedded_std_source(module: &str) -> Option<&'static str> {
     match module {
@@ -19,6 +19,7 @@ pub fn embedded_std_source(module: &str) -> Option<&'static str> {
         "std.cdc" => Some(include_str!("../../../../../std/cdc.gift")),
         "std.codec" => Some(include_str!("../../../../../std/codec.gift")),
         "std.collections" => Some(include_str!("../../../../../std/collections.gift")),
+        "std.console" => Some(include_str!("../../../../../std/console.gift")),
         "std.core" => Some(include_str!("../../../../../std/core.gift")),
         "std.cps" => Some(include_str!("../../../../../std/cps.gift")),
         "std.cron" => Some(include_str!("../../../../../std/cron.gift")),
@@ -28,6 +29,8 @@ pub fn embedded_std_source(module: &str) -> Option<&'static str> {
         "std.env" => Some(include_str!("../../../../../std/env.gift")),
         "std.events" => Some(include_str!("../../../../../std/events.gift")),
         "std.ffi" => Some(include_str!("../../../../../std/ffi.gift")),
+        "std.float" => Some(include_str!("../../../../../std/float.gift")),
+        "std.fs" => Some(include_str!("../../../../../std/fs.gift")),
         "std.http" => Some(include_str!("../../../../../std/http.gift")),
         "std.math" => Some(include_str!("../../../../../std/math.gift")),
         "std.mem" => Some(include_str!("../../../../../std/mem.gift")),

@@ -56,6 +56,9 @@ pub const DEFAULT_BITSET_MAX_BITS: usize = 256;
 /// Default inline byte budget for `BoundedInlineVec<T, N>` lowering.
 pub const DEFAULT_INLINE_VEC_MAX_BYTES: usize = 512;
 
+/// Certified Wall 2 C-17 bounds-checked indexing primitive path emitted by Stage 6A Rust-0.
+pub const CORE_M0_VERIFIED_INDEX_PATH: &str = "core_m0::verified_index";
+
 /// Optimal physical representation classes selected by Stage 6A Rust-0 codegen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptimalPhysicalRepr {

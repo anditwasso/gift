@@ -145,7 +145,12 @@ fn all_ctors_for_type(env: &TypeEnv, ty: &TypeSig) -> Option<Vec<CtorHead>> {
         }),
         TypeSig::Never => Some(Vec::new()),
         // Infinite constructor spaces:
-        TypeSig::Int | TypeSig::UInt | TypeSig::Dec | TypeSig::Str | TypeSig::Struct(_) => None,
+        TypeSig::Int
+        | TypeSig::UInt
+        | TypeSig::Dec
+        | TypeSig::Str
+        | TypeSig::Struct(_)
+        | TypeSig::TypeVar(_) => None,
     }
 }
 

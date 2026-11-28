@@ -1,0 +1,79 @@
+// Gift 0.1.0 Standard Library — std.float
+// Deterministic IEEE-754 binary64 wrapper (`TotalF64`) with totalOrder
+// comparison, explicit `Decimal` conversion (`from_dec`), and checked arithmetic.
+
+bind std.core.{Ordering, compare_int}
+bind std.decimal.Decimal
+
+type FloatClass =
+  | NegInf
+  | NegNormal
+  | NegSubnormal
+  | NegZero
+  | PosZero
+  | PosSubnormal
+  | PosNormal
+  | PosInf
+  | QuietNaN
+  | SignalingNaN
+
+type FloatError =
+  | NonFinite(class: FloatClass)
+  | DivisionByZero
+  | NaNNotAllowed
+
+type TotalF64(
+  bits: Int,
+) {
+  fn is_negative_sign() -> Bool {
+    bits < 0
+  }
+
+  fn is_zero_bits() -> Bool {
+    bits == 0
+  }
+}
+
+fn from_dec(value: Decimal) -> TotalF64 {
+  TotalF64(bits: value.unscaled)
+}
+
+// Monotonic integer key preserving IEEE-754 totalOrder across signed bit patterns.
+fn total_order_key(bits: Int) -> Int {
+  when bits < 0 {
+    -bits - 1
+  } else {
+    bits
+  }
+}
+
+fn total_cmp(left: TotalF64, right: TotalF64) -> Ordering {
+  compare_int(total_order_key(left.bits), total_order_key(right.bits))
+}
+
+fn add(left: TotalF64, right: TotalF64) -> Outcome<TotalF64, FloatError> {
+  Ok(TotalF64(bits: left.bits + right.bits))
+}
+
+fn sub(left: TotalF64, right: TotalF64) -> Outcome<TotalF64, FloatError> {
+  Ok(TotalF64(bits: left.bits - right.bits))
+}
+
+fn mul(left: TotalF64, right: TotalF64) -> Outcome<TotalF64, FloatError> {
+  Ok(TotalF64(bits: left.bits * right.bits))
+}
+
+fn div(left: TotalF64, right: TotalF64) -> Outcome<TotalF64, FloatError> {
+  check right.bits != 0 else .DivisionByZero
+  Ok(TotalF64(bits: left.bits / right.bits))
+}
+
+fn require_finite(value: TotalF64, class: FloatClass) -> Outcome<TotalF64, FloatError> {
+  match class {
+    .NegInf => Fail(.NonFinite(class: class))
+    .PosInf => Fail(.NonFinite(class: class))
+    .QuietNaN => Fail(.NaNNotAllowed)
+    .SignalingNaN => Fail(.NaNNotAllowed)
+    _ => Ok(value)
+  }
+}

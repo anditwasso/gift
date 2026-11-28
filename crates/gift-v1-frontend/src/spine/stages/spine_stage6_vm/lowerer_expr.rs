@@ -9,23 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::vm_full_compiler::VmOp;
 use crate::{BinOp, Expr};
 
-use super::lowerer::{BlockOutcome, LocalBinding, MAX_INLINE_DEPTH, VmLowerer};
-
-/// Classifies a collection/loop-control intrinsic that the Stage-6 reference
-/// interpreter cannot execute yet, so the failure names the construct instead of
-/// surfacing as a generic `E-VM-UNKNOWN-FN: unknown helper function`.
-fn vm_unsupported_intrinsic(name: &str) -> Option<(&'static str, &'static str)> {
-    match name {
-        "__list" => Some(("COLLECTION", "list literal")),
-        "__map" => Some(("COLLECTION", "map literal")),
-        "__set" => Some(("COLLECTION", "set literal")),
-        "__index" => Some(("COLLECTION", "index expression")),
-        "__index_set" => Some(("COLLECTION", "index assignment")),
-        "break" => Some(("LOOP-CONTROL", "`break`")),
-        "continue" => Some(("LOOP-CONTROL", "`continue`")),
-        _ => None,
-    }
-}
+use super::lowerer::{BlockOutcome, CollectionLayout, LocalBinding, MAX_INLINE_DEPTH, VmLowerer};
 
 impl<'a> VmLowerer<'a> {
     pub(super) fn lower_binop(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr) -> Result<(), String> {
@@ -142,6 +126,7 @@ impl<'a> VmLowerer<'a> {
     pub(super) fn lower_expr_checked(&mut self, expr: &Expr) -> Result<bool, String> {
         match expr {
             Expr::IntLit(v) => {
+                self.last_expr_collection = None;
                 self.builder.emit(VmOp::PushInt(*v));
                 Ok(true)
             }
@@ -150,18 +135,22 @@ impl<'a> VmLowerer<'a> {
                 mantissa,
                 scale: _,
             } => {
+                self.last_expr_collection = None;
                 self.builder.emit(VmOp::PushInt(*mantissa));
                 Ok(true)
             }
             Expr::DurationLit { raw: _, millis } => {
+                self.last_expr_collection = None;
                 self.builder.emit(VmOp::PushInt(*millis));
                 Ok(true)
             }
             Expr::BoolLit(b) => {
+                self.last_expr_collection = None;
                 self.builder.emit(VmOp::PushBool(*b));
                 Ok(true)
             }
             Expr::StrLit(s) => {
+                self.last_expr_collection = None;
                 self.builder.emit(VmOp::LoadStr(s.clone()));
                 Ok(true)
             }
@@ -169,6 +158,7 @@ impl<'a> VmLowerer<'a> {
                 let binding = self.lookup_var(name).ok_or_else(|| {
                     format!("E-VM-UNKNOWN-VAR: reference to unbound variable `{name}`")
                 })?;
+                self.last_expr_collection = self.slot_collections.get(&binding.slot).cloned();
                 self.builder.emit(VmOp::LoadLocal(binding.slot));
                 Ok(true)
             }
@@ -246,12 +236,15 @@ impl<'a> VmLowerer<'a> {
                         .emit(VmOp::LoadStr(name.trim_start_matches('.').to_string()));
                     return Ok(true);
                 }
-                if let Some((code, kind)) = vm_unsupported_intrinsic(name) {
-                    return Err(format!(
-                        "E-VM-UNSUPPORTED-{code}: `{kind}` is not yet supported by the Stage-6 \
-                         reference interpreter (no collection runtime / loop-control lowering); \
-                         it is outside the executable reference subset"
-                    ));
+                match name.as_str() {
+                    "__list" => return self.lower_list_literal(args),
+                    "__map" => return self.lower_map_literal(args),
+                    "__set" => return self.lower_set_literal(args),
+                    "__index" | "__index_get" => return self.lower_index_get(args),
+                    "__index_set" => return self.lower_index_set(args),
+                    "break" => return self.lower_loop_break(),
+                    "continue" => return self.lower_loop_continue(),
+                    _ => {}
                 }
                 self.lower_helper_call(name, args)?;
                 Ok(true)
@@ -446,7 +439,11 @@ impl<'a> VmLowerer<'a> {
         for arg in args {
             let int_range = self.eval_int_range(arg);
             self.lower_expr(arg)?;
+            let col_layout = self.last_expr_collection.take();
             let slot = self.builder.alloc_local();
+            if let Some(layout) = col_layout {
+                self.slot_collections.insert(slot, layout);
+            }
             self.builder.emit(VmOp::StoreLocal(slot));
             arg_slots.push(slot);
             arg_ranges.push(int_range);
@@ -468,8 +465,7 @@ impl<'a> VmLowerer<'a> {
 
         let saved_scopes = std::mem::replace(&mut self.scopes, vec![callee_scope]);
         let saved_ranges = std::mem::replace(&mut self.int_ranges, vec![callee_ranges]);
-        let saved_loop_depth = self.loop_depth;
-        self.loop_depth = 0;
+        let saved_loop_frames = std::mem::take(&mut self.loop_frames);
 
         self.call_stack.push(callee.name.clone());
         self.return_frames.push(Vec::new());
@@ -478,7 +474,7 @@ impl<'a> VmLowerer<'a> {
 
         let ret_jumps = self.return_frames.pop().unwrap_or_default();
         self.call_stack.pop();
-        self.loop_depth = saved_loop_depth;
+        self.loop_frames = saved_loop_frames;
         self.scopes = saved_scopes;
         self.int_ranges = saved_ranges;
 
@@ -497,5 +493,379 @@ impl<'a> VmLowerer<'a> {
         }
 
         Ok(())
+    }
+
+    fn lower_list_literal(&mut self, args: &[Expr]) -> Result<bool, String> {
+        let mut field_names = Vec::with_capacity(args.len().saturating_add(2));
+        self.builder.emit(VmOp::LoadStr("__list".to_string()));
+        field_names.push("__kind".to_string());
+        self.builder.emit(VmOp::PushInt(args.len() as i128));
+        field_names.push("__len".to_string());
+        for (idx, arg) in args.iter().enumerate() {
+            self.lower_expr(arg)?;
+            field_names.push(idx.to_string());
+        }
+        self.builder.emit(VmOp::MakeRecord(field_names));
+        self.last_expr_collection = Some(CollectionLayout::List { len: args.len() });
+        Ok(true)
+    }
+
+    fn lower_map_literal(&mut self, args: &[Expr]) -> Result<bool, String> {
+        if args.len() % 2 != 0 {
+            return Err(format!(
+                "E-VM-MALFORMED-MAP: `__map` requires an even number of key/value arguments, found {}",
+                args.len()
+            ));
+        }
+        let pair_count = args.len() / 2;
+        let mut field_names = Vec::with_capacity(args.len().saturating_add(2));
+        self.builder.emit(VmOp::LoadStr("__map".to_string()));
+        field_names.push("__kind".to_string());
+        self.builder.emit(VmOp::PushInt(pair_count as i128));
+        field_names.push("__len".to_string());
+        for (pair_idx, pair) in args.chunks_exact(2).enumerate() {
+            let Some(k_expr) = pair.first() else {
+                return Err("E-VM-MALFORMED-MAP: missing map key expression".to_string());
+            };
+            let Some(v_expr) = pair.get(1) else {
+                return Err("E-VM-MALFORMED-MAP: missing map value expression".to_string());
+            };
+            self.lower_expr(k_expr)?;
+            field_names.push(format!("__k{pair_idx}"));
+            self.lower_expr(v_expr)?;
+            field_names.push(format!("__v{pair_idx}"));
+        }
+        self.builder.emit(VmOp::MakeRecord(field_names));
+        self.last_expr_collection = Some(CollectionLayout::Map { len: pair_count });
+        Ok(true)
+    }
+
+    fn lower_set_literal(&mut self, args: &[Expr]) -> Result<bool, String> {
+        let mut field_names = Vec::with_capacity(args.len().saturating_add(2));
+        self.builder.emit(VmOp::LoadStr("__set".to_string()));
+        field_names.push("__kind".to_string());
+        self.builder.emit(VmOp::PushInt(args.len() as i128));
+        field_names.push("__len".to_string());
+        for (idx, arg) in args.iter().enumerate() {
+            self.lower_expr(arg)?;
+            field_names.push(idx.to_string());
+        }
+        self.builder.emit(VmOp::MakeRecord(field_names));
+        self.last_expr_collection = Some(CollectionLayout::Set { len: args.len() });
+        Ok(true)
+    }
+
+    fn emit_collection_index_get(
+        &mut self,
+        col_slot: usize,
+        idx_slot: usize,
+        layout: &CollectionLayout,
+    ) -> Result<(), String> {
+        match layout {
+            CollectionLayout::List { len } => {
+                let mut end_jumps = Vec::with_capacity(*len);
+                for k in 0..*len {
+                    self.builder.emit(VmOp::LoadLocal(idx_slot));
+                    self.builder.emit(VmOp::PushInt(k as i128));
+                    self.builder.emit(VmOp::CmpEq);
+                    let next_jmp = self.builder.emit(VmOp::JumpIfFalse(0));
+                    self.builder.emit(VmOp::LoadLocal(col_slot));
+                    self.builder.emit(VmOp::GetField(k.to_string()));
+                    let end_jmp = self.builder.emit(VmOp::Jump(0));
+                    end_jumps.push(end_jmp);
+                    let next_pc = self.builder.current_pc();
+                    self.builder.patch_jump(next_jmp, next_pc);
+                }
+                // Bounds-checked zero-panic trap on out-of-range index.
+                self.builder.emit(VmOp::LoadLocal(col_slot));
+                self.builder
+                    .emit(VmOp::GetField("__index_out_of_bounds__".to_string()));
+                let end_pc = self.builder.current_pc();
+                for jmp in end_jumps {
+                    self.builder.patch_jump(jmp, end_pc);
+                }
+                Ok(())
+            }
+            CollectionLayout::Map { len } => {
+                // Scan in reverse so later overwrites win (BTreeMap::insert semantics).
+                let mut end_jumps = Vec::with_capacity(*len);
+                for k in (0..*len).rev() {
+                    self.builder.emit(VmOp::LoadLocal(col_slot));
+                    self.builder.emit(VmOp::GetField(format!("__k{k}")));
+                    self.builder.emit(VmOp::LoadLocal(idx_slot));
+                    self.builder.emit(VmOp::CmpEq);
+                    let next_jmp = self.builder.emit(VmOp::JumpIfFalse(0));
+                    self.builder.emit(VmOp::LoadLocal(col_slot));
+                    self.builder.emit(VmOp::GetField(format!("__v{k}")));
+                    let end_jmp = self.builder.emit(VmOp::Jump(0));
+                    end_jumps.push(end_jmp);
+                    let next_pc = self.builder.current_pc();
+                    self.builder.patch_jump(next_jmp, next_pc);
+                }
+                self.builder.emit(VmOp::LoadLocal(col_slot));
+                self.builder
+                    .emit(VmOp::GetField("__map_key_not_found__".to_string()));
+                let end_pc = self.builder.current_pc();
+                for jmp in end_jumps {
+                    self.builder.patch_jump(jmp, end_pc);
+                }
+                Ok(())
+            }
+            CollectionLayout::Set { len } => {
+                let mut end_jumps = Vec::with_capacity(*len);
+                for k in 0..*len {
+                    self.builder.emit(VmOp::LoadLocal(col_slot));
+                    self.builder.emit(VmOp::GetField(k.to_string()));
+                    self.builder.emit(VmOp::LoadLocal(idx_slot));
+                    self.builder.emit(VmOp::CmpEq);
+                    let next_jmp = self.builder.emit(VmOp::JumpIfFalse(0));
+                    self.builder.emit(VmOp::PushBool(true));
+                    let end_jmp = self.builder.emit(VmOp::Jump(0));
+                    end_jumps.push(end_jmp);
+                    let next_pc = self.builder.current_pc();
+                    self.builder.patch_jump(next_jmp, next_pc);
+                }
+                self.builder.emit(VmOp::PushBool(false));
+                let end_pc = self.builder.current_pc();
+                for jmp in end_jumps {
+                    self.builder.patch_jump(jmp, end_pc);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn lower_index_get(&mut self, args: &[Expr]) -> Result<bool, String> {
+        let (Some(target_expr), Some(index_expr)) = (args.first(), args.get(1)) else {
+            return Err(format!(
+                "E-VM-INDEX-ARITY: `__index` requires 2 arguments, found {}",
+                args.len()
+            ));
+        };
+        if args.len() != 2 {
+            return Err(format!(
+                "E-VM-INDEX-ARITY: `__index` requires 2 arguments, found {}",
+                args.len()
+            ));
+        }
+
+        self.lower_expr(target_expr)?;
+        let Some(layout) = self.last_expr_collection.take() else {
+            return Err(
+                "E-VM-INDEX-TARGET: `__index` target is not a statically tracked list/map/set collection"
+                    .to_string(),
+            );
+        };
+        let col_slot = self.builder.alloc_local();
+        self.builder.emit(VmOp::StoreLocal(col_slot));
+
+        self.lower_expr(index_expr)?;
+        let idx_slot = self.builder.alloc_local();
+        self.builder.emit(VmOp::StoreLocal(idx_slot));
+
+        self.emit_collection_index_get(col_slot, idx_slot, &layout)?;
+        self.last_expr_collection = None;
+        Ok(true)
+    }
+
+    fn lower_index_set(&mut self, args: &[Expr]) -> Result<bool, String> {
+        let (Some(target_expr), Some(val_expr)) = (args.first(), args.get(1)) else {
+            return Err(format!(
+                "E-VM-INDEX-SET-ARITY: `__index_set` requires 2 or 3 arguments, found {}",
+                args.len()
+            ));
+        };
+        if args.len() > 3 {
+            return Err(format!(
+                "E-VM-INDEX-SET-ARITY: `__index_set` requires 2 or 3 arguments, found {}",
+                args.len()
+            ));
+        }
+
+        let (var_name, index_expr) = match target_expr {
+            Expr::Call {
+                name,
+                args: idx_args,
+            } if (name == "__index" || name == "__index_get") && idx_args.len() == 2 => {
+                match (idx_args.first(), idx_args.get(1)) {
+                    (Some(Expr::Var(v)), Some(idx_e)) => (v.as_str(), idx_e),
+                    _ => {
+                        return Err(
+                            "E-VM-INDEX-SET-TARGET: `__index_set` target must be a local variable index expression `xs[i]`"
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+            _ => {
+                return Err(
+                    "E-VM-INDEX-SET-TARGET: `__index_set` target must be an `__index(xs, i)` expression"
+                        .to_string(),
+                );
+            }
+        };
+
+        let binding = self.lookup_var(var_name).ok_or_else(|| {
+            format!("E-VM-UNKNOWN-VAR: index assignment to undeclared variable `{var_name}`")
+        })?;
+        let layout = self
+            .slot_collections
+            .get(&binding.slot)
+            .cloned()
+            .ok_or_else(|| {
+                format!(
+                    "E-VM-INDEX-SET-TARGET: variable `{var_name}` is not a tracked list/map collection"
+                )
+            })?;
+
+        self.lower_expr(index_expr)?;
+        let idx_slot = self.builder.alloc_local();
+        self.builder.emit(VmOp::StoreLocal(idx_slot));
+
+        let compound_op = match args.get(2) {
+            Some(Expr::StrLit(op)) => Some(op.as_str()),
+            Some(_) => {
+                return Err(
+                    "E-VM-INDEX-SET-OP: invalid compound operator tag in `__index_set`".to_string(),
+                );
+            }
+            None => None,
+        };
+
+        let val_slot = self.builder.alloc_local();
+        match compound_op {
+            Some("+=") => {
+                self.emit_collection_index_get(binding.slot, idx_slot, &layout)?;
+                self.lower_expr(val_expr)?;
+                self.builder.emit(VmOp::CheckedAdd);
+                self.builder.emit(VmOp::StoreLocal(val_slot));
+            }
+            Some("-=") => {
+                self.emit_collection_index_get(binding.slot, idx_slot, &layout)?;
+                self.lower_expr(val_expr)?;
+                self.builder.emit(VmOp::CheckedSub);
+                self.builder.emit(VmOp::StoreLocal(val_slot));
+            }
+            None | Some("=") => {
+                self.lower_expr(val_expr)?;
+                self.builder.emit(VmOp::StoreLocal(val_slot));
+            }
+            Some(other) => {
+                return Err(format!(
+                    "E-VM-INDEX-SET-OP: unsupported compound operator `{other}` in `__index_set`"
+                ));
+            }
+        }
+
+        match layout {
+            CollectionLayout::List { len } => {
+                // Bounds check: trap if idx < 0 or idx >= len.
+                self.builder.emit(VmOp::LoadLocal(idx_slot));
+                self.builder.emit(VmOp::PushInt(0));
+                self.builder.emit(VmOp::CmpLt);
+                let non_neg_jmp = self.builder.emit(VmOp::JumpIfFalse(0));
+                self.builder.emit(VmOp::LoadLocal(binding.slot));
+                self.builder
+                    .emit(VmOp::GetField("__index_out_of_bounds__".to_string()));
+                let non_neg_pc = self.builder.current_pc();
+                self.builder.patch_jump(non_neg_jmp, non_neg_pc);
+
+                self.builder.emit(VmOp::LoadLocal(idx_slot));
+                self.builder.emit(VmOp::PushInt(len as i128));
+                self.builder.emit(VmOp::CmpLt);
+                let oob_hi_jmp = self.builder.emit(VmOp::JumpIfFalse(0));
+                let in_bounds_jmp = self.builder.emit(VmOp::Jump(0));
+                let oob_hi_pc = self.builder.current_pc();
+                self.builder.patch_jump(oob_hi_jmp, oob_hi_pc);
+                self.builder.emit(VmOp::LoadLocal(binding.slot));
+                self.builder
+                    .emit(VmOp::GetField("__index_out_of_bounds__".to_string()));
+                let in_bounds_pc = self.builder.current_pc();
+                self.builder.patch_jump(in_bounds_jmp, in_bounds_pc);
+
+                let mut field_names = Vec::with_capacity(len.saturating_add(2));
+                self.builder.emit(VmOp::LoadStr("__list".to_string()));
+                field_names.push("__kind".to_string());
+                self.builder.emit(VmOp::PushInt(len as i128));
+                field_names.push("__len".to_string());
+                for k in 0..len {
+                    self.builder.emit(VmOp::LoadLocal(idx_slot));
+                    self.builder.emit(VmOp::PushInt(k as i128));
+                    self.builder.emit(VmOp::CmpEq);
+                    let keep_jmp = self.builder.emit(VmOp::JumpIfFalse(0));
+                    self.builder.emit(VmOp::LoadLocal(val_slot));
+                    let done_jmp = self.builder.emit(VmOp::Jump(0));
+                    let keep_pc = self.builder.current_pc();
+                    self.builder.patch_jump(keep_jmp, keep_pc);
+                    self.builder.emit(VmOp::LoadLocal(binding.slot));
+                    self.builder.emit(VmOp::GetField(k.to_string()));
+                    let done_pc = self.builder.current_pc();
+                    self.builder.patch_jump(done_jmp, done_pc);
+                    field_names.push(k.to_string());
+                }
+                self.builder.emit(VmOp::MakeRecord(field_names));
+                self.builder.emit(VmOp::StoreLocal(binding.slot));
+            }
+            CollectionLayout::Map { len } => {
+                let new_len = len.saturating_add(1);
+                let mut field_names = Vec::with_capacity(new_len.saturating_mul(2).saturating_add(2));
+                self.builder.emit(VmOp::LoadStr("__map".to_string()));
+                field_names.push("__kind".to_string());
+                self.builder.emit(VmOp::PushInt(new_len as i128));
+                field_names.push("__len".to_string());
+                for k in 0..len {
+                    let k_field = format!("__k{k}");
+                    let v_field = format!("__v{k}");
+                    self.builder.emit(VmOp::LoadLocal(binding.slot));
+                    self.builder.emit(VmOp::GetField(k_field.clone()));
+                    field_names.push(k_field);
+                    self.builder.emit(VmOp::LoadLocal(binding.slot));
+                    self.builder.emit(VmOp::GetField(v_field.clone()));
+                    field_names.push(v_field);
+                }
+                self.builder.emit(VmOp::LoadLocal(idx_slot));
+                field_names.push(format!("__k{len}"));
+                self.builder.emit(VmOp::LoadLocal(val_slot));
+                field_names.push(format!("__v{len}"));
+                self.builder.emit(VmOp::MakeRecord(field_names));
+                self.builder.emit(VmOp::StoreLocal(binding.slot));
+                self.slot_collections
+                    .insert(binding.slot, CollectionLayout::Map { len: new_len });
+            }
+            CollectionLayout::Set { .. } => {
+                return Err(format!(
+                    "E-VM-SET-INDEX-SET: cannot perform index assignment on set `{var_name}`"
+                ));
+            }
+        }
+
+        // Emit unit value so enclosing `Stmt::Expr` cleanly stores into `discard_slot`.
+        self.builder.emit(VmOp::PushInt(0));
+        self.last_expr_collection = None;
+        Ok(true)
+    }
+
+    fn lower_loop_break(&mut self) -> Result<bool, String> {
+        if self.loop_frames.is_empty() {
+            return Err("E-VM-BREAK-OUTSIDE-LOOP: `break` used outside a loop".to_string());
+        }
+        let jmp_pc = self.builder.emit(VmOp::Jump(0));
+        if let Some(frame) = self.loop_frames.last_mut() {
+            frame.break_jumps.push(jmp_pc);
+        }
+        self.last_expr_collection = None;
+        Ok(false)
+    }
+
+    fn lower_loop_continue(&mut self) -> Result<bool, String> {
+        if self.loop_frames.is_empty() {
+            return Err("E-VM-CONTINUE-OUTSIDE-LOOP: `continue` used outside a loop".to_string());
+        }
+        let jmp_pc = self.builder.emit(VmOp::Jump(0));
+        if let Some(frame) = self.loop_frames.last_mut() {
+            frame.continue_jumps.push(jmp_pc);
+        }
+        self.last_expr_collection = None;
+        Ok(false)
     }
 }

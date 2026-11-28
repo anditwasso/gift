@@ -165,6 +165,54 @@ fn async_worker(await_count: Int) -> Str {
     }
 
     #[test]
+    fn emits_actionable_fixit_hints_for_newcomer_body_mistakes() {
+        let src = r#"
+fn demo(x: Int) -> Int {
+    let a = x + 1
+    var b = a + 2
+    if b > 0 {
+        println!("ok")
+        return b
+    }
+    while b > 0 {
+        b -= 1
+    }
+    b
+}
+"#;
+        let Err(errs) = validate_p1_zero_overload_surface(src) else {
+            panic!("expected newcomer Fix-It violations");
+        };
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-LEGACY-LET:") && e.contains("`bind`")),
+            "missing let->bind Fix-It: {errs:?}"
+        );
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-LEGACY-VAR:") && e.contains("`bind`")),
+            "missing var->bind Fix-It: {errs:?}"
+        );
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-LEGACY-IF:") && e.contains("`when`")),
+            "missing if->when Fix-It: {errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-LEGACY-PRINTLN:") && e.contains("Console.write_line")),
+            "missing println!->Console.write_line Fix-It: {errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-LEGACY-RETURN:") && e.contains("tail expression")),
+            "missing return Fix-It: {errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-LEGACY-WHILE:") && e.contains("`for <cond> by <rank>`")),
+            "missing while->for Fix-It: {errs:?}"
+        );
+    }
+
+    #[test]
     fn rust0_quality_contract_enforces_zero_async_await_and_explicit_lifetimes() {
         use crate::spine_driver::enforce_final_rust0_quality_contract;
 

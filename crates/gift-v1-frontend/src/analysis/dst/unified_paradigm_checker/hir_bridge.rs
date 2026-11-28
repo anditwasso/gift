@@ -18,7 +18,11 @@ use super::model::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HirVarKind {
-    Immutable,
+    /// Read-only function parameter (never mutable anywhere under M2:50).
+    ReadOnlyParam,
+    /// Local `bind` (`Stmt::Let`); may be accumulated inside a bounded `for` loop
+    /// (`<-`/`+=`/`-=`), while forbidding non-loop `<-` rebind outside `for`.
+    LocalBind,
     OuterVar,
     LoopSlot,
     InductionVar,
@@ -27,9 +31,12 @@ enum HirVarKind {
 struct HirLoweringCtx<'a> {
     file: &'a str,
     enum_names: BTreeSet<String>,
+    unit_names: BTreeSet<String>,
+    record_names: BTreeSet<String>,
     record_fields: BTreeMap<String, BTreeMap<String, TypeSig>>,
     fn_decls: BTreeMap<String, &'a crate::FnDecl>,
     effect_op_rets: BTreeMap<(String, String), TypeSig>,
+    active_type_params: BTreeSet<String>,
     scopes: Vec<BTreeMap<String, (TypeSig, HirVarKind)>>,
     loop_depth: usize,
 }
@@ -37,11 +44,27 @@ struct HirLoweringCtx<'a> {
 impl<'a> HirLoweringCtx<'a> {
     fn new(file: &'a str, program: &'a crate::Program) -> Self {
         let enum_names: BTreeSet<String> = program.enums.iter().map(|e| e.name.clone()).collect();
+        let unit_names: BTreeSet<String> = program
+            .records
+            .iter()
+            .filter(|r| r.is_unit)
+            .map(|r| r.name.clone())
+            .collect();
+        let record_names: BTreeSet<String> = program
+            .records
+            .iter()
+            .filter(|r| !r.is_unit)
+            .map(|r| r.name.clone())
+            .collect();
+        let empty_tp = BTreeSet::new();
         let mut record_fields: BTreeMap<String, BTreeMap<String, TypeSig>> = BTreeMap::new();
         for rec in &program.records {
             let mut fields = BTreeMap::new();
             for f in &rec.fields {
-                fields.insert(f.name.clone(), lower_hir_type(&f.ty, &enum_names));
+                fields.insert(
+                    f.name.clone(),
+                    lower_hir_type(&f.ty, &enum_names, &unit_names, &record_names, &empty_tp),
+                );
             }
             record_fields.insert(rec.name.clone(), fields);
         }
@@ -54,19 +77,38 @@ impl<'a> HirLoweringCtx<'a> {
             for op in &eff.ops {
                 effect_op_rets.insert(
                     (eff.name.clone(), op.name.clone()),
-                    lower_hir_type(&op.ret_ty, &enum_names),
+                    lower_hir_type(
+                        &op.ret_ty,
+                        &enum_names,
+                        &unit_names,
+                        &record_names,
+                        &empty_tp,
+                    ),
                 );
             }
         }
         Self {
             file,
             enum_names,
+            unit_names,
+            record_names,
             record_fields,
             fn_decls,
             effect_op_rets,
+            active_type_params: BTreeSet::new(),
             scopes: vec![BTreeMap::new()],
             loop_depth: 0,
         }
+    }
+
+    fn lower_ty(&self, ty: &crate::Type) -> TypeSig {
+        lower_hir_type(
+            ty,
+            &self.enum_names,
+            &self.unit_names,
+            &self.record_names,
+            &self.active_type_params,
+        )
     }
 
     fn span_of(&self, span: crate::Span) -> SourceSpan {
@@ -97,16 +139,21 @@ impl<'a> HirLoweringCtx<'a> {
     }
 
     fn lower_function(&mut self, func: &crate::FnDecl) -> FnItem {
+        let prev_type_params = std::mem::replace(
+            &mut self.active_type_params,
+            func.type_params.iter().cloned().collect(),
+        );
         self.push_scope();
         let mut params = Vec::with_capacity(func.params.len());
         for p in &func.params {
-            let sig = lower_hir_type(&p.ty, &self.enum_names);
-            self.declare(p.name.clone(), sig.clone(), HirVarKind::Immutable);
+            let sig = self.lower_ty(&p.ty);
+            self.declare(p.name.clone(), sig.clone(), HirVarKind::ReadOnlyParam);
             params.push((p.name.clone(), sig));
         }
-        let ret = lower_hir_type(&func.ret_ty, &self.enum_names);
+        let ret = self.lower_ty(&func.ret_ty);
         let (body, _) = self.lower_block(&func.body);
         self.pop_scope();
+        self.active_type_params = prev_type_params;
         FnItem {
             name: func.name.clone(),
             receiver: ReceiverKind::None,
@@ -166,11 +213,11 @@ impl<'a> HirLoweringCtx<'a> {
             } => {
                 let (val_expr, val_ty) = self.lower_expr(value, *span);
                 let decl_ty = match ty {
-                    Some(ann) => lower_hir_type(ann, &self.enum_names),
+                    Some(ann) => self.lower_ty(ann),
                     None => val_ty,
                 };
-                self.declare(name.clone(), decl_ty.clone(), HirVarKind::Immutable);
-                out.push(Stmt::Let {
+                self.declare(name.clone(), decl_ty.clone(), HirVarKind::LocalBind);
+                out.push(Stmt::DeclLocalAccum {
                     name: name.clone(),
                     ty: decl_ty,
                     value: val_expr,
@@ -185,7 +232,7 @@ impl<'a> HirLoweringCtx<'a> {
             } => {
                 let (val_expr, val_ty) = self.lower_expr(value, *span);
                 let decl_ty = match ty {
-                    Some(ann) => lower_hir_type(ann, &self.enum_names),
+                    Some(ann) => self.lower_ty(ann),
                     None => val_ty,
                 };
                 if self.loop_depth > 0 {
@@ -209,7 +256,12 @@ impl<'a> HirLoweringCtx<'a> {
             crate::Stmt::Assign { name, value, span } => {
                 let target_kind = self.lookup(name).map(|(_, k)| k);
                 match target_kind {
-                    Some(HirVarKind::LoopSlot | HirVarKind::InductionVar) => {
+                    Some(
+                        HirVarKind::LoopSlot
+                        | HirVarKind::InductionVar
+                        | HirVarKind::LocalBind
+                        | HirVarKind::ReadOnlyParam,
+                    ) => {
                         let (op, rhs_expr) = match value {
                             crate::Expr::BinOp {
                                 op: crate::BinOp::Add | crate::BinOp::CheckedAdd,
@@ -236,19 +288,6 @@ impl<'a> HirLoweringCtx<'a> {
                             target: name.clone(),
                             op,
                             value: rhs_expr,
-                            span: self.span_of(*span),
-                        });
-                    }
-                    Some(HirVarKind::Immutable) => {
-                        // M2:50 forbids mutating an outer read-only parameter with
-                        // `<-` / `+=` / `-=`. Emit the update so the checker can
-                        // report `E-PAR-IMMUTABLE-REBIND` instead of silently
-                        // dropping the write effect here.
-                        let (v, _) = self.lower_expr(value, *span);
-                        out.push(Stmt::SlotUpdate {
-                            target: name.clone(),
-                            op: SlotUpdateOp::Assign,
-                            value: v,
                             span: self.span_of(*span),
                         });
                     }
@@ -343,6 +382,10 @@ impl<'a> HirLoweringCtx<'a> {
                     },
                     ty,
                 ),
+                None if name == "None" => {
+                    let ty = TypeSig::Enum("Option".to_string());
+                    (Expr::TypedVal(ty.clone()), ty)
+                }
                 None => (Expr::TypedVal(TypeSig::Never), TypeSig::Never),
             },
             crate::Expr::UnaryNeg(inner) => {
@@ -440,7 +483,7 @@ impl<'a> HirLoweringCtx<'a> {
                 let ret_ty = match self.fn_decls.get(name) {
                     Some(callee) => {
                         if callee.type_params.is_empty() {
-                            lower_hir_type(&callee.ret_ty, &self.enum_names)
+                            self.lower_ty(&callee.ret_ty)
                         } else {
                             let mut subst: BTreeMap<String, TypeSig> = BTreeMap::new();
                             for (param, arg_ty) in callee.params.iter().zip(&arg_tys) {
@@ -454,13 +497,29 @@ impl<'a> HirLoweringCtx<'a> {
                             if let crate::Type::Named(ret_name) = &callee.ret_ty
                                 && callee.type_params.contains(ret_name)
                             {
-                                subst.get(ret_name).cloned().unwrap_or(TypeSig::Never)
+                                subst
+                                    .get(ret_name)
+                                    .cloned()
+                                    .unwrap_or_else(|| TypeSig::TypeVar(ret_name.clone()))
                             } else {
-                                lower_hir_type(&callee.ret_ty, &self.enum_names)
+                                let callee_tp: BTreeSet<String> =
+                                    callee.type_params.iter().cloned().collect();
+                                lower_hir_type(
+                                    &callee.ret_ty,
+                                    &self.enum_names,
+                                    &self.unit_names,
+                                    &self.record_names,
+                                    &callee_tp,
+                                )
                             }
                         }
                     }
-                    None => TypeSig::Never,
+                    None => match name.as_str() {
+                        "Ok" | "Err" => TypeSig::Enum("Outcome".to_string()),
+                        "Some" => TypeSig::Enum("Option".to_string()),
+                        other if self.unit_names.contains(other) => TypeSig::Int,
+                        _ => TypeSig::Never,
+                    },
                 };
 
                 let stmts: Vec<Stmt> = lowered_args.into_iter().map(Stmt::Expr).collect();
@@ -503,7 +562,11 @@ impl<'a> HirLoweringCtx<'a> {
                     let (le, _) = self.lower_expr(val, span);
                     stmts.push(Stmt::Expr(le));
                 }
-                let ty = TypeSig::Struct(type_name.clone());
+                let ty = if self.unit_names.contains(type_name) {
+                    TypeSig::Int
+                } else {
+                    TypeSig::Struct(type_name.clone())
+                };
                 (
                     Expr::Block {
                         stmts,
@@ -536,6 +599,12 @@ impl<'a> HirLoweringCtx<'a> {
             crate::Expr::EnumVariant { enum_name, variant } => {
                 if self.enum_names.contains(enum_name) {
                     let ty = TypeSig::Enum(enum_name.clone());
+                    (Expr::TypedVal(ty.clone()), ty)
+                } else if matches!(enum_name.as_str(), "Outcome" | "Result") {
+                    let ty = TypeSig::Enum("Outcome".to_string());
+                    (Expr::TypedVal(ty.clone()), ty)
+                } else if enum_name == "Option" {
+                    let ty = TypeSig::Enum("Option".to_string());
                     (Expr::TypedVal(ty.clone()), ty)
                 } else if let Some((TypeSig::Struct(rec_name), _)) = self.lookup(enum_name) {
                     let field_ty = self
@@ -584,19 +653,48 @@ impl<'a> HirLoweringCtx<'a> {
     }
 }
 
-fn lower_hir_type(ty: &crate::Type, enum_names: &BTreeSet<String>) -> TypeSig {
+fn is_single_upper_type_param(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_uppercase())
+}
+
+fn lower_hir_type(
+    ty: &crate::Type,
+    enum_names: &BTreeSet<String>,
+    unit_names: &BTreeSet<String>,
+    record_names: &BTreeSet<String>,
+    type_params: &BTreeSet<String>,
+) -> TypeSig {
     match ty {
         crate::Type::Int => TypeSig::Int,
         crate::Type::Bool => TypeSig::Bool,
         crate::Type::Named(name) => match name.as_str() {
-            "Int" | "Decimal" | "Duration" => TypeSig::Int,
+            "Int" | "I8" | "I16" | "I32" | "I64" | "I128" | "U8" | "U16" | "U32" | "U64"
+            | "U128" | "Decimal" | "Duration" | "TotalF64" | "Timestamp" | "Instant" => {
+                TypeSig::Int
+            }
             "Bool" => TypeSig::Bool,
             "String" | "Text" | "Str" => TypeSig::Str,
             "Unit" => TypeSig::Unit,
+            "Never" => TypeSig::Never,
+            "Outcome" | "Result" => TypeSig::Enum("Outcome".to_string()),
+            "Option" => TypeSig::Enum("Option".to_string()),
+            other if unit_names.contains(other) => TypeSig::Int,
             other if enum_names.contains(other) => TypeSig::Enum(other.to_string()),
+            other
+                if type_params.contains(other)
+                    || (is_single_upper_type_param(other) && !record_names.contains(other)) =>
+            {
+                TypeSig::TypeVar(other.to_string())
+            }
             other => TypeSig::Struct(other.to_string()),
         },
-        crate::Type::Generic { name, .. } => TypeSig::Struct(name.clone()),
+        crate::Type::Generic { name, .. } => match name.as_str() {
+            "Outcome" | "Result" => TypeSig::Enum("Outcome".to_string()),
+            "Option" => TypeSig::Enum("Option".to_string()),
+            "Decimal" => TypeSig::Int,
+            _ => TypeSig::Struct(name.clone()),
+        },
     }
 }
 
@@ -608,6 +706,32 @@ pub fn check_hir_with_final_paradigm(
     program: &crate::Program,
 ) -> Vec<UnifiedDiagnostic> {
     let mut env = TypeEnv::new();
+    env.register_enum(
+        "Outcome",
+        vec![
+            CtorSig {
+                name: "Ok".to_string(),
+                field_types: Vec::new(),
+            },
+            CtorSig {
+                name: "Err".to_string(),
+                field_types: Vec::new(),
+            },
+        ],
+    );
+    env.register_enum(
+        "Option",
+        vec![
+            CtorSig {
+                name: "Some".to_string(),
+                field_types: Vec::new(),
+            },
+            CtorSig {
+                name: "None".to_string(),
+                field_types: Vec::new(),
+            },
+        ],
+    );
     for en in &program.enums {
         let ctors = en
             .variants

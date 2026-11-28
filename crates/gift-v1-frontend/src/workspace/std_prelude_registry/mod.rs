@@ -3,7 +3,7 @@
 // @spec(SPEC-M4)
 // @spec(ADR-073:EB-3)
 
-//! Canonical `std.prelude` and 34-Module `std.*` Static Signature Registry for Gift 0.1.0.
+//! Canonical `std.prelude` and 37-Module `std.*` Static Signature Registry for Gift 0.1.0.
 //!
 //! Provides a strictly deterministic, zero-`unsafe` static registry of:
 //!
@@ -15,8 +15,8 @@
 //!   Zero-keyword deterministic bounded iteration method combinators
 //!   (`DETERMINISTIC_ITER_COMBINATORS`)
 //!
-//!   All 34 on-disk `std.*` modules: 30 canonical modules plus `std.ffi` and `std.test`
-//!   helpers and the 2 core kernel modules (`std.core`, `std.security`)
+//!   All 37 on-disk `std.*` modules: 30 canonical modules plus 4 helper modules
+//!   (`std.ffi`, `std.test`, `std.console`, `std.fs`) and 3 core kernel modules (`std.core`, `std.security`, `std.float`)
 //!
 //!   Layer-2 function signatures (`StdFnSig`) encoding required effect capabilities
 //!   and taint-boundary (`returns_untrusted`) contracts.
