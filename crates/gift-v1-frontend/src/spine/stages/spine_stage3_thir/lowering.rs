@@ -6,6 +6,28 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use super::diagnostics::{
+    ERR_E_COH_UNKNOWN_METHOD,
+    ERR_E_COH_UNKNOWN_PROTOCOL,
+    ERR_E_EFF_CONTAINMENT,
+    ERR_E_EFF_PURE_VIOLATION,
+    ERR_E_LIT_DECIMAL_INVALID,
+    ERR_E_LIT_DECIMAL_SCALE_MISMATCH,
+    ERR_E_LIT_DURATION_INVALID,
+    ERR_E_LIT_UNIT_MISMATCH,
+    ERR_E_NAM_DUPLICATE,
+    ERR_E_NAM_UNDEFINED,
+    ERR_E_PAT_NONEXHAUSTIVE,
+    ERR_E_TYP_ARITY_MISMATCH,
+    ERR_E_TYP_MISMATCH,
+    ERR_E_TYP_UNKNOWN_FIELD,
+    ERR_E_TYP_UNKNOWN_VARIANT,
+    ERR_E_VER_DIV_ZERO,
+};
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_TYP_MISSING_FIELD,
+    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
+};
 
 // ============================================================================
 // Bidirectional Inference Helpers & Per-Function Scope
@@ -1184,7 +1206,7 @@ impl<'a> FnLowerCtx<'a> {
                         None => {
                             let _ = self.infer_expr(&env, value, *span, scope);
                             self.diags.push(ThirDiagnostic::new(
-                                "E-NAM-UNDEFINED",
+                                ERR_E_NAM_UNDEFINED,
                                 *span,
                                 format!("undefined variable `{name}` in assignment"),
                                 vec![
@@ -1288,7 +1310,7 @@ impl<'a> FnLowerCtx<'a> {
 
             let (code, fix_hint) = match &row_err {
                 RowSolveError::PureViolation(_) => (
-                    "E-EFF-PURE-VIOLATION",
+                    ERR_E_EFF_PURE_VIOLATION,
                     format!(
                         "Add `with {}` to function `{}` or move the effectful call out of pure code.",
                         join_effect_set(missing_for_hint),
@@ -1296,7 +1318,7 @@ impl<'a> FnLowerCtx<'a> {
                     ),
                 ),
                 RowSolveError::UnhandledEffect(_) | RowSolveError::RowUnificationConflict(_) => (
-                    "E-EFF-CONTAINMENT",
+                    ERR_E_EFF_CONTAINMENT,
                     format!(
                         "Extend `{}`'s `with` clause to include `{}` or handle the effect locally.",
                         self.current_fn.name,
@@ -1378,7 +1400,7 @@ impl<'a> FnLowerCtx<'a> {
                 );
                 if requires_same_scale && scale_l != scale_r {
                     self.diags.push(ThirDiagnostic::new(
-                        "E-LIT-DECIMAL-SCALE-MISMATCH",
+                        ERR_E_LIT_DECIMAL_SCALE_MISMATCH,
                         span,
                         format!(
                             "fixed-point decimal scale mismatch in `{op:?}`: `{raw_l}` (scale {scale_l}) vs `{raw_r}` (scale {scale_r})"
@@ -1399,7 +1421,7 @@ impl<'a> FnLowerCtx<'a> {
             (Expr::DecimalLit { raw: dec_raw, .. }, Expr::DurationLit { raw: dur_raw, .. })
             | (Expr::DurationLit { raw: dur_raw, .. }, Expr::DecimalLit { raw: dec_raw, .. }) => {
                 self.diags.push(ThirDiagnostic::new(
-                    "E-LIT-UNIT-MISMATCH",
+                    ERR_E_LIT_UNIT_MISMATCH,
                     span,
                     format!(
                         "unit dimension mismatch in `{op:?}`: cannot combine decimal `{dec_raw}` with duration `{dur_raw}`"
@@ -1467,7 +1489,7 @@ impl<'a> FnLowerCtx<'a> {
                     && *scale > 18
                 {
                     self.diags.push(ThirDiagnostic::new(
-                        "E-LIT-DECIMAL-INVALID",
+                        ERR_E_LIT_DECIMAL_INVALID,
                         span,
                         format!(
                             "decimal literal `{raw}` has scale {scale}, exceeding maximum supported scale 18"
@@ -1510,7 +1532,7 @@ impl<'a> FnLowerCtx<'a> {
             } => {
                 if *scale > 18 {
                     self.diags.push(ThirDiagnostic::new(
-                        "E-LIT-DECIMAL-INVALID",
+                        ERR_E_LIT_DECIMAL_INVALID,
                         span,
                         format!(
                             "decimal literal `{raw}` has scale {scale}, exceeding maximum supported scale 18"
@@ -1530,7 +1552,7 @@ impl<'a> FnLowerCtx<'a> {
             Expr::DurationLit { raw, millis } => {
                 if *millis < 0 {
                     self.diags.push(ThirDiagnostic::new(
-                        "E-LIT-DURATION-INVALID",
+                        ERR_E_LIT_DURATION_INVALID,
                         span,
                         format!("duration literal `{raw}` cannot have negative milliseconds ({millis})"),
                         vec![
@@ -1710,7 +1732,7 @@ impl<'a> FnLowerCtx<'a> {
                                 "%"
                             };
                             self.diags.push(ThirDiagnostic::new(
-                                "E-VER-DIV-ZERO",
+                                ERR_E_VER_DIV_ZERO,
                                 span,
                                 format!(
                                     "division by literal zero in `{op_sym}`: divisor must be provably non-zero"
@@ -1867,7 +1889,7 @@ impl<'a> FnLowerCtx<'a> {
                 let Some(scheme) = env.get(name).cloned() else {
                     if is_forbidden_runtime_type_inspect(name) {
                         self.diags.push(ThirDiagnostic::new(
-                            "E-TYP-NO-RUNTIME-TYPE-INSPECT",
+                            ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
                             span,
                             format!(
                                 "runtime type inspection `{name}` is forbidden in Gift v1.0"
@@ -1882,7 +1904,7 @@ impl<'a> FnLowerCtx<'a> {
                         return self.engine.fresh_var();
                     }
                     self.diags.push(ThirDiagnostic::new(
-                        "E-NAM-UNDEFINED",
+                        ERR_E_NAM_UNDEFINED,
                         span,
                         format!("undefined function `{name}`"),
                         vec![
@@ -1967,7 +1989,7 @@ impl<'a> FnLowerCtx<'a> {
 
                         if params.len() != arg_tys.len() {
                             self.diags.push(ThirDiagnostic::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 span,
                                 format!(
                                     "function `{name}` expects {} argument(s), found {}",
@@ -2031,7 +2053,7 @@ impl<'a> FnLowerCtx<'a> {
                                     all_concrete = false;
                                     if self.strict_protocol_coherence {
                                         self.diags.push(ThirDiagnostic::new(
-                                            "E-TYP-ARITY-MISMATCH",
+                                            ERR_E_TYP_ARITY_MISMATCH,
                                             span,
                                             format!(
                                                 "generic type parameter `{tp_name}` of `{name}` could not be instantiated from call arguments"
@@ -2065,7 +2087,7 @@ impl<'a> FnLowerCtx<'a> {
                     }
                     other => {
                         self.diags.push(ThirDiagnostic::new(
-                            "E-TYP-MISMATCH",
+                            ERR_E_TYP_MISMATCH,
                             span,
                             format!("cannot call non-function `{name}` of type `{other}`"),
                             vec![
@@ -2100,7 +2122,7 @@ impl<'a> FnLowerCtx<'a> {
                     if let Some(op_decl) = eff_decl.ops.iter().find(|o| o.name == *op) {
                         if op_decl.params.len() != arg_tys.len() {
                             self.diags.push(ThirDiagnostic::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 span,
                                 format!(
                                     "effect operation `{effect_name}.{op}` expects {} argument(s), found {}",
@@ -2146,7 +2168,7 @@ impl<'a> FnLowerCtx<'a> {
                         );
                     } else if self.strict_protocol_coherence {
                         self.diags.push(ThirDiagnostic::new(
-                            "E-COH-UNKNOWN-METHOD",
+                            ERR_E_COH_UNKNOWN_METHOD,
                             span,
                             format!(
                                 "protocol/effect `{effect_name}` has no operation `{op}`"
@@ -2169,7 +2191,7 @@ impl<'a> FnLowerCtx<'a> {
                     }
                 } else if self.strict_protocol_coherence {
                     self.diags.push(ThirDiagnostic::new(
-                        "E-COH-UNKNOWN-PROTOCOL",
+                        ERR_E_COH_UNKNOWN_PROTOCOL,
                         span,
                         format!(
                             "cannot perform `{effect_name}.{op}`: undeclared protocol/effect `{effect_name}`"
@@ -2212,7 +2234,7 @@ impl<'a> FnLowerCtx<'a> {
                 for (fname, actual_ty) in &inferred_fields {
                     if !seen.insert(fname.clone()) {
                         self.diags.push(ThirDiagnostic::new(
-                            "E-NAM-DUPLICATE",
+                            ERR_E_NAM_DUPLICATE,
                             span,
                             format!("duplicate field `{fname}` in `{type_name}` literal"),
                             vec![
@@ -2255,7 +2277,7 @@ impl<'a> FnLowerCtx<'a> {
                         }
                         None => {
                             self.diags.push(ThirDiagnostic::new(
-                                "E-TYP-UNKNOWN-FIELD",
+                                ERR_E_TYP_UNKNOWN_FIELD,
                                 span,
                                 format!("record `{type_name}` has no field `{fname}`"),
                                 vec![
@@ -2274,7 +2296,7 @@ impl<'a> FnLowerCtx<'a> {
                 for req_field in expected_fields.keys() {
                     if !seen.contains(req_field) {
                         self.diags.push(ThirDiagnostic::new(
-                            "E-TYP-MISSING-FIELD",
+                            ERR_E_TYP_MISSING_FIELD,
                             span,
                             format!("missing field `{req_field}` in `{type_name}` literal"),
                             vec![
@@ -2300,7 +2322,7 @@ impl<'a> FnLowerCtx<'a> {
                                 self.resolve_record_field_ty(rec_name, field, &decl_field.ty, scope)
                             } else {
                                 self.diags.push(ThirDiagnostic::new(
-                                    "E-TYP-UNKNOWN-FIELD",
+                                    ERR_E_TYP_UNKNOWN_FIELD,
                                     span,
                                     format!("record `{rec_name}` has no field `{field}`"),
                                     vec![
@@ -2314,7 +2336,7 @@ impl<'a> FnLowerCtx<'a> {
                         }
                         None => {
                             self.diags.push(ThirDiagnostic::new(
-                                "E-TYP-UNKNOWN-FIELD",
+                                ERR_E_TYP_UNKNOWN_FIELD,
                                 span,
                                 format!(
                                     "cannot access field `{field}` on non-record type `{rec_name}`"
@@ -2388,7 +2410,7 @@ impl<'a> FnLowerCtx<'a> {
                             }
                         } else {
                             self.diags.push(ThirDiagnostic::new(
-                                "E-TYP-UNKNOWN-FIELD",
+                                ERR_E_TYP_UNKNOWN_FIELD,
                                 span,
                                 format!("no declared record has field `{field}`"),
                                 vec![
@@ -2405,7 +2427,7 @@ impl<'a> FnLowerCtx<'a> {
                     }
                     other => {
                         self.diags.push(ThirDiagnostic::new(
-                            "E-TYP-UNKNOWN-FIELD",
+                            ERR_E_TYP_UNKNOWN_FIELD,
                             span,
                             format!("cannot access field `{field}` on type `{other}`"),
                             vec![
@@ -2449,7 +2471,7 @@ impl<'a> FnLowerCtx<'a> {
                             );
                         }
                         self.diags.push(ThirDiagnostic::new(
-                            "E-TYP-UNKNOWN-FIELD",
+                            ERR_E_TYP_UNKNOWN_FIELD,
                             span,
                             format!("record `{rec_name}` has no field `{variant}`"),
                             vec![
@@ -2468,7 +2490,7 @@ impl<'a> FnLowerCtx<'a> {
                     format!("unknown enum `{enum_name}` for variant `{enum_name}.{variant}`")
                 };
                 self.diags.push(ThirDiagnostic::new(
-                    "E-TYP-UNKNOWN-VARIANT",
+                    ERR_E_TYP_UNKNOWN_VARIANT,
                     span,
                     msg,
                     vec![
@@ -2487,7 +2509,7 @@ impl<'a> FnLowerCtx<'a> {
                         Some(&decl) => Some(decl),
                         None => {
                             self.diags.push(ThirDiagnostic::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 span,
                                 format!(
                                     "`match` scrutinee must be an enum type, found `{enum_name}`"
@@ -2514,7 +2536,7 @@ impl<'a> FnLowerCtx<'a> {
                     }
                     other => {
                         self.diags.push(ThirDiagnostic::new(
-                            "E-TYP-MISMATCH",
+                            ERR_E_TYP_MISMATCH,
                             span,
                             format!("`match` scrutinee must be an enum type, found `{other}`"),
                             vec![
@@ -2542,7 +2564,7 @@ impl<'a> FnLowerCtx<'a> {
                                 covered.insert(vname.to_string());
                             } else {
                                 self.diags.push(ThirDiagnostic::new(
-                                    "E-TYP-UNKNOWN-VARIANT",
+                                    ERR_E_TYP_UNKNOWN_VARIANT,
                                     arm.span,
                                     format!("enum `{}` has no variant `{vname}`", decl.name),
                                     vec![
@@ -2554,7 +2576,7 @@ impl<'a> FnLowerCtx<'a> {
                             }
                         } else if arm.enum_name != decl.name {
                             self.diags.push(ThirDiagnostic::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 arm.span,
                                 format!(
                                     "match arm pattern `{}.{}` does not match scrutinee enum `{}`",
@@ -2568,7 +2590,7 @@ impl<'a> FnLowerCtx<'a> {
                             ));
                         } else if !decl.variants.iter().any(|v| v == &arm.variant) {
                             self.diags.push(ThirDiagnostic::new(
-                                "E-TYP-UNKNOWN-VARIANT",
+                                ERR_E_TYP_UNKNOWN_VARIANT,
                                 arm.span,
                                 format!("enum `{}` has no variant `{}`", decl.name, arm.variant),
                                 vec![
@@ -2622,7 +2644,7 @@ impl<'a> FnLowerCtx<'a> {
                         .collect();
                     if !missing.is_empty() {
                         self.diags.push(ThirDiagnostic::new(
-                            "E-PAT-NONEXHAUSTIVE",
+                            ERR_E_PAT_NONEXHAUSTIVE,
                             span,
                             format!(
                                 "non-exhaustive `match` on `{}`: missing variant(s) {}",

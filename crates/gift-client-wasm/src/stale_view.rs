@@ -5,6 +5,12 @@
 
 use crate::sha256_nostd;
 
+// Centralized canonical diagnostic code table (SSOT within this module).
+pub const ERR_M6_INFLIGHT_CONFLICT: &str = "E-M6-INFLIGHT-CONFLICT";
+pub const ERR_M6_MUST_RECOVER: &str = "E-M6-MUST-RECOVER";
+pub const ERR_M6_CAUSAL_OUT_OF_ORDER: &str = "E-M6-CAUSAL-OUT-OF-ORDER";
+pub const ERR_M6_SCHEMA_DRIFT: &str = "E-M6-SCHEMA-DRIFT";
+
 /// Lifecycle phase of the 4-state client view.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,10 +183,10 @@ impl TransitionError {
     #[inline]
     pub const fn diagnostic_code(self) -> Option<&'static str> {
         match self {
-            Self::InFlightDifferentCommand => Some("E-M6-INFLIGHT-CONFLICT"),
-            Self::MustRecoverBeforeSubmit => Some("E-M6-MUST-RECOVER"),
-            Self::NonMonotonicVersion => Some("E-M6-CAUSAL-OUT-OF-ORDER"),
-            Self::SchemaDrift => Some("E-M6-SCHEMA-DRIFT"),
+            Self::InFlightDifferentCommand => Some(ERR_M6_INFLIGHT_CONFLICT),
+            Self::MustRecoverBeforeSubmit => Some(ERR_M6_MUST_RECOVER),
+            Self::NonMonotonicVersion => Some(ERR_M6_CAUSAL_OUT_OF_ORDER),
+            Self::SchemaDrift => Some(ERR_M6_SCHEMA_DRIFT),
             Self::NotSubmitting | Self::NotInConflict | Self::MissingServerSnapshot => None,
         }
     }
@@ -242,7 +248,7 @@ impl CausalWatermarkGuard {
     pub fn apply_epoch(&mut self, epoch: CausalEpoch) -> Result<(), CausalUiDiagnostic> {
         if epoch.schema_fp != self.schema_fp {
             return Err(CausalUiDiagnostic {
-                code: "E-M6-SCHEMA-DRIFT",
+                code: ERR_M6_SCHEMA_DRIFT,
                 error: TransitionError::SchemaDrift,
                 expected_watermark: self.schema_fp,
                 observed_value: epoch.schema_fp,
@@ -252,7 +258,7 @@ impl CausalWatermarkGuard {
             || (epoch.logical_clock == self.committed_clock && epoch.causal_tx_id < self.last_tx_id)
         {
             return Err(CausalUiDiagnostic {
-                code: "E-M6-CAUSAL-OUT-OF-ORDER",
+                code: ERR_M6_CAUSAL_OUT_OF_ORDER,
                 error: TransitionError::NonMonotonicVersion,
                 expected_watermark: self.committed_clock,
                 observed_value: epoch.logical_clock,
@@ -461,7 +467,7 @@ impl<E> StaleView<E> {
     ) -> Result<SubmitTicket, CausalUiDiagnostic> {
         if schema_fp != self.meta.schema_fp {
             return Err(CausalUiDiagnostic {
-                code: "E-M6-SCHEMA-DRIFT",
+                code: ERR_M6_SCHEMA_DRIFT,
                 error: TransitionError::SchemaDrift,
                 expected_watermark: self.meta.schema_fp,
                 observed_value: schema_fp,
@@ -470,13 +476,13 @@ impl<E> StaleView<E> {
         match self.meta.begin_submit(command_fp, client_nonce) {
             Ok(ticket) => Ok(ticket),
             Err(TransitionError::InFlightDifferentCommand) => Err(CausalUiDiagnostic {
-                code: "E-M6-INFLIGHT-CONFLICT",
+                code: ERR_M6_INFLIGHT_CONFLICT,
                 error: TransitionError::InFlightDifferentCommand,
                 expected_watermark: self.meta.active_command_fp.unwrap_or(0),
                 observed_value: command_fp,
             }),
             Err(TransitionError::MustRecoverBeforeSubmit) => Err(CausalUiDiagnostic {
-                code: "E-M6-MUST-RECOVER",
+                code: ERR_M6_MUST_RECOVER,
                 error: TransitionError::MustRecoverBeforeSubmit,
                 expected_watermark: self.meta.server_version,
                 observed_value: self.meta.view_version,
@@ -484,7 +490,7 @@ impl<E> StaleView<E> {
             Err(other) => Err(CausalUiDiagnostic {
                 code: other
                     .diagnostic_code()
-                    .unwrap_or("E-M6-CAUSAL-OUT-OF-ORDER"),
+                    .unwrap_or(ERR_M6_CAUSAL_OUT_OF_ORDER),
                 error: other,
                 expected_watermark: self.meta.view_version,
                 observed_value: command_fp,
@@ -511,7 +517,7 @@ impl<E> StaleView<E> {
     ) -> Result<(), CausalUiDiagnostic> {
         if epoch.schema_fp != self.meta.schema_fp {
             return Err(CausalUiDiagnostic {
-                code: "E-M6-SCHEMA-DRIFT",
+                code: ERR_M6_SCHEMA_DRIFT,
                 error: TransitionError::SchemaDrift,
                 expected_watermark: self.meta.schema_fp,
                 observed_value: epoch.schema_fp,
@@ -519,7 +525,7 @@ impl<E> StaleView<E> {
         }
         if self.meta.phase == ViewPhase::StaleConflict {
             return Err(CausalUiDiagnostic {
-                code: "E-M6-MUST-RECOVER",
+                code: ERR_M6_MUST_RECOVER,
                 error: TransitionError::MustRecoverBeforeSubmit,
                 expected_watermark: self.meta.server_version,
                 observed_value: self.meta.view_version,
@@ -532,7 +538,7 @@ impl<E> StaleView<E> {
                 epoch.logical_clock
             };
             return Err(CausalUiDiagnostic {
-                code: "E-M6-CAUSAL-OUT-OF-ORDER",
+                code: ERR_M6_CAUSAL_OUT_OF_ORDER,
                 error: TransitionError::NonMonotonicVersion,
                 expected_watermark: self.meta.view_version,
                 observed_value: observed,
@@ -541,7 +547,7 @@ impl<E> StaleView<E> {
         match self.on_commit_ok(new_version, committed) {
             Ok(()) => Ok(()),
             Err(err) => Err(CausalUiDiagnostic {
-                code: err.diagnostic_code().unwrap_or("E-M6-CAUSAL-OUT-OF-ORDER"),
+                code: err.diagnostic_code().unwrap_or(ERR_M6_CAUSAL_OUT_OF_ORDER),
                 error: err,
                 expected_watermark: self.meta.view_version,
                 observed_value: new_version,
@@ -571,7 +577,7 @@ impl<E> StaleView<E> {
     ) -> Result<(), CausalUiDiagnostic> {
         if epoch.schema_fp != self.meta.schema_fp {
             return Err(CausalUiDiagnostic {
-                code: "E-M6-SCHEMA-DRIFT",
+                code: ERR_M6_SCHEMA_DRIFT,
                 error: TransitionError::SchemaDrift,
                 expected_watermark: self.meta.schema_fp,
                 observed_value: epoch.schema_fp,
@@ -585,7 +591,7 @@ impl<E> StaleView<E> {
                 epoch.logical_clock
             };
             return Err(CausalUiDiagnostic {
-                code: "E-M6-CAUSAL-OUT-OF-ORDER",
+                code: ERR_M6_CAUSAL_OUT_OF_ORDER,
                 error: TransitionError::NonMonotonicVersion,
                 expected_watermark: self.meta.view_version,
                 observed_value: observed,
@@ -594,7 +600,7 @@ impl<E> StaleView<E> {
         match self.on_stale_conflict(server_version, server_snapshot) {
             Ok(()) => Ok(()),
             Err(err) => Err(CausalUiDiagnostic {
-                code: err.diagnostic_code().unwrap_or("E-M6-CAUSAL-OUT-OF-ORDER"),
+                code: err.diagnostic_code().unwrap_or(ERR_M6_CAUSAL_OUT_OF_ORDER),
                 error: err,
                 expected_watermark: self.meta.view_version,
                 observed_value: server_version,
@@ -757,9 +763,9 @@ mod tests {
                 schema_fp: 0xdead_beef,
             })
             .unwrap_err();
-        assert_eq!(drift.code, "E-M6-SCHEMA-DRIFT");
+        assert_eq!(drift.code, ERR_M6_SCHEMA_DRIFT);
         assert_eq!(drift.error, TransitionError::SchemaDrift);
-        assert_eq!(drift.error.diagnostic_code(), Some("E-M6-SCHEMA-DRIFT"));
+        assert_eq!(drift.error.diagnostic_code(), Some(ERR_M6_SCHEMA_DRIFT));
 
         // Valid advance to clock 12, tx 5.
         guard
@@ -780,11 +786,11 @@ mod tests {
                 schema_fp: SCHEMA_FP,
             })
             .unwrap_err();
-        assert_eq!(regressed.code, "E-M6-CAUSAL-OUT-OF-ORDER");
+        assert_eq!(regressed.code, ERR_M6_CAUSAL_OUT_OF_ORDER);
         assert_eq!(regressed.error, TransitionError::NonMonotonicVersion);
         assert_eq!(
             regressed.error.diagnostic_code(),
-            Some("E-M6-CAUSAL-OUT-OF-ORDER")
+            Some(ERR_M6_CAUSAL_OUT_OF_ORDER)
         );
 
         let same_clock_regressed_tx = guard
@@ -794,7 +800,7 @@ mod tests {
                 schema_fp: SCHEMA_FP,
             })
             .unwrap_err();
-        assert_eq!(same_clock_regressed_tx.code, "E-M6-CAUSAL-OUT-OF-ORDER");
+        assert_eq!(same_clock_regressed_tx.code, ERR_M6_CAUSAL_OUT_OF_ORDER);
 
         // 3. E-M6-INFLIGHT-CONFLICT and E-M6-SCHEMA-DRIFT on StaleView::begin_submit_checked.
         let mut view = StaleView::new(
@@ -808,15 +814,15 @@ mod tests {
         );
         assert_eq!(view.schema_fp(), SCHEMA_FP);
         let submit_drift = view.begin_submit_checked(0x9999, 0xaaaa, 1).unwrap_err();
-        assert_eq!(submit_drift.code, "E-M6-SCHEMA-DRIFT");
+        assert_eq!(submit_drift.code, ERR_M6_SCHEMA_DRIFT);
 
         view.begin_submit_checked(SCHEMA_FP, 0xaaaa, 1).unwrap();
         let inflight = view.begin_submit_checked(SCHEMA_FP, 0xbbbb, 2).unwrap_err();
-        assert_eq!(inflight.code, "E-M6-INFLIGHT-CONFLICT");
+        assert_eq!(inflight.code, ERR_M6_INFLIGHT_CONFLICT);
         assert_eq!(inflight.error, TransitionError::InFlightDifferentCommand);
         assert_eq!(
             inflight.error.diagnostic_code(),
-            Some("E-M6-INFLIGHT-CONFLICT")
+            Some(ERR_M6_INFLIGHT_CONFLICT)
         );
 
         // Out-of-order commit ack (version <= view_version) emits E-M6-CAUSAL-OUT-OF-ORDER.
@@ -834,7 +840,7 @@ mod tests {
                 },
             )
             .unwrap_err();
-        assert_eq!(bad_ack.code, "E-M6-CAUSAL-OUT-OF-ORDER");
+        assert_eq!(bad_ack.code, ERR_M6_CAUSAL_OUT_OF_ORDER);
 
         // 4. E-M6-MUST-RECOVER after transitioning to StaleConflict.
         view.on_stale_conflict_checked(
@@ -851,11 +857,11 @@ mod tests {
         )
         .unwrap();
         let must_recover = view.begin_submit_checked(SCHEMA_FP, 0xaaaa, 3).unwrap_err();
-        assert_eq!(must_recover.code, "E-M6-MUST-RECOVER");
+        assert_eq!(must_recover.code, ERR_M6_MUST_RECOVER);
         assert_eq!(must_recover.error, TransitionError::MustRecoverBeforeSubmit);
         assert_eq!(
             must_recover.error.diagnostic_code(),
-            Some("E-M6-MUST-RECOVER")
+            Some(ERR_M6_MUST_RECOVER)
         );
     }
 }

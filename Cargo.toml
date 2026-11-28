@@ -38,10 +38,10 @@ keywords = ["compiler", "formal-verification", "rust", "language", "smt"]
 categories = ["compilers", "development-tools"]
 
 # Workspace dependencies
-# 集中管理全仓 SOTA 外部依赖版本与默认 feature 边界，各子 crate 按需通过 `*.workspace = true` 显式引入。
+# Centralized workspace dependency versions and default feature boundaries; member crates opt in explicitly via `*.workspace = true`.
 [workspace.dependencies]
 # Compatible major/minor dependency ranges are retained; Cargo.lock fixes the resolved tree.
-# --- 1. 编译器 / 词法 / CST / 增量图 / 诊断 / LSP ---
+# --- 1. Compiler / Lexer / CST / Incremental Graph / Diagnostics / LSP ---
 logos = "0.16.1"
 rowan = "0.17.0"
 salsa = "0.28.6"
@@ -50,7 +50,7 @@ miette = "7.6.0"
 syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "visit", "clone-impls", "extra-traits"] }
 unicode-normalization = "0.1.26"
 
-# --- 2. 包管理 / 密码学 / 规范编解码 / 精确金融 / 时区时间 ---
+# --- 2. Packaging / Cryptography / Canonical Codecs / Exact Finance / Time ---
 pubgrub = "0.4.0"
 blake3 = "1.8.8"
 sha2 = "0.11.2"
@@ -59,17 +59,17 @@ ciborium = "0.2.2"
 rust_decimal = "1.43.0"
 jiff = "1.0.3"
 
-# --- 3. Zone C 宿主生态适配器 ---
+# --- 3. Zone C Host Ecosystem Adapters ---
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
 tonic = "0.14.9"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres"] }
 rustls = "0.23.46"
 jsonwebtoken = "12.0.0"
 
-# --- 4. 验证与属性测试 ---
+# --- 4. Verification and Property Testing ---
 proptest = "1.12.0"
 
-# --- 5. CLI / LSP 类型 / 序列化 / 异步运行时（由 gift-cli 通过 `workspace = true` 消费） ---
+# --- 5. CLI / LSP Types / Serialization / Async Runtime (consumed by gift-cli via `workspace = true`) ---
 lsp-types = "0.97.0"
 clap = "4.6.10"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -78,11 +78,11 @@ serde_yaml_ng = "0.10.0"
 toml = "1.2.3"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
-# ==== 构建经济性（本仓的验证手段是断言与诊断码，不依赖 backtrace 行号） ====
+# ==== Build Economics (verification relies on assertions and diagnostic codes, not backtrace line numbers) ====
 #
-# 默认 `dev`/`test` 档位携带全量 DWARF 调试信息：本仓曾因此把 `target/` 撑到 28 GB，
-# 且每次链接都要搬运这些段。这里显式关闭调试信息，并保持 `incremental` 以利编辑期迭代。
-# 需要定位崩溃行号时，用 `RUSTFLAGS="-C debuginfo=2"` 单次覆盖即可，不必改档位。
+# Default `dev`/`test` profiles carry full DWARF debuginfo, which previously grew `target/` to 28 GB
+# and slowed every link step. Disable debuginfo here while keeping `incremental` enabled for fast iteration.
+# Override once with `RUSTFLAGS="-C debuginfo=2"` when crash line numbers are needed, without editing profiles.
 [profile.dev]
 debug = 0
 split-debuginfo = "off"
@@ -95,16 +95,16 @@ split-debuginfo = "off"
 strip = "debuginfo"
 incremental = true
 
-# release 默认已不带调试信息；这里再显式剥掉调试段，避免依赖 crate 的 `debug` 设置渗入。
-# 注意：`gift-wasm-client` 继承本档位但自行 `strip = "symbols"`，覆盖此处设置。
+# Release omits debuginfo by default; explicitly strip debuginfo so dependency `debug` flags cannot leak in.
+# Note: `gift-wasm-client` inherits this profile and overrides `strip = "symbols"`.
 [profile.release]
 debug = 0
 strip = "debuginfo"
 incremental = false
 
-# SPEC-M6 生命线 2（#27）：`< 16 KiB` 共享 Wasm 校验器的发布构建档位。
-# 采用独立 profile 而非修改全局 `release`，避免 `opt-level = "z"` / `lto = "fat"` 拖慢全部 gate 测试构建。
-# 体积门禁必须以 `--profile gift-wasm-client` 构建后再断言产物字节数。
+# SPEC-M6 Lifeline 2 (#27): release build profile for the `< 16 KiB` shared Wasm validator.
+# Uses a dedicated profile instead of altering global `release` so `opt-level = "z"` / `lto = "fat"` does not slow gate tests.
+# Size gates must build with `--profile gift-wasm-client` before asserting artifact byte size.
 [profile.gift-wasm-client]
 inherits = "release"
 opt-level = "z"

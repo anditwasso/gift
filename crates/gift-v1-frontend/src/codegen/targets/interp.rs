@@ -28,6 +28,54 @@ use crate::unified_cst::{BinaryOp, InvariantKind, Literal, TransitionOp, UnaryOp
 use crate::unified_direct_lower::{
     HirBlock, HirDecide, HirExpr, HirExprKind, HirItem, HirModule, HirPattern, HirStmt, HirType,
 };
+use crate::diagnostic_catalog_ssot::{ERR_E_NUM_UNIT_MISMATCH, ERR_E_VER_UNBOUNDED_FOR};
+
+// Centralized runtime-only interpreter diagnostic codes (not in static SSOT catalog).
+const ERR_INTERP_ARITH_OP: &str = "E-INTERP-ARITH-OP";
+const ERR_INTERP_ARITH_TYPE: &str = "E-INTERP-ARITH-TYPE";
+const ERR_INTERP_ARITY: &str = "E-INTERP-ARITY";
+const ERR_INTERP_ASSIGN_INDEX: &str = "E-INTERP-ASSIGN-INDEX";
+const ERR_INTERP_ASSIGN_TARGET: &str = "E-INTERP-ASSIGN-TARGET";
+const ERR_INTERP_CHECK_ELSE_FELL_THROUGH: &str = "E-INTERP-CHECK-ELSE-FELL-THROUGH";
+const ERR_INTERP_COMPARE_OP: &str = "E-INTERP-COMPARE-OP";
+const ERR_INTERP_COMPARE_TYPE: &str = "E-INTERP-COMPARE-TYPE";
+const ERR_INTERP_CONDITION_NON_BOOL: &str = "E-INTERP-CONDITION-NON-BOOL";
+const ERR_INTERP_CTOR_POSITIONAL: &str = "E-INTERP-CTOR-POSITIONAL";
+const ERR_INTERP_DIVERGE: &str = "E-INTERP-DIVERGE";
+const ERR_INTERP_DURATION_OP: &str = "E-INTERP-DURATION-OP";
+const ERR_INTERP_EMPTY_SCOPE: &str = "E-INTERP-EMPTY-SCOPE";
+const ERR_INTERP_FIELD_ON_NON_RECORD: &str = "E-INTERP-FIELD-ON-NON-RECORD";
+const ERR_INTERP_FLOAT_REM: &str = "E-INTERP-FLOAT-REM";
+const ERR_INTERP_FOR_BOUND_NON_INT: &str = "E-INTERP-FOR-BOUND-NON-INT";
+const ERR_INTERP_INDEX_OOB: &str = "E-INTERP-INDEX-OOB";
+const ERR_INTERP_INDEX_TYPE: &str = "E-INTERP-INDEX-TYPE";
+const ERR_INTERP_INVARIANT_CONTROL: &str = "E-INTERP-INVARIANT-CONTROL";
+const ERR_INTERP_INVARIANT_NON_BOOL: &str = "E-INTERP-INVARIANT-NON-BOOL";
+const ERR_INTERP_ITER: &str = "E-INTERP-ITER";
+const ERR_INTERP_ITER_NON_COLLECTION: &str = "E-INTERP-ITER-NON-COLLECTION";
+const ERR_INTERP_LITERAL: &str = "E-INTERP-LITERAL";
+const ERR_INTERP_LOGIC_NON_BOOL: &str = "E-INTERP-LOGIC-NON-BOOL";
+const ERR_INTERP_LOGIC_OP: &str = "E-INTERP-LOGIC-OP";
+const ERR_INTERP_LOOP_CONTROL_ESCAPED: &str = "E-INTERP-LOOP-CONTROL-ESCAPED";
+const ERR_INTERP_MATCH_NO_ARM: &str = "E-INTERP-MATCH-NO-ARM";
+const ERR_INTERP_METHOD_ARG: &str = "E-INTERP-METHOD-ARG";
+const ERR_INTERP_METHOD_UNKNOWN: &str = "E-INTERP-METHOD-UNKNOWN";
+const ERR_INTERP_PATTERN_TYPE: &str = "E-INTERP-PATTERN-TYPE";
+const ERR_INTERP_RANGE: &str = "E-INTERP-RANGE";
+const ERR_INTERP_RANGE_AS_VALUE: &str = "E-INTERP-RANGE-AS-VALUE";
+const ERR_INTERP_RANGE_NON_INT: &str = "E-INTERP-RANGE-NON-INT";
+const ERR_INTERP_RECURSION_LIMIT: &str = "E-INTERP-RECURSION-LIMIT";
+const ERR_INTERP_STEP: &str = "E-INTERP-STEP";
+const ERR_INTERP_UNARY_TYPE: &str = "E-INTERP-UNARY-TYPE";
+const ERR_INTERP_UNBOUND_VAR: &str = "E-INTERP-UNBOUND-VAR";
+const ERR_INTERP_UNKNOWN_CALLEE: &str = "E-INTERP-UNKNOWN-CALLEE";
+const ERR_INTERP_UNKNOWN_FIELD: &str = "E-INTERP-UNKNOWN-FIELD";
+const ERR_INTERP_WILDCARD_VALUE: &str = "E-INTERP-WILDCARD-VALUE";
+const ERR_VER_INVARIANT_BROKEN: &str = "E-VER-INVARIANT-BROKEN";
+const ERR_VER_NONPOSITIVE_STEP: &str = "E-VER-NONPOSITIVE-STEP";
+const ERR_VM_DIV_BY_ZERO: &str = "E-VM-DIV-BY-ZERO";
+const ERR_VM_FUEL_EXHAUSTED: &str = "E-VM-FUEL-EXHAUSTED";
+const ERR_VM_OVERFLOW: &str = "E-VM-OVERFLOW";
 
 /// Interpreter value domain in 1-to-1 correspondence with `HirType`, plus `Record` (instance of `unit`).
 #[derive(Debug, Clone)]
@@ -221,7 +269,7 @@ pub fn check_invariants(module: &HirModule, fuel: u64) -> Result<(), Trap> {
             Flow::Trap(t) => return Err(t),
             Flow::Break | Flow::Continue => {
                 return Err(Trap::new(
-                    "E-INTERP-INVARIANT-CONTROL",
+                    ERR_INTERP_INVARIANT_CONTROL,
                     format!("invariant `{}` contains a loop control statement", inv.name),
                 ));
             }
@@ -231,13 +279,13 @@ pub fn check_invariants(module: &HirModule, fuel: u64) -> Result<(), Trap> {
             Value::Bool(b) if b == expected => {}
             Value::Bool(b) => {
                 return Err(Trap::new(
-                    "E-VER-INVARIANT-BROKEN",
+                    ERR_VER_INVARIANT_BROKEN,
                     format!("invariant `{}` requires `{expected}`, got `{b}`", inv.name),
                 ));
             }
             other => {
                 return Err(Trap::new(
-                    "E-INTERP-INVARIANT-NON-BOOL",
+                    ERR_INTERP_INVARIANT_NON_BOOL,
                     format!("invariant `{}` body evaluated to non-boolean {other:?}", inv.name),
                 ));
             }
@@ -283,7 +331,7 @@ impl<'a> Interp<'a> {
     fn enter_recursion(&mut self) -> Result<(), Trap> {
         if self.recursion_depth >= MAX_RECURSION_DEPTH {
             return Err(Trap::new(
-                "E-INTERP-RECURSION-LIMIT",
+                ERR_INTERP_RECURSION_LIMIT,
                 format!("interpreter exceeded maximum recursion depth ({MAX_RECURSION_DEPTH})"),
             ));
         }
@@ -298,7 +346,7 @@ impl<'a> Interp<'a> {
     fn burn(&mut self, amount: u64) -> Result<(), Trap> {
         if self.fuel < amount {
             return Err(Trap::new(
-                "E-VM-FUEL-EXHAUSTED",
+                ERR_VM_FUEL_EXHAUSTED,
                 "interpreter exhausted fuel budget: program may contain a structurally unbounded loop",
             ));
         }
@@ -318,7 +366,7 @@ impl<'a> Interp<'a> {
         if matches!(name, "reject" | "abort" | "halt" | "fail") {
             let code = match args.first() {
                 Some(Value::Str(s)) => s.clone(),
-                _ => "E-INTERP-DIVERGE".to_string(),
+                _ => ERR_INTERP_DIVERGE.to_string(),
             };
             let detail = match args.get(1) {
                 Some(Value::Str(s)) => s.clone(),
@@ -328,13 +376,13 @@ impl<'a> Interp<'a> {
         }
         let Some(fd) = self.fns.get(name).copied() else {
             return Err(Trap::new(
-                "E-INTERP-UNKNOWN-CALLEE",
+                ERR_INTERP_UNKNOWN_CALLEE,
                 format!("call to `{name}` has no matching `decide` (`port` belongs to Zone C; interpreter does not bind host)"),
             ));
         };
         if fd.params.len() != args.len() {
             return Err(Trap::new(
-                "E-INTERP-ARITY",
+                ERR_INTERP_ARITY,
                 format!(
                     "`{name}` expected {} arguments, got {}",
                     fd.params.len(),
@@ -354,7 +402,7 @@ impl<'a> Interp<'a> {
             Flow::Val(v) => Ok(v),
             Flow::Trap(t) => Err(t),
             Flow::Break | Flow::Continue => Err(Trap::new(
-                "E-INTERP-LOOP-CONTROL-ESCAPED",
+                ERR_INTERP_LOOP_CONTROL_ESCAPED,
                 format!("escaped `break`/`continue` inside `{name}`"),
             )),
         }
@@ -445,13 +493,13 @@ impl<'a> Interp<'a> {
                             Flow::Break => Flow::Break,
                             Flow::Continue => Flow::Continue,
                             Flow::Val(_) => Flow::Trap(Trap::new(
-                                "E-INTERP-CHECK-ELSE-FELL-THROUGH",
+                                ERR_INTERP_CHECK_ELSE_FELL_THROUGH,
                                 "`check ... else { .. }` else branch returned a value, violating the `Never` type obligation",
                             )),
                         }
                     }
                     other => Flow::Trap(Trap::new(
-                        "E-INTERP-CONDITION-NON-BOOL",
+                        ERR_INTERP_CONDITION_NON_BOOL,
                         format!("`check` condition evaluated to non-boolean {other:?}"),
                     )),
                 }
@@ -508,7 +556,7 @@ impl<'a> Interp<'a> {
                 Ok(Value::Duration(n)) => Some(n),
                 Ok(other) => {
                     return Flow::Trap(Trap::new(
-                        "E-INTERP-FOR-BOUND-NON-INT",
+                        ERR_INTERP_FOR_BOUND_NON_INT,
                         format!("`for ... within` bound evaluated to {other:?}"),
                     ));
                 }
@@ -522,7 +570,7 @@ impl<'a> Interp<'a> {
                 && consumed >= limit
             {
                 return Flow::Trap(Trap::new(
-                    "E-VER-UNBOUNDED-FOR",
+                    ERR_E_VER_UNBOUNDED_FOR,
                     format!("`for` iterations exceeded `within {limit}` budget"),
                 ));
             }
@@ -559,35 +607,35 @@ impl<'a> Interp<'a> {
                 Ok(Value::Int(n)) => n,
                 Ok(other) => {
                     return Err(Trap::new(
-                        "E-INTERP-RANGE-NON-INT",
+                        ERR_INTERP_RANGE_NON_INT,
                         format!("range start evaluated to {other:?}"),
                     ));
                 }
                 Err(Flow::Trap(t)) => return Err(t),
-                Err(_) => return Err(Trap::new("E-INTERP-RANGE", "failed to evaluate range start")),
+                Err(_) => return Err(Trap::new(ERR_INTERP_RANGE, "failed to evaluate range start")),
             };
             let hi = match self.eval_expr(rhs, env) {
                 Ok(Value::Int(n)) => n,
                 Ok(other) => {
                     return Err(Trap::new(
-                        "E-INTERP-RANGE-NON-INT",
+                        ERR_INTERP_RANGE_NON_INT,
                         format!("range end evaluated to {other:?}"),
                     ));
                 }
                 Err(Flow::Trap(t)) => return Err(t),
-                Err(_) => return Err(Trap::new("E-INTERP-RANGE", "failed to evaluate range end")),
+                Err(_) => return Err(Trap::new(ERR_INTERP_RANGE, "failed to evaluate range end")),
             };
             let stride = match step {
                 Some(s) => match self.eval_expr(s, env) {
                     Ok(Value::Int(n)) if n > 0 => n,
                     Ok(other) => {
                         return Err(Trap::new(
-                            "E-VER-NONPOSITIVE-STEP",
+                            ERR_VER_NONPOSITIVE_STEP,
                             format!("`for ... by` step must be a positive integer, got {other:?}"),
                         ));
                     }
                     Err(Flow::Trap(t)) => return Err(t),
-                    Err(_) => return Err(Trap::new("E-INTERP-STEP", "failed to evaluate step")),
+                    Err(_) => return Err(Trap::new(ERR_INTERP_STEP, "failed to evaluate step")),
                 },
                 None => 1,
             };
@@ -601,7 +649,7 @@ impl<'a> Interp<'a> {
             // Structural upper bound: range size is bounded by fuel to prevent `0..i64::MAX` from exhausting memory.
             while cursor < end {
                 if out.len() as u64 > self.fuel {
-                    return Err(Trap::new("E-VM-FUEL-EXHAUSTED", "range expansion size exceeded fuel budget"));
+                    return Err(Trap::new(ERR_VM_FUEL_EXHAUSTED, "range expansion size exceeded fuel budget"));
                 }
                 out.push(Value::Int(cursor));
                 cursor = cursor.saturating_add(stride);
@@ -611,7 +659,7 @@ impl<'a> Interp<'a> {
         let value = match self.eval_expr(iter, env) {
             Ok(v) => v,
             Err(Flow::Trap(t)) => return Err(t),
-            Err(_) => return Err(Trap::new("E-INTERP-ITER", "failed to evaluate iterable expression")),
+            Err(_) => return Err(Trap::new(ERR_INTERP_ITER, "failed to evaluate iterable expression")),
         };
         Ok(match value {
             Value::List(items) => items,
@@ -619,7 +667,7 @@ impl<'a> Interp<'a> {
             Value::Map(entries) => entries.into_keys().collect(),
             other => {
                 return Err(Trap::new(
-                    "E-INTERP-ITER-NON-COLLECTION",
+                    ERR_INTERP_ITER_NON_COLLECTION,
                     format!(
                         "`for` can only iterate over List/Set/Map/Range, got {}",
                         other.type_name()
@@ -645,12 +693,12 @@ impl<'a> Interp<'a> {
         match &expr.kind {
             HirExprKind::Literal(lit) => literal_value(lit).map_err(Flow::Trap),
             HirExprKind::Wildcard => Err(Flow::Trap(Trap::new(
-                "E-INTERP-WILDCARD-VALUE",
+                ERR_INTERP_WILDCARD_VALUE,
                 "`_` is not an evaluable expression",
             ))),
             HirExprKind::Var(name) => lookup(env, name).ok_or_else(|| {
                 Flow::Trap(Trap::new(
-                    "E-INTERP-UNBOUND-VAR",
+                    ERR_INTERP_UNBOUND_VAR,
                     format!("variable `{name}` not found in evaluation environment"),
                 ))
             }),
@@ -663,7 +711,7 @@ impl<'a> Interp<'a> {
                     (UnaryOp::Neg, Value::Int(n)) => n
                         .checked_neg()
                         .map(Value::Int)
-                        .ok_or_else(|| Flow::Trap(Trap::new("E-VM-OVERFLOW", "unary negation overflow"))),
+                        .ok_or_else(|| Flow::Trap(Trap::new(ERR_VM_OVERFLOW, "unary negation overflow"))),
                     (UnaryOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
                     (
                         UnaryOp::Neg,
@@ -680,10 +728,10 @@ impl<'a> Interp<'a> {
                             unit,
                         })
                         .ok_or_else(|| {
-                            Flow::Trap(Trap::new("E-VM-OVERFLOW", "fixed-point unary negation overflow"))
+                            Flow::Trap(Trap::new(ERR_VM_OVERFLOW, "fixed-point unary negation overflow"))
                         }),
                     (op, other) => Err(Flow::Trap(Trap::new(
-                        "E-INTERP-UNARY-TYPE",
+                        ERR_INTERP_UNARY_TYPE,
                         format!("`{op:?}` is not applicable to {}", other.type_name()),
                     ))),
                 }
@@ -707,7 +755,7 @@ impl<'a> Interp<'a> {
                             Some(n) => n.clone(),
                             None => {
                                 return Err(Flow::Trap(Trap::new(
-                                    "E-INTERP-CTOR-POSITIONAL",
+                                    ERR_INTERP_CTOR_POSITIONAL,
                                     format!(
                                         "positional argument {} of `{type_name}` cannot bind a field",
                                         idx + 1
@@ -737,12 +785,12 @@ impl<'a> Interp<'a> {
                 match recv {
                     Value::Record(_, fields) => fields.get(field).cloned().ok_or_else(|| {
                         Flow::Trap(Trap::new(
-                            "E-INTERP-UNKNOWN-FIELD",
+                            ERR_INTERP_UNKNOWN_FIELD,
                             format!("record has no field `{field}`"),
                         ))
                     }),
                     other => Err(Flow::Trap(Trap::new(
-                        "E-INTERP-FIELD-ON-NON-RECORD",
+                        ERR_INTERP_FIELD_ON_NON_RECORD,
                         format!("field access `.{field}` on {}", other.type_name()),
                     ))),
                 }
@@ -760,7 +808,7 @@ impl<'a> Interp<'a> {
                         .cloned()
                         .unwrap_or_else(|| zero_of(&expr.ty))),
                     (other, i) => Err(Flow::Trap(Trap::new(
-                        "E-INTERP-INDEX-TYPE",
+                        ERR_INTERP_INDEX_TYPE,
                         format!("indexing {} with {}", other.type_name(), i.type_name()),
                     ))),
                 }
@@ -807,7 +855,7 @@ impl<'a> Interp<'a> {
                         None => Ok(Value::Unit),
                     },
                     other => Err(Flow::Trap(Trap::new(
-                        "E-INTERP-CONDITION-NON-BOOL",
+                        ERR_INTERP_CONDITION_NON_BOOL,
                         format!("`when` condition evaluated to non-boolean {other:?}"),
                     ))),
                 }
@@ -837,7 +885,7 @@ impl<'a> Interp<'a> {
                     }
                 }
                 Err(Flow::Trap(Trap::new(
-                    "E-INTERP-MATCH-NO-ARM",
+                    ERR_INTERP_MATCH_NO_ARM,
                     "`match` matched no arm: static exhaustiveness obligation violated",
                 )))
             }
@@ -856,7 +904,7 @@ impl<'a> Interp<'a> {
             let l = self.eval_expr(lhs, env)?;
             let Value::Bool(lb) = l else {
                 return Err(Flow::Trap(Trap::new(
-                    "E-INTERP-LOGIC-NON-BOOL",
+                    ERR_INTERP_LOGIC_NON_BOOL,
                     format!("`{op:?}` LHS evaluated to non-boolean"),
                 )));
             };
@@ -870,7 +918,7 @@ impl<'a> Interp<'a> {
             return match r {
                 Value::Bool(rb) => Ok(Value::Bool(rb)),
                 _ => Err(Flow::Trap(Trap::new(
-                    "E-INTERP-LOGIC-NON-BOOL",
+                    ERR_INTERP_LOGIC_NON_BOOL,
                     format!("`{op:?}` RHS evaluated to non-boolean"),
                 ))),
             };
@@ -900,10 +948,10 @@ impl<'a> Interp<'a> {
                         (*b, *sb, ub),
                     )
                     .map_err(|msg| {
-                        let code = if msg.contains("E-NUM-UNIT-MISMATCH") {
-                            "E-NUM-UNIT-MISMATCH"
+                        let code = if msg.contains(ERR_E_NUM_UNIT_MISMATCH) {
+                            ERR_E_NUM_UNIT_MISMATCH
                         } else {
-                            "E-VM-OVERFLOW"
+                            ERR_VM_OVERFLOW
                         };
                         Flow::Trap(Trap::new(code, msg))
                     })?;
@@ -920,7 +968,7 @@ impl<'a> Interp<'a> {
                 }
                 _ => {
                     return Err(Flow::Trap(Trap::new(
-                        "E-NUM-UNIT-MISMATCH",
+                        ERR_E_NUM_UNIT_MISMATCH,
                         format!(
                             "unit-qualified value cannot be compared directly with {}",
                             if matches!(l, Value::Decimal { .. }) {
@@ -939,7 +987,7 @@ impl<'a> Interp<'a> {
             BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
                 if l.tag() != r.tag() {
                     return Err(Flow::Trap(Trap::new(
-                        "E-INTERP-COMPARE-TYPE",
+                        ERR_INTERP_COMPARE_TYPE,
                         format!("comparison operand type mismatch: {} vs {}", l.type_name(), r.type_name()),
                     )));
                 }
@@ -951,7 +999,7 @@ impl<'a> Interp<'a> {
                     BinaryOp::Ge => ord != Ordering::Less,
                     other => {
                         return Err(Flow::Trap(Trap::new(
-                            "E-INTERP-COMPARE-OP",
+                            ERR_INTERP_COMPARE_OP,
                             format!("non-comparison operator `{other:?}`"),
                         )));
                     }
@@ -959,14 +1007,14 @@ impl<'a> Interp<'a> {
                 Ok(Value::Bool(result))
             }
             BinaryOp::Range | BinaryOp::RangeInclusive => Err(Flow::Trap(Trap::new(
-                "E-INTERP-RANGE-AS-VALUE",
+                ERR_INTERP_RANGE_AS_VALUE,
                 "ranges are not first-class values: valid only as `for` iterables",
             ))),
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
                 arith(op, l, r).map_err(Flow::Trap)
             }
             BinaryOp::And | BinaryOp::Or => Err(Flow::Trap(Trap::new(
-                "E-INTERP-LOGIC-OP",
+                ERR_INTERP_LOGIC_OP,
                 "short-circuit logical operator must not reach non-short-circuit branch",
             ))),
         }
@@ -982,41 +1030,41 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                 BinaryOp::Mul => a.checked_mul(b),
                 BinaryOp::Div => {
                     if b == 0 {
-                        return Err(Trap::new("E-VM-DIV-BY-ZERO", "integer division by zero"));
+                        return Err(Trap::new(ERR_VM_DIV_BY_ZERO, "integer division by zero"));
                     }
                     a.checked_div(b)
                 }
                 BinaryOp::Rem => {
                     if b == 0 {
-                        return Err(Trap::new("E-VM-DIV-BY-ZERO", "integer remainder by zero"));
+                        return Err(Trap::new(ERR_VM_DIV_BY_ZERO, "integer remainder by zero"));
                     }
                     a.checked_rem(b)
                 }
                 other => {
                     return Err(Trap::new(
-                        "E-INTERP-ARITH-OP",
+                        ERR_INTERP_ARITH_OP,
                         format!("non-arithmetic operator `{other:?}`"),
                     ));
                 }
             };
             out.map(Value::Int)
-                .ok_or_else(|| Trap::new("E-VM-OVERFLOW", format!("`{op:?}` overflowed `i64`")))
+                .ok_or_else(|| Trap::new(ERR_VM_OVERFLOW, format!("`{op:?}` overflowed `i64`")))
         }
         (Value::Float(a), Value::Float(b)) => Ok(Value::Float(match op {
             BinaryOp::Add => a + b,
             BinaryOp::Sub => a - b,
             BinaryOp::Mul => a * b,
             BinaryOp::Div => a / b,
-            _ => return Err(Trap::new("E-INTERP-FLOAT-REM", "remainder is not supported for floats")),
+            _ => return Err(Trap::new(ERR_INTERP_FLOAT_REM, "remainder is not supported for floats")),
         })),
         (Value::Duration(a), Value::Duration(b)) => {
             let out = match op {
                 BinaryOp::Add => a.checked_add(b),
                 BinaryOp::Sub => a.checked_sub(b),
-                _ => return Err(Trap::new("E-INTERP-DURATION-OP", "`Duration` only supports addition and subtraction")),
+                _ => return Err(Trap::new(ERR_INTERP_DURATION_OP, "`Duration` only supports addition and subtraction")),
             };
             out.map(Value::Duration)
-                .ok_or_else(|| Trap::new("E-VM-OVERFLOW", "`Duration` arithmetic overflow"))
+                .ok_or_else(|| Trap::new(ERR_VM_OVERFLOW, "`Duration` arithmetic overflow"))
         }
         (
             Value::Decimal {
@@ -1048,7 +1096,7 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                 }
                 other => {
                     return Err(Trap::new(
-                        "E-INTERP-ARITH-OP",
+                        ERR_INTERP_ARITH_OP,
                         format!("non-arithmetic operator `{other:?}`"),
                     ));
                 }
@@ -1059,12 +1107,12 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                 unit,
             })
             .map_err(|msg| {
-                let code = if msg.contains("E-NUM-UNIT-MISMATCH") {
-                    "E-NUM-UNIT-MISMATCH"
-                } else if msg.contains("E-VM-DIV-BY-ZERO") {
-                    "E-VM-DIV-BY-ZERO"
+                let code = if msg.contains(ERR_E_NUM_UNIT_MISMATCH) {
+                    ERR_E_NUM_UNIT_MISMATCH
+                } else if msg.contains(ERR_VM_DIV_BY_ZERO) {
+                    ERR_VM_DIV_BY_ZERO
                 } else {
-                    "E-VM-OVERFLOW"
+                    ERR_VM_OVERFLOW
                 };
                 Trap::new(code, msg)
             })
@@ -1084,10 +1132,10 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                     scale,
                     unit,
                 })
-                .ok_or_else(|| Trap::new("E-VM-OVERFLOW", "fixed-point scalar multiplication overflow")),
+                .ok_or_else(|| Trap::new(ERR_VM_OVERFLOW, "fixed-point scalar multiplication overflow")),
             BinaryOp::Div => {
                 if k == 0 {
-                    return Err(Trap::new("E-VM-DIV-BY-ZERO", "fixed-point scalar division by zero"));
+                    return Err(Trap::new(ERR_VM_DIV_BY_ZERO, "fixed-point scalar division by zero"));
                 }
                 mantissa
                     .checked_div(i128::from(k))
@@ -1096,10 +1144,10 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                         scale,
                         unit,
                     })
-                    .ok_or_else(|| Trap::new("E-VM-OVERFLOW", "fixed-point scalar division overflow"))
+                    .ok_or_else(|| Trap::new(ERR_VM_OVERFLOW, "fixed-point scalar division overflow"))
             }
             _ => Err(Trap::new(
-                "E-NUM-UNIT-MISMATCH",
+                ERR_E_NUM_UNIT_MISMATCH,
                 format!("unit-qualified value `{unit}` cannot perform `{op:?}` with unitless integer"),
             )),
         },
@@ -1118,9 +1166,9 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                     scale,
                     unit,
                 })
-                .ok_or_else(|| Trap::new("E-VM-OVERFLOW", "fixed-point scalar multiplication overflow")),
+                .ok_or_else(|| Trap::new(ERR_VM_OVERFLOW, "fixed-point scalar multiplication overflow")),
             _ => Err(Trap::new(
-                "E-NUM-UNIT-MISMATCH",
+                ERR_E_NUM_UNIT_MISMATCH,
                 format!("unitless integer cannot perform `{op:?}` with unit-qualified value `{unit}`"),
             )),
         },
@@ -1128,7 +1176,7 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
             Ok(Value::Str(format!("{a}{b}")))
         }
         (l, r) => Err(Trap::new(
-            "E-INTERP-ARITH-TYPE",
+            ERR_INTERP_ARITH_TYPE,
             format!("`{op:?}` is not applicable to {} and {}", l.type_name(), r.type_name()),
         )),
     }
@@ -1149,7 +1197,7 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
         ("contains", Value::Str(hay)) => match arg0 {
             Some(Value::Str(needle)) => Ok(Value::Bool(hay.contains(needle.as_str()))),
             other => Err(Trap::new(
-                "E-INTERP-METHOD-ARG",
+                ERR_INTERP_METHOD_ARG,
                 format!("`Str.contains` expects a string argument, got {other:?}"),
             )),
         },
@@ -1164,7 +1212,7 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
         ("is_disjoint", Value::Set(a)) => match arg0 {
             Some(Value::Set(b)) => Ok(Value::Bool(a.is_disjoint(b))),
             other => Err(Trap::new(
-                "E-INTERP-METHOD-ARG",
+                ERR_INTERP_METHOD_ARG,
                 format!("`Set.is_disjoint` expects a set argument, got {other:?}"),
             )),
         },
@@ -1177,7 +1225,7 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
                 .cloned()
                 .unwrap_or_else(|| zero_value_for(items))),
             other => Err(Trap::new(
-                "E-INTERP-METHOD-ARG",
+                ERR_INTERP_METHOD_ARG,
                 format!("`List.get` expects an integer index, got {other:?}"),
             )),
         },
@@ -1189,7 +1237,7 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
                     .map(zero_like)
                     .unwrap_or(Value::Unit)
             })),
-            None => Err(Trap::new("E-INTERP-METHOD-ARG", "`Map.get` missing key argument")),
+            None => Err(Trap::new(ERR_INTERP_METHOD_ARG, "`Map.get` missing key argument")),
         },
         ("to_string", Value::Str(s)) => Ok(Value::Str(s.clone())),
         ("to_string", Value::Int(n)) => Ok(Value::Str(n.to_string())),
@@ -1207,7 +1255,7 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
             crate::decimal_units_lowering::format_decimal_value(*mantissa, *scale, unit),
         )),
         (method, recv) => Err(Trap::new(
-            "E-INTERP-METHOD-UNKNOWN",
+            ERR_INTERP_METHOD_UNKNOWN,
             format!("method `.{method}()` is not defined on {}", recv.type_name()),
         )),
     }
@@ -1262,12 +1310,12 @@ fn literal_value(lit: &Literal) -> Result<Value, Trap> {
             .replace('_', "")
             .parse::<i64>()
             .map(Value::Int)
-            .map_err(|_| Trap::new("E-INTERP-LITERAL", format!("failed to parse integer literal `{raw}`"))),
+            .map_err(|_| Trap::new(ERR_INTERP_LITERAL, format!("failed to parse integer literal `{raw}`"))),
         Literal::Float(raw) => raw
             .replace('_', "")
             .parse::<f64>()
             .map(Value::Float)
-            .map_err(|_| Trap::new("E-INTERP-LITERAL", format!("failed to parse float literal `{raw}`"))),
+            .map_err(|_| Trap::new(ERR_INTERP_LITERAL, format!("failed to parse float literal `{raw}`"))),
         Literal::Duration(raw) => {
             let digits: String = raw
                 .chars()
@@ -1277,11 +1325,11 @@ fn literal_value(lit: &Literal) -> Result<Value, Trap> {
             digits
                 .parse::<u64>()
                 .map(Value::Duration)
-                .map_err(|_| Trap::new("E-INTERP-LITERAL", format!("failed to parse duration literal `{raw}`")))
+                .map_err(|_| Trap::new(ERR_INTERP_LITERAL, format!("failed to parse duration literal `{raw}`")))
         }
         Literal::Unit { raw, .. } => {
             let parsed = crate::decimal_units_lowering::parse_unit_literal(raw)
-                .map_err(|msg| Trap::new("E-INTERP-LITERAL", msg))?;
+                .map_err(|msg| Trap::new(ERR_INTERP_LITERAL, msg))?;
             Ok(Value::Decimal {
                 mantissa: parsed.mantissa,
                 scale: parsed.scale,
@@ -1299,7 +1347,7 @@ fn lookup(env: &Env, name: &str) -> Option<Value> {
 
 fn insert_current_scope(env: &mut Env, name: String, value: Value) -> Result<(), Trap> {
     let Some(scope) = env.last_mut() else {
-        return Err(Trap::new("E-INTERP-EMPTY-SCOPE", "evaluation environment has no active scope"));
+        return Err(Trap::new(ERR_INTERP_EMPTY_SCOPE, "evaluation environment has no active scope"));
     };
     scope.insert(name, value);
     Ok(())
@@ -1313,7 +1361,7 @@ fn bind_pattern(
 ) -> Result<(), Trap> {
     if depth >= MAX_RECURSION_DEPTH {
         return Err(Trap::new(
-            "E-INTERP-RECURSION-LIMIT",
+            ERR_INTERP_RECURSION_LIMIT,
             format!("pattern binding exceeded maximum recursion depth ({MAX_RECURSION_DEPTH})"),
         ));
     }
@@ -1324,20 +1372,20 @@ fn bind_pattern(
         HirPattern::Construct { name, fields } => {
             let Value::Record(type_name, actual) = value else {
                 return Err(Trap::new(
-                    "E-INTERP-PATTERN-TYPE",
+                    ERR_INTERP_PATTERN_TYPE,
                     format!("destructuring pattern `{name}` requires a record value, got {}", value.type_name()),
                 ));
             };
             if type_name != name {
                 return Err(Trap::new(
-                    "E-INTERP-PATTERN-TYPE",
+                    ERR_INTERP_PATTERN_TYPE,
                     format!("destructuring pattern `{name}` mismatched value `{type_name}`"),
                 ));
             }
             for (field, sub) in fields {
                 let Some(field_value) = actual.get(field) else {
                     return Err(Trap::new(
-                        "E-INTERP-UNKNOWN-FIELD",
+                        ERR_INTERP_UNKNOWN_FIELD,
                         format!("`{name}` has no field `{field}`"),
                     ));
                 };
@@ -1359,7 +1407,7 @@ fn match_pattern(
 ) -> Result<bool, Trap> {
     if depth >= MAX_RECURSION_DEPTH {
         return Err(Trap::new(
-            "E-INTERP-RECURSION-LIMIT",
+            ERR_INTERP_RECURSION_LIMIT,
             format!("pattern matching exceeded maximum recursion depth ({MAX_RECURSION_DEPTH})"),
         ));
     }
@@ -1409,7 +1457,7 @@ fn decompose(
 ) -> Result<String, Trap> {
     if depth >= MAX_RECURSION_DEPTH {
         return Err(Trap::new(
-            "E-INTERP-RECURSION-LIMIT",
+            ERR_INTERP_RECURSION_LIMIT,
             format!("assignment path resolution exceeded maximum recursion depth ({MAX_RECURSION_DEPTH})"),
         ));
     }
@@ -1425,11 +1473,11 @@ fn decompose(
             let idx = match &index.kind {
                 HirExprKind::Literal(lit) => literal_value(lit)?,
                 HirExprKind::Var(name) => lookup(env, name).ok_or_else(|| {
-                    Trap::new("E-INTERP-UNBOUND-VAR", format!("index variable `{name}` not found"))
+                    Trap::new(ERR_INTERP_UNBOUND_VAR, format!("index variable `{name}` not found"))
                 })?,
                 _ => {
                     return Err(Trap::new(
-                        "E-INTERP-ASSIGN-INDEX",
+                        ERR_INTERP_ASSIGN_INDEX,
                         "assignment index only supports literals or bound variables",
                     ));
                 }
@@ -1438,7 +1486,7 @@ fn decompose(
             Ok(root)
         }
         _ => Err(Trap::new(
-            "E-INTERP-ASSIGN-TARGET",
+            ERR_INTERP_ASSIGN_TARGET,
             "assignment target must be a variable, field, or index path",
         )),
     }
@@ -1454,7 +1502,7 @@ fn assign_place(
     let root = decompose(target, env, &mut segs, 0)?;
     let Some(slot) = env.iter_mut().rev().find_map(|scope| scope.get_mut(&root)) else {
         return Err(Trap::new(
-            "E-INTERP-UNBOUND-VAR",
+            ERR_INTERP_UNBOUND_VAR,
             format!("assignment target root variable `{root}` not found"),
         ));
     };
@@ -1483,30 +1531,30 @@ fn navigate<'v>(mut cursor: &'v mut Value, segs: &[Seg]) -> Result<&'v mut Value
             Seg::Field(name) => {
                 let Value::Record(_, fields) = cursor else {
                     return Err(Trap::new(
-                        "E-INTERP-FIELD-ON-NON-RECORD",
+                        ERR_INTERP_FIELD_ON_NON_RECORD,
                         format!("field access `{name}` on non-record value"),
                     ));
                 };
                 cursor = fields.get_mut(name).ok_or_else(|| {
-                    Trap::new("E-INTERP-UNKNOWN-FIELD", format!("record has no field `{name}`"))
+                    Trap::new(ERR_INTERP_UNKNOWN_FIELD, format!("record has no field `{name}`"))
                 })?;
             }
             Seg::Index(idx) => {
                 cursor = match cursor {
                     Value::List(items) => match idx {
                         Value::Int(n) => items.get_mut(*n as usize).ok_or_else(|| {
-                            Trap::new("E-INTERP-INDEX-OOB", format!("index {n} out of bounds"))
+                            Trap::new(ERR_INTERP_INDEX_OOB, format!("index {n} out of bounds"))
                         })?,
                         _ => {
-                            return Err(Trap::new("E-INTERP-INDEX-TYPE", "list index must be an integer"));
+                            return Err(Trap::new(ERR_INTERP_INDEX_TYPE, "list index must be an integer"));
                         }
                     },
                     Value::Map(entries) => entries
                         .get_mut(idx)
-                        .ok_or_else(|| Trap::new("E-INTERP-INDEX-OOB", "key not found in map"))?,
+                        .ok_or_else(|| Trap::new(ERR_INTERP_INDEX_OOB, "key not found in map"))?,
                     other => {
                         return Err(Trap::new(
-                            "E-INTERP-INDEX-TYPE",
+                            ERR_INTERP_INDEX_TYPE,
                             format!("indexing on {}", other.type_name()),
                         ));
                     }
@@ -1584,11 +1632,11 @@ decide fmt_usd() -> Str {
         let add_src = "decide bad_add() -> Decimal<USD, 0> { 100USD + 100EUR }";
         let hir_add = lower_program(&parse(&lex(add_src).tokens));
         let err_add = run_entry(&hir_add, "bad_add", &[], 10_000).unwrap_err();
-        assert_eq!(err_add.code, "E-NUM-UNIT-MISMATCH");
+        assert_eq!(err_add.code, ERR_E_NUM_UNIT_MISMATCH);
 
         let cmp_src = "decide bad_cmp() -> Bool { 100USD < 100EUR }";
         let hir_cmp = lower_program(&parse(&lex(cmp_src).tokens));
         let err_cmp = run_entry(&hir_cmp, "bad_cmp", &[], 10_000).unwrap_err();
-        assert_eq!(err_cmp.code, "E-NUM-UNIT-MISMATCH");
+        assert_eq!(err_cmp.code, ERR_E_NUM_UNIT_MISMATCH);
     }
 }

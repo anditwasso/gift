@@ -28,6 +28,37 @@ use crate::unified_cst::ParseDiagnostic;
 use crate::unified_direct_lower::LowerDiagnostic;
 use crate::unified_lexer::{LexDiagnostic, Span};
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_LEX_BIDI,
+    ERR_E_LEX_NO_BLOCK_COMMENT,
+    ERR_E_SYN_LEGACY_LET,
+    ERR_E_SYN_NO_SEMICOLON,
+    ERR_E_TYP_CHECK_ELSE_NOT_NEVER,
+    ERR_E_TYP_MISSING_UNIT,
+};
+
+const ERR_DOMAIN_E_LEX: &str = "E-LEX";
+const ERR_PREFIX_E_LEX: &str = "E-LEX-";
+const ERR_DOMAIN_E_OWN: &str = "E-OWN";
+const ERR_PREFIX_E_OWN: &str = "E-OWN-";
+const ERR_E_OWN_USE_AFTER_MOVE: &str = "E-OWN-USE-AFTER-MOVE";
+const ERR_DOMAIN_E_PAT: &str = "E-PAT";
+const ERR_PREFIX_E_PAT: &str = "E-PAT-";
+const ERR_E_PAT_NON_EXHAUSTIVE: &str = "E-PAT-NON-EXHAUSTIVE";
+const ERR_DOMAIN_E_SYN: &str = "E-SYN";
+const ERR_PREFIX_E_SYN: &str = "E-SYN-";
+const ERR_DOMAIN_E_TOT: &str = "E-TOT";
+const ERR_PREFIX_E_TOT: &str = "E-TOT-";
+const ERR_E_TOT_UNBOUNDED_LOOP: &str = "E-TOT-UNBOUNDED-LOOP";
+const ERR_DOMAIN_E_TYP: &str = "E-TYP";
+const ERR_PREFIX_E_TYP: &str = "E-TYP-";
+const ERR_DOMAIN_E_VER: &str = "E-VER";
+const ERR_PREFIX_E_VER: &str = "E-VER-";
+const ERR_E_VER_INVARIANT_VIOLATION: &str = "E-VER-INVARIANT-VIOLATION";
+const ERR_DOMAIN_E_ZON: &str = "E-ZON";
+const ERR_PREFIX_E_ZON: &str = "E-ZON-";
+const ERR_E_ZON_FFI_IN_ZONE_A: &str = "E-ZON-FFI-IN-ZONE-A";
+
 /// Versioned schema identifier for the AI 1-step deterministic JSON repair protocol.
 pub const AI_REPAIR_PROTOCOL_SCHEMA: &str = "gift.p1.ai-repair/1";
 
@@ -68,14 +99,14 @@ impl DiagnosticDomain {
     /// Canonical 5-character diagnostic prefix (without trailing hyphen).
     pub const fn prefix(self) -> &'static str {
         match self {
-            Self::Lex => "E-LEX",
-            Self::Syn => "E-SYN",
-            Self::Typ => "E-TYP",
-            Self::Own => "E-OWN",
-            Self::Pat => "E-PAT",
-            Self::Tot => "E-TOT",
-            Self::Ver => "E-VER",
-            Self::Zon => "E-ZON",
+            Self::Lex => ERR_DOMAIN_E_LEX,
+            Self::Syn => ERR_DOMAIN_E_SYN,
+            Self::Typ => ERR_DOMAIN_E_TYP,
+            Self::Own => ERR_DOMAIN_E_OWN,
+            Self::Pat => ERR_DOMAIN_E_PAT,
+            Self::Tot => ERR_DOMAIN_E_TOT,
+            Self::Ver => ERR_DOMAIN_E_VER,
+            Self::Zon => ERR_DOMAIN_E_ZON,
         }
     }
 
@@ -95,21 +126,21 @@ impl DiagnosticDomain {
 
     /// Resolve a diagnostic code (e.g., `"E-TYP-MISSING-UNIT"`) into its canonical domain.
     pub fn from_code(code: &str) -> Option<Self> {
-        if code.starts_with("E-LEX-") {
+        if code.starts_with(ERR_PREFIX_E_LEX) {
             Some(Self::Lex)
-        } else if code.starts_with("E-SYN-") {
+        } else if code.starts_with(ERR_PREFIX_E_SYN) {
             Some(Self::Syn)
-        } else if code.starts_with("E-TYP-") {
+        } else if code.starts_with(ERR_PREFIX_E_TYP) {
             Some(Self::Typ)
-        } else if code.starts_with("E-OWN-") {
+        } else if code.starts_with(ERR_PREFIX_E_OWN) {
             Some(Self::Own)
-        } else if code.starts_with("E-PAT-") {
+        } else if code.starts_with(ERR_PREFIX_E_PAT) {
             Some(Self::Pat)
-        } else if code.starts_with("E-TOT-") {
+        } else if code.starts_with(ERR_PREFIX_E_TOT) {
             Some(Self::Tot)
-        } else if code.starts_with("E-VER-") {
+        } else if code.starts_with(ERR_PREFIX_E_VER) {
             Some(Self::Ver)
-        } else if code.starts_with("E-ZON-") {
+        } else if code.starts_with(ERR_PREFIX_E_ZON) {
             Some(Self::Zon)
         } else {
             None
@@ -765,7 +796,7 @@ impl P1DiagnosticRepairEngine {
         let line_index = LineIndex::new(source);
         let span = line_index.span_from_bytes(file, source, start_byte, end_byte);
         P1StructuredDiagnostic::new(
-            "E-OWN-USE-AFTER-MOVE",
+            ERR_E_OWN_USE_AFTER_MOVE,
             DiagnosticDomain::Own,
             DiagnosticSeverity::Error,
             format!("binding `{binding}` was already moved along an earlier path"),
@@ -801,7 +832,7 @@ impl P1DiagnosticRepairEngine {
             format!("uncovered pattern(s): {}", missing_patterns.join(", ")),
         );
         P1StructuredDiagnostic::new(
-            "E-PAT-NON-EXHAUSTIVE",
+            ERR_E_PAT_NON_EXHAUSTIVE,
             DiagnosticDomain::Pat,
             DiagnosticSeverity::Error,
             format!(
@@ -839,7 +870,7 @@ impl P1DiagnosticRepairEngine {
             assignments,
         );
         let mut diag = P1StructuredDiagnostic::new(
-            "E-VER-INVARIANT-VIOLATION",
+            ERR_E_VER_INVARIANT_VIOLATION,
             DiagnosticDomain::Ver,
             DiagnosticSeverity::Error,
             format!("invariant `{obligation}` can be violated"),
@@ -872,7 +903,7 @@ impl P1DiagnosticRepairEngine {
             assignments,
         );
         P1StructuredDiagnostic::new(
-            "E-ZON-FFI-IN-ZONE-A",
+            ERR_E_ZON_FFI_IN_ZONE_A,
             DiagnosticDomain::Zon,
             DiagnosticSeverity::Error,
             format!("direct FFI call `{symbol}` is forbidden in Zone A (`core_m0`)"),
@@ -899,7 +930,7 @@ impl P1DiagnosticRepairEngine {
                 let span = line_index.span_from_bytes(file, source, byte_idx, end);
                 out.push(
                     P1StructuredDiagnostic::new(
-                        "E-LEX-BIDI",
+                        ERR_E_LEX_BIDI,
                         DiagnosticDomain::Lex,
                         DiagnosticSeverity::Error,
                         format!(
@@ -943,7 +974,7 @@ impl P1DiagnosticRepairEngine {
                 }
                 let span = line_index.span_from_bytes(file, source, start, end);
                 let mut diag = P1StructuredDiagnostic::new(
-                    "E-LEX-NO-BLOCK-COMMENT",
+                    ERR_E_LEX_NO_BLOCK_COMMENT,
                     DiagnosticDomain::Lex,
                     DiagnosticSeverity::Error,
                     "block comments `/* ... */` are forbidden in Gift P-1; use `//` line comments",
@@ -980,7 +1011,7 @@ impl P1DiagnosticRepairEngine {
                 let span = line_index.span_from_bytes(file, source, idx, idx + 1);
                 out.push(
                     P1StructuredDiagnostic::new(
-                        "E-SYN-NO-SEMICOLON",
+                        ERR_E_SYN_NO_SEMICOLON,
                         DiagnosticDomain::Syn,
                         DiagnosticSeverity::Error,
                         "semicolon `;` is forbidden in Gift P-1 newline-delimited syntax",
@@ -1007,7 +1038,7 @@ impl P1DiagnosticRepairEngine {
                 let span = line_index.span_from_bytes(file, source, start, end);
                 out.push(
                     P1StructuredDiagnostic::new(
-                        "E-SYN-LEGACY-LET",
+                        ERR_E_SYN_LEGACY_LET,
                         DiagnosticDomain::Syn,
                         DiagnosticSeverity::Error,
                         "legacy `let` keyword is retired in Gift P-1; use `bind`",
@@ -1147,7 +1178,7 @@ impl P1DiagnosticRepairEngine {
             let span = line_index.span_from_bytes(file, source, err_start, insert_at);
             out.push(
                 P1StructuredDiagnostic::new(
-                    "E-TYP-CHECK-ELSE-NOT-NEVER",
+                    ERR_E_TYP_CHECK_ELSE_NOT_NEVER,
                     DiagnosticDomain::Typ,
                     DiagnosticSeverity::Error,
                     "`check ... else { Err(...) }` branch has type `Outcome`/`Result` instead of `Never`; missing `?`",
@@ -1200,7 +1231,7 @@ impl P1DiagnosticRepairEngine {
                 );
                 out.push(
                     P1StructuredDiagnostic::new(
-                        "E-TOT-UNBOUNDED-LOOP",
+                        ERR_E_TOT_UNBOUNDED_LOOP,
                         DiagnosticDomain::Tot,
                         DiagnosticSeverity::Error,
                         "`for` loop is missing a static `within <bound>` totality fuel clause",
@@ -1241,7 +1272,7 @@ fn emit_missing_unit_diag(
     );
     out.push(
         P1StructuredDiagnostic::new(
-            "E-TYP-MISSING-UNIT",
+            ERR_E_TYP_MISSING_UNIT,
             DiagnosticDomain::Typ,
             DiagnosticSeverity::Error,
             format!("missing physical/currency unit `{expected_unit}` on literal `{literal}`"),
@@ -1522,14 +1553,14 @@ mod tests {
         let span = idx.span_from_bytes("sample.gift", sample, 0, 4);
 
         let codes = [
-            ("E-LEX-BIDI", DiagnosticDomain::Lex),
-            ("E-SYN-NO-SEMICOLON", DiagnosticDomain::Syn),
-            ("E-TYP-MISSING-UNIT", DiagnosticDomain::Typ),
-            ("E-OWN-USE-AFTER-MOVE", DiagnosticDomain::Own),
-            ("E-PAT-NON-EXHAUSTIVE", DiagnosticDomain::Pat),
-            ("E-TOT-UNBOUNDED-LOOP", DiagnosticDomain::Tot),
-            ("E-VER-INVARIANT-VIOLATION", DiagnosticDomain::Ver),
-            ("E-ZON-FFI-IN-ZONE-A", DiagnosticDomain::Zon),
+            (ERR_E_LEX_BIDI, DiagnosticDomain::Lex),
+            (ERR_E_SYN_NO_SEMICOLON, DiagnosticDomain::Syn),
+            (ERR_E_TYP_MISSING_UNIT, DiagnosticDomain::Typ),
+            (ERR_E_OWN_USE_AFTER_MOVE, DiagnosticDomain::Own),
+            (ERR_E_PAT_NON_EXHAUSTIVE, DiagnosticDomain::Pat),
+            (ERR_E_TOT_UNBOUNDED_LOOP, DiagnosticDomain::Tot),
+            (ERR_E_VER_INVARIANT_VIOLATION, DiagnosticDomain::Ver),
+            (ERR_E_ZON_FFI_IN_ZONE_A, DiagnosticDomain::Zon),
         ];
 
         assert_eq!(codes.len(), DiagnosticDomain::ALL.len());
@@ -1599,7 +1630,7 @@ mod tests {
 
         assert_eq!(diags.len(), 2);
         for diag in &diags {
-            assert_eq!(diag.code, "E-TYP-MISSING-UNIT");
+            assert_eq!(diag.code, ERR_E_TYP_MISSING_UNIT);
             assert_eq!(diag.domain, DiagnosticDomain::Typ);
             assert!(diag.has_machine_applicable_fix());
             let witness = diag
@@ -1638,7 +1669,7 @@ mod tests {
         let (repaired, diags) = engine.repair_once("withdraw.gift", source);
 
         assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].code, "E-TYP-CHECK-ELSE-NOT-NEVER");
+        assert_eq!(diags[0].code, ERR_E_TYP_CHECK_ELSE_NOT_NEVER);
         assert_eq!(diags[0].domain, DiagnosticDomain::Typ);
         assert!(diags[0].has_machine_applicable_fix());
 
@@ -1718,7 +1749,7 @@ mod tests {
         let source = "let x = 1;";
         let idx = LineIndex::new(source);
         let d_overlap = P1StructuredDiagnostic::new(
-            "E-SYN-LEGACY-LET",
+            ERR_E_SYN_LEGACY_LET,
             DiagnosticDomain::Syn,
             DiagnosticSeverity::Error,
             "legacy let",

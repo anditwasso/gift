@@ -6,6 +6,14 @@
 
 use super::*;
 
+const ERR_E_DESUGAR_MALFORMED_MATCH_ARM: &str = "E-DESUGAR-MALFORMED-MATCH-ARM";
+const ERR_E_DESUGAR_MALFORMED_GUARD: &str = "E-DESUGAR-MALFORMED-GUARD";
+const ERR_E_DESUGAR_MALFORMED_DOT_VARIANT: &str = "E-DESUGAR-MALFORMED-DOT-VARIANT";
+const ERR_E_DESUGAR_MALFORMED_SPREAD: &str = "E-DESUGAR-MALFORMED-SPREAD";
+const ERR_E_DESUGAR_UNKNOWN_RECORD_SPREAD: &str = "E-DESUGAR-UNKNOWN-RECORD-SPREAD";
+const ERR_E_DESUGAR_MALFORMED_PIPE: &str = "E-DESUGAR-MALFORMED-PIPE";
+const ERR_E_DESUGAR_MALFORMED_CLOSURE: &str = "E-DESUGAR-MALFORMED-CLOSURE";
+
 // ============================================================================
 // Pass 0 Extension: P-1 Leading-Pipe & Payload Enum Declaration Collection
 // ============================================================================
@@ -299,7 +307,7 @@ fn desugar_matches_in_slice(
 
             let Some(lb) = lbrace_idx else {
                 return Err(diag(
-                    "E-DESUGAR-MALFORMED-MATCH-ARM",
+                    ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                     "expected `{` after `match` scrutinee",
                     toks[i].line,
                     toks[i].col,
@@ -307,7 +315,7 @@ fn desugar_matches_in_slice(
             };
             let Some(rb) = find_matching_delim(toks, lb, "{", "}") else {
                 return Err(diag(
-                    "E-DESUGAR-MALFORMED-MATCH-ARM",
+                    ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                     "unterminated `match` expression block",
                     toks[lb].line,
                     toks[lb].col,
@@ -412,7 +420,7 @@ fn desugar_match_arms_body(
             let first = next_sig(arm, 0).unwrap_or(0);
             let (line, col) = token_pos_or_eof(arm, first);
             return Err(diag(
-                "E-DESUGAR-MALFORMED-MATCH-ARM",
+                ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                 "expected `=>` in match arm",
                 line,
                 col,
@@ -425,7 +433,7 @@ fn desugar_match_arms_body(
         if next_sig(body_toks, 0).is_none() {
             let (line, col) = token_pos_or_eof(arm, arrow_idx);
             return Err(diag(
-                "E-DESUGAR-MALFORMED-MATCH-ARM",
+                ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                 "expected expression body after `=>` in match arm",
                 line,
                 col,
@@ -438,7 +446,7 @@ fn desugar_match_arms_body(
                 let g = &pat_and_guard[when_idx + 1..];
                 if next_sig(g, 0).is_none() {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-GUARD",
+                        ERR_E_DESUGAR_MALFORMED_GUARD,
                         "expected guard condition expression after `when` in match arm",
                         pat_and_guard[when_idx].line,
                         pat_and_guard[when_idx].col,
@@ -463,7 +471,7 @@ fn desugar_match_arms_body(
             let Some(first) = next_sig(p_toks, 0) else {
                 let (line, col) = token_pos_or_eof(pat_slice, ps);
                 return Err(diag(
-                    "E-DESUGAR-MALFORMED-MATCH-ARM",
+                    ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                     "empty pattern in match arm (check for stray `|`)",
                     line,
                     col,
@@ -473,7 +481,7 @@ fn desugar_match_arms_body(
             if p_toks[first].is_punct(".") {
                 let Some(v_idx) = next_sig(p_toks, first + 1) else {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-DOT-VARIANT",
+                        ERR_E_DESUGAR_MALFORMED_DOT_VARIANT,
                         "expected variant identifier after `.` in match arm",
                         p_toks[first].line,
                         p_toks[first].col,
@@ -481,7 +489,7 @@ fn desugar_match_arms_body(
                 };
                 if p_toks[v_idx].kind != RawKind::Ident || p_toks[v_idx].is_keyword() {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-DOT-VARIANT",
+                        ERR_E_DESUGAR_MALFORMED_DOT_VARIANT,
                         format!(
                             "expected variant identifier after `.`, found `{}`",
                             p_toks[v_idx].text
@@ -492,7 +500,7 @@ fn desugar_match_arms_body(
                 }
                 if let Some(extra) = next_sig(p_toks, v_idx + 1) {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-MATCH-ARM",
+                        ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                         format!(
                             "unexpected token `{}` after `.{}` in match arm pattern",
                             p_toks[extra].text, p_toks[v_idx].text
@@ -513,7 +521,7 @@ fn desugar_match_arms_body(
             } else if p_toks[first].kind == RawKind::Ident && !p_toks[first].is_keyword() {
                 let Some(sep_idx) = next_sig(p_toks, first + 1) else {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-MATCH-ARM",
+                        ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                         format!(
                             "expected `.` between enum name `{}` and variant in match arm",
                             p_toks[first].text
@@ -524,7 +532,7 @@ fn desugar_match_arms_body(
                 };
                 if !p_toks[sep_idx].is_punct(".") && !p_toks[sep_idx].is_punct("::") {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-MATCH-ARM",
+                        ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                         format!(
                             "expected `.` between enum name `{}` and variant, found `{}`",
                             p_toks[first].text, p_toks[sep_idx].text
@@ -535,7 +543,7 @@ fn desugar_match_arms_body(
                 }
                 let Some(v_idx) = next_sig(p_toks, sep_idx + 1) else {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-MATCH-ARM",
+                        ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                         "expected variant identifier after `.` in match arm",
                         p_toks[sep_idx].line,
                         p_toks[sep_idx].col,
@@ -543,7 +551,7 @@ fn desugar_match_arms_body(
                 };
                 if p_toks[v_idx].kind != RawKind::Ident || p_toks[v_idx].is_keyword() {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-MATCH-ARM",
+                        ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                         format!(
                             "expected variant identifier in match arm, found `{}`",
                             p_toks[v_idx].text
@@ -554,7 +562,7 @@ fn desugar_match_arms_body(
                 }
                 if let Some(extra) = next_sig(p_toks, v_idx + 1) {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-MATCH-ARM",
+                        ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                         format!(
                             "unexpected token `{}` in match arm pattern",
                             p_toks[extra].text
@@ -566,7 +574,7 @@ fn desugar_match_arms_body(
                 resolved_patterns.push((p_toks[first].text.clone(), p_toks[v_idx].text.clone()));
             } else {
                 return Err(diag(
-                    "E-DESUGAR-MALFORMED-MATCH-ARM",
+                    ERR_E_DESUGAR_MALFORMED_MATCH_ARM,
                     format!(
                         "unexpected token `{}` in match arm pattern",
                         p_toks[first].text
@@ -748,7 +756,7 @@ pub(super) fn desugar_dot_variants(
             if is_leading_dot {
                 let Some(v_idx) = next_sig(toks, i + 1) else {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-DOT-VARIANT",
+                        ERR_E_DESUGAR_MALFORMED_DOT_VARIANT,
                         "expected variant identifier after leading `.`",
                         toks[i].line,
                         toks[i].col,
@@ -756,7 +764,7 @@ pub(super) fn desugar_dot_variants(
                 };
                 if toks[v_idx].kind != RawKind::Ident || toks[v_idx].is_keyword() {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-DOT-VARIANT",
+                        ERR_E_DESUGAR_MALFORMED_DOT_VARIANT,
                         format!(
                             "expected variant identifier after leading `.`, found `{}`",
                             toks[v_idx].text
@@ -843,7 +851,7 @@ pub(super) fn desugar_record_spreads(
                     // Only error if there is a `..` inside; otherwise leave for parser
                     if toks[lb + 1..].iter().any(|t| t.is_punct("..")) {
                         return Err(diag(
-                            "E-DESUGAR-MALFORMED-SPREAD",
+                            ERR_E_DESUGAR_MALFORMED_SPREAD,
                             format!("unterminated record spread literal for `{}`", toks[i].text),
                             toks[lb].line,
                             toks[lb].col,
@@ -867,7 +875,7 @@ pub(super) fn desugar_record_spreads(
                     let type_name = &toks[i].text;
                     let Some(declared_fields) = decls.records.get(type_name) else {
                         return Err(diag(
-                            "E-DESUGAR-UNKNOWN-RECORD-SPREAD",
+                            ERR_E_DESUGAR_UNKNOWN_RECORD_SPREAD,
                             format!(
                                 "record spread on unknown record type `{type_name}` (no matching `type {type_name} = {{ ... }}` in file)"
                             ),
@@ -889,7 +897,7 @@ pub(super) fn desugar_record_spreads(
                         if item[first].is_punct("..") {
                             if base_expr.is_some() {
                                 return Err(diag(
-                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    ERR_E_DESUGAR_MALFORMED_SPREAD,
                                     format!(
                                         "duplicate `..` spread in record literal for `{type_name}`"
                                     ),
@@ -900,7 +908,7 @@ pub(super) fn desugar_record_spreads(
                             let rest = &item[first + 1..];
                             if next_sig(rest, 0).is_none() {
                                 return Err(diag(
-                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    ERR_E_DESUGAR_MALFORMED_SPREAD,
                                     format!(
                                         "expected base expression after `..` in record spread for `{type_name}`"
                                     ),
@@ -913,7 +921,7 @@ pub(super) fn desugar_record_spreads(
                         } else {
                             if item[first].kind != RawKind::Ident || item[first].is_keyword() {
                                 return Err(diag(
-                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    ERR_E_DESUGAR_MALFORMED_SPREAD,
                                     format!(
                                         "expected field name in record literal for `{type_name}`, found `{}`",
                                         item[first].text
@@ -924,7 +932,7 @@ pub(super) fn desugar_record_spreads(
                             }
                             let Some(colon_idx) = next_sig(item, first + 1) else {
                                 return Err(diag(
-                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    ERR_E_DESUGAR_MALFORMED_SPREAD,
                                     format!(
                                         "expected `:` after field `{}` in record literal for `{type_name}`",
                                         item[first].text
@@ -935,7 +943,7 @@ pub(super) fn desugar_record_spreads(
                             };
                             if !item[colon_idx].is_punct(":") {
                                 return Err(diag(
-                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    ERR_E_DESUGAR_MALFORMED_SPREAD,
                                     format!(
                                         "expected `:` after field `{}` in record literal for `{type_name}`, found `{}`",
                                         item[first].text, item[colon_idx].text
@@ -947,7 +955,7 @@ pub(super) fn desugar_record_spreads(
                             let val_slice = &item[colon_idx + 1..];
                             if next_sig(val_slice, 0).is_none() {
                                 return Err(diag(
-                                    "E-DESUGAR-MALFORMED-SPREAD",
+                                    ERR_E_DESUGAR_MALFORMED_SPREAD,
                                     format!(
                                         "expected value expression for field `{}` in record literal for `{type_name}`",
                                         item[first].text
@@ -968,7 +976,7 @@ pub(super) fn desugar_record_spreads(
 
                     let Some(base_str) = base_expr else {
                         return Err(diag(
-                            "E-DESUGAR-MALFORMED-SPREAD",
+                            ERR_E_DESUGAR_MALFORMED_SPREAD,
                             format!("missing `..base` spread in record literal for `{type_name}`"),
                             toks[lb].line,
                             toks[lb].col,
@@ -1079,7 +1087,7 @@ pub(super) fn desugar_pipes(
 
             let Some(lhs_start) = find_pipe_lhs_start(&out_toks) else {
                 return Err(diag(
-                    "E-DESUGAR-MALFORMED-PIPE",
+                    ERR_E_DESUGAR_MALFORMED_PIPE,
                     "expected left-hand expression before `|>`",
                     pipe_line,
                     pipe_col,
@@ -1090,7 +1098,7 @@ pub(super) fn desugar_pipes(
             let lhs_str = render_tokens_trimmed(&lhs_toks);
             if lhs_str.is_empty() {
                 return Err(diag(
-                    "E-DESUGAR-MALFORMED-PIPE",
+                    ERR_E_DESUGAR_MALFORMED_PIPE,
                     "expected left-hand expression before `|>`",
                     pipe_line,
                     pipe_col,
@@ -1099,7 +1107,7 @@ pub(super) fn desugar_pipes(
 
             let Some(rhs_first) = next_sig(toks, i + 1) else {
                 return Err(diag(
-                    "E-DESUGAR-MALFORMED-PIPE",
+                    ERR_E_DESUGAR_MALFORMED_PIPE,
                     "expected function name or inline closure `|x| expr` after `|>`",
                     pipe_line,
                     pipe_col,
@@ -1110,7 +1118,7 @@ pub(super) fn desugar_pipes(
                 // Inline pipe closure: `lhs |> |x| expr` -> `{ let x = lhs; expr }`
                 let Some(param_idx) = next_sig(toks, rhs_first + 1) else {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-CLOSURE",
+                        ERR_E_DESUGAR_MALFORMED_CLOSURE,
                         "expected parameter identifier after `|` in inline pipe closure",
                         toks[rhs_first].line,
                         toks[rhs_first].col,
@@ -1118,7 +1126,7 @@ pub(super) fn desugar_pipes(
                 };
                 if toks[param_idx].kind != RawKind::Ident || toks[param_idx].is_keyword() {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-CLOSURE",
+                        ERR_E_DESUGAR_MALFORMED_CLOSURE,
                         format!(
                             "expected parameter identifier in inline pipe closure, found `{}`",
                             toks[param_idx].text
@@ -1129,7 +1137,7 @@ pub(super) fn desugar_pipes(
                 }
                 let Some(close_pipe) = next_sig(toks, param_idx + 1) else {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-CLOSURE",
+                        ERR_E_DESUGAR_MALFORMED_CLOSURE,
                         format!(
                             "expected closing `|` after closure parameter `{}`",
                             toks[param_idx].text
@@ -1140,7 +1148,7 @@ pub(super) fn desugar_pipes(
                 };
                 if !toks[close_pipe].is_punct("|") {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-CLOSURE",
+                        ERR_E_DESUGAR_MALFORMED_CLOSURE,
                         format!(
                             "expected closing `|` after closure parameter `{}`, found `{}`",
                             toks[param_idx].text, toks[close_pipe].text
@@ -1156,7 +1164,7 @@ pub(super) fn desugar_pipes(
                 let body_slice = &toks[body_start..body_end];
                 if next_sig(body_slice, 0).is_none() {
                     return Err(diag(
-                        "E-DESUGAR-MALFORMED-CLOSURE",
+                        ERR_E_DESUGAR_MALFORMED_CLOSURE,
                         format!(
                             "expected expression body after `|{}|` in inline pipe closure",
                             toks[param_idx].text
@@ -1204,7 +1212,7 @@ pub(super) fn desugar_pipes(
                     if toks[lp].is_punct("(") {
                         let Some(rp) = find_matching_delim(toks, lp, "(", ")") else {
                             return Err(diag(
-                                "E-DESUGAR-MALFORMED-PIPE",
+                                ERR_E_DESUGAR_MALFORMED_PIPE,
                                 format!("unterminated `(` in piped call `{callee_head}(...)`"),
                                 toks[lp].line,
                                 toks[lp].col,
@@ -1235,7 +1243,7 @@ pub(super) fn desugar_pipes(
                 continue;
             } else {
                 return Err(diag(
-                    "E-DESUGAR-MALFORMED-PIPE",
+                    ERR_E_DESUGAR_MALFORMED_PIPE,
                     format!(
                         "expected function name or inline closure `|x| expr` after `|>`, found `{}`",
                         toks[rhs_first].text

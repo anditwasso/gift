@@ -22,7 +22,7 @@ path = "src/main.rs"
 
 
 [dependencies]
-# Wall 2 TCB 硬规则：严格仅保留 {syn, sha2}（纯 SHA-256）；严禁 blake3 / serde / toml / num-bigint / tokio / clap
+# Wall 2 TCB hard rule: strictly limited to {syn, sha2} (pure SHA-256); forbids blake3 / serde / toml / num-bigint / tokio / clap
 syn = { workspace = true }
 sha2 = { workspace = true }
 

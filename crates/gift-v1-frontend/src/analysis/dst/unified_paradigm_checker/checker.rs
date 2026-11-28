@@ -3,6 +3,28 @@
 
 use std::collections::BTreeMap;
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP,
+    ERR_E_PAR_SLOT_OUTSIDE_FOR,
+    ERR_E_PAR_SLOT_OUT_OF_SCOPE,
+    ERR_E_TYP_AMBIGUOUS_DOT_VARIANT,
+    ERR_E_TYP_ARG_ARITY,
+    ERR_E_TYP_ARG_MISMATCH,
+    ERR_E_TYP_COND_NOT_BOOL,
+    ERR_E_TYP_GUARD_NOT_BOOL,
+    ERR_E_TYP_LET_MISMATCH,
+    ERR_E_TYP_MATCH_ARM_MISMATCH,
+    ERR_E_TYP_NON_EXHAUSTIVE,
+    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
+    ERR_E_TYP_OR_PAT_BINDING_MISMATCH,
+    ERR_E_TYP_REDUNDANT_ARM,
+    ERR_E_TYP_SLOT_ASSIGN_MISMATCH,
+    ERR_E_TYP_SLOT_INIT_MISMATCH,
+    ERR_E_TYP_SLOT_NON_NUMERIC,
+    ERR_E_TYP_SLOT_OP_MISMATCH,
+    ERR_E_TYP_UNKNOWN_METHOD,
+    ERR_E_TYP_WHEN_BRANCH_MISMATCH,
+};
 use crate::llm_compact_diag::{DiagDomain, FixHint, SourceSpan, UnifiedDiagnostic};
 
 use super::hir_bridge::check_hir_with_final_paradigm;
@@ -193,7 +215,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 if val_ty != TypeSig::Never && !val_ty.compatible_with(ty) {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-LET-MISMATCH",
+                            ERR_E_TYP_LET_MISMATCH,
                             span.clone(),
                             format!("binding `{name}` expected `{ty}`, got `{val_ty}`"),
                         )
@@ -214,7 +236,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 if val_ty != TypeSig::Never && !val_ty.compatible_with(ty) {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-LET-MISMATCH",
+                            ERR_E_TYP_LET_MISMATCH,
                             span.clone(),
                             format!("binding `{name}` expected `{ty}`, got `{val_ty}`"),
                         )
@@ -235,7 +257,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 if self.loop_depth == 0 {
                     self.diags.push(
                         paradigm_error(
-                            "E-PAR-SLOT-OUTSIDE-FOR",
+                            ERR_E_PAR_SLOT_OUTSIDE_FOR,
                             decl.span.clone(),
                             format!(
                                 "mutable slot `{}` is only permitted inside a bounded `for` loop under MVS-2A",
@@ -319,7 +341,7 @@ impl<'a> FinalParadigmChecker<'a> {
                         if self.loop_depth < slot_loop_depth || self.loop_depth == 0 {
                             self.diags.push(
                                 paradigm_error(
-                                    "E-PAR-SLOT-OUT-OF-SCOPE",
+                                    ERR_E_PAR_SLOT_OUT_OF_SCOPE,
                                     span.clone(),
                                     format!(
                                         "local `for` slot `{target}` cannot be mutated outside its owning loop"
@@ -333,7 +355,7 @@ impl<'a> FinalParadigmChecker<'a> {
                                 if val_ty != TypeSig::Never && !val_ty.compatible_with(&binding.ty) {
                                     self.diags.push(
                                         paradigm_error(
-                                            "E-TYP-SLOT-ASSIGN-MISMATCH",
+                                            ERR_E_TYP_SLOT_ASSIGN_MISMATCH,
                                             span.clone(),
                                             format!(
                                                 "slot `{target}` has type `{}`, cannot assign `{val_ty}` via `<-`",
@@ -349,7 +371,7 @@ impl<'a> FinalParadigmChecker<'a> {
                                 if !binding.ty.is_numeric() {
                                     self.diags.push(
                                         paradigm_error(
-                                            "E-TYP-SLOT-NON-NUMERIC",
+                                            ERR_E_TYP_SLOT_NON_NUMERIC,
                                             span.clone(),
                                             format!(
                                                 "operator `{}` requires numeric slot, but `{target}` is `{}`",
@@ -363,7 +385,7 @@ impl<'a> FinalParadigmChecker<'a> {
                                 } else if val_ty != TypeSig::Never && !val_ty.compatible_with(&binding.ty) {
                                     self.diags.push(
                                         paradigm_error(
-                                            "E-TYP-SLOT-OP-MISMATCH",
+                                            ERR_E_TYP_SLOT_OP_MISMATCH,
                                             span.clone(),
                                             format!(
                                                 "slot `{target}` (`{}`) cannot apply `{}` with `{val_ty}`",
@@ -415,7 +437,7 @@ impl<'a> FinalParadigmChecker<'a> {
                                 {
                                     self.diags.push(
                                         paradigm_error(
-                                            "E-TYP-SLOT-ASSIGN-MISMATCH",
+                                            ERR_E_TYP_SLOT_ASSIGN_MISMATCH,
                                             span.clone(),
                                             format!(
                                                 "slot `{target}` has type `{}`, cannot assign `{val_ty}` via `<-`",
@@ -434,7 +456,7 @@ impl<'a> FinalParadigmChecker<'a> {
                                 if !binding.ty.is_numeric() {
                                     self.diags.push(
                                         paradigm_error(
-                                            "E-TYP-SLOT-NON-NUMERIC",
+                                            ERR_E_TYP_SLOT_NON_NUMERIC,
                                             span.clone(),
                                             format!(
                                                 "operator `{}` requires numeric slot, but `{target}` is `{}`",
@@ -450,7 +472,7 @@ impl<'a> FinalParadigmChecker<'a> {
                                 {
                                     self.diags.push(
                                         paradigm_error(
-                                            "E-TYP-SLOT-OP-MISMATCH",
+                                            ERR_E_TYP_SLOT_OP_MISMATCH,
                                             span.clone(),
                                             format!(
                                                 "slot `{target}` (`{}`) cannot apply `{}` with `{val_ty}`",
@@ -509,7 +531,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 if cond_ty != TypeSig::Bool && cond_ty != TypeSig::Never {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-COND-NOT-BOOL",
+                            ERR_E_TYP_COND_NOT_BOOL,
                             span.clone(),
                             format!("`check` condition must be `Bool`, got `{cond_ty}`"),
                         )
@@ -561,7 +583,7 @@ impl<'a> FinalParadigmChecker<'a> {
         if init_ty != TypeSig::Never && !init_ty.compatible_with(&decl.ty) {
             self.diags.push(
                 paradigm_error(
-                    "E-TYP-SLOT-INIT-MISMATCH",
+                    ERR_E_TYP_SLOT_INIT_MISMATCH,
                     decl.span.clone(),
                     format!(
                         "loop slot `{}` declared as `{}`, initialized with `{init_ty}`",
@@ -706,7 +728,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 if matches!(kind.as_str(), "break" | "continue") && self.loop_depth == 0 {
                     self.diags.push(
                         paradigm_error(
-                            "E-PAR-LOOP-CTRL-OUTSIDE-LOOP",
+                            ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP,
                             span.clone(),
                             format!(
                                 "loop control `{kind}` is not permitted outside an enclosing `for` loop"
@@ -763,7 +785,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 if is_forbidden_runtime_type_inspect_op(method) {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-NO-RUNTIME-TYPE-INSPECT",
+                            ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
                             span.clone(),
                             format!(
                                 "runtime type inspection method `{recv_ty}.{method}` is forbidden in Gift v1.0"
@@ -777,7 +799,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 let Some(sig) = self.env.methods.get(&(recv_ty.clone(), method.clone())) else {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-UNKNOWN-METHOD",
+                            ERR_E_TYP_UNKNOWN_METHOD,
                             span.clone(),
                             format!("no method `{method}` found on `{recv_ty}`"),
                         )
@@ -803,7 +825,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 if arg_tys.len() != sig.params.len() {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-ARG-ARITY",
+                            ERR_E_TYP_ARG_ARITY,
                             span.clone(),
                             format!(
                                 "method `{recv_ty}.{method}` expects {} args, got {}",
@@ -818,7 +840,7 @@ impl<'a> FinalParadigmChecker<'a> {
                         if *got != TypeSig::Never && !got.compatible_with(exp) {
                             self.diags.push(
                                 paradigm_error(
-                                    "E-TYP-ARG-MISMATCH",
+                                    ERR_E_TYP_ARG_MISMATCH,
                                     span.clone(),
                                     format!(
                                         "arg #{idx} of `{recv_ty}.{method}` expected `{exp}`, got `{got}`"
@@ -842,7 +864,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 if cond_ty != TypeSig::Bool && cond_ty != TypeSig::Never {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-COND-NOT-BOOL",
+                            ERR_E_TYP_COND_NOT_BOOL,
                             span.clone(),
                             format!("`when` condition must be `Bool`, got `{cond_ty}`"),
                         )
@@ -877,7 +899,7 @@ impl<'a> FinalParadigmChecker<'a> {
                             None => {
                                 self.diags.push(
                                     paradigm_error(
-                                        "E-TYP-WHEN-BRANCH-MISMATCH",
+                                        ERR_E_TYP_WHEN_BRANCH_MISMATCH,
                                         span.clone(),
                                         format!(
                                             "`when` branches have incompatible types `{then_ty}` and `{else_ty}`"
@@ -903,7 +925,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 for redundant_idx in maranget.redundant_arms {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-REDUNDANT-ARM",
+                            ERR_E_TYP_REDUNDANT_ARM,
                             arms[redundant_idx].span.clone(),
                             format!(
                                 "unreachable match arm #{redundant_idx} (`{}`): already covered by earlier arms",
@@ -917,7 +939,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 if let Some(witness) = maranget.missing_witness {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-NON-EXHAUSTIVE",
+                            ERR_E_TYP_NON_EXHAUSTIVE,
                             span.clone(),
                             format!(
                                 "non-exhaustive `match` on `{scrut_ty}`; missing pattern `{witness}`"
@@ -937,7 +959,7 @@ impl<'a> FinalParadigmChecker<'a> {
                         if g_ty != TypeSig::Bool && g_ty != TypeSig::Never {
                             self.diags.push(
                                 paradigm_error(
-                                    "E-TYP-GUARD-NOT-BOOL",
+                                    ERR_E_TYP_GUARD_NOT_BOOL,
                                     arm.span.clone(),
                                     format!("match guard must be `Bool`, got `{g_ty}`"),
                                 )
@@ -955,7 +977,7 @@ impl<'a> FinalParadigmChecker<'a> {
                             None => {
                                 self.diags.push(
                                     paradigm_error(
-                                        "E-TYP-MATCH-ARM-MISMATCH",
+                                        ERR_E_TYP_MATCH_ARM_MISMATCH,
                                         arm.span.clone(),
                                         format!("match arm returns `{arm_ty}`, expected `{prev}`"),
                                     )
@@ -1000,7 +1022,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 } else if matching_enums.len() > 1 {
                     self.diags.push(
                         paradigm_error(
-                            "E-TYP-AMBIGUOUS-DOT-VARIANT",
+                            ERR_E_TYP_AMBIGUOUS_DOT_VARIANT,
                             span.clone(),
                             format!(
                                 "shorthand variant `.{variant}` is ambiguous across enums: {}",
@@ -1023,7 +1045,7 @@ impl<'a> FinalParadigmChecker<'a> {
                 let _ = self.check_expr(arg);
                 self.diags.push(
                     paradigm_error(
-                        "E-TYP-NO-RUNTIME-TYPE-INSPECT",
+                        ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
                         span.clone(),
                         format!(
                             "runtime type inspection `{op}` is forbidden in Gift v1.0"
@@ -1120,7 +1142,7 @@ impl<'a> FinalParadigmChecker<'a> {
                         if alt_bindings != expected_bindings {
                             self.diags.push(
                                 paradigm_error(
-                                    "E-TYP-OR-PAT-BINDING-MISMATCH",
+                                    ERR_E_TYP_OR_PAT_BINDING_MISMATCH,
                                     span.clone(),
                                     format!(
                                         "or-pattern alternatives `{first}` and `{alt}` must bind the exact same variables and types"

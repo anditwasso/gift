@@ -3,6 +3,37 @@
 
 use std::collections::BTreeSet;
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_PAR_IMMUTABLE_REBIND,
+    ERR_E_PAR_INDUCTION_VAR_MUTATED,
+    ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP,
+    ERR_E_PAR_MUT_RECEIVER,
+    ERR_E_PAR_PURE_CALL_DISCARD,
+    ERR_E_PAR_SLOT_CAPTURE,
+    ERR_E_PAR_SLOT_OUTSIDE_FOR,
+    ERR_E_PAR_SLOT_OUT_OF_SCOPE,
+    ERR_E_TYP_AMBIGUOUS_DOT_VARIANT,
+    ERR_E_TYP_ARG_ARITY,
+    ERR_E_TYP_ARG_MISMATCH,
+    ERR_E_TYP_COND_NOT_BOOL,
+    ERR_E_TYP_GUARD_MUST_BE_NEVER,
+    ERR_E_TYP_GUARD_NOT_BOOL,
+    ERR_E_TYP_LET_MISMATCH,
+    ERR_E_TYP_MATCH_ARM_MISMATCH,
+    ERR_E_TYP_NON_EXHAUSTIVE,
+    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
+    ERR_E_TYP_OR_PAT_BINDING_MISMATCH,
+    ERR_E_TYP_REDUNDANT_ARM,
+    ERR_E_TYP_SLOT_ASSIGN_MISMATCH,
+    ERR_E_TYP_SLOT_INIT_MISMATCH,
+    ERR_E_TYP_SLOT_NON_NUMERIC,
+    ERR_E_TYP_SLOT_OP_MISMATCH,
+    ERR_E_TYP_UNKNOWN_METHOD,
+    ERR_E_TYP_WHEN_BRANCH_MISMATCH,
+    ERR_E_TYP_WHEN_MISSING_ELSE,
+    ERR_E_VER_LOOP_NON_TERMINATING,
+    ERR_E_VER_UNBOUNDED_FOR,
+};
 use crate::llm_compact_diag::SourceSpan;
 
 use super::*;
@@ -73,8 +104,8 @@ fn rejects_mutable_receiver_and_warns_discarded_pure_call() {
 
     let diags = FinalParadigmChecker::check_functions(&env, &[f]);
     let codes: Vec<String> = diags.iter().map(|d| d.code.full_code()).collect();
-    assert!(codes.contains(&"E-PAR-MUT-RECEIVER".to_string()));
-    assert!(codes.contains(&"E-PAR-PURE-CALL-DISCARD".to_string()));
+    assert!(codes.contains(&ERR_E_PAR_MUT_RECEIVER.to_string()));
+    assert!(codes.contains(&ERR_E_PAR_PURE_CALL_DISCARD.to_string()));
 }
 
 #[test]
@@ -184,9 +215,9 @@ fn mvs2a_allows_local_for_slots_and_rejects_illegal_updates_or_captures() {
 
     let diags = FinalParadigmChecker::check_functions(&env, &[invalid_fn]);
     let codes: BTreeSet<String> = diags.iter().map(|d| d.code.full_code()).collect();
-    assert!(codes.contains("E-PAR-IMMUTABLE-REBIND"));
-    assert!(codes.contains("E-PAR-INDUCTION-VAR-MUTATED"));
-    assert!(codes.contains("E-PAR-SLOT-CAPTURE"));
+    assert!(codes.contains(ERR_E_PAR_IMMUTABLE_REBIND));
+    assert!(codes.contains(ERR_E_PAR_INDUCTION_VAR_MUTATED));
+    assert!(codes.contains(ERR_E_PAR_SLOT_CAPTURE));
 }
 
 #[test]
@@ -300,10 +331,10 @@ fn checks_bounded_for_check_else_never_and_unit_when_without_else() {
 
     let diags = FinalParadigmChecker::check_functions(&env, &[bad_fn]);
     let codes: BTreeSet<String> = diags.iter().map(|d| d.code.full_code()).collect();
-    assert!(codes.contains("E-VER-UNBOUNDED-FOR"));
-    assert!(codes.contains("E-VER-LOOP-NON-TERMINATING"));
-    assert!(codes.contains("E-TYP-GUARD-MUST-BE-NEVER"));
-    assert!(codes.contains("E-TYP-WHEN-MISSING-ELSE"));
+    assert!(codes.contains(ERR_E_VER_UNBOUNDED_FOR));
+    assert!(codes.contains(ERR_E_VER_LOOP_NON_TERMINATING));
+    assert!(codes.contains(ERR_E_TYP_GUARD_MUST_BE_NEVER));
+    assert!(codes.contains(ERR_E_TYP_WHEN_MISSING_ELSE));
 
     // Valid `check ... else { diverge }` + valid unit `when` without `else`
     let ok_fn = FnItem {
@@ -382,18 +413,18 @@ fn hir_bridge_accepts_valid_program_and_catches_real_violations() {
     let invalid_prog = crate::parse(invalid_src).expect("invalid program must parse");
     let diags = FinalParadigmChecker::check_hir_program("bad.gift", &invalid_prog);
     let codes: BTreeSet<String> = diags.iter().map(|d| d.code.full_code()).collect();
-    assert!(codes.contains("E-TYP-LET-MISMATCH"), "got: {codes:?}");
-    assert!(codes.contains("E-TYP-COND-NOT-BOOL"), "got: {codes:?}");
+    assert!(codes.contains(ERR_E_TYP_LET_MISMATCH), "got: {codes:?}");
+    assert!(codes.contains(ERR_E_TYP_COND_NOT_BOOL), "got: {codes:?}");
     assert!(
-        codes.contains("E-TYP-WHEN-BRANCH-MISMATCH"),
+        codes.contains(ERR_E_TYP_WHEN_BRANCH_MISMATCH),
         "got: {codes:?}"
     );
     assert!(
-        codes.contains("E-TYP-NO-RUNTIME-TYPE-INSPECT"),
+        codes.contains(ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT),
         "got: {codes:?}"
     );
-    assert!(codes.contains("E-TYP-REDUNDANT-ARM"), "got: {codes:?}");
-    assert!(codes.contains("E-TYP-NON-EXHAUSTIVE"), "got: {codes:?}");
+    assert!(codes.contains(ERR_E_TYP_REDUNDANT_ARM), "got: {codes:?}");
+    assert!(codes.contains(ERR_E_TYP_NON_EXHAUSTIVE), "got: {codes:?}");
 }
 
 #[test]
@@ -596,26 +627,26 @@ fn emits_all_20_canonical_typ_and_par_codes_on_real_violations() {
     let diags = FinalParadigmChecker::check_functions(&env, &[f]);
     let codes: BTreeSet<String> = diags.iter().map(|d| d.code.full_code()).collect();
     for required in [
-        "E-TYP-AMBIGUOUS-DOT-VARIANT",
-        "E-TYP-ARG-ARITY",
-        "E-TYP-ARG-MISMATCH",
-        "E-TYP-COND-NOT-BOOL",
-        "E-TYP-GUARD-NOT-BOOL",
-        "E-TYP-LET-MISMATCH",
-        "E-TYP-MATCH-ARM-MISMATCH",
-        "E-TYP-NO-RUNTIME-TYPE-INSPECT",
-        "E-TYP-NON-EXHAUSTIVE",
-        "E-TYP-OR-PAT-BINDING-MISMATCH",
-        "E-TYP-REDUNDANT-ARM",
-        "E-TYP-SLOT-ASSIGN-MISMATCH",
-        "E-TYP-SLOT-INIT-MISMATCH",
-        "E-TYP-SLOT-NON-NUMERIC",
-        "E-TYP-SLOT-OP-MISMATCH",
-        "E-TYP-UNKNOWN-METHOD",
-        "E-TYP-WHEN-BRANCH-MISMATCH",
-        "E-PAR-LOOP-CTRL-OUTSIDE-LOOP",
-        "E-PAR-SLOT-OUT-OF-SCOPE",
-        "E-PAR-SLOT-OUTSIDE-FOR",
+        ERR_E_TYP_AMBIGUOUS_DOT_VARIANT,
+        ERR_E_TYP_ARG_ARITY,
+        ERR_E_TYP_ARG_MISMATCH,
+        ERR_E_TYP_COND_NOT_BOOL,
+        ERR_E_TYP_GUARD_NOT_BOOL,
+        ERR_E_TYP_LET_MISMATCH,
+        ERR_E_TYP_MATCH_ARM_MISMATCH,
+        ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
+        ERR_E_TYP_NON_EXHAUSTIVE,
+        ERR_E_TYP_OR_PAT_BINDING_MISMATCH,
+        ERR_E_TYP_REDUNDANT_ARM,
+        ERR_E_TYP_SLOT_ASSIGN_MISMATCH,
+        ERR_E_TYP_SLOT_INIT_MISMATCH,
+        ERR_E_TYP_SLOT_NON_NUMERIC,
+        ERR_E_TYP_SLOT_OP_MISMATCH,
+        ERR_E_TYP_UNKNOWN_METHOD,
+        ERR_E_TYP_WHEN_BRANCH_MISMATCH,
+        ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP,
+        ERR_E_PAR_SLOT_OUT_OF_SCOPE,
+        ERR_E_PAR_SLOT_OUTSIDE_FOR,
     ] {
         assert!(
             codes.contains(required),
@@ -892,7 +923,7 @@ fn p1_normalization_still_rejects_param_mutation_and_non_loop_bind_rebind() {
     let diags = check_hir_with_final_paradigm("p1_bad_rebind.gift", &prog);
     let rebind_count = diags
         .iter()
-        .filter(|d| d.code.full_code() == "E-PAR-IMMUTABLE-REBIND")
+        .filter(|d| d.code.full_code() == ERR_E_PAR_IMMUTABLE_REBIND)
         .count();
     assert_eq!(
         rebind_count, 2,

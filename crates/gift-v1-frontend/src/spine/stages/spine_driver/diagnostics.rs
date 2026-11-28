@@ -10,52 +10,85 @@ use crate::spine_stage3_thir::ThirDiagnostic;
 use crate::spine_stage4_mir::MirDiagnostic;
 use crate::spine_stage5_verify::VerifyDiagnostic;
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_TYP_POLY_RECURSION,
+};
+
+const ERR_PREFIX_E_DESUGAR: &str = "E-DESUGAR-";
+const ERR_E_DESUGAR_AMBIGUOUS_VARIANT: &str = "E-DESUGAR-AMBIGUOUS-VARIANT";
+const ERR_E_DESUGAR_MALFORMED_CLOSURE: &str = "E-DESUGAR-MALFORMED-CLOSURE";
+const ERR_E_DESUGAR_MALFORMED_CONSERVES: &str = "E-DESUGAR-MALFORMED-CONSERVES";
+const ERR_E_DESUGAR_MALFORMED_DOT_VARIANT: &str = "E-DESUGAR-MALFORMED-DOT-VARIANT";
+const ERR_E_DESUGAR_MALFORMED_GUARD: &str = "E-DESUGAR-MALFORMED-GUARD";
+const ERR_E_DESUGAR_MALFORMED_MATCH_ARM: &str = "E-DESUGAR-MALFORMED-MATCH-ARM";
+const ERR_E_DESUGAR_MALFORMED_PIPE: &str = "E-DESUGAR-MALFORMED-PIPE";
+const ERR_E_DESUGAR_MALFORMED_SPREAD: &str = "E-DESUGAR-MALFORMED-SPREAD";
+const ERR_E_DESUGAR_OVERFLOW_CONSERVES: &str = "E-DESUGAR-OVERFLOW-CONSERVES";
+const ERR_E_DESUGAR_SYNTAX: &str = "E-DESUGAR-SYNTAX";
+const ERR_E_DESUGAR_UNKNOWN_CONSERVED_STATE: &str = "E-DESUGAR-UNKNOWN-CONSERVED-STATE";
+const ERR_E_DESUGAR_UNKNOWN_RECORD_SPREAD: &str = "E-DESUGAR-UNKNOWN-RECORD-SPREAD";
+const ERR_E_DESUGAR_UNKNOWN_VARIANT: &str = "E-DESUGAR-UNKNOWN-VARIANT";
+const ERR_E_DESUGAR_UNTERMINATED_COMMENT: &str = "E-DESUGAR-UNTERMINATED-COMMENT";
+const ERR_E_DESUGAR_UNTERMINATED_STRING: &str = "E-DESUGAR-UNTERMINATED-STRING";
+const ERR_PREFIX_E_EFF_HANDLE: &str = "E-EFF-HANDLE-";
+const ERR_PREFIX_E_GEN: &str = "E-GEN-";
+const ERR_PREFIX_E_PAT: &str = "E-PAT-";
+const ERR_E_SYN_CLOSURE_UNCLOSED: &str = "E-SYN-CLOSURE-UNCLOSED";
+const ERR_E_SYN_PIPE_EMPTY_LHS: &str = "E-SYN-PIPE-EMPTY-LHS";
+const ERR_E_SYN_PIPE_EMPTY_RHS: &str = "E-SYN-PIPE-EMPTY-RHS";
+const ERR_E_SYN_SPREAD_UNKNOWN_FIELD: &str = "E-SYN-SPREAD-UNKNOWN-FIELD";
+const ERR_E_SYN_SPREAD_UNKNOWN_RECORD: &str = "E-SYN-SPREAD-UNKNOWN-RECORD";
+const ERR_E_TYP_AMBIGUOUS_VARIANT: &str = "E-TYP-AMBIGUOUS-VARIANT";
+const ERR_PREFIX_E_TYP_GENERIC: &str = "E-TYP-GENERIC-";
+const ERR_E_TYP_UNKNOWN_VARIANT: &str = "E-TYP-UNKNOWN-VARIANT";
+const ERR_PREFIX_E_VER: &str = "E-VER-";
+
 fn desugar_fix_hint(code: &str) -> String {
     match code {
-        "E-DESUGAR-AMBIGUOUS-VARIANT" | "E-TYP-AMBIGUOUS-VARIANT" => {
+        ERR_E_DESUGAR_AMBIGUOUS_VARIANT | ERR_E_TYP_AMBIGUOUS_VARIANT => {
             "Qualify the variant with its explicit enum name (e.g. `EnumName.Variant`) to remove ambiguity."
                 .to_string()
         }
-        "E-DESUGAR-UNKNOWN-VARIANT" | "E-TYP-UNKNOWN-VARIANT" => {
+        ERR_E_DESUGAR_UNKNOWN_VARIANT | ERR_E_TYP_UNKNOWN_VARIANT => {
             "Check the variant spelling or declare it in a `type` enum definition in this module."
                 .to_string()
         }
-        "E-DESUGAR-MALFORMED-PIPE" | "E-SYN-PIPE-EMPTY-LHS" | "E-SYN-PIPE-EMPTY-RHS" => {
+        ERR_E_DESUGAR_MALFORMED_PIPE | ERR_E_SYN_PIPE_EMPTY_LHS | ERR_E_SYN_PIPE_EMPTY_RHS => {
             "Ensure `|>` has a valid value expression on the left and a function call or `|x| expr` closure on the right."
                 .to_string()
         }
-        "E-DESUGAR-MALFORMED-CLOSURE" | "E-SYN-CLOSURE-UNCLOSED" => {
+        ERR_E_DESUGAR_MALFORMED_CLOSURE | ERR_E_SYN_CLOSURE_UNCLOSED => {
             "Write inline pipe closures as `|param| expr` with a single parameter name, closing `|`, and body expression."
                 .to_string()
         }
-        "E-DESUGAR-UNKNOWN-RECORD-SPREAD"
-        | "E-DESUGAR-MALFORMED-SPREAD"
-        | "E-SYN-SPREAD-UNKNOWN-RECORD"
-        | "E-SYN-SPREAD-UNKNOWN-FIELD" => {
+        ERR_E_DESUGAR_UNKNOWN_RECORD_SPREAD
+        | ERR_E_DESUGAR_MALFORMED_SPREAD
+        | ERR_E_SYN_SPREAD_UNKNOWN_RECORD
+        | ERR_E_SYN_SPREAD_UNKNOWN_FIELD => {
             "Use `RecordName { ..base, field: value }` with a declared record type and valid `field: value` overrides."
                 .to_string()
         }
-        "E-DESUGAR-MALFORMED-MATCH-ARM"
-        | "E-DESUGAR-MALFORMED-GUARD"
-        | "E-DESUGAR-MALFORMED-DOT-VARIANT" => {
+        ERR_E_DESUGAR_MALFORMED_MATCH_ARM
+        | ERR_E_DESUGAR_MALFORMED_GUARD
+        | ERR_E_DESUGAR_MALFORMED_DOT_VARIANT => {
             "Write match arms as `Enum.Variant [when guard] => expr`, separated by commas inside `{ ... }`."
                 .to_string()
         }
-        "E-DESUGAR-MALFORMED-CONSERVES"
-        | "E-DESUGAR-UNKNOWN-CONSERVED-STATE"
-        | "E-DESUGAR-OVERFLOW-CONSERVES" => {
+        ERR_E_DESUGAR_MALFORMED_CONSERVES
+        | ERR_E_DESUGAR_UNKNOWN_CONSERVED_STATE
+        | ERR_E_DESUGAR_OVERFLOW_CONSERVES => {
             "List declared integer state variables separated by `+` in `spec conserves a + b;` within checked integer bounds."
                 .to_string()
         }
-        "E-TYP-POLY-RECURSION" => {
+        ERR_E_TYP_POLY_RECURSION => {
             "Keep recursive generic instantiations at invariant type parameters so specialization terminates."
                 .to_string()
         }
-        _ if code.starts_with("E-GEN-") || code.starts_with("E-TYP-GENERIC-") => {
+        _ if code.starts_with(ERR_PREFIX_E_GEN) || code.starts_with(ERR_PREFIX_E_TYP_GENERIC) => {
             "Supply the exact number and types of generic arguments required by the generic function or record signature."
                 .to_string()
         }
-        _ if code.starts_with("E-EFF-HANDLE-") => {
+        _ if code.starts_with(ERR_PREFIX_E_EFF_HANDLE) => {
             "Check the `handle` block syntax and ensure every handled effect operation matches its `effect` declaration."
                 .to_string()
         }
@@ -73,16 +106,16 @@ pub fn parse_desugar_diagnostic(file: &str, source: &str, err: &str) -> UnifiedD
         if let Some(close_bracket) = rest.find(']') {
             let parsed_code = rest[..close_bracket].trim();
             let code_str = if parsed_code.is_empty() {
-                "E-DESUGAR-SYNTAX"
+                ERR_E_DESUGAR_SYNTAX
             } else {
                 parsed_code
             };
             (code_str.to_string(), rest[close_bracket + 1..].trim())
         } else {
-            ("E-DESUGAR-SYNTAX".to_string(), trimmed)
+            (ERR_E_DESUGAR_SYNTAX.to_string(), trimmed)
         }
     } else {
-        ("E-DESUGAR-SYNTAX".to_string(), trimmed)
+        (ERR_E_DESUGAR_SYNTAX.to_string(), trimmed)
     };
 
     let mut line = 1usize;
@@ -140,7 +173,7 @@ pub fn parse_desugar_diagnostic(file: &str, source: &str, err: &str) -> UnifiedD
 pub(super) fn is_stage0_lexer_error(code: &str) -> bool {
     matches!(
         code,
-        "E-DESUGAR-UNTERMINATED-STRING" | "E-DESUGAR-UNTERMINATED-COMMENT"
+        ERR_E_DESUGAR_UNTERMINATED_STRING | ERR_E_DESUGAR_UNTERMINATED_COMMENT
     )
 }
 
@@ -148,20 +181,20 @@ pub(super) fn is_direct_stage0_error(code: &str) -> bool {
     if is_stage0_lexer_error(code) {
         return false;
     }
-    code.starts_with("E-DESUGAR-")
-        || code.starts_with("E-GEN-")
-        || code.starts_with("E-TYP-GENERIC-")
-        || code.starts_with("E-EFF-HANDLE-")
+    code.starts_with(ERR_PREFIX_E_DESUGAR)
+        || code.starts_with(ERR_PREFIX_E_GEN)
+        || code.starts_with(ERR_PREFIX_E_TYP_GENERIC)
+        || code.starts_with(ERR_PREFIX_E_EFF_HANDLE)
         || matches!(
             code,
-            "E-TYP-AMBIGUOUS-VARIANT"
-                | "E-TYP-UNKNOWN-VARIANT"
-                | "E-TYP-POLY-RECURSION"
-                | "E-SYN-PIPE-EMPTY-LHS"
-                | "E-SYN-PIPE-EMPTY-RHS"
-                | "E-SYN-CLOSURE-UNCLOSED"
-                | "E-SYN-SPREAD-UNKNOWN-RECORD"
-                | "E-SYN-SPREAD-UNKNOWN-FIELD"
+            ERR_E_TYP_AMBIGUOUS_VARIANT
+                | ERR_E_TYP_UNKNOWN_VARIANT
+                | ERR_E_TYP_POLY_RECURSION
+                | ERR_E_SYN_PIPE_EMPTY_LHS
+                | ERR_E_SYN_PIPE_EMPTY_RHS
+                | ERR_E_SYN_CLOSURE_UNCLOSED
+                | ERR_E_SYN_SPREAD_UNKNOWN_RECORD
+                | ERR_E_SYN_SPREAD_UNKNOWN_FIELD
         )
 }
 
@@ -180,7 +213,7 @@ pub(super) fn from_stage1(d: SpineDiagnostic) -> UnifiedDiagnostic {
 }
 
 pub(super) fn from_stage3(file: &str, d: ThirDiagnostic) -> UnifiedDiagnostic {
-    let witness = if d.code.starts_with("E-PAT-") || d.code.starts_with("E-VER-") {
+    let witness = if d.code.starts_with(ERR_PREFIX_E_PAT) || d.code.starts_with(ERR_PREFIX_E_VER) {
         Some(format!("witness: {}", d.message))
     } else {
         None

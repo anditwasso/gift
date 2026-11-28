@@ -11,6 +11,35 @@ use crate::{FrontendDiag, Span};
 
 use super::{ResolvedUnit, SourceFile, SpineDiagnostic};
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_SYN_EXPECTED_EXPR,
+    ERR_E_SYN_EXPECTED_IDENT,
+    ERR_E_SYN_EXPECTED_TYPE,
+    ERR_E_SYN_NO_AT_ATTR,
+    ERR_E_SYN_UNEXPECTED_TOKEN,
+};
+
+const ERR_E_LEX_INT_OVERFLOW: &str = "E-LEX-INT-OVERFLOW";
+const ERR_E_LEX_INVALID_ESCAPE: &str = "E-LEX-INVALID-ESCAPE";
+const ERR_E_LEX_UNEXPECTED_CHAR: &str = "E-LEX-UNEXPECTED-CHAR";
+const ERR_E_LEX_UNTERMINATED_COMMENT: &str = "E-LEX-UNTERMINATED-COMMENT";
+const ERR_E_LEX_UNTERMINATED_STRING: &str = "E-LEX-UNTERMINATED-STRING";
+const ERR_E_PKG_AMBIGUOUS_IMPORT: &str = "E-PKG-AMBIGUOUS-IMPORT";
+const ERR_E_PKG_CYCLE: &str = "E-PKG-CYCLE";
+const ERR_E_PKG_DUPLICATE_MODULE: &str = "E-PKG-DUPLICATE-MODULE";
+const ERR_E_PKG_PRIVATE_ACCESS: &str = "E-PKG-PRIVATE-ACCESS";
+const ERR_E_PKG_UNRESOLVED_MODULE: &str = "E-PKG-UNRESOLVED-MODULE";
+const ERR_E_PKG_UNRESOLVED_SYMBOL: &str = "E-PKG-UNRESOLVED-SYMBOL";
+const ERR_E_SYN_CST_RECOVERY: &str = "E-SYN-CST-RECOVERY";
+const ERR_E_SYN_EXPECTED_SEMI: &str = "E-SYN-EXPECTED-SEMI";
+const ERR_E_SYN_INVALID_ESCAPE: &str = "E-SYN-INVALID-ESCAPE";
+const ERR_E_SYN_RESERVED_KEYWORD: &str = "E-SYN-RESERVED-KEYWORD";
+const ERR_E_SYN_TOP_LEVEL: &str = "E-SYN-TOP-LEVEL";
+const ERR_E_SYN_UNEXPECTED_CHAR: &str = "E-SYN-UNEXPECTED-CHAR";
+const ERR_E_SYN_UNEXPECTED_EOF: &str = "E-SYN-UNEXPECTED-EOF";
+const ERR_E_SYN_UNTERMINATED_COMMENT: &str = "E-SYN-UNTERMINATED-COMMENT";
+const ERR_E_SYN_UNTERMINATED_STRING: &str = "E-SYN-UNTERMINATED-STRING";
+
 // ============================================================================
 // Exhaustive Stage 1 -> 2 Diagnostic Classification & Fix Hints (Zero Catch-Alls)
 // ============================================================================
@@ -222,76 +251,76 @@ pub(super) fn fix_hint_for_kind(kind: Stage1DiagKind, context: &str) -> String {
 
 fn classify_frontend_code(code: &str, message: &str) -> (Stage1DiagKind, String) {
     match code {
-        "E-SYN-NO-AT-ATTR" => (Stage1DiagKind::SynNoAtAttr, "E-SYN-NO-AT-ATTR".to_string()),
-        "E-SYN-UNEXPECTED-TOKEN" => (
+        ERR_E_SYN_NO_AT_ATTR => (Stage1DiagKind::SynNoAtAttr, ERR_E_SYN_NO_AT_ATTR.to_string()),
+        ERR_E_SYN_UNEXPECTED_TOKEN => (
             Stage1DiagKind::SynUnexpectedToken,
-            "E-SYN-UNEXPECTED-TOKEN".to_string(),
+            ERR_E_SYN_UNEXPECTED_TOKEN.to_string(),
         ),
-        "E-SYN-UNTERMINATED-STRING" | "E-LEX-UNTERMINATED-STRING" => (
+        ERR_E_SYN_UNTERMINATED_STRING | ERR_E_LEX_UNTERMINATED_STRING => (
             Stage1DiagKind::SynUnterminatedString,
-            "E-SYN-UNTERMINATED-STRING".to_string(),
+            ERR_E_SYN_UNTERMINATED_STRING.to_string(),
         ),
-        "E-SYN-UNTERMINATED-COMMENT" | "E-LEX-UNTERMINATED-COMMENT" => (
+        ERR_E_SYN_UNTERMINATED_COMMENT | ERR_E_LEX_UNTERMINATED_COMMENT => (
             Stage1DiagKind::SynUnterminatedComment,
-            "E-SYN-UNTERMINATED-COMMENT".to_string(),
+            ERR_E_SYN_UNTERMINATED_COMMENT.to_string(),
         ),
-        "E-SYN-INVALID-ESCAPE" | "E-LEX-INVALID-ESCAPE" => (
+        ERR_E_SYN_INVALID_ESCAPE | ERR_E_LEX_INVALID_ESCAPE => (
             Stage1DiagKind::SynInvalidEscape,
-            "E-SYN-INVALID-ESCAPE".to_string(),
+            ERR_E_SYN_INVALID_ESCAPE.to_string(),
         ),
-        "E-SYN-UNEXPECTED-CHAR" | "E-LEX-UNEXPECTED-CHAR" => (
+        ERR_E_SYN_UNEXPECTED_CHAR | ERR_E_LEX_UNEXPECTED_CHAR => (
             Stage1DiagKind::SynUnexpectedChar,
-            "E-SYN-UNEXPECTED-CHAR".to_string(),
+            ERR_E_SYN_UNEXPECTED_CHAR.to_string(),
         ),
-        "E-LEX-INT-OVERFLOW" => (
+        ERR_E_LEX_INT_OVERFLOW => (
             Stage1DiagKind::SynIntOverflow,
-            "E-LEX-INT-OVERFLOW".to_string(),
+            ERR_E_LEX_INT_OVERFLOW.to_string(),
         ),
-        "E-SYN-UNEXPECTED-EOF" => (
+        ERR_E_SYN_UNEXPECTED_EOF => (
             Stage1DiagKind::SynUnexpectedEof,
-            "E-SYN-UNEXPECTED-EOF".to_string(),
+            ERR_E_SYN_UNEXPECTED_EOF.to_string(),
         ),
-        "E-SYN-EXPECTED-SEMI" => (
+        ERR_E_SYN_EXPECTED_SEMI => (
             Stage1DiagKind::SynExpectedSemi,
-            "E-SYN-EXPECTED-SEMI".to_string(),
+            ERR_E_SYN_EXPECTED_SEMI.to_string(),
         ),
-        "E-SYN-EXPECTED-IDENT" => (
+        ERR_E_SYN_EXPECTED_IDENT => (
             Stage1DiagKind::SynExpectedIdent,
-            "E-SYN-EXPECTED-IDENT".to_string(),
+            ERR_E_SYN_EXPECTED_IDENT.to_string(),
         ),
-        "E-SYN-TOP-LEVEL" => (Stage1DiagKind::SynTopLevel, "E-SYN-TOP-LEVEL".to_string()),
-        "E-SYN-EXPECTED-EXPR" => (
+        ERR_E_SYN_TOP_LEVEL => (Stage1DiagKind::SynTopLevel, ERR_E_SYN_TOP_LEVEL.to_string()),
+        ERR_E_SYN_EXPECTED_EXPR => (
             Stage1DiagKind::SynExpectedExpr,
-            "E-SYN-EXPECTED-EXPR".to_string(),
+            ERR_E_SYN_EXPECTED_EXPR.to_string(),
         ),
-        "E-SYN-EXPECTED-TYPE" => (
+        ERR_E_SYN_EXPECTED_TYPE => (
             Stage1DiagKind::SynExpectedType,
-            "E-SYN-EXPECTED-TYPE".to_string(),
+            ERR_E_SYN_EXPECTED_TYPE.to_string(),
         ),
-        "E-SYN-RESERVED-KEYWORD" => (
+        ERR_E_SYN_RESERVED_KEYWORD => (
             Stage1DiagKind::SynReservedKeyword,
-            "E-SYN-RESERVED-KEYWORD".to_string(),
+            ERR_E_SYN_RESERVED_KEYWORD.to_string(),
         ),
-        "E-PKG-CYCLE" => (Stage1DiagKind::PkgCycle, "E-PKG-CYCLE".to_string()),
-        "E-PKG-UNRESOLVED-MODULE" => (
+        ERR_E_PKG_CYCLE => (Stage1DiagKind::PkgCycle, ERR_E_PKG_CYCLE.to_string()),
+        ERR_E_PKG_UNRESOLVED_MODULE => (
             Stage1DiagKind::PkgUnresolvedModule,
-            "E-PKG-UNRESOLVED-MODULE".to_string(),
+            ERR_E_PKG_UNRESOLVED_MODULE.to_string(),
         ),
-        "E-PKG-UNRESOLVED-SYMBOL" => (
+        ERR_E_PKG_UNRESOLVED_SYMBOL => (
             Stage1DiagKind::PkgUnresolvedSymbol,
-            "E-PKG-UNRESOLVED-SYMBOL".to_string(),
+            ERR_E_PKG_UNRESOLVED_SYMBOL.to_string(),
         ),
-        "E-PKG-PRIVATE-ACCESS" => (
+        ERR_E_PKG_PRIVATE_ACCESS => (
             Stage1DiagKind::PkgPrivateAccess,
-            "E-PKG-PRIVATE-ACCESS".to_string(),
+            ERR_E_PKG_PRIVATE_ACCESS.to_string(),
         ),
-        "E-PKG-AMBIGUOUS-IMPORT" => (
+        ERR_E_PKG_AMBIGUOUS_IMPORT => (
             Stage1DiagKind::PkgAmbiguousImport,
-            "E-PKG-AMBIGUOUS-IMPORT".to_string(),
+            ERR_E_PKG_AMBIGUOUS_IMPORT.to_string(),
         ),
-        "E-PKG-DUPLICATE-MODULE" => (
+        ERR_E_PKG_DUPLICATE_MODULE => (
             Stage1DiagKind::PkgDuplicateModule,
-            "E-PKG-DUPLICATE-MODULE".to_string(),
+            ERR_E_PKG_DUPLICATE_MODULE.to_string(),
         ),
         other => {
             let kind = if message.contains("'@'") || message.contains("attribute") {
@@ -314,28 +343,28 @@ fn classify_frontend_code(code: &str, message: &str) -> (Stage1DiagKind, String)
 
 fn classify_cst_error(err: &CstError) -> (Stage1DiagKind, &'static str) {
     let msg = err.message.as_str();
-    if msg.starts_with("E-SYN-NO-AT-ATTR") || msg.contains("'@'") {
-        (Stage1DiagKind::SynNoAtAttr, "E-SYN-NO-AT-ATTR")
+    if msg.starts_with(ERR_E_SYN_NO_AT_ATTR) || msg.contains("'@'") {
+        (Stage1DiagKind::SynNoAtAttr, ERR_E_SYN_NO_AT_ATTR)
     } else if msg.contains("unterminated string") || msg.contains("unterminated character") {
         (
             Stage1DiagKind::SynUnterminatedString,
-            "E-SYN-UNTERMINATED-STRING",
+            ERR_E_SYN_UNTERMINATED_STRING,
         )
     } else if msg.contains("unterminated") && msg.contains("comment") {
         (
             Stage1DiagKind::SynUnterminatedComment,
-            "E-SYN-UNTERMINATED-COMMENT",
+            ERR_E_SYN_UNTERMINATED_COMMENT,
         )
     } else if msg.contains("unexpected character") {
-        (Stage1DiagKind::SynUnexpectedChar, "E-SYN-UNEXPECTED-CHAR")
+        (Stage1DiagKind::SynUnexpectedChar, ERR_E_SYN_UNEXPECTED_CHAR)
     } else if msg.contains("';'") {
-        (Stage1DiagKind::SynExpectedSemi, "E-SYN-EXPECTED-SEMI")
+        (Stage1DiagKind::SynExpectedSemi, ERR_E_SYN_EXPECTED_SEMI)
     } else if msg.contains("'}'") || msg.contains("EOF") || msg.contains("unclosed") {
-        (Stage1DiagKind::SynUnexpectedEof, "E-SYN-UNEXPECTED-EOF")
+        (Stage1DiagKind::SynUnexpectedEof, ERR_E_SYN_UNEXPECTED_EOF)
     } else if msg.contains("unexpected token") {
-        (Stage1DiagKind::SynUnexpectedToken, "E-SYN-UNEXPECTED-TOKEN")
+        (Stage1DiagKind::SynUnexpectedToken, ERR_E_SYN_UNEXPECTED_TOKEN)
     } else {
-        (Stage1DiagKind::SynCstRecovery, "E-SYN-CST-RECOVERY")
+        (Stage1DiagKind::SynCstRecovery, ERR_E_SYN_CST_RECOVERY)
     }
 }
 

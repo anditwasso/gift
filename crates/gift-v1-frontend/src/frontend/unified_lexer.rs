@@ -24,6 +24,38 @@
 //!
 //!   Hard-rejects `?.` optional chaining and `@` attribute prefixes.
 
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_LEX_DEDENT_UNDERFLOW,
+    ERR_E_LEX_FORBIDDEN_AT,
+    ERR_E_LEX_INPUT_TOO_LARGE,
+    ERR_E_LEX_INVALID_EXPONENT,
+    ERR_E_LEX_INVALID_IDENT,
+    ERR_E_LEX_INVALID_RADIX_LIT,
+    ERR_E_LEX_NON_ASCII_IDENT,
+    ERR_E_LIT_DURATION_NO_DAYS,
+    ERR_E_SYN_BIDI_TROJAN,
+    ERR_E_SYN_BOM,
+    ERR_E_SYN_CTOR_REQUIRES_PARENS,
+    ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT,
+    ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
+    ERR_E_SYN_FORBIDDEN_SEMICOLON,
+    ERR_E_SYN_INVALID_UTF8,
+    ERR_E_SYN_LEX_INVALID_ESCAPE,
+    ERR_E_SYN_LEX_UNEXPECTED_CHAR,
+    ERR_E_SYN_LEX_UNTERMINATED_COMMENT,
+    ERR_E_SYN_LEX_UNTERMINATED_STRING,
+    ERR_E_SYN_NON_NFC,
+    ERR_E_SYN_NO_AT_ATTR,
+    ERR_E_SYN_STREAM_SAFE_OVERFLOW,
+};
+
+const ERR_E_LEX_UNTERMINATED_COMMENT: &str = "E-LEX-UNTERMINATED-COMMENT";
+const ERR_E_LEX_UNEXPECTED_CHAR: &str = "E-LEX-UNEXPECTED-CHAR";
+const ERR_E_LEX_INVALID_ESCAPE: &str = "E-LEX-INVALID-ESCAPE";
+const ERR_E_LEX_UNTERMINATED_STRING: &str = "E-LEX-UNTERMINATED-STRING";
+const ERR_E_LEX_NON_ASCII_BYTE_LIT: &str = "E-LEX-NON-ASCII-BYTE-LIT";
+const ERR_E_SYN_FORBIDDEN_RAW_FLOAT: &str = "E-SYN-FORBIDDEN-RAW-FLOAT";
+
 use unicode_normalization::UnicodeNormalization;
 
 /// Legacy compatibility subset (14 keywords) retained for downstream compatibility;
@@ -334,7 +366,7 @@ fn lex_bytes_with_mode(bytes: &[u8], strict_p1: bool) -> LexOutput {
                     span: Span::new(offset, offset, 1, 1),
                 }],
                 diagnostics: vec![LexDiagnostic {
-                    code: "E-SYN-INVALID-UTF8",
+                    code: ERR_E_SYN_INVALID_UTF8,
                     message: format!("invalid UTF-8 byte sequence at offset {}: {}", offset, err),
                     span: Span::new(offset, offset.saturating_add(1), 1, 1),
                 }],
@@ -352,7 +384,7 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
                 span: Span::new(0, 0, 1, 1),
             }],
             diagnostics: vec![LexDiagnostic {
-                code: "E-LEX-INPUT-TOO-LARGE",
+                code: ERR_E_LEX_INPUT_TOO_LARGE,
                 message: format!(
                     "input source size {} bytes exceeds lexer limit of {} bytes",
                     source.len(),
@@ -373,7 +405,7 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
             if is_bidi_control(ch) {
                 let end = byte_idx.saturating_add(ch.len_utf8());
                 unicode_diagnostics.push(LexDiagnostic {
-                    code: "E-SYN-BIDI-TROJAN",
+                    code: ERR_E_SYN_BIDI_TROJAN,
                     message: format!(
                         "forbidden Unicode bidirectional control character U+{:04X} detected (Trojan Source rejected)",
                         ch as u32
@@ -387,7 +419,7 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
                     stream_safe_overflowed = true;
                     let end = byte_idx.saturating_add(ch.len_utf8());
                     unicode_diagnostics.push(LexDiagnostic {
-                        code: "E-SYN-STREAM-SAFE-OVERFLOW",
+                        code: ERR_E_SYN_STREAM_SAFE_OVERFLOW,
                         message: format!(
                             "consecutive Unicode combining marks exceed UAX #15 Stream-Safe limit (K={})",
                             MAX_STREAM_SAFE_COMBINING_MARKS
@@ -408,7 +440,7 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
         if !stream_safe_overflowed && !source.nfc().eq(source.chars()) {
             let (nfc_span, found_ch) = first_non_nfc_span(source);
             unicode_diagnostics.push(LexDiagnostic {
-                code: "E-SYN-NON-NFC",
+                code: ERR_E_SYN_NON_NFC,
                 message: format!(
                     "source text is not in Unicode NFC normal form (first non-NFC character U+{:04X})",
                     found_ch as u32
@@ -473,7 +505,7 @@ impl<'a> Lexer<'a> {
     fn run(&mut self) {
         if self.src.starts_with('\u{FEFF}') {
             self.diagnostics.push(LexDiagnostic {
-                code: "E-SYN-BOM",
+                code: ERR_E_SYN_BOM,
                 message: "UTF-8 BOM (U+FEFF) is forbidden in source text".to_string(),
                 span: Span::new(0, 3, 1, 1),
             });
@@ -560,7 +592,7 @@ impl<'a> Lexer<'a> {
                 }
                 if self.strict_p1 {
                     self.diagnostics.push(LexDiagnostic {
-                        code: "E-SYN-FORBIDDEN-BLOCK-COMMENT",
+                        code: ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT,
                         message: "Gift P-1 forbids block comments `/* ... */`; use line comments `//` instead"
                             .to_string(),
                         span: Span::new(start, self.pos as u32, line, col),
@@ -568,9 +600,9 @@ impl<'a> Lexer<'a> {
                 }
                 if depth > 0 {
                     let code = if self.strict_p1 {
-                        "E-SYN-LEX-UNTERMINATED-COMMENT"
+                        ERR_E_SYN_LEX_UNTERMINATED_COMMENT
                     } else {
-                        "E-LEX-UNTERMINATED-COMMENT"
+                        ERR_E_LEX_UNTERMINATED_COMMENT
                     };
                     self.diagnostics.push(LexDiagnostic {
                         code,
@@ -603,7 +635,7 @@ impl<'a> Lexer<'a> {
                 if self.brace_depth == 0 {
                     if self.strict_p1 {
                         self.diagnostics.push(LexDiagnostic {
-                            code: "E-LEX-DEDENT-UNDERFLOW",
+                            code: ERR_E_LEX_DEDENT_UNDERFLOW,
                             message: "block brace nesting underflow: unexpected extra `}`".to_string(),
                             span: Span::new(start as u32, self.pos as u32, line, col),
                         });
@@ -620,7 +652,7 @@ impl<'a> Lexer<'a> {
             b';' => {
                 if self.strict_p1 {
                     self.diagnostics.push(LexDiagnostic {
-                        code: "E-SYN-FORBIDDEN-SEMICOLON",
+                        code: ERR_E_SYN_FORBIDDEN_SEMICOLON,
                         message: "Gift P-1 forbids semicolon `;` statement terminators; separate statements with newlines"
                             .to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
@@ -707,9 +739,9 @@ impl<'a> Lexer<'a> {
                     self.push(TokenKind::AndAnd, start, line, col);
                 } else {
                     let code = if self.strict_p1 {
-                        "E-SYN-LEX-UNEXPECTED-CHAR"
+                        ERR_E_SYN_LEX_UNEXPECTED_CHAR
                     } else {
-                        "E-LEX-UNEXPECTED-CHAR"
+                        ERR_E_LEX_UNEXPECTED_CHAR
                     };
                     self.diagnostics.push(LexDiagnostic {
                         code,
@@ -730,7 +762,7 @@ impl<'a> Lexer<'a> {
                 if self.peek() == Some(b'.') {
                     self.advance();
                     self.diagnostics.push(LexDiagnostic {
-                        code: "E-SYN-FORBIDDEN-OPT-CHAIN",
+                        code: ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
                         message: "Gift v2.4+ forbids optional chaining `?.`; use explicit `match` or `check`"
                             .to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
@@ -741,9 +773,9 @@ impl<'a> Lexer<'a> {
             }
             b'@' => {
                 let code = if self.strict_p1 {
-                    "E-LEX-FORBIDDEN-AT"
+                    ERR_E_LEX_FORBIDDEN_AT
                 } else {
-                    "E-SYN-NO-AT-ATTR"
+                    ERR_E_SYN_NO_AT_ATTR
                 };
                 self.diagnostics.push(LexDiagnostic {
                     code,
@@ -802,7 +834,7 @@ impl<'a> Lexer<'a> {
                             }
                         }
                         self.diagnostics.push(LexDiagnostic {
-                            code: "E-LEX-NON-ASCII-IDENT",
+                            code: ERR_E_LEX_NON_ASCII_IDENT,
                             message: format!(
                                 "Gift identifiers allow only ASCII alphanumerics and underscores; found non-ASCII identifier `{}`",
                                 &self.src[start..self.pos]
@@ -813,9 +845,9 @@ impl<'a> Lexer<'a> {
                     }
                 }
                 let code = if self.strict_p1 {
-                    "E-SYN-LEX-UNEXPECTED-CHAR"
+                    ERR_E_SYN_LEX_UNEXPECTED_CHAR
                 } else {
-                    "E-LEX-UNEXPECTED-CHAR"
+                    ERR_E_LEX_UNEXPECTED_CHAR
                 };
                 self.diagnostics.push(LexDiagnostic {
                     code,
@@ -879,9 +911,9 @@ impl<'a> Lexer<'a> {
                         'u' => self.scan_unicode_escape(start, line, col, &mut value),
                         other => {
                             let code = if self.strict_p1 {
-                                "E-SYN-LEX-INVALID-ESCAPE"
+                                ERR_E_SYN_LEX_INVALID_ESCAPE
                             } else {
-                                "E-LEX-INVALID-ESCAPE"
+                                ERR_E_LEX_INVALID_ESCAPE
                             };
                             self.diagnostics.push(LexDiagnostic {
                                 code,
@@ -895,9 +927,9 @@ impl<'a> Lexer<'a> {
                 }
                 b'\n' => {
                     let code = if self.strict_p1 {
-                        "E-SYN-LEX-UNTERMINATED-STRING"
+                        ERR_E_SYN_LEX_UNTERMINATED_STRING
                     } else {
-                        "E-LEX-UNTERMINATED-STRING"
+                        ERR_E_LEX_UNTERMINATED_STRING
                     };
                     self.diagnostics.push(LexDiagnostic {
                         code,
@@ -910,9 +942,9 @@ impl<'a> Lexer<'a> {
             }
         }
         let code = if self.strict_p1 {
-            "E-SYN-LEX-UNTERMINATED-STRING"
+            ERR_E_SYN_LEX_UNTERMINATED_STRING
         } else {
-            "E-LEX-UNTERMINATED-STRING"
+            ERR_E_LEX_UNTERMINATED_STRING
         };
         self.diagnostics.push(LexDiagnostic {
             code,
@@ -950,7 +982,7 @@ impl<'a> Lexer<'a> {
         while let Some(b) = self.advance() {
             if is_byte && !b.is_ascii() && (b & 0xC0) != 0x80 {
                 self.diagnostics.push(LexDiagnostic {
-                    code: "E-LEX-NON-ASCII-BYTE-LIT",
+                    code: ERR_E_LEX_NON_ASCII_BYTE_LIT,
                     message: format!("raw byte string literals allow only ASCII characters (0x{:02X})", b),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
@@ -983,7 +1015,7 @@ impl<'a> Lexer<'a> {
             "unterminated raw string literal at end of file"
         };
         self.diagnostics.push(LexDiagnostic {
-            code: "E-LEX-UNTERMINATED-STRING",
+            code: ERR_E_LEX_UNTERMINATED_STRING,
             message: msg.to_string(),
             span: Span::new(start as u32, self.pos as u32, line, col),
         });
@@ -1000,9 +1032,9 @@ impl<'a> Lexer<'a> {
 
     fn scan_unicode_escape(&mut self, start: usize, line: u32, col: u32, value: &mut String) {
         let code = if self.strict_p1 {
-            "E-SYN-LEX-INVALID-ESCAPE"
+            ERR_E_SYN_LEX_INVALID_ESCAPE
         } else {
-            "E-LEX-INVALID-ESCAPE"
+            ERR_E_LEX_INVALID_ESCAPE
         };
         if self.peek() != Some(b'{') {
             self.diagnostics.push(LexDiagnostic {
@@ -1099,7 +1131,7 @@ impl<'a> Lexer<'a> {
                                 value.push(((h << 4) | l) as char);
                             } else {
                                 self.diagnostics.push(LexDiagnostic {
-                                    code: "E-LEX-INVALID-ESCAPE",
+                                    code: ERR_E_LEX_INVALID_ESCAPE,
                                     message: "invalid byte string hex escape `\\xHH`".to_string(),
                                     span: Span::new(start as u32, self.pos as u32, line, col),
                                 });
@@ -1107,7 +1139,7 @@ impl<'a> Lexer<'a> {
                         }
                         other => {
                             self.diagnostics.push(LexDiagnostic {
-                                code: "E-LEX-INVALID-ESCAPE",
+                                code: ERR_E_LEX_INVALID_ESCAPE,
                                 message: format!("invalid byte string escape `\\{}`", other as char),
                                 span: Span::new(start as u32, self.pos as u32, line, col),
                             });
@@ -1117,7 +1149,7 @@ impl<'a> Lexer<'a> {
                 }
                 b'\n' => {
                     self.diagnostics.push(LexDiagnostic {
-                        code: "E-LEX-UNTERMINATED-STRING",
+                        code: ERR_E_LEX_UNTERMINATED_STRING,
                         message: "unterminated byte string literal".to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
@@ -1126,7 +1158,7 @@ impl<'a> Lexer<'a> {
                 other if !other.is_ascii() => {
                     if (other & 0xC0) != 0x80 {
                         self.diagnostics.push(LexDiagnostic {
-                            code: "E-LEX-NON-ASCII-BYTE-LIT",
+                            code: ERR_E_LEX_NON_ASCII_BYTE_LIT,
                             message: format!("byte string literals allow only ASCII characters (0x{:02X})", other),
                             span: Span::new(start as u32, self.pos as u32, line, col),
                         });
@@ -1136,7 +1168,7 @@ impl<'a> Lexer<'a> {
             }
         }
         self.diagnostics.push(LexDiagnostic {
-            code: "E-LEX-UNTERMINATED-STRING",
+            code: ERR_E_LEX_UNTERMINATED_STRING,
             message: "unterminated byte string literal at end of file".to_string(),
             span: Span::new(start as u32, self.pos as u32, line, col),
         });
@@ -1195,7 +1227,7 @@ impl<'a> Lexer<'a> {
                         'u' => self.scan_unicode_escape(start, line, col, &mut value),
                         other => {
                             self.diagnostics.push(LexDiagnostic {
-                                code: "E-LEX-INVALID-ESCAPE",
+                                code: ERR_E_LEX_INVALID_ESCAPE,
                                 message: format!("invalid multiline string escape `\\{}`", other),
                                 span: Span::new(start as u32, self.pos as u32, line, col),
                             });
@@ -1208,7 +1240,7 @@ impl<'a> Lexer<'a> {
             }
         }
         self.diagnostics.push(LexDiagnostic {
-            code: "E-LEX-UNTERMINATED-STRING",
+            code: ERR_E_LEX_UNTERMINATED_STRING,
             message: "unterminated triple-quoted multiline string literal at end of file".to_string(),
             span: Span::new(start as u32, self.pos as u32, line, col),
         });
@@ -1245,7 +1277,7 @@ impl<'a> Lexer<'a> {
                 Radix::Oct => "octal",
             };
             self.diagnostics.push(LexDiagnostic {
-                code: "E-LEX-INVALID-RADIX-LIT",
+                code: ERR_E_LEX_INVALID_RADIX_LIT,
                 message: format!("invalid {label} integer literal"),
                 span: Span::new(start as u32, self.pos as u32, line, col),
             });
@@ -1328,7 +1360,7 @@ impl<'a> Lexer<'a> {
             }
             if !has_exp_digit {
                 self.diagnostics.push(LexDiagnostic {
-                    code: "E-LEX-INVALID-EXPONENT",
+                    code: ERR_E_LEX_INVALID_EXPONENT,
                     message: "scientific notation literal is missing valid exponent digits".to_string(),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
@@ -1363,7 +1395,7 @@ impl<'a> Lexer<'a> {
                     self.advance();
                 }
                 self.diagnostics.push(LexDiagnostic {
-                    code: "E-LEX-INVALID-IDENT",
+                    code: ERR_E_LEX_INVALID_IDENT,
                     message: format!(
                         "illegal numeric-prefixed identifier or unrecognized unit suffix `{}`",
                         &self.src[start..self.pos]
@@ -1374,7 +1406,7 @@ impl<'a> Lexer<'a> {
             }
             if self.strict_p1 {
                 self.diagnostics.push(LexDiagnostic {
-                    code: "E-SYN-FORBIDDEN-RAW-FLOAT",
+                    code: ERR_E_SYN_FORBIDDEN_RAW_FLOAT,
                     message: "Gift P-1 strict mode forbids bare floating-point literals; use fixed-point decimals or explicit numeric types"
                         .to_string(),
                     span: Span::new(start as u32, self.pos as u32, line, col),
@@ -1402,7 +1434,7 @@ impl<'a> Lexer<'a> {
         {
             self.advance();
             self.diagnostics.push(LexDiagnostic {
-                code: "E-LIT-DURATION-NO-DAYS",
+                code: ERR_E_LIT_DURATION_NO_DAYS,
                 message: "days (`d`) are forbidden as a duration unit; use exact SI units (ns/us/ms/s/min/h)"
                     .to_string(),
                 span: Span::new(start as u32, self.pos as u32, line, col),
@@ -1425,7 +1457,7 @@ impl<'a> Lexer<'a> {
                 self.advance();
             }
             self.diagnostics.push(LexDiagnostic {
-                code: "E-LEX-INVALID-IDENT",
+                code: ERR_E_LEX_INVALID_IDENT,
                 message: format!(
                     "illegal numeric-prefixed identifier or unrecognized unit suffix `{}`",
                     &self.src[start..self.pos]
@@ -1575,7 +1607,7 @@ impl<'a> Lexer<'a> {
                 let name = tok.lexeme.clone();
                 let span = tok.span.merge(lbrace.span);
                 self.diagnostics.push(LexDiagnostic {
-                    code: "E-SYN-CTOR-REQUIRES-PARENS",
+                    code: ERR_E_SYN_CTOR_REQUIRES_PARENS,
                     message: format!(
                         "FE-01: named constructor `{name}` must use parentheses `{name}(k: v)`; braces `{name} {{ ... }}` are forbidden"
                     ),
@@ -1775,7 +1807,7 @@ mod p1_keyword_tests {
 
 #[cfg(test)]
 mod adr074_literal_tests {
-    use super::{MAX_LEX_INPUT_BYTES, TokenKind, lex};
+    use super::*;
 
     #[test]
     fn lex_hex_bin_oct_literals_and_invalid_radix_diagnostics() {
@@ -1820,7 +1852,7 @@ mod adr074_literal_tests {
                 1,
                 "invalid radix literal `{bad}` should produce 1 diagnostic"
             );
-            assert_eq!(out.diagnostics[0].code, "E-LEX-INVALID-RADIX-LIT");
+            assert_eq!(out.diagnostics[0].code, ERR_E_LEX_INVALID_RADIX_LIT);
         }
     }
 
@@ -1852,7 +1884,7 @@ mod adr074_literal_tests {
         for bad in ["1e", "1e+", "2.5E-", "1e_"] {
             let out = lex(bad);
             assert_eq!(out.diagnostics.len(), 1);
-            assert_eq!(out.diagnostics[0].code, "E-LEX-INVALID-EXPONENT");
+            assert_eq!(out.diagnostics[0].code, ERR_E_LEX_INVALID_EXPONENT);
         }
 
         // Confirm existing decimal, float, range, and duration literals remain compatible
@@ -1894,7 +1926,7 @@ mod adr074_literal_tests {
         assert_eq!(unterminated.diagnostics.len(), 1);
         assert_eq!(
             unterminated.diagnostics[0].code,
-            "E-LEX-UNTERMINATED-STRING"
+            ERR_E_LEX_UNTERMINATED_STRING
         );
 
         // `r`-prefixed identifiers and contextual keyword `round` are unaffected
@@ -1925,17 +1957,17 @@ mod adr074_literal_tests {
 
         let non_ascii = lex("b\"\u{4F60}\u{597D}\"");
         assert!(!non_ascii.diagnostics.is_empty());
-        assert_eq!(non_ascii.diagnostics[0].code, "E-LEX-NON-ASCII-BYTE-LIT");
+        assert_eq!(non_ascii.diagnostics[0].code, ERR_E_LEX_NON_ASCII_BYTE_LIT);
 
         let bad_hex = lex(r#"b"\xZZ""#);
         assert_eq!(bad_hex.diagnostics.len(), 1);
-        assert_eq!(bad_hex.diagnostics[0].code, "E-LEX-INVALID-ESCAPE");
+        assert_eq!(bad_hex.diagnostics[0].code, ERR_E_LEX_INVALID_ESCAPE);
 
         let unterminated = lex(r#"b"abc"#);
         assert_eq!(unterminated.diagnostics.len(), 1);
         assert_eq!(
             unterminated.diagnostics[0].code,
-            "E-LEX-UNTERMINATED-STRING"
+            ERR_E_LEX_UNTERMINATED_STRING
         );
 
         // `b`/`br`-prefixed keywords and identifiers are unaffected
@@ -1987,7 +2019,7 @@ mod adr074_literal_tests {
         assert_eq!(unterminated.diagnostics.len(), 1);
         assert_eq!(
             unterminated.diagnostics[0].code,
-            "E-LEX-UNTERMINATED-STRING"
+            ERR_E_LEX_UNTERMINATED_STRING
         );
     }
 
@@ -2021,13 +2053,13 @@ mod adr074_literal_tests {
     fn lex_triple_string_backslash_before_multibyte_utf8_does_not_panic() {
         let out = lex("\"\"\"prefix\\\u{4F60}\u{597D}suffix\"\"\"");
         assert_eq!(out.diagnostics.len(), 1);
-        assert_eq!(out.diagnostics[0].code, "E-LEX-INVALID-ESCAPE");
+        assert_eq!(out.diagnostics[0].code, ERR_E_LEX_INVALID_ESCAPE);
         assert_eq!(out.tokens[0].kind, TokenKind::TripleStrLit);
         assert_eq!(out.tokens[0].lexeme, "prefix\u{4F60}\u{597D}suffix");
 
         let emoji = lex("\"\"\"a\\🚀b\"\"\"");
         assert_eq!(emoji.diagnostics.len(), 1);
-        assert_eq!(emoji.diagnostics[0].code, "E-LEX-INVALID-ESCAPE");
+        assert_eq!(emoji.diagnostics[0].code, ERR_E_LEX_INVALID_ESCAPE);
         assert_eq!(emoji.tokens[0].kind, TokenKind::TripleStrLit);
         assert_eq!(emoji.tokens[0].lexeme, "a🚀b");
     }
@@ -2045,7 +2077,7 @@ mod adr074_literal_tests {
             assert!(
                 out.diagnostics
                     .iter()
-                    .any(|d| d.code == "E-SYN-BIDI-TROJAN"),
+                    .any(|d| d.code == ERR_E_SYN_BIDI_TROJAN),
                 "expected E-SYN-BIDI-TROJAN for {:?}, got {:?}",
                 src,
                 out.diagnostics
@@ -2058,7 +2090,7 @@ mod adr074_literal_tests {
 
 #[cfg(test)]
 mod strict_p1_constitution_tests {
-    use super::{TokenKind, lex, lex_strict_p1};
+    use super::*;
 
     #[test]
     fn lex_strict_p1_rejects_block_comment_with_exact_code() {
@@ -2068,7 +2100,7 @@ mod strict_p1_constitution_tests {
             strict_out
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-FORBIDDEN-BLOCK-COMMENT"),
+                .any(|d| d.code == ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT),
             "expected E-SYN-FORBIDDEN-BLOCK-COMMENT, got {:?}",
             strict_out.diagnostics
         );
@@ -2089,7 +2121,7 @@ mod strict_p1_constitution_tests {
             strict_out
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-FORBIDDEN-SEMICOLON"),
+                .any(|d| d.code == ERR_E_SYN_FORBIDDEN_SEMICOLON),
             "expected E-SYN-FORBIDDEN-SEMICOLON, got {:?}",
             strict_out.diagnostics
         );
@@ -2109,7 +2141,7 @@ mod strict_p1_constitution_tests {
             float_out
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-FORBIDDEN-RAW-FLOAT"),
+                .any(|d| d.code == ERR_E_SYN_FORBIDDEN_RAW_FLOAT),
             "expected E-SYN-FORBIDDEN-RAW-FLOAT, got {:?}",
             float_out.diagnostics
         );
@@ -2166,7 +2198,7 @@ mod strict_p1_constitution_tests {
             bad_out
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-FORBIDDEN-OPT-CHAIN"),
+                .any(|d| d.code == ERR_E_SYN_FORBIDDEN_OPT_CHAIN),
             "expected E-SYN-FORBIDDEN-OPT-CHAIN, got {:?}",
             bad_out.diagnostics
         );
@@ -2175,7 +2207,7 @@ mod strict_p1_constitution_tests {
 
 #[cfg(test)]
 mod gap01_unit_literal_and_diag_tests {
-    use super::{TokenKind, lex, lex_bytes, lex_strict_p1};
+    use super::*;
 
     #[test]
     fn lex_unit_suffixed_integer_and_decimal_literals() {
@@ -2212,14 +2244,14 @@ mod gap01_unit_literal_and_diag_tests {
     #[test]
     fn lex_emits_canonical_bom_utf8_ident_and_strict_diagnostics() {
         let bom = lex("\u{FEFF}bind x = 1");
-        assert!(bom.diagnostics.iter().any(|d| d.code == "E-SYN-BOM"));
+        assert!(bom.diagnostics.iter().any(|d| d.code == ERR_E_SYN_BOM));
 
         let bad_utf8 = lex_bytes(&[0xFF, 0xFE, 0xFD]);
         assert!(
             bad_utf8
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-INVALID-UTF8")
+                .any(|d| d.code == ERR_E_SYN_INVALID_UTF8)
         );
 
         let non_ascii = lex("bind \u{91D1}\u{989D} = 100USD");
@@ -2227,7 +2259,7 @@ mod gap01_unit_literal_and_diag_tests {
             non_ascii
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-LEX-NON-ASCII-IDENT")
+                .any(|d| d.code == ERR_E_LEX_NON_ASCII_IDENT)
         );
 
         let bad_ident = lex("bind x = 123foo");
@@ -2235,7 +2267,7 @@ mod gap01_unit_literal_and_diag_tests {
             bad_ident
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-LEX-INVALID-IDENT")
+                .any(|d| d.code == ERR_E_LEX_INVALID_IDENT)
         );
 
         let dedent = lex_strict_p1("}");
@@ -2243,7 +2275,7 @@ mod gap01_unit_literal_and_diag_tests {
             dedent
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-LEX-DEDENT-UNDERFLOW")
+                .any(|d| d.code == ERR_E_LEX_DEDENT_UNDERFLOW)
         );
 
         let bad_esc = lex_strict_p1(r#""\q""#);
@@ -2251,7 +2283,7 @@ mod gap01_unit_literal_and_diag_tests {
             bad_esc
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-LEX-INVALID-ESCAPE")
+                .any(|d| d.code == ERR_E_SYN_LEX_INVALID_ESCAPE)
         );
 
         let bad_char = lex_strict_p1("a & b");
@@ -2259,7 +2291,7 @@ mod gap01_unit_literal_and_diag_tests {
             bad_char
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-LEX-UNEXPECTED-CHAR")
+                .any(|d| d.code == ERR_E_SYN_LEX_UNEXPECTED_CHAR)
         );
 
         let unclosed_comment = lex_strict_p1("/* unclosed");
@@ -2267,7 +2299,7 @@ mod gap01_unit_literal_and_diag_tests {
             unclosed_comment
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-LEX-UNTERMINATED-COMMENT")
+                .any(|d| d.code == ERR_E_SYN_LEX_UNTERMINATED_COMMENT)
         );
 
         let unclosed_str = lex_strict_p1("\"unterminated");
@@ -2275,14 +2307,14 @@ mod gap01_unit_literal_and_diag_tests {
             unclosed_str
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-LEX-UNTERMINATED-STRING")
+                .any(|d| d.code == ERR_E_SYN_LEX_UNTERMINATED_STRING)
         );
     }
 }
 
 #[cfg(test)]
 mod wave4_w42_diag_tests {
-    use super::{MAX_STREAM_SAFE_COMBINING_MARKS, lex, lex_strict_p1};
+    use super::*;
 
     #[test]
     fn lex_strict_p1_emits_forbidden_at_and_preserves_compat_code() {
@@ -2291,7 +2323,7 @@ mod wave4_w42_diag_tests {
             strict_out
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-LEX-FORBIDDEN-AT"),
+                .any(|d| d.code == ERR_E_LEX_FORBIDDEN_AT),
             "expected E-LEX-FORBIDDEN-AT, got {:?}",
             strict_out.diagnostics
         );
@@ -2301,7 +2333,7 @@ mod wave4_w42_diag_tests {
             compat_out
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-NO-AT-ATTR"),
+                .any(|d| d.code == ERR_E_SYN_NO_AT_ATTR),
             "expected legacy E-SYN-NO-AT-ATTR, got {:?}",
             compat_out.diagnostics
         );
@@ -2314,7 +2346,7 @@ mod wave4_w42_diag_tests {
             brace_ctor
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-CTOR-REQUIRES-PARENS"),
+                .any(|d| d.code == ERR_E_SYN_CTOR_REQUIRES_PARENS),
             "expected E-SYN-CTOR-REQUIRES-PARENS, got {:?}",
             brace_ctor.diagnostics
         );
@@ -2324,7 +2356,7 @@ mod wave4_w42_diag_tests {
             empty_brace_ctor
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-CTOR-REQUIRES-PARENS"),
+                .any(|d| d.code == ERR_E_SYN_CTOR_REQUIRES_PARENS),
             "expected E-SYN-CTOR-REQUIRES-PARENS on empty braces, got {:?}",
             empty_brace_ctor.diagnostics
         );
@@ -2346,7 +2378,7 @@ mod wave4_w42_diag_tests {
             nfd_out
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-NON-NFC"),
+                .any(|d| d.code == ERR_E_SYN_NON_NFC),
             "expected E-SYN-NON-NFC, got {:?}",
             nfd_out.diagnostics
         );
@@ -2378,7 +2410,7 @@ mod wave4_w42_diag_tests {
             overflow_out
                 .diagnostics
                 .iter()
-                .any(|d| d.code == "E-SYN-STREAM-SAFE-OVERFLOW"),
+                .any(|d| d.code == ERR_E_SYN_STREAM_SAFE_OVERFLOW),
             "expected E-SYN-STREAM-SAFE-OVERFLOW, got {:?}",
             overflow_out.diagnostics
         );
@@ -2426,7 +2458,7 @@ mod wave4_w42_diag_tests {
             assert!(
                 out.diagnostics
                     .iter()
-                    .any(|d| d.code == "E-LEX-INVALID-ESCAPE"),
+                    .any(|d| d.code == ERR_E_LEX_INVALID_ESCAPE),
                 "expected E-LEX-INVALID-ESCAPE for {:?}, got {:?}",
                 src,
                 out.diagnostics
@@ -2437,7 +2469,7 @@ mod wave4_w42_diag_tests {
                 strict_out
                     .diagnostics
                     .iter()
-                    .any(|d| d.code == "E-SYN-LEX-INVALID-ESCAPE"),
+                    .any(|d| d.code == ERR_E_SYN_LEX_INVALID_ESCAPE),
                 "expected E-SYN-LEX-INVALID-ESCAPE for {:?}, got {:?}",
                 src,
                 strict_out.diagnostics

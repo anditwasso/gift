@@ -30,6 +30,14 @@ use std::fmt::Write as _;
 /// Maximum number of fieldless variants eligible for `#[repr(u8)]` discriminant packing.
 pub const MAX_REPR_U8_VARIANTS: usize = 256;
 
+// Centralized error-union validation diagnostic codes.
+const ERR_UNION_IDENT: &str = "E-ERR-UNION-IDENT";
+const ERR_UNION_VARIANT: &str = "E-ERR-UNION-VARIANT";
+const ERR_UNION_DUP_VARIANT: &str = "E-ERR-UNION-DUP-VARIANT";
+const ERR_UNION_TYPE: &str = "E-ERR-UNION-TYPE";
+const ERR_UNION_NOSTD: &str = "E-ERR-UNION-NOSTD";
+const ERR_UNION_DUP_LIFT: &str = "E-ERR-UNION-DUP-LIFT";
+
 /// Specification of a single typed error enum variant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorVariantSpec {
@@ -795,7 +803,7 @@ pub fn emit_internal_error_union(spec: &InternalErrorUnionSpec) -> Result<String
     let union_name = spec.union_name.trim();
     if !is_valid_rust_ident(union_name) {
         return Err(format!(
-            "E-ERR-UNION-IDENT: invalid internal error union name `{}`",
+            "{ERR_UNION_IDENT}: invalid internal error union name `{}`",
             spec.union_name
         ));
     }
@@ -809,25 +817,25 @@ pub fn emit_internal_error_union(spec: &InternalErrorUnionSpec) -> Result<String
         let variant_name = member.variant_name.trim();
         if !is_valid_rust_ident(variant_name) {
             return Err(format!(
-                "E-ERR-UNION-VARIANT: invalid union variant name `{}` in `{union_name}`",
+                "{ERR_UNION_VARIANT}: invalid union variant name `{}` in `{union_name}`",
                 member.variant_name
             ));
         }
         if !seen_variants.insert(variant_name) {
             return Err(format!(
-                "E-ERR-UNION-DUP-VARIANT: duplicate union variant `{variant_name}` in `{union_name}`"
+                "{ERR_UNION_DUP_VARIANT}: duplicate union variant `{variant_name}` in `{union_name}`"
             ));
         }
 
         let err_ty = member.error_type.trim();
         if err_ty.is_empty() {
             return Err(format!(
-                "E-ERR-UNION-TYPE: empty error type for variant `{variant_name}` in `{union_name}`"
+                "{ERR_UNION_TYPE}: empty error type for variant `{variant_name}` in `{union_name}`"
             ));
         }
         if spec.no_std_compatible && (!member.is_no_std_clean || is_alloc_or_std_type(err_ty)) {
             return Err(format!(
-                "E-ERR-UNION-NOSTD: member `{variant_name}` (`{err_ty}`) violates `#![no_std]` in `{union_name}`"
+                "{ERR_UNION_NOSTD}: member `{variant_name}` (`{err_ty}`) violates `#![no_std]` in `{union_name}`"
             ));
         }
 
@@ -844,7 +852,7 @@ pub fn emit_internal_error_union(spec: &InternalErrorUnionSpec) -> Result<String
         let lift_name = format!("lift_{suffix}");
         if !seen_lift_names.insert(lift_name.clone()) {
             return Err(format!(
-                "E-ERR-UNION-DUP-LIFT: duplicate lift helper `{lift_name}` in `{union_name}`"
+                "{ERR_UNION_DUP_LIFT}: duplicate lift helper `{lift_name}` in `{union_name}`"
             ));
         }
         normalized_lifts.push(lift_name);
@@ -966,6 +974,25 @@ pub fn emit_internal_error_union(spec: &InternalErrorUnionSpec) -> Result<String
 mod tests {
     use super::*;
 
+    const FIXTURE_ERR_LEDGER_001: &str = "E-LEDGER-001";
+    const FIXTURE_ERR_LEDGER_002: &str = "E-LEDGER-002";
+    const FIXTURE_ERR_LEDGER_003: &str = "E-LEDGER-003";
+    const FIXTURE_ERR_IO_001: &str = "E-IO-001";
+    const FIXTURE_ERR_IO_002: &str = "E-IO-002";
+    const FIXTURE_ERR_BOUNDS_001: &str = "E-BOUNDS-001";
+    const FIXTURE_ERR_BOUND_256: &str = "E-BOUND-256";
+    const FIXTURE_ERR_PARSE_001: &str = "E-PARSE-001";
+    const FIXTURE_ERR_KW_1: &str = "E-KW-1";
+    const FIXTURE_ERR_KW_2: &str = "E-KW-2";
+    const FIXTURE_ERR_KW_3: &str = "E-KW-3";
+    const FIXTURE_ERR_AUTH_1: &str = "E-AUTH-1";
+    const FIXTURE_ERR_CLK_1: &str = "E-CLK-1";
+    const FIXTURE_ERR_XFER_STORAGE: &str = "E-XFER-STORAGE";
+    const FIXTURE_ERR_XFER_LEDGER: &str = "E-XFER-LEDGER";
+    const FIXTURE_ERR_GW_PAYLOAD: &str = "E-GW-PAYLOAD";
+    const FIXTURE_ERR_1: &str = "E-1";
+    const FIXTURE_ERR_2: &str = "E-2";
+
     #[test]
     fn test_fieldless_copy_repr_u8_enum() {
         let spec = ErrorEnumSpec {
@@ -975,11 +1002,11 @@ mod tests {
             variants: vec![
                 ErrorVariantSpec::unit(
                     "InsufficientFunds",
-                    "E-LEDGER-001",
+                    FIXTURE_ERR_LEDGER_001,
                     "account balance is insufficient",
                 ),
-                ErrorVariantSpec::unit("AccountFrozen", "E-LEDGER-002", "account is frozen"),
-                ErrorVariantSpec::unit("DuplicateTx", "E-LEDGER-003", "duplicate transaction"),
+                ErrorVariantSpec::unit("AccountFrozen", FIXTURE_ERR_LEDGER_002, "account is frozen"),
+                ErrorVariantSpec::unit("DuplicateTx", FIXTURE_ERR_LEDGER_003, "duplicate transaction"),
             ],
         };
 
@@ -1007,10 +1034,10 @@ mod tests {
             non_exhaustive: true,
             no_std_compatible: false,
             variants: vec![
-                ErrorVariantSpec::unit("Disconnected", "E-IO-001", "peer disconnected"),
+                ErrorVariantSpec::unit("Disconnected", FIXTURE_ERR_IO_001, "peer disconnected"),
                 ErrorVariantSpec::with_fields(
                     "InvalidPayload",
-                    "E-IO-002",
+                    FIXTURE_ERR_IO_002,
                     "invalid payload received",
                     vec![
                         ("offset".to_string(), "usize".to_string()),
@@ -1044,7 +1071,7 @@ mod tests {
             no_std_compatible: true,
             variants: vec![ErrorVariantSpec::with_fields(
                 "OutOfRange",
-                "E-BOUNDS-001",
+                FIXTURE_ERR_BOUNDS_001,
                 "value {actual} exceeds max {limit} (tag={tag})",
                 vec![
                     ("actual".to_string(), "u64".to_string()),
@@ -1091,7 +1118,7 @@ mod tests {
         let mut variants_257 = variants_256;
         variants_257.push(ErrorVariantSpec::unit(
             "Err256",
-            "E-BOUND-256",
+            FIXTURE_ERR_BOUND_256,
             "error number 256",
         ));
         let spec_257 = ErrorEnumSpec {
@@ -1113,7 +1140,7 @@ mod tests {
             no_std_compatible: true,
             variants: vec![ErrorVariantSpec::with_fields(
                 "BadToken",
-                "E-PARSE-001",
+                FIXTURE_ERR_PARSE_001,
                 "unexpected \"token\" at {line}:{col} (line {line}) with {literal}",
                 vec![
                     ("line".to_string(), "u32".to_string()),
@@ -1146,9 +1173,9 @@ mod tests {
             non_exhaustive: false,
             no_std_compatible: true,
             variants: vec![
-                ErrorVariantSpec::unit("Match", "E-KW-1", "match failure"),
-                ErrorVariantSpec::unit("Code", "E-KW-2", "code failure"),
-                ErrorVariantSpec::unit("IOError", "E-KW-3", "io failure"),
+                ErrorVariantSpec::unit("Match", FIXTURE_ERR_KW_1, "match failure"),
+                ErrorVariantSpec::unit("Code", FIXTURE_ERR_KW_2, "code failure"),
+                ErrorVariantSpec::unit("IOError", FIXTURE_ERR_KW_3, "io failure"),
             ],
         };
         let emitted = emit_zero_alloc_error_enum(&spec);
@@ -1181,10 +1208,10 @@ mod tests {
             non_exhaustive: true,
             no_std_compatible: true,
             variants: vec![
-                ErrorVariantSpec::unit("Expired", "E-AUTH-1", "token expired"),
+                ErrorVariantSpec::unit("Expired", FIXTURE_ERR_AUTH_1, "token expired"),
                 ErrorVariantSpec::with_fields(
                     "InvalidScope",
-                    "E-AUTH-1",
+                    FIXTURE_ERR_AUTH_1,
                     "scope rejected",
                     vec![("scope".to_string(), "String".to_string())],
                 ),
@@ -1196,7 +1223,7 @@ mod tests {
             no_std_compatible: true,
             variants: vec![ErrorVariantSpec::with_fields(
                 "Skewed",
-                "E-CLK-1",
+                FIXTURE_ERR_CLK_1,
                 "clock skewed by {delta_ms}ms",
                 vec![("delta_ms".to_string(), "i64".to_string())],
             )],
@@ -1209,7 +1236,7 @@ mod tests {
         assert!(audit_a.uses_core_error);
         assert_eq!(audit_a.cold_constructor_count, 2);
         assert_eq!(audit_a.non_copy_fields, vec!["InvalidScope::scope: String"]);
-        assert_eq!(audit_a.duplicate_codes, vec!["E-AUTH-1"]);
+        assert_eq!(audit_a.duplicate_codes, vec![FIXTURE_ERR_AUTH_1]);
         assert!(audit_a.duplicate_variants.is_empty());
 
         let audit_b = audit_error_enum_spec(&spec_b);
@@ -1261,7 +1288,7 @@ mod tests {
                     variant_name: "Storage".to_string(),
                     callee_key: "storage".to_string(),
                     error_type: "StorageError".to_string(),
-                    code: "E-XFER-STORAGE".to_string(),
+                    code: FIXTURE_ERR_XFER_STORAGE.to_string(),
                     message: "storage failure".to_string(),
                     is_copy: true,
                     is_no_std_clean: true,
@@ -1270,7 +1297,7 @@ mod tests {
                     variant_name: "Ledger".to_string(),
                     callee_key: "LedgerPost".to_string(),
                     error_type: "LedgerError".to_string(),
-                    code: "E-XFER-LEDGER".to_string(),
+                    code: FIXTURE_ERR_XFER_LEDGER.to_string(),
                     message: String::new(),
                     is_copy: true,
                     is_no_std_clean: true,
@@ -1318,7 +1345,7 @@ mod tests {
                 variant_name: "Payload".to_string(),
                 callee_key: "payload".to_string(),
                 error_type: "String".to_string(),
-                code: "E-GW-PAYLOAD".to_string(),
+                code: FIXTURE_ERR_GW_PAYLOAD.to_string(),
                 message: "payload error".to_string(),
                 is_copy: false,
                 is_no_std_clean: false,
@@ -1336,7 +1363,7 @@ mod tests {
         assert!(
             emit_internal_error_union(&nostd_violation)
                 .expect_err("must reject std type in no_std union")
-                .contains("E-ERR-UNION-NOSTD")
+                .contains(ERR_UNION_NOSTD)
         );
 
         let dup_variant = InternalErrorUnionSpec {
@@ -1347,7 +1374,7 @@ mod tests {
                     variant_name: "Auth".to_string(),
                     callee_key: "auth_a".to_string(),
                     error_type: "u8".to_string(),
-                    code: "E-1".to_string(),
+                    code: FIXTURE_ERR_1.to_string(),
                     message: "a".to_string(),
                     is_copy: true,
                     is_no_std_clean: true,
@@ -1356,7 +1383,7 @@ mod tests {
                     variant_name: "Auth".to_string(),
                     callee_key: "auth_b".to_string(),
                     error_type: "u8".to_string(),
-                    code: "E-2".to_string(),
+                    code: FIXTURE_ERR_2.to_string(),
                     message: "b".to_string(),
                     is_copy: true,
                     is_no_std_clean: true,
@@ -1366,7 +1393,7 @@ mod tests {
         assert!(
             emit_internal_error_union(&dup_variant)
                 .expect_err("must reject duplicate variant")
-                .contains("E-ERR-UNION-DUP-VARIANT")
+                .contains(ERR_UNION_DUP_VARIANT)
         );
     }
 }

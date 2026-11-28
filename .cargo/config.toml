@@ -1,9 +1,9 @@
-# Gift Monorepo 公共 Cargo 构建配置（Rust 2024）
+# Gift Monorepo shared Cargo build configuration (Rust 2024)
 #
-# 设计原则：
-# 1. 跨平台与容器友好：仅保留可移植通用默认项，严禁硬编码本机盘符、用户目录或绝对路径。
-# 2. 缓存与并发隔离：共享缓存目录与并发度通过环境变量（CARGO_HOME、CARGO_TARGET_DIR、
-#    CARGO_BUILD_JOBS）或用户级全局配置注入。
+# Design principles:
+# 1. Cross-platform and container-friendly: keep only portable defaults; never hardcode local drives, user dirs, or absolute paths.
+# 2. Cache and concurrency isolation: inject shared cache dirs and parallelism via env vars (CARGO_HOME, CARGO_TARGET_DIR,
+#    CARGO_BUILD_JOBS) or user-level global config.
 
 [build]
 pipelining = true

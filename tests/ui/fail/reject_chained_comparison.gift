@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-// 负向诊断用例（M2 CST 句法层，ADR-074）：禁止链式比较运算 `a < b < c`，必须以 `&&` 显式连接
-// 规则依据：docs/spec/M2_SYNTAX_CST_FMT.md、docs/spec/ref/diagnostics.json
+// Negative diagnostic test (M2 CST syntax, ADR-074): forbids chained comparisons `a < b < c`; must join explicitly with `&&`
+// Spec reference: docs/spec/M2_SYNTAX_CST_FMT.md, docs/spec/ref/diagnostics.json
 
 fn in_open_range(x: Int) -> Bool {
   //~ ERROR E-SYN-CHAINED-COMPARISON

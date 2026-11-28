@@ -1,6 +1,6 @@
-// 负向诊断用例（P-1 词表冻结层）：禁止已淘汰冗余关键字 `pub` / `let` / `var` / `if` / `while` / `return`
-// 预期错误码：E-SYN-EXPECTED-ITEM / E-SYN-UNEXPECTED-TOKEN（词法与 LL(1) 句法阶段拒绝永久排除关键字）
-// 规则依据：docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2 & N-02、docs/spec/M1_LEXER_PHYSICAL.md §2.2 & §3.3、docs/spec/M2_SYNTAX_CST_FMT.md §1
+// Negative diagnostic test (P-1 frozen lexicon): forbids retired redundant keywords `pub` / `let` / `var` / `if` / `while` / `return`
+// Expected diagnostic: E-SYN-EXPECTED-ITEM / E-SYN-UNEXPECTED-TOKEN (lexer and LL(1) parser reject permanently excluded keywords)
+// Spec reference: docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2 & N-02, docs/spec/M1_LEXER_PHYSICAL.md §2.2 & §3.3, docs/spec/M2_SYNTAX_CST_FMT.md §1
 
 //~ ERROR E-SYN-EXPECTED-ITEM
 pub fn retired_surface(limit: Int) -> Int {

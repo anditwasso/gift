@@ -16,7 +16,7 @@ crate-type = ["cdylib", "rlib"]
 
 
 [dependencies]
-# 零外部依赖：确保 wasm32-unknown-unknown 产物严格 < 16 KiB
+# Zero external dependencies: ensures wasm32-unknown-unknown output stays strictly < 16 KiB
 
 [lints]
 workspace = true

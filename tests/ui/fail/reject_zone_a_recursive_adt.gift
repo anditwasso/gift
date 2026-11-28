@@ -1,13 +1,13 @@
 // EXPECT-ERROR: E-ZONEA-RECURSIVE-ADT
-// 负向诊断用例（Zone A 静态栈界层）：Zone A 纯核中声明无界递归代数数据类型（ADT）
-// 规则依据：docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2、docs/spec/ref/diagnostics.json
+// Negative diagnostic test (Zone A static stack bound): declares an unbounded recursive algebraic data type (ADT) in Zone A
+// Spec reference: docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2, docs/spec/ref/diagnostics.json
 
 type Expr =
   | Lit(value: Int)
   //~ ERROR E-ZONEA-RECURSIVE-ADT
   | Add(lhs: Expr, rhs: Expr)
 
-// Zone A 纯核函数禁止递归 ADT（无界栈深与隐式堆装箱仅允许于 Zone B）
+// Zone A pure kernels forbid recursive ADTs (unbounded stack depth and implicit heap boxing are allowed only in Zone B)
 fn eval_expr(node: Expr) -> Int {
   match node {
     .Lit(value) => value

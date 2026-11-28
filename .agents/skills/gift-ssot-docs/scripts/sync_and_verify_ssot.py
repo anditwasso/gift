@@ -208,28 +208,28 @@ def audit_doc_metrics(
     cli_expected = live.cli_commands if expected_cli_commands is None else expected_cli_commands
 
     lean_mod_patterns = [
-        re.compile(r"\*\*(\d+)\*\*\s*(?:leaf\s+modules|个\s*Lean\s*4(?:\.\d+\.\d+)?\s*模块)"),
-        re.compile(r"\b(\d+)\s*(?:Lean\s*4(?:\.\d+\.\d+)?\s*modules|个\s*Lean\s*4(?:\.\d+\.\d+)?\s*模块)"),
-        re.compile(r"共\s*(\d+)\s*模块\s*/\s*[\d,]+\s*条?定理"),
-        re.compile(r"Lean\s*4\s*模块数[^\n]*?\|\s*\*\*(\d+)\*\*"),
-        re.compile(r"N-11\s*\|\s*Lean\s*4\s*形式化证明模块数\s*\|\s*`(\d+)`"),
+        re.compile(r"\*\*(\d+)\*\*\s*(?:leaf\s+modules|" "\u4e2a" r"\s*Lean\s*4(?:\.\d+\.\d+)?\s*" "\u6a21\u5757" r")"),
+        re.compile(r"\b(\d+)\s*(?:Lean\s*4(?:\.\d+\.\d+)?\s*modules|" "\u4e2a" r"\s*Lean\s*4(?:\.\d+\.\d+)?\s*" "\u6a21\u5757" r")"),
+        re.compile("\u5171" r"\s*(\d+)\s*" "\u6a21\u5757" r"\s*/\s*[\d,]+\s*" "\u6761" r"?" "\u5b9a\u7406"),
+        re.compile(r"Lean\s*4\s*" "\u6a21\u5757\u6570" r"[^\n]*?\|\s*\*\*(\d+)\*\*"),
+        re.compile(r"N-11\s*\|\s*Lean\s*4\s*" "\u5f62\u5f0f\u5316\u8bc1\u660e\u6a21\u5757\u6570" r"\s*\|\s*`(\d+)`"),
     ]
     lean_thm_patterns = [
-        re.compile(r"\*\*([\d,]+)\*\*\s*(?:mechanized\s+theorems|条机械化定理)"),
-        re.compile(r"/\s*([\d,]+)\s*(?:theorems|条(?:机械化)?定理|定理)"),
-        re.compile(r"`([\d,]+)`\s*条定理"),
-        re.compile(r"实测\s*`theorem`/`lemma`\s*总数[^\n]*?\|\s*\*\*([\d,]+)"),
+        re.compile(r"\*\*([\d,]+)\*\*\s*(?:mechanized\s+theorems|" "\u6761\u673a\u68b0\u5316\u5b9a\u7406" r")"),
+        re.compile(r"/\s*([\d,]+)\s*(?:theorems|" "\u6761" r"(?:" "\u673a\u68b0\u5316" r")?" "\u5b9a\u7406" r"|" "\u5b9a\u7406" r")"),
+        re.compile(r"`([\d,]+)`\s*" "\u6761\u5b9a\u7406"),
+        re.compile("\u5b9e\u6d4b" r"\s*`theorem`/`lemma`\s*" "\u603b\u6570" r"[^\n]*?\|\s*\*\*([\d,]+)"),
     ]
     examples_patterns = [
-        re.compile(r"\*\*(\d+)\*\*\s*(?:个正向\s*`?\.gift`?\s*示例|positive\s+P-1\s+`?\.gift`?\s+examples)"),
-        re.compile(r"\b(\d+)\s*(?:P-1\s+examples|个正向\s*`?\.gift`?\s*示例)"),
+        re.compile(r"\*\*(\d+)\*\*\s*(?:" "\u4e2a\u6b63\u5411" r"\s*`?\.gift`?\s*" "\u793a\u4f8b" r"|positive\s+P-1\s+`?\.gift`?\s+examples)"),
+        re.compile(r"\b(\d+)\s*(?:P-1\s+examples|" "\u4e2a\u6b63\u5411" r"\s*`?\.gift`?\s*" "\u793a\u4f8b" r")"),
     ]
     std_mod_patterns = [
-        re.compile(r"\b(\d+)\s*(?:`?std(?:\.\*)?`?\s+modules|个\s*`?std(?:\.\*)?`?\s*标准库模块|个标准库模块)"),
+        re.compile(r"\b(\d+)\s*(?:`?std(?:\.\*)?`?\s+modules|" "\u4e2a" r"\s*`?std(?:\.\*)?`?\s*" "\u6807\u51c6\u5e93\u6a21\u5757" r"|" "\u4e2a\u6807\u51c6\u5e93\u6a21\u5757" r")"),
     ]
     cli_cmd_patterns = [
         re.compile(
-            r"(?:\*\*)?\b(\d+)\b(?:\*\*)?\s*(?:个\s*)?(?:`?giftc`?\s+)?(?:CLI\s+)?(?:subcommands|commands|子命令)"
+            r"(?:\*\*)?\b(\d+)\b(?:\*\*)?\s*(?:" "\u4e2a" r"\s*)?(?:`?giftc`?\s+)?(?:CLI\s+)?(?:subcommands|commands|" "\u5b50\u547d\u4ee4" r")"
         ),
     ]
 
@@ -250,7 +250,7 @@ def audit_doc_metrics(
 
         lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
         for lineno, line in enumerate(lines, start=1):
-            if "58 模块基线" in line and "65 模块" not in line:
+            if "58 \u6a21\u5757\u57fa\u7ebf" in line and "65 \u6a21\u5757" not in line:
                 continue
 
             for pat in lean_mod_patterns:
@@ -285,7 +285,7 @@ def audit_doc_metrics(
                             DriftFinding(rel, "std_modules", lineno, val, live.std_modules, line.strip()[:120])
                         )
 
-            m_split = re.search(r"`7`\s*核心\s*\+\s*`23`\s*扩展", line)
+            m_split = re.search(r"`7`\s*" "\u6838\u5fc3" r"\s*\+\s*`23`\s*" "\u6269\u5c55", line)
             if m_split and live.std_modules != 30:
                 findings.append(
                     DriftFinding(rel, "std_modules", lineno, 30, live.std_modules, line.strip()[:120])

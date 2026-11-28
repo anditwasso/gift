@@ -17,6 +17,26 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Basis points scale representing a 100.00% clean audit score.
 pub const MAX_QUALITY_SCORE_BPS: u32 = 10_000;
 
+// Centralized pedantic gate diagnostic codes.
+const ERR_RUST0_PEDANTIC_001: &str = "E-RUST0-PEDANTIC-001";
+const ERR_RUST0_PEDANTIC_002: &str = "E-RUST0-PEDANTIC-002";
+const ERR_RUST0_PEDANTIC_003: &str = "E-RUST0-PEDANTIC-003";
+const ERR_RUST0_PEDANTIC_004: &str = "E-RUST0-PEDANTIC-004";
+const ERR_RUST0_PEDANTIC_005: &str = "E-RUST0-PEDANTIC-005";
+const ERR_RUST0_PEDANTIC_006: &str = "E-RUST0-PEDANTIC-006";
+const ERR_RUST0_PEDANTIC_007: &str = "E-RUST0-PEDANTIC-007";
+const ERR_RUST0_PEDANTIC_008: &str = "E-RUST0-PEDANTIC-008";
+const ERR_RUST0_PEDANTIC_009: &str = "E-RUST0-PEDANTIC-009";
+const ERR_RUST0_PEDANTIC_010: &str = "E-RUST0-PEDANTIC-010";
+const ERR_RUST0_PEDANTIC_011: &str = "E-RUST0-PEDANTIC-011";
+const ERR_RUST0_PEDANTIC_012: &str = "E-RUST0-PEDANTIC-012";
+const ERR_RUST0_PEDANTIC_013: &str = "E-RUST0-PEDANTIC-013";
+const ERR_RUST0_PEDANTIC_014: &str = "E-RUST0-PEDANTIC-014";
+const ERR_RUST0_PEDANTIC_015: &str = "E-RUST0-PEDANTIC-015";
+const ERR_RUST0_PEDANTIC_016: &str = "E-RUST0-PEDANTIC-016";
+const ERR_RUST0_PEDANTIC_017: &str = "E-RUST0-PEDANTIC-017";
+const ERR_RUST0_PEDANTIC_018: &str = "E-RUST0-PEDANTIC-018";
+
 /// Canonical set of 18 mechanically verifiable Rust 2024 Clippy Pedantic and
 /// `rustc -D warnings` quality rules for emitted Rust-0 modules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -86,24 +106,24 @@ impl ClippyLintRule {
     #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
-            Self::ForbidUnsafeHeader => "E-RUST0-PEDANTIC-001",
-            Self::ZeroUnsafeBlock => "E-RUST0-PEDANTIC-002",
-            Self::ZeroAllowAttr => "E-RUST0-PEDANTIC-003",
-            Self::ZeroTodoOrPanic => "E-RUST0-PEDANTIC-004",
-            Self::ZeroUnwrapOrExpect => "E-RUST0-PEDANTIC-005",
-            Self::ZeroTransmute => "E-RUST0-PEDANTIC-006",
-            Self::ZeroNonDetHash => "E-RUST0-PEDANTIC-007",
-            Self::ZeroLinearIterFind => "E-RUST0-PEDANTIC-008",
-            Self::BalancedDelimiters => "E-RUST0-PEDANTIC-009",
-            Self::ZeroTrailingWhitespace => "E-RUST0-PEDANTIC-010",
-            Self::NoTripleBlankLines => "E-RUST0-PEDANTIC-011",
-            Self::NewWithoutDefault => "E-RUST0-PEDANTIC-012",
-            Self::RedundantReturn => "E-RUST0-PEDANTIC-013",
-            Self::EmptyLineAfterDocComment => "E-RUST0-PEDANTIC-014",
-            Self::MissingMustUseOnPureFn => "E-RUST0-PEDANTIC-015",
-            Self::ZeroFloatInZoneA => "E-RUST0-PEDANTIC-016",
-            Self::NoBlindCacheLineAlign => "E-RUST0-PEDANTIC-017",
-            Self::NoBlanketInline => "E-RUST0-PEDANTIC-018",
+            Self::ForbidUnsafeHeader => ERR_RUST0_PEDANTIC_001,
+            Self::ZeroUnsafeBlock => ERR_RUST0_PEDANTIC_002,
+            Self::ZeroAllowAttr => ERR_RUST0_PEDANTIC_003,
+            Self::ZeroTodoOrPanic => ERR_RUST0_PEDANTIC_004,
+            Self::ZeroUnwrapOrExpect => ERR_RUST0_PEDANTIC_005,
+            Self::ZeroTransmute => ERR_RUST0_PEDANTIC_006,
+            Self::ZeroNonDetHash => ERR_RUST0_PEDANTIC_007,
+            Self::ZeroLinearIterFind => ERR_RUST0_PEDANTIC_008,
+            Self::BalancedDelimiters => ERR_RUST0_PEDANTIC_009,
+            Self::ZeroTrailingWhitespace => ERR_RUST0_PEDANTIC_010,
+            Self::NoTripleBlankLines => ERR_RUST0_PEDANTIC_011,
+            Self::NewWithoutDefault => ERR_RUST0_PEDANTIC_012,
+            Self::RedundantReturn => ERR_RUST0_PEDANTIC_013,
+            Self::EmptyLineAfterDocComment => ERR_RUST0_PEDANTIC_014,
+            Self::MissingMustUseOnPureFn => ERR_RUST0_PEDANTIC_015,
+            Self::ZeroFloatInZoneA => ERR_RUST0_PEDANTIC_016,
+            Self::NoBlindCacheLineAlign => ERR_RUST0_PEDANTIC_017,
+            Self::NoBlanketInline => ERR_RUST0_PEDANTIC_018,
         }
     }
 
@@ -2097,14 +2117,14 @@ pub fn describe_policy() -> &'static str {
         let report = audit_emitted_rust0_pedantic(bad, true);
         assert!(!report.is_clean());
         let codes = report.error_codes();
-        assert!(codes.contains("E-RUST0-PEDANTIC-001"));
-        assert!(codes.contains("E-RUST0-PEDANTIC-002"));
-        assert!(codes.contains("E-RUST0-PEDANTIC-003"));
-        assert!(codes.contains("E-RUST0-PEDANTIC-004"));
-        assert!(codes.contains("E-RUST0-PEDANTIC-005"));
-        assert!(codes.contains("E-RUST0-PEDANTIC-006"));
-        assert!(codes.contains("E-RUST0-PEDANTIC-007"));
-        assert!(codes.contains("E-RUST0-PEDANTIC-008"));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_001));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_002));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_003));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_004));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_005));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_006));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_007));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_008));
     }
 
     #[test]
@@ -2176,7 +2196,7 @@ pub fn ratio(x: f64) -> f64 {
                 .failed_rules()
                 .contains(&ClippyLintRule::ZeroFloatInZoneA)
         );
-        assert!(strict_report.error_codes().contains("E-RUST0-PEDANTIC-016"));
+        assert!(strict_report.error_codes().contains(ERR_RUST0_PEDANTIC_016));
 
         let relaxed_report = audit_emitted_rust0_pedantic(src, false);
         assert!(
@@ -2226,7 +2246,7 @@ pub fn bad_seed() -> u64 {
                 .failed_rules()
                 .contains(&ClippyLintRule::ZeroNonDetHash)
         );
-        assert!(bad_report.error_codes().contains("E-RUST0-PEDANTIC-007"));
+        assert!(bad_report.error_codes().contains(ERR_RUST0_PEDANTIC_007));
     }
 
     #[test]
@@ -2258,8 +2278,8 @@ pub fn bad_seed() -> u64 {
         let codes = report.error_codes();
         assert!(failed.contains(&ClippyLintRule::NoBlindCacheLineAlign));
         assert!(failed.contains(&ClippyLintRule::NoBlanketInline));
-        assert!(codes.contains("E-RUST0-PEDANTIC-017"));
-        assert!(codes.contains("E-RUST0-PEDANTIC-018"));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_017));
+        assert!(codes.contains(ERR_RUST0_PEDANTIC_018));
     }
 
     #[test]

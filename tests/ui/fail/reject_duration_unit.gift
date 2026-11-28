@@ -1,5 +1,5 @@
 // EXPECT-ERROR: E-LIT-DURATION-NO-DAYS
-// 负例：`1d`（天）不是精确 SI/时钟时长单位（仅允许 ns|us|ms|s|min|h），词法层直接拒绝。
+// Negative test: `1d` (days) is not an exact SI/clock duration unit (only ns|us|ms|s|min|h allowed); rejected at lex time.
 
 fn main() -> Int {
   //~ ERROR E-LIT-DURATION-NO-DAYS

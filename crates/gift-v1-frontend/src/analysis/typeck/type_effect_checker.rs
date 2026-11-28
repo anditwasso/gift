@@ -7,7 +7,22 @@ use gift_kernel_checker::{
     GFC1_V2_MAGIC, GfcFormula, GfcProofDag, GfcRule, GfcStep, GfcTerm, verify_gfc1_proof,
 };
 use serde::{Deserialize, Serialize};
+use crate::diagnostic_catalog_ssot::{ERR_E_TYP_MISSING_FIELD, ERR_E_VER_WALL2_REJECTED};
 use std::collections::{BTreeMap, BTreeSet};
+
+const ERR_E_EFF_CONTAINMENT: &str = "E-EFF-CONTAINMENT";
+const ERR_E_EFF_PURE_VIOLATION: &str = "E-EFF-PURE-VIOLATION";
+const ERR_E_MOD_UNKNOWN_STD: &str = "E-MOD-UNKNOWN-STD";
+const ERR_E_MOD_UNKNOWN_SYMBOL: &str = "E-MOD-UNKNOWN-SYMBOL";
+const ERR_E_MUT_IMMUTABLE: &str = "E-MUT-IMMUTABLE";
+const ERR_E_NAM_DUPLICATE: &str = "E-NAM-DUPLICATE";
+const ERR_E_NAM_UNDEFINED: &str = "E-NAM-UNDEFINED";
+const ERR_E_PAT_NON_EXHAUSTIVE: &str = "E-PAT-NON-EXHAUSTIVE";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_TYP_UNKNOWN_FIELD: &str = "E-TYP-UNKNOWN-FIELD";
+const ERR_E_TYP_UNKNOWN_TYPE: &str = "E-TYP-UNKNOWN-TYPE";
+const ERR_E_TYP_UNKNOWN_VARIANT: &str = "E-TYP-UNKNOWN-VARIANT";
+const ERR_E_VER_DIV_ZERO: &str = "E-VER-DIV-ZERO";
 
 /// Summary returned when `check_program` succeeds with zero diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,7 +282,7 @@ fn validate_type_exists(
                 && !matches!(name.as_str(), "String" | "Text" | "Unit" | "_" | "Inferred")
             {
                 diags.push(FrontendDiag::new(
-                    "E-TYP-UNKNOWN-TYPE",
+                    ERR_E_TYP_UNKNOWN_TYPE,
                     format!("unknown type `{name}`"),
                     span,
                 ));
@@ -291,7 +306,7 @@ fn validate_type_exists(
                 || enum_table.contains_key(name);
             if !known_container {
                 diags.push(FrontendDiag::new(
-                    "E-TYP-UNKNOWN-TYPE",
+                    ERR_E_TYP_UNKNOWN_TYPE,
                     format!("unknown generic type `{name}`"),
                     span,
                 ));
@@ -315,7 +330,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
         if u.path.first().map(String::as_str) == Some("std") {
             if u.path.len() < 2 {
                 diags.push(FrontendDiag::new(
-                    "E-MOD-UNKNOWN-STD",
+                    ERR_E_MOD_UNKNOWN_STD,
                     "incomplete `std` import path; expected `std.<module>`",
                     u.span,
                 ));
@@ -324,7 +339,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
             let mod_name = format!("{}.{}", u.path[0], u.path[1]);
             if mod_name != "std.prelude" && !std_catalog.contains(mod_name.as_str()) {
                 diags.push(FrontendDiag::new(
-                    "E-MOD-UNKNOWN-STD",
+                    ERR_E_MOD_UNKNOWN_STD,
                     format!("unknown standard library module `{mod_name}`"),
                     u.span,
                 ));
@@ -334,7 +349,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
                 let sym = &u.path[2];
                 if crate::std_prelude_registry::lookup_std_fn(&mod_name, sym).is_none() {
                     diags.push(FrontendDiag::new(
-                        "E-MOD-UNKNOWN-SYMBOL",
+                        ERR_E_MOD_UNKNOWN_SYMBOL,
                         format!("standard library module `{mod_name}` has no symbol `{sym}`"),
                         u.span,
                     ));
@@ -347,7 +362,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
     for rec in &prog.records {
         if record_table.insert(rec.name.clone(), rec).is_some() {
             diags.push(FrontendDiag::new(
-                "E-NAM-DUPLICATE",
+                ERR_E_NAM_DUPLICATE,
                 format!("duplicate record type declaration `{}`", rec.name),
                 rec.span,
             ));
@@ -356,7 +371,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
         for field in &rec.fields {
             if !seen_fields.insert(field.name.clone()) {
                 diags.push(FrontendDiag::new(
-                    "E-NAM-DUPLICATE",
+                    ERR_E_NAM_DUPLICATE,
                     format!("duplicate field `{}` in record `{}`", field.name, rec.name),
                     field.span,
                 ));
@@ -368,7 +383,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
     for en in &prog.enums {
         if record_table.contains_key(&en.name) || enum_table.insert(en.name.clone(), en).is_some() {
             diags.push(FrontendDiag::new(
-                "E-NAM-DUPLICATE",
+                ERR_E_NAM_DUPLICATE,
                 format!("duplicate type declaration `{}`", en.name),
                 en.span,
             ));
@@ -377,7 +392,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
         for variant in &en.variants {
             if !seen_variants.insert(variant.clone()) {
                 diags.push(FrontendDiag::new(
-                    "E-NAM-DUPLICATE",
+                    ERR_E_NAM_DUPLICATE,
                     format!("duplicate variant `{variant}` in enum `{}`", en.name),
                     en.span,
                 ));
@@ -405,7 +420,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
     for spec in &prog.specs {
         if !seen_specs.insert(spec.name.clone()) {
             diags.push(FrontendDiag::new(
-                "E-NAM-DUPLICATE",
+                ERR_E_NAM_DUPLICATE,
                 format!("duplicate conservation spec `{}`", spec.name),
                 spec.span,
             ));
@@ -427,7 +442,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
             }
             Err(err) => {
                 diags.push(FrontendDiag::new(
-                    "E-VER-WALL2-REJECTED",
+                    ERR_E_VER_WALL2_REJECTED,
                     format!(
                         "Wall 2 GFC1 v2 kernel rejected `spec conserves {}`: {err}",
                         spec.name
@@ -442,7 +457,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
     for eff in &prog.effects {
         if effect_table.insert(eff.name.clone(), eff).is_some() {
             diags.push(FrontendDiag::new(
-                "E-NAM-DUPLICATE",
+                ERR_E_NAM_DUPLICATE,
                 format!("duplicate effect declaration `{}`", eff.name),
                 eff.span,
             ));
@@ -474,7 +489,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
     for design in &prog.designs {
         if !seen_designs.insert(design.name.clone()) {
             diags.push(FrontendDiag::new(
-                "E-NAM-DUPLICATE",
+                ERR_E_NAM_DUPLICATE,
                 format!("duplicate design declaration `{}`", design.name),
                 design.span,
             ));
@@ -523,7 +538,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
                                 match verify_gfc1_proof(&dag) {
                                     Ok(_) => verified_spec_count += 1,
                                     Err(err) => diags.push(FrontendDiag::new(
-                                        "E-VER-WALL2-REJECTED",
+                                        ERR_E_VER_WALL2_REJECTED,
                                         format!(
                                             "Wall 2 GFC1 v2 kernel rejected design `{}` conservation of `{field}`: {err}",
                                             design.name
@@ -542,7 +557,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
                     .split(':')
                     .next()
                     .filter(|p| p.starts_with("E-"))
-                    .unwrap_or("E-VER-WALL2-REJECTED");
+                    .unwrap_or(ERR_E_VER_WALL2_REJECTED);
                 let code_owned = code.to_owned();
                 diags.push(FrontendDiag::new(code_owned, msg, design.span));
             }
@@ -553,7 +568,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
     for f in &prog.functions {
         if fn_table.insert(f.name.clone(), f).is_some() {
             diags.push(FrontendDiag::new(
-                "E-NAM-DUPLICATE",
+                ERR_E_NAM_DUPLICATE,
                 format!("duplicate function declaration `{}`", f.name),
                 f.span,
             ));
@@ -612,7 +627,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
             Some(actual) => {
                 if !ret_is_inferred && actual != f.ret_ty {
                     checker.diags.push(FrontendDiag::new(
-                        "E-TYP-MISMATCH",
+                        ERR_E_TYP_MISMATCH,
                         format!(
                             "function `{}` declares return type `{}` but body produces `{}`",
                             f.name,
@@ -627,7 +642,7 @@ pub fn check_program(prog: &Program) -> Result<CheckSummary, Vec<FrontendDiag>> 
                 let ends_with_return = matches!(f.body.stmts.last(), Some(Stmt::Return { .. }));
                 if !ends_with_return {
                     checker.diags.push(FrontendDiag::new(
-                        "E-TYP-MISMATCH",
+                        ERR_E_TYP_MISMATCH,
                         format!(
                             "function `{}` must return a value of type `{}`",
                             f.name,
@@ -692,7 +707,7 @@ impl<'a> FnChecker<'a> {
         if !self.current_fn.effects.contains(effect_name) {
             if self.current_fn.effects.is_empty() {
                 self.diags.push(FrontendDiag::new(
-                    "E-EFF-PURE-VIOLATION",
+                    ERR_E_EFF_PURE_VIOLATION,
                     format!(
                         "pure function `{}` cannot use effect `{effect_name}` ({context})",
                         self.current_fn.name
@@ -701,7 +716,7 @@ impl<'a> FnChecker<'a> {
                 ));
             } else {
                 self.diags.push(FrontendDiag::new(
-                    "E-EFF-CONTAINMENT",
+                    ERR_E_EFF_CONTAINMENT,
                     format!(
                         "function `{}` does not declare effect `{effect_name}` in its `with` clause ({context})",
                         self.current_fn.name
@@ -738,7 +753,7 @@ impl<'a> FnChecker<'a> {
                         (Some(expected), Some(actual)) => {
                             if *expected != actual {
                                 self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
+                                    ERR_E_TYP_MISMATCH,
                                     format!(
                                         "let binding `{name}` annotated as `{}` but initialized with `{}`",
                                         expected.to_gift_string(),
@@ -780,7 +795,7 @@ impl<'a> FnChecker<'a> {
                         (Some(expected), Some(actual)) => {
                             if *expected != actual {
                                 self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
+                                    ERR_E_TYP_MISMATCH,
                                     format!(
                                         "var binding `{name}` annotated as `{}` but initialized with `{}`",
                                         expected.to_gift_string(),
@@ -810,7 +825,7 @@ impl<'a> FnChecker<'a> {
                         Some(target_ty) => {
                             if !self.is_var_mut(name) {
                                 self.diags.push(FrontendDiag::new(
-                                    "E-MUT-IMMUTABLE",
+                                    ERR_E_MUT_IMMUTABLE,
                                     format!(
                                         "cannot assign to immutable `let` binding `{name}`; declare with `var` instead"
                                     ),
@@ -821,7 +836,7 @@ impl<'a> FnChecker<'a> {
                                 && actual != target_ty
                             {
                                 self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
+                                    ERR_E_TYP_MISMATCH,
                                     format!(
                                         "cannot assign `{}` to variable `{name}` of type `{}`",
                                         actual.to_gift_string(),
@@ -833,7 +848,7 @@ impl<'a> FnChecker<'a> {
                         }
                         None => {
                             self.diags.push(FrontendDiag::new(
-                                "E-NAM-UNDEFINED",
+                                ERR_E_NAM_UNDEFINED,
                                 format!("undefined variable `{name}` in assignment"),
                                 *span,
                             ));
@@ -851,7 +866,7 @@ impl<'a> FnChecker<'a> {
                         && st != Type::Int
                     {
                         self.diags.push(FrontendDiag::new(
-                            "E-TYP-MISMATCH",
+                            ERR_E_TYP_MISMATCH,
                             format!(
                                 "`for` range start requires `Int`, found `{}`",
                                 st.to_gift_string()
@@ -863,7 +878,7 @@ impl<'a> FnChecker<'a> {
                         && et != Type::Int
                     {
                         self.diags.push(FrontendDiag::new(
-                            "E-TYP-MISMATCH",
+                            ERR_E_TYP_MISMATCH,
                             format!(
                                 "`for` range end requires `Int`, found `{}`",
                                 et.to_gift_string()
@@ -882,7 +897,7 @@ impl<'a> FnChecker<'a> {
                         && actual != self.current_fn.ret_ty
                     {
                         self.diags.push(FrontendDiag::new(
-                            "E-TYP-MISMATCH",
+                            ERR_E_TYP_MISMATCH,
                             format!(
                                 "return expression has type `{}`, expected `{}`",
                                 actual.to_gift_string(),
@@ -918,7 +933,7 @@ impl<'a> FnChecker<'a> {
                 Some(ty) => Some(ty),
                 None => {
                     self.diags.push(FrontendDiag::new(
-                        "E-NAM-UNDEFINED",
+                        ERR_E_NAM_UNDEFINED,
                         format!("undefined variable `{name}`"),
                         span,
                     ));
@@ -930,7 +945,7 @@ impl<'a> FnChecker<'a> {
                     && ty != Type::Int
                 {
                     self.diags.push(FrontendDiag::new(
-                        "E-TYP-MISMATCH",
+                        ERR_E_TYP_MISMATCH,
                         format!("unary `-` requires `Int`, found `{}`", ty.as_str()),
                         span,
                     ));
@@ -942,7 +957,7 @@ impl<'a> FnChecker<'a> {
                     && ty != Type::Bool
                 {
                     self.diags.push(FrontendDiag::new(
-                        "E-TYP-MISMATCH",
+                        ERR_E_TYP_MISMATCH,
                         format!("unary `!` requires `Bool`, found `{}`", ty.as_str()),
                         span,
                     ));
@@ -963,7 +978,7 @@ impl<'a> FnChecker<'a> {
                             && t != Type::Int
                         {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!("arithmetic requires `Int`, found `{}`", t.as_str()),
                                 span,
                             ));
@@ -972,7 +987,7 @@ impl<'a> FnChecker<'a> {
                             && t != Type::Int
                         {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!("arithmetic requires `Int`, found `{}`", t.as_str()),
                                 span,
                             ));
@@ -984,7 +999,7 @@ impl<'a> FnChecker<'a> {
                             && t != Type::Int
                         {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!(
                                     "ordering comparison requires `Int`, found `{}`",
                                     t.as_str()
@@ -996,7 +1011,7 @@ impl<'a> FnChecker<'a> {
                             && t != Type::Int
                         {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!(
                                     "ordering comparison requires `Int`, found `{}`",
                                     t.as_str()
@@ -1011,7 +1026,7 @@ impl<'a> FnChecker<'a> {
                             && t != Type::Int
                         {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!("arithmetic requires `Int`, found `{}`", t.as_str()),
                                 span,
                             ));
@@ -1020,14 +1035,14 @@ impl<'a> FnChecker<'a> {
                             && t != Type::Int
                         {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!("arithmetic requires `Int`, found `{}`", t.as_str()),
                                 span,
                             ));
                         }
                         if matches!(rhs.as_ref(), Expr::IntLit(0)) {
                             self.diags.push(FrontendDiag::new(
-                                "E-VER-DIV-ZERO",
+                                ERR_E_VER_DIV_ZERO,
                                 "E-VER-DIV-ZERO: division or modulo by literal zero is forbidden",
                                 span,
                             ));
@@ -1039,7 +1054,7 @@ impl<'a> FnChecker<'a> {
                             && t != Type::Bool
                         {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!("logical operator requires `Bool`, found `{}`", t.as_str()),
                                 span,
                             ));
@@ -1048,7 +1063,7 @@ impl<'a> FnChecker<'a> {
                             && t != Type::Bool
                         {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!("logical operator requires `Bool`, found `{}`", t.as_str()),
                                 span,
                             ));
@@ -1060,7 +1075,7 @@ impl<'a> FnChecker<'a> {
                             && l != r
                         {
                             self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
+                                    ERR_E_TYP_MISMATCH,
                                     format!(
                                         "equality comparison requires matching types, found `{}` and `{}`",
                                         l.as_str(),
@@ -1082,7 +1097,7 @@ impl<'a> FnChecker<'a> {
                     && ct != Type::Bool
                 {
                     self.diags.push(FrontendDiag::new(
-                        "E-TYP-MISMATCH",
+                        ERR_E_TYP_MISMATCH,
                         format!("`if` condition requires `Bool`, found `{}`", ct.as_str()),
                         span,
                     ));
@@ -1093,7 +1108,7 @@ impl<'a> FnChecker<'a> {
                     (Some(t), Some(e)) => {
                         if t != e {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!(
                                     "`if` branches must have matching types, found `{}` and `{}`",
                                     t.as_str(),
@@ -1112,7 +1127,7 @@ impl<'a> FnChecker<'a> {
             Expr::Call { name, args } => {
                 let Some(&callee) = self.fn_table.get(name) else {
                     self.diags.push(FrontendDiag::new(
-                        "E-NAM-UNDEFINED",
+                        ERR_E_NAM_UNDEFINED,
                         format!("undefined function `{name}`"),
                         span,
                     ));
@@ -1129,7 +1144,7 @@ impl<'a> FnChecker<'a> {
 
                 if args.len() != callee.params.len() {
                     self.diags.push(FrontendDiag::new(
-                        "E-TYP-MISMATCH",
+                        ERR_E_TYP_MISMATCH,
                         format!(
                             "function `{name}` expects {} argument(s), found {}",
                             callee.params.len(),
@@ -1151,7 +1166,7 @@ impl<'a> FnChecker<'a> {
                         };
                         if !matched {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!(
                                     "argument `{}` to `{name}` has type `{}`, expected `{}`",
                                     param.name,
@@ -1186,7 +1201,7 @@ impl<'a> FnChecker<'a> {
                 {
                     if args.len() != op_decl.params.len() {
                         self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!(
                                     "effect operation `{effect_name}.{op}` expects {} argument(s), found {}",
                                     op_decl.params.len(),
@@ -1201,7 +1216,7 @@ impl<'a> FnChecker<'a> {
                             && actual != param.ty
                         {
                             self.diags.push(FrontendDiag::new(
-                                        "E-TYP-MISMATCH",
+                                        ERR_E_TYP_MISMATCH,
                                         format!(
                                             "argument `{}` to `{effect_name}.{op}` has type `{}`, expected `{}`",
                                             param.name,
@@ -1223,7 +1238,7 @@ impl<'a> FnChecker<'a> {
             Expr::RecordLit { type_name, fields } => {
                 let Some(&rec_decl) = self.record_table.get(type_name) else {
                     self.diags.push(FrontendDiag::new(
-                        "E-TYP-UNKNOWN-TYPE",
+                        ERR_E_TYP_UNKNOWN_TYPE,
                         format!("unknown record type `{type_name}`"),
                         span,
                     ));
@@ -1238,7 +1253,7 @@ impl<'a> FnChecker<'a> {
                     let actual_ty = self.check_expr(fexpr, span);
                     if !provided.insert(fname.clone()) {
                         self.diags.push(FrontendDiag::new(
-                            "E-NAM-DUPLICATE",
+                            ERR_E_NAM_DUPLICATE,
                             format!("duplicate field `{fname}` in `{type_name}` literal"),
                             span,
                         ));
@@ -1249,7 +1264,7 @@ impl<'a> FnChecker<'a> {
                             && actual != decl_field.ty
                         {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!(
                                     "field `{fname}` of `{type_name}` expects `{}`, found `{}`",
                                     decl_field.ty.as_str(),
@@ -1260,7 +1275,7 @@ impl<'a> FnChecker<'a> {
                         }
                     } else {
                         self.diags.push(FrontendDiag::new(
-                            "E-TYP-UNKNOWN-FIELD",
+                            ERR_E_TYP_UNKNOWN_FIELD,
                             format!("record `{type_name}` has no field `{fname}`"),
                             span,
                         ));
@@ -1270,7 +1285,7 @@ impl<'a> FnChecker<'a> {
                 for decl_field in &rec_decl.fields {
                     if !provided.contains(&decl_field.name) {
                         self.diags.push(FrontendDiag::new(
-                            "E-TYP-MISSING-FIELD",
+                            ERR_E_TYP_MISSING_FIELD,
                             format!(
                                 "missing field `{}` in `{type_name}` literal",
                                 decl_field.name
@@ -1288,7 +1303,7 @@ impl<'a> FnChecker<'a> {
                     Type::Named(type_name) => {
                         let Some(&rec_decl) = self.record_table.get(&type_name) else {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-UNKNOWN-FIELD",
+                                ERR_E_TYP_UNKNOWN_FIELD,
                                 format!(
                                     "cannot access field `{field}` on non-record type `{type_name}`"
                                 ),
@@ -1301,7 +1316,7 @@ impl<'a> FnChecker<'a> {
                             Some(decl_field.ty.clone())
                         } else {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-UNKNOWN-FIELD",
+                                ERR_E_TYP_UNKNOWN_FIELD,
                                 format!("record `{type_name}` has no field `{field}`"),
                                 span,
                             ));
@@ -1310,7 +1325,7 @@ impl<'a> FnChecker<'a> {
                     }
                     other => {
                         self.diags.push(FrontendDiag::new(
-                            "E-TYP-UNKNOWN-FIELD",
+                            ERR_E_TYP_UNKNOWN_FIELD,
                             format!(
                                 "cannot access field `{field}` on primitive type `{}`",
                                 other.as_str()
@@ -1327,7 +1342,7 @@ impl<'a> FnChecker<'a> {
                         return Some(Type::Named(enum_name.clone()));
                     }
                     self.diags.push(FrontendDiag::new(
-                        "E-TYP-UNKNOWN-VARIANT",
+                        ERR_E_TYP_UNKNOWN_VARIANT,
                         format!("enum `{enum_name}` has no variant `{variant}`"),
                         span,
                     ));
@@ -1341,14 +1356,14 @@ impl<'a> FnChecker<'a> {
                         return Some(decl_field.ty.clone());
                     }
                     self.diags.push(FrontendDiag::new(
-                        "E-TYP-UNKNOWN-FIELD",
+                        ERR_E_TYP_UNKNOWN_FIELD,
                         format!("record `{rec_name}` has no field `{variant}`"),
                         span,
                     ));
                     return None;
                 }
                 self.diags.push(FrontendDiag::new(
-                    "E-TYP-UNKNOWN-VARIANT",
+                    ERR_E_TYP_UNKNOWN_VARIANT,
                     format!("unknown enum `{enum_name}` for variant `{enum_name}.{variant}`"),
                     span,
                 ));
@@ -1362,7 +1377,7 @@ impl<'a> FnChecker<'a> {
                             Some(decl)
                         } else {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!(
                                     "`match` scrutinee must be an enum type, found `{enum_name}`"
                                 ),
@@ -1373,7 +1388,7 @@ impl<'a> FnChecker<'a> {
                     }
                     Some(ref other) => {
                         self.diags.push(FrontendDiag::new(
-                            "E-TYP-MISMATCH",
+                            ERR_E_TYP_MISMATCH,
                             format!(
                                 "`match` scrutinee must be an enum type, found `{}`",
                                 other.as_str()
@@ -1392,7 +1407,7 @@ impl<'a> FnChecker<'a> {
                     if let Some(decl) = enum_decl {
                         if arm.enum_name != decl.name {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-MISMATCH",
+                                ERR_E_TYP_MISMATCH,
                                 format!(
                                     "match arm pattern `{}.{}` does not match scrutinee enum `{}`",
                                     arm.enum_name, arm.variant, decl.name
@@ -1401,7 +1416,7 @@ impl<'a> FnChecker<'a> {
                             ));
                         } else if !decl.variants.iter().any(|v| v == &arm.variant) {
                             self.diags.push(FrontendDiag::new(
-                                "E-TYP-UNKNOWN-VARIANT",
+                                ERR_E_TYP_UNKNOWN_VARIANT,
                                 format!("enum `{}` has no variant `{}`", decl.name, arm.variant),
                                 arm.span,
                             ));
@@ -1415,7 +1430,7 @@ impl<'a> FnChecker<'a> {
                         (Some(expected), Some(actual)) => {
                             if *expected != actual {
                                 self.diags.push(FrontendDiag::new(
-                                    "E-TYP-MISMATCH",
+                                    ERR_E_TYP_MISMATCH,
                                     format!(
                                         "match arm produces `{}`, expected `{}`",
                                         actual.as_str(),
@@ -1441,7 +1456,7 @@ impl<'a> FnChecker<'a> {
                         .collect();
                     if !missing.is_empty() {
                         self.diags.push(FrontendDiag::new(
-                            "E-PAT-NON-EXHAUSTIVE",
+                            ERR_E_PAT_NON_EXHAUSTIVE,
                             format!(
                                 "non-exhaustive match on `{}`: missing variant(s) {}",
                                 decl.name,

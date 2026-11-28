@@ -17,6 +17,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
+use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_COMPARE_REPO_ARGS, ERR_E_COMPARE_REPO_DIVERGENCE, ERR_E_COMPARE_REPO_JSON, ERR_E_HOLES_TRIAGE_ARGS, ERR_E_HOLES_TRIAGE_JSON, ERR_E_IO_PATH, ERR_E_IO_READ, ERR_E_IO_SYMLINK, ERR_E_LIFT_DEPTH_EXCEEDED, ERR_E_LIFT_FILE_COUNT_EXCEEDED, ERR_E_LIFT_FILE_TOO_LARGE, ERR_E_LIFT_PATH_TRAVERSAL, ERR_E_LIFT_REPO_ARGS, ERR_E_LIFT_REPO_BYTES_EXCEEDED, ERR_E_LIFT_REPO_PATH, ERR_E_LIFT_REPO_SCAN, ERR_E_SYNC_UPSTREAM_ARGS, ERR_E_SYNC_UPSTREAM_CONFLICT, ERR_E_SYNC_UPSTREAM_PATH};
+
+const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
+const ERR_E_IO_LIMIT: &str = "E-IO-LIMIT";
+const ERR_E_IO_MKDIR: &str = "E-IO-MKDIR";
+const ERR_E_IO_WRITE: &str = "E-IO-WRITE";
+const ERR_E_REMAP_SOURCEMAP: &str = "E-REMAP-SOURCEMAP";
+const ERR_E_REMAP_TRACE_ARGS: &str = "E-REMAP-TRACE-ARGS";
+const ERR_E_SMT_CHECK_ARGS: &str = "E-SMT-CHECK-ARGS";
+const ERR_E_SMT_CHECK_BACKEND: &str = "E-SMT-CHECK-BACKEND";
+const ERR_E_SMT_CHECK_JSON: &str = "E-SMT-CHECK-JSON";
+const ERR_E_SYNC_UPSTREAM_JSON: &str = "E-SYNC-UPSTREAM-JSON";
 use gift_v1_frontend::ast_semantic_lifter::{SourceDialect, lift_source_to_gift};
 use gift_v1_frontend::bidirectional_sourcemap::{
     BidirectionalSourceMap, remap_folded_flamegraph, remap_panic_backtrace,
@@ -119,7 +131,7 @@ fn os_rel_path_to_posix(rel: &Path) -> String {
 pub fn validate_lift_rel_path(rel_path: &str) -> Result<(), LiftGuardError> {
     if rel_path.contains('\\') || !is_safe_rel_path(rel_path) {
         return Err(LiftGuardError {
-            code: "E-LIFT-PATH-TRAVERSAL",
+            code: ERR_E_LIFT_PATH_TRAVERSAL,
             detail: format!("unsafe relative path `{rel_path}` rejected under CWE-22 guard"),
         });
     }
@@ -137,7 +149,7 @@ pub fn enforce_lift_repo_bounds(
     bounds: LiftRepoBounds,
 ) -> Result<(), LiftGuardError> {
     let root_meta = fs::symlink_metadata(repo_root).map_err(|err| LiftGuardError {
-        code: "E-LIFT-REPO-SCAN",
+        code: ERR_E_LIFT_REPO_SCAN,
         detail: format!(
             "scan root does not exist or cannot be inspected: {}: {err}",
             repo_root.display()
@@ -145,13 +157,13 @@ pub fn enforce_lift_repo_bounds(
     })?;
     if root_meta.file_type().is_symlink() {
         return Err(LiftGuardError {
-            code: "E-LIFT-REPO-SCAN",
+            code: ERR_E_LIFT_REPO_SCAN,
             detail: format!("scan root must not be a symlink: {}", repo_root.display()),
         });
     }
     if !root_meta.file_type().is_dir() {
         return Err(LiftGuardError {
-            code: "E-LIFT-REPO-SCAN",
+            code: ERR_E_LIFT_REPO_SCAN,
             detail: format!("scan root is not a directory: {}", repo_root.display()),
         });
     }
@@ -162,14 +174,14 @@ pub fn enforce_lift_repo_bounds(
 
     while let Some((current, depth)) = worklist.pop() {
         let entries = fs::read_dir(&current).map_err(|err| LiftGuardError {
-            code: "E-LIFT-REPO-SCAN",
+            code: ERR_E_LIFT_REPO_SCAN,
             detail: format!("failed to read directory {}: {err}", current.display()),
         })?;
 
         let mut sorted_paths: BTreeSet<PathBuf> = BTreeSet::new();
         for entry_res in entries {
             let entry = entry_res.map_err(|err| LiftGuardError {
-                code: "E-LIFT-REPO-SCAN",
+                code: ERR_E_LIFT_REPO_SCAN,
                 detail: format!("failed to read entry in {}: {err}", current.display()),
             })?;
             sorted_paths.insert(entry.path());
@@ -178,7 +190,7 @@ pub fn enforce_lift_repo_bounds(
         let mut child_dirs: Vec<PathBuf> = Vec::new();
         for path in sorted_paths {
             let meta = fs::symlink_metadata(&path).map_err(|err| LiftGuardError {
-                code: "E-LIFT-REPO-SCAN",
+                code: ERR_E_LIFT_REPO_SCAN,
                 detail: format!("failed to stat {}: {err}", path.display()),
             })?;
             let file_type = meta.file_type();
@@ -186,7 +198,7 @@ pub fn enforce_lift_repo_bounds(
                 continue;
             }
             let rel = path.strip_prefix(repo_root).map_err(|err| LiftGuardError {
-                code: "E-LIFT-PATH-TRAVERSAL",
+                code: ERR_E_LIFT_PATH_TRAVERSAL,
                 detail: format!(
                     "failed to compute relative path for {}: {err}",
                     path.display()
@@ -203,7 +215,7 @@ pub fn enforce_lift_repo_bounds(
                 let next_depth = depth.saturating_add(1);
                 if next_depth > bounds.max_depth {
                     return Err(LiftGuardError {
-                        code: "E-LIFT-DEPTH-EXCEEDED",
+                        code: ERR_E_LIFT_DEPTH_EXCEEDED,
                         detail: format!(
                             "directory `{rel_str}` exceeds maximum lift depth {} (depth {next_depth})",
                             bounds.max_depth
@@ -215,7 +227,7 @@ pub fn enforce_lift_repo_bounds(
                 file_count = file_count.saturating_add(1);
                 if file_count > bounds.max_file_count {
                     return Err(LiftGuardError {
-                        code: "E-LIFT-FILE-COUNT-EXCEEDED",
+                        code: ERR_E_LIFT_FILE_COUNT_EXCEEDED,
                         detail: format!(
                             "repository exceeds maximum lift file count {} at `{rel_str}`",
                             bounds.max_file_count
@@ -225,7 +237,7 @@ pub fn enforce_lift_repo_bounds(
                 let file_len = meta.len();
                 if file_len > bounds.max_file_bytes {
                     return Err(LiftGuardError {
-                        code: "E-LIFT-FILE-TOO-LARGE",
+                        code: ERR_E_LIFT_FILE_TOO_LARGE,
                         detail: format!(
                             "file `{rel_str}` ({file_len} bytes) exceeds maximum lift file size {} bytes",
                             bounds.max_file_bytes
@@ -235,7 +247,7 @@ pub fn enforce_lift_repo_bounds(
                 total_bytes = total_bytes.saturating_add(file_len);
                 if total_bytes > bounds.max_repo_bytes {
                     return Err(LiftGuardError {
-                        code: "E-LIFT-REPO-BYTES-EXCEEDED",
+                        code: ERR_E_LIFT_REPO_BYTES_EXCEEDED,
                         detail: format!(
                             "repository cumulative size ({total_bytes} bytes) exceeds maximum lift budget {} bytes at `{rel_str}`",
                             bounds.max_repo_bytes
@@ -262,7 +274,7 @@ fn reject_symlink_path(path: &Path) -> Result<(), String> {
         && meta.file_type().is_symlink()
     {
         return Err(cli_diag(
-            "E-IO-SYMLINK",
+            ERR_E_IO_SYMLINK,
             format!(
                 "refusing to traverse or overwrite symlink `{}`",
                 path.display()
@@ -275,7 +287,7 @@ fn reject_symlink_path(path: &Path) -> Result<(), String> {
 fn validate_lift_out_dir(out_dir: &str) -> Result<&Path, String> {
     if out_dir.trim().is_empty() || out_dir.contains('\0') {
         return Err(cli_diag(
-            "E-LIFT-REPO-PATH",
+            ERR_E_LIFT_REPO_PATH,
             format!("invalid --out directory path `{out_dir}`"),
         ));
     }
@@ -285,7 +297,7 @@ fn validate_lift_out_dir(out_dir: &str) -> Result<&Path, String> {
         && !meta.file_type().is_dir()
     {
         return Err(cli_diag(
-            "E-LIFT-REPO-PATH",
+            ERR_E_LIFT_REPO_PATH,
             format!("--out target is not a directory `{}`", out_root.display()),
         ));
     }
@@ -355,7 +367,7 @@ fn emit_json_envelope<T: Serialize>(
             GiftExitCode::Ok.as_i32()
         }
         Err(err) => {
-            eprintln!("E-CLI-JSON: {err}");
+            eprintln!("{}: {err}", ERR_E_CLI_JSON);
             GiftExitCode::UsageOrIo.as_i32()
         }
     }
@@ -441,7 +453,7 @@ fn parse_lift_repo_args(args: &[String]) -> Result<ParseOutcome<LiftRepoArgs>, S
             "--out" => {
                 let Some(val) = args.get(i + 1) else {
                     return Err(cli_diag(
-                        "E-LIFT-REPO-ARGS",
+                        ERR_E_LIFT_REPO_ARGS,
                         "--out requires a directory path",
                     ));
                 };
@@ -454,14 +466,14 @@ fn parse_lift_repo_args(args: &[String]) -> Result<ParseOutcome<LiftRepoArgs>, S
             }
             other if other.starts_with('-') => {
                 return Err(cli_diag(
-                    "E-LIFT-REPO-ARGS",
+                    ERR_E_LIFT_REPO_ARGS,
                     format!("unknown option `{other}`"),
                 ));
             }
             positional => {
                 if repo_dir.is_some() {
                     return Err(cli_diag(
-                        "E-LIFT-REPO-ARGS",
+                        ERR_E_LIFT_REPO_ARGS,
                         format!("unexpected positional argument `{positional}`"),
                     ));
                 }
@@ -472,7 +484,7 @@ fn parse_lift_repo_args(args: &[String]) -> Result<ParseOutcome<LiftRepoArgs>, S
     }
 
     let Some(repo_dir) = repo_dir else {
-        return Err(cli_diag("E-LIFT-REPO-ARGS", "missing <repo_dir>"));
+        return Err(cli_diag(ERR_E_LIFT_REPO_ARGS, "missing <repo_dir>"));
     };
 
     Ok(ParseOutcome::Parsed(LiftRepoArgs {
@@ -529,7 +541,7 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
     let report = match scan_directory_on_disk(repo_root) {
         Ok(rep) => rep,
         Err(err) => {
-            eprintln!("E-LIFT-REPO-SCAN: {err}");
+            eprintln!("{}: {err}", ERR_E_LIFT_REPO_SCAN);
             return 1;
         }
     };
@@ -545,7 +557,7 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
         };
         if let Err(err) = fs::create_dir_all(out_root) {
             eprintln!(
-                "E-IO-MKDIR: failed to create `{}`: {err}",
+                "{}: failed to create `{}`: {err}", ERR_E_IO_MKDIR,
                 out_root.display()
             );
             return 1;
@@ -554,7 +566,7 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             Ok(path) => path,
             Err(err) => {
                 eprintln!(
-                    "E-IO-PATH: failed to canonicalize `{}`: {err}",
+                    "{}: failed to canonicalize `{}`: {err}", ERR_E_IO_PATH,
                     out_root.display()
                 );
                 return 1;
@@ -583,14 +595,14 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             let source = match read_to_string_bounded_with_limit(&src_path, bounds.max_file_bytes) {
                 Ok(text) => text,
                 Err(err) => {
-                    if err.starts_with("E-IO-LIMIT:") {
+                    if err.starts_with(&format!("{}:", ERR_E_IO_LIMIT)) {
                         eprintln!(
-                            "E-LIFT-FILE-TOO-LARGE: `{}` exceeded {} bytes: {err}",
+                            "{}: `{}` exceeded {} bytes: {err}", ERR_E_LIFT_FILE_TOO_LARGE,
                             src_path.display(),
                             bounds.max_file_bytes
                         );
                     } else {
-                        eprintln!("E-IO-READ: failed to read `{}`: {err}", src_path.display());
+                        eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, src_path.display());
                     }
                     return 1;
                 }
@@ -613,21 +625,21 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
                 eprintln!(
                     "{}",
                     cli_diag(
-                        "E-LIFT-REPO-PATH",
+                        ERR_E_LIFT_REPO_PATH,
                         format!("missing parent directory for `{}`", full_out.display()),
                     )
                 );
                 return 1;
             };
             if let Err(err) = fs::create_dir_all(parent) {
-                eprintln!("E-IO-MKDIR: failed to create `{}`: {err}", parent.display());
+                eprintln!("{}: failed to create `{}`: {err}", ERR_E_IO_MKDIR, parent.display());
                 return 1;
             }
             let canonical_parent = match fs::canonicalize(parent) {
                 Ok(path) => path,
                 Err(err) => {
                     eprintln!(
-                        "E-IO-PATH: failed to canonicalize `{}`: {err}",
+                        "{}: failed to canonicalize `{}`: {err}", ERR_E_IO_PATH,
                         parent.display()
                     );
                     return 1;
@@ -635,7 +647,7 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             };
             if !canonical_parent.starts_with(&canonical_out_root) {
                 eprintln!(
-                    "E-LIFT-PATH-TRAVERSAL: output path escapes out_root: `{}`",
+                    "{}: output path escapes out_root: `{}`", ERR_E_LIFT_PATH_TRAVERSAL,
                     canonical_parent.display()
                 );
                 return 1;
@@ -644,7 +656,7 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
                 eprintln!(
                     "{}",
                     cli_diag(
-                        "E-LIFT-REPO-PATH",
+                        ERR_E_LIFT_REPO_PATH,
                         format!("missing file name for `{}`", full_out.display()),
                     )
                 );
@@ -653,7 +665,7 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             let safe_final_out = canonical_parent.join(file_name);
             if !safe_final_out.starts_with(&canonical_out_root) {
                 eprintln!(
-                    "E-LIFT-PATH-TRAVERSAL: resolved output escapes out_root: `{}`",
+                    "{}: resolved output escapes out_root: `{}`", ERR_E_LIFT_PATH_TRAVERSAL,
                     safe_final_out.display()
                 );
                 return 1;
@@ -664,7 +676,7 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             }
             if let Err(err) = fs::write(&safe_final_out, &lifted.gift_source) {
                 eprintln!(
-                    "E-IO-WRITE: failed to write `{}`: {err}",
+                    "{}: failed to write `{}`: {err}", ERR_E_IO_WRITE,
                     safe_final_out.display()
                 );
                 return 1;
@@ -710,14 +722,14 @@ fn parse_compare_repo_args(args: &[String]) -> Result<ParseOutcome<CompareRepoAr
             }
             other if other.starts_with('-') => {
                 return Err(cli_diag(
-                    "E-COMPARE-REPO-ARGS",
+                    ERR_E_COMPARE_REPO_ARGS,
                     format!("unknown option `{other}`"),
                 ));
             }
             positional => {
                 if corpus_json.is_some() {
                     return Err(cli_diag(
-                        "E-COMPARE-REPO-ARGS",
+                        ERR_E_COMPARE_REPO_ARGS,
                         format!("unexpected positional argument `{positional}`"),
                     ));
                 }
@@ -728,7 +740,7 @@ fn parse_compare_repo_args(args: &[String]) -> Result<ParseOutcome<CompareRepoAr
     }
 
     let Some(corpus_json) = corpus_json else {
-        return Err(cli_diag("E-COMPARE-REPO-ARGS", "missing <corpus_json>"));
+        return Err(cli_diag(ERR_E_COMPARE_REPO_ARGS, "missing <corpus_json>"));
     };
 
     Ok(ParseOutcome::Parsed(CompareRepoArgs { corpus_json, json }))
@@ -737,7 +749,7 @@ fn parse_compare_repo_args(args: &[String]) -> Result<ParseOutcome<CompareRepoAr
 fn parse_compare_repo_json(raw: &str) -> Result<ShadowCorpusInput, String> {
     serde_json::from_str(raw).map_err(|err| {
         cli_diag(
-            "E-COMPARE-REPO-JSON",
+            ERR_E_COMPARE_REPO_JSON,
             format!("invalid shadow corpus JSON: {err}"),
         )
     })
@@ -762,7 +774,7 @@ pub fn cmd_compare_repo(args: &[String]) -> i32 {
     {
         Ok(text) => text,
         Err(err) => {
-            eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.corpus_json);
+            eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.corpus_json);
             return 1;
         }
     };
@@ -781,7 +793,7 @@ pub fn cmd_compare_repo(args: &[String]) -> i32 {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-COMPARE-REPO-DIVERGENCE",
+                ERR_E_COMPARE_REPO_DIVERGENCE,
                 "error",
                 "shadow corpus verdict failed",
             )]
@@ -818,8 +830,9 @@ fn parse_remap_trace_args(args: &[String]) -> Result<ParseOutcome<RemapTraceArgs
         match arg.as_str() {
             "--map" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err(String::from(
-                        "E-REMAP-TRACE-ARGS: --map requires a sourcemap JSON path",
+                    return Err(format!(
+                        "{}: --map requires a sourcemap JSON path",
+                        ERR_E_REMAP_TRACE_ARGS,
                     ));
                 };
                 map_path = Some(val.clone());
@@ -830,12 +843,13 @@ fn parse_remap_trace_args(args: &[String]) -> Result<ParseOutcome<RemapTraceArgs
                 i += 1;
             }
             other if other.starts_with('-') => {
-                return Err(format!("E-REMAP-TRACE-ARGS: unknown option `{other}`"));
+                return Err(format!("{}: unknown option `{other}`", ERR_E_REMAP_TRACE_ARGS));
             }
             positional => {
                 if trace_file.is_some() {
                     return Err(format!(
-                        "E-REMAP-TRACE-ARGS: unexpected positional argument `{positional}`"
+                        "{}: unexpected positional argument `{positional}`",
+                        ERR_E_REMAP_TRACE_ARGS
                     ));
                 }
                 trace_file = Some(positional.to_owned());
@@ -845,12 +859,13 @@ fn parse_remap_trace_args(args: &[String]) -> Result<ParseOutcome<RemapTraceArgs
     }
 
     let Some(map_path) = map_path else {
-        return Err(String::from(
-            "E-REMAP-TRACE-ARGS: missing required --map <sourcemap.json>",
+        return Err(format!(
+            "{}: missing required --map <sourcemap.json>",
+            ERR_E_REMAP_TRACE_ARGS,
         ));
     };
     let Some(trace_file) = trace_file else {
-        return Err(String::from("E-REMAP-TRACE-ARGS: missing <trace_file>"));
+        return Err(format!("{}: missing <trace_file>", ERR_E_REMAP_TRACE_ARGS));
     };
 
     Ok(ParseOutcome::Parsed(RemapTraceArgs {
@@ -879,7 +894,7 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         match read_to_string_bounded_with_limit(Path::new(&opts.map_path), MAX_INPUT_BYTES) {
             Ok(text) => text,
             Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.map_path);
+                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.map_path);
                 return 1;
             }
         };
@@ -888,7 +903,7 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         Ok(map) => map,
         Err(err) => {
             eprintln!(
-                "E-REMAP-SOURCEMAP: invalid sourcemap `{}`: {err}",
+                "{}: invalid sourcemap `{}`: {err}", ERR_E_REMAP_SOURCEMAP,
                 opts.map_path
             );
             return 1;
@@ -899,7 +914,7 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         match read_to_string_bounded_with_limit(Path::new(&opts.trace_file), MAX_INPUT_BYTES) {
             Ok(text) => text,
             Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.trace_file);
+                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.trace_file);
                 return 1;
             }
         };
@@ -919,7 +934,8 @@ fn parse_solver_backend(raw: &str) -> Result<SolverBackend, String> {
         "cvc5" => Ok(SolverBackend::Cvc5),
         "alt-ergo" => Ok(SolverBackend::AltErgo),
         other => Err(format!(
-            "E-SMT-CHECK-BACKEND: unsupported backend `{other}` (expected z3, cvc5, or alt-ergo)"
+            "{}: unsupported backend `{other}` (expected z3, cvc5, or alt-ergo)",
+            ERR_E_SMT_CHECK_BACKEND
         )),
     }
 }
@@ -956,8 +972,9 @@ fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, S
         match arg.as_str() {
             "--query" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err(String::from(
-                        "E-SMT-CHECK-ARGS: --query requires a spec JSON path",
+                    return Err(format!(
+                        "{}: --query requires a spec JSON path",
+                        ERR_E_SMT_CHECK_ARGS,
                     ));
                 };
                 query_path = Some(val.clone());
@@ -965,8 +982,9 @@ fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, S
             }
             "--backend" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err(String::from(
-                        "E-SMT-CHECK-ARGS: --backend requires one of z3|cvc5|alt-ergo",
+                    return Err(format!(
+                        "{}: --backend requires one of z3|cvc5|alt-ergo",
+                        ERR_E_SMT_CHECK_ARGS,
                     ));
                 };
                 backend = parse_solver_backend(val)?;
@@ -974,8 +992,9 @@ fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, S
             }
             "--response" => {
                 let Some(val) = args.get(i + 1) else {
-                    return Err(String::from(
-                        "E-SMT-CHECK-ARGS: --response requires a solver stdout path",
+                    return Err(format!(
+                        "{}: --response requires a solver stdout path",
+                        ERR_E_SMT_CHECK_ARGS,
                     ));
                 };
                 response_path = Some(val.clone());
@@ -986,14 +1005,15 @@ fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, S
                 i += 1;
             }
             other => {
-                return Err(format!("E-SMT-CHECK-ARGS: unexpected argument `{other}`"));
+                return Err(format!("{}: unexpected argument `{other}`", ERR_E_SMT_CHECK_ARGS));
             }
         }
     }
 
     let Some(query_path) = query_path else {
-        return Err(String::from(
-            "E-SMT-CHECK-ARGS: missing required --query <spec.json>",
+        return Err(format!(
+            "{}: missing required --query <spec.json>",
+            ERR_E_SMT_CHECK_ARGS,
         ));
     };
 
@@ -1024,7 +1044,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
         match read_to_string_bounded_with_limit(Path::new(&opts.query_path), MAX_INPUT_BYTES) {
             Ok(text) => text,
             Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.query_path);
+                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.query_path);
                 return GiftExitCode::Failure.as_i32();
             }
         };
@@ -1032,7 +1052,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
     let spec: SmtQuerySpec = match serde_json::from_str(&spec_raw) {
         Ok(parsed) => parsed,
         Err(err) => {
-            eprintln!("E-SMT-CHECK-JSON: invalid SmtQuerySpec JSON: {err}");
+            eprintln!("{}: invalid SmtQuerySpec JSON: {err}", ERR_E_SMT_CHECK_JSON);
             return GiftExitCode::Failure.as_i32();
         }
     };
@@ -1042,7 +1062,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
             match read_to_string_bounded_with_limit(Path::new(resp_path), MAX_INPUT_BYTES) {
                 Ok(text) => text,
                 Err(err) => {
-                    eprintln!("E-IO-READ: failed to read `{resp_path}`: {err}");
+                    eprintln!("{}: failed to read `{resp_path}`: {err}", ERR_E_IO_READ);
                     return GiftExitCode::Failure.as_i32();
                 }
             };
@@ -1118,19 +1138,19 @@ fn parse_holes_triage_args(args: &[String]) -> Result<ParseOutcome<HolesTriageAr
             "--top" => {
                 let Some(val) = args.get(i + 1) else {
                     return Err(cli_diag(
-                        "E-HOLES-TRIAGE-ARGS",
+                        ERR_E_HOLES_TRIAGE_ARGS,
                         "--top requires a positive integer",
                     ));
                 };
                 let parsed = val.parse::<usize>().map_err(|_| {
                     cli_diag(
-                        "E-HOLES-TRIAGE-ARGS",
+                        ERR_E_HOLES_TRIAGE_ARGS,
                         format!("invalid --top value `{val}` (expected positive integer)"),
                     )
                 })?;
                 if parsed == 0 {
                     return Err(cli_diag(
-                        "E-HOLES-TRIAGE-ARGS",
+                        ERR_E_HOLES_TRIAGE_ARGS,
                         "--top must be greater than 0",
                     ));
                 }
@@ -1143,14 +1163,14 @@ fn parse_holes_triage_args(args: &[String]) -> Result<ParseOutcome<HolesTriageAr
             }
             other if other.starts_with('-') => {
                 return Err(cli_diag(
-                    "E-HOLES-TRIAGE-ARGS",
+                    ERR_E_HOLES_TRIAGE_ARGS,
                     format!("unknown option `{other}`"),
                 ));
             }
             positional => {
                 if holes_json.is_some() {
                     return Err(cli_diag(
-                        "E-HOLES-TRIAGE-ARGS",
+                        ERR_E_HOLES_TRIAGE_ARGS,
                         format!("unexpected positional argument `{positional}`"),
                     ));
                 }
@@ -1161,7 +1181,7 @@ fn parse_holes_triage_args(args: &[String]) -> Result<ParseOutcome<HolesTriageAr
     }
 
     let Some(holes_json) = holes_json else {
-        return Err(cli_diag("E-HOLES-TRIAGE-ARGS", "missing <holes_json>"));
+        return Err(cli_diag(ERR_E_HOLES_TRIAGE_ARGS, "missing <holes_json>"));
     };
 
     Ok(ParseOutcome::Parsed(HolesTriageArgs {
@@ -1173,7 +1193,7 @@ fn parse_holes_triage_args(args: &[String]) -> Result<ParseOutcome<HolesTriageAr
 
 fn parse_holes_triage_json(raw: &str) -> Result<Vec<HoleTriageInput>, String> {
     let payload: HolesTriagePayload = serde_json::from_str(raw)
-        .map_err(|err| cli_diag("E-HOLES-TRIAGE-JSON", format!("invalid holes JSON: {err}")))?;
+        .map_err(|err| cli_diag(ERR_E_HOLES_TRIAGE_JSON, format!("invalid holes JSON: {err}")))?;
     Ok(match payload {
         HolesTriagePayload::Direct(list) => list,
         HolesTriagePayload::Wrapped { holes } => holes,
@@ -1199,7 +1219,7 @@ pub fn cmd_holes_triage(args: &[String]) -> i32 {
     {
         Ok(text) => text,
         Err(err) => {
-            eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.holes_json);
+            eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.holes_json);
             return 1;
         }
     };
@@ -1243,7 +1263,7 @@ fn parse_sync_upstream_args(args: &[String]) -> Result<ParseOutcome<SyncUpstream
             "--out-lock" => {
                 let Some(val) = args.get(i + 1) else {
                     return Err(cli_diag(
-                        "E-SYNC-UPSTREAM-ARGS",
+                        ERR_E_SYNC_UPSTREAM_ARGS,
                         "--out-lock requires a file path",
                     ));
                 };
@@ -1256,14 +1276,14 @@ fn parse_sync_upstream_args(args: &[String]) -> Result<ParseOutcome<SyncUpstream
             }
             other if other.starts_with('-') => {
                 return Err(cli_diag(
-                    "E-SYNC-UPSTREAM-ARGS",
+                    ERR_E_SYNC_UPSTREAM_ARGS,
                     format!("unknown option `{other}`"),
                 ));
             }
             positional => {
                 if manifest_json.is_some() {
                     return Err(cli_diag(
-                        "E-SYNC-UPSTREAM-ARGS",
+                        ERR_E_SYNC_UPSTREAM_ARGS,
                         format!("unexpected positional argument `{positional}`"),
                     ));
                 }
@@ -1275,7 +1295,7 @@ fn parse_sync_upstream_args(args: &[String]) -> Result<ParseOutcome<SyncUpstream
 
     let Some(manifest_json) = manifest_json else {
         return Err(cli_diag(
-            "E-SYNC-UPSTREAM-ARGS",
+            ERR_E_SYNC_UPSTREAM_ARGS,
             "missing <sync_manifest_json>",
         ));
     };
@@ -1290,14 +1310,14 @@ fn parse_sync_upstream_args(args: &[String]) -> Result<ParseOutcome<SyncUpstream
 fn validate_sync_out_lock_path(out_lock_path: &str) -> Result<&Path, String> {
     if out_lock_path.trim().is_empty() || out_lock_path.contains('\0') {
         return Err(cli_diag(
-            "E-SYNC-UPSTREAM-PATH",
+            ERR_E_SYNC_UPSTREAM_PATH,
             format!("invalid --out-lock path `{out_lock_path}`"),
         ));
     }
     let out_path = Path::new(out_lock_path);
     if out_path.file_name().is_none() {
         return Err(cli_diag(
-            "E-SYNC-UPSTREAM-PATH",
+            ERR_E_SYNC_UPSTREAM_PATH,
             format!("missing file name for --out-lock `{}`", out_path.display()),
         ));
     }
@@ -1306,7 +1326,7 @@ fn validate_sync_out_lock_path(out_lock_path: &str) -> Result<&Path, String> {
         && meta.file_type().is_dir()
     {
         return Err(cli_diag(
-            "E-SYNC-UPSTREAM-PATH",
+            ERR_E_SYNC_UPSTREAM_PATH,
             format!("--out-lock target is a directory `{}`", out_path.display()),
         ));
     }
@@ -1332,7 +1352,7 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
         match read_to_string_bounded_with_limit(Path::new(&opts.manifest_json), MAX_INPUT_BYTES) {
             Ok(text) => text,
             Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.manifest_json);
+                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.manifest_json);
                 return 1;
             }
         };
@@ -1340,7 +1360,7 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
     let manifest: SyncUpstreamManifest = match serde_json::from_str(&raw) {
         Ok(parsed) => parsed,
         Err(err) => {
-            eprintln!("E-SYNC-UPSTREAM-JSON: invalid sync manifest JSON: {err}");
+            eprintln!("{}: invalid sync manifest JSON: {err}", ERR_E_SYNC_UPSTREAM_JSON);
             return 1;
         }
     };
@@ -1369,7 +1389,7 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
         };
         if let Err(err) = fs::write(out_path, lock_json) {
             eprintln!(
-                "E-IO-WRITE: failed to write `{}`: {err}",
+                "{}: failed to write `{}`: {err}", ERR_E_IO_WRITE,
                 out_path.display()
             );
             return 1;
@@ -1382,7 +1402,7 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-SYNC-UPSTREAM-CONFLICT",
+                ERR_E_SYNC_UPSTREAM_CONFLICT,
                 "error",
                 format!(
                     "{} upstream merge conflict(s) detected",
@@ -1898,8 +1918,8 @@ mod tests {
             drive_prefix_path.as_str(),
         ] {
             let err = validate_lift_rel_path(bad)
-                .expect_err("unsafe path must be rejected with E-LIFT-PATH-TRAVERSAL");
-            assert_eq!(err.code, "E-LIFT-PATH-TRAVERSAL", "path: {bad}");
+                .expect_err("unsafe path must be rejected as path traversal");
+            assert_eq!(err.code, ERR_E_LIFT_PATH_TRAVERSAL, "path: {bad}");
         }
     }
 
@@ -1916,7 +1936,7 @@ mod tests {
         };
         let err =
             enforce_lift_repo_bounds(&dir, tight).expect_err("depth 3 under max_depth 2 must fail");
-        assert_eq!(err.code, "E-LIFT-DEPTH-EXCEEDED");
+        assert_eq!(err.code, ERR_E_LIFT_DEPTH_EXCEEDED);
         assert_eq!(
             cmd_lift_repo_with_bounds(&s(&[dir.to_str().expect("dir path")]), tight),
             1
@@ -1943,7 +1963,7 @@ mod tests {
         };
         let err = enforce_lift_repo_bounds(&dir, tight)
             .expect_err("3 files under max_file_count 2 must fail");
-        assert_eq!(err.code, "E-LIFT-FILE-COUNT-EXCEEDED");
+        assert_eq!(err.code, ERR_E_LIFT_FILE_COUNT_EXCEEDED);
         assert_eq!(
             cmd_lift_repo_with_bounds(&s(&[dir.to_str().expect("dir path"), "--json"]), tight),
             1
@@ -1968,7 +1988,7 @@ mod tests {
         };
         let err = enforce_lift_repo_bounds(&dir, tight)
             .expect_err("128-byte file under max_file_bytes 64 must fail");
-        assert_eq!(err.code, "E-LIFT-FILE-TOO-LARGE");
+        assert_eq!(err.code, ERR_E_LIFT_FILE_TOO_LARGE);
         assert_eq!(
             cmd_lift_repo_with_bounds(&s(&[dir.to_str().expect("dir path")]), tight),
             1
@@ -1995,7 +2015,7 @@ mod tests {
         };
         let err = enforce_lift_repo_bounds(&dir, tight)
             .expect_err("100 cumulative bytes under max_repo_bytes 80 must fail");
-        assert_eq!(err.code, "E-LIFT-REPO-BYTES-EXCEEDED");
+        assert_eq!(err.code, ERR_E_LIFT_REPO_BYTES_EXCEEDED);
         assert_eq!(
             cmd_lift_repo_with_bounds(&s(&[dir.to_str().expect("dir path")]), tight),
             1
@@ -2021,27 +2041,27 @@ mod tests {
         assert!(
             parse_lift_repo_args(&s(&[]))
                 .expect_err("missing repo_dir")
-                .starts_with("E-LIFT-REPO-ARGS:")
+                .starts_with(&format!("{}:", ERR_E_LIFT_REPO_ARGS))
         );
         assert!(
             validate_lift_out_dir("")
                 .expect_err("empty --out")
-                .starts_with("E-LIFT-REPO-PATH:")
+                .starts_with(&format!("{}:", ERR_E_LIFT_REPO_PATH))
         );
         assert!(
             validate_lift_out_dir(regular_file.to_str().expect("regular path"))
                 .expect_err("file as --out")
-                .starts_with("E-LIFT-REPO-PATH:")
+                .starts_with(&format!("{}:", ERR_E_LIFT_REPO_PATH))
         );
         assert!(
             parse_compare_repo_args(&s(&[]))
                 .expect_err("missing corpus_json")
-                .starts_with("E-COMPARE-REPO-ARGS:")
+                .starts_with(&format!("{}:", ERR_E_COMPARE_REPO_ARGS))
         );
         assert!(
             parse_compare_repo_json("{bad")
                 .expect_err("invalid corpus json")
-                .starts_with("E-COMPARE-REPO-JSON:")
+                .starts_with(&format!("{}:", ERR_E_COMPARE_REPO_JSON))
         );
         assert_eq!(
             cmd_compare_repo(&s(&[bad_json_file.to_str().expect("bad json path")])),
@@ -2050,12 +2070,12 @@ mod tests {
         assert!(
             parse_holes_triage_args(&s(&["holes.json", "--top", "0"]))
                 .expect_err("zero --top")
-                .starts_with("E-HOLES-TRIAGE-ARGS:")
+                .starts_with(&format!("{}:", ERR_E_HOLES_TRIAGE_ARGS))
         );
         assert!(
             parse_holes_triage_json("{bad")
                 .expect_err("invalid holes json")
-                .starts_with("E-HOLES-TRIAGE-JSON:")
+                .starts_with(&format!("{}:", ERR_E_HOLES_TRIAGE_JSON))
         );
         assert_eq!(
             cmd_holes_triage(&s(&[bad_json_file.to_str().expect("bad json path")])),
@@ -2064,22 +2084,22 @@ mod tests {
         assert!(
             parse_sync_upstream_args(&s(&[]))
                 .expect_err("missing manifest")
-                .starts_with("E-SYNC-UPSTREAM-ARGS:")
+                .starts_with(&format!("{}:", ERR_E_SYNC_UPSTREAM_ARGS))
         );
         assert!(
             validate_sync_out_lock_path("")
                 .expect_err("empty --out-lock")
-                .starts_with("E-SYNC-UPSTREAM-PATH:")
+                .starts_with(&format!("{}:", ERR_E_SYNC_UPSTREAM_PATH))
         );
         assert!(
             validate_sync_out_lock_path("/")
                 .expect_err("root dir as --out-lock")
-                .starts_with("E-SYNC-UPSTREAM-PATH:")
+                .starts_with(&format!("{}:", ERR_E_SYNC_UPSTREAM_PATH))
         );
         assert!(
             validate_sync_out_lock_path(dir.to_str().expect("dir path"))
                 .expect_err("existing dir as --out-lock")
-                .starts_with("E-SYNC-UPSTREAM-PATH:")
+                .starts_with(&format!("{}:", ERR_E_SYNC_UPSTREAM_PATH))
         );
 
         let _ = fs::remove_dir_all(&dir);
@@ -2099,17 +2119,17 @@ mod tests {
         assert!(
             reject_symlink_path(&link)
                 .expect_err("symlink must be rejected")
-                .starts_with("E-IO-SYMLINK:")
+                .starts_with(&format!("{}:", ERR_E_IO_SYMLINK))
         );
         assert!(
             validate_lift_out_dir(link.to_str().expect("link path"))
                 .expect_err("symlink --out must be rejected")
-                .starts_with("E-IO-SYMLINK:")
+                .starts_with(&format!("{}:", ERR_E_IO_SYMLINK))
         );
         assert!(
             validate_sync_out_lock_path(link.to_str().expect("link path"))
                 .expect_err("symlink --out-lock must be rejected")
-                .starts_with("E-IO-SYMLINK:")
+                .starts_with(&format!("{}:", ERR_E_IO_SYMLINK))
         );
 
         let _ = fs::remove_dir_all(&dir);

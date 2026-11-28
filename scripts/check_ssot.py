@@ -185,6 +185,15 @@ RE_INNER_DENY_ATTR = re.compile(r"#!\[[^\]]*\bdeny\s*\(([^)]*)\)", re.S)
 RE_QUOTED_DIAG_TOKEN = re.compile(r'"([A-Z][A-Z0-9_-]{2,})"')
 RE_DIAG_TOKEN_FULL = re.compile(r"^[A-Z][A-Z0-9_-]{2,}$")
 RE_RAW_CJK = re.compile("[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]")
+NON_DOCS_CJK_EXTENSIONS: Set[str] = {".rs", ".gift", ".lean", ".py", ".toml", ".yml", ".yaml", ".sh"}
+RE_RAW_ERR_LITERAL = re.compile(r'"E-[A-Z0-9]+-[A-Z0-9-]+"' )
+RE_CONST_ERR_DEF = re.compile(r"\bconst\s+ERR_")
+RAW_ERR_EXEMPT_BASENAMES: Set[str] = {
+    "diagnostic_catalog_ssot.rs",
+    "error_codes.rs",
+    "diagnostics_constitution.rs",
+}
+RAW_ERR_LITERAL_RATCHET_MAX = 1200
 
 
 @dataclass
@@ -2488,52 +2497,24 @@ def check_31_english_source_and_centralized_constants(
     name = "English-Only Source & Centralized Constants Ratchet"
     violations: List[str] = []
 
-    # 31a. Scan all .rs under crates/, .gift under std/ & examples/, and .lean under proofs/lean4/
-    # and fail if any raw CJK character appears.
-    scanned_rs = 0
-    scanned_gift = 0
-    scanned_lean = 0
+    # 31a. Scan ALL non-docs .rs, .gift (incl. tests/ui/), .lean, .py, .toml, .yml/.yaml, .sh
+    # files (excluding docs/ and .workbuddy/) for 0 raw CJK characters.
+    scanned_cjk_files = 0
     cjk_hits = 0
 
-    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
-        if not rel.startswith("crates/"):
+    for rel, fpath in rc.iter_files(NON_DOCS_CJK_EXTENSIONS):
+        if rel.startswith("docs/") or rel.startswith(".workbuddy/"):
             continue
-        scanned_rs += 1
-        text = rc.read_text(rs_path)
+        scanned_cjk_files += 1
+        text = rc.read_text(fpath)
         if RE_RAW_CJK.search(text):
             for ln, line in enumerate(text.splitlines(), 1):
                 if RE_RAW_CJK.search(line):
                     cjk_hits += 1
                     violations.append(f"[31a] raw CJK character in {rel}:{ln}")
 
-    for rel, gift_path in rc.files_by_ext.get(".gift", ()):
-        if not (rel.startswith("std/") or rel.startswith("examples/")):
-            continue
-        scanned_gift += 1
-        text = rc.read_text(gift_path)
-        if RE_RAW_CJK.search(text):
-            for ln, line in enumerate(text.splitlines(), 1):
-                if RE_RAW_CJK.search(line):
-                    cjk_hits += 1
-                    violations.append(f"[31a] raw CJK character in {rel}:{ln}")
-
-    for rel, lean_path in rc.files_by_ext.get(".lean", ()):
-        if not rel.startswith("proofs/lean4/"):
-            continue
-        scanned_lean += 1
-        text = rc.read_text(lean_path)
-        if RE_RAW_CJK.search(text):
-            for ln, line in enumerate(text.splitlines(), 1):
-                if RE_RAW_CJK.search(line):
-                    cjk_hits += 1
-                    violations.append(f"[31a] raw CJK character in {rel}:{ln}")
-
-    if scanned_rs == 0:
-        violations.append("[31a] scan guard failed: 0 .rs files scanned under crates/")
-    if scanned_gift == 0:
-        violations.append("[31a] scan guard failed: 0 .gift files scanned under std/ & examples/")
-    if scanned_lean == 0:
-        violations.append("[31a] scan guard failed: 0 .lean files scanned under proofs/lean4/")
+    if scanned_cjk_files == 0:
+        violations.append("[31a] scan guard failed: 0 non-docs source/config files scanned for CJK")
 
     # 31b. Verify centralized diagnostic/error-code modules and [source_hygiene_and_constants].
     required_const_files = (
@@ -2589,10 +2570,36 @@ def check_31_english_source_and_centralized_constants(
                 )
             hygiene_cfg_ok = has_tbl and has_req
 
+    # 31c. E-SSOT-RAW-ERR-RATCHET: count raw hardcoded "E-..." string literals across
+    # crates/**/*.rs (excluding centralized error-code modules and `const ERR_` definitions)
+    # and enforce strict downward ratchet ceiling <= RAW_ERR_LITERAL_RATCHET_MAX.
+    scanned_crate_rs = 0
+    raw_err_count = 0
+    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
+        if not rel.startswith("crates/"):
+            continue
+        scanned_crate_rs += 1
+        if rs_path.name in RAW_ERR_EXEMPT_BASENAMES:
+            continue
+        for line in rc.read_text(rs_path).splitlines():
+            if RE_CONST_ERR_DEF.search(line):
+                continue
+            if '"E-' in line:
+                raw_err_count += len(RE_RAW_ERR_LITERAL.findall(line))
+
+    if scanned_crate_rs == 0:
+        violations.append("[31c] scan guard failed: 0 .rs files scanned under crates/")
+    elif raw_err_count > RAW_ERR_LITERAL_RATCHET_MAX:
+        violations.append(
+            f"[31c] [E-SSOT-RAW-ERR-RATCHET] raw hardcoded \"E-...\" error-code literal count "
+            f"{raw_err_count} exceeds ratchet ceiling {RAW_ERR_LITERAL_RATCHET_MAX}"
+        )
+
     summary = (
-        f"cjk_hits={cjk_hits} (rs={scanned_rs}, gift={scanned_gift}, lean={scanned_lean}), "
+        f"cjk_hits={cjk_hits}/{scanned_cjk_files}files, "
         f"const_modules={'ok' if const_files_ok else 'fail'}, "
-        f"hygiene_cfg={'ok' if hygiene_cfg_ok else 'fail'} "
+        f"hygiene_cfg={'ok' if hygiene_cfg_ok else 'fail'}, "
+        f"raw_err_literals={raw_err_count}/{RAW_ERR_LITERAL_RATCHET_MAX} "
         f"({len(violations)} issues)"
     )
     return CheckResult(31, name, not violations, summary, violations)

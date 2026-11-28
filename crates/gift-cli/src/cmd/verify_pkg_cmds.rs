@@ -30,6 +30,41 @@ use gift_verifier::smt_worker_pool::{
     NamedAssertion, SmtQueryResult, SmtSolverKind, SmtWorkerConfig, SmtWorkerPool,
 };
 use serde::{Deserialize, Serialize};
+use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_EFF_CAPABILITY_MISSING, ERR_E_EFF_CORE_M0_IMPURE, ERR_E_EFF_CPS_IN_NONCPS, ERR_E_EFF_UNHANDLED_EFFECT, ERR_E_INV_CONSERVATION_VIOLATED, ERR_E_IO_READ, ERR_E_LEX_BIDI_CONTROL, ERR_E_LEX_NO_BLOCK_COMMENT, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_OBS_UNBOUNDED_CARDINALITY, ERR_E_REC_RETRY_NON_IDEMPOTENT, ERR_E_SYN_BLOCK_BRACE_ONLY, ERR_E_SYN_EXPECTED_ITEM, ERR_E_SYN_FORBIDDEN_OPT_CHAIN, ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP, ERR_E_SYN_NO_AT_ATTR, ERR_E_SYN_NO_SEMICOLON, ERR_E_SYN_UNEXPECTED_TOKEN, ERR_E_TYP_NON_EXHAUSTIVE_MATCH, ERR_E_TYP_RET_MISMATCH, ERR_E_VER_COUNTEREXAMPLE_FOUND, ERR_E_VER_LOOP_BOUND_EXCEEDED, ERR_E_VER_LOOP_NON_TERMINATING, ERR_E_VER_PROOF_TIMEOUT, ERR_E_VER_UNBOUNDED_FOR, ERR_E_W2_CERT, ERR_E_W2_HASH_COLL, ERR_E_W2_PANIC_CALL, ERR_E_W2_RECURSION, ERR_E_W2_STACK_OVERFLOW, ERR_E_W2_UNSAFE, ERR_E_ZONEA_RECURSIVE_ADT};
+
+const ERR_E_ALETHE_TRANSLATE: &str = "E-ALETHE-TRANSLATE";
+const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
+const ERR_E_COL_CAPACITY_EXCEEDED: &str = "E-COL-CAPACITY-EXCEEDED";
+const ERR_E_COL_UNBOUNDED_ALLOC: &str = "E-COL-UNBOUNDED-ALLOC";
+const ERR_E_DST_FAILED: &str = "E-DST-FAILED";
+const ERR_E_EVAL50_PARSE: &str = "E-EVAL50-PARSE";
+const ERR_E_EVAL50_VALIDATION: &str = "E-EVAL50-VALIDATION";
+const ERR_E_GFC1_ENCODE: &str = "E-GFC1-ENCODE";
+const ERR_E_GFC1_VERIFY: &str = "E-GFC1-VERIFY";
+const ERR_E_LIFT_UNSAFE_QUARANTINED: &str = "E-LIFT-UNSAFE-QUARANTINED";
+const ERR_E_LIFT_UNSUPPORTED_CONSTRUCT: &str = "E-LIFT-UNSUPPORTED-CONSTRUCT";
+const ERR_E_LIMIT_CLASS1_VIOLATION: &str = "E-LIMIT-CLASS1-VIOLATION";
+const ERR_E_LIMIT_STACK_LAW: &str = "E-LIMIT-STACK-LAW";
+const ERR_E_LOCK_DEPS: &str = "E-LOCK-DEPS";
+const ERR_E_LOCK_PARSE: &str = "E-LOCK-PARSE";
+const ERR_E_LOCK_ROUNDTRIP: &str = "E-LOCK-ROUNDTRIP";
+const ERR_E_LOW_UNKNOWN_CALLEE: &str = "E-LOW-UNKNOWN-CALLEE";
+const ERR_E_MIG_LEGACY_SURFACE_REMOVED: &str = "E-MIG-LEGACY-SURFACE-REMOVED";
+const ERR_E_P1_CANONICAL: &str = "E-P1-CANONICAL";
+const ERR_E_PKG_INIT: &str = "E-PKG-INIT";
+const ERR_E_PKG_MANIFEST: &str = "E-PKG-MANIFEST";
+const ERR_E_PKG_RESOLVE: &str = "E-PKG-RESOLVE";
+const ERR_E_PKG_RESOLVE_FAILED: &str = "E-PKG-RESOLVE-FAILED";
+const ERR_E_SMT_PARSE: &str = "E-SMT-PARSE";
+const ERR_E_SMT_POOL: &str = "E-SMT-POOL";
+const ERR_E_SMT_QUERY: &str = "E-SMT-QUERY";
+const ERR_E_SMT_SOLVER_UNAVAILABLE: &str = "E-SMT-SOLVER-UNAVAILABLE";
+const ERR_E_SMT_VERIFY_FAILED: &str = "E-SMT-VERIFY-FAILED";
+const ERR_E_TOT_UNBOUNDED_LOOP: &str = "E-TOT-UNBOUNDED-LOOP";
+const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
+const ERR_E_TYP_UNBOUND_VAR: &str = "E-TYP-UNBOUND-VAR";
+const ERR_E_TYP_UNIT_MISMATCH: &str = "E-TYP-UNIT-MISMATCH";
+const ERR_E_TYP_UNKNOWN_TYPE: &str = "E-TYP-UNKNOWN-TYPE";
 
 const DEFAULT_EVAL_50_MANIFEST: &str = "tests/eval/gift_eval_50_manifest.json";
 const DEFAULT_DST_SEEDS: u64 = 1_000;
@@ -100,7 +135,7 @@ fn emit_json_envelope<T: Serialize>(
             GiftExitCode::Ok.as_i32()
         }
         Err(err) => {
-            eprintln!("E-CLI-JSON: failed to serialize command output: {err}");
+            eprintln!("{}: failed to serialize command output: {err}", ERR_E_CLI_JSON);
             GiftExitCode::UsageOrIo.as_i32()
         }
     }
@@ -284,7 +319,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
                     detail: Some(err.to_string()),
                 };
                 let diags = vec![CliDiagnosticEntry::new(
-                    "E-SMT-SOLVER-UNAVAILABLE",
+                    ERR_E_SMT_SOLVER_UNAVAILABLE,
                     "error",
                     err.to_string(),
                 )];
@@ -294,7 +329,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
                 }
             } else {
                 eprintln!(
-                    "E-SMT-POOL: {err} (install `{}` on PATH or pass `--in-memory` for offline test mode)",
+                    "{}: {err} (install `{}` on PATH or pass `--in-memory` for offline test mode)", ERR_E_SMT_POOL,
                     solver.binary_name()
                 );
             }
@@ -306,14 +341,14 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
         let raw = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
+                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
                 return GiftExitCode::UsageOrIo.as_i32();
             }
         };
         let parsed = parse_smt2_script(&raw);
         if parsed.1.is_empty() {
             eprintln!(
-                "E-SMT-PARSE: `{}` contains no `(assert ...)` statements",
+                "{}: `{}` contains no `(assert ...)` statements", ERR_E_SMT_PARSE,
                 path.display()
             );
             return GiftExitCode::UsageOrIo.as_i32();
@@ -333,7 +368,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
     let query_res = match pool.check_sat_scoped(&decls, &assertions) {
         Ok(r) => r,
         Err(err) => {
-            eprintln!("E-SMT-QUERY: {err}");
+            eprintln!("{}: {err}", ERR_E_SMT_QUERY);
             return GiftExitCode::Failure.as_i32();
         }
     };
@@ -362,7 +397,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
         match fs::read_to_string(path) {
             Ok(raw) => alethe_proof = Some(raw),
             Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
+                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
                 return GiftExitCode::UsageOrIo.as_i32();
             }
         }
@@ -380,7 +415,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
         match translate_alethe_str(proof_str, strict) {
             Ok(frame) => {
                 if let Err(err) = verify_gfc1_proof_frame(&frame, strict) {
-                    final_detail = Some(format!("E-GFC1-VERIFY: {err}"));
+                    final_detail = Some(format!("{}: {err}", ERR_E_GFC1_VERIFY));
                 } else {
                     match frame.encode() {
                         Ok(encoded) => {
@@ -392,13 +427,13 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
                             gfc1_digest_hex = Some(bytes_to_hex(&frame.digest));
                         }
                         Err(err) => {
-                            final_detail = Some(format!("E-GFC1-ENCODE: {err}"));
+                            final_detail = Some(format!("{}: {err}", ERR_E_GFC1_ENCODE));
                         }
                     }
                 }
             }
             Err(err) => {
-                final_detail = Some(format!("E-ALETHE-TRANSLATE: {err}"));
+                final_detail = Some(format!("{}: {err}", ERR_E_ALETHE_TRANSLATE));
             }
         }
     }
@@ -431,7 +466,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-SMT-VERIFY-FAILED",
+                ERR_E_SMT_VERIFY_FAILED,
                 "error",
                 summary.detail.clone().unwrap_or_else(|| {
                     format!("SMT verification failed with status `{}`", summary.status)
@@ -590,7 +625,7 @@ fn parse_pkg_gift_toml(raw: &str, fallback_name: &str) -> Result<PackageManifest
                     strip_toml_quotes(raw_val)
                 };
                 let req = VersionReq::parse(&req_str).map_err(|e| {
-                    format!("E-PKG-MANIFEST: invalid dependency `{key}` = `{req_str}`: {e}")
+                    format!("{}: invalid dependency `{key}` = `{req_str}`: {e}", ERR_E_PKG_MANIFEST)
                 })?;
                 deps.insert(key.to_owned(), req);
             }
@@ -599,7 +634,7 @@ fn parse_pkg_gift_toml(raw: &str, fallback_name: &str) -> Result<PackageManifest
     }
 
     let version = SemVer::parse(&version_str)
-        .map_err(|e| format!("E-PKG-MANIFEST: invalid package version `{version_str}`: {e}"))?;
+        .map_err(|e| format!("{}: invalid package version `{version_str}`: {e}", ERR_E_PKG_MANIFEST))?;
     Ok(PackageManifest::new(name, version, deps))
 }
 
@@ -613,7 +648,7 @@ fn register_lock_packages(registry: &mut PackageRegistry, lock: &GiftLockV2) -> 
             let req = VersionReq::parse(dep_ver)
                 .or_else(|_| SemVer::parse(dep_ver).map(VersionReq::exact))
                 .map_err(|e| {
-                    format!("E-LOCK-DEPS: invalid locked dep `{dep_name}` = `{dep_ver}`: {e}")
+                    format!("{}: invalid locked dep `{dep_name}` = `{dep_ver}`: {e}", ERR_E_LOCK_DEPS)
                 })?;
             deps.insert(dep_name.clone(), req);
         }
@@ -638,7 +673,7 @@ fn load_workspace_registry_and_roots(
     if root_manifest_path.is_file() {
         let raw = fs::read_to_string(&root_manifest_path).map_err(|err| {
             format!(
-                "E-IO-READ: failed to read `{}`: {err}",
+                "{}: failed to read `{}`: {err}", ERR_E_IO_READ,
                 root_manifest_path.display()
             )
         })?;
@@ -661,13 +696,13 @@ fn load_workspace_registry_and_roots(
         }
         let entries = fs::read_dir(&sub_dir).map_err(|err| {
             format!(
-                "E-IO-READ: failed to read dir `{}`: {err}",
+                "{}: failed to read dir `{}`: {err}", ERR_E_IO_READ,
                 sub_dir.display()
             )
         })?;
         let mut sorted_children = BTreeSet::new();
         for entry in entries {
-            let entry = entry.map_err(|err| format!("E-IO-READ: {err}"))?;
+            let entry = entry.map_err(|err| format!("{}: {err}", ERR_E_IO_READ))?;
             sorted_children.insert(entry.path());
         }
         for child in sorted_children {
@@ -675,7 +710,7 @@ fn load_workspace_registry_and_roots(
             if member_toml.is_file() {
                 let raw = fs::read_to_string(&member_toml).map_err(|err| {
                     format!(
-                        "E-IO-READ: failed to read `{}`: {err}",
+                        "{}: failed to read `{}`: {err}", ERR_E_IO_READ,
                         member_toml.display()
                     )
                 })?;
@@ -700,7 +735,7 @@ fn load_workspace_registry_and_roots(
         }
     } else if !found_root_manifest {
         return Err(format!(
-            "E-PKG-MANIFEST: no `gift.toml` found in `{}` (pass `--demo` only for built-in demonstration)",
+            "{}: no `gift.toml` found in `{}` (pass `--demo` only for built-in demonstration)", ERR_E_PKG_MANIFEST,
             pkg_dir.display()
         ));
     }
@@ -723,9 +758,9 @@ fn registry_and_roots_from_lock(
 fn collect_sandbox_files(dir: &Path) -> Result<BTreeMap<String, String>, String> {
     let mut files = BTreeMap::new();
     let entries = fs::read_dir(dir)
-        .map_err(|err| format!("E-IO-READ: failed to read dir `{}`: {err}", dir.display()))?;
+        .map_err(|err| format!("{}: failed to read dir `{}`: {err}", ERR_E_IO_READ, dir.display()))?;
     for entry in entries {
-        let entry = entry.map_err(|err| format!("E-IO-READ: {err}"))?;
+        let entry = entry.map_err(|err| format!("{}: {err}", ERR_E_IO_READ))?;
         let path = entry.path();
         if path.is_file() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -810,14 +845,14 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
         let raw = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
+                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
                 return GiftExitCode::UsageOrIo.as_i32();
             }
         };
         match GiftLockV2::from_canonical_str(&raw) {
             Ok(parsed) => Some(parsed),
             Err(err) => {
-                eprintln!("E-LOCK-PARSE: {err}");
+                eprintln!("{}: {err}", ERR_E_LOCK_PARSE);
                 return GiftExitCode::Failure.as_i32();
             }
         }
@@ -829,7 +864,7 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
         match build_demo_registry_and_roots() {
             Ok((reg, roots)) => ("demo".to_owned(), reg, roots),
             Err(err) => {
-                eprintln!("E-PKG-INIT: {err}");
+                eprintln!("{}: {err}", ERR_E_PKG_INIT);
                 return GiftExitCode::Failure.as_i32();
             }
         }
@@ -858,7 +893,7 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
     let resolved = match resolver.resolve(&registry, &root_deps) {
         Ok(graph) => graph,
         Err(err) => {
-            eprintln!("E-PKG-RESOLVE: {err}");
+            eprintln!("{}: {err}", ERR_E_PKG_RESOLVE);
             return GiftExitCode::Failure.as_i32();
         }
     };
@@ -873,7 +908,7 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
         match GiftLockV2::from_canonical_str(&canonical) {
             Ok(roundtripped) => roundtripped,
             Err(err) => {
-                eprintln!("E-LOCK-ROUNDTRIP: {err}");
+                eprintln!("{}: {err}", ERR_E_LOCK_ROUNDTRIP);
                 return GiftExitCode::Failure.as_i32();
             }
         }
@@ -947,7 +982,7 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-PKG-RESOLVE-FAILED",
+                ERR_E_PKG_RESOLVE_FAILED,
                 "error",
                 summary.detail.clone().unwrap_or_else(|| {
                     "package resolution or sandbox verification failed".to_owned()
@@ -1073,7 +1108,7 @@ pub fn cmd_dst_1000(args: &[String]) -> i32 {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-DST-FAILED",
+                ERR_E_DST_FAILED,
                 "error",
                 "deterministic simulation invariant failure",
             )]
@@ -1216,7 +1251,7 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
     let raw = match fs::read_to_string(&path) {
         Ok(s) => s,
         Err(err) => {
-            eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
+            eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
             return 2;
         }
     };
@@ -1225,7 +1260,7 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
         Ok(m) => m,
         Err(err) => {
             eprintln!(
-                "E-EVAL50-PARSE: failed to parse `{}`: {err}",
+                "{}: failed to parse `{}`: {err}", ERR_E_EVAL50_PARSE,
                 path.display()
             );
             return 2;
@@ -1324,7 +1359,7 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
         let diags: Vec<CliDiagnosticEntry> = summary
             .errors
             .iter()
-            .map(|e| CliDiagnosticEntry::new("E-EVAL50-VALIDATION", "error", e.clone()))
+            .map(|e| CliDiagnosticEntry::new(ERR_E_EVAL50_VALIDATION, "error", e.clone()))
             .collect();
         let code = emit_json_envelope("eval-50", summary.ok, &summary, diags);
         if code != GiftExitCode::Ok.as_i32() {
@@ -1454,7 +1489,7 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
                 (stem, content, manifest_path)
             }
             Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
+                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
                 return 2;
             }
         }
@@ -1475,7 +1510,7 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
             }
             Err(err) => {
                 diagnostics.push(format!(
-                    "[E-IO-READ] failed to read `{}`: {err}",
+                    "[{}] failed to read `{}`: {err}", ERR_E_IO_READ,
                     manifest_path.display()
                 ));
             }
@@ -1542,7 +1577,7 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
         let diags: Vec<CliDiagnosticEntry> = summary
             .diagnostics
             .iter()
-            .map(|d| CliDiagnosticEntry::new("E-P1-CANONICAL", "error", d.clone()))
+            .map(|d| CliDiagnosticEntry::new(ERR_E_P1_CANONICAL, "error", d.clone()))
             .collect();
         let code = emit_json_envelope("p1-canonical", summary.ok, &summary, diags);
         if code != GiftExitCode::Ok.as_i32() {
@@ -1637,49 +1672,49 @@ const SPEC_ERROR_CODES_REL_PATH: &str = "docs/spec/ref/diagnostics.json";
 const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     // E-SYN-*
     BuiltinExplainEntry {
-        code: "E-SYN-NO-AT-ATTR",
+        code: ERR_E_SYN_NO_AT_ATTR,
         domain: "E-SYN",
         title: "Forbidden `@` attribute prefix",
         explanation: "The `@` attribute prefix is permanently removed from Gift P-1 surface syntax to keep the 22-keyword grammar zero-overload and deterministic.",
         fix: "Remove `@...` annotations and express contracts using canonical Gift keywords (`always`, `keep`, `never`, `port`, `within`).",
     },
     BuiltinExplainEntry {
-        code: "E-SYN-NO-SEMICOLON",
+        code: ERR_E_SYN_NO_SEMICOLON,
         domain: "E-SYN",
         title: "Forbidden `;` statement terminator",
         explanation: "Gift uses deterministic newline statement separation (SPEC-M1 FE-02) and forbids C-style `;` terminators.",
         fix: "Remove trailing `;` characters and place each statement on its own line.",
     },
     BuiltinExplainEntry {
-        code: "E-SYN-FORBIDDEN-OPT-CHAIN",
+        code: ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
         domain: "E-SYN",
         title: "Forbidden `?.` optional chaining operator",
         explanation: "Implicit null-coalescing via `?.` obscures control flow and is banned in Gift P-1.",
         fix: "Use explicit `match`, `check ... else { ... }`, or postfix `?` propagation instead.",
     },
     BuiltinExplainEntry {
-        code: "E-SYN-BLOCK-BRACE-ONLY",
+        code: ERR_E_SYN_BLOCK_BRACE_ONLY,
         domain: "E-SYN",
         title: "Blocks must use `{ ... }` braces",
         explanation: "Colon-based indentation blocks were retired in Gift v2.4+; all block bodies require explicit curly braces.",
         fix: "Replace `: <indented block>` with `{ ... }` and run `giftc fmt <file.gift>`.",
     },
     BuiltinExplainEntry {
-        code: "E-SYN-EXPECTED-ITEM",
+        code: ERR_E_SYN_EXPECTED_ITEM,
         domain: "E-SYN",
         title: "Expected top-level declaration",
         explanation: "Top-level items must begin with a valid canonical Gift keyword (`type`, `unit`, `port`, `fn`, `decide`, `always`, `keep`, `never`, or `bind`).",
         fix: "Remove retired keywords such as `pub`, `let`, `var`, `if`, `while`, or `return` and use the P-1 22-keyword surface.",
     },
     BuiltinExplainEntry {
-        code: "E-SYN-UNEXPECTED-TOKEN",
+        code: ERR_E_SYN_UNEXPECTED_TOKEN,
         domain: "E-SYN",
         title: "Unexpected token in LL(1) parser",
         explanation: "The single-token lookahead LL(1) parser encountered a token that cannot legally appear at this position.",
         fix: "Check for missing delimiters, retired keywords, or malformed expressions near the reported span.",
     },
     BuiltinExplainEntry {
-        code: "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
+        code: ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
         domain: "E-SYN",
         title: "Loop control keyword outside bounded `for` loop",
         explanation: "`break` and `continue` are loop-domain keywords valid only inside an enclosing bounded `for` loop.",
@@ -1687,14 +1722,14 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-LEX-*
     BuiltinExplainEntry {
-        code: "E-LEX-BIDI-CONTROL",
+        code: ERR_E_LEX_BIDI_CONTROL,
         domain: "E-LEX",
         title: "Trojan Source bidirectional Unicode control character",
         explanation: "Source text contains a forbidden Unicode Bidi control codepoint (e.g. U+202E RLO, CVE-2021-42574) that can visually spoof code structure.",
         fix: "Strip all bidirectional control characters from source files and string literals.",
     },
     BuiltinExplainEntry {
-        code: "E-LEX-NO-BLOCK-COMMENT",
+        code: ERR_E_LEX_NO_BLOCK_COMMENT,
         domain: "E-LEX",
         title: "Forbidden `/* ... */` block comment",
         explanation: "Gift physically forbids C-style block comments to keep line-oriented lexing and lossless formatting unambiguous.",
@@ -1702,7 +1737,7 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-LIT-*
     BuiltinExplainEntry {
-        code: "E-LIT-DURATION-NO-DAYS",
+        code: ERR_E_LIT_DURATION_NO_DAYS,
         domain: "E-LIT",
         title: "Forbidden calendar day duration literal (`1d`)",
         explanation: "Calendar days are non-uniform due to DST and leap-second transitions; Gift duration literals only permit exact SI/clock units (`ns`, `us`, `ms`, `s`, `min`, `h`).",
@@ -1710,42 +1745,42 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-TYP-*
     BuiltinExplainEntry {
-        code: "E-TYP-MISMATCH",
+        code: ERR_E_TYP_MISMATCH,
         domain: "E-TYP",
         title: "Expression type mismatch",
         explanation: "An operator, binding, or branch received operands of incompatible static types.",
         fix: "Align operand types explicitly or convert values using an explicit constructor/function.",
     },
     BuiltinExplainEntry {
-        code: "E-TYP-RET-MISMATCH",
+        code: ERR_E_TYP_RET_MISMATCH,
         domain: "E-TYP",
         title: "Return type mismatch",
         explanation: "The final expression in a function body does not match its declared `-> ReturnType` signature.",
         fix: "Update either the returned expression or the declared return type so they agree exactly.",
     },
     BuiltinExplainEntry {
-        code: "E-TYP-UNKNOWN-TYPE",
+        code: ERR_E_TYP_UNKNOWN_TYPE,
         domain: "E-TYP",
         title: "Unknown or undeclared type",
         explanation: "The referenced type is neither a built-in Gift primitive nor declared in scope (note: non-deterministic hash maps and hash sets are forbidden).",
         fix: "Declare the `type`/`unit` in scope or use deterministic built-ins such as `BoundedMap`, `BTreeMap`, `Int`, `Bool`, `Text`.",
     },
     BuiltinExplainEntry {
-        code: "E-TYP-NON-EXHAUSTIVE-MATCH",
+        code: ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
         domain: "E-TYP",
         title: "Non-exhaustive `match` expression",
         explanation: "Maranget exhaustiveness checking found at least one unmatched value or variant witness.",
         fix: "Add arms for all remaining constructors, or add a wildcard `_ => ...` fallback arm for open types like `Int`/`Str`/`Text`.",
     },
     BuiltinExplainEntry {
-        code: "E-TYP-UNBOUND-VAR",
+        code: ERR_E_TYP_UNBOUND_VAR,
         domain: "E-TYP",
         title: "Unbound variable identifier",
         explanation: "An identifier was referenced before being introduced by a parameter, `bind` statement, or pattern.",
         fix: "Declare the variable with `bind name = ...` in an enclosing scope or fix the identifier spelling.",
     },
     BuiltinExplainEntry {
-        code: "E-TYP-UNIT-MISMATCH",
+        code: ERR_E_TYP_UNIT_MISMATCH,
         domain: "E-TYP",
         title: "Incompatible physical or currency `unit` dimensions",
         explanation: "Arithmetic or comparison mixed values of distinct nominal `unit` types (e.g. `USD` vs `EUR`).",
@@ -1753,28 +1788,28 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-EFF-*
     BuiltinExplainEntry {
-        code: "E-EFF-CORE-M0-IMPURE",
+        code: ERR_E_EFF_CORE_M0_IMPURE,
         domain: "E-EFF",
         title: "Impure effect inside Zone A `core_m0`",
         explanation: "Zone A pure kernel functions must remain deterministic and I/O-free; invoking an external `port` directly violates three-zone isolation.",
         fix: "Keep Zone A functions pure and move external `port` interactions to a Zone B orchestrator declaring `! PortName`.",
     },
     BuiltinExplainEntry {
-        code: "E-EFF-CAPABILITY-MISSING",
+        code: ERR_E_EFF_CAPABILITY_MISSING,
         domain: "E-EFF",
         title: "Missing `port` capability in effect row",
         explanation: "A function invokes an external `port` operation without listing that port in its `! PortName` effect signature.",
         fix: "Add `! PortName` to the enclosing function signature or pass pure data instead of performing I/O.",
     },
     BuiltinExplainEntry {
-        code: "E-EFF-UNHANDLED-EFFECT",
+        code: ERR_E_EFF_UNHANDLED_EFFECT,
         domain: "E-EFF",
         title: "Unhandled effect in effect row",
         explanation: "An effect raised by a callee is neither propagated in the caller's effect row nor discharged by a handler.",
         fix: "Declare the effect in the caller's `! Effect` row or handle it at the Zone B boundary.",
     },
     BuiltinExplainEntry {
-        code: "E-EFF-CPS-IN-NONCPS",
+        code: ERR_E_EFF_CPS_IN_NONCPS,
         domain: "E-EFF",
         title: "CPS recovery construct inside synchronous `TxSync` region",
         explanation: "Recovery Law R8 forbids suspending constructs (`retry`, `compensate`, `within`, `parallel`) inside synchronous transactional critical sections.",
@@ -1782,77 +1817,77 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-VER-* / E-TOT-* / E-INV-* / E-REC-* / E-OBS-* / E-ZONEA-* / E-LOW-*
     BuiltinExplainEntry {
-        code: "E-VER-UNBOUNDED-FOR",
+        code: ERR_E_VER_UNBOUNDED_FOR,
         domain: "E-VER",
         title: "Unbounded `for` loop",
         explanation: "Zone A totality requires every `for` loop to carry a statically verifiable finite iteration upper bound.",
         fix: "Use a bounded range `for i in 0..N` or a strictly decreasing well-founded rank `by rank`.",
     },
     BuiltinExplainEntry {
-        code: "E-VER-LOOP-NON-TERMINATING",
+        code: ERR_E_VER_LOOP_NON_TERMINATING,
         domain: "E-VER",
         title: "Non-terminating loop step",
         explanation: "A `for` loop range has step `0` or a non-decreasing measure, preventing termination.",
         fix: "Provide a strictly positive step or a strictly decreasing rank expression.",
     },
     BuiltinExplainEntry {
-        code: "E-VER-LOOP-BOUND-EXCEEDED",
+        code: ERR_E_VER_LOOP_BOUND_EXCEEDED,
         domain: "E-VER",
         title: "Static loop bound exceeds policy ceiling",
         explanation: "The static iteration count or collection bound exceeds the configured deterministic execution budget.",
         fix: "Reduce the loop upper bound or partition work across bounded chunks.",
     },
     BuiltinExplainEntry {
-        code: "E-VER-PROOF-TIMEOUT",
+        code: ERR_E_VER_PROOF_TIMEOUT,
         domain: "E-VER",
         title: "SMT verification budget exceeded",
         explanation: "The SMT portfolio solver exceeded its deterministic time/resource budget while discharging a proof obligation.",
         fix: "Strengthen intermediate `check` guards or split complex invariants into smaller lemmas.",
     },
     BuiltinExplainEntry {
-        code: "E-VER-COUNTEREXAMPLE-FOUND",
+        code: ERR_E_VER_COUNTEREXAMPLE_FOUND,
         domain: "E-VER",
         title: "Verification condition falsified",
         explanation: "The verifier constructed a concrete counterexample violating an `always`, `keep`, or `never` contract.",
         fix: "Inspect the counterexample values and tighten the transition guard or state update.",
     },
     BuiltinExplainEntry {
-        code: "E-TOT-UNBOUNDED-LOOP",
+        code: ERR_E_TOT_UNBOUNDED_LOOP,
         domain: "E-TOT",
         title: "Unbounded loop violates Zone A totality",
         explanation: "Loop termination rank is not strictly decreasing toward a well-founded lower bound.",
         fix: "Ensure the `by <rank>` measure strictly decreases on every iteration or use a bounded range `0..N`.",
     },
     BuiltinExplainEntry {
-        code: "E-INV-CONSERVATION-VIOLATED",
+        code: ERR_E_INV_CONSERVATION_VIOLATED,
         domain: "E-INV",
         title: "State transition violates conservation invariant",
         explanation: "A state update broke a declared `always` conservation law (such as unilateral minting without matching debit).",
         fix: "Apply balanced double-entry updates so every `always` invariant holds after the transition.",
     },
     BuiltinExplainEntry {
-        code: "E-REC-RETRY-NON-IDEMPOTENT",
+        code: ERR_E_REC_RETRY_NON_IDEMPOTENT,
         domain: "E-REC",
         title: "Retry on non-idempotent (`L0NonIdempotent`) port",
         explanation: "Recovery Law R3 forbids automatic retries over side-effecting ports that lack an idempotency key (`>= L1KeyedIdempotent`).",
         fix: "Attach a deterministic idempotency key to the port contract or remove automatic retry.",
     },
     BuiltinExplainEntry {
-        code: "E-OBS-UNBOUNDED-CARDINALITY",
+        code: ERR_E_OBS_UNBOUNDED_CARDINALITY,
         domain: "E-OBS",
         title: "Unbounded metric label cardinality",
         explanation: "Binding high-cardinality dynamic values (such as `user_id: Text` or raw `Int`) as metric labels can exhaust telemetry memory.",
         fix: "Use a bounded enum label for metrics and move high-cardinality identifiers to structured trace spans.",
     },
     BuiltinExplainEntry {
-        code: "E-ZONEA-RECURSIVE-ADT",
+        code: ERR_E_ZONEA_RECURSIVE_ADT,
         domain: "E-ZONEA",
         title: "Recursive ADT forbidden in Zone A",
         explanation: "Zone A `core_m0` enforces zero heap allocation and a static 16 KiB stack ceiling, disallowing unbounded recursive ADTs.",
         fix: "Use a flat arena/index representation in Zone A or move recursive tree structures to Zone B.",
     },
     BuiltinExplainEntry {
-        code: "E-LOW-UNKNOWN-CALLEE",
+        code: ERR_E_LOW_UNKNOWN_CALLEE,
         domain: "E-LOW",
         title: "Call to undeclared function or port",
         explanation: "The lowered expression invokes a callee that is not declared as a local function or `port` boundary.",
@@ -1860,42 +1895,42 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-W2-*
     BuiltinExplainEntry {
-        code: "E-W2-UNSAFE",
+        code: ERR_E_W2_UNSAFE,
         domain: "E-W2",
         title: "Wall 2 rejected `unsafe` construct in Rust-0",
         explanation: "The independent Wall 2 AST verifier enforces `#![forbid(unsafe_code)]` and rejects `unsafe`, `extern`, or `static mut`.",
         fix: "Isolate any FFI logic behind a quarantined Zone C adapter; never emit `unsafe` in Zone A/B artifacts.",
     },
     BuiltinExplainEntry {
-        code: "E-W2-HASH-COLL",
+        code: ERR_E_W2_HASH_COLL,
         domain: "E-W2",
         title: "Wall 2 rejected non-deterministic hash collection",
         explanation: "Randomized hash collections and `RandomState` introduce non-deterministic iteration order that breaks deterministic replay and DST.",
         fix: "Use deterministic `BTreeMap`, `BTreeSet`, or fixed-capacity `BoundedMap`/`BoundedSet`.",
     },
     BuiltinExplainEntry {
-        code: "E-W2-PANIC-CALL",
+        code: ERR_E_W2_PANIC_CALL,
         domain: "E-W2",
         title: "Wall 2 rejected panicking operation",
         explanation: "Wall 2 forbids panicking unwrap/expect calls and unchecked indexing in generated Rust-0 code.",
         fix: "Handle all `Option`/`Result` cases exhaustively and use `.get()` for indexed access.",
     },
     BuiltinExplainEntry {
-        code: "E-W2-STACK-OVERFLOW",
+        code: ERR_E_W2_STACK_OVERFLOW,
         domain: "E-W2",
         title: "Wall 2 static stack frame exceeds 16 KiB ceiling",
         explanation: "Transitive call-graph stack estimation exceeded the hard 16,384-byte `no_std` Zone A stack limit.",
         fix: "Shrink large local arrays/structs or split oversized frames.",
     },
     BuiltinExplainEntry {
-        code: "E-W2-RECURSION",
+        code: ERR_E_W2_RECURSION,
         domain: "E-W2",
         title: "Wall 2 detected recursion cycle in Zone A",
         explanation: "Direct or mutual recursion prevents static stack-depth bounding in Zone A.",
         fix: "Rewrite recursive logic as a bounded `for` loop.",
     },
     BuiltinExplainEntry {
-        code: "E-W2-CERT",
+        code: ERR_E_W2_CERT,
         domain: "E-W2",
         title: "GFC1 v2 proof certificate verification failed",
         explanation: "The Wall 2 kernel checker rejected a GFC1 certificate due to digest mismatch, corrupt framing, or unproven step.",
@@ -1903,7 +1938,7 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-MIG-*
     BuiltinExplainEntry {
-        code: "E-MIG-LEGACY-SURFACE-REMOVED",
+        code: ERR_E_MIG_LEGACY_SURFACE_REMOVED,
         domain: "E-MIG",
         title: "Retired 30-keyword legacy surface removed (ADR-068)",
         explanation: "Legacy keywords (`module`, `let`, `use`, `var`, `handle`) and checked-arithmetic operators (`+?`, `-?`, `*?`) were permanently removed.",
@@ -1911,14 +1946,14 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-COL-*
     BuiltinExplainEntry {
-        code: "E-COL-UNBOUNDED-ALLOC",
+        code: ERR_E_COL_UNBOUNDED_ALLOC,
         domain: "E-COL",
         title: "Unbounded heap collection forbidden in Zone A",
         explanation: "Dynamic heap-growing collections cannot be statically bounded in Zone A `core_m0`.",
         fix: "Replace with fixed-capacity `BoundedVec`, `BoundedMap`, or `BoundedSet`, or move to Zone B.",
     },
     BuiltinExplainEntry {
-        code: "E-COL-CAPACITY-EXCEEDED",
+        code: ERR_E_COL_CAPACITY_EXCEEDED,
         domain: "E-COL",
         title: "Fixed-capacity collection bound exceeded",
         explanation: "A static collection initializer or insertion exceeded its declared capacity limit.",
@@ -1926,14 +1961,14 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-LIFT-*
     BuiltinExplainEntry {
-        code: "E-LIFT-UNSUPPORTED-CONSTRUCT",
+        code: ERR_E_LIFT_UNSUPPORTED_CONSTRUCT,
         domain: "E-LIFT",
         title: "Legacy construct requires manual lifting review",
         explanation: "The semantic lifter encountered a source construct with no direct deterministic Zone A/B counterpart.",
         fix: "Inspect the emitted skeleton and rewrite the flagged region into explicit Gift `type`/`port`/`fn` contracts.",
     },
     BuiltinExplainEntry {
-        code: "E-LIFT-UNSAFE-QUARANTINED",
+        code: ERR_E_LIFT_UNSAFE_QUARANTINED,
         domain: "E-LIFT",
         title: "Unsafe or FFI block quarantined to Zone C",
         explanation: "The lifter isolated `unsafe`, raw FFI, or non-deterministic I/O inside a Zone C firewall boundary.",
@@ -1941,14 +1976,14 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     },
     // E-LIMIT-*
     BuiltinExplainEntry {
-        code: "E-LIMIT-CLASS1-VIOLATION",
+        code: ERR_E_LIMIT_CLASS1_VIOLATION,
         domain: "E-LIMIT",
         title: "Class 1 cross-table limit law violated in `gift.toml`",
         explanation: "One or more `[limits.*]` settings in `gift.toml` violate a mandatory physical, mathematical, or protocol Class 1 invariant (codec depth, observe ring_cap power-of-two, K8s grace budget, inbox retention, or resilience bounds).",
         fix: "Update the violating `[limits.*]` parameter in `gift.toml` so all 7 Class 1 laws hold.",
     },
     BuiltinExplainEntry {
-        code: "E-LIMIT-STACK-LAW",
+        code: ERR_E_LIMIT_STACK_LAW,
         domain: "E-LIMIT",
         title: "Target-derived stack law violated in `gift.toml`",
         explanation: "A `[limits.targets.<name>]` or `[limits.core_m0]` stack budget violates `ptr_bytes in {4, 8}`, `thread_stack_bytes > 0`, or `1 <= effective_step_stack_bytes <= thread_stack_bytes / 4`.",

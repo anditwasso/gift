@@ -4,6 +4,26 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use super::diagnostics::{
+    ERR_E_COL_INVALID_TYPE,
+    ERR_E_EFF_CONTAINMENT,
+    ERR_E_EFF_PURE_VIOLATION,
+    ERR_E_LIT_DECIMAL_SCALE_MISMATCH,
+    ERR_E_LIT_UNIT_MISMATCH,
+    ERR_E_TYP_ARITY_MISMATCH,
+    ERR_E_TYP_MISMATCH,
+    ERR_E_TYP_UNKNOWN_FIELD,
+    ERR_E_TYP_UNKNOWN_VARIANT,
+};
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_TYP_COND_NOT_BOOL,
+    ERR_E_TYP_LET_MISMATCH,
+    ERR_E_TYP_MISSING_FIELD,
+    ERR_E_TYP_NON_EXHAUSTIVE,
+    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
+    ERR_E_TYP_REDUNDANT_ARM,
+    ERR_E_TYP_WHEN_BRANCH_MISMATCH,
+};
 
 #[test]
 fn test_valid_pure_and_effectful_functions_lower_to_thir() {
@@ -71,12 +91,12 @@ fn test_type_mismatch_produces_thir_diagnostic() {
     let diags = check_program_to_thir(&program).expect_err("type mismatch must fail THIR");
 
     assert!(
-        diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
-        "expected E-TYP-MISMATCH diagnostic, got: {diags:?}"
+        diags.iter().any(|d| d.code == ERR_E_TYP_MISMATCH),
+        "expected {ERR_E_TYP_MISMATCH} diagnostic, got: {diags:?}"
     );
     let mismatch = diags
         .iter()
-        .find(|d| d.code == "E-TYP-MISMATCH")
+        .find(|d| d.code == ERR_E_TYP_MISMATCH)
         .expect("mismatch diagnostic present");
     assert!(!mismatch.derivation.is_empty());
     assert!(!mismatch.fix_hint.is_empty());
@@ -103,12 +123,12 @@ fn test_pure_effect_violation_produces_thir_diagnostic() {
         .expect_err("calling effectful fn from pure fn must fail THIR");
 
     assert!(
-        diags.iter().any(|d| d.code == "E-EFF-PURE-VIOLATION"),
-        "expected E-EFF-PURE-VIOLATION, got: {diags:?}"
+        diags.iter().any(|d| d.code == ERR_E_EFF_PURE_VIOLATION),
+        "expected {ERR_E_EFF_PURE_VIOLATION}, got: {diags:?}"
     );
     let viol = diags
         .iter()
-        .find(|d| d.code == "E-EFF-PURE-VIOLATION")
+        .find(|d| d.code == ERR_E_EFF_PURE_VIOLATION)
         .expect("pure violation diagnostic present");
     assert!(viol.fix_hint.contains("with Db"));
     assert!(!viol.derivation.is_empty());
@@ -127,8 +147,8 @@ fn test_unknown_field_and_unknown_variant_rejected() {
     let field_diags =
         check_program_to_thir(&bad_field_prog).expect_err("unknown field access must be rejected");
     assert!(
-        field_diags.iter().any(|d| d.code == "E-TYP-UNKNOWN-FIELD"),
-        "expected E-TYP-UNKNOWN-FIELD, got: {field_diags:?}"
+        field_diags.iter().any(|d| d.code == ERR_E_TYP_UNKNOWN_FIELD),
+        "expected {ERR_E_TYP_UNKNOWN_FIELD}, got: {field_diags:?}"
     );
 
     let bad_variant_src = r#"
@@ -144,8 +164,8 @@ fn test_unknown_field_and_unknown_variant_rejected() {
     assert!(
         variant_diags
             .iter()
-            .any(|d| d.code == "E-TYP-UNKNOWN-VARIANT"),
-        "expected E-TYP-UNKNOWN-VARIANT, got: {variant_diags:?}"
+            .any(|d| d.code == ERR_E_TYP_UNKNOWN_VARIANT),
+        "expected {ERR_E_TYP_UNKNOWN_VARIANT}, got: {variant_diags:?}"
     );
 }
 
@@ -197,8 +217,8 @@ fn test_effect_containment_subset_and_missing_effect_rejection() {
     let diags = check_program_to_thir(&missing_prog)
         .expect_err("performing undeclared Db in `with Audit` fn must fail");
     assert!(
-        diags.iter().any(|d| d.code == "E-EFF-CONTAINMENT"),
-        "expected E-EFF-CONTAINMENT, got: {diags:?}"
+        diags.iter().any(|d| d.code == ERR_E_EFF_CONTAINMENT),
+        "expected {ERR_E_EFF_CONTAINMENT}, got: {diags:?}"
     );
 }
 
@@ -272,8 +292,8 @@ fn test_generic_function_instantiation_and_coherence() {
         .expect_err("conflicting generic instantiation must fail");
     let mismatch = conflict_diags
         .iter()
-        .find(|d| d.code == "E-TYP-MISMATCH")
-        .expect("expected E-TYP-MISMATCH on conflicting T instantiation");
+        .find(|d| d.code == ERR_E_TYP_MISMATCH)
+        .unwrap_or_else(|| panic!("expected {ERR_E_TYP_MISMATCH} on conflicting T instantiation"));
     assert!(
         mismatch
             .derivation
@@ -292,8 +312,8 @@ fn test_generic_function_instantiation_and_coherence() {
     let dup_diags = check_program_with_protocol_coherence(&dup_tp_prog)
         .expect_err("duplicate type parameter must be rejected");
     assert!(
-        dup_diags.iter().any(|d| d.code == "E-TYP-ARITY-MISMATCH"),
-        "expected E-TYP-ARITY-MISMATCH, got: {dup_diags:?}"
+        dup_diags.iter().any(|d| d.code == ERR_E_TYP_ARITY_MISMATCH),
+        "expected {ERR_E_TYP_ARITY_MISMATCH}, got: {dup_diags:?}"
     );
 
     let bad_btree_src = r#"
@@ -304,8 +324,8 @@ fn test_generic_function_instantiation_and_coherence() {
     let btree_diags = check_program_with_protocol_coherence(&bad_btree_prog)
         .expect_err("BTreeMap<Int> missing value type must be rejected");
     assert!(
-        btree_diags.iter().any(|d| d.code == "E-COL-INVALID-TYPE"),
-        "expected E-COL-INVALID-TYPE, got: {btree_diags:?}"
+        btree_diags.iter().any(|d| d.code == ERR_E_COL_INVALID_TYPE),
+        "expected {ERR_E_COL_INVALID_TYPE}, got: {btree_diags:?}"
     );
 }
 
@@ -334,8 +354,8 @@ fn test_transitive_effect_violation_derivation_chain() {
         .expect_err("transitive effect call from pure function must fail");
     let viol = diags
         .iter()
-        .find(|d| d.code == "E-EFF-PURE-VIOLATION")
-        .expect("expected E-EFF-PURE-VIOLATION");
+        .find(|d| d.code == ERR_E_EFF_PURE_VIOLATION)
+        .unwrap_or_else(|| panic!("expected {ERR_E_EFF_PURE_VIOLATION}"));
 
     let chain_step = viol
         .derivation
@@ -364,8 +384,8 @@ fn test_transitive_effect_violation_derivation_chain() {
         check_program_to_thir(&direct_prog).expect_err("direct perform in pure fn must fail");
     let direct_viol = direct_diags
         .iter()
-        .find(|d| d.code == "E-EFF-PURE-VIOLATION")
-        .expect("expected E-EFF-PURE-VIOLATION for direct perform");
+        .find(|d| d.code == ERR_E_EFF_PURE_VIOLATION)
+        .unwrap_or_else(|| panic!("expected {ERR_E_EFF_PURE_VIOLATION} for direct perform"));
     assert!(
         direct_viol
             .derivation
@@ -401,8 +421,8 @@ fn test_decimal_and_duration_literal_type_checking() {
     assert!(
         scale_diags
             .iter()
-            .any(|d| d.code == "E-LIT-DECIMAL-SCALE-MISMATCH"),
-        "expected E-LIT-DECIMAL-SCALE-MISMATCH, got: {scale_diags:?}"
+            .any(|d| d.code == ERR_E_LIT_DECIMAL_SCALE_MISMATCH),
+        "expected {ERR_E_LIT_DECIMAL_SCALE_MISMATCH}, got: {scale_diags:?}"
     );
 
     let unit_mix_src = r#"
@@ -414,8 +434,8 @@ fn test_decimal_and_duration_literal_type_checking() {
     let unit_diags = check_program_to_thir(&unit_prog)
         .expect_err("mixing decimal and duration literals must fail THIR");
     assert!(
-        unit_diags.iter().any(|d| d.code == "E-LIT-UNIT-MISMATCH"),
-        "expected E-LIT-UNIT-MISMATCH, got: {unit_diags:?}"
+        unit_diags.iter().any(|d| d.code == ERR_E_LIT_UNIT_MISMATCH),
+        "expected {ERR_E_LIT_UNIT_MISMATCH}, got: {unit_diags:?}"
     );
 
     let bad_ret_src = r#"
@@ -427,8 +447,8 @@ fn test_decimal_and_duration_literal_type_checking() {
     let bad_ret_diags =
         check_program_to_thir(&bad_ret_prog).expect_err("duration returned as Bool must fail THIR");
     assert!(
-        bad_ret_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
-        "expected E-TYP-MISMATCH, got: {bad_ret_diags:?}"
+        bad_ret_diags.iter().any(|d| d.code == ERR_E_TYP_MISMATCH),
+        "expected {ERR_E_TYP_MISMATCH}, got: {bad_ret_diags:?}"
     );
 }
 
@@ -446,8 +466,8 @@ fn test_record_and_enum_type_mismatches() {
     let field_diags = check_program_to_thir(&bad_field_prog)
         .expect_err("Bool for Int record field must fail THIR");
     assert!(
-        field_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
-        "expected E-TYP-MISMATCH for record field, got: {field_diags:?}"
+        field_diags.iter().any(|d| d.code == ERR_E_TYP_MISMATCH),
+        "expected {ERR_E_TYP_MISMATCH} for record field, got: {field_diags:?}"
     );
 
     let missing_field_src = r#"
@@ -463,8 +483,8 @@ fn test_record_and_enum_type_mismatches() {
     assert!(
         missing_diags
             .iter()
-            .any(|d| d.code == "E-TYP-MISSING-FIELD"),
-        "expected E-TYP-MISSING-FIELD, got: {missing_diags:?}"
+            .any(|d| d.code == ERR_E_TYP_MISSING_FIELD),
+        "expected {ERR_E_TYP_MISSING_FIELD}, got: {missing_diags:?}"
     );
 
     let rec_as_enum_src = r#"
@@ -480,8 +500,8 @@ fn test_record_and_enum_type_mismatches() {
     let nominal_diags = check_program_to_thir(&rec_as_enum_prog)
         .expect_err("returning record for enum return type must fail THIR");
     assert!(
-        nominal_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
-        "expected E-TYP-MISMATCH for record vs enum, got: {nominal_diags:?}"
+        nominal_diags.iter().any(|d| d.code == ERR_E_TYP_MISMATCH),
+        "expected {ERR_E_TYP_MISMATCH} for record vs enum, got: {nominal_diags:?}"
     );
 
     let wrong_enum_arm_src = r#"
@@ -500,8 +520,8 @@ fn test_record_and_enum_type_mismatches() {
     let arm_diags = check_program_to_thir(&wrong_arm_prog)
         .expect_err("match arm from wrong enum must fail THIR");
     assert!(
-        arm_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
-        "expected E-TYP-MISMATCH for wrong enum match arm, got: {arm_diags:?}"
+        arm_diags.iter().any(|d| d.code == ERR_E_TYP_MISMATCH),
+        "expected {ERR_E_TYP_MISMATCH} for wrong enum match arm, got: {arm_diags:?}"
     );
 }
 
@@ -517,8 +537,8 @@ fn test_stage3_thir_invokes_native_final_paradigm_bridge() {
     assert!(
         rtti_diags
             .iter()
-            .any(|d| d.code == "E-TYP-NO-RUNTIME-TYPE-INSPECT"),
-        "expected E-TYP-NO-RUNTIME-TYPE-INSPECT, got: {rtti_diags:?}"
+            .any(|d| d.code == ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT),
+        "expected {ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT}, got: {rtti_diags:?}"
     );
 
     let paradigm_src = r#"
@@ -537,14 +557,14 @@ fn test_stage3_thir_invokes_native_final_paradigm_bridge() {
     let diags =
         check_program_to_thir(&paradigm_prog).expect_err("paradigm violations must fail THIR");
     let codes: BTreeSet<&str> = diags.iter().map(|d| d.code.as_str()).collect();
-    assert!(codes.contains("E-TYP-LET-MISMATCH"), "got: {codes:?}");
-    assert!(codes.contains("E-TYP-COND-NOT-BOOL"), "got: {codes:?}");
+    assert!(codes.contains(ERR_E_TYP_LET_MISMATCH), "got: {codes:?}");
+    assert!(codes.contains(ERR_E_TYP_COND_NOT_BOOL), "got: {codes:?}");
     assert!(
-        codes.contains("E-TYP-WHEN-BRANCH-MISMATCH"),
+        codes.contains(ERR_E_TYP_WHEN_BRANCH_MISMATCH),
         "got: {codes:?}"
     );
-    assert!(codes.contains("E-TYP-REDUNDANT-ARM"), "got: {codes:?}");
-    assert!(codes.contains("E-TYP-NON-EXHAUSTIVE"), "got: {codes:?}");
+    assert!(codes.contains(ERR_E_TYP_REDUNDANT_ARM), "got: {codes:?}");
+    assert!(codes.contains(ERR_E_TYP_NON_EXHAUSTIVE), "got: {codes:?}");
 }
 
 #[test]

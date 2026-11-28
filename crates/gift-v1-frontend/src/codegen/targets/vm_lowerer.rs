@@ -7,13 +7,31 @@ use crate::ir_core::*;
 use gift_vm::Instr;
 use std::collections::BTreeMap;
 
+// Centralized VM lowerer diagnostic codes (runtime/lowering-only, not in static SSOT catalog).
+const ERR_CHK_FAILED: &str = "E-CHK-FAILED";
+const ERR_NAM_UNDEFINED: &str = "E-NAM-UNDEFINED";
+const ERR_TYP_UNKNOWN_VARIANT: &str = "E-TYP-UNKNOWN-VARIANT";
+const ERR_VER_DIV_ZERO: &str = "E-VER-DIV-ZERO";
+const ERR_VM_ARITH_OVERFLOW: &str = "E-VM-ARITH-OVERFLOW";
+const ERR_VM_CODE_LIMIT: &str = "E-VM-CODE-LIMIT";
+const ERR_VM_EFFECTFUL: &str = "E-VM-EFFECTFUL";
+const ERR_VM_EFFECTFUL_MAIN: &str = "E-VM-EFFECTFUL-MAIN";
+const ERR_VM_MAIN_SIG: &str = "E-VM-MAIN-SIG";
+const ERR_VM_NO_MAIN: &str = "E-VM-NO-MAIN";
+const ERR_VM_RECURSION: &str = "E-VM-RECURSION";
+const ERR_VM_REG_OVERFLOW: &str = "E-VM-REG-OVERFLOW";
+const ERR_VM_UNSUPPORTED_CMP: &str = "E-VM-UNSUPPORTED-CMP";
+const ERR_VM_UNSUPPORTED_DIV: &str = "E-VM-UNSUPPORTED-DIV";
+const ERR_VM_UNSUPPORTED_RECORD: &str = "E-VM-UNSUPPORTED-RECORD";
+const ERR_VM_UNSUPPORTED_STR: &str = "E-VM-UNSUPPORTED-STR";
+
 /// Compile `fn main() -> Int` (including `let`, checked/standard arithmetic,
 /// `if`/`else`, and non-recursive helper calls) into real `gift_vm::Instr`
 /// bytecode ending with `Instr::Ret { reg: 0 }`.
 pub fn lower_main_to_vm(prog: &Program) -> Result<Vec<Instr>, FrontendDiag> {
     if let Err(diags) = check_program(prog) {
         return Err(diags.into_iter().next().unwrap_or_else(|| {
-            FrontendDiag::new("E-CHK-FAILED", "static check failed", Span::zero())
+            FrontendDiag::new(ERR_CHK_FAILED, "static check failed", Span::zero())
         }));
     }
 
@@ -24,7 +42,7 @@ pub fn lower_main_to_vm(prog: &Program) -> Result<Vec<Instr>, FrontendDiag> {
 
     let Some(&main_fn) = fns.get("main") else {
         return Err(FrontendDiag::new(
-            "E-VM-NO-MAIN",
+            ERR_VM_NO_MAIN,
             "program does not define `fn main() -> Int`",
             Span::zero(),
         ));
@@ -32,7 +50,7 @@ pub fn lower_main_to_vm(prog: &Program) -> Result<Vec<Instr>, FrontendDiag> {
 
     if !main_fn.params.is_empty() || main_fn.ret_ty != Type::Int {
         return Err(FrontendDiag::new(
-            "E-VM-MAIN-SIG",
+            ERR_VM_MAIN_SIG,
             "`fn main` must have signature `fn main() -> Int`",
             main_fn.span,
         ));
@@ -40,7 +58,7 @@ pub fn lower_main_to_vm(prog: &Program) -> Result<Vec<Instr>, FrontendDiag> {
 
     if !main_fn.effects.is_empty() {
         return Err(FrontendDiag::new(
-            "E-VM-EFFECTFUL-MAIN",
+            ERR_VM_EFFECTFUL_MAIN,
             "cannot lower effectful `main` directly to pure `gift-vm` bytecode",
             main_fn.span,
         ));
@@ -85,7 +103,7 @@ impl<'a> VmLowerer<'a> {
         let r = self.next_reg;
         self.next_reg = self.next_reg.checked_add(1).ok_or_else(|| {
             FrontendDiag::new(
-                "E-VM-REG-OVERFLOW",
+                ERR_VM_REG_OVERFLOW,
                 "register allocation exceeded u16::MAX",
                 Span::zero(),
             )
@@ -134,7 +152,7 @@ impl<'a> VmLowerer<'a> {
                 Stmt::Assign { name, value, span } => {
                     let Some((target_reg, _)) = self.lookup_var(name) else {
                         return Err(FrontendDiag::new(
-                            "E-NAM-UNDEFINED",
+                            ERR_NAM_UNDEFINED,
                             format!("undefined variable `{name}` during VM assignment lowering"),
                             *span,
                         ));
@@ -169,7 +187,7 @@ impl<'a> VmLowerer<'a> {
 
                     let loop_start = u32::try_from(self.code.len()).map_err(|_| {
                         FrontendDiag::new(
-                            "E-VM-CODE-LIMIT",
+                            ERR_VM_CODE_LIMIT,
                             "VM bytecode length exceeded u32::MAX",
                             Span::zero(),
                         )
@@ -251,14 +269,14 @@ impl<'a> VmLowerer<'a> {
                 Ok(Some(v))
             }
             Expr::StrLit(_) => Err(FrontendDiag::new(
-                "E-VM-UNSUPPORTED-STR",
+                ERR_VM_UNSUPPORTED_STR,
                 "string literals cannot be lowered to `gift-vm` integer registers",
                 Span::zero(),
             )),
             Expr::Var(name) => {
                 let Some((src, known)) = self.lookup_var(name) else {
                     return Err(FrontendDiag::new(
-                        "E-NAM-UNDEFINED",
+                        ERR_NAM_UNDEFINED,
                         format!("undefined variable `{name}` during VM lowering"),
                         Span::zero(),
                     ));
@@ -323,8 +341,8 @@ impl<'a> VmLowerer<'a> {
                         if let (Some(a), Some(b)) = (v1, v2) {
                             if b == 0 {
                                 return Err(FrontendDiag::new(
-                                    "E-VER-DIV-ZERO",
-                                    "E-VER-DIV-ZERO: division or modulo by zero during VM lowering",
+                                    ERR_VER_DIV_ZERO,
+                                    format!("{ERR_VER_DIV_ZERO}: division or modulo by zero during VM lowering"),
                                     Span::zero(),
                                 ));
                             }
@@ -335,7 +353,7 @@ impl<'a> VmLowerer<'a> {
                             };
                             let Some(val) = res else {
                                 return Err(FrontendDiag::new(
-                                    "E-VM-ARITH-OVERFLOW",
+                                    ERR_VM_ARITH_OVERFLOW,
                                     "checked division/modulo overflowed i128",
                                     Span::zero(),
                                 ));
@@ -344,7 +362,7 @@ impl<'a> VmLowerer<'a> {
                             Ok(Some(val))
                         } else {
                             Err(FrontendDiag::new(
-                                "E-VM-UNSUPPORTED-DIV",
+                                ERR_VM_UNSUPPORTED_DIV,
                                 "division/modulo on non-static register values is not supported by gift-vm ISA",
                                 Span::zero(),
                             ))
@@ -449,7 +467,7 @@ impl<'a> VmLowerer<'a> {
                             Ok(Some(iv))
                         } else {
                             Err(FrontendDiag::new(
-                                "E-VM-UNSUPPORTED-CMP",
+                                ERR_VM_UNSUPPORTED_CMP,
                                 "ordering comparison on non-static register values is not supported by gift-vm ISA",
                                 Span::zero(),
                             ))
@@ -482,7 +500,7 @@ impl<'a> VmLowerer<'a> {
             Expr::Call { name, args } => {
                 if self.call_stack.iter().any(|f| f == name) {
                     return Err(FrontendDiag::new(
-                        "E-VM-RECURSION",
+                        ERR_VM_RECURSION,
                         format!(
                             "recursive call to `{name}` cannot be inlined into straight-line gift-vm bytecode"
                         ),
@@ -491,7 +509,7 @@ impl<'a> VmLowerer<'a> {
                 }
                 let Some(&callee) = self.fns.get(name) else {
                     return Err(FrontendDiag::new(
-                        "E-NAM-UNDEFINED",
+                        ERR_NAM_UNDEFINED,
                         format!("undefined function `{name}` during VM lowering"),
                         Span::zero(),
                     ));
@@ -519,21 +537,21 @@ impl<'a> VmLowerer<'a> {
             Expr::Perform {
                 effect_name, op, ..
             } => Err(FrontendDiag::new(
-                "E-VM-EFFECTFUL",
+                ERR_VM_EFFECTFUL,
                 format!(
                     "cannot lower effect perform `{effect_name}.{op}` to pure gift-vm bytecode"
                 ),
                 Span::zero(),
             )),
             Expr::RecordLit { type_name, .. } => Err(FrontendDiag::new(
-                "E-VM-UNSUPPORTED-RECORD",
+                ERR_VM_UNSUPPORTED_RECORD,
                 format!(
                     "record literal `{type_name}` cannot be lowered to scalar gift-vm registers"
                 ),
                 Span::zero(),
             )),
             Expr::FieldAccess { field, .. } => Err(FrontendDiag::new(
-                "E-VM-UNSUPPORTED-RECORD",
+                ERR_VM_UNSUPPORTED_RECORD,
                 format!(
                     "record field access `.{field}` cannot be lowered to scalar gift-vm registers"
                 ),
@@ -542,14 +560,14 @@ impl<'a> VmLowerer<'a> {
             Expr::EnumVariant { enum_name, variant } => {
                 let Some(&en) = self.enums.get(enum_name) else {
                     return Err(FrontendDiag::new(
-                        "E-TYP-UNKNOWN-VARIANT",
+                        ERR_TYP_UNKNOWN_VARIANT,
                         format!("unknown enum `{enum_name}` during VM lowering"),
                         Span::zero(),
                     ));
                 };
                 let Some(tag) = en.variants.iter().position(|v| v == variant) else {
                     return Err(FrontendDiag::new(
-                        "E-TYP-UNKNOWN-VARIANT",
+                        ERR_TYP_UNKNOWN_VARIANT,
                         format!("unknown variant `{enum_name}.{variant}` during VM lowering"),
                         Span::zero(),
                     ));
@@ -567,14 +585,14 @@ impl<'a> VmLowerer<'a> {
                 for arm in arms {
                     let Some(&en) = self.enums.get(&arm.enum_name) else {
                         return Err(FrontendDiag::new(
-                            "E-TYP-UNKNOWN-VARIANT",
+                            ERR_TYP_UNKNOWN_VARIANT,
                             format!("unknown enum `{}` during VM lowering", arm.enum_name),
                             arm.span,
                         ));
                     };
                     let Some(tag_idx) = en.variants.iter().position(|v| v == &arm.variant) else {
                         return Err(FrontendDiag::new(
-                            "E-TYP-UNKNOWN-VARIANT",
+                            ERR_TYP_UNKNOWN_VARIANT,
                             format!(
                                 "unknown variant `{}.{}` during VM lowering",
                                 arm.enum_name, arm.variant

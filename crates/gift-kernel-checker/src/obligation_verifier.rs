@@ -26,6 +26,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+// Centralized canonical diagnostic code table (SSOT within this module).
+pub const ERR_VER_MEASURE_NOT_DECREASING: &str = "E-VER-MEASURE-NOT-DECREASING";
+pub const ERR_INV_ALWAYS_UNPROVEN: &str = "E-INV-ALWAYS-UNPROVEN";
+pub const ERR_INV_KEEP_FRAME_BROKEN: &str = "E-INV-KEEP-FRAME-BROKEN";
+pub const ERR_INV_NEVER_REACHABLE: &str = "E-INV-NEVER-REACHABLE";
+pub const ERR_CONSTRUCT_INVARIANT: &str = "E-CONSTRUCT-INVARIANT";
+pub const ERR_VER_NONLINEAR_UNPROVED: &str = "E-VER-NONLINEAR-UNPROVED";
+
 /// Kind of kernel obligation checked by the Wall 2 obligation verifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -248,7 +256,7 @@ pub fn verify_termination_measure(
         || obligation.prev_measure.len() != obligation.next_measure.len()
     {
         return Err(KernelCheckDiagnostic::new(
-            "E-VER-MEASURE-NOT-DECREASING",
+            ERR_VER_MEASURE_NOT_DECREASING,
             &obligation.loop_name,
             "termination measure tuple must be non-empty with matching pre/post arity",
             None,
@@ -277,7 +285,7 @@ pub fn verify_termination_measure(
         for (idx, (&p, &n)) in prev.iter().zip(next.iter()).enumerate() {
             if p < 0 || n < 0 {
                 return Err(KernelCheckDiagnostic::new(
-                    "E-VER-MEASURE-NOT-DECREASING",
+                    ERR_VER_MEASURE_NOT_DECREASING,
                     &obligation.loop_name,
                     format!(
                         "measure component {idx} violates well-foundedness (>= 0): prev={p}, next={n}"
@@ -293,7 +301,7 @@ pub fn verify_termination_measure(
             .is_some_and(|(p, n)| n < p);
         if !strictly_decreased {
             return Err(KernelCheckDiagnostic::new(
-                "E-VER-MEASURE-NOT-DECREASING",
+                ERR_VER_MEASURE_NOT_DECREASING,
                 &obligation.loop_name,
                 format!(
                     "termination measure failed strict lexicographic decrease: prev={prev:?}, next={next:?}"
@@ -308,7 +316,7 @@ pub fn verify_termination_measure(
     if let Some(dag) = &obligation.proof_dag {
         let receipt = verify_gfc1_proof(dag).map_err(|err| {
             KernelCheckDiagnostic::new(
-                "E-VER-MEASURE-NOT-DECREASING",
+                ERR_VER_MEASURE_NOT_DECREASING,
                 &obligation.loop_name,
                 "termination measure GFC1 v2 proof certificate was rejected by Wall 2 kernel",
                 Some(err.to_string()),
@@ -333,7 +341,7 @@ pub fn verify_termination_measure(
         };
         if !valid_target {
             return Err(KernelCheckDiagnostic::new(
-                "E-VER-MEASURE-NOT-DECREASING",
+                ERR_VER_MEASURE_NOT_DECREASING,
                 &obligation.loop_name,
                 "termination proof target must derive Bot or strict decrease (m_next + 1 <= m_prev)",
                 None,
@@ -342,7 +350,7 @@ pub fn verify_termination_measure(
         verified_proof_steps = receipt.step_count;
     } else if !concrete_verified {
         return Err(KernelCheckDiagnostic::new(
-            "E-VER-MEASURE-NOT-DECREASING",
+            ERR_VER_MEASURE_NOT_DECREASING,
             &obligation.loop_name,
             "symbolic termination measure lacks a verified GFC1 v2 strict-decrease proof",
             None,
@@ -379,7 +387,7 @@ pub fn verify_keep_frame(
         checked_states = 1;
         if pre_val != post_val {
             return Err(KernelCheckDiagnostic::new(
-                "E-INV-KEEP-FRAME-BROKEN",
+                ERR_INV_KEEP_FRAME_BROKEN,
                 &subject,
                 format!(
                     "keep frame `{}` mutated across transition `{}`: pre={pre_val}, post={post_val}",
@@ -395,7 +403,7 @@ pub fn verify_keep_frame(
     if let Some(dag) = &obligation.proof_dag {
         let receipt = verify_gfc1_proof(dag).map_err(|err| {
             KernelCheckDiagnostic::new(
-                "E-INV-KEEP-FRAME-BROKEN",
+                ERR_INV_KEEP_FRAME_BROKEN,
                 &subject,
                 format!(
                     "keep frame `{}` GFC1 v2 preservation proof was rejected by Wall 2 kernel",
@@ -411,7 +419,7 @@ pub fn verify_keep_frame(
                 == GfcFormula::Eq(obligation.post_expr.clone(), obligation.pre_expr.clone());
         if !valid_target {
             return Err(KernelCheckDiagnostic::new(
-                "E-INV-KEEP-FRAME-BROKEN",
+                ERR_INV_KEEP_FRAME_BROKEN,
                 &subject,
                 "keep frame proof target does not establish pre_expr == post_expr or Bot refutation",
                 None,
@@ -420,7 +428,7 @@ pub fn verify_keep_frame(
         verified_proof_steps = receipt.step_count;
     } else if obligation.pre_expr != obligation.post_expr && !concrete_preserved {
         return Err(KernelCheckDiagnostic::new(
-            "E-INV-KEEP-FRAME-BROKEN",
+            ERR_INV_KEEP_FRAME_BROKEN,
             &subject,
             format!(
                 "keep frame `{}` preservation across `{}` is unproved without a GFC1 v2 certificate",
@@ -452,7 +460,7 @@ pub fn verify_never_invariant(
 
     if obligation.forbidden_predicate == GfcFormula::Top {
         return Err(KernelCheckDiagnostic::new(
-            "E-INV-NEVER-REACHABLE",
+            ERR_INV_NEVER_REACHABLE,
             &subject,
             format!(
                 "forbidden `never` predicate `{}` is trivially satisfiable (Top)",
@@ -467,7 +475,7 @@ pub fn verify_never_invariant(
         match eval_formula(&obligation.forbidden_predicate, state_env) {
             Some(true) => {
                 return Err(KernelCheckDiagnostic::new(
-                    "E-INV-NEVER-REACHABLE",
+                    ERR_INV_NEVER_REACHABLE,
                     &subject,
                     format!(
                         "forbidden `never` invariant `{}` is reachable at state index {idx} in transition `{}`",
@@ -487,7 +495,7 @@ pub fn verify_never_invariant(
     if let Some(dag) = &obligation.refutation_proof {
         let receipt = verify_gfc1_proof(dag).map_err(|err| {
             KernelCheckDiagnostic::new(
-                "E-INV-NEVER-REACHABLE",
+                ERR_INV_NEVER_REACHABLE,
                 &subject,
                 format!(
                     "unreachability refutation proof for `never` invariant `{}` was rejected by Wall 2 kernel",
@@ -498,7 +506,7 @@ pub fn verify_never_invariant(
         })?;
         if receipt.verified_target != GfcFormula::Bot {
             return Err(KernelCheckDiagnostic::new(
-                "E-INV-NEVER-REACHABLE",
+                ERR_INV_NEVER_REACHABLE,
                 &subject,
                 "refutation proof for `never` invariant must derive Bot",
                 None,
@@ -507,7 +515,7 @@ pub fn verify_never_invariant(
         verified_proof_steps = receipt.step_count;
     } else if obligation.forbidden_predicate != GfcFormula::Bot && !all_concrete_refuted {
         return Err(KernelCheckDiagnostic::new(
-            "E-INV-NEVER-REACHABLE",
+            ERR_INV_NEVER_REACHABLE,
             &subject,
             format!(
                 "unreachability of `never` invariant `{}` is unproved without a GFC1 v2 Bot refutation",
@@ -541,7 +549,7 @@ pub fn verify_constructor_invariants(
             Some(true) => {}
             Some(false) => {
                 return Err(KernelCheckDiagnostic::new(
-                    "E-CONSTRUCT-INVARIANT",
+                    ERR_CONSTRUCT_INVARIANT,
                     &subject,
                     format!(
                         "constructor for `{}` violates `always` invariant #{idx} (`{}`)",
@@ -561,7 +569,7 @@ pub fn verify_constructor_invariants(
             Some(false) => {}
             Some(true) => {
                 return Err(KernelCheckDiagnostic::new(
-                    "E-CONSTRUCT-INVARIANT",
+                    ERR_CONSTRUCT_INVARIANT,
                     &subject,
                     format!(
                         "constructor for `{}` violates `never` invariant #{idx} (`{}`)",
@@ -580,7 +588,7 @@ pub fn verify_constructor_invariants(
     if let Some(dag) = &obligation.proof_dag {
         let receipt = verify_gfc1_proof(dag).map_err(|err| {
             KernelCheckDiagnostic::new(
-                "E-CONSTRUCT-INVARIANT",
+                ERR_CONSTRUCT_INVARIANT,
                 &subject,
                 format!(
                     "constructor invariant GFC1 v2 proof for `{}` was rejected by Wall 2 kernel",
@@ -592,7 +600,7 @@ pub fn verify_constructor_invariants(
         verified_proof_steps = receipt.step_count;
     } else if has_symbolic {
         return Err(KernelCheckDiagnostic::new(
-            "E-CONSTRUCT-INVARIANT",
+            ERR_CONSTRUCT_INVARIANT,
             &subject,
             format!(
                 "symbolic constructor invariant `{}` for `{}` is unproved without a GFC1 v2 certificate",
@@ -681,7 +689,7 @@ pub fn verify_always_invariant(
 
     if obligation.invariant_predicate == GfcFormula::Bot {
         return Err(KernelCheckDiagnostic::new(
-            "E-INV-ALWAYS-UNPROVEN",
+            ERR_INV_ALWAYS_UNPROVEN,
             &subject,
             format!(
                 "`always` invariant `{}` is trivially unsatisfiable (Bot)",
@@ -697,7 +705,7 @@ pub fn verify_always_invariant(
             Some(true) => {}
             Some(false) => {
                 return Err(KernelCheckDiagnostic::new(
-                    "E-INV-ALWAYS-UNPROVEN",
+                    ERR_INV_ALWAYS_UNPROVEN,
                     &subject,
                     format!(
                         "`always` invariant `{}` violated at post-state index {idx} in transition `{}`",
@@ -716,7 +724,7 @@ pub fn verify_always_invariant(
     if let Some(dag) = &obligation.proof_dag {
         let receipt = verify_gfc1_proof(dag).map_err(|err| {
             KernelCheckDiagnostic::new(
-                "E-INV-ALWAYS-UNPROVEN",
+                ERR_INV_ALWAYS_UNPROVEN,
                 &subject,
                 format!(
                     "`always` invariant `{}` GFC1 v2 proof was rejected by Wall 2 kernel",
@@ -729,7 +737,7 @@ pub fn verify_always_invariant(
             || receipt.verified_target == obligation.invariant_predicate;
         if !valid_target {
             return Err(KernelCheckDiagnostic::new(
-                "E-INV-ALWAYS-UNPROVEN",
+                ERR_INV_ALWAYS_UNPROVEN,
                 &subject,
                 "always invariant proof target must derive the invariant predicate or Bot refutation",
                 None,
@@ -738,7 +746,7 @@ pub fn verify_always_invariant(
         verified_proof_steps = receipt.step_count;
     } else if obligation.invariant_predicate != GfcFormula::Top && !all_concrete_proved {
         return Err(KernelCheckDiagnostic::new(
-            "E-INV-ALWAYS-UNPROVEN",
+            ERR_INV_ALWAYS_UNPROVEN,
             &subject,
             format!(
                 "`always` invariant `{}` across `{}` could not be discharged without a GFC1 v2 proof",
@@ -780,7 +788,7 @@ pub fn verify_nonlinear_arithmetic(
         checked_states = 1;
         if !holds {
             return Err(KernelCheckDiagnostic::new(
-                "E-VER-NONLINEAR-UNPROVED",
+                ERR_VER_NONLINEAR_UNPROVED,
                 &subject,
                 format!(
                     "HB-01: nonlinear arithmetic obligation `{}` falsified under concrete witness in `{}`",
@@ -795,7 +803,7 @@ pub fn verify_nonlinear_arithmetic(
     if let Some(dag) = &obligation.proof_dag {
         let receipt = verify_gfc1_proof(dag).map_err(|err| {
             KernelCheckDiagnostic::new(
-                "E-VER-NONLINEAR-UNPROVED",
+                ERR_VER_NONLINEAR_UNPROVED,
                 &subject,
                 format!(
                     "HB-01: QF_NIA nonlinear expression `{}` GFC1 v2 proof was rejected by Wall 2 kernel",
@@ -808,7 +816,7 @@ pub fn verify_nonlinear_arithmetic(
             || receipt.verified_target == obligation.formula;
         if !valid_target {
             return Err(KernelCheckDiagnostic::new(
-                "E-VER-NONLINEAR-UNPROVED",
+                ERR_VER_NONLINEAR_UNPROVED,
                 &subject,
                 "HB-01: nonlinear arithmetic proof target must derive the formula or Bot refutation",
                 None,
@@ -817,7 +825,7 @@ pub fn verify_nonlinear_arithmetic(
         verified_proof_steps = receipt.step_count;
     } else if is_nonlinear && !obligation.has_explicit_guard_or_round {
         return Err(KernelCheckDiagnostic::new(
-            "E-VER-NONLINEAR-UNPROVED",
+            ERR_VER_NONLINEAR_UNPROVED,
             &subject,
             format!(
                 "HB-01: QF_NIA nonlinear expression `{}` in `{}` is unproved; add explicit guard, round, or verified GFC1 v2 proof",
@@ -890,7 +898,7 @@ mod tests {
         };
         let err = verify_termination_measure(&stagnant)
             .expect_err("non-decreasing measure must emit E-VER-MEASURE-NOT-DECREASING");
-        assert_eq!(err.code, "E-VER-MEASURE-NOT-DECREASING");
+        assert_eq!(err.code, ERR_VER_MEASURE_NOT_DECREASING);
 
         let negative = TerminationObligation {
             loop_name: "negative_measure_loop".to_string(),
@@ -901,7 +909,7 @@ mod tests {
         };
         let err_neg = verify_termination_measure(&negative)
             .expect_err("negative measure must emit E-VER-MEASURE-NOT-DECREASING");
-        assert_eq!(err_neg.code, "E-VER-MEASURE-NOT-DECREASING");
+        assert_eq!(err_neg.code, ERR_VER_MEASURE_NOT_DECREASING);
 
         let bad_proof = TerminationObligation {
             loop_name: "hole_loop".to_string(),
@@ -912,7 +920,7 @@ mod tests {
         };
         let err_hole = verify_termination_measure(&bad_proof)
             .expect_err("TrustHole termination proof must emit E-VER-MEASURE-NOT-DECREASING");
-        assert_eq!(err_hole.code, "E-VER-MEASURE-NOT-DECREASING");
+        assert_eq!(err_hole.code, ERR_VER_MEASURE_NOT_DECREASING);
         assert!(err_hole.proof_error.is_some());
     }
 
@@ -953,7 +961,7 @@ mod tests {
         };
         let err = verify_keep_frame(&broken)
             .expect_err("mutated keep frame must emit E-INV-KEEP-FRAME-BROKEN");
-        assert_eq!(err.code, "E-INV-KEEP-FRAME-BROKEN");
+        assert_eq!(err.code, ERR_INV_KEEP_FRAME_BROKEN);
 
         let unproved_symbolic = KeepFrameObligation {
             transition_name: "transfer".to_string(),
@@ -965,7 +973,7 @@ mod tests {
         };
         let err_unproved = verify_keep_frame(&unproved_symbolic)
             .expect_err("unproved symbolic keep frame must emit E-INV-KEEP-FRAME-BROKEN");
-        assert_eq!(err_unproved.code, "E-INV-KEEP-FRAME-BROKEN");
+        assert_eq!(err_unproved.code, ERR_INV_KEEP_FRAME_BROKEN);
     }
 
     #[test]
@@ -1024,7 +1032,7 @@ mod tests {
         };
         let err = verify_never_invariant(&reachable)
             .expect_err("reachable forbidden state must emit E-INV-NEVER-REACHABLE");
-        assert_eq!(err.code, "E-INV-NEVER-REACHABLE");
+        assert_eq!(err.code, ERR_INV_NEVER_REACHABLE);
     }
 
     #[test]
@@ -1056,7 +1064,7 @@ mod tests {
         };
         let err_always = verify_constructor_invariants(&bad_always)
             .expect_err("WriteLease(token: 0) must emit E-CONSTRUCT-INVARIANT");
-        assert_eq!(err_always.code, "E-CONSTRUCT-INVARIANT");
+        assert_eq!(err_always.code, ERR_CONSTRUCT_INVARIANT);
 
         let bad_never = ConstructorInvariantObligation {
             type_name: "WriteLease".to_string(),
@@ -1068,7 +1076,7 @@ mod tests {
         };
         let err_never = verify_constructor_invariants(&bad_never)
             .expect_err("constructor satisfying never invariant must emit E-CONSTRUCT-INVARIANT");
-        assert_eq!(err_never.code, "E-CONSTRUCT-INVARIANT");
+        assert_eq!(err_never.code, ERR_CONSTRUCT_INVARIANT);
 
         let unproved_symbolic = ConstructorInvariantObligation {
             type_name: "WriteLease".to_string(),
@@ -1083,7 +1091,7 @@ mod tests {
         };
         let err_sym = verify_constructor_invariants(&unproved_symbolic)
             .expect_err("unproved symbolic constructor invariant must emit E-CONSTRUCT-INVARIANT");
-        assert_eq!(err_sym.code, "E-CONSTRUCT-INVARIANT");
+        assert_eq!(err_sym.code, ERR_CONSTRUCT_INVARIANT);
     }
 
     #[test]
@@ -1121,7 +1129,7 @@ mod tests {
         };
         let err_violated = verify_always_invariant(&violated)
             .expect_err("violated always invariant must emit E-INV-ALWAYS-UNPROVEN");
-        assert_eq!(err_violated.code, "E-INV-ALWAYS-UNPROVEN");
+        assert_eq!(err_violated.code, ERR_INV_ALWAYS_UNPROVEN);
 
         let unproved_symbolic = AlwaysInvariantObligation {
             transition_name: "withdraw".to_string(),
@@ -1132,7 +1140,7 @@ mod tests {
         };
         let err_unproved = verify_always_invariant(&unproved_symbolic)
             .expect_err("unproved symbolic always invariant must emit E-INV-ALWAYS-UNPROVEN");
-        assert_eq!(err_unproved.code, "E-INV-ALWAYS-UNPROVEN");
+        assert_eq!(err_unproved.code, ERR_INV_ALWAYS_UNPROVEN);
     }
 
     #[test]
@@ -1152,7 +1160,7 @@ mod tests {
         };
         let err = verify_nonlinear_arithmetic(&unproved)
             .expect_err("unproved QF_NIA product must emit E-VER-NONLINEAR-UNPROVED");
-        assert_eq!(err.code, "E-VER-NONLINEAR-UNPROVED");
+        assert_eq!(err.code, ERR_VER_NONLINEAR_UNPROVED);
 
         let bad_proof = NonlinearArithmeticObligation {
             context_name: "settle_order".to_string(),
@@ -1164,7 +1172,7 @@ mod tests {
         };
         let err_hole = verify_nonlinear_arithmetic(&bad_proof)
             .expect_err("TrustHole nonlinear proof must emit E-VER-NONLINEAR-UNPROVED");
-        assert_eq!(err_hole.code, "E-VER-NONLINEAR-UNPROVED");
+        assert_eq!(err_hole.code, ERR_VER_NONLINEAR_UNPROVED);
         assert!(err_hole.proof_error.is_some());
 
         let guarded = NonlinearArithmeticObligation {

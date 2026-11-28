@@ -14,6 +14,25 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
+use gift_v1_frontend::diagnostic_catalog_ssot::ERR_E_IO_READ;
+
+const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
+const ERR_E_CLI_USAGE: &str = "E-CLI-USAGE";
+const ERR_E_COMPOSE_COHERENCE: &str = "E-COMPOSE-COHERENCE";
+const ERR_E_COMPOSE_GEN: &str = "E-COMPOSE-GEN";
+const ERR_E_EMIT_TARGETS_CHECK: &str = "E-EMIT-TARGETS-CHECK";
+const ERR_E_EMIT_TARGETS_LOWER: &str = "E-EMIT-TARGETS-LOWER";
+const ERR_E_GFTREC01_DECODE: &str = "E-GFTREC01-DECODE";
+const ERR_E_GFTREC01_INIT: &str = "E-GFTREC01-INIT";
+const ERR_E_GFTREC01_SEEK: &str = "E-GFTREC01-SEEK";
+const ERR_E_GFTREC01_VERIFY: &str = "E-GFTREC01-VERIFY";
+const ERR_E_IO_MKDIR: &str = "E-IO-MKDIR";
+const ERR_E_IO_WRITE: &str = "E-IO-WRITE";
+const ERR_E_MANIFEST_JSON: &str = "E-MANIFEST-JSON";
+const ERR_E_MANIFEST_PARSE: &str = "E-MANIFEST-PARSE";
+const ERR_E_MANIFEST_WHEEL: &str = "E-MANIFEST-WHEEL";
+const ERR_E_NOSTD_STACK_BUDGET: &str = "E-NOSTD-STACK-BUDGET";
+const ERR_E_P1_ATLAS: &str = "E-P1-ATLAS";
 use gift_ops::composition_root_gen::{
     GiftManifest, PortBinding, RequiredPort, TargetProfile, generate_hidden_cargo_workspace,
     verify_port_coherence,
@@ -59,7 +78,7 @@ fn emit_json_envelope<T: Serialize>(
             exit_code.as_i32()
         }
         Err(err) => {
-            eprintln!("E-CLI-JSON: failed to serialize `{command}` envelope: {err}");
+            eprintln!("{}: failed to serialize `{command}` envelope: {err}", ERR_E_CLI_JSON);
             GiftExitCode::UsageOrIo.as_i32()
         }
     }
@@ -110,7 +129,7 @@ fn read_p1_input(
     let Some(path) = file_path else {
         return Err((
             None,
-            "E-CLI-USAGE",
+            ERR_E_CLI_USAGE,
             format!("{cmd_name}: missing <file.gift> or --inline <source>"),
         ));
     };
@@ -124,8 +143,8 @@ fn read_p1_input(
         Ok(content) => Ok((stem, content)),
         Err(err) => Err((
             Some(path.display().to_string()),
-            "E-IO-READ",
-            format!("E-IO-READ: failed to read `{}`: {err}", path.display()),
+            ERR_E_IO_READ,
+            format!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display()),
         )),
     }
 }
@@ -134,13 +153,13 @@ fn write_artifact_file(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| {
             format!(
-                "E-IO-MKDIR: failed to create directory `{}`: {err}",
+                "{}: failed to create directory `{}`: {err}", ERR_E_IO_MKDIR,
                 parent.display()
             )
         })?;
     }
     fs::write(path, content)
-        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", path.display()))
+        .map_err(|err| format!("{}: failed to write `{}`: {err}", ERR_E_IO_WRITE, path.display()))
 }
 
 // ============================================================================
@@ -200,7 +219,7 @@ fn parse_gift_manifest_file(
 ) -> Result<(GiftManifest, Vec<RequiredPort>), String> {
     if raw.trim_start().starts_with('{') {
         let mut manifest: GiftManifest = serde_json::from_str(raw)
-            .map_err(|err| format!("E-MANIFEST-JSON: failed to parse manifest JSON: {err}"))?;
+            .map_err(|err| format!("{}: failed to parse manifest JSON: {err}", ERR_E_MANIFEST_JSON))?;
         if let Some(profile) = profile_override {
             manifest.profile = profile;
         }
@@ -258,7 +277,8 @@ fn parse_gift_manifest_file(
     for (port_name, capability) in port_caps {
         let Some(binding) = PortBinding::for_port_from_default(&port_name, &capability) else {
             return Err(format!(
-                "E-MANIFEST-WHEEL: unknown default capability `{capability}` for port `{port_name}`"
+                "{}: unknown default capability `{capability}` for port `{port_name}`",
+                ERR_E_MANIFEST_WHEEL
             ));
         };
         let zone = binding.zone;
@@ -297,7 +317,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                         "compose-root",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         "compose-root: missing path after --manifest".to_owned(),
                         GiftExitCode::UsageOrIo,
                     );
@@ -311,7 +331,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                         "compose-root",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         "compose-root: missing value after --profile".to_owned(),
                         GiftExitCode::UsageOrIo,
                     );
@@ -323,7 +343,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                             "compose-root",
                             want_json,
                             None,
-                            "E-CLI-USAGE",
+                            ERR_E_CLI_USAGE,
                             format!("compose-root: {err}"),
                             GiftExitCode::UsageOrIo,
                         );
@@ -337,7 +357,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                         "compose-root",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         format!("compose-root: missing directory after `{arg}`"),
                         GiftExitCode::UsageOrIo,
                     );
@@ -350,7 +370,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                     "compose-root",
                     want_json,
                     None,
-                    "E-CLI-USAGE",
+                    ERR_E_CLI_USAGE,
                     format!("compose-root: unknown option `{flag}`"),
                     GiftExitCode::UsageOrIo,
                 );
@@ -361,7 +381,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                         "compose-root",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         format!("compose-root: unexpected extra argument `{pos}`"),
                         GiftExitCode::UsageOrIo,
                     );
@@ -381,9 +401,9 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                 "compose-root",
                 json,
                 Some(manifest_display),
-                "E-IO-READ",
+                ERR_E_IO_READ,
                 format!(
-                    "E-IO-READ: failed to read `{}`: {err}",
+                    "{}: failed to read `{}`: {err}", ERR_E_IO_READ,
                     manifest_file.display()
                 ),
                 GiftExitCode::UsageOrIo,
@@ -399,7 +419,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                 "compose-root",
                 json,
                 Some(manifest_display),
-                "E-MANIFEST-PARSE",
+                ERR_E_MANIFEST_PARSE,
                 err,
                 GiftExitCode::Failure,
             );
@@ -410,7 +430,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
         let rendered: Vec<String> = errs.iter().map(|e| format!("{e}")).collect();
         let diagnostics: Vec<CliDiagnosticEntry> = rendered
             .iter()
-            .map(|msg| CliDiagnosticEntry::new("E-COMPOSE-COHERENCE", "error", msg.clone()))
+            .map(|msg| CliDiagnosticEntry::new(ERR_E_COMPOSE_COHERENCE, "error", msg.clone()))
             .collect();
         let summary = ComposeRootSummary {
             ok: false,
@@ -437,7 +457,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
             );
         }
         for err in &summary.errors {
-            eprintln!("E-COMPOSE-COHERENCE: {err}");
+            eprintln!("{}: {err}", ERR_E_COMPOSE_COHERENCE);
         }
         return GiftExitCode::Failure.as_i32();
     }
@@ -447,13 +467,13 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
         Err(errs) => {
             let messages: Vec<String> = errs
                 .into_iter()
-                .map(|err| format!("E-COMPOSE-GEN: {err}"))
+                .map(|err| format!("{}: {err}", ERR_E_COMPOSE_GEN))
                 .collect();
             return emit_cli_errors(
                 "compose-root",
                 json,
                 Some(manifest_display),
-                "E-COMPOSE-GEN",
+                ERR_E_COMPOSE_GEN,
                 messages,
                 GiftExitCode::Failure,
             );
@@ -468,7 +488,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
             "compose-root",
             json,
             Some(cargo_toml_path.display().to_string()),
-            "E-IO-WRITE",
+            ERR_E_IO_WRITE,
             err,
             GiftExitCode::UsageOrIo,
         );
@@ -478,7 +498,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
             "compose-root",
             json,
             Some(host_bind_path.display().to_string()),
-            "E-IO-WRITE",
+            ERR_E_IO_WRITE,
             err,
             GiftExitCode::UsageOrIo,
         );
@@ -569,7 +589,7 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
                         "emit-targets",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         "emit-targets: missing source string after --inline".to_owned(),
                         GiftExitCode::UsageOrIo,
                     );
@@ -583,7 +603,7 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
                         "emit-targets",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         format!("emit-targets: missing directory after `{arg}`"),
                         GiftExitCode::UsageOrIo,
                     );
@@ -596,7 +616,7 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
                     "emit-targets",
                     want_json,
                     None,
-                    "E-CLI-USAGE",
+                    ERR_E_CLI_USAGE,
                     format!("emit-targets: unknown option `{flag}`"),
                     GiftExitCode::UsageOrIo,
                 );
@@ -607,7 +627,7 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
                         "emit-targets",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         format!("emit-targets: unexpected extra argument `{pos}`"),
                         GiftExitCode::UsageOrIo,
                     );
@@ -639,13 +659,13 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
         Err(errs) => {
             let messages: Vec<String> = errs
                 .into_iter()
-                .map(|err| format!("E-EMIT-TARGETS-CHECK: {err}"))
+                .map(|err| format!("{}: {err}", ERR_E_EMIT_TARGETS_CHECK))
                 .collect();
             return emit_cli_errors(
                 "emit-targets",
                 json,
                 input_display,
-                "E-EMIT-TARGETS-CHECK",
+                ERR_E_EMIT_TARGETS_CHECK,
                 messages,
                 GiftExitCode::Failure,
             );
@@ -656,13 +676,13 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
         Err(errs) => {
             let messages: Vec<String> = errs
                 .into_iter()
-                .map(|err| format!("E-EMIT-TARGETS-LOWER: {err}"))
+                .map(|err| format!("{}: {err}", ERR_E_EMIT_TARGETS_LOWER))
                 .collect();
             return emit_cli_errors(
                 "emit-targets",
                 json,
                 input_display,
-                "E-EMIT-TARGETS-LOWER",
+                ERR_E_EMIT_TARGETS_LOWER,
                 messages,
                 GiftExitCode::Failure,
             );
@@ -702,7 +722,7 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
                     "emit-targets",
                     json,
                     Some(target_path.display().to_string()),
-                    "E-IO-WRITE",
+                    ERR_E_IO_WRITE,
                     err,
                     GiftExitCode::UsageOrIo,
                 );
@@ -742,7 +762,7 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-NOSTD-STACK-BUDGET",
+                ERR_E_NOSTD_STACK_BUDGET,
                 "error",
                 format!(
                     "estimated stack {}B exceeds budget {}B",
@@ -826,7 +846,7 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                         "replay",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         "replay: missing sequence number after --seek".to_owned(),
                         GiftExitCode::UsageOrIo,
                     );
@@ -838,7 +858,7 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                             "replay",
                             want_json,
                             None,
-                            "E-CLI-USAGE",
+                            ERR_E_CLI_USAGE,
                             format!("replay: invalid --seek `{val}`: {err}"),
                             GiftExitCode::UsageOrIo,
                         );
@@ -852,7 +872,7 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                         "replay",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         "replay: missing SHA-256 hex digest after --verify-digest".to_owned(),
                         GiftExitCode::UsageOrIo,
                     );
@@ -865,7 +885,7 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                     "replay",
                     want_json,
                     None,
-                    "E-CLI-USAGE",
+                    ERR_E_CLI_USAGE,
                     format!("replay: unknown option `{flag}`"),
                     GiftExitCode::UsageOrIo,
                 );
@@ -876,7 +896,7 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                         "replay",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         format!("replay: unexpected extra argument `{pos}`"),
                         GiftExitCode::UsageOrIo,
                     );
@@ -892,7 +912,7 @@ pub fn cmd_replay(args: &[String]) -> i32 {
             "replay",
             json,
             None,
-            "E-CLI-USAGE",
+            ERR_E_CLI_USAGE,
             "replay: missing <trace.gftrec01.json> path".to_owned(),
             GiftExitCode::UsageOrIo,
         );
@@ -906,8 +926,8 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                 "replay",
                 json,
                 Some(path_display),
-                "E-IO-READ",
-                format!("E-IO-READ: failed to read `{}`: {err}", path.display()),
+                ERR_E_IO_READ,
+                format!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display()),
                 GiftExitCode::UsageOrIo,
             );
         }
@@ -920,8 +940,8 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                 "replay",
                 json,
                 Some(path_display),
-                "E-GFTREC01-DECODE",
-                format!("E-GFTREC01-DECODE: {err}"),
+                ERR_E_GFTREC01_DECODE,
+                format!("{}: {err}", ERR_E_GFTREC01_DECODE),
                 GiftExitCode::Failure,
             );
         }
@@ -935,8 +955,8 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                 "replay",
                 json,
                 Some(path_display),
-                "E-GFTREC01-INIT",
-                format!("E-GFTREC01-INIT: {err}"),
+                ERR_E_GFTREC01_INIT,
+                format!("{}: {err}", ERR_E_GFTREC01_INIT),
                 GiftExitCode::Failure,
             );
         }
@@ -948,8 +968,8 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                 "replay",
                 json,
                 Some(path_display),
-                "E-GFTREC01-SEEK",
-                format!("E-GFTREC01-SEEK: {err}"),
+                ERR_E_GFTREC01_SEEK,
+                format!("{}: {err}", ERR_E_GFTREC01_SEEK),
                 GiftExitCode::Failure,
             );
         }
@@ -1009,7 +1029,7 @@ pub fn cmd_replay(args: &[String]) -> i32 {
             Vec::new()
         } else {
             vec![CliDiagnosticEntry::new(
-                "E-GFTREC01-VERIFY",
+                ERR_E_GFTREC01_VERIFY,
                 "error",
                 summary
                     .detail
@@ -1087,7 +1107,7 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
                         "p1-atlas",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         "p1-atlas: missing source string after --inline".to_owned(),
                         GiftExitCode::UsageOrIo,
                     );
@@ -1101,7 +1121,7 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
                         "p1-atlas",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         format!("p1-atlas: missing directory after `{arg}`"),
                         GiftExitCode::UsageOrIo,
                     );
@@ -1114,7 +1134,7 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
                     "p1-atlas",
                     want_json,
                     None,
-                    "E-CLI-USAGE",
+                    ERR_E_CLI_USAGE,
                     format!("p1-atlas: unknown option `{flag}`"),
                     GiftExitCode::UsageOrIo,
                 );
@@ -1125,7 +1145,7 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
                         "p1-atlas",
                         want_json,
                         None,
-                        "E-CLI-USAGE",
+                        ERR_E_CLI_USAGE,
                         format!("p1-atlas: unexpected extra argument `{pos}`"),
                         GiftExitCode::UsageOrIo,
                     );
@@ -1156,13 +1176,13 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
         Err(errs) => {
             let messages: Vec<String> = errs
                 .into_iter()
-                .map(|err| format!("E-P1-ATLAS: {err}"))
+                .map(|err| format!("{}: {err}", ERR_E_P1_ATLAS))
                 .collect();
             return emit_cli_errors(
                 "p1-atlas",
                 json,
                 input_display,
-                "E-P1-ATLAS",
+                ERR_E_P1_ATLAS,
                 messages,
                 GiftExitCode::Failure,
             );
@@ -1177,7 +1197,7 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
                 "p1-atlas",
                 json,
                 Some(html_path.display().to_string()),
-                "E-IO-WRITE",
+                ERR_E_IO_WRITE,
                 err,
                 GiftExitCode::UsageOrIo,
             );
@@ -1190,7 +1210,7 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
                 "p1-atlas",
                 json,
                 Some(index_path.display().to_string()),
-                "E-IO-WRITE",
+                ERR_E_IO_WRITE,
                 err,
                 GiftExitCode::UsageOrIo,
             );
@@ -1204,7 +1224,7 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
                     "p1-atlas",
                     json,
                     Some(svg_path.display().to_string()),
-                    "E-IO-WRITE",
+                    ERR_E_IO_WRITE,
                     err,
                     GiftExitCode::UsageOrIo,
                 );

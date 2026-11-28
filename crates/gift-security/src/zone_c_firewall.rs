@@ -9,6 +9,15 @@ use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 
+// Centralized canonical diagnostic code table (SSOT within this module).
+pub const ERR_SEC_ZONE_C_PANIC_CONTAINED: &str = "E-SEC-ZONE-C-PANIC-CONTAINED";
+pub const ERR_SEC_ZONE_C_DEADLINE_EXCEEDED: &str = "E-SEC-ZONE-C-DEADLINE-EXCEEDED";
+pub const ERR_SEC_ZONE_C_FUEL_EXHAUSTED: &str = "E-SEC-ZONE-C-FUEL-EXHAUSTED";
+pub const ERR_SEC_TAINT_UNVALIDATED_INGRESS: &str = "E-SEC-TAINT-UNVALIDATED-INGRESS";
+pub const ERR_SEC_FIREWALL_AUDIT_MISSING: &str = "E-SEC-FIREWALL-AUDIT-MISSING";
+pub const ERR_SEC_ZONE_C_FFI_IN_ZONE_A: &str = "E-SEC-ZONE-C-FFI-IN-ZONE-A";
+pub const ERR_SEC_SECRET_LEAKAGE: &str = "E-SEC-SECRET-LEAKAGE";
+
 /// Classification of Zone C external native call backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeBackendKind {
@@ -67,10 +76,10 @@ impl HostFailure {
     #[must_use]
     pub const fn diagnostic_code(&self) -> Option<&'static str> {
         match self {
-            Self::Panic(_) => Some("E-SEC-ZONE-C-PANIC-CONTAINED"),
-            Self::Timeout { .. } => Some("E-SEC-ZONE-C-DEADLINE-EXCEEDED"),
-            Self::FuelExhausted { .. } => Some("E-SEC-ZONE-C-FUEL-EXHAUSTED"),
-            Self::TaintRejected { .. } => Some("E-SEC-TAINT-UNVALIDATED-INGRESS"),
+            Self::Panic(_) => Some(ERR_SEC_ZONE_C_PANIC_CONTAINED),
+            Self::Timeout { .. } => Some(ERR_SEC_ZONE_C_DEADLINE_EXCEEDED),
+            Self::FuelExhausted { .. } => Some(ERR_SEC_ZONE_C_FUEL_EXHAUSTED),
+            Self::TaintRejected { .. } => Some(ERR_SEC_TAINT_UNVALIDATED_INGRESS),
             Self::AdapterError { .. } => None,
         }
     }
@@ -81,7 +90,8 @@ impl fmt::Display for HostFailure {
         match self {
             Self::Panic(err) => write!(
                 f,
-                "[E-SEC-ZONE-C-PANIC-CONTAINED] Zone C panic contained (adapter={}, op={}, backend={}, kind={:?})",
+                "[{}] Zone C panic contained (adapter={}, op={}, backend={}, kind={:?})",
+                ERR_SEC_ZONE_C_PANIC_CONTAINED,
                 err.adapter_id,
                 err.op_id,
                 err.backend.as_str(),
@@ -92,18 +102,21 @@ impl fmt::Display for HostFailure {
                 elapsed_ms,
             } => write!(
                 f,
-                "[E-SEC-ZONE-C-DEADLINE-EXCEEDED] Zone C deadline exceeded: elapsed {elapsed_ms}ms > deadline {deadline_ms}ms"
+                "[{code}] Zone C deadline exceeded: elapsed {elapsed_ms}ms > deadline {deadline_ms}ms",
+                code = ERR_SEC_ZONE_C_DEADLINE_EXCEEDED,
             ),
             Self::FuelExhausted {
                 remaining,
                 required,
             } => write!(
                 f,
-                "[E-SEC-ZONE-C-FUEL-EXHAUSTED] Zone C fuel exhausted: required {required} > remaining {remaining}"
+                "[{code}] Zone C fuel exhausted: required {required} > remaining {remaining}",
+                code = ERR_SEC_ZONE_C_FUEL_EXHAUSTED,
             ),
             Self::TaintRejected { reason } => write!(
                 f,
-                "[E-SEC-TAINT-UNVALIDATED-INGRESS] Zone C untrusted ingress rejected: {reason}"
+                "[{code}] Zone C untrusted ingress rejected: {reason}",
+                code = ERR_SEC_TAINT_UNVALIDATED_INGRESS,
             ),
             Self::AdapterError { code, message } => {
                 write!(f, "Zone C adapter error ({code}): {message}")
@@ -660,7 +673,7 @@ impl ZoneCFirewall {
 
         match outcome {
             Err(payload) => {
-                guard.set_abort_reason("E-SEC-ZONE-C-PANIC-CONTAINED");
+                guard.set_abort_reason(ERR_SEC_ZONE_C_PANIC_CONTAINED);
                 drop(guard);
                 let panic_kind = classify_and_redact_panic(payload);
                 Err(HostFailure::Panic(HostPanicErr {
@@ -675,12 +688,12 @@ impl ZoneCFirewall {
                 // 4. Post-call deadline and dynamic fuel settlement.
                 ctx.deadline.advance(simulated_elapsed_ms);
                 if let Err(err) = ctx.deadline.check() {
-                    guard.set_abort_reason("E-SEC-ZONE-C-DEADLINE-EXCEEDED");
+                    guard.set_abort_reason(ERR_SEC_ZONE_C_DEADLINE_EXCEEDED);
                     drop(guard);
                     return Err(err);
                 }
                 if let Err(err) = ctx.fuel.try_consume(dynamic_fuel_cost) {
-                    guard.set_abort_reason("E-SEC-ZONE-C-FUEL-EXHAUSTED");
+                    guard.set_abort_reason(ERR_SEC_ZONE_C_FUEL_EXHAUSTED);
                     drop(guard);
                     return Err(err);
                 }
@@ -698,7 +711,7 @@ impl ZoneCFirewall {
         _untrusted: &Untrusted<T>,
     ) -> Result<(), HostFailure> {
         Err(HostFailure::TaintRejected {
-            reason: "E-SEC-TAINT-UNVALIDATED-INGRESS",
+            reason: ERR_SEC_TAINT_UNVALIDATED_INGRESS,
         })
     }
 }
@@ -815,7 +828,7 @@ pub fn {wrapper_fn}(
         if missing.is_empty() {
             Ok(())
         } else {
-            missing.insert(0, "E-SEC-FIREWALL-AUDIT-MISSING");
+            missing.insert(0, ERR_SEC_FIREWALL_AUDIT_MISSING);
             Err(missing)
         }
     }
@@ -888,7 +901,7 @@ where
     let formatted = format!("{panic_err:?}");
     if enforce_no_secret_leakage(&formatted, &[secret_needle]).is_err() {
         return Err(format!(
-            "[E-SEC-SECRET-LEAKAGE] Secret leakage detected in HostPanicErr: {formatted}"
+            "[{code}] Secret leakage detected in HostPanicErr: {formatted}", code = ERR_SEC_SECRET_LEAKAGE
         ));
     }
     if after_events.len() != before_events + 1 {
@@ -931,7 +944,7 @@ pub fn assert_zero_contamination_theorem(
         }
     }
     if found_zone_a_ffi {
-        violations.push("E-SEC-ZONE-C-FFI-IN-ZONE-A");
+        violations.push(ERR_SEC_ZONE_C_FFI_IN_ZONE_A);
     }
     if violations.is_empty() {
         Ok(())
@@ -948,7 +961,7 @@ pub fn enforce_no_secret_leakage(
 ) -> Result<(), (&'static str, usize)> {
     for (idx, &needle) in secret_needles.iter().enumerate() {
         if !needle.is_empty() && output.contains(needle) {
-            return Err(("E-SEC-SECRET-LEAKAGE", idx));
+            return Err((ERR_SEC_SECRET_LEAKAGE, idx));
         }
     }
     Ok(())
@@ -1241,7 +1254,7 @@ mod tests {
     fn test_diagnostic_code_firewall_audit_missing() {
         let incomplete_wrapper = "pub fn bad_wrapper(x: i64) -> i64 { x }";
         let err = ZoneCFirewallCodegen::audit_generated_wrapper(incomplete_wrapper).unwrap_err();
-        assert!(err.contains(&"E-SEC-FIREWALL-AUDIT-MISSING"));
+        assert!(err.contains(&ERR_SEC_FIREWALL_AUDIT_MISSING));
         assert!(err.contains(&"MISSING_CATCH_UNWIND"));
     }
 
@@ -1255,7 +1268,7 @@ mod tests {
         let leaked_dto = format!("error payload leaked {secret}");
         assert_eq!(
             enforce_no_secret_leakage(&leaked_dto, &[secret]),
-            Err(("E-SEC-SECRET-LEAKAGE", 0))
+            Err((ERR_SEC_SECRET_LEAKAGE, 0))
         );
     }
 
@@ -1270,24 +1283,24 @@ mod tests {
         let direct_err = fw.reject_unvalidated_ingress(&tainted).unwrap_err();
         assert_eq!(
             direct_err.diagnostic_code(),
-            Some("E-SEC-TAINT-UNVALIDATED-INGRESS")
+            Some(ERR_SEC_TAINT_UNVALIDATED_INGRESS)
         );
         assert!(
             direct_err
                 .to_string()
-                .contains("E-SEC-TAINT-UNVALIDATED-INGRESS")
+                .contains(ERR_SEC_TAINT_UNVALIDATED_INGRESS)
         );
 
         let policy = ZoneCIngressPolicy::default();
         let policy_err = policy.validate_str("../escape").unwrap_err();
         assert_eq!(
             policy_err.diagnostic_code(),
-            Some("E-SEC-TAINT-UNVALIDATED-INGRESS")
+            Some(ERR_SEC_TAINT_UNVALIDATED_INGRESS)
         );
         assert!(
             policy_err
                 .to_string()
-                .contains("E-SEC-TAINT-UNVALIDATED-INGRESS")
+                .contains(ERR_SEC_TAINT_UNVALIDATED_INGRESS)
         );
     }
 
@@ -1300,12 +1313,12 @@ mod tests {
         let deadline_err = fw.invoke(&mut ctx_deadline, 501, 200, 1, || 1).unwrap_err();
         assert_eq!(
             deadline_err.diagnostic_code(),
-            Some("E-SEC-ZONE-C-DEADLINE-EXCEEDED")
+            Some(ERR_SEC_ZONE_C_DEADLINE_EXCEEDED)
         );
         assert!(
             deadline_err
                 .to_string()
-                .contains("E-SEC-ZONE-C-DEADLINE-EXCEEDED")
+                .contains(ERR_SEC_ZONE_C_DEADLINE_EXCEEDED)
         );
 
         // E-SEC-ZONE-C-FUEL-EXHAUSTED
@@ -1313,9 +1326,9 @@ mod tests {
         let fuel_err = fw.invoke(&mut ctx_fuel, 502, 1, 999, || 2).unwrap_err();
         assert_eq!(
             fuel_err.diagnostic_code(),
-            Some("E-SEC-ZONE-C-FUEL-EXHAUSTED")
+            Some(ERR_SEC_ZONE_C_FUEL_EXHAUSTED)
         );
-        assert!(fuel_err.to_string().contains("E-SEC-ZONE-C-FUEL-EXHAUSTED"));
+        assert!(fuel_err.to_string().contains(ERR_SEC_ZONE_C_FUEL_EXHAUSTED));
 
         // E-SEC-ZONE-C-PANIC-CONTAINED
         let mut ctx_panic = sample_ctx(NativeBackendKind::RustCrate);
@@ -1326,20 +1339,20 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             panic_err.diagnostic_code(),
-            Some("E-SEC-ZONE-C-PANIC-CONTAINED")
+            Some(ERR_SEC_ZONE_C_PANIC_CONTAINED)
         );
         assert!(
             panic_err
                 .to_string()
-                .contains("E-SEC-ZONE-C-PANIC-CONTAINED")
+                .contains(ERR_SEC_ZONE_C_PANIC_CONTAINED)
         );
 
         // Quarantine ledger also records canonical diagnostic codes
         let events = fw.ledger().snapshot();
         assert_eq!(events.len(), 3);
-        assert_eq!(events[0].reason, "E-SEC-ZONE-C-DEADLINE-EXCEEDED");
-        assert_eq!(events[1].reason, "E-SEC-ZONE-C-FUEL-EXHAUSTED");
-        assert_eq!(events[2].reason, "E-SEC-ZONE-C-PANIC-CONTAINED");
+        assert_eq!(events[0].reason, ERR_SEC_ZONE_C_DEADLINE_EXCEEDED);
+        assert_eq!(events[1].reason, ERR_SEC_ZONE_C_FUEL_EXHAUSTED);
+        assert_eq!(events[2].reason, ERR_SEC_ZONE_C_PANIC_CONTAINED);
     }
 
     #[test]
@@ -1351,7 +1364,7 @@ mod tests {
 
         let violations =
             assert_zero_contamination_theorem(fp, &state, bad_core_m0, clean_dist_m2).unwrap_err();
-        assert!(violations.contains(&"E-SEC-ZONE-C-FFI-IN-ZONE-A"));
+        assert!(violations.contains(&ERR_SEC_ZONE_C_FFI_IN_ZONE_A));
         assert!(violations.contains(&"extern \"C\""));
     }
 }

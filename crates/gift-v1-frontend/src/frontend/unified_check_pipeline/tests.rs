@@ -7,6 +7,32 @@
 // ============================================================================
 
 use super::*;
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_CHK_NON_EXHAUSTIVE_MATCH,
+    ERR_E_CHK_TYPE_MISMATCH,
+    ERR_E_CHK_UNKNOWN_TYPE,
+    ERR_E_COL_NONDETERMINISTIC,
+    ERR_E_LIT_DURATION_NO_DAYS,
+    ERR_E_MUT_EXTERNAL_PARAM_FORBIDDEN,
+    ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP,
+    ERR_E_SCOPE_FIELD_SHADOW,
+    ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A,
+    ERR_E_SYN_NO_AT_ATTR,
+    ERR_E_TYP_COND_NOT_BOOL,
+    ERR_E_TYP_LET_MISMATCH,
+    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
+    ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
+    ERR_E_TYP_WHEN_BRANCH_MISMATCH,
+    ERR_E_TYP_ZONE_A_FLOAT,
+    ERR_E_TYPE_BOUNDARY_SIGNATURE_REQUIRED,
+    ERR_E_W2_UNSAFE_FORBIDDEN,
+};
+
+const ERR_PREFIX_EFF: &str = "E-EFF-";
+const ERR_OWN_STACK_OVERFLOW_BOUND: &str = "E-OWN-STACK-OVERFLOW-BOUND";
+const ERR_TYP_NO_FLOAT: &str = "E-TYP-NO-FLOAT";
+const ERR_VER_CONSERVATION_FAIL: &str = "E-VER-CONSERVATION-FAIL";
+const ERR_VER_TERMINATION_UNPROVEN: &str = "E-VER-TERMINATION-UNPROVEN";
 
 #[test]
 fn clean_program_passes_all_six_deep_check_passes() {
@@ -58,7 +84,7 @@ fn rejects_at_attribute_with_canonical_e_syn_no_at_attr() {
     let finding = report
         .findings
         .iter()
-        .find(|f| f.code == "E-SYN-NO-AT-ATTR")
+        .find(|f| f.code == ERR_E_SYN_NO_AT_ATTR)
         .expect("expected E-SYN-NO-AT-ATTR finding");
     assert_eq!(finding.line, 1);
     assert_eq!(finding.col, 1);
@@ -88,19 +114,19 @@ fn rejects_determinism_ban_hashmap_hashset_and_day_duration() {
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-COL-NONDETERMINISTIC" && f.message.contains("HashMap"))
+            .any(|f| f.code == ERR_E_COL_NONDETERMINISTIC && f.message.contains("HashMap"))
     );
     assert!(
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-COL-NONDETERMINISTIC" && f.message.contains("HashSet"))
+            .any(|f| f.code == ERR_E_COL_NONDETERMINISTIC && f.message.contains("HashSet"))
     );
     assert!(
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-LIT-DURATION-NO-DAYS")
+            .any(|f| f.code == ERR_E_LIT_DURATION_NO_DAYS)
     );
 }
 
@@ -118,7 +144,7 @@ fn allows_fixed_scale_decimals_and_hour_durations() {
         !report
             .findings
             .iter()
-            .any(|f| f.code == "E-LIT-DURATION-NO-DAYS"),
+            .any(|f| f.code == ERR_E_LIT_DURATION_NO_DAYS),
         "valid decimal `10.50d` and duration `24h` must not trigger E-LIT-DURATION-NO-DAYS"
     );
 }
@@ -137,14 +163,14 @@ fn rejects_zone_c_ffi_extern_and_unsafe_in_zone_a_and_b() {
         report
             .findings
             .iter()
-            .any(|f| f.code.starts_with("E-EFF-") && f.message.contains("Zone C FFI"))
+            .any(|f| f.code.starts_with(ERR_PREFIX_EFF) && f.message.contains("Zone C FFI"))
     );
     assert!(
         report
             .findings
             .iter()
             .any(
-                |f| (f.code == "E-W2-UNSAFE-FORBIDDEN" || f.code == "E-SEC-ZONE-C-FFI-IN-ZONE-A")
+                |f| (f.code == ERR_E_W2_UNSAFE_FORBIDDEN || f.code == ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A)
                     && f.message.contains("unsafe")
             )
     );
@@ -159,7 +185,7 @@ fn rejects_unbounded_while_true_and_allows_bounded_loop() {
         report_bad
             .findings
             .iter()
-            .any(|f| f.code == "E-VER-TERMINATION-UNPROVEN")
+            .any(|f| f.code == ERR_VER_TERMINATION_UNPROVEN)
     );
 
     let bounded = "// decreases remaining\nfn bounded_loop() -> Int {\n    // max_iters = 64\n    while true {\n    }\n    0\n}\n";
@@ -168,7 +194,7 @@ fn rejects_unbounded_while_true_and_allows_bounded_loop() {
         !report_bounded
             .findings
             .iter()
-            .any(|f| f.code == "E-VER-TERMINATION-UNPROVEN"),
+            .any(|f| f.code == ERR_VER_TERMINATION_UNPROVEN),
         "loop annotated with max_iters must not trigger E-VER-TERMINATION-UNPROVEN"
     );
 }
@@ -186,7 +212,7 @@ fn rejects_unconditional_recursion_stack_bound() {
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-OWN-STACK-OVERFLOW-BOUND")
+            .any(|f| f.code == ERR_OWN_STACK_OVERFLOW_BOUND)
     );
 }
 
@@ -217,12 +243,12 @@ fn rejects_non_exhaustive_match_and_type_effect_violations() {
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-TYP-NON-EXHAUSTIVE-MATCH"),
+            .any(|f| f.code == ERR_E_TYP_NON_EXHAUSTIVE_MATCH),
         "expected E-TYP-NON-EXHAUSTIVE-MATCH in {:?}",
         report.findings
     );
     assert!(
-        report.findings.iter().any(|f| f.code.starts_with("E-EFF-")),
+        report.findings.iter().any(|f| f.code.starts_with(ERR_PREFIX_EFF)),
         "expected E-EFF-* finding in {:?}",
         report.findings
     );
@@ -233,7 +259,7 @@ fn rejects_forbidden_float_type() {
     let src = "fn bad_float(x: f64) -> f64 { x }\n";
     let report = run_full_deep_check("float.gift", src);
     assert!(!report.passed);
-    assert!(report.findings.iter().any(|f| f.code == "E-TYP-NO-FLOAT"));
+    assert!(report.findings.iter().any(|f| f.code == ERR_TYP_NO_FLOAT));
 }
 
 #[test]
@@ -254,7 +280,7 @@ fn rejects_unbalanced_design_conservation_transition() {
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-VER-CONSERVATION-FAIL"),
+            .any(|f| f.code == ERR_VER_CONSERVATION_FAIL),
         "expected E-VER-CONSERVATION-FAIL in {:?}",
         report.findings
     );
@@ -307,7 +333,7 @@ fn rejects_runtime_type_inspect_and_loop_ctrl_outside_loop_and_runs_paradigm_bri
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-TYP-NO-RUNTIME-TYPE-INSPECT"),
+            .any(|f| f.code == ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT),
         "expected E-TYP-NO-RUNTIME-TYPE-INSPECT in {:?}",
         report.findings
     );
@@ -315,7 +341,7 @@ fn rejects_runtime_type_inspect_and_loop_ctrl_outside_loop_and_runs_paradigm_bri
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-PAR-LOOP-CTRL-OUTSIDE-LOOP"),
+            .any(|f| f.code == ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP),
         "expected E-PAR-LOOP-CTRL-OUTSIDE-LOOP in {:?}",
         report.findings
     );
@@ -333,7 +359,7 @@ fn rejects_runtime_type_inspect_and_loop_ctrl_outside_loop_and_runs_paradigm_bri
         hir_report
             .findings
             .iter()
-            .any(|f| f.code == "E-TYP-LET-MISMATCH"),
+            .any(|f| f.code == ERR_E_TYP_LET_MISMATCH),
         "expected E-TYP-LET-MISMATCH from FinalParadigmChecker bridge in {:?}",
         hir_report.findings
     );
@@ -341,7 +367,7 @@ fn rejects_runtime_type_inspect_and_loop_ctrl_outside_loop_and_runs_paradigm_bri
         hir_report
             .findings
             .iter()
-            .any(|f| f.code == "E-TYP-COND-NOT-BOOL"),
+            .any(|f| f.code == ERR_E_TYP_COND_NOT_BOOL),
         "expected E-TYP-COND-NOT-BOOL from FinalParadigmChecker bridge in {:?}",
         hir_report.findings
     );
@@ -349,7 +375,7 @@ fn rejects_runtime_type_inspect_and_loop_ctrl_outside_loop_and_runs_paradigm_bri
         hir_report
             .findings
             .iter()
-            .any(|f| f.code == "E-TYP-WHEN-BRANCH-MISMATCH"),
+            .any(|f| f.code == ERR_E_TYP_WHEN_BRANCH_MISMATCH),
         "expected E-TYP-WHEN-BRANCH-MISMATCH from FinalParadigmChecker bridge in {:?}",
         hir_report.findings
     );
@@ -372,7 +398,7 @@ fn allows_loop_control_inside_bounded_for_loop() {
         !report
             .findings
             .iter()
-            .any(|f| f.code == "E-PAR-LOOP-CTRL-OUTSIDE-LOOP"),
+            .any(|f| f.code == ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP),
         "break inside for loop must not trigger E-PAR-LOOP-CTRL-OUTSIDE-LOOP: {:?}",
         report.findings
     );
@@ -395,7 +421,7 @@ fn emits_e_chk_non_exhaustive_match_on_missing_enum_variant() {
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-CHK-NON-EXHAUSTIVE-MATCH"),
+            .any(|f| f.code == ERR_E_CHK_NON_EXHAUSTIVE_MATCH),
         "expected E-CHK-NON-EXHAUSTIVE-MATCH in {:?}",
         report.findings
     );
@@ -415,7 +441,7 @@ fn emits_e_chk_type_mismatch_on_mismatched_binding() {
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-CHK-TYPE-MISMATCH"),
+            .any(|f| f.code == ERR_E_CHK_TYPE_MISMATCH),
         "expected E-CHK-TYPE-MISMATCH in {:?}",
         report.findings
     );
@@ -434,7 +460,7 @@ fn emits_e_chk_unknown_type_on_undefined_type_ref() {
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-CHK-UNKNOWN-TYPE"),
+            .any(|f| f.code == ERR_E_CHK_UNKNOWN_TYPE),
         "expected E-CHK-UNKNOWN-TYPE in {:?}",
         report.findings
     );
@@ -454,7 +480,7 @@ fn emits_e_mut_external_param_forbidden_and_allows_local_var() {
         bad_report
             .findings
             .iter()
-            .any(|f| f.code == "E-MUT-EXTERNAL-PARAM-FORBIDDEN"),
+            .any(|f| f.code == ERR_E_MUT_EXTERNAL_PARAM_FORBIDDEN),
         "expected E-MUT-EXTERNAL-PARAM-FORBIDDEN in {:?}",
         bad_report.findings
     );
@@ -471,7 +497,7 @@ fn emits_e_mut_external_param_forbidden_and_allows_local_var() {
         !ok_report
             .findings
             .iter()
-            .any(|f| f.code == "E-MUT-EXTERNAL-PARAM-FORBIDDEN"),
+            .any(|f| f.code == ERR_E_MUT_EXTERNAL_PARAM_FORBIDDEN),
         "local var mutation must not emit E-MUT-EXTERNAL-PARAM-FORBIDDEN: {:?}",
         ok_report.findings
     );
@@ -496,7 +522,7 @@ fn emits_e_scope_field_shadow_on_design_transition_param() {
         report
             .findings
             .iter()
-            .any(|f| f.code == "E-SCOPE-FIELD-SHADOW"),
+            .any(|f| f.code == ERR_E_SCOPE_FIELD_SHADOW),
         "expected E-SCOPE-FIELD-SHADOW in {:?}",
         report.findings
     );
@@ -511,7 +537,7 @@ fn emits_e_typ_zone_a_float_on_float_type_and_literal() {
         ty_report
             .findings
             .iter()
-            .any(|f| f.code == "E-TYP-ZONE-A-FLOAT"),
+            .any(|f| f.code == ERR_E_TYP_ZONE_A_FLOAT),
         "expected E-TYP-ZONE-A-FLOAT for f64 in {:?}",
         ty_report.findings
     );
@@ -523,7 +549,7 @@ fn emits_e_typ_zone_a_float_on_float_type_and_literal() {
         lit_report
             .findings
             .iter()
-            .any(|f| f.code == "E-TYP-ZONE-A-FLOAT"),
+            .any(|f| f.code == ERR_E_TYP_ZONE_A_FLOAT),
         "expected E-TYP-ZONE-A-FLOAT for raw float literal in {:?}",
         lit_report.findings
     );
@@ -538,7 +564,7 @@ fn emits_e_type_boundary_signature_required_on_missing_annotations() {
         param_report
             .findings
             .iter()
-            .any(|f| f.code == "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED"),
+            .any(|f| f.code == ERR_E_TYPE_BOUNDARY_SIGNATURE_REQUIRED),
         "expected E-TYPE-BOUNDARY-SIGNATURE-REQUIRED for untyped param in {:?}",
         param_report.findings
     );
@@ -550,7 +576,7 @@ fn emits_e_type_boundary_signature_required_on_missing_annotations() {
         ret_report
             .findings
             .iter()
-            .any(|f| f.code == "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED"),
+            .any(|f| f.code == ERR_E_TYPE_BOUNDARY_SIGNATURE_REQUIRED),
         "expected E-TYPE-BOUNDARY-SIGNATURE-REQUIRED for missing return type in {:?}",
         ret_report.findings
     );

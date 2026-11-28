@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-// 负向诊断用例（M2 CST 句法层）：循环控制关键字 `break` / `continue` 严禁在有界 `for` 循环体外使用
-// 规则依据：docs/spec/M2_SYNTAX_CST_FMT.md、docs/spec/ref/diagnostics.json
+// Negative diagnostic test (M2 CST syntax): loop-control keywords `break` / `continue` are forbidden outside bounded `for` loops
+// Spec reference: docs/spec/M2_SYNTAX_CST_FMT.md, docs/spec/ref/diagnostics.json
 
 fn stray_break(flag: Bool) -> () {
   when flag {
