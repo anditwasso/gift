@@ -9,7 +9,7 @@ use super::family_synth::{
     synthesize_decimal_repr, synthesize_int_repr, synthesize_text_repr, synthesize_time_repr,
 };
 use super::types::{MemoryZone, TextUsage, TimeKind, TypeReprPlan};
-use crate::omega_bitwidth_synth::ValueInterval;
+use crate::bitwidth_synth::ValueInterval;
 use crate::{BinOp, Block, DesignDecl, Expr, FnDecl, Stmt, Type};
 use std::collections::{BTreeMap, BTreeSet};
 

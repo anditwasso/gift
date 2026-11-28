@@ -1309,7 +1309,7 @@
       "prefix": "E-SEC",
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）",
       "severity": "error",
-      "source": "conformance_v28_e2e.rs",
+      "source": "conformance_e2e.rs",
       "status": "implemented",
       "summary": "Raw unsafe, extern \"C\", #[link], or tokio:: construct is forbidden in Zone A core_m0 / dist_m2"
     },

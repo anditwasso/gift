@@ -735,7 +735,7 @@ pub(super) fn scan_ambiguous_dot_variants(masked: &str, prog: &Program, collecto
 
 #[cfg(any(test, feature = "fuzz-harness"))]
 pub(super) fn run_final_paradigm_bridge(file: &str, prog: &Program, collector: &mut FindingCollector) {
-    for diag in crate::v27_final_paradigm_checker::check_hir_with_final_paradigm(file, prog) {
+    for diag in crate::unified_paradigm_checker::check_hir_with_final_paradigm(file, prog) {
         let code = diag.code.full_code();
         collector.push(
             &code,

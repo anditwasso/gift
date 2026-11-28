@@ -233,11 +233,11 @@ fn lower_hir_fn_body_to_block(module: &HirModule, f: &HirFnDecl) -> Option<HirBl
     let ret_surface = hir_type_to_gift_surface(&f.ret_ty);
     let wrapper = format!("decide __p1_fn_body({param_list}) -> {ret_surface} {{ {inner} }}");
 
-    let lex_out = crate::v27_unified_lexer::lex(&wrapper);
+    let lex_out = crate::unified_lexer::lex(&wrapper);
     if !lex_out.diagnostics.is_empty() {
         return None;
     }
-    let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+    let cst = crate::unified_cst::parse(&lex_out.tokens);
     if !cst.diagnostics.is_empty() {
         return None;
     }

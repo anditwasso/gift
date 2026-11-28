@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use gift_cli::{cmd_check, cmd_run, compile_v24};
-use gift_v1_frontend::v27_unified_direct_lower::{emit_rust0, rename_decide};
+use gift_v1_frontend::unified_direct_lower::{emit_rust0, rename_decide};
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

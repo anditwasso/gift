@@ -16,7 +16,7 @@ use super::types::{
     EnumVariantSpec, I64_MAX_I128, I64_MIN_I128, MemoryZone, TextPhysicalRepr, TextUsage, TimeKind,
     TypeReprPlan,
 };
-use crate::omega_bitwidth_synth::ValueInterval;
+use crate::bitwidth_synth::ValueInterval;
 use crate::{EnumDecl, FnDecl, Program, RecordDecl, Type};
 use std::collections::{BTreeMap, BTreeSet};
 

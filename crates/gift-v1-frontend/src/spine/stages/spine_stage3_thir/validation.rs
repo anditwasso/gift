@@ -34,7 +34,7 @@ pub(super) fn merge_final_paradigm_diagnostics(program: &Program, diags: &mut Ve
         .iter()
         .map(|d| (d.code.clone(), d.span.line, d.span.col))
         .collect();
-    for pdiag in crate::v27_final_paradigm_checker::check_hir_with_final_paradigm("<hir>", program)
+    for pdiag in crate::unified_paradigm_checker::check_hir_with_final_paradigm("<hir>", program)
     {
         let code = pdiag.code.full_code();
         let line = (pdiag.span.line as usize).max(1);

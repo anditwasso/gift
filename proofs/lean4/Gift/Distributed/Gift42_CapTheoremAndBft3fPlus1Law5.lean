@@ -1,46 +1,10 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-!
-# Gift42_CapTheoremAndBft3fPlus1Law5.lean
-
-Self-contained Lean 4.36.0 (pure core, zero Mathlib) formalization and machine-checked
-proofs of **Gift's Fundamental Law #5 (Machine-Checked Distributed Limits)**:
-
-1. **Gilbert-Lynch CAP Theorem (2002)** (`cap_theorem_impossibility`):
-   In a two-node partitioned network (`NodeA`, `NodeB`) where no messages are delivered
-   across the partition, `NodeA` receives `write(v₁)` (changing initial `v₀` to `v₁ ≠ v₀`)
-   and `NodeB` receives `read()`. Under **Availability** (both nodes respond without
-   waiting for cross-partition messages), `NodeB`'s local state and response are
-   indistinguishable from the execution where `write(v₁)` never happened, forcing `NodeB`
-   to return `v₀` and violating **Linearizability (Strong Consistency)**.
-   We also exhibit constructive witnesses proving **CP** (dropping Availability) and
-   **AP** (dropping Linearizability) are individually satisfiable.
-
-2. **Byzantine Fault Tolerance ($N \ge 3f + 1$)**:
-   - `bft_quorum_intersection_size`: For `N ≥ 3 * f + 1` and two duplicate-free BFT
-     quorums `Q₁, Q₂ : List (Fin N)` with `|Q₁| ≥ N - f` and `|Q₂| ≥ N - f`, their
-     intersection contains at least `f + 1` distinct nodes.
-   - `bft_quorum_honest_intersection`: For any Byzantine set `B : List (Fin N)` with
-     `|B| ≤ f`, there ALWAYS exists an **honest** node `h ∈ Q₁ ∩ Q₂` with `h ∉ B`.
-   - `bft_safety_no_conflicting_commits`: If every honest node signs at most one value
-     per view, NO two conflicting values (`v₁ ≠ v₂`) can both obtain BFT quorums in the
-     same view.
-   - `bft_liveness_honest_quorum_exists`: Even if all `f` Byzantine nodes are silent, the
-     remaining honest nodes still form a valid BFT quorum of size `≥ N - f`.
-   - `bft_3f_tightness_counterexample`: For `N = 3, f = 1` (`N = 3f`), two quorums of
-     size `N - f = 2` can intersect solely at the single Byzantine node, showing
-     `N ≥ 3f + 1` is tight.
-
-Verification target:
-  `lean Gift42_CapTheoremAndBft3fPlus1Law5.lean`
-  (exit code 0, zero `sorry`, zero custom `axiom`, zero `admit`).
--/
+/-! # Gift42: Fundamental Law #5 — Gilbert-Lynch CAP, BFT 3f+1 Quorum Safety/Liveness, and FLP Impossibility -/
 
 namespace Gift42.CapTheoremAndBft3fPlus1Law5
 
-/-! ============================================================================
-    SECTION 1: GILBERT-LYNCH CAP THEOREM (TWO-NODE PARTITIONED REGISTER)
-    ============================================================================ -/
+/-! ## SECTION 1: GILBERT-LYNCH CAP THEOREM (TWO-NODE PARTITIONED REGISTER) -/
 
 /-- The two nodes separated by a network partition. -/
 inductive CapNode where
@@ -60,10 +24,7 @@ inductive RegResp (Val : Type) where
   | val (v : Val)
   deriving DecidableEq, Repr
 
-/-- A deterministic distributed register protocol over `{NodeA, NodeB}`.
-    Each node maintains local state, handles local client operations (`stepOp`),
-    and handles incoming peer messages (`stepRecv`). Returning `none` models
-    blocking (refusing to answer until cross-partition communication succeeds). -/
+/-- A deterministic distributed register protocol over `{NodeA, NodeB}`. -/
 structure RegisterProtocol (Val : Type) where
   State : Type
   Msg : Type
@@ -71,8 +32,7 @@ structure RegisterProtocol (Val : Type) where
   stepOp : CapNode → State → RegOp Val → State × Option (RegResp Val) × List Msg
   stepRecv : CapNode → State → Msg → State × List Msg
 
-/-- Global cluster configuration: local states of `NodeA` and `NodeB`,
-    plus in-flight cross-partition message buffers in each direction. -/
+/-- Global cluster configuration: local states of `NodeA` and `NodeB`, -/
 structure ClusterState {Val : Type} (P : RegisterProtocol Val) where
   stateA : P.State
   stateB : P.State
@@ -86,8 +46,7 @@ def initCluster {Val : Type} (P : RegisterProtocol Val) : ClusterState P :=
     bufAtoB := []
     bufBtoA := [] }
 
-/-- Execute a local client operation on `NodeA`. Any outgoing messages are placed
-    into `bufAtoB` (never delivered while partitioned). `NodeB`'s local state is unchanged. -/
+/-- Execute a local client operation on `NodeA`. Any outgoing messages are placed -/
 def execOpA {Val : Type} (P : RegisterProtocol Val) (c : ClusterState P) (op : RegOp Val) :
     ClusterState P × Option (RegResp Val) :=
   let (stA', resp, msgs) := P.stepOp CapNode.NodeA c.stateA op
@@ -96,8 +55,7 @@ def execOpA {Val : Type} (P : RegisterProtocol Val) (c : ClusterState P) (op : R
      bufAtoB := c.bufAtoB ++ msgs
      bufBtoA := c.bufBtoA }, resp)
 
-/-- Execute a local client operation on `NodeB`. Any outgoing messages are placed
-    into `bufBtoA` (never delivered while partitioned). `NodeA`'s local state is unchanged. -/
+/-- Execute a local client operation on `NodeB`. Any outgoing messages are placed -/
 def execOpB {Val : Type} (P : RegisterProtocol Val) (c : ClusterState P) (op : RegOp Val) :
     ClusterState P × Option (RegResp Val) :=
   let (stB', resp, msgs) := P.stepOp CapNode.NodeB c.stateB op
@@ -106,8 +64,7 @@ def execOpB {Val : Type} (P : RegisterProtocol Val) (c : ClusterState P) (op : R
      bufAtoB := c.bufAtoB
      bufBtoA := c.bufBtoA ++ msgs }, resp)
 
-/-- Partitioned execution relation: only local operations on `NodeA` or `NodeB`
-    occur; NO cross-partition messages are ever delivered across the partition. -/
+/-- Partitioned execution relation: only local operations on `NodeA` or `NodeB` -/
 inductive PartitionedReach {Val : Type} (P : RegisterProtocol Val) :
     ClusterState P → ClusterState P → Prop where
   | refl (c : ClusterState P) : PartitionedReach P c c
@@ -118,8 +75,7 @@ inductive PartitionedReach {Val : Type} (P : RegisterProtocol Val) :
       PartitionedReach P c₁ c₂ →
       PartitionedReach P c₁ (execOpB P c₂ op).1
 
-/-- Any sequence of partitioned operations performed solely on `NodeA` leaves
-    `NodeB`'s local state completely unchanged. -/
+/-- Any sequence of partitioned operations performed solely on `NodeA` leaves -/
 inductive PartitionedOnlyA {Val : Type} (P : RegisterProtocol Val) :
     ClusterState P → ClusterState P → Prop where
   | refl (c : ClusterState P) : PartitionedOnlyA P c c
@@ -127,9 +83,7 @@ inductive PartitionedOnlyA {Val : Type} (P : RegisterProtocol Val) :
       PartitionedOnlyA P c₁ c₂ →
       PartitionedOnlyA P c₁ (execOpA P c₂ op).1
 
-/-- **Partition Indistinguishability Lemma**:
-    Under a network partition where no messages cross from `NodeA` to `NodeB`,
-    any sequence of operations on `NodeA` preserves `NodeB`'s local state identically. -/
+/-- **Partition Indistinguishability Lemma**. -/
 theorem partition_nodeB_state_invariant {Val : Type} (P : RegisterProtocol Val)
     {c₁ c₂ : ClusterState P} (h : PartitionedOnlyA P c₁ c₂) :
     c₂.stateB = c₁.stateB := by
@@ -137,9 +91,7 @@ theorem partition_nodeB_state_invariant {Val : Type} (P : RegisterProtocol Val)
   | refl => rfl
   | stepA _ _ ih => exact ih
 
-/-- Because `NodeB` is deterministic and its local state is unchanged by any
-    partitioned activity on `NodeA`, `NodeB`'s response to `read()` is identical
-    in both executions. -/
+/-- Because `NodeB` is deterministic and its local state is unchanged by any -/
 theorem partition_indistinguishability {Val : Type} (P : RegisterProtocol Val)
     {c₁ c₂ : ClusterState P} (h : PartitionedOnlyA P c₁ c₂) :
     (execOpB P c₂ RegOp.read).2 = (execOpB P c₁ RegOp.read).2 := by
@@ -147,14 +99,11 @@ theorem partition_indistinguishability {Val : Type} (P : RegisterProtocol Val)
   unfold execOpB
   rw [hst]
 
-/-- **Execution `E₀` (No-write partitioned execution)**:
-    Starting from initial state (`v₀`), `NodeB` immediately serves `read()`. -/
+/-- **Execution `E₀` (No-write partitioned execution)**. -/
 def execE0_readResp {Val : Type} (P : RegisterProtocol Val) : Option (RegResp Val) :=
   (execOpB P (initCluster P) RegOp.read).2
 
-/-- **Execution `E₁` (Write-then-read partitioned execution)**:
-    Starting from initial state (`v₀`), `NodeA` serves `write(v₁)` under partition
-    (messages to `NodeB` are undelivered), and then `NodeB` serves `read()`. -/
+/-- **Execution `E₁` (Write-then-read partitioned execution)**. -/
 def execE1_afterWrite {Val : Type} (P : RegisterProtocol Val) (v₁ : Val) :
     ClusterState P × Option (RegResp Val) :=
   execOpA P (initCluster P) (RegOp.write v₁)
@@ -165,31 +114,20 @@ def execE1_writeResp {Val : Type} (P : RegisterProtocol Val) (v₁ : Val) : Opti
 def execE1_readResp {Val : Type} (P : RegisterProtocol Val) (v₁ : Val) : Option (RegResp Val) :=
   (execOpB P (execE1_afterWrite P v₁).1 RegOp.read).2
 
-/-- **Indistinguishability between `E₀` and `E₁` at `NodeB`**:
-    `NodeB` produces the exact same response in `E₁` as in `E₀`. -/
+/-- **Indistinguishability between `E₀` and `E₁` at `NodeB`**. -/
 theorem execE1_eq_execE0_at_nodeB {Val : Type} (P : RegisterProtocol Val) (v₁ : Val) :
     execE1_readResp P v₁ = execE0_readResp P := by
   have hreach : PartitionedOnlyA P (initCluster P) (execE1_afterWrite P v₁).1 :=
     PartitionedOnlyA.stepA (RegOp.write v₁) (PartitionedOnlyA.refl (initCluster P))
   exact partition_indistinguishability P hreach
 
-/-- **Availability (under Partition)**:
-    Every non-failing node must return a valid response to every client operation
-    without waiting for cross-partition messages. Specifically:
-    - `NodeA` responds with `ack` to `write(v)` from the initial state;
-    - `NodeB` responds with some value `val r` to `read()` in any partitioned state
-      reachable from `initCluster` via operations on `NodeA`. -/
+/-- **Availability (under Partition)**. -/
 structure Available {Val : Type} (P : RegisterProtocol Val) : Prop where
   writeA_responds : ∀ v : Val, execE1_writeResp P v = some RegResp.ack
   readB_responds : ∀ {c : ClusterState P}, PartitionedOnlyA P (initCluster P) c →
     ∃ r : Val, (execOpB P c RegOp.read).2 = some (RegResp.val r)
 
-/-- **Linearizability (Strong Consistency)** for a register initialized to `v₀`:
-    1. In execution `E₀` (no writes have occurred), any completed `read()` on `NodeB`
-       MUST return the initial value `v₀`.
-    2. In execution `E₁` (where `write(v₁)` completed with `ack` on `NodeA` strictly
-       before `read()` was invoked on `NodeB`), any completed `read()` on `NodeB`
-       MUST return `v₁`. -/
+/-- **Linearizability (Strong Consistency)** for a register initialized to `v₀`. -/
 structure Linearizable {Val : Type} (P : RegisterProtocol Val) (v₀ : Val) : Prop where
   initial_read_returns_v0 :
     ∀ r : Val, execE0_readResp P = some (RegResp.val r) → r = v₀
@@ -199,33 +137,23 @@ structure Linearizable {Val : Type} (P : RegisterProtocol Val) (v₀ : Val) : Pr
       execE1_readResp P v₁ = some (RegResp.val r) →
       r = v₁
 
-/-- **Gilbert-Lynch CAP Theorem (`cap_theorem_impossibility`)**:
-    For any value domain with at least two distinct values `v₀ ≠ v₁`, NO deterministic
-    distributed register protocol can simultaneously guarantee **Availability** AND
-    **Linearizability** under a network partition! -/
+/-- **Gilbert-Lynch CAP Theorem (`cap_theorem_impossibility`)**. -/
 theorem cap_theorem_impossibility {Val : Type} (v₀ v₁ : Val) (hne : v₁ ≠ v₀)
     (P : RegisterProtocol Val) :
     ¬ (Available P ∧ Linearizable P v₀) := by
   intro ⟨hAvail, hLin⟩
-  -- 1. By Availability in E₀, NodeB must respond to read() with some value r₀.
   obtain ⟨r₀, hr₀⟩ := hAvail.readB_responds (PartitionedOnlyA.refl (initCluster P))
-  -- 2. By Linearizability in E₀ (no write ever happened), r₀ must equal v₀.
   have hr₀_eq_v0 : r₀ = v₀ := hLin.initial_read_returns_v0 r₀ hr₀
-  -- 3. By Availability in E₁, NodeA completes write(v₁) with ack.
   have hWriteAck : execE1_writeResp P v₁ = some RegResp.ack := hAvail.writeA_responds v₁
-  -- 4. By Partition Indistinguishability, NodeB's response in E₁ equals its response in E₀.
   have hReadE1 : execE1_readResp P v₁ = some (RegResp.val r₀) := by
     rw [execE1_eq_execE0_at_nodeB P v₁]
     exact hr₀
-  -- 5. By Linearizability in E₁ (read after completed write(v₁)), r₀ must equal v₁.
   have hr₀_eq_v1 : r₀ = v₁ := hLin.read_after_write_returns_v1 v₁ r₀ hWriteAck hReadE1
-  -- 6. Contradiction: v₁ = r₀ = v₀, contradicting v₁ ≠ v₀.
   exact hne (hr₀_eq_v1.symm.trans hr₀_eq_v0)
 
 /-! ### Tightness Witnesses: CP (Consistent, Not Available) and AP (Available, Not Linearizable) -/
 
-/-- A **CP** protocol: refuses to acknowledge writes during a partition (returns `none`),
-    preserving Linearizability vacuously for partitioned writes while sacrificing Availability. -/
+/-- A **CP** protocol: refuses to acknowledge writes during a partition (returns `none`), -/
 def cpProtocol {Val : Type} (v₀ : Val) : RegisterProtocol Val where
   State := Val
   Msg := Val
@@ -246,8 +174,7 @@ theorem cpProtocol_linearizable {Val : Type} (v₀ : Val) :
     intro v₁ r hw _
     simp [execE1_writeResp, execE1_afterWrite, execOpA, initCluster, cpProtocol] at hw
 
-/-- An **AP** protocol: both nodes always respond immediately from local state,
-    achieving Availability while sacrificing Linearizability under a partition. -/
+/-- An **AP** protocol: both nodes always respond immediately from local state, -/
 def apProtocol {Val : Type} (v₀ : Val) : RegisterProtocol Val where
   State := Val
   Msg := Val
@@ -267,10 +194,7 @@ theorem apProtocol_available {Val : Type} (v₀ : Val) :
     intro c _
     exact ⟨c.stateB, rfl⟩
 
-
-/-! ============================================================================
-    SECTION 2: LIST & PIGEONHOLE COMBINATORICS ON `Fin N`
-    ============================================================================ -/
+/-! ## SECTION 2: LIST & PIGEONHOLE COMBINATORICS ON `Fin N` -/
 
 /-- Every duplicate-free list whose elements all belong to `L₂` has length at most `L₂.length`. -/
 theorem nodup_length_le_of_subset {α : Type} [DecidableEq α] :
@@ -340,19 +264,13 @@ theorem exists_mem_not_mem {α : Type} [DecidableEq α] :
     else
       ⟨a, List.Mem.head _, ha⟩
 
+/-! ## SECTION 3: BYZANTINE FAULT TOLERANCE (N ≥ 3f + 1 HONEST QUORUM INTERSECTION) -/
 
-/-! ============================================================================
-    SECTION 3: BYZANTINE FAULT TOLERANCE (N ≥ 3f + 1 HONEST QUORUM INTERSECTION)
-    ============================================================================ -/
-
-/-- A BFT quorum in a cluster of `N` nodes tolerating up to `f` Byzantine faults:
-    a duplicate-free list of at least `N - f` nodes. -/
+/-- A BFT quorum in a cluster of `N` nodes tolerating up to `f` Byzantine faults. -/
 def BftQuorum {N : Nat} (f : Nat) (Q : List (Fin N)) : Prop :=
   Q.Nodup ∧ Q.length ≥ N - f
 
-/-- **BFT Quorum Intersection Cardinality Lemma**:
-    When `N ≥ 3 * f + 1` and `Q₁, Q₂` are BFT quorums (`Nodup`, `|Q₁| ≥ N - f`, `|Q₂| ≥ N - f`),
-    the intersection `Q₁ ∩ Q₂` contains at least `f + 1` distinct nodes. -/
+/-- **BFT Quorum Intersection Cardinality Lemma**. -/
 theorem bft_quorum_intersection_size {N f : Nat}
     (hN : N ≥ 3 * f + 1)
     {Q₁ Q₂ : List (Fin N)}
@@ -378,10 +296,7 @@ theorem bft_quorum_intersection_size {N f : Nat}
   show I.length ≥ f + 1
   omega
 
-/-- **PBFT / HotStuff $3f + 1$ Honest Quorum Intersection Theorem (`bft_quorum_honest_intersection`)**:
-    When `N ≥ 3 * f + 1`, the Byzantine node set `B : List (Fin N)` satisfies `B.length ≤ f`,
-    and `Q₁, Q₂ : List (Fin N)` are two BFT quorums (`Nodup`, `Q₁.length ≥ N - f`, `Q₂.length ≥ N - f`),
-    there ALWAYS exists an **HONEST** node `h : Fin N` (`h ∉ B`) in `Q₁ ∩ Q₂`! -/
+/-- **PBFT / HotStuff $3f + 1$ Honest Quorum Intersection Theorem (`bft_quorum_honest_intersection`)**. -/
 theorem bft_quorum_honest_intersection {N f : Nat}
     (hN : N ≥ 3 * f + 1)
     (B Q₁ Q₂ : List (Fin N))
@@ -401,33 +316,24 @@ theorem bft_quorum_honest_intersection {N f : Nat}
   have hhFilt := List.mem_filter.mp hhI
   exact ⟨h, hhFilt.1, of_decide_eq_true hhFilt.2, hhNotB⟩
 
-
-/-! ============================================================================
-    SECTION 4: BFT SAFETY (NO CONFLICTING COMMITS IN THE SAME VIEW)
-    ============================================================================ -/
+/-! ## SECTION 4: BFT SAFETY (NO CONFLICTING COMMITS IN THE SAME VIEW) -/
 
 /-- View / round number in a BFT consensus protocol (PBFT, Tendermint, HotStuff). -/
 abbrev View := Nat
 
-/-- Honest-node single-signing invariant: every honest node (`h ∉ B`) signs at most
-    one value per view. Byzantine nodes (`b ∈ B`) are unconstrained and may equivocate
-    arbitrarily (signing multiple conflicting values in the same view). -/
+/-- Honest-node single-signing invariant: every honest node (`h ∉ B`) signs at most -/
 def HonestSingleSign {N : Nat} {Val : Type}
     (B : List (Fin N)) (Signed : Fin N → View → Val → Prop) : Prop :=
   ∀ h : Fin N, h ∉ B → ∀ (view : View) (v₁ v₂ : Val),
     Signed h view v₁ → Signed h view v₂ → v₁ = v₂
 
-/-- A value `v` obtains a BFT quorum certificate in `view` if a BFT quorum `Q`
-    (duplicate-free, `|Q| ≥ N - f`) of nodes all signed `(view, v)`. -/
+/-- A value `v` obtains a BFT quorum certificate in `view` if a BFT quorum `Q` -/
 def HasBftQuorumCert {N : Nat} {Val : Type}
     (f : Nat) (Signed : Fin N → View → Val → Prop)
     (view : View) (v : Val) (Q : List (Fin N)) : Prop :=
   BftQuorum f Q ∧ ∀ n ∈ Q, Signed n view v
 
-/-- **BFT Safety — No Conflicting Commits (`bft_safety_no_conflicting_commits`)**:
-    When `N ≥ 3 * f + 1`, `B.length ≤ f`, and every honest node signs at most one
-    value per view, NO two conflicting values (`v₁ ≠ v₂`) can both obtain BFT quorum
-    certificates in the same view! -/
+/-- **BFT Safety — No Conflicting Commits (`bft_safety_no_conflicting_commits`)**. -/
 theorem bft_safety_no_conflicting_commits {N f : Nat} {Val : Type}
     (hN : N ≥ 3 * f + 1)
     (B : List (Fin N)) (hB : B.length ≤ f)
@@ -445,26 +351,9 @@ theorem bft_safety_no_conflicting_commits {N f : Nat} {Val : Type}
   have hs₂ : Signed h view v₂ := hCert₂.2 h hh₂
   exact hHonest h hhHonest view v₁ v₂ hs₁ hs₂
 
-/-- Negated form: conflicting values (`v₁ ≠ v₂`) cannot both obtain BFT quorums in the same view. -/
-theorem bft_safety_not_both_conflicting {N f : Nat} {Val : Type}
-    (hN : N ≥ 3 * f + 1)
-    (B : List (Fin N)) (hB : B.length ≤ f)
-    (Signed : Fin N → View → Val → Prop)
-    (hHonest : HonestSingleSign B Signed)
-    (view : View) {v₁ v₂ : Val} (hne : v₁ ≠ v₂) :
-    ¬ (∃ Q₁ Q₂, HasBftQuorumCert f Signed view v₁ Q₁ ∧ HasBftQuorumCert f Signed view v₂ Q₂) := by
-  intro ⟨Q₁, Q₂, hCert₁, hCert₂⟩
-  exact hne (bft_safety_no_conflicting_commits hN B hB Signed hHonest view v₁ v₂ Q₁ Q₂ hCert₁ hCert₂)
+/-! ## SECTION 5: BFT LIVENESS (HONEST QUORUM AVAILABILITY) & 3f TIGHTNESS -/
 
-
-/-! ============================================================================
-    SECTION 5: BFT LIVENESS (HONEST QUORUM AVAILABILITY) & 3f TIGHTNESS
-    ============================================================================ -/
-
-/-- **BFT Liveness — Honest Quorum Availability**:
-    When `B.length ≤ f`, the set of all honest nodes (`h ∉ B`) forms a valid BFT quorum
-    of size `≥ N - f`. Hence consensus can still make progress even if all `f` Byzantine
-    nodes crash or remain completely silent. -/
+/-- **BFT Liveness — Honest Quorum Availability**. -/
 theorem bft_liveness_honest_quorum_exists {N f : Nat}
     (B : List (Fin N)) (hB : B.length ≤ f) :
     ∃ H : List (Fin N), BftQuorum f H ∧ ∀ h ∈ H, h ∉ B := by
@@ -488,10 +377,7 @@ theorem bft_liveness_honest_quorum_exists {N f : Nat}
   intro hmem
   simp [p, hmem] at hfilt
 
-/-- **Tightness of `N ≥ 3f + 1`**:
-    At `N = 3, f = 1` (`N = 3 * f`), two valid quorums of size `N - f = 2`
-    (`Q₁ = [0, 1]`, `Q₂ = [1, 2]`) can intersect exclusively at the single Byzantine
-    node `B = [1]`, enabling split-brain equivocation. -/
+/-- **Tightness of `N ≥ 3f + 1`**. -/
 theorem bft_3f_tightness_counterexample :
     ∃ (B Q₁ Q₂ : List (Fin 3)),
       B.length ≤ 1 ∧
@@ -506,26 +392,9 @@ theorem bft_3f_tightness_counterexample :
   · simp at h2
   · rfl
 
-end Gift42.CapTheoremAndBft3fPlus1Law5
+/-! ## FLP (1985) Asynchronous Deterministic Crash-Fault Consensus Impossibility -/
 
-/-! ============================================================================
-    SECTION 6: KERNEL AXIOM AUDIT
-    ============================================================================ -/
-
-
-
-/-! ============================================================================
-    SECTION 7: FLP (1985) ASYNCHRONOUS DETERMINISTIC CRASH-FAULT CONSENSUS IMPOSSIBILITY
-    ============================================================================ -/
-
-namespace Gift42.CapTheoremAndBft3fPlus1Law5
-
-/-- Deterministic asynchronous consensus protocol over `N` processes (`Fin N`)
-    deciding binary values (`Bool`).
-    Each process starts from `init p input`, exposes a local decision register
-    `decision st : Option Bool`, and executes atomic deterministic transitions
-    `deliver p st om` upon receiving either no message (`none`) or an in-flight
-    message (`some m`), producing a new local state and outgoing `(dest, msg)` pairs. -/
+/-- Deterministic asynchronous consensus protocol over `N` processes (`Fin N`) -/
 structure AsyncProtocol (N : Nat) where
   LocalState : Type
   Msg : Type
@@ -533,14 +402,12 @@ structure AsyncProtocol (N : Nat) where
   decision : LocalState → Option Bool
   deliver : Fin N → LocalState → Option Msg → LocalState × List (Fin N × Msg)
 
-/-- Global configuration of an asynchronous distributed system:
-    local states of all `N` processes plus the unordered pool of in-flight messages. -/
+/-- Global configuration of an asynchronous distributed system. -/
 structure AsyncConfig {N : Nat} (P : AsyncProtocol N) where
   procState : Fin N → P.LocalState
   msgPool : List (Fin N × P.Msg)
 
-/-- Initial global configuration for a given binary input assignment `inputs : Fin N → Bool`
-    and an empty message pool. -/
+/-- Initial global configuration for a given binary input assignment `inputs : Fin N → Bool` -/
 def initAsyncConfig {N : Nat} (P : AsyncProtocol N) (inputs : Fin N → Bool) : AsyncConfig P :=
   { procState := fun p => P.init p (inputs p)
     msgPool := [] }
@@ -549,20 +416,17 @@ def initAsyncConfig {N : Nat} (P : AsyncProtocol N) (inputs : Fin N → Bool) : 
 def updateProc {N : Nat} {α : Type} (f : Fin N → α) (p : Fin N) (v : α) : Fin N → α :=
   fun q => if q = p then v else f q
 
-/-- Nondeterministic removal of a single occurrence of `x` from a list (message pool),
-    avoiding any decidable-equality requirement on `P.Msg`. -/
+/-- Nondeterministic removal of a single occurrence of `x` from a list (message pool), -/
 inductive RemoveOne {α : Type} : α → List α → List α → Prop where
   | head (x : α) (xs : List α) : RemoveOne x (x :: xs) xs
   | tail (x y : α) {xs ys : List α} : RemoveOne x xs ys → RemoveOne x (y :: xs) (y :: ys)
 
-/-- Atomic scheduling event in the FLP asynchronous model:
-    either a null-message step (`nullStep p`) or delivery of message `m` to process `p`. -/
+/-- Atomic scheduling event in the FLP asynchronous model. -/
 inductive AsyncEvent {N : Nat} (P : AsyncProtocol N) where
   | nullStep (p : Fin N)
   | recvMsg (p : Fin N) (m : P.Msg)
 
-/-- Apply a deterministic delivery transition at process `p` with incoming message `om`
-    and remaining message pool `rest`. -/
+/-- Apply a deterministic delivery transition at process `p` with incoming message `om` -/
 def applyDeliver {N : Nat} (P : AsyncProtocol N)
     (c : AsyncConfig P) (p : Fin N) (om : Option P.Msg)
     (rest : List (Fin N × P.Msg)) : AsyncConfig P :=
@@ -646,36 +510,9 @@ def Univalent {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P) (v : Bool) : P
 def Bivalent {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P) : Prop :=
   ReachableDecision P c false ∧ ReachableDecision P c true
 
-/-- Backward closure of `ReachableDecision` along reachable executions. -/
-theorem reach_preserves_reachableDecision_backward {N : Nat} {P : AsyncProtocol N}
-    {c₁ c₂ : AsyncConfig P} {v : Bool}
-    (h12 : Reach P c₁ c₂) (hd : ReachableDecision P c₂ v) :
-    ReachableDecision P c₁ v := by
-  obtain ⟨c₃, h23, hdec⟩ := hd
-  exact ⟨c₃, reach_trans h12 h23, hdec⟩
-
-/-- No configuration can be simultaneously bivalent and univalent. -/
-theorem bivalent_not_univalent {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P)
-    (hBiv : Bivalent P c) (v : Bool) : ¬ Univalent P c v := by
-  intro hUni
-  cases v with
-  | false => exact hUni.2 hBiv.2
-  | true => exact hUni.2 hBiv.1
-
-/-- Once a configuration is univalent, no reachable descendant can ever become bivalent. -/
-theorem univalent_cannot_reach_bivalent {N : Nat} (P : AsyncProtocol N)
-    {c₁ c₂ : AsyncConfig P} {v : Bool}
-    (hUni : Univalent P c₁ v) (hReach : Reach P c₁ c₂) :
-    ¬ Bivalent P c₂ := by
-  intro hBiv
-  cases v with
-  | false => exact hUni.2 (reach_preserves_reachableDecision_backward hReach hBiv.2)
-  | true => exact hUni.2 (reach_preserves_reachableDecision_backward hReach hBiv.1)
-
 /-! ### Consensus Safety, Validity, Bounded-Step Termination, and Adversarial Delay -/
 
-/-- **Decision Irrevocability**: once a process writes a decision value `v`,
-    no subsequent asynchronous step may erase or overwrite that process's decision. -/
+/-- **Decision Irrevocability**: once a process writes a decision value `v`, -/
 def DecisionIrrevocable {N : Nat} (P : AsyncProtocol N) : Prop :=
   ∀ (c₁ c₂ : AsyncConfig P) (e : AsyncEvent P) (p : Fin N) (v : Bool),
     Step P c₁ e c₂ →
@@ -686,16 +523,14 @@ def DecisionIrrevocable {N : Nat} (P : AsyncProtocol N) : Prop :=
 def ConfigAgreement {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P) : Prop :=
   ∀ (v w : Bool), Decided P c v → Decided P c w → v = w
 
-/-- **Validity**: from a uniform initial assignment where every process starts with `v`,
-    any reachable decision must equal `v`. -/
+/-- **Validity**: from a uniform initial assignment where every process starts with `v`, -/
 def ConsensusValidity {N : Nat} (P : AsyncProtocol N) : Prop :=
   ∀ (v w : Bool) (c : AsyncConfig P),
     Reach P (initAsyncConfig P (fun _ => v)) c →
     Decided P c w →
     w = v
 
-/-- **Bounded-Step Termination** from `c₀`: there exists a finite bound `B : Nat` such that
-    every `B`-step execution starting from `c₀` has already reached a decision. -/
+/-- **Bounded-Step Termination** from `c₀`: there exists a finite bound `B : Nat` such that -/
 def BoundedTermination {N : Nat} (P : AsyncProtocol N) (c₀ : AsyncConfig P) : Prop :=
   ∃ B : Nat, ∀ c : AsyncConfig P, ReachN P B c₀ c → HasDecided P c
 
@@ -703,8 +538,7 @@ def BoundedTermination {N : Nat} (P : AsyncProtocol N) (c₀ : AsyncConfig P) : 
 def AllInputsBoundedTermination {N : Nat} (P : AsyncProtocol N) : Prop :=
   ∀ inputs : Fin N → Bool, BoundedTermination P (initAsyncConfig P inputs)
 
-/-- Complete bounded-step binary consensus specification combining decision irrevocability,
-    reachable agreement, validity, and bounded-step termination. -/
+/-- Complete bounded-step binary consensus specification combining decision irrevocability, -/
 structure SolvesBoundedConsensus {N : Nat} (P : AsyncProtocol N) : Prop where
   irrevocable : DecisionIrrevocable P
   agreement : ∀ (inputs : Fin N → Bool) (c : AsyncConfig P),
@@ -712,10 +546,7 @@ structure SolvesBoundedConsensus {N : Nat} (P : AsyncProtocol N) : Prop where
   validity : ConsensusValidity P
   termination : AllInputsBoundedTermination P
 
-/-- **Bivalence-Preserving Adversarial Delay (FLP Lemma 3 Step Condition)**:
-    from any bivalent configuration `c`, the asynchronous scheduler can choose a valid
-    step `e` (delaying messages or scheduling around a potentially crashed process)
-    that transitions to a bivalent successor configuration `c'`. -/
+/-- **Bivalence-Preserving Adversarial Delay (FLP Lemma 3 Step Condition)**. -/
 def BivalencePreservingAdversary {N : Nat} (P : AsyncProtocol N) : Prop :=
   ∀ c : AsyncConfig P, Bivalent P c →
     ∃ (e : AsyncEvent P) (c' : AsyncConfig P), Step P c e c' ∧ Bivalent P c'
@@ -730,8 +561,7 @@ theorem decision_irrevocable_reach {N : Nat} {P : AsyncProtocol N}
   | _, _, Reach.step hs hr, p, v, hd =>
       decision_irrevocable_reach hIrr hr p v (hIrr _ _ _ p v hs hd)
 
-/-- Under decision irrevocability and reachable agreement, no bivalent configuration
-    can have already decided any value. -/
+/-- Under decision irrevocability and reachable agreement, no bivalent configuration -/
 theorem bivalent_not_hasDecided_from_init {N : Nat} (P : AsyncProtocol N)
     (c₀ c : AsyncConfig P)
     (hIrr : DecisionIrrevocable P)
@@ -749,12 +579,9 @@ theorem bivalent_not_hasDecided_from_init {N : Nat} (P : AsyncProtocol N)
   have hDecV' : Decided P c' v :=
     ⟨p, decision_irrevocable_reach hIrr hReach_cc' p v hp⟩
   have hEq : v = !v := hAgree c' hReach₀' v (!v) hDecV' hDecOpp
-  cases v with
-  | false => exact Bool.noConfusion hEq
-  | true => exact Bool.noConfusion hEq
+  cases v <;> exact Bool.noConfusion hEq
 
-/-- Under validity and bounded-step termination (with `N > 0`), each uniform initial
-    configuration `fun _ => v` is `v`-univalent. -/
+/-- Under validity and bounded-step termination (with `N > 0`), each uniform initial -/
 theorem flp_uniform_init_univalent {N : Nat} (P : AsyncProtocol N) (hN : 0 < N)
     (hCons : SolvesBoundedConsensus P) (v : Bool) :
     Univalent P (initAsyncConfig P (fun _ => v)) v := by
@@ -768,14 +595,9 @@ theorem flp_uniform_init_univalent {N : Nat} (P : AsyncProtocol N) (hN : 0 < N)
     exact ⟨cB, hReach, hDecW⟩
   · intro ⟨c', hReach', hDecOpp⟩
     have hEq : (!v) = v := hCons.validity v (!v) c' hReach' hDecOpp
-    cases v with
-    | false => exact Bool.noConfusion hEq
-    | true => exact Bool.noConfusion hEq
+    cases v <;> exact Bool.noConfusion hEq
 
-/-- **FLP Bivalent Step Existence (`flp_bivalent_step_exists`)**:
-    From any bivalent configuration `c` reachable from `c₀`, a bivalence-preserving
-    asynchronous adversary can always advance by one valid step `e` to a successor
-    configuration `c'` that remains bivalent and strictly undecided. -/
+/-- **FLP Bivalent Step Existence (`flp_bivalent_step_exists`)**. -/
 theorem flp_bivalent_step_exists {N : Nat} (P : AsyncProtocol N)
     (c₀ c : AsyncConfig P)
     (hAdv : BivalencePreservingAdversary P)
@@ -790,10 +612,7 @@ theorem flp_bivalent_step_exists {N : Nat} (P : AsyncProtocol N)
   refine ⟨e, c', hStep, hBiv', ?_⟩
   exact bivalent_not_hasDecided_from_init P c₀ c' hIrr hAgree hReach₀' hBiv'
 
-/-- **Inductive Bivalent Execution Construction (`flp_bivalent_reachN_exists`)**:
-    By induction on `k : Nat`, from any bivalent configuration `c₀`, a bivalence-preserving
-    adversary can construct an execution of arbitrary finite length `k` ending in a
-    bivalent configuration. -/
+/-- **Inductive Bivalent Execution Construction (`flp_bivalent_reachN_exists`)**. -/
 theorem flp_bivalent_reachN_exists {N : Nat} (P : AsyncProtocol N)
     (hAdv : BivalencePreservingAdversary P)
     (c₀ : AsyncConfig P) (hBiv₀ : Bivalent P c₀) (k : Nat) :
@@ -805,12 +624,7 @@ theorem flp_bivalent_reachN_exists {N : Nat} (P : AsyncProtocol N)
     obtain ⟨e, c_next, hStep, hBiv_next⟩ := hAdv c_k hBiv_k
     exact ⟨c_next, reachN_snoc hReach hStep, hBiv_next⟩
 
-/-- **FLP (1985) Asynchronous Deterministic Crash-Fault Consensus Impossibility
-    (`flp_async_consensus_impossible`)**:
-    No deterministic asynchronous protocol `P` with a bivalent initial configuration
-    `initAsyncConfig P inputs₀` and a bivalence-preserving adversarial delay schedule
-    can guarantee bounded-step termination together with agreement (with irrevocable
-    decisions) and validity (`SolvesBoundedConsensus P`). -/
+/-- **FLP (1985) Asynchronous Deterministic Crash-Fault Consensus Impossibility -/
 theorem flp_async_consensus_impossible {N : Nat} (P : AsyncProtocol N)
     (inputs₀ : Fin N → Bool)
     (hBiv₀ : Bivalent P (initAsyncConfig P inputs₀))
@@ -826,4 +640,3 @@ theorem flp_async_consensus_impossible {N : Nat} (P : AsyncProtocol N)
     hCons.irrevocable (hCons.agreement inputs₀) hReach hBivB hDecB
 
 end Gift42.CapTheoremAndBft3fPlus1Law5
-

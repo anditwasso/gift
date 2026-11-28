@@ -14,7 +14,7 @@ use super::layout::{
 use super::super::validate_ident;
 use super::surface_parse::{parse_p1_module, split_top_level, strip_p1_line_comments};
 use super::*;
-use crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan;
+use crate::proof_erasure_layout::P1ErasureAndLayoutPlan;
 use std::fmt::Write as _;
 
 /// Extracts P-1 `type`, `fn`, `unit`, `port`, and `always`/`keep`/`never` contracts
@@ -47,7 +47,7 @@ pub(super) fn emit_p1_surface_source_to_rust0_with_plan(
     if let Err(err) = validate_ident(module_name, "module") {
         errors.push(err);
     }
-    if let Err(mut surface_errs) = crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
+    if let Err(mut surface_errs) = crate::unified_cst::validate_p1_zero_overload_surface(source)
     {
         errors.append(&mut surface_errs);
     }

@@ -7,7 +7,7 @@ mod atlas_perf_e2e;
 mod cli_toolchain_e2e;
 mod closed_loop_e2e;
 mod compiler_root_fixes_e2e;
-mod conformance_v28_e2e;
+mod conformance_e2e;
 mod cross_mod_fmt_lsp_repro_e2e;
 mod differential_e2e;
 mod fuzz_rustc_diag_e2e;

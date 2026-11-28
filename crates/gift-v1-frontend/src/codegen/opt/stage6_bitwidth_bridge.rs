@@ -4,7 +4,7 @@
 
 //! Gift Ω Stage 6 Bit-Width Synthesis & Live `rustc` Layout Proof Bridge.
 //!
-//! Bridges [`crate::omega_bitwidth_synth`] (`ValueInterval`, `OptimalRustInt`,
+//! Bridges [`crate::bitwidth_synth`] (`ValueInterval`, `OptimalRustInt`,
 //! `synthesize_entity_layout`) to real Stage 6 Rust 2024 code generation:
 //!
 //!   Parses Gift Ω entity field declarations, `always` range bounds (both
@@ -44,7 +44,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::omega_bitwidth_synth::{
+use crate::bitwidth_synth::{
     EntityLayoutReport, OptimalRustInt, ValueInterval, synthesize_entity_layout,
 };
 
@@ -730,7 +730,7 @@ fn desugar_guard_expr(guard: &str) -> Result<String, String> {
 // ============================================================================
 
 /// Synthesizes a padding-optimal `#[repr(C)]` Rust 2024 `#![no_std]` module
-/// directly from Gift Ω entity source code via [`crate::omega_bitwidth_synth`].
+/// directly from Gift Ω entity source code via [`crate::bitwidth_synth`].
 pub fn emit_stage6_bitwidth_rust(omega_entity_src: &str) -> Result<Stage6BitwidthCodegen, String> {
     let entity = parse_omega_entity_intervals(omega_entity_src)?;
 

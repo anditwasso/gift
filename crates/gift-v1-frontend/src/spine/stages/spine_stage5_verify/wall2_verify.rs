@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-//! Live Wall 2 `GFC1 v2` conservation & non-negativity certification for designs and specs.
+//! Live Wall 2 `GFC1 v2` conservation & non-negativity certification for designs and specs,
+//! plus Stage 5 <-> Wall 2 cross-boundary contract validation (22-opcode `GFC1 v2`,
+//! Domain 18 `GFTSPAN2` / `GFC1:V2:CERT` SHA-256 domain alignment, and target-derived
+//! `Stage5TargetStackPolicy` threading into `rust0_ast_verifier`).
 
 use super::linear_eval::eval_bool_expr_on_state;
 use super::must_bounds::{effective_guard_lb_at, extract_non_negative_vars_from_must};
@@ -10,21 +13,326 @@ use super::transition_lowering::{
     build_conserved_groups, initial_state_map, lower_transition, select_representative_param_value,
 };
 use super::{DesignVerificationCert, VerifiedProgram, VerifyDiagnostic};
+use crate::stack_bound::{
+    DEFAULT_EMBEDDED_THREAD_STACK_BYTES, ERR_MEM_STACK_BUDGET_LAW, StackBudget,
+};
 use crate::vcgen_wall2_certifier::{
     ConservationObligation, TransitionSpec, VcOutcome, certify_conservation_with_wall2,
 };
 use crate::{
     DesignDecl, DesignSpecItem, Expr, Program, SpecConservesDecl, synthesize_conservation_proof,
 };
-use gift_kernel_checker::verify_gfc1_proof;
+use gift_kernel_checker::wire_codecs::{
+    DOMAIN_TAG_GFTSPAN2, GFTSPAN2_MAGIC, GFTSPAN2_VERSION, Gfc1Opcode,
+};
+use gift_kernel_checker::{GFC1_V2_MAGIC, verify_gfc1_proof};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Canonical Wall 2 `GFC1 v2` certificate trailer SHA-256 domain separation tag,
+/// aligned byte-for-byte with `gift-verifier/src/gfc1_cert.rs::DOMAIN_CERT_V2`.
+pub const WALL2_DOMAIN_CERT_V2: &[u8] = b"GIFT:GFC1:V2:CERT\0";
+
+/// Canonical Domain 18 `GFTSPAN2` SHA-256 domain separation tag, aligned with
+/// `gift-kernel-checker/src/wire_codecs/limits.rs::DOMAIN_TAG_GFTSPAN2` and
+/// `gift-codec/src/wire_types.rs::DOMAIN_TAG_18`.
+pub const WALL2_DOMAIN_GFTSPAN2_FILE: &[u8] = DOMAIN_TAG_GFTSPAN2;
+
+/// Complete canonical 22-opcode `GFC1 v2` table in ascending byte order, matching
+/// `gift-verifier::gfc1_cert::Gfc1Opcode::ALL_22` and
+/// `gift-kernel-checker::wire_codecs::Gfc1Opcode`.
+///
+/// `0x00` and all undefined opcode bytes are unconditionally rejected fail-closed.
+pub const WALL2_GFC1_V2_OPCODES: [u8; 22] = [
+    0x01, // Input
+    0x02, // Rup
+    0x03, // Congruence
+    0x04, // Transitivity
+    0x05, // Symmetry
+    0x06, // Farkas
+    0x07, // OptExhaust
+    0x08, // CollBounds
+    0x09, // ArithChecked
+    0x0A, // PolyCone
+    0x0B, // IntervalCert
+    0x10, // MapEmpty
+    0x11, // MapRoW
+    0x12, // MapDel
+    0x13, // MapDelta
+    0x14, // SetAx
+    0x15, // VecPushPop
+    0x16, // VecSet
+    0x17, // SliceBound
+    0x18, // DetOrder
+    0x19, // SlabUndoInv
+    0xFF, // DevHole (unconditionally rejected in strict mode)
+];
+
+/// Stage 5 target-derived stack policy threaded into Wall 2 `rust0_ast_verifier::TargetStackPolicy`,
+/// enforcing the Class 1 relational law:
+/// `1 <= effective_max_step_stack_bytes <= target_thread_stack_bytes / 4`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Stage5TargetStackPolicy {
+    pub target_thread_stack_bytes: usize,
+    pub configured_max_step_stack_bytes: Option<usize>,
+}
+
+impl Stage5TargetStackPolicy {
+    /// Default policy for embedded `core_m0` targets (`64 KiB` thread stack -> `16 KiB` step cap).
+    #[inline]
+    pub const fn embedded_core_m0() -> Self {
+        Self {
+            target_thread_stack_bytes: DEFAULT_EMBEDDED_THREAD_STACK_BYTES,
+            configured_max_step_stack_bytes: None,
+        }
+    }
+
+    /// Constructs a target-derived stack policy from the target thread stack size and an
+    /// optional explicit step stack cap.
+    #[inline]
+    pub const fn new(
+        target_thread_stack_bytes: usize,
+        configured_max_step_stack_bytes: Option<usize>,
+    ) -> Self {
+        Self {
+            target_thread_stack_bytes,
+            configured_max_step_stack_bytes,
+        }
+    }
+
+    /// Returns a copy of this policy with an explicit configured step stack budget.
+    #[inline]
+    pub const fn with_max_step_stack_bytes(mut self, max_step_stack_bytes: usize) -> Self {
+        self.configured_max_step_stack_bytes = Some(max_step_stack_bytes);
+        self
+    }
+
+    /// Converts a Stage 4/5 [`StackBudget`] into a [`Stage5TargetStackPolicy`] without
+    /// silently falling back to hardcoded embedded constants.
+    #[inline]
+    pub const fn from_stack_budget(budget: StackBudget) -> Self {
+        Self {
+            target_thread_stack_bytes: budget.thread_stack_bytes,
+            configured_max_step_stack_bytes: Some(budget.max_step_stack_bytes),
+        }
+    }
+
+    /// Resolves and validates the effective step stack budget under the Class 1 law:
+    /// `target_thread_stack_bytes >= 4` and `1 <= max_step_stack_bytes <= target_thread_stack_bytes / 4`.
+    pub fn effective_max_stack_bytes(&self) -> Result<usize, VerifyDiagnostic> {
+        let quarter = self.target_thread_stack_bytes / 4;
+        if self.target_thread_stack_bytes == 0 || quarter == 0 {
+            return Err(VerifyDiagnostic {
+                code: ERR_MEM_STACK_BUDGET_LAW.to_string(),
+                design_name: "<target_stack_policy>".to_string(),
+                transition: "<policy>".to_string(),
+                reason: format!(
+                    "E-LIMIT-STACK-LAW: target_thread_stack_bytes ({}) must be >= 4",
+                    self.target_thread_stack_bytes
+                ),
+                counterexample: BTreeMap::new(),
+                fix_hint: "configure target_thread_stack_bytes >= 4 (e.g. 65536 for embedded core_m0)"
+                    .to_string(),
+            });
+        }
+        match self.configured_max_step_stack_bytes {
+            Some(0) => Err(VerifyDiagnostic {
+                code: ERR_MEM_STACK_BUDGET_LAW.to_string(),
+                design_name: "<target_stack_policy>".to_string(),
+                transition: "<policy>".to_string(),
+                reason: "E-LIMIT-STACK-LAW: max_step_stack_bytes must be > 0".to_string(),
+                counterexample: BTreeMap::new(),
+                fix_hint: format!("set max_step_stack_bytes within 1..={quarter}"),
+            }),
+            Some(cfg) if cfg > quarter => Err(VerifyDiagnostic {
+                code: ERR_MEM_STACK_BUDGET_LAW.to_string(),
+                design_name: "<target_stack_policy>".to_string(),
+                transition: "<policy>".to_string(),
+                reason: format!(
+                    "E-LIMIT-STACK-LAW: max_step_stack_bytes ({cfg}) exceeds target.thread_stack_bytes / 4 ({quarter})"
+                ),
+                counterexample: BTreeMap::new(),
+                fix_hint: format!(
+                    "reduce max_step_stack_bytes to <= {quarter} or increase target_thread_stack_bytes"
+                ),
+            }),
+            Some(cfg) => Ok(cfg),
+            None => Ok(quarter),
+        }
+    }
+
+    /// Converts this validated policy into a Class 1 [`StackBudget`] for Stage 4/5 call-graph checks.
+    pub fn to_stack_budget(&self) -> Result<StackBudget, VerifyDiagnostic> {
+        let effective = self.effective_max_stack_bytes()?;
+        StackBudget::new(self.target_thread_stack_bytes, effective).map_err(|diag| {
+            VerifyDiagnostic {
+                code: diag.code.to_string(),
+                design_name: "<target_stack_policy>".to_string(),
+                transition: "<policy>".to_string(),
+                reason: diag.message,
+                counterexample: BTreeMap::new(),
+                fix_hint: format!(
+                    "ensure 1 <= max_step_stack_bytes <= {}",
+                    self.target_thread_stack_bytes / 4
+                ),
+            }
+        })
+    }
+
+    /// Formats deterministic CLI flags for threading this validated policy directly into
+    /// `gift-verifier` (`--thread-stack-bytes <N> --max-stack-bytes <M>`).
+    pub fn to_verifier_cli_args(&self) -> Result<Vec<String>, VerifyDiagnostic> {
+        let effective = self.effective_max_stack_bytes()?;
+        Ok(vec![
+            "--thread-stack-bytes".to_string(),
+            self.target_thread_stack_bytes.to_string(),
+            "--max-stack-bytes".to_string(),
+            effective.to_string(),
+        ])
+    }
+}
+
+impl Default for Stage5TargetStackPolicy {
+    #[inline]
+    fn default() -> Self {
+        Self::embedded_core_m0()
+    }
+}
+
+/// Aggregated Stage 5 verification outcome paired with the validated Wall 2 handoff contract
+/// (`Stage5TargetStackPolicy`, 22-opcode `GFC1 v2`, and SHA-256 domain separation tags).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedProgramWithPolicy {
+    pub verified: VerifiedProgram,
+    pub stack_policy: Stage5TargetStackPolicy,
+    pub effective_max_stack_bytes: usize,
+    pub gfc1_opcode_count: usize,
+    pub gfc1_cert_domain_tag: &'static [u8],
+    pub gftspan2_domain_tag: &'static [u8],
+}
+
+/// Computes the exact domain-separated SHA-256 digest using the same length-prefixed framing
+/// as `gift-verifier/src/gfc1_cert.rs::domain_sha256`:
+/// `SHA-256(u16_le(|domain|) || domain || u64_le(|payload|) || payload)`.
+#[inline]
+pub fn compute_wall2_domain_sha256(domain: &[u8], payload: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update((domain.len() as u16).to_le_bytes());
+    hasher.update(domain);
+    hasher.update((payload.len() as u64).to_le_bytes());
+    hasher.update(payload);
+    hasher.finalize().into()
+}
+
+/// Validates that a `GFC1 v2` opcode stream strictly conforms to the canonical 22-opcode
+/// contract (`0x00` and all undefined bytes rejected fail-closed; `0xFF` `DevHole` rejected
+/// in strict mode; hollow empty streams rejected fail-closed).
+pub fn validate_gfc1_v2_opcode_stream(
+    opcodes: &[u8],
+    strict: bool,
+) -> Result<usize, VerifyDiagnostic> {
+    if opcodes.is_empty() {
+        return Err(VerifyDiagnostic {
+            code: "E-VER-WALL2-REJECTED".to_string(),
+            design_name: "<gfc1_v2>".to_string(),
+            transition: "<opcode_stream>".to_string(),
+            reason: "hollow GFC1 v2 opcode stream rejected fail-closed (0 steps)".to_string(),
+            counterexample: BTreeMap::new(),
+            fix_hint: "emit at least one canonical GFC1 v2 proof step".to_string(),
+        });
+    }
+
+    for (idx, &raw) in opcodes.iter().enumerate() {
+        let opcode = Gfc1Opcode::from_u8(raw).map_err(|_| VerifyDiagnostic {
+            code: "E-VER-WALL2-REJECTED".to_string(),
+            design_name: "<gfc1_v2>".to_string(),
+            transition: format!("step[{idx}]"),
+            reason: format!(
+                "invalid GFC1 v2 opcode byte 0x{raw:02X} rejected fail-closed (0x00 and undefined opcodes forbidden)"
+            ),
+            counterexample: BTreeMap::new(),
+            fix_hint: "emit only canonical 22-opcode GFC1 v2 opcodes (0x01..=0x0B, 0x10..=0x19)"
+                .to_string(),
+        })?;
+
+        if strict && opcode == Gfc1Opcode::DevHole {
+            return Err(VerifyDiagnostic {
+                code: "E-VER-WALL2-REJECTED".to_string(),
+                design_name: "<gfc1_v2>".to_string(),
+                transition: format!("step[{idx}]"),
+                reason: "GFC1 v2 DevHole opcode (0xFF) is unconditionally rejected in strict mode"
+                    .to_string(),
+                counterexample: BTreeMap::new(),
+                fix_hint: "replace DevHole (0xFF) with a complete kernel-checkable proof derivation"
+                    .to_string(),
+            });
+        }
+    }
+
+    Ok(opcodes.len())
+}
+
+/// Verifies cross-boundary alignment between Stage 5 and Wall 2 cryptographic domain
+/// separation tags (`GIFT:GFC1:V2:CERT\0` and Domain 18 `GIFT:GFTSPAN2:FILE:V1\0`).
+pub fn verify_wall2_domain_tags_aligned() -> Result<(), VerifyDiagnostic> {
+    let cert_ok = WALL2_DOMAIN_CERT_V2 == b"GIFT:GFC1:V2:CERT\0"
+        && WALL2_DOMAIN_CERT_V2.ends_with(b"\0");
+    let span2_ok = WALL2_DOMAIN_GFTSPAN2_FILE == b"GIFT:GFTSPAN2:FILE:V1\0"
+        && WALL2_DOMAIN_GFTSPAN2_FILE.ends_with(b"\0")
+        && GFTSPAN2_MAGIC == b"GFTSPAN2"
+        && GFTSPAN2_VERSION == 2;
+    let distinct_ok = WALL2_DOMAIN_CERT_V2 != WALL2_DOMAIN_GFTSPAN2_FILE;
+
+    if !cert_ok || !span2_ok || !distinct_ok {
+        return Err(VerifyDiagnostic {
+            code: "E-VER-WALL2-REJECTED".to_string(),
+            design_name: "<wall2_domain_tags>".to_string(),
+            transition: "<domain_alignment>".to_string(),
+            reason: "Stage 5 <-> Wall 2 SHA-256 domain separation tag drift detected".to_string(),
+            counterexample: BTreeMap::new(),
+            fix_hint: "align WALL2_DOMAIN_CERT_V2 and DOMAIN_TAG_GFTSPAN2 across frontend, kernel-checker, and gift-verifier"
+                .to_string(),
+        });
+    }
+
+    Ok(())
+}
+
+/// Validates that a Wall 2 `gfc1v2:<32-hex>` receipt digest is well-formed and non-empty.
+fn is_valid_gfc1_receipt_digest(digest: &str) -> bool {
+    let Some(hex) = digest.strip_prefix("gfc1v2:") else {
+        return false;
+    };
+    hex.len() == 32 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
 
 /// Verifies a single top-level `spec conserves` declaration live against the Wall 2
 /// `GFC1 v2` kernel (`crate::synthesize_conservation_proof` + `verify_gfc1_proof`).
 fn verify_top_level_spec_wall2(spec: &SpecConservesDecl) -> Result<(), VerifyDiagnostic> {
     let dag = synthesize_conservation_proof(spec);
     match verify_gfc1_proof(&dag) {
-        Ok(_receipt) => Ok(()),
+        Ok(receipt) => {
+            if receipt.magic != GFC1_V2_MAGIC
+                || receipt.step_count == 0
+                || receipt.rule_counts.contains_key("TrustHole")
+            {
+                return Err(VerifyDiagnostic {
+                    code: "E-VER-WALL2-REJECTED".to_string(),
+                    design_name: format!("spec::{}", spec.name),
+                    transition: "<spec_conserves>".to_string(),
+                    reason: format!(
+                        "Wall 2 GFC1 v2 receipt for `spec conserves {}` failed strict non-hollow/zero-hole validation (magic=`{}`, steps={})",
+                        spec.name, receipt.magic, receipt.step_count
+                    ),
+                    counterexample: BTreeMap::new(),
+                    fix_hint: format!(
+                        "ensure `spec conserves {}` produces a non-empty strict GFC1 v2 proof without TrustHole steps",
+                        spec.name
+                    ),
+                });
+            }
+            Ok(())
+        }
         Err(err) => Err(VerifyDiagnostic {
             code: "E-VER-WALL2-REJECTED".to_string(),
             design_name: format!("spec::{}", spec.name),
@@ -292,12 +600,30 @@ fn verify_design_wall2(design: &DesignDecl) -> Result<DesignVerificationCert, Ve
             proof_steps,
             wall2_verified,
             receipt_digest,
-        } => Ok(DesignVerificationCert {
-            design_name: design.name.clone(),
-            proof_steps,
-            wall2_verified,
-            receipt_digest,
-        }),
+        } => {
+            if !wall2_verified || proof_steps == 0 || !is_valid_gfc1_receipt_digest(&receipt_digest)
+            {
+                return Err(VerifyDiagnostic {
+                    code: "E-VER-WALL2-REJECTED".to_string(),
+                    design_name: design.name.clone(),
+                    transition: "<wall2_cert>".to_string(),
+                    reason: format!(
+                        "Wall 2 GFC1 v2 certification returned invalid or hollow receipt (verified={wall2_verified}, steps={proof_steps}, digest=`{receipt_digest}`)"
+                    ),
+                    counterexample: init_state,
+                    fix_hint: format!(
+                        "ensure `design {}` passes live Wall 2 GFC1 v2 certification with a non-empty receipt",
+                        design.name
+                    ),
+                });
+            }
+            Ok(DesignVerificationCert {
+                design_name: design.name.clone(),
+                proof_steps,
+                wall2_verified,
+                receipt_digest,
+            })
+        }
         VcOutcome::Counterexample {
             transition,
             reason,
@@ -384,9 +710,56 @@ pub fn verify_program_spine(program: &Program) -> Result<VerifiedProgram, Vec<Ve
     }
 
     let all_wall2_verified = design_certs.iter().all(|c| c.wall2_verified);
+    if !all_wall2_verified {
+        return Err(vec![VerifyDiagnostic {
+            code: "E-VER-WALL2-REJECTED".to_string(),
+            design_name: "<program>".to_string(),
+            transition: "<wall2_cert>".to_string(),
+            reason: "one or more designs did not achieve Wall 2 verification".to_string(),
+            counterexample: BTreeMap::new(),
+            fix_hint: "ensure all design state machines pass live Wall 2 GFC1 v2 certification"
+                .to_string(),
+        }]);
+    }
     Ok(VerifiedProgram {
         design_certs,
         spec_receipt_count,
         all_wall2_verified,
+    })
+}
+
+/// Stage 4->5 single-spine verification entry point parameterized by a target-derived
+/// [`Stage5TargetStackPolicy`] (no hardcoded 16 KiB fallback).
+///
+/// Enforces fail-closed Class 1 stack-law validation (`<= target.thread_stack_bytes / 4`),
+/// verifies Stage 5 <-> Wall 2 SHA-256 domain separation tag alignment (`GIFT:GFC1:V2:CERT\0`
+/// and Domain 18 `GIFT:GFTSPAN2:FILE:V1\0`), and executes live Wall 2 verification.
+pub fn verify_program_spine_with_stack_policy(
+    program: &Program,
+    stack_policy: Stage5TargetStackPolicy,
+) -> Result<VerifiedProgramWithPolicy, Vec<VerifyDiagnostic>> {
+    let mut preflight_errors: Vec<VerifyDiagnostic> = Vec::new();
+    let effective_max_stack_bytes = match stack_policy.effective_max_stack_bytes() {
+        Ok(limit) => limit,
+        Err(diag) => {
+            preflight_errors.push(diag);
+            0
+        }
+    };
+    if let Err(diag) = verify_wall2_domain_tags_aligned() {
+        preflight_errors.push(diag);
+    }
+    if !preflight_errors.is_empty() {
+        return Err(preflight_errors);
+    }
+
+    let verified = verify_program_spine(program)?;
+    Ok(VerifiedProgramWithPolicy {
+        verified,
+        stack_policy,
+        effective_max_stack_bytes,
+        gfc1_opcode_count: WALL2_GFC1_V2_OPCODES.len(),
+        gfc1_cert_domain_tag: WALL2_DOMAIN_CERT_V2,
+        gftspan2_domain_tag: WALL2_DOMAIN_GFTSPAN2_FILE,
     })
 }

@@ -889,7 +889,7 @@ fn noop_unit(x: Int) -> () {
         verified: true,
     };
     let plan =
-        crate::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout(&ir_program, &cert);
+        crate::proof_erasure_layout::build_p1_proof_erasure_and_layout(&ir_program, &cert);
     assert!(plan.wall2_verified);
     assert!(plan.erasure_plan.erased_overflow_ops >= 1);
 

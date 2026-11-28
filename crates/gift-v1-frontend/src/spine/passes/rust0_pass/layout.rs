@@ -9,7 +9,7 @@
 use super::surface_emit::split_result_type;
 use super::surface_parse::{lower_p1_type_str, split_top_level};
 use super::*;
-use crate::p1_proof_erasure_layout::{ErasedCheckKind, P1ErasureAndLayoutPlan, StructLayoutPlan};
+use crate::proof_erasure_layout::{ErasedCheckKind, P1ErasureAndLayoutPlan, StructLayoutPlan};
 use crate::{BinOp, Block, Expr, Stmt, Type};
 use std::fmt::Write as _;
 

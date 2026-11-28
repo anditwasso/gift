@@ -1,29 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-
-  Gift43_LamportClocksAndVectorCausality.lean
-  =============================================================================
-  Lamport Logical Clocks & Mattern/Fidge Vector Clocks Causal Order Isomorphism
-  Foundations of Distributed Causality & Gift's `LogicalMono`
-
-  Pure Lean 4.36.0 core (no Mathlib, zero `sorry`, zero custom `axiom`, zero `admit`).
-
-  Contents:
-    1. Vector Clocks (`VC N`), pointwise partial order `vcLe`, strict order `vcLt`,
-       concurrency `vcConcurrent`, join `vcJoin`, local tick `vcTick`, and receive `vcRecv`.
-    2. Partial order, strict partial order, tick monotonicity, and join LUB theorems.
-    3. Lamport Scalar Clocks (`LC`), `lcTick`, `lcMerge`, and monotonicity lemmas.
-    4. Distributed Event Graph (`EventGraph`) and inductive `HappensBefore` (`→`).
-    5. Lamport's Clock Condition (`lamport_clock_condition`) and acyclicity.
-    6. Vector Clock Soundness (`vector_clock_soundness`) and Concurrent Detection
-       (`vector_clock_concurrent_detection`).
-    7. Canonical Mattern/Fidge Protocol, Completeness (`mattern_fidge_completeness`),
-       and Full Causal Order Isomorphism (`mattern_fidge_isomorphism`,
-       `mattern_fidge_concurrency_iff`).
-    8. Gift `LogicalMono` bridge: coordinate-sum homomorphism (`vcSum`) from Vector Clocks
-       to Lamport Clocks (`vcSum_strict_mono`, `logicalMono_of_vectorClock`).
-    9. Axiom audit (`#print axioms`) for every major theorem.
--/
+/-! # Gift43: Lamport Clocks, Mattern/Fidge Vector Clock Isomorphism, and `LogicalMono` -/
 
 namespace Gift43.LamportClocksAndVectorCausality
 
@@ -61,27 +38,11 @@ def vcRecv {N : Nat} (p : Fin N) (localClock msgClock : VC N) : VC N :=
 
 /-! ## 2. Partial Order, Strict Order, Tick, and Join Semilattice Theorems -/
 
-/-- Reflexivity of `vcLe`. -/
-theorem vcLe_refl {N : Nat} (v : VC N) : vcLe v v := by
-  intro i
-  exact Nat.le_refl (v i)
-
-/-- Antisymmetry of `vcLe`. -/
-theorem vcLe_antisymm {N : Nat} {v₁ v₂ : VC N}
-    (h₁₂ : vcLe v₁ v₂) (h₂₁ : vcLe v₂ v₁) : v₁ = v₂ := by
-  funext i
-  exact Nat.le_antisymm (h₁₂ i) (h₂₁ i)
-
 /-- Transitivity of `vcLe`. -/
 theorem vcLe_trans {N : Nat} {v₁ v₂ v₃ : VC N}
     (h₁₂ : vcLe v₁ v₂) (h₂₃ : vcLe v₂ v₃) : vcLe v₁ v₃ := by
   intro i
   exact Nat.le_trans (h₁₂ i) (h₂₃ i)
-
-/-- Bottom element: `vcZero` is below every vector clock. -/
-theorem vcZero_le {N : Nat} (v : VC N) : vcLe (vcZero N) v := by
-  intro i
-  exact Nat.zero_le (v i)
 
 /-- Irreflexivity of `vcLt` (acyclicity). -/
 theorem vcLt_irrefl {N : Nat} (v : VC N) : ¬ vcLt v v := by
@@ -95,39 +56,11 @@ theorem vcLt_trans {N : Nat} {v₁ v₂ v₃ : VC N}
   rcases h₂₃ with ⟨hle₂₃, _⟩
   exact ⟨vcLe_trans hle₁₂ hle₂₃, i, Nat.lt_of_lt_of_le hlt₁₂ (hle₂₃ i)⟩
 
-/-- Asymmetry of `vcLt`. -/
-theorem vcLt_asymm {N : Nat} {v₁ v₂ : VC N}
-    (h₁₂ : vcLt v₁ v₂) : ¬ vcLt v₂ v₁ := by
-  intro h₂₁
-  exact vcLt_irrefl v₁ (vcLt_trans h₁₂ h₂₁)
-
-/-- Mixed transitivity: `v₁ ≤ v₂` and `v₂ < v₃` implies `v₁ < v₃`. -/
-theorem vcLt_of_le_of_lt {N : Nat} {v₁ v₂ v₃ : VC N}
-    (h₁₂ : vcLe v₁ v₂) (h₂₃ : vcLt v₂ v₃) : vcLt v₁ v₃ := by
-  rcases h₂₃ with ⟨hle₂₃, i, hlt₂₃⟩
-  exact ⟨vcLe_trans h₁₂ hle₂₃, i, Nat.lt_of_le_of_lt (h₁₂ i) hlt₂₃⟩
-
 /-- Mixed transitivity: `v₁ < v₂` and `v₂ ≤ v₃` implies `v₁ < v₃`. -/
 theorem vcLt_of_lt_of_le {N : Nat} {v₁ v₂ v₃ : VC N}
     (h₁₂ : vcLt v₁ v₂) (h₂₃ : vcLe v₂ v₃) : vcLt v₁ v₃ := by
   rcases h₁₂ with ⟨hle₁₂, i, hlt₁₂⟩
   exact ⟨vcLe_trans hle₁₂ h₂₃, i, Nat.lt_of_lt_of_le hlt₁₂ (h₂₃ i)⟩
-
-/-- Strict order implies inequality. -/
-theorem vcLt_ne {N : Nat} {v₁ v₂ : VC N} (h : vcLt v₁ v₂) : v₁ ≠ v₂ := by
-  intro heq
-  subst heq
-  exact vcLt_irrefl v₁ h
-
-/-- Characterization of `vcLt` as `vcLe` plus inequality. -/
-theorem vcLt_of_le_of_ne {N : Nat} {v₁ v₂ : VC N}
-    (hle : vcLe v₁ v₂) (hne : v₁ ≠ v₂) : vcLt v₁ v₂ := by
-  refine ⟨hle, Classical.byContradiction fun hno => ?_⟩
-  apply hne
-  apply vcLe_antisymm hle
-  intro i
-  have hnotlt : ¬ (v₁ i < v₂ i) := fun hlt => hno ⟨i, hlt⟩
-  exact Nat.le_of_not_lt hnotlt
 
 /-- Local tick strictly advances the vector clock: `v < vcTick p v`. -/
 theorem vcTick_strict_gt {N : Nat} (p : Fin N) (v : VC N) : vcLt v (vcTick p v) := by
@@ -140,66 +73,11 @@ theorem vcTick_strict_gt {N : Nat} (p : Fin N) (v : VC N) : vcLt v (vcTick p v) 
   · unfold vcTick
     simp
 
-/-- Coordinate evaluation of `vcTick` at the ticked process `p`. -/
-theorem vcTick_self {N : Nat} (p : Fin N) (v : VC N) : vcTick p v p = v p + 1 := by
-  unfold vcTick
-  simp
-
 /-- Coordinate evaluation of `vcTick` at any other process `i ≠ p`. -/
 theorem vcTick_other {N : Nat} {p i : Fin N} (h : i ≠ p) (v : VC N) :
     vcTick p v i = v i := by
   unfold vcTick
   simp [h]
-
-/-- `vcJoin` is an upper bound on its left argument. -/
-theorem vcJoin_le_left {N : Nat} (v₁ v₂ : VC N) : vcLe v₁ (vcJoin v₁ v₂) := by
-  intro i
-  exact Nat.le_max_left (v₁ i) (v₂ i)
-
-/-- `vcJoin` is an upper bound on its right argument. -/
-theorem vcJoin_le_right {N : Nat} (v₁ v₂ : VC N) : vcLe v₂ (vcJoin v₁ v₂) := by
-  intro i
-  exact Nat.le_max_right (v₁ i) (v₂ i)
-
-/-- `vcJoin` is the least upper bound (join) of two vector clocks. -/
-theorem vcJoin_lub {N : Nat} (v₁ v₂ : VC N) :
-    vcLe v₁ (vcJoin v₁ v₂) ∧
-    vcLe v₂ (vcJoin v₁ v₂) ∧
-    ∀ u : VC N, vcLe v₁ u → vcLe v₂ u → vcLe (vcJoin v₁ v₂) u := by
-  refine ⟨vcJoin_le_left v₁ v₂, vcJoin_le_right v₁ v₂, ?_⟩
-  intro u h₁ h₂ i
-  unfold vcJoin
-  exact Nat.max_le.mpr ⟨h₁ i, h₂ i⟩
-
-/-- Commutativity of `vcJoin`. -/
-theorem vcJoin_comm {N : Nat} (v₁ v₂ : VC N) : vcJoin v₁ v₂ = vcJoin v₂ v₁ := by
-  funext i
-  unfold vcJoin
-  exact Nat.max_comm (v₁ i) (v₂ i)
-
-/-- Associativity of `vcJoin`. -/
-theorem vcJoin_assoc {N : Nat} (v₁ v₂ v₃ : VC N) :
-    vcJoin (vcJoin v₁ v₂) v₃ = vcJoin v₁ (vcJoin v₂ v₃) := by
-  funext i
-  unfold vcJoin
-  exact Nat.max_assoc (v₁ i) (v₂ i) (v₃ i)
-
-/-- Idempotence of `vcJoin`. -/
-theorem vcJoin_idem {N : Nat} (v : VC N) : vcJoin v v = v := by
-  funext i
-  unfold vcJoin
-  exact Nat.max_self (v i)
-
-/-- Receive update strictly advances past both the local clock and the message clock. -/
-theorem vcRecv_gt_local {N : Nat} (p : Fin N) (localClock msgClock : VC N) :
-    vcLt localClock (vcRecv p localClock msgClock) :=
-  vcLt_of_le_of_lt (vcJoin_le_left localClock msgClock)
-    (vcTick_strict_gt p (vcJoin localClock msgClock))
-
-theorem vcRecv_gt_msg {N : Nat} (p : Fin N) (localClock msgClock : VC N) :
-    vcLt msgClock (vcRecv p localClock msgClock) :=
-  vcLt_of_le_of_lt (vcJoin_le_right localClock msgClock)
-    (vcTick_strict_gt p (vcJoin localClock msgClock))
 
 /-! ## 3. Lamport Scalar Clocks (`LC`) -/
 
@@ -214,18 +92,6 @@ def lcMerge (c₁ c₂ : LC) : LC := max c₁ c₂ + 1
 
 theorem lcTick_gt (c : LC) : c < lcTick c :=
   Nat.lt_succ_self c
-
-theorem lcMerge_gt_left (c₁ c₂ : LC) : c₁ < lcMerge c₁ c₂ :=
-  Nat.lt_succ_of_le (Nat.le_max_left c₁ c₂)
-
-theorem lcMerge_gt_right (c₁ c₂ : LC) : c₂ < lcMerge c₁ c₂ :=
-  Nat.lt_succ_of_le (Nat.le_max_right c₁ c₂)
-
-theorem lcMerge_ge_tick_left (c₁ c₂ : LC) : lcTick c₁ ≤ lcMerge c₁ c₂ :=
-  Nat.succ_le_succ (Nat.le_max_left c₁ c₂)
-
-theorem lcMerge_ge_tick_right (c₁ c₂ : LC) : lcTick c₂ ≤ lcMerge c₁ c₂ :=
-  Nat.succ_le_succ (Nat.le_max_right c₁ c₂)
 
 /-! ## 4. Distributed Event Graph and Happens-Before Relation -/
 
@@ -260,8 +126,7 @@ structure LamportAssignment {N : Nat} {E : Type} (G : EventGraph N E) where
   /-- Message rule: along a message edge `s → r`, `lc r ≥ lcTick (lc s)` (e.g. via `lcMerge`). -/
   msg_rule : ∀ {s r}, G.msgEdge s r → lcTick (lc s) ≤ lc r
 
-/-- **Lamport's Clock Condition (1978)**:
-    If event `e₁` happens before `e₂`, then `lc e₁ < lc e₂`. -/
+/-- **Lamport's Clock Condition (1978)**. -/
 theorem lamport_clock_condition {N : Nat} {E : Type} {G : EventGraph N E}
     (L : LamportAssignment G) {e₁ e₂ : E} (h : HappensBefore G e₁ e₂) :
     L.lc e₁ < L.lc e₂ := by
@@ -273,12 +138,6 @@ theorem lamport_clock_condition {N : Nat} {E : Type} {G : EventGraph N E}
   | trans _ _ ih₁ ih₂ =>
     exact Nat.lt_trans ih₁ ih₂
 
-/-- Corollary: any event graph admitting a valid Lamport clock is causally acyclic. -/
-theorem happensBefore_irrefl_of_lamport {N : Nat} {E : Type} {G : EventGraph N E}
-    (L : LamportAssignment G) (e : E) : ¬ HappensBefore G e e := by
-  intro h
-  exact Nat.lt_irrefl (L.lc e) (lamport_clock_condition L h)
-
 /-! ## 6. Vector Clock Protocol Soundness & Concurrent Detection -/
 
 /-- A Vector Clock assignment satisfying the Mattern/Fidge protocol monotonicity rules. -/
@@ -289,8 +148,7 @@ structure VectorClockAssignment {N : Nat} {E : Type} (G : EventGraph N E) where
   /-- Message rule: along a message edge `s → r`, `r` merges `vc s` and ticks at `proc r`. -/
   msg_rule : ∀ {s r}, G.msgEdge s r → vcLe (vcTick (G.proc r) (vc s)) (vc r)
 
-/-- **Vector Clock Soundness**:
-    If `e₁` happens before `e₂`, then `vc e₁ < vc e₂` strictly in the pointwise vector clock order. -/
+/-- **Vector Clock Soundness**. -/
 theorem vector_clock_soundness {N : Nat} {E : Type} {G : EventGraph N E}
     (V : VectorClockAssignment G) {e₁ e₂ : E} (h : HappensBefore G e₁ e₂) :
     vcLt (V.vc e₁) (V.vc e₂) := by
@@ -302,9 +160,7 @@ theorem vector_clock_soundness {N : Nat} {E : Type} {G : EventGraph N E}
   | trans _ _ ih₁ ih₂ =>
     exact vcLt_trans ih₁ ih₂
 
-/-- **Vector Clock Concurrent Detection**:
-    If `vc e₁` and `vc e₂` are incomparable (`¬ vcLe (vc e₁) (vc e₂) ∧ ¬ vcLe (vc e₂) (vc e₁)`),
-    then `e₁` and `e₂` are strictly concurrent (`¬ HappensBefore e₁ e₂ ∧ ¬ HappensBefore e₂ e₁`). -/
+/-- **Vector Clock Concurrent Detection**. -/
 theorem vector_clock_concurrent_detection {N : Nat} {E : Type} {G : EventGraph N E}
     (V : VectorClockAssignment G) {e₁ e₂ : E}
     (hinc : ¬ vcLe (V.vc e₁) (V.vc e₂) ∧ ¬ vcLe (V.vc e₂) (V.vc e₁)) :
@@ -314,12 +170,6 @@ theorem vector_clock_concurrent_detection {N : Nat} {E : Type} {G : EventGraph N
     exact hinc.1 (vector_clock_soundness V h12).1
   · intro h21
     exact hinc.2 (vector_clock_soundness V h21).1
-
-/-- Corollary: any event graph admitting a valid Vector Clock assignment is causally acyclic. -/
-theorem happensBefore_irrefl_of_vc {N : Nat} {E : Type} {G : EventGraph N E}
-    (V : VectorClockAssignment G) (e : E) : ¬ HappensBefore G e e := by
-  intro h
-  exact vcLt_irrefl (V.vc e) (vector_clock_soundness V h)
 
 /-! ## 7. Mattern/Fidge Completeness & Full Causal Order Isomorphism -/
 
@@ -432,16 +282,14 @@ theorem mattern_fidge_coord_implies_causal_aux {N : Nat} {E : Type} {G : EventGr
           · exact HappensBefore.msg_step hmsg
           · exact HappensBefore.trans hhb (HappensBefore.msg_step hmsg)
 
-/-- **Mattern/Fidge Single-Coordinate Characterization**:
-    `vc e₁ (proc e₁) ≤ vc e₂ (proc e₁)` implies `e₁ = e₂ ∨ HappensBefore G e₁ e₂`. -/
+/-- **Mattern/Fidge Single-Coordinate Characterization**. -/
 theorem mattern_fidge_coord_test {N : Nat} {E : Type} {G : EventGraph N E}
     (C : CanonicalVectorClock G) {e₁ e₂ : E}
     (hle : C.vc e₁ (G.proc e₁) ≤ C.vc e₂ (G.proc e₁)) :
     e₁ = e₂ ∨ HappensBefore G e₁ e₂ :=
   mattern_fidge_coord_implies_causal_aux C (C.rank e₂) e₁ e₂ (Nat.le_refl _) hle
 
-/-- **Mattern/Fidge Completeness**:
-    If `vcLt (vc e₁) (vc e₂)`, then `HappensBefore G e₁ e₂`. -/
+/-- **Mattern/Fidge Completeness**. -/
 theorem mattern_fidge_completeness {N : Nat} {E : Type} {G : EventGraph N E}
     (C : CanonicalVectorClock G) {e₁ e₂ : E}
     (hlt : vcLt (C.vc e₁) (C.vc e₂)) :
@@ -451,17 +299,13 @@ theorem mattern_fidge_completeness {N : Nat} {E : Type} {G : EventGraph N E}
   · exact False.elim (vcLt_irrefl (C.vc e₁) hlt)
   · exact hhb
 
-/-- **Mattern/Fidge Causal Order Isomorphism (1988 / 1989)**:
-    In any canonical Vector Clock execution, happens-before is isomorphic to strict vector-clock order:
-    `HappensBefore G e₁ e₂ ↔ vcLt (vc e₁) (vc e₂)`. -/
+/-- **Mattern/Fidge Causal Order Isomorphism (1988 / 1989)**. -/
 theorem mattern_fidge_isomorphism {N : Nat} {E : Type} {G : EventGraph N E}
     (C : CanonicalVectorClock G) (e₁ e₂ : E) :
     HappensBefore G e₁ e₂ ↔ vcLt (C.vc e₁) (C.vc e₂) :=
   ⟨vector_clock_soundness C.toVectorClockAssignment, mattern_fidge_completeness C⟩
 
-/-- **Exact Concurrency Isomorphism**:
-    For any two distinct events `e₁ ≠ e₂` in a canonical Vector Clock execution,
-    they are concurrent iff their vector clocks are incomparable. -/
+/-- **Exact Concurrency Isomorphism**. -/
 theorem mattern_fidge_concurrency_iff {N : Nat} {E : Type} {G : EventGraph N E}
     (C : CanonicalVectorClock G) {e₁ e₂ : E} (hne : e₁ ≠ e₂) :
     Concurrent G e₁ e₂ ↔ vcConcurrent (C.vc e₁) (C.vc e₂) := by
@@ -541,14 +385,10 @@ def lamportOfVectorClock {N : Nat} {E : Type} {G : EventGraph N E}
       vcLt_of_lt_of_le (vcTick_strict_gt (G.proc r) (V.vc s)) (V.msg_rule hmsg)
     exact Nat.succ_le_of_lt (vcSum_strict_mono hlt)
 
-/-- Gift's `LogicalMono` monotonicity invariant: every causal path strictly advances both
-    the vector clock and its induced scalar Lamport clock. -/
+/-- Gift's `LogicalMono` monotonicity invariant: every causal path strictly advances both -/
 theorem logicalMono_of_vectorClock {N : Nat} {E : Type} {G : EventGraph N E}
     (V : VectorClockAssignment G) {e₁ e₂ : E} (h : HappensBefore G e₁ e₂) :
     vcLt (V.vc e₁) (V.vc e₂) ∧ vcSum (V.vc e₁) < vcSum (V.vc e₂) :=
   ⟨vector_clock_soundness V h, lamport_clock_condition (lamportOfVectorClock V) h⟩
 
 end Gift43.LamportClocksAndVectorCausality
-
-/-! ## 9. Axiom Audit (`#print axioms`) -/
-

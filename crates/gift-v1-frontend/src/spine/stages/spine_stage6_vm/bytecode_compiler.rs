@@ -248,7 +248,7 @@ pub fn compile_p1_program_to_vm(
     source: &str,
 ) -> Result<P1VmProgram, Vec<String>> {
     if !source.trim().is_empty() {
-        crate::v27_unified_cst::validate_p1_zero_overload_surface(source)?;
+        crate::unified_cst::validate_p1_zero_overload_surface(source)?;
     }
 
     if p1_vm_program_is_empty(program) {
@@ -338,7 +338,7 @@ pub fn compile_p1_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<String>>
 fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<String>> {
     let mut errors: Vec<String> = Vec::new();
 
-    if let Err(mut surface_errs) = crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
+    if let Err(mut surface_errs) = crate::unified_cst::validate_p1_zero_overload_surface(source)
     {
         errors.append(&mut surface_errs);
     }

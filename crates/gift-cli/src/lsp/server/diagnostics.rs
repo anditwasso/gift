@@ -476,7 +476,7 @@ fn partition_diagnostics(
                 .entry(owner.name.clone())
                 .or_default()
                 .push(LspDiagnostic::new(
-                    diag.line - owner.start_line,
+                    diag.line.saturating_sub(owner.start_line),
                     diag.col,
                     diag.code,
                     diag.message,
@@ -528,7 +528,7 @@ fn check_single_function(
     (check_fn)(&snippet)
         .into_iter()
         .filter(|d| d.line >= non_fn_header_lines)
-        .map(|d| LspDiagnostic::new(d.line - non_fn_header_lines, d.col, d.code, d.message))
+        .map(|d| LspDiagnostic::new(d.line.saturating_sub(non_fn_header_lines), d.col, d.code, d.message))
         .collect()
 }
 
@@ -687,7 +687,7 @@ impl IncrementalLspDb {
             interface_digest,
         });
         if history.len() > self.config.max_revision_history {
-            let excess = history.len() - self.config.max_revision_history;
+            let excess = history.len().saturating_sub(self.config.max_revision_history);
             history.drain(0..excess);
         }
     }
@@ -796,6 +796,45 @@ impl IncrementalLspDb {
     ) -> IncrementalUpdateOutcome {
         let content_digest = deterministic_digest_u64(b"gift.lsp.content.v1", text.as_bytes());
 
+        // Manifest document path: validate `gift.toml` directly via `WorkspaceManifest` Class 1 laws.
+        if is_gift_toml_uri(uri) {
+            let manifest_diags = validate_gift_toml_diagnostics(text);
+            let next_revision = self
+                .documents
+                .get(uri)
+                .map(|d| d.revision.saturating_add(1))
+                .unwrap_or(1);
+            self.metrics.full_rechecks += 1;
+            self.documents.insert(
+                uri.to_string(),
+                DocumentQueryState {
+                    uri: uri.to_string(),
+                    revision: next_revision,
+                    content_digest,
+                    interface_digest: content_digest,
+                    fn_body_digests: BTreeMap::new(),
+                    cached_diagnostics: manifest_diags.clone(),
+                    fn_diagnostics: BTreeMap::new(),
+                    top_level_diagnostics: manifest_diags.clone(),
+                    source: text.to_string(),
+                    structure_balanced: true,
+                },
+            );
+            self.touch_lru(uri);
+            self.record_revision(uri, next_revision, content_digest, content_digest);
+            let _ = self.evict_lru_if_needed();
+            return IncrementalUpdateOutcome {
+                uri: uri.to_string(),
+                revision: next_revision,
+                interface_digest: content_digest,
+                early_cutoff: false,
+                cache_hit: false,
+                changed_functions: Vec::new(),
+                rechecked_dependents: Vec::new(),
+                diagnostics: manifest_diags,
+            };
+        }
+
         // Fast path 1: Exact content cache hit
         if let Some(prev) = self.documents.get(uri)
             && prev.content_digest == content_digest
@@ -860,8 +899,17 @@ impl IncrementalLspDb {
                 self.metrics.incremental_rechecks += changed_functions.len() as u64;
             }
 
+            let mut top_level_diagnostics: Vec<LspDiagnostic> = prev
+                .top_level_diagnostics
+                .into_iter()
+                .filter(|d| !is_manifest_diag_code(&d.code))
+                .collect();
+            for mdiag in validate_workspace_manifest_for_uri(uri) {
+                push_unique_diag(&mut top_level_diagnostics, mdiag);
+            }
+
             let cached_diagnostics = materialize_diagnostics(
-                &prev.top_level_diagnostics,
+                &top_level_diagnostics,
                 &next_fn_diagnostics,
                 &structure.functions,
             );
@@ -876,7 +924,7 @@ impl IncrementalLspDb {
                     fn_body_digests: structure.fn_body_digests,
                     cached_diagnostics: cached_diagnostics.clone(),
                     fn_diagnostics: next_fn_diagnostics,
-                    top_level_diagnostics: prev.top_level_diagnostics,
+                    top_level_diagnostics,
                     source: text.to_string(),
                     structure_balanced: true,
                 },
@@ -913,8 +961,11 @@ impl IncrementalLspDb {
         let full_diags = (self.check_fn)(text);
         self.metrics.full_rechecks += 1;
 
-        let (top_level_diagnostics, fn_diagnostics) =
+        let (mut top_level_diagnostics, fn_diagnostics) =
             partition_diagnostics(full_diags, &structure.functions);
+        for mdiag in validate_workspace_manifest_for_uri(uri) {
+            push_unique_diag(&mut top_level_diagnostics, mdiag);
+        }
         let cached_diagnostics = materialize_diagnostics(
             &top_level_diagnostics,
             &fn_diagnostics,
@@ -1034,11 +1085,95 @@ pub(super) fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
     (code, rest, line, col)
 }
 
+const MAX_LSP_MANIFEST_ANCESTOR_DEPTH: usize = 64;
+
+fn is_gift_toml_uri(uri: &str) -> bool {
+    uri == "gift.toml" || uri.ends_with("/gift.toml") || uri.ends_with("\\gift.toml")
+}
+
+fn is_manifest_diag_code(code: &str) -> bool {
+    code.starts_with("E-LIMIT-") || code == "E-PKG-PARSE"
+}
+
+fn local_path_from_uri(uri: &str) -> Option<std::path::PathBuf> {
+    let raw = uri.strip_prefix("file://")?;
+    let stripped = raw.strip_prefix("localhost").unwrap_or(raw);
+    if stripped.is_empty() {
+        return None;
+    }
+    let decoded = stripped.replace("%20", " ");
+    Some(std::path::PathBuf::from(decoded))
+}
+
+fn find_nearest_gift_toml_for_uri(uri: &str) -> Option<std::path::PathBuf> {
+    let path = local_path_from_uri(uri)?;
+    if path.file_name().and_then(|n| n.to_str()) == Some("gift.toml") && path.is_file() {
+        return Some(path);
+    }
+    let mut dir_opt = if path.is_dir() {
+        Some(path.as_path())
+    } else {
+        path.parent()
+    };
+    let mut depth = 0usize;
+    while let Some(dir) = dir_opt {
+        if depth >= MAX_LSP_MANIFEST_ANCESTOR_DEPTH {
+            break;
+        }
+        let candidate = dir.join("gift.toml");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        dir_opt = dir.parent();
+        depth += 1;
+    }
+    None
+}
+
+/// Validates a `gift.toml` manifest string via `gift_v1_frontend::workspace_manifest::parse_gift_toml`
+/// and `LimitsConfig::validate_class1_laws()`, converting any parse or Class 1 limit violations
+/// into deterministic `LspDiagnostic` entries.
+pub fn validate_gift_toml_diagnostics(toml_src: &str) -> Vec<LspDiagnostic> {
+    let mut diags = Vec::new();
+    match gift_v1_frontend::workspace_manifest::parse_gift_toml(toml_src) {
+        Ok(manifest) => {
+            if let Err(violations) = manifest.limits.validate_class1_laws() {
+                for violation in violations {
+                    let (code, msg, line, col) = parse_p1_diag_line(&violation);
+                    push_unique_diag(&mut diags, LspDiagnostic::new(line, col, code, msg));
+                }
+            }
+        }
+        Err(err) => {
+            let line = err.line.unwrap_or(1).saturating_sub(1);
+            push_unique_diag(&mut diags, LspDiagnostic::new(line, 0, err.code, err.message));
+        }
+    }
+    diags
+}
+
+/// Discovers the nearest `gift.toml` for a `file://` document URI (if present on disk)
+/// and validates its `[limits.*]` Class 1 laws.
+pub fn validate_workspace_manifest_for_uri(uri: &str) -> Vec<LspDiagnostic> {
+    let Some(manifest_path) = find_nearest_gift_toml_for_uri(uri) else {
+        return Vec::new();
+    };
+    match std::fs::read_to_string(&manifest_path) {
+        Ok(raw) => validate_gift_toml_diagnostics(&raw),
+        Err(err) => vec![LspDiagnostic::new(
+            0,
+            0,
+            "E-IO-READ",
+            format!("failed to read `{}`: {err}", manifest_path.display()),
+        )],
+    }
+}
+
 /// Default Gift document checker routing non-legacy documents directly through
-/// the canonical P-1 frontend (`p1_canonical`) without shelling out.
+/// `gift_v1_frontend::canonical_ir::P1CanonicalFrontend` without shelling out.
 pub fn check_gift_document(src: &str) -> Vec<LspDiagnostic> {
     if crate::detect_surface(src) != crate::Surface::Legacy {
-        let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+        let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
         let mut diags = match frontend.check_p1_end_to_end("lsp_doc", src) {
             Ok(_) => Vec::new(),
             Err(errs) => {
@@ -1307,9 +1442,11 @@ fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
 }
 
 fn push_unique_diag(diags: &mut Vec<LspDiagnostic>, candidate: LspDiagnostic) {
-    let exists = diags
-        .iter()
-        .any(|d| d.line == candidate.line && d.code == candidate.code);
+    let exists = diags.iter().any(|d| {
+        d.line == candidate.line
+            && d.code == candidate.code
+            && (!is_manifest_diag_code(&candidate.code) || d.message == candidate.message)
+    });
     if !exists {
         diags.push(candidate);
     }

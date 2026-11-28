@@ -25,18 +25,18 @@ pub struct P1Stage1HirOutput {
 
 /// Lowers P-1 zero-overload source directly into strongly typed `crate::Program` IR via
 /// surface validation, `v27_unified_lexer`, `v27_unified_cst`, and
-/// `v27_unified_direct_lower::lower_p1_source_direct` for consumption by Stage 3 THIR and downstream spine stages.
+/// `unified_direct_lower::lower_p1_source_direct` for consumption by Stage 3 THIR and downstream spine stages.
 pub fn lower_p1_source_to_program(source: &str) -> Result<crate::Program, Vec<String>> {
     let normalized = pre_normalize_source(source);
     let mut diagnostics: Vec<String> = Vec::new();
 
     if let Err(surface_errs) =
-        crate::v27_unified_cst::validate_p1_zero_overload_surface(&normalized)
+        crate::unified_cst::validate_p1_zero_overload_surface(&normalized)
     {
         diagnostics.extend(surface_errs);
     }
 
-    match crate::v27_unified_direct_lower::lower_p1_source_direct(&normalized) {
+    match crate::unified_direct_lower::lower_p1_source_direct(&normalized) {
         Ok(program) => {
             if diagnostics.is_empty() {
                 Ok(program)
@@ -53,7 +53,7 @@ pub fn lower_p1_source_to_program(source: &str) -> Result<crate::Program, Vec<St
 
 /// Verifies that the P-1 22-keyword zero-overload tables (16 global + 4 contextual + 2 loop-domain) strictly match the classifier.
 fn verify_p1_keyword_table_audit() -> bool {
-    use crate::v27_unified_lexer::{
+    use crate::unified_lexer::{
         P1_CONTEXTUAL_KEYWORDS, P1_GLOBAL_KEYWORDS, P1_LOOP_DOMAIN_KEYWORDS, P1KeywordClass,
         classify_p1_keyword,
     };
@@ -76,27 +76,27 @@ fn verify_p1_keyword_table_audit() -> bool {
 ///
 ///   Pre-normalizes source text (strips UTF-8 BOM and normalizes line endings to LF);
 ///
-///   Calls `crate::v27_unified_cst::validate_p1_zero_overload_surface` to verify no semicolons,
+///   Calls `crate::unified_cst::validate_p1_zero_overload_surface` to verify no semicolons,
 ///    no `@` attributes, no `/*` block comments, no `?.` optional chaining, and no legacy bloated top-level keywords;
 ///
-///   Calls `crate::v27_unified_lexer::lex` to scan the full token stream, collect lexical diagnostics,
+///   Calls `crate::unified_lexer::lex` to scan the full token stream, collect lexical diagnostics,
 ///    and count top-level `type` / `fn` / `unit` / `port` / `decide` declarations.
 pub fn lower_p1_source_to_stage1_hir(
     module_name: &str,
     source: &str,
 ) -> Result<P1Stage1HirOutput, Vec<String>> {
-    use crate::v27_unified_lexer::TokenKind as P1TokenKind;
+    use crate::unified_lexer::TokenKind as P1TokenKind;
 
     let normalized = pre_normalize_source(source);
     let mut diagnostics: Vec<String> = Vec::new();
 
     if let Err(surface_errs) =
-        crate::v27_unified_cst::validate_p1_zero_overload_surface(&normalized)
+        crate::unified_cst::validate_p1_zero_overload_surface(&normalized)
     {
         diagnostics.extend(surface_errs);
     }
 
-    let lex_output = crate::v27_unified_lexer::lex(&normalized);
+    let lex_output = crate::unified_lexer::lex(&normalized);
     for diag in &lex_output.diagnostics {
         diagnostics.push(format!(
             "{}:{}:{}: {}",
@@ -154,26 +154,26 @@ pub fn lower_p1_source_to_stage1_hir(
         return Err(diagnostics);
     }
 
-    // Invoke v27_unified_cst + v27_unified_direct_lower::lower_p1_source_direct to produce strongly typed Program IR.
+    // Invoke v27_unified_cst + unified_direct_lower::lower_p1_source_direct to produce strongly typed Program IR.
     // Never swallow lowering errors with `.ok()`; preserve all diagnostics and propagate them upstream.
-    let cst = crate::v27_unified_cst::parse(&lex_output.tokens);
+    let cst = crate::unified_cst::parse(&lex_output.tokens);
     let mut type_count: usize = 0;
     let mut fn_count: usize = 0;
     let mut unit_count: usize = 0;
     let mut port_count: usize = 0;
     let mut decide_count: usize = 0;
-    let lowered_program = match crate::v27_unified_direct_lower::lower_p1_source_direct(&normalized)
+    let lowered_program = match crate::unified_direct_lower::lower_p1_source_direct(&normalized)
     {
         Ok(program) => {
             for item in &cst.items {
                 match item {
-                    crate::v27_unified_cst::CstItem::Type(_) => type_count += 1,
-                    crate::v27_unified_cst::CstItem::Fn(_) => fn_count += 1,
-                    crate::v27_unified_cst::CstItem::Unit(_) => unit_count += 1,
-                    crate::v27_unified_cst::CstItem::Port(_) => port_count += 1,
-                    crate::v27_unified_cst::CstItem::Decide(_) => decide_count += 1,
-                    crate::v27_unified_cst::CstItem::Invariant(_)
-                    | crate::v27_unified_cst::CstItem::TopBind(_) => {}
+                    crate::unified_cst::CstItem::Type(_) => type_count += 1,
+                    crate::unified_cst::CstItem::Fn(_) => fn_count += 1,
+                    crate::unified_cst::CstItem::Unit(_) => unit_count += 1,
+                    crate::unified_cst::CstItem::Port(_) => port_count += 1,
+                    crate::unified_cst::CstItem::Decide(_) => decide_count += 1,
+                    crate::unified_cst::CstItem::Invariant(_)
+                    | crate::unified_cst::CstItem::TopBind(_) => {}
                 }
             }
             Some(program)

@@ -14,7 +14,7 @@ use super::types::{
     SMALL_STACK_COLLECTION_MAX_CAP, SSO_TEXT_MAX_BYTES, StructReprDecision, SynthFieldLayout,
     TextPhysicalRepr, TextReprDecision, TextUsage, TimeKind, TimeReprDecision,
 };
-use crate::omega_bitwidth_synth::{OptimalRustInt, ValueInterval, synthesize_optimal_int};
+use crate::bitwidth_synth::{OptimalRustInt, ValueInterval, synthesize_optimal_int};
 use std::cmp::Reverse;
 
 // ============================================================================

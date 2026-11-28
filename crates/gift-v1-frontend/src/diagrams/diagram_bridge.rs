@@ -30,12 +30,12 @@ use crate::graph_projector::{
     EngineeringDiagram, EngineeringGraphBundle, GraphNode, ProjectedArtifacts,
     project_all_engineering_graphs,
 };
-use crate::p1_canonical::{
+use crate::canonical_ir::{
     CstItem, Eb2ExecutionZone, InvariantKind, P1CanonicalFrontend, classify_eb2_zone,
     lower_cst_to_program,
 };
 use crate::svg_layout_engine::{SvgEdge, SvgNode, render_layered_svg, render_sequence_svg};
-use crate::v27_unified_cst::{
+use crate::unified_cst::{
     Block as CstBlock, Expr as CstExpr, Pattern as CstPattern, Stmt as CstStmt, TransitionOp,
 };
 use crate::{BinOp, Block, DesignSpecItem, Expr, FnDecl, Program, Stmt};
@@ -167,7 +167,7 @@ fn collect_cst_block_mutations(block: &CstBlock, out: &mut BTreeSet<String>) {
             }
             CstStmt::Match(m) => {
                 for arm in &m.arms {
-                    if let crate::v27_unified_cst::MatchArmBody::Block(b) = &arm.body {
+                    if let crate::unified_cst::MatchArmBody::Block(b) = &arm.body {
                         collect_cst_block_mutations(b, out);
                     }
                 }
@@ -178,12 +178,12 @@ fn collect_cst_block_mutations(block: &CstBlock, out: &mut BTreeSet<String>) {
 }
 
 fn collect_cst_else_mutations(
-    branch: &crate::v27_unified_cst::ElseBranch,
+    branch: &crate::unified_cst::ElseBranch,
     out: &mut BTreeSet<String>,
 ) {
     match branch {
-        crate::v27_unified_cst::ElseBranch::ElseBlock(b) => collect_cst_block_mutations(b, out),
-        crate::v27_unified_cst::ElseBranch::ElseWhen(w) => {
+        crate::unified_cst::ElseBranch::ElseBlock(b) => collect_cst_block_mutations(b, out),
+        crate::unified_cst::ElseBranch::ElseWhen(w) => {
             collect_cst_block_mutations(&w.then_block, out);
             if let Some(next) = &w.else_branch {
                 collect_cst_else_mutations(next, out);
@@ -1759,7 +1759,7 @@ fn render_dot_digraph(name: &str, nodes: &[SvgNode], edges: &[SvgEdge]) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::p1_canonical::lower_p1_source_direct;
+    use crate::canonical_ir::lower_p1_source_direct;
 
     const FULL_P1_VAULT_SOURCE: &str = "\
 type Account { balance: Int, active: Bool }

@@ -20,7 +20,7 @@ use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
 
 use gift_cli::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
-use gift_v1_frontend::p1_closed_loop_feedback::{
+use gift_v1_frontend::closed_loop_feedback::{
     ERR_FEEDBACK_INVALID_EVENT, EvidenceGatePolicy, EvidenceGateReport, EvidenceLevel,
     ExecutionZone, FeedbackEvent, FeedbackIngestReport, GateDecision, SpecTraceMatrix,
     build_spec_trace_matrix, evaluate_evidence_gate, ingest_feedback_event,

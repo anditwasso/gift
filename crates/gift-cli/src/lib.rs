@@ -349,20 +349,20 @@ fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String
 pub fn compile_v24(
     file_label: &str,
     src: &str,
-) -> Result<gift_v1_frontend::v27_unified_direct_lower::HirModule, String> {
+) -> Result<gift_v1_frontend::unified_direct_lower::HirModule, String> {
     let mut found: Vec<(String, String)> = Vec::new();
-    let lex_out = gift_v1_frontend::v27_unified_lexer::lex(src);
+    let lex_out = gift_v1_frontend::unified_lexer::lex(src);
     for d in &lex_out.diagnostics {
         found.push((d.code.to_string(), d.message.clone()));
     }
     let mut module = None;
     if found.is_empty() {
-        let cst = gift_v1_frontend::v27_unified_cst::parse(&lex_out.tokens);
+        let cst = gift_v1_frontend::unified_cst::parse(&lex_out.tokens);
         for d in &cst.diagnostics {
             found.push((d.code.to_string(), d.message.clone()));
         }
         if found.is_empty() {
-            let hir = gift_v1_frontend::v27_unified_direct_lower::lower_program(&cst);
+            let hir = gift_v1_frontend::unified_direct_lower::lower_program(&cst);
             for d in &hir.diagnostics {
                 found.push((d.code.to_string(), d.message.clone()));
             }
@@ -467,7 +467,7 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
     let module = compile_v24(&file_label, &src)?;
-    let rust_body = gift_v1_frontend::v27_unified_direct_lower::emit_rust0(&module);
+    let rust_body = gift_v1_frontend::unified_direct_lower::emit_rust0(&module);
     let pkg_name = sanitize_crate_name(path);
 
     let lib_rs = if rust_body
@@ -487,7 +487,7 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     let has_entry = module.items.iter().any(|item| {
         matches!(
             item,
-            gift_v1_frontend::v27_unified_direct_lower::HirItem::Decide(d) if d.name == "main"
+            gift_v1_frontend::unified_direct_lower::HirItem::Decide(d) if d.name == "main"
         )
     });
     let main_rs = if has_entry {
@@ -522,11 +522,11 @@ pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
         return Err("E-VM-FUEL: 燃料预算为 0，拒绝执行".to_string());
     }
 
-    gift_v1_frontend::v27_interp::check_invariants(&module, fuel)
+    gift_v1_frontend::interp::check_invariants(&module, fuel)
         .map_err(|t| format!("E-VER-INVARIANT-BROKEN [{}]: {}", t.code, t.message))?;
 
-    match gift_v1_frontend::v27_interp::run_entry(&module, "main", &[], fuel) {
-        Ok(gift_v1_frontend::v27_interp::Value::Int(n)) => Ok(n as i128),
+    match gift_v1_frontend::interp::run_entry(&module, "main", &[], fuel) {
+        Ok(gift_v1_frontend::interp::Value::Int(n)) => Ok(n as i128),
         Ok(other) => Err(format!(
             "E-VM-NON-INT: `decide main` 返回非整数值 `{other:?}`"
         )),
@@ -681,7 +681,7 @@ pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
 pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
-    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
     match frontend.check_p1_end_to_end(&file_label, &src) {
         Ok(_) => {
             let report = CheckReport {
@@ -726,7 +726,7 @@ pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
 pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
-    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
     let program = frontend
         .lower_p1_program(&src)
         .map_err(|errs| errs.join("\n"))?;
@@ -756,7 +756,7 @@ pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
 pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
-    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
     let program = frontend
         .lower_p1_program(&src)
         .map_err(|errs| errs.join("\n"))?;
@@ -1123,7 +1123,7 @@ fn doctor_check_runtime_ledger() -> DoctorCheck {
 
 fn doctor_check_v1_frontend() -> DoctorCheck {
     let sample = "fn main() -> Int { 42 }\n";
-    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
     match frontend.check_p1_end_to_end("doctor_p1_sample", sample) {
         Ok(_) => DoctorCheck {
             crate_name: "gift-v1-frontend".to_string(),
@@ -1147,7 +1147,7 @@ fn doctor_check_v1_frontend() -> DoctorCheck {
 /// 以唯一 P-1 规范前端 (`p1_canonical` / `v27_unified_cst`) 校验并规范化排版。
 pub fn cmd_fmt_unified(path: &Path, check_only: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
-    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
     let _ = frontend
         .parse_p1_cst(&src)
         .map_err(|errs| errs.join("\n"))?;
@@ -1191,7 +1191,7 @@ pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
         );
     }
     let file_label = path.display().to_string();
-    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
     let program = frontend
         .lower_p1_program(&src)
         .map_err(|errs| errs.join("\n"))?;

@@ -1,43 +1,15 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M3) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
-/-
-  Gift11_CoherenceOrphanRuleAndWire.lean
-  --------------------------------------
-  Complete, self-contained Lean 4.36.0 formalization (pure Lean 4 core, zero Mathlib,
-  zero `sorry`, zero custom `axiom`, zero `admit`) covering:
-
-  Part 1: Ordered Covered-Type Coherence & Orphan Rule (Zero Overlapping Impls)
-          (Gift Doc 74 / RFC-2451 ordered covered-type scan + acyclic module DAG)
-  Part 2: GFCBOR1 Canonical Serialization & Injectivity
-          (Gift Doc 82 — deterministic length-prefixed canonical framing)
-  Part 3: Wire-Tag Schema Evolution Soundness
-          (Gift Doc 85 — monotonic tags, permanent tombstones, backward/forward compat)
--/
 
 namespace Gift11
-
--- ============================================================================
--- PART 1: ORDERED COVERED-TYPE COHERENCE & ORPHAN RULE (ZERO OVERLAPPING IMPLS)
--- ============================================================================
-
 section Coherence
-
-/-- Module identifier (crate / compilation unit). -/
 abbrev ModId := Nat
 
-/-- Trait identifier. -/
 abbrev TraitId := Nat
 
-/-- Type constructor identifier. -/
 abbrev TypeId := Nat
 
-/--
-  Module ownership & dependency environment across separately compiled modules.
-  - `traitOwner t` is the unique module that defines trait `t`.
-  - `typeOwner ty` is the unique module that defines type constructor `ty`.
-  - `dep m₁ m₂` means module `m₁` can see / depends on module `m₂` (reflexive,
-    transitive, and antisymmetric because the module dependency graph is a DAG).
--/
+/-- Module ownership & dependency environment across separately compiled modules. -/
 structure ModuleGraph where
   traitOwner   : TraitId → ModId
   typeOwner    : TypeId → ModId
@@ -46,10 +18,7 @@ structure ModuleGraph where
   dep_trans    : ∀ a b c, dep a b → dep b c → dep a c
   dep_antisymm : ∀ a b, dep a b → dep b a → a = b
 
-/--
-  An `impl Trait for Type` declaration residing in module `declMod`.
-  `implBodyId` represents the concrete implementation body/dispatch table.
--/
+/-- An `impl Trait for Type` declaration residing in module `declMod`. -/
 structure ImplDecl where
   declMod      : ModId
   traitId      : TraitId
@@ -57,24 +26,11 @@ structure ImplDecl where
   implBodyId   : Nat
   deriving DecidableEq, Repr
 
-/--
-  Orphan rule for single-target impls:
-  An impl of `(traitId, targetTypeId)` in `declMod` is permitted only if:
-  1. Visibility: `declMod` depends on (can name) both `traitOwner traitId`
-     and `typeOwner targetTypeId`.
-  2. Orphan condition: `declMod` owns either the trait OR the target type
-     (i.e. a foreign trait may only be implemented for a local type).
--/
 def OrphanValid (G : ModuleGraph) (d : ImplDecl) : Prop :=
   G.dep d.declMod (G.traitOwner d.traitId) ∧
   G.dep d.declMod (G.typeOwner d.targetTypeId) ∧
   (d.declMod = G.traitOwner d.traitId ∨ d.declMod = G.typeOwner d.targetTypeId)
 
-/--
-  Local coherence (per-module uniqueness checked during separate compilation):
-  Within any single module, at most one impl may be declared for a given
-  `(traitId, targetTypeId)` pair.
--/
 def LocalCoherent (impls : List ImplDecl) : Prop :=
   ∀ d₁ ∈ impls, ∀ d₂ ∈ impls,
     d₁.declMod = d₂.declMod →
@@ -82,13 +38,7 @@ def LocalCoherent (impls : List ImplDecl) : Prop :=
     d₁.targetTypeId = d₂.targetTypeId →
     d₁ = d₂
 
-/--
-  **Theorem (Global Coherence via Orphan Rule)**:
-  Across the entire universe of separately compiled modules in an acyclic
-  module graph `G`, any two orphan-valid impls for the same `(traitId, targetTypeId)`
-  MUST originate from the exact same defining module (`d₁.declMod = d₂.declMod`).
-  Zero cross-crate overlap is possible.
--/
+/-- **Theorem (Global Coherence via Orphan Rule)**: Across the entire universe of separately compiled... -/
 theorem orphan_rule_global_coherence
     (G : ModuleGraph)
     (d₁ d₂ : ImplDecl)
@@ -117,12 +67,7 @@ theorem orphan_rule_global_coherence
       exact G.dep_antisymm d₁.declMod d₂.declMod h12 h21
     · rw [h1_ty, h2_ty]
 
-/--
-  **Corollary (Global Impl Uniqueness / Zero Overlapping Impls)**:
-  Combining `orphan_rule_global_coherence` with per-module `LocalCoherent`
-  guarantees that any two valid impls in the global program targeting the
-  same `(traitId, targetTypeId)` are identical (`d₁ = d₂`).
--/
+/-- **Corollary (Global Impl Uniqueness / Zero Overlapping Impls)**: Combining `orphan_rule_global_co... -/
 theorem global_impl_uniqueness
     (G : ModuleGraph)
     (impls : List ImplDecl)
@@ -138,10 +83,7 @@ theorem global_impl_uniqueness
     orphan_rule_global_coherence G d₁ d₂ (hValid d₁ hm₁) (hValid d₂ hm₂) htrait htype
   exact hLocal d₁ hm₁ d₂ hm₂ hMod htrait htype
 
-/--
-  Generalized multi-parameter impl declaration for RFC-2451 Ordered Covered-Type
-  coherence: `impl Trait<T₀, T₁, ..., Tₙ>` declared in `declMod`.
--/
+/-- Generalized multi-parameter impl declaration for RFC-2451 Ordered Covered-Type coherence: `impl T... -/
 structure MultiImplDecl where
   declMod    : ModId
   traitId    : TraitId
@@ -149,22 +91,12 @@ structure MultiImplDecl where
   implBodyId : Nat
   deriving DecidableEq, Repr
 
-/--
-  Ordered covered-type scan predicate (RFC-2451):
-  Either `declMod` owns the trait, or there is a covered local type in `typeArgs`
-  owned by `declMod`, while `declMod` can see the trait and every type argument.
--/
 def OrderedCoveredValid (G : ModuleGraph) (d : MultiImplDecl) : Prop :=
   G.dep d.declMod (G.traitOwner d.traitId) ∧
   (∀ ty ∈ d.typeArgs, G.dep d.declMod (G.typeOwner ty)) ∧
   (d.declMod = G.traitOwner d.traitId ∨ ∃ ty ∈ d.typeArgs, d.declMod = G.typeOwner ty)
 
-/--
-  **Theorem (Ordered Covered-Type Global Coherence for Multi-Parameter Traits)**:
-  Any two `OrderedCoveredValid` multi-parameter impls for the same
-  `(traitId, typeArgs)` across separately compiled modules MUST originate
-  from the same defining module.
--/
+/-- **Theorem (Ordered Covered-Type Global Coherence for Multi-Parameter Traits)**: Any two `OrderedC... -/
 theorem ordered_covered_type_coherence
     (G : ModuleGraph)
     (d₁ d₂ : MultiImplDecl)
@@ -186,15 +118,9 @@ theorem ordered_covered_type_coherence
     · rw [h1_eq]; exact h2_tr
     · rw [h1_eq]; exact h2_args ty hty
   exact G.dep_antisymm d₁.declMod d₂.declMod h12 h21
-
 end Coherence
 
--- ============================================================================
--- PART 2: GFCBOR1 CANONICAL SERIALIZATION & INJECTIVITY
--- ============================================================================
-
 section GFCBOR1
-
 /-- Structured wire values in GFCBOR1. -/
 inductive WireVal where
   | wInt   : Int → WireVal
@@ -203,10 +129,6 @@ inductive WireVal where
   | wSeq   : List WireVal → WireVal
   deriving Repr
 
-/--
-  Canonical unsigned LEB128 encoding for arbitrary-precision `Nat`.
-  Produces minimal-length byte sequences (no overlong trailing zero bytes).
--/
 def encodeNat (n : Nat) : List UInt8 :=
   if _h : n < 128 then
     [UInt8.ofNat n]
@@ -215,10 +137,6 @@ def encodeNat (n : Nat) : List UInt8 :=
 termination_by n
 decreasing_by omega
 
-/--
-  Canonical unsigned LEB128 decoder.
-  Rejects non-canonical overlong encodings (`hi = 0` after a continuation byte).
--/
 def decodeNat : List UInt8 → Option (Nat × List UInt8)
   | [] => none
   | b :: rest =>
@@ -269,7 +187,6 @@ theorem decodeNat_encodeNat (n : Nat) (rest : List UInt8) :
 termination_by n
 decreasing_by omega
 
-/-- Major type tags for GFCBOR1 canonical framing. -/
 def tagBoolFalse : UInt8 := 0
 def tagBoolTrue  : UInt8 := 1
 def tagIntPos    : UInt8 := 2
@@ -277,9 +194,7 @@ def tagIntNeg    : UInt8 := 3
 def tagBytes     : UInt8 := 4
 def tagSeq       : UInt8 := 5
 
--- Deterministic, length-prefixed canonical GFCBOR1 encoder.
 mutual
-  /-- Encode a `WireVal` into canonical length-prefixed GFCBOR1 bytes. -/
   def encode : WireVal → List UInt8
     | .wBool false        => [tagBoolFalse]
     | .wBool true         => [tagBoolTrue]
@@ -287,23 +202,17 @@ mutual
     | .wInt (.negSucc n)  => tagIntNeg :: encodeNat n
     | .wBytes bs          => tagBytes :: (encodeNat bs.length ++ bs)
     | .wSeq vs            => tagSeq :: (encodeNat vs.length ++ encodeList vs)
-
-  /-- Concatenate canonical encodings of a sequence of `WireVal` elements. -/
   def encodeList : List WireVal → List UInt8
     | []      => []
     | v :: vs => encode v ++ encodeList vs
 end
 
--- Nesting depth of a `WireVal` (strictly bounded by `(encode v).length`).
 mutual
-  /-- Nesting depth of a `WireVal`. -/
   def wireDepth : WireVal → Nat
     | .wBool _  => 1
     | .wInt _   => 1
     | .wBytes _ => 1
     | .wSeq vs  => 1 + listMaxDepth vs
-
-  /-- Maximum nesting depth across a list of `WireVal`. -/
   def listMaxDepth : List WireVal → Nat
     | []      => 0
     | v :: vs => max (wireDepth v) (listMaxDepth vs)
@@ -315,18 +224,14 @@ mutual
     match v with
     | .wBool false => simp [wireDepth, encode]
     | .wBool true  => simp [wireDepth, encode]
-    | .wInt (.ofNat n) =>
-      simp [wireDepth, encode]
-    | .wInt (.negSucc n) =>
-      simp [wireDepth, encode]
-    | .wBytes bs =>
-      simp [wireDepth, encode]
+    | .wInt (.ofNat n) => simp [wireDepth, encode]
+    | .wInt (.negSucc n) => simp [wireDepth, encode]
+    | .wBytes bs => simp [wireDepth, encode]
     | .wSeq vs =>
       simp only [wireDepth, encode, List.length_cons, List.length_append]
       have h1 := listMaxDepth_le_encodeList_length vs
       have h2 := encodeNat_length_pos vs.length
       omega
-
   theorem listMaxDepth_le_encodeList_length (vs : List WireVal) :
       listMaxDepth vs ≤ (encodeList vs).length := by
     match vs with
@@ -338,9 +243,7 @@ mutual
       omega
 end
 
--- Fuel-bounded canonical GFCBOR1 decoder (fuel bounds nesting depth).
 mutual
-  /-- Decode a single `WireVal` and return remaining unconsumed bytes. -/
   def decodeWireFuel : Nat → List UInt8 → Option (WireVal × List UInt8)
     | 0, _ => none
     | fuel + 1, bytes =>
@@ -374,8 +277,6 @@ mutual
           | none => none
         else
           none
-
-  /-- Decode exactly `count` consecutive `WireVal` elements. -/
   def decodeSeqFuel : Nat → Nat → List UInt8 → Option (List WireVal × List UInt8)
     | _, 0, bytes => some ([], bytes)
     | fuel, count + 1, bytes =>
@@ -387,7 +288,6 @@ mutual
         | some (vs, rem') => some (v :: vs, rem')
 end
 
-/-- Top-level GFCBOR1 canonical decoder: requires exact consumption of all bytes. -/
 def decode (bytes : List UInt8) : Option WireVal :=
   match decodeWireFuel bytes.length bytes with
   | some (v, []) => some v
@@ -402,10 +302,8 @@ mutual
       cases v <;> simp [wireDepth] at hfuel
     | fuel' + 1 =>
       match v with
-      | .wBool false =>
-        simp [encode, decodeWireFuel, tagBoolFalse]
-      | .wBool true =>
-        simp [encode, decodeWireFuel, tagBoolFalse, tagBoolTrue]
+      | .wBool false => simp [encode, decodeWireFuel, tagBoolFalse]
+      | .wBool true => simp [encode, decodeWireFuel, tagBoolFalse, tagBoolTrue]
       | .wInt (.ofNat n) =>
         simp only [encode, List.cons_append, decodeWireFuel,
           tagBoolFalse, tagBoolTrue, tagIntPos,
@@ -439,13 +337,11 @@ mutual
         have h4 : ((5 : UInt8) == 4) = false := by decide
         simp only [h0, h1, h2, h3, h4, Bool.false_eq_true, ↓reduceIte, decodeNat_encodeNat]
         rw [decodeSeqFuel_encode vs rest fuel' hfuel']
-
   theorem decodeSeqFuel_encode (vs : List WireVal) (rest : List UInt8) (fuel : Nat)
       (hfuel : listMaxDepth vs ≤ fuel) :
       decodeSeqFuel fuel vs.length (encodeList vs ++ rest) = some (vs, rest) := by
     match vs with
-    | [] =>
-      simp [encodeList, decodeSeqFuel]
+    | [] => simp [encodeList, decodeSeqFuel]
     | v :: tail =>
       simp only [listMaxDepth] at hfuel
       have hv : wireDepth v ≤ fuel := by omega
@@ -456,20 +352,14 @@ mutual
       rw [decodeSeqFuel_encode tail rest fuel ht]
 end
 
-/--
-  **Theorem (GFCBOR1 Roundtrip)**:
-  Decoding the canonical encoding of any `WireVal` recovers `v` exactly.
--/
+/-- **Theorem (GFCBOR1 Roundtrip)**: Decoding the canonical encoding of any `WireVal` recovers `v` ex... -/
 theorem gfcbor1_roundtrip (v : WireVal) : decode (encode v) = some v := by
   unfold decode
   have h := decodeWireFuel_encode v [] (encode v).length (wireDepth_le_encode_length v)
   rw [List.append_nil] at h
   rw [h]
 
-/--
-  **Theorem (GFCBOR1 Canonical Injectivity)**:
-  Canonical representation uniqueness: equal GFCBOR1 encodings imply equal values.
--/
+/-- **Theorem (GFCBOR1 Canonical Injectivity)**: Canonical representation uniqueness: equal GFCBOR1 e... -/
 theorem gfcbor1_injective (v₁ v₂ : WireVal) (h : encode v₁ = encode v₂) : v₁ = v₂ := by
   have h1 := gfcbor1_roundtrip v₁
   have h2 := gfcbor1_roundtrip v₂
@@ -477,10 +367,7 @@ theorem gfcbor1_injective (v₁ v₂ : WireVal) (h : encode v₁ = encode v₂) 
   rw [h1] at h2
   injection h2
 
-/--
-  **Theorem (GFCBOR1 Prefix-Free Self-Delimiting Framing)**:
-  Concatenated canonical encodings are uniquely parseable without external delimiters.
--/
+/-- **Theorem (GFCBOR1 Prefix-Free Self-Delimiting Framing)**: Concatenated canonical encodings are u... -/
 theorem gfcbor1_prefix_free (v₁ v₂ : WireVal) (r₁ r₂ : List UInt8)
     (h : encode v₁ ++ r₁ = encode v₂ ++ r₂) : v₁ = v₂ ∧ r₁ = r₂ := by
   let fuel := max (wireDepth v₁) (wireDepth v₂)
@@ -490,15 +377,9 @@ theorem gfcbor1_prefix_free (v₁ v₂ : WireVal) (r₁ r₂ : List UInt8)
   rw [h1] at h2
   injection h2 with hpair
   exact Prod.mk.inj hpair
-
 end GFCBOR1
 
--- ============================================================================
--- PART 3: WIRE-TAG SCHEMA EVOLUTION SOUNDNESS
--- ============================================================================
-
 section SchemaEvolution
-
 /-- A field definition in a versioned Gift wire-tag record schema. -/
 structure FieldDef where
   tag        : Nat
@@ -506,12 +387,7 @@ structure FieldDef where
   isOptional : Bool
   deriving DecidableEq, Repr
 
-/--
-  A versioned wire-tag record schema with:
-  - `fields`: active fields with monotonically assigned numeric tags
-  - `tombstones`: permanently retired tags that may never be reused
-  - `maxTag`: high-water mark of all tags ever allocated (active or tombstoned)
--/
+/-- A versioned wire-tag record schema with: - `fields`: active fields with monotonically assigned nu... -/
 structure RecordSchema where
   fields     : List FieldDef
   tombstones : List Nat
@@ -519,46 +395,32 @@ structure RecordSchema where
   deriving DecidableEq, Repr
 
 namespace RecordSchema
-
-/-- Active field tags of a record schema. -/
 def activeTags (s : RecordSchema) : List Nat :=
   s.fields.map (·.tag)
 
-/--
-  Well-formedness invariant for a versioned wire-tag schema:
-  1. `tombstoneDisjoint`: every tombstoned tag is disjoint from active tags.
-  2. `activeBounded`: every active tag is `≤ maxTag`.
-  3. `tombstonesBounded`: every tombstoned tag is `≤ maxTag`.
-  4. `activeNodup`: active tags are pairwise distinct.
--/
+/-- Well-formedness invariant for a versioned wire-tag schema: 1. -/
 structure WellFormed (s : RecordSchema) : Prop where
   tombstoneDisjoint : ∀ t ∈ s.tombstones, t ∉ s.activeTags
   activeBounded     : ∀ t ∈ s.activeTags, t ≤ s.maxTag
   tombstonesBounded : ∀ t ∈ s.tombstones, t ≤ s.maxTag
   activeNodup       : s.activeTags.Nodup
-
 end RecordSchema
 
-/-- A wire-encoded record: tagged list of GFCBOR1 wire values. -/
 abbrev WireRecord := List (Nat × WireVal)
 
-/-- Encode a `WireRecord` as a canonical `WireVal` for GFCBOR1 transport. -/
 def encodeWireRecord (rec : WireRecord) : WireVal :=
   .wSeq (rec.map fun (t, v) => .wSeq [.wInt (.ofNat t), v])
 
-/-- Look up the value associated with wire tag `tag` in a `WireRecord`. -/
 def lookupTag : WireRecord → Nat → Option WireVal
   | [], _ => none
   | (t, v) :: rest, tag =>
     if t == tag then some v else lookupTag rest tag
 
-/-- Decode a single schema field from a `WireRecord`. -/
 def decodeField (rec : WireRecord) (f : FieldDef) : Option (Option WireVal) :=
   match lookupTag rec f.tag with
   | some v => some (some v)
   | none   => if f.isOptional then some none else none
 
-/-- Decode a list of schema fields from a `WireRecord`. -/
 def decodeFields : List FieldDef → WireRecord → Option (List (Nat × Option WireVal))
   | [], _ => some []
   | f :: fs, rec =>
@@ -569,17 +431,14 @@ def decodeFields : List FieldDef → WireRecord → Option (List (Nat × Option 
       | none => none
       | some rest => some ((f.tag, ov) :: rest)
 
-/-- Decode a `WireRecord` according to a `RecordSchema`. -/
 def decodeRecord (s : RecordSchema) (rec : WireRecord) : Option (List (Nat × Option WireVal)) :=
   decodeFields s.fields rec
 
-/-- Schema evolution step: append a new optional field with a fresh tag. -/
 def RecordSchema.addOptionalField (s : RecordSchema) (newTag : Nat) (name : String) : RecordSchema :=
   { fields     := s.fields ++ [{ tag := newTag, name := name, isOptional := true }]
     tombstones := s.tombstones
     maxTag     := newTag }
 
-/-- Schema evolution step: retire an active tag into permanent tombstones. -/
 def RecordSchema.retireTag (s : RecordSchema) (oldTag : Nat) : RecordSchema :=
   { fields     := s.fields.filter (fun f => f.tag != oldTag)
     tombstones := oldTag :: s.tombstones
@@ -639,12 +498,7 @@ theorem decodeFields_append (fs₁ fs₂ : List FieldDef) (rec : WireRecord)
         simp only [List.cons_append, decodeFields, hdf]
         rw [ih tailOut hdr]
 
-/--
-  **Theorem (Tombstone Non-Reuse)**:
-  In any well-formed schema `s`, no tombstoned tag can ever be `> s.maxTag`.
-  Hence monotonic allocation (`newTag > s.maxTag`) structurally guarantees
-  permanent tombstone non-reuse.
--/
+/-- **Theorem (Tombstone Non-Reuse)**: In any well-formed schema `s`, no tombstoned tag can ever be `... -/
 theorem tombstone_non_reuse (s : RecordSchema) (hwf : s.WellFormed)
     (newTag : Nat) (hgt : s.maxTag < newTag) :
     newTag ∉ s.tombstones := by
@@ -652,11 +506,7 @@ theorem tombstone_non_reuse (s : RecordSchema) (hwf : s.WellFormed)
   have hle := hwf.tombstonesBounded newTag hmem
   omega
 
-/--
-  **Theorem (Retiring a Field Preserves Schema Well-Formedness)**:
-  Retiring any tag `≤ s.maxTag` into `tombstones` removes it from `activeTags`
-  and preserves tombstone disjointness, bounds, and active-tag uniqueness.
--/
+/-- **Theorem (Retiring a Field Preserves Schema Well-Formedness)**: Retiring any tag `≤ s.maxTag` in... -/
 theorem schema_retire_preserves_wellformed (s : RecordSchema) (hwf : s.WellFormed)
     (oldTag : Nat) (hle : oldTag ≤ s.maxTag) :
     (s.retireTag oldTag).WellFormed := by
@@ -684,15 +534,7 @@ theorem schema_retire_preserves_wellformed (s : RecordSchema) (hwf : s.WellForme
       List.filter_sublist.map FieldDef.tag
     exact hwf.activeNodup.sublist hsub
 
-/--
-  **Theorem (Schema Tombstone Disjointness & Backward-Compatible Decoding Preserved)**:
-  Appending a fresh optional field with `newTag > s.maxTag` to a well-formed schema `s`:
-  1. Preserves full schema well-formedness (in particular, tombstone disjointness:
-     `∀ t ∈ s'.tombstones, t ∉ s'.activeTags`, plus uniqueness and `maxTag` bounds).
-  2. Preserves backward-compatible decoding of every old wire record `rec`
-     whose tags are `≤ s.maxTag`: every existing field decodes identically and
-     the new optional field decodes to `none`.
--/
+/-- **Theorem (Schema Tombstone Disjointness & Backward-Compatible Decoding Preserved)**: Appending a... -/
 theorem schema_tombstone_disjoint_preserved
     (s : RecordSchema) (hwf : s.WellFormed)
     (newTag : Nat) (name : String) (hgt : s.maxTag < newTag) :
@@ -743,12 +585,7 @@ theorem schema_tombstone_disjoint_preserved
   exact decodeFields_append s.fields [{ tag := newTag, name := name, isOptional := true }]
     rec oldOut [(newTag, none)] hdec hnew
 
-/--
-  **Theorem (Forward-Compatible Decoding of Newly Added Tags)**:
-  An older reader running schema `s` (where all active tags are `≤ s.maxTag`)
-  silently ignores a newly added trailing field with `newTag > s.maxTag` and
-  decodes every existing field identically.
--/
+/-- **Theorem (Forward-Compatible Decoding of Newly Added Tags)**: An older reader running schema `s`... -/
 theorem schema_forward_compat_decode
     (s : RecordSchema) (hwf : s.WellFormed)
     (newTag : Nat) (hgt : s.maxTag < newTag)
@@ -767,12 +604,5 @@ theorem schema_forward_compat_decode
       simp only [decodeFields, decodeField, lookupTag_append_ne rec newTag f.tag v hne]
       rw [ih (fun g hg => hfs g (List.mem_cons_of_mem _ hg))]
   exact haux s.fields (fun f hf => hwf.activeBounded f.tag (List.mem_map_of_mem hf))
-
 end SchemaEvolution
-
 end Gift11
-
--- ============================================================================
--- AXIOM AUDIT FOR ALL MAJOR THEOREMS
--- ============================================================================
-

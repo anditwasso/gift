@@ -4,7 +4,7 @@
 
 //! Backend compilability gate for the Gift P-1 direct lowerer.
 //!
-//! `v27_unified_direct_lower::emit_rust0` is the single codegen exit for P-1 programs:
+//! `unified_direct_lower::emit_rust0` is the single codegen exit for P-1 programs:
 //! if its emitted Rust is rejected by `rustc`, `build` cannot deliver working artifacts.
 //! This gate enforces that invariant directly:
 //!
@@ -21,9 +21,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::v27_unified_cst::parse;
-use crate::v27_unified_direct_lower::{emit_rust0, lower_program};
-use crate::v27_unified_lexer::lex;
+use crate::unified_cst::parse;
+use crate::unified_direct_lower::{emit_rust0, lower_program};
+use crate::unified_lexer::lex;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

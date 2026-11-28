@@ -305,7 +305,7 @@ fn handle_migrate(args: &[String]) -> ExitCode {
     };
     match std::fs::read_to_string(path) {
         Ok(src) => {
-            let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+            let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
             match frontend.parse_p1_cst(&src) {
                 Ok(_) => match write_stdout_line(&gift_cli::format_source(&src)) {
                     Ok(()) => GiftExitCode::Ok.to_exit_code(),

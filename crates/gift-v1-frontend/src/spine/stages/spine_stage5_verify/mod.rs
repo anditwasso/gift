@@ -24,6 +24,10 @@
 //!   `vcgen_wall2_certifier::certify_conservation_with_wall2` and
 //!   `crate::synthesize_conservation_proof` + `gift_kernel_checker::verify_gfc1_proof`.
 //!
+//!   Validate the Stage 5 <-> Wall 2 cross-boundary contract (22-opcode `GFC1 v2`
+//!   fail-closed stream validation, Domain 18 `GFTSPAN2` / `GFC1:V2:CERT` SHA-256 tag
+//!   alignment, and target-derived `Stage5TargetStackPolicy` threading).
+//!
 //!   Synthesize `proof_erased_codegen::VerifiedRange` metadata for certified designs
 //!   OR emit deterministic `VerifyDiagnostic` records carrying concrete counterexample
 //!   witness states and actionable fix hints.
@@ -49,7 +53,12 @@ mod transition_lowering;
 mod wall2_verify;
 
 pub use proof_erasure::derive_proof_erasure_metadata;
-pub use wall2_verify::verify_program_spine;
+pub use wall2_verify::{
+    Stage5TargetStackPolicy, VerifiedProgramWithPolicy, WALL2_DOMAIN_CERT_V2,
+    WALL2_DOMAIN_GFTSPAN2_FILE, WALL2_GFC1_V2_OPCODES, compute_wall2_domain_sha256,
+    validate_gfc1_v2_opcode_stream, verify_program_spine, verify_program_spine_with_stack_policy,
+    verify_wall2_domain_tags_aligned,
+};
 
 /// Wall 2 verification certificate for a single `design` state machine.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

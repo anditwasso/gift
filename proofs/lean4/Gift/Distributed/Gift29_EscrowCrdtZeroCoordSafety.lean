@@ -1,30 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-
-  Gift29_EscrowCrdtZeroCoordSafety.lean
-  ==============================================================================
-  Pure Lean 4.36.0 (no Mathlib) Machine-Checked Formalization:
-    Escrow Reservations & PN-Counter CRDT Coordination-Free Non-Negative
-    Invariant Safety (Balegas et al. Indigo / Shapiro et al. CRDTs).
-
-  Contents:
-    1. Core List Indexing, Update, and Summation Lemmas
-    2. Escrow Bounded Counter across N Replicas (`EscrowState`)
-       - Local invariant `∀ i, spent[i] ≤ rights[i]`
-       - Coordination-free `localSpend`, `localDeposit`, `transferRight`
-       - `escrow_local_spend_preserves_nonneg` (Zero-Coordination Safety)
-       - `escrow_transfer_preserves_total_rights`
-       - Multi-step trace safety `escrow_trace_zero_coord_safety`
-    3. G-Counter & PN-Counter CRDTs (`GCounter`, `PNCounter`)
-       - Join-semilattice laws: `gcounter_merge_comm`, `gcounter_merge_assoc`,
-         `gcounter_merge_idem` (Strong Eventual Consistency / SEC)
-       - Partial order, LUB property, and PN-Counter semilattice laws
-    4. Escrow + CRDT Unifying Safety Theorem
-       - `escrow_crdt_merge_preserves_nonneg`: asynchronous CRDT merges of
-         locally bounded spend counters preserve global non-negativity
-    5. Axiom Audit (`#print axioms`)
-  ==============================================================================
--/
+/-! # Gift29: Escrow Reservations & G/PN-Counter CRDT Coordination-Free Non-Negative Safety -/
 
 namespace Gift29.EscrowCrdtZeroCoordSafety
 
@@ -71,17 +47,6 @@ theorem setAt_length (xs : List Nat) (i v : Nat) :
     cases i with
     | zero => simp
     | succ k => simp [ih]
-
-theorem getAt_out_of_bounds (xs : List Nat) (i : Nat) (h : xs.length ≤ i) :
-    getAt xs i = 0 := by
-  induction xs generalizing i with
-  | nil => simp
-  | cons x xs ih =>
-    cases i with
-    | zero => simp at h
-    | succ k =>
-      simp only [List.length_cons] at h
-      exact ih k (Nat.le_of_succ_le_succ h)
 
 theorem getAt_setAt_eq (xs : List Nat) (i v : Nat) (h : i < xs.length) :
     getAt (setAt xs i v) i = v := by
@@ -230,34 +195,21 @@ theorem escrow_inv_implies_global_nonneg (s : EscrowState) (h : EscrowInv s) :
   unfold EscrowState.globalBalance
   omega
 
-/--
-  Coordination-free local decrement at replica `r` by `amt`.
-  Replica `r` ONLY inspects its own local `spent[r]` and `rights[r]`:
-  allowed iff `r < N` and `spent[r] + amt ≤ rights[r]`.
-  Zero distributed locks and zero consensus round-trips!
--/
+/-- Coordination-free local decrement at replica `r` by `amt`. -/
 def localSpend (s : EscrowState) (r : Nat) (amt : Nat) : Option EscrowState :=
   if r < s.rights.length ∧ getAt s.spent r + amt ≤ getAt s.rights r then
     some { rights := s.rights, spent := setAt s.spent r (getAt s.spent r + amt) }
   else
     none
 
-/--
-  Coordination-free local increment (deposit) at replica `r` by `amt`.
-  Always safe locally when `r < N`; adds `amt` to replica `r`'s escrow rights.
--/
+/-- Coordination-free local increment (deposit) at replica `r` by `amt`. -/
 def localDeposit (s : EscrowState) (r : Nat) (amt : Nat) : Option EscrowState :=
   if r < s.rights.length then
     some { rights := setAt s.rights r (getAt s.rights r + amt), spent := s.spent }
   else
     none
 
-/--
-  Escrow right transfer of `amt` from replica `r₁` to replica `r₂`.
-  Allowed iff `r₁` has at least `amt` unspent local rights:
-  `spent[r₁] + amt ≤ rights[r₁]`.
-  Works uniformly for both `r₁ ≠ r₂` and `r₁ = r₂` (no-op).
--/
+/-- Escrow right transfer of `amt` from replica `r₁` to replica `r₂`. -/
 def transferRight (s : EscrowState) (r₁ r₂ : Nat) (amt : Nat) : Option EscrowState :=
   if r₁ < s.rights.length ∧ r₂ < s.rights.length ∧
       getAt s.spent r₁ + amt ≤ getAt s.rights r₁ then
@@ -267,14 +219,7 @@ def transferRight (s : EscrowState) (r₁ r₂ : Nat) (amt : Nat) : Option Escro
   else
     none
 
-/--
-  **Escrow Zero-Coordination Safety Theorem (`escrow_local_spend_preserves_nonneg`)**:
-  If a state satisfies `EscrowInv` and replica `r` executes `localSpend r amt`
-  using only its local guard `spent[r] + amt ≤ rights[r]`, then the resulting
-  state preserves `EscrowInv` AND guarantees global balance `totalRights - totalSpent ≥ 0`
-  (with exact accounting `totalRights' = totalRights` and `totalSpent' = totalSpent + amt`)
-  without any distributed lock or consensus round-trip.
--/
+/-- **Escrow Zero-Coordination Safety Theorem (`escrow_local_spend_preserves_nonneg`)**. -/
 theorem escrow_local_spend_preserves_nonneg
     (s s' : EscrowState) (r amt : Nat)
     (hinv : EscrowInv s)
@@ -341,12 +286,7 @@ theorem escrow_local_deposit_preserves_nonneg
     exact ⟨hinv', hnn', hrights, rfl⟩
   · cases hstep
 
-/--
-  **Escrow Right-Transfer Conservation & Safety Theorem (`escrow_transfer_preserves_total_rights`)**:
-  Transferring `amt` escrow rights from replica `r₁` to replica `r₂` preserves
-  `totalRights` exactly, preserves `totalSpent`, maintains `∀ i, spent[i] ≤ rights[i]`,
-  and therefore preserves global non-negativity `GlobalNonNeg`.
--/
+/-- **Escrow Right-Transfer Conservation & Safety Theorem (`escrow_transfer_preserves_total_rights`)**. -/
 theorem escrow_transfer_preserves_total_rights
     (s s' : EscrowState) (r₁ r₂ amt : Nat)
     (hinv : EscrowInv s)
@@ -440,12 +380,7 @@ theorem stepEscrow_preserves_inv (s s' : EscrowState) (op : EscrowOp)
   | transfer r₁ r₂ amt =>
     exact (escrow_transfer_preserves_total_rights s s' r₁ r₂ amt hinv hstep).2.2.1
 
-/--
-  **Multi-Step Zero-Coordination Trace Safety Theorem**:
-  Starting from any valid `EscrowState` (such as `EscrowState.init`), ANY
-  arbitrary interleaved sequence of local spends, local deposits, and right
-  transfers across all `N` replicas preserves `EscrowInv` and `GlobalNonNeg`.
--/
+/-- **Multi-Step Zero-Coordination Trace Safety Theorem**. -/
 theorem escrow_trace_zero_coord_safety
     (s s' : EscrowState) (ops : List EscrowOp)
     (hinv : EscrowInv s)
@@ -509,20 +444,10 @@ theorem gcounter_merge_idem (a : GCounter) :
   funext i
   exact Nat.max_self (a i)
 
-/-- `GCounter.le` is reflexive. -/
-theorem gcounter_le_refl (a : GCounter) : GCounter.le a a :=
-  fun i => Nat.le_refl (a i)
-
 /-- `GCounter.le` is transitive. -/
 theorem gcounter_le_trans {a b c : GCounter}
     (hab : GCounter.le a b) (hbc : GCounter.le b c) : GCounter.le a c :=
   fun i => Nat.le_trans (hab i) (hbc i)
-
-/-- `GCounter.le` is antisymmetric. -/
-theorem gcounter_le_antisymm {a b : GCounter}
-    (hab : GCounter.le a b) (hba : GCounter.le b a) : a = b := by
-  funext i
-  exact Nat.le_antisymm (hab i) (hba i)
 
 /-- `GCounter.merge` is the exact Least Upper Bound (join) for `GCounter.le`. -/
 theorem gcounter_merge_is_lub (a b : GCounter) :
@@ -534,13 +459,6 @@ theorem gcounter_merge_is_lub (a b : GCounter) :
   · intro i; exact Nat.le_max_right (a i) (b i)
   · intro u hau hbu i
     exact Nat.max_le.mpr ⟨hau i, hbu i⟩
-
-/-- Local increment is inflationary in the G-Counter lattice. -/
-theorem gcounter_inc_inflationary (c : GCounter) (r amt : Nat) :
-    GCounter.le c (GCounter.inc c r amt) := by
-  intro i
-  unfold GCounter.inc
-  split <;> omega
 
 /-- G-Counter `value` is monotone with respect to `GCounter.le`. -/
 theorem gcounter_value_mono (n : Nat) {a b : GCounter} (hle : GCounter.le a b) :
@@ -599,18 +517,7 @@ theorem pncounter_merge_idem (a : PNCounter) :
 
 /-! ## Section 4: Unifying Bridge — Escrow-Bounded CRDT Merge Safety -/
 
-/--
-  **Escrow-Bounded CRDT Merge Non-Negativity Theorem (`escrow_crdt_merge_preserves_nonneg`)**:
-  Suppose every replica `i < N` holds an escrow right bound `rights i`, and two
-  divergent CRDT views `spentA`, `spentB : GCounter` each satisfy the local escrow
-  bound (`∀ i, spentA i ≤ rights i` and `∀ i, spentB i ≤ rights i`).
-  Then their asynchronous CRDT merge `GCounter.merge spentA spentB`:
-    1. Still satisfies the per-replica escrow bound `∀ i, merge spentA spentB i ≤ rights i`, AND
-    2. Guarantees global non-negativity `(GCounter.value N rights : Int) - (GCounter.value N (GCounter.merge spentA spentB) : Int) ≥ 0`.
-  Thus, combining Balegas Indigo Escrow Reservations with Shapiro G-Counter/PN-Counter
-  CRDT merges yields Strong Eventual Consistency (SEC) AND global non-negativity
-  with zero distributed coordination!
--/
+/-- **Escrow-Bounded CRDT Merge Non-Negativity Theorem (`escrow_crdt_merge_preserves_nonneg`)**. -/
 theorem escrow_crdt_merge_preserves_nonneg
     (N : Nat) (rights spentA spentB : GCounter)
     (hA : GCounter.le spentA rights)
@@ -625,12 +532,7 @@ theorem escrow_crdt_merge_preserves_nonneg
   refine ⟨hle, hval, ?_⟩
   omega
 
-/--
-  Corollary for PN-Counters: if two PN-Counter replicas `a` and `b` both have
-  `a.neg ≤ a.pos` and `b.neg ≤ b.pos` pointwise (each replica only decrements
-  within its own local positive escrow), then `PNCounter.merge a b` preserves
-  pointwise non-negativity AND global non-negativity `PNCounter.value N (merge a b) ≥ 0`.
--/
+/-- Corollary for PN-Counters: if two PN-Counter replicas `a` and `b` both have -/
 theorem pncounter_escrow_merge_nonneg
     (N : Nat) (a b : PNCounter)
     (ha : GCounter.le a.neg a.pos)
@@ -649,6 +551,3 @@ theorem pncounter_escrow_merge_nonneg
   exact ⟨hres.1, hres.2.2⟩
 
 end Gift29.EscrowCrdtZeroCoordSafety
-
-/-! ## Section 5: Axiom Audit -/
-

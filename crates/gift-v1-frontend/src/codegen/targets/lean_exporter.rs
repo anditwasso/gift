@@ -17,7 +17,7 @@ pub enum LeanHirZone {
     ZoneC,
 }
 
-/// Compatibility alias preserving the legacy `v27_lean_exporter::HirZone` path.
+/// Compatibility alias preserving the legacy `lean_exporter::HirZone` path.
 pub type HirZone = LeanHirZone;
 
 /// Core Gift HIR types supported by formal proof export.
@@ -32,7 +32,7 @@ pub enum LeanHirType {
     Named(String),
 }
 
-/// Compatibility alias preserving the legacy `v27_lean_exporter::HirType` path.
+/// Compatibility alias preserving the legacy `lean_exporter::HirType` path.
 pub type HirType = LeanHirType;
 
 /// Binary operators in Gift HIR expressions.
@@ -83,7 +83,7 @@ pub enum LeanHirExpr {
     },
 }
 
-/// Compatibility alias preserving the legacy `v27_lean_exporter::HirExpr` path.
+/// Compatibility alias preserving the legacy `lean_exporter::HirExpr` path.
 pub type HirExpr = LeanHirExpr;
 
 /// State field declaration inside a Gift `design`.
@@ -101,7 +101,7 @@ pub struct LeanHirInvariant {
     pub predicate: LeanHirExpr,
 }
 
-/// Compatibility alias preserving the legacy `v27_lean_exporter::HirInvariant` path.
+/// Compatibility alias preserving the legacy `lean_exporter::HirInvariant` path.
 pub type HirInvariant = LeanHirInvariant;
 
 /// Event parameter.
@@ -131,7 +131,7 @@ pub struct LeanHirDesign {
     pub transitions: Vec<HirTransition>,
 }
 
-/// Compatibility alias preserving the legacy `v27_lean_exporter::HirDesign` path.
+/// Compatibility alias preserving the legacy `lean_exporter::HirDesign` path.
 pub type HirDesign = LeanHirDesign;
 
 /// Top-level Gift HIR module.
@@ -141,7 +141,7 @@ pub struct LeanHirModule {
     pub designs: Vec<LeanHirDesign>,
 }
 
-/// Compatibility alias preserving the legacy `v27_lean_exporter::HirModule` path.
+/// Compatibility alias preserving the legacy `lean_exporter::HirModule` path.
 pub type HirModule = LeanHirModule;
 
 /// Proof emission strategy for generated preservation theorems.

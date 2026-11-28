@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-use crate::v27_unified_lexer::{Span, Visibility};
+use crate::unified_lexer::{Span, Visibility};
 
 /// 语法解析诊断。
 #[derive(Debug, Clone, PartialEq, Eq)]

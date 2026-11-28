@@ -1,43 +1,10 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-!
-# Gift 17: Structured Concurrency (Zero Orphan Tasks), Cancellation Safety, and DST Parity
-
-Self-contained Lean 4.36.0 formalization (pure Lean 4 core, zero Mathlib, zero `sorry`,
-zero custom axioms) covering Gift's structured concurrency, cancellation-safe linear
-resource finalization, and deterministic simulation testing (DST) parity:
-
-1. **Structured Nursery & Operations (`spawnChild`, `cancelNursery`, `joinAll`)**:
-   - `TaskState` (`running`, `completed`, `cancelled`), `Task` with `heldResources : List ResId`,
-     and `Nursery` holding `children : List Task`, `heldResources : List ResId`, and
-     `releasedResources : List ResId`.
-   - Proves `nursery_zero_orphan_tasks`, `cancel_releases_all_resources`,
-     `joinAll_releases_all_resources`, and `cancelNursery_zero_orphan_tasks`.
-2. **Hierarchical Structured Nursery Tree (`NurseryTree`)**:
-   - Arbitrary-depth recursive nursery trees with `joinTree` and `cancelTree`, proving
-     `nurseryTree_joinTree_zero_orphans` and `nurseryTree_cancelTree_releases_all`.
-3. **Cancellation-Safe Finalization & Linear Resource Conservation**:
-   - Deterministic LIFO `cleanup` step releasing each task's `heldResources` on cancel.
-   - Proves `cleanup_idempotent`, `cancelNursery_resource_count_conservation`,
-     `cancelNursery_every_held_released`, and `disjoint_cancel_no_double_release`
-     (exact-once discharge: zero leaks and zero double-free).
-4. **Structured `race` Combinator**:
-   - Proves `race_cancels_losers` (every losing sibling is cancelled and cleaned up),
-     `race_winner_completed`, `race_zero_orphan_tasks`, and `race_releases_all_resources`.
-5. **Deterministic Simulation Engine (DST) & Tier 2 Parity**:
-   - `SimState` with SplitMix64 PRNG `seed : UInt64`, virtual clock `vtime : Nat`,
-     monotonic `seqNo : Nat`, deterministic scheduler `pickNext : SimState → TaskId`,
-     and fuel-bounded `dstRun (fuel : Nat) (init : SimState) : List Event`.
-   - Proves `dst_seed_determinism`, `dst_seed_determinism_fields`, `vtime_monotone`,
-     `vtime_trace_monotone`, `seqNo_monotone`, `dst_completion_beats_timer`, and
-     `dst_cancel_highest_priority`.
--/
+/-! # Gift17: Structured Concurrency, Nursery Cancellation, Race, and Deterministic Simulation (DST) -/
 
 namespace Gift17
 
-/-! ============================================================================
-SECTION 1: Core Structured Concurrency Types, Nursery, and Operations
-============================================================================ -/
+/-! ## SECTION 1: Core Structured Concurrency Types, Nursery, and Operations -/
 
 /-- Task identifiers. -/
 abbrev TaskId := Nat
@@ -67,13 +34,11 @@ structure Nursery where
   releasedResources : List ResId := []
   deriving DecidableEq, Repr, BEq
 
-/-- Cancellation-safe finalization step for a single task:
-    releases all `heldResources` in deterministic LIFO order (`reverse`) and clears them. -/
+/-- Cancellation-safe finalization step for a single task. -/
 def cleanup (t : Task) : Task × List ResId :=
   ({ t with heldResources := [] }, t.heldResources.reverse)
 
-/-- Cancel a single task: transitions `.running` tasks to `.cancelled` and executes `cleanup`
-    to release all linear resources. Terminal tasks also have any remaining resources cleaned up. -/
+/-- Cancel a single task: transitions `.running` tasks to `.cancelled` and executes `cleanup` -/
 def cancelTask (t : Task) : Task × List ResId :=
   match t.state with
   | .running => cleanup { t with state := .cancelled }
@@ -107,8 +72,7 @@ def cancelChildren : List Task → List Task × List ResId
     let (ts', r2) := cancelChildren ts
     (t' :: ts', r1 ++ r2)
 
-/-- Join a list of child tasks until all are `.completed` or `.cancelled`,
-    collecting all released linear resources. -/
+/-- Join a list of child tasks until all are `.completed` or `.cancelled`, -/
 def joinChildren : List Task → List Task × List ResId
   | [] => ([], [])
   | t :: ts =>
@@ -116,8 +80,7 @@ def joinChildren : List Task → List Task × List ResId
     let (ts', r2) := joinChildren ts
     (t' :: ts', r1 ++ r2)
 
-/-- Cancel an entire nursery: cancels all running children, runs `cleanup` on every child,
-    and releases the nursery's own linear resources in LIFO order. -/
+/-- Cancel an entire nursery: cancels all running children, runs `cleanup` on every child, -/
 def cancelNursery (n : Nursery) : Nursery :=
   let (cs', childRel) := cancelChildren n.children
   { n with
@@ -125,8 +88,7 @@ def cancelNursery (n : Nursery) : Nursery :=
     heldResources := []
     releasedResources := n.releasedResources ++ childRel ++ n.heldResources.reverse }
 
-/-- Structured `joinAll`: waits until every child task is `.completed` or `.cancelled`
-    and releases all child and nursery linear resources. -/
+/-- Structured `joinAll`: waits until every child task is `.completed` or `.cancelled` -/
 def joinAll (n : Nursery) : Nursery :=
   let (cs', childRel) := joinChildren n.children
   { n with
@@ -144,15 +106,6 @@ def allResourcesReleased (n : Nursery) : Prop :=
 
 /-! ### Basic Task Finalization Lemmas -/
 
-theorem cleanup_clears_resources (t : Task) :
-    (cleanup t).1.heldResources = [] := rfl
-
-theorem cleanup_preserves_state (t : Task) :
-    (cleanup t).1.state = t.state := rfl
-
-theorem cleanup_preserves_id (t : Task) :
-    (cleanup t).1.id = t.id := rfl
-
 theorem cleanup_idempotent (t : Task) :
     cleanup (cleanup t).1 = ((cleanup t).1, []) := by
   simp [cleanup]
@@ -165,14 +118,6 @@ theorem cancelTask_releases_resources (t : Task) :
     (cancelTask t).1.heldResources = [] := by
   cases h : t.state <;> simp [cancelTask, cleanup, h]
 
-theorem cancelTask_preserves_id (t : Task) :
-    (cancelTask t).1.id = t.id := by
-  cases h : t.state <;> simp [cancelTask, cleanup, h]
-
-theorem cancelTask_idempotent (t : Task) :
-    cancelTask (cancelTask t).1 = ((cancelTask t).1, []) := by
-  cases h : t.state <;> simp [cancelTask, cleanup, h]
-
 theorem joinTask_terminated (t : Task) :
     (joinTask t).1.state ≠ .running := by
   cases h : t.state <;> simp [joinTask, completeTask, cleanup, h]
@@ -180,22 +125,6 @@ theorem joinTask_terminated (t : Task) :
 theorem joinTask_releases_resources (t : Task) :
     (joinTask t).1.heldResources = [] := by
   cases h : t.state <;> simp [joinTask, completeTask, cleanup, h]
-
-theorem joinTask_preserves_id (t : Task) :
-    (joinTask t).1.id = t.id := by
-  cases h : t.state <;> simp [joinTask, completeTask, cleanup, h]
-
-theorem joinTask_preserves_cancelled (t : Task) (h : t.state = .cancelled) :
-    (joinTask t).1.state = .cancelled := by
-  simp [joinTask, cleanup, h]
-
-theorem spawnChild_mem (n : Nursery) (t : Task) :
-    t ∈ (spawnChild n t).children := by
-  simp [spawnChild]
-
-theorem spawnChild_length (n : Nursery) (t : Task) :
-    (spawnChild n t).children.length = n.children.length + 1 := by
-  simp [spawnChild]
 
 /-! ### Child-List Helper Lemmas -/
 
@@ -251,31 +180,15 @@ theorem joinChildren_all_resources_released (ts : List Task) :
     · exact joinTask_releases_resources x
     · exact ih t hmem
 
-theorem cancelChildren_length (ts : List Task) :
-    (cancelChildren ts).1.length = ts.length := by
-  induction ts with
-  | nil => rfl
-  | cons x xs ih => simp [cancelChildren, ih]
-
-theorem joinChildren_length (ts : List Task) :
-    (joinChildren ts).1.length = ts.length := by
-  induction ts with
-  | nil => rfl
-  | cons x xs ih => simp [joinChildren, ih]
-
 /-! ### Core Nursery Safety Theorems -/
 
-/-- **Theorem 1 (`nursery_zero_orphan_tasks`)**:
-    After `joinAll n`, EVERY child task in `n` is terminated (`≠ .running`).
-    No task can outlive its parent nursery scope. -/
+/-- **Theorem 1 (`nursery_zero_orphan_tasks`)**. -/
 theorem nursery_zero_orphan_tasks (n : Nursery) :
     allTerminated (joinAll n) := by
   intro t ht
   exact joinChildren_all_terminated n.children t ht
 
-/-- **Theorem 2 (`cancel_releases_all_resources`)**:
-    After `cancelNursery n`, zero linear resources remain leaked in either
-    the nursery itself or any of its child tasks. -/
+/-- **Theorem 2 (`cancel_releases_all_resources`)**. -/
 theorem cancel_releases_all_resources (n : Nursery) :
     allResourcesReleased (cancelNursery n) := by
   constructor
@@ -297,20 +210,7 @@ theorem joinAll_releases_all_resources (n : Nursery) :
   · intro t ht
     exact joinChildren_all_resources_released n.children t ht
 
-/-- `cancelNursery` preserves the exact number of tracked child tasks. -/
-theorem cancelNursery_preserves_child_count (n : Nursery) :
-    (cancelNursery n).children.length = n.children.length :=
-  cancelChildren_length n.children
-
-/-- `joinAll` preserves the exact number of tracked child tasks. -/
-theorem joinAll_preserves_child_count (n : Nursery) :
-    (joinAll n).children.length = n.children.length :=
-  joinChildren_length n.children
-
-
-/-! ============================================================================
-SECTION 2: Hierarchical Structured Nursery Tree (Arbitrary Nesting Depth)
-============================================================================ -/
+/-! ## SECTION 2: Hierarchical Structured Nursery Tree (Arbitrary Nesting Depth) -/
 
 /-- Arbitrary-depth structured nursery tree where nurseries may nest child nurseries. -/
 inductive NurseryTree where
@@ -320,14 +220,12 @@ inductive NurseryTree where
 
 namespace NurseryTree
 
-/-- Recursively cancel an entire nursery tree bottom-up/top-down,
-    cancelling all tasks and releasing all resources at every level. -/
+/-- Recursively cancel an entire nursery tree bottom-up/top-down, -/
 def cancelTree : NurseryTree → NurseryTree
   | .node nid ts _res subs =>
     .node nid (cancelChildren ts).1 [] (subs.map cancelTree)
 
-/-- Recursively join an entire nursery tree, ensuring every task at every
-    nesting level terminates and releases its linear resources. -/
+/-- Recursively join an entire nursery tree, ensuring every task at every -/
 def joinTree : NurseryTree → NurseryTree
   | .node nid ts _res subs =>
     .node nid (joinChildren ts).1 [] (subs.map joinTree)
@@ -395,10 +293,7 @@ theorem nurseryTree_cancelTree_zero_orphans :
       rcases List.mem_map.mp hsub with ⟨s, _, rfl⟩
       exact nurseryTree_cancelTree_zero_orphans s
 
-
-/-! ============================================================================
-SECTION 3: Linear Resource Conservation & Disjoint Ownership (Zero Double-Free)
-============================================================================ -/
+/-! ## SECTION 3: Linear Resource Conservation & Disjoint Ownership (Zero Double-Free) -/
 
 /-- Flatten all linear resources currently held by a list of tasks. -/
 def allChildResources : List Task → List ResId
@@ -470,9 +365,7 @@ theorem cancelChildren_released_length (ts : List Task) :
   | cons x xs ih =>
     simp [cancelChildren, allChildResources, cancelTask_released_eq, ih]
 
-/-- **Linear Resource Count Conservation**:
-    Cancelling a nursery neither leaks nor fabricates any linear resource token:
-    the number of released tokens equals the prior released log plus all child and nursery tokens. -/
+/-- **Linear Resource Count Conservation**. -/
 theorem cancelNursery_resource_count_conservation (n : Nursery) :
     (cancelNursery n).releasedResources.length =
       n.releasedResources.length + countChildResources n.children + n.heldResources.length := by
@@ -485,8 +378,7 @@ theorem mem_cancelChildren_released_iff (ts : List Task) (r : ResId) :
   | cons x xs ih =>
     simp [cancelChildren, allChildResources, cancelTask_released_eq, ih]
 
-/-- Every resource held by any child task or by the nursery itself is guaranteed
-    to be present in `(cancelNursery n).releasedResources`. -/
+/-- Every resource held by any child task or by the nursery itself is guaranteed -/
 theorem cancelNursery_every_held_released (n : Nursery) (r : ResId) :
     (r ∈ n.heldResources ∨ r ∈ allChildResources n.children) →
       r ∈ (cancelNursery n).releasedResources := by
@@ -511,9 +403,7 @@ theorem cancelChildren_released_noDup (ts : List Task)
     have hr2 : r ∈ allChildResources xs := (mem_cancelChildren_released_iff xs r).mp hmem
     exact hdisj r hr1 hr2
 
-/-- **Disjoint Linear Separation -> Zero Double-Release (Exact-Once Discharge)**:
-    If all linear resources across the nursery's log, children, and nursery scope are
-    pairwise disjoint (`NoDup`), then `cancelNursery n` releases every resource at most once. -/
+/-- **Disjoint Linear Separation -> Zero Double-Release (Exact-Once Discharge)**. -/
 theorem disjoint_cancel_no_double_release (n : Nursery)
     (hdisj : NoDup (n.releasedResources ++ allChildResources n.children ++ n.heldResources)) :
     NoDup (cancelNursery n).releasedResources := by
@@ -534,14 +424,9 @@ theorem disjoint_cancel_no_double_release (n : Nursery)
         (mem_cancelChildren_released_iff n.children r).mp hr2
       exact hd12_3 r (List.mem_append_right _ hr2') hr3'
 
+/-! ## SECTION 4: Structured `race` Combinator & Loser Cancellation -/
 
-/-! ============================================================================
-SECTION 4: Structured `race` Combinator & Loser Cancellation
-============================================================================ -/
-
-/-- Process a list of racing tasks given the winning `winnerId`:
-    the winning task finishes via `completeTask`; every losing sibling is cancelled
-    and cleaned up via `cancelLoser`. -/
+/-- Process a list of racing tasks given the winning `winnerId`. -/
 def raceChildren (winnerId : TaskId) : List Task → List Task × List ResId
   | [] => ([], [])
   | t :: ts =>
@@ -549,9 +434,7 @@ def raceChildren (winnerId : TaskId) : List Task → List Task × List ResId
     let (ts', r2) := raceChildren winnerId ts
     (t' :: ts', r1 ++ r2)
 
-/-- Structured `race` over a nursery: once `winnerId` wins, it completes and releases
-    its resources, all losing siblings are cancelled and cleaned up, and the nursery
-    releases its linear resources. -/
+/-- Structured `race` over a nursery: once `winnerId` wins, it completes and releases -/
 def race (n : Nursery) (winnerId : TaskId) : Nursery :=
   let (cs', childRel) := raceChildren winnerId n.children
   { n with
@@ -606,10 +489,7 @@ theorem raceChildren_winner_completed (winnerId : TaskId) (ts : List Task) :
         exact hneq heq
       · exact ih t hmem heq
 
-/-- **Theorem 3 (`race_cancels_losers`)**:
-    In a structured `race` of tasks, once a winner finishes, EVERY losing sibling
-    (`t.id ≠ winnerId`) is transitioned to `.cancelled` and has all linear resources
-    cleaned up (`heldResources = []`). -/
+/-- **Theorem 3 (`race_cancels_losers`)**. -/
 theorem race_cancels_losers (n : Nursery) (winnerId : TaskId) :
     ∀ t ∈ (race n winnerId).children, t.id ≠ winnerId →
       t.state = .cancelled ∧ t.heldResources = [] :=
@@ -643,13 +523,9 @@ theorem race_releases_all_resources (n : Nursery) (winnerId : TaskId) :
     · exact (race_winner_completed n winnerId t ht h).2
     · exact (race_cancels_losers n winnerId t ht h).2
 
+/-! ## SECTION 5: Deterministic Simulation Engine (DST) & Tier 2 Parity -/
 
-/-! ============================================================================
-SECTION 5: Deterministic Simulation Engine (DST) & Tier 2 Parity
-============================================================================ -/
-
-/-- Locked Gift Tier-2 DST priority classes:
-    `P_CANCEL(0) < P_COMPLETION(1) < P_TIMER(2) < P_SPAWN(3) < P_POOL_WAKE(4)`. -/
+/-- Locked Gift Tier-2 DST priority classes. -/
 inductive EventPriority where
   | pCancel
   | pCompletion
@@ -709,9 +585,7 @@ structure SimState where
 def runnableTasks (s : SimState) : List Task :=
   s.nursery.children.filter (fun t => t.state == .running)
 
-/-- Deterministic scheduler `pickNext : SimState → TaskId`:
-    selects a runnable task purely from `s.seed` and the lexical runnable queue
-    (returns `0` when no runnable tasks remain). -/
+/-- Deterministic scheduler `pickNext : SimState → TaskId`. -/
 def pickNext (s : SimState) : TaskId :=
   match runnableTasks s with
   | [] => 0
@@ -778,31 +652,9 @@ def dstRun (fuel : Nat) (init : SimState) : List Event :=
 
 /-! ### DST Determinism & Virtual-Clock Monotonicity Theorems -/
 
-/-- **Theorem 4a (`dst_seed_determinism`)**:
-    For ANY `fuel` and initial states `s₁`, `s₂`, `dstRun` is a pure deterministic function:
-    identical initial seed, clock, sequence counter, and nursery state ALWAYS produce
-    the exact same event trace. -/
+/-- **Theorem 4a (`dst_seed_determinism`)**. -/
 theorem dst_seed_determinism (fuel : Nat) (s₁ s₂ : SimState) (h : s₁ = s₂) :
     dstRun fuel s₁ = dstRun fuel s₂ := by
-  subst h
-  rfl
-
-/-- Field-level formulation of `dst_seed_determinism`: equal PRNG seeds, virtual clocks,
-    sequence counters, and nurseries yield bit-for-bit identical DST event traces. -/
-theorem dst_seed_determinism_fields
-    (fuel : Nat)
-    (seed₁ seed₂ : UInt64) (vt₁ vt₂ seq₁ seq₂ : Nat) (n₁ n₂ : Nursery)
-    (hseed : seed₁ = seed₂) (hvt : vt₁ = vt₂) (hseq : seq₁ = seq₂) (hn : n₁ = n₂) :
-    dstRun fuel ⟨seed₁, vt₁, seq₁, n₁⟩ = dstRun fuel ⟨seed₂, vt₂, seq₂, n₂⟩ := by
-  subst hseed
-  subst hvt
-  subst hseq
-  subst hn
-  rfl
-
-/-- Deterministic scheduler `pickNext` is a pure function of `SimState`. -/
-theorem pickNext_deterministic (s₁ s₂ : SimState) (h : s₁ = s₂) :
-    pickNext s₁ = pickNext s₂ := by
   subst h
   rfl
 
@@ -859,8 +711,7 @@ theorem dstStep_event_vtime (s : SimState) :
   unfold dstStep
   rw [dstStepBranch_event_vtime, dstStepBranch_vtime]
 
-/-- **Theorem 4b (`vtime_monotone`)**:
-    Across any `fuel` steps of `dstRunState`, the virtual clock `vtime` advances monotonically. -/
+/-- **Theorem 4b (`vtime_monotone`)**. -/
 theorem vtime_monotone (fuel : Nat) (s : SimState) :
     s.vtime ≤ (dstRunState fuel s).1.vtime := by
   induction fuel generalizing s with
@@ -881,26 +732,7 @@ inductive TraceVTimeMono : List Event → Prop where
       (hrest : TraceVTimeMono (e₂ :: es)) :
       TraceVTimeMono (e₁ :: e₂ :: es)
 
-/-- Every event in `dstRun fuel s` has timestamp strictly greater than the initial `s.vtime`. -/
-theorem dstRun_all_events_gt_init (fuel : Nat) (s : SimState) :
-    ∀ e ∈ dstRun fuel s, s.vtime < e.vtime := by
-  induction fuel generalizing s with
-  | zero =>
-    intro e he
-    simp [dstRun, dstRunState] at he
-  | succ k ih =>
-    intro e he
-    simp only [dstRun, dstRunState] at he
-    rcases List.mem_cons.mp he with rfl | hmem
-    · rw [dstStep_event_vtime]
-      exact dstStep_vtime_strict_mono s
-    · have h1 : s.vtime < (dstStep s).1.vtime := dstStep_vtime_strict_mono s
-      have h2 : (dstStep s).1.vtime < e.vtime := ih (dstStep s).1 e hmem
-      exact Nat.lt_trans h1 h2
-
-/-- **Trace Virtual-Clock Monotonicity (`vtime_trace_monotone`)**:
-    Every event trace emitted by `dstRun fuel s` has strictly monotonically increasing
-    virtual timestamps. -/
+/-- **Trace Virtual-Clock Monotonicity (`vtime_trace_monotone`)**. -/
 theorem dstRun_zero (s : SimState) : dstRun 0 s = [] := rfl
 
 theorem dstRun_succ (k : Nat) (s : SimState) :
@@ -940,14 +772,6 @@ theorem seqNo_monotone (fuel : Nat) (s : SimState) :
     rw [ih (dstStep s).1, hstep]
     omega
 
-/-- `dstRun fuel init` always terminates and produces a trace of length `fuel`. -/
-theorem dst_run_length (fuel : Nat) (init : SimState) :
-    (dstRun fuel init).length = fuel := by
-  induction fuel generalizing init with
-  | zero => rfl
-  | succ k ih =>
-    rw [dstRun_succ, List.length_cons, ih]
-
 /-- Exact-deadline Tier-2 DST tie-break: completion deterministically beats timer expiration. -/
 theorem dst_completion_beats_timer :
     EventPriority.rank .pCompletion < EventPriority.rank .pTimer := by
@@ -959,8 +783,3 @@ theorem dst_cancel_highest_priority (p : EventPriority) (h : p ≠ .pCancel) :
   cases p <;> simp [EventPriority.rank] at h ⊢
 
 end Gift17
-
-/-! ============================================================================
-AXIOM AUDIT (Pure Lean 4 Core — Zero `sorry`, Zero Custom Axioms)
-============================================================================ -/
-

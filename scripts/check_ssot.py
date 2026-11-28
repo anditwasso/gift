@@ -1773,7 +1773,7 @@ def check_27_code_layout_placement_and_naming_ratchet(
             continue
         if p.name.endswith("_tests.rs"):
             parent_name = p.parent.name
-            if parent_name not in ("tests", "tests_internal", "desugar"):
+            if parent_name not in ("tests", "tests_internal"):
                 violations.append(f"[27d] misplaced test file in production dir: {rel}")
 
     # 27e. Bijective #[path = "..."] resolution & zero orphan .rs in mod.rs dirs

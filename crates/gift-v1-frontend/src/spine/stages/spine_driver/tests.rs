@@ -433,3 +433,163 @@ let ch = 'é';
         assert_eq!(vm_run.value, crate::vm_full_compiler::VmVal::Int(42));
     }
 }
+
+mod config_and_consistency_tests {
+    use super::*;
+    use crate::workspace_manifest::LimitsConfig;
+
+    const SIMPLE_CALC_SRC: &str = r#"
+        module demo.cfg;
+
+        fn main() -> Int {
+            let dead = 99;
+            10 +? 32
+        }
+    "#;
+
+    const PADDED_P1_SRC: &str = r#"
+type PaddedOrder(active: Bool, amount: Int, flagged: Bool)
+
+fn compute(p: PaddedOrder) -> Int {
+    bind base = 10 + 20
+    bind unused = 99
+    p.amount + base
+}
+"#;
+
+    #[test]
+    fn pipeline_config_resolves_workspace_limits_and_enforces_class1_law() {
+        let default_cfg = SpinePipelineConfig::default();
+        assert_eq!(default_cfg.target_stack_policy.target_profile, "embedded_ptr4");
+        assert_eq!(default_cfg.target_stack_policy.ptr_bytes, 4);
+        assert_eq!(default_cfg.max_step_stack_bytes, 16_384);
+        assert_eq!(default_cfg.effective_max_step_stack_bytes(), 16_384);
+        assert!(default_cfg.validate().is_ok());
+
+        let limits = LimitsConfig::default();
+        let server_cfg = SpinePipelineConfig::from_workspace_limits(&limits, "server")
+            .expect("server profile must satisfy Class 1 laws");
+        assert_eq!(server_cfg.target_stack_policy.target_profile, "server");
+        assert_eq!(server_cfg.target_stack_policy.ptr_bytes, 8);
+        assert_eq!(server_cfg.max_step_stack_bytes, 524_288);
+
+        let musl_cfg = SpinePipelineConfig::from_workspace_limits(&limits, "musl")
+            .expect("musl profile must satisfy Class 1 laws");
+        assert_eq!(musl_cfg.max_step_stack_bytes, 32_768);
+
+        let invalid_zero = SpinePipelineConfig::default().with_max_step_stack_bytes(0);
+        let check_errs = spine_check_source_with_config("cfg.gift", SIMPLE_CALC_SRC, &invalid_zero)
+            .expect_err("zero step stack budget must be rejected by Class 1 law");
+        assert!(
+            check_errs.iter().any(|d| d.code == "E-LIMIT-STACK-LAW"),
+            "expected E-LIMIT-STACK-LAW, got: {check_errs:?}"
+        );
+
+        let p1_errs = spine_p1_check_source_with_config("cfg_p1", PADDED_P1_SRC, &invalid_zero)
+            .expect_err("zero step stack budget must be rejected by P-1 pipeline");
+        assert!(
+            p1_errs.iter().any(|e| e.contains("E-LIMIT-STACK-LAW")),
+            "expected E-LIMIT-STACK-LAW in P-1 errors, got: {p1_errs:?}"
+        );
+
+        let over_quarter = SpinePipelineConfig::default().with_max_step_stack_bytes(16_385);
+        assert!(
+            over_quarter.validate().is_err(),
+            "max_step_stack_bytes > thread_stack_bytes / 4 must fail Class 1 validation"
+        );
+    }
+
+    #[test]
+    fn tight_target_stack_budget_is_enforced_consistently_across_both_pipelines() {
+        let tight_cfg = SpinePipelineConfig::default().with_max_step_stack_bytes(8);
+
+        let check_errs = spine_check_source_with_config("tight.gift", SIMPLE_CALC_SRC, &tight_cfg)
+            .expect_err("tight 8-byte stack budget must fail Stage 4 check");
+        assert!(
+            check_errs.iter().any(|d| d.code == "E-MEM-STACK-EXCEEDED"),
+            "expected E-MEM-STACK-EXCEEDED, got: {check_errs:?}"
+        );
+
+        let build_errs =
+            spine_build_source_with_config("demo_tight", "tight.gift", SIMPLE_CALC_SRC, &tight_cfg)
+                .expect_err("tight 8-byte stack budget must fail Stage 4 build");
+        assert!(
+            build_errs.iter().any(|d| d.code == "E-MEM-STACK-EXCEEDED"),
+            "expected E-MEM-STACK-EXCEEDED on build, got: {build_errs:?}"
+        );
+
+        let p1_errs = spine_p1_check_source_with_config("tight_p1", PADDED_P1_SRC, &tight_cfg)
+            .expect_err("tight 8-byte stack budget must fail P-1 Stage 4 check");
+        assert!(
+            p1_errs.iter().any(|e| e.contains("E-MEM-STACK-EXCEEDED")),
+            "expected E-MEM-STACK-EXCEEDED in P-1 pipeline, got: {p1_errs:?}"
+        );
+    }
+
+    #[test]
+    fn pipeline_config_threads_limits_and_optimization_flags_end_to_end() {
+        let limits = LimitsConfig::default();
+        let server_cfg = SpinePipelineConfig::from_workspace_limits(&limits, "server")
+            .expect("server config must be valid");
+
+        let default_check =
+            spine_check_source("cfg.gift", SIMPLE_CALC_SRC).expect("default check must pass");
+        let cfg_check = spine_check_source_with_config(
+            "cfg.gift",
+            SIMPLE_CALC_SRC,
+            &SpinePipelineConfig::default(),
+        )
+        .expect("default config check must pass");
+        assert_eq!(default_check, cfg_check);
+
+        let built_server =
+            spine_build_source_with_config("demo_cfg", "cfg.gift", SIMPLE_CALC_SRC, &server_cfg)
+                .expect("server build must pass");
+        assert!(
+            built_server
+                .rust_artifact
+                .lib_rs
+                .contains("target_profile=server, stack_budget_bytes=524288"),
+            "Stage 6A Rust-0 artifact must record threaded target profile and stack budget"
+        );
+
+        let vm_server =
+            spine_run_source_with_config("cfg.gift", SIMPLE_CALC_SRC, "main", &server_cfg)
+                .expect("VM run under server config must pass");
+        assert_eq!(vm_server.value, VmVal::Int(42));
+
+        let no_mir_opt_cfg = SpinePipelineConfig {
+            enable_mir_opt: false,
+            ..SpinePipelineConfig::default()
+        };
+        let built_unopt = spine_build_source_with_config(
+            "demo_unopt",
+            "cfg.gift",
+            SIMPLE_CALC_SRC,
+            &no_mir_opt_cfg,
+        )
+        .expect("build with enable_mir_opt=false must pass");
+        assert!(
+            built_unopt.rust_artifact.lib_rs.contains("let dead"),
+            "disabling enable_mir_opt must preserve dead pure binding in Rust-0 output"
+        );
+
+        let p1_no_opt_cfg = SpinePipelineConfig {
+            enable_mir_opt: false,
+            enable_proof_erasure: false,
+            enable_layout_opt: false,
+            ..SpinePipelineConfig::default()
+        };
+        let (p1_rep, p1_rust0) =
+            spine_p1_build_source_with_config("p1_no_opt", PADDED_P1_SRC, &p1_no_opt_cfg)
+                .expect("P-1 build with opt flags disabled must pass");
+        assert_eq!(p1_rep.mir_opt_folded_constants, 0);
+        assert_eq!(p1_rep.mir_opt_dce_removed, 0);
+        assert_eq!(p1_rep.proof_erased_checks, 0);
+        assert_eq!(p1_rep.layout_padding_bytes_saved, 0);
+        assert!(
+            !p1_rust0.contains("proof-erased by Wall 2"),
+            "disabling enable_proof_erasure must suppress Wall 2 proof-erased annotations"
+        );
+    }
+}

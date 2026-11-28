@@ -7,11 +7,6 @@ namespace Gift53_NoetherFrameAndAtomicityProof
 
 /-! ## 1. Noether Double-Entry Conservation & Atomic Transfer Rollback (`G-15`) -/
 
-theorem noether_symmetric_transfer_conserves
-    (src dst amt : Nat) (h_bound : amt ≤ src) :
-    (src - amt) + (dst + amt) = src + dst := by
-  omega
-
 structure LedgerPair where
   src : Nat
   dst : Nat
@@ -37,11 +32,7 @@ theorem noether_double_entry_conservation
 
 theorem atomic_transfer_rollback_preserves_state
     (p : LedgerPair) (amt : Nat) :
-    atomicTransfer p amt false = p := by
-  unfold atomicTransfer
-  split
-  · rfl
-  · rfl
+    atomicTransfer p amt false = p := by unfold atomicTransfer; split <;> rfl
 
 theorem atomic_transfer_insufficient_funds_rolls_back
     (p : LedgerPair) (amt : Nat) (commitOk : Bool) (h_insuff : p.src < amt) :
@@ -96,10 +87,6 @@ theorem no_observable_port_during_open_mutation (p : TransitionPhase)
   · simp [atomicTransitionSafe, h_open, hc] at h_safe
 
 /-! ## 4. CALM Monotone Counter Confluence (`G-16`) -/
-
-theorem calm_monotone_add_comm_assoc (s a b : Nat) :
-    (s + a) + b = (s + b) + a := by
-  omega
 
 /-! ## 5. Perceus Heap-Store Model & RC = 1 In-Place Reuse Semantics (`G-18`) -/
 

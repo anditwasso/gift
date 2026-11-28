@@ -1323,13 +1323,13 @@ pub(super) fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, wo
         return None;
     }
     if let Ok(entity) =
-        gift_v1_frontend::omega_stage6_bitwidth_bridge::parse_omega_entity_intervals(src)
+        gift_v1_frontend::stage6_bitwidth_bridge::parse_omega_entity_intervals(src)
     {
         let mut matched_fields = Vec::new();
         for f in &entity.fields {
             if f.name == word {
                 let opt =
-                    gift_v1_frontend::omega_bitwidth_synth::synthesize_optimal_int(f.interval);
+                    gift_v1_frontend::bitwidth_synth::synthesize_optimal_int(f.interval);
                 matched_fields.push(format!(
                     "- `{}.{}`: 值域 `[{}..={}]` → 自动压缩 Rust 原生位宽 **`{}`**",
                     entity.entity_name,
@@ -1348,7 +1348,7 @@ pub(super) fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, wo
         }
         if entity.entity_name == word
             && let Ok(cg) =
-                gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src)
+                gift_v1_frontend::stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src)
         {
             return Some(format!(
                 "**`{word}`** *(Gift 实体布局与 Wall-2 已证)*\n\n- 最优紧凑布局: `{} B`\n- 压缩比 vs i64: `{} bps`",
@@ -1356,13 +1356,13 @@ pub(super) fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, wo
             ));
         }
     }
-    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
     match frontend.check_p1_end_to_end(uri, src) {
         Ok(report) => {
             if let Ok(cst) = frontend.parse_p1_cst(src) {
                 for item in &cst.items {
                     match item {
-                        gift_v1_frontend::v27_unified_cst::CstItem::Unit(u) => {
+                        gift_v1_frontend::unified_cst::CstItem::Unit(u) => {
                             if u.name == word {
                                 return Some(format!(
                                     "**`{word}`** *(P-1 Unit · Wall2 `{}`)*\n\n- 字段数: `{}`",
@@ -1379,13 +1379,13 @@ pub(super) fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, wo
                                 }
                             }
                         }
-                        gift_v1_frontend::v27_unified_cst::CstItem::Decide(d) if d.name == word => {
+                        gift_v1_frontend::unified_cst::CstItem::Decide(d) if d.name == word => {
                             return Some(format!(
                                 "**`{word}`** *(P-1 Decide · Wall2 `{}`)*",
                                 report.wall2_tag
                             ));
                         }
-                        gift_v1_frontend::v27_unified_cst::CstItem::Fn(f) if f.name == word => {
+                        gift_v1_frontend::unified_cst::CstItem::Fn(f) if f.name == word => {
                             return Some(format!(
                                 "**`{word}`** *(P-1 Fn · Wall2 `{}`)*",
                                 report.wall2_tag

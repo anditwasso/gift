@@ -1,7 +1,7 @@
 {
   "schema_version": "gift-lean-rust-golden-v1",
   "lean_source": "proofs/lean4/Audit/GoldenVectors.lean",
-  "vector_count": 30,
+  "vector_count": 36,
   "vectors": [
     {
       "vector_id": "GV-01",
@@ -9,12 +9,37 @@
       "description": "Normal signed addition and subtraction: (42 + 58) - 30 = 70",
       "init_fuel": 6,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "42"},
-        {"op": "LoadImm", "dst": 1, "val": "58"},
-        {"op": "Add", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "LoadImm", "dst": 3, "val": "30"},
-        {"op": "Sub", "dst": 4, "r1": 2, "r2": 3},
-        {"op": "Ret", "reg": 4}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "42"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "58"
+        },
+        {
+          "op": "Add",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "LoadImm",
+          "dst": 3,
+          "val": "30"
+        },
+        {
+          "op": "Sub",
+          "dst": 4,
+          "r1": 2,
+          "r2": 3
+        },
+        {
+          "op": "Ret",
+          "reg": 4
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -28,11 +53,31 @@
       "description": "Normal signed multiplication and register move: (-7) * 9 = -63",
       "init_fuel": 6,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "-7"},
-        {"op": "LoadImm", "dst": 1, "val": "9"},
-        {"op": "Mul", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Mov", "dst": 3, "src": 2},
-        {"op": "Ret", "reg": 3}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "-7"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "9"
+        },
+        {
+          "op": "Mul",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Mov",
+          "dst": 3,
+          "src": 2
+        },
+        {
+          "op": "Ret",
+          "reg": 3
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -46,10 +91,26 @@
       "description": "Weighted fuel exhaustion immediately before Mul (cost 2, fuel remaining 1)",
       "init_fuel": 3,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "6"},
-        {"op": "LoadImm", "dst": 1, "val": "7"},
-        {"op": "Mul", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "6"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "7"
+        },
+        {
+          "op": "Mul",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -63,7 +124,10 @@
       "description": "Infinite jump loop halts deterministically with OutOfFuel at exact budget 5",
       "init_fuel": 5,
       "program": [
-        {"op": "Jmp", "target": 0}
+        {
+          "op": "Jmp",
+          "target": 0
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -77,14 +141,46 @@
       "description": "Bounded BrZero/Jmp loop summing 1..=4 = 10",
       "init_fuel": 30,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "4"},
-        {"op": "LoadImm", "dst": 1, "val": "0"},
-        {"op": "LoadImm", "dst": 2, "val": "1"},
-        {"op": "BrZero", "reg": 0, "target": 7},
-        {"op": "Add", "dst": 1, "r1": 1, "r2": 0},
-        {"op": "Sub", "dst": 0, "r1": 0, "r2": 2},
-        {"op": "Jmp", "target": 3},
-        {"op": "Ret", "reg": 1}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "4"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 2,
+          "val": "1"
+        },
+        {
+          "op": "BrZero",
+          "reg": 0,
+          "target": 7
+        },
+        {
+          "op": "Add",
+          "dst": 1,
+          "r1": 1,
+          "r2": 0
+        },
+        {
+          "op": "Sub",
+          "dst": 0,
+          "r1": 0,
+          "r2": 2
+        },
+        {
+          "op": "Jmp",
+          "target": 3
+        },
+        {
+          "op": "Ret",
+          "reg": 1
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -98,7 +194,11 @@
       "description": "Falling off program end without Ret traps with PcOutOfBounds",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "99"}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "99"
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -112,10 +212,26 @@
       "description": "Bounded i128::MAX + 1 traps with ArithmeticOverflow",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "170141183460469231731687303715884105727"},
-        {"op": "LoadImm", "dst": 1, "val": "1"},
-        {"op": "Add", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "170141183460469231731687303715884105727"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "1"
+        },
+        {
+          "op": "Add",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -129,10 +245,26 @@
       "description": "Bounded i128::MIN - 1 traps with ArithmeticOverflow",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
-        {"op": "LoadImm", "dst": 1, "val": "1"},
-        {"op": "Sub", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "-170141183460469231731687303715884105728"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "1"
+        },
+        {
+          "op": "Sub",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -146,10 +278,26 @@
       "description": "Bounded i128::MIN * (-1) traps with ArithmeticOverflow",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
-        {"op": "LoadImm", "dst": 1, "val": "-1"},
-        {"op": "Mul", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "-170141183460469231731687303715884105728"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "-1"
+        },
+        {
+          "op": "Mul",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -163,10 +311,26 @@
       "description": "Upper boundary identity i128::MAX + 0 = i128::MAX",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "170141183460469231731687303715884105727"},
-        {"op": "LoadImm", "dst": 1, "val": "0"},
-        {"op": "Add", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "170141183460469231731687303715884105727"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "Add",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -180,10 +344,26 @@
       "description": "Full-range cancellation i128::MIN + i128::MAX = -1",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
-        {"op": "LoadImm", "dst": 1, "val": "170141183460469231731687303715884105727"},
-        {"op": "Add", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "-170141183460469231731687303715884105728"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "170141183460469231731687303715884105727"
+        },
+        {
+          "op": "Add",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -197,10 +377,26 @@
       "description": "Signed truncated division (-17) / 5 = -3 under tight Div fuel cost 4",
       "init_fuel": 7,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "-17"},
-        {"op": "LoadImm", "dst": 1, "val": "5"},
-        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "-17"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "5"
+        },
+        {
+          "op": "Div",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -214,10 +410,26 @@
       "description": "Signed truncated remainder (-17) % 5 = -2 under tight Mod fuel cost 4",
       "init_fuel": 7,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "-17"},
-        {"op": "LoadImm", "dst": 1, "val": "5"},
-        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "-17"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "5"
+        },
+        {
+          "op": "Mod",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -231,10 +443,26 @@
       "description": "Division by zero 42 / 0 traps with DivisionByZero",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "42"},
-        {"op": "LoadImm", "dst": 1, "val": "0"},
-        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "42"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "Div",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -248,10 +476,26 @@
       "description": "Division overflow i128::MIN / (-1) traps with ArithmeticOverflow",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
-        {"op": "LoadImm", "dst": 1, "val": "-1"},
-        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "-170141183460469231731687303715884105728"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "-1"
+        },
+        {
+          "op": "Div",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -265,10 +509,26 @@
       "description": "Modulo by zero 42 % 0 traps with DivisionByZero",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "42"},
-        {"op": "LoadImm", "dst": 1, "val": "0"},
-        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "42"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "Mod",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -282,10 +542,26 @@
       "description": "Wall 2 GFC1 valid farkasBot step: 5 <= 2 derives bot",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "5"},
-        {"op": "LoadImm", "dst": 1, "val": "2"},
-        {"op": "CmpLt", "dst": 2, "r1": 1, "r2": 0},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "5"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "2"
+        },
+        {
+          "op": "CmpLt",
+          "dst": 2,
+          "r1": 1,
+          "r2": 0
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": {
         "rule": "farkasBot",
@@ -308,10 +584,26 @@
       "description": "Wall 2 GFC1 invalid farkasBot step: 2 <= 5 cannot derive bot",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "2"},
-        {"op": "LoadImm", "dst": 1, "val": "5"},
-        {"op": "CmpLt", "dst": 2, "r1": 1, "r2": 0},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "2"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "5"
+        },
+        {
+          "op": "CmpLt",
+          "dst": 2,
+          "r1": 1,
+          "r2": 0
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": {
         "rule": "farkasBot",
@@ -334,12 +626,37 @@
       "description": "Wall 2 GFC1 valid adtDisjoint step: constructor tags 0 and 1 are distinct",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "0"},
-        {"op": "LoadImm", "dst": 1, "val": "1"},
-        {"op": "CmpEq", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "LoadImm", "dst": 3, "val": "1"},
-        {"op": "Sub", "dst": 4, "r1": 3, "r2": 2},
-        {"op": "Ret", "reg": 4}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "0"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "1"
+        },
+        {
+          "op": "CmpEq",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "LoadImm",
+          "dst": 3,
+          "val": "1"
+        },
+        {
+          "op": "Sub",
+          "dst": 4,
+          "r1": 3,
+          "r2": 2
+        },
+        {
+          "op": "Ret",
+          "reg": 4
+        }
       ],
       "wall2_step": {
         "rule": "adtDisjoint",
@@ -362,10 +679,26 @@
       "description": "Wall 2 GFC1 invalid assume step: out-of-bounds parent index 1 with env_len 1",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "1"},
-        {"op": "LoadImm", "dst": 1, "val": "1"},
-        {"op": "CmpLt", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "1"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "1"
+        },
+        {
+          "op": "CmpLt",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": {
         "rule": "assume",
@@ -388,18 +721,67 @@
       "description": "EvidenceLevel anti-laundering: Proven caller with Draft callee degrades to Draft and fails Proven gate",
       "init_fuel": 16,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "3"},
-        {"op": "LoadImm", "dst": 1, "val": "0"},
-        {"op": "LoadImm", "dst": 2, "val": "3"},
-        {"op": "CmpLt", "dst": 3, "r1": 0, "r2": 1},
-        {"op": "BrZero", "reg": 3, "target": 7},
-        {"op": "Mov", "dst": 4, "src": 0},
-        {"op": "Jmp", "target": 8},
-        {"op": "Mov", "dst": 4, "src": 1},
-        {"op": "CmpLt", "dst": 5, "r1": 4, "r2": 2},
-        {"op": "LoadImm", "dst": 6, "val": "1"},
-        {"op": "Sub", "dst": 7, "r1": 6, "r2": 5},
-        {"op": "Ret", "reg": 7}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "3"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 2,
+          "val": "3"
+        },
+        {
+          "op": "CmpLt",
+          "dst": 3,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "BrZero",
+          "reg": 3,
+          "target": 7
+        },
+        {
+          "op": "Mov",
+          "dst": 4,
+          "src": 0
+        },
+        {
+          "op": "Jmp",
+          "target": 8
+        },
+        {
+          "op": "Mov",
+          "dst": 4,
+          "src": 1
+        },
+        {
+          "op": "CmpLt",
+          "dst": 5,
+          "r1": 4,
+          "r2": 2
+        },
+        {
+          "op": "LoadImm",
+          "dst": 6,
+          "val": "1"
+        },
+        {
+          "op": "Sub",
+          "dst": 7,
+          "r1": 6,
+          "r2": 5
+        },
+        {
+          "op": "Ret",
+          "reg": 7
+        }
       ],
       "wall2_step": null,
       "evidence_step": {
@@ -420,18 +802,67 @@
       "description": "EvidenceLevel monotonicity: Proven caller with Dst callee yields Dst and satisfies Guarded gate",
       "init_fuel": 16,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "3"},
-        {"op": "LoadImm", "dst": 1, "val": "2"},
-        {"op": "LoadImm", "dst": 2, "val": "1"},
-        {"op": "CmpLt", "dst": 3, "r1": 0, "r2": 1},
-        {"op": "BrZero", "reg": 3, "target": 7},
-        {"op": "Mov", "dst": 4, "src": 0},
-        {"op": "Jmp", "target": 8},
-        {"op": "Mov", "dst": 4, "src": 1},
-        {"op": "CmpLt", "dst": 5, "r1": 4, "r2": 2},
-        {"op": "LoadImm", "dst": 6, "val": "1"},
-        {"op": "Sub", "dst": 7, "r1": 6, "r2": 5},
-        {"op": "Ret", "reg": 7}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "3"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "2"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 2,
+          "val": "1"
+        },
+        {
+          "op": "CmpLt",
+          "dst": 3,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "BrZero",
+          "reg": 3,
+          "target": 7
+        },
+        {
+          "op": "Mov",
+          "dst": 4,
+          "src": 0
+        },
+        {
+          "op": "Jmp",
+          "target": 8
+        },
+        {
+          "op": "Mov",
+          "dst": 4,
+          "src": 1
+        },
+        {
+          "op": "CmpLt",
+          "dst": 5,
+          "r1": 4,
+          "r2": 2
+        },
+        {
+          "op": "LoadImm",
+          "dst": 6,
+          "val": "1"
+        },
+        {
+          "op": "Sub",
+          "dst": 7,
+          "r1": 6,
+          "r2": 5
+        },
+        {
+          "op": "Ret",
+          "reg": 7
+        }
       ],
       "wall2_step": null,
       "evidence_step": {
@@ -452,18 +883,67 @@
       "description": "EvidenceLevel anti-escalation: Guarded caller with Dst callee stays Guarded and fails Dst gate",
       "init_fuel": 16,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "1"},
-        {"op": "LoadImm", "dst": 1, "val": "2"},
-        {"op": "LoadImm", "dst": 2, "val": "2"},
-        {"op": "CmpLt", "dst": 3, "r1": 0, "r2": 1},
-        {"op": "BrZero", "reg": 3, "target": 7},
-        {"op": "Mov", "dst": 4, "src": 0},
-        {"op": "Jmp", "target": 8},
-        {"op": "Mov", "dst": 4, "src": 1},
-        {"op": "CmpLt", "dst": 5, "r1": 4, "r2": 2},
-        {"op": "LoadImm", "dst": 6, "val": "1"},
-        {"op": "Sub", "dst": 7, "r1": 6, "r2": 5},
-        {"op": "Ret", "reg": 7}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "1"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "2"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 2,
+          "val": "2"
+        },
+        {
+          "op": "CmpLt",
+          "dst": 3,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "BrZero",
+          "reg": 3,
+          "target": 7
+        },
+        {
+          "op": "Mov",
+          "dst": 4,
+          "src": 0
+        },
+        {
+          "op": "Jmp",
+          "target": 8
+        },
+        {
+          "op": "Mov",
+          "dst": 4,
+          "src": 1
+        },
+        {
+          "op": "CmpLt",
+          "dst": 5,
+          "r1": 4,
+          "r2": 2
+        },
+        {
+          "op": "LoadImm",
+          "dst": 6,
+          "val": "1"
+        },
+        {
+          "op": "Sub",
+          "dst": 7,
+          "r1": 6,
+          "r2": 5
+        },
+        {
+          "op": "Ret",
+          "reg": 7
+        }
       ],
       "wall2_step": null,
       "evidence_step": {
@@ -484,18 +964,67 @@
       "description": "EvidenceLevel top identity: Proven caller with Proven callee preserves Proven and passes strict Proven gate",
       "init_fuel": 16,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "3"},
-        {"op": "LoadImm", "dst": 1, "val": "3"},
-        {"op": "LoadImm", "dst": 2, "val": "3"},
-        {"op": "CmpLt", "dst": 3, "r1": 0, "r2": 1},
-        {"op": "BrZero", "reg": 3, "target": 7},
-        {"op": "Mov", "dst": 4, "src": 0},
-        {"op": "Jmp", "target": 8},
-        {"op": "Mov", "dst": 4, "src": 1},
-        {"op": "CmpLt", "dst": 5, "r1": 4, "r2": 2},
-        {"op": "LoadImm", "dst": 6, "val": "1"},
-        {"op": "Sub", "dst": 7, "r1": 6, "r2": 5},
-        {"op": "Ret", "reg": 7}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "3"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "3"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 2,
+          "val": "3"
+        },
+        {
+          "op": "CmpLt",
+          "dst": 3,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "BrZero",
+          "reg": 3,
+          "target": 7
+        },
+        {
+          "op": "Mov",
+          "dst": 4,
+          "src": 0
+        },
+        {
+          "op": "Jmp",
+          "target": 8
+        },
+        {
+          "op": "Mov",
+          "dst": 4,
+          "src": 1
+        },
+        {
+          "op": "CmpLt",
+          "dst": 5,
+          "r1": 4,
+          "r2": 2
+        },
+        {
+          "op": "LoadImm",
+          "dst": 6,
+          "val": "1"
+        },
+        {
+          "op": "Sub",
+          "dst": 7,
+          "r1": 6,
+          "r2": 5
+        },
+        {
+          "op": "Ret",
+          "reg": 7
+        }
       ],
       "wall2_step": null,
       "evidence_step": {
@@ -516,10 +1045,26 @@
       "description": "Gift23 division-by-zero boundary: 0 / 0 traps with DivisionByZero",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "0"},
-        {"op": "LoadImm", "dst": 1, "val": "0"},
-        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "0"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "Div",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -533,10 +1078,26 @@
       "description": "Gift23 modulo-by-zero boundary: 0 % 0 traps with DivisionByZero",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "0"},
-        {"op": "LoadImm", "dst": 1, "val": "0"},
-        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "0"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "Mod",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -550,10 +1111,26 @@
       "description": "Gift23 modulo overflow boundary: i128::MIN % (-1) traps with ArithmeticOverflow",
       "init_fuel": 10,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
-        {"op": "LoadImm", "dst": 1, "val": "-1"},
-        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "-170141183460469231731687303715884105728"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "-1"
+        },
+        {
+          "op": "Mod",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -567,10 +1144,26 @@
       "description": "Gift23 fuel-before-trap precedence on Div by zero (cost 4, fuel remaining 3)",
       "init_fuel": 5,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "42"},
-        {"op": "LoadImm", "dst": 1, "val": "0"},
-        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "42"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "Div",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -584,10 +1177,26 @@
       "description": "Gift23 signed truncated remainder with negative divisor: 17 % (-5) = 2 under exact Mod fuel 7",
       "init_fuel": 7,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "17"},
-        {"op": "LoadImm", "dst": 1, "val": "-5"},
-        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "17"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "-5"
+        },
+        {
+          "op": "Mod",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
@@ -601,16 +1210,494 @@
       "description": "Gift23 fuel-before-trap precedence on Mod by zero (cost 4, fuel remaining 3)",
       "init_fuel": 5,
       "program": [
-        {"op": "LoadImm", "dst": 0, "val": "42"},
-        {"op": "LoadImm", "dst": 1, "val": "0"},
-        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
-        {"op": "Ret", "reg": 2}
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "42"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "Mod",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
       ],
       "wall2_step": null,
       "evidence_step": null,
       "expected_outcome": "OutOfFuel",
       "expected_value": null,
       "expected_steps": 2
+    },
+    {
+      "vector_id": "GV-31",
+      "lean_module": "Gift02",
+      "description": "GFC1 v2 22-opcode contract cardinality witness: 9 core (0x01..0x09) + 2 nonlinear (0x0A..0x0B) + 10 collection (0x10..0x19) + 1 DevHole (0xFF) = 22",
+      "init_fuel": 10,
+      "program": [
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "9"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "2"
+        },
+        {
+          "op": "Add",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "LoadImm",
+          "dst": 3,
+          "val": "10"
+        },
+        {
+          "op": "Add",
+          "dst": 4,
+          "r1": 2,
+          "r2": 3
+        },
+        {
+          "op": "LoadImm",
+          "dst": 5,
+          "val": "1"
+        },
+        {
+          "op": "Add",
+          "dst": 6,
+          "r1": 4,
+          "r2": 5
+        },
+        {
+          "op": "Ret",
+          "reg": 6
+        }
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "22",
+      "expected_steps": 8
+    },
+    {
+      "vector_id": "GV-32",
+      "lean_module": "Gift02",
+      "description": "GFC1 v2 fail-closed 0x00 opcode rejection witness: 0x00 is rejected (valid flag = 0)",
+      "init_fuel": 8,
+      "program": [
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "0"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "0"
+        },
+        {
+          "op": "CmpLt",
+          "dst": 2,
+          "r1": 1,
+          "r2": 0
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "0",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-33",
+      "lean_module": "Gift54",
+      "description": "TargetStackPolicy Class 1 ceiling for 64 KiB embedded target: 65536 / 4 = 16384 bytes",
+      "init_fuel": 7,
+      "program": [
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "65536"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "4"
+        },
+        {
+          "op": "Div",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "16384",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-34",
+      "lean_module": "Gift54",
+      "description": "TargetStackPolicy Class 1 ceiling for 2 MiB Linux target: 2097152 / 4 = 524288 bytes",
+      "init_fuel": 7,
+      "program": [
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "2097152"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "4"
+        },
+        {
+          "op": "Div",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "524288",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-35",
+      "lean_module": "Gift54",
+      "description": "TargetStackPolicy Class 1 ceiling for 8 MiB macOS/Linux default target: 8388608 / 4 = 2097152 bytes",
+      "init_fuel": 7,
+      "program": [
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "8388608"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "4"
+        },
+        {
+          "op": "Div",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "Ret",
+          "reg": 2
+        }
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "2097152",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-36",
+      "lean_module": "Gift02",
+      "description": "GFTSPAN2 Domain 18 SHA-256 domain tag contract witness: domain_id=18 and NUL-terminated tag length=22 bytes (GIFT:GFTSPAN2:FILE:V1\\0)",
+      "init_fuel": 10,
+      "program": [
+        {
+          "op": "LoadImm",
+          "dst": 0,
+          "val": "18"
+        },
+        {
+          "op": "LoadImm",
+          "dst": 1,
+          "val": "100"
+        },
+        {
+          "op": "Mul",
+          "dst": 2,
+          "r1": 0,
+          "r2": 1
+        },
+        {
+          "op": "LoadImm",
+          "dst": 3,
+          "val": "22"
+        },
+        {
+          "op": "Add",
+          "dst": 4,
+          "r1": 2,
+          "r2": 3
+        },
+        {
+          "op": "Ret",
+          "reg": 4
+        }
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "1822",
+      "expected_steps": 6
     }
-  ]
+  ],
+  "wall2_contracts": {
+    "gfc1_v2_opcodes": {
+      "version": 2,
+      "total_canonical_opcodes": 22,
+      "fail_closed_zero_byte": 0,
+      "fail_closed_undefined_samples": [
+        0,
+        12,
+        13,
+        14,
+        15,
+        26,
+        66,
+        254
+      ],
+      "opcodes": [
+        {
+          "byte": 1,
+          "hex": "0x01",
+          "name": "Input",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 0
+        },
+        {
+          "byte": 2,
+          "hex": "0x02",
+          "name": "Rup",
+          "strict_allowed": true,
+          "min_premises": 1,
+          "max_premises": 64
+        },
+        {
+          "byte": 3,
+          "hex": "0x03",
+          "name": "Congruence",
+          "strict_allowed": true,
+          "min_premises": 1,
+          "max_premises": 64
+        },
+        {
+          "byte": 4,
+          "hex": "0x04",
+          "name": "Transitivity",
+          "strict_allowed": true,
+          "min_premises": 2,
+          "max_premises": 64
+        },
+        {
+          "byte": 5,
+          "hex": "0x05",
+          "name": "Symmetry",
+          "strict_allowed": true,
+          "min_premises": 1,
+          "max_premises": 1
+        },
+        {
+          "byte": 6,
+          "hex": "0x06",
+          "name": "Farkas",
+          "strict_allowed": true,
+          "min_premises": 1,
+          "max_premises": 64
+        },
+        {
+          "byte": 7,
+          "hex": "0x07",
+          "name": "OptExhaust",
+          "strict_allowed": true,
+          "min_premises": 1,
+          "max_premises": 64
+        },
+        {
+          "byte": 8,
+          "hex": "0x08",
+          "name": "CollBounds",
+          "strict_allowed": true,
+          "min_premises": 1,
+          "max_premises": 64
+        },
+        {
+          "byte": 9,
+          "hex": "0x09",
+          "name": "ArithChecked",
+          "strict_allowed": true,
+          "min_premises": 1,
+          "max_premises": 64
+        },
+        {
+          "byte": 10,
+          "hex": "0x0A",
+          "name": "PolyCone",
+          "strict_allowed": true,
+          "min_premises": 1,
+          "max_premises": 64
+        },
+        {
+          "byte": 11,
+          "hex": "0x0B",
+          "name": "IntervalCert",
+          "strict_allowed": true,
+          "min_premises": 1,
+          "max_premises": 64
+        },
+        {
+          "byte": 16,
+          "hex": "0x10",
+          "name": "MapEmpty",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 17,
+          "hex": "0x11",
+          "name": "MapRoW",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 18,
+          "hex": "0x12",
+          "name": "MapDel",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 19,
+          "hex": "0x13",
+          "name": "MapDelta",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 20,
+          "hex": "0x14",
+          "name": "SetAx",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 21,
+          "hex": "0x15",
+          "name": "VecPushPop",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 22,
+          "hex": "0x16",
+          "name": "VecSet",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 23,
+          "hex": "0x17",
+          "name": "SliceBound",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 24,
+          "hex": "0x18",
+          "name": "DetOrder",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 25,
+          "hex": "0x19",
+          "name": "SlabUndoInv",
+          "strict_allowed": true,
+          "min_premises": 0,
+          "max_premises": 64
+        },
+        {
+          "byte": 255,
+          "hex": "0xFF",
+          "name": "DevHole",
+          "strict_allowed": false,
+          "min_premises": 0,
+          "max_premises": 64
+        }
+      ]
+    },
+    "target_stack_policy_class1": {
+      "divisor": 4,
+      "error_code": "E-LIMIT-STACK-LAW",
+      "profiles": [
+        {
+          "name": "embedded_64kib",
+          "thread_stack_bytes": 65536,
+          "expected_ceiling_bytes": 16384,
+          "rejected_over_ceiling_bytes": 16385
+        },
+        {
+          "name": "linux_2mib",
+          "thread_stack_bytes": 2097152,
+          "expected_ceiling_bytes": 524288,
+          "rejected_over_ceiling_bytes": 524289
+        },
+        {
+          "name": "macos_linux_default_8mib",
+          "thread_stack_bytes": 8388608,
+          "expected_ceiling_bytes": 2097152,
+          "rejected_over_ceiling_bytes": 2097153
+        }
+      ]
+    },
+    "gftspan2_domain18_sha256": {
+      "domain_id": 18,
+      "magic": "GFTSPAN2",
+      "version": 2,
+      "algorithm": "SHA-256",
+      "domain_tag_ascii": "GIFT:GFTSPAN2:FILE:V1",
+      "domain_tag_nul_terminated_len": 22,
+      "domain_tag_hex": "474946543a4746545350414e323a46494c453a563100",
+      "sample_payload_ascii": "gift-gftspan2-golden-v1",
+      "expected_domain_sha256_hex": "a95000f61d95154a0ce91ea35e3c2f761cae36fff5bfb7759b15cfce8145f6d7",
+      "expected_framed_field_sha256_hex": "29b98e1040808aeccdd7d78603105b85098f02ce4acd72edc534d5b35a19380d"
+    }
+  }
 }

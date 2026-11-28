@@ -4,6 +4,8 @@
 
 //! Unified Single-Spine P-1 end-to-end check, build, and VM run driver.
 
+use super::SpinePipelineConfig;
+use super::mir_opt::{check_target_stack_budget, plan_program_recursive_adt_boxing};
 use super::p1_surface_checks::{
     check_p1_linear_conservation_breach, check_p1_surface_semantic_invariants,
 };
@@ -12,9 +14,7 @@ use super::rust0_quality::{
     polish_final_rust0_source,
 };
 use crate::Program;
-use crate::spine_stage5_verify::{derive_proof_erasure_metadata, verify_program_spine};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 // ============================================================================
@@ -79,7 +79,7 @@ pub struct SystemSpecIrSummary {
 /// the deterministic zero-padding alignment order computed by [`P1ErasureAndLayoutPlan`].
 fn apply_layout_plan_to_program(
     program: &Program,
-    plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
+    plan: &crate::proof_erasure_layout::P1ErasureAndLayoutPlan,
 ) -> Program {
     let mut optimized = program.clone();
 
@@ -156,7 +156,7 @@ fn apply_layout_plan_to_program(
 /// and a deterministic proof-erasure/layout audit header to emitted Rust-0 source.
 fn apply_erasure_and_layout_to_rust0(
     rust_source: &str,
-    plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
+    plan: &crate::proof_erasure_layout::P1ErasureAndLayoutPlan,
 ) -> String {
     let mut derive_upgrades: std::collections::BTreeMap<&str, &str> =
         std::collections::BTreeMap::new();
@@ -252,81 +252,19 @@ fn p1_ag_cache() -> &'static std::sync::Mutex<crate::spine_stage5_verify::Assume
     })
 }
 
-/// Bridges Stage 5B's [`crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan`] into
-/// Stage 6A's [`crate::spine_stage6_rust0::P1ProofErasurePlan`] so Wall 2 proof-erasure,
-/// zero-padding layout optimization, and inline/cold hints flow directly into
-/// [`crate::spine_stage6_rust0::emit_p1_program_to_rust0_optimized`].
-fn build_rust0_erasure_plan(
-    program: &crate::Program,
-    plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
-) -> crate::spine_stage6_rust0::P1ProofErasurePlan {
-    let mut erasure_plan = if !program.designs.is_empty() {
-        if let Ok(verified_prog) = verify_program_spine(program) {
-            let meta =
-                crate::spine_stage5_verify::derive_proof_erasure_metadata(program, &verified_prog);
-            crate::spine_stage6_rust0::P1ProofErasurePlan::from_design_metadata(&meta)
-        } else {
-            crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized()
-        }
-    } else {
-        crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized()
-    };
-    erasure_plan.enable_layout_opt = true;
-    erasure_plan.enable_inline_hints = true;
-    erasure_plan.enable_proof_erasure = plan.wall2_verified && plan.erasure_plan.wall2_certified;
-    let mut adt_graph = crate::p1_deep_type_system::AdtTypeGraph::new();
-    for rec in &program.records {
-        adt_graph.add_adt(rec.name.clone());
-        for field in &rec.fields {
-            let target_name = field.ty.as_str();
-            let already_indirected = matches!(
-                target_name,
-                "Box" | "Vec" | "ArenaIdx" | "BTreeMap" | "BTreeSet"
-            );
-            adt_graph.add_field_edge(crate::p1_deep_type_system::AdtFieldEdge {
-                from_adt: rec.name.clone(),
-                field_name: field.name.clone(),
-                to_adt: target_name.to_string(),
-                already_indirected,
-            });
-        }
-    }
-    let zone = if !program.designs.is_empty() && program.effects.is_empty() {
-        crate::p1_deep_type_system::ZoneKind::ZoneA
-    } else {
-        crate::p1_deep_type_system::ZoneKind::ZoneB
-    };
-    let adt_plan = crate::p1_deep_type_system::plan_recursive_adt_boxing(&adt_graph, zone);
-    for edge in adt_plan.boxed_edges {
-        erasure_plan
-            .recursive_boxed_fields
-            .insert((edge.from_adt, edge.field_name));
-    }
-    for bp in crate::p1_cache_soa_dma_layout::plan_zone_b_struct_boxing(&plan.struct_layouts, 1_024)
-    {
-        if bp.promote_to_box {
-            erasure_plan.zone_b_boxed_structs.insert(bp.struct_name);
-        }
-    }
-    for design in &program.designs {
-        erasure_plan
-            .cache_aligned_designs
-            .insert(design.name.clone());
-    }
-    erasure_plan
-}
-
 fn emit_p1_rust0_with_plan(
     module_name: &str,
     program_ir: Option<&crate::Program>,
     source: &str,
-    erasure_layout_plan: Option<&crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan>,
+    erasure_layout_plan: Option<&crate::proof_erasure_layout::P1ErasureAndLayoutPlan>,
     system_spec_summary: &SystemSpecIrSummary,
+    config: &SpinePipelineConfig,
 ) -> Result<String, Vec<String>> {
     let rust0 = match (program_ir, erasure_layout_plan) {
-        (Some(program), Some(plan)) => {
+        (Some(program), Some(plan))
+            if config.enable_layout_opt && config.enable_proof_erasure =>
+        {
             let optimized_program = apply_layout_plan_to_program(program, plan);
-            let _erasure_ranges = build_rust0_erasure_plan(&optimized_program, plan);
             let mut emitted = crate::spine_stage6_rust0::emit_p1_program_to_rust0_optimized(
                 module_name,
                 &optimized_program,
@@ -336,8 +274,27 @@ fn emit_p1_rust0_with_plan(
             emitted.rust_source = apply_erasure_and_layout_to_rust0(&emitted.rust_source, plan);
             emitted
         }
+        (Some(program), Some(plan)) => {
+            let lowered_program = if config.enable_layout_opt {
+                apply_layout_plan_to_program(program, plan)
+            } else {
+                program.clone()
+            };
+            let mut erasure_plan = crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
+            erasure_plan.enable_layout_opt = config.enable_layout_opt;
+            erasure_plan.enable_proof_erasure =
+                config.enable_proof_erasure && plan.wall2_verified && plan.erasure_plan.wall2_certified;
+            crate::spine_stage6_rust0::emit_p1_program_to_rust0_with_ranges(
+                module_name,
+                &lowered_program,
+                source,
+                &erasure_plan,
+            )?
+        }
         (Some(program), None) => {
-            let erasure_plan = crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
+            let mut erasure_plan = crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
+            erasure_plan.enable_layout_opt = config.enable_layout_opt;
+            erasure_plan.enable_proof_erasure = false;
             crate::spine_stage6_rust0::emit_p1_program_to_rust0_with_ranges(
                 module_name,
                 program,
@@ -361,22 +318,25 @@ fn emit_p1_rust0_with_plan(
 }
 
 /// Internal helper running Stages 1 through 5 of the unified P-1 Single-Spine pipeline,
-/// including Maranget/NLL analysis, MIR optimization, and Wall 2 proof-erasure/layout
-/// planning, returning the summary report, strongly-typed [`crate::Program`] IR, and
-/// [`crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan`] for downstream Stage 6A/6B.
+/// including Maranget/NLL analysis, MIR optimization, target stack budget enforcement,
+/// and Wall 2 proof-erasure/layout planning, returning the summary report, strongly-typed
+/// [`crate::Program`] IR, and [`crate::proof_erasure_layout::P1ErasureAndLayoutPlan`].
 fn spine_p1_check_source_with_ir(
     module_name: &str,
     source: &str,
+    config: &SpinePipelineConfig,
 ) -> Result<
     (
         SpineP1FullReport,
         Option<crate::Program>,
-        Option<crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan>,
+        Option<crate::proof_erasure_layout::P1ErasureAndLayoutPlan>,
     ),
     Vec<String>,
 > {
+    config.validate().map_err(|err| vec![err])?;
+
     // Stage 0B: Default Unicode 16 NFC & Trojan Source Bidi Lexer Pre-Gate (#49)
-    if let Err(violations) = crate::p1_evolution_doctest_unicode::check_unicode_nfc_and_bidi(source)
+    if let Err(violations) = crate::evolution_doctest_unicode::check_unicode_nfc_and_bidi(source)
     {
         let errs = violations
             .into_iter()
@@ -421,13 +381,13 @@ fn spine_p1_check_source_with_ir(
     }
 
     // Stage 3B: P-1 Maranget (2008) Exhaustiveness & MVS-2A NLL Borrow/Move Analysis
-    let Some(program_for_stage3b) = program_ir.as_ref() else {
+    let Some(program) = program_ir.as_ref() else {
         return Err(vec![
             "E-THIR-P1-MISSING-PROGRAM-IR: P-1 Stage 3B Maranget exhaustiveness and NLL borrow analysis requires lowered Program IR"
                 .to_string(),
         ]);
     };
-    let maranget_nll = crate::p1_maranget_nll::analyze_p1_maranget_and_nll(program_for_stage3b);
+    let maranget_nll = crate::maranget_nll::analyze_p1_maranget_and_nll(program);
     let (maranget_exhaustive, nll_borrow_clean) = (
         maranget_nll.maranget_exhaustive,
         maranget_nll.nll_borrow_clean,
@@ -451,17 +411,14 @@ fn spine_p1_check_source_with_ir(
         return Err(errs);
     }
 
-    // Stage 4: P-1 MIR/M0-ANF (bounded loops, <= 16 KiB stack bound, Zone A zero-alloc)
-    let mir = if let Some(program) = program_ir.as_ref() {
-        crate::spine_stage4_mir::lower_p1_program_to_mir(program, source)?
-    } else {
-        crate::spine_stage4_mir::lower_p1_source_to_mir(source)?
-    };
+    // Stage 4: P-1 MIR/M0-ANF (bounded loops, target-derived stack bound, Zone A zero-alloc)
+    let mir = crate::spine_stage4_mir::lower_p1_program_to_mir(program, source)?;
     if !mir.zero_alloc_zone_a_ok {
         return Err(vec![
             "E-MIR-P1-ZONE-A-ALLOC: P-1 Stage 4 Zone A zero-alloc check failed".to_string(),
         ]);
     }
+    check_target_stack_budget(mir.estimated_stack_bytes, config).map_err(|err| vec![err])?;
 
     // Stage 4B: P-1 MIR Middle-End Optimizer (SCCP, GVN, LICM, DCE, Escape Analysis)
     let (
@@ -469,8 +426,8 @@ fn spine_p1_check_source_with_ir(
         mir_opt_gvn_eliminated,
         mir_opt_hoisted_invariants,
         mir_opt_dce_removed,
-    ) = if let Some(program) = program_ir.as_ref() {
-        let mir_opt = crate::p1_mir_optimizer::optimize_p1_program_mir(program, &mir);
+    ) = if config.enable_mir_opt {
+        let mir_opt = crate::mir_optimizer::optimize_p1_program_mir(program, &mir);
         (
             mir_opt.folded_constants,
             mir_opt.gvn_eliminated,
@@ -482,7 +439,7 @@ fn spine_p1_check_source_with_ir(
     };
 
     // Stage 5: P-1 Verification with cross-module Assume-Guarantee cache + 3-tier SMT Portfolio
-    let cert = if let Some(program) = program_ir.as_ref() {
+    let cert = {
         let portfolio = {
             let mut ag_cache = p1_ag_cache()
                 .lock()
@@ -513,8 +470,6 @@ fn spine_p1_check_source_with_ir(
             return Err(hard_conflicts);
         }
         portfolio.base_certificate
-    } else {
-        crate::spine_stage5_verify::verify_p1_source_spine(source)?
     };
     if !cert.verified {
         return Err(vec![
@@ -523,81 +478,63 @@ fn spine_p1_check_source_with_ir(
     }
 
     // Stage 5B: Wall 2 Proof-Erasure & Zero-Padding Struct Memory Layout Plan
-    let erasure_layout_plan = program_ir.as_ref().map(|program| {
-        crate::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout(program, &cert)
-    });
+    let erasure_layout_plan = if config.enable_proof_erasure || config.enable_layout_opt {
+        Some(crate::proof_erasure_layout::build_p1_proof_erasure_and_layout(program, &cert))
+    } else {
+        None
+    };
     let (proof_erased_checks, layout_padding_bytes_saved) =
         erasure_layout_plan.as_ref().map_or((0, 0), |plan| {
-            (
-                plan.erasure_plan.total_erased_checks,
-                plan.total_padding_bytes_saved,
-            )
+            let erased = if config.enable_proof_erasure {
+                plan.erasure_plan.total_erased_checks
+            } else {
+                0
+            };
+            let saved = if config.enable_layout_opt {
+                plan.total_padding_bytes_saved
+            } else {
+                0
+            };
+            (erased, saved)
         });
 
     // Stage 5C: Wave Y Full 8-Family Type Representation Synthesis & Closure/Iterator Fusion
+    let repr_plan = crate::type_representation_synth::synthesize_p1_type_representations(program);
+    let fusion_report =
+        crate::closure_and_iter_fusion::analyze_p1_closures_and_iter_fusion(program);
     let (
         sso_strings_inlined,
         scaled_i64_decimals,
         auto_boxed_enum_variants,
         small_stack_maps,
         fused_iter_pipelines,
-    ) = if let Some(program) = program_ir.as_ref() {
-        let repr_plan =
-            crate::p1_type_representation_synth::synthesize_p1_type_representations(program);
-        let fusion_report =
-            crate::p1_closure_and_iter_fusion::analyze_p1_closures_and_iter_fusion(program);
-        (
-            repr_plan.sso_strings_inlined,
-            repr_plan.scaled_i64_decimals,
-            repr_plan.auto_boxed_enum_variants,
-            repr_plan.small_stack_maps,
-            fusion_report.fused_iter_pipelines,
-        )
-    } else {
-        (0, 0, 0, 0, 0)
-    };
+    ) = (
+        repr_plan.sso_strings_inlined,
+        repr_plan.scaled_i64_decimals,
+        repr_plan.auto_boxed_enum_variants,
+        repr_plan.small_stack_maps,
+        fusion_report.fused_iter_pipelines,
+    );
 
     // Stage 5D: Wave Z Default Static Safety & Memory Layout Pass (#15/#18/#20)
-    if let Some(program) = program_ir.as_ref() {
-        let mut adt_graph = crate::p1_deep_type_system::AdtTypeGraph::new();
-        for rec in &program.records {
-            adt_graph.add_adt(rec.name.clone());
-            for field in &rec.fields {
-                let target_name = field.ty.as_str();
-                let already_indirected = matches!(
-                    target_name,
-                    "Box" | "Vec" | "ArenaIdx" | "BTreeMap" | "BTreeSet"
-                );
-                adt_graph.add_field_edge(crate::p1_deep_type_system::AdtFieldEdge {
-                    from_adt: rec.name.clone(),
-                    field_name: field.name.clone(),
-                    to_adt: target_name.to_string(),
-                    already_indirected,
-                });
-            }
-        }
-        let zone = if !program.designs.is_empty() && program.effects.is_empty() {
-            crate::p1_deep_type_system::ZoneKind::ZoneA
-        } else {
-            crate::p1_deep_type_system::ZoneKind::ZoneB
-        };
-        let adt_plan = crate::p1_deep_type_system::plan_recursive_adt_boxing(&adt_graph, zone);
-        if !adt_plan.is_ok() {
-            let errs = adt_plan
-                .diagnostics
-                .into_iter()
-                .map(|d| format!("{}: {}", d.code, d.message))
-                .collect();
-            return Err(errs);
-        }
+    let adt_plan = plan_program_recursive_adt_boxing(program);
+    if !adt_plan.is_ok() {
+        let errs = adt_plan
+            .diagnostics
+            .into_iter()
+            .map(|d| format!("{}: {}", d.code, d.message))
+            .collect();
+        return Err(errs);
     }
     if let Some(plan) = erasure_layout_plan.as_ref() {
-        let _zone_b_boxing =
-            crate::p1_cache_soa_dma_layout::plan_zone_b_struct_boxing(&plan.struct_layouts, 1_024);
+        let _zone_b_boxing = crate::cache_soa_dma_layout::plan_zone_b_struct_boxing(
+            &plan.struct_layouts,
+            config.zone_b_box_threshold_bytes,
+        );
         let empty_profiles = std::collections::BTreeMap::new();
         for layout in &plan.struct_layouts {
             let _cache_plan =
-                crate::p1_cache_soa_dma_layout::plan_cache_line_isolation(layout, &empty_profiles);
+                crate::cache_soa_dma_layout::plan_cache_line_isolation(layout, &empty_profiles);
         }
     }
 
@@ -653,14 +590,44 @@ fn spine_p1_check_source_with_ir(
     Ok((report, program_ir, erasure_layout_plan))
 }
 
+/// Runs Stages 1 through 5 of the unified P-1 Single-Spine pipeline on `source` under `config`.
+pub fn spine_p1_check_source_with_config(
+    module_name: &str,
+    source: &str,
+    config: &SpinePipelineConfig,
+) -> Result<SpineP1FullReport, Vec<String>> {
+    let (report, _program_ir, _erasure_layout_plan) =
+        spine_p1_check_source_with_ir(module_name, source, config)?;
+    Ok(report)
+}
+
 /// Runs Stages 1 through 5 of the unified P-1 Single-Spine pipeline on `source`.
 pub fn spine_p1_check_source(
     module_name: &str,
     source: &str,
 ) -> Result<SpineP1FullReport, Vec<String>> {
-    let (report, _program_ir, _erasure_layout_plan) =
-        spine_p1_check_source_with_ir(module_name, source)?;
-    Ok(report)
+    spine_p1_check_source_with_config(module_name, source, &SpinePipelineConfig::default())
+}
+
+/// Runs Stages 1 through 6A of the unified P-1 Single-Spine pipeline under `config`,
+/// threading the Wall 2 proof-erasure and zero-padding layout plan into Rust-0 codegen.
+pub fn spine_p1_build_source_with_config(
+    module_name: &str,
+    source: &str,
+    config: &SpinePipelineConfig,
+) -> Result<(SpineP1FullReport, String), Vec<String>> {
+    let (mut report, program_ir, erasure_layout_plan) =
+        spine_p1_check_source_with_ir(module_name, source, config)?;
+    let rust_source = emit_p1_rust0_with_plan(
+        module_name,
+        program_ir.as_ref(),
+        source,
+        erasure_layout_plan.as_ref(),
+        &report.system_spec_summary,
+        config,
+    )?;
+    report.rust0_bytes = rust_source.len();
+    Ok((report, rust_source))
 }
 
 /// Runs Stages 1 through 6A of the unified P-1 Single-Spine pipeline, threading the
@@ -670,32 +637,24 @@ pub fn spine_p1_build_source(
     module_name: &str,
     source: &str,
 ) -> Result<(SpineP1FullReport, String), Vec<String>> {
-    let (mut report, program_ir, erasure_layout_plan) =
-        spine_p1_check_source_with_ir(module_name, source)?;
-    let rust_source = emit_p1_rust0_with_plan(
-        module_name,
-        program_ir.as_ref(),
-        source,
-        erasure_layout_plan.as_ref(),
-        &report.system_spec_summary,
-    )?;
-    report.rust0_bytes = rust_source.len();
-    Ok((report, rust_source))
+    spine_p1_build_source_with_config(module_name, source, &SpinePipelineConfig::default())
 }
 
-/// Runs the complete unified P-1 Single-Spine pipeline (Stages 1 through 6A + 6B VM execution).
-pub fn spine_p1_run_source(
+/// Runs the complete unified P-1 Single-Spine pipeline (Stages 1 through 6A + 6B VM execution) under `config`.
+pub fn spine_p1_run_source_with_config(
     module_name: &str,
     source: &str,
+    config: &SpinePipelineConfig,
 ) -> Result<SpineP1FullReport, Vec<String>> {
     let (mut report, program_ir, erasure_layout_plan) =
-        spine_p1_check_source_with_ir(module_name, source)?;
+        spine_p1_check_source_with_ir(module_name, source, config)?;
     let rust_source = emit_p1_rust0_with_plan(
         module_name,
         program_ir.as_ref(),
         source,
         erasure_layout_plan.as_ref(),
         &report.system_spec_summary,
+        config,
     )?;
     report.rust0_bytes = rust_source.len();
     let vm_prog = if let Some(program) = program_ir.as_ref() {
@@ -711,4 +670,12 @@ pub fn spine_p1_run_source(
     }
     report.vm_steps = vm_res.steps_executed;
     Ok(report)
+}
+
+/// Runs the complete unified P-1 Single-Spine pipeline (Stages 1 through 6A + 6B VM execution).
+pub fn spine_p1_run_source(
+    module_name: &str,
+    source: &str,
+) -> Result<SpineP1FullReport, Vec<String>> {
+    spine_p1_run_source_with_config(module_name, source, &SpinePipelineConfig::default())
 }

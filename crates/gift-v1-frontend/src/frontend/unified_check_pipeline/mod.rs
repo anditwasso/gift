@@ -200,13 +200,13 @@ pub struct P1CanonicalPipelineReport {
 
 /// Canonical P-1 static check pipeline entry point (ADR-072 / ADR-073).
 ///
-/// Routes directly through `v27_unified_direct_lower::lower_p1_source_direct`
+/// Routes directly through `unified_direct_lower::lower_p1_source_direct`
 /// and `spine_driver::spine_p1_check_source`, bypassing legacy v1 surface passes.
 pub fn check_p1_canonical_pipeline(
     module_name: &str,
     source: &str,
 ) -> Result<P1CanonicalPipelineReport, Vec<String>> {
-    let lowered_program = crate::v27_unified_direct_lower::lower_p1_source_direct(source)?;
+    let lowered_program = crate::unified_direct_lower::lower_p1_source_direct(source)?;
     let spine_report = crate::spine_driver::spine_p1_check_source(module_name, source)?;
     Ok(P1CanonicalPipelineReport {
         module_name: module_name.to_string(),
@@ -223,8 +223,8 @@ pub fn check_p1_canonical_pipeline(
 ///
 ///   P-1 22 词零重载表层契约（合法源码通过，`;` / `@` / `/*` / `?.` / 遗留顶层关键字被拒绝）。
 pub fn verify_adr073_pipeline_invariants() -> bool {
-    use crate::v27_unified_cst::validate_p1_zero_overload_surface;
-    use crate::v27_unified_direct_lower::{Eb2ExecutionZone, classify_eb2_zone};
+    use crate::unified_cst::validate_p1_zero_overload_surface;
+    use crate::unified_direct_lower::{Eb2ExecutionZone, classify_eb2_zone};
 
     // 1. EB-2 三区路由与单向边界校验
     let zone_a = classify_eb2_zone(false, false);

@@ -27,21 +27,21 @@
 
 use crate::cps_schema_migration::{SchemaField, SchemaVersion, validate_schema_evolution};
 use crate::ifc_checker::{IfcStmt, SecLevel, check_ifc_stmts};
-use crate::p1_debug_pgo_observability::{
+use crate::debug_pgo_observability::{
     DEFAULT_MAX_SERIES_PER_METRIC, HARD_MAX_SERIES_PER_METRIC, MetricLabelType, MetricSchema,
     W3cTraceContext, check_metric_cardinality,
 };
-use crate::p1_resilience_runtime::{
+use crate::resilience_runtime::{
     CircuitBreakerConfig, HostPortKind, IdempotencyLevel as RuntimeIdempotencyLevel,
     PortResilienceSpec, PortZone, RetryGateRequest, TargetProfile, emit_port_resilience_wrapper,
     verify_retry_idempotency,
 };
-use crate::p1_supply_chain_pqc::{
+use crate::supply_chain_pqc::{
     BuildEnvironmentSnapshot, DepEffectAllowlist, DepEffectObservation,
     WorkspaceEffectSandboxPolicy, ZoneCBuildPolicy, audit_zero_rce_build_policy,
     parse_gift_toml_effect_allowlists, sha256_hex, verify_dependency_effect_budget,
 };
-use crate::p1_zero_ops_deploy_gen::{ServiceDeploySpec, ZeroOpsBundle, synthesize_zero_ops_bundle};
+use crate::zero_ops_deploy_gen::{ServiceDeploySpec, ZeroOpsBundle, synthesize_zero_ops_bundle};
 use crate::recovery_algebra::{
     IdempotencyLevel as AlgebraIdempotencyLevel, NestingDecision, RecoveryAlgebraVerifier,
     RecoveryConstruct, RecoveryExpr, RecoveryStaticChecker, Span as RecoverySpan,
@@ -1523,7 +1523,7 @@ pub fn verify_single_source_engineering_gates(ir: &SystemSpecIr) -> SingleSource
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::p1_supply_chain_pqc::TransitiveEffectPolicy;
+    use crate::supply_chain_pqc::TransitiveEffectPolicy;
 
     const RAFT_CLUSTER_P1: &str = r#"
 type AppendEntriesReq(term: Int, leader_id: Int, prev_log_index: Int)

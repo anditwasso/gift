@@ -2,11 +2,130 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-CONST-00)
 
-//! Stage 4 MIR constant folding and dead-code elimination lowering passes.
+//! Shared Stage 4-5 post-MIR optimization, stack-budget enforcement, recursive ADT boxing,
+//! and Wall 2 proof-erasure helpers shared by `pipeline.rs` and `core_pipeline.rs`.
 
-use crate::spine_stage4_mir::MirProgram;
+use super::SpinePipelineConfig;
+use crate::spine_stage4_mir::{MirProgram, lower_p1_program_to_mir};
+use crate::spine_stage5_verify::{
+    DesignProofErasureMetadata, VerifiedProgram, derive_proof_erasure_metadata,
+};
 use crate::{BinOp, Block, Expr, Program, Stmt};
 use std::collections::BTreeSet;
+
+/// Aggregated Wall 2 verification and proof-erasure counts for a compiled module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ProofErasureSummary {
+    pub wall2_verified_designs: usize,
+    pub checks_eliminated: usize,
+    pub checks_retained: usize,
+}
+
+/// Derives Wall 2 proof-erasure metadata when `config.enable_proof_erasure` is enabled.
+pub(super) fn derive_proof_erasure_if_enabled(
+    program: &Program,
+    verified: &VerifiedProgram,
+    config: &SpinePipelineConfig,
+) -> Vec<DesignProofErasureMetadata> {
+    if !config.enable_proof_erasure {
+        return Vec::new();
+    }
+    derive_proof_erasure_metadata(program, verified)
+}
+
+/// Summarizes Wall 2 verified design counts and proof-erased/retained check totals.
+pub(super) fn summarize_proof_erasure(
+    verified: &VerifiedProgram,
+    metadata: &[DesignProofErasureMetadata],
+) -> ProofErasureSummary {
+    let wall2_verified_designs = verified
+        .design_certs
+        .iter()
+        .filter(|c| c.wall2_verified)
+        .count();
+    let checks_eliminated: usize = metadata.iter().map(|m| m.checks_eliminated).sum();
+    let checks_retained: usize = metadata.iter().map(|m| m.checks_retained).sum();
+    ProofErasureSummary {
+        wall2_verified_designs,
+        checks_eliminated,
+        checks_retained,
+    }
+}
+
+/// Enforces `SpinePipelineConfig` Class 1 stack laws and verifies that `estimated_stack_bytes`
+/// stays within the configured effective `max_step_stack_bytes` ceiling.
+pub(super) fn check_target_stack_budget(
+    estimated_stack_bytes: usize,
+    config: &SpinePipelineConfig,
+) -> Result<(), String> {
+    config.validate()?;
+    let limit = config.effective_max_step_stack_bytes();
+    if estimated_stack_bytes > limit {
+        return Err(format!(
+            "E-MEM-STACK-EXCEEDED: estimated M0-ANF static stack frame {estimated_stack_bytes} bytes exceeds configured {limit}-byte target stack budget (profile `{}`)",
+            config.target_stack_policy.target_profile
+        ));
+    }
+    Ok(())
+}
+
+/// Estimates static M0-ANF call-graph stack usage for `program` and enforces
+/// `config.effective_max_step_stack_bytes()` without re-rejecting Zone B collections.
+pub(super) fn verify_program_stack_budget(
+    program: &Program,
+    config: &SpinePipelineConfig,
+) -> Result<(), String> {
+    config.validate()?;
+    if program.functions.is_empty()
+        && program.designs.is_empty()
+        && program.records.is_empty()
+        && program.enums.is_empty()
+    {
+        return Ok(());
+    }
+    match lower_p1_program_to_mir(program, "") {
+        Ok(p1_mir) => check_target_stack_budget(p1_mir.estimated_stack_bytes, config),
+        Err(errs) => {
+            for err in errs {
+                if err.starts_with("E-MEM-STACK-EXCEEDED")
+                    || err.starts_with("E-MEM-STACK-OVERFLOW")
+                {
+                    return Err(err);
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Computes the deterministic recursive ADT boxing plan for `program.records` in its inferred zone.
+pub(super) fn plan_program_recursive_adt_boxing(
+    program: &Program,
+) -> crate::deep_type_system::AdtBoxingPlan {
+    let mut adt_graph = crate::deep_type_system::AdtTypeGraph::new();
+    for rec in &program.records {
+        adt_graph.add_adt(rec.name.clone());
+        for field in &rec.fields {
+            let target_name = field.ty.as_str();
+            let already_indirected = matches!(
+                target_name,
+                "Box" | "Vec" | "ArenaIdx" | "BTreeMap" | "BTreeSet"
+            );
+            adt_graph.add_field_edge(crate::deep_type_system::AdtFieldEdge {
+                from_adt: rec.name.clone(),
+                field_name: field.name.clone(),
+                to_adt: target_name.to_string(),
+                already_indirected,
+            });
+        }
+    }
+    let zone = if !program.designs.is_empty() && program.effects.is_empty() {
+        crate::deep_type_system::ZoneKind::ZoneA
+    } else {
+        crate::deep_type_system::ZoneKind::ZoneB
+    };
+    crate::deep_type_system::plan_recursive_adt_boxing(&adt_graph, zone)
+}
 
 fn expr_is_pure(expr: &Expr) -> bool {
     match expr {
@@ -413,4 +532,16 @@ pub(super) fn apply_mir_optimizations_to_program(program: &Program, mir: &MirPro
         }
     }
     optimized
+}
+
+/// Config-aware wrapper around [`apply_mir_optimizations_to_program`].
+pub(super) fn apply_mir_optimizations_with_config(
+    program: &Program,
+    mir: &MirProgram,
+    config: &SpinePipelineConfig,
+) -> Program {
+    if !config.enable_mir_opt {
+        return program.clone();
+    }
+    apply_mir_optimizations_to_program(program, mir)
 }

@@ -1,29 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-!
-# Gift30_QuorumConsensusRaftSafety.lean
-
-Self-contained Lean 4.36.0 (pure core, zero Mathlib) formalization and machine-checked
-proofs of fundamental distributed consensus safety properties (Lamport / Ongaro):
-
-1. **Pigeonhole Quorum Intersection** (`quorum_intersection`):
-   For any cluster of size `N` and any two quorums `Q₁, Q₂ : List (Fin N)`
-   satisfying `Nodup` and `2 * length > N`, there exists a node `n ∈ Q₁ ∩ Q₂`.
-2. **Raft / Paxos Election Safety** (`raft_election_safety`):
-   If each node votes for at most one candidate per term, then at most one
-   candidate can win an election in any given term (`c₁ = c₂`), and this safety
-   property is preserved across all reachable voting states.
-3. **Log Matching Invariant** (`log_matching_preserved_append`,
-   `log_matching_preserved_leader_append`, `raft_reachable_safety`):
-   If two logs contain an entry with the same index and term, then the logs are
-   identical in all entries up through that index. Appending entries via Raft's
-   `AppendEntries` RPC (`prevLogIndex` / `prevLogTerm` check) as well as leader
-   appends preserve `LogMatching` across all reachable cluster states.
-
-Verification target:
-  `lean Gift30_QuorumConsensusRaftSafety.lean`
-  (exit code 0, zero `sorry`, zero custom `axiom`, zero `admit`).
--/
+/-! # Gift30: Pigeonhole Quorum Intersection, Raft Election Safety, and Log Matching -/
 
 namespace Gift30.QuorumConsensusRaftSafety
 
@@ -38,8 +15,7 @@ abbrev Term := Nat
 /-- Candidate identifier. -/
 abbrev CandidateId := Nat
 
-/-- A quorum in a cluster of `N` nodes is a duplicate-free list of nodes
-    constituting a strict majority (`2 * |Q| > N`). -/
+/-- A quorum in a cluster of `N` nodes is a duplicate-free list of nodes -/
 def Quorum {N : Nat} (Q : List (NodeId N)) : Prop :=
   Q.Nodup ∧ 2 * Q.length > N
 
@@ -86,9 +62,7 @@ theorem exists_mem_of_not_disjoint {α : Type} [DecidableEq α] :
       let ⟨x, hx₁, hx₂⟩ := exists_mem_of_not_disjoint as L₂ h'
       ⟨x, List.Mem.tail _ hx₁, hx₂⟩
 
-/-- **Pigeonhole Quorum Intersection Theorem**:
-    For ANY two quorums `Q₁, Q₂` of a cluster of size `N` (`2 * |Q₁| > N` and `2 * |Q₂| > N`),
-    there exists at least one node `n` in both `Q₁` and `Q₂`. -/
+/-- **Pigeonhole Quorum Intersection Theorem**. -/
 theorem quorum_intersection {N : Nat} {Q₁ Q₂ : List (NodeId N)}
     (hQ₁ : Quorum Q₁) (hQ₂ : Quorum Q₂) :
     ∃ n : NodeId N, n ∈ Q₁ ∧ n ∈ Q₂ := by
@@ -103,14 +77,6 @@ theorem quorum_intersection {N : Nat} {Q₁ Q₂ : List (NodeId N)}
   have h2 := hQ₂.2
   omega
 
-/-- Every quorum is non-empty and requires a non-empty cluster. -/
-theorem quorum_nonempty {N : Nat} {Q : List (NodeId N)} (hQ : Quorum Q) :
-    0 < Q.length ∧ 0 < N := by
-  have hle : Q.length ≤ N := nodup_fin_length_le Q hQ.1
-  have hmaj := hQ.2
-  omega
-
-
 /-! ## Section 2: Voting Protocol & Raft/Paxos Election Safety -/
 
 /-- Functional vote record: each node `n` votes for at most ONE candidate in any `term`. -/
@@ -121,9 +87,7 @@ def WonElection {N : Nat} (votes : VoteRecord N) (c : CandidateId) (t : Term)
     (Q : List (NodeId N)) : Prop :=
   Quorum Q ∧ ∀ n ∈ Q, votes n t = some c
 
-/-- **Raft / Paxos Election Safety Theorem**:
-    If `c₁` wins election in term `t` with quorum `Q₁` and `c₂` wins election in term `t`
-    with quorum `Q₂`, then `c₁ = c₂` (at most ONE leader per term). -/
+/-- **Raft / Paxos Election Safety Theorem**. -/
 theorem raft_election_safety {N : Nat} (votes : VoteRecord N) (t : Term)
     (c₁ c₂ : CandidateId) (Q₁ Q₂ : List (NodeId N))
     (h₁ : WonElection votes c₁ t Q₁)
@@ -139,9 +103,7 @@ theorem raft_election_safety {N : Nat} (votes : VoteRecord N) (t : Term)
 def emptyVotes (N : Nat) : VoteRecord N :=
   fun _ _ => none
 
-/-- Cast a vote by node `voter` for candidate `cand` in term `t`.
-    Enforces the Raft/Paxos single-vote-per-term rule: a vote is recorded only if
-    `votes voter t = none`. -/
+/-- Cast a vote by node `voter` for candidate `cand` in term `t`. -/
 def castVote {N : Nat} (votes : VoteRecord N) (voter : NodeId N) (t : Term)
     (cand : CandidateId) : VoteRecord N :=
   fun n t' =>
@@ -150,8 +112,7 @@ def castVote {N : Nat} (votes : VoteRecord N) (voter : NodeId N) (t : Term)
     else
       votes n t'
 
-/-- Monotonicity of voting: once a node has voted for `c` in term `t`, casting any
-    further vote never alters that recorded vote. -/
+/-- Monotonicity of voting: once a node has voted for `c` in term `t`, casting any -/
 theorem castVote_monotone {N : Nat} (votes : VoteRecord N) (voter : NodeId N)
     (t_cast : Term) (cand : CandidateId) (n : NodeId N) (t : Term) (c : CandidateId)
     (h : votes n t = some c) :
@@ -165,16 +126,6 @@ theorem castVote_monotone {N : Nat} (votes : VoteRecord N) (voter : NodeId N)
     rw [h] at hnone
     cases hnone
   · exact h
-
-/-- Election permanence: once candidate `c` wins an election in term `t`,
-    no subsequent vote cast can revoke that win. -/
-theorem wonElection_preserved_castVote {N : Nat} (votes : VoteRecord N)
-    (voter : NodeId N) (t_cast : Term) (cand : CandidateId)
-    (c : CandidateId) (t : Term) (Q : List (NodeId N))
-    (hwon : WonElection votes c t Q) :
-    WonElection (castVote votes voter t_cast cand) c t Q :=
-  ⟨hwon.1, fun n hn => castVote_monotone votes voter t_cast cand n t c (hwon.2 n hn)⟩
-
 
 /-! ## Section 3: Replicated Log & Log Matching Invariant -/
 
@@ -196,9 +147,7 @@ theorem lt_length_of_getElem?_eq_some {α : Type} {L : List α} {i : Nat} {a : �
     rw [hnone] at h
     cases h
 
-/-- **Pairwise Log Matching Invariant** (Ongaro & Ousterhout, §5.3):
-    If two logs agree on `(idx, term)` at index `idx`, then they agree on all
-    prefix entries `0 .. idx` (including the command at `idx` itself). -/
+/-- **Pairwise Log Matching Invariant** (Ongaro & Ousterhout, §5.3). -/
 def LogMatching (L₁ L₂ : Log) : Prop :=
   ∀ (idx : Nat) (e₁ e₂ : LogEntry),
     L₁[idx]? = some e₁ →
@@ -206,8 +155,7 @@ def LogMatching (L₁ L₂ : Log) : Prop :=
     e₁.term = e₂.term →
     ∀ k ≤ idx, L₁[k]? = L₂[k]?
 
-/-- Cluster-wide Log Matching Invariant: every pair of nodes in the cluster
-    satisfies `LogMatching`. -/
+/-- Cluster-wide Log Matching Invariant: every pair of nodes in the cluster -/
 def ClusterLogMatching {N : Nat} (logs : NodeId N → Log) : Prop :=
   ∀ n₁ n₂ : NodeId N, LogMatching (logs n₁) (logs n₂)
 
@@ -223,8 +171,7 @@ theorem logMatching_symm {L₁ L₂ : Log} (h : LogMatching L₁ L₂) : LogMatc
 def IsLogPrefix (L_pre L_full : Log) : Prop :=
   L_pre.length ≤ L_full.length ∧ ∀ k < L_pre.length, L_pre[k]? = L_full[k]?
 
-/-- If `L_pre` is a prefix of `L_full`, and `LogMatching L_full L₂` holds,
-    then `LogMatching L_pre L₂` holds. -/
+/-- If `L_pre` is a prefix of `L_full`, and `LogMatching L_full L₂` holds, -/
 theorem logMatching_of_prefix_left {L_pre L_full L₂ : Log}
     (hpre : IsLogPrefix L_pre L_full) (hmatch : LogMatching L_full L₂) :
     LogMatching L_pre L₂ := by
@@ -237,34 +184,19 @@ theorem logMatching_of_prefix_left {L_pre L_full L₂ : Log}
   rw [hpre.2 k hk_lt]
   exact hmatch idx e₁ e₂ h₁_full h₂ ht k hk
 
-/-- Helper: `L.take m` is a prefix of `L`. -/
-theorem isLogPrefix_take (L : Log) (m : Nat) : IsLogPrefix (L.take m) L := by
-  constructor
-  · rw [List.length_take]
-    exact Nat.min_le_right m L.length
-  · intro k hk
-    rw [List.length_take] at hk
-    have hkm : k < m := Nat.lt_of_lt_of_le hk (Nat.min_le_left m L.length)
-    rw [List.getElem?_take_of_lt hkm]
-
 /-- Update a single node's log in a cluster log map. -/
 def updateLog {N : Nat} (logs : NodeId N → Log) (target : NodeId N) (newLog : Log) :
     NodeId N → Log :=
   fun n => if n = target then newLog else logs n
 
-/-- Raft `AppendEntries` RPC payload sent by a leader to a follower:
-    - `prevLogIndex` and `prevLogTerm`: consistency check on the entry immediately
-      preceding the new entries.
-    - `entries`: suffix of entries from the leader's log starting at `prevLogIndex + 1`. -/
+/-- Raft `AppendEntries` RPC payload sent by a leader to a follower. -/
 structure AppendEntriesReq where
   prevLogIndex : Nat
   prevLogTerm  : Term
   entries      : List LogEntry
   deriving DecidableEq, Repr
 
-/-- Validity of an `AppendEntriesReq` with respect to the sender (leader) log `leaderLog`:
-    1. `leaderLog` contains an entry at `prevLogIndex` with term `prevLogTerm`.
-    2. `entries` matches `leaderLog` at indices `prevLogIndex + 1 .. prevLogIndex + entries.length`. -/
+/-- Validity of an `AppendEntriesReq` with respect to the sender (leader) log `leaderLog`. -/
 def ValidAppendEntries (leaderLog : Log) (req : AppendEntriesReq) : Prop :=
   (∃ pe : LogEntry, leaderLog[req.prevLogIndex]? = some pe ∧ pe.term = req.prevLogTerm) ∧
   (req.prevLogIndex + 1 + req.entries.length ≤ leaderLog.length) ∧
@@ -274,15 +206,11 @@ def ValidAppendEntries (leaderLog : Log) (req : AppendEntriesReq) : Prop :=
 def PrevLogMatches (followerLog : Log) (req : AppendEntriesReq) : Prop :=
   ∃ fe : LogEntry, followerLog[req.prevLogIndex]? = some fe ∧ fe.term = req.prevLogTerm
 
-/-- Result of applying an accepted `AppendEntries` RPC to `followerLog`:
-    keep the verified matching prefix `0 .. prevLogIndex` (`take (prevLogIndex + 1)`)
-    and append `req.entries`. -/
+/-- Result of applying an accepted `AppendEntries` RPC to `followerLog`. -/
 def applyAppendEntries (followerLog : Log) (req : AppendEntriesReq) : Log :=
   followerLog.take (req.prevLogIndex + 1) ++ req.entries
 
-/-- Core lemma: when `LogMatching followerLog leaderLog` holds, `req` is valid for
-    `leaderLog`, and the follower's `prevLogIndex`/`prevLogTerm` check succeeds,
-    the updated follower log `applyAppendEntries followerLog req` is a prefix of `leaderLog`. -/
+/-- Core lemma: when `LogMatching followerLog leaderLog` holds, `req` is valid for -/
 theorem applyAppendEntries_is_prefix {followerLog leaderLog : Log} {req : AppendEntriesReq}
     (hmatch : LogMatching followerLog leaderLog)
     (hvalid : ValidAppendEntries leaderLog req)
@@ -321,9 +249,7 @@ theorem applyAppendEntries_is_prefix {followerLog leaderLog : Log} {req : Append
       rw [hidx_eq] at hsync
       exact hsync.symm
 
-/-- **Log Matching Preservation Under `AppendEntries` RPC (`log_matching_preserved_append`)**:
-    Appending entries from a leader's log after verifying `prevLogIndex` and `prevLogTerm`
-    preserves `ClusterLogMatching` across the entire cluster. -/
+/-- **Log Matching Preservation Under `AppendEntries` RPC (`log_matching_preserved_append`)**. -/
 theorem log_matching_preserved_append {N : Nat} (logs : NodeId N → Log)
     (leader follower : NodeId N) (req : AppendEntriesReq)
     (hcluster : ClusterLogMatching logs)
@@ -340,10 +266,7 @@ theorem log_matching_preserved_append {N : Nat} (logs : NodeId N → Log)
   · exact logMatching_symm (logMatching_of_prefix_left hpre (hcluster leader n₁))
   · exact hcluster n₁ n₂
 
-/-- **Log Matching Preservation Under Leader Local Append**:
-    When a leader appends a new entry `e` at index `(logs leader).length` whose `(index, term)`
-    is fresh across the cluster (guaranteed in Raft by Election Safety + at most one entry
-    created per index per term), `ClusterLogMatching` is preserved. -/
+/-- **Log Matching Preservation Under Leader Local Append**. -/
 theorem log_matching_preserved_leader_append {N : Nat} (logs : NodeId N → Log)
     (leader : NodeId N) (e : LogEntry)
     (hcluster : ClusterLogMatching logs)
@@ -384,7 +307,6 @@ theorem log_matching_empty (N : Nat) :
   intro _ _ idx _ _ h₁
   simp at h₁
 
-
 /-! ## Section 4: Unified Raft Cluster State & Reachability Safety -/
 
 /-- Unified Raft cluster state combining per-node vote records and replicated logs. -/
@@ -415,10 +337,7 @@ inductive RaftReachable {N : Nat} : RaftState N → Prop where
   | init : RaftReachable (RaftState.init N)
   | step {s s' : RaftState N} : RaftReachable s → RaftStep s s' → RaftReachable s'
 
-/-- **Unified Raft Safety Theorem**:
-    Every reachable Raft cluster state simultaneously satisfies:
-    1. Election Safety (at most one leader per term across any two quorums), and
-    2. Cluster-wide Log Matching Invariant. -/
+/-- **Unified Raft Safety Theorem**. -/
 theorem raft_reachable_safety {N : Nat} {s : RaftState N} (hreach : RaftReachable s) :
     (∀ t c₁ c₂ Q₁ Q₂,
       WonElection s.votes c₁ t Q₁ → WonElection s.votes c₂ t Q₂ → c₁ = c₂) ∧
@@ -437,6 +356,3 @@ theorem raft_reachable_safety {N : Nat} {s : RaftState N} (hreach : RaftReachabl
         exact log_matching_preserved_append _ leader follower req ih hvalid hprev
 
 end Gift30.QuorumConsensusRaftSafety
-
-/-! ## Section 5: Axiom Audit -/
-

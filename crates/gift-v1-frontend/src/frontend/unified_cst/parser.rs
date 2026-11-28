@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::v27_unified_lexer::{Span, Token, TokenKind};
+use crate::unified_lexer::{Span, Token, TokenKind};
 
 /// 空 Token 切片时的安全兜底 EOF Token，彻底消除 `peek()` panic。
 static SYNTHETIC_EOF_TOKEN: Token = Token {

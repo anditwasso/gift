@@ -4,7 +4,7 @@
 
 use super::nostd_backend::{NostdDivMode, lower_expr_nostd};
 use super::*;
-use crate::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout;
+use crate::proof_erasure_layout::build_p1_proof_erasure_and_layout;
 use crate::spine_stage5_verify::P1VerificationCertificate;
 use crate::{
     BinOp, Block, DesignDecl, DesignOnDecl, DesignSpecItem, DesignStateDecl, EffectDecl,

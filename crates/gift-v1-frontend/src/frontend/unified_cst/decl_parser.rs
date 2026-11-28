@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use super::ast::format_cst_type;
 use super::parser::{Parser, format_token_slice};
 use super::*;
-use crate::v27_unified_lexer::{Span, TokenKind, visibility_of};
+use crate::unified_lexer::{Span, TokenKind, visibility_of};
 
 impl<'a> Parser<'a> {
 

@@ -1,26 +1,6 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-!
-# Gift26: Liveness, Well-Founded Termination (`decreases`), and Weak Fairness (`WF1` / `eventually`)
-
-Self-contained Lean 4.36.0 formalization (pure Lean 4 core, zero Mathlib, zero `sorry`,
-zero custom `axiom`, zero `admit`) of Lamport's TLA+ Liveness Theory for Gift:
-
-1. Transition systems `(State, Next)` and infinite execution traces `Trace State := Nat → State`.
-2. Linear-time temporal operators: `Always` (`□`), `Eventually` (`◇`), `EventuallyAlways` (`◇□`),
-   `InfinitelyOften` (`□◇`), and `LeadsTo` (`~>`).
-3. Well-founded termination (`decreases` ranking functions `rank : State → Nat` and general
-   `WellFounded R` measures): `decreases_guarantees_eventually_bounded`,
-   `decreases_guarantees_eventually`, and `wf_decreases_guarantees_eventually`.
-4. Temporal `LeadsTo` algebra: `leadsTo_refl`, `leadsTo_trans`, `leadsTo_weaken`,
-   `leadsTo_disj`, and Lamport's well-founded Lattice Rule (`leadsTo_lattice`).
-5. Weak Fairness (`WeakFair`) and Strong Fairness (`StrongFair`), `strongFair_implies_weakFair`,
-   Lamport's `WF1` Rule (`wf1_liveness_rule`), and `SF1` Rule (`sf1_liveness_rule`).
-6. Safety + Liveness persistence (`safety_plus_liveness_persistence` and
-   `leadsTo_absorbing_persistence`).
-7. Concrete verified Gift protocol instantiations: bounded countdown termination and
-   weakly-fair outbox delivery (`Pending ~> Delivered` and `◇□ Delivered`).
--/
+/-! # Gift26: Liveness, Well-Founded Termination (`decreases`), `LeadsTo`, and Weak/Strong Fairness (`WF1`/`SF1`) -/
 
 namespace Gift26
 
@@ -29,13 +9,11 @@ namespace Gift26
 /-- An infinite execution trace is a function from discrete time `Nat` to `State`. -/
 abbrev Trace (State : Type) : Type := Nat → State
 
-/-- A trace `tr` is a valid run of transition relation `Next` if every consecutive pair
-    of states is related by `Next`. -/
+/-- A trace `tr` is a valid run of transition relation `Next` if every consecutive pair -/
 def IsRun {State : Type} (Next : State → State → Prop) (tr : Trace State) : Prop :=
   ∀ t : Nat, Next (tr t) (tr (t + 1))
 
-/-- Action `Act` is enabled in state `s` iff there exists some successor state `s'`
-    with `Act s s'`. -/
+/-- Action `Act` is enabled in state `s` iff there exists some successor state `s'` -/
 def Enabled {State : Type} (Act : State → State → Prop) (s : State) : Prop :=
   ∃ s' : State, Act s s'
 
@@ -61,32 +39,9 @@ def InfinitelyOften {State : Type} (P : State → Prop) (tr : Trace State) : Pro
 def LeadsTo {State : Type} (P Q : State → Prop) (tr : Trace State) : Prop :=
   ∀ t : Nat, P (tr t) → ∃ k : Nat, Q (tr (t + k))
 
-/-- `Always P` implies `Eventually P` (evaluated at `t = 0`). -/
-theorem always_implies_eventually
-    {State : Type} {P : State → Prop} {tr : Trace State}
-    (h : Always P tr) : Eventually P tr :=
-  ⟨0, h 0⟩
-
-/-- `EventuallyAlways P` implies `Eventually P`. -/
-theorem eventuallyAlways_implies_eventually
-    {State : Type} {P : State → Prop} {tr : Trace State}
-    (h : EventuallyAlways P tr) : Eventually P tr := by
-  rcases h with ⟨t₀, ht⟩
-  exact ⟨t₀, ht t₀ (Nat.le_refl t₀)⟩
-
-/-- `EventuallyAlways P` implies `InfinitelyOften P`. -/
-theorem eventuallyAlways_implies_infinitelyOften
-    {State : Type} {P : State → Prop} {tr : Trace State}
-    (h : EventuallyAlways P tr) : InfinitelyOften P tr := by
-  rcases h with ⟨t₀, ht⟩
-  intro t
-  refine ⟨t₀, ht (t + t₀) ?_⟩
-  exact Nat.le_add_left t₀ t
-
 /-! ## Section 3: Well-Founded Termination (`decreases`) -/
 
-/-- A `Nat`-valued ranking function `rank` is a `decreases` witness for `Goal` under `Next`
-    if every step from a non-goal state strictly decreases `rank`. -/
+/-- A `Nat`-valued ranking function `rank` is a `decreases` witness for `Goal` under `Next` -/
 def IsRankingFunction
     {State : Type} (Next : State → State → Prop) (Goal : State → Prop)
     (rank : State → Nat) : Prop :=
@@ -123,9 +78,7 @@ theorem decreases_bounded_from
       rw [hEq]
       exact hkGoal
 
-/-- **Well-Founded Liveness / Termination Theorem (Bounded Form)**:
-    If `tr` is a run of `Next` and every non-goal step strictly decreases `rank : State → Nat`,
-    then `Goal` is reached within at most `rank (tr 0)` steps. -/
+/-- **Well-Founded Liveness / Termination Theorem (Bounded Form)**. -/
 theorem decreases_guarantees_eventually_bounded
     {State : Type} {Next : State → State → Prop} {Goal : State → Prop}
     {rank : State → Nat} {tr : Trace State}
@@ -137,9 +90,7 @@ theorem decreases_guarantees_eventually_bounded
   refine ⟨k, hkLe, ?_⟩
   simpa using hkGoal
 
-/-- **Well-Founded Liveness / Termination Theorem**:
-    If `IsRun Next tr` and every non-goal step strictly decreases `rank : State → Nat`,
-    then `Eventually Goal tr` holds (specifically within `≤ rank (tr 0)` steps). -/
+/-- **Well-Founded Liveness / Termination Theorem**. -/
 theorem decreases_guarantees_eventually
     {State : Type} {Next : State → State → Prop} {Goal : State → Prop}
     {rank : State → Nat} {tr : Trace State}
@@ -149,8 +100,7 @@ theorem decreases_guarantees_eventually
   rcases decreases_guarantees_eventually_bounded hRun hDec with ⟨t, _, hGoal⟩
   exact ⟨t, hGoal⟩
 
-/-- General well-founded liveness over any well-founded relation `R` on an arbitrary
-    measure type `α` (e.g., lexicographic pairs `Nat × Nat`, ordinals, etc.). -/
+/-- General well-founded liveness over any well-founded relation `R` on an arbitrary -/
 theorem wf_decreases_from
     {State α : Type} {R : α → α → Prop} {Next : State → State → Prop}
     {Goal : State → Prop} {measure : State → α} {tr : Trace State}
@@ -205,14 +155,6 @@ theorem leadsTo_trans
   rw [← Nat.add_assoc]
   exact hR
 
-/-- Pointwise implication yields `LeadsTo`: `(∀ s, P s → Q s) → P ~> Q`. -/
-theorem leadsTo_of_imp
-    {State : Type} {P Q : State → Prop} {tr : Trace State}
-    (hImp : ∀ s, P s → Q s) :
-    LeadsTo P Q tr := by
-  intro t hPt
-  exact ⟨0, hImp (tr t) hPt⟩
-
 /-- Disjunction rule for `LeadsTo`: `(P₁ ~> Q) ∧ (P₂ ~> Q) → (P₁ ∨ P₂) ~> Q`. -/
 theorem leadsTo_disj
     {State : Type} {P₁ P₂ Q : State → Prop} {tr : Trace State}
@@ -234,9 +176,7 @@ theorem leadsTo_implies_eventually
   refine ⟨k, ?_⟩
   simpa using hkQ
 
-/-- **Lamport's Lattice Rule** (Well-Founded `LeadsTo` Induction):
-    If `R` is well-founded on `α`, and from any `H a` the trace leads to either `Q`
-    or `H b` for some strictly smaller `b` (`R b a`), then `(∃ a, H a) ~> Q`. -/
+/-- **Lamport's Lattice Rule** (Well-Founded `LeadsTo` Induction). -/
 theorem leadsTo_lattice
     {State α : Type} {R : α → α → Prop} {H : α → State → Prop} {Q : State → Prop}
     {tr : Trace State}
@@ -260,15 +200,11 @@ theorem leadsTo_lattice
 
 /-! ## Section 5: Weak Fairness (`WeakFair`), Strong Fairness, and Lamport's `WF1` Rule -/
 
-/-- **Weak Fairness (`WF_vars(Act)`)**:
-    If action `Act` is continuously enabled from some time `t` onward, then `Act`
-    eventually executes at some time `t + k`. -/
+/-- **Weak Fairness (`WF_vars(Act)`)**. -/
 def WeakFair {State : Type} (_Next Act : State → State → Prop) (tr : Trace State) : Prop :=
   ∀ t : Nat, (∀ k : Nat, Enabled Act (tr (t + k))) → ∃ k : Nat, Act (tr (t + k)) (tr (t + k + 1))
 
-/-- **Strong Fairness (`SF_vars(Act)`)**:
-    If action `Act` is enabled infinitely often on `tr`, then `Act` executes
-    infinitely often (equivalently, from any time `t`, it eventually executes). -/
+/-- **Strong Fairness (`SF_vars(Act)`)**. -/
 def StrongFair {State : Type} (_Next Act : State → State → Prop) (tr : Trace State) : Prop :=
   InfinitelyOften (Enabled Act) tr →
     ∀ t : Nat, ∃ k : Nat, Act (tr (t + k)) (tr (t + k + 1))
@@ -290,13 +226,7 @@ theorem strongFair_implies_weakFair
       simpa [hEq] using hCont 0
   exact hSF hIO t
 
-/-- **Lamport's WF1 Rule (`wf1_liveness_rule`)**:
-    Suppose `tr` is a run of `Next` and:
-    1. (`hPersist`) `P` persists until `Q` is reached: `P s ∧ ¬ Q s ∧ Next s s' → P s' ∨ Q s'`;
-    2. (`hEnabled`) `Act` is enabled whenever `P ∧ ¬ Q`;
-    3. (`hActGoal`) any `Act` step from `P ∧ ¬ Q` reaches `Q`;
-    4. (`hWF`) `WeakFair Next Act tr` holds.
-    Then `LeadsTo P Q tr` (`P ~> Q`)! -/
+/-- **Lamport's WF1 Rule (`wf1_liveness_rule`)**. -/
 theorem wf1_liveness_rule
     {State : Type} {Next Act : State → State → Prop} {P Q : State → Prop} {tr : Trace State}
     (hRun : IsRun Next tr)
@@ -326,10 +256,7 @@ theorem wf1_liveness_rule
     hActGoal (tr (t + k)) (tr (t + k + 1)) (hAlwaysP k) (hNotQ k) hAct
   exact hNotQ (k + 1) hQNext
 
-/-- **Lamport's SF1 Rule (`sf1_liveness_rule`)**:
-    Under Strong Fairness, `Act` need not be continuously enabled while `P ∧ ¬Q` holds —
-    it suffices that `P` persists until `Q`, `Act` is enabled infinitely often whenever `P`
-    persists without `Q`, and any `Act` step from `P ∧ ¬Q` reaches `Q`. -/
+/-- **Lamport's SF1 Rule (`sf1_liveness_rule`)**. -/
 theorem sf1_liveness_rule
     {State : Type} {Next Act : State → State → Prop} {P Q : State → Prop} {tr : Trace State}
     (hRun : IsRun Next tr)
@@ -361,10 +288,7 @@ theorem sf1_liveness_rule
 
 /-! ## Section 6: Safety + Liveness Persistence -/
 
-/-- **Safety + Liveness Persistence Theorem**:
-    If `Goal` is absorbing (stable under `Next`: `Goal s → Next s s' → Goal s'`)
-    and `Eventually Goal tr` holds, then `Goal` persists forever from some time `t₀` onward
-    (`∃ t₀, ∀ t ≥ t₀, Goal (tr t)`). -/
+/-- **Safety + Liveness Persistence Theorem**. -/
 theorem safety_plus_liveness_persistence
     {State : Type} {Next : State → State → Prop} {Goal : State → Prop} {tr : Trace State}
     (hRun : IsRun Next tr)
@@ -394,8 +318,7 @@ theorem decreases_plus_absorbing_persistence
     EventuallyAlways Goal tr :=
   safety_plus_liveness_persistence hRun hAbsorb (decreases_guarantees_eventually hRun hDec)
 
-/-- Corollary: combining `LeadsTo P Q` from an initial `P (tr 0)` with absorbing `Q`
-    yields `EventuallyAlways Q`. -/
+/-- Corollary: combining `LeadsTo P Q` from an initial `P (tr 0)` with absorbing `Q` -/
 theorem leadsTo_plus_absorbing_persistence
     {State : Type} {Next : State → State → Prop} {P Q : State → Prop} {tr : Trace State}
     (hRun : IsRun Next tr)
@@ -445,8 +368,7 @@ inductive OutboxState where
 def DeliverAct (s s' : OutboxState) : Prop :=
   (s = .pending ∨ s = .retrying) ∧ s' = .delivered
 
-/-- Full outbox transition relation: may stutter/retry while undelivered,
-    execute `DeliverAct`, or stay `delivered` forever. -/
+/-- Full outbox transition relation: may stutter/retry while undelivered, -/
 def OutboxNext (s s' : OutboxState) : Prop :=
   (s = .pending ∧ (s' = .pending ∨ s' = .retrying ∨ s' = .delivered)) ∨
   (s = .retrying ∧ (s' = .retrying ∨ s' = .delivered)) ∨
@@ -480,8 +402,7 @@ theorem outbox_wf_leadsTo_delivered
     exact hAct.2
   · exact hWF
 
-/-- If an outbox trace starts `pending` and satisfies Weak Fairness of `DeliverAct`,
-    then it eventually reaches `delivered` and stays `delivered` forever (`◇□ delivered`). -/
+/-- If an outbox trace starts `pending` and satisfies Weak Fairness of `DeliverAct`, -/
 theorem outbox_eventually_always_delivered
     {tr : Trace OutboxState}
     (hRun : IsRun OutboxNext tr)
@@ -500,6 +421,3 @@ theorem outbox_eventually_always_delivered
 end Examples
 
 end Gift26
-
-/-! ## Section 8: Kernel Axiom Verification -/
-

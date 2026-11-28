@@ -1,34 +1,12 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M2) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
-/-!
-# Gift Core Calculus (λ_Gift) — Small-Step Semantics, Typing, and Soundness
-
-Self-contained Lean 4.36.0 formalization (pure Lean 4 core, no Mathlib)
-covering Gift's Core λ_Gift calculus (Gift Docs 91–93):
-- Types `Ty` with effect rows `EffRow := List Nat` on function types
-- De Bruijn expressions `Expr` with values, pairs, sums, `Never` eliminator (`absurd`),
-  and algebraic/checked effect failure & handling (`fail` / `catch`)
-- Call-by-value small-step operational semantics `Step`
-- Typing judgment `HasType` with effect row subsumption `EffSub`
-- Full machine-checked metatheory:
-  1. `val_irreducible` & `fail_irreducible`
-  2. `step_deterministic`
-  3. `never_uninhabited`
-  4. `canonical_forms_bool`, `canonical_forms_fn`, `canonical_forms_pair`, `canonical_forms_sum`
-  5. `renaming_preservation`, `weakening`, `subst_preservation`, `subst0_preservation`
-  6. `preservation` (Subject Reduction)
-  7. `progress`
-  8. `multi_step_soundness` (Type Safety) and `pure_never_fails` (Effect Soundness)
--/
+/-! # Gift Core Calculus (λ_Gift) — Small-Step Semantics, Typing, and Soundness -/
 
 namespace GiftCore
-
 /-! ## 1. Effect Rows and Types -/
 
-/-- Effect row represented as a list of effect identifiers. -/
 abbrev EffRow := List Nat
 
-/-- Effect row subsumption: every effect in `E₁` is permitted in `E₂`. -/
 def EffSub (E₁ E₂ : EffRow) : Prop :=
   ∀ e, e ∈ E₁ → e ∈ E₂
 
@@ -53,7 +31,6 @@ inductive Ty : Type where
   | sum   : Ty → Ty → Ty
   deriving DecidableEq, Repr
 
-/-- Typing context mapping de Bruijn indices to types. -/
 abbrev Ctx := List Ty
 
 /-! ## 2. Expressions and Values -/
@@ -94,12 +71,10 @@ inductive IsValue : Expr → Prop where
 
 /-! ## 3. De Bruijn Renaming and Substitution -/
 
-/-- Lift a variable renaming under one binder. -/
 def liftRen (ρ : Nat → Nat) : Nat → Nat
   | 0     => 0
   | n + 1 => ρ n + 1
 
-/-- Apply a variable renaming to an expression. -/
 def rename (ρ : Nat → Nat) : Expr → Expr
   | .vUnit        => .vUnit
   | .vBool b      => .vBool b
@@ -122,12 +97,10 @@ def rename (ρ : Nat → Nat) : Expr → Expr
   | .fail k       => .fail k
   | .catch k b h  => .catch k (rename ρ b) (rename ρ h)
 
-/-- Lift a parallel substitution under one binder. -/
 def liftSub (σ : Nat → Expr) : Nat → Expr
   | 0     => .var 0
   | n + 1 => rename (· + 1) (σ n)
 
-/-- Apply a parallel substitution to an expression. -/
 def subst (σ : Nat → Expr) : Expr → Expr
   | .vUnit        => .vUnit
   | .vBool b      => .vBool b
@@ -150,12 +123,10 @@ def subst (σ : Nat → Expr) : Expr → Expr
   | .fail k       => .fail k
   | .catch k b h  => .catch k (subst σ b) (subst σ h)
 
-/-- Single-variable substitution map replacing index `0` with `s` and shifting down. -/
 def sub0 (s : Expr) : Nat → Expr
   | 0     => s
   | n + 1 => .var n
 
-/-- Substitute `s` for de Bruijn index `0` in `e`. -/
 def subst0 (s : Expr) (e : Expr) : Expr :=
   subst (sub0 s) e
 
@@ -668,7 +639,6 @@ theorem inv_fail {Γ : Ctx} {k : Nat} {T : Ty} {E : EffRow}
 
 /-! ## 9. Weakening and Substitution Preservation -/
 
-/-- A type-preserving variable renaming from `Γ` to `Δ`. -/
 def Renaming (Γ Δ : Ctx) (ρ : Nat → Nat) : Prop :=
   ∀ i T, Γ[i]? = some T → Δ[ρ i]? = some T
 
@@ -713,7 +683,6 @@ theorem weakening {Γ : Ctx} {A T : Ty} {e : Expr} {E : EffRow}
     HasType (A :: Γ) (rename (· + 1) e) T E :=
   renaming_preservation hty (fun _ _ h => h)
 
-/-- A pure type-preserving parallel substitution from `Γ` to `Δ`. -/
 def SubstTyping (Γ Δ : Ctx) (σ : Nat → Expr) : Prop :=
   ∀ i T, Γ[i]? = some T → HasType Δ (σ i) T []
 
@@ -724,8 +693,7 @@ theorem SubstTyping.lift {Γ Δ : Ctx} {σ : Nat → Expr} {A : Ty}
   | zero =>
     cases hi
     exact .tVar rfl
-  | succ n =>
-    exact weakening (hσ n T hi)
+  | succ n => exact weakening (hσ n T hi)
 
 /-- Typing is preserved under any pure type-preserving parallel substitution. -/
 theorem subst_preservation {Γ Δ : Ctx} {σ : Nat → Expr} {e : Expr} {T : Ty} {E : EffRow}
@@ -737,8 +705,7 @@ theorem subst_preservation {Γ Δ : Ctx} {σ : Nat → Expr} {e : Expr} {T : Ty}
   | tInt  => exact .tInt
   | tVar hget => exact .tSub (hσ _ _ hget) (EffSub.nil _)
   | tLam _ ih => exact .tLam (ih hσ.lift)
-  | tVPair hv₁ hv₂ _ _ ih₁ ih₂ =>
-    exact .tVPair (subst_isValue hv₁) (subst_isValue hv₂) (ih₁ hσ) (ih₂ hσ)
+  | tVPair hv₁ hv₂ _ _ ih₁ ih₂ => exact .tVPair (subst_isValue hv₁) (subst_isValue hv₂) (ih₁ hσ) (ih₂ hσ)
   | tVInl hv _ ih => exact .tVInl (subst_isValue hv) (ih hσ)
   | tVInr hv _ ih => exact .tVInr (subst_isValue hv) (ih hσ)
   | tApp _ _ hsub ih₁ ih₂ => exact .tApp (ih₁ hσ) (ih₂ hσ) hsub
@@ -766,8 +733,7 @@ theorem subst0_preservation {Γ : Ctx} {A T : Ty} {v e : Expr} {E Ev : EffRow}
   | zero =>
     cases hi
     exact hpure
-  | succ n =>
-    exact .tVar hi
+  | succ n => exact .tVar hi
 
 /-! ## 10. Subject Reduction (Preservation) -/
 
@@ -778,8 +744,7 @@ theorem preservation_ctx {Γ : Ctx} {e e' : Expr} {T : Ty} {E : EffRow}
   induction hty generalizing e' with
   | tUnit | tBool | tInt | tVar _ | tLam _ | tVPair _ _ _ _ | tVInl _ _ | tVInr _ _ | tFail _ =>
     cases hs
-  | tSub _ hsub ih =>
-    exact .tSub (ih hs) hsub
+  | tSub _ hsub ih => exact .tSub (ih hs) hsub
   | tApp h₁ h₂ hsub ih₁ ih₂ =>
     cases hs with
     | appL hs₁ => exact .tApp (ih₁ hs₁) h₂ hsub
@@ -848,8 +813,7 @@ theorem preservation_ctx {Γ : Ctx} {e e' : Expr} {T : Ty} {E : EffRow}
       | head => exact False.elim (hne rfl)
       | tail _ hmem => exact .tFail hmem
 
-/-- Subject Reduction (Preservation) for closed expressions:
-    if `⊢ e : T ! E` and `e ⟶ e'`, then `⊢ e' : T ! E`. -/
+/-- Subject Reduction (Preservation) for closed expressions: if `⊢ e : T ! E` and `e ⟶ e'`, then `⊢ e... -/
 theorem preservation {e e' : Expr} {T : Ty} {E : EffRow}
     (hty : HasType [] e T E) (hs : Step e e') :
     HasType [] e' T E :=
@@ -970,17 +934,14 @@ theorem multi_step_preservation {e e' : Expr} {T : Ty} {E : EffRow}
   | refl => exact hty
   | step hs _ ih => exact ih (preservation hty hs)
 
-/-- Multi-step soundness (Type Safety):
-    every state reachable from a well-typed closed expression `⊢ e : T ! E`
-    remains well-typed with `T ! E` and is never stuck (it is a value, a `fail`, or can step). -/
+/-- Multi-step soundness (Type Safety): every state reachable from a well-typed closed expression `⊢... -/
 theorem multi_step_soundness {e e' : Expr} {T : Ty} {E : EffRow}
     (hty : HasType [] e T E) (hms : MultiStep e e') :
     HasType [] e' T E ∧ (IsValue e' ∨ (∃ k, e' = .fail k) ∨ (∃ e'', Step e' e'')) := by
   have hty' := multi_step_preservation hty hms
   exact ⟨hty', progress hty'⟩
 
-/-- Effect Safety for Pure Expressions:
-    a well-typed pure expression (`⊢ e : T ! []`) can never reduce to `fail k`. -/
+/-- Effect Safety for Pure Expressions: a well-typed pure expression (`⊢ e : T ! []`) can never reduc... -/
 theorem pure_never_fails {e e' : Expr} {T : Ty}
     (hty : HasType [] e T []) (hms : MultiStep e e') :
     ¬ (∃ k, e' = .fail k) := by
@@ -990,12 +951,7 @@ theorem pure_never_fails {e e' : Expr} {T : Ty}
 
 /-! ## 13. Shared-Core Rust–Lean Parity Anchor -/
 
-/-- Canonical Rust–Lean shared contract constants anchored in Core λ_Gift.
-    Mirrors the frozen Gift v1.0 Rust workspace contract:
-    - `surfaceKeywordCount = 22` (frozen surface keyword budget)
-    - `gfc1OpcodeCount = 22` (Wall 2 GFC1 proof-certificate opcode table)
-    - `cryptoDomainCount = 22` (BLAKE3 domain-separation tag registry)
-    - `stackBoundDivisor = 4` (static stack-frame safety divisor) -/
+/-- Canonical Rust–Lean shared contract constants anchored in Core λ_Gift. -/
 structure SharedCoreParityAnchor where
   surfaceKeywordCount : Nat
   gfc1OpcodeCount     : Nat
@@ -1003,18 +959,12 @@ structure SharedCoreParityAnchor where
   stackBoundDivisor   : Nat
   deriving DecidableEq, Repr
 
-/-- The canonical frozen Gift v1.0 Rust–Lean parity anchor instance. -/
 def canonicalParityAnchor : SharedCoreParityAnchor :=
   { surfaceKeywordCount := 22
     gfc1OpcodeCount     := 22
     cryptoDomainCount   := 22
     stackBoundDivisor   := 4 }
 
-/-- Well-formedness predicate for a Rust–Lean shared-core parity anchor:
-    all four contract parameters match the frozen Gift v1.0 Rust constants,
-    are strictly positive, the three 22-entry registries agree in cardinality,
-    and `stackBoundDivisor` evenly divides the 16 KiB (`16384`-byte) static
-    stack budget. -/
 def SharedCoreParityAnchor.WellFormed (a : SharedCoreParityAnchor) : Prop :=
   a.surfaceKeywordCount = 22 ∧
   a.gfc1OpcodeCount = 22 ∧
@@ -1028,45 +978,26 @@ def SharedCoreParityAnchor.WellFormed (a : SharedCoreParityAnchor) : Prop :=
   a.gfc1OpcodeCount = a.cryptoDomainCount ∧
   16384 % a.stackBoundDivisor = 0
 
-/-- Constructive proof that `canonicalParityAnchor` satisfies every field of
-    the shared-core parity contract. -/
+/-- Constructive proof that `canonicalParityAnchor` satisfies every field of the shared-core parity c... -/
 theorem canonicalParityAnchor_wellFormed :
     canonicalParityAnchor.WellFormed :=
   ⟨rfl, rfl, rfl, rfl,
    by omega, by omega, by omega, by omega,
    rfl, rfl, rfl⟩
 
-/-- Zero-drift uniqueness: any well-formed `SharedCoreParityAnchor` is
-    equal to `canonicalParityAnchor`. -/
+/-- Zero-drift uniqueness: any well-formed `SharedCoreParityAnchor` is equal to `canonicalParityAnchor`. -/
 theorem SharedCoreParityAnchor.eq_canonical {a : SharedCoreParityAnchor}
     (hwf : a.WellFormed) : a = canonicalParityAnchor := by
   cases a with
   | mk sk op cd sd =>
     unfold WellFormed at hwf
     rcases hwf with ⟨hsk, hop, hcd, hsd, _⟩
-    subst hsk
-    subst hop
-    subst hcd
-    subst hsd
+    subst hsk; subst hop; subst hcd; subst hsd
     rfl
 
-/-- Constructive stack-frame safety bound: dividing any stack `budget` by
-    `canonicalParityAnchor.stackBoundDivisor` never exceeds `budget`, and for
-    the canonical 16 KiB (`16384`-byte) budget yields `4096` bytes. -/
+/-- Constructive stack-frame safety bound: dividing any stack `budget` by `canonicalParityAnchor.stac... -/
 theorem canonicalParityAnchor_stack_frame_bound (budget : Nat) :
     budget / canonicalParityAnchor.stackBoundDivisor ≤ budget ∧
     16384 / canonicalParityAnchor.stackBoundDivisor = 4096 :=
   ⟨by unfold canonicalParityAnchor; omega, rfl⟩
-
-/-- Three-way registry cardinality lock: surface keywords, GFC1 opcodes, and
-    crypto domain-separation tags share the exact frozen count (`22`). -/
-theorem canonicalParityAnchor_tri_registry_lock :
-    canonicalParityAnchor.surfaceKeywordCount = canonicalParityAnchor.gfc1OpcodeCount ∧
-    canonicalParityAnchor.gfc1OpcodeCount = canonicalParityAnchor.cryptoDomainCount ∧
-    canonicalParityAnchor.surfaceKeywordCount = 22 :=
-  ⟨rfl, rfl, rfl⟩
-
 end GiftCore
-
-/-! ## 14. Axiom Audit -/
-

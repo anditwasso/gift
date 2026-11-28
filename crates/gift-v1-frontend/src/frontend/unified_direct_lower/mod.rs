@@ -26,12 +26,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::v27_unified_cst::{
+use crate::unified_cst::{
     BinaryOp, BindStmt, Block, CallArg, CstItem, CstProgram, CstType, DecideDecl, ElseBranch, Expr,
     InvariantDecl, InvariantKind, Literal, MatchArmBody, MatchExpr, Pattern, PortDecl, Stmt,
     TransitionOp, UnaryOp, UnitDecl, WhenExpr,
 };
-use crate::v27_unified_lexer::{Span, Visibility, visibility_of};
+use crate::unified_lexer::{Span, Visibility, visibility_of};
 
 
 mod eb2_zone;

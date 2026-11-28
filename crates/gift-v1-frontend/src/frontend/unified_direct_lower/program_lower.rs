@@ -783,9 +783,9 @@ fn lower_fn_body_src(
 
     // Path 1: Native P-1 block parsing (lossless direct lowering)
     let p1_wrapper = format!("decide __p1_body({param_list}){ret_suffix} {{ {inner} }}");
-    let lex_out = crate::v27_unified_lexer::lex(&p1_wrapper);
+    let lex_out = crate::unified_lexer::lex(&p1_wrapper);
     if lex_out.diagnostics.is_empty() {
-        let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+        let cst = crate::unified_cst::parse(&lex_out.tokens);
         if cst.diagnostics.is_empty()
             && let Some(CstItem::Decide(d)) = cst.items.first()
         {
@@ -1082,9 +1082,9 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
 }
 
 /// Single entry point for directly lowering P-1 source into canonical `crate::Program` IR:
-/// `v27_unified_lexer::lex` -> `v27_unified_cst::parse` -> `lower_cst_to_program`.
+/// `unified_lexer::lex` -> `unified_cst::parse` -> `lower_cst_to_program`.
 pub fn lower_p1_source_direct(source: &str) -> Result<crate::Program, Vec<String>> {
-    let lex_out = crate::v27_unified_lexer::lex(source);
+    let lex_out = crate::unified_lexer::lex(source);
     if !lex_out.diagnostics.is_empty() {
         let errs = lex_out
             .diagnostics
@@ -1098,7 +1098,7 @@ pub fn lower_p1_source_direct(source: &str) -> Result<crate::Program, Vec<String
             .collect();
         return Err(errs);
     }
-    let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+    let cst = crate::unified_cst::parse(&lex_out.tokens);
     lower_cst_to_program(&cst)
 }
 

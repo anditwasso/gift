@@ -202,5 +202,5 @@ pub fn desugar_surface_gift_with_meta(
 // ============================================================================
 
 #[cfg(test)]
-#[path = "../desugar/desugar_tests.rs"]
+#[path = "../desugar/tests/desugar_tests.rs"]
 mod tests;

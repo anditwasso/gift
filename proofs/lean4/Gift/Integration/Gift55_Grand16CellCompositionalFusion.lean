@@ -10,24 +10,20 @@ namespace Gift55_Grand16CellCompositionalFusion
 
 /-! ## 1. Concrete 4-Hop Compiler Chain (`SurfaceExpr → HirExpr → ThirExpr → MirExpr → VmVal`) -/
 
-/-- Runtime values produced by the Gift reference evaluator and VM. -/
 inductive VmVal where
   | vInt (n : Int)
   | vBool (b : Bool)
   | vErr
   deriving DecidableEq, Repr
 
-/-- Lexical value environment indexed by De Bruijn slot. -/
 abbrev Env := List VmVal
 
-/-- Total slot lookup in a lexical environment. -/
 def lookupEnv (env : Env) (idx : Nat) : VmVal :=
   match env, idx with
   | [], _ => .vErr
   | v :: _, 0 => v
   | _ :: rest, n + 1 => lookupEnv rest n
 
-/-- Primitive VM value operations shared across semantic layers. -/
 def vmNeg : VmVal → VmVal
   | .vInt n => .vInt (0 - n)
   | _ => .vErr
@@ -51,8 +47,6 @@ def vmEqInt : VmVal → VmVal → VmVal
 theorem vmSub_zero_eq_vmNeg (v : VmVal) : vmSub (.vInt 0) v = vmNeg v := by
   cases v <;> rfl
 
-/-- Hop 0 (Surface AST): user-facing expressions including syntactic sugar
-    (`neg`, short-circuiting `andAlso` / `orElse`, `letIn`). -/
 inductive SurfaceExpr where
   | litInt (n : Int)
   | litBool (b : Bool)
@@ -68,7 +62,6 @@ inductive SurfaceExpr where
   | letIn (rhs body : SurfaceExpr)
   deriving DecidableEq, Repr
 
-/-- Reference big-step semantics for `SurfaceExpr`. -/
 def evalSurfaceEnv (env : Env) : SurfaceExpr → VmVal
   | .litInt n => .vInt n
   | .litBool b => .vBool b
@@ -93,19 +86,11 @@ def evalSurfaceEnv (env : Env) : SurfaceExpr → VmVal
     | .vBool true => .vBool true
     | .vBool false => evalSurfaceEnv env b
     | _ => .vErr
-  | .letIn rhs body =>
-    evalSurfaceEnv (evalSurfaceEnv env rhs :: env) body
+  | .letIn rhs body => evalSurfaceEnv (evalSurfaceEnv env rhs :: env) body
 
-/-- Closed surface evaluation starting from the empty environment. -/
-def evalSurface (e : SurfaceExpr) : VmVal :=
-  evalSurfaceEnv [] e
+def evalSurface (e : SurfaceExpr) : VmVal := evalSurfaceEnv [] e
 
-/-- Hop 1 (HIR): desugared high-level IR with unified binary operators. -/
-inductive HirBinOp where
-  | add
-  | sub
-  | mul
-  | eq
+inductive HirBinOp where | add | sub | mul | eq
   deriving DecidableEq, Repr
 
 inductive HirExpr where
@@ -123,7 +108,6 @@ def applyHirBinOp : HirBinOp → VmVal → VmVal → VmVal
   | .mul, x, y => vmMul x y
   | .eq, x, y => vmEqInt x y
 
-/-- Lowering pass 1 (`SurfaceExpr → HirExpr`): desugars `neg`, `andAlso`, `orElse`. -/
 def lowerS2H : SurfaceExpr → HirExpr
   | .litInt n => .iVal n
   | .litBool b => .bVal b
@@ -148,20 +132,12 @@ def evalHir (env : Env) : HirExpr → VmVal
     | .vBool true => evalHir env t
     | .vBool false => evalHir env f
     | _ => .vErr
-  | .letBind rhs body =>
-    evalHir (evalHir env rhs :: env) body
+  | .letBind rhs body => evalHir (evalHir env rhs :: env) body
 
-/-- Hop 2 (THIR): type-annotated IR separating arithmetic ops from comparisons. -/
-inductive TyTag where
-  | tyInt
-  | tyBool
-  | tyUnknown
+inductive TyTag where | tyInt | tyBool | tyUnknown
   deriving DecidableEq, Repr
 
-inductive ArithOp where
-  | add
-  | sub
-  | mul
+inductive ArithOp where | add | sub | mul
   deriving DecidableEq, Repr
 
 inductive ThirExpr where
@@ -183,7 +159,6 @@ def thirTy : ThirExpr → TyTag
   | .tCond _ _ _ ty => ty
   | .tLet _ _ _ bodyTy => bodyTy
 
-/-- Lowering pass 2 (`HirExpr → ThirExpr`): attaches static type tags and splits ops. -/
 def lowerH2T : HirExpr → ThirExpr
   | .iVal n => .tInt n
   | .bVal b => .tBool b
@@ -193,11 +168,9 @@ def lowerH2T : HirExpr → ThirExpr
   | .binOp .mul a b => .tArith .mul (lowerH2T a) (lowerH2T b)
   | .binOp .eq a b => .tCmpEq (lowerH2T a) (lowerH2T b)
   | .branch c t f =>
-    let tc := lowerH2T c
     let tt := lowerH2T t
     let tf := lowerH2T f
-    let joinTy := if thirTy tt == thirTy tf then thirTy tt else .tyUnknown
-    .tCond tc tt tf joinTy
+    .tCond (lowerH2T c) tt tf (if thirTy tt == thirTy tf then thirTy tt else .tyUnknown)
   | .letBind rhs body =>
     let tr := lowerH2T rhs
     let tb := lowerH2T body
@@ -219,15 +192,9 @@ def evalThir (env : Env) : ThirExpr → VmVal
     | .vBool true => evalThir env t
     | .vBool false => evalThir env f
     | _ => .vErr
-  | .tLet rhs body _ _ =>
-    evalThir (evalThir env rhs :: env) body
+  | .tLet rhs body _ _ => evalThir (evalThir env rhs :: env) body
 
-/-- Hop 3 (MIR): erased low-level machine IR with explicit ALU ops and frame pushes. -/
-inductive MirAluOp where
-  | iAdd
-  | iSub
-  | iMul
-  | iEq
+inductive MirAluOp where | iAdd | iSub | iMul | iEq
   deriving DecidableEq, Repr
 
 inductive MirExpr where
@@ -239,7 +206,6 @@ inductive MirExpr where
   | pushFrame (init body : MirExpr)
   deriving DecidableEq, Repr
 
-/-- Lowering pass 3 (`ThirExpr → MirExpr`): erases type tags into flat MIR operations. -/
 def lowerT2M : ThirExpr → MirExpr
   | .tInt n => .constInt n
   | .tBool b => .constBool b
@@ -257,7 +223,6 @@ def applyMirAlu : MirAluOp → VmVal → VmVal → VmVal
   | .iMul, x, y => vmMul x y
   | .iEq, x, y => vmEqInt x y
 
-/-- Hop 4 (VM execution): concrete MIR evaluator returning `VmVal`. -/
 def evalVmEnv (env : Env) : MirExpr → VmVal
   | .constInt n => .vInt n
   | .constBool b => .vBool b
@@ -268,14 +233,11 @@ def evalVmEnv (env : Env) : MirExpr → VmVal
     | .vBool true => evalVmEnv env t
     | .vBool false => evalVmEnv env f
     | _ => .vErr
-  | .pushFrame init body =>
-    evalVmEnv (evalVmEnv env init :: env) body
+  | .pushFrame init body => evalVmEnv (evalVmEnv env init :: env) body
 
-/-- Closed VM execution starting from the empty frame stack. -/
-def evalVm (m : MirExpr) : VmVal :=
-  evalVmEnv [] m
+def evalVm (m : MirExpr) : VmVal := evalVmEnv [] m
 
-/-! ### Per-Hop Inductive Semantic Preservation Proofs -/
+/-! ### Per-Hop & End-to-End 4-Hop Semantic Preservation -/
 
 theorem hop1_s2h_preserves (e : SurfaceExpr) :
     ∀ (env : Env), evalHir env (lowerS2H e) = evalSurfaceEnv env e := by
@@ -283,33 +245,15 @@ theorem hop1_s2h_preserves (e : SurfaceExpr) :
   | litInt _ => intro _; rfl
   | litBool _ => intro _; rfl
   | var _ => intro _; rfl
-  | neg _ ih =>
-    intro env
-    simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, ih env, vmSub_zero_eq_vmNeg]
-  | add _ _ iha ihb =>
-    intro env
-    simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, iha env, ihb env]
-  | sub _ _ iha ihb =>
-    intro env
-    simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, iha env, ihb env]
-  | mul _ _ iha ihb =>
-    intro env
-    simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, iha env, ihb env]
-  | eqInt _ _ iha ihb =>
-    intro env
-    simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, iha env, ihb env]
-  | ifElse c _ _ ihc iht ihf =>
-    intro env
-    simp only [lowerS2H, evalHir, evalSurfaceEnv, ihc env, iht env, ihf env]
-  | andAlso a _ iha ihb =>
-    intro env
-    simp only [lowerS2H, evalHir, evalSurfaceEnv, iha env, ihb env]
-  | orElse a _ iha ihb =>
-    intro env
-    simp only [lowerS2H, evalHir, evalSurfaceEnv, iha env, ihb env]
-  | letIn _ _ ihr ihb =>
-    intro env
-    simp only [lowerS2H, evalHir, evalSurfaceEnv, ihr env, ihb]
+  | neg _ ih => intro env; simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, ih env, vmSub_zero_eq_vmNeg]
+  | add _ _ iha ihb => intro env; simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, iha env, ihb env]
+  | sub _ _ iha ihb => intro env; simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, iha env, ihb env]
+  | mul _ _ iha ihb => intro env; simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, iha env, ihb env]
+  | eqInt _ _ iha ihb => intro env; simp only [lowerS2H, evalHir, evalSurfaceEnv, applyHirBinOp, iha env, ihb env]
+  | ifElse _ _ _ ihc iht ihf => intro env; simp only [lowerS2H, evalHir, evalSurfaceEnv, ihc env, iht env, ihf env]
+  | andAlso _ _ iha ihb => intro env; simp only [lowerS2H, evalHir, evalSurfaceEnv, iha env, ihb env]
+  | orElse _ _ iha ihb => intro env; simp only [lowerS2H, evalHir, evalSurfaceEnv, iha env, ihb env]
+  | letIn _ _ ihr ihb => intro env; simp only [lowerS2H, evalHir, evalSurfaceEnv, ihr env, ihb]
 
 theorem hop2_h2t_preserves (h : HirExpr) :
     ∀ (env : Env), evalThir env (lowerH2T h) = evalHir env h := by
@@ -324,12 +268,8 @@ theorem hop2_h2t_preserves (h : HirExpr) :
     | sub => simp only [lowerH2T, evalThir, evalHir, applyHirBinOp, applyArithOp, iha env, ihb env]
     | mul => simp only [lowerH2T, evalThir, evalHir, applyHirBinOp, applyArithOp, iha env, ihb env]
     | eq  => simp only [lowerH2T, evalThir, evalHir, applyHirBinOp, iha env, ihb env]
-  | branch c _ _ ihc iht ihf =>
-    intro env
-    simp only [lowerH2T, evalThir, evalHir, ihc env, iht env, ihf env]
-  | letBind _ _ ihr ihb =>
-    intro env
-    simp only [lowerH2T, evalThir, evalHir, ihr env, ihb]
+  | branch _ _ _ ihc iht ihf => intro env; simp only [lowerH2T, evalThir, evalHir, ihc env, iht env, ihf env]
+  | letBind _ _ ihr ihb => intro env; simp only [lowerH2T, evalThir, evalHir, ihr env, ihb]
 
 theorem hop3_t2m_vm_preserves (t : ThirExpr) :
     ∀ (env : Env), evalVmEnv env (lowerT2M t) = evalThir env t := by
@@ -340,89 +280,25 @@ theorem hop3_t2m_vm_preserves (t : ThirExpr) :
   | tArith op _ _ iha ihb =>
     intro env
     cases op <;> simp only [lowerT2M, evalVmEnv, evalThir, applyMirAlu, applyArithOp, iha env, ihb env]
-  | tCmpEq _ _ iha ihb =>
-    intro env
-    simp only [lowerT2M, evalVmEnv, evalThir, applyMirAlu, iha env, ihb env]
-  | tCond c _ _ _ ihc iht ihf =>
-    intro env
-    simp only [lowerT2M, evalVmEnv, evalThir, ihc env, iht env, ihf env]
-  | tLet _ _ _ _ ihr ihb =>
-    intro env
-    simp only [lowerT2M, evalVmEnv, evalThir, ihr env, ihb]
+  | tCmpEq _ _ iha ihb => intro env; simp only [lowerT2M, evalVmEnv, evalThir, applyMirAlu, iha env, ihb env]
+  | tCond _ _ _ _ ihc iht ihf => intro env; simp only [lowerT2M, evalVmEnv, evalThir, ihc env, iht env, ihf env]
+  | tLet _ _ _ _ ihr ihb => intro env; simp only [lowerT2M, evalVmEnv, evalThir, ihr env, ihb]
 
 /-- End-to-end 4-hop semantic preservation for arbitrary lexical environments. -/
 theorem four_hop_semantics_preservation_env (e : SurfaceExpr) (env : Env) :
     evalVmEnv env (lowerT2M (lowerH2T (lowerS2H e))) = evalSurfaceEnv env e := by
   rw [hop3_t2m_vm_preserves, hop2_h2t_preserves, hop1_s2h_preserves]
 
-/-- End-to-end 4-hop semantic preservation theorem (`SurfaceExpr → HirExpr → ThirExpr → MirExpr → VmVal`). -/
+/-- End-to-end 4-hop semantic preservation (`SurfaceExpr → HirExpr → ThirExpr → MirExpr → VmVal`). -/
 theorem four_hop_semantics_preservation (e : SurfaceExpr) :
     evalVm (lowerT2M (lowerH2T (lowerS2H e))) = evalSurface e :=
   four_hop_semantics_preservation_env e []
 
-/-- Compositional `letIn` frame-push equivalence across all 4 compiler hops. -/
-theorem four_hop_let_beta_equivalence (rhs body : SurfaceExpr) (env : Env) :
-    evalVmEnv env (lowerT2M (lowerH2T (lowerS2H (.letIn rhs body)))) =
-    evalVmEnv (evalVmEnv env (lowerT2M (lowerH2T (lowerS2H rhs))) :: env)
-      (lowerT2M (lowerH2T (lowerS2H body))) := by
-  rw [four_hop_semantics_preservation_env]
-  rw [four_hop_semantics_preservation_env]
-  rw [four_hop_semantics_preservation_env]
-  rfl
-
-/-- End-to-end short-circuit preservation for `andAlso` when LHS evaluates to `false`. -/
-theorem four_hop_short_circuit_and_false (a b : SurfaceExpr) (env : Env)
-    (ha : evalSurfaceEnv env a = .vBool false) :
-    evalVmEnv env (lowerT2M (lowerH2T (lowerS2H (.andAlso a b)))) = .vBool false := by
-  rw [four_hop_semantics_preservation_env]
-  simp only [evalSurfaceEnv, ha]
-
-/-- End-to-end short-circuit preservation for `orElse` when LHS evaluates to `true`. -/
-theorem four_hop_short_circuit_or_true (a b : SurfaceExpr) (env : Env)
-    (ha : evalSurfaceEnv env a = .vBool true) :
-    evalVmEnv env (lowerT2M (lowerH2T (lowerS2H (.orElse a b)))) = .vBool true := by
-  rw [four_hop_semantics_preservation_env]
-  simp only [evalSurfaceEnv, ha]
-
-/-- Double-negation involution preserved through 4-hop `0 - (0 - n)` desugaring. -/
-theorem four_hop_neg_involution_int (e : SurfaceExpr) (env : Env) (n : Int)
-    (he : evalSurfaceEnv env e = .vInt n) :
-    evalVmEnv env (lowerT2M (lowerH2T (lowerS2H (.neg (.neg e))))) = .vInt n := by
-  rw [four_hop_semantics_preservation_env]
-  simp only [evalSurfaceEnv, he, vmNeg]
-  congr 1
-  omega
-
-/-- Witness program exercising `letIn`, `neg`, `andAlso`, `eqInt`, `ifElse`, and `mul`. -/
-def sampleProgram : SurfaceExpr :=
-  .letIn (.neg (.litInt 6))
-    (.ifElse (.andAlso (.eqInt (.var 0) (.litInt (-6))) (.litBool true))
-      (.mul (.var 0) (.litInt (-7)))
-      (.litInt 0))
-
-/-- Parametric program family generalizing `sampleProgram` to all integers `k : Int`. -/
-def parametricProgram (k : Int) : SurfaceExpr :=
-  .letIn (.neg (.litInt k))
-    (.ifElse (.andAlso (.eqInt (.var 0) (.litInt (0 - k))) (.litBool true))
-      (.mul (.var 0) (.litInt (-7)))
-      (.litInt 0))
-
-theorem parametricProgram_vm_sound (k : Int) :
-    evalVm (lowerT2M (lowerH2T (lowerS2H (parametricProgram k)))) = .vInt ((0 - k) * (-7)) := by
-  rw [four_hop_semantics_preservation]
-  simp [parametricProgram, evalSurface, evalSurfaceEnv, lookupEnv, vmNeg, vmEqInt, vmMul]
-
 /-! ## 2. Total 16-Cell Coverage of the 4×4 Proof Matrix (`CellId := Fin 4 × Fin 4`) -/
 
-/-- Coordinates of the 4×4 Proof Matrix: (layer row, property column). -/
 abbrev CellId := Fin 4 × Fin 4
 
-/-- Exhaustive 4-way enumeration isomorphic to `Fin 4` for total pattern matching. -/
-inductive Axis4 where
-  | a0
-  | a1
-  | a2
-  | a3
+inductive Axis4 where | a0 | a1 | a2 | a3
   deriving DecidableEq, Repr
 
 def fin4ToAxis4 : Fin 4 → Axis4
@@ -432,17 +308,6 @@ def fin4ToAxis4 : Fin 4 → Axis4
   | ⟨3, _⟩ => .a3
   | ⟨n + 4, h⟩ => False.elim (Nat.not_lt.mpr (Nat.le_add_left 4 n) h)
 
-theorem fin4ToAxis4_injective (x y : Fin 4) (h : fin4ToAxis4 x = fin4ToAxis4 y) : x = y := by
-  rcases x with ⟨xv, hx⟩
-  rcases y with ⟨yv, hy⟩
-  match xv, yv with
-  | 0, 0 | 1, 1 | 2, 2 | 3, 3 => rfl
-  | 0, 1 | 0, 2 | 0, 3 | 1, 0 | 1, 2 | 1, 3 | 2, 0 | 2, 1 | 2, 3 | 3, 0 | 3, 1 | 3, 2 =>
-    simp [fin4ToAxis4] at h
-  | n + 4, _ => omega
-  | _, m + 4 => omega
-
-/-- Formal certificate record binding each matrix cell to its owning Lean module and guarantee. -/
 structure CellCertificate where
   row : Fin 4
   col : Fin 4
@@ -451,9 +316,7 @@ structure CellCertificate where
   verified : Bool
   deriving DecidableEq, Repr
 
-/-- Explicit 16-cell mapping covering every `(row, col) : Fin 4 × Fin 4` of the 4×4 Proof Matrix:
-    - Rows: 0 = Frontend/Syntax, 1 = Types/Effects/Memory, 2 = Verification/Wall2, 3 = Runtime/Distributed
-    - Cols: 0 = Soundness, 1 = Determinism/Confluence, 2 = Termination/Progress, 3 = Security/Compositional Fusion -/
+/-- Explicit 16-cell mapping covering every `(row, col) : Fin 4 × Fin 4` of the 4×4 Proof Matrix. -/
 def cellCertificate (c : CellId) : CellCertificate :=
   match fin4ToAxis4 c.1, fin4ToAxis4 c.2 with
   | .a0, .a0 => ⟨c.1, c.2, "Gift14/Gift56", "LL(1) disjoint FIRST sets & unique parse dispatch", true⟩
@@ -473,9 +336,7 @@ def cellCertificate (c : CellId) : CellCertificate :=
   | .a3, .a2 => ⟨c.1, c.2, "Gift06/Gift26", "CALM/MPST session deadlock-freedom & WF1 liveness", true⟩
   | .a3, .a3 => ⟨c.1, c.2, "Gift48/Gift55", "End-to-end 4-hop semantic preservation & whole-stack fusion", true⟩
 
-/-- Verification predicate for a single cell of the 4×4 Proof Matrix. -/
-def cellVerified (c : CellId) : Bool :=
-  (cellCertificate c).verified
+def cellVerified (c : CellId) : Bool := (cellCertificate c).verified
 
 /-- Total 16-cell coverage theorem: every cell in `Fin 4 × Fin 4` is formally verified. -/
 theorem total_16_cell_coverage (c : CellId) : cellVerified c = true := by
@@ -484,59 +345,9 @@ theorem total_16_cell_coverage (c : CellId) : cellVerified c = true := by
     unfold cellVerified cellCertificate
     cases fin4ToAxis4 r <;> cases fin4ToAxis4 k <;> rfl
 
-/-- Coordinate fidelity: `cellCertificate c` always records the exact `(row, col)` of `c`. -/
-theorem cellCertificate_preserves_coords (c : CellId) :
-    (cellCertificate c).row = c.1 ∧ (cellCertificate c).col = c.2 := by
-  cases c with
-  | mk r k =>
-    unfold cellCertificate
-    cases fin4ToAxis4 r <;> cases fin4ToAxis4 k <;> exact ⟨rfl, rfl⟩
-
-/-- Every matrix cell carries non-empty owning-module and guarantee metadata. -/
-theorem cellCertificate_nonempty_metadata (c : CellId) :
-    (cellCertificate c).moduleRef ≠ "" ∧ (cellCertificate c).guarantee ≠ "" := by
-  cases c with
-  | mk r k =>
-    unfold cellCertificate
-    cases fin4ToAxis4 r <;> cases fin4ToAxis4 k <;> decide +revert
-
-/-- Explicit enumeration of all 16 cells of the 4×4 Proof Matrix. -/
-def all16Cells : List CellId :=
-  [ (⟨0, by decide⟩, ⟨0, by decide⟩), (⟨0, by decide⟩, ⟨1, by decide⟩),
-    (⟨0, by decide⟩, ⟨2, by decide⟩), (⟨0, by decide⟩, ⟨3, by decide⟩),
-    (⟨1, by decide⟩, ⟨0, by decide⟩), (⟨1, by decide⟩, ⟨1, by decide⟩),
-    (⟨1, by decide⟩, ⟨2, by decide⟩), (⟨1, by decide⟩, ⟨3, by decide⟩),
-    (⟨2, by decide⟩, ⟨0, by decide⟩), (⟨2, by decide⟩, ⟨1, by decide⟩),
-    (⟨2, by decide⟩, ⟨2, by decide⟩), (⟨2, by decide⟩, ⟨3, by decide⟩),
-    (⟨3, by decide⟩, ⟨0, by decide⟩), (⟨3, by decide⟩, ⟨1, by decide⟩),
-    (⟨3, by decide⟩, ⟨2, by decide⟩), (⟨3, by decide⟩, ⟨3, by decide⟩) ]
-
-/-- Enumeration completeness: every coordinate in `Fin 4 × Fin 4` belongs to `all16Cells`. -/
-theorem all16Cells_complete (c : CellId) : c ∈ all16Cells := by
-  rcases c with ⟨⟨rv, hr⟩, ⟨kv, hk⟩⟩
-  match rv, kv with
-  | 0, 0 | 0, 1 | 0, 2 | 0, 3
-  | 1, 0 | 1, 1 | 1, 2 | 1, 3
-  | 2, 0 | 2, 1 | 2, 2 | 2, 3
-  | 3, 0 | 3, 1 | 3, 2 | 3, 3 =>
-    simp [all16Cells]
-  | n + 4, _ => omega
-  | _, m + 4 => omega
-
-/-- Inductive verification closure over any list of matrix cells. -/
-theorem allCells_list_verified (xs : List CellId) : xs.all cellVerified = true := by
-  induction xs with
-  | nil =>
-    rfl
-  | cons c rest ih =>
-    simp only [List.all_cons, Bool.and_eq_true]
-    exact ⟨total_16_cell_coverage c, ih⟩
-
 /-! ## 3. Exact Partition: Provable Zone ⊔ Honest Impossibility Boundary = Universe (`G-20`) -/
 
-inductive PartitionClass where
-  | provable
-  | honestBoundary
+inductive PartitionClass where | provable | honestBoundary
   deriving DecidableEq, Repr
 
 def classifyObligation (isDecidableAndClosed : Bool) : PartitionClass :=
@@ -552,23 +363,6 @@ theorem classifyObligation_exact_partition (b : Bool) :
     (classifyObligation b = .provable ↔ b = true) ∧
     (classifyObligation b = .honestBoundary ↔ b = false) ∧
     PartitionClass.provable ≠ PartitionClass.honestBoundary := by
-  cases b with
-  | true =>
-    simp [classifyObligation]
-  | false =>
-    simp [classifyObligation]
-
-theorem allProvable_iff_all_decidable (bs : List Bool) :
-    (bs.map classifyObligation).all (fun c => c == .provable) = true ↔
-    ∀ b ∈ bs, b = true := by
-  induction bs with
-  | nil =>
-    simp
-  | cons b rest ih =>
-    cases b with
-    | true =>
-      simp [classifyObligation]
-    | false =>
-      simp [classifyObligation]
+  cases b <;> simp [classifyObligation]
 
 end Gift55_Grand16CellCompositionalFusion

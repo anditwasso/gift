@@ -94,7 +94,7 @@
 //!
 //!   Zero linear-scan lookups (all lookups are O(log n) tree lookups)
 
-use crate::p1_proof_erasure_layout::{FieldLayout, StructLayoutPlan};
+use crate::proof_erasure_layout::{FieldLayout, StructLayoutPlan};
 use crate::stack_bound::MAX_COREM0_STACK_BYTES;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;

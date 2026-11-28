@@ -113,7 +113,7 @@ pub enum FrontendIfcStmt {
 }
 
 /// Compatibility alias preserving `ifc_checker::IfcStmt` without colliding
-/// with `gift_security::p1_ifc_ct_guard::IfcStmt`.
+/// with `gift_security::ifc_ct_guard::IfcStmt`.
 pub type IfcStmt = FrontendIfcStmt;
 
 /// Deterministic diagnostic emitted when an IFC/TINI violation is detected.

@@ -102,9 +102,9 @@ type Order { amount: Int }
 type Phase = Open | Closed
 fn compute(x: Int) -> Int { x + 1 }
 ";
-        let lex_out = crate::v27_unified_lexer::lex(src);
+        let lex_out = crate::unified_lexer::lex(src);
         assert!(lex_out.diagnostics.is_empty());
-        let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+        let cst = crate::unified_cst::parse(&lex_out.tokens);
         assert!(cst.diagnostics.is_empty());
         let hir = lower_program(&cst);
         assert!(
@@ -196,9 +196,9 @@ port fetch_risk_score(account_id: Str) -> Int within 250ms
 port halt_pipeline(reason: Str) -> Never
 port read_verdict(id: Str) -> RuleVerdict
 ";
-        let lex_out = crate::v27_unified_lexer::lex(src);
+        let lex_out = crate::unified_lexer::lex(src);
         assert!(lex_out.diagnostics.is_empty());
-        let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+        let cst = crate::unified_cst::parse(&lex_out.tokens);
         assert!(cst.diagnostics.is_empty());
         let mut hir = lower_program(&cst);
         assert!(
@@ -209,7 +209,7 @@ port read_verdict(id: Str) -> RuleVerdict
         // Also cover an explicit `Result<Int, Str>` Zone C port, verifying direct `Err(...)` return
         hir.items.push(HirItem::Port(super::HirPort {
             name: "query_balance".to_string(),
-            visibility: crate::v27_unified_lexer::Visibility::Public,
+            visibility: crate::unified_lexer::Visibility::Public,
             params: vec![("acct".to_string(), HirType::Str)],
             ret_ty: HirType::Named("Result".to_string(), vec![HirType::Int, HirType::Str]),
             within: None,
@@ -247,9 +247,9 @@ fn transfer(from: Int, to: Int) -> Int ! Ledger, Audit {
 }
 fn compute(x: Int) -> Int { x + 1 }
 ";
-        let lex_out = crate::v27_unified_lexer::lex(src);
+        let lex_out = crate::unified_lexer::lex(src);
         assert!(lex_out.diagnostics.is_empty());
-        let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+        let cst = crate::unified_cst::parse(&lex_out.tokens);
         assert!(cst.diagnostics.is_empty());
         let mut hir = lower_program(&cst);
         assert!(
@@ -260,7 +260,7 @@ fn compute(x: Int) -> Int { x + 1 }
         // Cover empty function body fallback: must emit deterministic type-matched defaults, never `unimplemented!()`
         hir.items.push(HirItem::Fn(super::HirFnDecl {
             name: "empty_order".to_string(),
-            visibility: crate::v27_unified_lexer::Visibility::Public,
+            visibility: crate::unified_lexer::Visibility::Public,
             params: vec![("seed".to_string(), HirType::Int)],
             ret_ty: HirType::Named("Order".to_string(), Vec::new()),
             effects: Vec::new(),
@@ -268,7 +268,7 @@ fn compute(x: Int) -> Int { x + 1 }
         }));
         hir.items.push(HirItem::Fn(super::HirFnDecl {
             name: "empty_phase".to_string(),
-            visibility: crate::v27_unified_lexer::Visibility::Public,
+            visibility: crate::unified_lexer::Visibility::Public,
             params: Vec::new(),
             ret_ty: HirType::Named("Phase".to_string(), Vec::new()),
             effects: Vec::new(),
@@ -528,8 +528,8 @@ always plain_inv { true }
 
 mod gap01_decimal_units_lowering_tests {
     use super::{HirType, emit_rust0, lower_program};
-    use crate::v27_unified_cst::parse;
-    use crate::v27_unified_lexer::lex;
+    use crate::unified_cst::parse;
+    use crate::unified_lexer::lex;
 
     #[test]
     fn lowers_same_unit_scale_aligned_arithmetic_and_emits_checked_i128() {

@@ -19,21 +19,21 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
-use gift_v1_frontend::p1_evolution_doctest_unicode::{
+use gift_v1_frontend::evolution_doctest_unicode::{
     DocTestOrigin, GiftEdition, extract_doctest_blocks, generate_ai_symbol_skeleton,
     migrate_source_lossless,
 };
-use gift_v1_frontend::p1_fast_build_monorepo::{
+use gift_v1_frontend::fast_build_monorepo::{
     CodegenBackend, DEFAULT_DEV_FAST_LATENCY_MS, DevFastProfile, FastLinker, HostOs,
     compute_sysroot_abi_descriptor, emit_dev_fast_cargo_config, select_fast_linker,
 };
-use gift_v1_frontend::p1_interop_lifter_shadow::{
+use gift_v1_frontend::interop_lifter_shadow::{
     LiftOptions, LiftSourceKind, lift_to_gift_skeleton,
 };
-use gift_v1_frontend::p1_mutation_diff_jepsen::{
+use gift_v1_frontend::mutation_diff_jepsen::{
     MutantRecord, MutationTargetSpec, evaluate_mutation_gate,
 };
-use gift_v1_frontend::p1_rust0_workspace_emitter::{
+use gift_v1_frontend::rust0_workspace_emitter::{
     EjectableWorkspaceSpec, emit_ejectable_3zone_workspace,
 };
 use serde::Serialize;

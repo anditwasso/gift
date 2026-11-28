@@ -9,7 +9,7 @@
   - **轮子优先生态与证明复用宪法**：[`WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md`](./WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md)
   - **语言宪法、语义规范与 Wall 2 宪法**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md) · [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) · [`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md) · [`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
   - **关键架构决策记录**：[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) · [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
-  - **核心实现参考源码**：[`perf_zero_alloc_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/perf_zero_alloc_codegen.rs) · [`idiomatic_rust_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/opt/idiomatic_rust_optimizer.rs) · [`proof_erased_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/proof_erased_codegen.rs) · [`mir_ssa_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/opt/mir_ssa_optimizer.rs) · [`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) · [`zone_c_ffi_gate.rs`](../../crates/gift-v1-frontend/src/analysis/security/zone_c_ffi_gate.rs) · [`zone_c_firewall.rs`](../../crates/gift-security/src/zone_c_firewall.rs) · [`det_collections.rs`](../../crates/gift-runtime-ledger/src/collections/det_collections.rs)
+  - **核心实现参考源码**：[`perf_zero_alloc_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/perf_zero_alloc_codegen.rs) · `idiomatic_rust_optimizer.rs` *(superseded & removed)* · [`proof_erased_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/proof_erased_codegen.rs) · [`mir_ssa_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/opt/mir_ssa_optimizer.rs) · [`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/opt/rust_codegen_quality_auditor.rs) · [`zone_c_ffi_gate.rs`](../../crates/gift-v1-frontend/src/analysis/security/zone_c_ffi_gate.rs) · [`zone_c_firewall.rs`](../../crates/gift-security/src/zone_c_firewall.rs) · [`det_collections.rs`](../../crates/gift-runtime-ledger/src/collections/det_collections.rs)
 
 ---
 
@@ -66,7 +66,7 @@ Gift 单主干编译器（Stage 0–6）以**逐字节确定性**与**可预测�
 ### 2.3 `Copy` 自动推断与借用优先签名重写
 
 1. **`Copy` 闭包自动推断**：当记录或枚举类型的所有字段递归满足标量原语或已闭合推导为 `Copy` 的定长值类型、不包含堆所有权集合或独占线性句柄、且单实例体积不超过寄存器/栈拷贝阈值时，发射器 **SHALL** 自动派生 `#[derive(Debug, Clone, Copy, PartialEq, Eq)]` 并采用按值传参，消除无谓的指针间接寻址。
-2. **非 `Copy` 参数借用优先重写**：依据 [`idiomatic_rust_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/opt/idiomatic_rust_optimizer.rs)，对所有未在函数体内发生写变异（`mutated == false`）的只读非 `Copy` 形参，发射器 **MUST** 执行零拷贝签名重写（`String` $\to$ `&str`、`Vec<T>` $\to$ `&[T]`、自有结构体 `T` $\to$ `&T`），并同步消除函数体内多余的 `.clone()` 调用。
+2. **非 `Copy` 参数借用优先重写**：依据 `idiomatic_rust_optimizer.rs` *(superseded & removed)*，对所有未在函数体内发生写变异（`mutated == false`）的只读非 `Copy` 形参，发射器 **MUST** 执行零拷贝签名重写（`String` $\to$ `&str`、`Vec<T>` $\to$ `&[T]`、自有结构体 `T` $\to$ `&T`），并同步消除函数体内多余的 `.clone()` 调用。
 3. **返回值使用强制提示**：所有纯函数及返回 `Result` 的非单元函数 **MUST** 标注 `#[must_use]`，配合实机 `rustc --edition 2024 -C opt-level=3 -D warnings` 阻断静默丢弃计算结果或错误值。
 
 ### 2.4 内联与冷热分支提示策略（`#[inline]` / `#[inline(always)]` / `#[cold]`）
@@ -75,7 +75,7 @@ Gift 单主干编译器（Stage 0–6）以**逐字节确定性**与**可预测�
 
 | 属性提示 | 适用目标与静态触发条件 | 工程目标与约束 |
 | :--- | :--- | :--- |
-| **`#[inline]`** | 跨模块可见的小体量纯辅助函数（[`idiomatic_rust_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/opt/idiomatic_rust_optimizer.rs) 约束：`is_pure && body_lines.len() <= 8`） | 允许跨 Crate 边界内联，同时保留后端在代码体积受限时的决策权。 |
+| **`#[inline]`** | 跨模块可见的小体量纯辅助函数（`idiomatic_rust_optimizer.rs` *(superseded & removed)* 约束：`is_pure && body_lines.len() <= 8`） | 允许跨 Crate 边界内联，同时保留后端在代码体积受限时的决策权。 |
 | **`#[inline(always)]`** | Zone A 热路径单步转移入口（`step_in_place`）与低指令数算术叶子核（[`perf_zero_alloc_codegen.rs`](../../crates/gift-v1-frontend/src/codegen/opt/perf_zero_alloc_codegen.rs) 约束：`inline_leaf_threshold = 12`） | 消除高频状态机循环中的调用帧开销，暴露更多跨过程常量传播与寄存器分配机会。 |
 | **`#[cold]`** | 算术溢出/除零陷阱构造器、Wall 2 运行期守卫拒绝分支、Maranget 异常回退与 Zone C `HostFailure` 错误转换路径 | 指示后端将低概率错误处理块移出热路径指令流，降低分支预测失误率并缩小热循环指令足迹。 |
 

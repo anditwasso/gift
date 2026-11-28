@@ -6,7 +6,7 @@
 //! [`super::synthesize_p1_type_representations`].
 
 use super::*;
-use crate::omega_bitwidth_synth::{OptimalRustInt, ValueInterval};
+use crate::bitwidth_synth::{OptimalRustInt, ValueInterval};
 use crate::{
     Block, EffectDecl, EnumDecl, Expr, FnDecl, Param, Program, RecordDecl, RecordField, Span, Stmt,
     Type,

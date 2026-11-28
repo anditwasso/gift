@@ -560,3 +560,237 @@ fn pos_wall2_verified_receipt_binds_source_cert_policy_and_result() {
     assert_eq!(digest1, digest2);
     assert_ne!(digest1, [0u8; 32]);
 }
+
+// ---------- Chain 4: Lean 4 <-> Golden Vectors <-> Wall 2 Verifier End-to-End Parity ----------
+
+fn load_golden_vectors_json() -> String {
+    let json_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/conformance/lean_rust_golden_vectors.json");
+    std::fs::read_to_string(&json_path).unwrap_or_else(|e| {
+        panic!(
+            "failed to read golden vectors JSON at {}: {e}",
+            json_path.display()
+        )
+    })
+}
+
+fn sha256_bytes_to_lower_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+#[test]
+fn chain4_golden_gfc1_v2_22_opcode_contract_parity() {
+    let raw_json = load_golden_vectors_json();
+    assert!(raw_json.contains("\"vector_id\": \"GV-31\""));
+    assert!(raw_json.contains("\"vector_id\": \"GV-32\""));
+    assert!(raw_json.contains("\"total_canonical_opcodes\": 22"));
+    assert!(raw_json.contains("\"fail_closed_zero_byte\": 0"));
+
+    // 1. Exact cardinality and round-trip parity for all 22 canonical opcodes.
+    assert_eq!(Gfc1Opcode::ALL_22.len(), 22);
+    let expected_names: [(Gfc1Opcode, &str, bool); 22] = [
+        (Gfc1Opcode::Input, "Input", true),
+        (Gfc1Opcode::Rup, "Rup", true),
+        (Gfc1Opcode::Congruence, "Congruence", true),
+        (Gfc1Opcode::Transitivity, "Transitivity", true),
+        (Gfc1Opcode::Symmetry, "Symmetry", true),
+        (Gfc1Opcode::Farkas, "Farkas", true),
+        (Gfc1Opcode::OptExhaust, "OptExhaust", true),
+        (Gfc1Opcode::CollBounds, "CollBounds", true),
+        (Gfc1Opcode::ArithChecked, "ArithChecked", true),
+        (Gfc1Opcode::PolyCone, "PolyCone", true),
+        (Gfc1Opcode::IntervalCert, "IntervalCert", true),
+        (Gfc1Opcode::MapEmpty, "MapEmpty", true),
+        (Gfc1Opcode::MapRoW, "MapRoW", true),
+        (Gfc1Opcode::MapDel, "MapDel", true),
+        (Gfc1Opcode::MapDelta, "MapDelta", true),
+        (Gfc1Opcode::SetAx, "SetAx", true),
+        (Gfc1Opcode::VecPushPop, "VecPushPop", true),
+        (Gfc1Opcode::VecSet, "VecSet", true),
+        (Gfc1Opcode::SliceBound, "SliceBound", true),
+        (Gfc1Opcode::DetOrder, "DetOrder", true),
+        (Gfc1Opcode::SlabUndoInv, "SlabUndoInv", true),
+        (Gfc1Opcode::DevHole, "DevHole", false),
+    ];
+
+    for (idx, &(op, name, strict_allowed)) in expected_names.iter().enumerate() {
+        assert_eq!(Gfc1Opcode::ALL_22[idx], op);
+        assert_eq!(Gfc1Opcode::from_u8(op.as_u8()), Ok(op));
+        let (min_p, max_p) = op.premise_arity();
+        let hex = format!("0x{:02X}", op.as_u8());
+        assert!(
+            raw_json.contains(&format!("\"hex\": \"{hex}\"")),
+            "golden JSON missing opcode hex {hex}"
+        );
+        assert!(
+            raw_json.contains(&format!("\"name\": \"{name}\"")),
+            "golden JSON missing opcode name {name}"
+        );
+        assert!(
+            raw_json.contains(&format!("\"min_premises\": {min_p}")),
+            "golden JSON missing min_premises {min_p} for {name}"
+        );
+        assert!(
+            raw_json.contains(&format!("\"max_premises\": {max_p}")),
+            "golden JSON missing max_premises {max_p} for {name}"
+        );
+        assert!(
+            raw_json.contains(&format!("\"strict_allowed\": {strict_allowed}")),
+            "golden JSON missing strict_allowed={strict_allowed} for {name}"
+        );
+    }
+
+    // 2. Exhaustive 256-byte fail-closed check: 0x00 and every undefined opcode byte rejected.
+    assert_eq!(
+        Gfc1Opcode::from_u8(0x00),
+        Err(CertError::InvalidOpcode(0x00))
+    );
+    let mut accepted_count = 0usize;
+    for byte in 0u8..=u8::MAX {
+        let is_canonical = Gfc1Opcode::ALL_22.iter().any(|op| op.as_u8() == byte);
+        match Gfc1Opcode::from_u8(byte) {
+            Ok(decoded) => {
+                assert!(is_canonical, "non-canonical byte 0x{byte:02X} accepted");
+                assert_eq!(decoded.as_u8(), byte);
+                accepted_count += 1;
+            }
+            Err(CertError::InvalidOpcode(bad)) => {
+                assert!(!is_canonical, "canonical byte 0x{byte:02X} rejected");
+                assert_eq!(bad, byte);
+            }
+            Err(other) => panic!("unexpected error for opcode 0x{byte:02X}: {other:?}"),
+        }
+    }
+    assert_eq!(accepted_count, 22);
+}
+
+#[test]
+fn chain4_golden_target_stack_policy_class1_ceiling_parity() {
+    let raw_json = load_golden_vectors_json();
+    assert!(raw_json.contains("\"vector_id\": \"GV-33\""));
+    assert!(raw_json.contains("\"vector_id\": \"GV-34\""));
+    assert!(raw_json.contains("\"vector_id\": \"GV-35\""));
+    assert!(raw_json.contains("\"error_code\": \"E-LIMIT-STACK-LAW\""));
+
+    // Canonical Class 1 profiles: 64 KiB embedded, 2 MiB Linux, 8 MiB macOS/Linux default.
+    let profiles: [(&str, usize, usize); 3] = [
+        ("embedded_64kib", 64 * 1024, 16 * 1024),
+        ("linux_2mib", 2 * 1024 * 1024, 512 * 1024),
+        ("macos_linux_default_8mib", 8 * 1024 * 1024, 2 * 1024 * 1024),
+    ];
+
+    for (name, thread_stack_bytes, expected_ceiling) in profiles {
+        let over_ceiling = expected_ceiling + 1;
+        assert!(
+            raw_json.contains(&format!("\"name\": \"{name}\"")),
+            "golden JSON missing profile {name}"
+        );
+        assert!(
+            raw_json.contains(&format!("\"thread_stack_bytes\": {thread_stack_bytes}")),
+            "golden JSON missing thread_stack_bytes {thread_stack_bytes}"
+        );
+        assert!(
+            raw_json.contains(&format!("\"expected_ceiling_bytes\": {expected_ceiling}")),
+            "golden JSON missing expected_ceiling_bytes {expected_ceiling}"
+        );
+        assert!(
+            raw_json.contains(&format!("\"rejected_over_ceiling_bytes\": {over_ceiling}")),
+            "golden JSON missing rejected_over_ceiling_bytes {over_ceiling}"
+        );
+
+        let derived = TargetStackPolicy::new(thread_stack_bytes, None);
+        assert_eq!(derived.effective_max_stack_bytes(), Ok(expected_ceiling));
+
+        let exact = TargetStackPolicy::new(thread_stack_bytes, Some(expected_ceiling));
+        assert_eq!(exact.effective_max_stack_bytes(), Ok(expected_ceiling));
+        assert!(
+            verify_rust0_source(
+                "pub fn ok() -> u64 { 1 }",
+                Rust0Config::with_stack_policy(exact, true),
+            )
+            .is_ok()
+        );
+
+        let over = TargetStackPolicy::new(thread_stack_bytes, Some(over_ceiling));
+        assert!(over.effective_max_stack_bytes().is_err());
+        let errs = verify_rust0_source(
+            "pub fn ok() -> u64 { 1 }",
+            Rust0Config::with_stack_policy(over, true),
+        )
+        .expect_err("over-ceiling Class 1 stack policy must fail closed");
+        assert!(
+            errs.iter().any(|e| e.code == "E-LIMIT-STACK-LAW"),
+            "expected E-LIMIT-STACK-LAW for profile {name}, got {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn chain4_golden_gftspan2_domain18_sha256_contract_parity() {
+    use sha2::{Digest, Sha256};
+
+    let raw_json = load_golden_vectors_json();
+    assert!(raw_json.contains("\"vector_id\": \"GV-36\""));
+    assert!(raw_json.contains("\"domain_id\": 18"));
+    assert!(raw_json.contains("\"magic\": \"GFTSPAN2\""));
+    assert!(raw_json.contains("\"algorithm\": \"SHA-256\""));
+    assert!(raw_json.contains("\"domain_tag_ascii\": \"GIFT:GFTSPAN2:FILE:V1\""));
+    assert!(raw_json.contains("\"domain_tag_nul_terminated_len\": 22"));
+
+    let domain_tag: &[u8] = b"GIFT:GFTSPAN2:FILE:V1\0";
+    assert_eq!(domain_tag.len(), 22);
+    assert!(domain_tag.starts_with(b"GIFT:"));
+    assert!(domain_tag.ends_with(b":V1\0"));
+
+    let tag_hex = sha256_bytes_to_lower_hex(domain_tag);
+    assert_eq!(tag_hex, "474946543a4746545350414e323a46494c453a563100");
+    assert!(raw_json.contains(&format!("\"domain_tag_hex\": \"{tag_hex}\"")));
+
+    let payload: &[u8] = b"gift-gftspan2-golden-v1";
+
+    // 1. gift-verifier domain_sha256 framing: u16_le(|D|) || D || u64_le(|payload|) || payload
+    let mut h_verifier = Sha256::new();
+    h_verifier.update((domain_tag.len() as u16).to_le_bytes());
+    h_verifier.update(domain_tag);
+    h_verifier.update((payload.len() as u64).to_le_bytes());
+    h_verifier.update(payload);
+    let verifier_digest: [u8; 32] = h_verifier.finalize().into();
+    let verifier_hex = sha256_bytes_to_lower_hex(&verifier_digest);
+    assert_eq!(
+        verifier_hex,
+        "a95000f61d95154a0ce91ea35e3c2f761cae36fff5bfb7759b15cfce8145f6d7"
+    );
+    assert!(raw_json.contains(&format!(
+        "\"expected_domain_sha256_hex\": \"{verifier_hex}\""
+    )));
+
+    // 2. gift-kernel-checker frame_domain_fields framing:
+    //    u16_le(|D|) || D || u32_le(1) || 0x01 || u32_le(|payload|) || payload
+    let mut h_framed = Sha256::new();
+    h_framed.update((domain_tag.len() as u16).to_le_bytes());
+    h_framed.update(domain_tag);
+    h_framed.update(1u32.to_le_bytes());
+    h_framed.update([0x01u8]);
+    h_framed.update((payload.len() as u32).to_le_bytes());
+    h_framed.update(payload);
+    let framed_digest: [u8; 32] = h_framed.finalize().into();
+    let framed_hex = sha256_bytes_to_lower_hex(&framed_digest);
+    assert_eq!(
+        framed_hex,
+        "29b98e1040808aeccdd7d78603105b85098f02ce4acd72edc534d5b35a19380d"
+    );
+    assert!(raw_json.contains(&format!(
+        "\"expected_framed_field_sha256_hex\": \"{framed_hex}\""
+    )));
+
+    // 3. Domain separation: GFC1 cert digest over identical payload must differ from GFTSPAN2 Domain 18.
+    let gfc1_digest = compute_cert_digest_sha256(payload);
+    assert_ne!(gfc1_digest, verifier_digest);
+    assert_ne!(gfc1_digest, framed_digest);
+}

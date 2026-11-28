@@ -684,7 +684,7 @@ impl LspServer {
         };
 
         let formatted = if crate::detect_surface(src) != crate::Surface::Legacy {
-            let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+            let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
             if frontend.parse_p1_cst(src).is_ok() {
                 crate::format_source(src)
             } else {
@@ -716,10 +716,10 @@ impl LspServer {
         }
         // First derive compact bit-widths and Wall-2 badges via omega_stage6_bitwidth_bridge.
         if let Ok(entity) =
-            gift_v1_frontend::omega_stage6_bitwidth_bridge::parse_omega_entity_intervals(src)
+            gift_v1_frontend::stage6_bitwidth_bridge::parse_omega_entity_intervals(src)
         {
             let wall2_ok =
-                gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src)
+                gift_v1_frontend::stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src)
                     .is_ok();
             return entity
                 .fields
@@ -727,7 +727,7 @@ impl LspServer {
                 .map(|f| {
                     let (hint_line, hint_col) = find_omega_field_hint_position(src, &f.name);
                     let opt =
-                        gift_v1_frontend::omega_bitwidth_synth::synthesize_optimal_int(f.interval);
+                        gift_v1_frontend::bitwidth_synth::synthesize_optimal_int(f.interval);
                     let label = if wall2_ok {
                         format!(
                             ": {} [{}..={}] (Wall2)",
@@ -764,12 +764,12 @@ impl LspServer {
                 .collect();
         }
         // Query the canonical P-1 frontend (`p1_canonical` / `v27_unified_cst`) directly for inline types and Wall-2 badges.
-        let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+        let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
         if let Ok(cst) = frontend.parse_p1_cst(src) {
             let mut hints = Vec::new();
             for item in &cst.items {
                 match item {
-                    gift_v1_frontend::v27_unified_cst::CstItem::Unit(u) => {
+                    gift_v1_frontend::unified_cst::CstItem::Unit(u) => {
                         for f in &u.fields {
                             hints.push(InlayHint {
                                 position: Position::new(
@@ -792,7 +792,7 @@ impl LspServer {
                             });
                         }
                     }
-                    gift_v1_frontend::v27_unified_cst::CstItem::Decide(d) => {
+                    gift_v1_frontend::unified_cst::CstItem::Decide(d) => {
                         if let Some(ret) = &d.ret_ty {
                             hints.push(InlayHint {
                                 position: Position::new(
@@ -812,7 +812,7 @@ impl LspServer {
                             });
                         }
                     }
-                    gift_v1_frontend::v27_unified_cst::CstItem::Fn(f) => {
+                    gift_v1_frontend::unified_cst::CstItem::Fn(f) => {
                         if let Some(ret) = &f.ret_type {
                             hints.push(InlayHint {
                                 position: Position::new(

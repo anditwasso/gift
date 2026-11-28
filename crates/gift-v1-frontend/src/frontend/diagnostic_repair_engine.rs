@@ -24,9 +24,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::v27_unified_cst::ParseDiagnostic;
-use crate::v27_unified_direct_lower::LowerDiagnostic;
-use crate::v27_unified_lexer::{LexDiagnostic, Span};
+use crate::unified_cst::ParseDiagnostic;
+use crate::unified_direct_lower::LowerDiagnostic;
+use crate::unified_lexer::{LexDiagnostic, Span};
 
 /// Versioned schema identifier for the AI 1-step deterministic JSON repair protocol.
 pub const AI_REPAIR_PROTOCOL_SCHEMA: &str = "gift.p1.ai-repair/1";

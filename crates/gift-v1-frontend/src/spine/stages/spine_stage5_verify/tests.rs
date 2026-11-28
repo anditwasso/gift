@@ -554,3 +554,139 @@ fn checked_div_mod_and_bool_eval_behave_soundly() {
     }));
     assert_eq!(eval_bool_expr_on_state(&bool_expr, &env), Some(true));
 }
+
+#[test]
+fn stage5_wall2_22_opcode_gfc1_v2_contract_is_fail_closed() {
+    assert_eq!(WALL2_GFC1_V2_OPCODES.len(), 22);
+    for pair in WALL2_GFC1_V2_OPCODES.windows(2) {
+        assert!(
+            pair[0] < pair[1],
+            "WALL2_GFC1_V2_OPCODES must be strictly ascending: 0x{:02X} vs 0x{:02X}",
+            pair[0],
+            pair[1]
+        );
+    }
+
+    // Non-strict mode accepts all 22 canonical opcodes including DevHole (0xFF).
+    assert_eq!(
+        validate_gfc1_v2_opcode_stream(&WALL2_GFC1_V2_OPCODES, false),
+        Ok(22)
+    );
+
+    // Strict mode accepts all 21 non-DevHole opcodes and unconditionally rejects 0xFF.
+    let strict_21 = &WALL2_GFC1_V2_OPCODES[..21];
+    assert_eq!(validate_gfc1_v2_opcode_stream(strict_21, true), Ok(21));
+    let dev_hole_err = validate_gfc1_v2_opcode_stream(&WALL2_GFC1_V2_OPCODES, true)
+        .expect_err("DevHole (0xFF) must be rejected in strict mode");
+    assert_eq!(dev_hole_err.code, "E-VER-WALL2-REJECTED");
+
+    // 0x00 and undefined opcode bytes fail closed in both strict and non-strict modes.
+    for invalid_byte in [0x00u8, 0x0C, 0x0F, 0x1A, 0x7F, 0xFE] {
+        let strict_err = validate_gfc1_v2_opcode_stream(&[0x01, invalid_byte], true)
+            .expect_err("invalid opcode must fail closed in strict mode");
+        assert_eq!(strict_err.code, "E-VER-WALL2-REJECTED");
+        let lax_err = validate_gfc1_v2_opcode_stream(&[0x01, invalid_byte], false)
+            .expect_err("invalid opcode must fail closed in non-strict mode");
+        assert_eq!(lax_err.code, "E-VER-WALL2-REJECTED");
+    }
+
+    // Hollow empty opcode stream fails closed.
+    let empty_err = validate_gfc1_v2_opcode_stream(&[], true)
+        .expect_err("empty opcode stream must fail closed");
+    assert_eq!(empty_err.code, "E-VER-WALL2-REJECTED");
+}
+
+#[test]
+fn stage5_wall2_domain18_gftspan2_and_gfc1_cert_sha256_alignment() {
+    assert!(verify_wall2_domain_tags_aligned().is_ok());
+    assert_eq!(WALL2_DOMAIN_CERT_V2, b"GIFT:GFC1:V2:CERT\0");
+    assert_eq!(WALL2_DOMAIN_GFTSPAN2_FILE, b"GIFT:GFTSPAN2:FILE:V1\0");
+
+    let payload = b"vault_transfer_v1";
+    let cert_digest_a = compute_wall2_domain_sha256(WALL2_DOMAIN_CERT_V2, payload);
+    let cert_digest_b = compute_wall2_domain_sha256(WALL2_DOMAIN_CERT_V2, payload);
+    let span_digest = compute_wall2_domain_sha256(WALL2_DOMAIN_GFTSPAN2_FILE, payload);
+
+    assert_eq!(cert_digest_a, cert_digest_b);
+    assert_ne!(cert_digest_a, [0u8; 32]);
+    assert_ne!(
+        cert_digest_a, span_digest,
+        "distinct domain tags must produce distinct SHA-256 digests on identical payloads"
+    );
+}
+
+#[test]
+fn stage5_target_stack_policy_threads_without_hardcoded_fallback() {
+    let embedded = Stage5TargetStackPolicy::embedded_core_m0();
+    assert_eq!(embedded.effective_max_stack_bytes(), Ok(16_384));
+    assert_eq!(
+        embedded.to_verifier_cli_args(),
+        Ok(vec![
+            "--thread-stack-bytes".to_string(),
+            "65536".to_string(),
+            "--max-stack-bytes".to_string(),
+            "16384".to_string(),
+        ])
+    );
+
+    // Larger target thread stacks derive >16 KiB step caps without hardcoded 16 KiB clamping.
+    let server = Stage5TargetStackPolicy::new(2 * 1024 * 1024, None);
+    assert_eq!(server.effective_max_stack_bytes(), Ok(524_288));
+
+    let custom = Stage5TargetStackPolicy::new(128 * 1024, Some(32 * 1024));
+    assert_eq!(custom.effective_max_stack_bytes(), Ok(32_768));
+    let budget = custom
+        .to_stack_budget()
+        .expect("valid 128 KiB / 32 KiB policy must convert to StackBudget");
+    assert_eq!(budget.thread_stack_bytes, 131_072);
+    assert_eq!(budget.max_step_stack_bytes, 32_768);
+    assert_eq!(Stage5TargetStackPolicy::from_stack_budget(budget), custom);
+
+    // Class 1 relational law violations must fail closed with E-LIMIT-STACK-LAW.
+    for invalid_policy in [
+        Stage5TargetStackPolicy::new(64 * 1024, Some(16 * 1024 + 1)),
+        Stage5TargetStackPolicy::new(64 * 1024, Some(0)),
+        Stage5TargetStackPolicy::new(0, None),
+        Stage5TargetStackPolicy::new(3, None),
+    ] {
+        let err = invalid_policy
+            .effective_max_stack_bytes()
+            .expect_err("invalid Class 1 stack policy must fail closed");
+        assert_eq!(err.code, "E-LIMIT-STACK-LAW");
+    }
+}
+
+#[test]
+fn verify_program_spine_with_stack_policy_enforces_cross_boundary_contract() {
+    let src = r#"
+        design PolicyVault {
+            state alice: Int = 500;
+            state bob: Int = 500;
+            on Transfer(amt: Int) when alice >= amt {
+                alice = alice -? amt;
+                bob = bob +? amt;
+            }
+            spec must alice >= 0;
+            spec must bob >= 0;
+            spec conserves alice + bob;
+        }
+    "#;
+
+    let program = crate::parse(src).expect("valid policy vault must parse");
+    let server_policy = Stage5TargetStackPolicy::new(128 * 1024, Some(32 * 1024));
+    let verified = verify_program_spine_with_stack_policy(&program, server_policy)
+        .expect("valid vault + valid server TargetStackPolicy must pass");
+    assert!(verified.verified.all_wall2_verified);
+    assert_eq!(verified.stack_policy, server_policy);
+    assert_eq!(verified.effective_max_stack_bytes, 32_768);
+    assert_eq!(verified.gfc1_opcode_count, 22);
+    assert_eq!(verified.gfc1_cert_domain_tag, b"GIFT:GFC1:V2:CERT\0");
+    assert_eq!(verified.gftspan2_domain_tag, b"GIFT:GFTSPAN2:FILE:V1\0");
+
+    // Even for a valid program, an invalid Class 1 stack policy must fail closed.
+    let invalid_policy = Stage5TargetStackPolicy::new(64 * 1024, Some(16 * 1024 + 1));
+    let diags = verify_program_spine_with_stack_policy(&program, invalid_policy)
+        .expect_err("exceeding thread_stack_bytes / 4 must fail closed");
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].code, "E-LIMIT-STACK-LAW");
+}

@@ -20,7 +20,7 @@ use crate::{BinOp, Block, Expr, Program, Span, Stmt, Type};
 /// classification (`ZoneACoreM0` / `ZoneBDistM2` / `ZoneCAppHost`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct P1ThirCheckSummary {
-    pub zone: crate::v27_unified_direct_lower::Eb2ExecutionZone,
+    pub zone: crate::unified_direct_lower::Eb2ExecutionZone,
     pub loop_control_valid: bool,
     pub decide_holes: usize,
     pub effect_ports: Vec<String>,
@@ -2050,9 +2050,9 @@ pub fn check_p1_program_to_thir(
     let decide_holes = source_decide_holes.max(state.ast_decide_holes);
 
     let zone = if state.explicit_zone_a {
-        crate::v27_unified_direct_lower::Eb2ExecutionZone::ZoneACoreM0
+        crate::unified_direct_lower::Eb2ExecutionZone::ZoneACoreM0
     } else {
-        crate::v27_unified_direct_lower::classify_eb2_zone(
+        crate::unified_direct_lower::classify_eb2_zone(
             state.has_dynamic_heap,
             state.uses_host_ffi,
         )
@@ -2094,10 +2094,10 @@ pub fn check_p1_program_to_thir(
 
 /// Performs P-1 Stage 3 static semantic verification and `EB-2` three-zone
 /// classification on Gift P-1 source text by lowering via
-/// [`crate::v27_unified_direct_lower::lower_p1_source_direct`] and delegating
+/// [`crate::unified_direct_lower::lower_p1_source_direct`] and delegating
 /// to [`check_p1_program_to_thir`].
 pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<String>> {
-    match crate::v27_unified_direct_lower::lower_p1_source_direct(source) {
+    match crate::unified_direct_lower::lower_p1_source_direct(source) {
         Ok(program) => check_p1_program_to_thir(&program, source),
         Err(_) => {
             let empty_program = Program {
@@ -2121,7 +2121,7 @@ mod p1_thir_checker_tests {
         P1ThirCheckSummary, check_p1_program_to_thir, check_p1_source_to_thir,
         is_unit_zero_identity_compatible,
     };
-    use crate::v27_unified_direct_lower::Eb2ExecutionZone;
+    use crate::unified_direct_lower::Eb2ExecutionZone;
 
     #[test]
     fn test_p1_loop_control_inside_and_outside_for() {
@@ -2318,7 +2318,7 @@ always non_negative {
     1 >= 0
 }
 "#;
-        let program = crate::v27_unified_direct_lower::lower_p1_source_direct(src)
+        let program = crate::unified_direct_lower::lower_p1_source_direct(src)
             .expect("canonical P-1 source must lower to Program IR");
         let summary = check_p1_program_to_thir(&program, "")
             .expect("typed Program IR must pass P-1 Stage 3 THIR without relying on source text");

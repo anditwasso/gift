@@ -7,12 +7,69 @@ fn compact_patch_for_code(code: &str) -> String {
         format!("fix syntax near span and run `giftc explain {code}`")
     } else if code.starts_with("E-TYP-") {
         format!("align declared types and run `giftc explain {code}`")
+    } else if code.starts_with("E-LIMIT-") {
+        format!("fix `[limits.*]` Class 1 law in `gift.toml` and run `giftc explain {code}`")
     } else if code.starts_with("E-VER-") || code.starts_with("E-INV-") || code.starts_with("E-TOT-")
     {
         format!("strengthen guard/invariant and run `giftc explain {code}`")
     } else {
         format!("inspect span and run `giftc explain {code}`")
     }
+}
+
+const MAX_MANIFEST_ANCESTOR_DEPTH: usize = 64;
+
+fn find_nearest_workspace_manifest(start: &Path) -> Option<PathBuf> {
+    if start.file_name().and_then(|n| n.to_str()) == Some("gift.toml") && start.is_file() {
+        return Some(start.to_path_buf());
+    }
+    let mut dir_opt = if start.is_dir() {
+        Some(start)
+    } else {
+        start.parent()
+    };
+    let mut depth = 0usize;
+    while let Some(dir) = dir_opt {
+        if depth >= MAX_MANIFEST_ANCESTOR_DEPTH {
+            break;
+        }
+        let candidate = dir.join("gift.toml");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        dir_opt = dir.parent();
+        depth += 1;
+    }
+    None
+}
+
+fn validate_workspace_manifest_file(
+    manifest_path: &Path,
+) -> Result<gift_v1_frontend::workspace_manifest::GiftManifest, Vec<String>> {
+    let raw = std::fs::read_to_string(manifest_path).map_err(|e| {
+        vec![format!(
+            "[E-IO-READ] failed to read `{}`: {e}",
+            manifest_path.display()
+        )]
+    })?;
+    let manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(&raw)
+        .map_err(|err| vec![format!("{err} (`{}`)", manifest_path.display())])?;
+    manifest.limits.validate_class1_laws().map_err(|violations| {
+        violations
+            .into_iter()
+            .map(|v| format!("{v} (`{}`)", manifest_path.display()))
+            .collect()
+    })?;
+    Ok(manifest)
+}
+
+fn validate_nearest_workspace_manifest(
+    path: &Path,
+) -> Result<Option<gift_v1_frontend::workspace_manifest::GiftManifest>, Vec<String>> {
+    let Some(manifest_path) = find_nearest_workspace_manifest(path) else {
+        return Ok(None);
+    };
+    validate_workspace_manifest_file(&manifest_path).map(Some)
 }
 
 fn find_first_legacy_location(src: &str) -> (usize, usize) {
@@ -102,7 +159,7 @@ fn collect_real_llm_compact_diagnostics(
     }
 
     let mut compact: Vec<gift_cli::llm_compact_diag::CompactDiagnostic> = Vec::new();
-    let lex_out = gift_v1_frontend::v27_unified_lexer::lex(&src);
+    let lex_out = gift_v1_frontend::unified_lexer::lex(&src);
     for d in &lex_out.diagnostics {
         compact.push(gift_cli::llm_compact_diag::CompactDiagnostic {
             code: d.code.to_string(),
@@ -117,7 +174,7 @@ fn collect_real_llm_compact_diagnostics(
         return Ok(compact);
     }
 
-    let cst = gift_v1_frontend::v27_unified_cst::parse(&lex_out.tokens);
+    let cst = gift_v1_frontend::unified_cst::parse(&lex_out.tokens);
     for d in &cst.diagnostics {
         compact.push(gift_cli::llm_compact_diag::CompactDiagnostic {
             code: d.code.to_string(),
@@ -132,7 +189,7 @@ fn collect_real_llm_compact_diagnostics(
         return Ok(compact);
     }
 
-    let hir = gift_v1_frontend::v27_unified_direct_lower::lower_program(&cst);
+    let hir = gift_v1_frontend::unified_direct_lower::lower_program(&cst);
     for d in &hir.diagnostics {
         compact.push(gift_cli::llm_compact_diag::CompactDiagnostic {
             code: d.code.to_string(),
@@ -148,7 +205,7 @@ fn collect_real_llm_compact_diagnostics(
     }
 
     if surface == gift_cli::Surface::Unified {
-        let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+        let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
         if let Err(errs) = frontend.check_p1_end_to_end(&file_label, &src) {
             for err_line in errs {
                 compact.push(parse_formatted_diag_line(&file_label, &err_line));
@@ -203,6 +260,37 @@ fn handle_check(args: &[String]) -> ExitCode {
         write_stderr_line("error: missing <file.gift> argument for `giftc check`");
         return GiftExitCode::UsageOrIo.to_exit_code();
     };
+
+    if let Err(manifest_errs) = validate_nearest_workspace_manifest(&file_path) {
+        if llm_compact {
+            let file_label = file_path.display().to_string();
+            let diags: Vec<gift_cli::llm_compact_diag::CompactDiagnostic> = manifest_errs
+                .iter()
+                .map(|line| parse_formatted_diag_line(&file_label, line))
+                .collect();
+            let rendered = gift_cli::llm_compact_diag::render_llm_compact_batch(&diags);
+            let _ = write_stdout_line(&rendered);
+        } else if json {
+            let diags: Vec<CliDiagnosticEntry> = manifest_errs
+                .iter()
+                .map(|e| CliDiagnosticEntry::new("E-LIMIT-CLASS1-VIOLATION", "error", e.clone()))
+                .collect();
+            let payload = serde_json::json!({
+                "ok": false,
+                "file": file_path.display().to_string(),
+                "errors": manifest_errs,
+            });
+            match wrap_json_envelope_err("check", payload, diags) {
+                Ok(rendered) => {
+                    let _ = write_stdout_line(&rendered);
+                }
+                Err((_, msg)) => write_stderr_line(&msg),
+            }
+        } else {
+            write_stderr_line(&manifest_errs.join("\n"));
+        }
+        return GiftExitCode::Failure.to_exit_code();
+    }
 
     if p1_pipeline {
         let source = match std::fs::read_to_string(&file_path) {
@@ -337,6 +425,11 @@ fn handle_run(args: &[String]) -> ExitCode {
         return GiftExitCode::UsageOrIo.to_exit_code();
     };
 
+    if let Err(manifest_errs) = validate_nearest_workspace_manifest(&file_path) {
+        write_stderr_line(&manifest_errs.join("\n"));
+        return GiftExitCode::Failure.to_exit_code();
+    }
+
     let run_res = cmd_run(&file_path, fuel);
     match run_res {
         Ok(result) => match write_stdout_line(&result.to_string()) {
@@ -399,6 +492,10 @@ fn handle_build(args: &[String]) -> ExitCode {
 
     let target_dir = out_dir.unwrap_or_else(|| PathBuf::from("gift_out"));
     if let Some(manifest) = workspace_manifest {
+        if let Err(manifest_errs) = validate_workspace_manifest_file(&manifest) {
+            write_stderr_line(&manifest_errs.join("\n"));
+            return GiftExitCode::Failure.to_exit_code();
+        }
         return match cmd_build_workspace(&manifest, &target_dir) {
             Ok(files) => {
                 for f in files {
@@ -418,6 +515,11 @@ fn handle_build(args: &[String]) -> ExitCode {
         write_stderr_line("error: missing <file.gift> argument for `giftc build`");
         return GiftExitCode::UsageOrIo.to_exit_code();
     };
+
+    if let Err(manifest_errs) = validate_nearest_workspace_manifest(&file_path) {
+        write_stderr_line(&manifest_errs.join("\n"));
+        return GiftExitCode::Failure.to_exit_code();
+    }
 
     let build_res = cmd_build(&file_path, &target_dir);
     match build_res {
@@ -452,6 +554,10 @@ fn handle_verify(args: &[String]) -> ExitCode {
     };
 
     let proof_path = PathBuf::from(proof_arg);
+    if let Err(manifest_errs) = validate_nearest_workspace_manifest(&proof_path) {
+        write_stderr_line(&manifest_errs.join("\n"));
+        return GiftExitCode::Failure.to_exit_code();
+    }
     match cmd_verify_gfc1(&proof_path) {
         Ok(receipt_json) => {
             let enveloped = wrap_raw_json_str_envelope("verify", true, &receipt_json);
@@ -790,6 +896,18 @@ fn sanitize_identifier(raw: &str, fallback: &str) -> String {
 }
 
 fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, String)> {
+    let mut manifests_to_validate: BTreeSet<PathBuf> = BTreeSet::new();
+    for input in &parsed.inputs {
+        if let Some(manifest_path) = find_nearest_workspace_manifest(input) {
+            manifests_to_validate.insert(manifest_path);
+        }
+    }
+    for manifest_path in manifests_to_validate {
+        if let Err(manifest_errs) = validate_workspace_manifest_file(&manifest_path) {
+            return Err((GiftExitCode::Failure as u8, manifest_errs.join("\n")));
+        }
+    }
+
     let files = collect_gift_source_files(&parsed.inputs)
         .map_err(|e| (GiftExitCode::Failure as u8, e))?;
     let crate_name = parsed
@@ -1010,6 +1128,52 @@ fn settle(o: Order) -> Int {
             handle_spine(&["check".to_string(), lp]),
             ExitCode::FAILURE
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nearest_workspace_manifest_enforces_class1_laws_on_check() {
+        let dir = std::env::temp_dir().join(format!(
+            "gift_cli_manifest_class1_laws_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src_dir = dir.join("src");
+        std::fs::create_dir_all(&src_dir).expect("create temp src dir");
+
+        let gift_file = src_dir.join("main.gift");
+        std::fs::write(&gift_file, "fn main() -> Int {\n    42\n}\n").expect("write main.gift");
+
+        let invalid_toml = r#"[package]
+name = "demo"
+version = "0.1.0"
+
+[limits.observe]
+ring_cap = 30
+"#;
+        let manifest_path = dir.join("gift.toml");
+        std::fs::write(&manifest_path, invalid_toml).expect("write invalid gift.toml");
+
+        let errs = validate_nearest_workspace_manifest(&gift_file)
+            .expect_err("invalid ring_cap must violate Class 1 laws");
+        assert!(
+            errs.iter().any(|e| e.contains("E-LIMIT-CLASS1-VIOLATION")),
+            "expected E-LIMIT-CLASS1-VIOLATION, got: {errs:?}"
+        );
+        let gp = gift_file.to_string_lossy().to_string();
+        assert_eq!(handle_check(&[gp.clone()]), ExitCode::FAILURE);
+
+        let valid_toml = r#"[package]
+name = "demo"
+version = "0.1.0"
+
+[limits.observe]
+ring_cap = 128
+"#;
+        std::fs::write(&manifest_path, valid_toml).expect("write valid gift.toml");
+        assert!(validate_nearest_workspace_manifest(&gift_file).is_ok());
+        assert_eq!(handle_check(&[gp]), ExitCode::SUCCESS);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

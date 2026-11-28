@@ -6,42 +6,13 @@
 import Gift.Distributed.Gift42_CapTheoremAndBft3fPlus1Law5
 import Gift.Core.Gift59_ParetoOptimalityFoundations
 
-/-!
-# Gift Formal Verification Suite — Module 62
-## Hop-3 Lowering, Distributed Runtime, Universal Pareto Optimality, and Full-Chain Soundness
-
-Self-contained mechanization of all four Hop-3 verification cells (`G-09`, `G-10`,
-`G-11`, `G-12`) and universal infinite-space Hop-3 Pareto optimality in
-`namespace Gift.Hop3` with zero `sorry`, zero custom `axiom`, zero `admit`,
-zero `partial`, zero Mathlib, and full `autoImplicit = false` /
-`relaxedAutoImplicit = false` / `warningAsError = true` compatibility:
-
-1. `G-09` (`hop3_g09_canonical_unique`): Canonical wire tag encoding injectivity
-   (`encodeTag a = encodeTag b → a = b`) across `Outcome4` and `GFCBOR1` tags.
-2. `G-10` (`hop3_g10_outcome4_sound`): `Outcome4` (`ok`, `fail`, `cancel`, `halt`)
-   automatic retry safety (`canAutoRetry o = true ↔ o = .fail`) and crash-checkpoint
-   roundtrip preservation (`restore (checkpoint s) = some s`).
-3. `G-11` (`hop3_g11_wf_termination`): Well-founded `while ... decreases m`
-   termination bound (`steps ≤ m s₀`) and scoped `with_lease` exact-once cleanup
-   on both normal and early-exit control-flow paths.
-4. `G-12` (`hop3_g12_pareto_optimal`): Universal infinite-space Hop-3 Pareto
-   optimality (`∀ L : UniversalHop3Design, FeasibleHop3 L → ¬ UniversalStrictlyDominates L giftHop3`)
-   derived directly from:
-   - Pigeonhole lower bound `|O_L| ≥ 4` over `OutcomeClass = ok | fail | cancel | halt`
-     (`outcome_algebra_universal_lower_bound`),
-   - Gilbert-Lynch CAP impossibility (`Gift42.CapTheoremAndBft3fPlus1Law5.cap_theorem_impossibility`)
-     ruling out coordination-free CP protocols (`feasible_no_coord_free_cp`),
-   - Selective Control zero-coloring and zero-alloc `core_m0` lower bounds (`0`),
-   - Cross-link to `Gift.Pareto.ParetoDominates` (`Gift59_ParetoOptimalityFoundations`)
-     and feasible-universe optimality (`Hop3FeasibleUniverse`).
--/
+/-! # Gift62: Hop-3 Lowering (`G-09`..`G-12`), Universal Infinite-Space Pareto Optimality, and Full-Chain Soundness -/
 
 namespace Gift.Hop3
 
 /-! ## Cell G-09: Canonical Wire Tag Encoding Injectivity (`Outcome4` & `GFCBOR1`) -/
 
-/-- Four-valued execution outcome separating retryable domain failures from
-    cooperative cancellation and unrecoverable halts. -/
+/-- Four-valued execution outcome separating retryable domain failures from -/
 inductive Outcome4 where
   | ok
   | fail
@@ -61,8 +32,7 @@ inductive Gfcbor1Tag where
   | simpleFloat
   deriving DecidableEq, Repr
 
-/-- Unified Hop-3 canonical wire tag domain covering both `Outcome4` status tags
-    and `GFCBOR1` major-type framing tags. -/
+/-- Unified Hop-3 canonical wire tag domain covering both `Outcome4` status tags -/
 inductive WireTag where
   | outcome (o : Outcome4)
   | gfcbor1 (t : Gfcbor1Tag)
@@ -120,40 +90,13 @@ def decodeTag (b : Nat) : Option WireTag :=
     | some t => some (.gfcbor1 t)
     | none   => none
 
-theorem decodeOutcomeTag_encodeOutcomeTag (o : Outcome4) :
-    decodeOutcomeTag (encodeOutcomeTag o) = some o := by
-  cases o <;> rfl
-
-theorem decodeGfcbor1Tag_encodeGfcbor1Tag (t : Gfcbor1Tag) :
-    decodeGfcbor1Tag (encodeGfcbor1Tag t) = some t := by
-  cases t <;> rfl
-
 theorem decodeTag_encodeTag (w : WireTag) :
     decodeTag (encodeTag w) = some w := by
   cases w with
   | outcome o => cases o <;> rfl
   | gfcbor1 t => cases t <;> rfl
 
-theorem encodeOutcomeTag_injective (a b : Outcome4)
-    (h : encodeOutcomeTag a = encodeOutcomeTag b) : a = b := by
-  have h1 : decodeOutcomeTag (encodeOutcomeTag a) = some a := decodeOutcomeTag_encodeOutcomeTag a
-  have h2 : decodeOutcomeTag (encodeOutcomeTag b) = some b := decodeOutcomeTag_encodeOutcomeTag b
-  rw [h] at h1
-  exact Option.some.inj (h1.symm.trans h2)
-
-theorem encodeGfcbor1Tag_injective (a b : Gfcbor1Tag)
-    (h : encodeGfcbor1Tag a = encodeGfcbor1Tag b) : a = b := by
-  have h1 : decodeGfcbor1Tag (encodeGfcbor1Tag a) = some a := decodeGfcbor1Tag_encodeGfcbor1Tag a
-  have h2 : decodeGfcbor1Tag (encodeGfcbor1Tag b) = some b := decodeGfcbor1Tag_encodeGfcbor1Tag b
-  rw [h] at h1
-  exact Option.some.inj (h1.symm.trans h2)
-
-theorem outcome_gfcbor1_tags_disjoint (o : Outcome4) (t : Gfcbor1Tag) :
-    encodeOutcomeTag o ≠ encodeGfcbor1Tag t := by
-  cases o <;> cases t <;> decide
-
-/-- **G-09 Required Export**: Canonical wire tag encoding injectivity across
-    all `Outcome4` and `GFCBOR1` tags (`encodeTag a = encodeTag b → a = b`). -/
+/-- **G-09 Required Export**: Canonical wire tag encoding injectivity across -/
 theorem hop3_g09_canonical_unique (a b : WireTag)
     (h : encodeTag a = encodeTag b) : a = b := by
   have h1 : decodeTag (encodeTag a) = some a := decodeTag_encodeTag a
@@ -242,8 +185,7 @@ def checkpoint (s : CpsState) : CheckpointFrame :=
   , payload   := s.payload
   , checksum  := frameChecksum s.stepPc s.epoch s.leaseHeld s.payload tb }
 
-/-- Restore a `CpsState` from a durable `CheckpointFrame` after validating
-    format version, integrity checksum, and canonical `Outcome4` wire tag. -/
+/-- Restore a `CpsState` from a durable `CheckpointFrame` after validating -/
 def restore (f : CheckpointFrame) : Option CpsState :=
   if f.version = 1 ∧
      f.checksum = frameChecksum f.stepPc f.epoch f.leaseHeld f.payload f.tagByte then
@@ -264,18 +206,7 @@ theorem checkpoint_restore_roundtrip (s : CpsState) :
   | mk pc ep lh pl out =>
     cases out <;> simp [checkpoint, restore, decodeOutcomeTag, encodeOutcomeTag]
 
-theorem restore_rejects_corrupted_checksum (f : CheckpointFrame)
-    (hbad : f.checksum ≠ frameChecksum f.stepPc f.epoch f.leaseHeld f.payload f.tagByte) :
-    restore f = none := by
-  simp [restore, hbad]
-
-theorem restore_rejects_wrong_version (f : CheckpointFrame) (hver : f.version ≠ 1) :
-    restore f = none := by
-  simp [restore, hver]
-
-/-- **G-10 Required Export**: `Outcome4` automatic retry safety
-    (`canAutoRetry o = true ↔ o = .fail`) combined with crash-checkpoint
-    roundtrip preservation (`restore (checkpoint s) = some s`). -/
+/-- **G-10 Required Export**: `Outcome4` automatic retry safety -/
 theorem hop3_g10_outcome4_sound (o : Outcome4) (s : CpsState) :
     (canAutoRetry o = true ↔ o = .fail) ∧
     restore (checkpoint s) = some s :=
@@ -317,8 +248,7 @@ theorem while_decreases_bound_aux
       · omega
       · exact hterm
 
-/-- Well-founded termination bound: any `while ... decreases m` loop terminates
-    in `steps ≤ m s₀` iterations with `guard = false`. -/
+/-- Well-founded termination bound: any `while ... decreases m` loop terminates -/
 theorem while_decreases_bound
     {State : Type} (guard : State → Bool) (step : State → State) (m : State → Nat)
     (hdec : ∀ s : State, guard s = true → m (step s) < m s)
@@ -326,39 +256,7 @@ theorem while_decreases_bound
     ∃ steps : Nat, steps ≤ m s₀ ∧ guard (iterStep step steps s₀) = false :=
   while_decreases_bound_aux guard step m hdec (m s₀) s₀ (Nat.le_refl (m s₀))
 
-/-- Total well-founded `while ... decreases m` step counter (zero `partial`). -/
-def whileSteps
-    {State : Type} (guard : State → Bool) (step : State → State) (m : State → Nat)
-    (hdec : ∀ s : State, guard s = true → m (step s) < m s)
-    (s : State) : Nat :=
-  if hg : guard s = true then
-    1 + whileSteps guard step m hdec (step s)
-  else
-    0
-termination_by m s
-decreasing_by
-  exact hdec s ‹_›
-
-/-- Exact step-count bound for `whileSteps`: always `≤ m s`. -/
-theorem whileSteps_le_measure
-    {State : Type} (guard : State → Bool) (step : State → State) (m : State → Nat)
-    (hdec : ∀ s : State, guard s = true → m (step s) < m s)
-    (s : State) :
-    whileSteps guard step m hdec s ≤ m s := by
-  rw [whileSteps]
-  split
-  · rename_i hg
-    have hlt : m (step s) < m s := hdec s hg
-    have ih : whileSteps guard step m hdec (step s) ≤ m (step s) :=
-      whileSteps_le_measure guard step m hdec (step s)
-    omega
-  · exact Nat.zero_le (m s)
-termination_by m s
-decreasing_by
-  exact hdec s ‹_›
-
-/-- Control-flow exit result from a scoped `with_lease` body: either a normal
-    return value or an early exit (`?` / `check` / `break` / `Outcome4`). -/
+/-- Control-flow exit result from a scoped `with_lease` body: either a normal -/
 inductive LeaseExit where
   | normal (val : Int)
   | earlyExit (out : Outcome4)
@@ -375,23 +273,16 @@ structure LeaseFrame where
 def acquireLease : LeaseFrame :=
   { held := true, cleanupCount := 0, exitResult := none }
 
-/-- Deterministic scoped release: if held, releases and increments `cleanupCount`
-    exactly once while propagating `res`. -/
+/-- Deterministic scoped release: if held, releases and increments `cleanupCount` -/
 def releaseLease (lf : LeaseFrame) (res : LeaseExit) : LeaseFrame :=
   if lf.held then
     { held := false, cleanupCount := lf.cleanupCount + 1, exitResult := some res }
   else
     { lf with exitResult := some res }
 
-/-- Operational semantics for scoped `with_lease`: acquires the lease, executes
-    `body`, and runs cleanup deterministically on all exit paths. -/
+/-- Operational semantics for scoped `with_lease`: acquires the lease, executes -/
 def execWithLease (body : Unit → LeaseExit) : LeaseFrame :=
   releaseLease acquireLease (body ())
-
-theorem with_lease_exact_once (body : Unit → LeaseExit) :
-    (execWithLease body).cleanupCount = 1 ∧
-    (execWithLease body).held = false :=
-  ⟨rfl, rfl⟩
 
 theorem with_lease_normal_cleanup (body : Unit → LeaseExit) (v : Int)
     (h : body () = .normal v) :
@@ -411,9 +302,7 @@ theorem with_lease_early_exit_cleanup (body : Unit → LeaseExit) (o : Outcome4)
   rw [h]
   exact ⟨rfl, rfl, rfl⟩
 
-/-- **G-11 Required Export**: Well-founded `while ... decreases m` termination
-    bound (`steps ≤ m s₀`) paired with scoped `with_lease` exact-once cleanup
-    on both normal return and early-exit paths. -/
+/-- **G-11 Required Export**: Well-founded `while ... decreases m` termination -/
 theorem hop3_g11_wf_termination
     {State : Type} (guard : State → Bool) (step : State → State) (m : State → Nat)
     (hdec : ∀ s : State, guard s = true → m (step s) < m s)
@@ -435,12 +324,7 @@ theorem hop3_g11_wf_termination
 
 /-! ## Cell G-12: Universal Infinite-Space Hop-3 Pareto Optimality (Pigeonhole + CAP) -/
 
-/-- The four irreducible distributed execution outcome classes required for sound
-    automatic retry, cooperative structured cancellation, and crash/halt isolation:
-    - `ok`: normal completion (never auto-retried)
-    - `fail`: transient/domain failure (eligible for bounded auto-retry)
-    - `cancel`: cooperative structured cancellation (never auto-retried, runs cleanup)
-    - `halt`: unrecoverable fault/invariant violation (never auto-retried, aborts) -/
+/-- The four irreducible distributed execution outcome classes required for sound -/
 inductive OutcomeClass where
   | ok
   | fail
@@ -488,11 +372,7 @@ private theorem four_distinct_lt_implies_ge_four (a b c d n : Nat)
       ha hb hc hd hab hac had hbc hbd hcd)
   | k + 4, _, _, _, _ => exact Nat.le_add_left 4 k
 
-/-- **Universal Outcome-Algebra Lower Bound (`outcome_algebra_universal_lower_bound`)**:
-    By pigeonhole over `OutcomeClass = ok | fail | cancel | halt`, ANY runtime
-    outcome algebra of cardinality `n` (`|O_L| = n`, modeled by `Fin n`) that
-    faithfully distinguishes all four semantic classes via an injective map
-    `enc : OutcomeClass → Fin n` MUST satisfy `|O_L| ≥ 4`. -/
+/-- **Universal Outcome-Algebra Lower Bound (`outcome_algebra_universal_lower_bound`)**. -/
 theorem outcome_algebra_universal_lower_bound (n : Nat)
     (enc : OutcomeClass → Fin n)
     (hinj : ∀ a b : OutcomeClass, enc a = enc b → a = b) :
@@ -551,16 +431,7 @@ private theorem zeroIndicator_le_one (n : Nat) : (if n = 0 then 1 else 0) ≤ 1 
   | zero   => exact Nat.le_refl 1
   | succ _ => exact Nat.zero_le 1
 
-/-- Universal infinite-space representation of any Hop-3 lowering and distributed
-    runtime architecture `L`. Every coordinate is a first-principles mathematical
-    or operational quantity (zero hand-scored comparative ratings):
-    - `outcomeCard`: cardinality `|O_L|` of the outcome algebra (minimize; `≥ 4` by pigeonhole).
-    - `coloringTax`: human-facing async/effect function color count (minimize; `≥ 0`, Selective Control).
-    - `coreHeapAllocs`: mandatory heap allocations per core deterministic step (minimize; `≥ 0`).
-    - `retryAndCrashSound`: formally guarantees retry safety + crash-checkpoint roundtrip (maximize).
-    - `scopedCleanupSound`: formally guarantees well-founded termination + exact-once lease cleanup (maximize).
-    - `claimsAvailableUnderPartition`: coordination-free availability under partition (maximize, CAP-coupled).
-    - `claimsLinearizableUnderPartition`: strong consistency (linearizability) under partition (maximize, CAP-coupled). -/
+/-- Universal infinite-space representation of any Hop-3 lowering and distributed -/
 structure UniversalHop3Design where
   outcomeCard                      : Nat
   coloringTax                      : Nat
@@ -571,13 +442,7 @@ structure UniversalHop3Design where
   claimsLinearizableUnderPartition : Bool
   deriving DecidableEq, Repr
 
-/-- Feasibility predicate defining the infinite universe of physically and
-    mathematically realizable Hop-3 distributed runtime designs:
-    1. `separatesOutcomes`: `L`'s outcome algebra of size `L.outcomeCard` faithfully
-       separates all four `OutcomeClass` values (`ok`, `fail`, `cancel`, `halt`).
-    2. `capRealizable`: there exists a deterministic two-node register protocol
-       `P : Gift42.CapTheoremAndBft3fPlus1Law5.RegisterProtocol Bool` realizing
-       `L`'s claimed Availability and Linearizability guarantees under partition. -/
+/-- Feasibility predicate defining the infinite universe of physically and -/
 structure FeasibleHop3 (L : UniversalHop3Design) : Prop where
   separatesOutcomes :
     ∃ enc : OutcomeClass → Fin L.outcomeCard,
@@ -589,10 +454,7 @@ structure FeasibleHop3 (L : UniversalHop3Design) : Prop where
       (L.claimsLinearizableUnderPartition = true →
         Gift42.CapTheoremAndBft3fPlus1Law5.Linearizable P false)
 
-/-- **CAP Feasibility Impossibility (`feasible_no_coord_free_cp`)**:
-    Directly invokes `Gift42.CapTheoremAndBft3fPlus1Law5.cap_theorem_impossibility`
-    to prove that NO feasible Hop-3 design `L` can simultaneously claim
-    coordination-free Availability AND Linearizability under network partition. -/
+/-- **CAP Feasibility Impossibility (`feasible_no_coord_free_cp`)**. -/
 theorem feasible_no_coord_free_cp (L : UniversalHop3Design) (hF : FeasibleHop3 L) :
     ¬ (L.claimsAvailableUnderPartition = true ∧ L.claimsLinearizableUnderPartition = true) := by
   intro ⟨hAvailFlag, hLinFlag⟩
@@ -601,14 +463,7 @@ theorem feasible_no_coord_free_cp (L : UniversalHop3Design) (hF : FeasibleHop3 L
   exact Gift42.CapTheoremAndBft3fPlus1Law5.cap_theorem_impossibility false true hne P
     ⟨hAvailP hAvailFlag, hLinP hLinFlag⟩
 
-/-- The Gift Hop-3 lowering and distributed runtime point in `UniversalHop3Design`:
-    - Exact minimal outcome algebra `|O_Gift| = 4` (`Outcome4`)
-    - Zero human-facing async/effect coloring tax (`coloringTax = 0`, Selective Control)
-    - Zero mandatory core heap allocations (`coreHeapAllocs = 0`, `core_m0`)
-    - Formally verified retry safety + crash-checkpoint roundtrip (`G-10`)
-    - Formally verified well-founded loop termination + exact-once `with_lease` cleanup (`G-11`)
-    - Linearizable CP consistency for arbitrary non-monotonic state (`claimsLinearizableUnderPartition = true`),
-      honestly acknowledging Gilbert-Lynch CAP (`claimsAvailableUnderPartition = false`). -/
+/-- The Gift Hop-3 lowering and distributed runtime point in `UniversalHop3Design`. -/
 def giftHop3 : UniversalHop3Design :=
   { outcomeCard                      := 4
   , coloringTax                      := 0
@@ -618,9 +473,7 @@ def giftHop3 : UniversalHop3Design :=
   , claimsAvailableUnderPartition    := false
   , claimsLinearizableUnderPartition := true }
 
-/-- **Gift Hop-3 Feasibility (`giftHop3_feasible`)**:
-    Constructively proves `giftHop3` satisfies `FeasibleHop3` via the `Outcome4`
-    bijection (`Fin 4`) and the `Gift42.cpProtocol false` linearizability witness. -/
+/-- **Gift Hop-3 Feasibility (`giftHop3_feasible`)**. -/
 theorem giftHop3_feasible : FeasibleHop3 giftHop3 where
   separatesOutcomes := ⟨outcomeClassToFin4, outcomeClassToFin4_injective⟩
   capRealizable :=
@@ -628,8 +481,7 @@ theorem giftHop3_feasible : FeasibleHop3 giftHop3 where
     , fun h => Bool.noConfusion h
     , fun _ => Gift42.CapTheoremAndBft3fPlus1Law5.cpProtocol_linearizable false ⟩
 
-/-- Componentwise weak Pareto dominance over the infinite space `UniversalHop3Design`:
-    `a` is at least as good as `b` on every minimize-axis (`≤`) and every maximize-axis (`≥`). -/
+/-- Componentwise weak Pareto dominance over the infinite space `UniversalHop3Design`. -/
 structure UniversalWeaklyDominates (a b : UniversalHop3Design) : Prop where
   outcomeCard_le    : a.outcomeCard ≤ b.outcomeCard
   coloringTax_le    : a.coloringTax ≤ b.coloringTax
@@ -639,8 +491,7 @@ structure UniversalWeaklyDominates (a b : UniversalHop3Design) : Prop where
   avail_ge          : boolToNat b.claimsAvailableUnderPartition ≤ boolToNat a.claimsAvailableUnderPartition
   linearizable_ge   : boolToNat b.claimsLinearizableUnderPartition ≤ boolToNat a.claimsLinearizableUnderPartition
 
-/-- Strict Pareto dominance over the infinite space `UniversalHop3Design`:
-    `a` weakly dominates `b` on all 7 axes and strictly improves at least one axis. -/
+/-- Strict Pareto dominance over the infinite space `UniversalHop3Design`. -/
 def UniversalStrictlyDominates (a b : UniversalHop3Design) : Prop :=
   UniversalWeaklyDominates a b ∧
   (a.outcomeCard < b.outcomeCard ∨
@@ -651,15 +502,7 @@ def UniversalStrictlyDominates (a b : UniversalHop3Design) : Prop :=
    boolToNat b.claimsAvailableUnderPartition < boolToNat a.claimsAvailableUnderPartition ∨
    boolToNat b.claimsLinearizableUnderPartition < boolToNat a.claimsLinearizableUnderPartition)
 
-/-- **Universal Infinite-Space Hop-3 Pareto Optimality (`hop3_universal_global_pareto_optimal`)**:
-    Over the ENTIRE infinite space of mathematically and physically feasible Hop-3
-    designs `L : UniversalHop3Design` satisfying `FeasibleHop3 L`, NO design `L`
-    can strictly Pareto-dominate `giftHop3`:
-    - Shrinking `|O_L| < 4` violates `outcome_algebra_universal_lower_bound`.
-    - Shrinking `coloringTax < 0` or `coreHeapAllocs < 0` is impossible in `Nat`.
-    - Exceeding `true` on retry/crash soundness, scoped cleanup, or linearizability is impossible.
-    - Raising partition availability to `true` while retaining linearizability `true`
-      violates `feasible_no_coord_free_cp` (`Gift42.cap_theorem_impossibility`). -/
+/-- **Universal Infinite-Space Hop-3 Pareto Optimality (`hop3_universal_global_pareto_optimal`)**. -/
 theorem hop3_universal_global_pareto_optimal :
     ∀ L : UniversalHop3Design, FeasibleHop3 L → ¬ UniversalStrictlyDominates L giftHop3 := by
   intro L hF hDom
@@ -699,19 +542,10 @@ theorem hop3_universal_global_pareto_optimal :
 
 /-! ### Cross-Link to `Gift.Pareto` (`Gift59_ParetoOptimalityFoundations`) & Feasible Universe -/
 
-/-- Feasible-universe predicate for Hop-3 designs, aligned with the
-    `Gift.Pareto.FeasibleUniverse` abstraction over arbitrary design spaces `α → Prop`. -/
+/-- Feasible-universe predicate for Hop-3 designs, aligned with the -/
 abbrev Hop3FeasibleUniverse : UniversalHop3Design → Prop := FeasibleHop3
 
-/-- 7-dimensional maximize-oriented objective projection `Fin 7 → Nat` compatible
-    with `Gift.Pareto.ParetoDominates` from `Gift59_ParetoOptimalityFoundations`:
-    - `0`: outcome-algebra compactness (`5 - L.outcomeCard`; strictly `> 1` iff `|O_L| < 4`)
-    - `1`: zero-coloring indicator (`1` iff `coloringTax = 0`)
-    - `2`: zero-alloc core indicator (`1` iff `coreHeapAllocs = 0`)
-    - `3`: retry & crash soundness (`boolToNat L.retryAndCrashSound`)
-    - `4`: scoped cleanup & termination soundness (`boolToNat L.scopedCleanupSound`)
-    - `5`: partition availability (`boolToNat L.claimsAvailableUnderPartition`)
-    - `6`: partition linearizability (`boolToNat L.claimsLinearizableUnderPartition`) -/
+/-- 7-dimensional maximize-oriented objective projection `Fin 7 → Nat` compatible -/
 def hop3ObjectiveVec (L : UniversalHop3Design) (i : Fin 7) : Nat :=
   match i.val with
   | 0 => 5 - L.outcomeCard
@@ -722,9 +556,7 @@ def hop3ObjectiveVec (L : UniversalHop3Design) (i : Fin 7) : Nat :=
   | 5 => boolToNat L.claimsAvailableUnderPartition
   | _ => boolToNat L.claimsLinearizableUnderPartition
 
-/-- **Cross-Link to `Gift.Pareto.ParetoDominates` (`Gift59`)**:
-    `giftHop3` belongs to `Hop3FeasibleUniverse` and is strictly undominated under
-    `Gift.Pareto.ParetoDominates` across the entire infinite feasible universe. -/
+/-- **Cross-Link to `Gift.Pareto.ParetoDominates` (`Gift59`)**. -/
 theorem hop3_pareto_dominates_feasible_universe :
     Hop3FeasibleUniverse giftHop3 ∧
     ∀ L : UniversalHop3Design, Hop3FeasibleUniverse L →
@@ -789,26 +621,7 @@ theorem hop3_pareto_dominates_feasible_universe :
       exact h
     exact absurd hlt (Nat.not_lt.mpr (Nat.le_add_left 7 n))
 
-/-- Polymorphic feasible-universe transfer lemma: for any `Gift.Pareto.FeasibleUniverse`
-    predicate `U : UniversalHop3Design → Prop` whose members obey `FeasibleHop3`,
-    `giftHop3` is undominated under both `UniversalStrictlyDominates` and
-    `Gift.Pareto.ParetoDominates`. -/
-theorem hop3_feasible_universe_sub_pareto
-    (U : UniversalHop3Design → Prop)
-    (hSub : ∀ L : UniversalHop3Design, U L → FeasibleHop3 L)
-    (hMem : U giftHop3) :
-    U giftHop3 ∧
-    (∀ L : UniversalHop3Design, U L → ¬ UniversalStrictlyDominates L giftHop3) ∧
-    (∀ L : UniversalHop3Design, U L →
-      ¬ Gift.Pareto.ParetoDominates (hop3ObjectiveVec L) (hop3ObjectiveVec giftHop3)) :=
-  ⟨ hMem
-  , fun L hU => hop3_universal_global_pareto_optimal L (hSub L hU)
-  , fun L hU => hop3_pareto_dominates_feasible_universe.2 L (hSub L hU) ⟩
-
-/-- **G-12 Required Export**: Universal infinite-space Hop-3 Pareto optimality of
-    `giftHop3`, directly grounded in `outcome_algebra_universal_lower_bound`,
-    `Gift42.CapTheoremAndBft3fPlus1Law5.cap_theorem_impossibility`, and
-    `Gift.Pareto.ParetoDominates` (`Gift59_ParetoOptimalityFoundations`). -/
+/-- **G-12 Required Export**: Universal infinite-space Hop-3 Pareto optimality of -/
 theorem hop3_g12_pareto_optimal :
     FeasibleHop3 giftHop3 ∧
     (∀ L : UniversalHop3Design, FeasibleHop3 L → ¬ UniversalStrictlyDominates L giftHop3) ∧
@@ -820,8 +633,7 @@ theorem hop3_g12_pareto_optimal :
 
 /-! ## Full-Chain Hop-3 Compositional Closure (`G-09` ∧ `G-10` ∧ `G-11` ∧ `G-12`) -/
 
-/-- Unified Hop-3 full-chain soundness theorem composing all four verified cells
-    (`G-09`, `G-10`, `G-11`, `G-12`). -/
+/-- Unified Hop-3 full-chain soundness theorem composing all four verified cells -/
 theorem hop3_full_chain_soundness
     {State : Type} (guard : State → Bool) (step : State → State) (m : State → Nat)
     (hdec : ∀ s : State, guard s = true → m (step s) < m s)

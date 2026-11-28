@@ -9,7 +9,7 @@
 | :--- | :---: | :--- |
 | Cargo Workspace Crates | **11** | [`Cargo.toml`](../../Cargo.toml) |
 | Lean 4 Leaf Proof Modules | **68** | [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md) |
-| Lean 4 Mechanized Theorems & Lemmas | **1929** (`1929` theorem / `0` lemma) | `proofs/lean4/Gift/` |
+| Lean 4 Mechanized Theorems & Lemmas | **1434** (`1434` theorem / `0` lemma) | `proofs/lean4/Gift/` |
 | Lean 4 `sorry` Placeholders | **0** | `proofs/lean4/Gift/` |
 | Surface Keywords (Total) | **22** (`16` global + `4` contextual + `2` loop-domain) | [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) |
 | Lexer Token Definitions | **80** | [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) |
@@ -42,14 +42,14 @@ Full per-module theorem index: [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_
 
 | Domain | Leaf Modules | Theorems (`theorem`) | Lemmas (`lemma`) | Total Theorems | `sorry` | Lines of Lean |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Core | 14 | 391 | 0 | **391** | 0 | 8,205 |
-| Frontend | 9 | 255 | 0 | **255** | 0 | 6,223 |
-| Semantics | 13 | 373 | 0 | **373** | 0 | 7,578 |
-| Distributed | 9 | 293 | 0 | **293** | 0 | 5,525 |
-| Security | 7 | 183 | 0 | **183** | 0 | 3,943 |
-| Wall2 | 8 | 230 | 0 | **230** | 0 | 4,967 |
-| Integration | 8 | 204 | 0 | **204** | 0 | 5,302 |
-| **Total** | **68** | **1929** | **0** | **1929** | **0** | **41,743** |
+| Core | 14 | 327 | 0 | **327** | 0 | 5,596 |
+| Frontend | 9 | 205 | 0 | **205** | 0 | 4,230 |
+| Semantics | 13 | 259 | 0 | **259** | 0 | 4,633 |
+| Distributed | 9 | 224 | 0 | **224** | 0 | 4,434 |
+| Security | 7 | 112 | 0 | **112** | 0 | 1,965 |
+| Wall2 | 8 | 176 | 0 | **176** | 0 | 2,735 |
+| Integration | 8 | 131 | 0 | **131** | 0 | 3,219 |
+| **Total** | **68** | **1434** | **0** | **1434** | **0** | **26,812** |
 
 ## 4. Lexical Surface & Keyword Breakdown (`docs/spec/ref/tokens.json`)
 

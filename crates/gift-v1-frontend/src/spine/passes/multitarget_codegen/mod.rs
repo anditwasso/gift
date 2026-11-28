@@ -5,7 +5,7 @@
 //! P-1 Stage 6 Multi-Target Thin Emission Backends (`p1_multitarget_codegen`).
 //!
 //! Deterministically lowers verified [`crate::Program`] IR (and Stage 5->6
-//! [`crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan`]) into three
+//! [`crate::proof_erasure_layout::P1ErasureAndLayoutPlan`]) into three
 //! synchronized deployment targets without AST re-parsing or runtime drift:
 //!
 //!

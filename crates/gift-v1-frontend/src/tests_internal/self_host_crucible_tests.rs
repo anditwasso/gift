@@ -14,9 +14,9 @@
 //!
 //!   Negative red-line regression tests (22 P-1 keywords SSOT with legacy 14-keyword compatibility subset lock, <=44 productions, forbidding `?.`, `:` indented blocks, trailing closures, non-`Never` check else, and `break` outside loops).
 
-use crate::v27_unified_cst::{GRAMMAR_PRODUCTION_COUNT, parse};
-use crate::v27_unified_direct_lower::{HirItem, HirModule, emit_rust0, lower_program};
-use crate::v27_unified_lexer::{GLOBAL_KEYWORDS, Visibility, lex};
+use crate::unified_cst::{GRAMMAR_PRODUCTION_COUNT, parse};
+use crate::unified_direct_lower::{HirItem, HirModule, emit_rust0, lower_program};
+use crate::unified_lexer::{GLOBAL_KEYWORDS, Visibility, lex};
 
 fn compile_pipeline(src: &str) -> (HirModule, String) {
     let lex_out = lex(src);

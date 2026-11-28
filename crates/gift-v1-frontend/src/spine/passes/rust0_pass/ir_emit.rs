@@ -14,7 +14,7 @@ use super::layout::{
 use super::super::{validate_ident, validate_program_types};
 use super::surface_emit::emit_p1_surface_source_to_rust0_with_plan;
 use super::*;
-use crate::p1_proof_erasure_layout::{P1ErasureAndLayoutPlan, StructLayoutPlan};
+use crate::proof_erasure_layout::{P1ErasureAndLayoutPlan, StructLayoutPlan};
 use crate::{BinOp, Block, Expr, Stmt, Type};
 use std::fmt::Write as _;
 
@@ -506,7 +506,7 @@ pub fn emit_p1_program_to_rust0_optimized(
     module_name: &str,
     program: &crate::Program,
     source: &str,
-    plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
+    plan: &crate::proof_erasure_layout::P1ErasureAndLayoutPlan,
 ) -> Result<P1Rust0CodegenOutput, Vec<String>> {
     let erasure_plan = P1ProofErasurePlan {
         enable_proof_erasure: plan.wall2_verified && plan.erasure_plan.wall2_certified,
@@ -538,7 +538,7 @@ fn emit_p1_program_to_rust0_internal(
     }
     if !source.trim().is_empty()
         && let Err(mut surface_errs) =
-            crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
+            crate::unified_cst::validate_p1_zero_overload_surface(source)
     {
         errors.append(&mut surface_errs);
     }

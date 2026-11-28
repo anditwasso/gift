@@ -5,9 +5,9 @@
 //! Composition root generation, multi-target codegen, deterministic trace replay,
 //! and engineering atlas projection CLI command handlers for `gift-cli`:
 //! - [`cmd_compose_root`][]: `gift_ops::composition_root_gen` (`gift.toml` -> `.gift-build/Cargo.toml` + `src/host_bind.rs`)
-//! - [`cmd_emit_targets`][]: `gift_v1_frontend::p1_multitarget_codegen` (`#![no_std]`, Wasm `.wit`, TS/Py/Go SDK)
+//! - [`cmd_emit_targets`][]: `gift_v1_frontend::multitarget_codegen` (`#![no_std]`, Wasm `.wit`, TS/Py/Go SDK)
 //! - [`cmd_replay`][]: `gift_runtime_ledger::gftrec01_replay` (deterministic `GFTREC01` trace rewind & replay)
-//! - [`cmd_p1_atlas`][]: `gift_v1_frontend::p1_diagram_bridge::project_p1_source_to_engineering_atlas` (24 diagrams + HTML Atlas)
+//! - [`cmd_p1_atlas`][]: `gift_v1_frontend::diagram_bridge::project_p1_source_to_engineering_atlas` (24 diagrams + HTML Atlas)
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,12 +19,12 @@ use gift_ops::composition_root_gen::{
     verify_port_coherence,
 };
 use gift_runtime_ledger::gftrec01_replay::{GftRec01Trace, TimeTravelReplayer};
-use gift_v1_frontend::p1_canonical::P1CanonicalFrontend;
-use gift_v1_frontend::p1_diagram_bridge::project_p1_source_to_engineering_atlas;
-use gift_v1_frontend::p1_multitarget_codegen::{
+use gift_v1_frontend::canonical_ir::P1CanonicalFrontend;
+use gift_v1_frontend::diagram_bridge::project_p1_source_to_engineering_atlas;
+use gift_v1_frontend::multitarget_codegen::{
     emit_p1_nostd_embedded, emit_p1_polyglot_sdks, emit_p1_wasm_wit_component,
 };
-use gift_v1_frontend::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout;
+use gift_v1_frontend::proof_erasure_layout::build_p1_proof_erasure_and_layout;
 use gift_v1_frontend::spine_stage5_verify::P1VerificationCertificate;
 use serde::Serialize;
 
@@ -542,7 +542,7 @@ struct EmitTargetsSummary {
 }
 
 /// Emits `#![no_std]`, Wasm `.wit`, and TypeScript/Python/Go SDK artifacts in one pass
-/// via `gift_v1_frontend::p1_multitarget_codegen`.
+/// via `gift_v1_frontend::multitarget_codegen`.
 pub fn cmd_emit_targets(args: &[String]) -> i32 {
     let want_json = args_request_json(args);
     let mut json = false;

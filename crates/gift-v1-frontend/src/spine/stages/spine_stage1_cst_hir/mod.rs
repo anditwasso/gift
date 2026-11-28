@@ -56,8 +56,8 @@ pub use pipeline::{
 /// Verifies lossless byte-exact CST roundtrip for Stage 1 single-spine convergence,
 /// wired directly to canonical `v27_unified_cst` alongside `error_recovering_cst`.
 pub fn verify_stage1_rowan_cst_lossless(source: &str) -> bool {
-    let lex_out = crate::v27_unified_lexer::lex(source);
-    let _cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+    let lex_out = crate::unified_lexer::lex(source);
+    let _cst = crate::unified_cst::parse(&lex_out.tokens);
     let parsed = parse_lossless_cst(source);
     crate::error_recovering_cst::reconstruct_source(&parsed.root) == source
 }

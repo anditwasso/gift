@@ -19,7 +19,7 @@ use crate::ssot_sync_v27::{SsotSyncConfig, SyncMode, run_ssot_sync};
 use gift_v1_frontend::spine_driver::{
     spine_p1_build_source, spine_p1_check_source, spine_p1_run_source,
 };
-use gift_v1_frontend::v27_unified_lexer;
+use gift_v1_frontend::unified_lexer;
 
 pub const V27_SUBCOMMANDS: &[&str] = &[
     "v27-lex",
@@ -310,7 +310,7 @@ fn cmd_v27_lex(args: &[String]) -> i32 {
         }
     };
 
-    let output = v27_unified_lexer::lex(&source);
+    let output = unified_lexer::lex(&source);
     println!(
         "v27-lex: tokens={}, diagnostics={}",
         output.tokens.len(),
@@ -709,7 +709,7 @@ fn settle(o: Order) -> Int {
     #[test]
     fn test_v27_lex_inline_and_missing_arg_in_memory() {
         assert_eq!(try_dispatch_v27_subcommand(&to_args(&["v27-lex"])), Some(2));
-        let lexed = v27_unified_lexer::lex("let amount = 100;");
+        let lexed = unified_lexer::lex("let amount = 100;");
         assert!(!lexed.tokens.is_empty());
         let code =
             try_dispatch_v27_subcommand(&to_args(&["v27-lex", "--inline", "let amount = 100;"]));

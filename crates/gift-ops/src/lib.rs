@@ -17,8 +17,7 @@
 pub mod atomic_publish;
 pub mod composition_root_gen;
 pub mod control_plane_rt;
-#[path = "workspace_resolver_cache.rs"]
-pub mod p1_workspace_resolver_cache;
+pub mod workspace_resolver_cache;
 pub mod pitr_gdpr;
 pub mod pkg_resolver;
 pub mod repro_build_cache;

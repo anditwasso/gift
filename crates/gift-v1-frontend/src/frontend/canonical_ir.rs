@@ -24,18 +24,18 @@
 // Canonical Re-Exports: P-1 Lexer, CST Parser, Direct Lowerer & Spine Driver
 // ============================================================================
 
-pub use crate::v27_unified_lexer::{
+pub use crate::unified_lexer::{
     LexDiagnostic, LexOutput, P1_CONTEXTUAL_KEYWORDS, P1_GLOBAL_KEYWORDS, P1_LOOP_DOMAIN_KEYWORDS,
     P1KeywordClass, Span, Token, TokenKind, Visibility, classify_p1_keyword, lex, visibility_of,
 };
 
-pub use crate::v27_unified_cst::{
+pub use crate::unified_cst::{
     BindStmt, Block, CstFnDecl, CstItem, CstProgram, CstType, CstTypeDecl, DecideDecl, FieldDecl,
     GRAMMAR_PRODUCTION_COUNT, InvariantDecl, InvariantKind, ParamDecl, ParseDiagnostic, PortDecl,
     Stmt, TransitionOp, UnitDecl, parse, validate_p1_zero_overload_surface,
 };
 
-pub use crate::v27_unified_direct_lower::{
+pub use crate::unified_direct_lower::{
     BUILTIN_DIVERGING, Eb2ExecutionZone, HirBlock, HirDecide, HirExpr, HirExprKind, HirFnDecl,
     HirInvariant, HirItem, HirMatchArm, HirModule, HirPattern, HirPort, HirStmt, HirType,
     HirTypeDecl, HirUnit, LowerDiagnostic, classify_eb2_zone, emit_rust0, lower_cst_to_program,

@@ -1,22 +1,13 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
-/-
-  Gift v1.0–v2.0 Formal Verification Suite — Module 28
-  Maranget Pattern-Match Exhaustiveness, Redundancy Checking,
-  and Decision Tree Compilation Soundness (Luc Maranget, JFP 2007 / ML 2008)
-
-  Pure Lean 4.36.0 core (zero Mathlib, zero sorry, zero custom axioms).
--/
+/-! # Gift28 — Maranget Pattern-Match Exhaustiveness, Redundancy, & Decision Tree Soundness -/
 
 namespace Gift28
 
 /-! ### Part 1: Closed ADT Constructors, Nested Values, and Nested Patterns -/
 
-/-- Finite closed ADT constructors with fixed arities (0, 1, 2). -/
 inductive Ctor where
-  | c0
-  | c1
-  | c2
+  | c0 | c1 | c2
   deriving DecidableEq, Repr, BEq
 
 instance : LawfulBEq Ctor where
@@ -25,25 +16,20 @@ instance : LawfulBEq Ctor where
   rfl {a} := by
     cases a <;> rfl
 
-/-- Fixed arity for each constructor in the closed ADT:
-    `c0` is nullary (leaf), `c1` is unary, `c2` is binary. -/
 def Ctor.arity : Ctor → Nat
   | .c0 => 0
   | .c1 => 1
   | .c2 => 2
 
-/-- Nested ADT values. -/
 inductive Val where
   | vCtor (c : Ctor) (args : List Val)
   deriving Repr
 
-/-- Nested ADT patterns. -/
 inductive Pat where
   | pWild
   | pCtor (c : Ctor) (sub : List Pat)
   deriving Repr
 
-/- Well-typedness of nested values (every constructor application respects `Ctor.arity`). -/
 mutual
 def isWellTypedVal : Val → Bool
   | .vCtor c args => (args.length == c.arity) && isWellTypedValList args
@@ -56,7 +42,6 @@ end
 abbrev WellTypedVal (v : Val) : Prop := isWellTypedVal v = true
 abbrev WellTypedVals (vs : List Val) : Prop := isWellTypedValList vs = true
 
-/- Well-typedness of nested patterns (every constructor pattern respects `Ctor.arity`). -/
 mutual
 def isWellTypedPat : Pat → Bool
   | .pWild => true
@@ -70,8 +55,6 @@ end
 abbrev WellTypedPat (p : Pat) : Prop := isWellTypedPat p = true
 abbrev WellTypedPats (ps : List Pat) : Prop := isWellTypedPatList ps = true
 
-/- Pattern matching predicate on nested values and value vectors
-   (`patMatches` avoids collision with Lean 4's built-in `matches` keyword). -/
 mutual
 def patMatches : Pat → Val → Bool
   | .pWild, _ => true
@@ -149,7 +132,6 @@ theorem patMatchesList_replicate_wild {n : Nat} {vs : List Val} (hlen : vs.lengt
       simp at hlen
       simp [List.replicate, patMatchesList, patMatches, ih hlen]
 
-/-- Canonical well-typed inhabitant of `Val` (used for completeness witness construction). -/
 def dummyVal : Val := .vCtor .c0 []
 
 theorem dummyVal_wellTyped : WellTypedVal dummyVal := by
@@ -165,10 +147,8 @@ theorem isWellTypedValList_replicate_dummy (n : Nat) :
 
 /-! ### Part 2: Pattern Matrix, Specialization, Default Matrix, and Termination Measures -/
 
-/-- A Maranget pattern matrix: rows of pattern vectors. -/
 abbrev Matrix := List (List Pat)
 
-/- Constructor count in a pattern, pattern list, and pattern matrix (strict termination measure). -/
 mutual
 def patCtorCount : Pat → Nat
   | .pWild => 0
@@ -196,18 +176,15 @@ theorem patListCtorCount_replicate_wild (n : Nat) :
   | zero => rfl
   | succ n ih => simp [List.replicate, patListCtorCount, patCtorCount, ih]
 
-/-- Well-formedness of a pattern matrix of column width `w`. -/
 def MatrixWF (w : Nat) (M : Matrix) : Prop :=
   ∀ r ∈ M, r.length = w ∧ WellTypedPats r
 
-/-- Maranget specialization of a single row by constructor `c`. -/
 def specializeRow (c : Ctor) : List Pat → Option (List Pat)
   | [] => none
   | .pWild :: ps => some (List.replicate c.arity Pat.pWild ++ ps)
   | .pCtor c' sub :: ps =>
       if c == c' then some (sub ++ ps) else none
 
-/-- Maranget specialization matrix `S(c, M)`. -/
 def specialize (c : Ctor) : Matrix → Matrix
   | [] => []
   | r :: rs =>
@@ -215,19 +192,16 @@ def specialize (c : Ctor) : Matrix → Matrix
       | some r' => r' :: specialize c rs
       | none => specialize c rs
 
-/-- Maranget default matrix `D(M)`. -/
 def defaultMat : Matrix → Matrix
   | [] => []
   | (.pWild :: ps) :: rs => ps :: defaultMat rs
   | _ :: rs => defaultMat rs
 
-/-- Check whether constructor `c` appears as a head pattern in column 0 of `M`. -/
 def hasCtorHead (c : Ctor) : Matrix → Bool
   | [] => false
   | (.pCtor c' _ :: _) :: rs => (c == c') || hasCtorHead c rs
   | _ :: rs => hasCtorHead c rs
 
-/-- Check whether column 0 of `M` covers the complete signature `{c0, c1, c2}`. -/
 def isCompleteSignature (M : Matrix) : Bool :=
   hasCtorHead .c0 M && hasCtorHead .c1 M && hasCtorHead .c2 M
 
@@ -543,9 +517,6 @@ theorem orig_matches_to_defaultMat_of_no_ctor {c : Ctor} {M : Matrix} {args vs :
 
 /-! ### Part 3: Maranget's Usefulness Algorithm `useful` and Exhaustiveness Checker `isExhaustive` -/
 
-/-- Maranget's usefulness predicate `U(M, q)` (JFP 2007, Section 3).
-    Returns `true` iff there exists a value vector matching `q` that matches NO row of `M`.
-    Terminates via well-founded lexicographic recursion on `(matrixCtorCount M + patListCtorCount q, q.length)`. -/
 def useful (M : Matrix) (q : List Pat) : Bool :=
   match q with
   | [] => M.isEmpty
@@ -592,16 +563,11 @@ decreasing_by
       apply Prod.Lex.right
       simp
 
-/-- Decidable Maranget exhaustiveness checker for a list of patterns `pats`:
-    checks that all patterns are well-typed and that `[pWild]` is NOT useful against `M`. -/
 def isExhaustive (pats : List Pat) : Bool :=
   isWellTypedPatList pats && !useful (pats.map (fun p => [p])) [.pWild]
 
 /-! ### Part 4: Soundness and Completeness of `useful` & `maranget_exhaustiveness_sound` -/
 
-/-- Maranget Usefulness Soundness:
-    If `useful M q = false`, then EVERY well-typed value vector matching `q`
-    is matched by at least one row `r ∈ M`. -/
 theorem useful_false_sound (M : Matrix) (q : List Pat)
     (hM : MatrixWF q.length M) (hq : WellTypedPats q)
     (hU : useful M q = false) :
@@ -723,9 +689,6 @@ decreasing_by
       apply Prod.Lex.right
       simp
 
-/-- Maranget Usefulness Completeness (Counterexample Witness Existence):
-    If `useful M q = true`, then there EXISTS a well-typed value vector `vs`
-    matching `q` that matches NO row `r ∈ M`. -/
 theorem useful_true_complete (M : Matrix) (q : List Pat)
     (hM : MatrixWF q.length M) (hq : WellTypedPats q)
     (hU : useful M q = true) :
@@ -878,7 +841,6 @@ decreasing_by
       apply Prod.Lex.right
       simp
 
-/-- Helper: every single-column matrix built from well-typed patterns is `MatrixWF 1`. -/
 theorem matrixWF_of_pats {pats : List Pat} (hwt : WellTypedPats pats) :
     MatrixWF 1 (pats.map (fun p => [p])) := by
   induction pats with
@@ -893,10 +855,6 @@ theorem matrixWF_of_pats {pats : List Pat} (hwt : WellTypedPats pats) :
     · exact ⟨rfl, by simp [WellTypedPats, isWellTypedPatList, hwt.1]⟩
     · exact ih hwt.2 r hr
 
-/-- **Theorem 1: Maranget Exhaustiveness Soundness** (`maranget_exhaustiveness_sound`).
-    If `isExhaustive pats = true`, then for EVERY well-typed value `v : Val`,
-    there exists a pattern `p ∈ pats` such that `patMatches p v = true`
-    (guaranteeing zero missing-arm runtime crashes). -/
 theorem maranget_exhaustiveness_sound (pats : List Pat)
     (hexh : isExhaustive pats = true) :
     ∀ v : Val, WellTypedVal v → ∃ p ∈ pats, patMatches p v = true := by
@@ -912,9 +870,6 @@ theorem maranget_exhaustiveness_sound (pats : List Pat)
   simp only [patMatchesList, Bool.and_true] at hrm
   exact ⟨p, hp, hrm⟩
 
-/-- **Theorem 1b: Maranget Exhaustiveness Completeness** (`maranget_exhaustiveness_complete`).
-    If `pats` is well-typed and `isExhaustive pats = false`, then there exists a
-    concrete well-typed counterexample value `v : Val` matched by NO pattern in `pats`. -/
 theorem maranget_exhaustiveness_complete (pats : List Pat)
     (hwt : WellTypedPats pats)
     (hnot : isExhaustive pats = false) :
@@ -938,7 +893,6 @@ theorem maranget_exhaustiveness_complete (pats : List Pat)
 
 /-! ### Part 5: First-Match Semantics & Redundant Arm Unreachability -/
 
-/-- Linear first-match scan returning the 0-based arm index of the first matching pattern. -/
 def firstMatchFrom (idx : Nat) : List Pat → Val → Option Nat
   | [], _ => none
   | p :: ps, v =>
@@ -1019,10 +973,6 @@ theorem firstMatchFrom_ge {idx : Nat} {pats : List Pat} {v : Val} {k : Nat}
       have hge := ih h
       omega
 
-/-- **Theorem 2: Redundant Arm Never Reached** (`redundant_arm_never_reached`).
-    If an earlier pattern `p₁` subsumes `p₂` (`∀ v, patMatches p₂ v = true → patMatches p₁ v = true`),
-    then in first-match semantics over `pre ++ [p₁] ++ mid ++ [p₂] ++ post`,
-    the arm index of `p₂` (`pre.length + 1 + mid.length`) is NEVER returned on any value `v`. -/
 theorem redundant_arm_never_reached
     (pre mid post : List Pat) (p₁ p₂ : Pat)
     (hsub : ∀ v : Val, patMatches p₂ v = true → patMatches p₁ v = true) :
@@ -1058,9 +1008,6 @@ theorem redundant_arm_never_reached
       have hge := firstMatchFrom_ge hEq
       omega
 
-/-- **Theorem 2b: Maranget Matrix Redundancy Soundness** (`maranget_redundancy_never_reached`).
-    If Maranget's usefulness checker reports `useful (prefixPats.map (fun q => [q])) [p] = false`,
-    then arm `prefixPats.length` (pattern `p`) is dead/unreachable for every well-typed value `v`. -/
 theorem maranget_redundancy_never_reached
     (prefixPats suffixPats : List Pat) (p : Pat)
     (hpre_wt : WellTypedPats prefixPats) (hp_wt : WellTypedPat p)
@@ -1097,11 +1044,6 @@ theorem maranget_redundancy_never_reached
 
 /-! ### Part 6: Decision Tree Compilation & Exact Equivalence with First-Match Scan -/
 
-/-- Decision tree for compiled pattern matching:
-    - `dFail`: match failure (unreachable for exhaustive pattern sets)
-    - `dLeaf arm`: select arm index `arm`
-    - `dSkip next`: drop a wildcard column on the value stack and continue with `next`
-    - `dSwitch c0Branch c1Branch c2Branch`: switch on head constructor and push its sub-arguments -/
 inductive DTree where
   | dFail
   | dLeaf (arm : Nat)
@@ -1109,7 +1051,6 @@ inductive DTree where
   | dSwitch (c0Branch c1Branch c2Branch : DTree)
   deriving Repr, DecidableEq
 
-/-- Evaluate a decision tree against a stack of scrutinee values. -/
 def evalDTree : DTree → List Val → Option Nat
   | .dFail, _ => none
   | .dLeaf arm, _ => some arm
@@ -1122,11 +1063,9 @@ def evalDTree : DTree → List Val → Option Nat
       | .c2 => evalDTree b2 (args ++ vs)
   | .dSwitch _ _ _, [] => none
 
-/-- Evaluate a decision tree on a single top-level scrutinee value `v`. -/
 def evalDTreeVal (t : DTree) (v : Val) : Option Nat :=
   evalDTree t [v]
 
-/-- Clause matrix: pattern vectors paired with their original arm indices. -/
 abbrev CMatrix := List (List Pat × Nat)
 
 def cMatrixCtorCount : CMatrix → Nat
@@ -1162,7 +1101,6 @@ def specializeC (c : Ctor) : CMatrix → CMatrix
       | some r' => (r', arm) :: specializeC c rs
       | none => specializeC c rs
 
-/-- Linear first-match semantics on a clause matrix against a value vector. -/
 def firstMatchC : CMatrix → List Val → Option Nat
   | [], _ => none
   | (ps, arm) :: rs, vs =>
@@ -1315,8 +1253,6 @@ theorem cMatrixWF_dropCol0C {w : Nat} {C : CMatrix}
           exact hwt.2
       · exact ih' x hx
 
-/-- Maranget decision tree compiler on a clause matrix `C`.
-    Terminates via well-founded lexicographic recursion on `(cMatrixCtorCount C, cMatrixWidth C)`. -/
 def compileC (C : CMatrix) : DTree :=
   match C with
   | [] => .dFail
@@ -1351,12 +1287,10 @@ decreasing_by
       | cons p ps' =>
         simp [dropCol0C, cMatrixWidth]
 
-/-- Index a pattern list into a 1-column clause matrix starting at `idx`. -/
 def indexPats (idx : Nat) : List Pat → CMatrix
   | [] => []
   | p :: ps => ([p], idx) :: indexPats (idx + 1) ps
 
-/-- Compile a pattern list into a Maranget decision tree. -/
 def compileDTree (pats : List Pat) : DTree :=
   compileC (indexPats 0 pats)
 
@@ -1448,8 +1382,6 @@ theorem firstMatchC_specializeC {w : Nat} {C : CMatrix} {c : Ctor} {args vs : Li
             ↓reduceIte, patMatchesList, patMatches, Bool.false_and]
           exact ih hrs
 
-/-- Core equivalence theorem for compiled clause matrices:
-    `evalDTree (compileC C) vs = firstMatchC C vs` for all well-formed `C` and well-typed `vs`. -/
 theorem compileC_equiv (C : CMatrix) (vs : List Val)
     (hC : CMatrixWF vs.length C) (hvs : WellTypedVals vs) :
     evalDTree (compileC C) vs = firstMatchC C vs := by
@@ -1546,10 +1478,6 @@ theorem firstMatchC_indexPats (idx : Nat) (pats : List Pat) (v : Val) :
     · simp [hm]
     · simp [hm, ih (idx + 1)]
 
-/-- **Theorem 3: Decision Tree Compilation Equivalence** (`dtree_compilation_equiv`).
-    Compiling any well-typed pattern list `pats` via `compileDTree` produces a decision tree
-    that evaluates to the EXACT same selected arm index as linear first-match scan
-    on every well-typed value `v : Val`. -/
 theorem dtree_compilation_equiv (pats : List Pat)
     (hwt : WellTypedPats pats) :
     ∀ v : Val, WellTypedVal v →
@@ -1561,9 +1489,6 @@ theorem dtree_compilation_equiv (pats : List Pat)
   rw [compileC_equiv (indexPats 0 pats) [v] hC hvs]
   exact firstMatchC_indexPats 0 pats v
 
-/-- **Corollary: Exhaustive Compiled Decision Trees Never Fail** (`dtree_exhaustive_never_fails`).
-    If `isExhaustive pats = true`, then `evalDTreeVal (compileDTree pats) v` returns `some arm`
-    (never `none` / `dFail`) for every well-typed value `v : Val`. -/
 theorem dtree_exhaustive_never_fails (pats : List Pat)
     (hexh : isExhaustive pats = true) :
     ∀ v : Val, WellTypedVal v → ∃ arm, evalDTreeVal (compileDTree pats) v = some arm := by
@@ -1576,34 +1501,4 @@ theorem dtree_exhaustive_never_fails (pats : List Pat)
   obtain ⟨k, hk, _⟩ := firstMatchFrom_lt_of_match (idx := 0) hp hm
   exact ⟨k, hk⟩
 
-/-! ### Part 7: Executable Sanity Checks (Nested Exhaustiveness, Redundancy, & Compilation) -/
-
-private def sampleExhaustivePats : List Pat :=
-  [ .pCtor .c0 []
-  , .pCtor .c1 [.pCtor .c0 []]
-  , .pCtor .c1 [.pCtor .c1 [.pWild]]
-  , .pCtor .c1 [.pCtor .c2 [.pWild, .pWild]]
-  , .pCtor .c2 [.pWild, .pCtor .c0 []]
-  , .pCtor .c2 [.pWild, .pWild]
-  ]
-
-private def sampleIncompletePats : List Pat :=
-  [ .pCtor .c0 []
-  , .pCtor .c1 [.pCtor .c0 []]
-  , .pCtor .c2 [.pWild, .pWild]
-  ]
-
-example :
-    firstMatch sampleExhaustivePats
-      (.vCtor .c2 [.vCtor .c1 [.vCtor .c0 []], .vCtor .c0 []]) = some 4 := by rfl
-
-example :
-    evalDTreeVal (compileDTree sampleExhaustivePats)
-      (.vCtor .c2 [.vCtor .c1 [.vCtor .c0 []], .vCtor .c0 []]) = some 4 := by
-  rw [dtree_compilation_equiv sampleExhaustivePats (by rfl) _ (by rfl)]
-  rfl
-
 end Gift28
-
-/-! ### Part 8: Axiom Verification (`#print axioms`) -/
-

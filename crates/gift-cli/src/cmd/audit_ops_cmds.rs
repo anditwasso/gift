@@ -301,8 +301,8 @@ fn extract_method_call_parts(line: &str, receiver_prefix: &str) -> Option<(Strin
 fn extract_perf_loop_summaries(
     file_name: &str,
     src: &str,
-) -> Vec<gift_v1_frontend::p1_auto_perf_bug_detector::LoopBodySummary> {
-    use gift_v1_frontend::p1_auto_perf_bug_detector::{
+) -> Vec<gift_v1_frontend::auto_perf_bug_detector::LoopBodySummary> {
+    use gift_v1_frontend::auto_perf_bug_detector::{
         AllocSite, LeaseOp, LeaseOpKind, LoopAllocKind, LoopBodySummary, NestedScanSite,
         PortCallSite, PortCallTransport, SourceSpan,
     };
@@ -531,14 +531,14 @@ fn extract_world_betterment_inputs(
     file_name: &str,
     src: &str,
 ) -> (
-    Vec<gift_v1_frontend::p1_world_betterment_audit::DataFieldPolicy>,
-    Vec<gift_v1_frontend::p1_world_betterment_audit::SinkWrite>,
+    Vec<gift_v1_frontend::world_betterment_audit::DataFieldPolicy>,
+    Vec<gift_v1_frontend::world_betterment_audit::SinkWrite>,
     u64,
     u64,
     u64,
-    Vec<gift_v1_frontend::p1_world_betterment_audit::AutomatedDecisionSpec>,
+    Vec<gift_v1_frontend::world_betterment_audit::AutomatedDecisionSpec>,
 ) {
-    use gift_v1_frontend::p1_world_betterment_audit::{
+    use gift_v1_frontend::world_betterment_audit::{
         AutomatedDecisionSpec, DataClassification, DataFieldPolicy, DecisionDomain,
         GFTREC01_TRACE_MAGIC, SinkKind, SinkWrite,
     };
@@ -710,7 +710,7 @@ fn execute_extended_audit_with_config(
         let (fields, sinks, cycles_per_op, heap_allocs_per_op, ops_per_day, decisions) =
             extract_world_betterment_inputs(&file_name, &src);
         let world_report =
-            gift_v1_frontend::p1_world_betterment_audit::run_world_betterment_audit(
+            gift_v1_frontend::world_betterment_audit::run_world_betterment_audit(
                 &fields,
                 &sinks,
                 cycles_per_op,
@@ -733,7 +733,7 @@ fn execute_extended_audit_with_config(
     if parsed.perf_bugs {
         let summaries = extract_perf_loop_summaries(&file_name, &src);
         let perf_report =
-            gift_v1_frontend::p1_auto_perf_bug_detector::detect_perf_bugs_in_ir(&summaries);
+            gift_v1_frontend::auto_perf_bug_detector::detect_perf_bugs_in_ir(&summaries);
         if !perf_report.is_clean {
             all_passed = false;
         }
@@ -749,9 +749,9 @@ fn execute_extended_audit_with_config(
     }
 
     if parsed.fmt_check {
-        let formatted = gift_v1_frontend::p1_canonical_formatter::format_p1_canonical(&src);
+        let formatted = gift_v1_frontend::canonical_formatter::format_p1_canonical(&src);
         let idempotence =
-            gift_v1_frontend::p1_canonical_formatter::verify_format_idempotence(&src);
+            gift_v1_frontend::canonical_formatter::verify_format_idempotence(&src);
         let already_canonical = formatted == src;
         let idempotent = idempotence.is_ok();
         let fmt_passed = if parsed.strict {
@@ -763,7 +763,7 @@ fn execute_extended_audit_with_config(
             all_passed = false;
         }
         let fmt_val = serde_json::json!({
-            "indent_spaces": gift_v1_frontend::p1_canonical_formatter::P1_CANONICAL_INDENT_SPACES,
+            "indent_spaces": gift_v1_frontend::canonical_formatter::P1_CANONICAL_INDENT_SPACES,
             "already_canonical": already_canonical,
             "idempotent": idempotent,
             "idempotence_error": idempotence.err(),
@@ -1992,7 +1992,7 @@ fn handle_pareto(args: &[String]) -> ExitCode {
         return GiftExitCode::UsageOrIo.to_exit_code();
     }
 
-    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
 
     if let Some(path) = file_path {
         let limits = AuditOpsLimitsConfig::default();
@@ -2018,18 +2018,18 @@ fn handle_pareto(args: &[String]) -> ExitCode {
                 return GiftExitCode::Failure.to_exit_code();
             }
         };
-        let bw = gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(&src)
+        let bw = gift_v1_frontend::stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(&src)
             .ok();
         let report = serde_json::json!({
             "ok": true,
             "mode": "file",
             "file": path.display().to_string(),
             "frontend": "p1_canonical",
-            "keyword_budget": gift_v1_frontend::p1_canonical::P1_KEYWORD_BUDGET,
-            "global_keywords": gift_v1_frontend::p1_canonical::P1_GLOBAL_KEYWORDS.len(),
-            "contextual_keywords": gift_v1_frontend::p1_canonical::P1_CONTEXTUAL_KEYWORDS.len(),
-            "loop_domain_keywords": gift_v1_frontend::p1_canonical::P1_LOOP_DOMAIN_KEYWORDS.len(),
-            "grammar_productions": gift_v1_frontend::v27_unified_cst::GRAMMAR_PRODUCTION_COUNT,
+            "keyword_budget": gift_v1_frontend::canonical_ir::P1_KEYWORD_BUDGET,
+            "global_keywords": gift_v1_frontend::canonical_ir::P1_GLOBAL_KEYWORDS.len(),
+            "contextual_keywords": gift_v1_frontend::canonical_ir::P1_CONTEXTUAL_KEYWORDS.len(),
+            "loop_domain_keywords": gift_v1_frontend::canonical_ir::P1_LOOP_DOMAIN_KEYWORDS.len(),
+            "grammar_productions": gift_v1_frontend::unified_cst::GRAMMAR_PRODUCTION_COUNT,
             "wall2_tag": p1_report.wall2_tag,
             "mir_stack_bytes": p1_report.mir_stack_bytes,
             "bitwidth_optimal_packed_bytes": bw.as_ref().map(|b| b.optimal_packed_bytes),
@@ -2065,7 +2065,7 @@ fn credit(a: Int, amt: Int) -> Int {
             return GiftExitCode::Failure.to_exit_code();
         }
     };
-    let bw = match gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(
+    let bw = match gift_v1_frontend::stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(
         BITWIDTH_PARETO_SAMPLE,
     ) {
         Ok(cg) => cg,
@@ -2078,11 +2078,11 @@ fn credit(a: Int, amt: Int) -> Int {
         "ok": true,
         "mode": "self_test",
         "frontend": "p1_canonical",
-        "keyword_budget": gift_v1_frontend::p1_canonical::P1_KEYWORD_BUDGET,
-        "global_keywords": gift_v1_frontend::p1_canonical::P1_GLOBAL_KEYWORDS.len(),
-        "contextual_keywords": gift_v1_frontend::p1_canonical::P1_CONTEXTUAL_KEYWORDS.len(),
-        "loop_domain_keywords": gift_v1_frontend::p1_canonical::P1_LOOP_DOMAIN_KEYWORDS.len(),
-        "grammar_productions": gift_v1_frontend::v27_unified_cst::GRAMMAR_PRODUCTION_COUNT,
+        "keyword_budget": gift_v1_frontend::canonical_ir::P1_KEYWORD_BUDGET,
+        "global_keywords": gift_v1_frontend::canonical_ir::P1_GLOBAL_KEYWORDS.len(),
+        "contextual_keywords": gift_v1_frontend::canonical_ir::P1_CONTEXTUAL_KEYWORDS.len(),
+        "loop_domain_keywords": gift_v1_frontend::canonical_ir::P1_LOOP_DOMAIN_KEYWORDS.len(),
+        "grammar_productions": gift_v1_frontend::unified_cst::GRAMMAR_PRODUCTION_COUNT,
         "wall2_tag": p1_report.wall2_tag,
         "mir_stack_bytes": p1_report.mir_stack_bytes,
         "bitwidth_optimal_packed_bytes": bw.optimal_packed_bytes,
@@ -2126,7 +2126,7 @@ fn handle_bitwidth(args: &[String]) -> ExitCode {
             return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
-    match gift_v1_frontend::omega_stage6_bitwidth_bridge::verify_bitwidth_layout_live_rustc(&src) {
+    match gift_v1_frontend::stage6_bitwidth_bridge::verify_bitwidth_layout_live_rustc(&src) {
         Ok(report) => {
             let json = match GiftCliJsonEnvelope::ok_json("bitwidth", report).to_pretty_json() {
                 Ok(s) => s,

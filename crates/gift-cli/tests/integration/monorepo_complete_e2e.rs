@@ -18,11 +18,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use gift_cli::format_source;
 use gift_cli::lsp_v1_server::{escape_json_string, read_lsp_frame, write_lsp_frame};
-use gift_v1_frontend::omega_bitwidth_synth::OptimalRustInt;
-use gift_v1_frontend::omega_stage6_bitwidth_bridge::verify_bitwidth_layout_live_rustc;
-use gift_v1_frontend::p1_canonical::P1CanonicalFrontend;
-use gift_v1_frontend::v27_unified_cst::parse as parse_v27_cst;
-use gift_v1_frontend::v27_unified_lexer::lex as lex_v27;
+use gift_v1_frontend::bitwidth_synth::OptimalRustInt;
+use gift_v1_frontend::stage6_bitwidth_bridge::verify_bitwidth_layout_live_rustc;
+use gift_v1_frontend::canonical_ir::P1CanonicalFrontend;
+use gift_v1_frontend::unified_cst::parse as parse_v27_cst;
+use gift_v1_frontend::unified_lexer::lex as lex_v27;
 
 static SEQ: AtomicU64 = AtomicU64::new(1);
 

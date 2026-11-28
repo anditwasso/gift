@@ -640,8 +640,7 @@ pub fn verify_ai_proposal(
 }
 
 // Zone C firewall and static IFC/CT guard modules.
-#[path = "ifc_ct_guard.rs"]
-pub mod p1_ifc_ct_guard;
+pub mod ifc_ct_guard;
 pub mod zone_c_firewall;
 
 #[cfg(test)]

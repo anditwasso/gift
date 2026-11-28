@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use gift_v1_frontend::p1_closed_loop_feedback::{
+use gift_v1_frontend::closed_loop_feedback::{
     ConstraintKind, DeclKind, ERR_GATE_COVERAGE_LOW, ERR_GATE_EVIDENCE_INSUFFICIENT,
     ERR_GATE_INCIDENT_HOLE_OPEN, ERR_GATE_OPEN_DECIDE_HOLE, ERR_GATE_UNVERIFIED_COMMENT,
     ERR_LOOP_CONTRACT_DRIFT, ERR_LOOP_INCIDENT_REPLAY, ERR_LOOP_ROLLBACK_TRIGGER,

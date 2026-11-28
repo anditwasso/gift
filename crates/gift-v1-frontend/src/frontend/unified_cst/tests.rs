@@ -89,7 +89,7 @@ fn move_x(p: Point, dx: Int) -> Point {
 #[cfg(test)]
 mod p1_ll1_cst_parser_tests {
     use super::{CstFnDecl, CstItem, CstTypeDecl, parse};
-    use crate::v27_unified_lexer::lex;
+    use crate::unified_lexer::lex;
 
     #[test]
     fn parses_p1_type_record_enum_alias_and_refinement() {
@@ -280,7 +280,7 @@ fn bad_continue(x: Int) -> Int {
 #[cfg(test)]
 mod adr074_syntax_and_lsp_recovery_tests {
     use super::{BinaryOp, CallArg, CstItem, Expr, InvariantKind, Literal, Pattern, Stmt, parse};
-    use crate::v27_unified_lexer::lex;
+    use crate::unified_lexer::lex;
 
     #[test]
     fn parses_check_else_single_leading_dot_variant() {
@@ -767,7 +767,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
 #[cfg(test)]
 mod p1_generics_and_variant_payload_tests {
     use super::{CstFnDecl, CstItem, CstTypeDecl, parse};
-    use crate::v27_unified_lexer::lex;
+    use crate::unified_lexer::lex;
 
     #[test]
     fn preserves_generic_type_params_on_type_and_fn_decls() {
@@ -952,7 +952,7 @@ fn main() -> Int {
 #[cfg(test)]
 mod gap01_cst_unit_and_diag_tests {
     use super::{CstItem, Expr, Literal, Stmt, parse};
-    use crate::v27_unified_lexer::lex;
+    use crate::unified_lexer::lex;
 
     #[test]
     fn parses_unit_suffixed_literals_into_cst() {

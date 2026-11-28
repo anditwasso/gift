@@ -428,7 +428,7 @@
         "crates/gift-cli/tests/integration/atlas_perf_e2e.rs",
         "crates/gift-cli/tests/integration/cli_toolchain_e2e.rs",
         "crates/gift-cli/tests/integration/compiler_root_fixes_e2e.rs",
-        "crates/gift-cli/tests/integration/conformance_v28_e2e.rs",
+        "crates/gift-cli/tests/integration/conformance_e2e.rs",
         "crates/gift-cli/tests/integration/cross_mod_fmt_lsp_repro_e2e.rs",
         "crates/gift-cli/tests/integration/differential_e2e.rs",
         "crates/gift-cli/tests/integration/fuzz_rustc_diag_e2e.rs",

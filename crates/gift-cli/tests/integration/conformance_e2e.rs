@@ -15,7 +15,8 @@ use gift_security::zone_c_firewall::{
 use gift_v1_frontend::recovery_algebra::{
     IdempotencyLevel, Outcome4, RecoveryExpr, RecoveryStaticChecker, Span,
 };
-use gift_v1_frontend::v27_unified_lexer::{GLOBAL_KEYWORDS, lex};
+use gift_v1_frontend::unified_lexer::{GLOBAL_KEYWORDS, lex};
+use gift_v1_frontend::spine_driver::spine_p1_check_source;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -151,5 +152,116 @@ fn gate72_spec_ref_4pack_nonempty() {
         let p = ref_dir.join(f);
         assert!(p.is_file(), "missing {f}");
         assert!(!fs::read_to_string(&p).unwrap().trim().is_empty());
+    }
+}
+
+fn collect_gift_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap_or_else(|err| panic!("failed to read {}: {err}", dir.display()))
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("gift"))
+        .collect();
+    files.sort();
+    files
+}
+
+fn extract_ui_expected_codes(src: &str) -> Vec<String> {
+    src.lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once("//~ ERROR ")?;
+            let code = rest.split_whitespace().next()?.trim();
+            if code.is_empty() {
+                None
+            } else {
+                Some(code.to_string())
+            }
+        })
+        .collect()
+}
+
+fn has_canonical_error_code(diag: &str) -> bool {
+    let bytes = diag.as_bytes();
+    let mut i = 0usize;
+    while i + 3 < bytes.len() {
+        let left_ok = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-');
+        if left_ok && bytes[i] == b'E' && bytes[i + 1] == b'-' {
+            let mut j = i + 2;
+            let mut segments = 0usize;
+            let mut seg_len = 0usize;
+            while j < bytes.len() {
+                let b = bytes[j];
+                if b.is_ascii_uppercase() || b.is_ascii_digit() {
+                    seg_len += 1;
+                } else if b == b'-' && seg_len > 0 {
+                    segments += 1;
+                    seg_len = 0;
+                } else {
+                    break;
+                }
+                j += 1;
+            }
+            if seg_len > 0 {
+                segments += 1;
+            }
+            if segments >= 2 {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+#[test]
+fn ui_pass_and_fail_corpus_conformance() {
+    let root = repo_root();
+
+    let pass_files = collect_gift_files(&root.join("tests/ui/pass"));
+    assert!(
+        pass_files.len() >= 6,
+        "expected >= 6 UI pass fixtures in tests/ui/pass/, found {}",
+        pass_files.len()
+    );
+    for path in &pass_files {
+        let label = path.display().to_string();
+        let src = fs::read_to_string(path)
+            .unwrap_or_else(|err| panic!("failed to read UI pass fixture {label}: {err}"));
+        let report = spine_p1_check_source(&label, &src).unwrap_or_else(|diags| {
+            panic!("UI pass fixture `{label}` must pass cleanly, got diagnostics:\n{}", diags.join("\n"))
+        });
+        assert!(
+            !report.wall2_tag.is_empty(),
+            "UI pass fixture `{label}` produced an empty Wall 2 tag"
+        );
+    }
+
+    let fail_files = collect_gift_files(&root.join("tests/ui/fail"));
+    assert!(
+        fail_files.len() >= 28,
+        "expected >= 28 UI fail fixtures in tests/ui/fail/, found {}",
+        fail_files.len()
+    );
+    for path in &fail_files {
+        let label = path.display().to_string();
+        let src = fs::read_to_string(path)
+            .unwrap_or_else(|err| panic!("failed to read UI fail fixture {label}: {err}"));
+        let diags = spine_p1_check_source(&label, &src)
+            .expect_err(&format!("UI fail fixture `{label}` must be rejected"));
+        assert!(
+            !diags.is_empty(),
+            "UI fail fixture `{label}` returned an empty error diagnostic vector"
+        );
+        let joined = diags.join("\n");
+        assert!(
+            diags.iter().any(|d| has_canonical_error_code(d)),
+            "UI fail fixture `{label}` must emit structured canonical E-* diagnostics, got:\n{joined}"
+        );
+        for expected_code in extract_ui_expected_codes(&src) {
+            assert!(
+                joined.contains(&expected_code),
+                "UI fail fixture `{label}` expected canonical code `{expected_code}`, got:\n{joined}"
+            );
+        }
     }
 }

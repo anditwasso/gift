@@ -8,7 +8,7 @@
 //! - [`cmd_pkg_resolve`][]: `gift_ops::pkg_resolver` (`gift.lock` v2 + PubGrub + Zero-RCE sandbox)
 //! - [`cmd_dst_1000`][]: `gift_runtime_ledger::dst_1000_harness` (deterministic fault injection)
 //! - [`cmd_eval_50`][]: `tests/eval/gift_eval_50_manifest.json` 50-task benchmark manifest audit
-//! - [`cmd_p1_canonical`][]: `gift_v1_frontend::p1_canonical::P1CanonicalFrontend` P-1 checks
+//! - [`cmd_p1_canonical`][]: `gift_v1_frontend::canonical_ir::P1CanonicalFrontend` P-1 checks
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -22,7 +22,7 @@ use gift_ops::pkg_resolver::{
 use gift_runtime_ledger::dst_1000_harness::{
     FaultSchedule, run_dst_1000_suite, run_dst_suite_with_schedule,
 };
-use gift_v1_frontend::p1_canonical::{
+use gift_v1_frontend::canonical_ir::{
     GRAMMAR_PRODUCTION_COUNT, P1_KEYWORD_BUDGET, P1CanonicalFrontend,
 };
 use gift_verifier::alethe_to_gfc1::{translate_alethe_str, verify_gfc1_proof_frame};
@@ -34,6 +34,42 @@ use serde::{Deserialize, Serialize};
 const DEFAULT_EVAL_50_MANIFEST: &str = "tests/eval/gift_eval_50_manifest.json";
 const DEFAULT_DST_SEEDS: u64 = 1_000;
 const DEFAULT_DST_STEPS: usize = 64;
+const MAX_MANIFEST_ANCESTOR_DEPTH: usize = 64;
+
+fn find_nearest_gift_toml_manifest(start: &Path) -> Option<PathBuf> {
+    if start.file_name().and_then(|n| n.to_str()) == Some("gift.toml") && start.is_file() {
+        return Some(start.to_path_buf());
+    }
+    let mut dir_opt = if start.is_dir() {
+        Some(start)
+    } else {
+        start.parent()
+    };
+    let mut depth = 0usize;
+    while let Some(dir) = dir_opt {
+        if depth >= MAX_MANIFEST_ANCESTOR_DEPTH {
+            break;
+        }
+        let candidate = dir.join("gift.toml");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        dir_opt = dir.parent();
+        depth += 1;
+    }
+    None
+}
+
+fn validate_gift_toml_class1_laws(path: &Path, raw: &str) -> Result<(), Vec<String>> {
+    let manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(raw)
+        .map_err(|err| vec![format!("{err} (`{}`)", path.display())])?;
+    manifest.limits.validate_class1_laws().map_err(|violations| {
+        violations
+            .into_iter()
+            .map(|v| format!("{v} (`{}`)", path.display()))
+            .collect()
+    })
+}
 
 fn bytes_to_hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -607,6 +643,8 @@ fn load_workspace_registry_and_roots(
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("gift-workspace-root");
+        validate_gift_toml_class1_laws(&root_manifest_path, &raw)
+            .map_err(|errs| errs.join("; "))?;
         let manifest = parse_pkg_gift_toml(&raw, fallback)?;
         root_deps = manifest.dependencies.clone();
         registry.add_package(manifest);
@@ -642,6 +680,8 @@ fn load_workspace_registry_and_roots(
                     .file_name()
                     .and_then(|s| s.to_str())
                     .unwrap_or("member");
+                validate_gift_toml_class1_laws(&member_toml, &raw)
+                    .map_err(|errs| errs.join("; "))?;
                 let member = parse_pkg_gift_toml(&raw, fallback)?;
                 registry.add_package(member);
             }
@@ -1396,8 +1436,8 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
         }
     }
 
-    let (module_name, source) = if let Some(src) = inline_src {
-        ("inline_p1".to_owned(), src)
+    let (module_name, source, manifest_path_opt) = if let Some(src) = inline_src {
+        ("inline_p1".to_owned(), src, None)
     } else if let Some(path) = file_path {
         let stem = path
             .file_stem()
@@ -1406,7 +1446,10 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
             .unwrap_or("p1_module")
             .to_owned();
         match fs::read_to_string(&path) {
-            Ok(content) => (stem, content),
+            Ok(content) => {
+                let manifest_path = find_nearest_gift_toml_manifest(&path);
+                (stem, content, manifest_path)
+            }
             Err(err) => {
                 eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
                 return 2;
@@ -1419,6 +1462,22 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
 
     let frontend = P1CanonicalFrontend::new();
     let mut diagnostics = Vec::new();
+
+    if let Some(manifest_path) = manifest_path_opt {
+        match fs::read_to_string(&manifest_path) {
+            Ok(raw_toml) => {
+                if let Err(errs) = validate_gift_toml_class1_laws(&manifest_path, &raw_toml) {
+                    diagnostics.extend(errs);
+                }
+            }
+            Err(err) => {
+                diagnostics.push(format!(
+                    "[E-IO-READ] failed to read `{}`: {err}",
+                    manifest_path.display()
+                ));
+            }
+        }
+    }
 
     if let Err(errs) = frontend.validate_surface(&source) {
         diagnostics.extend(errs);
@@ -1877,6 +1936,21 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
         explanation: "The lifter isolated `unsafe`, raw FFI, or non-deterministic I/O inside a Zone C firewall boundary.",
         fix: "Validate all `Untrusted<T>` inputs at the Zone C adapter before passing values into Zone A/B.",
     },
+    // E-LIMIT-*
+    BuiltinExplainEntry {
+        code: "E-LIMIT-CLASS1-VIOLATION",
+        domain: "E-LIMIT",
+        title: "Class 1 cross-table limit law violated in `gift.toml`",
+        explanation: "One or more `[limits.*]` settings in `gift.toml` violate a mandatory physical, mathematical, or protocol Class 1 invariant (codec depth, observe ring_cap power-of-two, K8s grace budget, inbox retention, or resilience bounds).",
+        fix: "Update the violating `[limits.*]` parameter in `gift.toml` so all 7 Class 1 laws hold.",
+    },
+    BuiltinExplainEntry {
+        code: "E-LIMIT-STACK-LAW",
+        domain: "E-LIMIT",
+        title: "Target-derived stack law violated in `gift.toml`",
+        explanation: "A `[limits.targets.<name>]` or `[limits.core_m0]` stack budget violates `ptr_bytes in {4, 8}`, `thread_stack_bytes > 0`, or `1 <= effective_step_stack_bytes <= thread_stack_bytes / 4`.",
+        fix: "Adjust `max_step_stack_bytes`, `thread_stack_bytes`, or `ptr_bytes` in `gift.toml` to satisfy the target-derived Class 1 stack law.",
+    },
 ];
 
 fn default_fix_for_domain(domain: &str) -> &'static str {
@@ -1904,6 +1978,9 @@ fn default_fix_for_domain(domain: &str) -> &'static str {
         }
         "E-M6" => {
             "Synchronize client/server GFI1 schema fingerprints and respect causal watermark / StaleView recovery transitions."
+        }
+        "E-LIMIT" => {
+            "Adjust `[limits.*]` settings in `gift.toml` to satisfy all 7 Class 1 physical, stack, and protocol laws."
         }
         "E-SSOT" => {
             "Run `giftc docs-sync --verify-ssot` to repair traceability tags, broken links, or `.sync_lock.json` digests."

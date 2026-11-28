@@ -82,18 +82,18 @@ fn has_word(haystack: &str, word: &str) -> bool {
 #[must_use]
 pub fn polish_final_rust0_source(rust_source: &str) -> String {
     let step1 =
-        crate::p1_rust0_iter_fusion_emit::fuse_intermediate_vec_chains_in_rust0(rust_source)
+        crate::rust0_iter_fusion_emit::fuse_intermediate_vec_chains_in_rust0(rust_source)
             .rewritten_source;
     let empty_copy = std::collections::BTreeSet::new();
     let step2 =
-        crate::p1_rust0_borrow_elision::elide_redundant_clones_in_rust0(&step1, &empty_copy)
+        crate::rust0_borrow_elision::elide_redundant_clones_in_rust0(&step1, &empty_copy)
             .optimized_source;
-    let step3 = crate::p1_rust0_match_niche_emit::optimize_rust0_matches(&step2).optimized_source;
-    let non_neg = crate::p1_rust0_branchless_arith::infer_non_negative_vars_from_source(&step3);
+    let step3 = crate::rust0_match_niche_emit::optimize_rust0_matches(&step2).optimized_source;
+    let non_neg = crate::rust0_branchless_arith::infer_non_negative_vars_from_source(&step3);
     let step4 =
-        crate::p1_rust0_branchless_arith::apply_branchless_and_strength_pass(&step3, &non_neg)
+        crate::rust0_branchless_arith::apply_branchless_and_strength_pass(&step3, &non_neg)
             .rust_source;
-    let step5 = crate::p1_rust0_const_eval_emit::promote_eligible_fns_to_const(&step4).rust_source;
+    let step5 = crate::rust0_const_eval_emit::promote_eligible_fns_to_const(&step4).rust_source;
     let mut step6 = String::with_capacity(step5.len());
     for line in step5.lines() {
         let trimmed = line.trim();
@@ -111,7 +111,7 @@ pub fn polish_final_rust0_source(rust_source: &str) -> String {
                 || trimmed.starts_with("let ")
                 || trimmed.starts_with("return "));
         if eligible {
-            let hoisted = crate::p1_rust0_lifetime_elision::hoist_two_phase_self_borrows(trimmed);
+            let hoisted = crate::rust0_lifetime_elision::hoist_two_phase_self_borrows(trimmed);
             if hoisted.was_hoisted {
                 let indent_len = line.len().saturating_sub(line.trim_start().len());
                 step6.push_str(&line[..indent_len]);
@@ -127,7 +127,7 @@ pub fn polish_final_rust0_source(rust_source: &str) -> String {
     if !step5.ends_with('\n') && step6.ends_with('\n') {
         step6.pop();
     }
-    crate::p1_rust0_clippy_pedantic_gate::autofix_emitted_rust0_pedantic(&step6).fixed_source
+    crate::rust0_clippy_pedantic_gate::autofix_emitted_rust0_pedantic(&step6).fixed_source
 }
 
 pub fn enforce_final_rust0_quality_contract(
@@ -142,7 +142,7 @@ pub fn enforce_final_rust0_quality_contract(
         );
     }
 
-    let _speed_cost = crate::p1_runtime_speed_model::estimate_rust0_speed_cost(rust_source);
+    let _speed_cost = crate::runtime_speed_model::estimate_rust0_speed_cost(rust_source);
     let code_only = crate::rust_lex::strip_rust_comments_and_strings(rust_source);
     if has_word(&code_only, "unsafe") {
         errs.push("E-CGN-P1-UNSAFE-BLOCK: final emitted Rust-0 contains `unsafe`".to_string());

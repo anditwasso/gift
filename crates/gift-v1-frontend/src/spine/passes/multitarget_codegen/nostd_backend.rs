@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::p1_proof_erasure_layout::{InlineHint, P1ErasureAndLayoutPlan, StructLayoutPlan};
+use crate::proof_erasure_layout::{InlineHint, P1ErasureAndLayoutPlan, StructLayoutPlan};
 use crate::{
     BinOp, Block, DesignDecl, DesignSpecItem, EffectDecl, EnumDecl, Expr, FnDecl, RecordDecl,
     Stmt, Type,

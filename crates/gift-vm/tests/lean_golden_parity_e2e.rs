@@ -13,6 +13,63 @@ struct GoldenVectorSuite {
     lean_source: String,
     vector_count: usize,
     vectors: Vec<GoldenVector>,
+    #[serde(default)]
+    wall2_contracts: Option<Wall2ContractsDto>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Wall2ContractsDto {
+    gfc1_v2_opcodes: Gfc1V2OpcodesContractDto,
+    target_stack_policy_class1: TargetStackPolicyContractDto,
+    gftspan2_domain18_sha256: Gftspan2Domain18ContractDto,
+}
+
+#[derive(Debug, Deserialize)]
+struct Gfc1V2OpcodesContractDto {
+    version: u16,
+    total_canonical_opcodes: usize,
+    fail_closed_zero_byte: u8,
+    fail_closed_undefined_samples: Vec<u8>,
+    opcodes: Vec<Gfc1OpcodeEntryDto>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Gfc1OpcodeEntryDto {
+    byte: u8,
+    hex: String,
+    name: String,
+    strict_allowed: bool,
+    min_premises: usize,
+    max_premises: usize,
+}
+
+#[derive(Debug, Deserialize)]
+struct TargetStackPolicyContractDto {
+    divisor: usize,
+    error_code: String,
+    profiles: Vec<TargetStackProfileDto>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TargetStackProfileDto {
+    name: String,
+    thread_stack_bytes: usize,
+    expected_ceiling_bytes: usize,
+    rejected_over_ceiling_bytes: usize,
+}
+
+#[derive(Debug, Deserialize)]
+struct Gftspan2Domain18ContractDto {
+    domain_id: u8,
+    magic: String,
+    version: u16,
+    algorithm: String,
+    domain_tag_ascii: String,
+    domain_tag_nul_terminated_len: usize,
+    domain_tag_hex: String,
+    sample_payload_ascii: String,
+    expected_domain_sha256_hex: String,
+    expected_framed_field_sha256_hex: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -461,10 +518,63 @@ fn lean_rust_golden_vectors_full_parity() {
 
     for required_id in [
         "GV-21", "GV-22", "GV-23", "GV-24", "GV-25", "GV-26", "GV-27", "GV-28", "GV-29", "GV-30",
+        "GV-31", "GV-32", "GV-33", "GV-34", "GV-35", "GV-36",
     ] {
         assert!(
             seen_ids.iter().any(|id| id == required_id),
             "missing required extended golden vector '{required_id}'"
         );
     }
+
+    let contracts = suite
+        .wall2_contracts
+        .as_ref()
+        .expect("extended golden suite must include wall2_contracts");
+
+    assert_eq!(contracts.gfc1_v2_opcodes.version, 2);
+    assert_eq!(contracts.gfc1_v2_opcodes.total_canonical_opcodes, 22);
+    assert_eq!(contracts.gfc1_v2_opcodes.fail_closed_zero_byte, 0x00);
+    assert!(contracts.gfc1_v2_opcodes.fail_closed_undefined_samples.contains(&0x00));
+    assert_eq!(contracts.gfc1_v2_opcodes.opcodes.len(), 22);
+    for op in &contracts.gfc1_v2_opcodes.opcodes {
+        assert_ne!(op.byte, 0x00, "0x00 must remain fail-closed");
+        assert_eq!(op.hex, format!("0x{:02X}", op.byte));
+        assert!(!op.name.is_empty());
+        assert!(op.min_premises <= op.max_premises);
+        if op.byte == 0xFF {
+            assert!(!op.strict_allowed);
+        } else {
+            assert!(op.strict_allowed);
+        }
+    }
+
+    assert_eq!(contracts.target_stack_policy_class1.divisor, 4);
+    assert_eq!(
+        contracts.target_stack_policy_class1.error_code,
+        "E-LIMIT-STACK-LAW"
+    );
+    assert_eq!(contracts.target_stack_policy_class1.profiles.len(), 3);
+    for profile in &contracts.target_stack_policy_class1.profiles {
+        assert!(!profile.name.is_empty());
+        assert_eq!(
+            profile.thread_stack_bytes / contracts.target_stack_policy_class1.divisor,
+            profile.expected_ceiling_bytes
+        );
+        assert_eq!(
+            profile.rejected_over_ceiling_bytes,
+            profile.expected_ceiling_bytes + 1
+        );
+    }
+
+    let span2 = &contracts.gftspan2_domain18_sha256;
+    assert_eq!(span2.domain_id, 18);
+    assert_eq!(span2.magic, "GFTSPAN2");
+    assert_eq!(span2.version, 2);
+    assert_eq!(span2.algorithm, "SHA-256");
+    assert_eq!(span2.domain_tag_ascii, "GIFT:GFTSPAN2:FILE:V1");
+    assert_eq!(span2.domain_tag_nul_terminated_len, 22);
+    assert_eq!(span2.domain_tag_hex.len(), 44);
+    assert!(!span2.sample_payload_ascii.is_empty());
+    assert_eq!(span2.expected_domain_sha256_hex.len(), 64);
+    assert_eq!(span2.expected_framed_field_sha256_hex.len(), 64);
 }

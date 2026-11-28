@@ -17,21 +17,21 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
-use gift_v1_frontend::p1_ast_semantic_lifter::{SourceDialect, lift_source_to_gift};
-use gift_v1_frontend::p1_bidirectional_sourcemap::{
+use gift_v1_frontend::ast_semantic_lifter::{SourceDialect, lift_source_to_gift};
+use gift_v1_frontend::bidirectional_sourcemap::{
     BidirectionalSourceMap, remap_folded_flamegraph, remap_panic_backtrace,
 };
-use gift_v1_frontend::p1_differential_shadow_oracle::{
+use gift_v1_frontend::differential_shadow_oracle::{
     CodeMetricComparison, ShadowCase, evaluate_shadow_corpus, render_shadow_scorecard_markdown,
 };
-use gift_v1_frontend::p1_lift_sync_triage::{
+use gift_v1_frontend::lift_sync_triage::{
     GiftLiftLockfile, HoleTriageInput, HumanSymbolSnapshot, UpstreamSymbolSnapshot,
     rank_holes_for_triage, render_sync_markdown, render_triage_markdown, sync_upstream_lockfile,
 };
-use gift_v1_frontend::p1_repo_lifter_scanner::{
+use gift_v1_frontend::repo_lifter_scanner::{
     ForeignLang, LiftZone, is_safe_rel_path, render_scan_markdown, scan_directory_on_disk,
 };
-use gift_v1_frontend::p1_smtlib2_solver_bridge::{
+use gift_v1_frontend::smtlib2_solver_bridge::{
     SmtQuerySpec, SolverBackend, emit_smtlib2_script, translate_smt_response,
 };
 use serde::{Deserialize, Serialize};
@@ -916,7 +916,7 @@ struct SmtCheckQueryOnlyOutput {
 struct SmtCheckResponseVerifiedOutput {
     mode: &'static str,
     backend: &'static str,
-    translation: gift_v1_frontend::p1_smtlib2_solver_bridge::TranslatedCounterexample,
+    translation: gift_v1_frontend::smtlib2_solver_bridge::TranslatedCounterexample,
 }
 
 fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, String> {
@@ -1387,8 +1387,8 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gift_v1_frontend::p1_bidirectional_sourcemap::SpanMapping;
-    use gift_v1_frontend::p1_smtlib2_solver_bridge::{SmtLogic, SourceVarBinding};
+    use gift_v1_frontend::bidirectional_sourcemap::SpanMapping;
+    use gift_v1_frontend::smtlib2_solver_bridge::{SmtLogic, SourceVarBinding};
 
     fn s(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| (*item).to_owned()).collect()

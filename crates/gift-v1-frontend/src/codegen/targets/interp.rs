@@ -24,8 +24,8 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::v27_unified_cst::{BinaryOp, InvariantKind, Literal, TransitionOp, UnaryOp};
-use crate::v27_unified_direct_lower::{
+use crate::unified_cst::{BinaryOp, InvariantKind, Literal, TransitionOp, UnaryOp};
+use crate::unified_direct_lower::{
     HirBlock, HirDecide, HirExpr, HirExprKind, HirItem, HirModule, HirPattern, HirStmt, HirType,
 };
 
@@ -1513,9 +1513,9 @@ fn navigate<'v>(mut cursor: &'v mut Value, segs: &[Seg]) -> Result<&'v mut Value
 #[cfg(test)]
 mod gap01_interp_unit_tests {
     use super::{Value, run_entry};
-    use crate::v27_unified_cst::parse;
-    use crate::v27_unified_direct_lower::lower_program;
-    use crate::v27_unified_lexer::lex;
+    use crate::unified_cst::parse;
+    use crate::unified_direct_lower::lower_program;
+    use crate::unified_lexer::lex;
 
     #[test]
     fn evaluates_unit_suffixed_decimal_literals_and_scale_aligned_arithmetic() {

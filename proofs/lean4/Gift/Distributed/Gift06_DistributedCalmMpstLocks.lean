@@ -1,34 +1,10 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
-/-!
-# Gift 06: Distributed Systems, CALM Convergence, MPST Duality, and Canonical Lock Ordering
-
-Self-contained Lean 4.36.0 formalization (pure Lean 4 core, zero Mathlib, zero `sorry`,
-zero custom axioms) covering Gift Docs 96 & 80:
-
-1. **Canonical Lock-Ordering Deadlock Freedom**:
-   Locks indexed by `Nat` with strict total order `<`. Any wait-for graph respecting
-   canonical lock ordering (`l₁ < l₂`) admits no non-empty wait-for cycle `WaitPath G l l`.
-2. **Epoch Fencing Token Safety**:
-   Storage accepts write `(epoch, val)` iff `epoch ≥ currentFence`, advancing
-   `currentFence := epoch`. Once a new leader with `e₂ > e₁` fences storage,
-   no stale leader with epoch `e₁` can ever overwrite or commit, even after
-   arbitrary subsequent writes.
-3. **CALM Monotone Convergence (Join-Semilattice)**:
-   A `JoinSemilattice` (`join` associative, commutative, idempotent) guarantees
-   that folding/merging any permutation or duplicated delivery of messages
-   converges to the exact same state.
-4. **MPST Binary/Dual Session Types & Progress**:
-   `SessionTy` (`endS`, `send T S`, `recv T S`) with `dual : SessionTy T → SessionTy T`,
-   proving `dual_involutive`, `dual_session_preservation`, `dual_session_progress`,
-   and `dual_session_termination`.
--/
+/-! # Gift06: Canonical Lock Ordering, Epoch Fencing, CALM Convergence, and MPST Dual Sessions -/
 
 namespace Gift06
 
-/-! ============================================================================
-SECTION 1: Canonical Lock-Ordering Deadlock Freedom
-============================================================================ -/
+/-! ## SECTION 1: Canonical Lock-Ordering Deadlock Freedom -/
 
 section CanonicalLockOrdering
 
@@ -38,13 +14,11 @@ abbrev LockId := Nat
 /-- Threads are indexed by natural numbers. -/
 abbrev ThreadId := Nat
 
-/-- A wait-for graph over locks: `edge l₁ l₂` means some thread holds `l₁`
-    and is blocked waiting to acquire `l₂`. -/
+/-- A wait-for graph over locks: `edge l₁ l₂` means some thread holds `l₁` -/
 structure WaitGraph where
   edge : LockId → LockId → Prop
 
-/-- Canonical lock-ordering discipline: a thread holding `l₁` may only wait for
-    or acquire `l₂` if `l₁ < l₂`. -/
+/-- Canonical lock-ordering discipline: a thread holding `l₁` may only wait for -/
 def CanonicalOrdered (G : WaitGraph) : Prop :=
   ∀ l₁ l₂ : LockId, G.edge l₁ l₂ → l₁ < l₂
 
@@ -60,26 +34,18 @@ theorem waitPath_trans {G : WaitGraph} {l₁ l₂ l₃ : LockId}
   | single e => exact WaitPath.step e h₂
   | step e _ ih => exact WaitPath.step e (ih h₂)
 
-/-- Key invariant: every non-empty wait-for path in a canonically ordered lock graph
-    strictly increases the lock index. -/
+/-- Key invariant: every non-empty wait-for path in a canonically ordered lock graph -/
 theorem waitPath_strict_lt {G : WaitGraph} (hOrd : CanonicalOrdered G)
     {l₁ l₂ : LockId} (hPath : WaitPath G l₁ l₂) : l₁ < l₂ := by
   induction hPath with
   | single e => exact hOrd _ _ e
   | step e _ ih => exact Nat.lt_trans (hOrd _ _ e) ih
 
-/-- **Deadlock Freedom**: In any canonically ordered wait-for graph, no cycle
-    `WaitPath G l l` of length ≥ 1 can exist. -/
+/-- **Deadlock Freedom**: In any canonically ordered wait-for graph, no cycle -/
 theorem canonical_lock_deadlock_freedom (G : WaitGraph) (hOrd : CanonicalOrdered G)
     (l : LockId) : ¬ WaitPath G l l := by
   intro hCycle
   exact Nat.lt_irrefl l (waitPath_strict_lt hOrd hCycle)
-
-/-- Asymmetry of wait-for paths under canonical lock ordering: mutual waiting is impossible. -/
-theorem canonical_lock_waitPath_asymmetric (G : WaitGraph) (hOrd : CanonicalOrdered G)
-    {l₁ l₂ : LockId} (h₁ : WaitPath G l₁ l₂) : ¬ WaitPath G l₂ l₁ := by
-  intro h₂
-  exact canonical_lock_deadlock_freedom G hOrd l₁ (waitPath_trans h₁ h₂)
 
 /-- Concrete thread-lock system: each thread holds a set of locks and may wait for locks. -/
 structure ThreadLockSystem where
@@ -94,8 +60,7 @@ def ThreadLockSystem.waitGraph (sys : ThreadLockSystem) : WaitGraph where
 def ThreadLockSystem.CanonicalDiscipline (sys : ThreadLockSystem) : Prop :=
   ∀ (t : ThreadId) (l₁ l₂ : LockId), sys.holds t l₁ → sys.waits t l₂ → l₁ < l₂
 
-/-- Thread-level deadlock freedom: canonical acquisition discipline guarantees
-    no deadlock cycle in the induced lock wait-for graph. -/
+/-- Thread-level deadlock freedom: canonical acquisition discipline guarantees -/
 theorem thread_system_deadlock_freedom (sys : ThreadLockSystem)
     (hDisc : sys.CanonicalDiscipline) (l : LockId) :
     ¬ WaitPath sys.waitGraph l l := by
@@ -105,10 +70,7 @@ theorem thread_system_deadlock_freedom (sys : ThreadLockSystem)
 
 end CanonicalLockOrdering
 
-
-/-! ============================================================================
-SECTION 2: Epoch Fencing Token Safety
-============================================================================ -/
+/-! ## SECTION 2: Epoch Fencing Token Safety -/
 
 section EpochFencingTokenSafety
 
@@ -127,10 +89,7 @@ structure FencedStorage (Val : Type) where
   data : Option Val
   deriving Repr, DecidableEq
 
-/-- Apply a single fenced write request.
-    Storage accepts `(epoch, val)` iff `epoch ≥ currentFence`, updating
-    `currentFence := epoch` and `data := some val`. Otherwise it rejects the write
-    and leaves storage completely unchanged. -/
+/-- Apply a single fenced write request. -/
 def applyWrite {Val : Type} (s : FencedStorage Val) (w : WriteReq Val) :
     FencedStorage Val × Bool :=
   if w.epoch ≥ s.currentFence then
@@ -143,15 +102,13 @@ def applyWrites {Val : Type} (s : FencedStorage Val) (ws : List (WriteReq Val)) 
     FencedStorage Val :=
   ws.foldl (fun st w => (applyWrite st w).1) s
 
-/-- Accepted write specification: when `w.epoch ≥ s.currentFence`, the write commits
-    and updates `currentFence` to `w.epoch`. -/
+/-- Accepted write specification: when `w.epoch ≥ s.currentFence`, the write commits -/
 theorem applyWrite_accept {Val : Type} (s : FencedStorage Val) (w : WriteReq Val)
     (h : w.epoch ≥ s.currentFence) :
     applyWrite s w = ({ currentFence := w.epoch, data := some w.val }, true) := by
   simp [applyWrite, h]
 
-/-- Rejected write specification: when `w.epoch < s.currentFence`, the write is rejected
-    and storage state (both `currentFence` and `data`) is completely preserved. -/
+/-- Rejected write specification: when `w.epoch < s.currentFence`, the write is rejected -/
 theorem applyWrite_reject {Val : Type} (s : FencedStorage Val) (w : WriteReq Val)
     (h : w.epoch < s.currentFence) :
     applyWrite s w = (s, false) := by
@@ -176,10 +133,7 @@ theorem fence_monotonic_trace {Val : Type} (s : FencedStorage Val) (ws : List (W
     simp only [applyWrites, List.foldl]
     exact Nat.le_trans (fence_monotonic_step s w) (ih (applyWrite s w).1)
 
-/-- **Epoch Fencing Token Safety**:
-    Once a new leader with epoch `e₂ > e₁` successfully fences storage (with `e₂ ≥ s₀.currentFence`),
-    after ANY subsequent sequence of writes `ws`, NO stale leader with epoch `e₁`
-    can ever overwrite storage or commit. -/
+/-- **Epoch Fencing Token Safety**. -/
 theorem epoch_fencing_token_safety {Val : Type}
     (s₀ : FencedStorage Val)
     (e₁ e₂ : Epoch) (v₁ v₂ : Val)
@@ -200,28 +154,9 @@ theorem epoch_fencing_token_safety {Val : Type}
     Nat.lt_of_lt_of_le hNewer hMono
   exact applyWrite_reject _ ⟨e₁, v₁⟩ hStale
 
-/-- Corollary: a stale leader write after fencing never alters stored data. -/
-theorem stale_leader_cannot_overwrite_data {Val : Type}
-    (s₀ : FencedStorage Val)
-    (e₁ e₂ : Epoch) (v₁ v₂ : Val)
-    (hNewer : e₂ > e₁)
-    (hFenced : e₂ ≥ s₀.currentFence)
-    (ws : List (WriteReq Val)) :
-    let s₁ := (applyWrite s₀ ⟨e₂, v₂⟩).1
-    let sAfter := applyWrites s₁ ws
-    (applyWrite sAfter ⟨e₁, v₁⟩).1.data = sAfter.data ∧
-    (applyWrite sAfter ⟨e₁, v₁⟩).2 = false := by
-  dsimp only
-  have h := epoch_fencing_token_safety s₀ e₁ e₂ v₁ v₂ hNewer hFenced ws
-  rw [h]
-  exact ⟨rfl, rfl⟩
-
 end EpochFencingTokenSafety
 
-
-/-! ============================================================================
-SECTION 3: CALM Monotone Convergence (Join-Semilattice)
-============================================================================ -/
+/-! ## SECTION 3: CALM Monotone Convergence (Join-Semilattice) -/
 
 section CalmConvergence
 
@@ -317,8 +252,7 @@ theorem mergeAll_mem_le {α : Type u} [JoinSemilattice α]
     | tail _ hTail =>
       exact join_le_trans (ih hTail) (le_join_right x (mergeAll init xs))
 
-/-- Subset monotonicity: if every message in `xs` also appears in `ys`,
-    then `mergeAll init xs ≤ mergeAll init ys`. -/
+/-- Subset monotonicity: if every message in `xs` also appears in `ys`, -/
 theorem mergeAll_subset_le {α : Type u} [JoinSemilattice α]
     (init : α) (xs ys : List α) (hSub : ∀ m, m ∈ xs → m ∈ ys) :
     JoinSemilattice.le (mergeAll init xs) (mergeAll init ys) := by
@@ -330,10 +264,7 @@ theorem mergeAll_subset_le {α : Type u} [JoinSemilattice α]
     · exact mergeAll_mem_le init x ys (hSub x (List.Mem.head xs'))
     · exact ih (fun m hm => hSub m (List.Mem.tail x hm))
 
-/-- **CALM Monotone Convergence (Order- and Duplicate-Independence)**:
-    Any two message delivery streams `xs` and `ys` containing the same set of
-    messages (in ANY order, with ANY amount of duplication) converge to the
-    exact same lattice state. -/
+/-- **CALM Monotone Convergence (Order- and Duplicate-Independence)**. -/
 theorem calm_convergence_same_set {α : Type u} [JoinSemilattice α]
     (init : α) (xs ys : List α) (hSame : ∀ m, m ∈ xs ↔ m ∈ ys) :
     mergeAll init xs = mergeAll init ys := by
@@ -381,15 +312,13 @@ theorem listPerm_mem_iff {α : Type u} {xs ys : List α} (hP : ListPerm xs ys) (
         | tail _ h'' => exact List.Mem.tail y (List.Mem.tail x h'')
   | trans _ _ ih₁ ih₂ => exact Iff.trans ih₁ ih₂
 
-/-- **CALM Permutation Convergence**: Folding any permutation of messages
-    converges to the exact same state. -/
+/-- **CALM Permutation Convergence**: Folding any permutation of messages -/
 theorem calm_perm_convergence {α : Type u} [JoinSemilattice α]
     (init : α) {xs ys : List α} (hP : ListPerm xs ys) :
     mergeAll init xs = mergeAll init ys :=
   calm_convergence_same_set init xs ys (listPerm_mem_iff hP)
 
-/-- **CALM Duplicate-Delivery Convergence**: Duplicating any delivered message
-    leaves the converged state unchanged. -/
+/-- **CALM Duplicate-Delivery Convergence**: Duplicating any delivered message -/
 theorem calm_duplicate_convergence {α : Type u} [JoinSemilattice α]
     (init x : α) (xs : List α) :
     mergeAll init (x :: x :: xs) = mergeAll init (x :: xs) := by
@@ -403,8 +332,7 @@ theorem calm_duplicate_convergence {α : Type u} [JoinSemilattice α]
   · intro h
     exact List.Mem.tail x h
 
-/-- **CALM Replay-Delivery Convergence**: Replaying the entire message batch
-    `xs ++ xs` converges to the exact same state as delivering `xs` once. -/
+/-- **CALM Replay-Delivery Convergence**: Replaying the entire message batch -/
 theorem calm_replay_convergence {α : Type u} [JoinSemilattice α]
     (init : α) (xs : List α) :
     mergeAll init (xs ++ xs) = mergeAll init xs := by
@@ -422,10 +350,7 @@ instance : JoinSemilattice Nat where
 
 end CalmConvergence
 
-
-/-! ============================================================================
-SECTION 4: MPST Binary/Dual Session Types & Dual Session Progress
-============================================================================ -/
+/-! ## SECTION 4: MPST Binary/Dual Session Types & Dual Session Progress -/
 
 section MpstDualSession
 
@@ -453,14 +378,7 @@ theorem dual_involutive {T : Type} (s : SessionTy T) : dual (dual s) = s := by
 def IsDual {T : Type} (s₁ s₂ : SessionTy T) : Prop :=
   s₂ = dual s₁
 
-/-- Duality is symmetric: if `s₂` is dual to `s₁`, then `s₁` is dual to `s₂`. -/
-theorem isDual_symm {T : Type} {s₁ s₂ : SessionTy T} (h : IsDual s₁ s₂) :
-    IsDual s₂ s₁ := by
-  unfold IsDual at *
-  rw [h, dual_involutive]
-
-/-- Synchronized send/recv reduction step between two dual endpoints,
-    labeled by the exchanged payload type `t : T`. -/
+/-- Synchronized send/recv reduction step between two dual endpoints, -/
 inductive SessionStep {T : Type} :
     SessionTy T × SessionTy T → T → SessionTy T × SessionTy T → Prop where
   | sendRecv (t : T) (s₁ s₂ : SessionTy T) :
@@ -472,8 +390,7 @@ inductive SessionStep {T : Type} :
 def BothTerminated {T : Type} (cfg : SessionTy T × SessionTy T) : Prop :=
   cfg.1 = .endS ∧ cfg.2 = .endS
 
-/-- **Dual Session Preservation**: Any synchronized send/recv step between
-    dual endpoints preserves duality for their continuation session types. -/
+/-- **Dual Session Preservation**: Any synchronized send/recv step between -/
 theorem dual_session_preservation {T : Type}
     {s₁ s₂ s₁' s₂' : SessionTy T} {t : T}
     (hDual : IsDual s₁ s₂)
@@ -491,9 +408,7 @@ theorem dual_session_preservation {T : Type}
     cases hDual
     rfl
 
-/-- **Dual Session Progress**: Dual endpoints NEVER get stuck — they always
-    either both terminate (`endS`, `endS`) or match a synchronized `send`/`recv`
-    reduction step whose continuations remain dual. -/
+/-- **Dual Session Progress**: Dual endpoints NEVER get stuck — they always -/
 theorem dual_session_progress {T : Type} (s₁ s₂ : SessionTy T) (hDual : IsDual s₁ s₂) :
     BothTerminated (s₁, s₂) ∨
     ∃ (t : T) (s₁' s₂' : SessionTy T),
@@ -517,8 +432,7 @@ inductive SessionSteps {T : Type} :
       SessionSteps cfg₂ ts cfg₃ →
       SessionSteps cfg₁ (t :: ts) cfg₃
 
-/-- **Dual Session Termination**: Every finite dual session pair `(s, dual s)`
-    reduces cleanly to `(.endS, .endS)` with zero communication mismatch. -/
+/-- **Dual Session Termination**: Every finite dual session pair `(s, dual s)` -/
 theorem dual_session_termination {T : Type} (s : SessionTy T) :
     ∃ ts : List T, SessionSteps (s, dual s) ts (.endS, .endS) := by
   induction s with
@@ -534,12 +448,3 @@ theorem dual_session_termination {T : Type} (s : SessionTy T) :
 end MpstDualSession
 
 end Gift06
-
-
-/-! ============================================================================
-AXIOM AUDIT (`#print axioms` for every major theorem)
-============================================================================ -/
-
-
-
-

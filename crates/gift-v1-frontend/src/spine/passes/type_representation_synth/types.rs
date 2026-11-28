@@ -5,7 +5,7 @@
 //! Data types, constants, memory zones, and [`TypeReprPlan`] definitions for
 //! P-1 physical type representation synthesis.
 
-use crate::omega_bitwidth_synth::{OptimalRustInt, ValueInterval};
+use crate::bitwidth_synth::{OptimalRustInt, ValueInterval};
 use serde::{Deserialize, Serialize};
 
 // ============================================================================
