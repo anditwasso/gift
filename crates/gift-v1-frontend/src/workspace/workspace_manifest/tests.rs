@@ -623,3 +623,94 @@ enum_map_max_inline_bytes = true
 "#;
     assert_eq!(parse_gift_toml(bad_usize).unwrap_err().code, ERR_PKG_PARSE);
 }
+
+#[test]
+fn default_rust0_architecture_limits_match_class2_spec() {
+    let arch = LimitsConfig::default().rust0_architecture;
+    assert_eq!(arch, Rust0ArchitectureLimits::default());
+    assert_eq!(arch.typestate_max_states, 8);
+    assert_eq!(arch.monomorph_max_port_combos, 16);
+    assert!(arch.auto_upgrade_workspace_on_io_ports);
+    assert!(arch.auto_privatize_invariant_fields);
+    assert!(arch.forbid_box_dyn_in_core);
+    assert!(arch.forbid_silent_macro_architecture_guess);
+}
+
+#[test]
+fn parses_rust0_architecture_limits_overrides_and_rejects_invalid_entries() {
+    let toml = r#"
+[package]
+name = "rust0-arch-demo"
+version = "1.0.0"
+
+[limits.rust0_architecture]
+typestate_max_states = 12
+monomorph_max_port_combos = 32
+auto_upgrade_workspace_on_io_ports = false
+auto_privatize_invariant_fields = false
+forbid_box_dyn_in_core = true
+forbid_silent_macro_architecture_guess = true
+"#;
+
+    let manifest = parse_gift_toml(toml).expect("valid [limits.rust0_architecture] should parse");
+    assert!(manifest.limits.validate_class1_laws().is_ok());
+    let arch = &manifest.limits.rust0_architecture;
+    assert_eq!(arch.typestate_max_states, 12);
+    assert_eq!(arch.monomorph_max_port_combos, 32);
+    assert!(!arch.auto_upgrade_workspace_on_io_ports);
+    assert!(!arch.auto_privatize_invariant_fields);
+    assert!(arch.forbid_box_dyn_in_core);
+    assert!(arch.forbid_silent_macro_architecture_guess);
+
+    // Unknown key rejected with E-PKG-PARSE.
+    let unknown_key = r#"
+[package]
+name = "bad-arch-unknown"
+version = "1.0.0"
+[limits.rust0_architecture]
+unknown_arch_knob = true
+"#;
+    assert_eq!(parse_gift_toml(unknown_key).unwrap_err().code, ERR_PKG_PARSE);
+
+    // Duplicate key rejected with E-PKG-PARSE.
+    let dup_key = r#"
+[package]
+name = "bad-arch-dup-key"
+version = "1.0.0"
+[limits.rust0_architecture]
+typestate_max_states = 8
+typestate_max_states = 16
+"#;
+    assert_eq!(parse_gift_toml(dup_key).unwrap_err().code, ERR_PKG_PARSE);
+
+    // Duplicate section rejected with E-PKG-PARSE.
+    let dup_section = r#"
+[package]
+name = "bad-arch-dup-sec"
+version = "1.0.0"
+[limits.rust0_architecture]
+typestate_max_states = 8
+[limits.rust0_architecture]
+monomorph_max_port_combos = 16
+"#;
+    assert_eq!(parse_gift_toml(dup_section).unwrap_err().code, ERR_PKG_PARSE);
+
+    // Type mismatch (int for bool / bool for usize) rejected with E-PKG-PARSE.
+    let bad_bool = r#"
+[package]
+name = "bad-arch-bool"
+version = "1.0.0"
+[limits.rust0_architecture]
+forbid_box_dyn_in_core = 1
+"#;
+    assert_eq!(parse_gift_toml(bad_bool).unwrap_err().code, ERR_PKG_PARSE);
+
+    let bad_usize = r#"
+[package]
+name = "bad-arch-usize"
+version = "1.0.0"
+[limits.rust0_architecture]
+typestate_max_states = false
+"#;
+    assert_eq!(parse_gift_toml(bad_usize).unwrap_err().code, ERR_PKG_PARSE);
+}

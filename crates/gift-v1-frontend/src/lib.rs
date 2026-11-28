@@ -221,6 +221,8 @@ pub mod rust0_lifetime_elision;
 pub mod rust0_match_niche_emit;
 #[path = "codegen/rust0/rust0_workspace_emitter.rs"]
 pub mod rust0_workspace_emitter;
+#[path = "codegen/arch/mod.rs"]
+pub mod rust0_arch_synth;
 #[path = "codegen/opt/perf_zero_alloc_codegen.rs"]
 pub mod perf_zero_alloc_codegen;
 #[path = "codegen/targets/polyglot_sdk_bindgen/mod.rs"]

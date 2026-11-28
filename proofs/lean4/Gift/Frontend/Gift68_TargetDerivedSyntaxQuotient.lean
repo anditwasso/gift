@@ -21,8 +21,9 @@ Formalizes the target-language-derived quotient theorem in two parts:
   `zoneB_safeStdRust` = Zone B safe `std` Rust 2024, `zoneC_hostRust` = Zone C host-adapter
   Rust 2024) plus `wasmWit`, `giftVm`, and `polyglotSdk` — deriving all concrete quotient,
   zero-conditional-entropy, strict Pareto dominance, 6-coordinate Selective Control
-  basis completeness, and Section 9 three-tier `MechanizationTier` / 9 `HumanIntentRedLine`
-  (5 original + 4 new) constructive non-dominance counterexample theorems as corollaries of Part I. -/
+  basis completeness, Section 9 three-tier `MechanizationTier` / 9 `HumanIntentRedLine`
+  (5 original + 4 new) constructive non-dominance counterexample theorems, and Section 10
+  `GeneratedArchMechanism` architectural determinism classification as corollaries of Part I. -/
 
 import Gift.Core.Gift59_ParetoOptimalityFoundations
 
@@ -1129,5 +1130,71 @@ theorem mechanization_tier_and_red_line_master :
            silent_mechanization_has_strict_workload_counterexample tf c,
            tradeoff_not_in_observational_kernel tf c,
            rfl⟩
+
+
+/-! ### 10. Generated Rust Architectural Determinism & Six-Mechanism Tier Classification -/
+
+/-- The 6 generated Rust architectural mechanisms classified across the three-tier
+    `MechanizationTier` governance boundary. -/
+inductive GeneratedArchMechanism where
+  | crateTopologySplit
+  | parseDontValidateEncap
+  | typestateVsEventLoop
+  | staticVsStackDynDispatch
+  | semverNonExhaustiveGuard
+  | explicitMacroArchSkeleton
+  deriving DecidableEq, Repr
+
+def allGeneratedArchMechanisms : List GeneratedArchMechanism :=
+  [.crateTopologySplit, .parseDontValidateEncap, .typestateVsEventLoop,
+   .staticVsStackDynDispatch, .semverNonExhaustiveGuard, .explicitMacroArchSkeleton]
+
+theorem allGeneratedArchMechanisms_length : allGeneratedArchMechanisms.length = 6 := rfl
+
+theorem mem_allGeneratedArchMechanisms (m : GeneratedArchMechanism) :
+    m ∈ allGeneratedArchMechanisms := by
+  cases m
+  · exact List.Mem.head _
+  · exact List.Mem.tail _ (List.Mem.head _)
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))
+
+/-- Exact three-tier mechanization assignment for each of the 6 generated Rust architectural mechanisms. -/
+def archMechanismTier : GeneratedArchMechanism → MechanizationTier
+  | .crateTopologySplit        => .gatedThreshold
+  | .parseDontValidateEncap    => .autoParetoDominated
+  | .typestateVsEventLoop      => .gatedThreshold
+  | .staticVsStackDynDispatch  => .gatedThreshold
+  | .semverNonExhaustiveGuard  => .explicitHumanRedLine
+  | .explicitMacroArchSkeleton => .explicitHumanRedLine
+
+/-- **Master Theorem (`generated_rust_arch_determinism_master`)**:
+    Proves complete coverage of all 6 generated Rust architectural mechanisms:
+    1. `parseDontValidateEncap` sits in `.autoParetoDominated` (`allowsSilentMechanization = true`);
+    2. `crateTopologySplit`, `typestateVsEventLoop`, and `staticVsStackDynDispatch` sit in
+       `.gatedThreshold` (no blind silent override: `allowsSilentMechanization = false`);
+    3. `semverNonExhaustiveGuard` and `explicitMacroArchSkeleton` sit in `.explicitHumanRedLine`
+       (`allowsSilentMechanization = false`). -/
+theorem generated_rust_arch_determinism_master :
+    (allGeneratedArchMechanisms.length = 6 ∧
+     ∀ m : GeneratedArchMechanism, m ∈ allGeneratedArchMechanisms) ∧
+    (archMechanismTier .parseDontValidateEncap = .autoParetoDominated ∧
+     allowsSilentMechanization (archMechanismTier .parseDontValidateEncap) = true) ∧
+    ((archMechanismTier .crateTopologySplit = .gatedThreshold ∧
+      allowsSilentMechanization (archMechanismTier .crateTopologySplit) = false) ∧
+     (archMechanismTier .typestateVsEventLoop = .gatedThreshold ∧
+      allowsSilentMechanization (archMechanismTier .typestateVsEventLoop) = false) ∧
+     (archMechanismTier .staticVsStackDynDispatch = .gatedThreshold ∧
+      allowsSilentMechanization (archMechanismTier .staticVsStackDynDispatch) = false)) ∧
+    ((archMechanismTier .semverNonExhaustiveGuard = .explicitHumanRedLine ∧
+      allowsSilentMechanization (archMechanismTier .semverNonExhaustiveGuard) = false) ∧
+     (archMechanismTier .explicitMacroArchSkeleton = .explicitHumanRedLine ∧
+      allowsSilentMechanization (archMechanismTier .explicitMacroArchSkeleton) = false)) :=
+  ⟨⟨rfl, mem_allGeneratedArchMechanisms⟩,
+   ⟨rfl, rfl⟩,
+   ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩,
+   ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
 
 end Gift.TargetQuotient

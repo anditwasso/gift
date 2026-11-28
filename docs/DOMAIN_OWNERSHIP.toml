@@ -304,5 +304,7 @@ mechanization_triage_owner = "docs/architecture/RUST_QUALITY_DECIDABILITY_AND_AL
 rust0_codegen_passes_owner = "docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md"
 paradigm_pattern_determinism_owner = "docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md"
 limits_config_struct = "Rust0MechanizationLimits"
+architecture_limits_struct = "Rust0ArchitectureLimits"
+arch_synth_module = "crates/gift-v1-frontend/src/codegen/arch/mod.rs"
 lean_formalization_module = "proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean"
 require_zero_orphan_mechanization_helpers = true

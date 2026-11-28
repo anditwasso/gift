@@ -328,7 +328,38 @@ impl Default for Rust0MechanizationLimits {
     }
 }
 
-/// Unified container for all 13 `gift.toml [limits.*]` tables.
+/// `[limits.rust0_architecture]` Class 2 thresholds and guardrails for
+/// generated Rust-0 architecture organization and workspace partitioning.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rust0ArchitectureLimits {
+    /// Maximum finite states permitted for typestate ZST lowering before falling back.
+    pub typestate_max_states: usize,
+    /// Maximum monomorphized port-trait combinations before boundary partitioning.
+    pub monomorph_max_port_combos: usize,
+    /// Automatically upgrades single-crate emission to a Cargo workspace when I/O ports exist.
+    pub auto_upgrade_workspace_on_io_ports: bool,
+    /// Automatically privatizes struct fields governed by formal invariants behind validated constructors.
+    pub auto_privatize_invariant_fields: bool,
+    /// Hard guardrail: forbids `Box<dyn ...>` dynamic dispatch inside Zone A pure core.
+    pub forbid_box_dyn_in_core: bool,
+    /// Hard guardrail: forbids silent macro-level architectural restructuring without explicit intent.
+    pub forbid_silent_macro_architecture_guess: bool,
+}
+
+impl Default for Rust0ArchitectureLimits {
+    fn default() -> Self {
+        Self {
+            typestate_max_states: 8,
+            monomorph_max_port_combos: 16,
+            auto_upgrade_workspace_on_io_ports: true,
+            auto_privatize_invariant_fields: true,
+            forbid_box_dyn_in_core: true,
+            forbid_silent_macro_architecture_guess: true,
+        }
+    }
+}
+
+/// Unified container for all 14 `gift.toml [limits.*]` tables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LimitsConfig {
     pub core_m0: CoreM0Limits,
@@ -344,6 +375,7 @@ pub struct LimitsConfig {
     pub resilience: ResilienceLimits,
     pub observe: ObserveLimits,
     pub rust0_mechanization: Rust0MechanizationLimits,
+    pub rust0_architecture: Rust0ArchitectureLimits,
 }
 
 impl Default for LimitsConfig {
@@ -400,6 +432,7 @@ impl Default for LimitsConfig {
             resilience: ResilienceLimits::default(),
             observe: ObserveLimits::default(),
             rust0_mechanization: Rust0MechanizationLimits::default(),
+            rust0_architecture: Rust0ArchitectureLimits::default(),
         }
     }
 }

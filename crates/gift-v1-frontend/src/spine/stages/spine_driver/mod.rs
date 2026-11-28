@@ -37,7 +37,8 @@ use crate::spine_stage5_verify::{DesignProofErasureMetadata, VerifiedProgram};
 use crate::spine_stage6_rust0::SpineRustArtifact;
 use crate::stack_bound::{DEFAULT_EMBEDDED_THREAD_STACK_BYTES, MAX_COREM0_STACK_BYTES, StackBudget};
 use crate::workspace_manifest::{
-    CompilerLimits, ERR_LIMIT_STACK_LAW, LimitsConfig, Rust0MechanizationLimits,
+    CompilerLimits, ERR_LIMIT_STACK_LAW, LimitsConfig, Rust0ArchitectureLimits,
+    Rust0MechanizationLimits,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
@@ -56,7 +57,7 @@ pub use pipeline::{
     spine_run_source, spine_run_source_with_config,
 };
 pub use rust0_quality::{
-    Rust0QualityAudit, enforce_final_rust0_quality_contract,
+    Rust0QualityAudit, audit_rust0_architecture_compliance, enforce_final_rust0_quality_contract,
     enforce_final_rust0_quality_contract_with_limits, polish_final_rust0_source,
     polish_final_rust0_source_with_limits, verify_final_paradigm_and_rust0,
 };
@@ -159,6 +160,8 @@ pub struct SpinePipelineConfig {
     pub max_diagnostics: usize,
     /// `[limits.rust0_mechanization]` thresholds and guardrails for Stage 6A Rust-0 passes.
     pub rust0_mechanization: Rust0MechanizationLimits,
+    /// `[limits.rust0_architecture]` thresholds and guardrails for Stage 6A architecture synthesis.
+    pub rust0_architecture: Rust0ArchitectureLimits,
 }
 
 impl Default for SpinePipelineConfig {
@@ -174,6 +177,7 @@ impl Default for SpinePipelineConfig {
             zone_b_box_threshold_bytes: DEFAULT_ZONE_B_BOX_THRESHOLD_BYTES,
             max_diagnostics: CompilerLimits::default().max_diagnostics,
             rust0_mechanization: Rust0MechanizationLimits::default(),
+            rust0_architecture: Rust0ArchitectureLimits::default(),
         }
     }
 }
@@ -194,6 +198,7 @@ impl SpinePipelineConfig {
             max_step_stack_bytes,
             max_diagnostics: limits.compiler.max_diagnostics.max(1),
             rust0_mechanization: limits.rust0_mechanization.clone(),
+            rust0_architecture: limits.rust0_architecture.clone(),
             ..Self::default()
         };
         cfg.validate()?;

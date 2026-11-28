@@ -34,6 +34,7 @@ enum ActiveSection {
     LimitsResilience,
     LimitsObserve,
     LimitsRust0Mechanization,
+    LimitsRust0Architecture,
 }
 
 /// Parses a Gift v1.0 `gift.toml` manifest supporting `[package]`, `[workspace]`,
@@ -230,6 +231,14 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                     ));
                 }
                 section = ActiveSection::LimitsRust0Mechanization;
+            } else if header == "limits.rust0_architecture" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.rust0_architecture] section",
+                    ));
+                }
+                section = ActiveSection::LimitsRust0Architecture;
             } else {
                 return Err(ManifestError::parse(
                     line_no,
@@ -842,6 +851,66 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                         return Err(ManifestError::parse(
                             line_no,
                             format!("unknown key '{other}' in [limits.rust0_mechanization]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsRust0Architecture => {
+                ensure_unique_limit_key(
+                    &mut seen_limit_keys,
+                    "limits.rust0_architecture",
+                    &key,
+                    line_no,
+                )?;
+                match key.as_str() {
+                    "typestate_max_states" => {
+                        limits.rust0_architecture.typestate_max_states = expect_usize(
+                            value,
+                            "limits.rust0_architecture.typestate_max_states",
+                            line_no,
+                        )?;
+                    }
+                    "monomorph_max_port_combos" => {
+                        limits.rust0_architecture.monomorph_max_port_combos = expect_usize(
+                            value,
+                            "limits.rust0_architecture.monomorph_max_port_combos",
+                            line_no,
+                        )?;
+                    }
+                    "auto_upgrade_workspace_on_io_ports" => {
+                        limits.rust0_architecture.auto_upgrade_workspace_on_io_ports = expect_bool(
+                            value,
+                            "limits.rust0_architecture.auto_upgrade_workspace_on_io_ports",
+                            line_no,
+                        )?;
+                    }
+                    "auto_privatize_invariant_fields" => {
+                        limits.rust0_architecture.auto_privatize_invariant_fields = expect_bool(
+                            value,
+                            "limits.rust0_architecture.auto_privatize_invariant_fields",
+                            line_no,
+                        )?;
+                    }
+                    "forbid_box_dyn_in_core" => {
+                        limits.rust0_architecture.forbid_box_dyn_in_core = expect_bool(
+                            value,
+                            "limits.rust0_architecture.forbid_box_dyn_in_core",
+                            line_no,
+                        )?;
+                    }
+                    "forbid_silent_macro_architecture_guess" => {
+                        limits
+                            .rust0_architecture
+                            .forbid_silent_macro_architecture_guess = expect_bool(
+                            value,
+                            "limits.rust0_architecture.forbid_silent_macro_architecture_guess",
+                            line_no,
+                        )?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.rust0_architecture]"),
                         ));
                     }
                 }

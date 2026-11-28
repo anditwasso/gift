@@ -5,7 +5,7 @@
 //! Final Rust-0 polishing, quality contract enforcement, and paradigm verification gates.
 
 use super::SystemSpecIrSummary;
-use crate::workspace_manifest::Rust0MechanizationLimits;
+use crate::workspace_manifest::{Rust0ArchitectureLimits, Rust0MechanizationLimits};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
@@ -302,6 +302,11 @@ pub fn enforce_final_rust0_quality_contract_with_limits(
         }
     }
 
+    let arch_errs =
+        audit_rust0_architecture_compliance(rust_source, &Rust0ArchitectureLimits::default());
+    invariants_total += 1;
+    errs.extend(arch_errs);
+
     if !errs.is_empty() {
         return Err(errs);
     }
@@ -310,6 +315,49 @@ pub fn enforce_final_rust0_quality_contract_with_limits(
         invariants_passed: invariants_total,
         invariants_total,
     })
+}
+
+/// Audits emitted Zone A core Rust-0 source against `[limits.rust0_architecture]` guardrails.
+///
+/// When `limits.forbid_box_dyn_in_core` is enabled, rejects any `Box<dyn ...>` dynamic dispatch
+/// token in emitted core code outside comments and string literals.
+#[must_use]
+pub fn audit_rust0_architecture_compliance(
+    rust_source: &str,
+    limits: &crate::workspace_manifest::Rust0ArchitectureLimits,
+) -> Vec<String> {
+    let mut errs = Vec::new();
+    if limits.forbid_box_dyn_in_core {
+        let code_only = crate::rust_lex::strip_rust_comments_and_strings(rust_source);
+        let has_box_dyn = code_only.lines().any(|line| {
+            let mut rest = line;
+            while let Some(pos) = rest.find("Box") {
+                let before_ok = pos == 0
+                    || !(rest.as_bytes()[pos - 1].is_ascii_alphanumeric()
+                        || rest.as_bytes()[pos - 1] == b'_');
+                let after = rest[pos + 3..].trim_start();
+                if before_ok
+                    && let Some(after_lt) = after.strip_prefix('<')
+                {
+                    let inner = after_lt.trim_start();
+                    if let Some(after_dyn) = inner.strip_prefix("dyn")
+                        && after_dyn.starts_with(|c: char| c.is_ascii_whitespace())
+                    {
+                        return true;
+                    }
+                }
+                rest = &rest[pos + 3..];
+            }
+            false
+        });
+        if has_box_dyn {
+            errs.push(
+                "E-CGN-P1-BOX-DYN-CORE: emitted Zone A core Rust-0 contains forbidden `Box<dyn ...>` dynamic dispatch"
+                    .to_string(),
+            );
+        }
+    }
+    errs
 }
 
 /// Emits Stage 6A Rust-0 source while threading the Stage 5B proof-erasure and

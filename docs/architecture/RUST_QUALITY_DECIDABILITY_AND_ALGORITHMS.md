@@ -110,6 +110,19 @@ Gift 编译器拒绝“以单层静态规则包打天下”的虚幻承诺，而
 | **B. 确定性后端映射**<br>（编译器统一落盘） | `GATED_MECHANIZE` | **Hexagonal / Ports-and-Adapters（六边形架构）**；**Actor / CSP / Async 并发范式**；**封闭静态分发 vs 显式开放插件边界** | • **Hexagonal / Ports-and-Adapters**：由 `port` 与 `! Effect` 静态证据 trait 在类型与三区隔离层（Zone A/B/C）天然强制，适配器合约受 `HostAdapterContract` 静态门禁。<br>• **Actor / CSP / Async**：表层保持无红蓝染色同步直白逻辑与显式 `within d` 超时，由编译器按区域门控确定性降级为 Zone A 单写者状态机或 Zone B `PersistedCps` 可重放持久化状态机。<br>• **封闭静态分发 vs 显式开放插件边界**：默认对模块内/工作区内封闭枚举执行静态单态化零虚表分发；仅当人类显式声明 Zone C 开放插件 `port`/FFI 边界时，按 `HIR-08` 锁定稳定 ABI 封送层。 |
 | **C. 不可机器化宏观权衡**<br>（人类显式架构主权） | `EXPLICIT_HUMAN_CHOICE`<br>（委托 [`SPEC-HB-01`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6 HIR-09`） | **Event Sourcing vs CRUD**；**CQRS 读写分离**；**Saga 补偿拓扑**；**强一致 vs 最终一致（CAP）**；**同步直调 RPC vs 异步消息队列**；**单体静态部署 vs 独立微服务部署（Conway 边界）** | 受 `Law 3`、`Law 5` 与 [`SPEC-HB-01`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6 HIR-09` 刚性保护：上述权衡直接耦合组织边界、故障域隔离、业务补偿语义与延迟/一致性物理上限，编译器 **MUST NOT** 静默猜测或自动切换，必须由人类在源码架构边界与 `port` 契约中显式锁定。 |
 
+#### 生成态 Rust 六大架构组织机制（`codegen/arch/` · 受 `gift.toml [limits.rust0_architecture]` 管辖）
+
+为将上述 `§2.5` A/B 类范式与架构边界确定性落地为高内聚、低耦合、可演进的生成态 Rust 2024 工程结构，编译器在 `crates/gift-v1-frontend/src/codegen/arch/` 下统一收口以下 **6 项架构组织合成机制**（所有阈值与开关均由 `gift.toml [limits.rust0_architecture]` / `Rust0ArchitectureLimits` 控制，默认遵循保守失效封闭策略，严禁越过 [`SPEC-HB-01`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6 HIR-01`–`HIR-09`）：
+
+| # | 合成模块（`codegen/arch/`） | 对应分诊层级 | 架构组织职责 | `[limits.rust0_architecture]` 与红线约束 |
+| :-: | :--- | :---: | :--- | :--- |
+| **1** | `topology_planner.rs` | `AUTO_MECHANIZE` / `GATED_MECHANIZE` | 依据模块依赖 DAG 与区域归属规划生成态 Crate/子模块分层拓扑、薄 `mod.rs` 路由门面与可见性收口（`pub(crate)` 优先），杜绝循环依赖与平铺膨胀。 | 受单目录模块扇出与分层策略上限约束；不得静默改变跨包部署/微服务边界（`HIR-09`）。 |
+| **2** | `parse_dont_validate.rs` | `AUTO_MECHANIZE` | 将 `unit` 量纲、域不变量与入站 `Untrusted<T>` 校验合成零开销新类型（`#[repr(transparent)]`）与构造期解析入口，在边界处一次性完成合法性构造而非热路径重复校验。 | 私有内部构造自动收紧；对外 `port` 边界须保留显式校验错误与失败点可见性（`HIR-07`/`HIR-08`）。 |
+| **3** | `typestate_synth.rs` | `AUTO_MECHANIZE` | 将 `design` 状态机与线性资源生命周期合成为编译期类型状态机（零大小状态标记 / `PhantomData` 或无载荷 `#[repr(u8)]` 状态枚举）与原地 `step_in_place` 转移方法。 | 非法状态跃迁静态不可表达；不得静默吞并状态警卫或改变显式业务跃迁语义（`HIR-01`/`HIR-07`）。 |
+| **4** | `dispatch_synth.rs` | `AUTO_MECHANIZE`（封闭） / `GATED_MECHANIZE`（开放） | 默认将封闭代数变体与工作区内多态策略合成为静态单态化枚举分发（零 `dyn Trait` 虚表）；仅在显式声明开放插件 `port` 时生成受控边界适配分发壳。 | 默认禁止静默引入动态分发；开放插件 ABI 边界受 `HIR-08`/`HIR-09` 显式锁定。 |
+| **5** | `semver_evolution.rs` | `GATED_MECHANIZE` | 针对导出 `pub`/`port` 类型与枚举自动合成 `#[non_exhaustive]`、受控构造器、字段访问器及与 `GFI1.sig_hash`/`GFCBOR1` 墓碑对齐的向后兼容演进防线。 | 严禁静默重排公开 `#[repr(C)]` 字段、变更枚举判别值或提升 `pub const fn`（`HIR-08`）。 |
+| **6** | `macro_skeletons.rs` | `GATED_MECHANIZE` | 为合规样板（如确定性 `Display`/`Error`/新类型算术与 `port` 适配桩）生成零运行期开销的声明式骨架与最小 trait 实现，杜绝脆弱过程宏与 `#[allow(...)]` 抑制。 | 严格受 `[limits.rust0_architecture]` 生成开关与 `R01`–`R16` 零告警门禁约束，禁止生成隐藏控制流或隐式失败点（`HIR-07`）。 |
+
 ## 3. 文本级正则窥孔 vs. SSA/CFG/E-Graph 算法优化：本质差异与升级路线
 
 在编译器与代码生成器的工程演进中，一类常见误区是将“基于字符串的正则替换/窥孔清理”误认为“编译器优化”。本节从理论与工程两方面严格区分二者的本质边界，并定义 Gift 的四阶段升级路线。

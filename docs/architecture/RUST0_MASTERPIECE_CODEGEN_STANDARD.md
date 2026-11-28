@@ -90,6 +90,13 @@ Stage 6A 终态管线由 **9 个职责正交、顺序确定的编译遍**组成�
 3. **禁止静默提升 `pub const fn`（`HIR-08`）**：Pass 6 **MUST NOT** 对未显式声明 `const` 契约的公开导出 `pub`/`port` 函数静默添加 `pub const fn`（避免形成不可逆的 SemVer 破坏性锁死）；自动 `const fn` 提升严格限定于模块私有内部纯函数。
 4. **禁止静默 `AoS → SoA` 与 SIMD 分块重写（`HIR-06` / `HIR-07`）**：Pass 3 与 Pass 5 **MUST NOT** 在无显式人类布局声明或 PGO 门禁授权时，静默将集合/结构体由 `AoS` 转置为 `SoA`、插入改变访问局部性的 SIMD 手工分块，或为追求吞吐而吞并、重排源码中的可观测失败点（`HIR-07`）。
 
+### 2.4 生成态 Rust 架构组织合成器（`codegen/arch/` 六大机制）
+
+在 Pass 1–9 完成指令级与表示级代码生成之外，生成态 Rust 2024 工程的模块分层、类型边界与演进兼容性由 `crates/gift-v1-frontend/src/codegen/arch/` 下的六大架构组织机制统一合成，本标准不复写机制明细表，全部规范定义与配置门禁委托以下唯一真源：
+
+- **六大机制权威清单与确定性分类**：唯一归属 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.5`（覆盖 `topology_planner.rs`、`parse_dont_validate.rs`、`typestate_synth.rs`、`dispatch_synth.rs`、`semver_evolution.rs`、`macro_skeletons.rs`）。
+- **配置开关与失效封闭门禁**：所有可调架构合成参数唯一收口于项目级 `gift.toml [limits.rust0_architecture]`（对应 `Rust0ArchitectureLimits`），并强制服从 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 九条人类意图红线（`HIR-01`–`HIR-09`）及本标准 `§3` 全部 16 条 Clippy Pedantic 终态契约（`R01`–`R16`）。
+
 ## 3. 16 条 Clippy Pedantic 与 `rustc -D warnings` 终态输出契约
 
 `p1_rust0_clippy_pedantic_gate` 在 [`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/stages/spine_driver/mod.rs) 中作为不可旁路的 Stage 6A-Post 门禁运行，强制验证生成的 Rust-0 源码满足以下 **16 条硬契约（`R01`–`R16`）**。全部规则在 `rustc --edition 2024 -C opt-level=3 -D warnings` 与 `cargo clippy -- -W clippy::pedantic -D warnings` 语义下保持一致：

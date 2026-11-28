@@ -2342,13 +2342,16 @@ def check_30_rust0_mechanization_ssot_ratchet(
         has_field = bool(
             re.search(r"\bpub\s+rust0_mechanization\s*:\s*Rust0MechanizationLimits\b", limits_clean)
         )
+        has_arch_struct = bool(re.search(r"\bpub\s+struct\s+Rust0ArchitectureLimits\b", limits_clean))
         if not has_struct:
             violations.append(f"[30a] {limits_rel} missing `pub struct Rust0MechanizationLimits`")
         if not has_field:
             violations.append(
                 f"[30a] {limits_rel} missing `pub rust0_mechanization: Rust0MechanizationLimits` in LimitsConfig"
             )
-        limits_ok = has_struct and has_field
+        if not has_arch_struct:
+            violations.append(f"[30a] {limits_rel} missing `pub struct Rust0ArchitectureLimits`")
+        limits_ok = has_struct and has_field and has_arch_struct
 
     # 30b. Verify scripts/preflight.py keeps check_rust0_codegen_quality.py active.
     preflight_rel = "scripts/preflight.py"
@@ -2428,6 +2431,10 @@ def check_30_rust0_mechanization_ssot_ratchet(
                 else:
                     red_lines_cnt = mg.get("human_intent_red_lines_count")
                     zero_orphan = mg.get("require_zero_orphan_mechanization_helpers")
+                    arch_struct_key = mg.get("architecture_limits_struct")
+                    if arch_struct_key is None:
+                        arch_struct_key = _find_manifest_key(dom_data, "architecture_limits_struct")
+                    has_arch_key = isinstance(arch_struct_key, str) and bool(arch_struct_key.strip())
                     if red_lines_cnt != 9:
                         violations.append(
                             f"[30d] {dom_rel} [mechanization_governance].human_intent_red_lines_count "
@@ -2438,7 +2445,11 @@ def check_30_rust0_mechanization_ssot_ratchet(
                             f"[30d] {dom_rel} [mechanization_governance].require_zero_orphan_mechanization_helpers "
                             f"must be true, got {zero_orphan!r}"
                         )
-                    mech_gov_ok = (red_lines_cnt == 9) and (zero_orphan is True)
+                    if not has_arch_key:
+                        violations.append(
+                            f"[30d] {dom_rel} missing non-empty `architecture_limits_struct` registration"
+                        )
+                    mech_gov_ok = (red_lines_cnt == 9) and (zero_orphan is True) and has_arch_key
             except Exception as exc:
                 violations.append(f"[30d] failed to parse {dom_rel}: {exc}")
         else:
@@ -2447,13 +2458,16 @@ def check_30_rust0_mechanization_ssot_ratchet(
             has_orphan = bool(
                 re.search(r"^\s*require_zero_orphan_mechanization_helpers\s*=\s*true\b", dom_text, re.M)
             )
+            has_arch_key = bool(re.search(r'^\s*architecture_limits_struct\s*=\s*"[^"]+"', dom_text, re.M))
             if not has_tbl:
                 violations.append(f"[30d] {dom_rel} missing [mechanization_governance] table")
             if not has_cnt:
                 violations.append(f"[30d] {dom_rel} missing human_intent_red_lines_count = 9")
             if not has_orphan:
                 violations.append(f"[30d] {dom_rel} missing require_zero_orphan_mechanization_helpers = true")
-            mech_gov_ok = has_tbl and has_cnt and has_orphan
+            if not has_arch_key:
+                violations.append(f"[30d] {dom_rel} missing architecture_limits_struct registration")
+            mech_gov_ok = has_tbl and has_cnt and has_orphan and has_arch_key
 
     summary = (
         f"limits={'ok' if limits_ok else 'fail'}, "

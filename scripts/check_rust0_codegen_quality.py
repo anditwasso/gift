@@ -61,6 +61,19 @@ MECHANIZATION_WIRING_PAIRS: tuple[tuple[Path, str], ...] = (
     ),
 )
 
+ARCH_SYNTH_DIR_REL = Path("crates/gift-v1-frontend/src/codegen/arch")
+ARCH_SYNTH_MODULES: tuple[str, ...] = (
+    "mod.rs",
+    "topology_planner.rs",
+    "parse_dont_validate.rs",
+    "typestate_synth.rs",
+    "dispatch_synth.rs",
+    "semver_evolution.rs",
+    "macro_skeletons.rs",
+)
+FRONTEND_LIB_REL = Path("crates/gift-v1-frontend/src/lib.rs")
+WORKSPACE_EMITTER_REL = Path("crates/gift-v1-frontend/src/codegen/rust0/rust0_workspace_emitter.rs")
+
 P1_CORE_FILES: tuple[Path, ...] = (
     Path("crates/gift-v1-frontend/src/frontend/unified_lexer.rs"),
     Path("crates/gift-v1-frontend/src/frontend/unified_cst.rs"),
@@ -761,11 +774,11 @@ def check_5_adr074_corpus_clean(repo_root: Path) -> CheckResult:
 
 
 def check_6_rust0_mechanization_constitution(repo_root: Path) -> CheckResult:
-    """Check 6: Enforce the locked Rust-0 mechanization constitution & anti-orphan wiring (6a..6f)."""
+    """Check 6: Enforce the locked Rust-0 mechanization constitution & anti-orphan wiring (6a..6g)."""
     check_name = "6. Rust-0 mechanization constitution"
     violations: list[Violation] = []
     subchecks_passed = 0
-    subchecks_total = 6
+    subchecks_total = 7
 
     # 6a. limits.rs: Rust0MechanizationLimits struct, LimitsConfig field, and fail-closed defaults.
     limits_path = repo_root / LIMITS_REL
@@ -980,6 +993,105 @@ def check_6_rust0_mechanization_constitution(repo_root: Path) -> CheckResult:
                 )
             )
     if wiring_ok:
+        subchecks_passed += 1
+
+    # 6g. Architecture synthesis wiring ratchet (E-GATE-ARCH-SYNTH-WIRING).
+    arch_ok = True
+    for mod_name in ARCH_SYNTH_MODULES:
+        mod_rel_path = ARCH_SYNTH_DIR_REL / mod_name
+        if not (repo_root / mod_rel_path).is_file():
+            arch_ok = False
+            violations.append(
+                Violation(
+                    check_name,
+                    mod_rel_path.as_posix(),
+                    1,
+                    1,
+                    "E-GATE-ARCH-SYNTH-WIRING",
+                    f"missing required architecture synthesis module `{mod_rel_path.as_posix()}`",
+                )
+            )
+
+    if limits_path.is_file():
+        arch_limits_code = strip_rust_source(
+            strip_cfg_test_items(limits_path.read_text(encoding="utf-8")),
+            strip_strings=True,
+        )
+        for label, pat in (
+            ("Rust0ArchitectureLimits", r"\bRust0ArchitectureLimits\b"),
+            (
+                "pub rust0_architecture: Rust0ArchitectureLimits",
+                r"\bpub\s+rust0_architecture\s*:\s*Rust0ArchitectureLimits\b",
+            ),
+        ):
+            if not re.search(pat, arch_limits_code):
+                arch_ok = False
+                violations.append(
+                    Violation(
+                        check_name,
+                        limits_rel,
+                        1,
+                        1,
+                        "E-GATE-ARCH-SYNTH-WIRING",
+                        f"missing required architecture limits declaration `{label}` in non-test code",
+                    )
+                )
+    else:
+        arch_ok = False
+
+    fe_lib_path = repo_root / FRONTEND_LIB_REL
+    fe_lib_rel = FRONTEND_LIB_REL.as_posix()
+    if not fe_lib_path.is_file():
+        arch_ok = False
+        violations.append(
+            Violation(check_name, fe_lib_rel, 1, 1, "E-GATE-MISSING-FILE", f"missing {fe_lib_rel}")
+        )
+    else:
+        fe_lib_code = strip_rust_source(
+            strip_cfg_test_items(fe_lib_path.read_text(encoding="utf-8")),
+            strip_strings=True,
+        )
+        if not re.search(r"\bpub\s+mod\s+rust0_arch_synth\s*;", fe_lib_code):
+            arch_ok = False
+            violations.append(
+                Violation(
+                    check_name,
+                    fe_lib_rel,
+                    1,
+                    1,
+                    "E-GATE-ARCH-SYNTH-WIRING",
+                    "missing `pub mod rust0_arch_synth;` export in non-test code",
+                )
+            )
+
+    ws_emitter_path = repo_root / WORKSPACE_EMITTER_REL
+    ws_emitter_rel = WORKSPACE_EMITTER_REL.as_posix()
+    if not ws_emitter_path.is_file():
+        arch_ok = False
+        violations.append(
+            Violation(
+                check_name, ws_emitter_rel, 1, 1, "E-GATE-MISSING-FILE", f"missing {ws_emitter_rel}"
+            )
+        )
+    else:
+        ws_emitter_code = strip_rust_source(
+            strip_cfg_test_items(ws_emitter_path.read_text(encoding="utf-8")),
+            strip_strings=True,
+        )
+        if not re.search(r"\bsynthesize_rust0_architecture\s*\(", ws_emitter_code):
+            arch_ok = False
+            violations.append(
+                Violation(
+                    check_name,
+                    ws_emitter_rel,
+                    1,
+                    1,
+                    "E-GATE-ARCH-SYNTH-WIRING",
+                    "missing non-test call to `synthesize_rust0_architecture(...)`",
+                )
+            )
+
+    if arch_ok:
         subchecks_passed += 1
 
     summary = f"{subchecks_passed}/{subchecks_total} mechanization gates verified, {len(violations)} violations"
