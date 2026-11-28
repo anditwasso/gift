@@ -499,7 +499,7 @@ pub(super) fn expect_non_empty_string(
     Ok(s)
 }
 
-fn expect_bool(value: TomlValue, field: &str, line_no: usize) -> Result<bool, ManifestError> {
+pub(super) fn expect_bool(value: TomlValue, field: &str, line_no: usize) -> Result<bool, ManifestError> {
     match value {
         TomlValue::Bool(b) => Ok(b),
         _ => Err(ManifestError::parse(

@@ -20,8 +20,9 @@ Formalizes the target-language-derived quotient theorem in two parts:
   (`zoneA_rust0` = Zone A Tier-0 zero-unsafe/zero-alloc/zero-panic `Rust-0` subset,
   `zoneB_safeStdRust` = Zone B safe `std` Rust 2024, `zoneC_hostRust` = Zone C host-adapter
   Rust 2024) plus `wasmWit`, `giftVm`, and `polyglotSdk` — deriving all concrete quotient,
-  zero-conditional-entropy, strict Pareto dominance, and 6-coordinate Selective Control
-  basis completeness theorems as corollaries of Part I. -/
+  zero-conditional-entropy, strict Pareto dominance, 6-coordinate Selective Control
+  basis completeness, and Section 9 three-tier `MechanizationTier` / 8 `HumanIntentRedLine`
+  (5 original + 3 new) constructive non-dominance counterexample theorems as corollaries of Part I. -/
 
 import Gift.Core.Gift59_ParetoOptimalityFoundations
 
@@ -881,5 +882,233 @@ theorem pure_intent_zero_type_noise_quotient :
       exact strict_dominance_of_zero_tax_quotient base L' hbase (length_ge_one_of_mem htype)
     | inr hwrap =>
       exact strict_dominance_of_zero_tax_quotient base L' hbase (length_ge_one_of_mem hwrap)
+
+
+/-! ### 9. Three-Tier Mechanization Governance, 8 Human Intent Red Lines & Non-Dominance Counterexamples -/
+
+/-- Three-tier mechanization classification separating zero-entropy compiler automation
+    from threshold-gated optimizations and irreducible human intent red lines. -/
+inductive MechanizationTier where
+  | autoParetoDominated
+  | gatedThreshold
+  | explicitHumanRedLine
+  deriving DecidableEq, Repr
+
+def allMechanizationTiers : List MechanizationTier :=
+  [.autoParetoDominated, .gatedThreshold, .explicitHumanRedLine]
+
+theorem allMechanizationTiers_length : allMechanizationTiers.length = 3 := rfl
+
+theorem mem_allMechanizationTiers (m : MechanizationTier) : m ∈ allMechanizationTiers := by
+  cases m
+  · exact List.Mem.head _
+  · exact List.Mem.tail _ (List.Mem.head _)
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))
+
+/-- True iff the compiler may silently mechanize the decision without an explicit
+    profile gate or human surface declaration. -/
+def allowsSilentMechanization : MechanizationTier → Bool
+  | .autoParetoDominated  => true
+  | .gatedThreshold       => false
+  | .explicitHumanRedLine => false
+
+/-- All 11 zero-conditional-entropy derivable taxes belong to `.autoParetoDominated`. -/
+def derivableTaxTier (_d : DerivableTax) : MechanizationTier :=
+  .autoParetoDominated
+
+theorem derivableTax_allows_silent (d : DerivableTax) :
+    derivableTaxTier d = .autoParetoDominated ∧
+    allowsSilentMechanization (derivableTaxTier d) = true :=
+  ⟨rfl, rfl⟩
+
+/-- The 8 irreducible human intent red lines that MUST NOT be silently mechanized:
+    5 original Selective Control red lines + 3 new non-dominated trade-off/SemVer red lines. -/
+inductive HumanIntentRedLine where
+  | domainInvariantSpec
+  | portTrustBoundary
+  | roundingAndPrecisionPolicy
+  | failureAndRecoveryPolicy
+  | undecidableHoleEscalation
+  | memoryLayoutAoSVsSoA
+  | collectionOrderVsHash
+  | publicConstFnSemVer
+  deriving DecidableEq, Repr
+
+def allHumanIntentRedLines : List HumanIntentRedLine :=
+  [.domainInvariantSpec, .portTrustBoundary, .roundingAndPrecisionPolicy,
+   .failureAndRecoveryPolicy, .undecidableHoleEscalation,
+   .memoryLayoutAoSVsSoA, .collectionOrderVsHash, .publicConstFnSemVer]
+
+def isOriginalRedLine : HumanIntentRedLine → Bool
+  | .domainInvariantSpec        => true
+  | .portTrustBoundary          => true
+  | .roundingAndPrecisionPolicy => true
+  | .failureAndRecoveryPolicy   => true
+  | .undecidableHoleEscalation  => true
+  | .memoryLayoutAoSVsSoA       => false
+  | .collectionOrderVsHash      => false
+  | .publicConstFnSemVer        => false
+
+theorem allHumanIntentRedLines_length : allHumanIntentRedLines.length = 8 := rfl
+theorem originalRedLines_count : (allHumanIntentRedLines.filter isOriginalRedLine).length = 5 := rfl
+theorem newRedLines_count : (allHumanIntentRedLines.filter (fun r => !isOriginalRedLine r)).length = 3 := rfl
+
+theorem mem_allHumanIntentRedLines (r : HumanIntentRedLine) : r ∈ allHumanIntentRedLines := by
+  cases r
+  · exact List.Mem.head _
+  · exact List.Mem.tail _ (List.Mem.head _)
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))))
+
+def redLineTier (_r : HumanIntentRedLine) : MechanizationTier :=
+  .explicitHumanRedLine
+
+theorem redLine_forbids_silent_mechanization (r : HumanIntentRedLine) :
+    redLineTier r = .explicitHumanRedLine ∧
+    redLineTier r ≠ .autoParetoDominated ∧
+    allowsSilentMechanization (redLineTier r) = false :=
+  ⟨rfl, by decide, rfl⟩
+
+/-- Concrete non-dominated architectural/API trade-off families. -/
+inductive NonDominatedTradeoff where
+  | aosVsSoa
+  | btreeMapVsDetHashMap
+  | pubConstFnVsNonConstApi
+  deriving DecidableEq, Repr
+
+inductive BinaryChoice where
+  | left
+  | right
+  deriving DecidableEq, Repr
+
+def BinaryChoice.flip : BinaryChoice → BinaryChoice
+  | .left  => .right
+  | .right => .left
+
+/-- Two-axis utility profile (higher is better, matching `Gift.Pareto.ParetoDominates`):
+    * `aosVsSoa`:                axis 0 = row-wise point-access locality, axis 1 = column-wise SIMD scan throughput
+    * `btreeMapVsDetHashMap`:    axis 0 = ordered range-scan & key order, axis 1 = O(1) point-lookup throughput
+    * `pubConstFnVsNonConstApi`: axis 0 = compile-time `const` evaluation, axis 1 = SemVer body evolution freedom -/
+def tradeoffScore (tf : NonDominatedTradeoff) (c : BinaryChoice) (axis : Fin 2) : Nat :=
+  match tf, c, axis.val with
+  | .aosVsSoa,                .left,  0 => 10
+  | .aosVsSoa,                .left,  _ => 4
+  | .aosVsSoa,                .right, 0 => 4
+  | .aosVsSoa,                .right, _ => 10
+  | .btreeMapVsDetHashMap,    .left,  0 => 10
+  | .btreeMapVsDetHashMap,    .left,  _ => 5
+  | .btreeMapVsDetHashMap,    .right, 0 => 2
+  | .btreeMapVsDetHashMap,    .right, _ => 10
+  | .pubConstFnVsNonConstApi, .left,  0 => 10
+  | .pubConstFnVsNonConstApi, .left,  _ => 2
+  | .pubConstFnVsNonConstApi, .right, 0 => 0
+  | .pubConstFnVsNonConstApi, .right, _ => 10
+
+def tradeoffRedLine : NonDominatedTradeoff → HumanIntentRedLine
+  | .aosVsSoa                => .memoryLayoutAoSVsSoA
+  | .btreeMapVsDetHashMap    => .collectionOrderVsHash
+  | .pubConstFnVsNonConstApi => .publicConstFnSemVer
+
+/-- **Universal Constructive Non-Dominance Lemma**:
+    Whenever `u` strictly beats `v` on some axis `i` and `v` strictly beats `u` on some axis `j`,
+    neither vector Pareto-dominates the other under `Gift.Pareto.ParetoDominates`. -/
+theorem pareto_incomparable_of_strict_tradeoff {n : Nat} (u v : Fin n → Nat)
+    (hi : ∃ i : Fin n, v i < u i) (hj : ∃ j : Fin n, u j < v j) :
+    ¬ Gift.Pareto.ParetoDominates u v ∧ ¬ Gift.Pareto.ParetoDominates v u := by
+  constructor
+  · intro ⟨hle, _⟩
+    rcases hj with ⟨j, hlt⟩
+    exact Nat.not_lt.mpr (hle j) hlt
+  · intro ⟨hle, _⟩
+    rcases hi with ⟨i, hlt⟩
+    exact Nat.not_lt.mpr (hle i) hlt
+
+/-- A silent mechanization choice `c` universally Pareto-dominates `tf` iff it
+    Pareto-dominates the rejected alternative `c.flip`. -/
+def UniversallyDominantSilentChoice (tf : NonDominatedTradeoff) (c : BinaryChoice) : Prop :=
+  Gift.Pareto.ParetoDominates (tradeoffScore tf c) (tradeoffScore tf c.flip)
+
+/-- **Constructive Workload Counterexample Theorem**:
+    For every trade-off `tf` (`AoS` vs `SoA`, `BTreeMap` vs `DetHashMap`, `pub const fn` vs non-`const` API)
+    and EVERY silent compiler choice `c`, there exists an explicit workload axis `w : Fin 2`
+    on which the rejected alternative `c.flip` strictly outperforms `c`. -/
+theorem silent_mechanization_has_strict_workload_counterexample
+    (tf : NonDominatedTradeoff) (c : BinaryChoice) :
+    ∃ w : Fin 2, tradeoffScore tf c w < tradeoffScore tf c.flip w := by
+  cases tf <;> cases c
+  · exact ⟨⟨1, by decide⟩, by decide⟩
+  · exact ⟨⟨0, by decide⟩, by decide⟩
+  · exact ⟨⟨1, by decide⟩, by decide⟩
+  · exact ⟨⟨0, by decide⟩, by decide⟩
+  · exact ⟨⟨1, by decide⟩, by decide⟩
+  · exact ⟨⟨0, by decide⟩, by decide⟩
+
+/-- **Non-Dominance Theorem (`no_universal_silent_mechanization`)**:
+    None of `AoS`-vs-`SoA`, `BTreeMap`-vs-`DetHashMap`, or `pub const fn` SemVer commitments
+    admits a universally Pareto-dominant silent mechanization. -/
+theorem no_universal_silent_mechanization (tf : NonDominatedTradeoff) :
+    (¬ Gift.Pareto.ParetoDominates (tradeoffScore tf .left) (tradeoffScore tf .right) ∧
+     ¬ Gift.Pareto.ParetoDominates (tradeoffScore tf .right) (tradeoffScore tf .left)) ∧
+    (∀ c : BinaryChoice, ¬ UniversallyDominantSilentChoice tf c) := by
+  have hinc :
+      ¬ Gift.Pareto.ParetoDominates (tradeoffScore tf .left) (tradeoffScore tf .right) ∧
+      ¬ Gift.Pareto.ParetoDominates (tradeoffScore tf .right) (tradeoffScore tf .left) := by
+    cases tf
+    · exact pareto_incomparable_of_strict_tradeoff _ _
+        ⟨⟨0, by decide⟩, by decide⟩ ⟨⟨1, by decide⟩, by decide⟩
+    · exact pareto_incomparable_of_strict_tradeoff _ _
+        ⟨⟨0, by decide⟩, by decide⟩ ⟨⟨1, by decide⟩, by decide⟩
+    · exact pareto_incomparable_of_strict_tradeoff _ _
+        ⟨⟨0, by decide⟩, by decide⟩ ⟨⟨1, by decide⟩, by decide⟩
+  refine ⟨hinc, ?_⟩
+  intro c
+  cases c with
+  | left  => exact hinc.1
+  | right => exact hinc.2
+
+/-- **Kernel-Exclusion Corollary (`tradeoff_not_in_observational_kernel`)**:
+    In direct contrast to Part I's `eliminable_iff_in_kernel`, collapsing any of the three
+    non-dominated trade-offs to a constant silent choice `c` violates observational equivalence
+    (`tradeoffScore tf c ≠ tradeoffScore tf c.flip`). -/
+theorem tradeoff_not_in_observational_kernel (tf : NonDominatedTradeoff) (c : BinaryChoice) :
+    ¬ (∀ x : BinaryChoice, tradeoffScore tf c = tradeoffScore tf x) := by
+  intro h
+  have hEq : tradeoffScore tf c = tradeoffScore tf c.flip := h c.flip
+  rcases silent_mechanization_has_strict_workload_counterexample tf c with ⟨w, hlt⟩
+  have hVal : tradeoffScore tf c w = tradeoffScore tf c.flip w := congrArg (fun f => f w) hEq
+  rw [hVal] at hlt
+  exact Nat.lt_irrefl _ hlt
+
+/-- **Master Theorem (`mechanization_tier_and_red_line_master`)**:
+    Unifies the 3-tier `MechanizationTier` boundary, all 8 `HumanIntentRedLine`s (5 original + 3 new),
+    constructive non-dominance, workload counterexamples, and observational kernel exclusion. -/
+theorem mechanization_tier_and_red_line_master :
+    (allMechanizationTiers.length = 3 ∧
+     allHumanIntentRedLines.length = 8 ∧
+     (allHumanIntentRedLines.filter isOriginalRedLine).length = 5 ∧
+     (allHumanIntentRedLines.filter (fun r => !isOriginalRedLine r)).length = 3) ∧
+    (∀ d : DerivableTax, allowsSilentMechanization (derivableTaxTier d) = true) ∧
+    (∀ r : HumanIntentRedLine,
+      redLineTier r = .explicitHumanRedLine ∧
+      allowsSilentMechanization (redLineTier r) = false) ∧
+    (∀ (tf : NonDominatedTradeoff) (c : BinaryChoice),
+      ¬ UniversallyDominantSilentChoice tf c ∧
+      (∃ w : Fin 2, tradeoffScore tf c w < tradeoffScore tf c.flip w) ∧
+      ¬ (∀ x : BinaryChoice, tradeoffScore tf c = tradeoffScore tf x) ∧
+      redLineTier (tradeoffRedLine tf) = .explicitHumanRedLine) := by
+  refine ⟨⟨rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_⟩
+  · intro d
+    exact (derivableTax_allows_silent d).2
+  · intro _r
+    exact ⟨rfl, rfl⟩
+  · intro tf c
+    exact ⟨(no_universal_silent_mechanization tf).2 c,
+           silent_mechanization_has_strict_workload_counterexample tf c,
+           tradeoff_not_in_observational_kernel tf c,
+           rfl⟩
 
 end Gift.TargetQuotient

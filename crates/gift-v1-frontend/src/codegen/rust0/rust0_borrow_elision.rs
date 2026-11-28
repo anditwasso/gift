@@ -71,6 +71,49 @@ pub enum VecMutationKind {
     StructuralResize,
 }
 
+/// Policy governing gated `Cow<'_, str>` synthesis (D2 `GATED_MECHANIZE`).
+///
+/// Blanket `Cow<'_, str>` synthesis is forbidden: synthesis is permitted only when
+/// static analysis proves sufficient unmodified read-fast-paths alongside a strictly
+/// bounded rare-mutation path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CowGatePolicy {
+    /// Minimum number of statically proven unmodified read-fast-path return sites
+    /// required before `Cow<'_, str>` synthesis is eligible.
+    pub min_read_fast_paths: usize,
+    /// Maximum number of rare guarded mutation/allocation paths permitted.
+    pub max_rare_mutation_paths: usize,
+    /// When `true`, any unconditional mutation/allocation before a read-fast-path
+    /// early return forbids `Cow<'_, str>` synthesis.
+    pub forbid_unconditional_mutation: bool,
+}
+
+impl Default for CowGatePolicy {
+    fn default() -> Self {
+        Self {
+            min_read_fast_paths: 2,
+            max_rare_mutation_paths: 1,
+            forbid_unconditional_mutation: true,
+        }
+    }
+}
+
+/// Static eligibility decision for gated `Cow<'_, str>` synthesis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CowSynthesisDecision {
+    /// Parameter is strictly read-only with zero mutation paths; keep `&str`.
+    KeepBorrowedStr,
+    /// Mutation is unconditional, exceeds the rare-mutation threshold, or lacks
+    /// sufficient read-fast-paths; keep owned `String` (never blanket `Cow`).
+    KeepOwnedString,
+    /// Static analysis proved read-fast-paths and a bounded rare-mutation path;
+    /// eligible for `Cow<'_, str>` synthesis.
+    SynthesizeCowStr {
+        read_fast_paths: usize,
+        rare_mutation_paths: usize,
+    },
+}
+
 /// Result of optimizing a single function parameter signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptimizedParam {
@@ -621,6 +664,13 @@ pub fn extract_vec_inner(rust_ty: &str) -> Option<&str> {
     None
 }
 
+/// Returns `true` if `rust_ty` is a byte vector (`Vec<u8>`, `std::vec::Vec<u8>`,
+/// `alloc::vec::Vec<u8>`), eligible for zero-copy `&[u8]` / `&mut [u8]` lowering.
+#[must_use]
+pub fn is_bytes_vec_type(rust_ty: &str) -> bool {
+    matches!(extract_vec_inner(rust_ty), Some("u8"))
+}
+
 /// Returns `true` if `rust_ty` is a `Copy` type: Rust integer/bool/char/unit primitives,
 /// `NonZero*` types, shared references `&T`, user-registered `copy_types`, or recursive
 /// `Copy` composites (`(A, B)`, `[T; N]`, `Option<T>`, `Result<T, E>`).
@@ -890,6 +940,263 @@ pub fn classify_vec_mutation(fn_body: &str, param_name: &str) -> VecMutationKind
     }
 
     VecMutationKind::SliceElementOnly
+}
+
+/// Statically analyzes `fn_body` to determine whether a `String`/`&str` parameter
+/// in a `String`-returning function satisfies the gated `Cow<'_, str>` threshold
+/// (read-fast-path + rare guarded mutation, never blanket).
+#[must_use]
+pub fn analyze_cow_str_eligibility(
+    fn_body: &str,
+    param_name: &str,
+    return_ty: &str,
+    policy: &CowGatePolicy,
+) -> CowSynthesisDecision {
+    if param_name.is_empty() {
+        return CowSynthesisDecision::KeepBorrowedStr;
+    }
+
+    if !is_string_type(return_ty) {
+        return if analyze_param_usage(fn_body, param_name).is_read_only() {
+            CowSynthesisDecision::KeepBorrowedStr
+        } else {
+            CowSynthesisDecision::KeepOwnedString
+        };
+    }
+
+    let tokens = tokenize_code(fn_body);
+    if tokens.is_empty() {
+        return CowSynthesisDecision::KeepBorrowedStr;
+    }
+
+    let len = tokens.len();
+    let mut brace_stack: Vec<bool> = Vec::new();
+    let mut guard_depth: usize = 0;
+    let mut pending_guard_brace = false;
+    let mut read_fast_paths: usize = 0;
+    let mut early_return_read_fast_paths: usize = 0;
+    let mut rare_mutation_paths: usize = 0;
+    let mut has_unconditional_mutation = false;
+
+    let mut i = 0usize;
+    while i < len {
+        let tok = tokens[i];
+
+        if tok.kind == TokenKind::Ident && matches!(tok.text, "if" | "else" | "match") {
+            pending_guard_brace = true;
+            i += 1;
+            continue;
+        }
+        if tok.text == "=>" {
+            pending_guard_brace = true;
+            i += 1;
+            continue;
+        }
+        if tok.text == "{" {
+            let is_guard = pending_guard_brace;
+            pending_guard_brace = false;
+            brace_stack.push(is_guard);
+            if is_guard {
+                guard_depth += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if tok.text == "}" {
+            pending_guard_brace = false;
+            if let Some(was_guard) = brace_stack.pop()
+                && was_guard
+            {
+                guard_depth = guard_depth.saturating_sub(1);
+            }
+            i += 1;
+            continue;
+        }
+
+        // 1. Explicit `return <unmodified param>;` read-fast-path
+        if tok.kind == TokenKind::Ident && tok.text == "return" {
+            if let Some(next_i) = match_unmodified_str_return(&tokens, i + 1, param_name) {
+                read_fast_paths += 1;
+                early_return_read_fast_paths += 1;
+                i = next_i;
+                continue;
+            }
+        }
+
+        // 2. Tail expression inside a guarded block `{ ... <unmodified param> }`
+        if guard_depth > 0
+            && (i == 0 || matches!(tokens[i - 1].text, "{" | ";" | "=>"))
+            && let Some(next_i) = match_unmodified_str_return(&tokens, i, param_name)
+            && (next_i >= len || matches!(tokens[next_i].text, "}" | ","))
+        {
+            read_fast_paths += 1;
+            i = next_i;
+            continue;
+        }
+
+        // 3. Mutation or allocating string transformation on `param_name`
+        if tok.kind == TokenKind::Ident
+            && tok.text == param_name
+            && (i == 0 || !matches!(tokens[i - 1].text, "." | "::"))
+            && !is_struct_field_key(&tokens, i)
+            && !is_let_binding_lhs(&tokens, i)
+        {
+            let mut is_mut_or_alloc = false;
+            let chain_end = skip_access_chain(&tokens, i);
+            if chain_end < len && is_assignment_op(tokens[chain_end].text) {
+                is_mut_or_alloc = true;
+            } else if i + 3 < len
+                && tokens[i + 1].text == "."
+                && tokens[i + 2].kind == TokenKind::Ident
+                && (tokens[i + 3].text == "(" || tokens[i + 3].text == "::")
+            {
+                let method = tokens[i + 2].text;
+                if is_mutating_method(method) || is_allocating_str_transform(method) {
+                    is_mut_or_alloc = true;
+                }
+            } else if i >= 2 && tokens[i - 2].text == "&" && tokens[i - 1].text == "mut" {
+                is_mut_or_alloc = true;
+            }
+
+            if is_mut_or_alloc {
+                if guard_depth > 0 || early_return_read_fast_paths > 0 {
+                    rare_mutation_paths += 1;
+                } else {
+                    has_unconditional_mutation = true;
+                }
+            }
+        }
+
+        i += 1;
+    }
+
+    if policy.forbid_unconditional_mutation && has_unconditional_mutation {
+        return CowSynthesisDecision::KeepOwnedString;
+    }
+    if rare_mutation_paths == 0 {
+        return if has_unconditional_mutation {
+            CowSynthesisDecision::KeepOwnedString
+        } else {
+            CowSynthesisDecision::KeepBorrowedStr
+        };
+    }
+    if read_fast_paths >= policy.min_read_fast_paths
+        && rare_mutation_paths <= policy.max_rare_mutation_paths
+    {
+        CowSynthesisDecision::SynthesizeCowStr {
+            read_fast_paths,
+            rare_mutation_paths,
+        }
+    } else {
+        CowSynthesisDecision::KeepOwnedString
+    }
+}
+
+/// Matches an unmodified return expression of `param_name`:
+/// `param`, `param.to_owned()`, `param.to_string()`, `param.clone()`,
+/// `String::from(param)`, or `Cow::Borrowed(param)`.
+/// Returns the token index immediately after the expression (skipping optional `;`).
+fn match_unmodified_str_return(
+    tokens: &[CodeToken<'_>],
+    start: usize,
+    param_name: &str,
+) -> Option<usize> {
+    let len = tokens.len();
+    if start >= len {
+        return None;
+    }
+
+    // `String::from(param)` or `Cow::Borrowed(param)`
+    if start + 5 < len
+        && tokens[start].kind == TokenKind::Ident
+        && matches!(tokens[start].text, "String" | "Cow")
+        && tokens[start + 1].text == "::"
+        && tokens[start + 2].kind == TokenKind::Ident
+        && matches!(tokens[start + 2].text, "from" | "Borrowed")
+        && tokens[start + 3].text == "("
+        && tokens[start + 4].kind == TokenKind::Ident
+        && tokens[start + 4].text == param_name
+        && tokens[start + 5].text == ")"
+    {
+        let end = start + 6;
+        if end >= len || matches!(tokens[end].text, ";" | "}" | ",") {
+            return Some(if end < len && tokens[end].text == ";" {
+                end + 1
+            } else {
+                end
+            });
+        }
+        return None;
+    }
+
+    if tokens[start].kind != TokenKind::Ident || tokens[start].text != param_name {
+        return None;
+    }
+
+    // `param.to_owned()` / `param.to_string()` / `param.clone()`
+    if start + 4 < len
+        && tokens[start + 1].text == "."
+        && tokens[start + 2].kind == TokenKind::Ident
+        && matches!(tokens[start + 2].text, "to_owned" | "to_string" | "clone")
+        && tokens[start + 3].text == "("
+        && tokens[start + 4].text == ")"
+    {
+        let end = start + 5;
+        if end >= len || matches!(tokens[end].text, ";" | "}" | ",") {
+            return Some(if end < len && tokens[end].text == ";" {
+                end + 1
+            } else {
+                end
+            });
+        }
+        return None;
+    }
+
+    // Bare `param`
+    let end = start + 1;
+    if end >= len || matches!(tokens[end].text, ";" | "}" | ",") {
+        return Some(if end < len && tokens[end].text == ";" {
+            end + 1
+        } else {
+            end
+        });
+    }
+
+    None
+}
+
+fn is_allocating_str_transform(method: &str) -> bool {
+    matches!(
+        method,
+        "replace"
+            | "replacen"
+            | "to_uppercase"
+            | "to_lowercase"
+            | "to_ascii_uppercase"
+            | "to_ascii_lowercase"
+            | "repeat"
+            | "insert_str"
+    )
+}
+
+fn has_direct_param_reassignment(fn_body: &str, param_name: &str) -> bool {
+    let tokens = tokenize_code(fn_body);
+    let len = tokens.len();
+    for i in 0..len {
+        if tokens[i].kind != TokenKind::Ident || tokens[i].text != param_name {
+            continue;
+        }
+        if i > 0 && matches!(tokens[i - 1].text, "." | "::") {
+            continue;
+        }
+        if is_struct_field_key(&tokens, i) || is_let_binding_lhs(&tokens, i) {
+            continue;
+        }
+        if i + 1 < len && is_assignment_op(tokens[i + 1].text) {
+            return true;
+        }
+    }
+    false
 }
 
 fn is_struct_field_key(tokens: &[CodeToken<'_>], idx: usize) -> bool {
@@ -1485,41 +1792,66 @@ fn elide_clones_and_optionally_rewrite_signatures(
             {
                 continue;
             }
-            let is_slice_or_str_candidate =
-                is_string_type(&param.ty) || extract_vec_inner(&param.ty).is_some();
-            if !is_slice_or_str_candidate {
+            // Already a reference (`&mut T`): preserve verbatim.
+            if param.ty.trim().starts_with('&') {
                 continue;
             }
 
-            let usage = analyze_param_usage(fn_body_str, &param.name);
-            if !usage.is_read_only() {
+            let optimized = optimize_param_signature_with_body(
+                &param.name,
+                &param.ty,
+                fn_body_str,
+                copy_types,
+            );
+            if !optimized.was_rewritten || optimized.usage.is_moved() {
                 continue;
             }
 
             // Ensure rewriting `String` -> `&str` or `Vec<T>` -> `&[T]` will not break an
             // un-elidable `.clone()` whose owned result is returned or moved.
-            if has_non_elidable_clone_of(fn_body_str, &param.name) {
+            let is_slice_or_str =
+                is_string_type(&param.ty) || extract_vec_inner(&param.ty).is_some();
+            if optimized.usage.is_read_only()
+                && is_slice_or_str
+                && has_non_elidable_clone_of(fn_body_str, &param.name)
+            {
                 continue;
             }
 
-            let optimized = optimize_param_signature(&param.name, &param.ty, usage, copy_types);
-            if optimized.was_rewritten {
+            // Never rewrite a directly reassigned binding (`param = new_val;`) to `&mut T`
+            // without dereference rewriting.
+            if optimized.usage.is_mutated()
+                && has_direct_param_reassignment(fn_body_str, &param.name)
+            {
+                continue;
+            }
+
+            if optimized.usage.is_mutated()
+                && let Some((mut_start, mut_end)) = param.mut_prefix_span
+            {
                 edits.push(ByteEdit {
-                    start: param.ty_start,
-                    end: param.ty_end,
-                    replacement: optimized.optimized_ty.clone(),
-                });
-                signatures_optimized += 1;
-                // Rewritten `&str` / `&[T]` references are themselves `Copy`.
-                copy_idents.insert(param.name.clone());
-                rewrites.push(SignatureRewrite {
-                    fn_name: fn_name.to_string(),
-                    param_name: param.name.clone(),
-                    original_ty: param.ty.clone(),
-                    optimized_ty: optimized.optimized_ty,
-                    usage,
+                    start: mut_start,
+                    end: mut_end,
+                    replacement: String::new(),
                 });
             }
+            edits.push(ByteEdit {
+                start: param.ty_start,
+                end: param.ty_end,
+                replacement: optimized.optimized_ty.clone(),
+            });
+            signatures_optimized += 1;
+            // Rewritten shared references (`&str`, `&[T]`, `&Record`) are `Copy`; `&mut T` is not.
+            if optimized.usage.is_read_only() {
+                copy_idents.insert(param.name.clone());
+            }
+            rewrites.push(SignatureRewrite {
+                fn_name: fn_name.to_string(),
+                param_name: param.name.clone(),
+                original_ty: param.ty.clone(),
+                optimized_ty: optimized.optimized_ty,
+                usage: optimized.usage,
+            });
         }
 
         // Collect local `let x: CopyTy = ...` bindings inside this function body.
@@ -1579,6 +1911,7 @@ struct ParamSpan {
     ty: String,
     ty_start: usize,
     ty_end: usize,
+    mut_prefix_span: Option<(usize, usize)>,
 }
 
 fn parse_param_spans(full_source: &str, base_offset: usize, params_slice: &str) -> Vec<ParamSpan> {
@@ -1626,8 +1959,17 @@ fn parse_param_spans(full_source: &str, base_offset: usize, params_slice: &str) 
         let Some(colon_rel) = find_top_level_colon(raw_part) else {
             continue;
         };
-        let raw_name = raw_part[..colon_rel].trim();
-        let clean_name = raw_name.strip_prefix("mut ").unwrap_or(raw_name).trim();
+        let name_section = &raw_part[..colon_rel];
+        let name_lead_ws = name_section.len() - name_section.trim_start().len();
+        let raw_name = name_section.trim();
+        let (clean_name, mut_prefix_span) = if let Some(after_mut) = raw_name.strip_prefix("mut ") {
+            let after_mut_ws = after_mut.len() - after_mut.trim_start().len();
+            let mut_start = base_offset + rel_start + name_lead_ws;
+            let mut_end = mut_start + 4 + after_mut_ws;
+            (after_mut.trim(), Some((mut_start, mut_end)))
+        } else {
+            (raw_name, None)
+        };
         if clean_name.is_empty() || !clean_name.bytes().all(is_ident_continue) {
             continue;
         }
@@ -1646,6 +1988,7 @@ fn parse_param_spans(full_source: &str, base_offset: usize, params_slice: &str) 
                 ty: ty_trimmed.to_string(),
                 ty_start,
                 ty_end,
+                mut_prefix_span,
             });
         }
     }
@@ -2239,5 +2582,126 @@ impl MyTrait for Handler {
         assert!(!is_copy_type("Option<String>", &copy));
         assert!(!is_copy_type("&mut i64", &copy));
         assert!(is_copy_type("&String", &copy));
+    }
+
+    #[test]
+    fn test_is_bytes_vec_type_classification() {
+        assert!(is_bytes_vec_type("Vec<u8>"));
+        assert!(is_bytes_vec_type("std::vec::Vec<u8>"));
+        assert!(is_bytes_vec_type("alloc::vec::Vec<u8>"));
+        assert!(!is_bytes_vec_type("Vec<i64>"));
+        assert!(!is_bytes_vec_type("String"));
+    }
+
+    #[test]
+    fn test_cow_gate_synthesizes_only_when_read_fast_paths_and_rare_mutation_proven() {
+        let policy = CowGatePolicy::default();
+        assert_eq!(policy.min_read_fast_paths, 2);
+        assert!(policy.forbid_unconditional_mutation);
+
+        let gated_early_return = r#"
+            if input.is_empty() {
+                return input.to_owned();
+            }
+            if !input.contains(' ') {
+                return input.to_owned();
+            }
+            input.replace(' ', "_")
+        "#;
+        assert_eq!(
+            analyze_cow_str_eligibility(gated_early_return, "input", "String", &policy),
+            CowSynthesisDecision::SynthesizeCowStr {
+                read_fast_paths: 2,
+                rare_mutation_paths: 1,
+            }
+        );
+
+        let gated_branches = r#"
+            if input.is_empty() {
+                input.to_owned()
+            } else if input.is_ascii() {
+                input.to_string()
+            } else {
+                input.to_lowercase()
+            }
+        "#;
+        assert_eq!(
+            analyze_cow_str_eligibility(gated_branches, "input", "String", &policy),
+            CowSynthesisDecision::SynthesizeCowStr {
+                read_fast_paths: 2,
+                rare_mutation_paths: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn test_cow_gate_rejects_unconditional_mutation_insufficient_fast_paths_and_pure_reads() {
+        let policy = CowGatePolicy::default();
+
+        // Unconditional mutation before any read-fast-path -> KeepOwnedString
+        let unconditional = r#"
+            let out = input.to_uppercase();
+            if out.is_empty() {
+                return input.to_owned();
+            }
+            if out.len() < 4 {
+                return input.to_owned();
+            }
+            out
+        "#;
+        assert_eq!(
+            analyze_cow_str_eligibility(unconditional, "input", "String", &policy),
+            CowSynthesisDecision::KeepOwnedString
+        );
+
+        // Only 1 read-fast-path (< min_read_fast_paths = 2) -> never blanket Cow
+        let single_fast_path = r#"
+            if input.is_empty() {
+                return input.to_owned();
+            }
+            input.replace(' ', "_")
+        "#;
+        assert_eq!(
+            analyze_cow_str_eligibility(single_fast_path, "input", "String", &policy),
+            CowSynthesisDecision::KeepOwnedString
+        );
+
+        // Zero mutations -> KeepBorrowedStr
+        let pure_read = r#"
+            if input.is_empty() {
+                return input.to_owned();
+            }
+            input.to_owned()
+        "#;
+        assert_eq!(
+            analyze_cow_str_eligibility(pure_read, "input", "String", &policy),
+            CowSynthesisDecision::KeepBorrowedStr
+        );
+    }
+
+    #[test]
+    fn test_optimize_module_signatures_rewrites_mutated_in_place_and_non_copy_records() {
+        let copy = sample_copy_types();
+        let src = r#"
+pub fn inspect_and_mutate(
+    rec: OrderRecord,
+    mut target: OrderRecord,
+    raw_bytes: Vec<u8>,
+    mut scratch: Vec<u8>,
+    mut log: Vec<u8>,
+) -> usize {
+    target.total += rec.total;
+    scratch[0] = raw_bytes[0];
+    log.push(1);
+    rec.total + raw_bytes.len()
+}
+"#;
+        let report = optimize_module_signatures_with_callsites(src, &copy);
+        assert_eq!(report.signatures_optimized, 5);
+        assert!(report.optimized_source.contains("rec: &OrderRecord"));
+        assert!(report.optimized_source.contains("target: &mut OrderRecord"));
+        assert!(report.optimized_source.contains("raw_bytes: &[u8]"));
+        assert!(report.optimized_source.contains("scratch: &mut [u8]"));
+        assert!(report.optimized_source.contains("log: &mut Vec<u8>"));
     }
 }

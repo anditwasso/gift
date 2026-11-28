@@ -6,9 +6,21 @@
 use super::EffectOpSig;
 use super::analysis::{to_pascal_case, validate_ident};
 use super::types::lower_type;
-use crate::{BinOp, Block, Expr, Program, Stmt};
+use crate::{Block, Expr, Program, Stmt};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+
+/// Recognizes canonical Gift algebraic-effect protocol types (`Outcome4`, `PersistedCps`,
+/// `OneShotLease`, bare or generic) that carry linear/recovery-lattice obligations and must
+/// always be required `#[must_use]` trait methods without scalar default fallbacks.
+pub(super) fn is_protocol_effect_type(ty: &str) -> bool {
+    let trimmed = ty.trim();
+    let base = trimmed
+        .split_once('<')
+        .map_or(trimmed, |(head, _)| head.trim());
+    let tail = base.rsplit("::").next().unwrap_or(base);
+    matches!(tail, "Outcome4" | "PersistedCps" | "OneShotLease")
+}
 
 pub(super) fn collect_effect_op_sigs(
     program: &Program,
@@ -23,7 +35,11 @@ pub(super) fn collect_effect_op_sigs(
                 validate_ident(&p.name, "effect operation parameter")?;
                 let raw_ty = lower_type(&p.ty)?;
                 let is_str = raw_ty == "String" || raw_ty == "std::string::String";
-                let lowered_param_ty = if is_str { "&str".to_owned() } else { raw_ty };
+                let lowered_param_ty = if is_str && !is_protocol_effect_type(&raw_ty) {
+                    "&str".to_owned()
+                } else {
+                    raw_ty
+                };
                 params.push((p.name.clone(), lowered_param_ty, is_str));
             }
             let ret_ty = lower_type(&op.ret_ty)?;
@@ -188,19 +204,24 @@ pub(super) fn inject_effect_trait_methods(
                 for (pname, pty, _) in &sig.params {
                     param_list.push(format!("{pname}: {pty}"));
                 }
-                let default_body = match sig.ret_ty.as_str() {
-                    "i128" => Some("self.evidence_tag() as i128"),
-                    "i64" => Some("self.evidence_tag() as i64"),
-                    "u64" => Some("self.evidence_tag()"),
-                    "bool" => Some("self.evidence_tag() != 0"),
-                    "()" => Some("let _ = self.evidence_tag();"),
-                    _ => None,
+                let is_protocol_ret = is_protocol_effect_type(&sig.ret_ty);
+                let default_body = if is_protocol_ret {
+                    None
+                } else {
+                    match sig.ret_ty.as_str() {
+                        "i128" => Some("self.evidence_tag() as i128"),
+                        "i64" => Some("self.evidence_tag() as i64"),
+                        "u64" => Some("self.evidence_tag()"),
+                        "bool" => Some("self.evidence_tag() != 0"),
+                        "()" => Some("let _ = self.evidence_tag();"),
+                        _ => None,
+                    }
                 };
                 if let Some(body_expr) = default_body {
-                    let _ = writeln!(out, "    #[inline]");
                     if sig.ret_ty == "()" {
                         let _ = writeln!(out, "    fn {op_name}({}) {{", param_list.join(", "));
                     } else {
+                        let _ = writeln!(out, "    #[must_use]");
                         let _ = writeln!(
                             out,
                             "    fn {op_name}({}) -> {} {{",
@@ -216,6 +237,7 @@ pub(super) fn inject_effect_trait_methods(
                 } else if sig.ret_ty == "()" {
                     let _ = writeln!(out, "    fn {op_name}({});", param_list.join(", "));
                 } else {
+                    let _ = writeln!(out, "    #[must_use]");
                     let _ = writeln!(
                         out,
                         "    fn {op_name}({}) -> {};",

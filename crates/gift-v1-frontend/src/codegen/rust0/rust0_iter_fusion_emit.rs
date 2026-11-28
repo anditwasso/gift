@@ -567,7 +567,16 @@ fn run_single_fusion_pass(
     while pos < len {
         if code_mask[pos] && bytes[pos] == b'.' {
             // Pattern 1: .collect::<Vec<...>>().into_iter() (allowing whitespace/newlines)
+            // D5/D6 GATED_MECHANIZE: refuse fusion when downstream contains short-circuiting
+            // consumers or when upstream closures are impure / mutating.
             if let Some((end_pos, elem_ty)) = match_collect_vec_into_iter(src, code_mask, pos) {
+                if downstream_has_short_circuit_consumer(src, code_mask, end_pos)
+                    || upstream_has_impure_closure(src, code_mask, pos)
+                {
+                    out.push_str(&src[pos..end_pos]);
+                    pos = end_pos;
+                    continue;
+                }
                 let line = count_line_number(src, pos);
                 intermediate_vecs_eliminated += 1;
                 changed = true;
@@ -718,6 +727,195 @@ fn skip_ws_active(src: &str, code_mask: &[bool], mut pos: usize) -> usize {
         pos += 1;
     }
     pos
+}
+
+const SHORT_CIRCUIT_METHODS: &[&str] = &[
+    "take",
+    "take_while",
+    "any",
+    "all",
+    "find",
+    "position",
+    "try_fold",
+    "try_for_each",
+];
+
+/// Returns `true` if the active downstream iterator chain starting at `start`
+/// contains a short-circuiting adapter or consumer.
+fn downstream_has_short_circuit_consumer(src: &str, code_mask: &[bool], start: usize) -> bool {
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut i = start;
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut brace_depth = 0usize;
+
+    while i < len {
+        if !code_mask[i] {
+            i += 1;
+            continue;
+        }
+        let b = bytes[i];
+        match b {
+            b'(' => paren_depth += 1,
+            b')' => {
+                if paren_depth == 0 {
+                    break;
+                }
+                paren_depth -= 1;
+            }
+            b'[' => bracket_depth += 1,
+            b']' => {
+                if bracket_depth == 0 {
+                    break;
+                }
+                bracket_depth -= 1;
+            }
+            b'{' => brace_depth += 1,
+            b'}' => {
+                if brace_depth == 0 {
+                    break;
+                }
+                brace_depth -= 1;
+            }
+            b';' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => break,
+            b',' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => break,
+            b'.' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
+                let mut cur = skip_ws_active(src, code_mask, i + 1);
+                let ident_start = cur;
+                while cur < len && code_mask[cur] && is_ident_byte(bytes[cur]) {
+                    cur += 1;
+                }
+                if cur > ident_start {
+                    let method = &src[ident_start..cur];
+                    if SHORT_CIRCUIT_METHODS.contains(&method) {
+                        let after_ws = skip_ws_active(src, code_mask, cur);
+                        if after_ws < len && code_mask[after_ws] && bytes[after_ws] == b'(' {
+                            return true;
+                        }
+                        if consume_literal_active(src, code_mask, after_ws, "::<").is_some() {
+                            return true;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+const IMPURE_UPSTREAM_TOKENS: &[&str] = &[
+    "println!(",
+    "eprintln!(",
+    "print!(",
+    "eprint!(",
+    "dbg!(",
+    "panic!(",
+    ".push(",
+    ".pop(",
+    ".insert(",
+    ".remove(",
+    ".clear(",
+    ".write(",
+    ".send(",
+    ".for_each(",
+    ".inspect(",
+    ".borrow_mut(",
+    ".store(",
+    ".fetch_add(",
+    ".fetch_sub(",
+];
+
+/// Returns `true` if the active upstream iterator chain before `dot_pos` contains
+/// an impure side-effecting call/macro or a mutating closure body.
+fn upstream_has_impure_closure(src: &str, code_mask: &[bool], dot_pos: usize) -> bool {
+    let bytes = src.as_bytes();
+    let mut stmt_start = dot_pos;
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut brace_depth = 0usize;
+
+    while stmt_start > 0 {
+        let prev = stmt_start - 1;
+        if !code_mask[prev] {
+            stmt_start = prev;
+            continue;
+        }
+        match bytes[prev] {
+            b')' => paren_depth += 1,
+            b'(' => {
+                if paren_depth == 0 {
+                    break;
+                }
+                paren_depth -= 1;
+            }
+            b']' => bracket_depth += 1,
+            b'[' => {
+                if bracket_depth == 0 {
+                    break;
+                }
+                bracket_depth -= 1;
+            }
+            b'}' => brace_depth += 1,
+            b'{' => {
+                if brace_depth == 0 {
+                    break;
+                }
+                brace_depth -= 1;
+            }
+            b';' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => break,
+            b'=' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
+                let before_eq = if prev > 0 { bytes[prev - 1] } else { 0 };
+                let after_eq = if prev + 1 < bytes.len() { bytes[prev + 1] } else { 0 };
+                if before_eq != b'=' && before_eq != b'!' && before_eq != b'<' && before_eq != b'>' && after_eq != b'=' && after_eq != b'>' {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        stmt_start = prev;
+    }
+
+    // Extract active code only in [stmt_start..dot_pos] so comments/strings never trigger false positives.
+    let mut active = String::with_capacity(dot_pos.saturating_sub(stmt_start));
+    for idx in stmt_start..dot_pos {
+        if code_mask[idx] {
+            active.push(bytes[idx] as char);
+        } else {
+            active.push(' ');
+        }
+    }
+
+    for token in IMPURE_UPSTREAM_TOKENS {
+        if active.contains(token) {
+            return true;
+        }
+    }
+
+    // Detect assignments (`=`, `+=`, `-=`, etc., excluding `==`, `!=`, `<=`, `>=`, `=>`)
+    // inside block closures `{ ... }` in the upstream chain.
+    let act_bytes = active.as_bytes();
+    let mut in_brace_depth = 0usize;
+    let mut k = 0usize;
+    while k < act_bytes.len() {
+        match act_bytes[k] {
+            b'{' => in_brace_depth += 1,
+            b'}' => in_brace_depth = in_brace_depth.saturating_sub(1),
+            b'=' if in_brace_depth > 0 => {
+                let prev_b = if k > 0 { act_bytes[k - 1] } else { 0 };
+                let next_b = if k + 1 < act_bytes.len() { act_bytes[k + 1] } else { 0 };
+                if prev_b != b'=' && prev_b != b'!' && prev_b != b'<' && prev_b != b'>' && next_b != b'=' && next_b != b'>' {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        k += 1;
+    }
+
+    false
 }
 
 // ============================================================================
@@ -1621,5 +1819,37 @@ pub fn shadowed(xs: &[i32]) -> Vec<String> {
                 .rewritten_source
                 .contains("xs.iter().cloned().collect::<Vec<_>>()")
         );
+    }
+
+    #[test]
+    fn rewriter_refuses_fusion_when_downstream_short_circuits() {
+        let src = r#"
+pub fn gated_short_circuit(xs: &[i64]) -> (Vec<i64>, bool, bool, Option<i64>, Result<i64, ()>) {
+    let a = xs.iter().copied().map(|x| x + 1).collect::<Vec<_>>().into_iter().take(4).collect::<Vec<_>>();
+    let b = xs.iter().copied().map(|x| x + 1).collect::<Vec<_>>().into_iter().any(|x| x > 10);
+    let c = xs.iter().copied().map(|x| x + 1).collect::<Vec<_>>().into_iter().all(|x| x > 0);
+    let d = xs.iter().copied().map(|x| x + 1).collect::<Vec<_>>().into_iter().find(|&x| x == 5);
+    let e = xs.iter().copied().map(|x| x + 1).collect::<Vec<_>>().into_iter().try_fold(0_i64, |acc, x| Ok(acc + x));
+    (a, b, c, d, e)
+}
+"#;
+        let report = fuse_intermediate_vec_chains_in_rust0(src);
+        assert_eq!(report.intermediate_vecs_eliminated, 0);
+        assert_eq!(report.rewritten_source, src);
+    }
+
+    #[test]
+    fn rewriter_refuses_fusion_when_upstream_closure_is_impure() {
+        let src = r#"
+pub fn gated_impure(xs: &[i64]) -> i64 {
+    let mut seen = 0_i64;
+    let s1: i64 = xs.iter().copied().map(|x| { seen += 1; x * 2 }).collect::<Vec<_>>().into_iter().sum();
+    let s2: i64 = xs.iter().copied().inspect(|x| { let _ = x; }).collect::<Vec<_>>().into_iter().sum();
+    s1 + s2 + seen
+}
+"#;
+        let report = fuse_intermediate_vec_chains_in_rust0(src);
+        assert_eq!(report.intermediate_vecs_eliminated, 0);
+        assert_eq!(report.rewritten_source, src);
     }
 }

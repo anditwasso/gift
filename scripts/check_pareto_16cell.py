@@ -6,8 +6,8 @@ Zero external dependencies (Python 3.8+ standard library only).
 Never invokes cargo, rustc, lean, or lake.
 
 Verifies four mechanical gates across the Gift monorepo:
-  1. Lean 4 67-Module Suite & Zero-Escape Audit:
-     All 67 leaf modules (`Gift01`..`Gift67`) exist under `proofs/lean4/Gift/`
+  1. Lean 4 68-Module Suite & Zero-Escape Audit:
+     All 68 leaf modules (`Gift01`..`Gift68`) exist under `proofs/lean4/Gift/`
      with sorry=0 (including `sorryAx`), axiom=0, admit=0, partial=0, and
      broken_imports=0 (skipping `--`, single-line `/-! ... -/`, and nested
      `/- ... -/` comments plus string/char literals).
@@ -30,7 +30,9 @@ Verifies four mechanical gates across the Gift monorepo:
        `eliminable_iff_in_kernel`,
        `no_strictly_smaller_faithful_syntax`,
        `universal_quotient_dominates_all_faithful_languages`,
-       `universal_target_derived_syntax_optimality`.
+       `universal_target_derived_syntax_optimality`,
+       `no_universal_silent_mechanization`,
+       `mechanization_tier_and_red_line_master`.
      - `Gift42` declares `flp_async_consensus_impossible`.
      - Proof interconnection imports hold (14/14):
        `Gift61` imports `Gift41`; `Gift62` imports `Gift42`;
@@ -80,7 +82,7 @@ from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 # Constants & Canonical Requirements
 # ---------------------------------------------------------------------------
 
-EXPECTED_LEAF_RANGE = range(1, 68)   # Gift01..Gift67
+EXPECTED_LEAF_RANGE = range(1, 69)   # Gift01..Gift68
 PARETO_MODULE_RANGE = range(59, 65)  # Gift59..Gift64
 PARETO_MODULE_NUMS: Tuple[int, ...] = tuple(PARETO_MODULE_RANGE) + (68,)  # Gift59..Gift64, Gift68
 EXPECTED_GOALS: Tuple[str, ...] = tuple(f"G-{i:02d}" for i in range(1, 21))
@@ -118,6 +120,8 @@ REQUIRED_UNIVERSAL_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (68, "no_strictly_smaller_faithful_syntax"),
     (68, "universal_quotient_dominates_all_faithful_languages"),
     (68, "universal_target_derived_syntax_optimality"),
+    (68, "no_universal_silent_mechanization"),
+    (68, "mechanization_tier_and_red_line_master"),
 )
 REQUIRED_IMPOSSIBILITY_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (42, "flp_async_consensus_impossible"),
@@ -434,7 +438,7 @@ def check_gate1_lean_modules(repo_root: Path) -> GateResult:
     if not gift_dir.is_dir():
         return GateResult(
             gate_id=1,
-            name="Lean 4 67-Module Suite & Zero-Escape Audit",
+            name="Lean 4 68-Module Suite & Zero-Escape Audit",
             passed=False,
             summary=f"Proof directory missing: {LEAN_GIFT_REL.as_posix()}",
             violations=[f"Missing directory: {LEAN_GIFT_REL.as_posix()}"],
@@ -503,14 +507,14 @@ def check_gate1_lean_modules(repo_root: Path) -> GateResult:
     total_numbered_leaves = len(leaf_by_num)
     passed = len(violations) == 0
     summary = (
-        f"{total_numbered_leaves} numbered leaf modules found ({found_leaf_count}/67 baseline); "
+        f"{total_numbered_leaves} numbered leaf modules found ({found_leaf_count}/68 baseline); "
         f"sorry={counts['sorry']}, axiom={counts['axiom']}, "
         f"admit={counts['admit']}, partial={counts['partial']}, "
         f"broken_imports={counts['broken_imports']}/{counts['checked_imports']}"
     )
     return GateResult(
         gate_id=1,
-        name="Lean 4 67-Module Suite & Zero-Escape Audit",
+        name="Lean 4 68-Module Suite & Zero-Escape Audit",
         passed=passed,
         summary=summary,
         details={
@@ -1295,7 +1299,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Pure-Python static verification gate for the Gift 16-Cell Proof Matrix "
-            "(Gift01..Gift67), Universal forall-L Pareto Frontier, and P-1 Zero-Overload "
+            "(Gift01..Gift68), Universal forall-L Pareto Frontier, and P-1 Zero-Overload "
             "22-Keyword Self-Hosting Knee Grammar."
         )
     )

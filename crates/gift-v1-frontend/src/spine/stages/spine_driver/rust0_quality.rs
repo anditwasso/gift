@@ -5,8 +5,8 @@
 //! Final Rust-0 polishing, quality contract enforcement, and paradigm verification gates.
 
 use super::SystemSpecIrSummary;
+use crate::workspace_manifest::Rust0MechanizationLimits;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 /// Runs the v2.4 final paradigm static gates and independent Wall 2 Rust-0 `.rs` AST verifier
@@ -113,6 +113,16 @@ fn has_explicit_non_static_lifetime(code_only: &str) -> bool {
 ///   Eliminates trailing whitespace and collapses 3+ blank lines to clean `rustfmt` rhythm.
 #[must_use]
 pub fn polish_final_rust0_source(rust_source: &str) -> String {
+    polish_final_rust0_source_with_limits(rust_source, &Rust0MechanizationLimits::default())
+}
+
+/// Final Stage 6A-Polish peephole & formatting pass governed by `limits`
+/// (`[limits.rust0_mechanization]`), including policy-gated `const fn` promotion.
+#[must_use]
+pub fn polish_final_rust0_source_with_limits(
+    rust_source: &str,
+    limits: &Rust0MechanizationLimits,
+) -> String {
     let step1 =
         crate::rust0_iter_fusion_emit::fuse_intermediate_vec_chains_in_rust0(rust_source)
             .rewritten_source;
@@ -125,7 +135,12 @@ pub fn polish_final_rust0_source(rust_source: &str) -> String {
     let step4 =
         crate::rust0_branchless_arith::apply_branchless_and_strength_pass(&step3, &non_neg)
             .rust_source;
-    let step5 = crate::rust0_const_eval_emit::promote_eligible_fns_to_const(&step4).rust_source;
+    let step5 = crate::rust0_const_eval_emit::promote_eligible_fns_to_const_with_policy(
+        &step4,
+        limits.allow_private_const_fn_auto,
+        limits.forbid_pub_const_fn_auto,
+    )
+    .rust_source;
     let mut step6 = String::with_capacity(step5.len());
     for line in step5.lines() {
         let trimmed = line.trim();
@@ -164,6 +179,18 @@ pub fn polish_final_rust0_source(rust_source: &str) -> String {
 
 pub fn enforce_final_rust0_quality_contract(
     rust_source: &str,
+) -> Result<Rust0QualityAudit, Vec<String>> {
+    enforce_final_rust0_quality_contract_with_limits(
+        rust_source,
+        &Rust0MechanizationLimits::default(),
+    )
+}
+
+/// Mandatory Stage 6A-Post final emitted Rust-0 quality gate governed by `limits`
+/// (`[limits.rust0_mechanization]`), including `forbid_blind_cacheline_align`.
+pub fn enforce_final_rust0_quality_contract_with_limits(
+    rust_source: &str,
+    limits: &Rust0MechanizationLimits,
 ) -> Result<Rust0QualityAudit, Vec<String>> {
     let mut errs: Vec<String> = Vec::new();
     let forbid_unsafe_present = rust_source.contains("#![forbid(unsafe_code)]");
@@ -257,13 +284,31 @@ pub fn enforce_final_rust0_quality_contract(
         );
     }
 
+    let mut invariants_total = 11usize;
+    if limits.forbid_blind_cacheline_align {
+        invariants_total += 1;
+        let has_blind_align = code_only.lines().any(|line| {
+            let compact: String = line.chars().filter(|c| *c != ' ' && *c != '	').collect();
+            compact.contains("#[repr(align(64))]")
+                || compact.contains("#[repr(align(128))]")
+                || (compact.contains("#[repr(")
+                    && (compact.contains("align(64)") || compact.contains("align(128)")))
+        });
+        if has_blind_align {
+            errs.push(
+                "E-CGN-P1-BLIND-ALIGN: final emitted Rust-0 contains forbidden blind cache-line alignment `#[repr(align(64/128))]`"
+                    .to_string(),
+            );
+        }
+    }
+
     if !errs.is_empty() {
         return Err(errs);
     }
     Ok(Rust0QualityAudit {
         forbid_unsafe_present,
-        invariants_passed: 11,
-        invariants_total: 11,
+        invariants_passed: invariants_total,
+        invariants_total,
     })
 }
 

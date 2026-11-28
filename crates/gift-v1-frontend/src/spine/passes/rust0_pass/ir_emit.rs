@@ -6,7 +6,7 @@
 
 use super::layout::{
     OwnerErasureBudget, ProgramIrIndex, build_owner_erasure_budgets, emit_p1_optimal_repr_helpers,
-    eval_ir_expr_interval, format_p1_ir_type, format_p1_ir_type_with_range,
+    eval_ir_expr_interval, format_p1_ir_type, format_p1_ir_type_gated,
     ir_block_only_reads_param_fields, ir_inline_attr_for_pure_fn, is_copy_rust_type,
     p1_ir_block_uses_perform, p1_program_is_empty, reorder_ir_design_states_with_plan,
     reorder_ir_record_fields_with_plan, to_p1_snake_case,
@@ -704,17 +704,29 @@ fn emit_p1_program_to_rust0_internal(
             &ir_index.type_layouts,
             &erasure_plan.verified_ranges,
             &erasure_plan.recursive_boxed_fields,
+            &erasure_plan.recursive_arena_fields,
             erasure_plan.enable_layout_opt,
             rec_plan,
         );
         let _ = writeln!(out, "pub struct {} {{", rec.name);
         for f in &ordered_fields {
-            let base_fty =
-                format_p1_ir_type_with_range(&f.ty, &f.name, &erasure_plan.verified_ranges);
-            let is_boxed_edge = erasure_plan
-                .recursive_boxed_fields
-                .contains(&(rec.name.clone(), f.name.clone()));
-            if is_boxed_edge && !base_fty.starts_with("Box<") {
+            let base_fty = format_p1_ir_type_gated(
+                &f.ty,
+                &f.name,
+                &ir_index,
+                &erasure_plan.verified_ranges,
+                erasure_plan,
+            );
+            let edge_key = (rec.name.clone(), f.name.clone());
+            let is_arena_edge = erasure_plan.recursive_arena_fields.contains(&edge_key);
+            let is_boxed_edge = erasure_plan.recursive_boxed_fields.contains(&edge_key);
+            if is_arena_edge && !base_fty.starts_with("ArenaIdx<") {
+                let _ = writeln!(
+                    out,
+                    "    pub {}: ArenaIdx<{base_fty}>, // Zone A arena cycle edge",
+                    f.name
+                );
+            } else if is_boxed_edge && !base_fty.starts_with("Box<") {
                 let _ = writeln!(
                     out,
                     "    pub {}: Box<{base_fty}>, // auto-boxed cycle edge (#20)",
@@ -772,16 +784,20 @@ fn emit_p1_program_to_rust0_internal(
             erasure_plan.enable_layout_opt,
             design_plan,
         );
-        if erasure_plan.enable_layout_opt
-            || erasure_plan.cache_aligned_designs.contains(&design.name)
-        {
+        if erasure_plan.cache_aligned_designs.contains(&design.name) {
             let _ = writeln!(out, "#[repr(C, align(64))]");
         }
         let _ = writeln!(out, "pub struct {} {{", design.name);
         let mut state_fields = BTreeSet::new();
         for st in &ordered_states {
             state_fields.insert(st.name.clone());
-            let st_ty = format_p1_ir_type_with_range(&st.ty, &st.name, design_ranges_for_state);
+            let st_ty = format_p1_ir_type_gated(
+                &st.ty,
+                &st.name,
+                &ir_index,
+                design_ranges_for_state,
+                erasure_plan,
+            );
             let _ = writeln!(out, "    pub {}: {st_ty},", st.name);
         }
         let _ = writeln!(out, "}}");
@@ -804,7 +820,13 @@ fn emit_p1_program_to_rust0_internal(
         let _ = writeln!(out, "    pub fn new() -> Self {{");
         let _ = writeln!(out, "        Self {{");
         for st in &ordered_states {
-            let st_ty = format_p1_ir_type_with_range(&st.ty, &st.name, design_ranges_for_state);
+            let st_ty = format_p1_ir_type_gated(
+                &st.ty,
+                &st.name,
+                &ir_index,
+                design_ranges_for_state,
+                erasure_plan,
+            );
             let init_val = if st_ty == "ScaledI64" {
                 format!("ScaledI64({}_i64)", st.init)
             } else {
@@ -1000,8 +1022,13 @@ fn emit_p1_program_to_rust0_internal(
             .params
             .iter()
             .map(|p| {
-                let pty =
-                    format_p1_ir_type_with_range(&p.ty, &p.name, &erasure_plan.verified_ranges);
+                let pty = format_p1_ir_type_gated(
+                    &p.ty,
+                    &p.name,
+                    &ir_index,
+                    &erasure_plan.verified_ranges,
+                    erasure_plan,
+                );
                 let borrow_non_copy = erasure_plan.enable_layout_opt
                     && ir_index.non_copy_records.contains(&pty)
                     && ret_is_copy

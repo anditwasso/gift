@@ -25,7 +25,7 @@
 //!
 //!   `#![forbid(unsafe_code)]`
 //!
-//!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
+//!   Deterministic collections: `BTreeMap`/`BTreeSet` when ordering is required, and deterministic fixed-seed `O(1)` `DetHashMap`/`DetHashSet` when ordering is not required (zero randomized `RandomState`/`DefaultHasher`)
 //!
 //!   Zero ambient authority: every effectful or boundary-crossing call declares its
 //!   exact `required_effect` and whether its return value is wrapped in `Untrusted<T>`.

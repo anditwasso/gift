@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use super::{ERR_LIMIT_CLASS1_VIOLATION, ERR_LIMIT_STACK_LAW};
@@ -284,7 +285,50 @@ impl Default for ObserveLimits {
     }
 }
 
-/// Unified container for all 12 `gift.toml [limits.*]` tables.
+/// `[limits.rust0_mechanization]` Class 2 thresholds and hard guardrails for
+/// Stage 6A Rust-0 mechanization and polishing passes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rust0MechanizationLimits {
+    /// Maximum inline byte footprint for enum-keyed array maps before falling back.
+    pub enum_map_max_inline_bytes: usize,
+    /// Maximum bit capacity for inline fixed-width bitset lowering.
+    pub bitset_max_bits: usize,
+    /// Maximum inline byte footprint for stack-backed inline vectors.
+    pub inline_vec_max_bytes: usize,
+    /// Minimum distinct read-only paths required before introducing `Cow` borrowing.
+    pub cow_min_read_paths: usize,
+    /// Permits automatic `const fn` promotion on private (`fn`) helpers only.
+    pub allow_private_const_fn_auto: bool,
+    /// Hard guardrail: forbids automatic `const fn` promotion on `pub fn` API items.
+    pub forbid_pub_const_fn_auto: bool,
+    /// Hard guardrail: requires explicit call-site `?` propagation (no silent try-rewrites).
+    pub require_explicit_callsite_try: bool,
+    /// Hard guardrail: forbids silent AoS-to-SoA layout rewrites without explicit opt-in.
+    pub forbid_silent_aos_to_soa: bool,
+    /// Hard guardrail: forbids blind cache-line (`#[repr(align(64/128))]`) padding insertion.
+    pub forbid_blind_cacheline_align: bool,
+    /// Hard guardrail: forbids silent SIMD chunking/vectorization rewrites.
+    pub forbid_silent_simd_chunk_rewrite: bool,
+}
+
+impl Default for Rust0MechanizationLimits {
+    fn default() -> Self {
+        Self {
+            enum_map_max_inline_bytes: 1_024,
+            bitset_max_bits: 256,
+            inline_vec_max_bytes: 512,
+            cow_min_read_paths: 2,
+            allow_private_const_fn_auto: true,
+            forbid_pub_const_fn_auto: true,
+            require_explicit_callsite_try: true,
+            forbid_silent_aos_to_soa: true,
+            forbid_blind_cacheline_align: true,
+            forbid_silent_simd_chunk_rewrite: true,
+        }
+    }
+}
+
+/// Unified container for all 13 `gift.toml [limits.*]` tables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LimitsConfig {
     pub core_m0: CoreM0Limits,
@@ -299,6 +343,7 @@ pub struct LimitsConfig {
     pub ops: OpsLimits,
     pub resilience: ResilienceLimits,
     pub observe: ObserveLimits,
+    pub rust0_mechanization: Rust0MechanizationLimits,
 }
 
 impl Default for LimitsConfig {
@@ -354,6 +399,7 @@ impl Default for LimitsConfig {
             ops: OpsLimits::default(),
             resilience: ResilienceLimits::default(),
             observe: ObserveLimits::default(),
+            rust0_mechanization: Rust0MechanizationLimits::default(),
         }
     }
 }

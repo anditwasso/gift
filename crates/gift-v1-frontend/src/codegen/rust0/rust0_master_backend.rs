@@ -9,10 +9,10 @@
 //!
 //!   Borrow-first function signatures (`&str`, `&[T]`, `&T`) with redundant `.clone()` elimination.
 //!
-//!   Wall 2 proof-erased arithmetic emission with `#[inline(always)]` and `#[must_use]`.
+//!   Wall 2 proof-erased arithmetic emission with `#[must_use]` (no blanket `#[inline]`).
 //!
-//!   Zero-allocation, cache-line-aligned (`#[repr(C)] #[repr(align(64))]`) state machines
-//!    with in-place `step_in_place(&mut self, event, scratch)` transitions.
+//!   Zero-allocation single-writer (`#[repr(C)]`) state machines
+//!    with in-place `step_in_place(&mut self, event, scratch)` transitions (no blind `#[repr(align(64))]`).
 //!
 //!   Static evidence-passing effect traits (monomorphized generics, zero `dyn` / zero `Box`).
 //!
@@ -21,15 +21,13 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-/// Maximum non-empty body lines for `#[inline(always)]` on pure functions.
-const INLINE_ALWAYS_MAX_LINES: usize = 12;
-
 /// Forbidden heap-allocation and dynamic-dispatch tokens on the hot path.
-const FORBIDDEN_HOT_PATH_TOKENS: [&str; 13] = [
+const FORBIDDEN_HOT_PATH_TOKENS: [&str; 14] = [
     "Box::new",
     "Vec::new",
     "Vec::with_capacity",
     "String::new",
+    "String::with_capacity",
     "String::from",
     ".to_string()",
     ".to_owned()",
@@ -104,7 +102,7 @@ pub struct EmittedRustCrate {
 }
 
 /// Emits a complete, `#![forbid(unsafe_code)]`, Rust 2024 crate with borrow-first signatures,
-/// Wall 2 proof-erased arithmetic, cache-line-aligned `#[repr(C)] #[repr(align(64))]`
+/// Wall 2 proof-erased arithmetic, single-writer zero-allocation `#[repr(C)]`
 /// state machines, static evidence-passing effect traits, and extreme release Cargo profile.
 pub fn emit_master_rust0_crate(spec: &MasterCrateSpec) -> Result<EmittedRustCrate, String> {
     validate_crate_spec(spec)?;
@@ -123,11 +121,11 @@ pub fn emit_master_rust0_crate(spec: &MasterCrateSpec) -> Result<EmittedRustCrat
     );
     let _ = writeln!(
         lib_rs,
-        "//! Guarantees: `#![forbid(unsafe_code)]`, zero `HashMap`/`HashSet`, borrow-first ABI,"
+        "//! Guarantees: `#![forbid(unsafe_code)]`, deterministic collections, borrow-first ABI,"
     );
     let _ = writeln!(
         lib_rs,
-        "//! Wall 2 proof-erased arithmetic, static effect traits, and 64-byte aligned state."
+        "//! Wall 2 proof-erased arithmetic, static effect traits, and single-writer zero-alloc state."
     );
 
     // 1. Collect and emit static evidence-passing effect traits in deterministic BTreeSet order.
@@ -185,7 +183,7 @@ pub fn emit_master_rust0_crate(spec: &MasterCrateSpec) -> Result<EmittedRustCrat
         }
     }
 
-    // 3. Emit zero-allocation `#[repr(C)] #[repr(align(64))]` state machines.
+    // 3. Emit zero-allocation single-writer `#[repr(C)]` state machines.
     if !spec.designs.is_empty() {
         let _ = writeln!(lib_rs);
         let _ = writeln!(
@@ -194,7 +192,7 @@ pub fn emit_master_rust0_crate(spec: &MasterCrateSpec) -> Result<EmittedRustCrat
         );
         let _ = writeln!(
             lib_rs,
-            "// Zero-Allocation #[repr(C)] #[repr(align(64))] State Machines"
+            "// Zero-Allocation Single-Writer #[repr(C)] State Machines"
         );
         let _ = writeln!(
             lib_rs,
@@ -360,15 +358,32 @@ fn validate_ident(name: &str, role: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Rejects `unsafe`, `HashMap`, and `HashSet` in lowered body code.
+/// Rejects `unsafe`, `RandomState`, `DefaultHasher`, and unseeded `HashMap`/`HashSet`
+/// in lowered body code, while allowing deterministic fixed-seed `DetHashMap`/`DetHashSet`
+/// or `HashMap`/`HashSet` constructed via explicit `with_hasher`.
 fn validate_safe_body(body: &str, context: &str) -> Result<(), String> {
     if contains_ident_token(body, "unsafe") {
         return Err(format!("{context} contains forbidden `unsafe` token"));
     }
-    if contains_ident_token(body, "HashMap") || contains_ident_token(body, "HashSet") {
+    if contains_ident_token(body, "RandomState") || contains_ident_token(body, "DefaultHasher") {
         return Err(format!(
-            "{context} contains forbidden non-deterministic `HashMap`/`HashSet`"
+            "{context} contains forbidden non-deterministic hasher `RandomState`/`DefaultHasher`"
         ));
+    }
+    let has_std_hash =
+        contains_ident_token(body, "HashMap") || contains_ident_token(body, "HashSet");
+    if has_std_hash {
+        let has_fixed_hasher = contains_ident_token(body, "with_hasher");
+        let compact: String = body.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        let has_unseeded_ctor = compact.contains("HashMap::new(")
+            || compact.contains("HashMap::with_capacity(")
+            || compact.contains("HashSet::new(")
+            || compact.contains("HashSet::with_capacity(");
+        if !has_fixed_hasher || has_unseeded_ctor {
+            return Err(format!(
+                "{context} contains forbidden unseeded non-deterministic `HashMap`/`HashSet` (use `BTreeMap`/`BTreeSet`, `DetHashMap`/`DetHashSet`, or explicit fixed-seed `with_hasher`)"
+            ));
+        }
     }
     Ok(())
 }
@@ -410,13 +425,6 @@ fn emit_function(out: &mut String, func: &BackendFnSpec, clones_eliminated: &mut
     let return_ty = func.return_ty.trim();
     let is_unit = return_ty.is_empty() || return_ty == "()";
 
-    let mut non_empty_lines: usize = 0;
-    for line in func.proof_erased_body.lines() {
-        if !line.trim().is_empty() {
-            non_empty_lines += 1;
-        }
-    }
-
     let _ = writeln!(out);
     if func.is_pure {
         let _ = writeln!(
@@ -432,13 +440,13 @@ fn emit_function(out: &mut String, func: &BackendFnSpec, clones_eliminated: &mut
         );
     }
 
-    if !is_unit && (func.is_pure || return_ty.starts_with("Result<")) {
+    let must_use_ret = return_ty.starts_with("Result<")
+        || return_ty.starts_with("Outcome<")
+        || return_ty.starts_with("Outcome4<")
+        || return_ty == "OneShotLease"
+        || return_ty.starts_with("OneShotLease<");
+    if !is_unit && (func.is_pure || must_use_ret) {
         let _ = writeln!(out, "#[must_use]");
-    }
-    if func.is_pure && non_empty_lines <= INLINE_ALWAYS_MAX_LINES {
-        let _ = writeln!(out, "#[inline(always)]");
-    } else {
-        let _ = writeln!(out, "#[inline]");
     }
 
     // Rewrite parameters borrow-first and track params eligible for clone elimination.
@@ -521,15 +529,14 @@ fn emit_function(out: &mut String, func: &BackendFnSpec, clones_eliminated: &mut
     let _ = writeln!(out, "}}");
 }
 
-/// Emits the shared cache-line-aligned `StepScratch` buffer for zero-alloc state stepping.
+/// Emits the shared single-writer `StepScratch` buffer for zero-alloc state stepping.
 fn emit_step_scratch(out: &mut String) {
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "/// Cache-line-aligned (`64`-byte) zero-allocation scratch buffer for in-place transitions."
+        "/// Single-writer zero-allocation scratch buffer for in-place transitions."
     );
     let _ = writeln!(out, "#[repr(C)]");
-    let _ = writeln!(out, "#[repr(align(64))]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]");
     let _ = writeln!(out, "pub struct StepScratch {{");
     let _ = writeln!(out, "    pub transitions: u64,");
@@ -538,8 +545,8 @@ fn emit_step_scratch(out: &mut String) {
     let _ = writeln!(out, "}}");
 }
 
-/// Emits a zero-allocation `#[repr(C)] #[repr(align(64))]` state machine struct,
-/// event enum, and `#[inline(always)]` `step_in_place` engine.
+/// Emits a zero-allocation single-writer `#[repr(C)]` state machine struct,
+/// event enum, and `step_in_place` engine without blind `#[repr(align(64))]` or blanket inline hints.
 fn emit_design(out: &mut String, design: &BackendDesignSpec) {
     let base_name = to_pascal_case(&design.name);
     let state_ident = format!("{base_name}State");
@@ -558,11 +565,10 @@ fn emit_design(out: &mut String, design: &BackendDesignSpec) {
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "/// Cache-line-aligned (`64`-byte), zero-allocation state for design `{}`.",
+        "/// Single-writer zero-allocation state for design `{}`.",
         design.name
     );
     let _ = writeln!(out, "#[repr(C)]");
-    let _ = writeln!(out, "#[repr(align(64))]");
     if all_fields_copy && all_fields_default {
         let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]");
     } else if all_fields_copy {
@@ -621,7 +627,6 @@ fn emit_design(out: &mut String, design: &BackendDesignSpec) {
         out,
         "    /// Executes a single zero-allocation state transition in place."
     );
-    let _ = writeln!(out, "    #[inline(always)]");
     let _ = writeln!(
         out,
         "    pub fn step_in_place(&mut self, event: {event_ident}, scratch: &mut StepScratch) {{"
@@ -1077,7 +1082,7 @@ mod tests {
             "pub fn score_batch(label: &str, weights: &[i64], base: i64, mut acc: i64) -> i64"
         ));
         assert!(emitted.lib_rs.contains("#[must_use]"));
-        assert!(emitted.lib_rs.contains("#[inline(always)]"));
+        assert!(!emitted.lib_rs.contains("#[inline"));
         assert_eq!(emitted.clones_eliminated, 3);
         assert!(emitted.hot_path_zero_alloc);
         assert!(!emitted.lib_rs.contains(".clone()"));
@@ -1134,7 +1139,7 @@ mod tests {
     }
 
     #[test]
-    fn emits_zero_alloc_repr_c_align_64_state_machine() {
+    fn emits_zero_alloc_single_writer_state_machine_without_blind_align_64() {
         let spec = MasterCrateSpec {
             crate_name: "gift_vault_sm".to_owned(),
             fns: Vec::new(),
@@ -1160,7 +1165,9 @@ mod tests {
         };
 
         let emitted = emit_master_rust0_crate(&spec).expect("valid design spec");
-        assert!(emitted.lib_rs.contains("#[repr(C)]\n#[repr(align(64))]"));
+        assert!(emitted.lib_rs.contains("#[repr(C)]"));
+        assert!(!emitted.lib_rs.contains("align(64)"));
+        assert!(!emitted.lib_rs.contains("#[inline"));
         assert!(emitted.lib_rs.contains("pub struct StepScratch"));
         assert!(emitted.lib_rs.contains("pub struct VaultLedgerState"));
         assert!(emitted.lib_rs.contains("pub enum VaultLedgerEvent"));
@@ -1170,6 +1177,104 @@ mod tests {
             "pub fn step_in_place(&mut self, event: VaultLedgerEvent, scratch: &mut StepScratch)"
         ));
         assert!(emitted.hot_path_zero_alloc);
+    }
+
+    #[test]
+    fn detects_string_with_capacity_on_hot_path() {
+        let spec = MasterCrateSpec {
+            crate_name: "gift_str_alloc_check".to_owned(),
+            fns: vec![BackendFnSpec {
+                name: "alloc_str_fn".to_owned(),
+                params: vec![("n".to_owned(), "usize".to_owned(), false)],
+                return_ty: "usize".to_owned(),
+                effects: BTreeSet::new(),
+                is_pure: true,
+                proof_erased_body: "let buf = String::with_capacity(n);\nbuf.capacity()"
+                    .to_owned(),
+            }],
+            designs: Vec::new(),
+        };
+
+        let emitted = emit_master_rust0_crate(&spec).expect("valid spec");
+        assert!(!emitted.hot_path_zero_alloc);
+    }
+
+    #[test]
+    fn allows_det_hashmap_off_hot_path_and_rejects_random_state_and_default_hasher() {
+        let det_ok = MasterCrateSpec {
+            crate_name: "gift_det_map_ok".to_owned(),
+            fns: vec![BackendFnSpec {
+                name: "count_det".to_owned(),
+                params: Vec::new(),
+                return_ty: "usize".to_owned(),
+                effects: BTreeSet::new(),
+                is_pure: true,
+                proof_erased_body: "let m = DetHashMap::<u64, u64>::new();\nm.len()".to_owned(),
+            }],
+            designs: Vec::new(),
+        };
+        let emitted = emit_master_rust0_crate(&det_ok).expect("DetHashMap must be allowed");
+        assert!(!emitted.hot_path_zero_alloc);
+
+        let bad_random = MasterCrateSpec {
+            crate_name: "gift_bad_rand".to_owned(),
+            fns: vec![BackendFnSpec {
+                name: "bad_rand".to_owned(),
+                params: Vec::new(),
+                return_ty: "usize".to_owned(),
+                effects: BTreeSet::new(),
+                is_pure: true,
+                proof_erased_body: "let _ = std::collections::hash_map::RandomState::new();\n0"
+                    .to_owned(),
+            }],
+            designs: Vec::new(),
+        };
+        assert!(emit_master_rust0_crate(&bad_random).is_err());
+
+        let bad_default = MasterCrateSpec {
+            crate_name: "gift_bad_default_hasher".to_owned(),
+            fns: vec![BackendFnSpec {
+                name: "bad_hasher".to_owned(),
+                params: Vec::new(),
+                return_ty: "u64".to_owned(),
+                effects: BTreeSet::new(),
+                is_pure: true,
+                proof_erased_body: "let _ = std::collections::hash_map::DefaultHasher::new();\n0"
+                    .to_owned(),
+            }],
+            designs: Vec::new(),
+        };
+        assert!(emit_master_rust0_crate(&bad_default).is_err());
+    }
+
+    #[test]
+    fn emits_must_use_for_outcome_outcome4_and_oneshot_lease_returns() {
+        let spec = MasterCrateSpec {
+            crate_name: "gift_must_use_contracts".to_owned(),
+            fns: vec![
+                BackendFnSpec {
+                    name: "run_task".to_owned(),
+                    params: Vec::new(),
+                    return_ty: "Outcome4<u64, u32>".to_owned(),
+                    effects: sample_effects(&["TaskRuntime"]),
+                    is_pure: false,
+                    proof_erased_body: "let _ = eff.evidence_tag();\nOutcome4::Ok(1)".to_owned(),
+                },
+                BackendFnSpec {
+                    name: "take_lease".to_owned(),
+                    params: Vec::new(),
+                    return_ty: "OneShotLease".to_owned(),
+                    effects: sample_effects(&["LockService"]),
+                    is_pure: false,
+                    proof_erased_body: "let _ = eff.evidence_tag();\nOneShotLease::acquire()"
+                        .to_owned(),
+                },
+            ],
+            designs: Vec::new(),
+        };
+        let emitted = emit_master_rust0_crate(&spec).expect("valid spec");
+        assert_eq!(emitted.lib_rs.matches("#[must_use]").count(), 2);
+        assert!(!emitted.lib_rs.contains("#[inline"));
     }
 
     #[test]

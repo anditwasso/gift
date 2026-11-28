@@ -147,5 +147,7 @@ end Gift.Audit
 #print axioms Gift.Wall2.Gift67.semantic_lifting_and_sourcemap_master
 #print axioms Gift.Core.SharedKernelIr.checkedAdd128_sound
 #print axioms Gift.Core.SharedKernelIr.shared_kernel_ir_master
+#print axioms Gift.TargetQuotient.no_universal_silent_mechanization
+#print axioms Gift.TargetQuotient.mechanization_tier_and_red_line_master
 
 def main : IO UInt32 := Gift.Audit.main

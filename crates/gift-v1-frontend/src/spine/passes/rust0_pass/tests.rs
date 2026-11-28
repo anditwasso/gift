@@ -1208,3 +1208,317 @@ fn emits_optimal_physical_reprs_from_strongly_typed_program_ir_with_verified_ran
     assert!(!out.rust_source.contains("todo!("));
     assert!(!out.rust_source.contains("unimplemented!("));
 }
+
+#[test]
+fn d3_gated_enum_map_boundary_1024b_vs_1025b_and_policy_locks() {
+    let make_variants = |n: usize| -> Vec<String> {
+        (0..n).map(|i| format!("V{i}")).collect()
+    };
+
+    let ir_program = crate::Program {
+        module: None,
+        uses: Vec::new(),
+        enums: vec![
+            crate::EnumDecl {
+                name: "Enum1024".to_owned(),
+                variants: make_variants(1024),
+                span: crate::Span::zero(),
+            },
+            crate::EnumDecl {
+                name: "Enum1025".to_owned(),
+                variants: make_variants(1025),
+                span: crate::Span::zero(),
+            },
+            crate::EnumDecl {
+                name: "Enum64".to_owned(),
+                variants: make_variants(64),
+                span: crate::Span::zero(),
+            },
+            crate::EnumDecl {
+                name: "Enum65".to_owned(),
+                variants: make_variants(65),
+                span: crate::Span::zero(),
+            },
+        ],
+        records: vec![crate::RecordDecl {
+            name: "EnumMapBoundary".to_owned(),
+            fields: vec![
+                crate::RecordField {
+                    name: "exact_1024b_bool".to_owned(),
+                    ty: Type::Generic {
+                        name: "Map".to_owned(),
+                        args: vec![Type::Named("Enum1024".to_owned()), Type::Bool],
+                    },
+                    span: crate::Span::zero(),
+                },
+                crate::RecordField {
+                    name: "over_1025b_bool".to_owned(),
+                    ty: Type::Generic {
+                        name: "Map".to_owned(),
+                        args: vec![Type::Named("Enum1025".to_owned()), Type::Bool],
+                    },
+                    span: crate::Span::zero(),
+                },
+                crate::RecordField {
+                    name: "exact_1024b_i64".to_owned(),
+                    ty: Type::Generic {
+                        name: "Map".to_owned(),
+                        args: vec![
+                            Type::Named("Enum64".to_owned()),
+                            Type::Named("ScaledI64".to_owned()),
+                        ],
+                    },
+                    span: crate::Span::zero(),
+                },
+                crate::RecordField {
+                    name: "over_1040b_i64".to_owned(),
+                    ty: Type::Generic {
+                        name: "Map".to_owned(),
+                        args: vec![
+                            Type::Named("Enum65".to_owned()),
+                            Type::Named("ScaledI64".to_owned()),
+                        ],
+                    },
+                    span: crate::Span::zero(),
+                },
+            ],
+            span: crate::Span::zero(),
+        }],
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        functions: Vec::new(),
+    };
+
+    let plan = P1ProofErasurePlan::default_optimized();
+    assert_eq!(plan.enum_map_max_inline_bytes, 1_024);
+    assert_eq!(plan.bitset_max_bits, 256);
+    assert_eq!(plan.inline_vec_max_bytes, 512);
+    assert!(plan.forbid_silent_aos_to_soa);
+    assert!(plan.forbid_silent_hot_cold_split);
+    assert!(P1ProofErasurePlan::default().forbid_silent_aos_to_soa);
+    assert!(P1ProofErasurePlan::default().forbid_silent_hot_cold_split);
+
+    let out = emit_p1_program_to_rust0_with_ranges("d3_enum_map_bounds", &ir_program, "", &plan)
+        .expect("D3 enum map boundary emission should succeed");
+
+    // 1024 * size_of::<Option<bool>>(1B) == 1024B -> GATED_MECHANIZE
+    assert!(
+        out.rust_source
+            .contains("pub exact_1024b_bool: [Option<bool>; 1024],")
+    );
+    // 1025 * 1B == 1025B > 1024B -> BTreeMap fallback
+    assert!(
+        out.rust_source
+            .contains("pub over_1025b_bool: std::collections::BTreeMap<Enum1025, bool>,")
+    );
+    // 64 * size_of::<Option<ScaledI64>>(16B) == 1024B -> GATED_MECHANIZE
+    assert!(
+        out.rust_source
+            .contains("pub exact_1024b_i64: [Option<ScaledI64>; 64],")
+    );
+    // 65 * 16B == 1040B > 1024B -> BTreeMap fallback
+    assert!(
+        out.rust_source
+            .contains("pub over_1040b_i64: std::collections::BTreeMap<Enum65, ScaledI64>,")
+    );
+    assert_eq!(
+        select_optimal_p1_type_repr("[Option<bool>; 1024]"),
+        OptimalPhysicalRepr::EnumArrayMap { len: 1024 }
+    );
+}
+
+#[test]
+fn d3_gated_int_bitset_63_255_256_and_bounded_inline_vec_and_arena_idx() {
+    let ir_program = crate::Program {
+        module: None,
+        uses: Vec::new(),
+        enums: Vec::new(),
+        records: vec![crate::RecordDecl {
+            name: "D3Node".to_owned(),
+            fields: vec![
+                crate::RecordField {
+                    name: "bits_63".to_owned(),
+                    ty: Type::Generic {
+                        name: "Set".to_owned(),
+                        args: vec![Type::Int],
+                    },
+                    span: crate::Span::zero(),
+                },
+                crate::RecordField {
+                    name: "bits_255".to_owned(),
+                    ty: Type::Generic {
+                        name: "Set".to_owned(),
+                        args: vec![Type::Int],
+                    },
+                    span: crate::Span::zero(),
+                },
+                crate::RecordField {
+                    name: "bits_256_overflow".to_owned(),
+                    ty: Type::Generic {
+                        name: "Set".to_owned(),
+                        args: vec![Type::Int],
+                    },
+                    span: crate::Span::zero(),
+                },
+                crate::RecordField {
+                    name: "small_vec".to_owned(),
+                    ty: Type::Generic {
+                        name: "Vec".to_owned(),
+                        args: vec![
+                            Type::Named("ScaledI64".to_owned()),
+                            Type::Named("16".to_owned()),
+                        ],
+                    },
+                    span: crate::Span::zero(),
+                },
+                crate::RecordField {
+                    name: "oversized_vec".to_owned(),
+                    ty: Type::Generic {
+                        name: "Vec".to_owned(),
+                        args: vec![
+                            Type::Named("ScaledI64".to_owned()),
+                            Type::Named("32".to_owned()),
+                        ],
+                    },
+                    span: crate::Span::zero(),
+                },
+                crate::RecordField {
+                    name: "next".to_owned(),
+                    ty: Type::Named("D3Node".to_owned()),
+                    span: crate::Span::zero(),
+                },
+            ],
+            span: crate::Span::zero(),
+        }],
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        functions: Vec::new(),
+    };
+
+    let mut verified_ranges = BTreeMap::new();
+    verified_ranges.insert(
+        "bits_63".to_owned(),
+        VerifiedRange {
+            var: "bits_63".to_owned(),
+            min: 0,
+            max: 63,
+            proof_cert_id: "wall2-bitset-64".to_owned(),
+        },
+    );
+    verified_ranges.insert(
+        "bits_255".to_owned(),
+        VerifiedRange {
+            var: "bits_255".to_owned(),
+            min: 0,
+            max: 255,
+            proof_cert_id: "wall2-bitset-256".to_owned(),
+        },
+    );
+    verified_ranges.insert(
+        "bits_256_overflow".to_owned(),
+        VerifiedRange {
+            var: "bits_256_overflow".to_owned(),
+            min: 0,
+            max: 256,
+            proof_cert_id: "wall2-bitset-overflow".to_owned(),
+        },
+    );
+
+    let mut plan = P1ProofErasurePlan::with_verified_ranges(verified_ranges);
+    plan.recursive_arena_fields
+        .insert(("D3Node".to_owned(), "next".to_owned()));
+
+    let out = emit_p1_program_to_rust0_with_ranges("d3_bitset_vec_arena", &ir_program, "", &plan)
+        .expect("D3 bitset/vec/arena emission should succeed");
+
+    assert!(out.rust_source.contains("pub bits_63: u64,"));
+    assert!(out.rust_source.contains("pub bits_255: [u64; 4],"));
+    assert!(
+        out.rust_source
+            .contains("pub bits_256_overflow: std::collections::BTreeSet<i128>,")
+    );
+    assert!(
+        out.rust_source
+            .contains("pub small_vec: BoundedInlineVec<ScaledI64, 16>,")
+    );
+    assert!(
+        out.rust_source
+            .contains("pub struct BoundedInlineVec<T, const N: usize> {")
+    );
+    assert!(out.rust_source.contains("pub oversized_vec: Vec<ScaledI64>,"));
+    assert!(
+        out.rust_source
+            .contains("pub next: ArenaIdx<D3Node>, // Zone A arena cycle edge")
+    );
+
+    assert_eq!(
+        select_optimal_p1_type_repr("BoundedInlineVec<ScaledI64, 16>"),
+        OptimalPhysicalRepr::BoundedInlineVec { cap: 16 }
+    );
+    assert_eq!(
+        select_optimal_p1_type_repr("[u64; 4]"),
+        OptimalPhysicalRepr::InlineBitSet { bits: 256 }
+    );
+    assert_eq!(
+        select_optimal_p1_type_repr("SmallBitSet64"),
+        OptimalPhysicalRepr::InlineBitSet { bits: 64 }
+    );
+    assert_eq!(
+        select_optimal_p1_type_repr("ArenaIdx<D3Node>"),
+        OptimalPhysicalRepr::ArenaHandle {
+            generational: false
+        }
+    );
+    assert_eq!(
+        select_optimal_p1_type_repr("GenArenaIdx<D3Node>"),
+        OptimalPhysicalRepr::ArenaHandle { generational: true }
+    );
+}
+
+#[test]
+fn d3_no_blind_align_64_unless_explicitly_in_cache_aligned_designs() {
+    let ir_program = crate::Program {
+        module: None,
+        uses: Vec::new(),
+        enums: Vec::new(),
+        records: Vec::new(),
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: vec![crate::DesignDecl {
+            name: "OrderRouter".to_owned(),
+            states: vec![crate::DesignStateDecl {
+                name: "seq".to_owned(),
+                ty: Type::Int,
+                init: 0,
+                span: crate::Span::zero(),
+            }],
+            specs: Vec::new(),
+            transitions: Vec::new(),
+            span: crate::Span::zero(),
+        }],
+        functions: Vec::new(),
+    };
+
+    let default_plan = P1ProofErasurePlan::default_optimized();
+    let default_out =
+        emit_p1_program_to_rust0_with_ranges("d3_no_blind_align", &ir_program, "", &default_plan)
+            .expect("default design emission should succeed");
+    assert!(
+        !default_out.rust_source.contains("#[repr(C, align(64))]"),
+        "must not blindly emit #[repr(C, align(64))] when design is not in cache_aligned_designs"
+    );
+
+    let mut aligned_plan = P1ProofErasurePlan::default_optimized();
+    aligned_plan
+        .cache_aligned_designs
+        .insert("OrderRouter".to_owned());
+    let aligned_out =
+        emit_p1_program_to_rust0_with_ranges("d3_explicit_align", &ir_program, "", &aligned_plan)
+            .expect("explicitly cache-aligned design emission should succeed");
+    assert!(
+        aligned_out.rust_source.contains("#[repr(C, align(64))]"),
+        "explicitly listed cache_aligned_designs entry must emit #[repr(C, align(64))]"
+    );
+}

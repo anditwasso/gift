@@ -22,7 +22,8 @@ use std::fmt;
 pub use graph::WorkspaceGraph;
 pub use limits::{
     CodecLimits, CompilerLimits, CoreM0Limits, LimitsConfig, LspLimits, ObserveLimits, OpsLimits,
-    ResilienceLimits, RuntimeLimits, SmtLimits, TargetLimits, VmLimits, WireLimits,
+    ResilienceLimits, RuntimeLimits, Rust0MechanizationLimits, SmtLimits, TargetLimits, VmLimits,
+    WireLimits,
 };
 pub use lockfile::{GiftLockfile, compute_deterministic_digest, generate_lockfile};
 pub use toml_parser::parse_gift_toml;

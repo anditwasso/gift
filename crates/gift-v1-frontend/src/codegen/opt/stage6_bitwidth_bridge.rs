@@ -731,7 +731,19 @@ fn desugar_guard_expr(guard: &str) -> Result<String, String> {
 
 /// Synthesizes a padding-optimal `#[repr(C)]` Rust 2024 `#![no_std]` module
 /// directly from Gift Ω entity source code via [`crate::bitwidth_synth`].
+///
+/// Emits `pub fn` (never implicit `pub const fn`) by default to uphold Rust SemVer
+/// const-stability; use [`emit_stage6_bitwidth_rust_with_const_opt_in`] for explicit opt-in.
 pub fn emit_stage6_bitwidth_rust(omega_entity_src: &str) -> Result<Stage6BitwidthCodegen, String> {
+    emit_stage6_bitwidth_rust_with_const_opt_in(omega_entity_src, false)
+}
+
+/// Synthesizes a padding-optimal `#[repr(C)]` Rust 2024 `#![no_std]` module with
+/// explicit opt-in for `pub const fn default_init()`.
+pub fn emit_stage6_bitwidth_rust_with_const_opt_in(
+    omega_entity_src: &str,
+    explicit_pub_const: bool,
+) -> Result<Stage6BitwidthCodegen, String> {
     let entity = parse_omega_entity_intervals(omega_entity_src)?;
 
     let field_intervals: Vec<(String, ValueInterval)> = entity
@@ -745,7 +757,7 @@ pub fn emit_stage6_bitwidth_rust(omega_entity_src: &str) -> Result<Stage6Bitwidt
     let naive_i128_bytes = entity.fields.len().saturating_mul(16);
     let memory_saved_vs_i128_bps = compute_saved_bps(naive_i128_bytes, layout.optimal_packed_bytes);
 
-    let rust_no_std_lib_rs = render_stage6_nostd_module(&entity, &layout);
+    let rust_no_std_lib_rs = render_stage6_nostd_module(&entity, &layout, explicit_pub_const);
 
     Ok(Stage6BitwidthCodegen {
         entity_name: entity.entity_name,
@@ -759,7 +771,11 @@ pub fn emit_stage6_bitwidth_rust(omega_entity_src: &str) -> Result<Stage6Bitwidt
     })
 }
 
-fn render_stage6_nostd_module(entity: &ParsedOmegaEntity, layout: &EntityLayoutReport) -> String {
+fn render_stage6_nostd_module(
+    entity: &ParsedOmegaEntity,
+    layout: &EntityLayoutReport,
+    explicit_pub_const: bool,
+) -> String {
     let mut out = String::new();
     let name = &entity.entity_name;
     let cmd_enum = format!("{name}Command");
@@ -867,8 +883,13 @@ fn render_stage6_nostd_module(entity: &ParsedOmegaEntity, layout: &EntityLayoutR
     // 4. Inherent impl: `default_init`, `new_checked`, `check_invariants`, `step_in_place`.
     let _ = writeln!(out, "impl {name} {{");
 
-    // `default_init`
-    let _ = writeln!(out, "    pub const fn default_init() -> Self {{");
+    // `default_init` (`pub const fn` strictly via explicit opt-in)
+    let default_init_sig = if explicit_pub_const {
+        "    pub const fn default_init() -> Self {"
+    } else {
+        "    pub fn default_init() -> Self {"
+    };
+    let _ = writeln!(out, "{default_init_sig}");
     let _ = writeln!(out, "        Self {{");
     for f in &layout.fields {
         let init_val = *init_by_name.get(f.name.as_str()).unwrap_or(&0);
@@ -879,8 +900,8 @@ fn render_stage6_nostd_module(entity: &ParsedOmegaEntity, layout: &EntityLayoutR
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
 
-    // `new_checked` (parameters in canonical declaration order)
-    let _ = write!(out, "    pub const fn new_checked(");
+    // `new_checked` (parameters in canonical declaration order; safe `<T>::try_from` narrowing)
+    let _ = write!(out, "    pub fn new_checked(");
     for (idx, f) in entity.fields.iter().enumerate() {
         if idx > 0 {
             let _ = write!(out, ", ");
@@ -913,10 +934,11 @@ fn render_stage6_nostd_module(entity: &ParsedOmegaEntity, layout: &EntityLayoutR
         } else {
             let _ = writeln!(
                 out,
-                "            {}: {} as {},",
+                "            {}: {}::try_from({}).map_err(|_| \"narrowing cast out of range: {}\")?,",
                 f.name,
+                f.rust_ty.rust_type_name(),
                 f.name,
-                f.rust_ty.rust_type_name()
+                f.name
             );
         }
     }
@@ -924,8 +946,8 @@ fn render_stage6_nostd_module(entity: &ParsedOmegaEntity, layout: &EntityLayoutR
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
 
-    // `check_invariants`
-    let _ = writeln!(out, "    pub const fn check_invariants(&self) -> bool {{");
+    // `check_invariants` (lossless `i128::from` widening; no implicit `pub const fn`)
+    let _ = writeln!(out, "    pub fn check_invariants(&self) -> bool {{");
     for f in &layout.fields {
         let needs_lo = f.interval.lo > i128::MIN;
         let needs_hi = f.interval.hi < i128::MAX;
@@ -935,7 +957,7 @@ fn render_stage6_nostd_module(entity: &ParsedOmegaEntity, layout: &EntityLayoutR
         let val_expr = if f.rust_ty == OptimalRustInt::I128 {
             format!("self.{}", f.name)
         } else {
-            format!("self.{} as i128", f.name)
+            format!("i128::from(self.{})", f.name)
         };
         let _ = writeln!(out, "        let v_{} = {val_expr};", f.name);
         if needs_lo {
@@ -1015,7 +1037,7 @@ fn render_stage6_nostd_module(entity: &ParsedOmegaEntity, layout: &EntityLayoutR
                 let layout_field = layout.fields.iter().find(|lf| lf.name == f.name);
                 let rhs = match layout_field.map(|lf| lf.rust_ty) {
                     Some(OptimalRustInt::I128) => format!("self.{}", f.name),
-                    _ => format!("self.{} as i128", f.name),
+                    _ => format!("i128::from(self.{})", f.name),
                 };
                 let _ = writeln!(
                     out,
@@ -1731,5 +1753,34 @@ Clearing4:
         limits.insert("fee".to_string(), ValueInterval::new(0, 100));
         let err = check_port_range_overflow(&parsed, "LedgerPort", &limits).unwrap_err();
         assert!(err.contains("E-RANGE-PORT-OVERFLOW"));
+    }
+
+    #[test]
+    fn test_safe_casts_and_no_implicit_pub_const_fn_by_default() {
+        let omega = r#"
+RGBA:
+  r = 0, g = 0, b = 0, a = 255
+  always 0 <= r && r < 256
+  always 0 <= g && g < 256
+  always 0 <= b && b < 256
+  always 0 <= a && a < 256
+"#;
+        let gen = emit_stage6_bitwidth_rust(omega).expect("default emission must succeed");
+        assert!(!gen.rust_no_std_lib_rs.contains("pub const fn "));
+        assert!(gen.rust_no_std_lib_rs.contains("pub fn default_init() -> Self"));
+        assert!(gen.rust_no_std_lib_rs.contains("pub fn new_checked("));
+        assert!(gen.rust_no_std_lib_rs.contains("pub fn check_invariants(&self) -> bool"));
+        assert!(gen.rust_no_std_lib_rs.contains("u8::try_from(r)"));
+        assert!(gen.rust_no_std_lib_rs.contains("i128::from(self.r)"));
+        assert!(!gen.rust_no_std_lib_rs.contains(" as i128"));
+        assert!(!gen.rust_no_std_lib_rs.contains(" as u8"));
+
+        let opt_in = emit_stage6_bitwidth_rust_with_const_opt_in(omega, true)
+            .expect("explicit const opt-in emission must succeed");
+        assert!(
+            opt_in
+                .rust_no_std_lib_rs
+                .contains("pub const fn default_init() -> Self")
+        );
     }
 }

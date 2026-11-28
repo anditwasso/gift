@@ -11,8 +11,100 @@ use super::stmt_emit::{
 };
 use super::types::{infer_expr_decimal_scale, lower_type};
 use super::{LowerCtx, LowerState};
-use crate::{BinOp, Block, Expr};
+use crate::{BinOp, Expr};
 use std::fmt::Write as _;
+
+fn is_none_sentinel(expr: &Expr) -> bool {
+    match expr {
+        Expr::EnumVariant { variant, .. } => variant == "None",
+        Expr::Var(name) => name == "None" || name == "none",
+        _ => false,
+    }
+}
+
+/// Recognizes a positive `Option` check (`x != none`, `none != x`, `is_some(x)`, `!is_none(x)`)
+/// and returns the narrowed variable name for D4 flow-sensitive `T? -> T` lowering.
+pub(super) fn extract_option_some_guard_var(cond: &Expr) -> Option<&str> {
+    match cond {
+        Expr::BinOp {
+            op: BinOp::Ne,
+            lhs,
+            rhs,
+        } => match (lhs.as_ref(), rhs.as_ref()) {
+            (Expr::Var(name), other) if is_none_sentinel(other) && !is_none_sentinel(lhs) => {
+                Some(name.as_str())
+            }
+            (other, Expr::Var(name)) if is_none_sentinel(other) && !is_none_sentinel(rhs) => {
+                Some(name.as_str())
+            }
+            _ => None,
+        },
+        Expr::Call { name, args } if name == "is_some" && args.len() == 1 => {
+            if let Some(Expr::Var(v)) = args.first()
+                && !is_none_sentinel(&args[0])
+            {
+                Some(v.as_str())
+            } else {
+                None
+            }
+        }
+        Expr::UnaryNot(inner) => extract_option_none_guard_var(inner),
+        _ => None,
+    }
+}
+
+/// Recognizes a negative `Option` check (`x == none`, `none == x`, `is_none(x)`, `!is_some(x)`)
+/// and returns the narrowed variable name for guard-clause `let Some(x) = x else { return ...; };`.
+pub(super) fn extract_option_none_guard_var(cond: &Expr) -> Option<&str> {
+    match cond {
+        Expr::BinOp {
+            op: BinOp::Eq,
+            lhs,
+            rhs,
+        } => match (lhs.as_ref(), rhs.as_ref()) {
+            (Expr::Var(name), other) if is_none_sentinel(other) && !is_none_sentinel(lhs) => {
+                Some(name.as_str())
+            }
+            (other, Expr::Var(name)) if is_none_sentinel(other) && !is_none_sentinel(rhs) => {
+                Some(name.as_str())
+            }
+            _ => None,
+        },
+        Expr::Call { name, args } if name == "is_none" && args.len() == 1 => {
+            if let Some(Expr::Var(v)) = args.first()
+                && !is_none_sentinel(&args[0])
+            {
+                Some(v.as_str())
+            } else {
+                None
+            }
+        }
+        Expr::UnaryNot(inner) => {
+            if let Expr::Call { name, args } = inner.as_ref()
+                && name == "is_some"
+                && args.len() == 1
+                && let Some(Expr::Var(v)) = args.first()
+                && !is_none_sentinel(&args[0])
+            {
+                Some(v.as_str())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn emit_option_scrutinee_var(name: &str, ctx: &LowerCtx<'_>, out: &mut String) {
+    if ctx.design_param.as_deref() == Some(name) {
+        out.push_str("payload");
+    } else if ctx.design_fields.contains(name) {
+        out.push_str("self.");
+        out.push_str(name);
+    } else {
+        out.push_str(name);
+    }
+}
 
 /// Exhaustively emits a `crate::Expr` as `-D warnings`-clean Rust 2024 code.
 pub(super) fn emit_expr(
@@ -44,7 +136,9 @@ pub(super) fn emit_expr(
         }
         Expr::Var(name) => {
             validate_ident(name, "variable")?;
-            if ctx.design_param.as_deref() == Some(name.as_str()) {
+            if state.narrowed_opt_vars.contains(name) {
+                out.push_str(name);
+            } else if ctx.design_param.as_deref() == Some(name.as_str()) {
                 out.push_str("payload");
             } else if ctx.design_fields.contains(name) {
                 out.push_str("self.");
@@ -293,17 +387,39 @@ pub(super) fn emit_expr(
             then_expr,
             else_expr,
         } => {
-            out.push_str("if ");
-            emit_expr(cond, indent, ctx, state, out)?;
-            out.push_str(" {\n");
-            emit_branch_body(then_expr, indent + 1, ctx, state, out)?;
-            emit_indent(indent, out);
-            out.push_str("} else {\n");
-            emit_branch_body(else_expr, indent + 1, ctx, state, out)?;
-            emit_indent(indent, out);
-            out.push('}');
+            if let Some(var_name) = extract_option_some_guard_var(cond) {
+                validate_ident(var_name, "narrowed option variable")?;
+                out.push_str("if let Some(");
+                out.push_str(var_name);
+                out.push_str(") = ");
+                emit_option_scrutinee_var(var_name, ctx, out);
+                out.push_str(" {\n");
+                let saved_narrowed = state.narrowed_opt_vars.clone();
+                state.narrowed_opt_vars.insert(var_name.to_owned());
+                emit_branch_body(then_expr, indent + 1, ctx, state, out)?;
+                state.narrowed_opt_vars = saved_narrowed;
+                emit_indent(indent, out);
+                out.push_str("} else {\n");
+                emit_branch_body(else_expr, indent + 1, ctx, state, out)?;
+                emit_indent(indent, out);
+                out.push('}');
+            } else {
+                out.push_str("if ");
+                emit_expr(cond, indent, ctx, state, out)?;
+                out.push_str(" {\n");
+                emit_branch_body(then_expr, indent + 1, ctx, state, out)?;
+                emit_indent(indent, out);
+                out.push_str("} else {\n");
+                emit_branch_body(else_expr, indent + 1, ctx, state, out)?;
+                emit_indent(indent, out);
+                out.push('}');
+            }
         }
         Expr::Call { name, args } => {
+            // HIR-07 / D4 LOCK (EXPLICIT_HUMAN_CHOICE):
+            // Cross-function call-site `?` / `check` is a visible control-flow anchor and MUST
+            // NEVER be silently inserted or erased during `Expr::Call` emission. Emit the direct
+            // call expression verbatim without implicit `?` propagation.
             validate_ident(name, "callee")?;
             let callee_sig = ctx.fn_sigs.get(name);
             out.push_str(name);

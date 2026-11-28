@@ -10,8 +10,8 @@ use super::p1_surface_checks::{
     check_p1_linear_conservation_breach, check_p1_surface_semantic_invariants,
 };
 use super::rust0_quality::{
-    enforce_final_rust0_quality_contract, inject_system_spec_summary_header,
-    polish_final_rust0_source,
+    enforce_final_rust0_quality_contract_with_limits, inject_system_spec_summary_header,
+    polish_final_rust0_source_with_limits,
 };
 use crate::Program;
 use serde::{Deserialize, Serialize};
@@ -312,8 +312,10 @@ fn emit_p1_rust0_with_plan(
     }
     let with_system_spec =
         inject_system_spec_summary_header(&rust0.rust_source, system_spec_summary);
-    let polished = polish_final_rust0_source(&with_system_spec);
-    let _quality_audit = enforce_final_rust0_quality_contract(&polished)?;
+    let polished =
+        polish_final_rust0_source_with_limits(&with_system_spec, &config.rust0_mechanization);
+    let _quality_audit =
+        enforce_final_rust0_quality_contract_with_limits(&polished, &config.rust0_mechanization)?;
     Ok(polished)
 }
 

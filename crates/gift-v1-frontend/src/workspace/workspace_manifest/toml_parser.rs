@@ -5,9 +5,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::toml_values::{
-    TomlValue, build_dependency_spec, ensure_unique_limit_key, expect_non_empty_string,
-    expect_string, expect_u8, expect_u32, expect_u64, expect_unique_non_empty_array, expect_usize,
-    has_unclosed_delimiters, parse_key_name, parse_toml_value, split_key_value, strip_toml_comment,
+    TomlValue, build_dependency_spec, ensure_unique_limit_key, expect_bool,
+    expect_non_empty_string, expect_string, expect_u8, expect_u32, expect_u64,
+    expect_unique_non_empty_array, expect_usize, has_unclosed_delimiters, parse_key_name,
+    parse_toml_value, split_key_value, strip_toml_comment,
 };
 use super::{
     DependencySpec, GiftManifest, LimitsConfig, ManifestError, PackageMeta, WorkspaceConfig,
@@ -32,6 +33,7 @@ enum ActiveSection {
     LimitsOps,
     LimitsResilience,
     LimitsObserve,
+    LimitsRust0Mechanization,
 }
 
 /// Parses a Gift v1.0 `gift.toml` manifest supporting `[package]`, `[workspace]`,
@@ -220,6 +222,14 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                     ));
                 }
                 section = ActiveSection::LimitsObserve;
+            } else if header == "limits.rust0_mechanization" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.rust0_mechanization] section",
+                    ));
+                }
+                section = ActiveSection::LimitsRust0Mechanization;
             } else {
                 return Err(ManifestError::parse(
                     line_no,
@@ -746,6 +756,92 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                         return Err(ManifestError::parse(
                             line_no,
                             format!("unknown key '{other}' in [limits.observe]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsRust0Mechanization => {
+                ensure_unique_limit_key(
+                    &mut seen_limit_keys,
+                    "limits.rust0_mechanization",
+                    &key,
+                    line_no,
+                )?;
+                match key.as_str() {
+                    "enum_map_max_inline_bytes" => {
+                        limits.rust0_mechanization.enum_map_max_inline_bytes = expect_usize(
+                            value,
+                            "limits.rust0_mechanization.enum_map_max_inline_bytes",
+                            line_no,
+                        )?;
+                    }
+                    "bitset_max_bits" => {
+                        limits.rust0_mechanization.bitset_max_bits = expect_usize(
+                            value,
+                            "limits.rust0_mechanization.bitset_max_bits",
+                            line_no,
+                        )?;
+                    }
+                    "inline_vec_max_bytes" => {
+                        limits.rust0_mechanization.inline_vec_max_bytes = expect_usize(
+                            value,
+                            "limits.rust0_mechanization.inline_vec_max_bytes",
+                            line_no,
+                        )?;
+                    }
+                    "cow_min_read_paths" => {
+                        limits.rust0_mechanization.cow_min_read_paths = expect_usize(
+                            value,
+                            "limits.rust0_mechanization.cow_min_read_paths",
+                            line_no,
+                        )?;
+                    }
+                    "allow_private_const_fn_auto" => {
+                        limits.rust0_mechanization.allow_private_const_fn_auto = expect_bool(
+                            value,
+                            "limits.rust0_mechanization.allow_private_const_fn_auto",
+                            line_no,
+                        )?;
+                    }
+                    "forbid_pub_const_fn_auto" => {
+                        limits.rust0_mechanization.forbid_pub_const_fn_auto = expect_bool(
+                            value,
+                            "limits.rust0_mechanization.forbid_pub_const_fn_auto",
+                            line_no,
+                        )?;
+                    }
+                    "require_explicit_callsite_try" => {
+                        limits.rust0_mechanization.require_explicit_callsite_try = expect_bool(
+                            value,
+                            "limits.rust0_mechanization.require_explicit_callsite_try",
+                            line_no,
+                        )?;
+                    }
+                    "forbid_silent_aos_to_soa" => {
+                        limits.rust0_mechanization.forbid_silent_aos_to_soa = expect_bool(
+                            value,
+                            "limits.rust0_mechanization.forbid_silent_aos_to_soa",
+                            line_no,
+                        )?;
+                    }
+                    "forbid_blind_cacheline_align" => {
+                        limits.rust0_mechanization.forbid_blind_cacheline_align = expect_bool(
+                            value,
+                            "limits.rust0_mechanization.forbid_blind_cacheline_align",
+                            line_no,
+                        )?;
+                    }
+                    "forbid_silent_simd_chunk_rewrite" => {
+                        limits.rust0_mechanization.forbid_silent_simd_chunk_rewrite = expect_bool(
+                            value,
+                            "limits.rust0_mechanization.forbid_silent_simd_chunk_rewrite",
+                            line_no,
+                        )?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.rust0_mechanization]"),
                         ));
                     }
                 }

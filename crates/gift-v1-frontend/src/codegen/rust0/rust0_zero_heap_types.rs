@@ -33,8 +33,14 @@ use std::fmt::Write as _;
 pub enum ZeroHeapHelperKind {
     /// Stack-allocated UTF-8 bounded string `BoundedStr<const N: usize>`.
     BoundedStr,
+    /// Stack-allocated fixed-capacity inline vector `BoundedInlineVec<T, const N: usize>`.
+    BoundedInlineVec,
     /// Stack-allocated contiguous linear map `SmallLinearMap<K, V, const N: usize>`.
     SmallLinearMap,
+    /// Stack-allocated 64-bit integer bitset `SmallBitSet64` (`0 <= x < 64`).
+    SmallBitSet64,
+    /// Stack-allocated 256-bit integer bitset `SmallBitSet256` (`0 <= x < 256`).
+    SmallBitSet256,
     /// Transparent fixed-point scaled 64-bit integer `ScaledI64` with banker's rounding.
     ScaledI64,
     /// 128-byte cache-line-aligned wrapper `CachePadded<T>` preventing false sharing.
@@ -47,7 +53,10 @@ impl ZeroHeapHelperKind {
     pub const fn symbol_name(self) -> &'static str {
         match self {
             Self::BoundedStr => "BoundedStr",
+            Self::BoundedInlineVec => "BoundedInlineVec",
             Self::SmallLinearMap => "SmallLinearMap",
+            Self::SmallBitSet64 => "SmallBitSet64",
+            Self::SmallBitSet256 => "SmallBitSet256",
             Self::ScaledI64 => "ScaledI64",
             Self::CachePadded => "CachePadded",
         }
@@ -55,10 +64,13 @@ impl ZeroHeapHelperKind {
 
     /// Returns all supported zero-heap helper kinds in canonical deterministic order.
     #[must_use]
-    pub const fn all() -> [Self; 4] {
+    pub const fn all() -> [Self; 7] {
         [
             Self::BoundedStr,
+            Self::BoundedInlineVec,
             Self::SmallLinearMap,
+            Self::SmallBitSet64,
+            Self::SmallBitSet256,
             Self::ScaledI64,
             Self::CachePadded,
         ]
@@ -114,7 +126,10 @@ pub fn detect_required_helpers(rust_body: &str) -> BTreeSet<ZeroHeapHelperKind> 
 pub const fn emit_helper_source(kind: ZeroHeapHelperKind) -> &'static str {
     match kind {
         ZeroHeapHelperKind::BoundedStr => BOUNDED_STR_SOURCE,
+        ZeroHeapHelperKind::BoundedInlineVec => BOUNDED_INLINE_VEC_SOURCE,
         ZeroHeapHelperKind::SmallLinearMap => SMALL_LINEAR_MAP_SOURCE,
+        ZeroHeapHelperKind::SmallBitSet64 => SMALL_BIT_SET_64_SOURCE,
+        ZeroHeapHelperKind::SmallBitSet256 => SMALL_BIT_SET_256_SOURCE,
         ZeroHeapHelperKind::ScaledI64 => SCALED_I64_SOURCE,
         ZeroHeapHelperKind::CachePadded => CACHE_PADDED_SOURCE,
     }
@@ -732,6 +747,194 @@ impl<T> CachePadded<T> {
 }
 "#;
 
+const BOUNDED_INLINE_VEC_SOURCE: &str = r#"/// Stack-allocated fixed-capacity vector with zero heap allocation and zero `unsafe`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundedInlineVec<T, const N: usize> {
+    items: [Option<T>; N],
+    len: usize,
+}
+
+impl<T, const N: usize> BoundedInlineVec<T, N> {
+    /// Creates an empty `BoundedInlineVec<T, N>` on the stack.
+    #[must_use]
+    #[inline(always)]
+    pub const fn new() -> Self {
+        Self {
+            items: [const { None }; N],
+            len: 0,
+        }
+    }
+
+    /// Pushes `value` into the next free slot, returning `Err(value)` if full.
+    #[inline]
+    pub fn push(&mut self, value: T) -> Result<(), T> {
+        if self.len >= N {
+            return Err(value);
+        }
+        if let Some(slot) = self.items.get_mut(self.len) {
+            *slot = Some(value);
+            self.len += 1;
+            Ok(())
+        } else {
+            Err(value)
+        }
+    }
+
+    /// Returns a shared reference to the element at `index`, if within `0..self.len`.
+    #[must_use]
+    #[inline]
+    pub fn get(&self, index: usize) -> Option<&T> {
+        if index >= self.len {
+            return None;
+        }
+        match self.items.get(index) {
+            Some(Some(v)) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Returns the number of populated elements.
+    #[must_use]
+    #[inline(always)]
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Returns `true` when zero elements are stored.
+    #[must_use]
+    #[inline(always)]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Returns the compile-time fixed capacity `N`.
+    #[must_use]
+    #[inline(always)]
+    pub const fn capacity(&self) -> usize {
+        N
+    }
+}
+
+impl<T, const N: usize> Default for BoundedInlineVec<T, N> {
+    #[inline(always)]
+    fn default() -> Self {
+        Self::new()
+    }
+}
+"#;
+
+const SMALL_BIT_SET_64_SOURCE: &str = r#"/// Stack-allocated 64-bit integer set (`0 <= x < 64`) backed by a single `u64`.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct SmallBitSet64(pub u64);
+
+impl SmallBitSet64 {
+    /// Creates an empty 64-bit integer set.
+    #[must_use]
+    #[inline(always)]
+    pub const fn new() -> Self {
+        Self(0)
+    }
+
+    /// Inserts `bit` (`0 <= bit < 64`), returning `true` if newly inserted.
+    #[inline(always)]
+    pub fn insert(&mut self, bit: usize) -> bool {
+        if bit >= 64 {
+            return false;
+        }
+        let mask = 1_u64 << bit;
+        let inserted = (self.0 & mask) == 0;
+        self.0 |= mask;
+        inserted
+    }
+
+    /// Returns `true` if `bit` (`0 <= bit < 64`) is present in the set.
+    #[must_use]
+    #[inline(always)]
+    pub const fn contains(self, bit: usize) -> bool {
+        if bit >= 64 {
+            return false;
+        }
+        (self.0 & (1_u64 << bit)) != 0
+    }
+
+    /// Returns the number of bits set.
+    #[must_use]
+    #[inline(always)]
+    pub const fn len(self) -> usize {
+        self.0.count_ones() as usize
+    }
+
+    /// Returns `true` when zero bits are set.
+    #[must_use]
+    #[inline(always)]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+"#;
+
+const SMALL_BIT_SET_256_SOURCE: &str = r#"/// Stack-allocated 256-bit integer set (`0 <= x < 256`) backed by `[u64; 4]`.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct SmallBitSet256(pub [u64; 4]);
+
+impl SmallBitSet256 {
+    /// Creates an empty 256-bit integer set.
+    #[must_use]
+    #[inline(always)]
+    pub const fn new() -> Self {
+        Self([0_u64; 4])
+    }
+
+    /// Inserts `bit` (`0 <= bit < 256`), returning `true` if newly inserted.
+    #[inline(always)]
+    pub fn insert(&mut self, bit: usize) -> bool {
+        if bit >= 256 {
+            return false;
+        }
+        let word = bit >> 6;
+        let mask = 1_u64 << (bit & 63);
+        if let Some(slot) = self.0.get_mut(word) {
+            let inserted = (*slot & mask) == 0;
+            *slot |= mask;
+            inserted
+        } else {
+            false
+        }
+    }
+
+    /// Returns `true` if `bit` (`0 <= bit < 256`) is present in the set.
+    #[must_use]
+    #[inline(always)]
+    pub const fn contains(self, bit: usize) -> bool {
+        if bit >= 256 {
+            return false;
+        }
+        let word = bit >> 6;
+        let mask = 1_u64 << (bit & 63);
+        (self.0[word] & mask) != 0
+    }
+
+    /// Returns the number of bits set.
+    #[must_use]
+    #[inline(always)]
+    pub const fn len(self) -> usize {
+        (self.0[0].count_ones()
+            + self.0[1].count_ones()
+            + self.0[2].count_ones()
+            + self.0[3].count_ones()) as usize
+    }
+
+    /// Returns `true` when zero bits are set.
+    #[must_use]
+    #[inline(always)]
+    pub const fn is_empty(self) -> bool {
+        self.0[0] == 0 && self.0[1] == 0 && self.0[2] == 0 && self.0[3] == 0
+    }
+}
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -933,11 +1136,34 @@ mod tests {
     }
 
     #[test]
-    fn test_all_emitted_helpers_satisfy_zero_unsafe_no_unwrap_no_allow_no_std_contract() {
-        let body = "pub struct State { a: BoundedStr<16>, b: SmallLinearMap<u8, u8, 4>, c: ScaledI64, d: CachePadded<i64> }";
+    fn test_emits_bounded_inline_vec_and_bitsets_on_demand() {
+        let body = "pub struct Batch { pub items: BoundedInlineVec<u64, 8>, pub lo: SmallBitSet64, pub hi: SmallBitSet256 }";
         let emitted = emit_required_zero_heap_helpers(body);
 
-        assert_eq!(emitted.helper_count, 4);
+        assert_eq!(emitted.helper_count, 3);
+        assert!(emitted.contains(ZeroHeapHelperKind::BoundedInlineVec));
+        assert!(emitted.contains(ZeroHeapHelperKind::SmallBitSet64));
+        assert!(emitted.contains(ZeroHeapHelperKind::SmallBitSet256));
+        assert!(!emitted.contains(ZeroHeapHelperKind::BoundedStr));
+        assert!(
+            emitted
+                .source
+                .contains("pub struct BoundedInlineVec<T, const N: usize>")
+        );
+        assert!(emitted.source.contains("pub struct SmallBitSet64(pub u64);"));
+        assert!(
+            emitted
+                .source
+                .contains("pub struct SmallBitSet256(pub [u64; 4]);")
+        );
+    }
+
+    #[test]
+    fn test_all_emitted_helpers_satisfy_zero_unsafe_no_unwrap_no_allow_no_std_contract() {
+        let body = "pub struct State { a: BoundedStr<16>, v: BoundedInlineVec<u32, 4>, b: SmallLinearMap<u8, u8, 4>, s64: SmallBitSet64, s256: SmallBitSet256, c: ScaledI64, d: CachePadded<i64> }";
+        let emitted = emit_required_zero_heap_helpers(body);
+
+        assert_eq!(emitted.helper_count, 7);
         assert_eq!(
             emitted.helpers_emitted.iter().copied().collect::<Vec<_>>(),
             ZeroHeapHelperKind::all().to_vec()

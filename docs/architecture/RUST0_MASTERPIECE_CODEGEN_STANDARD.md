@@ -8,6 +8,8 @@
   - **编译器复杂度、代码生成质量与生态轮子规范**：[`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md)
   - **端到端成品代码对照指南**：[`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](../guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)
   - **单主干编译器架构与 Wall 2 宪法**：[`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) · [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
+  - **诚实边界与八条人类意图红线（`SPEC-HB-01`）**：[`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)
+  - **Rust 代码质量可判定性与三级机械化分诊标准**：[`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md)
   - **核心驱动与静态门禁源码**：[`spine_driver.rs`](../../crates/gift-v1-frontend/src/spine/stages/spine_driver/mod.rs) · [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/passes/rust0_pass/mod.rs) · [`check_rust0_codegen_quality.py`](../../scripts/check_rust0_codegen_quality.py)
 
 ## 1. 范围、设计原则与管线定位
@@ -61,23 +63,32 @@ Stage 6A 终态管线由 **9 个职责正交、顺序确定的编译遍**组成�
 
 ### 2.1 9 遍管线职责与不变量总表
 
-| 序号 | 遍模块标识 | 所属子阶段 | 核心变换与生成职责 | 强制不变量（RFC 2119） |
-| :-: | :--- | :---: | :--- | :--- |
-| **1** | `p1_rust0_borrow_elision` | Stage 6A-1 | 分析 MVS-2A 只读形参与值传递大小，将未变异非 `Copy` 形参降级为借用签名（`String` → `&str`、`Vec<T>` → `&[T]`、`T` → `&T`），对小体量纯值记录自动派生 `Copy` 并剪除死 `.clone()`。 | **MUST** 保持参数生命周期与调用点语义严格等价；热路径 **MUST NOT** 残留无副作用的 `.clone()` 或 `.to_owned()`。 |
-| **2** | `p1_rust0_branchless_arith` | Stage 6A-2 | 消费 Stage 5 Wall 2 `VerifiedRange` 证书，经无损 `i128` 区间算术判定不溢出后，将受检算术降级为无分支 `wrapping_add` / `wrapping_sub` / `wrapping_mul` 并附内联 `proof_cert_id` 注释；对分支条件选择执行无分支化降级。 | 仅当静态区间闭合证明无溢出时 **SHALL** 擦除检查；缺乏证书或边界不可证时 **MUST** 失效封闭保留 `checked_*` 或 `saturating_*`，且 **MUST NOT** 引入 `unsafe`。 |
-| **3** | `p1_rust0_iter_fusion_emit` | Stage 6A-3 | 将 `filter`、`map`、`fold`、`zip` 与管道 `|>` 组合融合为单遍惰性迭代器链或紧致循环，同时在窥孔清理阶段消除 `.collect::<Vec<_>>().into_iter()` 与冗余 `.iter().cloned()`。 | 管道中间阶段 **MUST NOT** 分配临时 `Vec`；集合转换额外空间复杂度 **MUST** 由 $O(kN)$ 收敛至 $O(1)$；热路径 **MUST NOT** 退化为 `.iter().find(`。 |
-| **4** | `p1_rust0_match_niche_emit` | Stage 6A-4 | 将 Maranget 最优决策树降级为无回溯 `match` 或单臂 `matches!(...)`；对无载荷枚举标注 `#[repr(u8)]`；对静态证成非零区间类型自动映射 `core::num::NonZero*` 以触发 `Option<T>` 空位优化。 | 枚举判别式布局 **MUST** 最小化（无载荷 `<= 256` 变体强制 `#[repr(u8)]`）；模式分支 **MUST** 100% 穷尽且零死分支、零 `unreachable!()` 占位。 |
-| **5** | `p1_rust0_zero_heap_types` | Stage 6A-5 | 依据全 8 类物理表示选型表发射零堆或最小堆类型：`#[repr(transparent)]` 量纲新类型、`BoundedStr<N>`（`<= 24B`）、`ScaledI64` 定点十进制、`SmallLinearMap<K, V, N>`（`N <= 16`）、自然对齐降序零填充 `record`、`#[repr(C, align(64))]` 状态机及 Zone B 环边 `Box<T>`。 | Zone A 类型与状态转移 **MUST** 严格零堆分配且静态栈帧 `<= 16,384` 字节；记录字段 **MUST** 按自然对齐降序稳定重排以消除内部空洞。 |
-| **6** | `p1_rust0_const_eval_emit` | Stage 6A-6 | 对静态判定为纯函数、无堆分配、无外部效应且仅含 `const`-兼容运算的函数与构造器自动提升为 `pub const fn`；将编译期可折叠表达式与不可变表提升为 `const` 与 `&'static str`。 | 仅对满足 Rust 2024 `const fn` 规则的纯函数 **SHALL** 施加 `const` 修饰，**MUST NOT** 产生非法常量求值编译错误。 |
-| **7** | `p1_rust0_error_ergonomics` | Stage 6A-7 | 为领域错误与效应失败通道生成紧凑的 `#![no_std]` 兼容错误枚举（默认 `#[repr(u8)]` 或定长无堆变体），自动派生 `Debug`/`Clone`/`Copy`/`PartialEq`/`Eq`，实现 `core::fmt::Display` 与 `core::error::Error` 及零分配 `From` 转换。 | 所有错误构造器与拒绝分支 **MUST** 标注 `#[cold]`；错误类型实现 **MUST** 仅依赖 `core`（兼容 `#![no_std]`），严禁在热路径使用 `format!` 构造动态错误字符串。 |
-| **8** | `p1_rust0_clippy_pedantic_gate` | Stage 6A-Post | 在剥离注释与字符串字面量后的源码视图上执行全部 **16 条** Clippy Pedantic 与 `rustc -D warnings` 终态契约审查，替代早期 9 项基础不变量成为发布前强制阻断闸门。 | 16 条契约 **MUST** 全部通过（`16/16`）；任一违规 **MUST** 阻断产出并返回精确 `E-CGN-P1-*` 错误码与行列定位。 |
-| **9** | `p1_rust0_crate_emitter` | Stage 6A-Emit | 将通过门禁的模块源码、确定性 `Cargo.toml`（Rust 2024、`opt-level = 3`、`lto = "fat"`、`codegen-units = 1`）、`#![no_std]` 特性开关、`GFTSPAN1` 源码映射与 Wall 2 摘要清单确定性写入输出目录。 | 生成 Crate **MUST** 满足排列无关的逐字节可复现性，且在目标机离线编译时零外部未锁定依赖泄漏。 |
+| 序号 | 遍模块标识 | 所属子阶段 | 机械化分级（委托 [`§2.4`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md)） | 核心变换与生成职责 | 强制不变量（RFC 2119） |
+| :-: | :--- | :---: | :---: | :--- | :--- |
+| **1** | `p1_rust0_borrow_elision` | Stage 6A-1 | `AUTO_MECHANIZE`（私有） / `GATED_MECHANIZE`（导出边界） | 分析 MVS-2A 只读形参与值传递大小，将未变异非 `Copy` 形参降级为借用签名（`String` → `&str`、`Vec<T>` → `&[T]`、`T` → `&T`），对小体量纯值记录自动派生 `Copy` 并剪除死 `.clone()`。 | **MUST** 保持参数生命周期与调用点语义严格等价；热路径 **MUST NOT** 残留无副作用的 `.clone()` 或 `.to_owned()`，且不得破坏公开签名稳定（`HIR-08`）。 |
+| **2** | `p1_rust0_branchless_arith` | Stage 6A-2 | `GATED_MECHANIZE` | 消费 Stage 5 Wall 2 `VerifiedRange` 证书，经无损 `i128` 区间算术判定不溢出后，将受检算术降级为无分支 `wrapping_add` / `wrapping_sub` / `wrapping_mul` 并附内联 `proof_cert_id` 注释；对分支条件选择执行无分支化降级。 | 仅当静态区间闭合证明无溢出时 **SHALL** 擦除检查；缺乏证书或边界不可证时 **MUST** 失效封闭保留 `checked_*` 或 `saturating_*`，且 **MUST NOT** 引入 `unsafe`。 |
+| **3** | `p1_rust0_iter_fusion_emit` | Stage 6A-3 | `AUTO_MECHANIZE` | 将 `filter`、`map`、`fold`、`zip` 与管道 `|>` 组合融合为单遍惰性迭代器链或紧致循环，同时在窥孔清理阶段消除 `.collect::<Vec<_>>().into_iter()` 与冗余 `.iter().cloned()`。 | 管道中间阶段 **MUST NOT** 分配临时 `Vec`；集合转换额外空间复杂度 **MUST** 由 $O(kN)$ 收敛至 $O(1)$；热路径 **MUST NOT** 退化为 `.iter().find(`，且不得静默改写失败点可见性（`HIR-07`）。 |
+| **4** | `p1_rust0_match_niche_emit` | Stage 6A-4 | `AUTO_MECHANIZE`（决策树） / `GATED_MECHANIZE`（`NonZero*`） | 将 Maranget 最优决策树降级为无回溯 `match` 或单臂 `matches!(...)`；对无载荷枚举标注 `#[repr(u8)]`；对静态证成非零区间类型在满足 `HIR-08` 前提下映射 `core::num::NonZero*` 以触发 `Option<T>` 空位优化。 | 枚举判别式布局 **MUST** 最小化（无载荷 `<= 256` 变体强制 `#[repr(u8)]`）；模式分支 **MUST** 100% 穷尽且零死分支、零 `unreachable!()` 占位。 |
+| **5** | `p1_rust0_zero_heap_types` | Stage 6A-5 | `AUTO_MECHANIZE`（私有零填充） / `GATED_MECHANIZE`（对齐与亲和打包） | 依据全 8 类物理表示选型表发射零堆或最小堆类型：`#[repr(transparent)]` 量纲新类型、`BoundedStr<N>`（`<= 24B`）、`ScaledI64` 定点十进制、`SmallLinearMap<K, V, N>`（`N <= 16`）、自然对齐降序零填充私有 `record`、显式 `design` 状态机根及 Zone B 环边 `Box<T>`。 | Zone A 类型与状态转移 **MUST** 严格零堆分配且静态栈帧 `<= 16,384` 字节；私有记录按自然对齐降序重排，公开 ABI 与访问模式受 `§2.3` 红线硬约束。 |
+| **6** | `p1_rust0_const_eval_emit` | Stage 6A-6 | `GATED_MECHANIZE` | 对静态判定为纯函数、无堆分配、无外部效应且仅含 `const`-兼容运算的私有内部函数或显式声明 `const` 的公开接口提升为 `const fn`；将编译期可折叠表达式与不可变表提升为 `const` 与 `&'static str`。 | 仅对满足 Rust 2024 `const fn` 规则且不违反 `HIR-08` 公开 SemVer 稳定性的纯函数 **SHALL** 施加 `const` 修饰，**MUST NOT** 对公开 API 静默施加 `pub const fn` 或产生非法常量求值错误。 |
+| **7** | `p1_rust0_error_ergonomics` | Stage 6A-7 | `AUTO_MECHANIZE` | 为领域错误与效应失败通道生成紧凑的 `#![no_std]` 兼容错误枚举（默认 `#[repr(u8)]` 或定长无堆变体），自动派生 `Debug`/`Clone`/`Copy`/`PartialEq`/`Eq`，实现 `core::fmt::Display` 与 `core::error::Error` 及零分配 `From` 转换。 | 所有错误构造器与拒绝分支 **MUST** 标注 `#[cold]`；错误类型实现 **MUST** 仅依赖 `core`（兼容 `#![no_std]`），严禁使用 `format!` 构造动态错误字符串或隐藏失败点（`HIR-07`）。 |
+| **8** | `p1_rust0_clippy_pedantic_gate` | Stage 6A-Post | `AUTO_MECHANIZE` | 在剥离注释与字符串字面量后的源码视图上执行全部 **16 条** Clippy Pedantic 与 `rustc -D warnings` 终态契约审查，替代早期 9 项基础不变量成为发布前强制阻断闸门。 | 16 条契约 **MUST** 全部通过（`16/16`）；任一违规 **MUST** 阻断产出并返回精确 `E-CGN-P1-*` 错误码与行列定位。 |
+| **9** | `p1_rust0_crate_emitter` | Stage 6A-Emit | `AUTO_MECHANIZE` | 将通过门禁的模块源码、确定性 `Cargo.toml`（Rust 2024、`opt-level = 3`、`lto = "fat"`、`codegen-units = 1`）、`#![no_std]` 特性开关、`GFTSPAN1` 源码映射与 Wall 2 摘要清单确定性写入输出目录。 | 生成 Crate **MUST** 满足排列无关的逐字节可复现性，且在目标机离线编译时零外部未锁定依赖泄漏。 |
 
 ### 2.2 各遍与既有核心架构规范的协同关系
 
 - **与全 8 类物理选型及 50 维完备性矩阵的映射**：Pass 1–5 直接落地 [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) 中的维度 `#1`（全 8 类物理选型）、`#2`（迭代器融合与闭包最小捕获）、`#15–#18`（缓存行对齐、SoA 与 16 KiB 栈上界）以及 `#19–#20`（单态化与递归 ADT SCC 装箱）。
 - **与编译器复杂度与代码生成质量的映射**：全部 9 遍均严格遵守 [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) 第 1.2 节 $O(N \log N)$ 时间 / $O(N)$ 空间复杂度上界与第 2 节 8 项运行期质量门禁（`10,000 bps`）。
 - **端到端代码对照**：三类典型业务场景（Zone A 金融双式清结算、Zone B 弹性订单状态机、高吞吐流式管道）的 Gift P-1 源码与生成 Rust 2024 成品对照见 [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](../guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)。
+
+### 2.3 9 遍管线的意图红线与越界阻断边界（委托 SSOT）
+
+全部 9 遍代码生成均严格服从 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) `§2.4` 的三级机械化分诊标准与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) `§6` 的八条人类意图红线（`HIR-01`–`HIR-08`，不复写主表）。针对 Rust-0 发射器最易发生越界机械化的四类高风险变换，本标准确立以下刚性禁令：
+
+1. **禁止盲目 `align(64)` 填充（`HIR-06` / `HIR-08`）**：Pass 5 **MUST NOT** 对一般 `record`、值对象或公开 `#[repr(C)]` ABI 结构体盲目施加 `#[repr(C, align(64))]` 或 128B 填充；64B 缓存行对齐仅限显式声明的 `design` 状态机根或满足 `gift.toml [limits.rust0_mechanization]` 与 PGO `#28` 门禁的私有热点类型。
+2. **禁止全量盲目 `#[inline]`（`EXPLICIT_HUMAN_CHOICE_OR_LLVM` · `DEL-01`/`DEL-08`）**：Pass 1 与 Pass 8 **MUST NOT** 对任意函数批量施加无差别 `#[inline]` 或 `#[inline(always)]` 覆盖 LLVM 内联代价模型；仅明确界定的极短无分支纯辅助函数与热点 `step_in_place` 入口点可按门禁标注，其余内联决策全权委派 `rustc`/LLVM。
+3. **禁止静默提升 `pub const fn`（`HIR-08`）**：Pass 6 **MUST NOT** 对未显式声明 `const` 契约的公开导出 `pub`/`port` 函数静默添加 `pub const fn`（避免形成不可逆的 SemVer 破坏性锁死）；自动 `const fn` 提升严格限定于模块私有内部纯函数。
+4. **禁止静默 `AoS → SoA` 与 SIMD 分块重写（`HIR-06` / `HIR-07`）**：Pass 3 与 Pass 5 **MUST NOT** 在无显式人类布局声明或 PGO 门禁授权时，静默将集合/结构体由 `AoS` 转置为 `SoA`、插入改变访问局部性的 SIMD 手工分块，或为追求吞吐而吞并、重排源码中的可观测失败点（`HIR-07`）。
 
 ## 3. 16 条 Clippy Pedantic 与 `rustc -D warnings` 终态输出契约
 

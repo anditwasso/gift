@@ -108,6 +108,63 @@ pub(super) fn parse_small_linear_map_parts(ty: &str) -> Option<(&str, &str, usiz
     Some((parts[0].trim(), parts[1].trim(), cap))
 }
 
+pub(super) fn parse_bounded_inline_vec_parts(ty: &str) -> Option<(&str, usize)> {
+    let inner = ty
+        .trim()
+        .strip_prefix("BoundedInlineVec<")
+        .and_then(|s| s.strip_suffix('>'))?;
+    let parts = split_top_level(inner, b',');
+    if parts.len() != 2 {
+        return None;
+    }
+    let cap = parse_const_usize_arg(parts[1])?;
+    Some((parts[0].trim(), cap))
+}
+
+pub(super) fn parse_enum_array_map_parts(ty: &str) -> Option<(&str, usize)> {
+    let inner = ty
+        .trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))?;
+    let parts = split_top_level(inner, b';');
+    if parts.len() != 2 {
+        return None;
+    }
+    let val_ty = parts[0]
+        .trim()
+        .strip_prefix("Option<")
+        .and_then(|s| s.strip_suffix('>'))?
+        .trim();
+    if val_ty.is_empty() {
+        return None;
+    }
+    let len = parse_const_usize_arg(parts[1])?;
+    Some((val_ty, len))
+}
+
+pub(super) fn parse_arena_idx_inner(ty: &str) -> Option<(&str, bool)> {
+    let trimmed = ty.trim();
+    if let Some(inner) = trimmed
+        .strip_prefix("ArenaIdx<")
+        .and_then(|s| s.strip_suffix('>'))
+    {
+        let inner = inner.trim();
+        if !inner.is_empty() {
+            return Some((inner, false));
+        }
+    }
+    if let Some(inner) = trimmed
+        .strip_prefix("GenArenaIdx<")
+        .and_then(|s| s.strip_suffix('>'))
+    {
+        let inner = inner.trim();
+        if !inner.is_empty() {
+            return Some((inner, true));
+        }
+    }
+    None
+}
+
 fn strip_outer_parens(raw: &str) -> &str {
     let mut s = raw.trim();
     while s.starts_with('(') && s.ends_with(')') && s.len() >= 2 {
@@ -322,86 +379,10 @@ pub(super) fn refine_p1_module_optimal_reprs(module: &mut P1Module) {
 }
 
 pub(super) fn emit_p1_optimal_repr_helpers(body: &str, out: &mut String) {
-    if body.contains("BoundedStr<") && !body.contains("pub struct BoundedStr<") {
+    let emitted = crate::rust0_zero_heap_types::emit_required_zero_heap_helpers(body);
+    if !emitted.is_empty() {
         let _ = writeln!(out);
-        let _ = writeln!(
-            out,
-            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
-        );
-        let _ = writeln!(out, "pub struct BoundedStr<const N: usize> {{");
-        let _ = writeln!(out, "    pub bytes: [u8; N],");
-        let _ = writeln!(out, "    pub len: u8,");
-        let _ = writeln!(out, "}}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "impl<const N: usize> BoundedStr<N> {{");
-        let _ = writeln!(out, "    #[must_use]");
-        let _ = writeln!(out, "    #[inline(always)]");
-        let _ = writeln!(out, "    pub const fn len(&self) -> usize {{");
-        let _ = writeln!(out, "        self.len as usize");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "    #[must_use]");
-        let _ = writeln!(out, "    #[inline(always)]");
-        let _ = writeln!(out, "    pub const fn is_empty(&self) -> bool {{");
-        let _ = writeln!(out, "        self.len == 0");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out, "}}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "impl<const N: usize> Default for BoundedStr<N> {{");
-        let _ = writeln!(out, "    #[inline]");
-        let _ = writeln!(out, "    fn default() -> Self {{");
-        let _ = writeln!(out, "        Self {{");
-        let _ = writeln!(out, "            bytes: [0_u8; N],");
-        let _ = writeln!(out, "            len: 0,");
-        let _ = writeln!(out, "        }}");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out, "}}");
-    }
-
-    if body.contains("ScaledI64") && !body.contains("pub struct ScaledI64(") {
-        let _ = writeln!(out);
-        let _ = writeln!(out, "#[repr(transparent)]");
-        let _ = writeln!(
-            out,
-            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]"
-        );
-        let _ = writeln!(out, "pub struct ScaledI64(pub i64);");
-    }
-
-    if body.contains("SmallLinearMap<") && !body.contains("pub struct SmallLinearMap<") {
-        let _ = writeln!(out);
-        let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
-        let _ = writeln!(out, "pub struct SmallLinearMap<K, V, const N: usize> {{");
-        let _ = writeln!(out, "    pub entries: [Option<(K, V)>; N],");
-        let _ = writeln!(out, "    pub len: usize,");
-        let _ = writeln!(out, "}}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "impl<K, V, const N: usize> SmallLinearMap<K, V, N> {{");
-        let _ = writeln!(out, "    #[must_use]");
-        let _ = writeln!(out, "    #[inline(always)]");
-        let _ = writeln!(out, "    pub const fn len(&self) -> usize {{");
-        let _ = writeln!(out, "        self.len");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "    #[must_use]");
-        let _ = writeln!(out, "    #[inline(always)]");
-        let _ = writeln!(out, "    pub const fn is_empty(&self) -> bool {{");
-        let _ = writeln!(out, "        self.len == 0");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out, "}}");
-        let _ = writeln!(out);
-        let _ = writeln!(
-            out,
-            "impl<K, V, const N: usize> Default for SmallLinearMap<K, V, N> {{"
-        );
-        let _ = writeln!(out, "    #[inline]");
-        let _ = writeln!(out, "    fn default() -> Self {{");
-        let _ = writeln!(out, "        Self {{");
-        let _ = writeln!(out, "            entries: core::array::from_fn(|_| None),");
-        let _ = writeln!(out, "            len: 0,");
-        let _ = writeln!(out, "        }}");
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out, "}}");
+        out.push_str(&emitted.source);
     }
 }
 
@@ -528,6 +509,138 @@ pub(super) fn format_p1_ir_type_with_range(
     format_p1_ir_type(ty)
 }
 
+/// D3 `GATED_MECHANIZE` lowering for `Map<Enum, V> -> [Option<V>; N]`.
+///
+/// Only mechanizes when `enum_name` is a known unit enum with `N >= 1` variants and
+/// `N * size_of::<Option<V>>() <= max_inline_bytes` (default 1,024 B).
+pub(super) fn lower_gated_enum_map_type(
+    enum_name: &str,
+    val_ty: &str,
+    enum_variant_counts: &BTreeMap<String, usize>,
+    type_layouts: &BTreeMap<String, (usize, usize)>,
+    max_inline_bytes: usize,
+) -> Option<String> {
+    let n = *enum_variant_counts.get(enum_name)?;
+    if n == 0 {
+        return None;
+    }
+    let opt_ty = format!("Option<{val_ty}>");
+    let (_, opt_size) = estimate_rust_type_align_size(&opt_ty, type_layouts);
+    let total_bytes = n.checked_mul(opt_size)?;
+    if total_bytes <= max_inline_bytes {
+        Some(format!("[Option<{val_ty}>; {n}]"))
+    } else {
+        None
+    }
+}
+
+/// D3 `GATED_MECHANIZE` lowering for `Set<Int> -> u64 / [u64; 4]`.
+///
+/// Only mechanizes when Wall 2 proves `0 <= x < bitset_max_bits` (default 256):
+/// returns `u64` when `max < 64`, `[u64; 4]` when `64 <= max < 256`.
+pub(super) fn lower_gated_int_bitset_type(
+    item_name: &str,
+    ranges: &BTreeMap<String, VerifiedRange>,
+    bitset_max_bits: usize,
+) -> Option<String> {
+    let vr = ranges.get(item_name)?;
+    if vr.min < 0 || vr.min > vr.max || bitset_max_bits == 0 {
+        return None;
+    }
+    let max_bits = i128::try_from(bitset_max_bits).ok()?;
+    if vr.max >= max_bits {
+        return None;
+    }
+    if vr.max < 64 {
+        Some("u64".to_owned())
+    } else if vr.max < 256 {
+        Some("[u64; 4]".to_owned())
+    } else {
+        None
+    }
+}
+
+/// D3 gated lowering for `BoundedInlineVec<T, N>` when inline stack footprint
+/// fits within `max_bytes` (default 512 B).
+pub(super) fn lower_gated_bounded_inline_vec_type(
+    elem_ty: &str,
+    cap: usize,
+    type_layouts: &BTreeMap<String, (usize, usize)>,
+    max_bytes: usize,
+) -> Option<String> {
+    if cap == 0 {
+        return None;
+    }
+    let opt_ty = format!("Option<{elem_ty}>");
+    let (elem_align, elem_size) = estimate_rust_type_align_size(&opt_ty, type_layouts);
+    let total_align = elem_align.max(8);
+    let total_size = align_up(
+        8_usize.saturating_add(elem_size.saturating_mul(cap)),
+        total_align,
+    );
+    if total_size <= max_bytes {
+        Some(format!("BoundedInlineVec<{elem_ty}, {cap}>"))
+    } else {
+        None
+    }
+}
+
+/// Formats an IR [`Type`] while applying D3 `GATED_MECHANIZE` thresholds from
+/// `plan` (`enum_map_max_inline_bytes`, `bitset_max_bits`, `inline_vec_max_bytes`).
+pub(super) fn format_p1_ir_type_gated(
+    ty: &Type,
+    item_name: &str,
+    ir_index: &ProgramIrIndex,
+    ranges: &BTreeMap<String, VerifiedRange>,
+    plan: &P1ProofErasurePlan,
+) -> String {
+    if let Type::Generic { name, args } = ty {
+        match name.as_str() {
+            "Vec" | "List" | "BoundedInlineVec" if args.len() == 2 => {
+                let elem_ty = format_p1_ir_type(&args[0]);
+                if let Type::Named(cap_raw) = &args[1]
+                    && let Some(cap) = parse_const_usize_arg(cap_raw)
+                    && let Some(inline_vec) = lower_gated_bounded_inline_vec_type(
+                        &elem_ty,
+                        cap,
+                        &ir_index.type_layouts,
+                        plan.inline_vec_max_bytes,
+                    )
+                {
+                    return inline_vec;
+                }
+                return format!("Vec<{elem_ty}>");
+            }
+            "Map" | "BTreeMap" | "HashMap" if args.len() == 2 => {
+                let k_ty = format_p1_ir_type(&args[0]);
+                let v_ty = format_p1_ir_type(&args[1]);
+                if let Some(arr_ty) = lower_gated_enum_map_type(
+                    &k_ty,
+                    &v_ty,
+                    &ir_index.enum_variant_counts,
+                    &ir_index.type_layouts,
+                    plan.enum_map_max_inline_bytes,
+                ) {
+                    return arr_ty;
+                }
+                return format!("std::collections::BTreeMap<{k_ty}, {v_ty}>");
+            }
+            "Set" | "BTreeSet" | "HashSet" if args.len() == 1 => {
+                let elem_ty = format_p1_ir_type(&args[0]);
+                if elem_ty == "i128"
+                    && let Some(bitset_ty) =
+                        lower_gated_int_bitset_type(item_name, ranges, plan.bitset_max_bits)
+                {
+                    return bitset_ty;
+                }
+                return format!("std::collections::BTreeSet<{elem_ty}>");
+            }
+            _ => {}
+        }
+    }
+    format_p1_ir_type_with_range(ty, item_name, ranges)
+}
+
 pub(super) fn to_p1_snake_case(ident: &str) -> String {
     let mut out = String::with_capacity(ident.len() + 4);
     for (idx, ch) in ident.chars().enumerate() {
@@ -607,16 +720,19 @@ pub(super) struct ProgramIrIndex {
     pub(super) copy_types: BTreeSet<String>,
     pub(super) non_copy_records: BTreeSet<String>,
     pub(super) type_layouts: BTreeMap<String, (usize, usize)>,
+    pub(super) enum_variant_counts: BTreeMap<String, usize>,
 }
 
 impl ProgramIrIndex {
     pub(super) fn build(program: &crate::Program) -> Self {
         let mut copy_types = BTreeSet::new();
         let mut type_layouts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+        let mut enum_variant_counts: BTreeMap<String, usize> = BTreeMap::new();
 
         for en in &program.enums {
             copy_types.insert(en.name.clone());
             type_layouts.insert(en.name.clone(), (1, 1));
+            enum_variant_counts.insert(en.name.clone(), en.variants.len());
         }
 
         // Fixed-point Copy and layout size computation for IR records.
@@ -670,6 +786,7 @@ impl ProgramIrIndex {
             copy_types,
             non_copy_records,
             type_layouts,
+            enum_variant_counts,
         }
     }
 }
@@ -874,12 +991,18 @@ pub(super) fn is_copy_rust_type(ty: &str, copy_types: &BTreeSet<String>) -> bool
             | "f64"
             | "char"
             | "ScaledI64"
+            | "SmallBitSet64"
+            | "SmallBitSet256"
+            | "[u64; 4]"
             | "&'static str"
     ) {
         return true;
     }
-    if parse_bounded_str_cap(trimmed).is_some() {
+    if parse_bounded_str_cap(trimmed).is_some() || parse_arena_idx_inner(trimmed).is_some() {
         return true;
+    }
+    if let Some((val_ty, _)) = parse_enum_array_map_parts(trimmed) {
+        return is_copy_rust_type(val_ty, copy_types);
     }
     if copy_types.contains(trimmed) {
         return true;
@@ -906,17 +1029,35 @@ pub(super) fn estimate_rust_type_align_size(
         "bool" | "i8" | "u8" => return (1, 1),
         "i16" | "u16" => return (2, 2),
         "i32" | "u32" | "f32" | "char" => return (4, 4),
-        "i64" | "u64" | "f64" | "isize" | "usize" | "ScaledI64" => return (8, 8),
+        "i64" | "u64" | "f64" | "isize" | "usize" | "ScaledI64" | "SmallBitSet64" => {
+            return (8, 8);
+        }
+        "SmallBitSet256" | "[u64; 4]" => return (8, 32),
         "&'static str" | "&str" => return (8, 16),
         "i128" | "u128" => return (16, 16),
         "String" => return (8, 24),
         _ => {}
     }
     if let Some(cap) = parse_bounded_str_cap(trimmed) {
-        return (1, cap.saturating_add(1));
+        return (8, align_up(cap.saturating_add(8), 8));
+    }
+    if let Some((_, generational)) = parse_arena_idx_inner(trimmed) {
+        return if generational { (8, 8) } else { (4, 4) };
     }
     if trimmed.starts_with("Box<") && trimmed.ends_with('>') {
         return (8, 8);
+    }
+    if let Some((elem_ty, cap)) = parse_bounded_inline_vec_parts(trimmed) {
+        let opt_ty = format!("Option<{elem_ty}>");
+        let (ea, es) = estimate_rust_type_align_size(&opt_ty, type_layouts);
+        let total_align = ea.max(8);
+        let total_size = align_up(8_usize.saturating_add(es.saturating_mul(cap)), total_align);
+        return (total_align, total_size);
+    }
+    if let Some((val_ty, len)) = parse_enum_array_map_parts(trimmed) {
+        let opt_ty = format!("Option<{val_ty}>");
+        let (oa, os) = estimate_rust_type_align_size(&opt_ty, type_layouts);
+        return (oa, os.saturating_mul(len));
     }
     if let Some((k_ty, v_ty, cap)) = parse_small_linear_map_parts(trimmed) {
         let (ak, sk) = estimate_rust_type_align_size(k_ty, type_layouts);
@@ -940,7 +1081,17 @@ pub(super) fn estimate_rust_type_align_size(
         .strip_prefix("Option<")
         .and_then(|s| s.strip_suffix('>'))
     {
-        let (a, s) = estimate_rust_type_align_size(inner, type_layouts);
+        let inner_trimmed = inner.trim();
+        if inner_trimmed == "bool" {
+            return (1, 1);
+        }
+        if inner_trimmed.starts_with("Box<") && inner_trimmed.ends_with('>') {
+            return (8, 8);
+        }
+        if let Some((_, generational)) = parse_arena_idx_inner(inner_trimmed) {
+            return if generational { (8, 8) } else { (4, 4) };
+        }
+        let (a, s) = estimate_rust_type_align_size(inner_trimmed, type_layouts);
         return (a, s.saturating_add(a));
     }
     if let Some((ok_ty, err_ty)) = split_result_type(trimmed) {
@@ -979,12 +1130,18 @@ fn effective_ir_record_field_align_size(
     type_layouts: &BTreeMap<String, (usize, usize)>,
     verified_ranges: &BTreeMap<String, VerifiedRange>,
     recursive_boxed_fields: &BTreeSet<(String, String)>,
+    recursive_arena_fields: &BTreeSet<(String, String)>,
 ) -> (usize, usize) {
     let base_fty = format_p1_ir_type_with_range(&field.ty, &field.name, verified_ranges);
-    let is_boxed_edge = !recursive_boxed_fields.is_empty()
-        && recursive_boxed_fields
-            .iter()
-            .any(|(r, f)| r == rec_name && f == &field.name);
+    let edge_key = (rec_name.to_owned(), field.name.clone());
+    if !recursive_arena_fields.is_empty()
+        && recursive_arena_fields.contains(&edge_key)
+        && !base_fty.starts_with("ArenaIdx<")
+    {
+        return (4, 4);
+    }
+    let is_boxed_edge =
+        !recursive_boxed_fields.is_empty() && recursive_boxed_fields.contains(&edge_key);
     if is_boxed_edge && !base_fty.starts_with("Box<") {
         (8, 8)
     } else {
@@ -998,6 +1155,7 @@ fn reorder_ir_record_fields_by_alignment<'a>(
     type_layouts: &BTreeMap<String, (usize, usize)>,
     verified_ranges: &BTreeMap<String, VerifiedRange>,
     recursive_boxed_fields: &BTreeSet<(String, String)>,
+    recursive_arena_fields: &BTreeSet<(String, String)>,
     enable_layout_opt: bool,
 ) -> Vec<&'a crate::RecordField> {
     let mut ordered: Vec<&'a crate::RecordField> = fields.iter().collect();
@@ -1009,6 +1167,7 @@ fn reorder_ir_record_fields_by_alignment<'a>(
                 type_layouts,
                 verified_ranges,
                 recursive_boxed_fields,
+                recursive_arena_fields,
             );
             let (align_b, size_b) = effective_ir_record_field_align_size(
                 rec_name,
@@ -1016,6 +1175,7 @@ fn reorder_ir_record_fields_by_alignment<'a>(
                 type_layouts,
                 verified_ranges,
                 recursive_boxed_fields,
+                recursive_arena_fields,
             );
             align_b.cmp(&align_a).then_with(|| size_b.cmp(&size_a))
         });
@@ -1085,6 +1245,7 @@ pub(super) fn reorder_ir_record_fields_with_plan<'a>(
     type_layouts: &BTreeMap<String, (usize, usize)>,
     verified_ranges: &BTreeMap<String, VerifiedRange>,
     recursive_boxed_fields: &BTreeSet<(String, String)>,
+    recursive_arena_fields: &BTreeSet<(String, String)>,
     enable_layout_opt: bool,
     struct_plan: Option<&StructLayoutPlan>,
 ) -> Vec<&'a crate::RecordField> {
@@ -1109,6 +1270,7 @@ pub(super) fn reorder_ir_record_fields_with_plan<'a>(
                     type_layouts,
                     verified_ranges,
                     recursive_boxed_fields,
+                    recursive_arena_fields,
                 );
                 let (align_b, _) = effective_ir_record_field_align_size(
                     rec_name,
@@ -1116,6 +1278,7 @@ pub(super) fn reorder_ir_record_fields_with_plan<'a>(
                     type_layouts,
                     verified_ranges,
                     recursive_boxed_fields,
+                    recursive_arena_fields,
                 );
                 align_a >= align_b
             });
@@ -1130,6 +1293,7 @@ pub(super) fn reorder_ir_record_fields_with_plan<'a>(
         type_layouts,
         verified_ranges,
         recursive_boxed_fields,
+        recursive_arena_fields,
         enable_layout_opt,
     )
 }

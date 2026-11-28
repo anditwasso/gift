@@ -23,7 +23,10 @@ pub use surface_emit::emit_p1_source_to_rust0;
 
 use crate::proof_erased_codegen::VerifiedRange;
 use crate::spine_stage5_verify::DesignProofErasureMetadata;
-use layout::{parse_bounded_str_cap, parse_small_linear_map_parts};
+use layout::{
+    parse_arena_idx_inner, parse_bounded_inline_vec_parts, parse_bounded_str_cap,
+    parse_enum_array_map_parts, parse_small_linear_map_parts,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Maximum byte size for a value record to automatically derive `Copy`.
@@ -43,8 +46,16 @@ const ZONE_B_ENUM_VARIANT_BOX_THRESHOLD_BYTES: usize = 64;
 /// integer arithmetic.
 const NARROW_DECIMAL_MAX_SCALE: usize = 9;
 
-/// All 8 data-type optimal physical representation classes selected automatically
-/// by Stage 6A Rust-0 codegen.
+/// Default inline byte budget for `GATED_MECHANIZE` lowering of `Map<Enum, V> -> [Option<V>; N]`.
+pub const DEFAULT_ENUM_MAP_MAX_INLINE_BYTES: usize = 1_024;
+
+/// Default bitset ceiling for `GATED_MECHANIZE` lowering of `Set<Int> -> u64 / [u64; 4]`.
+pub const DEFAULT_BITSET_MAX_BITS: usize = 256;
+
+/// Default inline byte budget for `BoundedInlineVec<T, N>` lowering.
+pub const DEFAULT_INLINE_VEC_MAX_BYTES: usize = 512;
+
+/// Optimal physical representation classes selected by Stage 6A Rust-0 codegen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptimalPhysicalRepr {
     /// Class 1: Primitive scalars and zero-cost `#[repr(transparent)]` units.
@@ -63,6 +74,14 @@ pub enum OptimalPhysicalRepr {
     CompactValueRecord,
     /// Class 8: Oversized Zone B enum variant automatically boxed via `Box<...>`.
     BoxedZoneBEnumVariant,
+    /// Class 9: Stack-allocated bounded vector `BoundedInlineVec<T, N>` (`<= inline_vec_max_bytes`).
+    BoundedInlineVec { cap: usize },
+    /// Class 10: Gated unit-enum array map `[Option<V>; N]` (`N * size_of::<Option<V>>() <= 1024B`).
+    EnumArrayMap { len: usize },
+    /// Class 11: Gated integer bitset (`SmallBitSet64` / `SmallBitSet256` / `[u64; 4]`).
+    InlineBitSet { bits: usize },
+    /// Class 12: Zero-heap Zone A arena handle (`ArenaIdx<T>` / `GenArenaIdx<T>`).
+    ArenaHandle { generational: bool },
 }
 
 /// Classifies a lowered Rust-0 type into one of the 8 optimal physical representation classes.
@@ -99,11 +118,26 @@ pub fn select_optimal_p1_type_repr(ty: &str) -> OptimalPhysicalRepr {
     if let Some(max_bytes) = parse_bounded_str_cap(trimmed) {
         return OptimalPhysicalRepr::BoundedInlineText { max_bytes };
     }
+    if let Some((_, cap)) = parse_bounded_inline_vec_parts(trimmed) {
+        return OptimalPhysicalRepr::BoundedInlineVec { cap };
+    }
     if let Some((_, val_ty, cap)) = parse_small_linear_map_parts(trimmed) {
         return OptimalPhysicalRepr::SmallLinearCollection {
             cap,
             is_set: val_ty.trim() == "()",
         };
+    }
+    if let Some((_, len)) = parse_enum_array_map_parts(trimmed) {
+        return OptimalPhysicalRepr::EnumArrayMap { len };
+    }
+    if trimmed == "SmallBitSet64" {
+        return OptimalPhysicalRepr::InlineBitSet { bits: 64 };
+    }
+    if trimmed == "SmallBitSet256" || trimmed == "[u64; 4]" {
+        return OptimalPhysicalRepr::InlineBitSet { bits: 256 };
+    }
+    if let Some((_, generational)) = parse_arena_idx_inner(trimmed) {
+        return OptimalPhysicalRepr::ArenaHandle { generational };
     }
     if trimmed.starts_with("Box<") && trimmed.ends_with('>') {
         return OptimalPhysicalRepr::BoxedZoneBEnumVariant;
@@ -124,7 +158,7 @@ pub fn select_optimal_p1_type_repr(ty: &str) -> OptimalPhysicalRepr {
 /// Zone A arithmetic to branchless `wrapping_*` operations while retaining
 /// `checked_*` fallbacks for unproven operations, and controls struct layout
 /// optimization and `#[inline]`/`#[cold]` codegen hints.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct P1ProofErasurePlan {
     /// Global / function-scoped verified inclusive `i128` intervals keyed by variable name.
     pub verified_ranges: BTreeMap<String, VerifiedRange>,
@@ -138,10 +172,43 @@ pub struct P1ProofErasurePlan {
     pub enable_proof_erasure: bool,
     /// Recursive ADT `(record_name, field_name)` edges selected for automatic `Box<T>` indirection (#20).
     pub recursive_boxed_fields: BTreeSet<(String, String)>,
+    /// Recursive ADT `(record_name, field_name)` edges lowered to Zone A zero-heap `ArenaIdx<T>`.
+    pub recursive_arena_fields: BTreeSet<(String, String)>,
     /// Oversized Zone B struct names (`> 1,024 B`) receiving `into_boxed()` heap promotion helpers (#18).
     pub zone_b_boxed_structs: BTreeSet<String>,
     /// State-machine/contended design structs receiving `#[repr(C, align(64))]` cache-line isolation (#15).
     pub cache_aligned_designs: BTreeSet<String>,
+    /// Byte budget for `GATED_MECHANIZE` lowering of `Map<Enum, V> -> [Option<V>; N]` (default 1,024 B).
+    pub enum_map_max_inline_bytes: usize,
+    /// Bitset ceiling for `GATED_MECHANIZE` lowering of `Set<Int> -> u64 / [u64; 4]` (default 256).
+    pub bitset_max_bits: usize,
+    /// Byte budget for `BoundedInlineVec<T, N>` inline vector lowering (default 512 B).
+    pub inline_vec_max_bytes: usize,
+    /// Locked D3 policy: silent AoS->SoA rewriting is strictly `EXPLICIT_HUMAN_CHOICE` (always `true`).
+    pub forbid_silent_aos_to_soa: bool,
+    /// Locked D3 policy: silent hot-cold struct splitting is strictly `EXPLICIT_HUMAN_CHOICE` (always `true`).
+    pub forbid_silent_hot_cold_split: bool,
+}
+
+impl Default for P1ProofErasurePlan {
+    fn default() -> Self {
+        Self {
+            verified_ranges: BTreeMap::new(),
+            design_ranges: BTreeMap::new(),
+            enable_layout_opt: false,
+            enable_inline_hints: false,
+            enable_proof_erasure: false,
+            recursive_boxed_fields: BTreeSet::new(),
+            recursive_arena_fields: BTreeSet::new(),
+            zone_b_boxed_structs: BTreeSet::new(),
+            cache_aligned_designs: BTreeSet::new(),
+            enum_map_max_inline_bytes: DEFAULT_ENUM_MAP_MAX_INLINE_BYTES,
+            bitset_max_bits: DEFAULT_BITSET_MAX_BITS,
+            inline_vec_max_bytes: DEFAULT_INLINE_VEC_MAX_BYTES,
+            forbid_silent_aos_to_soa: true,
+            forbid_silent_hot_cold_split: true,
+        }
+    }
 }
 
 impl P1ProofErasurePlan {
@@ -151,14 +218,9 @@ impl P1ProofErasurePlan {
     #[must_use]
     pub fn default_optimized() -> Self {
         Self {
-            verified_ranges: BTreeMap::new(),
-            design_ranges: BTreeMap::new(),
             enable_layout_opt: true,
             enable_inline_hints: true,
-            enable_proof_erasure: false,
-            recursive_boxed_fields: BTreeSet::new(),
-            zone_b_boxed_structs: BTreeSet::new(),
-            cache_aligned_designs: BTreeSet::new(),
+            ..Self::default()
         }
     }
 
@@ -168,13 +230,10 @@ impl P1ProofErasurePlan {
     pub fn with_verified_ranges(verified_ranges: BTreeMap<String, VerifiedRange>) -> Self {
         Self {
             verified_ranges,
-            design_ranges: BTreeMap::new(),
             enable_layout_opt: true,
             enable_inline_hints: true,
             enable_proof_erasure: true,
-            recursive_boxed_fields: BTreeSet::new(),
-            zone_b_boxed_structs: BTreeSet::new(),
-            cache_aligned_designs: BTreeSet::new(),
+            ..Self::default()
         }
     }
 
@@ -196,9 +255,7 @@ impl P1ProofErasurePlan {
             enable_layout_opt: true,
             enable_inline_hints: true,
             enable_proof_erasure: true,
-            recursive_boxed_fields: BTreeSet::new(),
-            zone_b_boxed_structs: BTreeSet::new(),
-            cache_aligned_designs: BTreeSet::new(),
+            ..Self::default()
         }
     }
 }

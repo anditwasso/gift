@@ -2,9 +2,10 @@
 // @spec(RUST0-MASTERPIECE-CONST-EVAL)
 //! `const fn` Promotion, Compile-Time Constant Folding & Static Lookup Table Emitter.
 //!
-//! Upgrades eligible pure Zone A Rust functions emitted by the Gift Stage 6A backend
-//! from `pub fn` to `pub const fn` so downstream Rust callers can evaluate generated
-//! kernels inside `const` and `static` items. Also provides deterministic checked
+//! Upgrades eligible pure Zone A private/internal Rust functions emitted by the Gift
+//! Stage 6A backend to `const fn` (`GATED_MECHANIZE`). Public API functions (`pub fn`)
+//! are never silently promoted to `pub const fn` by default due to Rust's SemVer
+//! const-stability promise (`EXPLICIT_HUMAN_CHOICE`). Also provides deterministic checked
 //! integer constant folding and dense `0..N` static lookup-table emission with O(1)
 //! bounds-checked indexing (`TABLE.get(idx).copied()`).
 
@@ -30,6 +31,9 @@ pub enum ConstDisqualifier {
     NonConstOperation(String),
     /// Function is a reserved entrypoint or test harness (`main`, `#[test]`).
     ReservedEntrypoint(String),
+    /// Public API function (`pub fn`) cannot be silently promoted to `pub const fn`
+    /// due to Rust's SemVer const-stability promise (requires explicit human opt-in).
+    PublicApiSemVer,
 }
 
 /// Static eligibility verdict for promoting a Rust function to `const fn`.
@@ -320,8 +324,25 @@ pub fn is_const_fn_eligible(fn_signature: &str, fn_body: &str) -> ConstEligibili
     ConstEligibility::ineligible(disqualifiers)
 }
 
-/// Scans top-level Rust functions in `rust_source` and promotes every eligible
-/// `pub fn` (and eligible top-level helper `fn`) to `const fn`.
+/// Scans top-level Rust functions in `rust_source` and promotes eligible private/internal
+/// functions (`fn`, `pub(crate) fn`, `pub(super) fn`) to `const fn` by default.
+///
+/// Delegates to [`promote_eligible_fns_to_const_with_policy(rust_source, true, true)`],
+/// ensuring bare `pub fn` items are never silently promoted to `pub const fn` (Rust SemVer
+/// const-stability promise).
+#[must_use]
+pub fn promote_eligible_fns_to_const(rust_source: &str) -> ConstPromotionReport {
+    promote_eligible_fns_to_const_with_policy(rust_source, true, true)
+}
+
+/// Scans top-level Rust functions in `rust_source` and promotes eligible functions to
+/// `const fn` under an explicit visibility policy:
+///
+///   `allow_private`: when `true`, eligible private / `pub(crate)` / `pub(super)` helpers
+///   are auto-promoted to `const fn`.
+///
+///   `forbid_pub`: when `true`, bare `pub fn` items are disqualified with
+///   [`ConstDisqualifier::PublicApiSemVer`] and never silently promoted to `pub const fn`.
 ///
 /// Preserves all attributes, doc comments, and formatting verbatim. Performs a
 /// deterministic fixed-point call-graph check so a function calling an ineligible
@@ -329,7 +350,11 @@ pub fn is_const_fn_eligible(fn_signature: &str, fn_body: &str) -> ConstEligibili
 /// `fn main()`, `#[test]` functions, already-`const fn` items, and items nested
 /// inside `trait`, `impl`, or `mod` blocks.
 #[must_use]
-pub fn promote_eligible_fns_to_const(rust_source: &str) -> ConstPromotionReport {
+pub fn promote_eligible_fns_to_const_with_policy(
+    rust_source: &str,
+    allow_private: bool,
+    forbid_pub: bool,
+) -> ConstPromotionReport {
     let parsed_fns = scan_top_level_fns(rust_source);
     let mut eligibility_by_idx: Vec<ConstEligibility> = Vec::with_capacity(parsed_fns.len());
     let mut non_const_names: BTreeSet<String> = BTreeSet::new();
@@ -348,6 +373,17 @@ pub fn promote_eligible_fns_to_const(rust_source: &str) -> ConstPromotionReport 
         if item.is_test {
             elig.disqualifiers
                 .insert(ConstDisqualifier::ReservedEntrypoint("#[test]".to_string()));
+            elig.eligible = false;
+        }
+        if item.is_public_api && forbid_pub {
+            elig.disqualifiers.insert(ConstDisqualifier::PublicApiSemVer);
+            elig.eligible = false;
+        }
+        if !item.is_public_api && !allow_private {
+            elig.disqualifiers
+                .insert(ConstDisqualifier::NonConstOperation(
+                    "private const fn promotion disabled by policy".to_string(),
+                ));
             elig.eligible = false;
         }
         if !elig.eligible {
@@ -538,6 +574,7 @@ struct ParsedTopLevelFn {
     name: String,
     fn_kw_offset: usize,
     already_const: bool,
+    is_public_api: bool,
     is_test: bool,
     signature: String,
     body: String,
@@ -603,11 +640,13 @@ fn scan_top_level_fns(src: &str) -> Vec<ParsedTopLevelFn> {
                     let stripped_prefix = strip_comments_and_literals(prefix_slice);
                     let prefix_idents = extract_identifiers(&stripped_prefix);
                     let already_const = prefix_idents.contains("const");
+                    let is_public_api = has_bare_pub_visibility(&stripped_prefix);
 
                     out.push(ParsedTopLevelFn {
                         name: fn_name,
                         fn_kw_offset,
                         already_const,
+                        is_public_api,
                         is_test: pending_is_test,
                         signature,
                         body,
@@ -643,6 +682,25 @@ fn scan_top_level_fns(src: &str) -> Vec<ParsedTopLevelFn> {
     }
 
     out
+}
+
+/// Returns `true` when `stripped_prefix` contains bare `pub` visibility
+/// (i.e. `pub` NOT followed by `(...)` such as `pub(crate)` or `pub(super)`).
+fn has_bare_pub_visibility(stripped_prefix: &str) -> bool {
+    let bytes = stripped_prefix.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i + 3 <= len {
+        if &bytes[i..i + 3] == b"pub" && is_word_boundary(bytes, i, 3) {
+            let mut j = i + 3;
+            while j < len && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            return j >= len || bytes[j] != b'(';
+        }
+        i += 1;
+    }
+    false
 }
 
 /// Inserts `"const "` at each sorted byte offset in `rust_source`.
@@ -1517,7 +1575,17 @@ mod tests {
 
 #[must_use]
 #[inline]
-pub fn fee_bps(amount: u64, bps: u64) -> u64 {
+fn private_fee_bps(amount: u64, bps: u64) -> u64 {
+    amount.wrapping_mul(bps) / 10_000
+}
+
+pub(crate) fn crate_double(x: u64) -> u64 {
+    x.wrapping_mul(2)
+}
+
+#[must_use]
+#[inline]
+pub fn public_fee_bps(amount: u64, bps: u64) -> u64 {
     amount.wrapping_mul(bps) / 10_000
 }
 
@@ -1534,22 +1602,47 @@ pub fn caller_of_alloc(tag: &str) -> usize {
 }
 
 pub fn main() {
-    let _ = fee_bps(1000, 25);
+    let _ = private_fee_bps(1000, 25);
 }
 "#;
         let report = promote_eligible_fns_to_const(src);
-        assert_eq!(report.promoted_fns, vec!["fee_bps".to_string()]);
+        assert_eq!(
+            report.promoted_fns,
+            vec!["private_fee_bps".to_string(), "crate_double".to_string()]
+        );
         assert_eq!(
             report.already_const_fns,
             vec!["already_const_zero".to_string()]
         );
+        assert!(
+            report
+                .skipped_fns
+                .get("public_fee_bps")
+                .is_some_and(|d| d.contains(&ConstDisqualifier::PublicApiSemVer))
+        );
         assert!(report.skipped_fns.contains_key("alloc_log"));
         assert!(report.skipped_fns.contains_key("caller_of_alloc"));
         assert!(report.skipped_fns.contains_key("main"));
-        assert!(report.rust_source.contains("pub const fn fee_bps("));
+        assert!(report.rust_source.contains("const fn private_fee_bps("));
+        assert!(
+            report
+                .rust_source
+                .contains("pub(crate) const fn crate_double(")
+        );
+        assert!(report.rust_source.contains("pub fn public_fee_bps("));
+        assert!(!report.rust_source.contains("pub const fn public_fee_bps("));
         assert!(report.rust_source.contains("pub fn alloc_log("));
         assert!(report.rust_source.contains("pub fn caller_of_alloc("));
         assert!(report.rust_source.contains("pub fn main()"));
+
+        // Explicit opt-in policy (`forbid_pub = false`) allows promoting `pub fn`.
+        let opt_in = promote_eligible_fns_to_const_with_policy(src, true, false);
+        assert!(opt_in.promoted_fns.contains(&"public_fee_bps".to_string()));
+        assert!(opt_in.rust_source.contains("pub const fn public_fee_bps("));
+
+        // Disabling private promotion (`allow_private = false`) leaves private fns unpromoted.
+        let no_priv = promote_eligible_fns_to_const_with_policy(src, false, true);
+        assert!(no_priv.promoted_fns.is_empty());
 
         // Promotion pass must be idempotent.
         let second = promote_eligible_fns_to_const(&report.rust_source);

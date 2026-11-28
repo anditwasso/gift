@@ -520,3 +520,106 @@ fn validates_all_seven_class1_law_violations() {
     l6_zero.resilience.cb_failure_threshold_bps = 0;
     assert!(l6_zero.validate_class1_laws().is_err());
 }
+
+#[test]
+fn default_rust0_mechanization_limits_match_class2_spec() {
+    let mech = LimitsConfig::default().rust0_mechanization;
+    assert_eq!(mech, Rust0MechanizationLimits::default());
+    assert_eq!(mech.enum_map_max_inline_bytes, 1_024);
+    assert_eq!(mech.bitset_max_bits, 256);
+    assert_eq!(mech.inline_vec_max_bytes, 512);
+    assert_eq!(mech.cow_min_read_paths, 2);
+    assert!(mech.allow_private_const_fn_auto);
+    assert!(mech.forbid_pub_const_fn_auto);
+    assert!(mech.require_explicit_callsite_try);
+    assert!(mech.forbid_silent_aos_to_soa);
+    assert!(mech.forbid_blind_cacheline_align);
+    assert!(mech.forbid_silent_simd_chunk_rewrite);
+}
+
+#[test]
+fn parses_rust0_mechanization_limits_overrides_and_rejects_invalid_entries() {
+    let toml = r#"
+[package]
+name = "rust0-mech-demo"
+version = "1.0.0"
+
+[limits.rust0_mechanization]
+enum_map_max_inline_bytes = 2_048
+bitset_max_bits = 512
+inline_vec_max_bytes = 256
+cow_min_read_paths = 3
+allow_private_const_fn_auto = false
+forbid_pub_const_fn_auto = true
+require_explicit_callsite_try = true
+forbid_silent_aos_to_soa = false
+forbid_blind_cacheline_align = true
+forbid_silent_simd_chunk_rewrite = false
+"#;
+
+    let manifest = parse_gift_toml(toml).expect("valid [limits.rust0_mechanization] should parse");
+    assert!(manifest.limits.validate_class1_laws().is_ok());
+    let mech = &manifest.limits.rust0_mechanization;
+    assert_eq!(mech.enum_map_max_inline_bytes, 2_048);
+    assert_eq!(mech.bitset_max_bits, 512);
+    assert_eq!(mech.inline_vec_max_bytes, 256);
+    assert_eq!(mech.cow_min_read_paths, 3);
+    assert!(!mech.allow_private_const_fn_auto);
+    assert!(mech.forbid_pub_const_fn_auto);
+    assert!(mech.require_explicit_callsite_try);
+    assert!(!mech.forbid_silent_aos_to_soa);
+    assert!(mech.forbid_blind_cacheline_align);
+    assert!(!mech.forbid_silent_simd_chunk_rewrite);
+
+    // Unknown key rejected with E-PKG-PARSE.
+    let unknown_key = r#"
+[package]
+name = "bad-unknown"
+version = "1.0.0"
+[limits.rust0_mechanization]
+nonexistent_knob = true
+"#;
+    assert_eq!(parse_gift_toml(unknown_key).unwrap_err().code, ERR_PKG_PARSE);
+
+    // Duplicate key rejected with E-PKG-PARSE.
+    let dup_key = r#"
+[package]
+name = "bad-dup-key"
+version = "1.0.0"
+[limits.rust0_mechanization]
+bitset_max_bits = 128
+bitset_max_bits = 256
+"#;
+    assert_eq!(parse_gift_toml(dup_key).unwrap_err().code, ERR_PKG_PARSE);
+
+    // Duplicate section rejected with E-PKG-PARSE.
+    let dup_section = r#"
+[package]
+name = "bad-dup-sec"
+version = "1.0.0"
+[limits.rust0_mechanization]
+bitset_max_bits = 128
+[limits.rust0_mechanization]
+cow_min_read_paths = 4
+"#;
+    assert_eq!(parse_gift_toml(dup_section).unwrap_err().code, ERR_PKG_PARSE);
+
+    // Type mismatch (int for bool guardrail / bool for usize threshold) rejected with E-PKG-PARSE.
+    let bad_bool = r#"
+[package]
+name = "bad-bool"
+version = "1.0.0"
+[limits.rust0_mechanization]
+forbid_pub_const_fn_auto = 1
+"#;
+    assert_eq!(parse_gift_toml(bad_bool).unwrap_err().code, ERR_PKG_PARSE);
+
+    let bad_usize = r#"
+[package]
+name = "bad-usize"
+version = "1.0.0"
+[limits.rust0_mechanization]
+enum_map_max_inline_bytes = true
+"#;
+    assert_eq!(parse_gift_toml(bad_usize).unwrap_err().code, ERR_PKG_PARSE);
+}

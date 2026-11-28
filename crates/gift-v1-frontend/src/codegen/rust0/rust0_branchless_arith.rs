@@ -1215,6 +1215,67 @@ fn is_proven_non_negative_expr(expr: &ArithExpr, non_neg: &BTreeSet<String>) -> 
     }
 }
 
+fn max_safe_mul_pow2_shift(suffix: &str) -> u32 {
+    match suffix {
+        "i8" => 7,
+        "u8" => 8,
+        "i16" => 15,
+        "u16" => 16,
+        "i32" => 31,
+        "u32" => 32,
+        "i64" | "isize" | "" => 63,
+        "u64" | "usize" => 64,
+        "i128" => 127,
+        "u128" => 128,
+        _ => 0,
+    }
+}
+
+/// Guards `MulPow2ToShiftLeft` (`x * 2^k -> x << k`) so it only fires when the
+/// operand is proven non-negative and the shift width cannot overflow signed bounds.
+fn is_proven_non_negative_and_overflow_free_for_shift(
+    expr: &ArithExpr,
+    shift_bits: u32,
+    lit_suffix: &str,
+    non_neg: &BTreeSet<String>,
+) -> bool {
+    let max_shift = max_safe_mul_pow2_shift(lit_suffix);
+    if shift_bits == 0 || shift_bits >= max_shift {
+        return false;
+    }
+    match unwrap_grouped(expr) {
+        ArithExpr::Var(name) => non_neg.contains(name),
+        ArithExpr::IntLit { value, suffix } => {
+            let effective_suffix = if !suffix.is_empty() {
+                suffix.as_str()
+            } else {
+                lit_suffix
+            };
+            let effective_max = max_safe_mul_pow2_shift(effective_suffix);
+            if shift_bits >= effective_max {
+                return false;
+            }
+            let max_val: u128 = match effective_suffix {
+                "i8" => i8::MAX as u128,
+                "u8" => u8::MAX as u128,
+                "i16" => i16::MAX as u128,
+                "u16" => u16::MAX as u128,
+                "i32" => i32::MAX as u128,
+                "u32" => u32::MAX as u128,
+                "i64" | "isize" | "" => i64::MAX as u128,
+                "u64" | "usize" => u64::MAX as u128,
+                "i128" => i128::MAX as u128,
+                "u128" => u128::MAX,
+                _ => return false,
+            };
+            value
+                .checked_shl(shift_bits)
+                .is_some_and(|shifted| shifted <= max_val)
+        }
+        other => is_proven_non_negative_expr(other, non_neg) && is_unsigned_int_type(lit_suffix),
+    }
+}
+
 fn reduce_ast_fixpoint(
     mut expr: ArithExpr,
     non_neg: &BTreeSet<String>,
@@ -1325,10 +1386,15 @@ fn reduce_ast_once(
             // 2. Strength reductions (ONLY when operand is proven non-negative and constant is 2^k, k >= 1).
             match op {
                 BinOp::Mul => {
-                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&rhs)
+                    if let ArithExpr::IntLit { value, suffix } = unwrap_grouped(&rhs)
                         && *value >= 2
                         && value.is_power_of_two()
-                        && is_proven_non_negative_expr(&lhs, non_neg)
+                        && is_proven_non_negative_and_overflow_free_for_shift(
+                            &lhs,
+                            value.trailing_zeros(),
+                            suffix,
+                            non_neg,
+                        )
                     {
                         let shift = u128::from(value.trailing_zeros());
                         let replacement = ArithExpr::BinOp {
@@ -1344,10 +1410,15 @@ fn reduce_ast_once(
                         stats.record(RewriteKind::MulPow2ToShiftLeft, before, after);
                         return replacement;
                     }
-                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&lhs)
+                    if let ArithExpr::IntLit { value, suffix } = unwrap_grouped(&lhs)
                         && *value >= 2
                         && value.is_power_of_two()
-                        && is_proven_non_negative_expr(&rhs, non_neg)
+                        && is_proven_non_negative_and_overflow_free_for_shift(
+                            &rhs,
+                            value.trailing_zeros(),
+                            suffix,
+                            non_neg,
+                        )
                     {
                         let shift = u128::from(value.trailing_zeros());
                         let replacement = ArithExpr::BinOp {
@@ -2460,5 +2531,28 @@ pub fn signed_fn(x: i64) -> i64 {
             );
             assert_eq!(res.total_rewrites, 0);
         }
+    }
+
+    #[test]
+    fn test_signed_mul_pow2_overflow_and_unproven_guards() {
+        let non_neg = non_neg_set(&["x"]);
+
+        // Overflowing signed shifts must never be strength-reduced to `<<`.
+        for overflowing in [
+            "x * 128i8",
+            "x * 32768i16",
+            "x * 2147483648i32",
+            "x * 9223372036854775808",
+            "9223372036854775807 * 2",
+        ] {
+            let res = reduce_arith_strength(overflowing, &non_neg);
+            assert_eq!(res.rewritten, overflowing);
+            assert_eq!(res.shift_mul_count, 0);
+        }
+
+        // Unproven signed operand must never be reduced.
+        let unproven = reduce_arith_strength("y * 8i64", &non_neg);
+        assert_eq!(unproven.rewritten, "y * 8i64");
+        assert_eq!(unproven.shift_mul_count, 0);
     }
 }

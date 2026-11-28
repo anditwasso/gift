@@ -12,14 +12,14 @@ use super::closure_scanner::{
     unwrap_dyn_fn_box,
 };
 use super::pipeline_helpers::{
-    build_stage_from_args, classify_call_stage, extract_pipe_rhs_stage, is_fusible_pipeline,
-    render_fused_loop_plan,
+    build_stage_from_args, check_pipeline_fusion_gate, classify_call_stage,
+    extract_pipe_rhs_stage, is_candidate_pipeline, is_fusible_pipeline, render_fused_loop_plan,
 };
 use super::type_context::{ProgramTypeContext, ScopeEnv, VarInfo, is_dyn_fn_type};
 use super::{
     CaptureMode, CapturedVarDetail, ClosureCapturePlan, ClosureDispatchKind, ClosureTraitKind,
-    FusedIterPipeline, FusedIterStage, IterStageKind, IterTerminalKind, LoopBoundSpec,
-    P1ClosureIterFusionReport,
+    FusedIterPipeline, FusedIterStage, FusionGateRejection, IterStageKind, IterTerminalKind,
+    LoopBoundSpec, P1ClosureIterFusionReport, RejectedIterPipeline,
 };
 
 // ============================================================================
@@ -48,6 +48,7 @@ pub(super) struct CallbackSite {
 pub(super) struct FusionAndCaptureAnalyzer {
     ctx: ProgramTypeContext,
     pipelines: Vec<FusedIterPipeline>,
+    rejected_pipelines: Vec<RejectedIterPipeline>,
     closures: Vec<ClosureCapturePlan>,
     extra_eliminated_dyn_boxes: usize,
     extra_eliminated_clones: usize,
@@ -58,6 +59,7 @@ impl FusionAndCaptureAnalyzer {
         Self {
             ctx,
             pipelines: Vec::new(),
+            rejected_pipelines: Vec::new(),
             closures: Vec::new(),
             extra_eliminated_dyn_boxes: 0,
             extra_eliminated_clones: 0,
@@ -163,8 +165,13 @@ impl FusionAndCaptureAnalyzer {
                         && let Some(raw) =
                             self.try_extract_pipeline(value, &mut single_use_pipe_lets)
                     {
-                        single_use_pipe_lets.insert(name.clone(), raw);
-                        deferred_pipe = true;
+                        if check_pipeline_fusion_gate(&raw).is_ok() {
+                            single_use_pipe_lets.insert(name.clone(), raw);
+                            deferred_pipe = true;
+                        } else if is_candidate_pipeline(&raw) {
+                            self.finalize_raw_pipeline(fn_name, raw, env);
+                            deferred_pipe = true;
+                        }
                     }
 
                     if !deferred_pipe {
@@ -284,7 +291,7 @@ impl FusionAndCaptureAnalyzer {
 
         // 3. Check for fusible iterator pipeline or `|>` pipe chain.
         if let Some(raw) = self.try_extract_pipeline(expr, single_use_pipe_lets) {
-            if is_fusible_pipeline(&raw) {
+            if is_candidate_pipeline(&raw) {
                 self.finalize_raw_pipeline(fn_name, raw, env);
                 return;
             }
@@ -351,7 +358,7 @@ impl FusionAndCaptureAnalyzer {
     }
 
     fn finalize_raw_pipeline(&mut self, fn_name: &str, raw: RawPipeline, env: &ScopeEnv) {
-        if !is_fusible_pipeline(&raw) {
+        if !is_candidate_pipeline(&raw) {
             for cb in &raw.callback_exprs {
                 self.analyze_hof_callback(fn_name, cb.stage_kind, &cb.expr, env);
             }
@@ -364,9 +371,37 @@ impl FusionAndCaptureAnalyzer {
             self.analyze_expr(fn_name, src, env, false, &mut empty_lets);
         }
 
-        // Analyze every callback closure inside the fused stages.
+        // Analyze every callback closure inside the stages and track newly added closures
+        // to detect mutable captures (`ByMutRef` / `FnMut`).
+        let closures_before = self.closures.len();
         for cb in &raw.callback_exprs {
             self.analyze_hof_callback(fn_name, cb.stage_kind, &cb.expr, env);
+        }
+
+        // Enforce D5/D6 `GATED_MECHANIZE` gate: reject short-circuiting, FlatMap,
+        // impure effects, and mutable captures.
+        if let Err(reason) = check_pipeline_fusion_gate(&raw) {
+            self.rejected_pipelines.push(RejectedIterPipeline {
+                function_name: fn_name.to_string(),
+                source_expr: raw.source_expr,
+                reason,
+            });
+            return;
+        }
+        let has_mutable_capture = self.closures[closures_before..].iter().any(|cl| {
+            cl.trait_kind == ClosureTraitKind::FnMut
+                || cl
+                    .captures
+                    .values()
+                    .any(|mode| *mode == CaptureMode::ByMutRef)
+        });
+        if has_mutable_capture || !is_fusible_pipeline(&raw) {
+            self.rejected_pipelines.push(RejectedIterPipeline {
+                function_name: fn_name.to_string(),
+                source_expr: raw.source_expr,
+                reason: FusionGateRejection::MutableCapture,
+            });
+            return;
         }
 
         let terminal = raw
@@ -691,6 +726,7 @@ impl FusionAndCaptureAnalyzer {
             fused_iter_pipelines,
             eliminated_intermediate_vecs,
             pipelines: self.pipelines,
+            rejected_pipelines: self.rejected_pipelines,
             analyzed_closures,
             closures: self.closures,
             capture_mode_counts,

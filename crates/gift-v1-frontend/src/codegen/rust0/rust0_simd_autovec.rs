@@ -150,6 +150,10 @@ pub struct AutoVecKernelSpec {
     /// When `None` on `MapAdd` / `MapMul`, a runtime `scalar` parameter is emitted.
     /// Must be `None` for non-scalar operations.
     pub scalar_const: Option<i64>,
+    /// Explicit opt-in gate (default `false` -> `DEFER_TO_LLVM`).
+    /// Silent source-level Auto-SIMD chunk rewriting is forbidden; callers must
+    /// explicitly opt in to emit chunked SIMD kernels.
+    pub explicit_opt_in: bool,
 }
 
 /// Artifact returned by [`emit_autovec_safe_kernel`].
@@ -298,6 +302,12 @@ pub struct VectorizabilityVerdict {
 ///
 ///   `spec.scalar_const` overflows the range of `spec.elem_ty`.
 pub fn emit_autovec_safe_kernel(spec: &AutoVecKernelSpec) -> Result<AutoVecArtifact, String> {
+    if !spec.explicit_opt_in {
+        return Err(
+            "Auto-SIMD chunked loop emission requires explicit_opt_in = true (default policy is DEFER_TO_LLVM)"
+                .to_string(),
+        );
+    }
     validate_fn_name(&spec.fn_name)?;
     validate_elem_ty(&spec.elem_ty)?;
 
@@ -387,9 +397,6 @@ pub fn verify_emitted_kernel_invariants(artifact: &AutoVecArtifact) -> Result<()
 
     if !src.contains("#[must_use]") {
         violations.push("missing #[must_use] attribute".to_string());
-    }
-    if !src.contains("#[inline]") {
-        violations.push("missing #[inline] attribute".to_string());
     }
     if !src.contains("chunks_exact(LANE)") {
         violations.push("missing chunks_exact(LANE) vector loop".to_string());
@@ -756,7 +763,6 @@ fn emit_map_op(
     wrapping_method: &str,
 ) {
     let _ = writeln!(out, "#[must_use]");
-    let _ = writeln!(out, "#[inline]");
     match scalar_const {
         Some(c) => {
             let _ = writeln!(
@@ -811,7 +817,6 @@ fn emit_map_op(
 
 fn emit_dot_product(out: &mut String, fn_name: &str, ty: &str, lane: usize) {
     let _ = writeln!(out, "#[must_use]");
-    let _ = writeln!(out, "#[inline]");
     let _ = writeln!(out, "pub fn {fn_name}(a: &[{ty}], b: &[{ty}]) -> {ty} {{");
     let _ = writeln!(out, "    const LANE: usize = {lane};");
     let _ = writeln!(out, "    let n = a.len().min(b.len());");
@@ -848,7 +853,6 @@ fn emit_dot_product(out: &mut String, fn_name: &str, ty: &str, lane: usize) {
 
 fn emit_reduce_add(out: &mut String, fn_name: &str, ty: &str, lane: usize) {
     let _ = writeln!(out, "#[must_use]");
-    let _ = writeln!(out, "#[inline]");
     let _ = writeln!(out, "pub fn {fn_name}(input: &[{ty}]) -> {ty} {{");
     let _ = writeln!(out, "    const LANE: usize = {lane};");
     let _ = writeln!(out, "    let n = input.len();");
@@ -877,7 +881,6 @@ fn emit_reduce_add(out: &mut String, fn_name: &str, ty: &str, lane: usize) {
 
 fn emit_zip_op(out: &mut String, fn_name: &str, ty: &str, lane: usize, wrapping_method: &str) {
     let _ = writeln!(out, "#[must_use]");
-    let _ = writeln!(out, "#[inline]");
     let _ = writeln!(
         out,
         "pub fn {fn_name}(a: &[{ty}], b: &[{ty}], out: &mut [{ty}]) -> usize {{"
@@ -1152,6 +1155,7 @@ mod tests {
             op: VectorizableOp::DotProduct,
             lane_width: SimdLaneWidth::W8,
             scalar_const: None,
+            explicit_opt_in: true,
         };
         let art = emit_autovec_safe_kernel(&spec).expect("dot product kernel must emit cleanly");
         assert!(art.has_slice_narrowing);
@@ -1160,7 +1164,7 @@ mod tests {
         assert!(art.has_remainder_loop);
         assert!(art.is_zero_unsafe_bounds_free);
         assert!(art.rust_source.contains("#[must_use]"));
-        assert!(art.rust_source.contains("#[inline]"));
+        assert!(!art.rust_source.contains("#[inline]"));
         assert!(art.rust_source.contains("const LANE: usize = 8;"));
         assert!(art.rust_source.contains("let n = a.len().min(b.len());"));
         assert!(art.rust_source.contains("let (a, b) = (&a[..n], &b[..n]);"));
@@ -1178,6 +1182,7 @@ mod tests {
             op: VectorizableOp::PrefixSumFreeReduceAdd,
             lane_width: SimdLaneWidth::W16,
             scalar_const: None,
+            explicit_opt_in: true,
         };
         let art = emit_autovec_safe_kernel(&spec).expect("reduce_add kernel must emit cleanly");
         assert!(art.has_multi_lane_accumulators);
@@ -1199,6 +1204,7 @@ mod tests {
             op: VectorizableOp::MapAdd,
             lane_width: SimdLaneWidth::W8,
             scalar_const: Some(42),
+            explicit_opt_in: true,
         };
         let art_const = emit_autovec_safe_kernel(&const_spec).expect("const MapAdd must succeed");
         assert!(
@@ -1221,6 +1227,7 @@ mod tests {
             op: VectorizableOp::MapMul,
             lane_width: SimdLaneWidth::W4,
             scalar_const: None,
+            explicit_opt_in: true,
         };
         let art_rt = emit_autovec_safe_kernel(&runtime_spec).expect("runtime MapMul must succeed");
         assert!(art_rt.rust_source.contains("scalar: u64"));
@@ -1235,6 +1242,7 @@ mod tests {
             op: VectorizableOp::ZipAdd,
             lane_width: SimdLaneWidth::W8,
             scalar_const: None,
+            explicit_opt_in: true,
         };
         let add_art = emit_autovec_safe_kernel(&add_spec).expect("ZipAdd must emit");
         assert!(
@@ -1250,6 +1258,7 @@ mod tests {
             op: VectorizableOp::ZipSub,
             lane_width: SimdLaneWidth::W16,
             scalar_const: None,
+            explicit_opt_in: true,
         };
         let sub_art = emit_autovec_safe_kernel(&sub_spec).expect("ZipSub must emit");
         assert!(sub_art.rust_source.contains("const LANE: usize = 16;"));
@@ -1264,6 +1273,7 @@ mod tests {
             op: VectorizableOp::DotProduct,
             lane_width: SimdLaneWidth::W4,
             scalar_const: None,
+            explicit_opt_in: true,
         };
         assert!(emit_autovec_safe_kernel(&bad_ty).is_err());
 
@@ -1273,6 +1283,7 @@ mod tests {
             op: VectorizableOp::ZipAdd,
             lane_width: SimdLaneWidth::W4,
             scalar_const: Some(7),
+            explicit_opt_in: true,
         };
         assert!(emit_autovec_safe_kernel(&bad_scalar_on_zip).is_err());
 
@@ -1282,6 +1293,7 @@ mod tests {
             op: VectorizableOp::MapAdd,
             lane_width: SimdLaneWidth::W16,
             scalar_const: Some(-1),
+            explicit_opt_in: true,
         };
         assert!(emit_autovec_safe_kernel(&overflow_u8).is_err());
 
@@ -1291,6 +1303,7 @@ mod tests {
             op: VectorizableOp::DotProduct,
             lane_width: SimdLaneWidth::W8,
             scalar_const: None,
+            explicit_opt_in: true,
         };
         assert!(emit_autovec_safe_kernel(&kw_name).is_err());
     }
@@ -1444,5 +1457,20 @@ mod tests {
             clean_verdict.recommended_lane_width,
             Some(SimdLaneWidth::W4)
         );
+    }
+
+    #[test]
+    fn test_emit_autovec_fails_closed_without_explicit_opt_in() {
+        let spec = AutoVecKernelSpec {
+            fn_name: "blocked_dot_i64".to_string(),
+            elem_ty: "i64".to_string(),
+            op: VectorizableOp::DotProduct,
+            lane_width: SimdLaneWidth::W4,
+            scalar_const: None,
+            explicit_opt_in: false,
+        };
+        let err = emit_autovec_safe_kernel(&spec)
+            .expect_err("Auto-SIMD emission must fail closed when explicit_opt_in is false");
+        assert!(err.contains("DEFER_TO_LLVM"));
     }
 }

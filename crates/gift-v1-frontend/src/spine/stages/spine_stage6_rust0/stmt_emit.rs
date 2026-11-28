@@ -6,11 +6,100 @@
 use super::analysis::{
     is_var_used_in_block_scoped, is_var_used_in_slice_scoped, validate_ident,
 };
-use super::expr_emit::{emit_expr, emit_operand};
+use super::expr_emit::{
+    emit_expr, emit_operand, extract_option_none_guard_var, extract_option_some_guard_var,
+};
 use super::types::{infer_expr_decimal_scale, lower_type};
 use super::{LowerCtx, LowerState};
 use crate::{Block, Expr, Stmt};
 use std::fmt::Write as _;
+
+/// Returns `true` when `expr` already evaluates to a `Result` constructor (`Ok(...)` / `Err(...)`)
+/// so D4 implicit tail/return `Ok(...)` wrapping never double-wraps a `Result`.
+fn is_already_result_expr(expr: &Expr) -> bool {
+    match expr {
+        Expr::Call { name, .. } => name == "Ok" || name == "Err",
+        Expr::EnumVariant { enum_name, variant } => {
+            (enum_name == "Result" && (variant == "Ok" || variant == "Err"))
+                || variant == "Ok"
+                || variant == "Err"
+        }
+        Expr::If {
+            then_expr,
+            else_expr,
+            ..
+        } => is_already_result_expr(then_expr) && is_already_result_expr(else_expr),
+        Expr::Match { arms, .. } => {
+            !arms.is_empty() && arms.iter().all(|arm| is_already_result_expr(&arm.body))
+        }
+        Expr::Block(block) => block.tail.as_deref().is_some_and(is_already_result_expr),
+        _ => false,
+    }
+}
+
+/// Emits an expression in a function return/tail position, applying D4 AUTO_MECHANIZE
+/// implicit `Ok(...)` wrapping when `ctx.fn_returns_result` is `true` and `expr` is not
+/// already a `Result` expression.
+fn emit_result_wrapped_return_expr(
+    expr: &Expr,
+    indent: usize,
+    expect_string: bool,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    if ctx.fn_returns_result && !is_already_result_expr(expr) {
+        out.push_str("Ok(");
+        emit_owned_return_expr(expr, indent, expect_string, ctx, state, out)?;
+        out.push(')');
+        Ok(())
+    } else {
+        emit_owned_return_expr(expr, indent, expect_string, ctx, state, out)
+    }
+}
+
+/// Recognizes a guard-clause `if x == none { return expr; }` (or `is_none(x)` / `!is_some(x)`)
+/// with an empty `else` block for flow-sensitive `T? -> T` narrowing to
+/// `let Some(x) = x else { return ...; };`.
+fn match_option_return_guard(expr: &Expr) -> Option<(&str, &Expr)> {
+    let Expr::If {
+        cond,
+        then_expr,
+        else_expr,
+    } = expr
+    else {
+        return None;
+    };
+    let var_name = extract_option_none_guard_var(cond)?;
+    let Expr::Block(else_block) = else_expr.as_ref() else {
+        return None;
+    };
+    if !else_block.stmts.is_empty() || else_block.tail.is_some() {
+        return None;
+    }
+    let Expr::Block(then_block) = then_expr.as_ref() else {
+        return None;
+    };
+    if then_block.tail.is_some() || then_block.stmts.len() != 1 {
+        return None;
+    }
+    if let Some(Stmt::Return { value, .. }) = then_block.stmts.first() {
+        Some((var_name, value))
+    } else {
+        None
+    }
+}
+
+fn emit_option_scrutinee_var(name: &str, ctx: &LowerCtx<'_>, out: &mut String) {
+    if ctx.design_param.as_deref() == Some(name) {
+        out.push_str("payload");
+    } else if ctx.design_fields.contains(name) {
+        out.push_str("self.");
+        out.push_str(name);
+    } else {
+        out.push_str(name);
+    }
+}
 
 /// Exhaustively emits all statements and optional tail expression of a `Block`.
 pub(super) fn emit_block_contents(
@@ -24,6 +113,7 @@ pub(super) fn emit_block_contents(
 ) -> Result<(), String> {
     let saved_str_vars = state.local_string_vars.clone();
     let saved_dec_scales = state.decimal_scales.clone();
+    let saved_narrowed = state.narrowed_opt_vars.clone();
 
     for (idx, stmt) in block.stmts.iter().enumerate() {
         let rest_stmts = &block.stmts[idx + 1..];
@@ -64,6 +154,7 @@ pub(super) fn emit_block_contents(
                     out.push_str(&comment);
                 }
                 out.push('\n');
+                state.narrowed_opt_vars.remove(name);
                 if expects_owned_str {
                     state.local_string_vars.insert(name.clone());
                 } else {
@@ -116,6 +207,7 @@ pub(super) fn emit_block_contents(
                     out.push_str(&comment);
                 }
                 out.push('\n');
+                state.narrowed_opt_vars.remove(name);
                 if expects_owned_str {
                     state.local_string_vars.insert(name.clone());
                 } else {
@@ -177,13 +269,43 @@ pub(super) fn emit_block_contents(
             }
             Stmt::Return { value, span: _ } => {
                 out.push_str("return ");
-                emit_owned_return_expr(value, indent, ctx.fn_returns_string, ctx, state, out)?;
+                emit_result_wrapped_return_expr(
+                    value,
+                    indent,
+                    ctx.fn_returns_string,
+                    ctx,
+                    state,
+                    out,
+                )?;
                 out.push_str(";\n");
             }
             Stmt::Expr { expr, span: _ } => {
-                out.push_str("let _ = ");
-                emit_expr(expr, indent, ctx, state, out)?;
-                out.push_str(";\n");
+                if let Some((var_name, return_val)) = match_option_return_guard(expr) {
+                    validate_ident(var_name, "narrowed option variable")?;
+                    out.push_str("let Some(");
+                    out.push_str(var_name);
+                    out.push_str(") = ");
+                    emit_option_scrutinee_var(var_name, ctx, out);
+                    out.push_str(" else {\n");
+                    emit_indent(indent + 1, out);
+                    out.push_str("return ");
+                    emit_result_wrapped_return_expr(
+                        return_val,
+                        indent + 1,
+                        ctx.fn_returns_string,
+                        ctx,
+                        state,
+                        out,
+                    )?;
+                    out.push_str(";\n");
+                    emit_indent(indent, out);
+                    out.push_str("};\n");
+                    state.narrowed_opt_vars.insert(var_name.to_owned());
+                } else {
+                    out.push_str("let _ = ");
+                    emit_expr(expr, indent, ctx, state, out)?;
+                    out.push_str(";\n");
+                }
             }
         }
     }
@@ -194,6 +316,9 @@ pub(super) fn emit_block_contents(
             out.push_str("let _ = ");
             emit_expr(tail, indent, ctx, state, out)?;
             out.push_str(";\n");
+        } else if indent == 0 && ctx.fn_returns_result {
+            emit_result_wrapped_return_expr(tail, indent, expect_string_tail, ctx, state, out)?;
+            out.push('\n');
         } else {
             emit_owned_return_expr(tail, indent, expect_string_tail, ctx, state, out)?;
             out.push('\n');
@@ -202,6 +327,7 @@ pub(super) fn emit_block_contents(
 
     state.local_string_vars = saved_str_vars;
     state.decimal_scales = saved_dec_scales;
+    state.narrowed_opt_vars = saved_narrowed;
     Ok(())
 }
 
@@ -228,7 +354,9 @@ pub(super) fn emit_owned_return_expr(
         }
         Expr::Var(name) => {
             validate_ident(name, "variable")?;
-            if ctx.design_param.as_deref() == Some(name.as_str()) {
+            if state.narrowed_opt_vars.contains(name) {
+                out.push_str(name);
+            } else if ctx.design_param.as_deref() == Some(name.as_str()) {
                 out.push_str("payload");
             } else if ctx.design_fields.contains(name) {
                 out.push_str("self.");
@@ -258,15 +386,33 @@ pub(super) fn emit_owned_return_expr(
             then_expr,
             else_expr,
         } => {
-            out.push_str("if ");
-            emit_expr(cond, indent, ctx, state, out)?;
-            out.push_str(" {\n");
-            emit_branch_body_owned(then_expr, indent + 1, expect_string, ctx, state, out)?;
-            emit_indent(indent, out);
-            out.push_str("} else {\n");
-            emit_branch_body_owned(else_expr, indent + 1, expect_string, ctx, state, out)?;
-            emit_indent(indent, out);
-            out.push('}');
+            if let Some(var_name) = extract_option_some_guard_var(cond) {
+                validate_ident(var_name, "narrowed option variable")?;
+                out.push_str("if let Some(");
+                out.push_str(var_name);
+                out.push_str(") = ");
+                emit_option_scrutinee_var(var_name, ctx, out);
+                out.push_str(" {\n");
+                let saved_narrowed = state.narrowed_opt_vars.clone();
+                state.narrowed_opt_vars.insert(var_name.to_owned());
+                emit_branch_body_owned(then_expr, indent + 1, expect_string, ctx, state, out)?;
+                state.narrowed_opt_vars = saved_narrowed;
+                emit_indent(indent, out);
+                out.push_str("} else {\n");
+                emit_branch_body_owned(else_expr, indent + 1, expect_string, ctx, state, out)?;
+                emit_indent(indent, out);
+                out.push('}');
+            } else {
+                out.push_str("if ");
+                emit_expr(cond, indent, ctx, state, out)?;
+                out.push_str(" {\n");
+                emit_branch_body_owned(then_expr, indent + 1, expect_string, ctx, state, out)?;
+                emit_indent(indent, out);
+                out.push_str("} else {\n");
+                emit_branch_body_owned(else_expr, indent + 1, expect_string, ctx, state, out)?;
+                emit_indent(indent, out);
+                out.push('}');
+            }
             Ok(())
         }
         Expr::Match { scrutinee, arms } => {

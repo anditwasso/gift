@@ -166,6 +166,28 @@ pub struct FusedIterStage {
     pub from_pipe: bool,
 }
 
+/// Reason why a candidate iterator or `|>` pipe chain was rejected by the
+/// D5/D6 `GATED_MECHANIZE` fusion gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum FusionGateRejection {
+    /// Stage or callback performs an effect or invokes a side-effecting sink (e.g. `ForEach`).
+    ImpureEffect,
+    /// Stage callback mutably captures an outer variable (`ByMutRef` / `FnMut`).
+    MutableCapture,
+    /// Pipeline contains a short-circuiting stage or consumer (`Take`, `Any`, `All`).
+    ShortCircuitingStage,
+    /// Pipeline contains `FlatMap`, which is not eligible for 1-to-1 single-pass fusion.
+    UnsupportedFlatMap,
+}
+
+/// Record of a candidate iterator/pipe chain rejected by the D5/D6 fusion gate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RejectedIterPipeline {
+    pub function_name: String,
+    pub source_expr: String,
+    pub reason: FusionGateRejection,
+}
+
 /// A single-pass, bounded, zero-intermediate-`Vec` fused loop plan produced by
 /// Loop Deforestation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,6 +316,8 @@ pub struct P1ClosureIterFusionReport {
     pub eliminated_intermediate_vecs: usize,
     /// Detailed fused loop plans in deterministic discovery order.
     pub pipelines: Vec<FusedIterPipeline>,
+    /// Candidate pipelines rejected by the D5/D6 purity / non-short-circuiting fusion gate.
+    pub rejected_pipelines: Vec<RejectedIterPipeline>,
     /// Number of closures analyzed for minimal capture.
     pub analyzed_closures: usize,
     /// Detailed per-closure capture and static-dispatch plans.

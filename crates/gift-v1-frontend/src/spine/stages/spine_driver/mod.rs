@@ -36,7 +36,9 @@ use crate::spine_stage4_mir::MirProgram;
 use crate::spine_stage5_verify::{DesignProofErasureMetadata, VerifiedProgram};
 use crate::spine_stage6_rust0::SpineRustArtifact;
 use crate::stack_bound::{DEFAULT_EMBEDDED_THREAD_STACK_BYTES, MAX_COREM0_STACK_BYTES, StackBudget};
-use crate::workspace_manifest::{CompilerLimits, ERR_LIMIT_STACK_LAW, LimitsConfig};
+use crate::workspace_manifest::{
+    CompilerLimits, ERR_LIMIT_STACK_LAW, LimitsConfig, Rust0MechanizationLimits,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
@@ -54,8 +56,9 @@ pub use pipeline::{
     spine_run_source, spine_run_source_with_config,
 };
 pub use rust0_quality::{
-    Rust0QualityAudit, enforce_final_rust0_quality_contract, polish_final_rust0_source,
-    verify_final_paradigm_and_rust0,
+    Rust0QualityAudit, enforce_final_rust0_quality_contract,
+    enforce_final_rust0_quality_contract_with_limits, polish_final_rust0_source,
+    polish_final_rust0_source_with_limits, verify_final_paradigm_and_rust0,
 };
 
 pub const STAGE_1_2: &str = "stage1_2_cst_hir";
@@ -154,6 +157,8 @@ pub struct SpinePipelineConfig {
     pub zone_b_box_threshold_bytes: usize,
     /// Maximum diagnostics retained per pipeline invocation (`[limits.compiler].max_diagnostics`).
     pub max_diagnostics: usize,
+    /// `[limits.rust0_mechanization]` thresholds and guardrails for Stage 6A Rust-0 passes.
+    pub rust0_mechanization: Rust0MechanizationLimits,
 }
 
 impl Default for SpinePipelineConfig {
@@ -168,6 +173,7 @@ impl Default for SpinePipelineConfig {
             enable_layout_opt: true,
             zone_b_box_threshold_bytes: DEFAULT_ZONE_B_BOX_THRESHOLD_BYTES,
             max_diagnostics: CompilerLimits::default().max_diagnostics,
+            rust0_mechanization: Rust0MechanizationLimits::default(),
         }
     }
 }
@@ -187,6 +193,7 @@ impl SpinePipelineConfig {
             target_stack_policy,
             max_step_stack_bytes,
             max_diagnostics: limits.compiler.max_diagnostics.max(1),
+            rust0_mechanization: limits.rust0_mechanization.clone(),
             ..Self::default()
         };
         cfg.validate()?;

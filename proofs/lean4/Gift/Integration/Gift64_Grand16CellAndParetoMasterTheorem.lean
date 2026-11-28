@@ -148,14 +148,17 @@ theorem g20_universal_global_pareto : g20UniversalGlobalParetoProp :=
 
 abbrev g21UniversalQuotientCompletenessProp : Prop :=
   TheoremStatement (@Gift.TargetQuotient.universal_target_derived_syntax_optimality) ∧
-  TheoremStatement (@Gift.TargetQuotient.mechanical_tax_strictly_increases_entropy)
+  TheoremStatement (@Gift.TargetQuotient.mechanical_tax_strictly_increases_entropy) ∧
+  TheoremStatement (@Gift.TargetQuotient.mechanization_tier_and_red_line_master)
 
-/-- Pillar `G-21`: Target-language-derived syntax quotient completeness and zero-conditional-entropy
-    strict Pareto optimality across all 5 compilation targets, 9 derivable mechanical taxes, and
-    6 irreducible Selective Control coordinates (`Gift68`). -/
+/-- Pillar `G-21`: Target-language-derived syntax quotient completeness, zero-conditional-entropy
+    strict Pareto optimality across all 6 compilation targets, 11 derivable mechanical taxes,
+    6 irreducible Selective Control coordinates, 3 mechanization tiers, and 8 human intent red lines
+    with constructive non-dominance counterexamples (`Gift68`). -/
 theorem g21_universal_quotient_completeness : g21UniversalQuotientCompletenessProp :=
   ⟨@Gift.TargetQuotient.universal_target_derived_syntax_optimality,
-   @Gift.TargetQuotient.mechanical_tax_strictly_increases_entropy⟩
+   @Gift.TargetQuotient.mechanical_tax_strictly_increases_entropy,
+   @Gift.TargetQuotient.mechanization_tier_and_red_line_master⟩
 
 /-! ## 4. Crown-Jewel Master Theorems -/
 

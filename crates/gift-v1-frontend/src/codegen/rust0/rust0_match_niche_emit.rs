@@ -19,6 +19,18 @@ use std::fmt::Write as _;
 /// `if matches!(scrutinee, pat) { expr } else { default }`.
 const MAX_IF_MATCHES_LINE_LEN: usize = 100;
 
+/// Visibility / ABI boundary classification for niche scalar optimization.
+///
+/// `NonZero*` niche optimization is `GATED_MECHANIZE`: permitted only on
+/// private/internal types and never silently applied across wire, FFI, or `port` boundaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TypeBoundary {
+    /// Private/internal type where `core::num::NonZero*` niche optimization is allowed.
+    PrivateInternal,
+    /// Wire, FFI, or `port` boundary type where silent `NonZero*` substitution is forbidden.
+    WireOrFfiOrPort,
+}
+
 /// Selected Rust scalar type and its `Option<T>` niche layout properties.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NicheScalarChoice {
@@ -54,31 +66,33 @@ pub struct MatchNicheReport {
 }
 
 /// Selects the tightest Rust scalar type for a Wall 2 proven closed integer interval
-/// `[min_val, max_val]`, preferring `core::num::NonZero*` whenever zero is uninhabited.
+/// `[min_val, max_val]` under an explicit [`TypeBoundary`] gate.
 ///
+///   When `boundary == TypeBoundary::PrivateInternal` and zero is uninhabited (`min_val >= 1`
+///   or `max_val <= -1`), selects `core::num::NonZero*` so `Option<T>` has zero tag overhead.
 ///
-///   When `min_val >= 1`, selects `core::num::NonZeroU8` / `NonZeroU16` / `NonZeroU32` /
-///   `NonZeroU64` (or `NonZeroI128` above `u64::MAX`) so `Option<T>` has zero tag overhead.
-///
-///   When `max_val <= -1`, selects `core::num::NonZeroI8` / `NonZeroI16` / `NonZeroI32` /
-///   `NonZeroI64` / `NonZeroI128` with the same zero-overhead niche guarantee.
-///
-///   Otherwise selects the tightest primitive among `u8`, `i8`, `u16`, `i16`, `u32`, `i32`,
-///   `u64`, `i64`, and `i128`.
+///   When `boundary == TypeBoundary::WireOrFfiOrPort`, never silently substitutes
+///   `core::num::NonZero*`; always selects the tightest plain primitive (`u8`..`u64`, `i8`..`i128`).
 #[must_use]
-pub fn select_niche_scalar_type(min_val: i128, max_val: i128) -> NicheScalarChoice {
+pub fn select_niche_scalar_type_gated(
+    min_val: i128,
+    max_val: i128,
+    boundary: TypeBoundary,
+) -> NicheScalarChoice {
     let (lo, hi) = if min_val <= max_val {
         (min_val, max_val)
     } else {
         (max_val, min_val)
     };
 
-    if lo >= 1 {
-        return select_positive_nonzero(hi);
-    }
+    if boundary == TypeBoundary::PrivateInternal {
+        if lo >= 1 {
+            return select_positive_nonzero(hi);
+        }
 
-    if hi <= -1 {
-        return select_negative_nonzero(lo);
+        if hi <= -1 {
+            return select_negative_nonzero(lo);
+        }
     }
 
     if lo >= 0 {
@@ -86,6 +100,14 @@ pub fn select_niche_scalar_type(min_val: i128, max_val: i128) -> NicheScalarChoi
     }
 
     select_signed_primitive(lo, hi)
+}
+
+/// Selects the tightest Rust scalar type for a Wall 2 proven closed integer interval
+/// `[min_val, max_val]` on private/internal types (delegating to
+/// [`select_niche_scalar_type_gated`] with [`TypeBoundary::PrivateInternal`]).
+#[must_use]
+pub fn select_niche_scalar_type(min_val: i128, max_val: i128) -> NicheScalarChoice {
+    select_niche_scalar_type_gated(min_val, max_val, TypeBoundary::PrivateInternal)
 }
 
 const fn select_positive_nonzero(hi: i128) -> NicheScalarChoice {
@@ -586,9 +608,12 @@ fn parse_enum_decl_name(trimmed_line: &str) -> Option<String> {
         return None;
     }
 
-    let rest = if let Some(after) = trimmed_line.strip_prefix("pub enum ") {
-        after
-    } else if let Some(after) = trimmed_line.strip_prefix("pub(crate) enum ") {
+    // Never silently inject `#[repr(u8)]`/`#[repr(u16)]` onto public `pub enum` ABI/wire types.
+    if trimmed_line.starts_with("pub enum ") {
+        return None;
+    }
+
+    let rest = if let Some(after) = trimmed_line.strip_prefix("pub(crate) enum ") {
         after
     } else if let Some(after) = trimmed_line.strip_prefix("pub(super) enum ") {
         after
@@ -1242,17 +1267,45 @@ mod tests {
     }
 
     #[test]
+    fn test_niche_scalar_gated_blocks_nonzero_on_wire_ffi_port_boundary() {
+        let priv_pos = select_niche_scalar_type_gated(1, 255, TypeBoundary::PrivateInternal);
+        assert_eq!(priv_pos.rust_type, "core::num::NonZeroU8");
+        assert!(priv_pos.is_niche_optimized);
+
+        let wire_pos = select_niche_scalar_type_gated(1, 255, TypeBoundary::WireOrFfiOrPort);
+        assert_eq!(wire_pos.rust_type, "u8");
+        assert!(!wire_pos.is_niche_optimized);
+        assert_eq!(wire_pos.option_tag_bytes_saved, 0);
+
+        let priv_neg = select_niche_scalar_type_gated(-100, -1, TypeBoundary::PrivateInternal);
+        assert_eq!(priv_neg.rust_type, "core::num::NonZeroI8");
+        assert!(priv_neg.is_niche_optimized);
+
+        let wire_neg = select_niche_scalar_type_gated(-100, -1, TypeBoundary::WireOrFfiOrPort);
+        assert_eq!(wire_neg.rust_type, "i8");
+        assert!(!wire_neg.is_niche_optimized);
+        assert_eq!(wire_neg.option_tag_bytes_saved, 0);
+    }
+
+    #[test]
     fn test_optimize_rust0_matches_end_to_end() {
         let src = "\
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Phase {
+enum Phase {
+    Init,
+    Active,
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublicWirePhase {
     Init,
     Active,
     Done,
 }
 
 #[repr(u8)]
-pub enum AlreadyTagged {
+enum AlreadyTagged {
     One,
     Two,
 }
@@ -1282,6 +1335,7 @@ pub fn unwrap_plus(opt: Option<u32>) -> u32 {
         let report = optimize_rust0_matches(src);
         assert_eq!(report.compact_enum_reprs_added, 1);
         assert_eq!(report.enum_repr_map.get("Phase"), Some(&"#[repr(u8)]"));
+        assert!(!report.enum_repr_map.contains_key("PublicWirePhase"));
         assert!(!report.enum_repr_map.contains_key("AlreadyTagged"));
         assert_eq!(report.matches_macros_emitted, 1);
         assert_eq!(report.if_matches_emitted, 1);
@@ -1289,7 +1343,12 @@ pub fn unwrap_plus(opt: Option<u32>) -> u32 {
         assert!(
             report
                 .optimized_source
-                .contains("#[repr(u8)]\npub enum Phase {")
+                .contains("#[repr(u8)]\nenum Phase {")
+        );
+        assert!(
+            !report
+                .optimized_source
+                .contains("#[repr(u8)]\npub enum PublicWirePhase {")
         );
         assert!(
             report

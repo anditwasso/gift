@@ -743,6 +743,225 @@ pub fn emit_zero_alloc_error_module(specs: &[ErrorEnumSpec]) -> String {
     out
 }
 
+/// A single internal callee error member merged into a closed internal error union.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InternalErrorUnionMember {
+    /// PascalCase variant identifier on the synthesized union enum (e.g. `Storage`).
+    pub variant_name: String,
+    /// Lowercase callee/subsystem suffix used to emit `lift_<callee_key>` (e.g. `storage`).
+    pub callee_key: String,
+    /// Concrete Rust error type wrapped by this variant (e.g. `StorageError`).
+    pub error_type: String,
+    /// Stable diagnostic code returned by `code(&self)` for this member variant.
+    pub code: String,
+    /// Static display prefix prepended before the inner error's `Display` output.
+    pub message: String,
+    /// Whether `error_type` is statically known to implement `Copy`.
+    pub is_copy: bool,
+    /// Whether `error_type` is `#![no_std]`-clean.
+    pub is_no_std_clean: bool,
+}
+
+/// Specification of a closed, zero-allocation internal error union enum.
+///
+/// Auto-mechanizes internal error composition without handwritten `impl From<...>` glue:
+/// emits a closed Rust 2024 enum plus direct `#[cold] #[inline(never)] pub const fn lift_<callee>`
+/// constructors for each internal callee error type.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InternalErrorUnionSpec {
+    /// PascalCase Rust enum identifier (e.g. `TransferInternalError`).
+    pub union_name: String,
+    /// Whether the emitted union must remain strictly `#![no_std]`-compatible.
+    pub no_std_compatible: bool,
+    /// Ordered internal callee error members merged into this closed union.
+    pub members: Vec<InternalErrorUnionMember>,
+}
+
+fn is_valid_rust_ident(ident: &str) -> bool {
+    let mut chars = ident.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return false;
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Emits a closed, zero-allocation internal error union enum with direct
+/// `#[cold] #[inline(never)] pub const fn lift_<callee>(err: ...) -> Self` helpers
+/// and strictly zero `impl From<...>` glue.
+pub fn emit_internal_error_union(spec: &InternalErrorUnionSpec) -> Result<String, String> {
+    let union_name = spec.union_name.trim();
+    if !is_valid_rust_ident(union_name) {
+        return Err(format!(
+            "E-ERR-UNION-IDENT: invalid internal error union name `{}`",
+            spec.union_name
+        ));
+    }
+
+    let mut seen_variants: BTreeSet<&str> = BTreeSet::new();
+    let mut seen_lift_names: BTreeSet<String> = BTreeSet::new();
+    let mut all_copy = true;
+    let mut normalized_lifts: Vec<String> = Vec::with_capacity(spec.members.len());
+
+    for member in &spec.members {
+        let variant_name = member.variant_name.trim();
+        if !is_valid_rust_ident(variant_name) {
+            return Err(format!(
+                "E-ERR-UNION-VARIANT: invalid union variant name `{}` in `{union_name}`",
+                member.variant_name
+            ));
+        }
+        if !seen_variants.insert(variant_name) {
+            return Err(format!(
+                "E-ERR-UNION-DUP-VARIANT: duplicate union variant `{variant_name}` in `{union_name}`"
+            ));
+        }
+
+        let err_ty = member.error_type.trim();
+        if err_ty.is_empty() {
+            return Err(format!(
+                "E-ERR-UNION-TYPE: empty error type for variant `{variant_name}` in `{union_name}`"
+            ));
+        }
+        if spec.no_std_compatible && (!member.is_no_std_clean || is_alloc_or_std_type(err_ty)) {
+            return Err(format!(
+                "E-ERR-UNION-NOSTD: member `{variant_name}` (`{err_ty}`) violates `#![no_std]` in `{union_name}`"
+            ));
+        }
+
+        if !(member.is_copy || is_copy_field_type(err_ty)) {
+            all_copy = false;
+        }
+
+        let raw_key = if member.callee_key.trim().is_empty() {
+            variant_name
+        } else {
+            member.callee_key.trim()
+        };
+        let suffix = variant_constructor_name(raw_key);
+        let lift_name = format!("lift_{suffix}");
+        if !seen_lift_names.insert(lift_name.clone()) {
+            return Err(format!(
+                "E-ERR-UNION-DUP-LIFT: duplicate lift helper `{lift_name}` in `{union_name}`"
+            ));
+        }
+        normalized_lifts.push(lift_name);
+    }
+
+    let mut out = String::new();
+    if spec.no_std_compatible {
+        let _ = writeln!(
+            out,
+            "/// Closed zero-allocation `#![no_std]` internal error union (zero `From` glue)."
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "/// Closed zero-allocation internal error union (zero `From` glue)."
+        );
+    }
+
+    if all_copy {
+        let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+    } else {
+        let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+    }
+
+    if spec.members.is_empty() {
+        let _ = writeln!(out, "pub enum {union_name} {{}}");
+    } else {
+        let _ = writeln!(out, "pub enum {union_name} {{");
+        for member in &spec.members {
+            let _ = writeln!(
+                out,
+                "    {}({}),",
+                member.variant_name.trim(),
+                member.error_type.trim()
+            );
+        }
+        let _ = writeln!(out, "}}");
+    }
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "impl core::fmt::Display for {union_name} {{");
+    let _ = writeln!(
+        out,
+        "    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {{"
+    );
+    if spec.members.is_empty() {
+        let _ = writeln!(out, "        match *self {{}}");
+    } else {
+        let _ = writeln!(out, "        match self {{");
+        for member in &spec.members {
+            let vname = member.variant_name.trim();
+            if member.message.trim().is_empty() {
+                let _ = writeln!(
+                    out,
+                    "            Self::{vname}(err) => core::fmt::Display::fmt(err, f),"
+                );
+            } else {
+                let mut escaped_prefix = String::with_capacity(member.message.len());
+                for ch in member.message.chars() {
+                    push_escaped_fmt_char(&mut escaped_prefix, ch);
+                }
+                let _ = writeln!(
+                    out,
+                    "            Self::{vname}(err) => core::write!(f, "{escaped_prefix}: {{}}", err),"
+                );
+            }
+        }
+        let _ = writeln!(out, "        }}");
+    }
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "impl core::error::Error for {union_name} {{}}");
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "impl {union_name} {{");
+    let _ = writeln!(
+        out,
+        "    /// Returns the stable static error code without heap allocation."
+    );
+    let _ = writeln!(out, "    #[must_use]");
+    let _ = writeln!(out, "    pub const fn code(&self) -> &'static str {{");
+    if spec.members.is_empty() {
+        let _ = writeln!(out, "        match *self {{}}");
+    } else {
+        let _ = writeln!(out, "        match self {{");
+        for member in &spec.members {
+            let escaped_code = escape_rust_str(&member.code);
+            let _ = writeln!(
+                out,
+                "            Self::{}(_) => "{escaped_code}",",
+                member.variant_name.trim()
+            );
+        }
+        let _ = writeln!(out, "        }}");
+    }
+    let _ = writeln!(out, "    }}");
+
+    for (member, lift_name) in spec.members.iter().zip(normalized_lifts.iter()) {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "    #[cold]");
+        let _ = writeln!(out, "    #[inline(never)]");
+        let _ = writeln!(out, "    #[must_use]");
+        let _ = writeln!(
+            out,
+            "    pub const fn {lift_name}(err: {}) -> Self {{",
+            member.error_type.trim()
+        );
+        let _ = writeln!(out, "        Self::{}(err)", member.variant_name.trim());
+        let _ = writeln!(out, "    }}");
+    }
+
+    let _ = writeln!(out, "}}");
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1030,5 +1249,117 @@ mod tests {
         assert!(!is_copy_field_type("Result<u32, String>"));
         assert!(!is_copy_field_type("(u32, String)"));
         assert!(!is_copy_field_type("CustomOwnedError"));
+    }
+
+    #[test]
+    fn test_internal_error_union_copy_and_cold_lift_zero_from() {
+        let spec = InternalErrorUnionSpec {
+            union_name: "TransferInternalError".to_string(),
+            no_std_compatible: true,
+            members: vec![
+                InternalErrorUnionMember {
+                    variant_name: "Storage".to_string(),
+                    callee_key: "storage".to_string(),
+                    error_type: "StorageError".to_string(),
+                    code: "E-XFER-STORAGE".to_string(),
+                    message: "storage failure".to_string(),
+                    is_copy: true,
+                    is_no_std_clean: true,
+                },
+                InternalErrorUnionMember {
+                    variant_name: "Ledger".to_string(),
+                    callee_key: "LedgerPost".to_string(),
+                    error_type: "LedgerError".to_string(),
+                    code: "E-XFER-LEDGER".to_string(),
+                    message: String::new(),
+                    is_copy: true,
+                    is_no_std_clean: true,
+                },
+            ],
+        };
+
+        let emitted = emit_internal_error_union(&spec).expect("valid internal error union");
+        assert!(emitted.contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]"));
+        assert!(!emitted.contains("#[non_exhaustive]"));
+        assert!(!emitted.contains("impl From<"));
+        assert!(!emitted.contains("core::convert::From"));
+        assert!(emitted.contains("pub enum TransferInternalError {"));
+        assert!(emitted.contains("    Storage(StorageError),"));
+        assert!(emitted.contains("    Ledger(LedgerError),"));
+        assert!(emitted.contains("Self::Storage(err) => core::write!(f, "storage failure: {}", err),"));
+        assert!(emitted.contains("Self::Ledger(err) => core::fmt::Display::fmt(err, f),"));
+        assert!(emitted.contains("impl core::error::Error for TransferInternalError {}"));
+        assert!(emitted.contains("Self::Storage(_) => "E-XFER-STORAGE","));
+        assert!(emitted.contains(
+            "#[cold]
+    #[inline(never)]
+    #[must_use]
+    pub const fn lift_storage(err: StorageError) -> Self {"
+        ));
+        assert!(emitted.contains(
+            "#[cold]
+    #[inline(never)]
+    #[must_use]
+    pub const fn lift_ledger_post(err: LedgerError) -> Self {"
+        ));
+        assert!(!emitted.contains("std::"));
+        assert!(!emitted.contains("String"));
+    }
+
+    #[test]
+    fn test_internal_error_union_non_copy_and_validation_errors() {
+        let non_copy_spec = InternalErrorUnionSpec {
+            union_name: "GatewayInternalError".to_string(),
+            no_std_compatible: false,
+            members: vec![InternalErrorUnionMember {
+                variant_name: "Payload".to_string(),
+                callee_key: "payload".to_string(),
+                error_type: "String".to_string(),
+                code: "E-GW-PAYLOAD".to_string(),
+                message: "payload error".to_string(),
+                is_copy: false,
+                is_no_std_clean: false,
+            }],
+        };
+        let emitted = emit_internal_error_union(&non_copy_spec).expect("non-copy union");
+        assert!(emitted.contains("#[derive(Debug, Clone, PartialEq, Eq)]"));
+        assert!(!emitted.contains("Copy"));
+        assert!(!emitted.contains("impl From<"));
+
+        let nostd_violation = InternalErrorUnionSpec {
+            no_std_compatible: true,
+            ..non_copy_spec
+        };
+        assert!(emit_internal_error_union(&nostd_violation)
+            .expect_err("must reject std type in no_std union")
+            .contains("E-ERR-UNION-NOSTD"));
+
+        let dup_variant = InternalErrorUnionSpec {
+            union_name: "DupError".to_string(),
+            no_std_compatible: true,
+            members: vec![
+                InternalErrorUnionMember {
+                    variant_name: "Auth".to_string(),
+                    callee_key: "auth_a".to_string(),
+                    error_type: "u8".to_string(),
+                    code: "E-1".to_string(),
+                    message: "a".to_string(),
+                    is_copy: true,
+                    is_no_std_clean: true,
+                },
+                InternalErrorUnionMember {
+                    variant_name: "Auth".to_string(),
+                    callee_key: "auth_b".to_string(),
+                    error_type: "u8".to_string(),
+                    code: "E-2".to_string(),
+                    message: "b".to_string(),
+                    is_copy: true,
+                    is_no_std_clean: true,
+                },
+            ],
+        };
+        assert!(emit_internal_error_union(&dup_variant)
+            .expect_err("must reject duplicate variant")
+            .contains("E-ERR-UNION-DUP-VARIANT"));
     }
 }

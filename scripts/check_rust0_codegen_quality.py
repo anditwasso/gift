@@ -3,7 +3,7 @@
 """Static P-1 compiler core & Rust-0 codegen quality gate (Wave X Track 9).
 
 Zero external dependencies (Python 3.11+ standard library only).
-Runs 5 strict static checks across the Gift P-1 compiler core and positive `.gift` corpus:
+Runs 6 strict static checks across the Gift P-1 compiler core and positive `.gift` corpus:
   1. Lexer <-> Grammar 7-literal alignment in `v27_unified_lexer.rs`:
      `0x`, `0b`, `0o`, `SciLit`, `RawStrLit`, `ByteStrLit`, `TripleStrLit`.
   2. Spine driver full-pipeline wiring in `spine_driver.rs`:
@@ -11,13 +11,16 @@ Runs 5 strict static checks across the Gift P-1 compiler core and positive `.gif
      `analyze_p1_maranget_and_nll`, `build_p1_proof_erasure_and_layout`,
      and `emit_p1_program_to_rust0_optimized`.
   3. Rust-0 codegen quality contract in `p1_rust0_pass.rs` (non-test code):
-     contains `#[repr(transparent)]`, `#[must_use]`, `#[inline]`, `#[cold]`,
+     contains `#[repr(transparent)]`, `#[must_use]`, `#[cold]`,
      and `proof-erased`, and emits 0 `todo!(` / `unimplemented!(`.
   4. P-1 11-file core determinism & complexity hygiene:
      0 `HashMap`, 0 `HashSet`, and 0 `.iter().find(` across all 11 P-1 core files.
   5. ADR-074 positive `.gift` corpus zero-residue check (68+ positive `.gift` files):
      0 legacy `else { Err(` and 0 redundant Prelude `bind std.security.Untrusted` /
      `bind std.decimal.HalfEven`.
+  6. Rust-0 mechanization constitution enforcement across `limits.rs`,
+     `rust0_const_eval_emit.rs`, `rust0_simd_autovec.rs`, `ir_emit.rs`, and
+     `rust0_clippy_pedantic_gate.rs`.
 
 Exits 0 on PASS, 1 on FAIL.
 """
@@ -33,6 +36,11 @@ from pathlib import Path
 LEXER_REL = Path("crates/gift-v1-frontend/src/frontend/unified_lexer.rs")
 SPINE_DRIVER_REL = Path("crates/gift-v1-frontend/src/spine/stages/spine_driver.rs")
 RUST0_PASS_REL = Path("crates/gift-v1-frontend/src/spine/passes/rust0_pass.rs")
+LIMITS_REL = Path("crates/gift-v1-frontend/src/workspace/workspace_manifest/limits.rs")
+CONST_EVAL_REL = Path("crates/gift-v1-frontend/src/codegen/rust0/rust0_const_eval_emit.rs")
+SIMD_AUTOVEC_REL = Path("crates/gift-v1-frontend/src/codegen/rust0/rust0_simd_autovec.rs")
+IR_EMIT_REL = Path("crates/gift-v1-frontend/src/spine/passes/rust0_pass/ir_emit.rs")
+CLIPPY_GATE_REL = Path("crates/gift-v1-frontend/src/codegen/rust0/rust0_clippy_pedantic_gate.rs")
 
 P1_CORE_FILES: tuple[Path, ...] = (
     Path("crates/gift-v1-frontend/src/frontend/unified_lexer.rs"),
@@ -63,7 +71,7 @@ SPINE_PIPELINE_CALLS: tuple[str, ...] = (
     "elide_redundant_clones_in_rust0",
     "optimize_rust0_matches",
     "apply_branchless_and_strength_pass",
-    "promote_eligible_fns_to_const",
+    "promote_eligible_fns_to_const_with_policy",
     "autofix_emitted_rust0_pedantic",
     "enforce_final_rust0_quality_contract",
 )
@@ -71,7 +79,6 @@ SPINE_PIPELINE_CALLS: tuple[str, ...] = (
 RUST0_REQUIRED_MARKERS: tuple[str, ...] = (
     "#[repr(transparent)]",
     "#[must_use]",
-    "#[inline]",
     "#[cold]",
     "proof-erased",
     "#[repr(u8)]",
@@ -734,6 +741,194 @@ def check_5_adr074_corpus_clean(repo_root: Path) -> CheckResult:
     return CheckResult(check_name, summary, violations)
 
 
+def check_6_rust0_mechanization_constitution(repo_root: Path) -> CheckResult:
+    """Check 6: Enforce the locked Rust-0 mechanization constitution across 5 files."""
+    check_name = "6. Rust-0 mechanization constitution"
+    violations: list[Violation] = []
+    subchecks_passed = 0
+    subchecks_total = 5
+
+    # 6a. limits.rs: Rust0MechanizationLimits struct, LimitsConfig field, and fail-closed defaults.
+    limits_path = repo_root / LIMITS_REL
+    limits_rel = LIMITS_REL.as_posix()
+    limits_ok = True
+    if not limits_path.is_file():
+        limits_ok = False
+        violations.append(
+            Violation(check_name, limits_rel, 1, 1, "E-GATE-MISSING-FILE", f"missing {limits_rel}")
+        )
+    else:
+        limits_code = strip_rust_source(
+            strip_cfg_test_items(limits_path.read_text(encoding="utf-8")),
+            strip_strings=True,
+        )
+        required_limits_patterns: tuple[tuple[str, str], ...] = (
+            ("pub struct Rust0MechanizationLimits", r"\bpub\s+struct\s+Rust0MechanizationLimits\b"),
+            (
+                "pub rust0_mechanization: Rust0MechanizationLimits",
+                r"\bpub\s+rust0_mechanization\s*:\s*Rust0MechanizationLimits\b",
+            ),
+            ("forbid_pub_const_fn_auto: true", r"\bforbid_pub_const_fn_auto\s*:\s*true\b"),
+            ("require_explicit_callsite_try: true", r"\brequire_explicit_callsite_try\s*:\s*true\b"),
+            ("forbid_silent_aos_to_soa: true", r"\bforbid_silent_aos_to_soa\s*:\s*true\b"),
+            ("forbid_blind_cacheline_align: true", r"\bforbid_blind_cacheline_align\s*:\s*true\b"),
+            ("forbid_silent_simd_chunk_rewrite: true", r"\bforbid_silent_simd_chunk_rewrite\s*:\s*true\b"),
+        )
+        for label, pat in required_limits_patterns:
+            if not re.search(pat, limits_code):
+                limits_ok = False
+                violations.append(
+                    Violation(
+                        check_name,
+                        limits_rel,
+                        1,
+                        1,
+                        "E-GATE-MECH-LIMITS",
+                        f"missing required mechanization limit contract `{label}` in non-test code",
+                    )
+                )
+    if limits_ok:
+        subchecks_passed += 1
+
+    # 6b. rust0_const_eval_emit.rs: PublicApiSemVer + promote_eligible_fns_to_const_with_policy.
+    const_path = repo_root / CONST_EVAL_REL
+    const_rel = CONST_EVAL_REL.as_posix()
+    const_ok = True
+    if not const_path.is_file():
+        const_ok = False
+        violations.append(
+            Violation(check_name, const_rel, 1, 1, "E-GATE-MISSING-FILE", f"missing {const_rel}")
+        )
+    else:
+        const_code = strip_rust_source(
+            strip_cfg_test_items(const_path.read_text(encoding="utf-8")),
+            strip_strings=True,
+        )
+        for sym in ("PublicApiSemVer", "promote_eligible_fns_to_const_with_policy"):
+            if not re.search(rf"\b{re.escape(sym)}\b", const_code):
+                const_ok = False
+                violations.append(
+                    Violation(
+                        check_name,
+                        const_rel,
+                        1,
+                        1,
+                        "E-GATE-MECH-CONST-OPTIN",
+                        f"missing required symbol `{sym}` in non-test code",
+                    )
+                )
+    if const_ok:
+        subchecks_passed += 1
+
+    # 6c. rust0_simd_autovec.rs: explicit_opt_in present and no mandatory `if !src.contains("#[inline]")`.
+    simd_path = repo_root / SIMD_AUTOVEC_REL
+    simd_rel = SIMD_AUTOVEC_REL.as_posix()
+    simd_ok = True
+    if not simd_path.is_file():
+        simd_ok = False
+        violations.append(
+            Violation(check_name, simd_rel, 1, 1, "E-GATE-MISSING-FILE", f"missing {simd_rel}")
+        )
+    else:
+        simd_non_test = strip_cfg_test_items(simd_path.read_text(encoding="utf-8"))
+        simd_code_only = strip_rust_source(simd_non_test, strip_strings=True)
+        simd_with_strings = strip_rust_source(simd_non_test, strip_strings=False)
+        if not re.search(r"\bexplicit_opt_in\b", simd_code_only):
+            simd_ok = False
+            violations.append(
+                Violation(
+                    check_name,
+                    simd_rel,
+                    1,
+                    1,
+                    "E-GATE-MECH-SIMD-OPTIN",
+                    "missing required `explicit_opt_in` gate in non-test code",
+                )
+            )
+        blanket_inline_re = re.compile(r'if\s*!\s*src\s*\.\s*contains\s*\(\s*"#\[inline\]"\s*\)')
+        for m in blanket_inline_re.finditer(simd_with_strings):
+            simd_ok = False
+            line, col = offset_to_line_col(simd_with_strings, m.start())
+            violations.append(
+                Violation(
+                    check_name,
+                    simd_rel,
+                    line,
+                    col,
+                    "E-GATE-MECH-SIMD-INLINE",
+                    'forbidden mandatory blanket inline check `if !src.contains("#[inline]")`',
+                )
+            )
+    if simd_ok:
+        subchecks_passed += 1
+
+    # 6d. ir_emit.rs: forbid blind align(64) coupling `erasure_plan.enable_layout_opt || erasure_plan.cache_aligned_designs`.
+    ir_emit_path = repo_root / IR_EMIT_REL
+    ir_emit_rel = IR_EMIT_REL.as_posix()
+    ir_emit_ok = True
+    if not ir_emit_path.is_file():
+        ir_emit_ok = False
+        violations.append(
+            Violation(check_name, ir_emit_rel, 1, 1, "E-GATE-MISSING-FILE", f"missing {ir_emit_rel}")
+        )
+    else:
+        ir_emit_code = strip_rust_source(
+            strip_cfg_test_items(ir_emit_path.read_text(encoding="utf-8")),
+            strip_strings=True,
+        )
+        blind_align_re = re.compile(
+            r"\berasure_plan\s*\.\s*enable_layout_opt\s*\|\|\s*erasure_plan\s*\.\s*cache_aligned_designs\b"
+        )
+        for m in blind_align_re.finditer(ir_emit_code):
+            ir_emit_ok = False
+            line, col = offset_to_line_col(ir_emit_code, m.start())
+            violations.append(
+                Violation(
+                    check_name,
+                    ir_emit_rel,
+                    line,
+                    col,
+                    "E-GATE-MECH-BLIND-ALIGN64",
+                    "forbidden blind align(64) condition `erasure_plan.enable_layout_opt || erasure_plan.cache_aligned_designs`",
+                )
+            )
+    if ir_emit_ok:
+        subchecks_passed += 1
+
+    # 6e. rust0_clippy_pedantic_gate.rs: NoBlindCacheLineAlign & NoBlanketInline rules present.
+    clippy_path = repo_root / CLIPPY_GATE_REL
+    clippy_rel = CLIPPY_GATE_REL.as_posix()
+    clippy_ok = True
+    if not clippy_path.is_file():
+        clippy_ok = False
+        violations.append(
+            Violation(check_name, clippy_rel, 1, 1, "E-GATE-MISSING-FILE", f"missing {clippy_rel}")
+        )
+    else:
+        clippy_code = strip_rust_source(
+            strip_cfg_test_items(clippy_path.read_text(encoding="utf-8")),
+            strip_strings=True,
+        )
+        for sym in ("NoBlindCacheLineAlign", "NoBlanketInline"):
+            if not re.search(rf"\b{re.escape(sym)}\b", clippy_code):
+                clippy_ok = False
+                violations.append(
+                    Violation(
+                        check_name,
+                        clippy_rel,
+                        1,
+                        1,
+                        "E-GATE-MECH-CLIPPY-GATE",
+                        f"missing required mechanization pedantic rule `{sym}` in non-test code",
+                    )
+                )
+    if clippy_ok:
+        subchecks_passed += 1
+
+    summary = f"{subchecks_passed}/{subchecks_total} mechanization gates verified, {len(violations)} violations"
+    return CheckResult(check_name, summary, violations)
+
+
 def run_all_checks(repo_root: Path) -> list[CheckResult]:
     return [
         check_1_lexer_literals(repo_root),
@@ -741,6 +936,7 @@ def run_all_checks(repo_root: Path) -> list[CheckResult]:
         check_3_rust0_codegen_contract(repo_root),
         check_4_p1_core_determinism(repo_root),
         check_5_adr074_corpus_clean(repo_root),
+        check_6_rust0_mechanization_constitution(repo_root),
     ]
 
 

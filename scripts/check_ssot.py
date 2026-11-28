@@ -3,10 +3,10 @@
 """Permanent SSOT and public-release hygiene checker for the Gift monorepo.
 
 Zero external dependencies (Python 3.11+ standard library only).
-Exits 0 if and only if all 17 falsifiable checks pass; exits 1 otherwise.
+Exits 0 if and only if all 30 falsifiable checks pass; exits 1 otherwise.
 
 WS-43 Anti-Theatrical-Gate Contract:
-Every check (1..17) enforces a concrete, falsifiable failure mode with non-empty
+Every check (1..30) enforces a concrete, falsifiable failure mode with non-empty
 scan guards so that missing directories or skipped loops can never rubber-stamp PASS.
 """
 
@@ -2321,6 +2321,96 @@ def check_29_dependency_governance_and_workspace_inheritance(
     return CheckResult(29, name, not violations, summary, violations)
 
 
+def check_30_rust0_mechanization_ssot_ratchet(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Rust-0 Mechanization Constitution SSOT & Preflight Ratchet"
+    violations: List[str] = []
+
+    # 30a. Verify Rust0MechanizationLimits & rust0_mechanization in limits.rs (non-test code).
+    limits_rel = "crates/gift-v1-frontend/src/workspace/workspace_manifest/limits.rs"
+    limits_path = root / limits_rel
+    limits_ok = False
+    if not limits_path.is_file():
+        violations.append(f"[30a] missing required limits file: {limits_rel}")
+    else:
+        limits_clean = _strip_cfg_test_items(
+            _strip_rust_comments_and_strings(rc.read_text(limits_path))
+        )
+        has_struct = bool(re.search(r"\bpub\s+struct\s+Rust0MechanizationLimits\b", limits_clean))
+        has_field = bool(
+            re.search(r"\bpub\s+rust0_mechanization\s*:\s*Rust0MechanizationLimits\b", limits_clean)
+        )
+        if not has_struct:
+            violations.append(f"[30a] {limits_rel} missing `pub struct Rust0MechanizationLimits`")
+        if not has_field:
+            violations.append(
+                f"[30a] {limits_rel} missing `pub rust0_mechanization: Rust0MechanizationLimits` in LimitsConfig"
+            )
+        limits_ok = has_struct and has_field
+
+    # 30b. Verify scripts/preflight.py keeps check_rust0_codegen_quality.py active.
+    preflight_rel = "scripts/preflight.py"
+    preflight_path = root / preflight_rel
+    preflight_ok = False
+    if not preflight_path.is_file():
+        violations.append(f"[30b] missing required preflight script: {preflight_rel}")
+    else:
+        for line in rc.read_text(preflight_path).splitlines():
+            code_part = line.split("#", 1)[0]
+            if "check_rust0_codegen_quality.py" in code_part:
+                preflight_ok = True
+                break
+        if not preflight_ok:
+            violations.append(
+                f"[30b] {preflight_rel} does not actively invoke `check_rust0_codegen_quality.py`"
+            )
+
+    # 30c. Verify HIR-01..HIR-08 in HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md
+    # and AUTO_MECHANIZE / GATED_MECHANIZE / EXPLICIT_HUMAN_CHOICE_OR_LLVM in
+    # RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md.
+    honest_rel = "docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md"
+    honest_path = root / honest_rel
+    hir_found = 0
+    if not honest_path.is_file():
+        violations.append(f"[30c] missing required constitution doc: {honest_rel}")
+    else:
+        honest_text = rc.read_text(honest_path)
+        for idx in range(1, 9):
+            hir_id = f"HIR-{idx:02d}"
+            if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(hir_id)}(?![A-Za-z0-9_-])", honest_text):
+                hir_found += 1
+            else:
+                violations.append(f"[30c] {honest_rel} missing required red-line rule `{hir_id}`")
+
+    decid_rel = "docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md"
+    decid_path = root / decid_rel
+    tiers_required = (
+        "AUTO_MECHANIZE",
+        "GATED_MECHANIZE",
+        "EXPLICIT_HUMAN_CHOICE_OR_LLVM",
+    )
+    tiers_found = 0
+    if not decid_path.is_file():
+        violations.append(f"[30c] missing required decidability doc: {decid_rel}")
+    else:
+        decid_text = rc.read_text(decid_path)
+        for tier in tiers_required:
+            if re.search(rf"\b{re.escape(tier)}\b", decid_text):
+                tiers_found += 1
+            else:
+                violations.append(f"[30c] {decid_rel} missing required mechanization tier `{tier}`")
+
+    summary = (
+        f"limits={'ok' if limits_ok else 'fail'}, "
+        f"preflight={'ok' if preflight_ok else 'fail'}, "
+        f"HIR={hir_found}/8, tiers={tiers_found}/{len(tiers_required)} "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(30, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     cache = RepoCache(root)
@@ -2354,6 +2444,7 @@ def main() -> int:
         check_27_code_layout_placement_and_naming_ratchet,
         check_28_ws43_zero_junk_test_hygiene_and_conformance_ratchet,
         check_29_dependency_governance_and_workspace_inheritance,
+        check_30_rust0_mechanization_ssot_ratchet,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]

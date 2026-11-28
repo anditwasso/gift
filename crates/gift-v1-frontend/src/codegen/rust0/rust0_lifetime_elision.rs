@@ -421,7 +421,8 @@ fn render_fn_header(
     out
 }
 
-/// Inserts a lifetime into every unannotated `&` reference inside `ty`, preserving `'static`
+/// Inserts a lifetime into every unannotated `&` reference and anonymous `'_` lifetime slot
+/// (such as `Cow<'_, str>` or `std::borrow::Cow<'_, [u8]>`) inside `ty`, preserving `'static`
 /// and any existing explicit lifetime annotations.
 #[must_use]
 pub fn inject_lifetime_into_ref_ty(ty: &str, lifetime: &str) -> String {
@@ -438,13 +439,21 @@ pub fn inject_lifetime_into_ref_ty(ty: &str, lifetime: &str) -> String {
             while i < len && bytes[i].is_ascii_whitespace() {
                 i += 1;
             }
-            if i < len && bytes[i] == b'\'' {
+            if is_anonymous_lifetime_at(bytes, i) {
+                out.push_str(&ty[ws_start..i]);
+                out.push_str(lifetime);
+                i += 2;
+            } else if i < len && bytes[i] == b'\'' {
                 // Existing explicit lifetime (e.g. `'static` or `'a`): preserve verbatim.
                 out.push_str(&ty[ws_start..i]);
             } else {
                 out.push_str(lifetime);
                 out.push(' ');
             }
+        } else if is_anonymous_lifetime_at(bytes, i) {
+            // Anonymous lifetime slot inside generic types such as `Cow<'_, T>` -> `Cow<'a, T>`.
+            out.push_str(lifetime);
+            i += 2;
         } else {
             let ch = ty[i..].chars().next().unwrap_or(' ');
             out.push(ch);
@@ -453,6 +462,18 @@ pub fn inject_lifetime_into_ref_ty(ty: &str, lifetime: &str) -> String {
     }
 
     out.trim().to_string()
+}
+
+fn is_anonymous_lifetime_at(bytes: &[u8], idx: usize) -> bool {
+    let len = bytes.len();
+    if idx + 1 >= len || bytes[idx] != b'\'' || bytes[idx + 1] != b'_' {
+        return false;
+    }
+    let after = idx + 2;
+    if after < len && (is_ident_continue(bytes[after]) || bytes[after] == b'\'') {
+        return false;
+    }
+    true
 }
 
 fn is_explicitly_static_ref(ty: &str) -> bool {
@@ -470,9 +491,11 @@ fn contains_elided_reference(ty: &str) -> bool {
             while i < len && bytes[i].is_ascii_whitespace() {
                 i += 1;
             }
-            if i >= len || bytes[i] != b'\'' {
+            if i >= len || bytes[i] != b'\'' || is_anonymous_lifetime_at(bytes, i) {
                 return true;
             }
+        } else if is_anonymous_lifetime_at(bytes, i) {
+            return true;
         } else {
             i += 1;
         }
@@ -1406,5 +1429,76 @@ mod tests {
         live.insert(String::from("delim"), String::from("char"));
 
         assert_eq!(verify_cps_yield_static_boundary(&live), Ok(()));
+    }
+
+    #[test]
+    fn test_infer_cow_elided_single_input_and_explicit_multi_input() {
+        // Rule 2: single borrowed input -> keep `Cow<'_, str>` elided
+        let single = FnBorrowSig {
+            fn_name: String::from("normalize"),
+            params: vec![BorrowParam::shared("input", "&str")],
+            return_ty: Some(String::from("Cow<'_, str>")),
+            return_borrow_kind: BorrowKind::Shared,
+            return_provenance: BTreeSet::from([String::from("input")]),
+        };
+        let single_res = infer_fn_lifetimes(&single);
+        assert!(single_res.elided);
+        assert!(single_res.lifetime_params.is_empty());
+        assert_eq!(
+            single_res.rule_applied,
+            ElisionRuleApplied::Rule2SingleInputBorrow
+        );
+        assert_eq!(
+            single_res.rendered_signature,
+            "fn normalize(input: &str) -> Cow<'_, str>"
+        );
+
+        // Multi-input borrowed return -> synthesize `'a` into `Cow<'a, str>`
+        let multi = FnBorrowSig {
+            fn_name: String::from("pick_or_escape"),
+            params: vec![
+                BorrowParam::shared("lhs", "&str"),
+                BorrowParam::shared("rhs", "&str"),
+            ],
+            return_ty: Some(String::from("std::borrow::Cow<'_, str>")),
+            return_borrow_kind: BorrowKind::Owned,
+            return_provenance: BTreeSet::from([String::from("lhs"), String::from("rhs")]),
+        };
+        let multi_res = infer_fn_lifetimes(&multi);
+        assert!(!multi_res.elided);
+        assert_eq!(multi_res.lifetime_params, vec![String::from("'a")]);
+        assert_eq!(
+            multi_res.rule_applied,
+            ElisionRuleApplied::ExplicitMultiInputUnified
+        );
+        assert_eq!(
+            multi_res.rendered_signature,
+            "fn pick_or_escape<'a>(lhs: &'a str, rhs: &'a str) -> std::borrow::Cow<'a, str>"
+        );
+
+        // Preserves explicit `'static` on `Cow<'static, str>` while rewriting `Cow<'_, [u8]>`
+        assert_eq!(
+            inject_lifetime_into_ref_ty("Cow<'static, str>", "'a"),
+            "Cow<'static, str>"
+        );
+        assert_eq!(
+            inject_lifetime_into_ref_ty("Option<Cow<'_, [u8]>>", "'a"),
+            "Option<Cow<'a, [u8]>>"
+        );
+    }
+
+    #[test]
+    fn test_verify_cps_yield_static_boundary_rejects_cow_elided_lifetime() {
+        let mut live = BTreeMap::new();
+        live.insert(String::from("cached"), String::from("Cow<'_, str>"));
+        live.insert(String::from("static_cow"), String::from("Cow<'static, str>"));
+
+        let res = verify_cps_yield_static_boundary(&live);
+        assert!(res.is_err());
+        if let Err(errs) = res {
+            assert_eq!(errs.len(), 1);
+            assert!(errs[0].contains(ERR_CPS_NON_STATIC));
+            assert!(errs[0].contains("cached"));
+        }
     }
 }

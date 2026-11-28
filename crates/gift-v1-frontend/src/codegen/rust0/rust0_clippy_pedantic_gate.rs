@@ -5,9 +5,9 @@
 //! Wave Omega-Rust Track 6: Clippy Pedantic & `rustc -D warnings` Emitted Rust-0
 //! Quality Gate and Mechanical Auto-Fixer.
 //!
-//! Provides deterministic, comment- and string-aware static auditing across 16
+//! Provides deterministic, comment- and string-aware static auditing across 18
 //! mechanically verifiable Rust 2024 rules (`E-RUST0-PEDANTIC-001` through
-//! `E-RUST0-PEDANTIC-016`), alongside an idempotent mechanical auto-fixer for
+//! `E-RUST0-PEDANTIC-018`), alongside an idempotent mechanical auto-fixer for
 //! formatting, whitespace, doc-comment spacing, redundant trailing returns, and
 //! redundant `.collect::<Vec<_>>().into_iter()` round-trips.
 
@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Basis points scale representing a 100.00% clean audit score.
 pub const MAX_QUALITY_SCORE_BPS: u32 = 10_000;
 
-/// Canonical set of 16 mechanically verifiable Rust 2024 Clippy Pedantic and
+/// Canonical set of 18 mechanically verifiable Rust 2024 Clippy Pedantic and
 /// `rustc -D warnings` quality rules for emitted Rust-0 modules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ClippyLintRule {
@@ -33,7 +33,7 @@ pub enum ClippyLintRule {
     ZeroUnwrapOrExpect,
     /// Zero `transmute` or `transmute_copy` reinterpretation calls.
     ZeroTransmute,
-    /// Zero non-deterministic hash collections (`HashMap`, `HashSet`, `RandomState`, `DefaultHasher`).
+    /// Zero non-deterministic hashers (`RandomState`, `DefaultHasher`, or unseeded `HashMap`/`HashSet`).
     ZeroNonDetHash,
     /// Zero linear `.iter()`/`.into_iter()`/`.iter_mut()` + `.find(` scans.
     ZeroLinearIterFind,
@@ -53,11 +53,15 @@ pub enum ClippyLintRule {
     MissingMustUseOnPureFn,
     /// Zero floating-point types (`f32`, `f64`) or float literals in strict Zone A code.
     ZeroFloatInZoneA,
+    /// Zero blind cache-line alignment (`#[repr(align(64))]` / `#[repr(align(128))]`) on emitted Rust-0 types.
+    NoBlindCacheLineAlign,
+    /// Zero blanket `#[inline]` or `#[inline(always)]` attributes on emitted Rust-0 functions/methods.
+    NoBlanketInline,
 }
 
 impl ClippyLintRule {
-    /// All 16 rules in canonical evaluation order.
-    pub const ALL: [Self; 16] = [
+    /// All 18 rules in canonical evaluation order.
+    pub const ALL: [Self; 18] = [
         Self::ForbidUnsafeHeader,
         Self::ZeroUnsafeBlock,
         Self::ZeroAllowAttr,
@@ -74,6 +78,8 @@ impl ClippyLintRule {
         Self::EmptyLineAfterDocComment,
         Self::MissingMustUseOnPureFn,
         Self::ZeroFloatInZoneA,
+        Self::NoBlindCacheLineAlign,
+        Self::NoBlanketInline,
     ];
 
     /// Stable machine-readable diagnostic error code for this rule.
@@ -96,6 +102,8 @@ impl ClippyLintRule {
             Self::EmptyLineAfterDocComment => "E-RUST0-PEDANTIC-014",
             Self::MissingMustUseOnPureFn => "E-RUST0-PEDANTIC-015",
             Self::ZeroFloatInZoneA => "E-RUST0-PEDANTIC-016",
+            Self::NoBlindCacheLineAlign => "E-RUST0-PEDANTIC-017",
+            Self::NoBlanketInline => "E-RUST0-PEDANTIC-018",
         }
     }
 
@@ -119,6 +127,8 @@ impl ClippyLintRule {
             Self::EmptyLineAfterDocComment => "clippy::empty_line_after_doc_comments",
             Self::MissingMustUseOnPureFn => "clippy::must_use_candidate",
             Self::ZeroFloatInZoneA => "rust0::zero_float_in_zone_a",
+            Self::NoBlindCacheLineAlign => "rust0::no_blind_cacheline_align",
+            Self::NoBlanketInline => "rust0::no_blanket_inline",
         }
     }
 
@@ -149,7 +159,7 @@ impl ClippyLintRule {
             }
             Self::ZeroTransmute => "Emitted Rust-0 must not invoke `transmute` or `transmute_copy`",
             Self::ZeroNonDetHash => {
-                "Emitted Rust-0 must use deterministic `BTreeMap`/`BTreeSet` instead of hash maps/sets"
+                "Emitted Rust-0 must use deterministic `BTreeMap`/`BTreeSet` or fixed-seed `DetHashMap`/`DetHashSet` instead of randomized hashers"
             }
             Self::ZeroLinearIterFind => "Emitted Rust-0 must avoid linear iterator `.find(` scans",
             Self::BalancedDelimiters => {
@@ -173,6 +183,12 @@ impl ClippyLintRule {
             }
             Self::ZeroFloatInZoneA => {
                 "Zone A deterministic code must not contain floating-point types or literals"
+            }
+            Self::NoBlindCacheLineAlign => {
+                "Emitted Rust-0 must not apply blind `#[repr(align(64))]` or `#[repr(align(128))]` padding"
+            }
+            Self::NoBlanketInline => {
+                "Emitted Rust-0 must not emit blanket `#[inline]` or `#[inline(always)]` attributes"
             }
         }
     }
@@ -1627,7 +1643,7 @@ fn rewrite_redundant_return_line(raw_line: &str) -> Option<String> {
     None
 }
 
-/// Audits emitted Rust-0 source against all 16 Clippy Pedantic and
+/// Audits emitted Rust-0 source against all 18 Clippy Pedantic and
 /// `rustc -D warnings` rules, returning per-rule verdicts and exact
 /// `E-RUST0-PEDANTIC-*` diagnostics with zero comment/string false positives.
 #[must_use]
@@ -1745,17 +1761,36 @@ pub fn audit_emitted_rust0_pedantic(rust_source: &str, zone_a_strict: bool) -> P
         }
     }
 
-    // 7. ZeroNonDetHash
-    const NONDET_HASH_TYPES: [&str; 4] = ["HashMap", "HashSet", "RandomState", "DefaultHasher"];
+    // 7. ZeroNonDetHash (allows deterministic fixed-seed `DetHashMap`/`DetHashSet` or `with_hasher`)
+    const NONDET_HASHER_TYPES: [&str; 2] = ["RandomState", "DefaultHasher"];
+    let file_uses_with_hasher = stripped
+        .lines
+        .iter()
+        .any(|line| contains_ident_token(line, "with_hasher"));
     for (idx, line) in stripped.lines.iter().enumerate() {
-        for ty in NONDET_HASH_TYPES {
+        for ty in NONDET_HASHER_TYPES {
             if contains_ident_token(line, ty) {
                 push_violation(
                     ClippyLintRule::ZeroNonDetHash,
                     idx + 1,
-                    format!("forbidden non-deterministic hash type `{ty}` detected"),
-                    "replace with deterministic `BTreeMap` or `BTreeSet`",
+                    format!("forbidden non-deterministic hasher `{ty}` detected"),
+                    "use deterministic `BTreeMap`/`BTreeSet` (ordered) or fixed-seed `DetHashMap`/`DetHashSet` / `with_hasher` (unordered O(1))",
                 );
+            }
+        }
+        for ty in ["HashMap", "HashSet"] {
+            if contains_ident_token(line, ty) {
+                let compact = strip_inline_ws(line);
+                let unseeded_on_line = compact.contains("::new(")
+                    || compact.contains("::with_capacity(");
+                if unseeded_on_line || !file_uses_with_hasher {
+                    push_violation(
+                        ClippyLintRule::ZeroNonDetHash,
+                        idx + 1,
+                        format!("forbidden unseeded non-deterministic `{ty}` detected"),
+                        "use deterministic `BTreeMap`/`BTreeSet` (ordered) or fixed-seed `DetHashMap`/`DetHashSet` / `with_hasher` (unordered O(1))",
+                    );
+                }
             }
         }
     }
@@ -1766,7 +1801,7 @@ pub fn audit_emitted_rust0_pedantic(rust_source: &str, zone_a_strict: bool) -> P
             ClippyLintRule::ZeroLinearIterFind,
             line_no,
             "forbidden linear iterator `.find(` scan detected".to_owned(),
-            "use an indexed `BTreeMap::get` / `BTreeSet::contains` lookup instead of linear `.find(`",
+            "use an indexed `BTreeMap::get` / `DetHashMap::get` lookup instead of linear `.find(`",
         );
     }
 
@@ -1861,6 +1896,36 @@ pub fn audit_emitted_rust0_pedantic(rust_source: &str, zone_a_strict: bool) -> P
                     "use fixed-point integer arithmetic (`i64`/`i128` basis points) in Zone A",
                 );
             }
+        }
+    }
+
+    // 17. NoBlindCacheLineAlign
+    for (idx, line) in stripped.lines.iter().enumerate() {
+        let compact = strip_inline_ws(line);
+        if compact.contains("#[repr(align(64))]")
+            || compact.contains("#[repr(align(128))]")
+            || (compact.contains("#[repr(")
+                && (compact.contains("align(64)") || compact.contains("align(128)")))
+        {
+            push_violation(
+                ClippyLintRule::NoBlindCacheLineAlign,
+                idx + 1,
+                "forbidden blind cache-line alignment `#[repr(align(64/128))]` detected".to_owned(),
+                "remove blind cache-line padding on single-writer structs and use compact `#[repr(C)]` layout",
+            );
+        }
+    }
+
+    // 18. NoBlanketInline
+    for (idx, line) in stripped.lines.iter().enumerate() {
+        let compact = strip_inline_ws(line);
+        if compact.contains("#[inline]") || compact.contains("#[inline(always)]") {
+            push_violation(
+                ClippyLintRule::NoBlanketInline,
+                idx + 1,
+                "forbidden blanket `#[inline]` or `#[inline(always)]` attribute detected".to_owned(),
+                "remove blanket inline attributes and rely on rustc/LTO while preserving `#[must_use]`",
+            );
         }
     }
 
@@ -1974,11 +2039,11 @@ pub fn lookup_balance(accounts: &BTreeMap<u64, i128>, id: u64) -> i128 {
 ";
 
     #[test]
-    fn clean_rust0_module_passes_all_16_rules_with_perfect_score() {
+    fn clean_rust0_module_passes_all_18_rules_with_perfect_score() {
         let report = audit_emitted_rust0_pedantic(CLEAN_RUST0_MODULE, true);
         assert!(report.is_clean(), "violations: {:?}", report.violations);
-        assert_eq!(report.rules_evaluated, 16);
-        assert_eq!(report.rules_passed, 16);
+        assert_eq!(report.rules_evaluated, 18);
+        assert_eq!(report.rules_passed, 18);
         assert_eq!(report.rules_failed, 0);
         assert_eq!(report.score_bps, MAX_QUALITY_SCORE_BPS);
         assert!(report.failed_rules().is_empty());
@@ -2118,8 +2183,78 @@ pub fn ratio(x: f64) -> f64 {
             "relaxed violations: {:?}",
             relaxed_report.violations
         );
-        assert_eq!(relaxed_report.rules_evaluated, 15);
+        assert_eq!(relaxed_report.rules_evaluated, 17);
         assert_eq!(relaxed_report.score_bps, MAX_QUALITY_SCORE_BPS);
+    }
+
+    #[test]
+    fn deterministic_fixed_seed_hash_map_passes_while_random_state_fails() {
+        let clean_det = r#"#![forbid(unsafe_code)]
+
+use std::collections::HashMap;
+
+/// Looks up using fixed-seed O(1) map when ordering is not required.
+#[must_use]
+pub fn build_seeded<S: core::hash::BuildHasher>(hasher: S) -> HashMap<u64, i64, S> {
+    HashMap::with_hasher(hasher)
+}
+
+/// Uses canonical DetHashMap alias.
+#[must_use]
+pub fn lookup_det(m: &DetHashMap<u64, i64>, k: u64) -> i64 {
+    m.get(&k).copied().unwrap_or(0)
+}
+"#;
+        let report = audit_emitted_rust0_pedantic(clean_det, true);
+        assert!(report.is_clean(), "violations: {:?}", report.violations);
+
+        let bad_hasher = r#"#![forbid(unsafe_code)]
+
+use std::collections::hash_map::{DefaultHasher, RandomState};
+
+#[must_use]
+pub fn bad_seed() -> u64 {
+    let _s = RandomState::new();
+    let _h = DefaultHasher::new();
+    0
+}
+"#;
+        let bad_report = audit_emitted_rust0_pedantic(bad_hasher, true);
+        assert!(bad_report.failed_rules().contains(&ClippyLintRule::ZeroNonDetHash));
+        assert!(bad_report.error_codes().contains("E-RUST0-PEDANTIC-007"));
+    }
+
+    #[test]
+    fn blind_cacheline_align_and_blanket_inline_emit_exact_error_codes() {
+        let bad = concat!(
+            "#![forbid(unsafe_code)]
+",
+            "#[repr(C)]
+",
+            "#[repr(align(64))]
+",
+            "pub struct PaddedState { pub x: u64 }
+",
+            "#[must_use]
+",
+            "#[inline(always)]
+",
+            "pub fn hot(x: u64) -> u64 { x }
+",
+            "#[must_use]
+",
+            "#[inline]
+",
+            "pub fn warm(x: u64) -> u64 { x }
+",
+        );
+        let report = audit_emitted_rust0_pedantic(bad, true);
+        let failed = report.failed_rules();
+        let codes = report.error_codes();
+        assert!(failed.contains(&ClippyLintRule::NoBlindCacheLineAlign));
+        assert!(failed.contains(&ClippyLintRule::NoBlanketInline));
+        assert!(codes.contains("E-RUST0-PEDANTIC-017"));
+        assert!(codes.contains("E-RUST0-PEDANTIC-018"));
     }
 
     #[test]

@@ -72,12 +72,14 @@ struct EffectOpSig {
     ret_ty: String,
 }
 
-/// Mutable per-function lowering state (local `String` tracking & decimal scale alignment).
+/// Mutable per-function lowering state (local `String` tracking, decimal scale alignment,
+/// and flow-sensitive `T? -> T` narrowed `Option` bindings).
 #[derive(Default)]
 struct LowerState {
     local_string_vars: BTreeSet<String>,
     decimal_scales: BTreeMap<String, u8>,
     needs_decimal_rescale: bool,
+    narrowed_opt_vars: BTreeSet<String>,
 }
 
 /// Shared lowering context for emitting expressions and statements.
@@ -93,6 +95,8 @@ struct LowerCtx<'a> {
     borrowed_str_params: BTreeSet<String>,
     borrowed_vec_params: BTreeSet<String>,
     fn_returns_string: bool,
+    /// D4 AUTO_MECHANIZE: whether the enclosing function returns `Result<T, E>` (defaults to `false`).
+    fn_returns_result: bool,
     fn_effects: BTreeSet<String>,
     has_eff: bool,
     design_fields: BTreeSet<String>,

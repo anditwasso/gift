@@ -2,19 +2,159 @@
 // @spec(SPEC-M2)
 #![forbid(unsafe_code)]
 
-use crate::{BinOp, Block, Expr};
+use crate::{BinOp, Block, Expr, Stmt};
 
 use super::analyzer::{CallbackSite, RawPipeline};
 use super::ast_utils::render_expr;
 use super::closure_scanner::{extract_explicit_closure, unwrap_dyn_fn_box};
-use super::{FusedIterStage, IterStageKind, IterTerminalKind};
+use super::{FusedIterStage, FusionGateRejection, IterStageKind, IterTerminalKind};
 
 // ============================================================================
 // Pipeline Recognition & Loop Plan Rendering Helpers
 // ============================================================================
 
-pub(super) fn is_fusible_pipeline(raw: &RawPipeline) -> bool {
+fn is_known_impure_call(name: &str) -> bool {
+    matches!(
+        last_segment(name),
+        "push"
+            | "pop"
+            | "insert"
+            | "remove"
+            | "clear"
+            | "set"
+            | "write"
+            | "print"
+            | "println"
+            | "eprint"
+            | "eprintln"
+            | "log"
+            | "emit"
+            | "send"
+            | "panic"
+            | "for_each"
+            | "inspect"
+            | "mutate"
+            | "append"
+            | "extend"
+            | "swap"
+            | "drain"
+    )
+}
+
+fn is_block_pure_for_fusion(block: &Block) -> bool {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let { value, .. } | Stmt::Var { value, .. } | Stmt::Return { value, .. } => {
+                if !is_expr_pure_for_fusion(value) {
+                    return false;
+                }
+            }
+            Stmt::Assign { .. } => return false,
+            Stmt::For {
+                start, end, body, ..
+            } => {
+                if !is_expr_pure_for_fusion(start)
+                    || !is_expr_pure_for_fusion(end)
+                    || !is_block_pure_for_fusion(body)
+                {
+                    return false;
+                }
+            }
+            Stmt::Expr { expr, .. } => {
+                if !is_expr_pure_for_fusion(expr) {
+                    return false;
+                }
+            }
+        }
+    }
+    block
+        .tail
+        .as_deref()
+        .is_none_or(is_expr_pure_for_fusion)
+}
+
+/// Returns `true` iff `expr` is free of `Expr::Perform`, assignments, and known
+/// side-effecting calls so it is eligible for D5/D6 `GATED_MECHANIZE` fusion.
+pub(super) fn is_expr_pure_for_fusion(expr: &Expr) -> bool {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => true,
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => is_expr_pure_for_fusion(inner),
+        Expr::BinOp { lhs, rhs, .. } => {
+            is_expr_pure_for_fusion(lhs) && is_expr_pure_for_fusion(rhs)
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            is_expr_pure_for_fusion(cond)
+                && is_expr_pure_for_fusion(then_expr)
+                && is_expr_pure_for_fusion(else_expr)
+        }
+        Expr::Perform { .. } => false,
+        Expr::Call { name, args } => {
+            !is_known_impure_call(name) && args.iter().all(is_expr_pure_for_fusion)
+        }
+        Expr::RecordLit { fields, .. } => fields.iter().all(|(_, v)| is_expr_pure_for_fusion(v)),
+        Expr::FieldAccess { target, .. } => is_expr_pure_for_fusion(target),
+        Expr::Match { scrutinee, arms } => {
+            is_expr_pure_for_fusion(scrutinee)
+                && arms.iter().all(|arm| is_expr_pure_for_fusion(&arm.body))
+        }
+        Expr::Block(blk) => is_block_pure_for_fusion(blk),
+    }
+}
+
+/// Evaluates the D5/D6 `GATED_MECHANIZE` fusion gate on a candidate pipeline.
+/// Rejects short-circuiting stages (`Take`, `Any`, `All`), `FlatMap`, `ForEach`,
+/// and any impure source or callback expressions.
+pub(super) fn check_pipeline_fusion_gate(raw: &RawPipeline) -> Result<(), FusionGateRejection> {
+    for stage in &raw.stages {
+        match stage.kind {
+            IterStageKind::Take | IterStageKind::Any | IterStageKind::All => {
+                return Err(FusionGateRejection::ShortCircuitingStage);
+            }
+            IterStageKind::FlatMap => {
+                return Err(FusionGateRejection::UnsupportedFlatMap);
+            }
+            IterStageKind::ForEach => {
+                return Err(FusionGateRejection::ImpureEffect);
+            }
+            IterStageKind::Filter
+            | IterStageKind::FilterMap
+            | IterStageKind::Map
+            | IterStageKind::Skip
+            | IterStageKind::Fold
+            | IterStageKind::Sum
+            | IterStageKind::Count
+            | IterStageKind::Collect => {}
+        }
+    }
+    if let Some(src) = &raw.source_ast
+        && !is_expr_pure_for_fusion(src)
+    {
+        return Err(FusionGateRejection::ImpureEffect);
+    }
+    for cb in &raw.callback_exprs {
+        if !is_expr_pure_for_fusion(&cb.expr) {
+            return Err(FusionGateRejection::ImpureEffect);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn is_candidate_pipeline(raw: &RawPipeline) -> bool {
     raw.stages.len() >= 2 || (raw.has_pipe_syntax && !raw.stages.is_empty())
+}
+
+pub(super) fn is_fusible_pipeline(raw: &RawPipeline) -> bool {
+    is_candidate_pipeline(raw) && check_pipeline_fusion_gate(raw).is_ok()
 }
 
 pub(super) fn last_segment(name: &str) -> &str {
