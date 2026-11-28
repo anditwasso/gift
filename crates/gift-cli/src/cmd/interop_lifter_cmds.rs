@@ -13,7 +13,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
@@ -48,26 +47,8 @@ const USAGE_SYNC_UPSTREAM: &str =
 /// Maximum input file size accepted by CLI file readers (8 MiB).
 const MAX_INPUT_BYTES: u64 = 8 * 1024 * 1024;
 
-fn read_to_string_bounded(path: &Path) -> Result<String, String> {
-    let meta = fs::metadata(path).map_err(|err| format!("{err}"))?;
-    if meta.len() > MAX_INPUT_BYTES {
-        return Err(format!(
-            "file exceeds maximum input limit of {MAX_INPUT_BYTES} bytes ({} bytes)",
-            meta.len()
-        ));
-    }
-    let file = fs::File::open(path).map_err(|err| format!("{err}"))?;
-    let mut limited = file.take(MAX_INPUT_BYTES + 1);
-    let mut buf = Vec::new();
-    limited
-        .read_to_end(&mut buf)
-        .map_err(|err| format!("{err}"))?;
-    if buf.len() as u64 > MAX_INPUT_BYTES {
-        return Err(format!(
-            "file exceeds maximum input limit of {MAX_INPUT_BYTES} bytes"
-        ));
-    }
-    String::from_utf8(buf).map_err(|err| format!("invalid UTF-8: {err}"))
+fn read_to_string_bounded_with_limit(path: &Path, max_bytes: u64) -> Result<String, String> {
+    crate::read_file_to_string_bounded(path, max_bytes)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,7 +298,7 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
                 return 1;
             }
             let src_path = repo_root.join(&unit.rel_path);
-            let source = match read_to_string_bounded(&src_path) {
+            let source = match read_to_string_bounded_with_limit(&src_path, MAX_INPUT_BYTES) {
                 Ok(text) => text,
                 Err(err) => {
                     eprintln!("E-IO-READ: failed to read `{}`: {err}", src_path.display());
@@ -473,7 +454,7 @@ pub fn cmd_compare_repo(args: &[String]) -> i32 {
         }
     };
 
-    let raw = match read_to_string_bounded(Path::new(&opts.corpus_json)) {
+    let raw = match read_to_string_bounded_with_limit(Path::new(&opts.corpus_json), MAX_INPUT_BYTES) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.corpus_json);
@@ -589,7 +570,7 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         }
     };
 
-    let map_json = match read_to_string_bounded(Path::new(&opts.map_path)) {
+    let map_json = match read_to_string_bounded_with_limit(Path::new(&opts.map_path), MAX_INPUT_BYTES) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.map_path);
@@ -608,7 +589,7 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         }
     };
 
-    let trace_raw = match read_to_string_bounded(Path::new(&opts.trace_file)) {
+    let trace_raw = match read_to_string_bounded_with_limit(Path::new(&opts.trace_file), MAX_INPUT_BYTES) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.trace_file);
@@ -732,7 +713,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
         }
     };
 
-    let spec_raw = match read_to_string_bounded(Path::new(&opts.query_path)) {
+    let spec_raw = match read_to_string_bounded_with_limit(Path::new(&opts.query_path), MAX_INPUT_BYTES) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.query_path);
@@ -749,7 +730,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
     };
 
     if let Some(resp_path) = opts.response_path.as_deref() {
-        let raw_stdout = match read_to_string_bounded(Path::new(resp_path)) {
+        let raw_stdout = match read_to_string_bounded_with_limit(Path::new(resp_path), MAX_INPUT_BYTES) {
             Ok(text) => text,
             Err(err) => {
                 eprintln!("E-IO-READ: failed to read `{resp_path}`: {err}");
@@ -890,7 +871,7 @@ pub fn cmd_holes_triage(args: &[String]) -> i32 {
         }
     };
 
-    let raw = match read_to_string_bounded(Path::new(&opts.holes_json)) {
+    let raw = match read_to_string_bounded_with_limit(Path::new(&opts.holes_json), MAX_INPUT_BYTES) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.holes_json);
@@ -994,7 +975,7 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
         }
     };
 
-    let raw = match read_to_string_bounded(Path::new(&opts.manifest_json)) {
+    let raw = match read_to_string_bounded_with_limit(Path::new(&opts.manifest_json), MAX_INPUT_BYTES) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.manifest_json);

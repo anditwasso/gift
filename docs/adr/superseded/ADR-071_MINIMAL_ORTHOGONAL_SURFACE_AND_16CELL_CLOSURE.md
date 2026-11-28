@@ -1,7 +1,7 @@
 ---
 id: ADR-071
 status: partially-superseded
-superseded_by: ADR-072 (Class B keyword expansion only; all 8 Class A LL(1)/soundness fixes retained)
+superseded_by: ADR-072, ADR-074 (Class B keyword expansion only; all 8 Class A LL(1)/soundness fixes retained)
 cell: I1..I5->O1..O4/LL1-Closure
 discipline: PL/Surface-Grammar-Orthogonality
 axis: Minimal-Orthogonal-Surface-16Cell-Closure
@@ -9,13 +9,13 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 
 # ADR-071：极简正交表层文法、零语义重载契约与 16 单元闭环锁定
 
-> **状态修订说明（2026-11-27）**：[`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 已正式**取代本裁决的 Class B 词汇扩张部分**（28 全局保留关键字及 6 顶层关键字扩张），将表层词表收束为与活体 Rust 前端 100% 对齐的外科手术式自举表层 `14+3+2`；同时**完整保留本裁决的全部 8 项 Class A LL(1) 闭环与健全性修复**（零 `;` / 零 `/*` 与 `FE-02` 4 律续行、严格 ASCII 标识符与单前导 `_` 私有、`{ ... }` 100% 块独占与 `Type(..base, f: v)` 更新、严格 `LValue` 句法限定、0 冲突闭合 LL(1) 文法、`DecLit`/`SciLit`/`min` vs SI `m` 与闭合定界符锚定去缩进、`Outcome<T, E>` 与证据格交运算 $\sqcap$，以及 `SH-1`–`SH-20` 自举健全性闭环）。
+> **状态修订说明（2026-11-27）**：[`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 已正式**取代本裁决的 Class B 词汇扩张部分**（28 全局保留关键字及 6 顶层关键字扩张），将表层词表收束为与活体 Rust 前端 100% 对齐的外科手术式自举表层 `16+4+2=22`；同时**完整保留本裁决的全部 8 项 Class A LL(1) 闭环与健全性修复**（零 `;` / 零 `/*` 与 `FE-02` 4 律续行、严格 ASCII 标识符与单前导 `_` 私有、`{ ... }` 100% 块独占与 `Type(..base, f: v)` 更新、严格 `LValue` 句法限定、0 冲突闭合 LL(1) 文法、`DecLit`/`SciLit`/`min` vs SI `m` 与闭合定界符锚定去缩进、`Outcome<T, E>` 与证据格交运算 $\sqcap$，以及 `SH-1`–`SH-20` 自举健全性闭环）。
 
-- **状态**：`部分取代（Partially Superseded by ADR-072：保留 Class A 8 项 LL(1)/健全性修复，取代 Class B 28 词扩张）`
+- **状态**：`部分取代（Partially Superseded by ADR-072 / ADR-074：保留 Class A 8 项 LL(1)/健全性修复，取代 Class B 28 词扩张）`
 - **日期**：2026-11-27
 - **裁决范围**：[`docs/spec/ref/grammar.ebnf`](../../spec/ref/grammar.ebnf)、[`scripts/check_ll1_grammar.py`](../../../scripts/check_ll1_grammar.py)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../../spec/M2_SYNTAX_CST_FMT.md)、[`docs/spec/M3_SCOPE_MODULE_EDITION.md`](../../spec/M3_SCOPE_MODULE_EDITION.md)、[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../../spec/M4_SEMANTICS_TYPES_PROOFS.md)、[`proofs/lean4/Gift.lean`](../../../proofs/lean4/Gift.lean)
 - **前序承接**：[`ADR-056`](../ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md)、[`ADR-057`](../ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md)、[`ADR-058`](../ADR-058_FE03_LEXICAL_ZERO_SHADOW_ENTITY_LOCALITY.md)、[`ADR-063`](../ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)、[`ADR-067`](../ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)、[`ADR-068`](./ADR-068_SINGLE_SURFACE_NO_LEGACY.md)、[`ADR-070`](../ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)
-- **后续取代**：[`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
+- **后续取代**：[`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
 
 ## 1. 背景与问题陈述
 
@@ -29,7 +29,7 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 
 ## 2. 顶层六正交原语（Top-Level Orthogonal Basis）
 
-> 注：本节 Class B 顶层关键字扩张已由 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §1–§2 取代并收束为外科手术式 `14+3+2`；保留下表作为历史裁决记录。
+> 注：本节 Class B 顶层关键字扩张已由 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §1–§2 与 [`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 取代并收束为外科手术式 `16+4+2=22`；保留下表作为历史裁决记录。
 
 所有顶层声明均可选前置 `pub` 导出修饰符，其核心声明空间严格收束为以下 **6 个正交关键字**（`FIRST` 集合两两互斥）：
 
@@ -94,7 +94,7 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 
 ## 6. 知识图谱关联边（Knowledge Graph Edges）
 
-- `[superseded_in_part_by]` $\to$ [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（取代 Class B 28 词扩张；完整保留 Class A 8 项 LL(1) 与健全性修复）
+- `[superseded_in_part_by]` $\to$ [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)（取代 Class B 28 词扩张并收束至 `16+4+2=22` 词；完整保留 Class A 8 项 LL(1) 与健全性修复）
 - `[supersedes]` $\to$ [`ADR-063`](../ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)（表层文法产生式部分，继承其 16 单元闭环公理）
 - `[refines]` $\to$ [`ADR-067`](../ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)（将帕累托拐点 `P-1`–`P-10` 映射至 `Gift59`–`Gift64` 形式化闭环）
 - `[refines]` $\to$ [`docs/spec/M2_SYNTAX_CST_FMT.md`](../../spec/M2_SYNTAX_CST_FMT.md)

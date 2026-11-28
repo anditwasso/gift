@@ -15,6 +15,7 @@
 //!   via [`generate_hidden_cargo_workspace`] (`TargetProfile::Dst` automatically switches
 //!   all host ports to `SimHostAdapter` so users never hand-author `Cargo.toml`).
 
+pub use crate::control_plane_rt::OpsRuntimeLimits;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write};
@@ -996,6 +997,26 @@ pub fn generate_hidden_cargo_workspace(
     manifest: &GiftManifest,
     required_ports: &[RequiredPort],
 ) -> Result<GeneratedBuildRoot, Vec<CoherenceError>> {
+    generate_hidden_cargo_workspace_with_limits(
+        manifest,
+        required_ports,
+        &OpsRuntimeLimits::defaults(),
+    )
+}
+
+/// Generates `.gift-build/Cargo.toml` and `.gift-build/src/host_bind.rs` using explicit
+/// [`OpsRuntimeLimits`] after enforcing the Class 1 K8s graceful shutdown budget invariant.
+pub fn generate_hidden_cargo_workspace_with_limits(
+    manifest: &GiftManifest,
+    required_ports: &[RequiredPort],
+    limits: &OpsRuntimeLimits,
+) -> Result<GeneratedBuildRoot, Vec<CoherenceError>> {
+    if let Err(err) = limits.validate_k8s_grace_budget() {
+        return Err(vec![CoherenceError::InvalidManifest {
+            field: "limits.ops".to_string(),
+            reason: err.to_string(),
+        }]);
+    }
     verify_port_coherence(manifest, required_ports)?;
 
     // Build deterministic port -> binding map limited strictly to required_ports (effect pruning).
@@ -1050,7 +1071,7 @@ pub fn generate_hidden_cargo_workspace(
     }
 
     let cargo_toml = render_cargo_toml(manifest, &merged_deps);
-    let host_bind_rs = render_host_bind_rs(manifest, &active_bindings);
+    let host_bind_rs = render_host_bind_rs(manifest, &active_bindings, limits);
 
     let mut hasher = blake3::Hasher::new();
     hasher.update(COMPOSITION_ROOT_DIGEST_DOMAIN);
@@ -1185,27 +1206,27 @@ fn render_cargo_toml(manifest: &GiftManifest, deps: &BTreeMap<String, MergedDepe
     out
 }
 
-fn default_adapter_timeout_ms(zone: PortZone, capability: &str) -> u64 {
+fn adapter_timeout_ms(zone: PortZone, capability: &str, limits: &OpsRuntimeLimits) -> u64 {
     match zone {
-        PortZone::ZoneA => 0,
-        PortZone::ZoneB => 1_000,
+        PortZone::ZoneA => limits.adapter_timeout_zone_a_ms,
+        PortZone::ZoneB => limits.adapter_timeout_zone_b_ms,
         PortZone::ZoneC => match capability {
-            "std.db" | "std.cdc" => 5_000,
-            "std.http" | "std.net" | "std.ai" => 10_000,
-            "std.env" | "std.observe" => 500,
-            _ => 3_000,
+            "std.db" | "std.cdc" => limits.adapter_timeout_zone_c_db_ms,
+            "std.http" | "std.net" | "std.ai" => limits.adapter_timeout_zone_c_net_ms,
+            "std.env" | "std.observe" => limits.adapter_timeout_zone_c_fast_ms,
+            _ => limits.adapter_timeout_zone_c_default_ms,
         },
     }
 }
 
-fn default_adapter_max_retries(zone: PortZone, capability: &str) -> u8 {
+fn adapter_max_retries(zone: PortZone, capability: &str, limits: &OpsRuntimeLimits) -> u8 {
     match zone {
-        PortZone::ZoneA => 0,
-        PortZone::ZoneB => 1,
+        PortZone::ZoneA => limits.adapter_max_retries_zone_a,
+        PortZone::ZoneB => limits.adapter_max_retries_zone_b,
         PortZone::ZoneC => match capability {
-            "std.http" | "std.net" | "std.db" | "std.cdc" => 3,
-            "std.ai" | "std.search" | "std.analytics" => 2,
-            _ => 1,
+            "std.http" | "std.net" | "std.db" | "std.cdc" => limits.adapter_max_retries_zone_c_io,
+            "std.ai" | "std.search" | "std.analytics" => limits.adapter_max_retries_zone_c_query,
+            _ => limits.adapter_max_retries_zone_c_default,
         },
     }
 }
@@ -1589,6 +1610,7 @@ fn emit_coordinator_report_types(out: &mut String) {
 fn render_host_bind_rs(
     manifest: &GiftManifest,
     active_bindings: &BTreeMap<&str, &PortBinding>,
+    limits: &OpsRuntimeLimits,
 ) -> String {
     let is_no_std = manifest.profile.is_no_std();
     let is_dst = manifest.profile.is_dst();
@@ -2210,8 +2232,8 @@ fn render_host_bind_rs(
 ",
         );
         for (port_name, binding) in active_bindings {
-            let timeout_ms = default_adapter_timeout_ms(binding.zone, &binding.capability);
-            let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
+            let timeout_ms = adapter_timeout_ms(binding.zone, &binding.capability, limits);
+            let max_retries = adapter_max_retries(binding.zone, &binding.capability, limits);
             out.push_str("            ");
             push_sanitized_rust_ident(&mut out, port_name);
             let _ = write!(
@@ -2246,8 +2268,8 @@ fn render_host_bind_rs(
 ",
         );
         for (port_name, binding) in active_bindings {
-            let timeout_ms = default_adapter_timeout_ms(binding.zone, &binding.capability);
-            let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
+            let timeout_ms = adapter_timeout_ms(binding.zone, &binding.capability, limits);
+            let max_retries = adapter_max_retries(binding.zone, &binding.capability, limits);
             out.push_str("            ");
             push_sanitized_rust_ident(&mut out, port_name);
             let _ = write!(
@@ -2282,8 +2304,8 @@ fn render_host_bind_rs(
 ",
         );
         for (port_name, binding) in active_bindings {
-            let timeout_ms = default_adapter_timeout_ms(binding.zone, &binding.capability);
-            let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
+            let timeout_ms = adapter_timeout_ms(binding.zone, &binding.capability, limits);
+            let max_retries = adapter_max_retries(binding.zone, &binding.capability, limits);
             out.push_str("            ");
             push_sanitized_rust_ident(&mut out, port_name);
             let _ = write!(
@@ -2909,5 +2931,36 @@ mod tests {
         assert!(src.contains("impl HttpTransportPort for ReqwestHttpAdapter"));
         assert!(src.contains("pub trait MonotonicClockPort"));
         assert!(src.contains("impl MonotonicClockPort for JiffClockAdapter"));
+    }
+
+    #[test]
+    fn composition_root_respects_custom_ops_runtime_limits_and_k8s_grace_gate() {
+        let mut manifest = GiftManifest::new("ops-param-host", "1.0.0", TargetProfile::Server);
+        assert!(manifest.bind_default("std.http"));
+        assert!(manifest.bind_default("std.db"));
+
+        let required = vec![
+            RequiredPort::new("std.http", "std.http", PortZone::ZoneC),
+            RequiredPort::new("std.db", "std.db", PortZone::ZoneC),
+        ];
+
+        let mut custom_limits = OpsRuntimeLimits::default();
+        custom_limits.adapter_timeout_zone_c_net_ms = 12_500;
+        custom_limits.adapter_timeout_zone_c_db_ms = 7_500;
+        custom_limits.adapter_max_retries_zone_c_io = 5;
+
+        let root =
+            generate_hidden_cargo_workspace_with_limits(&manifest, &required, &custom_limits)
+                .expect("valid custom OpsRuntimeLimits must succeed");
+        assert!(root.host_bind_rs.contains("timeout_ms: 12500, max_retries: 5"));
+        assert!(root.host_bind_rs.contains("timeout_ms: 7500, max_retries: 5"));
+
+        // Violating Class 1 K8s graceful shutdown budget must fail closed.
+        let mut bad_limits = custom_limits;
+        bad_limits.k8s_termination_grace_secs = 20;
+        let errs = generate_hidden_cargo_workspace_with_limits(&manifest, &required, &bad_limits)
+            .expect_err("invalid K8s grace budget must be rejected");
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code(), ERR_M6_INVALID_MANIFEST);
     }
 }

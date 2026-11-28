@@ -8,8 +8,8 @@ axis: Conflict-Resolution
 
 # ADR-066：全仓真理对齐、设计冲突权衡与遗留资产分层收口
 
-- **状态**：`已采纳（Mainline 唯一真相；工作区退役后续已由 ADR-070 完成，v1.0 表层收敛见 ADR-071）`
-- **日期**：2026-11-26（2026-11-27 对齐 11-Crate 宪法基线与 `ADR-070`/`ADR-071`）
+- **状态**：`已采纳（Mainline 唯一真相；工作区退役后续已由 ADR-070 完成，v1.0 表层收敛见 ADR-072 / ADR-074）`
+- **日期**：2026-11-26（2026-11-27 对齐 11-Crate 宪法基线与 `ADR-070`/`ADR-072`/`ADR-074`）
 - **裁决范围**：`docs/`、`crates/`、`proofs/lean4/`、`.github/`、`config/`、`BOUNDARY_MANIFEST.json`（历史 `legacy/` 与 `schema/` 已按 [`ADR-070`](ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 物理退役）
 
 ---
@@ -27,7 +27,7 @@ axis: Conflict-Resolution
 ### 冲突 1：表层语法定型（`12+3` / `48 LL(1)` / 双模式 `:` vs `14+3+2` / `<=44 LL(1)` / 单一 `{ ... }`）
 - **冲突来源**：早期 `v2.0` 工程文档（早期版本总账、`REQUIREMENTS_TRACEABILITY_MATRIX.md`、`ARCHITECTURE_STANDARD.md` 及重复旧 Lean 文件 `Gift14_Omega48_LL1MachineCheck.lean`）主张 `12+3` 关键词、`48` 条 LL(1) 产生式与双模式 `{ ... }` / `:` 缩进。
 - **代码与形式证明实测真相**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`grammar.ebnf`](../spec/ref/grammar.ebnf)、[`proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean) 与 `crates/gift-v1-frontend` 冻结的活体实现为 **`14` 全局 + `3` 上下文 + `2` 循环（共 `19`）关键词**、**单一 `{ ... }` 块定界**、**`<-` 唯一状态跃迁**及 **$\le 44$ 条严格 LL(1) 产生式**（`ll1ConflictCount = 0`）。
-- **裁决结果**：以现役活体实现与 Lean `4.36.0` 机检证明为准；删除 `docs/generated/lean4_omega_bridge/` 过期重复 Lean 文件，全面修正 `docs/generated/` 中矛盾数字与断链；统一 v1.0 极简正交表层与 16 格封闭证明收敛进一步由 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）承接锁定。
+- **裁决结果**：以现役活体实现与 Lean `4.36.0` 机检证明为准；删除 `docs/generated/lean4_omega_bridge/` 过期重复 Lean 文件，全面修正 `docs/generated/` 中矛盾数字与断链；统一 v1.0 极简正交表层与 16 格封闭证明收敛进一步由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 承接锁定（最终收敛为 `22` 关键字与 `150` 条零冲突 LL(1) 产生式）。
 
 ### 冲突 2：Workspace Crate 数量与拓扑（`9 Crates` / 规划中的 `gift-diagrams`/`gift-conformance` / 历史 `12` 个 Crate vs `Cargo.toml` 现役 `11` 个 Crate）
 - **冲突来源**：历史 `ARCHITECTURE_STANDARD.md` 曾写 `9-Crate`；过渡期清单曾将规划中的 `gift-diagrams`、`gift-conformance` 写成既成事实；合仓初期工作区曾短暂保留第 12 个冻结兼容核 `gift-author-kernel`。
@@ -54,4 +54,4 @@ axis: Conflict-Resolution
 
 1. 活跃规范、ADR、工程图谱、Lean `4.36.0` 证明（`57` 模块 0 `sorry`）与 **`11` 个现役 Rust 2024 Crate** 在关键数字上与 [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 及根目录 [`Cargo.toml`](../../Cargo.toml) 完全闭合一致，消除跨文档矛盾；
 2. `giftc docs-sync --verify-ssot .` 与 `scripts/check_ssot.py` 共同守门全仓 Markdown 断链检查，硬约束 `broken_active_links == 0` 与全仓零非 ASCII 路径；
-3. 在不丢失自托管控制面与历史设计追溯的前提下（Git 历史完整留存），彻底清除活跃工作树中的 `gift-author-kernel`、`schema/` 与 `legacy/` 残留，确保全仓纯 Rust/Lean 构建与校验零失步，并平稳衔接 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）。
+3. 在不丢失自托管控制面与历史设计追溯的前提下（Git 历史完整留存），彻底清除活跃工作树中的 `gift-author-kernel`、`schema/` 与 `legacy/` 残留，确保全仓纯 Rust/Lean 构建与校验零失步，并平稳衔接 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)（`22` 关键字、`150` 条 LL(1) 产生式）。

@@ -697,14 +697,14 @@ fn wire_types_matches_wire_formats_schema_json_byte_for_byte() {
             .get("tcb_sha256_count")
             .expect("missing 'tcb_sha256_count'")
             .as_u64(),
-        11
+        12
     );
     assert_eq!(
         registry
             .get("non_tcb_blake3_count")
             .expect("missing 'non_tcb_blake3_count'")
             .as_u64(),
-        11
+        10
     );
 
     let domains = registry
@@ -828,6 +828,6 @@ fn wire_types_matches_wire_formats_schema_json_byte_for_byte() {
     }
 
     assert_eq!(seen_tags.len(), 22);
-    assert_eq!(sha256_count, 11);
-    assert_eq!(blake3_count, 11);
+    assert_eq!(sha256_count, 12);
+    assert_eq!(blake3_count, 10);
 }

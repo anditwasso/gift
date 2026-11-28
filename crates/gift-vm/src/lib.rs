@@ -23,6 +23,36 @@ pub const GFVM1_FORMAT_VERSION: u8 = 1;
 
 /// Maximum permitted AST nesting depth for `ArithExpr` evaluation, WCF bound
 /// calculation, and bytecode compilation (prevents stack exhaustion).
+/// Class 2 configurable VM limits (`gift.toml [limits.vm]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmLimits {
+    pub default_fuel: u64,
+    pub max_expr_depth: usize,
+    pub default_mem_cells: usize,
+    pub max_mem_cells: usize,
+    pub max_instructions: usize,
+}
+
+impl Default for VmLimits {
+    fn default() -> Self {
+        Self {
+            default_fuel: 100_000,
+            max_expr_depth: MAX_EXPR_DEPTH,
+            default_mem_cells: DEFAULT_VM_MEM_CELLS,
+            max_mem_cells: MAX_VM_MEM_CELLS,
+            max_instructions: MAX_GFVM1_INSTRUCTIONS,
+        }
+    }
+}
+
+/// Structured host yield descriptor for deterministic Zone B/C boundary replay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostYieldRequest {
+    pub effect_name: String,
+    pub op_name: String,
+    pub payload: Vec<u8>,
+}
+
 pub const MAX_EXPR_DEPTH: usize = 128;
 
 /// Default bounded linear memory size (in `i128` cells) for [`vm_run`].

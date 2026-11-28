@@ -5,8 +5,8 @@
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -15,33 +15,45 @@ use serde::{Deserialize, Serialize};
 use crate::migrate_v24::{CstToken, TokenKind, TriviaKind, tokenize_lossless};
 use crate::ssot_sync_v27::{SsotSyncConfig, SyncMode, run_ssot_sync};
 
-/// Gift 宪法锁定格式化参数（零配置）
+/// 默认格式化参数（可通过 [`FmtConfig`] 覆盖，默认兼容原值）
 pub const FMT_MAX_WIDTH: usize = 100;
 pub const FMT_INDENT_SPACES: usize = 2;
+
+/// Default target-derived stack frame bound in bytes (16 KiB compatibility default).
+pub const DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES: usize = 16_384;
 
 /// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 
-fn read_bounded_utf8(path: &Path) -> io::Result<String> {
-    let file = File::open(path)?;
-    let mut bytes = Vec::new();
-    file.take((MAX_FILE_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "file `{}` exceeds maximum allowed size of {} bytes",
-                path.display(),
-                MAX_FILE_BYTES
-            ),
-        ));
+/// 可配置的格式化与有界读取参数（默认值严格兼容原行为）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FmtConfig {
+    pub max_width: usize,
+    pub indent_spaces: usize,
+    pub max_file_bytes: u64,
+    /// Target-derived stack frame bound in bytes (defaults to `DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES`).
+    pub target_derived_stack_bound_bytes: usize,
+}
+
+impl Default for FmtConfig {
+    fn default() -> Self {
+        Self {
+            max_width: FMT_MAX_WIDTH,
+            indent_spaces: FMT_INDENT_SPACES,
+            max_file_bytes: MAX_FILE_BYTES as u64,
+            target_derived_stack_bound_bytes: DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES,
+        }
     }
-    String::from_utf8(bytes).map_err(|err| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("file `{}` is not valid UTF-8: {err}", path.display()),
-        )
+}
+
+fn read_bounded_utf8_with_limit(path: &Path, max_bytes: u64) -> io::Result<String> {
+    crate::read_file_to_string_bounded(path, max_bytes).map_err(|err| {
+        let kind = if err.starts_with("E-IO-OPEN:") {
+            io::ErrorKind::NotFound
+        } else {
+            io::ErrorKind::InvalidData
+        };
+        io::Error::new(kind, err)
     })
 }
 
@@ -170,8 +182,13 @@ pub fn extract_tokens_and_trivia(src: &str) -> (Vec<CstToken>, TriviaMap) {
     (semantic, trivia_map)
 }
 
-/// 执行确定性单格式输出（100 列上限、2 空格缩进、保留侧车 `TriviaMap` 注释）
+/// 执行确定性单格式输出（使用默认 [`FmtConfig`]：100 列上限、2 空格缩进、保留侧车 `TriviaMap` 注释）
 pub fn format_gift_source(src: &str) -> FmtResult {
+    format_gift_source_with_config(src, FmtConfig::default())
+}
+
+/// 使用显式 [`FmtConfig`] 执行确定性格式化（允许覆盖列宽与缩进参数）
+pub fn format_gift_source_with_config(src: &str, cfg: FmtConfig) -> FmtResult {
     let normalized = src.replace("\r\n", "\n");
     let (tokens, trivia_map) = extract_tokens_and_trivia(&normalized);
     let preserved_comments: usize = trivia_map
@@ -185,8 +202,10 @@ pub fn format_gift_source(src: &str) -> FmtResult {
     let mut col: usize = 0;
     let mut line_start = true;
 
+    let indent_spaces = cfg.indent_spaces;
+    let max_width = cfg.max_width;
     let push_indent = |buf: &mut String, lvl: usize, c: &mut usize| {
-        let spaces = lvl * FMT_INDENT_SPACES;
+        let spaces = lvl * indent_spaces;
         for _ in 0..spaces {
             buf.push(' ');
         }
@@ -260,9 +279,9 @@ pub fn format_gift_source(src: &str) -> FmtResult {
             push_indent(&mut out, indent, &mut col);
             line_start = false;
         } else if i > 0 && needs_space_between(&tokens[i - 1], tok) {
-            // 超过 100 列时在逗号或二元运算符处确定性折行
+            // 超过配置列宽时在逗号或二元运算符处确定性折行
             let projected = col + 1 + tok.text.len();
-            if projected > FMT_MAX_WIDTH
+            if projected > max_width
                 && matches!(tokens[i - 1].text.as_str(), "," | "=>" | "<-" | "&&" | "||")
             {
                 out.push('\n');
@@ -360,10 +379,19 @@ fn needs_space_between(prev: &CstToken, cur: &CstToken) -> bool {
     true
 }
 
-/// 格式化文件（`check_only = true` 用于 CI 硬门禁）
+/// 格式化文件（`check_only = true` 用于 CI 硬门禁，使用默认 [`FmtConfig`]）
 pub fn run_fmt_file(path: &Path, check_only: bool) -> io::Result<FmtResult> {
-    let raw = read_bounded_utf8(path)?;
-    let res = format_gift_source(&raw);
+    run_fmt_file_with_config(path, check_only, FmtConfig::default())
+}
+
+/// 使用显式 [`FmtConfig`] 格式化文件（允许覆盖列宽、缩进与有界读取上限）
+pub fn run_fmt_file_with_config(
+    path: &Path,
+    check_only: bool,
+    cfg: FmtConfig,
+) -> io::Result<FmtResult> {
+    let raw = read_bounded_utf8_with_limit(path, cfg.max_file_bytes)?;
+    let res = format_gift_source_with_config(&raw, cfg);
     if res.changed && !check_only {
         reject_symlink_target(path)?;
         let tmp = path.with_extension("gift.fmt");
@@ -613,7 +641,7 @@ fn check_repro_environment(repo_root: &Path) -> DoctorCheck {
             ),
         };
     }
-    let content = read_bounded_utf8(&tc).unwrap_or_default();
+    let content = read_bounded_utf8_with_limit(&tc, MAX_FILE_BYTES as u64).unwrap_or_default();
     if content.contains("\"stable\"") || content.contains("\"nightly\"") {
         return DoctorCheck {
             id: "repro.toolchain_pin".to_string(),
@@ -697,6 +725,13 @@ fn probe_smt_solver() -> DoctorCheck {
 
 /// 解析 `crates/*/Cargo.toml` 构建内部 Crate DAG 并执行 Kahn 环检测与代码规范审计
 pub fn analyze_workspace_crate_dag(repo_root: &Path) -> io::Result<CrateDagReport> {
+    analyze_workspace_crate_dag_with_limit(repo_root, MAX_FILE_BYTES as u64)
+}
+
+pub fn analyze_workspace_crate_dag_with_limit(
+    repo_root: &Path,
+    max_file_bytes: u64,
+) -> io::Result<CrateDagReport> {
     let crates_dir = repo_root.join("crates");
     let mut nodes: BTreeSet<String> = BTreeSet::new();
     let mut raw_deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -715,7 +750,7 @@ pub fn analyze_workspace_crate_dag(repo_root: &Path) -> io::Result<CrateDagRepor
             if !manifest.is_file() {
                 continue;
             }
-            let text = read_bounded_utf8(&manifest)?;
+            let text = read_bounded_utf8_with_limit(&manifest, max_file_bytes)?;
             let Some(pkg_name) = parse_cargo_package_name(&text) else {
                 continue;
             };
@@ -727,7 +762,7 @@ pub fn analyze_workspace_crate_dag(repo_root: &Path) -> io::Result<CrateDagRepor
                 .into_iter()
                 .find(|p| p.is_file());
             if let Some(rs) = entry_rs {
-                let src = read_bounded_utf8(&rs)?;
+                let src = read_bounded_utf8_with_limit(&rs, max_file_bytes)?;
                 if !src.contains("#![forbid(unsafe_code)]") {
                     missing_forbid_unsafe.push(pkg_name.clone());
                 }
@@ -738,6 +773,7 @@ pub fn analyze_workspace_crate_dag(repo_root: &Path) -> io::Result<CrateDagRepor
                 repo_root,
                 &crate_dir.join("src"),
                 &mut nondeterministic_map_hits,
+                max_file_bytes,
             )?;
         }
     }
@@ -847,6 +883,7 @@ fn scan_nondeterministic_collections(
     repo_root: &Path,
     src_dir: &Path,
     hits: &mut Vec<String>,
+    max_file_bytes: u64,
 ) -> io::Result<()> {
     if !src_dir.is_dir() {
         return Ok(());
@@ -859,9 +896,9 @@ fn scan_nondeterministic_collections(
             continue;
         }
         if meta.is_dir() {
-            scan_nondeterministic_collections(repo_root, &p, hits)?;
+            scan_nondeterministic_collections(repo_root, &p, hits, max_file_bytes)?;
         } else if meta.is_file() && p.extension().and_then(|s| s.to_str()) == Some("rs") {
-            let text = read_bounded_utf8(&p)?;
+            let text = read_bounded_utf8_with_limit(&p, max_file_bytes)?;
             for (idx, line) in text.lines().enumerate() {
                 let code = line.split("//").next().unwrap_or("");
                 if code.contains("HashMap") || code.contains("HashSet") {
@@ -946,5 +983,21 @@ return state
         assert_eq!(dag.missing_forbid_unsafe, vec!["crate-b"]);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fmt_config_allows_overriding_indent_and_width() {
+        let cfg = FmtConfig {
+            max_width: 40,
+            indent_spaces: 4,
+            ..FmtConfig::default()
+        };
+        let src = "fn f(a: Int) {
+return a
+}
+";
+        let res = format_gift_source_with_config(src, cfg);
+        assert!(res.formatted.contains("    return a"), "got:
+{}", res.formatted);
     }
 }

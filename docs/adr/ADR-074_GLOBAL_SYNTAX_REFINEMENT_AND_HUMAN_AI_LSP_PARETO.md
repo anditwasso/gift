@@ -122,7 +122,7 @@ $$\mathbf{J}_{\text{tri}}(L) = \big( J_{\text{human}}(L),\ J_{\text{AI}}(L),\ J_
 1. **单一装配根唯一入口**：全工作区的依赖版本约束、抽象 `port` 适配器绑定（`[bind]`）、34 项 `One-Best-Default` 轮子继承、构建期能力预算（`BuildCapabilityBudget`）与目标档位唯一收口于根清单 `gift.toml` 及离线锁文件 `gift.lock` v2；底层 `.gift-build/Cargo.toml` 仅作为编译器单向生成的只读隐藏构建产物存在，严禁人工维护双套清单。
 2. **零自建中心包仓库（Zero Self-Hosted Central Registry）**：Gift **MUST NOT** 自建或运维独立的中心化公有包分发服务器。外部生态获取严格遵循双源零中心拓扑：
    - **Zone C 宿主与基础设施轮子**：直接复用 `crates.io` 既有成熟 Rust 生态（按静态效应行裁剪并默认 `default-features = false`）；
-   - **Gift 原生模块与受控业务包**：采用去中心化 **Git 仓库 + 不可变 Commit 哈希 + 内容 SHA-256 / BLAKE3 密码学钉扎**，直接写入 `gift.lock` v2。
+   - **Gift 原生模块与受控业务包**：采用去中心化 **Git 仓库 + 不可变 Commit 哈希 + 内容 SHA-256 / BLAKE3 密码学钉扎**（其中 `BLAKE3` 仅属非 TCB 工具链；Wall 2 可信核验内核严格锁定 `{syn, sha2}` 纯 SHA-256），直接写入 `gift.lock` v2。
 3. **供应链确定性与零 RCE 门禁**：沿用 `pubgrub` CDCL 冲突驱动版本求解与菱形依赖主版本命名空间隔离，永久禁止构建期任意代码执行（无 `build.rs`、无隐式过程宏，`ERR_PKG_RCE_FORBIDDEN`），确保离线环境下的完全可复现构建与极小供应链攻击面。
 
 ### 4.2 存量工程迁移边界：绞杀者边界 + Lifter 骨架 + `decide` 洞（否决通用黑盒反编译）

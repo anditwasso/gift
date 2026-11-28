@@ -161,8 +161,9 @@ jobs:
           wasm_path="target/wasm32-unknown-unknown/gift-wasm-client/gift_client_wasm.wasm"
           test -f "$wasm_path"
           size_bytes=$(wc -c < "$wasm_path" | tr -d '[:space:]')
-          echo "gift_client_wasm.wasm size=${size_bytes} bytes (budget < 16384 bytes)"
-          test "$size_bytes" -lt 16384
+          budget="${GIFT_WASM_BUDGET_BYTES:-16384}"
+          echo "gift_client_wasm.wasm size=${size_bytes} bytes (budget < ${budget} bytes)"
+          test "$size_bytes" -lt "$budget"
 
       - name: Run giftc doctor & docs/generated SSOT zero-drift verification
         if: matrix.os == 'ubuntu-24.04'

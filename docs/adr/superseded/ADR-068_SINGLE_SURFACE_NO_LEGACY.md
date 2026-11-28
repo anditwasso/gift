@@ -8,8 +8,8 @@ axis: Single-Surface-No-Legacy
 
 # ADR-068：单一表层终态——删除 30 关键字 legacy 与 `v27_*` 对照实现
 
-- **状态**：`已采纳（终态目标，分期实施；单一表层与 GAP-01..03 规范层已由 ADR-071 正式闭合）`
-- **日期**：2026-11-26（2026-11-27 校准集成测试与 `v27_*` 盘点，并接入 `ADR-071` 谱系）
+- **状态**：`已取代（Superseded；单一表层收口与 GAP-01..03 规范层现由 ADR-072 / ADR-074 正式承接闭合）`
+- **日期**：2026-11-26（2026-11-27 校准集成测试与 `v27_*` 盘点；历史指针统一指向 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）
 - **裁决**：Gift 的**唯一表层**是原生极简正交语法（`unit` / `decide` / `port` / `bind` / `always` / `keep` / `never` / `check` / `for` / `match` / `when`，唯一 `{ ... }` 块，`=` 与 `<-` 分区）。以下三类资产**在终态必须全部不存在**：
   1. **30 关键字 legacy 表面**（`module` / `type` / `fn` / `let` / `effect` / `spec` / `design` / `use` / `pub` 等）及其解析、降级、格式化路径；
   2. **`--legacy-ir` 逃生门**（`is_legacy_ir_source` 的拒绝提示与 `cmd_check_legacy` 分支）；
@@ -65,3 +65,5 @@ axis: Single-Surface-No-Legacy
 | **GAP-01** | 量纲数值（`100USD`、`10.50d`）表层入口 | **规范已闭合**（`ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`） | 原生词法器当前仅产出 `IntLit`/`FloatLit`/`DurationLit`（后缀 `ns/us/ms/s/m`）；`HirType` 仅有 `Int`/`Float`/`Duration`；`decimal_units_lowering.rs` 的 `UnitDim`/`QuantityType`/`SurfaceQtyExpr`→`ErasedI128Expr` 尚无表层入口。接通需完成：词法加单位后缀 → `CstType`/`HirType` 加 `Decimal<C, scale>` → 发射 `i128` + 标度对齐的 checked 运算 → `v27_interp` 同步 → 新增义务（同名单位才可加减比较、标度必须对齐）。`examples/basics/` 中的金额当前为 `Int`，属迁移过渡现状 |
 | **GAP-02** | 原生管线 HIR 类型检查器接线 | **规范已闭合**（`ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`） | `cmd_check` 当前仅执行 lex→parse→lower；`v27_final_paradigm_checker` 具备独立 AST 与 `E-PAR-*`/`E-TYP-*` 族，但尚未接入 HIR。接通需增加 HIR→检查器适配层；当前以各阶段降级期义务（操作数相容、未知类型名、未绑定变量、空集合歧义、非穷尽匹配）兜底覆盖常见错误 |
 | **GAP-03** | 多文件模块装配层接线 | **规范已闭合**（`ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md` 与 [`SPEC-M3`](../../spec/M3_SCOPE_MODULE_EDITION.md) §2） | 原生顶层项当前仅含 `unit`/`port`/`decide`/不变式/`bind`；`examples/workspaces/vault_ledger` 的多文件结构在原生管线尚待接入文件即模块与 `gift.toml` 工作区装配层；在此之前多文件示例保留为兼容夹具 |
+
+> **历史指针注记**：本文件正文保留为历史档案；现行唯一表层与规范闭环统一以 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 为准。

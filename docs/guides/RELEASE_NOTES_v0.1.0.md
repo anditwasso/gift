@@ -87,7 +87,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
 
 ### 2.4 四阶段闭环工程工作流
 
-依据 [`docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）与英文操作手册 [`docs/guides/CLOSED_LOOP_PLAYBOOK_EN.md`](./CLOSED_LOOP_PLAYBOOK_EN.md)：
+依据 [`docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）：
 
 1. **Stage 1 · 意图与约束规则**：以 `type`/`unit`/`port`、`always`/`keep`/`never`、`decide("...")` 与 `gift.toml` 资源/SLO 预算编码需求，经 `giftc spec-trace` 建立 `// @req(...)` 到可执行约束的双向追踪矩阵。
 2. **Stage 2 · 确定性保证与证据闸门**：串联静态类型/效应/MVS-2A、独立 Wall 2（`GFC1 v2` + `rust0_ast_verifier`）、SMT 求解组合与 `gift-vm`/DST；由 `giftc evidence-gate` 强制执行四级证据格 `Draft ⊑ Guarded ⊑ Dst ⊑ Proven` 交运算（$\sqcap$），静态阻断证据伪升与未闭合 `decide` 空洞。
@@ -198,6 +198,6 @@ just verify
 ## 5. 延伸导航 / Further Reading
 
 - 文档总索引：[`docs/README.md`](../README.md) · 指南总索引：[`docs/guides/README.md`](./README.md)
-- 快速上手：[`QUICKSTART_HUMAN_5MIN.md`](./QUICKSTART_HUMAN_5MIN.md) · [`QUICKSTART_EN.md`](./QUICKSTART_EN.md)
+- 快速上手：[`QUICKSTART_HUMAN_5MIN.md`](./QUICKSTART_HUMAN_5MIN.md)
 - 规范与状态：[`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md) · [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md) · [`ROADMAP.md`](../../ROADMAP.md)
 - 安全与治理：[`GOVERNANCE.md`](../../GOVERNANCE.md) · [`MAINTAINERS.md`](../../MAINTAINERS.md) · [`.github/SECURITY.md`](../../.github/SECURITY.md)

@@ -37,6 +37,121 @@ impl ShutdownPhase {
     }
 }
 
+/// Class 2 configurable runtime limits for `gift-ops` control-plane, graceful shutdown,
+/// and generated host adapter defaults (aligned with `gift.toml [limits.ops]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpsRuntimeLimits {
+    /// Total graceful shutdown drain budget in milliseconds (default: `25_000`).
+    pub shutdown_grace_ms: u64,
+    /// Kubernetes `preStop` hook sleep duration in seconds (default: `5`).
+    pub k8s_pre_stop_secs: u64,
+    /// Kubernetes `terminationGracePeriodSeconds` (default: `35`).
+    pub k8s_termination_grace_secs: u64,
+    /// Kubernetes safety buffer in seconds between drain completion and `SIGKILL` (default: `5`).
+    pub k8s_safety_buffer_secs: u64,
+    /// Control-plane HTTP socket read timeout in milliseconds (default: `2_000`).
+    pub socket_read_timeout_ms: u64,
+    /// Polling interval for in-flight drain and non-blocking accept loops in milliseconds (default: `5`).
+    pub poll_interval_ms: u64,
+    /// Default adapter timeout in milliseconds for `ZoneA` capabilities (default: `0`).
+    pub adapter_timeout_zone_a_ms: u64,
+    /// Default adapter timeout in milliseconds for `ZoneB` capabilities (default: `1_000`).
+    pub adapter_timeout_zone_b_ms: u64,
+    /// Default adapter timeout in milliseconds for `ZoneC` DB/CDC capabilities (default: `5_000`).
+    pub adapter_timeout_zone_c_db_ms: u64,
+    /// Default adapter timeout in milliseconds for `ZoneC` HTTP/Net/AI capabilities (default: `10_000`).
+    pub adapter_timeout_zone_c_net_ms: u64,
+    /// Default adapter timeout in milliseconds for `ZoneC` Env/Observe capabilities (default: `500`).
+    pub adapter_timeout_zone_c_fast_ms: u64,
+    /// Default adapter timeout in milliseconds for other `ZoneC` capabilities (default: `3_000`).
+    pub adapter_timeout_zone_c_default_ms: u64,
+    /// Default max retries for `ZoneA` capabilities (default: `0`).
+    pub adapter_max_retries_zone_a: u8,
+    /// Default max retries for `ZoneB` capabilities (default: `1`).
+    pub adapter_max_retries_zone_b: u8,
+    /// Default max retries for `ZoneC` HTTP/Net/DB/CDC capabilities (default: `3`).
+    pub adapter_max_retries_zone_c_io: u8,
+    /// Default max retries for `ZoneC` AI/Search/Analytics capabilities (default: `2`).
+    pub adapter_max_retries_zone_c_query: u8,
+    /// Default max retries for other `ZoneC` capabilities (default: `1`).
+    pub adapter_max_retries_zone_c_default: u8,
+}
+
+impl OpsRuntimeLimits {
+    pub const DEFAULT_SHUTDOWN_GRACE_MS: u64 = 25_000;
+    pub const DEFAULT_K8S_PRE_STOP_SECS: u64 = 5;
+    pub const DEFAULT_K8S_TERMINATION_GRACE_SECS: u64 = 35;
+    pub const DEFAULT_K8S_SAFETY_BUFFER_SECS: u64 = 5;
+    pub const DEFAULT_SOCKET_READ_TIMEOUT_MS: u64 = 2_000;
+    pub const DEFAULT_POLL_INTERVAL_MS: u64 = 5;
+
+    /// Returns the Class 2 default runtime limits.
+    pub const fn defaults() -> Self {
+        Self {
+            shutdown_grace_ms: Self::DEFAULT_SHUTDOWN_GRACE_MS,
+            k8s_pre_stop_secs: Self::DEFAULT_K8S_PRE_STOP_SECS,
+            k8s_termination_grace_secs: Self::DEFAULT_K8S_TERMINATION_GRACE_SECS,
+            k8s_safety_buffer_secs: Self::DEFAULT_K8S_SAFETY_BUFFER_SECS,
+            socket_read_timeout_ms: Self::DEFAULT_SOCKET_READ_TIMEOUT_MS,
+            poll_interval_ms: Self::DEFAULT_POLL_INTERVAL_MS,
+            adapter_timeout_zone_a_ms: 0,
+            adapter_timeout_zone_b_ms: 1_000,
+            adapter_timeout_zone_c_db_ms: 5_000,
+            adapter_timeout_zone_c_net_ms: 10_000,
+            adapter_timeout_zone_c_fast_ms: 500,
+            adapter_timeout_zone_c_default_ms: 3_000,
+            adapter_max_retries_zone_a: 0,
+            adapter_max_retries_zone_b: 1,
+            adapter_max_retries_zone_c_io: 3,
+            adapter_max_retries_zone_c_query: 2,
+            adapter_max_retries_zone_c_default: 1,
+        }
+    }
+
+    /// Class 1 K8s graceful shutdown invariant:
+    /// `k8s_termination_grace_secs >= k8s_pre_stop_secs + shutdown_grace_ms.div_ceil(1000) + k8s_safety_buffer_secs`.
+    pub fn validate_k8s_grace_budget(&self) -> OpsResult<()> {
+        let required_secs = self
+            .k8s_pre_stop_secs
+            .saturating_add(self.shutdown_grace_ms.div_ceil(1000))
+            .saturating_add(self.k8s_safety_buffer_secs);
+        if self.k8s_termination_grace_secs < required_secs {
+            return Err(OpsError::PolicyViolation(format!(
+                "Class 1 K8s graceful shutdown budget violated: k8s_termination_grace_secs ({}) < k8s_pre_stop_secs ({}) + shutdown_grace_ms.div_ceil(1000) ({}) + k8s_safety_buffer_secs ({}) = {}",
+                self.k8s_termination_grace_secs,
+                self.k8s_pre_stop_secs,
+                self.shutdown_grace_ms.div_ceil(1000),
+                self.k8s_safety_buffer_secs,
+                required_secs,
+            )));
+        }
+        Ok(())
+    }
+
+    pub const fn shutdown_grace_duration(&self) -> Duration {
+        Duration::from_millis(self.shutdown_grace_ms)
+    }
+
+    pub const fn socket_read_timeout(&self) -> Duration {
+        Duration::from_millis(self.socket_read_timeout_ms)
+    }
+
+    pub const fn poll_interval(&self) -> Duration {
+        let ms = if self.poll_interval_ms == 0 {
+            1
+        } else {
+            self.poll_interval_ms
+        };
+        Duration::from_millis(ms)
+    }
+}
+
+impl Default for OpsRuntimeLimits {
+    fn default() -> Self {
+        Self::defaults()
+    }
+}
+
 /// OTLP/JSON-compatible span status code.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum OtlpStatusCode {
@@ -204,6 +319,7 @@ pub struct DrainReport {
 #[derive(Debug)]
 pub struct ShutdownCoordinator {
     grace_period: Duration,
+    limits: OpsRuntimeLimits,
     ready: AtomicBool,
     stop_accept: AtomicBool,
     phase: AtomicU8,
@@ -211,16 +327,42 @@ pub struct ShutdownCoordinator {
 }
 
 impl ShutdownCoordinator {
-    pub const DEFAULT_GRACE_MS: u64 = 25_000;
+    pub const DEFAULT_GRACE_MS: u64 = OpsRuntimeLimits::DEFAULT_SHUTDOWN_GRACE_MS;
 
     pub fn new(grace_period: Duration) -> Self {
+        let mut limits = OpsRuntimeLimits::defaults();
+        let grace_ms = u64::try_from(grace_period.as_millis()).unwrap_or(u64::MAX);
+        limits.shutdown_grace_ms = grace_ms;
+        limits.k8s_termination_grace_secs = limits
+            .k8s_pre_stop_secs
+            .saturating_add(grace_ms.div_ceil(1000))
+            .saturating_add(limits.k8s_safety_buffer_secs);
         Self {
             grace_period,
+            limits,
             ready: AtomicBool::new(true),
             stop_accept: AtomicBool::new(false),
             phase: AtomicU8::new(ShutdownPhase::Running as u8),
             in_flight: AtomicU64::new(0),
         }
+    }
+
+    /// Constructs a `ShutdownCoordinator` from [`OpsRuntimeLimits`] after enforcing
+    /// the Class 1 K8s graceful shutdown invariant.
+    pub fn from_limits(limits: OpsRuntimeLimits) -> OpsResult<Self> {
+        limits.validate_k8s_grace_budget()?;
+        Ok(Self {
+            grace_period: limits.shutdown_grace_duration(),
+            limits,
+            ready: AtomicBool::new(true),
+            stop_accept: AtomicBool::new(false),
+            phase: AtomicU8::new(ShutdownPhase::Running as u8),
+            in_flight: AtomicU64::new(0),
+        })
+    }
+
+    pub const fn limits(&self) -> OpsRuntimeLimits {
+        self.limits
     }
 
     /// `/livez` remains alive even during drain until process exit.
@@ -278,8 +420,9 @@ impl ShutdownCoordinator {
         self.phase
             .store(ShutdownPhase::InFlightDrain as u8, Ordering::Release);
         let deadline = Instant::now() + in_flight_budget;
+        let poll_interval = self.limits.poll_interval();
         while self.in_flight() > 0 && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(5));
+            thread::sleep(poll_interval);
         }
 
         // Stage 3: persist `PersistedCps` checkpoints and release leases (30% budget).
@@ -329,6 +472,17 @@ impl ControlPlaneServer {
         coordinator: Arc<ShutdownCoordinator>,
         metrics: Arc<MetricsRegistry>,
     ) -> OpsResult<Self> {
+        let limits = coordinator.limits();
+        Self::spawn_with_limits(bind_addr, coordinator, metrics, limits)
+    }
+
+    pub fn spawn_with_limits(
+        bind_addr: &str,
+        coordinator: Arc<ShutdownCoordinator>,
+        metrics: Arc<MetricsRegistry>,
+        limits: OpsRuntimeLimits,
+    ) -> OpsResult<Self> {
+        limits.validate_k8s_grace_budget()?;
         let listener = TcpListener::bind(bind_addr).map_err(|source| OpsError::Io {
             context: format!("绑定控制面端口 {bind_addr}"),
             source,
@@ -344,15 +498,18 @@ impl ControlPlaneServer {
             source,
         })?;
 
+        let read_timeout = limits.socket_read_timeout();
+        let poll_interval = limits.poll_interval();
         let coord_clone = Arc::clone(&coordinator);
         let handle = thread::spawn(move || {
             while !coord_clone.stop_accept.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((stream, _)) => {
-                        let _ = handle_http_connection(stream, &coord_clone, &metrics);
+                        let _ =
+                            handle_http_connection(stream, &coord_clone, &metrics, read_timeout);
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(5));
+                        thread::sleep(poll_interval);
                     }
                     Err(_) => break,
                 }
@@ -382,8 +539,9 @@ fn handle_http_connection(
     mut stream: TcpStream,
     coord: &ShutdownCoordinator,
     metrics: &MetricsRegistry,
+    read_timeout: Duration,
 ) -> OpsResult<()> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_read_timeout(Some(read_timeout));
     let mut reader = BufReader::new(stream.try_clone().map_err(|source| OpsError::Io {
         context: "克隆控制面连接".to_string(),
         source,
@@ -555,5 +713,26 @@ Connection: close
         assert_eq!(exported, 1);
 
         server.stop();
+    }
+
+    #[test]
+    fn ops_runtime_limits_enforces_class1_k8s_grace_budget() {
+        let defaults = OpsRuntimeLimits::default();
+        assert!(defaults.validate_k8s_grace_budget().is_ok());
+        assert_eq!(defaults.shutdown_grace_ms, 25_000);
+        assert_eq!(defaults.socket_read_timeout_ms, 2_000);
+
+        // Fractional second rounds up via div_ceil(1000): 5 + ceil(25_001/1000)=26 + 5 = 36 > 35.
+        let mut violated = defaults;
+        violated.shutdown_grace_ms = 25_001;
+        violated.k8s_termination_grace_secs = 35;
+        assert!(violated.validate_k8s_grace_budget().is_err());
+        assert!(ShutdownCoordinator::from_limits(violated).is_err());
+
+        // Exact boundary 36 passes.
+        violated.k8s_termination_grace_secs = 36;
+        assert!(violated.validate_k8s_grace_budget().is_ok());
+        let coord = ShutdownCoordinator::from_limits(violated).expect("valid K8s grace budget");
+        assert_eq!(coord.limits(), violated);
     }
 }

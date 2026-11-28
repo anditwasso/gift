@@ -20,3 +20,6 @@ subtle = { workspace = true, optional = true }
 [features]
 default = []
 sota-wheels = ["dep:subtle", "dep:rustls", "dep:jsonwebtoken"]
+
+[lints]
+workspace = true

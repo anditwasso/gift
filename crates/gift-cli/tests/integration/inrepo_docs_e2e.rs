@@ -186,7 +186,7 @@ fn gate51_cli_bindgen_and_inrepo_docs_sync() {
         String::from_utf8_lossy(&ds.stderr)
     );
     assert!(docs_out.join("README.md").is_file());
-    assert!(docs_out.join("ENGINEERING_MANIFEST.json").is_file());
+    assert!(docs_out.join("engineering_manifest.json").is_file());
     assert!(docs_out.join("01_architecture/INDEX.md").is_file());
     assert!(
         docs_out

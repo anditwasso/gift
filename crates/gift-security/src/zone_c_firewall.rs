@@ -5,6 +5,7 @@
 //! Standalone test invocation: `rustc --edition 2024 --test crates/gift-security/src/zone_c_firewall.rs`
 
 use std::any::Any;
+use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 
@@ -61,12 +62,214 @@ pub enum HostFailure {
     AdapterError { code: u32, message: &'static str },
 }
 
+/// Default maximum Zone C ingress payload length (64 KiB).
+pub const DEFAULT_ZONE_C_MAX_PAYLOAD_BYTES: usize = 64 * 1024;
+
+/// Fail-closed ingress taint validation policy for Zone C boundary payloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ZoneCIngressPolicy {
+    /// Maximum allowed payload length in bytes (0 fails closed).
+    pub max_payload_bytes: usize,
+    /// Reject empty payloads (default: `true`).
+    pub reject_empty: bool,
+    /// Reject NUL, C0/C1/DEL control characters, and Unicode bidi override controls (default: `true`).
+    pub reject_control_chars: bool,
+    /// Allow benign whitespace (`\t`, `\n`, `\r`) when `reject_control_chars` is enabled (default: `false`).
+    pub allow_whitespace_controls: bool,
+    /// Reject path traversal patterns (`..`, absolute `/` or `\`, drive prefixes, percent-encoded traversal/NUL) (default: `true`).
+    pub reject_path_traversal: bool,
+}
+
+impl Default for ZoneCIngressPolicy {
+    fn default() -> Self {
+        Self {
+            max_payload_bytes: DEFAULT_ZONE_C_MAX_PAYLOAD_BYTES,
+            reject_empty: true,
+            reject_control_chars: true,
+            allow_whitespace_controls: false,
+            reject_path_traversal: true,
+        }
+    }
+}
+
+impl ZoneCIngressPolicy {
+    /// Creates a policy with a custom maximum payload byte length and all fail-closed guards enabled.
+    #[inline]
+    #[must_use]
+    pub const fn with_max_payload_bytes(mut self, max_payload_bytes: usize) -> Self {
+        self.max_payload_bytes = max_payload_bytes;
+        self
+    }
+
+    /// Configures whether benign whitespace controls (`\t`, `\n`, `\r`) are permitted.
+    #[inline]
+    #[must_use]
+    pub const fn with_allow_whitespace_controls(mut self, allow: bool) -> Self {
+        self.allow_whitespace_controls = allow;
+        self
+    }
+
+    /// Validates a UTF-8 string payload at the Zone C ingress boundary (fail-closed).
+    pub fn validate_str(&self, payload: &str) -> Result<(), HostFailure> {
+        if self.max_payload_bytes == 0 {
+            return Err(HostFailure::TaintRejected {
+                reason: "policy-max-payload-zero",
+            });
+        }
+        if self.reject_empty && payload.is_empty() {
+            return Err(HostFailure::TaintRejected {
+                reason: "empty-payload",
+            });
+        }
+        if payload.len() > self.max_payload_bytes {
+            return Err(HostFailure::TaintRejected {
+                reason: "payload-exceeds-max-bytes",
+            });
+        }
+        if self.reject_control_chars {
+            for ch in payload.chars() {
+                if ch == '\0' {
+                    return Err(HostFailure::TaintRejected {
+                        reason: "illegal-nul-byte",
+                    });
+                }
+                if is_forbidden_control_char(ch, self.allow_whitespace_controls) {
+                    return Err(HostFailure::TaintRejected {
+                        reason: "illegal-control-char",
+                    });
+                }
+            }
+        }
+        if self.reject_path_traversal && contains_path_traversal_str(payload) {
+            return Err(HostFailure::TaintRejected {
+                reason: "path-traversal-detected",
+            });
+        }
+        Ok(())
+    }
+
+    /// Validates a raw byte payload at the Zone C ingress boundary (fail-closed).
+    pub fn validate_bytes(&self, payload: &[u8]) -> Result<(), HostFailure> {
+        if self.max_payload_bytes == 0 {
+            return Err(HostFailure::TaintRejected {
+                reason: "policy-max-payload-zero",
+            });
+        }
+        if self.reject_empty && payload.is_empty() {
+            return Err(HostFailure::TaintRejected {
+                reason: "empty-payload",
+            });
+        }
+        if payload.len() > self.max_payload_bytes {
+            return Err(HostFailure::TaintRejected {
+                reason: "payload-exceeds-max-bytes",
+            });
+        }
+        if self.reject_control_chars {
+            for &b in payload {
+                if b == 0 {
+                    return Err(HostFailure::TaintRejected {
+                        reason: "illegal-nul-byte",
+                    });
+                }
+                if b < 0x20 || b == 0x7F {
+                    if self.allow_whitespace_controls && matches!(b, b'\t' | b'\n' | b'\r') {
+                        continue;
+                    }
+                    return Err(HostFailure::TaintRejected {
+                        reason: "illegal-control-char",
+                    });
+                }
+            }
+            if let Ok(text) = std::str::from_utf8(payload) {
+                for ch in text.chars() {
+                    if is_forbidden_control_char(ch, self.allow_whitespace_controls) {
+                        return Err(HostFailure::TaintRejected {
+                            reason: "illegal-control-char",
+                        });
+                    }
+                }
+            }
+        }
+        if self.reject_path_traversal && contains_path_traversal_bytes(payload) {
+            return Err(HostFailure::TaintRejected {
+                reason: "path-traversal-detected",
+            });
+        }
+        Ok(())
+    }
+}
+
+#[inline]
+fn is_forbidden_control_char(ch: char, allow_whitespace_controls: bool) -> bool {
+    if allow_whitespace_controls && matches!(ch, '\t' | '\n' | '\r') {
+        return false;
+    }
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
+fn contains_percent_encoded_traversal(bytes: &[u8]) -> bool {
+    let mut i = 0usize;
+    while i + 2 < bytes.len() {
+        if bytes[i] == b'%' {
+            let h1 = bytes[i + 1].to_ascii_lowercase();
+            let h2 = bytes[i + 2].to_ascii_lowercase();
+            if matches!(
+                (h1, h2),
+                (b'0', b'0') | (b'2', b'e') | (b'2', b'f') | (b'5', b'c')
+            ) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn contains_path_traversal_bytes(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"/") || bytes.starts_with(b"\\") {
+        return true;
+    }
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return true;
+    }
+    if contains_percent_encoded_traversal(bytes) {
+        return true;
+    }
+    for segment in bytes.split(|&b| b == b'/' || b == b'\\') {
+        if segment == b".." {
+            return true;
+        }
+    }
+    false
+}
+
+#[inline]
+fn contains_path_traversal_str(s: &str) -> bool {
+    contains_path_traversal_bytes(s.as_bytes())
+}
+
 /// Taint isolation container: all Zone C external return values are wrapped in this type and cannot enter `core_m0` or `dist_m2` directly.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` redacts the inner payload so unvalidated/sensitive data and its length are never leaked to logs.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Untrusted<T> {
     inner: T,
     origin: NativeBackendKind,
     taint_id: u64,
+}
+
+impl<T> fmt::Debug for Untrusted<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Untrusted")
+            .field("origin", &self.origin)
+            .field("taint_id", &self.taint_id)
+            .field("inner", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// Sealed sanitized wrapper constructible only via `Untrusted::validate`.
@@ -119,6 +322,26 @@ impl<T> Untrusted<T> {
             origin: self.origin,
             taint_id: self.taint_id,
         })
+    }
+}
+
+impl Untrusted<String> {
+    /// Fail-closed Zone C ingress validation for untrusted string payloads.
+    pub fn validate_with_policy(
+        self,
+        policy: &ZoneCIngressPolicy,
+    ) -> Result<Validated<String>, HostFailure> {
+        self.validate(|s| policy.validate_str(s))
+    }
+}
+
+impl Untrusted<Vec<u8>> {
+    /// Fail-closed Zone C ingress validation for untrusted byte payloads.
+    pub fn validate_with_policy(
+        self,
+        policy: &ZoneCIngressPolicy,
+    ) -> Result<Validated<Vec<u8>>, HostFailure> {
+        self.validate(|b| policy.validate_bytes(b))
     }
 }
 
@@ -804,5 +1027,126 @@ mod tests {
                 "Generated wrapper failed audit for {backend:?}:\n{code}"
             );
         }
+    }
+
+    #[test]
+    fn rt13_zone_c_ingress_policy_blocks_empty_oversize_controls_and_traversal() {
+        let fw = ZoneCFirewall::new(QuarantineLedger::new());
+        let policy = ZoneCIngressPolicy::default().with_max_payload_bytes(32);
+
+        // 1. Empty payload rejected fail-closed (both str and bytes).
+        let mut ctx = sample_ctx(NativeBackendKind::CFfi);
+        let empty_str = fw.invoke(&mut ctx, 301, 1, 1, String::new).expect("call ok");
+        assert_eq!(
+            empty_str.validate_with_policy(&policy),
+            Err(HostFailure::TaintRejected {
+                reason: "empty-payload"
+            })
+        );
+        let mut ctx_b = sample_ctx(NativeBackendKind::CFfi);
+        let empty_bytes = fw.invoke(&mut ctx_b, 302, 1, 1, Vec::<u8>::new).expect("call ok");
+        assert_eq!(
+            empty_bytes.validate_with_policy(&policy),
+            Err(HostFailure::TaintRejected {
+                reason: "empty-payload"
+            })
+        );
+
+        // 2. Oversized payload rejected fail-closed.
+        let mut ctx_big = sample_ctx(NativeBackendKind::RustCrate);
+        let big = fw
+            .invoke(&mut ctx_big, 303, 1, 1, || "a".repeat(33))
+            .expect("call ok");
+        assert_eq!(
+            big.validate_with_policy(&policy),
+            Err(HostFailure::TaintRejected {
+                reason: "payload-exceeds-max-bytes"
+            })
+        );
+
+        // 3. Zero max_payload_bytes policy fails closed.
+        let zero_policy = ZoneCIngressPolicy::default().with_max_payload_bytes(0);
+        assert_eq!(
+            zero_policy.validate_str("safe"),
+            Err(HostFailure::TaintRejected {
+                reason: "policy-max-payload-zero"
+            })
+        );
+
+        // 4. NUL byte, ASCII C0/DEL control chars, and Unicode bidi overrides rejected.
+        assert_eq!(
+            policy.validate_str("abc\0def"),
+            Err(HostFailure::TaintRejected {
+                reason: "illegal-nul-byte"
+            })
+        );
+        assert_eq!(
+            policy.validate_str("line1\nline2"),
+            Err(HostFailure::TaintRejected {
+                reason: "illegal-control-char"
+            })
+        );
+        assert_eq!(
+            policy.validate_str("esc\x1b[31m"),
+            Err(HostFailure::TaintRejected {
+                reason: "illegal-control-char"
+            })
+        );
+        assert_eq!(
+            policy.validate_str("bidi\u{202E}txt"),
+            Err(HostFailure::TaintRejected {
+                reason: "illegal-control-char"
+            })
+        );
+        assert_eq!(
+            policy.validate_bytes(b"bad\x7fbyte"),
+            Err(HostFailure::TaintRejected {
+                reason: "illegal-control-char"
+            })
+        );
+        // Benign whitespace allowed only when explicitly opted in.
+        let ws_policy = policy.with_allow_whitespace_controls(true);
+        assert!(ws_policy.validate_str("ok\tline\n").is_ok());
+
+        // 5. Path traversal and encoded traversal rejected fail-closed.
+        for attack in [
+            "../etc/passwd",
+            "a/../../secret",
+            "a\\..\\secret",
+            "/etc/passwd",
+            "\\Windows\\System32",
+            "C:boot.ini",
+            "%2e%2e%2fetc%2fpasswd",
+            "foo%00bar",
+        ] {
+            assert_eq!(
+                policy.validate_str(attack),
+                Err(HostFailure::TaintRejected {
+                    reason: "path-traversal-detected"
+                }),
+                "must reject traversal payload: {attack}"
+            );
+            assert_eq!(
+                policy.validate_bytes(attack.as_bytes()),
+                Err(HostFailure::TaintRejected {
+                    reason: "path-traversal-detected"
+                }),
+                "must reject byte traversal payload: {attack}"
+            );
+        }
+
+        // 6. Clean payload passes validation and Untrusted::Debug redacts inner content.
+        let mut ctx_ok = sample_ctx(NativeBackendKind::ZigFfi);
+        let tainted_ok = fw
+            .invoke(&mut ctx_ok, 304, 1, 1, || "ledger/2026/entry_01.bin".to_owned())
+            .expect("call ok");
+        let dbg_out = format!("{tainted_ok:?}");
+        assert!(dbg_out.contains("[REDACTED]"));
+        assert!(!dbg_out.contains("entry_01.bin"));
+
+        let validated = tainted_ok
+            .validate_with_policy(&policy)
+            .expect("clean relative path must pass");
+        assert_eq!(validated.as_ref(), "ledger/2026/entry_01.bin");
     }
 }

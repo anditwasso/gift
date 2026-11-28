@@ -274,6 +274,8 @@ impl Eq for SecretBuf {}
 impl Drop for SecretBuf {
     fn drop(&mut self) {
         self.zeroize();
+        self.bytes.clear();
+        compiler_fence(Ordering::SeqCst);
     }
 }
 
@@ -504,9 +506,15 @@ fn resolve_pkg_caps(
 ///
 /// The inner value is strictly private so callers cannot extract or act upon it
 /// without passing through an explicit policy verification gate.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Untrusted<T> {
     inner: T,
+}
+
+impl<T> fmt::Debug for Untrusted<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Untrusted([REDACTED])")
+    }
 }
 
 impl<T> Untrusted<T> {
@@ -625,5 +633,39 @@ mod secret_buf_unit_tests {
         let mut z = a;
         z.zeroize();
         assert_eq!(z.as_bytes(), &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn rt08_secret_buf_redacts_plaintext_and_length_and_zeroizes_full_capacity() {
+        let mut raw = Vec::with_capacity(64);
+        raw.extend_from_slice(b"SUPER_SECRET_KEY_MATERIAL_WITH_SPARE_TAIL_1234567890");
+        // Truncate so sensitive tail bytes remain in spare capacity beyond `len()`.
+        raw.truncate(16);
+        assert!(raw.capacity() >= 64);
+
+        let mut secret = SecretBuf::new(raw);
+        let dbg_repr = format!("{secret:?}");
+        assert_eq!(dbg_repr, "SecretBuf([REDACTED])");
+        assert!(!dbg_repr.contains("SUPER_SECRET"));
+        assert!(!dbg_repr.contains("16"));
+        assert!(!dbg_repr.contains("64"));
+
+        // Verify full-capacity zeroization wipes in-place without reallocating the backing buffer.
+        let cap_before = secret.bytes.capacity();
+        let ptr_before = secret.bytes.as_ptr();
+        secret.zeroize();
+        assert_eq!(secret.len(), 16);
+        assert_eq!(secret.bytes.capacity(), cap_before);
+        assert_eq!(secret.bytes.as_ptr(), ptr_before);
+        assert!(secret.as_bytes().iter().all(|&b| b == 0));
+
+        // Verify Untrusted<T> Debug redacts payload and length.
+        let proposal = Untrusted::new(AgentProposal {
+            tenant_id: 7,
+            amount: 999_999,
+        });
+        let untrusted_dbg = format!("{proposal:?}");
+        assert_eq!(untrusted_dbg, "Untrusted([REDACTED])");
+        assert!(!untrusted_dbg.contains("999999"));
     }
 }

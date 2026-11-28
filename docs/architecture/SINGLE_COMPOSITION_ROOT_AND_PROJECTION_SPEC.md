@@ -1,7 +1,7 @@
 # Gift 单一装配根、零漂移工程图投影与全目标闭环架构规范（`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC`）
 
 - **文档标识**：`GIFT-ARCH-COMP-PROJ-2026` · **Version `v1.0`**
-- **信息架构定位**：正交四层信息架构中的**工程实现蓝图（`docs/architecture/`）** —— 唯一规范 Gift 工作区的单一装配根机制（`gift.toml` `[bind]`、34 项 `One-Best-Default` 默认最优轮子、编译期 Coherence 唯一性门禁与自动生成隐藏 `.gift-build/Cargo.toml`）、代码即唯一事实源（Code-as-SSOT）下的 24 种工程图零漂移投影与“画布仅作为受控投影而非主源码”的架构边界，以及全目标后端闭环（`#![no_std]` 16 KiB 栈、Wasm Component WIT、TS/Py/Go 零漂移 SDK）、函数体级 Early-Cutoff 增量 LSP、三层 SMT Portfolio + Assume-Guarantee 摘要与 `GFTREC01` 时间旅行确定性回放。
+- **信息架构定位**：正交四层信息架构中的**工程实现蓝图（`docs/architecture/`）** —— 唯一规范 Gift 工作区的单一装配根机制（`gift.toml` `[bind]`、34 项 `One-Best-Default` 默认最优轮子、编译期 Coherence 唯一性门禁与自动生成隐藏 `.gift-build/Cargo.toml`）、代码即唯一事实源（Code-as-SSOT）下的 24 种工程图零漂移投影与“画布仅作为受控投影而非主源码”的架构边界，以及全目标后端闭环（`#![no_std]` 目标派生静态栈界、Wasm Component WIT、TS/Py/Go 零漂移 SDK）、函数体级 Early-Cutoff 增量 LSP、三层 SMT Portfolio + Assume-Guarantee 摘要与 `GFTREC01` 时间旅行确定性回放。
 - **遵循标准**：ISO/IEC/IEEE 42010:2022、ISO/IEC/IEEE 29148:2018、RFC 2119 / RFC 8174（`MUST`、`MUST NOT`、`SHALL`、`SHOULD`、`MAY`）
 - **SSOT 权威交叉索引**：
   - **工作区依赖清单与封闭边界**：根目录 [`Cargo.toml`](../../Cargo.toml) · [`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json)
@@ -58,7 +58,7 @@ edition = "2026"
 | | 9 | JSON 编解码 | `serde_json = "1"` | Tier 0/2 | `[Locked-24]` SARIF 2.1.0、OpenAPI 与 JSON-RPC |
 | | 10 | TOML 清单编解码 | `toml = "0.8"` | Tier 2 | `[Locked-24]` `gift.toml` 与 `gift.lock` 读写 |
 | **二、包求解、密码学与基础数据（11–18）** | 11 | CDCL 包版本求解 | `pubgrub = "0.2"` | Tier 2 | `[Locked-24]` 冲突驱动依赖求解与可读冲突溯源 |
-| | 12 | 内容寻址高速哈希 | `blake3 = "1.5"` | Tier 0/2 | `[Locked-24]` `GFI1`/`GFTSPAN1`/`gift.lock` 摘要 |
+| | 12 | 内容寻址高速哈希 | `blake3 = "1.5"` | Tier 0/2 | `[Locked-24]` Non-TCB `gift.lock` / `GSP2` / `GFCAS2` 摘要（`GFI1`/`GFTSPAN2`/`GFC1 v2` 使用域分隔 SHA-256） |
 | | 13 | 标准密码学摘要 | `sha2 = "0.10"` | Tier 0 | `[Locked-24]` `GFC1 v2` 证书与 SLSA 校验摘要 |
 | | 14 | 常量时间比较原语 | `subtle = "2.6"` | Tier 1/3 | `[Locked-24]` Mode 3 IFC 防侧信道比较与选择 |
 | | 15 | 规范确定性 CBOR | `ciborium = "0.2"`（`no_std`：`minicbor`） | Tier 1/3 | `[Locked-24]` `GFCBOR1` 规范键序与 DoS 上界守卫 |
@@ -136,7 +136,7 @@ $$\Pi: (\mathcal{S}_{\text{P1}}, \mathcal{M}_{\text{gift.toml}}) \longrightarrow
   [24 张原生内联 SVG + 零 <script> 安全 HTML 图集 + 10 份工业标准交换文件]
 ```
 
-> **实现对齐与单一注册表说明**：24 张规范图 ID 与逐项视图名称的唯一权威注册表归属于 [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) §5.1（本规范不重复抄录逐图明细以恪守“每项注册表仅有一位所有者”的 SSOT 原则）。在代码演进中，`p1_diagram_bridge.rs` 规范定义了从 `P1CanonicalFrontend` / Stage 1–5 语义 IR 直连投影引擎的唯一无损桥接层，用于彻底取代基于局部文本扫描的旁路抽取，确保每一条边、状态转移、效应依赖与 16 KiB 栈热力数据均与实际通过编译核验的 IR 逐字节一致。
+> **实现对齐与单一注册表说明**：24 张规范图 ID 与逐项视图名称的唯一权威注册表归属于 [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) §5.1（本规范不重复抄录逐图明细以恪守“每项注册表仅有一位所有者”的 SSOT 原则）。在代码演进中，`p1_diagram_bridge.rs` 规范定义了从 `P1CanonicalFrontend` / Stage 1–5 语义 IR 直连投影引擎的唯一无损桥接层，用于彻底取代基于局部文本扫描的旁路抽取，确保每一条边、状态转移、效应依赖与目标派生静态栈界热力数据均与实际通过编译核验的 IR 逐字节一致。
 
 下表汇总 6 大正交工程轴的模块归属、核心语义输入与配套交换产物：
 
@@ -144,12 +144,12 @@ $$\Pi: (\mathcal{S}_{\text{P1}}, \mathcal{M}_{\text{gift.toml}}) \longrightarrow
 | :--- | :-: | :--- | :--- | :--- |
 | **Axis 1：架构与结构** | 4 | [`diagrams_arch_c4.rs`](../../crates/gift-v1-frontend/src/diagrams/diagrams_arch_c4.rs) | 包/模块 DAG、Zone A/B/C 边界、`record`/`enum` 代数类型 | `c4_workspace.dsl` |
 | **Axis 2：行为、协议与并发** | 5 | [`diagrams_behavior_flow.rs`](../../crates/gift-v1-frontend/src/diagrams/diagrams_behavior_flow.rs) | `design` 状态机转移、`port` 时序、CFG、并发库所、Saga 4 态恢复 | `petri_net.pnml` |
-| **Axis 3：数据、内存与安全** | 5 | [`diagrams_data_security.rs`](../../crates/gift-v1-frontend/src/diagrams/diagrams_data_security.rs) | 实体纪元、IFC/TINI 安全格、MVS-2A 租约、Wall 2 `GFC1` DAG、16 KiB 栈热力 | 汇总入 `engineering_graphs.json` |
+| **Axis 3：数据、内存与安全** | 5 | [`diagrams_data_security.rs`](../../crates/gift-v1-frontend/src/diagrams/diagrams_data_security.rs) | 实体纪元、IFC/TINI 安全格、MVS-2A 租约、Wall 2 `GFC1 v2` DAG、目标派生静态栈界热力 | 汇总入 `engineering_graphs.json` |
 | **Axis 4：工业 MBSE 与自动化** | 2 | [`diagrams_industrial_ops.rs`](../../crates/gift-v1-frontend/src/diagrams/diagrams_industrial_ops.rs) | 系统块/状态机约束与确定性顺序功能图 | `sysml_v2_mbse.sysml`、`plcopen_iec61131_sfc.xml` |
 | **Axis 5：供应链与生产运维** | 2 | [`diagrams_industrial_ops.rs`](../../crates/gift-v1-frontend/src/diagrams/diagrams_industrial_ops.rs) | `gift.toml`/`gift.lock` 依赖摘要、W3C Trace 与 `SIGTERM` 排空拓扑 | `cyclonedx_slsa_sbom.cdx.json`、`prod_observability_sigterm.obs.json` |
 | **Axis 6：经典企业工程视图** | 6 | [`diagrams_enterprise_extra.rs`](../../crates/gift-v1-frontend/src/diagrams/diagrams_enterprise_extra.rs) | 跨信任边界数据流、跨角色泳道、全工程调用图、FTA 故障树、事件风暴、组件网格 | 汇总入 `engineering_graphs.{html,mmd,dot,json}` |
 
-全部投影产物 **MUST** 满足三项确定性约束：（1）所有图遍历与输出排序严格采用 `BTreeMap` / `BTreeSet`，保证同源码输入逐字节输出一致；（2）生成的 `engineering_graphs.html` **MUST NOT** 包含任何 `<script>` 标签或外部 CDN 链接，确保离线审计零 XSS 风险；（3）每个节点与边携带 `GFTSPAN1` 源码位置映射，支持与源码双向精准定位。
+全部投影产物 **MUST** 满足三项确定性约束：（1）所有图遍历与输出排序严格采用 `BTreeMap` / `BTreeSet`，保证同源码输入逐字节输出一致；（2）生成的 `engineering_graphs.html` **MUST NOT** 包含任何 `<script>` 标签或外部 CDN 链接，确保离线审计零 XSS 风险；（3）每个节点与边携带 `GFTSPAN2` 源码位置映射，支持与源码双向精准定位。
 
 ### 2.3 “画布仅作为受控投影而非主源码”的架构边界
 
@@ -161,7 +161,7 @@ Gift 明确拒绝“可视化画布即主源码（Visual Canvas-as-Source）”�
    - **只读投影红线**：任何架构图、状态机画布或 HTML 图集 **MUST** 作为 `.gift` 源码的只读衍生视图存在；画布渲染器 **MUST NOT** 直接覆写或生成替代 `.gift` 的平行主源码文件。
    - **侧车布局隔离**：若交互式查看器允许用户拖拽微调布局或保存缩放状态，布局元数据 **MUST** 仅存为可随时丢弃的侧车文件（不参与 `GFI1` 哈希、不进入 `gift.lock`、不影响编译与证明结果）。
    - **受控结构化重构唯一通道**：当 IDE 视图支持从图形界面发起“重命名状态 / 新增转移边 / 调整端口连接”等操作时，操作 **MUST** 经由 LSP `CodeAction` 翻译为无损 CST 源码重构补丁并写入 `.gift` 文件，随后触发 `源码变更 -> 单主干编译与 Wall 2 核验 -> 确定性重新投影` 的单向闭环；任何未通过静态检查的编辑均不会产生合法投影。
-   - **`GFTSPAN1` 精确溯源**：画布上的每个语义图元 **MUST** 通过 `GFTSPAN1` 锚定到精确的 `.gift` 文件路径与行列跨度，实现诊断高亮、覆写跳转与证明 DAG 反例定位的无缝闭环。
+   - **`GFTSPAN2` 精确溯源**：画布上的每个语义图元 **MUST** 通过 `GFTSPAN2` 锚定到精确的 `.gift` 文件路径与行列跨度，实现诊断高亮、覆写跳转与证明 DAG 反例定位的无缝闭环。
 
 ---
 
@@ -169,12 +169,12 @@ Gift 明确拒绝“可视化画布即主源码（Visual Canvas-as-Source）”�
 
 ### 3.1 全目标后端闭环（Unified Multi-Target Backend Closure）
 
-经由 Stage 1–5 统一类型、效应、MVS-2A 所有权、16 KiB 静态栈界与 Wall 2 `GFC1 v2` 核验后，[`spine_multitarget_emitter.rs`](../../crates/gift-v1-frontend/src/spine/spine_multitarget_emitter.rs) 从同一份已认证 `SemanticProjectIR` / `VerifiedProofErasedMir` 单点发射全部目标产物，确保跨平台、跨语言契约**零语义漂移**：
+经由 Stage 1–5 统一类型、效应、MVS-2A 所有权、目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`）与 Wall 2 `GFC1 v2` 核验后，[`spine_multitarget_emitter.rs`](../../crates/gift-v1-frontend/src/spine/spine_multitarget_emitter.rs) 从同一份已认证 `SemanticProjectIR` / `VerifiedProofErasedMir` 单点发射全部目标产物，确保跨平台、跨语言契约**零语义漂移**：
 
 | 目标后端 | 发射与验证模块 | 核心技术规范与硬性不变量 | 仓库契约参考 |
 | :--- | :--- | :--- | :--- |
 | **原生 `Rust-0` 产物** | [`spine_stage6_rust0.rs`](../../crates/gift-v1-frontend/src/spine/spine_stage6_rust0.rs)、[`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass.rs)、[`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/rust_codegen_quality_auditor.rs) | `#![forbid(unsafe_code)]`、零 `dyn`、热路径零堆分配（`&mut StepScratch` 双缓冲）、Proof-Erased 算术、`#[repr(C, align(64))]`、8 项质量审计 `10,000 bps` 满分。 | `giftc build` / `giftc audit-codegen` |
-| **嵌入式 `#![no_std]` 核心（16 KiB 栈红线）** | [`spine_multitarget_emitter.rs`](../../crates/gift-v1-frontend/src/spine/spine_multitarget_emitter.rs)、[`spine_nostd_live_verifier.rs`](../../crates/gift-v1-frontend/src/fuzzers/spine_nostd_live_verifier.rs) | 严格 `#![no_std]` + `#![forbid(unsafe_code)]`，禁止任何 `std::` 或 `alloc::` 导入；按 32 位指针模型（`PTR=4`）执行传递调用图静态栈界估算，强制 `max_stack_bytes_ptr4 <= 16_384`（`MAX_PTR4_STACK_BYTES`，超限触发 `ERR_MEM_STACK_EXCEEDED`）、调用环拦截（`ERR_MEM_STACK_CYCLE`）与 `EMBEDDED_OUTBOX_CAPACITY = 16`；须在实机 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` 下零告警编译通过。 | [`contracts/embedded_no_std.rs`](../../contracts/embedded_no_std.rs) |
+| **嵌入式 `#![no_std]` 核心（目标派生静态栈界）** | [`spine_multitarget_emitter.rs`](../../crates/gift-v1-frontend/src/spine/spine_multitarget_emitter.rs)、[`spine_nostd_live_verifier.rs`](../../crates/gift-v1-frontend/src/fuzzers/spine_nostd_live_verifier.rs) | 严格 `#![no_std]` + `#![forbid(unsafe_code)]`，禁止任何 `std::` 或 `alloc::` 导入；按目标平台指针与栈模型（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式 32 位 `PTR=4` 默认档位示例 `16_384` 字节 / `16 KiB`）执行传递调用图静态栈界估算（超限触发 `ERR_MEM_STACK_EXCEEDED`）、调用环拦截（`ERR_MEM_STACK_CYCLE`）与 `EMBEDDED_OUTBOX_CAPACITY = 16`；须在实机 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` 下零告警编译通过。 | [`contracts/embedded_no_std.rs`](../../contracts/embedded_no_std.rs) |
 | **Wasm Component Model WIT 与 `< 16 KiB` 客户端** | [`spine_multitarget_emitter.rs`](../../crates/gift-v1-frontend/src/spine/spine_multitarget_emitter.rs)、`crates/gift-client-wasm` | （1）面向边缘与多语言组件互操作：发射 `wasm32-wasip2` Component Model WIT 世界定义，默认关闭环境权威（`zero_wasi_default_deny: true`），显式能力上限 `cap <= 5`（超限触发 `E-TARGET-POLICY-INVALID`）；（2）面向浏览器/移动端同源校验：`gift-client-wasm` 采用 `#![no_std]`、零 `alloc`、零外部依赖与 `--profile gift-wasm-client`，发布 `.wasm` 体积严格 `< 16,384` 字节（超限触发 `E-M6-WASM-BUDGET`）。 | [`contracts/component.wit`](../../contracts/component.wit) |
 | **TS / Py / Go 零漂移多语言 SDK 与接口契约** | [`polyglot_sdk_bindgen.rs`](../../crates/gift-v1-frontend/src/codegen/polyglot_sdk_bindgen.rs)、[`v27_polyglot_sdk_bindgen.rs`](../../crates/gift-v1-frontend/src/codegen/v27_polyglot_sdk_bindgen.rs) | 从同一 `ContractIr` / `SchemaWireManifest` 同步生成接口定义与客户端 SDK，共享同一 `GFI1` 契约指纹与字段校验元数据（区间、长度、定点标度与 `GFCBOR1`/JSON 线编码）：<br>• **已落地契约**：OpenAPI 3.1 JSON、Protobuf v3、TypeScript 类型定义（`.d.ts`）、Python 类型化存根（`.py` / `.pyi`）；<br>• **Go 零漂移 SDK 规范扩展**：沿同一 `SchemaWireManifest` 映射为无反射强类型 Go `struct`、显式 `(T, error)` 返回值（映射 Gift `Result` 与 4 态 `Outcome`）、定点数精确表示及确定性 `GFCBOR1`/JSON 编解码器，彻底消除跨语言手写 DTO 漂移。 | [`contracts/client.d.ts`](../../contracts/client.d.ts)、[`contracts/client.py`](../../contracts/client.py)、[`contracts/openapi_3_1.json`](../../contracts/openapi_3_1.json)、[`contracts/service.proto`](../../contracts/service.proto) |
 
@@ -196,7 +196,7 @@ Gift 在 [`salsa_incremental_engine.rs`](../../crates/gift-v1-frontend/src/spine
 
 | 验证层级 | 延迟量级 | 求解机制与组件 | 适用证明义务与失败处理策略 |
 | :--- | :---: | :--- | :--- |
-| **Tier 1：内置确定性决策核** | 微秒级（$\mu\text{s}$） | 编译器内联区间算术、线性守恒综合（`omega_bitwidth_synth`）、常量折叠与 16 KiB 静态栈界动态规划 | 闭合常规算术边界、数组索引与守恒义务；无外部进程开销，直接签发基础 `GFC1 v2` 推导步。 |
+| **Tier 1：内置确定性决策核** | 微秒级（$\mu\text{s}$） | 编译器内联区间算术、线性守恒综合（`omega_bitwidth_synth`）、常量折叠与目标派生静态栈界动态规划 | 闭合常规算术边界、数组索引与守恒义务；无外部进程开销，直接签发基础 `GFC1 v2` 推导步。 |
 | **Tier 2：常驻外部 SMT Portfolio 进程池** | 毫秒级（$\text{ms}$） | [`smt_worker_pool.rs`](../../crates/gift-verifier/src/smt_worker_pool.rs) 维护确定性常驻 `z3` / `cvc5` 工作进程池（锁定 `random_seed = 0`、`timeout_ms`、`memory_limit_mb`、`--produce-unsat-cores`、`--proof-format=alethe`） | 对复杂线性/位向量/代数不变式并发投递多求解器 Portfolio；优先采纳首个产出可验证证明的结果，并提取极小不可满足核（Unsat Core / MARCO MUS）支撑精准诊断。 |
 | **Tier 3：离线深度核验与诚实降级边界** | 秒级（受显式超时硬截断） | 长时限批量证明检查、Alethe 证明项转换至 `GFC1 v2` 并交由独立 Tier 0 `gift-kernel-checker` / `gift-verifier` 复验 | 对不可判定或超预算的非线性义务（`QF_NIA`、`HB-01`），失效封闭返回 `SmtQueryResult::Unknown` 与 `E-VER-*` 诊断，引导拆分辅助引理或切换有界验证，**MUST NOT** 静默放行或插入 `GfcRule::TrustHole`。 |
 

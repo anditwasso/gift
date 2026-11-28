@@ -161,8 +161,8 @@
       "path": "views/03_data_security_and_proofs/INDEX.md",
       "category": "03_data_security_and_proofs",
       "kind": "markdown",
-      "bytes": 3392,
-      "sha256": "c9b86d38be5f01ca7ce38c031c2e41e9f9f19cbbc15a72c1cd18f3ceb4972105"
+      "bytes": 3706,
+      "sha256": "8a3d1a1a092a63f86b77e2aaf3c602a4cfce8c531ea292cb5f8af90a0927bc64"
     },
     {
       "path": "views/03_data_security_and_proofs/erd_schema_epoch.svg",
@@ -189,8 +189,8 @@
       "path": "views/03_data_security_and_proofs/stack_redline_fuel_heatmap.svg",
       "category": "03_data_security_and_proofs",
       "kind": "svg",
-      "bytes": 11834,
-      "sha256": "61e9802fd255841f7cff9fc5bb1e16629392f48981cb5dae48b216321a0b6000"
+      "bytes": 11941,
+      "sha256": "aa3248c03659fd1b4efe05736754e53bd8e012b0aa9d2e145484bc7824d7f57a"
     },
     {
       "path": "views/03_data_security_and_proofs/wall2_gfc1_proof_dag.svg",
@@ -357,8 +357,8 @@
       "path": "contracts/perf_parity.md",
       "category": "contracts",
       "kind": "markdown",
-      "bytes": 286,
-      "sha256": "f836bfaf02de084d0bd3d1d3d2c81edaa0bea069325798300355d2859e21ba1d"
+      "bytes": 329,
+      "sha256": "4ce9d626967c1661eb91e6573e9f11e3ba30a62b33d838f3e235deca7e9f3657"
     },
     {
       "path": "../../contracts/service.proto",
@@ -385,8 +385,8 @@
       "path": "README.md",
       "category": "root",
       "kind": "markdown",
-      "bytes": 766,
-      "sha256": "b5322c18c0f44b506c1dd24fed05e5befe82e58d2701508030390dc87965d14f"
+      "bytes": 2046,
+      "sha256": "b6973c43ccea2da17cadd80d7fb9b3f380d2248eef12270f832aa83d1d3333a2"
     },
     {
       "path": "atlas/engineering_graphs.html",

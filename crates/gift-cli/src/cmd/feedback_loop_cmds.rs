@@ -15,8 +15,8 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
-use std::fs::{self, File};
-use std::io::{self, Read as _, Write as _};
+use std::fs;
+use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
 
 use gift_cli::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
@@ -88,23 +88,9 @@ fn write_stderr_str(text: &str) {
     let _ = writeln!(err, "{text}");
 }
 
-/// Reads a UTF-8 file with a strict 16 MiB bound (`take(MAX_INPUT_BYTES + 1)`).
-fn read_bounded_utf8_16m(path: &Path) -> Result<String, String> {
-    let file = File::open(path)
-        .map_err(|err| format!("E-IO-OPEN: failed to open `{}`: {err}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.take((MAX_INPUT_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|err| format!("E-IO-READ: failed to read `{}`: {err}", path.display()))?;
-    if bytes.len() > MAX_INPUT_BYTES {
-        return Err(format!(
-            "E-IO-LIMIT: `{}` exceeds maximum allowed size of {} bytes (16 MiB)",
-            path.display(),
-            MAX_INPUT_BYTES
-        ));
-    }
-    String::from_utf8(bytes)
-        .map_err(|err| format!("E-IO-UTF8: `{}` is not valid UTF-8: {err}", path.display()))
+/// Reads a UTF-8 file using `gift_cli::read_file_to_string_bounded` with an explicit byte limit.
+fn read_bounded_utf8_with_limit(path: &Path, max_bytes: u64) -> Result<String, String> {
+    gift_cli::read_file_to_string_bounded(path, max_bytes)
 }
 
 /// Rejects symbolic links using `fs::symlink_metadata` so outputs cannot escape via symlink.
@@ -668,7 +654,7 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
         }
     };
 
-    let raw_json = match read_bounded_utf8_16m(Path::new(&parsed.event_json_path)) {
+    let raw_json = match read_bounded_utf8_with_limit(Path::new(&parsed.event_json_path), MAX_INPUT_BYTES as u64) {
         Ok(content) => content,
         Err(err) => {
             return emit_cli_error(
@@ -802,7 +788,7 @@ pub fn cmd_spec_trace(args: &[String]) -> i32 {
         }
     };
 
-    let source = match read_bounded_utf8_16m(Path::new(&parsed.gift_file_path)) {
+    let source = match read_bounded_utf8_with_limit(Path::new(&parsed.gift_file_path), MAX_INPUT_BYTES as u64) {
         Ok(content) => content,
         Err(err) => {
             return emit_cli_error(
@@ -852,7 +838,7 @@ pub fn cmd_evidence_gate(args: &[String]) -> i32 {
         }
     };
 
-    let source = match read_bounded_utf8_16m(Path::new(&parsed.gift_file_path)) {
+    let source = match read_bounded_utf8_with_limit(Path::new(&parsed.gift_file_path), MAX_INPUT_BYTES as u64) {
         Ok(content) => content,
         Err(err) => {
             return emit_cli_error(

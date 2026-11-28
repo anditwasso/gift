@@ -109,8 +109,8 @@ Gift 语言设计的最高哲学公理是**选择性控制（Selective Control�
 | **`O3`** | **无歧义流式解析与无损 CST（Unambiguous Stream Parsing）** | 强制 $k = 1$ 有界前瞻 0 冲突 LL(1) 线性 $O(\|S\|)$ 解析、零词法–句法反馈、0-panic `rowan` 字节无损 CST 与幂等格式化。 | 覆盖全三区源码输入面，消除隐式分号插入（ASI）与双模式块歧义。 |
 | **`O4`** | **可判定边界健全性（Decidable-Boundary Soundness）** | Phase 1（双向 Rank-1 HM + 5 项封闭名义协议）零 SMT 必停机；Phase 2 可判定覆盖线性/区间/八边形片段，对 `QF_NIA` 诚实报 `HB-01` 且零假阳性；证据格交运算 $\sqcap$ 反空洞。 | 锚定 Zone A/B 静态验证内核，严守停机/Rice 第一定律边界。 |
 | **`O5`** | **分布式与故障完备性（Distributed & Failure Completeness）** | 最小完备四态恢复格 `Outcome<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`）、CALM 半格单调免协调区、持久 CPS 崩溃双模拟与精确一次线性租约清理。 | 锚定 Zone B 效应编排与网络故障边界，严守 CAP/FLP/BFT $3f+1$ 下界。 |
-| **`O6`** | **极小可信计算基（Minimal TCB & Two-Wall Separation）** | 物理隔离非可信前端/求解器（Wall 1）与独立极小核验内核 `crates/gift-verifier/`（Wall 2，`{syn, sha2, blake3}`），在 $O(\|P\|)$ 内独立复验 `GFC1 v2` 证书。 | 全系统统一证明信任根，防止前沿求解器缺陷穿透核验防线。 |
-| **`O7`** | **确定性原生执行与有界足迹（Deterministic Execution & Bounded Footprint）** | 零 `unsafe` 内存安全、Perceus `rc == 1` 原地复用、16 KiB 静态栈红线（含 `const N` 与外部类型计账）、加权燃料必停机与逐比特 DST 重放。 | 锚定 **Zone A（`core_m0`）** 物理执行边界：零堆分配、零原始浮点、零 FFI。 |
+| **`O6`** | **极小可信计算基（Minimal TCB & Two-Wall Separation）** | 物理隔离非可信前端/求解器（Wall 1）与独立极小核验内核 `crates/gift-verifier/`（Wall 2，`{syn, sha2}` 纯 SHA-256），在 $O(\|P\|)$ 内独立复验 `GFC1 v2` 证书。 | 全系统统一证明信任根，防止前沿求解器缺陷穿透核验防线。 |
+| **`O7`** | **确定性原生执行与有界足迹（Deterministic Execution & Bounded Footprint）** | 零 `unsafe` 内存安全、Perceus `rc == 1` 原地复用、目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，含 `const N` 与外部类型计账；嵌入式 `core_m0` 默认 `16 KiB` 仅为目标档位特例）、加权燃料必停机与逐比特 DST 重放。 | 锚定 **Zone A（`core_m0`）** 物理执行边界：零堆分配、零原始浮点、零 FFI。 |
 | **`O8`** | **三区隔离与零漂移演化（3-Zone Isolation & Zero-Drift Evolution）** | 严格隔离 Zone A（纯核）、Zone B（效应与 `port`）、Zone C（FFI panic 防火墙、`Untrusted<T>` 污点与显式 `TotalF64`），结合 `edition`、双向模式透镜、正交四层信息架构与四阶段闭环管线实现零停机零漂移演进。 | 统一治理全生命周期演化与外部生态委托边界（`DEL-01`–`DEL-10`）。 |
 
 ## 6. 无限可行空间全称不可能性下界证明体系与 16 单元 + `G-17`–`G-20` 映射

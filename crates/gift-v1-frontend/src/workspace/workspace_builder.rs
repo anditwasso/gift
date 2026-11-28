@@ -32,6 +32,151 @@ pub struct WorkspaceBuildOutput {
     pub iface_count: usize,
 }
 
+/// Validates that `raw` is a safe relative path confined inside the workspace root (RT-09).
+///
+/// Rejects empty paths, NUL/control bytes, absolute paths (`/`, `\`, Windows drive prefixes),
+/// and any `..` parent-directory traversal component.
+pub fn validate_safe_rel_path(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("E-PKG-PATH-TRAVERSAL: empty path is forbidden".to_string());
+    }
+    if trimmed.bytes().any(|b| b == 0 || b < 0x20) {
+        return Err(format!(
+            "E-PKG-PATH-TRAVERSAL: path '{}' contains illegal control or NUL byte",
+            raw
+        ));
+    }
+    if trimmed.starts_with('/') || trimmed.starts_with('\\') {
+        return Err(format!(
+            "E-PKG-PATH-TRAVERSAL: absolute path '{}' is forbidden",
+            raw
+        ));
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(format!(
+            "E-PKG-PATH-TRAVERSAL: drive-qualified absolute path '{}' is forbidden",
+            raw
+        ));
+    }
+    let normalized = trimmed.replace('\\', "/");
+    let mut clean_parts: Vec<&str> = Vec::new();
+    for segment in normalized.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." {
+            return Err(format!(
+                "E-PKG-PATH-TRAVERSAL: parent directory traversal '..' in path '{}' is forbidden",
+                raw
+            ));
+        }
+        clean_parts.push(segment);
+    }
+    if clean_parts.is_empty() {
+        return Err(format!(
+            "E-PKG-PATH-TRAVERSAL: path '{}' resolves to empty relative path",
+            raw
+        ));
+    }
+    Ok(clean_parts.join("/"))
+}
+
+/// Validates a Gift package or dependency name (RT-09).
+///
+/// Requires 1..=64 ASCII bytes, starting with an ASCII letter, containing only
+/// ASCII alphanumerics, `-`, or `_`. Rejects empty names, whitespace, path separators,
+/// `..`, quotes, and control characters.
+pub fn validate_package_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.len() > 64 {
+        return Err(format!(
+            "E-PKG-INVALID-NAME: package/dependency name '{}' must be 1..=64 ASCII bytes",
+            name
+        ));
+    }
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return Err("E-PKG-INVALID-NAME: package/dependency name cannot be empty".to_string());
+    };
+    if !first.is_ascii_alphabetic() {
+        return Err(format!(
+            "E-PKG-INVALID-NAME: package/dependency name '{}' must start with an ASCII letter",
+            name
+        ));
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(format!(
+            "E-PKG-INVALID-NAME: package/dependency name '{}' contains illegal characters",
+            name
+        ));
+    }
+    Ok(())
+}
+
+/// Returns `true` iff `digest` is a valid 64-character hexadecimal SHA-256/BLAKE3 hash.
+pub fn is_valid_hex_digest(s: &str) -> bool {
+    let trimmed = s.trim();
+    let hex = trimmed
+        .strip_prefix("sha256:")
+        .or_else(|| trimmed.strip_prefix("blake3:"))
+        .unwrap_or(trimmed);
+    hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Validates `GiftLockfile` structural integrity and ensures every required entry has
+/// a valid, non-empty 64-hex hash and a safe relative path (RT-09).
+pub fn validate_lockfile_integrity(
+    lockfile: &GiftLockfile,
+    required_entries: &BTreeSet<String>,
+) -> Result<(), String> {
+    if lockfile.format_version != 1 {
+        return Err(format!(
+            "E-PKG-LOCK-INTEGRITY: unsupported gift.lock format version {}",
+            lockfile.format_version
+        ));
+    }
+    if !is_valid_hex_digest(&lockfile.root_digest) {
+        return Err(format!(
+            "E-PKG-LOCK-INTEGRITY: missing or malformed root_digest '{}'",
+            lockfile.root_digest
+        ));
+    }
+    if lockfile.entries.is_empty() {
+        return Err("E-PKG-LOCK-INTEGRITY: gift.lock contains zero entries".to_string());
+    }
+    for (entry_path, digest) in &lockfile.entries {
+        validate_safe_rel_path(entry_path).map_err(|err| {
+            format!("E-PKG-LOCK-INTEGRITY: invalid lockfile path '{entry_path}': {err}")
+        })?;
+        if !is_valid_hex_digest(digest) {
+            return Err(format!(
+                "E-PKG-LOCK-INTEGRITY: entry '{entry_path}' has missing or invalid hash '{digest}'"
+            ));
+        }
+    }
+    for required in required_entries {
+        if !lockfile.entries.contains_key(required) {
+            return Err(format!(
+                "E-PKG-LOCK-INTEGRITY: required entry '{required}' is missing hash pin in gift.lock"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Verifies both lockfile structural/hash integrity and exact content digest equality against `lock_inputs`.
+pub fn verify_workspace_lockfile(
+    lockfile: &GiftLockfile,
+    lock_inputs: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let required: BTreeSet<String> = lock_inputs.keys().cloned().collect();
+    validate_lockfile_integrity(lockfile, &required)?;
+    lockfile
+        .verify_lockfile(lock_inputs)
+        .map_err(|err| format!("E-PKG-LOCK-INTEGRITY: {err}"))
+}
+
 #[derive(Debug, Clone)]
 struct DiscoveredModule {
     mod_name: String,
@@ -111,6 +256,16 @@ pub fn build_multi_file_workspace(
     let root_manifest = parse_gift_toml(&manifest_src)
         .map_err(|err| format!("failed to parse '{}': {err}", manifest_path.display()))?;
 
+    if let Some(pkg) = &root_manifest.package {
+        validate_package_name(&pkg.name)?;
+        if let Some(entry) = &pkg.entry {
+            validate_safe_rel_path(entry)?;
+        }
+    }
+    for dep_name in root_manifest.dependencies.keys() {
+        validate_package_name(dep_name)?;
+    }
+
     let workspace_root = manifest_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -128,7 +283,8 @@ pub fn build_multi_file_workspace(
             if excluded.contains(member_rel.as_str()) {
                 continue;
             }
-            let member_dir = workspace_root.join(member_rel);
+            let safe_member_rel = validate_safe_rel_path(member_rel)?;
+            let member_dir = workspace_root.join(&safe_member_rel);
             let member_manifest_path = member_dir.join("gift.toml");
             let member_src = fs::read_to_string(&member_manifest_path).map_err(|err| {
                 format!(
@@ -142,12 +298,21 @@ pub fn build_multi_file_workspace(
                     member_manifest_path.display()
                 )
             })?;
-            let lock_key = normalize_rel_path(&format!("{member_rel}/gift.toml"));
+            if let Some(pkg) = &parsed_member.package {
+                validate_package_name(&pkg.name)?;
+                if let Some(entry) = &pkg.entry {
+                    validate_safe_rel_path(entry)?;
+                }
+            }
+            for dep_name in parsed_member.dependencies.keys() {
+                validate_package_name(dep_name)?;
+            }
+            let lock_key = normalize_rel_path(&format!("{safe_member_rel}/gift.toml"));
             lock_inputs.insert(lock_key, member_src);
             if let Some(pkg) = &parsed_member.package {
                 member_dirs.insert(pkg.name.clone(), member_dir);
             }
-            member_manifests.insert(member_rel.clone(), parsed_member);
+            member_manifests.insert(safe_member_rel, parsed_member);
         }
     }
 
@@ -241,6 +406,26 @@ pub fn build_multi_file_workspace(
 
     let build_order = resolve_module_build_order(&discovered)?;
     let lockfile = GiftLockfile::generate_lockfile(&lock_inputs);
+    verify_workspace_lockfile(&lockfile, &lock_inputs)?;
+
+    // If an authoritative `gift.lock` exists beside the manifest, fail closed on any drift or missing hash.
+    let existing_lock_path = workspace_root.join("gift.lock");
+    if existing_lock_path.is_file() {
+        let existing_lock_src = fs::read_to_string(&existing_lock_path).map_err(|err| {
+            format!(
+                "failed to read existing lockfile '{}': {err}",
+                existing_lock_path.display()
+            )
+        })?;
+        let parsed_lock = GiftLockfile::parse_lock_string(&existing_lock_src).map_err(|err| {
+            format!(
+                "E-PKG-LOCK-INTEGRITY: failed to parse '{}': {err}",
+                existing_lock_path.display()
+            )
+        })?;
+        verify_workspace_lockfile(&parsed_lock, &lock_inputs)?;
+    }
+
     let lock_digest = lockfile.root_digest.clone();
 
     // Prepare output directories.
@@ -270,7 +455,7 @@ pub fn build_multi_file_workspace(
         internal_packages.insert(pkg_name.clone());
     }
     let external_deps =
-        collect_external_dependencies(&root_manifest, &member_manifests, &internal_packages);
+        collect_external_dependencies(&root_manifest, &member_manifests, &internal_packages)?;
     let crate_name = sanitize_cargo_name(&package_name);
     let lib_name = sanitize_rust_ident(&crate_name);
     let cargo_toml = render_cargo_toml(&crate_name, &lib_name, &package_version, &external_deps);
@@ -1042,20 +1227,25 @@ fn collect_external_dependencies(
     root_manifest: &GiftManifest,
     member_manifests: &BTreeMap<String, GiftManifest>,
     internal_packages: &BTreeSet<String>,
-) -> BTreeMap<String, DependencySpec> {
+) -> Result<BTreeMap<String, DependencySpec>, String> {
     let mut merged: BTreeMap<String, DependencySpec> = BTreeMap::new();
 
-    let mut ingest = |deps: &BTreeMap<String, DependencySpec>| {
+    let mut ingest = |deps: &BTreeMap<String, DependencySpec>| -> Result<(), String> {
         for (dep_name, spec) in deps {
+            validate_package_name(dep_name)?;
             if internal_packages.contains(dep_name) {
                 continue;
             }
+            let safe_path = match &spec.path {
+                Some(raw_path) => Some(validate_safe_rel_path(raw_path)?),
+                None => None,
+            };
             if let Some(existing) = merged.get_mut(dep_name) {
                 if existing.version.is_none() && spec.version.is_some() {
                     existing.version = spec.version.clone();
                 }
-                if existing.path.is_none() && spec.path.is_some() {
-                    existing.path = spec.path.clone();
+                if existing.path.is_none() && safe_path.is_some() {
+                    existing.path = safe_path;
                 }
                 existing.optional = existing.optional && spec.optional;
                 let mut combined_features: BTreeSet<String> =
@@ -1077,21 +1267,22 @@ fn collect_external_dependencies(
                     DependencySpec {
                         name: spec.name.clone(),
                         version: spec.version.clone(),
-                        path: spec.path.clone(),
+                        path: safe_path,
                         optional: spec.optional,
                         features: sorted_features,
                     },
                 );
             }
         }
+        Ok(())
     };
 
-    ingest(&root_manifest.dependencies);
+    ingest(&root_manifest.dependencies)?;
     for manifest in member_manifests.values() {
-        ingest(&manifest.dependencies);
+        ingest(&manifest.dependencies)?;
     }
 
-    merged
+    Ok(merged)
 }
 
 fn escape_toml_string(raw: &str) -> String {
@@ -1744,14 +1935,15 @@ fn write_output_file(
     bytes: &[u8],
     generated_files: &mut Vec<String>,
 ) -> Result<(), String> {
-    let full_path = out_dir.join(rel_path);
+    let safe_rel = validate_safe_rel_path(rel_path)?;
+    let full_path = out_dir.join(&safe_rel);
     if let Some(parent) = full_path.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("failed to create directory '{}': {err}", parent.display()))?;
     }
     fs::write(&full_path, bytes)
         .map_err(|err| format!("failed to write '{}': {err}", full_path.display()))?;
-    generated_files.push(normalize_rel_path(rel_path));
+    generated_files.push(safe_rel);
     Ok(())
 }
 
@@ -2338,7 +2530,7 @@ edition = "1.0"
 sqlx = { version = "0.8", features = ["runtime-tokio", "postgres"] }
 blake3 = "1.5"
 reqwest = { version = "0.12", features = ["rustls-tls", "json"], optional = true }
-local-adapter = { path = "../local-adapter" }
+local-adapter = { path = "vendor/local-adapter" }
 
 [dependencies.rust_decimal]
 version = "1.36"
@@ -2371,7 +2563,7 @@ features = ["maths"]
             dep_lines,
             vec![
                 "blake3 = \"1.5\"",
-                "local-adapter = { path = \"../local-adapter\" }",
+                "local-adapter = { path = \"vendor/local-adapter\" }",
                 "reqwest = { version = \"0.12\", features = [\"json\", \"rustls-tls\"], optional = true }",
                 "rust_decimal = { version = \"1.36\", features = [\"maths\"] }",
                 "sqlx = { version = \"0.8\", features = [\"postgres\", \"runtime-tokio\"] }",
@@ -2409,7 +2601,7 @@ features = ["maths"]
                 .unwrap()
                 .path
                 .as_deref(),
-            Some("../local-adapter")
+            Some("vendor/local-adapter")
         );
 
         let _ = fs::remove_dir_all(&root);
@@ -2481,6 +2673,156 @@ sqlx = { version = "0.8", features = ["runtime-tokio"] }
             "sqlx = { version = \"0.8\", features = [\"postgres\", \"runtime-tokio\"] }"
         ));
         assert!(!cargo_toml.contains("core-pkg ="));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rt09_rejects_path_traversal_and_absolute_path_injection() {
+        assert!(validate_safe_rel_path("../secret").is_err());
+        assert!(validate_safe_rel_path("crates/../../etc/passwd").is_err());
+        assert!(validate_safe_rel_path("/etc/passwd").is_err());
+        assert!(validate_safe_rel_path("\\\\server\\share").is_err());
+        assert!(validate_safe_rel_path(concat!("C:", "/Windows/System32")).is_err());
+        assert!(validate_safe_rel_path("crates/a\0b").is_err());
+        assert!(validate_safe_rel_path("").is_err());
+        assert_eq!(
+            validate_safe_rel_path("./crates/core").unwrap(),
+            "crates/core"
+        );
+
+        // End-to-end: workspace member traversal is rejected fail-closed.
+        let root = make_temp_dir("rt09_member_traversal");
+        let ws_dir = root.join("ws");
+        fs::create_dir_all(ws_dir.join("src")).unwrap();
+        fs::write(
+            ws_dir.join("gift.toml"),
+            "[workspace]\nmembers = [\"../escape\"]\n",
+        )
+        .unwrap();
+        let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
+            .expect_err("workspace member path traversal must fail closed");
+        assert!(err.contains("E-PKG-PATH-TRAVERSAL"), "unexpected error: {err}");
+
+        // End-to-end: external dependency absolute path injection is rejected fail-closed.
+        let root2 = make_temp_dir("rt09_dep_abs_path");
+        let ws2 = root2.join("ws");
+        fs::create_dir_all(ws2.join("src")).unwrap();
+        fs::write(
+            ws2.join("gift.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nevil = { path = \"/etc/passwd\" }\n",
+        )
+        .unwrap();
+        fs::write(
+            ws2.join("src/main.gift"),
+            "fn ping(x: i64) -> i64 { return x }\n",
+        )
+        .unwrap();
+        let err2 = build_multi_file_workspace(&ws2.join("gift.toml"), &root2.join("out"))
+            .expect_err("absolute dependency path must fail closed");
+        assert!(err2.contains("E-PKG-PATH-TRAVERSAL"), "unexpected error: {err2}");
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root2);
+    }
+
+    #[test]
+    fn rt09_rejects_empty_and_illegal_package_names() {
+        assert!(validate_package_name("").is_err());
+        assert!(validate_package_name("123bad").is_err());
+        assert!(validate_package_name("bad/pkg").is_err());
+        assert!(validate_package_name("bad..pkg").is_err());
+        assert!(validate_package_name("has space").is_err());
+        assert!(validate_package_name("pkg\"inject").is_err());
+        assert!(validate_package_name(&"a".repeat(65)).is_err());
+        assert!(validate_package_name("valid_pkg-01").is_ok());
+
+        let root = make_temp_dir("rt09_illegal_pkg");
+        let ws_dir = root.join("ws");
+        fs::create_dir_all(ws_dir.join("src")).unwrap();
+        fs::write(
+            ws_dir.join("gift.toml"),
+            "[package]\nname = \"bad/name\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        fs::write(
+            ws_dir.join("src/main.gift"),
+            "fn ping(x: i64) -> i64 { return x }\n",
+        )
+        .unwrap();
+        let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
+            .expect_err("illegal package name must fail closed");
+        assert!(err.contains("E-PKG-INVALID-NAME"), "unexpected error: {err}");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rt09_rejects_lockfile_missing_or_malformed_hashes() {
+        let mut inputs = BTreeMap::new();
+        inputs.insert(
+            "gift.toml".to_string(),
+            "[package]\nname = \"a\"\n".to_string(),
+        );
+        inputs.insert(
+            "src/main.gift".to_string(),
+            "fn f(x: i64) -> i64 { return x }\n".to_string(),
+        );
+
+        let valid_lock = GiftLockfile::generate_lockfile(&inputs);
+        assert!(verify_workspace_lockfile(&valid_lock, &inputs).is_ok());
+
+        // Missing hash entry for a required dependency/source file.
+        let mut missing_entry = valid_lock.clone();
+        missing_entry.entries.remove("src/main.gift");
+        let err = verify_workspace_lockfile(&missing_entry, &inputs)
+            .expect_err("lockfile missing required entry must fail closed");
+        assert!(err.contains("E-PKG-LOCK-INTEGRITY"), "unexpected error: {err}");
+
+        // Empty / non-hex hash in lockfile entry.
+        let mut empty_hash = valid_lock.clone();
+        empty_hash
+            .entries
+            .insert("src/main.gift".to_string(), String::new());
+        let err2 = verify_workspace_lockfile(&empty_hash, &inputs)
+            .expect_err("lockfile entry with empty hash must fail closed");
+        assert!(err2.contains("E-PKG-LOCK-INTEGRITY"), "unexpected error: {err2}");
+
+        // Path traversal key inside lockfile entries.
+        let mut bad_path_lock = valid_lock.clone();
+        bad_path_lock
+            .entries
+            .insert("../evil.gift".to_string(), "a".repeat(64));
+        let required: BTreeSet<String> = inputs.keys().cloned().collect();
+        let err3 = validate_lockfile_integrity(&bad_path_lock, &required)
+            .expect_err("lockfile entry with '..' path traversal must fail closed");
+        assert!(err3.contains("E-PKG-LOCK-INTEGRITY"), "unexpected error: {err3}");
+
+        // End-to-end: tampered existing gift.lock on disk with empty hash fails closed.
+        let root = make_temp_dir("rt09_tampered_lock");
+        let ws_dir = root.join("ws");
+        fs::create_dir_all(ws_dir.join("src")).unwrap();
+        fs::write(
+            ws_dir.join("gift.toml"),
+            "[package]\nname = \"locked-app\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        fs::write(
+            ws_dir.join("src/main.gift"),
+            "fn ping(x: i64) -> i64 { return x }\n",
+        )
+        .unwrap();
+        fs::write(
+            ws_dir.join("gift.lock"),
+            format!(
+                "version = 1\nroot_digest = \"{}\"\nfile \"gift.toml\" = \"\"\n",
+                "a".repeat(64)
+            ),
+        )
+        .unwrap();
+        let err4 = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
+            .expect_err("workspace with missing-hash gift.lock must fail closed");
+        assert!(err4.contains("E-PKG-LOCK-INTEGRITY"), "unexpected error: {err4}");
 
         let _ = fs::remove_dir_all(&root);
     }

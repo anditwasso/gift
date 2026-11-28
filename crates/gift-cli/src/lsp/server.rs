@@ -41,6 +41,42 @@ pub const MAX_REVISION_HISTORY: usize = 64;
 /// Maximum number of simultaneously open documents retained in `IncrementalLspDb` (LRU eviction).
 pub const MAX_OPEN_DOCUMENTS: usize = 512;
 
+/// Default indentation width (spaces) used by `format_gift_source`.
+pub const DEFAULT_LSP_FORMAT_INDENT_SPACES: usize = 4;
+
+/// Default target-derived stack frame bound in bytes (16 KiB compatibility default).
+pub const DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES: usize = 16_384;
+
+/// Configurable thresholds and limits for `LspServer`, `IncrementalLspDb`, and LSP framing.
+///
+/// Defaults preserve backwards compatibility with the canonical `MAX_LSP_*` / `MAX_*` constants
+/// and target-derived stack bound defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LspServerConfig {
+    pub max_message_bytes: usize,
+    pub max_header_line_bytes: usize,
+    pub max_header_count: usize,
+    pub max_revision_history: usize,
+    pub max_open_documents: usize,
+    pub format_indent_spaces: usize,
+    /// Target-derived stack frame bound in bytes (defaults to `DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES`).
+    pub target_derived_stack_bound_bytes: usize,
+}
+
+impl Default for LspServerConfig {
+    fn default() -> Self {
+        Self {
+            max_message_bytes: MAX_LSP_MESSAGE_BYTES,
+            max_header_line_bytes: MAX_LSP_HEADER_LINE_BYTES,
+            max_header_count: MAX_LSP_HEADER_COUNT,
+            max_revision_history: MAX_REVISION_HISTORY,
+            max_open_documents: MAX_OPEN_DOCUMENTS,
+            format_indent_spaces: DEFAULT_LSP_FORMAT_INDENT_SPACES,
+            target_derived_stack_bound_bytes: DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES,
+        }
+    }
+}
+
 /// Kind of a deterministic IDE completion candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub enum LspCompletionKind {
@@ -723,6 +759,7 @@ pub struct IncrementalLspDb {
     /// Module name -> URI index for automatic `use <module>` dependency wiring.
     module_index: BTreeMap<String, String>,
     check_fn: DocumentCheckFn,
+    config: LspServerConfig,
     metrics: IncrementalMetrics,
 }
 
@@ -740,6 +777,11 @@ impl IncrementalLspDb {
 
     /// Creates a new `IncrementalLspDb` with a custom diagnostic checker function.
     pub fn with_checker(check_fn: DocumentCheckFn) -> Self {
+        Self::with_config(check_fn, LspServerConfig::default())
+    }
+
+    /// Creates a new `IncrementalLspDb` with explicit [`LspServerConfig`] thresholds.
+    pub fn with_config(check_fn: DocumentCheckFn, config: LspServerConfig) -> Self {
         Self {
             documents: BTreeMap::new(),
             revision_history: BTreeMap::new(),
@@ -750,8 +792,14 @@ impl IncrementalLspDb {
             dependencies: BTreeMap::new(),
             module_index: BTreeMap::new(),
             check_fn,
+            config,
             metrics: IncrementalMetrics::default(),
         }
+    }
+
+    /// Returns the active [`LspServerConfig`] thresholds for this incremental database.
+    pub fn config(&self) -> LspServerConfig {
+        self.config
     }
 
     /// Returns the accumulated incremental telemetry metrics.
@@ -845,15 +893,15 @@ impl IncrementalLspDb {
             content_digest,
             interface_digest,
         });
-        if history.len() > MAX_REVISION_HISTORY {
-            let excess = history.len() - MAX_REVISION_HISTORY;
+        if history.len() > self.config.max_revision_history {
+            let excess = history.len() - self.config.max_revision_history;
             history.drain(0..excess);
         }
     }
 
     fn evict_lru_if_needed(&mut self) -> Vec<String> {
         let mut evicted = Vec::new();
-        while self.documents.len() > MAX_OPEN_DOCUMENTS {
+        while self.documents.len() > self.config.max_open_documents {
             let Some((_, oldest_uri)) = self.lru_tick_to_uri.pop_first() else {
                 break;
             };
@@ -1147,6 +1195,7 @@ impl IncrementalLspDb {
 pub struct LspServer {
     documents: BTreeMap<String, String>,
     db: IncrementalLspDb,
+    config: LspServerConfig,
     initialized: bool,
     shutdown_requested: bool,
     should_exit: bool,
@@ -1166,13 +1215,24 @@ impl LspServer {
 
     /// Creates a new `LspServer` with a custom diagnostic checker function.
     pub fn with_checker(check_fn: DocumentCheckFn) -> Self {
+        Self::with_config(check_fn, LspServerConfig::default())
+    }
+
+    /// Creates a new `LspServer` with explicit [`LspServerConfig`] thresholds.
+    pub fn with_config(check_fn: DocumentCheckFn, config: LspServerConfig) -> Self {
         Self {
             documents: BTreeMap::new(),
-            db: IncrementalLspDb::with_checker(check_fn),
+            db: IncrementalLspDb::with_config(check_fn, config),
+            config,
             initialized: false,
             shutdown_requested: false,
             should_exit: false,
         }
+    }
+
+    /// Returns the active [`LspServerConfig`] thresholds for this LSP server.
+    pub fn config(&self) -> LspServerConfig {
+        self.config
     }
 
     /// Returns a reference to the underlying `IncrementalLspDb` query graph.
@@ -1316,7 +1376,7 @@ impl LspServer {
                 if let Some((uri, text)) = extract_did_open(params) {
                     let outcome = self.db.update_document_incremental(&uri, &text);
                     self.documents.insert(uri.clone(), text);
-                    if self.documents.len() > MAX_OPEN_DOCUMENTS {
+                    if self.documents.len() > self.config.max_open_documents {
                         self.documents.retain(|u, _| self.db.document(u).is_some());
                     }
                     let src_ref = self.documents.get(&uri).map(String::as_str);
@@ -1335,7 +1395,7 @@ impl LspServer {
                     let text = apply_incremental_content_changes(prev_doc, &changes);
                     let outcome = self.db.update_document_incremental(&uri, &text);
                     self.documents.insert(uri.clone(), text);
-                    if self.documents.len() > MAX_OPEN_DOCUMENTS {
+                    if self.documents.len() > self.config.max_open_documents {
                         self.documents.retain(|u, _| self.db.document(u).is_some());
                     }
                     let src_ref = self.documents.get(&uri).map(String::as_str);
@@ -1562,10 +1622,10 @@ impl LspServer {
             if frontend.parse_p1_cst(src).is_ok() {
                 crate::format_source(src)
             } else {
-                format_gift_source(src)
+                format_gift_source_with_indent(src, self.config.format_indent_spaces)
             }
         } else {
-            format_gift_source(src)
+            format_gift_source_with_indent(src, self.config.format_indent_spaces)
         };
         let (end_line, end_char) = document_end_position(src);
         vec![TextEdit::new(
@@ -1728,7 +1788,7 @@ pub fn run_stdio_loop_with_server<R: BufRead, W: Write>(
     mut writer: W,
 ) -> io::Result<()> {
     while !server.should_exit() {
-        let Some(payload) = read_lsp_frame(&mut reader)? else {
+        let Some(payload) = read_lsp_frame_with_config(&mut reader, server.config())? else {
             break;
         };
 
@@ -1772,10 +1832,20 @@ pub fn run_sota_stdio_loop_with_server(server: &mut LspServer) -> io::Result<()>
     io_threads.join()
 }
 
-/// Reads a single `Content-Length: N\r\n\r\n<payload>` frame.
+/// Reads a single `Content-Length: N\r\n\r\n<payload>` frame using default [`LspServerConfig`].
 ///
 /// Returns `Ok(None)` on clean EOF before any header bytes are read.
 pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
+    read_lsp_frame_with_config(reader, LspServerConfig::default())
+}
+
+/// Reads a single `Content-Length: N\r\n\r\n<payload>` frame under explicit [`LspServerConfig`] limits.
+///
+/// Returns `Ok(None)` on clean EOF before any header bytes are read.
+pub fn read_lsp_frame_with_config<R: BufRead>(
+    reader: &mut R,
+    cfg: LspServerConfig,
+) -> io::Result<Option<String>> {
     let mut content_length: Option<usize> = None;
     let mut saw_any_header = false;
     let mut header_count: usize = 0;
@@ -1784,7 +1854,7 @@ pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> 
     loop {
         line_buf.clear();
         let bytes_read = (&mut *reader)
-            .take((MAX_LSP_HEADER_LINE_BYTES + 1) as u64)
+            .take((cfg.max_header_line_bytes.saturating_add(1)) as u64)
             .read_until(b'\n', &mut line_buf)?;
         if bytes_read == 0 {
             if !saw_any_header {
@@ -1795,7 +1865,7 @@ pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> 
                 "unexpected EOF while reading LSP headers",
             ));
         }
-        if bytes_read > MAX_LSP_HEADER_LINE_BYTES {
+        if bytes_read > cfg.max_header_line_bytes {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "LSP header line exceeds MAX_LSP_HEADER_LINE_BYTES",
@@ -1811,7 +1881,7 @@ pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> 
                 break;
             }
             header_count += 1;
-            if header_count > MAX_LSP_HEADER_COUNT {
+            if header_count > cfg.max_header_count {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "LSP header count exceeds MAX_LSP_HEADER_COUNT",
@@ -1821,7 +1891,7 @@ pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> 
         }
 
         header_count += 1;
-        if header_count > MAX_LSP_HEADER_COUNT {
+        if header_count > cfg.max_header_count {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "LSP header count exceeds MAX_LSP_HEADER_COUNT",
@@ -1835,7 +1905,7 @@ pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> 
             let parsed_len = value.trim().parse::<usize>().map_err(|_| {
                 io::Error::new(io::ErrorKind::InvalidData, "invalid Content-Length header")
             })?;
-            if parsed_len > MAX_LSP_MESSAGE_BYTES {
+            if parsed_len > cfg.max_message_bytes {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "LSP message exceeds MAX_LSP_MESSAGE_BYTES",
@@ -2183,13 +2253,19 @@ fn push_unique_diag(diags: &mut Vec<LspDiagnostic>, candidate: LspDiagnostic) {
     }
 }
 
-/// Deterministic Gift v1 source formatter (4-space brace indentation, normalized LF,
+/// Deterministic Gift v1 source formatter (default 4-space brace indentation, normalized LF,
 /// trimmed trailing whitespace, collapsed multi-blank lines).
 pub fn format_gift_source(src: &str) -> String {
+    format_gift_source_with_indent(src, DEFAULT_LSP_FORMAT_INDENT_SPACES)
+}
+
+/// Deterministic Gift v1 source formatter with configurable indentation width.
+pub fn format_gift_source_with_indent(src: &str, indent_spaces: usize) -> String {
     let normalized = src.replace("\r\n", "\n");
     let mut out_lines: Vec<String> = Vec::new();
     let mut indent_level: usize = 0;
     let mut prev_blank = false;
+    let indent_unit: String = " ".repeat(indent_spaces);
 
     for raw_line in normalized.lines() {
         let trimmed = raw_line.trim();
@@ -2205,9 +2281,10 @@ pub fn format_gift_source(src: &str) -> String {
         let leading_closes = trimmed.chars().take_while(|&c| c == '}').count();
         let line_indent = indent_level.saturating_sub(leading_closes);
 
-        let mut formatted_line = String::with_capacity(line_indent * 4 + trimmed.len());
+        let mut formatted_line =
+            String::with_capacity(line_indent.saturating_mul(indent_spaces) + trimmed.len());
         for _ in 0..line_indent {
-            formatted_line.push_str("    ");
+            formatted_line.push_str(&indent_unit);
         }
         formatted_line.push_str(trimmed);
         out_lines.push(formatted_line);
@@ -7351,5 +7428,32 @@ fn make_inv() -> Invoice {
         let exit_resp = server.handle_message(r#"{"jsonrpc":"2.0","method":"exit","params":null}"#);
         assert!(exit_resp.is_empty());
         assert!(server.should_exit());
+    }
+
+    #[test]
+    fn lsp_server_config_parameterizes_limits_and_indent() {
+        let cfg = LspServerConfig {
+            max_message_bytes: 16,
+            max_header_line_bytes: 64,
+            max_header_count: 4,
+            max_revision_history: 2,
+            max_open_documents: 2,
+            format_indent_spaces: 2,
+            target_derived_stack_bound_bytes: 32_768,
+        };
+        let mut db = IncrementalLspDb::with_config(check_gift_document, cfg);
+        assert_eq!(db.config(), cfg);
+
+        db.update_document_incremental("file:///1.gift", "fn a() -> Int { 1 }");
+        db.update_document_incremental("file:///2.gift", "fn b() -> Int { 2 }");
+        db.update_document_incremental("file:///3.gift", "fn c() -> Int { 3 }");
+        assert_eq!(db.open_document_count(), 2);
+
+        let oversized_frame = b"Content-Length: 32\r\n\r\n01234567890123456789012345678901";
+        let mut cursor = io::Cursor::new(&oversized_frame[..]);
+        assert!(read_lsp_frame_with_config(&mut cursor, cfg).is_err());
+
+        let formatted = format_gift_source_with_indent("fn f() {\n1\n}\n", 2);
+        assert_eq!(formatted, "fn f() {\n  1\n}\n");
     }
 }

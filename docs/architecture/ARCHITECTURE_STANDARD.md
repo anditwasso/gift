@@ -1,7 +1,7 @@
 # Gift 统一架构工程规范（v2.0 · ISO/IEC/IEEE 42010 工程蓝图）（ARCHITECTURE STANDARD）
 
 - **文档标识**：`GIFT-STD-ARCH-42010-2026` · **Version `v2.0`**
-- **信息架构定位**：正交四层信息架构中的**工程实现蓝图（`docs/architecture/`）** —— 唯一规范 Rust 2024 工作区 Crate 边界、单主干 `SemanticProjectIR` 数据流、3-Zone 安全边界与 `EB-2` 混合自举分区切分、线协议（`GFI1`/`GFTSPAN1`/`GFC1`）与构建/验证门禁；语言表层词表、证明矩阵与动态指标均通过 SSOT 链接委托至各自唯一真源。
+- **信息架构定位**：正交四层信息架构中的**工程实现蓝图（`docs/architecture/`）** —— 唯一规范 Rust 2024 工作区 Crate 边界、单主干 `SemanticProjectIR` 数据流、3-Zone 安全边界与 `EB-2` 混合自举分区切分、线协议（`GFI1`/`GFTSPAN2`/`GFC1 v2`）与构建/验证门禁；语言表层词表、证明矩阵与动态指标均通过 SSOT 链接委托至各自唯一真源。
 - **SSOT 权威交叉索引**：
   - **语言宪法、冻结数值与 P-1 零重载 22 词拐点（`ADR-072`）**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
   - **边缘边界锁定、字典序帕累托理论与 `EB-2` 混合自举分区（`ADR-073`）**：[`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
@@ -26,7 +26,7 @@
 | :--- | :--- | :--- | :--- |
 | **语言与编译器工程师** | 模块无环性、单主干语义一致性、增量编译早停、语法错误恢复、混合自举分区边界 | 工作区 DAG 视点、Single-Spine HIR 视点、Salsa/`GFI1` 增量视点、`EB-2` 自举分区视点 | `Cargo.toml`、`SemanticProjectIR`、`wire_contracts.rs` |
 | **形式化验证与安全审计员** | 零 `unsafe` TCB、3-Zone 物理隔离、IFC/TINI 无干涉、Wall 2 证明无洞 | 3-Zone 安全边界视点、Wall 2 `GFC1` 追溯视点 | `gift-kernel-checker`、`gift-security`、`zone_c_ffi_gate.rs` |
-| **高性能系统与底层架构师** | 热路径零堆分配、证明擦除、16 KiB 栈红线、确定性燃料上界 | Rust-0 零分配代码生成视点、资源界限视点 | `perf_zero_alloc_codegen.rs`、`stack_bound.rs` |
+| **高性能系统与底层架构师** | 热路径零堆分配、证明擦除、目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`）、确定性燃料上界 | Rust-0 零分配代码生成视点、资源界限视点 | `perf_zero_alloc_codegen.rs`、`stack_bound.rs` |
 | **企业架构与工业 MBSE 团队** | 多视角图谱零漂移、C4/UML/SysML v2/IEC 61131-3/SBOM 同步 | 6 轴 24 图正交投影矩阵视点 | `graph_projector.rs`、`engineering_manifest.json` |
 | **SRE 与 DevSecOps 团队** | 可复现构建证明、SARIF 2.1.0 门禁、SIGTERM 优雅排空、离线锁文件 | 供应链与生产运维视点 | `ops_repro.rs`、`workspace_manifest.rs` |
 
@@ -77,9 +77,9 @@
 | 4 | `gift-numerics` | `2024` | **零外部依赖（纯 `std`）** | 精确十进制 `Decimal<S>`、复式记账守恒（`transfer_double_entry`）、位级全序 `TotalF64Bits` 与 $\mathbb{Z}^7$ SI 量纲代数 |
 | 5 | `gift-security` | `2024` | **零外部依赖（纯 `std`）** | Mode 3 信息流控制（`check_ifc_tini`）、观测安全脱敏（`obs_safe_emit`）、多租户强制行级隔离（`eval_rls_plan`） |
 | 6 | `gift-runtime-ledger` | `2024` | `serde`, `serde_json` | 分布式凭证账本：Belnap 四值态 `UnknownDisconnect(⊥)` 下严格禁止自动冲正（`ForbiddenAutoVoidOnUnknown`）与盲目补偿（`ForbiddenCtdOnUnknown`），仅允许只读探针收敛 |
-| 7 | `gift-v1-frontend` | `2024` | `gift-kernel-checker`, `gift-vm`, `serde`, `serde_json` | 完整编译前端与分析中枢：词法/语法、类型/效应/MVS-2A 借用、Maranget 穷尽性、IFC、Zone C 门禁、6 阶段深度检查、Rust-0 零分配代码生成、6 轴 24 图谱引擎与 `GFTSPAN1`/`GFI1`/`GFC1` 线协议 |
+| 7 | `gift-v1-frontend` | `2024` | `gift-kernel-checker`, `gift-vm`, `serde`, `serde_json` | 完整编译前端与分析中枢：词法/语法、类型/效应/MVS-2A 借用、Maranget 穷尽性、IFC、Zone C 门禁、6 阶段深度检查、Rust-0 零分配代码生成、6 轴 24 图谱引擎与 `GFTSPAN2`/`GFI1`/`GFC1 v2` 线协议 |
 | 8 | `gift-cli` | `2024` | 上述核心运行/编译 crate + `serde`/`serde_json` | 统一可执行文件 `giftc`：封装全套命令行子命令、可复现构建证明（`ops_repro.rs`）、生产优雅关停（`ShutdownCoordinator`）与 JSON-RPC 2.0 `lsp::server`（集成测试统一收口于 `crates/gift-cli/tests/integration/main.rs`） |
-| 9 | `gift-verifier` | `2024` | `syn`, `sha2`, `blake3`（3 依赖极小 TCB） | 独立 Wall 2 源码与证书复核器，失效封闭地核验 Rust-0 产物与 `GFC1` 证明证书 |
+| 9 | `gift-verifier` | `2024` | `{syn, sha2}`（2 依赖极小 TCB，纯 SHA-256、零 LOC 上限） | 独立 Wall 2 源码与证书复核器，失效封闭地核验 Rust-0 产物与 `GFC1 v2` 证明证书（完整 22 操作码，严格模式零 `TrustHole`） |
 | 10 | `gift-ops` | `2024` | 纯 Rust 运维控制面依赖 | Day-2 原子发布、Worktree CAS、隔离控制面探针（`/livez`、`/readyz`、`/metrics`）与 GDPR 合规 PITR 灾备原语 |
 | 11 | `gift-client-wasm` | `2024` | `#![no_std]` 零环境权威客户端 | `SPEC-M6` `< 16 KiB` 共享 Wasm 校验器（`wasm32-unknown-unknown`、`GFCBOR1` 规范编码） |
 
@@ -133,7 +133,7 @@ Gift v1.0 强制实施 **Single-Spine Typed HIR（`SemanticProjectIR`）** 架�
 | **Module** | `path`、`module_name`、`imports`、`types`、`entities`、`functions` | 显式可见性格与无环跨包依赖（Kahn DAG） |
 | **Type / Record / Enum** | `name`、`kind`、`fields_or_variants`、模式演化墓碑集 | 禁止重用已墓碑化字段标签；代数类型满足 Maranget 穷尽矩阵 |
 | **Stateful Entity Machine** | `states`、`transitions: Vec<ExtractedTransition>`（含 `event`、`params`、`guard`、`mutated_states`）、`invariants`（`always`/`keep`/`never` 与守恒不变量） | 所有状态迁移受警卫与守恒不变量约束，并可直接进入实景 DST（`real_design_dst`） |
-| **Function / Effect / Zone** | `generics`、`params`、`return_ty`、`effects`、`zone`（Zone A/B/C）、`calls`、`branches`、`loops`、`est_stack_bytes`、`est_fuel` | 静态栈深度 `<= 32` 帧（16 KiB 红线）；燃料上界可静态估测 |
+| **Function / Effect / Zone** | `generics`、`params`、`return_ty`、`effects`、`zone`（Zone A/B/C）、`calls`、`branches`、`loops`、`est_stack_bytes`、`est_fuel` | 静态栈占用受目标派生静态栈界约束（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例，默认调用深度 `<= 32` 帧）；燃料上界可静态估测 |
 
 ---
 
@@ -145,7 +145,7 @@ Gift v1.0 通过编译期强制执行的 **3-Zone 选择性控制模型**（定�
 
 | 区域标识 | 枚举变体 | 模块归属 | 内存与运行约束 | FFI / `unsafe` 策略 | 确定性要求 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Zone A** | `ExecutionZone::ZoneACoreM0` | `core_m0` | `#![no_std]`、零堆分配、16 KiB 栈红线、双缓冲 `&mut StepScratch` | **严禁**任何 `extern` / `unsafe` / 裸指针 / 外部 I/O | 逐比特强确定性（位级可复现） |
+| **Zone A** | `ExecutionZone::ZoneACoreM0` | `core_m0` | `#![no_std]`、零堆分配、目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例）、双缓冲 `&mut StepScratch` | **严禁**任何 `extern` / `unsafe` / 裸指针 / 外部 I/O | 逐比特强确定性（位级可复现） |
 | **Zone B** | `ExecutionZone::ZoneBDistM2` | `dist_m2` | 托管持久化 CPS（`PersistedCps`）、Saga/Belnap 凭证账本、代数效应处理器 | **严禁**直接调用 FFI 或 `unsafe`；所有外部效应须经类型化端口与幂等凭证 | 重放确定性（Replay-Deterministic，支持 DST 注入故障） |
 | **Zone C** | `ExecutionZone::ZoneCFfiHost` | `app_host` (`HostAdapter`) | 宿主适配层：隔离第三方 Rust crate、OS/网络/数据库驱动、C ABI | **唯一允许**受控 `HostAdapterContract` 桥接的区域；表层 ABI 仍禁止暴露 `*const`/`*mut` 裸指针 | 边界收敛：所有外部输入标为 `TaintedIngress`，异常由 `catch_unwind` 截断 |
 
@@ -169,7 +169,7 @@ Gift v1.0 通过编译期强制执行的 **3-Zone 选择性控制模型**（定�
 
 | 自举分区 | 逻辑模块域 | 目标代码占比 | 编译器自举职责边界 | 强制静态与运行时约束 |
 | :--- | :--- | :---: | :--- | :--- |
-| **Zone A** | `core_m0` | 约 **60%** | 纯词法扫描、无状态核心语法解析、双向类型/效应/所有权检查器、Maranget 穷尽性判定与 **Wall 2 `GFC1` 独立核验核心** | `#![no_std]`、零堆分配、16 KiB 静态栈红线、有界终止与逐比特确定性；严禁直接接触 FFI 或宿主 I/O |
+| **Zone A** | `core_m0` | 约 **60%** | 纯词法扫描、无状态核心语法解析、双向类型/效应/所有权检查器、Maranget 穷尽性判定与 **Wall 2 `GFC1` 独立核验核心** | `#![no_std]`、零堆分配、目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例）、有界终止与逐比特确定性；严禁直接接触 FFI 或宿主 I/O |
 | **Zone B** | `dist_m2` | 约 **30%** | 递归 AST/CST/HIR 图结构管理、**Salsa 增量查询数据库**与 `GFI1` 早停调度、结构化诊断（`UnifiedDiagnostic` / MARCO MUS 最小不可满足核与修复建议） | 托管堆分配与递归表示，保持重放确定性；严禁直接调用原生 FFI 或 `unsafe` |
 | **Zone C** | `app_host` | 约 **10%** | 操作系统文件系统与进程 I/O、JSON-RPC 2.0 **LSP** 传输适配、有界外部 **SMT** 求解器进程池（Z3/cvc5）以及 **LLVM**/原生代码发射与链接桥接 | 唯一允许跨越宿主边界的区域；须满足 §4.2 `HostAdapterContract`、入站污点净化与 `catch_unwind` 防火墙 |
 
@@ -199,7 +199,7 @@ Gift v1.0 通过编译期强制执行的 **3-Zone 选择性控制模型**（定�
 | | | 11 | `ifc_tini_stride` | IFC/TINI & STRIDE Threat Model Diagram（高低安全格信息流与威胁建模） |
 | | | 12 | `mvs2a_borrow_lifetime` | MVS-2A Borrow & Ownership Lifetime Graph（可变值语义与单次租约生命周期） |
 | | | 13 | `wall2_gfc1_proof_dag` | Wall 2 `GFC1` Proof Obligation DAG（形式化证明步骤与零 `TrustHole` 校验图） |
-| | | 14 | `stack_redline_fuel_heatmap` | 16 KiB Stack Redline & Fuel Heatmap（静态栈帧与燃料预算热力图） |
+| | | 14 | `stack_redline_fuel_heatmap` | Target-Derived Stack Bound & Fuel Heatmap（目标派生静态栈界与燃料预算热力图） |
 | **Axis 4: Industrial MBSE & Automation**（工业 MBSE 与自动化，2 图） | `diagrams_industrial_ops.rs` | 15 | `sysml_v2_mbse` | SysML v2 Textual Model & Block/State Graph（同步导出 `sysml_v2_mbse.sysml`） |
 | | | 16 | `plcopen_iec61131_sfc` | PLCopen XML (IEC 61131-3 SFC & ST)（同步导出 `plcopen_iec61131_sfc.xml`） |
 | **Axis 5: Supply-Chain & Production Ops**（供应链与生产运维，2 图） | `diagrams_industrial_ops.rs` | 17 | `cyclonedx_slsa_sbom` | CycloneDX 1.5 SBOM & SLSA Provenance Dependency Graph（同步导出 `cyclonedx_slsa_sbom.cdx.json`） |
@@ -213,9 +213,9 @@ Gift v1.0 通过编译期强制执行的 **3-Zone 选择性控制模型**（定�
 
 ### 5.2 Wheel-First 渲染管线与 10 份标准导出物
 
-- **双模确定性 SVG 渲染**：层次拓扑图优先调用系统 `PATH` 中的 Graphviz `dot -Tsvg`（`try_render_graphviz_svg`）；在离线或无 Graphviz 环境下自动无缝回退至内置 `#![forbid(unsafe_code)]` Sugiyama 层次渲染器（`svg_layout_engine::render_layered_svg`）。时序图与 16 KiB 栈热力图始终使用内置确定性引擎（`render_sequence_svg` / `render_bar_heatmap_svg`）。
-- **零 `<script>` 安全 HTML 图集**：`engineering_graphs.html` **MUST NOT** 包含任何 `<script>` 标签或外链 CDN 资源，确保离线归档与安全审计环境零 XSS 风险。
-- **10 份标准交付文件**：`engineering_graphs.html`、`engineering_graphs.mmd`、`engineering_graphs.dot`、`engineering_graphs.json`、`c4_workspace.dsl`、`petri_net.pnml`、`sysml_v2_mbse.sysml`、`plcopen_iec61131_sfc.xml`、`cyclonedx_slsa_sbom.cdx.json`、`prod_observability_sigterm.obs.json`。
+- **双模确定性 SVG 渲染**：层次拓扑图优先调用系统 `PATH` 中的 Graphviz `dot -Tsvg`（`try_render_graphviz_svg`）；在离线或无 Graphviz 环境下自动无缝回退至内置 `#![forbid(unsafe_code)]` Sugiyama 层次渲染器（`svg_layout_engine::render_layered_svg`）。时序图与目标派生静态栈界热力图始终使用内置确定性引擎（`render_sequence_svg` / `render_bar_heatmap_svg`）。
+- **按需生成 HTML 图集与入库真源**：`atlas/engineering_graphs.html` 为 `.gitignore` 排除的按需本地生成产物（且 **MUST NOT** 包含任何 `<script>` 标签或外链 CDN 资源，确保离线审计零 XSS 风险）；仓库入库真源以 **24 张原生 `<svg>` + `engineering_manifest.json`** 为准。
+- **标准交换导出物**：按需或投影产出的 `atlas/engineering_graphs.html`（不入库）、`engineering_manifest.json`、`engineering_graphs.mmd`、`engineering_graphs.dot`、`engineering_graphs.json`、`c4_workspace.dsl`、`petri_net.pnml`、`sysml_v2_mbse.sysml`、`plcopen_iec61131_sfc.xml`、`cyclonedx_slsa_sbom.cdx.json`、`prod_observability_sigterm.obs.json`。
 
 ---
 
@@ -241,7 +241,7 @@ panic = "abort"
 1. **缓存行友好非装箱状态**：状态结构体使用 `#[repr(C)]`，数值字段降级为非装箱定点数 `i128`（严禁 `Box`/`Rc`/`Arc`/动态 trait 对象）。
 2. **双缓冲原地步进签名**：核心状态机入口降级为 `#[inline(always)] pub fn step_in_place(&mut self, ev: Event, scratch: &mut StepScratch)`，复用调用方预分配的栈/静态 `StepScratch` 缓冲区，实现单步 **0 次堆分配（0 allocs/step）**。
 3. **热路径禁词审计（`FORBIDDEN_HOT_PATH_TOKENS`）**：代码生成后静态审计器 **MUST** 验证所有 `#[inline(always)]` 热路径函数体绝对不包含以下 6 类分配/克隆原语：`Box::new`、`Vec::new`、`String::from`、`.to_string()`、`.clone()`、`format!`。
-4. **静态栈红线**：`unified_check_pipeline` 与 `stack_bound.rs` 强制验证 Zone A 静态调用深度 `<= MAX_STATIC_STACK_FRAMES`（`32` 帧），且累计静态栈帧占用不超过 **16 KiB** 硬红线；无界循环一律触发 `E-VER-TERMINATION-UNPROVEN`。
+4. **目标派生静态栈界**：`unified_check_pipeline` 与 `stack_bound.rs` 强制验证 Zone A 累计静态栈帧占用不超过目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例，默认静态调用深度上限 `32` 帧）；无界循环一律触发 `E-VER-TERMINATION-UNPROVEN`。
 
 ### 6.3 证明擦除（Proof Erasure）保证
 
@@ -269,8 +269,8 @@ panic = "abort"
 
 ```text
 +------------+--------------+--------------+----------------+------------+------------+---------------+--------------+---------------+
-| magic (4B) | version (2B) | name_len(4B) | name_utf8 (NB) | ast_hash   | sig_hash   | effect_hash   | proof_hash   | fnv1a64 (8B)  |
-|  "GFI1"    |   u16 LE=1   |   u32 LE     |   UTF-8 bytes  |  u64 LE    |  u64 LE    |    u64 LE     |   u64 LE     |   u64 LE      |
+| magic (4B) | version (2B) | flags (2B) | total_len (4B) | section_count (4B) | 6x32B SHA-256 hashes (192B) | sections[] | file_digest_sha256 (32B) |
+|  "GFI1"    |   u16 LE=2   |  u16 LE    |     u32 LE     |       u32 LE       | type_eff/zone/memir/spec/m0/wire | dir+payload | SHA-256(GIFT:GFI1:FILE:V1\0) |
 +------------+--------------+--------------+----------------+------------+------------+---------------+--------------+---------------+
 ```
 
@@ -278,7 +278,7 @@ panic = "abort"
 - **`sig_hash`**：导出类型、结构体/枚举布局与函数签名的规范哈希。
 - **`effect_hash`**：导出函数效应行（Effect Row）与区域（Zone A/B/C）标注的规范哈希。
 - **`proof_hash`**：模块导出不变量与 Wall 2 `GFC1` 证明承诺的规范哈希。
-- **完整性校验**：尾部 `fnv1a64` 覆盖自字节 `0` 至 `proof_hash` 结束的全部载荷；解包时任何字节篡改、截断或尾部冗余字节均返回 `WireError::{BadMagic, UnsupportedVersion, TruncatedPayload, ChecksumMismatch}`。
+- **完整性校验**：尾部 32 字节域分隔 `SHA-256`（域标签 `GIFT:GFI1:FILE:V1\0`）覆盖自字节 `0` 至段载荷结束的全部内容；解包时任何字节篡改、截断或尾部冗余字节均返回 `WireError::{BadMagic, UnsupportedVersion, TruncatedPayload, ChecksumMismatch}`。
 
 ### 8.2 早停判定谓词（Early Cutoff Predicate）与 Salsa 耐久度分层
 
@@ -295,32 +295,32 @@ pub fn can_early_cutoff(old: &GiftInterfaceTuple, new: &GiftInterfaceTuple) -> b
 
 ---
 
-## 9. 双向 `GFTSPAN1` <-> `GFC1` 全链路可追溯性（Bidirectional Traceability）
+## 9. 双向 `GFTSPAN2` <-> `GFC1 v2` 全链路可追溯性（Bidirectional Traceability）
 
 Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将表层 `.gift` 源码字节跨度、编译期/运行期诊断与 Wall 2 数学证明凭证绑定为不可篡改的双向追溯闭环。
 
-### 9.1 `GFTSPAN1` 源码跨度表（`target/gift_spans.bin`）
+### 9.1 `GFTSPAN2` 源码跨度表（`target/gift_spans.bin`）
 
-- **魔数与版本**：`GFTSPAN1_MAGIC = b"GFTSPAN1"`（8B），`GFTSPAN1_VERSION = 1`（`u16 LE`），固定记录布局 `GFTSPAN1_RECORD_SIZE = 20` 字节/条：
+- **魔数、版本与域分隔校验**：`GFTSPAN2_MAGIC = b"GFTSPAN2"`（8B），`GFTSPAN2_VERSION = 2`（`u16 LE`），52B LE 头部 + 36B 固定跨度项，尾部采用 32B 域分隔 `SHA-256`（域标签 `GIFT:GFTSPAN2:FILE:V1\0`，上限 `32 MiB`）：
 
 ```text
-+-------------+--------------+------------+---------------------------------------------------+---------------+
-| magic (8B)  | version (2B) | count (4B) | entries: count * 20B SpanRecord                   | fnv1a64 (8B)  |
-| "GFTSPAN1"  |   u16 LE=1   |  u32 LE    | [file_id|start_byte|end_byte|line|col] (5x u32 LE)|   u64 LE      |
-+-------------+--------------+------------+---------------------------------------------------+---------------+
++-------------+--------------+------------+---------------+---------------+-------------------+----------------------------------+
+| magic (8B)  | version (2B) | flags (2B) | file_cnt (4B) | entry_cnt(4B) | build_hash (32B)  | tables + entries[] + SHA-256(32B)|
+| "GFTSPAN2"  |   u16 LE=2   |  u16 LE    |    u32 LE     |    u32 LE     |   SHA-256 / B3    | GIFT:GFTSPAN2:FILE:V1\0          |
++-------------+--------------+------------+---------------+---------------+-------------------+----------------------------------+
 ```
 
-### 9.2 `GFC1` 证明信封与 Wall 2 `GFC1 v2` 证明核验
+### 9.2 `GFC1 v2` 证明证书与 Wall 2 完整 22 操作码核验
 
-- **二进制信封（`wire_contracts.rs`）**：`GFC1_MAGIC = b"GFC1"`（4B）`|| version (u16 LE=1) || payload_len (u32 LE) || payload || digest (fnv1a64 u64 LE)`。
-- **Wall 2 独立核验（`gift-kernel-checker`）**：解析 `GFC1_V2_MAGIC` 标识的 `GfcProofDag`（包含 `premises`、`steps` 与 `target`），按拓扑顺序独立核验每步推理规则；若任何步骤出现 `GfcRule::TrustHole`，核验器 **MUST** 立即拒绝并返回 `GfcVerifyError::ForbiddenTrustHole { step_idx }`。
+- **二进制证书布局（80B LE 头部 + 域分隔 `SHA-256`）**：`GFC1_MAGIC = b"GFC1"`（4B）`|| version (u16 LE=2) || flags (u16 LE) || total_len (u32 LE) || section_count (u32 LE) || ast_fn_sha256[32] || vc_sha256[32] || section_directory[16*N] || section_payloads[] || file_digest_sha256[32]`（域标签 `GIFT:GFC1:FILE:V1\0`，上限 `16 MiB`）。
+- **Wall 2 独立核验（`gift-verifier` `{syn, sha2}` + `gift-kernel-checker`）**：解析 `GFC1 v2` 完整 **22 操作码**证明 DAG（核心规则 `0x01..0x09`、非线性/区间 `0x0A..0x0B`、地面集合公理 `0x10..0x19`、开发洞 `0xFF`；`0x00` 失效封闭拒绝），按拓扑顺序独立核验每步推理规则；严格/发布模式下任何 `0xFF`（`DevHole`/`TrustHole`）步骤 **MUST** 被立即拒绝。
 
 ### 9.3 双向追溯映射闭环
 
 | 追溯方向 | 起点 | 桥接介质 | 终点与工程用途 |
 | :--- | :--- | :--- | :--- |
-| **正向追溯（Source -> Proof & Artifact）** | `.gift` 源码 AST 节点 / 不变式与守恒律声明 | `SpanRecord` 索引（`file_id`, `start_byte..end_byte`, `line`, `col`）写入 `GFTSPAN1` | 绑定至 `GFI1.proof_hash`、生成的 Rust-0 符号、SARIF 2.1.0 规则位置及 `GFC1` 证明步骤 |
-| **反向追溯（Proof / Runtime Failure -> Source）** | Wall 2 `GfcVerifyError`、SARIF 告警、`gift-vm` 运行期错误或 LSP 诊断 | 通过 `span_id` 查表 `target/gift_spans.bin`（`decode_gftspan1` 校验 `fnv1a64` 后 O(1) 索引） | 精确还原至原始 `.gift` 文件路径与行列范围，驱动 IDE 跳转、自动化修复提示（`fix_hint`）与审计取证 |
+| **正向追溯（Source -> Proof & Artifact）** | `.gift` 源码 AST 节点 / 不变式与守恒律声明 | `SpanRecord` 索引（`file_id`, `start_byte..end_byte`, `line`, `col`）写入 `GFTSPAN2` | 绑定至 `GFI1.proof_hash`、生成的 Rust-0 符号、SARIF 2.1.0 规则位置及 `GFC1 v2` 证明步骤 |
+| **反向追溯（Proof / Runtime Failure -> Source）** | Wall 2 `GfcVerifyError`、SARIF 告警、`gift-vm` 运行期错误或 LSP 诊断 | 通过 `span_id` 查表 `target/gift_spans.bin`（`decode_gftspan2` 校验域分隔 `SHA-256` 后 O(1) 索引） | 精确还原至原始 `.gift` 文件路径与行列范围，驱动 IDE 跳转、自动化修复提示（`fix_hint`）与审计取证 |
 
 ---
 
@@ -343,8 +343,8 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 - **形式化语言理论、16 格证明矩阵（`G-01`–`G-20`）、30 门理论（`T-01`–`T-30`）与 Token 经济学**：唯一归属 [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)（词法与静态语义细节分别见 [`M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)、[`M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) 与 [`M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md)）。
 - **v0.1 纵向单主干落地清单**：唯一归属 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md)。
 - **子系统落地层级边界**：
-  - **`[Tier-A]` 现役主干子系统（`ALG-01`–`ALG-18`）**：覆盖词法/CST/格式化、Kahn 链接、双向 Rank-1 HM、Maranget 决策树、按需单态化、模板多面体/VCGen/Wall 2 `GFC1`、量纲代数、QuickXplain/MARCO MUS、MVS-2A 借用、静态栈红线、静态效应证据与 IFC/Zone C 门禁、Salsa/`GFI1`/`GFTSPAN1` 与三路差分模糊测试（实机指标见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)）。
-  - **`[Tier-B]` v1.1 宿主/运维扩展子系统（`ALG-19`–`ALG-26`）**：ABI 布局钉死与跨区 FFI 封送、`GFTSPAN1`→DWARF/PDB 调试投影、能力有界 PubGrub + Merkle `gift.lock v2`、Zone B/C 可失败分配与 `MemoryBudget`、全链路 `SchemaLens` 墓碑演化、IFC 安全零分配遥测与 `traceparent` 透传、3 路 DDC 自举门禁、确定性 WAL 回放与彩虹纪元热切换。
+  - **`[Tier-A]` 现役主干子系统（`ALG-01`–`ALG-18`）**：覆盖词法/CST/格式化、Kahn 链接、双向 Rank-1 HM、Maranget 决策树、按需单态化、模板多面体/VCGen/Wall 2 `GFC1 v2`（完整 22 操作码、纯 SHA-256）、量纲代数、QuickXplain/MARCO MUS、MVS-2A 借用、目标派生静态栈界、静态效应证据与 IFC/Zone C 门禁、Salsa/`GFI1`/`GFTSPAN2` 与三路差分模糊测试（实机指标见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)）。
+  - **`[Tier-B]` v1.1 宿主/运维扩展子系统（`ALG-19`–`ALG-26`）**：ABI 布局钉死与跨区 FFI 封送、`GFTSPAN2`→DWARF/PDB 调试投影、能力有界 PubGrub + Merkle `gift.lock v2`、Zone B/C 可失败分配与 `MemoryBudget`、全链路 `SchemaLens` 墓碑演化、IFC 安全零分配遥测与 `traceparent` 透传、3 路 DDC 自举门禁、确定性 WAL 回放与彩虹纪元热切换。
 - **10 项显式委派外部生态契约（`DEL-01`–`DEL-10`）**：`DEL-01` 底层寄存器与调用约定（`rustc`/LLVM/WIT）、`DEL-02` DWARF/PDB 编码、`DEL-03` Sigstore/TUF + `cargo-vet`/`cargo-deny`、`DEL-04` OS cgroups v2、`DEL-05` 版本锁定 `ICU4X` + `jiff` TZDB（受 `HB-07` 约束）、`DEL-06` OTLP/Prometheus、`DEL-07` 宿主 Rust 自举链（受 `HB-04` 约束）、`DEL-08` LLVM/`lld`/Zig-CC 交叉链接与 `TargetDataLayout`、`DEL-09` 持久存储与编排（Raft/PITR/systemd，受 `HB-05` 约束）、`DEL-10` Zone C 原子指令与 `BINSEC/Rel` 恒定时间审计（受 `HB-08` 约束）。
 
 ---

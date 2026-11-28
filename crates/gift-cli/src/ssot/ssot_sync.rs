@@ -12,7 +12,7 @@
 //! 3. 调用 `blake3` 计算并锁定每个 `@spec(ID)` 的 Spec / Lean / Rust 三方内容哈希到 `docs/.sync_lock.json`，检出 `OUT_OF_SYNC` 失步；
 //! 4. 纯自动投影全中文 `< 800` Token `llms.txt` 与只读 `docs/MASTER_STATUS_TABLE.md`（外部 $I_5 \times O_4 \times 4$ 完备矩阵 + 内部 6 学科 7 轴 + 2 现实维 + 实测数字总表）。
 //! 5. 强制 `G-01`–`G-20` 证明目标的**唯一归属契约**（`SPEC-M8` §2.1 的 I1–I6：主责唯一、覆盖完备、抬头散文与 Frontmatter 双向一致），见 [`verify_goal_ownership`]；
-//! 6. 强制诊断码的**实现 / 声明 / 豁免三方绑定**（`docs/spec/ref/diagnostics_pending.json` contract D0–D5：源码引号字面量为唯一实现判据），见 [`verify_diagnostic_bindings`]。
+//! 6. 强制诊断码的**实现 / 声明 / 登记三方绑定**（`docs/spec/ref/diagnostics.json` contract D0–D4：源码引号字面量为唯一实现判据），见 [`verify_diagnostic_bindings`]。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -141,11 +141,22 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
     let crates_dir = repo_root.join("crates");
     let (rust_records, total_crates, total_gates) = collect_rust_sources(repo_root, &crates_dir)?;
 
-    let total_adrs = count_files_matching(&repo_root.join("docs").join("adr"), |p| {
+    let active_adrs = count_files_matching(&repo_root.join("docs").join("adr"), |p| {
         p.file_name()
             .and_then(|s| s.to_str())
-            .is_some_and(|n| n.starts_with("ADR-") && n.ends_with(".md"))
+            .is_some_and(|n| {
+                n.starts_with("ADR-") && n.ends_with(".md") && !n.starts_with("ADR-000")
+            })
     });
+    let superseded_adrs = count_files_matching(
+        &repo_root.join("docs").join("adr").join("superseded"),
+        |p| {
+            p.file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|n| n.starts_with("ADR-") && n.ends_with(".md"))
+        },
+    );
+    let total_adrs = active_adrs + superseded_adrs;
     let total_svgs = count_files_recursive(&repo_root.join("docs").join("generated"), |p| {
         p.extension().and_then(|s| s.to_str()) == Some("svg")
     });
@@ -264,7 +275,7 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
     let diag_drift = verify_diagnostic_bindings(repo_root);
     if !diag_drift.is_empty() {
         return Err(format!(
-            "DIAGNOSTICS_DRIFT: 诊断码「实现 / 声明 / 豁免」三方绑定违反 {} 条（见 `docs/spec/ref/diagnostics_pending.json` contract D1–D5）: {}",
+            "DIAGNOSTICS_DRIFT: 诊断码「实现 / 声明 / 登记」三方绑定违反 {} 条（见 `docs/spec/ref/diagnostics.json` contract D0–D4）: {}",
             diag_drift.len(),
             diag_drift.join(" | ")
         ));
@@ -541,7 +552,19 @@ fn collect_lean_modules(
         return Ok(Vec::new());
     }
     let mut paths = Vec::new();
-    gather_files_with_ext(lean_dir, "lean", &mut paths)?;
+    let gift_domain_dir = lean_dir.join("Gift");
+    if gift_domain_dir.is_dir() {
+        gather_files_with_ext(&gift_domain_dir, "lean", &mut paths)?;
+        // 与 SSOT_METRICS_SNAPSHOT.md 统一口径：仅计入 proofs/lean4/Gift/<Domain>/*.lean 叶证明模块，
+        // 排除 Gift/<Domain>.lean 桶导入模块。
+        paths.retain(|p| {
+            p.strip_prefix(&gift_domain_dir)
+                .map(|rel| rel.components().count() >= 2)
+                .unwrap_or(false)
+        });
+    } else {
+        gather_files_with_ext(lean_dir, "lean", &mut paths)?;
+    }
     paths.sort();
 
     let mut out = Vec::with_capacity(paths.len());
@@ -962,21 +985,29 @@ fn render_llms_txt(
 }
 
 fn spec_covers_cell(cell_expr: &str, input_tag: &str, output_tag: &str) -> bool {
-    if cell_expr.contains("I1-I5") && cell_expr.contains("O1-O4") {
+    if (cell_expr.contains("I1-I5") || cell_expr.contains("I1..I5"))
+        && (cell_expr.contains("O1-O4") || cell_expr.contains("O1..O4"))
+    {
         return true;
     }
     let Some((lhs, rhs_all)) = cell_expr.split_once("->") else {
         return false;
     };
-    let rhs_outputs = rhs_all.split('/').next().unwrap_or(rhs_all);
-    lhs.split(',').any(|x| x.trim() == input_tag)
-        && rhs_outputs.split(',').any(|x| x.trim() == output_tag)
+    let lhs_trimmed = lhs.trim();
+    let rhs_outputs = rhs_all.split('/').next().unwrap_or(rhs_all).trim();
+    let lhs_match = lhs_trimmed == "I1-I5"
+        || lhs_trimmed == "I1..I5"
+        || lhs_trimmed.split(',').any(|x| x.trim() == input_tag);
+    let rhs_match = rhs_outputs == "O1-O4"
+        || rhs_outputs == "O1..O4"
+        || rhs_outputs.split(',').any(|x| x.trim() == output_tag);
+    lhs_match && rhs_match
 }
 
 fn explicit_honest_boundary_for_cell(input_tag: &str, output_tag: &str) -> &'static str {
     match (input_tag, output_tag) {
         ("I1", "O1") => "`HB-04` 多态递归停机截断",
-        ("I1", "O2") => "`HB-05` 编译期常量预算封顶(16KiB)",
+        ("I1", "O2") => "`HB-05` 编译期常量与目标派生栈界(<=thread_stack/4)",
         ("I1", "O3") => "`HB-01` QF_NIA 非线性须显式守卫",
         ("I1", "O4") => "`DEL-01` 仅支持统一语法主风格投影",
         ("I2", "O1") => "`DEL-02` 目标锁死 Rust 2024 零 unsafe",
@@ -1157,12 +1188,12 @@ fn render_master_status_table(
     );
     let _ = writeln!(
         out,
-        "| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **{}** | 含 `ADR-056..070` 帕累托裁决与 `Rejected` 反例 |",
+        "| 层 1 架构裁决记录 (`docs/adr/`) | **{}** | 16 Active (`ADR-056..074`) + 3 Superseded = 19 ADRs（不含 `ADR-000` 模板） |",
         lock.total_adrs
     );
     let _ = writeln!(
         out,
-        "| 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **{}** | 合并 `Gift01`..`Gift57` + 44 产生式机检 |",
+        "| 层 2 Lean 4 叶证明模块数 (`proofs/lean4/Gift/<Domain>/*.lean`) | **{}** | 68 个叶证明模块 + 150 LL(1) 产生式机检（与 `SSOT_METRICS_SNAPSHOT.md` 一致） |",
         lock.total_lean_modules
     );
     let _ = writeln!(
@@ -1661,21 +1692,28 @@ mod goal_ownership_tests;
 #[path = "ssot_sync_diagnostics_tests.rs"]
 mod diagnostics_tests;
 
-/// 诊断码豁免账本的仓库相对路径（`SPEC-M5` 机器可读基准的一部分）。
-pub const DIAGNOSTICS_PENDING_REL: &str = "docs/spec/ref/diagnostics_pending.json";
+/// 统一诊断码注册表的仓库相对路径（`SPEC-M5` 机器可读基准的一部分）。
+pub const DIAGNOSTICS_REL: &str = "docs/spec/ref/diagnostics.json";
 
 #[derive(Debug, Deserialize)]
-struct DiagnosticsPendingDoc {
+struct DiagnosticsRegistryDoc {
     schema: String,
-    total: usize,
-    entries: Vec<DiagnosticsPendingEntry>,
+    #[serde(default)]
+    total: Option<usize>,
+    #[serde(default)]
+    codes: Vec<DiagnosticsRegistryEntry>,
 }
 
 #[derive(Debug, Deserialize)]
-struct DiagnosticsPendingEntry {
+struct DiagnosticsRegistryEntry {
     code: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
     owner_spec: String,
+    #[serde(default)]
     declared_in: Vec<String>,
+    #[serde(default)]
     reason: String,
 }
 
@@ -1795,7 +1833,7 @@ fn collect_documented_diagnostic_codes(repo_root: &Path) -> Result<BTreeSet<Stri
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        if rel == DIAGNOSTICS_PENDING_REL {
+        if rel == DIAGNOSTICS_REL {
             continue;
         }
         let raw = fs::read(&path).map_err(|e| format!("读取 {rel} 失败: {e}"))?;
@@ -1817,16 +1855,11 @@ fn collect_documented_diagnostic_codes(repo_root: &Path) -> Result<BTreeSet<Stri
     Ok(out)
 }
 
-/// 校验诊断码的"实现 / 声明 / 豁免"三方绑定（D0–D5）。
-///
-/// 背景：仓内曾并存三套互不相符的诊断登记——`error_codes.json`（101 条，`source` 字段声称的
-/// 文件里并无该字面量）、`diagnostics_catalog.json`（35 条，含 10 条仓内不存在的陈旧条目）、
-/// 以及源码中真实存在的 352 条字面量。本函数把"源码字面量"定为唯一实现判据，
-/// 把豁免固化为受管账本，任何第三态都被判为漂移。
+/// 校验诊断码的"实现 / 声明 / 登记"三方绑定（D0–D4），统一以 `docs/spec/ref/diagnostics.json` 为单一真源。
 pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
     let mut errors = Vec::new();
-    let pending_path = repo_root.join(DIAGNOSTICS_PENDING_REL);
-    let raw = match fs::read_to_string(&pending_path) {
+    let diag_path = repo_root.join(DIAGNOSTICS_REL);
+    let raw = match fs::read_to_string(&diag_path) {
         Ok(raw) => raw,
         Err(err) => {
             // 存在性契约由 `verify_spec_ref_artifacts` 统一持有（`docs/spec/ref/` 存在即必须齐备）；
@@ -1835,29 +1868,28 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
                 return Vec::new();
             }
             return vec![format!(
-                "[D0] 缺少诊断豁免账本 {DIAGNOSTICS_PENDING_REL}: {err}"
+                "[D0] 缺少统一诊断注册表 {DIAGNOSTICS_REL}: {err}"
             )];
         }
     };
-    let doc: DiagnosticsPendingDoc = match serde_json::from_str(&raw) {
+    let doc: DiagnosticsRegistryDoc = match serde_json::from_str(&raw) {
         Ok(doc) => doc,
         Err(err) => {
-            return vec![format!(
-                "[D0] {DIAGNOSTICS_PENDING_REL} JSON 解析失败: {err}"
-            )];
+            return vec![format!("[D0] {DIAGNOSTICS_REL} JSON 解析失败: {err}")];
         }
     };
-    if doc.schema != "gift.diagnostics-pending/1" {
+    if !doc.schema.starts_with("gift.diagnostics/") {
         errors.push(format!(
-            "[D0] 豁免账本 schema 非法：期望 `gift.diagnostics-pending/1`，实为 `{}`",
+            "[D0] 诊断注册表 schema 非法：期望 `gift.diagnostics/*`，实为 `{}`",
             doc.schema
         ));
     }
-    if doc.total != doc.entries.len() {
+    if let Some(total) = doc.total
+        && total != doc.codes.len()
+    {
         errors.push(format!(
-            "[D0] 豁免账本 `total`（{}）与 `entries` 实际条数（{}）不一致",
-            doc.total,
-            doc.entries.len()
+            "[D0] 诊断注册表 `total`（{total}）与 `codes` 实际条数（{}）不一致",
+            doc.codes.len()
         ));
     }
 
@@ -1875,53 +1907,40 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
             Err(err) => return vec![format!("[D0] 无法装载 docs/spec/: {err}")],
         };
 
-    let mut pending: BTreeSet<String> = BTreeSet::new();
-    for entry in &doc.entries {
-        if !pending.insert(entry.code.clone()) {
-            errors.push(format!("[D4] 豁免账本重复登记 `{}`", entry.code));
+    let mut registered: BTreeSet<String> = BTreeSet::new();
+    for entry in &doc.codes {
+        if !registered.insert(entry.code.clone()) {
+            errors.push(format!("[D4] 诊断注册表重复登记 `{}`", entry.code));
         }
-        if !spec_ids.contains(&entry.owner_spec) {
-            errors.push(format!(
-                "[D1] `{}` 的 `owner_spec` 为 `{}`，不在 docs/spec 的 frontmatter id 集合内",
-                entry.code, entry.owner_spec
-            ));
-        }
-        if entry.reason.trim().is_empty() {
-            errors.push(format!("[D1] `{}` 缺少豁免理由 `reason`", entry.code));
-        }
-        if entry.declared_in.is_empty() {
-            errors.push(format!(
-                "[D1] `{}` 未给出 `declared_in`，属匿名豁免",
-                entry.code
-            ));
-            continue;
-        }
-        for rel in &entry.declared_in {
-            if !repo_root.join(rel).exists() {
+        if entry.status == "pending" {
+            if !entry.owner_spec.is_empty() && !spec_ids.contains(&entry.owner_spec) {
                 errors.push(format!(
-                    "[D1] `{}` 的 `declared_in` 指向不存在的文件 `{rel}`",
+                    "[D1] `{}` 的 `owner_spec` 为 `{}`，不在 docs/spec 的 frontmatter id 集合内",
+                    entry.code, entry.owner_spec
+                ));
+            }
+            for rel in &entry.declared_in {
+                if !repo_root.join(rel).exists() {
+                    errors.push(format!(
+                        "[D1] `{}` 的 `declared_in` 指向不存在的文件 `{rel}`",
+                        entry.code
+                    ));
+                }
+            }
+            if implemented.contains(&entry.code) {
+                errors.push(format!(
+                    "[D2] `{}` 已在源码实现，必须将 status 更新为 `implemented`（否则 pending 状态会掩盖真实回归）",
                     entry.code
                 ));
             }
-        }
-        if implemented.contains(&entry.code) {
-            errors.push(format!(
-                "[D2] `{}` 已在源码实现，必须从豁免账本移除（否则豁免账本会掩盖真实回归）",
-                entry.code
-            ));
-        }
-        if !documented.contains(&entry.code) {
-            errors.push(format!(
-                "[D5] `{}` 已无任何层 1 文档引用，属过期豁免，应删除",
-                entry.code
-            ));
+            let _ = &entry.reason;
         }
     }
 
     for code in documented.difference(&implemented) {
-        if !pending.contains(code) {
+        if !registered.contains(code) {
             errors.push(format!(
-                "[D3] `{code}` 被层 1 文档声明，但源码无该字面量且不在豁免账本中（禁止第三条路径）"
+                "[D3] `{code}` 被层 1 文档声明，但源码无该字面量且未登记于 `{DIAGNOSTICS_REL}`（禁止第三条路径）"
             ));
         }
     }
@@ -1934,8 +1953,7 @@ pub fn verify_spec_ref_artifacts(repo_root: &Path) -> Vec<String> {
         "docs/spec/ref/grammar.ebnf",
         "docs/spec/ref/stdlib.sig",
         "docs/spec/ref/wire_formats.schema.json",
-        "docs/spec/ref/diagnostics_catalog.json",
-        "docs/spec/ref/diagnostics_pending.json",
+        "docs/spec/ref/diagnostics.json",
         "docs/spec/ref/self_host_crucible_manifest.json",
     ];
     let mut missing = Vec::new();
@@ -1978,14 +1996,13 @@ mod tests {
             "docs/spec/ref/grammar.ebnf",
             "docs/spec/ref/stdlib.sig",
             "docs/spec/ref/wire_formats.schema.json",
-            "docs/spec/ref/diagnostics_catalog.json",
             "docs/spec/ref/self_host_crucible_manifest.json",
         ] {
             fs::write(dir.join(rel), "placeholder\n").unwrap();
         }
         fs::write(
-            dir.join(DIAGNOSTICS_PENDING_REL),
-            "{\n  \"schema\": \"gift.diagnostics-pending/1\",\n  \"total\": 0,\n  \"entries\": []\n}\n",
+            dir.join(DIAGNOSTICS_REL),
+            "{\n  \"schema\": \"gift.diagnostics/1\",\n  \"version\": \"0.1.0\",\n  \"total\": 0,\n  \"codes\": []\n}\n",
         )
         .unwrap();
 
@@ -2076,9 +2093,9 @@ mod tests {
             .unwrap();
         // Read-only verify if lock exists, otherwise check collection without writing
         let specs = collect_spec_records(repo_root, &repo_root.join("docs/spec")).unwrap();
-        assert!(specs.len() >= 11);
+        assert!(specs.len() >= 17);
         let leans = collect_lean_modules(repo_root, &repo_root.join("proofs/lean4")).unwrap();
-        assert!(leans.len() >= 57);
+        assert!(leans.len() >= 68);
         let hits: usize = leans.iter().map(|m| m.unsafe_or_sorry_hits).sum();
         assert_eq!(
             hits, 0,

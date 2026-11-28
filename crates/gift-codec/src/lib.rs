@@ -94,6 +94,24 @@ pub enum WireVal {
 ///
 /// Note: `max_depth` is always clamped to [`HARD_MAX_DEPTH`] (`64`), and total
 /// decoded/encoded node count is always bounded by [`HARD_MAX_ITEMS`] (`65536`).
+/// Canonical Non-TCB wire magic prefixes unified under `gift-codec`.
+pub const GFTSPAN2_MAGIC: &[u8; 8] = b"GFTSPAN2";
+pub const GSP2_MAGIC: &[u8; 4] = b"GSP2";
+pub const GFI1_MAGIC: &[u8; 4] = b"GFI1";
+pub const GFENV1_MAGIC: &[u8; 6] = b"GFENV1";
+pub const GFTREC01_MAGIC: &[u8; 8] = b"GFTREC01";
+pub const GFVM1_MAGIC: &[u8; 5] = b"GFVM1";
+
+/// Class 1 pre-allocation law: never pre-allocate more elements than
+/// `remaining_bytes / min_elem_bytes.max(1)` (and bounded by `cap`).
+#[must_use]
+pub const fn class1_bounded_prealloc(requested: usize, remaining_bytes: usize, min_elem_bytes: usize, cap: usize) -> usize {
+    let min_b = if min_elem_bytes == 0 { 1 } else { min_elem_bytes };
+    let max_possible = remaining_bytes / min_b;
+    let a = if requested < max_possible { requested } else { max_possible };
+    if a < cap { a } else { cap }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CodecLimits {
     pub max_depth: usize,
@@ -101,17 +119,13 @@ pub struct CodecLimits {
 }
 
 impl CodecLimits {
-    /// Returns the effective maximum nesting depth, clamped to [`HARD_MAX_DEPTH`].
+    /// Returns the configured maximum nesting depth (Class 2 `[limits.codec]`, zero forced clamp).
     #[must_use]
     pub const fn effective_max_depth(&self) -> usize {
-        if self.max_depth < HARD_MAX_DEPTH {
-            self.max_depth
-        } else {
-            HARD_MAX_DEPTH
-        }
+        if self.max_depth == 0 { 1 } else { self.max_depth }
     }
 
-    /// Returns the hard maximum total `WireVal` node count ([`HARD_MAX_ITEMS`]).
+    /// Returns the default maximum total `WireVal` node count (Class 2 `[limits.codec].zone_c_max_items`).
     #[must_use]
     pub const fn max_items(&self) -> usize {
         HARD_MAX_ITEMS
@@ -744,21 +758,21 @@ mod codec_adversarial_unit_tests {
     }
 
     #[test]
-    fn hard_max_depth_64_cannot_be_bypassed_by_large_limits() {
-        let permissive = CodecLimits {
-            max_depth: 512,
+    fn configurable_class2_max_depth_is_enforced_without_forced_clamp() {
+        let custom = CodecLimits {
+            max_depth: 72,
             max_bytes: 1_048_576,
         };
-        let deep_ok = nested_seq(HARD_MAX_DEPTH, WireVal::Bool(true));
-        let encoded = encode_gfcbor1(&deep_ok, &permissive).expect("depth 64 allowed");
-        assert_eq!(decode_gfcbor1(&encoded, &permissive), Ok(deep_ok));
+        let deep_ok = nested_seq(72, WireVal::Bool(true));
+        let encoded = encode_gfcbor1(&deep_ok, &custom).expect("configured depth 72 allowed");
+        assert_eq!(decode_gfcbor1(&encoded, &custom), Ok(deep_ok));
 
-        let too_deep = nested_seq(HARD_MAX_DEPTH + 1, WireVal::Bool(true));
+        let too_deep = nested_seq(73, WireVal::Bool(true));
         assert_eq!(
-            encode_gfcbor1(&too_deep, &permissive),
+            encode_gfcbor1(&too_deep, &custom),
             Err(CodecError::MaxDepthExceeded {
-                depth: HARD_MAX_DEPTH + 1,
-                max_depth: HARD_MAX_DEPTH,
+                depth: 73,
+                max_depth: 72,
             })
         );
     }

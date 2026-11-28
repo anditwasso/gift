@@ -30,8 +30,8 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 
 | 退出码 | 语义常量 | 触发条件 |
 | :-: | :--- | :--- |
-| `0` | `ExitCode::SUCCESS` | 命令成功执行、静态检查零诊断、证明验证通过、代码质量审计达标（`--strict` 下 `10,000 bps`）、DST/模糊测试全部通过、`perf` 百万步零分配守恒通过、`nostd-check` 双库零告警且 `<= 16 KiB`、`cross-crate` 3 引擎逐比特等价且 Wall 2 `GFC1` 证明通过、`evidence-gate` 通过全部证据与洞闸门、格式化无差异或 `doctor` 7/7 健康 |
-| `1` | `ExitCode::FAILURE` | 编译/类型/效应/深度检查报错、VM 燃料耗尽或算术溢出、`GFC1` 证明失败、代码质量审计未通过（`--strict` 低于 `10,000 bps`）、多目标或 `nostd-check` 栈红线超限（`> 16 KiB`）或活体 `rustc` 告警/失败、`perf` 守恒违例或热路径堆分配、`cross-crate` 跨引擎结果分歧或 Wall 2 `GFC1` 核验失败、DST/Fuzz 发现反例或失败、`feedback-ingest` 事件载荷校验失败、`evidence-gate` 证据等级/需求覆盖率/未决 `decide` 洞未通过闸门、`fmt --check` 存在差异、`doctor` 任一项未通过或 I/O 业务失败 |
+| `0` | `ExitCode::SUCCESS` | 命令成功执行、静态检查零诊断、证明验证通过、代码质量审计达标（`--strict` 下 `10,000 bps`）、DST/模糊测试全部通过、`perf` 百万步零分配守恒通过、`nostd-check` 双库零告警且 `<= target.thread_stack_bytes / 4（core_m0 默认 16 KiB）`、`cross-crate` 3 引擎逐比特等价且 Wall 2 `GFC1` 证明通过、`evidence-gate` 通过全部证据与洞闸门、格式化无差异或 `doctor` 7/7 健康 |
+| `1` | `ExitCode::FAILURE` | 编译/类型/效应/深度检查报错、VM 燃料耗尽或算术溢出、`GFC1` 证明失败、代码质量审计未通过（`--strict` 低于 `10,000 bps`）、多目标或 `nostd-check` 栈红线超限（`> target.thread_stack_bytes / 4`）或活体 `rustc` 告警/失败、`perf` 守恒违例或热路径堆分配、`cross-crate` 跨引擎结果分歧或 Wall 2 `GFC1` 核验失败、DST/Fuzz 发现反例或失败、`feedback-ingest` 事件载荷校验失败、`evidence-gate` 证据等级/需求覆盖率/未决 `decide` 洞未通过闸门、`fmt --check` 存在差异、`doctor` 任一项未通过或 I/O 业务失败 |
 | `2` | `ExitCode::from(2)` | CLI 语法错误（缺失子命令、未知子命令/未知选项、缺少必填参数、参数类型非法、多余位置参数）、输入文件超过 16 MiB 上限、路径穿越/符号链接拦截或 `stdout` 写入失败 |
 
 ---
@@ -70,12 +70,12 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 | 16 | `fuzz` | 1,000–2,000+ 语法引导组合与人体工学 `.gift` 模糊测试及 3 路预言机 | `spine_fuzz_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` `FuzzReport` JSON |
 | 17 | `workspace <check\|build\|run>` | 多文件 `.gift` 拓扑工作区单主干编译、Rust-0 构建与 `gift-vm` 执行 | `workspace_cmds` | [`workspace_and_ops.md`](./cli/workspace_and_ops.md) | `stdout` JSON / 默认目录 `gift_ws_out/` |
 | 18 | `audit` | `10,000 bps` Rust 2024 8 项代码质量审计与 Wall 2 证明擦除率检测 | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` 联合审计 JSON |
-| 19 | `multitarget` | 单主干多目标发射器（`wasm32-wasip2` WIT + `#![no_std]` `<= 16 KiB` + OpenAPI 3.1/Protobuf v3/TS/Python） | `audit_ops_cmds` | [`workspace_and_ops.md`](./cli/workspace_and_ops.md) | 默认目录 `gift_multitarget/` + JSON 摘要 |
+| 19 | `multitarget` | 单主干多目标发射器（`wasm32-wasip2` WIT + `#![no_std]` `<= target.thread_stack_bytes / 4（core_m0 默认 16 KiB）` + OpenAPI 3.1/Protobuf v3/TS/Python） | `audit_ops_cmds` | [`workspace_and_ops.md`](./cli/workspace_and_ops.md) | 默认目录 `gift_multitarget/` + JSON 摘要 |
 | 20 | `dst` | Wall 2 静态形式化证明 + `5,000` 步 `SplitMix64` 确定性仿真测试 | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` `SpineDesignDstReport` JSON |
 | 21 | `hygiene` | 全程序可达性死代码清理、未使用局部变量 `_` 卫生化与零 `#[allow]` Rust 2024 构建器 | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` `HygienePassReport` JSON / 可选 `--out <dir>` |
 | 22 | `self-host` | 零 I/O 旗舰 `examples/blueprints/` 6 阶段单主干 + Wall 2 + 5,000 步 DST + `10,000 bps` 质量 + 线协议往返自检 | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` `SpineSelfHostSuiteReport` JSON |
 | 23 | `perf` | 活体 `rustc --edition 2024 -C opt-level=3 -D warnings` 1,000,000 步零分配 `step_in_place` 吞吐与守恒律验证器 | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` `LiveMillionStepPerfReport` JSON |
-| 24 | `nostd-check` | 活体 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` `#![no_std]` + `PTR=4 <= 16 KiB` 栈红线与 Rust-0 库验证器 | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` `LiveNoStdVerifyReport` JSON |
+| 24 | `nostd-check` | 活体 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` `#![no_std]` + `PTR=4 目标派生栈界 <= target.thread_stack_bytes / 4（core_m0 默认 16 KiB）` 栈红线与 Rust-0 库验证器 | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` `LiveNoStdVerifyReport` JSON |
 | 25 | `cross-crate` | 3 引擎跨 Crate 证明与执行等价验证器（`gift-v1-frontend` × `gift-kernel-checker` × `gift-vm` × 活体 `rustc -O3 -D warnings`） | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` `CrossCrateVerificationReceipt` / 批处理摘要 JSON |
 | 26 | `bitwidth` | 基于不变式推导最小精确 Rust 位宽（`u8..i128`）并以活体 `rustc -O3 -D warnings` 实测 `size_of` | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` 位宽核验 JSON |
 | 27 | `pareto` | 运行 P-1 22 关键字前端闭环与位宽帕累托支配校验 | `audit_ops_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` 帕累托报告 JSON |

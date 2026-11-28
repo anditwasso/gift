@@ -7,12 +7,11 @@ Runs with PYTHONDONTWRITEBYTECODE=1:
   2. scripts/check_ssot.py
   3. Cross-document consistency check across:
      - README.md
-     - README.zh-CN.md
      - PROJECT_STATUS.md
      - docs/MASTER_STATUS_TABLE.md
      - docs/spec/00_CONSTITUTION_AND_NUMBERS.md
      verifying Lean module count, Lean theorem count (100% aligned with
-     scripts/gen_ssot_projections.py, e.g. 1,824), positive example count,
+     scripts/gen_ssot_projections.py), positive example count,
      std module count, and CLI subcommand count (closed-loop target: 53)
      against live Layer 0 sources.
 """
@@ -33,7 +32,6 @@ sys.dont_write_bytecode = True
 
 TARGET_DOCS: tuple[str, ...] = (
     "README.md",
-    "README.zh-CN.md",
     "PROJECT_STATUS.md",
     "docs/MASTER_STATUS_TABLE.md",
     "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
@@ -325,7 +323,7 @@ def run_child_script(repo_root: Path, script_rel: str, args: list[str]) -> tuple
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run SSOT projection sync/check, check_ssot.py, and 5-doc metric drift verification."
+        description="Run SSOT projection sync/check, check_ssot.py, and 4-doc metric drift verification."
     )
     parser.add_argument(
         "--repo-root",
@@ -350,7 +348,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--report-only",
         action="store_true",
-        help="Report 5-doc metric drifts without returning exit code 1 for doc drift.",
+        help="Report 4-doc metric drifts without returning exit code 1 for doc drift.",
     )
     parser.add_argument(
         "--json",
@@ -378,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
         "gates": {
             "gen_ssot_projections": {"passed": proj_ok, "returncode": proj_rc},
             "check_ssot": {"passed": ssot_ok, "returncode": ssot_rc},
-            "five_doc_metric_consistency": {"passed": docs_ok, "drift_count": len(drifts)},
+            "core_doc_metric_consistency": {"passed": docs_ok, "drift_count": len(drifts)},
         },
         "live_metrics": asdict(live),
         "drifts": [asdict(d) for d in drifts],
@@ -402,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
             f"   - std/*.gift modules  : {live.std_modules}\n"
             f"   - giftc CLI commands  : {live.cli_commands} (closed-loop target: {live.cli_commands_closed_loop_target})"
         )
-        print(f"4. Five-Doc Metric Consistency ({len(TARGET_DOCS)} files): {'PASS (0 drift)' if docs_ok else f'DRIFT ({len(drifts)} findings)'}")
+        print(f"4. Core-Doc Metric Consistency ({len(TARGET_DOCS)} files): {'PASS (0 drift)' if docs_ok else f'DRIFT ({len(drifts)} findings)'}")
         for d in drifts:
             print(
                 f"   [DRIFT] {d.file}:{d.line} ({d.metric}): observed={d.observed}, expected={d.expected} | {d.snippet}"

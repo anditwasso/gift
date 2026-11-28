@@ -24,7 +24,7 @@ pub const MAGIC_GFC1: &[u8; 4] = b"GFC1";
 pub const MAGIC_GFI1: &[u8; 4] = b"GFI1";
 
 /// Wire magic for bidirectional source-map span tables (`GFTSPAN1`).
-pub const MAGIC_GFTSPAN1: &[u8; 8] = b"GFTSPAN1";
+pub const MAGIC_GFTSPAN1: &[u8; 8] = b"GFTSPAN2";
 
 /// Wire magic for deterministic canonical CBOR envelopes (`GFCBOR1\0`).
 pub const MAGIC_GFCBOR1: &[u8; 8] = b"GFCBOR1\0";
@@ -116,7 +116,7 @@ impl WireFormatKind {
         match self {
             Self::Gfc1 => "GFC1",
             Self::Gfi1 => "GFI1",
-            Self::GftSpan1 => "GFTSPAN1",
+            Self::GftSpan1 => "GFTSPAN2",
             Self::Gfcbor1 => "GFCBOR1",
             Self::GftRec01 => "GFTREC01",
             Self::Gfcp => "GFCP",
@@ -132,7 +132,7 @@ impl WireFormatKind {
         match self {
             Self::Gfc1 => "GFC1_V2",
             Self::Gfi1 => "GFI1_V2",
-            Self::GftSpan1 => "GFTSPAN1",
+            Self::GftSpan1 => "GFTSPAN2",
             Self::Gfcbor1 => "GFCBOR1",
             Self::GftRec01 => "GFTREC01",
             Self::Gfcp => "GFCP",
@@ -215,7 +215,7 @@ pub const DOMAIN_TAG_16: &[u8] = b"GIFT:MONO:KEY:V1\0";
 /// Domain 17: Reproducible `build_hash`.
 pub const DOMAIN_TAG_17: &[u8] = b"GIFT:BUILD:V1\0";
 /// Domain 18: `GFTSPAN1` `file_blake3`.
-pub const DOMAIN_TAG_18: &[u8] = b"GIFT:SPAN:FILE:V1\0";
+pub const DOMAIN_TAG_18: &[u8] = b"GIFT:GFTSPAN2:FILE:V1\0";
 /// Domain 19: Proof cache lookup key.
 pub const DOMAIN_TAG_19: &[u8] = b"GIFT:PCACHE:KEY:V1\0";
 /// Domain 20: Proof cache `GFTPC001` header.
@@ -371,8 +371,8 @@ pub const CANONICAL_DOMAIN_REGISTRY: [CanonicalDomainTagSpec; 22] = [
     CanonicalDomainTagSpec {
         id: 18,
         tag: DOMAIN_TAG_18,
-        algorithm: CanonicalHashAlgorithm::Blake3,
-        purpose: "GFTSPAN1 file_blake3",
+        algorithm: CanonicalHashAlgorithm::Sha256,
+        purpose: "GFTSPAN2 file_sha256",
     },
     CanonicalDomainTagSpec {
         id: 19,
@@ -806,8 +806,8 @@ mod wire_types_unit_tests {
         }
 
         assert_eq!(unique.len(), 22);
-        assert_eq!(sha256_count, 11);
-        assert_eq!(blake3_count, 11);
+        assert_eq!(sha256_count, 12);
+        assert_eq!(blake3_count, 10);
     }
 
     #[test]

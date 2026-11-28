@@ -5,8 +5,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::Mutex;
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// Maximum byte size accepted for a single SMT-LIB2 response S-expression (16 MiB).
 pub const MAX_SMT_SEXPR_BYTES: usize = 16 * 1024 * 1024;
@@ -69,7 +71,7 @@ impl SmtSolverKind {
     }
 }
 
-/// Configuration for the persistent SMT worker pool (including deterministic timeout in ms and memory cap).
+/// Configuration for the persistent SMT worker pool (including deterministic timeout in ms, memory cap, and S-expression bounds).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmtWorkerConfig {
     pub solver: SmtSolverKind,
@@ -81,6 +83,8 @@ pub struct SmtWorkerConfig {
     pub produce_unsat_cores: bool,
     pub produce_proofs: bool,
     pub allow_in_memory_fallback: bool,
+    pub max_sexpr_bytes: usize,
+    pub max_sexpr_depth: i64,
 }
 
 impl Default for SmtWorkerConfig {
@@ -95,6 +99,8 @@ impl Default for SmtWorkerConfig {
             produce_unsat_cores: true,
             produce_proofs: true,
             allow_in_memory_fallback: false,
+            max_sexpr_bytes: MAX_SMT_SEXPR_BYTES,
+            max_sexpr_depth: MAX_SMT_SEXPR_DEPTH,
         }
     }
 }
@@ -132,6 +138,18 @@ impl SmtWorkerConfig {
         self
     }
 
+    #[inline]
+    pub const fn with_max_sexpr_bytes(mut self, max_sexpr_bytes: usize) -> Self {
+        self.max_sexpr_bytes = max_sexpr_bytes;
+        self
+    }
+
+    #[inline]
+    pub const fn with_max_sexpr_depth(mut self, max_sexpr_depth: i64) -> Self {
+        self.max_sexpr_depth = max_sexpr_depth;
+        self
+    }
+
     /// Validates configuration bounds.
     pub fn validate(&self) -> Result<(), SmtPoolError> {
         if self.pool_size == 0 {
@@ -142,6 +160,16 @@ impl SmtWorkerConfig {
         if self.memory_limit_mb < 16 {
             return Err(SmtPoolError::InvalidConfig(
                 "memory_limit_mb must be at least 16 MiB".to_owned(),
+            ));
+        }
+        if self.max_sexpr_bytes == 0 {
+            return Err(SmtPoolError::InvalidConfig(
+                "max_sexpr_bytes must be at least 1".to_owned(),
+            ));
+        }
+        if self.max_sexpr_depth <= 0 {
+            return Err(SmtPoolError::InvalidConfig(
+                "max_sexpr_depth must be at least 1".to_owned(),
             ));
         }
         Ok(())
@@ -212,6 +240,7 @@ pub enum SmtPoolError {
     SpawnFailed { binary: String, detail: String },
     IoFailure(String),
     ProtocolError(String),
+    Timeout { timeout_ms: u64, detail: String },
     WorkerPoisoned,
     FormulaSatisfiable,
     SolverUnknown(String),
@@ -226,6 +255,9 @@ impl fmt::Display for SmtPoolError {
             }
             Self::IoFailure(msg) => write!(f, "SMT worker I/O error: {msg}"),
             Self::ProtocolError(msg) => write!(f, "SMT-LIB2 protocol error: {msg}"),
+            Self::Timeout { timeout_ms, detail } => {
+                write!(f, "SMT worker timed out after {timeout_ms}ms: {detail}")
+            }
             Self::WorkerPoisoned => write!(f, "SMT worker pool mutex poisoned"),
             Self::FormulaSatisfiable => {
                 write!(
@@ -348,6 +380,7 @@ fn validate_smt_fragment(
     allow_multiple_top_level: bool,
     context: &str,
     label: Option<&str>,
+    max_sexpr_depth: i64,
 ) -> Result<(), SmtPoolError> {
     if text.contains('\0') {
         let ctx = format_smt_context(context, label);
@@ -418,10 +451,10 @@ fn validate_smt_fragment(
                     top_head_start = None;
                 }
                 depth += 1;
-                if depth > MAX_SMT_SEXPR_DEPTH {
+                if depth > max_sexpr_depth {
                     let ctx = format_smt_context(context, label);
                     return Err(SmtPoolError::ProtocolError(format!(
-                        "SMT-LIB2 nesting depth exceeds MAX_SMT_SEXPR_DEPTH ({MAX_SMT_SEXPR_DEPTH}) in {ctx}"
+                        "SMT-LIB2 nesting depth exceeds max_sexpr_depth ({max_sexpr_depth}) in {ctx}"
                     )));
                 }
             }
@@ -473,16 +506,23 @@ fn validate_smt_fragment(
 fn validate_smt_inputs(
     declarations: &[String],
     assertions: &[NamedAssertion],
+    max_sexpr_depth: i64,
 ) -> Result<(), SmtPoolError> {
     for decl in declarations {
         let trimmed = decl.trim();
         if !trimmed.is_empty() {
-            validate_smt_fragment(trimmed, true, "declaration", None)?;
+            validate_smt_fragment(trimmed, true, "declaration", None, max_sexpr_depth)?;
         }
     }
     for assertion in assertions {
         validate_smt_label(&assertion.label)?;
-        validate_smt_fragment(&assertion.expr, false, "assertion", Some(&assertion.label))?;
+        validate_smt_fragment(
+            &assertion.expr,
+            false,
+            "assertion",
+            Some(&assertion.label),
+            max_sexpr_depth,
+        )?;
     }
     Ok(())
 }
@@ -516,19 +556,40 @@ fn validate_external_proof(raw_proof: &str) -> Result<String, SmtPoolError> {
     Ok(trimmed.to_owned())
 }
 
-/// Reads a single complete, balanced S-expression from a buffered reader (bounded to `MAX_SMT_SEXPR_BYTES` and `MAX_SMT_SEXPR_DEPTH`).
+/// Reads a single complete, balanced S-expression from a buffered reader using the default byte and depth limits.
+#[cfg(test)]
 fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolError> {
-    let mut acc = String::with_capacity(128);
-    let mut line = String::with_capacity(128);
+    read_balanced_sexpr_bounded(reader, MAX_SMT_SEXPR_BYTES, MAX_SMT_SEXPR_DEPTH)
+}
+
+/// Reads a single complete, balanced S-expression from a buffered reader strictly bounded by `max_sexpr_bytes` and `max_sexpr_depth`.
+fn read_balanced_sexpr_bounded<R: BufRead>(
+    reader: &mut R,
+    max_sexpr_bytes: usize,
+    max_sexpr_depth: i64,
+) -> Result<String, SmtPoolError> {
+    if max_sexpr_bytes == 0 {
+        return Err(SmtPoolError::InvalidConfig(
+            "max_sexpr_bytes must be at least 1".to_owned(),
+        ));
+    }
+    if max_sexpr_depth <= 0 {
+        return Err(SmtPoolError::InvalidConfig(
+            "max_sexpr_depth must be at least 1".to_owned(),
+        ));
+    }
+
+    let mut acc = String::with_capacity(128.min(max_sexpr_bytes));
+    let mut line = String::with_capacity(128.min(max_sexpr_bytes));
     let mut depth: i64 = 0;
     let mut saw_token = false;
     let mut in_string = false;
 
     loop {
-        let remaining = MAX_SMT_SEXPR_BYTES.saturating_sub(acc.len());
+        let remaining = max_sexpr_bytes.saturating_sub(acc.len());
         if remaining == 0 {
             return Err(SmtPoolError::ProtocolError(format!(
-                "SMT-LIB2 response exceeds MAX_SMT_SEXPR_BYTES ({MAX_SMT_SEXPR_BYTES})"
+                "SMT-LIB2 response exceeds max_sexpr_bytes ({max_sexpr_bytes})"
             )));
         }
 
@@ -546,9 +607,9 @@ fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolErro
                 "unexpected EOF while reading SMT-LIB2 s-expression".to_owned(),
             ));
         }
-        if acc.len().saturating_add(n) > MAX_SMT_SEXPR_BYTES {
+        if acc.len().saturating_add(n) > max_sexpr_bytes {
             return Err(SmtPoolError::ProtocolError(format!(
-                "SMT-LIB2 response exceeds MAX_SMT_SEXPR_BYTES ({MAX_SMT_SEXPR_BYTES})"
+                "SMT-LIB2 response exceeds max_sexpr_bytes ({max_sexpr_bytes})"
             )));
         }
 
@@ -579,9 +640,9 @@ fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolErro
                 }
                 '(' => {
                     depth += 1;
-                    if depth > MAX_SMT_SEXPR_DEPTH {
+                    if depth > max_sexpr_depth {
                         return Err(SmtPoolError::ProtocolError(format!(
-                            "SMT-LIB2 s-expression nesting exceeds MAX_SMT_SEXPR_DEPTH ({MAX_SMT_SEXPR_DEPTH})"
+                            "SMT-LIB2 s-expression nesting exceeds max_sexpr_depth ({max_sexpr_depth})"
                         )));
                     }
                     saw_token = true;
@@ -608,61 +669,169 @@ fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolErro
     }
 }
 
+/// Reads bytes from a child stream (e.g. stderr) into a buffer strictly capped at `max_bytes`
+/// while draining any excess bytes in a fixed stack buffer so the child never deadlocks or OOMs the host.
+#[cfg(test)]
+fn read_bounded_stream<R: Read>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, bool), SmtPoolError> {
+    let mut out = Vec::with_capacity(max_bytes.min(4096));
+    let mut truncated = false;
+    let mut chunk = [0u8; 4096];
+    loop {
+        let n = reader
+            .read(&mut chunk)
+            .map_err(|e| SmtPoolError::IoFailure(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        if out.len() < max_bytes {
+            let remaining = max_bytes - out.len();
+            let take = n.min(remaining);
+            out.extend_from_slice(&chunk[..take]);
+            if n > take {
+                truncated = true;
+            }
+        } else {
+            truncated = true;
+        }
+    }
+    Ok((out, truncated))
+}
+
+struct BoundedStderr {
+    bytes: Vec<u8>,
+    truncated: bool,
+}
+
 struct SubprocessWorker {
     child: Child,
     stdin: BufWriter<ChildStdin>,
-    stdout: BufReader<ChildStdout>,
+    stdout_req_tx: mpsc::Sender<()>,
+    stdout_resp_rx: mpsc::Receiver<Result<String, SmtPoolError>>,
+    stderr_state: Arc<Mutex<BoundedStderr>>,
     cfg: SmtWorkerConfig,
     queries_executed: u64,
+    reaped: bool,
+    last_exit_status: Option<ExitStatus>,
 }
 
 impl SubprocessWorker {
+    fn from_spawned_child(
+        mut child: Child,
+        binary: &str,
+        cfg: &SmtWorkerConfig,
+    ) -> Result<Self, SmtPoolError> {
+        let Some(child_stdin) = child.stdin.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(SmtPoolError::SpawnFailed {
+                binary: binary.to_owned(),
+                detail: "failed to capture stdin".to_owned(),
+            });
+        };
+        let Some(child_stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(SmtPoolError::SpawnFailed {
+                binary: binary.to_owned(),
+                detail: "failed to capture stdout".to_owned(),
+            });
+        };
+        let Some(mut child_stderr) = child.stderr.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(SmtPoolError::SpawnFailed {
+                binary: binary.to_owned(),
+                detail: "failed to capture stderr".to_owned(),
+            });
+        };
+
+        let stderr_state = Arc::new(Mutex::new(BoundedStderr {
+            bytes: Vec::new(),
+            truncated: false,
+        }));
+        let stderr_state_bg = Arc::clone(&stderr_state);
+        let max_stderr_bytes = cfg.max_sexpr_bytes;
+        thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            loop {
+                match child_stderr.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if let Ok(mut guard) = stderr_state_bg.lock() {
+                            if guard.bytes.len() < max_stderr_bytes {
+                                let remaining = max_stderr_bytes - guard.bytes.len();
+                                let take = n.min(remaining);
+                                guard.bytes.extend_from_slice(&chunk[..take]);
+                                if n > take {
+                                    guard.truncated = true;
+                                }
+                            } else {
+                                guard.truncated = true;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let (stdout_req_tx, stdout_req_rx) = mpsc::channel::<()>();
+        let (stdout_resp_tx, stdout_resp_rx) = mpsc::channel::<Result<String, SmtPoolError>>();
+        let max_sexpr_bytes = cfg.max_sexpr_bytes;
+        let max_sexpr_depth = cfg.max_sexpr_depth;
+        thread::spawn(move || {
+            let mut reader = BufReader::new(child_stdout);
+            while stdout_req_rx.recv().is_ok() {
+                let res =
+                    read_balanced_sexpr_bounded(&mut reader, max_sexpr_bytes, max_sexpr_depth);
+                let is_err = res.is_err();
+                if stdout_resp_tx.send(res).is_err() || is_err {
+                    break;
+                }
+            }
+        });
+
+        Ok(Self {
+            child,
+            stdin: BufWriter::new(child_stdin),
+            stdout_req_tx,
+            stdout_resp_rx,
+            stderr_state,
+            cfg: cfg.clone(),
+            queries_executed: 0,
+            reaped: false,
+            last_exit_status: None,
+        })
+    }
+
     fn spawn(cfg: &SmtWorkerConfig) -> Result<Self, SmtPoolError> {
         let binary = cfg.resolved_binary();
         let args = cfg.solver.default_args(cfg);
-        let mut child = Command::new(binary)
+        let child = Command::new(binary)
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| SmtPoolError::SpawnFailed {
                 binary: binary.to_owned(),
                 detail: e.to_string(),
             })?;
 
-        let child_stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| SmtPoolError::SpawnFailed {
-                binary: binary.to_owned(),
-                detail: "failed to capture stdin".to_owned(),
-            })?;
-        let child_stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| SmtPoolError::SpawnFailed {
-                binary: binary.to_owned(),
-                detail: "failed to capture stdout".to_owned(),
-            })?;
-
-        let mut worker = Self {
-            child,
-            stdin: BufWriter::new(child_stdin),
-            stdout: BufReader::new(child_stdout),
-            cfg: cfg.clone(),
-            queries_executed: 0,
-        };
+        let mut worker = Self::from_spawned_child(child, binary, cfg)?;
+        let deadline = Instant::now() + Duration::from_millis(cfg.timeout_ms);
 
         let prelude = build_session_prelude(cfg);
         worker.write_line(&prelude)?;
-        writeln!(worker.stdin, "(echo \"{HANDSHAKE_TOKEN}\")")
-            .map_err(|e| SmtPoolError::IoFailure(e.to_string()))?;
+        worker.write_line(&format!("(echo \"{HANDSHAKE_TOKEN}\")"))?;
         worker.flush()?;
 
-        let ack = read_balanced_sexpr(&mut worker.stdout)?;
+        let ack = worker.read_response_with_deadline(deadline)?;
         let cleaned = ack.trim_matches('\u{22}');
         if cleaned != HANDSHAKE_TOKEN {
+            worker.terminate_and_reap();
             return Err(SmtPoolError::ProtocolError(format!(
                 "unexpected handshake response: {ack}"
             )));
@@ -671,16 +840,133 @@ impl SubprocessWorker {
         Ok(worker)
     }
 
+    fn read_stderr_snippet(&self) -> String {
+        let Ok(guard) = self.stderr_state.lock() else {
+            return String::new();
+        };
+        if guard.bytes.is_empty() {
+            return String::new();
+        }
+        let text = String::from_utf8_lossy(&guard.bytes);
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return String::new();
+        }
+        if guard.truncated {
+            format!(
+                "; stderr (truncated to {} bytes): {trimmed}",
+                self.cfg.max_sexpr_bytes
+            )
+        } else {
+            format!("; stderr: {trimmed}")
+        }
+    }
+
+    /// Immediately terminates (if still running) and reaps the child process (`kill` + `wait`) to prevent zombie leaks.
+    fn terminate_and_reap(&mut self) -> Option<ExitStatus> {
+        if self.reaped {
+            return self.last_exit_status;
+        }
+        match self.child.try_wait() {
+            Ok(Some(status)) => {
+                self.last_exit_status = Some(status);
+                self.reaped = true;
+                Some(status)
+            }
+            Ok(None) | Err(_) => {
+                let _ = self.child.kill();
+                let status = self.child.wait().ok();
+                self.last_exit_status = status;
+                self.reaped = true;
+                status
+            }
+        }
+    }
+
+    fn read_response_with_deadline(&mut self, deadline: Instant) -> Result<String, SmtPoolError> {
+        if self.cfg.timeout_ms == 0 {
+            self.terminate_and_reap();
+            return Err(SmtPoolError::Timeout {
+                timeout_ms: 0,
+                detail: "timeout_ms=0 deterministic cutoff".to_owned(),
+            });
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            self.terminate_and_reap();
+            let stderr = self.read_stderr_snippet();
+            return Err(SmtPoolError::Timeout {
+                timeout_ms: self.cfg.timeout_ms,
+                detail: format!(
+                    "SMT solver exceeded deadline ({}ms) and was killed/reaped{stderr}",
+                    self.cfg.timeout_ms
+                ),
+            });
+        }
+        let remaining = deadline.saturating_duration_since(now);
+        if self.stdout_req_tx.send(()).is_err() {
+            let status = self.terminate_and_reap();
+            let stderr = self.read_stderr_snippet();
+            return Err(SmtPoolError::IoFailure(format!(
+                "SMT stdout reader disconnected (status={status:?}){stderr}"
+            )));
+        }
+        match self.stdout_resp_rx.recv_timeout(remaining) {
+            Ok(Ok(sexpr)) => Ok(sexpr),
+            Ok(Err(err)) => {
+                let status = self.terminate_and_reap();
+                let stderr = self.read_stderr_snippet();
+                if stderr.is_empty() && status.is_none() {
+                    Err(err)
+                } else {
+                    Err(SmtPoolError::ProtocolError(format!(
+                        "{err} (status={status:?}){stderr}"
+                    )))
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                self.terminate_and_reap();
+                let stderr = self.read_stderr_snippet();
+                Err(SmtPoolError::Timeout {
+                    timeout_ms: self.cfg.timeout_ms,
+                    detail: format!(
+                        "SMT solver timed out after {}ms and was killed/reaped{stderr}",
+                        self.cfg.timeout_ms
+                    ),
+                })
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let status = self.terminate_and_reap();
+                let stderr = self.read_stderr_snippet();
+                Err(SmtPoolError::IoFailure(format!(
+                    "SMT solver exited unexpectedly (status={status:?}){stderr}"
+                )))
+            }
+        }
+    }
+
     #[inline]
     fn write_line(&mut self, s: &str) -> Result<(), SmtPoolError> {
-        writeln!(self.stdin, "{s}").map_err(|e| SmtPoolError::IoFailure(e.to_string()))
+        if let Err(e) = writeln!(self.stdin, "{s}") {
+            let status = self.terminate_and_reap();
+            let stderr = self.read_stderr_snippet();
+            return Err(SmtPoolError::IoFailure(format!(
+                "{e} (status={status:?}){stderr}"
+            )));
+        }
+        Ok(())
     }
 
     #[inline]
     fn flush(&mut self) -> Result<(), SmtPoolError> {
-        self.stdin
-            .flush()
-            .map_err(|e| SmtPoolError::IoFailure(e.to_string()))
+        if let Err(e) = self.stdin.flush() {
+            let status = self.terminate_and_reap();
+            let stderr = self.read_stderr_snippet();
+            return Err(SmtPoolError::IoFailure(format!(
+                "{e} (status={status:?}){stderr}"
+            )));
+        }
+        Ok(())
     }
 
     fn execute_scoped(
@@ -688,6 +974,7 @@ impl SubprocessWorker {
         declarations: &[String],
         assertions: &[NamedAssertion],
     ) -> Result<SmtQueryResult, SmtPoolError> {
+        let deadline = Instant::now() + Duration::from_millis(self.cfg.timeout_ms);
         self.write_line("(push 1)")?;
         for decl in declarations {
             let trimmed = decl.trim();
@@ -696,25 +983,29 @@ impl SubprocessWorker {
             }
         }
         for assertion in assertions {
-            writeln!(
-                self.stdin,
+            self.write_line(&format!(
                 "(assert (! {} :named {}))",
                 assertion.expr, assertion.label
-            )
-            .map_err(|e| SmtPoolError::IoFailure(e.to_string()))?;
+            ))?;
         }
         self.write_line("(check-sat)")?;
         self.flush()?;
 
-        let status = read_balanced_sexpr(&mut self.stdout)?;
+        let status = self.read_response_with_deadline(deadline)?;
         let result = match status.as_str() {
             "sat" => SmtQueryResult::Sat,
             "unsat" => {
                 let unsat_core = if self.cfg.produce_unsat_cores {
                     self.write_line("(get-unsat-core)")?;
                     self.flush()?;
-                    let raw_core = read_balanced_sexpr(&mut self.stdout)?;
-                    validate_external_unsat_core(&raw_core, !assertions.is_empty())?
+                    let raw_core = self.read_response_with_deadline(deadline)?;
+                    match validate_external_unsat_core(&raw_core, !assertions.is_empty()) {
+                        Ok(core) => core,
+                        Err(err) => {
+                            self.terminate_and_reap();
+                            return Err(err);
+                        }
+                    }
                 } else {
                     Vec::new()
                 };
@@ -722,8 +1013,14 @@ impl SubprocessWorker {
                 let alethe_proof = if self.cfg.produce_proofs {
                     self.write_line("(get-proof)")?;
                     self.flush()?;
-                    let raw_proof = read_balanced_sexpr(&mut self.stdout)?;
-                    Some(validate_external_proof(&raw_proof)?)
+                    let raw_proof = self.read_response_with_deadline(deadline)?;
+                    match validate_external_proof(&raw_proof) {
+                        Ok(proof) => Some(proof),
+                        Err(err) => {
+                            self.terminate_and_reap();
+                            return Err(err);
+                        }
+                    }
                 } else {
                     None
                 };
@@ -738,11 +1035,11 @@ impl SubprocessWorker {
         };
 
         self.write_line("(pop 1)")?;
-        writeln!(self.stdin, "(echo \"{POP_SYNC_TOKEN}\")")
-            .map_err(|e| SmtPoolError::IoFailure(e.to_string()))?;
+        self.write_line(&format!("(echo \"{POP_SYNC_TOKEN}\")"))?;
         self.flush()?;
-        let sync = read_balanced_sexpr(&mut self.stdout)?;
+        let sync = self.read_response_with_deadline(deadline)?;
         if sync.trim_matches('\u{22}') != POP_SYNC_TOKEN {
+            self.terminate_and_reap();
             return Err(SmtPoolError::ProtocolError(format!(
                 "expected pop sync token `{POP_SYNC_TOKEN}`, got `{sync}`"
             )));
@@ -755,10 +1052,11 @@ impl SubprocessWorker {
 
 impl Drop for SubprocessWorker {
     fn drop(&mut self) {
-        let _ = writeln!(self.stdin, "(exit)");
-        let _ = self.stdin.flush();
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if !self.reaped {
+            let _ = writeln!(self.stdin, "(exit)");
+            let _ = self.stdin.flush();
+            let _ = self.terminate_and_reap();
+        }
     }
 }
 
@@ -1277,7 +1575,7 @@ impl SmtWorkerPool {
         declarations: &[String],
         assertions: &[NamedAssertion],
     ) -> Result<SmtQueryResult, SmtPoolError> {
-        validate_smt_inputs(declarations, assertions)?;
+        validate_smt_inputs(declarations, assertions, self.config.max_sexpr_depth)?;
 
         let (worker_id, slot_opt) = {
             let mut guard = self
@@ -1937,6 +2235,136 @@ mod tests {
         assert_eq!(
             parsed,
             vec!["c1".to_owned(), "c2".to_owned(), "c3".to_owned()]
+        );
+    }
+
+    #[test]
+    fn rt07_config_injection_and_bounded_stdout_stderr_oom_defense() {
+        let cfg = SmtWorkerConfig::for_solver(SmtSolverKind::Z3)
+            .with_pool_size(4)
+            .with_timeout_ms(1_250)
+            .with_memory_limit_mb(128)
+            .with_max_sexpr_bytes(64)
+            .with_max_sexpr_depth(8);
+        assert!(cfg.validate().is_ok());
+        assert_eq!(cfg.pool_size, 4);
+        assert_eq!(cfg.timeout_ms, 1_250);
+        assert_eq!(cfg.memory_limit_mb, 128);
+        assert_eq!(cfg.max_sexpr_bytes, 64);
+        assert_eq!(cfg.max_sexpr_depth, 8);
+
+        assert!(matches!(
+            SmtWorkerConfig::default().with_max_sexpr_bytes(0).validate(),
+            Err(SmtPoolError::InvalidConfig(_))
+        ));
+        assert!(matches!(
+            SmtWorkerConfig::default().with_max_sexpr_depth(0).validate(),
+            Err(SmtPoolError::InvalidConfig(_))
+        ));
+        assert!(matches!(
+            SmtWorkerConfig::default().with_max_sexpr_depth(-1).validate(),
+            Err(SmtPoolError::InvalidConfig(_))
+        ));
+
+        // OOM bomb defense on stdout S-expression reader with custom max_sexpr_bytes.
+        let oversized_stdout = format!("({})\n", "a ".repeat(128));
+        let mut cur_out = Cursor::new(oversized_stdout.into_bytes());
+        assert!(matches!(
+            read_balanced_sexpr_bounded(&mut cur_out, 32, 8),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+
+        // Custom max_sexpr_depth enforced on stdout S-expression reader.
+        let deep_stdout = "((((((((x))))))))\n";
+        let mut cur_deep = Cursor::new(deep_stdout.as_bytes().to_vec());
+        assert!(matches!(
+            read_balanced_sexpr_bounded(&mut cur_deep, 1024, 4),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+        let mut cur_ok = Cursor::new("((((x))))\n".as_bytes().to_vec());
+        assert_eq!(
+            read_balanced_sexpr_bounded(&mut cur_ok, 1024, 4),
+            Ok("((((x))))".to_owned())
+        );
+
+        // OOM bomb defense on stderr stream reader: strictly caps captured bytes and drains remainder.
+        let oversized_stderr = vec![b'E'; 10_000];
+        let mut cur_err = Cursor::new(oversized_stderr);
+        let Ok((captured, truncated)) = read_bounded_stream(&mut cur_err, 64) else {
+            panic!("bounded stderr read must succeed without OOM");
+        };
+        assert_eq!(captured.len(), 64);
+        assert!(truncated);
+
+        // Custom max_sexpr_depth enforced on pool input validation.
+        let tight_cfg = SmtWorkerConfig::default().with_max_sexpr_depth(3);
+        let Ok(pool) = SmtWorkerPool::new_in_memory(tight_cfg) else {
+            panic!("in-memory pool creation must succeed");
+        };
+        assert!(matches!(
+            pool.check_sat_scoped(&[], &[NamedAssertion::new("d1", "((((x))))")]),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rt07_subprocess_timeout_and_abnormal_exit_kill_and_reap_without_zombie() {
+        if !std::path::Path::new("/bin/sh").exists() {
+            return;
+        }
+        // 1. Timeout path: child hangs on sleep -> must immediately kill + wait (reaped == true).
+        let timeout_cfg = SmtWorkerConfig::default()
+            .with_timeout_ms(80)
+            .with_max_sexpr_bytes(128);
+        let child = Command::new("/bin/sh")
+            .args(["-c", "sleep 5"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn /bin/sh sleep");
+        let mut worker =
+            SubprocessWorker::from_spawned_child(child, "/bin/sh", &timeout_cfg)
+                .expect("wrap spawned child");
+        let start = Instant::now();
+        let res = worker.read_response_with_deadline(start + Duration::from_millis(80));
+        assert!(matches!(res, Err(SmtPoolError::Timeout { timeout_ms: 80, .. })));
+        assert!(worker.reaped, "timed-out worker must be killed and reaped");
+        assert!(
+            worker.last_exit_status.is_some(),
+            "reaped worker must record exit status"
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "timeout must kill child promptly rather than waiting for sleep"
+        );
+
+        // 2. Abnormal exit + bounded stderr OOM defense: child emits 8 KiB to stderr and exits 1.
+        let stderr_cfg = SmtWorkerConfig::default()
+            .with_timeout_ms(1_000)
+            .with_max_sexpr_bytes(64);
+        let crash_child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "head -c 8192 /dev/zero | tr '\\0' 'X' >&2; exit 1",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn crashing /bin/sh");
+        let mut crash_worker =
+            SubprocessWorker::from_spawned_child(crash_child, "/bin/sh", &stderr_cfg)
+                .expect("wrap crashing child");
+        let crash_res = crash_worker
+            .read_response_with_deadline(Instant::now() + Duration::from_millis(1_000));
+        assert!(crash_res.is_err());
+        assert!(crash_worker.reaped, "crashed worker must be reaped");
+        let stderr_guard = crash_worker.stderr_state.lock().expect("stderr lock");
+        assert!(
+            stderr_guard.bytes.len() <= 64,
+            "captured stderr must never exceed max_sexpr_bytes"
         );
     }
 }

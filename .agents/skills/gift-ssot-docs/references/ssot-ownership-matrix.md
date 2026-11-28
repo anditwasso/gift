@@ -38,8 +38,8 @@
 | `giftc` CLI 子命令与退出码参考（53 子命令含 3 闭环命令） | `docs/reference/CLI_REFERENCE.md` 及 `docs/reference/cli/*.md` | Layer 1/3 |
 | 实时工作区与 Lean 定理统计快照 | `docs/generated/SSOT_METRICS_SNAPSHOT.md`、`proofs/THEOREM_INDEX.md` | Layer 2 |
 
-## 3. 双语入口与 Diátaxis 分层规则
+## 3. 单语权威入口与 Diátaxis 分层规则
 
-- **英文文件集合**：`README.md`、`LICENSE`、`NOTICE`、`CITATION.cff`、`.github/SECURITY.md`、`.github/CODE_OF_CONDUCT.md`、Rust/Lean 源码内技术注释。
-- **中文文件集合**：`README.zh-CN.md`、`PROJECT_STATUS.md`、`docs/spec/`、`docs/adr/`、`docs/architecture/`、`docs/guides/`、`docs/reference/`、`docs/governance/`。
+- **英文文件集合**：`README.md`（唯一根入口）、`LICENSE`、`NOTICE`、`CITATION.cff`、`.github/SECURITY.md`、`.github/CODE_OF_CONDUCT.md`、Rust/Lean 源码内技术注释。
+- **中文文件集合**：`PROJECT_STATUS.md`、`docs/spec/`、`docs/adr/`、`docs/architecture/`、`docs/guides/`、`docs/reference/`、`docs/governance/`（不保留平行双语镜像文件）。
 - **零孤儿可达性**：`docs/` 下全部活跃文档必须从 `docs/README.md` 可达，且零断链（由 `scripts/check_ssot.py` 强制门禁校验）。

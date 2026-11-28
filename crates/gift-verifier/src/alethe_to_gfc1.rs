@@ -14,10 +14,66 @@ const DOMAIN_PROOF_FRAME_V2: &[u8] = b"GIFT:GFC1:V2:PROOF_FRAME\0";
 const PROOF_FRAME_HEADER_LEN: usize = 12;
 const PROOF_FRAME_DIGEST_LEN: usize = 32;
 
-/// Hard nesting depth ceiling for iterative Alethe S-expression parsing.
+/// Default nesting depth ceiling for iterative Alethe S-expression parsing.
 pub const MAX_SEXPR_DEPTH: usize = 256;
-/// Hard token count ceiling for Alethe proof tokenization.
+/// Default token count ceiling for Alethe proof tokenization.
 pub const MAX_ALETHE_TOKENS: usize = 65_536;
+
+/// Configurable resource limits for Alethe proof tokenization and iterative S-expression parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AletheLimits {
+    /// Maximum parenthesis nesting depth accepted by the iterative S-expression parser.
+    pub max_sexpr_depth: usize,
+    /// Maximum token count accepted during Alethe proof tokenization.
+    pub max_alethe_tokens: usize,
+}
+
+impl Default for AletheLimits {
+    fn default() -> Self {
+        Self {
+            max_sexpr_depth: MAX_SEXPR_DEPTH,
+            max_alethe_tokens: MAX_ALETHE_TOKENS,
+        }
+    }
+}
+
+impl AletheLimits {
+    /// Constructs custom Alethe parser limits.
+    #[inline]
+    pub const fn new(max_sexpr_depth: usize, max_alethe_tokens: usize) -> Self {
+        Self {
+            max_sexpr_depth,
+            max_alethe_tokens,
+        }
+    }
+
+    #[inline]
+    pub const fn with_max_sexpr_depth(mut self, max_sexpr_depth: usize) -> Self {
+        self.max_sexpr_depth = max_sexpr_depth;
+        self
+    }
+
+    #[inline]
+    pub const fn with_max_alethe_tokens(mut self, max_alethe_tokens: usize) -> Self {
+        self.max_alethe_tokens = max_alethe_tokens;
+        self
+    }
+
+    /// Validates that configured limits are strictly positive (fail-closed on zero).
+    pub fn validate(&self) -> Result<(), AletheError> {
+        if self.max_sexpr_depth == 0 {
+            return Err(AletheError::SyntaxError(
+                "AletheLimits::max_sexpr_depth must be at least 1".to_owned(),
+            ));
+        }
+        if self.max_alethe_tokens == 0 {
+            return Err(AletheError::SyntaxError(
+                "AletheLimits::max_alethe_tokens must be at least 1".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
 
 /// Set of Alethe proof rules supported for translation into Wall 2 `GFC1 v2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -234,18 +290,22 @@ impl<'a> SExpr<'a> {
 }
 
 #[inline]
-fn push_bounded_token<'a>(tokens: &mut Vec<&'a str>, token: &'a str) -> Result<(), AletheError> {
-    if tokens.len() >= MAX_ALETHE_TOKENS {
+fn push_bounded_token<'a>(
+    tokens: &mut Vec<&'a str>,
+    token: &'a str,
+    max_alethe_tokens: usize,
+) -> Result<(), AletheError> {
+    if tokens.len() >= max_alethe_tokens {
         return Err(AletheError::SyntaxError(format!(
-            "Alethe token count exceeds MAX_ALETHE_TOKENS ({MAX_ALETHE_TOKENS})"
+            "Alethe token count exceeds max_alethe_tokens ({max_alethe_tokens})"
         )));
     }
     tokens.push(token);
     Ok(())
 }
 
-fn tokenize_sexpr(input: &str) -> Result<Vec<&str>, AletheError> {
-    let mut tokens = Vec::with_capacity((input.len() / 4).min(MAX_ALETHE_TOKENS));
+fn tokenize_sexpr(input: &str, limits: AletheLimits) -> Result<Vec<&str>, AletheError> {
+    let mut tokens = Vec::with_capacity((input.len() / 4).min(limits.max_alethe_tokens));
     let mut chars = input.char_indices().peekable();
 
     while let Some(&(start, ch)) = chars.peek() {
@@ -262,11 +322,11 @@ fn tokenize_sexpr(input: &str) -> Result<Vec<&str>, AletheError> {
             }
             '(' => {
                 chars.next();
-                push_bounded_token(&mut tokens, &input[start..start + 1])?;
+                push_bounded_token(&mut tokens, &input[start..start + 1], limits.max_alethe_tokens)?;
             }
             ')' => {
                 chars.next();
-                push_bounded_token(&mut tokens, &input[start..start + 1])?;
+                push_bounded_token(&mut tokens, &input[start..start + 1], limits.max_alethe_tokens)?;
             }
             '"' => {
                 chars.next();
@@ -287,7 +347,7 @@ fn tokenize_sexpr(input: &str) -> Result<Vec<&str>, AletheError> {
                         "unterminated string literal".to_owned(),
                     ));
                 };
-                push_bounded_token(&mut tokens, &input[start..end])?;
+                push_bounded_token(&mut tokens, &input[start..end], limits.max_alethe_tokens)?;
             }
             _ => {
                 let mut end = start + ch.len_utf8();
@@ -299,29 +359,37 @@ fn tokenize_sexpr(input: &str) -> Result<Vec<&str>, AletheError> {
                     end = idx + c.len_utf8();
                     chars.next();
                 }
-                push_bounded_token(&mut tokens, &input[start..end])?;
+                push_bounded_token(&mut tokens, &input[start..end], limits.max_alethe_tokens)?;
             }
         }
     }
     Ok(tokens)
 }
 
-fn parse_sexprs<'a>(tokens: &[&'a str]) -> Result<Vec<SExpr<'a>>, AletheError> {
-    if tokens.len() > MAX_ALETHE_TOKENS {
+fn parse_sexprs<'a>(
+    tokens: &[&'a str],
+    limits: AletheLimits,
+) -> Result<Vec<SExpr<'a>>, AletheError> {
+    if tokens.len() > limits.max_alethe_tokens {
         return Err(AletheError::SyntaxError(format!(
-            "Alethe token count exceeds MAX_ALETHE_TOKENS ({MAX_ALETHE_TOKENS})"
+            "Alethe token count exceeds max_alethe_tokens ({})",
+            limits.max_alethe_tokens
         )));
     }
     let mut pos = 0usize;
     let mut exprs = Vec::with_capacity(tokens.len() / 8);
     while pos < tokens.len() {
-        exprs.push(parse_one_sexpr(tokens, &mut pos)?);
+        exprs.push(parse_one_sexpr(tokens, &mut pos, limits.max_sexpr_depth)?);
     }
     Ok(exprs)
 }
 
-/// Explicit-stack iterative S-expression parser bounded by `MAX_SEXPR_DEPTH` (zero call-stack recursion).
-fn parse_one_sexpr<'a>(tokens: &[&'a str], pos: &mut usize) -> Result<SExpr<'a>, AletheError> {
+/// Explicit-stack iterative S-expression parser bounded by `max_sexpr_depth` (zero call-stack recursion).
+fn parse_one_sexpr<'a>(
+    tokens: &[&'a str],
+    pos: &mut usize,
+    max_sexpr_depth: usize,
+) -> Result<SExpr<'a>, AletheError> {
     let mut stack: Vec<Vec<SExpr<'a>>> = Vec::with_capacity(8);
 
     loop {
@@ -336,9 +404,9 @@ fn parse_one_sexpr<'a>(tokens: &[&'a str], pos: &mut usize) -> Result<SExpr<'a>,
 
         match tok {
             "(" => {
-                if stack.len() >= MAX_SEXPR_DEPTH {
+                if stack.len() >= max_sexpr_depth {
                     return Err(AletheError::SyntaxError(format!(
-                        "s-expression nesting depth exceeds MAX_SEXPR_DEPTH ({MAX_SEXPR_DEPTH})"
+                        "s-expression nesting depth exceeds max_sexpr_depth ({max_sexpr_depth})"
                     )));
                 }
                 stack.push(Vec::with_capacity(4));
@@ -368,10 +436,19 @@ fn parse_one_sexpr<'a>(tokens: &[&'a str], pos: &mut usize) -> Result<SExpr<'a>,
     }
 }
 
-/// Parses Alethe proof text into an ordered sequence of `AletheStep`s, verifying step ID uniqueness and premise reference integrity.
+/// Parses Alethe proof text using default `AletheLimits`, verifying step ID uniqueness and premise reference integrity.
 pub fn parse_alethe_proof(input: &str) -> Result<Vec<AletheStep>, AletheError> {
-    let tokens = tokenize_sexpr(input)?;
-    let top_exprs = parse_sexprs(&tokens)?;
+    parse_alethe_proof_with_limits(input, AletheLimits::default())
+}
+
+/// Parses Alethe proof text with explicit configurable `AletheLimits`, verifying step ID uniqueness and premise reference integrity.
+pub fn parse_alethe_proof_with_limits(
+    input: &str,
+    limits: AletheLimits,
+) -> Result<Vec<AletheStep>, AletheError> {
+    limits.validate()?;
+    let tokens = tokenize_sexpr(input, limits)?;
+    let top_exprs = parse_sexprs(&tokens, limits)?;
     if top_exprs.is_empty() {
         return Err(AletheError::EmptyProof);
     }
@@ -1234,9 +1311,18 @@ pub fn translate_alethe_steps(
     Ok(frame)
 }
 
-/// End-to-end convenience entry point: parses Alethe proof text and translates it into an independently verified `GFC1 v2` bytecode frame.
+/// End-to-end convenience entry point: parses Alethe proof text using default `AletheLimits` and translates it into an independently verified `GFC1 v2` bytecode frame.
 pub fn translate_alethe_str(input: &str, strict: bool) -> Result<Gfc1ProofFrame, AletheError> {
-    let steps = parse_alethe_proof(input)?;
+    translate_alethe_str_with_limits(input, strict, AletheLimits::default())
+}
+
+/// End-to-end entry point with configurable `AletheLimits`: parses Alethe proof text and translates it into an independently verified `GFC1 v2` pure SHA-256 bytecode frame.
+pub fn translate_alethe_str_with_limits(
+    input: &str,
+    strict: bool,
+    limits: AletheLimits,
+) -> Result<Gfc1ProofFrame, AletheError> {
+    let steps = parse_alethe_proof_with_limits(input, limits)?;
     translate_alethe_steps(&steps, strict)
 }
 
@@ -1707,5 +1793,65 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn configurable_alethe_limits_and_pure_sha256_gfc1_v2_digest() {
+        let defaults = AletheLimits::default();
+        assert_eq!(defaults.max_sexpr_depth, MAX_SEXPR_DEPTH);
+        assert_eq!(defaults.max_alethe_tokens, MAX_ALETHE_TOKENS);
+        assert!(defaults.validate().is_ok());
+
+        // Zero limits fail closed.
+        assert!(matches!(
+            parse_alethe_proof_with_limits(
+                SAMPLE_ALETHE_PROOF,
+                AletheLimits::new(0, MAX_ALETHE_TOKENS),
+            ),
+            Err(AletheError::SyntaxError(_))
+        ));
+        assert!(matches!(
+            parse_alethe_proof_with_limits(
+                SAMPLE_ALETHE_PROOF,
+                AletheLimits::new(MAX_SEXPR_DEPTH, 0),
+            ),
+            Err(AletheError::SyntaxError(_))
+        ));
+
+        // Tight custom depth and token limits reject larger proofs while accepting small ones.
+        let tight_depth = AletheLimits::default().with_max_sexpr_depth(2);
+        assert!(matches!(
+            translate_alethe_str_with_limits(SAMPLE_ALETHE_PROOF, true, tight_depth),
+            Err(AletheError::SyntaxError(_))
+        ));
+
+        let tight_tokens = AletheLimits::default().with_max_alethe_tokens(12);
+        assert!(matches!(
+            translate_alethe_str_with_limits(SAMPLE_ALETHE_PROOF, true, tight_tokens),
+            Err(AletheError::SyntaxError(_))
+        ));
+
+        let minimal_proof = "(assume h0 (>= x 10))
+(assume h1 (<= x 5))
+(step t1 (cl) :rule lia_generic :premises (h0 h1) :args (1 1))
+";
+        let custom_ok = AletheLimits::new(8, 64);
+        let Ok(frame) = translate_alethe_str_with_limits(minimal_proof, true, custom_ok) else {
+            panic!("minimal proof must fit within custom AletheLimits");
+        };
+        assert_eq!(frame.magic, GFC1_MAGIC);
+        assert_eq!(frame.version, GFC1_VERSION_V2);
+
+        // Independently verify GFC1 v2 pure SHA-256 domain-separated digest.
+        let mut expected_hasher = Sha256::new();
+        expected_hasher.update((DOMAIN_PROOF_FRAME_V2.len() as u16).to_le_bytes());
+        expected_hasher.update(DOMAIN_PROOF_FRAME_V2);
+        expected_hasher.update(GFC1_MAGIC);
+        expected_hasher.update(GFC1_VERSION_V2.to_le_bytes());
+        expected_hasher.update(FLAG_STRICT_NO_ASSUMED.to_le_bytes());
+        expected_hasher.update((frame.step_opcodes.len() as u32).to_le_bytes());
+        expected_hasher.update(&frame.step_opcodes);
+        let expected_digest: [u8; 32] = expected_hasher.finalize().into();
+        assert_eq!(frame.digest, expected_digest);
     }
 }

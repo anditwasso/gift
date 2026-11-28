@@ -50,7 +50,7 @@ Gift 绝不重造以下任何前端基础设施：
 ### 2.1 生命线 1（#9，`v1.2` 下游 Crate）：Polyglot SDK 零漂移（Zero-Drift Bindgen）
 
 - **解耦定位**：SDK 生成器作为 `v1.2` 下游独立工具/Crate 消费 `GFI1` `SchemaWireManifest`，不反向侵入 `v1.0` 核心编译器词法、句法或类型检查器。
-- **单一真理源与零 `@` 纯元数据派生（`ADR-071`）**：严格遵守宪法 `0` 个 `@` 词法记号约束（见 [`SPEC-CONST-00`](./00_CONSTITUTION_AND_NUMBERS.md) N-04），彻底禁止一切 `@` 属性注解。所有实体、边界 `port`、线缆字段序号（由 `GFI1` `SchemaWireManifest` 与 `schema.lock` 元数据确定性分配）、字段与跨字段校验约束（直接由纯语法 `always` / `keep` / `never` 律法提取）、跨版本双向 Schema 演进元数据（由 `GFI1` 规范化版本差异与模块迁移清单承载）、`ScaledI64` 与 `Secret<T>` 全部从 `GFI1` `SchemaWireManifest` 确定性派生，禁止手写客户端 DTO。
+- **单一真理源与零 `@` 纯元数据派生（`ADR-072`/`ADR-074`）**：严格遵守宪法 `0` 个 `@` 词法记号约束（见 [`SPEC-CONST-00`](./00_CONSTITUTION_AND_NUMBERS.md) N-04），彻底禁止一切 `@` 属性注解。所有实体、边界 `port`、线缆字段序号（由 `GFI1` `SchemaWireManifest` 与 `schema.lock` 元数据确定性分配）、字段与跨字段校验约束（直接由纯语法 `always` / `keep` / `never` 律法提取）、跨版本双向 Schema 演进元数据（由 `GFI1` 规范化版本差异与模块迁移清单承载）、`ScaledI64` 与 `Secret<T>` 全部从 `GFI1` `SchemaWireManifest` 确定性派生，禁止手写客户端 DTO。
 - **契约指纹防漂移**：基于规范化 Manifest 计算 64-bit FNV-1a 指纹 `schema_fp`，所有生成客户端请求自动附带 `X-Gift-Schema-FP: <16-hex>`；服务端校验不匹配时直接拒绝并返回 `409 Conflict`（错误码 `E-M6-SCHEMA-DRIFT`）。
 - **敏感字段静态隔离**：类型为 `Secret<T>` 的字段仅允许生成在 Request DTO 中（OpenAPI 标注 `writeOnly: true`），在所有 Response DTO 中静态彻底剔除，避免编译期之外的泄露面。
 - **跨语言数值保真**：`i64`/`u64` 超过 IEEE-754 安全整数范围（$2^{53} - 1$）以及 `ScaledI64` 定点小数，在 JSON / OpenAPI / TypeScript 契约中一律编码为十进制字符串（`GiftInt64String` / `GiftScaledDecimal`）。
@@ -66,7 +66,7 @@ Gift 绝不重造以下任何前端基础设施：
 
 ### 2.3 生命线 3（#28）：`StaleSnapshot<E>` 与 `OccHandle<E>` 正交拆分及 4 态恢复
 
-依据 `ADR-071`，将原混合概念拆分为两个职责正交的类型，消除只读快照与乐观并发写状态机的语义混淆：
+依据 `ADR-072`/`ADR-074`，将原混合概念拆分为两个职责正交的类型，消除只读快照与乐观并发写状态机的语义混淆：
 
 - **`StaleSnapshot<E>`（只读过期快照）**：实体绑定跨越可挂起 `port` 或网络边界后静态衰减所得的不可变值快照；仅允许只读投影、UI 展示或作为冲突合并基线，类型层**永久禁止**直接发起写入或提交，彻底阻断 TOCTOU 盲写。
 - **`OccHandle<E>`（乐观并发控制写句柄）**：显式持有 `(entity_id, base_version, schema_fp, state)` 的客户端/边界写句柄，封装严格 4 态恢复机与幂等提交协议。冲突发生后，必须结合服务端最新 `StaleSnapshot<E>` 执行 `recover_with(merge_fn)` 重基至 `Recovered` 态，方可重新提交。（注：`crates/gift-client-wasm/src/stale_view.rs` 现有原型结构体名为 `StaleView<E>`，计划于 `v1.2` 完成向 `StaleSnapshot<E>` / `OccHandle<E>` 的符号拆分迁移。）

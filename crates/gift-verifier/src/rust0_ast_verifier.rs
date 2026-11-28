@@ -13,8 +13,12 @@ use syn::{
     Type, TypeTraitObject, UseName, UseRename,
 };
 
-/// Hard static stack-frame ceiling for `core_m0`: 16 KiB.
-pub const CORE_M0_MAX_STACK_BYTES: usize = 16 * 1024;
+/// Default embedded `core_m0` thread stack size (64 KiB), yielding a 16 KiB
+/// derived step budget under the Class 1 relational law (`thread_stack / 4`).
+pub const EMBEDDED_CORE_M0_THREAD_STACK_BYTES: usize = 64 * 1024;
+/// Default derived step stack-frame budget for [`TargetStackPolicy::embedded_core_m0()`]
+/// (`EMBEDDED_CORE_M0_THREAD_STACK_BYTES / 4` = 16 KiB).
+pub const CORE_M0_MAX_STACK_BYTES: usize = EMBEDDED_CORE_M0_THREAD_STACK_BYTES / 4;
 /// Conservative prologue and register-save overhead per call frame (bytes).
 const FRAME_PROLOGUE_BYTES: usize = 64;
 /// Maximum recursion depth for type expansion (prevents divergence on self-referential types).
@@ -71,6 +75,35 @@ pub struct TargetStackPolicy {
 }
 
 impl TargetStackPolicy {
+    /// Default policy for embedded `core_m0` targets (`64 KiB` thread stack -> `16 KiB` step cap).
+    #[inline]
+    pub const fn embedded_core_m0() -> Self {
+        Self {
+            target_thread_stack_bytes: EMBEDDED_CORE_M0_THREAD_STACK_BYTES,
+            configured_max_step_stack_bytes: None,
+        }
+    }
+
+    /// Constructs a parameterized target stack policy from the target thread stack
+    /// size and an optional explicit step stack budget.
+    #[inline]
+    pub const fn new(
+        target_thread_stack_bytes: usize,
+        configured_max_step_stack_bytes: Option<usize>,
+    ) -> Self {
+        Self {
+            target_thread_stack_bytes,
+            configured_max_step_stack_bytes,
+        }
+    }
+
+    /// Returns a copy of this policy with an explicit configured step stack budget.
+    #[inline]
+    pub const fn with_max_step_stack_bytes(mut self, max_step_stack_bytes: usize) -> Self {
+        self.configured_max_step_stack_bytes = Some(max_step_stack_bytes);
+        self
+    }
+
     /// Derives the effective step stack budget, rejecting any configured value
     /// exceeding `target_thread_stack_bytes / 4` or zero.
     pub fn effective_max_stack_bytes(&self) -> Result<usize, &'static str> {
@@ -89,8 +122,16 @@ impl TargetStackPolicy {
     }
 }
 
+impl Default for TargetStackPolicy {
+    #[inline]
+    fn default() -> Self {
+        Self::embedded_core_m0()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rust0Config {
+    pub stack_policy: TargetStackPolicy,
     pub max_stack_bytes: usize,
     pub forbid_heap_alloc: bool,
 }
@@ -98,19 +139,39 @@ pub struct Rust0Config {
 impl Rust0Config {
     #[inline]
     pub fn strict_core_m0() -> Self {
+        Self::with_stack_policy(TargetStackPolicy::embedded_core_m0(), true)
+    }
+
+    /// Constructs a `Rust0Config` bound to a target-derived [`TargetStackPolicy`].
+    #[inline]
+    pub fn with_stack_policy(stack_policy: TargetStackPolicy, forbid_heap_alloc: bool) -> Self {
+        let max_stack_bytes = stack_policy.effective_max_stack_bytes().unwrap_or(0);
         Self {
-            max_stack_bytes: CORE_M0_MAX_STACK_BYTES,
-            forbid_heap_alloc: true,
+            stack_policy,
+            max_stack_bytes,
+            forbid_heap_alloc,
         }
+    }
+
+    /// Resolves the effective step stack budget under the Class 1 relational law.
+    pub fn effective_max_stack_bytes(&self) -> Result<usize, &'static str> {
+        let policy = if self.stack_policy.configured_max_step_stack_bytes.is_none()
+            && self.max_stack_bytes != self.stack_policy.target_thread_stack_bytes / 4
+        {
+            TargetStackPolicy {
+                target_thread_stack_bytes: self.stack_policy.target_thread_stack_bytes,
+                configured_max_step_stack_bytes: Some(self.max_stack_bytes),
+            }
+        } else {
+            self.stack_policy
+        };
+        policy.effective_max_stack_bytes()
     }
 }
 
 impl Default for Rust0Config {
     fn default() -> Self {
-        Self {
-            max_stack_bytes: CORE_M0_MAX_STACK_BYTES,
-            forbid_heap_alloc: false,
-        }
+        Self::with_stack_policy(TargetStackPolicy::embedded_core_m0(), false)
     }
 }
 
@@ -140,6 +201,14 @@ pub fn verify_rust0_source(
     source: &str,
     cfg: Rust0Config,
 ) -> Result<AstAuditReport, Vec<AstViolation>> {
+    let effective_max_stack = cfg.effective_max_stack_bytes().map_err(|msg| {
+        vec![AstViolation {
+            code: "E-LIMIT-STACK-LAW",
+            context: "<policy>".to_owned(),
+            detail: msg.to_owned(),
+        }]
+    })?;
+
     let file = syn::parse_file(source).map_err(|err| {
         vec![AstViolation {
             code: "E-W2-PARSE",
@@ -150,6 +219,7 @@ pub fn verify_rust0_source(
 
     let mut visitor = Rust0Visitor {
         forbid_heap_alloc: cfg.forbid_heap_alloc,
+        max_stack_limit: effective_max_stack,
         violations: Vec::new(),
         current_fn: "<module>".to_owned(),
         current_self_ty: None,
@@ -166,9 +236,9 @@ pub fn verify_rust0_source(
     visitor.visit_file(&file);
 
     // Pass 3: Per-function static stack-frame estimation (recursing into `mod`, `const`, and `static`) plus local call-graph recursion and transitive stack-depth check.
-    visitor.audit_items_pass3(&file.items, cfg);
+    visitor.audit_items_pass3(&file.items, effective_max_stack);
 
-    let max_chain = visitor.check_call_chain_bounds(cfg.max_stack_bytes);
+    let max_chain = visitor.check_call_chain_bounds(effective_max_stack);
 
     if visitor.violations.is_empty() {
         Ok(AstAuditReport {
@@ -184,6 +254,7 @@ pub fn verify_rust0_source(
 
 struct Rust0Visitor {
     forbid_heap_alloc: bool,
+    max_stack_limit: usize,
     violations: Vec<AstViolation>,
     current_fn: String,
     current_self_ty: Option<Type>,
@@ -234,27 +305,37 @@ impl Rust0Visitor {
         }
     }
 
-    fn audit_items_pass3(&mut self, items: &[Item], cfg: Rust0Config) {
+    fn audit_items_pass3(&mut self, items: &[Item], max_stack_limit: usize) {
         for item in items {
             match item {
                 Item::Fn(func) => {
                     let name = func.sig.ident.to_string();
                     self.current_self_ty = None;
-                    self.audit_function_stack(&name, &func.sig, &func.block.stmts, cfg);
+                    self.audit_function_stack(
+                        &name,
+                        &func.sig,
+                        &func.block.stmts,
+                        max_stack_limit,
+                    );
                 }
                 Item::Impl(imp) => {
                     self.current_self_ty = Some((*imp.self_ty).clone());
                     for impl_item in &imp.items {
                         if let syn::ImplItem::Fn(method) = impl_item {
                             let name = format!("impl::{}", method.sig.ident);
-                            self.audit_function_stack(&name, &method.sig, &method.block.stmts, cfg);
+                            self.audit_function_stack(
+                                &name,
+                                &method.sig,
+                                &method.block.stmts,
+                                max_stack_limit,
+                            );
                         }
                     }
                     self.current_self_ty = None;
                 }
                 Item::Mod(m) => {
                     if let Some((_, sub_items)) = &m.content {
-                        self.audit_items_pass3(sub_items, cfg);
+                        self.audit_items_pass3(sub_items, max_stack_limit);
                     }
                 }
                 Item::Const(c) => {
@@ -264,12 +345,12 @@ impl Rust0Visitor {
                     let mut callees = BTreeSet::new();
                     let expr_sz = self.scan_expr_calls_and_temps(&c.expr, &mut callees);
                     let total = align8(ty_sz.max(expr_sz));
-                    if total > cfg.max_stack_bytes {
+                    if total > max_stack_limit {
                         self.push(
                             "E-W2-STACK-OVERFLOW",
                             format!(
-                                "const `{}` estimated size {total} B exceeds core_m0 limit {} B",
-                                c.ident, cfg.max_stack_bytes
+                                "const `{}` estimated size {total} B exceeds target stack policy limit {max_stack_limit} B",
+                                c.ident
                             ),
                         );
                     }
@@ -282,12 +363,12 @@ impl Rust0Visitor {
                     let mut callees = BTreeSet::new();
                     let expr_sz = self.scan_expr_calls_and_temps(&s.expr, &mut callees);
                     let total = align8(ty_sz.max(expr_sz));
-                    if total > cfg.max_stack_bytes {
+                    if total > max_stack_limit {
                         self.push(
                             "E-W2-STACK-OVERFLOW",
                             format!(
-                                "static `{}` estimated size {total} B exceeds core_m0 limit {} B",
-                                s.ident, cfg.max_stack_bytes
+                                "static `{}` estimated size {total} B exceeds target stack policy limit {max_stack_limit} B",
+                                s.ident
                             ),
                         );
                     }
@@ -325,7 +406,7 @@ impl Rust0Visitor {
         fn_name: &str,
         sig: &Signature,
         stmts: &[Stmt],
-        cfg: Rust0Config,
+        max_stack_limit: usize,
     ) {
         let prev = std::mem::replace(&mut self.current_fn, fn_name.to_owned());
         let mut total = FRAME_PROLOGUE_BYTES;
@@ -341,6 +422,7 @@ impl Rust0Visitor {
                             &self.type_defs,
                             self.current_self_ty.as_ref(),
                             &self.current_fn,
+                            self.max_stack_limit,
                             &mut self.violations,
                             self_ty,
                             0,
@@ -369,12 +451,11 @@ impl Rust0Visitor {
         self.estimate_stmts_stack(stmts, &mut body_bytes, &mut callees);
         total = total.saturating_add(body_bytes);
 
-        if total > cfg.max_stack_bytes {
+        if total > max_stack_limit {
             self.push(
                 "E-W2-STACK-OVERFLOW",
                 format!(
-                    "function `{fn_name}` estimated frame {total} B exceeds core_m0 limit {} B",
-                    cfg.max_stack_bytes
+                    "function `{fn_name}` estimated frame {total} B exceeds target stack policy limit {max_stack_limit} B"
                 ),
             );
         }
@@ -431,7 +512,7 @@ impl Rust0Visitor {
                             "E-W2-STACK-OVERFLOW",
                             "non-literal array repeat length cannot be statically bounded",
                         );
-                        CORE_M0_MAX_STACK_BYTES.saturating_add(1)
+                        self.max_stack_limit.saturating_add(1)
                     }
                 }
             }
@@ -554,6 +635,7 @@ impl Rust0Visitor {
             &self.type_defs,
             self.current_self_ty.as_ref(),
             &self.current_fn,
+            self.max_stack_limit,
             &mut self.violations,
             ty,
             depth,
@@ -566,6 +648,7 @@ impl Rust0Visitor {
             &self.type_defs,
             self.current_self_ty.as_ref(),
             &self.current_fn,
+            self.max_stack_limit,
             &mut self.violations,
             ident,
             depth,
@@ -582,6 +665,7 @@ impl Rust0Visitor {
                 name.as_str(),
                 &self.fn_local_frames,
                 &self.call_graph,
+                limit,
                 &mut self.violations,
                 &mut visiting,
                 &mut memo,
@@ -592,7 +676,7 @@ impl Rust0Visitor {
                     name.as_str(),
                     "E-W2-STACK-OVERFLOW",
                     format!(
-                        "transitive call-chain stack {depth} B exceeds core_m0 limit {limit} B"
+                        "transitive call-chain stack {depth} B exceeds target stack policy limit {limit} B"
                     ),
                 );
             }
@@ -941,6 +1025,7 @@ fn estimate_type_size_inner(
     type_defs: &BTreeMap<String, TypeDef>,
     current_self_ty: Option<&Type>,
     current_fn: &str,
+    max_stack_limit: usize,
     violations: &mut Vec<AstViolation>,
     ty: &Type,
     depth: usize,
@@ -952,7 +1037,7 @@ fn estimate_type_size_inner(
             "E-W2-STACK-OVERFLOW",
             "type nesting depth exceeds MAX_TYPE_DEPTH (possible recursive type)",
         );
-        return CORE_M0_MAX_STACK_BYTES.saturating_add(1);
+        return max_stack_limit.saturating_add(1);
     }
     match ty {
         Type::Path(tp) => {
@@ -964,6 +1049,7 @@ fn estimate_type_size_inner(
                                 type_defs,
                                 current_self_ty,
                                 current_fn,
+                                max_stack_limit,
                                 violations,
                                 t,
                                 depth + 1,
@@ -979,6 +1065,7 @@ fn estimate_type_size_inner(
                                 type_defs,
                                 current_self_ty,
                                 current_fn,
+                                max_stack_limit,
                                 violations,
                                 t,
                                 depth + 1,
@@ -991,6 +1078,7 @@ fn estimate_type_size_inner(
                                 type_defs,
                                 current_self_ty,
                                 current_fn,
+                                max_stack_limit,
                                 violations,
                                 t,
                                 depth + 1,
@@ -1004,6 +1092,7 @@ fn estimate_type_size_inner(
                         type_defs,
                         current_self_ty,
                         current_fn,
+                        max_stack_limit,
                         violations,
                         &ident,
                         depth,
@@ -1024,6 +1113,7 @@ fn estimate_type_size_inner(
                 type_defs,
                 current_self_ty,
                 current_fn,
+                max_stack_limit,
                 violations,
                 &arr.elem,
                 depth + 1,
@@ -1037,7 +1127,7 @@ fn estimate_type_size_inner(
                         "E-W2-STACK-OVERFLOW",
                         "non-literal [T; N] array length cannot be statically bounded",
                     );
-                    CORE_M0_MAX_STACK_BYTES.saturating_add(1)
+                    max_stack_limit.saturating_add(1)
                 }
             }
         }
@@ -1046,6 +1136,7 @@ fn estimate_type_size_inner(
                 type_defs,
                 current_self_ty,
                 current_fn,
+                max_stack_limit,
                 violations,
                 e,
                 depth + 1,
@@ -1062,6 +1153,7 @@ fn estimate_type_size_inner(
             type_defs,
             current_self_ty,
             current_fn,
+            max_stack_limit,
             violations,
             &g.elem,
             depth + 1,
@@ -1070,6 +1162,7 @@ fn estimate_type_size_inner(
             type_defs,
             current_self_ty,
             current_fn,
+            max_stack_limit,
             violations,
             &p.elem,
             depth + 1,
@@ -1090,6 +1183,7 @@ fn estimate_named_type_inner(
     type_defs: &BTreeMap<String, TypeDef>,
     current_self_ty: Option<&Type>,
     current_fn: &str,
+    max_stack_limit: usize,
     violations: &mut Vec<AstViolation>,
     ident: &str,
     depth: usize,
@@ -1109,6 +1203,7 @@ fn estimate_named_type_inner(
                     type_defs,
                     current_self_ty,
                     current_fn,
+                    max_stack_limit,
                     violations,
                     self_ty,
                     depth + 1,
@@ -1129,6 +1224,7 @@ fn estimate_named_type_inner(
                     type_defs,
                     current_self_ty,
                     current_fn,
+                    max_stack_limit,
                     violations,
                     f,
                     depth + 1,
@@ -1143,6 +1239,7 @@ fn estimate_named_type_inner(
                                 type_defs,
                                 current_self_ty,
                                 current_fn,
+                                max_stack_limit,
                                 violations,
                                 f,
                                 depth + 1,
@@ -1157,6 +1254,7 @@ fn estimate_named_type_inner(
                 type_defs,
                 current_self_ty,
                 current_fn,
+                max_stack_limit,
                 violations,
                 aliased,
                 depth + 1,
@@ -1180,6 +1278,7 @@ fn dfs_stack_inner<'a>(
     node: &'a str,
     fn_local_frames: &'a BTreeMap<String, usize>,
     call_graph: &'a BTreeMap<String, BTreeSet<String>>,
+    max_stack_limit: usize,
     violations: &mut Vec<AstViolation>,
     visiting: &mut BTreeSet<&'a str>,
     memo: &mut BTreeMap<&'a str, usize>,
@@ -1194,7 +1293,7 @@ fn dfs_stack_inner<'a>(
             "E-W2-RECURSION",
             format!("recursive call cycle detected involving `{node}` (unbounded stack)"),
         );
-        return CORE_M0_MAX_STACK_BYTES.saturating_add(1);
+        return max_stack_limit.saturating_add(1);
     }
 
     let own = fn_local_frames.get(node).copied().unwrap_or(0);
@@ -1206,6 +1305,7 @@ fn dfs_stack_inner<'a>(
                     callee.as_str(),
                     fn_local_frames,
                     call_graph,
+                    max_stack_limit,
                     violations,
                     visiting,
                     memo,
@@ -1324,7 +1424,7 @@ const fn align8(sz: usize) -> usize {
 
 #[cfg(test)]
 mod wall2_ast_verifier_tests {
-    use super::{CORE_M0_MAX_STACK_BYTES, Rust0Config, verify_rust0_source};
+    use super::{CORE_M0_MAX_STACK_BYTES, Rust0Config, TargetStackPolicy, verify_rust0_source};
 
     fn assert_rejected_with(src: &str, cfg: Rust0Config, expected_code: &str) {
         match verify_rust0_source(src, cfg) {
@@ -1474,9 +1574,13 @@ mod wall2_ast_verifier_tests {
     }
 
     #[test]
-    fn rejects_stack_frame_exceeding_16_kib_single_and_transitive() {
+    fn rejects_stack_frame_exceeding_embedded_policy_and_allows_larger_target_policy() {
         let single = "pub fn huge() -> u8 { let _buf: [u8; 16385] = [0u8; 16385]; 0 }";
         assert_rejected_with(single, Rust0Config::strict_core_m0(), "E-W2-STACK-OVERFLOW");
+
+        let large_target_cfg =
+            Rust0Config::with_stack_policy(TargetStackPolicy::new(128 * 1024, None), true);
+        assert!(verify_rust0_source(single, large_target_cfg).is_ok());
 
         let chain = r#"
             pub fn leaf() -> u8 { let _a: [u8; 9000] = [0u8; 9000]; 0 }
@@ -1498,7 +1602,7 @@ mod wall2_ast_verifier_tests {
     }
 
     #[test]
-    fn accepts_known_primitives_local_types_and_impl_self_within_16_kib() {
+    fn accepts_known_primitives_local_types_and_impl_self_within_default_policy() {
         let src = r#"
             pub type Amount = i64;
             pub struct Account { pub balance: Amount, pub nonce: u64 }

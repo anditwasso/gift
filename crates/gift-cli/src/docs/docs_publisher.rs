@@ -9,7 +9,7 @@
 //! (Structurizr C4 DSL, PNML, SysML v2, PLCopen IEC 61131-3 XML, CycloneDX 1.5 SBOM,
 //! W3C/SIGTERM Observability), polyglot contracts/targets, and the offline HTML5 Atlas
 //! into a deterministic ISO/IEC/IEEE 42010 directory tree with clickable Markdown indexes
-//! and a SHA-256 verified `ENGINEERING_MANIFEST.json`.
+//! and a SHA-256 verified `engineering_manifest.json`.
 //!
 //! Guarantees:
 //! - `#![forbid(unsafe_code)]`
@@ -29,6 +29,9 @@ use sha2::Digest as _;
 
 /// Canonical default output directory for generated project engineering docs.
 pub const DEFAULT_DOCS_OUT_DIR: &str = "docs/generated";
+
+/// Canonical lowercase manifest filename under `docs_root`.
+pub const MANIFEST_FILENAME: &str = "engineering_manifest.json";
 
 /// Maximum single file size (16 MiB) permitted for bounded reads.
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
@@ -56,7 +59,7 @@ const ALL_CATEGORY_DIRS: [(&str, &str, &str); 6] = [
     (
         DIR_DATA_SEC,
         "03. Data, Security & Formal Proofs",
-        "ERD & Schema Evolution, IFC/STRIDE Threat Model, MVS-2A Borrow Lifetime, Wall 2 GFC1 Proof DAG, and 16KB Stack/Fuel Heatmap.",
+        "ERD & Schema Evolution, IFC/STRIDE Threat Model, MVS-2A Borrow Lifetime, Wall 2 GFC1 Proof DAG, and Target-Derived Stack Bound (<= thread_stack/4) & Fuel Heatmap.",
     ),
     (
         DIR_IND_OPS,
@@ -85,7 +88,7 @@ pub struct DocsSyncSummary {
     pub manifest_path: String,
 }
 
-/// Deterministic per-file record stored inside `ENGINEERING_MANIFEST.json`.
+/// Deterministic per-file record stored inside `engineering_manifest.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct ManifestEntry {
     path: String,
@@ -93,9 +96,15 @@ struct ManifestEntry {
     kind: String,
     bytes: usize,
     sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gitignored: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    regenerate_command: Option<String>,
 }
 
-/// Deterministic top-level `ENGINEERING_MANIFEST.json` schema.
+/// Deterministic top-level `engineering_manifest.json` schema.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct EngineeringManifest {
     schema_version: String,
@@ -137,12 +146,38 @@ struct PublishedArtifact {
 /// Publishes a complete ISO/IEC/IEEE 42010 in-repo engineering documentation tree
 /// under `docs_root` from the supplied Gift source files, optional `gift.toml`,
 /// and any additional contract/target documents in `extra_docs`.
+///
+/// By default, `atlas/engineering_graphs.html` is recorded in `engineering_manifest.json`
+/// as `"status": "on-demand"` (`"gitignored": true`) without writing it to disk so it
+/// does not conflict with `scripts/check_ssot.py`. Call
+/// [`publish_engineering_docs_with_options`] with `emit_html_atlas = true` to materialize
+/// the interactive HTML atlas on demand.
 pub fn publish_engineering_docs(
     project_name: &str,
     gift_files: &BTreeMap<String, String>,
     gift_toml: Option<&str>,
     docs_root: &Path,
     extra_docs: &BTreeMap<String, String>,
+) -> Result<DocsSyncSummary, String> {
+    publish_engineering_docs_with_options(
+        project_name,
+        gift_files,
+        gift_toml,
+        docs_root,
+        extra_docs,
+        false,
+    )
+}
+
+/// Publishes the ISO/IEC/IEEE 42010 engineering documentation tree with explicit control
+/// over whether the `.gitignore`-excluded `atlas/engineering_graphs.html` is written to disk.
+pub fn publish_engineering_docs_with_options(
+    project_name: &str,
+    gift_files: &BTreeMap<String, String>,
+    gift_toml: Option<&str>,
+    docs_root: &Path,
+    extra_docs: &BTreeMap<String, String>,
+    emit_html_atlas: bool,
 ) -> Result<DocsSyncSummary, String> {
     let clean_project = if project_name.trim().is_empty() {
         "GiftProject".to_string()
@@ -156,7 +191,7 @@ pub fn publish_engineering_docs(
     }
 
     // Create ISO/IEC/IEEE 42010 directory skeleton.
-    create_directory_tree(docs_root)?;
+    create_directory_tree(docs_root, emit_html_atlas)?;
 
     // Run deterministic 24-diagram + standard artifact projection.
     let proj: ProjectedArtifacts =
@@ -277,16 +312,43 @@ pub fn publish_engineering_docs(
         });
     }
 
-    // 4. Write complete offline HTML5 Engineering Atlas inside atlas/engineering_graphs.html.
+    // 4. Record offline HTML5 Engineering Atlas as on-demand (.gitignore-excluded);
+    // only materialize atlas/engineering_graphs.html on disk when explicitly requested.
     let atlas_rel = format!("{DIR_ATLAS}/engineering_graphs.html");
-    write_tracked_file(
-        docs_root,
-        &atlas_rel,
-        DIR_ATLAS,
-        "html",
-        &proj.html_atlas,
-        &mut manifest_entries,
-    )?;
+    let normalized_atlas = if proj.html_atlas.ends_with('\n') {
+        proj.html_atlas.clone()
+    } else {
+        format!("{}\n", proj.html_atlas)
+    };
+    if emit_html_atlas {
+        write_tracked_file(
+            docs_root,
+            &atlas_rel,
+            DIR_ATLAS,
+            "html",
+            &normalized_atlas,
+            &mut manifest_entries,
+        )?;
+        if let Some(entry) = manifest_entries.get_mut(&atlas_rel) {
+            entry.status = Some("on-demand".to_string());
+            entry.gitignored = Some(true);
+            entry.regenerate_command = Some("giftc docs-sync".to_string());
+        }
+    } else {
+        manifest_entries.insert(
+            atlas_rel.clone(),
+            ManifestEntry {
+                path: atlas_rel,
+                category: DIR_ATLAS.to_string(),
+                kind: "html".to_string(),
+                bytes: normalized_atlas.len(),
+                sha256: sha256_hex(normalized_atlas.as_bytes()),
+                status: Some("on-demand".to_string()),
+                gitignored: Some(true),
+                regenerate_command: Some("giftc docs-sync".to_string()),
+            },
+        );
+    }
 
     // 5. Write category INDEX.md pages for all 6 ISO/IEC/IEEE 42010 folders.
     for &(dir, heading, overview) in &ALL_CATEGORY_DIRS {
@@ -310,6 +372,7 @@ pub fn publish_engineering_docs(
             overview,
             &dir_diagrams,
             &dir_artifacts,
+            emit_html_atlas,
         );
         let index_rel = format!("{dir}/INDEX.md");
         write_tracked_file(
@@ -331,6 +394,7 @@ pub fn publish_engineering_docs(
         &published_diagrams,
         &published_standards,
         &contracts_artifacts,
+        emit_html_atlas,
     );
     write_tracked_file(
         docs_root,
@@ -342,7 +406,7 @@ pub fn publish_engineering_docs(
     )?;
     markdown_pages_written += 1;
 
-    // 7. Write deterministic ENGINEERING_MANIFEST.json.
+    // 7. Write deterministic engineering_manifest.json.
     let files_vec: Vec<ManifestEntry> = manifest_entries.into_values().collect();
     let manifest = EngineeringManifest {
         schema_version: "1.0".to_string(),
@@ -359,7 +423,7 @@ pub fn publish_engineering_docs(
     };
     let manifest_json = serde_json::to_string_pretty(&manifest)
         .map_err(|err| format!("E-DOCS-JSON: failed to serialize manifest: {err}"))?;
-    let manifest_full_path = docs_root.join("ENGINEERING_MANIFEST.json");
+    let manifest_full_path = docs_root.join(MANIFEST_FILENAME);
     write_file_atomic(&manifest_full_path, &(manifest_json + "\n"))?;
 
     Ok(DocsSyncSummary {
@@ -390,7 +454,7 @@ fn reject_symlink_target(path: &Path) -> Result<(), String> {
     }
 }
 
-fn create_directory_tree(docs_root: &Path) -> Result<(), String> {
+fn create_directory_tree(docs_root: &Path, emit_html_atlas: bool) -> Result<(), String> {
     reject_symlink_target(docs_root)?;
     fs::create_dir_all(docs_root).map_err(|err| {
         format!(
@@ -408,14 +472,16 @@ fn create_directory_tree(docs_root: &Path) -> Result<(), String> {
             )
         })?;
     }
-    let atlas_dir = docs_root.join(DIR_ATLAS);
-    reject_symlink_target(&atlas_dir)?;
-    fs::create_dir_all(&atlas_dir).map_err(|err| {
-        format!(
-            "E-DOCS-IO: failed to create directory `{}`: {err}",
-            atlas_dir.display()
-        )
-    })?;
+    if emit_html_atlas {
+        let atlas_dir = docs_root.join(DIR_ATLAS);
+        reject_symlink_target(&atlas_dir)?;
+        fs::create_dir_all(&atlas_dir).map_err(|err| {
+            format!(
+                "E-DOCS-IO: failed to create directory `{}`: {err}",
+                atlas_dir.display()
+            )
+        })?;
+    }
     Ok(())
 }
 
@@ -552,6 +618,9 @@ fn write_tracked_file(
             kind: kind.to_string(),
             bytes,
             sha256,
+            status: None,
+            gitignored: None,
+            regenerate_command: None,
         },
     );
     Ok(())
@@ -580,6 +649,7 @@ fn render_master_readme_md(
     diagrams: &[PublishedDiagram],
     standards: &[PublishedArtifact],
     contracts: &[PublishedArtifact],
+    emit_html_atlas: bool,
 ) -> String {
     let mut md = String::with_capacity(4096);
     let _ = writeln!(
@@ -603,13 +673,20 @@ fn render_master_readme_md(
             "Built-in deterministic pure-Rust SVG engine"
         }
     );
+    if emit_html_atlas {
+        let _ = writeln!(
+            md,
+            "- **Interactive Offline Atlas**: [atlas/engineering_graphs.html](atlas/engineering_graphs.html) (on-demand, `.gitignore`-excluded)"
+        );
+    } else {
+        let _ = writeln!(
+            md,
+            "- **Interactive Offline Atlas**: `atlas/engineering_graphs.html` (on-demand, `.gitignore`-excluded)"
+        );
+    }
     let _ = writeln!(
         md,
-        "- **Interactive Offline Atlas**: [atlas/engineering_graphs.html](atlas/engineering_graphs.html)"
-    );
-    let _ = writeln!(
-        md,
-        "- **Deterministic Inventory**: [ENGINEERING_MANIFEST.json](ENGINEERING_MANIFEST.json)"
+        "- **Deterministic Inventory**: [{MANIFEST_FILENAME}]({MANIFEST_FILENAME})"
     );
     let _ = writeln!(md);
 
@@ -706,14 +783,22 @@ fn render_category_index_md(
     overview: &str,
     diagrams: &[&PublishedDiagram],
     artifacts: &[&PublishedArtifact],
+    emit_html_atlas: bool,
 ) -> String {
     let mut md = String::with_capacity(2048);
     let _ = writeln!(md, "# {heading} — {project_name}");
     let _ = writeln!(md);
-    let _ = writeln!(
-        md,
-        "[Master Engineering Index](../README.md) · [Offline HTML Atlas](../{DIR_ATLAS}/engineering_graphs.html) · [Manifest](../ENGINEERING_MANIFEST.json)"
-    );
+    if emit_html_atlas {
+        let _ = writeln!(
+            md,
+            "[Master Engineering Index](../README.md) · [Offline HTML Atlas](../{DIR_ATLAS}/engineering_graphs.html) · [Manifest](../{MANIFEST_FILENAME})"
+        );
+    } else {
+        let _ = writeln!(
+            md,
+            "[Master Engineering Index](../README.md) · Offline HTML Atlas (`on-demand`, `.gitignore`-excluded) · [Manifest](../{MANIFEST_FILENAME})"
+        );
+    }
     let _ = writeln!(md);
     let _ = writeln!(md, "{overview}");
     let _ = writeln!(md);
@@ -947,8 +1032,11 @@ mod tests {
 
         // Verify required ISO/IEC/IEEE 42010 structure
         assert!(out_dir.join("README.md").is_file());
-        assert!(out_dir.join("ENGINEERING_MANIFEST.json").is_file());
-        assert!(out_dir.join("atlas/engineering_graphs.html").is_file());
+        assert!(out_dir.join(MANIFEST_FILENAME).is_file());
+        assert!(
+            !out_dir.join("atlas/engineering_graphs.html").exists(),
+            "on-demand HTML atlas must not be written by default"
+        );
 
         for &(dir, _, _) in &ALL_CATEGORY_DIRS {
             assert!(out_dir.join(dir).is_dir(), "missing dir {dir}");
@@ -1009,11 +1097,16 @@ mod tests {
                 entry.sha256.chars().all(|c| c.is_ascii_hexdigit()),
                 "non-hex sha256 in manifest"
             );
-            assert!(
-                out_dir.join(&entry.path).is_file(),
-                "manifest path `{}` missing on disk",
-                entry.path
-            );
+            if entry.status.as_deref() == Some("on-demand") {
+                assert_eq!(entry.gitignored, Some(true));
+                assert!(!out_dir.join(&entry.path).exists());
+            } else {
+                assert!(
+                    out_dir.join(&entry.path).is_file(),
+                    "manifest path `{}` missing on disk",
+                    entry.path
+                );
+            }
         }
 
         let _ = fs::remove_dir_all(&out_dir);
@@ -1067,8 +1160,8 @@ mod tests {
         publish_engineering_docs("treasury", &files, Some(&toml), &dir_b, &extra)
             .expect("second publish should succeed");
 
-        let manifest_a = fs::read_to_string(dir_a.join("ENGINEERING_MANIFEST.json")).unwrap();
-        let manifest_b = fs::read_to_string(dir_b.join("ENGINEERING_MANIFEST.json")).unwrap();
+        let manifest_a = fs::read_to_string(dir_a.join(MANIFEST_FILENAME)).unwrap();
+        let manifest_b = fs::read_to_string(dir_b.join(MANIFEST_FILENAME)).unwrap();
         assert_eq!(manifest_a, manifest_b);
 
         let readme_a = fs::read_to_string(dir_a.join("README.md")).unwrap();
@@ -1111,7 +1204,32 @@ mod tests {
         assert_eq!(summary.svgs_written, 24);
         assert_eq!(summary.markdown_pages_written, 7);
         assert!(out_dir.join("README.md").is_file());
-        assert!(out_dir.join("ENGINEERING_MANIFEST.json").is_file());
+        assert!(out_dir.join(MANIFEST_FILENAME).is_file());
+
+        let _ = fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn emits_on_demand_html_atlas_only_when_explicitly_requested() {
+        let out_dir = temp_docs_dir("on_demand_atlas");
+        let (files, toml) = sample_gift_project();
+        let extra = sample_extra_docs();
+
+        let summary = publish_engineering_docs_with_options(
+            "treasury",
+            &files,
+            Some(&toml),
+            &out_dir,
+            &extra,
+            true,
+        )
+        .expect("explicit atlas publish should succeed");
+
+        assert!(out_dir.join(MANIFEST_FILENAME).is_file());
+        assert!(out_dir.join("atlas/engineering_graphs.html").is_file());
+        let manifest_raw = fs::read_to_string(&summary.manifest_path).unwrap();
+        assert!(manifest_raw.contains("\"status\": \"on-demand\""));
+        assert!(manifest_raw.contains("\"gitignored\": true"));
 
         let _ = fs::remove_dir_all(&out_dir);
     }

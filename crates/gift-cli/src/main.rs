@@ -62,7 +62,7 @@ COMMANDS:
                                                 Prune dead code, sanitize unused locals & audit zero #[allow]
     self-host                                   Run flagship self-host suite across all 6 compiler stages
     perf [--iterations <N>]                     Run live 1M-step zero-alloc Rust-0 performance benchmark
-    nostd-check <file_or_dir...>                Verify live rustc Rust-0 & #![no_std] 16 KiB stack budget
+    nostd-check <file_or_dir...>                Verify live rustc Rust-0 & #![no_std] target-derived stack bound (<= thread_stack/4)
     cross-crate [<file.gift> | --batch <N>] [--entry <fn>]
                                                 Verify 3-engine cross-crate closure (gift-vm == spine_vm == rustc -O3)
     bitwidth <file.gift>                        Synthesize N-ary tight Rust bitwidths & compile live with rustc

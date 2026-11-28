@@ -66,7 +66,7 @@ Gift v1.0 的全部编译、静态分析、形式化证明核验、虚拟机执�
               +--------------------+
               | spine_stage5_      |  最弱前置条件 VCGen 与反例生成 (vcgen_wall2_certifier)
               | verify             |  -> 实机 Wall 2 GFC1 核验 (gift-kernel-checker)
-              |                    |  -> 16 KiB 静态栈与终止界限 (stack_bound)
+              |                    |  -> 目标派生静态栈界与终止界限 (stack_bound)
               |                    |  -> 证明驱动擦除 (spine_proof_erasure_bridge)
               |                    |  -> 确定性种子 DST (spine_design_dst_verifier)
               +----+----------+----+
@@ -100,18 +100,18 @@ Gift v1.0 的全部编译、静态分析、形式化证明核验、虚拟机执�
 | 阶段 | Rust Crate 与模块 | 接入的核心引擎 | 产出中间物 | 强制失效封闭门禁 |
 | :--- | :--- | :--- | :--- | :--- |
 | **编排器** | `gift-v1-frontend`: `spine_driver`, `spine_workspace_compiler` | 跨单文件与多文件工作区协调 Stage 0–6，归并 `UnifiedDiagnostic` 向量（含 Stage 0 `parse_desugar_diagnostic` 透传），强制阶段顺序与 `GFI1` 早停缓存（`spine_incremental_salsa_bridge`） | `SpineCheckReport` / `SpineBuildOutput` / `WorkspaceCompileOutput` / `SpineVmRun` | 任一错误诊断立即终止下游降级；Stage 3 之后严禁静默错误恢复 |
-| **Stage 0–2** | `gift-v1-frontend`: `surface_desugarer`, `spine_stage1_cst_hir` | `error_recovering_cst`、`surface_desugarer`（管道、闭包、或模式、`when` 警卫、`.Variant`、记录更新、N 元守恒子句、静态效应处理器、泛型单元变体枚举）、`cross_module_linker`、`single_spine_hir`、`source_map_traceability` | `LosslessCst` + `TriviaMap` + 脱糖后 `ResolvedHir`（`SemanticProjectIR`）+ `GFTSPAN1` | 拒绝 `@` 词元（`E-SYN-NO-AT-ATTR`）、无界循环（`E-TOT-UNBOUNDED-LOOP`）、畸形表层语法糖、导入环（`E-PKG-CYCLE`）、可见性越权（`Private`/`PubPkg`/`Pub`）、歧义导入与未解析符号（`E-PKG-*`） |
+| **Stage 0–2** | `gift-v1-frontend`: `surface_desugarer`, `spine_stage1_cst_hir` | `error_recovering_cst`、`surface_desugarer`（管道、闭包、或模式、`when` 警卫、`.Variant`、记录更新、N 元守恒子句、静态效应处理器、泛型单元变体枚举）、`cross_module_linker`、`single_spine_hir`、`source_map_traceability` | `LosslessCst` + `TriviaMap` + 脱糖后 `ResolvedHir`（`SemanticProjectIR`）+ `GFTSPAN2` | 拒绝 `@` 词元（`E-SYN-NO-AT-ATTR`）、无界循环（`E-TOT-UNBOUNDED-LOOP`）、畸形表层语法糖、导入环（`E-PKG-CYCLE`）、可见性越权（`Private`/`PubPkg`/`Pub`）、歧义导入与未解析符号（`E-PKG-*`） |
 | **Stage 3** | `gift-v1-frontend`: `spine_stage3_thir`, `spine_effect_evidence_verifier` | `type_inference_engine`、`effect_row_solver`、`spine_effect_evidence_verifier`、`protocol_monomorphizer`、`ifc_checker`、`zone_c_ffi_gate` | `TypedEffectThir`（已解析类型、效应行、静态单态化证据参数、协议字典、安全级别标签） | 拒绝合一或出现性检查失败（`E-TYP-*`）、未处理效应（`E-EFF-*`）、动态 `dyn` 证据泄露、孤儿/不一致实现与多态递归（`E-COH-*`）、`High -> Low` IFC 泄露及 Zone A/B 至 FFI 污染 |
 | **Stage 4** | `gift-v1-frontend`: `spine_stage4_mir`, `spine_deadcode_hygiene_pass` | `pattern_decision_tree`、`cfg_dataflow_ownership`、`spine_deadcode_hygiene_pass`、`mir_ssa_optimizer`、`protocol_monomorphizer` | `SsaMir`（穷尽分支跳转表、CFG 验证后的所有权移动、可达性裁剪且零 `#[allow]` 的单态化函数、常量折叠） | 拒绝非穷尽 `match`（附具体缺失见证）与不可达分支（`E-PAT-*`）、移动后使用、循环内移动、部分移动（`E-OWN-*`）、编译期算术溢出与除零 |
-| **Stage 5** | `gift-v1-frontend`: `spine_stage5_verify`, `spine_proof_erasure_bridge`, `spine_design_dst_verifier` + `gift-kernel-checker` | `vcgen_wall2_certifier`、`gift-kernel-checker`、`proof_erased_codegen`、`stack_bound`、`real_design_dst` | `VerifiedProofErasedMir` + 实机 Wall 2 `GFC1` 证书 + `ProofErasureReport` + `SpineDesignDstReport` | 拒绝未获证明的不变式或守恒义务（附具体反例，`E-VER-*`）、任何 `GfcRule::TrustHole`、无界循环或超出 16 KiB / 32 帧红线的 Zone A 栈占用 |
-| **Stage 6A / 6M** | `gift-v1-frontend`: `spine_stage6_rust0`, `rust_codegen_quality_auditor`, `spine_multitarget_emitter`, `spine_nostd_live_verifier` | `rust0_master_backend`、`perf_zero_alloc_codegen`、`idiomatic_rust_optimizer`、`wasm_no_std_targets`、`polyglot_sdk_bindgen` | `#![forbid(unsafe_code)]` Rust 2024 crate（`10,000 bps` 审计通过）、实机验证 `#![no_std]`（`<= 16 KiB`）、`wasm32-wasip2` WIT（`cap <= 5`）、OpenAPI 3.1 / Protobuf v3 / TS / Python SDK | 须在实机 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` 下无警告通过编译（同时覆盖 Rust-0 与 `#![no_std]`），满足零 `#[allow]`、零 `dyn` 与 `10,000 bps` 质量评分 |
+| **Stage 5** | `gift-v1-frontend`: `spine_stage5_verify`, `spine_proof_erasure_bridge`, `spine_design_dst_verifier` + `gift-kernel-checker` | `vcgen_wall2_certifier`、`gift-kernel-checker`、`proof_erased_codegen`、`stack_bound`、`real_design_dst` | `VerifiedProofErasedMir` + 实机 Wall 2 `GFC1` 证书 + `ProofErasureReport` + `SpineDesignDstReport` | 拒绝未获证明的不变式或守恒义务（附具体反例，`E-VER-*`）、任何 `GfcRule::TrustHole`、无界循环或超出目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例，默认 `<= 32` 帧）的 Zone A 栈占用 |
+| **Stage 6A / 6M** | `gift-v1-frontend`: `spine_stage6_rust0`, `rust_codegen_quality_auditor`, `spine_multitarget_emitter`, `spine_nostd_live_verifier` | `rust0_master_backend`、`perf_zero_alloc_codegen`、`idiomatic_rust_optimizer`、`wasm_no_std_targets`、`polyglot_sdk_bindgen` | `#![forbid(unsafe_code)]` Rust 2024 crate（`10,000 bps` 审计通过）、实机验证 `#![no_std]`（满足目标派生静态栈界，嵌入式默认 `<= 16 KiB` 档位示例）、`wasm32-wasip2` WIT（`cap <= 5`）、OpenAPI 3.1 / Protobuf v3 / TS / Python SDK | 须在实机 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` 下无警告通过编译（同时覆盖 Rust-0 与 `#![no_std]`），满足零 `#[allow]`、零 `dyn` 与 `10,000 bps` 质量评分 |
 | **Stage 6B** | `gift-v1-frontend`: `spine_stage6_vm` + `gift-vm` | `vm_full_compiler`、`gift-vm`、`EffectHandlerTable` | 确定性单文件或跨模块寄存器字节码 + 精确 `wcf_upper` 燃料上界 + `VmVal::Str` + 确定性效应处理追踪 | 须在 `gift-vm` 受检 `i128` 算术陷阱下确定性执行，并与 `spine_stage6_rust0` 产生逐比特一致的结果 |
 
 ### 1.3 不可旁路约束规则
 
 1. **禁止后门发射**：`spine_stage6_rust0`、`spine_multitarget_emitter` 与 `spine_stage6_vm` **MUST** 仅接受由 `spine_stage5_verify` 签发的 `VerifiedProofErasedMir` 凭证，**MUST NOT** 接受原始源码字符串、未类型化 CST 或未经核验的 HIR/AST 节点。
 2. **确定性排序**：Stage 0–6 全部内部符号表、依赖图、基本块映射与诊断列表 **MUST** 使用 `BTreeMap`/`BTreeSet`，确保相同输入产生逐字节一致的 IR、证明证书、诊断与生成代码。
-3. **全链路位置连续性**：自 Stage 1 CST 至 Stage 6 发射的每个 IR 节点 **MUST** 保留其 `GFTSPAN1` `SpanRecord`（`file_id`、`start_byte..end_byte`、`line`、`col`），确保任何验证失败或运行期陷阱均可回溯至精确的 `.gift` 源码跨度。
+3. **全链路位置连续性**：自 Stage 1 CST 至 Stage 6 发射的每个 IR 节点 **MUST** 保留其 `GFTSPAN2` `SpanRecord`（`file_id`、`start_byte..end_byte`、`line`、`col`），确保任何验证失败或运行期陷阱均可回溯至精确的 `.gift` 源码跨度。
 
 ### 1.4 表层人体工学脱糖层（`surface_desugarer.rs`）
 
@@ -119,7 +119,7 @@ Gift v1.0 的全部编译、静态分析、形式化证明核验、虚拟机执�
 
 | 表层构造 | 脱糖规则 | 保持的不变量 |
 | :--- | :--- | :--- |
-| **`\|>` 管道** | `lhs \|> f(args...)` -> `{ __t = lhs; f(__t, args...) }` | 自左向右单次求值与 `GFTSPAN1` 位置归属 |
+| **`\|>` 管道** | `lhs \|> f(args...)` -> `{ __t = lhs; f(__t, args...) }` | 自左向右单次求值与 `GFTSPAN2` 位置归属 |
 | **闭包** | 内联闭包 -> 确定性提升的捕获结构体与 `apply` 方法 | 确定性 `BTreeSet` 捕获顺序；CFG 所有权检查直接适用 |
 | **`A \| B` 或模式** | 多选分支展开为共享分支体语义的规范决策树备选项 | 审查对象仅求值一次；进入 `pattern_decision_tree` 前校验绑定对称性 |
 | **`when` 警卫** | `Pat when cond => body`（含复合 `when a && b` 与 `!expr`）-> 带回退至剩余决策子树的条件分支 | 带警卫分支不虚假满足 Maranget 穷尽性；Stage 5 Wall 2 提取全部合取下界 |
@@ -145,7 +145,7 @@ Gift v1.0 的全部编译、静态分析、形式化证明核验、虚拟机执�
 
 | 自举分区 | 模块域 | 占比目标 | 单主干管线落位组件 | 跨区接口与不变量 |
 | :--- | :--- | :---: | :--- | :--- |
-| **Zone A** | `core_m0` | 约 **60%** | 纯词法扫描器、核心语法解析核、双向类型/效应/所有权检查核、Maranget 决策树核心与 **Wall 2 `GFC1` 独立证明核验器**（Stage 1/3/4/5 纯核） | `#![no_std]`、零堆分配、16 KiB 静态栈红线与逐比特确定性；仅经由规范值与只读切片接口接收输入，严禁依赖 Zone B/C |
+| **Zone A** | `core_m0` | 约 **60%** | 纯词法扫描器、核心语法解析核、双向类型/效应/所有权检查核、Maranget 决策树核心与 **Wall 2 `GFC1` 独立证明核验器**（Stage 1/3/4/5 纯核） | `#![no_std]`、零堆分配、目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例）与逐比特确定性；仅经由规范值与只读切片接口接收输入，严禁依赖 Zone B/C |
 | **Zone B** | `dist_m2` | 约 **30%** | 递归 AST/CST/HIR 内存表示与工作区图谱、**Salsa 增量查询数据库**（`spine_incremental_salsa_bridge` / `GFI1` 早停）与 **诊断/MUS 引擎**（`UnifiedDiagnostic`、MARCO MUS、修复建议生成） | 托管堆分配与重放确定性；负责将递归语法结构平坦化后送入 Zone A 核验，严禁直接接触原生 FFI 或 `unsafe` |
 | **Zone C** | `app_host` | 约 **10%** | 操作系统文件系统与 CLI/进程 I/O、JSON-RPC 2.0 **LSP** 传输适配、外部有界 **SMT** 求解器进程池（Z3/cvc5）与 **LLVM**/原生代码发射及链接桥接 | 唯一宿主适配层；须满足 `HostAdapterContract`、污点净化与 `catch_unwind` 防火墙，外部 SMT 产物仅作为待检 `GFC1` 证书回传 Zone A Wall 2 |
 
@@ -170,7 +170,7 @@ Stage 0–6 中每一处降级、类型检查、优化、验证与代码发射�
 
 | 强制字段 | 规范性要求 |
 | :--- | :--- |
-| **1. 精确源码跨度** | 字节级精确的 `GFTSPAN1` 跨度（`file`、1 基 `line`、1 基 `col`），指向违规词元、表达式、分支或状态跃迁。 |
+| **1. 精确源码跨度** | 字节级精确的 `GFTSPAN2` 跨度（`file`、1 基 `line`、1 基 `col`），指向违规词元、表达式、分支或状态跃迁。 |
 | **2. 规范前缀错误码** | 严格属于 8 类前缀（`E-SYN`、`E-TYP`、`E-EFF`、`E-OWN`、`E-VER`、`E-PKG`、`E-LIT`、`E-COL`）下的 65 个规范码之一。 |
 | **3. 推导溯源链** | 有序、确定性的矛盾推导轨迹（合一约束路径、效应行传播链、CFG 移动路径、Maranget 矩阵特化步骤或 WP 最弱前置条件推导序列）。 |
 | **4. 具体见证 / 反例** | 对语义、穷尽性、所有权、一致性或验证失败，提供极小具体见证或反例（Maranget 缺失模式见证、冲突 CFG 分支路径、冲突实现偶对或违背不变式/守恒律的具体状态变量赋值）。 |
@@ -229,12 +229,12 @@ Stage 0–6 中每一处降级、类型检查、优化、验证与代码发射�
 | `giftc fuzz [--cases <N>] [--seed <S>]` | `combinatorial_fuzzer::run_combinatorial_oracle` | 文法引导 `.gift` 文本三路预言机 |
 | `giftc workspace <check\|build\|run> <dir_or_files...> [--entry main] [--out <dir>]` | `spine_workspace_compiler`（Kahn DAG，Stages 0–6A/6B） | 多文件 Rust-0 crate 与跨模块 `gift-vm` |
 | `giftc audit <file.gift> [--strict]` | `rust_codegen_quality_auditor` + `spine_proof_erasure_bridge` | `10,000 bps` 八项质量门禁与擦除比例 |
-| `giftc multitarget <file.gift> [--out <dir>]` | `spine_multitarget_emitter`（Stages 0–6M） | `wasm32-wasip2` WIT + `#![no_std]`（`<= 16 KiB`）+ OpenAPI 3.1/Protobuf v3/TS/Python |
+| `giftc multitarget <file.gift> [--out <dir>]` | `spine_multitarget_emitter`（Stages 0–6M） | `wasm32-wasip2` WIT + `#![no_std]`（目标派生静态栈界，嵌入式默认 `<= 16 KiB` 档位示例）+ OpenAPI 3.1/Protobuf v3/TS/Python |
 | `giftc dst <file.gift> [--seeds 100] [--steps 50]` | `spine_design_dst_verifier`（Stage 5 Wall 2 + `real_design_dst`） | Wall 2 静态证明 + 5,000 步 `SplitMix64` DST |
 | `giftc hygiene <dir_or_files...> [--entry main] [--out <dir>]` | `spine_deadcode_hygiene_pass`（Stages 0–6A） | 全程序可达性裁剪与零 `#[allow]` Rust 2024 crate |
 | `giftc self-host` | `spine_self_host_suite`（零 I/O Stages 0–6B） | 标杆 `examples/blueprints/` 端到端自验证 |
 | `giftc perf [--iterations <N>]` | `spine_live_perf_verifier`（Stage 6A 实机 `rustc -O3 -D warnings`） | 1,000,000 步零分配 `step_in_place` 吞吐与守恒门禁 |
-| `giftc nostd-check <file_or_dir...>` | `spine_nostd_live_verifier`（Stages 0–6M 实机 `rustc`） | 实机 `rustc --crate-type lib -O3 -D warnings` Rust-0 与 `#![no_std]`（`<= 16 KiB`）门禁 |
+| `giftc nostd-check <file_or_dir...>` | `spine_nostd_live_verifier`（Stages 0–6M 实机 `rustc`） | 实机 `rustc --crate-type lib -O3 -D warnings` Rust-0 与 `#![no_std]`（目标派生静态栈界，嵌入式默认 `<= 16 KiB` 档位示例）门禁 |
 | `giftc cross-crate [<file.gift> \| --batch <N>] [--entry main]` | `spine_cross_crate_kernel_bridge`（Stages 0–6 + Wall 2 + `gift-vm` + `rustc`） | 三引擎跨 Crate 证明与逐比特执行等价核验器 |
 
 ### 4.2 历史路径向单主干迁移与退役矩阵
@@ -264,7 +264,7 @@ Stage 0–6 中每一处降级、类型检查、优化、验证与代码发射�
 金融清算与多方托管状态机常在三个及以上账簿桶之间维护总量守恒（`f_1 + f_2 + ... + f_k`，`k >= 2`）：
 
 - **Stage 0 规范化（`surface_desugarer.rs`）**：
-  1. 校验每个 `f_i` 均解析至所属状态实体的已声明数值状态字段（未知字段失效封闭并报告 `E-VER-UNKNOWN-STATE-FIELD` 与精确 `GFTSPAN1` 跨度）。
+  1. 校验每个 `f_i` 均解析至所属状态实体的已声明数值状态字段（未知字段失效封闭并报告 `E-VER-UNKNOWN-STATE-FIELD` 与精确 `GFTSPAN2` 跨度）。
   2. 将 N 元守恒子句脱糖为确定性左结合规范守恒和 `(((f_1 + f_2) + ...) + f_k)`，并附带精确字段集合签名 `BTreeSet<FieldId>`，不新增任何 Wall 2 内核推理规则。
 - **Stage 5 Wall 2 VCGen 与反例联动**：
   - 对每个携带警卫 `guard(s, args)` 的状态跃迁，`vcgen_wall2_certifier` 生成最弱前置条件证明义务：
@@ -295,13 +295,13 @@ Zone A 与 `#![no_std]` 目标禁止堆分配闭包与特征对象虚表。`spin
 | 验证分支 | 精确 `rustc` 调用命令 | 强制验证属性 |
 | :--- | :--- | :--- |
 | **分支 A — 原生 Rust-0 库** | `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` | `#![forbid(unsafe_code)]`、零 `#[allow(...)]`、零 `dyn`、零警告、`10,000 bps` 质量审计通过 |
-| **分支 B — 嵌入式 `#![no_std]` 核心** | `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings`（带 `#![no_std]` 属性且无 `extern crate alloc`） | `#![no_std]` + `#![forbid(unsafe_code)]`、零 `std::` / `alloc::` 导入、`PTR=4` 静态栈证明 `max_stack_bytes_ptr4 <= 16_384`（16 KiB）、`EMBEDDED_OUTBOX_CAPACITY = 16`、零警告 |
+| **分支 B — 嵌入式 `#![no_std]` 核心** | `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings`（带 `#![no_std]` 属性且无 `extern crate alloc`） | `#![no_std]` + `#![forbid(unsafe_code)]`、零 `std::` / `alloc::` 导入、`PTR=4` 目标派生静态栈界证明（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式档位示例 `max_stack_bytes_ptr4 <= 16_384`）、`EMBEDDED_OUTBOX_CAPACITY = 16`、零警告 |
 
 ### 5.5 多文件工作区、对抗性词法/语法模糊测试与自验证套件
 
 1. **多文件工作区组合模糊器（`spine_workspace_fuzzer.rs`）**：基于 `SplitMix64` 确定性合成 3–5 模块的 DAG 工作区（线性链、菱形 DAG、跨模块导入与可见性边界）及对抗性变异体（`E-PKG-CYCLE`、`E-PKG-PRIVATE-ITEM`、`E-PKG-UNKNOWN-MODULE`、`E-PKG-DUPLICATE-IMPORT`），强制验证三路逐比特等价（`compile_workspace_spine` == `run_workspace_on_vm` == 实机 `rustc -O3 -D warnings`）。
 2. **对抗性词法/语法变异模糊器（`adversarial_lexer_parser_fuzzer.rs`）**：确定性生成 500 组恶意输入（截断 UTF-8、NUL/控制字节、未闭合字面量/注释、深层定界符嵌套、违规 `@` 词元与畸形子句），覆盖 `error_recovering_cst`、`surface_desugarer` 与 `spine_stage1_cst_hir`。**硬不变量**：`500/500` 用例均须确定性终止，`0` panic、`0` 栈溢出并输出结构化 `UnifiedDiagnostic`。
-3. **标杆蓝图自验证套件（`spine_self_host_suite.rs`）**：对 `examples/blueprints/` 标杆系统执行全 6 阶段验证、质量审计、证明擦除、多目标发射、实机 `rustc`（`Rust-0` + `#![no_std]`）、5,000 步 DST、Salsa `GFI1` 早停及二进制线协议包（`GFTSPAN1`/`GFI1`/`GFC1`）核验。
+3. **标杆蓝图自验证套件（`spine_self_host_suite.rs`）**：对 `examples/blueprints/` 标杆系统执行全 6 阶段验证、质量审计、证明擦除、多目标发射、实机 `rustc`（`Rust-0` + `#![no_std]`）、5,000 步 DST、Salsa `GFI1` 早停及二进制线协议包（`GFTSPAN2`/`GFI1`/`GFC1 v2`）核验。
 
 ---
 
@@ -312,7 +312,7 @@ Zone A 与 `#![no_std]` 目标禁止堆分配闭包与特征对象虚表。`spin
 ### 6.1 跨模块泛型传播（`spine_workspace_compiler.rs` + `spine_workspace_fuzzer.rs`）
 
 - 上游模块经拓扑 Kahn-DAG 工作区链接器导出公开泛型函数与参数化记录，并强制实施三级可见性（`Private < PubPkg < Pub`；越权访问失效封闭并报告 `E-PKG-PRIVATE-ITEM`）。
-- 下游模块在 Stage 3 THIR 与 Stage 4 MIR 降级前，通过自底向上不动点单态化将导入泛型实例化为满足 `-D non_snake_case` 的确定性具体符号（`_mono_`），保留 `Copy` 值语义与精确 `GFTSPAN1` 源跨度。
+- 下游模块在 Stage 3 THIR 与 Stage 4 MIR 降级前，通过自底向上不动点单态化将导入泛型实例化为满足 `-D non_snake_case` 的确定性具体符号（`_mono_`），保留 `Copy` 值语义与精确 `GFTSPAN2` 源跨度。
 
 ### 6.2 12 维主组合模糊测试器（`spine_everything_master_fuzzer.rs`）
 
@@ -321,9 +321,9 @@ Zone A 与 `#![no_std]` 目标禁止堆分配闭包与特征对象虚表。`spin
 ### 6.3 格式化幂等性、LSP 跨度界限、MARCO MUS 与线协议防篡改门禁
 
 - **规范格式化幂等性（`spine_fmt_idempotence_fuzzer.rs`）**：执行 `300+` 确定性用例，验证 $\text{fmt}(\text{fmt}(x)) \equiv \text{fmt}(x)$、Stage 6A Rust-0 逐字节一致（`rust0(x) == rust0(fmt(x))`）以及 Stage 6B `gift-vm` 逐比特等价（`vm(x) == vm(fmt(x))`）。
-- **LSP 与 `GFTSPAN1` 跨度界限（`spine_lsp_trace_fuzzer.rs`）**：通过 `giftc lsp` 与 `GFTSPAN1` 编解码驱动 `250` 组用例，强制 `start_byte <= end_byte <= src.len()` 落于合法 UTF-8 字符边界，且对截断/输入中编辑保持 `0` panic。
+- **LSP 与 `GFTSPAN2` 跨度界限（`spine_lsp_trace_fuzzer.rs`）**：通过 `giftc lsp` 与 `GFTSPAN2` 编解码驱动 `250` 组用例，强制 `start_byte <= end_byte <= src.len()` 落于合法 UTF-8 字符边界，且对截断/输入中编辑保持 `0` panic。
 - **MARCO MUS 与 8/8 前缀修复收敛（`spine_diagnostic_mus_minimizer_verifier.rs`）**：核验不可约极小不可满足核，并确认机械应用 `fix_hint` 编辑可使全部 `8/8` 诊断前缀收敛回零警告 Rust-0。
-- **SHA-256 置换不变可复现构建与线协议篡改检测（`spine_repro_determinism_verifier.rs`）**：在固定 `SOURCE_DATE_EPOCH` 下运行 `180` 组多文件工作区置换构建并断言 `zero_sha256_drift == true`，同时对 `GFTSPAN1`/`GFI1`/`GFC1` 施加 `150+` 字节级损坏变异并断言 `false_accepts == 0`。
+- **SHA-256 置换不变可复现构建与线协议篡改检测（`spine_repro_determinism_verifier.rs`）**：在固定 `SOURCE_DATE_EPOCH` 下运行 `180` 组多文件工作区置换构建并断言 `zero_sha256_drift == true`，同时对 `GFTSPAN2`/`GFI1`/`GFC1 v2` 施加 `150+` 字节级损坏变异并断言 `false_accepts == 0`。
 
 ### 6.4 单主干构建与验证门禁总表
 
@@ -335,9 +335,9 @@ Zone A 与 `#![no_std]` 目标禁止堆分配闭包与特征对象虚表。`spin
 | **多文件工作区与对抗性词法/语法模糊器** | `spine_workspace_fuzzer.rs`、`adversarial_lexer_parser_fuzzer.rs` | Kahn DAG 泛型与状态机工作区通过三路预言机（`0` 等价偏差）；`500/500` 恶意解析变异以 `0` panic 终止 |
 | **65 码诊断宪法与 MARCO MUS 修复收敛** | `diagnostic_mutation_suite.rs`、`spine_diagnostic_mus_minimizer_verifier.rs` | `65/65` 诊断码覆盖 `8/8` 前缀；`0` 禁用术语泄露；有效 SARIF 2.1.0；`8/8` 前缀机械修复收敛至洁净 Rust-0 |
 | **Rust 2024 代码质量、卫生与静态证据** | `rust_codegen_quality_auditor.rs`、`spine_deadcode_hygiene_pass.rs`、`spine_effect_evidence_verifier.rs` | `quality_score_bps == 10_000`（`8/8` PASS）；`0` `#[allow(...)]`；`0` `dyn` 分派（`zero_dyn_dispatch == true`）；`erased_sites > 0`；`0` `TrustHole` |
-| **实机双路 `rustc`（`Rust-0` + `#![no_std]`）与多目标** | `spine_nostd_live_verifier.rs`、`spine_multitarget_emitter.rs` | Rust-0 与 `#![no_std]`（`PTR=4 <= 16 KiB`、零 `std`/`alloc`）均通过实机 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings`；`wasm32-wasip2` WIT（`zero_wasi_default_deny: true`） |
+| **实机双路 `rustc`（`Rust-0` + `#![no_std]`）与多目标** | `spine_nostd_live_verifier.rs`、`spine_multitarget_emitter.rs` | Rust-0 与 `#![no_std]`（满足目标派生静态栈界，嵌入式 `PTR=4 <= 16 KiB` 档位示例、零 `std`/`alloc`）均通过实机 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings`；`wasm32-wasip2` WIT（`zero_wasi_default_deny: true`） |
 | **N 元守恒 Wall 2 + DST 与 Salsa `GFI1` 早停** | `vcgen_wall2_certifier.rs`、`spine_design_dst_verifier.rs`、`spine_incremental_salsa_bridge.rs` | `k >= 3` 守恒通过 Wall 2 `GFC1` + `100` 种子 × `50` 步（`5,000` 跃迁）DST；函数体局部编辑触发逐比特 `GFI1` 早停 |
-| **格式化幂等性与 LSP `GFTSPAN1` 跨度界限** | `spine_fmt_idempotence_fuzzer.rs`、`spine_lsp_trace_fuzzer.rs` | `300+` 用例满足 `fmt(fmt(x)) == fmt(x)` 且 Rust-0/VM 零漂移；`250/250` LSP 与 `GFTSPAN1` 跨度处于合法 UTF-8/行列界限内 |
+| **格式化幂等性与 LSP `GFTSPAN2` 跨度界限** | `spine_fmt_idempotence_fuzzer.rs`、`spine_lsp_trace_fuzzer.rs` | `300+` 用例满足 `fmt(fmt(x)) == fmt(x)` 且 Rust-0/VM 零漂移；`250/250` LSP 与 `GFTSPAN2` 跨度处于合法 UTF-8/行列界限内 |
 | **可复现构建、线协议防篡改与三引擎跨 Crate 闭环** | `spine_repro_determinism_verifier.rs`、`giftc cross-crate`、`spine_self_host_suite.rs` | `180/180` 置换构建 `0` SHA-256 漂移；`150+` 线协议篡改变异 `false_accepts == 0`；三引擎闭环 `100%` 逐比特一致 |
 
 ---
@@ -368,8 +368,8 @@ Zone A 与 `#![no_std]` 目标禁止堆分配闭包与特征对象虚表。`spin
 
 | 落地子系统 | 所在路径 / 边界 | 当前工程状态 |
 | :--- | :--- | :--- |
-| **真强类型 `Program` IR 6 阶贯通** | `crates/gift-v1-frontend`（Stage 1–6 主干） | Stage 1–6 单主干已贯通真强类型 `Program` IR 载荷流转，消除中间阶段字符串回退拼接，保持类型、效应与 `GFTSPAN1` 跨度连续性。 |
-| **LSP stdio JSON-RPC** | Zone C 宿主适配层（`giftc lsp`） | 已落地基于标准输入/输出（`stdio`）的 JSON-RPC 2.0 协议传输与请求分发，直接复用单主干诊断与 `GFTSPAN1` 源码定位。 |
+| **真强类型 `Program` IR 6 阶贯通** | `crates/gift-v1-frontend`（Stage 1–6 主干） | Stage 1–6 单主干已贯通真强类型 `Program` IR 载荷流转，消除中间阶段字符串回退拼接，保持类型、效应与 `GFTSPAN2` 跨度连续性。 |
+| **LSP stdio JSON-RPC** | Zone C 宿主适配层（`giftc lsp`） | 已落地基于标准输入/输出（`stdio`）的 JSON-RPC 2.0 协议传输与请求分发，直接复用单主干诊断与 `GFTSPAN2` 源码定位。 |
 | **SMT 常驻池 + Alethe→`GFC1`** | Zone C 求解器适配 + Zone A `gift-kernel-checker` | 已落地有界 SMT 常驻工作进程池及 Alethe 证明项至 `GFC1` 证书转换桥接；外部求解产物须经 Zone A Wall 2 独立核验，不扩大 TCB 且维持零 `GfcRule::TrustHole`。 |
 | **`std/` 核心 7 模块** | [`std/README.md`](../../std/README.md) | 已落地采用 P-1 零重载 22 词语法编写的核心 7 模块标准库源码，并纳入 `scripts/check_examples_p1.py` 全仓正向 `.gift` 零违规门禁。 |
 | **`compiler/` 混合自举源码** | [`compiler/README.md`](../../compiler/README.md) | 已落地遵循 `EB-2` 三区切分（`ADR-073`）的 `.gift` 混合自举源码，同步纳入 `scripts/check_examples_p1.py` 静态门禁校验。 |

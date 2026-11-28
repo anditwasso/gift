@@ -9,17 +9,23 @@ date: 2026-11-27
 
 # Gift 5 分钟上手与渐进实战教程
 
-> **阅读预期**：本教程面向系统与业务开发者，用 5 分钟跑通 Gift 的核心开发闭环——从安装工具链、物理量纲纯函数与 4 条日常命令，到 Zone A 可验证状态机、Zone B 单一装配根与存量工程迁移，再到常驻 IDE LSP。所有 `.gift` 示例均严格遵循冻结的 P-1 22 词表层规范（[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）。
+> **阅读预期**：本教程面向系统与业务开发者，用 5 分钟跑通 Gift 的核心开发闭环——从安装工具链、物理量纲纯函数与 4 条日常命令，到 Zone A 可验证状态机、四阶段闭环命令流（`spec-trace` → `evidence-gate` → `build` → `feedback-ingest`）、Zone B 单一装配根与存量工程迁移，再到常驻 IDE LSP。所有 `.gift` 示例均严格遵循冻结的 P-1 22 词表层规范（[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）。
 
 ## 0. Step 0：安装或源码构建 `giftc 0.1.0`
 
-在开始第一个 `.gift` 程序前，先通过以下任一方式在本地安装 `giftc 0.1.0` 命令行编译器：
+在开始第一个 `.gift` 程序前，先克隆仓库并通过纯 Python 静态预检（无需安装 Rust/Lean 编译器即可执行全部 8 项静态门禁），或直接构建安装 `giftc 0.1.0` 命令行编译器与独立 Wall 2 核验器 `gift-verifier`（要求 Rust 1.85+ / Edition 2024）：
 
 ```bash
+# 克隆规范仓库并执行纯 Python 零外部依赖静态预检（8/8 门禁，无需编译）
+git clone https://github.com/gift-lang/gift.git
+cd gift
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py --all
+
 # 方式 A：运行仓库根目录安装脚本（自动检测环境并安装 giftc）
 ./scripts/install.sh
 
-# 方式 B：使用 Rust 2024 工具链从本仓库源码构建并安装
+# 方式 B：使用 Rust 2024 工具链从本仓库源码构建全工作区或安装 giftc
+cargo build --workspace --locked
 cargo install --path crates/gift-cli
 ```
 
@@ -232,6 +238,49 @@ giftc audit src/drone_watchdog.gift --strict
 giftc dst src/drone_watchdog.gift --seeds 100 --steps 50
 ```
 
+### 四阶段闭环工程快速演练（`spec-trace` → `evidence-gate` → `build` → `feedback-ingest`）
+
+若需将需求追踪（`// @req(...)`）、四级证据门禁与故障回写纳入同一闭环，可保存如下最小 Zone A 计数器单元为 `counter.gift`（完整闭环规范与 JSON 输出样例见 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)）：
+
+```gift
+// @req(REQ-CTR-01)
+type BoundedCounter {
+    count: Int
+    limit: Int
+    always count >= 0
+    always count <= limit
+
+    fn try_inc(delta: Int) -> Outcome<Int, Text> {
+        when delta < 0 {
+            .Fail("negative_delta")
+        } else {
+            when count + delta <= limit {
+                .Ok(count + delta)
+            } else {
+                .Fail("limit_exceeded")
+            }
+        }
+    }
+}
+```
+
+依次执行四阶段闭环命令：
+
+```bash
+# Stage 1 — 意图与约束双向追踪（spec-trace）
+giftc spec-trace counter.gift --json
+
+# Stage 2 — 确定性保证与证据闸门（check + evidence-gate）
+giftc check counter.gift --json
+giftc evidence-gate counter.gift --zone-a-min proven --json
+
+# Stage 3 — 证明擦除 Rust-0 构建（build）
+giftc build counter.gift --out ./build
+
+# Stage 4 — 运行态/影子故障回写为 Stage 1 约束补丁与回归用例（feedback-ingest）
+giftc feedback-ingest incident_replay.json --out-dir ./feedback_out --json
+```
+
 ## 4. 第 4 分钟：Zone B 服务与单一装配根（`port` + `gift.toml` `[bind]`）
 
 生产系统需要与遥测通道、预写日志（WAL）及网络存储交互。Gift 通过 **Zone B 抽象 `port` + `gift.toml` `[bind]` 单一装配根**，将核心编排逻辑与底层传输协议或存储驱动解耦。
@@ -338,7 +387,7 @@ Gift 内置标准 JSON-RPC 2.0 / LSP 3.17 语言服务器，直接以 `stdio` �
 giftc lsp
 ```
 
-将其配置到 VS Code、Neovim、Helix 或 Zed 的自定义 LSP 客户端后，日常编辑的核心能力包括：
+将其配置到 VS Code（详见 [`editors/vscode-gift/README.md`](../../editors/vscode-gift/README.md)）、Neovim、Helix 或 Zed 的自定义 LSP 客户端后，日常编辑的核心能力包括：
 
 - **精确类型驱动补全（`.` 与 `else .`）**：在记录、量纲或集合后键入 `.` 仅列出合法字段与纯值组合子（如 `.rev()` / `.step()` / `.indexed()`）；在 `check 条件 else .` 后键入点号时，直接枚举当前函数返回错误和类型的全部合法变体。
 - **未闭合语法局部恢复**：得益于唯一的 `{ ... }` 块定界与零重载顶层关键字，正在编辑的未闭合函数体不会破坏文件其余部分的跳转定义（Go to Definition）与类型悬停（Hover）。
@@ -350,16 +399,21 @@ giftc lsp
 
 | 后续目标 | 推荐阅读 |
 | :--- | :--- |
+| 查阅 Gift 语言宪法、P-1 22 词表层总览与冻结主数值总账 | [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) |
+| 深入四阶段闭环软件工程主循环规范、JSON 契约与回滚止损协议 | [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md) |
 | 查看更多 Gift 源码到零开销 Rust 2024 成品的逐行对照（无人机 PID 看门狗、有界 HTTP/1.1 帧解析器、LSM 页分配器） | [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md) |
 | 了解 10 大行业意图域的 22 词建模映射、8 类编译器自动推导合约与常驻 LSP 架构 | [`GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md`](./GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md) |
 | 指导 AI Coding Agent 零样本生成一次通过编译的 `.gift` 代码并规避常见语法陷阱 | [`AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./AI_AGENT_ZERO_SHOT_COOKBOOK.md) |
-| 从 Rust / Go / TypeScript / Python / Java 团队渐进迁移存量工程到 Gift | [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./ROSETTA_STONE_MIGRATION_GUIDE.md) |
+| 从 Rust / Go / TypeScript / Python / C/C++ 团队渐进迁移存量工程到 Gift | [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./ROSETTA_STONE_MIGRATION_GUIDE.md) |
 | 对外部真实仓库执行反升迁移与工程基准评测 | [`EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md`](./EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md) |
+| 体验离线浏览器语法演练场与安装 VS Code LSP 扩展 | [`playground/index.html`](../../playground/index.html) · [`editors/vscode-gift/README.md`](../../editors/vscode-gift/README.md) |
 | 查阅全部 `giftc` 子命令的参数、JSON/SARIF 输出格式与退出码 | [`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md) |
 | 查阅冻结 22 词表层、7 项否决的伪优雅陷阱与生态迁移硬边界 | [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) |
 
 ## 6. 知识图谱关联边
 
+- `[leads_to]` -> [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)
+- `[leads_to]` -> [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)
 - `[leads_to]` -> [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)
 - `[leads_to]` -> [`GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md`](./GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md)
 - `[leads_to]` -> [`AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./AI_AGENT_ZERO_SHOT_COOKBOOK.md)

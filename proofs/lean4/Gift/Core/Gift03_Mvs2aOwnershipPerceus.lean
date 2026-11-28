@@ -621,6 +621,27 @@ theorem stack_bound_sound
     exact hBound main
   exact Nat.le_trans h1 h2
 
+/-- **Target-Derived Stack Bound Law (`traceStackBytes_le_target_bound`)**:
+    For any target with thread stack `threadStackBytes` and configured step budget
+    `maxStepStackBytes ≤ threadStackBytes / 4` (Class 1 relation law), every valid call
+    trace from `main` stays `≤ maxStepStackBytes` and `≤ threadStackBytes / 4`. -/
+theorem traceStackBytes_le_target_bound
+    (cg : CallGraph) (main : Nat) (rest : List Nat)
+    (threadStackBytes maxStepStackBytes : Nat)
+    (hLaw : maxStepStackBytes ≤ threadStackBytes / 4)
+    (hBound : ∀ f : Nat, cg.frameBytes f + maxList ((cg.callees f).map (maxStack cg)) ≤ maxStepStackBytes)
+    (hTrace : ValidTrace cg (main :: rest)) :
+    traceStackBytes cg (main :: rest) ≤ maxStepStackBytes ∧
+    traceStackBytes cg (main :: rest) ≤ threadStackBytes / 4 := by
+  have h1 : traceStackBytes cg (main :: rest) ≤ maxStack cg main :=
+    trace_le_maxStack cg main rest hTrace
+  have h2 : maxStack cg main ≤ maxStepStackBytes := by
+    rw [maxStack_unfold]
+    exact hBound main
+  have h3 : traceStackBytes cg (main :: rest) ≤ maxStepStackBytes :=
+    Nat.le_trans h1 h2
+  exact ⟨h3, Nat.le_trans h3 hLaw⟩
+
 end Gift03
 
 /-! ============================================================================

@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 use gift_verifier::gfc1_cert::{
-    BindingInputs, CertError, FLAG_STRICT_NO_ASSUMED, GFC1_VERSION_V2, Gfc1Header, Gfc1Meta,
-    Gfc1V2Cert, OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE, OPCODE_FARKAS, OPCODE_RUP,
-    hash_binary_artifact_sha256, hash_gift_source_sha256, hash_rust0_artifact_sha256,
+    BindingInputs, CertError, FLAG_STRICT_NO_ASSUMED, GFC1_TRAILER_LEN, GFC1_VERSION_V2,
+    Gfc1Header, Gfc1Meta, Gfc1Opcode, Gfc1ProofStep, Gfc1V2Cert, OPCODE_ASSUMED_TRUSTED,
+    OPCODE_EMPTY_CLAUSE, OPCODE_FARKAS, OPCODE_RUP, compute_cert_digest_sha256,
+    hash_binary_artifact_sha256, hash_cert_bytes_sha256, hash_gift_source_sha256,
+    hash_rust0_artifact_sha256, verify_gfc1_v2_steps,
 };
 use gift_verifier::rust0_ast_verifier::{
-    CORE_M0_MAX_STACK_BYTES, Rust0Config, verify_rust0_source,
+    CORE_M0_MAX_STACK_BYTES, Rust0Config, TargetStackPolicy, verify_rust0_source,
 };
-use gift_verifier::{Wall2Error, verify_wall2_bundle};
+use gift_verifier::{Wall2Error, verify_wall2_bundle, verify_wall2_bundle_with_receipt};
 
 const VALID_RUST0_LEDGER: &str = r#"
 pub struct Ledger {
@@ -80,6 +82,16 @@ fn make_valid_cert(gift_src: &[u8], rs_src: &[u8], bin: &[u8], opcodes: Vec<u8>)
         proof_opcodes: opcodes,
         witness_bytes: None,
     }
+}
+
+fn resign_gfc1_v2(raw: &[u8]) -> Vec<u8> {
+    let body_len = raw.len().saturating_sub(GFC1_TRAILER_LEN);
+    let body = raw.get(..body_len).unwrap_or_default();
+    let digest = compute_cert_digest_sha256(body);
+    let mut out = Vec::with_capacity(body.len() + GFC1_TRAILER_LEN);
+    out.extend_from_slice(body);
+    out.extend_from_slice(&digest);
+    out
 }
 
 // ---------- 正例测试 ----------
@@ -199,12 +211,12 @@ fn neg_rejects_slice_indexing_and_unwrap_expect() {
 
 #[test]
 fn neg_rejects_stack_frame_overflow_and_recursion() {
-    // 单函数超 16 KiB
+    // 单函数超默认 embedded_core_m0 派生上限 (64 KiB / 4 = 16 KiB)
     let big_local = "pub fn blow_stack() -> u8 { let buf: [u8; 16385] = [0u8; 16385]; 0 }";
     let errs = verify_rust0_source(big_local, Rust0Config::default()).unwrap_err();
     assert!(errs.iter().any(|e| e.code == "E-W2-STACK-OVERFLOW"));
 
-    // 传递调用链合并超 16 KiB（9 KiB + 9 KiB = 18 KiB > 16 KiB）
+    // 传递调用链合并超默认 16 KiB（9 KiB + 9 KiB = 18 KiB > 16 KiB）
     let chain = r#"
         pub fn leaf() -> u8 { let _a: [u8; 9000] = [0u8; 9000]; 0 }
         pub fn root() -> u8 { let _b: [u8; 9000] = [0u8; 9000]; leaf() }
@@ -236,7 +248,7 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
         Err(CertError::BadCertDigest)
     );
 
-    // 2. 源码 BLAKE3 不匹配
+    // 2. 源码 SHA-256 不匹配
     let parsed = Gfc1V2Cert::parse_and_verify(&raw, true).expect("parse");
     assert_eq!(
         parsed.verify_bindings(&BindingInputs {
@@ -257,7 +269,7 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
         Err(CertError::Rust0ArtifactHashMismatch)
     );
 
-    // 4. 二进制产物 BLAKE3 不匹配
+    // 4. 二进制产物 SHA-256 不匹配
     assert_eq!(
         parsed.verify_bindings(&BindingInputs {
             gift_src: Some(gift_src),
@@ -301,4 +313,250 @@ fn neg_gfc1_v2_rejects_assumed_opcode_in_strict_mode_and_bad_magic() {
         res,
         Err(Wall2Error::Cert(CertError::AssumedStepRejectedInStrictMode))
     );
+}
+
+// ---------- Batch 1 Task 7: GFC1 v2 完整 22 操作码、TargetStackPolicy 与 Wall2VerifiedReceipt ----------
+
+#[test]
+fn pos_gfc1_v2_covers_all_22_canonical_opcodes_in_linear_pass() {
+    assert_eq!(Gfc1Opcode::ALL_22.len(), 22);
+
+    let gift_src = b"fn transfer(alice: i64, bob: i64, amt: i64) -> i64 { alice - amt }";
+    let fake_bin = b"\x7fELF_GIFT_CORE_M0_BINARY";
+    let cert = make_valid_cert(gift_src, VALID_RUST0_LEDGER.as_bytes(), fake_bin, vec![]);
+
+    // 21 strict canonical opcodes (0x01..=0x09, 0x0A..=0x0B, 0x10..=0x19) in a single valid DAG
+    let strict_steps = vec![
+        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: b"in0".to_vec() },
+        Gfc1ProofStep { step_id: 1, opcode: Gfc1Opcode::Input, premises: vec![], payload: b"in1".to_vec() },
+        Gfc1ProofStep { step_id: 2, opcode: Gfc1Opcode::Rup, premises: vec![0, 1], payload: vec![0x01] },
+        Gfc1ProofStep { step_id: 3, opcode: Gfc1Opcode::Congruence, premises: vec![0], payload: vec![] },
+        Gfc1ProofStep { step_id: 4, opcode: Gfc1Opcode::Transitivity, premises: vec![0, 1], payload: vec![] },
+        Gfc1ProofStep { step_id: 5, opcode: Gfc1Opcode::Symmetry, premises: vec![4], payload: vec![] },
+        Gfc1ProofStep { step_id: 6, opcode: Gfc1Opcode::Farkas, premises: vec![0, 1], payload: vec![1, 1] },
+        Gfc1ProofStep { step_id: 7, opcode: Gfc1Opcode::OptExhaust, premises: vec![2], payload: vec![] },
+        Gfc1ProofStep { step_id: 8, opcode: Gfc1Opcode::CollBounds, premises: vec![6], payload: vec![] },
+        Gfc1ProofStep { step_id: 9, opcode: Gfc1Opcode::ArithChecked, premises: vec![6], payload: vec![] },
+        Gfc1ProofStep { step_id: 10, opcode: Gfc1Opcode::PolyCone, premises: vec![6, 9], payload: vec![2] },
+        Gfc1ProofStep { step_id: 11, opcode: Gfc1Opcode::IntervalCert, premises: vec![10], payload: vec![0, 10] },
+        Gfc1ProofStep { step_id: 12, opcode: Gfc1Opcode::MapEmpty, premises: vec![], payload: vec![] },
+        Gfc1ProofStep { step_id: 13, opcode: Gfc1Opcode::MapRoW, premises: vec![12], payload: vec![] },
+        Gfc1ProofStep { step_id: 14, opcode: Gfc1Opcode::MapDel, premises: vec![13], payload: vec![] },
+        Gfc1ProofStep { step_id: 15, opcode: Gfc1Opcode::MapDelta, premises: vec![13, 14], payload: vec![] },
+        Gfc1ProofStep { step_id: 16, opcode: Gfc1Opcode::SetAx, premises: vec![0], payload: vec![] },
+        Gfc1ProofStep { step_id: 17, opcode: Gfc1Opcode::VecPushPop, premises: vec![8], payload: vec![] },
+        Gfc1ProofStep { step_id: 18, opcode: Gfc1Opcode::VecSet, premises: vec![17], payload: vec![] },
+        Gfc1ProofStep { step_id: 19, opcode: Gfc1Opcode::SliceBound, premises: vec![8, 18], payload: vec![] },
+        Gfc1ProofStep { step_id: 20, opcode: Gfc1Opcode::DetOrder, premises: vec![15], payload: vec![] },
+        Gfc1ProofStep { step_id: 21, opcode: Gfc1Opcode::SlabUndoInv, premises: vec![20], payload: vec![] },
+    ];
+
+    let stats = verify_gfc1_v2_steps(&strict_steps, true).expect("all 21 strict opcodes must verify");
+    assert_eq!(stats.step_count, 22);
+    assert_eq!(stats.dev_hole_count, 0);
+
+    let raw = cert
+        .encode_structured(&strict_steps)
+        .expect("structured encode must succeed");
+    let (parsed, decoded_steps) =
+        Gfc1V2Cert::parse_and_verify_structured(&raw, true).expect("strict parse must pass");
+    assert_eq!(decoded_steps, strict_steps);
+    assert_eq!(parsed.proof_opcodes.len(), strict_steps.len());
+
+    // 22nd opcode: DevHole (0xFF) allowed only in non-strict mode when header strict flag is unset
+    let mut non_strict_cert = cert;
+    non_strict_cert.header.flags = 0;
+    let mut with_dev_hole = strict_steps;
+    with_dev_hole.push(Gfc1ProofStep {
+        step_id: 22,
+        opcode: Gfc1Opcode::DevHole,
+        premises: vec![21],
+        payload: b"dev".to_vec(),
+    });
+    let raw_dev = non_strict_cert
+        .encode_structured(&with_dev_hole)
+        .expect("dev encode must succeed");
+    let (_, decoded_dev) = Gfc1V2Cert::parse_and_verify_structured(&raw_dev, false)
+        .expect("non-strict DevHole must pass");
+    assert_eq!(decoded_dev.len(), 23);
+    assert_eq!(
+        Gfc1V2Cert::parse_and_verify_structured(&raw_dev, true),
+        Err(CertError::AssumedStepRejectedInStrictMode)
+    );
+}
+
+#[test]
+fn neg_gfc1_v2_rejects_zero_and_undefined_opcodes_fail_closed() {
+    for bad in [0x00u8, 0x0C, 0x0F, 0x1A, 0x42, 0xFE] {
+        assert_eq!(Gfc1Opcode::from_u8(bad), Err(CertError::InvalidOpcode(bad)));
+    }
+
+    let gift_src = b"fn f() -> i64 { 1 }";
+    let rs_src = b"pub fn f() -> i64 { 1 }";
+    let bin = b"BIN";
+    let cert = make_valid_cert(gift_src, rs_src, bin, vec![]);
+    let steps = vec![Gfc1ProofStep {
+        step_id: 0,
+        opcode: Gfc1Opcode::Input,
+        premises: vec![],
+        payload: vec![],
+    }];
+    let raw = cert.encode_structured(&steps).expect("encode structured");
+
+    // Structured section ends right before the 32-byte trailer:
+    // [count: u32][step_id: u32][opcode: u8][premise_count: u16][payload_len: u16] = 13 bytes
+    let opcode_pos = raw.len() - GFC1_TRAILER_LEN - 5;
+    assert_eq!(raw[opcode_pos], Gfc1Opcode::Input.as_u8());
+
+    let mut forged_zero = raw.clone();
+    forged_zero[opcode_pos] = 0x00;
+    let forged_zero = resign_gfc1_v2(&forged_zero);
+    assert_eq!(
+        Gfc1V2Cert::parse_and_verify(&forged_zero, true),
+        Err(CertError::InvalidOpcode(0x00))
+    );
+
+    let mut forged_undef = raw;
+    forged_undef[opcode_pos] = 0x0E;
+    let forged_undef = resign_gfc1_v2(&forged_undef);
+    assert_eq!(
+        Gfc1V2Cert::parse_and_verify(&forged_undef, true),
+        Err(CertError::InvalidOpcode(0x0E))
+    );
+}
+
+#[test]
+fn neg_gfc1_v2_rejects_cyclic_forward_premises_and_invalid_arity() {
+    let gift_src = b"fn f() -> i64 { 1 }";
+    let rs_src = b"pub fn f() -> i64 { 1 }";
+    let bin = b"BIN";
+    let cert = make_valid_cert(gift_src, rs_src, bin, vec![]);
+
+    // Self-reference (step 1 references step 1)
+    let self_cycle = vec![
+        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: vec![] },
+        Gfc1ProofStep { step_id: 1, opcode: Gfc1Opcode::Rup, premises: vec![1], payload: vec![] },
+    ];
+    let raw_self = cert.encode_structured(&self_cycle).expect("encode");
+    assert_eq!(
+        Gfc1V2Cert::parse_and_verify(&raw_self, true),
+        Err(CertError::CyclicOrForwardPremise {
+            step_id: 1,
+            premise_id: 1,
+        })
+    );
+
+    // Forward/cyclic reference (step 1 references step 2)
+    let forward_cycle = vec![
+        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: vec![] },
+        Gfc1ProofStep { step_id: 1, opcode: Gfc1Opcode::Rup, premises: vec![2], payload: vec![] },
+        Gfc1ProofStep { step_id: 2, opcode: Gfc1Opcode::Rup, premises: vec![1], payload: vec![] },
+    ];
+    let raw_fwd = cert.encode_structured(&forward_cycle).expect("encode");
+    assert_eq!(
+        Gfc1V2Cert::parse_and_verify(&raw_fwd, true),
+        Err(CertError::CyclicOrForwardPremise {
+            step_id: 1,
+            premise_id: 2,
+        })
+    );
+
+    // Invalid arity: Transitivity requires >= 2 premises
+    let bad_arity = vec![
+        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: vec![] },
+        Gfc1ProofStep {
+            step_id: 1,
+            opcode: Gfc1Opcode::Transitivity,
+            premises: vec![0],
+            payload: vec![],
+        },
+    ];
+    let raw_arity = cert.encode_structured(&bad_arity).expect("encode");
+    assert!(matches!(
+        Gfc1V2Cert::parse_and_verify(&raw_arity, true),
+        Err(CertError::InvalidPremiseArity {
+            step_id: 1,
+            opcode: 0x04,
+            count: 1,
+            min: 2,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn neg_target_stack_policy_class1_law_and_parameterized_budget() {
+    let default_policy = TargetStackPolicy::embedded_core_m0();
+    assert_eq!(default_policy.effective_max_stack_bytes(), Ok(16 * 1024));
+
+    // Class 1 relational law violation: configured_max > thread_stack / 4
+    let bad_policy = TargetStackPolicy::new(64 * 1024, Some(16 * 1024 + 1));
+    assert!(bad_policy.effective_max_stack_bytes().is_err());
+
+    let errs = verify_rust0_source(
+        "pub fn ok() -> u64 { 1 }",
+        Rust0Config::with_stack_policy(bad_policy, true),
+    )
+    .expect_err("Class 1 stack law violation must be rejected");
+    assert!(errs.iter().any(|e| e.code == "E-LIMIT-STACK-LAW"));
+
+    // Larger target thread stack (128 KiB -> 32 KiB derived limit) accepts a 20 KiB frame
+    // that fails under the default embedded_core_m0 (16 KiB) policy.
+    let frame_20k = "pub fn big_target_fn() -> u8 { let _buf: [u8; 20480] = [0u8; 20480]; 0 }";
+    assert!(verify_rust0_source(frame_20k, Rust0Config::strict_core_m0()).is_err());
+
+    let server_policy = TargetStackPolicy::new(128 * 1024, Some(32 * 1024));
+    let report = verify_rust0_source(frame_20k, Rust0Config::with_stack_policy(server_policy, true))
+        .expect("20 KiB frame must pass under 128 KiB / 4 = 32 KiB target policy");
+    assert!(report.max_call_chain_stack_bytes > CORE_M0_MAX_STACK_BYTES);
+    assert!(report.max_call_chain_stack_bytes <= 32 * 1024);
+}
+
+#[test]
+fn pos_wall2_verified_receipt_binds_source_cert_policy_and_result() {
+    let gift_src = b"fn transfer(alice: i64, bob: i64, amt: i64) -> i64 { alice - amt }";
+    let fake_bin = b"\x7fELF_GIFT_CORE_M0_BINARY";
+    let cert = make_valid_cert(gift_src, VALID_RUST0_LEDGER.as_bytes(), fake_bin, vec![]);
+    let steps = vec![
+        Gfc1ProofStep { step_id: 0, opcode: Gfc1Opcode::Input, premises: vec![], payload: vec![] },
+        Gfc1ProofStep { step_id: 1, opcode: Gfc1Opcode::ArithChecked, premises: vec![0], payload: vec![] },
+    ];
+    let raw = cert.encode_structured(&steps).expect("encode structured");
+
+    let custom_policy = TargetStackPolicy::new(128 * 1024, Some(32 * 1024));
+    let cfg = Rust0Config::with_stack_policy(custom_policy, true);
+    let (report, receipt) = verify_wall2_bundle_with_receipt(
+        VALID_RUST0_LEDGER,
+        cfg,
+        Some(&raw),
+        Some(gift_src),
+        Some(fake_bin),
+        true,
+    )
+    .expect("bundle verification with receipt must pass");
+
+    assert_eq!(
+        receipt.rust0_src_sha256(),
+        &hash_rust0_artifact_sha256(VALID_RUST0_LEDGER.as_bytes())
+    );
+    assert_eq!(
+        receipt.gift_src_sha256(),
+        Some(&hash_gift_source_sha256(gift_src))
+    );
+    assert_eq!(receipt.cert_sha256(), Some(&hash_cert_bytes_sha256(&raw)));
+    assert_eq!(receipt.target_stack_policy(), custom_policy);
+    assert_eq!(receipt.effective_max_stack_bytes(), 32 * 1024);
+    assert_eq!(receipt.verified_functions(), report.verified_functions);
+    assert_eq!(
+        receipt.max_estimated_stack_bytes(),
+        report.max_estimated_stack_bytes
+    );
+    assert!(receipt.cert_verified());
+    assert!(receipt.strict_mode());
+    assert_eq!(receipt.fn_symbol(), Some("transfer"));
+
+    let digest1 = receipt.receipt_digest_sha256();
+    let digest2 = receipt.receipt_digest_sha256();
+    assert_eq!(digest1, digest2);
+    assert_ne!(digest1, [0u8; 32]);
 }

@@ -10,7 +10,7 @@
 //!
 //!   Behavior, Protocol & Concurrency (5 diagrams: UML State Machine, Sequence, CFG, Petri Net/PNML, Saga 4-Way Recovery)
 //!
-//!   Data, Memory & Security (5 diagrams: ERD + Schema Evolution, IFC/STRIDE Threat Model, MVS-2A Borrow Lifetime, Wall 2 GFC1 Proof DAG, 16KB Stack & Fuel Heatmap)
+//!   Data, Memory & Security (5 diagrams: ERD + Schema Evolution, IFC/STRIDE Threat Model, MVS-2A Borrow Lifetime, Wall 2 GFC1 Proof DAG, Target-Derived Stack Bound & Fuel Heatmap)
 //!
 //!   Industrial MBSE & Automation (2 diagrams: SysML v2 Model, IEC 61131-3 PLCopen XML SFC/ST)
 //!
@@ -23,7 +23,7 @@
 //!   Uses real Graphviz (`dot -Tsvg`) when installed on `PATH` for layered topologies
 //!
 //!   Uses built-in `#![forbid(unsafe_code)]` deterministic SVG renderer for Sequence diagrams,
-//!   16KB Stack Heatmaps, and offline zero-dependency fallback.
+//!   Target-Derived Stack Bound Heatmaps, and offline zero-dependency fallback.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -34,7 +34,9 @@ use crate::atlas_composer::{
 };
 use crate::diagrams_arch_c4::generate_arch_diagrams;
 use crate::diagrams_behavior_flow::generate_behavior_diagrams;
-use crate::diagrams_data_security::generate_data_security_diagrams;
+use crate::diagrams_data_security::{
+    default_target_stack_budget, generate_data_security_diagrams_with_stack_budget,
+};
 use crate::diagrams_enterprise_extra::generate_enterprise_extra_diagrams;
 use crate::diagrams_industrial_ops::generate_industrial_ops_diagrams;
 use crate::svg_layout_engine::{
@@ -146,11 +148,28 @@ fn render_graph_svg_wheel_first(
     render_layered_svg(title, &nodes, &edges)
 }
 
-/// Project ALL 24 professional engineering diagrams across all 6 orthogonal axes.
+/// Project ALL 24 professional engineering diagrams across all 6 orthogonal axes
+/// using the default embedded target-derived stack budget ([`default_target_stack_budget`]).
 pub fn project_all_engineering_graphs(
     project_name: &str,
     gift_files: &BTreeMap<String, String>,
     gift_toml: Option<&str>,
+) -> ProjectedArtifacts {
+    project_all_engineering_graphs_with_stack_budget(
+        project_name,
+        gift_files,
+        gift_toml,
+        default_target_stack_budget(),
+    )
+}
+
+/// Project ALL 24 professional engineering diagrams across all 6 orthogonal axes
+/// using an explicit target-derived stack bound (`<= thread_stack/4`).
+pub fn project_all_engineering_graphs_with_stack_budget(
+    project_name: &str,
+    gift_files: &BTreeMap<String, String>,
+    gift_toml: Option<&str>,
+    target_stack_budget: u64,
 ) -> ProjectedArtifacts {
     let mut cards: Vec<AtlasDiagramCard> = Vec::with_capacity(24);
     let mut diagrams: Vec<EngineeringDiagram> = Vec::with_capacity(24);
@@ -264,7 +283,7 @@ pub fn project_all_engineering_graphs(
     }
 
     // 3. Data, Memory, Security & Verification (5 diagrams)
-    for d in generate_data_security_diagrams(project_name, gift_files) {
+    for d in generate_data_security_diagrams_with_stack_budget(project_name, gift_files, target_stack_budget) {
         let svg = if !d.heatmap_bars.is_empty() {
             render_bar_heatmap_svg(&d.title, &d.heatmap_bars, &d.redline_label, d.redline_val)
         } else {

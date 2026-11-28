@@ -1,5 +1,27 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
+
+/// Default target-derived stack frame bound in bytes (16 KiB compatibility default).
+const DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES: usize = 16_384;
+
+/// Configurable I/O and target-derived stack bound parameters for audit/ops commands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AuditOpsLimitsConfig {
+    /// Maximum source file size permitted during bounded reads (defaults to `gift_cli::MAX_FILE_BYTES`).
+    max_file_bytes: u64,
+    /// Target-derived stack frame bound in bytes (defaults to `DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES`).
+    target_derived_stack_bound_bytes: usize,
+}
+
+impl Default for AuditOpsLimitsConfig {
+    fn default() -> Self {
+        Self {
+            max_file_bytes: gift_cli::MAX_FILE_BYTES as u64,
+            target_derived_stack_bound_bytes: DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES,
+        }
+    }
+}
+
 fn parse_audit_args(args: &[String]) -> Result<Option<AuditArgs>, String> {
     let mut file: Option<PathBuf> = None;
     let mut strict = false;
@@ -61,12 +83,21 @@ fn count_borrow_first_ref_params(lib_rs: &str) -> usize {
 }
 
 fn execute_audit(parsed: &AuditArgs) -> Result<(String, bool), (u8, String)> {
-    let src = std::fs::read_to_string(&parsed.file).map_err(|e| {
-        (
-            1u8,
-            format!("error: failed to read `{}`: {e}", parsed.file.display()),
-        )
-    })?;
+    execute_audit_with_config(parsed, AuditOpsLimitsConfig::default())
+}
+
+fn execute_audit_with_config(
+    parsed: &AuditArgs,
+    cfg: AuditOpsLimitsConfig,
+) -> Result<(String, bool), (u8, String)> {
+    let src = gift_cli::read_file_to_string_bounded(&parsed.file, cfg.max_file_bytes).map_err(
+        |e| {
+            (
+                1u8,
+                format!("error: failed to read `{}`: {e}", parsed.file.display()),
+            )
+        },
+    )?;
     let file_name = parsed.file.display().to_string();
     let crate_name = parsed
         .file
@@ -659,12 +690,21 @@ fn extract_world_betterment_inputs(
 }
 
 fn execute_extended_audit(parsed: &ExtendedAuditArgs) -> Result<(String, bool), (u8, String)> {
-    let src = std::fs::read_to_string(&parsed.file).map_err(|e| {
-        (
-            1u8,
-            format!("error: failed to read `{}`: {e}", parsed.file.display()),
-        )
-    })?;
+    execute_extended_audit_with_config(parsed, AuditOpsLimitsConfig::default())
+}
+
+fn execute_extended_audit_with_config(
+    parsed: &ExtendedAuditArgs,
+    cfg: AuditOpsLimitsConfig,
+) -> Result<(String, bool), (u8, String)> {
+    let src = gift_cli::read_file_to_string_bounded(&parsed.file, cfg.max_file_bytes).map_err(
+        |e| {
+            (
+                1u8,
+                format!("error: failed to read `{}`: {e}", parsed.file.display()),
+            )
+        },
+    )?;
     let file_name = parsed.file.display().to_string();
 
     let mut report_map = serde_json::Map::new();
@@ -876,12 +916,21 @@ fn parse_multitarget_args(args: &[String]) -> Result<Option<MultitargetArgs>, St
 }
 
 fn execute_multitarget(parsed: &MultitargetArgs) -> Result<String, (u8, String)> {
-    let src = std::fs::read_to_string(&parsed.file).map_err(|e| {
-        (
-            1u8,
-            format!("error: failed to read `{}`: {e}", parsed.file.display()),
-        )
-    })?;
+    execute_multitarget_with_config(parsed, AuditOpsLimitsConfig::default())
+}
+
+fn execute_multitarget_with_config(
+    parsed: &MultitargetArgs,
+    cfg: AuditOpsLimitsConfig,
+) -> Result<String, (u8, String)> {
+    let src = gift_cli::read_file_to_string_bounded(&parsed.file, cfg.max_file_bytes).map_err(
+        |e| {
+            (
+                1u8,
+                format!("error: failed to read `{}`: {e}", parsed.file.display()),
+            )
+        },
+    )?;
     let file_name = parsed.file.display().to_string();
     let project_name = parsed
         .file
@@ -967,7 +1016,10 @@ fn execute_multitarget(parsed: &MultitargetArgs) -> Result<String, (u8, String)>
         "no_std_bytes": bundle.no_std_rs.len(),
         "no_std_present": bundle.no_std_rs.contains("#![no_std]"),
         "max_stack_bytes_ptr4": bundle.max_stack_bytes_ptr4,
-        "ptr4_within_16kib_budget": bundle.max_stack_bytes_ptr4 <= 16_384,
+        "target_derived_stack_bound_bytes": cfg.target_derived_stack_bound_bytes,
+        "stack_bound_label": "target-derived stack bound",
+        "ptr4_within_target_stack_bound": bundle.max_stack_bytes_ptr4 <= cfg.target_derived_stack_bound_bytes,
+        "ptr4_within_16kib_budget": bundle.max_stack_bytes_ptr4 <= cfg.target_derived_stack_bound_bytes,
         "openapi_3_1_bytes": bundle.openapi_json.len(),
         "protobuf_v3_bytes": bundle.protobuf_proto.len(),
         "typescript_dts_bytes": bundle.typescript_dts.len(),
@@ -1069,12 +1121,21 @@ fn parse_dst_args(args: &[String]) -> Result<Option<DstArgs>, String> {
 }
 
 fn execute_dst(parsed: &DstArgs) -> Result<(String, bool), (u8, String)> {
-    let src = std::fs::read_to_string(&parsed.file).map_err(|e| {
-        (
-            1u8,
-            format!("error: failed to read `{}`: {e}", parsed.file.display()),
-        )
-    })?;
+    execute_dst_with_config(parsed, AuditOpsLimitsConfig::default())
+}
+
+fn execute_dst_with_config(
+    parsed: &DstArgs,
+    cfg: AuditOpsLimitsConfig,
+) -> Result<(String, bool), (u8, String)> {
+    let src = gift_cli::read_file_to_string_bounded(&parsed.file, cfg.max_file_bytes).map_err(
+        |e| {
+            (
+                1u8,
+                format!("error: failed to read `{}`: {e}", parsed.file.display()),
+            )
+        },
+    )?;
     let file_name = parsed.file.display().to_string();
 
     let rep = gift_v1_frontend::spine_design_dst_verifier::verify_and_simulate_design_spine(
@@ -1527,6 +1588,9 @@ struct NostdCheckSummary {
     forbid_unsafe_verified: bool,
     nostd_attribute_verified: bool,
     max_stack_bytes_ptr4: usize,
+    target_derived_stack_bound_bytes: usize,
+    stack_bound_label: &'static str,
+    within_target_stack_bound: bool,
     within_16kib_stack_budget: bool,
     diagnostics: Vec<String>,
 }
@@ -1554,14 +1618,24 @@ fn parse_nostd_check_args(args: &[String]) -> Result<Option<NostdCheckArgs>, Str
 }
 
 fn execute_nostd_check(parsed: &NostdCheckArgs) -> Result<(String, bool), (u8, String)> {
+    execute_nostd_check_with_config(parsed, AuditOpsLimitsConfig::default())
+}
+
+fn execute_nostd_check_with_config(
+    parsed: &NostdCheckArgs,
+    cfg: AuditOpsLimitsConfig,
+) -> Result<(String, bool), (u8, String)> {
     let report = if parsed.inputs.len() == 1 && parsed.inputs[0].is_file() {
         let single_path = &parsed.inputs[0];
-        let source = std::fs::read_to_string(single_path).map_err(|e| {
-            (
-                1u8,
-                format!("error: failed to read `{}`: {e}", single_path.display()),
-            )
-        })?;
+        let source =
+            gift_cli::read_file_to_string_bounded(single_path, cfg.max_file_bytes).map_err(
+                |e| {
+                    (
+                        1u8,
+                        format!("error: failed to read `{}`: {e}", single_path.display()),
+                    )
+                },
+            )?;
         let file_name = single_path.display().to_string();
         gift_v1_frontend::spine_nostd_live_verifier::verify_live_rustc_nostd_and_rust0_source(
             "gift_nostd_check",
@@ -1584,11 +1658,13 @@ fn execute_nostd_check(parsed: &NostdCheckArgs) -> Result<(String, bool), (u8, S
         })?
     };
 
+    let within_target_stack_bound =
+        report.max_stack_bytes_ptr4 <= cfg.target_derived_stack_bound_bytes;
     let passed = report.rust0_lib_compiled_clean
         && report.nostd_lib_compiled_clean
         && report.forbid_unsafe_verified
         && report.nostd_attribute_verified
-        && report.within_16kib_stack_budget
+        && within_target_stack_bound
         && report.diagnostics.is_empty();
 
     let summary = NostdCheckSummary {
@@ -1599,7 +1675,10 @@ fn execute_nostd_check(parsed: &NostdCheckArgs) -> Result<(String, bool), (u8, S
         forbid_unsafe_verified: report.forbid_unsafe_verified,
         nostd_attribute_verified: report.nostd_attribute_verified,
         max_stack_bytes_ptr4: report.max_stack_bytes_ptr4,
-        within_16kib_stack_budget: report.within_16kib_stack_budget,
+        target_derived_stack_bound_bytes: cfg.target_derived_stack_bound_bytes,
+        stack_bound_label: "target-derived stack bound",
+        within_target_stack_bound,
+        within_16kib_stack_budget: within_target_stack_bound,
         diagnostics: report.diagnostics,
     };
 
@@ -1794,12 +1873,14 @@ fn execute_cross_crate(parsed: &CrossCrateArgs) -> Result<(String, bool), (u8, S
             Ok((json, all_three_engine_bit_exact))
         }
         CrossCrateMode::SingleFile(file_path) => {
-            let source = std::fs::read_to_string(file_path).map_err(|e| {
-                (
-                    1u8,
-                    format!("error: failed to read `{}`: {e}", file_path.display()),
-                )
-            })?;
+            let limits = AuditOpsLimitsConfig::default();
+            let source = gift_cli::read_file_to_string_bounded(file_path, limits.max_file_bytes)
+                .map_err(|e| {
+                    (
+                        1u8,
+                        format!("error: failed to read `{}`: {e}", file_path.display()),
+                    )
+                })?;
             let file_name = file_path.display().to_string();
             let receipt =
                 gift_v1_frontend::spine_cross_crate_kernel_bridge::verify_three_engine_cross_crate_closure(
@@ -1921,7 +2002,8 @@ fn handle_pareto(args: &[String]) -> ExitCode {
     let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
 
     if let Some(path) = file_path {
-        let src = match std::fs::read_to_string(&path) {
+        let limits = AuditOpsLimitsConfig::default();
+        let src = match gift_cli::read_file_to_string_bounded(&path, limits.max_file_bytes) {
             Ok(s) => s,
             Err(e) => {
                 write_stderr_line(&format!(
@@ -2038,7 +2120,11 @@ fn handle_bitwidth(args: &[String]) -> ExitCode {
         return GiftExitCode::UsageOrIo.to_exit_code();
     }
     let file_arg = &args[0];
-    let src = match std::fs::read_to_string(file_arg) {
+    let limits = AuditOpsLimitsConfig::default();
+    let src = match gift_cli::read_file_to_string_bounded(
+        std::path::Path::new(file_arg),
+        limits.max_file_bytes,
+    ) {
         Ok(s) => s,
         Err(e) => {
             write_stderr_line(&format!("error: failed to read `{file_arg}`: {e}"));

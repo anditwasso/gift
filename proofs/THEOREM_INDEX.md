@@ -1,7 +1,7 @@
 <!-- AUTO-GENERATED HEADER & COUNTS by scripts/gen_ssot_projections.py — DO NOT EDIT COUNTS MANUALLY -->
 # Gift 形式化定理与规范追溯索引
 
-> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **68** 个 Lean 4 叶子证明模块、**1923** 条形式化定理/引理（`1923` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
+> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **68** 个 Lean 4 叶子证明模块、**1925** 条形式化定理/引理（`1925` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
 
 本索引建立 `proofs/lean4/` 下全部 68 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。其中 `Gift59`–`Gift64` 的主要定理均在无限可行语言设计空间（$\forall L$）上基于形式化不可能性下界与选择性控制（Selective Control）约束证明，主定理不包含有限比较评分表。
 
@@ -9,21 +9,21 @@
 
 | 验证域 | 聚合模块 | 模块数量 | 定理数 | 覆盖规范范围 |
 | :--- | :--- | :---: | :---: | :--- |
-| Core | [`Gift/Core.lean`](lean4/Gift/Core.lean) | 14 | 386 | `SPEC-M1`, `SPEC-M2`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
+| Core | [`Gift/Core.lean`](lean4/Gift/Core.lean) | 14 | 387 | `SPEC-M1`, `SPEC-M2`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
 | Frontend | [`Gift/Frontend.lean`](lean4/Gift/Frontend.lean) | 9 | 255 | `SPEC-M1`, `SPEC-M6`, `SPEC-M7`, `SPEC-CONST-00` |
 | Semantics | [`Gift/Semantics.lean`](lean4/Gift/Semantics.lean) | 13 | 373 | `SPEC-M1`, `SPEC-M2`, `SPEC-M3`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
 | Distributed | [`Gift/Distributed.lean`](lean4/Gift/Distributed.lean) | 9 | 293 | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
 | Security | [`Gift/Security.lean`](lean4/Gift/Security.lean) | 7 | 183 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
-| Wall2 | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 8 | 229 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
+| Wall2 | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 8 | 230 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
 | Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 8 | 204 | `SPEC-M1..M8`, `SPEC-CONST-00` |
-| **合计** | [`Gift.lean`](lean4/Gift.lean) | **68** | **1923** | **全规范闭环覆盖** |
+| **合计** | [`Gift.lean`](lean4/Gift.lean) | **68** | **1925** | **全规范闭环覆盖** |
 
-## 1. Core（核心演算、所有权与类型论基础，14 模块，386 定理）
+## 1. Core（核心演算、所有权与类型论基础，14 模块，387 定理）
 
 | 编号 | 模块名称 | 定理数 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :---: | :--- | :--- |
 | 01 | [`Gift01_CoreSoundness`](lean4/Gift/Core/Gift01_CoreSoundness.lean) | 31 | 核心演算 $\lambda_{\text{Gift}}$ 进展性、保持性与类型健全性 | `SPEC-M1`, `SPEC-CONST-00` |
-| 03 | [`Gift03_Mvs2aOwnershipPerceus`](lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean) | 26 | MVS-2A 非词法借用所有权与 Perceus 引用计数复用安全 | `SPEC-M2` |
+| 03 | [`Gift03_Mvs2aOwnershipPerceus`](lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean) | 27 | MVS-2A 非词法借用所有权与 Perceus 引用计数复用安全 | `SPEC-M2` |
 | 11 | [`Gift11_CoherenceOrphanRuleAndWire`](lean4/Gift/Core/Gift11_CoherenceOrphanRuleAndWire.lean) | 20 | 协议实现一致性、孤儿规则与线格式确定性 | `SPEC-M1`, `SPEC-M6` |
 | 16 | [`Gift16_ErgonomicsAndLanguagePitfallFixes`](lean4/Gift/Core/Gift16_ErgonomicsAndLanguagePitfallFixes.lean) | 52 | 语言人机工程不变量与已知语言陷阱消除证明 | `SPEC-M1`, `SPEC-CONST-00` |
 | 36 | [`Gift36_CoreM0DoubleBufferAndBumpArena`](lean4/Gift/Core/Gift36_CoreM0DoubleBufferAndBumpArena.lean) | 7 | `core_m0` 双缓冲切换安全与 Bump Arena 区域内存释放 | `SPEC-M2` |
@@ -95,7 +95,7 @@
 | 35 | [`Gift35_ObservabilityObsSafeCardinality`](lean4/Gift/Security/Gift35_ObservabilityObsSafeCardinality.lean) | 5 | 可观测性 `ObsSafe` 防泄露属性与指标基数有界性 | `SPEC-M5` |
 | 44 | [`Gift44_MerkleTreeBlake3AndSlsaBinding`](lean4/Gift/Security/Gift44_MerkleTreeBlake3AndSlsaBinding.lean) | 16 | BLAKE3 Merkle 树抗碰撞承诺与 SLSA 构建溯源绑定 | `SPEC-M5`, `SPEC-M6` |
 
-## 6. Wall2（证明承载内核与自动验证证书，8 模块，229 定理）
+## 6. Wall2（证明承载内核与自动验证证书，8 模块，230 定理）
 
 | 编号 | 模块名称 | 定理数 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :---: | :--- | :--- |
@@ -104,7 +104,7 @@
 | 31 | [`Gift31_MarcoMusAndWitnessSoundness`](lean4/Gift/Wall2/Gift31_MarcoMusAndWitnessSoundness.lean) | 36 | MARCO 极小不可满足子集（MUS）与反例见证正确性 | `SPEC-M8` |
 | 40 | [`Gift40_ChcFixedPointAndAssumeGuarantee`](lean4/Gift/Wall2/Gift40_ChcFixedPointAndAssumeGuarantee.lean) | 25 | Knaster-Tarski CHC 最小不动点与假设-保证循环归纳 | `SPEC-M8` |
 | 54 | [`Gift54_Wall2Rust0AndEvidenceLattice`](lean4/Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean) | 20 | Wall 2 `Rust-0` 目标降级与证据格（Evidence Lattice）单调性 | `SPEC-M8`, `SPEC-M6` |
-| 63 | [`Gift63_Hop4_MachineWall2ParetoAndFullChain`](lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean) | 37 | Hop 4 机器执行与 Wall 2 全链（`G-13` 比特级确定性回放、`G-14` Wall 2 证书健全性与 Zone C 防火墙、`G-15` 加权燃料终止与 16 KiB 静态栈上界、`G-16` 基于双墙 TCB 分离下界的全域 $\forall L$ Pareto 最优性 `hop4_g16_pareto_optimal`） | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
+| 63 | [`Gift63_Hop4_MachineWall2ParetoAndFullChain`](lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean) | 38 | Hop 4 机器执行与 Wall 2 全链（`G-13` 比特级确定性回放、`G-14` Wall 2 证书健全性与 Zone C 防火墙、`G-15` 加权燃料终止与 16 KiB 静态栈上界、`G-16` 基于双墙 TCB 分离下界的全域 $\forall L$ Pareto 最优性 `hop4_g16_pareto_optimal`） | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
 | 66 | [`Gift66_OptimizerAndLspSoundness`](lean4/Gift/Wall2/Gift66_OptimizerAndLspSoundness.lean) | 22 | `Gift66_OptimizerAndLspSoundness` 形式化证明模块 | `SPEC-M1..M8` |
 | 67 | [`Gift67_SemanticLiftingAndSourceMapSoundness`](lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean) | 27 | `Gift67_SemanticLiftingAndSourceMapSoundness` 形式化证明模块 | `SPEC-M1..M8` |
 

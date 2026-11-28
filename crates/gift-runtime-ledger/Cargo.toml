@@ -43,3 +43,6 @@ sota-wheels = [
     "dep:subtle",
     "dep:tonic",
 ]
+
+[lints]
+workspace = true

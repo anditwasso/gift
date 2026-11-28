@@ -25,3 +25,6 @@ path = "src/main.rs"
 # Wall 2 TCB 硬规则：严格仅保留 {syn, sha2}（纯 SHA-256）；严禁 blake3 / serde / toml / num-bigint / tokio / clap
 syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "visit", "clone-impls", "extra-traits"] }
 sha2 = "0.11.2"
+
+[lints]
+workspace = true

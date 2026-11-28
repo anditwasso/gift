@@ -7,12 +7,12 @@
 
 //! Standalone CLI entry point for the Gift Wall 2 verifier (`gift-verifier`).
 //!
-//! Verifies emitted Rust-0 `.rs` artifacts against static AST and stack-frame
-//! bounds and optionally checks bound `GFC1 v2` proof certificates and source
-//! or binary digests.
+//! Verifies emitted Rust-0 `.rs` artifacts against static AST and target-derived
+//! stack-frame bounds and optionally checks bound `GFC1 v2` proof certificates
+//! and source or binary digests.
 
-use gift_verifier::rust0_ast_verifier::{CORE_M0_MAX_STACK_BYTES, Rust0Config};
-use gift_verifier::{Wall2Error, verify_wall2_bundle};
+use gift_verifier::rust0_ast_verifier::{Rust0Config, TargetStackPolicy};
+use gift_verifier::{Wall2Error, verify_wall2_bundle_with_receipt};
 use std::env;
 use std::fs::File;
 use std::io::Read;
@@ -28,7 +28,7 @@ struct CliArgs {
     bin_path: Option<PathBuf>,
     strict: bool,
     forbid_heap_alloc: bool,
-    max_stack: usize,
+    stack_policy: TargetStackPolicy,
 }
 
 fn main() -> ExitCode {
@@ -37,7 +37,7 @@ fn main() -> ExitCode {
         Err(msg) => {
             eprintln!("error: {msg}");
             eprintln!(
-                "usage: gift-verifier --rust0 <file.rs> [--cert <file.gfc1>] [--gift-src <file.gift>] [--bin <artifact>] [--strict] [--forbid-heap-alloc] [--max-stack <bytes>]"
+                "usage: gift-verifier --rust0 <file.rs> [--cert <file.gfc1>] [--gift-src <file.gift>] [--bin <artifact>] [--strict] [--forbid-heap-alloc] [--thread-stack-bytes <bytes>] [--max-stack-bytes <bytes>]"
             );
             return ExitCode::from(2);
         }
@@ -71,12 +71,9 @@ fn main() -> ExitCode {
         Err(code) => return code,
     };
 
-    let cfg = Rust0Config {
-        max_stack_bytes: args.max_stack,
-        forbid_heap_alloc: args.forbid_heap_alloc,
-    };
+    let cfg = Rust0Config::with_stack_policy(args.stack_policy, args.forbid_heap_alloc);
 
-    match verify_wall2_bundle(
+    match verify_wall2_bundle_with_receipt(
         &rust0_src,
         cfg,
         cert_bytes.as_deref(),
@@ -84,12 +81,12 @@ fn main() -> ExitCode {
         bin_bytes.as_deref(),
         args.strict,
     ) {
-        Ok(report) => {
+        Ok((report, receipt)) => {
             println!(
                 "WALL2 PASS: fns={} max_stack={}B/{}B cert_verified={} symbol={}",
                 report.verified_functions,
                 report.max_estimated_stack_bytes,
-                args.max_stack,
+                receipt.effective_max_stack_bytes(),
                 report.cert_verified,
                 report.fn_symbol.as_deref().unwrap_or("-")
             );
@@ -165,7 +162,7 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut bin_path: Option<PathBuf> = None;
     let mut strict = false;
     let mut forbid_heap_alloc = false;
-    let mut max_stack = CORE_M0_MAX_STACK_BYTES;
+    let mut stack_policy = TargetStackPolicy::embedded_core_m0();
 
     while let Some(flag) = iter.next() {
         match flag.as_str() {
@@ -191,11 +188,22 @@ fn parse_args() -> Result<CliArgs, String> {
             }
             "--strict" => strict = true,
             "--forbid-heap-alloc" => forbid_heap_alloc = true,
-            "--max-stack" => {
-                let raw = iter.next().ok_or("--max-stack requires a byte count")?;
-                max_stack = raw
+            "--thread-stack-bytes" => {
+                let raw = iter
+                    .next()
+                    .ok_or("--thread-stack-bytes requires a byte count")?;
+                stack_policy.target_thread_stack_bytes = raw
                     .parse::<usize>()
-                    .map_err(|_| format!("invalid --max-stack value: {raw}"))?;
+                    .map_err(|_| format!("invalid --thread-stack-bytes value: {raw}"))?;
+            }
+            "--max-stack-bytes" | "--max-stack" => {
+                let raw = iter
+                    .next()
+                    .ok_or("--max-stack-bytes requires a byte count")?;
+                let parsed = raw
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid {flag} value: {raw}"))?;
+                stack_policy.configured_max_step_stack_bytes = Some(parsed);
             }
             other => return Err(format!("unknown argument `{other}`")),
         }
@@ -209,6 +217,6 @@ fn parse_args() -> Result<CliArgs, String> {
         bin_path,
         strict,
         forbid_heap_alloc,
-        max_stack,
+        stack_policy,
     })
 }

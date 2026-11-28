@@ -18,7 +18,7 @@ axis: Physical-Determinism
 在 `unified_lexer.rs` 中固化恰好 **3 条确定性续行律**：
 1. **括号抑换行律**：`(...)` 与 `[...]` 内的所有换行符不产生语句终结或缩进事件。
 2. **算符自动续行律**：行尾出现中缀二元运算符、`|>`、`=>`、`=`、`,`，或下一行首个非空白词元以 `|>` 开头时，自动续接为同一逻辑语句。
-3. **确定性终结与禁混写律**：其余换行一律确定性终结语句；严禁在同一控制头部混用单行 `:` 表达式与多行缩进块（如 `when a: x` 后紧接缩进兄弟行，硬报 `E-SYN-MIXED-BLOCK-MODE`）。永久禁用多行 `;`。
+3. **确定性终结与禁混写律**：其余换行一律确定性终结语句；严禁在同一控制头部混用单行 `:` 表达式与多行缩进块（如 `when a: x` 后紧接缩进兄弟行，历史诊断码为 `E-SYN-MIXED-BLOCK-MODE`；经 [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)/[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 锁定唯一 `{ ... }` 块定界后，统一由 `E-SYN-BLOCK-BRACE-ONLY` 替代）。永久禁用多行 `;`。
 
 ## 被否决方案与最小反例
 - **否决方案 A（Go 式隐式 ASI）**：最小反例 `orders\n  |> filter(_.active)` —— Go 规则因第一行末是标识符而提前插入分号，导致第二行 `|>` 报孤立算符语法错误。

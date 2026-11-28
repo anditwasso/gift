@@ -88,7 +88,7 @@ Stage 1 负责将业务需求、系统不变量、物理量纲与非功能性预
    - 面对需求欠约束、歧义边界、尚未裁决的策略分支或外部提升器无法静态确证的逻辑片段，作者或代理 **MUST** 发射带唯一标识与原因说明的 `decide("<ID>: <reason>")` 类型化空洞，**MUST NOT** 静默省略边界条件或臆测业务规则；
    - 任何包含未闭合 `decide("...")` 空洞的模块自动处于 `Draft` 证据等级。
 4. **`gift.toml` 资源与 SLO 预算声明**：
-   - 工作区清单 `gift.toml` **MUST** 集中声明静态资源预算（如 Zone A 调用图栈深上限 `<= 16 KiB`、有界集合容量上界、外部依赖与效应能力白名单）以及运行期 SLO 预算（尾延迟分位上限、错误率阈值、吞吐下界与回滚触发窗口）；
+   - 工作区清单 `gift.toml` **MUST** 集中声明静态资源预算（如 Zone A 调用图栈深上限 `<= target.thread_stack_bytes / 4`，嵌入式 64 KiB 目标默认 `16 KiB`、有界集合容量上界、外部依赖与效应能力白名单）以及运行期 SLO 预算（尾延迟分位上限、错误率阈值、吞吐下界与回滚触发窗口）；
    - 资源与 SLO 预算 **MUST** 采用整数定点数或显式时长字面量表达，确保跨平台确定性解析。
 
 ### 2.2 `RequirementId -> ConstraintId` 双向追踪（`giftc spec-trace`）
@@ -114,7 +114,7 @@ Stage 2 是 Gift 闭环主循环的唯一真值仲裁器。所有由人类或 AI
    - 前端依据 [`M4_SEMANTICS_TYPES_PROOFS.md`](./M4_SEMANTICS_TYPES_PROOFS.md) 执行确定性类型检查、量纲代数组合检查、代数效应闭包检查以及 MVS-2A 值语义所有权与借用推断，静态拦截空指针、量纲失配、未声明副作用与悬垂引用。
 2. **Wall 2 独立极小 TCB 核验（`GFC1` + `rust0_ast_verifier`）**：
    - 依据 [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](./RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)，独立验证器 `crates/gift-verifier/` 直接校验前端产出的 `GFC1` 证明证书与生成的 Rust-0 `.rs` 文本，将前端、优化器与外部求解器移出可信计算基（TCB）；
-   - `rust0_ast_verifier` **MUST** 静态拦截 `unsafe`、无界 `while`/`loop`、递归调用环、`HashMap`/`HashSet`、自定义宏、显式生命周期 `'a`、`dyn Trait`、裸下标索引及 `unwrap`/`expect`/`panic!`，并沿无环调用图验证最坏栈深严格满足 `<= 16 KiB`（未知外部类型失效封闭报 `E-W2-UNKNOWN-TYPE-SIZE`）。
+   - `rust0_ast_verifier` **MUST** 静态拦截 `unsafe`、无界 `while`/`loop`、递归调用环、`HashMap`/`HashSet`、自定义宏、显式生命周期 `'a`、`dyn Trait`、裸下标索引及 `unwrap`/`expect`/`panic!`，并沿无环调用图验证最坏栈深严格满足目标派生栈界（未知外部类型失效封闭报 `E-W2-UNKNOWN-TYPE-SIZE`）。
 3. **SMT 求解器组合核验（SMT Portfolio）**：
    - 对 `always`/`keep`/`never` 不变量、算术防溢出条件与循环秩终止证明，调用内置轻量可判定求解器及外部 SMT-LIB2 求解器（Z3/cvc5）执行验证；
    - 求解器给出的反例模型经双向 SourceMap 拉回为源码级反例诊断（可靠性锚定于 `Gift67`），求解超时或不可判定实例 **MUST** 诚实降级并报告 `ResourceLimit` / 未知结果，**MUST NOT** 静默放行。
@@ -140,9 +140,9 @@ $$\text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap_{g \in \text{callees}(f)} \te
 | **`Dst`** | 在 `Guarded` 之上，0 个未闭合 `decide()` 空洞，且通过确定性仿真测试（`@dst` / `gift-vm` 故障注入或双轨差分影子对拍） | **拒绝（FAIL）** | **强制最低底线（PASS）** | 允许（PASS，不降级） |
 | **`Proven`** | 0 个未闭合 `decide()` 空洞，全部不变式经静态/SMT 证明放电，且独立通过 Wall 2（`GFC1` + `rust0_ast_verifier`）全量核验 | **强制最低底线（PASS）** | 允许（PASS） | 允许（PASS） |
 
-1. **Zone A 强制 `Proven`**：所有归属 Zone A（`core_m0` 确定性纯核）的模块在合入与发布时 **MUST** 达到 `Proven`，且禁止直接调用证据等级低于 `Proven` 的函数。
-2. **Zone B 强制 `Dst`**：所有归属 Zone B（效应编排、持久 CPS 与事务协调）的模块 **MUST** 达到至少 `Dst`，其中被 Zone B 调用的 Zone A 纯核子模块仍须独立满足 `Proven`，且生产发布构建中 **MUST** 保持 0 个未闭合 `decide()` 空洞。
-3. **Zone C 强制 `Guarded`**：所有归属 Zone C（外部 FFI、系统驱动与不透明生态适配器）的模块 **MUST** 达到至少 `Guarded`，并在 TCB 审计清单中显式登记信任边界；除非另有形式化证明支撑，**MUST NOT** 标注为 `Proven` 或 `Dst`。
+1. **Zone A 强制 `Proven`**：所有归属 Zone A（`core_m0` 确定性纯核）的模块在合入与发布时 **MUST** 达到 `Proven`，且禁止直接调用证据等级低于 `Proven` 的函数（默认需求覆盖率门槛 `10000` bps / 100.00%）。
+2. **Zone B 强制 `Dst`**：所有归属 Zone B（效应编排、持久 CPS 与事务协调）的模块 **MUST** 达到至少 `Dst`（默认需求覆盖率门槛 `8000` bps / 80.00%），其中被 Zone B 调用的 Zone A 纯核子模块仍须独立满足 `Proven`，且生产发布构建中 **MUST** 保持 0 个未闭合 `decide()` 空洞。
+3. **Zone C 强制 `Guarded`**：所有归属 Zone C（外部 FFI、系统驱动与不透明生态适配器）的模块 **MUST** 达到至少 `Guarded`（默认需求覆盖率门槛 `5000` bps / 50.00%），并在 TCB 审计清单中显式登记信任边界；除非另有形式化证明支撑，**MUST NOT** 标注为 `Proven` 或 `Dst`。
 4. **唯一闸门原则**：`giftc evidence-gate` 的确定性退出码与签名证据清单构成代码合入（Merge Gate）与版本发布（Release Gate）的唯一必要充分技术闸门；任何人工审批均 **MUST NOT** 绕过 Zone A/B/C 的最低证据格底线。
 
 ## 4. Stage 3：分区实现与人机协同（Zone-Isolated & AI-Assisted Implementation）
@@ -153,7 +153,7 @@ Stage 3 规定三区架构下的代码实现分工、仓内可执行 Agent Skill
 
 1. **Zone A（编译器自动降级零分配 Rust-0）**：
    - 人类与 AI 在 Zone A 中仅编写声明式领域意图（`type`/`unit`/`fn` 与 `always`/`keep`/`never`），**MUST NOT** 手写内存生命周期标注、显式堆分配或 `unsafe` 代码；
-   - 编译器自动完成 MVS-2A 所有权推断、Perceus 原地复用、受检算术（`checked_*`）与单主干降级，生成满足 `#![forbid(unsafe_code)]`、零堆分配、零 Panic、静态栈深 `<= 16 KiB` 的 Rust-0 目标代码，并交由 Wall 2 独立复验。
+   - 编译器自动完成 MVS-2A 所有权推断、Perceus 原地复用、受检算术（`checked_*`）与单主干降级，生成满足 `#![forbid(unsafe_code)]`、零堆分配、零 Panic、满足目标派生静态栈界的 Rust-0 目标代码，并交由 Wall 2 独立复验。
 2. **Zone B（效应编排、持久 CPS 与事务恢复）**：
    - 负责跨 `port` 编排、异步/持久 CPS 状态机降级与分布式事务协调；
    - 统一采用四态恢复结果格 `Outcome<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`）与 Belnap 四值断连语义（在 `UnknownDisconnect` 态下 **MUST NOT** 执行盲目自动冲正或重复扣款，仅允许只读探针收敛状态）。
@@ -221,12 +221,150 @@ Stage 4 将生产运行与影子验证中暴露的所有真实世界偏差转化
    - 闭环工程三条核心 CLI 子命令已落地实现：`giftc spec-trace`（`RequirementId -> ConstraintId` 追踪矩阵与域分离 SHA-256 指纹）、`giftc evidence-gate`（三区证据格准入与回滚建议闸门）与 `giftc feedback-ingest`（运行态异常结构化回写最小回归用例、候选约束补丁与 `decide("INCIDENT-...")` 审批空洞），底层引擎见 `crates/gift-v1-frontend/src/analysis/p1_closed_loop_feedback.rs`；
    - Wall 2 独立验证器 `crates/gift-verifier/src/rust0_ast_verifier.rs` 与 `GFC1` 证书边界；
    - `GFTREC01` 线格式规范（[`wire_formats.schema.json`](./ref/wire_formats.schema.json)）、离线重放与双轨差分影子对拍原型（`compare-repo`）；
-   - 单一装配根生成器（`compose-root` / `HostPortAdapter`）、6 个仓内可执行 Agent Skill（`.agents/skills/`）及 15 项 SSOT 静态门禁（`scripts/check_ssot.py`）。
+   - 单一装配根生成器（`compose-root` / `HostPortAdapter`）、6 个仓内可执行 Agent Skill（`.agents/skills/`）及 SSOT 静态门禁（`scripts/check_ssot.py`）。
 2. **持续演进中的生产生态集成面**：
    - 面向生产环境的可观测性遥测采集适配器、自动化流量切回编排器与全量跨仓追踪联动将随主干版本迭代逐步合入，上述 3 条核心 CLI 命令的输入输出契约与诊断码已由本规范与 `diagnostics.json` 冻结。
 3. **不可突破的理论与物理边界**：
    - 受停机问题与 Rice 定理制约，Stage 2 无法对任意图灵完备程序或外部黑盒实现全自动等价判定；
    - 受 Law 3（外部世界与需求漂移）制约，形式化证明仅保证实现满足已声明的 Stage 1 约束，无法替代人类对业务目标演进与外部契约漂移的主权裁决；因此 Stage 4 的持续观测、自动回滚与 `decide("INCIDENT-...")` 人工审批环是永久必需的系统组件。
+
+## 7. 端到端闭环操作手册与回滚止损协议（CLI 契约与实操示例）
+
+所有闭环 CLI 子命令通过 `--json` 输出统一规范信封 `gift.cli.envelope.v1`，并遵循确定性进程退出码（完整命令行参数见 [`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)）：
+
+| 退出码 | 常量 | 含义 |
+| :---: | :--- | :--- |
+| `0` | `GiftExitCode::Ok` | 命令执行成功，全部验证与证据门禁通过 |
+| `1` | `GiftExitCode::Failure` | 领域校验、证据闸门阻断（`block`/`rollback_recommended`）或事件格式错误 |
+| `2` | `GiftExitCode::UsageOrIo` | CLI 参数错误、文件不可读、超过 `16 MiB` 输入上限或非法输出路径/符号链接 |
+
+### 7.1 Stage 1–3 实操示例（`vault.gift`：`spec-trace` → `evidence-gate` → `build`）
+
+保存如下 Zone A 单元为 `vault.gift`：
+
+```gift
+// @req(REQ-VAULT-01)
+// @evidence(proven)
+type LedgerVault {
+    balance: Int
+    daily_limit: Int
+    always balance >= 0
+    always daily_limit >= 0
+    never balance < 0
+
+    fn withdraw(amount: Int) -> Outcome<Int, Text> {
+        when amount <= 0 {
+            .Fail("non_positive_amount")
+        } else {
+            when amount <= balance {
+                .Ok(balance - amount)
+            } else {
+                .Fail("insufficient_balance")
+            }
+        }
+    }
+}
+```
+
+依次执行 Stage 1–3 闭环命令：
+
+```bash
+# Stage 1: 提取确定性 RequirementId -> Declaration -> Constraint -> DecideHole -> EvidenceLevel 矩阵
+giftc spec-trace vault.gift --json
+
+# Stage 2: 静态检查与三区证据闸门（Zone A 默认要求 proven 且 10000 bps 覆盖率、0 未决空洞）
+giftc check vault.gift --json
+giftc evidence-gate vault.gift --zone-a-min proven --json
+
+# Stage 3: 发射 #![forbid(unsafe_code)] 零分配 Rust-0 Crate，并可选执行独立 Wall 2 核验与可复现构建证明
+giftc build vault.gift --out ./build/vault_crate
+giftc verify ./build/vault_crate/proof.gfc1.json
+giftc repro ./build/vault_crate --epoch 1764200000
+```
+
+`giftc evidence-gate` 放行时的典型输出（退出码 `0`）：
+
+```json
+{
+  "schema": "gift.cli.envelope.v1",
+  "ok": true,
+  "command": "evidence-gate",
+  "data": {
+    "source_name": "vault.gift",
+    "zone": "zone_a",
+    "decision": "allow",
+    "passed": true,
+    "achieved_evidence": "proven",
+    "required_evidence": "proven",
+    "open_hole_count": 0,
+    "incident_hole_count": 0,
+    "coverage_bps": 10000,
+    "violations": [],
+    "rollback_advice": {
+      "should_rollback": false,
+      "reason": "all zone evidence and zero-hole checks passed",
+      "target_action": "proceed_with_release"
+    }
+  },
+  "diagnostics": []
+}
+```
+
+门禁失败（退出码 `1`）时，`data.violations` 与顶层 `diagnostics` 同步发射规范诊断码：`E-GATE-OPEN-DECIDE-HOLE`、`E-GATE-INCIDENT-HOLE-OPEN`、`E-GATE-EVIDENCE-INSUFFICIENT`、`E-GATE-COVERAGE-LOW`、`E-GATE-MISSING-REQ`。
+
+### 7.2 Stage 4 `FeedbackEvent` 事件表、证据升级律与 `feedback-ingest` 示例
+
+`giftc feedback-ingest` 支持 5 类结构化事件 `kind` 及对应诊断码与基线升级证据等级：
+
+| `kind` | 规范诊断码 | 基线要求证据等级 |
+| :--- | :--- | :---: |
+| `incident_replay` | `E-LOOP-INCIDENT-REPLAY` | `dst` |
+| `shadow_divergence` | `E-LOOP-SHADOW-DIVERGENCE` | `dst` |
+| `contract_drift` | `E-LOOP-CONTRACT-DRIFT` | `dst` |
+| `slo_breach` | `E-LOOP-SLO-BREACH` | `guarded` |
+| `rollback_trigger` | `E-LOOP-ROLLBACK-TRIGGER` | `proven` |
+
+> **证据单调升级律**：若事件的 `current_evidence` 已达到或高于基线等级，`feedback-ingest` 将目标证据等级上调一级（最高饱和于 `proven`）。
+
+输入 `incident_2026_0042.json` 并执行回写：
+
+```json
+{
+  "event_id": "2026-0042",
+  "kind": "incident_replay",
+  "target_unit": "LedgerVault",
+  "target_symbol": "withdraw",
+  "trigger_field": "amount",
+  "observed_value": "500001",
+  "expected_predicate": "amount <= daily_limit",
+  "current_evidence": "dst",
+  "requirement_id": "REQ-VAULT-01",
+  "trace_seed": 42019,
+  "summary": "Withdrawal exceeded daily_limit during replay seed 42019"
+}
+```
+
+```bash
+giftc feedback-ingest incident_2026_0042.json --out-dir ./feedback_out --json
+```
+
+命令退出码：`0`（事件校验通过、计算确定性 SHA-256 指纹并在 `--out-dir` 下安全写出 `<stem>_regression.gift` 与 `<stem>_constraint.patch.gift`）；`1`（非法 JSON 或字段校验失败 `E-LOOP-INVALID-EVENT`）；`2`（缺少 `<event.json>`、输入超 `16 MiB` 或 `--out-dir` 含 `..` 路径穿越/符号链接 `E-IO-PATH` / `E-IO-SYMLINK`）。
+
+### 7.3 回滚止损协议（`rollback_recommended` 触发条件与恢复步骤）
+
+对 `feedback-ingest` 生成的含 `decide("INCIDENT-...")` 回归文件运行 `giftc evidence-gate ./feedback_out/2026-0042_regression.gift --zone-a-min proven --json` 时，`evaluate_evidence_gate` 在满足以下任一条件时将裁决由 `block` 升级为 `rollback_recommended`（`should_rollback: true`，退出码 `1`）：
+
+1. 存在至少一个未闭合的 `decide("INCIDENT-...")` 事故审批空洞（`incident_hole_count > 0`）；
+2. Zone A 模块存在任意证据缺口（`achieved_evidence < required_evidence`，级差 `>= 1`）；
+3. 任意分区存在两级及以上严重证据缺口（`required.rank() - achieved.rank() >= 2`）。
+
+**五步止损恢复规程**：
+
+1. **立即冻结前向发布**：CI 收到退出码 `1` 且 `decision: "rollback_recommended"` 时中止灰度与发布。
+2. **执行 `rollback_advice.target_action`**：将生产流量回切至最近一个满足 `required_evidence` 的已认证版本（Zone A 为 `rollback_to_last_proven_verified_release`）。
+3. **将约束补丁合入 Stage 1**：将 `always amount <= daily_limit` 与 `never amount == 500001` 并入 `vault.gift`，收紧 `withdraw` 守卫并归档回归用例。
+4. **人工主权闭合审批空洞**：经工程评审签核不变式变更后，移除 `decide("INCIDENT-2026-0042: ...")`。
+5. **重跑 Stage 1 → Stage 2 → Stage 3**：确认 `spec-trace` 达 `10000` bps 覆盖率、`evidence-gate` 返回 `decision: "allow"`（退出码 `0`）且 `build` 产出更新后的 Rust-0 Crate 后再重新发布。
 
 ## 知识图谱关联边
 
@@ -242,3 +380,5 @@ Stage 4 将生产运行与影子验证中暴露的所有真实世界偏差转化
 - `[refines]` $\to$ [`INFORMATION_REPRESENTATION_STANDARD.md`](./INFORMATION_REPRESENTATION_STANDARD.md)
 - `[references]` $\to$ [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md)
 - `[references]` $\to$ [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](../guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)
+- `[references]` -> [`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)
+- `[references]` -> [`QUICKSTART_HUMAN_5MIN.md`](../guides/QUICKSTART_HUMAN_5MIN.md)

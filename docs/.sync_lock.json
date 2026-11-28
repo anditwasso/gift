@@ -1,11 +1,11 @@
 {
   "schema": "gift.ssot-sync-lock/1",
-  "total_specs": 18,
-  "total_lean_modules": 78,
-  "total_theorems": 1932,
+  "total_specs": 17,
+  "total_lean_modules": 68,
+  "total_theorems": 1909,
   "total_crates": 11,
   "total_gates": 16,
-  "total_adrs": 17,
+  "total_adrs": 19,
   "total_svgs": 24,
   "total_archive_docs": 1,
   "host_lean_available": false,
@@ -14,7 +14,7 @@
       "spec_file": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
       "status": "frozen",
       "cell": "I1-I5->O1-O4/All",
-      "spec_blake3": "6e70568c63497654ba14e5cf2a578189ea4b96da92b70771a3e526ab7cc1344c",
+      "spec_blake3": "5b64498bfd0dd0e920b3eda23db1fe588c521796cdbafea4f00b4884f9d7be84",
       "lean_files": [
         "proofs/lean4/Gift/Frontend/Gift56_Complete44LL1AndShannonProof.lean",
         "proofs/lean4/Gift/Integration/Gift13_UnifiedCrossFeatureSoundness.lean",
@@ -34,7 +34,7 @@
       "spec_file": "docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md",
       "status": "frozen",
       "cell": "I1,I3,I4->O1,O3/Honest-Boundary+Decidability",
-      "spec_blake3": "564098abad22367447731f62270fd380ba333525871751ea57c300a7195ed0e9",
+      "spec_blake3": "f9fd8f38b43cce98c291c0da737d19698cd22ec800c5a00296cadca0331a06ff",
       "lean_files": [
         "proofs/lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean"
       ],
@@ -50,7 +50,7 @@
       "spec_file": "docs/spec/README.md",
       "status": "active",
       "cell": "I1..I5->O4/Spec-Index",
-      "spec_blake3": "73efc240a664b56039e777194364da56da3e685cde1f58389e61ea0825fc9f02",
+      "spec_blake3": "56726c4863e15ffacc7a4ac59b75dc10f6eb62e0cb689c5697f6d53473cdd5e6",
       "lean_files": [
         "proofs/lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean"
       ],
@@ -58,7 +58,7 @@
       "rust_files": [
         "crates/gift-cli/src/lib.rs"
       ],
-      "rust_blake3": "f4da9dd5ce96914292a5206575d3a5e25276e19a6d03c4c356320fee21e5cbf7",
+      "rust_blake3": "145612bdc3ea4972e385056d3dcb6d01e1ef4a4372c308604b5727a48b540cf7",
       "theorem_count": 38,
       "sync_state": "IN_SYNC"
     },
@@ -74,7 +74,7 @@
       "rust_files": [
         "crates/gift-cli/src/ssot/ssot_sync.rs"
       ],
-      "rust_blake3": "03716598a3700d3e55f5449abe213e1250f0b5291824684c5aab866cad415593",
+      "rust_blake3": "21b82f97ae327a7cccd783472956939332c5857725fdcc66c0e604da46905c75",
       "theorem_count": 20,
       "sync_state": "IN_SYNC"
     },
@@ -90,7 +90,7 @@
       "rust_files": [
         "crates/gift-cli/src/ssot/ssot_sync.rs"
       ],
-      "rust_blake3": "03716598a3700d3e55f5449abe213e1250f0b5291824684c5aab866cad415593",
+      "rust_blake3": "21b82f97ae327a7cccd783472956939332c5857725fdcc66c0e604da46905c75",
       "theorem_count": 34,
       "sync_state": "IN_SYNC"
     },
@@ -184,7 +184,7 @@
       "spec_file": "docs/spec/M3_SCOPE_MODULE_EDITION.md",
       "status": "frozen",
       "cell": "I1,I5->O1,O3/Safety+Pareto",
-      "spec_blake3": "1b86368c8d5487c31319693647e51fdddbc7378b361e7ee8919fa890c6877b39",
+      "spec_blake3": "ed176d9e9028fea943993e513a3c261b531b706af9c15ebe9515cd778d1c23a5",
       "lean_files": [
         "proofs/lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean",
         "proofs/lean4/Gift/Core/Gift11_CoherenceOrphanRuleAndWire.lean",
@@ -194,7 +194,7 @@
         "proofs/lean4/Gift/Security/Gift19_SupplyChainCapabilitySandbox.lean",
         "proofs/lean4/Gift/Semantics/Gift33_BidirectionalSchemaLensMigration.lean"
       ],
-      "lean_blake3": "df37777c8a9a0b7336eec8f33f75ea9b5b8a0bf8291cd3799b922ca2d38140f8",
+      "lean_blake3": "59bd898d0da04542118b8ccfeb84499a8ab65746d6ecc128d6575cc3e04b29d6",
       "rust_files": [
         "crates/gift-ops/src/pkg_resolver.rs",
         "crates/gift-runtime-ledger/src/causal/workspace_governance.rs",
@@ -212,15 +212,15 @@
         "crates/gift-v1-frontend/src/workspace/workspace_builder.rs",
         "crates/gift-v1-frontend/src/workspace/workspace_manifest.rs"
       ],
-      "rust_blake3": "9021056deab1d19324b1acd9f29c6621773f14c488d4cbfbf0305da95ed891d4",
-      "theorem_count": 125,
+      "rust_blake3": "32642593ba9e450e76ee1d4cc63ed4051375dd10295c52d279f12a47ffee60ea",
+      "theorem_count": 126,
       "sync_state": "IN_SYNC"
     },
     "SPEC-M4": {
       "spec_file": "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md",
       "status": "frozen",
       "cell": "I1,I3,I4->O1,O2,O3/Safety+Liveness+Hyperproperty",
-      "spec_blake3": "ba9d6c8575a767915f2345efbfb4a0dcff03d825ead4f9ed4f63a13475c49f90",
+      "spec_blake3": "7c1a52f35618a466de096033e63d79c3c4b6bb90e3e78d617fdf50263ccc6e3c",
       "lean_files": [
         "proofs/lean4/Gift/Core/Gift01_CoreSoundness.lean",
         "proofs/lean4/Gift/Core/Gift03_Mvs2aOwnershipPerceus.lean",
@@ -272,7 +272,7 @@
         "proofs/lean4/Gift/Wall2/Gift66_OptimizerAndLspSoundness.lean",
         "proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean"
       ],
-      "lean_blake3": "1c6e69cd3f4c183e387c8f3f3ff5e1300a836f9add6d331d49bc0c5c625b7e09",
+      "lean_blake3": "7cab9749cf763a843a22a3480a4554d8eb2e33fb30350de922cc7d976c2f78c2",
       "rust_files": [
         "crates/gift-codec/src/lib.rs",
         "crates/gift-codec/tests/gfcbor1_canonical_e2e.rs",
@@ -385,15 +385,15 @@
         "crates/gift-vm/tests/gift_vm_fuel_isa_e2e.rs",
         "crates/gift-vm/tests/lean_golden_parity_e2e.rs"
       ],
-      "rust_blake3": "2eaa5c9489b73f046aebaefe53189d7b60ab325d021cebaefd623304b74e24f6",
-      "theorem_count": 1388,
+      "rust_blake3": "c3c0967a80e54042461ace3ba298876e31b65c360c96a7d28021b138c5ebfbac",
+      "theorem_count": 1389,
       "sync_state": "IN_SYNC"
     },
     "SPEC-M5": {
       "spec_file": "docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md",
       "status": "frozen",
       "cell": "I2,I5->O1,O2,O4/Pareto+Liveness",
-      "spec_blake3": "11921072e8c0c396be92fcd2b6304281474a35cdfa0bcbd8c5765e6ea818385c",
+      "spec_blake3": "4160eebec349312b696b3162456907cc5670aafa29e3ad467c627537df5a1e0d",
       "lean_files": [
         "proofs/lean4/Gift/Frontend/Gift12_CausalUiPass5AndGrammarLL2.lean",
         "proofs/lean4/Gift/Integration/Gift55_Grand16CellCompositionalFusion.lean",
@@ -483,7 +483,7 @@
         "crates/gift-v1-frontend/src/fuzzers/v27_backend_compiles_tests.rs",
         "crates/gift-v1-frontend/src/workspace/llm_compact_diag.rs"
       ],
-      "rust_blake3": "606a2e73094984cb99023a4d7609bb4ed6ffbacf70e9355778ce5eeadffd8d06",
+      "rust_blake3": "4b43ec28a74d85ce9afacfb9a5ee51073436703e3261ac476682a3824c38332f",
       "theorem_count": 207,
       "sync_state": "IN_SYNC"
     },
@@ -491,7 +491,7 @@
       "spec_file": "docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md",
       "status": "frozen",
       "cell": "I3,I5->O2,O4/Causal-UI+Zero-Drift",
-      "spec_blake3": "6de571371093d91ed55362ab1ef25b623cdc2f0b769ae63462882beb552f807e",
+      "spec_blake3": "2ecca89b20cf153bedd9aebbfe7f13fb65b9ac82c80073791259b038d9175fcd",
       "lean_files": [
         "proofs/lean4/Gift/Frontend/Gift12_CausalUiPass5AndGrammarLL2.lean"
       ],
@@ -512,7 +512,7 @@
         "crates/gift-v1-frontend/src/diagrams/extra_parts/enterprise_extra_part2.rs",
         "crates/gift-v1-frontend/src/diagrams/p1_diagram_bridge.rs"
       ],
-      "rust_blake3": "b2c7e421cd782ad0b53b0e31fea49d094e40233f2cc9dbd490a63b233a4640cd",
+      "rust_blake3": "61dcb85bc4a58158c769a70a7dbd541a7a26289ee2d5715138ed17d96382e010",
       "theorem_count": 36,
       "sync_state": "IN_SYNC"
     },
@@ -527,19 +527,19 @@
         "proofs/lean4/Gift/Wall2/Gift66_OptimizerAndLspSoundness.lean",
         "proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean"
       ],
-      "lean_blake3": "cbfc40885059b2632cbc60f372f6a6a50e1e504658adc98ca63d5b4bf584a71d",
+      "lean_blake3": "5fb20672817f16df7ba7ba14c6bc7c24ac4346d7cbb5fff2fc89eeafb07e6094",
       "rust_files": [
         "crates/gift-verifier/src/rust0_ast_verifier.rs"
       ],
-      "rust_blake3": "27ad1a5c6b85ba1b2900d3f514bb7a754d2ec4b12e460af1ef125e16f7b858de",
-      "theorem_count": 106,
+      "rust_blake3": "68038ead31ca5a069190bb994db13fdd427e538a85d0bf80070777b73b859080",
+      "theorem_count": 107,
       "sync_state": "IN_SYNC"
     },
     "SPEC-M8": {
       "spec_file": "docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md",
       "status": "frozen",
       "cell": "I1..I5->O1..O4/16Cell-Closure",
-      "spec_blake3": "2f47630b94d49f0b1387a97650393967fb5dc6a723f8170beeed39d83b507e5e",
+      "spec_blake3": "f635526ed4c7091d8e91e7ef9b0aed5bcb8bf3e2bf831af143c67a0db4c5bc58",
       "lean_files": [
         "proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean",
         "proofs/lean4/Gift/Integration/Gift48_EndToEndWholeStackFusion.lean",
@@ -553,22 +553,6 @@
       ],
       "rust_blake3": "2f76ca7571e7c650c55b9d066db43f7fcdc04260af6af7032f38765516d83b28",
       "theorem_count": 109,
-      "sync_state": "IN_SYNC"
-    },
-    "SPEC-OVERVIEW-EN": {
-      "spec_file": "docs/spec/OVERVIEW_EN.md",
-      "status": "active",
-      "cell": "I1..I5->O4/English-Overview",
-      "spec_blake3": "063754cb5f4f1d7b7c0c104005064d966de949dd0586b97c2cf44730112392b1",
-      "lean_files": [
-        "proofs/lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean"
-      ],
-      "lean_blake3": "71ae11f0f72b97ada1a1d2cfe4f8684f5ce2b2381199f00c8107b3fa1846f748",
-      "rust_files": [
-        "crates/gift-cli/src/lib.rs"
-      ],
-      "rust_blake3": "f4da9dd5ce96914292a5206575d3a5e25276e19a6d03c4c356320fee21e5cbf7",
-      "theorem_count": 38,
       "sync_state": "IN_SYNC"
     },
     "SPEC-PQC-01": {
@@ -591,7 +575,7 @@
       "spec_file": "docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md",
       "status": "active",
       "cell": "I1..I5->O1..O4/Mechanical-Enforcement",
-      "spec_blake3": "b6e02a72256bcf09b1d904ffa1225549728bae00ba1f360e23f797ad0ba678d3",
+      "spec_blake3": "5c53b01395dbcf915ef7f66b13ca5c4f7a527649e323b38e4384ec18781c69df",
       "lean_files": [
         "proofs/lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean"
       ],
@@ -609,7 +593,7 @@
       "spec_file": "docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md",
       "status": "active",
       "cell": "I2,I5->O1,O4/Closed-Loop-Workflow",
-      "spec_blake3": "bdb57bce6f0b9e5dbf52349a5cc7ed0b936eaa8a67444c07aa766255a6d97e1b",
+      "spec_blake3": "882826c0c10f419c55de973b12e69cc2d7aa75d81cc27cde7781bd56706c33b8",
       "lean_files": [
         "proofs/lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean"
       ],

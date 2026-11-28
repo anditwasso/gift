@@ -102,8 +102,8 @@ fn real_repo_diagnostic_bindings_are_consistent() {
         .parent()
         .unwrap();
     assert!(
-        repo_root.join(DIAGNOSTICS_PENDING_REL).is_file(),
-        "`{DIAGNOSTICS_PENDING_REL}` 是受管基准文件，不得缺失（其存在性同时由 verify_spec_ref_artifacts 强制）"
+        repo_root.join(DIAGNOSTICS_REL).is_file(),
+        "`{DIAGNOSTICS_REL}` 是受管基准文件，不得缺失（其存在性同时由 verify_spec_ref_artifacts 强制）"
     );
     let errors = verify_diagnostic_bindings(repo_root);
     assert!(
@@ -114,12 +114,14 @@ fn real_repo_diagnostic_bindings_are_consistent() {
 
 fn write_ledger(dir: &Path, entries: &[(&str, &str, &str)]) {
     let value = serde_json::json!({
-        "schema": "gift.diagnostics-pending/1",
+        "schema": "gift.diagnostics/1",
+        "version": "0.1.0",
         "total": entries.len(),
-        "entries": entries
+        "codes": entries
             .iter()
             .map(|(code, owner, declared_in)| serde_json::json!({
                 "code": code,
+                "status": "pending",
                 "owner_spec": owner,
                 "declared_in": [declared_in],
                 "reason": "测试夹具：规划态",
@@ -127,7 +129,7 @@ fn write_ledger(dir: &Path, entries: &[(&str, &str, &str)]) {
             .collect::<Vec<_>>(),
     });
     fs::write(
-        dir.join(DIAGNOSTICS_PENDING_REL),
+        dir.join(DIAGNOSTICS_REL),
         serde_json::to_string_pretty(&value).expect("序列化夹具账本失败") + "\n",
     )
     .expect("写入夹具账本失败");

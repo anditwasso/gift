@@ -17,3 +17,6 @@ ciborium = { workspace = true, optional = true }
 [features]
 default = []
 sota-wheels = ["dep:ciborium"]
+
+[lints]
+workspace = true

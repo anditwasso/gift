@@ -904,6 +904,18 @@ pub fn render_sequence_svg(
     svg
 }
 
+/// Default embedded (`core_m0`) target-derived stack budget in bytes (`16_384` B = 16 KiB).
+pub const DEFAULT_TARGET_STACK_BUDGET_BYTES: u64 = 16_384;
+
+/// Returns the default target-derived stack budget (`16_384` B for embedded `core_m0` tier).
+pub const fn default_target_stack_budget() -> u64 {
+    DEFAULT_TARGET_STACK_BUDGET_BYTES
+}
+
+/// Default label for the target-derived stack bound threshold line.
+pub const DEFAULT_TARGET_STACK_BOUND_LABEL: &str =
+    "Target-Derived Stack Bound (<= thread_stack/4)";
+
 /// Renders a horizontal bar chart / stack-depth & fuel heatmap in native SVG
 /// with a dashed red threshold line.
 ///
@@ -927,7 +939,7 @@ pub fn render_bar_heatmap_svg(
 
     let mut svg = String::with_capacity(4096);
     let escaped_title = xml_escape(title);
-    let short_redline = truncate_label(redline_label, 32);
+    let short_redline = truncate_label(redline_label, 52);
     let escaped_redline_lbl = xml_escape(&short_redline);
 
     if items.is_empty() {
@@ -1346,21 +1358,21 @@ mod tests {
         let svg1 = render_bar_heatmap_svg(
             "Stack Depth & Fuel Heatmap",
             &items,
-            "16KB Stack Redline",
-            16_384,
+            DEFAULT_TARGET_STACK_BOUND_LABEL,
+            default_target_stack_budget(),
         );
         let svg2 = render_bar_heatmap_svg(
             "Stack Depth & Fuel Heatmap",
             &items,
-            "16KB Stack Redline",
-            16_384,
+            DEFAULT_TARGET_STACK_BOUND_LABEL,
+            default_target_stack_budget(),
         );
 
         assert_eq!(svg1, svg2);
         assert!(svg1.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\""));
         assert!(svg1.trim_end().ends_with("</svg>"));
         assert!(svg1.contains("Stack Depth &amp; Fuel Heatmap"));
-        assert!(svg1.contains("16KB Stack Redline (16384)"));
+        assert!(svg1.contains("Target-Derived Stack Bound (&lt;= thread_stack/4) (16384)"));
         assert!(svg1.contains("stroke=\"#dc2626\""));
         assert!(svg1.contains("stroke-dasharray=\"6,4\""));
         assert!(svg1.contains("18432 | fuel: 4200"));

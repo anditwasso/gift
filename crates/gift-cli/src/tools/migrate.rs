@@ -10,8 +10,8 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 /// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
@@ -292,31 +292,28 @@ fn reject_symlink_target(path: &Path) -> io::Result<()> {
     }
 }
 
-fn read_bounded_utf8(path: &Path) -> io::Result<String> {
-    let file = File::open(path)?;
-    let mut bytes = Vec::new();
-    file.take((MAX_FILE_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "file `{}` exceeds maximum allowed size of {} bytes",
-                path.display(),
-                MAX_FILE_BYTES
-            ),
-        ));
-    }
-    String::from_utf8(bytes).map_err(|err| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("file `{}` is not valid UTF-8: {err}", path.display()),
-        )
+fn read_bounded_utf8_with_limit(path: &Path, max_bytes: u64) -> io::Result<String> {
+    crate::read_file_to_string_bounded(path, max_bytes).map_err(|err| {
+        let kind = if err.starts_with("E-IO-OPEN:") {
+            io::ErrorKind::NotFound
+        } else {
+            io::ErrorKind::InvalidData
+        };
+        io::Error::new(kind, err)
     })
 }
 
 /// Migrates a file or directory recursively, supporting `--dry-run` unified diff preview.
 pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMigrationResult>> {
+    migrate_path_with_limit(path, opts, MAX_FILE_BYTES as u64)
+}
+
+/// Migrates a file or directory recursively with an explicit per-file read byte limit.
+pub fn migrate_path_with_limit(
+    path: &Path,
+    opts: MigrateOptions,
+    max_file_bytes: u64,
+) -> io::Result<Vec<FileMigrationResult>> {
     validate_no_parent_traversal(path)?;
     let root_meta = fs::symlink_metadata(path)?;
     if root_meta.file_type().is_symlink() {
@@ -350,7 +347,7 @@ pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMig
             validate_safe_relative_path(rel)?;
         }
         reject_symlink_target(&file)?;
-        let original = read_bounded_utf8(&file)?.replace("\r\n", "\n");
+        let original = read_bounded_utf8_with_limit(&file, max_file_bytes)?.replace("\r\n", "\n");
         let (migrated, stats) = migrate_source_v23_to_v24(&original);
         let changed = migrated != original;
         let unified_diff = if changed {

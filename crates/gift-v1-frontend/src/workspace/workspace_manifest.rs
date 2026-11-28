@@ -19,6 +19,10 @@ pub const ERR_PKG_CYCLE: &str = "E-PKG-CYCLE";
 pub const ERR_PKG_MISSING_MEMBER: &str = "E-PKG-MISSING-MEMBER";
 /// Error code for lockfile digest, file-set, or root-hash drift.
 pub const ERR_PKG_LOCK_DRIFT: &str = "E-PKG-LOCK-DRIFT";
+/// Error code for Class 1 cross-table limit law violations in `gift.toml [limits.*]`.
+pub const ERR_LIMIT_CLASS1_VIOLATION: &str = "E-LIMIT-CLASS1-VIOLATION";
+/// Error code for Class 1 target-derived stack law violations (`effective_step_stack_bytes <= thread_stack_bytes / 4`).
+pub const ERR_LIMIT_STACK_LAW: &str = "E-LIMIT-STACK-LAW";
 
 /// Structured diagnostic error for manifest parsing, DAG resolution, and lockfile checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +76,22 @@ impl ManifestError {
             message: message.into(),
         }
     }
+
+    pub fn limit_class1_violation(message: impl Into<String>) -> Self {
+        Self {
+            code: ERR_LIMIT_CLASS1_VIOLATION,
+            line: None,
+            message: message.into(),
+        }
+    }
+
+    pub fn limit_stack_law(message: impl Into<String>) -> Self {
+        Self {
+            code: ERR_LIMIT_STACK_LAW,
+            line: None,
+            message: message.into(),
+        }
+    }
 }
 
 impl fmt::Display for ManifestError {
@@ -113,12 +133,535 @@ pub struct DependencySpec {
     pub features: Vec<String>,
 }
 
+/// `[limits.core_m0]` configuration for Zone A pure-kernel execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreM0Limits {
+    /// Optional explicit override for `core_m0` step stack depth in bytes.
+    /// When `None`, derived per target as `target.thread_stack_bytes / 4`.
+    pub max_step_stack_bytes: Option<usize>,
+    /// Weighted fuel ceiling per deterministic `core_m0` step.
+    pub max_step_fuel: u64,
+    /// Scratch buffer capacity in bytes for `&mut StepScratch`.
+    pub max_scratch_bytes: usize,
+    /// Static acyclic call depth cap for `core_m0` entrypoints.
+    pub max_call_depth: usize,
+}
+
+impl Default for CoreM0Limits {
+    fn default() -> Self {
+        Self {
+            max_step_stack_bytes: None,
+            max_step_fuel: 1_000_000,
+            max_scratch_bytes: 65_536,
+            max_call_depth: 64,
+        }
+    }
+}
+
+/// `[limits.targets.<name>]` target profile configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetLimits {
+    /// Target pointer width in bytes (Class 1 law: strictly `4` or `8`).
+    pub ptr_bytes: u8,
+    /// Target OS/runtime thread stack size in bytes (Class 1 law: `> 0`).
+    pub thread_stack_bytes: usize,
+    /// Optional target-specific step stack override in bytes (`<= thread_stack_bytes / 4`).
+    pub max_step_stack_bytes: Option<usize>,
+    /// Optional target heap budget in bytes (`Some(0)` for `#![no_std]` zero-heap targets).
+    pub max_heap_bytes: Option<usize>,
+}
+
+impl Default for TargetLimits {
+    fn default() -> Self {
+        Self {
+            ptr_bytes: 8,
+            thread_stack_bytes: 2_097_152,
+            max_step_stack_bytes: None,
+            max_heap_bytes: None,
+        }
+    }
+}
+
+/// `[limits.codec]` configuration for canonical GFCBOR1/wire codec recursion & payload caps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodecLimits {
+    /// Maximum nesting depth permitted in Zone A (`<= zone_c_max_depth`).
+    pub zone_a_max_depth: u32,
+    /// Maximum nesting depth permitted at Zone C ingress (`> 3 * runtime.max_cps_recursion_depth`).
+    pub zone_c_max_depth: u32,
+    /// Maximum serialized payload size in bytes.
+    pub max_payload_bytes: usize,
+    /// Maximum element count in a single decoded collection.
+    pub max_collection_len: usize,
+}
+
+impl Default for CodecLimits {
+    fn default() -> Self {
+        Self {
+            zone_a_max_depth: 32,
+            zone_c_max_depth: 256,
+            max_payload_bytes: 16_777_216,
+            max_collection_len: 65_536,
+        }
+    }
+}
+
+/// `[limits.wire]` configuration for GFC1/GFI1/GFTSPAN1/GSP2 wire framing caps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WireLimits {
+    pub max_frame_bytes: usize,
+    pub max_gfc1_steps: usize,
+    pub max_gfi1_symbols: usize,
+    pub max_header_bytes: usize,
+}
+
+impl Default for WireLimits {
+    fn default() -> Self {
+        Self {
+            max_frame_bytes: 16_777_216,
+            max_gfc1_steps: 1_048_576,
+            max_gfi1_symbols: 65_536,
+            max_header_bytes: 65_536,
+        }
+    }
+}
+
+/// `[limits.smt]` configuration for SMT-LIB2 solver budgets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmtLimits {
+    pub timeout_ms: u64,
+    pub rlimit: u64,
+    pub max_vc_obligations: usize,
+    pub max_parallel_workers: usize,
+}
+
+impl Default for SmtLimits {
+    fn default() -> Self {
+        Self {
+            timeout_ms: 5_000,
+            rlimit: 10_000_000,
+            max_vc_obligations: 10_000,
+            max_parallel_workers: 8,
+        }
+    }
+}
+
+/// `[limits.compiler]` configuration for frontend/middle-end budgets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompilerLimits {
+    pub max_diagnostics: usize,
+    pub max_type_unify_depth: usize,
+    pub max_mono_instantiations: usize,
+    pub max_inline_cost: usize,
+}
+
+impl Default for CompilerLimits {
+    fn default() -> Self {
+        Self {
+            max_diagnostics: 100,
+            max_type_unify_depth: 256,
+            max_mono_instantiations: 65_536,
+            max_inline_cost: 256,
+        }
+    }
+}
+
+/// `[limits.lsp]` configuration for language server responsiveness budgets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspLimits {
+    pub debounce_ms: u64,
+    pub max_completion_items: usize,
+    pub max_hover_bytes: usize,
+    pub max_open_documents: usize,
+}
+
+impl Default for LspLimits {
+    fn default() -> Self {
+        Self {
+            debounce_ms: 50,
+            max_completion_items: 200,
+            max_hover_bytes: 16_384,
+            max_open_documents: 4_096,
+        }
+    }
+}
+
+/// `[limits.vm]` configuration for deterministic bytecode VM execution limits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VmLimits {
+    pub max_instructions: u64,
+    pub max_call_frames: usize,
+    pub max_heap_objects: usize,
+    pub max_bytecode_bytes: usize,
+}
+
+impl Default for VmLimits {
+    fn default() -> Self {
+        Self {
+            max_instructions: 10_000_000,
+            max_call_frames: 1_024,
+            max_heap_objects: 1_048_576,
+            max_bytecode_bytes: 16_777_216,
+        }
+    }
+}
+
+/// `[limits.runtime]` configuration for durable CPS & outbox/inbox retention windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeLimits {
+    /// Maximum persisted CPS recursion depth (`codec.zone_c_max_depth > 3 * max_cps_recursion_depth`).
+    pub max_cps_recursion_depth: u32,
+    /// Deduplication inbox retention in seconds (`>= 2 * broker_topic_retention_secs`).
+    pub inbox_retention_secs: u64,
+    /// Broker topic retention in seconds.
+    pub broker_topic_retention_secs: u64,
+    /// Maximum concurrent in-flight effect invocations.
+    pub max_inflight_effects: usize,
+}
+
+impl Default for RuntimeLimits {
+    fn default() -> Self {
+        Self {
+            max_cps_recursion_depth: 64,
+            inbox_retention_secs: 604_800,
+            broker_topic_retention_secs: 259_200,
+            max_inflight_effects: 4_096,
+        }
+    }
+}
+
+/// `[limits.ops]` configuration for graceful shutdown & Kubernetes lifecycle timings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpsLimits {
+    /// Kubernetes `terminationGracePeriodSeconds`.
+    pub k8s_termination_grace_secs: u64,
+    /// Kubernetes `preStop` hook sleep duration in seconds.
+    pub k8s_pre_stop_secs: u64,
+    /// Application-level graceful drain window in milliseconds.
+    pub shutdown_grace_ms: u64,
+    /// Safety buffer in seconds between drain completion and SIGKILL.
+    pub k8s_safety_buffer_secs: u64,
+}
+
+impl Default for OpsLimits {
+    fn default() -> Self {
+        Self {
+            k8s_termination_grace_secs: 60,
+            k8s_pre_stop_secs: 5,
+            shutdown_grace_ms: 30_000,
+            k8s_safety_buffer_secs: 15,
+        }
+    }
+}
+
+/// `[limits.resilience]` configuration for circuit breakers, retries, and CoDel queues.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResilienceLimits {
+    /// Circuit-breaker failure threshold in basis points (`0 < bps <= 10_000`).
+    pub cb_failure_threshold_bps: u32,
+    /// Initial retry backoff in milliseconds (`<= retry_backoff_max_ms`).
+    pub retry_backoff_base_ms: u64,
+    /// Maximum retry backoff in milliseconds.
+    pub retry_backoff_max_ms: u64,
+    /// Maximum concurrent probe requests in half-open state (`>= 1`).
+    pub cb_half_open_max_probes: u32,
+    /// Consecutive successful probes required to close the circuit (`>= 1`).
+    pub cb_half_open_success_threshold: u32,
+    /// CoDel target sojourn time in milliseconds (`<= codel_interval_ms`).
+    pub codel_target_sojourn_ms: u64,
+    /// CoDel sliding interval in milliseconds.
+    pub codel_interval_ms: u64,
+}
+
+impl Default for ResilienceLimits {
+    fn default() -> Self {
+        Self {
+            cb_failure_threshold_bps: 5_000,
+            retry_backoff_base_ms: 100,
+            retry_backoff_max_ms: 30_000,
+            cb_half_open_max_probes: 3,
+            cb_half_open_success_threshold: 2,
+            codel_target_sojourn_ms: 5,
+            codel_interval_ms: 100,
+        }
+    }
+}
+
+/// `[limits.observe]` configuration for lock-free observability ring buffers and cardinality caps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObserveLimits {
+    /// Telemetry ring buffer capacity (Class 1 law: power of two and `>= 64`).
+    pub ring_cap: usize,
+    /// Default series cardinality cap per metric (`<= max_series_per_metric`).
+    pub default_series_per_metric: usize,
+    /// Hard maximum series cardinality cap per metric.
+    pub max_series_per_metric: usize,
+    /// Maximum attributes attached to a single trace span.
+    pub max_span_attributes: usize,
+}
+
+impl Default for ObserveLimits {
+    fn default() -> Self {
+        Self {
+            ring_cap: 4_096,
+            default_series_per_metric: 1_000,
+            max_series_per_metric: 10_000,
+            max_span_attributes: 64,
+        }
+    }
+}
+
+/// Unified container for all 12 `gift.toml [limits.*]` tables.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimitsConfig {
+    pub core_m0: CoreM0Limits,
+    pub targets: BTreeMap<String, TargetLimits>,
+    pub codec: CodecLimits,
+    pub wire: WireLimits,
+    pub smt: SmtLimits,
+    pub compiler: CompilerLimits,
+    pub lsp: LspLimits,
+    pub vm: VmLimits,
+    pub runtime: RuntimeLimits,
+    pub ops: OpsLimits,
+    pub resilience: ResilienceLimits,
+    pub observe: ObserveLimits,
+}
+
+impl Default for LimitsConfig {
+    fn default() -> Self {
+        let mut targets = BTreeMap::new();
+        targets.insert(
+            "server".to_string(),
+            TargetLimits {
+                ptr_bytes: 8,
+                thread_stack_bytes: 2_097_152,
+                max_step_stack_bytes: None,
+                max_heap_bytes: None,
+            },
+        );
+        targets.insert(
+            "musl".to_string(),
+            TargetLimits {
+                ptr_bytes: 8,
+                thread_stack_bytes: 131_072,
+                max_step_stack_bytes: None,
+                max_heap_bytes: None,
+            },
+        );
+        targets.insert(
+            "wasm_client".to_string(),
+            TargetLimits {
+                ptr_bytes: 4,
+                thread_stack_bytes: 1_048_576,
+                max_step_stack_bytes: None,
+                max_heap_bytes: Some(67_108_864),
+            },
+        );
+        targets.insert(
+            "embedded_ptr4".to_string(),
+            TargetLimits {
+                ptr_bytes: 4,
+                thread_stack_bytes: 65_536,
+                max_step_stack_bytes: None,
+                max_heap_bytes: Some(0),
+            },
+        );
+
+        Self {
+            core_m0: CoreM0Limits::default(),
+            targets,
+            codec: CodecLimits::default(),
+            wire: WireLimits::default(),
+            smt: SmtLimits::default(),
+            compiler: CompilerLimits::default(),
+            lsp: LspLimits::default(),
+            vm: VmLimits::default(),
+            runtime: RuntimeLimits::default(),
+            ops: OpsLimits::default(),
+            resilience: ResilienceLimits::default(),
+            observe: ObserveLimits::default(),
+        }
+    }
+}
+
+impl LimitsConfig {
+    /// Computes the Class 1 validated effective `core_m0` step stack budget in bytes
+    /// for `target_name`.
+    ///
+    /// Precedence:
+    /// 1. `targets[target_name].max_step_stack_bytes` (if explicitly set)
+    /// 2. `core_m0.max_step_stack_bytes` (if explicitly set)
+    /// 3. Target-derived Class 1 ceiling `targets[target_name].thread_stack_bytes / 4`
+    pub fn effective_step_stack_bytes(&self, target_name: &str) -> Result<usize, String> {
+        let target = self.targets.get(target_name).ok_or_else(|| {
+            format!("[{ERR_LIMIT_STACK_LAW}] unknown target profile '{target_name}'")
+        })?;
+
+        if target.ptr_bytes != 4 && target.ptr_bytes != 8 {
+            return Err(format!(
+                "[{ERR_LIMIT_STACK_LAW}] target '{target_name}': ptr_bytes={} is invalid (only 4 or 8 allowed)",
+                target.ptr_bytes
+            ));
+        }
+
+        if target.thread_stack_bytes == 0 {
+            return Err(format!(
+                "[{ERR_LIMIT_STACK_LAW}] target '{target_name}': thread_stack_bytes must be > 0"
+            ));
+        }
+
+        let law_ceiling = target.thread_stack_bytes / 4;
+        let requested = target
+            .max_step_stack_bytes
+            .or(self.core_m0.max_step_stack_bytes)
+            .unwrap_or(law_ceiling);
+
+        if requested == 0 || requested > law_ceiling {
+            return Err(format!(
+                "[{ERR_LIMIT_STACK_LAW}] target '{target_name}': effective_step_stack_bytes ({requested}) violates Class 1 stack law (must be 1..={law_ceiling}, derived from thread_stack_bytes={}/4)",
+                target.thread_stack_bytes
+            ));
+        }
+
+        Ok(requested)
+    }
+
+    /// Validates all 7 Class 1 cross-table physical/mathematical/protocol laws.
+    ///
+    /// Returns `Ok(())` when every invariant holds, or `Err(violations)` listing all
+    /// detected violations in deterministic order.
+    pub fn validate_class1_laws(&self) -> Result<(), Vec<String>> {
+        let mut violations = Vec::new();
+
+        // Law 1 & Law 7: per-target ptr_bytes in {4, 8}, thread_stack_bytes > 0,
+        // and effective_step_stack_bytes <= thread_stack_bytes / 4.
+        for (target_name, target) in &self.targets {
+            let mut target_structural_ok = true;
+            if target.ptr_bytes != 4 && target.ptr_bytes != 8 {
+                violations.push(format!(
+                    "[{ERR_LIMIT_STACK_LAW}] target '{target_name}': ptr_bytes={} is invalid (only 4 or 8 allowed)",
+                    target.ptr_bytes
+                ));
+                target_structural_ok = false;
+            }
+            if target.thread_stack_bytes == 0 {
+                violations.push(format!(
+                    "[{ERR_LIMIT_STACK_LAW}] target '{target_name}': thread_stack_bytes must be > 0"
+                ));
+                target_structural_ok = false;
+            }
+            if target_structural_ok
+                && let Err(err) = self.effective_step_stack_bytes(target_name)
+            {
+                violations.push(err);
+            }
+        }
+
+        // Law 2: codec.zone_c_max_depth > 3 * runtime.max_cps_recursion_depth
+        //        and codec.zone_a_max_depth <= codec.zone_c_max_depth.
+        let min_zone_c_exclusive =
+            3u64.saturating_mul(u64::from(self.runtime.max_cps_recursion_depth));
+        if u64::from(self.codec.zone_c_max_depth) <= min_zone_c_exclusive {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] codec.zone_c_max_depth ({}) must be > 3 * runtime.max_cps_recursion_depth ({})",
+                self.codec.zone_c_max_depth, min_zone_c_exclusive
+            ));
+        }
+        if self.codec.zone_a_max_depth > self.codec.zone_c_max_depth {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] codec.zone_a_max_depth ({}) must be <= codec.zone_c_max_depth ({})",
+                self.codec.zone_a_max_depth, self.codec.zone_c_max_depth
+            ));
+        }
+
+        // Law 3: observe.ring_cap.is_power_of_two() && observe.ring_cap >= 64
+        //        and observe.default_series_per_metric <= observe.max_series_per_metric.
+        if !(self.observe.ring_cap.is_power_of_two() && self.observe.ring_cap >= 64) {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] observe.ring_cap ({}) must be a power of two and >= 64",
+                self.observe.ring_cap
+            ));
+        }
+        if self.observe.default_series_per_metric > self.observe.max_series_per_metric {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] observe.default_series_per_metric ({}) must be <= observe.max_series_per_metric ({})",
+                self.observe.default_series_per_metric, self.observe.max_series_per_metric
+            ));
+        }
+
+        // Law 4: ops.k8s_termination_grace_secs >=
+        //        ops.k8s_pre_stop_secs + ops.shutdown_grace_ms.div_ceil(1000) + ops.k8s_safety_buffer_secs.
+        let required_k8s_grace = self
+            .ops
+            .k8s_pre_stop_secs
+            .saturating_add(self.ops.shutdown_grace_ms.div_ceil(1000))
+            .saturating_add(self.ops.k8s_safety_buffer_secs);
+        if self.ops.k8s_termination_grace_secs < required_k8s_grace {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] ops.k8s_termination_grace_secs ({}) must be >= k8s_pre_stop_secs + ceil(shutdown_grace_ms/1000) + k8s_safety_buffer_secs ({required_k8s_grace})",
+                self.ops.k8s_termination_grace_secs
+            ));
+        }
+
+        // Law 5: runtime.inbox_retention_secs >= 2 * runtime.broker_topic_retention_secs.
+        let min_inbox_retention = self.runtime.broker_topic_retention_secs.saturating_mul(2);
+        if self.runtime.inbox_retention_secs < min_inbox_retention {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] runtime.inbox_retention_secs ({}) must be >= 2 * runtime.broker_topic_retention_secs ({min_inbox_retention})",
+                self.runtime.inbox_retention_secs
+            ));
+        }
+
+        // Law 6: resilience bounds.
+        if self.resilience.cb_failure_threshold_bps == 0
+            || self.resilience.cb_failure_threshold_bps > 10_000
+        {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] resilience.cb_failure_threshold_bps ({}) must satisfy 0 < bps <= 10_000",
+                self.resilience.cb_failure_threshold_bps
+            ));
+        }
+        if self.resilience.retry_backoff_base_ms > self.resilience.retry_backoff_max_ms {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] resilience.retry_backoff_base_ms ({}) must be <= resilience.retry_backoff_max_ms ({})",
+                self.resilience.retry_backoff_base_ms, self.resilience.retry_backoff_max_ms
+            ));
+        }
+        if self.resilience.cb_half_open_max_probes < 1 {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] resilience.cb_half_open_max_probes ({}) must be >= 1",
+                self.resilience.cb_half_open_max_probes
+            ));
+        }
+        if self.resilience.cb_half_open_success_threshold < 1 {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] resilience.cb_half_open_success_threshold ({}) must be >= 1",
+                self.resilience.cb_half_open_success_threshold
+            ));
+        }
+        if self.resilience.codel_target_sojourn_ms > self.resilience.codel_interval_ms {
+            violations.push(format!(
+                "[{ERR_LIMIT_CLASS1_VIOLATION}] resilience.codel_target_sojourn_ms ({}) must be <= resilience.codel_interval_ms ({})",
+                self.resilience.codel_target_sojourn_ms, self.resilience.codel_interval_ms
+            ));
+        }
+
+        if violations.is_empty() {
+            Ok(())
+        } else {
+            Err(violations)
+        }
+    }
+}
+
 /// Parsed representation of a Gift v1.0 `gift.toml` manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GiftManifest {
     pub package: Option<PackageMeta>,
     pub workspace: Option<WorkspaceConfig>,
     pub dependencies: BTreeMap<String, DependencySpec>,
+    pub limits: LimitsConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,12 +671,25 @@ enum ActiveSection {
     Workspace,
     Dependencies,
     DependencyTable(String),
+    LimitsCoreM0,
+    LimitsTarget(String),
+    LimitsCodec,
+    LimitsWire,
+    LimitsSmt,
+    LimitsCompiler,
+    LimitsLsp,
+    LimitsVm,
+    LimitsRuntime,
+    LimitsOps,
+    LimitsResilience,
+    LimitsObserve,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum TomlValue {
     Str(String),
     Bool(bool),
+    Int(u64),
     Array(Vec<String>),
     InlineTable(BTreeMap<String, TomlValue>),
 }
@@ -162,6 +718,10 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
     let mut dependencies: BTreeMap<String, DependencySpec> = BTreeMap::new();
     let mut dep_subtable_fields: BTreeMap<String, (usize, BTreeMap<String, TomlValue>)> =
         BTreeMap::new();
+
+    let mut limits = LimitsConfig::default();
+    let mut seen_limit_sections: BTreeSet<String> = BTreeSet::new();
+    let mut seen_limit_keys: BTreeSet<(String, String)> = BTreeSet::new();
 
     let mut idx = 0usize;
     while idx < lines.len() {
@@ -221,6 +781,105 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                 }
                 dep_subtable_fields.insert(dep_name.clone(), (line_no, BTreeMap::new()));
                 section = ActiveSection::DependencyTable(dep_name);
+            } else if header == "limits.core_m0" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.core_m0] section",
+                    ));
+                }
+                section = ActiveSection::LimitsCoreM0;
+            } else if let Some(target_raw) = header.strip_prefix("limits.targets.") {
+                let target_name = parse_key_name(target_raw.trim(), line_no)?;
+                let canonical = format!("limits.targets.{target_name}");
+                if !seen_limit_sections.insert(canonical) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        format!("duplicate [limits.targets.{target_name}] section"),
+                    ));
+                }
+                limits.targets.entry(target_name.clone()).or_default();
+                section = ActiveSection::LimitsTarget(target_name);
+            } else if header == "limits.codec" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.codec] section",
+                    ));
+                }
+                section = ActiveSection::LimitsCodec;
+            } else if header == "limits.wire" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.wire] section",
+                    ));
+                }
+                section = ActiveSection::LimitsWire;
+            } else if header == "limits.smt" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.smt] section",
+                    ));
+                }
+                section = ActiveSection::LimitsSmt;
+            } else if header == "limits.compiler" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.compiler] section",
+                    ));
+                }
+                section = ActiveSection::LimitsCompiler;
+            } else if header == "limits.lsp" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.lsp] section",
+                    ));
+                }
+                section = ActiveSection::LimitsLsp;
+            } else if header == "limits.vm" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.vm] section",
+                    ));
+                }
+                section = ActiveSection::LimitsVm;
+            } else if header == "limits.runtime" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.runtime] section",
+                    ));
+                }
+                section = ActiveSection::LimitsRuntime;
+            } else if header == "limits.ops" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.ops] section",
+                    ));
+                }
+                section = ActiveSection::LimitsOps;
+            } else if header == "limits.resilience" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.resilience] section",
+                    ));
+                }
+                section = ActiveSection::LimitsResilience;
+            } else if header == "limits.observe" {
+                if !seen_limit_sections.insert(header.to_string()) {
+                    return Err(ManifestError::parse(
+                        line_no,
+                        "duplicate [limits.observe] section",
+                    ));
+                }
+                section = ActiveSection::LimitsObserve;
             } else {
                 return Err(ManifestError::parse(
                     line_no,
@@ -369,6 +1028,388 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
                 }
                 fields.insert(key, value);
             }
+            ActiveSection::LimitsCoreM0 => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.core_m0", &key, line_no)?;
+                match key.as_str() {
+                    "max_step_stack_bytes" => {
+                        limits.core_m0.max_step_stack_bytes = Some(expect_usize(
+                            value,
+                            "limits.core_m0.max_step_stack_bytes",
+                            line_no,
+                        )?);
+                    }
+                    "max_step_fuel" => {
+                        limits.core_m0.max_step_fuel =
+                            expect_u64(value, "limits.core_m0.max_step_fuel", line_no)?;
+                    }
+                    "max_scratch_bytes" => {
+                        limits.core_m0.max_scratch_bytes =
+                            expect_usize(value, "limits.core_m0.max_scratch_bytes", line_no)?;
+                    }
+                    "max_call_depth" => {
+                        limits.core_m0.max_call_depth =
+                            expect_usize(value, "limits.core_m0.max_call_depth", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.core_m0]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsTarget(target_name) => {
+                let section_label = format!("limits.targets.{target_name}");
+                ensure_unique_limit_key(&mut seen_limit_keys, &section_label, &key, line_no)?;
+                let target = limits.targets.entry(target_name.clone()).or_default();
+                match key.as_str() {
+                    "ptr_bytes" => {
+                        target.ptr_bytes =
+                            expect_u8(value, &format!("{section_label}.ptr_bytes"), line_no)?;
+                    }
+                    "thread_stack_bytes" => {
+                        target.thread_stack_bytes = expect_usize(
+                            value,
+                            &format!("{section_label}.thread_stack_bytes"),
+                            line_no,
+                        )?;
+                    }
+                    "max_step_stack_bytes" => {
+                        target.max_step_stack_bytes = Some(expect_usize(
+                            value,
+                            &format!("{section_label}.max_step_stack_bytes"),
+                            line_no,
+                        )?);
+                    }
+                    "max_heap_bytes" => {
+                        target.max_heap_bytes = Some(expect_usize(
+                            value,
+                            &format!("{section_label}.max_heap_bytes"),
+                            line_no,
+                        )?);
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [{section_label}]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsCodec => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.codec", &key, line_no)?;
+                match key.as_str() {
+                    "zone_a_max_depth" => {
+                        limits.codec.zone_a_max_depth =
+                            expect_u32(value, "limits.codec.zone_a_max_depth", line_no)?;
+                    }
+                    "zone_c_max_depth" => {
+                        limits.codec.zone_c_max_depth =
+                            expect_u32(value, "limits.codec.zone_c_max_depth", line_no)?;
+                    }
+                    "max_payload_bytes" => {
+                        limits.codec.max_payload_bytes =
+                            expect_usize(value, "limits.codec.max_payload_bytes", line_no)?;
+                    }
+                    "max_collection_len" => {
+                        limits.codec.max_collection_len =
+                            expect_usize(value, "limits.codec.max_collection_len", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.codec]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsWire => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.wire", &key, line_no)?;
+                match key.as_str() {
+                    "max_frame_bytes" => {
+                        limits.wire.max_frame_bytes =
+                            expect_usize(value, "limits.wire.max_frame_bytes", line_no)?;
+                    }
+                    "max_gfc1_steps" => {
+                        limits.wire.max_gfc1_steps =
+                            expect_usize(value, "limits.wire.max_gfc1_steps", line_no)?;
+                    }
+                    "max_gfi1_symbols" => {
+                        limits.wire.max_gfi1_symbols =
+                            expect_usize(value, "limits.wire.max_gfi1_symbols", line_no)?;
+                    }
+                    "max_header_bytes" => {
+                        limits.wire.max_header_bytes =
+                            expect_usize(value, "limits.wire.max_header_bytes", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.wire]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsSmt => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.smt", &key, line_no)?;
+                match key.as_str() {
+                    "timeout_ms" => {
+                        limits.smt.timeout_ms =
+                            expect_u64(value, "limits.smt.timeout_ms", line_no)?;
+                    }
+                    "rlimit" => {
+                        limits.smt.rlimit = expect_u64(value, "limits.smt.rlimit", line_no)?;
+                    }
+                    "max_vc_obligations" => {
+                        limits.smt.max_vc_obligations =
+                            expect_usize(value, "limits.smt.max_vc_obligations", line_no)?;
+                    }
+                    "max_parallel_workers" => {
+                        limits.smt.max_parallel_workers =
+                            expect_usize(value, "limits.smt.max_parallel_workers", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.smt]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsCompiler => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.compiler", &key, line_no)?;
+                match key.as_str() {
+                    "max_diagnostics" => {
+                        limits.compiler.max_diagnostics =
+                            expect_usize(value, "limits.compiler.max_diagnostics", line_no)?;
+                    }
+                    "max_type_unify_depth" => {
+                        limits.compiler.max_type_unify_depth =
+                            expect_usize(value, "limits.compiler.max_type_unify_depth", line_no)?;
+                    }
+                    "max_mono_instantiations" => {
+                        limits.compiler.max_mono_instantiations = expect_usize(
+                            value,
+                            "limits.compiler.max_mono_instantiations",
+                            line_no,
+                        )?;
+                    }
+                    "max_inline_cost" => {
+                        limits.compiler.max_inline_cost =
+                            expect_usize(value, "limits.compiler.max_inline_cost", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.compiler]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsLsp => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.lsp", &key, line_no)?;
+                match key.as_str() {
+                    "debounce_ms" => {
+                        limits.lsp.debounce_ms =
+                            expect_u64(value, "limits.lsp.debounce_ms", line_no)?;
+                    }
+                    "max_completion_items" => {
+                        limits.lsp.max_completion_items =
+                            expect_usize(value, "limits.lsp.max_completion_items", line_no)?;
+                    }
+                    "max_hover_bytes" => {
+                        limits.lsp.max_hover_bytes =
+                            expect_usize(value, "limits.lsp.max_hover_bytes", line_no)?;
+                    }
+                    "max_open_documents" => {
+                        limits.lsp.max_open_documents =
+                            expect_usize(value, "limits.lsp.max_open_documents", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.lsp]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsVm => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.vm", &key, line_no)?;
+                match key.as_str() {
+                    "max_instructions" => {
+                        limits.vm.max_instructions =
+                            expect_u64(value, "limits.vm.max_instructions", line_no)?;
+                    }
+                    "max_call_frames" => {
+                        limits.vm.max_call_frames =
+                            expect_usize(value, "limits.vm.max_call_frames", line_no)?;
+                    }
+                    "max_heap_objects" => {
+                        limits.vm.max_heap_objects =
+                            expect_usize(value, "limits.vm.max_heap_objects", line_no)?;
+                    }
+                    "max_bytecode_bytes" => {
+                        limits.vm.max_bytecode_bytes =
+                            expect_usize(value, "limits.vm.max_bytecode_bytes", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.vm]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsRuntime => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.runtime", &key, line_no)?;
+                match key.as_str() {
+                    "max_cps_recursion_depth" => {
+                        limits.runtime.max_cps_recursion_depth = expect_u32(
+                            value,
+                            "limits.runtime.max_cps_recursion_depth",
+                            line_no,
+                        )?;
+                    }
+                    "inbox_retention_secs" => {
+                        limits.runtime.inbox_retention_secs =
+                            expect_u64(value, "limits.runtime.inbox_retention_secs", line_no)?;
+                    }
+                    "broker_topic_retention_secs" => {
+                        limits.runtime.broker_topic_retention_secs = expect_u64(
+                            value,
+                            "limits.runtime.broker_topic_retention_secs",
+                            line_no,
+                        )?;
+                    }
+                    "max_inflight_effects" => {
+                        limits.runtime.max_inflight_effects =
+                            expect_usize(value, "limits.runtime.max_inflight_effects", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.runtime]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsOps => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.ops", &key, line_no)?;
+                match key.as_str() {
+                    "k8s_termination_grace_secs" => {
+                        limits.ops.k8s_termination_grace_secs = expect_u64(
+                            value,
+                            "limits.ops.k8s_termination_grace_secs",
+                            line_no,
+                        )?;
+                    }
+                    "k8s_pre_stop_secs" => {
+                        limits.ops.k8s_pre_stop_secs =
+                            expect_u64(value, "limits.ops.k8s_pre_stop_secs", line_no)?;
+                    }
+                    "shutdown_grace_ms" => {
+                        limits.ops.shutdown_grace_ms =
+                            expect_u64(value, "limits.ops.shutdown_grace_ms", line_no)?;
+                    }
+                    "k8s_safety_buffer_secs" => {
+                        limits.ops.k8s_safety_buffer_secs =
+                            expect_u64(value, "limits.ops.k8s_safety_buffer_secs", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.ops]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsResilience => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.resilience", &key, line_no)?;
+                match key.as_str() {
+                    "cb_failure_threshold_bps" => {
+                        limits.resilience.cb_failure_threshold_bps = expect_u32(
+                            value,
+                            "limits.resilience.cb_failure_threshold_bps",
+                            line_no,
+                        )?;
+                    }
+                    "retry_backoff_base_ms" => {
+                        limits.resilience.retry_backoff_base_ms = expect_u64(
+                            value,
+                            "limits.resilience.retry_backoff_base_ms",
+                            line_no,
+                        )?;
+                    }
+                    "retry_backoff_max_ms" => {
+                        limits.resilience.retry_backoff_max_ms = expect_u64(
+                            value,
+                            "limits.resilience.retry_backoff_max_ms",
+                            line_no,
+                        )?;
+                    }
+                    "cb_half_open_max_probes" => {
+                        limits.resilience.cb_half_open_max_probes = expect_u32(
+                            value,
+                            "limits.resilience.cb_half_open_max_probes",
+                            line_no,
+                        )?;
+                    }
+                    "cb_half_open_success_threshold" => {
+                        limits.resilience.cb_half_open_success_threshold = expect_u32(
+                            value,
+                            "limits.resilience.cb_half_open_success_threshold",
+                            line_no,
+                        )?;
+                    }
+                    "codel_target_sojourn_ms" => {
+                        limits.resilience.codel_target_sojourn_ms = expect_u64(
+                            value,
+                            "limits.resilience.codel_target_sojourn_ms",
+                            line_no,
+                        )?;
+                    }
+                    "codel_interval_ms" => {
+                        limits.resilience.codel_interval_ms =
+                            expect_u64(value, "limits.resilience.codel_interval_ms", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.resilience]"),
+                        ));
+                    }
+                }
+            }
+            ActiveSection::LimitsObserve => {
+                ensure_unique_limit_key(&mut seen_limit_keys, "limits.observe", &key, line_no)?;
+                match key.as_str() {
+                    "ring_cap" => {
+                        limits.observe.ring_cap =
+                            expect_usize(value, "limits.observe.ring_cap", line_no)?;
+                    }
+                    "default_series_per_metric" => {
+                        limits.observe.default_series_per_metric = expect_usize(
+                            value,
+                            "limits.observe.default_series_per_metric",
+                            line_no,
+                        )?;
+                    }
+                    "max_series_per_metric" => {
+                        limits.observe.max_series_per_metric =
+                            expect_usize(value, "limits.observe.max_series_per_metric", line_no)?;
+                    }
+                    "max_span_attributes" => {
+                        limits.observe.max_span_attributes =
+                            expect_usize(value, "limits.observe.max_span_attributes", line_no)?;
+                    }
+                    other => {
+                        return Err(ManifestError::parse(
+                            line_no,
+                            format!("unknown key '{other}' in [limits.observe]"),
+                        ));
+                    }
+                }
+            }
         }
     }
 
@@ -415,6 +1456,7 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
         package,
         workspace,
         dependencies,
+        limits,
     })
 }
 
@@ -707,10 +1749,60 @@ fn parse_toml_value(raw: &str, line_no: usize) -> Result<TomlValue, ManifestErro
         return Ok(TomlValue::InlineTable(map));
     }
 
+    if raw.starts_with(|c: char| c.is_ascii_digit()) {
+        return Ok(TomlValue::Int(parse_u64_literal(raw, line_no)?));
+    }
+
     Err(ManifestError::parse(
         line_no,
         format!("unsupported value syntax '{raw}'"),
     ))
+}
+
+fn parse_u64_literal(raw: &str, line_no: usize) -> Result<u64, ManifestError> {
+    if raw.is_empty() || raw.starts_with('_') || raw.ends_with('_') || raw.contains("__") {
+        return Err(ManifestError::parse(
+            line_no,
+            format!("invalid integer literal '{raw}'"),
+        ));
+    }
+    let mut digits = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else if ch == '_' {
+            continue;
+        } else {
+            return Err(ManifestError::parse(
+                line_no,
+                format!("invalid integer literal '{raw}'"),
+            ));
+        }
+    }
+    if digits.is_empty() {
+        return Err(ManifestError::parse(
+            line_no,
+            format!("invalid integer literal '{raw}'"),
+        ));
+    }
+    digits.parse::<u64>().map_err(|_| {
+        ManifestError::parse(line_no, format!("integer literal '{raw}' out of u64 range"))
+    })
+}
+
+fn ensure_unique_limit_key(
+    seen: &mut BTreeSet<(String, String)>,
+    section: &str,
+    key: &str,
+    line_no: usize,
+) -> Result<(), ManifestError> {
+    if !seen.insert((section.to_string(), key.to_string())) {
+        return Err(ManifestError::parse(
+            line_no,
+            format!("duplicate key '{key}' in [{section}]"),
+        ));
+    }
+    Ok(())
 }
 
 fn split_top_level(
@@ -860,6 +1952,40 @@ fn expect_bool(value: TomlValue, field: &str, line_no: usize) -> Result<bool, Ma
             format!("expected boolean for '{field}'"),
         )),
     }
+}
+
+fn expect_u64(value: TomlValue, field: &str, line_no: usize) -> Result<u64, ManifestError> {
+    match value {
+        TomlValue::Int(n) => Ok(n),
+        _ => Err(ManifestError::parse(
+            line_no,
+            format!("expected unsigned integer for '{field}'"),
+        )),
+    }
+}
+
+fn expect_u32(value: TomlValue, field: &str, line_no: usize) -> Result<u32, ManifestError> {
+    let n = expect_u64(value, field, line_no)?;
+    u32::try_from(n).map_err(|_| {
+        ManifestError::parse(line_no, format!("integer value {n} out of u32 range for '{field}'"))
+    })
+}
+
+fn expect_u8(value: TomlValue, field: &str, line_no: usize) -> Result<u8, ManifestError> {
+    let n = expect_u64(value, field, line_no)?;
+    u8::try_from(n).map_err(|_| {
+        ManifestError::parse(line_no, format!("integer value {n} out of u8 range for '{field}'"))
+    })
+}
+
+fn expect_usize(value: TomlValue, field: &str, line_no: usize) -> Result<usize, ManifestError> {
+    let n = expect_u64(value, field, line_no)?;
+    usize::try_from(n).map_err(|_| {
+        ManifestError::parse(
+            line_no,
+            format!("integer value {n} out of usize range for '{field}'"),
+        )
+    })
 }
 
 fn expect_unique_non_empty_array(
@@ -1582,5 +2708,231 @@ a = { path = "../a" }
             "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string();
         let err = tampered.verify_lockfile(&files).unwrap_err();
         assert_eq!(err.code, ERR_PKG_LOCK_DRIFT);
+    }
+
+    #[test]
+    fn default_limits_config_has_all_four_targets_and_satisfies_class1_laws() {
+        let limits = LimitsConfig::default();
+        assert!(limits.validate_class1_laws().is_ok());
+        assert_eq!(limits.effective_step_stack_bytes("server").unwrap(), 524_288);
+        assert_eq!(limits.effective_step_stack_bytes("musl").unwrap(), 32_768);
+        assert_eq!(
+            limits.effective_step_stack_bytes("wasm_client").unwrap(),
+            262_144
+        );
+        assert_eq!(
+            limits.effective_step_stack_bytes("embedded_ptr4").unwrap(),
+            16_384
+        );
+        let unknown = limits
+            .effective_step_stack_bytes("nonexistent_target")
+            .unwrap_err();
+        assert!(unknown.contains(ERR_LIMIT_STACK_LAW));
+    }
+
+    #[test]
+    fn parses_all_twelve_limits_tables_with_underscore_integers() {
+        let toml = r#"
+[package]
+name = "limits-demo"
+version = "1.0.0"
+
+[limits.core_m0]
+max_step_stack_bytes = 16_384
+max_step_fuel = 2_000_000
+max_scratch_bytes = 131_072
+max_call_depth = 48
+
+[limits.targets.server]
+ptr_bytes = 8
+thread_stack_bytes = 4_194_304
+max_step_stack_bytes = 524_288
+
+[limits.targets.cortex_m4]
+ptr_bytes = 4
+thread_stack_bytes = 65_536
+max_heap_bytes = 0
+
+[limits.codec]
+zone_a_max_depth = 32
+zone_c_max_depth = 300
+max_payload_bytes = 8_388_608
+max_collection_len = 32_768
+
+[limits.wire]
+max_frame_bytes = 4_194_304
+max_gfc1_steps = 524_288
+max_gfi1_symbols = 32_768
+max_header_bytes = 32_768
+
+[limits.smt]
+timeout_ms = 10_000
+rlimit = 20_000_000
+max_vc_obligations = 20_000
+max_parallel_workers = 4
+
+[limits.compiler]
+max_diagnostics = 200
+max_type_unify_depth = 512
+max_mono_instantiations = 131_072
+max_inline_cost = 512
+
+[limits.lsp]
+debounce_ms = 25
+max_completion_items = 150
+max_hover_bytes = 32_768
+max_open_documents = 2_048
+
+[limits.vm]
+max_instructions = 5_000_000
+max_call_frames = 512
+max_heap_objects = 524_288
+max_bytecode_bytes = 8_388_608
+
+[limits.runtime]
+max_cps_recursion_depth = 64
+inbox_retention_secs = 864_000
+broker_topic_retention_secs = 259_200
+max_inflight_effects = 2_048
+
+[limits.ops]
+k8s_termination_grace_secs = 90
+k8s_pre_stop_secs = 10
+shutdown_grace_ms = 45_500
+k8s_safety_buffer_secs = 20
+
+[limits.resilience]
+cb_failure_threshold_bps = 2_500
+retry_backoff_base_ms = 50
+retry_backoff_max_ms = 10_000
+cb_half_open_max_probes = 5
+cb_half_open_success_threshold = 3
+codel_target_sojourn_ms = 5
+codel_interval_ms = 100
+
+[limits.observe]
+ring_cap = 8_192
+default_series_per_metric = 500
+max_series_per_metric = 5_000
+max_span_attributes = 32
+"#;
+
+        let manifest = parse_gift_toml(toml).expect("valid 12-table limits manifest should parse");
+        assert!(manifest.limits.validate_class1_laws().is_ok());
+
+        assert_eq!(manifest.limits.core_m0.max_step_stack_bytes, Some(16_384));
+        assert_eq!(manifest.limits.core_m0.max_step_fuel, 2_000_000);
+        assert_eq!(
+            manifest.limits.effective_step_stack_bytes("server").unwrap(),
+            524_288
+        );
+        assert_eq!(
+            manifest
+                .limits
+                .effective_step_stack_bytes("cortex_m4")
+                .unwrap(),
+            16_384
+        );
+        assert_eq!(manifest.limits.codec.zone_c_max_depth, 300);
+        assert_eq!(manifest.limits.wire.max_frame_bytes, 4_194_304);
+        assert_eq!(manifest.limits.smt.rlimit, 20_000_000);
+        assert_eq!(manifest.limits.compiler.max_diagnostics, 200);
+        assert_eq!(manifest.limits.lsp.debounce_ms, 25);
+        assert_eq!(manifest.limits.vm.max_instructions, 5_000_000);
+        assert_eq!(manifest.limits.runtime.inbox_retention_secs, 864_000);
+        assert_eq!(manifest.limits.ops.shutdown_grace_ms, 45_500);
+        assert_eq!(manifest.limits.resilience.cb_failure_threshold_bps, 2_500);
+        assert_eq!(manifest.limits.observe.ring_cap, 8_192);
+    }
+
+    #[test]
+    fn rejects_invalid_underscore_integer_literals() {
+        for bad in ["16__384", "16_384_", "123abc"] {
+            let toml = format!(
+                r#"[package]
+name = "bad"
+version = "1.0.0"
+[limits.observe]
+ring_cap = {bad}
+"#
+            );
+            let err = parse_gift_toml(&toml).unwrap_err();
+            assert_eq!(err.code, ERR_PKG_PARSE);
+        }
+    }
+
+    #[test]
+    fn validates_all_seven_class1_law_violations() {
+        // Law 1: invalid ptr_bytes, zero thread_stack_bytes, and step stack > thread_stack / 4
+        let mut l1 = LimitsConfig::default();
+        l1.targets.get_mut("server").unwrap().ptr_bytes = 16;
+        l1.targets.get_mut("musl").unwrap().thread_stack_bytes = 0;
+        l1.targets
+            .get_mut("embedded_ptr4")
+            .unwrap()
+            .max_step_stack_bytes = Some(16_385);
+        let errs = l1.validate_class1_laws().unwrap_err();
+        assert_eq!(errs.len(), 3);
+        assert!(errs.iter().all(|e| e.contains(ERR_LIMIT_STACK_LAW)));
+
+        // Law 2: codec depth vs CPS recursion depth and zone_a <= zone_c
+        let mut l2 = LimitsConfig::default();
+        l2.runtime.max_cps_recursion_depth = 100;
+        l2.codec.zone_c_max_depth = 300; // must be strictly > 300
+        l2.codec.zone_a_max_depth = 301;
+        let errs = l2.validate_class1_laws().unwrap_err();
+        assert_eq!(errs.len(), 2);
+        assert!(errs.iter().all(|e| e.contains(ERR_LIMIT_CLASS1_VIOLATION)));
+
+        // Law 3: observe ring_cap power-of-two >= 64 and default <= max series
+        let mut l3 = LimitsConfig::default();
+        l3.observe.ring_cap = 32;
+        l3.observe.default_series_per_metric = 20_000;
+        l3.observe.max_series_per_metric = 10_000;
+        let errs = l3.validate_class1_laws().unwrap_err();
+        assert_eq!(errs.len(), 2);
+
+        let mut l3_non_pow2 = LimitsConfig::default();
+        l3_non_pow2.observe.ring_cap = 100;
+        assert!(l3_non_pow2.validate_class1_laws().is_err());
+
+        // Law 4: ops k8s termination grace (ceil(30_001 / 1000) == 31; 5 + 31 + 15 = 51)
+        let mut l4 = LimitsConfig::default();
+        l4.ops.k8s_pre_stop_secs = 5;
+        l4.ops.shutdown_grace_ms = 30_001;
+        l4.ops.k8s_safety_buffer_secs = 15;
+        l4.ops.k8s_termination_grace_secs = 50;
+        let errs = l4.validate_class1_laws().unwrap_err();
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].contains(ERR_LIMIT_CLASS1_VIOLATION));
+        l4.ops.k8s_termination_grace_secs = 51;
+        assert!(l4.validate_class1_laws().is_ok());
+
+        // Law 5: inbox_retention_secs >= 2 * broker_topic_retention_secs
+        let mut l5 = LimitsConfig::default();
+        l5.runtime.broker_topic_retention_secs = 100_000;
+        l5.runtime.inbox_retention_secs = 199_999;
+        let errs = l5.validate_class1_laws().unwrap_err();
+        assert_eq!(errs.len(), 1);
+        l5.runtime.inbox_retention_secs = 200_000;
+        assert!(l5.validate_class1_laws().is_ok());
+
+        // Law 6: resilience bounds
+        let mut l6 = LimitsConfig::default();
+        l6.resilience.cb_failure_threshold_bps = 10_001;
+        l6.resilience.retry_backoff_base_ms = 5_000;
+        l6.resilience.retry_backoff_max_ms = 1_000;
+        l6.resilience.cb_half_open_max_probes = 0;
+        l6.resilience.cb_half_open_success_threshold = 0;
+        l6.resilience.codel_target_sojourn_ms = 200;
+        l6.resilience.codel_interval_ms = 100;
+        let errs = l6.validate_class1_laws().unwrap_err();
+        assert_eq!(errs.len(), 5);
+        assert!(errs.iter().all(|e| e.contains(ERR_LIMIT_CLASS1_VIOLATION)));
+
+        // Law 6 edge: cb_failure_threshold_bps == 0 must also fail
+        let mut l6_zero = LimitsConfig::default();
+        l6_zero.resilience.cb_failure_threshold_bps = 0;
+        assert!(l6_zero.validate_class1_laws().is_err());
     }
 }

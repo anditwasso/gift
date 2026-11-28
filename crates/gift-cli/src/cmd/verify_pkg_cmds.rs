@@ -1544,20 +1544,33 @@ struct ExplainRecord {
 #[derive(Debug, Deserialize)]
 struct SpecErrorCodeEntry {
     code: String,
+    #[serde(default)]
     domain: String,
+    #[serde(default)]
+    prefix: String,
     #[serde(default)]
     source: String,
     #[serde(default)]
     aliases: Vec<String>,
+    #[serde(default)]
     description: String,
+    #[serde(default)]
+    summary: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct SpecErrorCodeCatalog {
+    #[serde(default)]
     codes: Vec<SpecErrorCodeEntry>,
+    #[serde(default)]
+    diagnostics: Vec<SpecErrorCodeEntry>,
+    #[serde(default)]
+    errors: Vec<SpecErrorCodeEntry>,
+    #[serde(default)]
+    warnings: Vec<SpecErrorCodeEntry>,
 }
 
-const SPEC_ERROR_CODES_REL_PATH: &str = "docs/spec/ref/error_codes.json";
+const SPEC_ERROR_CODES_REL_PATH: &str = "docs/spec/ref/diagnostics.json";
 
 const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
     // E-SYN-*
@@ -1896,13 +1909,13 @@ fn default_fix_for_domain(domain: &str) -> &'static str {
             "Run `giftc docs-sync --verify-ssot` to repair traceability tags, broken links, or `.sync_lock.json` digests."
         }
         _ => {
-            "Inspect the diagnostic span and consult `docs/spec/ref/error_codes.json` for full specification details."
+            "Inspect the diagnostic span and consult `docs/spec/ref/diagnostics.json` for full specification details."
         }
     }
 }
 
 const EMBEDDED_SPEC_ERROR_CODES_JSON: &str =
-    include_str!("../../../../docs/spec/ref/error_codes.json");
+    include_str!("../../../../docs/spec/ref/diagnostics.json");
 
 fn build_explain_catalog() -> (BTreeMap<String, ExplainRecord>, BTreeMap<String, String>) {
     let mut entries: BTreeMap<String, ExplainRecord> = BTreeMap::new();
@@ -1924,7 +1937,13 @@ fn build_explain_catalog() -> (BTreeMap<String, ExplainRecord>, BTreeMap<String,
 
     if let Ok(catalog) = serde_json::from_str::<SpecErrorCodeCatalog>(EMBEDDED_SPEC_ERROR_CODES_JSON)
     {
-        for spec in catalog.codes {
+        let all_entries = catalog
+            .codes
+            .into_iter()
+            .chain(catalog.diagnostics)
+            .chain(catalog.errors)
+            .chain(catalog.warnings);
+        for spec in all_entries {
             let canonical = spec.code.to_ascii_uppercase();
             for alias in &spec.aliases {
                 aliases.insert(alias.to_ascii_uppercase(), canonical.clone());
@@ -1939,14 +1958,30 @@ fn build_explain_catalog() -> (BTreeMap<String, ExplainRecord>, BTreeMap<String,
                 } else {
                     spec.source
                 };
-                let fix = default_fix_for_domain(&spec.domain).to_owned();
+                let domain = if !spec.domain.is_empty() {
+                    spec.domain
+                } else if !spec.prefix.is_empty() {
+                    spec.prefix
+                } else {
+                    canonical
+                        .split('-')
+                        .take(2)
+                        .collect::<Vec<_>>()
+                        .join("-")
+                };
+                let explanation = if !spec.description.is_empty() {
+                    spec.description
+                } else {
+                    spec.summary
+                };
+                let fix = default_fix_for_domain(&domain).to_owned();
                 entries.insert(
                     canonical.clone(),
                     ExplainRecord {
                         code: canonical,
-                        domain: spec.domain,
-                        title: spec.description.clone(),
-                        explanation: spec.description,
+                        domain,
+                        title: explanation.clone(),
+                        explanation,
                         fix,
                         source: source_label,
                     },

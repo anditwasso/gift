@@ -52,19 +52,19 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 
 1. **阶段 1 · Rust-0 AST 白名单与禁用黑名单扫描**：阻断 `unsafe`、宏、`'a`、`dyn Trait`、`HashMap`、`while`/`loop`、裸下标 `arr[i]` 与 `panic!`/`unwrap`/`expect`。
 2. **阶段 2 · 全调用图无环性校验**：合并自由函数、`impl` 固有方法与关联函数调用边，检验严格有向无环图（阻断直接、间接与方法递归）。
-3. **阶段 3 · `-O0` 保守静态栈深动态规划**：累加调用路径栈帧至 `CORE_M0_MAX_STACK_BYTES = 16 KiB` 上限，饱和展开 `const N` 有界集合，并对未知外部类型执行失效封闭拒绝（`E-W2-UNKNOWN-TYPE-SIZE`）。
-4. **阶段 4 · `GFC1 v2` 双哈希证书与证据格交汇复验**：核验 144 字节证书头摘要、三原语证明 DAG 及证据格无 `decide("reason")` 越级伪升。
+3. **阶段 3 · `-O0` 保守静态栈深动态规划**：累加调用路径栈帧至目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例），饱和展开 `const N` 有界集合，并对未知外部类型执行失效封闭拒绝（`E-W2-UNKNOWN-TYPE-SIZE`）。
+4. **阶段 4 · `GFC1 v2` 纯 SHA-256 证书与证据格交汇复验**：核验 80 字节 LE 证书头、尾部域分隔 `SHA-256`（`GIFT:GFC1:FILE:V1\0`）、完整 22 操作码证明 DAG 及证据格无 `decide("reason")` 越级伪升。
 
 ### 2.2 内核类型、内存与 Wall 2 强制规则（R-WALL2-01..08）
 
 | 规则编号 | 规范条文与冻结数值 | 精确机械强控落点 | 当前状态 |
 | :--- | :--- | :--- | :--- |
 | **`R-WALL2-01`** | **全内核 `#![forbid(unsafe_code)]`**：全部核心编译、验证与运行时 crate 及生成的 Zone A/B Rust-0 产物强制声明 `#![forbid(unsafe_code)]`，禁用 `unsafe`、裸指针、`union` 与 `extern "C"`（`E-W2-UNSAFE-FORBIDDEN`）；外部不透明互操作唯一收口至 Zone C `port` 防火墙。 | `crates/gift-verifier/src/rust0_ast_verifier.rs`；各核心 crate `lib.rs` / `main.rs` | 已强控 |
-| **`R-WALL2-02`** | **独立最小 Wall 2 3 依赖 TCB**：全仓唯一独立最小 TCB 物理收口于 `crates/gift-verifier/`，其 `Cargo.toml` 严格限定仅引入 `{syn, sha2, blake3}` 三个依赖，严禁 `serde`、`tokio`、`clap`、`anyhow` 等外围依赖进入核验边界。 | `crates/gift-verifier/Cargo.toml`；`crates/gift-verifier/src/lib.rs` | 已强控 |
+| **`R-WALL2-02`** | **独立最小 Wall 2 2 依赖 TCB（零 LOC 上限）**：全仓唯一独立最小 TCB 物理收口于 `crates/gift-verifier/`，其 `Cargo.toml` 严格限定仅引入 `{syn, sha2}` 两个依赖（纯 SHA-256、零 LOC 上限），严禁 `blake3`、`serde`、`tokio`、`clap`、`anyhow` 等外围依赖进入核验边界。 | `crates/gift-verifier/Cargo.toml`；`crates/gift-verifier/src/lib.rs` | 已强控 |
 | **`R-WALL2-03`** | **`giftc build` 强制过 Wall 2 门禁**：`giftc build`（及单主干构建管线）在写出 Rust-0 产物前，必须强制调用 `gift-verifier` 完成 AST 白名单、调用图、栈深与 `GFC1 v2` 复验，任一违规即阻断构建输出且不提供跳过开关。 | `crates/gift-cli/src/cmd/core_cmds.rs`；`crates/gift-verifier/src/lib.rs`（`verify_wall2_bundle`） | 已强控 |
 | **`R-WALL2-04`** | **禁 `while`/`loop` 与调用递归环**：静态拦截全部 `while` 与 `loop` 无界循环语句（`E-W2-UNBOUNDED-LOOP`，仅允许静态有界 `for`）；静态调用图同时覆盖自由函数、`impl` 固有方法与关联函数，强制严格无环（`E-W2-CALL-CYCLE` / `E-W2-RECURSION`）。 | `crates/gift-verifier/src/rust0_ast_verifier.rs` | 已强控 |
 | **`R-WALL2-05`** | **禁 `HashMap`/宏/`'a`/`dyn` 与裸索引**：静态拒绝非确定性哈希集合 `HashMap`/`HashSet`/`RandomState`（`E-COL-NONDETERMINISTIC`，由 `DetIndexMap`/`BoundedSet` 替代）、自定义 `macro_rules!` 与过程宏（`E-W2-MACRO-FORBIDDEN`）、显式生命周期 `'a`/`for<'a>`（`E-W2-LIFETIME-FORBIDDEN`）、`dyn Trait`（`E-W2-DYN-TRAIT-FORBIDDEN`）、裸下标 `arr[i]`（已证索引须经 `core_m0::verified_index`）及 `unwrap`/`expect`/`panic!`。 | `crates/gift-verifier/src/rust0_ast_verifier.rs` | 已强控 |
-| **`R-WALL2-06`** | **Zone A 静态栈顶 `16 KiB` 硬封顶**：沿无环调用图按 `-O0` 最坏路径执行静态栈帧动态规划累加，强制 `CORE_M0_MAX_STACK_BYTES = 16 * 1024`（`16 KiB`）上限，并饱和展开定长数组 `[T; N]` 与 `const N` 有界集合字节占用（超限报 `E-W2-STACK-OVERFLOW`）。 | `crates/gift-verifier/src/rust0_ast_verifier.rs`（`CORE_M0_MAX_STACK_BYTES`） | 已强控 |
+| **`R-WALL2-06`** | **Zone A 目标派生静态栈界强封顶**：沿无环调用图按 `-O0` 最坏路径执行静态栈帧动态规划累加，强制不超过目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例），并饱和展开定长数组 `[T; N]` 与 `const N` 有界集合字节占用（超限报 `E-W2-STACK-OVERFLOW`）。 | `crates/gift-verifier/src/rust0_ast_verifier.rs`（`CORE_M0_MAX_STACK_BYTES`） | 已强控 |
 | **`R-WALL2-07`** | **未知外部类型失效封闭（`E-W2-UNKNOWN-TYPE-SIZE`）**：静态栈帧计账严禁将未定义于当前模块且不在经验证已知布局表中的外部/导入类型静默计为 `0` 字节；凡无法确定保守字节上界的未知外部类型一律硬拒绝并报 `E-W2-UNKNOWN-TYPE-SIZE`。 | `crates/gift-verifier/src/rust0_ast_verifier.rs` | 已强控 |
 | **`R-WALL2-08`** | **燃料有界停机与证据格单调交汇**：`gift-vm` 字节码执行与静态求解查询均受显式燃料上界（`wcf_upper` / `FuelBudget`）硬截断以保证确定性停机；跨调用链证据等级唯一按 `Draft ⊑ Guarded ⊑ Dst ⊑ Proven` 下确界（$\sqcap$）聚合，阻断任何证据伪升（`E-VER-PROOF-LAUNDERING`）。 | `crates/gift-vm/src/`；`crates/gift-verifier/src/gfc1_cert.rs` | 已强控 |
 
@@ -82,7 +82,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | 4 | **IFC 与四态恢复代数** | `Qual<T, C, I>`、`Outcome<T, E>` | 秘密不降级、污点不越权、`Cancel`/`Halt` 禁重试 | 跨服务分布式策略遥测同步 |
 | 5 | **韧性预算与超时** | `within d`、5 级幂等格、燃料配额 | 静态超时标注与非幂等重试硬拦截 | 自适应熔断与分布式限流执行器 |
 | 6 | **可观测性与指标基数** | 有界指标维度、`GFCP` TraceContext | 静态高基数标签拒止与 `GFCP` 24B 编解码 | 生产 OpenTelemetry 实时导出管线 |
-| 7 | **部署拓扑与 SLO 配额** | `16 KiB` 栈顶、`< 16 KiB` Wasm 体积 | `nostd-check`、Wasm profile 与静态配额核验 | 宿主机 cgroups v2 与 SLO 弹性控制 |
+| 7 | **部署拓扑与 SLO 配额** | 目标派生静态栈界、`< 16 KiB` Wasm 体积 | `nostd-check`、Wasm profile 与静态配额核验 | 宿主机 cgroups v2 与 SLO 弹性控制 |
 | 8 | **真实 `[dependencies]` 锁** | `gift.toml`、`gift.lock` v2、PubGrub | `pkg-resolve` 锁完整性与 Zero-RCE 沙箱审计 | 远端私有注册表镜像同步客户端 |
 | 9 | **`HostPortAdapter` 装配根** | `.gift-build/Cargo.toml`、`host_bind.rs` | `compose-root` 端口一一绑定与装配根生成 | 多协议生产宿主热重载运行期 |
 | 10 | **确定性重放与多目标投影** | `GFTREC01`、WIT、TS/Py/Go SDK | `replay` 离线重放与 `emit-targets` 投影 | 生产影子流量实时双轨分流器 |
@@ -95,7 +95,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | **`R-SYSIR-02`** | **逻辑、`port` 契约与持久化演化平面（平面 1–3）**：纯领域实体、状态不变式、效应行与 `port` 边界于编译期闭合；持久化模式演化强制显式线缆标签、单调墓碑与双向模式透镜兼容性检查。 | `crates/gift-v1-frontend/`；`crates/gift-runtime-ledger/`；`giftc check` / `giftc bindgen` | `0.1.0` 静态强控 / `0.2.0` 运行时落地 |
 | **`R-SYSIR-03`** | **IFC 污点、四态恢复代数与韧性预算平面（平面 4–5）**：`Secret<T>`/`Untrusted<T>` 乘积格阻断秘密外泄与未校验提权；四态恢复格 `Ok ⊑ Fail ⊑ Cancel ⊑ Halt` 静态禁止对 `Cancel`/`Halt` 自动重试（`E-REC-FORBIDDEN-AUTO-RETRY`），外部调用须绑定 `within d` 有界超时。 | `crates/gift-v1-frontend/`；`crates/gift-security/`；`tests/ui/fail/reject_non_idempotent_retry.gift` | `0.1.0` 静态强控 / `0.2.0` 运行时落地 |
 | **`R-SYSIR-04`** | **可观测性基数上界与轨迹传播平面（平面 6）**：静态拦截无界高基数指标标签（禁止自由 `Text` 或无界标识直接作为指标维度）；`PersistedCps` 挂起/恢复帧强制携带 `GFCP` 24 字节 W3C TraceContext 传播头。 | `crates/gift-v1-frontend/`；`crates/gift-ops/`；`tests/ui/fail/reject_metric_cardinality.gift` | `0.1.0` 静态强控 / `0.2.0` 运行时落地 |
-| **`R-SYSIR-05`** | **部署/SLO 配额与真实 `[dependencies]` 供应链平面（平面 7–8）**：静态核验 Zone A `16 KiB` 栈顶与 Wasm `< 16 KiB` 体积配额；工作区依赖强制经由 `gift.toml` 真实 `[dependencies]`、`gift.lock` v2 哈希锁、PubGrub 菱形依赖解析与 Zero-RCE 构建沙箱。 | `crates/gift-cli/src/cmd/verify_pkg_cmds.rs`（`pkg-resolve`）；`crates/gift-ops/`；`Cargo.toml` | `0.1.0` 静态强控 / `0.2.0` 运行时落地 |
+| **`R-SYSIR-05`** | **部署/SLO 配额与真实 `[dependencies]` 供应链平面（平面 7–8）**：静态核验 Zone A 目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`）与 Wasm `< 16 KiB` 体积配额；工作区依赖强制经由 `gift.toml` 真实 `[dependencies]`、`gift.lock` v2 哈希锁、PubGrub 菱形依赖解析与 Zero-RCE 构建沙箱。 | `crates/gift-cli/src/cmd/verify_pkg_cmds.rs`（`pkg-resolve`）；`crates/gift-ops/`；`Cargo.toml` | `0.1.0` 静态强控 / `0.2.0` 运行时落地 |
 | **`R-SYSIR-06`** | **`HostPortAdapter` 单一装配根与确定性重放平面（平面 9–10）**：`giftc compose-root` 校验 `gift.toml` 与全部 `port` 声明一一闭合，确定性生成 `.gift-build/Cargo.toml` 与 `src/host_bind.rs`（注入 `HostPortAdapter` 与 Zone C `catch_unwind` 防火墙）；`replay` 与 `emit-targets` 驱动 `GFTREC01` 重放与多目标投影。 | `crates/gift-ops/src/composition_root_gen.rs`；`crates/gift-cli/src/cmd/projection_replay_cmds.rs`（`cmd_compose_root`、`cmd_replay`、`cmd_emit_targets`） | `0.1.0` 静态强控 / `0.2.0` 运行时落地 |
 
 ## 4. 二进制线格式、错误码与 CLI 契约规则（R-WIRE-01..05）
@@ -106,9 +106,9 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 
 | 线格式魔数 | 用途与结构摘要 | 主哈希原语 | 归属 crate 与实现落点 |
 | :--- | :--- | :---: | :--- |
-| **`GFC1`**（4B + `v2`） | Wall 2 独立证明 DAG 证书（144B LE 头，严格模式零 `TrustHole 0xFF`，上限 `16 MiB`） | `SHA-256`（附源/产物 `BLAKE3`） | `gift-verifier`（`crates/gift-verifier/src/gfc1_cert.rs`）；[`wire_formats.schema.json`](./ref/wire_formats.schema.json) |
+| **`GFC1`**（4B + `v2`） | Wall 2 独立证明 DAG 证书（80B LE 头，完整 22 操作码，严格模式零 `TrustHole 0xFF`，`0x00` 失效封闭，上限 `16 MiB`） | `SHA-256`（域标签 `GIFT:GFC1:FILE:V1\0`） | `gift-verifier`（`crates/gift-verifier/src/gfc1_cert.rs`）；[`wire_formats.schema.json`](./ref/wire_formats.schema.json) |
 | **`GFI1`**（4B + `v2`） | Salsa 增量模块接口摘要与早停防火墙（208B LE 头 + 5 节目录，上限 `4 MiB`） | `SHA-256` | `gift-kernel-checker`（`crates/gift-kernel-checker/src/wire_codecs.rs`）；`gift-v1-frontend` |
-| **`GFTSPAN1`**（8B） | 双向源映射跨度表（Surface Gift $\leftrightarrow$ CoreIR $\leftrightarrow$ Rust-0，52B LE 头 + 36B 项，上限 `32 MiB`） | `BLAKE3` | `gift-kernel-checker`（`crates/gift-kernel-checker/src/wire_codecs.rs`）；`gift-v1-frontend` |
+| **`GFTSPAN2`**（8B） | 双向源映射跨度表（Surface Gift $\leftrightarrow$ CoreIR $\leftrightarrow$ Rust-0，v2，52B LE 头 + 36B 项，上限 `32 MiB`） | `SHA-256`（域标签 `GIFT:GFTSPAN2:FILE:V1\0`） | `gift-kernel-checker`（`crates/gift-kernel-checker/src/wire_codecs.rs`）；`gift-v1-frontend` |
 | **`GFCBOR1\0`**（8B） | RFC 8949 Section 4.2 CDE 确定性规范 CBOR（48B 帧头 + 有界嵌套与长度 DoS 上限） | `BLAKE3 + CRC32C` | `gift-codec`（`crates/gift-codec/src/lib.rs`）；`gift-kernel-checker` |
 | **`GFTREC01`**（8B） | 确定性影子回放与 DST 故障注入事件日志（二进制链式 `BLAKE3` + 逻辑帧 `SHA-256`） | `BLAKE3` | `gift-runtime-ledger`（`crates/gift-runtime-ledger/src/distributed/gftrec01_replay.rs`） |
 | **`GFCP`**（4B） | `PersistedCps` 挂起/恢复 36 字节头（承载 24 字节 W3C TraceContext） | 无（帧头承载） | `gift-v1-frontend`（`crates/gift-v1-frontend/src/analysis/p1_debug_pgo_observability.rs`） |
@@ -116,14 +116,14 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | **`GFVM1`**（5B） | `gift-vm` 确定性寄存器字节码模块（含静态 `wcf_upper_bound` 燃料头，上限 `1,048,576` 指令） | `BLAKE3` | `gift-vm`（`crates/gift-vm/src/lib.rs`） |
 | **`GFCAS2`**（6B） | Merkle/SLSA 确定性内容寻址产物绑定（`0x00`/`0x01` Merkle `SHA-256` 与 `GIFT:CAS:BLOB:V1\0` `BLAKE3`） | `SHA-256 / BLAKE3` | `gift-security`（`crates/gift-security/src/merkle_slsa.rs`）；`gift-kernel-checker` |
 
-> 注：[`wire_formats.schema.json`](./ref/wire_formats.schema.json) 同步登记 22 域密码分离注册表（`11` 项 Wall 2 TCB `SHA-256` 域 + `11` 项 Non-TCB `BLAKE3` 域，源码真源 `crates/gift-kernel-checker/src/wire_codecs.rs`）、辅助状态机快照格式 `GSP2`（`PersistedCps<S>`，`BLAKE3`）及预留加密粉碎信封 `GFENV1`（`status: reserved`）。
+> 注：[`wire_formats.schema.json`](./ref/wire_formats.schema.json) 同步登记 22 域密码分离注册表（`12` 项 TCB `SHA-256` 域 + `10` 项 Non-TCB `BLAKE3` 域，源码真源 `crates/gift-kernel-checker/src/wire_codecs.rs`）、辅助状态机快照格式 `GSP2`（`PersistedCps<S>`，`BLAKE3`）及预留加密粉碎信封 `GFENV1`（`status: reserved`）。
 
 ### 4.2 线格式、诊断与 CLI 契约规则（R-WIRE-01..05）
 
 | 规则编号 | 规范条文与冻结数值 | 精确机械强控落点 | 当前状态 |
 | :--- | :--- | :--- | :--- |
 | **`R-WIRE-01`** | **9 种核心线格式魔数与 22 域密码分离冻结**：全仓持久化、证明、调试、回放、字节码与内容寻址协议必须使用 §4.1 登记的冻结魔数、主哈希原语与 22 域密码分离标签，严禁引入未登记私有二进制格式。 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-codec/`；`crates/gift-kernel-checker/src/wire_codecs.rs` | 已强控 |
-| **`R-WIRE-02`** | **线协议解码 DoS 与规范唯一编码红线**：所有解码器强制执行字节上限（如 `MAX_GFC1_BYTES = 16 MiB`、`MAX_GFI1_BYTES = 4 MiB`、`MAX_GFTSPAN1_BYTES = 32 MiB`）、有界嵌套与规范唯一字节序列化，魔数错配、非规范变长编码、重复键或摘要断裂一律失效封闭拒绝。 | `crates/gift-codec/`；`crates/gift-verifier/src/gfc1_cert.rs`；`crates/gift-kernel-checker/src/wire_codecs.rs` | 已强控 |
+| **`R-WIRE-02`** | **线协议解码 DoS 与规范唯一编码红线**：所有解码器强制执行字节上限（如 `MAX_GFC1_BYTES = 16 MiB`、`MAX_GFI1_BYTES = 4 MiB`、`MAX_GFTSPAN2_BYTES = 32 MiB`）、有界嵌套与规范唯一字节序列化，魔数错配、非规范变长编码、重复键或摘要断裂一律失效封闭拒绝。 | `crates/gift-codec/`；`crates/gift-verifier/src/gfc1_cert.rs`；`crates/gift-kernel-checker/src/wire_codecs.rs` | 已强控 |
 | **`R-WIRE-03`** | **统一 `diagnostics.json` 诊断真源**：全工具链诊断码统一收口至 [`diagnostics.json`](./ref/diagnostics.json)，每条错误码包含唯一域前缀（`E-LEX-*`/`E-SYN-*`/`E-TYP-*`/`E-EFF-*`/`E-VER-*`/`E-W2-*`/`E-REC-*`/`E-LIFT-*` 等）、稳定标识、严重级别与结构化修复建议，禁止未登记裸字符串诊断。 | [`diagnostics.json`](./ref/diagnostics.json)；`crates/gift-v1-frontend/src/frontend/p1_diagnostic_repair_engine.rs` | 已强控 |
 | **`R-WIRE-04`** | **`giftc explain <CODE>` 离线诊断解释契约**：CLI 提供离线确定性 `giftc explain <CODE>` 入口，直接检索 [`diagnostics.json`](./ref/diagnostics.json) 输出错误成因、触发规则、合规改写示例与规范锚点；未知码返回非零退出码而不静默回退。 | `crates/gift-cli/`；[`diagnostics.json`](./ref/diagnostics.json) | 已强控 |
 | **`R-WIRE-05`** | **53 条 `giftc` CLI 子命令与退出码契约（`0/1/2` vs `10/11/12`）**：`giftc` 统一提供 **53 条子命令入口**（含 `workspace` 双模式共 54 项，另加 `help`/`version` 全局选项），涵盖四阶段闭环工程命令 **`spec-trace`**、**`evidence-gate`** 与 **`feedback-ingest`**（详见 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)）；`giftc` 严格执行退出码 `0`（成功）、`1`（业务/编译/验证/闸门失败）、`2`（CLI 语法错误、超限或 `stdout` 写入失败），且机器输出（JSON/SARIF 2.1.0/LSP）写 `stdout`、人类错误写 `stderr`；独立二进制 `gift-verifier` 执行 `0`（通过）、`2`（参数错误）、`10`（Rust-0 AST 违规）、`11`（`GFC1 v2` 证书失败）、`12`（I/O 读取失败）。 | `crates/gift-cli/src/main.rs`；`crates/gift-verifier/src/main.rs`；[`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)；[`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md) | 已强控 |

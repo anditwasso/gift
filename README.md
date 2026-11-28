@@ -1,7 +1,5 @@
 # Gift
 
-[English](./README.md) | [中文](./README.zh-CN.md)
-
 Gift (`v0.1.0`) is a deterministic, formally verifiable systems programming language and 11-crate Rust 2024 (`#![forbid(unsafe_code)]`) compiler toolchain designed for distributed consensus, protocol parsers, embedded controllers, storage allocators, and stateful backend services. Its zero-overload 22-keyword LL(1) surface (`P-1`) lowers through a 6-stage single-spine compiler to zero-`unsafe`, zero-implicit-heap Rust 2024 checked by an independent Wall 2 verifier (`gift-verifier`) and backed by 68 Lean 4.36.0 modules (1,923 theorems, `0 sorry`).
 
 Repository: [`https://github.com/gift-lang/gift`](https://github.com/gift-lang/gift) · License: [`MPL-2.0`](./LICENSE)
@@ -105,14 +103,14 @@ Stage 4: Feedback-to-Constraint (feedback-ingest) ◀── Stage 3: Zone-Isolat
 ```
 
 - **Stage 1 → 2 (`spec-trace` → `evidence-gate`)**: Trace `@req(...)` intent and `always`/`keep`/`never` invariants into Wall 2 (`gift-verifier`) and DST evidence gates (`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`).
-- **Stage 3 → 4 → 1 (`build` → `feedback-ingest`)**: Emit Zone A/B proof-erased Rust-0 and Zone C `port` adapters, then ingest production replays (`GFTREC01`), shadow diffs, or rollbacks back into Stage 1 constraints and regression tests (see [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md) · [`CLOSED_LOOP_PLAYBOOK_EN.md`](./docs/guides/CLOSED_LOOP_PLAYBOOK_EN.md)).
+- **Stage 3 → 4 → 1 (`build` → `feedback-ingest`)**: Emit Zone A/B proof-erased Rust-0 and Zone C `port` adapters, then ingest production replays (`GFTREC01`), shadow diffs, or rollbacks back into Stage 1 constraints and regression tests (see [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)).
 
-## Entry Points & Native English Guides
+## Entry Points & Documentation Guides
 
 | Audience | Recommended Entry | Purpose |
 | :--- | :--- | :--- |
-| **Developers & PL Researchers** | [`QUICKSTART_EN.md`](./docs/guides/QUICKSTART_EN.md) · [`OVERVIEW_EN.md`](./docs/spec/OVERVIEW_EN.md) · [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Run a P-1 program in 5 minutes, review the English spec overview, and inspect the 6-stage compiler. |
-| **Closed-Loop & Migration Teams** | [`CLOSED_LOOP_PLAYBOOK_EN.md`](./docs/guides/CLOSED_LOOP_PLAYBOOK_EN.md) · [`MIGRATION_EN.md`](./docs/guides/MIGRATION_EN.md) · [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md) | Walk through the 4-stage `spec-trace` → `feedback-ingest` loop and incrementally lift Rust/Go/TS/Python/C repos. |
+| **Developers & PL Researchers** | [`QUICKSTART_HUMAN_5MIN.md`](./docs/guides/QUICKSTART_HUMAN_5MIN.md) · [`00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md) · [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Run a P-1 program in 5 minutes, review the language constitution and frozen numbers, and inspect the 6-stage compiler. |
+| **Closed-Loop & Migration Teams** | [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md) · [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md) | Walk through the 4-stage `spec-trace` → `feedback-ingest` loop and incrementally lift Rust/Go/TS/Python/C repos. |
 | **Formal Methods & Lean 4 Auditors** | [`proofs/README.md`](./proofs/README.md) · [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md) | Review the 7-domain acyclic Lean 4.36.0 proof DAG, axiom whitelist audit, and frozen numerical invariants. |
 | **AI Coding Agents** | [`llms.txt`](./llms.txt) · [`AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md) · `giftc ai-skeleton` | Load the compact P-1 grammar contract in one pass and iterate deterministically via `giftc check --json`. |
 
@@ -154,6 +152,6 @@ Step-by-step environment requirements and serial constrained-container commands 
 
 ## Documentation, Governance & Security
 
-- **Native English Guides**: [`QUICKSTART_EN.md`](./docs/guides/QUICKSTART_EN.md) · [`OVERVIEW_EN.md`](./docs/spec/OVERVIEW_EN.md) · [`CLOSED_LOOP_PLAYBOOK_EN.md`](./docs/guides/CLOSED_LOOP_PLAYBOOK_EN.md) · [`MIGRATION_EN.md`](./docs/guides/MIGRATION_EN.md) (Chinese quickstart: [`QUICKSTART_HUMAN_5MIN.md`](./docs/guides/QUICKSTART_HUMAN_5MIN.md)).
+- **Core Guides & Specifications**: [`QUICKSTART_HUMAN_5MIN.md`](./docs/guides/QUICKSTART_HUMAN_5MIN.md) · [`00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md) · [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md) · [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md).
 - **Documentation & Reference**: Full Diátaxis index in [`docs/README.md`](./docs/README.md), architecture overview in [`ARCHITECTURE.md`](./ARCHITECTURE.md), CLI reference in [`docs/reference/CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md), and compliance matrix in [`docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](./docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md).
 - **Governance, Stability & Security**: Governance in [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md), subsystem ownership in [`MAINTAINERS.md`](./MAINTAINERS.md), SemVer policy in [`STABILITY.md`](./STABILITY.md), contributor guide in [`CONTRIBUTING.md`](./CONTRIBUTING.md), agent protocol in [`AGENTS.md`](./AGENTS.md), security disclosures in [`.github/SECURITY.md`](./.github/SECURITY.md), and conduct in [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md).

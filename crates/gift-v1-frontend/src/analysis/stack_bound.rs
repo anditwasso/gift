@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M4)
 
-//! Gift v1 **16 KB Acyclic Call-Graph Stack Bound Analyzer** (`core_m0`).
+//! Gift v1 **Target-Derived Acyclic Call-Graph Stack Bound Analyzer** (`core_m0`).
 //!
 //! Aligned 1:1 with Lean 4 `Gift03` and Pure Unified Gift Vol. 2 §4:
 //!
@@ -10,7 +10,8 @@
 //!
 //!   Strictly deterministic `BTreeMap`/`BTreeSet` collections (zero `HashMap`/`HashSet`)
 //!
-//!   Hard budget `MAX_COREM0_STACK_BYTES = 16_384` (16 KiB) for 128 KiB musl / Wasm / embedded safety
+//!   Class 1 physical stack law: `1 <= max_step_stack_bytes <= thread_stack_bytes / 4`
+//!   (embedded 64 KiB target default: `MAX_COREM0_STACK_BYTES = 16_384` bytes)
 //!
 //!   Iterative O(|V| + |E|) 3-color DFS cycle detection + memoized DAG dynamic programming
 //!   computing exact worst-case stack depth `frame_bytes + max(callee_stack)`.
@@ -19,14 +20,20 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-/// Hard worst-case stack budget for `core_m0` entrypoints (16 KiB).
+/// Default worst-case stack budget for embedded 64 KiB `core_m0` targets (`65_536 / 4 = 16_384`).
 pub const MAX_COREM0_STACK_BYTES: usize = 16_384;
+
+/// Default embedded thread stack size in bytes (64 KiB).
+pub const DEFAULT_EMBEDDED_THREAD_STACK_BYTES: usize = 65_536;
 
 /// Diagnostic code emitted when a direct or mutual recursion cycle is detected.
 pub const ERR_MEM_STACK_CYCLE: &str = "E-MEM-STACK-CYCLE";
 
-/// Diagnostic code emitted when worst-case stack depth exceeds `MAX_COREM0_STACK_BYTES`.
+/// Diagnostic code emitted when worst-case stack depth exceeds the configured stack budget.
 pub const ERR_MEM_STACK_EXCEEDED: &str = "E-MEM-STACK-EXCEEDED";
+
+/// Diagnostic code emitted when a `StackBudget` violates Class 1 law `<= thread_stack_bytes / 4`.
+pub const ERR_MEM_STACK_BUDGET_LAW: &str = "E-LIMIT-STACK-LAW";
 
 /// Diagnostic code emitted when the requested entry function is not present in the call graph.
 pub const ERR_MEM_STACK_MISSING_ENTRY: &str = "E-MEM-STACK-MISSING-ENTRY";
@@ -36,6 +43,65 @@ pub const ERR_MEM_STACK_DUPLICATE_FN: &str = "E-MEM-STACK-DUPLICATE-FN";
 
 /// Diagnostic code emitted when a reachable function invokes an undefined callee.
 pub const ERR_MEM_STACK_UNKNOWN_CALLEE: &str = "E-MEM-STACK-UNKNOWN-CALLEE";
+
+/// Target-derived Class 1 stack budget for `core_m0` call-graph verification.
+///
+/// Enforces the Class 1 physical stack law:
+/// `thread_stack_bytes > 0` and `1 <= max_step_stack_bytes <= thread_stack_bytes / 4`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct StackBudget {
+    /// Total OS or runtime thread stack size for the target profile in bytes.
+    pub thread_stack_bytes: usize,
+    /// Maximum permitted worst-case `core_m0` step stack depth in bytes.
+    pub max_step_stack_bytes: usize,
+}
+
+impl StackBudget {
+    /// Returns the conservative embedded target default (64 KiB thread stack -> 16 KiB step budget).
+    pub const fn embedded_default() -> Self {
+        Self {
+            thread_stack_bytes: DEFAULT_EMBEDDED_THREAD_STACK_BYTES,
+            max_step_stack_bytes: MAX_COREM0_STACK_BYTES,
+        }
+    }
+
+    /// Derives the maximum Class 1 step stack budget (`thread_stack_bytes / 4`) for a target stack.
+    pub const fn from_thread_stack(thread_stack_bytes: usize) -> Self {
+        Self {
+            thread_stack_bytes,
+            max_step_stack_bytes: thread_stack_bytes / 4,
+        }
+    }
+
+    /// Constructs a validated `StackBudget`, rejecting any violation of the Class 1 stack law.
+    pub fn new(thread_stack_bytes: usize, max_step_stack_bytes: usize) -> Result<Self, StackDiag> {
+        let budget = Self {
+            thread_stack_bytes,
+            max_step_stack_bytes,
+        };
+        budget.validate_class1_law()?;
+        Ok(budget)
+    }
+
+    /// Validates the Class 1 physical stack law:
+    /// `thread_stack_bytes > 0` and `1 <= max_step_stack_bytes <= thread_stack_bytes / 4`.
+    pub fn validate_class1_law(&self) -> Result<(), StackDiag> {
+        let law_ceiling = self.thread_stack_bytes / 4;
+        if self.thread_stack_bytes == 0
+            || self.max_step_stack_bytes == 0
+            || self.max_step_stack_bytes > law_ceiling
+        {
+            return Err(StackDiag::budget_law_violation(*self));
+        }
+        Ok(())
+    }
+}
+
+impl Default for StackBudget {
+    fn default() -> Self {
+        Self::embedded_default()
+    }
+}
 
 /// Static stack-frame model for a single `core_m0` function node in the call graph.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -59,56 +125,75 @@ pub struct StackDiag {
     pub call_path: Vec<String>,
     /// Observed worst-case stack usage in bytes (0 for structural/cycle diagnostics).
     pub observed_bytes: usize,
-    /// Configured `core_m0` stack limit in bytes (`MAX_COREM0_STACK_BYTES`).
+    /// Configured `core_m0` stack limit in bytes for the active target budget.
     pub limit_bytes: usize,
 }
 
 impl StackDiag {
-    fn cycle(cycle_path: Vec<String>) -> Self {
+    fn budget_law_violation(budget: StackBudget) -> Self {
+        let law_ceiling = budget.thread_stack_bytes / 4;
+        Self {
+            code: ERR_MEM_STACK_BUDGET_LAW,
+            message: format!(
+                "stack budget violates Class 1 law: max_step_stack_bytes={} must satisfy 1..={} (thread_stack_bytes={}/4)",
+                budget.max_step_stack_bytes, law_ceiling, budget.thread_stack_bytes
+            ),
+            call_path: Vec::new(),
+            observed_bytes: budget.max_step_stack_bytes,
+            limit_bytes: law_ceiling,
+        }
+    }
+
+    fn cycle(cycle_path: Vec<String>, limit_bytes: usize) -> Self {
         let formatted = cycle_path.join(" -> ");
         Self {
             code: ERR_MEM_STACK_CYCLE,
             message: format!("recursion cycle detected in core_m0 call graph: {formatted}"),
             call_path: cycle_path,
             observed_bytes: 0,
-            limit_bytes: MAX_COREM0_STACK_BYTES,
+            limit_bytes,
         }
     }
 
-    fn exceeded(observed_bytes: usize, heaviest_path: Vec<String>) -> Self {
+    fn exceeded(observed_bytes: usize, heaviest_path: Vec<String>, limit_bytes: usize) -> Self {
         let formatted = heaviest_path.join(" -> ");
         Self {
             code: ERR_MEM_STACK_EXCEEDED,
             message: format!(
-                "worst-case core_m0 stack usage {observed_bytes} bytes exceeds limit of {MAX_COREM0_STACK_BYTES} bytes along call path: {formatted}"
+                "worst-case core_m0 stack usage {observed_bytes} bytes exceeds limit of {limit_bytes} bytes along call path: {formatted}"
             ),
             call_path: heaviest_path,
             observed_bytes,
-            limit_bytes: MAX_COREM0_STACK_BYTES,
+            limit_bytes,
         }
     }
 
-    fn missing_entry(entry: &str) -> Self {
+    fn missing_entry(entry: &str, limit_bytes: usize) -> Self {
         Self {
             code: ERR_MEM_STACK_MISSING_ENTRY,
             message: format!("entry function `{entry}` not found in call graph"),
             call_path: vec![entry.to_string()],
             observed_bytes: 0,
-            limit_bytes: MAX_COREM0_STACK_BYTES,
+            limit_bytes,
         }
     }
 
-    fn duplicate_fn(name: &str) -> Self {
+    fn duplicate_fn(name: &str, limit_bytes: usize) -> Self {
         Self {
             code: ERR_MEM_STACK_DUPLICATE_FN,
             message: format!("duplicate function definition `{name}` in call graph"),
             call_path: vec![name.to_string()],
             observed_bytes: 0,
-            limit_bytes: MAX_COREM0_STACK_BYTES,
+            limit_bytes,
         }
     }
 
-    fn unknown_callee(caller: &str, callee: &str, mut path: Vec<String>) -> Self {
+    fn unknown_callee(
+        caller: &str,
+        callee: &str,
+        mut path: Vec<String>,
+        limit_bytes: usize,
+    ) -> Self {
         path.push(callee.to_string());
         Self {
             code: ERR_MEM_STACK_UNKNOWN_CALLEE,
@@ -117,7 +202,7 @@ impl StackDiag {
             ),
             call_path: path,
             observed_bytes: 0,
-            limit_bytes: MAX_COREM0_STACK_BYTES,
+            limit_bytes,
         }
     }
 }
@@ -153,57 +238,79 @@ struct DfsFrame<'a> {
 
 /// Verifies that the call graph rooted at `entry` is strictly acyclic and that its
 /// exact worst-case stack depth `frame_bytes + max(callee_stack)` does not exceed
-/// [`MAX_COREM0_STACK_BYTES`] (`16_384` bytes).
+/// [`StackBudget::embedded_default()`] (`16_384` bytes).
 ///
-/// Returns the exact worst-case stack usage in bytes on success, or a deterministic
-/// [`StackDiag`] on failure:
-///
-///   `E-MEM-STACK-CYCLE` if any recursion cycle exists.
-///
-///   `E-MEM-STACK-EXCEEDED` if worst-case stack depth is `> 16_384`.
-///
-///   `E-MEM-STACK-MISSING-ENTRY` / `E-MEM-STACK-DUPLICATE-FN` / `E-MEM-STACK-UNKNOWN-CALLEE`
-///   for malformed call graphs.
+/// Compatibility wrapper delegating to [`verify_stack_bound_with_budget`].
 pub fn verify_stack_bound(fns: &[FnFrame], entry: &str) -> Result<usize, StackDiag> {
-    let report = analyze_stack_bound(fns, entry)?;
+    verify_stack_bound_with_budget(fns, entry, StackBudget::embedded_default())
+}
+
+/// Parameterized stack-bound verifier enforcing a target-derived [`StackBudget`].
+///
+/// Validates Class 1 law `1 <= budget.max_step_stack_bytes <= budget.thread_stack_bytes / 4`
+/// before analyzing the call graph.
+pub fn verify_stack_bound_with_budget(
+    fns: &[FnFrame],
+    entry: &str,
+    budget: StackBudget,
+) -> Result<usize, StackDiag> {
+    let report = analyze_stack_bound_with_budget(fns, entry, budget)?;
     Ok(report.worst_case_bytes)
 }
 
-/// Full stack-bound analysis returning the worst-case byte count, heaviest call path,
-/// and per-function memoized stack bounds.
+/// Full stack-bound analysis using [`StackBudget::embedded_default()`].
+///
+/// Compatibility wrapper delegating to [`analyze_stack_bound_with_budget`].
 pub fn analyze_stack_bound(fns: &[FnFrame], entry: &str) -> Result<StackBoundReport, StackDiag> {
+    analyze_stack_bound_with_budget(fns, entry, StackBudget::embedded_default())
+}
+
+/// Parameterized full stack-bound analysis returning the worst-case byte count,
+/// heaviest call path, and per-function memoized stack bounds under `budget`.
+pub fn analyze_stack_bound_with_budget(
+    fns: &[FnFrame],
+    entry: &str,
+    budget: StackBudget,
+) -> Result<StackBoundReport, StackDiag> {
+    budget.validate_class1_law()?;
+    let limit_bytes = budget.max_step_stack_bytes;
+
     let mut fn_map: BTreeMap<&str, &FnFrame> = BTreeMap::new();
     for frame in fns {
         if fn_map.insert(frame.name.as_str(), frame).is_some() {
-            return Err(StackDiag::duplicate_fn(&frame.name));
+            return Err(StackDiag::duplicate_fn(&frame.name, limit_bytes));
         }
     }
 
     if !fn_map.contains_key(entry) {
-        return Err(StackDiag::missing_entry(entry));
+        return Err(StackDiag::missing_entry(entry, limit_bytes));
     }
 
     // Memoized results: fn_name -> (worst_case_bytes, heaviest_path_from_fn).
     let mut memo: BTreeMap<&str, (usize, Vec<String>)> = BTreeMap::new();
 
     // 1. Verify acyclicity and compute exact worst-case stack depth from `entry`.
-    dfs_compute(&fn_map, entry, true, &mut memo)?;
+    dfs_compute(&fn_map, entry, true, limit_bytes, &mut memo)?;
 
     // 2. Verify no recursion cycles exist anywhere else in the provided call graph.
     let all_names: Vec<&str> = fn_map.keys().copied().collect();
     for name in all_names {
         if !memo.contains_key(name) {
-            dfs_compute(&fn_map, name, false, &mut memo)?;
+            dfs_compute(&fn_map, name, false, limit_bytes, &mut memo)?;
         }
     }
 
     let (worst_case_bytes, heaviest_path) = memo
         .get(entry)
         .cloned()
-        .ok_or_else(|| StackDiag::missing_entry(entry))?;
+        .ok_or_else(|| StackDiag::missing_entry(entry, limit_bytes))?;
 
-    if worst_case_bytes > MAX_COREM0_STACK_BYTES {
-        return Err(StackDiag::exceeded(worst_case_bytes, heaviest_path));
+    if worst_case_bytes > limit_bytes {
+        return Err(StackDiag::exceeded(
+            worst_case_bytes,
+            heaviest_path,
+            limit_bytes,
+        ));
     }
 
     // Collect only functions reachable from `entry` for `per_fn_bytes`.
@@ -231,6 +338,7 @@ fn dfs_compute<'a>(
     fn_map: &BTreeMap<&'a str, &'a FnFrame>,
     root: &'a str,
     require_known_callees: bool,
+    limit_bytes: usize,
     memo: &mut BTreeMap<&'a str, (usize, Vec<String>)>,
 ) -> Result<(), StackDiag> {
     if memo.contains_key(root) {
@@ -257,7 +365,7 @@ fn dfs_compute<'a>(
                     .map(|f| f.name.to_string())
                     .collect();
                 cycle_path.push(callee.to_string());
-                return Err(StackDiag::cycle(cycle_path));
+                return Err(StackDiag::cycle(cycle_path, limit_bytes));
             }
 
             if let Some((callee_bytes, callee_path)) = memo.get(callee) {
@@ -270,7 +378,12 @@ fn dfs_compute<'a>(
                     let caller = top.name;
                     let active_path: Vec<String> =
                         work_stack.iter().map(|f| f.name.to_string()).collect();
-                    return Err(StackDiag::unknown_callee(caller, callee, active_path));
+                    return Err(StackDiag::unknown_callee(
+                        caller,
+                        callee,
+                        active_path,
+                        limit_bytes,
+                    ));
                 }
                 continue;
             }
@@ -293,7 +406,7 @@ fn dfs_compute<'a>(
                 None => (0, Vec::new()),
             };
 
-            // Saturating addition guarantees usize overflow never wraps below the 16 KiB limit.
+            // Saturating addition guarantees usize overflow never wraps below the configured limit.
             let total_bytes = self_bytes.saturating_add(callee_max_bytes);
             let mut full_path = Vec::with_capacity(1 + callee_tail_path.len());
             full_path.push(finished.name.to_string());
@@ -475,5 +588,61 @@ mod tests {
         let broken = vec![frame("step", 64, &["nonexistent"])];
         let unknown = verify_stack_bound(&broken, "step").expect_err("unknown callee must fail");
         assert_eq!(unknown.code, ERR_MEM_STACK_UNKNOWN_CALLEE);
+    }
+
+    #[test]
+    fn embedded_default_matches_64k_thread_and_16k_step() {
+        let budget = StackBudget::embedded_default();
+        assert_eq!(budget.thread_stack_bytes, 65_536);
+        assert_eq!(budget.max_step_stack_bytes, 16_384);
+        assert!(budget.validate_class1_law().is_ok());
+    }
+
+    #[test]
+    fn accepts_target_derived_server_and_musl_budgets_above_16kb() {
+        let server_budget = StackBudget::from_thread_stack(2_097_152);
+        assert_eq!(server_budget.max_step_stack_bytes, 524_288);
+        let fns = vec![frame("step", 65_536, &["leaf"]), frame("leaf", 32_768, &[])];
+        let used = verify_stack_bound_with_budget(&fns, "step", server_budget)
+            .expect("98304 bytes must pass under 2 MiB server thread stack");
+        assert_eq!(used, 98_304);
+
+        let musl_budget = StackBudget::from_thread_stack(131_072);
+        assert_eq!(musl_budget.max_step_stack_bytes, 32_768);
+        let musl_ok = vec![frame("step", 32_768, &[])];
+        assert_eq!(
+            verify_stack_bound_with_budget(&musl_ok, "step", musl_budget).unwrap(),
+            32_768
+        );
+
+        let musl_over = vec![frame("step", 32_769, &[])];
+        let err = verify_stack_bound_with_budget(&musl_over, "step", musl_budget)
+            .expect_err("32769 bytes must fail under 128 KiB musl stack");
+        assert_eq!(err.code, ERR_MEM_STACK_EXCEEDED);
+        assert_eq!(err.observed_bytes, 32_769);
+        assert_eq!(err.limit_bytes, 32_768);
+    }
+
+    #[test]
+    fn rejects_stack_budget_violating_class1_quarter_law() {
+        let bad_budget = StackBudget {
+            thread_stack_bytes: 65_536,
+            max_step_stack_bytes: 16_385,
+        };
+        let err = StackBudget::new(65_536, 16_385).expect_err("must reject > thread_stack / 4");
+        assert_eq!(err.code, ERR_MEM_STACK_BUDGET_LAW);
+        assert_eq!(err.observed_bytes, 16_385);
+        assert_eq!(err.limit_bytes, 16_384);
+
+        let fns = vec![frame("step", 128, &[])];
+        let analysis_err = analyze_stack_bound_with_budget(&fns, "step", bad_budget)
+            .expect_err("analyzer must reject invalid Class 1 budget");
+        assert_eq!(analysis_err.code, ERR_MEM_STACK_BUDGET_LAW);
+
+        let zero_thread = StackBudget::new(0, 16_384).expect_err("zero thread stack must fail");
+        assert_eq!(zero_thread.code, ERR_MEM_STACK_BUDGET_LAW);
+
+        let zero_step = StackBudget::new(65_536, 0).expect_err("zero step budget must fail");
+        assert_eq!(zero_step.code, ERR_MEM_STACK_BUDGET_LAW);
     }
 }

@@ -7,11 +7,10 @@
       "magic": "GFC1",
       "magic_bytes": 4,
       "version": 2,
-      "purpose": "Wall 2 independent proof DAG certificate (144B LE header in gift-verifier / 80B LE FlexCert header in gift-kernel-checker; zero TrustHole 0xFF in strict mode; max 16 MiB)",
+      "header_bytes": 80,
+      "purpose": "Wall 2 independent proof DAG certificate (80B LE header + contiguous ascending section table + 22 proof opcodes + trailing domain-separated SHA-256; 0x00 fail-closed invalid; zero DevHole/TrustHole 0xFF in strict mode; max 16 MiB)",
       "hash": "SHA-256",
-      "secondary_hashes": [
-        "BLAKE3"
-      ],
+      "domain_tag": "GIFT:GFC1:FILE:V1\\0",
       "owner_crate": "gift-verifier",
       "source_refs": [
         "crates/gift-verifier/src/gfc1_cert.rs",
@@ -19,8 +18,8 @@
         "crates/gift-v1-frontend/src/workspace/wire_contracts.rs"
       ],
       "domain_tags": [
-        "GIFT:GFC1:V2:CERT\\0",
-        "GIFT:GFC1:FILE:V1\\0"
+        "GIFT:GFC1:FILE:V1\\0",
+        "GIFT:GFC1:V2:CERT\\0"
       ],
       "max_bytes": 16777216,
       "fields": [
@@ -29,14 +28,132 @@
         "flags:u16",
         "total_len:u32",
         "section_count:u32",
-        "gift_src_blake3[32]",
-        "rust0_ast_sha256[32]",
+        "ast_fn_sha256[32]",
         "vc_sha256[32]",
-        "target_bin_blake3[32]",
         "section_directory[16*section_count]",
         "section_payloads[]",
-        "cert_digest_sha256[32]"
-      ]
+        "file_digest_sha256[32]"
+      ],
+      "opcode_policy": {
+        "total_opcodes": 22,
+        "invalid_fail_closed": "0x00",
+        "strict_mode_forbidden": [
+          "0x00",
+          "0xFF"
+        ],
+        "opcodes": [
+          {
+            "opcode": "0x01",
+            "name": "Input",
+            "group": "core_rules"
+          },
+          {
+            "opcode": "0x02",
+            "name": "Rup",
+            "group": "core_rules"
+          },
+          {
+            "opcode": "0x03",
+            "name": "Congruence",
+            "group": "core_rules"
+          },
+          {
+            "opcode": "0x04",
+            "name": "Transitivity",
+            "group": "core_rules"
+          },
+          {
+            "opcode": "0x05",
+            "name": "Symmetry",
+            "group": "core_rules"
+          },
+          {
+            "opcode": "0x06",
+            "name": "Farkas",
+            "group": "core_rules"
+          },
+          {
+            "opcode": "0x07",
+            "name": "OptExhaust",
+            "group": "core_rules"
+          },
+          {
+            "opcode": "0x08",
+            "name": "CollBounds",
+            "group": "core_rules"
+          },
+          {
+            "opcode": "0x09",
+            "name": "ArithChecked",
+            "group": "core_rules"
+          },
+          {
+            "opcode": "0x0A",
+            "name": "PolyCone",
+            "group": "nonlinear_interval"
+          },
+          {
+            "opcode": "0x0B",
+            "name": "IntervalCert",
+            "group": "nonlinear_interval"
+          },
+          {
+            "opcode": "0x10",
+            "name": "MapEmpty",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0x11",
+            "name": "MapRoW",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0x12",
+            "name": "MapDel",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0x13",
+            "name": "MapDelta",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0x14",
+            "name": "SetAx",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0x15",
+            "name": "VecPushPop",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0x16",
+            "name": "VecSet",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0x17",
+            "name": "SliceBound",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0x18",
+            "name": "DetOrder",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0x19",
+            "name": "SlabUndoInv",
+            "group": "ground_collection_axioms"
+          },
+          {
+            "opcode": "0xFF",
+            "name": "DevHole",
+            "group": "dev_hole_strict_forbidden"
+          }
+        ]
+      }
     },
     {
       "id": "GFI1_V2",
@@ -76,15 +193,13 @@
       ]
     },
     {
-      "id": "GFTSPAN1",
-      "magic": "GFTSPAN1",
+      "id": "GFTSPAN2",
+      "magic": "GFTSPAN2",
       "magic_bytes": 8,
-      "version": 1,
-      "purpose": "Bidirectional source-map span table linking surface Gift <-> CoreIR <-> Rust-0 (52B LE header + 36B fixed entries + trailing BLAKE3 in gift-kernel-checker; max 32 MiB)",
-      "hash": "BLAKE3",
-      "secondary_hashes": [
-        "SHA-256"
-      ],
+      "version": 2,
+      "purpose": "Bidirectional source-map span table linking surface Gift <-> CoreIR <-> Rust-0 (52B LE header + 36B fixed entries + trailing domain-separated SHA-256 in gift-kernel-checker; max 32 MiB)",
+      "hash": "SHA-256",
+      "domain_tag": "GIFT:GFTSPAN2:FILE:V1\\0",
       "owner_crate": "gift-kernel-checker",
       "source_refs": [
         "crates/gift-kernel-checker/src/wire_codecs.rs",
@@ -92,7 +207,7 @@
         "crates/gift-v1-frontend/src/analysis/p1_debug_pgo_observability.rs"
       ],
       "domain_tags": [
-        "GIFT:SPAN:FILE:V1\\0"
+        "GIFT:GFTSPAN2:FILE:V1\\0"
       ],
       "max_bytes": 33554432,
       "fields": [
@@ -105,7 +220,7 @@
         "file_table[]",
         "span_entries[36*entry_count]",
         "def_syms[]",
-        "file_digest_blake3[32]"
+        "file_digest_sha256[32]"
       ]
     },
     {
@@ -299,8 +414,8 @@
   "domain_separation_registry": {
     "source": "crates/gift-kernel-checker/src/wire_codecs.rs",
     "total": 22,
-    "tcb_sha256_count": 11,
-    "non_tcb_blake3_count": 11,
+    "tcb_sha256_count": 12,
+    "non_tcb_blake3_count": 10,
     "domains": [
       {
         "id": 1,
@@ -423,10 +538,10 @@
       },
       {
         "id": 18,
-        "tag": "GIFT:SPAN:FILE:V1\\0",
-        "algorithm": "BLAKE3",
-        "tier": "Non-TCB",
-        "purpose": "GFTSPAN1 file_blake3"
+        "tag": "GIFT:GFTSPAN2:FILE:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "GFTSPAN2 file_sha256"
       },
       {
         "id": 19,

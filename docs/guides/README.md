@@ -9,11 +9,11 @@
 建议按以下五步顺序阅读，从 5 分钟入门逐步过渡到端到端代码生成对照、存量系统迁移与日常运维：
 
 1. **第一步 · 快速入门**：[`QUICKSTART_HUMAN_5MIN.md`](./QUICKSTART_HUMAN_5MIN.md)
-   - 涵盖 `giftc 0.1.0` 安装构建、量纲与纯函数、Zone A 可验证状态实体（`type` / `always` / `keep`）、Zone B 业务与单一装配根（`port` + `gift.toml` `[bind]`）及常驻 LSP 体验。
+   - 涵盖 `giftc 0.1.0` 安装构建与零编译静态预检、量纲与纯函数、Zone A 可验证状态实体（`type` / `always` / `keep`）、四阶段闭环命令流（`spec-trace` → `evidence-gate` → `build` → `feedback-ingest`）、Zone B 业务与单一装配根（`port` + `gift.toml` `[bind]`）及常驻 LSP 体验。
 2. **第二步 · 端到端成品对照**：[`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)
    - 通过金融双式清结算内核（Zone A）、弹性订单状态机（Zone B）与高吞吐流式管道三个完整案例，直观对照 Gift P-1 22 词源码经 6 阶段编译器生成的零开销 Rust 2024 代码。
 3. **第三步 · 存量系统迁移**：[`ROSETTA_STONE_MIGRATION_GUIDE.md`](./ROSETTA_STONE_MIGRATION_GUIDE.md)
-   - 提供 Rust / Go / TypeScript / Python 与 Gift P-1 的概念对照总表、绞杀者模式（Strangler Fig）四步渐进迁移法、适用边界判断准则及上线前六项核验门禁。
+   - 提供 Rust / Go / TypeScript / Python / C/C++ 与 Gift P-1 的概念对照总表、绞杀者模式（Strangler Fig）四步渐进迁移法、仓库级自动化提升闭环（`lift-repo` → `holes-triage` → `compare-repo` → `sync-upstream`）、五语言硬边界与上线前六项核验门禁。
 4. **第四步 · 外部大工程提升与跨领域对照**：[`EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md`](./EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md)
    - 介绍 `giftc lift-repo` / `compare-repo` / `smt-check` / `remap-trace` 闭环，并以 Raft 共识、HTTP/1.1 帧解析、无人机 PID 飞控与 LSM 页分配器四个非金融系统核心做横向对照。
 5. **第五步 · 运行与运维操作**：[`ARCHITECTURE_RUNBOOK.md`](./ARCHITECTURE_RUNBOOK.md)
@@ -39,19 +39,14 @@
 3. **第三步 · 编程语言历史考古与选择性控制**：[`PL_HISTORICAL_ARCHAEOLOGY_AND_SELECTIVE_CONTROL.md`](./PL_HISTORICAL_ARCHAEOLOGY_AND_SELECTIVE_CONTROL.md)
    - 从第一性原理回溯主流编程语言在语法、内存模型、并发与验证机制上的历史演化成因，阐明“选择性控制（人只控制必要意图）”如何以最小必要语义基替代历史惯性负担。
 
-## 4. 英文操作指南入口（Native English Guides，3 份）
-
-- [`QUICKSTART_EN.md`](./QUICKSTART_EN.md) — Native English 5-minute quickstart for the four-stage closed-loop workflow
-- [`CLOSED_LOOP_PLAYBOOK_EN.md`](./CLOSED_LOOP_PLAYBOOK_EN.md) — Native English end-to-end closed-loop playbook (`spec-trace` -> `evidence-gate` -> `build` -> `feedback-ingest` & rollback stop-loss)
-- [`MIGRATION_EN.md`](./MIGRATION_EN.md) — Native English polyglot repository migration guide (`lift-repo` -> `holes-triage` -> `compare-repo` -> `sync-upstream` & honest boundaries)
-
-## 5. 版本发布说明（Release Notes，1 份）
+## 4. 版本发布说明（Release Notes，1 份）
 
 - [`RELEASE_NOTES_v0.1.0.md`](./RELEASE_NOTES_v0.1.0.md) — `v0.1.0` 公开开源正式发布说明（中英双语摘要、完整特性清单、安装与本地验证指南及诚实边界声明）
 
-## 6. 关联导航
+## 5. 关联导航
 
 - 返回文档总枢纽：[`docs/README.md`](../README.md)
+- 四阶段闭环工程主循环规范与实操手册：[`docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)
 - 系统与编译器架构索引：[`docs/architecture/README.md`](../architecture/README.md)
 - 命令行接口参考：[`docs/reference/CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)
 - 正向示例代码库：[`examples/README.md`](../../examples/README.md)

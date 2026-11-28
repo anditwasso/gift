@@ -99,7 +99,8 @@ echo "[3/6] Cargo workspace tests: fast tier + slow/ignored tier${OFFLINE_NOTE}"
 run_host_cargo test --workspace --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"}
 run_host_cargo test --workspace --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"} -- --ignored
 
-echo "[4/6] SPEC-M6 Wasm client size gate (< 16 KiB / 16384 bytes)"
+GIFT_WASM_BUDGET_BYTES="${GIFT_WASM_BUDGET_BYTES:-16384}"
+echo "[4/6] SPEC-M6 Wasm client size gate (< ${GIFT_WASM_BUDGET_BYTES} bytes, [limits.targets.wasm_client])"
 env -u RUSTFLAGS cargo build --locked ${CARGO_OFFLINE_ARGS[@]+"${CARGO_OFFLINE_ARGS[@]}"} -p gift-client-wasm --target wasm32-unknown-unknown --profile gift-wasm-client
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 WASM_PATH="${TARGET_DIR}/wasm32-unknown-unknown/gift-wasm-client/gift_client_wasm.wasm"
@@ -108,9 +109,9 @@ if [ ! -f "$WASM_PATH" ]; then
   exit 1
 fi
 WASM_BYTES="$(wc -c < "$WASM_PATH" | tr -d '[:space:]')"
-echo "gift_client_wasm.wasm size=${WASM_BYTES} bytes (budget < 16384 bytes)"
-if [ "$WASM_BYTES" -ge 16384 ]; then
-  echo "ERROR: gift_client_wasm.wasm (${WASM_BYTES} bytes) exceeds 16384-byte (16 KiB) budget" >&2
+echo "gift_client_wasm.wasm size=${WASM_BYTES} bytes (budget < ${GIFT_WASM_BUDGET_BYTES} bytes)"
+if [ "$WASM_BYTES" -ge "$GIFT_WASM_BUDGET_BYTES" ]; then
+  echo "ERROR: gift_client_wasm.wasm (${WASM_BYTES} bytes) exceeds ${GIFT_WASM_BUDGET_BYTES}-byte budget" >&2
   exit 1
 fi
 

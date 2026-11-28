@@ -146,7 +146,7 @@ fn gate72_spec_ref_4pack_nonempty() {
         "grammar.ebnf",
         "tokens.json",
         "ast.schema.json",
-        "error_codes.json",
+        "diagnostics.json",
     ] {
         let p = ref_dir.join(f);
         assert!(p.is_file(), "missing {f}");

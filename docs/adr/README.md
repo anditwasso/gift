@@ -1,6 +1,6 @@
 # 架构决策记录（ADR）治理索引
 
-本目录维护 Gift 项目现行生效的架构决策记录（Architecture Decision Records, ADR），并将已被后继裁决取代的历史 ADR 物理隔离至 [`superseded/`](./superseded/) 子目录。新增或修订 ADR 须使用 [`ADR-000_TEMPLATE.md`](./ADR-000_TEMPLATE.md)；历史代际 `ADR-001..ADR-055` 的演进脉络与取代链见 [`ADR_LINEAGE_MASTER.md`](./ADR_LINEAGE_MASTER.md)。
+本目录共维护 **16 Active + 3 Superseded = 19 ADRs（不含模板与索引）**，包含 Gift 项目现行生效的 16 份架构决策记录（Architecture Decision Records, ADR），以及物理隔离至 [`superseded/`](./superseded/) 子目录的 3 份历史 ADR。新增或修订 ADR 须使用 [`ADR-000_TEMPLATE.md`](./ADR-000_TEMPLATE.md)；历史代际 `ADR-001..ADR-055` 的演进脉络与取代链见 [`ADR_LINEAGE_MASTER.md`](./ADR_LINEAGE_MASTER.md)。
 
 ## 1. 现行生效 ADR 索引（Active ADRs，16 份）
 
@@ -29,6 +29,6 @@
 
 | 编号 | 归档路径 | 历史裁决主题 | 原代际 | 取代关系与状态 |
 | :--- | :--- | :--- | :---: | :--- |
-| `ADR-061` | [`superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md`](./superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md) | FE-06 / FE-07：统一 CLI 入口与 LSP 内嵌提示规范 | Gen 5 | `superseded`（原 `--legacy-ir` 兼容标志由 `ADR-068` 废止；现行 CLI/LSP 契约统一收口于 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) 与 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)） |
-| `ADR-068` | [`superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) | 单一表层语法原则与历史兼容层剥离 | Gen 6 | `superseded`（单一表层收口与 `GAP-01..03` 规范闭合先后由 `ADR-071` 与 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 承接取代） |
-| `ADR-071` | [`superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`](./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) | 极简正交表层文法、零语义重载契约与 16 单元闭环锁定 | Gen 6 | `superseded`（其 Class B 28 关键字扩张由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 正式废止；全部 8 项 Class A LL(1) 与健全性修复完整吸收并锁定于 `ADR-072`） |
+| `ADR-061` | [`superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md`](./superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md) | FE-06 / FE-07：统一 CLI 入口与 LSP 内嵌提示规范 | Gen 5 | `superseded`（原 `--legacy-ir` 兼容标志由 `ADR-068` 废止；现行 CLI/LSP 契约统一收口于 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) 与 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)） |
+| `ADR-068` | [`superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) | 单一表层语法原则与历史兼容层剥离 | Gen 6 | `superseded`（单一表层收口与 `GAP-01..03` 规范闭合统一由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 承接取代） |
+| `ADR-071` | [`superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`](./superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) | 极简正交表层文法、零语义重载契约与 16 单元闭环锁定 | Gen 6 | `superseded`（其 Class B 28 关键字扩张由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 正式废止并收束至 `16+4+2=22` 词；全部 8 项 Class A LL(1) 与健全性修复完整吸收并锁定于 `ADR-072`/`ADR-074`） |

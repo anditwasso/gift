@@ -11,6 +11,8 @@ pub const GFC1_TRAILER_LEN: usize = 32;
 pub const MAX_GFC1_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_SECTIONS: usize = 16;
 pub const MAX_PROOF_STEPS: usize = 524_288;
+pub const MAX_STEP_PREMISES: usize = 64;
+pub const MAX_STEP_PAYLOAD_BYTES: usize = 1024;
 pub const MAX_STR_LEN: usize = 4_096;
 
 pub const FLAG_STRICT_NO_ASSUMED: u16 = 0x0001;
@@ -20,7 +22,10 @@ pub const FLAGS_KNOWN_MASK: u16 = FLAG_STRICT_NO_ASSUMED | FLAG_HAS_WITNESS;
 pub const SEC_META: u16 = 0x0001;
 pub const SEC_PROOF_STEPS: u16 = 0x0002;
 pub const SEC_WITNESS: u16 = 0x0003;
+pub const SEC_PROOF_DAG_V2: u16 = 0x0004;
 
+// Legacy flat-opcode constants retained for backward compatibility with
+// `alethe_to_gfc1` and existing v2 flat proof-stream callers.
 pub const OPCODE_EMPTY_CLAUSE: u8 = 0x00;
 pub const OPCODE_RUP: u8 = 0x01;
 pub const OPCODE_EQ_CHAIN: u8 = 0x02;
@@ -28,10 +33,185 @@ pub const OPCODE_FARKAS: u8 = 0x03;
 pub const OPCODE_ASSUMED_TRUSTED: u8 = 0xFF;
 
 const DOMAIN_CERT_V2: &[u8] = b"GIFT:GFC1:V2:CERT\0";
+const DOMAIN_RAW_CERT_V2: &[u8] = b"GIFT:GFC1:V2:RAW_CERT\0";
 const DOMAIN_GIFT_SRC_V2: &[u8] = b"GIFT:SRC:V2\0";
 const DOMAIN_RUST0_V2: &[u8] = b"GIFT:RUST0:V2\0";
 const DOMAIN_VC_V2: &[u8] = b"GIFT:VC:V2\0";
 const DOMAIN_BIN_V2: &[u8] = b"GIFT:BIN:V2\0";
+
+/// Canonical 22-opcode set for `GFC1 v2` structured proof DAG verification.
+///
+/// `0x00` and all undefined byte values are unconditionally rejected fail-closed
+/// by [`Gfc1Opcode::from_u8`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Gfc1Opcode {
+    // Core rules (0x01..=0x09)
+    Input = 0x01,
+    Rup = 0x02,
+    Congruence = 0x03,
+    Transitivity = 0x04,
+    Symmetry = 0x05,
+    Farkas = 0x06,
+    OptExhaust = 0x07,
+    CollBounds = 0x08,
+    ArithChecked = 0x09,
+    // Nonlinear / interval arithmetic rules (0x0A..=0x0B)
+    PolyCone = 0x0A,
+    IntervalCert = 0x0B,
+    // Ground collection axioms (0x10..=0x19)
+    MapEmpty = 0x10,
+    MapRoW = 0x11,
+    MapDel = 0x12,
+    MapDelta = 0x13,
+    SetAx = 0x14,
+    VecPushPop = 0x15,
+    VecSet = 0x16,
+    SliceBound = 0x17,
+    DetOrder = 0x18,
+    SlabUndoInv = 0x19,
+    // Dev-only hole (unconditionally rejected in strict mode)
+    DevHole = 0xFF,
+}
+
+impl Gfc1Opcode {
+    /// Complete list of all 22 canonical `GFC1 v2` opcodes in ascending byte order.
+    pub const ALL_22: [Self; 22] = [
+        Self::Input,
+        Self::Rup,
+        Self::Congruence,
+        Self::Transitivity,
+        Self::Symmetry,
+        Self::Farkas,
+        Self::OptExhaust,
+        Self::CollBounds,
+        Self::ArithChecked,
+        Self::PolyCone,
+        Self::IntervalCert,
+        Self::MapEmpty,
+        Self::MapRoW,
+        Self::MapDel,
+        Self::MapDelta,
+        Self::SetAx,
+        Self::VecPushPop,
+        Self::VecSet,
+        Self::SliceBound,
+        Self::DetOrder,
+        Self::SlabUndoInv,
+        Self::DevHole,
+    ];
+
+    /// Strict fail-closed byte decoder: rejects `0x00` and every undefined opcode byte.
+    #[inline]
+    pub const fn from_u8(byte: u8) -> Result<Self, CertError> {
+        match byte {
+            0x01 => Ok(Self::Input),
+            0x02 => Ok(Self::Rup),
+            0x03 => Ok(Self::Congruence),
+            0x04 => Ok(Self::Transitivity),
+            0x05 => Ok(Self::Symmetry),
+            0x06 => Ok(Self::Farkas),
+            0x07 => Ok(Self::OptExhaust),
+            0x08 => Ok(Self::CollBounds),
+            0x09 => Ok(Self::ArithChecked),
+            0x0A => Ok(Self::PolyCone),
+            0x0B => Ok(Self::IntervalCert),
+            0x10 => Ok(Self::MapEmpty),
+            0x11 => Ok(Self::MapRoW),
+            0x12 => Ok(Self::MapDel),
+            0x13 => Ok(Self::MapDelta),
+            0x14 => Ok(Self::SetAx),
+            0x15 => Ok(Self::VecPushPop),
+            0x16 => Ok(Self::VecSet),
+            0x17 => Ok(Self::SliceBound),
+            0x18 => Ok(Self::DetOrder),
+            0x19 => Ok(Self::SlabUndoInv),
+            0xFF => Ok(Self::DevHole),
+            other => Err(CertError::InvalidOpcode(other)),
+        }
+    }
+
+    #[inline]
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    /// Inclusive `(min, max)` premise reference arity for this opcode.
+    #[inline]
+    pub const fn premise_arity(self) -> (usize, usize) {
+        match self {
+            Self::Input => (0, 0),
+            Self::Symmetry => (1, 1),
+            Self::Transitivity => (2, MAX_STEP_PREMISES),
+            Self::Rup
+            | Self::Congruence
+            | Self::Farkas
+            | Self::OptExhaust
+            | Self::CollBounds
+            | Self::ArithChecked
+            | Self::PolyCone
+            | Self::IntervalCert => (1, MAX_STEP_PREMISES),
+            Self::MapEmpty
+            | Self::MapRoW
+            | Self::MapDel
+            | Self::MapDelta
+            | Self::SetAx
+            | Self::VecPushPop
+            | Self::VecSet
+            | Self::SliceBound
+            | Self::DetOrder
+            | Self::SlabUndoInv
+            | Self::DevHole => (0, MAX_STEP_PREMISES),
+        }
+    }
+
+    /// Inclusive `(min, max)` payload byte bounds for this opcode.
+    #[inline]
+    pub const fn payload_bounds(self) -> (usize, usize) {
+        match self {
+            Self::Input
+            | Self::Rup
+            | Self::Congruence
+            | Self::Transitivity
+            | Self::Symmetry
+            | Self::Farkas
+            | Self::OptExhaust
+            | Self::CollBounds
+            | Self::ArithChecked
+            | Self::PolyCone
+            | Self::IntervalCert
+            | Self::MapEmpty
+            | Self::MapRoW
+            | Self::MapDel
+            | Self::MapDelta
+            | Self::SetAx
+            | Self::VecPushPop
+            | Self::VecSet
+            | Self::SliceBound
+            | Self::DetOrder
+            | Self::SlabUndoInv
+            | Self::DevHole => (0, MAX_STEP_PAYLOAD_BYTES),
+        }
+    }
+}
+
+/// A single structured `GFC1 v2` proof DAG step verified in O(|P|) linear time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gfc1ProofStep {
+    pub step_id: u32,
+    pub opcode: Gfc1Opcode,
+    pub premises: Vec<u32>,
+    pub payload: Vec<u8>,
+}
+
+/// Summary statistics returned by the O(|P|) `GFC1 v2` linear proof verifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gfc1ProofStats {
+    pub step_count: usize,
+    pub total_premises: usize,
+    pub total_payload_bytes: usize,
+    pub dev_hole_count: usize,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CertError {
@@ -40,7 +220,10 @@ pub enum CertError {
     BadMagic,
     UnsupportedVersion(u16),
     NonZeroReservedBits,
-    TotalLenMismatch { header: usize, actual: usize },
+    TotalLenMismatch {
+        header: usize,
+        actual: usize,
+    },
     InvalidSectionCount(usize),
     SectionNotAscending,
     SectionNotContiguous,
@@ -48,6 +231,27 @@ pub enum CertError {
     TrailingBytes,
     InvalidUtf8OrNul,
     BadCertDigest,
+    InvalidOpcode(u8),
+    NonMonotonicStepId {
+        expected: u32,
+        actual: u32,
+    },
+    CyclicOrForwardPremise {
+        step_id: u32,
+        premise_id: u32,
+    },
+    InvalidPremiseArity {
+        step_id: u32,
+        opcode: u8,
+        count: usize,
+        min: usize,
+        max: usize,
+    },
+    InvalidStepPayload {
+        step_id: u32,
+        opcode: u8,
+        len: usize,
+    },
     AssumedStepRejectedInStrictMode,
     ProofMissingEmptyClause,
     HollowProofCertificate,
@@ -56,7 +260,10 @@ pub enum CertError {
     Rust0ArtifactHashMismatch,
     VcHashMismatch,
     TargetBinaryHashMismatch,
-    StackBudgetExceeded { claimed: usize, limit: usize },
+    StackBudgetExceeded {
+        claimed: usize,
+        limit: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,180 +325,118 @@ pub fn hash_binary_artifact_sha256(bin: &[u8]) -> [u8; 32] {
     domain_sha256(DOMAIN_BIN_V2, bin)
 }
 
-impl Gfc1V2Cert {
-    /// Strictly parses and verifies byte-level `GFC1 v2` certificate integrity and proof rules.
-    pub fn parse_and_verify(bytes: &[u8], strict: bool) -> Result<Self, CertError> {
-        if bytes.len() < GFC1_HEADER_LEN + GFC1_TRAILER_LEN {
-            return Err(CertError::TooShort);
-        }
-        if bytes.len() > MAX_GFC1_BYTES {
-            return Err(CertError::TooLarge);
-        }
+/// Domain-separated SHA-256 trailer digest over a `GFC1 v2` certificate body.
+#[inline]
+pub fn compute_cert_digest_sha256(body: &[u8]) -> [u8; 32] {
+    domain_sha256(DOMAIN_CERT_V2, body)
+}
 
-        // 1. Verify trailing 32-byte domain-separated SHA-256 integrity digest (constant-time comparison).
-        let body_end = bytes
-            .len()
-            .checked_sub(GFC1_TRAILER_LEN)
-            .ok_or(CertError::TooShort)?;
-        let body = bytes.get(..body_end).ok_or(CertError::TooShort)?;
-        let trailer = bytes.get(body_end..).ok_or(CertError::TooShort)?;
-        let expected_digest = domain_sha256(DOMAIN_CERT_V2, body);
-        if !ct_eq_32(&expected_digest, trailer) {
-            return Err(CertError::BadCertDigest);
-        }
+/// Domain-separated SHA-256 digest over a complete serialized `GFC1 v2` certificate.
+#[inline]
+pub fn hash_cert_bytes_sha256(raw_cert: &[u8]) -> [u8; 32] {
+    domain_sha256(DOMAIN_RAW_CERT_V2, raw_cert)
+}
 
-        // 2. Parse the fixed 144-byte little-endian header.
-        let mut cur = Cursor::new(body);
-        let magic = cur.read_bytes::<4>()?;
-        if magic != GFC1_MAGIC {
-            return Err(CertError::BadMagic);
-        }
-        let version = cur.read_u16()?;
-        if version != GFC1_VERSION_V2 {
-            return Err(CertError::UnsupportedVersion(version));
-        }
-        let flags = cur.read_u16()?;
-        if (flags & !FLAGS_KNOWN_MASK) != 0 {
-            return Err(CertError::NonZeroReservedBits);
-        }
-        let total_len = cur.read_u32()?;
-        if total_len as usize != bytes.len() {
-            return Err(CertError::TotalLenMismatch {
-                header: total_len as usize,
-                actual: bytes.len(),
+/// O(|P|) linear-time verification kernel for structured `GFC1 v2` proof steps.
+///
+/// Enforces:
+/// - non-empty proof stream bounded by `MAX_PROOF_STEPS`;
+/// - strictly monotonic canonical step IDs (`0, 1, ..., N - 1`);
+/// - strictly acyclic premise monotonicity (`premise_id < step_id`);
+/// - per-opcode premise arity and payload byte bounds;
+/// - unconditional rejection of `Gfc1Opcode::DevHole` (`0xFF`) in strict mode.
+pub fn verify_gfc1_v2_steps(
+    steps: &[Gfc1ProofStep],
+    strict: bool,
+) -> Result<Gfc1ProofStats, CertError> {
+    if steps.is_empty() {
+        return Err(CertError::HollowProofCertificate);
+    }
+    if steps.len() > MAX_PROOF_STEPS {
+        return Err(CertError::TooManyProofSteps(steps.len()));
+    }
+
+    let mut total_premises = 0usize;
+    let mut total_payload_bytes = 0usize;
+    let mut dev_hole_count = 0usize;
+
+    for (idx, step) in steps.iter().enumerate() {
+        let expected_id =
+            u32::try_from(idx).map_err(|_| CertError::TooManyProofSteps(steps.len()))?;
+        if step.step_id != expected_id {
+            return Err(CertError::NonMonotonicStepId {
+                expected: expected_id,
+                actual: step.step_id,
             });
         }
-        let section_count = cur.read_u32()?;
-        let sec_n = section_count as usize;
-        if sec_n == 0 || sec_n > MAX_SECTIONS {
-            return Err(CertError::InvalidSectionCount(sec_n));
+
+        if step.opcode == Gfc1Opcode::DevHole {
+            if strict {
+                return Err(CertError::AssumedStepRejectedInStrictMode);
+            }
+            dev_hole_count = dev_hole_count.saturating_add(1);
         }
 
-        let header = Gfc1Header {
-            version,
-            flags,
-            total_len,
-            section_count,
-            gift_src_sha256: cur.read_bytes::<32>()?,
-            rust0_ast_sha256: cur.read_bytes::<32>()?,
-            vc_sha256: cur.read_bytes::<32>()?,
-            target_bin_sha256: cur.read_bytes::<32>()?,
-        };
-
-        // 3. Parse and validate the strictly ascending, contiguous, non-overlapping section directory.
-        let dir_bytes = sec_n
-            .checked_mul(GFC1_SECTION_ENTRY_LEN)
-            .ok_or(CertError::TooLarge)?;
-        let mut expected_off = GFC1_HEADER_LEN
-            .checked_add(dir_bytes)
-            .ok_or(CertError::TooLarge)?;
-
-        let mut prev_tag: Option<u16> = None;
-        let mut sec_slices: Vec<(u16, &[u8])> = Vec::with_capacity(sec_n);
-
-        for _ in 0..sec_n {
-            let tag = cur.read_u16()?;
-            let reserved = cur.read_u16()?;
-            let offset = cur.read_u32()? as usize;
-            let len = cur.read_u32()? as usize;
-            let reserved_flags = cur.read_u32()?;
-
-            if reserved != 0 || reserved_flags != 0 {
-                return Err(CertError::NonZeroReservedBits);
-            }
-            if let Some(pt) = prev_tag
-                && tag <= pt
-            {
-                return Err(CertError::SectionNotAscending);
-            }
-            prev_tag = Some(tag);
-
-            if offset != expected_off {
-                return Err(CertError::SectionNotContiguous);
-            }
-            let end = offset
-                .checked_add(len)
-                .ok_or(CertError::SectionNotContiguous)?;
-            let slice = body
-                .get(offset..end)
-                .ok_or(CertError::SectionNotContiguous)?;
-            expected_off = end;
-            sec_slices.push((tag, slice));
+        let (min_arity, max_arity) = step.opcode.premise_arity();
+        if step.premises.len() < min_arity || step.premises.len() > max_arity {
+            return Err(CertError::InvalidPremiseArity {
+                step_id: step.step_id,
+                opcode: step.opcode.as_u8(),
+                count: step.premises.len(),
+                min: min_arity,
+                max: max_arity,
+            });
         }
 
-        if expected_off != body.len() {
-            return Err(CertError::TrailingBytes);
-        }
-
-        // 4. Decode each section.
-        let mut meta: Option<Gfc1Meta> = None;
-        let mut proof_opcodes: Option<Vec<u8>> = None;
-        let mut witness_bytes: Option<Vec<u8>> = None;
-
-        for (tag, payload) in sec_slices {
-            match tag {
-                SEC_META => meta = Some(decode_meta(payload)?),
-                SEC_PROOF_STEPS => proof_opcodes = Some(decode_proof_steps(payload)?),
-                SEC_WITNESS => witness_bytes = Some(payload.to_vec()),
-                _ => return Err(CertError::NonZeroReservedBits),
+        for &premise_id in &step.premises {
+            if premise_id >= step.step_id {
+                return Err(CertError::CyclicOrForwardPremise {
+                    step_id: step.step_id,
+                    premise_id,
+                });
             }
         }
 
-        let has_witness_flag = (header.flags & FLAG_HAS_WITNESS) != 0;
-        if has_witness_flag != witness_bytes.is_some() {
-            return Err(CertError::NonZeroReservedBits);
-        }
-        let meta = meta.ok_or(CertError::MissingRequiredSection(SEC_META))?;
-        let proof_opcodes =
-            proof_opcodes.ok_or(CertError::MissingRequiredSection(SEC_PROOF_STEPS))?;
-
-        let enforce_strict = strict || (header.flags & FLAG_STRICT_NO_ASSUMED) != 0;
-        let last_idx = proof_opcodes.len().saturating_sub(1);
-        let mut has_assumed = false;
-        let mut all_strict_real_prefix = true;
-        let mut any_real_prefix = false;
-        for (idx, &op) in proof_opcodes.iter().enumerate() {
-            if op == OPCODE_ASSUMED_TRUSTED {
-                has_assumed = true;
-            }
-            if idx < last_idx {
-                match op {
-                    OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS => {
-                        any_real_prefix = true;
-                    }
-                    OPCODE_ASSUMED_TRUSTED => {
-                        any_real_prefix = true;
-                        all_strict_real_prefix = false;
-                    }
-                    _ => {
-                        all_strict_real_prefix = false;
-                    }
-                }
-            }
-        }
-        if enforce_strict && has_assumed {
-            return Err(CertError::AssumedStepRejectedInStrictMode);
-        }
-        if proof_opcodes.last().copied() != Some(OPCODE_EMPTY_CLAUSE) {
-            return Err(CertError::ProofMissingEmptyClause);
+        let (min_payload, max_payload) = step.opcode.payload_bounds();
+        if step.payload.len() < min_payload || step.payload.len() > max_payload {
+            return Err(CertError::InvalidStepPayload {
+                step_id: step.step_id,
+                opcode: step.opcode.as_u8(),
+                len: step.payload.len(),
+            });
         }
 
-        // Reject hollow certificates such as `[0x00]` that lack any real inference step before the terminal empty clause.
-        let has_real_step = if enforce_strict {
-            last_idx > 0 && all_strict_real_prefix
-        } else {
-            last_idx > 0 && any_real_prefix
-        };
-        if !has_real_step {
-            return Err(CertError::HollowProofCertificate);
-        }
+        total_premises = total_premises.saturating_add(step.premises.len());
+        total_payload_bytes = total_payload_bytes.saturating_add(step.payload.len());
+    }
 
-        Ok(Self {
-            header,
-            meta,
-            proof_opcodes,
-            witness_bytes,
-        })
+    Ok(Gfc1ProofStats {
+        step_count: steps.len(),
+        total_premises,
+        total_payload_bytes,
+        dev_hole_count,
+    })
+}
+
+impl Gfc1V2Cert {
+    /// Strictly parses and verifies byte-level `GFC1 v2` certificate integrity and proof rules.
+    ///
+    /// Supports both the canonical 22-opcode structured proof DAG section (`SEC_PROOF_DAG_V2`)
+    /// and the legacy flat opcode stream (`SEC_PROOF_STEPS`) for backward compatibility.
+    pub fn parse_and_verify(bytes: &[u8], strict: bool) -> Result<Self, CertError> {
+        let (cert, _) = parse_and_verify_internal(bytes, strict)?;
+        Ok(cert)
+    }
+
+    /// Parses and verifies a structured `GFC1 v2` certificate containing `SEC_PROOF_DAG_V2`,
+    /// returning both the certificate metadata and the O(|P|)-verified proof steps.
+    pub fn parse_and_verify_structured(
+        bytes: &[u8],
+        strict: bool,
+    ) -> Result<(Self, Vec<Gfc1ProofStep>), CertError> {
+        let (cert, steps) = parse_and_verify_internal(bytes, strict)?;
+        let steps = steps.ok_or(CertError::MissingRequiredSection(SEC_PROOF_DAG_V2))?;
+        Ok((cert, steps))
     }
 
     /// Verifies bindings to `.gift` source (SHA-256), Rust-0 source (SHA-256), non-zero VC digest (SHA-256), and optional compiled binary (SHA-256).
@@ -347,16 +492,7 @@ impl Gfc1V2Cert {
 
     /// Canonical encoder used by `giftc` artifact generation and unit tests to construct byte-exact `GFC1 v2` certificates.
     pub fn encode(&self) -> Result<Vec<u8>, CertError> {
-        // SEC_META
-        let meta_cap = 10usize
-            .saturating_add(self.meta.module_name.len())
-            .saturating_add(self.meta.fn_symbol.len())
-            .saturating_add(self.meta.compiler_version.len());
-        let mut meta_buf = Vec::with_capacity(meta_cap);
-        write_str(&mut meta_buf, &self.meta.module_name)?;
-        write_str(&mut meta_buf, &self.meta.fn_symbol)?;
-        write_str(&mut meta_buf, &self.meta.compiler_version)?;
-        meta_buf.extend_from_slice(&self.meta.max_stack_bytes.to_le_bytes());
+        let meta_buf = encode_meta(&self.meta)?;
 
         // SEC_PROOF_STEPS
         if self.proof_opcodes.len() > MAX_PROOF_STEPS {
@@ -373,47 +509,335 @@ impl Gfc1V2Cert {
             sections.push((SEC_WITNESS, w.as_slice()));
         }
 
-        let sec_count = sections.len() as u32;
-        let dir_len = sections.len() * GFC1_SECTION_ENTRY_LEN;
-        let payload_len: usize = sections.iter().map(|(_, p)| p.len()).sum();
-        let total_len = GFC1_HEADER_LEN + dir_len + payload_len + GFC1_TRAILER_LEN;
-        if total_len > MAX_GFC1_BYTES {
-            return Err(CertError::TooLarge);
-        }
-
-        let mut flags = self.header.flags & FLAGS_KNOWN_MASK;
-        if self.witness_bytes.is_some() {
-            flags |= FLAG_HAS_WITNESS;
-        }
-
-        let mut out = Vec::with_capacity(total_len);
-        out.extend_from_slice(&GFC1_MAGIC);
-        out.extend_from_slice(&GFC1_VERSION_V2.to_le_bytes());
-        out.extend_from_slice(&flags.to_le_bytes());
-        out.extend_from_slice(&(total_len as u32).to_le_bytes());
-        out.extend_from_slice(&sec_count.to_le_bytes());
-        out.extend_from_slice(&self.header.gift_src_sha256);
-        out.extend_from_slice(&self.header.rust0_ast_sha256);
-        out.extend_from_slice(&self.header.vc_sha256);
-        out.extend_from_slice(&self.header.target_bin_sha256);
-
-        let mut offset = (GFC1_HEADER_LEN + dir_len) as u32;
-        for (tag, payload) in &sections {
-            out.extend_from_slice(&tag.to_le_bytes());
-            out.extend_from_slice(&0u16.to_le_bytes());
-            out.extend_from_slice(&offset.to_le_bytes());
-            out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-            out.extend_from_slice(&0u32.to_le_bytes());
-            offset = offset.saturating_add(payload.len() as u32);
-        }
-        for (_, payload) in &sections {
-            out.extend_from_slice(payload);
-        }
-
-        let digest = domain_sha256(DOMAIN_CERT_V2, &out);
-        out.extend_from_slice(&digest);
-        Ok(out)
+        assemble_gfc1_v2_envelope(&self.header, self.witness_bytes.is_some(), &sections)
     }
+
+    /// Encodes a canonical `GFC1 v2` certificate carrying the structured 22-opcode
+    /// `SEC_PROOF_DAG_V2` section with strictly ascending section tags and a
+    /// domain-separated `SHA-256` trailer digest.
+    pub fn encode_structured(&self, steps: &[Gfc1ProofStep]) -> Result<Vec<u8>, CertError> {
+        let meta_buf = encode_meta(&self.meta)?;
+        let dag_buf = encode_proof_dag_v2(steps)?;
+
+        let mut sections: Vec<(u16, &[u8])> = Vec::with_capacity(3);
+        sections.push((SEC_META, &meta_buf));
+        if let Some(w) = &self.witness_bytes {
+            sections.push((SEC_WITNESS, w.as_slice()));
+        }
+        sections.push((SEC_PROOF_DAG_V2, &dag_buf));
+
+        assemble_gfc1_v2_envelope(&self.header, self.witness_bytes.is_some(), &sections)
+    }
+}
+
+fn parse_and_verify_internal(
+    bytes: &[u8],
+    strict: bool,
+) -> Result<(Gfc1V2Cert, Option<Vec<Gfc1ProofStep>>), CertError> {
+    if bytes.len() < GFC1_HEADER_LEN + GFC1_TRAILER_LEN {
+        return Err(CertError::TooShort);
+    }
+    if bytes.len() > MAX_GFC1_BYTES {
+        return Err(CertError::TooLarge);
+    }
+
+    // 1. Verify trailing 32-byte domain-separated SHA-256 integrity digest (constant-time comparison).
+    let body_end = bytes
+        .len()
+        .checked_sub(GFC1_TRAILER_LEN)
+        .ok_or(CertError::TooShort)?;
+    let body = bytes.get(..body_end).ok_or(CertError::TooShort)?;
+    let trailer = bytes.get(body_end..).ok_or(CertError::TooShort)?;
+    let expected_digest = domain_sha256(DOMAIN_CERT_V2, body);
+    if !ct_eq_32(&expected_digest, trailer) {
+        return Err(CertError::BadCertDigest);
+    }
+
+    // 2. Parse the fixed 144-byte little-endian header.
+    let mut cur = Cursor::new(body);
+    let magic = cur.read_bytes::<4>()?;
+    if magic != GFC1_MAGIC {
+        return Err(CertError::BadMagic);
+    }
+    let version = cur.read_u16()?;
+    if version != GFC1_VERSION_V2 {
+        return Err(CertError::UnsupportedVersion(version));
+    }
+    let flags = cur.read_u16()?;
+    if (flags & !FLAGS_KNOWN_MASK) != 0 {
+        return Err(CertError::NonZeroReservedBits);
+    }
+    let total_len = cur.read_u32()?;
+    if total_len as usize != bytes.len() {
+        return Err(CertError::TotalLenMismatch {
+            header: total_len as usize,
+            actual: bytes.len(),
+        });
+    }
+    let section_count = cur.read_u32()?;
+    let sec_n = section_count as usize;
+    if sec_n == 0 || sec_n > MAX_SECTIONS {
+        return Err(CertError::InvalidSectionCount(sec_n));
+    }
+
+    let header = Gfc1Header {
+        version,
+        flags,
+        total_len,
+        section_count,
+        gift_src_sha256: cur.read_bytes::<32>()?,
+        rust0_ast_sha256: cur.read_bytes::<32>()?,
+        vc_sha256: cur.read_bytes::<32>()?,
+        target_bin_sha256: cur.read_bytes::<32>()?,
+    };
+
+    // 3. Parse and validate the strictly ascending, contiguous, non-overlapping section directory.
+    let dir_bytes = sec_n
+        .checked_mul(GFC1_SECTION_ENTRY_LEN)
+        .ok_or(CertError::TooLarge)?;
+    let mut expected_off = GFC1_HEADER_LEN
+        .checked_add(dir_bytes)
+        .ok_or(CertError::TooLarge)?;
+
+    let mut prev_tag: Option<u16> = None;
+    let mut sec_slices: Vec<(u16, &[u8])> = Vec::with_capacity(sec_n);
+
+    for _ in 0..sec_n {
+        let tag = cur.read_u16()?;
+        let reserved = cur.read_u16()?;
+        let offset = cur.read_u32()? as usize;
+        let len = cur.read_u32()? as usize;
+        let reserved_flags = cur.read_u32()?;
+
+        if reserved != 0 || reserved_flags != 0 {
+            return Err(CertError::NonZeroReservedBits);
+        }
+        if let Some(pt) = prev_tag
+            && tag <= pt
+        {
+            return Err(CertError::SectionNotAscending);
+        }
+        prev_tag = Some(tag);
+
+        if offset != expected_off {
+            return Err(CertError::SectionNotContiguous);
+        }
+        let end = offset
+            .checked_add(len)
+            .ok_or(CertError::SectionNotContiguous)?;
+        let slice = body
+            .get(offset..end)
+            .ok_or(CertError::SectionNotContiguous)?;
+        expected_off = end;
+        sec_slices.push((tag, slice));
+    }
+
+    if expected_off != body.len() {
+        return Err(CertError::TrailingBytes);
+    }
+
+    // 4. Decode each section.
+    let mut meta: Option<Gfc1Meta> = None;
+    let mut legacy_proof_opcodes: Option<Vec<u8>> = None;
+    let mut structured_steps: Option<Vec<Gfc1ProofStep>> = None;
+    let mut witness_bytes: Option<Vec<u8>> = None;
+
+    for (tag, payload) in sec_slices {
+        match tag {
+            SEC_META => meta = Some(decode_meta(payload)?),
+            SEC_PROOF_STEPS => legacy_proof_opcodes = Some(decode_proof_steps(payload)?),
+            SEC_WITNESS => witness_bytes = Some(payload.to_vec()),
+            SEC_PROOF_DAG_V2 => structured_steps = Some(decode_proof_dag_v2(payload)?),
+            _ => return Err(CertError::NonZeroReservedBits),
+        }
+    }
+
+    let has_witness_flag = (header.flags & FLAG_HAS_WITNESS) != 0;
+    if has_witness_flag != witness_bytes.is_some() {
+        return Err(CertError::NonZeroReservedBits);
+    }
+    let meta = meta.ok_or(CertError::MissingRequiredSection(SEC_META))?;
+    let enforce_strict = strict || (header.flags & FLAG_STRICT_NO_ASSUMED) != 0;
+
+    if let Some(steps) = structured_steps {
+        verify_gfc1_v2_steps(&steps, enforce_strict)?;
+        if let Some(ref legacy) = legacy_proof_opcodes {
+            verify_legacy_proof_opcodes(legacy, enforce_strict)?;
+        }
+        let proof_opcodes = steps.iter().map(|s| s.opcode.as_u8()).collect();
+        return Ok((
+            Gfc1V2Cert {
+                header,
+                meta,
+                proof_opcodes,
+                witness_bytes,
+            },
+            Some(steps),
+        ));
+    }
+
+    let proof_opcodes =
+        legacy_proof_opcodes.ok_or(CertError::MissingRequiredSection(SEC_PROOF_STEPS))?;
+    verify_legacy_proof_opcodes(&proof_opcodes, enforce_strict)?;
+
+    Ok((
+        Gfc1V2Cert {
+            header,
+            meta,
+            proof_opcodes,
+            witness_bytes,
+        },
+        None,
+    ))
+}
+
+fn verify_legacy_proof_opcodes(
+    proof_opcodes: &[u8],
+    enforce_strict: bool,
+) -> Result<(), CertError> {
+    let last_idx = proof_opcodes.len().saturating_sub(1);
+    let mut has_assumed = false;
+    let mut all_strict_real_prefix = true;
+    let mut any_real_prefix = false;
+    for (idx, &op) in proof_opcodes.iter().enumerate() {
+        if op == OPCODE_ASSUMED_TRUSTED {
+            has_assumed = true;
+        }
+        if idx < last_idx {
+            match op {
+                OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS => {
+                    any_real_prefix = true;
+                }
+                OPCODE_ASSUMED_TRUSTED => {
+                    any_real_prefix = true;
+                    all_strict_real_prefix = false;
+                }
+                _ => {
+                    all_strict_real_prefix = false;
+                }
+            }
+        }
+    }
+    if enforce_strict && has_assumed {
+        return Err(CertError::AssumedStepRejectedInStrictMode);
+    }
+    if proof_opcodes.last().copied() != Some(OPCODE_EMPTY_CLAUSE) {
+        return Err(CertError::ProofMissingEmptyClause);
+    }
+
+    // Reject hollow certificates such as `[0x00]` that lack any real inference step before the terminal empty clause.
+    let has_real_step = if enforce_strict {
+        last_idx > 0 && all_strict_real_prefix
+    } else {
+        last_idx > 0 && any_real_prefix
+    };
+    if !has_real_step {
+        return Err(CertError::HollowProofCertificate);
+    }
+    Ok(())
+}
+
+fn encode_meta(meta: &Gfc1Meta) -> Result<Vec<u8>, CertError> {
+    let meta_cap = 10usize
+        .saturating_add(meta.module_name.len())
+        .saturating_add(meta.fn_symbol.len())
+        .saturating_add(meta.compiler_version.len());
+    let mut meta_buf = Vec::with_capacity(meta_cap);
+    write_str(&mut meta_buf, &meta.module_name)?;
+    write_str(&mut meta_buf, &meta.fn_symbol)?;
+    write_str(&mut meta_buf, &meta.compiler_version)?;
+    meta_buf.extend_from_slice(&meta.max_stack_bytes.to_le_bytes());
+    Ok(meta_buf)
+}
+
+fn encode_proof_dag_v2(steps: &[Gfc1ProofStep]) -> Result<Vec<u8>, CertError> {
+    if steps.len() > MAX_PROOF_STEPS {
+        return Err(CertError::TooManyProofSteps(steps.len()));
+    }
+    let count_u32 =
+        u32::try_from(steps.len()).map_err(|_| CertError::TooManyProofSteps(steps.len()))?;
+    let mut out = Vec::with_capacity(4usize.saturating_add(steps.len().saturating_mul(16)));
+    out.extend_from_slice(&count_u32.to_le_bytes());
+    for step in steps {
+        let premise_count = u16::try_from(step.premises.len()).map_err(|_| {
+            let (min, max) = step.opcode.premise_arity();
+            CertError::InvalidPremiseArity {
+                step_id: step.step_id,
+                opcode: step.opcode.as_u8(),
+                count: step.premises.len(),
+                min,
+                max,
+            }
+        })?;
+        let payload_len = u16::try_from(step.payload.len()).map_err(|_| {
+            CertError::InvalidStepPayload {
+                step_id: step.step_id,
+                opcode: step.opcode.as_u8(),
+                len: step.payload.len(),
+            }
+        })?;
+        out.extend_from_slice(&step.step_id.to_le_bytes());
+        out.push(step.opcode.as_u8());
+        out.extend_from_slice(&premise_count.to_le_bytes());
+        for &p in &step.premises {
+            out.extend_from_slice(&p.to_le_bytes());
+        }
+        out.extend_from_slice(&payload_len.to_le_bytes());
+        out.extend_from_slice(&step.payload);
+    }
+    Ok(out)
+}
+
+fn assemble_gfc1_v2_envelope(
+    header: &Gfc1Header,
+    has_witness: bool,
+    sections: &[(u16, &[u8])],
+) -> Result<Vec<u8>, CertError> {
+    let sec_count = sections.len() as u32;
+    let dir_len = sections.len().saturating_mul(GFC1_SECTION_ENTRY_LEN);
+    let payload_len: usize = sections.iter().map(|(_, p)| p.len()).sum();
+    let total_len = GFC1_HEADER_LEN
+        .saturating_add(dir_len)
+        .saturating_add(payload_len)
+        .saturating_add(GFC1_TRAILER_LEN);
+    if total_len > MAX_GFC1_BYTES {
+        return Err(CertError::TooLarge);
+    }
+
+    let mut flags = header.flags & FLAGS_KNOWN_MASK;
+    if has_witness {
+        flags |= FLAG_HAS_WITNESS;
+    } else {
+        flags &= !FLAG_HAS_WITNESS;
+    }
+
+    let mut out = Vec::with_capacity(total_len);
+    out.extend_from_slice(&GFC1_MAGIC);
+    out.extend_from_slice(&GFC1_VERSION_V2.to_le_bytes());
+    out.extend_from_slice(&flags.to_le_bytes());
+    out.extend_from_slice(&(total_len as u32).to_le_bytes());
+    out.extend_from_slice(&sec_count.to_le_bytes());
+    out.extend_from_slice(&header.gift_src_sha256);
+    out.extend_from_slice(&header.rust0_ast_sha256);
+    out.extend_from_slice(&header.vc_sha256);
+    out.extend_from_slice(&header.target_bin_sha256);
+
+    let mut offset = (GFC1_HEADER_LEN + dir_len) as u32;
+    for (tag, payload) in sections {
+        out.extend_from_slice(&tag.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&offset.to_le_bytes());
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        offset = offset.saturating_add(payload.len() as u32);
+    }
+    for (_, payload) in sections {
+        out.extend_from_slice(payload);
+    }
+
+    let digest = domain_sha256(DOMAIN_CERT_V2, &out);
+    out.extend_from_slice(&digest);
+    Ok(out)
 }
 
 fn decode_meta(payload: &[u8]) -> Result<Gfc1Meta, CertError> {
@@ -454,6 +878,54 @@ fn decode_proof_steps(payload: &[u8]) -> Result<Vec<u8>, CertError> {
         }
     }
     Ok(slice.to_vec())
+}
+
+fn decode_proof_dag_v2(payload: &[u8]) -> Result<Vec<Gfc1ProofStep>, CertError> {
+    let mut cur = Cursor::new(payload);
+    let count = cur.read_u32()? as usize;
+    if count > MAX_PROOF_STEPS {
+        return Err(CertError::TooManyProofSteps(count));
+    }
+    let mut steps = Vec::with_capacity(count.min(4_096));
+    for _ in 0..count {
+        let step_id = cur.read_u32()?;
+        let raw_opcode = cur.read_u8()?;
+        let opcode = Gfc1Opcode::from_u8(raw_opcode)?;
+        let premise_count = cur.read_u16()? as usize;
+        if premise_count > MAX_STEP_PREMISES {
+            let (min, max) = opcode.premise_arity();
+            return Err(CertError::InvalidPremiseArity {
+                step_id,
+                opcode: raw_opcode,
+                count: premise_count,
+                min,
+                max,
+            });
+        }
+        let mut premises = Vec::with_capacity(premise_count);
+        for _ in 0..premise_count {
+            premises.push(cur.read_u32()?);
+        }
+        let payload_len = cur.read_u16()? as usize;
+        if payload_len > MAX_STEP_PAYLOAD_BYTES {
+            return Err(CertError::InvalidStepPayload {
+                step_id,
+                opcode: raw_opcode,
+                len: payload_len,
+            });
+        }
+        let step_payload = cur.read_slice(payload_len)?.to_vec();
+        steps.push(Gfc1ProofStep {
+            step_id,
+            opcode,
+            premises,
+            payload: step_payload,
+        });
+    }
+    if cur.remaining() != 0 {
+        return Err(CertError::TrailingBytes);
+    }
+    Ok(steps)
 }
 
 #[inline]
@@ -520,6 +992,12 @@ impl<'a> Cursor<'a> {
     }
 
     #[inline]
+    fn read_u8(&mut self) -> Result<u8, CertError> {
+        let [b] = self.read_bytes::<1>()?;
+        Ok(b)
+    }
+
+    #[inline]
     fn read_u16(&mut self) -> Result<u16, CertError> {
         Ok(u16::from_le_bytes(self.read_bytes::<2>()?))
     }
@@ -548,10 +1026,11 @@ impl<'a> Cursor<'a> {
 mod gfc1_cert_unit_tests {
     use super::{
         BindingInputs, CertError, DOMAIN_CERT_V2, FLAG_STRICT_NO_ASSUMED, GFC1_HEADER_LEN,
-        GFC1_TRAILER_LEN, GFC1_VERSION_V2, Gfc1Header, Gfc1Meta, Gfc1V2Cert, MAX_PROOF_STEPS,
-        MAX_STR_LEN, OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE, OPCODE_EQ_CHAIN, OPCODE_FARKAS,
-        OPCODE_RUP, decode_proof_steps, domain_sha256, hash_binary_artifact_sha256,
-        hash_gift_source_sha256, hash_rust0_artifact_sha256, hash_vc_sha256,
+        GFC1_TRAILER_LEN, GFC1_VERSION_V2, Gfc1Header, Gfc1Meta, Gfc1Opcode, Gfc1ProofStep,
+        Gfc1V2Cert, MAX_PROOF_STEPS, MAX_STR_LEN, OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE,
+        OPCODE_EQ_CHAIN, OPCODE_FARKAS, OPCODE_RUP, decode_proof_dag_v2, decode_proof_steps,
+        domain_sha256, hash_binary_artifact_sha256, hash_gift_source_sha256,
+        hash_rust0_artifact_sha256, hash_vc_sha256, verify_gfc1_v2_steps,
     };
 
     const SAMPLE_GIFT: &[u8] = b"fn f() -> Int { 1 }";
@@ -888,6 +1367,44 @@ mod gfc1_cert_unit_tests {
                 target_bin: Some(b"TAMPERED_BIN"),
             }),
             Err(CertError::TargetBinaryHashMismatch)
+        );
+    }
+
+    #[test]
+    fn structured_22_opcode_table_and_dag_verifier_checks() {
+        assert_eq!(Gfc1Opcode::ALL_22.len(), 22);
+        for op in Gfc1Opcode::ALL_22 {
+            assert_eq!(Gfc1Opcode::from_u8(op.as_u8()), Ok(op));
+        }
+        assert_eq!(Gfc1Opcode::from_u8(0x00), Err(CertError::InvalidOpcode(0x00)));
+        assert_eq!(Gfc1Opcode::from_u8(0x0C), Err(CertError::InvalidOpcode(0x0C)));
+        assert_eq!(Gfc1Opcode::from_u8(0x1A), Err(CertError::InvalidOpcode(0x1A)));
+
+        let steps = vec![
+            Gfc1ProofStep {
+                step_id: 0,
+                opcode: Gfc1Opcode::Input,
+                premises: vec![],
+                payload: b"x>=0".to_vec(),
+            },
+            Gfc1ProofStep {
+                step_id: 1,
+                opcode: Gfc1Opcode::Rup,
+                premises: vec![0],
+                payload: vec![1],
+            },
+        ];
+        assert!(verify_gfc1_v2_steps(&steps, true).is_ok());
+
+        let mut bad_dag_zero_op = Vec::new();
+        bad_dag_zero_op.extend_from_slice(&1u32.to_le_bytes());
+        bad_dag_zero_op.extend_from_slice(&0u32.to_le_bytes());
+        bad_dag_zero_op.push(0x00);
+        bad_dag_zero_op.extend_from_slice(&0u16.to_le_bytes());
+        bad_dag_zero_op.extend_from_slice(&0u16.to_le_bytes());
+        assert_eq!(
+            decode_proof_dag_v2(&bad_dag_zero_op),
+            Err(CertError::InvalidOpcode(0x00))
         );
     }
 }

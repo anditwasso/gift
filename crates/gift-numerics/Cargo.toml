@@ -16,3 +16,6 @@ rust_decimal = { workspace = true, optional = true }
 [features]
 default = []
 sota-wheels = ["dep:rust_decimal"]
+
+[lints]
+workspace = true

@@ -43,3 +43,6 @@ sha2 = "0.11.2"
 [features]
 default = []
 sota-wheels = ["dep:lsp-server", "dep:miette"]
+
+[lints]
+workspace = true

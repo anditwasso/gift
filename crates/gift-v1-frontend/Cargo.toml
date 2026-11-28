@@ -42,3 +42,6 @@ diagrams = []
 fuzz-harness = []
 legacy-ir = []
 sota-wheels = ["dep:logos", "dep:rowan", "dep:salsa", "dep:miette", "dep:proptest"]
+
+[lints]
+workspace = true

@@ -1,6 +1,7 @@
 ---
 id: ADR-063
 status: frozen
+superseded_in_surface_by: ADR-072, ADR-074
 cell: I1,I5->O1,O4/Pareto
 discipline: PL/Frontend-Paradigm
 axis: Paradigm-Closure
@@ -8,7 +9,7 @@ axis: Paradigm-Closure
 
 # ADR-063：4×4 闭环证明总纲、纯值方法 + 唯一 `<-` 跃迁与 `Never` 早退统一
 
-- **状态**：已裁决锁定（Accepted & Locked）
+- **状态**：已裁决锁定（Accepted & Locked；表层语法已由 [`ADR-072`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 进一步演进收口，`superseded_in_surface_by: ADR-072, ADR-074`）
 - **精化规范**：[宪法总纲](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [SPEC-M2](../spec/M2_SYNTAX_CST_FMT.md) · [SPEC-M3](../spec/M3_SCOPE_MODULE_EDITION.md) · [SPEC-M4](../spec/M4_SEMANTICS_TYPES_PROOFS.md)
 
 ## 背景与核心冲突

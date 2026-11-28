@@ -14,15 +14,23 @@
 //!
 //!   **Wall 2 Formal Proof Dependency DAG (`GFC1`)** (`wall2_gfc1_proof_dag`)
 //!
-//!   **Call-Stack Depth (16KB Redline) & Fuel Cost Heatmap** (`stack_redline_fuel_heatmap`)
+//!   **Call-Stack Depth (Target-Derived Stack Bound <= thread_stack/4) & Fuel Cost Heatmap** (`stack_redline_fuel_heatmap`)
 //!
 //! Pure Rust 2024 `std`-only module: zero `unsafe`, zero `HashMap`/`HashSet`,
 //! deterministic `BTreeMap`/`BTreeSet` ordering across all platforms.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Canonical stack-depth redline in bytes (16 KB) for Zone A / `core_m0` execution.
-pub const STACK_REDLINE_BYTES: u64 = 16_384;
+/// Default embedded (`core_m0`) target-derived stack budget in bytes (`16_384` B = 16 KiB).
+pub const DEFAULT_TARGET_STACK_BUDGET_BYTES: u64 = 16_384;
+
+/// Returns the default target-derived stack budget (`16_384` B for embedded `core_m0` tier).
+pub const fn default_target_stack_budget() -> u64 {
+    DEFAULT_TARGET_STACK_BUDGET_BYTES
+}
+
+/// Backward-compatible alias for [`DEFAULT_TARGET_STACK_BUDGET_BYTES`].
+pub const STACK_REDLINE_BYTES: u64 = DEFAULT_TARGET_STACK_BUDGET_BYTES;
 
 /// A single generated Data, Memory, Security, or Verification diagram artifact.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,15 +53,35 @@ pub struct DataSecDiagramArtifact {
 }
 
 /// Generate all 5 deterministic Data, Memory, Security & Verification engineering diagrams
-/// from a deterministic map of `(relative_path -> gift_source_text)`.
+/// from a deterministic map of `(relative_path -> gift_source_text)`, using the default
+/// embedded target-derived stack budget ([`default_target_stack_budget`]).
 pub fn generate_data_security_diagrams(
     project_name: &str,
     gift_files: &BTreeMap<String, String>,
+) -> Vec<DataSecDiagramArtifact> {
+    generate_data_security_diagrams_with_stack_budget(
+        project_name,
+        gift_files,
+        default_target_stack_budget(),
+    )
+}
+
+/// Generate all 5 deterministic Data, Memory, Security & Verification engineering diagrams
+/// with an explicit target-derived stack bound (`<= thread_stack/4`).
+pub fn generate_data_security_diagrams_with_stack_budget(
+    project_name: &str,
+    gift_files: &BTreeMap<String, String>,
+    target_stack_budget: u64,
 ) -> Vec<DataSecDiagramArtifact> {
     let project_label = if project_name.trim().is_empty() {
         "gift_project"
     } else {
         project_name.trim()
+    };
+    let budget = if target_stack_budget == 0 {
+        default_target_stack_budget()
+    } else {
+        target_stack_budget
     };
     let parsed = parse_gift_project(gift_files);
 
@@ -62,7 +90,7 @@ pub fn generate_data_security_diagrams(
         build_ifc_tini_stride_diagram(project_label, &parsed),
         build_mvs2a_borrow_lifetime_diagram(project_label, &parsed),
         build_wall2_gfc1_proof_dag_diagram(project_label, &parsed),
-        build_stack_redline_fuel_heatmap_diagram(project_label, &parsed),
+        build_stack_redline_fuel_heatmap_diagram(project_label, &parsed, budget),
     ]
 }
 
@@ -2146,7 +2174,7 @@ fn build_wall2_gfc1_proof_dag_diagram(
 }
 
 // ============================================================================
-// Diagram 5: Call-Stack Depth (16KB Redline) & Fuel Cost Heatmap
+// Diagram 5: Call-Stack Depth (Target-Derived Stack Bound <= thread_stack/4) & Fuel Cost Heatmap
 // ============================================================================
 
 fn estimate_type_bytes(ty: &str, record_sizes: &BTreeMap<String, u64>) -> u64 {
@@ -2224,12 +2252,13 @@ fn compute_transitive_metrics(
     fn_map: &BTreeMap<String, &FnDef>,
     local_metrics: &BTreeMap<String, (u64, u64)>,
     visiting: &mut BTreeSet<String>,
+    target_stack_budget: u64,
 ) -> (u64, u64, bool) {
     let (local_stack, local_fuel) = local_metrics.get(fn_name).copied().unwrap_or((64, 10));
     if !visiting.insert(fn_name.to_string()) {
-        // Recursion detected: conservative bounded-recursion penalty crossing redline if deep.
+        // Recursion detected: conservative bounded-recursion penalty crossing target stack bound if deep.
         return (
-            local_stack.saturating_add(STACK_REDLINE_BYTES),
+            local_stack.saturating_add(target_stack_budget),
             local_fuel.saturating_mul(16),
             true,
         );
@@ -2241,8 +2270,13 @@ fn compute_transitive_metrics(
 
     if let Some(func) = fn_map.get(fn_name) {
         for callee in &func.calls {
-            let (c_stack, c_fuel, c_rec) =
-                compute_transitive_metrics(callee, fn_map, local_metrics, visiting);
+            let (c_stack, c_fuel, c_rec) = compute_transitive_metrics(
+                callee,
+                fn_map,
+                local_metrics,
+                visiting,
+                target_stack_budget,
+            );
             if c_stack > max_callee_stack {
                 max_callee_stack = c_stack;
             }
@@ -2264,6 +2298,7 @@ fn compute_transitive_metrics(
 fn build_stack_redline_fuel_heatmap_diagram(
     project_name: &str,
     parsed: &ParsedProject,
+    target_stack_budget: u64,
 ) -> DataSecDiagramArtifact {
     let mut record_sizes: BTreeMap<String, u64> = BTreeMap::new();
     for rec in &parsed.records {
@@ -2287,8 +2322,13 @@ fn build_stack_redline_fuel_heatmap_diagram(
     let mut rows: Vec<(String, String, u64, u64, bool)> = Vec::new();
     for func in &parsed.functions {
         let mut visiting = BTreeSet::new();
-        let (total_stack, total_fuel, recursive) =
-            compute_transitive_metrics(&func.name, &fn_map, &local_metrics, &mut visiting);
+        let (total_stack, total_fuel, recursive) = compute_transitive_metrics(
+            &func.name,
+            &fn_map,
+            &local_metrics,
+            &mut visiting,
+            target_stack_budget,
+        );
         rows.push((
             func.name.clone(),
             func.file.clone(),
@@ -2335,12 +2375,12 @@ fn build_stack_redline_fuel_heatmap_diagram(
     let mut edges: Vec<(String, String, String, bool)> = Vec::new();
     let mut heatmap_bars: Vec<(String, u64, u64)> = Vec::new();
 
-    let redline_id = "stack_redline_16kb".to_string();
+    let redline_id = "stack_bound_target".to_string();
     nodes.push((
         redline_id.clone(),
-        format!("16KB Stack Redline ({STACK_REDLINE_BYTES} B)"),
+        format!("Target-Derived Stack Bound (<= thread_stack/4, {target_stack_budget} B)"),
         "redline".to_string(),
-        "hard_limit_bytes=16384".to_string(),
+        format!("target_stack_budget_bytes={target_stack_budget}"),
     ));
 
     let mut csv = String::new();
@@ -2365,21 +2405,21 @@ fn build_stack_redline_fuel_heatmap_diagram(
     push_line(
         &mut dot,
         &format!(
-            "  {redline_id} [label=\"16KB Stack Redline\\n({STACK_REDLINE_BYTES} bytes)\", shape=octagon, fillcolor=\"#fdecec\", color=\"#cf222e\"];"
+            "  {redline_id} [label=\"Target-Derived Stack Bound\\n(<= thread_stack/4, {target_stack_budget} bytes)\", shape=octagon, fillcolor=\"#fdecec\", color=\"#cf222e\"];"
         ),
     );
 
     for (name, file, stack_b, fuel_u, recursive) in &rows {
         let fid = sanitize_id(&format!("hm_{name}"));
-        let exceeds = *stack_b > STACK_REDLINE_BYTES;
+        let exceeds = *stack_b > target_stack_budget;
         let status = if exceeds {
             "REDLINE_EXCEEDED"
-        } else if *stack_b >= STACK_REDLINE_BYTES / 2 {
+        } else if *stack_b >= target_stack_budget / 2 {
             "WARM_WATCH"
         } else {
             "SAFE_GREEN"
         };
-        let headroom = STACK_REDLINE_BYTES.saturating_sub(*stack_b);
+        let headroom = target_stack_budget.saturating_sub(*stack_b);
 
         heatmap_bars.push((name.clone(), *stack_b, *fuel_u));
         nodes.push((
@@ -2387,7 +2427,7 @@ fn build_stack_redline_fuel_heatmap_diagram(
             format!("{name} ({stack_b} B | {fuel_u} fuel)"),
             if exceeds {
                 "heat_red"
-            } else if *stack_b >= STACK_REDLINE_BYTES / 2 {
+            } else if *stack_b >= target_stack_budget / 2 {
                 "heat_amber"
             } else {
                 "heat_green"
@@ -2404,7 +2444,7 @@ fn build_stack_redline_fuel_heatmap_diagram(
             if exceeds {
                 format!(
                     "EXCEEDS by {} B",
-                    stack_b.saturating_sub(STACK_REDLINE_BYTES)
+                    stack_b.saturating_sub(target_stack_budget)
                 )
             } else {
                 format!("headroom {headroom} B")
@@ -2414,7 +2454,7 @@ fn build_stack_redline_fuel_heatmap_diagram(
 
         let fill = if exceeds {
             "#fdecec"
-        } else if *stack_b >= STACK_REDLINE_BYTES / 2 {
+        } else if *stack_b >= target_stack_budget / 2 {
             "#fff4e5"
         } else {
             "#e8f8ee"
@@ -2435,7 +2475,7 @@ fn build_stack_redline_fuel_heatmap_diagram(
                 if exceeds {
                     "REDLINE_BREACH"
                 } else {
-                    "within_16kb"
+                    "within_target_bound"
                 },
                 if exceeds {
                     ", style=dashed, color=\"#cf222e\""
@@ -2447,7 +2487,7 @@ fn build_stack_redline_fuel_heatmap_diagram(
 
         push_line(
             &mut csv,
-            &format!("{name},{file},{stack_b},{fuel_u},{STACK_REDLINE_BYTES},{headroom},{status}"),
+            &format!("{name},{file},{stack_b},{fuel_u},{target_stack_budget},{headroom},{status}"),
         );
     }
 
@@ -2462,13 +2502,13 @@ fn build_stack_redline_fuel_heatmap_diagram(
     }
     push_line(&mut dot, "}");
 
-    // Render Mermaid xychart-beta bar chart + 16KB redline
+    // Render Mermaid xychart-beta bar chart + target-derived stack bound line
     let max_stack = rows
         .iter()
         .map(|r| r.2)
         .max()
         .unwrap_or(1024)
-        .max(STACK_REDLINE_BYTES);
+        .max(target_stack_budget);
     let x_labels: String = rows
         .iter()
         .map(|r| format!("\"{}\"", escape_mermaid(&r.0)))
@@ -2481,7 +2521,7 @@ fn build_stack_redline_fuel_heatmap_diagram(
         .join(", ");
     let redline_series: String = rows
         .iter()
-        .map(|_| STACK_REDLINE_BYTES.to_string())
+        .map(|_| target_stack_budget.to_string())
         .collect::<Vec<_>>()
         .join(", ");
 
@@ -2490,27 +2530,31 @@ fn build_stack_redline_fuel_heatmap_diagram(
     push_line(
         &mut mmd,
         &format!(
-            "    title \"Call-Stack Depth (16KB Redline) & Fuel Cost — {}\"",
+            "    title \"Call-Stack Depth (Target-Derived Stack Bound <= thread_stack/4) & Fuel Cost — {}\"",
             escape_mermaid(project_name)
         ),
     );
     push_line(&mut mmd, &format!("    x-axis [{x_labels}]"));
     push_line(
         &mut mmd,
-        &format!("    y-axis \"Stack Bytes (Redline 16384 B)\" 0 --> {max_stack}"),
+        &format!("    y-axis \"Stack Bytes (Target-Derived Bound {target_stack_budget} B)\" 0 --> {max_stack}"),
     );
     push_line(&mut mmd, &format!("    bar [{stack_series}]"));
     push_line(&mut mmd, &format!("    line [{redline_series}]"));
 
     DataSecDiagramArtifact {
         id: "stack_redline_fuel_heatmap".to_string(),
-        title: format!("Call-Stack Depth (16KB Redline) & Fuel Cost Heatmap — {project_name}"),
-        purpose: "Quantifies worst-case static call-stack depth in bytes against the 16 KB (16,384 B) Zone A redline alongside deterministic per-function fuel cost.".to_string(),
+        title: format!(
+            "Call-Stack Depth (Target-Derived Stack Bound <= thread_stack/4) & Fuel Cost Heatmap — {project_name}"
+        ),
+        purpose: format!(
+            "Quantifies worst-case static call-stack depth in bytes against the Target-Derived Stack Bound (<= thread_stack/4, active budget {target_stack_budget} B) alongside deterministic per-function fuel cost."
+        ),
         nodes,
         edges,
         heatmap_bars,
-        redline_val: STACK_REDLINE_BYTES,
-        redline_label: "16 KB Stack Redline (16,384 bytes)".to_string(),
+        redline_val: target_stack_budget,
+        redline_label: "Target-Derived Stack Bound (<= thread_stack/4)".to_string(),
         mermaid: mmd,
         dot,
         extra_format_name: "flame_metrics_csv".to_string(),
@@ -2812,8 +2856,11 @@ fn recursive_fn(n: Int) -> Int {
         let hm = &artifacts[4];
 
         assert_eq!(hm.id, "stack_redline_fuel_heatmap");
-        assert_eq!(hm.redline_val, 16_384);
-        assert!(hm.redline_label.contains("16 KB"));
+        assert_eq!(hm.redline_val, default_target_stack_budget());
+        assert!(hm.redline_label.contains("Target-Derived Stack Bound"));
+
+        let custom = generate_data_security_diagrams_with_stack_budget("HeavyProj", &files, 65_536);
+        assert_eq!(custom[4].redline_val, 65_536);
         assert_eq!(hm.heatmap_bars.len(), 3);
         assert!(hm.mermaid.starts_with("xychart-beta\n"));
         assert!(hm.mermaid.contains("16384"));
@@ -2838,7 +2885,7 @@ fn recursive_fn(n: Int) -> Int {
             assert!(!art.mermaid.is_empty());
             assert!(!art.dot.is_empty());
         }
-        assert_eq!(artifacts[4].redline_val, STACK_REDLINE_BYTES);
+        assert_eq!(artifacts[4].redline_val, default_target_stack_budget());
         assert_eq!(artifacts[4].heatmap_bars.len(), 1);
     }
 

@@ -533,6 +533,22 @@ theorem hop4_g15_fuel_stack_complete
   have h_le := runtimeTotalStack_le_static extActual frames h_ext
   exact Nat.le_trans h_le h_budget
 
+/-- **Target-Derived Wall 2 Stack Soundness (`wall2_stack_soundness_target_derived`)**:
+    Generalizes the `16384` `core_m0` default to any target obeying the Class 1 law
+    `maxStepStackBytes ≤ threadStackBytes / 4`. -/
+theorem wall2_stack_soundness_target_derived
+    (extActual : Nat → Nat) (frames : List StackFrame)
+    (threadStackBytes maxStepStackBytes : Nat)
+    (h_ext : CallChainExtSound extActual frames)
+    (h_law : maxStepStackBytes ≤ threadStackBytes / 4)
+    (h_budget : staticTotalStack frames ≤ maxStepStackBytes) :
+    runtimeTotalStack extActual frames ≤ maxStepStackBytes ∧
+    runtimeTotalStack extActual frames ≤ threadStackBytes / 4 := by
+  have h_le := runtimeTotalStack_le_static extActual frames h_ext
+  have h_step : runtimeTotalStack extActual frames ≤ maxStepStackBytes :=
+    Nat.le_trans h_le h_budget
+  exact ⟨h_step, Nat.le_trans h_step h_law⟩
+
 /-! ## 4. `G-16` — Universal Infinite-Space Hop-4 Pareto Optimality Theorem -/
 
 /-- Total bit-read at index `pos` from an input artifact bitstream (returns `false` out of bounds). -/

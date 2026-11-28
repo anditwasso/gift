@@ -10,7 +10,7 @@ covers_goals: [G-05, G-06, G-07, G-08, G-10, G-11, G-14, G-15, G-19]
 
 # M4 · 静态语义、两相证明、安全与独立 Wall 2 规约（$\text{HIR} \to \text{Verified CoreIR}$）
 
-> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)。主责第 2 跳 $S \to T$ 全四公理 `G-05`–`G-08` 与第 3 跳 `G-10`、`G-11`，协覆盖 `G-14`（`Perceus`/Zone C 健全性语义侧）、`G-15`（策略闸门）、`G-19`（`decide` 待决洞类型）。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。本规约按 `ADR-071` 完成恢复格、证据格交运算、最小封闭名义协议、词法租约区域、扁平安全乘积格、名义货币与良基停机语义的统一收口。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)。主责第 2 跳 $S \to T$ 全四公理 `G-05`–`G-08` 与第 3 跳 `G-10`、`G-11`，协覆盖 `G-14`（`Perceus`/Zone C 健全性语义侧）、`G-15`（策略闸门）、`G-19`（`decide` 待决洞类型）。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。本规约按 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 完成恢复格、证据格交运算、最小封闭名义协议、词法租约区域、扁平安全乘积格、名义货币与良基停机语义的统一收口。
 
 ## 1. 两相严格解耦、最小封闭名义协议与显式错误传播
 
@@ -34,7 +34,7 @@ covers_goals: [G-05, G-06, G-07, G-08, G-10, G-11, G-14, G-15, G-19]
 
 ## 2. 跨特性安全防线与五套有界格公理
 
-### 2.1 五套属性的有界格公理（`TR-27` & `ADR-071`）
+### 2.1 五套属性的有界格公理（`TR-27` & `ADR-072`/`ADR-074`）
 
 多分支汇合（`when`/`match`）与调用组合的静态属性**禁止**依赖书写顺序，语言内 5 套核心属性全部公理化为满足交换律、结合律与幂等律的有界格 $(L, \sqcup, \sqcap, \bot, \top)$。需特别区分：**风险/边界/不确定性属性按上确界（$\sqcup$）汇合，而证据可信度属性严格按下确界（$\sqcap$）汇合**：
 
@@ -50,7 +50,7 @@ covers_goals: [G-05, G-06, G-07, G-08, G-10, G-11, G-14, G-15, G-19]
 
 ### 2.2 `Outcome<T, E>` 四态定序与重试许可定律（修正 `Retryable` 倒置）
 
-按 `ADR-071`，废止旧版 `DomainErr`/`Retryable`/`FatalUnknown` 别名映射及其将 `Cancel` 错映为 `Retryable` 的倒置矛盾，全语言唯一锁定四态代数类型：
+按 `ADR-072`/`ADR-074`，废止旧版 `DomainErr`/`Retryable`/`FatalUnknown` 别名映射及其将 `Cancel` 错映为 `Retryable` 的倒置矛盾，全语言唯一锁定四态代数类型：
 
 $$\texttt{Outcome<T, E>} ::= \texttt{Ok}(T) \mid \texttt{Fail}(E) \mid \texttt{Cancel} \mid \texttt{Halt}$$
 

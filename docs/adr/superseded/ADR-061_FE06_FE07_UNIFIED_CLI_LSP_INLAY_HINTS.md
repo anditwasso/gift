@@ -8,7 +8,7 @@ axis: Zero-Drift-Projection
 
 > **状态更新（ADR-068 取代第 1 条的一半）**：本 ADR 把"旧 30 关键字 IR"降级为 `--legacy-ir` 兼容标志；
 > `ADR-068` 已进一步**删除**该标志与整条 30 关键字表层（唯一拒绝码 `E-MIG-LEGACY-SURFACE-REMOVED`）。
-> 本文件保留原裁决文本作为历史记录，实施状态以 `ADR-068` 为准。
+> 本文件保留原裁决文本作为历史记录，现行实施状态统一以 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 与 [`SPEC-M5`](../../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) 为准。
 
 # ADR-061：`FE-06` 统一 `giftc` CLI 与 `FE-07` 原生 LSP `textDocument/inlayHint`
 
@@ -34,4 +34,4 @@ axis: Zero-Drift-Projection
 - `[refines]` $\to$ `crates/gift-cli/src/main.rs`
 - `[refines]` $\to$ `crates/gift-cli/src/lsp/server.rs`
 
-> **历史语境说明（`ADR-068` / `ADR-070` 对齐）**：本 ADR 中提及的 `Gift Ω` / `giftc omega` 与旧 30 关键字仅作为废除分裂子品牌时的历史对比语境；现行唯一规范已统一收敛为单一 Gift v2.4+ 表层（`14+3+2` 关键词、单一 `{ ... }` 块、`<=44` LL(1)）。
+> **历史语境说明（`ADR-072` / `ADR-074` 对齐）**：本 ADR 中提及的 `Gift Ω` / `giftc omega` 与旧 30 关键字仅作为废除分裂子品牌时的历史对比语境；现行唯一规范已由 [`ADR-072`](../ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)/[`ADR-074`](../ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 统一收敛为单一 Gift v1.0 表层（`16+4+2=22` 关键词、单一 `{ ... }` 块、`150` 条零冲突 LL(1) 产生式）。

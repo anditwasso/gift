@@ -96,23 +96,50 @@ pub struct DoctorReport {
     pub checks: Vec<DoctorCheck>,
 }
 
-/// Reads a UTF-8 file with a strict `MAX_FILE_BYTES` bound (`take(MAX_FILE_BYTES + 1)`).
-fn read_bounded_utf8(path: &Path) -> Result<String, String> {
+/// Reads raw bytes from `path` with a strict `max_bytes` upper bound.
+///
+/// Uses `File::open` followed by `file.metadata().len()` pre-check on the open descriptor
+/// and `.take(max_bytes.saturating_add(1))` to prevent both path-based TOCTOU races and
+/// oversized-file OOM bombs.
+pub fn read_file_bytes_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
     let file = File::open(path)
         .map_err(|err| format!("E-IO-OPEN: failed to open `{}`: {err}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.take((MAX_FILE_BYTES + 1) as u64)
+    let meta = file
+        .metadata()
+        .map_err(|err| format!("E-IO-META: failed to inspect metadata for `{}`: {err}", path.display()))?;
+    if meta.len() > max_bytes {
+        return Err(format!(
+            "E-IO-LIMIT: `{}` exceeds maximum allowed size of {} bytes (reported {} bytes)",
+            path.display(),
+            max_bytes,
+            meta.len()
+        ));
+    }
+    let initial_cap = usize::try_from(meta.len()).unwrap_or(0).min(64 * 1024);
+    let mut bytes = Vec::with_capacity(initial_cap);
+    file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(|err| format!("E-IO-READ: failed to read `{}`: {err}", path.display()))?;
-    if bytes.len() > MAX_FILE_BYTES {
+    if (bytes.len() as u64) > max_bytes {
         return Err(format!(
             "E-IO-LIMIT: `{}` exceeds maximum allowed size of {} bytes",
             path.display(),
-            MAX_FILE_BYTES
+            max_bytes
         ));
     }
+    Ok(bytes)
+}
+
+/// Reads a UTF-8 file from `path` with a strict `max_bytes` upper bound.
+pub fn read_file_to_string_bounded(path: &Path, max_bytes: u64) -> Result<String, String> {
+    let bytes = read_file_bytes_bounded(path, max_bytes)?;
     String::from_utf8(bytes)
         .map_err(|err| format!("E-IO-UTF8: `{}` is not valid UTF-8: {err}", path.display()))
+}
+
+/// Reads a UTF-8 file with a strict `MAX_FILE_BYTES` bound.
+fn read_bounded_utf8(path: &Path) -> Result<String, String> {
+    read_file_to_string_bounded(path, MAX_FILE_BYTES as u64)
 }
 
 /// Validates a dynamic relative output path (rejects empty paths, `..`, absolute paths, and backslashes).
@@ -1590,8 +1617,11 @@ decide main() -> Int {
             3,
             "必须产出 Cargo.toml + src/lib.rs + src/main.rs"
         );
-        let lib_rs = fs::read_to_string(out_dir.join("src").join("lib.rs"))
-            .expect("read emitted src/lib.rs");
+        let lib_rs = read_file_to_string_bounded(
+            &out_dir.join("src").join("lib.rs"),
+            MAX_FILE_BYTES as u64,
+        )
+        .expect("read emitted src/lib.rs");
         assert!(lib_rs.contains("#![forbid(unsafe_code)]"));
         assert!(lib_rs.contains("pub struct Point"));
         assert!(
@@ -1647,6 +1677,60 @@ fn main() -> Int {
                 "expected E-VER-WALL2-REJECTED prefix, got: {err}"
             );
         }
+    }
+
+    #[test]
+    fn read_file_bounded_accepts_exact_limit_and_rejects_oversize() {
+        let (dir, file_path) = write_temp_gift("bounded_exact", "0123456789");
+        let bytes = read_file_bytes_bounded(&file_path, 10).expect("exact limit bytes must pass");
+        assert_eq!(bytes, b"0123456789");
+        let text = read_file_to_string_bounded(&file_path, 10).expect("exact limit utf8 must pass");
+        assert_eq!(text, "0123456789");
+
+        let err_bytes = read_file_bytes_bounded(&file_path, 9)
+            .expect_err("oversize bytes must be rejected");
+        assert!(err_bytes.starts_with("E-IO-LIMIT:"), "got: {err_bytes}");
+
+        let err_text = read_file_to_string_bounded(&file_path, 9)
+            .expect_err("oversize utf8 must be rejected");
+        assert!(err_text.starts_with("E-IO-LIMIT:"), "got: {err_text}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_file_bounded_handles_binary_bytes_and_rejects_invalid_utf8() {
+        let (dir, _) = write_temp_gift("bounded_bin", "");
+        let bin_path = dir.join("raw.bin");
+        fs::write(&bin_path, [0xff_u8, 0xfe_u8, 0x00_u8, 0x01_u8]).expect("write raw bin");
+
+        let bytes = read_file_bytes_bounded(&bin_path, 4).expect("binary read must pass");
+        assert_eq!(bytes, vec![0xff, 0xfe, 0x00, 0x01]);
+
+        let err = read_file_to_string_bounded(&bin_path, 4)
+            .expect_err("invalid UTF-8 must be rejected");
+        assert!(err.starts_with("E-IO-UTF8:"), "got: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_file_bounded_handles_zero_limit_and_missing_file() {
+        let (dir, empty_path) = write_temp_gift("bounded_zero", "");
+        assert_eq!(
+            read_file_to_string_bounded(&empty_path, 0).expect("empty file at 0 limit"),
+            ""
+        );
+
+        let one_byte = dir.join("one.txt");
+        fs::write(&one_byte, b"a").expect("write one byte");
+        let err_zero = read_file_bytes_bounded(&one_byte, 0)
+            .expect_err("1-byte file at 0 limit must fail");
+        assert!(err_zero.starts_with("E-IO-LIMIT:"), "got: {err_zero}");
+
+        let missing = dir.join("does_not_exist.gift");
+        let err_missing = read_file_to_string_bounded(&missing, 1024)
+            .expect_err("missing file must fail");
+        assert!(err_missing.starts_with("E-IO-OPEN:"), "got: {err_missing}");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 

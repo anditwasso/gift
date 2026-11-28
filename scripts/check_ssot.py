@@ -1212,6 +1212,66 @@ def check_21_wall2_syn_sha2_closure(root: Path, cache: Optional[RepoCache] = Non
     )
 
 
+
+def check_22_monolingual_and_single_diagnostics(root: Path, cache: RepoCache) -> CheckResult:
+    violations: list[str] = []
+    retired_mirrors = [
+        "README.zh-CN.md",
+        "docs/guides/QUICKSTART_EN.md",
+        "docs/guides/MIGRATION_EN.md",
+        "docs/guides/CLOSED_LOOP_PLAYBOOK_EN.md",
+        "docs/spec/OVERVIEW_EN.md",
+    ]
+    for rel in retired_mirrors:
+        if (root / rel).exists():
+            violations.append(f"Retired bilingual mirror present: {rel}")
+    retired_diags = [
+        "docs/spec/ref/diagnostics_catalog.json",
+        "docs/spec/ref/error_codes.json",
+        "docs/spec/ref/diagnostics_pending.json",
+    ]
+    for rel in retired_diags:
+        if (root / rel).exists():
+            violations.append(f"Retired fragmented diagnostics JSON present: {rel}")
+    diag_path = root / "docs/spec/ref/diagnostics.json"
+    if not diag_path.exists():
+        violations.append("Missing single authoritative docs/spec/ref/diagnostics.json")
+    else:
+        try:
+            data = json.loads(diag_path.read_text(encoding="utf-8"))
+            items = data.get("codes", data.get("diagnostics", data.get("entries", [])))
+            if not isinstance(items, (list, dict)) or len(items) < 200:
+                violations.append("docs/spec/ref/diagnostics.json has fewer than 200 entries")
+        except Exception as exc:
+            violations.append(f"docs/spec/ref/diagnostics.json invalid JSON: {exc}")
+    return CheckResult(
+        22,
+        "Monolingual & Single Diagnostics SSOT Ratchet",
+        len(violations) == 0,
+        "0 bilingual mirrors, single authoritative diagnostics.json verified" if not violations else f"{len(violations)} violations",
+        violations,
+    )
+
+
+def check_23_lean_rust_parity_and_stack_law(root: Path, cache: RepoCache) -> CheckResult:
+    import importlib.util
+    parity_script = root / "scripts/check_lean_rust_parity.py"
+    if not parity_script.exists():
+        return CheckResult(23, "Lean-Rust Parity & Target-Derived Stack Law", False, "missing check_lean_rust_parity.py", ["Missing scripts/check_lean_rust_parity.py"])
+    spec = importlib.util.spec_from_file_location("check_lean_rust_parity", parity_script)
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(mod)
+    violations = mod.run_parity_check(root)
+    return CheckResult(
+        23,
+        "Lean-Rust Parity & Target-Derived Stack Law",
+        len(violations) == 0,
+        "22-opcode GFC1 v2 + TargetStackPolicy + Lean 4 target-derived stack theorems verified" if not violations else f"{len(violations)} parity mismatches",
+        violations,
+    )
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     cache = RepoCache(root)
@@ -1237,6 +1297,8 @@ def main() -> int:
         check_19_zero_loc_cap_backflow_guard,
         check_20_monorepo_zero_loss_ratchet,
         check_21_wall2_syn_sha2_closure,
+        check_22_monolingual_and_single_diagnostics,
+        check_23_lean_rust_parity_and_stack_law,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]
