@@ -1,5 +1,6 @@
 //! @spec(SPEC-M4) @adr(ADR-072, ADR-073, ADR-074)
 // SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
 
 // ============================================================================
 // EB-2 Three-Zone Execution Routing (ADR-072 / ADR-073)
@@ -10,11 +11,11 @@
 /// Variant ordering strictly follows the inward one-way dependency order: `ZoneACoreM0 < ZoneBDistM2 < ZoneCAppHost`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Eb2ExecutionZone {
-    /// Zone A (`core_m0`): deterministic pure kernel with no dynamic heap and no host FFI.
+    /// Zone A (`core_m0` / Rust-0): deterministic pure kernel with no dynamic heap, no IO, bounded recursion, and no host FFI.
     ZoneACoreM0,
-    /// Zone B (`dist_m2`): dynamic heap, complex algorithms, and distributed orchestration with zero host FFI contamination.
+    /// Zone B (`dist_m2` / Safe Std Rust): dynamic heap, complex algorithms, and distributed orchestration with async/effect isolation and zero host FFI contamination.
     ZoneBDistM2,
-    /// Zone C (`app_host`): host FFI isolation boundary; Zone A and Zone B must never depend on it.
+    /// Zone C (`app_host` / Host Rust quarantine): host FFI isolation boundary; Zone A and Zone B must never depend on it.
     ZoneCAppHost,
 }
 
@@ -38,6 +39,38 @@ impl Eb2ExecutionZone {
     pub const fn is_zone_c_isolated(self) -> bool {
         matches!(self, Self::ZoneCAppHost)
     }
+
+    /// Returns whether this zone enforces Zone A (`Rust-0`) purity, no-IO, and bounded-recursion rules.
+    pub const fn requires_rust0_purity(self) -> bool {
+        matches!(self, Self::ZoneACoreM0)
+    }
+
+    /// Returns whether this zone permits safe `std` dynamic heap allocation (Zone B / Zone C).
+    pub const fn allows_safe_std_heap(self) -> bool {
+        !matches!(self, Self::ZoneACoreM0)
+    }
+
+    /// Returns whether raw host async/effect runtimes (e.g. `tokio::`) are forbidden and must be isolated.
+    pub const fn requires_async_effect_isolation(self) -> bool {
+        !matches!(self, Self::ZoneCAppHost)
+    }
+
+    /// Returns whether `Untrusted<T>` values originating from Zone C must pass explicit `validate()` before entry.
+    pub const fn requires_untrusted_taint_validation(self) -> bool {
+        !matches!(self, Self::ZoneCAppHost)
+    }
+
+    /// Returns the canonical `docs/spec/ref/diagnostics.json` error code if a dependency from `self`
+    /// onto `target` violates the EB-2 one-way 3-Zone boundary, or `None` when permitted.
+    pub const fn dependency_violation_code(self, target: Self) -> Option<&'static str> {
+        if self.can_depend_on(target) {
+            None
+        } else if matches!(target, Self::ZoneCAppHost) {
+            Some("E-SEC-ZONE-C-FFI-IN-ZONE-A")
+        } else {
+            Some("E-EFF-CORE-M0-IMPURE")
+        }
+    }
 }
 
 /// Classifies the target execution zone per ADR-073's EB-2 three-zone contract based on heap and host FFI usage.
@@ -57,4 +90,3 @@ pub fn classify_eb2_zone(has_dynamic_heap: bool, uses_host_ffi: bool) -> Eb2Exec
         Eb2ExecutionZone::ZoneACoreM0
     }
 }
-

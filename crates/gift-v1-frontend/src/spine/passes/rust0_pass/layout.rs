@@ -625,7 +625,7 @@ impl ProgramIrIndex {
             for rec in &program.records {
                 let mut all_copy = true;
                 let mut max_align: usize = 1;
-                let mut total_size: usize = 0;
+                let mut field_layouts: Vec<(usize, usize)> = Vec::with_capacity(rec.fields.len());
                 for f in &rec.fields {
                     let fty = format_p1_ir_type(&f.ty);
                     if !is_copy_rust_type(&fty, &copy_types) {
@@ -635,10 +635,18 @@ impl ProgramIrIndex {
                     if a > max_align {
                         max_align = a;
                     }
-                    total_size = total_size.saturating_add(s);
+                    field_layouts.push((a, s));
                 }
-                let aligned_size = align_up(total_size, max_align);
-                type_layouts.insert(rec.name.clone(), (max_align, aligned_size));
+                field_layouts.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+                let mut offset: usize = 0;
+                for (a, s) in field_layouts {
+                    offset = align_up(offset, a).saturating_add(s);
+                }
+                let aligned_size = align_up(offset, max_align);
+                let new_layout = (max_align, aligned_size);
+                if type_layouts.insert(rec.name.clone(), new_layout) != Some(new_layout) {
+                    changed = true;
+                }
                 if all_copy
                     && aligned_size <= SMALL_COPY_RECORD_MAX_BYTES
                     && copy_types.insert(rec.name.clone())
@@ -732,7 +740,9 @@ impl<'a> P1ModuleIndex<'a> {
                 match &decl.kind {
                     P1TypeKind::Alias { target } if decl.generics.is_empty() => {
                         let layout = estimate_rust_type_align_size(target, &type_layouts);
-                        type_layouts.insert(decl.name.clone(), layout);
+                        if type_layouts.insert(decl.name.clone(), layout) != Some(layout) {
+                            changed = true;
+                        }
                         if is_copy_rust_type(target, &copy_types)
                             && layout.1 <= SMALL_COPY_RECORD_MAX_BYTES
                             && copy_types.insert(decl.name.clone())
@@ -743,7 +753,10 @@ impl<'a> P1ModuleIndex<'a> {
                     P1TypeKind::Record { fields, .. } if decl.generics.is_empty() => {
                         let (all_copy, max_align, aligned_size) =
                             compute_fields_copy_and_layout(fields, &copy_types, &type_layouts);
-                        type_layouts.insert(decl.name.clone(), (max_align, aligned_size));
+                        let new_layout = (max_align, aligned_size);
+                        if type_layouts.insert(decl.name.clone(), new_layout) != Some(new_layout) {
+                            changed = true;
+                        }
                         if all_copy
                             && aligned_size <= SMALL_COPY_RECORD_MAX_BYTES
                             && copy_types.insert(decl.name.clone())
@@ -760,7 +773,10 @@ impl<'a> P1ModuleIndex<'a> {
                 }
                 let (all_copy, max_align, aligned_size) =
                     compute_fields_copy_and_layout(&unit.fields, &copy_types, &type_layouts);
-                type_layouts.insert(unit.name.clone(), (max_align, aligned_size));
+                let new_layout = (max_align, aligned_size);
+                if type_layouts.insert(unit.name.clone(), new_layout) != Some(new_layout) {
+                    changed = true;
+                }
                 if all_copy
                     && aligned_size <= SMALL_COPY_RECORD_MAX_BYTES
                     && copy_types.insert(unit.name.clone())
@@ -818,7 +834,7 @@ pub(super) fn compute_fields_copy_and_layout(
 ) -> (bool, usize, usize) {
     let mut all_copy = true;
     let mut max_align: usize = 1;
-    let mut total_size: usize = 0;
+    let mut field_layouts: Vec<(usize, usize)> = Vec::with_capacity(fields.len());
     for f in fields {
         if !is_copy_rust_type(&f.ty, copy_types) {
             all_copy = false;
@@ -827,9 +843,14 @@ pub(super) fn compute_fields_copy_and_layout(
         if a > max_align {
             max_align = a;
         }
-        total_size = total_size.saturating_add(s);
+        field_layouts.push((a, s));
     }
-    (all_copy, max_align, align_up(total_size, max_align))
+    field_layouts.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    let mut offset: usize = 0;
+    for (a, s) in field_layouts {
+        offset = align_up(offset, a).saturating_add(s);
+    }
+    (all_copy, max_align, align_up(offset, max_align))
 }
 
 pub(super) fn is_copy_rust_type(ty: &str, copy_types: &BTreeSet<String>) -> bool {
@@ -952,18 +973,50 @@ pub(super) fn reorder_p1_fields_by_alignment<'a>(
     ordered
 }
 
+fn effective_ir_record_field_align_size(
+    rec_name: &str,
+    field: &crate::RecordField,
+    type_layouts: &BTreeMap<String, (usize, usize)>,
+    verified_ranges: &BTreeMap<String, VerifiedRange>,
+    recursive_boxed_fields: &BTreeSet<(String, String)>,
+) -> (usize, usize) {
+    let base_fty = format_p1_ir_type_with_range(&field.ty, &field.name, verified_ranges);
+    let is_boxed_edge = !recursive_boxed_fields.is_empty()
+        && recursive_boxed_fields
+            .iter()
+            .any(|(r, f)| r == rec_name && f == &field.name);
+    if is_boxed_edge && !base_fty.starts_with("Box<") {
+        (8, 8)
+    } else {
+        estimate_rust_type_align_size(&base_fty, type_layouts)
+    }
+}
+
 fn reorder_ir_record_fields_by_alignment<'a>(
+    rec_name: &str,
     fields: &'a [crate::RecordField],
     type_layouts: &BTreeMap<String, (usize, usize)>,
+    verified_ranges: &BTreeMap<String, VerifiedRange>,
+    recursive_boxed_fields: &BTreeSet<(String, String)>,
     enable_layout_opt: bool,
 ) -> Vec<&'a crate::RecordField> {
     let mut ordered: Vec<&'a crate::RecordField> = fields.iter().collect();
     if enable_layout_opt && ordered.len() > 1 {
         ordered.sort_by(|a, b| {
-            let (align_a, size_a) =
-                estimate_rust_type_align_size(&format_p1_ir_type(&a.ty), type_layouts);
-            let (align_b, size_b) =
-                estimate_rust_type_align_size(&format_p1_ir_type(&b.ty), type_layouts);
+            let (align_a, size_a) = effective_ir_record_field_align_size(
+                rec_name,
+                a,
+                type_layouts,
+                verified_ranges,
+                recursive_boxed_fields,
+            );
+            let (align_b, size_b) = effective_ir_record_field_align_size(
+                rec_name,
+                b,
+                type_layouts,
+                verified_ranges,
+                recursive_boxed_fields,
+            );
             align_b.cmp(&align_a).then_with(|| size_b.cmp(&size_a))
         });
     }
@@ -973,15 +1026,20 @@ fn reorder_ir_record_fields_by_alignment<'a>(
 fn reorder_ir_design_states_by_alignment<'a>(
     states: &'a [crate::DesignStateDecl],
     type_layouts: &BTreeMap<String, (usize, usize)>,
+    verified_ranges: &BTreeMap<String, VerifiedRange>,
     enable_layout_opt: bool,
 ) -> Vec<&'a crate::DesignStateDecl> {
     let mut ordered: Vec<&'a crate::DesignStateDecl> = states.iter().collect();
     if enable_layout_opt && ordered.len() > 1 {
         ordered.sort_by(|a, b| {
-            let (align_a, size_a) =
-                estimate_rust_type_align_size(&format_p1_ir_type(&a.ty), type_layouts);
-            let (align_b, size_b) =
-                estimate_rust_type_align_size(&format_p1_ir_type(&b.ty), type_layouts);
+            let (align_a, size_a) = estimate_rust_type_align_size(
+                &format_p1_ir_type_with_range(&a.ty, &a.name, verified_ranges),
+                type_layouts,
+            );
+            let (align_b, size_b) = estimate_rust_type_align_size(
+                &format_p1_ir_type_with_range(&b.ty, &b.name, verified_ranges),
+                type_layouts,
+            );
             align_b.cmp(&align_a).then_with(|| size_b.cmp(&size_a))
         });
     }
@@ -994,7 +1052,9 @@ pub(super) fn reorder_p1_fields_with_plan<'a>(
     enable_layout_opt: bool,
     struct_plan: Option<&StructLayoutPlan>,
 ) -> Vec<&'a P1Field> {
-    if let Some(plan) = struct_plan {
+    if enable_layout_opt
+        && let Some(plan) = struct_plan
+    {
         let mut by_name: BTreeMap<&str, &'a P1Field> = BTreeMap::new();
         for f in fields {
             by_name.insert(f.name.as_str(), f);
@@ -1005,25 +1065,32 @@ pub(super) fn reorder_p1_fields_with_plan<'a>(
                 ordered.push(f);
             }
         }
-        for f in fields {
-            if by_name.contains_key(f.name.as_str()) {
-                ordered.push(f);
+        if by_name.is_empty() && ordered.len() == fields.len() {
+            let aligns_descending = ordered.windows(2).all(|w| {
+                let (align_a, _) = estimate_rust_type_align_size(&w[0].ty, type_layouts);
+                let (align_b, _) = estimate_rust_type_align_size(&w[1].ty, type_layouts);
+                align_a >= align_b
+            });
+            if aligns_descending {
+                return ordered;
             }
-        }
-        if ordered.len() == fields.len() {
-            return ordered;
         }
     }
     reorder_p1_fields_by_alignment(fields, type_layouts, enable_layout_opt)
 }
 
 pub(super) fn reorder_ir_record_fields_with_plan<'a>(
+    rec_name: &str,
     fields: &'a [crate::RecordField],
     type_layouts: &BTreeMap<String, (usize, usize)>,
+    verified_ranges: &BTreeMap<String, VerifiedRange>,
+    recursive_boxed_fields: &BTreeSet<(String, String)>,
     enable_layout_opt: bool,
     struct_plan: Option<&StructLayoutPlan>,
 ) -> Vec<&'a crate::RecordField> {
-    if let Some(plan) = struct_plan {
+    if enable_layout_opt
+        && let Some(plan) = struct_plan
+    {
         let mut by_name: BTreeMap<&str, &'a crate::RecordField> = BTreeMap::new();
         for f in fields {
             by_name.insert(f.name.as_str(), f);
@@ -1034,25 +1101,49 @@ pub(super) fn reorder_ir_record_fields_with_plan<'a>(
                 ordered.push(f);
             }
         }
-        for f in fields {
-            if by_name.contains_key(f.name.as_str()) {
-                ordered.push(f);
+        if by_name.is_empty() && ordered.len() == fields.len() {
+            let aligns_descending = ordered.windows(2).all(|w| {
+                let (align_a, _) = effective_ir_record_field_align_size(
+                    rec_name,
+                    w[0],
+                    type_layouts,
+                    verified_ranges,
+                    recursive_boxed_fields,
+                );
+                let (align_b, _) = effective_ir_record_field_align_size(
+                    rec_name,
+                    w[1],
+                    type_layouts,
+                    verified_ranges,
+                    recursive_boxed_fields,
+                );
+                align_a >= align_b
+            });
+            if aligns_descending {
+                return ordered;
             }
         }
-        if ordered.len() == fields.len() {
-            return ordered;
-        }
     }
-    reorder_ir_record_fields_by_alignment(fields, type_layouts, enable_layout_opt)
+    reorder_ir_record_fields_by_alignment(
+        rec_name,
+        fields,
+        type_layouts,
+        verified_ranges,
+        recursive_boxed_fields,
+        enable_layout_opt,
+    )
 }
 
 pub(super) fn reorder_ir_design_states_with_plan<'a>(
     states: &'a [crate::DesignStateDecl],
     type_layouts: &BTreeMap<String, (usize, usize)>,
+    verified_ranges: &BTreeMap<String, VerifiedRange>,
     enable_layout_opt: bool,
     struct_plan: Option<&StructLayoutPlan>,
 ) -> Vec<&'a crate::DesignStateDecl> {
-    if let Some(plan) = struct_plan {
+    if enable_layout_opt
+        && let Some(plan) = struct_plan
+    {
         let mut by_name: BTreeMap<&str, &'a crate::DesignStateDecl> = BTreeMap::new();
         for st in states {
             by_name.insert(st.name.as_str(), st);
@@ -1063,16 +1154,24 @@ pub(super) fn reorder_ir_design_states_with_plan<'a>(
                 ordered.push(st);
             }
         }
-        for st in states {
-            if by_name.contains_key(st.name.as_str()) {
-                ordered.push(st);
+        if by_name.is_empty() && ordered.len() == states.len() {
+            let aligns_descending = ordered.windows(2).all(|w| {
+                let (align_a, _) = estimate_rust_type_align_size(
+                    &format_p1_ir_type_with_range(&w[0].ty, &w[0].name, verified_ranges),
+                    type_layouts,
+                );
+                let (align_b, _) = estimate_rust_type_align_size(
+                    &format_p1_ir_type_with_range(&w[1].ty, &w[1].name, verified_ranges),
+                    type_layouts,
+                );
+                align_a >= align_b
+            });
+            if aligns_descending {
+                return ordered;
             }
         }
-        if ordered.len() == states.len() {
-            return ordered;
-        }
     }
-    reorder_ir_design_states_by_alignment(states, type_layouts, enable_layout_opt)
+    reorder_ir_design_states_by_alignment(states, type_layouts, verified_ranges, enable_layout_opt)
 }
 
 #[derive(Debug, Default)]

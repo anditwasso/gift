@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{BinOp, Block, Expr, Stmt};
+use crate::{Block, Expr, Stmt};
 
 use super::analysis::{collect_block_reads, collect_expr_reads, is_expr_pure};
 use super::P1MirOptimizationReport;
@@ -15,7 +15,12 @@ use super::P1MirOptimizationReport;
 // Pass 4: DCE (Backward Liveness Analysis & Dead Code Elimination)
 // ============================================================================
 
-fn dce_nested_expr(expr: &mut Expr, pure_fns: &BTreeSet<String>, removed: &mut usize) {
+fn dce_nested_expr(
+    expr: &mut Expr,
+    live_out: &BTreeSet<String>,
+    pure_fns: &BTreeSet<String>,
+    removed: &mut usize,
+) -> bool {
     match expr {
         Expr::IntLit(_)
         | Expr::DecimalLit { .. }
@@ -23,47 +28,70 @@ fn dce_nested_expr(expr: &mut Expr, pure_fns: &BTreeSet<String>, removed: &mut u
         | Expr::BoolLit(_)
         | Expr::StrLit(_)
         | Expr::Var(_)
-        | Expr::EnumVariant { .. } => {}
-        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => dce_nested_expr(inner, pure_fns, removed),
+        | Expr::EnumVariant { .. } => false,
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            dce_nested_expr(inner, live_out, pure_fns, removed)
+        }
         Expr::BinOp { lhs, rhs, .. } => {
-            dce_nested_expr(lhs, pure_fns, removed);
-            dce_nested_expr(rhs, pure_fns, removed);
+            let l_changed = dce_nested_expr(lhs, live_out, pure_fns, removed);
+            let r_changed = dce_nested_expr(rhs, live_out, pure_fns, removed);
+            l_changed || r_changed
         }
         Expr::If {
             cond,
             then_expr,
             else_expr,
         } => {
-            dce_nested_expr(cond, pure_fns, removed);
-            dce_nested_expr(then_expr, pure_fns, removed);
-            dce_nested_expr(else_expr, pure_fns, removed);
+            let c_changed = dce_nested_expr(cond, live_out, pure_fns, removed);
+            let t_changed = dce_nested_expr(then_expr, live_out, pure_fns, removed);
+            let e_changed = dce_nested_expr(else_expr, live_out, pure_fns, removed);
+            c_changed || t_changed || e_changed
         }
         Expr::Call { args, .. } | Expr::Perform { args, .. } => {
+            let mut changed = false;
             for arg in args {
-                dce_nested_expr(arg, pure_fns, removed);
+                if dce_nested_expr(arg, live_out, pure_fns, removed) {
+                    changed = true;
+                }
             }
+            changed
         }
         Expr::RecordLit { fields, .. } => {
+            let mut changed = false;
             for (_, fexpr) in fields {
-                dce_nested_expr(fexpr, pure_fns, removed);
+                if dce_nested_expr(fexpr, live_out, pure_fns, removed) {
+                    changed = true;
+                }
             }
+            changed
         }
-        Expr::FieldAccess { target, .. } => dce_nested_expr(target, pure_fns, removed),
+        Expr::FieldAccess { target, .. } => dce_nested_expr(target, live_out, pure_fns, removed),
         Expr::Match { scrutinee, arms } => {
-            dce_nested_expr(scrutinee, pure_fns, removed);
+            let mut changed = dce_nested_expr(scrutinee, live_out, pure_fns, removed);
             for arm in arms {
-                dce_nested_expr(&mut arm.body, pure_fns, removed);
+                if dce_nested_expr(&mut arm.body, live_out, pure_fns, removed) {
+                    changed = true;
+                }
             }
+            changed
         }
         Expr::Block(block) => {
-            let mut empty_exit = BTreeSet::new();
-            dce_block_fixed_point(block, &mut empty_exit, pure_fns, removed);
+            let mut changed = dce_block_fixed_point(block, live_out, pure_fns, removed);
+            // Prune trivial single-expression wrapper block `{ tail }` once all dead statements are gone.
+            if block.stmts.is_empty()
+                && let Some(tail) = block.tail.take()
+            {
+                *expr = *tail;
+                *removed = removed.saturating_add(1);
+                changed = true;
+            }
+            changed
         }
     }
 }
 
 /// Runs a single backward liveness sweep over `block`, returning the set of
-/// variables live at entry to `block` and whether any statement was eliminated.
+/// variables live at entry to `block` and whether any statement or dead block was eliminated.
 fn dce_block_pass(
     block: &mut Block,
     live_out: &BTreeSet<String>,
@@ -78,14 +106,16 @@ fn dce_block_pass(
         .iter()
         .position(|s| matches!(s, Stmt::Return { .. }))
     {
-        let trailing = block.stmts.len().saturating_sub(ret_idx + 1);
+        let keep_len = ret_idx.saturating_add(1);
+        let trailing = block.stmts.len().saturating_sub(keep_len);
         if trailing > 0 {
-            block.stmts.truncate(ret_idx + 1);
-            *removed += trailing;
+            block.stmts.truncate(keep_len);
+            *removed = removed.saturating_add(trailing);
             changed = true;
         }
         if block.tail.is_some() {
             block.tail = None;
+            *removed = removed.saturating_add(1);
             changed = true;
         }
     }
@@ -93,49 +123,60 @@ fn dce_block_pass(
     // 2. Initialize backward live set from live_out + block.tail.
     let mut live = live_out.clone();
     if let Some(tail) = block.tail.as_deref_mut() {
-        dce_nested_expr(tail, pure_fns, removed);
+        if dce_nested_expr(tail, &live, pure_fns, removed) {
+            changed = true;
+        }
         collect_expr_reads(tail, &mut live);
     }
 
     // 3. Sweep statements in reverse order.
     let mut kept_rev = Vec::with_capacity(block.stmts.len());
+    let empty_live = BTreeSet::new();
     for mut stmt in std::mem::take(&mut block.stmts).into_iter().rev() {
         match &mut stmt {
             Stmt::Return { value, .. } => {
-                dce_nested_expr(value, pure_fns, removed);
+                if dce_nested_expr(value, &empty_live, pure_fns, removed) {
+                    changed = true;
+                }
                 live.clear();
                 collect_expr_reads(value, &mut live);
                 kept_rev.push(stmt);
             }
             Stmt::Let { name, value, .. } | Stmt::Var { name, value, .. } => {
                 if !live.contains(name) && is_expr_pure(value, pure_fns) {
-                    *removed += 1;
+                    *removed = removed.saturating_add(1);
                     changed = true;
                     continue;
                 }
-                dce_nested_expr(value, pure_fns, removed);
                 live.remove(name);
+                if dce_nested_expr(value, &live, pure_fns, removed) {
+                    changed = true;
+                }
                 collect_expr_reads(value, &mut live);
                 kept_rev.push(stmt);
             }
             Stmt::Assign { name, value, .. } => {
                 if !live.contains(name) && is_expr_pure(value, pure_fns) {
-                    *removed += 1;
+                    *removed = removed.saturating_add(1);
                     changed = true;
                     continue;
                 }
-                dce_nested_expr(value, pure_fns, removed);
                 live.remove(name);
+                if dce_nested_expr(value, &live, pure_fns, removed) {
+                    changed = true;
+                }
                 collect_expr_reads(value, &mut live);
                 kept_rev.push(stmt);
             }
             Stmt::Expr { expr, .. } => {
                 if is_expr_pure(expr, pure_fns) {
-                    *removed += 1;
+                    *removed = removed.saturating_add(1);
                     changed = true;
                     continue;
                 }
-                dce_nested_expr(expr, pure_fns, removed);
+                if dce_nested_expr(expr, &live, pure_fns, removed) {
+                    changed = true;
+                }
                 collect_expr_reads(expr, &mut live);
                 kept_rev.push(stmt);
             }
@@ -165,19 +206,23 @@ fn dce_block_pass(
                     && is_expr_pure(start, pure_fns)
                     && is_expr_pure(end, pure_fns)
                 {
-                    *removed += 1;
+                    *removed = removed.saturating_add(1);
                     changed = true;
                     continue;
                 }
-
-                dce_nested_expr(start, pure_fns, removed);
-                dce_nested_expr(end, pure_fns, removed);
 
                 for v in body_live_in {
                     if v != *var {
                         live.insert(v);
                     }
                 }
+                if dce_nested_expr(start, &live, pure_fns, removed) {
+                    changed = true;
+                }
+                if dce_nested_expr(end, &live, pure_fns, removed) {
+                    changed = true;
+                }
+
                 collect_expr_reads(start, &mut live);
                 collect_expr_reads(end, &mut live);
                 kept_rev.push(stmt);
@@ -192,23 +237,30 @@ fn dce_block_pass(
 
 fn dce_block_fixed_point(
     block: &mut Block,
-    live_out: &mut BTreeSet<String>,
+    live_out: &BTreeSet<String>,
     pure_fns: &BTreeSet<String>,
     removed: &mut usize,
-) {
+) -> bool {
+    let mut any_changed = false;
     loop {
         let (_, changed) = dce_block_pass(block, live_out, pure_fns, removed);
         if !changed {
             break;
         }
+        any_changed = true;
     }
+    any_changed
 }
 
-pub(super) fn run_dce_fn(body: &mut Block, pure_fns: &BTreeSet<String>, report: &mut P1MirOptimizationReport) {
-    let mut exit_live = BTreeSet::new();
-    dce_block_fixed_point(
+pub(super) fn run_dce_fn(
+    body: &mut Block,
+    pure_fns: &BTreeSet<String>,
+    report: &mut P1MirOptimizationReport,
+) {
+    let exit_live = BTreeSet::new();
+    let _ = dce_block_fixed_point(
         body,
-        &mut exit_live,
+        &exit_live,
         pure_fns,
         &mut report.dce_removed_stmts,
     );

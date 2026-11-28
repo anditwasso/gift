@@ -12,7 +12,7 @@ Verifies four mechanical gates across the Gift monorepo:
      broken_imports=0 (skipping `--`, single-line `/-! ... -/`, and nested
      `/- ... -/` comments plus string/char literals).
   2. Universal forall-L Pareto & Proof Interconnection Check:
-     - `Gift59..Gift64` declare the exact universal theorems:
+     - `Gift59..Gift64` and `Gift68` declare the exact universal theorems:
        `giftOptimal_no_feasible_dominator`,
        `giftOptimal_dominates_overloaded_19kw`,
        `core_ground_is_lexicographic_pareto_special_case`,
@@ -25,12 +25,18 @@ Verifies four mechanical gates across the Gift monorepo:
        `eb3_vertical_spine_monotonic_soundness`,
        `grand_16cell_full_chain_and_pareto_master`,
        `grand_lexicographic_and_edge_boundary_closure`,
-       `grand_full_boundary_and_self_hosting_closure`.
+       `grand_full_boundary_and_self_hosting_closure`,
+       `quotientFactor_bijective`,
+       `eliminable_iff_in_kernel`,
+       `no_strictly_smaller_faithful_syntax`,
+       `universal_quotient_dominates_all_faithful_languages`,
+       `universal_target_derived_syntax_optimality`.
      - `Gift42` declares `flp_async_consensus_impossible`.
-     - Proof interconnection imports hold (13/13):
+     - Proof interconnection imports hold (14/14):
        `Gift61` imports `Gift41`; `Gift62` imports `Gift42`;
        `Gift60..Gift63` import `Gift59`;
-       `Gift64` imports `Gift48` and `Gift58..Gift63`.
+       `Gift64` imports `Gift48`, `Gift58..Gift63`, and
+       `Gift.Frontend.Gift68_TargetDerivedSyntaxQuotient`.
      - Primary Pareto theorems do NOT rely (directly or transitively) on
        finite 7-language `LangDesign` enums.
   3. P-1 Zero-Overload 22-Keyword Self-Hosting Knee Grammar Symmetry:
@@ -76,6 +82,7 @@ from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 EXPECTED_LEAF_RANGE = range(1, 68)   # Gift01..Gift67
 PARETO_MODULE_RANGE = range(59, 65)  # Gift59..Gift64
+PARETO_MODULE_NUMS: Tuple[int, ...] = tuple(PARETO_MODULE_RANGE) + (68,)  # Gift59..Gift64, Gift68
 EXPECTED_GOALS: Tuple[str, ...] = tuple(f"G-{i:02d}" for i in range(1, 21))
 
 LEAN_ROOT_REL = Path("proofs/lean4")
@@ -106,18 +113,26 @@ REQUIRED_UNIVERSAL_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (64, "grand_16cell_full_chain_and_pareto_master"),
     (64, "grand_lexicographic_and_edge_boundary_closure"),
     (64, "grand_full_boundary_and_self_hosting_closure"),
+    (68, "quotientFactor_bijective"),
+    (68, "eliminable_iff_in_kernel"),
+    (68, "no_strictly_smaller_faithful_syntax"),
+    (68, "universal_quotient_dominates_all_faithful_languages"),
+    (68, "universal_target_derived_syntax_optimality"),
 )
 REQUIRED_IMPOSSIBILITY_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (42, "flp_async_consensus_impossible"),
 )
 
-# Gate 2: Required module-to-module proof interconnection imports (13 edges).
+# Gate 2: Required module-to-module proof interconnection imports (14 edges).
 REQUIRED_IMPORTS: Dict[int, Tuple[int, ...]] = {
     60: (59,),
     61: (41, 59),
     62: (42, 59),
     63: (59,),
-    64: (48, 58, 59, 60, 61, 62, 63),
+    64: (48, 58, 59, 60, 61, 62, 63, 68),
+}
+REQUIRED_EXACT_IMPORTS: Dict[int, Tuple[str, ...]] = {
+    64: ("Gift.Frontend.Gift68_TargetDerivedSyntaxQuotient",),
 }
 
 # Gate 2: Finite 7-language enum symbols forbidden in primary Pareto proofs.
@@ -365,11 +380,15 @@ def rel_posix(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
+def extract_imported_gift_modules(cleaned_lean: str) -> Set[str]:
+    """Extract all fully-qualified `Gift.*` module names imported in a Lean 4 file."""
+    return {m.group(1) for m in RE_IMPORT_GIFT.finditer(cleaned_lean)}
+
+
 def extract_imported_gift_nums(cleaned_lean: str) -> Set[int]:
     """Extract all leaf module numbers (`GiftXX`) imported in a Lean 4 file."""
     nums: Set[int] = set()
-    for m in RE_IMPORT_GIFT.finditer(cleaned_lean):
-        mod_name = m.group(1)
+    for mod_name in extract_imported_gift_modules(cleaned_lean):
         num_m = RE_GIFT_NUM_IN_IMPORT.search(mod_name)
         if num_m:
             nums.add(int(num_m.group(1)))
@@ -512,7 +531,7 @@ def check_gate2_universal_pareto_and_interconnection(repo_root: Path) -> GateRes
     _, leaf_by_num = discover_lean_files(repo_root)
     violations: List[str] = []
 
-    target_nums = sorted({42} | set(PARETO_MODULE_RANGE))
+    target_nums = sorted({42} | set(PARETO_MODULE_NUMS))
     cleaned_by_num: Dict[int, List[Tuple[str, str]]] = {}
 
     for num in target_nums:
@@ -527,7 +546,7 @@ def check_gate2_universal_pareto_and_interconnection(repo_root: Path) -> GateRes
             entries.append((rel_posix(p, repo_root), strip_lean_comments_and_strings(raw)))
         cleaned_by_num[num] = entries
 
-    # 1. Verify exact required theorems in Gift59..Gift64 and Gift42.
+    # 1. Verify exact required theorems in Gift59..Gift64, Gift68, and Gift42.
     all_required_theorems = REQUIRED_UNIVERSAL_THEOREMS + REQUIRED_IMPOSSIBILITY_THEOREMS
     theorem_locations: Dict[str, List[str]] = {name: [] for _, name in all_required_theorems}
 
@@ -550,27 +569,53 @@ def check_gate2_universal_pareto_and_interconnection(repo_root: Path) -> GateRes
                 f"Missing required theorem `{thm_name}` in Gift{mod_num:02d}"
             )
 
-    # 2. Verify proof interconnection imports (13/13).
+    # 2. Verify proof interconnection imports (14/14) and exact module paths.
     import_report: Dict[str, Dict[str, object]] = {}
     for mod_num, req_imports in sorted(REQUIRED_IMPORTS.items()):
         actual_imports: Set[int] = set()
+        actual_modules: Set[str] = set()
         for _, cleaned in cleaned_by_num.get(mod_num, []):
             actual_imports |= extract_imported_gift_nums(cleaned)
+            actual_modules |= extract_imported_gift_modules(cleaned)
         missing_imports = [r for r in req_imports if r not in actual_imports]
-        import_report[f"Gift{mod_num:02d}"] = {
+        req_exact = REQUIRED_EXACT_IMPORTS.get(mod_num, ())
+        missing_exact = [m for m in req_exact if m not in actual_modules]
+        entry: Dict[str, object] = {
             "required": [f"Gift{r:02d}" for r in req_imports],
             "found": [f"Gift{n:02d}" for n in sorted(actual_imports)],
             "missing": [f"Gift{r:02d}" for r in missing_imports],
         }
+        if req_exact:
+            entry["required_exact"] = list(req_exact)
+            entry["missing_exact"] = missing_exact
+        import_report[f"Gift{mod_num:02d}"] = entry
+        exact_by_num: Dict[int, str] = {}
+        for req_mod in req_exact:
+            num_m = RE_GIFT_NUM_IN_IMPORT.search(req_mod)
+            if num_m:
+                exact_by_num[int(num_m.group(1))] = req_mod
         for req in missing_imports:
-            violations.append(
-                f"Missing proof interconnection import: Gift{mod_num:02d} must import Gift{req:02d}"
-            )
+            if req in exact_by_num:
+                violations.append(
+                    f"Missing proof interconnection import: Gift{mod_num:02d} must import "
+                    f"`{exact_by_num[req]}`"
+                )
+            else:
+                violations.append(
+                    f"Missing proof interconnection import: Gift{mod_num:02d} must import Gift{req:02d}"
+                )
+        for req_mod in missing_exact:
+            num_m = RE_GIFT_NUM_IN_IMPORT.search(req_mod)
+            if not (num_m and int(num_m.group(1)) in missing_imports):
+                violations.append(
+                    f"Missing exact proof interconnection import: Gift{mod_num:02d} must import "
+                    f"`{req_mod}`"
+                )
 
     # 3. Verify primary Pareto theorems do NOT rely on finite 7-language `LangDesign` enums.
-    # Build declaration graph across Gift59..Gift64 and compute transitive taint from LangDesign.
+    # Build declaration graph across Gift59..Gift64 and Gift68 and compute transitive taint from LangDesign.
     decl_bodies: Dict[str, List[Tuple[str, int, Set[str]]]] = {}
-    for mod_num in PARETO_MODULE_RANGE:
+    for mod_num in PARETO_MODULE_NUMS:
         for rel, cleaned in cleaned_by_num.get(mod_num, []):
             for kind, name, lineno, body in extract_lean_declarations(cleaned, rel):
                 # Strip the declaration's own header name from its referenced identifier set.

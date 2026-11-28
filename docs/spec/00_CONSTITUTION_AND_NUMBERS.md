@@ -27,11 +27,19 @@ covers_goals: []
 
 - **选择性控制（Selective Control，人只控制必要意图）与三区物理边界**：人类仅显式声明必要意图（领域数据与实体、状态不变式 `always`/`keep`/`never`、物理量纲与货币 `unit`、安全污点与 `port` 外部边界及显式 `decide("...")` 空洞），编译器自动吸收机械细节（MVS-2A 内存与所有权推断、零 `'a` 生命周期、无染色并发、持久 CPS 降级、位宽合成与 Zone C 生态委托），并严格隔离三区物理与证据边界：
 
-| 执行分区 | 核心职责 | 强制最低证据等级 | 运行期与安全属性 |
-| :--- | :--- | :---: | :--- |
-| **Zone A（`core_m0`）** | 纯全停机确定性领域核（`unit`、`always`/`keep`/`never`） | `Proven` | `#![forbid(unsafe_code)]`、零堆分配、目标派生静态栈界（`<= target.thread_stack_bytes / 4`）、全停机 |
-| **Zone B（`dist_m2`）** | 有状态编排、代数效应、Saga、持久 CPS 与超时恢复 | `Dst` | 确定性仿真（`GFTREC01`）、幂等恢复（四态 `Outcome<T, E>` 格） |
-| **Zone C（`app_host`）** | 外部宿主 FFI、HTTP/SQL/KMS 适配器（`port`）与显式 `TotalF64` | `Guarded` | 类型化 `HostPortAdapter`、`Untrusted<T>`（`IngressTainted<T>` → `VerifiedIngress<T>`）、`panic = "unwind"` 防火墙 |
+| 执行分区 | Rust 2024 目标层级（3-Zone Target Hierarchy） | 核心职责 | 强制最低证据等级 | 运行期与安全属性 |
+| :--- | :--- | :--- | :---: | :--- |
+| **Zone A（`core_m0`）** | **`Rust-0`**（Tier-0 可验证确定性子集） | 纯全停机确定性领域核（`unit`、`always`/`keep`/`never`） | `Proven` | `#![no_std]`、`#![forbid(unsafe_code)]`、0 堆分配、0 panic、0 无界循环/递归、0 运行期证明开销、目标派生静态栈界（`<= target.thread_stack_bytes / 4`） |
+| **Zone B（`dist_m2`）** | **Safe Std/Async Rust 2024**（安全标准库与受控异步/状态机子集） | 有状态编排、代数效应、Saga、持久 CPS 与超时恢复 | `Dst` | `#![forbid(unsafe_code)]`、无染色 `PersistedCps<S>` 降级、确定性仿真（`GFTREC01`）、幂等恢复（四态 `Outcome<T, E>` 格） |
+| **Zone C（`app_host`）** | **Full Host Rust 2024 + FFI**（完整宿主生态与受控 FFI 边界） | 外部宿主 FFI、HTTP/SQL/KMS 适配器（`port`）与显式 `TotalF64` | `Guarded` | 类型化 `HostPortAdapter`、`Untrusted<T>`（`IngressTainted<T>` → `VerifiedIngress<T>`）、`panic = "unwind"` 恐慌防火墙与零污染隔离 |
+
+- **`Rust-0` 词源与五零内核语义（Etymology of `Rust-0`）**：`Rust-0` 命名源于 **Rust 2024 的 Tier-0（零级）可验证确定性受限子集**（精确白名单与黑名单见 [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](./RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)），其中后缀 **`-0`** 显式锚定五项不可退让的“零”硬不变量：
+  1. **`0 unsafe`**：强制 `#![forbid(unsafe_code)]`，禁用裸指针、`extern "C"`、`union` 与非受控不安全块；
+  2. **`0 heap alloc`（零堆分配）**：`#![no_std]` 零动态堆分配，仅允许栈上值语义与定界零分配容器（`DetIndexMap`/`BoundedSet`/`BoundedVec`/`BoundedStr`）；
+  3. **`0 panic`（零恐慌/全函数）**：禁绝 `panic!`、`unwrap`/`expect` 与裸下标 `arr[i]`（经证明的区间索引统一经 `core_m0::verified_index` 擦除），溢出统一使用显式受检/饱和算术；
+  4. **`0 unbounded loops`（零无界循环）**：禁用 `while`/`loop` 与任意直接/间接/方法递归环，仅允许静态有界 `for` 与无环调用图，保证全停机性与静态栈界可判定；
+  5. **`0 runtime proof overhead`（零运行期证明开销）**：`always`/`keep`/`never` 不变式、`old(...)` 状态快照与物理量纲 `unit` 均在编译期经 SMT 与独立 Wall 2 `GFC1 v2` 证书静态核验并完全擦除，不在 Release 目标码中引入运行期证明检查开销。
+- **三区 Rust 2024 目标层级隔离律**：Zone A（`Rust-0`）$\subset$ Zone B（`Safe Std/Async Rust 2024`）$\subset$ Zone C（`Full Host Rust 2024 + FFI`）构成严格单向包含与依赖隔离层级；`core_m0` 与 `dist_m2` 严禁反向依赖 Zone C 宿主生态（如 `tokio`/`sqlx`/`libc`），跨区调用必须经显式 `port` 契约并按四级证据格下确界交运算（$\sqcap$）单调核算证据等级。
 
 - **P-1 零重载 22 关键字自举拐点（`16 + 4 + 2 = 22`）与 `150` 条闭合 LL(1) 产生式**：表层文法（[`tokens.json`](./ref/tokens.json) 与 [`grammar.ebnf`](./ref/grammar.ebnf)）以 **0 LL(1) 冲突**、**`150` 条闭合 LL(1) 产生式**、**`73` 个唯一终结符**及 **22 个关键字（`16 + 4 + 2`）** 锁定自举帕累托拐点，并受 `MAX_PARSE_DEPTH = 128` 与 `16 MiB` 有界输入上限保护：
   1. **16 个全局保留关键字**：`always`、`keep`、`never`、`when`、`else`、`check`、`match`、`for`、`port`、`bind`、`type`、`unit`、`fn`、`decide`、`true`、`false`；
@@ -155,6 +163,7 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 
 - **单一规范真源声明**：本文档仅保留上述总纲级索引，不重复列举 16 格矩阵明细或 `G-01`..`G-20` 逐项定理状态。完整的 16 格封闭矩阵、`G-01`..`G-20` 证明目标台账、`T-01`..`T-30` 理论索引及 6 大 CS 学科 × 7 条正交性质轴规范定义唯一归属并维护于 [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)；实测模块数、定理数与工作区统计唯一归属 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)。
 - **无限空间全称不可能性下界与 16 单元闭环锚点（`Gift59`–`Gift67` + `Gift41`/`Gift42`）**：在 `Gift01`–`Gift58` 基线之上，`Gift59`–`Gift64` 构成 16 单元全链与帕累托最优证明族（主定理 `grand_16cell_full_chain_and_pareto_master`），`Gift65`–`Gift67` 进一步闭合 Rust-0 运行速度帕累托前沿、优化器/DMA/LSP/单调 ABI 健全性及语义提升/SourceMap/SMT 反例翻译健全性。依据 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4，严格区分有限枚举上的比较性非支配检验与无限可行空间全称量化不可能性下界定理（$\forall L : \text{UniversalDesign},\ \text{Feasible}(L) \to \neg\,\text{StrictlyDominates}_{O_1..O_8}(L, \text{Gift})$），将四跳前沿分别锚定于 LL(1)/正交基/MDL 与 P-1 零重载 22 关键字拐点下界（`Gift60`）、停机/Rice 不可判定边界（`Gift61` + `Gift41`）、CAP/FLP/BFT $3f+1$ 下界（`Gift62` + `Gift42`）与独立复验最小 TCB 下界（`Gift63`），并显式尊重 $\mathcal{T}_{11}$ 人机可用性经验边界。
+- **目标语言商纤维与零条件熵语法最优性证明（`Gift68` Target-Derived Syntax Quotient）**：由 [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) 形式化证明 `target_quotient_roundtrip`、`derivable_fiber_zero_conditional_entropy`、`strict_dominance_of_zero_tax_quotient`、`irreducible_basis_completeness` 与总定理 `universal_target_derived_syntax_optimality`（0 `sorry` / 0 自定义公理）；全表 22 关键字在全称商判据（`eliminable_iff_in_kernel`）下的完整划分见 [`M2_SYNTAX_CST_FMT.md`](./M2_SYNTAX_CST_FMT.md) §7。
 
 ## 3. 冻结主数值总账（Frozen Numbers Ledger · P-1 零重载 22 关键字自举拐点）
 
@@ -193,6 +202,7 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 - `[refines]` $\to$ [`stdlib.sig`](./ref/stdlib.sig)
 - `[refines]` $\to$ [`wire_formats.schema.json`](./ref/wire_formats.schema.json)
 - `[refines]` $\to$ [`Gift.lean`](../../proofs/lean4/Gift.lean)
+- `[proves]` $\to$ [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean)
 - `[projects_to]` $\to$ [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)
 - `[references]` $\to$ [`docs/adr/superseded/`](../adr/superseded/)（含历史前驱 `ADR-071`，其 8 项 Class A 修复已由现役 `ADR-072`/`ADR-074` 完整吸收）
 - `[references]` $\to$ [`QUICKSTART_HUMAN_5MIN.md`](../guides/QUICKSTART_HUMAN_5MIN.md)
@@ -202,5 +212,3 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 - `[realizes]` $\to$ [`ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
 - `[realizes]` $\to$ [`ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
 - `[realizes]` $\to$ [`ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)
-
-- **目标语言商纤维与零条件熵语法最优性证明（Target-Derived Syntax Quotient）**：由 [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) 形式化证明 `target_quotient_roundtrip`、`derivable_fiber_zero_conditional_entropy`、`strict_dominance_of_zero_tax_quotient`、`irreducible_basis_completeness` 与总定理 `universal_target_derived_syntax_optimality`（0 `sorry` / 0 自定义公理）。

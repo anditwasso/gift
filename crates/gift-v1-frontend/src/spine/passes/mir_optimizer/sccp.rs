@@ -131,7 +131,12 @@ fn fold_const_binop(op: BinOp, lhs: &ConstVal, rhs: &ConstVal) -> Option<ConstVa
     }
 }
 
-pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<String>, folded: &mut usize) {
+pub(super) fn sccp_expr(
+    expr: &mut Expr,
+    env: &mut SccpEnv,
+    pure_fns: &BTreeSet<String>,
+    folded: &mut usize,
+) {
     let replacement: Option<Expr> = match expr {
         Expr::IntLit(_)
         | Expr::DecimalLit { .. }
@@ -141,7 +146,7 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
         | Expr::EnumVariant { .. } => None,
         Expr::Var(name) => {
             if let Some(LatticeVal::Const(c)) = env.get(name) {
-                *folded += 1;
+                *folded = folded.saturating_add(1);
                 Some(c.to_expr())
             } else {
                 None
@@ -151,7 +156,7 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
             sccp_expr(inner, env, pure_fns, folded);
             if let Expr::IntLit(v) = inner.as_ref() {
                 if let Some(neg) = v.checked_neg() {
-                    *folded += 1;
+                    *folded = folded.saturating_add(1);
                     Some(Expr::IntLit(neg))
                 } else {
                     None
@@ -162,11 +167,19 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
         }
         Expr::UnaryNot(inner) => {
             sccp_expr(inner, env, pure_fns, folded);
-            if let Expr::BoolLit(b) = inner.as_ref() {
-                *folded += 1;
-                Some(Expr::BoolLit(!b))
-            } else {
-                None
+            match inner.as_mut() {
+                Expr::BoolLit(b) => {
+                    *folded = folded.saturating_add(1);
+                    Some(Expr::BoolLit(!*b))
+                }
+                Expr::UnaryNot(double_inner) => {
+                    *folded = folded.saturating_add(1);
+                    Some(std::mem::replace(
+                        double_inner.as_mut(),
+                        Expr::BoolLit(false),
+                    ))
+                }
+                _ => None,
             }
         }
         Expr::BinOp { op, lhs, rhs } => {
@@ -176,26 +189,26 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
             // Short-circuit constant boolean folding before evaluating RHS.
             if op_copy == BinOp::And {
                 if matches!(lhs.as_ref(), Expr::BoolLit(false)) {
-                    *folded += 1;
+                    *folded = folded.saturating_add(1);
                     *expr = Expr::BoolLit(false);
                     return;
                 }
                 if matches!(lhs.as_ref(), Expr::BoolLit(true)) {
                     sccp_expr(rhs, env, pure_fns, folded);
-                    *folded += 1;
+                    *folded = folded.saturating_add(1);
                     let taken = std::mem::replace(rhs.as_mut(), Expr::BoolLit(false));
                     *expr = taken;
                     return;
                 }
             } else if op_copy == BinOp::Or {
                 if matches!(lhs.as_ref(), Expr::BoolLit(true)) {
-                    *folded += 1;
+                    *folded = folded.saturating_add(1);
                     *expr = Expr::BoolLit(true);
                     return;
                 }
                 if matches!(lhs.as_ref(), Expr::BoolLit(false)) {
                     sccp_expr(rhs, env, pure_fns, folded);
-                    *folded += 1;
+                    *folded = folded.saturating_add(1);
                     let taken = std::mem::replace(rhs.as_mut(), Expr::BoolLit(false));
                     *expr = taken;
                     return;
@@ -208,7 +221,7 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
                 (eval_const_expr(lhs), eval_const_expr(rhs))
             {
                 if let Some(res) = fold_const_binop(op_copy, &lc, &rc) {
-                    *folded += 1;
+                    *folded = folded.saturating_add(1);
                     Some(res.to_expr())
                 } else {
                     None
@@ -218,10 +231,10 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
                 match op_copy {
                     BinOp::Add | BinOp::CheckedAdd => {
                         if matches!(rhs.as_ref(), Expr::IntLit(0)) {
-                            *folded += 1;
+                            *folded = folded.saturating_add(1);
                             Some(std::mem::replace(lhs.as_mut(), Expr::IntLit(0)))
                         } else if matches!(lhs.as_ref(), Expr::IntLit(0)) {
-                            *folded += 1;
+                            *folded = folded.saturating_add(1);
                             Some(std::mem::replace(rhs.as_mut(), Expr::IntLit(0)))
                         } else {
                             None
@@ -229,31 +242,91 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
                     }
                     BinOp::Sub | BinOp::CheckedSub => {
                         if matches!(rhs.as_ref(), Expr::IntLit(0)) {
-                            *folded += 1;
+                            *folded = folded.saturating_add(1);
                             Some(std::mem::replace(lhs.as_mut(), Expr::IntLit(0)))
+                        } else if lhs == rhs && is_expr_pure(lhs, pure_fns) {
+                            *folded = folded.saturating_add(1);
+                            Some(Expr::IntLit(0))
                         } else {
                             None
                         }
                     }
                     BinOp::Mul | BinOp::CheckedMul => {
                         if matches!(rhs.as_ref(), Expr::IntLit(1)) {
-                            *folded += 1;
+                            *folded = folded.saturating_add(1);
                             Some(std::mem::replace(lhs.as_mut(), Expr::IntLit(0)))
                         } else if matches!(lhs.as_ref(), Expr::IntLit(1)) {
-                            *folded += 1;
+                            *folded = folded.saturating_add(1);
                             Some(std::mem::replace(rhs.as_mut(), Expr::IntLit(0)))
                         } else if (matches!(rhs.as_ref(), Expr::IntLit(0))
                             && is_expr_pure(lhs, pure_fns))
                             || (matches!(lhs.as_ref(), Expr::IntLit(0))
                                 && is_expr_pure(rhs, pure_fns))
                         {
-                            *folded += 1;
+                            *folded = folded.saturating_add(1);
                             Some(Expr::IntLit(0))
                         } else {
                             None
                         }
                     }
-                    _ => None,
+                    BinOp::CheckedDiv => {
+                        if matches!(rhs.as_ref(), Expr::IntLit(1)) {
+                            *folded = folded.saturating_add(1);
+                            Some(std::mem::replace(lhs.as_mut(), Expr::IntLit(0)))
+                        } else {
+                            None
+                        }
+                    }
+                    BinOp::CheckedMod => {
+                        if matches!(rhs.as_ref(), Expr::IntLit(1)) && is_expr_pure(lhs, pure_fns) {
+                            *folded = folded.saturating_add(1);
+                            Some(Expr::IntLit(0))
+                        } else {
+                            None
+                        }
+                    }
+                    BinOp::And => {
+                        if matches!(rhs.as_ref(), Expr::BoolLit(true)) {
+                            *folded = folded.saturating_add(1);
+                            Some(std::mem::replace(lhs.as_mut(), Expr::BoolLit(false)))
+                        } else if matches!(rhs.as_ref(), Expr::BoolLit(false))
+                            && is_expr_pure(lhs, pure_fns)
+                        {
+                            *folded = folded.saturating_add(1);
+                            Some(Expr::BoolLit(false))
+                        } else {
+                            None
+                        }
+                    }
+                    BinOp::Or => {
+                        if matches!(rhs.as_ref(), Expr::BoolLit(false)) {
+                            *folded = folded.saturating_add(1);
+                            Some(std::mem::replace(lhs.as_mut(), Expr::BoolLit(false)))
+                        } else if matches!(rhs.as_ref(), Expr::BoolLit(true))
+                            && is_expr_pure(lhs, pure_fns)
+                        {
+                            *folded = folded.saturating_add(1);
+                            Some(Expr::BoolLit(true))
+                        } else {
+                            None
+                        }
+                    }
+                    BinOp::Eq | BinOp::Le | BinOp::Ge => {
+                        if lhs == rhs && is_expr_pure(lhs, pure_fns) {
+                            *folded = folded.saturating_add(1);
+                            Some(Expr::BoolLit(true))
+                        } else {
+                            None
+                        }
+                    }
+                    BinOp::Ne | BinOp::Lt | BinOp::Gt => {
+                        if lhs == rhs && is_expr_pure(lhs, pure_fns) {
+                            *folded = folded.saturating_add(1);
+                            Some(Expr::BoolLit(false))
+                        } else {
+                            None
+                        }
+                    }
                 }
             }
         }
@@ -267,13 +340,13 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
                 Expr::BoolLit(true) => {
                     // Dead else-branch pruned.
                     sccp_expr(then_expr, env, pure_fns, folded);
-                    *folded += 1;
+                    *folded = folded.saturating_add(1);
                     Some(std::mem::replace(then_expr.as_mut(), Expr::BoolLit(false)))
                 }
                 Expr::BoolLit(false) => {
                     // Dead then-branch pruned.
                     sccp_expr(else_expr, env, pure_fns, folded);
-                    *folded += 1;
+                    *folded = folded.saturating_add(1);
                     Some(std::mem::replace(else_expr.as_mut(), Expr::BoolLit(false)))
                 }
                 _ => {
@@ -282,7 +355,12 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
                     sccp_expr(then_expr, &mut then_env, pure_fns, folded);
                     sccp_expr(else_expr, &mut else_env, pure_fns, folded);
                     *env = meet_sccp_envs(&then_env, &else_env);
-                    None
+                    if then_expr == else_expr && is_expr_pure(cond, pure_fns) {
+                        *folded = folded.saturating_add(1);
+                        Some(std::mem::replace(then_expr.as_mut(), Expr::BoolLit(false)))
+                    } else {
+                        None
+                    }
                 }
             }
         }
@@ -305,9 +383,11 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
                     .iter()
                     .all(|(k, v)| k == field || is_expr_pure(v, pure_fns));
                 if all_others_pure {
-                    if let Some(idx) = fields.iter().position(|(k, _)| k == field) {
-                        *folded += 1;
-                        Some(std::mem::replace(&mut fields[idx].1, Expr::IntLit(0)))
+                    if let Some(idx) = fields.iter().position(|(k, _)| k == field)
+                        && let Some((_, field_expr)) = fields.get_mut(idx)
+                    {
+                        *folded = folded.saturating_add(1);
+                        Some(std::mem::replace(field_expr, Expr::IntLit(0)))
                     } else {
                         None
                     }
@@ -324,10 +404,12 @@ pub(super) fn sccp_expr(expr: &mut Expr, env: &mut SccpEnv, pure_fns: &BTreeSet<
                 let matched_idx = arms
                     .iter()
                     .position(|arm| arm.enum_name == *enum_name && arm.variant == *variant);
-                if let Some(idx) = matched_idx {
-                    sccp_expr(&mut arms[idx].body, env, pure_fns, folded);
-                    *folded += 1;
-                    Some(std::mem::replace(&mut arms[idx].body, Expr::IntLit(0)))
+                if let Some(idx) = matched_idx
+                    && let Some(arm) = arms.get_mut(idx)
+                {
+                    sccp_expr(&mut arm.body, env, pure_fns, folded);
+                    *folded = folded.saturating_add(1);
+                    Some(std::mem::replace(&mut arm.body, Expr::IntLit(0)))
                 } else {
                     None
                 }
@@ -400,7 +482,7 @@ fn sccp_block(
                 if let (Expr::IntLit(s), Expr::IntLit(e)) = (&*start, &*end)
                     && s >= e
                 {
-                    *folded += 1;
+                    *folded = folded.saturating_add(1);
                     continue;
                 }
 

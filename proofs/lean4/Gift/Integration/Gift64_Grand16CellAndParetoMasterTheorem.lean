@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MPL-2.0
--- Scope Note (Honest Boundary): Conjunction summary of axiomatized 16-cell and Pareto model theorems across Gift59-Gift63.
+-- Scope Note (Honest Boundary): Conjunction summary of axiomatized 16-cell and Pareto model theorems across Gift59-Gift63 and Gift68.
 -- @spec(SPEC-M8)
 -- @discipline(FormalVerificationAndLogic)
 -- @axis(VerificationAndTCB)
@@ -11,11 +11,12 @@ import Gift.Frontend.Gift60_Hop1_SurfaceSyntaxParetoAndFullChain
 import Gift.Semantics.Gift61_Hop2_StaticSemanticsParetoAndFullChain
 import Gift.Distributed.Gift62_Hop3_LoweringDistributedParetoAndFullChain
 import Gift.Wall2.Gift63_Hop4_MachineWall2ParetoAndFullChain
+import Gift.Frontend.Gift68_TargetDerivedSyntaxQuotient
 
 /-!
 # Gift Formal Verification Suite — Module 64 (Grand Master Theorem)
-Composes `Gift48`, `Gift58`, and `Gift59`–`Gift63` into the whole-stack 16-cell,
-universal global Pareto, lexicographic, edge-boundary, and self-hosting master closures.
+Composes `Gift48`, `Gift58`, `Gift59`–`Gift63`, and `Gift68` into the whole-stack 16-cell,
+universal global Pareto, target-derived syntax quotient, lexicographic, edge-boundary, and self-hosting master closures.
 -/
 
 namespace Gift.Grand16Cell
@@ -91,7 +92,7 @@ theorem cell_holds (c : Cell16) : cellProp c := by
 theorem coord_holds (rc : Fin 4 × Fin 4) : cellProp (coordToCell16 rc) :=
   cell_holds (coordToCell16 rc)
 
-/-! ## 3. Whole-Stack Integration Pillars (`G-17`, `G-18`, `G-20`) -/
+/-! ## 3. Whole-Stack Integration Pillars (`G-17`, `G-18`, `G-20`, `G-21`) -/
 
 abbrev g17WholeStackFusionProp : Prop :=
   TheoremStatement (@Gift48.gift_whole_stack_end_to_end_theorem) ∧
@@ -144,6 +145,17 @@ abbrev g20UniversalGlobalParetoProp : Prop :=
 theorem g20_universal_global_pareto : g20UniversalGlobalParetoProp :=
   ⟨@Gift.Pareto.giftOptimal_universal_pareto_optimal,
    @Gift.Pareto.giftOptimal_no_feasible_dominator⟩
+
+abbrev g21UniversalQuotientCompletenessProp : Prop :=
+  TheoremStatement (@Gift.TargetQuotient.universal_target_derived_syntax_optimality) ∧
+  TheoremStatement (@Gift.TargetQuotient.mechanical_tax_strictly_increases_entropy)
+
+/-- Pillar `G-21`: Target-language-derived syntax quotient completeness and zero-conditional-entropy
+    strict Pareto optimality across all 5 compilation targets, 9 derivable mechanical taxes, and
+    6 irreducible Selective Control coordinates (`Gift68`). -/
+theorem g21_universal_quotient_completeness : g21UniversalQuotientCompletenessProp :=
+  ⟨@Gift.TargetQuotient.universal_target_derived_syntax_optimality,
+   @Gift.TargetQuotient.mechanical_tax_strictly_increases_entropy⟩
 
 /-! ## 4. Crown-Jewel Master Theorems -/
 

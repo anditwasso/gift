@@ -1,34 +1,194 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M1) @spec(SPEC-M2) @spec(SPEC-CONST-00) @spec(SPEC-INFO-02)
 -- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
-/-! # Gift68 — Target-Language-Derived Syntax Quotient & Zero-Conditional-Entropy Optimality
+/-! # Gift68 — Universal Observational Quotient Completeness & Target-Derived Syntax Optimality
 
-Formalizes the target-language-derived quotient theorem
-("Target-Language-Derived Quotient & Zero-Conditional-Entropy Syntax Optimality"):
-every mechanical target-language tax whose value is deterministically derivable from
-`(TargetLang, IntentCore)` carries zero conditional entropy `H(x | AST, ∂) = 0`,
-contributes zero observational behavior, and strictly increases surface syntactic/token
-entropy if exposed in the surface language.
+Formalizes the target-language-derived quotient theorem in two parts:
 
-Consequently, the zero-tax target quotient `GiftQuotient` strictly Pareto-dominates
-every surface language retaining `≥ 1` derivable target-language tax across all 5
-compilation targets (`rust0`, `wasmWit`, `noStdEmbedded`, `giftVm`, `polyglotSdk`),
-while the 6 Selective Control coordinates form an irreducible semantic basis. -/
+* **Part I — Universal Quotient-Fiber Completeness Over Arbitrary `(P : Type u) (O : Type v) (obs : P → O)`**:
+  Constructs the universal observational kernel `obsSetoid` and native Lean 4 `Quotient`
+  `ObsQuotient obs` over completely arbitrary program and semantic spaces, proving:
+  1. `quotientFactor_bijective` (First Isomorphism Theorem: exact bijection `ObsQuotient obs ≃ Im(obs)`);
+  2. `eliminable_iff_in_kernel` (universal necessary & sufficient criterion for syntax erasure);
+  3. `no_strictly_smaller_faithful_syntax` (universal cardinality lower bound: injection
+     `ObsQuotient obs → S` into any faithful syntax space `S`);
+  4. `universal_quotient_dominates_all_faithful_languages` (strict fiber collapse + exact
+     semantic image preservation over ANY language with a non-trivial observational fiber).
+
+* **Part II — Concrete Instantiation for All 3 Rust 2024 Zones + Projections**:
+  Instantiates Part I across all 6 compilation targets — ALL THREE Rust 2024 Zones
+  (`zoneA_rust0` = Zone A Tier-0 zero-unsafe/zero-alloc/zero-panic `Rust-0` subset,
+  `zoneB_safeStdRust` = Zone B safe `std` Rust 2024, `zoneC_hostRust` = Zone C host-adapter
+  Rust 2024) plus `wasmWit`, `giftVm`, and `polyglotSdk` — deriving all concrete quotient,
+  zero-conditional-entropy, strict Pareto dominance, and 6-coordinate Selective Control
+  basis completeness theorems as corollaries of Part I. -/
 
 import Gift.Core.Gift59_ParetoOptimalityFoundations
 
 namespace Gift.TargetQuotient
 
-/-! ## 1. Compilation Targets, 9 Derivable Mechanical Taxes, and 6 Selective Control Coordinates -/
+universe u v w
 
-/-- The 5 canonical compilation targets of the Gift compiler pipeline. -/
+/-! ## Part I — Universal Quotient-Fiber Completeness Over Arbitrary `(P : Type u) (O : Type v) (obs : P → O)` -/
+
+namespace Function
+
+/-- A map `f : α → β` is injective if equal outputs imply equal inputs. -/
+def Injective {α : Sort u} {β : Sort v} (f : α → β) : Prop :=
+  ∀ a₁ a₂ : α, f a₁ = f a₂ → a₁ = a₂
+
+/-- A map `f : α → β` is surjective if every codomain element has a preimage. -/
+def Surjective {α : Sort u} {β : Sort v} (f : α → β) : Prop :=
+  ∀ b : β, ∃ a : α, f a = b
+
+/-- A map `f : α → β` is bijective if it is both injective and surjective. -/
+def Bijective {α : Sort u} {β : Sort v} (f : α → β) : Prop :=
+  Injective f ∧ Surjective f
+
+end Function
+
+/-- Observational kernel equivalence relation on an arbitrary program space `P : Type u`
+    induced by an arbitrary observational semantics `obs : P → O`:
+    `p₁ ≈ p₂ ↔ obs p₁ = obs p₂`. -/
+def obsSetoid {P : Type u} {O : Type v} (obs : P → O) : Setoid P where
+  r p₁ p₂ := obs p₁ = obs p₂
+  iseqv := {
+    refl  := fun _ => rfl
+    symm  := fun h => h.symm
+    trans := fun h₁ h₂ => h₁.trans h₂
+  }
+
+/-- The universal observational quotient syntax `P / ker(obs)`. -/
+abbrev ObsQuotient {P : Type u} {O : Type v} (obs : P → O) : Type u :=
+  Quotient (obsSetoid obs)
+
+/-- Canonical factorization of `obs : P → O` through `ObsQuotient obs` onto the
+    realizable semantic image `{ o : O // ∃ p : P, obs p = o }`. -/
+def obsFactor {P : Type u} {O : Type v} (obs : P → O) :
+    ObsQuotient obs → { o : O // ∃ p : P, obs p = o } :=
+  Quotient.lift
+    (fun p : P => ⟨obs p, ⟨p, rfl⟩⟩)
+    (fun _ _ h => Subtype.ext h)
+
+/-- **Universal Theorem I.1 (`quotientFactor_bijective` — First Isomorphism Theorem)**:
+    For ANY program space `P : Type u`, ANY semantic space `O : Type v`, and ANY
+    observational semantics `obs : P → O`, the canonical factorization
+    `obsFactor obs : ObsQuotient obs → Im(obs)` is an exact bijection. -/
+theorem quotientFactor_bijective {P : Type u} {O : Type v} (obs : P → O) :
+    Function.Bijective (obsFactor obs) := by
+  constructor
+  · intro q₁ q₂
+    refine Quotient.ind
+      (motive := fun x => ∀ y, obsFactor obs x = obsFactor obs y → x = y)
+      (fun p₁ => Quotient.ind
+        (motive := fun y =>
+          obsFactor obs (Quotient.mk (obsSetoid obs) p₁) = obsFactor obs y →
+          Quotient.mk (obsSetoid obs) p₁ = y)
+        (fun _ h => Quotient.sound (congrArg Subtype.val h)))
+      q₁ q₂
+  · intro ⟨_, p, hp⟩
+    exact ⟨Quotient.mk (obsSetoid obs) p, Subtype.ext hp⟩
+
+/-- **Universal Theorem I.2 (`eliminable_iff_in_kernel`)**:
+    Universal necessary and sufficient criterion for syntax erasure:
+    for ANY program space `P : Type u`, ANY semantic space `O : Type v`, ANY semantics
+    `obs : P → O`, and ANY syntax-erasure map `erase : P → P`, `erase` preserves observable
+    semantics for all programs if and only if it lies inside `ker(obs)`. -/
+theorem eliminable_iff_in_kernel {P : Type u} {O : Type v}
+    (obs : P → O) (erase : P → P) :
+    (∀ p : P, obs (erase p) = obs p) ↔
+    (∀ p : P, Quotient.mk (obsSetoid obs) (erase p) = Quotient.mk (obsSetoid obs) p) := by
+  constructor
+  · intro h p
+    exact Quotient.sound (h p)
+  · intro h p
+    exact Quotient.exact (h p)
+
+/-- **Universal Theorem I.3 (`no_strictly_smaller_faithful_syntax`)**:
+    For ANY faithful syntax space `S : Type w` with `enc : P → S` and `dec : S → O`
+    satisfying `∀ p, dec (enc p) = obs p`, there exists an injection `ObsQuotient obs → S`.
+    Nothing strictly smaller than `ObsQuotient obs` can preserve semantic completeness. -/
+theorem no_strictly_smaller_faithful_syntax {P : Type u} {O : Type v} {S : Type w}
+    (obs : P → O) (enc : P → S) (dec : S → O)
+    (hfaith : ∀ p : P, dec (enc p) = obs p) :
+    ∃ f : ObsQuotient obs → S, Function.Injective f := by
+  refine ⟨fun q => enc (Classical.choose (Quotient.exists_rep q)), ?_⟩
+  intro q₁ q₂ h
+  have hrep₁ : Quotient.mk (obsSetoid obs) (Classical.choose (Quotient.exists_rep q₁)) = q₁ :=
+    Classical.choose_spec (Quotient.exists_rep q₁)
+  have hrep₂ : Quotient.mk (obsSetoid obs) (Classical.choose (Quotient.exists_rep q₂)) = q₂ :=
+    Classical.choose_spec (Quotient.exists_rep q₂)
+  have hobs : obs (Classical.choose (Quotient.exists_rep q₁)) =
+              obs (Classical.choose (Quotient.exists_rep q₂)) :=
+    (hfaith _).symm.trans ((congrArg dec h).trans (hfaith _))
+  exact hrep₁.symm.trans ((Quotient.sound hobs).trans hrep₂)
+
+/-- Universal dominance of `ObsQuotient sem` over any language `(L, sem)`:
+    1. Surjective projection `L → ObsQuotient sem` (no unmotivated syntax added);
+    2. Strict fiber collapse (`¬ Function.Injective (Quotient.mk (obsSetoid sem))`);
+    3. Exact preservation of realizable observable semantics `Im(sem)`;
+    4. Zero residual redundant fibers (`Function.Bijective (obsFactor sem)`). -/
+def StrictlyQuotientDominates {L : Type w} {O : Type v} (sem : L → O) : Prop :=
+  Function.Surjective (Quotient.mk (obsSetoid sem)) ∧
+  ¬ Function.Injective (Quotient.mk (obsSetoid sem)) ∧
+  (∀ o : O, (∃ q : ObsQuotient sem, (obsFactor sem q).val = o) ↔ (∃ x : L, sem x = o)) ∧
+  Function.Bijective (obsFactor sem)
+
+/-- **Universal Theorem I.4 (`universal_quotient_dominates_all_faithful_languages`)**:
+    For ANY faithful language `L : Type w` with `sem : L → O` possessing at least one
+    non-trivial observational fiber (`∃ x y : L, x ≠ y ∧ sem x = sem y`),
+    `ObsQuotient sem` strictly dominates `L`: it strictly collapses redundant fibers
+    while preserving the exact realizable semantic image `Im(sem)`. -/
+theorem universal_quotient_dominates_all_faithful_languages {L : Type w} {O : Type v}
+    (sem : L → O) (hred : ∃ x y : L, x ≠ y ∧ sem x = sem y) :
+    StrictlyQuotientDominates sem := by
+  refine ⟨?_, ?_, ?_, quotientFactor_bijective sem⟩
+  · intro q
+    exact Quotient.exists_rep q
+  · intro hinj
+    rcases hred with ⟨x, y, hne, hsem⟩
+    exact hne (hinj x y (Quotient.sound hsem))
+  · intro _
+    constructor
+    · intro ⟨q, hq⟩
+      rcases Quotient.exists_rep q with ⟨x, rfl⟩
+      exact ⟨x, hq⟩
+    · intro ⟨x, hx⟩
+      exact ⟨Quotient.mk (obsSetoid sem) x, hx⟩
+
+/-! ## Part II — Concrete Instantiation for All 3 Rust 2024 Zones + Projections -/
+
+/-! ### 1. Compilation Targets (All 3 Rust 2024 Zones + 3 Projections), 9 Derivable Taxes, and 6 Selective Control Coordinates -/
+
+/-- The 6 canonical compilation targets of the Gift compiler pipeline:
+    ALL THREE Rust 2024 Zones compile to Rust 2024:
+    * `zoneA_rust0`: Zone A Tier-0 zero-unsafe / zero-alloc / zero-panic `Rust-0` subset;
+    * `zoneB_safeStdRust`: Zone B safe `std` Rust 2024;
+    * `zoneC_hostRust`: Zone C host-adapter Rust 2024;
+    plus the 3 non-Rust projections: `wasmWit`, `giftVm`, and `polyglotSdk`. -/
 inductive TargetLang where
-  | rust0
+  | zoneA_rust0
+  | zoneB_safeStdRust
+  | zoneC_hostRust
   | wasmWit
-  | noStdEmbedded
   | giftVm
   | polyglotSdk
   deriving DecidableEq, Repr
+
+/-- True iff the target compiles to Rust 2024 (all three Zones A, B, and C). -/
+def compilesToRust2024 : TargetLang → Bool
+  | .zoneA_rust0       => true
+  | .zoneB_safeStdRust => true
+  | .zoneC_hostRust    => true
+  | .wasmWit           => false
+  | .giftVm            => false
+  | .polyglotSdk       => false
+
+theorem all_three_zones_compile_to_rust2024 :
+    compilesToRust2024 .zoneA_rust0 = true ∧
+    compilesToRust2024 .zoneB_safeStdRust = true ∧
+    compilesToRust2024 .zoneC_hostRust = true :=
+  ⟨rfl, rfl, rfl⟩
 
 /-- The 9 target-language mechanical taxes deterministically derivable from
     `(TargetLang, IntentCore)` with zero conditional entropy `H(x | AST, ∂) = 0`. -/
@@ -55,7 +215,7 @@ inductive SelectiveControlCoord where
   deriving DecidableEq, Repr
 
 def allTargets : List TargetLang :=
-  [.rust0, .wasmWit, .noStdEmbedded, .giftVm, .polyglotSdk]
+  [.zoneA_rust0, .zoneB_safeStdRust, .zoneC_hostRust, .wasmWit, .giftVm, .polyglotSdk]
 
 def allDerivableTaxes : List DerivableTax :=
   [.lifetime, .borrowMode, .asyncColor, .turbofish, .autoTraitBound,
@@ -65,7 +225,7 @@ def allSelectiveCoords : List SelectiveControlCoord :=
   [.domainType, .effectRow, .failureChannel, .declarativeSpec,
    .stateTransition, .zoneBoundary]
 
-theorem allTargets_length : allTargets.length = 5 := rfl
+theorem allTargets_length : allTargets.length = 6 := rfl
 theorem allDerivableTaxes_length : allDerivableTaxes.length = 9 := rfl
 theorem allSelectiveCoords_length : allSelectiveCoords.length = 6 := rfl
 
@@ -76,6 +236,7 @@ theorem mem_allTargets (t : TargetLang) : t ∈ allTargets := by
   · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))
   · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
   · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
+  · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))
 
 theorem mem_allDerivableTaxes (d : DerivableTax) : d ∈ allDerivableTaxes := by
   cases d
@@ -98,7 +259,7 @@ theorem mem_allSelectiveCoords (c : SelectiveControlCoord) : c ∈ allSelectiveC
   · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
   · exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))
 
-/-! ## 2. Minimal Intent Core (`IntentCore`) and Target Mechanical Fiber (`TargetProgram`) -/
+/-! ### 2. Minimal Intent Core (`IntentCore`) and Target Mechanical Fiber (`TargetProgram`) -/
 
 /-- Minimal human-intent AST over the 6 orthogonal Selective Control coordinates. -/
 structure IntentCore where
@@ -186,14 +347,15 @@ structure TargetProgram where
   fiber  : TargetFiber
   deriving DecidableEq, Repr
 
-/-! ## 3. Deterministic Target Synthesis (`synthTarget`) & Quotient Projection (`projectIntent`) -/
+/-! ### 3. Deterministic Target Synthesis (`synthTarget`) & Quotient Projection (`projectIntent`) -/
 
 def targetCode : TargetLang → Nat
-  | .rust0         => 1
-  | .wasmWit       => 2
-  | .noStdEmbedded => 3
-  | .giftVm        => 4
-  | .polyglotSdk   => 5
+  | .zoneA_rust0       => 1
+  | .zoneB_safeStdRust => 2
+  | .zoneC_hostRust    => 3
+  | .wasmWit           => 4
+  | .giftVm            => 5
+  | .polyglotSdk       => 6
 
 /-- Deterministic synthesis of each of the 9 mechanical taxes from `(t, i)`. -/
 def deriveTax (t : TargetLang) (i : IntentCore) : DerivableTax → Nat
@@ -238,7 +400,7 @@ def WellFormedTarget (t : TargetLang) (p : TargetProgram) : Prop :=
 
 /-- **Theorem 1 (`target_quotient_roundtrip`)**:
     Projecting a deterministically synthesized target program recovers the exact `IntentCore`
-    across all 5 compilation targets. -/
+    across all 6 compilation targets (Zones A/B/C Rust 2024 + Wasm WIT + Gift VM + Polyglot SDK). -/
 theorem target_quotient_roundtrip :
     ∀ (t : TargetLang) (i : IntentCore), projectIntent t (synthTarget t i) = i :=
   fun _ _ => rfl
@@ -272,7 +434,7 @@ theorem conditional_entropy_zero_of_wellFormed
   rw [hp]
   exact deriveFiber_eval t i d
 
-/-! ## 4. Observational Semantics & Zero-Conditional-Entropy Erasure -/
+/-! ### 4. Observational Semantics, Part I Universal Quotient Corollaries & Zero-Conditional-Entropy Erasure -/
 
 /-- Observable runtime/verification behavior across the 6 Selective Control dimensions. -/
 structure ObsBehavior where
@@ -307,7 +469,7 @@ theorem obsBehavior_fiber_irrelevant (t : TargetLang) (i : IntentCore)
   rfl
 
 /-- Cross-target observational invariance: synthesizing the same `IntentCore` to any two
-    of the 5 compilation targets yields identical observable behavior. -/
+    of the 6 compilation targets yields identical observable behavior. -/
 theorem obsBehavior_target_invariant (t₁ t₂ : TargetLang) (i : IntentCore) :
     obsBehavior t₁ (synthTarget t₁ i) = obsBehavior t₂ (synthTarget t₂ i) :=
   rfl
@@ -320,15 +482,73 @@ theorem evalIntent_injective (i₁ i₂ : IntentCore) (h : evalIntent i₁ = eva
   cases h
   rfl
 
-/-- **Theorem 2 (`derivable_fiber_zero_conditional_entropy`)**:
-    Any two target programs with the same quotient `IntentCore` have identical observable
-    behavior, proving the entire 9-tax mechanical fiber is observationally erasable. -/
+/-- Mechanical-fiber erasure map for target `t`: normalizes any `TargetProgram` by
+    erasing its arbitrary mechanical fiber and resynthesizing `deriveFiber t p.intent`. -/
+def eraseFiber (t : TargetLang) (p : TargetProgram) : TargetProgram :=
+  synthTarget t (projectIntent t p)
+
+/-- Canonical embedding of `IntentCore` into the Part I universal quotient `ObsQuotient (obsBehavior t)`. -/
+def intentToObsQuotient (t : TargetLang) (i : IntentCore) : ObsQuotient (obsBehavior t) :=
+  Quotient.mk (obsSetoid (obsBehavior t)) (synthTarget t i)
+
+/-- Canonical inverse recovering `IntentCore` from `ObsQuotient (obsBehavior t)`. -/
+def obsQuotientToIntent (t : TargetLang) : ObsQuotient (obsBehavior t) → IntentCore :=
+  Quotient.lift (projectIntent t) (fun _ _ h => evalIntent_injective _ _ h)
+
+theorem intent_obsQuotient_roundtrip (t : TargetLang) (i : IntentCore) :
+    obsQuotientToIntent t (intentToObsQuotient t i) = i :=
+  rfl
+
+theorem obsQuotient_intent_roundtrip (t : TargetLang) (q : ObsQuotient (obsBehavior t)) :
+    intentToObsQuotient t (obsQuotientToIntent t q) = q :=
+  Quotient.ind
+    (motive := fun x => intentToObsQuotient t (obsQuotientToIntent t x) = x)
+    (fun p => Quotient.sound (rfl : obsBehavior t (synthTarget t (projectIntent t p)) = obsBehavior t p))
+    q
+
+/-- Corollary of Universal Theorem I.1 (`quotientFactor_bijective`):
+    `ObsQuotient (obsBehavior t)` is in exact bijection with realizable `ObsBehavior`
+    for every target `t` (Zones A/B/C Rust 2024 + Wasm WIT + Gift VM + Polyglot SDK). -/
+theorem target_obsQuotient_bijective (t : TargetLang) :
+    Function.Bijective (obsFactor (obsBehavior t)) :=
+  quotientFactor_bijective (obsBehavior t)
+
+/-- Corollary of Universal Theorem I.2 (`eliminable_iff_in_kernel`):
+    `eraseFiber t` preserves `obsBehavior t` for every `TargetProgram`, hence lies
+    in the universal observational kernel `ker(obsBehavior t)`. -/
+theorem eraseFiber_in_kernel (t : TargetLang) :
+    ∀ p : TargetProgram,
+      Quotient.mk (obsSetoid (obsBehavior t)) (eraseFiber t p) =
+      Quotient.mk (obsSetoid (obsBehavior t)) p :=
+  (eliminable_iff_in_kernel (obsBehavior t) (eraseFiber t)).mp (fun _ => rfl)
+
+/-- Corollary of Universal Theorem I.3 (`no_strictly_smaller_faithful_syntax`):
+    No faithful syntax space `S : Type w` for target `t` can be strictly smaller than
+    `ObsQuotient (obsBehavior t)`. -/
+theorem target_no_strictly_smaller_faithful_syntax {S : Type w} (t : TargetLang)
+    (enc : TargetProgram → S) (dec : S → ObsBehavior)
+    (hfaith : ∀ p : TargetProgram, dec (enc p) = obsBehavior t p) :
+    ∃ f : ObsQuotient (obsBehavior t) → S, Function.Injective f :=
+  no_strictly_smaller_faithful_syntax (obsBehavior t) enc dec hfaith
+
+/-- **Theorem 2 (`derivable_fiber_zero_conditional_entropy`)** (Corollary of Part I `eliminable_iff_in_kernel`):
+    Any two target programs with the same quotient `IntentCore` lie in the same
+    universal observational fiber (`obsBehavior t p₁ = obsBehavior t p₂`), proving the
+    entire 9-tax mechanical fiber is observationally erasable. -/
 theorem derivable_fiber_zero_conditional_entropy :
     ∀ (t : TargetLang) (p₁ p₂ : TargetProgram),
       projectIntent t p₁ = projectIntent t p₂ → obsBehavior t p₁ = obsBehavior t p₂ := by
   intro t p₁ p₂ hproj
-  unfold obsBehavior
-  rw [hproj]
+  have hk₁ : Quotient.mk (obsSetoid (obsBehavior t)) (eraseFiber t p₁) =
+             Quotient.mk (obsSetoid (obsBehavior t)) p₁ :=
+    eraseFiber_in_kernel t p₁
+  have hk₂ : Quotient.mk (obsSetoid (obsBehavior t)) (eraseFiber t p₂) =
+             Quotient.mk (obsSetoid (obsBehavior t)) p₂ :=
+    eraseFiber_in_kernel t p₂
+  have heq : eraseFiber t p₁ = eraseFiber t p₂ := by
+    unfold eraseFiber
+    rw [hproj]
+  exact Quotient.exact (hk₁.symm.trans ((congrArg (Quotient.mk (obsSetoid (obsBehavior t))) heq).trans hk₂))
 
 /-- Exact soundness characterization: observational equivalence on `TargetProgram` coincides
     with quotient equivalence under `projectIntent`. -/
@@ -336,7 +556,7 @@ theorem obsBehavior_eq_iff_projectIntent_eq (t : TargetLang) (p₁ p₂ : Target
     obsBehavior t p₁ = obsBehavior t p₂ ↔ projectIntent t p₁ = projectIntent t p₂ :=
   ⟨fun h => evalIntent_injective _ _ h, derivable_fiber_zero_conditional_entropy t p₁ p₂⟩
 
-/-! ## 5. Surface Syntactic Entropy & Strict Pareto Dominance of `GiftQuotient` -/
+/-! ### 5. Surface Syntactic Entropy & Strict Pareto Dominance of `GiftQuotient` -/
 
 /-- Strict positive token/syntactic entropy overhead of each exposed derivable tax. -/
 def taxEntropyCost : DerivableTax → Nat
@@ -475,9 +695,29 @@ theorem giftQuotient_pareto_undominated
   | n + 3, hlt3, _ =>
     exact absurd hlt3 (Nat.not_lt.mpr (Nat.le_add_left 3 n))
 
-/-! ## 6. Irreducible 6-Coordinate Selective Control Basis Completeness -/
+/-! ### 6. Irreducible 6-Coordinate Selective Control Basis Completeness & Universal Dominance Corollary -/
 
 def baseIntent : IntentCore := ⟨0, 0, 0, 0, 0, 0⟩
+
+/-- Witness that `TargetProgram` carries a non-trivial observational fiber
+    for every target `t` (varying any mechanical tax leaves `obsBehavior t` invariant). -/
+theorem targetProgram_has_redundant_fiber (t : TargetLang) :
+    ∃ p₁ p₂ : TargetProgram, p₁ ≠ p₂ ∧ obsBehavior t p₁ = obsBehavior t p₂ := by
+  let f₁ : TargetFiber := deriveFiber t baseIntent
+  let f₂ : TargetFiber := { f₁ with lifetime := f₁.lifetime + 1 }
+  refine ⟨⟨baseIntent, f₁⟩, ⟨baseIntent, f₂⟩, ?_, rfl⟩
+  intro heq
+  have hlt : f₁.lifetime = f₁.lifetime + 1 :=
+    congrArg (fun p : TargetProgram => p.fiber.lifetime) heq
+  exact Nat.ne_of_lt (Nat.lt_succ_self f₁.lifetime) hlt
+
+/-- Corollary of Universal Theorem I.4 (`universal_quotient_dominates_all_faithful_languages`):
+    For every target `t` (all 3 Rust 2024 Zones + Wasm WIT + Gift VM + Polyglot SDK),
+    `ObsQuotient (obsBehavior t)` strictly dominates `TargetProgram`. -/
+theorem target_obsQuotient_strictly_dominates (t : TargetLang) :
+    StrictlyQuotientDominates (obsBehavior t) :=
+  universal_quotient_dominates_all_faithful_languages (obsBehavior t)
+    (targetProgram_has_redundant_fiber t)
 
 /-- Two intent cores differ strictly on coordinate `c` and agree on all other 5 coordinates. -/
 def DiffersOnlyOn (c : SelectiveControlCoord) (i₁ i₂ : IntentCore) : Prop :=
@@ -512,16 +752,17 @@ theorem irreducible_basis_completeness (t : TargetLang) (c : SelectiveControlCoo
     rw [IntentCore.coord_withCoord_eq] at hcoord
     cases c <;> exact absurd hcoord (by decide)
 
-/-! ## 7. Master Theorem: Universal Target-Language-Derived Syntax Optimality -/
+/-! ### 7. Master Theorems: Universal Target-Language-Derived Syntax Optimality -/
 
 /-- **Theorem 6 (`universal_target_derived_syntax_optimality`)**:
     Master theorem combining:
-    1. Exact round-trip fidelity (`projectIntent t (synthTarget t i) = i`) across all 5 targets;
+    1. Exact round-trip fidelity (`projectIntent t (synthTarget t i) = i`) across all 6 targets;
     2. Zero-conditional-entropy erasure (`H(fiber | AST, ∂) = 0`) of all 9 derivable taxes;
-    3. Cross-target observational invariance across all 5 compilation targets;
+    3. Cross-target observational invariance across all 6 compilation targets (Zones A/B/C Rust 2024
+       + Wasm WIT + Gift VM + Polyglot SDK);
     4. Strict Pareto dominance of `GiftQuotient` over any tax-retaining surface language
        plus universal Pareto non-dominance over all feasible surface languages;
-    5. Irreducible completeness of the 6 Selective Control coordinates across all 5 targets. -/
+    5. Irreducible completeness of the 6 Selective Control coordinates across all 6 targets. -/
 theorem universal_target_derived_syntax_optimality :
     (∀ (t : TargetLang) (i : IntentCore), projectIntent t (synthTarget t i) = i) ∧
     (∀ (t : TargetLang) (p₁ p₂ : TargetProgram),
@@ -545,5 +786,23 @@ theorem universal_target_derived_syntax_optimality :
    obsBehavior_target_invariant,
    ⟨strict_dominance_of_zero_tax_quotient, giftQuotient_pareto_undominated⟩,
    irreducible_basis_completeness⟩
+
+/-- **Master Bridge Theorem (`universal_quotient_and_target_optimality`)**:
+    Unifies Part I's universal `Quotient` optimality (`target_obsQuotient_bijective`,
+    `eraseFiber_in_kernel`, `target_obsQuotient_strictly_dominates`, and Rust 2024
+    3-Zone coverage) with Part II's `universal_target_derived_syntax_optimality`. -/
+theorem universal_quotient_and_target_optimality :
+    (compilesToRust2024 .zoneA_rust0 = true ∧
+     compilesToRust2024 .zoneB_safeStdRust = true ∧
+     compilesToRust2024 .zoneC_hostRust = true) ∧
+    (∀ (t : TargetLang), Function.Bijective (obsFactor (obsBehavior t))) ∧
+    (∀ (t : TargetLang), StrictlyQuotientDominates (obsBehavior t)) ∧
+    (∀ (t : TargetLang) (p : TargetProgram),
+      Quotient.mk (obsSetoid (obsBehavior t)) (eraseFiber t p) =
+      Quotient.mk (obsSetoid (obsBehavior t)) p) :=
+  ⟨all_three_zones_compile_to_rust2024,
+   target_obsQuotient_bijective,
+   target_obsQuotient_strictly_dominates,
+   eraseFiber_in_kernel⟩
 
 end Gift.TargetQuotient

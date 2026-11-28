@@ -50,36 +50,74 @@ pub(super) fn validate_program_types(program: &Program) -> Result<(), String> {
     Ok(())
 }
 
+/// Returns `true` if `name` is a Gift primitive/scalar type name that lowers to a `Copy` Rust type.
+fn is_named_copy_primitive(name: &str) -> bool {
+    matches!(
+        name,
+        "Int"
+            | "I128"
+            | "i128"
+            | "I64"
+            | "i64"
+            | "I32"
+            | "i32"
+            | "I16"
+            | "i16"
+            | "I8"
+            | "i8"
+            | "U128"
+            | "u128"
+            | "U64"
+            | "u64"
+            | "U32"
+            | "u32"
+            | "U16"
+            | "u16"
+            | "U8"
+            | "u8"
+            | "Usize"
+            | "usize"
+            | "Isize"
+            | "isize"
+            | "Bool"
+            | "bool"
+            | "Char"
+            | "char"
+            | "Decimal"
+            | "Duration"
+            | "Timestamp"
+            | "Unit"
+            | "()"
+    )
+}
+
 /// Recursively determines whether a Gift [`Type`] can safely implement `Copy` in Rust 2024,
 /// treating `"Str"`, `"String"`, `"Text"`, `"Bytes"`, and heap collections as non-`Copy`
 /// and checking nested nominal records transitively with cycle protection.
-fn is_type_copy_rust0(
+fn is_type_copy_rust0<'a>(
     ty: &Type,
-    record_map: &BTreeMap<&str, &RecordDecl>,
+    record_map: &BTreeMap<&'a str, &'a RecordDecl>,
     enum_names: &BTreeSet<String>,
-    visiting: &mut BTreeSet<String>,
+    visiting: &mut BTreeSet<&'a str>,
 ) -> bool {
     match ty {
         Type::Int | Type::Bool => true,
         Type::Named(name) => match name.as_str() {
-            "Int" | "I128" | "i128" | "I64" | "i64" | "I32" | "i32" | "I16" | "i16" | "I8"
-            | "i8" | "U128" | "u128" | "U64" | "u64" | "U32" | "u32" | "U16" | "u16" | "U8"
-            | "u8" | "Usize" | "usize" | "Isize" | "isize" | "Bool" | "bool" | "Decimal"
-            | "Duration" | "Timestamp" | "Unit" | "()" => true,
+            n if is_named_copy_primitive(n) => true,
             "Str" | "String" | "Text" | "Bytes" => false,
             other => {
                 if enum_names.contains(other) {
                     return true;
                 }
-                if let Some(rec) = record_map.get(other) {
-                    if !visiting.insert(other.to_owned()) {
+                if let Some((&rec_name, rec)) = record_map.get_key_value(other) {
+                    if !visiting.insert(rec_name) {
                         return false;
                     }
                     let all_copy = rec
                         .fields
                         .iter()
                         .all(|f| is_type_copy_rust0(&f.ty, record_map, enum_names, visiting));
-                    visiting.remove(other);
+                    visiting.remove(rec_name);
                     all_copy
                 } else {
                     false
@@ -88,11 +126,42 @@ fn is_type_copy_rust0(
         },
         Type::Generic { name, args } => match name.as_str() {
             "Decimal" => true,
-            "Option" | "Result" => args
-                .iter()
-                .all(|arg| is_type_copy_rust0(arg, record_map, enum_names, visiting)),
+            "Option" | "Result" => {
+                !args.is_empty()
+                    && args
+                        .iter()
+                        .all(|arg| is_type_copy_rust0(arg, record_map, enum_names, visiting))
+            }
             "Vec" | "BTreeMap" | "BTreeSet" | "Box" | "Rc" | "Arc" | "LinkedList" | "VecDeque" => {
                 false
+            }
+            _ => false,
+        },
+    }
+}
+
+/// Determines whether a Gift [`Type`] is `Copy` in Rust 2024 using precomputed Copy record
+/// and enum sets, allowing borrowed `Copy` generic parameters (`Option<Int>`, `Result<T, E>`,
+/// etc.) to dereference (`*x`) instead of emitting redundant `Clone::clone(x)`.
+pub(super) fn is_type_copy_resolved(
+    ty: &Type,
+    copy_record_names: &BTreeSet<String>,
+    enum_names: &BTreeSet<String>,
+) -> bool {
+    match ty {
+        Type::Int | Type::Bool => true,
+        Type::Named(name) => {
+            is_named_copy_primitive(name)
+                || enum_names.contains(name)
+                || copy_record_names.contains(name)
+        }
+        Type::Generic { name, args } => match name.as_str() {
+            "Decimal" => true,
+            "Option" | "Result" => {
+                !args.is_empty()
+                    && args
+                        .iter()
+                        .all(|arg| is_type_copy_resolved(arg, copy_record_names, enum_names))
             }
             _ => false,
         },
@@ -106,21 +175,24 @@ pub(super) fn compute_copy_record_names(
     let record_map: BTreeMap<&str, &RecordDecl> =
         records.iter().map(|r| (r.name.as_str(), r)).collect();
     let mut copy_records = BTreeSet::new();
+    let mut visiting: BTreeSet<&str> = BTreeSet::new();
     for rec in records {
-        let mut visiting = BTreeSet::new();
-        if is_type_copy_rust0(
-            &Type::Named(rec.name.clone()),
-            &record_map,
-            enum_names,
-            &mut visiting,
-        ) {
+        visiting.clear();
+        visiting.insert(rec.name.as_str());
+        let all_copy = rec
+            .fields
+            .iter()
+            .all(|f| is_type_copy_rust0(&f.ty, &record_map, enum_names, &mut visiting));
+        if all_copy {
             copy_records.insert(rec.name.clone());
         }
     }
     copy_records
 }
 
-pub(super) fn build_record_field_type_map(records: &[RecordDecl]) -> BTreeMap<String, BTreeMap<String, Type>> {
+pub(super) fn build_record_field_type_map(
+    records: &[RecordDecl],
+) -> BTreeMap<String, BTreeMap<String, Type>> {
     let mut map = BTreeMap::new();
     for rec in records {
         let mut fields = BTreeMap::new();
@@ -200,11 +272,15 @@ pub(super) fn merge_type_defs_into_lib_rs(base_lib_rs: &str, type_defs: &str) ->
         }
     }
 
+    let header = base_lib_rs.get(..header_end).unwrap_or("");
+    let remainder = base_lib_rs.get(header_end..).unwrap_or("");
+
     let mut merged = String::with_capacity(base_lib_rs.len() + type_defs.len() + 2);
-    merged.push_str(base_lib_rs[..header_end].trim_end());
-    merged.push('\n');
+    if !header.is_empty() {
+        merged.push_str(header.trim_end());
+        merged.push('\n');
+    }
     merged.push_str(type_defs);
-    let remainder = &base_lib_rs[header_end..];
     if !remainder.is_empty() {
         merged.push('\n');
         merged.push_str(remainder.trim_start_matches('\n'));
@@ -218,13 +294,23 @@ pub(super) fn lower_type(ty: &Type) -> Result<String, String> {
         Type::Int => Ok("i128".to_owned()),
         Type::Bool => Ok("bool".to_owned()),
         Type::Named(name) => match name.as_str() {
-            "Int" | "I128" | "i128" | "Decimal" | "Duration" => Ok("i128".to_owned()),
-            "Bool" | "bool" => Ok("bool".to_owned()),
-            "Str" | "String" | "Text" => Ok("String".to_owned()),
-            "Unit" => Ok("()".to_owned()),
+            "Int" | "I128" | "i128" | "Decimal" | "Duration" | "Timestamp" => Ok("i128".to_owned()),
             "I64" | "i64" => Ok("i64".to_owned()),
+            "I32" | "i32" => Ok("i32".to_owned()),
+            "I16" | "i16" => Ok("i16".to_owned()),
+            "I8" | "i8" => Ok("i8".to_owned()),
+            "U128" | "u128" => Ok("u128".to_owned()),
             "U64" | "u64" => Ok("u64".to_owned()),
+            "U32" | "u32" => Ok("u32".to_owned()),
+            "U16" | "u16" => Ok("u16".to_owned()),
+            "U8" | "u8" => Ok("u8".to_owned()),
             "Usize" | "usize" => Ok("usize".to_owned()),
+            "Isize" | "isize" => Ok("isize".to_owned()),
+            "Bool" | "bool" => Ok("bool".to_owned()),
+            "Char" | "char" => Ok("char".to_owned()),
+            "Str" | "String" | "Text" => Ok("String".to_owned()),
+            "Bytes" => Ok("Vec<u8>".to_owned()),
+            "Unit" | "()" => Ok("()".to_owned()),
             "HashMap" | "HashSet" => Err(format!(
                 "non-deterministic collection type `{name}` is forbidden in Gift Rust-0"
             )),
@@ -239,14 +325,23 @@ pub(super) fn lower_type(ty: &Type) -> Result<String, String> {
                 "non-deterministic collection type `{name}` is forbidden in Gift Rust-0"
             )),
             "Option" => {
+                if args.is_empty() {
+                    return Err("generic type `Option` requires a type argument".to_owned());
+                }
                 let lowered = lower_type_args(args)?;
                 Ok(format!("Option<{}>", lowered.join(", ")))
             }
             "Vec" => {
+                if args.is_empty() {
+                    return Err("generic type `Vec` requires a type argument".to_owned());
+                }
                 let lowered = lower_type_args(args)?;
                 Ok(format!("Vec<{}>", lowered.join(", ")))
             }
             "BTreeMap" => {
+                if args.is_empty() {
+                    return Err("generic type `BTreeMap` requires type arguments".to_owned());
+                }
                 let lowered = lower_type_args(args)?;
                 Ok(format!(
                     "std::collections::BTreeMap<{}>",
@@ -254,6 +349,9 @@ pub(super) fn lower_type(ty: &Type) -> Result<String, String> {
                 ))
             }
             "BTreeSet" => {
+                if args.is_empty() {
+                    return Err("generic type `BTreeSet` requires a type argument".to_owned());
+                }
                 let lowered = lower_type_args(args)?;
                 Ok(format!(
                     "std::collections::BTreeSet<{}>",
@@ -261,11 +359,17 @@ pub(super) fn lower_type(ty: &Type) -> Result<String, String> {
                 ))
             }
             "Result" => {
+                if args.is_empty() {
+                    return Err("generic type `Result` requires type arguments".to_owned());
+                }
                 let lowered = lower_type_args(args)?;
                 Ok(format!("Result<{}>", lowered.join(", ")))
             }
             other => {
                 validate_ident(other, "generic type")?;
+                if args.is_empty() {
+                    return Ok(other.to_owned());
+                }
                 let lowered = lower_type_args(args)?;
                 Ok(format!("{other}<{}>", lowered.join(", ")))
             }

@@ -7,13 +7,21 @@ use super::analysis::{
     block_uses_eff, is_var_assigned_in_block_scoped, is_var_used_in_block_scoped, validate_ident,
 };
 use super::expr_emit::emit_expr;
-use super::stmt_emit::emit_block_contents;
-use super::types::{lower_type, will_backend_borrow_first};
+use super::stmt_emit::{emit_block_contents, emit_owned_return_expr};
+use super::types::{is_type_copy_resolved, lower_type, will_backend_borrow_first};
 use super::{EffectOpSig, FnCallSig, LowerCtx, LowerState};
 use crate::rust0_master_backend::{BackendDesignSpec, BackendFnSpec};
 use crate::{DesignDecl, DesignOnDecl, FnDecl, Program, Type};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+
+fn is_owned_string_ty(rust_ty: &str) -> bool {
+    rust_ty == "String" || rust_ty == "std::string::String"
+}
+
+fn is_vec_ty(rust_ty: &str) -> bool {
+    (rust_ty.starts_with("Vec<") || rust_ty.starts_with("std::vec::Vec<")) && rust_ty.ends_with('>')
+}
 
 /// Collects borrow-first call signatures for all top-level functions.
 pub(super) fn collect_fn_call_sigs(program: &Program) -> Result<BTreeMap<String, FnCallSig>, String> {
@@ -26,10 +34,10 @@ pub(super) fn collect_fn_call_sigs(program: &Program) -> Result<BTreeMap<String,
         for p in &func.params {
             let rust_ty = lower_type(&p.ty)?;
             let is_mutated = is_var_assigned_in_block_scoped(&p.name, &func.body);
+            let is_string = is_owned_string_ty(&rust_ty);
             let borrowed = !is_mutated && will_backend_borrow_first(&rust_ty);
-            let is_str = !is_mutated && (rust_ty == "String" || rust_ty == "std::string::String");
-            let is_owned_str =
-                is_mutated && (rust_ty == "String" || rust_ty == "std::string::String");
+            let is_str = !is_mutated && is_string;
+            let is_owned_str = is_mutated && is_string;
             param_is_borrowed.push(borrowed);
             param_is_str_slice.push(is_str);
             param_is_owned_string.push(is_owned_str);
@@ -60,6 +68,7 @@ pub(super) fn lower_fn_decl(
     validate_ident(&func.name, "function")?;
 
     let mut params = Vec::with_capacity(func.params.len());
+    let mut seen_params: BTreeSet<&str> = BTreeSet::new();
     let mut borrowed_params = BTreeSet::new();
     let mut borrowed_non_str_params = BTreeSet::new();
     let mut borrowed_copy_params = BTreeSet::new();
@@ -69,9 +78,15 @@ pub(super) fn lower_fn_decl(
 
     for p in &func.params {
         validate_ident(&p.name, "parameter")?;
+        if !seen_params.insert(p.name.as_str()) {
+            return Err(format!(
+                "duplicate parameter `{}` in function `{}`",
+                p.name, func.name
+            ));
+        }
         let rust_ty = lower_type(&p.ty)?;
         let is_mutated = is_var_assigned_in_block_scoped(&p.name, &func.body);
-        let is_str_ty = rust_ty == "String" || rust_ty == "std::string::String";
+        let is_str_ty = is_owned_string_ty(&rust_ty);
         if is_mutated && is_str_ty {
             state.local_string_vars.insert(p.name.clone());
         }
@@ -81,9 +96,9 @@ pub(super) fn lower_fn_decl(
                 borrowed_str_params.insert(p.name.clone());
             } else {
                 borrowed_non_str_params.insert(p.name.clone());
-                if rust_ty.starts_with("Vec<") {
+                if is_vec_ty(&rust_ty) {
                     borrowed_vec_params.insert(p.name.clone());
-                } else if enum_names.contains(&rust_ty) || copy_record_names.contains(&rust_ty) {
+                } else if is_type_copy_resolved(&p.ty, copy_record_names, enum_names) {
                     borrowed_copy_params.insert(p.name.clone());
                 }
             }
@@ -92,7 +107,7 @@ pub(super) fn lower_fn_decl(
     }
 
     let return_ty = lower_type(&func.ret_ty)?;
-    let fn_returns_string = return_ty == "String" || return_ty == "std::string::String";
+    let fn_returns_string = is_owned_string_ty(&return_ty);
     let has_eff = !func.effects.is_empty();
 
     let ctx = LowerCtx {
@@ -163,19 +178,36 @@ pub(super) fn lower_design_decl(
 
     let mut fields = Vec::with_capacity(design.states.len());
     let mut design_fields = BTreeSet::new();
+    let mut design_string_fields: BTreeSet<&str> = BTreeSet::new();
     for st in &design.states {
         validate_ident(&st.name, "design state field")?;
+        if !design_fields.insert(st.name.clone()) {
+            return Err(format!(
+                "duplicate state field `{}` in design `{}`",
+                st.name, design.name
+            ));
+        }
         let rust_ty = lower_type(&st.ty)?;
-        design_fields.insert(st.name.clone());
+        if is_owned_string_ty(&rust_ty) {
+            design_string_fields.insert(st.name.as_str());
+        }
         fields.push((st.name.clone(), rust_ty));
     }
 
     let mut events = Vec::with_capacity(design.transitions.len());
+    let mut seen_events: BTreeSet<&str> = BTreeSet::new();
     let mut needs_rescale = false;
     for tr in &design.transitions {
+        if !seen_events.insert(tr.cmd_name.as_str()) {
+            return Err(format!(
+                "duplicate transition event `{}` in design `{}`",
+                tr.cmd_name, design.name
+            ));
+        }
         let (ev, tr_rescale) = lower_design_transition(
             tr,
             &design_fields,
+            &design_string_fields,
             enum_names,
             record_field_types,
             effect_ops,
@@ -199,6 +231,7 @@ pub(super) fn lower_design_decl(
 fn lower_design_transition(
     tr: &DesignOnDecl,
     design_fields: &BTreeSet<String>,
+    design_string_fields: &BTreeSet<&str>,
     enum_names: &BTreeSet<String>,
     record_field_types: &BTreeMap<String, BTreeMap<String, Type>>,
     effect_ops: &BTreeMap<(String, String), EffectOpSig>,
@@ -239,23 +272,25 @@ fn lower_design_transition(
         body.push_str(" {\n");
         for (target, val_expr) in &tr.updates {
             validate_ident(target, "design update target")?;
+            let expect_string = design_string_fields.contains(target.as_str());
             body.push_str("    self.");
             body.push_str(target);
             body.push_str(" = ");
-            emit_expr(val_expr, 1, &ctx, &mut state, &mut body)?;
+            emit_owned_return_expr(val_expr, 1, expect_string, &ctx, &mut state, &mut body)?;
             body.push_str(";\n");
         }
         body.push('}');
     } else {
         for (idx, (target, val_expr)) in tr.updates.iter().enumerate() {
             validate_ident(target, "design update target")?;
+            let expect_string = design_string_fields.contains(target.as_str());
             if idx > 0 {
                 body.push('\n');
             }
             body.push_str("self.");
             body.push_str(target);
             body.push_str(" = ");
-            emit_expr(val_expr, 0, &ctx, &mut state, &mut body)?;
+            emit_owned_return_expr(val_expr, 0, expect_string, &ctx, &mut state, &mut body)?;
             body.push(';');
         }
     }

@@ -72,7 +72,7 @@
 | # | Crate 名称 | Rust Edition | 外部依赖约束 | 核心架构职责 |
 | :-: | :--- | :---: | :--- | :--- |
 | 1 | `gift-kernel-checker` | `2024` | `serde`, `serde_json` | Wall 2 独立可信计算基（TCB）：验证 `GFC1 v2` `GfcProofDag` 证明 DAG，无条件拒绝 `GfcRule::TrustHole` |
-| 2 | `gift-vm` | `2024` | `serde`, `serde_json` | 确定性寄存器字节码虚拟机：加权燃料计量（`wcf_upper`）、受检 `i128` 算术、`VmOutcome::{Halted, OutOfFuel, ArithmeticOverflow, PcOutOfBounds}` |
+| 2 | `gift-vm` | `2024` | `serde`, `serde_json` | 确定性寄存器字节码虚拟机（**严格非生产热路径**，仅承担 3 项限定职责：亚 50ms 开发/热重载沙盒、差分编译器预言机、确定性 DST/`GFTREC01` 重放；详见 §4.5）：加权燃料计量（`wcf_upper`）、受检 `i128` 算术、`VmOutcome::{Halted, OutOfFuel, ArithmeticOverflow, PcOutOfBounds}` |
 | 3 | `gift-codec` | `2024` | **零外部依赖（纯 `std`）** | 规范确定性 `GFCBOR1` 线协议编解码器、DoS 边界限流（`CodecLimits`）、永久墓碑（Tombstone）模式演化校验器 |
 | 4 | `gift-numerics` | `2024` | **零外部依赖（纯 `std`）** | 精确十进制 `Decimal<S>`、复式记账守恒（`transfer_double_entry`）、位级全序 `TotalF64Bits` 与 $\mathbb{Z}^7$ SI 量纲代数 |
 | 5 | `gift-security` | `2024` | **零外部依赖（纯 `std`）** | Mode 3 信息流控制（`check_ifc_tini`）、观测安全脱敏（`obs_safe_emit`）、多租户强制行级隔离（`eval_rls_plan`） |
@@ -115,8 +115,8 @@ Gift v1.0 强制实施 **Single-Spine Typed HIR（`SemanticProjectIR`）** 架�
          |        └── Pass 6: exhaustiveness_and_conservation_spec (Maranget + invariants)
          |
          +---> (4) 单主干多端投影（全部消费同一 SemanticProjectIR）
-                  ├── [Backend A] gift-vm 字节码降级 (spine_stage6_vm)
-                  ├── [Backend B] Rust-0 零分配/证明擦除代码生成 (spine_stage6_rust0)
+                  ├── [Backend A] gift-vm 字节码降级 (spine_stage6_vm — 仅限非生产热路径 3 项职责)
+                  ├── [Backend B] 全三区 Rust 2024 原生代码生成 (Zone A = Rust-0 / Zone B = Safe Std+Async Rust 2024 / Zone C = Host Rust 2024 + FFI)
                   ├── [Backend C] 6 轴 24 图工程图谱投影 (graph_projector)
                   ├── [Backend D] API 文档生成 (doc_generator -> Markdown + HTML)
                   ├── [Backend E] 规范格式化 (formatter + TriviaMap)
@@ -141,13 +141,19 @@ Gift v1.0 强制实施 **Single-Spine Typed HIR（`SemanticProjectIR`）** 架�
 
 Gift v1.0 通过编译期强制执行的 **3-Zone 选择性控制模型**（定义于 `crates/gift-v1-frontend/src/zone_c_ffi_gate.rs` 的 `ExecutionZone` 枚举），在核心业务逻辑、分布式编排与外部宿主 FFI 之间建立不可逾越的物理与类型防火墙。
 
-### 4.1 三区语义定义与能力矩阵
+### 4.1 三区语义定义、全三区 Rust 2024 编译目标与能力矩阵
 
-| 区域标识 | 枚举变体 | 模块归属 | 内存与运行约束 | FFI / `unsafe` 策略 | 确定性要求 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Zone A** | `ExecutionZone::ZoneACoreM0` | `core_m0` | `#![no_std]`、零堆分配、目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例）、双缓冲 `&mut StepScratch` | **严禁**任何 `extern` / `unsafe` / 裸指针 / 外部 I/O | 逐比特强确定性（位级可复现） |
-| **Zone B** | `ExecutionZone::ZoneBDistM2` | `dist_m2` | 托管持久化 CPS（`PersistedCps`）、Saga/Belnap 凭证账本、代数效应处理器 | **严禁**直接调用 FFI 或 `unsafe`；所有外部效应须经类型化端口与幂等凭证 | 重放确定性（Replay-Deterministic，支持 DST 注入故障） |
-| **Zone C** | `ExecutionZone::ZoneCFfiHost` | `app_host` (`HostAdapter`) | 宿主适配层：隔离第三方 Rust crate、OS/网络/数据库驱动、C ABI | **唯一允许**受控 `HostAdapterContract` 桥接的区域；表层 ABI 仍禁止暴露 `*const`/`*mut` 裸指针 | 边界收敛：所有外部输入标为 `TaintedIngress`，异常由 `catch_unwind` 截断 |
+**全三区原生编译定律**：Gift 的 **全部 3 个执行区（Zone A / Zone B / Zone C）在生产路径均直接编译为原生 Rust 2024 代码**，由 `rustc --edition 2024` 编译为目标机器码执行，生产热路径 **MUST NOT** 落入字节码解释执行：
+
+- **Zone A = `Rust-0`**（`#![no_std]`、零堆分配、证明擦除、目标派生静态栈界）；
+- **Zone B = `Safe Std/Async Rust 2024`**（安全标准库与异步 Rust 2024，承载 `PersistedCps`、Saga/Belnap 凭证账本与代数效应处理器，零 `unsafe`、零直接 FFI）；
+- **Zone C = `Host Rust 2024 + FFI`**（宿主 Rust 2024 与受控 `HostAdapterContract` FFI 桥接层，强制入站污点净化与 `catch_unwind` 防火墙）。
+
+| 区域标识 | 枚举变体 | 模块归属 | Rust 2024 编译目标 | 内存与运行约束 | FFI / `unsafe` 策略 | 确定性要求 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Zone A** | `ExecutionZone::ZoneACoreM0` | `core_m0` | **Rust-0**（`#![no_std]` 零分配 Rust 2024） | `#![no_std]`、零堆分配、目标派生静态栈界（`<= target.thread_stack_bytes / 4` + `gift.toml [limits.core_m0]`，嵌入式默认 `16 KiB` 仅作档位示例）、双缓冲 `&mut StepScratch` | **严禁**任何 `extern` / `unsafe` / 裸指针 / 外部 I/O | 逐比特强确定性（位级可复现） |
+| **Zone B** | `ExecutionZone::ZoneBDistM2` | `dist_m2` | **Safe Std/Async Rust 2024**（安全标准库/异步 Rust 2024） | 托管持久化 CPS（`PersistedCps`）、Saga/Belnap 凭证账本、代数效应处理器 | **严禁**直接调用 FFI 或 `unsafe`；所有外部效应须经类型化端口与幂等凭证 | 重放确定性（Replay-Deterministic，支持 DST 注入故障） |
+| **Zone C** | `ExecutionZone::ZoneCFfiHost` | `app_host` (`HostAdapter`) | **Host Rust 2024 + FFI**（宿主 Rust 2024 + 受控 FFI） | 宿主适配层：隔离第三方 Rust crate、OS/网络/数据库驱动、C ABI | **唯一允许**受控 `HostAdapterContract` 桥接的区域；表层 ABI 仍禁止暴露 `*const`/`*mut` 裸指针 | 边界收敛：所有外部输入标为 `TaintedIngress`，异常由 `catch_unwind` 截断 |
 
 ### 4.2 `HostAdapterContract` 与零污染定理（Zero-Contamination Theorem）
 
@@ -175,6 +181,14 @@ Gift v1.0 通过编译期强制执行的 **3-Zone 选择性控制模型**（定�
 
 - **单向依赖与零逆向污染**：自举编译器内部依赖流 **MUST** 保持 `app_host (Zone C) -> dist_m2 (Zone B) -> core_m0 (Zone A)` 单向无环；Zone A 核验逻辑 **MUST NOT** 反向依赖 Zone B 增量缓存或 Zone C 外部求解器实现，外部 SMT 输出仅可作为待检 `GFC1 v2` 证书递交至 Zone A 的 Wall 2 核验器。
 - **阶段映射与落地追溯**：各编译阶段到 `EB-2` 分区的具体映射见 [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) **§1.6**；v0.1 阶段最小可运行纵向主干的逐项验收标准见 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md)。
+
+### 4.5 `gift-vm` 的精确 3 项非生产热路径职责（Non-Production-Hotpath Roles）
+
+由于全三区生产产物均直接编译至原生 Rust 2024（`Zone A = Rust-0`、`Zone B = Safe Std/Async Rust 2024`、`Zone C = Host Rust 2024 + FFI`），确定性字节码虚拟机 `gift-vm` **MUST NOT** 进入任何生产热路径，其架构职责严格限定于以下 **3 项非生产热路径角色**：
+
+1. **亚 50ms 开发与热重载沙盒（Sub-50ms Dev/Hot-Reload Sandbox）**：在本地开发、交互式验证与热重载循环中绕过原生链接开销，以加权燃料计量（`wcf_upper`）与受检 `i128` 算术提供亚 50ms 级安全沙盒执行反馈。
+2. **差分编译器预言机（Differential Compiler Oracle）**：作为独立于 `LLVM`/`Cranelift` 的第三参考执行器，与原生 Rust 2024 编译产物执行三路差分编译校验（DDC）及模糊测试比对，捕获降级、优化器或后端代码生成偏差。
+3. **确定性 DST 与 `GFTREC01` 重放引擎（Deterministic DST / `GFTREC01` Replay）**：支撑确定性模拟测试（DST）与 `GFTREC01` 录制轨迹的逐指令、逐比特确定性重放、故障注入及可复现根因取证。
 
 ---
 
@@ -425,7 +439,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 | **P3** | **七律代码布局、物理归位与永恒语义命名（`L1`–`L7`）**（7-Law Code Layout, Placement & Timeless Naming）：严格执行变化轴拆解（L1）、信任域/Feature 隔离（L2）、产测物理分离（L3）、目录直接 `.rs` 扇出 `<= 16`（L4）、模块路径 100% 双向闭合（L5）、机械棘轮（L6）与永恒语义命名（L7：`ws39_legacy_rs_ceiling = 0`，零非 ASCII 路径，零历史代号前缀与 `parts/` 碎片目录）。 | 本文档 **§13 (`L1`–`L7`)**、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) `[code_layout]`、[`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) (`WS-39`) | **Check 9、Check 11、Check 13、Check 16、Check 27** |
 | **P4** | **极小 Wall 2 可信计算基与 11/11 零 Panic 安全防线**（Minimal Wall 2 TCB & 11/11 Zero-Panic Security）：`gift-verifier` 锁定 `{syn, sha2}` 极小依赖与纯 SHA-256 闭环（零 `TrustHole`）；全部 **11/11** 工作区 Crate 强制 `#![forbid(unsafe_code)]` 与零 Panic 防线（`zero_panic_crates = 11`），非 Wasm 源码禁止 `#[allow(...)]` 属性（`forbid_non_wasm_allow_attr = true`），库代码禁止标准输出打印宏（`forbid_lib_stdout_macros = true`）。 | [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)、[`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json)、本文档 **§2.2、§4、§9.2** | **Check 18、Check 21、Check 25、Check 28** |
 | **P5** | **确定性集合、五律依赖治理与可复现供应链**（Deterministic Collections, 5-Rule Dependency Governance & Reproducible Supply Chain）：编译与分析热路径唯一允许 `BTreeMap`/`BTreeSet`（禁用 `HashMap`/`HashSet` 迭代）；核心确定性 Crate 严格无环分层；全仓强制执行 **5-Rule Dependency Governance（`D1`–`D5`）**：(**D1**) 100% `[workspace.dependencies]` SSOT 继承（成员 Crate 零硬编码外部版本号）、(**D2**) 最新稳定且兼容 MSRV 的版本基线（`Rust 1.100.0`、`Lean 4.36.0`、`syn 3.0.10`、`sha2 0.11.2`、`blake3 1.8.8`、`tokio 1.54.1`、`clap 4.6.10`）、(**D3**) 零未使用/幽灵工作区依赖（Zero Unused/Phantom Workspace Dependencies）、(**D4**) 严格 Wall 2 TCB `{syn, sha2}` 隔离（`wall2_allowed_deps = ["sha2", "syn"]`）、(**D5**) `deny.toml` 许可/安全通告/撤回包（license/advisory/yanked）锁定与低资源可复现构建证明——由 **Check 29** 机械强制执行。 | [`deny.toml`](../../deny.toml)、[`Cargo.toml`](../../Cargo.toml)、[`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml) (`[dependency_governance]`)、[`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) (`WS-41`/`WS-42`)、本文档 **§2.3、§6、§10** | **Check 15、Check 17、Check 25、Check 29** |
-| **P6** | **Lean 4 证明极简主义与 7 域严格无环 DAG**（Lean 4 Proof Minimalism & 7-Domain Acyclic DAG）：`proofs/lean4/` 全部叶模块保持零 `sorry`、零自定义公理与 7 域严格无环 DAG；锚定 `Gift68_TargetDerivedSyntaxQuotient.lean`（核心定理 `universal_target_derived_syntax_optimality`），确保 Lean 4 形式化模型与 Rust 编译器核心常量、操作码及目标派生静态栈界律保持逐项机械等价。 | [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)、[`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)、`Gift68_TargetDerivedSyntaxQuotient.lean`（`universal_target_derived_syntax_optimality`）、[`scripts/verify_lean_zero_sorry.sh`](../../scripts/verify_lean_zero_sorry.sh) | **Check 14、Check 20、Check 23** |
+| **P6** | **Lean 4 证明极简主义与 7 域严格无环 DAG**（Lean 4 Proof Minimalism & 7-Domain Acyclic DAG）：`proofs/lean4/` 全部叶模块保持零 `sorry`、零自定义公理与 7 域严格无环 DAG；锚定 `Gift68_TargetDerivedSyntaxQuotient.lean`（核心定理 `universal_target_derived_syntax_optimality` 及 **Universal `Quotient` Completeness Theorems**：`quotientFactor_bijective`、`eliminable_iff_in_kernel`、`no_strictly_smaller_faithful_syntax`、`universal_quotient_dominates_all_faithful_languages`）与 `Gift64_Grand16CellAndParetoMasterTheorem.lean`（`g21_universal_quotient_completeness`），确保 Lean 4 形式化模型与 Rust 编译器核心常量、操作码及目标派生静态栈界律保持逐项机械等价。 | [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)、[`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)、[`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean)、[`Gift64_Grand16CellAndParetoMasterTheorem.lean`](../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean)（`g21_universal_quotient_completeness`）、[`scripts/verify_lean_zero_sorry.sh`](../../scripts/verify_lean_zero_sorry.sh) | **Check 14、Check 20、Check 23** |
 | **P7** | **WS-43 零垃圾测试与全链路一致性验证**（WS-43 Zero-Junk-Test & Full-Chain Conformance）：正向示例与负向测试物理隔离、单一 CLI 集成测试入口与零垃圾断言上限（`ws43_junk_assertions_ceiling = 0`）；严禁纯 `.contains()` 代码生成断言、盲 `.is_err()` 负向断言与表演式门禁，强制语义级可执行与三路差分一致性校验。 | [`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md) (`R-TEST-01..06`)、[`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) (`WS-40`/`WS-43`) | **Check 10、Check 12、Check 28** |
 | **P8** | **单一诊断与开发者体验真源**（Single Diagnostics & DX SSOT）：全仓诊断码、修复提示与 SARIF/LSP 语义契约唯一收口于 `docs/spec/ref/diagnostics.json`；严禁未闭合 `Pending` 诊断、双语混杂诊断与非公开级夸张措辞，保证人类与 AI 工具链一致体验。 | [`docs/spec/ref/diagnostics.json`](../spec/ref/diagnostics.json)、[`M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md) | **Check 6、Check 22、Check 26** |
 | **P9** | **薄三视图信息架构与单仓零丢失**（Thin 3-View IA & Single-Monorepo Zero-Loss）：严格实施 `thin-3-view` 与至多 12 个单一主权权威域（`docs/DOMAIN_OWNERSHIP.toml`），并坚守单仓零丢失策略（24 张原生 `<svg>`、全量 Lean 4 模块、规范与活跃/替代 ADR 全部留存仓内），实现零断链、零孤儿文档与零本机路径泄露。 | [`DOMAIN_OWNERSHIP.toml`](../DOMAIN_OWNERSHIP.toml)、[`GOVERNANCE.md`](../../GOVERNANCE.md)、本文档 **§5、§11** | **Check 3、Check 5、Check 7、Check 12、Check 14、Check 20、Check 24** |

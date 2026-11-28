@@ -123,13 +123,39 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                 return;
             }
 
-            if ctx.erasure_enabled
-                && matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod)
-                && let Some(budget) = ctx.erased_budget.as_deref_mut()
-                && budget.div_zero > 0
-            {
-                budget.div_zero -= 1;
-                ctx.erased_in_stmt = true;
+            if ctx.erasure_enabled && matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod) {
+                let proven_div_safe =
+                    if let Some((r_lo, r_hi)) = eval_ir_expr_interval(rhs, ctx.ranges)
+                        && (r_lo > 0 || r_hi < 0)
+                    {
+                        if let Some((l_lo, _)) = eval_ir_expr_interval(lhs, ctx.ranges) {
+                            !(l_lo == i128::MIN && r_lo <= -1 && r_hi >= -1)
+                        } else {
+                            r_lo > 0 || r_hi < -1
+                        }
+                    } else if let Some(budget) = ctx.erased_budget.as_deref_mut()
+                        && budget.div_zero > 0
+                    {
+                        budget.div_zero -= 1;
+                        true
+                    } else {
+                        false
+                    };
+                if proven_div_safe {
+                    ctx.erased_in_stmt = true;
+                } else {
+                    let checked_method = match op {
+                        BinOp::CheckedDiv => "checked_div",
+                        _ => "checked_rem",
+                    };
+                    out.push('(');
+                    emit_p1_ir_expr(lhs, ctx, out);
+                    let _ = write!(out, ").{checked_method}(");
+                    emit_p1_ir_expr(rhs, ctx, out);
+                    out.push_str(").unwrap_or_else(__gift_cold_arith_overflow)");
+                    *ctx.used_cold_overflow = true;
+                    return;
+                }
             }
             let op_str = match op {
                 BinOp::CheckedAdd | BinOp::Add => "+",
@@ -366,6 +392,21 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     out.push_str("; // proof-erased by Wall 2\n");
                 } else {
                     out.push_str(";\n");
+                }
+                if ctx.erasure_enabled {
+                    if let Some((lo, hi)) = eval_ir_expr_interval(value, &local_ranges) {
+                        local_ranges.insert(
+                            name.clone(),
+                            VerifiedRange {
+                                var: name.clone(),
+                                min: lo,
+                                max: hi,
+                                proof_cert_id: "wall2-local".to_owned(),
+                            },
+                        );
+                    } else {
+                        local_ranges.remove(name);
+                    }
                 }
             }
             Stmt::For {
@@ -658,8 +699,11 @@ fn emit_p1_program_to_rust0_internal(
             let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
         }
         let ordered_fields = reorder_ir_record_fields_with_plan(
+            &rec.name,
             &rec.fields,
             &ir_index.type_layouts,
+            &erasure_plan.verified_ranges,
+            &erasure_plan.recursive_boxed_fields,
             erasure_plan.enable_layout_opt,
             rec_plan,
         );
@@ -717,16 +761,17 @@ fn emit_p1_program_to_rust0_internal(
         } else {
             let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
         }
-        let ordered_states = reorder_ir_design_states_with_plan(
-            &design.states,
-            &ir_index.type_layouts,
-            erasure_plan.enable_layout_opt,
-            design_plan,
-        );
         let design_ranges_for_state = erasure_plan
             .design_ranges
             .get(&design.name)
             .unwrap_or(&erasure_plan.verified_ranges);
+        let ordered_states = reorder_ir_design_states_with_plan(
+            &design.states,
+            &ir_index.type_layouts,
+            design_ranges_for_state,
+            erasure_plan.enable_layout_opt,
+            design_plan,
+        );
         if erasure_plan.enable_layout_opt
             || erasure_plan.cache_aligned_designs.contains(&design.name)
         {

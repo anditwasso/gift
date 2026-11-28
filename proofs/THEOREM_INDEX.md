@@ -1,7 +1,7 @@
 <!-- AUTO-GENERATED HEADER & COUNTS by scripts/gen_ssot_projections.py — DO NOT EDIT COUNTS MANUALLY -->
 # Gift 形式化定理与规范追溯索引
 
-> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **69** 个 Lean 4 叶子证明模块、**1463** 条形式化定理/引理（`1463` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
+> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **69** 个 Lean 4 叶子证明模块、**1477** 条形式化定理/引理（`1477` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
 
 本索引建立 `proofs/lean4/` 下全部 69 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。其中 `Gift59`–`Gift64` 的主要定理均在无限可行语言设计空间（$\forall L$）上基于形式化不可能性下界与选择性控制（Selective Control）约束证明，主定理不包含有限比较评分表。
 
@@ -10,13 +10,13 @@
 | 验证域 | 聚合模块 | 模块数量 | 定理数 | 覆盖规范范围 |
 | :--- | :--- | :---: | :---: | :--- |
 | Core | [`Gift/Core.lean`](lean4/Gift/Core.lean) | 14 | 327 | `SPEC-M1`, `SPEC-M2`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
-| Frontend | [`Gift/Frontend.lean`](lean4/Gift/Frontend.lean) | 10 | 234 | `SPEC-M1`, `SPEC-M6`, `SPEC-M7`, `SPEC-CONST-00` |
+| Frontend | [`Gift/Frontend.lean`](lean4/Gift/Frontend.lean) | 10 | 247 | `SPEC-M1`, `SPEC-M6`, `SPEC-M7`, `SPEC-CONST-00` |
 | Semantics | [`Gift/Semantics.lean`](lean4/Gift/Semantics.lean) | 13 | 259 | `SPEC-M1`, `SPEC-M2`, `SPEC-M3`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
 | Distributed | [`Gift/Distributed.lean`](lean4/Gift/Distributed.lean) | 9 | 224 | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
 | Security | [`Gift/Security.lean`](lean4/Gift/Security.lean) | 7 | 112 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
 | Wall2 | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 8 | 176 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
-| Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 8 | 131 | `SPEC-M1..M8`, `SPEC-CONST-00` |
-| **合计** | [`Gift.lean`](lean4/Gift.lean) | **69** | **1463** | **全规范闭环覆盖** |
+| Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 8 | 132 | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| **合计** | [`Gift.lean`](lean4/Gift.lean) | **69** | **1477** | **全规范闭环覆盖** |
 
 ## 1. Core（核心演算、所有权与类型论基础，14 模块，327 定理）
 
@@ -37,7 +37,7 @@
 | 59 | [`Gift59_ParetoOptimalityFoundations`](lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean) | 18 | `G-20` 多目标 Pareto 偏序理论、选择性控制（Selective Control）约束下的无限可行设计空间全域 Pareto 最优性（`giftOptimal_universal_pareto_optimal`）与无可行支配者定理（`giftOptimal_no_feasible_dominator`） | `SPEC-M1..M8`, `SPEC-CONST-00` |
 | -- | [`SharedKernelIr`](lean4/Gift/Core/SharedKernelIr.lean) | 30 | `SharedKernelIr` 形式化证明模块 | `SPEC-M1..M8` |
 
-## 2. Frontend（前端文法、推断与局部性契约，10 模块，234 定理）
+## 2. Frontend（前端文法、推断与局部性契约，10 模块，247 定理）
 
 | 编号 | 模块名称 | 定理数 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :---: | :--- | :--- |
@@ -50,7 +50,7 @@
 | 51 | [`Gift51_FinalFrontendSyntaxProof`](lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean) | 10 | 冻结前端语法闭环与无损格式化往返定理 | `SPEC-M7` |
 | 56 | [`Gift56_Complete44LL1AndShannonProof`](lean4/Gift/Frontend/Gift56_Complete44LL1AndShannonProof.lean) | 23 | 44 产生式 LL(1) 完备性与语法编码 Shannon 熵下界 | `SPEC-M7`, `SPEC-CONST-00` |
 | 60 | [`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`](lean4/Gift/Frontend/Gift60_Hop1_SurfaceSyntaxParetoAndFullChain.lean) | 35 | Hop 1 表面语法全链（`G-01` LL(1) 唯一性、`G-02` 繁化保义与作用域卫生、`G-03` 六构造基底不可约完备性、`G-04` 基于 LL(1) 预测与正交基底维度下界的全域 $\forall L$ Pareto 最优性 `hop1_g04_pareto_optimal`） | `SPEC-M7`, `SPEC-CONST-00` |
-| 68 | [`Gift68_TargetDerivedSyntaxQuotient`](lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) | 29 | `Gift68_TargetDerivedSyntaxQuotient` 形式化证明模块 | `SPEC-M1..M8` |
+| 68 | [`Gift68_TargetDerivedSyntaxQuotient`](lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) | 42 | `Gift68_TargetDerivedSyntaxQuotient` 形式化证明模块 | `SPEC-M1..M8` |
 
 ## 3. Semantics（效应、数据代数与编译降级语义，13 模块，259 定理）
 
@@ -109,7 +109,7 @@
 | 66 | [`Gift66_OptimizerAndLspSoundness`](lean4/Gift/Wall2/Gift66_OptimizerAndLspSoundness.lean) | 14 | `Gift66_OptimizerAndLspSoundness` 形式化证明模块 | `SPEC-M1..M8` |
 | 67 | [`Gift67_SemanticLiftingAndSourceMapSoundness`](lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean) | 18 | `Gift67_SemanticLiftingAndSourceMapSoundness` 形式化证明模块 | `SPEC-M1..M8` |
 
-## 7. Integration（跨特性与端到端全栈融合，8 模块，131 定理）
+## 7. Integration（跨特性与端到端全栈融合，8 模块，132 定理）
 
 | 编号 | 模块名称 | 定理数 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :---: | :--- | :--- |
@@ -119,7 +119,7 @@
 | 52 | [`Gift52_ParadigmSeamAndControlClosure`](lean4/Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean) | 14 | 跨范式边界（命令式/函数式/分布式/验证）与控制流闭环 | `SPEC-M1..M8` |
 | 55 | [`Gift55_Grand16CellCompositionalFusion`](lean4/Gift/Integration/Gift55_Grand16CellCompositionalFusion.lean) | 9 | 16 单元正交矩阵组合融合总定理 | `SPEC-M1..M8`, `SPEC-CONST-00` |
 | 58 | [`Gift58_UnifiedV3ClosureAndSoundness`](lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean) | 15 | `G-18` ADR-071 统一 v3 闭环健全性（`Outcome4` 重试安全、`with_lease` 提前退出线性清理、`Qual` 安全格非干涉、名义货币与 SI 量纲隔离、`while ... decreases` 良基终止性） | `SPEC-M1`, `SPEC-M2`, `SPEC-M5`, `SPEC-M8` |
-| 64 | [`Gift64_Grand16CellAndParetoMasterTheorem`](lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) | 10 | 16 单元四跳全链（`G-01`–`G-16`）+ `G-17`（`Gift48`）+ `G-18`（`Gift58`）+ `G-20`（`Gift59`）全域 Pareto 联合主定理（`all_16_cells_formally_proved`、`all_4_hops_and_global_pareto_optimal`、`grand_16cell_full_chain_and_pareto_master`） | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| 64 | [`Gift64_Grand16CellAndParetoMasterTheorem`](lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) | 11 | 16 单元四跳全链（`G-01`–`G-16`）+ `G-17`（`Gift48`）+ `G-18`（`Gift58`）+ `G-20`（`Gift59`）全域 Pareto 联合主定理（`all_16_cells_formally_proved`、`all_4_hops_and_global_pareto_optimal`、`grand_16cell_full_chain_and_pareto_master`） | `SPEC-M1..M8`, `SPEC-CONST-00` |
 | 65 | [`Gift65_Rust0SpeedPareto`](lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean) | 16 | `Gift65_Rust0SpeedPareto` 形式化证明模块 | `SPEC-M1..M8` |
 
 ## 8. 16 单元四跳全链与全域 Pareto 主定理追溯表（`G-01`–`G-20`）

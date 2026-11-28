@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{BinOp, Block, Expr, FnDecl, Span, Stmt};
 
-use super::analysis::{collect_assigned_vars_block, collect_assigned_vars_expr, is_nonzero_const_int};
+use super::analysis::{
+    collect_assigned_vars_block, collect_assigned_vars_expr, is_expr_pure, is_nonzero_const_int,
+};
 use super::P1MirOptimizationReport;
 
 // ============================================================================
@@ -16,7 +18,7 @@ use super::P1MirOptimizationReport;
 // ============================================================================
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct ValueId(u32);
+struct ValueId(u64);
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum GvnKey {
@@ -50,8 +52,8 @@ fn is_commutative_binop(op: BinOp) -> bool {
 
 #[derive(Debug, Clone)]
 struct GvnState {
-    next_id: u32,
-    next_temp: u32,
+    next_id: u64,
+    next_temp: u64,
     var_to_vn: BTreeMap<String, ValueId>,
     expr_to_vn: BTreeMap<GvnKey, ValueId>,
     vn_to_leader: BTreeMap<ValueId, String>,
@@ -76,23 +78,30 @@ impl GvnState {
 
     fn fresh_id(&mut self) -> ValueId {
         let id = ValueId(self.next_id);
-        self.next_id += 1;
+        self.next_id = self.next_id.saturating_add(1);
         id
     }
 
     fn fresh_temp_name(&mut self) -> String {
         let name = format!("__gvn_{}", self.next_temp);
-        self.next_temp += 1;
+        self.next_temp = self.next_temp.saturating_add(1);
         name
     }
 
     fn valid_leader(&self, vn: ValueId) -> Option<String> {
-        let leader = self.vn_to_leader.get(&vn)?;
-        if self.var_to_vn.get(leader).copied() == Some(vn) {
-            Some(leader.clone())
-        } else {
-            None
+        if let Some(leader) = self.vn_to_leader.get(&vn)
+            && self.var_to_vn.get(leader).copied() == Some(vn)
+        {
+            return Some(leader.clone());
         }
+        // Deterministic BTreeMap fallback: if the primary leader was reassigned,
+        // select the lexicographically smallest in-scope alias still holding `vn`.
+        for (var, &cur_vn) in &self.var_to_vn {
+            if cur_vn == vn {
+                return Some(var.clone());
+            }
+        }
+        None
     }
 
     fn invalidate_var(&mut self, name: &str) {
@@ -121,6 +130,18 @@ impl GvnState {
             .entry(vn)
             .or_insert_with(|| name.to_string());
     }
+}
+
+fn wrap_hoisted_temps(expr: &mut Expr, hoisted_temps: Vec<Stmt>) {
+    if hoisted_temps.is_empty() {
+        return;
+    }
+    let orig = std::mem::replace(expr, Expr::IntLit(0));
+    *expr = Expr::Block(Block {
+        stmts: hoisted_temps,
+        tail: Some(Box::new(orig)),
+        span: Span::zero(),
+    });
 }
 
 fn gvn_expr(
@@ -159,7 +180,7 @@ fn gvn_expr(
             let (vn, hit) = state.intern_key(key);
             if hit && let Some(leader) = state.valid_leader(vn) {
                 *expr = Expr::Var(leader);
-                *eliminated += 1;
+                *eliminated = eliminated.saturating_add(1);
             }
             vn
         }
@@ -169,7 +190,7 @@ fn gvn_expr(
             let (vn, hit) = state.intern_key(key);
             if hit && let Some(leader) = state.valid_leader(vn) {
                 *expr = Expr::Var(leader);
-                *eliminated += 1;
+                *eliminated = eliminated.saturating_add(1);
             }
             vn
         }
@@ -192,8 +213,8 @@ fn gvn_expr(
             if hit {
                 if let Some(leader) = state.valid_leader(vn) {
                     *expr = Expr::Var(leader);
-                    *eliminated += 1;
-                } else {
+                    *eliminated = eliminated.saturating_add(1);
+                } else if is_expr_pure(expr, pure_fns) {
                     let temp = state.fresh_temp_name();
                     state.bind_var(&temp, vn);
                     let orig = std::mem::replace(expr, Expr::Var(temp.clone()));
@@ -203,7 +224,7 @@ fn gvn_expr(
                         value: orig,
                         span: Span::zero(),
                     });
-                    *eliminated += 1;
+                    *eliminated = eliminated.saturating_add(1);
                 }
             }
             vn
@@ -215,7 +236,7 @@ fn gvn_expr(
             let (vn, hit) = state.intern_key(key);
             if hit && let Some(leader) = state.valid_leader(vn) {
                 *expr = Expr::Var(leader);
-                *eliminated += 1;
+                *eliminated = eliminated.saturating_add(1);
             }
             vn
         }
@@ -226,12 +247,12 @@ fn gvn_expr(
                 let fvn = gvn_expr(fexpr, state, pure_fns, hoisted_temps, eliminated);
                 field_vns.push((fname.clone(), fvn));
             }
-            field_vns.sort_by(|a, b| a.0.cmp(&b.0));
+            field_vns.sort();
             let key = GvnKey::RecordLit(ty, field_vns);
             let (vn, hit) = state.intern_key(key);
             if hit && let Some(leader) = state.valid_leader(vn) {
                 *expr = Expr::Var(leader);
-                *eliminated += 1;
+                *eliminated = eliminated.saturating_add(1);
             }
             vn
         }
@@ -245,7 +266,7 @@ fn gvn_expr(
                 let (vn, hit) = state.intern_key(key);
                 if hit && let Some(leader) = state.valid_leader(vn) {
                     *expr = Expr::Var(leader);
-                    *eliminated += 1;
+                    *eliminated = eliminated.saturating_add(1);
                 }
                 vn
             } else {
@@ -273,6 +294,7 @@ fn gvn_expr(
                 &mut then_temps,
                 eliminated,
             );
+            wrap_hoisted_temps(then_expr, then_temps);
 
             let mut else_state = state.clone();
             else_state.next_id = then_state.next_id;
@@ -285,6 +307,7 @@ fn gvn_expr(
                 &mut else_temps,
                 eliminated,
             );
+            wrap_hoisted_temps(else_expr, else_temps);
 
             state.next_id = else_state.next_id;
             state.next_temp = else_state.next_temp;
@@ -310,6 +333,7 @@ fn gvn_expr(
                     &mut arm_temps,
                     eliminated,
                 );
+                wrap_hoisted_temps(&mut arm.body, arm_temps);
                 state.next_id = arm_state.next_id;
                 state.next_temp = arm_state.next_temp;
                 collect_assigned_vars_expr(&arm.body, &mut mutated);

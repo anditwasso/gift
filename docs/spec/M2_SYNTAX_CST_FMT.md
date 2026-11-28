@@ -125,6 +125,41 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 
 **诚实实现边界说明（4 阶段闭环研发管线视角）**：本规范已完成 Stage 1 与 P-1 零重载 22 关键字自举拐点（`16+4+2`）、8 项 Class A 修复及 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 6 项三方双赢优化的规范冻结；Layer 0 机器契约（[grammar.ebnf](./ref/grammar.ebnf)、[tokens.json](./ref/tokens.json)）、Stage 3 前端解析器（`type`/`fn` 零重载、`SH-11` 严格 `LValue` 复合路径写、`SH-16` 构造即正确门禁、`Vault(..base, f: v)` 更新及 `ADR-074` 6 项语法与 CST 恢复节点）及 Stage 4 自动指标快照（[SSOT_METRICS_SNAPSHOT.md](../generated/SSOT_METRICS_SNAPSHOT.md)）的端到端活体断言须待本地执行验证复测确认。
 
+## 7. 22 关键字全称商划分表（`Gift68` Universal Quotient Partition）
+
+依据 [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md) §1.2 确立的 **`Rust-0` 五零词源与三区 Rust 2024 目标层级**（`Zone A = Rust-0`、`Zone B = Safe Std/Async Rust 2024`、`Zone C = Full Host Rust 2024 + FFI`），以及 [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) 形式化的全称商判据（Universal `Quotient` Criterion，`eliminable_iff_in_kernel`：一项表层语法构件可无损消去，当且仅当其落入观测等价核 $\ker(\text{obsBehavior})$ 且条件熵 $H(x \mid \text{AST}, \partial) = 0$，即属于可由目标契约确定性派生的机械税），Gift 表层的全部 **22 个关键字（16 全局 + 4 上下文 + 2 循环作用域）** 严格划分为以下两个互斥集合，且**可派生机械税关键字余额严格为 `0`**：
+
+- **集合 A · 不可约 `ObsQuotient` / Rice 语义基（15 个：12 全局 + 3 上下文）**：不落入 $\ker(\text{obsBehavior})$（`eliminable_iff_in_kernel = false`），直接对应 `Gift68` 六维 `SelectiveControlCoord`（`domainType`、`effectRow`、`failureChannel`、`declarativeSpec`、`stateTransition`、`zoneBoundary`）或 `Gift41`/`Gift61` 停机与 Rice 不可判定边界，删除任一项都将导致严格的可观测语义损失；
+- **集合 B · 联合 `O1..O8` LL(1) / 人机 / LLM 消歧保留词（7 个：4 全局 + 1 上下文 + 2 循环作用域）**：在纯语义编码层面原则上可脱糖归约至集合 A，但经 `Gift60`、[`ADR-067`](../adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)、[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 联合目标向量 `O1..O8` 证明，保留该 7 词是维持 0 冲突 LL(1)（`O3`）、严格 MDL 拐点（`O2`）与人机/LLM 零认知翻转（`O1`）的最小必要消歧集；
+- **集合 C · 目标可派生机械税关键字（0 个）**：`Gift68` 的全部 9 类机械税（`lifetime` `'a`、`borrowMode` `&`/`&mut`、`asyncColor` `async`/`await`、`turbofish` `::<T>`、`autoTraitBound`、`bitwidthPack`、`stackFraming`、`wireTagNumber`、`proofPlumbing`）与 9 项冗余关键字（`pub`/`let`/`var`/`if`/`while`/`decreases`/`with_lease`/`return`/`as`）均已被商映射彻底消去。
+
+| # | 关键字 | 词法层级 | 商划分归属 | `eliminable_iff_in_kernel` 判定依据与 `SelectiveControlCoord` / `O1..O8` 角色 |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | `type` | 全局（1/16） | **不可约 `ObsQuotient` 基** | `domainType` + `stateTransition`：独占记录、和类型 ADT 与有状态实体声明（P-1 零重载），界定数据结构与状态空间形态 |
+| 2 | `fn` | 全局（2/16） | **不可约 `ObsQuotient` 基** | `domainType` + `effectRow`：独占顶层函数、实体方法与 `port` 操作签名，承载可执行映射与效应行边界 |
+| 3 | `port` | 全局（3/16） | **不可约 `ObsQuotient` 基** | `zoneBoundary` + `effectRow`：声明 Zone C 外部世界能力与 FFI 防火墙接口，将非可信宿主效应与 `Rust-0` 核物理隔离 |
+| 4 | `unit` | 全局（4/16） | **不可约 `ObsQuotient` 基** | `domainType`：声明编译期可消去的物理量纲（$\mathbb{Z}^k$）与 ISO-4217 货币维度，静态阻断跨量纲混算错误 |
+| 5 | `bind` | 全局（5/16） | **联合 `O1..O8` 消歧保留** | `O2`/`O3` LL(1) 消歧：统一引导顶层显式无通配导入与局部不可变绑定，在零 `import`/`let`/`as` 下保持 $k=1$ 无歧义解析 |
+| 6 | `always` | 全局（6/16） | **不可约 `ObsQuotient` / Rice 基** | `declarativeSpec`：单状态全局不变式；由 Rice 定理，非平凡状态谓词无法从实现代码自动判定，须由人类显式宣告 |
+| 7 | `keep` | 全局（7/16） | **不可约 `ObsQuotient` / Rice 基** | `declarativeSpec` + `stateTransition`：双状态守恒与帧不变式（`old(...)`），刻画跨状态迁移守恒律，无法由编译器自动合成 |
+| 8 | `never` | 全局（8/16） | **联合 `O1..O8` 消歧保留** | `O1`/`O2` 人机/LLM 消歧（`ADR-067` `P-3`）：语义可脱糖为 `always !(P)`，保留为直接禁令不变式以消除德摩根取反认知失误 |
+| 9 | `when` | 全局（9/16） | **不可约 `ObsQuotient` 基** | `stateTransition`：条件控制流分支与 `match` 守卫，区分两条不可合并的可观测执行路径 |
+| 10 | `else` | 全局（10/16） | **联合 `O1..O8` 消歧保留** | `O3` LL(1) 消歧：作为 `when ... else` 与 `check ... else` 的确定性分支分隔符，消除 `FIRST/FOLLOW` 冲突并保证值级分支完备 |
+| 11 | `check` | 全局（11/16） | **联合 `O1..O8` 消歧保留** | `O1`/`O2`/`O3` 消歧：语义可脱糖为 `when !(c) { diverge }`，强制 `else` 分支为 `Never` $\bot$（含 `.Variant` 简写），消除深层嵌套与 `return` |
+| 12 | `match` | 全局（12/16） | **不可约 `ObsQuotient` 基** | `domainType` + `failureChannel`：和类型 ADT 与四态 `Outcome<T, E>` 的完备模式解构，承担可观测分支完备性基 |
+| 13 | `for` | 全局（13/16） | **不可约 `ObsQuotient` 基** | `stateTransition`：Zone A 全停机约束下的唯一有界迭代原语，统一集合遍历与良基秩条件循环 |
+| 14 | `decide` | 全局（14/16） | **不可约 `ObsQuotient` / 诚实停机基** | `declarativeSpec` + `failureChannel`：表达式级未决类型化空洞 `decide("reason")`，显式升级外部主权并驱动四级证据格单调降级 |
+| 15 | `true` | 全局（15/16） | **不可约 `ObsQuotient` 基** | `domainType`：布尔真值原子字面量，与 `false` 构成最小二元可观测真值基 |
+| 16 | `false` | 全局（16/16） | **不可约 `ObsQuotient` 基** | `domainType`：布尔假值原子字面量，与 `true` 构成最小二元可观测真值基 |
+| 17 | `in` | 上下文（1/4） | **联合 `O1..O8` 消歧保留** | `O3` LL(1) 消歧：仅在 `for pat in xs` 头上下文生效，以 $k=1$ 零冲突区分集合遍历与良基循环 `for cond by rank`，不占全局标识符空间 |
+| 18 | `by` | 上下文（2/4） | **不可约 `ObsQuotient` / Rice 基** | `declarativeSpec`：引导 `for cond by rank` 良基终止秩与 `always/keep/never ... by Path` 证明策略；停机秩受停机问题制约无法普遍自动合成 |
+| 19 | `within` | 上下文（3/4） | **不可约 `ObsQuotient` 基** | `failureChannel` + `zoneBoundary`：声明截止时长或燃料预算域，静态返回四态恢复格 `Outcome<T, E>`，决定超时/取消可观测语义 |
+| 20 | `round` | 上下文（4/4） | **不可约 `ObsQuotient` 基** | `domainType`：显式锁定确定性十进制舍入模式（`HalfEven`/`Floor`/`Ceil`/`Trunc`，见 `TRAP-6`），不同模式产生严格不同的数值观测结果 |
+| 21 | `break` | 循环作用域（1/2） | **联合 `O1..O8` 消歧保留** | `O1`/`O2` 有界循环早退消歧（`SH-15`）：类型为 `Never` $\bot$，仅限 `for` 体内；以更低 MDL 表达队列/BFS 早停而无需引入无界 `while` |
+| 22 | `continue` | 循环作用域（2/2） | **联合 `O1..O8` 消歧保留** | `O1`/`O2` 有界循环步进消歧（`SH-15`）：类型为 `Never` $\bot$，仅限 `for` 体内；消除循环体深层条件嵌套并维持扁平结构化控制流 |
+
+> **商划分收口核验**：`15`（不可约 `ObsQuotient` / Rice 基）+ `7`（联合 `O1..O8` LL(1)/人机/LLM 消歧保留）+ `0`（可派生机械税）= **`22` 关键字（`16 + 4 + 2`）**，与 [`tokens.json`](./ref/tokens.json) 及 [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean) 的零机械税全称最优定理完全一致。
+
 ## 知识图谱关联边
 - `[depends_on]` $\to$ [SPEC-M1 词法物理层](./M1_LEXER_PHYSICAL.md)
 - `[refines]` $\to$ [grammar.ebnf 机器可读文法](./ref/grammar.ebnf)
@@ -136,5 +171,6 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 - `[references]` $\to$ [SSOT_METRICS_SNAPSHOT.md 实测指标快照](../generated/SSOT_METRICS_SNAPSHOT.md)
 - `[references]` $\to$ [docs/adr/superseded/ 取代裁决归档](../adr/superseded/)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`
+- `[proves]` $\to$ [`Gift68_TargetDerivedSyntaxQuotient.lean`](../../proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean)
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/frontend/unified_cst.rs`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/fuzzers/final_paradigm_checker.rs`
