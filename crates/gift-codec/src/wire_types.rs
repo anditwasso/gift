@@ -23,7 +23,7 @@ pub const MAGIC_GFC1: &[u8; 4] = b"GFC1";
 /// Wire magic for Salsa incremental module interface summaries (`GFI1 v2`).
 pub const MAGIC_GFI1: &[u8; 4] = b"GFI1";
 
-/// Wire magic for bidirectional source-map span tables (`GFTSPAN1`).
+/// Wire magic for bidirectional source-map span tables (`GFTSPAN2`; symbol alias `MAGIC_GFTSPAN1` retained for compatibility).
 pub const MAGIC_GFTSPAN1: &[u8; 8] = b"GFTSPAN2";
 
 /// Wire magic for deterministic canonical CBOR envelopes (`GFCBOR1\0`).
@@ -64,7 +64,7 @@ pub enum WireFormatKind {
     Gfc1,
     /// Salsa incremental module interface (`GFI1`).
     Gfi1,
-    /// Bidirectional source-map span table (`GFTSPAN1`).
+    /// Bidirectional source-map span table (`GFTSPAN2`; variant `GftSpan1` retained for compatibility).
     GftSpan1,
     /// Deterministic canonical CBOR envelope (`GFCBOR1\0`).
     Gfcbor1,
@@ -147,13 +147,12 @@ impl WireFormatKind {
     #[must_use]
     pub const fn integrity_hash(self) -> Option<CanonicalHashAlgorithm> {
         match self {
-            Self::Gfc1 | Self::GftAgl01 => Some(CanonicalHashAlgorithm::Sha256),
-            Self::Gfi1
-            | Self::GftSpan1
-            | Self::Gfcbor1
-            | Self::GftRec01
-            | Self::Gfvm1
-            | Self::Gfcas2 => Some(CanonicalHashAlgorithm::Blake3),
+            Self::Gfc1 | Self::Gfi1 | Self::GftSpan1 | Self::GftAgl01 => {
+                Some(CanonicalHashAlgorithm::Sha256)
+            }
+            Self::Gfcbor1 | Self::GftRec01 | Self::Gfvm1 | Self::Gfcas2 => {
+                Some(CanonicalHashAlgorithm::Blake3)
+            }
             Self::Gfcp => None,
         }
     }
@@ -201,7 +200,7 @@ pub const DOMAIN_TAG_10: &[u8] = b"GIFT:GFI1:FILE:V1\0";
 /// Domain 11: offline sysroot manifest digest.
 pub const DOMAIN_TAG_11: &[u8] = b"GIFT:SYSROOT:V1\0";
 
-// Non-TCB runtime, cache, and simulation domain tags (12..22, BLAKE3).
+// Non-TCB runtime, cache, and simulation domain tags (12..22, BLAKE3; except Domain 18 `GFTSPAN2` which is TCB SHA-256).
 /// Domain 12: `PersistedCps` `schema_hash`.
 pub const DOMAIN_TAG_12: &[u8] = b"GIFT:CPS:SCHEMA:V1\0";
 /// Domain 13: `GSP2` `frame_blake3`.
@@ -214,7 +213,7 @@ pub const DOMAIN_TAG_15: &[u8] = b"GIFT:CAUSAL:NODE:V1\0";
 pub const DOMAIN_TAG_16: &[u8] = b"GIFT:MONO:KEY:V1\0";
 /// Domain 17: Reproducible `build_hash`.
 pub const DOMAIN_TAG_17: &[u8] = b"GIFT:BUILD:V1\0";
-/// Domain 18: `GFTSPAN1` `file_blake3`.
+/// Domain 18: `GFTSPAN2` `file_sha256` (TCB SHA-256).
 pub const DOMAIN_TAG_18: &[u8] = b"GIFT:GFTSPAN2:FILE:V1\0";
 /// Domain 19: Proof cache lookup key.
 pub const DOMAIN_TAG_19: &[u8] = b"GIFT:PCACHE:KEY:V1\0";
@@ -576,9 +575,9 @@ impl fmt::Display for CanonicalEvidenceLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u16)]
 pub enum CanonicalSchemaVersion {
-    /// Schema version 1 (`GFCBOR1`, `GFTSPAN1`, `GFTREC01`, `GFCP`, `GFTAGL01`, `GFVM1`).
+    /// Schema version 1 (`GFCBOR1`, `GFTREC01`, `GFCP`, `GFTAGL01`, `GFVM1`).
     V1 = 1,
-    /// Schema version 2 (`GFC1 v2`, `GFI1 v2`, `GFCAS2`).
+    /// Schema version 2 (`GFC1 v2`, `GFI1 v2`, `GFTSPAN2`, `GFCAS2`).
     V2 = 2,
 }
 
@@ -806,6 +805,48 @@ mod wire_types_unit_tests {
         assert_eq!(unique.len(), 22);
         assert_eq!(sha256_count, 12);
         assert_eq!(blake3_count, 10);
+
+        // Domain 18 (GFTSPAN2) and WireFormatKind::integrity_hash() parity checks.
+        let dom18 = CANONICAL_DOMAIN_REGISTRY[17];
+        assert_eq!(dom18.id, 18);
+        assert_eq!(dom18.tag, DOMAIN_TAG_18);
+        assert_eq!(dom18.tag, b"GIFT:GFTSPAN2:FILE:V1\0");
+        assert_eq!(dom18.algorithm, CanonicalHashAlgorithm::Sha256);
+        assert_eq!(dom18.purpose, "GFTSPAN2 file_sha256");
+
+        assert_eq!(
+            WireFormatKind::Gfc1.integrity_hash(),
+            Some(CanonicalHashAlgorithm::Sha256)
+        );
+        assert_eq!(
+            WireFormatKind::Gfi1.integrity_hash(),
+            Some(CanonicalHashAlgorithm::Sha256)
+        );
+        assert_eq!(
+            WireFormatKind::GftSpan1.integrity_hash(),
+            Some(CanonicalHashAlgorithm::Sha256)
+        );
+        assert_eq!(
+            WireFormatKind::GftAgl01.integrity_hash(),
+            Some(CanonicalHashAlgorithm::Sha256)
+        );
+        assert_eq!(
+            WireFormatKind::Gfcbor1.integrity_hash(),
+            Some(CanonicalHashAlgorithm::Blake3)
+        );
+        assert_eq!(
+            WireFormatKind::GftRec01.integrity_hash(),
+            Some(CanonicalHashAlgorithm::Blake3)
+        );
+        assert_eq!(
+            WireFormatKind::Gfvm1.integrity_hash(),
+            Some(CanonicalHashAlgorithm::Blake3)
+        );
+        assert_eq!(
+            WireFormatKind::Gfcas2.integrity_hash(),
+            Some(CanonicalHashAlgorithm::Blake3)
+        );
+        assert_eq!(WireFormatKind::Gfcp.integrity_hash(), None);
     }
 
     #[test]

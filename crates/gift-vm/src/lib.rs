@@ -9,7 +9,7 @@
         clippy::indexing_slicing
     )
 )]
-// @spec(SPEC-M4)
+//! @spec(SPEC-M4)
 
 //! `gift-vm`: Register-based typed bytecode VM with weighted fuel metering,
 //! checked integer arithmetic, bounded linear memory, deterministic `GFVM1`

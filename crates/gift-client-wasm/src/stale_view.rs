@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// @spec(SPEC-M6)
+//! @spec(SPEC-M6)
 //! 4-state `StaleView<E>` state machine (`Fresh` / `Submitting` / `StaleConflict` / `Recovered`)
 //! and deterministic deduplicating idempotency tokens (`#![no_std]`).
 

@@ -10,7 +10,7 @@
     )
 )]
 #![deny(missing_debug_implementations)]
-// @spec(SPEC-M4)
+//! @spec(SPEC-M4)
 
 //! Gift Security Core (`gift-security`)
 //!

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// @spec(SPEC-M6)
+//! @spec(SPEC-M6)
 //! Zero-allocation input and invariant validator sharing exact semantics with the backend (`#![no_std]`).
 
 /// Deterministic validation error codes shared with the backend `gift-core`.

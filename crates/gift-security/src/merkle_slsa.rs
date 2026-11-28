@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
-// @spec(SPEC-M4)
+//! @spec(SPEC-M4)
 //! SLSA L4 Domain-Separated SHA-256 Merkle Tree Inclusion Proofs
 //! and Content-Addressed Artifact Binding (`GFCAS2`).
 //!

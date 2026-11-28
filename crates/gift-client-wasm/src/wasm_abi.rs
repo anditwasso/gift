@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// @spec(SPEC-M6)
+//! @spec(SPEC-M6)
 //! Minimal zero-allocation Wasm C-ABI export layer (no `wasm-bindgen`, keeping artifacts < 16 KiB).
 //!
 //! # Target Soundness Gating & Linear Channel Hardening (RT-12)

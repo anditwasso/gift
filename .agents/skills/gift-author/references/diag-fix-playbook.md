@@ -1,6 +1,6 @@
 # Gift Diagnostic Fix Playbook
 
-Maps each diagnostic prefix family (`E-LEX`, `E-PAR`/`E-SYN`, `E-CHK` checker family `E-TYP`/`E-EFF`/`E-INV`/`E-VER`, `E-W2`, `E-SEC`) to its exact failure boundary and minimal repair action. Always verify codes against `docs/spec/ref/diagnostics.json`.
+Maps each diagnostic prefix family (`E-LEX`, `E-PAR`/`E-SYN`, `E-CHK` checker family `E-TYP`/`E-EFF`/`E-INV`/`E-VER`, `E-W2`, `E-SEC`) to its exact failure boundary and minimal repair action. Always verify codes against `docs/spec/ref/diagnostics.json` (zero-pending closure enforced by `scripts/check_ssot.py` `Check 26`, part of the `28/28` SSOT & 10-Pillar gate alongside `Check 27–28` and [`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../../docs/architecture/ARCHITECTURE_STANDARD.md) Sections 13–14).
 
 ## 1. `E-LEX` (Lexical & Physical Input Layer)
 
@@ -43,7 +43,7 @@ Maps each diagnostic prefix family (`E-LEX`, `E-PAR`/`E-SYN`, `E-CHK` checker fa
 | `E-W2-CALL-CYCLE` | Direct or mutual recursion in Zone A `core_m0`. | Refactor to a bounded `for` loop over a fixed capacity. |
 | `E-W2-ASYNC` / `E-W2-ASYNC-FORBIDDEN` | Async/await construct emitted in Zone A kernel. | Keep Zone A synchronous; confine async orchestration to Zone B/C. |
 | `E-W2-UNKNOWN-TYPE-SIZE` | External or opaque type without known static stack footprint. | Replace with a concrete fixed-size Zone A type or pass across a Zone C `port` boundary. |
-| `E-MEM-STACK-OVERFLOW` | Estimated Zone A stack frame exceeds `16 KiB` (`CORE_M0_MAX_STACK_BYTES`). | Reduce local buffer sizes or split oversized structs into smaller bounded views. |
+| `E-MEM-STACK-OVERFLOW` | Estimated Zone A stack frame exceeds the target-derived stack bound (`<= target.thread_stack_bytes / 4` via `gift.toml [limits.core_m0]` / `TargetStackPolicy`, default `16 KiB` ceiling). | Reduce local buffer sizes or split oversized structs into smaller bounded views. |
 
 ## 5. `E-SEC` (Security, IFC, Constant-Time & Zone C Firewall)
 

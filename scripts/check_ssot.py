@@ -145,11 +145,26 @@ ZERO_PANIC_DENY_CRATES: Tuple[str, ...] = (
     "gift-runtime-ledger",
     "gift-cli",
 )
+ZERO_PANIC_3LINT_CRATES: Tuple[str, ...] = (
+    "gift-v1-frontend",
+)
 REQUIRED_CORE_DENY_LINTS: Tuple[str, ...] = (
     "clippy::unwrap_used",
+    "clippy::expect_used",
     "clippy::panic",
     "clippy::indexing_slicing",
 )
+REQUIRED_FRONTEND_DENY_LINTS: Tuple[str, ...] = (
+    "clippy::unwrap_used",
+    "clippy::expect_used",
+    "clippy::panic",
+)
+RE_JUNK_ASSERT = re.compile(
+    r"\bassert!\s*\(\s*true\s*\)|\bassert_eq!\s*\(\s*(-?\d+)\s*,\s*\1\s*\)"
+)
+RE_ALLOW_ATTR = re.compile(r"#!?\[\s*allow\s*\(")
+RE_STDIO_MACRO = re.compile(r"\b(?:println|eprintln|dbg)!\s*\(")
+RE_CFG_TEST_ATTR = re.compile(r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 REQUIRED_DENY_TOML_SECTIONS: Tuple[str, ...] = (
     "advisories",
     "licenses",
@@ -1520,8 +1535,15 @@ def check_25_world_standard_code_and_supply_chain_ratchet(
     name = "World-Standard Code & Supply-Chain Ratchet"
     violations: List[str] = []
 
-    # 25a. Verify all 9 non-frontend/CLI crates deny unwrap_used, panic, and indexing_slicing.
-    for crate in ZERO_PANIC_DENY_CRATES:
+    # 25a. Verify all 11/11 workspace crates enforce zero-panic deny lints:
+    # 10 crates on full 4-lint (unwrap_used, expect_used, panic, indexing_slicing)
+    # plus gift-v1-frontend on 3-lint (unwrap_used, expect_used, panic).
+    crate_lint_specs: List[Tuple[str, Tuple[str, ...]]] = [
+        (crate, REQUIRED_CORE_DENY_LINTS) for crate in ZERO_PANIC_DENY_CRATES
+    ] + [
+        (crate, REQUIRED_FRONTEND_DENY_LINTS) for crate in ZERO_PANIC_3LINT_CRATES
+    ]
+    for crate, required_lints in crate_lint_specs:
         lib_rel = f"crates/{crate}/src/lib.rs"
         lib_path = root / lib_rel
         if not lib_path.is_file():
@@ -1535,7 +1557,7 @@ def check_25_world_standard_code_and_supply_chain_ratchet(
                 cleaned = tok.strip()
                 if cleaned:
                     denied_lints.add(cleaned)
-        missing_lints = [lint for lint in REQUIRED_CORE_DENY_LINTS if lint not in denied_lints]
+        missing_lints = [lint for lint in required_lints if lint not in denied_lints]
         if missing_lints:
             violations.append(
                 f"[25a] {lib_rel} missing deny(...) lints: {', '.join(missing_lints)}"
@@ -1608,8 +1630,9 @@ def check_25_world_standard_code_and_supply_chain_ratchet(
             f"(ceiling {FRONTEND_DIAGRAMS_MAX_RS})"
         )
 
+    total_zp_crates = len(ZERO_PANIC_DENY_CRATES) + len(ZERO_PANIC_3LINT_CRATES)
     summary = (
-        f"{len(ZERO_PANIC_DENY_CRATES)} zero-panic crates lints, "
+        f"{total_zp_crates}/11 zero-panic crates lints ({len(ZERO_PANIC_DENY_CRATES)}x4+{len(ZERO_PANIC_3LINT_CRATES)}x3), "
         f"{len(CORE_DETERMINISTIC_CRATES)} core crates layering, deny.toml, "
         f"fuzzers={fuzzer_rs_count}/{FRONTEND_FUZZERS_MAX_RS}, "
         f"diagrams={diagram_rs_count}/{FRONTEND_DIAGRAMS_MAX_RS} "
@@ -1809,6 +1832,306 @@ def check_27_code_layout_placement_and_naming_ratchet(
     return CheckResult(27, name, not violations, summary, violations)
 
 
+
+def _strip_rust_comments_and_strings(src: str) -> str:
+    """Strip Rust // comments, nested /* */ comments, char literals, and string/raw-string literals.
+
+    Preserves newline counts so line numbers remain exact for violation reporting.
+    """
+    out: List[str] = []
+    i = 0
+    n = len(src)
+    while i < n:
+        c = src[i]
+        # Line comment
+        if c == "/" and i + 1 < n and src[i + 1] == "/":
+            nl = src.find("\n", i + 2)
+            if nl == -1:
+                break
+            out.append("\n")
+            i = nl + 1
+            continue
+        # Nested block comment
+        if c == "/" and i + 1 < n and src[i + 1] == "*":
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if src[i] == "/" and i + 1 < n and src[i + 1] == "*":
+                    depth += 1
+                    i += 2
+                elif src[i] == "*" and i + 1 < n and src[i + 1] == "/":
+                    depth -= 1
+                    i += 2
+                else:
+                    if src[i] == "\n":
+                        out.append("\n")
+                    i += 1
+            continue
+        # Raw string literal: r#"..."#, br#"..."#, cr#"..."#
+        if c in ("r", "b", "c"):
+            j = i
+            if c in ("b", "c") and j + 1 < n and src[j + 1] == "r":
+                j += 1
+            if src[j] == "r":
+                prev_ok = (i == 0) or not (src[i - 1].isalnum() or src[i - 1] == "_")
+                if prev_ok:
+                    k = j + 1
+                    while k < n and src[k] == "#":
+                        k += 1
+                    if k < n and src[k] == '"':
+                        hashes = k - (j + 1)
+                        k += 1
+                        end_delim = '"' + ("#" * hashes)
+                        out.append('""')
+                        while k < n:
+                            if src.startswith(end_delim, k):
+                                k += len(end_delim)
+                                break
+                            if src[k] == "\n":
+                                out.append("\n")
+                            k += 1
+                        i = k
+                        continue
+        # Byte/C string literal: b"..." or c"..."
+        if c in ("b", "c") and i + 1 < n and src[i + 1] == '"':
+            prev_ok = (i == 0) or not (src[i - 1].isalnum() or src[i - 1] == "_")
+            if prev_ok:
+                i += 1
+                c = '"'
+        # Normal string literal
+        if c == '"':
+            out.append('""')
+            i += 1
+            while i < n:
+                ch = src[i]
+                if ch == "\\":
+                    if i + 1 < n and src[i + 1] == "\n":
+                        out.append("\n")
+                    i += 2
+                    continue
+                if ch == '"':
+                    i += 1
+                    break
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+        # Character literal (distinguish from Rust lifetimes like 'a / 'static)
+        if c == "'":
+            if i + 2 < n and src[i + 1] == "\\":
+                k = i + 3
+                while k < n and k <= i + 12 and src[k] != "'" and src[k] != "\n":
+                    k += 1
+                if k < n and src[k] == "'":
+                    out.append("''")
+                    i = k + 1
+                    continue
+            elif i + 2 < n and src[i + 2] == "'" and src[i + 1] != "\n":
+                out.append("''")
+                i += 3
+                continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _strip_cfg_test_items(code: str) -> str:
+    """Remove #[cfg(test)] items (e.g. mod tests { ... }) while preserving newline counts."""
+    if "cfg" not in code:
+        return code
+    out: List[str] = []
+    pos = 0
+    n = len(code)
+    while pos < n:
+        m = RE_CFG_TEST_ATTR.search(code, pos)
+        if m is None:
+            out.append(code[pos:])
+            break
+        out.append(code[pos:m.start()])
+        start_skip = m.start()
+        i = m.end()
+        brace_depth = 0
+        bracket_depth = 0
+        found_body = False
+        while i < n:
+            ch = code[i]
+            if ch == "[" and brace_depth == 0:
+                bracket_depth += 1
+            elif ch == "]" and brace_depth == 0 and bracket_depth > 0:
+                bracket_depth -= 1
+            elif bracket_depth == 0:
+                if ch == "{":
+                    brace_depth += 1
+                    found_body = True
+                elif ch == "}":
+                    if brace_depth > 0:
+                        brace_depth -= 1
+                        if brace_depth == 0 and found_body:
+                            i += 1
+                            break
+                elif ch == ";" and brace_depth == 0:
+                    i += 1
+                    break
+            i += 1
+        out.append("\n" * code[start_skip:i].count("\n"))
+        pos = i
+    return "".join(out)
+
+
+def check_28_ws43_zero_junk_test_hygiene_and_conformance_ratchet(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "WS-43 Zero-Junk-Test, Hygiene & Full-Chain Conformance Ratchet"
+    violations: List[str] = []
+
+    # 28a. Verify [world_standards] exists in docs/DOMAIN_OWNERSHIP.toml
+    dom_path = root / "docs/DOMAIN_OWNERSHIP.toml"
+    has_world_standards = False
+    if not dom_path.is_file():
+        violations.append("[28a] missing docs/DOMAIN_OWNERSHIP.toml")
+    else:
+        dom_text = rc.read_text(dom_path)
+        if tomllib is not None:
+            try:
+                dom_data = tomllib.loads(dom_text)
+                ws_tbl = dom_data.get("world_standards")
+                if isinstance(ws_tbl, dict) and len(ws_tbl) > 0:
+                    has_world_standards = True
+                else:
+                    violations.append(
+                        "[28a] docs/DOMAIN_OWNERSHIP.toml missing non-empty [world_standards] table"
+                    )
+            except Exception as exc:
+                violations.append(f"[28a] failed to parse docs/DOMAIN_OWNERSHIP.toml: {exc}")
+        else:
+            if re.search(r"^\s*\[world_standards\]\s*(?:#.*)?$", dom_text, re.M):
+                has_world_standards = True
+            else:
+                violations.append("[28a] docs/DOMAIN_OWNERSHIP.toml missing [world_standards] table")
+
+    # 28b, 28c, 28e: Single-pass Rust scan across crates/**/*.rs
+    scanned_all_rs = 0
+    scanned_prod_allow = 0
+    scanned_lib_stdio = 0
+    junk_count = 0
+    allow_count = 0
+    stdio_count = 0
+
+    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
+        if not rel.startswith("crates/"):
+            continue
+        scanned_all_rs += 1
+        raw = rc.read_text(rs_path)
+        clean = _strip_rust_comments_and_strings(raw)
+
+        # 28b. Zero assert!(true) or assert_eq!(N, N) junk assertions across ALL crates/**/*.rs
+        if "assert" in clean:
+            for m in RE_JUNK_ASSERT.finditer(clean):
+                ln = clean.count("\n", 0, m.start()) + 1
+                junk_count += 1
+                violations.append(f"[28b] junk assertion in {rel}:{ln}: {m.group(0)}")
+
+        parts = rel.split("/")
+        if len(parts) < 4 or parts[2] != "src":
+            continue
+
+        fname = rs_path.name
+        is_test_only_file = (
+            fname == "tests.rs"
+            or fname.endswith("_tests.rs")
+            or "/tests/" in rel
+            or "/tests_internal/" in rel
+        )
+        non_test = _strip_cfg_test_items(clean) if not is_test_only_file else ""
+
+        # 28c. Zero #[allow( or #![allow( in non-test production code across crates/*/src/**/*.rs
+        # (excluding crates/gift-client-wasm/src/wasm_abi.rs)
+        if not is_test_only_file and rel != "crates/gift-client-wasm/src/wasm_abi.rs":
+            scanned_prod_allow += 1
+            if "allow" in non_test:
+                for m in RE_ALLOW_ATTR.finditer(non_test):
+                    ln = non_test.count("\n", 0, m.start()) + 1
+                    allow_count += 1
+                    line_txt = non_test.splitlines()[ln - 1].strip()[:90]
+                    violations.append(f"[28c] forbidden allow attribute in {rel}:{ln}: {line_txt}")
+
+        # 28e. Zero non-test println!/eprintln!/dbg! in non-CLI library .rs files
+        crate_name = parts[1]
+        is_excluded_stdio = (
+            crate_name == "gift-cli"
+            or fname in ("main.rs", "tests.rs")
+            or fname.endswith("_tests.rs")
+            or "/tests/" in rel
+            or "/tests_internal/" in rel
+            or "/fuzzers/" in rel
+        )
+        if not is_excluded_stdio:
+            scanned_lib_stdio += 1
+            if "!" in non_test:
+                for m in RE_STDIO_MACRO.finditer(non_test):
+                    ln = non_test.count("\n", 0, m.start()) + 1
+                    stdio_count += 1
+                    line_txt = non_test.splitlines()[ln - 1].strip()[:90]
+                    violations.append(f"[28e] forbidden stdio macro in {rel}:{ln}: {line_txt}")
+
+    if scanned_all_rs == 0:
+        violations.append("[28b] scan guard failed: 0 .rs files found under crates/")
+    if scanned_prod_allow == 0:
+        violations.append("[28c] scan guard failed: 0 production .rs files scanned under crates/*/src/")
+    if scanned_lib_stdio == 0:
+        violations.append("[28e] scan guard failed: 0 non-CLI library .rs files scanned")
+
+    # 28d. Verify tests/conformance/lean_rust_golden_vectors.json and conformance_e2e.rs wiring
+    gv_rel = "tests/conformance/lean_rust_golden_vectors.json"
+    gv_path = root / gv_rel
+    gv_ok = False
+    if not gv_path.is_file():
+        violations.append(f"[28d] missing golden vectors file: {gv_rel}")
+    else:
+        gv_raw = rc.read_text(gv_path)
+        try:
+            gv_data = json.loads(gv_raw)
+            if not isinstance(gv_data, (dict, list)) or len(gv_data) == 0:
+                violations.append(f"[28d] {gv_rel} must be a non-empty JSON object or array")
+            else:
+                missing_vecs = [
+                    tok for tok in ("GFC1", "TargetStackPolicy", "GFTSPAN2") if tok not in gv_raw
+                ]
+                if missing_vecs:
+                    violations.append(
+                        f"[28d] {gv_rel} missing required vector markers: {', '.join(missing_vecs)}"
+                    )
+                else:
+                    gv_ok = True
+        except Exception as exc:
+            violations.append(f"[28d] {gv_rel} invalid JSON: {exc}")
+
+    e2e_rel = "crates/gift-cli/tests/integration/conformance_e2e.rs"
+    e2e_path = root / e2e_rel
+    e2e_ok = False
+    if not e2e_path.is_file():
+        violations.append(f"[28d] missing conformance E2E test file: {e2e_rel}")
+    else:
+        e2e_raw = rc.read_text(e2e_path)
+        if "ui_pass_and_fail_corpus_conformance" not in e2e_raw:
+            violations.append(
+                f"[28d] {e2e_rel} does not wire ui_pass_and_fail_corpus_conformance"
+            )
+        else:
+            e2e_ok = True
+
+    summary = (
+        f"world_standards={'ok' if has_world_standards else 'missing'}, "
+        f"junk_asserts={junk_count}/{scanned_all_rs}rs, "
+        f"prod_allows={allow_count}/{scanned_prod_allow}rs, "
+        f"lib_stdio={stdio_count}/{scanned_lib_stdio}rs, "
+        f"conformance_e2e={'ok' if (gv_ok and e2e_ok) else 'fail'} "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(28, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     cache = RepoCache(root)
@@ -1840,6 +2163,7 @@ def main() -> int:
         check_25_world_standard_code_and_supply_chain_ratchet,
         check_26_zero_pending_diagnostics_closure,
         check_27_code_layout_placement_and_naming_ratchet,
+        check_28_ws43_zero_junk_test_hygiene_and_conformance_ratchet,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]

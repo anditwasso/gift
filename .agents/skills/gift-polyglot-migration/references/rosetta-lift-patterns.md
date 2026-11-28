@@ -1,6 +1,6 @@
 # Rosetta 等价映射表与不可静默丢弃语义清单
 
-本参考手册定义 Rust、Go、TypeScript、Python 与 C/C++ 到 Gift P-1 零重载 22 关键字表层（`16` 全局 + `4` 上下文 + `2` 循环域；禁 `;`、`/*`、`@`、`?.`；禁 `pub`/`let`/`var`/`if`/`while`/`decreases`/`with_lease`/`return`/`as`）的确定性映射规则与不可静默丢弃红线。
+本参考手册定义 Rust、Go、TypeScript、Python 与 C/C++ 到 Gift P-1 零重载 22 关键字表层（`16` 全局 + `4` 上下文 + `2` 循环域；禁 `;`、`/*`、`@`、`?.`；禁 `pub`/`let`/`var`/`if`/`while`/`decreases`/`with_lease`/`return`/`as`）的确定性映射规则与不可静默丢弃红线，并遵守 [`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../../docs/architecture/ARCHITECTURE_STANDARD.md) 第 13–14 节（`L7` 永恒语义命名律 + 10-Pillar 宪法）及 `scripts/check_ssot.py` `28/28`（含 `Check 27–28`）。
 
 ## 1. 五语言到 Gift P-1 22 词等价映射表
 

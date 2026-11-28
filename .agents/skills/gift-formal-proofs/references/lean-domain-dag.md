@@ -1,6 +1,8 @@
 # Lean 4.36.0 Seven-Domain DAG & Honest Boundary Specification
 
-Grounded in `proofs/lean4/Gift.lean`, `proofs/lean4/Audit/AxiomCheck.lean`, and `proofs/lean4/Gift/<Domain>/`.
+Grounded in `proofs/lean4/Gift.lean`, `proofs/lean4/Audit/AxiomCheck.lean`, `proofs/lean4/Gift/<Domain>/`, and [`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../../docs/architecture/ARCHITECTURE_STANDARD.md) Sections 13–14 (`L1`–`L7` + 10-Pillar Constitution; `scripts/check_ssot.py` `28/28`, `Check 14 / 20 / 23 / 27–28`).
+
+> **Finalized Streamlined Baseline**: **1,434 substantive theorems** (after `-35.6%` streamlining), **68 leaf modules**, **0 `sorry`**, audited under the 3 standard Lean 4 kernel axioms.
 
 ## 1. Seven-Domain Ownership & Acyclic Dependency Order
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/gift-lang/gift/schemas/shadow-corpus.schema.json",
   "title": "Gift Differential Shadow Oracle Corpus Input",
-  "description": "Input corpus schema for `giftc compare-repo <corpus_json> [--json]`, aligned with `ShadowCorpusInput` in `crates/gift-cli/src/cmd/interop_lifter_cmds.rs` and `ShadowCase`/`DefectCategory`/`CodeMetricComparison` in `crates/gift-v1-frontend/src/codegen/p1_differential_shadow_oracle.rs`.",
+  "description": "Input corpus schema for `giftc compare-repo <corpus_json> [--json]`, aligned with `ShadowCorpusInput` in `crates/gift-cli/src/cmd/interop_lifter_cmds.rs` and `ShadowCase`/`DefectCategory`/`CodeMetricComparison` in `crates/gift-v1-frontend/src/codegen/opt/differential_shadow_oracle.rs`.",
   "type": "object",
   "additionalProperties": false,
   "required": [

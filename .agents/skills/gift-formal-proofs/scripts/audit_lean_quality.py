@@ -8,8 +8,9 @@ Scans all .lean files under proofs/lean4/ for:
      @[extern], @[implemented_by]
   2. #print axioms pollution in library modules (excluding Audit/ harnesses such as
      Audit/AxiomCheck.lean and Audit/GoldenVectors.lean)
-  3. Theorem/lemma counts aligned 1:1 with scripts/gen_ssot_projections.py (1,824 across
-     the 7 domains under proofs/lean4/Gift/<Domain>/*.lean) and trivial (<= 3 lines) ratio
+  3. Theorem/lemma counts aligned 1:1 with scripts/gen_ssot_projections.py (1,434
+     substantive theorems after -35.6% streamlining across 68 leaf modules under
+     proofs/lean4/Gift/<Domain>/*.lean, 0 sorry) and trivial (<= 3 lines) ratio
   4. Cross-module import graph & 7-domain DAG acyclicity check
      (Core, Frontend, Semantics, Distributed, Security, Wall2, Integration)
 

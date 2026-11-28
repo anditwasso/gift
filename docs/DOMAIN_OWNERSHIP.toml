@@ -268,3 +268,24 @@ diagrams = [
 tests_internal = []
 forbid_legacy_filename_prefixes = ["p1_", "v1_", "v27_", "omega_"]
 forbid_adhoc_dir_names = ["parts", "workspace_parts"]
+
+[world_standards]
+constitution_ref = "docs/architecture/ARCHITECTURE_STANDARD.md#14-全仓十大世界最优工程支柱总纲与机械棘轮映射10-pillar-engineering-constitution--ratchet-map"
+pillars = [
+  "P1_first_principles_math_zero_loc_caps",
+  "P2_single_spine_zero_parallel_drift",
+  "P3_seven_law_code_layout_timeless_naming",
+  "P4_minimal_wall2_tcb_11_of_11_zero_panic",
+  "P5_deterministic_collections_reproducible_supply_chain",
+  "P6_lean4_proof_minimalism_7domain_acyclic_dag",
+  "P7_ws43_zero_junk_test_full_chain_conformance",
+  "P8_single_diagnostics_dx_ssot",
+  "P9_thin_3view_ia_single_monorepo_zero_loss",
+  "P10_anti_entropy_mechanical_ci_ratchets_1_to_28",
+]
+total_ssot_checks = 28
+zero_panic_crates = 11
+ws39_legacy_rs_ceiling = 0
+ws43_junk_assertions_ceiling = 0
+forbid_non_wasm_allow_attr = true
+forbid_lib_stdout_macros = true

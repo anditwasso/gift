@@ -7,7 +7,7 @@ allowed-tools: Read Write Edit Glob Grep Bash(PYTHONDONTWRITEBYTECODE=1 python3 
 
 # Gift Authoring Skill (`gift-author`)
 
-Author idiomatic, contract-verified `.gift` modules, `tests/ui/fail/` negative fixtures, and four-stage closed-loop `decide("INCIDENT-...")` / `giftc spec-trace` bindings aligned with `ADR-072` / `ADR-074` (P-1 `22 keywords`, `TRAP-1..7`), `docs/DOMAIN_OWNERSHIP.toml` (Thin 3-View 12-domain sovereignty), `TRUST_BOUNDARY.md`, `OPEN_GAPS.md`, sole diagnostic registry `docs/spec/ref/diagnostics.json`, and all **43 World Standards (`WS-01..WS-43`)**.
+Author idiomatic, contract-verified `.gift` modules, `tests/ui/fail/` negative fixtures, and four-stage closed-loop `decide("INCIDENT-...")` / `giftc spec-trace` bindings aligned with `ADR-072` / `ADR-074` (P-1 `22 keywords`, `TRAP-1..7`), `docs/DOMAIN_OWNERSHIP.toml` (Thin 3-View 12-domain sovereignty), `TRUST_BOUNDARY.md`, `OPEN_GAPS.md`, sole diagnostic registry `docs/spec/ref/diagnostics.json`, all **43 World Standards (`WS-01..WS-43`)**, and the finalized **10-Pillar World-Optimal Standard** ([`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../docs/architecture/ARCHITECTURE_STANDARD.md) Sections 13–14: `L1`–`L7` Code Layout & Timeless Naming + 10-Pillar Constitution; `scripts/check_ssot.py` `28/28`, incl. `Check 27–28`).
 
 ## When to Use
 
@@ -48,7 +48,7 @@ Author idiomatic, contract-verified `.gift` modules, `tests/ui/fail/` negative f
 6. **Negative UI Fixtures (`tests/ui/fail/*.gift`)**:
    - Place `//~ ERROR <CODE>` immediately above the offending line and verify `<CODE>` exists in the sole canonical registry `docs/spec/ref/diagnostics.json` (never invent ad-hoc error codes or reference deleted legacy diagnostic JSONs).
 7. **World-Standard Engineering Hard Lines (`WS-39..WS-43`, part of `WS-01..WS-43`)**:
-   - **`WS-39` (Naming Hygiene Ratchet)**: Never introduce `v27_`, `v28_`, `p1_`, `gate\d+`, `omega`, or legacy/versioned prefixes in `.gift` filenames, module names, or UI fixture identifiers.
+   - **`WS-39` & `L7` (Timeless Semantic Naming Ratchet)**: Never introduce `v27_`, `v28_`, `p1_`, `v1_`, `gate\d+`, `omega`, or legacy/versioned prefixes in `.gift` filenames, module names, or UI fixture identifiers (enforced by [`ARCHITECTURE_STANDARD.md`](../../../docs/architecture/ARCHITECTURE_STANDARD.md) Sections 13–14 and `scripts/check_ssot.py` `Check 27–28`, `28/28`).
    - **`WS-40` (Tiered Testing SLA)**: Keep default surface checks and fast UI fixtures sub-second (`just check` runs fast static gates); isolate heavy host `rustc`/fuzzer/DST harnesses behind `#[ignore = "slow: ..."]` and full verification under `just verify`.
    - **`WS-41` (Strict MSRV Rust 1.85 & Zero Warnings)**: Any Rust-0 lowered output or host test harness paired with `.gift` examples must remain compatible with MSRV `1.85` (ban `&& let` chains) and compile cleanly under `-D warnings`.
    - **`WS-42` (Container & CI Low-Resource Build Budget)**: In offline agent sandboxes never invoke `cargo`, `rustc`, `lean`, or `lake`, and always run Python checks with `PYTHONDONTWRITEBYTECODE=1`. On constrained host/CI runners, use isolated `CARGO_TARGET_DIR`, `debug = 0`, `CARGO_INCREMENTAL=0`, and single-threaded execution (`CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1` under `just verify`).

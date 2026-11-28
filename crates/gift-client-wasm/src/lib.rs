@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// @spec(SPEC-M6)
+//! @spec(SPEC-M6)
 #![cfg_attr(all(target_arch = "wasm32", not(test)), no_std)]
 #![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
 #![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]

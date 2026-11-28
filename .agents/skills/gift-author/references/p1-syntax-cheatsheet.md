@@ -1,6 +1,6 @@
 # Gift P-1 Surface Syntax Cheatsheet (22-Keyword 16+4+2)
 
-Aligned with `docs/spec/ref/tokens.json`, `docs/spec/ref/grammar.ebnf`, and `std/*.gift`.
+Aligned with `docs/spec/ref/tokens.json`, `docs/spec/ref/grammar.ebnf`, `std/*.gift`, and the finalized **10-Pillar World-Optimal Standard** ([`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../../docs/architecture/ARCHITECTURE_STANDARD.md) Sections 13–14: `L1`–`L7` Timeless Naming + 10-Pillar Constitution; `scripts/check_ssot.py` `28/28`, `Check 27–28`).
 
 ## 1. The Frozen 22 Keywords (16 + 4 + 2)
 

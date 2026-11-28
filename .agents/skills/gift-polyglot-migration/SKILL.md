@@ -6,7 +6,7 @@ compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkou
 
 # Gift 跨语言存量仓库迁移与语义提升工作流
 
-本技能指导 AI 代理与工程师以**诚实边界、零静默丢弃、分批可审计收敛**的方式，将外部存量 Rust、Go、TypeScript、Python 或 C/C++ 代码库渐进迁移至 Gift `ADR-072`/`ADR-074` 冻结的 **P-1 `22 keywords`（`16 + 4 + 2`）**表层语法（严格规避 `TRAP-1..7`），并全程遵守 **43 项工程合规标准（`WS-01..WS-43`）**。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释，真源锚点为 `docs/DOMAIN_OWNERSHIP.toml`（Thin 3-View 12 域主权）、`TRUST_BOUNDARY.md`、`OPEN_GAPS.md`、唯一诊断注册表 `docs/spec/ref/diagnostics.json`、[`docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](../../../docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md)（`SPEC-LIFT-01`）、[`docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../../../docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）、[`docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../../../docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)（`WS-01..WS-43`）与 [`docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../../../docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)（`R-FORMAL-06`）。
+本技能指导 AI 代理与工程师以**诚实边界、零静默丢弃、分批可审计收敛**的方式，将外部存量 Rust、Go、TypeScript、Python 或 C/C++ 代码库渐进迁移至 Gift `ADR-072`/`ADR-074` 冻结的 **P-1 `22 keywords`（`16 + 4 + 2`）**表层语法（严格规避 `TRAP-1..7`），并全程遵守 **43 项工程合规标准（`WS-01..WS-43`）**。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释，真源锚点为 `docs/DOMAIN_OWNERSHIP.toml`（Thin 3-View 12 域主权）、`TRUST_BOUNDARY.md`、`OPEN_GAPS.md`、唯一诊断注册表 `docs/spec/ref/diagnostics.json`、[`docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](../../../docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md)（`SPEC-LIFT-01`）、[`docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../../../docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）、[`docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../../../docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)（`WS-01..WS-43`）、[`docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../../../docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)（`R-FORMAL-06`）与 [`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../docs/architecture/ARCHITECTURE_STANDARD.md) 第 13–14 节（`L1`–`L7` 代码布局与永恒语义命名律 + 10-Pillar 宪法；`scripts/check_ssot.py` `28/28`，含 `Check 27–28`）。
 
 ## 1. 适用范围与负向排除
 
@@ -40,7 +40,7 @@ compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkou
    - 严格拒绝含 `..`、`\`、`\0`、前导 `/` 或驱动器前缀的路径；跳过符号链接与非普通文件；遵守默认资源配额（最大目录深度 `32` 层、单文件 `4 MiB`、仓库总字节 `256 MiB`、最多 `50,000` 文件、前 `8 KiB` 二进制嗅探）。
 
 ### 2.1 迁移工程硬红线（`WS-39..WS-43`，纳入 `WS-01..WS-43`）
-- **`WS-39`（源码与测试命名卫生棘轮）**：提升产出的 `.gift` 文件、测试固件与锁文件条目严禁新增 `v27_`/`v28_`/`p1_`/`gate\d+`/`omega` 或版本/波次前后缀。
+- **`WS-39` 与 `L7`（永恒语义命名卫生棘轮）**：提升产出的 `.gift` 文件、测试固件与锁文件条目严禁新增 `v27_`/`v28_`/`p1_`/`v1_`/`gate\d+`/`omega` 或版本/波次前后缀（由 [`ARCHITECTURE_STANDARD.md`](../../../docs/architecture/ARCHITECTURE_STANDARD.md) 第 13–14 节与 `scripts/check_ssot.py` `Check 27–28` 机械拦截）。
 - **`WS-40`（测试分层 SLA）**：离线分诊脚本（`scripts/triage_lift_holes.py`）与快速静态门禁（`just check`）须保持秒级反馈；重型 `rustc` 编译对拍、大语料影子测试与 fuzzer 隔离至 `#[ignore = "slow: ..."]` 与完整流水线 `just verify`。
 - **`WS-41`（严格 MSRV Rust 1.85 与零编译告警）**：迁移产出的 Rust-0 候选及对拍测试须严格兼容 Rust `1.85`（严禁 `&& let` 链），并在宿主 CI 通过 `just verify`（含 `cargo clippy --workspace --all-targets --locked -- -D warnings` 零告警）。
 - **`WS-42`（容器与 CI 低资源构建预算）**：受限宿主机/CI 运行 `giftc` 或 Rust 影子对拍时须隔离 `CARGO_TARGET_DIR`、保持 `debug = 0` 与 `CARGO_INCREMENTAL=0` 并采用单线程安全跑法（`CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1` 配合 `just verify`）；离线沙盒内严禁调用 `cargo`/`rustc`/`lean`/`lake`，Python 脚本强制 `PYTHONDONTWRITEBYTECODE=1`。

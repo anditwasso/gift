@@ -273,7 +273,7 @@ def scan_lockfile(
 ) -> tuple[list[LiftHole], set[tuple[str, str, str]]]:
     """Parse Rust `GiftLiftLockfile` / `LiftLockSymbol` JSON.
 
-    Real Rust schema (`crates/gift-v1-frontend/src/codegen/p1_lift_sync_triage.rs`):
+    Real Rust schema (`crates/gift-v1-frontend/src/codegen/lifter/lift_sync_triage.rs`):
       GiftLiftLockfile {
         schema: String,
         upstream_commit: String,

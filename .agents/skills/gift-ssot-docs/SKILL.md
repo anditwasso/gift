@@ -6,7 +6,7 @@ compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkou
 
 # Gift Thin 3-View 12 域 SSOT、ADR/RFC 与文档零漂移规范
 
-本技能统一治理 Gift 单体仓库的 **Thin 3-View 12 域主权体系（`docs/DOMAIN_OWNERSHIP.toml`）**、`TRUST_BOUNDARY.md`、`OPEN_GAPS.md`、唯一诊断注册表 `docs/spec/ref/diagnostics.json`、四阶段闭环工程工作流规范（`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`）、43 项国际与工程标准合规矩阵（`WS-01..WS-43`，`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`）、ADR/RFC 生命周期（含 `ADR-072`/`ADR-074`）及核心指标同步。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释。
+本技能统一治理 Gift 单体仓库的 **Thin 3-View 12 域主权体系（`docs/DOMAIN_OWNERSHIP.toml`）**、`TRUST_BOUNDARY.md`、`OPEN_GAPS.md`、唯一诊断注册表 `docs/spec/ref/diagnostics.json`、四阶段闭环工程工作流规范（`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`）、43 项国际与工程标准合规矩阵（`WS-01..WS-43`，`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`）、**10-Pillar 宪法与 `L1`–`L7` 代码布局/永恒语义命名律**（[`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../docs/architecture/ARCHITECTURE_STANDARD.md) 第 13–14 节；`scripts/check_ssot.py` `28/28`，含 `Check 25` `11/11` 零 panic crate 与 `Check 27–28`）、ADR/RFC 生命周期（含 `ADR-072`/`ADR-074`）及核心指标同步（Lean 4 `-35.6%` 精简后 `1,434` 条实质定理、68 个叶模块、0 `sorry`）。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释。
 
 ## 1. 适用范围与负向排除
 
@@ -67,8 +67,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-ssot-docs/scripts/sync_and
 
 脚本依次执行：
 1. `scripts/gen_ssot_projections.py`（刷新或 `--check` 校验机生投影）；
-2. `scripts/check_ssot.py`（全仓 SSOT、Thin 3-View 12 域主权、断链、DAG、WS-39/41/42 命名与 MSRV/构建资源卫生门禁）；
-3. **核心四文档指标一致性审计**：比对真源实测值（Lean 模块与定理数、正向示例数、`std` 模块数、`giftc` CLI 子命令数）与 `README.md`、`PROJECT_STATUS.md`、`docs/MASTER_STATUS_TABLE.md`、`docs/spec/00_CONSTITUTION_AND_NUMBERS.md` 中的声明数值，发现任何漂移立即以非零退出码阻断。
+2. `scripts/check_ssot.py`（`28/28` 全仓 SSOT、Thin 3-View 12 域主权、断链、DAG、`11/11` 零 panic crate `Check 25`、`L1`–`L7` 代码布局/永恒语义命名与 10-Pillar 宪法 `Check 27–28`、WS-39/41/42 命名与 MSRV/构建资源卫生门禁）；
+3. **核心四文档指标一致性审计**：比对真源实测值（Lean 4 `68` 叶模块与 `1,434` 条实质定理 / `0 sorry`、正向示例数、`std` 模块数、`giftc` CLI 子命令数）与 `README.md`、`PROJECT_STATUS.md`、`docs/MASTER_STATUS_TABLE.md`、`docs/spec/00_CONSTITUTION_AND_NUMBERS.md` 中的声明数值，发现任何漂移立即以非零退出码阻断。
 
 ## 5. 随附资源索引
 

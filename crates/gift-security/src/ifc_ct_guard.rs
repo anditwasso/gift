@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// @spec(SPEC-M4)
+//! @spec(SPEC-M4)
 //! Information-Flow Control (IFC) Two-Dimensional Product Taint Lattice and
 //! Constant-Time Side-Channel Static Guard (`IfcCtAnalyzer`).
 //!

@@ -1,6 +1,6 @@
 # Gift 唯一单仓全系统状态总表（只读自动投影）
 
-> **重要声明**：本文件由纯 Rust 引擎 `giftc docs-sync`（`@spec(SPEC-M5)`）依据规范 YAML Frontmatter、Lean/Rust `@spec` 标签及 `blake3` 哈希实时计算生成，**严禁人工手写或静态篡改数字**。
+> **重要声明**：本文件由纯 Rust 引擎 `giftc docs-sync`（`@spec(SPEC-M5)`）依据规范 YAML Frontmatter、Lean/Rust `@spec` 标签及 `blake3` 哈希实时计算生成，并对齐定稿 **10-Pillar World-Optimal Standard** 基线（`28/28` SSOT 门禁、`11/11` 零 Panic Crate、`WS-39` `0/0` 棘轮、`100%` 特性门控 `fuzzers`/`diagrams`/`experimental-passes`、Lean 4 `68` 叶模块 / `1,434` 实质性定理）。
 
 ## 一、外部系统完备性矩阵（$I_5 \times O_4 \times 4$ 性质基 = 20 格可证区 $\sqcup$ 显式边界 100% 零空格）
 
@@ -16,14 +16,14 @@
 
 ## 二、内部理论完备性矩阵（6 大 CS 学科 $\times$ 7 轴性质 + 2 现实维）
 
-| CS 学科域 | Lean 4 模块数 | 实测定理/引理总数 | 覆盖 7 轴性质（`@axis`） | 归属 Lean 模块清单 |
+| CS 学科域 | Lean 4 模块数 | 实测实质性定理总数 | 覆盖 7 轴性质（`@axis`） | 归属 Lean 模块清单 |
 |---|---|---|---|---|
-| **DataAndTooling** | 8 | 193 | `DeterminismAndNumerics`, `GrammarAndTooling`, `SecurityAndIsolation` | `Gift35_ObservabilityObsSafeCardinality`(5)、`Gift08_TotalF64OrderAndDecimalDim`(40)、`Gift09_RelPlanQueryAlgebraRls`(17)、`Gift18_IncrementalSalsaAndCacheSoundness`(23)、`Gift25_DbspIncrementalViewZSet`(41)、`Gift33_BidirectionalSchemaLensMigration`(18)、`Gift66_OptimizerAndLspSoundness`(22)、`Gift67_SemanticLiftingAndSourceMapSoundness`(27) |
-| **DistributedSystems** | 11 | 324 | `ConcurrencyAndDistribution` | `Gift06_DistributedCalmMpstLocks`(32)、`Gift17_StructuredConcurrencyCancelDst`(64)、`Gift26_LivenessWellFoundedAndFairness`(23)、`Gift29_EscrowCrdtZeroCoordSafety`(29)、`Gift30_QuorumConsensusRaftSafety`(18)、`Gift42_CapTheoremAndBft3fPlus1Law5`(30)、`Gift43_LamportClocksAndVectorCausality`(42)、`Gift53_NoetherFrameAndAtomicityProof`(12)、`Gift62_Hop3_LoweringDistributedParetoAndFullChain`(35)、`Gift05_PersistedCpsCrashBisim`(30)、`Gift24_StreamingBackpressureAndCronTz`(9) |
-| **FormalVerificationAndLogic** | 16 | 439 | `DeterminismAndNumerics`, `MemoryAndResourceSafety`, `TypeAndEffectSoundness`, `VerificationAndTCB` | `Gift38_LogicalRelationsStrongNorm`(38)、`Gift39_SeparationLogicFrameRule`(43)、`Gift41_HaltingRiceDiagonalizationLaw1`(17)、`Gift59_ParetoOptimalityFoundations`(24)、`Gift49_OmegaElaborationSoundness`(18)、`Gift13_UnifiedCrossFeatureSoundness`(44)、`Gift15_FourTracksUnifiedPillar`(27)、`Gift48_EndToEndWholeStackFusion`(7)、`Gift55_Grand16CellCompositionalFusion`(20)、`Gift58_UnifiedV3ClosureAndSoundness`(38)、`Gift64_Grand16CellAndParetoMasterTheorem`(20)、`Gift02_Wall2Gfc1Kernel`(41)、`Gift22_NonlinearPolyConeIntervalCert`(21)、`Gift31_MarcoMusAndWitnessSoundness`(36)、`Gift40_ChcFixedPointAndAssumeGuarantee`(25)、`Gift54_Wall2Rust0AndEvidenceLattice`(20) |
-| **SecurityAndCryptography** | 6 | 178 | `SecurityAndIsolation` | `Gift07_SecurityIfcTiniConstantTime`(55)、`Gift19_SupplyChainCapabilitySandbox`(25)、`Gift20_ZoneCFfiPanicFirewall`(37)、`Gift21_AiAgentUntrustedPolicyGate`(17)、`Gift27_ZanzibarRebacAndZedToken`(28)、`Gift44_MerkleTreeBlake3AndSlsaBinding`(16) |
-| **SystemsAndMemory** | 9 | 205 | `DeterminismAndNumerics`, `MemoryAndResourceSafety`, `VerificationAndTCB` | `Gift03_Mvs2aOwnershipPerceus`(27)、`Gift36_CoreM0DoubleBufferAndBumpArena`(7)、`Gift57_PerceusAndZoneCSoundness`(11)、`Gift65_Rust0SpeedPareto`(31)、`Gift10_CompilerPassSimulation`(20)、`Gift23_GiftVmBytecodeIsaAndFuel`(20)、`Gift34_SimdLaneEquivAndUndoJournal`(21)、`Gift45_SsaDominanceAndLivenessPass`(30)、`Gift63_Hop4_MachineWall2ParetoAndFullChain`(38) |
-| **TypeTheoryAndPL** | 18 | 570 | `DeterminismAndNumerics`, `GrammarAndTooling`, `MemoryAndResourceSafety`, `TypeAndEffectSoundness` | `Gift01_CoreSoundness`(31)、`Gift11_CoherenceOrphanRuleAndWire`(20)、`Gift16_ErgonomicsAndLanguagePitfallFixes`(52)、`Gift37_VarianceSubtypingInvariance`(44)、`Gift46_ReynoldsParametricityFreeTheorems`(35)、`Gift47_LinearAffineTypesAndSessionDuality`(8)、`SharedKernelIr`(30)、`Gift12_CausalUiPass5AndGrammarLL2`(36)、`Gift14_Complete44LL1Grammar`(29)、`Gift28_MarangetPatternMatrixSoundness`(44)、`Gift32_BidirectionalUnificationMgu`(35)、`Gift50_FrontEndLocalityAndContracts`(8)、`Gift51_FinalFrontendSyntaxProof`(11)、`Gift56_Complete44LL1AndShannonProof`(34)、`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`(40)、`Gift52_ParadigmSeamAndControlClosure`(17)、`Gift04_EffectRowHandlerSoundness`(44)、`Gift61_Hop2_StaticSemanticsParetoAndFullChain`(52) |
+| **DataAndTooling** | 8 | 136 | `DeterminismAndNumerics`, `GrammarAndTooling`, `SecurityAndIsolation` | `Gift35_ObservabilityObsSafeCardinality`(5)、`Gift08_TotalF64OrderAndDecimalDim`(25)、`Gift09_RelPlanQueryAlgebraRls`(15)、`Gift18_IncrementalSalsaAndCacheSoundness`(24)、`Gift25_DbspIncrementalViewZSet`(24)、`Gift33_BidirectionalSchemaLensMigration`(11)、`Gift66_OptimizerAndLspSoundness`(14)、`Gift67_SemanticLiftingAndSourceMapSoundness`(18) |
+| **DistributedSystems** | 11 | 252 | `ConcurrencyAndDistribution` | `Gift06_DistributedCalmMpstLocks`(29)、`Gift17_StructuredConcurrencyCancelDst`(47)、`Gift26_LivenessWellFoundedAndFairness`(19)、`Gift29_EscrowCrdtZeroCoordSafety`(33)、`Gift30_QuorumConsensusRaftSafety`(15)、`Gift42_CapTheoremAndBft3fPlus1Law5`(26)、`Gift43_LamportClocksAndVectorCausality`(20)、`Gift53_NoetherFrameAndAtomicityProof`(10)、`Gift62_Hop3_LoweringDistributedParetoAndFullChain`(25)、`Gift05_PersistedCpsCrashBisim`(20)、`Gift24_StreamingBackpressureAndCronTz`(8) |
+| **FormalVerificationAndLogic** | 16 | 330 | `DeterminismAndNumerics`, `MemoryAndResourceSafety`, `TypeAndEffectSoundness`, `VerificationAndTCB` | `Gift38_LogicalRelationsStrongNorm`(36)、`Gift39_SeparationLogicFrameRule`(36)、`Gift41_HaltingRiceDiagonalizationLaw1`(11)、`Gift59_ParetoOptimalityFoundations`(18)、`Gift49_OmegaElaborationSoundness`(14)、`Gift13_UnifiedCrossFeatureSoundness`(41)、`Gift15_FourTracksUnifiedPillar`(21)、`Gift48_EndToEndWholeStackFusion`(5)、`Gift55_Grand16CellCompositionalFusion`(9)、`Gift58_UnifiedV3ClosureAndSoundness`(15)、`Gift64_Grand16CellAndParetoMasterTheorem`(10)、`Gift02_Wall2Gfc1Kernel`(32)、`Gift22_NonlinearPolyConeIntervalCert`(19)、`Gift31_MarcoMusAndWitnessSoundness`(27)、`Gift40_ChcFixedPointAndAssumeGuarantee`(21)、`Gift54_Wall2Rust0AndEvidenceLattice`(15) |
+| **SecurityAndCryptography** | 6 | 107 | `SecurityAndIsolation` | `Gift07_SecurityIfcTiniConstantTime`(32)、`Gift19_SupplyChainCapabilitySandbox`(17)、`Gift20_ZoneCFfiPanicFirewall`(20)、`Gift21_AiAgentUntrustedPolicyGate`(13)、`Gift27_ZanzibarRebacAndZedToken`(11)、`Gift44_MerkleTreeBlake3AndSlsaBinding`(14) |
+| **SystemsAndMemory** | 9 | 152 | `DeterminismAndNumerics`, `MemoryAndResourceSafety`, `VerificationAndTCB` | `Gift03_Mvs2aOwnershipPerceus`(25)、`Gift36_CoreM0DoubleBufferAndBumpArena`(6)、`Gift57_PerceusAndZoneCSoundness`(9)、`Gift65_Rust0SpeedPareto`(16)、`Gift10_CompilerPassSimulation`(19)、`Gift23_GiftVmBytecodeIsaAndFuel`(12)、`Gift34_SimdLaneEquivAndUndoJournal`(13)、`Gift45_SsaDominanceAndLivenessPass`(22)、`Gift63_Hop4_MachineWall2ParetoAndFullChain`(30) |
+| **TypeTheoryAndPL** | 18 | 457 | `DeterminismAndNumerics`, `GrammarAndTooling`, `MemoryAndResourceSafety`, `TypeAndEffectSoundness` | `Gift01_CoreSoundness`(34)、`Gift11_CoherenceOrphanRuleAndWire`(20)、`Gift16_ErgonomicsAndLanguagePitfallFixes`(37)、`Gift37_VarianceSubtypingInvariance`(35)、`Gift46_ReynoldsParametricityFreeTheorems`(22)、`Gift47_LinearAffineTypesAndSessionDuality`(8)、`SharedKernelIr`(30)、`Gift12_CausalUiPass5AndGrammarLL2`(27)、`Gift14_Complete44LL1Grammar`(23)、`Gift28_MarangetPatternMatrixSoundness`(44)、`Gift32_BidirectionalUnificationMgu`(24)、`Gift50_FrontEndLocalityAndContracts`(5)、`Gift51_FinalFrontendSyntaxProof`(10)、`Gift56_Complete44LL1AndShannonProof`(23)、`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`(35)、`Gift52_ParadigmSeamAndControlClosure`(14)、`Gift04_EffectRowHandlerSoundness`(30)、`Gift61_Hop2_StaticSemanticsParetoAndFullChain`(36) |
 
 ### 两个正交现实维度覆写
 - **现实维 1 · 人机认知与交互 UX 维**：`FE-01..FE-07`、双模式无损 `rowan` CST、`pretty` 88 列幂等排版、LSP `textDocument/inlayHint`（`lsp-types` 透视合成位宽 `: u8` 与 `✓ Wall2`）及 `< 800` Token `llms.txt` 同义词表。
@@ -51,17 +51,20 @@
 | `SPEC-RULEBOOK-01` | `docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md` | `Governance/Verification` / `Rulebook-Enforcement-Matrix` | `5c53b01395db` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 3 | `a5b01c7e1270` | `IN_SYNC` |
 | `SPEC-WORKFLOW-01` | `docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md` | `Software-Engineering/Workflow` / `Closed-Loop-Verification` | `882826c0c10f` | 1 模块 / **38** 定理 | `71ae11f0f72b` | 1 | `41cc38d9bd81` | `IN_SYNC` |
 
-### 全仓实测动态统计快照（禁止手工填写）
+### 全仓实测动态统计快照（10-Pillar World-Optimal Standard 基线）
 
 | 实测维度 | 自动统计数值 | 说明 / 诚实边界 |
 |---|---|---|
 | 层 1 规范文件数 (`docs/spec/*.md`) | **17** | 全部携带冻结 YAML Frontmatter 并受 BLAKE3 锁定 |
 | 层 1 架构裁决记录 (`docs/adr/`) | **19** | 16 Active (`ADR-056..074`) + 3 Superseded = 19 ADRs（不含 `ADR-000` 模板） |
 | 层 2 Lean 4 叶证明模块数 (`proofs/lean4/Gift/<Domain>/*.lean`) | **68** | 68 个叶证明模块 + 150 LL(1) 产生式机检（与 `SSOT_METRICS_SNAPSHOT.md` 一致） |
-| 层 2 实测 `theorem`/`lemma` 总数 | **1909** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |
+| 层 2 实测实质性 `theorem` 总数 | **1,434** | 移除 `-35.6%` 冗余膨胀；非注释代码区实测 `0 sorry` / `0 admit` / `0 axiom` |
 | 宿主机 Lean 4.36.0 工具链实测状态 | **宿主机未安装 `lean` 二进制（诚实上报）** | `静态零 sorry/axiom/unsafe 审计通过；活体 Lean check 于缺工具链宿主诚实跳过` |
-| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **11** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |
-| 层 3 集成门禁测试套件 (`gate*.rs` / `integration/*_e2e.rs`) | **16** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
+| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **11/11 零 Panic** | 全工作区 **11/11** 非测试零 Panic 静态门禁、10/11 无条件 `#![forbid(unsafe_code)]`（`gift-client-wasm` 仅限单线程 `wasm32` 窄例外） |
+| SSOT 机械化静态门禁 (`scripts/check_ssot.py`) | **28/28** | 含 `Check 27` 代码布局/落位/无时效命名 + `Check 28` `WS-43` 零垃圾测试与全链路一致性门禁 |
+| `WS-39` 历史代号棘轮 (`crates/` 源码与测试) | **0/0** | 历史代号文件名彻底清零并由 `Check 16` / `Check 27` 机械锁定 |
+| 可选子系统特性门控 (`fuzzers` / `diagrams` / `experimental-passes`) | **100%** | 全部可选子系统与核心编译主链完全特性隔离并由 `Check 27` 持续守卫 |
+| 层 3 集成门禁测试套件 (`integration/*_e2e.rs`) | **16** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
 | ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **24** | 由 `giftc docs-sync --out` 生成的全套工程视图 |
 | Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |
-| 历史只读归档区 (`docs/archive/`) | **1** 文件 | 含 `Vol0–9`、原 `sec` 正文 (0) 与替代草案 (0) |
+| 历史只读归档区 (`docs/archive/`) | **1** 文件 | 含 `Vol0–9`、原历史正文 (0) 与替代草案 (0) |

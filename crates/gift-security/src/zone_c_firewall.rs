@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// @spec(SPEC-M4)
+//! @spec(SPEC-M4)
 //! Zone C automatic firewall wrapper, codegen templates, and Panic Containment / Zero Contamination theorem assertions.
 //!
 //! Standalone test invocation: `rustc --edition 2024 --test crates/gift-security/src/zone_c_firewall.rs`

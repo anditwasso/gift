@@ -6,7 +6,7 @@ compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkou
 
 # Gift 发布前全量预检、合规审计与双版本打包规范
 
-本技能规定 Gift 单体仓库在打标签、合入发布分支、对外开源发布或交付离线归档包前必须通过的自动化审计门禁、**43 项工程合规标准（`WS-01..WS-43`）**硬红线与可复现打包流程。真源锚点为 `docs/DOMAIN_OWNERSHIP.toml`（Thin 3-View 12 域主权）、`TRUST_BOUNDARY.md`、`OPEN_GAPS.md`、唯一诊断注册表 `docs/spec/ref/diagnostics.json` 与 `ADR-072`/`ADR-074`。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释，45 条主规则与门禁的 1:1 映射见 `references/release-gate-matrix.md`。
+本技能规定 Gift 单体仓库在打标签、合入发布分支、对外开源发布或交付离线归档包前必须通过的自动化审计门禁、**43 项工程合规标准（`WS-01..WS-43`）**硬红线与可复现打包流程。真源锚点为 `docs/DOMAIN_OWNERSHIP.toml`（Thin 3-View 12 域主权）、`TRUST_BOUNDARY.md`、`OPEN_GAPS.md`、唯一诊断注册表 `docs/spec/ref/diagnostics.json`、`ADR-072`/`ADR-074` 与 [`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../docs/architecture/ARCHITECTURE_STANDARD.md) 第 13–14 节（`L1`–`L7` 代码布局与永恒语义命名律 + 10-Pillar 宪法；`scripts/check_ssot.py` `28/28`，含 `Check 25` `11/11` 零 panic crate 与 `Check 27–28`；Lean 4 `1,434` 条实质定理、`-35.6%` 精简、68 叶模块、0 `sorry`）。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释，45 条主规则与门禁的 1:1 映射见 `references/release-gate-matrix.md`。
 
 ## 1. 适用范围与负向排除
 
@@ -42,9 +42,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-release-audit/scripts/pref
 ```
 
 脚本按顺序执行以下阻断检查：
-1. **统一静态门禁（对齐 `just check`）**：验证 Thin 3-View 12 域 SSOT 投影零漂移、`ADR-072`/`ADR-074` P-1 `22 keywords` 与 `TRAP-1..7` LL(1) 零冲突文法、正向 `.gift` 语料与 `tests/ui/fail/` 负向 `//~ ERROR` 固件隔离（所有诊断码均登记于唯一注册表 `docs/spec/ref/diagnostics.json`）、全仓断链/DAG/命名卫生检查与 Rust-0 代码生成质量。
+1. **统一静态门禁（对齐 `just check` 与 `scripts/check_ssot.py` `28/28`）**：验证 Thin 3-View 12 域 SSOT 投影零漂移、`ADR-072`/`ADR-074` P-1 `22 keywords` 与 `TRAP-1..7` LL(1) 零冲突文法、正向 `.gift` 语料与 `tests/ui/fail/` 负向 `//~ ERROR` 固件隔离（所有诊断码均登记于唯一注册表 `docs/spec/ref/diagnostics.json`）、`11/11` 零 panic crate（`Check 25`）、`L1`–`L7` 代码布局与 10-Pillar 宪法（`Check 27–28`）、全仓断链/DAG/命名卫生检查与 Rust-0 代码生成质量。
 2. **REUSE 3.x 与 SPDX 覆盖审计**：核验 `REUSE.toml` 存在且语法完整、所有声明的 `SPDX-License-Identifier` 在 `LICENSES/<id>.txt` 均有对应纯净许可全文、存在全仓兜底映射或逐文件覆盖。
-3. **11-Crate 版本一致性与 Wall 2 / Lockfile 卫生审计**：核验根 `Cargo.toml` 唯一版本真源（`0.1.0`、`edition = "2024"`、`rust-version = "1.85"`）、全部 11 个工作区 crate 版本对齐、`crates/gift-verifier` 严格维持 Wall 2 `{syn, sha2}` 纯 SHA-256（零 `blake3`）、`Cargo.lock` 在位、不含本机绝对路径泄露。
+3. **11-Crate 版本一致性、11/11 零 Panic 与 Wall 2 / Lockfile 卫生审计**：核验根 `Cargo.toml` 唯一版本真源（`0.1.0`、`edition = "2024"`、`rust-version = "1.85"`）、全部 `11/11` 工作区 crate 版本对齐与零 panic lints、`crates/gift-verifier` 严格维持 Wall 2 `{syn, sha2}` 纯 SHA-256（零 `blake3`）、`Cargo.lock` 在位、不含本机绝对路径泄露。
 4. **GitHub Actions 供应链 SHA 锁定审计**：扫描 `.github/workflows/*.yml` 中全部外部 `uses:` 引用，要求锁定至 40 位不可变十六进制 Commit SHA（阻断浮动 `@main`/`@v4` 供应链篡改风险）。
 5. **零字节码与临时碎片审计**：全仓扫描 `.pyc`、`.pyo` 与 `__pycache__/`，任一残留即阻断（历史残留严禁静默忽略，须先彻底清理）。
 6. **防泄露、正负向隔离与 `evidence-gate` 复核**：阻断宿主机路径、个人隐私、夸张营销词及 `reject_*` 混入 `examples/`；具备工具链主机上的发布流程必须额外执行 `just verify` 与 `giftc evidence-gate <file.gift> --json` 核验三区最低证据格底线并对照 `OPEN_GAPS.md` 如实披露未决项。

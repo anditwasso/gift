@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
-// @spec(SPEC-M4)
+//! @spec(SPEC-M4)
 
 //! Canonical deterministic `GFCBOR1` wire codec and permanent-tombstone
 //! schema evolution validator for Pure Unified Gift.

@@ -1,6 +1,6 @@
 # Gift Wire Contracts & Security Invariants
 
-Grounded strictly in `docs/spec/ref/wire_formats.schema.json` (`gift.wire-formats-catalog/2`), `docs/spec/ref/diagnostics.json`, `crates/gift-verifier/src/`, `crates/gift-kernel-checker/src/wire_codecs.rs`, `crates/gift-codec/src/lib.rs`, and `crates/gift-security/src/`.
+Grounded strictly in `docs/spec/ref/wire_formats.schema.json` (`gift.wire-formats-catalog/2`), `docs/spec/ref/diagnostics.json`, `crates/gift-verifier/src/`, `crates/gift-kernel-checker/src/wire_codecs.rs`, `crates/gift-codec/src/lib.rs`, `crates/gift-security/src/`, and [`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../../docs/architecture/ARCHITECTURE_STANDARD.md) Sections 13–14 (`L1`–`L7` + 10-Pillar Constitution; `scripts/check_ssot.py` `28/28`, `Check 21 / 23 / 27–28`).
 
 ## 1. Ten Frozen Binary Wire Protocols (Active & Auxiliary, Collision-Free Magics)
 
@@ -8,9 +8,9 @@ All 10 implemented wire formats below match `docs/spec/ref/wire_formats.schema.j
 
 | # | Protocol ID | Magic (Bytes) | Ver | Hash / Integrity | Crate Owner | Purpose & Limits |
 | :---: | :--- | :--- | :---: | :--- | :--- | :--- |
-| 1 | **`GFC1_V2`** | `GFC1` (4B) | 2 | `SHA-256` (secondary: `BLAKE3`) | `gift-verifier` | Wall 2 independent proof DAG certificate (144B LE header in `gift-verifier` / 80B LE FlexCert header in `gift-kernel-checker`; zero `TrustHole 0xFF` in strict mode; max `16 MiB`) |
+| 1 | **`GFC1_V2`** | `GFC1` (4B) | 2 | `SHA-256` (pure SHA-256 in Wall 2 `{syn, sha2}`) | `gift-verifier` | Wall 2 independent proof DAG certificate (22 proof opcodes, 144B LE header in `gift-verifier` / 80B LE FlexCert header in `gift-kernel-checker`; zero `TrustHole 0xFF` in strict mode; max `16 MiB`) |
 | 2 | **`GFI1_V2`** | `GFI1` (4B) | 2 | `SHA-256` | `gift-kernel-checker` | Salsa incremental module interface summary & early-cutoff firewall (208B LE header with `6x32B` hashes + 5-section directory in `gift-kernel-checker`; 4-hash tuple in `gift-v1-frontend`; max `4 MiB`) |
-| 3 | **`GFTSPAN1`** | `GFTSPAN1` (8B) | 1 | `BLAKE3` (secondary: `SHA-256`) | `gift-kernel-checker` | Bidirectional source-map span table linking Gift `<->` CoreIR `<->` Rust-0 (52B LE header + 36B fixed entries + trailing BLAKE3; max `32 MiB`) |
+| 3 | **`GFTSPAN2`** | `GFTSPAN2` (8B) | 2 | `SHA-256` | `gift-kernel-checker` | Bidirectional source-map span table linking Gift `<->` CoreIR `<->` Rust-0 (domain-separated SHA-256 integrity; max `32 MiB`) |
 | 4 | **`GFCBOR1`** | `GFCBOR1\0` (8B) | 1 | `BLAKE3 + CRC32C` | `gift-codec` | RFC 8949 Section 4.2 CDE deterministic canonical CBOR with bounded nesting/length DoS caps and 48B framed integrity header |
 | 5 | **`GFTREC01`** | `GFTREC01` (8B) | 1 | `BLAKE3` (secondary: `SHA-256`) | `gift-runtime-ledger` | Deterministic shadow-replay & DST fault-injection flight-recorder journal with chained BLAKE3 binary frame/trace digests and per-frame SHA-256 logical chain |
 | 6 | **`GFCP`** | `GFCP` (4B) | 1 | `none` | `gift-v1-frontend` | W3C TraceContext 24B automatic propagation frame (36B LE header: `trace_id[16]`, `span_id[8]`, `yield_point_id:u32`) for `PersistedCps` yield/resume |
@@ -28,14 +28,14 @@ All 10 implemented wire formats below match `docs/spec/ref/wire_formats.schema.j
 | **Lexer Input Size** | `16 MiB` max per source file | `gift-v1-frontend` (`E-LEX-INPUT-TOO-LARGE`) |
 | **Parser Recursion Depth** | `MAX_PARSE_DEPTH = 128` | `gift-v1-frontend` |
 | **GFC1 Certificate Size** | `MAX_GFC1_BYTES = 16 * 1024 * 1024` (16 MiB), `MAX_SECTIONS = 16`, `MAX_PROOF_STEPS = 524_288` | `crates/gift-verifier/src/gfc1_cert.rs` |
-| **GFI1 / GFTSPAN1 Caps** | `GFI1 <= 4 MiB`, `GFTSPAN1 <= 32 MiB` | `crates/gift-kernel-checker/src/wire_codecs.rs` |
-| **Zone A Stack Frame** | `CORE_M0_MAX_STACK_BYTES = 16 * 1024` (16 KiB) | `crates/gift-verifier/src/rust0_ast_verifier.rs` |
+| **GFI1 / GFTSPAN2 Caps** | `GFI1 <= 4 MiB`, `GFTSPAN2 <= 32 MiB` | `crates/gift-kernel-checker/src/wire_codecs.rs` |
+| **Zone A Stack Frame** | Target-derived bound `<= target.thread_stack_bytes / 4` (`gift.toml [limits.core_m0]` / `TargetStackPolicy`, default `16 KiB` ceiling; `Check 23`) | `crates/gift-verifier/src/rust0_ast_verifier.rs` |
 | **Canonical CBOR (`GFCBOR1\0`)** | Bounded nesting depth, bounded byte/sequence/map lengths, strictly sorted canonical map keys | `crates/gift-codec/src/lib.rs` |
 | **Wall 2 Indexing** | Only `core_m0::verified_index` allowed for bounds-erased indexing; `while`/`loop`/recursion/async/unknown type sizes rejected (`E-W2-UNBOUNDED-LOOP`, `E-W2-CALL-CYCLE`, `E-W2-UNKNOWN-TYPE-SIZE`) | `crates/gift-verifier/src/rust0_ast_verifier.rs` |
 | **Wasm Edge Client** | `< 16 KiB` compiled Wasm artifact budget (`no_std`) | `crates/gift-client-wasm` |
 
 ## 3. Constant-Time, IFC & Zone C Firewall Rules
 
-- **Constant-Time & IFC Discipline**: Never compare secrets or MACs with `==`, branch on secret-labeled values, or interpolate secrets into public strings (`E-SEC-SECRET-LEAKAGE`, `E-SEC-SECRET-IN-INTERP` in `crates/gift-security/src/p1_ifc_ct_guard.rs`). Use `subtle::ConstantTimeEq` and zeroize secret buffers.
+- **Constant-Time & IFC Discipline**: Never compare secrets or MACs with `==`, branch on secret-labeled values, or interpolate secrets into public strings (`E-SEC-SECRET-LEAKAGE`, `E-SEC-SECRET-IN-INTERP` in `crates/gift-security/src/ifc_ct_guard.rs`). Use `subtle::ConstantTimeEq` and zeroize secret buffers.
 - **Cryptographic Domain Separation**: Never use FNV-1a64 for hashes, digests, or Merkle nodes. Use `BLAKE3` or `SHA-256` with explicit domain tags from the 22-tag registry (`LEAF_DOMAIN_TAG = 0x00`, `NODE_DOMAIN_TAG = 0x01` in `merkle_slsa.rs`).
 - **Zone C Ingress Firewall (`crates/gift-security/src/zone_c_firewall.rs`)**: All external FFI, network, CLI, and AI-agent payloads enter as `Untrusted<T>` with origin/taint tracking and MUST pass `.validate(...)` before crossing into Zone A/B (`E-SEC-TAINT-UNVALIDATED-INGRESS`, `E-SEC-FIREWALL-AUDIT-MISSING`, `E-SEC-ZONE-C-FFI-IN-ZONE-A`).

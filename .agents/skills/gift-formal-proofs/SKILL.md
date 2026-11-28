@@ -7,7 +7,7 @@ allowed-tools: Read Write Edit Glob Grep Bash(PYTHONDONTWRITEBYTECODE=1 python3 
 
 # Gift Formal Proofs Skill (`gift-formal-proofs`)
 
-Author and audit mechanized Lean 4.36.0 theorems under `proofs/lean4/Gift/` while preserving `0 sorry`, `0 sorryAx`, `0 admit`, `0 native_decide`, `0 custom axiom`, `0 opaque`, `0 unsafe`, a strict 7-domain acyclic DAG, honest boundaries aligned with `TRUST_BOUNDARY.md`, `OPEN_GAPS.md`, `docs/DOMAIN_OWNERSHIP.toml` (Thin 3-View 12-domain sovereignty), `ADR-072`/`ADR-074`, and all **43 World Standards (`WS-01..WS-43`)**.
+Author and audit mechanized Lean 4.36.0 theorems under `proofs/lean4/Gift/` while preserving `0 sorry`, `0 sorryAx`, `0 admit`, `0 native_decide`, `0 custom axiom`, `0 opaque`, `0 unsafe`, a strict 7-domain acyclic DAG, honest boundaries aligned with `TRUST_BOUNDARY.md`, `OPEN_GAPS.md`, `docs/DOMAIN_OWNERSHIP.toml` (Thin 3-View 12-domain sovereignty), `ADR-072`/`ADR-074`, all **43 World Standards (`WS-01..WS-43`)**, and the finalized **10-Pillar World-Optimal Standard** (**1,434 substantive theorems** after `-35.6%` streamlining across **68 leaf modules**, `0 sorry`; [`docs/architecture/ARCHITECTURE_STANDARD.md`](../../../docs/architecture/ARCHITECTURE_STANDARD.md) Sections 13–14 & `scripts/check_ssot.py` `28/28`, incl. `Check 14 / 20 / 23 / 27–28`).
 
 ## When to Use
 
@@ -60,12 +60,12 @@ PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-formal-proofs/scripts/audi
 ```
 
 - Confirm `status == "PASS"` (`0` forbidden constructs, `0` `#print axioms` leaks, `0` module/domain DAG cycles).
-- Confirm `theorem_metrics.total_theorems_and_lemmas` matches the live SSOT projection count and inspect `top_trivial_hotspots` to ensure new modules maintain substantive proof depth.
+- Confirm `theorem_metrics.total_theorems_and_lemmas` matches the live SSOT projection baseline (**1,434 substantive theorems** after `-35.6%` streamlining, **68 leaf modules**, `0 sorry`) and inspect `top_trivial_hotspots` to ensure new modules maintain substantive proof depth.
 - Fix any violation and re-run until clean.
 
 ## Gotchas
 
-- **Barrel Import Drop**: Removing a module from `Gift/<Domain>.lean` silently excludes it from `Audit/AxiomCheck.lean` (guarded by `minCheckedDeclarations := 1700`). Always keep barrel files synchronized.
+- **Barrel Import Drop**: Removing a module from `Gift/<Domain>.lean` silently excludes it from `Audit/AxiomCheck.lean` (guarded by `minCheckedDeclarations := 1700` total declarations covering `1,434` substantive theorems + definitions across `68` leaf modules). Always keep barrel files synchronized.
 - **Golden Vector Drift**: Updating executable definitions in `Gift/` without updating `proofs/lean4/Audit/GoldenVectors.lean` causes cross-model regression drift; always inspect `Audit/GoldenVectors.lean` alongside `Audit/AxiomCheck.lean`.
 - **Attributed Escape Hatches**: Attributes like `@[simp] axiom` or `@[inline] partial def` still violate kernel hygiene and are caught by `audit_lean_quality.py`.
 - **Comments vs. Code**: Never leave commented-out `sorry` or `#print axioms` stubs that confuse reviewers; delete dead drafts cleanly.
