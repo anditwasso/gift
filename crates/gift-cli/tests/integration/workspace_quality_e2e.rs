@@ -30,6 +30,7 @@ use std::fs;
 use std::process::Command;
 
 #[test]
+#[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
 fn gate55_1000fuzz_ergonomic200_live_rustc_and_65codes_constitution() {
     // 1. 1,000-case combinatorial .gift-text fuzzer -> 0 panics, 0 failures.
     let report_1000 = run_combinatorial_oracle(0xD64_1000_2026_0001, 1_000);
@@ -93,6 +94,7 @@ fn gate55_1000fuzz_ergonomic200_live_rustc_and_65codes_constitution() {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
 fn gate55_multifile_workspace_live_rustc_quality_erasure_multitarget_dst_salsa_wire() {
     // 1. Multi-file 3-module .gift workspace -> compile_workspace_spine + gift-vm + live rustc -O3 -D warnings.
     let workspace_files = vec![

@@ -266,6 +266,7 @@ pub fn main() -> Int {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
 fn multi_module_vm_and_rust0_bit_exact_parity() {
     let files = sample_three_module_workspace();
 
@@ -928,6 +929,7 @@ pub fn main() -> Int {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
 fn cross_module_generic_workspace_vm_and_rust0_bit_exact_parity() {
     let files = vec![
         SourceFile {

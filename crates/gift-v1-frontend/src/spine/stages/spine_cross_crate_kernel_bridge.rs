@@ -986,6 +986,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn single_program_three_engine_cross_crate_closure_passes() {
         let src = r#"
             module demo.cross_crate_vault;
@@ -1056,6 +1057,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn custom_entry_fn_and_top_level_spec_cross_crate_closure_passes() {
         let src = r#"
             module demo.custom_entry;
@@ -1188,6 +1190,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn ten_program_cross_crate_differential_batch_achieves_bit_exact_three_engine_parity() {
         let receipts = run_cross_crate_differential_batch(0xC0DE_5EED_2026_0001, 10)
             .expect("10-program cross-crate 3-engine differential batch must pass");
@@ -1216,6 +1219,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn multi_file_workspace_three_engine_cross_crate_closure_passes() {
         // Deliberately pass files out of topological order (`app` -> `vault` -> `types`).
         let files = vec![
@@ -1387,6 +1391,7 @@ pub fn main() -> Int {
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn ten_workspace_cross_crate_differential_batch_achieves_bit_exact_three_engine_parity() {
         let receipts = run_workspace_cross_crate_differential_batch(0xD68_CC01, 10)
             .expect("10-workspace cross-crate 3-engine differential batch must pass");

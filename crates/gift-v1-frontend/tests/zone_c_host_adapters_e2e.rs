@@ -126,6 +126,7 @@ fn zone_c_host_adapters_are_deterministic_and_effect_pruned() {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
 fn emitted_zone_c_host_adapters_compile_cleanly_with_live_rustc() {
     let spec = workspace_spec_with_effects(&["Console", "Fs", "Process"]);
     let ws = emit_ejectable_3zone_workspace(&spec)

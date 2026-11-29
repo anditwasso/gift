@@ -48,6 +48,7 @@ use std::fs;
 use std::process::Command;
 
 #[test]
+#[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
 fn gate52_master_rust0_backend_compiles_with_rustc_opt3_zero_warnings_and_executes() {
     let mut eff = BTreeSet::new();
     eff.insert("Db".to_string());

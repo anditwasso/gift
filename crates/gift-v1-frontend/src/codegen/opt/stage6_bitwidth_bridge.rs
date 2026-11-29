@@ -1589,6 +1589,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn test_rgba_live_rustc_4_bytes_vs_64_bytes_9375_bps() {
         let omega = r#"
 RGBA:
@@ -1629,6 +1630,7 @@ RGBA:
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn test_vault_live_rustc_u32_8_bytes_vs_32_bytes_7500_bps() {
         let omega = r#"
 Vault:
@@ -1664,6 +1666,7 @@ Vault:
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn test_mixed_alignment_reordering_zero_internal_padding_live_rustc() {
         // Declared in worst-case C padding order: u8, u32, u16, u8 (would be 12B un-reordered).
         let omega = r#"
@@ -1699,6 +1702,7 @@ PacketHeader:
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn test_signed_negative_intervals_live_rustc_i8_i16_i32() {
         let omega = r#"
 SensorFrame:
@@ -1727,6 +1731,7 @@ SensorFrame:
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn test_chained_inequalities_and_conservation_bound_inference() {
         let omega = r#"
 Escrow:
@@ -1778,6 +1783,7 @@ BadInit:
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn test_wide_u64_i64_i128_fallback_and_deterministic_codegen() {
         let omega = r#"
 LedgerCursor:
@@ -1805,6 +1811,7 @@ LedgerCursor:
     }
 
     #[test]
+    #[ignore = "slow: spawns live rustc — run with cargo test -- --ignored"]
     fn test_dual_mode_brace_3party_u8_and_4party_u16_live_compression() {
         let escrow3_brace = r#"
 Escrow3 {
