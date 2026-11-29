@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::diagnostic_catalog_ssot::{ERR_E_COL_NONDETERMINISTIC};
+use crate::diagnostic_catalog_ssot::ERR_E_COL_NONDETERMINISTIC;
 
 const ERR_E_COL_INVALID_TYPE: &str = "E-COL-INVALID-TYPE";
 const ERR_E_COL_KEY_NOT_ORD: &str = "E-COL-KEY-NOT-ORD";

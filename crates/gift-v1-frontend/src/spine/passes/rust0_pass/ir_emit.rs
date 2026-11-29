@@ -1215,7 +1215,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
             erased_budget: ctx.erased_budget.as_deref_mut(),
             erased_in_stmt: false,
             used_cold_overflow: ctx.used_cold_overflow,
-                    core_m0_helpers: ctx.core_m0_helpers,
+            core_m0_helpers: ctx.core_m0_helpers,
             ret_err_ty: ctx.ret_err_ty,
             enum_variant_payloads: ctx.enum_variant_payloads,
             effectful_fns: ctx.effectful_fns,
@@ -1698,7 +1698,7 @@ fn emit_p1_program_to_rust0_internal(
                     erased_budget: None,
                     erased_in_stmt: false,
                     used_cold_overflow: &mut used_cold_overflow,
-                        core_m0_helpers: &mut core_m0_helpers,
+                    core_m0_helpers: &mut core_m0_helpers,
                     ret_err_ty: None,
                     enum_variant_payloads: &enum_variant_payloads,
                     effectful_fns: &empty_effectful_fns,
@@ -1723,7 +1723,7 @@ fn emit_p1_program_to_rust0_internal(
                     erased_budget: owner_budgets.get_mut(&owner_key),
                     erased_in_stmt: false,
                     used_cold_overflow: &mut used_cold_overflow,
-                        core_m0_helpers: &mut core_m0_helpers,
+                    core_m0_helpers: &mut core_m0_helpers,
                     ret_err_ty: None,
                     enum_variant_payloads: &enum_variant_payloads,
                     effectful_fns: &empty_effectful_fns,
@@ -1851,7 +1851,7 @@ fn emit_p1_program_to_rust0_internal(
             erased_budget: owner_budgets.get_mut(&func.name),
             erased_in_stmt: false,
             used_cold_overflow: &mut used_cold_overflow,
-                        core_m0_helpers: &mut core_m0_helpers,
+            core_m0_helpers: &mut core_m0_helpers,
             ret_err_ty: fn_err_ty.as_deref(),
             enum_variant_payloads: &enum_variant_payloads,
             effectful_fns: &effectful_fns,
@@ -1922,9 +1922,15 @@ fn emit_inline_core_m0_index_helpers(usage: CoreM0HelperUsage, out: &mut String)
     if usage.verified_index {
         let _ = writeln!(out, "    #[must_use]");
         let _ = writeln!(out, "    #[inline]");
-        let _ = writeln!(out, "    pub fn verified_index(buf: &[i128], idx: i128) -> i128 {{");
+        let _ = writeln!(
+            out,
+            "    pub fn verified_index(buf: &[i128], idx: i128) -> i128 {{"
+        );
         let _ = writeln!(out, "        match usize::try_from(idx) {{");
-        let _ = writeln!(out, "            Ok(i) => buf.get(i).copied().unwrap_or_default(),");
+        let _ = writeln!(
+            out,
+            "            Ok(i) => buf.get(i).copied().unwrap_or_default(),"
+        );
         let _ = writeln!(out, "            Err(_) => 0_i128,");
         let _ = writeln!(out, "        }}");
         let _ = writeln!(out, "    }}");

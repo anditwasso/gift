@@ -17,9 +17,9 @@
 //!
 //!   Produces a canonical, input-order-independent topological compilation order
 
+use crate::diagnostic_catalog_ssot::ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use crate::diagnostic_catalog_ssot::ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN;
 use std::fmt;
 
 /// Error code for an import cycle in the workspace module dependency graph.

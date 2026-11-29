@@ -1136,7 +1136,8 @@ mod tests {
         )
         .expect_err("under-guarded design must be rejected by Wall 2");
         assert!(
-            err.contains(ERR_E_VER_NONNEG_VIOLATED) || err.contains("build_and_package_wire_bundle"),
+            err.contains(ERR_E_VER_NONNEG_VIOLATED)
+                || err.contains("build_and_package_wire_bundle"),
             "expected Wall 2 rejection error, got: {err}"
         );
     }

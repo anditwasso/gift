@@ -58,7 +58,9 @@ const ERR_IR_EMPTY_SOURCE: &str = "E-IR-EMPTY-SOURCE";
 const ERR_IR_TOML_ALLOWLIST: &str = "E-IR-TOML-ALLOWLIST";
 const ERR_IR_TOML_SYNTAX: &str = "E-IR-TOML-SYNTAX";
 #[cfg(test)]
-use crate::diagnostic_catalog_ssot::{ERR_E_OBS_UNBOUNDED_CARDINALITY, ERR_E_REC_RETRY_NON_IDEMPOTENT};
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_OBS_UNBOUNDED_CARDINALITY, ERR_E_REC_RETRY_NON_IDEMPOTENT,
+};
 #[cfg(test)]
 const ERR_IFC_EXPLICIT_LEAK: &str = "E-IFC-EXPLICIT-LEAK";
 #[cfg(test)]

@@ -253,9 +253,12 @@ fn gate49_diagnostics_zone_c_cps_migration_and_wire_contracts() {
     let count = gift_v1_frontend::diagnostics_constitution::validate_zero_jargon_catalog()
         .expect("catalog must be zero-jargon");
     assert_eq!(count, 65);
-    assert!(gift_v1_frontend::diagnostics_constitution::lookup_code(ERR_E_SYN_NO_AT_ATTR).is_some());
     assert!(
-        gift_v1_frontend::diagnostics_constitution::lookup_code(ERR_E_COL_NONDETERMINISTIC).is_some()
+        gift_v1_frontend::diagnostics_constitution::lookup_code(ERR_E_SYN_NO_AT_ATTR).is_some()
+    );
+    assert!(
+        gift_v1_frontend::diagnostics_constitution::lookup_code(ERR_E_COL_NONDETERMINISTIC)
+            .is_some()
     );
 
     // 9. Zone C FFI Zero-Contamination Gate

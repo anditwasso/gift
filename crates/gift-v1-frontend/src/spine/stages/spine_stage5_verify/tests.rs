@@ -8,9 +8,9 @@ use super::linear_eval::{
     AstLinearForm, eval_bool_expr_on_state, eval_int_expr_on_state, expr_to_linear_form,
 };
 use super::*;
+use crate::diagnostic_catalog_ssot::ERR_E_VER_WALL2_REJECTED;
 use crate::{BinOp, DesignSpecItem, Expr};
 use std::collections::BTreeMap;
-use crate::diagnostic_catalog_ssot::ERR_E_VER_WALL2_REJECTED;
 
 const ERR_E_LIMIT_STACK_LAW: &str = "E-LIMIT-STACK-LAW";
 const ERR_E_VER_CONSERVATION_VIOLATED: &str = "E-VER-CONSERVATION-VIOLATED";

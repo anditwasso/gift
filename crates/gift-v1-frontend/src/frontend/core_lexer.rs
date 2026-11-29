@@ -6,9 +6,7 @@
 //! NOT the active P-1 22-keyword lexicon (`16 global + 4 contextual + 2 loop-domain`,
 //! implemented in `v27_unified_lexer`).
 
-use crate::diagnostic_catalog_ssot::{
-    ERR_E_SYN_NO_AT_ATTR,
-};
+use crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR;
 
 const ERR_E_LEX_INT_OVERFLOW: &str = "E-LEX-INT-OVERFLOW";
 const ERR_E_LEX_INVALID_ESCAPE: &str = "E-LEX-INVALID-ESCAPE";

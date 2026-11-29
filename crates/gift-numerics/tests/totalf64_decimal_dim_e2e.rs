@@ -340,11 +340,17 @@ fn total_f64_deterministic_hash_and_btreemap_key_consistency() {
 
     assert_eq!(map_a.len(), 8);
     assert_eq!(map_a.get(&neg_zero), Some(&"canonical_zero"));
-    assert_eq!(map_a.get(&TotalF64Bits::from_f64(-0.0)), Some(&"canonical_zero"));
+    assert_eq!(
+        map_a.get(&TotalF64Bits::from_f64(-0.0)),
+        Some(&"canonical_zero")
+    );
     assert_eq!(map_a.get(&pos_zero), Some(&"canonical_zero"));
     assert_eq!(map_a.get(&qnan_pos), Some(&"canonical_nan"));
     assert_eq!(map_a.get(&snan_neg), Some(&"canonical_nan"));
-    assert_eq!(map_a.get(&TotalF64Bits::from_f64(f64::NAN)), Some(&"canonical_nan"));
+    assert_eq!(
+        map_a.get(&TotalF64Bits::from_f64(f64::NAN)),
+        Some(&"canonical_nan")
+    );
 
     // Reverse insertion order yields identical deterministic BTreeMap and BTreeSet key order
     let mut map_b: BTreeMap<TotalF64Bits, &str> = BTreeMap::new();

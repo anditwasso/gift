@@ -519,7 +519,13 @@ fn all_std_fn_signatures_exist_verbatim_in_embedded_std_sources() {
 #[test]
 fn wave21_new_std_modules_are_resolvable_in_catalog_registry_and_exports() {
     let catalog = std_module_catalog();
-    for module in ["std.path", "std.regex", "std.process", "std.rand", "std.json"] {
+    for module in [
+        "std.path",
+        "std.regex",
+        "std.process",
+        "std.rand",
+        "std.json",
+    ] {
         assert!(catalog.contains(module), "missing Wave 21 module: {module}");
         assert!(
             embedded_std_source(module).is_some(),
@@ -527,12 +533,16 @@ fn wave21_new_std_modules_are_resolvable_in_catalog_registry_and_exports() {
         );
         let exports = extract_std_exports(module).expect("wave 21 exports");
         assert!(!exports.fns.is_empty(), "{module} must export functions");
-        assert!(!module_functions(module).is_empty(), "{module} must have signatures");
+        assert!(
+            !module_functions(module).is_empty(),
+            "{module} must have signatures"
+        );
     }
 
     assert!(lookup_std_fn("std.path", "normalize_depth").is_some());
     assert!(lookup_std_fn("std.regex", "validate_state_budget").is_some());
-    let proc_run = lookup_std_fn("std.process", "process_run_argv").expect("std.process::process_run_argv");
+    let proc_run =
+        lookup_std_fn("std.process", "process_run_argv").expect("std.process::process_run_argv");
     assert_eq!(proc_run.required_effect, "Process");
     let ent = lookup_std_fn("std.rand", "entropy_u64").expect("std.rand::entropy_u64");
     assert_eq!(ent.required_effect, "Entropy");
@@ -602,12 +612,20 @@ fn wave28_all_42_disk_std_modules_and_wave20_21_signatures_and_tiers_verified() 
 
     // Verify all 8 Wave 20-21 modules: exact tier, non-empty signatures, and pure/port effect classification.
     let wave20_21_specs: [(&str, Eb3StdTier, Option<&str>); 8] = [
-        ("std.console", Eb3StdTier::V05ProductionCore, Some("Console")),
+        (
+            "std.console",
+            Eb3StdTier::V05ProductionCore,
+            Some("Console"),
+        ),
         ("std.fs", Eb3StdTier::V05ProductionCore, Some("Fs")),
         ("std.float", Eb3StdTier::V01VerticalSpine, None),
         ("std.path", Eb3StdTier::V01VerticalSpine, None),
         ("std.regex", Eb3StdTier::V01VerticalSpine, None),
-        ("std.process", Eb3StdTier::V05ProductionCore, Some("Process")),
+        (
+            "std.process",
+            Eb3StdTier::V05ProductionCore,
+            Some("Process"),
+        ),
         ("std.rand", Eb3StdTier::V05ProductionCore, Some("Entropy")),
         ("std.json", Eb3StdTier::V01VerticalSpine, None),
     ];

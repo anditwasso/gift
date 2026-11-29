@@ -984,7 +984,9 @@ fn transfer(ledger: Dict<Str, Int>, user: Option<User>):
 "#;
 
         let (v24, stats) = migrate_source_v23_to_v24(v23);
-        assert!(v24.contains("// Preserve top-level comment: must not rewrite a?.b ledger.push(1)"));
+        assert!(
+            v24.contains("// Preserve top-level comment: must not rewrite a?.b ledger.push(1)")
+        );
         assert!(v24.contains("fn transfer(ledger: Map<Str, Int>, user: Option<User>) {"));
         assert!(v24.contains("Map { \"mode\" => \"strict\", \"retry\" => 3 }"));
         // Record literal remains unchanged.

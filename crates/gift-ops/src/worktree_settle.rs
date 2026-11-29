@@ -137,7 +137,10 @@ impl WorktreeSettler {
         .to_string();
 
         fs::create_dir_all(&self.worktree_base_dir).map_err(|source| OpsError::Io {
-            context: format!("create worktree base directory {}", self.worktree_base_dir.display()),
+            context: format!(
+                "create worktree base directory {}",
+                self.worktree_base_dir.display()
+            ),
             source,
         })?;
 

@@ -16,11 +16,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{
     Attribute, Expr, ExprAsync, ExprAwait, ExprBreak, ExprCall, ExprClosure, ExprContinue,
-    ExprForLoop, ExprIndex, ExprLoop,
-    ExprMethodCall, ExprUnsafe, ExprWhile, Fields, FnArg, ImplItemFn, Item, ItemEnum, ItemFn,
-    ItemForeignMod, ItemImpl, ItemMacro, ItemStatic, ItemStruct, ItemTrait, ItemUnion, Lifetime,
-    Macro, Pat, Path, ReceiverKind, ReturnType, Signature, StaticMutability, Stmt, TraitItemFn,
-    Type, TypeFnPtr, TypeTraitObject, UseName, UseRename,
+    ExprForLoop, ExprIndex, ExprLoop, ExprMethodCall, ExprUnsafe, ExprWhile, Fields, FnArg,
+    ImplItemFn, Item, ItemEnum, ItemFn, ItemForeignMod, ItemImpl, ItemMacro, ItemStatic,
+    ItemStruct, ItemTrait, ItemUnion, Lifetime, Macro, Pat, Path, ReceiverKind, ReturnType,
+    Signature, StaticMutability, Stmt, TraitItemFn, Type, TypeFnPtr, TypeTraitObject, UseName,
+    UseRename,
 };
 
 /// Default embedded `core_m0` thread stack size (64 KiB), yielding a 16 KiB
@@ -1502,8 +1502,8 @@ const fn align8(sz: usize) -> usize {
 
 #[cfg(test)]
 mod wall2_ast_verifier_tests {
-    use crate::error_codes::*;
     use super::{CORE_M0_MAX_STACK_BYTES, Rust0Config, TargetStackPolicy, verify_rust0_source};
+    use crate::error_codes::*;
 
     fn assert_rejected_with(src: &str, cfg: Rust0Config, expected_code: &str) {
         match verify_rust0_source(src, cfg) {

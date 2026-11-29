@@ -21,7 +21,6 @@
 //!   decision-tree algorithm, rejecting non-exhaustive matches with
 //!   `E-PAT-NON-EXHAUSTIVE` and exact missing witnesses, and flagging redundant arms
 //!   with `W-PAT-REDUNDANT`.
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use crate::cfg_dataflow_ownership::{
     DataflowResult, ERR_OWN_MOVE_IN_LOOP, ERR_OWN_PARTIAL_MOVE, ERR_OWN_UNINIT,
     ERR_OWN_USE_AFTER_MOVE, analyze_cfg_ownership,
@@ -32,6 +31,7 @@ use crate::mir_ssa_optimizer::{
 };
 use crate::pattern_decision_tree::{CtorSig, PatternCompileReport, TypeConstructors};
 use crate::{FnDecl, Program, Type};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 mod cfg_lowering;
 mod const_fold;
 mod match_compile;

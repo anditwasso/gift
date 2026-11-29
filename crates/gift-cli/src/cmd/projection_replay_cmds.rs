@@ -79,7 +79,10 @@ fn emit_json_envelope<T: Serialize>(
             exit_code.as_i32()
         }
         Err(err) => {
-            eprintln!("{}: failed to serialize `{command}` envelope: {err}", ERR_E_CLI_JSON);
+            eprintln!(
+                "{}: failed to serialize `{command}` envelope: {err}",
+                ERR_E_CLI_JSON
+            );
             GiftExitCode::UsageOrIo.as_i32()
         }
     }
@@ -145,7 +148,11 @@ fn read_p1_input(
         Err(err) => Err((
             Some(path.display().to_string()),
             ERR_E_IO_READ,
-            format!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display()),
+            format!(
+                "{}: failed to read `{}`: {err}",
+                ERR_E_IO_READ,
+                path.display()
+            ),
         )),
     }
 }
@@ -154,13 +161,19 @@ fn write_artifact_file(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| {
             format!(
-                "{}: failed to create directory `{}`: {err}", ERR_E_IO_MKDIR,
+                "{}: failed to create directory `{}`: {err}",
+                ERR_E_IO_MKDIR,
                 parent.display()
             )
         })?;
     }
-    fs::write(path, content)
-        .map_err(|err| format!("{}: failed to write `{}`: {err}", ERR_E_IO_WRITE, path.display()))
+    fs::write(path, content).map_err(|err| {
+        format!(
+            "{}: failed to write `{}`: {err}",
+            ERR_E_IO_WRITE,
+            path.display()
+        )
+    })
 }
 
 // ============================================================================
@@ -219,8 +232,12 @@ fn parse_gift_manifest_file(
     profile_override: Option<TargetProfile>,
 ) -> Result<(GiftManifest, Vec<RequiredPort>), String> {
     if raw.trim_start().starts_with('{') {
-        let mut manifest: GiftManifest = serde_json::from_str(raw)
-            .map_err(|err| format!("{}: failed to parse manifest JSON: {err}", ERR_E_MANIFEST_JSON))?;
+        let mut manifest: GiftManifest = serde_json::from_str(raw).map_err(|err| {
+            format!(
+                "{}: failed to parse manifest JSON: {err}",
+                ERR_E_MANIFEST_JSON
+            )
+        })?;
         if let Some(profile) = profile_override {
             manifest.profile = profile;
         }
@@ -404,7 +421,8 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
                 Some(manifest_display),
                 ERR_E_IO_READ,
                 format!(
-                    "{}: failed to read `{}`: {err}", ERR_E_IO_READ,
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ,
                     manifest_file.display()
                 ),
                 GiftExitCode::UsageOrIo,
@@ -928,7 +946,11 @@ pub fn cmd_replay(args: &[String]) -> i32 {
                 json,
                 Some(path_display),
                 ERR_E_IO_READ,
-                format!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display()),
+                format!(
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ,
+                    path.display()
+                ),
                 GiftExitCode::UsageOrIo,
             );
         }

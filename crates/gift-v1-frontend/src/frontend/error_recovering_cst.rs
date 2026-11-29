@@ -1559,9 +1559,9 @@ type RecoveredId = u64;
             "expected syntax errors to be recorded"
         );
         assert!(
-            res.errors
-                .iter()
-                .any(|e| e.message.contains(crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR)),
+            res.errors.iter().any(|e| e
+                .message
+                .contains(crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR)),
             "expected E-SYN-NO-AT-ATTR error, got: {:?}",
             res.errors
         );

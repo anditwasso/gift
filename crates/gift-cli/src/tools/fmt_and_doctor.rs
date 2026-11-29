@@ -579,7 +579,8 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
                 crate_dag.missing_forbid_unsafe.join(", ")
             ),
             remediation: Some(
-                "Add `#![forbid(unsafe_code)]` at the top of each crate `lib.rs`/`main.rs`".to_string(),
+                "Add `#![forbid(unsafe_code)]` at the top of each crate `lib.rs`/`main.rs`"
+                    .to_string(),
             ),
         });
     }
@@ -589,7 +590,8 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
             id: "dag.determinism".to_string(),
             category: "crate_dag".to_string(),
             status: CheckStatus::Pass,
-            summary: "Zero `HashMap`/`HashSet` violations; reproducible build constraint satisfied".to_string(),
+            summary: "Zero `HashMap`/`HashSet` violations; reproducible build constraint satisfied"
+                .to_string(),
             remediation: None,
         });
     } else {
@@ -656,7 +658,9 @@ fn check_repro_environment(repo_root: &Path) -> DoctorCheck {
             category: "env".to_string(),
             status: CheckStatus::Fail,
             summary: "`rust-toolchain.toml` uses a floating channel (stable/nightly)".to_string(),
-            remediation: Some("Pin an exact toolchain version (e.g., `channel = \"1.100.0\"`)".to_string()),
+            remediation: Some(
+                "Pin an exact toolchain version (e.g., `channel = \"1.100.0\"`)".to_string(),
+            ),
         };
     }
     DoctorCheck {
@@ -879,7 +883,10 @@ fn check_wall2_tcb(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
                 category: "wall2_tcb".to_string(),
                 status: CheckStatus::Fail,
                 summary: format!("Failed to read `crates/gift-verifier/Cargo.toml`: {err}"),
-                remediation: Some("Check permissions and UTF-8 encoding of `crates/gift-verifier/Cargo.toml`".to_string()),
+                remediation: Some(
+                    "Check permissions and UTF-8 encoding of `crates/gift-verifier/Cargo.toml`"
+                        .to_string(),
+                ),
             };
         }
     };
@@ -913,7 +920,10 @@ fn check_wall2_tcb(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
     } else {
         let mut issues = Vec::new();
         if !forbidden.is_empty() {
-            issues.push(format!("Forbidden dependencies found: {}", forbidden.join(", ")));
+            issues.push(format!(
+                "Forbidden dependencies found: {}",
+                forbidden.join(", ")
+            ));
         }
         if !forbid_unsafe_ok {
             issues.push("Missing `#![forbid(unsafe_code)]`".to_string());

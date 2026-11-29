@@ -168,9 +168,9 @@ fn forbidden_surfaces_never_reach_the_emitter() {
         ("at_attribute", "@inline\ndecide f() -> Int {\n  1\n}\n"),
     ];
     for (tag, src) in cases {
-        let err = emit_or_diagnostics(tag, src)
-            .err()
-            .unwrap_or_else(|| panic!("`{tag}` must be rejected by frontend, but emitted successfully"));
+        let err = emit_or_diagnostics(tag, src).err().unwrap_or_else(|| {
+            panic!("`{tag}` must be rejected by frontend, but emitted successfully")
+        });
         assert!(!err.is_empty(), "`{tag}` must emit a diagnostic");
     }
 }

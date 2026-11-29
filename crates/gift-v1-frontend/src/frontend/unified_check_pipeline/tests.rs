@@ -8,23 +8,12 @@
 
 use super::*;
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_CHK_NON_EXHAUSTIVE_MATCH,
-    ERR_E_CHK_TYPE_MISMATCH,
-    ERR_E_CHK_UNKNOWN_TYPE,
-    ERR_E_COL_NONDETERMINISTIC,
-    ERR_E_LIT_DURATION_NO_DAYS,
-    ERR_E_MUT_EXTERNAL_PARAM_FORBIDDEN,
-    ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP,
-    ERR_E_SCOPE_FIELD_SHADOW,
-    ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A,
-    ERR_E_SYN_NO_AT_ATTR,
-    ERR_E_TYP_COND_NOT_BOOL,
-    ERR_E_TYP_LET_MISMATCH,
-    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
-    ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
-    ERR_E_TYP_WHEN_BRANCH_MISMATCH,
-    ERR_E_TYP_ZONE_A_FLOAT,
-    ERR_E_TYPE_BOUNDARY_SIGNATURE_REQUIRED,
+    ERR_E_CHK_NON_EXHAUSTIVE_MATCH, ERR_E_CHK_TYPE_MISMATCH, ERR_E_CHK_UNKNOWN_TYPE,
+    ERR_E_COL_NONDETERMINISTIC, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_MUT_EXTERNAL_PARAM_FORBIDDEN,
+    ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP, ERR_E_SCOPE_FIELD_SHADOW, ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A,
+    ERR_E_SYN_NO_AT_ATTR, ERR_E_TYP_COND_NOT_BOOL, ERR_E_TYP_LET_MISMATCH,
+    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT, ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
+    ERR_E_TYP_WHEN_BRANCH_MISMATCH, ERR_E_TYP_ZONE_A_FLOAT, ERR_E_TYPE_BOUNDARY_SIGNATURE_REQUIRED,
     ERR_E_W2_UNSAFE_FORBIDDEN,
 };
 
@@ -169,10 +158,9 @@ fn rejects_zone_c_ffi_extern_and_unsafe_in_zone_a_and_b() {
         report
             .findings
             .iter()
-            .any(
-                |f| (f.code == ERR_E_W2_UNSAFE_FORBIDDEN || f.code == ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A)
-                    && f.message.contains("unsafe")
-            )
+            .any(|f| (f.code == ERR_E_W2_UNSAFE_FORBIDDEN
+                || f.code == ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A)
+                && f.message.contains("unsafe"))
     );
 }
 
@@ -248,7 +236,10 @@ fn rejects_non_exhaustive_match_and_type_effect_violations() {
         report.findings
     );
     assert!(
-        report.findings.iter().any(|f| f.code.starts_with(ERR_PREFIX_EFF)),
+        report
+            .findings
+            .iter()
+            .any(|f| f.code.starts_with(ERR_PREFIX_EFF)),
         "expected E-EFF-* finding in {:?}",
         report.findings
     );

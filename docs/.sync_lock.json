@@ -34,7 +34,7 @@
         "crates/gift-v1-frontend/src/spine/stages/spine_driver/surface_checks.rs",
         "crates/gift-v1-frontend/src/spine/stages/spine_driver/tests.rs"
       ],
-      "rust_blake3": "7f94475ffc46973f6b402f073edbb6696533a7f9c769071835f5a3e3ff9b2e4c",
+      "rust_blake3": "3637231c5d6996fec240d6db46d5a21af611617dda0b23a6dbb809ff208cf409",
       "theorem_count": 167,
       "sync_state": "IN_SYNC"
     },
@@ -66,7 +66,7 @@
       "rust_files": [
         "crates/gift-cli/src/lib.rs"
       ],
-      "rust_blake3": "364d1463874bce50d571022aad30341f5382dd20bf49a20080ab6b8bd3f7b7a6",
+      "rust_blake3": "ee0bb010bbcdec04d29b9f6e1d1eee15ca7c6cf20f8b1226c53223052d40b8bf",
       "theorem_count": 15,
       "sync_state": "IN_SYNC"
     },
@@ -82,7 +82,7 @@
       "rust_files": [
         "crates/gift-cli/src/ssot/ssot_sync.rs"
       ],
-      "rust_blake3": "902077c55d7230871dd2e66b0eac5d9c55438f466b5ef34bbf3a181f40563df3",
+      "rust_blake3": "199c160f94072b9909fe59d4ee363d700ba6d31ed4d0d4351129b55168cca8f5",
       "theorem_count": 9,
       "sync_state": "IN_SYNC"
     },
@@ -99,7 +99,7 @@
       "rust_files": [
         "crates/gift-cli/src/ssot/ssot_sync.rs"
       ],
-      "rust_blake3": "902077c55d7230871dd2e66b0eac5d9c55438f466b5ef34bbf3a181f40563df3",
+      "rust_blake3": "199c160f94072b9909fe59d4ee363d700ba6d31ed4d0d4351129b55168cca8f5",
       "theorem_count": 91,
       "sync_state": "IN_SYNC"
     },
@@ -149,7 +149,7 @@
         "crates/gift-v1-frontend/src/fuzzers/harness/adversarial_lexer_parser_fuzzer.rs",
         "crates/gift-v1-frontend/src/tests_internal/lib_unit_tests.rs"
       ],
-      "rust_blake3": "dc25059df852c05e109334d7e4500192bff2ef4025152e357af6701e3cd341e8",
+      "rust_blake3": "bb7a4e2c0fad9096a291cd9ce78ce08fb9b6a386c9211265cb4a950eef6b6c7b",
       "theorem_count": 138,
       "sync_state": "IN_SYNC"
     },
@@ -229,7 +229,7 @@
         "crates/gift-v1-frontend/src/tests_internal/self_host_crucible_tests.rs",
         "crates/gift-v1-frontend/tests/wave20_21_ergonomics_e2e.rs"
       ],
-      "rust_blake3": "a8479b0d91d08566580fc5d63a91214515e15ab6ac7c4c1c551e24718534ad06",
+      "rust_blake3": "c5d4c69f4381837cb5a7310d2027b8d1c1e40200ed0ef69607cd0817f37d1737",
       "theorem_count": 298,
       "sync_state": "IN_SYNC"
     },
@@ -303,7 +303,7 @@
         "crates/gift-v1-frontend/src/workspace/workspace_manifest/toml_parser.rs",
         "crates/gift-v1-frontend/src/workspace/workspace_manifest/toml_values.rs"
       ],
-      "rust_blake3": "da312ea1eb7ae5c82c18b60622e1d3c42210e573922f74660e7e51204bf1757c",
+      "rust_blake3": "36a813a56dbaed360a765daf2de9dcf2c4f7b86cbb8c671ee031f311d13a879f",
       "theorem_count": 102,
       "sync_state": "IN_SYNC"
     },
@@ -574,7 +574,7 @@
         "crates/gift-vm/tests/gift_vm_fuel_isa_e2e.rs",
         "crates/gift-vm/tests/lean_golden_parity_e2e.rs"
       ],
-      "rust_blake3": "0551af27ebac643131b42a46502050d1492c9a0d274e7321ba1dbf7b5454a25e",
+      "rust_blake3": "7e545dc82ab95346048ae6a6d52a91680baf09552822a8bf0267e3f383f44826",
       "theorem_count": 1047,
       "sync_state": "IN_SYNC"
     },
@@ -716,7 +716,7 @@
         "crates/gift-v1-frontend/src/workspace/llm_compact_diag.rs",
         "crates/gift-v1-frontend/tests/zone_c_host_adapters_e2e.rs"
       ],
-      "rust_blake3": "4e0fc996c62f620f68c3bd5a1434ad5e231c6cb1d750dfd19f0da2bbee99a60b",
+      "rust_blake3": "2c8ac24aecfe614dc8ea89d6c1d1e0bd3e47541d6a89aaa2ab78f6489d0a856e",
       "theorem_count": 140,
       "sync_state": "IN_SYNC"
     },
@@ -751,7 +751,7 @@
         "crates/gift-v1-frontend/src/diagrams/diagram_bridge.rs",
         "crates/gift-v1-frontend/src/diagrams/extra_parts/enterprise_extra_part2.rs"
       ],
-      "rust_blake3": "c4602ead3937a7dd4783c4746e1a7de67bfed6b3ddd792cc22f887605f7fdcf6",
+      "rust_blake3": "5c8e86f85421deaafefe7d73cdd70fac33a3cbab421d1772a9936a9c0cff5003",
       "theorem_count": 27,
       "sync_state": "IN_SYNC"
     },
@@ -770,7 +770,7 @@
       "rust_files": [
         "crates/gift-verifier/src/rust0_ast_verifier.rs"
       ],
-      "rust_blake3": "ecb43587a14b1c17d9c6683b3acd57a2e30c945cc006bcd4597921f9bd06fd82",
+      "rust_blake3": "3ded58923a88b00d4b5422145faf074bceebc4d0d36b35641860f24f7e404652",
       "theorem_count": 77,
       "sync_state": "IN_SYNC"
     },
@@ -790,7 +790,7 @@
       "rust_files": [
         "crates/gift-v1-frontend/src/analysis/dst/final_paradigm_checker.rs"
       ],
-      "rust_blake3": "ee013664ca3672b64589bddf015ca84482651ad3ad2750f285d04fec42fad1c4",
+      "rust_blake3": "2a0e8c26cd56ada305b4b205ff26c481fe8601871f07fe1c885b5e9f727922c4",
       "theorem_count": 58,
       "sync_state": "IN_SYNC"
     },
@@ -824,7 +824,7 @@
         "crates/gift-v1-frontend/src/codegen/lifter/lift_sync_triage.rs",
         "crates/gift-v1-frontend/src/spine/ir/system_spec_ir.rs"
       ],
-      "rust_blake3": "35687f0592639cc25aeb69a81633b4ff6e9ffe32b887903a154b2af318a6246c",
+      "rust_blake3": "af3377cb73bfeb4b38b1a2d251fdeb5993d353f465a665c3ab325faf2e1f54b2",
       "theorem_count": 15,
       "sync_state": "IN_SYNC"
     },

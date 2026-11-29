@@ -9,7 +9,10 @@ use super::parser::{Parser, format_token_slice};
 use super::*;
 use crate::unified_lexer::{Span, TokenKind, visibility_of};
 
-use crate::diagnostic_catalog_ssot::{ERR_E_SYN_DUP_FIELD, ERR_E_SYN_EXPECTED_ITEM, ERR_E_SYN_EXPECTED_TYPE, ERR_E_SYN_UNEXPECTED_TOKEN, ERR_E_SYN_UNIT_BODY};
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_SYN_DUP_FIELD, ERR_E_SYN_EXPECTED_ITEM, ERR_E_SYN_EXPECTED_TYPE,
+    ERR_E_SYN_UNEXPECTED_TOKEN, ERR_E_SYN_UNIT_BODY,
+};
 const ERR_SYN_TYPE_BODY: &str = "E-SYN-TYPE-BODY";
 
 impl<'a> Parser<'a> {
@@ -628,7 +631,11 @@ impl<'a> Parser<'a> {
                 break;
             };
             if !seen_fields.insert(name.clone()) {
-                self.error(ERR_E_SYN_DUP_FIELD, format!("duplicate field `{name}`"), start);
+                self.error(
+                    ERR_E_SYN_DUP_FIELD,
+                    format!("duplicate field `{name}`"),
+                    start,
+                );
             }
             let ty = if self.peek_kind() == TokenKind::Colon {
                 self.bump();
@@ -756,7 +763,10 @@ impl<'a> Parser<'a> {
                     let tok = self.bump();
                     self.error(
                         ERR_E_SYN_UNEXPECTED_TOKEN,
-                        format!("expected `fn` member declaration inside port block, found `{}`", tok.lexeme),
+                        format!(
+                            "expected `fn` member declaration inside port block, found `{}`",
+                            tok.lexeme
+                        ),
                         tok.span,
                     );
                 }

@@ -302,7 +302,9 @@ fn estimate_wire_val_len(v: &WireVal) -> usize {
         WireVal::Int(_) => 17,
         WireVal::Bytes(b) => 5usize.saturating_add(b.len()),
         WireVal::Seq(items) => 5usize.saturating_add(items.len().min(BUF_CAP_4K).saturating_mul(4)),
-        WireVal::Map(entries) => 5usize.saturating_add(entries.len().min(BUF_CAP_4K).saturating_mul(8)),
+        WireVal::Map(entries) => {
+            5usize.saturating_add(entries.len().min(BUF_CAP_4K).saturating_mul(8))
+        }
     }
 }
 

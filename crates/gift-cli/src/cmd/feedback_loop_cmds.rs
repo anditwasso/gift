@@ -14,11 +14,7 @@
 
 #![forbid(unsafe_code)]
 
-use gift_v1_frontend::diagnostic_catalog_ssot::{
-    ERR_E_IO_PATH,
-    ERR_E_IO_READ,
-    ERR_E_IO_SYMLINK,
-};
+use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_IO_PATH, ERR_E_IO_READ, ERR_E_IO_SYMLINK};
 
 const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
 const ERR_E_CLI_USAGE: &str = "E-CLI-USAGE";
@@ -125,7 +121,9 @@ fn reject_symlink_path(path: &Path) -> Result<(), String> {
 fn validate_safe_out_dir(raw_dir: &str) -> Result<PathBuf, String> {
     let trimmed = raw_dir.trim();
     if trimmed.is_empty() {
-        return Err(format!("{ERR_E_IO_PATH}: `--out-dir` path must not be empty"));
+        return Err(format!(
+            "{ERR_E_IO_PATH}: `--out-dir` path must not be empty"
+        ));
     }
     if trimmed.contains('\0') {
         return Err(format!("{ERR_E_IO_PATH}: `--out-dir` contains NUL byte"));
@@ -154,7 +152,9 @@ fn validate_safe_out_dir(raw_dir: &str) -> Result<PathBuf, String> {
 /// Validates a relative filename inside `base_dir` (rejects empty, `/`, `\`, `..`, and non-normal segments).
 fn validate_safe_rel_filename(rel: &str) -> Result<PathBuf, String> {
     if rel.trim().is_empty() {
-        return Err(format!("{ERR_E_IO_PATH}: empty relative output filename is not permitted"));
+        return Err(format!(
+            "{ERR_E_IO_PATH}: empty relative output filename is not permitted"
+        ));
     }
     if rel.contains('\\') || rel.starts_with('/') || rel.contains('\0') {
         return Err(format!(
@@ -209,8 +209,12 @@ fn write_safe_artifact(
         reject_symlink_path(parent)?;
     }
     reject_symlink_path(&cur)?;
-    fs::write(&cur, content.as_bytes())
-        .map_err(|err| format!("{ERR_E_IO_WRITE}: failed to write `{}`: {err}", cur.display()))?;
+    fs::write(&cur, content.as_bytes()).map_err(|err| {
+        format!(
+            "{ERR_E_IO_WRITE}: failed to write `{}`: {err}",
+            cur.display()
+        )
+    })?;
     Ok(cur)
 }
 

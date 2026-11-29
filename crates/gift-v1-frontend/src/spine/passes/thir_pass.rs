@@ -2333,8 +2333,9 @@ always non_negative {
         // Duplicate nominal type in Program IR must be caught via structured traversal.
         let mut dup_program = program.clone();
         dup_program.records.push(program.records[0].clone());
-        let dup_errs = check_p1_program_to_thir(&dup_program, "")
-            .expect_err(&format!("duplicate record in Program IR must fail with {ERR_COH_OVERLAP}"));
+        let dup_errs = check_p1_program_to_thir(&dup_program, "").expect_err(&format!(
+            "duplicate record in Program IR must fail with {ERR_COH_OVERLAP}"
+        ));
         assert!(
             dup_errs.iter().any(|d| d.contains(ERR_COH_OVERLAP)),
             "expected {ERR_COH_OVERLAP}, got: {dup_errs:?}"

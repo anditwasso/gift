@@ -4,26 +4,13 @@
 use std::collections::BTreeMap;
 
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP,
-    ERR_E_PAR_SLOT_OUTSIDE_FOR,
-    ERR_E_PAR_SLOT_OUT_OF_SCOPE,
-    ERR_E_TYP_AMBIGUOUS_DOT_VARIANT,
-    ERR_E_TYP_ARG_ARITY,
-    ERR_E_TYP_ARG_MISMATCH,
-    ERR_E_TYP_COND_NOT_BOOL,
-    ERR_E_TYP_GUARD_NOT_BOOL,
-    ERR_E_TYP_LET_MISMATCH,
-    ERR_E_TYP_MATCH_ARM_MISMATCH,
-    ERR_E_TYP_NON_EXHAUSTIVE,
-    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
-    ERR_E_TYP_OR_PAT_BINDING_MISMATCH,
-    ERR_E_TYP_REDUNDANT_ARM,
-    ERR_E_TYP_SLOT_ASSIGN_MISMATCH,
-    ERR_E_TYP_SLOT_INIT_MISMATCH,
-    ERR_E_TYP_SLOT_NON_NUMERIC,
-    ERR_E_TYP_SLOT_OP_MISMATCH,
-    ERR_E_TYP_UNKNOWN_METHOD,
-    ERR_E_TYP_WHEN_BRANCH_MISMATCH,
+    ERR_E_PAR_LOOP_CTRL_OUTSIDE_LOOP, ERR_E_PAR_SLOT_OUT_OF_SCOPE, ERR_E_PAR_SLOT_OUTSIDE_FOR,
+    ERR_E_TYP_AMBIGUOUS_DOT_VARIANT, ERR_E_TYP_ARG_ARITY, ERR_E_TYP_ARG_MISMATCH,
+    ERR_E_TYP_COND_NOT_BOOL, ERR_E_TYP_GUARD_NOT_BOOL, ERR_E_TYP_LET_MISMATCH,
+    ERR_E_TYP_MATCH_ARM_MISMATCH, ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT, ERR_E_TYP_NON_EXHAUSTIVE,
+    ERR_E_TYP_OR_PAT_BINDING_MISMATCH, ERR_E_TYP_REDUNDANT_ARM, ERR_E_TYP_SLOT_ASSIGN_MISMATCH,
+    ERR_E_TYP_SLOT_INIT_MISMATCH, ERR_E_TYP_SLOT_NON_NUMERIC, ERR_E_TYP_SLOT_OP_MISMATCH,
+    ERR_E_TYP_UNKNOWN_METHOD, ERR_E_TYP_WHEN_BRANCH_MISMATCH,
 };
 use crate::llm_compact_diag::{DiagDomain, FixHint, SourceSpan, UnifiedDiagnostic};
 
@@ -352,7 +339,8 @@ impl<'a> FinalParadigmChecker<'a> {
                         }
                         match op {
                             SlotUpdateOp::Assign => {
-                                if val_ty != TypeSig::Never && !val_ty.compatible_with(&binding.ty) {
+                                if val_ty != TypeSig::Never && !val_ty.compatible_with(&binding.ty)
+                                {
                                     self.diags.push(
                                         paradigm_error(
                                             ERR_E_TYP_SLOT_ASSIGN_MISMATCH,
@@ -382,7 +370,9 @@ impl<'a> FinalParadigmChecker<'a> {
                                         .with_symbol(target.clone())
                                         .with_expected_actual("Int|UInt|Dec", binding.ty.to_string()),
                                     );
-                                } else if val_ty != TypeSig::Never && !val_ty.compatible_with(&binding.ty) {
+                                } else if val_ty != TypeSig::Never
+                                    && !val_ty.compatible_with(&binding.ty)
+                                {
                                     self.diags.push(
                                         paradigm_error(
                                             ERR_E_TYP_SLOT_OP_MISMATCH,

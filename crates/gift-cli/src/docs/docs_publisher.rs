@@ -434,8 +434,12 @@ pub fn publish_engineering_docs_with_options(
         total_files: files_vec.len(),
         files: files_vec,
     };
-    let manifest_json = serde_json::to_string_pretty(&manifest)
-        .map_err(|err| format!("{code}: failed to serialize manifest: {err}", code = ERR_DOCS_JSON))?;
+    let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|err| {
+        format!(
+            "{code}: failed to serialize manifest: {err}",
+            code = ERR_DOCS_JSON
+        )
+    })?;
     let manifest_full_path = docs_root.join(MANIFEST_FILENAME);
     write_file_atomic(&manifest_full_path, &(manifest_json + "\n"))?;
 
@@ -548,11 +552,15 @@ fn sanitize_file_stem(raw: &str) -> String {
 
 fn validate_safe_rel_path(rel: &str) -> Result<(), String> {
     if rel.trim().is_empty() {
-        return Err(format!("{code}: empty relative artifact path is not permitted", code = ERR_DOCS_PATH));
+        return Err(format!(
+            "{code}: empty relative artifact path is not permitted",
+            code = ERR_DOCS_PATH
+        ));
     }
     if rel.contains('\\') || rel.starts_with('/') {
         return Err(format!(
-            "{code}: absolute or backslash path `{rel}` is not permitted", code = ERR_DOCS_PATH
+            "{code}: absolute or backslash path `{rel}` is not permitted",
+            code = ERR_DOCS_PATH
         ));
     }
     let path = Path::new(rel);
@@ -561,20 +569,27 @@ fn validate_safe_rel_path(rel: &str) -> Result<(), String> {
         match comp {
             Component::Normal(seg) => {
                 if seg.is_empty() {
-                    return Err(format!("{code}: empty path segment in `{rel}`", code = ERR_DOCS_PATH));
+                    return Err(format!(
+                        "{code}: empty path segment in `{rel}`",
+                        code = ERR_DOCS_PATH
+                    ));
                 }
                 has_normal = true;
             }
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
                 return Err(format!(
-                    "{code}: path traversal component in `{rel}` is forbidden", code = ERR_DOCS_PATH
+                    "{code}: path traversal component in `{rel}` is forbidden",
+                    code = ERR_DOCS_PATH
                 ));
             }
             Component::CurDir => {}
         }
     }
     if !has_normal {
-        return Err(format!("{code}: invalid relative path `{rel}`", code = ERR_DOCS_PATH));
+        return Err(format!(
+            "{code}: invalid relative path `{rel}`",
+            code = ERR_DOCS_PATH
+        ));
     }
     Ok(())
 }
@@ -654,8 +669,13 @@ fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
         ));
     }
     reject_symlink_target(path)?;
-    fs::write(path, content.as_bytes())
-        .map_err(|err| format!("{}: failed to write `{}`: {err}", ERR_DOCS_IO, path.display()))
+    fs::write(path, content.as_bytes()).map_err(|err| {
+        format!(
+            "{}: failed to write `{}`: {err}",
+            ERR_DOCS_IO,
+            path.display()
+        )
+    })
 }
 
 // ---------------------------------------------------------------------------

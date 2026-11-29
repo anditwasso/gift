@@ -10,9 +10,7 @@ use crate::spine_stage3_thir::ThirDiagnostic;
 use crate::spine_stage4_mir::MirDiagnostic;
 use crate::spine_stage5_verify::VerifyDiagnostic;
 
-use crate::diagnostic_catalog_ssot::{
-    ERR_E_TYP_POLY_RECURSION,
-};
+use crate::diagnostic_catalog_ssot::ERR_E_TYP_POLY_RECURSION;
 
 const ERR_PREFIX_E_DESUGAR: &str = "E-DESUGAR-";
 const ERR_E_DESUGAR_AMBIGUOUS_VARIANT: &str = "E-DESUGAR-AMBIGUOUS-VARIANT";

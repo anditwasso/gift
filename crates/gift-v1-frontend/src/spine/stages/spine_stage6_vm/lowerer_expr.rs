@@ -808,7 +808,8 @@ impl<'a> VmLowerer<'a> {
             }
             CollectionLayout::Map { len } => {
                 let new_len = len.saturating_add(1);
-                let mut field_names = Vec::with_capacity(new_len.saturating_mul(2).saturating_add(2));
+                let mut field_names =
+                    Vec::with_capacity(new_len.saturating_mul(2).saturating_add(2));
                 self.builder.emit(VmOp::LoadStr("__map".to_string()));
                 field_names.push("__kind".to_string());
                 self.builder.emit(VmOp::PushInt(new_len as i128));

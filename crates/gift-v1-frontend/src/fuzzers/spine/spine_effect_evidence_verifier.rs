@@ -593,7 +593,7 @@ pub fn run_effect_row_soundness_suite() -> Result<usize, String> {
         {
             return Err(format!(
                 "Scenario 7 expected {}, got: {}",
-            ERR_E_VM_EFFECTFUL_ENTRY,
+                ERR_E_VM_EFFECTFUL_ENTRY,
                 render_diags(&vm_err)
             ));
         }
@@ -715,7 +715,7 @@ pub fn run_effect_row_soundness_suite() -> Result<usize, String> {
         if !has_eff_diag(&diags, ERR_E_EFF_PURE_VIOLATION) {
             return Err(format!(
                 "Scenario 10 missing {}: {}",
-            ERR_E_EFF_PURE_VIOLATION,
+                ERR_E_EFF_PURE_VIOLATION,
                 render_diags(&diags)
             ));
         }
@@ -751,7 +751,7 @@ pub fn run_effect_row_soundness_suite() -> Result<usize, String> {
         {
             return Err(format!(
                 "Scenario 11 missing {} witness chain: {}",
-            ERR_E_EFF_PURE_VIOLATION,
+                ERR_E_EFF_PURE_VIOLATION,
                 render_diags(&diags)
             ));
         }

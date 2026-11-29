@@ -3,17 +3,10 @@
 #![forbid(unsafe_code)]
 
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_COL_NONDETERMINISTIC,
-    ERR_E_EFF_CORE_M0_IMPURE,
-    ERR_E_EFF_CPS_IN_NONCPS,
-    ERR_E_LIT_DURATION_NO_DAYS,
-    ERR_E_REC_UNBOUNDED_RECURSION,
-    ERR_E_SEC_FIREWALL_AUDIT_MISSING,
-    ERR_E_SEC_TAINT_UNVALIDATED_INGRESS,
-    ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A,
-    ERR_E_W2_ASYNC,
-    ERR_E_W2_ASYNC_FORBIDDEN,
-    ERR_E_W2_UNSAFE_FORBIDDEN,
+    ERR_E_COL_NONDETERMINISTIC, ERR_E_EFF_CORE_M0_IMPURE, ERR_E_EFF_CPS_IN_NONCPS,
+    ERR_E_LIT_DURATION_NO_DAYS, ERR_E_REC_UNBOUNDED_RECURSION, ERR_E_SEC_FIREWALL_AUDIT_MISSING,
+    ERR_E_SEC_TAINT_UNVALIDATED_INGRESS, ERR_E_SEC_ZONE_C_FFI_IN_ZONE_A, ERR_E_W2_ASYNC,
+    ERR_E_W2_ASYNC_FORBIDDEN, ERR_E_W2_UNSAFE_FORBIDDEN,
 };
 
 use crate::zone_c_ffi_gate::{
@@ -185,7 +178,12 @@ pub(super) fn scan_zone_c_zero_contamination(
                 );
             }
             ZoneCViolation::UncontainedPanicBoundary => {
-                collector.push(ERR_E_SEC_FIREWALL_AUDIT_MISSING, 1, 1, violation.to_string());
+                collector.push(
+                    ERR_E_SEC_FIREWALL_AUDIT_MISSING,
+                    1,
+                    1,
+                    violation.to_string(),
+                );
             }
         }
     }

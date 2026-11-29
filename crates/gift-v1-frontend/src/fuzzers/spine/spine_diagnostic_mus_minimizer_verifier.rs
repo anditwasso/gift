@@ -43,12 +43,12 @@
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use crate::diagnostic_catalog_ssot::{ERR_E_SYN_NO_AT_ATTR, ERR_E_TYP_MISSING_FIELD};
 use crate::diagnostics_constitution::lookup_code;
 use crate::parse;
 use crate::spine_driver::{UnifiedDiagnostic, spine_build_source, spine_check_source};
 use crate::spine_stage3_thir::{ThirDiagnostic, check_program_with_protocol_coherence};
 use crate::unified_check_pipeline::{DeepCheckFinding, run_full_deep_check};
-use crate::diagnostic_catalog_ssot::{ERR_E_SYN_NO_AT_ATTR, ERR_E_TYP_MISSING_FIELD};
 
 const ERR_E_COH_OVERLAP: &str = "E-COH-OVERLAP";
 const ERR_E_COH_UNKNOWN_METHOD: &str = "E-COH-UNKNOWN-METHOD";

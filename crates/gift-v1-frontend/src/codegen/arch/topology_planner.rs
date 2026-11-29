@@ -270,8 +270,7 @@ pub fn plan_topology_from_module_graph(
         if src_node.zone < dst_node.zone {
             return Err(format!(
                 "{}: `{src_name}` ({:?}) must not depend on `{dst_name}` ({:?})",
-                ERR_E_TOPO_ILLEGAL_ZONE_DEP,
-                src_node.zone, dst_node.zone
+                ERR_E_TOPO_ILLEGAL_ZONE_DEP, src_node.zone, dst_node.zone
             ));
         }
 

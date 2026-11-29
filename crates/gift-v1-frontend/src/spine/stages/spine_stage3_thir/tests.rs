@@ -3,25 +3,15 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-use super::*;
 use super::diagnostics::{
-    ERR_E_COL_INVALID_TYPE,
-    ERR_E_EFF_CONTAINMENT,
-    ERR_E_EFF_PURE_VIOLATION,
-    ERR_E_LIT_DECIMAL_SCALE_MISMATCH,
-    ERR_E_LIT_UNIT_MISMATCH,
-    ERR_E_TYP_ARITY_MISMATCH,
-    ERR_E_TYP_MISMATCH,
-    ERR_E_TYP_UNKNOWN_FIELD,
-    ERR_E_TYP_UNKNOWN_VARIANT,
+    ERR_E_COL_INVALID_TYPE, ERR_E_EFF_CONTAINMENT, ERR_E_EFF_PURE_VIOLATION,
+    ERR_E_LIT_DECIMAL_SCALE_MISMATCH, ERR_E_LIT_UNIT_MISMATCH, ERR_E_TYP_ARITY_MISMATCH,
+    ERR_E_TYP_MISMATCH, ERR_E_TYP_UNKNOWN_FIELD, ERR_E_TYP_UNKNOWN_VARIANT,
 };
+use super::*;
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_TYP_COND_NOT_BOOL,
-    ERR_E_TYP_LET_MISMATCH,
-    ERR_E_TYP_MISSING_FIELD,
-    ERR_E_TYP_NON_EXHAUSTIVE,
-    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
-    ERR_E_TYP_REDUNDANT_ARM,
+    ERR_E_TYP_COND_NOT_BOOL, ERR_E_TYP_LET_MISMATCH, ERR_E_TYP_MISSING_FIELD,
+    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT, ERR_E_TYP_NON_EXHAUSTIVE, ERR_E_TYP_REDUNDANT_ARM,
     ERR_E_TYP_WHEN_BRANCH_MISMATCH,
 };
 
@@ -147,7 +137,9 @@ fn test_unknown_field_and_unknown_variant_rejected() {
     let field_diags =
         check_program_to_thir(&bad_field_prog).expect_err("unknown field access must be rejected");
     assert!(
-        field_diags.iter().any(|d| d.code == ERR_E_TYP_UNKNOWN_FIELD),
+        field_diags
+            .iter()
+            .any(|d| d.code == ERR_E_TYP_UNKNOWN_FIELD),
         "expected {ERR_E_TYP_UNKNOWN_FIELD}, got: {field_diags:?}"
     );
 

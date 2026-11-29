@@ -1006,8 +1006,16 @@ mod tests {
                     ERR_FIXTURE_LEDGER_001,
                     "account balance is insufficient",
                 ),
-                ErrorVariantSpec::unit("AccountFrozen", ERR_FIXTURE_LEDGER_002, "account is frozen"),
-                ErrorVariantSpec::unit("DuplicateTx", ERR_FIXTURE_LEDGER_003, "duplicate transaction"),
+                ErrorVariantSpec::unit(
+                    "AccountFrozen",
+                    ERR_FIXTURE_LEDGER_002,
+                    "account is frozen",
+                ),
+                ErrorVariantSpec::unit(
+                    "DuplicateTx",
+                    ERR_FIXTURE_LEDGER_003,
+                    "duplicate transaction",
+                ),
             ],
         };
 
@@ -1022,7 +1030,9 @@ mod tests {
         ));
         assert!(emitted.contains("impl core::error::Error for LedgerError {}"));
         assert!(emitted.contains("pub const fn code(&self) -> &'static str {"));
-        assert!(emitted.contains(&format!("Self::AccountFrozen => \"{ERR_FIXTURE_LEDGER_002}\",")));
+        assert!(emitted.contains(&format!(
+            "Self::AccountFrozen => \"{ERR_FIXTURE_LEDGER_002}\","
+        )));
         assert!(emitted.contains("#[cold]\n    #[inline(never)]\n    #[must_use]\n    pub const fn insufficient_funds() -> Self {"));
         assert!(!emitted.contains("std::"));
         assert!(!emitted.contains("String"));
@@ -1057,7 +1067,9 @@ mod tests {
         assert!(emitted.contains(
             "core::write!(f, \"invalid payload received (offset={}, detail={})\", offset, detail)"
         ));
-        assert!(emitted.contains(&format!("Self::InvalidPayload {{ .. }} => \"{ERR_FIXTURE_IO_002}\",")));
+        assert!(emitted.contains(&format!(
+            "Self::InvalidPayload {{ .. }} => \"{ERR_FIXTURE_IO_002}\","
+        )));
         assert!(
             emitted
                 .contains("pub const fn invalid_payload(offset: usize, detail: String) -> Self {")
@@ -1320,7 +1332,9 @@ mod tests {
         );
         assert!(emitted.contains("Self::Ledger(err) => core::fmt::Display::fmt(err, f),"));
         assert!(emitted.contains("impl core::error::Error for TransferInternalError {}"));
-        assert!(emitted.contains(&format!("Self::Storage(_) => \"{ERR_FIXTURE_XFER_STORAGE}\",")));
+        assert!(emitted.contains(&format!(
+            "Self::Storage(_) => \"{ERR_FIXTURE_XFER_STORAGE}\","
+        )));
         assert!(emitted.contains(
             "#[cold]
     #[inline(never)]

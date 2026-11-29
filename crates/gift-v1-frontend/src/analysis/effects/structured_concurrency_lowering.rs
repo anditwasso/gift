@@ -346,24 +346,30 @@ fn validate_block_structure(block: &ConcurrencyBlock) -> Result<(), String> {
     match block {
         ConcurrencyBlock::Parallel { branches } => {
             if branches.is_empty() {
-                return Err(
-                    format!("{ERR_E_CONC_EMPTY_PARALLEL}: parallel block requires at least 1 branch"),
-                );
+                return Err(format!(
+                    "{ERR_E_CONC_EMPTY_PARALLEL}: parallel block requires at least 1 branch"
+                ));
             }
             validate_branches("parallel", branches)
         }
         ConcurrencyBlock::Race { branches } => {
             if branches.len() < 2 {
-                return Err(format!("{ERR_E_CONC_MIN_RACE}: race block requires at least 2 branches"));
+                return Err(format!(
+                    "{ERR_E_CONC_MIN_RACE}: race block requires at least 2 branches"
+                ));
             }
             validate_branches("race", branches)
         }
         ConcurrencyBlock::Timeout { duration_ms, body } => {
             if *duration_ms == 0 {
-                return Err(format!("{ERR_E_CONC_ZERO_TIMEOUT}: timeout duration_ms must be > 0"));
+                return Err(format!(
+                    "{ERR_E_CONC_ZERO_TIMEOUT}: timeout duration_ms must be > 0"
+                ));
             }
             if body.trim().is_empty() {
-                return Err(format!("{ERR_E_CONC_EMPTY_BODY}: timeout body cannot be empty"));
+                return Err(format!(
+                    "{ERR_E_CONC_EMPTY_BODY}: timeout body cannot be empty"
+                ));
             }
             Ok(())
         }
@@ -374,12 +380,14 @@ fn validate_block_structure(block: &ConcurrencyBlock) -> Result<(), String> {
                 ));
             }
             if source.trim().is_empty() {
-                return Err(
-                    format!("{ERR_E_CONC_EMPTY_SOURCE}: stream source expression cannot be empty"),
-                );
+                return Err(format!(
+                    "{ERR_E_CONC_EMPTY_SOURCE}: stream source expression cannot be empty"
+                ));
             }
             if body.trim().is_empty() {
-                return Err(format!("{ERR_E_CONC_EMPTY_BODY}: stream loop body cannot be empty"));
+                return Err(format!(
+                    "{ERR_E_CONC_EMPTY_BODY}: stream loop body cannot be empty"
+                ));
             }
             Ok(())
         }

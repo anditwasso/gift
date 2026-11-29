@@ -16,12 +16,12 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-use serde::{Deserialize, Serialize};
 use gift_v1_frontend::diagnostic_catalog_ssot::{
     ERR_E_SSOT_LEAN_001, ERR_E_SSOT_LEAN_002, ERR_E_SSOT_LINK_001, ERR_E_SSOT_LLMS_001,
     ERR_E_SSOT_LOCK_001, ERR_E_SSOT_REF_001, ERR_E_SSOT_REF_002, ERR_E_SSOT_SPEC_001,
     ERR_E_SSOT_SPEC_002,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 #[cfg(test)]
@@ -161,7 +161,8 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
                 code: ERR_E_SSOT_SPEC_001.to_string(),
                 gate: "rust_spec_coverage".to_string(),
                 path: rel,
-                detail: "active Rust source file is missing `@spec(<ID>)` traceability tag".to_string(),
+                detail: "active Rust source file is missing `@spec(<ID>)` traceability tag"
+                    .to_string(),
             });
         } else {
             let mut valid_tag_found = false;
@@ -171,7 +172,9 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
                         code: ERR_E_SSOT_SPEC_002.to_string(),
                         gate: "rust_spec_coverage".to_string(),
                         path: rel.clone(),
-                        detail: format!("`@spec({tag})` references a spec ID not registered in `docs/spec/`"),
+                        detail: format!(
+                            "`@spec({tag})` references a spec ID not registered in `docs/spec/`"
+                        ),
                     });
                 } else {
                     valid_tag_found = true;
@@ -616,7 +619,10 @@ fn validate_ebnf(text: &str) -> Result<(), String> {
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
             {
-                return Err(format!("EBNF line {}: invalid non-terminal `{lhs}`", idx + 1));
+                return Err(format!(
+                    "EBNF line {}: invalid non-terminal `{lhs}`",
+                    idx + 1
+                ));
             }
             if rhs.trim().is_empty() {
                 return Err(format!("EBNF line {}: empty production RHS", idx + 1));
@@ -657,7 +663,10 @@ fn validate_ebnf(text: &str) -> Result<(), String> {
                 _ => {}
             }
             if paren < 0 || bracket < 0 || brace < 0 {
-                return Err(format!("EBNF line {}: mismatched brackets/parentheses", idx + 1));
+                return Err(format!(
+                    "EBNF line {}: mismatched brackets/parentheses",
+                    idx + 1
+                ));
             }
         }
         if in_single || in_double {
@@ -695,7 +704,8 @@ fn strip_ebnf_line_comment(line: &str) -> &str {
 }
 
 fn validate_ref_json(file_name: &str, text: &str) -> Result<(), String> {
-    let val: JsonValue = serde_json::from_str(text).map_err(|e| format!("JSON parse failed: {e}"))?;
+    let val: JsonValue =
+        serde_json::from_str(text).map_err(|e| format!("JSON parse failed: {e}"))?;
     let obj = val
         .as_object()
         .ok_or_else(|| "top-level value must be a JSON object".to_string())?;
@@ -986,7 +996,10 @@ fn validate_doc_link(
     let base_dir = source_doc.parent().unwrap_or(root);
     let resolved = normalize_path(&base_dir.join(path_part));
     if !resolved.exists() {
-        return Some(format!("target path `{}` does not exist", rel_posix(root, &resolved)));
+        return Some(format!(
+            "target path `{}` does not exist",
+            rel_posix(root, &resolved)
+        ));
     }
     if let Some(a) = anchor
         && let Some(anchors) = heading_index.get(&resolved)

@@ -11,7 +11,9 @@ use super::completion::complete_in_source;
 use super::protocol::p1_module_name_from_uri;
 use super::*;
 
-use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_COL_NONDETERMINISTIC, ERR_E_IO_READ, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_SYN_NO_AT_ATTR};
+use gift_v1_frontend::diagnostic_catalog_ssot::{
+    ERR_E_COL_NONDETERMINISTIC, ERR_E_IO_READ, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_SYN_NO_AT_ATTR,
+};
 const ERR_P1_CHECK: &str = "E-P1-CHECK";
 const ERR_PKG_PARSE: &str = "E-PKG-PARSE";
 const ERR_SYN_UNBALANCED_BRACE: &str = "E-SYN-UNBALANCED-BRACE";

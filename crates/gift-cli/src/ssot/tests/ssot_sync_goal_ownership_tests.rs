@@ -95,7 +95,10 @@ fn render(specs: &[SpecDef], with_table: bool) -> Vec<SpecFileRecord> {
             if d.prose.is_empty() {
                 body.push_str("> Belongs to master spec.\n\n");
             } else {
-                body.push_str(&format!("> Belongs to master spec, covering {}.\n\n", d.prose.join(", ")));
+                body.push_str(&format!(
+                    "> Belongs to master spec, covering {}.\n\n",
+                    d.prose.join(", ")
+                ));
             }
             if idx == 0 && with_table {
                 body.push_str("## 2. 4 Hops x 4 Axioms = 16-Cell Proof Matrix\n\n");
@@ -158,7 +161,10 @@ fn assert_violation(errors: &[String], tag: &str) {
 #[test]
 fn accepts_consistent_matrix() {
     let errors = verify_goal_ownership(&render(&valid_matrix(), true));
-    assert!(errors.is_empty(), "valid matrix must not error: {errors:#?}");
+    assert!(
+        errors.is_empty(),
+        "valid matrix must not error: {errors:#?}"
+    );
 }
 
 #[test]
@@ -168,7 +174,10 @@ fn accepts_contributor_widening() {
     defs[1].covers.as_mut().unwrap().push("G-01".to_string());
     defs[1].prose = defs[1].covers.clone().unwrap();
     let errors = verify_goal_ownership(&render(&defs, true));
-    assert!(errors.is_empty(), "valid co-coverage must not error: {errors:#?}");
+    assert!(
+        errors.is_empty(),
+        "valid co-coverage must not error: {errors:#?}"
+    );
 }
 
 #[test]
@@ -237,10 +246,14 @@ fn rejects_registry_table_drift() {
     let defs = valid_matrix();
     let mut specs = render(&defs, true);
     // Tamper with the ownership table: move the primary-owner marker on G-01 to another spec
-    let patched = specs[0]
-        .body
-        .replace("`SPEC-M1`\u{ff08}\u{4e3b}\u{ff09} |", "`SPEC-M4`\u{ff08}\u{4e3b}\u{ff09} |");
-    assert_ne!(patched, specs[0].body, "tamper anchor must match or the test is vacuous");
+    let patched = specs[0].body.replace(
+        "`SPEC-M1`\u{ff08}\u{4e3b}\u{ff09} |",
+        "`SPEC-M4`\u{ff08}\u{4e3b}\u{ff09} |",
+    );
+    assert_ne!(
+        patched, specs[0].body,
+        "tamper anchor must match or the test is vacuous"
+    );
     specs[0].body = patched;
     let errors = verify_goal_ownership(&specs);
     assert_violation(&errors, "[I4]");

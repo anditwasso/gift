@@ -182,7 +182,10 @@ fn neg_rejects_macro_definitions_and_non_whitelisted_macros() {
 #[test]
 fn neg_rejects_explicit_lifetime_dyn_hashmap_async() {
     let cases = [
-        ("pub fn f<'a>(x: &'a u64) -> &'a u64 { x }", ERR_E_W2_LIFETIME),
+        (
+            "pub fn f<'a>(x: &'a u64) -> &'a u64 { x }",
+            ERR_E_W2_LIFETIME,
+        ),
         (
             "pub fn f(x: &dyn core::fmt::Debug) { let _ = x; }",
             ERR_E_W2_DYN,
@@ -996,8 +999,9 @@ pub fn lookup_bounded(idx: usize) -> u64 {
 }
 "#;
 
-    let report = verify_rust0_source(src, Rust0Config::strict_core_m0())
-        .expect("bounded __list/__map/__set helpers and core_m0::verified_index must pass strict core_m0");
+    let report = verify_rust0_source(src, Rust0Config::strict_core_m0()).expect(
+        "bounded __list/__map/__set helpers and core_m0::verified_index must pass strict core_m0",
+    );
     assert_eq!(report.verified_index_calls, 1);
     assert!(report.max_call_chain_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
 }

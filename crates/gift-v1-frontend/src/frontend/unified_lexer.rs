@@ -25,28 +25,14 @@
 //!   Hard-rejects `?.` optional chaining and `@` attribute prefixes.
 
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_LEX_DEDENT_UNDERFLOW,
-    ERR_E_LEX_FORBIDDEN_AT,
-    ERR_E_LEX_INPUT_TOO_LARGE,
-    ERR_E_LEX_INVALID_EXPONENT,
-    ERR_E_LEX_INVALID_IDENT,
-    ERR_E_LEX_INVALID_RADIX_LIT,
-    ERR_E_LEX_NON_ASCII_IDENT,
-    ERR_E_LIT_DURATION_NO_DAYS,
-    ERR_E_SYN_BIDI_TROJAN,
-    ERR_E_SYN_BOM,
-    ERR_E_SYN_CTOR_REQUIRES_PARENS,
-    ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT,
-    ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
-    ERR_E_SYN_FORBIDDEN_SEMICOLON,
-    ERR_E_SYN_INVALID_UTF8,
-    ERR_E_SYN_LEX_INVALID_ESCAPE,
-    ERR_E_SYN_LEX_UNEXPECTED_CHAR,
-    ERR_E_SYN_LEX_UNTERMINATED_COMMENT,
-    ERR_E_SYN_LEX_UNTERMINATED_STRING,
-    ERR_E_SYN_NON_NFC,
-    ERR_E_SYN_NO_AT_ATTR,
-    ERR_E_SYN_STREAM_SAFE_OVERFLOW,
+    ERR_E_LEX_DEDENT_UNDERFLOW, ERR_E_LEX_FORBIDDEN_AT, ERR_E_LEX_INPUT_TOO_LARGE,
+    ERR_E_LEX_INVALID_EXPONENT, ERR_E_LEX_INVALID_IDENT, ERR_E_LEX_INVALID_RADIX_LIT,
+    ERR_E_LEX_NON_ASCII_IDENT, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_SYN_BIDI_TROJAN, ERR_E_SYN_BOM,
+    ERR_E_SYN_CTOR_REQUIRES_PARENS, ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT,
+    ERR_E_SYN_FORBIDDEN_OPT_CHAIN, ERR_E_SYN_FORBIDDEN_SEMICOLON, ERR_E_SYN_INVALID_UTF8,
+    ERR_E_SYN_LEX_INVALID_ESCAPE, ERR_E_SYN_LEX_UNEXPECTED_CHAR,
+    ERR_E_SYN_LEX_UNTERMINATED_COMMENT, ERR_E_SYN_LEX_UNTERMINATED_STRING, ERR_E_SYN_NO_AT_ATTR,
+    ERR_E_SYN_NON_NFC, ERR_E_SYN_STREAM_SAFE_OVERFLOW,
 };
 
 const ERR_E_LEX_UNTERMINATED_COMMENT: &str = "E-LEX-UNTERMINATED-COMMENT";
@@ -57,7 +43,6 @@ const ERR_E_LEX_NON_ASCII_BYTE_LIT: &str = "E-LEX-NON-ASCII-BYTE-LIT";
 const ERR_E_SYN_FORBIDDEN_RAW_FLOAT: &str = "E-SYN-FORBIDDEN-RAW-FLOAT";
 
 use unicode_normalization::UnicodeNormalization;
-
 
 /// Legacy compatibility subset (14 keywords) retained for downstream compatibility;
 /// the active P-1 22-keyword SSOT is `16 global + 4 contextual + 2 loop-domain`
@@ -637,7 +622,8 @@ impl<'a> Lexer<'a> {
                     if self.strict_p1 {
                         self.diagnostics.push(LexDiagnostic {
                             code: ERR_E_LEX_DEDENT_UNDERFLOW,
-                            message: "block brace nesting underflow: unexpected extra `}`".to_string(),
+                            message: "block brace nesting underflow: unexpected extra `}`"
+                                .to_string(),
                             span: Span::new(start as u32, self.pos as u32, line, col),
                         });
                     }
@@ -746,7 +732,8 @@ impl<'a> Lexer<'a> {
                     };
                     self.diagnostics.push(LexDiagnostic {
                         code,
-                        message: "standalone `&` is not supported; use `&&` for logical AND".to_string(),
+                        message: "standalone `&` is not supported; use `&&` for logical AND"
+                            .to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
                 }
@@ -984,7 +971,10 @@ impl<'a> Lexer<'a> {
             if is_byte && !b.is_ascii() && (b & 0xC0) != 0x80 {
                 self.diagnostics.push(LexDiagnostic {
                     code: ERR_E_LEX_NON_ASCII_BYTE_LIT,
-                    message: format!("raw byte string literals allow only ASCII characters (0x{:02X})", b),
+                    message: format!(
+                        "raw byte string literals allow only ASCII characters (0x{:02X})",
+                        b
+                    ),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
             }
@@ -1141,7 +1131,10 @@ impl<'a> Lexer<'a> {
                         other => {
                             self.diagnostics.push(LexDiagnostic {
                                 code: ERR_E_LEX_INVALID_ESCAPE,
-                                message: format!("invalid byte string escape `\\{}`", other as char),
+                                message: format!(
+                                    "invalid byte string escape `\\{}`",
+                                    other as char
+                                ),
                                 span: Span::new(start as u32, self.pos as u32, line, col),
                             });
                             value.push(other as char);
@@ -1160,7 +1153,10 @@ impl<'a> Lexer<'a> {
                     if (other & 0xC0) != 0x80 {
                         self.diagnostics.push(LexDiagnostic {
                             code: ERR_E_LEX_NON_ASCII_BYTE_LIT,
-                            message: format!("byte string literals allow only ASCII characters (0x{:02X})", other),
+                            message: format!(
+                                "byte string literals allow only ASCII characters (0x{:02X})",
+                                other
+                            ),
                             span: Span::new(start as u32, self.pos as u32, line, col),
                         });
                     }
@@ -1242,7 +1238,8 @@ impl<'a> Lexer<'a> {
         }
         self.diagnostics.push(LexDiagnostic {
             code: ERR_E_LEX_UNTERMINATED_STRING,
-            message: "unterminated triple-quoted multiline string literal at end of file".to_string(),
+            message: "unterminated triple-quoted multiline string literal at end of file"
+                .to_string(),
             span: Span::new(start as u32, self.pos as u32, line, col),
         });
     }
@@ -1362,7 +1359,8 @@ impl<'a> Lexer<'a> {
             if !has_exp_digit {
                 self.diagnostics.push(LexDiagnostic {
                     code: ERR_E_LEX_INVALID_EXPONENT,
-                    message: "scientific notation literal is missing valid exponent digits".to_string(),
+                    message: "scientific notation literal is missing valid exponent digits"
+                        .to_string(),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
                 return;
@@ -1748,7 +1746,11 @@ mod p1_keyword_tests {
                 "keyword `{kw}` should not produce lexer diagnostics: {:?}",
                 out.diagnostics
             );
-            assert_eq!(out.tokens.len(), 2, "keyword `{kw}` should emit 1 token + Eof");
+            assert_eq!(
+                out.tokens.len(),
+                2,
+                "keyword `{kw}` should emit 1 token + Eof"
+            );
             assert_eq!(
                 out.tokens[0].kind, expected_kind,
                 "TokenKind mismatch for keyword `{kw}`"
@@ -2003,7 +2005,10 @@ mod adr074_literal_tests {
         let utf8_multi = lex("\"\"\"\u{4F60}\u{597D}\n\u{4E16}\u{754C}\"\"\"");
         assert!(utf8_multi.diagnostics.is_empty());
         assert_eq!(utf8_multi.tokens[0].kind, TokenKind::TripleStrLit);
-        assert_eq!(utf8_multi.tokens[0].lexeme, "\u{4F60}\u{597D}\n\u{4E16}\u{754C}");
+        assert_eq!(
+            utf8_multi.tokens[0].lexeme,
+            "\u{4F60}\u{597D}\n\u{4E16}\u{754C}"
+        );
 
         let empty_triple = lex("\"\"\"\"\"\"");
         assert!(empty_triple.diagnostics.is_empty());

@@ -42,6 +42,7 @@
 //!   Rust 2024 edition compliant (zero `gen` identifier usage, `-D warnings` clean)
 
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
+use crate::diagnostic_catalog_ssot::ERR_E_COL_NONDETERMINISTIC;
 use crate::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
 use crate::std_prelude_registry::{CANONICAL_STD_MODULES, STD_FN_SIGNATURES};
 use crate::vm_full_compiler::VmVal;
@@ -52,7 +53,6 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use crate::diagnostic_catalog_ssot::ERR_E_COL_NONDETERMINISTIC;
 
 const ERR_E_COL_INVALID_TYPE: &str = "E-COL-INVALID-TYPE";
 const ERR_E_MOD_UNKNOWN_STD: &str = "E-MOD-UNKNOWN-STD";
@@ -1253,7 +1253,9 @@ mod tests {
         let hm_diags = spine_check_source("bad_hm.gift", hash_map_src)
             .expect_err("HashMap must be rejected as non-deterministic");
         assert!(
-            hm_diags.iter().any(|d| d.code == ERR_E_COL_NONDETERMINISTIC),
+            hm_diags
+                .iter()
+                .any(|d| d.code == ERR_E_COL_NONDETERMINISTIC),
             "expected {}, got: {hm_diags:?}",
             ERR_E_COL_NONDETERMINISTIC
         );
@@ -1266,7 +1268,9 @@ mod tests {
         let hs_diags = spine_check_source("bad_hs.gift", hash_set_src)
             .expect_err("HashSet must be rejected as non-deterministic");
         assert!(
-            hs_diags.iter().any(|d| d.code == ERR_E_COL_NONDETERMINISTIC),
+            hs_diags
+                .iter()
+                .any(|d| d.code == ERR_E_COL_NONDETERMINISTIC),
             "expected {}, got: {hs_diags:?}",
             ERR_E_COL_NONDETERMINISTIC
         );

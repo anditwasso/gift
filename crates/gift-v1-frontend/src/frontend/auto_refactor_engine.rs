@@ -1108,7 +1108,9 @@ pub fn extract_pure_function_refactor(
 
     let trimmed_ret_ty = ret_ty.trim();
     if trimmed_ret_ty.is_empty() {
-        return Err(format!("{ERR_E_REFACTOR_INVALID_TYPE}: return type cannot be empty"));
+        return Err(format!(
+            "{ERR_E_REFACTOR_INVALID_TYPE}: return type cannot be empty"
+        ));
     }
 
     // Validate `free_vars` names and types, ensuring zero duplicate parameters.
@@ -1165,7 +1167,9 @@ pub fn extract_pure_function_refactor(
     let trim_start = span_start + lead_ws;
     let trim_end = span_end.saturating_sub(trail_ws);
     if trim_start >= trim_end {
-        return Err(format!("{ERR_E_REFACTOR_EMPTY_EXPR}: expression span contains only whitespace"));
+        return Err(format!(
+            "{ERR_E_REFACTOR_EMPTY_EXPR}: expression span contains only whitespace"
+        ));
     }
     let expr_src = &source[trim_start..trim_end];
 
@@ -1236,27 +1240,27 @@ fn validate_pure_expression(expr_src: &str) -> Result<(), String> {
                 ")" => {
                     paren_depth -= 1;
                     if paren_depth < 0 {
-                        return Err(
-                            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `)` in extracted expression"),
-                        );
+                        return Err(format!(
+                            "{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `)` in extracted expression"
+                        ));
                     }
                 }
                 "[" => bracket_depth += 1,
                 "]" => {
                     bracket_depth -= 1;
                     if bracket_depth < 0 {
-                        return Err(
-                            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `]` in extracted expression"),
-                        );
+                        return Err(format!(
+                            "{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `]` in extracted expression"
+                        ));
                     }
                 }
                 "{" => brace_depth += 1,
                 "}" => {
                     brace_depth -= 1;
                     if brace_depth < 0 {
-                        return Err(
-                            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `}}` in extracted expression"),
-                        );
+                        return Err(format!(
+                            "{ERR_E_REFACTOR_UNBALANCED_EXPR}: unmatched `}}` in extracted expression"
+                        ));
                     }
                 }
                 "<-" | "+=" | "-=" => {
@@ -1281,9 +1285,9 @@ fn validate_pure_expression(expr_src: &str) -> Result<(), String> {
     }
 
     if paren_depth != 0 || bracket_depth != 0 || brace_depth != 0 {
-        return Err(
-            format!("{ERR_E_REFACTOR_UNBALANCED_EXPR}: extracted expression has unbalanced delimiters"),
-        );
+        return Err(format!(
+            "{ERR_E_REFACTOR_UNBALANCED_EXPR}: extracted expression has unbalanced delimiters"
+        ));
     }
 
     Ok(())

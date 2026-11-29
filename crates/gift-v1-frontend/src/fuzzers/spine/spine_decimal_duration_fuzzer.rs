@@ -30,6 +30,7 @@
 
 const BUF_CAP_2K: usize = 2_048;
 use crate::combinatorial_fuzzer::{FuzzOracleReport, LiveRustcDiffReport, SplitMix64};
+use crate::diagnostic_catalog_ssot::ERR_E_LIT_DURATION_NO_DAYS;
 use crate::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
 use crate::vm_full_compiler::VmVal;
 use serde::{Deserialize, Serialize};
@@ -39,7 +40,6 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use crate::diagnostic_catalog_ssot::ERR_E_LIT_DURATION_NO_DAYS;
 
 const ERR_E_LIT_DECIMAL_SCALE_MISMATCH: &str = "E-LIT-DECIMAL-SCALE-MISMATCH";
 const ERR_E_LIT_UNIT_MISMATCH: &str = "E-LIT-UNIT-MISMATCH";
@@ -1343,7 +1343,9 @@ mod tests {
         let day_diags = spine_check_source("bad_days.gift", day_src)
             .expect_err("calendar-day duration literal must be rejected");
         assert!(
-            day_diags.iter().any(|d| d.code == ERR_E_LIT_DURATION_NO_DAYS),
+            day_diags
+                .iter()
+                .any(|d| d.code == ERR_E_LIT_DURATION_NO_DAYS),
             "expected {}, got: {day_diags:?}",
             ERR_E_LIT_DURATION_NO_DAYS
         );

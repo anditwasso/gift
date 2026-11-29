@@ -15,12 +15,9 @@
 //!   Negative red-line regression tests (22 P-1 keywords SSOT with legacy 14-keyword compatibility subset lock, <=44 productions, forbidding `?.`, `:` indented blocks, trailing closures, non-`Never` check else, and `break` outside loops).
 
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_SYN_BLOCK_BRACE_ONLY,
-    ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
-    ERR_E_SYN_FORBIDDEN_TRAILING_CLOSURE,
-    ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
-    ERR_E_TYP_GUARD_MUST_BE_NEVER,
-    ERR_E_TYP_WHEN_MISSING_ELSE,
+    ERR_E_SYN_BLOCK_BRACE_ONLY, ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
+    ERR_E_SYN_FORBIDDEN_TRAILING_CLOSURE, ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
+    ERR_E_TYP_GUARD_MUST_BE_NEVER, ERR_E_TYP_WHEN_MISSING_ELSE,
 };
 
 use crate::unified_cst::{GRAMMAR_PRODUCTION_COUNT, parse};
@@ -254,9 +251,16 @@ fn crucible_03_rule_engine_timeout_and_check_end_to_end() {
 
 #[test]
 fn spec_locks_keyword_count_and_ll1_production_budget() {
-    assert_eq!(GLOBAL_KEYWORDS.len(), 14, "must freeze at exactly 14 global keywords");
+    assert_eq!(
+        GLOBAL_KEYWORDS.len(),
+        14,
+        "must freeze at exactly 14 global keywords"
+    );
     const {
-        assert!(GRAMMAR_PRODUCTION_COUNT <= 44, "LL(1) production count must be <= 44");
+        assert!(
+            GRAMMAR_PRODUCTION_COUNT <= 44,
+            "LL(1) production count must be <= 44"
+        );
     }
 }
 

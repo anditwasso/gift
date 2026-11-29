@@ -12,11 +12,8 @@ use crate::{FrontendDiag, Span};
 use super::{ResolvedUnit, SourceFile, SpineDiagnostic};
 
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_SYN_EXPECTED_EXPR,
-    ERR_E_SYN_EXPECTED_IDENT,
-    ERR_E_SYN_EXPECTED_TYPE,
-    ERR_E_SYN_NO_AT_ATTR,
-    ERR_E_SYN_UNEXPECTED_TOKEN,
+    ERR_E_SYN_EXPECTED_EXPR, ERR_E_SYN_EXPECTED_IDENT, ERR_E_SYN_EXPECTED_TYPE,
+    ERR_E_SYN_NO_AT_ATTR, ERR_E_SYN_UNEXPECTED_TOKEN,
 };
 
 const ERR_E_LEX_INT_OVERFLOW: &str = "E-LEX-INT-OVERFLOW";
@@ -251,7 +248,10 @@ pub(super) fn fix_hint_for_kind(kind: Stage1DiagKind, context: &str) -> String {
 
 fn classify_frontend_code(code: &str, message: &str) -> (Stage1DiagKind, String) {
     match code {
-        ERR_E_SYN_NO_AT_ATTR => (Stage1DiagKind::SynNoAtAttr, ERR_E_SYN_NO_AT_ATTR.to_string()),
+        ERR_E_SYN_NO_AT_ATTR => (
+            Stage1DiagKind::SynNoAtAttr,
+            ERR_E_SYN_NO_AT_ATTR.to_string(),
+        ),
         ERR_E_SYN_UNEXPECTED_TOKEN => (
             Stage1DiagKind::SynUnexpectedToken,
             ERR_E_SYN_UNEXPECTED_TOKEN.to_string(),
@@ -362,7 +362,10 @@ fn classify_cst_error(err: &CstError) -> (Stage1DiagKind, &'static str) {
     } else if msg.contains("'}'") || msg.contains("EOF") || msg.contains("unclosed") {
         (Stage1DiagKind::SynUnexpectedEof, ERR_E_SYN_UNEXPECTED_EOF)
     } else if msg.contains("unexpected token") {
-        (Stage1DiagKind::SynUnexpectedToken, ERR_E_SYN_UNEXPECTED_TOKEN)
+        (
+            Stage1DiagKind::SynUnexpectedToken,
+            ERR_E_SYN_UNEXPECTED_TOKEN,
+        )
     } else {
         (Stage1DiagKind::SynCstRecovery, ERR_E_SYN_CST_RECOVERY)
     }

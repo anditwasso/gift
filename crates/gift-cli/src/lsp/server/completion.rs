@@ -1260,9 +1260,9 @@ pub(super) fn lookup_hover_markdown(symbol: &str) -> Option<&'static str> {
         "keep" => Some(
             "**`keep`** *(Gift conservation primitive)*\n\nDeclares multi-variable conservation laws and template-polyhedron upper bounds across state fields (e.g. `keep buyer + seller + fee <= 255`), automatically proved by Wall-2 `GFC1 v2`.",
         ),
-        "never" => {
-            Some("**`never`** *(Gift prohibition primitive)*\n\nDeclares forbidden states that no reachable transition may ever enter.")
-        }
+        "never" => Some(
+            "**`never`** *(Gift prohibition primitive)*\n\nDeclares forbidden states that no reachable transition may ever enter.",
+        ),
         "port" => Some(
             "**`port`** *(Gift world-boundary port)*\n\nDeclares an explicit typed boundary contract between pure rules and external IO/protocols (`FE-04` enforces explicit parameter signatures).",
         ),

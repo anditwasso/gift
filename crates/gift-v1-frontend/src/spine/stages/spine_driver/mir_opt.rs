@@ -66,8 +66,7 @@ pub(super) fn check_target_stack_budget(
     if estimated_stack_bytes > limit {
         return Err(format!(
             "{}: estimated M0-ANF static stack frame {estimated_stack_bytes} bytes exceeds configured {limit}-byte target stack budget (profile `{}`)",
-            ERR_E_MEM_STACK_EXCEEDED,
-            config.target_stack_policy.target_profile
+            ERR_E_MEM_STACK_EXCEEDED, config.target_stack_policy.target_profile
         ));
     }
     Ok(())

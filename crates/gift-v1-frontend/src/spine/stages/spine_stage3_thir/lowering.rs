@@ -5,29 +5,15 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-use super::*;
 use super::diagnostics::{
-    ERR_E_COH_UNKNOWN_METHOD,
-    ERR_E_COH_UNKNOWN_PROTOCOL,
-    ERR_E_EFF_CONTAINMENT,
-    ERR_E_EFF_PURE_VIOLATION,
-    ERR_E_LIT_DECIMAL_INVALID,
-    ERR_E_LIT_DECIMAL_SCALE_MISMATCH,
-    ERR_E_LIT_DURATION_INVALID,
-    ERR_E_LIT_UNIT_MISMATCH,
-    ERR_E_NAM_DUPLICATE,
-    ERR_E_NAM_UNDEFINED,
-    ERR_E_PAT_NONEXHAUSTIVE,
-    ERR_E_TYP_ARITY_MISMATCH,
-    ERR_E_TYP_MISMATCH,
-    ERR_E_TYP_UNKNOWN_FIELD,
-    ERR_E_TYP_UNKNOWN_VARIANT,
-    ERR_E_VER_DIV_ZERO,
+    ERR_E_COH_UNKNOWN_METHOD, ERR_E_COH_UNKNOWN_PROTOCOL, ERR_E_EFF_CONTAINMENT,
+    ERR_E_EFF_PURE_VIOLATION, ERR_E_LIT_DECIMAL_INVALID, ERR_E_LIT_DECIMAL_SCALE_MISMATCH,
+    ERR_E_LIT_DURATION_INVALID, ERR_E_LIT_UNIT_MISMATCH, ERR_E_NAM_DUPLICATE, ERR_E_NAM_UNDEFINED,
+    ERR_E_PAT_NONEXHAUSTIVE, ERR_E_TYP_ARITY_MISMATCH, ERR_E_TYP_MISMATCH, ERR_E_TYP_UNKNOWN_FIELD,
+    ERR_E_TYP_UNKNOWN_VARIANT, ERR_E_VER_DIV_ZERO,
 };
-use crate::diagnostic_catalog_ssot::{
-    ERR_E_TYP_MISSING_FIELD,
-    ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT,
-};
+use super::*;
+use crate::diagnostic_catalog_ssot::{ERR_E_TYP_MISSING_FIELD, ERR_E_TYP_NO_RUNTIME_TYPE_INSPECT};
 
 // ============================================================================
 // Bidirectional Inference Helpers & Per-Function Scope
@@ -1177,19 +1163,18 @@ impl<'a> FnLowerCtx<'a> {
                     };
                     env.insert_mono(name.clone(), bound_ty);
                 }
-                Stmt::Assign { name, value, span } => {
-                    match env.get(name).cloned() {
-                        Some(scheme) => {
-                            let target_ty = self.engine.instantiate(&scheme);
-                            let val_ty = self.check_expr_with_expected(
-                                &env,
-                                value,
-                                Some(&target_ty),
-                                *span,
-                                scope,
-                            );
-                            if let Err(err) = self.engine.unify(&target_ty, &val_ty) {
-                                self.diags.push(type_error_to_diag(
+                Stmt::Assign { name, value, span } => match env.get(name).cloned() {
+                    Some(scheme) => {
+                        let target_ty = self.engine.instantiate(&scheme);
+                        let val_ty = self.check_expr_with_expected(
+                            &env,
+                            value,
+                            Some(&target_ty),
+                            *span,
+                            scope,
+                        );
+                        if let Err(err) = self.engine.unify(&target_ty, &val_ty) {
+                            self.diags.push(type_error_to_diag(
                                     &err,
                                     *span,
                                     format!(
@@ -1201,25 +1186,22 @@ impl<'a> FnLowerCtx<'a> {
                                         format!("rhs inferred as `{val_ty}`"),
                                     ],
                                 ));
-                            }
-                        }
-                        None => {
-                            let _ = self.infer_expr(&env, value, *span, scope);
-                            self.diags.push(ThirDiagnostic::new(
-                                ERR_E_NAM_UNDEFINED,
-                                *span,
-                                format!("undefined variable `{name}` in assignment"),
-                                vec![
-                                    format!("in function `{}`", self.current_fn.name),
-                                    format!("lookup `{name}` in lexical TypeEnv failed"),
-                                ],
-                                format!(
-                                    "Declare `var {name} = ...;` before assigning to `{name}`."
-                                ),
-                            ));
                         }
                     }
-                }
+                    None => {
+                        let _ = self.infer_expr(&env, value, *span, scope);
+                        self.diags.push(ThirDiagnostic::new(
+                            ERR_E_NAM_UNDEFINED,
+                            *span,
+                            format!("undefined variable `{name}` in assignment"),
+                            vec![
+                                format!("in function `{}`", self.current_fn.name),
+                                format!("lookup `{name}` in lexical TypeEnv failed"),
+                            ],
+                            format!("Declare `var {name} = ...;` before assigning to `{name}`."),
+                        ));
+                    }
+                },
                 Stmt::For {
                     var,
                     start,

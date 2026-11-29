@@ -1040,7 +1040,10 @@ pub fn compile_design_to_rust_engine_with_pools(
 
         let _ = writeln!(out, "        {cmd_ty}::{}({binding}) => {{", tr.cmd_name);
         let _ = writeln!(out, "            if !({guard_code}) {{");
-        let _ = writeln!(out, "                return Err(\"{ERR_E_RT_GUARD_FAILED}\");");
+        let _ = writeln!(
+            out,
+            "                return Err(\"{ERR_E_RT_GUARD_FAILED}\");"
+        );
         out.push_str("            }\n");
         let _ = writeln!(out, "            {state_ty} {{");
         for field in &spec.fields {
@@ -1058,7 +1061,10 @@ pub fn compile_design_to_rust_engine_with_pools(
     // Check EVERY `must` invariant on `next` before returning `Ok(next)`.
     for inv_code in &lowered_musts {
         let _ = writeln!(out, "    if !({inv_code}) {{");
-        let _ = writeln!(out, "        return Err(\"{ERR_E_RT_INVARIANT_VIOLATED}\");");
+        let _ = writeln!(
+            out,
+            "        return Err(\"{ERR_E_RT_INVARIANT_VIOLATED}\");"
+        );
         out.push_str("    }\n");
     }
 
@@ -1081,7 +1087,10 @@ pub fn compile_design_to_rust_engine_with_pools(
                 out,
                 "    if post_conserved_{pool_idx} != pre_conserved_{pool_idx} {{"
             );
-            let _ = writeln!(out, "        return Err(\"{ERR_E_RT_CONSERVATION_VIOLATED}\");");
+            let _ = writeln!(
+                out,
+                "        return Err(\"{ERR_E_RT_CONSERVATION_VIOLATED}\");"
+            );
             out.push_str("    }\n");
         }
     }

@@ -81,10 +81,10 @@
 //!   **`emit_sigterm_drain_bootstrap`**: Generates deterministic `.gift-build/src/host_bind.rs`
 //!   shutdown hook wiring for `TargetProfile::Server` and synthetic signal hooks for `TargetProfile::Dst`.
 
+use crate::diagnostic_catalog_ssot::ERR_E_REC_RETRY_NON_IDEMPOTENT;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::{self, Write as _};
-use crate::diagnostic_catalog_ssot::ERR_E_REC_RETRY_NON_IDEMPOTENT;
 #[cfg(test)]
 const ERR_E_RES_CODEL_SHED: &str = "E-RES-CODEL-SHED";
 

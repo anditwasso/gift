@@ -419,7 +419,10 @@ pub fn emit_ejectable_3zone_workspace(
     let mut files = BTreeMap::new();
 
     // Workspace root manifests and tooling configs
-    files.insert(String::from(MANIFEST_CARGO_TOML), render_root_cargo_toml(spec));
+    files.insert(
+        String::from(MANIFEST_CARGO_TOML),
+        render_root_cargo_toml(spec),
+    );
     files.insert(String::from("rustfmt.toml"), render_rustfmt_toml());
     files.insert(String::from("clippy.toml"), render_clippy_toml());
 

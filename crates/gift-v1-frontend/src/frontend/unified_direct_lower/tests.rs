@@ -341,7 +341,9 @@ fn withdraw(balance: Int, amount: Int) -> Int {
                         );
                     }
                     other => {
-                        panic!("expected Return Outcome::Fail(.InvalidAmount(amount)), got: {other:?}")
+                        panic!(
+                            "expected Return Outcome::Fail(.InvalidAmount(amount)), got: {other:?}"
+                        )
                     }
                 }
                 assert!(matches!(
@@ -723,7 +725,8 @@ decide answer() -> Int {
             .filter(|f| f.name == "__const__")
             .count();
         assert_eq!(
-            anon_const_count, 0,
+            anon_const_count,
+            0,
             "top-level bind imports must emit 0 `__const__` functions: {:?}",
             program
                 .functions

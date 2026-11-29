@@ -14,6 +14,7 @@ use super::transition_lowering::{
     build_conserved_groups, initial_state_map, lower_transition, select_representative_param_value,
 };
 use super::{DesignVerificationCert, VerifiedProgram, VerifyDiagnostic};
+use crate::diagnostic_catalog_ssot::ERR_E_VER_WALL2_REJECTED;
 use crate::stack_bound::{
     DEFAULT_EMBEDDED_THREAD_STACK_BYTES, ERR_MEM_STACK_BUDGET_LAW, StackBudget,
 };
@@ -28,7 +29,6 @@ use gift_kernel_checker::wire_codecs::{
 };
 use gift_kernel_checker::{GFC1_V2_MAGIC, verify_gfc1_proof};
 use sha2::{Digest, Sha256};
-use crate::diagnostic_catalog_ssot::{ERR_E_VER_WALL2_REJECTED};
 use std::collections::{BTreeMap, BTreeSet};
 
 const ERR_E_VER_ARITH_OVERFLOW: &str = "E-VER-ARITH-OVERFLOW";

@@ -626,7 +626,9 @@ mod tests {
                     let _ = err;
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                Err(err) => panic!("control plane {addr} did not start listening within 30s budget: {err}"),
+                Err(err) => {
+                    panic!("control plane {addr} did not start listening within 30s budget: {err}")
+                }
             }
         };
         let req = format!(

@@ -342,7 +342,9 @@ impl<'a> VmLowerer<'a> {
                             if b == 0 {
                                 return Err(FrontendDiag::new(
                                     ERR_VER_DIV_ZERO,
-                                    format!("{ERR_VER_DIV_ZERO}: division or modulo by zero during VM lowering"),
+                                    format!(
+                                        "{ERR_VER_DIV_ZERO}: division or modulo by zero during VM lowering"
+                                    ),
                                     Span::zero(),
                                 ));
                             }

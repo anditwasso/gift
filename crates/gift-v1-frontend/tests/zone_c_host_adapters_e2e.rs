@@ -98,10 +98,8 @@ fn zone_c_host_adapters_enforce_zero_unsafe_and_zero_panics() {
 #[test]
 fn zone_c_host_adapters_are_deterministic_and_effect_pruned() {
     let spec = workspace_spec_with_effects(&["Console", "Fs", "Process"]);
-    let ws_first = emit_ejectable_3zone_workspace(&spec)
-        .expect("first emission must succeed");
-    let ws_second = emit_ejectable_3zone_workspace(&spec)
-        .expect("second emission must succeed");
+    let ws_first = emit_ejectable_3zone_workspace(&spec).expect("first emission must succeed");
+    let ws_second = emit_ejectable_3zone_workspace(&spec).expect("second emission must succeed");
 
     let adapters_first = ws_first
         .get_file("crates/host_runtime/src/adapters.rs")

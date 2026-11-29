@@ -8,7 +8,9 @@ use super::navigation::{cursor_byte_offset, find_active_call_at_position};
 use super::protocol::p1_escape_json;
 use super::*;
 
-use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_COL_NONDETERMINISTIC, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_SYN_NO_AT_ATTR};
+use gift_v1_frontend::diagnostic_catalog_ssot::{
+    ERR_E_COL_NONDETERMINISTIC, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_SYN_NO_AT_ATTR,
+};
 const ERR_SYN_UNBALANCED_BRACE: &str = "E-SYN-UNBALANCED-BRACE";
 
 fn frame(json: &str) -> String {
@@ -1146,7 +1148,8 @@ fn cursor_byte_offset_multibyte_utf8_and_surrogate_pairs_never_panic() {
 
     // Signature help on a document with multi-byte UTF-8 prefixes must not panic.
     let _ = find_active_call_at_position("// \u{4E2D}\u{6587}🦀\nfn f() { transfer(1, 2) }", 0, 4);
-    let call = find_active_call_at_position("// \u{4E2D}\u{6587}🦀\nfn f() { transfer(1, 2) }", 1, 20);
+    let call =
+        find_active_call_at_position("// \u{4E2D}\u{6587}🦀\nfn f() { transfer(1, 2) }", 1, 20);
     assert_eq!(call, Some(("transfer".to_string(), 1)));
 }
 

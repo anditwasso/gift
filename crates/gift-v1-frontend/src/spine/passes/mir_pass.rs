@@ -882,9 +882,9 @@ pub fn lower_p1_program_to_mir(
         || !program.effects.is_empty();
 
     if !program_has_ir && tokens.is_empty() {
-        return Err(vec![
-            format!("{ERR_E_MIR_P1_EMPTY}: P-1 source is empty; expected at least one declaration or expression"),
-        ]);
+        return Err(vec![format!(
+            "{ERR_E_MIR_P1_EMPTY}: P-1 source is empty; expected at least one declaration or expression"
+        )]);
     }
 
     let mut errors: Vec<String> = Vec::new();
@@ -898,9 +898,9 @@ pub fn lower_p1_program_to_mir(
                 P1TokKind::RBrace => {
                     global_brace_depth -= 1;
                     if global_brace_depth < 0 {
-                        errors.push(
-                            format!("{ERR_E_MIR_P1_UNBALANCED_BRACE}: unexpected closing `}}` in P-1 source"),
-                        );
+                        errors.push(format!(
+                            "{ERR_E_MIR_P1_UNBALANCED_BRACE}: unexpected closing `}}` in P-1 source"
+                        ));
                         break;
                     }
                 }
@@ -908,7 +908,9 @@ pub fn lower_p1_program_to_mir(
             }
         }
         if global_brace_depth > 0 {
-            errors.push(format!("{ERR_E_MIR_P1_UNBALANCED_BRACE}: unclosed `{{` block in P-1 source"));
+            errors.push(format!(
+                "{ERR_E_MIR_P1_UNBALANCED_BRACE}: unclosed `{{` block in P-1 source"
+            ));
         }
     }
 
@@ -1298,7 +1300,9 @@ mod p1_mir_lowering_tests {
         let break_errs = lower_p1_source_to_mir(stray_break_src)
             .expect_err("`break` outside a `for` loop must be rejected");
         assert!(
-            break_errs.iter().any(|e| e.contains(ERR_E_MIR_P1_LOOP_CTRL)),
+            break_errs
+                .iter()
+                .any(|e| e.contains(ERR_E_MIR_P1_LOOP_CTRL)),
             "expected {ERR_E_MIR_P1_LOOP_CTRL}, got: {break_errs:?}"
         );
 

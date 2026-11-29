@@ -648,8 +648,8 @@ always non_negative {
     assert_eq!(prog.functions.len(), 2);
     assert_eq!(prog.designs.len(), 1);
 
-    let direct =
-        lower_p1_source_to_program(src).expect("lower_p1_source_to_program should return typed Program");
+    let direct = lower_p1_source_to_program(src)
+        .expect("lower_p1_source_to_program should return typed Program");
     assert_eq!(&direct, prog);
 
     let err = lower_p1_source_to_program(

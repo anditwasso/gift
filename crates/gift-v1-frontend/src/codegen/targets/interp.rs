@@ -24,11 +24,11 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::diagnostic_catalog_ssot::{ERR_E_NUM_UNIT_MISMATCH, ERR_E_VER_UNBOUNDED_FOR};
 use crate::unified_cst::{BinaryOp, InvariantKind, Literal, TransitionOp, UnaryOp};
 use crate::unified_direct_lower::{
     HirBlock, HirDecide, HirExpr, HirExprKind, HirItem, HirModule, HirPattern, HirStmt, HirType,
 };
-use crate::diagnostic_catalog_ssot::{ERR_E_NUM_UNIT_MISMATCH, ERR_E_VER_UNBOUNDED_FOR};
 
 // Centralized runtime-only interpreter diagnostic codes (not in static SSOT catalog).
 const ERR_INTERP_ARITH_OP: &str = "E-INTERP-ARITH-OP";
@@ -286,7 +286,10 @@ pub fn check_invariants(module: &HirModule, fuel: u64) -> Result<(), Trap> {
             other => {
                 return Err(Trap::new(
                     ERR_INTERP_INVARIANT_NON_BOOL,
-                    format!("invariant `{}` body evaluated to non-boolean {other:?}", inv.name),
+                    format!(
+                        "invariant `{}` body evaluated to non-boolean {other:?}",
+                        inv.name
+                    ),
                 ));
             }
         }
@@ -377,7 +380,9 @@ impl<'a> Interp<'a> {
         let Some(fd) = self.fns.get(name).copied() else {
             return Err(Trap::new(
                 ERR_INTERP_UNKNOWN_CALLEE,
-                format!("call to `{name}` has no matching `decide` (`port` belongs to Zone C; interpreter does not bind host)"),
+                format!(
+                    "call to `{name}` has no matching `decide` (`port` belongs to Zone C; interpreter does not bind host)"
+                ),
             ));
         };
         if fd.params.len() != args.len() {
@@ -612,7 +617,12 @@ impl<'a> Interp<'a> {
                     ));
                 }
                 Err(Flow::Trap(t)) => return Err(t),
-                Err(_) => return Err(Trap::new(ERR_INTERP_RANGE, "failed to evaluate range start")),
+                Err(_) => {
+                    return Err(Trap::new(
+                        ERR_INTERP_RANGE,
+                        "failed to evaluate range start",
+                    ));
+                }
             };
             let hi = match self.eval_expr(rhs, env) {
                 Ok(Value::Int(n)) => n,
@@ -649,7 +659,10 @@ impl<'a> Interp<'a> {
             // Structural upper bound: range size is bounded by fuel to prevent `0..i64::MAX` from exhausting memory.
             while cursor < end {
                 if out.len() as u64 > self.fuel {
-                    return Err(Trap::new(ERR_VM_FUEL_EXHAUSTED, "range expansion size exceeded fuel budget"));
+                    return Err(Trap::new(
+                        ERR_VM_FUEL_EXHAUSTED,
+                        "range expansion size exceeded fuel budget",
+                    ));
                 }
                 out.push(Value::Int(cursor));
                 cursor = cursor.saturating_add(stride);
@@ -659,7 +672,12 @@ impl<'a> Interp<'a> {
         let value = match self.eval_expr(iter, env) {
             Ok(v) => v,
             Err(Flow::Trap(t)) => return Err(t),
-            Err(_) => return Err(Trap::new(ERR_INTERP_ITER, "failed to evaluate iterable expression")),
+            Err(_) => {
+                return Err(Trap::new(
+                    ERR_INTERP_ITER,
+                    "failed to evaluate iterable expression",
+                ));
+            }
         };
         Ok(match value {
             Value::List(items) => items,
@@ -708,10 +726,11 @@ impl<'a> Interp<'a> {
                 let v = self.eval_expr(inner, env)?;
                 match (op, v) {
                     (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
-                    (UnaryOp::Neg, Value::Int(n)) => n
-                        .checked_neg()
-                        .map(Value::Int)
-                        .ok_or_else(|| Flow::Trap(Trap::new(ERR_VM_OVERFLOW, "unary negation overflow"))),
+                    (UnaryOp::Neg, Value::Int(n)) => {
+                        n.checked_neg().map(Value::Int).ok_or_else(|| {
+                            Flow::Trap(Trap::new(ERR_VM_OVERFLOW, "unary negation overflow"))
+                        })
+                    }
                     (UnaryOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
                     (
                         UnaryOp::Neg,
@@ -728,7 +747,10 @@ impl<'a> Interp<'a> {
                             unit,
                         })
                         .ok_or_else(|| {
-                            Flow::Trap(Trap::new(ERR_VM_OVERFLOW, "fixed-point unary negation overflow"))
+                            Flow::Trap(Trap::new(
+                                ERR_VM_OVERFLOW,
+                                "fixed-point unary negation overflow",
+                            ))
                         }),
                     (op, other) => Err(Flow::Trap(Trap::new(
                         ERR_INTERP_UNARY_TYPE,
@@ -988,7 +1010,11 @@ impl<'a> Interp<'a> {
                 if l.tag() != r.tag() {
                     return Err(Flow::Trap(Trap::new(
                         ERR_INTERP_COMPARE_TYPE,
-                        format!("comparison operand type mismatch: {} vs {}", l.type_name(), r.type_name()),
+                        format!(
+                            "comparison operand type mismatch: {} vs {}",
+                            l.type_name(),
+                            r.type_name()
+                        ),
                     )));
                 }
                 let ord = l.cmp_total(&r);
@@ -1055,13 +1081,23 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
             BinaryOp::Sub => a - b,
             BinaryOp::Mul => a * b,
             BinaryOp::Div => a / b,
-            _ => return Err(Trap::new(ERR_INTERP_FLOAT_REM, "remainder is not supported for floats")),
+            _ => {
+                return Err(Trap::new(
+                    ERR_INTERP_FLOAT_REM,
+                    "remainder is not supported for floats",
+                ));
+            }
         })),
         (Value::Duration(a), Value::Duration(b)) => {
             let out = match op {
                 BinaryOp::Add => a.checked_add(b),
                 BinaryOp::Sub => a.checked_sub(b),
-                _ => return Err(Trap::new(ERR_INTERP_DURATION_OP, "`Duration` only supports addition and subtraction")),
+                _ => {
+                    return Err(Trap::new(
+                        ERR_INTERP_DURATION_OP,
+                        "`Duration` only supports addition and subtraction",
+                    ));
+                }
             };
             out.map(Value::Duration)
                 .ok_or_else(|| Trap::new(ERR_VM_OVERFLOW, "`Duration` arithmetic overflow"))
@@ -1132,10 +1168,18 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                     scale,
                     unit,
                 })
-                .ok_or_else(|| Trap::new(ERR_VM_OVERFLOW, "fixed-point scalar multiplication overflow")),
+                .ok_or_else(|| {
+                    Trap::new(
+                        ERR_VM_OVERFLOW,
+                        "fixed-point scalar multiplication overflow",
+                    )
+                }),
             BinaryOp::Div => {
                 if k == 0 {
-                    return Err(Trap::new(ERR_VM_DIV_BY_ZERO, "fixed-point scalar division by zero"));
+                    return Err(Trap::new(
+                        ERR_VM_DIV_BY_ZERO,
+                        "fixed-point scalar division by zero",
+                    ));
                 }
                 mantissa
                     .checked_div(i128::from(k))
@@ -1144,11 +1188,15 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                         scale,
                         unit,
                     })
-                    .ok_or_else(|| Trap::new(ERR_VM_OVERFLOW, "fixed-point scalar division overflow"))
+                    .ok_or_else(|| {
+                        Trap::new(ERR_VM_OVERFLOW, "fixed-point scalar division overflow")
+                    })
             }
             _ => Err(Trap::new(
                 ERR_E_NUM_UNIT_MISMATCH,
-                format!("unit-qualified value `{unit}` cannot perform `{op:?}` with unitless integer"),
+                format!(
+                    "unit-qualified value `{unit}` cannot perform `{op:?}` with unitless integer"
+                ),
             )),
         },
         (
@@ -1166,10 +1214,17 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                     scale,
                     unit,
                 })
-                .ok_or_else(|| Trap::new(ERR_VM_OVERFLOW, "fixed-point scalar multiplication overflow")),
+                .ok_or_else(|| {
+                    Trap::new(
+                        ERR_VM_OVERFLOW,
+                        "fixed-point scalar multiplication overflow",
+                    )
+                }),
             _ => Err(Trap::new(
                 ERR_E_NUM_UNIT_MISMATCH,
-                format!("unitless integer cannot perform `{op:?}` with unit-qualified value `{unit}`"),
+                format!(
+                    "unitless integer cannot perform `{op:?}` with unit-qualified value `{unit}`"
+                ),
             )),
         },
         (Value::Str(a), Value::Str(b)) if matches!(op, BinaryOp::Add) => {
@@ -1177,7 +1232,11 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
         }
         (l, r) => Err(Trap::new(
             ERR_INTERP_ARITH_TYPE,
-            format!("`{op:?}` is not applicable to {} and {}", l.type_name(), r.type_name()),
+            format!(
+                "`{op:?}` is not applicable to {} and {}",
+                l.type_name(),
+                r.type_name()
+            ),
         )),
     }
 }
@@ -1237,7 +1296,10 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
                     .map(zero_like)
                     .unwrap_or(Value::Unit)
             })),
-            None => Err(Trap::new(ERR_INTERP_METHOD_ARG, "`Map.get` missing key argument")),
+            None => Err(Trap::new(
+                ERR_INTERP_METHOD_ARG,
+                "`Map.get` missing key argument",
+            )),
         },
         ("to_string", Value::Str(s)) => Ok(Value::Str(s.clone())),
         ("to_string", Value::Int(n)) => Ok(Value::Str(n.to_string())),
@@ -1256,7 +1318,10 @@ fn eval_method(recv: &Value, method: &str, args: &[Value]) -> Result<Value, Trap
         )),
         (method, recv) => Err(Trap::new(
             ERR_INTERP_METHOD_UNKNOWN,
-            format!("method `.{method}()` is not defined on {}", recv.type_name()),
+            format!(
+                "method `.{method}()` is not defined on {}",
+                recv.type_name()
+            ),
         )),
     }
 }
@@ -1310,22 +1375,34 @@ fn literal_value(lit: &Literal) -> Result<Value, Trap> {
             .replace('_', "")
             .parse::<i64>()
             .map(Value::Int)
-            .map_err(|_| Trap::new(ERR_INTERP_LITERAL, format!("failed to parse integer literal `{raw}`"))),
+            .map_err(|_| {
+                Trap::new(
+                    ERR_INTERP_LITERAL,
+                    format!("failed to parse integer literal `{raw}`"),
+                )
+            }),
         Literal::Float(raw) => raw
             .replace('_', "")
             .parse::<f64>()
             .map(Value::Float)
-            .map_err(|_| Trap::new(ERR_INTERP_LITERAL, format!("failed to parse float literal `{raw}`"))),
+            .map_err(|_| {
+                Trap::new(
+                    ERR_INTERP_LITERAL,
+                    format!("failed to parse float literal `{raw}`"),
+                )
+            }),
         Literal::Duration(raw) => {
             let digits: String = raw
                 .chars()
                 .take_while(|c| c.is_ascii_digit() || *c == '_')
                 .filter(|c| *c != '_')
                 .collect();
-            digits
-                .parse::<u64>()
-                .map(Value::Duration)
-                .map_err(|_| Trap::new(ERR_INTERP_LITERAL, format!("failed to parse duration literal `{raw}`")))
+            digits.parse::<u64>().map(Value::Duration).map_err(|_| {
+                Trap::new(
+                    ERR_INTERP_LITERAL,
+                    format!("failed to parse duration literal `{raw}`"),
+                )
+            })
         }
         Literal::Unit { raw, .. } => {
             let parsed = crate::decimal_units_lowering::parse_unit_literal(raw)
@@ -1347,7 +1424,10 @@ fn lookup(env: &Env, name: &str) -> Option<Value> {
 
 fn insert_current_scope(env: &mut Env, name: String, value: Value) -> Result<(), Trap> {
     let Some(scope) = env.last_mut() else {
-        return Err(Trap::new(ERR_INTERP_EMPTY_SCOPE, "evaluation environment has no active scope"));
+        return Err(Trap::new(
+            ERR_INTERP_EMPTY_SCOPE,
+            "evaluation environment has no active scope",
+        ));
     };
     scope.insert(name, value);
     Ok(())
@@ -1373,7 +1453,10 @@ fn bind_pattern(
             let Value::Record(type_name, actual) = value else {
                 return Err(Trap::new(
                     ERR_INTERP_PATTERN_TYPE,
-                    format!("destructuring pattern `{name}` requires a record value, got {}", value.type_name()),
+                    format!(
+                        "destructuring pattern `{name}` requires a record value, got {}",
+                        value.type_name()
+                    ),
                 ));
             };
             if type_name != name {
@@ -1458,7 +1541,9 @@ fn decompose(
     if depth >= MAX_RECURSION_DEPTH {
         return Err(Trap::new(
             ERR_INTERP_RECURSION_LIMIT,
-            format!("assignment path resolution exceeded maximum recursion depth ({MAX_RECURSION_DEPTH})"),
+            format!(
+                "assignment path resolution exceeded maximum recursion depth ({MAX_RECURSION_DEPTH})"
+            ),
         ));
     }
     match &expr.kind {
@@ -1473,7 +1558,10 @@ fn decompose(
             let idx = match &index.kind {
                 HirExprKind::Literal(lit) => literal_value(lit)?,
                 HirExprKind::Var(name) => lookup(env, name).ok_or_else(|| {
-                    Trap::new(ERR_INTERP_UNBOUND_VAR, format!("index variable `{name}` not found"))
+                    Trap::new(
+                        ERR_INTERP_UNBOUND_VAR,
+                        format!("index variable `{name}` not found"),
+                    )
                 })?,
                 _ => {
                     return Err(Trap::new(
@@ -1536,7 +1624,10 @@ fn navigate<'v>(mut cursor: &'v mut Value, segs: &[Seg]) -> Result<&'v mut Value
                     ));
                 };
                 cursor = fields.get_mut(name).ok_or_else(|| {
-                    Trap::new(ERR_INTERP_UNKNOWN_FIELD, format!("record has no field `{name}`"))
+                    Trap::new(
+                        ERR_INTERP_UNKNOWN_FIELD,
+                        format!("record has no field `{name}`"),
+                    )
                 })?;
             }
             Seg::Index(idx) => {
@@ -1546,7 +1637,10 @@ fn navigate<'v>(mut cursor: &'v mut Value, segs: &[Seg]) -> Result<&'v mut Value
                             Trap::new(ERR_INTERP_INDEX_OOB, format!("index {n} out of bounds"))
                         })?,
                         _ => {
-                            return Err(Trap::new(ERR_INTERP_INDEX_TYPE, "list index must be an integer"));
+                            return Err(Trap::new(
+                                ERR_INTERP_INDEX_TYPE,
+                                "list index must be an integer",
+                            ));
                         }
                     },
                     Value::Map(entries) => entries
@@ -1567,8 +1661,8 @@ fn navigate<'v>(mut cursor: &'v mut Value, segs: &[Seg]) -> Result<&'v mut Value
 
 #[cfg(test)]
 mod gap01_interp_unit_tests {
-    use crate::diagnostic_catalog_ssot::ERR_E_NUM_UNIT_MISMATCH;
     use super::{Value, run_entry};
+    use crate::diagnostic_catalog_ssot::ERR_E_NUM_UNIT_MISMATCH;
     use crate::unified_cst::parse;
     use crate::unified_direct_lower::lower_program;
     use crate::unified_lexer::lex;

@@ -8,7 +8,9 @@ use crate::{BinOp, Block, DesignDecl, DesignSpecItem, Expr, FnDecl, Program, Stm
 
 use super::collector::FindingCollector;
 
-use crate::diagnostic_catalog_ssot::{ERR_E_CHK_NON_EXHAUSTIVE_MATCH, ERR_E_TYP_NON_EXHAUSTIVE_MATCH};
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_CHK_NON_EXHAUSTIVE_MATCH, ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
+};
 const ERR_TYP_UNREACHABLE_ARM: &str = "E-TYP-UNREACHABLE-ARM";
 const ERR_VER_CONSERVATION_FAIL: &str = "E-VER-CONSERVATION-FAIL";
 

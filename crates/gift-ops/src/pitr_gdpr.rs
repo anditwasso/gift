@@ -152,7 +152,9 @@ impl GdprPitrEngine {
             ))
         })?;
         let actual_hash = blake3::Hash::from_hex(&actual_root).map_err(|_| {
-            OpsError::LedgerVerificationFailed(format!("invalid computed Merkle root: {actual_root}"))
+            OpsError::LedgerVerificationFailed(format!(
+                "invalid computed Merkle root: {actual_root}"
+            ))
         })?;
 
         if expected_hash != actual_hash {

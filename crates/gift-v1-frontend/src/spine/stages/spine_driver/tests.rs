@@ -198,7 +198,9 @@ fn spine_preserves_stage1_unterminated_string_code_without_regression() {
     let bad_str = "fn bad_str() -> Int {\n    let s = \"unterminated;\n    1\n}";
     let diags = spine_check_source("bad_str.gift", bad_str).unwrap_err();
     assert!(
-        diags.iter().any(|d| d.code == ERR_E_SYN_UNTERMINATED_STRING),
+        diags
+            .iter()
+            .any(|d| d.code == ERR_E_SYN_UNTERMINATED_STRING),
         "expected Stage 1 E-SYN-UNTERMINATED-STRING, got: {diags:?}"
     );
 }
@@ -520,7 +522,9 @@ fn compute(p: PaddedOrder) -> Int {
         let check_errs = spine_check_source_with_config("tight.gift", SIMPLE_CALC_SRC, &tight_cfg)
             .expect_err("tight 8-byte stack budget must fail Stage 4 check");
         assert!(
-            check_errs.iter().any(|d| d.code == ERR_E_MEM_STACK_EXCEEDED),
+            check_errs
+                .iter()
+                .any(|d| d.code == ERR_E_MEM_STACK_EXCEEDED),
             "expected E-MEM-STACK-EXCEEDED, got: {check_errs:?}"
         );
 
@@ -528,7 +532,9 @@ fn compute(p: PaddedOrder) -> Int {
             spine_build_source_with_config("demo_tight", "tight.gift", SIMPLE_CALC_SRC, &tight_cfg)
                 .expect_err("tight 8-byte stack budget must fail Stage 4 build");
         assert!(
-            build_errs.iter().any(|d| d.code == ERR_E_MEM_STACK_EXCEEDED),
+            build_errs
+                .iter()
+                .any(|d| d.code == ERR_E_MEM_STACK_EXCEEDED),
             "expected E-MEM-STACK-EXCEEDED on build, got: {build_errs:?}"
         );
 

@@ -34,6 +34,7 @@
 //!
 //!   Pure `std` + existing `gift-v1-frontend` modules, zero floating-point, zero `HashMap`/`HashSet`
 
+use crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR;
 use crate::rust_codegen_quality_auditor::audit_emitted_rust_artifact;
 use crate::spine_design_dst_verifier::{STAGE_DESIGN_DST, verify_and_simulate_design_spine};
 use crate::spine_driver::{STAGE_6_VM, UnifiedDiagnostic, spine_check_source, spine_run_source};
@@ -41,7 +42,6 @@ use crate::spine_stage6_vm::run_program_on_vm_with_effects;
 use crate::spine_wire_bundle_emitter::{STAGE_WIRE_BUNDLE, build_and_package_wire_bundle};
 use crate::surface_desugarer::desugar_surface_gift;
 use crate::vm_full_compiler::{EffectHandlerTable, VmVal};
-use crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR;
 use serde::{Deserialize, Serialize};
 
 const ERR_PREFIX_E_EFF: &str = "E-EFF-";

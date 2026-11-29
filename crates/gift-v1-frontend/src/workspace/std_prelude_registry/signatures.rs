@@ -1588,14 +1588,7 @@ pub const STD_FN_SIGNATURES: &[StdFnSig] = &[
         false,
     ),
     // 38. std.path
-    StdFnSig::with_signature(
-        "std.path",
-        "max_path_depth",
-        "",
-        "Int",
-        "Pure",
-        false,
-    ),
+    StdFnSig::with_signature("std.path", "max_path_depth", "", "Int", "Pure", false),
     StdFnSig::with_signature(
         "std.path",
         "is_safe_segment",

@@ -444,16 +444,13 @@ pub mod quint_exporter;
 #[cfg(feature = "experimental-passes")]
 #[path = "codegen/rust0/rust0_arena_lowering.rs"]
 pub mod rust0_arena_lowering;
-#[cfg(feature = "experimental-passes")]
 #[path = "codegen/rust0/rust0_crate_emitter.rs"]
 pub mod rust0_crate_emitter;
-#[cfg(feature = "experimental-passes")]
 #[path = "codegen/rust0/rust0_error_ergonomics.rs"]
 pub mod rust0_error_ergonomics;
 #[cfg(feature = "experimental-passes")]
 #[path = "codegen/rust0/rust0_simd_autovec.rs"]
 pub mod rust0_simd_autovec;
-#[cfg(feature = "experimental-passes")]
 #[path = "codegen/rust0/rust0_zero_heap_types.rs"]
 pub mod rust0_zero_heap_types;
 #[cfg(feature = "experimental-passes")]

@@ -901,7 +901,8 @@ where
     let formatted = format!("{panic_err:?}");
     if enforce_no_secret_leakage(&formatted, &[secret_needle]).is_err() {
         return Err(format!(
-            "[{code}] Secret leakage detected in HostPanicErr: {formatted}", code = ERR_SEC_SECRET_LEAKAGE
+            "[{code}] Secret leakage detected in HostPanicErr: {formatted}",
+            code = ERR_SEC_SECRET_LEAKAGE
         ));
     }
     if after_events.len() != before_events + 1 {

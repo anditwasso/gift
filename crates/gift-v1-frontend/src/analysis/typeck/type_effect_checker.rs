@@ -2,12 +2,12 @@
 //! Static type, effect, and Wall 2 conservation checker for Gift v1.
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::diagnostic_catalog_ssot::{ERR_E_TYP_MISSING_FIELD, ERR_E_VER_WALL2_REJECTED};
 use crate::ir_core::*;
 use gift_kernel_checker::{
     GFC1_V2_MAGIC, GfcFormula, GfcProofDag, GfcRule, GfcStep, GfcTerm, verify_gfc1_proof,
 };
 use serde::{Deserialize, Serialize};
-use crate::diagnostic_catalog_ssot::{ERR_E_TYP_MISSING_FIELD, ERR_E_VER_WALL2_REJECTED};
 use std::collections::{BTreeMap, BTreeSet};
 
 const ERR_E_EFF_CONTAINMENT: &str = "E-EFF-CONTAINMENT";

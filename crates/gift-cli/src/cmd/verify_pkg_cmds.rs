@@ -27,12 +27,23 @@ use gift_runtime_ledger::dst_1000_harness::{
 use gift_v1_frontend::canonical_ir::{
     GRAMMAR_PRODUCTION_COUNT, P1_KEYWORD_BUDGET, P1CanonicalFrontend,
 };
+use gift_v1_frontend::diagnostic_catalog_ssot::{
+    ERR_E_EFF_CAPABILITY_MISSING, ERR_E_EFF_CORE_M0_IMPURE, ERR_E_EFF_CPS_IN_NONCPS,
+    ERR_E_EFF_UNHANDLED_EFFECT, ERR_E_INV_CONSERVATION_VIOLATED, ERR_E_IO_READ,
+    ERR_E_LEX_BIDI_CONTROL, ERR_E_LEX_NO_BLOCK_COMMENT, ERR_E_LIT_DURATION_NO_DAYS,
+    ERR_E_OBS_UNBOUNDED_CARDINALITY, ERR_E_REC_RETRY_NON_IDEMPOTENT, ERR_E_SYN_BLOCK_BRACE_ONLY,
+    ERR_E_SYN_EXPECTED_ITEM, ERR_E_SYN_FORBIDDEN_OPT_CHAIN, ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
+    ERR_E_SYN_NO_AT_ATTR, ERR_E_SYN_NO_SEMICOLON, ERR_E_SYN_UNEXPECTED_TOKEN,
+    ERR_E_TYP_NON_EXHAUSTIVE_MATCH, ERR_E_TYP_RET_MISMATCH, ERR_E_VER_COUNTEREXAMPLE_FOUND,
+    ERR_E_VER_LOOP_BOUND_EXCEEDED, ERR_E_VER_LOOP_NON_TERMINATING, ERR_E_VER_PROOF_TIMEOUT,
+    ERR_E_VER_UNBOUNDED_FOR, ERR_E_W2_CERT, ERR_E_W2_HASH_COLL, ERR_E_W2_PANIC_CALL,
+    ERR_E_W2_RECURSION, ERR_E_W2_STACK_OVERFLOW, ERR_E_W2_UNSAFE, ERR_E_ZONEA_RECURSIVE_ADT,
+};
 use gift_verifier::alethe_to_gfc1::{translate_alethe_str, verify_gfc1_proof_frame};
 use gift_verifier::smt_worker_pool::{
     NamedAssertion, SmtQueryResult, SmtSolverKind, SmtWorkerConfig, SmtWorkerPool,
 };
 use serde::{Deserialize, Serialize};
-use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_EFF_CAPABILITY_MISSING, ERR_E_EFF_CORE_M0_IMPURE, ERR_E_EFF_CPS_IN_NONCPS, ERR_E_EFF_UNHANDLED_EFFECT, ERR_E_INV_CONSERVATION_VIOLATED, ERR_E_IO_READ, ERR_E_LEX_BIDI_CONTROL, ERR_E_LEX_NO_BLOCK_COMMENT, ERR_E_LIT_DURATION_NO_DAYS, ERR_E_OBS_UNBOUNDED_CARDINALITY, ERR_E_REC_RETRY_NON_IDEMPOTENT, ERR_E_SYN_BLOCK_BRACE_ONLY, ERR_E_SYN_EXPECTED_ITEM, ERR_E_SYN_FORBIDDEN_OPT_CHAIN, ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP, ERR_E_SYN_NO_AT_ATTR, ERR_E_SYN_NO_SEMICOLON, ERR_E_SYN_UNEXPECTED_TOKEN, ERR_E_TYP_NON_EXHAUSTIVE_MATCH, ERR_E_TYP_RET_MISMATCH, ERR_E_VER_COUNTEREXAMPLE_FOUND, ERR_E_VER_LOOP_BOUND_EXCEEDED, ERR_E_VER_LOOP_NON_TERMINATING, ERR_E_VER_PROOF_TIMEOUT, ERR_E_VER_UNBOUNDED_FOR, ERR_E_W2_CERT, ERR_E_W2_HASH_COLL, ERR_E_W2_PANIC_CALL, ERR_E_W2_RECURSION, ERR_E_W2_STACK_OVERFLOW, ERR_E_W2_UNSAFE, ERR_E_ZONEA_RECURSIVE_ADT};
 
 const ERR_E_ALETHE_TRANSLATE: &str = "E-ALETHE-TRANSLATE";
 const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
@@ -137,7 +148,10 @@ fn emit_json_envelope<T: Serialize>(
             GiftExitCode::Ok.as_i32()
         }
         Err(err) => {
-            eprintln!("{}: failed to serialize command output: {err}", ERR_E_CLI_JSON);
+            eprintln!(
+                "{}: failed to serialize command output: {err}",
+                ERR_E_CLI_JSON
+            );
             GiftExitCode::UsageOrIo.as_i32()
         }
     }
@@ -331,7 +345,8 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
                 }
             } else {
                 eprintln!(
-                    "{}: {err} (install `{}` on PATH or pass `--in-memory` for offline test mode)", ERR_E_SMT_POOL,
+                    "{}: {err} (install `{}` on PATH or pass `--in-memory` for offline test mode)",
+                    ERR_E_SMT_POOL,
                     solver.binary_name()
                 );
             }
@@ -343,14 +358,19 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
         let raw = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(err) => {
-                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
+                eprintln!(
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ,
+                    path.display()
+                );
                 return GiftExitCode::UsageOrIo.as_i32();
             }
         };
         let parsed = parse_smt2_script(&raw);
         if parsed.1.is_empty() {
             eprintln!(
-                "{}: `{}` contains no `(assert ...)` statements", ERR_E_SMT_PARSE,
+                "{}: `{}` contains no `(assert ...)` statements",
+                ERR_E_SMT_PARSE,
                 path.display()
             );
             return GiftExitCode::UsageOrIo.as_i32();
@@ -399,7 +419,11 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
         match fs::read_to_string(path) {
             Ok(raw) => alethe_proof = Some(raw),
             Err(err) => {
-                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
+                eprintln!(
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ,
+                    path.display()
+                );
                 return GiftExitCode::UsageOrIo.as_i32();
             }
         }
@@ -627,7 +651,10 @@ fn parse_pkg_gift_toml(raw: &str, fallback_name: &str) -> Result<PackageManifest
                     strip_toml_quotes(raw_val)
                 };
                 let req = VersionReq::parse(&req_str).map_err(|e| {
-                    format!("{}: invalid dependency `{key}` = `{req_str}`: {e}", ERR_E_PKG_MANIFEST)
+                    format!(
+                        "{}: invalid dependency `{key}` = `{req_str}`: {e}",
+                        ERR_E_PKG_MANIFEST
+                    )
                 })?;
                 deps.insert(key.to_owned(), req);
             }
@@ -635,8 +662,12 @@ fn parse_pkg_gift_toml(raw: &str, fallback_name: &str) -> Result<PackageManifest
         }
     }
 
-    let version = SemVer::parse(&version_str)
-        .map_err(|e| format!("{}: invalid package version `{version_str}`: {e}", ERR_E_PKG_MANIFEST))?;
+    let version = SemVer::parse(&version_str).map_err(|e| {
+        format!(
+            "{}: invalid package version `{version_str}`: {e}",
+            ERR_E_PKG_MANIFEST
+        )
+    })?;
     Ok(PackageManifest::new(name, version, deps))
 }
 
@@ -650,7 +681,10 @@ fn register_lock_packages(registry: &mut PackageRegistry, lock: &GiftLockV2) -> 
             let req = VersionReq::parse(dep_ver)
                 .or_else(|_| SemVer::parse(dep_ver).map(VersionReq::exact))
                 .map_err(|e| {
-                    format!("{}: invalid locked dep `{dep_name}` = `{dep_ver}`: {e}", ERR_E_LOCK_DEPS)
+                    format!(
+                        "{}: invalid locked dep `{dep_name}` = `{dep_ver}`: {e}",
+                        ERR_E_LOCK_DEPS
+                    )
                 })?;
             deps.insert(dep_name.clone(), req);
         }
@@ -675,7 +709,8 @@ fn load_workspace_registry_and_roots(
     if root_manifest_path.is_file() {
         let raw = fs::read_to_string(&root_manifest_path).map_err(|err| {
             format!(
-                "{}: failed to read `{}`: {err}", ERR_E_IO_READ,
+                "{}: failed to read `{}`: {err}",
+                ERR_E_IO_READ,
                 root_manifest_path.display()
             )
         })?;
@@ -698,7 +733,8 @@ fn load_workspace_registry_and_roots(
         }
         let entries = fs::read_dir(&sub_dir).map_err(|err| {
             format!(
-                "{}: failed to read dir `{}`: {err}", ERR_E_IO_READ,
+                "{}: failed to read dir `{}`: {err}",
+                ERR_E_IO_READ,
                 sub_dir.display()
             )
         })?;
@@ -712,7 +748,8 @@ fn load_workspace_registry_and_roots(
             if member_toml.is_file() {
                 let raw = fs::read_to_string(&member_toml).map_err(|err| {
                     format!(
-                        "{}: failed to read `{}`: {err}", ERR_E_IO_READ,
+                        "{}: failed to read `{}`: {err}",
+                        ERR_E_IO_READ,
                         member_toml.display()
                     )
                 })?;
@@ -737,7 +774,8 @@ fn load_workspace_registry_and_roots(
         }
     } else if !found_root_manifest {
         return Err(format!(
-            "{}: no `gift.toml` found in `{}` (pass `--demo` only for built-in demonstration)", ERR_E_PKG_MANIFEST,
+            "{}: no `gift.toml` found in `{}` (pass `--demo` only for built-in demonstration)",
+            ERR_E_PKG_MANIFEST,
             pkg_dir.display()
         ));
     }
@@ -759,8 +797,13 @@ fn registry_and_roots_from_lock(
 
 fn collect_sandbox_files(dir: &Path) -> Result<BTreeMap<String, String>, String> {
     let mut files = BTreeMap::new();
-    let entries = fs::read_dir(dir)
-        .map_err(|err| format!("{}: failed to read dir `{}`: {err}", ERR_E_IO_READ, dir.display()))?;
+    let entries = fs::read_dir(dir).map_err(|err| {
+        format!(
+            "{}: failed to read dir `{}`: {err}",
+            ERR_E_IO_READ,
+            dir.display()
+        )
+    })?;
     for entry in entries {
         let entry = entry.map_err(|err| format!("{}: {err}", ERR_E_IO_READ))?;
         let path = entry.path();
@@ -847,7 +890,11 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
         let raw = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(err) => {
-                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
+                eprintln!(
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ,
+                    path.display()
+                );
                 return GiftExitCode::UsageOrIo.as_i32();
             }
         };
@@ -1253,7 +1300,11 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
     let raw = match fs::read_to_string(&path) {
         Ok(s) => s,
         Err(err) => {
-            eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
+            eprintln!(
+                "{}: failed to read `{}`: {err}",
+                ERR_E_IO_READ,
+                path.display()
+            );
             return 2;
         }
     };
@@ -1262,7 +1313,8 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
         Ok(m) => m,
         Err(err) => {
             eprintln!(
-                "{}: failed to parse `{}`: {err}", ERR_E_EVAL50_PARSE,
+                "{}: failed to parse `{}`: {err}",
+                ERR_E_EVAL50_PARSE,
                 path.display()
             );
             return 2;
@@ -1491,7 +1543,11 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
                 (stem, content, manifest_path)
             }
             Err(err) => {
-                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, path.display());
+                eprintln!(
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ,
+                    path.display()
+                );
                 return 2;
             }
         }
@@ -1512,7 +1568,8 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
             }
             Err(err) => {
                 diagnostics.push(format!(
-                    "[{}] failed to read `{}`: {err}", ERR_E_IO_READ,
+                    "[{}] failed to read `{}`: {err}",
+                    ERR_E_IO_READ,
                     manifest_path.display()
                 ));
             }

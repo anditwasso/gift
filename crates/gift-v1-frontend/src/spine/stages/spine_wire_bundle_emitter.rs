@@ -286,8 +286,8 @@ fn verify_wire_payloads_roundtrip(
     ),
     String,
 > {
-    let decoded_spans =
-        decode_gftspan1(gftspan1_bytes).map_err(|err| format_wire_error(WIRE_MAGIC_GFTSPAN1, err))?;
+    let decoded_spans = decode_gftspan1(gftspan1_bytes)
+        .map_err(|err| format_wire_error(WIRE_MAGIC_GFTSPAN1, err))?;
     let reencoded_spans = decoded_spans
         .encode_gftspan1()
         .map_err(|err| format_wire_error(WIRE_MAGIC_GFTSPAN1, err))?;
@@ -295,7 +295,8 @@ fn verify_wire_payloads_roundtrip(
         return Err("GFTSPAN1 re-encoded bytes did not match original wire payload".to_string());
     }
 
-    let decoded_iface = decode_gfi1(gfi1_bytes).map_err(|err| format_wire_error(WIRE_MAGIC_GFI1, err))?;
+    let decoded_iface =
+        decode_gfi1(gfi1_bytes).map_err(|err| format_wire_error(WIRE_MAGIC_GFI1, err))?;
     let reencoded_iface = decoded_iface
         .encode_gfi1()
         .map_err(|err| format_wire_error(WIRE_MAGIC_GFI1, err))?;
@@ -492,7 +493,11 @@ design Vault {
         "#;
         let match_diags = build_and_package_wire_bundle("bad_match", "bad_match.gift", bad_match)
             .expect_err("non-exhaustive match must be rejected");
-        assert!(match_diags.iter().any(|d| d.code == ERR_E_PAT_NON_EXHAUSTIVE));
+        assert!(
+            match_diags
+                .iter()
+                .any(|d| d.code == ERR_E_PAT_NON_EXHAUSTIVE)
+        );
 
         let weak_vault = r#"
             design WeakVault {

@@ -86,7 +86,10 @@ impl AtomicPublisher {
     ) -> OpsResult<SignedPublishManifest> {
         reject_symlink_target(&self.publish_root)?;
         fs::create_dir_all(&self.publish_root).map_err(|source| OpsError::Io {
-            context: format!("create publish root directory {}", self.publish_root.display()),
+            context: format!(
+                "create publish root directory {}",
+                self.publish_root.display()
+            ),
             source,
         })?;
 

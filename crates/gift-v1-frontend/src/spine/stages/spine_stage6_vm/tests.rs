@@ -713,8 +713,8 @@ fn test_vm_list_index_get_and_index_set_bounds_checked() {
             span,
         }],
     };
-    let oob_err = run_program_on_vm(&oob_prog, "main", None)
-        .expect_err("out-of-bounds list index must trap");
+    let oob_err =
+        run_program_on_vm(&oob_prog, "main", None).expect_err("out-of-bounds list index must trap");
     assert!(oob_err.contains(ERR_E_VM_TYPE_TRAP), "got: {oob_err}");
 }
 

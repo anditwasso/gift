@@ -197,7 +197,10 @@ mod tests {
             .expect("err envelope must serialize to canonical JSON");
         assert_eq!(
             json,
-            format!(r#"{{"schema":"gift.cli.envelope.v1","ok":false,"command":"docs-sync","data":{{"items":0,"status":"failed"}},"diagnostics":[{{"code":"{code}","severity":"error","message":"lockfile out of sync"}},{{"code":"W-CLI-DEP-001","severity":"warning","message":"optional tool missing"}}]}}"#, code = ERR_E_SSOT_LOCK_001)
+            format!(
+                r#"{{"schema":"gift.cli.envelope.v1","ok":false,"command":"docs-sync","data":{{"items":0,"status":"failed"}},"diagnostics":[{{"code":"{code}","severity":"error","message":"lockfile out of sync"}},{{"code":"W-CLI-DEP-001","severity":"warning","message":"optional tool missing"}}]}}"#,
+                code = ERR_E_SSOT_LOCK_001
+            )
         );
 
         let decoded: GiftCliJsonEnvelope<SamplePayload> =

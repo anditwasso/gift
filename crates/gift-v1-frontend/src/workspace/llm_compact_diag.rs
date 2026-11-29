@@ -3,9 +3,9 @@
 //! Gift Unified Diagnostics, 8-Prefix Error Taxonomy, MARCO MUS Conflict Core Finder,
 //! `--llm-compact` low-token formatter, and structured JSON emitter (Rust 2024, pure `std`).
 
-use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
 use crate::diagnostic_catalog_ssot::ERR_E_INV_CONFLICT_MUS;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 const ERR_DOMAIN_E_SYN: &str = "E-SYN";

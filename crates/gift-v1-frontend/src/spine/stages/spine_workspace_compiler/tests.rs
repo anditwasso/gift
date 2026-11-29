@@ -5,9 +5,7 @@
 //! Manifest-directory and diagnostic unit tests for the workspace compiler.
 
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN,
-    ERR_E_PKG_CYCLIC_DEPENDENCY,
-    ERR_E_PKG_DIAMOND_CONFLICT,
+    ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN, ERR_E_PKG_CYCLIC_DEPENDENCY, ERR_E_PKG_DIAMOND_CONFLICT,
     ERR_E_VIS_ESCAPE,
 };
 
@@ -150,7 +148,9 @@ pkg_a = { path = "../a" }
     let cyc_errs = compile_workspace_from_manifest_dir(&cyc_root)
         .expect_err("cyclic package workspace must fail");
     assert!(
-        cyc_errs.iter().any(|d| d.code == ERR_E_PKG_CYCLIC_DEPENDENCY),
+        cyc_errs
+            .iter()
+            .any(|d| d.code == ERR_E_PKG_CYCLIC_DEPENDENCY),
         "expected {ERR_E_PKG_CYCLIC_DEPENDENCY}, got: {cyc_errs:?}"
     );
 
@@ -203,7 +203,9 @@ serde = "2.0.0"
     let dia_errs = compile_workspace_from_manifest_dir(&dia_root)
         .expect_err("diamond version conflict must fail");
     assert!(
-        dia_errs.iter().any(|d| d.code == ERR_E_PKG_DIAMOND_CONFLICT),
+        dia_errs
+            .iter()
+            .any(|d| d.code == ERR_E_PKG_DIAMOND_CONFLICT),
         "expected {ERR_E_PKG_DIAMOND_CONFLICT}, got: {dia_errs:?}"
     );
 

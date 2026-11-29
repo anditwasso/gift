@@ -519,7 +519,8 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
     }
 
     if !has_code {
-        errors.push("E-VM-P1-EMPTY-SOURCE: input P-1 source contains no executable code".to_string());
+        errors
+            .push("E-VM-P1-EMPTY-SOURCE: input P-1 source contains no executable code".to_string());
     }
 
     if brace_depth != 0 {

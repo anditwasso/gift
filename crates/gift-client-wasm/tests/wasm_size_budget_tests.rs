@@ -161,7 +161,12 @@ fn gift_client_wasm_artifact_stays_under_16_kib() {
         .join(WASM_PROFILE)
         .join("gift_client_wasm.wasm");
     let size = std::fs::metadata(&artifact)
-        .unwrap_or_else(|err| panic!("build succeeded but artifact is missing at {}: {err}", artifact.display()))
+        .unwrap_or_else(|err| {
+            panic!(
+                "build succeeded but artifact is missing at {}: {err}",
+                artifact.display()
+            )
+        })
         .len();
 
     let _ = std::fs::remove_dir_all(&build_root);

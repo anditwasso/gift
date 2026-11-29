@@ -2,9 +2,7 @@
 // @spec(SPEC-M1)
 //! Unit tests for `gift-v1-frontend` core lexer, parser, checker, VM lowerer, and Rust-0 codegen.
 
-use crate::diagnostic_catalog_ssot::{
-    ERR_E_SYN_NO_AT_ATTR,
-};
+use crate::diagnostic_catalog_ssot::ERR_E_SYN_NO_AT_ATTR;
 
 const ERR_E_EFF_PURE_VIOLATION: &str = "E-EFF-PURE-VIOLATION";
 const ERR_E_NAM_UNDEFINED: &str = "E-NAM-UNDEFINED";

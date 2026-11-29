@@ -314,7 +314,11 @@ impl<'a> Parser<'a> {
             if !self.is_contextual("by") {
                 self.in_header_expr = prev;
                 let tok = self.peek();
-                self.error(ERR_E_SYN_FOR_IN, "missing `in` in `for` loop header", tok.span);
+                self.error(
+                    ERR_E_SYN_FOR_IN,
+                    "missing `in` in `for` loop header",
+                    tok.span,
+                );
                 return None;
             }
             self.bump(); // consume `by`

@@ -17,7 +17,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
-use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_COMPARE_REPO_ARGS, ERR_E_COMPARE_REPO_DIVERGENCE, ERR_E_COMPARE_REPO_JSON, ERR_E_HOLES_TRIAGE_ARGS, ERR_E_HOLES_TRIAGE_JSON, ERR_E_IO_PATH, ERR_E_IO_READ, ERR_E_IO_SYMLINK, ERR_E_LIFT_DEPTH_EXCEEDED, ERR_E_LIFT_FILE_COUNT_EXCEEDED, ERR_E_LIFT_FILE_TOO_LARGE, ERR_E_LIFT_PATH_TRAVERSAL, ERR_E_LIFT_REPO_ARGS, ERR_E_LIFT_REPO_BYTES_EXCEEDED, ERR_E_LIFT_REPO_PATH, ERR_E_LIFT_REPO_SCAN, ERR_E_SYNC_UPSTREAM_ARGS, ERR_E_SYNC_UPSTREAM_CONFLICT, ERR_E_SYNC_UPSTREAM_PATH};
+use gift_v1_frontend::diagnostic_catalog_ssot::{
+    ERR_E_COMPARE_REPO_ARGS, ERR_E_COMPARE_REPO_DIVERGENCE, ERR_E_COMPARE_REPO_JSON,
+    ERR_E_HOLES_TRIAGE_ARGS, ERR_E_HOLES_TRIAGE_JSON, ERR_E_IO_PATH, ERR_E_IO_READ,
+    ERR_E_IO_SYMLINK, ERR_E_LIFT_DEPTH_EXCEEDED, ERR_E_LIFT_FILE_COUNT_EXCEEDED,
+    ERR_E_LIFT_FILE_TOO_LARGE, ERR_E_LIFT_PATH_TRAVERSAL, ERR_E_LIFT_REPO_ARGS,
+    ERR_E_LIFT_REPO_BYTES_EXCEEDED, ERR_E_LIFT_REPO_PATH, ERR_E_LIFT_REPO_SCAN,
+    ERR_E_SYNC_UPSTREAM_ARGS, ERR_E_SYNC_UPSTREAM_CONFLICT, ERR_E_SYNC_UPSTREAM_PATH,
+};
 
 const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
 const ERR_E_IO_LIMIT: &str = "E-IO-LIMIT";
@@ -557,7 +564,8 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
         };
         if let Err(err) = fs::create_dir_all(out_root) {
             eprintln!(
-                "{}: failed to create `{}`: {err}", ERR_E_IO_MKDIR,
+                "{}: failed to create `{}`: {err}",
+                ERR_E_IO_MKDIR,
                 out_root.display()
             );
             return 1;
@@ -566,7 +574,8 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             Ok(path) => path,
             Err(err) => {
                 eprintln!(
-                    "{}: failed to canonicalize `{}`: {err}", ERR_E_IO_PATH,
+                    "{}: failed to canonicalize `{}`: {err}",
+                    ERR_E_IO_PATH,
                     out_root.display()
                 );
                 return 1;
@@ -597,12 +606,17 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
                 Err(err) => {
                     if err.starts_with(&format!("{}:", ERR_E_IO_LIMIT)) {
                         eprintln!(
-                            "{}: `{}` exceeded {} bytes: {err}", ERR_E_LIFT_FILE_TOO_LARGE,
+                            "{}: `{}` exceeded {} bytes: {err}",
+                            ERR_E_LIFT_FILE_TOO_LARGE,
                             src_path.display(),
                             bounds.max_file_bytes
                         );
                     } else {
-                        eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, src_path.display());
+                        eprintln!(
+                            "{}: failed to read `{}`: {err}",
+                            ERR_E_IO_READ,
+                            src_path.display()
+                        );
                     }
                     return 1;
                 }
@@ -632,14 +646,19 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
                 return 1;
             };
             if let Err(err) = fs::create_dir_all(parent) {
-                eprintln!("{}: failed to create `{}`: {err}", ERR_E_IO_MKDIR, parent.display());
+                eprintln!(
+                    "{}: failed to create `{}`: {err}",
+                    ERR_E_IO_MKDIR,
+                    parent.display()
+                );
                 return 1;
             }
             let canonical_parent = match fs::canonicalize(parent) {
                 Ok(path) => path,
                 Err(err) => {
                     eprintln!(
-                        "{}: failed to canonicalize `{}`: {err}", ERR_E_IO_PATH,
+                        "{}: failed to canonicalize `{}`: {err}",
+                        ERR_E_IO_PATH,
                         parent.display()
                     );
                     return 1;
@@ -647,7 +666,8 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             };
             if !canonical_parent.starts_with(&canonical_out_root) {
                 eprintln!(
-                    "{}: output path escapes out_root: `{}`", ERR_E_LIFT_PATH_TRAVERSAL,
+                    "{}: output path escapes out_root: `{}`",
+                    ERR_E_LIFT_PATH_TRAVERSAL,
                     canonical_parent.display()
                 );
                 return 1;
@@ -665,7 +685,8 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             let safe_final_out = canonical_parent.join(file_name);
             if !safe_final_out.starts_with(&canonical_out_root) {
                 eprintln!(
-                    "{}: resolved output escapes out_root: `{}`", ERR_E_LIFT_PATH_TRAVERSAL,
+                    "{}: resolved output escapes out_root: `{}`",
+                    ERR_E_LIFT_PATH_TRAVERSAL,
                     safe_final_out.display()
                 );
                 return 1;
@@ -676,7 +697,8 @@ pub fn cmd_lift_repo_with_bounds(args: &[String], bounds: LiftRepoBounds) -> i32
             }
             if let Err(err) = fs::write(&safe_final_out, &lifted.gift_source) {
                 eprintln!(
-                    "{}: failed to write `{}`: {err}", ERR_E_IO_WRITE,
+                    "{}: failed to write `{}`: {err}",
+                    ERR_E_IO_WRITE,
                     safe_final_out.display()
                 );
                 return 1;
@@ -774,7 +796,10 @@ pub fn cmd_compare_repo(args: &[String]) -> i32 {
     {
         Ok(text) => text,
         Err(err) => {
-            eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.corpus_json);
+            eprintln!(
+                "{}: failed to read `{}`: {err}",
+                ERR_E_IO_READ, opts.corpus_json
+            );
             return 1;
         }
     };
@@ -843,7 +868,10 @@ fn parse_remap_trace_args(args: &[String]) -> Result<ParseOutcome<RemapTraceArgs
                 i += 1;
             }
             other if other.starts_with('-') => {
-                return Err(format!("{}: unknown option `{other}`", ERR_E_REMAP_TRACE_ARGS));
+                return Err(format!(
+                    "{}: unknown option `{other}`",
+                    ERR_E_REMAP_TRACE_ARGS
+                ));
             }
             positional => {
                 if trace_file.is_some() {
@@ -894,7 +922,10 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         match read_to_string_bounded_with_limit(Path::new(&opts.map_path), MAX_INPUT_BYTES) {
             Ok(text) => text,
             Err(err) => {
-                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.map_path);
+                eprintln!(
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ, opts.map_path
+                );
                 return 1;
             }
         };
@@ -903,8 +934,8 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         Ok(map) => map,
         Err(err) => {
             eprintln!(
-                "{}: invalid sourcemap `{}`: {err}", ERR_E_REMAP_SOURCEMAP,
-                opts.map_path
+                "{}: invalid sourcemap `{}`: {err}",
+                ERR_E_REMAP_SOURCEMAP, opts.map_path
             );
             return 1;
         }
@@ -914,7 +945,10 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         match read_to_string_bounded_with_limit(Path::new(&opts.trace_file), MAX_INPUT_BYTES) {
             Ok(text) => text,
             Err(err) => {
-                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.trace_file);
+                eprintln!(
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ, opts.trace_file
+                );
                 return 1;
             }
         };
@@ -1005,7 +1039,10 @@ fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, S
                 i += 1;
             }
             other => {
-                return Err(format!("{}: unexpected argument `{other}`", ERR_E_SMT_CHECK_ARGS));
+                return Err(format!(
+                    "{}: unexpected argument `{other}`",
+                    ERR_E_SMT_CHECK_ARGS
+                ));
             }
         }
     }
@@ -1044,7 +1081,10 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
         match read_to_string_bounded_with_limit(Path::new(&opts.query_path), MAX_INPUT_BYTES) {
             Ok(text) => text,
             Err(err) => {
-                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.query_path);
+                eprintln!(
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ, opts.query_path
+                );
                 return GiftExitCode::Failure.as_i32();
             }
         };
@@ -1192,8 +1232,12 @@ fn parse_holes_triage_args(args: &[String]) -> Result<ParseOutcome<HolesTriageAr
 }
 
 fn parse_holes_triage_json(raw: &str) -> Result<Vec<HoleTriageInput>, String> {
-    let payload: HolesTriagePayload = serde_json::from_str(raw)
-        .map_err(|err| cli_diag(ERR_E_HOLES_TRIAGE_JSON, format!("invalid holes JSON: {err}")))?;
+    let payload: HolesTriagePayload = serde_json::from_str(raw).map_err(|err| {
+        cli_diag(
+            ERR_E_HOLES_TRIAGE_JSON,
+            format!("invalid holes JSON: {err}"),
+        )
+    })?;
     Ok(match payload {
         HolesTriagePayload::Direct(list) => list,
         HolesTriagePayload::Wrapped { holes } => holes,
@@ -1219,7 +1263,10 @@ pub fn cmd_holes_triage(args: &[String]) -> i32 {
     {
         Ok(text) => text,
         Err(err) => {
-            eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.holes_json);
+            eprintln!(
+                "{}: failed to read `{}`: {err}",
+                ERR_E_IO_READ, opts.holes_json
+            );
             return 1;
         }
     };
@@ -1352,7 +1399,10 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
         match read_to_string_bounded_with_limit(Path::new(&opts.manifest_json), MAX_INPUT_BYTES) {
             Ok(text) => text,
             Err(err) => {
-                eprintln!("{}: failed to read `{}`: {err}", ERR_E_IO_READ, opts.manifest_json);
+                eprintln!(
+                    "{}: failed to read `{}`: {err}",
+                    ERR_E_IO_READ, opts.manifest_json
+                );
                 return 1;
             }
         };
@@ -1360,7 +1410,10 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
     let manifest: SyncUpstreamManifest = match serde_json::from_str(&raw) {
         Ok(parsed) => parsed,
         Err(err) => {
-            eprintln!("{}: invalid sync manifest JSON: {err}", ERR_E_SYNC_UPSTREAM_JSON);
+            eprintln!(
+                "{}: invalid sync manifest JSON: {err}",
+                ERR_E_SYNC_UPSTREAM_JSON
+            );
             return 1;
         }
     };
@@ -1389,7 +1442,8 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
         };
         if let Err(err) = fs::write(out_path, lock_json) {
             eprintln!(
-                "{}: failed to write `{}`: {err}", ERR_E_IO_WRITE,
+                "{}: failed to write `{}`: {err}",
+                ERR_E_IO_WRITE,
                 out_path.display()
             );
             return 1;

@@ -12,10 +12,10 @@ use gift_security::zone_c_firewall::{
     DeadlineBudget, FirewallCallCtx, FuelBudget, HostFailure, NativeBackendKind, QuarantineLedger,
     ZoneCFirewall,
 };
+use gift_v1_frontend::canonical_ir::P1CanonicalFrontend;
 use gift_v1_frontend::recovery_algebra::{
     IdempotencyLevel, Outcome4, RecoveryExpr, RecoveryStaticChecker, Span,
 };
-use gift_v1_frontend::canonical_ir::P1CanonicalFrontend;
 use gift_v1_frontend::spine_driver::spine_p1_check_source;
 use gift_v1_frontend::unified_lexer::{GLOBAL_KEYWORDS, lex};
 
@@ -280,10 +280,7 @@ fn all_examples_basics_pass_live_giftc_check() {
         example_files.len()
     );
 
-    let required_examples = [
-        "00_hello_console.gift",
-        "11_path_and_json_cli.gift",
-    ];
+    let required_examples = ["00_hello_console.gift", "11_path_and_json_cli.gift"];
     for filename in required_examples {
         let path = basics_dir.join(filename);
         assert!(

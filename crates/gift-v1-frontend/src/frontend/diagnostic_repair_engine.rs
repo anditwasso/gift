@@ -29,12 +29,8 @@ use crate::unified_direct_lower::LowerDiagnostic;
 use crate::unified_lexer::{LexDiagnostic, Span};
 
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_LEX_BIDI,
-    ERR_E_LEX_NO_BLOCK_COMMENT,
-    ERR_E_SYN_LEGACY_LET,
-    ERR_E_SYN_NO_SEMICOLON,
-    ERR_E_TYP_CHECK_ELSE_NOT_NEVER,
-    ERR_E_TYP_MISSING_UNIT,
+    ERR_E_LEX_BIDI, ERR_E_LEX_NO_BLOCK_COMMENT, ERR_E_SYN_LEGACY_LET, ERR_E_SYN_NO_SEMICOLON,
+    ERR_E_TYP_CHECK_ELSE_NOT_NEVER, ERR_E_TYP_MISSING_UNIT,
 };
 
 const ERR_DOMAIN_E_LEX: &str = "E-LEX";

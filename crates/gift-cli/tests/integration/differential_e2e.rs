@@ -279,8 +279,8 @@ fn gate74_2_negative_programs_hit_declared_codes() {
 
     for path in &fixtures {
         let name = name_of(path);
-        let src =
-            fs::read_to_string(path).unwrap_or_else(|e| panic!("failed to read negative fixture `{name}`: {e}"));
+        let src = fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("failed to read negative fixture `{name}`: {e}"));
         let line_count = src.lines().count();
         let expected = extract_ui_expected_errors(&src);
         assert!(
@@ -317,7 +317,9 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
     );
 
     if Command::new("rustc").arg("--version").output().is_err() {
-        println!("HONEST-SKIP: rustc not installed locally; skipping dual-backend differential test");
+        println!(
+            "HONEST-SKIP: rustc not installed locally; skipping dual-backend differential test"
+        );
         return;
     }
 
@@ -334,8 +336,8 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
 
     for path in &sources {
         let name = name_of(path);
-        let via_interp =
-            cmd_run(path, 100_000).unwrap_or_else(|e| panic!("`{name}` interpreter execution failed: {e}"));
+        let via_interp = cmd_run(path, 100_000)
+            .unwrap_or_else(|e| panic!("`{name}` interpreter execution failed: {e}"));
 
         let src = fs::read_to_string(path).expect("read source");
         let sanitized_name: String = name
@@ -420,8 +422,8 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
                 );
             }
             _ => {
-                let mut module =
-                    compile_v24(&name, &src).unwrap_or_else(|e| panic!("`{name}` compilation failed: {e}"));
+                let mut module = compile_v24(&name, &src)
+                    .unwrap_or_else(|e| panic!("`{name}` compilation failed: {e}"));
                 // Rename the program's `main` to avoid colliding with the synthesized harness `fn main()`.
                 rename_decide(&mut module, "main", "gift_entry");
                 let emitted = emit_rust0(&module);
@@ -527,7 +529,8 @@ fn gate74_4_legacy_surface_is_gone() {
     let dir = std::env::temp_dir().join(format!("gift_gate74_legacy_{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
     let file = dir.join("legacy.gift");
-    fs::write(&file, "fn main() -> Int {\n    return 1200 +? 1;\n}\n").expect("write legacy fixture");
+    fs::write(&file, "fn main() -> Int {\n    return 1200 +? 1;\n}\n")
+        .expect("write legacy fixture");
     let err = cmd_check(&file, false).expect_err("legacy surface must be rejected");
     assert!(
         contains_exact_code(&err, ERR_E_MIG_LEGACY_SURFACE_REMOVED),

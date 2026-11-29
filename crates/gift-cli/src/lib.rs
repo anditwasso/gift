@@ -17,10 +17,7 @@
 //! proof verifier, and 11-crate workspace `doctor` self-verification library (0.1.0).
 
 use gift_v1_frontend::diagnostic_catalog_ssot::{
-    ERR_E_IO_PATH,
-    ERR_E_IO_READ,
-    ERR_E_IO_SYMLINK,
-    ERR_E_VER_WALL2_REJECTED,
+    ERR_E_IO_PATH, ERR_E_IO_READ, ERR_E_IO_SYMLINK, ERR_E_VER_WALL2_REJECTED,
 };
 
 const ERR_E_CLI_JSON: &str = "E-CLI-JSON";
@@ -40,7 +37,6 @@ const ERR_E_VER_INVARIANT_BROKEN: &str = "E-VER-INVARIANT-BROKEN";
 const ERR_E_VM_FUEL: &str = "E-VM-FUEL";
 const ERR_E_VM_NON_INT: &str = "E-VM-NON-INT";
 const ERR_E_VM_OUTCOME_FAIL: &str = "E-VM-OUTCOME-FAIL";
-
 
 const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 const MANIFEST_GIFT_TOML: &str = "gift.toml";
@@ -140,8 +136,12 @@ pub struct DoctorReport {
 /// and `.take(max_bytes.saturating_add(1))` to prevent both path-based TOCTOU races and
 /// oversized-file OOM bombs.
 pub fn read_file_bytes_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
-    let file = File::open(path)
-        .map_err(|err| format!("{ERR_E_IO_OPEN}: failed to open `{}`: {err}", path.display()))?;
+    let file = File::open(path).map_err(|err| {
+        format!(
+            "{ERR_E_IO_OPEN}: failed to open `{}`: {err}",
+            path.display()
+        )
+    })?;
     let meta = file.metadata().map_err(|err| {
         format!(
             "{ERR_E_IO_META}: failed to inspect metadata for `{}`: {err}",
@@ -160,7 +160,12 @@ pub fn read_file_bytes_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, S
     let mut bytes = Vec::with_capacity(initial_cap);
     file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|err| format!("{ERR_E_IO_READ}: failed to read `{}`: {err}", path.display()))?;
+        .map_err(|err| {
+            format!(
+                "{ERR_E_IO_READ}: failed to read `{}`: {err}",
+                path.display()
+            )
+        })?;
     if (bytes.len() as u64) > max_bytes {
         return Err(format!(
             "{ERR_E_IO_LIMIT}: `{}` exceeds maximum allowed size of {} bytes",
@@ -174,8 +179,12 @@ pub fn read_file_bytes_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, S
 /// Reads a UTF-8 file from `path` with a strict `max_bytes` upper bound.
 pub fn read_file_to_string_bounded(path: &Path, max_bytes: u64) -> Result<String, String> {
     let bytes = read_file_bytes_bounded(path, max_bytes)?;
-    String::from_utf8(bytes)
-        .map_err(|err| format!("{ERR_E_IO_UTF8}: `{}` is not valid UTF-8: {err}", path.display()))
+    String::from_utf8(bytes).map_err(|err| {
+        format!(
+            "{ERR_E_IO_UTF8}: `{}` is not valid UTF-8: {err}",
+            path.display()
+        )
+    })
 }
 
 /// Reads a UTF-8 file with a strict `MAX_FILE_BYTES` bound.
@@ -186,7 +195,9 @@ fn read_bounded_utf8(path: &Path) -> Result<String, String> {
 /// Validates a dynamic relative output path (rejects empty paths, `..`, absolute paths, and backslashes).
 fn validate_safe_rel_output_path(rel: &str) -> Result<PathBuf, String> {
     if rel.trim().is_empty() {
-        return Err(format!("{ERR_E_IO_PATH}: empty relative output path is not permitted"));
+        return Err(format!(
+            "{ERR_E_IO_PATH}: empty relative output path is not permitted"
+        ));
     }
     if rel.contains('\\') || rel.starts_with('/') {
         return Err(format!(
@@ -211,7 +222,9 @@ fn validate_safe_rel_output_path(rel: &str) -> Result<PathBuf, String> {
         }
     }
     if !has_normal {
-        return Err(format!("{ERR_E_IO_PATH}: invalid relative output path `{rel}`"));
+        return Err(format!(
+            "{ERR_E_IO_PATH}: invalid relative output path `{rel}`"
+        ));
     }
     Ok(path.to_path_buf())
 }
@@ -253,16 +266,24 @@ fn write_safe_output_file(
             )
         })?;
     }
-    fs::write(&cur, content)
-        .map_err(|err| format!("{ERR_E_IO_WRITE}: failed to write `{}`: {err}", cur.display()))?;
+    fs::write(&cur, content).map_err(|err| {
+        format!(
+            "{ERR_E_IO_WRITE}: failed to write `{}`: {err}",
+            cur.display()
+        )
+    })?;
     Ok(cur)
 }
 
 /// Writes `content` to `path` after verifying `path` is not a symbolic link.
 fn write_non_symlink_file(path: &Path, content: impl AsRef<[u8]>) -> Result<(), String> {
     reject_symlink_target(path)?;
-    fs::write(path, content)
-        .map_err(|err| format!("{ERR_E_IO_WRITE}: failed to write `{}`: {err}", path.display()))
+    fs::write(path, content).map_err(|err| {
+        format!(
+            "{ERR_E_IO_WRITE}: failed to write `{}`: {err}",
+            path.display()
+        )
+    })
 }
 
 /// Formats a `CheckReport` as either pretty JSON or concise human-readable text.
@@ -559,7 +580,9 @@ pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
     let module = compile_v24(&file_label, &src)?;
 
     if fuel == 0 {
-        return Err(format!("{ERR_E_VM_FUEL}: fuel budget is 0; execution refused"));
+        return Err(format!(
+            "{ERR_E_VM_FUEL}: fuel budget is 0; execution refused"
+        ));
     }
 
     gift_v1_frontend::interp::check_invariants(&module, fuel)
@@ -682,9 +705,9 @@ pub fn format_source(src: &str) -> String {
 pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
-        Surface::Legacy => Err(
-            format!("[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; migrate to the P-1/v2.4 surface"),
-        ),
+        Surface::Legacy => Err(format!(
+            "[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; migrate to the P-1/v2.4 surface"
+        )),
         Surface::Unified => cmd_build_unified(path, out_dir),
         Surface::V24 => cmd_build_v24(path, out_dir),
     }
@@ -694,9 +717,9 @@ pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
 pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
-        Surface::Legacy => Err(
-            format!("[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; migrate to the P-1/v2.4 surface"),
-        ),
+        Surface::Legacy => Err(format!(
+            "[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; migrate to the P-1/v2.4 surface"
+        )),
         Surface::Unified => cmd_run_unified(path, fuel),
         Surface::V24 => cmd_run_v24(path, fuel),
     }
@@ -706,9 +729,9 @@ pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
 pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
-        Surface::Legacy => Err(
-            format!("[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; formatting is unsupported"),
-        ),
+        Surface::Legacy => Err(format!(
+            "[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; formatting is unsupported"
+        )),
         Surface::Unified => cmd_fmt_unified(path, check_only),
         Surface::V24 => cmd_fmt_v24(path, check_only),
     }
@@ -1227,9 +1250,9 @@ pub fn cmd_doc(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
 pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     if detect_surface(&src) == Surface::Legacy {
-        return Err(
-            format!("[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; `giftc test` supports active surfaces only"),
-        );
+        return Err(format!(
+            "[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; `giftc test` supports active surfaces only"
+        ));
     }
     let file_label = path.display().to_string();
     let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
@@ -1649,12 +1672,14 @@ fn main() -> Int {
         let (dir, file_path) = write_temp_gift("legacy_reject", ERGONOMIC_SURFACE_PROGRAM);
 
         // Both text and JSON outputs must report the same single migration error code.
-        let text_err = cmd_check(&file_path, false).expect_err("legacy surface must not pass `check`");
+        let text_err =
+            cmd_check(&file_path, false).expect_err("legacy surface must not pass `check`");
         assert!(
             text_err.contains(ERR_E_MIG_LEGACY_SURFACE_REMOVED),
             "text diagnostic missing canonical migration code: {text_err}"
         );
-        let json_err = cmd_check(&file_path, true).expect_err("legacy surface must not pass `check --json`");
+        let json_err =
+            cmd_check(&file_path, true).expect_err("legacy surface must not pass `check --json`");
         let report: CheckReport = serde_json::from_str(&json_err)
             .unwrap_or_else(|_| panic!("JSON diagnostic failed to parse: {json_err}"));
         assert!(!report.ok);
@@ -1769,11 +1794,17 @@ fn main() -> Int {
 
         let err_bytes =
             read_file_bytes_bounded(&file_path, 9).expect_err("oversize bytes must be rejected");
-        assert!(err_bytes.starts_with(&format!("{ERR_E_IO_LIMIT}:")), "got: {err_bytes}");
+        assert!(
+            err_bytes.starts_with(&format!("{ERR_E_IO_LIMIT}:")),
+            "got: {err_bytes}"
+        );
 
         let err_text =
             read_file_to_string_bounded(&file_path, 9).expect_err("oversize utf8 must be rejected");
-        assert!(err_text.starts_with(&format!("{ERR_E_IO_LIMIT}:")), "got: {err_text}");
+        assert!(
+            err_text.starts_with(&format!("{ERR_E_IO_LIMIT}:")),
+            "got: {err_text}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1804,12 +1835,18 @@ fn main() -> Int {
         fs::write(&one_byte, b"a").expect("write one byte");
         let err_zero =
             read_file_bytes_bounded(&one_byte, 0).expect_err("1-byte file at 0 limit must fail");
-        assert!(err_zero.starts_with(&format!("{ERR_E_IO_LIMIT}:")), "got: {err_zero}");
+        assert!(
+            err_zero.starts_with(&format!("{ERR_E_IO_LIMIT}:")),
+            "got: {err_zero}"
+        );
 
         let missing = dir.join("does_not_exist.gift");
         let err_missing =
             read_file_to_string_bounded(&missing, 1024).expect_err("missing file must fail");
-        assert!(err_missing.starts_with(&format!("{ERR_E_IO_OPEN}:")), "got: {err_missing}");
+        assert!(
+            err_missing.starts_with(&format!("{ERR_E_IO_OPEN}:")),
+            "got: {err_missing}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

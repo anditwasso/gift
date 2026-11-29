@@ -1362,8 +1362,7 @@ mod tests {
             symbols: vec![],
             references: vec![],
         };
-        let wild_errs = check_wildcard_imports(&[wild_mod])
-            .expect_err("wildcard import must fail");
+        let wild_errs = check_wildcard_imports(&[wild_mod]).expect_err("wildcard import must fail");
         assert!(wild_errs[0].contains(ERR_MOD_WILDCARD_IMPORT_FORBIDDEN));
 
         let mut pkg_edges: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();

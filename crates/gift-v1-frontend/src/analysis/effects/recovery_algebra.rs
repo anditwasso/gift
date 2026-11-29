@@ -899,7 +899,11 @@ mod tests {
         let batch =
             check_auto_retry_triggers(&[Outcome4::Fail, Outcome4::Cancel, Outcome4::Halt], sp(64));
         assert_eq!(batch.len(), 2);
-        assert!(batch.iter().all(|d| d.code == ERR_E_REC_FORBIDDEN_AUTO_RETRY));
+        assert!(
+            batch
+                .iter()
+                .all(|d| d.code == ERR_E_REC_FORBIDDEN_AUTO_RETRY)
+        );
     }
 
     #[test]
@@ -1022,7 +1026,11 @@ mod outcome4_lattice_conformance_tests {
             LatticeOutcome::Halt,
         ];
 
-        assert_eq!(LatticeOutcome::ALL, lattice, "declaration order of the 4-state lattice is authoritative");
+        assert_eq!(
+            LatticeOutcome::ALL,
+            lattice,
+            "declaration order of the 4-state lattice is authoritative"
+        );
 
         for i in 0..4 {
             for j in 0..4 {

@@ -3,7 +3,13 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::diagnostic_catalog_ssot::{ERR_E_EFF_CORE_M0_IMPURE, ERR_E_SYN_CHAINED_COMPARISON, ERR_E_SYN_DUP_FIELD, ERR_E_SYN_LEGACY_IF, ERR_E_SYN_LEGACY_LET, ERR_E_SYN_LEGACY_PRINTLN, ERR_E_SYN_LEGACY_RETURN, ERR_E_SYN_LEGACY_VAR, ERR_E_SYN_LEGACY_WHILE, ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP, ERR_E_SYN_MAX_DEPTH, ERR_E_SYN_TRAILING_CLOSURE_FORBIDDEN, ERR_E_TYP_NON_EXHAUSTIVE_MATCH, ERR_E_W2_ASYNC, ERR_E_W2_LIFETIME};
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_EFF_CORE_M0_IMPURE, ERR_E_SYN_CHAINED_COMPARISON, ERR_E_SYN_DUP_FIELD,
+    ERR_E_SYN_LEGACY_IF, ERR_E_SYN_LEGACY_LET, ERR_E_SYN_LEGACY_PRINTLN, ERR_E_SYN_LEGACY_RETURN,
+    ERR_E_SYN_LEGACY_VAR, ERR_E_SYN_LEGACY_WHILE, ERR_E_SYN_LOOP_CTRL_OUTSIDE_LOOP,
+    ERR_E_SYN_MAX_DEPTH, ERR_E_SYN_TRAILING_CLOSURE_FORBIDDEN, ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
+    ERR_E_W2_ASYNC, ERR_E_W2_LIFETIME,
+};
 
 const ERR_E_SYN_INCOMPLETE_LEADING_DOT_VARIANT: &str = "E-SYN-INCOMPLETE-LEADING-DOT-VARIANT";
 const ERR_E_SYN_INCOMPLETE_MEMBER_ACCESS: &str = "E-SYN-INCOMPLETE-MEMBER-ACCESS";
@@ -19,8 +25,8 @@ const ERR_E_SYN_PATTERN_REST_NOT_TRAILING: &str = "E-SYN-PATTERN-REST-NOT-TRAILI
 
 #[cfg(test)]
 mod p1_zero_overload_surface_tests {
-    use super::*;
     use super::validate_p1_zero_overload_surface;
+    use super::*;
 
     #[test]
     fn accepts_clean_p1_zero_overload_program() {
@@ -79,11 +85,16 @@ fn move_x(p: Point, dx: Int) -> Point {
         let Err(errs) = validate_p1_zero_overload_surface(src) else {
             panic!("expected legacy bloated top-level keyword violations");
         };
-        assert_eq!(errs.len(), 6, "should detect exactly 6 legacy top-level keywords: {errs:?}");
+        assert_eq!(
+            errs.len(),
+            6,
+            "should detect exactly 6 legacy top-level keywords: {errs:?}"
+        );
         for kw in ["`pub`", "`use`", "`entity`", "`struct`", "`let`", "`var`"] {
             assert!(
-                errs.iter()
-                    .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_LEGACY_DECL}:")) && e.contains(kw)),
+                errs.iter().any(|e| e
+                    .starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_LEGACY_DECL}:"))
+                    && e.contains(kw)),
                 "missing diagnostic for `{kw}`: {errs:?}"
             );
         }
@@ -95,7 +106,11 @@ fn move_x(p: Point, dx: Int) -> Point {
         let Err(errs) = validate_p1_zero_overload_surface(src) else {
             panic!("expected only the trailing semicolon outside strings to be detected");
         };
-        assert_eq!(errs.len(), 1, "semicolons inside string literals must not trigger false positives: {errs:?}");
+        assert_eq!(
+            errs.len(),
+            1,
+            "semicolons inside string literals must not trigger false positives: {errs:?}"
+        );
         assert!(errs[0].starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_SEMICOLON}:1:26:")));
         assert!(errs[0].contains("[E-SYN-FORBIDDEN-SEMICOLON]"));
     }
@@ -114,50 +129,58 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
             panic!("expected all target-language syntax-tax violations to be detected");
         };
         assert!(
-            errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ATTR}:"))
-                    && e.contains("[E-SYN-NO-AT-ATTR]")),
+            errs.iter().any(
+                |e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ATTR}:"))
+                    && e.contains("[E-SYN-NO-AT-ATTR]")
+            ),
             "should report `@` attribute with canonical code E-SYN-NO-AT-ATTR: {errs:?}"
         );
         assert!(
-            errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_LIFETIME}:"))
+            errs.iter().any(
+                |e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_LIFETIME}:"))
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
                     && e.contains("[E-W2-LIFETIME]")
-                    && e.contains("`'a`")),
+                    && e.contains("`'a`")
+            ),
             "should report explicit lifetime `'a` with E-SYN-UNEXPECTED-TOKEN / E-W2-LIFETIME: {errs:?}"
         );
         assert!(
-            errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_LIFETIME}:")) && e.contains("`'static`")),
+            errs.iter().any(
+                |e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_LIFETIME}:"))
+                    && e.contains("`'static`")
+            ),
             "should report explicit lifetime `'static`: {errs:?}"
         );
         assert!(
-            errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_TURBOFISH}:"))
-                    && e.contains("[E-SYN-UNEXPECTED-TOKEN]")),
+            errs.iter().any(
+                |e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_TURBOFISH}:"))
+                    && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
+            ),
             "should report turbofish `::<T>` with E-SYN-UNEXPECTED-TOKEN: {errs:?}"
         );
         assert!(
-            errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT}:"))
+            errs.iter().any(
+                |e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT}:"))
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
                     && e.contains("[E-W2-ASYNC]")
-                    && e.contains("`async`")),
+                    && e.contains("`async`")
+            ),
             "should report `async` with E-W2-ASYNC: {errs:?}"
         );
         assert!(
-            errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT}:"))
+            errs.iter().any(
+                |e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT}:"))
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
                     && e.contains("[E-W2-ASYNC]")
-                    && e.contains("`await`")),
+                    && e.contains("`await`")
+            ),
             "should report `await` with E-W2-ASYNC: {errs:?}"
         );
         assert!(
-            errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_SEMICOLON}:"))
-                    && e.contains("[E-SYN-FORBIDDEN-SEMICOLON]")),
+            errs.iter().any(
+                |e| e.starts_with(&format!("{ERR_E_SYN_P1_FORBIDDEN_SEMICOLON}:"))
+                    && e.contains("[E-SYN-FORBIDDEN-SEMICOLON]")
+            ),
             "should report semicolon with E-SYN-FORBIDDEN-SEMICOLON: {errs:?}"
         );
     }
@@ -206,22 +229,26 @@ fn demo(x: Int) -> Int {
             "missing var->bind Fix-It: {errs:?}"
         );
         assert!(
-            errs.iter().any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_IF}:")) && e.contains("`when`")),
+            errs.iter()
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_IF}:")) && e.contains("`when`")),
             "missing if->when Fix-It: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_PRINTLN}:")) && e.contains("Console.write_line")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_PRINTLN}:"))
+                    && e.contains("Console.write_line")),
             "missing println!->Console.write_line Fix-It: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_RETURN}:")) && e.contains("tail expression")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_RETURN}:"))
+                    && e.contains("tail expression")),
             "missing return Fix-It: {errs:?}"
         );
         assert!(
             errs.iter()
-                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_WHILE}:")) && e.contains("`for <cond> by <rank>`")),
+                .any(|e| e.starts_with(&format!("{ERR_E_SYN_LEGACY_WHILE}:"))
+                    && e.contains("`for <cond> by <rank>`")),
             "missing while->for Fix-It: {errs:?}"
         );
     }
@@ -257,7 +284,9 @@ pub async fn bad_async() -> i64 {
             panic!("Rust-0 containing async/await must be rejected with E-W2-ASYNC");
         };
         assert!(
-            async_errs.iter().any(|e| e.starts_with(&format!("{ERR_E_W2_ASYNC}:"))),
+            async_errs
+                .iter()
+                .any(|e| e.starts_with(&format!("{ERR_E_W2_ASYNC}:"))),
             "should report E-W2-ASYNC: {async_errs:?}"
         );
 
@@ -535,7 +564,9 @@ decide withdraw(bal: Int, amt: Int) -> Result {
                     assert!(matches!(&args[0], CallArg::Named { name, .. } if name == "have"));
                     assert!(matches!(&args[1], CallArg::Named { name, .. } if name == "need"));
                 }
-                other => panic!("expected .InsufficientFunds(have: bal, need: amt), got: {other:?}"),
+                other => {
+                    panic!("expected .InsufficientFunds(have: bal, need: amt), got: {other:?}")
+                }
             },
             other => panic!("expected Stmt::Check, got: {other:?}"),
         }
@@ -883,7 +914,11 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         let CstItem::Decide(d1) = &cst.items[1] else {
             panic!("expected CstItem::Decide(1)");
         };
-        assert_eq!(d1.body.stmts.len(), 2, "`.Ok(x)` after `else .` must not be discarded");
+        assert_eq!(
+            d1.body.stmts.len(),
+            2,
+            "`.Ok(x)` after `else .` must not be discarded"
+        );
         assert!(matches!(
             &d1.body.stmts[0],
             Stmt::Check { else_block, .. }
@@ -920,7 +955,9 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
         let cst = parse(&lex_out.tokens);
         assert!(
-            cst.diagnostics.iter().any(|d| d.code == ERR_E_SYN_MAX_DEPTH),
+            cst.diagnostics
+                .iter()
+                .any(|d| d.code == ERR_E_SYN_MAX_DEPTH),
             "200-level nesting should trigger E-SYN-MAX-DEPTH, got diagnostics: {:?}",
             cst.diagnostics
         );

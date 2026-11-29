@@ -37,6 +37,9 @@ use crate::cfg_dataflow_ownership::{
     CfgNode, CfgOp, ERR_OWN_MOVE_IN_LOOP, ERR_OWN_PARTIAL_MOVE, ERR_OWN_UNINIT,
     ERR_OWN_USE_AFTER_MOVE, OwnershipDiagnostic, analyze_cfg_ownership,
 };
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_SYN_NO_AT_ATTR, ERR_E_TYP_MISSING_FIELD, ERR_E_TYP_POLY_RECURSION,
+};
 use crate::diagnostics_constitution::{
     DIAGNOSTIC_CATALOG, DiagnosticCategory, DiagnosticSpec, RenderedDiagnostic,
     contains_banned_jargon, lookup_code,
@@ -46,7 +49,6 @@ use crate::protocol_monomorphizer::{
 };
 use crate::spine_driver::{UnifiedDiagnostic, spine_check_source, spine_check_workspace};
 use crate::spine_stage1_cst_hir::SourceFile;
-use crate::diagnostic_catalog_ssot::{ERR_E_SYN_NO_AT_ATTR, ERR_E_TYP_MISSING_FIELD, ERR_E_TYP_POLY_RECURSION};
 
 const ERR_E_COH_AMBIGUOUS: &str = "E-COH-AMBIGUOUS";
 const ERR_E_COH_INCOMPLETE: &str = "E-COH-INCOMPLETE";

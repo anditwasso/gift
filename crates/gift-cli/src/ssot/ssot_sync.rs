@@ -133,7 +133,9 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
 
     let specs = collect_spec_records(repo_root, &spec_dir)?;
     if specs.is_empty() {
-        return Err("no spec documents with valid YAML frontmatter found under docs/spec/".to_string());
+        return Err(
+            "no spec documents with valid YAML frontmatter found under docs/spec/".to_string(),
+        );
     }
 
     let lean_dir = repo_root.join("proofs").join("lean4");
@@ -328,8 +330,12 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
 
     if verify_only {
         let mut drifted = Vec::new();
-        let disk_lock_raw = fs::read_to_string(&lock_path)
-            .map_err(|e| format!("OUT_OF_SYNC: missing lock file {}: {e}", lock_path.display()))?;
+        let disk_lock_raw = fs::read_to_string(&lock_path).map_err(|e| {
+            format!(
+                "OUT_OF_SYNC: missing lock file {}: {e}",
+                lock_path.display()
+            )
+        })?;
         let disk_lock: MonorepoSyncLock = serde_json::from_str(&disk_lock_raw)
             .map_err(|e| format!("OUT_OF_SYNC: corrupted lock file JSON: {e}"))?;
 
@@ -405,7 +411,8 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
             out_of_sync_ids: Vec::new(),
             broken_active_links: 0,
         };
-        return serde_json::to_string_pretty(&report).map_err(|e| format!("serialization failed: {e}"));
+        return serde_json::to_string_pretty(&report)
+            .map_err(|e| format!("serialization failed: {e}"));
     }
 
     write_if_changed(&lock_path, lock_json.as_bytes())?;
@@ -478,8 +485,8 @@ where
 
 fn collect_spec_records(repo_root: &Path, spec_dir: &Path) -> Result<Vec<SpecFileRecord>, String> {
     let mut entries = Vec::new();
-    let rd =
-        fs::read_dir(spec_dir).map_err(|e| format!("failed to read {}: {e}", spec_dir.display()))?;
+    let rd = fs::read_dir(spec_dir)
+        .map_err(|e| format!("failed to read {}: {e}", spec_dir.display()))?;
     for entry in rd {
         let entry = entry.map_err(|e| format!("failed to iterate directory entry: {e}"))?;
         let path = entry.path();
@@ -580,7 +587,8 @@ fn collect_lean_modules(
             .to_string();
         let raw = fs::read(&path).map_err(|e| format!("failed to read {rel_path}: {e}"))?;
         let norm = normalize_lf(&raw);
-        let text = std::str::from_utf8(&norm).map_err(|_| format!("{rel_path} is not valid UTF-8"))?;
+        let text =
+            std::str::from_utf8(&norm).map_err(|_| format!("{rel_path} is not valid UTF-8"))?;
         let specs = extract_tag_values(text, "spec");
         let discipline = extract_tag_values(text, "discipline")
             .into_iter()
@@ -614,8 +622,8 @@ fn collect_rust_sources(
         return Ok((Vec::new(), 0, 0));
     }
     let mut crate_count = 0usize;
-    let rd =
-        fs::read_dir(crates_dir).map_err(|e| format!("failed to read {}: {e}", crates_dir.display()))?;
+    let rd = fs::read_dir(crates_dir)
+        .map_err(|e| format!("failed to read {}: {e}", crates_dir.display()))?;
     for entry in rd {
         let entry = entry.map_err(|e| format!("failed to iterate crates directory: {e}"))?;
         let p = entry.path();
@@ -644,7 +652,8 @@ fn collect_rust_sources(
         }
         let raw = fs::read(&path).map_err(|e| format!("failed to read {rel_path}: {e}"))?;
         let norm = normalize_lf(&raw);
-        let text = std::str::from_utf8(&norm).map_err(|_| format!("{rel_path} is not valid UTF-8"))?;
+        let text =
+            std::str::from_utf8(&norm).map_err(|_| format!("{rel_path} is not valid UTF-8"))?;
 
         // Extract `@spec(...)` tags from comment lines only to avoid matching string literals
         let mut comment_buf = String::new();
@@ -671,7 +680,8 @@ fn gather_files_with_ext(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) -> Resul
     if !dir.is_dir() {
         return Ok(());
     }
-    let rd = fs::read_dir(dir).map_err(|e| format!("failed to read directory {}: {e}", dir.display()))?;
+    let rd = fs::read_dir(dir)
+        .map_err(|e| format!("failed to read directory {}: {e}", dir.display()))?;
     for entry in rd {
         let entry = entry.map_err(|e| format!("failed to iterate directory entry: {e}"))?;
         let p = entry.path();
@@ -913,7 +923,10 @@ fn render_llms_txt(
         lock.total_svgs
     );
     let _ = writeln!(out);
-    let _ = writeln!(out, "## \u{5355}\u{5411}\u{4e3b}\u{4ece}\u{6743}\u{5a01}\u{94fe}");
+    let _ = writeln!(
+        out,
+        "## \u{5355}\u{5411}\u{4e3b}\u{4ece}\u{6743}\u{5a01}\u{94fe}"
+    );
     let _ = writeln!(
         out,
         "- [\u{5c42}1 \u{5baa}\u{6cd5}\u{603b}\u{8d26}](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): P-1 22 \u{8bcd}(16\u{5168}\u{5c40}+4\u{4e0a}\u{4e0b}\u{6587}+2\u{5faa}\u{73af}), 150 LL(1), \u{76ee}\u{6807}\u{6d3e}\u{751f}\u{6808}\u{754c}(<=thread_stack/4), \u{96f6}LOC\u{4e0a}\u{9650}"
@@ -959,7 +972,10 @@ fn render_llms_txt(
         "- [\u{5c42}0 \u{5b8c}\u{5907}\u{77e9}\u{9635}\u{603b}\u{8868}](docs/MASTER_STATUS_TABLE.md) | [ISO42010\u{5de5}\u{7a0b}\u{67b6}\u{6784}](docs/architecture/ARCHITECTURE_STANDARD.md)"
     );
     let _ = writeln!(out);
-    let _ = writeln!(out, "## \u{672f}\u{8bed}\u{540c}\u{4e49}\u{8bcd}\u{6620}\u{5c04}\u{8868}");
+    let _ = writeln!(
+        out,
+        "## \u{672f}\u{8bed}\u{540c}\u{4e49}\u{8bcd}\u{6620}\u{5c04}\u{8868}"
+    );
     let _ = writeln!(
         out,
         "- `struct`/`class`/`design`/`entity` => `Entity+Law` (`UpperIdent`+`always`/`keep`/`never`)"
@@ -1007,24 +1023,54 @@ fn spec_covers_cell(cell_expr: &str, input_tag: &str, output_tag: &str) -> bool 
 fn explicit_honest_boundary_for_cell(input_tag: &str, output_tag: &str) -> &'static str {
     match (input_tag, output_tag) {
         ("I1", "O1") => "`HB-04` \u{591a}\u{6001}\u{9012}\u{5f52}\u{505c}\u{673a}\u{622a}\u{65ad}",
-        ("I1", "O2") => "`HB-05` \u{7f16}\u{8bd1}\u{671f}\u{5e38}\u{91cf}\u{4e0e}\u{76ee}\u{6807}\u{6d3e}\u{751f}\u{6808}\u{754c}(<=thread_stack/4)",
-        ("I1", "O3") => "`HB-01` QF_NIA \u{975e}\u{7ebf}\u{6027}\u{987b}\u{663e}\u{5f0f}\u{5b88}\u{536b}",
-        ("I1", "O4") => "`DEL-01` \u{4ec5}\u{652f}\u{6301}\u{7edf}\u{4e00}\u{8bed}\u{6cd5}\u{4e3b}\u{98ce}\u{683c}\u{6295}\u{5f71}",
+        ("I1", "O2") => {
+            "`HB-05` \u{7f16}\u{8bd1}\u{671f}\u{5e38}\u{91cf}\u{4e0e}\u{76ee}\u{6807}\u{6d3e}\u{751f}\u{6808}\u{754c}(<=thread_stack/4)"
+        }
+        ("I1", "O3") => {
+            "`HB-01` QF_NIA \u{975e}\u{7ebf}\u{6027}\u{987b}\u{663e}\u{5f0f}\u{5b88}\u{536b}"
+        }
+        ("I1", "O4") => {
+            "`DEL-01` \u{4ec5}\u{652f}\u{6301}\u{7edf}\u{4e00}\u{8bed}\u{6cd5}\u{4e3b}\u{98ce}\u{683c}\u{6295}\u{5f71}"
+        }
         ("I2", "O1") => "`DEL-02` \u{76ee}\u{6807}\u{9501}\u{6b7b} Rust 2024 \u{96f6} unsafe",
-        ("I2", "O2") => "`HB-06` SIMD/ALU \u{65f6}\u{949f}\u{5468}\u{671f}\u{4f9d}\u{8d56}\u{5bbf}\u{4e3b}\u{673a}",
-        ("I2", "O3") => "`HB-03` ECC/\u{7269}\u{7406}\u{6bd4}\u{7279}\u{7ffb}\u{8f6c}\u{4ea4}\u{786c}\u{4ef6}\u{8fb9}\u{754c}",
-        ("I2", "O4") => "`DEL-03` \u{672a}\u{5b89}\u{88c5} `lean` \u{65f6}\u{8bda}\u{5b9e}\u{62a5}\u{9759}\u{6001} audit",
-        ("I3", "O1") => "`HB-02` Zone-C \u{5916}\u{90e8} FFI \u{4e0d}\u{900f}\u{660e}\u{539f}\u{5b50}\u{5951}\u{7ea6}",
-        ("I3", "O2") => "`HB-07` \u{5916}\u{90e8}\u{7f51}\u{7edc} RTT \u{975e}\u{7f16}\u{8bd1}\u{5668}\u{53ef}\u{63a7}",
-        ("I3", "O3") => "`HB-01` \u{5916}\u{90e8}\u{5b9e}\u{65f6}\u{975e}\u{7ebf}\u{6027}\u{9700} runtime guard",
-        ("I3", "O4") => "`DEL-05` \u{7aef}\u{53e3}\u{89c2}\u{6d4b}\u{4ec5}\u{66b4}\u{9732}\u{7c7b}\u{578b}\u{5316}\u{9065}\u{6d4b}",
-        ("I4", "O1") => "`HB-08` \u{5bf9}\u{6297}\u{6837}\u{672c}\u{7578}\u{5f62} CST \u{56de}\u{9000} ErrorNode",
-        ("I4", "O2") => "`DEL-04` 4 \u{6001}\u{6062}\u{590d}\u{683c} (`FatalUnknown` \u{7981}\u{91cd}\u{8bd5})",
+        ("I2", "O2") => {
+            "`HB-06` SIMD/ALU \u{65f6}\u{949f}\u{5468}\u{671f}\u{4f9d}\u{8d56}\u{5bbf}\u{4e3b}\u{673a}"
+        }
+        ("I2", "O3") => {
+            "`HB-03` ECC/\u{7269}\u{7406}\u{6bd4}\u{7279}\u{7ffb}\u{8f6c}\u{4ea4}\u{786c}\u{4ef6}\u{8fb9}\u{754c}"
+        }
+        ("I2", "O4") => {
+            "`DEL-03` \u{672a}\u{5b89}\u{88c5} `lean` \u{65f6}\u{8bda}\u{5b9e}\u{62a5}\u{9759}\u{6001} audit"
+        }
+        ("I3", "O1") => {
+            "`HB-02` Zone-C \u{5916}\u{90e8} FFI \u{4e0d}\u{900f}\u{660e}\u{539f}\u{5b50}\u{5951}\u{7ea6}"
+        }
+        ("I3", "O2") => {
+            "`HB-07` \u{5916}\u{90e8}\u{7f51}\u{7edc} RTT \u{975e}\u{7f16}\u{8bd1}\u{5668}\u{53ef}\u{63a7}"
+        }
+        ("I3", "O3") => {
+            "`HB-01` \u{5916}\u{90e8}\u{5b9e}\u{65f6}\u{975e}\u{7ebf}\u{6027}\u{9700} runtime guard"
+        }
+        ("I3", "O4") => {
+            "`DEL-05` \u{7aef}\u{53e3}\u{89c2}\u{6d4b}\u{4ec5}\u{66b4}\u{9732}\u{7c7b}\u{578b}\u{5316}\u{9065}\u{6d4b}"
+        }
+        ("I4", "O1") => {
+            "`HB-08` \u{5bf9}\u{6297}\u{6837}\u{672c}\u{7578}\u{5f62} CST \u{56de}\u{9000} ErrorNode"
+        }
+        ("I4", "O2") => {
+            "`DEL-04` 4 \u{6001}\u{6062}\u{590d}\u{683c} (`FatalUnknown` \u{7981}\u{91cd}\u{8bd5})"
+        }
         ("I4", "O3") => "`DEL-06` Trojan Source Bidi \u{96f6}\u{5bbd}\u{5bb9}\u{62d2}\u{6b62}",
-        ("I4", "O4") => "`DEL-07` \u{6545}\u{969c}\u{53cd}\u{4f8b}\u{76f4}\u{8fbe}\u{60ac}\u{505c}\u{4e0e}\u{8bca}\u{65ad}\u{6d41}",
+        ("I4", "O4") => {
+            "`DEL-07` \u{6545}\u{969c}\u{53cd}\u{4f8b}\u{76f4}\u{8fbe}\u{60ac}\u{505c}\u{4e0e}\u{8bca}\u{65ad}\u{6d41}"
+        }
         ("I5", "O1") => "`DEL-08` `edition` + `schema.lock` \u{9632}\u{5d16}\u{544a}\u{8b66}",
-        ("I5", "O2") => "`DEL-09` \u{70ed}\u{5b57}\u{6bb5}\u{7981}\u{6b62}\u{9759}\u{9ed8}\u{8d85} 64B \u{7f13}\u{5b58}\u{884c}",
-        ("I5", "O3") => "`DEL-10` \u{8de8}\u{7248}\u{8fc1}\u{79fb}\u{7981}\u{6b62}\u{9759}\u{9ed8}\u{8bed}\u{4e49}\u{964d}\u{7ea7}",
+        ("I5", "O2") => {
+            "`DEL-09` \u{70ed}\u{5b57}\u{6bb5}\u{7981}\u{6b62}\u{9759}\u{9ed8}\u{8d85} 64B \u{7f13}\u{5b58}\u{884c}"
+        }
+        ("I5", "O3") => {
+            "`DEL-10` \u{8de8}\u{7248}\u{8fc1}\u{79fb}\u{7981}\u{6b62}\u{9759}\u{9ed8}\u{8bed}\u{4e49}\u{964d}\u{7ea7}"
+        }
         ("I5", "O4") => "`DEL-10` `giftc docs-sync --verify-ssot`",
         _ => "`HB-00` \u{663e}\u{5f0f}\u{4fdd}\u{7559}\u{8fb9}\u{754c}",
     }
@@ -1038,7 +1084,10 @@ fn render_master_status_table(
     sec_alt_count: usize,
 ) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "# Gift \u{552f}\u{4e00}\u{5355}\u{4ed3}\u{5168}\u{7cfb}\u{7edf}\u{72b6}\u{6001}\u{603b}\u{8868}\u{ff08}\u{53ea}\u{8bfb}\u{81ea}\u{52a8}\u{6295}\u{5f71}\u{ff09}");
+    let _ = writeln!(
+        out,
+        "# Gift \u{552f}\u{4e00}\u{5355}\u{4ed3}\u{5168}\u{7cfb}\u{7edf}\u{72b6}\u{6001}\u{603b}\u{8868}\u{ff08}\u{53ea}\u{8bfb}\u{81ea}\u{52a8}\u{6295}\u{5f71}\u{ff09}"
+    );
     let _ = writeln!(out);
     let _ = writeln!(
         out,
@@ -1064,11 +1113,26 @@ fn render_master_status_table(
     let _ = writeln!(out, "|---|---|---|---|---|");
 
     let inputs = [
-        ("I1", "**$I_1$ \u{6e90}\u{7801}\u{4e0e}\u{7f16}\u{8f91}\u{6d41}**"),
-        ("I2", "**$I_2$ \u{6784}\u{5efa}\u{4e0e}\u{786c}\u{4ef6}\u{73af}\u{5883}**"),
-        ("I3", "**$I_3$ \u{8fd0}\u{884c}\u{65f6}\u{5916}\u{90e8}\u{4e16}\u{754c}**"),
-        ("I4", "**$I_4$ \u{7269}\u{7406}\u{6545}\u{969c}\u{4e0e}\u{5bf9}\u{6297}**"),
-        ("I5", "**$I_5$ \u{65f6}\u{95f4}\u{4e0e}\u{7248}\u{672c}\u{6f14}\u{5316}**"),
+        (
+            "I1",
+            "**$I_1$ \u{6e90}\u{7801}\u{4e0e}\u{7f16}\u{8f91}\u{6d41}**",
+        ),
+        (
+            "I2",
+            "**$I_2$ \u{6784}\u{5efa}\u{4e0e}\u{786c}\u{4ef6}\u{73af}\u{5883}**",
+        ),
+        (
+            "I3",
+            "**$I_3$ \u{8fd0}\u{884c}\u{65f6}\u{5916}\u{90e8}\u{4e16}\u{754c}**",
+        ),
+        (
+            "I4",
+            "**$I_4$ \u{7269}\u{7406}\u{6545}\u{969c}\u{4e0e}\u{5bf9}\u{6297}**",
+        ),
+        (
+            "I5",
+            "**$I_5$ \u{65f6}\u{95f4}\u{4e0e}\u{7248}\u{672c}\u{6f14}\u{5316}**",
+        ),
     ];
     let outputs = ["O1", "O2", "O3", "O4"];
 
@@ -1135,7 +1199,10 @@ fn render_master_status_table(
         );
     }
     let _ = writeln!(out);
-    let _ = writeln!(out, "### \u{4e24}\u{4e2a}\u{6b63}\u{4ea4}\u{73b0}\u{5b9e}\u{7ef4}\u{5ea6}\u{8986}\u{5199}");
+    let _ = writeln!(
+        out,
+        "### \u{4e24}\u{4e2a}\u{6b63}\u{4ea4}\u{73b0}\u{5b9e}\u{7ef4}\u{5ea6}\u{8986}\u{5199}"
+    );
     let _ = writeln!(
         out,
         "- **\u{73b0}\u{5b9e}\u{7ef4} 1 · \u{4eba}\u{673a}\u{8ba4}\u{77e5}\u{4e0e}\u{4ea4}\u{4e92} UX \u{7ef4}**\u{ff1a}`FE-01..FE-07`\u{3001}\u{53cc}\u{6a21}\u{5f0f}\u{65e0}\u{635f} `rowan` CST\u{3001}`pretty` 88 \u{5217}\u{5e42}\u{7b49}\u{6392}\u{7248}\u{3001}LSP `textDocument/inlayHint`\u{ff08}`lsp-types` \u{900f}\u{89c6}\u{5408}\u{6210}\u{4f4d}\u{5bbd} `: u8` \u{4e0e} `✓ Wall2`\u{ff09}\u{53ca} `< 800` Token `llms.txt` \u{540c}\u{4e49}\u{8bcd}\u{8868}\u{3002}"
@@ -1177,9 +1244,15 @@ fn render_master_status_table(
         );
     }
     let _ = writeln!(out);
-    let _ = writeln!(out, "### \u{5168}\u{4ed3}\u{5b9e}\u{6d4b}\u{52a8}\u{6001}\u{7edf}\u{8ba1}\u{5feb}\u{7167}\u{ff08}\u{7981}\u{6b62}\u{624b}\u{5de5}\u{586b}\u{5199}\u{ff09}");
+    let _ = writeln!(
+        out,
+        "### \u{5168}\u{4ed3}\u{5b9e}\u{6d4b}\u{52a8}\u{6001}\u{7edf}\u{8ba1}\u{5feb}\u{7167}\u{ff08}\u{7981}\u{6b62}\u{624b}\u{5de5}\u{586b}\u{5199}\u{ff09}"
+    );
     let _ = writeln!(out);
-    let _ = writeln!(out, "| \u{5b9e}\u{6d4b}\u{7ef4}\u{5ea6} | \u{81ea}\u{52a8}\u{7edf}\u{8ba1}\u{6570}\u{503c} | \u{8bf4}\u{660e} / \u{8bda}\u{5b9e}\u{8fb9}\u{754c} |");
+    let _ = writeln!(
+        out,
+        "| \u{5b9e}\u{6d4b}\u{7ef4}\u{5ea6} | \u{81ea}\u{52a8}\u{7edf}\u{8ba1}\u{6570}\u{503c} | \u{8bf4}\u{660e} / \u{8bda}\u{5b9e}\u{8fb9}\u{754c} |"
+    );
     let _ = writeln!(out, "|---|---|---|");
     let _ = writeln!(
         out,
@@ -1462,7 +1535,8 @@ fn extract_spec_tokens_with_owner_mark(cell: &str) -> Vec<(String, bool)> {
                 .trim_start()
                 .trim_start_matches('`')
                 .trim_start();
-            let marks_owner = tail.starts_with("\u{ff08}\u{4e3b}\u{ff09}") || tail.starts_with("(\u{4e3b})");
+            let marks_owner =
+                tail.starts_with("\u{ff08}\u{4e3b}\u{ff09}") || tail.starts_with("(\u{4e3b})");
             if let Some(tok) = cell.get(start..end) {
                 out.push((tok.to_string(), marks_owner));
             }
@@ -1605,18 +1679,21 @@ fn verify_goal_ownership(specs: &[SpecFileRecord]) -> Vec<String> {
     let rows = parse_goal_registry_rows(specs);
     if rows.is_empty() && matrix_declared {
         errors.push(
-            "[I4] no `G-01`-`G-20` goal-ownership table found in `docs/spec/*.md`"
-                .to_string(),
+            "[I4] no `G-01`-`G-20` goal-ownership table found in `docs/spec/*.md`".to_string(),
         );
     }
     let mut seen_in_table: BTreeSet<String> = BTreeSet::new();
     for (goal, specs_in_row, source) in &rows {
         if !seen_in_table.insert(goal.clone()) {
-            errors.push(format!("[I4] `{goal}` appears more than once in ownership table (`{source}`)"));
+            errors.push(format!(
+                "[I4] `{goal}` appears more than once in ownership table (`{source}`)"
+            ));
             continue;
         }
         if !expected.contains(goal) {
-            errors.push(format!("[I5] invalid goal ID `{goal}` in ownership table (`{source}`)"));
+            errors.push(format!(
+                "[I5] invalid goal ID `{goal}` in ownership table (`{source}`)"
+            ));
             continue;
         }
         let declared_coverers: BTreeSet<String> = covers
@@ -1873,13 +1950,17 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
             if !repo_root.join("docs/spec/ref").is_dir() {
                 return Vec::new();
             }
-            return vec![format!("[D0] missing unified diagnostic registry {DIAGNOSTICS_REL}: {err}")];
+            return vec![format!(
+                "[D0] missing unified diagnostic registry {DIAGNOSTICS_REL}: {err}"
+            )];
         }
     };
     let doc: DiagnosticsRegistryDoc = match serde_json::from_str(&raw) {
         Ok(doc) => doc,
         Err(err) => {
-            return vec![format!("[D0] failed to parse {DIAGNOSTICS_REL} JSON: {err}")];
+            return vec![format!(
+                "[D0] failed to parse {DIAGNOSTICS_REL} JSON: {err}"
+            )];
         }
     };
     if !doc.schema.starts_with("gift.diagnostics/") {
@@ -1899,11 +1980,19 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
 
     let implemented = match collect_implemented_diagnostic_codes(repo_root) {
         Ok(set) => set,
-        Err(err) => return vec![format!("[D0] failed to scan implemented diagnostic codes in crates/: {err}")],
+        Err(err) => {
+            return vec![format!(
+                "[D0] failed to scan implemented diagnostic codes in crates/: {err}"
+            )];
+        }
     };
     let documented = match collect_documented_diagnostic_codes(repo_root) {
         Ok(set) => set,
-        Err(err) => return vec![format!("[D0] failed to scan declared diagnostic codes in docs/: {err}")],
+        Err(err) => {
+            return vec![format!(
+                "[D0] failed to scan declared diagnostic codes in docs/: {err}"
+            )];
+        }
     };
     let spec_ids: BTreeSet<String> =
         match collect_spec_records(repo_root, &repo_root.join("docs/spec")) {
@@ -1914,7 +2003,10 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
     let mut registered: BTreeSet<String> = BTreeSet::new();
     for entry in &doc.codes {
         if !registered.insert(entry.code.clone()) {
-            errors.push(format!("[D4] duplicate entry `{}` in diagnostic registry", entry.code));
+            errors.push(format!(
+                "[D4] duplicate entry `{}` in diagnostic registry",
+                entry.code
+            ));
         }
         if entry.status == "pending" {
             if !entry.owner_spec.is_empty() && !spec_ids.contains(&entry.owner_spec) {

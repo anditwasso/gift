@@ -3,6 +3,9 @@
 #![forbid(unsafe_code)]
 
 use super::*;
+use crate::diagnostic_catalog_ssot::{
+    ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN, ERR_E_PKG_CYCLIC_DEPENDENCY, ERR_E_PKG_DIAMOND_CONFLICT,
+};
 use crate::wire_contracts::{
     GFI1_MAGIC, GFTSPAN1_MAGIC, can_early_cutoff, decode_gfi1, decode_gftspan1,
 };
@@ -11,7 +14,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use crate::diagnostic_catalog_ssot::{ERR_E_MOD_WILDCARD_IMPORT_FORBIDDEN, ERR_E_PKG_CYCLIC_DEPENDENCY, ERR_E_PKG_DIAMOND_CONFLICT};
 
 const ERR_E_MOD_CYCLE: &str = "E-MOD-CYCLE";
 const ERR_E_PKG_INVALID_NAME: &str = "E-PKG-INVALID-NAME";

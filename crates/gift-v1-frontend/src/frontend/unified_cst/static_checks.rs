@@ -3,22 +3,11 @@
 #![forbid(unsafe_code)]
 
 use crate::diagnostic_catalog_ssot::{
-    ERR_E_EFF_CORE_M0_IMPURE,
-    ERR_E_SYN_EXPECTED_ITEM,
-    ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT,
-    ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
-    ERR_E_SYN_FORBIDDEN_SEMICOLON,
-    ERR_E_SYN_LEGACY_IF,
-    ERR_E_SYN_LEGACY_LET,
-    ERR_E_SYN_LEGACY_RETURN,
-    ERR_E_SYN_LEGACY_VAR,
-    ERR_E_SYN_LEGACY_WHILE,
-    ERR_E_SYN_NO_AT_ATTR,
-    ERR_E_SYN_NO_SEMICOLON,
-    ERR_E_SYN_UNEXPECTED_TOKEN,
-    ERR_E_TYP_NON_EXHAUSTIVE_MATCH,
-    ERR_E_W2_ASYNC,
-    ERR_E_W2_LIFETIME,
+    ERR_E_EFF_CORE_M0_IMPURE, ERR_E_SYN_EXPECTED_ITEM, ERR_E_SYN_FORBIDDEN_BLOCK_COMMENT,
+    ERR_E_SYN_FORBIDDEN_OPT_CHAIN, ERR_E_SYN_FORBIDDEN_SEMICOLON, ERR_E_SYN_LEGACY_IF,
+    ERR_E_SYN_LEGACY_LET, ERR_E_SYN_LEGACY_RETURN, ERR_E_SYN_LEGACY_VAR, ERR_E_SYN_LEGACY_WHILE,
+    ERR_E_SYN_NO_AT_ATTR, ERR_E_SYN_NO_SEMICOLON, ERR_E_SYN_UNEXPECTED_TOKEN,
+    ERR_E_TYP_NON_EXHAUSTIVE_MATCH, ERR_E_W2_ASYNC, ERR_E_W2_LIFETIME,
 };
 
 const ERR_E_SYN_P1_FORBIDDEN_ASYNC_AWAIT: &str = "E-SYN-P1-FORBIDDEN-ASYNC-AWAIT";
@@ -490,17 +479,27 @@ const P1_FORBIDDEN_TOP_LEVEL_KEYWORDS: [&str; 15] = [
 fn p1_newcomer_fixit_hint(ident: &str) -> &'static str {
     match ident {
         "let" => "Fix-It: replace `let` with `bind`",
-        "var" => "Fix-It: replace `var` with `bind` (use `<-`/`+=`/`-=` inside bounded `for` for accumulators)",
+        "var" => {
+            "Fix-It: replace `var` with `bind` (use `<-`/`+=`/`-=` inside bounded `for` for accumulators)"
+        }
         "if" => "Fix-It: replace `if` with `when`",
-        "while" => "Fix-It: replace unbounded `while` with bounded `for <cond> by <rank>` or `for x in xs`",
-        "return" => "Fix-It: remove `return` and use a tail expression (or `check <cond> else .Variant` for early exit)",
+        "while" => {
+            "Fix-It: replace unbounded `while` with bounded `for <cond> by <rank>` or `for x in xs`"
+        }
+        "return" => {
+            "Fix-It: remove `return` and use a tail expression (or `check <cond> else .Variant` for early exit)"
+        }
         "pub" => "Fix-It: omit `pub` (declarations are public by default; prefix `_` for private)",
         "use" => "Fix-It: replace `use` with `bind <module.path>`",
         "struct" | "enum" | "entity" => "Fix-It: replace with unified `type` declaration",
         "mut" => "Fix-It: omit `mut` (MVS-2A infers ownership and borrowing automatically)",
-        "unsafe" => "Fix-It: remove `unsafe` (Zone A/B forbid unsafe; isolate FFI behind a Zone C `port`)",
+        "unsafe" => {
+            "Fix-It: remove `unsafe` (Zone A/B forbid unsafe; isolate FFI behind a Zone C `port`)"
+        }
         "decreases" => "Fix-It: replace `decreases` with `for <cond> by <rank>`",
-        "with_lease" => "Fix-It: replace keyword `with_lease` with library call `std.lease.with_lease`",
+        "with_lease" => {
+            "Fix-It: replace keyword `with_lease` with library call `std.lease.with_lease`"
+        }
         _ => "Fix-It: replace with a P-1 22-keyword surface construct",
     }
 }
@@ -706,8 +705,8 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                     col += 1;
                 }
                 let ident = &source[start..i];
-                let is_println_macro =
-                    matches!(ident, "println" | "print" | "eprintln") && bytes.get(i) == Some(&b'!');
+                let is_println_macro = matches!(ident, "println" | "print" | "eprintln")
+                    && bytes.get(i) == Some(&b'!');
                 let is_bare_print_call =
                     matches!(ident, "println" | "print") && bytes.get(i) == Some(&b'(');
                 if is_println_macro {
@@ -733,11 +732,9 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                         "{ERR_E_SYN_P1_FORBIDDEN_LEGACY_DECL}:{line}:{start_col}: [{ERR_E_SYN_EXPECTED_ITEM}] P-1 22-keyword zero-overload surface forbids legacy top-level keyword `{ident}` ({hint})"
                     ));
                 } else if brace_depth > 0 && at_line_start {
-                    let next_non_ws = bytes.get(i..).and_then(|rest| {
-                        rest.iter()
-                            .copied()
-                            .find(|b| !matches!(b, b' ' | b'\t'))
-                    });
+                    let next_non_ws = bytes
+                        .get(i..)
+                        .and_then(|rest| rest.iter().copied().find(|b| !matches!(b, b' ' | b'\t')));
                     if next_non_ws != Some(b':')
                         && let Some(code) = p1_newcomer_body_code(ident)
                     {

@@ -575,7 +575,10 @@ mod tests {
             acc.nonce = 2;
         });
         let ptr_after = Rc::as_ptr(&updated_unique);
-        assert_eq!(ptr_before, ptr_after, "refcount == 1 must reuse the same heap allocation in place");
+        assert_eq!(
+            ptr_before, ptr_after,
+            "refcount == 1 must reuse the same heap allocation in place"
+        );
         assert_eq!(
             *updated_unique,
             Account {
@@ -595,7 +598,10 @@ mod tests {
             Rc::as_ptr(&updated_cow),
             "shared path must fall back to a fresh CoW allocation"
         );
-        assert_eq!(updated_unique.balance, 150, "original shared reference value semantics must remain intact");
+        assert_eq!(
+            updated_unique.balance, 150,
+            "original shared reference value semantics must remain intact"
+        );
         assert_eq!(updated_cow.balance, 120);
     }
 }

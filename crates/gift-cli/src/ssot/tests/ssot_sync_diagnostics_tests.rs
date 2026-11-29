@@ -3,10 +3,7 @@
 // Adversarial tests for the diagnostic code implemented/declared/registered three-way binding gate (D1-D5) and scanner boundaries.
 #![cfg(test)]
 
-use gift_v1_frontend::diagnostic_catalog_ssot::{
-    ERR_E_M6_WASM_BUDGET,
-    ERR_E_SYN_BLOCK_BRACE_ONLY,
-};
+use gift_v1_frontend::diagnostic_catalog_ssot::{ERR_E_M6_WASM_BUDGET, ERR_E_SYN_BLOCK_BRACE_ONLY};
 
 const ERR_E_SYN_FABRICATED: &str = "E-SYN-FABRICATED";
 const ERR_E_SYN_REAL: &str = "E-SYN-REAL";
@@ -18,12 +15,17 @@ use super::*;
 fn scanner_rejects_adr_identifier_false_positive() {
     // Real false-positive regression: `id: ADR-LINEAGE-MASTER-001-065` was once misparsed by a naive regex as `E-MASTER-001-065`.
     let found = scan_diagnostic_codes("id: ADR-LINEAGE-MASTER-001-065\n- [x](./ADR-001.md)");
-    assert!(found.is_empty(), "ADR identifier must not be parsed as a diagnostic code: {found:?}");
+    assert!(
+        found.is_empty(),
+        "ADR identifier must not be parsed as a diagnostic code: {found:?}"
+    );
 }
 
 #[test]
 fn scanner_accepts_canonical_diagnostic_shapes() {
-    let text = format!("`{ERR_E_SYN_BLOCK_BRACE_ONLY}` and {ERR_E_M6_WASM_BUDGET}, plus {ERR_E_W2_HEAP_ALLOC}.");
+    let text = format!(
+        "`{ERR_E_SYN_BLOCK_BRACE_ONLY}` and {ERR_E_M6_WASM_BUDGET}, plus {ERR_E_W2_HEAP_ALLOC}."
+    );
     let found = scan_diagnostic_codes(&text);
     let expected: BTreeSet<String> = [
         ERR_E_SYN_BLOCK_BRACE_ONLY,
@@ -40,7 +42,10 @@ fn scanner_accepts_canonical_diagnostic_shapes() {
 fn scanner_rejects_degenerate_tokens() {
     for text in ["E-SYN", "E-01", "E--SYN", "E-SYN-", "xE-SYN-A"] {
         let found = scan_diagnostic_codes(text);
-        assert!(found.is_empty(), "`{text}` must not be recognized as a diagnostic code: {found:?}");
+        assert!(
+            found.is_empty(),
+            "`{text}` must not be recognized as a diagnostic code: {found:?}"
+        );
     }
 }
 
@@ -51,7 +56,8 @@ fn implemented_scan_counts_quoted_literals_only() {
         .unwrap()
         .parent()
         .unwrap();
-    let implemented = collect_implemented_diagnostic_codes(repo_root).expect("failed to scan crates/");
+    let implemented =
+        collect_implemented_diagnostic_codes(repo_root).expect("failed to scan crates/");
     assert!(
         implemented.contains(ERR_E_SYN_BLOCK_BRACE_ONLY),
         "`{ERR_E_SYN_BLOCK_BRACE_ONLY}` is a landed diagnostic and must be detected as implemented"
@@ -84,7 +90,8 @@ fn implemented_scan_counts_quoted_literals_only() {
         ),
     )
     .unwrap();
-    let scanned = collect_implemented_diagnostic_codes(&dir).expect("failed to scan fixture crates/");
+    let scanned =
+        collect_implemented_diagnostic_codes(&dir).expect("failed to scan fixture crates/");
     assert!(
         scanned.contains(fixture_quoted),
         "double-quoted literal `{fixture_quoted}` must be detected as implemented: {scanned:?}"

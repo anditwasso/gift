@@ -607,10 +607,7 @@ pub mod sota_wheels {
     //! - [`MietteDiagnosticRenderer`] (`miette` snippet diagnostic renderer)
     //! - [`SalsaIncrementalQueryEngine`] (`salsa` memoized incremental query database)
 
-    use crate::diagnostic_catalog_ssot::{
-        ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
-        ERR_E_SYN_NO_AT_ATTR,
-    };
+    use crate::diagnostic_catalog_ssot::{ERR_E_SYN_FORBIDDEN_OPT_CHAIN, ERR_E_SYN_NO_AT_ATTR};
     const ERR_E_LEX_INVALID_ESCAPE: &str = "E-LEX-INVALID-ESCAPE";
     const ERR_E_LEX_UNEXPECTED_CHAR: &str = "E-LEX-UNEXPECTED-CHAR";
     const ERR_E_LEX_UNTERMINATED_COMMENT: &str = "E-LEX-UNTERMINATED-COMMENT";
@@ -941,14 +938,16 @@ pub mod sota_wheels {
                     Ok(LogosRawToken::LoneAmp) => {
                         diagnostics.push(LexDiagnostic {
                             code: ERR_E_LEX_UNEXPECTED_CHAR,
-                            message: "standalone `&` is not supported; use `&&` for logical AND".to_string(),
+                            message: "standalone `&` is not supported; use `&&` for logical AND"
+                                .to_string(),
                             span: index.span(range.start, range.end),
                         });
                     }
                     Ok(LogosRawToken::LonePipe) => {
                         diagnostics.push(LexDiagnostic {
                             code: ERR_E_LEX_UNEXPECTED_CHAR,
-                            message: "standalone `|` is not supported; use `||` for logical OR".to_string(),
+                            message: "standalone `|` is not supported; use `||` for logical OR"
+                                .to_string(),
                             span: index.span(range.start, range.end),
                         });
                     }
@@ -1033,7 +1032,10 @@ pub mod sota_wheels {
                         let byte = source.as_bytes().get(range.start).copied().unwrap_or(0);
                         diagnostics.push(LexDiagnostic {
                             code: ERR_E_LEX_UNEXPECTED_CHAR,
-                            message: format!("illegal character `{}` (0x{:02X})", byte as char, byte),
+                            message: format!(
+                                "illegal character `{}` (0x{:02X})",
+                                byte as char, byte
+                            ),
                             span: index.span(range.start, range.end),
                         });
                     }
@@ -1245,10 +1247,7 @@ pub use sota_wheels::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diagnostic_catalog_ssot::{
-        ERR_E_SYN_FORBIDDEN_OPT_CHAIN,
-        ERR_E_SYN_NO_AT_ATTR,
-    };
+    use crate::diagnostic_catalog_ssot::{ERR_E_SYN_FORBIDDEN_OPT_CHAIN, ERR_E_SYN_NO_AT_ATTR};
     const ERR_E_LEX_UNTERMINATED_COMMENT: &str = "E-LEX-UNTERMINATED-COMMENT";
     const ERR_E_SYN_TEST: &str = "E-SYN-TEST";
     use crate::unified_lexer::{

@@ -2,16 +2,13 @@
 // @spec(SPEC-M1)
 //! Recursive-descent and Pratt expression parser for `gift-v1-frontend`.
 
+use crate::diagnostic_catalog_ssot::{ERR_E_SYN_EXPECTED_IDENT, ERR_E_SYN_UNEXPECTED_TOKEN};
 use crate::{
     BinOp, Block, DesignDecl, DesignOnDecl, DesignSpecItem, DesignStateDecl, EffectDecl, EffectOp,
     EnumDecl, Expr, FnDecl, FrontendDiag, Keyword, MatchArm, ModuleDecl, Param, Program,
     RecordDecl, RecordField, Span, SpecConservesDecl, Stmt, Token, TokenKind, Type, UseDecl, lex,
 };
 use std::collections::BTreeSet;
-use crate::diagnostic_catalog_ssot::{
-    ERR_E_SYN_EXPECTED_IDENT,
-    ERR_E_SYN_UNEXPECTED_TOKEN,
-};
 
 const ERR_E_SYN_EXPECTED_SEMI: &str = "E-SYN-EXPECTED-SEMI";
 const ERR_E_SYN_EXPECTED_TYPE_BODY: &str = "E-SYN-EXPECTED-TYPE-BODY";
@@ -1012,7 +1009,9 @@ impl Parser {
             } else if self.check_kw(Keyword::While) || self.check_kw(Keyword::Loop) {
                 return Err(FrontendDiag::new(
                     ERR_E_TOT_UNBOUNDED_LOOP,
-                    format!("{ERR_E_TOT_UNBOUNDED_LOOP}: unbounded while/loop is forbidden in Gift v1.0; use bounded 'for i in 0..N' instead"),
+                    format!(
+                        "{ERR_E_TOT_UNBOUNDED_LOOP}: unbounded while/loop is forbidden in Gift v1.0; use bounded 'for i in 0..N' instead"
+                    ),
                     self.current_span(),
                 ));
             } else if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Ident(_)))
@@ -1271,7 +1270,9 @@ impl Parser {
             TokenKind::Keyword(Keyword::While) | TokenKind::Keyword(Keyword::Loop) => {
                 Err(FrontendDiag::new(
                     ERR_E_TOT_UNBOUNDED_LOOP,
-                    format!("{ERR_E_TOT_UNBOUNDED_LOOP}: unbounded while/loop is forbidden in Gift v1.0; use bounded 'for i in 0..N' instead"),
+                    format!(
+                        "{ERR_E_TOT_UNBOUNDED_LOOP}: unbounded while/loop is forbidden in Gift v1.0; use bounded 'for i in 0..N' instead"
+                    ),
                     tok.span,
                 ))
             }

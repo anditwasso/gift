@@ -631,7 +631,12 @@ pub fn check_port_range_overflow(
             return Err(format!(
                 "{}: `{}.{}` interval [{}..={}] overflows `port {port_name}` contract [{}..={}]",
                 crate::diagnostic_catalog_ssot::ERR_E_RANGE_PORT_OVERFLOW,
-                entity.entity_name, f.name, f.interval.lo, f.interval.hi, limit.lo, limit.hi
+                entity.entity_name,
+                f.name,
+                f.interval.lo,
+                f.interval.hi,
+                limit.lo,
+                limit.hi
             ));
         }
     }

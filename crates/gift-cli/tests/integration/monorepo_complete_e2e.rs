@@ -55,7 +55,8 @@ fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
     let mut base_seed = String::from(
         "/// Multi-byte UTF-8 contract (\u{4E2D}\u{6587}): three-party escrow conservation\nunit Vault {\n  buyer: Int\n  seller: Int\n  fee: Int\n}\ndecide pay(amt: Int) -> Int {\n  amt\n}\n# Trailing comment with UTF-8 tag \u{6807}\u{7B7E}\n",
     );
-    base_seed.push_str("fn rule(x: Int) -> Int { x + 1 }\n@bad\n((unclosed { \"\u{4E2D}\u{6587}\\n\"");
+    base_seed
+        .push_str("fn rule(x: Int) -> Int { x + 1 }\n@bad\n((unclosed { \"\u{4E2D}\u{6587}\\n\"");
 
     let mut checked = 0usize;
     // Collect all valid UTF-8 char-boundary prefixes to verify zero-panic handling on arbitrary slices.
@@ -94,7 +95,8 @@ fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
     assert!(checked >= 520, "expected >= 520 CST cases, ran {checked}");
 
     // Verify canonical P-1 formatting is strictly idempotent (`fmt(fmt(x)) == fmt(x)`) and preserves CJK doc comments.
-    let clean = "/// Escrow contract\nunit Vault {\n  buyer: Int\n}\ndecide main() -> Int {\n  1\n}\n";
+    let clean =
+        "/// Escrow contract\nunit Vault {\n  buyer: Int\n}\ndecide main() -> Int {\n  1\n}\n";
     let once = format_source(clean);
     let twice = format_source(&once);
     assert_eq!(once, twice, "P-1 canonical formatting must be idempotent");
