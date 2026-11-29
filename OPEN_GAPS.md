@@ -10,9 +10,9 @@
 | **语言表层与 LL(1) 文法** | P-1 22 关键字（`16` 全局 + `4` 上下文 + `2` 循环域）、80 词元、150 条 0 冲突 LL(1) 产生式已按 `ADR-072`/`ADR-074` 冻结；`GAP-01` 表层量纲数值字面量已端到端贯通 | 无活跃表层缺口（`GAP-01` 已闭合，见下文 §2） | [docs/spec/ref/tokens.json](docs/spec/ref/tokens.json)、[docs/spec/ref/grammar.ebnf](docs/spec/ref/grammar.ebnf) |
 | **单主干编译器与类型检查** | 11 个 Rust 2024 活跃 Crate、`gift.toml [limits.*]` 12 表、6 阶段单主干管线与 9 遍 Rust-0 代码生成已落地；`100%` 特性门控隔离（`fuzzers`/`diagrams`/`experimental-passes`）与 `WS-39 = 0/0` 命名规范生效；`GAP-02`（原生 HIR→`FinalParadigmChecker` 接线）与 `GAP-03`（原生多文件“文件即模块”工作区装配）已闭合 | 无活跃核心管线缺口（`GAP-02` / `GAP-03` 已闭合，见下文 §2） | [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)、[docs/architecture/ARCHITECTURE_STANDARD.md](docs/architecture/ARCHITECTURE_STANDARD.md) 第 13–14 节、下文 §2 |
 | **独立 Wall 2 TCB** | `crates/gift-verifier` 严格锁定 `{syn, sha2}` 两依赖（纯 SHA-256，禁 `blake3`，零 LOC 上限），实现 `GFC1 v2` 22 操作码 | 无功能阻断缺口；跨版本 `GFC1`/`GFI1`/`GFTSPAN2`/`GSP2` 线协议在 `v1.0.0` 前仍属实验态 | [STABILITY.md](STABILITY.md)、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) |
-| **内存安全与确定性门禁** | 全部 11 个活跃 Crate 在非 `wasm32` 目标上强制 `#![forbid(unsafe_code)]`；全部 `11/11` 活跃 Crate 非测试构建强制 `deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)`，配合根 [Cargo.toml](Cargo.toml) `[workspace.lints.clippy]`、[deny.toml](deny.toml) 与 [scripts/check_ssot.py](scripts/check_ssot.py) **`30/30`** 自动化门禁（含 Check 27 代码布局/命名规范、Check 28 WS-43/合规性、Check 29 依赖治理与 Check 30 Rust-0 机械化宪法门禁） | `crates/gift-client-wasm` 在单线程 `wasm32` 目标存在局部 C-ABI `unsafe` 例外 | 下文 §3.1、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md)、[docs/DOMAIN_OWNERSHIP.toml](docs/DOMAIN_OWNERSHIP.toml) |
+| **内存安全与确定性门禁** | 全部 11 个活跃 Crate 在非 `wasm32` 目标上强制 `#![forbid(unsafe_code)]`；全部 `11/11` 活跃 Crate 非测试构建强制 `deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)`，配合根 [Cargo.toml](Cargo.toml) `[workspace.lints.clippy]`、[deny.toml](deny.toml) 与 [scripts/check_ssot.py](scripts/check_ssot.py) **`45/45`** 机械化 SSOT 工程宪法门禁（Checks 1–45，Zero-LOC-Cap 合规，5 类零硬编码字面量铁律：`raw_err=0`、`wire=0`、`cfg=0`、`crypto=0`、`buf=0`）；全工作区实测 **`2,076+`** 项 Rust 测试 `0` 失败（`11/11` crates）且 `cargo clippy --workspace --all-targets -- -D warnings` 零告警 | `crates/gift-client-wasm` 在单线程 `wasm32` 目标存在局部 C-ABI `unsafe` 例外 | 下文 §3.1、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md)、[docs/DOMAIN_OWNERSHIP.toml](docs/DOMAIN_OWNERSHIP.toml) |
 | **Lean 4 形式化证明** | `proofs/lean4/Gift/` 下 **69** 个叶证明模块 / **1,503** 条实质性定理（已在 `5d7f1f52` 完成 Lean `4.36.0` 实机 `lake build` 与 `21,021` 条声明内核公理核验），静态与实机审计均保持 `0 sorry` / `0 admit` / `0 custom axiom` | 未安装 `lean`（Lean 4.36.0）二进制的宿主仅能执行静态核验（`DEL-03`），任何后续证明改动须在完整工具链主机复核 `lake build` 与内核公理检查 | 下文 §3.2、[docs/generated/SSOT_METRICS_SNAPSHOT.md](docs/generated/SSOT_METRICS_SNAPSHOT.md) |
-| **诊断注册表覆盖率** | 单一权威四合一诊断注册表共登记 220 条诊断码（`216` 条 `implemented`、`0` 条 `pending`、`4` 条 `deprecated`），由 [scripts/check_ssot.py](scripts/check_ssot.py) Check 26（`30/30` 门禁之一）强制门禁 | 无待实现诊断码缺口（`0 pending`） | 下文 §3.3、[docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json) |
+| **诊断注册表覆盖率** | 单一权威四合一诊断注册表共登记 228 条诊断码（`224` 条 `implemented`、`0` 条 `pending`、`4` 条 `deprecated`），由 [scripts/check_ssot.py](scripts/check_ssot.py) Check 26（`45/45` 门禁之一）强制门禁 | 无待实现诊断码缺口（`0 pending`） | 下文 §3.3、[docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json) |
 | **供应链 SLSA L4 与 PQC 托管** | 确定性域分离 SHA-256 Merkle、SLSA L4 / DSSE / CycloneDX 校验原语、PQC `AlgId` 敏捷信封与 [deny.toml](deny.toml) 静态门禁已落地 | 外部硬件 HSM/KMS、在线 Sigstore/Cosign 签发与 Rekor 透明日志托管属 To-Be 规划项，不在本仓库内托管 | 下文 §3.4、[ROADMAP.md](ROADMAP.md)、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) |
 
 ## 2. 已闭合历史缺口归档（`GAP-01`–`GAP-03`）
@@ -64,9 +64,9 @@
 
 ### 3.3 `docs/spec/ref/diagnostics.json` 诊断码实现覆盖率（已清零 `pending`）
 
-- **唯一权威注册表**：[docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json)（`schema: "gift.diagnostics/1"`，四合一收敛后的全工具链唯一诊断注册表）当前共登记 **220** 条诊断码：
-  - `implemented`：**216** 条（源码双引号字面量全部实测命中）；
-  - `pending`：**0** 条（已全量清零，由 [scripts/check_ssot.py](scripts/check_ssot.py) Check 26 强制门禁零回流）；
+- **唯一权威注册表**：[docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json)（`schema: "gift.diagnostics/1"`，四合一收敛后的全工具链唯一诊断注册表）当前共登记 **228** 条诊断码：
+  - `implemented`：**224** 条（Check 26 全量实测命中）；
+  - `pending`：**0** 条（已全量清零，由 [scripts/check_ssot.py](scripts/check_ssot.py) Check 26（`45/45` 门禁之一）强制门禁零回流）；
   - `deprecated`：**4** 条（历史退役诊断码）。
 - **核验与跟踪规则**：源码中的双引号诊断码字面量是实现状态的唯一判据；任何新增规范诊断码须同步在编译器源码发射并通过 Check 26 校验，不再维护任何独立的 pending 分表。
 
@@ -79,7 +79,7 @@
 
 - **状态**：**已闭合（Closed in Wave 20）**
 - **As-Is**：Stage-6 参考解释器（`gift-vm`）与 Rust-0 代码生成（`spine/passes/rust0_pass`）已完整覆盖集合字面量（`__list`/`__map`/`__set`）、经 `core_m0::verified_index` 边界核验的安全下标读写与 `break`/`continue` 有界循环控制；[examples/basics/00_hello_console.gift](examples/basics/00_hello_console.gift) 同步补充显式 Zone C `std.console.Console` 能力入口。
-- **保留诚实边界**：Wall 2 仍对非字面量动态循环界与未经 `core_m0::verified_index` 核验的裸下标保持失败关闭（`E-CGN-P1-UNSUPPORTED-LOOP-BOUND` 等），且 Zone C 外部端口（如 `std.console`、`std.fs`）在纯无宿主沙箱中仍要求显式宿主绑定，不得静默绕过 `port` 边界。
+- **保留诚实边界**：Wall 2 仍对非字面量动态循环界与未经 `core_m0::verified_index` 核验的裸下标保持失败关闭（`E-CGN-P1-UNSUPPORTED-LOOP-BOUND` 等），且内置 `42` 个 `stdlib/*.gift`（`std.*`）模块中的 Zone C 外部端口（如 `std.console`、`std.fs`、`std.float`、`std.path`、`std.regex`、`std.process`、`std.rand`、`std.json` + 默认 Zone C 宿主适配器）在纯无宿主沙箱中仍要求显式宿主绑定，不得静默绕过 `port` 边界。
 
 ### 3.6 MVS-2A 语义范式检查器接入 P-1 Stage 3（Wave 20 已闭合）
 

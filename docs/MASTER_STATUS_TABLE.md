@@ -39,12 +39,12 @@
 | `SPEC-INFO-01` | `docs/spec/INFORMATION_REPRESENTATION_STANDARD.md` | `Meta/Information-Org` / `Zero-Drift-Projection` | `04e4e9521f58` | 1 模块 / **9** 定理 | `2a134b701588` | 1 | `902077c55d72` | `IN_SYNC` |
 | `SPEC-INFO-02` | `docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md` | `Information-Architecture` / `6Dim-Zero-Drift` | `2ad4b6fc6903` | 2 模块 / **91** 定理 | `470e2d81fcfe` | 1 | `902077c55d72` | `IN_SYNC` |
 | `SPEC-LIFT-01` | `docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md` | `Compiler/Interop-Lifting` / `Differential-Lifter-Boundary` | `8203460d1b99` | 1 模块 / **15** 定理 | `7fab3147f5dd` | 1 | `f264f4384a8f` | `IN_SYNC` |
-| `SPEC-M1` | `docs/spec/M1_LEXER_PHYSICAL.md` | `PL/Lexing-Security` / `Physical-Determinism` | `edfe9b5c0b0a` | 4 模块 / **138** 定理 | `1b9e9b98b788` | 16 | `ce870560a91f` | `IN_SYNC` |
-| `SPEC-M2` | `docs/spec/M2_SYNTAX_CST_FMT.md` | `PL/Grammar-CST` / `Orthogonal-Syntax` | `79b1e8b6559f` | 11 模块 / **298** 定理 | `6a710bafbdd8` | 54 | `6c0e97300372` | `IN_SYNC` |
+| `SPEC-M1` | `docs/spec/M1_LEXER_PHYSICAL.md` | `PL/Lexing-Security` / `Physical-Determinism` | `edfe9b5c0b0a` | 4 模块 / **138** 定理 | `1b9e9b98b788` | 16 | `dc25059df852` | `IN_SYNC` |
+| `SPEC-M2` | `docs/spec/M2_SYNTAX_CST_FMT.md` | `PL/Grammar-CST` / `Orthogonal-Syntax` | `79b1e8b6559f` | 11 模块 / **298** 定理 | `6a710bafbdd8` | 55 | `06c47bb825dc` | `IN_SYNC` |
 | `SPEC-M3` | `docs/spec/M3_SCOPE_MODULE_EDITION.md` | `Compiler/Modularity` / `Referential-Locality` | `ed176d9e9028` | 7 模块 / **102** 定理 | `5042a787ecb4` | 53 | `da312ea1eb7a` | `IN_SYNC` |
-| `SPEC-M4` | `docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` | `Verification/TypeTheory-Numerics-Security` / `Soundness-Honesty` | `e07dddd049b9` | 49 模块 / **1047** 定理 | `872c489bd166` | 208 | `085880bcf9a5` | `IN_SYNC` |
-| `SPEC-M5` | `docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md` | `Toolchain/Systems-UX` / `Zero-Drift-Projection` | `4160eebec349` | 9 模块 / **140** 定理 | `22b5de8fdc18` | 118 | `82748c3f1e9e` | `IN_SYNC` |
-| `SPEC-M6` | `docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md` | `Client-Boundary/Incremental-DBSP` / `Wasm-StaleView-Projection` | `2ecca89b20cf` | 1 模块 / **27** 定理 | `2668103712a1` | 20 | `b8c20fcc0634` | `IN_SYNC` |
+| `SPEC-M4` | `docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` | `Verification/TypeTheory-Numerics-Security` / `Soundness-Honesty` | `e07dddd049b9` | 49 模块 / **1047** 定理 | `872c489bd166` | 208 | `34b550122960` | `IN_SYNC` |
+| `SPEC-M5` | `docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md` | `Toolchain/Systems-UX` / `Zero-Drift-Projection` | `4160eebec349` | 9 模块 / **140** 定理 | `22b5de8fdc18` | 119 | `7fb754356e17` | `IN_SYNC` |
+| `SPEC-M6` | `docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md` | `Client-Boundary/Incremental-DBSP` / `Wasm-StaleView-Projection` | `2ecca89b20cf` | 1 模块 / **27** 定理 | `2668103712a1` | 20 | `c4602ead3937` | `IN_SYNC` |
 | `SPEC-M7` | `docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md` | `Compilation/Formal-TCB` / `Rust0-Wall2-Constitution` | `9d682318d995` | 4 模块 / **77** 定理 | `e6faba2df9c5` | 1 | `ecb43587a14b` | `IN_SYNC` |
 | `SPEC-M8` | `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` | `Formal-Methods/Info-Theory` / `4Hop-4Axiom-Completeness` | `7ba888bdaefb` | 5 模块 / **58** 定理 | `36eec163024e` | 1 | `ee013664ca36` | `IN_SYNC` |
 | `SPEC-PQC-01` | `docs/spec/PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT.md` | `Security/Supply-Chain-Crypto` / `SLSA-PQC-Agility` | `c8d88a15b35e` | 1 模块 / **15** 定理 | `7fab3147f5dd` | 1 | `829e0b6cde58` | `IN_SYNC` |

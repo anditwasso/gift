@@ -268,3 +268,40 @@ fn ui_pass_and_fail_corpus_conformance() {
         }
     }
 }
+
+#[test]
+fn all_examples_basics_pass_live_giftc_check() {
+    let basics_dir = repo_root().join("examples/basics");
+    let example_files = collect_gift_files(&basics_dir);
+    assert!(
+        example_files.len() >= 10,
+        "expected >= 10 basic examples in examples/basics/, found {}",
+        example_files.len()
+    );
+
+    let required_examples = [
+        "00_hello_console.gift",
+        "11_path_and_json_cli.gift",
+    ];
+    for filename in required_examples {
+        let path = basics_dir.join(filename);
+        assert!(
+            path.is_file(),
+            "missing required basic example `{}`",
+            path.display()
+        );
+        let label = path.display().to_string();
+        let src = fs::read_to_string(&path)
+            .unwrap_or_else(|err| panic!("failed to read basic example {label}: {err}"));
+        let report = spine_p1_check_source(&label, &src).unwrap_or_else(|diags| {
+            panic!(
+                "basic example `{label}` must pass live spine_p1_check_source cleanly, got diagnostics:\n{}",
+                diags.join("\n")
+            )
+        });
+        assert!(
+            !report.wall2_tag.is_empty(),
+            "basic example `{label}` produced an empty Wall 2 tag"
+        );
+    }
+}

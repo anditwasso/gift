@@ -149,7 +149,7 @@
         "crates/gift-v1-frontend/src/fuzzers/harness/adversarial_lexer_parser_fuzzer.rs",
         "crates/gift-v1-frontend/src/tests_internal/lib_unit_tests.rs"
       ],
-      "rust_blake3": "ce870560a91f6c6dfd8d9bcf61f7a7ce1d796ca7a044a4df76b6406a5f6cd362",
+      "rust_blake3": "dc25059df852c05e109334d7e4500192bff2ef4025152e357af6701e3cd341e8",
       "theorem_count": 138,
       "sync_state": "IN_SYNC"
     },
@@ -226,9 +226,10 @@
         "crates/gift-v1-frontend/src/spine/stages/spine_stage1_cst_hir/symbols.rs",
         "crates/gift-v1-frontend/src/spine/stages/spine_stage1_cst_hir/tests.rs",
         "crates/gift-v1-frontend/src/spine/stages/workspace_support/tests/workspace_compiler_tests.rs",
-        "crates/gift-v1-frontend/src/tests_internal/self_host_crucible_tests.rs"
+        "crates/gift-v1-frontend/src/tests_internal/self_host_crucible_tests.rs",
+        "crates/gift-v1-frontend/tests/wave20_21_ergonomics_e2e.rs"
       ],
-      "rust_blake3": "6c0e9730037259e2138cc28fe8cca4effaac7667eedadc6f27cb59652fc63dd1",
+      "rust_blake3": "06c47bb825dc0414ff2a664732cb72b162db1b2f4066bce98a0b5b6d0cc4b509",
       "theorem_count": 298,
       "sync_state": "IN_SYNC"
     },
@@ -573,7 +574,7 @@
         "crates/gift-vm/tests/gift_vm_fuel_isa_e2e.rs",
         "crates/gift-vm/tests/lean_golden_parity_e2e.rs"
       ],
-      "rust_blake3": "085880bcf9a59cf1e907e16a907ddd262035737919faaebc7571f4aef70d14a7",
+      "rust_blake3": "34b5501229604aeb142ce38ceed1c612218a56131896f930e6577361f6e0c4d6",
       "theorem_count": 1047,
       "sync_state": "IN_SYNC"
     },
@@ -712,9 +713,10 @@
         "crates/gift-v1-frontend/src/fuzzers/spine/spine_self_host_suite.rs",
         "crates/gift-v1-frontend/src/fuzzers/spine/spine_totality_loop_fuzzer.rs",
         "crates/gift-v1-frontend/src/tests_internal/backend_compiles_tests.rs",
-        "crates/gift-v1-frontend/src/workspace/llm_compact_diag.rs"
+        "crates/gift-v1-frontend/src/workspace/llm_compact_diag.rs",
+        "crates/gift-v1-frontend/tests/zone_c_host_adapters_e2e.rs"
       ],
-      "rust_blake3": "82748c3f1e9e6bf36b4dcc0aa6e794de31fd2b9d39101104844cb56771422679",
+      "rust_blake3": "7fb754356e17baf29f713a7d1ddcc390b7a5f98ab92e338c6b0ad99b665f6dac",
       "theorem_count": 140,
       "sync_state": "IN_SYNC"
     },
@@ -749,7 +751,7 @@
         "crates/gift-v1-frontend/src/diagrams/diagram_bridge.rs",
         "crates/gift-v1-frontend/src/diagrams/extra_parts/enterprise_extra_part2.rs"
       ],
-      "rust_blake3": "b8c20fcc06344f6f60a92ef7c60a637c4499eccce938cd9a2562fcd9b1820c56",
+      "rust_blake3": "c4602ead3937a7dd4783c4746e1a7de67bfed6b3ddd792cc22f887605f7fdcf6",
       "theorem_count": 27,
       "sync_state": "IN_SYNC"
     },

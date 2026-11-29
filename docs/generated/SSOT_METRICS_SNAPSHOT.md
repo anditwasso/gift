@@ -95,12 +95,12 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 | `docs/ (root)` | 3 | 6 | 130 |
 | `docs/spec/` | 17 | 65 | 2,725 |
 | `docs/adr/` | 22 | 28 | 1,439 |
-| `docs/architecture/` | 12 | 61 | 2,638 |
+| `docs/architecture/` | 12 | 61 | 2,674 |
 | `docs/reference/` | 5 | 6 | 1,520 |
 | `docs/guides/` | 11 | 34 | 2,812 |
 | `docs/governance/` | 4 | 14 | 339 |
 | `docs/generated/` | 8 | 14 | 348 |
 | `docs/archive/` | 1 | 1 | 20 |
-| **Subtotal (`docs/`, excl. this snapshot)** | **83** | **229** | **11,971** |
+| **Subtotal (`docs/`, excl. this snapshot)** | **83** | **229** | **12,007** |
 | Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 49 | 68 | 3,287 |
-| **Repository Total (excl. this snapshot)** | **132** | **297** | **15,258** |
+| **Repository Total (excl. this snapshot)** | **132** | **297** | **15,294** |

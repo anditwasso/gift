@@ -54,7 +54,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
   - `2` 个循环域控制词：`break`、`continue`（类型为 `Never`，仅限有界 `for` 循环体内）。
 - **无冲突 LL(1) 文法**：`80` 项词元定义、`150` 条 0 冲突 LL(1) 产生式、`73` 个唯一终结符、3 种词法模式（`Normal`、`Str`、`Interp`）；硬禁 `;`、`?.`、`@`、`/*`，采用单 `{ ... }` 块定界与状态跃迁算子（`<-`、`+=`、`-=`）。
 - **扩展字面量与输入安全**：覆盖 `0x`/`0b`/`0o` 进制整数、精确十进制 `DecLit`、科学计数 `SciLit`、时长字面量（`ns|us|ms|s|min|h`）、量纲后缀字面量以及原始/字节/三引号/插值字符串；词法预检内置 Unicode 16 NFC 规范化与 Bidi 控制字符拦截。
-- **标准库与正向示例**：内置 **`42` 个分层 `std.*` 模块**（涵盖面向工程易用性的 `std.console`、`std.fs`、`std.float`、`std.path`、`std.regex`、`std.process`、`std.rand`、`std.json`，并配套默认 Zone C 宿主适配器 `StdConsoleAdapter`、`StdFsAdapter` 与 `StdProcessAdapter`，总览见 [`std/README.md`](../../std/README.md)）以及 `27` 个 `.gift` 示例源文件（含入门控制台示例 [`00_hello_console.gift`](../../examples/basics/00_hello_console.gift)，总览见 [`examples/README.md`](../../examples/README.md)），覆盖控制台与路径/JSON CLI、Raft 共识、HTTP/1.1 帧解析、无人机 PID 飞控与 LSM 页分配器等通用系统核心。
+- **标准库与正向示例**：内置 **`42` 个 `stdlib/*.gift`（`std.*`）标准库模块**（涵盖面向工程易用性的 `std.console`、`std.fs`、`std.float`、`std.path`、`std.regex`、`std.process`、`std.rand`、`std.json`，并配套默认 Zone C 宿主适配器 `StdConsoleAdapter`、`StdFsAdapter` 与 `StdProcessAdapter`，总览见 [`std/README.md`](../../std/README.md)）以及 `27` 个 `.gift` 示例源文件（含入门控制台示例 [`00_hello_console.gift`](../../examples/basics/00_hello_console.gift)，总览见 [`examples/README.md`](../../examples/README.md)），覆盖控制台与路径/JSON CLI、Raft 共识、HTTP/1.1 帧解析、无人机 PID 飞控与 LSM 页分配器等通用系统核心。
 
 ### 2.2 11-Crate Rust 2024 工作区
 
@@ -190,7 +190,7 @@ just verify
 4. **已知开放缺口（`GAP-01..03`）**：
    - [`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json) 与 [`docs/MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md) 显式登记三项开放缺口：`GAP-01`（表层量纲字面量完整收口）、`GAP-02`（HIR 范式类型检查器完整接线）与 `GAP-03`（多文件模块装配完备化）。规范文本的存在不代表对应缺口已完全闭合。
 5. **实机验证与稳定性声明**：
-   - 本版本已完成完整 6 阶段实机门禁（`verify_all.sh --full`，`EXIT=0`）：包含 Python 静态预检（`30/30` SSOT 门禁）、Rust `1.100.0` 全工作区测试与 `-D warnings` Clippy 校验、`< 16 KiB` Wasm 体积门禁、旗舰示例 Live E2E（`gift-vm` 与 `rustc --edition 2024 -O -D warnings` 及 Wall 2 对拍）、`giftc doctor`/`docs-sync` 以及 Lean `4.36.0` 全量构建与 `lake exe axiom-check`（`69` 模块、`1,503` 定理、`21,021` 条声明、`0 sorry`）实机复核；多平台二进制产物打包、`cargo deny check`、CycloneDX SBOM、Cosign 与 SLSA 证明由 GitHub Actions `release.yml` 流水线执行。
+   - 本版本已完成完整 6 阶段实机门禁（`verify_all.sh --full`，`EXIT=0`）：包含 Python 静态预检（**`45/45`** 机械化 SSOT 工程宪法门禁 Checks 1–45，Zero-LOC-Cap 合规，5 类零硬编码字面量铁律 `raw_err=0`/`wire=0`/`cfg=0`/`crypto=0`/`buf=0`；Check 26 诊断注册表 `224` implemented / `0` pending）、Rust `1.100.0` 全工作区 **`2,076+`** 项测试 `0` 失败（`11/11` crates）与 `cargo clippy --workspace --all-targets -- -D warnings` 零告警校验、`< 16 KiB` Wasm 体积门禁、旗舰示例 Live E2E（`gift-vm` 与 `rustc --edition 2024 -O -D warnings` 及 Wall 2 对拍）、`giftc doctor`/`docs-sync` 以及 Lean `4.36.0` 全量构建与 `lake exe axiom-check`（`69` 模块、`1,503` 定理、`21,021` 条声明、`0 sorry`）实机复核；多平台二进制产物打包、`cargo deny check`、CycloneDX SBOM、Cosign 与 SLSA 证明由 GitHub Actions `release.yml` 流水线执行。
    - 依据 [`STABILITY.md`](../../STABILITY.md)，`v0.1.0` 为 `1.0.0` 前基线：仅 P-1 22 词语法表层与 Wall 2/TCB 不变量处于冻结态，CLI 标志与输出格式、LSP 能力、Lifter、线协议二进制编码与内部 Rust crate API 在 `0.y.0` 次版本演进中可能调整。
 
 ---

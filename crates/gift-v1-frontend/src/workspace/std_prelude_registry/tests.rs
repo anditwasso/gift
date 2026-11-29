@@ -542,3 +542,100 @@ fn wave21_new_std_modules_are_resolvable_in_catalog_registry_and_exports() {
     assert!(is_prelude_symbol("Entropy"));
     assert!(is_prelude_symbol("JsonKind"));
 }
+
+#[test]
+fn wave28_all_42_disk_std_modules_and_wave20_21_signatures_and_tiers_verified() {
+    let std_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std");
+    let entries = std::fs::read_dir(&std_dir)
+        .unwrap_or_else(|err| panic!("failed to read {}: {err}", std_dir.display()));
+
+    let mut disk_modules: BTreeSet<String> = BTreeSet::new();
+    for entry in entries {
+        let entry = entry.unwrap_or_else(|err| panic!("failed to read std dir entry: {err}"));
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("gift")
+            && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+        {
+            disk_modules.insert(format!("std.{stem}"));
+        }
+    }
+
+    assert_eq!(
+        disk_modules.len(),
+        42,
+        "expected exactly 42 on-disk std/*.gift modules, found {}",
+        disk_modules.len()
+    );
+    assert_eq!(CANONICAL_STD_MODULES.len(), 35);
+
+    let catalog = std_module_catalog();
+    assert_eq!(catalog.len(), disk_modules.len());
+
+    for module in &disk_modules {
+        assert!(
+            catalog.contains(module.as_str()),
+            "on-disk module `{module}` is missing from std_module_catalog()"
+        );
+        assert!(
+            embedded_std_source(module).is_some_and(|src| !src.trim().is_empty()),
+            "on-disk module `{module}` must have non-empty embedded source"
+        );
+        let fns = module_functions(module);
+        assert!(
+            !fns.is_empty(),
+            "on-disk module `{module}` must register at least one function signature"
+        );
+        for sig in fns {
+            assert!(!sig.name.trim().is_empty(), "{module} has empty fn name");
+            assert!(
+                !sig.return_ty.trim().is_empty(),
+                "{module}::{} has empty return type",
+                sig.name
+            );
+            assert!(
+                !sig.required_effect.trim().is_empty(),
+                "{module}::{} has empty required_effect",
+                sig.name
+            );
+        }
+    }
+
+    // Verify all 8 Wave 20-21 modules: exact tier, non-empty signatures, and pure/port effect classification.
+    let wave20_21_specs: [(&str, Eb3StdTier, Option<&str>); 8] = [
+        ("std.console", Eb3StdTier::V05ProductionCore, Some("Console")),
+        ("std.fs", Eb3StdTier::V05ProductionCore, Some("Fs")),
+        ("std.float", Eb3StdTier::V01VerticalSpine, None),
+        ("std.path", Eb3StdTier::V01VerticalSpine, None),
+        ("std.regex", Eb3StdTier::V01VerticalSpine, None),
+        ("std.process", Eb3StdTier::V05ProductionCore, Some("Process")),
+        ("std.rand", Eb3StdTier::V05ProductionCore, Some("Entropy")),
+        ("std.json", Eb3StdTier::V01VerticalSpine, None),
+    ];
+
+    for (module, expected_tier, required_port_effect) in wave20_21_specs {
+        assert_eq!(
+            classify_std_module_tier(module),
+            expected_tier,
+            "unexpected EB-3 tier classification for `{module}`"
+        );
+        let fns = module_functions(module);
+        assert!(
+            !fns.is_empty(),
+            "Wave 20-21 module `{module}` must have non-empty function signatures"
+        );
+        match required_port_effect {
+            None => {
+                assert!(
+                    fns.iter().all(|sig| sig.required_effect == "Pure"),
+                    "pure Wave 20-21 module `{module}` must only declare Pure functions"
+                );
+            }
+            Some(effect_name) => {
+                assert!(
+                    fns.iter().any(|sig| sig.required_effect == effect_name),
+                    "port Wave 20-21 module `{module}` must declare at least one `{effect_name}` effect function"
+                );
+            }
+        }
+    }
+}

@@ -2411,25 +2411,23 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
             }
             CstItem::TopBind(b) => {
                 let span = to_core_span(b.span);
-                let const_name = match &b.pattern {
-                    Pattern::Ident(n, _) => n.clone(),
-                    _ => "_".to_string(),
-                };
-                program.functions.push(crate::FnDecl {
-                    name: format!("__const_{const_name}"),
-                    type_params: Vec::new(),
-                    params: Vec::new(),
-                    ret_ty: crate::Type::Named("Unit".to_string()),
-                    effects: BTreeSet::new(),
-                    body: crate::Block {
-                        stmts: Vec::new(),
-                        tail: Some(Box::new(
-                            lower_cst_expr_to_core(&b.value, 0).map_err(|e| vec![e])?,
-                        )),
+                if let Pattern::Ident(const_name, _) = &b.pattern {
+                    program.functions.push(crate::FnDecl {
+                        name: format!("__const_{const_name}"),
+                        type_params: Vec::new(),
+                        params: Vec::new(),
+                        ret_ty: crate::Type::Named("Unit".to_string()),
+                        effects: BTreeSet::new(),
+                        body: crate::Block {
+                            stmts: Vec::new(),
+                            tail: Some(Box::new(
+                                lower_cst_expr_to_core(&b.value, 0).map_err(|e| vec![e])?,
+                            )),
+                            span,
+                        },
                         span,
-                    },
-                    span,
-                });
+                    });
+                }
             }
         }
     }

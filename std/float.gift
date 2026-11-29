@@ -2,7 +2,8 @@
 // Deterministic IEEE-754 binary64 wrapper (`TotalF64`) with totalOrder
 // comparison, explicit `Decimal` conversion (`from_dec`), and checked arithmetic.
 
-bind std.core.{Ordering, compare_int}
+bind std.core.Ordering
+bind std.core.compare_int
 bind std.decimal.Decimal
 
 type FloatClass =

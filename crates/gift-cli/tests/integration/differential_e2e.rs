@@ -91,6 +91,12 @@ struct NonDualBackend {
 
 const NON_DUAL_BACKEND: &[NonDualBackend] = &[
     NonDualBackend {
+        file: "00_hello_console.gift",
+        reason: "effectful `main` (Zone C Console port) has no bound host in the pure reference VM",
+        run_diagnostic: Some(ERR_E_VM_EFFECTFUL_ENTRY),
+        build_diagnostic: None,
+    },
+    NonDualBackend {
         file: "03_port_boundary_audit.gift",
         reason: "effectful `main` (Zone C port) has no bound host in the pure reference VM",
         run_diagnostic: Some(ERR_E_VM_EFFECTFUL_ENTRY),

@@ -2514,4 +2514,101 @@ mod wave4_w42_diag_tests {
             Some((TokenKind::RawStrLit, "{{x}}"))
         );
     }
+
+    #[test]
+    fn wave28_valid_unicode_scalar_boundary_escapes() {
+        let src = r#""\u{0}|\u{41}|\u{1F680}|\u{10FFFF}""#;
+        let expected = "\u{0}|A|\u{1F680}|\u{10FFFF}";
+
+        for out in [lex(src), lex_strict_p1(src)] {
+            assert!(
+                out.diagnostics.is_empty(),
+                "valid boundary Unicode escapes must lex cleanly: {:?}",
+                out.diagnostics
+            );
+            assert_eq!(
+                out.tokens.first().map(|t| (t.kind, t.lexeme.as_str())),
+                Some((TokenKind::StrLit, expected))
+            );
+        }
+    }
+
+    #[test]
+    fn wave28_invalid_unicode_escapes_rejected_cleanly() {
+        let cases = [
+            r#""\u{D800}""#,
+            r#""\u{110000}""#,
+            r#""\u{}""#,
+            r#""\u{41""#,
+        ];
+
+        for src in cases {
+            let out = lex(src);
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == ERR_E_LEX_INVALID_ESCAPE),
+                "expected {} for {:?}, got {:?}",
+                ERR_E_LEX_INVALID_ESCAPE,
+                src,
+                out.diagnostics
+            );
+
+            let strict_out = lex_strict_p1(src);
+            assert!(
+                strict_out
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code == ERR_E_SYN_LEX_INVALID_ESCAPE),
+                "expected {} for {:?}, got {:?}",
+                ERR_E_SYN_LEX_INVALID_ESCAPE,
+                src,
+                strict_out.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn wave28_escaped_literal_braces_in_strings_no_interpolation_error() {
+        let cases = [
+            (r#""{{}}""#, "{}"),
+            (r#""{{{{}}}}""#, "{{}}"),
+            (r#""{{key}}: {{val}}""#, "{key}: {val}"),
+        ];
+
+        for (src, expected) in cases {
+            for out in [lex(src), lex_strict_p1(src)] {
+                assert!(
+                    out.diagnostics.is_empty(),
+                    "escaped literal braces {:?} must not trigger interpolation diagnostics: {:?}",
+                    src,
+                    out.diagnostics
+                );
+                assert_eq!(
+                    out.tokens.first().map(|t| (t.kind, t.lexeme.as_str())),
+                    Some((TokenKind::StrLit, expected))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn wave28_combined_escapes_preserve_exact_span_and_value() {
+        let src = r#""\n\t\r\\\"\u{2713}{{ok}}""#;
+        let expected_lexeme = "\n\t\r\\\"\u{2713}{ok}";
+        let expected_span = Span::new(0, src.len() as u32, 1, 1);
+
+        for out in [lex(src), lex_strict_p1(src)] {
+            assert!(
+                out.diagnostics.is_empty(),
+                "combined escape sequence must lex cleanly: {:?}",
+                out.diagnostics
+            );
+            let tok = out.tokens.first();
+            assert_eq!(
+                tok.map(|t| (t.kind, t.lexeme.as_str(), t.span)),
+                Some((TokenKind::StrLit, expected_lexeme, expected_span))
+            );
+        }
+    }
 }

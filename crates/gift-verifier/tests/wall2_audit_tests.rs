@@ -10,6 +10,7 @@ const ERR_E_W2_MACRO: &str = "E-W2-MACRO";
 const ERR_E_W2_PANIC_CALL: &str = "E-W2-PANIC-CALL";
 const ERR_E_W2_RECURSION: &str = "E-W2-RECURSION";
 const ERR_E_W2_STACK_OVERFLOW: &str = "E-W2-STACK-OVERFLOW";
+const ERR_E_W2_UNBOUNDED_LOOP: &str = "E-W2-UNBOUNDED-LOOP";
 const ERR_E_W2_UNSAFE: &str = "E-W2-UNSAFE";
 
 use gift_verifier::gfc1_cert::{
@@ -959,4 +960,101 @@ fn chain4_golden_gftspan2_domain18_sha256_contract_parity() {
     let gfc1_digest = compute_cert_digest_sha256(payload);
     assert_ne!(gfc1_digest, verifier_digest);
     assert_ne!(gfc1_digest, framed_digest);
+}
+
+// ---------- Wave 28 Track T6: Wave 20 Wall 2 Adversarial Extensions ----------
+
+#[test]
+fn pos_wave20_bounded_collection_helpers_and_verified_index_accepted_in_strict_core_m0() {
+    let src = r#"
+pub mod core_m0 {
+    pub fn verified_index(buf: &[u64], idx: usize) -> u64 {
+        match buf.get(idx) {
+            Some(v) => *v,
+            None => 0,
+        }
+    }
+}
+
+pub fn __list(a: u64, b: u64, c: u64, d: u64) -> [u64; 4] {
+    [a, b, c, d]
+}
+
+pub fn __map(k0: u64, v0: u64, k1: u64, v1: u64) -> [(u64, u64); 2] {
+    [(k0, v0), (k1, v1)]
+}
+
+pub fn __set(a: u64, b: u64) -> [u64; 2] {
+    if a <= b { [a, b] } else { [b, a] }
+}
+
+pub fn lookup_bounded(idx: usize) -> u64 {
+    let xs = __list(10, 20, 30, 40);
+    let _entries = __map(1, 100, 2, 200);
+    let _keys = __set(2, 1);
+    core_m0::verified_index(&xs, idx)
+}
+"#;
+
+    let report = verify_rust0_source(src, Rust0Config::strict_core_m0())
+        .expect("bounded __list/__map/__set helpers and core_m0::verified_index must pass strict core_m0");
+    assert_eq!(report.verified_index_calls, 1);
+    assert!(report.max_call_chain_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
+}
+
+#[test]
+fn pos_wave20_break_and_continue_inside_bounded_for_loop_accepted_in_strict_core_m0() {
+    let src = r#"
+pub fn bounded_sum_with_control(limit: u64) -> u64 {
+    let mut acc: u64 = 0;
+    for i in 0..16u64 {
+        if i == 3 {
+            continue;
+        }
+        if i >= limit {
+            break;
+        }
+        acc = acc.saturating_add(i);
+    }
+    acc
+}
+"#;
+
+    let report = verify_rust0_source(src, Rust0Config::strict_core_m0())
+        .expect("break/continue inside bounded for 0..16 loop must pass strict core_m0");
+    assert_eq!(report.function_count, 1);
+}
+
+#[test]
+fn neg_wave20_unbounded_loop_and_while_with_break_strictly_rejected() {
+    let cases = [
+        "pub fn bypass_loop() -> u64 { loop { break; } 0 }",
+        "pub fn bypass_while(x: u64) -> u64 { while x > 0 { break; } x }",
+    ];
+    for src in cases {
+        let errs = verify_rust0_source(src, Rust0Config::strict_core_m0())
+            .expect_err("unbounded loop/while with break must remain rejected");
+        assert!(
+            errs.iter().any(|e| e.code == ERR_E_W2_UNBOUNDED_LOOP),
+            "expected {ERR_E_W2_UNBOUNDED_LOOP} for `{src}`, got {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn neg_wave20_raw_std_hashmap_and_hashset_strictly_rejected() {
+    let cases = [
+        "use std::collections::HashMap;\npub fn f() -> u64 { 0 }",
+        "use std::collections::HashSet;\npub fn f() -> u64 { 0 }",
+        "pub fn f() -> usize { let m: std::collections::HashMap<u64, u64> = std::collections::HashMap::new(); m.len() }",
+        "pub fn f() -> usize { let s: std::collections::HashSet<u64> = std::collections::HashSet::new(); s.len() }",
+    ];
+    for src in cases {
+        let errs = verify_rust0_source(src, Rust0Config::strict_core_m0())
+            .expect_err("raw std::collections::HashMap/HashSet must remain rejected");
+        assert!(
+            errs.iter().any(|e| e.code == ERR_E_W2_HASH_COLL),
+            "expected {ERR_E_W2_HASH_COLL} for `{src}`, got {errs:?}"
+        );
+    }
 }

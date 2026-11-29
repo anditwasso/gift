@@ -3,10 +3,10 @@
 """Permanent SSOT and public-release hygiene checker for the Gift monorepo.
 
 Zero external dependencies (Python 3.11+ standard library only).
-Exits 0 if and only if all 40 falsifiable checks pass; exits 1 otherwise.
+Exits 0 if and only if all 45 falsifiable checks pass; exits 1 otherwise.
 
 WS-43 Anti-Theatrical-Gate Contract:
-Every check (1..40) enforces a concrete, falsifiable failure mode with non-empty
+Every check (1..45) enforces a concrete, falsifiable failure mode with non-empty
 scan guards so that missing directories or skipped loops can never rubber-stamp PASS.
 """
 
@@ -3110,34 +3110,34 @@ def check_40_engineering_standards_ssot_closure(
     root: Path, cache: Optional[RepoCache] = None
 ) -> CheckResult:
     rc = _get_cache(root, cache)
-    name = "Engineering Standards SSOT Closure (40-Check Self-Ratchet)"
+    name = "Engineering Standards SSOT Closure (45-Check Self-Ratchet)"
     violations: List[str] = []
 
-    # 40a. ARCHITECTURE_STANDARD.md contains sections 15..22 and Check 40.
+    # 40a. ARCHITECTURE_STANDARD.md contains sections 15..27 and Check 45.
     arch_candidates = (
         "docs/specs/engineering/ARCHITECTURE_STANDARD.md",
         "docs/architecture/ARCHITECTURE_STANDARD.md",
     )
     arch_rel = next((c for c in arch_candidates if (root / c).is_file()), None)
     sec_found = 0
-    has_check40 = False
+    has_check45 = False
     if arch_rel is None:
         violations.append(
             "[40a] missing ARCHITECTURE_STANDARD.md (checked docs/specs/engineering/ and docs/architecture/)"
         )
     else:
         arch_text = rc.read_text(root / arch_rel)
-        for sec_num in range(15, 23):
+        for sec_num in range(15, 28):
             if re.search(rf"(?:\u00a7\s*{sec_num}\b|^##\s+{sec_num}\b)", arch_text, re.M):
                 sec_found += 1
             else:
                 violations.append(f"[40a] {arch_rel} missing section {sec_num}")
-        if re.search(r"\bCheck\s+40\b", arch_text):
-            has_check40 = True
+        if re.search(r"\bCheck\s+45\b", arch_text):
+            has_check45 = True
         else:
-            violations.append(f"[40a] {arch_rel} missing `Check 40` reference")
+            violations.append(f"[40a] {arch_rel} missing `Check 45` reference")
 
-    # 40b. DOMAIN_OWNERSHIP.toml parses with tomllib, has total_ssot_checks = 40 & [engineering_constitution].
+    # 40b. DOMAIN_OWNERSHIP.toml parses with tomllib, has total_ssot_checks = 45 & [engineering_constitution].
     dom_candidates = (
         "docs/specs/engineering/DOMAIN_OWNERSHIP.toml",
         "docs/DOMAIN_OWNERSHIP.toml",
@@ -3155,19 +3155,19 @@ def check_40_engineering_standards_ssot_closure(
             dom_data = tomllib.loads(rc.read_text(root / dom_rel))
             tot_val = _find_manifest_key(dom_data, "total_ssot_checks")
             eng_tbl = dom_data.get("engineering_constitution")
-            if tot_val != 40:
+            if tot_val != 45:
                 violations.append(
-                    f"[40b] {dom_rel} total_ssot_checks must be 40, got {tot_val!r}"
+                    f"[40b] {dom_rel} total_ssot_checks must be 45, got {tot_val!r}"
                 )
             if not isinstance(eng_tbl, dict) or len(eng_tbl) == 0:
                 violations.append(
                     f"[40b] {dom_rel} missing non-empty [engineering_constitution] table"
                 )
-            dom_ok = (tot_val == 40) and isinstance(eng_tbl, dict) and len(eng_tbl) > 0
+            dom_ok = (tot_val == 45) and isinstance(eng_tbl, dict) and len(eng_tbl) > 0
         except Exception as exc:
             violations.append(f"[40b] failed to parse {dom_rel}: {exc}")
 
-    # 40c. Self-ratchet: verify scripts/check_ssot.py registers exactly 40 checks.
+    # 40c. Self-ratchet: verify scripts/check_ssot.py registers exactly 45 checks.
     self_path = root / "scripts/check_ssot.py"
     registered_count = 0
     if self_path.is_file():
@@ -3175,17 +3175,287 @@ def check_40_engineering_standards_ssot_closure(
         m_list = re.search(r"checks\s*=\s*\[(.*?)\]", self_src, re.S)
         if m_list:
             registered_count = len(re.findall(r"\bcheck_\d+_[a-z0-9_]+\b", m_list.group(1)))
-    if registered_count != 40:
+    if registered_count != 45:
         violations.append(
-            f"[40c] scripts/check_ssot.py must register exactly 40 checks, found {registered_count}"
+            f"[40c] scripts/check_ssot.py must register exactly 45 checks, found {registered_count}"
         )
 
     summary = (
-        f"arch_sections={sec_found}/8, check40={'ok' if has_check40 else 'missing'}, "
-        f"domain_toml={'ok' if dom_ok else 'fail'}, registered={registered_count}/40 "
+        f"arch_sections={sec_found}/13, check45={'ok' if has_check45 else 'missing'}, "
+        f"domain_toml={'ok' if dom_ok else 'fail'}, registered={registered_count}/45 "
         f"({len(violations)} issues)"
     )
     return CheckResult(40, name, not violations, summary, violations)
+
+
+def check_41_stdlib_42_module_symmetry_gate(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Stdlib 42-Module Symmetry, UTF-8/LF & Zero-CJK Gate"
+    violations: List[str] = []
+
+    std_rel_dir = "stdlib" if (root / "stdlib").is_dir() else "std"
+    std_dir = root / std_rel_dir
+    if not std_dir.is_dir():
+        return CheckResult(
+            41,
+            name,
+            False,
+            "missing stdlib/ or std/ directory",
+            ["[41] missing stdlib/ or std/ directory"],
+        )
+
+    gift_files = sorted(std_dir.glob("*.gift"))
+    if len(gift_files) < 42:
+        violations.append(
+            f"[41a] {std_rel_dir}/*.gift module count {len(gift_files)} < 42 minimum"
+        )
+
+    found_stems: Set[str] = set()
+    for gf in gift_files:
+        rel = to_posix(gf, root)
+        found_stems.add(gf.stem)
+        try:
+            raw_bytes = gf.read_bytes()
+        except OSError as exc:
+            violations.append(f"[41b] failed to read {rel}: {exc}")
+            continue
+        if len(raw_bytes.strip()) == 0:
+            violations.append(f"[41b] empty stdlib module: {rel}")
+        if b"\r\n" in raw_bytes:
+            violations.append(f"[41b] CRLF line ending in stdlib module: {rel}")
+        try:
+            text = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            violations.append(f"[41b] invalid UTF-8 in stdlib module {rel}: {exc}")
+            continue
+        if RE_RAW_CJK.search(text):
+            violations.append(f"[41b] raw CJK character in stdlib module: {rel}")
+
+    required_wave20_21 = ("console", "fs", "float", "path", "regex", "process", "rand", "json")
+    missing_req = [m for m in required_wave20_21 if m not in found_stems]
+    for m in missing_req:
+        violations.append(
+            f"[41c] missing required Wave 20-21 stdlib module: {std_rel_dir}/{m}.gift"
+        )
+
+    summary = (
+        f"{std_rel_dir}={len(gift_files)} modules (>=42), "
+        f"wave20_21={len(required_wave20_21) - len(missing_req)}/{len(required_wave20_21)} "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(41, name, not violations, summary, violations)
+
+
+def check_42_spec_annotation_target_integrity_gate(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Rust @spec(...) Annotation Target Integrity Gate"
+    violations: List[str] = []
+    re_spec_comment = re.compile(r"^\s*//[! ]?\s*@spec\(([^)]*)\)")
+    re_valid_spec_id = re.compile(r"^[A-Z][A-Z0-9_.:-]+(?:#[A-Za-z0-9_.-]+)?$")
+
+    doc_basenames: Set[str] = {
+        rel.rsplit("/", 1)[-1] for rel, _ in rc.files_by_ext.get(".md", ())
+    }
+    scanned_rs = 0
+    checked_annots = 0
+
+    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
+        if not rel.startswith("crates/"):
+            continue
+        parts = rel.split("/")
+        if len(parts) < 4 or parts[2] != "src":
+            continue
+        scanned_rs += 1
+        for ln, line in enumerate(rc.read_text(rs_path).splitlines(), 1):
+            m = re_spec_comment.match(line)
+            if not m:
+                continue
+            checked_annots += 1
+            raw_arg = m.group(1).strip()
+            if not raw_arg:
+                violations.append(f"[42] empty @spec() annotation in {rel}:{ln}")
+                continue
+            for part in raw_arg.split(","):
+                tok = part.strip()
+                if not tok:
+                    violations.append(f"[42] empty token in @spec({raw_arg}) at {rel}:{ln}")
+                    continue
+                path_part = tok.split("#", 1)[0].strip()
+                is_spec_id = bool(re_valid_spec_id.match(tok))
+                is_existing_path = (
+                    path_part in rc.file_rel_set
+                    or path_part in rc.dir_rel_set
+                    or (root / path_part).exists()
+                    or (path_part.endswith(".md") and path_part in doc_basenames)
+                )
+                if not (is_spec_id or is_existing_path):
+                    violations.append(
+                        f"[42] invalid @spec target `{tok}` in {rel}:{ln}"
+                    )
+
+    if scanned_rs == 0 or checked_annots == 0:
+        violations.append("[42] scan guard failed: 0 @spec(...) annotations checked")
+
+    summary = (
+        f"checked {checked_annots} @spec(...) annotations across {scanned_rs} src files "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(42, name, not violations, summary, violations)
+
+
+def check_43_wall2_cargo_lock_tcb_closure_gate(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Wall 2 Cargo.lock Direct Dependency TCB Closure Gate"
+    violations: List[str] = []
+    lock_path = root / "Cargo.lock"
+    if not lock_path.is_file():
+        return CheckResult(
+            43,
+            name,
+            False,
+            "missing Cargo.lock",
+            ["[43] missing Cargo.lock at repo root"],
+        )
+
+    deps_found: Optional[Set[str]] = None
+    lock_text = rc.read_text(lock_path)
+    if tomllib is not None:
+        try:
+            lock_data = tomllib.loads(lock_text)
+            for pkg in lock_data.get("package", []):
+                if isinstance(pkg, dict) and pkg.get("name") == "gift-verifier":
+                    raw_deps = pkg.get("dependencies", [])
+                    if isinstance(raw_deps, list):
+                        deps_found = {str(d).split()[0] for d in raw_deps if str(d).strip()}
+                    else:
+                        deps_found = set()
+                    break
+        except Exception as exc:
+            violations.append(f"[43] failed to parse Cargo.lock: {exc}")
+    else:
+        m_pkg = re.search(
+            r'\[\[package\]\]\s*name\s*=\s*"gift-verifier".*?dependencies\s*=\s*\[(.*?)\]',
+            lock_text,
+            re.S,
+        )
+        if m_pkg:
+            deps_found = {s.split()[0] for s in RE_QUOTED_STR.findall(m_pkg.group(1))}
+
+    if deps_found is None:
+        violations.append('[43] Cargo.lock missing [[package]] entry for name = "gift-verifier"')
+    elif deps_found != {"syn", "sha2"}:
+        violations.append(
+            f"[43] Cargo.lock gift-verifier direct dependencies must be strictly {{sha2, syn}}, "
+            f"found {sorted(deps_found)}"
+        )
+
+    summary = (
+        f"Cargo.lock gift-verifier deps={sorted(deps_found) if deps_found is not None else 'missing'} "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(43, name, not violations, summary, violations)
+
+
+def check_44_ergonomics_and_host_adapter_e2e_coverage_gate(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Wave 20-21 Ergonomics & Zone C Host-Adapter E2E Coverage Gate"
+    violations: List[str] = []
+    required_files = (
+        "examples/basics/00_hello_console.gift",
+        "examples/basics/11_path_and_json_cli.gift",
+        "crates/gift-v1-frontend/tests/wave20_21_ergonomics_e2e.rs",
+        "crates/gift-v1-frontend/tests/zone_c_host_adapters_e2e.rs",
+    )
+    present = 0
+    for rel in required_files:
+        fpath = root / rel
+        if not fpath.is_file():
+            violations.append(f"[44] missing required ergonomics/E2E file: {rel}")
+        elif not rc.read_text(fpath).strip():
+            violations.append(f"[44] required ergonomics/E2E file is empty: {rel}")
+        else:
+            present += 1
+
+    summary = f"{present}/{len(required_files)} ergonomics & host-adapter E2E artifacts present ({len(violations)} issues)"
+    return CheckResult(44, name, not violations, summary, violations)
+
+
+def check_45_release_docs_and_45check_self_ratchet(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "Release Docs Anti-Staleness & 45-Check Self-Ratchet"
+    violations: List[str] = []
+
+    # 45a. Verify OPEN_GAPS.md, README.md, RELEASE_NOTES_v0.1.0.md contain zero stale 31/31 strings.
+    release_docs = (
+        "OPEN_GAPS.md",
+        "README.md",
+        "docs/guides/RELEASE_NOTES_v0.1.0.md",
+    )
+    stale_hits = 0
+    for rel in release_docs:
+        fpath = root / rel
+        if not fpath.is_file():
+            violations.append(f"[45a] missing release doc: {rel}")
+            continue
+        text = rc.read_text(fpath)
+        if "31/31" in text:
+            for ln, line in enumerate(text.splitlines(), 1):
+                if "31/31" in line:
+                    stale_hits += 1
+                    violations.append(f"[45a] stale `31/31` count in {rel}:{ln}")
+
+    # 45b. Verify DOMAIN_OWNERSHIP.toml declares total_ssot_checks = 45.
+    dom_candidates = (
+        "docs/specs/engineering/DOMAIN_OWNERSHIP.toml",
+        "docs/DOMAIN_OWNERSHIP.toml",
+    )
+    dom_rel = next((c for c in dom_candidates if (root / c).is_file()), None)
+    dom_ok = False
+    if dom_rel is None:
+        violations.append("[45b] missing DOMAIN_OWNERSHIP.toml")
+    elif tomllib is None:
+        violations.append("[45b] Python stdlib tomllib unavailable")
+    else:
+        try:
+            dom_data = tomllib.loads(rc.read_text(root / dom_rel))
+            tot_val = _find_manifest_key(dom_data, "total_ssot_checks")
+            if tot_val != 45:
+                violations.append(
+                    f"[45b] {dom_rel} total_ssot_checks must be 45, got {tot_val!r}"
+                )
+            else:
+                dom_ok = True
+        except Exception as exc:
+            violations.append(f"[45b] failed to parse {dom_rel}: {exc}")
+
+    # 45c. Self-ratchet: verify len(checks) == 45 in scripts/check_ssot.py.
+    self_path = root / "scripts/check_ssot.py"
+    registered_count = 0
+    if self_path.is_file():
+        self_src = rc.read_text(self_path)
+        m_list = re.search(r"checks\s*=\s*\[(.*?)\]", self_src, re.S)
+        if m_list:
+            registered_count = len(re.findall(r"\bcheck_\d+_[a-z0-9_]+\b", m_list.group(1)))
+    if registered_count != 45:
+        violations.append(
+            f"[45c] scripts/check_ssot.py must register exactly 45 checks, found {registered_count}"
+        )
+
+    summary = (
+        f"stale_31={stale_hits}, domain_total_45={'ok' if dom_ok else 'fail'}, "
+        f"registered={registered_count}/45 ({len(violations)} issues)"
+    )
+    return CheckResult(45, name, not violations, summary, violations)
 
 
 def main() -> int:
@@ -3232,6 +3502,11 @@ def main() -> int:
         check_38_python_script_safety_and_ast_gate,
         check_39_lean4_proof_soundness_and_hygiene_gate,
         check_40_engineering_standards_ssot_closure,
+        check_41_stdlib_42_module_symmetry_gate,
+        check_42_spec_annotation_target_integrity_gate,
+        check_43_wall2_cargo_lock_tcb_closure_gate,
+        check_44_ergonomics_and_host_adapter_e2e_coverage_gate,
+        check_45_release_docs_and_45check_self_ratchet,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]
