@@ -10,6 +10,8 @@ use super::stmt_emit::{
 };
 use super::types::{infer_expr_decimal_scale, lower_type};
 use super::{LowerCtx, LowerState};
+use crate::std_prelude_registry::extract_std_exports;
+use crate::std_prelude_registry::std_bindings::{StdBindingKind, lookup_std_binding};
 use crate::{BinOp, Expr};
 use std::fmt::Write as _;
 
@@ -102,6 +104,42 @@ fn emit_option_scrutinee_var(name: &str, ctx: &LowerCtx<'_>, out: &mut String) {
         out.push_str(name);
     } else {
         out.push_str(name);
+    }
+}
+
+/// Resolves a dotted `std.<mod>.<fn>` call using [`lookup_std_binding`] and
+/// [`embedded_std_source`], returning either the unqualified lowered function name
+/// (when linked into `ctx.fn_sigs` from embedded `std/*.gift` source) or a clean
+/// Rust-0 helper path (`gift_std_<mod>::<fn>`).
+fn resolve_std_call_target(name: &str, ctx: &LowerCtx<'_>) -> Result<Option<String>, String> {
+    if !name.starts_with("std.") {
+        return Ok(None);
+    }
+    let Some((module_path, fn_name)) = name.rsplit_once('.') else {
+        return Ok(None);
+    };
+    let Some(binding) = lookup_std_binding(module_path) else {
+        return Ok(None);
+    };
+    validate_ident(fn_name, "std callee function")?;
+    let mod_ident = binding
+        .module
+        .strip_prefix("std.")
+        .unwrap_or(binding.module);
+    validate_ident(mod_ident, "std callee module")?;
+
+    let is_linked_from_embedded = ctx.fn_sigs.contains_key(fn_name)
+        && extract_std_exports(binding.module)
+            .is_some_and(|exports| exports.fns.iter().any(|f| f == fn_name));
+
+    if is_linked_from_embedded {
+        Ok(Some(fn_name.to_owned()))
+    } else {
+        match binding.kind {
+            StdBindingKind::PureGift
+            | StdBindingKind::RustCrateIntrinsic
+            | StdBindingKind::HostPort => Ok(Some(format!("gift_std_{mod_ident}::{fn_name}"))),
+        }
     }
 }
 
@@ -419,9 +457,15 @@ pub(super) fn emit_expr(
             // Cross-function call-site `?` / `check` is a visible control-flow anchor and MUST
             // NEVER be silently inserted or erased during `Expr::Call` emission. Emit the direct
             // call expression verbatim without implicit `?` propagation.
-            validate_ident(name, "callee")?;
-            let callee_sig = ctx.fn_sigs.get(name);
-            out.push_str(name);
+            let resolved_target = resolve_std_call_target(name, ctx)?;
+            let callee_str = if let Some(ref resolved) = resolved_target {
+                resolved.as_str()
+            } else {
+                validate_ident(name, "callee")?;
+                name.as_str()
+            };
+            let callee_sig = ctx.fn_sigs.get(callee_str);
+            out.push_str(callee_str);
             out.push('(');
             for (idx, arg) in args.iter().enumerate() {
                 if idx > 0 {

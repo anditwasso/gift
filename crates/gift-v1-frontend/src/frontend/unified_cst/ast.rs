@@ -141,6 +141,11 @@ pub enum CstType {
         val: Box<CstType>,
         span: Span,
     },
+    Fn {
+        params: Vec<CstType>,
+        ret: Box<CstType>,
+        span: Span,
+    },
     Unit(Span),
 }
 
@@ -443,6 +448,7 @@ impl CstType {
             Self::Named { span, .. }
             | Self::List { span, .. }
             | Self::Map { span, .. }
+            | Self::Fn { span, .. }
             | Self::Unit(span) => *span,
         }
     }
@@ -485,6 +491,17 @@ fn write_cst_type(ty: &CstType, out: &mut String) {
             out.push_str(": ");
             write_cst_type(val, out);
             out.push(']');
+        }
+        CstType::Fn { params, ret, .. } => {
+            out.push_str("Fn(");
+            for (idx, param) in params.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                write_cst_type(param, out);
+            }
+            out.push_str(") -> ");
+            write_cst_type(ret, out);
         }
         CstType::Unit(_) => out.push_str("()"),
     }

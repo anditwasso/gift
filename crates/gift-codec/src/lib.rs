@@ -30,6 +30,7 @@ pub mod protocol_constants;
 pub mod rfc_data_standards;
 pub mod rfc_json_web_standards;
 pub mod semver_2;
+pub mod supply_chain_ids;
 pub mod uri_rfc3986;
 pub mod uuid_v7;
 pub mod wire_types;

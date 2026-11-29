@@ -274,3 +274,126 @@ fn dap_framing_rejects_oversized_payload_and_parses_cli_args() {
         Some(DebugMode::TimeTravelReplay(_))
     ));
 }
+
+#[test]
+fn dap_168_real_gift_vm_bytecode_step_back_and_local_inspection() {
+    let runnable_src = "\
+fn main() -> Int {
+    bind base = 40
+    bind delta = 2
+    bind total = base + delta
+    total
+}
+";
+
+    let requests = vec![
+        json!({ "seq": 1, "type": "request", "command": "initialize" }),
+        json!({
+            "seq": 2,
+            "type": "request",
+            "command": "launch",
+            "arguments": {
+                "program": "calc.gift",
+                "inlineSource": runnable_src
+            }
+        }),
+        json!({ "seq": 3, "type": "request", "command": "configurationDone" }),
+        json!({
+            "seq": 4,
+            "type": "request",
+            "command": "evaluate",
+            "arguments": { "expression": "vm_mode" }
+        }),
+        json!({ "seq": 5, "type": "request", "command": "next", "arguments": { "threadId": 1 } }),
+        json!({ "seq": 6, "type": "request", "command": "stepIn", "arguments": { "threadId": 1 } }),
+        json!({
+            "seq": 7,
+            "type": "request",
+            "command": "evaluate",
+            "arguments": { "expression": "steps" }
+        }),
+        json!({
+            "seq": 8,
+            "type": "request",
+            "command": "variables",
+            "arguments": { "variablesReference": 1 }
+        }),
+        json!({ "seq": 9, "type": "request", "command": "stepBack", "arguments": { "threadId": 1 } }),
+        json!({
+            "seq": 10,
+            "type": "request",
+            "command": "evaluate",
+            "arguments": { "expression": "steps" }
+        }),
+        json!({ "seq": 11, "type": "request", "command": "continue", "arguments": { "threadId": 1 } }),
+        json!({ "seq": 12, "type": "request", "command": "disconnect" }),
+    ];
+
+    let input_wire = encode_transcript(&requests);
+    let mut output_wire = Vec::new();
+    let mut server = DapServer::new();
+    run_dap_stdio_loop(&mut server, Cursor::new(input_wire), &mut output_wire)
+        .expect("real VM DAP stdio loop must succeed");
+    assert!(server.should_disconnect());
+
+    let msgs = decode_transcript(&output_wire);
+
+    let mode_resp = msgs
+        .iter()
+        .find(|m| m.get("request_seq").and_then(Value::as_u64) == Some(4))
+        .expect("vm_mode evaluate response");
+    assert_eq!(
+        mode_resp
+            .get("body")
+            .and_then(|b| b.get("result"))
+            .and_then(Value::as_str),
+        Some("real_gift_vm")
+    );
+
+    let steps_after_two = msgs
+        .iter()
+        .find(|m| m.get("request_seq").and_then(Value::as_u64) == Some(7))
+        .expect("steps evaluate response after 2 steps");
+    assert_eq!(
+        steps_after_two
+            .get("body")
+            .and_then(|b| b.get("result"))
+            .and_then(Value::as_str),
+        Some("2")
+    );
+
+    let locals_resp = msgs
+        .iter()
+        .find(|m| m.get("request_seq").and_then(Value::as_u64) == Some(8))
+        .expect("variables response from real VM");
+    let locals = locals_resp
+        .get("body")
+        .and_then(|b| b.get("variables"))
+        .and_then(Value::as_array)
+        .expect("variables array");
+    let base_var = locals
+        .iter()
+        .find(|v| v.get("name").and_then(Value::as_str) == Some("base"))
+        .expect("base local variable in real VM");
+    assert_eq!(base_var.get("value").and_then(Value::as_str), Some("40"));
+
+    let steps_after_back = msgs
+        .iter()
+        .find(|m| m.get("request_seq").and_then(Value::as_u64) == Some(10))
+        .expect("steps evaluate response after stepBack");
+    assert_eq!(
+        steps_after_back
+            .get("body")
+            .and_then(|b| b.get("result"))
+            .and_then(Value::as_str),
+        Some("1")
+    );
+
+    let terminated = msgs
+        .iter()
+        .any(|m| m.get("event").and_then(Value::as_str) == Some("terminated"));
+    assert!(
+        terminated,
+        "continue must run real gift-vm bytecode to termination"
+    );
+}

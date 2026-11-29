@@ -7,11 +7,11 @@
 
 | 维度 | As-Is（当前实测态 `v0.1.0`） | Open Gaps（当前未闭环或受限项） | 权威真源 / 跟踪入口 |
 | :--- | :--- | :--- | :--- |
-| **语言表层与 LL(1) 文法** | P-1 22 关键字（`16` 全局 + `4` 上下文 + `2` 循环域）、80 词元、150 条 0 冲突 LL(1) 产生式已按 `ADR-072`/`ADR-074` 冻结；`GAP-01` 表层量纲数值字面量已端到端贯通 | 无活跃表层缺口（`GAP-01` 已闭合，见下文 §2） | [docs/spec/ref/tokens.json](docs/spec/ref/tokens.json)、[docs/spec/ref/grammar.ebnf](docs/spec/ref/grammar.ebnf) |
+| **语言表层与 LL(1) 文法** | P-1 22 关键字（`16` 全局 + `4` 上下文 + `2` 循环域）、80 词元、150 条 0 冲突 LL(1) 产生式已按 `ADR-072`/`ADR-074` 冻结；支持一等函数类型 `Fn(A) -> B`（`CstType`）；`GAP-01` 表层量纲数值字面量已端到端贯通 | 无活跃表层缺口（`GAP-01` 已闭合，见下文 §2） | [docs/spec/ref/tokens.json](docs/spec/ref/tokens.json)、[docs/spec/ref/grammar.ebnf](docs/spec/ref/grammar.ebnf) |
 | **单主干编译器与类型检查** | 11 个 Rust 2024 活跃 Crate、`gift.toml [limits.*]` 12 表、6 阶段单主干管线与 9 遍 Rust-0 代码生成已落地；`100%` 特性门控隔离（`fuzzers`/`diagrams`/`experimental-passes`）与 `WS-39 = 0/0` 命名规范生效；`GAP-02`（原生 HIR→`FinalParadigmChecker` 接线）与 `GAP-03`（原生多文件“文件即模块”工作区装配）已闭合 | 无活跃核心管线缺口（`GAP-02` / `GAP-03` 已闭合，见下文 §2） | [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)、[docs/architecture/ARCHITECTURE_STANDARD.md](docs/architecture/ARCHITECTURE_STANDARD.md) 第 13–14 节、下文 §2 |
 | **独立 Wall 2 TCB** | `crates/gift-verifier` 严格锁定 `{syn, sha2}` 两依赖（纯 SHA-256，禁 `blake3`，零 LOC 上限），实现 `GFC1 v2` 22 操作码 | 无功能阻断缺口；跨版本 `GFC1`/`GFI1`/`GFTSPAN2`/`GSP2` 线协议在 `v1.0.0` 前仍属实验态 | [STABILITY.md](STABILITY.md)、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) |
 | **内存安全与确定性门禁** | 全部 11 个活跃 Crate 在非 `wasm32` 目标上强制 `#![forbid(unsafe_code)]`；全部 `11/11` 活跃 Crate 非测试构建强制 `deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)`，配合根 [Cargo.toml](Cargo.toml) `[workspace.lints.clippy]`、[deny.toml](deny.toml) 与 [scripts/check_ssot.py](scripts/check_ssot.py) **`45/45`** 机械化 SSOT 工程宪法门禁（Checks 1–45，Zero-LOC-Cap 合规，5 类零硬编码字面量铁律：`raw_err=0`、`wire=0`、`cfg=0`、`crypto=0`、`buf=0`）；全工作区实测 **`2,076+`** 项 Rust 测试 `0` 失败（`11/11` crates）且 `cargo clippy --workspace --all-targets -- -D warnings` 零告警 | `crates/gift-client-wasm` 在单线程 `wasm32` 目标存在局部 C-ABI `unsafe` 例外 | 下文 §3.1、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md)、[docs/DOMAIN_OWNERSHIP.toml](docs/DOMAIN_OWNERSHIP.toml) |
-| **Lean 4 形式化证明** | `proofs/lean4/Gift/` 下 **69** 个叶证明模块 / **1,503** 条实质性定理（已在 `5d7f1f52` 完成 Lean `4.36.0` 实机 `lake build` 与 `21,021` 条声明内核公理核验），静态与实机审计均保持 `0 sorry` / `0 admit` / `0 custom axiom` | 未安装 `lean`（Lean 4.36.0）二进制的宿主仅能执行静态核验（`DEL-03`），任何后续证明改动须在完整工具链主机复核 `lake build` 与内核公理检查 | 下文 §3.2、[docs/generated/SSOT_METRICS_SNAPSHOT.md](docs/generated/SSOT_METRICS_SNAPSHOT.md) |
+| **Lean 4 形式化证明** | `proofs/lean4/Gift/` 下 **70** 个叶证明模块（含新增 `Gift69_CapabilityAndTimeTravel.lean`，基线 69 模块 / **1,503** 条实质性定理已在 `5d7f1f52` 完成 Lean `4.36.0` 实机 `lake build` 与 `21,021` 条声明内核公理核验），静态与实机审计均保持 `0 sorry` / `0 admit` / `0 custom axiom` | 未安装 `lean`（Lean 4.36.0）二进制的宿主仅能执行静态核验（`DEL-03`），含 `Gift69_CapabilityAndTimeTravel.lean` 在内的后续证明改动须在完整工具链主机复核 `lake build` 与内核公理检查 | 下文 §3.2、[docs/generated/SSOT_METRICS_SNAPSHOT.md](docs/generated/SSOT_METRICS_SNAPSHOT.md) |
 | **诊断注册表覆盖率** | 单一权威四合一诊断注册表共登记 228 条诊断码（`224` 条 `implemented`、`0` 条 `pending`、`4` 条 `deprecated`），由 [scripts/check_ssot.py](scripts/check_ssot.py) Check 26（`45/45` 门禁之一）强制门禁 | 无待实现诊断码缺口（`0 pending`） | 下文 §3.3、[docs/spec/ref/diagnostics.json](docs/spec/ref/diagnostics.json) |
 | **供应链 SLSA L4 与 PQC 托管** | 确定性域分离 SHA-256 Merkle、SLSA L4 / DSSE / CycloneDX 校验原语、PQC `AlgId` 敏捷信封与 [deny.toml](deny.toml) 静态门禁已落地 | 外部硬件 HSM/KMS、在线 Sigstore/Cosign 签发与 Rekor 透明日志托管属 To-Be 规划项，不在本仓库内托管 | 下文 §3.4、[ROADMAP.md](ROADMAP.md)、[TRUST_BOUNDARY.md](TRUST_BOUNDARY.md) |
 
@@ -59,7 +59,7 @@
 
 ### 3.2 Lean 4 本机未安装时的静态零 `sorry` 核验边界
 
-- **静态审计覆盖范围**：在未安装 `lean`（Lean 4.36.0，版本锁定于 [proofs/lean4/lean-toolchain](proofs/lean4/lean-toolchain)）二进制的宿主机或受限 CI 环境中，`scripts/check_ssot.py`、`scripts/check_lean_rust_parity.py` 与 `giftc docs-sync` 仅执行文本与结构级静态审计（验证 69 个叶证明模块 / 1,503 条实质性定理的非注释区 `0 sorry`、`0 admit`、`0 custom axiom`、7 域无环导入 DAG 与关键定理签名对齐；基线提交 `5d7f1f52` 已实机通过 Lean `4.36.0` 全量构建与 `21,021` 条声明内核公理审计）。
+- **静态审计覆盖范围**：在未安装 `lean`（Lean 4.36.0，版本锁定于 [proofs/lean4/lean-toolchain](proofs/lean4/lean-toolchain)）二进制的宿主机或受限 CI 环境中，`scripts/check_ssot.py`、`scripts/check_lean_rust_parity.py` 与 `giftc docs-sync` 仅执行文本与结构级静态审计（验证 70 个叶证明模块含 `Gift69_CapabilityAndTimeTravel.lean` 的非注释区 `0 sorry`、`0 admit`、`0 custom axiom`、7 域无环导入 DAG 与关键定理签名对齐；基线 69 模块 / 1,503 定理提交 `5d7f1f52` 已实机通过 Lean `4.36.0` 全量构建与 `21,021` 条声明内核公理审计）。
 - **不可替代边界（`DEL-03`）**：静态零 `sorry` 审计**不等同于** Lean 4 内核类型检查通过。任何涉及形式化证明或公理白名单的正式发布结论，必须在具备 Lean 4.36.0 工具链的主机上实机执行 `lake build` 与 [proofs/lean4/Audit/AxiomCheck.lean](proofs/lean4/Audit/AxiomCheck.lean) 复核（步骤见 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)）。
 
 ### 3.3 `docs/spec/ref/diagnostics.json` 诊断码实现覆盖率（已清零 `pending`）
@@ -79,13 +79,21 @@
 
 - **状态**：**已闭合（Closed in Wave 20）**
 - **As-Is**：Stage-6 参考解释器（`gift-vm`）与 Rust-0 代码生成（`spine/passes/rust0_pass`）已完整覆盖集合字面量（`__list`/`__map`/`__set`）、经 `core_m0::verified_index` 边界核验的安全下标读写与 `break`/`continue` 有界循环控制；[examples/basics/00_hello_console.gift](examples/basics/00_hello_console.gift) 同步补充显式 Zone C `std.console.Console` 能力入口。
-- **保留诚实边界**：Wall 2 仍对非字面量动态循环界与未经 `core_m0::verified_index` 核验的裸下标保持失败关闭（`E-CGN-P1-UNSUPPORTED-LOOP-BOUND` 等），且内置 `58` 个 `std/*.gift`（`std.*`）模块（含 Wave 33 新增 `std.datetime`、`std.ulid`、`std.csv`、`std.json_patch`、`std.trace`、`std.cloudevents`、`std.http_link`、`std.unicode_guard` 与 58 模块 `StdBindingKind` 执行绑定表）中的 Zone C 外部端口在运行态须通过 Deno 风格 `--allow-*` 能力标志或显式宿主适配器授权，不得静默绕过 `port` 边界。Wave 32–34 日常开发工具链（`giftc new`/`init` 5 模板 + `.vscode`、`giftc watch` Salsa `GFI1` 增量、`giftc repl` 原子回滚 + 13 元命令、`giftc debug --dap` DAP 1.68 + `GFTREC01` 时间旅行 + VS Code `gift-dap`、4 级快速测试器 [scripts/test_fast.py](scripts/test_fast.py)）及 `examples/showcase/` 下 4 份 100% Gift 旗舰应用均严格遵循上述信任边界。
+- **保留诚实边界**：Wall 2 仍对非字面量动态循环界与未经 `core_m0::verified_index` 核验的裸下标保持失败关闭（`E-CGN-P1-UNSUPPORTED-LOOP-BOUND` 等），且内置 `58` 个 `std/*.gift`（`std.*`）模块（含 `std.datetime`、`std.ulid`、`std.csv`、`std.json_patch`、`std.trace`、`std.cloudevents`、`std.http_link`、`std.unicode_guard` 与 58 模块 `StdBindingKind` 执行绑定表）中的 Zone C 外部端口在运行态须通过 `giftc run` 真实强制执行的 Deno 风格 `--allow-*` 能力标志或显式 `impl <Name>Effect` 宿主适配器授权，不得静默绕过 `port` 边界。
 
 ### 3.6 MVS-2A 语义范式检查器接入 P-1 Stage 3（Wave 20 已闭合）
 
 - **状态**：**已闭合（Closed in Wave 20）**
 - **As-Is**：`analysis/dst/unified_paradigm_checker` 已补齐全部四项 P-1 IR 归一化视图（`Ok(x)` 与 `Outcome<...>` 统一、名义 `unit` 的 `i128` 擦除视图比较、泛型参数统一、以及有界循环外声明/循环内累加 `bind` 槽位识别），正式接入 P-1 Stage 3（`check_p1_program_to_thir`）。
 - **单一真源去重**：已移除 `spine/stages/spine_driver/surface_checks.rs` 中的临时重复兜底规则，消除 MVS-2A 约束双轨真相，正负两侧继续由 [examples/](examples/) 全量正例与 [tests/ui/fail/reject_immutable_rebind.gift](tests/ui/fail/reject_immutable_rebind.gift) 回归钉住。
+
+### 3.7 执行闭环、真实调试/REPL、国际标准升级与 `sota-wheels` CI 验证（已闭合）
+
+- **状态**：**已闭合（Closed / Implemented）**
+- **嵌入式 `std.*` 解析、VM 分派与 Rust-0 宿主适配器**：`surface_checks.rs` 与 `program_lower.rs` 已完成真实 `bind std.*` 内置标准库解析与链接；`gift-vm` 已落地 `VmOp::CallStdIntrinsic` 内建指令分派；Rust-0 代码生成已支持 `std.*` 发射与具体 `impl <Name>Effect` 宿主适配器；`giftc run` 对 Deno 风格 `--allow-*` 能力标志执行真实运行态拦截与授权校验。
+- **真实字节码调试与 REPL**：`giftc debug --dap` 已接入 `gift-vm::debug::VmSession` 真实字节码单步执行与 `K=256` 检查点时间旅行，并提供 Mode B 原生 `lldb-dap` / `gdb -i=dap` `GFTSPAN1` 源码映射代理；`giftc repl` 支持真实求值结果输出、真实 `:type` / `:ir` 检视与 `:save` / `:load` 绑定持久化；CLI 提供两级 `--help` / `--help-all` 视图。
+- **旗舰应用端到端核验与国际标准升级**：`examples/showcase/` 下全部 4 个 100% Gift 旗舰应用（`01_logfmt_cli`、`02_ledger_api_service`、`03_wasm_form_validator`、`04_embedded_pid_controller`）已在 `conformance_e2e.rs` 中经完整 `spine_p1_check_source` 核验；CI 已启用 `sota-wheels` 特性验证（`ciborium`、`rust_decimal`、`subtle`、`jsonwebtoken`、`rustls`、`jiff`）；标准库与编解码核已升级覆盖 `RFC 3339` 时区偏移、`ISO 8601` 时长、`RFC 9557` IXDTF、45+ `ISO 4217` 币种、`IEEE 1788` 区间除法与空区间、`BigInt`、`RFC 6902` `Move`/`Copy`/`Test`、多行 `RFC 4180` CSV、严格 `RFC 8259`/`7493` I-JSON、`SPDX`、`PURL` 与 `RFC 9839`；表层类型系统支持一等函数类型 `Fn(A) -> B`（`CstType`）；形式化证明库新增 `Gift69_CapabilityAndTimeTravel.lean`（总计 **70** 个 Lean 4 叶模块）。
+- **保留诚实边界**：`HB-01..08` 理论/物理边界、`v1.0.0` 前实验态线协议、外部 HSM/KMS 与 Sigstore/Rekor 托管边界以及 `DEL-03`（新证明模块需在安装 Lean `4.36.0` 的主机复核 `lake build`）均维持不变。
 
 ## 4. 关联权威文档
 

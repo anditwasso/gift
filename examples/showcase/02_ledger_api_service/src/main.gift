@@ -149,8 +149,10 @@ fn build_transfer_event(
 fn post_transfer(
   req: TransferRequest,
   trace: TraceParent,
+  journal_trace: TraceParent,
+  event_trace: TraceParent,
   time_rfc3339: Text,
-) -> Outcome<TransferReceipt, LedgerError> ! LedgerGateway {
+) -> Outcome<Int, LedgerError> ! LedgerGateway {
   bind checked = validate_transfer_request(req, trace)?
   bind computed_fee = (checked.amount.amount_minor * checked.fee_bps) / 10000
   bind net_credit = checked.amount.amount_minor - computed_fee
@@ -161,10 +163,17 @@ fn post_transfer(
     fee_minor: computed_fee,
     currency: checked.amount.currency,
   )
-  bind _journal_id = LedgerGateway.persist_journal(receipt, trace)?
-  bind event = build_transfer_event(receipt, time_rfc3339)
-  bind _published = LedgerGateway.publish_event(event, trace)?
-  Ok(receipt)
+  bind event_receipt = TransferReceipt(
+    tx_id: "tx-settled-event",
+    debited_minor: checked.amount.amount_minor,
+    credited_minor: net_credit,
+    fee_minor: computed_fee,
+    currency: checked.amount.currency,
+  )
+  bind _journal_id = LedgerGateway.persist_journal(receipt, journal_trace)?
+  bind event = build_transfer_event(event_receipt, time_rfc3339)
+  bind _published = LedgerGateway.publish_event(event, event_trace)?
+  Ok(net_credit)
 }
 
 fn main() -> Int {
@@ -189,6 +198,6 @@ fn main() -> Int {
       bind remaining = 100000 - valid_req.amount.amount_minor
       remaining + net + fee
     }
-    .Err(_) => 0
+    .Fail(_) => 0
   }
 }

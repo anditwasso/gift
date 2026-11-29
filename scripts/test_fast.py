@@ -32,6 +32,7 @@ TIER0_SKIP_FILTERS: tuple[str, ...] = (
 )
 
 DEFAULT_TIER1_CRATE = "gift-v1-frontend"
+SOTA_WHEELS_CRATES: tuple[str, ...] = ("gift-codec", "gift-numerics", "gift-security")
 
 
 def _has_nextest() -> bool:
@@ -171,23 +172,68 @@ def _build_tier3_commands(
     return [cmd]
 
 
-def build_commands(
-    tier: int,
-    crate: Optional[str],
+def _build_sota_wheels_commands(
     jobs: Optional[int],
     use_nextest: bool,
     extra: Sequence[str],
 ) -> List[List[str]]:
-    if tier == 0:
-        return _build_tier0_commands(crate, jobs, use_nextest, extra)
-    if tier == 1:
+    base = _base_cargo_args(jobs)
+    pkg_args: List[str] = []
+    for pkg in SOTA_WHEELS_CRATES:
+        pkg_args.extend(["-p", pkg])
+    if use_nextest:
+        cmd = [
+            "cargo",
+            "nextest",
+            "run",
+            *pkg_args,
+            "--features",
+            "sota-wheels",
+            *base,
+            *extra,
+        ]
+        return [cmd]
+
+    cmd = [
+        "cargo",
+        "test",
+        *pkg_args,
+        "--features",
+        "sota-wheels",
+        *base,
+    ]
+    if extra:
+        cmd.extend(["--", *extra])
+    return [cmd]
+
+
+def build_commands(
+    tier: Optional[int],
+    crate: Optional[str],
+    jobs: Optional[int],
+    use_nextest: bool,
+    extra: Sequence[str],
+    sota_wheels: bool = False,
+) -> List[List[str]]:
+    if sota_wheels and tier is None:
+        return _build_sota_wheels_commands(jobs, use_nextest, extra)
+
+    effective_tier = 0 if tier is None else tier
+    if effective_tier == 0:
+        cmds = _build_tier0_commands(crate, jobs, use_nextest, extra)
+    elif effective_tier == 1:
         target_crate = crate or DEFAULT_TIER1_CRATE
-        return _build_tier1_commands(target_crate, jobs, use_nextest, extra)
-    if tier == 2:
-        return _build_tier2_commands(jobs, use_nextest, extra)
-    if tier == 3:
-        return _build_tier3_commands(jobs, use_nextest, extra)
-    raise ValueError(f"unsupported tier: {tier}")
+        cmds = _build_tier1_commands(target_crate, jobs, use_nextest, extra)
+    elif effective_tier == 2:
+        cmds = _build_tier2_commands(jobs, use_nextest, extra)
+    elif effective_tier == 3:
+        cmds = _build_tier3_commands(jobs, use_nextest, extra)
+    else:
+        raise ValueError(f"unsupported tier: {effective_tier}")
+
+    if sota_wheels:
+        cmds.extend(_build_sota_wheels_commands(jobs, use_nextest, extra))
+    return cmds
 
 
 def run_commands(commands: Sequence[Sequence[str]], dry_run: bool) -> int:
@@ -229,8 +275,13 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         "--tier",
         type=int,
         choices=(0, 1, 2, 3),
-        default=0,
+        default=None,
         help="Execution tier: 0=pure unit, 1=crate clippy+lib, 2=workspace fast, 3=full+ignored.",
+    )
+    parser.add_argument(
+        "--sota-wheels",
+        action="store_true",
+        help="Run sota-wheels bridge tests (gift-codec, gift-numerics, gift-security); combinable with --tier 2 or --tier 3.",
     )
     parser.add_argument(
         "--crate",
@@ -272,6 +323,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         jobs=args.jobs,
         use_nextest=use_nextest,
         extra=args.extra,
+        sota_wheels=args.sota_wheels,
     )
     return run_commands(commands, dry_run=args.dry_run)
 

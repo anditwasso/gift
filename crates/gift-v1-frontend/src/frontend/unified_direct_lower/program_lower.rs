@@ -216,6 +216,17 @@ fn lower_cst_type_to_core(ty: &CstType, depth: usize) -> Result<crate::Type, Str
                 lower_cst_type_to_core(val, depth + 1)?,
             ],
         }),
+        CstType::Fn { params, ret, .. } => {
+            let mut args = Vec::with_capacity(params.len().saturating_add(1));
+            for param in params {
+                args.push(lower_cst_type_to_core(param, depth + 1)?);
+            }
+            args.push(lower_cst_type_to_core(ret, depth + 1)?);
+            Ok(crate::Type::Generic {
+                name: "Fn".to_string(),
+                args,
+            })
+        }
         CstType::Named { name, args, .. } => {
             if args.is_empty() {
                 Ok(parse_core_type_str(name))
@@ -1994,8 +2005,172 @@ fn lift_core_block_tail_to_outcome(block: &mut crate::Block) {
     }
 }
 
+/// Resolves a `bind std.<mod>` or `bind std.<mod>.<Sym>` path to its canonical static module name.
+fn resolve_canonical_std_module(bind_path: &str) -> Option<&'static str> {
+    let mut segs = bind_path.trim().split('.');
+    if segs.next()? != "std" {
+        return None;
+    }
+    let mod_seg = segs.next()?;
+    if mod_seg.is_empty()
+        || !mod_seg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let candidate = format!("std.{mod_seg}");
+    crate::std_prelude_registry::CANONICAL_STD_MODULES
+        .iter()
+        .chain(crate::std_prelude_registry::HELPER_STD_MODULES.iter())
+        .chain(crate::std_prelude_registry::CORE_KERNEL_STD_MODULES.iter())
+        .copied()
+        .find(|&m| m == candidate.as_str())
+}
+
+/// Merges non-conflicting records, enums, ports (effects), and functions from an embedded
+/// `std/*.gift` program into `target`, preserving all user-defined declarations.
+fn merge_std_program_non_conflicting(target: &mut crate::Program, std_prog: crate::Program) {
+    let mut existing_records: BTreeSet<String> =
+        target.records.iter().map(|r| r.name.clone()).collect();
+    for rec in std_prog.records {
+        if existing_records.insert(rec.name.clone()) {
+            target.records.push(rec);
+        }
+    }
+
+    let mut existing_enums: BTreeSet<String> =
+        target.enums.iter().map(|e| e.name.clone()).collect();
+    for en in std_prog.enums {
+        if existing_enums.insert(en.name.clone()) {
+            target.enums.push(en);
+        }
+    }
+
+    let mut existing_effects: BTreeSet<String> =
+        target.effects.iter().map(|eff| eff.name.clone()).collect();
+    for eff in std_prog.effects {
+        if existing_effects.insert(eff.name.clone()) {
+            target.effects.push(eff);
+        }
+    }
+
+    let mut referenced_fns: BTreeSet<String> = BTreeSet::new();
+    for f in &target.functions {
+        collect_called_fn_names_block(&f.body, &mut referenced_fns);
+    }
+    let mut existing_fns: BTreeSet<String> =
+        target.functions.iter().map(|f| f.name.clone()).collect();
+    let mut remaining = std_prog.functions;
+    loop {
+        let mut progressed = false;
+        let mut next_remaining = Vec::new();
+        for func in remaining {
+            if referenced_fns.contains(&func.name) && existing_fns.insert(func.name.clone()) {
+                collect_called_fn_names_block(&func.body, &mut referenced_fns);
+                target.functions.push(func);
+                progressed = true;
+            } else {
+                next_remaining.push(func);
+            }
+        }
+        remaining = next_remaining;
+        if !progressed {
+            break;
+        }
+    }
+}
+
+fn collect_called_fn_names_block(block: &crate::Block, out: &mut BTreeSet<String>) {
+    for stmt in &block.stmts {
+        match stmt {
+            crate::Stmt::Let { value, .. }
+            | crate::Stmt::Var { value, .. }
+            | crate::Stmt::Assign { value, .. }
+            | crate::Stmt::Return { value, .. }
+            | crate::Stmt::Expr { expr: value, .. } => {
+                collect_called_fn_names_expr(value, out);
+            }
+            crate::Stmt::For {
+                start, end, body, ..
+            } => {
+                collect_called_fn_names_expr(start, out);
+                collect_called_fn_names_expr(end, out);
+                collect_called_fn_names_block(body, out);
+            }
+        }
+    }
+    if let Some(tail) = &block.tail {
+        collect_called_fn_names_expr(tail, out);
+    }
+}
+
+fn collect_called_fn_names_expr(expr: &crate::Expr, out: &mut BTreeSet<String>) {
+    match expr {
+        crate::Expr::Call { name, args } => {
+            out.insert(name.clone());
+            if let Some(short) = name.rsplit('.').next() {
+                out.insert(short.to_string());
+            }
+            for a in args {
+                collect_called_fn_names_expr(a, out);
+            }
+        }
+        crate::Expr::BinOp { lhs, rhs, .. } => {
+            collect_called_fn_names_expr(lhs, out);
+            collect_called_fn_names_expr(rhs, out);
+        }
+        crate::Expr::UnaryNeg(inner)
+        | crate::Expr::UnaryNot(inner)
+        | crate::Expr::FieldAccess { target: inner, .. } => {
+            collect_called_fn_names_expr(inner, out);
+        }
+        crate::Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            collect_called_fn_names_expr(cond, out);
+            collect_called_fn_names_expr(then_expr, out);
+            collect_called_fn_names_expr(else_expr, out);
+        }
+        crate::Expr::Match { scrutinee, arms } => {
+            collect_called_fn_names_expr(scrutinee, out);
+            for arm in arms {
+                collect_called_fn_names_expr(&arm.body, out);
+            }
+        }
+        crate::Expr::Block(b) => collect_called_fn_names_block(b, out),
+        crate::Expr::RecordLit { fields, .. } => {
+            for (_, v) in fields {
+                collect_called_fn_names_expr(v, out);
+            }
+        }
+        crate::Expr::Perform { args, .. } => {
+            for a in args {
+                collect_called_fn_names_expr(a, out);
+            }
+        }
+        crate::Expr::IntLit(_)
+        | crate::Expr::DecimalLit { .. }
+        | crate::Expr::DurationLit { .. }
+        | crate::Expr::BoolLit(_)
+        | crate::Expr::StrLit(_)
+        | crate::Expr::Var(_)
+        | crate::Expr::EnumVariant { .. } => {}
+    }
+}
+
 /// Directly lowers a P-1 `CstProgram` into canonical `crate::Program` IR (records, enums, functions, effects, and state-machine invariants).
 pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<String>> {
+    let mut visited_std: BTreeSet<&'static str> = BTreeSet::new();
+    lower_cst_to_program_with_visited(cst, &mut visited_std)
+}
+
+fn lower_cst_to_program_with_visited(
+    cst: &CstProgram,
+    visited_std: &mut BTreeSet<&'static str>,
+) -> Result<crate::Program, Vec<String>> {
     if !cst.diagnostics.is_empty() {
         let errs = cst
             .diagnostics
@@ -2024,21 +2199,28 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
         designs: Vec::new(),
         functions: Vec::new(),
     };
+    let mut pending_std_mods: Vec<&'static str> = Vec::new();
 
     for item in &cst.items {
         match item {
             CstItem::Type(t) => {
                 let span = to_core_span(t.span);
+                let data_fields: Vec<&(String, String)> = t
+                    .fields
+                    .iter()
+                    .filter(|(fname, _)| {
+                        !matches!(fname.as_str(), "always" | "keep" | "never" | "fn")
+                    })
+                    .collect();
                 if !t.variants.is_empty() {
                     program.enums.push(crate::EnumDecl {
                         name: t.name.clone(),
                         variants: t.variants.clone(),
                         span,
                     });
-                } else if !t.fields.is_empty() {
-                    let fields = t
-                        .fields
-                        .iter()
+                } else if !data_fields.is_empty() {
+                    let fields = data_fields
+                        .into_iter()
                         .map(|(fname, fty)| {
                             let resolved_ty = if is_omitted_type_str(fty) {
                                 hir_type_to_core_type(&infer_omitted_hir_type(
@@ -2411,7 +2593,21 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
             }
             CstItem::TopBind(b) => {
                 let span = to_core_span(b.span);
-                if let Pattern::Ident(const_name, _) = &b.pattern {
+                if let Pattern::Construct {
+                    fields,
+                    has_rest: false,
+                    ..
+                } = &b.pattern
+                    && fields.is_empty()
+                    && let Expr::Ident {
+                        name: bind_path, ..
+                    } = &b.value
+                    && let Some(std_mod) = resolve_canonical_std_module(bind_path)
+                {
+                    if visited_std.insert(std_mod) {
+                        pending_std_mods.push(std_mod);
+                    }
+                } else if let Pattern::Ident(const_name, _) = &b.pattern {
                     program.functions.push(crate::FnDecl {
                         name: format!("__const_{const_name}"),
                         type_params: Vec::new(),
@@ -2429,6 +2625,16 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
                     });
                 }
             }
+        }
+    }
+
+    let frontend = crate::canonical_ir::P1CanonicalFrontend::new();
+    for std_mod in pending_std_mods {
+        if let Some(std_src) = crate::std_prelude_registry::embedded_std_source(std_mod)
+            && let Ok(std_cst) = frontend.parse_p1_cst(std_src)
+            && let Ok(std_prog) = lower_cst_to_program_with_visited(&std_cst, visited_std)
+        {
+            merge_std_program_non_conflicting(&mut program, std_prog);
         }
     }
 

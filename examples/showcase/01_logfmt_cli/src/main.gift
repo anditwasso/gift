@@ -118,6 +118,16 @@ fn should_emit_record(rec: LogRecord, min_level: LogLevel) -> Bool {
   severity_rank(rec.level) >= severity_rank(min_level)
 }
 
+fn emit_console_line(line: Text) -> Outcome<(), LogCliError> ! Console {
+  bind write_res = within 100ms {
+    Console.write_line(line)
+  }
+  match write_res {
+    .Ok(_) => Ok(())
+    .Err(_) => Err(.ConsoleIoFailed(detail: "console write failed"))
+  }
+}
+
 fn run_log_pipeline(
   raw_path: Text,
   segments: Int,
@@ -136,9 +146,7 @@ fn run_log_pipeline(
   }
   bind cols = validate_csv_row_schema(5, 5, csv_budget)?
 
-  bind _ = within 100ms {
-    Console.write_line(format_csv_header())
-  }?
+  bind _ = emit_console_line(format_csv_header())?
 
   bind rec_ok = LogRecord(
     timestamp_ms: 1732800000000,
@@ -157,15 +165,11 @@ fn run_log_pipeline(
 
   bind emitted_count = 0
   when should_emit_record(rec_ok, min_level) {
-    bind _ = within 100ms {
-      Console.write_line("1732800000000,INFO,gateway,200,14")
-    }?
+    bind _ = emit_console_line("1732800000000,INFO,gateway,200,14")?
     emitted_count += 1
   }
   when should_emit_record(rec_err, min_level) {
-    bind _ = within 100ms {
-      Console.write_line("1732800001250,ERROR,ledger,503,412")
-    }?
+    bind _ = emit_console_line("1732800001250,ERROR,ledger,503,412")?
     emitted_count += 1
   }
 

@@ -533,3 +533,89 @@ fn synthesizes_closed_internal_error_union_without_from_glue() {
     assert!(!artifact.lib_rs.contains("#[non_exhaustive]"));
     assert!(artifact.hot_path_zero_alloc);
 }
+#[test]
+fn resolves_dotted_std_calls_via_std_bindings_and_embedded_std_source() {
+    use crate::{Expr, Stmt};
+
+    let src = r#"
+        fn join_outcome_rank(left_rank: Int, right_rank: Int) -> Int {
+            if left_rank >= right_rank {
+                left_rank
+            } else {
+                right_rank
+            }
+        }
+
+        fn call_std_helpers(a: Int, b: Int) -> Int {
+            let linked: Int = placeholder_core(a, b);
+            let helper: Int = placeholder_math(a);
+            linked +? helper
+        }
+    "#;
+
+    let mut prog = crate::parse(src).expect("valid Gift program with std call placeholders");
+    if let Some(caller) = prog.functions.get_mut(1) {
+        for stmt in &mut caller.body.stmts {
+            if let Stmt::Let {
+                value: Expr::Call { name, .. },
+                ..
+            } = stmt
+            {
+                if name == "placeholder_core" {
+                    *name = String::from("std.core.join_outcome_rank");
+                } else if name == "placeholder_math" {
+                    *name = String::from("std.math.abs_int");
+                }
+            }
+        }
+    }
+
+    let artifact = emit_program_rust0("gift_std_binding_emit", &prog)
+        .expect("dotted std.* calls must resolve cleanly via lookup_std_binding");
+
+    assert!(artifact.lib_rs.starts_with("#![forbid(unsafe_code)]"));
+    assert!(
+        artifact
+            .lib_rs
+            .contains("let linked: i128 = join_outcome_rank(a, b);"),
+        "linked embedded std.core fn must emit unqualified lowered name; got:
+{}",
+        artifact.lib_rs
+    );
+    assert!(
+        artifact
+            .lib_rs
+            .contains("let helper: i128 = gift_std_math::abs_int(a);"),
+        "unlinked std.math fn must emit gift_std_<mod>::<fn> path; got:
+{}",
+        artifact.lib_rs
+    );
+    assert!(!artifact.lib_rs.contains("std.core."));
+    assert!(!artifact.lib_rs.contains("std.math."));
+
+    // Unknown std module must still be rejected cleanly.
+    let mut bad_mod_prog = prog.clone();
+    if let Some(caller) = bad_mod_prog.functions.get_mut(1)
+        && let Some(Stmt::Let {
+            value: Expr::Call { name, .. },
+            ..
+        }) = caller.body.stmts.get_mut(1)
+    {
+        *name = String::from("std.nonexistent.foo");
+    }
+    assert!(emit_program_rust0("gift_std_bad_mod", &bad_mod_prog).is_err());
+
+    // Rust 2024 reserved keyword as std fn segment must still be rejected.
+    let mut bad_kw_prog = prog;
+    if let Some(caller) = bad_kw_prog.functions.get_mut(1)
+        && let Some(Stmt::Let {
+            value: Expr::Call { name, .. },
+            ..
+        }) = caller.body.stmts.get_mut(1)
+    {
+        *name = String::from("std.math.gen");
+    }
+    let kw_err = emit_program_rust0("gift_std_bad_kw", &bad_kw_prog)
+        .expect_err("std callee named `gen` must be rejected");
+    assert!(kw_err.contains("Rust 2024 keyword"));
+}

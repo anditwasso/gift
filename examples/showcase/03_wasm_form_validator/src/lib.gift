@@ -88,14 +88,14 @@ fn validate_webhook_url(
   has_bad_percent: Bool,
   require_https: Bool,
 ) -> Outcome<Int, FormError> {
+  bind is_https = scheme == "https"
   check scheme != "" else .InvalidWebhookUrl(detail: "missing scheme")
   check host != "" else .InvalidWebhookUrl(detail: "missing host")
-  check !require_https || scheme == "https" else .InsecureScheme(scheme: scheme)
+  check !require_https || is_https else .InsecureScheme(scheme: scheme)
   check std.uri.is_valid_uri_port(port_num) else .InvalidPortNumber(port_num: port_num)
-  check !has_traversal else .InvalidWebhookUrl(detail: path)
-  check !has_bad_percent else .InvalidWebhookUrl(detail: path)
+  check !has_traversal && !has_bad_percent else .InvalidWebhookUrl(detail: path)
   when port_num == 0 {
-    when scheme == "https" {
+    when is_https {
       Ok(443)
     } else {
       Ok(80)

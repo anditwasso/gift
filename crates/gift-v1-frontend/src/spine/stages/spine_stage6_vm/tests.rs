@@ -985,3 +985,76 @@ fn test_vm_deterministic_console_stdout_and_stderr_capture() {
     assert!(empty_p1.stdout_lines.is_empty());
     assert!(empty_p1.stderr_lines.is_empty());
 }
+
+#[test]
+fn spine_vm_lowers_and_executes_std_intrinsics_with_fuel_accounting() {
+    let make_call_prog = |callee: &str, args: Vec<Expr>| {
+        let span = crate::Span::new(0, 0, 1, 1);
+        Program {
+            module: None,
+            uses: Vec::new(),
+            records: Vec::new(),
+            enums: Vec::new(),
+            specs: Vec::new(),
+            effects: Vec::new(),
+            designs: Vec::new(),
+            functions: vec![FnDecl {
+                name: "main".to_string(),
+                type_params: Vec::new(),
+                params: Vec::new(),
+                ret_ty: crate::Type::Bool,
+                effects: BTreeSet::new(),
+                body: Block {
+                    stmts: Vec::new(),
+                    tail: Some(Box::new(Expr::Call {
+                        name: callee.to_string(),
+                        args,
+                    })),
+                    span,
+                },
+                span,
+            }],
+        }
+    };
+
+    // 1. std.datetime.is_leap_year(2024) -> true
+    let leap_prog = make_call_prog("std.datetime.is_leap_year", vec![Expr::IntLit(2024)]);
+    let leap_compiled =
+        compile_program_to_vm(&leap_prog, "main").expect("compile std.datetime.is_leap_year");
+    assert!(leap_compiled.ops.contains(&VmOp::CallStdIntrinsic {
+        module: "std.datetime".to_string(),
+        func: "is_leap_year".to_string(),
+        arity: 1,
+    }));
+    let leap_run =
+        run_program_on_vm(&leap_prog, "main", None).expect("execute std.datetime.is_leap_year");
+    assert_eq!(leap_run.value, VmVal::Bool(true));
+    assert!(leap_run.fuel_used > 0);
+
+    // 2. std.uri.is_valid_uri_port(443) -> true
+    let uri_prog = make_call_prog("std.uri.is_valid_uri_port", vec![Expr::IntLit(443)]);
+    let uri_run =
+        run_program_on_vm(&uri_prog, "main", None).expect("execute std.uri.is_valid_uri_port");
+    assert_eq!(uri_run.value, VmVal::Bool(true));
+    assert!(uri_run.fuel_used > 0);
+
+    // 3. std.unicode_guard.is_bidi_control_scalar(0x202E) -> true
+    let bidi_prog = make_call_prog(
+        "std.unicode_guard.is_bidi_control_scalar",
+        vec![Expr::IntLit(0x202E)],
+    );
+    let bidi_run = run_program_on_vm(&bidi_prog, "main", None)
+        .expect("execute std.unicode_guard.is_bidi_control_scalar");
+    assert_eq!(bidi_run.value, VmVal::Bool(true));
+    assert!(bidi_run.fuel_used > 0);
+
+    // 4. std.interval.interval_contains(10, 20, 15) -> true
+    let iv_prog = make_call_prog(
+        "std.interval.interval_contains",
+        vec![Expr::IntLit(10), Expr::IntLit(20), Expr::IntLit(15)],
+    );
+    let iv_run =
+        run_program_on_vm(&iv_prog, "main", None).expect("execute std.interval.interval_contains");
+    assert_eq!(iv_run.value, VmVal::Bool(true));
+    assert!(iv_run.fuel_used > 0);
+}

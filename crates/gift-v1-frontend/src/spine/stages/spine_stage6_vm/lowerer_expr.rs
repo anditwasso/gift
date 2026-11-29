@@ -246,6 +246,17 @@ impl<'a> VmLowerer<'a> {
                     "continue" => return self.lower_loop_continue(),
                     _ => {}
                 }
+                if let Some((module, func)) = self.resolve_std_intrinsic(name) {
+                    for arg in args {
+                        self.lower_expr(arg)?;
+                    }
+                    self.builder.emit(VmOp::CallStdIntrinsic {
+                        module,
+                        func,
+                        arity: args.len(),
+                    });
+                    return Ok(true);
+                }
                 self.lower_helper_call(name, args)?;
                 Ok(true)
             }
@@ -396,6 +407,36 @@ impl<'a> VmLowerer<'a> {
                 }
                 BlockOutcome::Diverged => Ok(false),
             },
+        }
+    }
+
+    fn resolve_std_intrinsic(&self, name: &str) -> Option<(String, String)> {
+        use crate::std_prelude_registry::STD_FN_SIGNATURES;
+        use crate::std_prelude_registry::std_bindings::{StdBindingKind, lookup_std_binding};
+
+        if name.starts_with("std.") {
+            let (module, func) = name.rsplit_once('.')?;
+            if module.starts_with("std.")
+                && !func.is_empty()
+                && lookup_std_binding(module)
+                    .is_some_and(|b| b.kind == StdBindingKind::RustCrateIntrinsic)
+            {
+                return Some((module.to_string(), func.to_string()));
+            }
+            return None;
+        }
+        if self.fn_map.contains_key(name) {
+            return None;
+        }
+        let sig = STD_FN_SIGNATURES
+            .iter()
+            .find(|sig| sig.name == name && sig.required_effect == "Pure")?;
+        if lookup_std_binding(sig.module)
+            .is_some_and(|b| b.kind == StdBindingKind::RustCrateIntrinsic)
+        {
+            Some((sig.module.to_string(), sig.name.to_string()))
+        } else {
+            None
         }
     }
 

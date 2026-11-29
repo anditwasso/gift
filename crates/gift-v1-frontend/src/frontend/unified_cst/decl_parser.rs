@@ -1005,24 +1005,50 @@ impl<'a> Parser<'a> {
         let mut ty = match self.peek_kind() {
             TokenKind::Ident => {
                 let tok = self.bump();
-                let mut end_span = tok.span;
-                let mut args = Vec::new();
-                if self.peek_kind() == TokenKind::Lt {
+                if tok.lexeme == "Fn" && self.peek_kind() == TokenKind::LParen {
                     self.bump();
-                    while self.peek_kind() != TokenKind::Gt && self.peek_kind() != TokenKind::Eof {
-                        args.push(self.parse_type()?);
+                    let mut params = Vec::new();
+                    while self.peek_kind() != TokenKind::RParen
+                        && self.peek_kind() != TokenKind::Eof
+                    {
+                        params.push(self.parse_type()?);
                         if self.peek_kind() == TokenKind::Comma {
                             self.bump();
                         } else {
                             break;
                         }
                     }
-                    end_span = self.expect_token(TokenKind::Gt, "`>`")?.span;
-                }
-                CstType::Named {
-                    name: tok.lexeme.clone(),
-                    args,
-                    span: tok.span.merge(end_span),
+                    let _close = self.expect_token(TokenKind::RParen, "`)`")?;
+                    let _arrow = self.expect_token(TokenKind::Arrow, "`->`")?;
+                    let ret = self.parse_type()?;
+                    let end_span = ret.span();
+                    CstType::Fn {
+                        params,
+                        ret: Box::new(ret),
+                        span: tok.span.merge(end_span),
+                    }
+                } else {
+                    let mut end_span = tok.span;
+                    let mut args = Vec::new();
+                    if self.peek_kind() == TokenKind::Lt {
+                        self.bump();
+                        while self.peek_kind() != TokenKind::Gt
+                            && self.peek_kind() != TokenKind::Eof
+                        {
+                            args.push(self.parse_type()?);
+                            if self.peek_kind() == TokenKind::Comma {
+                                self.bump();
+                            } else {
+                                break;
+                            }
+                        }
+                        end_span = self.expect_token(TokenKind::Gt, "`>`")?.span;
+                    }
+                    CstType::Named {
+                        name: tok.lexeme.clone(),
+                        args,
+                        span: tok.span.merge(end_span),
+                    }
                 }
             }
             TokenKind::LBracket => {

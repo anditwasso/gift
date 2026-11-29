@@ -45,36 +45,151 @@ pub enum RoundingMode {
     AwayFromZero,
 }
 
-/// ISO 4217 currency codes with canonical minor-unit exponents.
+/// ISO 4217 active currency codes with canonical minor-unit exponents and numeric codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CurrencyCode {
-    /// United States Dollar (minor unit exponent 2).
+    /// United States Dollar (`USD`, ISO 4217 numeric `840`, minor-unit exponent `2`).
     Usd,
-    /// Euro (minor unit exponent 2).
+    /// Euro (`EUR`, ISO 4217 numeric `978`, minor-unit exponent `2`).
     Eur,
-    /// British Pound Sterling (minor unit exponent 2).
+    /// British Pound Sterling (`GBP`, ISO 4217 numeric `826`, minor-unit exponent `2`).
     Gbp,
-    /// Japanese Yen (minor unit exponent 0).
+    /// Japanese Yen (`JPY`, ISO 4217 numeric `392`, minor-unit exponent `0`).
     Jpy,
-    /// Chinese Yuan Renminbi (minor unit exponent 2).
+    /// Chinese Yuan Renminbi (`CNY`, ISO 4217 numeric `156`, minor-unit exponent `2`).
     Cny,
-    /// Swiss Franc (minor unit exponent 2).
+    /// Swiss Franc (`CHF`, ISO 4217 numeric `756`, minor-unit exponent `2`).
     Chf,
-    /// Singapore Dollar (minor unit exponent 2).
-    Sgd,
-    /// Hong Kong Dollar (minor unit exponent 2).
-    Hkd,
-    /// Canadian Dollar (minor unit exponent 2).
+    /// Canadian Dollar (`CAD`, ISO 4217 numeric `124`, minor-unit exponent `2`).
     Cad,
-    /// Australian Dollar (minor unit exponent 2).
+    /// Australian Dollar (`AUD`, ISO 4217 numeric `036`, minor-unit exponent `2`).
     Aud,
-    /// Kuwaiti Dinar (minor unit exponent 3).
+    /// New Zealand Dollar (`NZD`, ISO 4217 numeric `554`, minor-unit exponent `2`).
+    Nzd,
+    /// Hong Kong Dollar (`HKD`, ISO 4217 numeric `344`, minor-unit exponent `2`).
+    Hkd,
+    /// Singapore Dollar (`SGD`, ISO 4217 numeric `702`, minor-unit exponent `2`).
+    Sgd,
+    /// South Korean Won (`KRW`, ISO 4217 numeric `410`, minor-unit exponent `0`).
+    Krw,
+    /// Indian Rupee (`INR`, ISO 4217 numeric `356`, minor-unit exponent `2`).
+    Inr,
+    /// Brazilian Real (`BRL`, ISO 4217 numeric `986`, minor-unit exponent `2`).
+    Brl,
+    /// Mexican Peso (`MXN`, ISO 4217 numeric `484`, minor-unit exponent `2`).
+    Mxn,
+    /// South African Rand (`ZAR`, ISO 4217 numeric `710`, minor-unit exponent `2`).
+    Zar,
+    /// Swedish Krona (`SEK`, ISO 4217 numeric `752`, minor-unit exponent `2`).
+    Sek,
+    /// Norwegian Krone (`NOK`, ISO 4217 numeric `578`, minor-unit exponent `2`).
+    Nok,
+    /// Danish Krone (`DKK`, ISO 4217 numeric `208`, minor-unit exponent `2`).
+    Dkk,
+    /// Polish Zloty (`PLN`, ISO 4217 numeric `985`, minor-unit exponent `2`).
+    Pln,
+    /// Czech Koruna (`CZK`, ISO 4217 numeric `203`, minor-unit exponent `2`).
+    Czk,
+    /// Hungarian Forint (`HUF`, ISO 4217 numeric `348`, minor-unit exponent `2`).
+    Huf,
+    /// Turkish Lira (`TRY`, ISO 4217 numeric `949`, minor-unit exponent `2`).
+    Try,
+    /// Israeli New Shekel (`ILS`, ISO 4217 numeric `376`, minor-unit exponent `2`).
+    Ils,
+    /// United Arab Emirates Dirham (`AED`, ISO 4217 numeric `784`, minor-unit exponent `2`).
+    Aed,
+    /// Saudi Riyal (`SAR`, ISO 4217 numeric `682`, minor-unit exponent `2`).
+    Sar,
+    /// Qatari Riyal (`QAR`, ISO 4217 numeric `634`, minor-unit exponent `2`).
+    Qar,
+    /// Kuwaiti Dinar (`KWD`, ISO 4217 numeric `414`, minor-unit exponent `3`).
     Kwd,
-    /// Bahraini Dinar (minor unit exponent 3).
+    /// Bahraini Dinar (`BHD`, ISO 4217 numeric `048`, minor-unit exponent `3`).
     Bhd,
+    /// Omani Rial (`OMR`, ISO 4217 numeric `512`, minor-unit exponent `3`).
+    Omr,
+    /// Jordanian Dinar (`JOD`, ISO 4217 numeric `400`, minor-unit exponent `3`).
+    Jod,
+    /// New Taiwan Dollar (`TWD`, ISO 4217 numeric `901`, minor-unit exponent `2`).
+    Twd,
+    /// Thai Baht (`THB`, ISO 4217 numeric `764`, minor-unit exponent `2`).
+    Thb,
+    /// Malaysian Ringgit (`MYR`, ISO 4217 numeric `458`, minor-unit exponent `2`).
+    Myr,
+    /// Indonesian Rupiah (`IDR`, ISO 4217 numeric `360`, minor-unit exponent `2`).
+    Idr,
+    /// Philippine Peso (`PHP`, ISO 4217 numeric `608`, minor-unit exponent `2`).
+    Php,
+    /// Vietnamese Dong (`VND`, ISO 4217 numeric `704`, minor-unit exponent `0`).
+    Vnd,
+    /// Chilean Peso (`CLP`, ISO 4217 numeric `152`, minor-unit exponent `0`).
+    Clp,
+    /// Colombian Peso (`COP`, ISO 4217 numeric `170`, minor-unit exponent `2`).
+    Cop,
+    /// Peruvian Sol (`PEN`, ISO 4217 numeric `604`, minor-unit exponent `2`).
+    Pen,
+    /// Argentine Peso (`ARS`, ISO 4217 numeric `032`, minor-unit exponent `2`).
+    Ars,
+    /// Nigerian Naira (`NGN`, ISO 4217 numeric `566`, minor-unit exponent `2`).
+    Ngn,
+    /// Egyptian Pound (`EGP`, ISO 4217 numeric `818`, minor-unit exponent `2`).
+    Egp,
+    /// Pakistani Rupee (`PKR`, ISO 4217 numeric `586`, minor-unit exponent `2`).
+    Pkr,
+    /// Bangladeshi Taka (`BDT`, ISO 4217 numeric `050`, minor-unit exponent `2`).
+    Bdt,
 }
 
 impl CurrencyCode {
+    /// Canonical slice of all 45 active ISO 4217 currencies in this table.
+    pub const ALL: &'static [Self] = &[
+        Self::Usd,
+        Self::Eur,
+        Self::Gbp,
+        Self::Jpy,
+        Self::Cny,
+        Self::Chf,
+        Self::Cad,
+        Self::Aud,
+        Self::Nzd,
+        Self::Hkd,
+        Self::Sgd,
+        Self::Krw,
+        Self::Inr,
+        Self::Brl,
+        Self::Mxn,
+        Self::Zar,
+        Self::Sek,
+        Self::Nok,
+        Self::Dkk,
+        Self::Pln,
+        Self::Czk,
+        Self::Huf,
+        Self::Try,
+        Self::Ils,
+        Self::Aed,
+        Self::Sar,
+        Self::Qar,
+        Self::Kwd,
+        Self::Bhd,
+        Self::Omr,
+        Self::Jod,
+        Self::Twd,
+        Self::Thb,
+        Self::Myr,
+        Self::Idr,
+        Self::Php,
+        Self::Vnd,
+        Self::Clp,
+        Self::Cop,
+        Self::Pen,
+        Self::Ars,
+        Self::Ngn,
+        Self::Egp,
+        Self::Pkr,
+        Self::Bdt,
+    ];
+
     /// Returns the uppercase 3-letter ISO 4217 alphabetic code.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -85,12 +200,97 @@ impl CurrencyCode {
             Self::Jpy => "JPY",
             Self::Cny => "CNY",
             Self::Chf => "CHF",
-            Self::Sgd => "SGD",
-            Self::Hkd => "HKD",
             Self::Cad => "CAD",
             Self::Aud => "AUD",
+            Self::Nzd => "NZD",
+            Self::Hkd => "HKD",
+            Self::Sgd => "SGD",
+            Self::Krw => "KRW",
+            Self::Inr => "INR",
+            Self::Brl => "BRL",
+            Self::Mxn => "MXN",
+            Self::Zar => "ZAR",
+            Self::Sek => "SEK",
+            Self::Nok => "NOK",
+            Self::Dkk => "DKK",
+            Self::Pln => "PLN",
+            Self::Czk => "CZK",
+            Self::Huf => "HUF",
+            Self::Try => "TRY",
+            Self::Ils => "ILS",
+            Self::Aed => "AED",
+            Self::Sar => "SAR",
+            Self::Qar => "QAR",
             Self::Kwd => "KWD",
             Self::Bhd => "BHD",
+            Self::Omr => "OMR",
+            Self::Jod => "JOD",
+            Self::Twd => "TWD",
+            Self::Thb => "THB",
+            Self::Myr => "MYR",
+            Self::Idr => "IDR",
+            Self::Php => "PHP",
+            Self::Vnd => "VND",
+            Self::Clp => "CLP",
+            Self::Cop => "COP",
+            Self::Pen => "PEN",
+            Self::Ars => "ARS",
+            Self::Ngn => "NGN",
+            Self::Egp => "EGP",
+            Self::Pkr => "PKR",
+            Self::Bdt => "BDT",
+        }
+    }
+
+    /// Returns the ISO 4217 3-digit numeric currency code.
+    #[must_use]
+    pub const fn numeric_code(&self) -> u16 {
+        match self {
+            Self::Usd => 840,
+            Self::Eur => 978,
+            Self::Gbp => 826,
+            Self::Jpy => 392,
+            Self::Cny => 156,
+            Self::Chf => 756,
+            Self::Cad => 124,
+            Self::Aud => 36,
+            Self::Nzd => 554,
+            Self::Hkd => 344,
+            Self::Sgd => 702,
+            Self::Krw => 410,
+            Self::Inr => 356,
+            Self::Brl => 986,
+            Self::Mxn => 484,
+            Self::Zar => 710,
+            Self::Sek => 752,
+            Self::Nok => 578,
+            Self::Dkk => 208,
+            Self::Pln => 985,
+            Self::Czk => 203,
+            Self::Huf => 348,
+            Self::Try => 949,
+            Self::Ils => 376,
+            Self::Aed => 784,
+            Self::Sar => 682,
+            Self::Qar => 634,
+            Self::Kwd => 414,
+            Self::Bhd => 48,
+            Self::Omr => 512,
+            Self::Jod => 400,
+            Self::Twd => 901,
+            Self::Thb => 764,
+            Self::Myr => 458,
+            Self::Idr => 360,
+            Self::Php => 608,
+            Self::Vnd => 704,
+            Self::Clp => 152,
+            Self::Cop => 170,
+            Self::Pen => 604,
+            Self::Ars => 32,
+            Self::Ngn => 566,
+            Self::Egp => 818,
+            Self::Pkr => 586,
+            Self::Bdt => 50,
         }
     }
 
@@ -98,17 +298,98 @@ impl CurrencyCode {
     #[must_use]
     pub const fn minor_unit_exponent(&self) -> u8 {
         match self {
-            Self::Jpy => 0,
+            Self::Jpy | Self::Krw | Self::Vnd | Self::Clp => 0,
+            Self::Kwd | Self::Bhd | Self::Omr | Self::Jod => 3,
             Self::Usd
             | Self::Eur
             | Self::Gbp
             | Self::Cny
             | Self::Chf
-            | Self::Sgd
-            | Self::Hkd
             | Self::Cad
-            | Self::Aud => 2,
-            Self::Kwd | Self::Bhd => 3,
+            | Self::Aud
+            | Self::Nzd
+            | Self::Hkd
+            | Self::Sgd
+            | Self::Inr
+            | Self::Brl
+            | Self::Mxn
+            | Self::Zar
+            | Self::Sek
+            | Self::Nok
+            | Self::Dkk
+            | Self::Pln
+            | Self::Czk
+            | Self::Huf
+            | Self::Try
+            | Self::Ils
+            | Self::Aed
+            | Self::Sar
+            | Self::Qar
+            | Self::Twd
+            | Self::Thb
+            | Self::Myr
+            | Self::Idr
+            | Self::Php
+            | Self::Cop
+            | Self::Pen
+            | Self::Ars
+            | Self::Ngn
+            | Self::Egp
+            | Self::Pkr
+            | Self::Bdt => 2,
+        }
+    }
+
+    /// Parses an uppercase 3-letter ISO 4217 alphabetic code.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "USD" => Some(Self::Usd),
+            "EUR" => Some(Self::Eur),
+            "GBP" => Some(Self::Gbp),
+            "JPY" => Some(Self::Jpy),
+            "CNY" => Some(Self::Cny),
+            "CHF" => Some(Self::Chf),
+            "CAD" => Some(Self::Cad),
+            "AUD" => Some(Self::Aud),
+            "NZD" => Some(Self::Nzd),
+            "HKD" => Some(Self::Hkd),
+            "SGD" => Some(Self::Sgd),
+            "KRW" => Some(Self::Krw),
+            "INR" => Some(Self::Inr),
+            "BRL" => Some(Self::Brl),
+            "MXN" => Some(Self::Mxn),
+            "ZAR" => Some(Self::Zar),
+            "SEK" => Some(Self::Sek),
+            "NOK" => Some(Self::Nok),
+            "DKK" => Some(Self::Dkk),
+            "PLN" => Some(Self::Pln),
+            "CZK" => Some(Self::Czk),
+            "HUF" => Some(Self::Huf),
+            "TRY" => Some(Self::Try),
+            "ILS" => Some(Self::Ils),
+            "AED" => Some(Self::Aed),
+            "SAR" => Some(Self::Sar),
+            "QAR" => Some(Self::Qar),
+            "KWD" => Some(Self::Kwd),
+            "BHD" => Some(Self::Bhd),
+            "OMR" => Some(Self::Omr),
+            "JOD" => Some(Self::Jod),
+            "TWD" => Some(Self::Twd),
+            "THB" => Some(Self::Thb),
+            "MYR" => Some(Self::Myr),
+            "IDR" => Some(Self::Idr),
+            "PHP" => Some(Self::Php),
+            "VND" => Some(Self::Vnd),
+            "CLP" => Some(Self::Clp),
+            "COP" => Some(Self::Cop),
+            "PEN" => Some(Self::Pen),
+            "ARS" => Some(Self::Ars),
+            "NGN" => Some(Self::Ngn),
+            "EGP" => Some(Self::Egp),
+            "PKR" => Some(Self::Pkr),
+            "BDT" => Some(Self::Bdt),
+            _ => None,
         }
     }
 }
@@ -497,5 +778,49 @@ mod tests {
             Money::new(7, CurrencyCode::Sgd).scale_round(1, 2, RoundingMode::HalfEven),
             Ok(Money::new(4, CurrencyCode::Sgd))
         );
+    }
+
+    #[test]
+    fn iso_4217_45_currency_table_codes_numeric_codes_and_exponents() {
+        use std::collections::BTreeSet;
+
+        assert_eq!(CurrencyCode::ALL.len(), 45);
+        let mut alpha_seen = BTreeSet::new();
+        let mut numeric_seen = BTreeSet::new();
+        for &cur in CurrencyCode::ALL {
+            let alpha = cur.code();
+            let num = cur.numeric_code();
+            let exp = cur.minor_unit_exponent();
+            assert_eq!(alpha.len(), 3);
+            assert!(alpha.bytes().all(|b| b.is_ascii_uppercase()));
+            assert!(num > 0 && num < 1000);
+            assert!(matches!(exp, 0 | 2 | 3));
+            assert!(alpha_seen.insert(alpha), "duplicate alpha code {alpha}");
+            assert!(numeric_seen.insert(num), "duplicate numeric code {num}");
+            assert_eq!(CurrencyCode::from_code(alpha), Some(cur));
+        }
+        assert_eq!(CurrencyCode::from_code("XXX"), None);
+
+        // Spot-check 0-, 2-, and 3-decimal currencies and ISO 4217 numeric codes.
+        assert_eq!(CurrencyCode::Usd.numeric_code(), 840);
+        assert_eq!(CurrencyCode::Usd.minor_unit_exponent(), 2);
+        assert_eq!(CurrencyCode::Eur.numeric_code(), 978);
+        assert_eq!(CurrencyCode::Gbp.numeric_code(), 826);
+        assert_eq!(CurrencyCode::Jpy.numeric_code(), 392);
+        assert_eq!(CurrencyCode::Jpy.minor_unit_exponent(), 0);
+        assert_eq!(CurrencyCode::Krw.numeric_code(), 410);
+        assert_eq!(CurrencyCode::Krw.minor_unit_exponent(), 0);
+        assert_eq!(CurrencyCode::Vnd.numeric_code(), 704);
+        assert_eq!(CurrencyCode::Vnd.minor_unit_exponent(), 0);
+        assert_eq!(CurrencyCode::Clp.numeric_code(), 152);
+        assert_eq!(CurrencyCode::Clp.minor_unit_exponent(), 0);
+        assert_eq!(CurrencyCode::Kwd.numeric_code(), 414);
+        assert_eq!(CurrencyCode::Kwd.minor_unit_exponent(), 3);
+        assert_eq!(CurrencyCode::Bhd.numeric_code(), 48);
+        assert_eq!(CurrencyCode::Bhd.minor_unit_exponent(), 3);
+        assert_eq!(CurrencyCode::Omr.numeric_code(), 512);
+        assert_eq!(CurrencyCode::Omr.minor_unit_exponent(), 3);
+        assert_eq!(CurrencyCode::Jod.numeric_code(), 400);
+        assert_eq!(CurrencyCode::Jod.minor_unit_exponent(), 3);
     }
 }

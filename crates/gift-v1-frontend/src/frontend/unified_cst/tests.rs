@@ -1436,3 +1436,47 @@ decide approve(req, limit: Int) -> Bool {
         }
     }
 }
+
+#[cfg(test)]
+mod first_class_fn_type_tests {
+    use super::{CstFnDecl, CstItem, parse};
+    use crate::unified_lexer::lex;
+
+    #[test]
+    fn p1_first_class_fn_type_parses_cleanly() {
+        let src = "fn apply(f: Fn(Int, Int) -> Int, a: Int, b: Int) -> Int {\n    f(a, b)\n}\nfn thunk(g: Fn() -> Bool) -> Bool {\n    g()\n}\n";
+        let lex_out = lex(src);
+        assert!(
+            lex_out.diagnostics.is_empty(),
+            "expected zero lex diagnostics, got: {:?}",
+            lex_out.diagnostics
+        );
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics.is_empty(),
+            "expected zero diagnostics for Fn(...) -> ... type, got: {:?}",
+            cst.diagnostics
+        );
+        assert_eq!(cst.items.len(), 2);
+
+        match &cst.items[0] {
+            CstItem::Fn(CstFnDecl { name, params, .. }) => {
+                assert_eq!(name, "apply");
+                assert_eq!(params.len(), 3);
+                assert_eq!(params[0].0, "f");
+                assert_eq!(params[0].1, "Fn(Int, Int) -> Int");
+            }
+            other => panic!("expected CstItem::Fn for `apply`, got {other:?}"),
+        }
+
+        match &cst.items[1] {
+            CstItem::Fn(CstFnDecl { name, params, .. }) => {
+                assert_eq!(name, "thunk");
+                assert_eq!(params.len(), 1);
+                assert_eq!(params[0].0, "g");
+                assert_eq!(params[0].1, "Fn() -> Bool");
+            }
+            other => panic!("expected CstItem::Fn for `thunk`, got {other:?}"),
+        }
+    }
+}

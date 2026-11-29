@@ -18,6 +18,7 @@ use gift_v1_frontend::recovery_algebra::{
 };
 use gift_v1_frontend::spine_driver::spine_p1_check_source;
 use gift_v1_frontend::unified_lexer::{GLOBAL_KEYWORDS, lex};
+use gift_v1_frontend::workspace_manifest::parse_gift_toml;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -345,6 +346,68 @@ fn all_27_repository_examples_parse_cleanly_under_p1_cst() {
             cst.diagnostics.is_empty(),
             "example `{label}` emitted P-1 CST diagnostics: {:?}",
             cst.diagnostics
+        );
+    }
+}
+
+#[test]
+fn all_four_showcase_apps_have_valid_manifests_and_pass_p1_spine_check() {
+    let showcase_root = repo_root().join("examples/showcase");
+    let showcase_apps = [
+        ("01_logfmt_cli", "src/main.gift"),
+        ("02_ledger_api_service", "src/main.gift"),
+        ("03_wasm_form_validator", "src/lib.gift"),
+        ("04_embedded_pid_controller", "src/lib.gift"),
+    ];
+
+    let frontend = P1CanonicalFrontend::new();
+    for (app_dir, entry_rel) in showcase_apps {
+        let dir = showcase_root.join(app_dir);
+        let manifest_path = dir.join("gift.toml");
+        let manifest_src = fs::read_to_string(&manifest_path).unwrap_or_else(|err| {
+            panic!(
+                "failed to read showcase manifest {}: {err}",
+                manifest_path.display()
+            )
+        });
+        let manifest = parse_gift_toml(&manifest_src).unwrap_or_else(|err| {
+            panic!(
+                "showcase manifest {} must parse cleanly, got: {err}",
+                manifest_path.display()
+            )
+        });
+        assert!(
+            manifest.package.is_some(),
+            "showcase manifest {} must define [package]",
+            manifest_path.display()
+        );
+
+        let entry_path = dir.join(entry_rel);
+        let label = entry_path.display().to_string();
+        let src = fs::read_to_string(&entry_path)
+            .unwrap_or_else(|err| panic!("failed to read showcase entrypoint {label}: {err}"));
+
+        let cst = frontend.parse_p1_cst(&src).unwrap_or_else(|diags| {
+            panic!(
+                "showcase app `{label}` must parse cleanly under P-1 CST, got diagnostics:\n{}",
+                diags.join("\n")
+            )
+        });
+        assert!(
+            cst.diagnostics.is_empty(),
+            "showcase app `{label}` emitted P-1 CST diagnostics: {:?}",
+            cst.diagnostics
+        );
+
+        let report = spine_p1_check_source(&label, &src).unwrap_or_else(|diags| {
+            panic!(
+                "showcase app `{label}` must pass full P-1 spine check cleanly, got diagnostics:\n{}",
+                diags.join("\n")
+            )
+        });
+        assert!(
+            !report.wall2_tag.is_empty(),
+            "showcase app `{label}` produced an empty Wall 2 tag"
         );
     }
 }

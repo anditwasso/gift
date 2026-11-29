@@ -539,9 +539,9 @@ fn parse_run_args(args: &[String]) -> Result<RunCliArgs, RunArgError> {
 fn run_with_capability_policy(
     file_path: &Path,
     fuel: u64,
-    _policy: &gift_security::capability_policy::HostCapabilityPolicy,
+    policy: &gift_security::capability_policy::HostCapabilityPolicy,
 ) -> Result<i128, String> {
-    cmd_run(file_path, fuel)
+    gift_cli::cmd_run_with_policy(file_path, fuel, policy)
 }
 
 fn handle_run(args: &[String]) -> ExitCode {
@@ -1408,5 +1408,42 @@ ring_cap = 128
             ]),
             GiftExitCode::UsageOrIo.to_exit_code()
         );
+    }
+
+    #[test]
+    fn run_with_capability_policy_enforces_cli_allow_flags_end_to_end() {
+        use gift_security::capability_policy::{
+            ERR_E_SEC_CAPABILITY_DENIED, HostCapabilityPolicy,
+        };
+
+        let tmp = std::env::temp_dir().join(format!(
+            "gift_core_cmds_cap_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).expect("create temp dir");
+
+        let net_file = tmp.join("net_app.gift");
+        std::fs::write(&net_file, "bind std.net
+fn main() -> Int {
+  99
+}
+")
+            .expect("write net_app.gift");
+
+        let denied = run_with_capability_policy(&net_file, DEFAULT_FUEL, &HostCapabilityPolicy::deny_all())
+            .expect_err("default deny_all() must block std.net");
+        assert!(denied.contains(ERR_E_SEC_CAPABILITY_DENIED), "got: {denied}");
+
+        let parsed = parse_run_args(&[
+            net_file.display().to_string(),
+            "--allow-net=api.example.com".to_string(),
+        ])
+        .expect("parse --allow-net");
+        let val = run_with_capability_policy(&parsed.file, parsed.fuel, &parsed.policy)
+            .expect("scoped --allow-net must allow std.net module execution");
+        assert_eq!(val, 99);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

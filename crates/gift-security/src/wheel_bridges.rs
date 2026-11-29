@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: MPL-2.0
 //! @spec(SPEC-M3)
 //!
-//! Audited `sota-wheels` cryptographic and JWT validation bridges for `gift-security`.
+//! Audited `sota-wheels` cryptographic, TLS, and JWT validation bridges for `gift-security`.
 //!
 //! Provides:
 //! - Constant-time byte-slice equality backed by `subtle::ConstantTimeEq`.
 //! - Deterministic `jsonwebtoken::Validation` construction from canonical `BTreeSet` inputs.
+//! - Strict TLS DNS `ServerName` validation and TLS 1.3 ALPN policy backed by `rustls`.
 
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
 
 use jsonwebtoken::{Algorithm, Validation};
+use rustls::pki_types::ServerName;
 use subtle::ConstantTimeEq;
+
+const ERR_E_SEC_TLS_INVALID_DNS: &str = "E-SEC-TLS-INVALID-DNS";
+const ERR_E_SEC_TLS_IP_FORBIDDEN: &str = "E-SEC-TLS-IP-FORBIDDEN";
 
 /// Constant-time byte-slice equality backed by `subtle::ConstantTimeEq`.
 ///
@@ -20,6 +25,39 @@ use subtle::ConstantTimeEq;
 #[must_use]
 pub fn ct_eq_subtle(a: &[u8], b: &[u8]) -> bool {
     bool::from(a.ct_eq(b))
+}
+
+/// Validates a TLS peer host name using [`rustls::pki_types::ServerName::try_from`],
+/// returning the canonical lowercase DNS name.
+///
+/// Rejects empty inputs, raw IPv4/IPv6 literals, and malformed DNS host names.
+///
+/// # Errors
+/// Returns a structured diagnostic string if `host` is empty, an IP address literal,
+/// or not a valid DNS name per `rustls::pki_types`.
+pub fn validate_tls_dns_name(host: &str) -> Result<String, String> {
+    let trimmed = host.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{ERR_E_SEC_TLS_INVALID_DNS}: empty TLS host name"));
+    }
+    match ServerName::try_from(trimmed) {
+        Ok(ServerName::DnsName(dns)) => Ok(dns.as_ref().to_ascii_lowercase()),
+        Ok(ServerName::IpAddress(_)) => Err(format!(
+            "{ERR_E_SEC_TLS_IP_FORBIDDEN}: IP literal `{trimmed}` is forbidden where a TLS DNS name is required"
+        )),
+        Ok(_) => Err(format!(
+            "{ERR_E_SEC_TLS_INVALID_DNS}: unsupported TLS server name variant for `{trimmed}`"
+        )),
+        Err(err) => Err(format!(
+            "{ERR_E_SEC_TLS_INVALID_DNS}: invalid TLS DNS name `{trimmed}`: {err}"
+        )),
+    }
+}
+
+/// Returns the default hardened TLS 1.3 ALPN protocol preference list (`h2`, `http/1.1`).
+#[must_use]
+pub fn default_tls13_alpn_protocols() -> Vec<Vec<u8>> {
+    vec![b"h2".to_vec(), b"http/1.1".to_vec()]
 }
 
 /// Deterministic configuration for constructing a [`jsonwebtoken::Validation`] policy.
@@ -166,7 +204,10 @@ pub fn build_jwt_validation(config: &JwtValidationConfig) -> Validation {
 
 #[cfg(test)]
 mod tests {
-    use super::{JwtValidationConfig, build_jwt_validation, ct_eq_subtle};
+    use super::{
+        ERR_E_SEC_TLS_INVALID_DNS, ERR_E_SEC_TLS_IP_FORBIDDEN, JwtValidationConfig,
+        build_jwt_validation, ct_eq_subtle, default_tls13_alpn_protocols, validate_tls_dns_name,
+    };
     use jsonwebtoken::Algorithm;
 
     #[test]
@@ -176,6 +217,52 @@ mod tests {
         assert!(!ct_eq_subtle(b"gift-secret-token", b"gift-secret-tokeN"));
         assert!(!ct_eq_subtle(b"gift-secret", b"gift-secret-token"));
         assert!(!ct_eq_subtle(b"", b"a"));
+    }
+
+    #[test]
+    fn validate_tls_dns_name_accepts_valid_dns_and_rejects_ip_or_malformed() {
+        assert_eq!(
+            validate_tls_dns_name("API.Gift.Example"),
+            Ok(String::from("api.gift.example"))
+        );
+        assert_eq!(
+            validate_tls_dns_name("  ledger-01.internal.example  "),
+            Ok(String::from("ledger-01.internal.example"))
+        );
+
+        let ipv4_err = validate_tls_dns_name("127.0.0.1");
+        assert!(
+            ipv4_err
+                .as_ref()
+                .is_err_and(|msg| msg.contains(ERR_E_SEC_TLS_IP_FORBIDDEN))
+        );
+
+        let ipv6_err = validate_tls_dns_name("2001:db8::1");
+        assert!(
+            ipv6_err
+                .as_ref()
+                .is_err_and(|msg| msg.contains(ERR_E_SEC_TLS_IP_FORBIDDEN))
+        );
+
+        let empty_err = validate_tls_dns_name("   ");
+        assert!(
+            empty_err
+                .as_ref()
+                .is_err_and(|msg| msg.contains(ERR_E_SEC_TLS_INVALID_DNS))
+        );
+
+        let bad_err = validate_tls_dns_name("bad host!name");
+        assert!(
+            bad_err
+                .as_ref()
+                .is_err_and(|msg| msg.contains(ERR_E_SEC_TLS_INVALID_DNS))
+        );
+    }
+
+    #[test]
+    fn default_tls13_alpn_protocols_prefers_h2_then_http11() {
+        let protos = default_tls13_alpn_protocols();
+        assert_eq!(protos, vec![b"h2".to_vec(), b"http/1.1".to_vec()]);
     }
 
     #[test]

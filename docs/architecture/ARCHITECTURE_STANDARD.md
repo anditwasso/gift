@@ -549,11 +549,11 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 1. **Lean 4 零逃逸与零内核旁路（Check 39）**：对 `proofs/lean4/**/*.lean` 剥离注释后，全库 **MUST** 保持 `0 sorry`、`0 admit`、`0 native_decide`、`0 implemented_by`、`0 dbg_trace`、`0 unsafe`、`0 partial` 且禁止滥用 `maxHeartbeats` 规避证明终止性。
 2. **核心宪法 SSOT 注册总检（Check 40）**：核验 `docs/DOMAIN_OWNERSHIP.toml` `[engineering_constitution]` 与 `scripts/check_ssot.py` 中的全部机械门禁注册表与零字面量棘轮参数（`raw_err=0`、`wire=0`、`cfg=0`、`crypto=0`、`buf=0`）保持一致，并与 Check 45 共同构成 45 项自棘轮闭环。
 
-## 23. Stdlib 42-Module Hygiene & Registry Symmetry（Check 41）
+## 23. Stdlib 58-Module Hygiene & Registry Symmetry（Check 41）
 
 内置标准库目录（`std/`）与前端内置注册表（`crates/gift-v1-frontend/src/workspace/std_prelude_registry/`）**MUST** 保持精确双向对称，由 **Check 41** 机械核验：
 
-1. **42 模块双向闭合**：磁盘 `std/**/*.gift` 模块清单、`std/README.md` 索引与前端 `std_prelude_registry` 声明的全部 **42 个内置 `std.*` 模块** **MUST** 逐一双向匹配（0 幽灵模块、0 未登记模块）。
+1. **58 模块双向闭合**：磁盘 `std/**/*.gift` 模块清单、`std/README.md` 索引与前端 `std_prelude_registry` 声明的全部 **58 个内置 `std.*` 模块** **MUST** 逐一双向匹配（0 幽灵模块、0 未登记模块）。
 2. **标准库源码卫生**：所有 `std/**/*.gift` 文件 **MUST** 符合 P-1 零重载语法（0 分号、0 `@` 属性、0 原始 CJK 字符），并维持纯确定性接口签名。
 
 ## 24. Spec Annotation Target Integrity（Check 42）
@@ -581,7 +581,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 发布文档关键度量与全仓 **45 项机械门禁** **MUST** 形成不可逆自棘轮闭环，由 **Check 45** 机械核验：
 
-1. **发布文档多源一致性**：`docs/guides/RELEASE_NOTES_v0.1.0.md`、`docs/guides/QUICKSTART_HUMAN_5MIN.md`、`examples/README.md`、`docs/DOMAIN_OWNERSHIP.toml` 与 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 中的关键基数（11 Crate、42 `std.*` 模块、69 Lean 模块、45 项机械门禁）**MUST** 保持一致。
+1. **发布文档多源一致性**：`docs/guides/RELEASE_NOTES_v0.1.0.md`、`docs/guides/QUICKSTART_HUMAN_5MIN.md`、`examples/README.md`、`docs/DOMAIN_OWNERSHIP.toml` 与 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 中的关键基数（11 Crate、58 `std.*` 模块、69 Lean 模块、45 项机械门禁）**MUST** 保持一致。
 2. **45/45 自棘轮总控闭合**：核验 `docs/DOMAIN_OWNERSHIP.toml` 中 `world_standards.total_ssot_checks = 45`、`engineering_constitution.total_mechanical_checks = 45`、`constitution_checks = [31..45]` 与 `scripts/check_ssot.py` 实际执行的 45 项检查函数逐项对齐，防止任何门禁被静默摘除或降级。
 
 ## 28. 四层轮子宪法、58 模块标准库与 VM 时间旅行调试架构

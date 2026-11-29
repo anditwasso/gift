@@ -85,6 +85,10 @@ test-t2 *args:
 test-t3 *args:
     python3 -B scripts/test_fast.py --tier 3 {{args}}
 
+# SOTA Wheels parity: test ciborium, rust_decimal, subtle, and jsonwebtoken bridges
+test-sota-wheels *args:
+    python3 -B scripts/test_fast.py --sota-wheels {{args}}
+
 # Run clippy & rustfmt checks
 lint:
     cargo fmt --all -- --check

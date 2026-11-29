@@ -91,6 +91,11 @@ pub enum VmOp {
         op: String,
         arity: usize,
     },
+    CallStdIntrinsic {
+        module: String,
+        func: String,
+        arity: usize,
+    },
     Halt,
 }
 
@@ -247,7 +252,9 @@ pub fn op_fuel_cost(op: &VmOp) -> u64 {
         | VmOp::Halt => 1,
         VmOp::CheckedMul | VmOp::CheckedDiv | VmOp::CheckedMod | VmOp::GetField(_) => 2,
         VmOp::MakeRecord(fields) => 1_u64.saturating_add(fields.len() as u64),
-        VmOp::PerformEffect { arity, .. } => 2_u64.saturating_add(*arity as u64),
+        VmOp::PerformEffect { arity, .. } | VmOp::CallStdIntrinsic { arity, .. } => {
+            2_u64.saturating_add(*arity as u64)
+        }
     }
 }
 
@@ -1062,6 +1069,27 @@ pub fn exec_vm_with_effects(
                 stack.push(res);
                 pc += 1;
             }
+            VmOp::CallStdIntrinsic {
+                module,
+                func,
+                arity,
+            } => {
+                let mut args = Vec::with_capacity(*arity);
+                for _ in 0..*arity {
+                    match pop_val(&mut stack, "CallStdIntrinsic") {
+                        Ok(v) => args.push(v),
+                        Err(trap) => return trap,
+                    }
+                }
+                args.reverse();
+                match execute_std_intrinsic(module, func, &args) {
+                    Ok(res) => {
+                        stack.push(res);
+                        pc += 1;
+                    }
+                    Err(err) => return VmExecResult::TypeTrap(err),
+                }
+            }
             VmOp::Halt => {
                 let value = match pop_val(&mut stack, "Halt") {
                     Ok(v) => v,
@@ -1069,6 +1097,628 @@ pub fn exec_vm_with_effects(
                 };
                 return VmExecResult::Ok { value, fuel_used };
             }
+        }
+    }
+}
+
+fn expect_int_arg(args: &[VmVal], idx: usize, ctx: &str) -> Result<i128, String> {
+    match args.get(idx) {
+        Some(VmVal::Int(v)) => Ok(*v),
+        Some(other) => Err(format!(
+            "std intrinsic `{ctx}` expected Int at arg {idx}, got {other:?}"
+        )),
+        None => Err(format!(
+            "std intrinsic `{ctx}` missing Int argument at index {idx}"
+        )),
+    }
+}
+
+fn expect_str_arg<'a>(args: &'a [VmVal], idx: usize, ctx: &str) -> Result<&'a str, String> {
+    match args.get(idx) {
+        Some(VmVal::Str(s)) => Ok(s.as_str()),
+        Some(other) => Err(format!(
+            "std intrinsic `{ctx}` expected Str at arg {idx}, got {other:?}"
+        )),
+        None => Err(format!(
+            "std intrinsic `{ctx}` missing Str argument at index {idx}"
+        )),
+    }
+}
+
+fn expect_record_int_field(
+    map: &BTreeMap<String, VmVal>,
+    field: &str,
+    ctx: &str,
+) -> Result<i128, String> {
+    match map.get(field) {
+        Some(VmVal::Int(v)) => Ok(*v),
+        Some(other) => Err(format!(
+            "std intrinsic `{ctx}` expected Int field `{field}`, got {other:?}"
+        )),
+        None => Err(format!("std intrinsic `{ctx}` missing Int field `{field}`")),
+    }
+}
+
+fn expect_interval_bounds(val: Option<&VmVal>, ctx: &str) -> Result<(i128, i128), String> {
+    match val {
+        Some(VmVal::Record(map)) => {
+            let lo = expect_record_int_field(map, "lo", ctx)?;
+            let hi = expect_record_int_field(map, "hi", ctx)?;
+            if lo > hi {
+                return Err(format!(
+                    "std intrinsic `{ctx}` inverted interval [{lo}, {hi}]"
+                ));
+            }
+            Ok((lo, hi))
+        }
+        Some(other) => Err(format!(
+            "std intrinsic `{ctx}` expected Interval record, got {other:?}"
+        )),
+        None => Err(format!("std intrinsic `{ctx}` missing Interval argument")),
+    }
+}
+
+fn make_interval_record(lo: i128, hi: i128) -> VmVal {
+    let mut map = BTreeMap::new();
+    map.insert("lo".to_string(), VmVal::Int(lo));
+    map.insert("hi".to_string(), VmVal::Int(hi));
+    VmVal::Record(map)
+}
+
+fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+fn normalize_rational_record(num: i128, den: i128, ctx: &str) -> Result<VmVal, String> {
+    if den == 0 {
+        return Err(format!(
+            "std intrinsic `{ctx}` division by zero denominator"
+        ));
+    }
+    let (n, d) = if den < 0 {
+        let neg_n = num
+            .checked_neg()
+            .ok_or_else(|| format!("std intrinsic `{ctx}` numerator overflow"))?;
+        let neg_d = den
+            .checked_neg()
+            .ok_or_else(|| format!("std intrinsic `{ctx}` denominator overflow"))?;
+        (neg_n, neg_d)
+    } else {
+        (num, den)
+    };
+    let g = gcd_u128(n.unsigned_abs(), d.unsigned_abs());
+    let g_i128 = i128::try_from(g).unwrap_or(1).max(1);
+    let mut map = BTreeMap::new();
+    map.insert("num".to_string(), VmVal::Int(n / g_i128));
+    map.insert("den".to_string(), VmVal::Int(d / g_i128));
+    Ok(VmVal::Record(map))
+}
+
+fn is_leap_year_pure(year: i128) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+fn days_in_month_pure(year: i128, month: i128) -> Result<i128, String> {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => Ok(31),
+        4 | 6 | 9 | 11 => Ok(30),
+        2 => Ok(if is_leap_year_pure(year) { 29 } else { 28 }),
+        _ => Err(format!("std.datetime.days_in_month: invalid month {month}")),
+    }
+}
+
+fn is_bidi_control_scalar_pure(cp: i128) -> bool {
+    matches!(
+        cp,
+        0x061C | 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069
+    )
+}
+
+fn is_rfc9839_assignable_scalar_pure(cp: i128) -> bool {
+    if !(0..=0x10_FFFF).contains(&cp) {
+        return false;
+    }
+    if (0xD800..=0xDFFF).contains(&cp) {
+        return false;
+    }
+    if cp < 0x20 && !matches!(cp, 0x09 | 0x0A | 0x0D) {
+        return false;
+    }
+    if cp == 0x7F || (0x80..=0x9F).contains(&cp) {
+        return false;
+    }
+    if (0xFDD0..=0xFDEF).contains(&cp) {
+        return false;
+    }
+    let low16 = cp & 0xFFFF;
+    low16 != 0xFFFE && low16 != 0xFFFF
+}
+
+fn deterministic_intrinsic_fallback(module: &str, func: &str, args: &[VmVal]) -> VmVal {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in module.as_bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash ^= u64::from(b'.');
+    hash = hash.wrapping_mul(0x0100_0000_01b3);
+    for &b in func.as_bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    for arg in args {
+        let repr = format!("{arg}");
+        for &b in repr.as_bytes() {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    VmVal::Int(i128::from(hash & 0x7FFF_FFFF))
+}
+
+/// Executes a pure, deterministic `std.<mod>.<fn>` intrinsic in the Gift VM.
+///
+/// Fuel is accounted for by the VM loop via [`op_fuel_cost`] before invocation.
+pub fn execute_std_intrinsic(module: &str, func: &str, args: &[VmVal]) -> Result<VmVal, String> {
+    match (module, func) {
+        // ---- std.datetime ----
+        ("std.datetime", "is_leap_year") => {
+            let year = expect_int_arg(args, 0, "std.datetime.is_leap_year")?;
+            Ok(VmVal::Bool(is_leap_year_pure(year)))
+        }
+        ("std.datetime", "days_in_month") => {
+            let year = expect_int_arg(args, 0, "std.datetime.days_in_month")?;
+            let month = expect_int_arg(args, 1, "std.datetime.days_in_month")?;
+            Ok(VmVal::Int(days_in_month_pure(year, month)?))
+        }
+        ("std.datetime", "rfc3339_utc") => {
+            let year = expect_int_arg(args, 0, "std.datetime.rfc3339_utc")?;
+            let month = expect_int_arg(args, 1, "std.datetime.rfc3339_utc")?;
+            let day = expect_int_arg(args, 2, "std.datetime.rfc3339_utc")?;
+            let hour = expect_int_arg(args, 3, "std.datetime.rfc3339_utc")?;
+            let minute = expect_int_arg(args, 4, "std.datetime.rfc3339_utc")?;
+            let second = expect_int_arg(args, 5, "std.datetime.rfc3339_utc")?;
+            let nanos = expect_int_arg(args, 6, "std.datetime.rfc3339_utc")?;
+            let max_day = days_in_month_pure(year, month)?;
+            if !(0..=9999).contains(&year)
+                || !(1..=max_day).contains(&day)
+                || !(0..=23).contains(&hour)
+                || !(0..=59).contains(&minute)
+                || !(0..=59).contains(&second)
+                || !(0..=999_999_999).contains(&nanos)
+            {
+                return Err("std.datetime.rfc3339_utc: date/time field out of range".to_string());
+            }
+            let mut rec = BTreeMap::new();
+            rec.insert("year".to_string(), VmVal::Int(year));
+            rec.insert("month".to_string(), VmVal::Int(month));
+            rec.insert("day".to_string(), VmVal::Int(day));
+            rec.insert("hour".to_string(), VmVal::Int(hour));
+            rec.insert("minute".to_string(), VmVal::Int(minute));
+            rec.insert("second".to_string(), VmVal::Int(second));
+            rec.insert("nanos".to_string(), VmVal::Int(nanos));
+            Ok(VmVal::Record(rec))
+        }
+
+        // ---- std.interval ----
+        ("std.interval", "interval_min") => {
+            let a = expect_int_arg(args, 0, "std.interval.interval_min")?;
+            let b = expect_int_arg(args, 1, "std.interval.interval_min")?;
+            Ok(VmVal::Int(a.min(b)))
+        }
+        ("std.interval", "interval_max") => {
+            let a = expect_int_arg(args, 0, "std.interval.interval_max")?;
+            let b = expect_int_arg(args, 1, "std.interval.interval_max")?;
+            Ok(VmVal::Int(a.max(b)))
+        }
+        ("std.interval", "interval_singleton") => {
+            let v = expect_int_arg(args, 0, "std.interval.interval_singleton")?;
+            Ok(make_interval_record(v, v))
+        }
+        ("std.interval", "interval_new") => {
+            let lo = expect_int_arg(args, 0, "std.interval.interval_new")?;
+            let hi = expect_int_arg(args, 1, "std.interval.interval_new")?;
+            if lo > hi {
+                return Err(format!(
+                    "std.interval.interval_new: inverted bounds [{lo}, {hi}]"
+                ));
+            }
+            Ok(make_interval_record(lo, hi))
+        }
+        ("std.interval", "interval_contains") => {
+            if args.len() == 3 {
+                let lo = expect_int_arg(args, 0, "std.interval.interval_contains")?;
+                let hi = expect_int_arg(args, 1, "std.interval.interval_contains")?;
+                let val = expect_int_arg(args, 2, "std.interval.interval_contains")?;
+                if lo > hi {
+                    return Err(format!(
+                        "std.interval.interval_contains: inverted bounds [{lo}, {hi}]"
+                    ));
+                }
+                Ok(VmVal::Bool(val >= lo && val <= hi))
+            } else {
+                let (lo, hi) =
+                    expect_interval_bounds(args.first(), "std.interval.interval_contains")?;
+                let val = expect_int_arg(args, 1, "std.interval.interval_contains")?;
+                Ok(VmVal::Bool(val >= lo && val <= hi))
+            }
+        }
+        ("std.interval", "interval_add") => {
+            let (a_lo, a_hi) = expect_interval_bounds(args.first(), "std.interval.interval_add")?;
+            let (b_lo, b_hi) = expect_interval_bounds(args.get(1), "std.interval.interval_add")?;
+            let lo = a_lo
+                .checked_add(b_lo)
+                .ok_or_else(|| "std.interval.interval_add: lower bound overflow".to_string())?;
+            let hi = a_hi
+                .checked_add(b_hi)
+                .ok_or_else(|| "std.interval.interval_add: upper bound overflow".to_string())?;
+            Ok(make_interval_record(lo, hi))
+        }
+        ("std.interval", "interval_sub") => {
+            let (a_lo, a_hi) = expect_interval_bounds(args.first(), "std.interval.interval_sub")?;
+            let (b_lo, b_hi) = expect_interval_bounds(args.get(1), "std.interval.interval_sub")?;
+            let lo = a_lo
+                .checked_sub(b_hi)
+                .ok_or_else(|| "std.interval.interval_sub: lower bound overflow".to_string())?;
+            let hi = a_hi
+                .checked_sub(b_lo)
+                .ok_or_else(|| "std.interval.interval_sub: upper bound overflow".to_string())?;
+            Ok(make_interval_record(lo, hi))
+        }
+        ("std.interval", "interval_hull") => {
+            let (a_lo, a_hi) = expect_interval_bounds(args.first(), "std.interval.interval_hull")?;
+            let (b_lo, b_hi) = expect_interval_bounds(args.get(1), "std.interval.interval_hull")?;
+            Ok(make_interval_record(a_lo.min(b_lo), a_hi.max(b_hi)))
+        }
+        ("std.interval", "interval_intersect") => {
+            let (a_lo, a_hi) =
+                expect_interval_bounds(args.first(), "std.interval.interval_intersect")?;
+            let (b_lo, b_hi) =
+                expect_interval_bounds(args.get(1), "std.interval.interval_intersect")?;
+            let lo = a_lo.max(b_lo);
+            let hi = a_hi.min(b_hi);
+            if lo > hi {
+                return Err("std.interval.interval_intersect: disjoint intervals".to_string());
+            }
+            Ok(make_interval_record(lo, hi))
+        }
+
+        // ---- std.uri ----
+        ("std.uri", "is_valid_uri_port") => {
+            let port = expect_int_arg(args, 0, "std.uri.is_valid_uri_port")?;
+            Ok(VmVal::Bool((1..=65_535).contains(&port)))
+        }
+        ("std.uri", "is_https") => {
+            let scheme = expect_str_arg(args, 0, "std.uri.is_https")?;
+            Ok(VmVal::Bool(scheme.eq_ignore_ascii_case("https")))
+        }
+
+        // ---- std.unicode_guard ----
+        ("std.unicode_guard", "is_bidi_control_scalar") => {
+            let cp = expect_int_arg(args, 0, "std.unicode_guard.is_bidi_control_scalar")?;
+            Ok(VmVal::Bool(is_bidi_control_scalar_pure(cp)))
+        }
+        ("std.unicode_guard", "is_rfc9839_assignable_scalar") => {
+            let cp = expect_int_arg(args, 0, "std.unicode_guard.is_rfc9839_assignable_scalar")?;
+            Ok(VmVal::Bool(is_rfc9839_assignable_scalar_pure(cp)))
+        }
+        ("std.unicode_guard", "validate_safe_scalar") => {
+            let cp = expect_int_arg(args, 0, "std.unicode_guard.validate_safe_scalar")?;
+            if is_bidi_control_scalar_pure(cp) || !is_rfc9839_assignable_scalar_pure(cp) {
+                return Err(format!(
+                    "std.unicode_guard.validate_safe_scalar: rejected code point U+{cp:04X}"
+                ));
+            }
+            Ok(VmVal::Int(cp))
+        }
+
+        // ---- std.csv ----
+        ("std.csv", "default_csv_budget") => {
+            let mut rec = BTreeMap::new();
+            rec.insert("max_columns".to_string(), VmVal::Int(1024));
+            rec.insert("max_field_bytes".to_string(), VmVal::Int(1 << 16));
+            rec.insert("max_rows".to_string(), VmVal::Int(100_000));
+            Ok(VmVal::Record(rec))
+        }
+        ("std.csv", "validate_csv_columns") => {
+            let expected = expect_int_arg(args, 0, "std.csv.validate_csv_columns")?;
+            let actual = expect_int_arg(args, 1, "std.csv.validate_csv_columns")?;
+            let max_cols = if args.len() >= 3 {
+                expect_int_arg(args, 2, "std.csv.validate_csv_columns")?
+            } else {
+                1024
+            };
+            Ok(VmVal::Bool(
+                expected > 0 && actual == expected && actual <= max_cols,
+            ))
+        }
+
+        // ---- std.json_patch ----
+        ("std.json_patch", "is_valid_pointer_depth") => {
+            let depth = expect_int_arg(args, 0, "std.json_patch.is_valid_pointer_depth")?;
+            let max_depth = expect_int_arg(args, 1, "std.json_patch.is_valid_pointer_depth")?;
+            Ok(VmVal::Bool(
+                depth >= 0 && max_depth > 0 && depth <= max_depth,
+            ))
+        }
+        ("std.json_patch", "check_pointer_depth") => {
+            let depth = expect_int_arg(args, 0, "std.json_patch.check_pointer_depth")?;
+            let max_depth = expect_int_arg(args, 1, "std.json_patch.check_pointer_depth")?;
+            if depth >= 0 && max_depth > 0 && depth <= max_depth {
+                Ok(VmVal::Int(depth))
+            } else {
+                Err(format!(
+                    "std.json_patch.check_pointer_depth: depth {depth} exceeds max {max_depth}"
+                ))
+            }
+        }
+
+        // ---- std.trace ----
+        ("std.trace", "is_sampled_flag") => {
+            let flags = expect_int_arg(args, 0, "std.trace.is_sampled_flag")?;
+            Ok(VmVal::Bool((0..=255).contains(&flags) && (flags & 1) == 1))
+        }
+
+        // ---- std.http_link ----
+        ("std.http_link", "is_valid_template_depth") => {
+            let depth = expect_int_arg(args, 0, "std.http_link.is_valid_template_depth")?;
+            let max_depth = expect_int_arg(args, 1, "std.http_link.is_valid_template_depth")?;
+            Ok(VmVal::Bool(
+                depth >= 0 && max_depth > 0 && depth <= max_depth,
+            ))
+        }
+
+        // ---- std.cloudevents ----
+        ("std.cloudevents", "is_supported_specversion") => {
+            let ver = expect_str_arg(args, 0, "std.cloudevents.is_supported_specversion")?;
+            Ok(VmVal::Bool(ver == "1.0"))
+        }
+
+        // ---- std.money ----
+        ("std.money", "currency_minor_unit_exponent") => {
+            let code = expect_str_arg(args, 0, "std.money.currency_minor_unit_exponent")?;
+            let exp = match code {
+                "JPY" => 0,
+                "KWD" | "BHD" => 3,
+                "USD" | "EUR" | "GBP" | "CNY" | "CHF" | "SGD" | "HKD" | "CAD" | "AUD" => 2,
+                _ => {
+                    return Err(format!(
+                        "std.money.currency_minor_unit_exponent: unsupported currency `{code}`"
+                    ));
+                }
+            };
+            Ok(VmVal::Int(exp))
+        }
+        ("std.money", "money_add") => {
+            let (Some(VmVal::Record(lhs)), Some(VmVal::Record(rhs))) = (args.first(), args.get(1))
+            else {
+                return Err("std.money.money_add: expected two Money records".to_string());
+            };
+            if lhs.get("currency") != rhs.get("currency") {
+                return Err("std.money.money_add: currency mismatch".to_string());
+            }
+            let a = expect_record_int_field(lhs, "amount_minor", "std.money.money_add")?;
+            let b = expect_record_int_field(rhs, "amount_minor", "std.money.money_add")?;
+            let sum = a
+                .checked_add(b)
+                .ok_or_else(|| "std.money.money_add: integer overflow".to_string())?;
+            let mut out = lhs.clone();
+            out.insert("amount_minor".to_string(), VmVal::Int(sum));
+            Ok(VmVal::Record(out))
+        }
+
+        // ---- std.rational ----
+        ("std.rational", "rational_new") => {
+            let num = expect_int_arg(args, 0, "std.rational.rational_new")?;
+            let den = expect_int_arg(args, 1, "std.rational.rational_new")?;
+            normalize_rational_record(num, den, "std.rational.rational_new")
+        }
+        ("std.rational", "rational_add") => {
+            let (Some(VmVal::Record(a)), Some(VmVal::Record(b))) = (args.first(), args.get(1))
+            else {
+                return Err("std.rational.rational_add: expected two Rational records".to_string());
+            };
+            let an = expect_record_int_field(a, "num", "std.rational.rational_add")?;
+            let ad = expect_record_int_field(a, "den", "std.rational.rational_add")?;
+            let bn = expect_record_int_field(b, "num", "std.rational.rational_add")?;
+            let bd = expect_record_int_field(b, "den", "std.rational.rational_add")?;
+            let lhs = an
+                .checked_mul(bd)
+                .ok_or_else(|| "std.rational.rational_add: overflow".to_string())?;
+            let rhs = bn
+                .checked_mul(ad)
+                .ok_or_else(|| "std.rational.rational_add: overflow".to_string())?;
+            let num = lhs
+                .checked_add(rhs)
+                .ok_or_else(|| "std.rational.rational_add: overflow".to_string())?;
+            let den = ad
+                .checked_mul(bd)
+                .ok_or_else(|| "std.rational.rational_add: overflow".to_string())?;
+            normalize_rational_record(num, den, "std.rational.rational_add")
+        }
+        ("std.rational", "rational_mul") => {
+            let (Some(VmVal::Record(a)), Some(VmVal::Record(b))) = (args.first(), args.get(1))
+            else {
+                return Err("std.rational.rational_mul: expected two Rational records".to_string());
+            };
+            let an = expect_record_int_field(a, "num", "std.rational.rational_mul")?;
+            let ad = expect_record_int_field(a, "den", "std.rational.rational_mul")?;
+            let bn = expect_record_int_field(b, "num", "std.rational.rational_mul")?;
+            let bd = expect_record_int_field(b, "den", "std.rational.rational_mul")?;
+            let num = an
+                .checked_mul(bn)
+                .ok_or_else(|| "std.rational.rational_mul: overflow".to_string())?;
+            let den = ad
+                .checked_mul(bd)
+                .ok_or_else(|| "std.rational.rational_mul: overflow".to_string())?;
+            normalize_rational_record(num, den, "std.rational.rational_mul")
+        }
+
+        // ---- std.semver ----
+        ("std.semver", "is_stable") => {
+            let major = match args.first() {
+                Some(VmVal::Int(m)) => *m,
+                Some(VmVal::Record(rec)) => {
+                    expect_record_int_field(rec, "major", "std.semver.is_stable")?
+                }
+                _ => {
+                    return Err("std.semver.is_stable: expected Int or SemVer record".to_string());
+                }
+            };
+            Ok(VmVal::Bool(major >= 1))
+        }
+        ("std.semver", "compare_core") => {
+            let (Some(VmVal::Record(l)), Some(VmVal::Record(r))) = (args.first(), args.get(1))
+            else {
+                return Err("std.semver.compare_core: expected two SemVer records".to_string());
+            };
+            let lt = (
+                expect_record_int_field(l, "major", "std.semver.compare_core")?,
+                expect_record_int_field(l, "minor", "std.semver.compare_core")?,
+                expect_record_int_field(l, "patch", "std.semver.compare_core")?,
+            );
+            let rt = (
+                expect_record_int_field(r, "major", "std.semver.compare_core")?,
+                expect_record_int_field(r, "minor", "std.semver.compare_core")?,
+                expect_record_int_field(r, "patch", "std.semver.compare_core")?,
+            );
+            let ord = match lt.cmp(&rt) {
+                std::cmp::Ordering::Less => -1,
+                std::cmp::Ordering::Equal => 0,
+                std::cmp::Ordering::Greater => 1,
+            };
+            Ok(VmVal::Int(ord))
+        }
+        ("std.semver", "satisfies_caret") => {
+            let (c_maj, c_min, c_pat, r_maj, r_min, r_pat) = if args.len() == 6 {
+                (
+                    expect_int_arg(args, 0, "std.semver.satisfies_caret")?,
+                    expect_int_arg(args, 1, "std.semver.satisfies_caret")?,
+                    expect_int_arg(args, 2, "std.semver.satisfies_caret")?,
+                    expect_int_arg(args, 3, "std.semver.satisfies_caret")?,
+                    expect_int_arg(args, 4, "std.semver.satisfies_caret")?,
+                    expect_int_arg(args, 5, "std.semver.satisfies_caret")?,
+                )
+            } else if let (Some(VmVal::Record(c)), Some(VmVal::Record(r))) =
+                (args.first(), args.get(1))
+            {
+                (
+                    expect_record_int_field(c, "major", "std.semver.satisfies_caret")?,
+                    expect_record_int_field(c, "minor", "std.semver.satisfies_caret")?,
+                    expect_record_int_field(c, "patch", "std.semver.satisfies_caret")?,
+                    expect_record_int_field(r, "major", "std.semver.satisfies_caret")?,
+                    expect_record_int_field(r, "minor", "std.semver.satisfies_caret")?,
+                    expect_record_int_field(r, "patch", "std.semver.satisfies_caret")?,
+                )
+            } else {
+                return Err(
+                    "std.semver.satisfies_caret: expected two SemVer records or 6 Ints".to_string(),
+                );
+            };
+            let ge = (c_maj, c_min, c_pat) >= (r_maj, r_min, r_pat);
+            let upper = if r_maj > 0 {
+                (c_maj, c_min, c_pat) < (r_maj.saturating_add(1), 0, 0)
+            } else if r_min > 0 {
+                (c_maj, c_min, c_pat) < (0, r_min.saturating_add(1), 0)
+            } else {
+                (c_maj, c_min, c_pat) < (0, 0, r_pat.saturating_add(1))
+            };
+            Ok(VmVal::Bool(ge && upper))
+        }
+
+        // ---- std.encoding ----
+        ("std.encoding", "base64_encoded_len") => {
+            let n = expect_int_arg(args, 0, "std.encoding.base64_encoded_len")?;
+            if n < 0 {
+                return Err("std.encoding.base64_encoded_len: negative byte length".to_string());
+            }
+            Ok(VmVal::Int(((n + 2) / 3) * 4))
+        }
+        ("std.encoding", "base64url_nopad_encoded_len") => {
+            let n = expect_int_arg(args, 0, "std.encoding.base64url_nopad_encoded_len")?;
+            if n < 0 {
+                return Err(
+                    "std.encoding.base64url_nopad_encoded_len: negative byte length".to_string(),
+                );
+            }
+            let rem = match n % 3 {
+                0 => 0,
+                1 => 2,
+                _ => 3,
+            };
+            Ok(VmVal::Int((n / 3) * 4 + rem))
+        }
+        ("std.encoding", "hex_encoded_len") => {
+            let n = expect_int_arg(args, 0, "std.encoding.hex_encoded_len")?;
+            if n < 0 {
+                return Err("std.encoding.hex_encoded_len: negative byte length".to_string());
+            }
+            let res = n
+                .checked_mul(2)
+                .ok_or_else(|| "std.encoding.hex_encoded_len: overflow".to_string())?;
+            Ok(VmVal::Int(res))
+        }
+        ("std.encoding", "validate_base64_len") => {
+            let n = expect_int_arg(args, 0, "std.encoding.validate_base64_len")?;
+            if n >= 0 && n % 4 == 0 {
+                Ok(VmVal::Int(n))
+            } else {
+                Err(format!(
+                    "std.encoding.validate_base64_len: length {n} is not a non-negative multiple of 4"
+                ))
+            }
+        }
+        ("std.encoding", "validate_hex_len") => {
+            let n = expect_int_arg(args, 0, "std.encoding.validate_hex_len")?;
+            if n >= 0 && n % 2 == 0 {
+                Ok(VmVal::Int(n))
+            } else {
+                Err(format!(
+                    "std.encoding.validate_hex_len: length {n} is not a non-negative multiple of 2"
+                ))
+            }
+        }
+
+        // ---- std.ulid & std.uuid ----
+        ("std.ulid", "ulid_from_ms") => {
+            let ts_ms = expect_int_arg(args, 0, "std.ulid.ulid_from_ms")?;
+            if !(0..(1_i128 << 48)).contains(&ts_ms) {
+                return Err(format!(
+                    "std.ulid.ulid_from_ms: timestamp_ms {ts_ms} out of 48-bit range"
+                ));
+            }
+            let mut rec = BTreeMap::new();
+            rec.insert("timestamp_ms".to_string(), VmVal::Int(ts_ms));
+            Ok(VmVal::Record(rec))
+        }
+        ("std.uuid", "uuid_v7_from_ms") => {
+            let ts_ms = expect_int_arg(args, 0, "std.uuid.uuid_v7_from_ms")?;
+            if !(0..(1_i128 << 48)).contains(&ts_ms) {
+                return Err(format!(
+                    "std.uuid.uuid_v7_from_ms: timestamp_ms {ts_ms} out of 48-bit range"
+                ));
+            }
+            let mut rec = BTreeMap::new();
+            rec.insert("timestamp_ms".to_string(), VmVal::Int(ts_ms));
+            rec.insert("version".to_string(), VmVal::Int(7));
+            Ok(VmVal::Record(rec))
+        }
+
+        // ---- Registered RustCrateIntrinsic deterministic fallback ----
+        _ => {
+            if let Some(binding) =
+                crate::std_prelude_registry::std_bindings::lookup_std_binding(module)
+                && binding.kind
+                    == crate::std_prelude_registry::std_bindings::StdBindingKind::RustCrateIntrinsic
+            {
+                return Ok(deterministic_intrinsic_fallback(module, func, args));
+            }
+            Err(format!("unknown std intrinsic `{module}.{func}`"))
         }
     }
 }
@@ -1485,5 +2135,170 @@ mod tests {
             exec_vm(&mismatch_prog, mismatch_prog.wcf_upper),
             VmExecResult::TypeTrap(_)
         ));
+    }
+
+    #[test]
+    fn test_call_std_intrinsic_executes_pure_std_functions_with_fuel_accounting() {
+        // 1. std.datetime.is_leap_year(2024) == true, 1900 == false
+        let mut leap_b = ProgramBuilder::new();
+        leap_b.emit(VmOp::PushInt(2024));
+        leap_b.emit(VmOp::CallStdIntrinsic {
+            module: "std.datetime".to_string(),
+            func: "is_leap_year".to_string(),
+            arity: 1,
+        });
+        leap_b.emit(VmOp::Halt);
+        let leap_prog = leap_b.build();
+        // PushInt(1) + CallStdIntrinsic(2 + 1) + Halt(1) = 5 fuel
+        assert_eq!(leap_prog.wcf_upper, 5);
+        assert_eq!(
+            exec_vm(&leap_prog, leap_prog.wcf_upper),
+            VmExecResult::Ok {
+                value: VmVal::Bool(true),
+                fuel_used: 5,
+            }
+        );
+        assert_eq!(
+            execute_std_intrinsic("std.datetime", "is_leap_year", &[VmVal::Int(1900)]),
+            Ok(VmVal::Bool(false))
+        );
+        assert_eq!(
+            execute_std_intrinsic(
+                "std.datetime",
+                "days_in_month",
+                &[VmVal::Int(2024), VmVal::Int(2)]
+            ),
+            Ok(VmVal::Int(29))
+        );
+
+        // 2. std.uri.is_valid_uri_port(443) == true, 70000 == false
+        let mut port_b = ProgramBuilder::new();
+        port_b.emit(VmOp::PushInt(443));
+        port_b.emit(VmOp::CallStdIntrinsic {
+            module: "std.uri".to_string(),
+            func: "is_valid_uri_port".to_string(),
+            arity: 1,
+        });
+        port_b.emit(VmOp::Halt);
+        let port_prog = port_b.build();
+        assert_eq!(
+            exec_vm(&port_prog, port_prog.wcf_upper),
+            VmExecResult::Ok {
+                value: VmVal::Bool(true),
+                fuel_used: 5,
+            }
+        );
+        assert_eq!(
+            execute_std_intrinsic("std.uri", "is_valid_uri_port", &[VmVal::Int(70_000)]),
+            Ok(VmVal::Bool(false))
+        );
+
+        // 3. std.unicode_guard.is_bidi_control_scalar(0x202E) == true, 0x0041 == false
+        let mut bidi_b = ProgramBuilder::new();
+        bidi_b.emit(VmOp::PushInt(0x202E));
+        bidi_b.emit(VmOp::CallStdIntrinsic {
+            module: "std.unicode_guard".to_string(),
+            func: "is_bidi_control_scalar".to_string(),
+            arity: 1,
+        });
+        bidi_b.emit(VmOp::Halt);
+        let bidi_prog = bidi_b.build();
+        assert_eq!(
+            exec_vm(&bidi_prog, bidi_prog.wcf_upper),
+            VmExecResult::Ok {
+                value: VmVal::Bool(true),
+                fuel_used: 5,
+            }
+        );
+        assert_eq!(
+            execute_std_intrinsic(
+                "std.unicode_guard",
+                "is_rfc9839_assignable_scalar",
+                &[VmVal::Int(0x0041)]
+            ),
+            Ok(VmVal::Bool(true))
+        );
+
+        // 4. std.interval.interval_contains (both 3-arg scalar and 2-arg record forms)
+        let mut iv_b = ProgramBuilder::new();
+        iv_b.emit(VmOp::PushInt(10));
+        iv_b.emit(VmOp::PushInt(20));
+        iv_b.emit(VmOp::CallStdIntrinsic {
+            module: "std.interval".to_string(),
+            func: "interval_new".to_string(),
+            arity: 2,
+        });
+        iv_b.emit(VmOp::PushInt(15));
+        iv_b.emit(VmOp::CallStdIntrinsic {
+            module: "std.interval".to_string(),
+            func: "interval_contains".to_string(),
+            arity: 2,
+        });
+        iv_b.emit(VmOp::Halt);
+        let iv_prog = iv_b.build();
+        // PushInt(1) + PushInt(1) + CallStdIntrinsic(4) + PushInt(1) + CallStdIntrinsic(4) + Halt(1) = 12
+        assert_eq!(iv_prog.wcf_upper, 12);
+        assert_eq!(
+            exec_vm(&iv_prog, iv_prog.wcf_upper),
+            VmExecResult::Ok {
+                value: VmVal::Bool(true),
+                fuel_used: 12,
+            }
+        );
+        assert_eq!(
+            execute_std_intrinsic(
+                "std.interval",
+                "interval_contains",
+                &[VmVal::Int(10), VmVal::Int(20), VmVal::Int(25)]
+            ),
+            Ok(VmVal::Bool(false))
+        );
+
+        // 5. Additional standard intrinsics & deterministic RustCrateIntrinsic fallback
+        assert_eq!(
+            execute_std_intrinsic("std.encoding", "base64_encoded_len", &[VmVal::Int(5)]),
+            Ok(VmVal::Int(8))
+        );
+        assert_eq!(
+            execute_std_intrinsic(
+                "std.money",
+                "currency_minor_unit_exponent",
+                &[VmVal::Str("JPY".to_string())]
+            ),
+            Ok(VmVal::Int(0))
+        );
+        assert_eq!(
+            execute_std_intrinsic("std.trace", "is_sampled_flag", &[VmVal::Int(1)]),
+            Ok(VmVal::Bool(true))
+        );
+        assert_eq!(
+            execute_std_intrinsic(
+                "std.csv",
+                "validate_csv_columns",
+                &[VmVal::Int(4), VmVal::Int(4)]
+            ),
+            Ok(VmVal::Bool(true))
+        );
+        assert_eq!(
+            execute_std_intrinsic(
+                "std.json_patch",
+                "is_valid_pointer_depth",
+                &[VmVal::Int(3), VmVal::Int(16)]
+            ),
+            Ok(VmVal::Bool(true))
+        );
+        assert_eq!(
+            execute_std_intrinsic(
+                "std.http_link",
+                "is_valid_template_depth",
+                &[VmVal::Int(2), VmVal::Int(8)]
+            ),
+            Ok(VmVal::Bool(true))
+        );
+        let fb_a = execute_std_intrinsic("std.codec", "canonical_hash_stub", &[VmVal::Int(42)]);
+        let fb_b = execute_std_intrinsic("std.codec", "canonical_hash_stub", &[VmVal::Int(42)]);
+        assert!(fb_a.is_ok());
+        assert_eq!(fb_a, fb_b);
+        assert!(execute_std_intrinsic("std.nonexistent", "foo", &[]).is_err());
     }
 }

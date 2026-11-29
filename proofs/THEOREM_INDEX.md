@@ -1,9 +1,9 @@
 <!-- AUTO-GENERATED HEADER & COUNTS by scripts/gen_ssot_projections.py — DO NOT EDIT COUNTS MANUALLY -->
 # Gift 形式化定理与规范追溯索引
 
-> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **69** 个 Lean 4 叶子证明模块、**1503** 条形式化定理/引理（`1503` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
+> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **70** 个 Lean 4 叶子证明模块、**1512** 条形式化定理/引理（`1512` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
 
-本索引建立 `proofs/lean4/` 下全部 69 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。其中 `Gift59`–`Gift64` 的主要定理均在无限可行语言设计空间（$\forall L$）上基于形式化不可能性下界与选择性控制（Selective Control）约束证明，主定理不包含有限比较评分表。
+本索引建立 `proofs/lean4/` 下全部 70 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。其中 `Gift59`–`Gift64` 的主要定理均在无限可行语言设计空间（$\forall L$）上基于形式化不可能性下界与选择性控制（Selective Control）约束证明，主定理不包含有限比较评分表。
 
 ## 域分布汇总
 
@@ -13,10 +13,10 @@
 | Frontend | [`Gift/Frontend.lean`](lean4/Gift/Frontend.lean) | 10 | 273 | `SPEC-M1`, `SPEC-M6`, `SPEC-M7`, `SPEC-CONST-00` |
 | Semantics | [`Gift/Semantics.lean`](lean4/Gift/Semantics.lean) | 13 | 259 | `SPEC-M1`, `SPEC-M2`, `SPEC-M3`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
 | Distributed | [`Gift/Distributed.lean`](lean4/Gift/Distributed.lean) | 9 | 224 | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
-| Security | [`Gift/Security.lean`](lean4/Gift/Security.lean) | 7 | 112 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
+| Security | [`Gift/Security.lean`](lean4/Gift/Security.lean) | 8 | 121 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
 | Wall2 | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 8 | 176 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
 | Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 8 | 132 | `SPEC-M1..M8`, `SPEC-CONST-00` |
-| **合计** | [`Gift.lean`](lean4/Gift.lean) | **69** | **1503** | **全规范闭环覆盖** |
+| **合计** | [`Gift.lean`](lean4/Gift.lean) | **70** | **1512** | **全规范闭环覆盖** |
 
 ## 1. Core（核心演算、所有权与类型论基础，14 模块，327 定理）
 
@@ -84,7 +84,7 @@
 | 53 | [`Gift53_NoetherFrameAndAtomicityProof`](lean4/Gift/Distributed/Gift53_NoetherFrameAndAtomicityProof.lean) | 10 | Noether 守恒框架与分布式事务原子性证明 | `SPEC-M4`, `SPEC-CONST-00` |
 | 62 | [`Gift62_Hop3_LoweringDistributedParetoAndFullChain`](lean4/Gift/Distributed/Gift62_Hop3_LoweringDistributedParetoAndFullChain.lean) | 25 | Hop 3 降级与分布式语义全链（`G-09` 规范线格式单射、`G-10` `Outcome4` 重试安全与崩溃检查点往返、`G-11` 良基终止与 `with_lease` 精确一次清理、`G-12` 基于 CAP/FLP/两将军不可能性下界的全域 $\forall L$ Pareto 最优性 `hop3_g12_pareto_optimal`） | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
 
-## 5. Security（信息流、沙箱、策略与溯源安全，7 模块，112 定理）
+## 5. Security（信息流、沙箱、策略与溯源安全，8 模块，121 定理）
 
 | 编号 | 模块名称 | 定理数 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :---: | :--- | :--- |
@@ -95,6 +95,7 @@
 | 27 | [`Gift27_ZanzibarRebacAndZedToken`](lean4/Gift/Security/Gift27_ZanzibarRebacAndZedToken.lean) | 11 | Zanzibar 关系型访问控制（ReBAC）与 ZedToken 因果一致 | `SPEC-M5` |
 | 35 | [`Gift35_ObservabilityObsSafeCardinality`](lean4/Gift/Security/Gift35_ObservabilityObsSafeCardinality.lean) | 5 | 可观测性 `ObsSafe` 防泄露属性与指标基数有界性 | `SPEC-M5` |
 | 44 | [`Gift44_MerkleTreeBlake3AndSlsaBinding`](lean4/Gift/Security/Gift44_MerkleTreeBlake3AndSlsaBinding.lean) | 14 | BLAKE3 Merkle 树抗碰撞承诺与 SLSA 构建溯源绑定 | `SPEC-M5`, `SPEC-M6` |
+| 69 | [`Gift69_CapabilityAndTimeTravel`](lean4/Gift/Security/Gift69_CapabilityAndTimeTravel.lean) | 9 | `Gift69_CapabilityAndTimeTravel` 形式化证明模块 | `SPEC-M1..M8` |
 
 ## 6. Wall2（证明承载内核与自动验证证书，8 模块，176 定理）
 

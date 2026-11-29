@@ -25,6 +25,8 @@
 pub mod atomic_publish;
 pub mod composition_root_gen;
 pub mod control_plane_rt;
+#[cfg(feature = "sota-wheels")]
+pub mod jiff_bridge;
 pub mod pitr_gdpr;
 pub mod pkg_resolver;
 pub mod repro_build_cache;

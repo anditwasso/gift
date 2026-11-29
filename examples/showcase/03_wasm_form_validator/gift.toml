@@ -2,11 +2,12 @@
 name = "wasm_form_validator"
 version = "0.1.0"
 edition = "2024"
+entry = "src/lib.gift"
 description = "Pure Zone A no_std Wasm32 form and input validator using std.uri, std.semver, std.unicode_guard, and std.decimal."
 license = "MPL-2.0"
 
 [dependencies]
-std = { version = "0.1.0" }
+std = { version = "1.0.0" }
 
 [limits.core_m0]
 max_step_fuel = 100_000

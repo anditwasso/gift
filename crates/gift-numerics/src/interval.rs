@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use crate::{MAX_SCALE, pow10_u128};
+use crate::{MAX_SCALE, NumericError, pow10_u128};
 
 /// Errors returned by checked interval construction and arithmetic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -99,6 +99,50 @@ const fn div_ceil_pos(num: i128, den: i128) -> Result<i128, IntervalError> {
     }
 }
 
+/// Exact signed floor division `floor(num / den)` for any `den != 0`.
+#[inline]
+const fn div_floor_signed(num: i128, den: i128) -> Result<i128, NumericError> {
+    if den == 0 {
+        return Err(NumericError::DivisionByZero);
+    }
+    let Some(q) = num.checked_div(den) else {
+        return Err(NumericError::Overflow);
+    };
+    let Some(r) = num.checked_rem(den) else {
+        return Err(NumericError::Overflow);
+    };
+    if r != 0 && (r < 0) != (den < 0) {
+        match q.checked_sub(1) {
+            Some(v) => Ok(v),
+            None => Err(NumericError::Overflow),
+        }
+    } else {
+        Ok(q)
+    }
+}
+
+/// Exact signed ceiling division `ceil(num / den)` for any `den != 0`.
+#[inline]
+const fn div_ceil_signed(num: i128, den: i128) -> Result<i128, NumericError> {
+    if den == 0 {
+        return Err(NumericError::DivisionByZero);
+    }
+    let Some(q) = num.checked_div(den) else {
+        return Err(NumericError::Overflow);
+    };
+    let Some(r) = num.checked_rem(den) else {
+        return Err(NumericError::Overflow);
+    };
+    if r != 0 && (r < 0) == (den < 0) {
+        match q.checked_add(1) {
+            Some(v) => Ok(v),
+            None => Err(NumericError::Overflow),
+        }
+    } else {
+        Ok(q)
+    }
+}
+
 /// IEEE 1788-2015 sound closed interval `[lo, hi]` over exact `i128` integers.
 ///
 /// Invariant: `self.lo <= self.hi` always holds.
@@ -116,6 +160,20 @@ impl Interval {
             return Err(IntervalError::InvalidBounds { lo, hi });
         }
         Ok(Self { lo, hi })
+    }
+
+    /// Constructs the canonical IEEE 1788-2015 empty interval (`lo > hi`).
+    #[inline]
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self { lo: 1, hi: 0 }
+    }
+
+    /// Returns `true` iff this interval is empty (`self.lo > self.hi`).
+    #[inline]
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.lo > self.hi
     }
 
     /// Constructs a degenerate singleton interval `[v, v]`.
@@ -190,10 +248,64 @@ impl Interval {
         v >= self.lo && v <= self.hi
     }
 
+    /// Checked IEEE 1788-2015 interval division `self / rhs`.
+    ///
+    /// Strictly rejects any divisor interval containing `0` with [`NumericError::DivisionByZero`].
+    /// Uses directed outward rounding (`floor` for lower bound, `ceil` for upper bound) across
+    /// all four endpoint quotients so inclusion monotonicity (`a in I && b in J => a/b in I/J`)
+    /// holds for exact real division, with overflow checks (`i128::MIN / -1` -> [`NumericError::Overflow`]).
+    #[inline]
+    pub const fn checked_div(self, rhs: Self) -> Result<Self, NumericError> {
+        if self.is_empty() || rhs.is_empty() {
+            return Ok(Self::empty());
+        }
+        if rhs.contains(0) {
+            return Err(NumericError::DivisionByZero);
+        }
+        let lo0 = match div_floor_signed(self.lo, rhs.lo) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let lo1 = match div_floor_signed(self.lo, rhs.hi) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let lo2 = match div_floor_signed(self.hi, rhs.lo) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let lo3 = match div_floor_signed(self.hi, rhs.hi) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let hi0 = match div_ceil_signed(self.lo, rhs.lo) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let hi1 = match div_ceil_signed(self.lo, rhs.hi) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let hi2 = match div_ceil_signed(self.hi, rhs.lo) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let hi3 = match div_ceil_signed(self.hi, rhs.hi) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let lo = min_i128(min_i128(lo0, lo1), min_i128(lo2, lo3));
+        let hi = max_i128(max_i128(hi0, hi1), max_i128(hi2, hi3));
+        Ok(Self { lo, hi })
+    }
+
     /// Returns the intersection `[max(a.lo, b.lo), min(a.hi, b.hi)]`, or `None` if disjoint.
     #[inline]
     #[must_use]
     pub const fn intersect(self, rhs: Self) -> Option<Self> {
+        if self.is_empty() || rhs.is_empty() {
+            return None;
+        }
         let lo = max_i128(self.lo, rhs.lo);
         let hi = min_i128(self.hi, rhs.hi);
         if lo <= hi {
@@ -207,17 +319,27 @@ impl Interval {
     #[inline]
     #[must_use]
     pub const fn hull(self, rhs: Self) -> Self {
+        if self.is_empty() {
+            return rhs;
+        }
+        if rhs.is_empty() {
+            return self;
+        }
         Self {
             lo: min_i128(self.lo, rhs.lo),
             hi: max_i128(self.hi, rhs.hi),
         }
     }
 
-    /// Exact unsigned width `hi - lo` (overflow-free across the entire `i128` range).
+    /// Exact unsigned width `hi - lo` (`0` for empty intervals; overflow-free across `i128`).
     #[inline]
     #[must_use]
     pub const fn width(self) -> u128 {
-        self.hi.abs_diff(self.lo)
+        if self.is_empty() {
+            0
+        } else {
+            self.hi.abs_diff(self.lo)
+        }
     }
 
     /// Overflow-free midpoint guaranteed to lie inside `[self.lo, self.hi]`.
@@ -511,5 +633,58 @@ mod tests {
                 assert!(exact_scaled_x100 <= prod.hi() * 100);
             }
         }
+    }
+
+    #[test]
+    fn interval_empty_and_checked_div_invariants() {
+        let empty = Interval::empty();
+        assert!(empty.is_empty());
+        assert!(!empty.contains(0));
+        assert!(!empty.contains(1));
+        assert_eq!(empty.width(), 0);
+        let non_empty = Interval::new(10, 20).expect("valid interval");
+        assert!(!non_empty.is_empty());
+        assert_eq!(empty.intersect(non_empty), None);
+        assert_eq!(empty.hull(non_empty), non_empty);
+        assert_eq!(empty.checked_div(non_empty), Ok(Interval::empty()));
+
+        // Divisor containing 0 is strictly rejected.
+        let contains_zero = Interval::new(-2, 3).expect("divisor containing zero");
+        assert_eq!(
+            non_empty.checked_div(contains_zero),
+            Err(NumericError::DivisionByZero)
+        );
+        assert_eq!(
+            non_empty.checked_div(Interval::singleton(0)),
+            Err(NumericError::DivisionByZero)
+        );
+
+        // Positive divisor: [10, 20] / [2, 5] == [2, 10]
+        let pos_div = Interval::new(2, 5).expect("pos divisor");
+        assert_eq!(
+            non_empty.checked_div(pos_div),
+            Ok(Interval::new(2, 10).expect("quotient"))
+        );
+
+        // Negative divisor: [10, 20] / [-5, -2] == [-10, -2]
+        let neg_div = Interval::new(-5, -2).expect("neg divisor");
+        assert_eq!(
+            non_empty.checked_div(neg_div),
+            Ok(Interval::new(-10, -2).expect("neg quotient"))
+        );
+
+        // Non-exact quotient encloses real value: [7, 7] / [2, 2] == [3, 4] (enclosing 3.5)
+        let seven = Interval::singleton(7);
+        let two = Interval::singleton(2);
+        assert_eq!(
+            seven.checked_div(two),
+            Ok(Interval::new(3, 4).expect("outward-rounded quotient"))
+        );
+
+        // Overflow check: i128::MIN / -1 -> Overflow
+        assert_eq!(
+            Interval::singleton(i128::MIN).checked_div(Interval::singleton(-1)),
+            Err(NumericError::Overflow)
+        );
     }
 }

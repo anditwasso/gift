@@ -1,12 +1,12 @@
 [package]
 name = "logfmt_cli"
 version = "0.1.0"
-edition = "2026"
+edition = "2024"
 description = "Showcase App 1: Pure-Intent Gift logfmt/JSON-to-CSV log processor CLI using std.console, std.path, std.json, and std.csv."
 license = "MPL-2.0"
 
 [dependencies]
-std = { version = "0.1.0" }
+std = { version = "1.0.0" }
 
 [limits.core_m0]
 max_step_fuel = 1_000_000

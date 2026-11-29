@@ -26,6 +26,7 @@
 //! zero vendor lock-in to internal Gift compiler crates.
 
 const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
+use crate::std_prelude_registry::std_bindings::{StdBindingKind, lookup_std_binding};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -989,6 +990,9 @@ fn render_host_adapters_rs(active_effects: &BTreeSet<String>) -> String {
         .iter()
         .map(|eff| eff.trim().to_ascii_lowercase())
         .collect();
+
+    append_std_binding_mappings(&mut out, &norm_effects);
+
     let has_console = norm_effects.contains("console") || norm_effects.contains("stdio");
     let has_fs = norm_effects.contains("fs")
         || norm_effects.contains("file")
@@ -996,6 +1000,11 @@ fn render_host_adapters_rs(active_effects: &BTreeSet<String>) -> String {
     let has_process = norm_effects.contains("process")
         || norm_effects.contains("exec")
         || norm_effects.contains("cmd");
+    let has_env = norm_effects.contains("env") || norm_effects.contains("environment");
+    let has_rand = norm_effects.contains("rand")
+        || norm_effects.contains("random")
+        || norm_effects.contains("rng")
+        || norm_effects.contains("entropy");
 
     if has_console {
         append_std_console_adapter(&mut out);
@@ -1006,7 +1015,77 @@ fn render_host_adapters_rs(active_effects: &BTreeSet<String>) -> String {
     if has_process {
         append_std_process_adapter(&mut out);
     }
+    if has_env {
+        append_std_env_adapter(&mut out);
+    }
+    if has_rand {
+        append_std_rand_adapter(&mut out);
+    }
     out
+}
+
+fn map_effect_to_std_module(norm_effect: &str) -> Option<&'static str> {
+    match norm_effect {
+        "console" | "stdio" => Some("std.console"),
+        "fs" | "file" | "filesystem" => Some("std.fs"),
+        "process" | "exec" | "cmd" => Some("std.process"),
+        "env" | "environment" => Some("std.env"),
+        "rand" | "random" | "rng" | "entropy" => Some("std.rand"),
+        "http" | "http_client" | "http_server" | "web" => Some("std.http"),
+        "net" | "tcp" | "udp" | "socket" => Some("std.net"),
+        "db" | "sql" | "postgres" | "sqlite" => Some("std.db"),
+        "time" | "clock" => Some("std.time"),
+        "json" | "serde" | "codec" => Some("std.json"),
+        "crypto" | "hash" => Some("std.crypto"),
+        "audit" | "log" | "trace" | "telemetry" | "observe" => Some("std.observe"),
+        "task" | "async" => Some("std.task"),
+        "sync" => Some("std.sync"),
+        "ffi" => Some("std.ffi"),
+        _ => None,
+    }
+}
+
+fn append_std_binding_mappings(out: &mut String, norm_effects: &BTreeSet<String>) {
+    let mut std_modules: BTreeSet<&'static str> = BTreeSet::new();
+    for eff in norm_effects {
+        if let Some(std_mod) = map_effect_to_std_module(eff) {
+            std_modules.insert(std_mod);
+        }
+    }
+
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "/// Deterministic `std_bindings` crate mapping entries `(module, tier, backing_crate, capability_flag)`."
+    );
+    let _ = writeln!(
+        out,
+        "pub const STD_BINDING_MAPPINGS: &[(&str, &str, &str, &str)] = &["
+    );
+    for std_mod in std_modules {
+        if let Some(binding) = lookup_std_binding(std_mod) {
+            let tier = match binding.kind {
+                StdBindingKind::PureGift => "PureGift",
+                StdBindingKind::RustCrateIntrinsic => "RustCrateIntrinsic",
+                StdBindingKind::HostPort => "HostPort",
+            };
+            let cap = binding.capability_flag.unwrap_or("none");
+            let _ = writeln!(
+                out,
+                "    // std_bindings: {} -> {} ({}, cap={})",
+                binding.module, binding.backing_crate, tier, cap
+            );
+            let _ = writeln!(
+                out,
+                r#"    ("{}", "{}", "{}", "{}"),"#,
+                escape_rust_str(binding.module),
+                tier,
+                escape_rust_str(binding.backing_crate),
+                escape_rust_str(cap),
+            );
+        }
+    }
+    let _ = writeln!(out, "];");
 }
 
 fn append_std_console_adapter(out: &mut String) {
@@ -1067,6 +1146,49 @@ impl StdConsoleAdapter {
         }
         Ok(buf)
     }
+}
+
+/// Static effect trait matching Stage 6 Rust-0 `ConsoleEffect` evidence contract.
+pub trait ConsoleEffect {
+    #[must_use]
+    fn evidence_tag(&self) -> u64;
+    fn write_line(&mut self, text: &str) -> Result<(), String>;
+    fn print(&mut self, text: &str) -> Result<(), String>;
+    fn write_err(&mut self, text: &str) -> Result<(), String>;
+    fn eprint(&mut self, text: &str) -> Result<(), String>;
+    fn read_line(&mut self) -> Result<String, String>;
+}
+
+impl ConsoleEffect for StdConsoleAdapter {
+    fn evidence_tag(&self) -> u64 {
+        37
+    }
+
+    fn write_line(&mut self, text: &str) -> Result<(), String> {
+        StdConsoleAdapter::write_line(self, text)
+    }
+
+    fn print(&mut self, text: &str) -> Result<(), String> {
+        StdConsoleAdapter::print(self, text)
+    }
+
+    fn write_err(&mut self, text: &str) -> Result<(), String> {
+        StdConsoleAdapter::write_err(self, text)
+    }
+
+    fn eprint(&mut self, text: &str) -> Result<(), String> {
+        StdConsoleAdapter::eprint(self, text)
+    }
+
+    fn read_line(&mut self) -> Result<String, String> {
+        StdConsoleAdapter::read_line(self)
+    }
+}
+
+/// Explicit trait-binding helper constructing a `ConsoleEffect` host adapter.
+#[must_use]
+pub const fn bind_console_effect() -> StdConsoleAdapter {
+    StdConsoleAdapter::new()
 }
 "#,
     );
@@ -1152,6 +1274,44 @@ impl StdFsAdapter {
         Ok(safe.exists())
     }
 }
+
+/// Static effect trait matching Stage 6 Rust-0 `FsEffect` evidence contract.
+pub trait FsEffect {
+    #[must_use]
+    fn evidence_tag(&self) -> u64;
+    fn read_text(&mut self, path: &str) -> Result<String, String>;
+    fn write_text(&mut self, path: &str, content: &str) -> Result<(), String>;
+    fn read_bytes(&mut self, path: &str) -> Result<Vec<u8>, String>;
+    fn exists(&mut self, path: &str) -> Result<bool, String>;
+}
+
+impl FsEffect for StdFsAdapter {
+    fn evidence_tag(&self) -> u64 {
+        41
+    }
+
+    fn read_text(&mut self, path: &str) -> Result<String, String> {
+        StdFsAdapter::read_text(self, path)
+    }
+
+    fn write_text(&mut self, path: &str, content: &str) -> Result<(), String> {
+        StdFsAdapter::write_text(self, path, content)
+    }
+
+    fn read_bytes(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        StdFsAdapter::read_bytes(self, path)
+    }
+
+    fn exists(&mut self, path: &str) -> Result<bool, String> {
+        StdFsAdapter::exists(self, path)
+    }
+}
+
+/// Explicit trait-binding helper constructing an `FsEffect` host adapter.
+#[must_use]
+pub const fn bind_fs_effect() -> StdFsAdapter {
+    StdFsAdapter::new()
+}
 "#,
     );
 }
@@ -1192,6 +1352,200 @@ impl StdProcessAdapter {
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
     }
+}
+
+/// Static effect trait matching Stage 6 Rust-0 `ProcessEffect` evidence contract.
+pub trait ProcessEffect {
+    #[must_use]
+    fn evidence_tag(&self) -> u64;
+    fn run_argv(&mut self, program: &str, args: &[&str]) -> Result<ProcessOutput, String>;
+}
+
+impl ProcessEffect for StdProcessAdapter {
+    fn evidence_tag(&self) -> u64 {
+        43
+    }
+
+    fn run_argv(&mut self, program: &str, args: &[&str]) -> Result<ProcessOutput, String> {
+        StdProcessAdapter::run_argv(self, program, args)
+    }
+}
+
+/// Explicit trait-binding helper constructing a `ProcessEffect` host adapter.
+#[must_use]
+pub const fn bind_process_effect() -> StdProcessAdapter {
+    StdProcessAdapter::new()
+}
+"#,
+    );
+}
+
+fn append_std_env_adapter(out: &mut String) {
+    out.push_str(
+        r#"
+/// Default Zone C `Env` host adapter providing safe read-only environment queries.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct StdEnvAdapter {
+    allowed_keys: Option<std::collections::BTreeSet<String>>,
+}
+
+impl StdEnvAdapter {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { allowed_keys: None }
+    }
+
+    #[must_use]
+    pub fn with_allowed_keys(keys: std::collections::BTreeSet<String>) -> Self {
+        Self {
+            allowed_keys: Some(keys),
+        }
+    }
+
+    /// Reads environment variable `key` if permitted by the allowlist.
+    pub fn get_var(&self, key: &str) -> Result<Option<String>, String> {
+        if key.trim().is_empty() || key.contains('=') || key.contains(' ') {
+            return Err(format!("E-ENV-INVALID-KEY: invalid environment key `{key}`"));
+        }
+        if let Some(allow) = &self.allowed_keys {
+            if !allow.contains(key) {
+                return Err(format!(
+                    "E-ENV-CAPABILITY-DENIED: environment key `{key}` is not allowlisted"
+                ));
+            }
+        }
+        match std::env::var(key) {
+            Ok(val) => Ok(Some(val)),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(std::env::VarError::NotUnicode(_)) => Err(format!(
+                "E-ENV-NON-UTF8: environment key `{key}` is not valid UTF-8"
+            )),
+        }
+    }
+
+    /// Returns whether environment variable `key` is present and readable.
+    pub fn var_exists(&self, key: &str) -> Result<bool, String> {
+        Ok(self.get_var(key)?.is_some())
+    }
+}
+
+/// Static effect trait matching Stage 6 Rust-0 `EnvEffect` evidence contract.
+pub trait EnvEffect {
+    #[must_use]
+    fn evidence_tag(&self) -> u64;
+    fn get_var(&mut self, key: &str) -> Result<Option<String>, String>;
+    fn var_exists(&mut self, key: &str) -> Result<bool, String>;
+}
+
+impl EnvEffect for StdEnvAdapter {
+    fn evidence_tag(&self) -> u64 {
+        47
+    }
+
+    fn get_var(&mut self, key: &str) -> Result<Option<String>, String> {
+        StdEnvAdapter::get_var(self, key)
+    }
+
+    fn var_exists(&mut self, key: &str) -> Result<bool, String> {
+        StdEnvAdapter::var_exists(self, key)
+    }
+}
+
+/// Explicit trait-binding helper constructing an `EnvEffect` host adapter.
+#[must_use]
+pub const fn bind_env_effect() -> StdEnvAdapter {
+    StdEnvAdapter::new()
+}
+"#,
+    );
+}
+
+fn append_std_rand_adapter(out: &mut String) {
+    out.push_str(
+        r#"
+/// Default Zone C `Rand` host adapter backed by a deterministic SplitMix64 stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StdRandAdapter {
+    state: u64,
+}
+
+impl Default for StdRandAdapter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StdRandAdapter {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            state: 0x9E37_79B9_7F4A_7C15,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_seed(seed: u64) -> Self {
+        Self { state: seed }
+    }
+
+    /// Generates the next deterministic pseudo-random `u64`.
+    #[must_use]
+    pub fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Generates a deterministic pseudo-random `i128` in the inclusive range `[min, max]`.
+    pub fn next_range_i128(&mut self, min: i128, max: i128) -> Result<i128, String> {
+        if min > max {
+            return Err(format!(
+                "E-RAND-INVALID-RANGE: min ({min}) must be <= max ({max})"
+            ));
+        }
+        let span = max.abs_diff(min);
+        if span == u128::MAX {
+            let hi = u128::from(self.next_u64()) << 64;
+            let lo = u128::from(self.next_u64());
+            let offset = hi | lo;
+            return Ok(min.wrapping_add_unsigned(offset));
+        }
+        let width = span + 1;
+        let sample = (u128::from(self.next_u64()) << 64) | u128::from(self.next_u64());
+        let offset = sample % width;
+        Ok(min.wrapping_add_unsigned(offset))
+    }
+}
+
+/// Static effect trait matching Stage 6 Rust-0 `RandEffect` evidence contract.
+pub trait RandEffect {
+    #[must_use]
+    fn evidence_tag(&self) -> u64;
+    #[must_use]
+    fn next_u64(&mut self) -> u64;
+    fn next_range_i128(&mut self, min: i128, max: i128) -> Result<i128, String>;
+}
+
+impl RandEffect for StdRandAdapter {
+    fn evidence_tag(&self) -> u64 {
+        53
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        StdRandAdapter::next_u64(self)
+    }
+
+    fn next_range_i128(&mut self, min: i128, max: i128) -> Result<i128, String> {
+        StdRandAdapter::next_range_i128(self, min, max)
+    }
+}
+
+/// Explicit trait-binding helper constructing a `RandEffect` host adapter.
+#[must_use]
+pub const fn bind_rand_effect(seed: u64) -> StdRandAdapter {
+    StdRandAdapter::with_seed(seed)
 }
 "#,
     );
@@ -1814,5 +2168,73 @@ mod tests {
         assert!(!empty_adapters.contains("StdConsoleAdapter"));
         assert!(!empty_adapters.contains("StdFsAdapter"));
         assert!(!empty_adapters.contains("StdProcessAdapter"));
+    }
+
+    #[test]
+    fn test_render_host_adapters_wires_effect_traits_env_rand_and_std_bindings() {
+        let spec = sample_spec_with_effects(&["Console", "Fs", "Process", "Env", "Rand"]);
+        let ws = emit_ejectable_3zone_workspace(&spec)
+            .expect("Console/Fs/Process/Env/Rand workspace must emit cleanly");
+        assert!(verify_workspace_zone_dag(&ws).is_ok());
+
+        let adapters = ws
+            .get_file("crates/host_runtime/src/adapters.rs")
+            .expect("host adapters.rs");
+
+        // std_bindings crate mapping entries
+        assert!(adapters.contains("pub const STD_BINDING_MAPPINGS:"));
+        assert!(adapters.contains(r#"("std.console", "HostPort", "gift-ops", "--allow-console")"#));
+        assert!(adapters.contains(r#"("std.fs", "HostPort", "gift-ops", "--allow-fs")"#));
+        assert!(adapters.contains(r#"("std.process", "HostPort", "gift-ops", "--allow-run")"#));
+        assert!(adapters.contains(r#"("std.env", "HostPort", "gift-ops", "--allow-env")"#));
+        assert!(
+            adapters.contains(r#"("std.rand", "HostPort", "gift-security", "--allow-entropy")"#)
+        );
+
+        // Concrete effect traits, impls, and explicit trait-binding helpers
+        for needle in [
+            "pub trait ConsoleEffect",
+            "impl ConsoleEffect for StdConsoleAdapter",
+            "pub const fn bind_console_effect() -> StdConsoleAdapter",
+            "pub trait FsEffect",
+            "impl FsEffect for StdFsAdapter",
+            "pub const fn bind_fs_effect() -> StdFsAdapter",
+            "pub trait ProcessEffect",
+            "impl ProcessEffect for StdProcessAdapter",
+            "pub const fn bind_process_effect() -> StdProcessAdapter",
+            "pub struct StdEnvAdapter",
+            "pub trait EnvEffect",
+            "impl EnvEffect for StdEnvAdapter",
+            "pub const fn bind_env_effect() -> StdEnvAdapter",
+            "pub struct StdRandAdapter",
+            "pub trait RandEffect",
+            "impl RandEffect for StdRandAdapter",
+            "pub const fn bind_rand_effect(seed: u64) -> StdRandAdapter",
+        ] {
+            assert!(adapters.contains(needle), "adapters.rs missing `{needle}`");
+        }
+
+        // Zero-panic & zero-unsafe discipline
+        assert!(!adapters.contains(".unwrap("));
+        assert!(!adapters.contains(".expect("));
+        assert!(!adapters.contains("panic!("));
+        assert!(!adapters.contains("unsafe {"));
+
+        // Effect pruning omits all optional adapters and traits when empty
+        let empty = render_host_adapters_rs(&BTreeSet::new());
+        for omitted in [
+            "StdEnvAdapter",
+            "StdRandAdapter",
+            "ConsoleEffect",
+            "FsEffect",
+            "ProcessEffect",
+            "EnvEffect",
+            "RandEffect",
+        ] {
+            assert!(
+                !empty.contains(omitted),
+                "empty adapters must omit `{omitted}`"
+            );
+        }
     }
 }

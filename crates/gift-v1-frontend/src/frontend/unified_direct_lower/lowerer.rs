@@ -529,6 +529,14 @@ impl DirectLowerer {
                 Box::new(Self::lower_type_depth(key, depth + 1)),
                 Box::new(Self::lower_type_depth(val, depth + 1)),
             ),
+            CstType::Fn { params, ret, .. } => {
+                let mut args = Vec::with_capacity(params.len().saturating_add(1));
+                for param in params {
+                    args.push(Self::lower_type_depth(param, depth + 1));
+                }
+                args.push(Self::lower_type_depth(ret, depth + 1));
+                HirType::Named("Fn".to_string(), args)
+            }
             CstType::Named { name, args, .. } => match name.as_str() {
                 "_" | "Inferred" if args.is_empty() => HirType::Unknown,
                 "Unit" => HirType::Unit,

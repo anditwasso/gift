@@ -7,6 +7,7 @@
 
 pub mod dap_protocol;
 pub mod dap_server;
+pub mod native_dap_proxy;
 #[cfg(test)]
 mod tests;
 

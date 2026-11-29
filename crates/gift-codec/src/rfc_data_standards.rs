@@ -8,6 +8,7 @@
 //! - ULID 128-bit Lexicographically Sortable Identifiers (`Ulid`, Crockford Base32)
 //! - RFC 9562 UUIDv4 & UUIDv8 (`UuidV4`, `UuidV8`, canonical lowercase `8-4-4-4-12`)
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Write as _};
 use std::str::FromStr;
@@ -34,6 +35,10 @@ pub enum DataStandardError {
     InvalidUlid(&'static str),
     /// UUID string or raw bytes fail canonical format, version nibble, or RFC 4122 variant checks.
     InvalidUuid(&'static str),
+    /// ISO 8601 duration string is empty, malformed, out-of-order, or overflows u32.
+    InvalidIso8601Duration(&'static str),
+    /// RFC 9557 IXDTF timestamp or suffix tag is malformed.
+    InvalidIxdtfFormat(&'static str),
 }
 
 impl fmt::Display for DataStandardError {
@@ -44,6 +49,8 @@ impl fmt::Display for DataStandardError {
             Self::InvalidBase32(msg) => write!(f, "invalid RFC 4648 Base32 input: {msg}"),
             Self::InvalidUlid(msg) => write!(f, "invalid ULID: {msg}"),
             Self::InvalidUuid(msg) => write!(f, "invalid RFC 9562 UUID: {msg}"),
+            Self::InvalidIso8601Duration(msg) => write!(f, "invalid ISO 8601 duration: {msg}"),
+            Self::InvalidIxdtfFormat(msg) => write!(f, "invalid RFC 9557 IXDTF timestamp: {msg}"),
         }
     }
 }
@@ -308,6 +315,644 @@ fn parse_ascii_digits(bytes: &[u8], start: usize, len: usize) -> Result<u32, Dat
         acc = acc.saturating_mul(10).saturating_add(u32::from(b - b'0'));
     }
     Ok(acc)
+}
+
+// ============================================================================
+// 1b. RFC 3339 Offset Timestamps, ISO 8601 Durations, and RFC 9557 IXDTF
+// ============================================================================
+
+const MAX_OFFSET_MINUTES: i16 = 23 * 60 + 59;
+
+/// RFC 3339 timestamp with explicit UTC offset (`Z`, `+HH:MM`, `-HH:MM`, or `-00:00`).
+///
+/// `utc` is normalized to UTC (`local_wall_clock - offset_minutes`).
+/// When the input carries RFC 3339 `-00:00` (unknown local offset),
+/// `offset_minutes == 0` and `unknown_local_offset == true`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Rfc3339OffsetTimestamp {
+    pub utc: Rfc3339Timestamp,
+    pub offset_minutes: i16,
+    pub unknown_local_offset: bool,
+}
+
+impl Rfc3339OffsetTimestamp {
+    /// Parses an RFC 3339 timestamp with `Z`/`z`, `+HH:MM`, `-HH:MM`, or `-00:00` offset,
+    /// converting the local wall clock + offset to normalized `utc`.
+    pub fn parse(input: &str) -> Result<Self, DataStandardError> {
+        let bytes = input.as_bytes();
+        if bytes.len() < 20 {
+            return Err(DataStandardError::InvalidRfc3339Format(
+                "timestamp shorter than 20 bytes",
+            ));
+        }
+        let sep_t = bytes.get(10).copied();
+        let is_valid_seps = bytes.get(4) == Some(&b'-')
+            && bytes.get(7) == Some(&b'-')
+            && (sep_t == Some(b'T') || sep_t == Some(b't'))
+            && bytes.get(13) == Some(&b':')
+            && bytes.get(16) == Some(&b':');
+        if !is_valid_seps {
+            return Err(DataStandardError::InvalidRfc3339Format(
+                "expected YYYY-MM-DDTHH:MM:SS separators",
+            ));
+        }
+
+        let year = parse_ascii_digits(bytes, 0, 4)? as i32;
+        let month = parse_ascii_digits(bytes, 5, 2)? as u8;
+        let day = parse_ascii_digits(bytes, 8, 2)? as u8;
+        let hour = parse_ascii_digits(bytes, 11, 2)? as u8;
+        let minute = parse_ascii_digits(bytes, 14, 2)? as u8;
+        let second = parse_ascii_digits(bytes, 17, 2)? as u8;
+
+        let mut pos: usize = 19;
+        let nanos = if bytes.get(pos) == Some(&b'.') {
+            pos += 1;
+            let frac_start = pos;
+            while let Some(&b) = bytes.get(pos) {
+                if b.is_ascii_digit() {
+                    pos += 1;
+                } else {
+                    break;
+                }
+            }
+            let frac_len = pos.saturating_sub(frac_start);
+            if frac_len == 0 || frac_len > 9 {
+                return Err(DataStandardError::InvalidRfc3339Format(
+                    "fractional seconds must contain 1..=9 digits",
+                ));
+            }
+            let raw_frac = parse_ascii_digits(bytes, frac_start, frac_len)?;
+            let mut scale: u32 = 1;
+            for _ in 0..(9 - frac_len) {
+                scale *= 10;
+            }
+            raw_frac.saturating_mul(scale)
+        } else {
+            0
+        };
+
+        let local = Rfc3339Timestamp {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            nanos,
+        };
+        local.validate()?;
+
+        let tz = bytes
+            .get(pos..)
+            .ok_or(DataStandardError::InvalidRfc3339Format(
+                "missing timezone offset",
+            ))?;
+
+        let (offset_minutes, unknown_local_offset) = match tz {
+            [b'Z'] | [b'z'] => (0i16, false),
+            [sign @ (b'+' | b'-'), _, _, b':', _, _] => {
+                let off_h = parse_ascii_digits(tz, 1, 2)?;
+                let off_m = parse_ascii_digits(tz, 4, 2)?;
+                if off_h > 23 || off_m > 59 {
+                    return Err(DataStandardError::InvalidRfc3339Format(
+                        "timezone offset hours must be 00..=23 and minutes 00..=59",
+                    ));
+                }
+                let abs_mins = (off_h * 60 + off_m) as i16;
+                if *sign == b'-' {
+                    if abs_mins == 0 {
+                        (0i16, true)
+                    } else {
+                        (-abs_mins, false)
+                    }
+                } else {
+                    (abs_mins, false)
+                }
+            }
+            _ => {
+                return Err(DataStandardError::InvalidRfc3339Format(
+                    "expected 'Z' or '±HH:MM' timezone offset",
+                ));
+            }
+        };
+
+        let local_secs = local.to_unix_secs()?;
+        let offset_secs = i64::from(offset_minutes) * 60;
+        let utc_secs =
+            local_secs
+                .checked_sub(offset_secs)
+                .ok_or(DataStandardError::InvalidDateTime(
+                    "UTC normalization overflowed i64",
+                ))?;
+        let utc = Rfc3339Timestamp::from_unix_secs(utc_secs, nanos)?;
+
+        Ok(Self {
+            utc,
+            offset_minutes,
+            unknown_local_offset,
+        })
+    }
+
+    /// Formats this timestamp in canonical RFC 3339 form preserving its offset (`Z`, `-00:00`, or `±HH:MM`).
+    pub fn format(&self) -> Result<String, DataStandardError> {
+        self.utc.validate()?;
+        if self.offset_minutes < -MAX_OFFSET_MINUTES || self.offset_minutes > MAX_OFFSET_MINUTES {
+            return Err(DataStandardError::InvalidRfc3339Format(
+                "offset_minutes out of -1439..=1439 range",
+            ));
+        }
+        if self.unknown_local_offset && self.offset_minutes != 0 {
+            return Err(DataStandardError::InvalidRfc3339Format(
+                "unknown_local_offset requires offset_minutes == 0",
+            ));
+        }
+
+        let utc_secs = self.utc.to_unix_secs()?;
+        let offset_secs = i64::from(self.offset_minutes) * 60;
+        let local_secs =
+            utc_secs
+                .checked_add(offset_secs)
+                .ok_or(DataStandardError::InvalidDateTime(
+                    "local wall-clock conversion overflowed i64",
+                ))?;
+        let local = Rfc3339Timestamp::from_unix_secs(local_secs, self.utc.nanos)?;
+
+        let mut out = String::with_capacity(35);
+        let _ = write!(
+            out,
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+            local.year, local.month, local.day, local.hour, local.minute, local.second
+        );
+        if local.nanos > 0 {
+            let mut frac = format!("{:09}", local.nanos);
+            while frac.ends_with('0') {
+                frac.pop();
+            }
+            out.push('.');
+            out.push_str(&frac);
+        }
+        if self.unknown_local_offset {
+            out.push_str("-00:00");
+        } else if self.offset_minutes == 0 {
+            out.push('Z');
+        } else {
+            let sign = if self.offset_minutes < 0 { '-' } else { '+' };
+            let abs = self.offset_minutes.unsigned_abs();
+            let hh = abs / 60;
+            let mm = abs % 60;
+            let _ = write!(out, "{sign}{hh:02}:{mm:02}");
+        }
+        Ok(out)
+    }
+}
+
+impl fmt::Display for Rfc3339OffsetTimestamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.format() {
+            Ok(s) => f.write_str(&s),
+            Err(_) => Err(fmt::Error),
+        }
+    }
+}
+
+impl FromStr for Rfc3339OffsetTimestamp {
+    type Err = DataStandardError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+/// ISO 8601 duration (`[±]P[nY][nM][nW][nD][T[nH][nM][n[.frac]S]]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct Iso8601Duration {
+    pub negative: bool,
+    pub years: u32,
+    pub months: u32,
+    pub weeks: u32,
+    pub days: u32,
+    pub hours: u32,
+    pub minutes: u32,
+    pub seconds: u32,
+    pub nanos: u32,
+}
+
+impl Iso8601Duration {
+    /// Strictly parses an ISO 8601 duration string, rejecting empty `"P"`, `"PT"`,
+    /// duplicate/out-of-order designators, and integer overflows.
+    pub fn parse(input: &str) -> Result<Self, DataStandardError> {
+        let bytes = input.as_bytes();
+        let mut pos: usize = 0;
+
+        let negative = match bytes.get(pos).copied() {
+            Some(b'-') => {
+                pos += 1;
+                true
+            }
+            Some(b'+') => {
+                pos += 1;
+                false
+            }
+            Some(_) => false,
+            None => {
+                return Err(DataStandardError::InvalidIso8601Duration(
+                    "duration string is empty",
+                ));
+            }
+        };
+
+        if bytes.get(pos) != Some(&b'P') {
+            return Err(DataStandardError::InvalidIso8601Duration(
+                "duration must start with 'P'",
+            ));
+        }
+        pos += 1;
+
+        let mut dur = Self {
+            negative,
+            ..Self::default()
+        };
+        let mut in_time = false;
+        let mut seen_any = false;
+        let mut seen_time = false;
+        let mut last_rank: u8 = 0;
+
+        while let Some(&b) = bytes.get(pos) {
+            if b == b'T' {
+                if in_time {
+                    return Err(DataStandardError::InvalidIso8601Duration(
+                        "duplicate 'T' time designator",
+                    ));
+                }
+                in_time = true;
+                pos += 1;
+                continue;
+            }
+
+            if !b.is_ascii_digit() {
+                return Err(DataStandardError::InvalidIso8601Duration(
+                    "expected ASCII digit in duration component",
+                ));
+            }
+
+            let mut value: u32 = 0;
+            while let Some(&d) = bytes.get(pos) {
+                if d.is_ascii_digit() {
+                    value = value
+                        .checked_mul(10)
+                        .and_then(|v| v.checked_add(u32::from(d - b'0')))
+                        .ok_or(DataStandardError::InvalidIso8601Duration(
+                            "duration component overflowed u32",
+                        ))?;
+                    pos += 1;
+                } else {
+                    break;
+                }
+            }
+
+            let mut frac_nanos: u32 = 0;
+            let mut has_frac = false;
+            if matches!(bytes.get(pos), Some(&b'.') | Some(&b',')) {
+                if !in_time {
+                    return Err(DataStandardError::InvalidIso8601Duration(
+                        "fractional value is only permitted on seconds",
+                    ));
+                }
+                has_frac = true;
+                pos += 1;
+                let frac_start = pos;
+                while let Some(&d) = bytes.get(pos) {
+                    if d.is_ascii_digit() {
+                        pos += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let frac_len = pos.saturating_sub(frac_start);
+                if frac_len == 0 || frac_len > 9 {
+                    return Err(DataStandardError::InvalidIso8601Duration(
+                        "fractional seconds must contain 1..=9 digits",
+                    ));
+                }
+                let mut raw_frac: u32 = 0;
+                for offset in 0..frac_len {
+                    let digit = bytes.get(frac_start + offset).copied().ok_or(
+                        DataStandardError::InvalidIso8601Duration("unexpected end of fraction"),
+                    )?;
+                    raw_frac = raw_frac
+                        .saturating_mul(10)
+                        .saturating_add(u32::from(digit - b'0'));
+                }
+                let mut scale: u32 = 1;
+                for _ in 0..(9 - frac_len) {
+                    scale *= 10;
+                }
+                frac_nanos = raw_frac.saturating_mul(scale);
+            }
+
+            let unit = bytes
+                .get(pos)
+                .copied()
+                .ok_or(DataStandardError::InvalidIso8601Duration(
+                    "missing unit designator",
+                ))?;
+            pos += 1;
+
+            let rank: u8 = if !in_time {
+                match unit {
+                    b'Y' => {
+                        dur.years = value;
+                        1
+                    }
+                    b'M' => {
+                        dur.months = value;
+                        2
+                    }
+                    b'W' => {
+                        dur.weeks = value;
+                        3
+                    }
+                    b'D' => {
+                        dur.days = value;
+                        4
+                    }
+                    _ => {
+                        return Err(DataStandardError::InvalidIso8601Duration(
+                            "invalid date unit designator (expected Y, M, W, or D)",
+                        ));
+                    }
+                }
+            } else {
+                seen_time = true;
+                match unit {
+                    b'H' if !has_frac => {
+                        dur.hours = value;
+                        5
+                    }
+                    b'M' if !has_frac => {
+                        dur.minutes = value;
+                        6
+                    }
+                    b'S' => {
+                        dur.seconds = value;
+                        dur.nanos = frac_nanos;
+                        7
+                    }
+                    _ => {
+                        return Err(DataStandardError::InvalidIso8601Duration(
+                            "invalid time unit designator (expected H, M, or S)",
+                        ));
+                    }
+                }
+            };
+
+            if rank <= last_rank {
+                return Err(DataStandardError::InvalidIso8601Duration(
+                    "duplicate or out-of-order duration unit designator",
+                ));
+            }
+            last_rank = rank;
+            seen_any = true;
+        }
+
+        if !seen_any {
+            return Err(DataStandardError::InvalidIso8601Duration(
+                "duration must contain at least one component",
+            ));
+        }
+        if in_time && !seen_time {
+            return Err(DataStandardError::InvalidIso8601Duration(
+                "time designator 'T' must be followed by at least one time component",
+            ));
+        }
+
+        Ok(dur)
+    }
+}
+
+impl fmt::Display for Iso8601Duration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.negative {
+            f.write_char('-')?;
+        }
+        f.write_char('P')?;
+        let has_date = self.years > 0 || self.months > 0 || self.weeks > 0 || self.days > 0;
+        let has_time = self.hours > 0 || self.minutes > 0 || self.seconds > 0 || self.nanos > 0;
+        if !has_date && !has_time {
+            return f.write_str("T0S");
+        }
+        if self.years > 0 {
+            write!(f, "{}Y", self.years)?;
+        }
+        if self.months > 0 {
+            write!(f, "{}M", self.months)?;
+        }
+        if self.weeks > 0 {
+            write!(f, "{}W", self.weeks)?;
+        }
+        if self.days > 0 {
+            write!(f, "{}D", self.days)?;
+        }
+        if has_time {
+            f.write_char('T')?;
+            if self.hours > 0 {
+                write!(f, "{}H", self.hours)?;
+            }
+            if self.minutes > 0 {
+                write!(f, "{}M", self.minutes)?;
+            }
+            if self.seconds > 0 || self.nanos > 0 {
+                if self.nanos == 0 {
+                    write!(f, "{}S", self.seconds)?;
+                } else {
+                    let clamped = self.nanos.min(NANOS_PER_SEC - 1);
+                    let mut frac = format!("{clamped:09}");
+                    while frac.ends_with('0') {
+                        frac.pop();
+                    }
+                    write!(f, "{}.{}S", self.seconds, frac)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl FromStr for Iso8601Duration {
+    type Err = DataStandardError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+/// RFC 9557 Internet Extended Date/Time Format (IXDTF) timestamp with optional
+/// `[TimeZone]` annotation and sorted `[key=value]` suffix extension tags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IxdtfTimestamp {
+    pub timestamp: Rfc3339OffsetTimestamp,
+    pub time_zone: Option<String>,
+    pub extensions: BTreeMap<String, String>,
+}
+
+fn is_valid_ixdtf_tz(tz: &str) -> bool {
+    if tz.is_empty() || tz.starts_with('/') || tz.ends_with('/') || tz.contains("..") {
+        return false;
+    }
+    tz.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'+' | b':' | b'.'))
+}
+
+fn is_valid_ixdtf_ext_key(key: &str) -> bool {
+    let mut bytes = key.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    if !first.is_ascii_lowercase() && first != b'_' {
+        return false;
+    }
+    bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+fn is_valid_ixdtf_ext_val(val: &str) -> bool {
+    if val.is_empty() || val.starts_with('-') || val.ends_with('-') || val.contains("--") {
+        return false;
+    }
+    val.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+impl IxdtfTimestamp {
+    /// Parses an RFC 9557 IXDTF string (`<RFC3339>[!TimeZone][!key=val]...`).
+    pub fn parse(input: &str) -> Result<Self, DataStandardError> {
+        let (ts_part, mut rest) = match input.find('[') {
+            Some(idx) => {
+                let head = input
+                    .get(..idx)
+                    .ok_or(DataStandardError::InvalidIxdtfFormat(
+                        "invalid bracket split",
+                    ))?;
+                let tail = input
+                    .get(idx..)
+                    .ok_or(DataStandardError::InvalidIxdtfFormat(
+                        "invalid bracket tail",
+                    ))?;
+                (head, tail)
+            }
+            None => (input, ""),
+        };
+
+        let timestamp = Rfc3339OffsetTimestamp::parse(ts_part)?;
+        let mut time_zone: Option<String> = None;
+        let mut extensions: BTreeMap<String, String> = BTreeMap::new();
+
+        while !rest.is_empty() {
+            let after_open =
+                rest.strip_prefix('[')
+                    .ok_or(DataStandardError::InvalidIxdtfFormat(
+                        "expected '[' for IXDTF suffix tag",
+                    ))?;
+            let Some((raw_inner, after_close)) = after_open.split_once(']') else {
+                return Err(DataStandardError::InvalidIxdtfFormat(
+                    "unterminated '[' in IXDTF suffix tag",
+                ));
+            };
+            rest = after_close;
+
+            if raw_inner.is_empty() || raw_inner.contains('[') {
+                return Err(DataStandardError::InvalidIxdtfFormat(
+                    "empty or nested IXDTF suffix tag",
+                ));
+            }
+            let body = raw_inner.strip_prefix('!').unwrap_or(raw_inner);
+            if body.is_empty() {
+                return Err(DataStandardError::InvalidIxdtfFormat(
+                    "empty IXDTF critical suffix tag",
+                ));
+            }
+
+            if let Some((key, val)) = body.split_once('=') {
+                if !is_valid_ixdtf_ext_key(key) {
+                    return Err(DataStandardError::InvalidIxdtfFormat(
+                        "invalid IXDTF extension key",
+                    ));
+                }
+                if !is_valid_ixdtf_ext_val(val) {
+                    return Err(DataStandardError::InvalidIxdtfFormat(
+                        "invalid IXDTF extension value",
+                    ));
+                }
+                if extensions.contains_key(key) {
+                    return Err(DataStandardError::InvalidIxdtfFormat(
+                        "duplicate IXDTF extension key",
+                    ));
+                }
+                extensions.insert(key.to_string(), val.to_string());
+            } else {
+                if time_zone.is_some() {
+                    return Err(DataStandardError::InvalidIxdtfFormat(
+                        "duplicate IXDTF time-zone suffix",
+                    ));
+                }
+                if !extensions.is_empty() {
+                    return Err(DataStandardError::InvalidIxdtfFormat(
+                        "IXDTF time-zone suffix must precede extension tags",
+                    ));
+                }
+                if !is_valid_ixdtf_tz(body) {
+                    return Err(DataStandardError::InvalidIxdtfFormat(
+                        "invalid IXDTF time-zone identifier",
+                    ));
+                }
+                time_zone = Some(body.to_string());
+            }
+        }
+
+        Ok(Self {
+            timestamp,
+            time_zone,
+            extensions,
+        })
+    }
+
+    /// Formats this IXDTF timestamp in canonical RFC 9557 form with sorted extension tags.
+    pub fn format(&self) -> Result<String, DataStandardError> {
+        let mut out = self.timestamp.format()?;
+        if let Some(tz) = &self.time_zone {
+            if !is_valid_ixdtf_tz(tz) {
+                return Err(DataStandardError::InvalidIxdtfFormat(
+                    "invalid IXDTF time-zone identifier",
+                ));
+            }
+            let _ = write!(out, "[{tz}]");
+        }
+        for (key, val) in &self.extensions {
+            if !is_valid_ixdtf_ext_key(key) || !is_valid_ixdtf_ext_val(val) {
+                return Err(DataStandardError::InvalidIxdtfFormat(
+                    "invalid IXDTF extension entry",
+                ));
+            }
+            let _ = write!(out, "[{key}={val}]");
+        }
+        Ok(out)
+    }
+}
+
+impl fmt::Display for IxdtfTimestamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.format() {
+            Ok(s) => f.write_str(&s),
+            Err(_) => Err(fmt::Error),
+        }
+    }
+}
+
+impl FromStr for IxdtfTimestamp {
+    type Err = DataStandardError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
 }
 
 // ============================================================================
@@ -961,5 +1606,114 @@ mod tests {
         assert!(UuidV8::parse(&v4_str).is_err());
         assert!(UuidV4::parse("919108f7-52d1-4320-0bac-f847db4148a8").is_err());
         assert!(UuidV8::parse("919108f7-52d1-8320-fbac-f847db4148a8").is_err());
+    }
+
+    #[test]
+    fn rfc3339_offset_timestamps_and_unknown_local_offset() {
+        // +09:00 Tokyo wall clock -> normalized UTC
+        let tokyo = Rfc3339OffsetTimestamp::parse("2026-11-29T16:45:30.250+09:00")
+            .expect("valid +09:00 offset");
+        assert_eq!(tokyo.offset_minutes, 540);
+        assert!(!tokyo.unknown_local_offset);
+        assert_eq!(
+            tokyo.utc.format_utc().expect("utc"),
+            "2026-11-29T07:45:30.25Z"
+        );
+        assert_eq!(tokyo.format().expect("fmt"), "2026-11-29T16:45:30.25+09:00");
+
+        // Negative offset crossing day boundary
+        let ny = Rfc3339OffsetTimestamp::parse("2026-03-01T00:30:00-05:00")
+            .expect("valid -05:00 offset");
+        assert_eq!(ny.offset_minutes, -300);
+        assert_eq!(ny.utc.format_utc().expect("utc"), "2026-03-01T05:30:00Z");
+        assert_eq!(ny.format().expect("fmt"), "2026-03-01T00:30:00-05:00");
+
+        // RFC 3339 -00:00 unknown local offset
+        let unk = Rfc3339OffsetTimestamp::parse("2026-11-29T07:45:30-00:00").expect("valid -00:00");
+        assert_eq!(unk.offset_minutes, 0);
+        assert!(unk.unknown_local_offset);
+        assert_eq!(unk.format().expect("fmt"), "2026-11-29T07:45:30-00:00");
+
+        // Lowercase z normalized to uppercase Z
+        let z = Rfc3339OffsetTimestamp::parse("2026-11-29t07:45:30z").expect("lowercase z");
+        assert_eq!(z.offset_minutes, 0);
+        assert!(!z.unknown_local_offset);
+        assert_eq!(z.format().expect("fmt"), "2026-11-29T07:45:30Z");
+
+        // Reject invalid offset hours/minutes and missing offset
+        assert!(Rfc3339OffsetTimestamp::parse("2026-11-29T07:45:30+24:00").is_err());
+        assert!(Rfc3339OffsetTimestamp::parse("2026-11-29T07:45:30-05:60").is_err());
+        assert!(Rfc3339OffsetTimestamp::parse("2026-11-29T07:45:30").is_err());
+    }
+
+    #[test]
+    fn iso8601_duration_parse_display_and_rejections() {
+        let full = Iso8601Duration::parse("P1Y2M3W4DT5H6M7.50S").expect("full duration");
+        assert!(!full.negative);
+        assert_eq!(full.years, 1);
+        assert_eq!(full.months, 2);
+        assert_eq!(full.weeks, 3);
+        assert_eq!(full.days, 4);
+        assert_eq!(full.hours, 5);
+        assert_eq!(full.minutes, 6);
+        assert_eq!(full.seconds, 7);
+        assert_eq!(full.nanos, 500_000_000);
+        assert_eq!(full.to_string(), "P1Y2M3W4DT5H6M7.5S");
+
+        let neg = Iso8601Duration::parse("-PT30M").expect("negative duration");
+        assert!(neg.negative);
+        assert_eq!(neg.minutes, 30);
+        assert_eq!(neg.to_string(), "-PT30M");
+
+        let zero = Iso8601Duration::parse("PT0S").expect("zero duration");
+        assert_eq!(zero.to_string(), "PT0S");
+
+        // Strict rejections: empty P, empty PT, trailing T, out-of-order, fractional non-seconds
+        assert!(Iso8601Duration::parse("").is_err());
+        assert!(Iso8601Duration::parse("P").is_err());
+        assert!(Iso8601Duration::parse("-P").is_err());
+        assert!(Iso8601Duration::parse("PT").is_err());
+        assert!(Iso8601Duration::parse("P1DT").is_err());
+        assert!(Iso8601Duration::parse("P1D2Y").is_err());
+        assert!(Iso8601Duration::parse("PT1.5H").is_err());
+        assert!(Iso8601Duration::parse("PT1S2S").is_err());
+    }
+
+    #[test]
+    fn rfc9557_ixdtf_parse_canonical_format_and_rejections() {
+        let ixdtf = IxdtfTimestamp::parse(
+            "2026-11-29T16:45:30+09:00[Asia/Tokyo][u-ca=japanese][x-custom=v1]",
+        )
+        .expect("valid ixdtf");
+        assert_eq!(ixdtf.time_zone.as_deref(), Some("Asia/Tokyo"));
+        assert_eq!(
+            ixdtf.extensions.get("u-ca").map(String::as_str),
+            Some("japanese")
+        );
+        assert_eq!(
+            ixdtf.extensions.get("x-custom").map(String::as_str),
+            Some("v1")
+        );
+        assert_eq!(
+            ixdtf.format().expect("fmt"),
+            "2026-11-29T16:45:30+09:00[Asia/Tokyo][u-ca=japanese][x-custom=v1]"
+        );
+
+        // Critical flag '!' accepted and extensions sorted deterministically
+        let crit = IxdtfTimestamp::parse("2026-11-29T07:45:30Z[!UTC][z-tag=2][a-tag=1]")
+            .expect("critical flag");
+        assert_eq!(crit.time_zone.as_deref(), Some("UTC"));
+        assert_eq!(
+            crit.format().expect("fmt"),
+            "2026-11-29T07:45:30Z[UTC][a-tag=1][z-tag=2]"
+        );
+
+        // Reject duplicate TZ, TZ after extension, duplicate ext key, malformed bracket, bad key
+        assert!(IxdtfTimestamp::parse("2026-11-29T07:45:30Z[UTC][Asia/Tokyo]").is_err());
+        assert!(IxdtfTimestamp::parse("2026-11-29T07:45:30Z[u-ca=iso8601][UTC]").is_err());
+        assert!(IxdtfTimestamp::parse("2026-11-29T07:45:30Z[u-ca=iso8601][u-ca=gregory]").is_err());
+        assert!(IxdtfTimestamp::parse("2026-11-29T07:45:30Z[UTC").is_err());
+        assert!(IxdtfTimestamp::parse("2026-11-29T07:45:30Z[BadKey=1]").is_err());
+        assert!(IxdtfTimestamp::parse("2026-11-29T07:45:30Z[]").is_err());
     }
 }

@@ -139,6 +139,78 @@ fn is_p1_builtin_type(ty: &str) -> bool {
     )
 }
 
+fn extract_std_bind_target(bind_rest: &str) -> Option<(String, Option<String>)> {
+    if bind_rest.contains('=') {
+        return None;
+    }
+    let path = bind_rest.split_whitespace().next()?;
+    let mut segs = path.split('.');
+    if segs.next()? != "std" {
+        return None;
+    }
+    let mod_seg = segs.next()?;
+    if mod_seg.is_empty()
+        || !mod_seg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let mod_name = format!("std.{mod_seg}");
+    let sym = segs.next().and_then(|s| {
+        let trimmed = s.trim();
+        if !trimmed.is_empty()
+            && trimmed
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            Some(trimmed.to_string())
+        } else {
+            None
+        }
+    });
+    Some((mod_name, sym))
+}
+
+fn register_embedded_std_types(
+    mod_name: &str,
+    declared_types: &mut std::collections::BTreeSet<String>,
+    declared_ports: &mut std::collections::BTreeSet<String>,
+    visited: &mut std::collections::BTreeSet<String>,
+) {
+    if !visited.insert(mod_name.to_string()) {
+        return;
+    }
+    let Some(std_src) = crate::std_prelude_registry::embedded_std_source(mod_name) else {
+        return;
+    };
+    if let Some(exports) = crate::std_prelude_registry::extract_std_exports(mod_name) {
+        for ty in exports.types {
+            declared_types.insert(ty);
+        }
+        for unit in exports.units {
+            declared_types.insert(unit);
+        }
+        for port in exports.ports {
+            declared_types.insert(port.clone());
+            declared_ports.insert(port);
+        }
+    }
+    for raw_line in std_src.lines() {
+        let code = strip_p1_line_comment(raw_line).trim();
+        if let Some(rest) = code
+            .strip_prefix("bind ")
+            .or_else(|| code.strip_prefix("pub bind "))
+            && let Some((dep_mod, dep_sym)) = extract_std_bind_target(rest)
+        {
+            if let Some(sym) = dep_sym {
+                declared_types.insert(sym);
+            }
+            register_embedded_std_types(&dep_mod, declared_types, declared_ports, visited);
+        }
+    }
+}
+
 pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut diags = Vec::new();
@@ -148,6 +220,7 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
     let mut declared_types: BTreeSet<String> = BTreeSet::new();
     let mut declared_ports: BTreeSet<String> = BTreeSet::new();
     let mut record_fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut visited_std_mods: BTreeSet<String> = BTreeSet::new();
 
     let mut i = 0usize;
     while i < lines.len() {
@@ -258,6 +331,20 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                 declared_types.insert(name.clone());
                 declared_ports.insert(name);
             }
+        } else if let Some(rest) = code
+            .strip_prefix("bind ")
+            .or_else(|| code.strip_prefix("pub bind "))
+            && let Some((mod_name, sym)) = extract_std_bind_target(rest)
+        {
+            if let Some(sym_name) = sym {
+                declared_types.insert(sym_name);
+            }
+            register_embedded_std_types(
+                &mod_name,
+                &mut declared_types,
+                &mut declared_ports,
+                &mut visited_std_mods,
+            );
         }
         i += 1;
     }

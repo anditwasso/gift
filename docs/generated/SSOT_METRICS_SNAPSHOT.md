@@ -8,8 +8,8 @@
 | Metric | Exact Live Value | SSOT Source |
 | :--- | :---: | :--- |
 | Cargo Workspace Crates | **11** | [`Cargo.toml`](../../Cargo.toml) |
-| Lean 4 Leaf Proof Modules | **69** | [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md) |
-| Lean 4 Mechanized Theorems & Lemmas | **1503** (`1503` theorem / `0` lemma) | `proofs/lean4/Gift/` |
+| Lean 4 Leaf Proof Modules | **70** | [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md) |
+| Lean 4 Mechanized Theorems & Lemmas | **1512** (`1512` theorem / `0` lemma) | `proofs/lean4/Gift/` |
 | Lean 4 `sorry` Placeholders | **0** | `proofs/lean4/Gift/` |
 | Surface Keywords (Total) | **22** (`16` global + `4` contextual + `2` loop-domain) | [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) |
 | Lexer Token Definitions | **80** | [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) |
@@ -46,10 +46,10 @@ Full per-module theorem index: [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_
 | Frontend | 10 | 273 | 0 | **273** | 0 | 5,575 |
 | Semantics | 13 | 259 | 0 | **259** | 0 | 4,643 |
 | Distributed | 9 | 224 | 0 | **224** | 0 | 4,434 |
-| Security | 7 | 112 | 0 | **112** | 0 | 1,965 |
+| Security | 8 | 121 | 0 | **121** | 0 | 2,068 |
 | Wall2 | 8 | 176 | 0 | **176** | 0 | 2,737 |
 | Integration | 8 | 132 | 0 | **132** | 0 | 3,242 |
-| **Total** | **69** | **1503** | **0** | **1503** | **0** | **28,209** |
+| **Total** | **70** | **1512** | **0** | **1512** | **0** | **28,312** |
 
 ## 4. Lexical Surface & Keyword Breakdown (`docs/spec/ref/tokens.json`)
 
@@ -82,25 +82,25 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 
 | Authority Layer | Scope | `.md` Files | Markdown Tables | Non-`.md` / Machine Files |
 | :--- | :--- | :---: | :---: | :---: |
-| **Layer 1: Machine-Readable SSOT** | `Cargo.toml`, `BOUNDARY_MANIFEST.json`, `docs/spec/ref/`, `proofs/lean4/`, `contracts/` | 0 | 0 | **95** (`2` manifests, `7` spec/ref, `79` Lean, `7` contracts) |
+| **Layer 1: Machine-Readable SSOT** | `Cargo.toml`, `BOUNDARY_MANIFEST.json`, `docs/spec/ref/`, `proofs/lean4/`, `contracts/` | 0 | 0 | **96** (`2` manifests, `7` spec/ref, `80` Lean, `7` contracts) |
 | **Layer 2: Normative Specs & ADRs** | `docs/spec/*.md`, `docs/adr/*.md`, `docs/GOVERNANCE.md` | 40 | 93 | 0 |
 | **Layer 3: Engineering Reference, Guides & Status** | `docs/architecture/`, `docs/reference/`, `docs/guides/`, `docs/governance/`, `docs/MASTER_STATUS_TABLE.md`, `docs/README.md` | 34 | 124 | 0 |
 | **Layer 4: Generated Views & Historical Archive** | `docs/generated/` (excl. this snapshot), `docs/archive/` | 9 | 15 | **47** generated assets |
-| **Total (`docs/` Markdown Layers 2–4)** | All Markdown under `docs/` (excl. this snapshot) | **83** | **232** | **142** |
+| **Total (`docs/` Markdown Layers 2–4)** | All Markdown under `docs/` (excl. this snapshot) | **83** | **232** | **143** |
 
 ## 7. Markdown File & Table Inventory
 
 | Directory Bucket | `.md` Files | Markdown Tables | Total Lines |
 | :--- | :---: | :---: | :---: |
 | `docs/ (root)` | 3 | 6 | 130 |
-| `docs/spec/` | 17 | 65 | 2,725 |
+| `docs/spec/` | 17 | 65 | 2,756 |
 | `docs/adr/` | 22 | 28 | 1,439 |
 | `docs/architecture/` | 12 | 62 | 2,703 |
-| `docs/reference/` | 5 | 8 | 1,566 |
+| `docs/reference/` | 5 | 8 | 1,571 |
 | `docs/guides/` | 11 | 34 | 2,812 |
 | `docs/governance/` | 4 | 14 | 339 |
 | `docs/generated/` | 8 | 14 | 348 |
 | `docs/archive/` | 1 | 1 | 20 |
-| **Subtotal (`docs/`, excl. this snapshot)** | **83** | **232** | **12,082** |
-| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 49 | 68 | 3,312 |
-| **Repository Total (excl. this snapshot)** | **132** | **300** | **15,394** |
+| **Subtotal (`docs/`, excl. this snapshot)** | **83** | **232** | **12,118** |
+| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 49 | 68 | 3,321 |
+| **Repository Total (excl. this snapshot)** | **132** | **300** | **15,439** |

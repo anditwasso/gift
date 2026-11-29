@@ -30,6 +30,7 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
+pub mod bigint;
 pub mod interval;
 pub mod money;
 pub mod rational;

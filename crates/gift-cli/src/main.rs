@@ -30,7 +30,7 @@ use std::process::ExitCode;
 use gift_cli::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use gift_cli::{
     DEFAULT_FUEL, GIFTC_VERSION, cmd_bindgen, cmd_build, cmd_build_workspace, cmd_check,
-    cmd_check_deep, cmd_doc, cmd_docs_sync, cmd_doctor, cmd_fmt, cmd_project, cmd_repro, cmd_run,
+    cmd_check_deep, cmd_doc, cmd_docs_sync, cmd_doctor, cmd_fmt, cmd_project, cmd_repro,
     cmd_test_dst, cmd_verify_gfc1, cmd_workspace, server,
 };
 use gift_v1_frontend::diagnostic_catalog_ssot::ERR_E_IO_READ;
@@ -56,28 +56,61 @@ EVERYDAY COMMANDS:
                                                 Create a new Gift project directory
     init [--template <app|lib|service|embedded|wasm>]
                                                 Initialize a Gift project in the current directory
+    check <file.gift> [--json] [--llm-compact]  Type/lower-check a Gift file (surface auto-detected)
     run <file.gift> [--fuel <N>] [--allow-*]    Execute `fn main` under fuel & capability policy
     build <file.gift> [--out <dir>]             Lower Gift to a #![forbid(unsafe_code)] Rust-0 crate
     test <file.gift> [--seeds <N>]              Run deterministic simulation testing (DST) suite
-    check <file.gift> [--json] [--llm-compact]  Type/lower-check a Gift file (surface auto-detected)
-    debug [OPTIONS] [<file.gift>]               Launch DAP 1.68 / GFTREC01 time-travel debugger
+    watch [<dir>] [--once] [--json]             Incrementally watch and check modified .gift files
     repl [--fuel <N>] [--seed <S>]              Start interactive Gift REPL
+    debug [OPTIONS] [<file.gift>]               Launch DAP 1.68 / GFTREC01 time-travel debugger
     fmt <file.gift> [--check]                   Format a Gift file canonically, preserving comments
     doc <file.gift> [--out <dir> | -o <dir>]    Generate deterministic Markdown + HTML API docs
-    watch [<dir>] [--once] [--json]             Incrementally watch and check modified .gift files
-    pkg resolve [<gift.lock>] [--pkg-dir <d>]   Verify gift.lock v2, PubGrub resolution & sandbox
+    lsp                                         Start JSON-RPC 2.0 stdio Language Server
 
-SPECIALIST NAMESPACES (or use any top-level alias below):
+SPECIALIST NAMESPACES:
+    pkg <subcommand> [OPTIONS]                  Package lockfile, PubGrub resolution & sandbox
     ops <subcommand> [OPTIONS]                  Verification, audit, DST, replay & release gates
     graph <subcommand> [OPTIONS]                Architecture graphs, atlas, docs-sync & SDK bindgen
     dev <subcommand> [OPTIONS]                  Compiler spine, fuzzers, lifters, LSP & migration
 
-ALL COMMANDS (use `--help-all` for full reference):
+FLAGS:
+    -V, --version                               Print version information and exit
+    -h, --help                                  Print this help message and exit
+    --help-all                                  Print all 58 subcommands & legacy aliases
+
+Run 'giftc --help-all' to see all 58 subcommands & legacy aliases.";
+
+const HELP_ALL_TEXT: &str = "\
+giftc 0.1.0 — Full Subcommand Reference (58 subcommands & legacy aliases)
+
+USAGE:
+    giftc <COMMAND> [OPTIONS]
+
+EVERYDAY COMMANDS:
+    new <name> [--template <app|lib|service|embedded|wasm>]
+                                                Create a new Gift project directory
+    init [--template <app|lib|service|embedded|wasm>]
+                                                Initialize a Gift project in the current directory
+    check <file.gift> [--json] [--llm-compact]  Type/lower-check a Gift file (surface auto-detected)
+    run <file.gift> [--fuel <N>] [--allow-*]    Execute `fn main` under fuel & capability policy
+    build <file.gift> [--out <dir>]             Lower Gift to a #![forbid(unsafe_code)] Rust-0 crate
+    test <file.gift> [--seeds <N>]              Run deterministic simulation testing (DST) suite
+    watch [<dir>] [--once] [--json]             Incrementally watch and check modified .gift files
+    repl [--fuel <N>] [--seed <S>]              Start interactive Gift REPL
+    debug [OPTIONS] [<file.gift>]               Launch DAP 1.68 / GFTREC01 time-travel debugger
+    fmt <file.gift> [--check]                   Format a Gift file canonically, preserving comments
+    doc <file.gift> [--out <dir> | -o <dir>]    Generate deterministic Markdown + HTML API docs
+    lsp                                         Start JSON-RPC 2.0 stdio Language Server
+
+SPECIALIST NAMESPACES:
+    pkg <subcommand> [OPTIONS]                  Package lockfile, PubGrub resolution & sandbox
+    ops <subcommand> [OPTIONS]                  Verification, audit, DST, replay & release gates
+    graph <subcommand> [OPTIONS]                Architecture graphs, atlas, docs-sync & SDK bindgen
+    dev <subcommand> [OPTIONS]                  Compiler spine, fuzzers, lifters, LSP & migration
+
+ALL SPECIALIST SUBCOMMANDS & LEGACY ALIASES:
     verify <proof.gfc1.json>                    Verify a GFC1 v2 proof DAG with the Wall 2 kernel
     doctor                                      Run live self-checks across all core Gift crates
-    fmt <file.gift> [--check]       Format a Gift file canonically, preserving comments
-    doc <file.gift> [--out <dir> | -o <dir>]    Generate deterministic Markdown + HTML API docs
-    test <file.gift> [--seeds <N>]  Run deterministic simulation testing (DST) suite
     workspace <gift.toml>                       Validate multi-package workspace & offline lockfile
     workspace <check|build|run> <paths...> [--entry <fn>] [--out <dir>]
                                                 Compile/build/run multi-file .gift workspace spine
@@ -101,7 +134,6 @@ ALL COMMANDS (use `--help-all` for full reference):
                                                 Verify 3-engine cross-crate closure (gift-vm == spine_vm == rustc -O3)
     bitwidth <file.gift>                        Synthesize N-ary tight Rust bitwidths & compile live with rustc
     pareto <file.gift> | --self-test            Run proof-level Pareto P-1 dominance checks
-    lsp                                         Start JSON-RPC 2.0 stdio Language Server
     migrate <file.gift>                         Check P-1 canonical surface & emit single-brace formatted source
     smt-verify [<q.smt2>] [--alethe <p>] [--solver z3|cvc5] [--in-memory] [--json]
                                                 Run SMT/Alethe-to-GFC1 Wall 2 certificate verification
@@ -147,8 +179,8 @@ ALL COMMANDS (use `--help-all` for full reference):
 
 FLAGS:
     -V, --version                               Print version information and exit
-    -h, --help                                  Print this help message and exit
-    --help-all                                  Print the full 53+ command reference and exit";
+    -h, --help                                  Print concise everyday help and exit
+    --help-all                                  Print all 58 subcommands & legacy aliases and exit";
 
 const PKG_HELP_TEXT: &str = "\
 USAGE:
@@ -271,7 +303,11 @@ fn dispatch(args: &[String]) -> ExitCode {
     };
 
     match first.as_str() {
-        "-h" | "--help" | "--help-all" | "help" => match write_stdout_line(HELP_TEXT) {
+        "-h" | "--help" | "help" => match write_stdout_line(HELP_TEXT) {
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
+            Err(code) => code,
+        },
+        "--help-all" => match write_stdout_line(HELP_ALL_TEXT) {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         },

@@ -3,7 +3,7 @@
 - **文档标识**：`GIFT-RFC-CLI-2026`
 - **遵循标准**：POSIX.1-2017 Utility Conventions、RFC 2119 / RFC 8174、SARIF 2.1.0、JSON-RPC 2.0 / LSP 3.17、DAP 1.68
 - **适用二进制**：`giftc`（构建自 `crates/gift-cli`，版本 `giftc 0.1.0 (Pure Unified Gift v1.0)`）
-- **覆盖范围**：全部 **53 个 `giftc` 子命令入口**（含 `workspace` 双模式共 54 项）
+- **覆盖范围**：全部 **58 个 `giftc` 子命令入口**（含 `new`、`init`、`watch`、`repl`、`debug`，连同 `workspace` 双模式共 59 项）
 
 ---
 
@@ -42,13 +42,13 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 
 | 分册文档 | 覆盖范围 | 子命令清单 |
 | :--- | :--- | :--- |
-| [`core_commands.md`](./cli/core_commands.md) | 核心编译、运行、校验与开发工作流（12 项） | `check`、`run`、`build`、`fmt`、`doc`、`verify`、`doctor`、`test`、`lsp`、`migrate`、`spine`、`explain` |
+| [`core_commands.md`](./cli/core_commands.md) | 核心编译、运行、校验与日常开发工作流（17 项） | `new`、`init`、`watch`、`repl`、`debug`、`check`、`run`、`build`、`fmt`、`doc`、`verify`、`doctor`、`test`、`lsp`、`migrate`、`spine`、`explain` |
 | [`workspace_and_ops.md`](./cli/workspace_and_ops.md) | 工作区管理、多目标投影、轨迹回放与运维（14 项，含 `workspace` 双模式共 15 节） | `workspace`（清单校验 / 多文件单主干）、`repro`、`project`、`docs-sync`、`bindgen`、`multitarget`、`pkg-resolve`、`compose-root`、`emit-targets`、`replay`、`dev-fast`、`fix-edition`、`eject-workspace`、`sync-upstream` |
 | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | 跨仓语义提升、形式验证、基准审计、闭环工程与 CI/CD 集成（27 项 + CI 示例） | `lift`、`lift-repo`、`compare-repo`、`remap-trace`、`smt-verify`、`smt-check`、`dst`、`dst-1000`、`fuzz`、`audit`、`eval-50`、`mutation-gate`、`ai-skeleton`、`test-doc`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`bitwidth`、`pareto`、`p1-canonical`、`p1-atlas`、`holes-triage`、`feedback-ingest`、`spec-trace`、`evidence-gate` |
 
 ---
 
-## 3. 53 子命令总览矩阵（含 `workspace` 双模式共 54 项）
+## 3. 58 子命令总览矩阵（含 `workspace` 双模式共 59 项）
 
 | # | 子命令 | 简要职责 | 实现模块 | 详述分册 | 默认输出格式 / 目录 |
 | :-: | :--- | :--- | :--- | :--- | :--- |
@@ -106,6 +106,11 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 | 52 | `feedback-ingest` | 摄取生产反馈事件 JSON 并生成最小复现 `.gift` 回归测试、候选约束补丁与人工审批洞 | `feedback_loop_cmds` | 本文件 §4 | 文本 / `--json` `GiftCliJsonEnvelope` + 可选 `--out-dir <dir>` |
 | 53 | `spec-trace` | 扫描 `.gift` 源码构建 `// @req(...)` 需求→声明→约束→`decide` 洞双向追踪矩阵 | `feedback_loop_cmds` | 本文件 §4 | 文本 / `--json` `GiftCliJsonEnvelope` |
 | 54 | `evidence-gate` | 按 Zone A/B/C 策略评估 `.gift` 证据等级、需求覆盖率与未决洞放行闸门 | `feedback_loop_cmds` | 本文件 §4 | 文本 / `--json` `GiftCliJsonEnvelope` |
+| 55 | `new` | 基于 5 套标准工程模板与 `.vscode` 配置脚手架创建新 Gift 项目 | `scaffold_cmds` | [`core_commands.md`](./cli/core_commands.md) | 目标项目目录 + `stdout` 摘要 |
+| 56 | `init` | 在当前目录就地初始化 `gift.toml`、`src/` 与 `.vscode` 配置 | `scaffold_cmds` | [`core_commands.md`](./cli/core_commands.md) | 当前目录 + `stdout` 摘要 |
+| 57 | `watch` | 基于 Salsa 增量 `GFI1` 早停监听 `.gift` 变更并即时重检/测试 | `watch_cmds` | [`core_commands.md`](./cli/core_commands.md) | 增量诊断流（文本 / JSON） |
+| 58 | `repl` | 启动带原子回滚与 13 条元命令的交互式 `gift-vm` 求值环境 | `repl` | [`core_commands.md`](./cli/core_commands.md) | 交互式 `stdin`/`stdout` 会话 |
+| 59 | `debug` | 启动 `gift-vm` Microsoft DAP 1.68 调试服务端（`--dap`）与 `GFTREC01` 时间旅行回放 | `debug` | [`core_commands.md`](./cli/core_commands.md) | `Content-Length` DAP 1.68 帧协议 |
 
 > **双模式分派说明**：`giftc workspace` 根据首个位置参数形态自动分派：传入 `.toml` 清单文件（如 `giftc workspace gift.toml`）时执行条目 #9 的清单与锁文件校验；传入子命令 `check`、`build` 或 `run` 时执行条目 #17 的多文件单主干拓扑编译与运行。
 

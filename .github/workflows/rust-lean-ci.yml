@@ -201,6 +201,39 @@ jobs:
           test "$hash1" = "$hash2"
 
   # =========================================================================
+  # SOTA Wheels Parity Gate: ciborium, rust_decimal, subtle, jsonwebtoken
+  # =========================================================================
+  sota-wheels-parity:
+    name: "SOTA Wheels Parity (ciborium, rust_decimal, subtle, jsonwebtoken)"
+    needs: ssot-and-p1-static-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.100.0
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.100.0"
+          components: clippy
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ubuntu-24.04-sota-wheels
+
+      - name: Clippy check sota-wheels bridge crates (-D warnings)
+        run: cargo clippy -p gift-codec -p gift-numerics -p gift-security --features sota-wheels --all-targets --locked -- -D warnings
+
+      - name: Test sota-wheels bridge crates (ciborium, rust_decimal, subtle, jsonwebtoken)
+        run: cargo test -p gift-codec -p gift-numerics -p gift-security --features sota-wheels --locked
+
+  # =========================================================================
   # Slow/Full Gate (WS-40): Heavy rustc E2E & Fuzzer (--ignored) Tier
   # =========================================================================
   rust-slow-full-gate:

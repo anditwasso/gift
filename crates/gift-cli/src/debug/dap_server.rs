@@ -11,7 +11,15 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 
 use gift_runtime_ledger::gftrec01_replay::{GftRec01Trace, REDACTED_SENTINEL, TimeTravelReplayer};
+use gift_v1_frontend::{VmDebugInfo, lower_main_to_vm_with_debug, parse as parse_gift_program};
+use gift_vm::DEFAULT_VM_MEM_CELLS;
+use gift_vm::debug::{
+    InlineFrameRange, LocalVarRange, PcSpanEntry, SECRET_REDACTED_LABEL, StepStatus, VmDebugTable,
+    VmSession,
+};
 use serde_json::{Value, json};
+
+const DEBUG_VM_DEFAULT_FUEL: u64 = 100_000;
 
 use super::dap_protocol::{DapEvent, DapRequest, DapResponse, read_dap_frame, write_dap_frame};
 
@@ -70,18 +78,90 @@ pub struct VmStepSnapshot {
     pub locals: BTreeMap<String, DebugVariable>,
 }
 
-/// Self-contained deterministic VM debug session with full forward and reverse stepping history.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Real `gift-vm` bytecode stepping engine paired with its source debug-symbol table.
+#[derive(Debug, Clone)]
+pub struct RealVmState {
+    pub vm: VmSession,
+    pub debug_table: VmDebugTable,
+    pub instr_count: usize,
+}
+
+fn build_vm_debug_table(source_path: &str, info: &VmDebugInfo) -> VmDebugTable {
+    let mut table = VmDebugTable {
+        files: vec![source_path.to_owned()],
+        pc_spans: Vec::new(),
+        frames: Vec::new(),
+        locals: Vec::new(),
+        fn_entries: BTreeMap::new(),
+    };
+    let mut ir_node_id: u64 = 1;
+    for span in &info.pc_spans {
+        let line = u32::try_from(span.line).unwrap_or(u32::MAX);
+        let col = u32::try_from(span.col).unwrap_or(u32::MAX);
+        if let Ok(pc_start) = u32::try_from(span.pc_start) {
+            table.pc_spans.push(PcSpanEntry {
+                pc: pc_start,
+                file_id: 0,
+                line,
+                col,
+                ir_node_id,
+                is_stmt: true,
+            });
+            ir_node_id = ir_node_id.saturating_add(1);
+        }
+    }
+    for frame in &info.inline_frames {
+        let start_pc = u32::try_from(frame.pc_start).unwrap_or(u32::MAX);
+        let end_pc = u32::try_from(frame.pc_end).unwrap_or(u32::MAX);
+        let depth = u16::try_from(frame.call_depth).unwrap_or(u16::MAX);
+        table
+            .fn_entries
+            .entry(frame.fn_name.clone())
+            .or_insert(frame.pc_start);
+        table.frames.push(InlineFrameRange {
+            fn_name: frame.fn_name.clone(),
+            start_pc,
+            end_pc,
+            call_file_id: 0,
+            call_line: 1,
+            depth,
+        });
+    }
+    for local in &info.locals {
+        let start_pc = u32::try_from(local.pc_start).unwrap_or(u32::MAX);
+        let end_pc = u32::try_from(local.pc_end).unwrap_or(u32::MAX);
+        let is_secret = is_sensitive_var(&local.name, "Int");
+        table.locals.push(LocalVarRange {
+            name: local.name.clone(),
+            reg: local.reg,
+            start_pc,
+            end_pc,
+            type_name: String::from("Int"),
+            frame_depth: 0,
+            is_secret,
+        });
+    }
+    table
+}
+
+/// Self-contained deterministic VM debug session backed by a real `gift-vm`
+/// [`VmSession`] (with `K=256` time-travel checkpoints) when the source compiles
+/// with a runnable `fn main() -> Int`, falling back gracefully to source-line
+/// stepping for library-only modules.
+#[derive(Debug, Clone)]
 pub struct VmDebugSession {
     pub source_path: String,
     pub snapshots: Vec<VmStepSnapshot>,
     pub cursor: usize,
+    pub real_vm: Option<RealVmState>,
 }
 
 impl VmDebugSession {
-    /// Builds a deterministic step trace from `.gift` source text for live stepping and time-travel.
+    /// Builds a deterministic step session from `.gift` source text, compiling to
+    /// real `gift-vm` bytecode + [`VmDebugTable`] when runnable.
     #[must_use]
     pub fn from_source(source_path: impl Into<String>, source_text: &str) -> Self {
+        let path_str: String = source_path.into();
         let mut snapshots = Vec::new();
         let mut locals: BTreeMap<String, DebugVariable> = BTreeMap::new();
         let mut current_fn = String::from("main");
@@ -140,10 +220,43 @@ impl VmDebugSession {
             });
         }
 
+        let real_vm = parse_gift_program(source_text)
+            .ok()
+            .and_then(|prog| lower_main_to_vm_with_debug(&prog).ok())
+            .map(|(code, dbg_info)| {
+                let instr_count = code.len();
+                let debug_table = build_vm_debug_table(&path_str, &dbg_info);
+                let vm = VmSession::new(code, DEBUG_VM_DEFAULT_FUEL, DEFAULT_VM_MEM_CELLS);
+                RealVmState {
+                    vm,
+                    debug_table,
+                    instr_count,
+                }
+            });
+
         Self {
-            source_path: source_path.into(),
+            source_path: path_str,
             snapshots,
             cursor: 0,
+            real_vm,
+        }
+    }
+
+    /// Returns `true` when this session is backed by a live `gift-vm` [`VmSession`].
+    #[must_use]
+    pub const fn is_real_vm(&self) -> bool {
+        self.real_vm.is_some()
+    }
+
+    /// Synchronizes source line breakpoints onto the underlying `gift-vm` PC breakpoint set.
+    pub fn sync_pc_breakpoints(&mut self, lines: &BTreeSet<u32>) {
+        if let Some(real) = &mut self.real_vm {
+            real.vm.clear_breakpoints();
+            for &line in lines {
+                if let Some(pc) = real.debug_table.first_pc_for_line(&self.source_path, line) {
+                    real.vm.set_breakpoint(pc);
+                }
+            }
         }
     }
 
@@ -462,7 +575,12 @@ impl DapServer {
                 }
             }
         }
-        self.breakpoints.insert(source_path, lines);
+        self.breakpoints.insert(source_path.clone(), lines.clone());
+        if let DebugBackend::LiveVm(session) = &mut self.backend
+            && (source_path.is_empty() || source_path == session.source_path)
+        {
+            session.sync_pc_breakpoints(&lines);
+        }
 
         let seq = self.alloc_seq();
         let resp = DapResponse::ok(
@@ -495,16 +613,36 @@ impl DapServer {
     fn handle_stack_trace(&mut self, req: &DapRequest, out: &mut Vec<String>) {
         let frame = match &self.backend {
             DebugBackend::LiveVm(session) => {
-                let (fn_name, line) = session
-                    .current()
-                    .map_or(("main", 1u32), |snap| (snap.fn_name.as_str(), snap.line));
-                json!({
-                    "id": FRAME_ID_TOP,
-                    "name": fn_name,
-                    "source": { "path": session.source_path },
-                    "line": line,
-                    "column": 1
-                })
+                if let Some(real) = &session.real_vm {
+                    let pc = real.vm.pc();
+                    let (line, col) = real
+                        .debug_table
+                        .span_at(pc)
+                        .map_or((1u32, 1u32), |s| (s.line, s.col));
+                    let fn_name = real
+                        .debug_table
+                        .frames_at(pc)
+                        .last()
+                        .map_or("main", |f| f.fn_name.as_str());
+                    json!({
+                        "id": FRAME_ID_TOP,
+                        "name": fn_name,
+                        "source": { "path": session.source_path },
+                        "line": line,
+                        "column": col
+                    })
+                } else {
+                    let (fn_name, line) = session
+                        .current()
+                        .map_or(("main", 1u32), |snap| (snap.fn_name.as_str(), snap.line));
+                    json!({
+                        "id": FRAME_ID_TOP,
+                        "name": fn_name,
+                        "source": { "path": session.source_path },
+                        "line": line,
+                        "column": 1
+                    })
+                }
             }
             DebugBackend::TimeTravel {
                 source_path,
@@ -585,7 +723,49 @@ impl DapServer {
         let mut vars = Vec::new();
         match &self.backend {
             DebugBackend::LiveVm(session) => {
-                if var_ref == SCOPE_LOCALS_REF {
+                if let Some(real) = &session.real_vm {
+                    if var_ref == SCOPE_LOCALS_REF {
+                        for local in real.debug_table.inspect_locals_at(real.vm.pc(), &real.vm) {
+                            vars.push(json!({
+                                "name": local.name,
+                                "value": local.display_value,
+                                "type": local.type_name,
+                                "variablesReference": 0
+                            }));
+                        }
+                    } else {
+                        vars.push(json!({
+                            "name": "vm_mode",
+                            "value": "real_gift_vm",
+                            "type": "String",
+                            "variablesReference": 0
+                        }));
+                        vars.push(json!({
+                            "name": "pc",
+                            "value": real.vm.pc().to_string(),
+                            "type": "usize",
+                            "variablesReference": 0
+                        }));
+                        vars.push(json!({
+                            "name": "steps",
+                            "value": real.vm.steps().to_string(),
+                            "type": "u64",
+                            "variablesReference": 0
+                        }));
+                        vars.push(json!({
+                            "name": "fuel_remaining",
+                            "value": real.vm.fuel_remaining().to_string(),
+                            "type": "u64",
+                            "variablesReference": 0
+                        }));
+                        vars.push(json!({
+                            "name": "instr_count",
+                            "value": real.instr_count.to_string(),
+                            "type": "usize",
+                            "variablesReference": 0
+                        }));
+                    }
+                } else if var_ref == SCOPE_LOCALS_REF {
                     if let Some(snap) = session.current() {
                         for var in snap.locals.values() {
                             vars.push(json!({
@@ -674,7 +854,40 @@ impl DapServer {
 
         let (result, ty) = match &self.backend {
             DebugBackend::LiveVm(session) => {
-                if let Some(snap) = session.current()
+                if let Some(real) = &session.real_vm {
+                    let evaluated = real.debug_table.inspect_locals_at(real.vm.pc(), &real.vm);
+                    if let Some(local) = evaluated.into_iter().find(|l| l.name == expr) {
+                        (local.display_value, local.type_name)
+                    } else if expr == "vm_mode" {
+                        (String::from("real_gift_vm"), String::from("String"))
+                    } else if expr == "pc" {
+                        (real.vm.pc().to_string(), String::from("usize"))
+                    } else if expr == "steps" {
+                        (real.vm.steps().to_string(), String::from("u64"))
+                    } else if expr == "fuel_remaining" {
+                        (real.vm.fuel_remaining().to_string(), String::from("u64"))
+                    } else if let Some(reg_num) = expr
+                        .strip_prefix('r')
+                        .and_then(|digits| digits.parse::<u16>().ok())
+                    {
+                        let is_secret_reg = real
+                            .debug_table
+                            .locals_at(real.vm.pc())
+                            .into_iter()
+                            .any(|l| l.reg == reg_num && l.is_secret);
+                        if is_secret_reg {
+                            (SECRET_REDACTED_LABEL.to_owned(), String::from("Secret"))
+                        } else {
+                            let val = real
+                                .vm
+                                .read_reg(reg_num)
+                                .map_or_else(|| String::from("<uninitialized>"), |v| v.to_string());
+                            (val, String::from("i128"))
+                        }
+                    } else {
+                        (format!("<unresolved:{expr}>"), String::from("Unknown"))
+                    }
+                } else if let Some(snap) = session.current()
                     && let Some(var) = snap.locals.get(expr)
                 {
                     (var.safe_display_value().to_owned(), var.type_name.clone())
@@ -714,7 +927,13 @@ impl DapServer {
 
     fn handle_step_forward(&mut self, req: &DapRequest, out: &mut Vec<String>) {
         let advanced = match &mut self.backend {
-            DebugBackend::LiveVm(session) => session.step_forward(),
+            DebugBackend::LiveVm(session) => {
+                if let Some(real) = &mut session.real_vm {
+                    !matches!(real.vm.step_one(), StepStatus::Halted(_))
+                } else {
+                    session.step_forward()
+                }
+            }
             DebugBackend::TimeTravel { replayer, .. } => replayer.step_forward().is_some(),
             DebugBackend::None => false,
         };
@@ -738,7 +957,13 @@ impl DapServer {
 
     fn handle_step_back(&mut self, req: &DapRequest, out: &mut Vec<String>) {
         let rewound = match &mut self.backend {
-            DebugBackend::LiveVm(session) => session.step_backward(),
+            DebugBackend::LiveVm(session) => {
+                if let Some(real) = &mut session.real_vm {
+                    real.vm.step_back()
+                } else {
+                    session.step_backward()
+                }
+            }
             DebugBackend::TimeTravel { replayer, .. } => replayer.step_backward().is_some(),
             DebugBackend::None => false,
         };
@@ -778,16 +1003,22 @@ impl DapServer {
 
         match &mut self.backend {
             DebugBackend::LiveVm(session) => {
-                let path = session.source_path.clone();
-                while session.step_forward() {
-                    if let Some(snap) = session.current() {
-                        let matched = bp_copy
-                            .get(&path)
-                            .is_some_and(|set| set.contains(&snap.line))
-                            || bp_copy.get("").is_some_and(|set| set.contains(&snap.line));
-                        if matched {
-                            hit_bp = true;
-                            break;
+                if let Some(real) = &mut session.real_vm {
+                    if matches!(real.vm.continue_run(), StepStatus::BreakpointHit { .. }) {
+                        hit_bp = true;
+                    }
+                } else {
+                    let path = session.source_path.clone();
+                    while session.step_forward() {
+                        if let Some(snap) = session.current() {
+                            let matched = bp_copy
+                                .get(&path)
+                                .is_some_and(|set| set.contains(&snap.line))
+                                || bp_copy.get("").is_some_and(|set| set.contains(&snap.line));
+                            if matched {
+                                hit_bp = true;
+                                break;
+                            }
                         }
                     }
                 }
@@ -861,16 +1092,22 @@ impl DapServer {
 
         match &mut self.backend {
             DebugBackend::LiveVm(session) => {
-                let path = path_opt.unwrap_or_default();
-                while session.step_backward() {
-                    if let Some(snap) = session.current() {
-                        let matched = bp_copy
-                            .get(&path)
-                            .is_some_and(|set| set.contains(&snap.line))
-                            || bp_copy.get("").is_some_and(|set| set.contains(&snap.line));
-                        if matched {
-                            hit_bp = true;
-                            break;
+                if let Some(real) = &mut session.real_vm {
+                    if matches!(real.vm.reverse_continue(), StepStatus::BreakpointHit { .. }) {
+                        hit_bp = true;
+                    }
+                } else {
+                    let path = path_opt.unwrap_or_default();
+                    while session.step_backward() {
+                        if let Some(snap) = session.current() {
+                            let matched = bp_copy
+                                .get(&path)
+                                .is_some_and(|set| set.contains(&snap.line))
+                                || bp_copy.get("").is_some_and(|set| set.contains(&snap.line));
+                            if matched {
+                                hit_bp = true;
+                                break;
+                            }
                         }
                     }
                 }
@@ -917,13 +1154,25 @@ impl DapServer {
         let mut targets = Vec::new();
         match &self.backend {
             DebugBackend::LiveVm(session) => {
-                for snap in &session.snapshots {
-                    if requested_line.is_none_or(|l| l == snap.line) {
-                        targets.push(json!({
-                            "id": snap.step_index,
-                            "label": format!("step#{} ({})", snap.step_index, snap.fn_name),
-                            "line": snap.line
-                        }));
+                if let Some(real) = &session.real_vm {
+                    for entry in &real.debug_table.pc_spans {
+                        if requested_line.is_none_or(|l| l == entry.line) {
+                            targets.push(json!({
+                                "id": entry.pc,
+                                "label": format!("pc#{} (line {})", entry.pc, entry.line),
+                                "line": entry.line
+                            }));
+                        }
+                    }
+                } else {
+                    for snap in &session.snapshots {
+                        if requested_line.is_none_or(|l| l == snap.line) {
+                            targets.push(json!({
+                                "id": snap.step_index,
+                                "label": format!("step#{} ({})", snap.step_index, snap.fn_name),
+                                "line": snap.line
+                            }));
+                        }
                     }
                 }
             }
@@ -972,14 +1221,25 @@ impl DapServer {
 
         let result: Result<(), String> = match &mut self.backend {
             DebugBackend::LiveVm(session) => {
-                let idx = usize::try_from(target_id).unwrap_or(usize::MAX);
-                if session.goto_step(idx) {
-                    Ok(())
+                if let Some(real) = &mut session.real_vm {
+                    if real.vm.goto_step(target_id) {
+                        Ok(())
+                    } else {
+                        Err(format!(
+                            "{}: vm step target {target_id} out of bounds",
+                            ERR_DAP_GOTO
+                        ))
+                    }
                 } else {
-                    Err(format!(
-                        "{}: step target {target_id} out of bounds",
-                        ERR_DAP_GOTO
-                    ))
+                    let idx = usize::try_from(target_id).unwrap_or(usize::MAX);
+                    if session.goto_step(idx) {
+                        Ok(())
+                    } else {
+                        Err(format!(
+                            "{}: step target {target_id} out of bounds",
+                            ERR_DAP_GOTO
+                        ))
+                    }
                 }
             }
             DebugBackend::TimeTravel { replayer, .. } => replayer

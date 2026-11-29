@@ -504,7 +504,10 @@ mod v1_vm_lowerer;
 
 pub use v1_rust0_emitter::lower_to_rust0;
 pub use v1_type_effect_checker::{CheckSummary, check_program, synthesize_conservation_proof};
-pub use v1_vm_lowerer::lower_main_to_vm;
+pub use v1_vm_lowerer::{
+    VmDebugInfo, VmInlineFrame, VmLocalVarRange, VmPcSpan, lower_main_to_vm,
+    lower_main_to_vm_with_debug,
+};
 
 // ============================================================================
 // Unit Tests

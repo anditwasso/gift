@@ -34,6 +34,7 @@ const ERR_E_IO_UTF8: &str = "E-IO-UTF8";
 const ERR_E_IO_WRITE: &str = "E-IO-WRITE";
 const ERR_E_MIG_LEGACY_SURFACE_REMOVED: &str = "E-MIG-LEGACY-SURFACE-REMOVED";
 const ERR_E_P1_CHECK: &str = "E-P1-CHECK";
+const ERR_E_TOML_SYNTAX: &str = "E-TOML-SYNTAX";
 const ERR_E_V24_UNCATEGORIZED: &str = "E-V24-UNCATEGORIZED";
 const ERR_E_VER_INVARIANT_BROKEN: &str = "E-VER-INVARIANT-BROKEN";
 const ERR_E_VM_FUEL: &str = "E-VM-FUEL";
@@ -43,9 +44,16 @@ const ERR_E_VM_OUTCOME_FAIL: &str = "E-VM-OUTCOME-FAIL";
 const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 const MANIFEST_GIFT_TOML: &str = "gift.toml";
 
+// Retained for Check 29 (`unused_ws_deps=0`): `gift-cli` is the sole workspace consumer.
 use clap as _;
 use tokio as _;
-use toml as _;
+
+/// Validates TOML document syntax using `toml::Value`.
+pub fn validate_toml_syntax(src: &str) -> Result<(), String> {
+    toml::from_str::<toml::Value>(src)
+        .map(|_| ())
+        .map_err(|e| format!("{ERR_E_TOML_SYNTAX}: {e}"))
+}
 
 #[path = "tools/llm_compact_diag.rs"]
 pub mod llm_compact_diag;
@@ -715,16 +723,138 @@ pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     }
 }
 
-/// Run entrypoint: dispatches by detected surface.
-pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
+fn contains_std_module_ref(code: &str, module_path: &str) -> bool {
+    let mut rest = code;
+    while let Some(pos) = rest.find(module_path) {
+        let before_ok = rest
+            .get(..pos)
+            .and_then(|prefix| prefix.chars().next_back())
+            .is_none_or(|ch| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '.'));
+        let after_start = pos.saturating_add(module_path.len());
+        let after_ok = rest
+            .get(after_start..)
+            .and_then(|suffix| suffix.chars().next())
+            .is_none_or(|ch| !(ch.is_ascii_alphanumeric() || ch == '_'));
+        if before_ok && after_ok {
+            return true;
+        }
+        match rest.get(after_start..) {
+            Some(next) => rest = next,
+            None => break,
+        }
+    }
+    false
+}
+
+/// Inspects comment-stripped Gift source for Zone C host module imports/references
+/// and enforces the Deno-style [`gift_security::capability_policy::HostCapabilityPolicy`]
+/// fail-closed before VM execution.
+fn enforce_host_capability_policy(
+    src: &str,
+    policy: &gift_security::capability_policy::HostCapabilityPolicy,
+) -> Result<(), String> {
+    let mut needs_fs = false;
+    let mut needs_fs_write = false;
+    let mut needs_net = false;
+    let mut needs_env = false;
+    let mut needs_db = false;
+    let mut needs_run = false;
+    let mut needs_clock = false;
+    let mut needs_entropy = false;
+
+    for raw_line in src.lines() {
+        let code = code_skeleton(raw_line);
+        if contains_std_module_ref(&code, "std.fs") {
+            needs_fs = true;
+        }
+        if code.contains("write_file")
+            || code.contains("write_text")
+            || code.contains("create_dir")
+            || code.contains("remove_file")
+        {
+            needs_fs_write = true;
+        }
+        if contains_std_module_ref(&code, "std.net") || contains_std_module_ref(&code, "std.http") {
+            needs_net = true;
+        }
+        if contains_std_module_ref(&code, "std.env") {
+            needs_env = true;
+        }
+        if contains_std_module_ref(&code, "std.db") {
+            needs_db = true;
+        }
+        if contains_std_module_ref(&code, "std.process") {
+            needs_run = true;
+        }
+        if contains_std_module_ref(&code, "std.time") || contains_std_module_ref(&code, "std.cron")
+        {
+            needs_clock = true;
+        }
+        if contains_std_module_ref(&code, "std.rand") {
+            needs_entropy = true;
+        }
+    }
+
+    if needs_fs {
+        if needs_fs_write && policy.write.is_denied() {
+            policy.check_write("std.fs").map_err(|e| e.to_string())?;
+        }
+        if policy.read.is_denied() && policy.write.is_denied() {
+            policy.check_read("std.fs").map_err(|e| e.to_string())?;
+        }
+    }
+    if needs_net && policy.net.is_denied() {
+        policy.check_net("std.net").map_err(|e| e.to_string())?;
+    }
+    if needs_env && policy.env.is_denied() {
+        policy.check_env("std.env").map_err(|e| e.to_string())?;
+    }
+    if needs_db && policy.db.is_denied() {
+        policy.check_db("std.db").map_err(|e| e.to_string())?;
+    }
+    if needs_run && policy.run.is_denied() {
+        policy.check_run("std.process").map_err(|e| e.to_string())?;
+    }
+    if needs_clock {
+        policy.check_clock().map_err(|e| e.to_string())?;
+    }
+    if needs_entropy {
+        policy.check_entropy().map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
+}
+
+/// Run entrypoint enforcing an explicit Deno-style [`gift_security::capability_policy::HostCapabilityPolicy`]
+/// before dispatching execution to the VM.
+pub fn cmd_run_with_policy(
+    path: &Path,
+    fuel: u64,
+    policy: &gift_security::capability_policy::HostCapabilityPolicy,
+) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
         Surface::Legacy => Err(format!(
             "[{ERR_E_MIG_LEGACY_SURFACE_REMOVED}] 30-keyword surface was removed per ADR-068; migrate to the P-1/v2.4 surface"
         )),
-        Surface::Unified => cmd_run_unified(path, fuel),
-        Surface::V24 => cmd_run_v24(path, fuel),
+        Surface::Unified => {
+            enforce_host_capability_policy(&src, policy)?;
+            cmd_run_unified(path, fuel)
+        }
+        Surface::V24 => {
+            enforce_host_capability_policy(&src, policy)?;
+            cmd_run_v24(path, fuel)
+        }
     }
+}
+
+/// Run entrypoint: dispatches by detected surface under default fail-closed `deny_all()` policy.
+pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
+    cmd_run_with_policy(
+        path,
+        fuel,
+        &gift_security::capability_policy::HostCapabilityPolicy::deny_all(),
+    )
 }
 
 /// Format entrypoint: dispatches to the surface-specific formatter.
@@ -1851,6 +1981,17 @@ fn main() -> Int {
         );
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn validate_toml_syntax_accepts_valid_and_rejects_malformed_toml() {
+        assert!(validate_toml_syntax("[package]\nname = \"demo\"\n").is_ok());
+        let err = validate_toml_syntax("[package\nname = ")
+            .expect_err("malformed TOML must fail syntax validation");
+        assert!(
+            err.starts_with(&format!("{ERR_E_TOML_SYNTAX}:")),
+            "got: {err}"
+        );
+    }
 }
 
 #[path = "tools/migrate.rs"]
@@ -1884,4 +2025,117 @@ pub mod cmd {
     pub use crate::scaffold_cmds;
     pub use crate::verify_pkg_cmds;
     pub use crate::watch_cmds;
+}
+
+#[cfg(test)]
+mod capability_policy_enforcement_tests {
+    use super::{DEFAULT_FUEL, cmd_run_with_policy};
+    use std::fs;
+
+    #[test]
+    fn cmd_run_with_policy_enforces_host_capabilities_fail_closed() {
+        use gift_security::capability_policy::{ERR_E_SEC_CAPABILITY_DENIED, HostCapabilityPolicy};
+
+        let tmp =
+            std::env::temp_dir().join(format!("gift_cli_cap_policy_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).expect("create temp test dir");
+
+        // 1. Pure program runs cleanly under default deny_all().
+        let pure_path = tmp.join("pure.gift");
+        fs::write(
+            &pure_path,
+            "fn main() -> Int {
+  42
+}
+",
+        )
+        .expect("write pure.gift");
+        let pure_val =
+            cmd_run_with_policy(&pure_path, DEFAULT_FUEL, &HostCapabilityPolicy::deny_all())
+                .expect("pure program must run under deny_all()");
+        assert_eq!(pure_val, 42);
+
+        // 2. std.fs program is rejected under deny_all() and allowed with --allow-read or --allow-all.
+        let fs_path = tmp.join("uses_fs.gift");
+        fs::write(
+            &fs_path,
+            "bind std.fs
+fn main() -> Int {
+  7
+}
+",
+        )
+        .expect("write uses_fs.gift");
+        let fs_denied =
+            cmd_run_with_policy(&fs_path, DEFAULT_FUEL, &HostCapabilityPolicy::deny_all())
+                .expect_err("std.fs must be denied under deny_all()");
+        assert!(
+            fs_denied.contains(ERR_E_SEC_CAPABILITY_DENIED),
+            "got: {fs_denied}"
+        );
+        let allow_read = HostCapabilityPolicy::from_cli_flags(&["--allow-read".to_string()])
+            .expect("parse --allow-read");
+        assert_eq!(
+            cmd_run_with_policy(&fs_path, DEFAULT_FUEL, &allow_read).expect("allow-read must pass"),
+            7
+        );
+
+        // 3. std.net program is rejected under deny_all() and allowed with --allow-net.
+        let net_path = tmp.join("uses_net.gift");
+        fs::write(
+            &net_path,
+            "bind std.net
+fn main() -> Int {
+  11
+}
+",
+        )
+        .expect("write uses_net.gift");
+        let net_denied =
+            cmd_run_with_policy(&net_path, DEFAULT_FUEL, &HostCapabilityPolicy::deny_all())
+                .expect_err("std.net must be denied under deny_all()");
+        assert!(
+            net_denied.contains(ERR_E_SEC_CAPABILITY_DENIED),
+            "got: {net_denied}"
+        );
+        let allow_net = HostCapabilityPolicy::from_cli_flags(&["--allow-net".to_string()])
+            .expect("parse --allow-net");
+        assert_eq!(
+            cmd_run_with_policy(&net_path, DEFAULT_FUEL, &allow_net).expect("allow-net must pass"),
+            11
+        );
+
+        // 4. std.env program is rejected under deny_all() and allowed with --allow-env / --allow-all.
+        let env_path = tmp.join("uses_env.gift");
+        fs::write(
+            &env_path,
+            "bind std.env
+fn main() -> Int {
+  19
+}
+",
+        )
+        .expect("write uses_env.gift");
+        let env_denied =
+            cmd_run_with_policy(&env_path, DEFAULT_FUEL, &HostCapabilityPolicy::deny_all())
+                .expect_err("std.env must be denied under deny_all()");
+        assert!(
+            env_denied.contains(ERR_E_SEC_CAPABILITY_DENIED),
+            "got: {env_denied}"
+        );
+        let allow_env = HostCapabilityPolicy::from_cli_flags(&["--allow-env".to_string()])
+            .expect("parse --allow-env");
+        assert_eq!(
+            cmd_run_with_policy(&env_path, DEFAULT_FUEL, &allow_env).expect("allow-env must pass"),
+            19
+        );
+        assert_eq!(
+            cmd_run_with_policy(&env_path, DEFAULT_FUEL, &HostCapabilityPolicy::allow_all())
+                .expect("allow-all must pass"),
+            19
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

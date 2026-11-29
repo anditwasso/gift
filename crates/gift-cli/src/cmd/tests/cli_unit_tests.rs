@@ -52,12 +52,12 @@ pub fn main() -> Int {
 
     #[test]
     fn help_text_lists_phase_d_subcommands() {
-        assert!(HELP_TEXT.contains("workspace <check|build|run>"));
-        assert!(HELP_TEXT.contains("audit <file.gift> [--strict]"));
-        assert!(HELP_TEXT.contains("multitarget <file.gift> [--out <dir>]"));
-        assert!(HELP_TEXT.contains("dst <file.gift> [--seeds <N>] [--steps <M>]"));
-        assert!(HELP_TEXT.contains("--ergonomic"));
-        assert!(HELP_TEXT.contains("--constitution"));
+        assert!(HELP_ALL_TEXT.contains("workspace <check|build|run>"));
+        assert!(HELP_ALL_TEXT.contains("audit <file.gift> [--strict]"));
+        assert!(HELP_ALL_TEXT.contains("multitarget <file.gift> [--out <dir>]"));
+        assert!(HELP_ALL_TEXT.contains("dst <file.gift> [--seeds <N>] [--steps <M>]"));
+        assert!(HELP_ALL_TEXT.contains("--ergonomic"));
+        assert!(HELP_ALL_TEXT.contains("--constitution"));
     }
 
     #[test]
@@ -288,8 +288,8 @@ pub fn main() -> Int {
 
     #[test]
     fn help_text_lists_phase_d_plus_plus_subcommands() {
-        assert!(HELP_TEXT.contains("hygiene <dir_or_files...> [--entry <fn>] [--out <dir>]"));
-        assert!(HELP_TEXT.contains("self-host"));
+        assert!(HELP_ALL_TEXT.contains("hygiene <dir_or_files...> [--entry <fn>] [--out <dir>]"));
+        assert!(HELP_ALL_TEXT.contains("self-host"));
     }
 
     #[test]
@@ -530,8 +530,8 @@ pub fn main() -> Int {
 
     #[test]
     fn help_text_lists_phase_d_plus_plus_plus_subcommands() {
-        assert!(HELP_TEXT.contains("perf [--iterations <N>]"));
-        assert!(HELP_TEXT.contains("nostd-check <file_or_dir...>"));
+        assert!(HELP_ALL_TEXT.contains("perf [--iterations <N>]"));
+        assert!(HELP_ALL_TEXT.contains("nostd-check <file_or_dir...>"));
     }
 
     #[test]
@@ -747,9 +747,9 @@ design Vault {
 
     #[test]
     fn help_text_lists_phase_omega_subcommands() {
-        assert!(HELP_TEXT.contains("cross-crate [<file.gift> | --batch <N>] [--entry <fn>]"));
-        assert!(HELP_TEXT.contains("--master"));
-        assert!(HELP_TEXT.contains("--repro"));
+        assert!(HELP_ALL_TEXT.contains("cross-crate [<file.gift> | --batch <N>] [--entry <fn>]"));
+        assert!(HELP_ALL_TEXT.contains("--master"));
+        assert!(HELP_ALL_TEXT.contains("--repro"));
     }
 
     #[test]
@@ -969,5 +969,36 @@ design Vault {
         assert_eq!(dispatch(&s(&["build", &lp])), ExitCode::FAILURE);
         assert_eq!(dispatch(&s(&["fmt", &lp])), ExitCode::FAILURE);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_tier_help_separates_everyday_commands_from_help_all() {
+        for verb in [
+            "new <name>",
+            "init [",
+            "check <file.gift>",
+            "run <file.gift>",
+            "build <file.gift>",
+            "test <file.gift>",
+            "watch [<dir>]",
+            "repl [",
+            "debug [",
+            "fmt <file.gift>",
+            "doc <file.gift>",
+            "lsp",
+            "pkg <subcommand>",
+            "ops <subcommand>",
+            "graph <subcommand>",
+            "dev <subcommand>",
+            "Run 'giftc --help-all' to see all 58 subcommands & legacy aliases.",
+        ] {
+            assert!(HELP_TEXT.contains(verb), "HELP_TEXT missing `{verb}`");
+        }
+        assert!(!HELP_TEXT.contains("nostd-check"));
+        assert!(!HELP_TEXT.contains("holes-triage"));
+        assert!(HELP_ALL_TEXT.contains("nostd-check"));
+        assert!(HELP_ALL_TEXT.contains("holes-triage"));
+        assert!(exit_eq(dispatch(&s(&["--help"])), ExitCode::SUCCESS));
+        assert!(exit_eq(dispatch(&s(&["--help-all"])), ExitCode::SUCCESS));
     }
 }

@@ -28,10 +28,39 @@ covers_goals: [G-08, G-13, G-17, G-18, G-20]
 - **`< 450 Token` 统一语法与反模式速查卡**：在 `llms.txt` 顶部内联不超过 450 Token 的 `ADR-072`/`ADR-074` 最小语法范例与高频反模式清单（详述见 §4.1 与 `LLM-9`）。
 - **`GFI1` 接口摘要（10x–30x 跨文件上下文压缩）**：从二进制接口产物确定性投影导出签名、效应行、边界容量约束及 `always` / `keep` / `never` 律法，隐藏私有实现体。
 
+### 1.3 两级渐进式日常 CLI（`--help` 与 `--help-all`）与脚手架/交互命令
+
+- **两级命令展示（`--help` vs `--help-all`）**：`giftc --help` 仅暴露高频日常开发命令面（`new`、`init`、`check`、`run`、`test`、`build`、`fmt`、`watch`、`repl`、`debug`、`lsp`），降低认知负荷；`giftc --help-all` 展开全部专家分组命名空间（证明核验、迁移、SSOT 同步、Pareto 评测与诊断自检等），并保持顶层历史命令别名的 100% 向后兼容（详见 [`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)）。
+- **日常开发闭环子命令**：
+  - `giftc new <name>` 与 `giftc init`：生成包含规范 `gift.toml` 与入口模块的最小可编译工程骨架；
+  - `giftc watch`：监听源码变更并触发增量检查与测试，缩短编辑—验证反馈回路；
+  - `giftc repl`：基于 `gift-vm` 提供交互式求值与类型/效应即时探查会话。
+
+### 1.4 运行时最小权限能力门禁（Deno 风格 `--allow-*` 策略）
+
+- **默认拒绝原则（Default-Deny）**：`giftc run` 在未显式授权时默认拒绝一切 Zone B / Zone C 外部宿主副作用（文件系统、网络、环境变量、数据库、子进程、墙钟与熵源）。
+- **细粒度能力标志**：支持 Deno 风格的显式能力授权参数：`--allow-read[=<path>]`、`--allow-write[=<path>]`、`--allow-net[=<host>]`、`--allow-env[=<var>]`、`--allow-db`、`--allow-run`、`--allow-clock`、`--allow-entropy` 以及显式全开开关 `--allow-all`。
+- **静动一致校验**：模块声明的静态效应行必须在启动阶段与 CLI 授予的能力集合进行子集核对；任何未获授权的宿主调用均在适配器边界确定性拦截，禁止隐式环境权限泄漏。
+
+### 1.5 四级快速测试分层运行器（`scripts/test_fast.py`）
+
+- 仓库提供四级快速测试分层运行器（[`scripts/test_fast.py`](../../scripts/test_fast.py)，由 [`justfile`](../../justfile) 封装为 `test-t0`..`test-t3` 与 `test-sota-wheels`）：
+  - **T0（静态 SSOT 门禁）**：仅运行纯 Python `scripts/check_ssot.py` 宪法级静态检查，零 Rust 编译开销；
+  - **T1（快速增量单测）**：针对核心变更 crate 运行轻量级单元测试；
+  - **T2（全工作区与 `--sota-wheels` 桥接验证）**：覆盖全工作区测试及 `--sota-wheels` 特性下编解码、高精度数值与密码安全桥接一致性校验；
+  - **T3（全量发布前闭环）**：执行完整自举一致性套件与端到端确定性重放验证。
+
 ## 2. `FE-07` 增量 LSP（Salsa 2022）与零外部运行时 `docs-sync`
 
 - **Salsa 2022 增量引擎与内联提示**：LSP 服务端（`crates/gift-cli/src/lsp/server.rs`）基于 Salsa 2022 与 `GFI1` 四哈希早停防火墙构建，原生支持 `textDocument/inlayHint`（透视推导类型、效应行、合成位宽与 `✓ Wall2` 徽章）及 `textDocument/hover`。
 - **纯 Rust 零外部运行时 `giftc docs-sync`**（`crates/gift-cli/src/ssot/ssot_sync.rs`，`#![forbid(unsafe_code)]`）：一次执行三方 `blake3` 漂移检测、活跃文档零断链校验、`@spec(...)` 审计、`G-01`–`G-20` 目标归属校验、诊断码三方绑定校验（单一权威 [`docs/spec/ref/diagnostics.json`](./ref/diagnostics.json)），并同步校验 `llms.txt`（全文 `< 800 Token`，顶部内联 `< 450 Token` `ADR-072`/`ADR-074` 速查卡）与只读 `docs/MASTER_STATUS_TABLE.md`。
+
+### 2.1 DAP 1.68 与 `GFTREC01` 时间旅行调试协议（模式 A / B / C）
+
+- `giftc debug` 实现标准 Debug Adapter Protocol（DAP）1.68 与确定性 `GFTREC01` 执行录制/检查点重放协议，统一支持三种运行模式：
+  - **模式 A（实时前向调试）**：直接附着 `gift-vm` 会话，支持源码断点、前向单步（`next`、`stepIn`、`stepOut`）以及局部变量与效应状态检视；
+  - **模式 B（`GFTREC01` 录制与确定性时间旅行回放）**：将指令步进与宿主输入事件持久化为 `GFTREC01` 录制日志，支持逆向单步（`stepBack`、`reverseContinue`）与历史检查点精确跳转，保证多次重放逐比特确定一致；
+  - **模式 C（IDE `stdio` DAP 1.68 适配器）**：通过标准输入输出暴露无状态 JSON-RPC DAP 1.68 传输通道，供主流编辑器（VS Code、Neovim、Zed 等）无缝接入实时调试与时间旅行回放。
 
 ## 3. 冯·诺依曼不动点自举验证套件
 

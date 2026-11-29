@@ -4,6 +4,7 @@
 // `always` / `keep` / `never` formal safety invariants with zero heap allocation.
 
 bind std.interval
+bind std.interval.Interval
 
 type PidMode =
   | Idle
