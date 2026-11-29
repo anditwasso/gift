@@ -2,7 +2,8 @@
 // Zero-heap deterministic collections (BoundedVec, BoundedMap, BoundedSet, RingBuf)
 // with explicit prohibition of non-deterministic hash tables.
 
-bind std.core.{Ordering, compare_int}
+bind std.core.Ordering
+bind std.core.compare_int
 
 type OrderPolicy =
   | InsertionOrder

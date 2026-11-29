@@ -2,7 +2,8 @@
 // Fixed-scale exact decimal arithmetic, deterministic rounding via `round`,
 // and zero-drift conservation laws for Zone A/B financial computation.
 
-bind std.core.{Ordering, compare_int}
+bind std.core.Ordering
+bind std.core.compare_int
 
 type RoundMode =
   | HalfEven

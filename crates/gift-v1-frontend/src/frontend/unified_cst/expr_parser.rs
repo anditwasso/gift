@@ -396,7 +396,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn parse_primary(&mut self) -> Option<Expr> {
         match self.peek_kind() {
-            TokenKind::IntLit => {
+            TokenKind::IntLit | TokenKind::HexLit | TokenKind::BinLit | TokenKind::OctLit => {
                 let tok = self.bump();
                 let mut span = tok.span;
                 if self.peek_kind() == TokenKind::Ident

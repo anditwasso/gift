@@ -597,3 +597,149 @@ decide total() -> Decimal<USD, 2> {
         );
     }
 }
+
+mod wave29_program_lower_regression_tests {
+    use super::lower_cst_to_program;
+    use crate::diagnostic_catalog_ssot::ERR_E_PAR_IMMUTABLE_REBIND;
+    use crate::unified_cst::parse;
+    use crate::unified_lexer::lex;
+    use crate::unified_paradigm_checker::FinalParadigmChecker;
+
+    #[test]
+    fn non_loop_bind_rebind_stays_immutable_let_while_loop_accum_promotes_to_var() {
+        let non_loop_src = "\
+decide bad_rebind() -> Int {
+  bind count = 1
+  count <- 2
+  count
+}
+";
+        let lex_bad = lex(non_loop_src);
+        assert!(lex_bad.diagnostics.is_empty(), "{:?}", lex_bad.diagnostics);
+        let cst_bad = parse(&lex_bad.tokens);
+        assert!(cst_bad.diagnostics.is_empty(), "{:?}", cst_bad.diagnostics);
+        let prog_bad = lower_cst_to_program(&cst_bad)
+            .expect("non-loop rebind should lower to Program for Stage 3 checking");
+        let mut bad_fn = None;
+        for f in &prog_bad.functions {
+            if f.name == "bad_rebind" {
+                bad_fn = Some(f);
+                break;
+            }
+        }
+        let bad_fn = bad_fn.expect("bad_rebind function must be lowered");
+        assert!(
+            bad_fn
+                .body
+                .stmts
+                .iter()
+                .any(|s| matches!(s, crate::Stmt::Let { name, .. } if name == "count")),
+            "non-loop rebind target `count` must stay immutable Stmt::Let: {:?}",
+            bad_fn.body.stmts
+        );
+        assert!(
+            !bad_fn
+                .body
+                .stmts
+                .iter()
+                .any(|s| matches!(s, crate::Stmt::Var { name, .. } if name == "count")),
+            "non-loop rebind target `count` must not promote to Stmt::Var: {:?}",
+            bad_fn.body.stmts
+        );
+
+        let diags = FinalParadigmChecker::check_hir_program("bad_rebind.gift", &prog_bad);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.code.full_code() == ERR_E_PAR_IMMUTABLE_REBIND),
+            "Stage 3 paradigm checker must reject non-loop rebind with {}, got {:?}",
+            ERR_E_PAR_IMMUTABLE_REBIND,
+            diags
+        );
+
+        let loop_src = "\
+decide loop_sum() -> Int {
+  bind acc = 0
+  for i in 0..4 {
+    acc <- acc + i
+  }
+  acc
+}
+";
+        let lex_loop = lex(loop_src);
+        assert!(
+            lex_loop.diagnostics.is_empty(),
+            "{:?}",
+            lex_loop.diagnostics
+        );
+        let cst_loop = parse(&lex_loop.tokens);
+        assert!(
+            cst_loop.diagnostics.is_empty(),
+            "{:?}",
+            cst_loop.diagnostics
+        );
+        let prog_loop =
+            lower_cst_to_program(&cst_loop).expect("loop accumulator program should lower");
+        let mut loop_fn = None;
+        for f in &prog_loop.functions {
+            if f.name == "loop_sum" {
+                loop_fn = Some(f);
+                break;
+            }
+        }
+        let loop_fn = loop_fn.expect("loop_sum function must be lowered");
+        assert!(
+            loop_fn
+                .body
+                .stmts
+                .iter()
+                .any(|s| matches!(s, crate::Stmt::Var { name, .. } if name == "acc")),
+            "loop accumulator `acc` must promote to Stmt::Var: {:?}",
+            loop_fn.body.stmts
+        );
+    }
+
+    #[test]
+    fn multiple_top_level_bind_imports_do_not_emit_duplicate_const_fn() {
+        let src = "\
+bind std.path.PathError
+bind std.json.JsonError
+bind MAX = 42
+
+decide answer() -> Int {
+  MAX
+}
+";
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        let program = lower_cst_to_program(&cst)
+            .expect("multiple top-level bind imports + constant must lower cleanly");
+
+        let anon_const_count = program
+            .functions
+            .iter()
+            .filter(|f| f.name == "__const__")
+            .count();
+        assert_eq!(
+            anon_const_count, 0,
+            "top-level bind imports must emit 0 `__const__` functions: {:?}",
+            program
+                .functions
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>()
+        );
+
+        let max_const_count = program
+            .functions
+            .iter()
+            .filter(|f| f.name == "__const_MAX")
+            .count();
+        assert_eq!(
+            max_const_count, 1,
+            "top-level constant `bind MAX = 42` must emit exactly one `__const_MAX` function"
+        );
+    }
+}

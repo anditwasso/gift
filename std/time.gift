@@ -2,7 +2,8 @@
 // Monotonic Instant, non-negative Duration, MonotonicClock port,
 // and lease-window invariants forbidding unanchored wall-clock arithmetic.
 
-bind std.core.{Ordering, compare_int}
+bind std.core.Ordering
+bind std.core.compare_int
 
 type ClockSource =
   | Monotonic

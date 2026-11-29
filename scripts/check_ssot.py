@@ -3192,8 +3192,10 @@ def check_41_stdlib_42_module_symmetry_gate(
     root: Path, cache: Optional[RepoCache] = None
 ) -> CheckResult:
     rc = _get_cache(root, cache)
-    name = "Stdlib 42-Module Symmetry, UTF-8/LF & Zero-CJK Gate"
+    name = "Stdlib 42-Module Symmetry, UTF-8/LF, Zero-CJK & Zero-Braced-Bind Gate"
     violations: List[str] = []
+    re_braced_bind = re.compile(r"^\s*bind\s+[a-z0-9_.]+\.\{")
+    braced_bind_hits = 0
 
     std_rel_dir = "stdlib" if (root / "stdlib").is_dir() else "std"
     std_dir = root / std_rel_dir
@@ -3232,6 +3234,12 @@ def check_41_stdlib_42_module_symmetry_gate(
             continue
         if RE_RAW_CJK.search(text):
             violations.append(f"[41b] raw CJK character in stdlib module: {rel}")
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if re_braced_bind.search(line):
+                braced_bind_hits += 1
+                violations.append(
+                    f"[41d] top-level braced bind import forbidden in {rel}:{line_no}: {line.strip()}"
+                )
 
     required_wave20_21 = ("console", "fs", "float", "path", "regex", "process", "rand", "json")
     missing_req = [m for m in required_wave20_21 if m not in found_stems]
@@ -3240,9 +3248,28 @@ def check_41_stdlib_42_module_symmetry_gate(
             f"[41c] missing required Wave 20-21 stdlib module: {std_rel_dir}/{m}.gift"
         )
 
+    examples_dir = root / "examples"
+    example_files: List[Path] = (
+        sorted(examples_dir.rglob("*.gift")) if examples_dir.is_dir() else []
+    )
+    for ef in example_files:
+        rel = to_posix(ef, root)
+        try:
+            text = rc.read_text(ef)
+        except OSError as exc:
+            violations.append(f"[41d] failed to read {rel}: {exc}")
+            continue
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if re_braced_bind.search(line):
+                braced_bind_hits += 1
+                violations.append(
+                    f"[41d] top-level braced bind import forbidden in {rel}:{line_no}: {line.strip()}"
+                )
+
     summary = (
         f"{std_rel_dir}={len(gift_files)} modules (>=42), "
-        f"wave20_21={len(required_wave20_21) - len(missing_req)}/{len(required_wave20_21)} "
+        f"wave20_21={len(required_wave20_21) - len(missing_req)}/{len(required_wave20_21)}, "
+        f"examples={len(example_files)}, braced_binds={braced_bind_hits} "
         f"({len(violations)} issues)"
     )
     return CheckResult(41, name, not violations, summary, violations)

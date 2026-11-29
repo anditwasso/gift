@@ -2,7 +2,8 @@
 // Unified RBAC / ABAC / ReBAC authorization adjudication kernel
 // with default-deny and least-privilege invariants.
 
-bind std.security.{Principal, AuthzProof}
+bind std.security.Principal
+bind std.security.AuthzProof
 
 type Role =
   | Viewer

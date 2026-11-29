@@ -11,12 +11,12 @@ type IntegLevel =
   | Untrusted
   | Verified
 
-type ConfPublic
-type ConfInternal
-type ConfSecret
+type ConfPublic {}
+type ConfInternal {}
+type ConfSecret {}
 
-type IntegUntrusted
-type IntegVerified
+type IntegUntrusted {}
+type IntegVerified {}
 
 type SecurityError =
   | ConfidentialityDowngrade(from_rank: Int, to_rank: Int)

@@ -831,3 +831,72 @@ fn wire_types_matches_wire_formats_schema_json_byte_for_byte() {
     assert_eq!(sha256_count, 12);
     assert_eq!(blake3_count, 10);
 }
+
+#[test]
+fn protocol_constants_ssot_invariants() {
+    use gift_codec::protocol_constants::{
+        BUF_CAP_2K, BUF_CAP_4K, BUF_CAP_16K, BUF_CAP_64K, MANIFEST_CARGO_TOML, MANIFEST_GIFT_LOCK,
+        MANIFEST_GIFT_TOML, MANIFEST_LIMITS_TOML, WIRE_MAGIC_GFC1, WIRE_MAGIC_GFCBOR1,
+        WIRE_MAGIC_GFI1, WIRE_MAGIC_GFTPC001, WIRE_MAGIC_GFTREC01, WIRE_MAGIC_GFTSPAN1,
+        WIRE_MAGIC_GFTSPAN2, WIRE_MAGIC_GFVM1, WIRE_MAGIC_GSP2,
+    };
+
+    let wire_magics: [&str; 9] = [
+        WIRE_MAGIC_GFC1,
+        WIRE_MAGIC_GFI1,
+        WIRE_MAGIC_GSP2,
+        WIRE_MAGIC_GFTSPAN1,
+        WIRE_MAGIC_GFTSPAN2,
+        WIRE_MAGIC_GFTREC01,
+        WIRE_MAGIC_GFTPC001,
+        WIRE_MAGIC_GFCBOR1,
+        WIRE_MAGIC_GFVM1,
+    ];
+    let mut distinct_magics: BTreeSet<&str> = BTreeSet::new();
+    for magic in wire_magics {
+        assert!(!magic.is_empty(), "wire magic must be non-empty");
+        assert!(magic.is_ascii(), "wire magic `{magic}` must be ASCII");
+        assert!(
+            distinct_magics.insert(magic),
+            "wire magic `{magic}` must be distinct"
+        );
+    }
+    assert_eq!(distinct_magics.len(), wire_magics.len());
+
+    let manifests: [&str; 4] = [
+        MANIFEST_GIFT_TOML,
+        MANIFEST_GIFT_LOCK,
+        MANIFEST_CARGO_TOML,
+        MANIFEST_LIMITS_TOML,
+    ];
+    let mut distinct_manifests: BTreeSet<&str> = BTreeSet::new();
+    for name in manifests {
+        assert!(!name.is_empty(), "manifest name must be non-empty");
+        assert!(name.is_ascii(), "manifest name `{name}` must be ASCII");
+        assert!(
+            name.ends_with(".toml") || name.ends_with(".lock"),
+            "manifest name `{name}` must end with .toml or .lock"
+        );
+        assert!(
+            distinct_manifests.insert(name),
+            "manifest name `{name}` must be distinct"
+        );
+    }
+    assert_eq!(distinct_manifests.len(), manifests.len());
+
+    let buf_caps: [usize; 4] = [BUF_CAP_2K, BUF_CAP_4K, BUF_CAP_16K, BUF_CAP_64K];
+    for cap in buf_caps {
+        assert!(
+            cap.is_power_of_two(),
+            "buffer capacity {cap} must be a power of two"
+        );
+    }
+    for pair in buf_caps.windows(2) {
+        if let [prev, next] = pair {
+            assert!(
+                prev < next,
+                "buffer capacities must be strictly ascending: {prev} < {next}"
+            );
+        }
+    }
+}

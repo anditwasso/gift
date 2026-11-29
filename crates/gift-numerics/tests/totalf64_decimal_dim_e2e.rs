@@ -2,7 +2,8 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use gift_numerics::{
@@ -216,4 +217,174 @@ fn gate31_dimvec_and_qty_dimensional_safety() {
         max_m.checked_mul(Qty::new(1, DimVec::METER)),
         Err(NumericError::Overflow)
     );
+}
+
+#[test]
+fn total_f64_ieee754_total_order_totality_antisymmetry_transitivity() {
+    let neg_inf = TotalF64Bits::from_f64(f64::NEG_INFINITY);
+    let neg_max = TotalF64Bits::from_f64(-f64::MAX);
+    let neg_one = TotalF64Bits::from_f64(-1.0);
+    let neg_min_pos = TotalF64Bits::from_f64(-f64::MIN_POSITIVE);
+    let neg_sub_max = TotalF64Bits::from_bits(0x800f_ffff_ffff_ffff);
+    let neg_sub_min = TotalF64Bits::from_bits(0x8000_0000_0000_0001);
+    let neg_zero = TotalF64Bits::from_f64(-0.0);
+    let pos_zero = TotalF64Bits::from_f64(0.0);
+    let pos_sub_min = TotalF64Bits::from_bits(0x0000_0000_0000_0001);
+    let pos_sub_max = TotalF64Bits::from_bits(0x000f_ffff_ffff_ffff);
+    let pos_min_pos = TotalF64Bits::from_f64(f64::MIN_POSITIVE);
+    let pos_one = TotalF64Bits::from_f64(1.0);
+    let pos_max = TotalF64Bits::from_f64(f64::MAX);
+    let pos_inf = TotalF64Bits::from_f64(f64::INFINITY);
+    let qnan = TotalF64Bits::from_f64(f64::NAN);
+    let snan_neg = TotalF64Bits::from_bits(0xfff0_0000_0000_0001);
+    let nan_payload = TotalF64Bits::from_bits(0x7ff8_1234_5678_9abc);
+
+    // Canonical zero and NaN equivalences under TotalF64Bits
+    assert_eq!(neg_zero.cmp(&pos_zero), Ordering::Equal);
+    assert_eq!(neg_zero, pos_zero);
+    assert_eq!(qnan, snan_neg);
+    assert_eq!(qnan, nan_payload);
+
+    // Strict canonical chain: -Inf < -1.0 < -subnormal < (-0.0 == +0.0) < +subnormal < 1.0 < +Inf < NaN
+    let strict_chain = [
+        neg_inf,
+        neg_max,
+        neg_one,
+        neg_min_pos,
+        neg_sub_max,
+        neg_sub_min,
+        pos_zero,
+        pos_sub_min,
+        pos_sub_max,
+        pos_min_pos,
+        pos_one,
+        pos_max,
+        pos_inf,
+        qnan,
+    ];
+    for window in strict_chain.windows(2) {
+        assert!(window[0] < window[1]);
+        assert!(window[0].order_key() < window[1].order_key());
+    }
+
+    // Exhaustive reflexivity, totality, antisymmetry, and transitivity across all special values
+    let corpus = [
+        neg_inf,
+        neg_max,
+        neg_one,
+        neg_min_pos,
+        neg_sub_max,
+        neg_sub_min,
+        neg_zero,
+        pos_zero,
+        pos_sub_min,
+        pos_sub_max,
+        pos_min_pos,
+        pos_one,
+        pos_max,
+        pos_inf,
+        qnan,
+        snan_neg,
+        nan_payload,
+    ];
+    for &a in &corpus {
+        assert_eq!(a.cmp(&a), Ordering::Equal);
+        assert_eq!(a.partial_cmp(&a), Some(Ordering::Equal));
+        for &b in &corpus {
+            let ord_ab = a.cmp(&b);
+            let ord_ba = b.cmp(&a);
+            assert_eq!(a.partial_cmp(&b), Some(ord_ab));
+            assert_eq!(ord_ab, a.order_key().cmp(&b.order_key()));
+            assert_eq!(ord_ab, ord_ba.reverse());
+            if a <= b && b <= a {
+                assert_eq!(a, b);
+            }
+            for &c in &corpus {
+                if a <= b && b <= c {
+                    assert!(a <= c);
+                }
+                if a < b && b < c {
+                    assert!(a < c);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn total_f64_deterministic_hash_and_btreemap_key_consistency() {
+    let neg_inf = TotalF64Bits::from_f64(f64::NEG_INFINITY);
+    let neg_one = TotalF64Bits::from_f64(-1.0);
+    let neg_sub = TotalF64Bits::from_bits(0x8000_0000_0000_0001);
+    let neg_zero = TotalF64Bits::from_bits(NEG_ZERO_BITS);
+    let pos_zero = TotalF64Bits::from_bits(POS_ZERO_BITS);
+    let pos_sub = TotalF64Bits::from_bits(0x0000_0000_0000_0001);
+    let pos_one = TotalF64Bits::from_f64(1.0);
+    let pos_inf = TotalF64Bits::from_f64(f64::INFINITY);
+    let qnan_pos = TotalF64Bits::from_bits(CANONICAL_NAN_BITS);
+    let snan_neg = TotalF64Bits::from_bits(0xfff0_0000_0000_0001);
+    let nan_custom = TotalF64Bits::from_bits(0x7ff8_dead_beef_cafe);
+
+    // Canonical zero and distinct NaN bit patterns collapse to identical map keys and hashes
+    let mut map_a: BTreeMap<TotalF64Bits, &str> = BTreeMap::new();
+    map_a.insert(pos_inf, "pos_inf");
+    map_a.insert(neg_zero, "neg_zero_initial");
+    map_a.insert(pos_zero, "canonical_zero");
+    map_a.insert(neg_inf, "neg_inf");
+    map_a.insert(snan_neg, "snan_initial");
+    map_a.insert(nan_custom, "canonical_nan");
+    map_a.insert(pos_one, "pos_one");
+    map_a.insert(neg_sub, "neg_sub");
+    map_a.insert(pos_sub, "pos_sub");
+    map_a.insert(neg_one, "neg_one");
+
+    assert_eq!(map_a.len(), 8);
+    assert_eq!(map_a.get(&neg_zero), Some(&"canonical_zero"));
+    assert_eq!(map_a.get(&TotalF64Bits::from_f64(-0.0)), Some(&"canonical_zero"));
+    assert_eq!(map_a.get(&pos_zero), Some(&"canonical_zero"));
+    assert_eq!(map_a.get(&qnan_pos), Some(&"canonical_nan"));
+    assert_eq!(map_a.get(&snan_neg), Some(&"canonical_nan"));
+    assert_eq!(map_a.get(&TotalF64Bits::from_f64(f64::NAN)), Some(&"canonical_nan"));
+
+    // Reverse insertion order yields identical deterministic BTreeMap and BTreeSet key order
+    let mut map_b: BTreeMap<TotalF64Bits, &str> = BTreeMap::new();
+    let mut set_b: BTreeSet<TotalF64Bits> = BTreeSet::new();
+    let entries = [
+        (neg_one, "neg_one"),
+        (pos_sub, "pos_sub"),
+        (neg_sub, "neg_sub"),
+        (pos_one, "pos_one"),
+        (qnan_pos, "canonical_nan"),
+        (neg_inf, "neg_inf"),
+        (neg_zero, "canonical_zero"),
+        (pos_inf, "pos_inf"),
+    ];
+    for (k, v) in entries {
+        map_b.insert(k, v);
+        set_b.insert(k);
+    }
+
+    let expected_keys = [
+        neg_inf, neg_one, neg_sub, pos_zero, pos_sub, pos_one, pos_inf, qnan_pos,
+    ];
+    let keys_a: Vec<TotalF64Bits> = map_a.keys().copied().collect();
+    let keys_b: Vec<TotalF64Bits> = map_b.keys().copied().collect();
+    let keys_set: Vec<TotalF64Bits> = set_b.iter().copied().collect();
+    assert_eq!(keys_a, expected_keys);
+    assert_eq!(keys_b, expected_keys);
+    assert_eq!(keys_set, expected_keys);
+
+    // Hash coherence: equal canonical values always produce identical hashes
+    let all_values = [
+        neg_inf, neg_one, neg_sub, neg_zero, pos_zero, pos_sub, pos_one, pos_inf, qnan_pos,
+        snan_neg, nan_custom,
+    ];
+    for &x in &all_values {
+        for &y in &all_values {
+            if x == y {
+                assert_eq!(hash_of(&x), hash_of(&y));
+                assert_eq!(x.to_bits(), y.to_bits());
+            }
+        }
+    }
 }

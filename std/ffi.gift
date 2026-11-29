@@ -2,7 +2,8 @@
 // Zone C strongly typed host adapter contracts, ingress taint firewall,
 // and deterministic panic isolation boundary.
 
-bind std.security.{Qual, Verified}
+bind std.security.Qual
+bind std.security.Verified
 
 type AbiLayout =
   | CStruct

@@ -15,6 +15,7 @@ use gift_security::zone_c_firewall::{
 use gift_v1_frontend::recovery_algebra::{
     IdempotencyLevel, Outcome4, RecoveryExpr, RecoveryStaticChecker, Span,
 };
+use gift_v1_frontend::canonical_ir::P1CanonicalFrontend;
 use gift_v1_frontend::spine_driver::spine_p1_check_source;
 use gift_v1_frontend::unified_lexer::{GLOBAL_KEYWORDS, lex};
 
@@ -302,6 +303,51 @@ fn all_examples_basics_pass_live_giftc_check() {
         assert!(
             !report.wall2_tag.is_empty(),
             "basic example `{label}` produced an empty Wall 2 tag"
+        );
+    }
+}
+
+fn collect_gift_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir)
+        .unwrap_or_else(|err| panic!("failed to read {}: {err}", dir.display()))
+        .filter_map(Result::ok)
+    {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_gift_files_recursive(&path, out);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("gift") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn all_27_repository_examples_parse_cleanly_under_p1_cst() {
+    let examples_dir = repo_root().join("examples");
+    let mut example_files = Vec::new();
+    collect_gift_files_recursive(&examples_dir, &mut example_files);
+    example_files.sort();
+    assert!(
+        example_files.len() >= 27,
+        "expected >= 27 repository examples under examples/, found {}",
+        example_files.len()
+    );
+
+    let frontend = P1CanonicalFrontend::new();
+    for path in &example_files {
+        let label = path.display().to_string();
+        let src = fs::read_to_string(path)
+            .unwrap_or_else(|err| panic!("failed to read example {label}: {err}"));
+        let cst = frontend.parse_p1_cst(&src).unwrap_or_else(|diags| {
+            panic!(
+                "example `{label}` must parse cleanly under P-1 CST, got diagnostics:\n{}",
+                diags.join("\n")
+            )
+        });
+        assert!(
+            cst.diagnostics.is_empty(),
+            "example `{label}` emitted P-1 CST diagnostics: {:?}",
+            cst.diagnostics
         );
     }
 }

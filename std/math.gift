@@ -2,7 +2,8 @@
 // Exact integer checked/saturating arithmetic, zero-NaN fixed-point scaled math,
 // and monotonic boundary clamping.
 
-bind std.core.{Ordering, compare_int}
+bind std.core.Ordering
+bind std.core.compare_int
 bind std.decimal.RoundMode
 
 type MathError =

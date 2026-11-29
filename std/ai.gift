@@ -2,7 +2,9 @@
 // UntrustedProposal taint isolation, Zone A policy and conservation gates,
 // HITL human approval verification, and deterministic replay ledger.
 
-bind std.security.{Qual, Verified, AuthzProof}
+bind std.security.Qual
+bind std.security.Verified
+bind std.security.AuthzProof
 
 type ProposalKind =
   | StateMutation

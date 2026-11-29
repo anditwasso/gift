@@ -15,6 +15,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use gift_v1_frontend::canonical_ir::P1CanonicalFrontend;
 use gift_v1_frontend::diagnostic_catalog_ssot::ERR_E_SYN_LEX_INVALID_ESCAPE;
 use gift_v1_frontend::std_prelude_registry::std_module_catalog;
 use gift_v1_frontend::unified_check_pipeline::check_p1_canonical_pipeline;
@@ -222,6 +223,54 @@ fn wave20_21_eight_std_modules_exist_on_disk_and_in_catalog() {
             !content.trim().is_empty(),
             "expected non-empty stdlib module at {}",
             disk_path.display()
+        );
+    }
+}
+
+#[test]
+fn all_42_std_modules_parse_cleanly_under_p1_cst() {
+    let std_dir = repo_root().join("std");
+    assert!(
+        std_dir.is_dir(),
+        "expected std/ directory on disk at {}",
+        std_dir.display()
+    );
+
+    let mut gift_files: Vec<PathBuf> = fs::read_dir(&std_dir)
+        .unwrap_or_else(|err| panic!("failed to read {}: {err}", std_dir.display()))
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            if path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("gift") {
+                Some(path)
+            } else {
+                None
+            }
+        })
+        .collect();
+    gift_files.sort();
+
+    assert!(
+        gift_files.len() >= 42,
+        "expected at least 42 std/*.gift modules on disk, found {}",
+        gift_files.len()
+    );
+
+    let frontend = P1CanonicalFrontend::new();
+    for path in &gift_files {
+        let source = fs::read_to_string(path)
+            .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+        let cst = frontend.parse_p1_cst(&source).unwrap_or_else(|errs| {
+            panic!(
+                "std module `{}` failed parse_p1_cst with {} diagnostic(s): {errs:?}",
+                path.display(),
+                errs.len()
+            )
+        });
+        assert!(
+            cst.diagnostics.is_empty(),
+            "std module `{}` produced CST parse diagnostics: {:?}",
+            path.display(),
+            cst.diagnostics
         );
     }
 }

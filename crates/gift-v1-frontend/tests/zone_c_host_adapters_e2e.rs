@@ -126,3 +126,69 @@ fn zone_c_host_adapters_are_deterministic_and_effect_pruned() {
     assert!(!empty_adapters.contains("StdFsAdapter"));
     assert!(!empty_adapters.contains("StdProcessAdapter"));
 }
+
+#[test]
+fn emitted_zone_c_host_adapters_compile_cleanly_with_live_rustc() {
+    let spec = workspace_spec_with_effects(&["Console", "Fs", "Process"]);
+    let ws = emit_ejectable_3zone_workspace(&spec)
+        .expect("Console/Fs/Process 3-zone workspace must emit cleanly");
+    let adapters = ws
+        .get_file("crates/host_runtime/src/adapters.rs")
+        .expect("host_runtime adapters.rs must be present");
+
+    let stub_modules = concat!(
+        "pub mod core_domain {\n",
+        "    pub mod state {\n",
+        "        #[derive(Debug, Clone, Copy, PartialEq, Eq)]\n",
+        "        pub struct LedgerState {\n",
+        "            pub balance: u64,\n",
+        "        }\n",
+        "    }\n",
+        "}\n\n",
+        "pub mod app_workflow {\n",
+        "    pub mod ports {\n",
+        "        use crate::core_domain::state::LedgerState;\n\n",
+        "        pub trait StateSink {\n",
+        "            fn record_snapshot(&mut self, state: LedgerState);\n",
+        "        }\n",
+        "    }\n",
+        "}\n\n",
+    );
+    let anchor = "use app_workflow::ports::StateSink;";
+    assert!(
+        adapters.contains(anchor),
+        "emitted adapters.rs must import StateSink port"
+    );
+    let standalone_src = adapters.replacen(anchor, &format!("{stub_modules}{anchor}"), 1);
+
+    let pid = std::process::id();
+    let tmp_dir = std::env::temp_dir();
+    let src_path = tmp_dir.join(format!("gift_zone_c_adapters_{pid}.rs"));
+    let meta_path = tmp_dir.join(format!("libgift_zone_c_adapters_{pid}.rmeta"));
+
+    std::fs::write(&src_path, &standalone_src).expect("write temp adapters.rs");
+    let output = std::process::Command::new("rustc")
+        .arg("--edition")
+        .arg("2024")
+        .arg("--crate-type")
+        .arg("lib")
+        .arg("--crate-name")
+        .arg("gift_zone_c_adapters_check")
+        .arg("--emit=metadata")
+        .arg("-D")
+        .arg("warnings")
+        .arg("-o")
+        .arg(&meta_path)
+        .arg(&src_path)
+        .output()
+        .expect("invoke rustc --edition 2024");
+
+    let _ = std::fs::remove_file(&src_path);
+    let _ = std::fs::remove_file(&meta_path);
+
+    assert!(
+        output.status.success(),
+        "emitted Zone C host adapters must compile cleanly under `rustc --edition 2024 -D warnings`; stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

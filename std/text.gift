@@ -2,7 +2,8 @@
 // Bounded UTF-8 text slices, deterministic normalization contracts,
 // and safe prefix/substring char-boundary validation.
 
-bind std.core.{Ordering, compare_int}
+bind std.core.Ordering
+bind std.core.compare_int
 
 type NormForm =
   | Nfc
