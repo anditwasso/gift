@@ -583,3 +583,32 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 1. **发布文档多源一致性**：`docs/guides/RELEASE_NOTES_v0.1.0.md`、`docs/guides/QUICKSTART_HUMAN_5MIN.md`、`examples/README.md`、`docs/DOMAIN_OWNERSHIP.toml` 与 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 中的关键基数（11 Crate、42 `std.*` 模块、69 Lean 模块、45 项机械门禁）**MUST** 保持一致。
 2. **45/45 自棘轮总控闭合**：核验 `docs/DOMAIN_OWNERSHIP.toml` 中 `world_standards.total_ssot_checks = 45`、`engineering_constitution.total_mechanical_checks = 45`、`constitution_checks = [31..45]` 与 `scripts/check_ssot.py` 实际执行的 45 项检查函数逐项对齐，防止任何门禁被静默摘除或降级。
+
+## 28. 四层轮子宪法、58 模块标准库与 VM 时间旅行调试架构
+
+### 28.1 四层轮子宪法（4-Tier Wheel Constitution：`offline-core` vs `sota-wheels`）
+
+为兼顾极小可信计算基（TCB）、离线可复现构建与生产级 Rust 生态复用，全仓依赖严格遵循 **4 层轮子隔离宪法**，所有外部 Crate 版本统一收口于根目录 [`Cargo.toml`](../../Cargo.toml) `[workspace.dependencies]`：
+
+| 层级 | 作用范围 | 依赖策略与安全边界 |
+| :-: | :--- | :--- |
+| **Tier 0** | **Wall 2 极小 TCB**（`crates/gift-verifier/`） | 严格锁定 `{syn, sha2}` 双直接依赖与纯 SHA-256 闭环（Check 21 / Check 29 / Check 43 传递闭包审计），严禁引入异步运行时、序列化或网络依赖 |
+| **Tier 1** | **Zone A 纯核与 `#![no_std]`**（`core_m0` / `crates/gift-client-wasm/`） | 零外部运行时依赖、零动态堆分配、确定性整数/量纲核与 `< 16 KiB` Wasm 客户端校验核 |
+| **Tier 2** | **编译器前端、VM 与 CLI 工具链轮子**（`offline-core`） | 复用成熟确定性工具链轮子（`logos`、`rowan`、`salsa`、`clap`、`miette`、`pubgrub`、`blake3`、`sha2`、`ciborium`、`pretty`），保证默认构建 100% 离线可复现 |
+| **Tier 3** | **Zone C 生产宿主轮子**（`offline-core` vs `sota-wheels`） | 默认 `offline-core` 档位不引入外部网络/DB/异步运行时，内置 `SimHostAdapter` 与安全隔离的 OS/CLI 适配器（`StdConsoleHostAdapter`、`SandboxedFsHostAdapter`、`ScopedEnvHostAdapter`、`DeterministicSeedEntropyAdapter`）实现 100% 离线 DST 对拍；开启 `--features sota-wheels` 时强制绑定生产级 Rust 生态轮子（`tokio`、`reqwest`、`sqlx`、`tonic`、`rustls`、`jsonwebtoken`、`jiff`、`rust_decimal`、`subtle`），全部隔离在 `catch_unwind` Panic 防火墙与 `Untrusted<T>` 污点边界之外 |
+
+### 28.2 58 模块分层标准库（`std.*`）
+
+内置标准库已扩展至 **58 个分层 `std.*` 模块**（总览见 [`std/README.md`](../../std/README.md)），按三区信任边界正交组织：
+
+1. **Zone A 纯确定性与数据交换层**：覆盖精确十进制与 $\mathbb{Z}^7$ 物理/货币量纲、受检算术、确定性规范编解码（`GFCBOR1`、RFC 4648 Base32/Base64/Hex、RFC 3339 UTC 历法、ULID、RFC 9562 UUIDv4/v7/v8、RFC 3986 URI、SemVer 2.0、RFC 9457 Problem Details 与 RFC 7519 JWT 声明校验 `std.problem`）。
+2. **Zone B 有状态编排与确定性集合层**：覆盖有序确定性容器（`BTreeMap`/`BTreeSet`/`SmallLinearMap`）、四态恢复格 `Outcome<T, E>`、线性租约、`PersistedCps<S>` 与 Saga 逆拓扑补偿编排。
+3. **Zone C 显式能力端口层**：覆盖 `std.console`、`std.fs`、`std.env`、`std.path`、`std.process`、`std.json`、`std.regex`、`std.rand`、`std.float`、`std.http`、`std.db`、`std.auth`、`std.events`、`std.time` 等外部端口，全部通过显式 `port` 签名、`gift.toml [bind]` 单一装配根与 `giftc run --allow-*` 最小权限标志受控暴露。
+
+### 28.3 `gift-vm` 时间旅行调试架构（DAP 1.68 + `GFTREC01`）
+
+`giftc debug` 在 `gift-vm` 确定性寄存器字节码引擎之上构建标准 **DAP 1.68** 调试服务端，实现零不确定性漂移的时间旅行调试闭环：
+
+1. **确定性单步与燃料锚点**：每条 `GFVM1` 指令具备正整数加权燃料成本与确定性寄存器/内存状态转移，任意执行点由 `(step_index, pc, fuel_remaining)` 唯一标定。
+2. **`GFTREC01` 飞行记录与反向回溯**：所有跨 `port` 宿主输入均按序落盘至 `GFTREC01` 确定性回放日志；时间旅行调试器支持正向单步（`next` / `stepIn`）与反向回溯（`stepBack` / `reverseContinue`），通过检查点快照与确定性重放精确重建任意历史帧的绑定值、效应轨迹与不变量状态。
+3. **跨编辑器标准集成**：通过 `stdio` 传输标准 DAP 1.68 JSON 帧，可直接接入 VS Code、Neovim 与 Zed，与 `GFTSPAN2` 源码跨度表联动实现 `.gift` 源码行级断点定位。

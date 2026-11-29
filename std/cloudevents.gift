@@ -1,0 +1,34 @@
+// Gift 0.1.0 Standard Library - std.cloudevents
+// CNCF CloudEvents 1.0 structured envelope types and deterministic validation.
+
+type CloudEventError =
+  | EmptyId
+  | EmptySource
+  | EmptyEventType
+  | UnsupportedSpecVersion(specversion: Text)
+  | InvalidDataContentType(content_type: Text)
+
+type CloudEvent(
+  id: Text,
+  source: Text,
+  specversion: Text,
+  event_type: Text,
+  datacontenttype: Text,
+  subject: Text,
+  time_rfc3339: Text,
+) {
+  always specversion == "1.0"
+  never specversion != "1.0"
+}
+
+fn is_supported_specversion(specversion: Text) -> Bool {
+  specversion == "1.0"
+}
+
+fn validate_cloudevent(event: CloudEvent) -> Outcome<CloudEvent, CloudEventError> {
+  check event.id != "" else .EmptyId
+  check event.source != "" else .EmptySource
+  check event.event_type != "" else .EmptyEventType
+  check event.specversion == "1.0" else .UnsupportedSpecVersion(specversion: event.specversion)
+  Ok(event)
+}

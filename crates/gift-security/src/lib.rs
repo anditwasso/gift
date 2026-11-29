@@ -21,8 +21,11 @@
 //! - Zero-RCE supply-chain capability sandbox (`Cap`, `PkgManifest`, `verify_supply_chain_budgets`).
 //! - AI `Untrusted<AgentProposal>` taint isolation and mandatory HITL policy gate (`VerifiedAction`).
 
+pub mod capability_policy;
 pub mod merkle_slsa;
 pub mod standards_rfc;
+#[cfg(feature = "sota-wheels")]
+pub mod wheel_bridges;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;

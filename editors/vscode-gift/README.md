@@ -17,6 +17,10 @@ Installable VS Code language extension for the **Gift** programming language, al
     - Signature Help (`textDocument/signatureHelp`, triggered on `(` and `,`)
     - Code Actions (`textDocument/codeAction`)
   - Includes the **Gift: Restart Language Server** (`gift.lsp.restart`) command and automatic restart on `gift.lsp.*` configuration changes.
+- **DAP 1.68 + GFTREC01 Time-Travel Debugger** (`giftc debug --dap`):
+  - Registered under debug type `gift` (`Gift Debug (DAP 1.68 + GFTREC01 Time-Travel)`) with zero external npm dependencies.
+  - Supports deterministic Live VM debugging (`program`) and bit-exact `GFTREC01` trace time-travel replay (`replayTrace`) with `stepBack`, `reverseContinue`, `gotoTargets`, and automatic `Secret<T>` redaction.
+  - Provides built-in `initialConfigurations` and `launch.json` `configurationSnippets`, plus gutter breakpoints for `.gift` files.
 - **Complete P-1 TextMate Syntax Highlighting** (`syntaxes/gift.tmLanguage.json`):
   - All 22 keywords across global constructs (`type`, `fn`, `port`, `unit`, `bind`), verification invariants (`always`, `keep`, `never`, `decide`), control flow (`when`, `else`, `check`, `match`, `for`, `break`, `continue`), contextual clauses (`in`, `by`, `within`, `round`), and booleans (`true`, `false`).
   - All 7 extended literal classes: hexadecimal (`0x...`), binary (`0b...`), octal (`0o...`), scientific (`SciLit`), exact decimals (`DecLit`), durations (`ns|us|ms|s|min|h`), unit-suffixed quantities (`100USD`, `5m`), and raw (`r#"..."#`), byte (`b"..."`), triple (`"""..."""`), and interpolated (`"{expr}"`) strings.
@@ -53,3 +57,5 @@ code --install-extension gift-lang-0.1.0.vsix
 | `gift.lsp.enabled` | `true` | Enable or disable the built-in zero-dependency stdio LSP client. |
 | `gift.lsp.serverArgs` | `["lsp"]` | Command-line arguments passed to `giftc` to start the LSP server over stdio. |
 | `gift.lsp.trace.server` | `"off"` | Trace level for JSON-RPC traffic in the **Gift Language Server** output channel (`off`, `messages`, `verbose`). |
+| `gift.dap.path` | `""` | Path to the `giftc` executable used to launch `giftc debug --dap` (falls back to `gift.lsp.path` or `"giftc"`). |
+| `gift.dap.args` | `["debug", "--dap"]` | Command-line arguments passed to `giftc` to start the DAP 1.68 debug adapter over stdio. |

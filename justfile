@@ -69,6 +69,22 @@ test-serial:
 test:
     cargo test --workspace --locked
 
+# Tier 0 (<5s): pure in-memory unit tests (0 live rustc subprocesses)
+test-t0 *args:
+    python3 -B scripts/test_fast.py --tier 0 {{args}}
+
+# Tier 1 (<15s): crate-scoped clippy + lib unit tests (pass --crate <name>)
+test-t1 *args:
+    python3 -B scripts/test_fast.py --tier 1 {{args}}
+
+# Tier 2 (~30-45s): workspace lib + fast integration tests
+test-t2 *args:
+    python3 -B scripts/test_fast.py --tier 2 {{args}}
+
+# Tier 3 (CI/pre-release): full workspace + --ignored differential & fuzz tests
+test-t3 *args:
+    python3 -B scripts/test_fast.py --tier 3 {{args}}
+
 # Run clippy & rustfmt checks
 lint:
     cargo fmt --all -- --check

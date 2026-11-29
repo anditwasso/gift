@@ -1,7 +1,7 @@
 {
   "name": "gift-lang",
   "displayName": "Gift Language Support",
-  "description": "TextMate syntax highlighting, bracket/comment editing configuration, snippets, problem matchers, and a zero-dependency stdio LSP client for the Gift programming language (giftc lsp).",
+  "description": "TextMate syntax highlighting, bracket/comment editing configuration, snippets, problem matchers, a zero-dependency stdio LSP client (giftc lsp), and a DAP 1.68 + GFTREC01 time-travel debug adapter (giftc debug --dap) for the Gift programming language.",
   "version": "0.1.0",
   "publisher": "gift-lang",
   "license": "MPL-2.0",
@@ -16,14 +16,18 @@
   "categories": [
     "Programming Languages",
     "Snippets",
-    "Linters"
+    "Linters",
+    "Debuggers"
   ],
   "keywords": [
     "gift",
     "gift-lang",
     "formal-verification",
     "syntax-highlighting",
-    "lsp"
+    "lsp",
+    "dap",
+    "debugger",
+    "time-travel"
   ],
   "scripts": {
     "lint": "node --check extension.js && node -e \"for (const f of ['package.json','language-configuration.json','syntaxes/gift.tmLanguage.json']) JSON.parse(require('fs').readFileSync(f,'utf8')); console.log('vscode-gift lint OK');\"",
@@ -31,7 +35,10 @@
   },
   "activationEvents": [
     "onLanguage:gift",
-    "workspaceContains:**/gift.toml"
+    "workspaceContains:**/gift.toml",
+    "onDebugInitialConfigurations",
+    "onDebugResolve:gift",
+    "onDebug:gift"
   ],
   "contributes": {
     "languages": [
@@ -146,9 +153,113 @@
           ],
           "default": "off",
           "description": "Traces JSON-RPC communication between VS Code and the Gift Language Server."
+        },
+        "gift.dap.path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the giftc executable used to launch the Gift DAP 1.68 debugger (defaults to gift.lsp.path or giftc)."
+        },
+        "gift.dap.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "debug",
+            "--dap"
+          ],
+          "description": "Command-line arguments passed to giftc to start the DAP 1.68 debug adapter over stdio."
         }
       }
-    }
+    },
+    "breakpoints": [
+      {
+        "language": "gift"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "gift",
+        "label": "Gift Debug (DAP 1.68 + GFTREC01 Time-Travel)",
+        "program": "giftc",
+        "args": [
+          "debug",
+          "--dap"
+        ],
+        "languages": [
+          "gift"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to a .gift source file to debug in deterministic Live VM mode.",
+                "default": "${file}"
+              },
+              "replayTrace": {
+                "type": "string",
+                "description": "Path to a GFTREC01 trace file (.gftrec01.json) for bit-exact forward and reverse time-travel replay."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for the debug session.",
+                "default": "${workspaceFolder}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Pause execution immediately on entry.",
+                "default": true
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "gift",
+            "request": "launch",
+            "name": "Gift: Debug Current File (Live VM)",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}",
+            "stopOnEntry": true
+          },
+          {
+            "type": "gift",
+            "request": "launch",
+            "name": "Gift: Time-Travel Replay (GFTREC01 Trace)",
+            "replayTrace": "${workspaceFolder}/trace.gftrec01.json",
+            "cwd": "${workspaceFolder}",
+            "stopOnEntry": true
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Gift: Launch Live VM Debug",
+            "description": "Debug a .gift program via giftc debug --dap (DAP 1.68 with reverse stepping)",
+            "body": {
+              "type": "gift",
+              "request": "launch",
+              "name": "${1:Gift: Debug Current File}",
+              "program": "^\"\\${file}\"",
+              "cwd": "^\"\\${workspaceFolder}\"",
+              "stopOnEntry": true
+            }
+          },
+          {
+            "label": "Gift: Launch GFTREC01 Time-Travel Replay",
+            "description": "Replay a recorded GFTREC01 trace file with forward/reverse stepping via giftc debug --dap",
+            "body": {
+              "type": "gift",
+              "request": "launch",
+              "name": "${1:Gift: Time-Travel Replay}",
+              "replayTrace": "^\"\\${workspaceFolder}/${2:trace.gftrec01.json}\"",
+              "cwd": "^\"\\${workspaceFolder}\"",
+              "stopOnEntry": true
+            }
+          }
+        ]
+      }
+    ]
   },
   "giftLsp": {
     "status": "active",
@@ -162,6 +273,26 @@
     ],
     "fileExtensions": [
       ".gift"
+    ]
+  },
+  "giftDap": {
+    "status": "active",
+    "type": "gift",
+    "label": "Gift Debug (DAP 1.68 + GFTREC01 Time-Travel)",
+    "command": "giftc",
+    "args": [
+      "debug",
+      "--dap"
+    ],
+    "protocol": "dap-1.68",
+    "transport": "stdio",
+    "capabilities": [
+      "live-vm",
+      "gftrec01-time-travel",
+      "step-back",
+      "reverse-continue",
+      "goto-targets",
+      "secret-redaction"
     ]
   }
 }

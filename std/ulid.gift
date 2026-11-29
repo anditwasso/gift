@@ -1,0 +1,38 @@
+// Gift 0.1.0 Standard Library - std.ulid
+// ULID 128-bit lexicographically sortable identifier (48-bit millisecond
+// timestamp + 80-bit deterministic randomness, zero ambient clocks).
+
+type UlidError =
+  | NegativeTimestamp(unix_ts_ms: Int)
+  | TimestampOverflow(unix_ts_ms: Int)
+  | InvalidRandomHigh(rand_hi: Int)
+  | InvalidRandomLow(rand_lo: Int)
+  | InvalidLength(actual: Int)
+  | InvalidBase32Char(offset: Int)
+
+type Ulid(
+  unix_ts_ms: Int,
+  rand_hi: Int,
+  rand_lo: Int,
+) {
+  always unix_ts_ms >= 0 && unix_ts_ms <= 281474976710655
+  always rand_hi >= 0 && rand_hi <= 65535
+  always rand_lo >= 0
+  never unix_ts_ms < 0 || unix_ts_ms > 281474976710655 || rand_hi < 0 || rand_hi > 65535 || rand_lo < 0
+}
+
+fn ulid_from_ms(
+  unix_ts_ms: Int,
+  rand_hi: Int,
+  rand_lo: Int,
+) -> Outcome<Ulid, UlidError> {
+  check unix_ts_ms >= 0 else .NegativeTimestamp(unix_ts_ms: unix_ts_ms)
+  check unix_ts_ms <= 281474976710655 else .TimestampOverflow(unix_ts_ms: unix_ts_ms)
+  check rand_hi >= 0 && rand_hi <= 65535 else .InvalidRandomHigh(rand_hi: rand_hi)
+  check rand_lo >= 0 else .InvalidRandomLow(rand_lo: rand_lo)
+  Ok(Ulid(
+    unix_ts_ms: unix_ts_ms,
+    rand_hi: rand_hi,
+    rand_lo: rand_lo,
+  ))
+}

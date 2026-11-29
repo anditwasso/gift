@@ -6,8 +6,8 @@ use super::*;
 use std::collections::BTreeSet;
 
 #[test]
-fn default_wheels_table_has_exactly_34_unique_capabilities() {
-    assert_eq!(ONE_BEST_DEFAULT_WHEELS.len(), 34);
+fn default_wheels_table_has_exactly_58_unique_capabilities() {
+    assert_eq!(ONE_BEST_DEFAULT_WHEELS.len(), 58);
 
     let mut seen = BTreeSet::new();
     for spec in &ONE_BEST_DEFAULT_WHEELS {
@@ -332,33 +332,52 @@ fn emitted_dst_and_embedded_host_bind_wire_trait_and_no_std_shutdown() {
 }
 
 #[test]
-fn default_wheels_align_100_percent_with_canonical_34_std_modules() {
-    const EXPECTED_34_STD_MODULES: [&str; 34] = [
+fn default_wheels_align_100_percent_with_canonical_58_std_modules() {
+    const EXPECTED_58_STD_MODULES: [&str; 58] = [
         "std.ai",
         "std.analytics",
         "std.auth",
         "std.bytes",
         "std.cdc",
+        "std.cloudevents",
         "std.codec",
         "std.collections",
+        "std.console",
         "std.core",
         "std.cps",
         "std.cron",
         "std.crypto",
+        "std.csv",
+        "std.datetime",
         "std.db",
         "std.decimal",
+        "std.encoding",
         "std.env",
         "std.events",
         "std.ffi",
+        "std.float",
+        "std.fs",
         "std.http",
+        "std.http_link",
+        "std.interval",
+        "std.json",
+        "std.json_patch",
         "std.math",
         "std.mem",
+        "std.money",
         "std.net",
         "std.observe",
+        "std.path",
+        "std.problem",
+        "std.process",
+        "std.rand",
+        "std.rational",
         "std.reconcile",
+        "std.regex",
         "std.saga",
         "std.search",
         "std.security",
+        "std.semver",
         "std.simd",
         "std.stream",
         "std.sync",
@@ -366,20 +385,45 @@ fn default_wheels_align_100_percent_with_canonical_34_std_modules() {
         "std.test",
         "std.text",
         "std.time",
+        "std.trace",
         "std.ui",
+        "std.ulid",
+        "std.unicode_guard",
         "std.units",
+        "std.uri",
+        "std.uuid",
     ];
 
-    for module in EXPECTED_34_STD_MODULES {
+    for module in EXPECTED_58_STD_MODULES {
         assert!(
             lookup_default_wheel(module).is_some(),
             "canonical std module `{module}` missing from ONE_BEST_DEFAULT_WHEELS"
         );
     }
 
+    assert_eq!(
+        lookup_default_wheel("std.datetime").map(|w| w.crate_name),
+        Some("jiff")
+    );
+    assert_eq!(
+        lookup_default_wheel("std.csv").map(|w| w.crate_name),
+        Some("csv")
+    );
+    assert_eq!(
+        lookup_default_wheel("std.json").map(|w| w.crate_name),
+        Some("serde_json")
+    );
+    assert_eq!(
+        lookup_default_wheel("std.regex").map(|w| w.crate_name),
+        Some("regex-automata")
+    );
+    assert_eq!(
+        lookup_default_wheel("std.unicode_guard").map(|w| w.required_zone),
+        Some(PortZone::ZoneA)
+    );
+
     for drifted in [
         "std.bounded",
-        "std.float",
         "std.http_server",
         "std.grpc",
         "std.tls",

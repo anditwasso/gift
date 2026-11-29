@@ -1,0 +1,73 @@
+// Gift 0.1.0 Standard Library - std.datetime
+// RFC 3339 / ISO 8601 UTC civil calendar timestamps with deterministic
+// leap-year rules and bounded field validation (zero ambient clocks).
+
+type DateTimeError =
+  | InvalidYear(year: Int)
+  | InvalidMonth(month: Int)
+  | InvalidDay(year: Int, month: Int, day: Int)
+  | InvalidHour(hour: Int)
+  | InvalidMinute(minute: Int)
+  | InvalidSecond(second: Int)
+  | InvalidNanosecond(nanos: Int)
+
+type Rfc3339Timestamp(
+  year: Int,
+  month: Int,
+  day: Int,
+  hour: Int,
+  minute: Int,
+  second: Int,
+  nanos: Int,
+) {
+  always year >= 1 && year <= 9999
+  always month >= 1 && month <= 12
+  always day >= 1 && day <= 31
+  always hour >= 0 && hour <= 23
+  always minute >= 0 && minute <= 59
+  always second >= 0 && second <= 59
+  always nanos >= 0 && nanos <= 999999999
+  never year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31
+}
+
+fn is_leap_year(year: Int) -> Bool {
+  (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_month(year: Int, month: Int) -> Outcome<Int, DateTimeError> {
+  check year >= 1 && year <= 9999 else .InvalidYear(year: year)
+  check month >= 1 && month <= 12 else .InvalidMonth(month: month)
+  when month == 2 {
+    when is_leap_year(year) { Ok(29) } else { Ok(28) }
+  } else when month == 4 || month == 6 || month == 9 || month == 11 {
+    Ok(30)
+  } else {
+    Ok(31)
+  }
+}
+
+fn rfc3339_utc(
+  year: Int,
+  month: Int,
+  day: Int,
+  hour: Int,
+  minute: Int,
+  second: Int,
+  nanos: Int,
+) -> Outcome<Rfc3339Timestamp, DateTimeError> {
+  bind max_day = days_in_month(year, month)?
+  check day >= 1 && day <= max_day else .InvalidDay(year: year, month: month, day: day)
+  check hour >= 0 && hour <= 23 else .InvalidHour(hour: hour)
+  check minute >= 0 && minute <= 59 else .InvalidMinute(minute: minute)
+  check second >= 0 && second <= 59 else .InvalidSecond(second: second)
+  check nanos >= 0 && nanos <= 999999999 else .InvalidNanosecond(nanos: nanos)
+  Ok(Rfc3339Timestamp(
+    year: year,
+    month: month,
+    day: day,
+    hour: hour,
+    minute: minute,
+    second: second,
+    nanos: nanos,
+  ))
+}

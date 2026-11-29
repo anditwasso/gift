@@ -25,10 +25,66 @@ const ERR_VM_UNSUPPORTED_DIV: &str = "E-VM-UNSUPPORTED-DIV";
 const ERR_VM_UNSUPPORTED_RECORD: &str = "E-VM-UNSUPPORTED-RECORD";
 const ERR_VM_UNSUPPORTED_STR: &str = "E-VM-UNSUPPORTED-STR";
 
+/// Instruction-PC to source-span mapping recorded during `gift-vm` lowering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VmPcSpan {
+    pub pc_start: usize,
+    pub pc_end: usize,
+    pub line: usize,
+    pub col: usize,
+    pub fn_name: String,
+}
+
+/// Inlined helper-function PC range recorded during `gift-vm` lowering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VmInlineFrame {
+    pub fn_name: String,
+    pub pc_start: usize,
+    pub pc_end: usize,
+    pub call_depth: usize,
+}
+
+/// Local variable or parameter register-liveness range recorded during `gift-vm` lowering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VmLocalVarRange {
+    pub name: String,
+    pub reg: u16,
+    pub pc_start: usize,
+    pub pc_end: usize,
+    pub fn_name: String,
+}
+
+/// Deterministic source-level debug metadata emitted alongside `gift-vm` bytecode.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VmDebugInfo {
+    pub pc_spans: Vec<VmPcSpan>,
+    pub inline_frames: Vec<VmInlineFrame>,
+    pub locals: Vec<VmLocalVarRange>,
+}
+
+fn stmt_span(stmt: &Stmt) -> Span {
+    match stmt {
+        Stmt::Let { span, .. }
+        | Stmt::Var { span, .. }
+        | Stmt::Assign { span, .. }
+        | Stmt::For { span, .. }
+        | Stmt::Return { span, .. }
+        | Stmt::Expr { span, .. } => *span,
+    }
+}
+
 /// Compile `fn main() -> Int` (including `let`, checked/standard arithmetic,
 /// `if`/`else`, and non-recursive helper calls) into real `gift_vm::Instr`
 /// bytecode ending with `Instr::Ret { reg: 0 }`.
 pub fn lower_main_to_vm(prog: &Program) -> Result<Vec<Instr>, FrontendDiag> {
+    lower_main_to_vm_with_debug(prog).map(|(code, _)| code)
+}
+
+/// Compile `fn main() -> Int` into the exact same `Vec<Instr>` as [`lower_main_to_vm`]
+/// alongside instruction-to-line, inline-frame, and local-variable [`VmDebugInfo`].
+pub fn lower_main_to_vm_with_debug(
+    prog: &Program,
+) -> Result<(Vec<Instr>, VmDebugInfo), FrontendDiag> {
     if let Err(diags) = check_program(prog) {
         return Err(diags.into_iter().next().unwrap_or_else(|| {
             FrontendDiag::new(ERR_CHK_FAILED, "static check failed", Span::zero())
@@ -76,6 +132,7 @@ pub fn lower_main_to_vm(prog: &Program) -> Result<Vec<Instr>, FrontendDiag> {
         next_reg: 1, // register 0 is reserved for final return value
         scopes: vec![BTreeMap::new()],
         call_stack: vec!["main".to_string()],
+        debug: VmDebugInfo::default(),
     };
 
     let mut main_returns = Vec::new();
@@ -86,7 +143,13 @@ pub fn lower_main_to_vm(prog: &Program) -> Result<Vec<Instr>, FrontendDiag> {
         lowerer.patch_jmp(idx, ret_pc);
     }
     lowerer.code.push(Instr::Ret { reg: 0 });
-    Ok(lowerer.code)
+    lowerer.debug.inline_frames.push(VmInlineFrame {
+        fn_name: "main".to_string(),
+        pc_start: 0,
+        pc_end: lowerer.code.len(),
+        call_depth: 0,
+    });
+    Ok((lowerer.code, lowerer.debug))
 }
 
 struct VmLowerer<'a> {
@@ -96,6 +159,7 @@ struct VmLowerer<'a> {
     next_reg: u16,
     scopes: Vec<BTreeMap<String, (u16, Option<i128>)>>,
     call_stack: Vec<String>,
+    debug: VmDebugInfo,
 }
 
 impl<'a> VmLowerer<'a> {
@@ -131,6 +195,13 @@ impl<'a> VmLowerer<'a> {
         }
     }
 
+    fn current_fn_name(&self) -> String {
+        self.call_stack
+            .last()
+            .cloned()
+            .unwrap_or_else(|| "main".to_string())
+    }
+
     fn lower_block(
         &mut self,
         block: &Block,
@@ -139,15 +210,21 @@ impl<'a> VmLowerer<'a> {
     ) -> Result<Option<i128>, FrontendDiag> {
         self.scopes.push(BTreeMap::new());
         let mut last_val = None;
+        let mut block_locals: Vec<(String, u16, usize)> = Vec::new();
+        let cur_fn = self.current_fn_name();
 
         for stmt in &block.stmts {
+            let stmt_pc_start = self.code.len();
+            let span = stmt_span(stmt);
             match stmt {
                 Stmt::Let { name, value, .. } | Stmt::Var { name, value, .. } => {
                     let r = self.alloc_reg()?;
                     let known = self.lower_expr(value, r, return_jumps)?;
+                    let live_from = self.code.len();
                     if let Some(scope) = self.scopes.last_mut() {
                         scope.insert(name.clone(), (r, known));
                     }
+                    block_locals.push((name.clone(), r, live_from));
                 }
                 Stmt::Assign { name, value, span } => {
                     let Some((target_reg, _)) = self.lookup_var(name) else {
@@ -231,10 +308,42 @@ impl<'a> VmLowerer<'a> {
                     let _ = self.lower_expr(expr, r, return_jumps)?;
                 }
             }
+            let stmt_pc_end = self.code.len();
+            if stmt_pc_end > stmt_pc_start {
+                self.debug.pc_spans.push(VmPcSpan {
+                    pc_start: stmt_pc_start,
+                    pc_end: stmt_pc_end,
+                    line: span.line,
+                    col: span.col,
+                    fn_name: cur_fn.clone(),
+                });
+            }
         }
 
         if let Some(tail) = &block.tail {
+            let tail_pc_start = self.code.len();
             last_val = self.lower_expr(tail, dst, return_jumps)?;
+            let tail_pc_end = self.code.len();
+            if tail_pc_end > tail_pc_start {
+                self.debug.pc_spans.push(VmPcSpan {
+                    pc_start: tail_pc_start,
+                    pc_end: tail_pc_end,
+                    line: block.span.line,
+                    col: block.span.col,
+                    fn_name: cur_fn.clone(),
+                });
+            }
+        }
+
+        let block_pc_end = self.code.len();
+        for (name, reg, pc_start) in block_locals {
+            self.debug.locals.push(VmLocalVarRange {
+                name,
+                reg,
+                pc_start,
+                pc_end: block_pc_end,
+                fn_name: cur_fn.clone(),
+            });
         }
 
         self.scopes.pop();
@@ -518,12 +627,16 @@ impl<'a> VmLowerer<'a> {
                 };
 
                 let mut param_scope = BTreeMap::new();
+                let mut param_regs: Vec<(String, u16)> = Vec::new();
                 for (param, arg) in callee.params.iter().zip(args.iter()) {
                     let r_arg = self.alloc_reg()?;
                     let arg_val = self.lower_expr(arg, r_arg, return_jumps)?;
                     param_scope.insert(param.name.clone(), (r_arg, arg_val));
+                    param_regs.push((param.name.clone(), r_arg));
                 }
 
+                let frame_start = self.code.len();
+                let call_depth = self.call_stack.len();
                 self.call_stack.push(name.clone());
                 let saved_scopes = std::mem::replace(&mut self.scopes, vec![param_scope]);
                 let mut callee_returns = Vec::new();
@@ -534,6 +647,21 @@ impl<'a> VmLowerer<'a> {
                 }
                 self.scopes = saved_scopes;
                 self.call_stack.pop();
+                self.debug.inline_frames.push(VmInlineFrame {
+                    fn_name: name.clone(),
+                    pc_start: frame_start,
+                    pc_end: after_callee,
+                    call_depth,
+                });
+                for (param_name, reg) in param_regs {
+                    self.debug.locals.push(VmLocalVarRange {
+                        name: param_name,
+                        reg,
+                        pc_start: frame_start,
+                        pc_end: after_callee,
+                        fn_name: name.clone(),
+                    });
+                }
                 Ok(res_val)
             }
             Expr::Perform {
@@ -643,6 +771,103 @@ impl<'a> VmLowerer<'a> {
                 Ok(matched_val)
             }
             Expr::Block(block) => self.lower_block(block, dst, return_jumps),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lower_main_to_vm_with_debug_matches_bytecode_and_records_metadata() {
+        let prog = Program {
+            module: None,
+            uses: Vec::new(),
+            records: Vec::new(),
+            enums: Vec::new(),
+            specs: Vec::new(),
+            effects: Vec::new(),
+            designs: Vec::new(),
+            functions: vec![
+                FnDecl {
+                    name: "add_one".to_string(),
+                    type_params: Vec::new(),
+                    params: vec![Param {
+                        name: "x".to_string(),
+                        ty: Type::Int,
+                        span: Span::new(0, 1, 1, 1),
+                    }],
+                    ret_ty: Type::Int,
+                    effects: std::collections::BTreeSet::new(),
+                    body: Block {
+                        stmts: vec![Stmt::Let {
+                            name: "y".to_string(),
+                            ty: Some(Type::Int),
+                            value: Expr::BinOp {
+                                op: BinOp::Add,
+                                lhs: Box::new(Expr::Var("x".to_string())),
+                                rhs: Box::new(Expr::IntLit(1)),
+                            },
+                            span: Span::new(10, 20, 2, 5),
+                        }],
+                        tail: Some(Box::new(Expr::Var("y".to_string()))),
+                        span: Span::new(10, 25, 3, 5),
+                    },
+                    span: Span::new(0, 25, 1, 1),
+                },
+                FnDecl {
+                    name: "main".to_string(),
+                    type_params: Vec::new(),
+                    params: Vec::new(),
+                    ret_ty: Type::Int,
+                    effects: std::collections::BTreeSet::new(),
+                    body: Block {
+                        stmts: vec![Stmt::Let {
+                            name: "seed".to_string(),
+                            ty: Some(Type::Int),
+                            value: Expr::IntLit(41),
+                            span: Span::new(30, 42, 6, 5),
+                        }],
+                        tail: Some(Box::new(Expr::Call {
+                            name: "add_one".to_string(),
+                            args: vec![Expr::Var("seed".to_string())],
+                        })),
+                        span: Span::new(30, 60, 7, 5),
+                    },
+                    span: Span::new(26, 60, 5, 1),
+                },
+            ],
+        };
+
+        let plain = lower_main_to_vm(&prog);
+        let with_dbg = lower_main_to_vm_with_debug(&prog);
+        assert!(plain.is_ok(), "lower_main_to_vm failed: {plain:?}");
+        assert!(
+            with_dbg.is_ok(),
+            "lower_main_to_vm_with_debug failed: {with_dbg:?}"
+        );
+        if let (Ok(code_plain), Ok((code_dbg, dbg))) = (plain, with_dbg) {
+            assert_eq!(code_plain, code_dbg, "bytecode must be bit-exact identical");
+            assert!(!dbg.pc_spans.is_empty());
+            assert!(dbg.pc_spans.iter().all(|s| s.pc_start < s.pc_end));
+            assert!(dbg.inline_frames.iter().any(|f| f.fn_name == "main"));
+            assert!(dbg.inline_frames.iter().any(|f| f.fn_name == "add_one"));
+            assert!(
+                dbg.locals
+                    .iter()
+                    .any(|l| l.name == "x" && l.fn_name == "add_one")
+            );
+            assert!(
+                dbg.locals
+                    .iter()
+                    .any(|l| l.name == "y" && l.fn_name == "add_one")
+            );
+            assert!(
+                dbg.locals
+                    .iter()
+                    .any(|l| l.name == "seed" && l.fn_name == "main")
+            );
         }
     }
 }

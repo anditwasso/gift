@@ -1,0 +1,184 @@
+// Showcase App 1: Pure-Intent Gift logfmt/JSON-to-CSV log processor CLI.
+// Validates relative log paths (std.path), enforces JSON nesting/size DoS budgets
+// (std.json) and RFC 4180 CSV column invariants (std.csv), and emits structured
+// CSV rows over the scoped std.console.Console port within bounded budgets.
+
+bind std.console.Console
+bind std.path.PathError
+bind std.path.NormalizedPath
+bind std.json.JsonError
+bind std.json.JsonKind
+bind std.json.JsonBudget
+bind std.csv.CsvError
+bind std.csv.CsvBudget
+
+type LogFormat =
+  | Logfmt
+  | JsonLines
+
+type LogLevel =
+  | Trace
+  | Debug
+  | Info
+  | Warn
+  | Error
+
+type LogCliError =
+  | InvalidSourcePath(detail: Text)
+  | MalformedJsonLine(line_no: Int, depth: Int)
+  | CsvColumnMismatch(expected: Int, actual: Int)
+  | ConsoleIoFailed(detail: Text)
+
+type LogRecord(
+  timestamp_ms: Int,
+  level: LogLevel,
+  service: Text,
+  status_code: Int,
+  latency_ms: Int,
+) {
+  always timestamp_ms >= 0
+  always status_code >= 100 && status_code <= 599
+  always latency_ms >= 0
+  never timestamp_ms < 0 || latency_ms < 0
+}
+
+type CsvExportSummary(
+  source_path: Text,
+  rows_read: Int,
+  rows_emitted: Int,
+  error_rows: Int,
+  csv_columns: Int,
+) {
+  always rows_read >= 0 && rows_emitted >= 0 && error_rows >= 0
+  always rows_emitted <= rows_read
+  always csv_columns == 5
+  never rows_emitted > rows_read || csv_columns != 5
+}
+
+fn severity_rank(level: LogLevel) -> Int {
+  match level {
+    .Trace => 0
+    .Debug => 1
+    .Info => 2
+    .Warn => 3
+    .Error => 4
+  }
+}
+
+fn format_csv_header() -> Text {
+  "timestamp_ms,level,service,status_code,latency_ms"
+}
+
+fn is_scalar_log_field(kind: JsonKind) -> Bool {
+  match kind {
+    .JsonNull => true
+    .JsonBool => true
+    .JsonNumber => true
+    .JsonString => true
+    .JsonArray => false
+    .JsonObject => false
+  }
+}
+
+fn validate_input_path(
+  raw: Text,
+  segment_count: Int,
+  has_parent_ref: Bool,
+  is_absolute: Bool,
+) -> Outcome<NormalizedPath, LogCliError> {
+  check raw != "" else .InvalidSourcePath(detail: "empty log path")
+  check !is_absolute else .InvalidSourcePath(detail: "absolute log path forbidden")
+  check !has_parent_ref else .InvalidSourcePath(detail: "parent directory traversal forbidden")
+  check segment_count >= 1 && segment_count <= 32 else .InvalidSourcePath(detail: "path depth out of bounds")
+  Ok(NormalizedPath(raw: raw, depth: segment_count))
+}
+
+fn validate_log_json_budget(
+  line_no: Int,
+  nesting_depth: Int,
+  payload_bytes: Int,
+  budget: JsonBudget,
+) -> Outcome<Int, LogCliError> {
+  check nesting_depth >= 0 && nesting_depth <= budget.max_depth else .MalformedJsonLine(line_no: line_no, depth: nesting_depth)
+  check payload_bytes >= 1 && payload_bytes <= budget.max_bytes else .MalformedJsonLine(line_no: line_no, depth: nesting_depth)
+  Ok(nesting_depth)
+}
+
+fn validate_csv_row_schema(
+  expected_cols: Int,
+  actual_cols: Int,
+  budget: CsvBudget,
+) -> Outcome<Int, LogCliError> {
+  check expected_cols >= 1 && expected_cols <= budget.max_columns else .CsvColumnMismatch(expected: expected_cols, actual: actual_cols)
+  check actual_cols == expected_cols else .CsvColumnMismatch(expected: expected_cols, actual: actual_cols)
+  Ok(actual_cols)
+}
+
+fn should_emit_record(rec: LogRecord, min_level: LogLevel) -> Bool {
+  severity_rank(rec.level) >= severity_rank(min_level)
+}
+
+fn run_log_pipeline(
+  raw_path: Text,
+  segments: Int,
+  format: LogFormat,
+  nesting_depth: Int,
+  payload_bytes: Int,
+  min_level: LogLevel,
+) -> Outcome<CsvExportSummary, LogCliError> ! Console {
+  bind safe_path = validate_input_path(raw_path, segments, false, false)?
+  bind json_budget = JsonBudget(max_depth: 16, max_bytes: 65536)
+  bind csv_budget = CsvBudget(max_columns: 16, max_field_bytes: 4096, max_rows: 10000)
+
+  bind _ = match format {
+    .JsonLines => validate_log_json_budget(1, nesting_depth, payload_bytes, json_budget)?
+    .Logfmt => 0
+  }
+  bind cols = validate_csv_row_schema(5, 5, csv_budget)?
+
+  bind _ = within 100ms {
+    Console.write_line(format_csv_header())
+  }?
+
+  bind rec_ok = LogRecord(
+    timestamp_ms: 1732800000000,
+    level: .Info,
+    service: "gateway",
+    status_code: 200,
+    latency_ms: 14,
+  )
+  bind rec_err = LogRecord(
+    timestamp_ms: 1732800001250,
+    level: .Error,
+    service: "ledger",
+    status_code: 503,
+    latency_ms: 412,
+  )
+
+  bind emitted_count = 0
+  when should_emit_record(rec_ok, min_level) {
+    bind _ = within 100ms {
+      Console.write_line("1732800000000,INFO,gateway,200,14")
+    }?
+    emitted_count += 1
+  }
+  when should_emit_record(rec_err, min_level) {
+    bind _ = within 100ms {
+      Console.write_line("1732800001250,ERROR,ledger,503,412")
+    }?
+    emitted_count += 1
+  }
+
+  Ok(CsvExportSummary(
+    source_path: safe_path.raw,
+    rows_read: 2,
+    rows_emitted: emitted_count,
+    error_rows: 1,
+    csv_columns: cols,
+  ))
+}
+
+fn main() -> Outcome<Int, LogCliError> ! Console {
+  bind summary = run_log_pipeline("logs/prod/api.jsonl", 3, .JsonLines, 3, 256, .Info)?
+  Ok(summary.rows_emitted)
+}

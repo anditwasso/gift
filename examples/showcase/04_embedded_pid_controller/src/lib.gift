@@ -1,0 +1,200 @@
+// Showcase 04: Pure Zone A `#![no_std]` Zero-Allocation Embedded PID Controller.
+// Pure P-1 22-keyword Gift library using `std.interval` closed-interval bounds,
+// anti-windup integrator clamping, hardware actuator saturation envelopes, and
+// `always` / `keep` / `never` formal safety invariants with zero heap allocation.
+
+bind std.interval
+
+type PidMode =
+  | Idle
+  | Active
+  | Saturated
+  | FaultSafe
+
+type PidError =
+  | InvalidGains
+  | SensorOutOfRange(reading_milli: Int)
+  | ControllerFaulted
+
+type PidGains(
+  kp_milli: Int,
+  ki_milli: Int,
+  kd_milli: Int,
+  dt_ms: Int,
+) {
+  always kp_milli >= 0 && ki_milli >= 0 && kd_milli >= 0
+  always dt_ms > 0 && dt_ms <= 1000
+  never dt_ms <= 0
+}
+
+type ActuatorCommand(
+  drive_milli: Int,
+  mode: PidMode,
+) {
+  always drive_milli >= -12000 && drive_milli <= 12000
+  always mode != .FaultSafe || drive_milli == 0
+  never drive_milli < -12000 || drive_milli > 12000
+  never mode == .FaultSafe && drive_milli != 0
+}
+
+fn safe_sensor_window() -> Interval {
+  Interval(lo: -90000, hi: 90000)
+}
+
+fn integrator_window() -> Interval {
+  Interval(lo: -10000, hi: 10000)
+}
+
+fn actuator_window() -> Interval {
+  Interval(lo: -12000, hi: 12000)
+}
+
+fn clamp_to_interval(value: Int, bounds: Interval) -> Int {
+  when value < bounds.lo {
+    bounds.lo
+  } else when value > bounds.hi {
+    bounds.hi
+  } else {
+    value
+  }
+}
+
+fn compute_pid_raw(
+  err: Int,
+  prev_err: Int,
+  integral: Int,
+  gains: PidGains,
+) -> Int {
+  bind p_term = (gains.kp_milli * err) / 1000
+  bind i_term = (gains.ki_milli * integral) / 1000
+  bind d_term = (gains.kd_milli * (err - prev_err)) / gains.dt_ms
+  p_term + i_term + d_term
+}
+
+fn default_gains() -> PidGains {
+  PidGains(
+    kp_milli: 850,
+    ki_milli: 120,
+    kd_milli: 40,
+    dt_ms: 10,
+  )
+}
+
+fn mode_code(mode: PidMode) -> Int {
+  match mode {
+    .Idle => 0
+    .Active => 1
+    .Saturated => 2
+    .FaultSafe => 3
+  }
+}
+
+type EmbeddedPidController {
+  mode: PidMode = .Idle
+  integral_acc: Int = 0
+  prev_error: Int = 0
+  last_drive: Int = 0
+  step_count: Int = 0
+
+  always integral_acc >= -10000 && integral_acc <= 10000
+  always last_drive >= -12000 && last_drive <= 12000
+  always step_count >= 0
+  always mode != .Idle || last_drive == 0
+  always mode != .FaultSafe || last_drive == 0
+
+  keep step_count >= old(step_count)
+
+  never integral_acc < -10000 || integral_acc > 10000
+  never last_drive < -12000 || last_drive > 12000
+  never mode == .FaultSafe && last_drive != 0
+
+  fn engage() -> Outcome<(), PidError> {
+    check mode == .Idle else .ControllerFaulted
+    mode <- .Active
+    integral_acc <- 0
+    prev_error <- 0
+    last_drive <- 0
+    Ok(())
+  }
+
+  fn trip_fault_safe() -> ActuatorCommand {
+    mode <- .FaultSafe
+    integral_acc <- 0
+    prev_error <- 0
+    last_drive <- 0
+    ActuatorCommand(drive_milli: 0, mode: .FaultSafe)
+  }
+
+  fn step(
+    setpoint_milli: Int,
+    measurement_milli: Int,
+    gains: PidGains,
+  ) -> Outcome<ActuatorCommand, PidError> {
+    check mode != .FaultSafe else .ControllerFaulted
+    check gains.dt_ms > 0 && gains.kp_milli >= 0 && gains.ki_milli >= 0 && gains.kd_milli >= 0 else .InvalidGains
+
+    bind sensor_bounds = safe_sensor_window()
+    when !std.interval.interval_contains(sensor_bounds, measurement_milli) {
+      mode <- .FaultSafe
+      integral_acc <- 0
+      last_drive <- 0
+      step_count += 1
+      Err(.SensorOutOfRange(reading_milli: measurement_milli))
+    } else {
+      bind err = setpoint_milli - measurement_milli
+      bind int_bounds = integrator_window()
+      bind act_bounds = actuator_window()
+
+      bind delta_int = (err * gains.dt_ms) / 1000
+      bind candidate_int = clamp_to_interval(integral_acc + delta_int, int_bounds)
+      bind raw_drive = compute_pid_raw(err, prev_error, candidate_int, gains)
+      bind clamped_drive = clamp_to_interval(raw_drive, act_bounds)
+
+      bind is_saturated = !std.interval.interval_contains(act_bounds, raw_drive)
+      when is_saturated {
+        mode <- .Saturated
+      } else {
+        mode <- .Active
+        integral_acc <- candidate_int
+      }
+
+      prev_error <- err
+      last_drive <- clamped_drive
+      step_count += 1
+      Ok(ActuatorCommand(drive_milli: clamped_drive, mode: mode))
+    }
+  }
+}
+
+fn simulate_step_response(setpoint_milli: Int, ticks: Int) -> Outcome<Int, PidError> {
+  bind gains = default_gains()
+  bind int_bounds = integrator_window()
+  bind act_bounds = actuator_window()
+  bind sensor_bounds = safe_sensor_window()
+
+  bind remaining = ticks
+  bind plant_pos = 0
+  bind integral = 0
+  bind prev_err = 0
+  bind last_cmd = 0
+
+  for remaining > 0 by remaining {
+    check std.interval.interval_contains(sensor_bounds, plant_pos) else .SensorOutOfRange(
+      reading_milli: plant_pos,
+    )
+    bind err = setpoint_milli - plant_pos
+    bind candidate_int = clamp_to_interval(integral + (err * gains.dt_ms) / 1000, int_bounds)
+    bind raw_drive = compute_pid_raw(err, prev_err, candidate_int, gains)
+    bind drive = clamp_to_interval(raw_drive, act_bounds)
+
+    when std.interval.interval_contains(act_bounds, raw_drive) {
+      integral <- candidate_int
+    }
+    prev_err <- err
+    last_cmd <- drive
+    plant_pos += (drive - plant_pos) / 8
+    remaining -= 1
+  }
+
+  Ok(last_cmd + mode_code(.Active))
+}

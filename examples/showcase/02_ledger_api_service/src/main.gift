@@ -1,0 +1,194 @@
+// Gift 0.1.0 Showcase App 2 - Double-Entry Ledger API Service
+// Pure-Intent P-1 22-keyword surface combining std.money, std.problem (RFC 9457),
+// std.trace (W3C Trace Context), std.cloudevents (CNCF 1.0), and explicit
+// `always`/`keep`/`never` double-entry conservation invariants.
+
+bind std.money.CurrencyCode
+bind std.money.Money
+bind std.problem.ProblemDetail
+bind std.trace.TraceParent
+bind std.cloudevents.CloudEvent
+
+type LedgerError =
+  | NonPositiveAmount(amount_minor: Int)
+  | InvalidFeeBps(fee_bps: Int)
+  | InsufficientFunds(available_minor: Int, requested_minor: Int)
+  | CurrencyMismatch(expected: CurrencyCode, actual: CurrencyCode)
+  | InvalidTraceContext
+  | EmptyIdempotencyKey
+
+type TransferRequest(
+  idempotency_key: Text,
+  from_account: Text,
+  to_account: Text,
+  amount: Money,
+  fee_bps: Int,
+) {
+  always fee_bps >= 0 && fee_bps <= 1000
+  never fee_bps < 0 || fee_bps > 1000
+}
+
+type TransferReceipt(
+  tx_id: Text,
+  debited_minor: Int,
+  credited_minor: Int,
+  fee_minor: Int,
+  currency: CurrencyCode,
+) {
+  always debited_minor > 0 && credited_minor >= 0 && fee_minor >= 0
+  always credited_minor + fee_minor == debited_minor
+  never debited_minor <= 0 || credited_minor < 0 || fee_minor < 0
+}
+
+type LedgerAccountPair {
+  source_minor: Int = 100000
+  dest_minor: Int = 0
+  fee_minor: Int = 0
+  currency: CurrencyCode = .Usd
+
+  always source_minor >= 0 && dest_minor >= 0 && fee_minor >= 0
+  keep source_minor + dest_minor + fee_minor == old(source_minor) + old(dest_minor) + old(fee_minor)
+  never source_minor < 0 || dest_minor < 0 || fee_minor < 0
+
+  fn apply_transfer(
+    amount_minor: Int,
+    fee_bps: Int,
+    req_currency: CurrencyCode,
+  ) -> Outcome<Int, LedgerError> {
+    check amount_minor > 0 else .NonPositiveAmount(amount_minor: amount_minor)
+    check fee_bps >= 0 && fee_bps <= 1000 else .InvalidFeeBps(fee_bps: fee_bps)
+    check req_currency == currency else .CurrencyMismatch(expected: currency, actual: req_currency)
+    check source_minor >= amount_minor else .InsufficientFunds(available_minor: source_minor, requested_minor: amount_minor)
+    bind computed_fee = (amount_minor * fee_bps) / 10000
+    bind net_credit = amount_minor - computed_fee
+    source_minor -= amount_minor
+    dest_minor += net_credit
+    fee_minor += computed_fee
+    Ok(source_minor + dest_minor + fee_minor)
+  }
+}
+
+port LedgerGateway {
+  fn persist_journal(receipt: TransferReceipt, trace: TraceParent) -> Outcome<Text, LedgerError> within 50ms
+  fn publish_event(event: CloudEvent, trace: TraceParent) -> Outcome<(), LedgerError> within 50ms
+}
+
+fn problem_for_ledger_error(err: LedgerError, instance: Text) -> ProblemDetail {
+  match err {
+    .NonPositiveAmount(_) => ProblemDetail(
+      problem_type: "https://errors.gift-lang.org/ledger/non-positive-amount",
+      title: "Transfer amount must be strictly positive",
+      status: 400,
+      detail: "amount_minor must be greater than zero",
+      instance: instance,
+    )
+    .InvalidFeeBps(_) => ProblemDetail(
+      problem_type: "https://errors.gift-lang.org/ledger/invalid-fee-bps",
+      title: "Fee basis points out of bounds",
+      status: 400,
+      detail: "fee_bps must lie within 0..=1000",
+      instance: instance,
+    )
+    .InsufficientFunds(_, _) => ProblemDetail(
+      problem_type: "https://errors.gift-lang.org/ledger/insufficient-funds",
+      title: "Insufficient source account balance",
+      status: 409,
+      detail: "source account balance cannot cover requested debit",
+      instance: instance,
+    )
+    .CurrencyMismatch(_, _) => ProblemDetail(
+      problem_type: "https://errors.gift-lang.org/ledger/currency-mismatch",
+      title: "Cross-currency transfer rejected",
+      status: 422,
+      detail: "source and destination accounts must share an ISO 4217 currency",
+      instance: instance,
+    )
+    .InvalidTraceContext => ProblemDetail(
+      problem_type: "https://errors.gift-lang.org/ledger/invalid-trace-context",
+      title: "Invalid W3C traceparent header",
+      status: 400,
+      detail: "trace_id and parent_id must be non-zero hex identifiers",
+      instance: instance,
+    )
+    .EmptyIdempotencyKey => ProblemDetail(
+      problem_type: "https://errors.gift-lang.org/ledger/empty-idempotency-key",
+      title: "Missing idempotency key",
+      status: 400,
+      detail: "idempotency_key is required for double-entry settlement",
+      instance: instance,
+    )
+  }
+}
+
+fn validate_transfer_request(
+  req: TransferRequest,
+  trace: TraceParent,
+) -> Outcome<TransferRequest, LedgerError> {
+  check req.idempotency_key != "" else .EmptyIdempotencyKey
+  check req.amount.amount_minor > 0 else .NonPositiveAmount(amount_minor: req.amount.amount_minor)
+  check req.fee_bps >= 0 && req.fee_bps <= 1000 else .InvalidFeeBps(fee_bps: req.fee_bps)
+  check trace.version == 0 && trace.trace_id != "" && trace.parent_id != "" else .InvalidTraceContext
+  Ok(req)
+}
+
+fn build_transfer_event(
+  receipt: TransferReceipt,
+  time_rfc3339: Text,
+) -> CloudEvent {
+  CloudEvent(
+    id: receipt.tx_id,
+    source: "/services/ledger-api",
+    specversion: "1.0",
+    event_type: "org.gift.ledger.transfer.settled.v1",
+    datacontenttype: "application/json",
+    subject: receipt.tx_id,
+    time_rfc3339: time_rfc3339,
+  )
+}
+
+fn post_transfer(
+  req: TransferRequest,
+  trace: TraceParent,
+  time_rfc3339: Text,
+) -> Outcome<TransferReceipt, LedgerError> ! LedgerGateway {
+  bind checked = validate_transfer_request(req, trace)?
+  bind computed_fee = (checked.amount.amount_minor * checked.fee_bps) / 10000
+  bind net_credit = checked.amount.amount_minor - computed_fee
+  bind receipt = TransferReceipt(
+    tx_id: checked.idempotency_key,
+    debited_minor: checked.amount.amount_minor,
+    credited_minor: net_credit,
+    fee_minor: computed_fee,
+    currency: checked.amount.currency,
+  )
+  bind _journal_id = LedgerGateway.persist_journal(receipt, trace)?
+  bind event = build_transfer_event(receipt, time_rfc3339)
+  bind _published = LedgerGateway.publish_event(event, trace)?
+  Ok(receipt)
+}
+
+fn main() -> Int {
+  bind trace = TraceParent(
+    version: 0,
+    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+    parent_id: "00f067aa0ba902b7",
+    trace_flags: 1,
+  )
+  bind req = TransferRequest(
+    idempotency_key: "tx-2026-11-29-0001",
+    from_account: "acct_treasury",
+    to_account: "acct_merchant",
+    amount: Money(amount_minor: 25000, currency: .Usd),
+    fee_bps: 25,
+  )
+  bind validated = validate_transfer_request(req, trace)
+  match validated {
+    .Ok(valid_req) => {
+      bind fee = (valid_req.amount.amount_minor * valid_req.fee_bps) / 10000
+      bind net = valid_req.amount.amount_minor - fee
+      bind remaining = 100000 - valid_req.amount.amount_minor
+      remaining + net + fee
+    }
+    .Err(_) => 0
+  }
+}

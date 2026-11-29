@@ -18,7 +18,8 @@ examples/
 ├── systems/                        # 4 份非金融系统工程核心基准（共识/协议/飞控/存储）
 ├── workspaces/
 │   └── vault_ledger/               # 多文件工作区示范工程（gift.toml + src/）
-└── blueprints/                     # 7 份生产级与单主干参考蓝图
+├── blueprints/                     # 7 份生产级与单主干参考蓝图
+└── showcase/                       # 4 份 100% Gift 端到端旗舰应用（CLI / API / Wasm32 / no_std 嵌入式）
 ```
 
 ## 1. `examples/basics/`（13 份单文件渐进教程）
@@ -57,3 +58,12 @@ examples/
 - [`multi_currency_clearinghouse.gift`](blueprints/multi_currency_clearinghouse.gift)、[`rate_limited_api_gateway.gift`](blueprints/rate_limited_api_gateway.gift)、[`audited_ai_proposal_escrow.gift`](blueprints/audited_ai_proposal_escrow.gift)
 - [`settlement_engine.gift`](blueprints/settlement_engine.gift)、[`verified_escrow_design.gift`](blueprints/verified_escrow_design.gift)、[`effectful_audit_pipeline.gift`](blueprints/effectful_audit_pipeline.gift)
 - [`zone_b_union_find_and_saga.gift`](blueprints/zone_b_union_find_and_saga.gift) — Zone B 通用算法（并查集连通分量聚合）与跨 `port`（`TopologyStore`、`SagaCoordinator`）分布式 Saga 状态同步与补偿编排
+
+## 5. `examples/showcase/`（4 份 100% Gift 端到端旗舰应用）
+
+以下 4 个端到端展示工程完全以 P-1 Gift 源码编写，覆盖命令行工具、Web API 服务、浏览器 Wasm32 与 `#![no_std]` 嵌入式控制四大场景：
+
+- `examples/showcase/01_logfmt_cli` — 确定性结构化日志分析 CLI 工具（结合 `std.console`、`std.fs`、`std.path`、`std.json`、`std.csv`、`std.regex` 与 Deno 风格 `--allow-*` 能力标志）
+- `examples/showcase/02_ledger_api_service` — 三区六边形 HTTP + JSON + DB 账本 API 服务（结合 `std.money`、`std.problem`、`std.trace`、`std.cloudevents`、`std.http_link` 与 `GFTREC01` 可回放审计日志）
+- `examples/showcase/03_wasm_form_validator` — 纯 `#![no_std]` Wasm32 浏览器表单校验组件（结合 `std.uri`、`std.semver`、`std.unicode_guard`，满足 `< 16 KiB` 体积预算）
+- `examples/showcase/04_embedded_pid_controller` — 纯 Zone A `#![no_std]` 零堆分配嵌入式 PID 飞控与看门狗（量纲 `unit`、`&mut StepScratch` 双缓冲与 `<= 16 KiB` 静态栈界证明）

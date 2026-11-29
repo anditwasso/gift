@@ -3192,7 +3192,7 @@ def check_41_stdlib_42_module_symmetry_gate(
     root: Path, cache: Optional[RepoCache] = None
 ) -> CheckResult:
     rc = _get_cache(root, cache)
-    name = "Stdlib 50-Module Symmetry, UTF-8/LF, Zero-CJK & Zero-Braced-Bind Gate"
+    name = "Stdlib 58-Module Symmetry, UTF-8/LF, Zero-CJK & Zero-Braced-Bind Gate"
     violations: List[str] = []
     re_braced_bind = re.compile(r"^\s*bind\s+[A-Za-z0-9_.]+\s*\{")
     braced_bind_hits = 0
@@ -3209,9 +3209,9 @@ def check_41_stdlib_42_module_symmetry_gate(
         )
 
     gift_files = sorted(std_dir.glob("*.gift"))
-    if len(gift_files) < 50:
+    if len(gift_files) < 58:
         violations.append(
-            f"[41a] {std_rel_dir}/*.gift module count {len(gift_files)} < 50 minimum"
+            f"[41a] {std_rel_dir}/*.gift module count {len(gift_files)} < 58 minimum"
         )
 
     found_stems: Set[str] = set()
@@ -3264,10 +3264,27 @@ def check_41_stdlib_42_module_symmetry_gate(
             f"[41c] missing required Wave 31 stdlib module: {std_rel_dir}/{m}.gift"
         )
 
+    required_wave33 = (
+        "datetime",
+        "ulid",
+        "csv",
+        "json_patch",
+        "trace",
+        "cloudevents",
+        "http_link",
+        "unicode_guard",
+    )
+    missing_wave33 = [m for m in required_wave33 if m not in found_stems]
+    for m in missing_wave33:
+        violations.append(
+            f"[41c] missing required Wave 33 stdlib module: {std_rel_dir}/{m}.gift"
+        )
+
     examples_dir = root / "examples"
     example_files: List[Path] = (
         sorted(examples_dir.rglob("*.gift")) if examples_dir.is_dir() else []
     )
+    showcase_files = [ef for ef in example_files if "showcase" in ef.relative_to(examples_dir).parts]
     for ef in example_files:
         rel = to_posix(ef, root)
         try:
@@ -3283,10 +3300,12 @@ def check_41_stdlib_42_module_symmetry_gate(
                 )
 
     summary = (
-        f"{std_rel_dir}={len(gift_files)} modules (>=50), "
+        f"{std_rel_dir}={len(gift_files)} modules (>=58), "
         f"wave20_21={len(required_wave20_21) - len(missing_req)}/{len(required_wave20_21)}, "
         f"wave31={len(required_wave31) - len(missing_wave31)}/{len(required_wave31)}, "
-        f"examples={len(example_files)}, braced_binds={braced_bind_hits} "
+        f"wave33={len(required_wave33) - len(missing_wave33)}/{len(required_wave33)}, "
+        f"examples={len(example_files)} (showcase={len(showcase_files)}), "
+        f"braced_binds={braced_bind_hits} "
         f"({len(violations)} issues)"
     )
     return CheckResult(41, name, not violations, summary, violations)

@@ -33,10 +33,17 @@ use gift_cli::{
     cmd_check_deep, cmd_doc, cmd_docs_sync, cmd_doctor, cmd_fmt, cmd_project, cmd_repro, cmd_run,
     cmd_test_dst, cmd_verify_gfc1, cmd_workspace, server,
 };
+use gift_v1_frontend::diagnostic_catalog_ssot::ERR_E_IO_READ;
 use gift_v1_frontend::spine_stage1_cst_hir::SourceFile;
 
+use gift_cli::debug;
 #[path = "cmd/feedback_loop_cmds.rs"]
 mod feedback_loop_cmds;
+use gift_cli::repl;
+#[path = "cmd/scaffold_cmds.rs"]
+mod scaffold_cmds;
+#[path = "cmd/watch_cmds.rs"]
+mod watch_cmds;
 
 const HELP_TEXT: &str = "\
 giftc 0.1.0
@@ -44,10 +51,28 @@ giftc 0.1.0
 USAGE:
     giftc <COMMAND> [OPTIONS]
 
-COMMANDS:
+EVERYDAY COMMANDS:
+    new <name> [--template <app|lib|service|embedded|wasm>]
+                                                Create a new Gift project directory
+    init [--template <app|lib|service|embedded|wasm>]
+                                                Initialize a Gift project in the current directory
+    run <file.gift> [--fuel <N>] [--allow-*]    Execute `fn main` under fuel & capability policy
+    build <file.gift> [--out <dir>]             Lower Gift to a #![forbid(unsafe_code)] Rust-0 crate
+    test <file.gift> [--seeds <N>]              Run deterministic simulation testing (DST) suite
     check <file.gift> [--json] [--llm-compact]  Type/lower-check a Gift file (surface auto-detected)
-    run <file.gift> [--fuel <N>]    Execute `fn main` under an explicit fuel budget
-    build <file.gift> [--out <dir>] Lower Gift to a #![forbid(unsafe_code)] Rust-0 crate
+    debug [OPTIONS] [<file.gift>]               Launch DAP 1.68 / GFTREC01 time-travel debugger
+    repl [--fuel <N>] [--seed <S>]              Start interactive Gift REPL
+    fmt <file.gift> [--check]                   Format a Gift file canonically, preserving comments
+    doc <file.gift> [--out <dir> | -o <dir>]    Generate deterministic Markdown + HTML API docs
+    watch [<dir>] [--once] [--json]             Incrementally watch and check modified .gift files
+    pkg resolve [<gift.lock>] [--pkg-dir <d>]   Verify gift.lock v2, PubGrub resolution & sandbox
+
+SPECIALIST NAMESPACES (or use any top-level alias below):
+    ops <subcommand> [OPTIONS]                  Verification, audit, DST, replay & release gates
+    graph <subcommand> [OPTIONS]                Architecture graphs, atlas, docs-sync & SDK bindgen
+    dev <subcommand> [OPTIONS]                  Compiler spine, fuzzers, lifters, LSP & migration
+
+ALL COMMANDS (use `--help-all` for full reference):
     verify <proof.gfc1.json>                    Verify a GFC1 v2 proof DAG with the Wall 2 kernel
     doctor                                      Run live self-checks across all core Gift crates
     fmt <file.gift> [--check]       Format a Gift file canonically, preserving comments
@@ -122,7 +147,42 @@ COMMANDS:
 
 FLAGS:
     -V, --version                               Print version information and exit
-    -h, --help                                  Print this help message and exit";
+    -h, --help                                  Print this help message and exit
+    --help-all                                  Print the full 53+ command reference and exit";
+
+const PKG_HELP_TEXT: &str = "\
+USAGE:
+    giftc pkg <SUBCOMMAND> [OPTIONS]
+
+SUBCOMMANDS:
+    resolve [<gift.lock>] [--pkg-dir <d>] [--demo] [--json]
+                                                Verify gift.lock v2, PubGrub resolution & Zero-RCE sandbox";
+
+const OPS_HELP_TEXT: &str = "\
+USAGE:
+    giftc ops <SUBCOMMAND> [OPTIONS]
+
+SUBCOMMANDS:
+    verify | doctor | repro | audit | dst | dst-1000 | smt-verify | smt-check |
+    replay | remap-trace | feedback-ingest | spec-trace | evidence-gate |
+    mutation-gate | compose-root | emit-targets | multitarget | eject-workspace |
+    sync-upstream";
+
+const GRAPH_HELP_TEXT: &str = "\
+USAGE:
+    giftc graph <SUBCOMMAND> [OPTIONS]
+
+SUBCOMMANDS:
+    project | p1-atlas | docs-sync | bindgen | ai-skeleton | explain | spec-trace";
+
+const DEV_HELP_TEXT: &str = "\
+USAGE:
+    giftc dev <SUBCOMMAND> [OPTIONS]
+
+SUBCOMMANDS:
+    spine | fuzz | hygiene | self-host | perf | nostd-check | cross-crate |
+    bitwidth | pareto | lsp | migrate | eval-50 | p1-canonical | lift |
+    lift-repo | compare-repo | holes-triage | dev-fast | test-doc | fix-edition";
 
 fn exit_from_i32(code: i32) -> ExitCode {
     match code {
@@ -159,7 +219,7 @@ fn wrap_json_envelope_ok<T: serde::Serialize>(
         .map_err(|e| {
             (
                 GiftExitCode::UsageOrIo as u8,
-                format!("E-CLI-JSON: failed to serialize `{command}` envelope: {e}"),
+                format!("{ERR_CLI_JSON}: failed to serialize `{command}` envelope: {e}"),
             )
         })
 }
@@ -174,12 +234,14 @@ fn wrap_json_envelope_err<T: serde::Serialize>(
         .map_err(|e| {
             (
                 GiftExitCode::UsageOrIo as u8,
-                format!("E-CLI-JSON: failed to serialize `{command}` error envelope: {e}"),
+                format!("{ERR_CLI_JSON}: failed to serialize `{command}` error envelope: {e}"),
             )
         })
 }
 
 const ERR_CLI_FAILED: &str = "E-CLI-FAILED";
+const ERR_CLI_JSON: &str = "E-CLI-JSON";
+const ERR_MIGRATE_FAILED: &str = "E-MIGRATE-FAILED";
 
 fn wrap_raw_json_str_envelope(command: &str, ok: bool, raw_json: &str) -> String {
     let data = serde_json::from_str::<serde_json::Value>(raw_json)
@@ -209,7 +271,7 @@ fn dispatch(args: &[String]) -> ExitCode {
     };
 
     match first.as_str() {
-        "-h" | "--help" | "help" => match write_stdout_line(HELP_TEXT) {
+        "-h" | "--help" | "--help-all" | "help" => match write_stdout_line(HELP_TEXT) {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         },
@@ -217,6 +279,15 @@ fn dispatch(args: &[String]) -> ExitCode {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         },
+        "new" => scaffold_cmds::cmd_new(rest),
+        "init" => scaffold_cmds::cmd_init(rest),
+        "watch" => watch_cmds::cmd_watch(rest),
+        "repl" => repl::cmd_repl(rest),
+        "debug" => debug::cmd_debug(rest),
+        "pkg" => handle_pkg(rest),
+        "ops" => handle_ops(rest),
+        "graph" => handle_graph(rest),
+        "dev" => handle_dev(rest),
         "check" => handle_check(rest),
         "run" => handle_run(rest),
         "build" => handle_build(rest),
@@ -277,6 +348,93 @@ fn dispatch(args: &[String]) -> ExitCode {
     }
 }
 
+fn handle_pkg(args: &[String]) -> ExitCode {
+    let Some((sub, rest)) = args.split_first() else {
+        write_stderr_line(PKG_HELP_TEXT);
+        return GiftExitCode::UsageOrIo.to_exit_code();
+    };
+    match sub.as_str() {
+        "-h" | "--help" | "help" => match write_stdout_line(PKG_HELP_TEXT) {
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
+            Err(code) => code,
+        },
+        "resolve" => exit_from_i32(gift_cli::verify_pkg_cmds::cmd_pkg_resolve(rest)),
+        other => {
+            write_stderr_line(&format!(
+                "error: unknown `giftc pkg` subcommand `{other}`\n\n{PKG_HELP_TEXT}"
+            ));
+            GiftExitCode::UsageOrIo.to_exit_code()
+        }
+    }
+}
+
+fn handle_ops(args: &[String]) -> ExitCode {
+    let Some((sub, _)) = args.split_first() else {
+        write_stderr_line(OPS_HELP_TEXT);
+        return GiftExitCode::UsageOrIo.to_exit_code();
+    };
+    match sub.as_str() {
+        "-h" | "--help" | "help" => match write_stdout_line(OPS_HELP_TEXT) {
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
+            Err(code) => code,
+        },
+        "verify" | "doctor" | "repro" | "audit" | "dst" | "dst-1000" | "smt-verify"
+        | "smt-check" | "replay" | "remap-trace" | "feedback-ingest" | "spec-trace"
+        | "evidence-gate" | "mutation-gate" | "compose-root" | "emit-targets" | "multitarget"
+        | "eject-workspace" | "sync-upstream" => dispatch(args),
+        other => {
+            write_stderr_line(&format!(
+                "error: unknown `giftc ops` subcommand `{other}`\n\n{OPS_HELP_TEXT}"
+            ));
+            GiftExitCode::UsageOrIo.to_exit_code()
+        }
+    }
+}
+
+fn handle_graph(args: &[String]) -> ExitCode {
+    let Some((sub, _)) = args.split_first() else {
+        write_stderr_line(GRAPH_HELP_TEXT);
+        return GiftExitCode::UsageOrIo.to_exit_code();
+    };
+    match sub.as_str() {
+        "-h" | "--help" | "help" => match write_stdout_line(GRAPH_HELP_TEXT) {
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
+            Err(code) => code,
+        },
+        "project" | "p1-atlas" | "docs-sync" | "bindgen" | "ai-skeleton" | "explain"
+        | "spec-trace" => dispatch(args),
+        other => {
+            write_stderr_line(&format!(
+                "error: unknown `giftc graph` subcommand `{other}`\n\n{GRAPH_HELP_TEXT}"
+            ));
+            GiftExitCode::UsageOrIo.to_exit_code()
+        }
+    }
+}
+
+fn handle_dev(args: &[String]) -> ExitCode {
+    let Some((sub, _)) = args.split_first() else {
+        write_stderr_line(DEV_HELP_TEXT);
+        return GiftExitCode::UsageOrIo.to_exit_code();
+    };
+    match sub.as_str() {
+        "-h" | "--help" | "help" => match write_stdout_line(DEV_HELP_TEXT) {
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
+            Err(code) => code,
+        },
+        "spine" | "fuzz" | "hygiene" | "self-host" | "perf" | "nostd-check" | "cross-crate"
+        | "bitwidth" | "pareto" | "lsp" | "migrate" | "eval-50" | "p1-canonical" | "lift"
+        | "lift-repo" | "compare-repo" | "holes-triage" | "dev-fast" | "test-doc"
+        | "fix-edition" => dispatch(args),
+        other => {
+            write_stderr_line(&format!(
+                "error: unknown `giftc dev` subcommand `{other}`\n\n{DEV_HELP_TEXT}"
+            ));
+            GiftExitCode::UsageOrIo.to_exit_code()
+        }
+    }
+}
+
 fn handle_migrate(args: &[String]) -> ExitCode {
     let path = match args {
         [] => {
@@ -308,13 +466,13 @@ fn handle_migrate(args: &[String]) -> ExitCode {
                     Err(code) => code,
                 },
                 Err(errs) => {
-                    write_stderr_line(&format!("E-MIGRATE-FAILED: {}", errs.join("; ")));
+                    write_stderr_line(&format!("{ERR_MIGRATE_FAILED}: {}", errs.join("; ")));
                     GiftExitCode::Failure.to_exit_code()
                 }
             }
         }
         Err(e) => {
-            write_stderr_line(&format!("E-IO-READ: {path}: {e}"));
+            write_stderr_line(&format!("{ERR_E_IO_READ}: {path}: {e}"));
             GiftExitCode::UsageOrIo.to_exit_code()
         }
     }

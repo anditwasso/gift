@@ -1,0 +1,32 @@
+// Gift 0.1.0 Standard Library - std.trace
+// W3C Trace Context Level 1 (traceparent) types and deterministic flag validation.
+
+type TraceError =
+  | InvalidLength(actual: Int)
+  | UnsupportedVersion(version: Int)
+  | AllZeroTraceId
+  | AllZeroParentId
+  | InvalidFlags(trace_flags: Int)
+  | InvalidHexFormat(offset: Int)
+
+type TraceParent(
+  version: Int,
+  trace_id: Text,
+  parent_id: Text,
+  trace_flags: Int,
+) {
+  always version == 0 && trace_flags >= 0 && trace_flags <= 255
+  never version != 0 || trace_flags < 0 || trace_flags > 255
+}
+
+fn is_sampled_flag(trace_flags: Int) -> Bool {
+  trace_flags >= 0 && trace_flags <= 255 && (trace_flags % 2) == 1
+}
+
+fn validate_traceparent(tp: TraceParent) -> Outcome<TraceParent, TraceError> {
+  check tp.version == 0 else .UnsupportedVersion(version: tp.version)
+  check tp.trace_id != "" && tp.trace_id != "00000000000000000000000000000000" else .AllZeroTraceId
+  check tp.parent_id != "" && tp.parent_id != "0000000000000000" else .AllZeroParentId
+  check tp.trace_flags >= 0 && tp.trace_flags <= 255 else .InvalidFlags(trace_flags: tp.trace_flags)
+  Ok(tp)
+}

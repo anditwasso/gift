@@ -16,6 +16,8 @@
 //! `gift-cli`: Unified `giftc` compiler, VM runner, Rust-0 builder, Wall 2 `GFC1`
 //! proof verifier, and 11-crate workspace `doctor` self-verification library (0.1.0).
 
+extern crate self as gift_cli;
+
 use gift_v1_frontend::diagnostic_catalog_ssot::{
     ERR_E_IO_PATH, ERR_E_IO_READ, ERR_E_IO_SYMLINK, ERR_E_VER_WALL2_REJECTED,
 };
@@ -1866,11 +1868,20 @@ pub mod cli_dispatch;
 pub use cli_dispatch as v27_cli_dispatch;
 #[path = "tools/cli_envelope.rs"]
 pub mod cli_envelope;
+pub mod debug;
+pub mod repl;
+
 #[path = "cmd/projection_replay_cmds.rs"]
 pub mod projection_replay_cmds;
+#[path = "cmd/scaffold_cmds.rs"]
+pub mod scaffold_cmds;
 #[path = "cmd/verify_pkg_cmds.rs"]
 pub mod verify_pkg_cmds;
+#[path = "cmd/watch_cmds.rs"]
+pub mod watch_cmds;
 pub mod cmd {
     pub use crate::projection_replay_cmds;
+    pub use crate::scaffold_cmds;
     pub use crate::verify_pkg_cmds;
+    pub use crate::watch_cmds;
 }

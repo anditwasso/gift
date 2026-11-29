@@ -1,7 +1,7 @@
 # `giftc` 命令行工具参考规范（CLI Reference）
 
 - **文档标识**：`GIFT-RFC-CLI-2026`
-- **遵循标准**：POSIX.1-2017 Utility Conventions、RFC 2119 / RFC 8174、SARIF 2.1.0、JSON-RPC 2.0 / LSP 3.17
+- **遵循标准**：POSIX.1-2017 Utility Conventions、RFC 2119 / RFC 8174、SARIF 2.1.0、JSON-RPC 2.0 / LSP 3.17、DAP 1.68
 - **适用二进制**：`giftc`（构建自 `crates/gift-cli`，版本 `giftc 0.1.0 (Pure Unified Gift v1.0)`）
 - **覆盖范围**：全部 **53 个 `giftc` 子命令入口**（含 `workspace` 双模式共 54 项）
 
@@ -154,7 +154,53 @@ giftc evidence-gate <file.gift> [--zone-a-min <draft|guarded|dst|proven>] [--jso
 
 ---
 
-## 5. 规范交叉引用
+## 5. 两层日常 CLI、显式能力标志与 4 层快速测试器
+
+### 5.1 两层日常 CLI 与全兼容顶层别名
+
+为降低日常开发心智负担并保持专业审计工具可发现性，`giftc` 采用**两层命令分层架构**：
+
+- **Layer 1 · 日常高频命令（Everyday CLI）**：
+  - `giftc new <name>`：生成标准项目脚手架（`gift.toml`、`src/main.gift` 与默认测试骨架）。
+  - `giftc init`：在当前目录就地初始化 `gift.toml` 与 P-1 最小项目配置。
+  - `giftc watch [path]`：增量监听 `.gift` 源文件变更并自动重跑 `check` / `test`，缩短本地编辑反馈闭环。
+  - `giftc repl`：启动交互式 P-1 求值与类型探针会话，支持快速验证表达式、量纲算术与模式匹配。
+  - `giftc debug <file.gift> [--record <trace.gftrec>] [--dap]`：内置 **DAP 1.68**（Debug Adapter Protocol）调试适配器，结合 `GFTREC01` 确定性飞行记录支持正向步进与**时间旅行反向回溯（reverse-step / step-back）**、寄存器/绑定检查及断点快照复现。
+  - 连同高频主流程命令：`check`、`run`、`build`、`test`、`fmt`、`doc`、`lsp`、`explain`。
+- **Layer 2 · 专业分组命名空间与 100% 向后兼容别名**：
+  - 形式化验证、代码质量审计、多目标发射、跨仓语义提升与运维子命令统一归组至专业命名空间，便于通过 `giftc <group> --help` 分层探索。
+  - 第 3 节总览矩阵中的全部既有顶层子命令继续作为 **100% 向后兼容的一等顶层别名**保留，既有自动化脚本与 CI 流水线零破坏。
+
+### 5.2 `giftc run` 的 Deno 风格显式能力标志（Capability Flags）
+
+`giftc run` 默认以**零隐式宿主权限**运行纯确定性 Zone A/B 逻辑；当程序通过 `port` 请求 Zone C 宿主能力时，调用方 **MUST** 通过显式命令行标志按最小权限授权：
+
+| 能力标志 | 授权范围与安全边界 |
+| :--- | :--- |
+| `--allow-read[=<paths>]` | 允许经 `SandboxedFsHostAdapter` 只读访问限定根目录下的文件（拦截 `..` 路径穿越与符号链接逃逸） |
+| `--allow-write[=<paths>]` | 允许经 `SandboxedFsHostAdapter` 写入限定根目录下的文件 |
+| `--allow-net[=<hosts>]` | 允许经 Zone C 网络端口访问指定主机/白名单域名 |
+| `--allow-env[=<keys>]` | 允许经 `ScopedEnvHostAdapter` 读取显式白名单环境变量键（禁止环境全量泄露） |
+| `--allow-db[=<targets>]` | 允许访问指定受控数据库连接目标 |
+| `--allow-run[=<bins>]` | 允许经 `StdProcessAdapter` 启动白名单子进程 |
+| `--allow-clock` | 允许读取宿主机外部时钟端口（纯逻辑层仍禁止隐式墙钟） |
+| `--allow-entropy` | 允许请求宿主机非确定性熵源（未开启时可绑定 `DeterministicSeedEntropyAdapter` 维持 DST 逐比特复现） |
+| `--allow-all` | 开发/本地调试快捷总开关，等价于同时授予上述全部宿主能力（生产 CI 禁止默认开启） |
+
+### 5.3 4 层分级快速测试运行器（`scripts/test_fast.py` / `just test-t0..t3`）
+
+面向受限开发容器与高频本地迭代，仓库提供统一 4 层分级测试入口（[`scripts/test_fast.py`](../../scripts/test_fast.py) · [`justfile`](../../justfile)）：
+
+| 档位 | `just` 入口 | 覆盖范围与执行特征 |
+| :-: | :--- | :--- |
+| **T0** | `just test-t0` | 纯 Python 零编译静态预检与 SSOT 机械门禁（秒级完成，无需 Rust/Lean 工具链） |
+| **T1** | `just test-t1` | 核心确定性 Crate（`gift-numerics`、`gift-codec`、`gift-security`、`gift-vm`、`gift-verifier`）快速单元测试 |
+| **T2** | `just test-t2` | `gift-v1-frontend` 单主干管线与 `gift-cli` 核心集成回归测试 |
+| **T3** | `just test-t3` | 全工作区测试、`cargo clippy --workspace --all-targets -- -D warnings`、`< 16 KiB` Wasm 体积门禁与 Lean 4 完整核验 |
+
+---
+
+## 6. 规范交叉引用
 
 - **CLI 详述分册**：[`core_commands.md`](./cli/core_commands.md) · [`workspace_and_ops.md`](./cli/workspace_and_ops.md) · [`analysis_and_interop.md`](./cli/analysis_and_interop.md)
 - **架构与编译规范**：[`SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md) · [`ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md) · [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](./CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md) · [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)

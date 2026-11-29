@@ -54,7 +54,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
   - `2` 个循环域控制词：`break`、`continue`（类型为 `Never`，仅限有界 `for` 循环体内）。
 - **无冲突 LL(1) 文法**：`80` 项词元定义、`150` 条 0 冲突 LL(1) 产生式、`73` 个唯一终结符、3 种词法模式（`Normal`、`Str`、`Interp`）；硬禁 `;`、`?.`、`@`、`/*`，采用单 `{ ... }` 块定界与状态跃迁算子（`<-`、`+=`、`-=`）。
 - **扩展字面量与输入安全**：覆盖 `0x`/`0b`/`0o` 进制整数、精确十进制 `DecLit`、科学计数 `SciLit`、时长字面量（`ns|us|ms|s|min|h`）、量纲后缀字面量以及原始/字节/三引号/插值字符串；词法预检内置 Unicode 16 NFC 规范化与 Bidi 控制字符拦截。
-- **标准库与正向示例**：内置 **`42` 个 `stdlib/*.gift`（`std.*`）标准库模块**（涵盖面向工程易用性的 `std.console`、`std.fs`、`std.float`、`std.path`、`std.regex`、`std.process`、`std.rand`、`std.json`，并配套默认 Zone C 宿主适配器 `StdConsoleAdapter`、`StdFsAdapter` 与 `StdProcessAdapter`，总览见 [`std/README.md`](../../std/README.md)）以及 `27` 个 `.gift` 示例源文件（含入门控制台示例 [`00_hello_console.gift`](../../examples/basics/00_hello_console.gift)，总览见 [`examples/README.md`](../../examples/README.md)），覆盖控制台与路径/JSON CLI、Raft 共识、HTTP/1.1 帧解析、无人机 PID 飞控与 LSM 页分配器等通用系统核心。
+- **标准库与正向示例**：内置 **`58` 个 `std/*.gift`（`std.*`）标准库模块**（在原有 50 个模块基础上新增 Wave 33 8 个国际规范（RFC/ISO/W3C/CNCF）模块：`std.datetime`、`std.ulid`、`std.csv`、`std.json_patch`、`std.trace`、`std.cloudevents`、`std.http_link`、`std.unicode_guard`，配合统一 58 模块 `StdBindingKind` 执行绑定表与默认 Zone C 宿主适配器，总览见 [`std/README.md`](../../std/README.md)），以及 `27` 个基础/系统/蓝图 `.gift` 示例（含 [`00_hello_console.gift`](../../examples/basics/00_hello_console.gift)）和 `4` 个 100% Gift 端到端旗舰应用（`examples/showcase/{01_logfmt_cli,02_ledger_api_service,03_wasm_form_validator,04_embedded_pid_controller}`，总览见 [`examples/README.md`](../../examples/README.md)）。
 
 ### 2.2 11-Crate Rust 2024 工作区
 
@@ -80,7 +80,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
 
 完整命令契约与退出码规范见 [`docs/reference/CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)（共 `53` 个独立子命令入口，含 `workspace` 双模式共 `54` 项）：
 
-- **核心编译、校验与开发（12 项，[`core_commands.md`](../reference/cli/core_commands.md)）**：`check`、`run`、`build`、`fmt`、`doc`、`verify`、`doctor`、`test`、`lsp`、`migrate`、`spine`、`explain`。
+- **核心编译、校验与日常开发（[`core_commands.md`](../reference/cli/core_commands.md)）**：`new`/`init`（5 套工程模板 + `.vscode` 配置）、`watch`（Salsa 增量 `GFI1` 监听）、`repl`（原子回滚 + 13 条元命令）、`debug --dap`（Microsoft DAP 1.68 + `GFTREC01` 时间旅行调试）、Deno 风格 `--allow-*` 能力标志、4 级快速测试运行器（[`scripts/test_fast.py`](../../scripts/test_fast.py)），以及 `check`、`run`、`build`、`fmt`、`doc`、`verify`、`doctor`、`test`、`lsp`、`migrate`、`spine`、`explain`。
 - **工作区管理、多目标发射与运维（14 项，[`workspace_and_ops.md`](../reference/cli/workspace_and_ops.md)）**：`workspace`（清单校验 / 多文件单主干双模式）、`repro`、`project`、`docs-sync`、`bindgen`、`multitarget`、`pkg-resolve`、`compose-root`、`emit-targets`、`replay`、`dev-fast`、`fix-edition`、`eject-workspace`、`sync-upstream`。
 - **分析、验证、互操作与闭环工程（27 项，[`analysis_and_interop.md`](../reference/cli/analysis_and_interop.md) 及主参考 §4）**：`lift`、`lift-repo`、`compare-repo`、`remap-trace`、`smt-verify`、`smt-check`、`dst`、`dst-1000`、`fuzz`、`audit`、`eval-50`、`mutation-gate`、`ai-skeleton`、`test-doc`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`bitwidth`、`pareto`、`p1-canonical`、`p1-atlas`、`holes-triage`、`feedback-ingest`、`spec-trace`、`evidence-gate`。
 - **统一安全与输出契约**：`16 MiB`（`16,777,216` 字节）有界文件与 LSP 帧读取上限；路径穿越与符号链接拦截；`stdout` 结构化机器输出（JSON / SARIF 2.1.0 / `GiftCliJsonEnvelope`）与 `stderr` 人类错误流分离；标准退出码 `0`（通过）/ `1`（业务或门禁失败）/ `2`（参数或输入边界错误）。
@@ -135,7 +135,7 @@ As a pre-`1.0.0` release, the P-1 surface syntax and Wall 2/TCB invariants are f
 ### 2.8 VS Code LSP 客户端与浏览器 Playground
 
 - **VS Code 扩展（[`editors/vscode-gift/README.md`](../../editors/vscode-gift/README.md)）**：
-  - 纯 CommonJS 零 npm 运行时依赖 stdio LSP 客户端（`editors/vscode-gift/extension.js`），直接拉起 `giftc lsp` 执行 JSON-RPC 2.0 `Content-Length` 帧通信；
+  - 纯 CommonJS 零 npm 运行时依赖 stdio LSP 与 `gift-dap` 调试客户端（`editors/vscode-gift/extension.js`），直接拉起 `giftc lsp`（JSON-RPC 2.0 `Content-Length`）与 `giftc debug --dap`（Microsoft DAP 1.68 + `GFTREC01` 时间旅行）；
   - 支持诊断推送（`publishDiagnostics`）、Hover、Go to Definition、Completion、Document Formatting、Signature Help、Code Actions 及 `gift.lsp.restart` 命令；
   - 内置完整 P-1 22 关键字 TextMate 语法高亮（含 7 类字面量与禁用词法 `invalid.illegal` 实时标红）及 `{}` 缩进/注释配置。
 - **离线浏览器 Playground（[`playground/README.md`](../../playground/README.md)）**：

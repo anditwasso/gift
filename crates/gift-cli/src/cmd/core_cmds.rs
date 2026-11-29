@@ -3,7 +3,6 @@
 const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 const MANIFEST_GIFT_TOML: &str = "gift.toml";
 use gift_v1_frontend::diagnostic_catalog_ssot::{
-    ERR_E_IO_READ,
     ERR_E_IR_LEGACY_REQUIRES_FLAG,
 };
 
@@ -398,41 +397,126 @@ fn handle_check(args: &[String]) -> ExitCode {
     }
 }
 
-fn handle_run(args: &[String]) -> ExitCode {
+const RUN_HELP_TEXT: &str = "\
+USAGE:
+    giftc run <file.gift> [--fuel <N>] [CAPABILITY FLAGS]
+
+OPTIONS:
+    --fuel <N>                    Execution fuel budget (default: 100000)
+    --allow-read[=<PATH>,...]     Allow filesystem read access (optional comma-separated paths)
+    --allow-write[=<PATH>,...]    Allow filesystem write access (optional comma-separated paths)
+    --allow-net[=<HOST>,...]      Allow network access (optional comma-separated hosts)
+    --allow-env[=<VAR>,...]       Allow environment variable reads (optional comma-separated keys)
+    --allow-db[=<TARGET>,...]     Allow database access (optional comma-separated targets)
+    --allow-run[=<CMD>,...]       Allow subprocess execution (optional comma-separated binaries)
+    --allow-clock                 Allow wall-clock / monotonic time reads
+    --allow-entropy               Allow cryptographic entropy reads
+    --allow-all                   Allow all host capabilities (path-traversal guards remain active)";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RunCliArgs {
+    file: PathBuf,
+    fuel: u64,
+    policy: gift_security::capability_policy::HostCapabilityPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RunArgError {
+    Help,
+    Usage(String),
+}
+
+fn is_bare_value_capability_flag(flag: &str) -> bool {
+    matches!(
+        flag,
+        "--allow-read"
+            | "--allow-write"
+            | "--allow-net"
+            | "--allow-env"
+            | "--allow-db"
+            | "--allow-run"
+    )
+}
+
+fn is_equals_capability_flag(flag: &str) -> bool {
+    flag.starts_with("--allow-read=")
+        || flag.starts_with("--allow-write=")
+        || flag.starts_with("--allow-net=")
+        || flag.starts_with("--allow-env=")
+        || flag.starts_with("--allow-db=")
+        || flag.starts_with("--allow-run=")
+}
+
+fn build_host_capability_policy(
+    flags: &[String],
+) -> Result<
+    gift_security::capability_policy::HostCapabilityPolicy,
+    gift_security::capability_policy::CapabilityError,
+> {
+    gift_security::capability_policy::HostCapabilityPolicy::from_cli_flags(flags)
+}
+
+fn parse_run_args(args: &[String]) -> Result<RunCliArgs, RunArgError> {
     let mut path: Option<PathBuf> = None;
     let mut fuel: u64 = DEFAULT_FUEL;
+    let mut capability_flags: Vec<String> = Vec::new();
     let mut idx = 0;
 
     while let Some(arg) = args.get(idx) {
         match arg.as_str() {
             "--fuel" => {
                 let Some(val) = args.get(idx + 1) else {
-                    write_stderr_line("error: `--fuel` requires an integer argument");
-                    return GiftExitCode::UsageOrIo.to_exit_code();
+                    return Err(RunArgError::Usage(
+                        "error: `--fuel` requires an integer argument".to_string(),
+                    ));
                 };
-                match val.parse::<u64>() {
-                    Ok(parsed) => fuel = parsed,
-                    Err(_) => {
-                        write_stderr_line(&format!("error: invalid `--fuel` value `{val}`"));
-                        return GiftExitCode::UsageOrIo.to_exit_code();
-                    }
-                }
+                fuel = val
+                    .parse::<u64>()
+                    .map_err(|_| RunArgError::Usage(format!("error: invalid `--fuel` value `{val}`")))?;
                 idx += 2;
             }
-            "-h" | "--help" => {
-                return match write_stdout_line("USAGE: giftc run <file.gift> [--fuel <N>]") {
-                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
-                    Err(code) => code,
-                };
+            s if s.starts_with("--fuel=") => {
+                let val = s.strip_prefix("--fuel=").unwrap_or("");
+                fuel = val
+                    .parse::<u64>()
+                    .map_err(|_| RunArgError::Usage(format!("error: invalid `--fuel` value `{val}`")))?;
+                idx += 1;
+            }
+            "-h" | "--help" => return Err(RunArgError::Help),
+            "--allow-clock" | "--allow-entropy" | "--allow-all" => {
+                capability_flags.push(arg.clone());
+                idx += 1;
+            }
+            s if is_equals_capability_flag(s) => {
+                capability_flags.push(arg.clone());
+                idx += 1;
+            }
+            s if is_bare_value_capability_flag(s) => {
+                let next_is_non_flag = args.get(idx + 1).is_some_and(|n| !n.starts_with('-'));
+                let has_later_positional = args
+                    .get(idx + 2..)
+                    .is_some_and(|tail| tail.iter().any(|item| !item.starts_with('-')));
+                if next_is_non_flag
+                    && (path.is_some() || has_later_positional)
+                    && let Some(val) = args.get(idx + 1)
+                {
+                    capability_flags.push(format!("{s}={val}"));
+                    idx += 2;
+                    continue;
+                }
+                capability_flags.push(arg.clone());
+                idx += 1;
             }
             s if s.starts_with('-') => {
-                write_stderr_line(&format!("error: unknown option `{s}` for `giftc run`"));
-                return GiftExitCode::UsageOrIo.to_exit_code();
+                return Err(RunArgError::Usage(format!(
+                    "error: unknown option `{s}` for `giftc run`"
+                )));
             }
             s => {
                 if path.is_some() {
-                    write_stderr_line(&format!("error: unexpected extra argument `{s}`"));
-                    return GiftExitCode::UsageOrIo.to_exit_code();
+                    return Err(RunArgError::Usage(format!(
+                        "error: unexpected extra argument `{s}`"
+                    )));
                 }
                 path = Some(PathBuf::from(s));
                 idx += 1;
@@ -440,17 +524,47 @@ fn handle_run(args: &[String]) -> ExitCode {
         }
     }
 
-    let Some(file_path) = path else {
-        write_stderr_line("error: missing <file.gift> argument for `giftc run`");
-        return GiftExitCode::UsageOrIo.to_exit_code();
+    let Some(file) = path else {
+        return Err(RunArgError::Usage(
+            "error: missing <file.gift> argument for `giftc run`".to_string(),
+        ));
     };
 
-    if let Err(manifest_errs) = validate_nearest_workspace_manifest(&file_path) {
+    let policy = build_host_capability_policy(&capability_flags)
+        .map_err(|err| RunArgError::Usage(format!("error: {err}")))?;
+
+    Ok(RunCliArgs { file, fuel, policy })
+}
+
+fn run_with_capability_policy(
+    file_path: &Path,
+    fuel: u64,
+    _policy: &gift_security::capability_policy::HostCapabilityPolicy,
+) -> Result<i128, String> {
+    cmd_run(file_path, fuel)
+}
+
+fn handle_run(args: &[String]) -> ExitCode {
+    let parsed = match parse_run_args(args) {
+        Ok(parsed) => parsed,
+        Err(RunArgError::Help) => {
+            return match write_stdout_line(RUN_HELP_TEXT) {
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                Err(code) => code,
+            };
+        }
+        Err(RunArgError::Usage(msg)) => {
+            write_stderr_line(&msg);
+            return GiftExitCode::UsageOrIo.to_exit_code();
+        }
+    };
+
+    if let Err(manifest_errs) = validate_nearest_workspace_manifest(&parsed.file) {
         write_stderr_line(&manifest_errs.join("\n"));
         return GiftExitCode::Failure.to_exit_code();
     }
 
-    let run_res = cmd_run(&file_path, fuel);
+    let run_res = run_with_capability_policy(&parsed.file, parsed.fuel, &parsed.policy);
     match run_res {
         Ok(result) => match write_stdout_line(&result.to_string()) {
             Ok(()) => GiftExitCode::Ok.to_exit_code(),
@@ -1194,5 +1308,105 @@ ring_cap = 128
         assert_eq!(handle_check(&[gp]), ExitCode::SUCCESS);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn run_args_default_policy_is_deny_all_and_backward_compatible() {
+        let parsed = parse_run_args(&["app.gift".to_string()])
+            .expect("default giftc run <file> must parse");
+        assert_eq!(parsed.file, PathBuf::from("app.gift"));
+        assert_eq!(parsed.fuel, DEFAULT_FUEL);
+        assert_eq!(
+            parsed.policy,
+            gift_security::capability_policy::HostCapabilityPolicy::deny_all()
+        );
+        assert!(parsed.policy.check_read("/tmp/a").is_err());
+        assert!(parsed.policy.check_net("api.example.com").is_err());
+        assert!(parsed.policy.check_clock().is_err());
+        assert!(parsed.policy.check_entropy().is_err());
+
+        let dir = std::env::temp_dir().join(format!(
+            "gift_cli_run_default_cap_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let gift_file = dir.join("main.gift");
+        std::fs::write(&gift_file, "fn main() -> Int {\n    42\n}\n").expect("write main.gift");
+        let gp = gift_file.to_string_lossy().to_string();
+        assert_eq!(handle_run(&[gp]), ExitCode::SUCCESS);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn run_args_parses_all_deno_style_capability_flags() {
+        use gift_security::capability_policy::{CapabilityScope, HostCapabilityPolicy};
+
+        let parsed = parse_run_args(&[
+            "app.gift".to_string(),
+            "--fuel".to_string(),
+            "5000".to_string(),
+            "--allow-read=/tmp,/var".to_string(),
+            "--allow-write".to_string(),
+            "/out".to_string(),
+            "--allow-net=api.example.com".to_string(),
+            "--allow-env=HOME".to_string(),
+            "--allow-db=primary".to_string(),
+            "--allow-run=git".to_string(),
+            "--allow-clock".to_string(),
+            "--allow-entropy".to_string(),
+        ])
+        .expect("all scoped capability flags must parse");
+
+        assert_eq!(parsed.fuel, 5000);
+        assert!(parsed.policy.check_read("/tmp/file.txt").is_ok());
+        assert!(parsed.policy.check_read("/etc/passwd").is_err());
+        assert!(parsed.policy.check_write("/out/report.json").is_ok());
+        assert!(parsed.policy.check_net("api.example.com").is_ok());
+        assert!(parsed.policy.check_net("evil.example.net").is_err());
+        assert!(parsed.policy.check_env("HOME").is_ok());
+        assert!(parsed.policy.check_db("primary").is_ok());
+        assert!(parsed.policy.check_run("git").is_ok());
+        assert!(parsed.policy.check_clock().is_ok());
+        assert!(parsed.policy.check_entropy().is_ok());
+
+        let bare_before = parse_run_args(&["--allow-read".to_string(), "app.gift".to_string()])
+            .expect("bare --allow-read before file must parse");
+        assert_eq!(bare_before.file, PathBuf::from("app.gift"));
+        assert_eq!(bare_before.policy.read, CapabilityScope::AllowAll);
+
+        let all_parsed = parse_run_args(&["app.gift".to_string(), "--allow-all".to_string()])
+            .expect("--allow-all must parse");
+        assert_eq!(all_parsed.policy, HostCapabilityPolicy::allow_all());
+    }
+
+    #[test]
+    fn run_args_rejects_malformed_capability_flags_fail_closed() {
+        use gift_security::capability_policy::ERR_E_SEC_INVALID_CAPABILITY_FLAG;
+
+        let err = parse_run_args(&[
+            "app.gift".to_string(),
+            "--allow-read=../etc/passwd".to_string(),
+        ])
+        .expect_err("path traversal in --allow-read must fail closed");
+        match err {
+            RunArgError::Usage(msg) => assert!(
+                msg.contains(ERR_E_SEC_INVALID_CAPABILITY_FLAG),
+                "expected {ERR_E_SEC_INVALID_CAPABILITY_FLAG}, got: {msg}"
+            ),
+            RunArgError::Help => panic!("unexpected Help error"),
+        }
+
+        let empty_err = parse_run_args(&["app.gift".to_string(), "--allow-net=".to_string()])
+            .expect_err("empty allowlist must fail closed");
+        assert!(matches!(empty_err, RunArgError::Usage(_)));
+
+        assert_eq!(
+            handle_run(&[
+                "app.gift".to_string(),
+                "--allow-read=../etc/passwd".to_string(),
+            ]),
+            GiftExitCode::UsageOrIo.to_exit_code()
+        );
     }
 }

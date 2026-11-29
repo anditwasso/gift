@@ -49,7 +49,7 @@ pub const CANONICAL_STD_MODULES: [&str; 35] = [
 
 /// Helper `std.*` modules registered alongside the 30 canonical modules
 /// (`std.ffi`, `std.test`, `std.console`, `std.fs`).
-pub const HELPER_STD_MODULES: [&str; 12] = [
+pub const HELPER_STD_MODULES: [&str; 20] = [
     "std.ffi",
     "std.test",
     "std.console",
@@ -62,6 +62,14 @@ pub const HELPER_STD_MODULES: [&str; 12] = [
     "std.encoding",
     "std.semver",
     "std.problem",
+    "std.datetime",
+    "std.ulid",
+    "std.csv",
+    "std.json_patch",
+    "std.trace",
+    "std.cloudevents",
+    "std.http_link",
+    "std.unicode_guard",
 ];
 
 /// Core kernel `std.*` modules registered alongside the 35 canonical and 4 helper modules
@@ -172,9 +180,9 @@ pub fn classify_std_module_tier(module_name: &str) -> Eb3StdTier {
         "std.prelude" | "std.core" | "std.mem" | "std.collections" | "std.math" | "std.decimal"
         | "std.float" | "std.units" | "std.text" | "std.bytes" | "std.codec" | "std.test"
         | "std.path" | "std.regex" | "std.json" | "std.rational" | "std.interval" | "std.money"
-        | "std.uuid" | "std.uri" | "std.encoding" | "std.semver" | "std.problem" => {
-            Eb3StdTier::V01VerticalSpine
-        }
+        | "std.uuid" | "std.uri" | "std.encoding" | "std.semver" | "std.problem"
+        | "std.datetime" | "std.ulid" | "std.csv" | "std.json_patch" | "std.trace"
+        | "std.cloudevents" | "std.http_link" | "std.unicode_guard" => Eb3StdTier::V01VerticalSpine,
         "std.security" | "std.sync" | "std.task" | "std.stream" | "std.time" | "std.db"
         | "std.net" | "std.http" | "std.auth" | "std.crypto" | "std.observe" | "std.env"
         | "std.ffi" | "std.console" | "std.fs" | "std.process" | "std.rand" => {

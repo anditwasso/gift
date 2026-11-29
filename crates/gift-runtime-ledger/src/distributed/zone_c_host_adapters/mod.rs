@@ -31,6 +31,7 @@ use std::panic::{self, AssertUnwindSafe};
 const MAX_DECIMAL_SCALE: u32 = 28;
 pub const MAX_HTTP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
+pub mod os_cli_adapters;
 mod sim_adapter;
 #[cfg(any(test, feature = "sota-wheels"))]
 use sim_adapter::is_ssrf_blocked_url;

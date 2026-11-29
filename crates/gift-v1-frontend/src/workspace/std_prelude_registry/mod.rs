@@ -36,6 +36,7 @@ mod catalog;
 mod embedded;
 mod queries;
 mod signatures;
+pub mod std_bindings;
 #[cfg(test)]
 mod tests;
 

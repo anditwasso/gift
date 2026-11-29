@@ -79,7 +79,7 @@
 
 - **状态**：**已闭合（Closed in Wave 20）**
 - **As-Is**：Stage-6 参考解释器（`gift-vm`）与 Rust-0 代码生成（`spine/passes/rust0_pass`）已完整覆盖集合字面量（`__list`/`__map`/`__set`）、经 `core_m0::verified_index` 边界核验的安全下标读写与 `break`/`continue` 有界循环控制；[examples/basics/00_hello_console.gift](examples/basics/00_hello_console.gift) 同步补充显式 Zone C `std.console.Console` 能力入口。
-- **保留诚实边界**：Wall 2 仍对非字面量动态循环界与未经 `core_m0::verified_index` 核验的裸下标保持失败关闭（`E-CGN-P1-UNSUPPORTED-LOOP-BOUND` 等），且内置 `42` 个 `stdlib/*.gift`（`std.*`）模块中的 Zone C 外部端口（如 `std.console`、`std.fs`、`std.float`、`std.path`、`std.regex`、`std.process`、`std.rand`、`std.json` + 默认 Zone C 宿主适配器）在纯无宿主沙箱中仍要求显式宿主绑定，不得静默绕过 `port` 边界。
+- **保留诚实边界**：Wall 2 仍对非字面量动态循环界与未经 `core_m0::verified_index` 核验的裸下标保持失败关闭（`E-CGN-P1-UNSUPPORTED-LOOP-BOUND` 等），且内置 `58` 个 `std/*.gift`（`std.*`）模块（含 Wave 33 新增 `std.datetime`、`std.ulid`、`std.csv`、`std.json_patch`、`std.trace`、`std.cloudevents`、`std.http_link`、`std.unicode_guard` 与 58 模块 `StdBindingKind` 执行绑定表）中的 Zone C 外部端口在运行态须通过 Deno 风格 `--allow-*` 能力标志或显式宿主适配器授权，不得静默绕过 `port` 边界。Wave 32–34 日常开发工具链（`giftc new`/`init` 5 模板 + `.vscode`、`giftc watch` Salsa `GFI1` 增量、`giftc repl` 原子回滚 + 13 元命令、`giftc debug --dap` DAP 1.68 + `GFTREC01` 时间旅行 + VS Code `gift-dap`、4 级快速测试器 [scripts/test_fast.py](scripts/test_fast.py)）及 `examples/showcase/` 下 4 份 100% Gift 旗舰应用均严格遵循上述信任边界。
 
 ### 3.6 MVS-2A 语义范式检查器接入 P-1 Stage 3（Wave 20 已闭合）
 

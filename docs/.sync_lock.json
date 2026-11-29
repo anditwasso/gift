@@ -66,7 +66,7 @@
       "rust_files": [
         "crates/gift-cli/src/lib.rs"
       ],
-      "rust_blake3": "ee0bb010bbcdec04d29b9f6e1d1eee15ca7c6cf20f8b1226c53223052d40b8bf",
+      "rust_blake3": "95434caea0cf6c8caf78981f1699a606745bd078c30ffe8b699f80511253fd97",
       "theorem_count": 15,
       "sync_state": "IN_SYNC"
     },
@@ -256,7 +256,9 @@
         "crates/gift-ops/src/pkg_resolver/semver.rs",
         "crates/gift-ops/src/pkg_resolver/tests.rs",
         "crates/gift-runtime-ledger/src/causal/workspace_governance.rs",
+        "crates/gift-security/src/capability_policy.rs",
         "crates/gift-security/src/standards_rfc.rs",
+        "crates/gift-security/src/wheel_bridges.rs",
         "crates/gift-v1-frontend/src/analysis/dst/final_paradigm_checker.rs",
         "crates/gift-v1-frontend/src/frontend/module_resolver.rs",
         "crates/gift-v1-frontend/src/fuzzers/spine/spine_workspace_fuzzer.rs",
@@ -304,7 +306,7 @@
         "crates/gift-v1-frontend/src/workspace/workspace_manifest/toml_parser.rs",
         "crates/gift-v1-frontend/src/workspace/workspace_manifest/toml_values.rs"
       ],
-      "rust_blake3": "501cdba8ad961b52ece8c0cf77636c25221c82817e67077abd96d8ad19ad5868",
+      "rust_blake3": "85e0edeff297c8d575d395fcd51029baacdd5a3fc611bd9901996de57cc85d34",
       "theorem_count": 102,
       "sync_state": "IN_SYNC"
     },
@@ -366,8 +368,11 @@
       ],
       "lean_blake3": "872c489bd166f4e8e2e402ace3aee505e56ac2218d449689ce4eadc19233c511",
       "rust_files": [
+        "crates/gift-codec/src/ciborium_bridge.rs",
         "crates/gift-codec/src/encoding_rfc4648.rs",
         "crates/gift-codec/src/lib.rs",
+        "crates/gift-codec/src/rfc_data_standards.rs",
+        "crates/gift-codec/src/rfc_json_web_standards.rs",
         "crates/gift-codec/src/semver_2.rs",
         "crates/gift-codec/src/uri_rfc3986.rs",
         "crates/gift-codec/src/uuid_v7.rs",
@@ -392,6 +397,7 @@
         "crates/gift-numerics/src/lib.rs",
         "crates/gift-numerics/src/money.rs",
         "crates/gift-numerics/src/rational.rs",
+        "crates/gift-numerics/src/rust_decimal_bridge.rs",
         "crates/gift-numerics/tests/totalf64_decimal_dim_e2e.rs",
         "crates/gift-runtime-ledger/src/causal/projection.rs",
         "crates/gift-runtime-ledger/src/collections/dbsp_zset.rs",
@@ -558,6 +564,7 @@
         "crates/gift-v1-frontend/src/workspace/std_prelude_registry/mod.rs",
         "crates/gift-v1-frontend/src/workspace/std_prelude_registry/queries.rs",
         "crates/gift-v1-frontend/src/workspace/std_prelude_registry/signatures.rs",
+        "crates/gift-v1-frontend/src/workspace/std_prelude_registry/std_bindings.rs",
         "crates/gift-v1-frontend/src/workspace/std_prelude_registry/tests.rs",
         "crates/gift-v1-frontend/src/workspace/wire_contracts.rs",
         "crates/gift-v1-frontend/tests/compiler_pillars_e2e.rs",
@@ -582,7 +589,7 @@
         "crates/gift-vm/tests/gift_vm_fuel_isa_e2e.rs",
         "crates/gift-vm/tests/lean_golden_parity_e2e.rs"
       ],
-      "rust_blake3": "95d781a94ad5833697ff59f030d5988fedbbbd3d3e6b7e5c6d8095855ef28262",
+      "rust_blake3": "a56951c54863cc7ec42f871076f855f203bb93d431ee60ad1e6e17014e390403",
       "theorem_count": 1047,
       "sync_state": "IN_SYNC"
     },
@@ -651,6 +658,7 @@
         "crates/gift-ops/src/worktree_settle.rs",
         "crates/gift-ops/tests/chaos_gameday_e2e.rs",
         "crates/gift-runtime-ledger/src/distributed/dst_1000_harness.rs",
+        "crates/gift-runtime-ledger/src/distributed/zone_c_host_adapters/os_cli_adapters.rs",
         "crates/gift-v1-frontend/src/codegen/arch/dispatch_synth.rs",
         "crates/gift-v1-frontend/src/codegen/arch/macro_skeletons.rs",
         "crates/gift-v1-frontend/src/codegen/arch/mod.rs",
@@ -724,7 +732,7 @@
         "crates/gift-v1-frontend/src/workspace/llm_compact_diag.rs",
         "crates/gift-v1-frontend/tests/zone_c_host_adapters_e2e.rs"
       ],
-      "rust_blake3": "2c8ac24aecfe614dc8ea89d6c1d1e0bd3e47541d6a89aaa2ab78f6489d0a856e",
+      "rust_blake3": "fee4a236e885234b13e96e1a461a72febb35801ff9bbb11fc66f8475612b2b82",
       "theorem_count": 140,
       "sync_state": "IN_SYNC"
     },
@@ -740,6 +748,10 @@
       "rust_files": [
         "crates/gift-cli/src/cmd/projection_replay_cmds.rs",
         "crates/gift-cli/src/cmd/verify_pkg_cmds.rs",
+        "crates/gift-cli/src/debug/dap_protocol.rs",
+        "crates/gift-cli/src/debug/dap_server.rs",
+        "crates/gift-cli/src/debug/mod.rs",
+        "crates/gift-cli/src/debug/tests.rs",
         "crates/gift-client-wasm/src/lib.rs",
         "crates/gift-client-wasm/src/stale_view.rs",
         "crates/gift-client-wasm/src/validator.rs",
@@ -757,9 +769,10 @@
         "crates/gift-ops/src/repro_build_cache.rs",
         "crates/gift-v1-frontend/src/analysis/lowering/pass5_causal_ui.rs",
         "crates/gift-v1-frontend/src/diagrams/diagram_bridge.rs",
-        "crates/gift-v1-frontend/src/diagrams/extra_parts/enterprise_extra_part2.rs"
+        "crates/gift-v1-frontend/src/diagrams/extra_parts/enterprise_extra_part2.rs",
+        "crates/gift-vm/src/debug.rs"
       ],
-      "rust_blake3": "5c8e86f85421deaafefe7d73cdd70fac33a3cbab421d1772a9936a9c0cff5003",
+      "rust_blake3": "7283599897cb6bbe94e1b1b26e83370713177a02461f005d32258c06af739da9",
       "theorem_count": 27,
       "sync_state": "IN_SYNC"
     },
@@ -776,9 +789,15 @@
       ],
       "lean_blake3": "e6faba2df9c5a8d4ad8a0531be0c8333228801b614291e0ea0ce10b595a30a49",
       "rust_files": [
+        "crates/gift-cli/src/cmd/scaffold_cmds.rs",
+        "crates/gift-cli/src/cmd/watch_cmds.rs",
+        "crates/gift-cli/src/repl/completeness.rs",
+        "crates/gift-cli/src/repl/mod.rs",
+        "crates/gift-cli/src/repl/session.rs",
+        "crates/gift-cli/src/repl/tests.rs",
         "crates/gift-verifier/src/rust0_ast_verifier.rs"
       ],
-      "rust_blake3": "3ded58923a88b00d4b5422145faf074bceebc4d0d36b35641860f24f7e404652",
+      "rust_blake3": "696f222511ca43351c473da02bf937986eeacdc938fb3116fe7f21f4e77cc0c8",
       "theorem_count": 77,
       "sync_state": "IN_SYNC"
     },

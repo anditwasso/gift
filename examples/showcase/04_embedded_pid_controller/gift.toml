@@ -1,0 +1,27 @@
+[package]
+name = "embedded_pid_controller"
+version = "1.0.0"
+edition = "2024"
+entry = "src/lib.gift"
+description = "Showcase 04: Pure Zone A #![no_std] zero-allocation embedded PID controller with std.interval bounds, anti-windup clamping, and actuator saturation invariants."
+license = "Apache-2.0"
+
+[dependencies]
+std = { version = "1.0.0" }
+
+[limits.core_m0]
+max_step_stack_bytes = 512
+max_step_fuel = 100_000
+max_scratch_bytes = 2_048
+max_call_depth = 16
+
+[limits.targets.embedded]
+ptr_bytes = 4
+thread_stack_bytes = 4_096
+max_step_stack_bytes = 512
+
+[limits.codec]
+zone_a_max_depth = 16
+zone_c_max_depth = 32
+max_payload_bytes = 4_096
+max_collection_len = 256

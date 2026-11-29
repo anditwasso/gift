@@ -1,0 +1,27 @@
+// Gift 0.1.0 Standard Library - std.http_link
+// RFC 8288 Web Linking and RFC 6570 URI Template bounded-depth validation.
+
+type LinkError =
+  | EmptyTargetUri
+  | EmptyRelation
+  | InvalidTemplateDepth(depth: Int, max_depth: Int)
+  | UnbalancedTemplateBraces
+  | InvalidLinkParam(name: Text)
+
+type WebLink(
+  target_uri: Text,
+  rel: Text,
+  title: Text,
+  media_type: Text,
+  hreflang: Text,
+)
+
+fn is_valid_template_depth(depth: Int, max_depth: Int) -> Bool {
+  depth >= 0 && max_depth >= 1 && depth <= max_depth
+}
+
+fn validate_web_link(link: WebLink) -> Outcome<WebLink, LinkError> {
+  check link.target_uri != "" else .EmptyTargetUri
+  check link.rel != "" else .EmptyRelation
+  Ok(link)
+}
