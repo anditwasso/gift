@@ -464,6 +464,7 @@ pub struct ControlPlaneServer {
     local_addr: SocketAddr,
     coordinator: Arc<ShutdownCoordinator>,
     handle: Option<JoinHandle<()>>,
+    accept_failure: Arc<Mutex<Option<String>>>,
 }
 
 impl ControlPlaneServer {
@@ -501,6 +502,8 @@ impl ControlPlaneServer {
         let read_timeout = limits.socket_read_timeout();
         let poll_interval = limits.poll_interval();
         let coord_clone = Arc::clone(&coordinator);
+        let accept_failure = Arc::new(Mutex::new(None::<String>));
+        let failure_slot = Arc::clone(&accept_failure);
         let handle = thread::spawn(move || {
             while !coord_clone.stop_accept.load(Ordering::Acquire) {
                 match listener.accept() {
@@ -508,10 +511,18 @@ impl ControlPlaneServer {
                         let _ =
                             handle_http_connection(stream, &coord_clone, &metrics, read_timeout);
                     }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    // A peer that aborts before `accept` completes is routine under concurrent
+                    // client load; the listener stays open and the next iteration serves the
+                    // remaining backlog. Only a non-transient accept error ends the loop.
+                    Err(err) if is_transient_accept_error(&err) => {
                         thread::sleep(poll_interval);
                     }
-                    Err(_) => break,
+                    Err(err) => {
+                        if let Ok(mut slot) = failure_slot.lock() {
+                            *slot = Some(format!("control-plane accept loop aborted: {err}"));
+                        }
+                        break;
+                    }
                 }
             }
         });
@@ -520,6 +531,7 @@ impl ControlPlaneServer {
             local_addr,
             coordinator,
             handle: Some(handle),
+            accept_failure,
         })
     }
 
@@ -527,12 +539,49 @@ impl ControlPlaneServer {
         self.local_addr
     }
 
-    pub fn stop(mut self) {
+    pub fn stop(mut self) -> OpsResult<()> {
         self.coordinator.stop_accept.store(true, Ordering::Release);
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
+        let mut panic_payload = None;
+        if let Some(h) = self.handle.take()
+            && let Err(payload) = h.join()
+        {
+            panic_payload = Some(
+                payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+                    .unwrap_or_else(|| "non-string panic payload".to_string()),
+            );
+        }
+        let failure = self
+            .accept_failure
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        match (panic_payload, failure) {
+            (None, None) => Ok(()),
+            (Some(panic), None) => Err(OpsError::Io {
+                context: format!("control-plane accept thread panicked: {panic}"),
+                source: std::io::Error::other("accept thread panic"),
+            }),
+            (_, Some(failure)) => Err(OpsError::Io {
+                context: failure,
+                source: std::io::Error::other("accept loop aborted"),
+            }),
         }
     }
+}
+
+/// Errors that a non-blocking listener may return while the service stays healthy.
+fn is_transient_accept_error(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::WouldBlock
+            | std::io::ErrorKind::Interrupted
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::TimedOut
+    )
 }
 
 fn handle_http_connection(
@@ -614,23 +663,14 @@ mod tests {
     use std::io::Read;
 
     fn http_get(addr: SocketAddr, path: &str) -> String {
-        // Connection retry: `ControlPlaneServer::spawn` binds its listener on a background thread
-        // and may not be ready immediately when returning; under heavy parallel test load, thread
-        // scheduling can stall for seconds. Use bounded backoff (30s cap) to eliminate timing flakes
-        // without relaxing any behavioral assertions: exceeding the budget still fails the test.
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        let mut s = loop {
-            match TcpStream::connect(addr) {
-                Ok(stream) => break stream,
-                Err(err) if std::time::Instant::now() < deadline => {
-                    let _ = err;
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(err) => {
-                    panic!("control plane {addr} did not start listening within 30s budget: {err}")
-                }
-            }
-        };
+        // `ControlPlaneServer::spawn_with_limits` binds the listener synchronously before it
+        // returns, so a connect that fails here is a real defect, not a readiness race: the
+        // accept loop has either died or the socket was closed. Fail immediately and keep the
+        // OS error kind in the message instead of masking it behind a retry budget.
+        let mut s = TcpStream::connect(addr)
+            .unwrap_or_else(|err| panic!("control plane {addr} is not connectable: {err}"));
+        s.set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("read timeout");
         let req = format!(
             "GET {path} HTTP/1.1
 Host: localhost
@@ -714,7 +754,9 @@ Connection: close
         assert_eq!(report.flushed_spans, 1);
         assert_eq!(exported, 1);
 
-        server.stop();
+        server
+            .stop()
+            .expect("accept thread must terminate without error");
     }
 
     #[test]

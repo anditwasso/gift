@@ -643,10 +643,10 @@ fn parse_label_block<'a>(
     }
 }
 
-fn parse_quoted_label_value<'a>(
-    input: &'a str,
+fn parse_quoted_label_value(
+    input: &str,
     line_no: usize,
-) -> Result<(String, &'a str), OpenMetricsError> {
+) -> Result<(String, &str), OpenMetricsError> {
     let mut out = String::new();
     let mut escaped = false;
     for (idx, ch) in input.char_indices() {
