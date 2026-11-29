@@ -14,6 +14,6 @@ mod tests;
 pub use pool::SmtWorkerPool;
 pub use protocol::{build_scoped_query_commands, build_session_prelude, parse_unsat_core_response};
 pub use types::{
-    MAX_SMT_SEXPR_BYTES, MAX_SMT_SEXPR_DEPTH, MarcoEnumResult, MarcoMusResult, NamedAssertion,
-    SmtPoolError, SmtQueryResult, SmtSolverKind, SmtWorkerConfig,
+    MAX_SMT_POOL_SIZE, MAX_SMT_SEXPR_BYTES, MAX_SMT_SEXPR_DEPTH, MarcoEnumResult, MarcoMusResult,
+    NamedAssertion, SmtPoolError, SmtQueryResult, SmtSolverKind, SmtWorkerConfig,
 };

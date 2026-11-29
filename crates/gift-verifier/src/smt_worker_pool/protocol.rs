@@ -5,8 +5,10 @@
 use std::io::{BufRead, Read};
 
 #[cfg(test)]
-use super::types::{MAX_SMT_SEXPR_BYTES, MAX_SMT_SEXPR_DEPTH};
-use super::types::{NamedAssertion, SmtPoolError, SmtSolverKind, SmtWorkerConfig};
+use super::types::MAX_SMT_SEXPR_BYTES;
+use super::types::{
+    MAX_SMT_SEXPR_DEPTH, NamedAssertion, SmtPoolError, SmtSolverKind, SmtWorkerConfig,
+};
 
 pub(super) const HANDSHAKE_TOKEN: &str = "GIFT_SMT_READY";
 pub(super) const POP_SYNC_TOKEN: &str = "GIFT_POP_OK";
@@ -280,7 +282,21 @@ pub(super) fn validate_external_unsat_core(
     assertions_non_empty: bool,
 ) -> Result<Vec<String>, SmtPoolError> {
     let trimmed = raw_core.trim();
-    if trimmed.is_empty() || trimmed.starts_with("(error") {
+    if trimmed.is_empty()
+        || trimmed.contains('\0')
+        || !trimmed.starts_with('(')
+        || !trimmed.ends_with(')')
+    {
+        return Err(SmtPoolError::ProtocolError(format!(
+            "solver returned invalid unsat-core response: {raw_core}"
+        )));
+    }
+    let inner = trimmed
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .map(str::trim)
+        .unwrap_or("");
+    if inner.split_whitespace().next() == Some("error") {
         return Err(SmtPoolError::ProtocolError(format!(
             "solver returned invalid unsat-core response: {raw_core}"
         )));
@@ -296,10 +312,40 @@ pub(super) fn validate_external_unsat_core(
 
 pub(super) fn validate_external_proof(raw_proof: &str) -> Result<String, SmtPoolError> {
     let trimmed = raw_proof.trim();
-    if trimmed.is_empty() || trimmed == "()" || trimmed.starts_with("(error") {
+    if trimmed.is_empty()
+        || trimmed.contains('\0')
+        || !trimmed.starts_with('(')
+        || !trimmed.ends_with(')')
+    {
         return Err(SmtPoolError::ProtocolError(format!(
             "solver returned empty or invalid proof response: {raw_proof}"
         )));
+    }
+    validate_smt_fragment(trimmed, true, "proof response", None, MAX_SMT_SEXPR_DEPTH)?;
+
+    let inner = trimmed
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .map(str::trim)
+        .unwrap_or("");
+    if inner.is_empty() {
+        return Err(SmtPoolError::ProtocolError(format!(
+            "solver returned empty proof list: {raw_proof}"
+        )));
+    }
+    let mut parts = inner.split_whitespace();
+    match (parts.next(), parts.next()) {
+        (None, _) | (Some("error"), _) => {
+            return Err(SmtPoolError::ProtocolError(format!(
+                "solver returned empty or error proof response: {raw_proof}"
+            )));
+        }
+        (Some("proof" | "unsat"), None) => {
+            return Err(SmtPoolError::ProtocolError(format!(
+                "solver returned empty-step proof wrapper: {raw_proof}"
+            )));
+        }
+        _ => {}
     }
     Ok(trimmed.to_owned())
 }

@@ -351,6 +351,19 @@ impl SubprocessWorker {
                 }
             }
             "unknown" => SmtQueryResult::Unknown("solver returned unknown".to_owned()),
+            "timeout" => {
+                self.terminate_and_reap();
+                return Err(SmtPoolError::Timeout {
+                    timeout_ms: self.cfg.timeout_ms,
+                    detail: "SMT solver reported timeout on check-sat".to_owned(),
+                });
+            }
+            other if other.starts_with("(error") => {
+                self.terminate_and_reap();
+                return Err(SmtPoolError::ProtocolError(format!(
+                    "solver returned error on check-sat: {other}"
+                )));
+            }
             other => SmtQueryResult::Unknown(format!("unexpected check-sat output: {other}")),
         };
 

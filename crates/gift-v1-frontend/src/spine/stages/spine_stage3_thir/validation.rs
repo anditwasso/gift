@@ -53,6 +53,12 @@ pub(super) fn reject_inferred_on_boundary(
                 reject_inferred_on_boundary(arg, span, context, diags);
             }
         }
+        Type::Fn { params, ret } => {
+            for param in params {
+                reject_inferred_on_boundary(param, span, context, diags);
+            }
+            reject_inferred_on_boundary(ret, span, context, diags);
+        }
         Type::Int | Type::Bool | Type::Named(_) => {}
     }
 }
@@ -560,6 +566,28 @@ pub(super) fn validate_ast_type(
                 );
             }
         }
+        Type::Fn { params, ret } => {
+            for param in params {
+                validate_ast_type(
+                    param,
+                    span,
+                    &format!("parameter type of `{}` in {context}", ty.to_gift_string()),
+                    record_table,
+                    enum_table,
+                    type_params,
+                    diags,
+                );
+            }
+            validate_ast_type(
+                ret,
+                span,
+                &format!("return type of `{}` in {context}", ty.to_gift_string()),
+                record_table,
+                enum_table,
+                type_params,
+                diags,
+            );
+        }
     }
 }
 
@@ -628,6 +656,10 @@ fn check_btree_key_ord(
                 ))
             }
         }
+        Type::Fn { .. } => Err(format!(
+            "function type `{}` does not implement deterministic `Ord`",
+            ty.to_gift_string()
+        )),
     }
 }
 

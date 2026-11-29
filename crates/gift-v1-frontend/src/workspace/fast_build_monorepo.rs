@@ -1627,6 +1627,542 @@ pub fn compute_gfi1_early_cutoff(
     }
 }
 
+
+// ============================================================================
+// Phase I: Cross-Process `GFI1` Incremental Cache & Fingerprint Verification
+// ============================================================================
+
+/// Canonical schema identifier for cross-process `GFI1` incremental build caches.
+pub const GFI1_CACHE_SCHEMA_V1: &str = "gift.incremental.cache.v1";
+
+/// Magic header for cross-process `GFI1` incremental cache envelopes.
+pub const GFI1_CACHE_MAGIC: [u8; 4] = *b"GFIC";
+
+/// Format version for cross-process `GFI1` incremental cache envelopes.
+pub const GFI1_CACHE_VERSION: u16 = 1;
+
+/// Domain separation prefix for cross-process cache fingerprints.
+pub const CROSS_PROCESS_FINGERPRINT_DOMAIN: &[u8] = b"gift.incremental.cross_process_fp.v1\0";
+
+/// Domain separation prefix for cross-process cache envelope integrity digests.
+pub const CROSS_PROCESS_ENVELOPE_DOMAIN: &[u8] = b"gift.incremental.envelope.v1\0";
+
+/// Fail-closed size ceiling (64 MiB) for reading a persisted incremental cache file.
+pub const MAX_INCREMENTAL_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Cross-process fingerprint binding a cached [`WorkspaceRlibPlan`] to its exact
+/// compiler toolchain, target triple, build profile, and workspace graph digest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrossProcessCacheFingerprint {
+    pub compiler_version: String,
+    pub target_triple: String,
+    pub profile_key: String,
+    pub workspace_graph_digest: String,
+    pub fingerprint_sha256_hex: String,
+}
+
+/// Persisted cross-process `GFI1` incremental cache envelope protected by a
+/// domain-separated SHA-256 integrity digest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrossProcessCacheEnvelope {
+    pub schema: String,
+    pub magic: [u8; 4],
+    pub version: u16,
+    pub fingerprint: CrossProcessCacheFingerprint,
+    pub plan: WorkspaceRlibPlan,
+    pub envelope_sha256_hex: String,
+}
+
+/// Errors encountered while reading, verifying, or writing a cross-process incremental cache.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CrossProcessCacheError {
+    IoFailure { detail: String },
+    CorruptEncoding { detail: String },
+    SchemaMismatch { expected: String, actual: String },
+    DigestMismatch { expected: String, actual: String },
+    FingerprintMismatch { reason: String },
+}
+
+impl fmt::Display for CrossProcessCacheError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::IoFailure { detail } => write!(f, "incremental cache I/O failure: {detail}"),
+            Self::CorruptEncoding { detail } => {
+                write!(f, "corrupt incremental cache payload: {detail}")
+            }
+            Self::SchemaMismatch { expected, actual } => write!(
+                f,
+                "incremental cache schema mismatch: expected `{expected}`, got `{actual}`"
+            ),
+            Self::DigestMismatch { expected, actual } => write!(
+                f,
+                "incremental cache digest mismatch: expected `{expected}`, got `{actual}`"
+            ),
+            Self::FingerprintMismatch { reason } => {
+                write!(f, "cross-process cache fingerprint mismatch: {reason}")
+            }
+        }
+    }
+}
+
+impl Error for CrossProcessCacheError {}
+
+/// Outcome of loading and verifying a persisted cross-process incremental cache.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CacheLoadOutcome {
+    /// Cache verified cleanly and matched the active cross-process fingerprint.
+    Hit {
+        plan: WorkspaceRlibPlan,
+        fingerprint: CrossProcessCacheFingerprint,
+    },
+    /// Cache was absent or belonged to a different compiler/target/profile.
+    Invalidated { reason: String },
+    /// Cache file was truncated, malformed, or tampered; caller must fall back to a cold rebuild.
+    RecoveredFromCorruption { reason: String },
+}
+
+/// Result of running a cross-process incremental `GFI1` early-cutoff plan against a cache path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrossProcessIncrementalResult {
+    pub plan: WorkspaceRlibPlan,
+    pub report: Gfi1EarlyCutoffReport,
+    pub cache_hit: bool,
+    pub recovered_from_corruption: bool,
+    pub invalidation_reason: Option<String>,
+    pub fingerprint: CrossProcessCacheFingerprint,
+}
+
+/// Computes a deterministic cross-process cache fingerprint over
+/// `(compiler_version, target_triple, profile_key, workspace_graph_digest)`.
+pub fn compute_cross_process_fingerprint(
+    compiler_version: &str,
+    target_triple: &str,
+    profile_key: &str,
+    workspace_graph_digest: &str,
+) -> Result<CrossProcessCacheFingerprint, FastBuildError> {
+    if compiler_version.trim().is_empty() {
+        return Err(FastBuildError::EmptyIdentifier {
+            field: "compiler_version".to_owned(),
+        });
+    }
+    if target_triple.trim().is_empty() {
+        return Err(FastBuildError::EmptyIdentifier {
+            field: "target_triple".to_owned(),
+        });
+    }
+    if profile_key.trim().is_empty() {
+        return Err(FastBuildError::EmptyIdentifier {
+            field: "profile_key".to_owned(),
+        });
+    }
+    if workspace_graph_digest.trim().is_empty() {
+        return Err(FastBuildError::EmptyIdentifier {
+            field: "workspace_graph_digest".to_owned(),
+        });
+    }
+
+    let mut buf = Vec::new();
+    push_len_prefixed(&mut buf, compiler_version.as_bytes());
+    push_len_prefixed(&mut buf, target_triple.as_bytes());
+    push_len_prefixed(&mut buf, profile_key.as_bytes());
+    push_len_prefixed(&mut buf, workspace_graph_digest.as_bytes());
+    let fingerprint_sha256_hex = sha256_hex(CROSS_PROCESS_FINGERPRINT_DOMAIN, &buf);
+
+    Ok(CrossProcessCacheFingerprint {
+        compiler_version: compiler_version.to_owned(),
+        target_triple: target_triple.to_owned(),
+        profile_key: profile_key.to_owned(),
+        workspace_graph_digest: workspace_graph_digest.to_owned(),
+        fingerprint_sha256_hex,
+    })
+}
+
+fn compute_envelope_digest(
+    schema: &str,
+    magic: [u8; 4],
+    version: u16,
+    fingerprint: &CrossProcessCacheFingerprint,
+    plan: &WorkspaceRlibPlan,
+) -> String {
+    let mut buf = Vec::new();
+    push_len_prefixed(&mut buf, schema.as_bytes());
+    buf.extend_from_slice(&magic);
+    buf.extend_from_slice(&version.to_le_bytes());
+    push_len_prefixed(&mut buf, fingerprint.compiler_version.as_bytes());
+    push_len_prefixed(&mut buf, fingerprint.target_triple.as_bytes());
+    push_len_prefixed(&mut buf, fingerprint.profile_key.as_bytes());
+    push_len_prefixed(&mut buf, fingerprint.workspace_graph_digest.as_bytes());
+    push_len_prefixed(&mut buf, fingerprint.fingerprint_sha256_hex.as_bytes());
+    push_len_prefixed(&mut buf, plan.workspace_graph_digest.as_bytes());
+    buf.extend_from_slice(&(plan.topo_order.len() as u64).to_le_bytes());
+    for pkg in &plan.topo_order {
+        push_len_prefixed(&mut buf, pkg.as_bytes());
+    }
+    buf.extend_from_slice(&(plan.packages.len() as u64).to_le_bytes());
+    for (pkg_name, art) in &plan.packages {
+        push_len_prefixed(&mut buf, pkg_name.as_bytes());
+        push_len_prefixed(&mut buf, art.rlib_rel_path.as_bytes());
+        push_len_prefixed(&mut buf, art.gfi1_rel_path.as_bytes());
+        buf.extend_from_slice(&(art.direct_deps.len() as u64).to_le_bytes());
+        for dep in &art.direct_deps {
+            push_len_prefixed(&mut buf, dep.as_bytes());
+        }
+        buf.extend_from_slice(&art.gfi1_stub.magic);
+        buf.extend_from_slice(&art.gfi1_stub.version.to_le_bytes());
+        push_len_prefixed(&mut buf, art.gfi1_stub.package_name.as_bytes());
+        push_len_prefixed(&mut buf, art.gfi1_stub.pub_signatures_hash.as_bytes());
+        push_len_prefixed(&mut buf, art.gfi1_stub.pub_types_hash.as_bytes());
+        push_len_prefixed(&mut buf, art.gfi1_stub.pub_effects_hash.as_bytes());
+        push_len_prefixed(&mut buf, art.gfi1_stub.pub_contracts_hash.as_bytes());
+        push_len_prefixed(&mut buf, art.gfi1_stub.gfi1_interface_hash_hex.as_bytes());
+        push_len_prefixed(&mut buf, art.gfi1_stub.private_body_hash_hex.as_bytes());
+    }
+    sha256_hex(CROSS_PROCESS_ENVELOPE_DOMAIN, &buf)
+}
+
+/// Builds a signed [`CrossProcessCacheEnvelope`] for `plan`.
+pub fn build_cross_process_cache_envelope(
+    compiler_version: &str,
+    target_triple: &str,
+    profile_key: &str,
+    plan: WorkspaceRlibPlan,
+) -> Result<CrossProcessCacheEnvelope, FastBuildError> {
+    let fingerprint = compute_cross_process_fingerprint(
+        compiler_version,
+        target_triple,
+        profile_key,
+        &plan.workspace_graph_digest,
+    )?;
+    let envelope_sha256_hex = compute_envelope_digest(
+        GFI1_CACHE_SCHEMA_V1,
+        GFI1_CACHE_MAGIC,
+        GFI1_CACHE_VERSION,
+        &fingerprint,
+        &plan,
+    );
+    Ok(CrossProcessCacheEnvelope {
+        schema: GFI1_CACHE_SCHEMA_V1.to_owned(),
+        magic: GFI1_CACHE_MAGIC,
+        version: GFI1_CACHE_VERSION,
+        fingerprint,
+        plan,
+        envelope_sha256_hex,
+    })
+}
+
+/// Strictly decodes and verifies a persisted [`CrossProcessCacheEnvelope`] byte slice.
+///
+/// Rejects malformed JSON, bad magic/version/schema, structural DAG mismatches,
+/// tampered `GFI1` stubs, tampered digests, and mismatched cross-process fingerprints.
+pub fn verify_cross_process_cache_bytes(
+    bytes: &[u8],
+    expected_compiler_version: &str,
+    expected_target_triple: &str,
+    expected_profile_key: &str,
+) -> Result<CrossProcessCacheEnvelope, CrossProcessCacheError> {
+    let envelope: CrossProcessCacheEnvelope =
+        serde_json::from_slice(bytes).map_err(|err| CrossProcessCacheError::CorruptEncoding {
+            detail: format!("failed to parse cache JSON: {err}"),
+        })?;
+
+    if envelope.magic != GFI1_CACHE_MAGIC {
+        return Err(CrossProcessCacheError::CorruptEncoding {
+            detail: "invalid GFIC cache magic header".to_owned(),
+        });
+    }
+    if envelope.version != GFI1_CACHE_VERSION {
+        return Err(CrossProcessCacheError::SchemaMismatch {
+            expected: format!("v{GFI1_CACHE_VERSION}"),
+            actual: format!("v{}", envelope.version),
+        });
+    }
+    if envelope.schema != GFI1_CACHE_SCHEMA_V1 {
+        return Err(CrossProcessCacheError::SchemaMismatch {
+            expected: GFI1_CACHE_SCHEMA_V1.to_owned(),
+            actual: envelope.schema,
+        });
+    }
+    if envelope.plan.topo_order.len() != envelope.plan.packages.len() {
+        return Err(CrossProcessCacheError::CorruptEncoding {
+            detail: "topo_order length does not match packages map".to_owned(),
+        });
+    }
+
+    let mut graph_buf = Vec::new();
+    for pkg_name in &envelope.plan.topo_order {
+        let Some(art) = envelope.plan.packages.get(pkg_name) else {
+            return Err(CrossProcessCacheError::CorruptEncoding {
+                detail: format!("topo_order references missing package `{pkg_name}`"),
+            });
+        };
+        if art.package_name != *pkg_name
+            || art.gfi1_stub.package_name != *pkg_name
+            || art.gfi1_stub.magic != GFI1_STUB_MAGIC
+            || art.gfi1_stub.version != GFI1_STUB_VERSION
+        {
+            return Err(CrossProcessCacheError::CorruptEncoding {
+                detail: format!("invalid GFI1 stub metadata for package `{pkg_name}`"),
+            });
+        }
+        push_len_prefixed(&mut graph_buf, pkg_name.as_bytes());
+        push_len_prefixed(&mut graph_buf, art.gfi1_stub.gfi1_interface_hash_hex.as_bytes());
+        push_len_prefixed(&mut graph_buf, art.gfi1_stub.private_body_hash_hex.as_bytes());
+    }
+    let expected_graph_digest = sha256_hex(WORKSPACE_RLIB_GRAPH_DOMAIN, &graph_buf);
+    if envelope.plan.workspace_graph_digest != expected_graph_digest
+        || envelope.fingerprint.workspace_graph_digest != expected_graph_digest
+    {
+        return Err(CrossProcessCacheError::DigestMismatch {
+            expected: expected_graph_digest,
+            actual: envelope.plan.workspace_graph_digest,
+        });
+    }
+
+    let recomputed_fp = compute_cross_process_fingerprint(
+        &envelope.fingerprint.compiler_version,
+        &envelope.fingerprint.target_triple,
+        &envelope.fingerprint.profile_key,
+        &envelope.fingerprint.workspace_graph_digest,
+    )
+    .map_err(|err| CrossProcessCacheError::CorruptEncoding {
+        detail: err.to_string(),
+    })?;
+    if recomputed_fp.fingerprint_sha256_hex != envelope.fingerprint.fingerprint_sha256_hex {
+        return Err(CrossProcessCacheError::DigestMismatch {
+            expected: recomputed_fp.fingerprint_sha256_hex,
+            actual: envelope.fingerprint.fingerprint_sha256_hex,
+        });
+    }
+
+    let expected_env_digest = compute_envelope_digest(
+        &envelope.schema,
+        envelope.magic,
+        envelope.version,
+        &envelope.fingerprint,
+        &envelope.plan,
+    );
+    if expected_env_digest != envelope.envelope_sha256_hex {
+        return Err(CrossProcessCacheError::DigestMismatch {
+            expected: expected_env_digest,
+            actual: envelope.envelope_sha256_hex,
+        });
+    }
+
+    if envelope.fingerprint.compiler_version != expected_compiler_version {
+        return Err(CrossProcessCacheError::FingerprintMismatch {
+            reason: format!(
+                "compiler_version changed (`{}` -> `{expected_compiler_version}`)",
+                envelope.fingerprint.compiler_version
+            ),
+        });
+    }
+    if envelope.fingerprint.target_triple != expected_target_triple {
+        return Err(CrossProcessCacheError::FingerprintMismatch {
+            reason: format!(
+                "target_triple changed (`{}` -> `{expected_target_triple}`)",
+                envelope.fingerprint.target_triple
+            ),
+        });
+    }
+    if envelope.fingerprint.profile_key != expected_profile_key {
+        return Err(CrossProcessCacheError::FingerprintMismatch {
+            reason: format!(
+                "profile_key changed (`{}` -> `{expected_profile_key}`)",
+                envelope.fingerprint.profile_key
+            ),
+        });
+    }
+
+    Ok(envelope)
+}
+
+/// Atomically persists a signed [`CrossProcessCacheEnvelope`] to `cache_path`
+/// via sibling temp-file write + rename so interrupted processes never leave partial caches.
+pub fn save_cross_process_cache_atomic(
+    cache_path: &std::path::Path,
+    compiler_version: &str,
+    target_triple: &str,
+    profile_key: &str,
+    plan: &WorkspaceRlibPlan,
+) -> Result<CrossProcessCacheEnvelope, CrossProcessCacheError> {
+    let envelope = build_cross_process_cache_envelope(
+        compiler_version,
+        target_triple,
+        profile_key,
+        plan.clone(),
+    )
+    .map_err(|err| CrossProcessCacheError::CorruptEncoding {
+        detail: err.to_string(),
+    })?;
+
+    let payload = serde_json::to_vec(&envelope).map_err(|err| {
+        CrossProcessCacheError::CorruptEncoding {
+            detail: format!("failed to serialize cache envelope: {err}"),
+        }
+    })?;
+
+    if let Some(parent) = cache_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|err| CrossProcessCacheError::IoFailure {
+            detail: format!("failed to create cache dir `{}`: {err}", parent.display()),
+        })?;
+    }
+
+    let file_name = cache_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("gfi1_cache.json");
+    let tmp_path = cache_path.with_file_name(format!("{file_name}.tmp.{}", std::process::id()));
+    std::fs::write(&tmp_path, &payload).map_err(|err| CrossProcessCacheError::IoFailure {
+        detail: format!("failed to write temp cache `{}`: {err}", tmp_path.display()),
+    })?;
+    if let Err(err) = std::fs::rename(&tmp_path, cache_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(CrossProcessCacheError::IoFailure {
+            detail: format!(
+                "failed to atomically replace cache `{}`: {err}",
+                cache_path.display()
+            ),
+        });
+    }
+
+    Ok(envelope)
+}
+
+/// Loads and verifies `cache_path`, classifying missing/mismatched caches as
+/// [`CacheLoadOutcome::Invalidated`] and truncated/tampered caches as
+/// [`CacheLoadOutcome::RecoveredFromCorruption`] without panicking.
+#[must_use]
+pub fn load_cross_process_cache_or_recover(
+    cache_path: &std::path::Path,
+    expected_compiler_version: &str,
+    expected_target_triple: &str,
+    expected_profile_key: &str,
+) -> CacheLoadOutcome {
+    let meta = match std::fs::metadata(cache_path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return CacheLoadOutcome::Invalidated {
+                reason: "cold cache: no persisted cache file".to_owned(),
+            };
+        }
+        Err(err) => {
+            return CacheLoadOutcome::RecoveredFromCorruption {
+                reason: format!("failed to stat cache file: {err}"),
+            };
+        }
+    };
+    if !meta.is_file() || meta.len() > MAX_INCREMENTAL_CACHE_BYTES {
+        return CacheLoadOutcome::RecoveredFromCorruption {
+            reason: format!(
+                "cache file invalid or exceeds {MAX_INCREMENTAL_CACHE_BYTES}-byte limit"
+            ),
+        };
+    }
+
+    let bytes = match std::fs::read(cache_path) {
+        Ok(b) => b,
+        Err(err) => {
+            return CacheLoadOutcome::RecoveredFromCorruption {
+                reason: format!("failed to read cache file: {err}"),
+            };
+        }
+    };
+
+    match verify_cross_process_cache_bytes(
+        &bytes,
+        expected_compiler_version,
+        expected_target_triple,
+        expected_profile_key,
+    ) {
+        Ok(env) => CacheLoadOutcome::Hit {
+            plan: env.plan,
+            fingerprint: env.fingerprint,
+        },
+        Err(CrossProcessCacheError::FingerprintMismatch { reason }) => {
+            CacheLoadOutcome::Invalidated { reason }
+        }
+        Err(other) => CacheLoadOutcome::RecoveredFromCorruption {
+            reason: other.to_string(),
+        },
+    }
+}
+
+/// Executes an end-to-end cross-process incremental `GFI1` early-cutoff plan:
+/// loads/verifies the persisted cache at `cache_path`, computes `GFI1` early-cutoff
+/// decisions (or falls back cleanly to a cold build on invalidation/corruption),
+/// and atomically updates `cache_path` with the latest verified snapshot.
+pub fn plan_incremental_cross_process(
+    cache_path: &std::path::Path,
+    compiler_version: &str,
+    target_triple: &str,
+    profile_key: &str,
+    packages: &BTreeMap<String, PackageSourceUnit>,
+) -> Result<CrossProcessIncrementalResult, FastBuildError> {
+    let current = plan_workspace_rlib_emission(packages)?;
+    let fingerprint = compute_cross_process_fingerprint(
+        compiler_version,
+        target_triple,
+        profile_key,
+        &current.workspace_graph_digest,
+    )?;
+
+    let (report, cache_hit, recovered_from_corruption, invalidation_reason, needs_persist) =
+        match load_cross_process_cache_or_recover(
+            cache_path,
+            compiler_version,
+            target_triple,
+            profile_key,
+        ) {
+            CacheLoadOutcome::Hit { plan: previous, .. } => {
+                let cutoff = compute_gfi1_early_cutoff(&previous, &current);
+                let changed = previous.workspace_graph_digest != current.workspace_graph_digest;
+                (cutoff, true, false, None, changed)
+            }
+            CacheLoadOutcome::Invalidated { reason } => {
+                let all_pkgs: BTreeSet<String> = current.packages.keys().cloned().collect();
+                let cold = Gfi1EarlyCutoffReport {
+                    rebuilt_packages: all_pkgs.clone(),
+                    early_cutoff_skipped_packages: BTreeSet::new(),
+                    unchanged_packages: BTreeSet::new(),
+                    interface_changed_packages: all_pkgs,
+                    private_only_changed_packages: BTreeSet::new(),
+                };
+                (cold, false, false, Some(reason), true)
+            }
+            CacheLoadOutcome::RecoveredFromCorruption { reason } => {
+                let all_pkgs: BTreeSet<String> = current.packages.keys().cloned().collect();
+                let cold = Gfi1EarlyCutoffReport {
+                    rebuilt_packages: all_pkgs.clone(),
+                    early_cutoff_skipped_packages: BTreeSet::new(),
+                    unchanged_packages: BTreeSet::new(),
+                    interface_changed_packages: all_pkgs,
+                    private_only_changed_packages: BTreeSet::new(),
+                };
+                (cold, false, true, Some(reason), true)
+            }
+        };
+
+    if needs_persist {
+        let _ = save_cross_process_cache_atomic(
+            cache_path,
+            compiler_version,
+            target_triple,
+            profile_key,
+            &current,
+        );
+    }
+
+    Ok(CrossProcessIncrementalResult {
+        plan: current,
+        report,
+        cache_hit,
+        recovered_from_corruption,
+        invalidation_reason,
+        fingerprint,
+    })
+}
 // ============================================================================
 // Unit Tests (#39–#42)
 // ============================================================================
@@ -1981,5 +2517,322 @@ mod tests {
         );
         let err = plan_workspace_rlib_emission(&cyclic).expect_err("must reject cycle");
         assert!(matches!(err, FastBuildError::CyclicPackageGraph { .. }));
+    }
+
+    #[test]
+    fn cross_process_cache_hit_early_cutoff_invalidation_and_corruption_recovery() {
+        let cache_dir = std::env::temp_dir().join(format!(
+            "gift_gfi1_xproc_cache_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        let cache_path = cache_dir.join("gfi1_cache.json");
+
+        let mut ws = BTreeMap::new();
+        ws.insert(
+            "pkg_core".to_owned(),
+            make_pkg("pkg_core", &[], "fn compute(x: i64) -> i64", "x + 1"),
+        );
+        ws.insert(
+            "pkg_domain".to_owned(),
+            make_pkg(
+                "pkg_domain",
+                &["pkg_core"],
+                "fn compute(x: i64) -> i64",
+                "core(x) * 2",
+            ),
+        );
+        ws.insert(
+            "pkg_app".to_owned(),
+            make_pkg(
+                "pkg_app",
+                &["pkg_domain"],
+                "fn compute(x: i64) -> i64",
+                "domain(x)",
+            ),
+        );
+        ws.insert(
+            "pkg_util".to_owned(),
+            make_pkg("pkg_util", &[], "fn compute(x: i64) -> i64", "x"),
+        );
+
+        let compiler = "giftc 0.1.0 (rustc 1.100.0)";
+        let target = "x86_64-unknown-linux-gnu";
+        let profile = "dev-fast";
+
+        // 1. Cold build: cache miss, rebuilds all 4 packages and persists envelope atomically.
+        let r1 = plan_incremental_cross_process(&cache_path, compiler, target, profile, &ws)
+            .expect("cold build");
+        assert!(!r1.cache_hit);
+        assert!(!r1.recovered_from_corruption);
+        assert_eq!(r1.report.rebuilt_packages.len(), 4);
+        assert!(cache_path.is_file());
+
+        // 2. Warm cross-process no-op build: full cache hit, 0 rebuilds.
+        let r2 = plan_incremental_cross_process(&cache_path, compiler, target, profile, &ws)
+            .expect("warm no-op");
+        assert!(r2.cache_hit);
+        assert!(!r2.recovered_from_corruption);
+        assert!(r2.report.rebuilt_packages.is_empty());
+        assert_eq!(r2.report.unchanged_packages.len(), 4);
+
+        // 3. Private-body edit in pkg_core: GFI1 early cutoff skips pkg_domain & pkg_app.
+        let mut ws_priv = ws.clone();
+        ws_priv.insert(
+            "pkg_core".to_owned(),
+            make_pkg("pkg_core", &[], "fn compute(x: i64) -> i64", "x + 2"),
+        );
+        let r3 = plan_incremental_cross_process(&cache_path, compiler, target, profile, &ws_priv)
+            .expect("private body edit");
+        assert!(r3.cache_hit);
+        assert_eq!(
+            r3.report.rebuilt_packages,
+            BTreeSet::from(["pkg_core".to_owned()])
+        );
+        assert_eq!(
+            r3.report.early_cutoff_skipped_packages,
+            BTreeSet::from(["pkg_domain".to_owned(), "pkg_app".to_owned()])
+        );
+        assert_eq!(
+            r3.report.unchanged_packages,
+            BTreeSet::from(["pkg_util".to_owned()])
+        );
+
+        // 4. Cross-process toolchain/profile fingerprint change invalidates cache cleanly.
+        let r4 = plan_incremental_cross_process(
+            &cache_path,
+            "giftc 0.2.0 (rustc 1.101.0)",
+            target,
+            profile,
+            &ws_priv,
+        )
+        .expect("toolchain bump");
+        assert!(!r4.cache_hit);
+        assert!(!r4.recovered_from_corruption);
+        assert!(
+            r4.invalidation_reason
+                .as_deref()
+                .is_some_and(|s| s.contains("compiler_version"))
+        );
+        assert_eq!(r4.report.rebuilt_packages.len(), 4);
+
+        // 5. Truncated/corrupted cache file recovers cleanly without panicking and heals cache.
+        std::fs::write(&cache_path, b"{\"schema\":\"gift.incremental.cache.v1\",TRUNCATED")
+            .expect("write truncated cache");
+        let r5 = plan_incremental_cross_process(
+            &cache_path,
+            "giftc 0.2.0 (rustc 1.101.0)",
+            target,
+            profile,
+            &ws_priv,
+        )
+        .expect("corrupt cache recovery");
+        assert!(!r5.cache_hit);
+        assert!(r5.recovered_from_corruption);
+        assert_eq!(r5.report.rebuilt_packages.len(), 4);
+
+        // 6. Tampered digest in otherwise valid JSON also triggers fail-closed recovery.
+        let mut raw_env: CrossProcessCacheEnvelope =
+            serde_json::from_slice(&std::fs::read(&cache_path).expect("read healed cache"))
+                .expect("decode healed cache");
+        raw_env.envelope_sha256_hex = "0".repeat(64);
+        std::fs::write(
+            &cache_path,
+            serde_json::to_vec(&raw_env).expect("serialize tampered cache"),
+        )
+        .expect("write tampered cache");
+        let r6 = plan_incremental_cross_process(
+            &cache_path,
+            "giftc 0.2.0 (rustc 1.101.0)",
+            target,
+            profile,
+            &ws_priv,
+        )
+        .expect("tampered digest recovery");
+        assert!(!r6.cache_hit);
+        assert!(r6.recovered_from_corruption);
+
+        // 7. Subsequent run hits the healed cache cleanly.
+        let r7 = plan_incremental_cross_process(
+            &cache_path,
+            "giftc 0.2.0 (rustc 1.101.0)",
+            target,
+            profile,
+            &ws_priv,
+        )
+        .expect("post-recovery warm hit");
+        assert!(r7.cache_hit);
+        assert!(!r7.recovered_from_corruption);
+        assert!(r7.report.rebuilt_packages.is_empty());
+
+        let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
+    #[test]
+    #[ignore = "100K LOC synthetic workspace incremental benchmark (Phase I)"]
+    fn bench_100k_loc_synthetic_workspace_incremental_gfi1_early_cutoff() {
+        use std::time::Instant;
+
+        // Synthesize a deterministic 200-package, 4-tier layered DAG (~500 LOC/pkg => >= 100,000 LOC):
+        //   tier 0 (core_000..049) -> tier 1 (domain_000..049) -> tier 2 (service_000..049) -> tier 3 (app_000..049)
+        const TIER_SIZE: usize = 50;
+        const LINES_PER_PKG: usize = 500;
+        let mut workspace: BTreeMap<String, PackageSourceUnit> = BTreeMap::new();
+        let mut total_loc: usize = 0;
+
+        let make_synthetic_body = |seed: usize, salt: usize| -> String {
+            let mut body = String::with_capacity(LINES_PER_PKG * 36);
+            for line_idx in 0..LINES_PER_PKG {
+                let _ = writeln!(
+                    body,
+                    "  bind acc_{line_idx} = x + {}",
+                    seed.saturating_mul(1000)
+                        .saturating_add(line_idx)
+                        .saturating_add(salt)
+                );
+            }
+            body
+        };
+
+        for i in 0..TIER_SIZE {
+            let core_name = format!("pkg_core_{i:03}");
+            let body = make_synthetic_body(i, 0);
+            total_loc = total_loc.saturating_add(body.lines().count());
+            workspace.insert(
+                core_name.clone(),
+                make_pkg(&core_name, &[], "fn compute(x: i64) -> i64", &body),
+            );
+        }
+        for i in 0..TIER_SIZE {
+            let dom_name = format!("pkg_domain_{i:03}");
+            let dep = format!("pkg_core_{i:03}");
+            let body = make_synthetic_body(100 + i, 0);
+            total_loc = total_loc.saturating_add(body.lines().count());
+            workspace.insert(
+                dom_name.clone(),
+                make_pkg(&dom_name, &[&dep], "fn compute(x: i64) -> i64", &body),
+            );
+        }
+        for i in 0..TIER_SIZE {
+            let svc_name = format!("pkg_service_{i:03}");
+            let dep = format!("pkg_domain_{i:03}");
+            let body = make_synthetic_body(200 + i, 0);
+            total_loc = total_loc.saturating_add(body.lines().count());
+            workspace.insert(
+                svc_name.clone(),
+                make_pkg(&svc_name, &[&dep], "fn compute(x: i64) -> i64", &body),
+            );
+        }
+        for i in 0..TIER_SIZE {
+            let app_name = format!("pkg_app_{i:03}");
+            let dep = format!("pkg_service_{i:03}");
+            let body = make_synthetic_body(300 + i, 0);
+            total_loc = total_loc.saturating_add(body.lines().count());
+            workspace.insert(
+                app_name.clone(),
+                make_pkg(&app_name, &[&dep], "fn compute(x: i64) -> i64", &body),
+            );
+        }
+
+        assert!(
+            total_loc >= 100_000,
+            "synthetic workspace must be >= 100K LOC, got {total_loc}"
+        );
+        assert_eq!(workspace.len(), TIER_SIZE * 4);
+
+        let cache_dir = std::env::temp_dir().join(format!(
+            "gift_bench_100k_loc_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        let cache_path = cache_dir.join("gfi1_100k_cache.json");
+
+        let compiler = "giftc 0.1.0 (rustc 1.100.0)";
+        let target = "x86_64-unknown-linux-gnu";
+        let profile = "dev-fast";
+
+        // 1. Cold build across 100K LOC workspace.
+        let t_cold = Instant::now();
+        let cold = plan_incremental_cross_process(&cache_path, compiler, target, profile, &workspace)
+            .expect("100K LOC cold build");
+        let cold_ms = t_cold.elapsed().as_millis();
+        assert!(!cold.cache_hit);
+        assert_eq!(cold.report.rebuilt_packages.len(), 200);
+
+        // 2. Warm cross-process no-op rebuild.
+        let t_noop = Instant::now();
+        let noop = plan_incremental_cross_process(&cache_path, compiler, target, profile, &workspace)
+            .expect("100K LOC warm no-op");
+        let noop_ms = t_noop.elapsed().as_millis();
+        assert!(noop.cache_hit);
+        assert!(noop.report.rebuilt_packages.is_empty());
+        assert_eq!(noop.report.unchanged_packages.len(), 200);
+
+        // 3. Single private-body edit in pkg_core_000 -> O(1) rebuild via GFI1 early cutoff.
+        let mut edited_priv = workspace.clone();
+        let new_body = make_synthetic_body(0, 7);
+        edited_priv.insert(
+            "pkg_core_000".to_owned(),
+            make_pkg("pkg_core_000", &[], "fn compute(x: i64) -> i64", &new_body),
+        );
+        let t_cutoff = Instant::now();
+        let cutoff =
+            plan_incremental_cross_process(&cache_path, compiler, target, profile, &edited_priv)
+                .expect("100K LOC private-body edit");
+        let cutoff_ms = t_cutoff.elapsed().as_millis();
+        assert!(cutoff.cache_hit);
+        assert_eq!(
+            cutoff.report.rebuilt_packages,
+            BTreeSet::from(["pkg_core_000".to_owned()])
+        );
+        assert_eq!(
+            cutoff.report.early_cutoff_skipped_packages,
+            BTreeSet::from([
+                "pkg_domain_000".to_owned(),
+                "pkg_service_000".to_owned(),
+                "pkg_app_000".to_owned(),
+            ])
+        );
+        assert_eq!(cutoff.report.unchanged_packages.len(), 196);
+
+        // 4. Single public-signature edit in pkg_core_000 -> rebuilds only its 4-pkg chain.
+        let mut edited_iface = edited_priv;
+        edited_iface.insert(
+            "pkg_core_000".to_owned(),
+            make_pkg("pkg_core_000", &[], "fn compute(x: u64) -> u64", &new_body),
+        );
+        let t_iface = Instant::now();
+        let iface =
+            plan_incremental_cross_process(&cache_path, compiler, target, profile, &edited_iface)
+                .expect("100K LOC public-interface edit");
+        let iface_ms = t_iface.elapsed().as_millis();
+        assert!(iface.cache_hit);
+        assert_eq!(
+            iface.report.rebuilt_packages,
+            BTreeSet::from([
+                "pkg_core_000".to_owned(),
+                "pkg_domain_000".to_owned(),
+                "pkg_service_000".to_owned(),
+                "pkg_app_000".to_owned(),
+            ])
+        );
+        assert!(iface.report.early_cutoff_skipped_packages.is_empty());
+        assert_eq!(iface.report.unchanged_packages.len(), 196);
+
+        // 5. Corrupt cache recovery on 100K LOC workspace.
+        std::fs::write(&cache_path, b"corrupted-100k-cache").expect("corrupt cache");
+        let rec =
+            plan_incremental_cross_process(&cache_path, compiler, target, profile, &edited_iface)
+                .expect("100K LOC corrupt recovery");
+        assert!(!rec.cache_hit);
+        assert!(rec.recovered_from_corruption);
+        assert_eq!(rec.report.rebuilt_packages.len(), 200);
+
+        eprintln!(
+            "100K LOC GFI1 benchmark: loc={total_loc} pkgs={} cold_ms={cold_ms} noop_ms={noop_ms} early_cutoff_ms={cutoff_ms} iface_edit_ms={iface_ms}",
+            edited_iface.len()
+        );
+
+        let _ = std::fs::remove_dir_all(&cache_dir);
     }
 }

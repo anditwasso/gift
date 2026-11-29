@@ -577,6 +577,8 @@ fn parse_inference_step(items: &[SExpr<'_>]) -> Result<AletheStep, AletheError> 
     let mut rule: Option<AletheRule> = None;
     let mut premises = Vec::new();
     let mut args = Vec::new();
+    let mut saw_premises = false;
+    let mut saw_args = false;
 
     let mut idx = 3usize;
     while idx < items.len() {
@@ -589,12 +591,29 @@ fn parse_inference_step(items: &[SExpr<'_>]) -> Result<AletheStep, AletheError> 
             .ok_or_else(|| AletheError::SyntaxError(format!("missing value for {key}")))?;
         match key {
             ":rule" => {
+                if rule.is_some() {
+                    return Err(AletheError::SyntaxError(
+                        "duplicate :rule attribute in step".to_owned(),
+                    ));
+                }
                 let rule_name = val.as_atom().ok_or_else(|| {
                     AletheError::SyntaxError(":rule value must be an atom".to_owned())
                 })?;
-                rule = Some(AletheRule::parse(rule_name)?);
+                let parsed_rule = AletheRule::parse(rule_name)?;
+                if parsed_rule == AletheRule::Assume {
+                    return Err(AletheError::SyntaxError(
+                        "step command must not use :rule assume".to_owned(),
+                    ));
+                }
+                rule = Some(parsed_rule);
             }
             ":premises" => {
+                if saw_premises {
+                    return Err(AletheError::SyntaxError(
+                        "duplicate :premises attribute in step".to_owned(),
+                    ));
+                }
+                saw_premises = true;
                 let plist = val.as_list().ok_or_else(|| {
                     AletheError::SyntaxError(":premises value must be a list".to_owned())
                 })?;
@@ -607,6 +626,12 @@ fn parse_inference_step(items: &[SExpr<'_>]) -> Result<AletheStep, AletheError> 
                 }
             }
             ":args" => {
+                if saw_args {
+                    return Err(AletheError::SyntaxError(
+                        "duplicate :args attribute in step".to_owned(),
+                    ));
+                }
+                saw_args = true;
                 let alist = val.as_list().ok_or_else(|| {
                     AletheError::SyntaxError(":args value must be a list".to_owned())
                 })?;
@@ -828,6 +853,202 @@ fn is_arithmetic_comparison(lit: &str) -> bool {
         && rhs != "false"
         && is_balanced_single_sexpr(lhs)
         && is_balanced_single_sexpr(rhs)
+}
+
+#[derive(Debug, Clone, Default)]
+struct LinearForm {
+    coeffs: BTreeMap<String, i128>,
+    constant: i128,
+}
+
+impl LinearForm {
+    fn add_scaled(&mut self, other: &Self, scale: i128) -> Option<()> {
+        for (var, &c) in &other.coeffs {
+            let scaled = c.checked_mul(scale)?;
+            let entry = self.coeffs.entry(var.clone()).or_insert(0);
+            *entry = entry.checked_add(scaled)?;
+        }
+        let scaled_const = other.constant.checked_mul(scale)?;
+        self.constant = self.constant.checked_add(scaled_const)?;
+        Some(())
+    }
+
+    #[inline]
+    fn is_positive_contradiction(&self) -> bool {
+        self.constant > 0 && self.coeffs.values().all(|&c| c == 0)
+    }
+}
+
+enum ParsedLinearConstraint {
+    Le(LinearForm),
+    Eq(LinearForm),
+}
+
+fn parse_linear_expr(expr: &str, depth: usize) -> Option<LinearForm> {
+    if depth > MAX_SEXPR_DEPTH {
+        return None;
+    }
+    let s = expr.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(val) = s.parse::<i128>() {
+        return Some(LinearForm {
+            coeffs: BTreeMap::new(),
+            constant: val,
+        });
+    }
+    if let Some(parts) = split_sexpr_list(s) {
+        return match parts.as_slice() {
+            ["+", rest @ ..] if !rest.is_empty() => {
+                let mut acc = LinearForm::default();
+                for item in rest {
+                    let term = parse_linear_expr(item, depth + 1)?;
+                    acc.add_scaled(&term, 1)?;
+                }
+                Some(acc)
+            }
+            ["-", arg] => {
+                let inner = parse_linear_expr(arg, depth + 1)?;
+                let mut acc = LinearForm::default();
+                acc.add_scaled(&inner, -1)?;
+                Some(acc)
+            }
+            ["-", first, rest @ ..] if !rest.is_empty() => {
+                let mut acc = parse_linear_expr(first, depth + 1)?;
+                for item in rest {
+                    let rhs = parse_linear_expr(item, depth + 1)?;
+                    acc.add_scaled(&rhs, -1)?;
+                }
+                Some(acc)
+            }
+            ["*", a, b] => {
+                let fa = parse_linear_expr(a, depth + 1)?;
+                let fb = parse_linear_expr(b, depth + 1)?;
+                if fa.coeffs.is_empty() {
+                    let mut acc = LinearForm::default();
+                    acc.add_scaled(&fb, fa.constant)?;
+                    Some(acc)
+                } else if fb.coeffs.is_empty() {
+                    let mut acc = LinearForm::default();
+                    acc.add_scaled(&fa, fb.constant)?;
+                    Some(acc)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+    }
+    if s == "true" || s == "false" || !is_balanced_single_sexpr(s) {
+        return None;
+    }
+    let mut coeffs = BTreeMap::new();
+    coeffs.insert(s.to_owned(), 1);
+    Some(LinearForm {
+        coeffs,
+        constant: 0,
+    })
+}
+
+fn parse_linear_comparison(lit: &str) -> Option<ParsedLinearConstraint> {
+    let mut cur = lit.trim();
+    let mut negated = false;
+    while let Some(inner) = strip_not(cur) {
+        cur = inner;
+        negated = !negated;
+    }
+    let parts = split_sexpr_list(cur)?;
+    let [op, lhs_s, rhs_s] = parts.as_slice() else {
+        return None;
+    };
+    let lhs = parse_linear_expr(lhs_s, 0)?;
+    let rhs = parse_linear_expr(rhs_s, 0)?;
+    let mut diff = lhs.clone();
+    diff.add_scaled(&rhs, -1)?;
+    let mut rev = rhs;
+    rev.add_scaled(&lhs, -1)?;
+
+    match (*op, negated) {
+        ("<=", false) | (">", true) => Some(ParsedLinearConstraint::Le(diff)),
+        ("<", false) | (">=", true) => {
+            diff.constant = diff.constant.checked_add(1)?;
+            Some(ParsedLinearConstraint::Le(diff))
+        }
+        (">=", false) | ("<", true) => Some(ParsedLinearConstraint::Le(rev)),
+        (">", false) | ("<=", true) => {
+            rev.constant = rev.constant.checked_add(1)?;
+            Some(ParsedLinearConstraint::Le(rev))
+        }
+        ("=", false) => Some(ParsedLinearConstraint::Eq(diff)),
+        _ => None,
+    }
+}
+
+fn verify_lia_farkas_contradiction(premise_steps: &[&AletheStep], args: &[String]) -> bool {
+    let mut base = LinearForm::default();
+    let mut eq_terms: Vec<(LinearForm, i128)> = Vec::new();
+
+    for (prem, coeff_str) in premise_steps.iter().zip(args.iter()) {
+        let Ok(coeff_u) = coeff_str.trim().parse::<u128>() else {
+            return false;
+        };
+        let Ok(coeff) = i128::try_from(coeff_u) else {
+            return false;
+        };
+        if coeff <= 0 {
+            return false;
+        }
+        let Some(lit) = prem.clause.first() else {
+            return false;
+        };
+        let Some(constraint) = parse_linear_comparison(lit) else {
+            return false;
+        };
+        match constraint {
+            ParsedLinearConstraint::Le(form) => {
+                if base.add_scaled(&form, coeff).is_none() {
+                    return false;
+                }
+            }
+            ParsedLinearConstraint::Eq(form) => {
+                if eq_terms.len() >= 4 {
+                    return false;
+                }
+                eq_terms.push((form, coeff));
+            }
+        }
+    }
+
+    if eq_terms.is_empty() {
+        return base.is_positive_contradiction();
+    }
+    let combinations = 1usize << eq_terms.len();
+    for mask in 0..combinations {
+        let mut trial = base.clone();
+        let mut ok = true;
+        for (idx, (form, coeff)) in eq_terms.iter().enumerate() {
+            let signed = if (mask & (1usize << idx)) != 0 {
+                *coeff
+            } else {
+                match coeff.checked_neg() {
+                    Some(neg) => neg,
+                    None => {
+                        ok = false;
+                        break;
+                    }
+                }
+            };
+            if trial.add_scaled(form, signed).is_none() {
+                ok = false;
+                break;
+            }
+        }
+        if ok && trial.is_positive_contradiction() {
+            return true;
+        }
+    }
+    false
 }
 
 #[inline]
@@ -1131,11 +1352,24 @@ fn validate_inference_step(
                     ));
                 }
             }
+            if !verify_lia_farkas_contradiction(premise_steps, &step.args) {
+                return Err(make_err(
+                    "lia_generic Farkas linear combination does not derive a positive contradiction",
+                ));
+            }
             if !step.is_empty_clause() {
                 for lit in &step.clause {
                     if !is_arithmetic_comparison(lit) {
                         return Err(make_err(
                             "lia_generic conclusion literals must be arithmetic comparison formulas",
+                        ));
+                    }
+                    let negates_premise = premise_steps
+                        .iter()
+                        .any(|p| p.clause.first().is_some_and(|pl| is_complementary(lit, pl)));
+                    if !negates_premise {
+                        return Err(make_err(
+                            "lia_generic conclusion literal must negate one of its premises",
                         ));
                     }
                 }
@@ -1308,6 +1542,14 @@ pub fn translate_alethe_steps(
     if !last.is_empty_clause() {
         return Err(AletheError::MissingEmptyClause);
     }
+    if last.rule == AletheRule::Assume {
+        return Err(AletheError::InvalidInferenceStep {
+            step_id: last.id.clone(),
+            rule: last.rule,
+            detail: "terminal empty clause must be derived by an inference step, not assumed"
+                .to_owned(),
+        });
+    }
     if opcodes.is_empty() {
         return Err(AletheError::EmptyProof);
     }
@@ -1374,6 +1616,9 @@ pub fn verify_gfc1_proof_frame(frame: &Gfc1ProofFrame, strict: bool) -> Result<(
     }
     let prefix_len = frame.step_opcodes.len().saturating_sub(1);
     let prefix = frame.step_opcodes.get(..prefix_len).unwrap_or(&[]);
+    if prefix.contains(&OPCODE_EMPTY_CLAUSE) {
+        return Err(AletheError::InvalidOpcode(OPCODE_EMPTY_CLAUSE));
+    }
     let has_inference = if enforce_strict {
         !prefix.is_empty()
             && prefix
@@ -1865,5 +2110,153 @@ mod tests {
         expected_hasher.update(&frame.step_opcodes);
         let expected_digest: [u8; 32] = expected_hasher.finalize().into();
         assert_eq!(frame.digest, expected_digest);
+    }
+
+    #[test]
+    fn rejects_forged_alethe_certs_empty_step_proofs_and_tampered_gfc1_frames() {
+        // 1. Forged terminal `(assume h_forge false)` after an unrelated step must fail closed.
+        let forged_terminal_assume = "(assume h0 (and p q))
+(step t1 (cl p) :rule and_elim :premises (h0))
+(assume h_forge false)
+";
+        assert!(matches!(
+            translate_alethe_str(forged_terminal_assume, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::Assume,
+                ..
+            })
+        ));
+
+        // 2. Forged `(step ... :rule assume)` must be rejected by the parser.
+        let forged_step_assume = "(step t1 (cl false) :rule assume)";
+        assert!(matches!(
+            translate_alethe_str(forged_step_assume, true),
+            Err(AletheError::SyntaxError(_))
+        ));
+
+        // 3. Duplicate `:rule`, `:premises`, or `:args` attributes must be rejected.
+        let dup_rule = "(assume h0 p)\n(assume h1 (not p))\n(step t1 (cl) :rule resolution :rule lia_generic :premises (h0 h1))";
+        assert!(matches!(
+            parse_alethe_proof(dup_rule),
+            Err(AletheError::SyntaxError(_))
+        ));
+        let dup_premises = "(assume h0 p)\n(assume h1 (not p))\n(step t1 (cl) :rule resolution :premises (h0) :premises (h1))";
+        assert!(matches!(
+            parse_alethe_proof(dup_premises),
+            Err(AletheError::SyntaxError(_))
+        ));
+        let dup_args = "(assume h0 (>= x 10))\n(assume h1 (<= x 5))\n(step t1 (cl) :rule lia_generic :premises (h0 h1) :args (1) :args (1))";
+        assert!(matches!(
+            parse_alethe_proof(dup_args),
+            Err(AletheError::SyntaxError(_))
+        ));
+
+        // 4. Forged Farkas LIA certificates (satisfiable bounds, uncancelled variables, wrong weights, unrelated conclusion) fail closed.
+        let sat_bounds = "(assume h0 (>= x 5))
+(assume h1 (<= x 10))
+(step t1 (cl) :rule lia_generic :premises (h0 h1) :args (1 1))
+";
+        assert!(matches!(
+            translate_alethe_str(sat_bounds, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::LiaGeneric,
+                ..
+            })
+        ));
+
+        let uncancelled_vars = "(assume h0 (>= x 10))
+(assume h1 (<= y 5))
+(step t1 (cl) :rule lia_generic :premises (h0 h1) :args (1 1))
+";
+        assert!(matches!(
+            translate_alethe_str(uncancelled_vars, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::LiaGeneric,
+                ..
+            })
+        ));
+
+        let bad_weights = "(assume h0 (>= x 10))
+(assume h1 (<= x 5))
+(step t1 (cl) :rule lia_generic :premises (h0 h1) :args (2 1))
+";
+        assert!(matches!(
+            translate_alethe_str(bad_weights, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::LiaGeneric,
+                ..
+            })
+        ));
+
+        let unrelated_concl = "(assume h0 (>= x 10))
+(assume h1 (<= x 5))
+(step t1 (cl (>= z 999)) :rule lia_generic :premises (h0 h1) :args (1 1))
+(assume h2 (not (>= z 999)))
+(step t2 (cl) :rule resolution :premises (t1 h2))
+";
+        assert!(matches!(
+            translate_alethe_str(unrelated_concl, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::LiaGeneric,
+                ..
+            })
+        ));
+
+        // 5. Empty-step proofs and premature empty-clause opcodes fail closed.
+        for empty_input in ["", "   ; comment only\n", "(proof)", "(unsat)"] {
+            assert_eq!(
+                translate_alethe_str(empty_input, true),
+                Err(AletheError::EmptyProof)
+            );
+        }
+        let zero_inference_frame =
+            Gfc1ProofFrame::new(FLAG_STRICT_NO_ASSUMED, vec![OPCODE_EMPTY_CLAUSE]);
+        assert_eq!(
+            verify_gfc1_proof_frame(&zero_inference_frame, true),
+            Err(AletheError::EmptyProof)
+        );
+        let premature_empty_frame =
+            Gfc1ProofFrame::new(0, vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE, OPCODE_EMPTY_CLAUSE]);
+        assert_eq!(
+            verify_gfc1_proof_frame(&premature_empty_frame, false),
+            Err(AletheError::InvalidOpcode(OPCODE_EMPTY_CLAUSE))
+        );
+
+        // 6. Tampered GFC1 wire frames (flipped opcode, flipped flags, reserved flag bit, truncated, trailing byte).
+        let Ok(valid_frame) = translate_alethe_str(SAMPLE_ALETHE_PROOF, true) else {
+            panic!("valid sample proof must translate");
+        };
+        let Ok(valid_bytes) = valid_frame.encode() else {
+            panic!("valid frame must encode");
+        };
+
+        let mut flipped_opcode = valid_bytes.clone();
+        if let Some(op) = flipped_opcode.get_mut(PROOF_FRAME_HEADER_LEN) {
+            *op ^= 0x02;
+        }
+        assert_eq!(
+            decode_and_verify_gfc1_proof_frame(&flipped_opcode, true),
+            Err(AletheError::DigestMismatch)
+        );
+
+        let mut trailing = valid_bytes.clone();
+        trailing.push(0x00);
+        assert_eq!(
+            decode_and_verify_gfc1_proof_frame(&trailing, true),
+            Err(AletheError::TrailingBytes)
+        );
+
+        let truncated = valid_bytes.get(..valid_bytes.len().saturating_sub(1)).unwrap_or(&[]);
+        assert_eq!(
+            decode_and_verify_gfc1_proof_frame(truncated, true),
+            Err(AletheError::FrameTooShort)
+        );
+
+        let reserved_flags_frame =
+            Gfc1ProofFrame::new(0x8000, vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE]);
+        assert_eq!(
+            verify_gfc1_proof_frame(&reserved_flags_frame, true),
+            Err(AletheError::NonZeroReservedFlags)
+        );
     }
 }

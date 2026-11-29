@@ -782,22 +782,83 @@ decide make() -> Counter { Counter() }
     }
 
     #[test]
-    fn canonical_program_lowering_rejects_type_features_it_cannot_preserve() {
-        let cases = [
-            "type Counter { value: Int = 7 }",
-            "type Counter { value: Int\n    fn inc(self: Counter) -> Int { self.value + 1 }\n}",
-            "type Counter { value: Int\n    always value >= 0\n}",
-        ];
+    fn canonical_program_lowering_preserves_type_members_payloads_and_fn_types() {
+        let src = "\
+type Result = Ok(Int) | Err(Text)
+type Counter {
+    value: Int = 7
+    always value >= 0
+    fn inc(self: Counter, by: Int) -> Int { self.value + by }
+}
+fn apply(f: Fn(Int) -> Int, x: Int) -> Int { f(x) }
+decide make() -> Fn(Int) -> Int { |x: Int| x + 1 }
+";
+        let program = crate::unified_direct_lower::lower_p1_source_direct_structured(src)
+            .expect("canonical Program lowering must preserve type members, payloads, and lambdas");
 
-        for source in cases {
-            let errors = crate::unified_direct_lower::lower_p1_source_direct(source)
-                .expect_err("canonical Program lowering must reject unsupported type details");
-            assert!(
-                errors.iter().any(|error| error
-                    .contains(crate::diagnostic_catalog_ssot::ERR_E_TYP_UNSUPPORTED_DECL_FEATURE)),
-                "expected the canonical type-feature diagnostic, got {errors:?}"
-            );
-        }
+        assert_eq!(program.enums.len(), 1);
+        assert_eq!(program.enums[0].name, "Result");
+        assert_eq!(
+            program.enums[0].variant_payloads,
+            vec![
+                ("Ok".to_string(), vec![crate::Type::Int]),
+                ("Err".to_string(), vec![crate::Type::Named("Text".to_string())]),
+            ]
+        );
+
+        assert_eq!(program.records.len(), 1);
+        let counter = &program.records[0];
+        assert_eq!(counter.name, "Counter");
+        assert_eq!(counter.fields.len(), 1);
+        assert_eq!(counter.fields[0].default, Some(crate::Expr::IntLit(7)));
+        assert_eq!(counter.methods.len(), 1);
+        assert_eq!(counter.methods[0].name, "inc");
+        assert_eq!(counter.invariants.len(), 1);
+        assert_eq!(counter.invariants[0].kind, crate::TypeInvariantKind::Always);
+
+        let apply_fn = program
+            .functions
+            .iter()
+            .find(|f| f.name == "apply")
+            .expect("expected apply function");
+        assert_eq!(
+            apply_fn.params[0].ty,
+            crate::Type::fn_type(vec![crate::Type::Int], crate::Type::Int)
+        );
+
+        let lifted_lambda = program
+            .functions
+            .iter()
+            .find(|f| f.name.starts_with("__lambda_"))
+            .expect("expected statically lifted __lambda_<hash4> pure function");
+        assert_eq!(lifted_lambda.name.len(), "__lambda_".len() + 4);
+        assert!(lifted_lambda.effects.is_empty());
+        assert_eq!(lifted_lambda.params.len(), 1);
+        assert_eq!(lifted_lambda.params[0].ty, crate::Type::Int);
+        assert_eq!(lifted_lambda.ret_ty, crate::Type::Int);
+    }
+
+    #[test]
+    fn canonical_program_lowering_rejects_capturing_lambda_with_full_span() {
+        let capture_src = "\
+decide make() -> Fn(Int) -> Int {
+    bind offset = 1
+    |x: Int| x + offset
+}
+";
+        let diags = crate::unified_direct_lower::lower_p1_source_direct_structured(capture_src)
+            .expect_err("capturing lambda must be rejected in Zone A canonical Program lowering");
+        assert_eq!(diags.len(), 1, "unexpected diagnostics: {diags:?}");
+        assert_eq!(
+            diags[0].code,
+            crate::diagnostic_catalog_ssot::ERR_E_OWN_CAPTURE_ZONE_A
+        );
+        assert_eq!(diags[0].span.line, 3);
+        assert!(
+            diags[0].span.end > diags[0].span.start,
+            "expected non-empty byte span, got {:?}",
+            diags[0].span
+        );
     }
 
     #[test]

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 //! @spec(SPEC-M4)
-//! SLSA L4 Domain-Separated SHA-256 Merkle Tree Inclusion Proofs
+//! SLSA v1.0 Domain-Separated SHA-256 Merkle Tree Inclusion Proofs
 //! and Content-Addressed Artifact Binding (`GFCAS2`).
 //!
 //! 1:1 aligned with Lean 4 `Gift44_MerkleTreeBlake3AndSlsaBinding.lean`:
 //! - Domain-separated leaf hashing: `SHA256(0x00 || data)`
 //! - Domain-separated internal node hashing: `SHA256(0x01 || left || right)`
 //! - Top-down inclusion proof paths (`PathStep::GoLeft`, `PathStep::GoRight`)
-//! - SLSA L4 provenance envelope binding (`source_tree`, `recipe_tree`, `artifact_tree`)
+//! - SLSA v1.0 provenance envelope binding (`source_tree`, `recipe_tree`, `artifact_tree`)
 //! - Content-addressed store backed strictly by `BTreeMap`
 //!
 //! Pure, deterministic, `#![forbid(unsafe_code)]`, zero floating-point operations.
@@ -18,6 +18,12 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+/// Canonical named SLSA specification version bound by all provenance envelopes.
+pub const SLSA_SPEC_VERSION: &str = "SLSA v1.0";
+
+/// Canonical SLSA v1.0 provenance predicate URI (`in-toto` Statement v1).
+pub const SLSA_PROVENANCE_PREDICATE_TYPE: &str = "https://slsa.dev/provenance/v1";
 
 /// Domain separation prefix byte for Merkle leaves: `SHA256(0x00 || data)`.
 pub const LEAF_DOMAIN_TAG: u8 = 0x00;
@@ -65,7 +71,7 @@ pub fn digest_to_hex(digest: &Digest32) -> String {
 
 /// Constant-time equality comparison for 32-byte digests without unsafe code.
 #[inline]
-fn ct_eq_digest(a: &Digest32, b: &Digest32) -> bool {
+pub fn ct_eq_digest(a: &Digest32, b: &Digest32) -> bool {
     let mut diff: u8 = 0;
     for (x, y) in a.iter().zip(b.iter()) {
         diff |= core::hint::black_box(*x) ^ core::hint::black_box(*y);
@@ -355,7 +361,7 @@ fn build_node<T: AsRef<[u8]>>(
     }
 }
 
-/// SLSA Level 4 build provenance envelope (1:1 with Lean 4 `Gift44.SlsaProvenance`):
+/// SLSA v1.0 build provenance envelope (1:1 with Lean 4 `Gift44.SlsaProvenance`):
 /// commits simultaneously to the hermetically pinned source Merkle tree,
 /// the build recipe / toolchain Merkle tree, and the output artifact Merkle tree
 /// via the canonical 2-level envelope `node(node(source, recipe), artifact)`.
@@ -367,7 +373,7 @@ pub struct SlsaProvenance {
 }
 
 impl SlsaProvenance {
-    /// Constructs a new SLSA L4 provenance envelope.
+    /// Constructs a new SLSA v1.0 provenance envelope.
     pub fn new(
         source_tree: MerkleTree,
         recipe_tree: MerkleTree,
@@ -378,6 +384,18 @@ impl SlsaProvenance {
             recipe_tree,
             artifact_tree,
         }
+    }
+
+    /// Returns the named SLSA specification version bound to this provenance envelope.
+    #[must_use]
+    pub const fn spec_version(&self) -> &'static str {
+        SLSA_SPEC_VERSION
+    }
+
+    /// Returns the canonical SLSA v1.0 provenance predicate URI.
+    #[must_use]
+    pub const fn predicate_type(&self) -> &'static str {
+        SLSA_PROVENANCE_PREDICATE_TYPE
     }
 
     /// Computes the canonical envelope digest
@@ -484,5 +502,75 @@ impl ContentAddressedStore {
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.objects.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ct_eq_digest_rejects_every_single_bit_flip() {
+        let base = hash_leaf(b"gift-merkle-ct-audit");
+        assert!(ct_eq_digest(&base, &base));
+
+        for byte_idx in 0..base.len() {
+            for bit in 0..8_u8 {
+                let mut mutated = base;
+                mutated[byte_idx] ^= 1_u8 << bit;
+                assert!(!ct_eq_digest(&base, &mutated));
+                assert!(!ct_eq_digest(&mutated, &base));
+            }
+        }
+    }
+
+    #[test]
+    fn slsa_v1_provenance_binds_spec_version_and_verifies_inclusion_proofs() {
+        let source_tree =
+            MerkleTree::from_leaves(&[b"src/main.gift".as_slice(), b"Cargo.lock".as_slice()])
+                .expect("non-empty source tree");
+        let recipe_tree = MerkleTree::from_leaves(&[b"rustc-1.100.0".as_slice()])
+            .expect("non-empty recipe tree");
+        let artifact_tree = MerkleTree::from_leaves(&[
+            b"target/release/giftc".as_slice(),
+            b"PUBLISH_MANIFEST.json".as_slice(),
+        ])
+        .expect("non-empty artifact tree");
+
+        let provenance = SlsaProvenance::new(source_tree, recipe_tree, artifact_tree);
+        assert_eq!(provenance.spec_version(), SLSA_SPEC_VERSION);
+        assert_eq!(provenance.predicate_type(), SLSA_PROVENANCE_PREDICATE_TYPE);
+
+        let root = provenance.digest();
+        let art_proof = provenance
+            .generate_artifact_proof(0)
+            .expect("artifact proof");
+        assert!(verify_inclusion_proof(
+            b"target/release/giftc",
+            &art_proof,
+            &root
+        ));
+        assert!(!verify_inclusion_proof(
+            b"target/release/giftc-tampered",
+            &art_proof,
+            &root
+        ));
+
+        let src_proof = provenance.generate_source_proof(1).expect("source proof");
+        assert!(verify_inclusion_proof(b"Cargo.lock", &src_proof, &root));
+
+        let rec_proof = provenance.generate_recipe_proof(0).expect("recipe proof");
+        assert!(verify_inclusion_proof(b"rustc-1.100.0", &rec_proof, &root));
+    }
+
+    #[test]
+    fn content_addressed_store_verifies_domain_separated_integrity() {
+        let mut store = ContentAddressedStore::new();
+        let h1 = store.put(b"artifact-alpha".to_vec());
+        let h2 = store.put(b"artifact-beta".to_vec());
+        assert_eq!(store.len(), 2);
+        assert_eq!(store.get(&h1), Some(b"artifact-alpha".as_slice()));
+        assert_eq!(store.get(&h2), Some(b"artifact-beta".as_slice()));
+        assert!(store.verify_integrity());
     }
 }

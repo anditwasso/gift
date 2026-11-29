@@ -27,9 +27,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::unified_cst::{
-    BinaryOp, BindStmt, Block, CallArg, CstItem, CstProgram, CstType, DecideDecl, ElseBranch, Expr,
-    InvariantDecl, InvariantKind, Literal, MatchArmBody, MatchExpr, Pattern, PortDecl, Stmt,
-    TransitionOp, UnaryOp, UnitDecl, WhenExpr,
+    BinaryOp, BindStmt, Block, CallArg, CstFnDecl, CstItem, CstProgram, CstType, DecideDecl,
+    ElseBranch, Expr, InvariantDecl, InvariantKind, LambdaParam, Literal, MatchArmBody, MatchExpr,
+    Pattern, PortDecl, Stmt, TransitionOp, UnaryOp, UnitDecl, WhenExpr,
 };
 use crate::unified_lexer::{Span, Visibility, visibility_of};
 
@@ -49,7 +49,10 @@ pub use hir_types::{
     HirUnit, LowerDiagnostic, MAX_RECURSION_DEPTH,
 };
 pub use lowerer::{lower_program, try_lower_program};
-pub use program_lower::{extract_invariant_evidence, lower_cst_to_program, lower_p1_source_direct};
+pub use program_lower::{
+    extract_invariant_evidence, lower_cst_to_program, lower_cst_to_program_structured,
+    lower_p1_source_direct, lower_p1_source_direct_structured,
+};
 pub use rust0_emit::{emit_rust0, rename_decide};
 
 use hir_types::resolve_pure_method;

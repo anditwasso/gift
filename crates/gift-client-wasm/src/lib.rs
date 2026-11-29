@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //! @spec(SPEC-M6)
-#![cfg_attr(all(target_arch = "wasm32", not(test)), no_std)]
+#![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
 #![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
 #![cfg_attr(
@@ -23,7 +23,7 @@
 //!
 //! On all non-`wasm32` targets, the crate root enforces `#![forbid(unsafe_code)]`,
 //! eliminating any possibility of native multi-threaded UB. On `wasm32`, the crate
-//! root enforces `#![deny(unsafe_code)]`, and narrow `#[allow(unsafe_code)]`
+//! root enforces `#![deny(unsafe_code)]`, and narrow `#[expect(unsafe_code)]`
 //! overrides are strictly confined to the linear-memory C-ABI FFI shims in
 //! [`wasm_abi`] gated behind `#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]`.
 //! All validation and state-machine modules (`validator`, `stale_view`) are 100% safe Rust.
@@ -269,4 +269,78 @@ pub const fn sha256_nostd(bytes: &[u8]) -> [u8; 32] {
 fn wasm_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
     // Maps directly to the Wasm `unreachable` instruction under `panic = "abort"` with zero format-string bloat.
     core::arch::wasm32::unreachable()
+}
+
+#[cfg(test)]
+mod target_compliance_tests {
+    use super::sha256_nostd;
+
+    fn prod_source_slice(src: &str) -> &str {
+        let cut_test = src.find("\n#[cfg(test)]");
+        let cut_all_test = src.find("\n#[cfg(all(test,");
+        match (cut_test, cut_all_test) {
+            (Some(a), Some(b)) => src.get(..a.min(b)).unwrap_or(src),
+            (Some(a), None) => src.get(..a).unwrap_or(src),
+            (None, Some(b)) => src.get(..b).unwrap_or(src),
+            (None, None) => src,
+        }
+    }
+
+    #[test]
+    fn sha256_nostd_matches_fips_180_4_vectors() {
+        let empty_expected: [u8; 32] = [
+            0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f,
+            0xb9, 0x24, 0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b,
+            0x78, 0x52, 0xb8, 0x55,
+        ];
+        assert_eq!(sha256_nostd(b""), empty_expected);
+
+        let abc_expected: [u8; 32] = [
+            0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae,
+            0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61,
+            0xf2, 0x00, 0x15, 0xad,
+        ];
+        assert_eq!(sha256_nostd(b"abc"), abc_expected);
+    }
+
+    #[test]
+    fn wasm_client_sources_enforce_strict_no_std_zero_allow_and_rust2024_c_abi() {
+        let lib_src = prod_source_slice(include_str!("lib.rs"));
+        let stale_src = prod_source_slice(include_str!("stale_view.rs"));
+        let val_src = prod_source_slice(include_str!("validator.rs"));
+        let abi_src = prod_source_slice(include_str!("wasm_abi.rs"));
+
+        assert!(
+            lib_src.contains("#![cfg_attr(not(test), no_std)]"),
+            "gift-client-wasm must enforce #![no_std] across all non-test targets"
+        );
+
+        for (name, src) in [
+            ("lib.rs", lib_src),
+            ("stale_view.rs", stale_src),
+            ("validator.rs", val_src),
+            ("wasm_abi.rs", abi_src),
+        ] {
+            for raw_line in src.lines() {
+                let code = raw_line.split("//").next().unwrap_or("");
+                assert!(
+                    !code.contains("std::") && !code.contains("extern crate std"),
+                    "`{name}` must not reference std in non-test code: {raw_line}"
+                );
+                assert!(
+                    !code.contains("#[allow("),
+                    "`{name}` must not use #[allow(...)]: {raw_line}"
+                );
+                assert!(
+                    !code.contains("#[no_mangle]"),
+                    "`{name}` must use Rust 2024 #[unsafe(no_mangle)] instead of legacy #[no_mangle]"
+                );
+            }
+        }
+
+        assert!(
+            abi_src.contains("#[unsafe(no_mangle)]") && abi_src.contains("pub extern \"C\""),
+            "wasm_abi.rs must export Wasm C-ABI functions with #[unsafe(no_mangle)] pub extern \"C\""
+        );
+    }
 }

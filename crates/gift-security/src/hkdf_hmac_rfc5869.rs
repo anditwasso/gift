@@ -77,10 +77,11 @@ impl HmacSha256 {
     pub fn new(key: &[u8]) -> Self {
         let mut key_block = [0_u8; HMAC_SHA256_BLOCK_LEN];
         if key.len() > HMAC_SHA256_BLOCK_LEN {
-            let hashed: [u8; SHA256_DIGEST_LEN] = Sha256::digest(key).into();
+            let mut hashed: [u8; SHA256_DIGEST_LEN] = Sha256::digest(key).into();
             for (dst, &src) in key_block.iter_mut().zip(hashed.iter()) {
                 *dst = src;
             }
+            zeroize_digest(&mut hashed);
         } else {
             for (dst, &src) in key_block.iter_mut().zip(key.iter()) {
                 *dst = src;
@@ -110,10 +111,11 @@ impl HmacSha256 {
     /// Finalizes and returns the 32-byte HMAC-SHA256 tag.
     #[must_use]
     pub fn finalize(self) -> [u8; SHA256_DIGEST_LEN] {
-        let inner_digest: [u8; SHA256_DIGEST_LEN] = self.inner.clone().finalize().into();
+        let mut inner_digest: [u8; SHA256_DIGEST_LEN] = self.inner.clone().finalize().into();
         let mut outer = Sha256::new();
         outer.update(self.opad);
         outer.update(inner_digest);
+        zeroize_digest(&mut inner_digest);
         outer.finalize().into()
     }
 }
@@ -140,6 +142,16 @@ fn zeroize_block(block: &mut [u8; HMAC_SHA256_BLOCK_LEN]) {
     compiler_fence(Ordering::SeqCst);
 }
 
+fn zeroize_digest(digest: &mut [u8; SHA256_DIGEST_LEN]) {
+    for byte in digest.iter_mut() {
+        *byte = core::hint::black_box(0_u8);
+        let _ = core::hint::black_box(*byte);
+        compiler_fence(Ordering::SeqCst);
+    }
+    let _ = core::hint::black_box(digest.as_slice());
+    compiler_fence(Ordering::SeqCst);
+}
+
 /// Computes RFC 2104 HMAC-SHA256(`key`, `data`).
 #[must_use]
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; SHA256_DIGEST_LEN] {
@@ -154,11 +166,12 @@ pub fn hmac_sha256_verify(key: &[u8], data: &[u8], expected_tag: &[u8]) -> bool 
     if expected_tag.len() != SHA256_DIGEST_LEN {
         return false;
     }
-    let actual = hmac_sha256(key, data);
+    let mut actual = hmac_sha256(key, data);
     let mut diff: u8 = 0;
     for (&a, &b) in actual.iter().zip(expected_tag.iter()) {
         diff |= core::hint::black_box(a ^ b);
     }
+    zeroize_digest(&mut actual);
     core::hint::black_box(diff) == 0
 }
 
@@ -207,6 +220,7 @@ pub fn hkdf_expand(prk: &[u8], info: &[u8], okm_len: usize) -> Result<Vec<u8>, H
         okm.extend_from_slice(&prev);
     }
 
+    zeroize_digest(&mut prev);
     okm.truncate(okm_len);
     Ok(okm)
 }
@@ -218,8 +232,10 @@ pub fn hkdf_sha256(
     info: &[u8],
     okm_len: usize,
 ) -> Result<Vec<u8>, HkdfError> {
-    let prk = hkdf_extract(salt, ikm);
-    hkdf_expand(&prk, info, okm_len)
+    let mut prk = hkdf_extract(salt, ikm);
+    let result = hkdf_expand(&prk, info, okm_len);
+    zeroize_digest(&mut prk);
+    result
 }
 
 #[cfg(test)]
@@ -332,5 +348,43 @@ mod hkdf_hmac_rfc5869_tests {
             hkdf_expand(&[0_u8; 32], b"ctx", 0).unwrap(),
             Vec::<u8>::new()
         );
+    }
+
+    #[test]
+    fn hmac_sha256_verify_rejects_every_single_bit_flip_and_length_mismatch() {
+        let key = b"gift-constant-time-audit-key-2026";
+        let msg = b"canonical-signed-payload";
+        let tag = hmac_sha256(key, msg);
+        assert!(hmac_sha256_verify(key, msg, &tag));
+
+        for byte_idx in 0..SHA256_DIGEST_LEN {
+            for bit in 0..8_u8 {
+                let mut tampered = tag;
+                tampered[byte_idx] ^= 1_u8 << bit;
+                assert!(!hmac_sha256_verify(key, msg, &tampered));
+            }
+        }
+
+        assert!(!hmac_sha256_verify(key, msg, &[]));
+        assert!(!hmac_sha256_verify(key, msg, &tag[..SHA256_DIGEST_LEN - 1]));
+        let mut extended = tag.to_vec();
+        extended.push(0x00);
+        assert!(!hmac_sha256_verify(key, msg, &extended));
+    }
+
+    #[test]
+    fn hmac_sha256_zeroizes_key_pads_and_redacts_debug() {
+        let mac = HmacSha256::new(b"TOP_SECRET_HMAC_KEY_MATERIAL");
+        let dbg_text = format!("{mac:?}");
+        assert_eq!(dbg_text, "HmacSha256([REDACTED])");
+        assert!(!dbg_text.contains("TOP_SECRET"));
+
+        let mut block = [0xCC_u8; HMAC_SHA256_BLOCK_LEN];
+        zeroize_block(&mut block);
+        assert!(block.iter().all(|&b| b == 0));
+
+        let mut digest = [0x5A_u8; SHA256_DIGEST_LEN];
+        zeroize_digest(&mut digest);
+        assert!(digest.iter().all(|&b| b == 0));
     }
 }

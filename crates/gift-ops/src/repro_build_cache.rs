@@ -12,6 +12,9 @@
 //! - Provides [`ContentAddressedArtifactCache`], a dual-`BTreeMap` bounded LRU content-addressed cache
 //!   supporting [`ContentAddressedArtifactCache::lookup`], [`ContentAddressedArtifactCache::insert`],
 //!   and [`ContentAddressedArtifactCache::verify_cross_order_reproducibility`].
+//! - Binds SLSA provenance declarations strictly to named specification version `SLSA v1.0`
+//!   (`https://slsa.dev/provenance/v1`) and verifies dual independent rebuild digest consistency
+//!   via [`verify_rebuild_digest_consistency`].
 
 use crate::composition_root_gen::TargetProfile;
 use serde::{Deserialize, Serialize};
@@ -27,6 +30,18 @@ pub const ARTIFACT_DIGEST_DOMAIN: &[u8] = b"gift.repro_artifact.v1\0";
 
 /// Lowercase hex length of a 32-byte BLAKE3 digest.
 pub const REPRO_KEY_HEX_LEN: usize = 64;
+
+/// Named SLSA specification version required on all Gift supply-chain provenance declarations.
+pub const SLSA_SPEC_VERSION: &str = "SLSA v1.0";
+
+/// Canonical `in-toto` Statement v1 type URI.
+pub const SLSA_IN_TOTO_STATEMENT_TYPE: &str = "https://in-toto.io/Statement/v1";
+
+/// Canonical SLSA v1.0 provenance predicate URI.
+pub const SLSA_PROVENANCE_PREDICATE_TYPE: &str = "https://slsa.dev/provenance/v1";
+
+/// Named SLSA v1.0 build track target label (always bound to `SLSA v1.0`).
+pub const SLSA_BUILD_LEVEL_LABEL: &str = "SLSA v1.0 Build L3";
 
 /// 32-byte deterministic BLAKE3 content-addressed build key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -240,7 +255,161 @@ pub struct ReproducibilityReport {
     pub artifact_digest_hex: Option<String>,
 }
 
-/// Structured error returned when cross-order reproducibility or artifact integrity fails.
+/// SLSA v1.0 provenance declaration bound to a reproducible build run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlsaProvenanceBinding {
+    pub statement_type: String,
+    pub spec_version: String,
+    pub predicate_type: String,
+    pub build_level: String,
+    pub build_type: String,
+    pub builder_id: String,
+    pub canonical_build_key_hex: String,
+    pub target_profile: String,
+    pub compiler_version: String,
+}
+
+impl SlsaProvenanceBinding {
+    /// Creates a new provenance declaration strictly bound to `SLSA v1.0`
+    /// (`https://slsa.dev/provenance/v1`, `https://in-toto.io/Statement/v1`).
+    #[must_use]
+    pub fn v1_0(
+        builder_id: impl Into<String>,
+        build_type: impl Into<String>,
+        canonical_build_key: BuildKey,
+        target_profile: impl Into<String>,
+        compiler_version: impl Into<String>,
+    ) -> Self {
+        Self {
+            statement_type: SLSA_IN_TOTO_STATEMENT_TYPE.to_string(),
+            spec_version: SLSA_SPEC_VERSION.to_string(),
+            predicate_type: SLSA_PROVENANCE_PREDICATE_TYPE.to_string(),
+            build_level: SLSA_BUILD_LEVEL_LABEL.to_string(),
+            build_type: build_type.into(),
+            builder_id: builder_id.into(),
+            canonical_build_key_hex: canonical_build_key.to_hex(),
+            target_profile: target_profile.into(),
+            compiler_version: compiler_version.into(),
+        }
+    }
+
+    /// Validates that this declaration strictly binds the named `SLSA v1.0` specification version,
+    /// `in-toto` Statement v1 envelope, predicate URI, non-empty builder metadata, and 64-hex build key.
+    pub fn validate_spec_binding(&self) -> Result<(), ReproducibilityError> {
+        if self.spec_version != SLSA_SPEC_VERSION {
+            return Err(ReproducibilityError::UnsupportedSlsaSpecVersion {
+                expected: SLSA_SPEC_VERSION.to_string(),
+                actual: self.spec_version.clone(),
+            });
+        }
+        if self.statement_type != SLSA_IN_TOTO_STATEMENT_TYPE {
+            return Err(ReproducibilityError::InvalidProvenanceBinding {
+                field: "statement_type".to_string(),
+                reason: format!(
+                    "expected '{}', got '{}'",
+                    SLSA_IN_TOTO_STATEMENT_TYPE, self.statement_type
+                ),
+            });
+        }
+        if self.predicate_type != SLSA_PROVENANCE_PREDICATE_TYPE {
+            return Err(ReproducibilityError::InvalidProvenanceBinding {
+                field: "predicate_type".to_string(),
+                reason: format!(
+                    "expected '{}', got '{}'",
+                    SLSA_PROVENANCE_PREDICATE_TYPE, self.predicate_type
+                ),
+            });
+        }
+        if !self.build_level.starts_with(SLSA_SPEC_VERSION) {
+            return Err(ReproducibilityError::InvalidProvenanceBinding {
+                field: "build_level".to_string(),
+                reason: format!(
+                    "build_level '{}' must be explicitly prefixed with '{}'",
+                    self.build_level, SLSA_SPEC_VERSION
+                ),
+            });
+        }
+        if self.builder_id.trim().is_empty() {
+            return Err(ReproducibilityError::InvalidProvenanceBinding {
+                field: "builder_id".to_string(),
+                reason: "builder_id must be non-empty".to_string(),
+            });
+        }
+        if self.build_type.trim().is_empty() {
+            return Err(ReproducibilityError::InvalidProvenanceBinding {
+                field: "build_type".to_string(),
+                reason: "build_type must be non-empty".to_string(),
+            });
+        }
+        if !is_lower_hex_64(&self.canonical_build_key_hex) {
+            return Err(ReproducibilityError::InvalidProvenanceBinding {
+                field: "canonical_build_key_hex".to_string(),
+                reason: "expected 64 lowercase hexadecimal characters".to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Content-addressed digest record for a single artifact produced by an independent rebuild run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RebuildArtifactDigest {
+    pub artifact_path: String,
+    pub blake3_hex: String,
+    pub size_bytes: u64,
+}
+
+/// Complete manifest emitted by one independent clean-room build run for rebuild comparison.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RebuildRunManifest {
+    pub run_id: String,
+    pub provenance: SlsaProvenanceBinding,
+    pub artifacts: BTreeMap<String, RebuildArtifactDigest>,
+}
+
+impl RebuildRunManifest {
+    /// Builds a deterministic [`RebuildRunManifest`] from `(relative_path, bytes)` pairs.
+    #[must_use]
+    pub fn from_artifacts(
+        run_id: impl Into<String>,
+        provenance: SlsaProvenanceBinding,
+        artifacts: &[(&str, &[u8])],
+    ) -> Self {
+        let mut map = BTreeMap::new();
+        for &(raw_path, bytes) in artifacts {
+            let canonical_path = canonicalize_module_path(raw_path, None);
+            let digest = compute_artifact_digest(bytes);
+            map.insert(
+                canonical_path.clone(),
+                RebuildArtifactDigest {
+                    artifact_path: canonical_path,
+                    blake3_hex: bytes_to_hex(&digest),
+                    size_bytes: bytes.len() as u64,
+                },
+            );
+        }
+        Self {
+            run_id: run_id.into(),
+            provenance,
+            artifacts: map,
+        }
+    }
+}
+
+/// Verification report returned when two independent rebuild manifests converge bit-for-bit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RebuildConsistencyReport {
+    pub slsa_spec_version: String,
+    pub predicate_type: String,
+    pub canonical_build_key_hex: String,
+    pub run_a_id: String,
+    pub run_b_id: String,
+    pub verified_artifact_count: usize,
+    pub consistent: bool,
+}
+
+/// Structured error returned when cross-order reproducibility, SLSA provenance binding,
+/// or dual-rebuild artifact consistency fails.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReproducibilityError {
     KeyDivergence {
@@ -251,6 +420,23 @@ pub enum ReproducibilityError {
         key: String,
         expected_digest: String,
         actual_digest: String,
+    },
+    UnsupportedSlsaSpecVersion {
+        expected: String,
+        actual: String,
+    },
+    InvalidProvenanceBinding {
+        field: String,
+        reason: String,
+    },
+    RebuildArtifactSetMismatch {
+        only_in_run_a: Vec<String>,
+        only_in_run_b: Vec<String>,
+    },
+    RebuildDigestMismatch {
+        artifact_path: String,
+        run_a_digest: String,
+        run_b_digest: String,
     },
 }
 
@@ -273,11 +459,113 @@ impl fmt::Display for ReproducibilityError {
                     "cached artifact integrity mismatch for key {key}: expected={expected_digest}, actual={actual_digest}"
                 )
             }
+            Self::UnsupportedSlsaSpecVersion { expected, actual } => {
+                write!(
+                    f,
+                    "unsupported SLSA provenance specification version: expected='{expected}', actual='{actual}'"
+                )
+            }
+            Self::InvalidProvenanceBinding { field, reason } => {
+                write!(f, "invalid SLSA provenance binding field '{field}': {reason}")
+            }
+            Self::RebuildArtifactSetMismatch {
+                only_in_run_a,
+                only_in_run_b,
+            } => {
+                write!(
+                    f,
+                    "rebuild artifact set mismatch: only_in_run_a={only_in_run_a:?}, only_in_run_b={only_in_run_b:?}"
+                )
+            }
+            Self::RebuildDigestMismatch {
+                artifact_path,
+                run_a_digest,
+                run_b_digest,
+            } => {
+                write!(
+                    f,
+                    "rebuild digest mismatch for '{artifact_path}': run_a={run_a_digest}, run_b={run_b_digest}"
+                )
+            }
         }
     }
 }
 
 impl std::error::Error for ReproducibilityError {}
+
+/// Verifies that two independent clean-room rebuild runs both bind `SLSA v1.0`,
+/// share the same canonical build key, and emit bit-identical artifact digests and sizes.
+pub fn verify_rebuild_digest_consistency(
+    run_a: &RebuildRunManifest,
+    run_b: &RebuildRunManifest,
+) -> Result<RebuildConsistencyReport, ReproducibilityError> {
+    run_a.provenance.validate_spec_binding()?;
+    run_b.provenance.validate_spec_binding()?;
+
+    if !ct_eq_ascii_bytes(
+        run_a.provenance.canonical_build_key_hex.as_bytes(),
+        run_b.provenance.canonical_build_key_hex.as_bytes(),
+    ) {
+        return Err(ReproducibilityError::KeyDivergence {
+            key_a: run_a.provenance.canonical_build_key_hex.clone(),
+            key_b: run_b.provenance.canonical_build_key_hex.clone(),
+        });
+    }
+
+    let only_in_run_a: Vec<String> = run_a
+        .artifacts
+        .keys()
+        .filter(|path| !run_b.artifacts.contains_key(*path))
+        .cloned()
+        .collect();
+    let only_in_run_b: Vec<String> = run_b
+        .artifacts
+        .keys()
+        .filter(|path| !run_a.artifacts.contains_key(*path))
+        .cloned()
+        .collect();
+
+    if !only_in_run_a.is_empty() || !only_in_run_b.is_empty() {
+        return Err(ReproducibilityError::RebuildArtifactSetMismatch {
+            only_in_run_a,
+            only_in_run_b,
+        });
+    }
+
+    for (path, art_a) in &run_a.artifacts {
+        let Some(art_b) = run_b.artifacts.get(path) else {
+            return Err(ReproducibilityError::RebuildArtifactSetMismatch {
+                only_in_run_a: vec![path.clone()],
+                only_in_run_b: Vec::new(),
+            });
+        };
+        if !is_lower_hex_64(&art_a.blake3_hex) || !is_lower_hex_64(&art_b.blake3_hex) {
+            return Err(ReproducibilityError::InvalidProvenanceBinding {
+                field: format!("artifacts.{path}.blake3_hex"),
+                reason: "expected 64 lowercase hexadecimal characters".to_string(),
+            });
+        }
+        let digests_match =
+            ct_eq_ascii_bytes(art_a.blake3_hex.as_bytes(), art_b.blake3_hex.as_bytes());
+        if !digests_match || art_a.size_bytes != art_b.size_bytes {
+            return Err(ReproducibilityError::RebuildDigestMismatch {
+                artifact_path: path.clone(),
+                run_a_digest: art_a.blake3_hex.clone(),
+                run_b_digest: art_b.blake3_hex.clone(),
+            });
+        }
+    }
+
+    Ok(RebuildConsistencyReport {
+        slsa_spec_version: SLSA_SPEC_VERSION.to_string(),
+        predicate_type: SLSA_PROVENANCE_PREDICATE_TYPE.to_string(),
+        canonical_build_key_hex: run_a.provenance.canonical_build_key_hex.clone(),
+        run_a_id: run_a.run_id.clone(),
+        run_b_id: run_b.run_id.clone(),
+        verified_artifact_count: run_a.artifacts.len(),
+        consistent: true,
+    })
+}
 
 /// Bounded LRU content-addressed artifact cache backed strictly by `BTreeMap`.
 ///
@@ -472,6 +760,24 @@ impl ContentAddressedArtifactCache {
         self.lru_index.clear();
         self.current_bytes = 0;
     }
+}
+
+fn is_lower_hex_64(value: &str) -> bool {
+    value.len() == REPRO_KEY_HEX_LEN
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn ct_eq_ascii_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= core::hint::black_box(x ^ y);
+    }
+    core::hint::black_box(diff) == 0
 }
 
 fn update_len_prefixed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
@@ -837,5 +1143,76 @@ mod tests {
             .verify_cross_order_reproducibility(&order_a, &mutated)
             .expect_err("mutated source must trigger KeyDivergence");
         assert!(matches!(err, ReproducibilityError::KeyDivergence { .. }));
+    }
+
+    #[test]
+    fn slsa_v1_provenance_and_rebuild_digest_consistency_gate() {
+        let key = compute_permutation_invariant_key(&sample_inputs());
+        let prov_a = SlsaProvenanceBinding::v1_0(
+            "https://github.com/gift-lang/gift/.github/workflows/release.yml",
+            "https://gift-lang.org/slsa/repro-build/v1",
+            key,
+            "server",
+            "rustc-1.100.0",
+        );
+        let prov_b = prov_a.clone();
+
+        let run_a = RebuildRunManifest::from_artifacts(
+            "run-a",
+            prov_a,
+            &[
+                ("bin/giftc", b"elf-payload-01"),
+                ("lib/std.gfi", b"interface-table-01"),
+            ],
+        );
+        let run_b = RebuildRunManifest::from_artifacts(
+            "run-b",
+            prov_b,
+            &[
+                ("./lib//std.gfi", b"interface-table-01"),
+                ("bin/giftc", b"elf-payload-01"),
+            ],
+        );
+
+        let report =
+            verify_rebuild_digest_consistency(&run_a, &run_b).expect("rebuilds must converge");
+        assert!(report.consistent);
+        assert_eq!(report.slsa_spec_version, SLSA_SPEC_VERSION);
+        assert_eq!(report.predicate_type, SLSA_PROVENANCE_PREDICATE_TYPE);
+        assert_eq!(report.verified_artifact_count, 2);
+
+        // Unversioned SLSA claim must be rejected fail-closed.
+        let mut bad_ver = run_b.clone();
+        bad_ver.provenance.spec_version = "SLSA L4".to_string();
+        assert!(matches!(
+            verify_rebuild_digest_consistency(&run_a, &bad_ver),
+            Err(ReproducibilityError::UnsupportedSlsaSpecVersion { .. })
+        ));
+
+        // Wrong predicate URI must be rejected.
+        let mut bad_pred = run_b.clone();
+        bad_pred.provenance.predicate_type = "https://slsa.dev/provenance/v0.2".to_string();
+        assert!(matches!(
+            verify_rebuild_digest_consistency(&run_a, &bad_pred),
+            Err(ReproducibilityError::InvalidProvenanceBinding { .. })
+        ));
+
+        // Divergent artifact digest must fail with RebuildDigestMismatch.
+        let mut drifted = run_b.clone();
+        if let Some(entry) = drifted.artifacts.get_mut("bin/giftc") {
+            entry.blake3_hex = bytes_to_hex(&compute_artifact_digest(b"elf-payload-02"));
+        }
+        assert!(matches!(
+            verify_rebuild_digest_consistency(&run_a, &drifted),
+            Err(ReproducibilityError::RebuildDigestMismatch { .. })
+        ));
+
+        // Missing artifact in run B must fail with RebuildArtifactSetMismatch.
+        let mut missing = run_b;
+        missing.artifacts.remove("lib/std.gfi");
+        assert!(matches!(
+            verify_rebuild_digest_consistency(&run_a, &missing),
+            Err(ReproducibilityError::RebuildArtifactSetMismatch { .. })
+        ));
     }
 }

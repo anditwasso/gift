@@ -43,6 +43,7 @@ pub mod evolution_doctest_unicode;
 pub mod formatter;
 #[path = "frontend/ir_core.rs"]
 pub mod ir_core;
+pub mod ir_view;
 #[path = "frontend/module_resolver.rs"]
 pub mod module_resolver;
 #[path = "frontend/pratt_parser.rs"]

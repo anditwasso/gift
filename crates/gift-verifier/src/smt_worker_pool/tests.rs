@@ -395,3 +395,85 @@ fn rt07_subprocess_timeout_and_abnormal_exit_kill_and_reap_without_zombie() {
         "captured stderr must never exceed max_sexpr_bytes"
     );
 }
+
+#[test]
+fn bounded_pool_rejects_unbounded_config_empty_step_proofs_and_timeout_alethe_import() {
+    // Upper-bound config caps fail closed.
+    assert!(matches!(
+        SmtWorkerConfig::default()
+            .with_pool_size(MAX_SMT_POOL_SIZE + 1)
+            .validate(),
+        Err(SmtPoolError::InvalidConfig(_))
+    ));
+    assert!(matches!(
+        SmtWorkerConfig::default()
+            .with_max_sexpr_bytes(MAX_SMT_SEXPR_BYTES + 1)
+            .validate(),
+        Err(SmtPoolError::InvalidConfig(_))
+    ));
+    assert!(matches!(
+        SmtWorkerConfig::default()
+            .with_max_sexpr_depth(MAX_SMT_SEXPR_DEPTH + 1)
+            .validate(),
+        Err(SmtPoolError::InvalidConfig(_))
+    ));
+
+    // Empty-step proof wrappers, non-list atoms, error S-expressions, NUL bytes, and unbalanced parens fail closed.
+    for bad_proof in [
+        "",
+        "   ",
+        "()",
+        "(   )",
+        "(proof)",
+        "(proof   )",
+        "(unsat)",
+        "timeout",
+        "unknown",
+        "( error \"disabled\")",
+        "(step t1 (cl) :rule resolution",
+        "(step t1 (cl)\0 :rule resolution)",
+    ] {
+        assert!(
+            matches!(
+                validate_external_proof(bad_proof),
+                Err(SmtPoolError::ProtocolError(_))
+            ),
+            "expected protocol rejection for forged/empty proof `{bad_proof:?}`"
+        );
+    }
+
+    // Timeout (timeout_ms = 0) fails closed as SmtPoolError::Timeout on verified Alethe import.
+    let timeout_cfg = SmtWorkerConfig::default().with_timeout_ms(0);
+    let Ok(timeout_pool) = SmtWorkerPool::new_in_memory(timeout_cfg) else {
+        panic!("in-memory pool creation must succeed");
+    };
+    assert!(matches!(
+        timeout_pool.check_sat_and_verify_alethe(&[], &[NamedAssertion::new("c1", "false")], true),
+        Err(SmtPoolError::Timeout { timeout_ms: 0, .. })
+    ));
+
+    // Missing proof (produce_proofs = false) fails closed on verified Alethe import.
+    let mut no_proof_cfg = SmtWorkerConfig::default();
+    no_proof_cfg.produce_proofs = false;
+    let Ok(no_proof_pool) = SmtWorkerPool::new_in_memory(no_proof_cfg) else {
+        panic!("in-memory pool creation must succeed");
+    };
+    assert!(matches!(
+        no_proof_pool.check_sat_and_verify_alethe(&[], &[NamedAssertion::new("c1", "false")], true),
+        Err(SmtPoolError::ProtocolError(_))
+    ));
+
+    // Ungrounded label-only stub synthesized by in-memory worker is rejected fail-closed by Alethe verifier.
+    let Ok(pool) = SmtWorkerPool::new_in_memory(SmtWorkerConfig::default()) else {
+        panic!("in-memory pool creation must succeed");
+    };
+    let decls = vec!["(declare-const x Int)".to_owned()];
+    let unsat_asserts = vec![
+        NamedAssertion::new("h_lo", "(>= x 10)"),
+        NamedAssertion::new("h_hi", "(<= x 5)"),
+    ];
+    assert!(matches!(
+        pool.check_sat_and_verify_alethe(&decls, &unsat_asserts, true),
+        Err(SmtPoolError::ProtocolError(_))
+    ));
+}

@@ -1041,4 +1041,381 @@ theorem gftspan1_trace_roundtrip
       · exact absurd rfl hNe
       · exact ih hTlUnique hInTl
 
+
+/-! ## 6. Implementation Alignment: Real Outlined Consumption, GiftFailure<E>, Wall 2 Cross-Crate DAG & GFTSPAN2 Roundtrip -/
+
+/-- Real three-zone emitter consumption of `outlining.outlined_program` rather than
+    discarding the outlined program and emitting the pre-outlining input. -/
+def threeZoneEmitOutlined (P : Program) (ctx : Ctx) (cut : SemeCutset) : Program :=
+  outline P ctx cut
+
+theorem three_zone_consumes_outlined_program_preserves_eval
+    (P : Program) (ctx : Ctx) (cut : SemeCutset) (env : Env)
+    (hMain : P.main = Ctx.plug ctx (.base cut.region))
+    (hWfCtx : CtxCallsIn P.fns ctx)
+    (hFresh : ∀ d ∈ P.fns, d.fid ≠ cut.newFid)
+    (hClosed : UsesOnly cut.params cut.region) :
+    eval (threeZoneEmitOutlined P ctx cut) env = eval P env :=
+  outline_preserves_eval P ctx cut env hMain hWfCtx hFresh hClosed
+
+/-- Checked arithmetic faults emitted by both Rust-0 backends in Phase A. -/
+inductive GiftFault where
+  | overflow
+  | divisionByZero
+  deriving DecidableEq, Repr
+
+/-- Unified Rust-0 failure channel (`Result<T, GiftFailure<E>>`) separating domain
+    errors from checked numeric faults without silent-zero fallback or panics. -/
+inductive GiftFailure (E : Type) where
+  | domain (err : E)
+  | numeric (fault : GiftFault)
+  deriving DecidableEq, Repr
+
+/-- Outcome value carried across the unified `GiftFailure<E>` channel. -/
+inductive Outcome (V E : Type) where
+  | ok (val : V)
+  | err (failure : GiftFailure E)
+  deriving DecidableEq, Repr
+
+def Outcome.bind {A B E : Type} (x : Outcome A E) (f : A → Outcome B E) : Outcome B E :=
+  match x with
+  | .ok v => f v
+  | .err e => .err e
+
+def checkedAdd {E : Type} (maxVal a b : Nat) : Outcome Nat E :=
+  if a + b ≤ maxVal then .ok (a + b) else .err (.numeric .overflow)
+
+def checkedDiv {E : Type} (a b : Nat) : Outcome Nat E :=
+  if b = 0 then .err (.numeric .divisionByZero) else .ok (a / b)
+
+theorem checkedAdd_overflow_never_silent_zero {E : Type} (maxVal a b : Nat)
+    (hOverflow : maxVal < a + b) :
+    checkedAdd (E := E) maxVal a b = .err (.numeric .overflow) ∧
+    checkedAdd (E := E) maxVal a b ≠ .ok 0 := by
+  unfold checkedAdd
+  split
+  · omega
+  · exact ⟨rfl, fun h => by cases h⟩
+
+theorem checkedDiv_zero_never_silent_zero {E : Type} (a : Nat) :
+    checkedDiv (E := E) a 0 = .err (.numeric .divisionByZero) ∧
+    checkedDiv (E := E) a 0 ≠ .ok 0 := by
+  unfold checkedDiv
+  split
+  · exact ⟨rfl, fun h => by cases h⟩
+  · next hne => exact absurd rfl hne
+
+inductive FailBaseExpr (E : Type) where
+  | lit (v : Nat) : FailBaseExpr E
+  | var (x : VarId) : FailBaseExpr E
+  | checkedAdd (a b : FailBaseExpr E) : FailBaseExpr E
+  | checkedDiv (a b : FailBaseExpr E) : FailBaseExpr E
+  | failDomain (e : E) : FailBaseExpr E
+  | letBind (x : VarId) (rhs body : FailBaseExpr E) : FailBaseExpr E
+  deriving DecidableEq, Repr
+
+def evalFailBase {E : Type} (maxVal : Nat) (env : Env) : FailBaseExpr E → Outcome Nat E
+  | .lit v => .ok v
+  | .var x => .ok (env x)
+  | .checkedAdd a b =>
+      Outcome.bind (evalFailBase maxVal env a) fun va =>
+      Outcome.bind (evalFailBase maxVal env b) fun vb =>
+        checkedAdd maxVal va vb
+  | .checkedDiv a b =>
+      Outcome.bind (evalFailBase maxVal env a) fun va =>
+      Outcome.bind (evalFailBase maxVal env b) fun vb =>
+        checkedDiv va vb
+  | .failDomain e => .err (.domain e)
+  | .letBind x rhs body =>
+      Outcome.bind (evalFailBase maxVal env rhs) fun vr =>
+        evalFailBase maxVal (envUpdate env x vr) body
+
+def FailUsesOnly {E : Type} (allowed : List VarId) : FailBaseExpr E → Prop
+  | .lit _ => True
+  | .var x => x ∈ allowed
+  | .checkedAdd a b => FailUsesOnly allowed a ∧ FailUsesOnly allowed b
+  | .checkedDiv a b => FailUsesOnly allowed a ∧ FailUsesOnly allowed b
+  | .failDomain _ => True
+  | .letBind x rhs body => FailUsesOnly allowed rhs ∧ FailUsesOnly (x :: allowed) body
+
+theorem evalFailBase_env_agree {E : Type} (maxVal : Nat) (e : FailBaseExpr E) :
+    ∀ (allowed : List VarId) (env1 env2 : Env),
+      FailUsesOnly allowed e →
+      (∀ x, x ∈ allowed → env1 x = env2 x) →
+      evalFailBase maxVal env1 e = evalFailBase maxVal env2 e := by
+  induction e with
+  | lit _ =>
+    intro _ _ _ _ _
+    rfl
+  | var x =>
+    intro allowed env1 env2 hUse hAgree
+    simp only [evalFailBase, hAgree x hUse]
+  | checkedAdd a _ ihA ihB =>
+    intro allowed env1 env2 hUse hAgree
+    rcases hUse with ⟨hA, hB⟩
+    simp only [evalFailBase]
+    rw [ihA allowed env1 env2 hA hAgree]
+    cases evalFailBase maxVal env2 a with
+    | err _ => rfl
+    | ok _ =>
+      simp only [Outcome.bind]
+      rw [ihB allowed env1 env2 hB hAgree]
+  | checkedDiv a _ ihA ihB =>
+    intro allowed env1 env2 hUse hAgree
+    rcases hUse with ⟨hA, hB⟩
+    simp only [evalFailBase]
+    rw [ihA allowed env1 env2 hA hAgree]
+    cases evalFailBase maxVal env2 a with
+    | err _ => rfl
+    | ok _ =>
+      simp only [Outcome.bind]
+      rw [ihB allowed env1 env2 hB hAgree]
+  | failDomain _ =>
+    intro _ _ _ _ _
+    rfl
+  | letBind x rhs _ ihR ihB =>
+    intro allowed env1 env2 hUse hAgree
+    rcases hUse with ⟨hR, hB⟩
+    simp only [evalFailBase]
+    rw [ihR allowed env1 env2 hR hAgree]
+    cases evalFailBase maxVal env2 rhs with
+    | err _ => rfl
+    | ok vr =>
+      simp only [Outcome.bind]
+      apply ihB (x :: allowed) (envUpdate env1 x vr) (envUpdate env2 x vr) hB
+      intro y hy
+      simp only [envUpdate]
+      split
+      · rfl
+      · next hne =>
+        rcases List.mem_cons.mp hy with hEq | hTail
+        · exact absurd hEq hne
+        · exact hAgree y hTail
+
+structure SemeFailCutset (E : Type) where
+  newFid : FnId
+  params : List VarId
+  region : FailBaseExpr E
+  deriving DecidableEq, Repr
+
+def evalOutlinedFailCall {E : Type} (maxVal : Nat) (env : Env)
+    (cut : SemeFailCutset E) : Outcome Nat E :=
+  evalFailBase maxVal (bindParams cut.params (cut.params.map env) zeroEnv) cut.region
+
+theorem outline_preserves_gift_failure_channel {E : Type}
+    (maxVal : Nat) (env : Env) (cut : SemeFailCutset E)
+    (hClosed : FailUsesOnly cut.params cut.region) :
+    evalOutlinedFailCall maxVal env cut = evalFailBase maxVal env cut.region := by
+  unfold evalOutlinedFailCall
+  exact evalFailBase_env_agree maxVal cut.region cut.params
+    (bindParams cut.params (cut.params.map env) zeroEnv) env
+    hClosed (fun x hx => bindParams_agree cut.params env zeroEnv x hx)
+
+theorem outline_fail_seq_preserves_outcome {E : Type}
+    (maxVal : Nat) (env : Env) (cut : SemeFailCutset E)
+    (cont : Nat → Outcome Nat E)
+    (hClosed : FailUsesOnly cut.params cut.region) :
+    Outcome.bind (evalOutlinedFailCall maxVal env cut) cont =
+      Outcome.bind (evalFailBase maxVal env cut.region) cont := by
+  rw [outline_preserves_gift_failure_channel maxVal env cut hClosed]
+
+/-- Wall 2 cross-crate call graph capturing both crate-level and intra-crate
+    topological ordering together with three-zone monotonicity. -/
+structure CrossCrateCallGraph where
+  crateOf : Nat → Nat
+  zoneOf : Nat → Zone
+  crateTopoRank : Nat → Nat
+  fnTopoRank : Nat → Nat
+  edges : List (Nat × Nat)
+
+def LexRankLt (g : CrossCrateCallGraph) (v u : Nat) : Prop :=
+  g.crateTopoRank (g.crateOf v) < g.crateTopoRank (g.crateOf u) ∨
+  (g.crateTopoRank (g.crateOf v) = g.crateTopoRank (g.crateOf u) ∧
+    g.fnTopoRank v < g.fnTopoRank u)
+
+theorem lexRankLt_trans {g : CrossCrateCallGraph} {a b c : Nat}
+    (hab : LexRankLt g a b) (hbc : LexRankLt g b c) :
+    LexRankLt g a c := by
+  rcases hab with hC1 | ⟨hEq1, hF1⟩
+  · rcases hbc with hC2 | ⟨hEq2, _⟩
+    · exact Or.inl (Nat.lt_trans hC1 hC2)
+    · rw [← hEq2]
+      exact Or.inl hC1
+  · rcases hbc with hC2 | ⟨hEq2, hF2⟩
+    · rw [hEq1]
+      exact Or.inl hC2
+    · exact Or.inr ⟨Eq.trans hEq1 hEq2, Nat.lt_trans hF1 hF2⟩
+
+theorem lexRankLt_irrefl (g : CrossCrateCallGraph) (u : Nat) :
+    ¬ LexRankLt g u u := by
+  intro h
+  rcases h with hC | ⟨_, hF⟩
+  · exact Nat.lt_irrefl _ hC
+  · exact Nat.lt_irrefl _ hF
+
+def Wall2CrossCrateDag (g : CrossCrateCallGraph) : Prop :=
+  ∀ u v, (u, v) ∈ g.edges →
+    zoneRank (g.zoneOf v) ≤ zoneRank (g.zoneOf u) ∧
+    LexRankLt g v u
+
+inductive CrossCrateReachable (g : CrossCrateCallGraph) : Nat → Nat → Prop where
+  | step {u v : Nat} : (u, v) ∈ g.edges → CrossCrateReachable g u v
+  | trans {u v w : Nat} : (u, v) ∈ g.edges → CrossCrateReachable g v w → CrossCrateReachable g u w
+
+theorem cross_crate_reachable_ranks {g : CrossCrateCallGraph}
+    (hDag : Wall2CrossCrateDag g) {u v : Nat}
+    (hReach : CrossCrateReachable g u v) :
+    zoneRank (g.zoneOf v) ≤ zoneRank (g.zoneOf u) ∧ LexRankLt g v u := by
+  induction hReach with
+  | step hEdge => exact hDag _ _ hEdge
+  | trans hEdge _ ih =>
+    have hStep := hDag _ _ hEdge
+    exact ⟨Nat.le_trans ih.1 hStep.1, lexRankLt_trans ih.2 hStep.2⟩
+
+theorem wall2_cross_crate_dag_strictly_acyclic
+    (g : CrossCrateCallGraph) (hDag : Wall2CrossCrateDag g) :
+    ∀ u : Nat, ¬ CrossCrateReachable g u u := by
+  intro u hCycle
+  have hR := cross_crate_reachable_ranks hDag hCycle
+  exact lexRankLt_irrefl g u hR.2
+
+theorem wall2_cross_crate_zone_a_closed
+    (g : CrossCrateCallGraph) (hDag : Wall2CrossCrateDag g) :
+    ∀ u v : Nat, g.zoneOf u = .zoneA → CrossCrateReachable g u v → g.zoneOf v = .zoneA := by
+  intro u v hU hReach
+  have hLe := (cross_crate_reachable_ranks hDag hReach).1
+  rw [hU] at hLe
+  cases hz : g.zoneOf v with
+  | zoneA => rfl
+  | zoneB =>
+    rw [hz] at hLe
+    dsimp [zoneRank] at hLe
+    omega
+  | zoneC =>
+    rw [hz] at hLe
+    dsimp [zoneRank] at hLe
+    omega
+
+/-- Canonical GFTSPAN2 wire entry aligned with `gift-kernel-checker::wire_codecs::gftspan`. -/
+structure GftSpan2WireEntry where
+  irNodeId : Nat
+  fileId : Nat
+  byteStart : Nat
+  byteEnd : Nat
+  sugarOrigin : Nat
+  passOrigin : Nat
+  zone : Zone
+  kind : Nat
+  defSymId : Nat
+  deriving DecidableEq, Repr
+
+/-- Canonical GFTSPAN2 table pairing wire entries with their `def_syms` frame table. -/
+structure GftSpan2Table where
+  entries : List GftSpan2WireEntry
+  defSyms : List (List Char)
+  deriving DecidableEq, Repr
+
+def emitGftSpan2Entry (zone : Zone) (defSymId : Nat)
+    (rec : OutlineSpanRecord) : GftSpan2WireEntry :=
+  { irNodeId := rec.entity_id
+    fileId := rec.origin_span.fileId
+    byteStart := rec.origin_span.startByte
+    byteEnd := rec.origin_span.endByte
+    sugarOrigin := rec.epoch
+    passOrigin := rec.entity_id
+    zone := zone
+    kind := 0
+    defSymId := defSymId }
+
+def emitGftSpan2Aux (zone : Zone) (nextSymId : Nat) :
+    List OutlineSpanRecord → List GftSpan2WireEntry × List (List Char)
+  | [] => ([], [])
+  | r :: rs =>
+    let (es, syms) := emitGftSpan2Aux zone (nextSymId + 1) rs
+    (emitGftSpan2Entry zone nextSymId r :: es,
+     outlineIdent r.epoch r.entity_id :: syms)
+
+def emitGftSpan2 (zone : Zone) (recs : List OutlineSpanRecord) : GftSpan2Table :=
+  let (es, syms) := emitGftSpan2Aux zone 0 recs
+  { entries := es, defSyms := syms }
+
+def restoreGftSpan2OriginAux :
+    List GftSpan2WireEntry → List (List Char) → List Char → Option SourceSpan
+  | [], _, _ => none
+  | _, [], _ => none
+  | e :: es, sym :: syms, frame =>
+    if sym = frame then
+      some { fileId := e.fileId, startByte := e.byteStart, endByte := e.byteEnd }
+    else
+      restoreGftSpan2OriginAux es syms frame
+
+def restoreGftSpan2Origin (tbl : GftSpan2Table) (frame : List Char) : Option SourceSpan :=
+  restoreGftSpan2OriginAux tbl.entries tbl.defSyms frame
+
+def locateGftSpan2FrameAux :
+    List GftSpan2WireEntry → List (List Char) → Nat → Nat → Option (List Char)
+  | [], _, _, _ => none
+  | _, [], _, _ => none
+  | e :: es, sym :: syms, epoch, entityId =>
+    if e.sugarOrigin = epoch ∧ e.passOrigin = entityId then
+      some sym
+    else
+      locateGftSpan2FrameAux es syms epoch entityId
+
+def locateGftSpan2Frame (tbl : GftSpan2Table) (epoch entityId : Nat) : Option (List Char) :=
+  locateGftSpan2FrameAux tbl.entries tbl.defSyms epoch entityId
+
+theorem restoreGftSpan2OriginAux_emit_eq (zone : Zone) (recs : List OutlineSpanRecord)
+    (frame : List Char) :
+    ∀ nextSymId : Nat,
+      let p := emitGftSpan2Aux zone nextSymId recs
+      restoreGftSpan2OriginAux p.1 p.2 frame = lookup_origin (emit_span recs) frame := by
+  induction recs with
+  | nil =>
+    intro _
+    rfl
+  | cons hd _ ih =>
+    intro nextSymId
+    simp only [emitGftSpan2Aux, emitGftSpan2Entry, restoreGftSpan2OriginAux,
+      emit_span, List.map_cons, lookup_origin, emitSpanEntry]
+    split
+    · rfl
+    · exact ih (nextSymId + 1)
+
+theorem locateGftSpan2FrameAux_emit (zone : Zone) (recs : List OutlineSpanRecord)
+    (rec : OutlineSpanRecord) (hUnique : UniqueFrames recs) (hMem : rec ∈ recs) :
+    ∀ nextSymId : Nat,
+      let p := emitGftSpan2Aux zone nextSymId recs
+      locateGftSpan2FrameAux p.1 p.2 rec.epoch rec.entity_id =
+        some (outlineIdent rec.epoch rec.entity_id) := by
+  induction recs with
+  | nil =>
+    cases hMem
+  | cons hd _ ih =>
+    intro nextSymId
+    rcases hUnique with ⟨hHeadNe, hTlUnique⟩
+    simp only [emitGftSpan2Aux, emitGftSpan2Entry, locateGftSpan2FrameAux]
+    split
+    · next hEq =>
+      rcases hEq with ⟨hE, hI⟩
+      rw [hE, hI]
+    · next hNe =>
+      rcases List.mem_cons.mp hMem with rfl | hInTl
+      · exact absurd ⟨rfl, rfl⟩ hNe
+      · exact ih hTlUnique hInTl (nextSymId + 1)
+
+theorem gftspan2_bidirectional_roundtrip
+    (zone : Zone) (recs : List OutlineSpanRecord) (rec : OutlineSpanRecord)
+    (hUnique : UniqueFrames recs) (hMem : rec ∈ recs) :
+    let tbl := emitGftSpan2 zone recs
+    let frame := outlineIdent rec.epoch rec.entity_id
+    locateGftSpan2Frame tbl rec.epoch rec.entity_id = some frame ∧
+    restoreGftSpan2Origin tbl frame = some rec.origin_span ∧
+    decodeOutlineChars frame = some (rec.epoch, rec.entity_id) := by
+  refine ⟨?_, ?_, decodeOutlineChars_outlineIdent rec.epoch rec.entity_id⟩
+  · exact locateGftSpan2FrameAux_emit zone recs rec hUnique hMem 0
+  · unfold restoreGftSpan2Origin emitGftSpan2
+    rw [restoreGftSpan2OriginAux_emit_eq zone recs (outlineIdent rec.epoch rec.entity_id) 0]
+    exact gftspan1_trace_roundtrip recs rec hUnique hMem
+
 end Gift.OutliningAnd3ZoneClosure

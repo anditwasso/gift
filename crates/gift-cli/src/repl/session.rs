@@ -2,17 +2,23 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-//! Incremental `ReplSession` engine with atomic checkpoint rollback, declaration
-//! redefinition shadowing, Stage 6B VM cell evaluation, and all 13 built-in
+//! Incremental `ReplSession` engine with atomic checkpoint rollback, shared
+//! `IncrementalDb` (`GFI1` early-cutoff), unified [`CliDiagnosticEntry`] /
+//! [`DiagnosticSpan`] reporting, `GFTSPAN2` source-map queries, declaration
+//! redefinition shadowing, Stage 6B VM cell evaluation, and built-in
 //! meta-commands (`:type`, `:effects`, `:verify`, `:ast`, `:ir`, `:rust0`,
-//! `:fuel`, `:seed`, `:load`, `:save`, `:reset`, `:help`, `:quit`).
+//! `:spans`, `:fuel`, `:seed`, `:load`, `:save`, `:reset`, `:help`, `:quit`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::fs;
 use std::path::Path;
 
+use gift_cli::cli_envelope::{CliDiagnosticEntry, DiagnosticSpan};
+use gift_v1_frontend::Span as FrontendSpan;
+use gift_v1_frontend::salsa_incremental_engine::{IncrementalDb, IncrementalStats};
 use gift_v1_frontend::spine_driver::{
-    SpineP1CheckedProgram, spine_p1_build_source, spine_p1_check_source, spine_p1_compile_source,
+    SpineP1CheckedProgram, SpinePipelineConfig, spine_p1_build_source,
 };
 use gift_v1_frontend::spine_stage6_vm::{
     compile_program_to_vm_with_effects, run_program_on_vm_with_effects,
@@ -20,12 +26,18 @@ use gift_v1_frontend::spine_stage6_vm::{
 use gift_v1_frontend::unified_cst;
 use gift_v1_frontend::unified_lexer::lex_strict_p1;
 use gift_v1_frontend::vm_full_compiler::{EffectHandlerTable, VmVal};
+use gift_v1_frontend::wire_contracts::{
+    GftSpanTable, SpanWireDiagnostic, SpanWireFormat, WireError, decode_gftspan,
+};
 
-/// Default deterministic VM fuel budget per REPL cell.
+/// Default deterministic VM fuel budget per cell.
 pub const DEFAULT_REPL_FUEL: u64 = 100_000;
 
 /// Default deterministic PRNG seed for REPL sessions.
 pub const DEFAULT_REPL_SEED: u64 = 0x5EED_0001;
+
+const REPL_VIRTUAL_FILE: &str = "<repl>";
+const MAX_REPL_SPANS_BYTES: u64 = 16 * 1024 * 1024;
 
 const ERR_E_REPL_META_SYNTAX: &str = "E-REPL-META-SYNTAX";
 const ERR_E_REPL_UNKNOWN_CMD: &str = "E-REPL-UNKNOWN-CMD";
@@ -33,6 +45,7 @@ const ERR_E_REPL_INVALID_ARG: &str = "E-REPL-INVALID-ARG";
 const ERR_E_REPL_IO: &str = "E-REPL-IO";
 const ERR_E_REPL_UNIT_NOT_FOUND: &str = "E-REPL-UNIT-NOT-FOUND";
 const ERR_E_REPL_VM: &str = "E-REPL-VM";
+const ERR_E_REPL_SPAN_NOT_FOUND: &str = "E-REPL-SPAN-NOT-FOUND";
 
 const REPL_HELP_TEXT: &str = "\
 Gift Interactive REPL Meta-Commands:
@@ -42,6 +55,7 @@ Gift Interactive REPL Meta-Commands:
   :ast <expr>        Print parsed P-1 CST subtree for an expression or declaration
   :ir <expr>         Print Stage 4 MIR/M0-ANF summary and lowered VM bytecode ops
   :rust0 <expr>      Emit polished #![forbid(unsafe_code)] Rust-0 for an expression
+  :spans <symbol>    Query loaded GFTSPAN2 source map for a symbol definition span
   :fuel <N>          Set VM execution fuel budget (positive integer)
   :seed <S>          Set deterministic PRNG seed (decimal or 0x hex)
   :load <file.gift>  Atomically load and check a .gift file into the session
@@ -82,17 +96,21 @@ pub enum ReplOutput {
 }
 
 /// Atomic state snapshot used to roll back failed cells without partial mutation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 struct SessionCheckpoint {
     imports: BTreeSet<String>,
     decls: Vec<(DeclKey, String)>,
     decl_index: BTreeMap<DeclKey, usize>,
     bindings: Vec<(String, String)>,
     cell_seq: u64,
+    incremental_db: IncrementalDb,
+    last_incremental_stats: IncrementalStats,
 }
 
-/// Incremental Gift P-1 REPL session with atomic checkpoint rollback.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Incremental Gift P-1 REPL session with atomic checkpoint rollback,
+/// shared [`IncrementalDb`] (`GFI1` early-cutoff), structured [`DiagnosticSpan`]
+/// diagnostics, and `GFTSPAN2` source-map queries.
+#[derive(Debug, Clone)]
 pub struct ReplSession {
     imports: BTreeSet<String>,
     decls: Vec<(DeclKey, String)>,
@@ -101,6 +119,12 @@ pub struct ReplSession {
     cell_seq: u64,
     fuel_budget: u64,
     rng_seed: u64,
+    incremental_db: IncrementalDb,
+    last_incremental_stats: IncrementalStats,
+    last_diagnostics: Vec<CliDiagnosticEntry>,
+    span_table: Option<GftSpanTable>,
+    span_wire_format: Option<SpanWireFormat>,
+    span_wire_diagnostics: Vec<SpanWireDiagnostic>,
 }
 
 impl Default for ReplSession {
@@ -127,6 +151,12 @@ impl ReplSession {
             cell_seq: 0,
             fuel_budget: fuel_budget.max(1),
             rng_seed,
+            incremental_db: IncrementalDb::new(),
+            last_incremental_stats: IncrementalStats::default(),
+            last_diagnostics: Vec::new(),
+            span_table: None,
+            span_wire_format: None,
+            span_wire_diagnostics: Vec::new(),
         }
     }
 
@@ -166,6 +196,131 @@ impl ReplSession {
         self.bindings.len()
     }
 
+    /// Returns the shared incremental compilation database backing this REPL session.
+    #[must_use]
+    pub fn incremental_db(&self) -> &IncrementalDb {
+        &self.incremental_db
+    }
+
+    /// Returns the `GFI1` incremental statistics from the most recent committed cell.
+    #[must_use]
+    pub const fn last_incremental_stats(&self) -> IncrementalStats {
+        self.last_incremental_stats
+    }
+
+    /// Returns the structured [`CliDiagnosticEntry`] items (with [`DiagnosticSpan`])
+    /// produced by the most recent evaluation (empty when the last evaluation succeeded).
+    #[must_use]
+    pub fn last_diagnostics(&self) -> &[CliDiagnosticEntry] {
+        &self.last_diagnostics
+    }
+
+    /// Loads a `GFTSPAN2` (primary) or legacy `GFTSPAN1` (compatibility) binary span table
+    /// into this REPL session for source-map queries.
+    pub fn load_gftspan_bytes(&mut self, bytes: &[u8]) -> Result<SpanWireFormat, WireError> {
+        let decoded = decode_gftspan(bytes)?;
+        self.span_wire_format = Some(decoded.format);
+        self.span_wire_diagnostics = decoded.diagnostics;
+        self.span_table = decoded.gftspan2;
+        Ok(decoded.format)
+    }
+
+    /// Loads `target/gift_spans.bin` from an explicit filesystem path into this REPL session.
+    pub fn load_spans_bin(&mut self, path: &Path) -> Result<SpanWireFormat, String> {
+        let meta = fs::metadata(path).map_err(|err| {
+            format!(
+                "failed to stat GFTSPAN2 source map '{}': {err}",
+                path.display()
+            )
+        })?;
+        if meta.len() > MAX_REPL_SPANS_BYTES {
+            return Err(format!(
+                "GFTSPAN2 source map '{}' exceeds {MAX_REPL_SPANS_BYTES}-byte limit",
+                path.display()
+            ));
+        }
+        let bytes = fs::read(path).map_err(|err| {
+            format!(
+                "failed to read GFTSPAN2 source map '{}': {err}",
+                path.display()
+            )
+        })?;
+        self.load_gftspan_bytes(&bytes).map_err(|err| {
+            format!(
+                "failed to decode GFTSPAN2 source map '{}': {err}",
+                path.display()
+            )
+        })
+    }
+
+    /// Prefers `workspace_root/target/gift_spans.bin` (`GFTSPAN2`) when present on disk,
+    /// safely degrading (returning `false`) when the artifact is absent or corrupted.
+    pub fn try_load_workspace_spans(&mut self, workspace_root: &Path) -> bool {
+        let candidate = workspace_root.join("target").join("gift_spans.bin");
+        candidate.is_file() && self.load_spans_bin(&candidate).is_ok()
+    }
+
+    /// Returns the loaded canonical `GFTSPAN2` span table, if available.
+    #[must_use]
+    pub fn span_table(&self) -> Option<&GftSpanTable> {
+        self.span_table.as_ref()
+    }
+
+    /// Returns the wire format decoded from the active `gift_spans.bin` contract, if loaded.
+    #[must_use]
+    pub const fn span_wire_format(&self) -> Option<SpanWireFormat> {
+        self.span_wire_format
+    }
+
+    /// Returns any observable deprecation diagnostics emitted when decoding a legacy `GFTSPAN1` contract.
+    #[must_use]
+    pub fn span_wire_diagnostics(&self) -> &[SpanWireDiagnostic] {
+        &self.span_wire_diagnostics
+    }
+
+    /// Looks up a symbol definition in the loaded canonical `GFTSPAN2` table,
+    /// returning a unified [`DiagnosticSpan`].
+    #[must_use]
+    pub fn lookup_gftspan2_symbol(&self, symbol: &str) -> Option<DiagnosticSpan> {
+        let table = self.span_table.as_ref()?;
+        let suffix = format!("::{symbol}");
+        let sym_id = table
+            .def_syms
+            .iter()
+            .position(|s| s == symbol || s.ends_with(&suffix))
+            .and_then(|idx| u32::try_from(idx).ok())?;
+
+        let entry = table
+            .entries
+            .iter()
+            .find(|e| e.kind == 1 && e.def_sym_id == sym_id)
+            .or_else(|| table.entries.iter().find(|e| e.def_sym_id == sym_id))?;
+
+        let file = table
+            .files
+            .binary_search_by_key(&entry.file_id, |f| f.file_id)
+            .ok()
+            .and_then(|idx| table.files.get(idx))
+            .or_else(|| table.files.iter().find(|f| f.file_id == entry.file_id))?;
+
+        let byte_start = usize::try_from(entry.byte_start).unwrap_or(0);
+        let byte_end = usize::try_from(entry.byte_end).unwrap_or(byte_start);
+        let line = usize::try_from(entry.sugar_origin.max(1)).unwrap_or(1);
+        let col = if entry.kind == 0 {
+            usize::try_from(entry.pass_origin.max(1)).unwrap_or(1)
+        } else {
+            1
+        };
+
+        Some(DiagnosticSpan::new(
+            file.path.clone(),
+            byte_start,
+            byte_end,
+            line,
+            col,
+        ))
+    }
+
     /// Renders the committed session imports, top-level declarations, and canonical
     /// top-level `bind <name> = <expr>` bindings as P-1 Gift source.
     #[must_use]
@@ -199,6 +354,7 @@ impl ReplSession {
     /// Evaluates a single complete REPL input (meta-command, import, declaration,
     /// local binding, or expression), rolling back atomically on any error.
     pub fn eval_input(&mut self, raw: &str) -> ReplOutput {
+        self.last_diagnostics.clear();
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return ReplOutput::Info(String::new());
@@ -211,8 +367,38 @@ impl ReplSession {
         let outcome = self.eval_gift_cell(trimmed);
         if matches!(outcome, ReplOutput::Diagnostics(_)) {
             self.restore(checkpoint);
+        } else {
+            self.last_diagnostics.clear();
         }
         outcome
+    }
+
+    fn record_structured_diagnostics(&mut self, entries: Vec<CliDiagnosticEntry>) -> ReplOutput {
+        let rendered: Vec<String> = entries
+            .iter()
+            .map(|entry| match &entry.span {
+                Some(span) => format!(
+                    "[{}] {} ({}:{}:{})",
+                    entry.code, entry.message, span.file_id, span.line, span.col
+                ),
+                None => format!("[{}] {}", entry.code, entry.message),
+            })
+            .collect();
+        self.last_diagnostics = entries;
+        ReplOutput::Diagnostics(rendered)
+    }
+
+    fn record_single_diagnostic(
+        &mut self,
+        code: &str,
+        message: String,
+        file_label: &str,
+        source: &str,
+    ) -> ReplOutput {
+        let span = DiagnosticSpan::from_byte_range(file_label, source, 0, source.len());
+        let entry = CliDiagnosticEntry::new(code, "error", message.clone()).with_span(span);
+        self.last_diagnostics = vec![entry];
+        ReplOutput::Diagnostics(vec![format!("{code}: {message}")])
     }
 
     fn checkpoint(&self) -> SessionCheckpoint {
@@ -222,6 +408,8 @@ impl ReplSession {
             decl_index: self.decl_index.clone(),
             bindings: self.bindings.clone(),
             cell_seq: self.cell_seq,
+            incremental_db: self.incremental_db.clone(),
+            last_incremental_stats: self.last_incremental_stats,
         }
     }
 
@@ -231,6 +419,12 @@ impl ReplSession {
         self.decl_index = cp.decl_index;
         self.bindings = cp.bindings;
         self.cell_seq = cp.cell_seq;
+        self.incremental_db = cp.incremental_db;
+        self.last_incremental_stats = cp.last_incremental_stats;
+    }
+
+    fn sync_incremental_db(&mut self, file_key: &str, source: &str) {
+        self.last_incremental_stats = self.incremental_db.set_file(file_key, source);
     }
 
     fn upsert_decl(&mut self, key: DeclKey, src: String) {
@@ -343,15 +537,26 @@ impl ReplSession {
         expr_or_stmt: &str,
         binding_name: Option<&str>,
         expected_type: Option<&str>,
-    ) -> Result<(String, String, SpineP1CheckedProgram), Vec<String>> {
+    ) -> Result<(String, String, SpineP1CheckedProgram), Vec<CliDiagnosticEntry>> {
+        let cfg = SpinePipelineConfig::default();
         if let Some(expected_type) = expected_type {
             let assembled = self.assemble_with_eval_expr(expr_or_stmt, binding_name, expected_type);
-            let checked = spine_p1_compile_source(module_name, &assembled)?;
+            let checked =
+                SpineP1CheckedProgram::compile_source_structured(module_name, &assembled, &cfg)
+                    .map_err(|diags| convert_frontend_diags(REPL_VIRTUAL_FILE, &assembled, diags))?;
             gift_v1_frontend::spine_stage3_thir::check_program_to_thir(checked.program()).map_err(
                 |diags| {
                     diags
                         .into_iter()
-                        .map(|diag| diag.to_string())
+                        .map(|diag| {
+                            CliDiagnosticEntry::new("E-THIR-TYPE", "error", diag.to_string())
+                                .with_span(DiagnosticSpan::from_byte_range(
+                                    REPL_VIRTUAL_FILE,
+                                    &assembled,
+                                    0,
+                                    0,
+                                ))
+                        })
                         .collect::<Vec<_>>()
                 },
             )?;
@@ -371,21 +576,35 @@ impl ReplSession {
             }
         }
 
-        let mut first_err: Option<Vec<String>> = None;
+        let mut first_err: Option<Vec<CliDiagnosticEntry>> = None;
         for ret_ty in candidates {
             let assembled = self.assemble_with_eval_expr(expr_or_stmt, binding_name, &ret_ty);
-            match spine_p1_compile_source(module_name, &assembled) {
+            match SpineP1CheckedProgram::compile_source_structured(module_name, &assembled, &cfg) {
                 Ok(checked) => return Ok((ret_ty, assembled, checked)),
                 Err(errs) => {
                     if first_err.is_none() {
-                        first_err = Some(errs);
+                        first_err =
+                            Some(convert_frontend_diags(REPL_VIRTUAL_FILE, &assembled, errs));
                     }
                 }
             }
         }
 
-        Err(first_err
-            .unwrap_or_else(|| vec![format!("{ERR_E_REPL_VM}: failed to type-check expression")]))
+        Err(first_err.unwrap_or_else(|| {
+            vec![
+                CliDiagnosticEntry::new(
+                    ERR_E_REPL_VM,
+                    "error",
+                    "failed to type-check expression",
+                )
+                .with_span(DiagnosticSpan::from_byte_range(
+                    REPL_VIRTUAL_FILE,
+                    expr_or_stmt,
+                    0,
+                    expr_or_stmt.len(),
+                )),
+            ]
+        }))
     }
 
     fn eval_gift_cell(&mut self, trimmed: &str) -> ReplOutput {
@@ -393,9 +612,13 @@ impl ReplSession {
         if is_import_line(trimmed) {
             self.imports.insert(trimmed.to_owned());
             let assembled = self.render_checkable_session();
-            if let Err(errs) = spine_p1_check_source("repl_import", &assembled) {
-                return ReplOutput::Diagnostics(errs);
+            if let Err(errs) =
+                SpineP1CheckedProgram::check_source_structured("repl_import", &assembled)
+            {
+                let structured = convert_frontend_diags(REPL_VIRTUAL_FILE, &assembled, errs);
+                return self.record_structured_diagnostics(structured);
             }
+            self.sync_incremental_db(REPL_VIRTUAL_FILE, &assembled);
             self.cell_seq = self.cell_seq.saturating_add(1);
             return ReplOutput::Value(format!("imported `{trimmed}`"));
         }
@@ -405,9 +628,13 @@ impl ReplSession {
             let label = format!("{:?} `{}`", key.kind, key.name);
             self.upsert_decl(key, trimmed.to_owned());
             let assembled = self.render_checkable_session();
-            if let Err(errs) = spine_p1_check_source("repl_decl", &assembled) {
-                return ReplOutput::Diagnostics(errs);
+            if let Err(errs) =
+                SpineP1CheckedProgram::check_source_structured("repl_decl", &assembled)
+            {
+                let structured = convert_frontend_diags(REPL_VIRTUAL_FILE, &assembled, errs);
+                return self.record_structured_diagnostics(structured);
             }
+            self.sync_incremental_db(REPL_VIRTUAL_FILE, &assembled);
             self.cell_seq = self.cell_seq.saturating_add(1);
             return ReplOutput::Value(format!("defined {label}"));
         }
@@ -429,7 +656,7 @@ impl ReplSession {
             expected_type,
         ) {
             Ok(res) => res,
-            Err(errs) => return ReplOutput::Diagnostics(errs),
+            Err(errs) => return self.record_structured_diagnostics(errs),
         };
 
         let report = checked.report();
@@ -442,7 +669,12 @@ impl ReplSession {
         ) {
             Ok(run) => run,
             Err(err) => {
-                return ReplOutput::Diagnostics(vec![format!("{ERR_E_REPL_VM}: {err}")]);
+                return self.record_single_diagnostic(
+                    ERR_E_REPL_VM,
+                    err.to_string(),
+                    REPL_VIRTUAL_FILE,
+                    trimmed,
+                );
             }
         };
 
@@ -451,6 +683,8 @@ impl ReplSession {
 
         if let Some(name) = binding_name {
             self.bindings.push((name.clone(), normalized_binding));
+            let assembled = self.render_checkable_session();
+            self.sync_incremental_db(REPL_VIRTUAL_FILE, &assembled);
             self.cell_seq = self.cell_seq.saturating_add(1);
             return ReplOutput::Value(format!(
                 "bound `{name}` = {val_display} (cell #{}, fuel_used={fuel_used}, fuel_budget={}, stack={}B)",
@@ -484,6 +718,9 @@ impl ReplSession {
                 self.decl_index.clear();
                 self.bindings.clear();
                 self.cell_seq = 0;
+                self.incremental_db = IncrementalDb::new();
+                self.last_incremental_stats = IncrementalStats::default();
+                self.last_diagnostics.clear();
                 ReplOutput::Info("session state reset (fuel and seed preserved)".to_owned())
             }
             "fuel" => self.cmd_set_fuel(arg),
@@ -494,14 +731,21 @@ impl ReplSession {
             "ast" => self.cmd_inspect_ast(arg),
             "ir" => self.cmd_inspect_ir(arg),
             "rust0" => self.cmd_emit_rust0(arg),
+            "spans" => self.cmd_query_spans(arg),
             "load" => self.cmd_load_file(arg),
             "save" => self.cmd_save_file(arg),
-            "" => ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_META_SYNTAX}: empty meta-command (try `:help`)"
-            )]),
-            other => ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_UNKNOWN_CMD}: unknown meta-command `:{other}` (try `:help`)"
-            )]),
+            "" => self.record_single_diagnostic(
+                ERR_E_REPL_META_SYNTAX,
+                "empty meta-command (try `:help`)".to_owned(),
+                REPL_VIRTUAL_FILE,
+                ":",
+            ),
+            other => self.record_single_diagnostic(
+                ERR_E_REPL_UNKNOWN_CMD,
+                format!("unknown meta-command `:{other}` (try `:help`)"),
+                REPL_VIRTUAL_FILE,
+                cmd_body,
+            ),
         }
     }
 
@@ -514,9 +758,12 @@ impl ReplSession {
                 self.fuel_budget = n;
                 ReplOutput::Info(format!("fuel budget set to {n}"))
             }
-            _ => ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_INVALID_ARG}: `:fuel` requires a positive integer, got `{arg}`"
-            )]),
+            _ => self.record_single_diagnostic(
+                ERR_E_REPL_INVALID_ARG,
+                format!("`:fuel` requires a positive integer, got `{arg}`"),
+                REPL_VIRTUAL_FILE,
+                arg,
+            ),
         }
     }
 
@@ -537,17 +784,23 @@ impl ReplSession {
                 self.rng_seed = s;
                 ReplOutput::Info(format!("seed set to 0x{s:016x} ({s})"))
             }
-            Err(_) => ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_INVALID_ARG}: `:seed` requires a u64 (decimal or 0x hex), got `{arg}`"
-            )]),
+            Err(_) => self.record_single_diagnostic(
+                ERR_E_REPL_INVALID_ARG,
+                format!("`:seed` requires a u64 (decimal or 0x hex), got `{arg}`"),
+                REPL_VIRTUAL_FILE,
+                arg,
+            ),
         }
     }
 
-    fn cmd_inspect_type(&self, expr: &str) -> ReplOutput {
+    fn cmd_inspect_type(&mut self, expr: &str) -> ReplOutput {
         if expr.is_empty() {
-            return ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_META_SYNTAX}: usage `:type <expr>`"
-            )]);
+            return self.record_single_diagnostic(
+                ERR_E_REPL_META_SYNTAX,
+                "usage `:type <expr>`".to_owned(),
+                REPL_VIRTUAL_FILE,
+                ":type",
+            );
         }
         if is_valid_ident(expr)
             && let Some(sig) = self.lookup_fn_signature(expr)
@@ -565,15 +818,18 @@ impl ReplSession {
                     report.maranget_exhaustive
                 ))
             }
-            Err(errs) => ReplOutput::Diagnostics(errs),
+            Err(errs) => self.record_structured_diagnostics(errs),
         }
     }
 
-    fn cmd_inspect_effects(&self, expr: &str) -> ReplOutput {
+    fn cmd_inspect_effects(&mut self, expr: &str) -> ReplOutput {
         if expr.is_empty() {
-            return ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_META_SYNTAX}: usage `:effects <expr>`"
-            )]);
+            return self.record_single_diagnostic(
+                ERR_E_REPL_META_SYNTAX,
+                "usage `:effects <expr>`".to_owned(),
+                REPL_VIRTUAL_FILE,
+                ":effects",
+            );
         }
         match self.resolve_expr_and_check("repl_effects", expr, None, None) {
             Ok((_, _, checked)) => {
@@ -588,24 +844,30 @@ impl ReplSession {
                     report.system_spec_summary.zone_b_port_count, report.wall2_tag
                 ))
             }
-            Err(errs) => ReplOutput::Diagnostics(errs),
+            Err(errs) => self.record_structured_diagnostics(errs),
         }
     }
 
-    fn cmd_verify_unit(&self, target: &str) -> ReplOutput {
+    fn cmd_verify_unit(&mut self, target: &str) -> ReplOutput {
         if target.is_empty() {
-            return ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_META_SYNTAX}: usage `:verify <unit>`"
-            )]);
+            return self.record_single_diagnostic(
+                ERR_E_REPL_META_SYNTAX,
+                "usage `:verify <unit>`".to_owned(),
+                REPL_VIRTUAL_FILE,
+                ":verify",
+            );
         }
         let exists = self.decls.iter().any(|(k, _)| k.name == target);
         if !exists {
-            return ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_UNIT_NOT_FOUND}: no committed declaration named `{target}` in session"
-            )]);
+            return self.record_single_diagnostic(
+                ERR_E_REPL_UNIT_NOT_FOUND,
+                format!("no committed declaration named `{target}` in session"),
+                REPL_VIRTUAL_FILE,
+                target,
+            );
         }
         let assembled = self.render_checkable_session();
-        match spine_p1_check_source("repl_verify", &assembled) {
+        match SpineP1CheckedProgram::check_source_structured("repl_verify", &assembled) {
             Ok(report) => ReplOutput::Info(format!(
                 "verified `{target}`: wall2={}, erased_checks={}, stack={}B, nll_clean={}, maranget_exhaustive={}",
                 report.wall2_tag,
@@ -614,15 +876,21 @@ impl ReplSession {
                 report.nll_borrow_clean,
                 report.maranget_exhaustive
             )),
-            Err(errs) => ReplOutput::Diagnostics(errs),
+            Err(errs) => {
+                let structured = convert_frontend_diags(REPL_VIRTUAL_FILE, &assembled, errs);
+                self.record_structured_diagnostics(structured)
+            }
         }
     }
 
-    fn cmd_inspect_ast(&self, snippet: &str) -> ReplOutput {
+    fn cmd_inspect_ast(&mut self, snippet: &str) -> ReplOutput {
         if snippet.is_empty() {
-            return ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_META_SYNTAX}: usage `:ast <expr>`"
-            )]);
+            return self.record_single_diagnostic(
+                ERR_E_REPL_META_SYNTAX,
+                "usage `:ast <expr>`".to_owned(),
+                REPL_VIRTUAL_FILE,
+                ":ast",
+            );
         }
         let normalized_binding = normalize_local_binding(snippet);
         let source = if classify_top_level_decl(snippet).is_some() || is_import_line(snippet) {
@@ -635,35 +903,50 @@ impl ReplSession {
         };
         let lexed = lex_strict_p1(&source);
         if !lexed.diagnostics.is_empty() {
-            let errs = lexed
+            let structured: Vec<CliDiagnosticEntry> = lexed
                 .diagnostics
                 .iter()
-                .map(|d| format!("[{}] {}", d.code, d.message))
+                .map(|d| {
+                    let start = usize::try_from(d.span.start).unwrap_or(0);
+                    let end = usize::try_from(d.span.end).unwrap_or(start);
+                    CliDiagnosticEntry::new(d.code, "error", d.message.clone()).with_span(
+                        DiagnosticSpan::from_byte_range(REPL_VIRTUAL_FILE, &source, start, end),
+                    )
+                })
                 .collect();
-            return ReplOutput::Diagnostics(errs);
+            return self.record_structured_diagnostics(structured);
         }
         let cst = unified_cst::parse(&lexed.tokens);
         if !cst.diagnostics.is_empty() {
-            let errs = cst
+            let structured: Vec<CliDiagnosticEntry> = cst
                 .diagnostics
                 .iter()
-                .map(|d| format!("[{}] {}", d.code, d.message))
+                .map(|d| {
+                    let start = usize::try_from(d.span.start).unwrap_or(0);
+                    let end = usize::try_from(d.span.end).unwrap_or(start);
+                    CliDiagnosticEntry::new(d.code, "error", d.message.clone()).with_span(
+                        DiagnosticSpan::from_byte_range(REPL_VIRTUAL_FILE, &source, start, end),
+                    )
+                })
                 .collect();
-            return ReplOutput::Diagnostics(errs);
+            return self.record_structured_diagnostics(structured);
         }
         ReplOutput::Info(format!("{:#?}", cst.items))
     }
 
-    fn cmd_inspect_ir(&self, expr: &str) -> ReplOutput {
+    fn cmd_inspect_ir(&mut self, expr: &str) -> ReplOutput {
         if expr.is_empty() {
-            return ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_META_SYNTAX}: usage `:ir <expr>`"
-            )]);
+            return self.record_single_diagnostic(
+                ERR_E_REPL_META_SYNTAX,
+                "usage `:ir <expr>`".to_owned(),
+                REPL_VIRTUAL_FILE,
+                ":ir",
+            );
         }
         let (resolved_ty, _, checked) =
             match self.resolve_expr_and_check("repl_ir", expr, None, None) {
                 Ok(res) => res,
-                Err(errs) => return ReplOutput::Diagnostics(errs),
+                Err(errs) => return self.record_structured_diagnostics(errs),
             };
         let report = checked.report();
 
@@ -679,7 +962,14 @@ impl ReplSession {
 
         let vm_prog = match compile_program_to_vm_with_effects(checked.program(), "repl_eval") {
             Ok(program) => program,
-            Err(err) => return ReplOutput::Diagnostics(vec![format!("{ERR_E_REPL_VM}: {err}")]),
+            Err(err) => {
+                return self.record_single_diagnostic(
+                    ERR_E_REPL_VM,
+                    err.to_string(),
+                    REPL_VIRTUAL_FILE,
+                    expr,
+                );
+            }
         };
         let _ = write!(
             out,
@@ -695,41 +985,83 @@ impl ReplSession {
         ReplOutput::Info(out)
     }
 
-    fn cmd_emit_rust0(&self, expr: &str) -> ReplOutput {
+    fn cmd_emit_rust0(&mut self, expr: &str) -> ReplOutput {
         if expr.is_empty() {
-            return ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_META_SYNTAX}: usage `:rust0 <expr>`"
-            )]);
+            return self.record_single_diagnostic(
+                ERR_E_REPL_META_SYNTAX,
+                "usage `:rust0 <expr>`".to_owned(),
+                REPL_VIRTUAL_FILE,
+                ":rust0",
+            );
         }
         let (_, assembled, _) = match self.resolve_expr_and_check("repl_rust0", expr, None, None) {
             Ok(res) => res,
-            Err(errs) => return ReplOutput::Diagnostics(errs),
+            Err(errs) => return self.record_structured_diagnostics(errs),
         };
         match spine_p1_build_source("repl_rust0", &assembled) {
             Ok((_report, rust0_src)) => ReplOutput::Info(rust0_src),
-            Err(errs) => ReplOutput::Diagnostics(errs),
+            Err(errs) => {
+                let structured: Vec<CliDiagnosticEntry> = errs
+                    .into_iter()
+                    .map(|msg| {
+                        CliDiagnosticEntry::new(ERR_E_REPL_VM, "error", msg).with_span(
+                            DiagnosticSpan::from_byte_range(REPL_VIRTUAL_FILE, &assembled, 0, 0),
+                        )
+                    })
+                    .collect();
+                self.record_structured_diagnostics(structured)
+            }
         }
+    }
+
+    fn cmd_query_spans(&mut self, symbol: &str) -> ReplOutput {
+        if symbol.is_empty() {
+            return self.record_single_diagnostic(
+                ERR_E_REPL_META_SYNTAX,
+                "usage `:spans <symbol>`".to_owned(),
+                REPL_VIRTUAL_FILE,
+                ":spans",
+            );
+        }
+        if let Some(span) = self.lookup_gftspan2_symbol(symbol) {
+            return ReplOutput::Info(format!(
+                "{symbol} -> {}:{}:{} [{}..{}] (GFTSPAN2)",
+                span.file_id, span.line, span.col, span.byte_start, span.byte_end
+            ));
+        }
+        self.record_single_diagnostic(
+            ERR_E_REPL_SPAN_NOT_FOUND,
+            format!("no GFTSPAN2 definition found for `{symbol}`"),
+            REPL_VIRTUAL_FILE,
+            symbol,
+        )
     }
 
     fn cmd_load_file(&mut self, raw_path: &str) -> ReplOutput {
         if let Err(err) = validate_io_path(raw_path) {
-            return ReplOutput::Diagnostics(vec![err]);
+            return self.record_single_diagnostic(ERR_E_REPL_IO, err, raw_path, "");
         }
-        let content = match std::fs::read_to_string(Path::new(raw_path)) {
+        let content = match fs::read_to_string(Path::new(raw_path)) {
             Ok(s) => s,
             Err(e) => {
-                return ReplOutput::Diagnostics(vec![format!(
-                    "{ERR_E_REPL_IO}: failed to read `{raw_path}`: {e}"
-                )]);
+                return self.record_single_diagnostic(
+                    ERR_E_REPL_IO,
+                    format!("failed to read `{raw_path}`: {e}"),
+                    raw_path,
+                    "",
+                );
             }
         };
 
         let checkpoint = self.checkpoint();
         let items = split_top_level_items(&content);
         if items.is_empty() {
-            return ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_IO}: `{raw_path}` contains no top-level Gift items"
-            )]);
+            return self.record_single_diagnostic(
+                ERR_E_REPL_IO,
+                format!("`{raw_path}` contains no top-level Gift items"),
+                raw_path,
+                &content,
+            );
         }
 
         let mut bindings_to_load = Vec::new();
@@ -745,9 +1077,12 @@ impl ReplSession {
                     self.upsert_decl(key, item.clone());
                 } else {
                     self.restore(checkpoint);
-                    return ReplOutput::Diagnostics(vec![format!(
-                        "{ERR_E_REPL_IO}: unsupported top-level item in `{raw_path}`"
-                    )]);
+                    return self.record_single_diagnostic(
+                        ERR_E_REPL_IO,
+                        format!("unsupported top-level item in `{raw_path}`"),
+                        raw_path,
+                        item,
+                    );
                 }
             }
         }
@@ -758,35 +1093,92 @@ impl ReplSession {
                     self.resolve_expr_and_check("repl_load", &binding, Some(&name), expected_type)
             {
                 self.restore(checkpoint);
-                return ReplOutput::Diagnostics(errs);
+                return self.record_structured_diagnostics(errs);
             }
             self.bindings.push((name, binding));
         }
 
         let assembled = self.render_checkable_session();
-        if let Err(errs) = spine_p1_check_source("repl_load", &assembled) {
+        if let Err(errs) = SpineP1CheckedProgram::check_source_structured("repl_load", &assembled) {
             self.restore(checkpoint);
-            return ReplOutput::Diagnostics(errs);
+            let structured = convert_frontend_diags(raw_path, &assembled, errs);
+            return self.record_structured_diagnostics(structured);
         }
 
+        self.sync_incremental_db(raw_path, &content);
+        self.sync_incremental_db(REPL_VIRTUAL_FILE, &assembled);
         self.cell_seq = self.cell_seq.saturating_add(1);
         ReplOutput::Info(format!("loaded {} item(s) from `{raw_path}`", items.len()))
     }
 
-    fn cmd_save_file(&self, raw_path: &str) -> ReplOutput {
+    fn cmd_save_file(&mut self, raw_path: &str) -> ReplOutput {
         if let Err(err) = validate_io_path(raw_path) {
-            return ReplOutput::Diagnostics(vec![err]);
+            return self.record_single_diagnostic(ERR_E_REPL_IO, err, raw_path, "");
         }
         let source = self.render_session_source();
-        match std::fs::write(Path::new(raw_path), source.as_bytes()) {
+        match fs::write(Path::new(raw_path), source.as_bytes()) {
             Ok(()) => ReplOutput::Info(format!("saved {} byte(s) to `{raw_path}`", source.len())),
-            Err(e) => ReplOutput::Diagnostics(vec![format!(
-                "{ERR_E_REPL_IO}: failed to write `{raw_path}`: {e}"
-            )]),
+            Err(e) => self.record_single_diagnostic(
+                ERR_E_REPL_IO,
+                format!("failed to write `{raw_path}`: {e}"),
+                raw_path,
+                "",
+            ),
         }
     }
 }
 
+fn diagnostic_span_from_frontend(
+    file_label: &str,
+    src: &str,
+    span: FrontendSpan,
+) -> DiagnosticSpan {
+    if span.end > span.start {
+        return DiagnosticSpan::from_byte_range(file_label, src, span.start, span.end);
+    }
+    if span.line > 0 && span.col > 0 {
+        let mut line_start_byte: usize = 0;
+        for (idx, raw_line) in src.split_inclusive('\n').enumerate() {
+            if idx.saturating_add(1) == span.line {
+                let trimmed = raw_line.trim_end_matches(['\r', '\n']);
+                let mut rel_start = trimmed.len();
+                let mut seen_chars: usize = 0;
+                for (byte_pos, _) in trimmed.char_indices() {
+                    seen_chars = seen_chars.saturating_add(1);
+                    if seen_chars == span.col {
+                        rel_start = byte_pos;
+                        break;
+                    }
+                }
+                let rel_end = trimmed.trim_end().len().max(rel_start);
+                return DiagnosticSpan::new(
+                    file_label,
+                    line_start_byte.saturating_add(rel_start),
+                    line_start_byte.saturating_add(rel_end),
+                    span.line,
+                    span.col,
+                );
+            }
+            line_start_byte = line_start_byte.saturating_add(raw_line.len());
+        }
+        return DiagnosticSpan::new(file_label, 0, 0, span.line, span.col);
+    }
+    DiagnosticSpan::from_byte_range(file_label, src, 0, 0)
+}
+
+fn convert_frontend_diags(
+    file_label: &str,
+    source: &str,
+    diags: Vec<gift_v1_frontend::FrontendDiag>,
+) -> Vec<CliDiagnosticEntry> {
+    diags
+        .into_iter()
+        .map(|d| {
+            let span = diagnostic_span_from_frontend(file_label, source, d.span);
+            CliDiagnosticEntry::new(d.code, "error", d.message).with_span(span)
+        })
+        .collect()
+}
 fn format_vm_value(val: &VmVal) -> String {
     match val {
         VmVal::Str(s) => format!("\"{s}\""),

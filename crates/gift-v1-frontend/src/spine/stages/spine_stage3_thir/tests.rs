@@ -658,3 +658,68 @@ fn test_omitted_return_type_resolves_concrete_in_thir() {
         "ThirFunction.inferred_ret must resolve to concrete Ty::Int, not placeholder `_`"
     );
 }
+
+#[test]
+fn test_stage3_extracts_type_obligations_and_methods_from_p1_source() {
+    let ir_src = r#"
+        type Counter = { value: Int };
+
+        fn make_counter() -> Counter {
+            Counter { value: 10 }
+        }
+    "#;
+    let p1_src = r#"
+type Counter {
+    value: Int = 0
+    always value >= 0
+    keep value >= old.value
+    never value < 0
+    fn increment(self: Counter, by: Int) -> Counter { Counter(value: self.value + by) }
+}
+"#;
+    let program = crate::parse(ir_src).expect("record program must parse");
+    let thir = check_program_to_thir_with_source(&program, p1_src)
+        .expect("valid type-owned obligations and methods must pass Stage 3 THIR");
+
+    let obligations = thir
+        .type_obligations
+        .get("Counter")
+        .expect("Counter must own invariant obligations in ThirProgram");
+    assert_eq!(obligations.len(), 3);
+    assert_eq!(obligations[0].kind, TypeObligationKind::Always);
+    assert_eq!(obligations[1].kind, TypeObligationKind::Keep);
+    assert_eq!(obligations[2].kind, TypeObligationKind::Never);
+    assert!(obligations[0].referenced_fields.contains("value"));
+
+    let method = thir
+        .type_methods
+        .get(&("Counter".to_string(), "increment".to_string()))
+        .expect("Counter::increment must be registered in ThirProgram.type_methods");
+    assert_eq!(method.mangled_name, "Counter__increment");
+    assert_eq!(method.receiver_param.as_deref(), Some("self"));
+    assert_eq!(
+        method.inferred_ret,
+        Ty::Named("Counter".to_string(), Vec::new())
+    );
+    assert!(method.decl.is_some());
+}
+
+#[test]
+fn test_stage3_rejects_type_invariant_referencing_undeclared_field() {
+    let ir_src = r#"
+        type Counter = { value: Int };
+    "#;
+    let p1_src = r#"
+type Counter {
+    value: Int = 0
+    always missing_field >= 0
+}
+"#;
+    let program = crate::parse(ir_src).expect("record program must parse");
+    let diags = check_program_to_thir_with_source(&program, p1_src)
+        .expect_err("type invariant referencing undeclared field must fail Stage 3 THIR");
+    assert!(
+        diags.iter().any(|d| d.code == "E-TYP-UNKNOWN-FIELD"),
+        "expected E-TYP-UNKNOWN-FIELD, got: {diags:?}"
+    );
+}

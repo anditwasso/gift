@@ -24,13 +24,22 @@ pub const COSE_HEADER_KID: i128 = 4;
 pub const COSE_HEADER_IV: i128 = 5;
 pub const COSE_HEADER_PARTIAL_IV: i128 = 6;
 
-const ERR_COSE_CBOR: &str = "E-CODEC-COSE-CBOR";
-const ERR_COSE_INVALID_TAG: &str = "E-CODEC-COSE-INVALID-TAG";
-const ERR_COSE_INVALID_STRUCTURE: &str = "E-CODEC-COSE-INVALID-STRUCTURE";
-const ERR_COSE_DUPLICATE_HEADER: &str = "E-CODEC-COSE-DUPLICATE-HEADER";
-const ERR_COSE_NON_CANONICAL_EMPTY_PROTECTED: &str = "E-CODEC-COSE-NON-CANONICAL-PROTECTED";
-const ERR_COSE_MISSING_PAYLOAD: &str = "E-CODEC-COSE-MISSING-PAYLOAD";
-const ERR_COSE_SIGNATURE_REJECTED: &str = "E-CODEC-COSE-SIGNATURE-REJECTED";
+/// Canonical diagnostic code for underlying RFC 8949 CBOR codec errors.
+pub const ERR_COSE_CBOR: &str = "E-CODEC-COSE-CBOR";
+/// Canonical diagnostic code for missing or mismatched `#6.18` `COSE_Sign1` CBOR tag.
+pub const ERR_COSE_INVALID_TAG: &str = "E-CODEC-COSE-INVALID-TAG";
+/// Canonical diagnostic code for malformed `COSE_Sign1` array or header types.
+pub const ERR_COSE_INVALID_STRUCTURE: &str = "E-CODEC-COSE-INVALID-STRUCTURE";
+/// Canonical diagnostic code for duplicate header labels within or across header buckets.
+pub const ERR_COSE_DUPLICATE_HEADER: &str = "E-CODEC-COSE-DUPLICATE-HEADER";
+/// Canonical diagnostic code for non-canonical empty protected header map (`h'a0'` instead of `h''`).
+pub const ERR_COSE_NON_CANONICAL_EMPTY_PROTECTED: &str = "E-CODEC-COSE-NON-CANONICAL-PROTECTED";
+/// Canonical diagnostic code for detached payload envelopes verified/signed without external payload.
+pub const ERR_COSE_MISSING_PAYLOAD: &str = "E-CODEC-COSE-MISSING-PAYLOAD";
+/// Canonical diagnostic code for rejected cryptographic `COSE_Sign1` signature verification.
+pub const ERR_COSE_SIGNATURE_REJECTED: &str = "E-CODEC-COSE-SIGNATURE-REJECTED";
+/// Canonical diagnostic code for missing or mismatched pinned protected-header `alg` parameter.
+pub const ERR_COSE_ALGORITHM_MISMATCH: &str = "E-CODEC-COSE-ALGORITHM-MISMATCH";
 
 /// Structured error returned by RFC 8152 `COSE_Sign1` operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +55,13 @@ impl CoseError {
             code,
             message: message.into(),
         }
+    }
+
+    /// Returns the canonical diagnostic code for this `COSE_Sign1` error,
+    /// aligned with `gift-security` error conventions.
+    #[must_use]
+    pub const fn diagnostic_code(&self) -> &'static str {
+        self.code
     }
 }
 
@@ -315,6 +331,33 @@ impl CoseSign1 {
         }
     }
 
+    /// Verifies that the protected header pins `expected_alg` (preventing
+    /// algorithm-confusion downgrades, aligned with `gift-security` signing
+    /// policies) before delegating to [`Self::verify_with`].
+    pub fn verify_with_pinned_algorithm<F>(
+        &self,
+        expected_alg: CoseAlgorithm,
+        external_aad: &[u8],
+        detached_payload: Option<&[u8]>,
+        limits: &CborLimits,
+        verifier: F,
+    ) -> Result<(), CoseError>
+    where
+        F: FnOnce(&[u8], &[u8]) -> bool,
+    {
+        if self.protected.algorithm() != Some(expected_alg) {
+            return Err(CoseError::new(
+                ERR_COSE_ALGORITHM_MISMATCH,
+                format!(
+                    "COSE_Sign1 protected alg mismatch: expected {:?}, got {:?}",
+                    expected_alg,
+                    self.protected.algorithm()
+                ),
+            ));
+        }
+        self.verify_with(external_aad, detached_payload, limits, verifier)
+    }
+
     fn to_cbor_array(&self, limits: &CborLimits) -> Result<CborValue, CoseError> {
         let protected_bstr = self.encode_protected_bstr(limits)?;
         let unprotected_map = self.unprotected.to_cbor_map()?;
@@ -496,7 +539,7 @@ mod tests {
                     blake3::hash(tbs).as_bytes() == sig
                 })
                 .unwrap_err()
-                .code,
+                .diagnostic_code(),
             ERR_COSE_SIGNATURE_REJECTED
         );
     }
@@ -511,7 +554,7 @@ mod tests {
         assert_eq!(
             CoseSign1::new(prot, unprot, Some(b"x".to_vec()), vec![1, 2])
                 .unwrap_err()
-                .code,
+                .diagnostic_code(),
             ERR_COSE_DUPLICATE_HEADER
         );
 
@@ -529,8 +572,51 @@ mod tests {
         assert_eq!(
             CoseSign1::decode(&bad_bytes, true, &limits)
                 .unwrap_err()
-                .code,
+                .diagnostic_code(),
             ERR_COSE_NON_CANONICAL_EMPTY_PROTECTED
+        );
+    }
+
+    #[test]
+    fn verify_with_pinned_algorithm_enforces_protected_header_alg() {
+        let limits = CborLimits::default();
+        let mut protected = CoseHeaders::new();
+        protected
+            .set_algorithm(CoseAlgorithm::EdDsa)
+            .expect("set alg");
+        let mut env = CoseSign1::new(
+            protected,
+            CoseHeaders::new(),
+            Some(b"pinned-payload".to_vec()),
+            Vec::new(),
+        )
+        .expect("new envelope");
+        env.sign_with(b"aad", None, &limits, |tbs| {
+            Ok(blake3::hash(tbs).as_bytes().to_vec())
+        })
+        .expect("sign");
+
+        assert_eq!(
+            env.verify_with_pinned_algorithm(
+                CoseAlgorithm::EdDsa,
+                b"aad",
+                None,
+                &limits,
+                |tbs, sig| blake3::hash(tbs).as_bytes() == sig,
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            env.verify_with_pinned_algorithm(
+                CoseAlgorithm::Es256,
+                b"aad",
+                None,
+                &limits,
+                |_, _| true,
+            )
+            .unwrap_err()
+            .diagnostic_code(),
+            ERR_COSE_ALGORITHM_MISMATCH
         );
     }
 }

@@ -39,17 +39,20 @@ fn split_top_level_args(s: &str) -> Vec<&str> {
     parts
 }
 
-/// Finds the first top-level colon outside `<...>` / `[...]` (used to parse `[K: V]`).
+/// Finds the first top-level colon outside `<...>` / `[...]` / `(...)` (used to parse `[K: V]` and named payload fields).
 fn find_top_level_colon(s: &str) -> Option<usize> {
     let mut depth_angle: usize = 0;
     let mut depth_bracket: usize = 0;
+    let mut depth_paren: usize = 0;
     for (idx, ch) in s.char_indices() {
         match ch {
             '<' => depth_angle += 1,
             '>' => depth_angle = depth_angle.saturating_sub(1),
             '[' => depth_bracket += 1,
             ']' => depth_bracket = depth_bracket.saturating_sub(1),
-            ':' if depth_angle == 0 && depth_bracket == 0 => return Some(idx),
+            '(' => depth_paren += 1,
+            ')' => depth_paren = depth_paren.saturating_sub(1),
+            ':' if depth_angle == 0 && depth_bracket == 0 && depth_paren == 0 => return Some(idx),
             _ => {}
         }
     }
@@ -184,6 +187,36 @@ fn parse_core_type_str_depth(raw: &str, depth: usize) -> crate::Type {
     if s.is_empty() || s == "()" || s == "Unit" {
         return crate::Type::Named("Unit".to_string());
     }
+    if let Some(rest) = s.strip_prefix("Fn(") {
+        let mut paren_depth = 1usize;
+        let mut close_idx = None;
+        for (idx, ch) in rest.char_indices() {
+            match ch {
+                '(' => paren_depth = paren_depth.saturating_add(1),
+                ')' => {
+                    paren_depth = paren_depth.saturating_sub(1);
+                    if paren_depth == 0 {
+                        close_idx = Some(idx);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(close_idx) = close_idx
+            && let Some(ret_src) = rest[close_idx + 1..].trim().strip_prefix("->")
+        {
+            let params = split_top_level_args(&rest[..close_idx])
+                .into_iter()
+                .map(|param| parse_core_type_str_depth(param, depth + 1))
+                .collect();
+            let ret = parse_core_type_str_depth(ret_src.trim(), depth + 1);
+            return crate::Type::Fn {
+                params,
+                ret: Box::new(ret),
+            };
+        }
+    }
     if let Some(inner) = s.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
         if let Some(colon_idx) = find_top_level_colon(inner) {
             let k = parse_core_type_str_depth(&inner[..colon_idx], depth + 1);
@@ -218,24 +251,128 @@ fn parse_core_type_str_depth(raw: &str, depth: usize) -> crate::Type {
     }
 }
 
+/// Parses an ADT enum variant payload item (`Type` or `field: Type`) into a canonical `crate::Type`.
+fn parse_variant_payload_type(raw: &str) -> crate::Type {
+    let trimmed = raw.trim();
+    if let Some(colon_idx) = find_top_level_colon(trimmed) {
+        let lhs = trimmed[..colon_idx].trim();
+        let rhs = trimmed[colon_idx + 1..].trim();
+        if !lhs.is_empty()
+            && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && !rhs.is_empty()
+        {
+            return parse_core_type_str(rhs);
+        }
+    }
+    parse_core_type_str(trimmed)
+}
+
 fn to_core_span(span: Span) -> crate::Span {
     crate::Span::new(
         span.start as usize,
         span.end as usize,
-        span.line as usize,
-        span.col as usize,
+        span.line.max(1) as usize,
+        span.col.max(1) as usize,
     )
 }
 
-fn recursion_limit_err() -> String {
+fn format_frontend_diag(diag: &crate::FrontendDiag) -> String {
     format!(
-        "[E-LOW-RECURSION-LIMIT] maximum lowering recursion depth ({MAX_RECURSION_DEPTH}) exceeded"
+        "[{}] {} ({}:{})",
+        diag.code, diag.message, diag.span.line, diag.span.col
     )
 }
 
-fn lower_cst_type_to_core(ty: &CstType, depth: usize) -> Result<crate::Type, String> {
+fn recursion_limit_err(span: crate::Span) -> crate::FrontendDiag {
+    crate::FrontendDiag::new(
+        "E-LOW-RECURSION-LIMIT",
+        format!("maximum lowering recursion depth ({MAX_RECURSION_DEPTH}) exceeded"),
+        span,
+    )
+}
+
+/// Stateful lowering context tracking active lexical scopes for Zone A closure capture
+/// checking and accumulating statically lifted non-capturing pure lambda functions.
+struct CoreLowerCtx {
+    local_scopes: Vec<BTreeSet<String>>,
+    lifted_lambdas: Vec<crate::FnDecl>,
+    lifted_lambda_names: BTreeSet<String>,
+}
+
+impl CoreLowerCtx {
+    fn new() -> Self {
+        Self {
+            local_scopes: Vec::new(),
+            lifted_lambdas: Vec::new(),
+            lifted_lambda_names: BTreeSet::new(),
+        }
+    }
+
+    fn push_scope(&mut self) {
+        self.local_scopes.push(BTreeSet::new());
+    }
+
+    fn pop_scope(&mut self) {
+        let _ = self.local_scopes.pop();
+    }
+
+    fn bind_local(&mut self, name: impl Into<String>) {
+        if let Some(scope) = self.local_scopes.last_mut() {
+            scope.insert(name.into());
+        }
+    }
+
+    fn bind_pattern(&mut self, pattern: &Pattern) {
+        if let Some(scope) = self.local_scopes.last_mut() {
+            lowerer_expr::collect_pattern_names(pattern, scope);
+        }
+    }
+
+    fn is_local_bound(&self, name: &str) -> bool {
+        self.local_scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.contains(name))
+    }
+
+    fn fresh_lambda_name(&mut self, params: &[LambdaParam], body: &Expr, span: Span) -> String {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut mix_bytes = |bytes: &[u8]| {
+            for &b in bytes {
+                hash ^= u64::from(b);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        };
+        mix_bytes(&span.start.to_le_bytes());
+        mix_bytes(&span.end.to_le_bytes());
+        mix_bytes(&span.line.to_le_bytes());
+        mix_bytes(&span.col.to_le_bytes());
+        for param in params {
+            mix_bytes(param.name.as_bytes());
+            mix_bytes(b":");
+            if let Some(ty) = &param.ty {
+                mix_bytes(format!("{ty:?}").as_bytes());
+            }
+            mix_bytes(b";");
+        }
+        mix_bytes(format!("{body:?}").as_bytes());
+        let base16 = ((hash ^ (hash >> 16) ^ (hash >> 32) ^ (hash >> 48)) & 0xffff) as u16;
+        for probe in 0u16..=u16::MAX {
+            let candidate = format!("__lambda_{:04x}", base16.wrapping_add(probe));
+            if self.lifted_lambda_names.insert(candidate.clone()) {
+                return candidate;
+            }
+        }
+        format!("__lambda_{base16:04x}")
+    }
+}
+
+fn lower_cst_type_to_core(
+    ty: &CstType,
+    depth: usize,
+) -> Result<crate::Type, crate::FrontendDiag> {
     if depth >= MAX_RECURSION_DEPTH {
-        return Err(recursion_limit_err());
+        return Err(recursion_limit_err(to_core_span(ty.span())));
     }
     match ty {
         CstType::Unit(_) => Ok(crate::Type::Named("Unit".to_string())),
@@ -251,14 +388,14 @@ fn lower_cst_type_to_core(ty: &CstType, depth: usize) -> Result<crate::Type, Str
             ],
         }),
         CstType::Fn { params, ret, .. } => {
-            let mut args = Vec::with_capacity(params.len().saturating_add(1));
+            let mut lowered_params = Vec::with_capacity(params.len());
             for param in params {
-                args.push(lower_cst_type_to_core(param, depth + 1)?);
+                lowered_params.push(lower_cst_type_to_core(param, depth + 1)?);
             }
-            args.push(lower_cst_type_to_core(ret, depth + 1)?);
-            Ok(crate::Type::Generic {
-                name: "Fn".to_string(),
-                args,
+            let lowered_ret = lower_cst_type_to_core(ret, depth + 1)?;
+            Ok(crate::Type::Fn {
+                params: lowered_params,
+                ret: Box::new(lowered_ret),
             })
         }
         CstType::Named { name, args, .. } => {
@@ -318,28 +455,38 @@ fn lower_cst_literal_to_core(lit: &Literal) -> crate::Expr {
     }
 }
 
-fn lower_cst_when_to_core(w: &WhenExpr, depth: usize) -> Result<crate::Expr, String> {
+fn lower_cst_when_to_core(
+    w: &WhenExpr,
+    depth: usize,
+    ctx: &mut CoreLowerCtx,
+) -> Result<crate::Expr, crate::FrontendDiag> {
     if depth >= MAX_RECURSION_DEPTH {
-        return Err(recursion_limit_err());
+        return Err(recursion_limit_err(to_core_span(w.span)));
     }
     if w.else_branch.is_none() && matches!(w.cond.as_ref(), Expr::Literal(Literal::Duration(_), _))
     {
         return Ok(crate::Expr::Block(lower_cst_block_to_core(
             &w.then_block,
             depth + 1,
+            ctx,
         )?));
     }
-    let cond = Box::new(lower_cst_expr_to_core(&w.cond, depth + 1)?);
+    let cond = Box::new(lower_cst_expr_to_core(&w.cond, depth + 1, ctx)?);
     let then_expr = Box::new(crate::Expr::Block(lower_cst_block_to_core(
         &w.then_block,
         depth + 1,
+        ctx,
     )?));
     let else_expr = match &w.else_branch {
         Some(branch) => match branch.as_ref() {
-            ElseBranch::ElseBlock(b) => {
-                Box::new(crate::Expr::Block(lower_cst_block_to_core(b, depth + 1)?))
+            ElseBranch::ElseBlock(b) => Box::new(crate::Expr::Block(lower_cst_block_to_core(
+                b,
+                depth + 1,
+                ctx,
+            )?)),
+            ElseBranch::ElseWhen(nested) => {
+                Box::new(lower_cst_when_to_core(nested, depth + 1, ctx)?)
             }
-            ElseBranch::ElseWhen(nested) => Box::new(lower_cst_when_to_core(nested, depth + 1)?),
         },
         None => Box::new(crate::Expr::Block(crate::Block {
             stmts: Vec::new(),
@@ -365,11 +512,15 @@ fn split_pattern_enum_variant(name: &str) -> (String, String) {
     ("_".to_string(), trimmed.to_string())
 }
 
-fn lower_cst_match_to_core(m: &MatchExpr, depth: usize) -> Result<crate::Expr, String> {
+fn lower_cst_match_to_core(
+    m: &MatchExpr,
+    depth: usize,
+    ctx: &mut CoreLowerCtx,
+) -> Result<crate::Expr, crate::FrontendDiag> {
     if depth >= MAX_RECURSION_DEPTH {
-        return Err(recursion_limit_err());
+        return Err(recursion_limit_err(to_core_span(m.span)));
     }
-    let scrutinee = Box::new(lower_cst_expr_to_core(&m.scrutinee, depth + 1)?);
+    let scrutinee = Box::new(lower_cst_expr_to_core(&m.scrutinee, depth + 1, ctx)?);
     let mut arms = Vec::with_capacity(m.arms.len());
     for arm in &m.arms {
         let (enum_name, variant) = match &arm.pattern {
@@ -379,10 +530,16 @@ fn lower_cst_match_to_core(m: &MatchExpr, depth: usize) -> Result<crate::Expr, S
             Pattern::Wildcard(_) => ("_".to_string(), "_".to_string()),
             Pattern::Literal(lit, _) => ("_".to_string(), format!("{lit:?}")),
         };
-        let body = match &arm.body {
-            MatchArmBody::Block(b) => crate::Expr::Block(lower_cst_block_to_core(b, depth + 1)?),
-            MatchArmBody::Expr(e) => lower_cst_expr_to_core(e, depth + 1)?,
+        ctx.push_scope();
+        ctx.bind_pattern(&arm.pattern);
+        let body_res = match &arm.body {
+            MatchArmBody::Block(b) => {
+                lower_cst_block_to_core(b, depth + 1, ctx).map(crate::Expr::Block)
+            }
+            MatchArmBody::Expr(e) => lower_cst_expr_to_core(e, depth + 1, ctx),
         };
+        ctx.pop_scope();
+        let body = body_res?;
         arms.push(crate::MatchArm {
             enum_name,
             variant,
@@ -393,21 +550,29 @@ fn lower_cst_match_to_core(m: &MatchExpr, depth: usize) -> Result<crate::Expr, S
     Ok(crate::Expr::Match { scrutinee, arms })
 }
 
-fn lower_cst_call_args_to_core(args: &[CallArg], depth: usize) -> Result<Vec<crate::Expr>, String> {
+fn lower_cst_call_args_to_core(
+    args: &[CallArg],
+    depth: usize,
+    ctx: &mut CoreLowerCtx,
+) -> Result<Vec<crate::Expr>, crate::FrontendDiag> {
     let mut out = Vec::with_capacity(args.len());
     for arg in args {
         let e = match arg {
-            CallArg::Positional(e) => lower_cst_expr_to_core(e, depth + 1)?,
-            CallArg::Named { value, .. } => lower_cst_expr_to_core(value, depth + 1)?,
+            CallArg::Positional(e) => lower_cst_expr_to_core(e, depth + 1, ctx)?,
+            CallArg::Named { value, .. } => lower_cst_expr_to_core(value, depth + 1, ctx)?,
         };
         out.push(e);
     }
     Ok(out)
 }
 
-fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, String> {
+fn lower_cst_expr_to_core(
+    expr: &Expr,
+    depth: usize,
+    ctx: &mut CoreLowerCtx,
+) -> Result<crate::Expr, crate::FrontendDiag> {
     if depth >= MAX_RECURSION_DEPTH {
-        return Err(recursion_limit_err());
+        return Err(recursion_limit_err(to_core_span(expr.span())));
     }
     match expr {
         Expr::Literal(lit, _) => Ok(lower_cst_literal_to_core(lit)),
@@ -431,15 +596,15 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
             args: Vec::new(),
         }),
         Expr::Unary { op, expr, .. } => {
-            let inner = Box::new(lower_cst_expr_to_core(expr, depth + 1)?);
+            let inner = Box::new(lower_cst_expr_to_core(expr, depth + 1, ctx)?);
             Ok(match op {
                 UnaryOp::Not => crate::Expr::UnaryNot(inner),
                 UnaryOp::Neg => crate::Expr::UnaryNeg(inner),
             })
         }
         Expr::Binary { op, lhs, rhs, .. } => {
-            let l = lower_cst_expr_to_core(lhs, depth + 1)?;
-            let r = lower_cst_expr_to_core(rhs, depth + 1)?;
+            let l = lower_cst_expr_to_core(lhs, depth + 1, ctx)?;
+            let r = lower_cst_expr_to_core(rhs, depth + 1, ctx)?;
             let mapped = match op {
                 BinaryOp::Add => Some(crate::BinOp::Add),
                 BinaryOp::Sub => Some(crate::BinOp::Sub),
@@ -474,22 +639,103 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
         }
         Expr::Call { callee, args, .. } => Ok(crate::Expr::Call {
             name: callee.clone(),
-            args: lower_cst_call_args_to_core(args, depth)?,
+            args: lower_cst_call_args_to_core(args, depth, ctx)?,
         }),
         Expr::IndirectCall { callee, args, span } => match callee.as_ref() {
             Expr::Ident { name, .. } => Ok(crate::Expr::Call {
                 name: name.clone(),
-                args: lower_cst_call_args_to_core(args, depth)?,
+                args: lower_cst_call_args_to_core(args, depth, ctx)?,
             }),
-            _ => Err(format!(
-                "[E-W2-INDIRECT-CALL] function call target is not a statically named function at {}:{}",
-                span.line, span.col
+            Expr::Lambda { .. } => {
+                let lowered_callee = lower_cst_expr_to_core(callee, depth + 1, ctx)?;
+                let lowered_args = lower_cst_call_args_to_core(args, depth, ctx)?;
+                if let crate::Expr::Var(lambda_name) = lowered_callee {
+                    Ok(crate::Expr::Call {
+                        name: lambda_name,
+                        args: lowered_args,
+                    })
+                } else {
+                    Err(crate::FrontendDiag::new(
+                        "E-W2-INDIRECT-CALL",
+                        "function call target is not a statically named function",
+                        to_core_span(*span),
+                    ))
+                }
+            }
+            _ => Err(crate::FrontendDiag::new(
+                "E-W2-INDIRECT-CALL",
+                "function call target is not a statically named function",
+                to_core_span(*span),
             )),
         },
-        Expr::Lambda { span, .. } => Err(format!(
-            "[E-W2-INDIRECT-CALL] lambda value has no canonical Program lowering yet at {}:{}",
-            span.line, span.col
-        )),
+        Expr::Lambda { params, body, span } => {
+            let mut bound: BTreeSet<String> =
+                params.iter().map(|param| param.name.clone()).collect();
+            let mut free = BTreeSet::new();
+            lowerer_expr::collect_free_expr_names(body, &mut bound, &mut free, 0);
+            let captures: Vec<String> = free
+                .into_iter()
+                .filter(|name| ctx.is_local_bound(name))
+                .collect();
+            if !captures.is_empty() {
+                return Err(crate::FrontendDiag::new(
+                    crate::diagnostic_catalog_ssot::ERR_E_OWN_CAPTURE_ZONE_A,
+                    format!(
+                        "Zone A non-capturing function value cannot capture: {}",
+                        captures.join(", ")
+                    ),
+                    to_core_span(*span),
+                ));
+            }
+
+            let mut lowered_params = Vec::with_capacity(params.len());
+            let mut param_env: BTreeMap<String, HirType> = BTreeMap::new();
+            for param in params {
+                let core_ty = match &param.ty {
+                    Some(cst_ty) if !is_omitted_cst_type(cst_ty) => {
+                        lower_cst_type_to_core(cst_ty, depth + 1)?
+                    }
+                    _ => crate::Type::Int,
+                };
+                param_env.insert(
+                    param.name.clone(),
+                    parse_hir_type_str(&core_ty.to_gift_string()),
+                );
+                lowered_params.push(crate::Param {
+                    name: param.name.clone(),
+                    ty: core_ty,
+                    span: to_core_span(param.span),
+                });
+            }
+
+            ctx.push_scope();
+            for param in params {
+                ctx.bind_local(param.name.clone());
+            }
+            let lowered_body_res = lower_cst_expr_to_core(body, depth + 1, ctx);
+            ctx.pop_scope();
+            let lowered_body = lowered_body_res?;
+
+            let ret_ty = quick_cst_expr_type(body, &param_env, 0)
+                .map(|ty| hir_type_to_core_type(&ty))
+                .unwrap_or(crate::Type::Int);
+            let lambda_name = ctx.fresh_lambda_name(params, body, *span);
+            let core_span = to_core_span(*span);
+            ctx.lifted_lambdas.push(crate::FnDecl {
+                name: lambda_name.clone(),
+                type_params: Vec::new(),
+                params: lowered_params,
+                ret_ty,
+                effects: BTreeSet::new(),
+                body: crate::Block {
+                    stmts: Vec::new(),
+                    tail: Some(Box::new(lowered_body)),
+                    span: core_span,
+                },
+                span: core_span,
+            });
+            Ok(crate::Expr::Var(lambda_name))
+        }
         Expr::Construct {
             type_name, args, ..
         } => {
@@ -502,18 +748,20 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
                 }
                 return Ok(crate::Expr::Call {
                     name: type_name.clone(),
-                    args: lower_cst_call_args_to_core(args, depth)?,
+                    args: lower_cst_call_args_to_core(args, depth, ctx)?,
                 });
             }
             let mut fields = Vec::with_capacity(args.len());
             for (i, arg) in args.iter().enumerate() {
                 let entry = match arg {
-                    CallArg::Named { name, value, .. } => {
-                        (name.clone(), lower_cst_expr_to_core(value, depth + 1)?)
-                    }
-                    CallArg::Positional(value) => {
-                        (format!("_{i}"), lower_cst_expr_to_core(value, depth + 1)?)
-                    }
+                    CallArg::Named { name, value, .. } => (
+                        name.clone(),
+                        lower_cst_expr_to_core(value, depth + 1, ctx)?,
+                    ),
+                    CallArg::Positional(value) => (
+                        format!("_{i}"),
+                        lower_cst_expr_to_core(value, depth + 1, ctx)?,
+                    ),
                 };
                 fields.push(entry);
             }
@@ -529,8 +777,8 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
             ..
         } => {
             let mut full_args = Vec::with_capacity(args.len() + 1);
-            full_args.push(lower_cst_expr_to_core(receiver, depth + 1)?);
-            full_args.extend(lower_cst_call_args_to_core(args, depth)?);
+            full_args.push(lower_cst_expr_to_core(receiver, depth + 1, ctx)?);
+            full_args.extend(lower_cst_call_args_to_core(args, depth, ctx)?);
             Ok(crate::Expr::Call {
                 name: method.clone(),
                 args: full_args,
@@ -539,7 +787,7 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
         Expr::FieldAccess {
             receiver, field, ..
         } => Ok(crate::Expr::FieldAccess {
-            target: Box::new(lower_cst_expr_to_core(receiver, depth + 1)?),
+            target: Box::new(lower_cst_expr_to_core(receiver, depth + 1, ctx)?),
             field: field.clone(),
         }),
         Expr::Index {
@@ -552,14 +800,14 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
             let mut acc = crate::Expr::Call {
                 name: "__index".to_string(),
                 args: vec![
-                    lower_cst_expr_to_core(target, depth + 1)?,
-                    lower_cst_expr_to_core(index, depth + 1)?,
+                    lower_cst_expr_to_core(target, depth + 1, ctx)?,
+                    lower_cst_expr_to_core(index, depth + 1, ctx)?,
                 ],
             };
             for extra in extra_indices {
                 acc = crate::Expr::Call {
                     name: "__index".to_string(),
-                    args: vec![acc, lower_cst_expr_to_core(extra, depth + 1)?],
+                    args: vec![acc, lower_cst_expr_to_core(extra, depth + 1, ctx)?],
                 };
             }
             Ok(acc)
@@ -567,7 +815,7 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
         Expr::ListLit { elements, .. } => {
             let mut args = Vec::with_capacity(elements.len());
             for el in elements {
-                args.push(lower_cst_expr_to_core(el, depth + 1)?);
+                args.push(lower_cst_expr_to_core(el, depth + 1, ctx)?);
             }
             Ok(crate::Expr::Call {
                 name: "__list".to_string(),
@@ -577,8 +825,8 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
         Expr::MapLit { entries, .. } => {
             let mut args = Vec::with_capacity(entries.len() * 2);
             for (k, v) in entries {
-                args.push(lower_cst_expr_to_core(k, depth + 1)?);
-                args.push(lower_cst_expr_to_core(v, depth + 1)?);
+                args.push(lower_cst_expr_to_core(k, depth + 1, ctx)?);
+                args.push(lower_cst_expr_to_core(v, depth + 1, ctx)?);
             }
             Ok(crate::Expr::Call {
                 name: "__map".to_string(),
@@ -588,17 +836,17 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
         Expr::SetLit { elements, .. } => {
             let mut args = Vec::with_capacity(elements.len());
             for el in elements {
-                args.push(lower_cst_expr_to_core(el, depth + 1)?);
+                args.push(lower_cst_expr_to_core(el, depth + 1, ctx)?);
             }
             Ok(crate::Expr::Call {
                 name: "__set".to_string(),
                 args,
             })
         }
-        Expr::When(w) => lower_cst_when_to_core(w, depth + 1),
-        Expr::Match(m) => lower_cst_match_to_core(m, depth + 1),
+        Expr::When(w) => lower_cst_when_to_core(w, depth + 1, ctx),
+        Expr::Match(m) => lower_cst_match_to_core(m, depth + 1, ctx),
         Expr::IncompleteMemberAccess { base, .. } => Ok(crate::Expr::FieldAccess {
-            target: Box::new(lower_cst_expr_to_core(base, depth + 1)?),
+            target: Box::new(lower_cst_expr_to_core(base, depth + 1, ctx)?),
             field: String::new(),
         }),
         Expr::IncompleteLeadingDotVariant { .. } => Ok(crate::Expr::EnumVariant {
@@ -607,7 +855,7 @@ fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, Stri
         }),
         Expr::Try { expr, .. } => Ok(crate::Expr::Call {
             name: "__try".to_string(),
-            args: vec![lower_cst_expr_to_core(expr, depth + 1)?],
+            args: vec![lower_cst_expr_to_core(expr, depth + 1, ctx)?],
         }),
     }
 }
@@ -670,9 +918,13 @@ fn collect_mutated_bindings_block_scoped(
     }
 }
 
-fn lower_cst_block_to_core(block: &Block, depth: usize) -> Result<crate::Block, String> {
+fn lower_cst_block_to_core(
+    block: &Block,
+    depth: usize,
+    ctx: &mut CoreLowerCtx,
+) -> Result<crate::Block, crate::FrontendDiag> {
     if depth >= MAX_RECURSION_DEPTH {
-        return Err(recursion_limit_err());
+        return Err(recursion_limit_err(to_core_span(block.span)));
     }
     let mut mutated_bindings = BTreeSet::new();
     collect_mutated_bindings_block(block, &mut mutated_bindings, 0);
@@ -680,257 +932,273 @@ fn lower_cst_block_to_core(block: &Block, depth: usize) -> Result<crate::Block, 
     let mut tail: Option<Box<crate::Expr>> = None;
     let total = block.stmts.len();
 
-    for (idx, stmt) in block.stmts.iter().enumerate() {
-        let is_last = idx + 1 == total;
-        match stmt {
-            Stmt::Bind(b) => match &b.pattern {
-                Pattern::Ident(n, _) => {
-                    let span = to_core_span(b.span);
-                    let value = lower_cst_expr_to_core(&b.value, depth + 1)?;
-                    if mutated_bindings.contains(n) {
-                        stmts.push(crate::Stmt::Var {
-                            name: n.clone(),
-                            ty: None,
-                            value,
-                            span,
-                        });
-                    } else {
-                        stmts.push(crate::Stmt::Let {
-                            name: n.clone(),
-                            ty: None,
-                            value,
-                            span,
-                        });
-                    }
-                }
-                Pattern::Construct { fields, .. } => {
-                    // ADR-074: constructor destructuring patterns (including trailing `..`) pass through deterministically, binding only explicit fields.
-                    if fields.is_empty() {
-                        stmts.push(crate::Stmt::Let {
-                            name: "_".to_string(),
-                            ty: None,
-                            value: lower_cst_expr_to_core(&b.value, depth + 1)?,
-                            span: to_core_span(b.span),
-                        });
-                    } else {
-                        let tmp_name = format!("__pat_{idx}");
-                        stmts.push(crate::Stmt::Let {
-                            name: tmp_name.clone(),
-                            ty: None,
-                            value: lower_cst_expr_to_core(&b.value, depth + 1)?,
-                            span: to_core_span(b.span),
-                        });
-                        for field in fields {
-                            let bound_name = match &field.binding {
-                                Some(Pattern::Ident(alias, _)) => alias.clone(),
-                                Some(Pattern::Wildcard(_)) => "_".to_string(),
-                                None => field.name.clone(),
-                                _ => field.name.clone(),
-                            };
-                            stmts.push(crate::Stmt::Let {
-                                name: bound_name,
+    ctx.push_scope();
+    let result: Result<(), crate::FrontendDiag> = (|| {
+        for (idx, stmt) in block.stmts.iter().enumerate() {
+            let is_last = idx + 1 == total;
+            match stmt {
+                Stmt::Bind(b) => match &b.pattern {
+                    Pattern::Ident(n, _) => {
+                        let span = to_core_span(b.span);
+                        let value = lower_cst_expr_to_core(&b.value, depth + 1, ctx)?;
+                        ctx.bind_local(n.clone());
+                        if mutated_bindings.contains(n) {
+                            stmts.push(crate::Stmt::Var {
+                                name: n.clone(),
                                 ty: None,
-                                value: crate::Expr::FieldAccess {
-                                    target: Box::new(crate::Expr::Var(tmp_name.clone())),
-                                    field: field.name.clone(),
-                                },
-                                span: to_core_span(field.span),
+                                value,
+                                span,
+                            });
+                        } else {
+                            stmts.push(crate::Stmt::Let {
+                                name: n.clone(),
+                                ty: None,
+                                value,
+                                span,
                             });
                         }
                     }
-                }
-                _ => {
-                    stmts.push(crate::Stmt::Let {
-                        name: "_".to_string(),
-                        ty: None,
-                        value: lower_cst_expr_to_core(&b.value, depth + 1)?,
-                        span: to_core_span(b.span),
-                    });
-                }
-            },
-            Stmt::Check {
-                cond,
-                else_block,
-                span,
-                ..
-            } => {
-                if let Some((variant_name, variant_args)) =
-                    extract_leading_dot_check_variant(else_block)
-                {
-                    // ADR-074: `check cond else .Variant(...)` automatically desugars to
-                    // `when !cond { return Outcome::Fail(.Variant(...)) }`.
-                    let variant_expr = if variant_args.is_empty() {
-                        crate::Expr::EnumVariant {
-                            enum_name: "_".to_string(),
-                            variant: variant_name.trim_start_matches('.').to_string(),
+                    Pattern::Construct { fields, .. } => {
+                        // ADR-074: constructor destructuring patterns (including trailing `..`) pass through deterministically, binding only explicit fields.
+                        let value = lower_cst_expr_to_core(&b.value, depth + 1, ctx)?;
+                        ctx.bind_pattern(&b.pattern);
+                        if fields.is_empty() {
+                            stmts.push(crate::Stmt::Let {
+                                name: "_".to_string(),
+                                ty: None,
+                                value,
+                                span: to_core_span(b.span),
+                            });
+                        } else {
+                            let tmp_name = format!("__pat_{idx}");
+                            stmts.push(crate::Stmt::Let {
+                                name: tmp_name.clone(),
+                                ty: None,
+                                value,
+                                span: to_core_span(b.span),
+                            });
+                            for field in fields {
+                                let bound_name = match &field.binding {
+                                    Some(Pattern::Ident(alias, _)) => alias.clone(),
+                                    Some(Pattern::Wildcard(_)) => "_".to_string(),
+                                    None => field.name.clone(),
+                                    _ => field.name.clone(),
+                                };
+                                stmts.push(crate::Stmt::Let {
+                                    name: bound_name,
+                                    ty: None,
+                                    value: crate::Expr::FieldAccess {
+                                        target: Box::new(crate::Expr::Var(tmp_name.clone())),
+                                        field: field.name.clone(),
+                                    },
+                                    span: to_core_span(field.span),
+                                });
+                            }
                         }
-                    } else {
-                        crate::Expr::Call {
-                            name: variant_name.to_string(),
-                            args: lower_cst_call_args_to_core(variant_args, depth)?,
-                        }
-                    };
-                    let outcome_fail = crate::Expr::Call {
-                        name: "Outcome::Fail".to_string(),
-                        args: vec![variant_expr],
-                    };
-                    let check_span = to_core_span(*span);
-                    stmts.push(crate::Stmt::Expr {
-                        expr: crate::Expr::If {
-                            cond: Box::new(crate::Expr::UnaryNot(Box::new(
-                                lower_cst_expr_to_core(cond, depth + 1)?,
-                            ))),
-                            then_expr: Box::new(crate::Expr::Block(crate::Block {
-                                stmts: vec![crate::Stmt::Return {
-                                    value: outcome_fail,
-                                    span: to_core_span(else_block.span),
-                                }],
-                                tail: None,
-                                span: to_core_span(else_block.span),
-                            })),
-                            else_expr: Box::new(crate::Expr::Block(crate::Block {
-                                stmts: Vec::new(),
-                                tail: None,
-                                span: check_span,
-                            })),
-                        },
-                        span: check_span,
-                    });
-                } else {
-                    stmts.push(crate::Stmt::Expr {
-                        expr: crate::Expr::If {
-                            cond: Box::new(lower_cst_expr_to_core(cond, depth + 1)?),
-                            then_expr: Box::new(crate::Expr::BoolLit(true)),
-                            else_expr: Box::new(crate::Expr::Block(lower_cst_block_to_core(
-                                else_block,
-                                depth + 1,
-                            )?)),
-                        },
-                        span: to_core_span(*span),
-                    });
-                }
-            }
-            Stmt::For {
-                var,
-                iter,
-                body,
-                span,
-                ..
-            } => {
-                let (start, end) = match iter {
-                    Expr::Binary {
-                        op: BinaryOp::Range | BinaryOp::RangeInclusive,
-                        lhs,
-                        rhs,
-                        ..
-                    } => (
-                        lower_cst_expr_to_core(lhs, depth + 1)?,
-                        lower_cst_expr_to_core(rhs, depth + 1)?,
-                    ),
-                    other => (
-                        crate::Expr::IntLit(0),
-                        lower_cst_expr_to_core(other, depth + 1)?,
-                    ),
-                };
-                stmts.push(crate::Stmt::For {
-                    var: var.clone(),
-                    start,
-                    end,
-                    body: lower_cst_block_to_core(body, depth + 1)?,
-                    span: to_core_span(*span),
-                });
-            }
-            Stmt::When(w) => {
-                let expr = lower_cst_when_to_core(w, depth + 1)?;
-                if is_last {
-                    tail = Some(Box::new(expr));
-                } else {
-                    stmts.push(crate::Stmt::Expr {
-                        expr,
-                        span: to_core_span(w.span),
-                    });
-                }
-            }
-            Stmt::Match(m) => {
-                let expr = lower_cst_match_to_core(m, depth + 1)?;
-                if is_last {
-                    tail = Some(Box::new(expr));
-                } else {
-                    stmts.push(crate::Stmt::Expr {
-                        expr,
-                        span: to_core_span(m.span),
-                    });
-                }
-            }
-            Stmt::StateTransition {
-                target,
-                op,
-                value,
-                span,
-            } => {
-                // Index targets (`xs[i] <- v`) are lowered to the explicit `__index_set`
-                // intrinsic instead of being dropped into an unnamed assignment. Both
-                // backends fail closed on it, so the construct can never silently lose
-                // its write effect.
-                if matches!(target, Expr::Index { .. }) {
-                    let mut args = vec![
-                        lower_cst_expr_to_core(target, depth + 1)?,
-                        lower_cst_expr_to_core(value, depth + 1)?,
-                    ];
-                    if !matches!(op, TransitionOp::Assign) {
-                        args.push(crate::Expr::StrLit(match op {
-                            TransitionOp::AddAssign => "+=".to_string(),
-                            TransitionOp::SubAssign => "-=".to_string(),
-                            TransitionOp::Assign => "=".to_string(),
-                        }));
                     }
-                    stmts.push(crate::Stmt::Expr {
-                        expr: crate::Expr::Call {
-                            name: "__index_set".to_string(),
-                            args,
-                        },
-                        span: to_core_span(*span),
-                    });
-                } else {
-                    let target_name = match target {
-                        Expr::Ident { name, .. } => name.clone(),
-                        Expr::FieldAccess { field, .. } => field.clone(),
-                        _ => "_".to_string(),
+                    _ => {
+                        let value = lower_cst_expr_to_core(&b.value, depth + 1, ctx)?;
+                        ctx.bind_pattern(&b.pattern);
+                        stmts.push(crate::Stmt::Let {
+                            name: "_".to_string(),
+                            ty: None,
+                            value,
+                            span: to_core_span(b.span),
+                        });
+                    }
+                },
+                Stmt::Check {
+                    cond,
+                    else_block,
+                    span,
+                    ..
+                } => {
+                    if let Some((variant_name, variant_args)) =
+                        extract_leading_dot_check_variant(else_block)
+                    {
+                        // ADR-074: `check cond else .Variant(...)` automatically desugars to
+                        // `when !cond { return Outcome::Fail(.Variant(...)) }`.
+                        let variant_expr = if variant_args.is_empty() {
+                            crate::Expr::EnumVariant {
+                                enum_name: "_".to_string(),
+                                variant: variant_name.trim_start_matches('.').to_string(),
+                            }
+                        } else {
+                            crate::Expr::Call {
+                                name: variant_name.to_string(),
+                                args: lower_cst_call_args_to_core(variant_args, depth, ctx)?,
+                            }
+                        };
+                        let outcome_fail = crate::Expr::Call {
+                            name: "Outcome::Fail".to_string(),
+                            args: vec![variant_expr],
+                        };
+                        let check_span = to_core_span(*span);
+                        stmts.push(crate::Stmt::Expr {
+                            expr: crate::Expr::If {
+                                cond: Box::new(crate::Expr::UnaryNot(Box::new(
+                                    lower_cst_expr_to_core(cond, depth + 1, ctx)?,
+                                ))),
+                                then_expr: Box::new(crate::Expr::Block(crate::Block {
+                                    stmts: vec![crate::Stmt::Return {
+                                        value: outcome_fail,
+                                        span: to_core_span(else_block.span),
+                                    }],
+                                    tail: None,
+                                    span: to_core_span(else_block.span),
+                                })),
+                                else_expr: Box::new(crate::Expr::Block(crate::Block {
+                                    stmts: Vec::new(),
+                                    tail: None,
+                                    span: check_span,
+                                })),
+                            },
+                            span: check_span,
+                        });
+                    } else {
+                        stmts.push(crate::Stmt::Expr {
+                            expr: crate::Expr::If {
+                                cond: Box::new(lower_cst_expr_to_core(cond, depth + 1, ctx)?),
+                                then_expr: Box::new(crate::Expr::BoolLit(true)),
+                                else_expr: Box::new(crate::Expr::Block(lower_cst_block_to_core(
+                                    else_block,
+                                    depth + 1,
+                                    ctx,
+                                )?)),
+                            },
+                            span: to_core_span(*span),
+                        });
+                    }
+                }
+                Stmt::For {
+                    var,
+                    iter,
+                    body,
+                    span,
+                    ..
+                } => {
+                    let (start, end) = match iter {
+                        Expr::Binary {
+                            op: BinaryOp::Range | BinaryOp::RangeInclusive,
+                            lhs,
+                            rhs,
+                            ..
+                        } => (
+                            lower_cst_expr_to_core(lhs, depth + 1, ctx)?,
+                            lower_cst_expr_to_core(rhs, depth + 1, ctx)?,
+                        ),
+                        other => (
+                            crate::Expr::IntLit(0),
+                            lower_cst_expr_to_core(other, depth + 1, ctx)?,
+                        ),
                     };
-                    let rhs = lower_cst_expr_to_core(value, depth + 1)?;
-                    let assigned = match op {
-                        TransitionOp::Assign => rhs,
-                        TransitionOp::AddAssign => crate::Expr::BinOp {
-                            op: crate::BinOp::Add,
-                            lhs: Box::new(lower_cst_expr_to_core(target, depth + 1)?),
-                            rhs: Box::new(rhs),
-                        },
-                        TransitionOp::SubAssign => crate::Expr::BinOp {
-                            op: crate::BinOp::Sub,
-                            lhs: Box::new(lower_cst_expr_to_core(target, depth + 1)?),
-                            rhs: Box::new(rhs),
-                        },
-                    };
-                    stmts.push(crate::Stmt::Assign {
-                        name: target_name,
-                        value: assigned,
+                    ctx.push_scope();
+                    ctx.bind_local(var.clone());
+                    let body_res = lower_cst_block_to_core(body, depth + 1, ctx);
+                    ctx.pop_scope();
+                    stmts.push(crate::Stmt::For {
+                        var: var.clone(),
+                        start,
+                        end,
+                        body: body_res?,
                         span: to_core_span(*span),
                     });
                 }
-            }
-            Stmt::Expr(e) => {
-                let lowered = lower_cst_expr_to_core(e, depth + 1)?;
-                if is_last {
-                    tail = Some(Box::new(lowered));
-                } else {
-                    stmts.push(crate::Stmt::Expr {
-                        expr: lowered,
-                        span: to_core_span(e.span()),
-                    });
+                Stmt::When(w) => {
+                    let expr = lower_cst_when_to_core(w, depth + 1, ctx)?;
+                    if is_last {
+                        tail = Some(Box::new(expr));
+                    } else {
+                        stmts.push(crate::Stmt::Expr {
+                            expr,
+                            span: to_core_span(w.span),
+                        });
+                    }
+                }
+                Stmt::Match(m) => {
+                    let expr = lower_cst_match_to_core(m, depth + 1, ctx)?;
+                    if is_last {
+                        tail = Some(Box::new(expr));
+                    } else {
+                        stmts.push(crate::Stmt::Expr {
+                            expr,
+                            span: to_core_span(m.span),
+                        });
+                    }
+                }
+                Stmt::StateTransition {
+                    target,
+                    op,
+                    value,
+                    span,
+                } => {
+                    // Index targets (`xs[i] <- v`) are lowered to the explicit `__index_set`
+                    // intrinsic instead of being dropped into an unnamed assignment. Both
+                    // backends fail closed on it, so the construct can never silently lose
+                    // its write effect.
+                    if matches!(target, Expr::Index { .. }) {
+                        let mut args = vec![
+                            lower_cst_expr_to_core(target, depth + 1, ctx)?,
+                            lower_cst_expr_to_core(value, depth + 1, ctx)?,
+                        ];
+                        if !matches!(op, TransitionOp::Assign) {
+                            args.push(crate::Expr::StrLit(match op {
+                                TransitionOp::AddAssign => "+=".to_string(),
+                                TransitionOp::SubAssign => "-=".to_string(),
+                                TransitionOp::Assign => "=".to_string(),
+                            }));
+                        }
+                        stmts.push(crate::Stmt::Expr {
+                            expr: crate::Expr::Call {
+                                name: "__index_set".to_string(),
+                                args,
+                            },
+                            span: to_core_span(*span),
+                        });
+                    } else {
+                        let target_name = match target {
+                            Expr::Ident { name, .. } => name.clone(),
+                            Expr::FieldAccess { field, .. } => field.clone(),
+                            _ => "_".to_string(),
+                        };
+                        let rhs = lower_cst_expr_to_core(value, depth + 1, ctx)?;
+                        let assigned = match op {
+                            TransitionOp::Assign => rhs,
+                            TransitionOp::AddAssign => crate::Expr::BinOp {
+                                op: crate::BinOp::Add,
+                                lhs: Box::new(lower_cst_expr_to_core(target, depth + 1, ctx)?),
+                                rhs: Box::new(rhs),
+                            },
+                            TransitionOp::SubAssign => crate::Expr::BinOp {
+                                op: crate::BinOp::Sub,
+                                lhs: Box::new(lower_cst_expr_to_core(target, depth + 1, ctx)?),
+                                rhs: Box::new(rhs),
+                            },
+                        };
+                        stmts.push(crate::Stmt::Assign {
+                            name: target_name,
+                            value: assigned,
+                            span: to_core_span(*span),
+                        });
+                    }
+                }
+                Stmt::Expr(e) => {
+                    let lowered = lower_cst_expr_to_core(e, depth + 1, ctx)?;
+                    if is_last {
+                        tail = Some(Box::new(lowered));
+                    } else {
+                        stmts.push(crate::Stmt::Expr {
+                            expr: lowered,
+                            span: to_core_span(e.span()),
+                        });
+                    }
                 }
             }
         }
-    }
+        Ok(())
+    })();
+    ctx.pop_scope();
+    result?;
 
     Ok(crate::Block {
         stmts,
@@ -954,9 +1222,10 @@ fn lower_fn_body_src(
     body_src: &str,
     span: crate::Span,
     depth: usize,
-) -> Result<crate::Block, String> {
+    ctx: &mut CoreLowerCtx,
+) -> Result<crate::Block, crate::FrontendDiag> {
     if depth >= MAX_RECURSION_DEPTH {
-        return Err(recursion_limit_err());
+        return Err(recursion_limit_err(span));
     }
     let trimmed = body_src.trim();
     let inner = trimmed
@@ -991,7 +1260,7 @@ fn lower_fn_body_src(
         if cst.diagnostics.is_empty()
             && let Some(CstItem::Decide(d)) = cst.items.first()
         {
-            return lower_cst_block_to_core(&d.body, depth + 1);
+            return lower_cst_block_to_core(&d.body, depth + 1, ctx);
         }
     }
 
@@ -1712,14 +1981,10 @@ fn hir_type_to_core_type(ty: &HirType) -> crate::Type {
             name: "BTreeMap".to_string(),
             args: vec![hir_type_to_core_type(k), hir_type_to_core_type(v)],
         },
-        HirType::Fn { params, ret } => {
-            let mut args: Vec<crate::Type> = params.iter().map(hir_type_to_core_type).collect();
-            args.push(hir_type_to_core_type(ret));
-            crate::Type::Generic {
-                name: "Fn".to_string(),
-                args,
-            }
-        }
+        HirType::Fn { params, ret } => crate::Type::Fn {
+            params: params.iter().map(hir_type_to_core_type).collect(),
+            ret: Box::new(hir_type_to_core_type(ret)),
+        },
         HirType::Named(name, args) if args.is_empty() => crate::Type::Named(name.clone()),
         HirType::Named(name, args) => crate::Type::Generic {
             name: name.clone(),
@@ -2144,9 +2409,33 @@ fn merge_std_program_non_conflicting(target: &mut crate::Program, std_prog: crat
         }
     }
 
+    let mut existing_spec_decls: BTreeSet<String> =
+        target.spec_decls.iter().map(|s| s.name.clone()).collect();
+    for spec in std_prog.spec_decls {
+        if existing_spec_decls.insert(spec.name.clone()) {
+            target.spec_decls.push(spec);
+        }
+    }
+
     let mut referenced_fns: BTreeSet<String> = BTreeSet::new();
     for f in &target.functions {
         collect_called_fn_names_block(&f.body, &mut referenced_fns);
+    }
+    for rec in &target.records {
+        for field in &rec.fields {
+            if let Some(default_expr) = &field.default {
+                collect_called_fn_names_expr(default_expr, &mut referenced_fns);
+            }
+        }
+        for method in &rec.methods {
+            collect_called_fn_names_block(&method.body, &mut referenced_fns);
+        }
+        for inv in &rec.invariants {
+            collect_called_fn_names_expr(&inv.expr, &mut referenced_fns);
+            if let Some(proof_body) = &inv.proof_body {
+                collect_called_fn_names_block(proof_body, &mut referenced_fns);
+            }
+        }
     }
     let mut existing_fns: BTreeSet<String> =
         target.functions.iter().map(|f| f.name.clone()).collect();
@@ -2250,26 +2539,187 @@ fn collect_called_fn_names_expr(expr: &crate::Expr, out: &mut BTreeSet<String>) 
     }
 }
 
-/// Directly lowers a P-1 `CstProgram` into canonical `crate::Program` IR (records, enums, functions, effects, and state-machine invariants).
-pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<String>> {
+/// Directly lowers a P-1 `CstProgram` into canonical `crate::Program` IR while preserving
+/// exact structured diagnostics and full source spans.
+pub fn lower_cst_to_program_structured(
+    cst: &CstProgram,
+) -> Result<crate::Program, Vec<crate::FrontendDiag>> {
     let mut visited_std: BTreeSet<&'static str> = BTreeSet::new();
     lower_cst_to_program_with_visited(cst, &mut visited_std)
+}
+
+/// Directly lowers a P-1 `CstProgram` into canonical `crate::Program` IR (records, enums, functions, effects, and state-machine invariants).
+pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<String>> {
+    lower_cst_to_program_structured(cst)
+        .map_err(|diags| diags.iter().map(format_frontend_diag).collect())
+}
+
+fn lower_cst_fn_decl_to_core(
+    f: &CstFnDecl,
+    receiver_type: Option<&str>,
+    module_field_hints: &BTreeMap<String, HirType>,
+    declared_enums: &BTreeMap<String, Vec<String>>,
+    fn_error_types: &mut BTreeMap<String, HirType>,
+    lower_ctx: &mut CoreLowerCtx,
+) -> Result<crate::FnDecl, crate::FrontendDiag> {
+    let span = to_core_span(f.span);
+    let parsed_fallback = if f.body.stmts.is_empty() {
+        parse_fn_body_block_fallback(&f.body_src)
+    } else {
+        None
+    };
+    let body_cst_ref = if !f.body.stmts.is_empty() {
+        Some(&f.body)
+    } else {
+        parsed_fallback.as_ref()
+    };
+    let param_hints = body_cst_ref
+        .map(|blk| infer_block_param_hints(blk, None, module_field_hints))
+        .unwrap_or_else(|| module_field_hints.clone());
+
+    let mut param_env = module_field_hints.clone();
+    let mut resolved_param_pairs: Vec<(String, String)> = Vec::with_capacity(f.params.len());
+    let mut params = Vec::with_capacity(f.params.len());
+    for (pname, pty) in &f.params {
+        let (hir_ty, core_ty, surface_ty) = if is_omitted_type_str(pty) {
+            if pname == "self"
+                && let Some(owner) = receiver_type
+            {
+                (
+                    HirType::Named(owner.to_string(), Vec::new()),
+                    crate::Type::Named(owner.to_string()),
+                    owner.to_string(),
+                )
+            } else {
+                let inferred = infer_omitted_hir_type(pname, &param_hints);
+                let core = hir_type_to_core_type(&inferred);
+                let surface = hir_type_to_surface_str(&inferred);
+                (inferred, core, surface)
+            }
+        } else {
+            (
+                parse_hir_type_str(pty),
+                parse_core_type_str(pty),
+                pty.clone(),
+            )
+        };
+        param_env.insert(pname.clone(), hir_ty);
+        resolved_param_pairs.push((pname.clone(), surface_ty));
+        params.push(crate::Param {
+            name: pname.clone(),
+            ty: core_ty,
+            span,
+        });
+    }
+
+    let has_check_variant = body_cst_ref.is_some_and(|blk| block_has_check_else_variant(blk, 0));
+    let mut try_callees = Vec::new();
+    let has_try =
+        body_cst_ref.is_some_and(|blk| block_collect_try_callees(blk, &mut try_callees, 0));
+    let base_ret_ty = match f.ret_type.as_deref() {
+        Some(rt) if !is_omitted_type_str(rt) => Some(parse_core_type_str(rt)),
+        _ => None,
+    };
+    let needs_outcome_lift = has_check_variant || has_try;
+    let mut inferred_err_hir: Option<HirType> = None;
+    let ret_ty = if needs_outcome_lift {
+        match base_ret_ty {
+            Some(existing) if is_outcome_core_type(&existing) => existing,
+            other => {
+                let ok_ty = other.unwrap_or_else(|| {
+                    body_cst_ref
+                        .map(|blk| {
+                            hir_type_to_core_type(&infer_cst_block_tail_hir_type(blk, &param_env))
+                        })
+                        .unwrap_or_else(|| crate::Type::Named("Unit".to_string()))
+                });
+                let mut err_hir = if has_check_variant {
+                    body_cst_ref
+                        .map(|blk| resolve_check_error_hir_type(blk, declared_enums))
+                        .unwrap_or(HirType::Str)
+                } else {
+                    HirType::Str
+                };
+                if !has_check_variant && has_try {
+                    for callee in &try_callees {
+                        if let Some(callee_err) = fn_error_types.get(callee) {
+                            err_hir = callee_err.clone();
+                            break;
+                        }
+                    }
+                }
+                inferred_err_hir = Some(err_hir.clone());
+                let err_ty = hir_type_to_core_type(&err_hir);
+                crate::Type::Generic {
+                    name: "Outcome".to_string(),
+                    args: vec![ok_ty, err_ty],
+                }
+            }
+        }
+    } else if let Some(rt) = f.ret_type.as_deref() {
+        if is_omitted_type_str(rt) {
+            body_cst_ref
+                .map(|blk| hir_type_to_core_type(&infer_cst_block_tail_hir_type(blk, &param_env)))
+                .unwrap_or(crate::Type::Int)
+        } else {
+            parse_core_type_str(rt)
+        }
+    } else {
+        body_cst_ref
+            .map(|blk| hir_type_to_core_type(&infer_cst_block_tail_hir_type(blk, &param_env)))
+            .unwrap_or_else(|| crate::Type::Named("Unit".to_string()))
+    };
+    if let Some(err_hir) = inferred_err_hir {
+        fn_error_types.insert(f.name.clone(), err_hir);
+    } else if let crate::Type::Generic { name, args } = &ret_ty
+        && (name == "Outcome" || name == "Result")
+        && args.len() == 2
+    {
+        let err_hir = match &args[1] {
+            crate::Type::Named(n) if n == "Str" || n == "Text" || n == "String" => HirType::Str,
+            crate::Type::Named(n) => HirType::Named(n.clone(), Vec::new()),
+            _ => HirType::Str,
+        };
+        fn_error_types.insert(f.name.clone(), err_hir);
+    }
+
+    let effects: BTreeSet<String> = f.effects.iter().cloned().collect();
+    lower_ctx.push_scope();
+    for (pname, _) in &f.params {
+        lower_ctx.bind_local(pname.clone());
+    }
+    let body_res = if !f.body.stmts.is_empty() {
+        lower_cst_block_to_core(&f.body, 0, lower_ctx)
+    } else {
+        let ret_opt = f.ret_type.as_deref().filter(|rt| !is_omitted_type_str(rt));
+        lower_fn_body_src(&resolved_param_pairs, ret_opt, &f.body_src, span, 0, lower_ctx)
+    };
+    lower_ctx.pop_scope();
+    let mut body = body_res?;
+    if needs_outcome_lift {
+        lift_core_block_tail_to_outcome(&mut body);
+    }
+
+    Ok(crate::FnDecl {
+        name: f.name.clone(),
+        type_params: f.type_params.clone(),
+        params,
+        ret_ty,
+        effects,
+        body,
+        span,
+    })
 }
 
 fn lower_cst_to_program_with_visited(
     cst: &CstProgram,
     visited_std: &mut BTreeSet<&'static str>,
-) -> Result<crate::Program, Vec<String>> {
+) -> Result<crate::Program, Vec<crate::FrontendDiag>> {
     if !cst.diagnostics.is_empty() {
         let errs = cst
             .diagnostics
             .iter()
-            .map(|d| {
-                format!(
-                    "[{}] {} ({}:{})",
-                    d.code, d.message, d.span.line, d.span.col
-                )
-            })
+            .map(|d| crate::FrontendDiag::new(d.code, d.message.clone(), to_core_span(d.span)))
             .collect();
         return Err(errs);
     }
@@ -2277,233 +2727,133 @@ fn lower_cst_to_program_with_visited(
     let module_field_hints = collect_module_field_hints(&cst.items);
     let declared_enums = collect_declared_enums(&cst.items);
     let mut fn_error_types: BTreeMap<String, HirType> = BTreeMap::new();
+    let mut lower_ctx = CoreLowerCtx::new();
 
-    let mut program = crate::Program {
-        module: None,
-        uses: Vec::new(),
-        records: Vec::new(),
-        enums: Vec::new(),
-        specs: Vec::new(),
-        effects: Vec::new(),
-        designs: Vec::new(),
-        functions: Vec::new(),
-    };
+    let mut program = crate::Program::empty();
     let mut pending_std_mods: Vec<&'static str> = Vec::new();
 
     for item in &cst.items {
         match item {
             CstItem::Type(t) => {
-                if !t.field_defaults.is_empty() || !t.methods.is_empty() || !t.invariants.is_empty()
-                {
-                    return Err(vec![format!(
-                        "{}: type `{}` contains defaults, methods, or invariants that the canonical Program IR cannot preserve",
-                        crate::diagnostic_catalog_ssot::ERR_E_TYP_UNSUPPORTED_DECL_FEATURE,
-                        t.name
-                    )]);
-                }
                 let span = to_core_span(t.span);
-                let data_fields: Vec<&(String, String)> = t
-                    .fields
-                    .iter()
-                    .filter(|(fname, _)| {
-                        !matches!(fname.as_str(), "always" | "keep" | "never" | "fn")
-                    })
-                    .collect();
                 if !t.variants.is_empty() {
+                    let variant_payloads = t
+                        .variant_payloads
+                        .iter()
+                        .map(|(vname, payload_strs)| {
+                            let payload_tys = payload_strs
+                                .iter()
+                                .map(|raw| parse_variant_payload_type(raw))
+                                .collect();
+                            (vname.clone(), payload_tys)
+                        })
+                        .collect();
                     program.enums.push(crate::EnumDecl {
                         name: t.name.clone(),
                         variants: t.variants.clone(),
-                        span,
-                    });
-                } else if !data_fields.is_empty() {
-                    let fields = data_fields
-                        .into_iter()
-                        .map(|(fname, fty)| {
-                            let resolved_ty = if is_omitted_type_str(fty) {
-                                hir_type_to_core_type(&infer_omitted_hir_type(
-                                    fname,
-                                    &module_field_hints,
-                                ))
-                            } else {
-                                parse_core_type_str(fty)
-                            };
-                            crate::RecordField {
-                                name: fname.clone(),
-                                ty: resolved_ty,
-                                span,
-                            }
-                        })
-                        .collect();
-                    program.records.push(crate::RecordDecl {
-                        name: t.name.clone(),
-                        fields,
-                        is_unit: false,
-                        span,
-                    });
-                } else if let Some(target) = &t.alias_target {
-                    program.records.push(crate::RecordDecl {
-                        name: t.name.clone(),
-                        fields: vec![crate::RecordField {
-                            name: "value".to_string(),
-                            ty: parse_core_type_str(target),
-                            span,
-                        }],
-                        is_unit: false,
+                        variant_payloads,
                         span,
                     });
                 } else {
+                    let mut field_default_map: BTreeMap<String, crate::Expr> = BTreeMap::new();
+                    for (fname, default_expr) in &t.field_defaults {
+                        let lowered_default = lower_cst_expr_to_core(default_expr, 0, &mut lower_ctx)
+                            .map_err(|e| vec![e])?;
+                        field_default_map.insert(fname.clone(), lowered_default);
+                    }
+
+                    let mut methods = Vec::with_capacity(t.methods.len());
+                    for method in &t.methods {
+                        methods.push(
+                            lower_cst_fn_decl_to_core(
+                                method,
+                                Some(&t.name),
+                                &module_field_hints,
+                                &declared_enums,
+                                &mut fn_error_types,
+                                &mut lower_ctx,
+                            )
+                            .map_err(|e| vec![e])?,
+                        );
+                    }
+
+                    let mut invariants = Vec::with_capacity(t.invariants.len());
+                    for inv in &t.invariants {
+                        let kind = match inv.kind {
+                            InvariantKind::Always => crate::TypeInvariantKind::Always,
+                            InvariantKind::Keep => crate::TypeInvariantKind::Keep,
+                            InvariantKind::Never => crate::TypeInvariantKind::Never,
+                        };
+                        let expr = lower_cst_expr_to_core(&inv.predicate, 0, &mut lower_ctx)
+                            .map_err(|e| vec![e])?;
+                        let proof_body = match &inv.proof_body {
+                            Some(blk) => Some(
+                                lower_cst_block_to_core(blk, 0, &mut lower_ctx)
+                                    .map_err(|e| vec![e])?,
+                            ),
+                            None => None,
+                        };
+                        invariants.push(crate::TypeInvariantDecl {
+                            kind,
+                            expr,
+                            proof_by: inv.proof_by.clone(),
+                            proof_body,
+                            span: to_core_span(inv.span),
+                        });
+                    }
+
+                    let fields = if !t.fields.is_empty() {
+                        t.fields
+                            .iter()
+                            .map(|(fname, fty)| {
+                                let resolved_ty = if is_omitted_type_str(fty) {
+                                    hir_type_to_core_type(&infer_omitted_hir_type(
+                                        fname,
+                                        &module_field_hints,
+                                    ))
+                                } else {
+                                    parse_core_type_str(fty)
+                                };
+                                crate::RecordField {
+                                    name: fname.clone(),
+                                    ty: resolved_ty,
+                                    default: field_default_map.remove(fname),
+                                    span,
+                                }
+                            })
+                            .collect()
+                    } else if let Some(target) = &t.alias_target {
+                        vec![crate::RecordField {
+                            name: "value".to_string(),
+                            ty: parse_core_type_str(target),
+                            default: field_default_map.remove("value"),
+                            span,
+                        }]
+                    } else {
+                        Vec::new()
+                    };
+
                     program.records.push(crate::RecordDecl {
                         name: t.name.clone(),
-                        fields: Vec::new(),
+                        fields,
+                        methods,
+                        invariants,
                         is_unit: false,
                         span,
                     });
                 }
             }
             CstItem::Fn(f) => {
-                let span = to_core_span(f.span);
-                let parsed_fallback = if f.body.stmts.is_empty() {
-                    parse_fn_body_block_fallback(&f.body_src)
-                } else {
-                    None
-                };
-                let body_cst_ref = if !f.body.stmts.is_empty() {
-                    Some(&f.body)
-                } else {
-                    parsed_fallback.as_ref()
-                };
-                let param_hints = body_cst_ref
-                    .map(|blk| infer_block_param_hints(blk, None, &module_field_hints))
-                    .unwrap_or_else(|| module_field_hints.clone());
-
-                let mut param_env = module_field_hints.clone();
-                let mut resolved_param_pairs: Vec<(String, String)> =
-                    Vec::with_capacity(f.params.len());
-                let mut params = Vec::with_capacity(f.params.len());
-                for (pname, pty) in &f.params {
-                    let (hir_ty, core_ty, surface_ty) = if is_omitted_type_str(pty) {
-                        let inferred = infer_omitted_hir_type(pname, &param_hints);
-                        let core = hir_type_to_core_type(&inferred);
-                        let surface = hir_type_to_surface_str(&inferred);
-                        (inferred, core, surface)
-                    } else {
-                        (
-                            parse_hir_type_str(pty),
-                            parse_core_type_str(pty),
-                            pty.clone(),
-                        )
-                    };
-                    param_env.insert(pname.clone(), hir_ty);
-                    resolved_param_pairs.push((pname.clone(), surface_ty));
-                    params.push(crate::Param {
-                        name: pname.clone(),
-                        ty: core_ty,
-                        span,
-                    });
-                }
-
-                let has_check_variant =
-                    body_cst_ref.is_some_and(|blk| block_has_check_else_variant(blk, 0));
-                let mut try_callees = Vec::new();
-                let has_try = body_cst_ref
-                    .is_some_and(|blk| block_collect_try_callees(blk, &mut try_callees, 0));
-                let base_ret_ty = match f.ret_type.as_deref() {
-                    Some(rt) if !is_omitted_type_str(rt) => Some(parse_core_type_str(rt)),
-                    _ => None,
-                };
-                let needs_outcome_lift = has_check_variant || has_try;
-                let mut inferred_err_hir: Option<HirType> = None;
-                let ret_ty = if needs_outcome_lift {
-                    match base_ret_ty {
-                        Some(existing) if is_outcome_core_type(&existing) => existing,
-                        other => {
-                            let ok_ty = other.unwrap_or_else(|| {
-                                body_cst_ref
-                                    .map(|blk| {
-                                        hir_type_to_core_type(&infer_cst_block_tail_hir_type(
-                                            blk, &param_env,
-                                        ))
-                                    })
-                                    .unwrap_or_else(|| crate::Type::Named("Unit".to_string()))
-                            });
-                            let mut err_hir = if has_check_variant {
-                                body_cst_ref
-                                    .map(|blk| resolve_check_error_hir_type(blk, &declared_enums))
-                                    .unwrap_or(HirType::Str)
-                            } else {
-                                HirType::Str
-                            };
-                            if !has_check_variant && has_try {
-                                for callee in &try_callees {
-                                    if let Some(callee_err) = fn_error_types.get(callee) {
-                                        err_hir = callee_err.clone();
-                                        break;
-                                    }
-                                }
-                            }
-                            inferred_err_hir = Some(err_hir.clone());
-                            let err_ty = hir_type_to_core_type(&err_hir);
-                            crate::Type::Generic {
-                                name: "Outcome".to_string(),
-                                args: vec![ok_ty, err_ty],
-                            }
-                        }
-                    }
-                } else if let Some(rt) = f.ret_type.as_deref() {
-                    if is_omitted_type_str(rt) {
-                        body_cst_ref
-                            .map(|blk| {
-                                hir_type_to_core_type(&infer_cst_block_tail_hir_type(
-                                    blk, &param_env,
-                                ))
-                            })
-                            .unwrap_or(crate::Type::Int)
-                    } else {
-                        parse_core_type_str(rt)
-                    }
-                } else {
-                    body_cst_ref
-                        .map(|blk| {
-                            hir_type_to_core_type(&infer_cst_block_tail_hir_type(blk, &param_env))
-                        })
-                        .unwrap_or_else(|| crate::Type::Named("Unit".to_string()))
-                };
-                if let Some(err_hir) = inferred_err_hir {
-                    fn_error_types.insert(f.name.clone(), err_hir);
-                } else if let crate::Type::Generic { name, args } = &ret_ty
-                    && (name == "Outcome" || name == "Result")
-                    && args.len() == 2
-                {
-                    let err_hir = match &args[1] {
-                        crate::Type::Named(n) if n == "Str" || n == "Text" || n == "String" => {
-                            HirType::Str
-                        }
-                        crate::Type::Named(n) => HirType::Named(n.clone(), Vec::new()),
-                        _ => HirType::Str,
-                    };
-                    fn_error_types.insert(f.name.clone(), err_hir);
-                }
-
-                let effects: BTreeSet<String> = f.effects.iter().cloned().collect();
-                let mut body = if !f.body.stmts.is_empty() {
-                    lower_cst_block_to_core(&f.body, 0).map_err(|e| vec![e])?
-                } else {
-                    let ret_opt = f.ret_type.as_deref().filter(|rt| !is_omitted_type_str(rt));
-                    lower_fn_body_src(&resolved_param_pairs, ret_opt, &f.body_src, span, 0)
-                        .map_err(|e| vec![e])?
-                };
-                if needs_outcome_lift {
-                    lift_core_block_tail_to_outcome(&mut body);
-                }
-                program.functions.push(crate::FnDecl {
-                    name: f.name.clone(),
-                    type_params: Vec::new(),
-                    params,
-                    ret_ty,
-                    effects,
-                    body,
-                    span,
-                });
+                let lowered = lower_cst_fn_decl_to_core(
+                    f,
+                    None,
+                    &module_field_hints,
+                    &declared_enums,
+                    &mut fn_error_types,
+                    &mut lower_ctx,
+                )
+                .map_err(|e| vec![e])?;
+                program.functions.push(lowered);
             }
             CstItem::Unit(u) => {
                 let span = to_core_span(u.span);
@@ -2517,12 +2867,15 @@ fn lower_cst_to_program_with_visited(
                     fields.push(crate::RecordField {
                         name: f.name.clone(),
                         ty,
+                        default: None,
                         span: to_core_span(f.span),
                     });
                 }
                 program.records.push(crate::RecordDecl {
                     name: u.name.clone(),
                     fields,
+                    methods: Vec::new(),
+                    invariants: Vec::new(),
                     is_unit: true,
                     span,
                 });
@@ -2639,7 +2992,13 @@ fn lower_cst_to_program_with_visited(
                 } else {
                     crate::Type::Named("Unit".to_string())
                 };
-                let mut body = lower_cst_block_to_core(&d.body, 0).map_err(|e| vec![e])?;
+                lower_ctx.push_scope();
+                for param in &d.params {
+                    lower_ctx.bind_local(param.name.clone());
+                }
+                let body_res = lower_cst_block_to_core(&d.body, 0, &mut lower_ctx);
+                lower_ctx.pop_scope();
+                let mut body = body_res.map_err(|e| vec![e])?;
                 if has_check_variant {
                     lift_core_block_tail_to_outcome(&mut body);
                 }
@@ -2655,11 +3014,26 @@ fn lower_cst_to_program_with_visited(
             }
             CstItem::Invariant(inv) => {
                 let span = to_core_span(inv.span);
-                let block = lower_cst_block_to_core(&inv.body, 0).map_err(|e| vec![e])?;
+                let block = lower_cst_block_to_core(&inv.body, 0, &mut lower_ctx)
+                    .map_err(|e| vec![e])?;
                 let raw_expr = match block.tail {
                     Some(tail) if block.stmts.is_empty() => *tail,
                     _ => crate::Expr::Block(block),
                 };
+                let inv_kind = match inv.kind {
+                    InvariantKind::Always => crate::TypeInvariantKind::Always,
+                    InvariantKind::Keep => crate::TypeInvariantKind::Keep,
+                    InvariantKind::Never => crate::TypeInvariantKind::Never,
+                };
+                program.spec_decls.push(crate::SpecDecl {
+                    name: inv.name.clone(),
+                    kind: inv_kind,
+                    params: Vec::new(),
+                    expr: raw_expr.clone(),
+                    proof_by: inv.proof_by.clone(),
+                    proof_body: None,
+                    span,
+                });
                 let cond = match inv.kind {
                     InvariantKind::Never => crate::Expr::UnaryNot(Box::new(raw_expr)),
                     InvariantKind::Always | InvariantKind::Keep => raw_expr,
@@ -2714,7 +3088,8 @@ fn lower_cst_to_program_with_visited(
                         body: crate::Block {
                             stmts: Vec::new(),
                             tail: Some(Box::new(
-                                lower_cst_expr_to_core(&b.value, 0).map_err(|e| vec![e])?,
+                                lower_cst_expr_to_core(&b.value, 0, &mut lower_ctx)
+                                    .map_err(|e| vec![e])?,
                             )),
                             span,
                         },
@@ -2724,6 +3099,8 @@ fn lower_cst_to_program_with_visited(
             }
         }
     }
+
+    program.functions.extend(lower_ctx.lifted_lambdas);
 
     let frontend = crate::canonical_ir::P1CanonicalFrontend::new();
     for std_mod in pending_std_mods {
@@ -2946,25 +3323,51 @@ fn resolve_program_variants_and_spreads(program: &mut crate::Program) {
     for func in &mut program.functions {
         resolve_enums_in_block(&mut func.body, &enums, &records, &effects, 0);
     }
+    for rec in &mut program.records {
+        for field in &mut rec.fields {
+            if let Some(default_expr) = &mut field.default {
+                resolve_enums_in_expr(default_expr, &enums, &records, &effects, 0);
+            }
+        }
+        for method in &mut rec.methods {
+            resolve_enums_in_block(&mut method.body, &enums, &records, &effects, 0);
+        }
+        for inv in &mut rec.invariants {
+            resolve_enums_in_expr(&mut inv.expr, &enums, &records, &effects, 0);
+            if let Some(proof_body) = &mut inv.proof_body {
+                resolve_enums_in_block(proof_body, &enums, &records, &effects, 0);
+            }
+        }
+    }
+    for spec in &mut program.spec_decls {
+        resolve_enums_in_expr(&mut spec.expr, &enums, &records, &effects, 0);
+        if let Some(proof_body) = &mut spec.proof_body {
+            resolve_enums_in_block(proof_body, &enums, &records, &effects, 0);
+        }
+    }
 }
 
-/// Single entry point for directly lowering P-1 source into canonical `crate::Program` IR:
-/// `unified_lexer::lex` -> `unified_cst::parse` -> `lower_cst_to_program`.
-pub fn lower_p1_source_direct(source: &str) -> Result<crate::Program, Vec<String>> {
+/// Structured entry point for directly lowering P-1 source into canonical `crate::Program` IR
+/// while preserving exact [`crate::FrontendDiag`] spans across lexing, parsing, and lowering.
+pub fn lower_p1_source_direct_structured(
+    source: &str,
+) -> Result<crate::Program, Vec<crate::FrontendDiag>> {
     let lex_out = crate::unified_lexer::lex(source);
     if !lex_out.diagnostics.is_empty() {
         let errs = lex_out
             .diagnostics
             .iter()
-            .map(|d| {
-                format!(
-                    "[{}] {} ({}:{})",
-                    d.code, d.message, d.span.line, d.span.col
-                )
-            })
+            .map(|d| crate::FrontendDiag::new(d.code, d.message.clone(), to_core_span(d.span)))
             .collect();
         return Err(errs);
     }
     let cst = crate::unified_cst::parse(&lex_out.tokens);
-    lower_cst_to_program(&cst)
+    lower_cst_to_program_structured(&cst)
+}
+
+/// Single entry point for directly lowering P-1 source into canonical `crate::Program` IR:
+/// `unified_lexer::lex` -> `unified_cst::parse` -> `lower_cst_to_program`.
+pub fn lower_p1_source_direct(source: &str) -> Result<crate::Program, Vec<String>> {
+    lower_p1_source_direct_structured(source)
+        .map_err(|diags| diags.iter().map(format_frontend_diag).collect())
 }

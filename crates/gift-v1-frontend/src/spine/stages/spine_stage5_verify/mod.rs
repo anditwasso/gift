@@ -50,9 +50,14 @@ mod linear_eval;
 mod must_bounds;
 mod proof_erasure;
 mod transition_lowering;
+mod type_invariants;
 mod wall2_verify;
 
 pub use proof_erasure::derive_proof_erasure_metadata;
+pub use type_invariants::{
+    ERR_E_VER_TYPE_INVARIANT_VIOLATED, verify_program_spine_with_mir,
+    verify_program_spine_with_source, verify_program_spine_with_type_obligations,
+};
 pub use wall2_verify::{
     Stage5TargetStackPolicy, VerifiedProgramWithPolicy, WALL2_DOMAIN_CERT_V2,
     WALL2_DOMAIN_GFTSPAN2_FILE, WALL2_GFC1_V2_OPCODES, compute_wall2_domain_sha256,
@@ -69,10 +74,25 @@ pub struct DesignVerificationCert {
     pub receipt_digest: String,
 }
 
+/// Wall 2 verification certificate for a single type-owned invariant obligation
+/// (`always` / `keep` / `never`) on a nominal record type.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TypeInvariantCert {
+    pub type_name: String,
+    pub kind: String,
+    pub clause_index: usize,
+    pub predicate_summary: String,
+    pub checked_construction_sites: usize,
+    pub proof_steps: usize,
+    pub wall2_verified: bool,
+    pub receipt_digest: String,
+}
+
 /// Aggregated Stage 5 verification outcome across an entire `Program`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct VerifiedProgram {
     pub design_certs: Vec<DesignVerificationCert>,
+    pub type_invariant_certs: Vec<TypeInvariantCert>,
     pub spec_receipt_count: usize,
     pub all_wall2_verified: bool,
 }

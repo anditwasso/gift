@@ -319,3 +319,127 @@ fn annotated_local_binding_checks_the_declared_type_before_committing() {
     );
     assert_eq!(session.binding_count(), 1);
 }
+
+#[test]
+fn session_emits_structured_diagnostic_spans_and_recovers_from_broken_edits() {
+    let mut session = ReplSession::new();
+    let ok_fn = "fn compute(x: Int) -> Int {\n  x + 1\n}";
+    assert!(matches!(session.eval_input(ok_fn), ReplOutput::Value(_)));
+    assert!(session.last_diagnostics().is_empty());
+    assert!(session.incremental_db().global_rev() >= 1);
+
+    // Broken syntax must produce structured diagnostics with DiagnosticSpan and roll back atomically.
+    let broken = session.eval_input("fn broken( -> Int {\n  let x = 1;\n}");
+    assert!(matches!(broken, ReplOutput::Diagnostics(_)));
+    assert!(!session.last_diagnostics().is_empty());
+    for diag in session.last_diagnostics() {
+        let span = diag
+            .span
+            .as_ref()
+            .expect("REPL diagnostic must attach structured DiagnosticSpan");
+        assert_eq!(span.file_id, "<repl>");
+        assert!(span.line >= 1);
+        assert!(span.col >= 1);
+        assert!(span.byte_end >= span.byte_start);
+    }
+    assert_eq!(session.decl_count(), 1);
+    assert_eq!(session.cell_seq(), 1);
+
+    // Body-only redefinition recovers cleanly, clears diagnostics, and triggers GFI1 early cutoff.
+    let edited_fn = "fn compute(x: Int) -> Int {\n  x + 5\n}";
+    assert!(matches!(session.eval_input(edited_fn), ReplOutput::Value(_)));
+    assert!(session.last_diagnostics().is_empty());
+    assert_eq!(session.last_incremental_stats().early_cutoffs, 1);
+
+    match session.eval_input("compute(10)") {
+        ReplOutput::Value(msg) => assert!(msg.contains("=> 15"), "expected `=> 15`, got: {msg}"),
+        other => panic!("expected Value after broken-edit recovery, got: {other:?}"),
+    }
+}
+
+#[test]
+fn session_loads_and_queries_gftspan2_source_map_with_corrupt_fallback() {
+    use gift_v1_frontend::wire_contracts::{
+        GFTSPAN2_FLAG_HAS_DEFSYM, GftSpanTable, SpanFileEntry, SpanWireEntry, SpanWireFormat,
+        encode_gftspan2_table,
+    };
+
+    let mut session = ReplSession::new();
+    let table = GftSpanTable {
+        flags: GFTSPAN2_FLAG_HAS_DEFSYM,
+        build_hash: [0x5A; 32],
+        files: vec![
+            SpanFileEntry {
+                file_id: 0,
+                kind: 0,
+                path: "src/ledger.gift".to_string(),
+            },
+            SpanFileEntry {
+                file_id: 1,
+                kind: 2,
+                path: "src/ledger.rs".to_string(),
+            },
+        ],
+        entries: vec![SpanWireEntry {
+            ir_node_id: 1,
+            file_id: 0,
+            byte_start: 12,
+            byte_end: 44,
+            sugar_origin: 3,
+            pass_origin: 10,
+            zone: 0,
+            kind: 1,
+            reserved: 0,
+            def_sym_id: 0,
+        }],
+        def_syms: vec!["ledger::settle".to_string()],
+    };
+    let wire_bytes = encode_gftspan2_table(&table).expect("encode GFTSPAN2 table");
+
+    let fmt = session
+        .load_gftspan_bytes(&wire_bytes)
+        .expect("REPL must load canonical GFTSPAN2 bytes");
+    assert_eq!(fmt, SpanWireFormat::GftSpan2);
+    assert_eq!(session.span_wire_format(), Some(SpanWireFormat::GftSpan2));
+    assert!(session.span_wire_diagnostics().is_empty());
+    assert!(session.span_table().is_some());
+
+    let span = session
+        .lookup_gftspan2_symbol("settle")
+        .expect("GFTSPAN2 symbol lookup should resolve");
+    assert_eq!(span.file_id, "src/ledger.gift");
+    assert_eq!(span.line, 3);
+    assert_eq!(span.byte_start, 12);
+    assert_eq!(span.byte_end, 44);
+
+    match session.eval_input(":spans settle") {
+        ReplOutput::Info(msg) => {
+            assert!(msg.contains("src/ledger.gift:3:1"), "unexpected: {msg}");
+            assert!(msg.contains("GFTSPAN2"), "unexpected: {msg}");
+        }
+        other => panic!("expected Info from :spans settle, got: {other:?}"),
+    }
+
+    match session.eval_input(":spans missing_symbol") {
+        ReplOutput::Diagnostics(_) => {
+            assert_eq!(session.last_diagnostics().len(), 1);
+            assert_eq!(session.last_diagnostics()[0].code, "E-REPL-SPAN-NOT-FOUND");
+            assert!(session.last_diagnostics()[0].span.is_some());
+        }
+        other => panic!("expected Diagnostics for missing symbol, got: {other:?}"),
+    }
+
+    // Corrupt GFTSPAN2 bytes must fail closed without panicking.
+    assert!(session.load_gftspan_bytes(b"GFTSPAN2corrupt").is_err());
+
+    let tmp_ws = std::env::temp_dir().join(format!(
+        "gift_repl_spans_corrupt_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_ws);
+    std::fs::create_dir_all(tmp_ws.join("target")).expect("create temp target dir");
+    std::fs::write(tmp_ws.join("target/gift_spans.bin"), b"GFTSPAN2corrupt")
+        .expect("write corrupt spans bin");
+    assert!(!session.try_load_workspace_spans(&tmp_ws));
+    let _ = std::fs::remove_dir_all(&tmp_ws);
+}

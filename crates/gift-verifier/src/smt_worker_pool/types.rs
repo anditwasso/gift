@@ -8,6 +8,8 @@ use std::fmt;
 pub const MAX_SMT_SEXPR_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum parenthesis nesting depth accepted for SMT-LIB2 inputs and responses.
 pub const MAX_SMT_SEXPR_DEPTH: i64 = 512;
+/// Hard upper bound on concurrent SMT worker slots to keep the worker pool strictly bounded.
+pub const MAX_SMT_POOL_SIZE: usize = 64;
 
 /// Supported external SMT-LIB2 solver backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -144,27 +146,32 @@ impl SmtWorkerConfig {
         self
     }
 
-    /// Validates configuration bounds.
+    /// Validates configuration bounds (fail-closed on zero or unbounded caps).
     pub fn validate(&self) -> Result<(), SmtPoolError> {
         if self.pool_size == 0 {
             return Err(SmtPoolError::InvalidConfig(
                 "pool_size must be at least 1".to_owned(),
             ));
         }
+        if self.pool_size > MAX_SMT_POOL_SIZE {
+            return Err(SmtPoolError::InvalidConfig(format!(
+                "pool_size must not exceed {MAX_SMT_POOL_SIZE}"
+            )));
+        }
         if self.memory_limit_mb < 16 {
             return Err(SmtPoolError::InvalidConfig(
                 "memory_limit_mb must be at least 16 MiB".to_owned(),
             ));
         }
-        if self.max_sexpr_bytes == 0 {
-            return Err(SmtPoolError::InvalidConfig(
-                "max_sexpr_bytes must be at least 1".to_owned(),
-            ));
+        if self.max_sexpr_bytes == 0 || self.max_sexpr_bytes > MAX_SMT_SEXPR_BYTES {
+            return Err(SmtPoolError::InvalidConfig(format!(
+                "max_sexpr_bytes must be within 1..={MAX_SMT_SEXPR_BYTES}"
+            )));
         }
-        if self.max_sexpr_depth <= 0 {
-            return Err(SmtPoolError::InvalidConfig(
-                "max_sexpr_depth must be at least 1".to_owned(),
-            ));
+        if self.max_sexpr_depth <= 0 || self.max_sexpr_depth > MAX_SMT_SEXPR_DEPTH {
+            return Err(SmtPoolError::InvalidConfig(format!(
+                "max_sexpr_depth must be within 1..={MAX_SMT_SEXPR_DEPTH}"
+            )));
         }
         Ok(())
     }

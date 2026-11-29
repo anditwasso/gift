@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
+use crate::repro_build_cache::{SLSA_PROVENANCE_PREDICATE_TYPE, SLSA_SPEC_VERSION};
 use crate::{OpsError, OpsResult};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -12,6 +13,14 @@ static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
+
+fn default_slsa_spec_version() -> String {
+    SLSA_SPEC_VERSION.to_string()
+}
+
+fn default_slsa_predicate_type() -> String {
+    SLSA_PROVENANCE_PREDICATE_TYPE.to_string()
+}
 
 /// A single artifact staged for publication.
 #[derive(Debug, Clone)]
@@ -28,10 +37,15 @@ pub struct ManifestEntry {
     pub size_bytes: u64,
 }
 
-/// Unsigned manifest payload (`BTreeMap` guarantees deterministic lexicographical key serialization).
+/// Unsigned manifest payload (`BTreeMap` guarantees deterministic lexicographical key serialization)
+/// bound explicitly to the named SLSA specification version (`SLSA v1.0`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PublishManifestPayload {
     pub schema_version: String,
+    #[serde(default = "default_slsa_spec_version")]
+    pub slsa_spec_version: String,
+    #[serde(default = "default_slsa_predicate_type")]
+    pub slsa_predicate_type: String,
     pub release_id: String,
     pub entries: BTreeMap<String, ManifestEntry>,
 }
@@ -41,6 +55,16 @@ pub struct PublishManifestPayload {
 pub struct SignedPublishManifest {
     pub payload: PublishManifestPayload,
     pub signature_blake3_mac: String,
+}
+
+/// Consistency report emitted when two independent publish manifests agree bit-for-bit.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PublishRebuildConsistency {
+    pub slsa_spec_version: String,
+    pub slsa_predicate_type: String,
+    pub release_a: String,
+    pub release_b: String,
+    pub verified_entries: usize,
 }
 
 /// Atomic filesystem publisher (same-filesystem temp file -> `sync_all` -> `rename` -> directory `fsync` -> BLAKE3 manifest signing).
@@ -113,6 +137,8 @@ impl AtomicPublisher {
 
         let payload = PublishManifestPayload {
             schema_version: "gift.atomic-publish.v1".to_string(),
+            slsa_spec_version: SLSA_SPEC_VERSION.to_string(),
+            slsa_predicate_type: SLSA_PROVENANCE_PREDICATE_TYPE.to_string(),
             release_id: release_id.into(),
             entries,
         };
@@ -130,12 +156,15 @@ impl AtomicPublisher {
         Ok(signed)
     }
 
-    /// Verifies the on-disk `PUBLISH_MANIFEST.json` signature and the BLAKE3 digest of every published file.
+    /// Verifies the on-disk `PUBLISH_MANIFEST.json` signature, SLSA v1.0 specification binding,
+    /// and the BLAKE3 digest of every published file.
     pub fn verify_published_root(&self) -> OpsResult<SignedPublishManifest> {
         let manifest_path = self.publish_root.join(Self::MANIFEST_FILENAME);
         reject_symlink_target(&manifest_path)?;
         let raw = read_bounded_bytes(&manifest_path, "read publish manifest")?;
         let signed: SignedPublishManifest = serde_json::from_slice(&raw)?;
+
+        validate_manifest_slsa_binding(&signed.payload)?;
 
         let expected_sig = sign_payload(&self.signing_key, &signed.payload)?;
         let expected_hash = blake3::Hash::from_hex(&expected_sig).map_err(|_| {
@@ -176,6 +205,82 @@ impl AtomicPublisher {
 
         Ok(signed)
     }
+}
+
+/// Validates that a publish manifest payload explicitly binds `SLSA v1.0` and
+/// `https://slsa.dev/provenance/v1`.
+pub fn validate_manifest_slsa_binding(payload: &PublishManifestPayload) -> OpsResult<()> {
+    if payload.slsa_spec_version != SLSA_SPEC_VERSION {
+        return Err(OpsError::PolicyViolation(format!(
+            "unsupported SLSA provenance spec version '{}': expected '{}'",
+            payload.slsa_spec_version, SLSA_SPEC_VERSION
+        )));
+    }
+    if payload.slsa_predicate_type != SLSA_PROVENANCE_PREDICATE_TYPE {
+        return Err(OpsError::PolicyViolation(format!(
+            "unsupported SLSA provenance predicate type '{}': expected '{}'",
+            payload.slsa_predicate_type, SLSA_PROVENANCE_PREDICATE_TYPE
+        )));
+    }
+    Ok(())
+}
+
+/// Verifies that two independently published manifests bind `SLSA v1.0` and record
+/// bit-identical BLAKE3 digests and byte sizes for every published artifact.
+pub fn verify_publish_rebuild_consistency(
+    manifest_a: &SignedPublishManifest,
+    manifest_b: &SignedPublishManifest,
+) -> OpsResult<PublishRebuildConsistency> {
+    validate_manifest_slsa_binding(&manifest_a.payload)?;
+    validate_manifest_slsa_binding(&manifest_b.payload)?;
+
+    for path in manifest_a.payload.entries.keys() {
+        if !manifest_b.payload.entries.contains_key(path) {
+            return Err(OpsError::PolicyViolation(format!(
+                "rebuild manifest divergence: artifact '{path}' present only in run A"
+            )));
+        }
+    }
+    for path in manifest_b.payload.entries.keys() {
+        if !manifest_a.payload.entries.contains_key(path) {
+            return Err(OpsError::PolicyViolation(format!(
+                "rebuild manifest divergence: artifact '{path}' present only in run B"
+            )));
+        }
+    }
+
+    for (path, entry_a) in &manifest_a.payload.entries {
+        let Some(entry_b) = manifest_b.payload.entries.get(path) else {
+            return Err(OpsError::PolicyViolation(format!(
+                "rebuild manifest divergence: missing artifact '{path}' in run B"
+            )));
+        };
+        let hash_a = blake3::Hash::from_hex(&entry_a.blake3).map_err(|_| {
+            OpsError::PolicyViolation(format!(
+                "malformed BLAKE3 hex digest in run A for artifact '{path}'"
+            ))
+        })?;
+        let hash_b = blake3::Hash::from_hex(&entry_b.blake3).map_err(|_| {
+            OpsError::PolicyViolation(format!(
+                "malformed BLAKE3 hex digest in run B for artifact '{path}'"
+            ))
+        })?;
+        if entry_a.size_bytes != entry_b.size_bytes || hash_a != hash_b {
+            return Err(OpsError::ArtifactHashMismatch {
+                path: path.clone(),
+                expected: entry_a.blake3.clone(),
+                actual: entry_b.blake3.clone(),
+            });
+        }
+    }
+
+    Ok(PublishRebuildConsistency {
+        slsa_spec_version: SLSA_SPEC_VERSION.to_string(),
+        slsa_predicate_type: SLSA_PROVENANCE_PREDICATE_TYPE.to_string(),
+        release_a: manifest_a.payload.release_id.clone(),
+        release_b: manifest_b.payload.release_id.clone(),
+        verified_entries: manifest_a.payload.entries.len(),
+    })
 }
 
 /// Same-filesystem atomic write primitive:
@@ -368,6 +473,11 @@ mod tests {
             .expect("publish ok");
 
         assert_eq!(manifest.payload.entries.len(), 2);
+        assert_eq!(manifest.payload.slsa_spec_version, SLSA_SPEC_VERSION);
+        assert_eq!(
+            manifest.payload.slsa_predicate_type,
+            SLSA_PROVENANCE_PREDICATE_TYPE
+        );
         let verified = publisher.verify_published_root().expect("verify ok");
         assert_eq!(manifest, verified);
     }
@@ -404,5 +514,51 @@ mod tests {
 
         let verify_err = publisher.verify_published_root().unwrap_err();
         assert!(matches!(verify_err, OpsError::ArtifactHashMismatch { .. }));
+    }
+
+    #[test]
+    fn verify_publish_rebuild_consistency_enforces_slsa_v1_and_digest_equality() {
+        let tmp_a = TempDir::new().expect("tempdir a");
+        let tmp_b = TempDir::new().expect("tempdir b");
+        let pub_a = AtomicPublisher::new(tmp_a.path(), [0x21u8; 32]);
+        let pub_b = AtomicPublisher::new(tmp_b.path(), [0x22u8; 32]);
+
+        let artifacts = [
+            PublishArtifact {
+                relative_path: "bin/giftc".to_string(),
+                bytes: b"deterministic-binary-bytes".to_vec(),
+            },
+            PublishArtifact {
+                relative_path: "checksums/sha256.txt".to_string(),
+                bytes: b"sha256-digest-table".to_vec(),
+            },
+        ];
+
+        let manifest_a = pub_a
+            .publish_batch("rebuild-run-a", &artifacts)
+            .expect("publish a");
+        let manifest_b = pub_b
+            .publish_batch("rebuild-run-b", &artifacts)
+            .expect("publish b");
+
+        let report = verify_publish_rebuild_consistency(&manifest_a, &manifest_b)
+            .expect("identical dual publish must converge");
+        assert_eq!(report.slsa_spec_version, SLSA_SPEC_VERSION);
+        assert_eq!(report.slsa_predicate_type, SLSA_PROVENANCE_PREDICATE_TYPE);
+        assert_eq!(report.verified_entries, 2);
+
+        // Reject unversioned / non-SLSA v1.0 provenance wording.
+        let mut unversioned = manifest_b.clone();
+        unversioned.payload.slsa_spec_version = "SLSA L4".to_string();
+        let ver_err = verify_publish_rebuild_consistency(&manifest_a, &unversioned).unwrap_err();
+        assert!(matches!(ver_err, OpsError::PolicyViolation(_)));
+
+        // Reject divergent artifact bytes.
+        let mut drifted = manifest_b;
+        if let Some(entry) = drifted.payload.entries.get_mut("bin/giftc") {
+            entry.blake3 = blake3::hash(b"drifted-binary-bytes").to_hex().to_string();
+        }
+        let drift_err = verify_publish_rebuild_consistency(&manifest_a, &drifted).unwrap_err();
+        assert!(matches!(drift_err, OpsError::ArtifactHashMismatch { .. }));
     }
 }

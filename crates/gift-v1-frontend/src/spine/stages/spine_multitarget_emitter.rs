@@ -4,15 +4,17 @@
 
 //! Unified 6-Stage Single-Spine Multi-Target Emitter for Gift v1.0.
 //!
-//! Integrates [`crate::wasm_no_std_targets`] and [`crate::polyglot_sdk_bindgen`]
-//! directly into the 6-Stage Single-Spine pipeline ([`crate::spine_driver`]) so
-//! any verified single-file or multi-file `.gift` program deterministically emits:
+//! Integrates [`crate::wasm_no_std_targets`], [`crate::three_zone_rust0`], and
+//! [`crate::polyglot_sdk_bindgen`] directly into the 6-Stage Single-Spine pipeline
+//! ([`crate::spine_driver`]) so any verified single-file or multi-file `.gift`
+//! program deterministically emits:
 //!
 //!   Native Rust 2024 crate (`Cargo.toml` + `src/lib.rs`) via Stage 6A Rust-0,
 //!
-//!   `wasm32-wasip2` Component Model WIT world + Zero-WASI 5-cap policy,
+//!   `wasm32-wasip2` Component Model WIT world + Zero-WASI 5-cap policy +
+//!   `TargetProfile::Wasm32` `#![no_std]` C-ABI boundary (`#[unsafe(no_mangle)] pub extern "C"`),
 //!
-//!   Embedded `#![no_std]` (`PTR=4`, `<= 16 KiB` static stack budget) Rust crate,
+//!   Embedded `#![no_std]` (`PTR=4`, `<= 16 KiB` static stack budget) ARM/RISC-V Rust crate,
 //!
 //!   Synchronized Polyglot contracts (OpenAPI 3.1 JSON, Protobuf v3,
 //!    TypeScript `.d.ts`, Python typed stub).
@@ -38,6 +40,9 @@ use crate::spine_driver::{
 };
 use crate::spine_stage1_cst_hir::{SourceFile, SpineDiagnostic, lower_sources_to_resolved};
 use crate::spine_stage6_rust0::{SpineRustArtifact, emit_program_rust0};
+use crate::three_zone_rust0::{
+    EntrypointDescriptor, ProgramProjection, ProjectionTopology, TargetProfile, project_program,
+};
 use crate::wasm_no_std_targets::{
     ERR_MEM_STACK_CYCLE, ERR_MEM_STACK_EXCEEDED, ERR_SYN_NO_AT_ATTR, ERR_TARGET_EMPTY_FILES,
     ERR_TARGET_INVALID_PROJECT, MAX_PTR4_STACK_BYTES, MultiTargetArtifacts,
@@ -52,6 +57,14 @@ pub const ERR_HIR_DIGEST_MISMATCH: &str = "E-HIR-DIGEST-MISMATCH";
 
 /// Diagnostic code emitted if the Zero-WASI capability policy fails validation.
 pub const ERR_TARGET_POLICY_INVALID: &str = "E-TARGET-POLICY-INVALID";
+
+/// Diagnostic code emitted when an `EmbeddedNoStd` (ARM/RISC-V) or `Wasm32` target
+/// emits `main.rs`, `[[bin]]`, a `std::` reference, or omits `#![no_std]`.
+pub const ERR_TARGET_NOSTD_VIOLATION: &str = "E-TARGET-NOSTD-VIOLATION";
+
+/// Diagnostic code emitted when a `Wasm32` target violates the Rust 2024 C-ABI
+/// boundary contract (`#[unsafe(no_mangle)] pub extern "C"`).
+pub const ERR_TARGET_WASM_ABI_INVALID: &str = "E-TARGET-WASM-ABI-INVALID";
 
 const ERR_E_CGN_RUST0_EMIT: &str = "E-CGN-RUST0-EMIT";
 const ERR_E_TARGET_EMIT_FAILED: &str = "E-TARGET-EMIT-FAILED";
@@ -191,7 +204,158 @@ pub fn emit_spine_wasm_policy_json(
     let targets = emit_multi_target_artifacts(project_name, &file_map)
         .map_err(|msg| vec![map_target_error(file_name, msg)])?;
     validate_wasm_policy_json(file_name, &targets.wasm_policy_json)?;
+    validate_embedded_no_std_source(file_name, &targets.embedded_no_std_rs)?;
     Ok(targets.wasm_policy_json)
+}
+
+/// Runs the full 6-Stage Single-Spine verification pipeline and projects a verified
+/// `.gift` source file for a specific [`TargetProfile`] (`Native`, `EmbeddedNoStd`
+/// for ARM/RISC-V, or `Wasm32`), enforcing fail-closed `#![no_std]` and Wasm C-ABI
+/// boundary gates (`#[unsafe(no_mangle)] pub extern "C"`).
+pub fn emit_spine_target_profile_artifacts(
+    project_name: &str,
+    file_name: &str,
+    source: &str,
+    topology: ProjectionTopology,
+    profile: TargetProfile,
+) -> Result<ProgramProjection, Vec<UnifiedDiagnostic>> {
+    let _built = spine_build_source(project_name, file_name, source)?;
+    let canonical = match crate::surface_desugarer::desugar_surface_gift(source) {
+        Ok(rep) => rep.canonical_source,
+        Err(_) => source.to_owned(),
+    };
+    let resolved = lower_sources_to_resolved(&[SourceFile {
+        path: file_name.to_owned(),
+        content: canonical,
+    }])
+    .map_err(|diags| diags.into_iter().map(from_stage1_diag).collect::<Vec<_>>())?;
+    let merged_program = merge_resolved_programs(&resolved);
+
+    let projection = project_program(project_name, &merged_program, topology, profile)
+        .map_err(|msg| vec![map_target_error(file_name, msg)])?;
+    validate_target_profile_projection(file_name, profile, &projection)?;
+    Ok(projection)
+}
+
+/// Fail-closed target-profile compliance gate for projected Rust 2024 artifacts:
+/// - `EmbeddedNoStd` (ARM/RISC-V) and `Wasm32`: strictly forbids `main.rs`, `[[bin]]`,
+///   and any `std::` / `use std` / `extern crate std` references, and requires `#![no_std]`
+///   plus `default = []` in manifests.
+/// - `Wasm32`: forbids legacy `#[no_mangle]` and requires `#[unsafe(no_mangle)]` +
+///   `pub extern "C"` whenever a pure sync entrypoint is exported.
+pub fn validate_target_profile_projection(
+    primary_file: &str,
+    profile: TargetProfile,
+    projection: &ProgramProjection,
+) -> Result<(), Vec<UnifiedDiagnostic>> {
+    if !matches!(profile, TargetProfile::EmbeddedNoStd | TargetProfile::Wasm32) {
+        return Ok(());
+    }
+
+    let mut saw_lib_rs = false;
+    let mut saw_wasm_unsafe_no_mangle = false;
+    let mut saw_wasm_extern_c = false;
+
+    for (path, content) in &projection.artifacts.files {
+        if path == "main.rs" || path.ends_with("/main.rs") {
+            return Err(vec![make_target_gate_diag(
+                ERR_TARGET_NOSTD_VIOLATION,
+                primary_file,
+                format!("forbidden binary entrypoint `{path}` emitted for target profile `{profile:?}`"),
+                "EmbeddedNoStd (ARM/RISC-V) and Wasm32 targets must emit library/cdylib targets only without main.rs",
+            )]);
+        }
+
+        if path == "Cargo.toml" || path.ends_with("/Cargo.toml") {
+            if content.contains("[[bin]]") {
+                return Err(vec![make_target_gate_diag(
+                    ERR_TARGET_NOSTD_VIOLATION,
+                    primary_file,
+                    format!("forbidden `[[bin]]` target found in `{path}` for `{profile:?}`"),
+                    "remove [[bin]] declarations from EmbeddedNoStd and Wasm32 manifests",
+                )]);
+            }
+            if content.contains("[features]") && !content.contains("default = []") {
+                return Err(vec![make_target_gate_diag(
+                    ERR_TARGET_NOSTD_VIOLATION,
+                    primary_file,
+                    format!("manifest `{path}` must set `default = []` (no default `std`) for `{profile:?}`"),
+                    "ensure [features] sets `default = []` for EmbeddedNoStd and Wasm32 targets",
+                )]);
+            }
+        }
+
+        if path.ends_with(".rs") {
+            if let Some(violation) = detect_forbidden_nostd_token(content, false) {
+                return Err(vec![make_target_gate_diag(
+                    ERR_TARGET_NOSTD_VIOLATION,
+                    primary_file,
+                    format!(
+                        "forbidden `{violation}` reference found in `{path}` for `{profile:?}`"
+                    ),
+                    "replace std references with core/alloc primitives so the crate stays strictly #![no_std]",
+                )]);
+            }
+
+            if path == "src/lib.rs" || path.ends_with("/src/lib.rs") {
+                saw_lib_rs = true;
+                if !content.contains("#![no_std]") {
+                    return Err(vec![make_target_gate_diag(
+                        ERR_TARGET_NOSTD_VIOLATION,
+                        primary_file,
+                        format!("crate root `{path}` is missing `#![no_std]` for `{profile:?}`"),
+                        "emit `#![no_std]` at the top of every EmbeddedNoStd and Wasm32 crate root",
+                    )]);
+                }
+            }
+
+            if profile == TargetProfile::Wasm32 {
+                if contains_legacy_no_mangle(content) {
+                    return Err(vec![make_target_gate_diag(
+                        ERR_TARGET_WASM_ABI_INVALID,
+                        primary_file,
+                        format!(
+                            "legacy `#[no_mangle]` found in `{path}`; Rust 2024 Wasm32 boundary requires `#[unsafe(no_mangle)]`"
+                        ),
+                        "emit `#[unsafe(no_mangle)] pub extern \"C\"` on every Wasm32 C-ABI export",
+                    )]);
+                }
+                if content.contains("#[unsafe(no_mangle)]") {
+                    saw_wasm_unsafe_no_mangle = true;
+                }
+                if content.contains("pub extern \"C\"") {
+                    saw_wasm_extern_c = true;
+                }
+            }
+        }
+    }
+
+    if !saw_lib_rs {
+        return Err(vec![make_target_gate_diag(
+            ERR_TARGET_NOSTD_VIOLATION,
+            primary_file,
+            format!("no `src/lib.rs` crate root emitted for `{profile:?}`"),
+            "ensure target projection emits at least one `#![no_std]` `src/lib.rs` crate root",
+        )]);
+    }
+
+    if profile == TargetProfile::Wasm32
+        && matches!(
+            projection.artifacts.entrypoint,
+            EntrypointDescriptor::PureSync { .. }
+        )
+        && !(saw_wasm_unsafe_no_mangle && saw_wasm_extern_c)
+    {
+        return Err(vec![make_target_gate_diag(
+            ERR_TARGET_WASM_ABI_INVALID,
+            primary_file,
+            "Wasm32 entrypoint projection is missing required `#[unsafe(no_mangle)] pub extern \"C\"` boundary export"
+                .to_owned(),
+            "emit `#[unsafe(no_mangle)]` paired with `pub extern \"C\"` for Wasm32 C-ABI exports",
+        )]);
+    }
+
+    Ok(())
 }
 
 fn finalize_multitarget_bundle(
@@ -251,6 +415,7 @@ fn finalize_multitarget_bundle(
     }
 
     validate_wasm_policy_json(primary_file, &targets.wasm_policy_json)?;
+    validate_embedded_no_std_source(primary_file, &targets.embedded_no_std_rs)?;
 
     // Synchronized Polyglot SDK contracts (OpenAPI 3.1, Protobuf v3, TypeScript, Python).
     let polyglot: PolyglotBundle = generate_polyglot_contracts(project_name, file_map);
@@ -276,6 +441,75 @@ fn finalize_multitarget_bundle(
         typescript_dts: polyglot.typescript_dts,
         python_pyi: polyglot.python_typed_py,
     })
+}
+
+fn validate_embedded_no_std_source(
+    primary_file: &str,
+    no_std_rs: &str,
+) -> Result<(), Vec<UnifiedDiagnostic>> {
+    if !no_std_rs.starts_with("#![no_std]") || !no_std_rs.contains("#![forbid(unsafe_code)]") {
+        return Err(vec![make_target_gate_diag(
+            ERR_TARGET_NOSTD_VIOLATION,
+            primary_file,
+            "emitted embedded module must begin with `#![no_std]` and enforce `#![forbid(unsafe_code)]`"
+                .to_owned(),
+            "ensure embedded ARM/RISC-V codegen emits `#![no_std]` and `#![forbid(unsafe_code)]` headers",
+        )]);
+    }
+    if let Some(violation) = detect_forbidden_nostd_token(no_std_rs, true) {
+        return Err(vec![make_target_gate_diag(
+            ERR_TARGET_NOSTD_VIOLATION,
+            primary_file,
+            format!("emitted embedded `#![no_std]` module contains forbidden `{violation}`"),
+            "remove std references and binary `fn main` entrypoints from EmbeddedNoStd output",
+        )]);
+    }
+    Ok(())
+}
+
+fn detect_forbidden_nostd_token(source: &str, forbid_fn_main: bool) -> Option<&'static str> {
+    for raw_line in source.lines() {
+        let code = raw_line.split("//").next().unwrap_or("");
+        if code.contains("std::") {
+            return Some("std::");
+        }
+        if code.contains("use std ") || code.contains("use std;") || code.contains("use ::std") {
+            return Some("use std");
+        }
+        if code.contains("extern crate std") {
+            return Some("extern crate std");
+        }
+        if forbid_fn_main && code.contains("fn main(") {
+            return Some("fn main(");
+        }
+    }
+    None
+}
+
+fn contains_legacy_no_mangle(source: &str) -> bool {
+    source.lines().any(|raw_line| {
+        let code = raw_line.split("//").next().unwrap_or("");
+        code.contains("#[no_mangle]")
+    })
+}
+
+fn make_target_gate_diag(
+    code: &str,
+    primary_file: &str,
+    message: String,
+    fix_hint: &str,
+) -> UnifiedDiagnostic {
+    UnifiedDiagnostic {
+        code: code.to_owned(),
+        stage: STAGE_6_MULTITARGET.to_owned(),
+        file: primary_file.to_owned(),
+        line: 1,
+        col: 1,
+        message,
+        derivation: vec!["Stage 6 multi-target compliance gate failed".to_owned()],
+        witness: None,
+        fix_hint: fix_hint.to_owned(),
+    }
 }
 
 fn validate_wasm_policy_json(
@@ -449,6 +683,14 @@ design Vault {
         to_bal = to_bal +? amt;
     }
     spec conserves from_bal + to_bal;
+}
+"#;
+
+    const SAMPLE_PURE_ENTRY_GIFT: &str = r#"
+module demo.entry;
+
+pub fn main() -> Int {
+    42
 }
 "#;
 
@@ -647,5 +889,108 @@ design Vault {
                 .starts_with("#![no_std]\n#![forbid(unsafe_code)]")
         );
         assert!(bundle.max_stack_bytes_ptr4 <= MAX_PTR4_STACK_BYTES);
+    }
+
+    #[test]
+    fn embedded_nostd_and_wasm32_profiles_forbid_main_rs_std_and_enforce_wasm_c_abi() {
+        // 1. EmbeddedNoStd (ARM Cortex-M / RISC-V): no main.rs, no [[bin]], no std::, strict #![no_std].
+        let embedded = emit_spine_target_profile_artifacts(
+            "demo_entry",
+            "entry.gift",
+            SAMPLE_PURE_ENTRY_GIFT,
+            ProjectionTopology::SingleCrateMultiMod,
+            TargetProfile::EmbeddedNoStd,
+        )
+        .expect("EmbeddedNoStd projection must pass strict no_std gate");
+        assert!(
+            !embedded
+                .artifacts
+                .files
+                .keys()
+                .any(|p| p == "main.rs" || p.ends_with("/main.rs"))
+        );
+        for (path, body) in &embedded.artifacts.files {
+            if path.ends_with(".rs") {
+                assert!(
+                    detect_forbidden_nostd_token(body, false).is_none(),
+                    "EmbeddedNoStd file `{path}` must not reference std"
+                );
+            }
+        }
+
+        // 2. Wasm32: no main.rs, no std::, strict #![no_std], and #[unsafe(no_mangle)] pub extern "C".
+        let wasm = emit_spine_target_profile_artifacts(
+            "demo_entry",
+            "entry.gift",
+            SAMPLE_PURE_ENTRY_GIFT,
+            ProjectionTopology::SingleCrateMultiMod,
+            TargetProfile::Wasm32,
+        )
+        .expect("Wasm32 projection must pass strict no_std and C-ABI boundary gates");
+        assert!(
+            !wasm
+                .artifacts
+                .files
+                .keys()
+                .any(|p| p == "main.rs" || p.ends_with("/main.rs"))
+        );
+        let has_wasm_export = wasm.artifacts.files.values().any(|body| {
+            body.contains("#[unsafe(no_mangle)]") && body.contains("pub extern \"C\"")
+        });
+        assert!(
+            has_wasm_export,
+            "Wasm32 projection must expose #[unsafe(no_mangle)] pub extern \"C\" boundary"
+        );
+    }
+
+    #[test]
+    fn target_profile_gate_rejects_injected_main_rs_std_ref_and_legacy_no_mangle() {
+        // Embedded source containing std:: or fn main() fails closed.
+        let bad_std_src = "#![no_std]\n#![forbid(unsafe_code)]\npub fn f() { let _ = std::vec::Vec::<u8>::new(); }\n";
+        let std_diags = validate_embedded_no_std_source("bad.gift", bad_std_src)
+            .expect_err("std:: reference in embedded output must fail closed");
+        assert_eq!(std_diags[0].code, ERR_TARGET_NOSTD_VIOLATION);
+
+        let bad_main_src = "#![no_std]\n#![forbid(unsafe_code)]\nfn main() {}\n";
+        let main_diags = validate_embedded_no_std_source("bad.gift", bad_main_src)
+            .expect_err("fn main() in embedded output must fail closed");
+        assert_eq!(main_diags[0].code, ERR_TARGET_NOSTD_VIOLATION);
+
+        // Projected Wasm32 artifact with injected src/main.rs fails closed.
+        let mut tampered_main = emit_spine_target_profile_artifacts(
+            "demo_entry",
+            "entry.gift",
+            SAMPLE_PURE_ENTRY_GIFT,
+            ProjectionTopology::SingleCrateMultiMod,
+            TargetProfile::Wasm32,
+        )
+        .expect("baseline Wasm32 projection must succeed");
+        tampered_main
+            .artifacts
+            .files
+            .insert("src/main.rs".to_owned(), "fn main() {}\n".to_owned());
+        let main_err =
+            validate_target_profile_projection("entry.gift", TargetProfile::Wasm32, &tampered_main)
+                .expect_err("src/main.rs must be rejected on Wasm32");
+        assert_eq!(main_err[0].code, ERR_TARGET_NOSTD_VIOLATION);
+
+        // Projected Wasm32 artifact with legacy #[no_mangle] fails closed.
+        let mut tampered_abi = emit_spine_target_profile_artifacts(
+            "demo_entry",
+            "entry.gift",
+            SAMPLE_PURE_ENTRY_GIFT,
+            ProjectionTopology::SingleCrateMultiMod,
+            TargetProfile::Wasm32,
+        )
+        .expect("baseline Wasm32 projection must succeed");
+        for body in tampered_abi.artifacts.files.values_mut() {
+            if body.contains("#[unsafe(no_mangle)]") {
+                *body = body.replace("#[unsafe(no_mangle)]", "#[no_mangle]");
+            }
+        }
+        let abi_err =
+            validate_target_profile_projection("entry.gift", TargetProfile::Wasm32, &tampered_abi)
+                .expect_err("legacy #[no_mangle] must be rejected on Wasm32");
+        assert_eq!(abi_err[0].code, ERR_TARGET_WASM_ABI_INVALID);
     }
 }

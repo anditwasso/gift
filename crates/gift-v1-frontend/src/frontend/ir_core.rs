@@ -39,6 +39,12 @@ impl Span {
     }
 }
 
+impl Default for Span {
+    fn default() -> Self {
+        Self::zero()
+    }
+}
+
 /// Structured frontend diagnostic with deterministic error code and span.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrontendDiag {
@@ -73,22 +79,43 @@ impl std::error::Error for FrontendDiag {}
 // AST
 // ============================================================================
 
-/// Supported Gift v1 types (primitives, nominal records/enums, and generic collections).
+/// Supported Gift v1 types (primitives, nominal records/enums, generic collections, and first-class pure function types).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Type {
     Int,
     Bool,
     Named(String),
-    Generic { name: String, args: Vec<Type> },
+    Generic {
+        name: String,
+        args: Vec<Type>,
+    },
+    Fn {
+        params: Vec<Type>,
+        ret: Box<Type>,
+    },
+}
+
+impl Default for Type {
+    fn default() -> Self {
+        Self::Int
+    }
 }
 
 impl Type {
+    pub fn fn_type(params: Vec<Type>, ret: Type) -> Self {
+        Self::Fn {
+            params,
+            ret: Box::new(ret),
+        }
+    }
+
     pub fn as_str(&self) -> &str {
         match self {
             Self::Int => "Int",
             Self::Bool => "Bool",
             Self::Named(name) => name.as_str(),
             Self::Generic { name, .. } => name.as_str(),
+            Self::Fn { .. } => "Fn",
         }
     }
 
@@ -98,6 +125,7 @@ impl Type {
             Self::Bool => "bool",
             Self::Named(name) => name.as_str(),
             Self::Generic { name, .. } => name.as_str(),
+            Self::Fn { .. } => "fn",
         }
     }
 
@@ -109,6 +137,10 @@ impl Type {
             Self::Generic { name, args } => {
                 let inner: Vec<String> = args.iter().map(Self::to_gift_string).collect();
                 format!("{name}<{}>", inner.join(", "))
+            }
+            Self::Fn { params, ret } => {
+                let rendered: Vec<String> = params.iter().map(Self::to_gift_string).collect();
+                format!("Fn({}) -> {}", rendered.join(", "), ret.to_gift_string())
             }
         }
     }
@@ -135,6 +167,7 @@ impl Type {
                     CollectionType::Named(format!("{name}<{}>", inner.join(", ")))
                 }
             },
+            Self::Fn { .. } => CollectionType::Named(self.to_rust_string()),
         }
     }
 
@@ -147,6 +180,10 @@ impl Type {
                 let col = self.to_collection_type();
                 crate::collections_lowering::lower_collection_type_to_rust(&col)
                     .unwrap_or_else(|_| self.to_gift_string())
+            }
+            Self::Fn { params, ret } => {
+                let rendered: Vec<String> = params.iter().map(Self::to_rust_string).collect();
+                format!("fn({}) -> {}", rendered.join(", "), ret.to_rust_string())
             }
         }
     }
@@ -225,32 +262,176 @@ pub struct DesignDecl {
     pub span: Span,
 }
 
-/// Top-level parsed Gift v1 program.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Program {
-    pub module: Option<ModuleDecl>,
-    pub uses: Vec<UseDecl>,
-    pub records: Vec<RecordDecl>,
-    pub enums: Vec<EnumDecl>,
-    pub specs: Vec<SpecConservesDecl>,
-    pub effects: Vec<EffectDecl>,
-    pub designs: Vec<DesignDecl>,
-    pub functions: Vec<FnDecl>,
+/// Polarity/kind of a type-level or top-level invariant clause (`always` / `keep` / `never`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+pub enum TypeInvariantKind {
+    #[default]
+    Always,
+    Keep,
+    Never,
 }
 
-/// Named field inside a `type Name = { field: Type, ... };` record declaration.
+/// Invariant clause declared inside a `type` record body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RecordField {
-    pub name: String,
-    pub ty: Type,
+pub struct TypeInvariantDecl {
+    pub kind: TypeInvariantKind,
+    pub expr: Expr,
+    #[serde(default)]
+    pub proof_by: Option<String>,
+    #[serde(default)]
+    pub proof_body: Option<Block>,
+    #[serde(default)]
     pub span: Span,
 }
 
-/// Top-level record type declaration `type Ledger = { from_bal: Int, to_bal: Int };`.
+impl TypeInvariantDecl {
+    pub fn new(kind: TypeInvariantKind, expr: Expr, span: Span) -> Self {
+        Self {
+            kind,
+            expr,
+            proof_by: None,
+            proof_body: None,
+            span,
+        }
+    }
+
+    pub fn with_proof(
+        kind: TypeInvariantKind,
+        expr: Expr,
+        proof_by: Option<String>,
+        proof_body: Option<Block>,
+        span: Span,
+    ) -> Self {
+        Self {
+            kind,
+            expr,
+            proof_by,
+            proof_body,
+            span,
+        }
+    }
+}
+
+/// General top-level specification declaration (`always` / `keep` / `never`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecDecl {
+    pub name: String,
+    pub kind: TypeInvariantKind,
+    #[serde(default)]
+    pub params: Vec<Param>,
+    pub expr: Expr,
+    #[serde(default)]
+    pub proof_by: Option<String>,
+    #[serde(default)]
+    pub proof_body: Option<Block>,
+    #[serde(default)]
+    pub span: Span,
+}
+
+impl SpecDecl {
+    pub fn new(name: impl Into<String>, kind: TypeInvariantKind, expr: Expr, span: Span) -> Self {
+        Self {
+            name: name.into(),
+            kind,
+            params: Vec::new(),
+            expr,
+            proof_by: None,
+            proof_body: None,
+            span,
+        }
+    }
+
+    pub fn with_proof(
+        name: impl Into<String>,
+        kind: TypeInvariantKind,
+        params: Vec<Param>,
+        expr: Expr,
+        proof_by: Option<String>,
+        proof_body: Option<Block>,
+        span: Span,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            kind,
+            params,
+            expr,
+            proof_by,
+            proof_body,
+            span,
+        }
+    }
+}
+
+/// Top-level parsed Gift v1 program.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Program {
+    #[serde(default)]
+    pub module: Option<ModuleDecl>,
+    #[serde(default)]
+    pub uses: Vec<UseDecl>,
+    #[serde(default)]
+    pub records: Vec<RecordDecl>,
+    #[serde(default)]
+    pub enums: Vec<EnumDecl>,
+    #[serde(default)]
+    pub specs: Vec<SpecConservesDecl>,
+    #[serde(default)]
+    pub spec_decls: Vec<SpecDecl>,
+    #[serde(default)]
+    pub effects: Vec<EffectDecl>,
+    #[serde(default)]
+    pub designs: Vec<DesignDecl>,
+    #[serde(default)]
+    pub functions: Vec<FnDecl>,
+}
+
+impl Program {
+    pub fn empty() -> Self {
+        Self::default()
+    }
+}
+
+/// Named field inside a `type Name = { field: Type, ... };` record declaration.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RecordField {
+    pub name: String,
+    pub ty: Type,
+    #[serde(default)]
+    pub default: Option<Expr>,
+    #[serde(default)]
+    pub span: Span,
+}
+
+impl RecordField {
+    pub fn new(name: impl Into<String>, ty: Type, span: Span) -> Self {
+        Self {
+            name: name.into(),
+            ty,
+            default: None,
+            span,
+        }
+    }
+
+    pub fn with_default(name: impl Into<String>, ty: Type, default: Expr, span: Span) -> Self {
+        Self {
+            name: name.into(),
+            ty,
+            default: Some(default),
+            span,
+        }
+    }
+}
+
+/// Top-level record type declaration `type Ledger = { from_bal: Int, to_bal: Int };`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RecordDecl {
     pub name: String,
+    #[serde(default)]
     pub fields: Vec<RecordField>,
+    #[serde(default)]
+    pub methods: Vec<FnDecl>,
+    #[serde(default)]
+    pub invariants: Vec<TypeInvariantDecl>,
     /// True when the declaration originated from a `unit <Name>` nominal-unit item.
     ///
     /// P-1 nominal units are statically checked for dimensional compatibility
@@ -258,15 +439,76 @@ pub struct RecordDecl {
     /// codegen erases them to an `i128` type alias instead of a zero-sized struct.
     #[serde(default)]
     pub is_unit: bool,
+    #[serde(default)]
     pub span: Span,
 }
 
+impl RecordDecl {
+    pub fn new(name: impl Into<String>, fields: Vec<RecordField>, span: Span) -> Self {
+        Self {
+            name: name.into(),
+            fields,
+            methods: Vec::new(),
+            invariants: Vec::new(),
+            is_unit: false,
+            span,
+        }
+    }
+
+    pub fn unit(name: impl Into<String>, fields: Vec<RecordField>, span: Span) -> Self {
+        Self {
+            name: name.into(),
+            fields,
+            methods: Vec::new(),
+            invariants: Vec::new(),
+            is_unit: true,
+            span,
+        }
+    }
+}
+
 /// Top-level enum type declaration `type TxKind = Transfer | Fee | Refund;`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct EnumDecl {
     pub name: String,
+    #[serde(default)]
     pub variants: Vec<String>,
+    #[serde(default)]
+    pub variant_payloads: Vec<(String, Vec<Type>)>,
+    #[serde(default)]
     pub span: Span,
+}
+
+impl EnumDecl {
+    pub fn new(name: impl Into<String>, variants: Vec<String>, span: Span) -> Self {
+        Self {
+            name: name.into(),
+            variants,
+            variant_payloads: Vec::new(),
+            span,
+        }
+    }
+
+    pub fn with_payloads(
+        name: impl Into<String>,
+        variants: Vec<String>,
+        variant_payloads: Vec<(String, Vec<Type>)>,
+        span: Span,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            variants,
+            variant_payloads,
+            span,
+        }
+    }
+
+    pub fn payload_types(&self, variant: &str) -> Option<&[Type]> {
+        self.variant_payloads
+            .iter()
+            .find(|(vname, _)| vname == variant)
+            .map(|(_, tys)| tys.as_slice())
+    }
 }
 
 /// Top-level conservation law `spec conserves name(a: Int, b: Int, amt: Int);`.

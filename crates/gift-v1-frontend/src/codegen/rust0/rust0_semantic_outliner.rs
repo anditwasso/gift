@@ -21,7 +21,7 @@
 //!   [`OutlineSpanRecord`], and [`LocalRemapEntry`] generation.
 
 use crate::ir_core::{
-    BinOp, Block, DesignDecl, DesignOnDecl, Expr, FnDecl, Program, Span, Stmt, Type,
+    BinOp, Block, DesignDecl, DesignOnDecl, Expr, FnDecl, Param, Program, Span, Stmt, Type,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -362,11 +362,13 @@ pub struct OutlineFnResult {
 /// Program-wide outlining artifact covering both `DesignDecl` transition arms and `FnDecl`s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutlineProgramResult {
+    pub outlined_program: Program,
     pub fn_results: Vec<OutlineFnResult>,
     pub design_helpers: Vec<OutlinedHelper>,
     pub all_span_records: Vec<OutlineSpanRecord>,
     pub all_local_remaps: Vec<LocalRemapEntry>,
     pub max_stack_depth_delta: u8,
+    pub post_outline_max_call_depth: usize,
 }
 
 /// Encapsulated outlining pass state ensuring `<= 4` parameters on every helper method.
@@ -672,12 +674,212 @@ pub fn outline_program(prog: &Program) -> OutlineProgramResult {
         }
     }
 
+    let outlined_program = materialize_outlined_program(prog, &fn_results, &design_helpers);
+    let post_outline_max_call_depth = compute_program_call_graph_depth(&outlined_program);
+
     OutlineProgramResult {
+        outlined_program,
         fn_results,
         design_helpers,
         all_span_records,
         all_local_remaps,
         max_stack_depth_delta: max_depth,
+        post_outline_max_call_depth,
+    }
+}
+
+fn materialize_outlined_program(
+    prog: &Program,
+    fn_results: &[OutlineFnResult],
+    design_helpers: &[OutlinedHelper],
+) -> Program {
+    let mut out = prog.clone();
+    let mut existing: BTreeSet<String> = out.functions.iter().map(|f| f.name.clone()).collect();
+    let mut helpers: Vec<&OutlinedHelper> = Vec::new();
+    for res in fn_results {
+        for h in &res.helpers {
+            helpers.push(h);
+        }
+    }
+    for h in design_helpers {
+        helpers.push(h);
+    }
+    for h in helpers {
+        if !existing.insert(h.name.clone()) {
+            continue;
+        }
+        let params = h
+            .params
+            .iter()
+            .map(|p| Param {
+                name: p.name.clone(),
+                ty: p.ty.clone(),
+                span: h.span_record.origin_span,
+            })
+            .collect();
+        let ret_ty = match &h.ret_spec.abi {
+            ReturnAbi::Unit => Type::Named("Unit".to_owned()),
+            ReturnAbi::SingleValue(ty) => ty.clone(),
+            ReturnAbi::Tuple(tys) => tys
+                .first()
+                .cloned()
+                .unwrap_or_else(|| Type::Named("Unit".to_owned())),
+            ReturnAbi::Fallible { ok_ty, err_ty } => Type::Generic {
+                name: "Outcome".to_owned(),
+                args: vec![ok_ty.clone(), err_ty.clone()],
+            },
+        };
+        let body = Block {
+            stmts: h.body_stmts.clone(),
+            tail: None,
+            span: h.span_record.origin_span,
+        };
+        out.functions.push(FnDecl {
+            name: h.name.clone(),
+            type_params: Vec::new(),
+            params,
+            ret_ty,
+            effects: BTreeSet::new(),
+            body,
+            span: h.span_record.origin_span,
+        });
+    }
+    out
+}
+
+fn compute_program_call_graph_depth(prog: &Program) -> usize {
+    let fn_names: BTreeSet<&str> = prog.functions.iter().map(|f| f.name.as_str()).collect();
+    let mut edges: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for f in &prog.functions {
+        let mut callees = BTreeSet::new();
+        collect_block_callees(&f.body, &fn_names, &mut callees);
+        edges.insert(f.name.as_str(), callees);
+    }
+    let mut memo: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut visiting: BTreeSet<&str> = BTreeSet::new();
+    let mut max_depth = 0usize;
+    for f in &prog.functions {
+        let d = dfs_call_depth(f.name.as_str(), &edges, &mut visiting, &mut memo);
+        max_depth = max_depth.max(d);
+    }
+    max_depth
+}
+
+fn dfs_call_depth<'a>(
+    node: &'a str,
+    edges: &BTreeMap<&'a str, BTreeSet<&'a str>>,
+    visiting: &mut BTreeSet<&'a str>,
+    memo: &mut BTreeMap<&'a str, usize>,
+) -> usize {
+    if let Some(&cached) = memo.get(node) {
+        return cached;
+    }
+    if !visiting.insert(node) {
+        return 1;
+    }
+    let mut best = 1usize;
+    if let Some(callees) = edges.get(node) {
+        for &next in callees {
+            let child = dfs_call_depth(next, edges, visiting, memo);
+            best = best.max(child.saturating_add(1));
+        }
+    }
+    visiting.remove(node);
+    memo.insert(node, best);
+    best
+}
+
+fn collect_block_callees<'a>(
+    block: &'a Block,
+    known: &BTreeSet<&'a str>,
+    out: &mut BTreeSet<&'a str>,
+) {
+    for stmt in &block.stmts {
+        collect_stmt_callees(stmt, known, out);
+    }
+    if let Some(tail) = &block.tail {
+        collect_expr_callees(tail, known, out);
+    }
+}
+
+fn collect_stmt_callees<'a>(
+    stmt: &'a Stmt,
+    known: &BTreeSet<&'a str>,
+    out: &mut BTreeSet<&'a str>,
+) {
+    match stmt {
+        Stmt::Let { value, .. }
+        | Stmt::Var { value, .. }
+        | Stmt::Assign { value, .. }
+        | Stmt::Expr { expr: value, .. } => collect_expr_callees(value, known, out),
+        Stmt::Return { value, .. } => {
+            if let Some(v) = value {
+                collect_expr_callees(v, known, out);
+            }
+        }
+        Stmt::ForRange {
+            start, end, body, ..
+        } => {
+            collect_expr_callees(start, known, out);
+            collect_expr_callees(end, known, out);
+            collect_block_callees(body, known, out);
+        }
+        Stmt::WhileBounded { cond, body, .. } => {
+            collect_expr_callees(cond, known, out);
+            collect_block_callees(body, known, out);
+        }
+    }
+}
+
+fn collect_expr_callees<'a>(
+    expr: &'a Expr,
+    known: &BTreeSet<&'a str>,
+    out: &mut BTreeSet<&'a str>,
+) {
+    match expr {
+        Expr::Call { callee, args, .. } => {
+            if known.contains(callee.as_str()) {
+                out.insert(callee.as_str());
+            }
+            for arg in args {
+                collect_expr_callees(arg, known, out);
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            collect_expr_callees(left, known, out);
+            collect_expr_callees(right, known, out);
+        }
+        Expr::Unary { expr, .. } | Expr::Try { expr, .. } => {
+            collect_expr_callees(expr, known, out);
+        }
+        Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            collect_expr_callees(cond, known, out);
+            collect_block_callees(then_branch, known, out);
+            if let Some(eb) = else_branch {
+                collect_block_callees(eb, known, out);
+            }
+        }
+        Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            collect_expr_callees(scrutinee, known, out);
+            for arm in arms {
+                collect_expr_callees(&arm.body, known, out);
+            }
+        }
+        Expr::Block(b) => collect_block_callees(b, known, out),
+        Expr::FieldAccess { base, .. } => collect_expr_callees(base, known, out),
+        Expr::RecordLit { fields, .. } => {
+            for (_, v) in fields {
+                collect_expr_callees(v, known, out);
+            }
+        }
+        _ => {}
     }
 }
 

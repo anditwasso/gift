@@ -36,6 +36,11 @@ mod cfg_lowering;
 mod const_fold;
 mod match_compile;
 mod mir_lowering;
+mod type_members;
+pub use type_members::{
+    MirInvariantHook, MirTypeMethod, MirTypeObligation, inject_construction_invariant_hooks,
+    lower_and_optimize_mir_with_thir,
+};
 use self::cfg_lowering::{build_record_field_types, collect_fn_borrowed_params, lower_fn_to_cfg};
 use self::const_fold::check_nested_const_folding_fn;
 use self::match_compile::collect_and_compile_matches_block;
@@ -74,6 +79,9 @@ pub struct MirCompiledFn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MirProgram {
     pub functions: BTreeMap<String, MirCompiledFn>,
+    pub type_obligations: BTreeMap<String, Vec<MirTypeObligation>>,
+    pub type_methods: BTreeMap<(String, String), MirTypeMethod>,
+    pub construction_invariant_hooks: Vec<MirInvariantHook>,
     pub total_constants_folded: usize,
     pub total_dead_stmts_removed: usize,
 }
@@ -105,80 +113,18 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
     let mut total_dead_stmts_removed: usize = 0;
 
     for func in &program.functions {
-        // 1. Lower AST -> Typed MIR and run O(V+E) Wegman-Zadeck worklist SCCP + DCE,
-        //    followed by convergent copy-propagation cleanup.
-        let mut mir = lower_fn_to_mir(func, &enum_discriminants);
-        let mut opt_stats = match run_worklist_sccp_and_dce(&mut mir) {
-            Ok(mut sccp_stats) => match optimize_mir(&mut mir) {
-                Ok(post_stats) => {
-                    sccp_stats.constants_folded += post_stats.constants_folded;
-                    sccp_stats.copies_propagated += post_stats.copies_propagated;
-                    sccp_stats.dead_stmts_removed += post_stats.dead_stmts_removed;
-                    sccp_stats.unreachable_blocks_removed += post_stats.unreachable_blocks_removed;
-                    sccp_stats.warnings.extend(post_stats.warnings);
-                    sccp_stats
-                }
-                Err(err_msg) => {
-                    diagnostics.push(mir_error_to_diagnostic(&func.name, err_msg));
-                    sccp_stats
-                }
-            },
-            Err(err_msg) => {
-                diagnostics.push(mir_error_to_diagnostic(&func.name, err_msg));
-                OptStats::default()
-            }
-        };
-
-        // 1b. Run nested constant-folding audit across all blocks, branches, loops,
-        // and match arms to catch compile-time division-by-zero and i128/i64 overflow
-        // even inside pruned or nested control-flow paths, with exact operand witnesses.
-        check_nested_const_folding_fn(func, &mut diagnostics);
-
-        // 2. Lower AST -> CFG ownership graph and run fixed-point dataflow analysis.
-        let cfg_nodes = lower_fn_to_cfg(func, &record_fields, &enum_names, &borrowed_fn_params);
-        let ownership = analyze_cfg_ownership(&cfg_nodes, 0);
-        if !ownership.passed {
-            for own_diag in &ownership.diagnostics {
-                diagnostics.push(MirDiagnostic {
-                    code: own_diag.code.clone(),
-                    function: func.name.clone(),
-                    message: own_diag.message.clone(),
-                    witness: Some(format!(
-                        "node {} variable `{}`",
-                        own_diag.node_id, own_diag.var
-                    )),
-                    fix_hint: ownership_fix_hint(&own_diag.code, &own_diag.var),
-                });
-            }
-        }
-
-        // 3. Compile every `Expr::Match` in the function (including nested matches)
-        // via Maranget decision trees, verifying exhaustiveness and redundant arms.
-        let mut pattern_reports = Vec::new();
-        let mut var_types = initial_var_types(func);
-        collect_and_compile_matches_block(
-            &func.body,
-            &func.name,
+        let compiled = compile_single_fn_to_mir(
+            func,
             &ctors,
-            &mut var_types,
-            &mut pattern_reports,
-            &mut opt_stats.warnings,
+            &enum_discriminants,
+            &record_fields,
+            &enum_names,
+            &borrowed_fn_params,
             &mut diagnostics,
         );
-
-        total_constants_folded += opt_stats.constants_folded;
-        total_dead_stmts_removed += opt_stats.dead_stmts_removed;
-
-        functions.insert(
-            func.name.clone(),
-            MirCompiledFn {
-                name: func.name.clone(),
-                mir,
-                opt_stats,
-                ownership,
-                pattern_reports,
-            },
-        );
+        total_constants_folded += compiled.opt_stats.constants_folded;
+        total_dead_stmts_removed += compiled.opt_stats.dead_stmts_removed;
+        functions.insert(func.name.clone(), compiled);
     }
 
     // 4. Execute live Zone A (M0-ANF) zero-heap-allocation & static stack-bound verification.
@@ -218,18 +164,97 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
         }
     }
 
+    if !diagnostics.is_empty() {
+        return Err(diagnostics);
+    }
+    let mut mir_program = MirProgram {
+        functions,
+        type_obligations: BTreeMap::new(),
+        type_methods: BTreeMap::new(),
+        construction_invariant_hooks: Vec::new(),
+        total_constants_folded,
+        total_dead_stmts_removed,
+    };
+    type_members::lower_record_members_into_mir(program, &mut mir_program, &mut diagnostics);
     if diagnostics.is_empty() {
-        Ok(MirProgram {
-            functions,
-            total_constants_folded,
-            total_dead_stmts_removed,
-        })
+        Ok(mir_program)
     } else {
         Err(diagnostics)
     }
 }
 
 // ============================================================================
+pub(super) fn compile_single_fn_to_mir(
+    func: &FnDecl,
+    ctors: &TypeConstructors,
+    enum_discriminants: &BTreeMap<(String, String), i128>,
+    record_fields: &BTreeMap<String, Vec<Type>>,
+    enum_names: &BTreeSet<String>,
+    borrowed_fn_params: &BTreeMap<String, Vec<bool>>,
+    diagnostics: &mut Vec<MirDiagnostic>,
+) -> MirCompiledFn {
+    let mut mir = lower_fn_to_mir(func, enum_discriminants);
+    let mut opt_stats = match run_worklist_sccp_and_dce(&mut mir) {
+        Ok(mut sccp_stats) => match optimize_mir(&mut mir) {
+            Ok(post_stats) => {
+                sccp_stats.constants_folded += post_stats.constants_folded;
+                sccp_stats.copies_propagated += post_stats.copies_propagated;
+                sccp_stats.dead_stmts_removed += post_stats.dead_stmts_removed;
+                sccp_stats.unreachable_blocks_removed += post_stats.unreachable_blocks_removed;
+                sccp_stats.warnings.extend(post_stats.warnings);
+                sccp_stats
+            }
+            Err(err_msg) => {
+                diagnostics.push(mir_error_to_diagnostic(&func.name, err_msg));
+                sccp_stats
+            }
+        },
+        Err(err_msg) => {
+            diagnostics.push(mir_error_to_diagnostic(&func.name, err_msg));
+            OptStats::default()
+        }
+    };
+
+    check_nested_const_folding_fn(func, diagnostics);
+
+    let cfg_nodes = lower_fn_to_cfg(func, record_fields, enum_names, borrowed_fn_params);
+    let ownership = analyze_cfg_ownership(&cfg_nodes, 0);
+    if !ownership.passed {
+        for own_diag in &ownership.diagnostics {
+            diagnostics.push(MirDiagnostic {
+                code: own_diag.code.clone(),
+                function: func.name.clone(),
+                message: own_diag.message.clone(),
+                witness: Some(format!(
+                    "node {} variable `{}`",
+                    own_diag.node_id, own_diag.var
+                )),
+                fix_hint: ownership_fix_hint(&own_diag.code, &own_diag.var),
+            });
+        }
+    }
+
+    let mut pattern_reports = Vec::new();
+    let mut var_types = initial_var_types(func);
+    collect_and_compile_matches_block(
+        &func.body,
+        &func.name,
+        ctors,
+        &mut var_types,
+        &mut pattern_reports,
+        &mut opt_stats.warnings,
+        diagnostics,
+    );
+
+    MirCompiledFn {
+        name: func.name.clone(),
+        mir,
+        opt_stats,
+        ownership,
+        pattern_reports,
+    }
+}
+
 // Wave 19: Wegman-Zadeck Worklist SCCP + Unreachable Pruning + Worklist DCE
 // ============================================================================
 
@@ -835,6 +860,9 @@ fn type_uses_dynamic_collection(ty: &Type) -> bool {
         Type::Generic { name, args } => {
             matches!(name.as_str(), "Vec" | "BTreeMap" | "BTreeSet")
                 || args.iter().any(type_uses_dynamic_collection)
+        }
+        Type::Fn { params, ret } => {
+            params.iter().any(type_uses_dynamic_collection) || type_uses_dynamic_collection(ret)
         }
     }
 }

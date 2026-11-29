@@ -715,24 +715,35 @@ pub fn verify_program_spine(program: &Program) -> Result<VerifiedProgram, Vec<Ve
         }
     }
 
+    // 3. Verify all type-owned `always`/`keep`/`never` invariants on `program.records`.
+    let type_invariant_certs = match super::type_invariants::verify_record_invariants_from_program(program) {
+        Ok(certs) => certs,
+        Err(errs) => {
+            diagnostics.extend(errs);
+            Vec::new()
+        }
+    };
+
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
 
-    let all_wall2_verified = design_certs.iter().all(|c| c.wall2_verified);
+    let all_wall2_verified = design_certs.iter().all(|c| c.wall2_verified)
+        && type_invariant_certs.iter().all(|c| c.wall2_verified);
     if !all_wall2_verified {
         return Err(vec![VerifyDiagnostic {
             code: ERR_E_VER_WALL2_REJECTED.to_string(),
             design_name: "<program>".to_string(),
             transition: "<wall2_cert>".to_string(),
-            reason: "one or more designs did not achieve Wall 2 verification".to_string(),
+            reason: "one or more designs or type invariants did not achieve Wall 2 verification".to_string(),
             counterexample: BTreeMap::new(),
-            fix_hint: "ensure all design state machines pass live Wall 2 GFC1 v2 certification"
+            fix_hint: "ensure all design state machines and type-owned invariants pass live Wall 2 GFC1 v2 certification"
                 .to_string(),
         }]);
     }
     Ok(VerifiedProgram {
         design_certs,
+        type_invariant_certs,
         spec_receipt_count,
         all_wall2_verified,
     })

@@ -65,6 +65,7 @@ fn is_type_copy_cfg(
             }
             _ => false,
         },
+        Type::Fn { .. } => true,
     }
 }
 

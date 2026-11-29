@@ -697,3 +697,123 @@ fn verify_program_spine_with_stack_policy_enforces_cross_boundary_contract() {
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].code, ERR_E_LIMIT_STACK_LAW);
 }
+
+#[test]
+fn type_owned_invariants_pass_stage3_stage4_stage5_end_to_end_with_wall2_certs() {
+    let ir_src = r#"
+        type Counter = { value: Int };
+
+        fn make_valid_counter() -> Counter {
+            Counter { value: 25 }
+        }
+    "#;
+    let p1_src = r#"
+type Counter {
+    value: Int = 0
+    always value >= 0
+    keep value >= old.value
+    never value < 0
+    fn increment(self: Counter, by: Int) -> Counter { Counter(value: self.value + by) }
+}
+"#;
+
+    let program = crate::parse(ir_src).expect("valid record program must parse");
+    let thir = crate::spine_stage3_thir::check_program_to_thir_with_source(&program, p1_src)
+        .expect("Stage 3 THIR must succeed");
+    let mir = crate::spine_stage4_mir::lower_and_optimize_mir_with_thir(&program, &thir)
+        .expect("Stage 4 MIR must succeed");
+    let verified = verify_program_spine_with_mir(&program, &mir)
+        .expect("valid type-owned invariants must pass Stage 5 Wall 2 verification");
+
+    assert!(verified.all_wall2_verified);
+    assert_eq!(verified.type_invariant_certs.len(), 3);
+    assert_eq!(verified.type_invariant_certs[0].type_name, "Counter");
+    assert_eq!(verified.type_invariant_certs[0].kind, "always");
+    assert_eq!(verified.type_invariant_certs[0].checked_construction_sites, 1);
+    assert_eq!(verified.type_invariant_certs[1].kind, "keep");
+    assert_eq!(verified.type_invariant_certs[2].kind, "never");
+    assert_eq!(verified.type_invariant_certs[2].checked_construction_sites, 1);
+    for cert in &verified.type_invariant_certs {
+        assert!(cert.wall2_verified);
+        assert!(cert.proof_steps >= 4);
+        assert!(
+            cert.receipt_digest.starts_with("gfc1v2:"),
+            "expected gfc1v2 receipt digest, got {}",
+            cert.receipt_digest
+        );
+    }
+}
+
+#[test]
+fn type_owned_always_invariant_violation_rejected_with_counterexample() {
+    let ir_src = r#"
+        type Counter = { value: Int };
+
+        fn make_negative_counter() -> Counter {
+            Counter { value: -5 }
+        }
+    "#;
+    let p1_src = r#"
+type Counter {
+    value: Int = 0
+    always value >= 0
+}
+"#;
+
+    let program = crate::parse(ir_src).expect("record program must parse");
+    let diags = verify_program_spine_with_source(&program, p1_src)
+        .expect_err("construction site violating `always value >= 0` must be rejected");
+
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].code, ERR_E_VER_TYPE_INVARIANT_VIOLATED);
+    assert_eq!(diags[0].design_name, "type::Counter");
+    assert_eq!(diags[0].transition, "make_negative_counter::Counter#ctor");
+    assert_eq!(diags[0].counterexample.get("value"), Some(&-5));
+}
+
+#[test]
+fn type_owned_never_invariant_violation_rejected_with_counterexample() {
+    let ir_src = r#"
+        type Wallet = { balance: Int };
+
+        fn make_overdrawn_wallet() -> Wallet {
+            Wallet { balance: -1 }
+        }
+    "#;
+    let p1_src = r#"
+type Wallet {
+    balance: Int = 0
+    never balance < 0
+}
+"#;
+
+    let program = crate::parse(ir_src).expect("record program must parse");
+    let diags = verify_program_spine_with_source(&program, p1_src)
+        .expect_err("construction site violating `never balance < 0` must be rejected");
+
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].code, ERR_E_VER_TYPE_INVARIANT_VIOLATED);
+    assert_eq!(diags[0].design_name, "type::Wallet");
+    assert_eq!(diags[0].counterexample.get("balance"), Some(&-1));
+}
+
+#[test]
+fn type_owned_statically_contradictory_invariant_rejected() {
+    let ir_src = r#"
+        type Impossible = { x: Int };
+    "#;
+    let p1_src = r#"
+type Impossible {
+    x: Int = 0
+    always 1 == 2
+}
+"#;
+
+    let program = crate::parse(ir_src).expect("record program must parse");
+    let diags = verify_program_spine_with_source(&program, p1_src)
+        .expect_err("contradictory `always 1 == 2` invariant must fail closed");
+
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].code, ERR_E_VER_TYPE_INVARIANT_VIOLATED);
+    assert_eq!(diags[0].design_name, "type::Impossible");
+}

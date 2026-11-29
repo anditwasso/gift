@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use super::*;
-use crate::mir_ssa_optimizer::{Operand, Terminator};
+use crate::mir_ssa_optimizer::{Operand, Rvalue, Terminator};
 use crate::parse;
 
 const ERR_E_MIR_DIV_ZERO: &str = "E-MIR-DIV-ZERO";
@@ -611,4 +611,78 @@ fn test_stage4_worklist_sccp_preserves_parameter_and_eliminates_dead_stores() {
     assert!(func.opt_stats.unreachable_blocks_removed >= 1);
     assert!(func.opt_stats.dead_stmts_removed >= 2);
     assert!(func.ownership.passed);
+}
+
+#[test]
+fn test_stage4_threads_type_obligations_methods_and_construction_hooks() {
+    let ir_src = r#"
+        type Counter = { value: Int };
+
+        fn make_counter() -> Counter {
+            Counter { value: 42 }
+        }
+    "#;
+    let p1_src = r#"
+type Counter {
+    value: Int = 0
+    always value >= 0
+    keep value >= old.value
+    never value < 0
+    fn increment(self: Counter, by: Int) -> Counter { Counter(value: self.value + by) }
+}
+"#;
+    let program = parse(ir_src).expect("valid record program should parse");
+    let thir = crate::spine_stage3_thir::check_program_to_thir_with_source(&program, p1_src)
+        .expect("Stage 3 THIR with type members should succeed");
+    let mir_prog = lower_and_optimize_mir_with_thir(&program, &thir)
+        .expect("Stage 4 MIR pass-through should succeed");
+
+    let mir_obs = mir_prog
+        .type_obligations
+        .get("Counter")
+        .expect("Counter obligations must propagate losslessly into MirProgram");
+    assert_eq!(mir_obs.len(), 3);
+    assert_eq!(mir_obs[0].check_fn_name, "Counter::__check_invariants");
+    assert_eq!(mir_obs[1].check_fn_name, "Counter::__check_keep");
+    assert_eq!(mir_obs[2].check_fn_name, "Counter::__check_invariants");
+
+    let mir_method = mir_prog
+        .type_methods
+        .get(&("Counter".to_string(), "increment".to_string()))
+        .expect("Counter::increment must propagate into MirProgram.type_methods");
+    assert_eq!(mir_method.mangled_name, "Counter__increment");
+    assert!(mir_method.compiled_body.is_some());
+    assert!(
+        !mir_method.invariant_check_hooks.is_empty(),
+        "method body constructing Counter must carry construction-site invariant check hook"
+    );
+
+    assert!(
+        mir_prog
+            .construction_invariant_hooks
+            .iter()
+            .any(|h| h.caller_fn == "make_counter"
+                && h.type_name == "Counter"
+                && h.check_fn_name == "Counter::__check_invariants"
+                && h.obligation_count == 2),
+        "make_counter construction site must inject Counter::__check_invariants hook"
+    );
+
+    let make_mir = &mir_prog
+        .functions
+        .get("make_counter")
+        .expect("make_counter MIR must exist")
+        .mir;
+    let has_injected_call = make_mir.blocks.values().any(|bb| {
+        bb.stmts.iter().any(|stmt| {
+            matches!(
+                &stmt.rhs,
+                Rvalue::Call { callee, .. } if callee == "Counter::__check_invariants"
+            )
+        })
+    });
+    assert!(
+        has_injected_call,
+        "MIR basic blocks must contain injected Rvalue::Call to Counter::__check_invariants"
+    );
 }

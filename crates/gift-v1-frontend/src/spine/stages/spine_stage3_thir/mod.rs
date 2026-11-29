@@ -74,6 +74,8 @@ pub struct ThirFunction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThirProgram {
     pub functions: BTreeMap<String, ThirFunction>,
+    pub type_obligations: BTreeMap<String, Vec<TypeObligation>>,
+    pub type_methods: BTreeMap<(String, String), ThirTypeMethod>,
     pub checked_expr_count: usize,
 }
 
@@ -89,7 +91,7 @@ pub struct ThirDiagnostic {
 }
 
 impl ThirDiagnostic {
-    fn new(
+    pub(super) fn new(
         code: impl Into<String>,
         span: Span,
         message: impl Into<String>,
@@ -996,9 +998,19 @@ fn check_program_thir_internal(
     //    Maranget exhaustiveness/redundancy, and runtime type-inspection checks.
     merge_final_paradigm_diagnostics(program, &mut diags);
 
+    let (type_obligations, type_methods) = match extract_type_members_from_program(program) {
+        Ok(members) => members,
+        Err(member_diags) => {
+            diags.extend(member_diags);
+            (BTreeMap::new(), BTreeMap::new())
+        }
+    };
+
     if diags.is_empty() {
         Ok(ThirProgram {
             functions: thir_functions,
+            type_obligations,
+            type_methods,
             checked_expr_count: total_checked_exprs,
         })
     } else {
@@ -1012,7 +1024,14 @@ fn check_program_thir_internal(
 
 mod diagnostics;
 mod lowering;
+mod type_members;
 mod validation;
+
+pub use type_members::{
+    ThirTypeMethod, TypeObligation, TypeObligationKind, check_program_to_thir_with_source,
+    check_program_to_thir_with_type_members, extract_type_members_from_p1_source,
+    extract_type_members_from_program,
+};
 
 use diagnostics::*;
 use lowering::*;

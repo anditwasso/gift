@@ -173,6 +173,50 @@ impl SmtWorkerPool {
         result
     }
 
+    /// Executes a scoped SMT query and imports any returned Alethe proof into an
+    /// independently verified Wall 2 `GFC1 v2` proof frame (fail-closed on timeout,
+    /// `unknown`, missing proof, empty-step proof, or forged Alethe certificate).
+    pub fn check_sat_and_verify_alethe(
+        &self,
+        declarations: &[String],
+        assertions: &[NamedAssertion],
+        strict: bool,
+    ) -> Result<crate::alethe_to_gfc1::Gfc1ProofFrame, SmtPoolError> {
+        let outcome = self.check_sat_scoped(declarations, assertions)?;
+        match outcome {
+            SmtQueryResult::Sat => Err(SmtPoolError::FormulaSatisfiable),
+            SmtQueryResult::Unknown(reason) => {
+                if self.config.timeout_ms == 0 || reason.to_ascii_lowercase().contains("timeout") {
+                    Err(SmtPoolError::Timeout {
+                        timeout_ms: self.config.timeout_ms,
+                        detail: reason,
+                    })
+                } else {
+                    Err(SmtPoolError::SolverUnknown(reason))
+                }
+            }
+            SmtQueryResult::Unsat { alethe_proof, .. } => {
+                let Some(proof_text) = alethe_proof else {
+                    return Err(SmtPoolError::ProtocolError(
+                        "unsat result missing Alethe proof certificate".to_owned(),
+                    ));
+                };
+                let frame = crate::alethe_to_gfc1::translate_alethe_str(&proof_text, strict)
+                    .map_err(|err| {
+                        SmtPoolError::ProtocolError(format!(
+                            "forged or invalid Alethe certificate rejected: {err}"
+                        ))
+                    })?;
+                crate::alethe_to_gfc1::verify_gfc1_proof_frame(&frame, strict).map_err(|err| {
+                    SmtPoolError::ProtocolError(format!(
+                        "GFC1 v2 proof frame verification failed: {err}"
+                    ))
+                })?;
+                Ok(frame)
+            }
+        }
+    }
+
     /// Extracts a single Minimal Unsatisfiable Subset (MUS) using the MARCO algorithm.
     pub fn extract_mus_marco(
         &self,

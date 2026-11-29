@@ -1,6 +1,6 @@
 # Gift 唯一单仓全系统状态总表（只读自动投影）
 
-> **重要声明**：本文件由纯 Rust 引擎 `giftc docs-sync`（`@spec(SPEC-M5)`）依据规范 YAML Frontmatter、Lean/Rust `@spec` 标签及 `blake3` 哈希实时计算生成，**严禁人工手写或静态篡改数字**。
+> **重要声明**：本文件一至三节由纯 Rust 引擎 `giftc docs-sync`（`@spec(SPEC-M5)`）依据规范 YAML Frontmatter、Lean/Rust `@spec` 标签及 `blake3` 哈希实时计算生成，**严禁人工手写或静态篡改数字**；第四节为 Wave 2 Track 10（Phase L）同步自 [OPEN_GAPS.md](../OPEN_GAPS.md#38-历史义务的现行状态与验收边界wave-2-track-10-精准回写) 与 [REQUIREMENTS_TRACEABILITY_MATRIX.md](governance/REQUIREMENTS_TRACEABILITY_MATRIX.md#3-历史工程义务与现行消费者映射wave-2-track-10-精准回写) 的历史义务、架构缺口与具名外部阻塞总览。
 
 ## 一、外部系统完备性矩阵（$I_5 \times O_4 \times 4$ 性质基 = 20 格可证区 $\sqcup$ 显式边界 100% 零空格）
 
@@ -65,3 +65,38 @@
 | ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **24** | 由 `giftc docs-sync --out` 生成的全套工程视图 |
 | Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |
 | 历史只读归档区 (`docs/archive/`) | **1** 文件 | 含 `Vol0–9`、原 `sec` 正文 (0) 与替代草案 (0) |
+
+## 四、Wave 2 Track 10 历史义务、架构缺口与具名外部阻塞状态总览（Phase L 精准回写）
+
+> **停止条件铁律**：本节基于提交 `e25fdf2ddec9631b24502afb98f68ac2ebda59f1` 及工作树内 Wave 2 落盘资产的纯文档审计回写，**未执行任何编译或测试验收链**，因此**不签发任何「已验证」条目（`已验证 = 0`）**，且**彻底清零全部状态不明项（`状态不明 = 0`）**。权威明细见 [OPEN_GAPS.md §3.8](../OPEN_GAPS.md#38-历史义务的现行状态与验收边界wave-2-track-10-精准回写) 与 [REQUIREMENTS_TRACEABILITY_MATRIX.md §3](governance/REQUIREMENTS_TRACEABILITY_MATRIX.md#3-历史工程义务与现行消费者映射wave-2-track-10-精准回写)。
+
+### 4.1 14 个架构缺口（`GIFT-GAP-*`）状态分布
+
+| 状态分类 | 数量 | 覆盖 ID 清单 |
+| :--- | :---: | :--- |
+| **已验证** | **0** | （无；待单线程终极验收链同树实跑后按结果签发） |
+| **待验证（代码已落盘，待单线程终极验收链实跑）** | **10** | `GIFT-GAP-HISTORY`、`GIFT-GAP-SEMANTICS`、`GIFT-GAP-WALL2`、`GIFT-GAP-PROOFS`、`GIFT-GAP-STDLIB`、`GIFT-GAP-CAPABILITIES`、`GIFT-GAP-PERSISTENCE`、`GIFT-GAP-TOOLS`、`GIFT-GAP-VERIFICATION`、`GIFT-GAP-TOPOLOGY` |
+| **待实现（明确源码残余缺口）** | **1** | `GIFT-GAP-OUTLINING`（`three_zone/mod.rs:97-98` 尚未消费 `outlining.outlined_program`） |
+| **具名外部阻塞** | **3** | `GIFT-GAP-TARGETS`、`GIFT-GAP-SUPPLYCHAIN`、`GIFT-GAP-EXTERNAL` |
+| **状态不明** | **0** | （已 100% 清零） |
+| **合计** | **14** | 100% 明确落位 |
+
+### 4.2 71 项历史义务（`H45×45` + `W37×10` + `W38×10` + `W39×6`）状态分布
+
+| 义务分组 | 总数 | 已验证 | 待验证（代码已落盘，待单线程终极验收链实跑） | 待实现 | 具名外部阻塞 | 状态不明 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`H45`（`H45-01`–`H45-45`）** | **45** | **0** | **39** | **0** | **6** (`H45-27/28/33/35/38/42`) | **0** |
+| **`W37`（`W37-T1`–`W37-T10`）** | **10** | **0** | **9** | **1** (`W37-T3`) | **0** | **0** |
+| **`W38`（`W38-T1`–`W38-T10`）** | **10** | **0** | **10** | **0** | **0** | **0** |
+| **`W39`（`W39-S1`–`W39-S6`）** | **6** | **0** | **5** | **0** | **1** (`W39-S6`) | **0** |
+| **合计** | **71** | **0** | **63** | **1** | **7** | **0** |
+
+### 4.3 具名外部阻塞清单（7 项义务 / 3 个架构缺口）
+
+| 阻塞项 | 关联义务 / Gap ID | 缺失的外部设备 / 凭据 / 服务 | 已完成的本地部分 |
+| :--- | :--- | :--- | :--- |
+| **真实 KMS / HSM 服务** | `H45-42` / `GIFT-GAP-EXTERNAL` | 真实外部 KMS/HSM 硬件或云托管密钥服务及有效凭据（AWS/GCP KMS、PKCS#11 HSM） | `SecretBuf` 零化、常量时间比较、HKDF/HMAC-SHA256 与加密信封原语（`crates/gift-security/src/lib.rs:242-314`、`hkdf_hmac_rfc5869.rs:96-133`） |
+| **签名链与透明日志** | `H45-35`、`W39-S6` / `GIFT-GAP-SUPPLYCHAIN` | 发布签名私钥/OIDC 凭据、Sigstore/Fulcio/Rekor 透明日志与公网 Playground/分发托管 | SLSA/DSSE/CycloneDX 结构（`merkle_slsa.rs`）、`ops_repro.rs`、`playground/index.html`、`scripts/verify_all_workflows.py` |
+| **独立重建机与 `dudect` 硬件** | `H45-27`、`H45-28` / `GIFT-GAP-SUPPLYCHAIN` | 跨环境独立引导重建宿主与物理隔离目标硬件 `dudect` 实测机 | `repro_build_cache.rs`、`spine_repro_determinism_verifier.rs`、`zeroize` 擦除实现 |
+| **ARM / RISC-V 物理实机** | `H45-33` / `GIFT-GAP-TARGETS` | ARM Cortex-M / RISC-V 物理实机或锁定硬件仿真器 | `#![no_std]` 后端发射（`nostd_backend.rs`）与跨 crate 栈界静态模型（`cross_crate.rs:42-219`） |
+| **多平台独立构建机** | `H45-38` / `GIFT-GAP-TARGETS` | Windows MSVC（`x86_64-pc-windows-msvc`）、Linux musl（`x86_64-unknown-linux-musl`）与 ARM64 独立构建机 | Linux x86_64 GNU 锁定构建配置与 CI 工作流定义（`.github/workflows/rust-lean-ci.yml`、`Cargo.lock`） |

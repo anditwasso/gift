@@ -102,6 +102,14 @@ pub(super) fn lower_ast_type(ty: &Type, type_param_vars: &BTreeMap<String, u32>)
                 .collect();
             Ty::Named(name.clone(), lowered_args)
         }
+        Type::Fn { params, ret } => Ty::Fn {
+            params: params
+                .iter()
+                .map(|p| lower_ast_type(p, type_param_vars))
+                .collect(),
+            ret: Box::new(lower_ast_type(ret, type_param_vars)),
+            effects: BTreeSet::new(),
+        },
     }
 }
 

@@ -239,6 +239,46 @@ pub fn check_ifc_tini(
     }
 }
 
+/// Constant-time equality over byte slices without unsafe code.
+///
+/// Equal-length slices always traverse every byte via XOR accumulation guarded
+/// by `core::hint::black_box` so differing prefixes never short-circuit.
+#[must_use]
+pub fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= core::hint::black_box(x ^ y);
+    }
+    core::hint::black_box(diff) == 0
+}
+
+/// Branchless constant-time byte selection using an arithmetic mask.
+///
+/// Returns `on_true` when `cond` is `true`, and `on_false` when `cond` is `false`,
+/// without data-dependent control flow on `cond`.
+#[must_use]
+pub fn ct_select_u8(cond: bool, on_true: u8, on_false: u8) -> u8 {
+    let mask = core::hint::black_box(0_u8.wrapping_sub(u8::from(cond)));
+    let selected = (mask & on_true) | (!mask & on_false);
+    core::hint::black_box(selected)
+}
+
+/// Overwrites every byte in `buf` with `0_u8` using per-byte
+/// `core::hint::black_box` and `compiler_fence(Ordering::SeqCst)` as the
+/// safe `#![forbid(unsafe_code)]` barrier against dead-store elimination.
+pub fn zeroize_bytes(buf: &mut [u8]) {
+    for b in buf.iter_mut() {
+        *b = core::hint::black_box(0_u8);
+        let _ = core::hint::black_box(*b);
+        compiler_fence(Ordering::SeqCst);
+    }
+    let _ = core::hint::black_box(buf);
+    compiler_fence(Ordering::SeqCst);
+}
+
 /// Sensitive byte buffer that overwrites every byte to `0` on explicit `zeroize()` and on `Drop`,
 /// compares equal in constant time over buffer contents, and redacts its contents in `Debug` output.
 #[derive(Clone)]
@@ -271,9 +311,8 @@ impl SecretBuf {
         self.bytes.is_empty()
     }
 
-    /// Overwrites every byte in the buffer with `0u8` using per-byte
-    /// `core::hint::black_box` and `compiler_fence(Ordering::SeqCst)` as the
-    /// safe `#![forbid(unsafe_code)]` equivalent of `core::ptr::write_volatile`
+    /// Overwrites every byte in the buffer (including spare capacity) with `0u8`
+    /// using per-byte `core::hint::black_box` and `compiler_fence(Ordering::SeqCst)`
     /// to prevent dead-store elimination.
     pub fn zeroize(&mut self) {
         let orig_len = self.bytes.len();
@@ -281,12 +320,7 @@ impl SecretBuf {
         if cap > orig_len {
             self.bytes.resize(cap, 0_u8);
         }
-        for b in &mut self.bytes {
-            *b = core::hint::black_box(0_u8);
-            let _ = core::hint::black_box(*b);
-            compiler_fence(Ordering::SeqCst);
-        }
-        let _ = core::hint::black_box(self.bytes.as_slice());
+        zeroize_bytes(&mut self.bytes);
         self.bytes.truncate(orig_len);
         compiler_fence(Ordering::SeqCst);
     }
@@ -296,14 +330,7 @@ impl PartialEq for SecretBuf {
     /// Constant-time equality over secret byte contents using `core::hint::black_box`
     /// so equal-length buffers never short-circuit on differing bytes.
     fn eq(&self, other: &Self) -> bool {
-        if self.bytes.len() != other.bytes.len() {
-            return false;
-        }
-        let mut diff: u8 = 0;
-        for (&a, &b) in self.bytes.iter().zip(other.bytes.iter()) {
-            diff |= core::hint::black_box(a ^ b);
-        }
-        core::hint::black_box(diff) == 0
+        ct_eq_bytes(&self.bytes, &other.bytes)
     }
 }
 
@@ -656,6 +683,10 @@ pub mod zone_c_firewall;
 #[cfg(test)]
 mod secret_buf_unit_tests {
     use super::*;
+    use crate::ifc_ct_guard::{
+        CODE_SECRET_LEAK, CODE_TIMING_BRANCH, IfcCtAnalyzer, IfcCtViolationKind, IfcExpr, IfcStmt,
+        SecurityLabel, SourceSpan,
+    };
 
     #[test]
     fn secret_buf_constant_time_eq_and_zeroize() {
@@ -705,6 +736,196 @@ mod secret_buf_unit_tests {
         let untrusted_dbg = format!("{proposal:?}");
         assert_eq!(untrusted_dbg, "Untrusted([REDACTED])");
         assert!(!untrusted_dbg.contains("999999"));
+    }
+
+    #[test]
+    fn ct_eq_bytes_exhaustive_single_bit_flips_and_length_edges() {
+        assert!(ct_eq_bytes(b"", b""));
+        assert!(!ct_eq_bytes(b"", b"\x00"));
+        assert!(!ct_eq_bytes(b"\x00", b""));
+
+        let key = [0xA5_u8; 32];
+        assert!(ct_eq_bytes(&key, &key));
+        assert_eq!(SecretBuf::new(key.to_vec()), SecretBuf::new(key.to_vec()));
+
+        // Every single bit flip across all 32 bytes must be rejected symmetrically.
+        for byte_idx in 0..key.len() {
+            for bit in 0..8_u8 {
+                let mut mutated = key;
+                mutated[byte_idx] ^= 1_u8 << bit;
+                assert!(!ct_eq_bytes(&key, &mutated));
+                assert!(!ct_eq_bytes(&mutated, &key));
+                assert_ne!(
+                    SecretBuf::new(key.to_vec()),
+                    SecretBuf::new(mutated.to_vec())
+                );
+            }
+        }
+
+        // Prefix and suffix length mismatches must never match.
+        assert!(!ct_eq_bytes(&key, &key[..31]));
+        assert!(!ct_eq_bytes(&key[..31], &key));
+        let mut extended = key.to_vec();
+        extended.push(0x00);
+        assert!(!ct_eq_bytes(&key, &extended));
+    }
+
+    #[test]
+    fn ct_select_u8_branchless_truth_table() {
+        let pairs: [(u8, u8); 6] = [
+            (0x00, 0xFF),
+            (0xFF, 0x00),
+            (0xAA, 0x55),
+            (0x55, 0xAA),
+            (0x42, 0x42),
+            (0x01, 0x80),
+        ];
+        for (a, b) in pairs {
+            assert_eq!(ct_select_u8(true, a, b), a);
+            assert_eq!(ct_select_u8(false, a, b), b);
+        }
+    }
+
+    #[test]
+    fn zeroize_bytes_and_secret_buf_wipe_all_patterns_and_clones_independently() {
+        let mut empty: [u8; 0] = [];
+        zeroize_bytes(&mut empty);
+
+        let mut buf = [0xFF_u8; 48];
+        for (idx, slot) in buf.iter_mut().enumerate() {
+            *slot = (idx as u8).wrapping_mul(37).wrapping_add(1);
+        }
+        assert!(buf.iter().any(|&b| b != 0));
+        zeroize_bytes(&mut buf);
+        assert!(buf.iter().all(|&b| b == 0));
+
+        let mut original = SecretBuf::new(vec![0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x23]);
+        let mut cloned = original.clone();
+        cloned.zeroize();
+        assert!(cloned.as_bytes().iter().all(|&b| b == 0));
+        assert_eq!(original.as_bytes(), &[0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x23]);
+
+        original.zeroize();
+        assert!(original.as_bytes().iter().all(|&b| b == 0));
+        assert_eq!(original, cloned);
+    }
+
+    #[test]
+    fn ifc_tini_and_ct_guard_reject_nested_branch_and_ct_compare_branch_leakage() {
+        // 1. Nested IfcCmd::If (Low outer + High inner writing to Low sink) must fail closed.
+        let mut env = BTreeMap::new();
+        env.insert("pub_out".to_owned(), SecLevel::Low);
+        env.insert("sec_out".to_owned(), SecLevel::High);
+
+        let nested_implicit = IfcCmd::If {
+            cond_level: SecLevel::Low,
+            then_branch: Box::new(IfcCmd::If {
+                cond_level: SecLevel::High,
+                then_branch: Box::new(IfcCmd::Assign {
+                    var: "pub_out".to_owned(),
+                    expr_level: SecLevel::Low,
+                }),
+                else_branch: Box::new(IfcCmd::Skip),
+            }),
+            else_branch: Box::new(IfcCmd::Skip),
+        };
+        let err = check_ifc_tini(&env, SecLevel::Low, &nested_implicit).unwrap_err();
+        assert_eq!(err, SecurityError::ImplicitIfcLeak { var: "pub_out".to_owned() });
+
+        // CtSelect under High pc targeting Low sink must be rejected even with Low cond_level.
+        let high_pc_ct_err = check_ifc_tini(
+            &env,
+            SecLevel::High,
+            &IfcCmd::CtSelect {
+                target_level: SecLevel::Low,
+                cond_level: SecLevel::Low,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(high_pc_ct_err, SecurityError::CtSelectLeak);
+
+        // CtSelect targeting High sink is permitted under High pc or High condition.
+        assert!(
+            check_ifc_tini(
+                &env,
+                SecLevel::High,
+                &IfcCmd::CtSelect {
+                    target_level: SecLevel::High,
+                    cond_level: SecLevel::High,
+                },
+            )
+            .is_ok()
+        );
+
+        // 2. IfcCtAnalyzer: branching on the result of `CtCompare` of secrets must still be rejected.
+        let mut analyzer = IfcCtAnalyzer::new();
+        analyzer.bind("mac_a", SecurityLabel::SECRET);
+        analyzer.bind("mac_b", SecurityLabel::SECRET);
+        let res = analyzer.analyze_block(&[
+            IfcStmt::Let {
+                name: "eq_flag".to_owned(),
+                declared: Some(SecurityLabel::SECRET),
+                value: IfcExpr::CtCompare {
+                    left: Box::new(IfcExpr::Var("mac_a".to_owned())),
+                    right: Box::new(IfcExpr::Var("mac_b".to_owned())),
+                },
+                span: SourceSpan::new(10, 1),
+            },
+            IfcStmt::When {
+                cond: IfcExpr::Var("eq_flag".to_owned()),
+                then_body: vec![],
+                else_body: vec![],
+                span: SourceSpan::new(11, 1),
+            },
+        ]);
+        assert!(res.is_err());
+        assert!(analyzer.has_violation(IfcCtViolationKind::TimingBranch));
+        assert!(analyzer.has_code(CODE_TIMING_BRANCH));
+
+        // 3. IfcCtAnalyzer: secret as the right-hand divisor of `/` and `%` triggers timing violation.
+        for op in ["/", "%"] {
+            let mut a_div = IfcCtAnalyzer::new();
+            a_div.bind("pub_num", SecurityLabel::PUBLIC);
+            a_div.bind("secret_div", SecurityLabel::SECRET);
+            let div_res = a_div.analyze_block(&[IfcStmt::ExprStmt {
+                expr: IfcExpr::Binary {
+                    op: op.to_owned(),
+                    left: Box::new(IfcExpr::Var("pub_num".to_owned())),
+                    right: Box::new(IfcExpr::Var("secret_div".to_owned())),
+                    span: SourceSpan::new(20, 1),
+                },
+                span: SourceSpan::new(20, 1),
+            }]);
+            assert!(div_res.is_err());
+            assert!(a_div.has_violation(IfcCtViolationKind::TimingBranch));
+            assert!(a_div.has_code(CODE_TIMING_BRANCH));
+        }
+
+        // 4. IfcCtAnalyzer: CtSelect with SECRET cond and PUBLIC operands still produces SECRET.
+        let mut a_sel = IfcCtAnalyzer::new();
+        a_sel.bind("secret_cond", SecurityLabel::SECRET);
+        a_sel.bind("pub_a", SecurityLabel::PUBLIC);
+        a_sel.bind("pub_b", SecurityLabel::PUBLIC);
+        let sel_res = a_sel.analyze_block(&[
+            IfcStmt::Let {
+                name: "chosen".to_owned(),
+                declared: None,
+                value: IfcExpr::CtSelect {
+                    cond: Box::new(IfcExpr::Var("secret_cond".to_owned())),
+                    on_true: Box::new(IfcExpr::Var("pub_a".to_owned())),
+                    on_false: Box::new(IfcExpr::Var("pub_b".to_owned())),
+                },
+                span: SourceSpan::new(30, 1),
+            },
+            IfcStmt::Return {
+                expr: IfcExpr::Var("chosen".to_owned()),
+                declared_return: SecurityLabel::PUBLIC,
+                span: SourceSpan::new(31, 1),
+            },
+        ]);
+        assert!(sel_res.is_err());
+        assert_eq!(a_sel.label_of("chosen"), Some(SecurityLabel::SECRET));
+        assert!(a_sel.has_code(CODE_SECRET_LEAK));
     }
 
     #[test]

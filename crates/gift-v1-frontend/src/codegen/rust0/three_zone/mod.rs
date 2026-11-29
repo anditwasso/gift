@@ -95,7 +95,14 @@ pub fn project_program_with_entrypoint(
     let entry_roots = entrypoint.name().into_iter().collect::<Vec<_>>();
     let dce = crate::spine_stage6_rust0::run_three_layer_dce(program, &entry_roots);
     let outlining = rust0_semantic_outliner::outline_program(&dce.program);
-    let partitioned = emit_partitioned_rust0_items(crate_name, &dce.program)?;
+    if outlining.max_stack_depth_delta > 1 {
+        return Err(format!(
+            "{}: outlining stack depth delta {} exceeded flat +1 bound",
+            rust0_semantic_outliner::ERR_OUTLINE_STACK_DEPTH_EXCEEDED,
+            outlining.max_stack_depth_delta
+        ));
+    }
+    let partitioned = emit_partitioned_rust0_items(crate_name, &outlining.outlined_program)?;
     let slug_map = outlining
         .fn_results
         .iter()

@@ -17,7 +17,7 @@ const ERR_E_SEM_LOOP_CTRL_OUTSIDE_LOOP: &str = "E-SEM-LOOP-CTRL-OUTSIDE-LOOP";
 const ERR_E_TYP_MISMATCH: &str = "E-TYP-MISMATCH";
 const ERR_E_TYP_UNBOUND_VAR: &str = "E-TYP-UNBOUND-VAR";
 
-fn collect_pattern_names(pattern: &Pattern, names: &mut std::collections::BTreeSet<String>) {
+pub(super) fn collect_pattern_names(pattern: &Pattern, names: &mut std::collections::BTreeSet<String>) {
     match pattern {
         Pattern::Ident(name, _) => {
             names.insert(name.clone());
@@ -35,7 +35,7 @@ fn collect_pattern_names(pattern: &Pattern, names: &mut std::collections::BTreeS
     }
 }
 
-fn collect_free_expr_names(
+pub(super) fn collect_free_expr_names(
     expr: &Expr,
     bound: &mut std::collections::BTreeSet<String>,
     free: &mut std::collections::BTreeSet<String>,

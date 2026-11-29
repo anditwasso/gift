@@ -1,6 +1,6 @@
 # Wave 37–39 Closeout Architecture Decisions
 
-**Status:** implementation guidance for the current closeout; acceptance remains tied to the repository's canonical checks and executable behavior.
+**Status:** implementation guidance and named closeout decisions for Wave 37–39; acceptance remains tied to the repository's canonical checks and executable behavior.
 
 ## Governing rule
 
@@ -52,7 +52,7 @@ The normative wire-format SSOT (`00_CONSTITUTION_AND_NUMBERS.md`, `wire_formats.
 
 The repository currently has multiple representations with different authority. `frontend::ir_core::Type` has `Generic { name, args }`; `CstType::Fn` is currently encoded as `Generic("Fn", ...)`, while Stage 3 `Ty::Fn` is a distinct structural form. `frontend::ir_core::Expr` has only named `Call`, while the new CST/HIR work adds indirect calls and lambdas. The Stage 3 AST type lowering maps generic types to `Ty::Named`, so a surface function type does not yet reach `Ty::Fn`. Stage 4's MIR has no indirect callee representation. Therefore CST/HIR parse-and-emit support alone is not end-to-end function support.
 
-Likewise, the new HIR method/invariant emitters are not proof closure: Stage 5 currently has no type-owned `SpecDecl`, and a generated helper predicate is not an invariant obligation. Do not mark these constructs complete until the canonical `Program` -> THIR -> Stage 5 -> MIR/VM/Rust-0 consumers and required proof evidence agree. The LL(1) checker also cannot currently accept the `||` lambda spelling as an independent token while it is lexically the existing logical-or token; preserve the zero-conflict grammar and either formally model the contextual prefix rule in the grammar checker or revise the spelling before claiming LL(1).
+Likewise, the new HIR method/invariant emitters are not proof closure: Stage 5 currently has no type-owned `SpecDecl`, and a generated helper predicate is not an invariant obligation. Do not mark these constructs complete until the canonical `Program` -> THIR -> Stage 5 -> MIR/VM/Rust-0 consumers and required proof evidence agree. The `||` zero-arg lambda spelling is resolved via contextual prefix-infix disambiguation in `unified_cst/static_checks.rs` (see Named Closeout Decision #1 below).
 
 The P-1 Stage 1 ingress is `unified_lexer` → `unified_cst` → `unified_direct_lower::lower_p1_source_direct` → `Program` → Stage 3 THIR → Stage 4 MIR / Stage 5 verification → Stage 6 backend. Some check/build paths also use `unified_direct_lower::HirModule`; that is an existing second representation and must be reduced to a syntax/source-map view or lowered through the same semantic contracts before new language features are enabled.
 
@@ -73,6 +73,23 @@ Rust-0 emission, workspace projection, and single-crate emission must consume th
 ## Wave 39 extraction gate
 
 The 14-crate topology is an optional physical projection, not a new semantic boundary. Before moving code, publish a read-only `ir_view` made only from stable owned value types, then prove its dependency graph is acyclic and does not expose internal pass types or require orphan-rule wrappers. `gift-diagrams`, `gift-fuzzers`, and `gift-interop` are extracted only when their outward API and reverse dependencies are explicit. The root workspace, boundary manifest, domain ownership registry, SSOT checks, package metadata, and lockfile are updated as one transaction. Otherwise retain the validated 11-crate topology; do not manufacture crate-count compliance by widening visibility or adding facade crates.
+
+## Named Closeout Decisions (§7 Resolution)
+
+The three open architectural questions from Wave 37–39 closeout planning (§7) are resolved with named decisions below so no ambiguity remains:
+
+1. **Decision #1 — `||` Zero-Arg Lambda Grammar Disambiguation (Resolved):**
+   - **Ruling:** Keep the `|| expr` zero-parameter lambda spelling; it is formally incorporated into the LL(1) grammar checker via contextual prefix-infix disambiguation (`LL1_PIPE_DISAMBIGUATION_TABLE`, `GrammarPosition::{PrefixExprStart, InfixExprOp}`, `resolve_ll1_pipe_role`, and `verify_ll1_pipe_disambiguation_table` in `crates/gift-v1-frontend/src/frontend/unified_cst/static_checks.rs`).
+   - **Invariant:** `TokenKind::OrOr` resolves exclusively to `ZeroArgLambdaPrefix` in `PrefixExprStart` position and exclusively to `LogicalOrInfix` in `InfixExprOp` position, with zero FIRST/FIRST conflicts and strict orthogonality to infix `|>` (`PipelineInfix`).
+
+2. **Decision #2 — Dual Rust-0 Emitters Ownership & Merge Deferral (Resolved):**
+   - **Ruling:** Both Rust-0 emission routes (`spine/passes/rust0_pass` for CLI builds and `spine/stages/spine_stage6_rust0` for three-zone/workspace projection) have unified their fallible arithmetic and error-channel semantics around `Result<T, GiftFailure<E>>` (`GiftFailure::Domain(E)` | `GiftFailure::Numeric(GiftFault)`) and `E-CGN-ARITH-UNPROVEN` in Phase A, eliminating both silent-zero returns and Wall 2-rejected `.expect()` panics.
+   - **Deferral Policy:** Whether to physically merge the two emitters into a single implementation is explicitly deferred until post-Phase D empirical measurements (build time, artifact size, and regression surface); emitter consolidation does not block semantic correctness or Wave 37–39 closeout.
+
+3. **Decision #3 — Wave 39 Workspace Topology: Retain 11-Crate Workspace + Phase A Feature Pruning + Read-Only `ir_view` Boundary (Resolved):**
+   - **Ruling:** Retain the validated **11-crate workspace** (`Cargo.toml` / `BOUNDARY_MANIFEST.json`) combined with **Phase A Cargo feature pruning** (`default = []`, gating `diagrams`, `conformance-fuzzers`, `experimental-passes`, and `sota-wheels` in `crates/gift-v1-frontend/Cargo.toml`) and the newly published minimal **read-only `ir_view` boundary** (`crates/gift-v1-frontend/src/ir_view.rs`, re-exported as `gift_v1_frontend::ir_view`).
+   - **Rationale:** Avoiding premature physical extraction to a 14-crate layout prevents cross-crate visibility widening, orphan-rule wrapper churn, and SSOT/lockfile instability while `ir_view` establishes the owned, acyclic, read-only decoupling contract required if a future measurement-backed extraction is ever triggered.
+   - **Formal Alignment:** `proofs/lean4/Gift/Integration/Gift70_OutliningAnd3ZoneClosure.lean` aligns all five theorem groups with the real implementation: actual `outlined_program` consumption, `GiftFailure<E>` failure-channel preservation, Wall 2 cross-crate DAG acyclicity, flat stack-bound preservation, and canonical `GFTSPAN2` bidirectional roundtrip.
 
 ## Closeout evidence requirements
 
