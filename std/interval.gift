@@ -1,0 +1,59 @@
+// Gift 0.1.0 Standard Library — std.interval
+// IEEE 1788-2015 sound closed interval arithmetic contracts and
+// inclusion-monotone enclosure helpers.
+
+type IntervalError =
+  | InvalidBounds(lo: Int, hi: Int)
+  | EmptyIntersection
+  | Overflow
+
+type Interval(
+  lo: Int,
+  hi: Int,
+) {
+  always lo <= hi
+  never lo > hi
+
+  fn width() -> Int { hi - lo }
+  fn is_singleton() -> Bool { lo == hi }
+}
+
+fn interval_min(a: Int, b: Int) -> Int {
+  when a <= b { a } else { b }
+}
+
+fn interval_max(a: Int, b: Int) -> Int {
+  when a >= b { a } else { b }
+}
+
+fn interval_new(lo: Int, hi: Int) -> Outcome<Interval, IntervalError> {
+  check lo <= hi else .InvalidBounds(lo: lo, hi: hi)
+  Ok(Interval(lo: lo, hi: hi))
+}
+
+fn interval_singleton(v: Int) -> Interval {
+  Interval(lo: v, hi: v)
+}
+
+fn interval_add(a: Interval, b: Interval) -> Interval {
+  Interval(lo: a.lo + b.lo, hi: a.hi + b.hi)
+}
+
+fn interval_sub(a: Interval, b: Interval) -> Interval {
+  Interval(lo: a.lo - b.hi, hi: a.hi - b.lo)
+}
+
+fn interval_contains(iv: Interval, value: Int) -> Bool {
+  value >= iv.lo && value <= iv.hi
+}
+
+fn interval_hull(a: Interval, b: Interval) -> Interval {
+  Interval(lo: interval_min(a.lo, b.lo), hi: interval_max(a.hi, b.hi))
+}
+
+fn interval_intersect(a: Interval, b: Interval) -> Outcome<Interval, IntervalError> {
+  bind lo = interval_max(a.lo, b.lo)
+  bind hi = interval_min(a.hi, b.hi)
+  check lo <= hi else .EmptyIntersection
+  Ok(Interval(lo: lo, hi: hi))
+}

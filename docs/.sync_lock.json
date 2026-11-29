@@ -256,6 +256,7 @@
         "crates/gift-ops/src/pkg_resolver/semver.rs",
         "crates/gift-ops/src/pkg_resolver/tests.rs",
         "crates/gift-runtime-ledger/src/causal/workspace_governance.rs",
+        "crates/gift-security/src/standards_rfc.rs",
         "crates/gift-v1-frontend/src/analysis/dst/final_paradigm_checker.rs",
         "crates/gift-v1-frontend/src/frontend/module_resolver.rs",
         "crates/gift-v1-frontend/src/fuzzers/spine/spine_workspace_fuzzer.rs",
@@ -303,7 +304,7 @@
         "crates/gift-v1-frontend/src/workspace/workspace_manifest/toml_parser.rs",
         "crates/gift-v1-frontend/src/workspace/workspace_manifest/toml_values.rs"
       ],
-      "rust_blake3": "36a813a56dbaed360a765daf2de9dcf2c4f7b86cbb8c671ee031f311d13a879f",
+      "rust_blake3": "501cdba8ad961b52ece8c0cf77636c25221c82817e67077abd96d8ad19ad5868",
       "theorem_count": 102,
       "sync_state": "IN_SYNC"
     },
@@ -365,7 +366,11 @@
       ],
       "lean_blake3": "872c489bd166f4e8e2e402ace3aee505e56ac2218d449689ce4eadc19233c511",
       "rust_files": [
+        "crates/gift-codec/src/encoding_rfc4648.rs",
         "crates/gift-codec/src/lib.rs",
+        "crates/gift-codec/src/semver_2.rs",
+        "crates/gift-codec/src/uri_rfc3986.rs",
+        "crates/gift-codec/src/uuid_v7.rs",
         "crates/gift-codec/tests/gfcbor1_canonical_e2e.rs",
         "crates/gift-kernel-checker/src/core_closure_lock.rs",
         "crates/gift-kernel-checker/src/lib.rs",
@@ -383,7 +388,10 @@
         "crates/gift-kernel-checker/src/wire_codecs/mod.rs",
         "crates/gift-kernel-checker/src/wire_codecs/tests.rs",
         "crates/gift-kernel-checker/tests/wall2_gfc1_kernel_e2e.rs",
+        "crates/gift-numerics/src/interval.rs",
         "crates/gift-numerics/src/lib.rs",
+        "crates/gift-numerics/src/money.rs",
+        "crates/gift-numerics/src/rational.rs",
         "crates/gift-numerics/tests/totalf64_decimal_dim_e2e.rs",
         "crates/gift-runtime-ledger/src/causal/projection.rs",
         "crates/gift-runtime-ledger/src/collections/dbsp_zset.rs",
@@ -574,7 +582,7 @@
         "crates/gift-vm/tests/gift_vm_fuel_isa_e2e.rs",
         "crates/gift-vm/tests/lean_golden_parity_e2e.rs"
       ],
-      "rust_blake3": "7e545dc82ab95346048ae6a6d52a91680baf09552822a8bf0267e3f383f44826",
+      "rust_blake3": "95d781a94ad5833697ff59f030d5988fedbbbd3d3e6b7e5c6d8095855ef28262",
       "theorem_count": 1047,
       "sync_state": "IN_SYNC"
     },

@@ -3192,9 +3192,9 @@ def check_41_stdlib_42_module_symmetry_gate(
     root: Path, cache: Optional[RepoCache] = None
 ) -> CheckResult:
     rc = _get_cache(root, cache)
-    name = "Stdlib 42-Module Symmetry, UTF-8/LF, Zero-CJK & Zero-Braced-Bind Gate"
+    name = "Stdlib 50-Module Symmetry, UTF-8/LF, Zero-CJK & Zero-Braced-Bind Gate"
     violations: List[str] = []
-    re_braced_bind = re.compile(r"^\s*bind\s+[a-z0-9_.]+\.\{")
+    re_braced_bind = re.compile(r"^\s*bind\s+[A-Za-z0-9_.]+\s*\{")
     braced_bind_hits = 0
 
     std_rel_dir = "stdlib" if (root / "stdlib").is_dir() else "std"
@@ -3209,9 +3209,9 @@ def check_41_stdlib_42_module_symmetry_gate(
         )
 
     gift_files = sorted(std_dir.glob("*.gift"))
-    if len(gift_files) < 42:
+    if len(gift_files) < 50:
         violations.append(
-            f"[41a] {std_rel_dir}/*.gift module count {len(gift_files)} < 42 minimum"
+            f"[41a] {std_rel_dir}/*.gift module count {len(gift_files)} < 50 minimum"
         )
 
     found_stems: Set[str] = set()
@@ -3248,6 +3248,22 @@ def check_41_stdlib_42_module_symmetry_gate(
             f"[41c] missing required Wave 20-21 stdlib module: {std_rel_dir}/{m}.gift"
         )
 
+    required_wave31 = (
+        "rational",
+        "interval",
+        "money",
+        "uuid",
+        "uri",
+        "encoding",
+        "semver",
+        "problem",
+    )
+    missing_wave31 = [m for m in required_wave31 if m not in found_stems]
+    for m in missing_wave31:
+        violations.append(
+            f"[41c] missing required Wave 31 stdlib module: {std_rel_dir}/{m}.gift"
+        )
+
     examples_dir = root / "examples"
     example_files: List[Path] = (
         sorted(examples_dir.rglob("*.gift")) if examples_dir.is_dir() else []
@@ -3267,8 +3283,9 @@ def check_41_stdlib_42_module_symmetry_gate(
                 )
 
     summary = (
-        f"{std_rel_dir}={len(gift_files)} modules (>=42), "
+        f"{std_rel_dir}={len(gift_files)} modules (>=50), "
         f"wave20_21={len(required_wave20_21) - len(missing_req)}/{len(required_wave20_21)}, "
+        f"wave31={len(required_wave31) - len(missing_wave31)}/{len(required_wave31)}, "
         f"examples={len(example_files)}, braced_binds={braced_bind_hits} "
         f"({len(violations)} issues)"
     )

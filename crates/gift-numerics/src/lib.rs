@@ -23,10 +23,16 @@
 //!   bit-flip key (zero `f64` arithmetic).
 //! - [`DimVec`] & [`Qty`]: $\mathbb{Z}^7$ SI dimensional algebra with checked
 //!   `i8` exponent arithmetic and dimension-safe [`Qty::try_cmp`].
+//! - [`interval`], [`money`], and [`rational`]: deterministic interval arithmetic,
+//!   currency-safe monetary values, and exact rational arithmetic submodules.
 
 use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
+
+pub mod interval;
+pub mod money;
+pub mod rational;
 
 /// Maximum supported base-10 fractional scale for [`Decimal<SCALE>`]
 /// (`10^38 <= i128::MAX < 10^39`).

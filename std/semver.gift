@@ -1,0 +1,71 @@
+// Gift 0.1.0 Standard Library - std.semver
+// Deterministic SemVer 2.0.0 version representation, Section 11 precedence,
+// and caret compatibility checks.
+
+bind std.core.Ordering
+bind std.core.compare_int
+
+type SemVerError =
+  | EmptyInput
+  | InvalidCoreComponentCount
+  | InvalidNumericComponent(raw: Text)
+  | LeadingZero(raw: Text)
+  | InvalidIdentifier(raw: Text)
+
+type SemVer(
+  major: Int,
+  minor: Int,
+  patch: Int,
+  is_prerelease: Bool,
+) {
+  always major >= 0 && minor >= 0 && patch >= 0
+  never major < 0 || minor < 0 || patch < 0
+
+  fn is_stable() -> Bool {
+    major >= 1 && !is_prerelease
+  }
+}
+
+fn compare_core(left: SemVer, right: SemVer) -> Ordering {
+  bind maj_cmp = compare_int(left.major, right.major)
+  match maj_cmp {
+    .Equal => {
+      bind min_cmp = compare_int(left.minor, right.minor)
+      match min_cmp {
+        .Equal => compare_int(left.patch, right.patch)
+        _ => min_cmp
+      }
+    }
+    _ => maj_cmp
+  }
+}
+
+fn compare_semver(left: SemVer, right: SemVer) -> Ordering {
+  bind core_cmp = compare_core(left, right)
+  match core_cmp {
+    .Equal => when left.is_prerelease == right.is_prerelease {
+      .Equal
+    } else when left.is_prerelease {
+      .Less
+    } else {
+      .Greater
+    }
+    _ => core_cmp
+  }
+}
+
+fn satisfies_caret(candidate: SemVer, req: SemVer) -> Bool {
+  bind ord = compare_semver(candidate, req)
+  match ord {
+    .Less => false
+    _ => when candidate.is_prerelease && (candidate.major != req.major || candidate.minor != req.minor || candidate.patch != req.patch) {
+      false
+    } else when req.major > 0 {
+      candidate.major == req.major
+    } else when req.minor > 0 {
+      candidate.major == 0 && candidate.minor == req.minor
+    } else {
+      candidate.major == 0 && candidate.minor == 0 && candidate.patch == req.patch
+    }
+  }
+}

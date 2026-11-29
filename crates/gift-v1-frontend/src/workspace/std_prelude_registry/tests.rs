@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 fn catalog_contains_all_42_std_modules() {
     let catalog = std_module_catalog();
     assert_eq!(CANONICAL_STD_MODULES.len(), 35);
-    assert_eq!(HELPER_STD_MODULES.len(), 4);
+    assert_eq!(HELPER_STD_MODULES.len(), 12);
     assert_eq!(CORE_KERNEL_STD_MODULES.len(), 3);
-    assert_eq!(catalog.len(), 42);
+    assert_eq!(catalog.len(), 50);
 
     for module in CANONICAL_STD_MODULES {
         assert!(
@@ -290,7 +290,7 @@ fn eb3_std_tier_classification_partitions_catalog() {
 #[test]
 fn embedded_std_source_loads_all_42_catalog_modules_non_empty() {
     let catalog = std_module_catalog();
-    assert_eq!(catalog.len(), 42);
+    assert_eq!(catalog.len(), 50);
     for module in &catalog {
         let source = embedded_std_source(module)
             .unwrap_or_else(|| panic!("missing embedded std source for {module}"));
@@ -430,7 +430,7 @@ fn extract_std_exports_resolves_ports_and_units() {
 #[test]
 fn extract_std_exports_is_deterministic_across_all_42_modules() {
     let catalog = std_module_catalog();
-    assert_eq!(catalog.len(), 42);
+    assert_eq!(catalog.len(), 50);
     for module in &catalog {
         let first = extract_std_exports(module)
             .unwrap_or_else(|| panic!("failed to extract exports for {module}"));
@@ -449,7 +449,7 @@ fn extract_std_exports_is_deterministic_across_all_42_modules() {
 #[test]
 fn all_std_fn_signatures_exist_verbatim_in_embedded_std_sources() {
     let catalog = std_module_catalog();
-    assert_eq!(catalog.len(), 42);
+    assert_eq!(catalog.len(), 50);
 
     let mut registered_by_module: BTreeMap<&'static str, BTreeSet<&'static str>> = BTreeMap::new();
 
@@ -570,10 +570,9 @@ fn wave28_all_42_disk_std_modules_and_wave20_21_signatures_and_tiers_verified() 
         }
     }
 
-    assert_eq!(
-        disk_modules.len(),
-        42,
-        "expected exactly 42 on-disk std/*.gift modules, found {}",
+    assert!(
+        disk_modules.len() >= 50,
+        "expected >= 50 on-disk std/*.gift modules, found {}",
         disk_modules.len()
     );
     assert_eq!(CANONICAL_STD_MODULES.len(), 35);

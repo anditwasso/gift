@@ -1,0 +1,63 @@
+// Gift 0.1.0 Standard Library - std.encoding
+// Deterministic RFC 4648 binary-to-text encoding contracts:
+// standard Base64 (canonical padding), URL-safe Base64url (unpadded), and lowercase Hex.
+
+type EncodingAlphabet =
+  | Base64Standard
+  | Base64UrlNoPad
+  | HexLower
+
+type EncodingError =
+  | InvalidLength(expected_multiple: Int, actual: Int)
+  | InvalidPadding(offset: Int)
+  | NonCanonicalPadBits(offset: Int)
+  | InvalidByte(byte: Int, offset: Int)
+
+type EncodedPayload(
+  alphabet: EncodingAlphabet,
+  raw_byte_len: Int,
+  encoded_text: Text,
+) {
+  always raw_byte_len >= 0
+  never raw_byte_len < 0
+}
+
+fn base64_encoded_len(byte_len: Int) -> Int {
+  when byte_len <= 0 {
+    0
+  } else {
+    ((byte_len + 2) / 3) * 4
+  }
+}
+
+fn base64url_nopad_encoded_len(byte_len: Int) -> Int {
+  when byte_len <= 0 {
+    0
+  } else {
+    bind full_groups = (byte_len / 3) * 4
+    bind rem = byte_len % 3
+    when rem == 0 {
+      full_groups
+    } else {
+      full_groups + rem + 1
+    }
+  }
+}
+
+fn hex_encoded_len(byte_len: Int) -> Int {
+  when byte_len <= 0 {
+    0
+  } else {
+    byte_len * 2
+  }
+}
+
+fn validate_base64_len(encoded_len: Int) -> Outcome<Int, EncodingError> {
+  check encoded_len >= 0 && encoded_len % 4 == 0 else .InvalidLength(expected_multiple: 4, actual: encoded_len)
+  Ok(encoded_len)
+}
+
+fn validate_hex_len(encoded_len: Int) -> Outcome<Int, EncodingError> {
+  check encoded_len >= 0 && encoded_len % 2 == 0 else .InvalidLength(expected_multiple: 2, actual: encoded_len)
+  Ok(encoded_len)
+}

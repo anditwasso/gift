@@ -1,0 +1,59 @@
+// Gift 0.1.0 Standard Library - std.problem
+// RFC 9457 Problem Details for HTTP APIs and RFC 7519 JWT Registered Claims
+// with deterministic explicit-timestamp validation (zero wall-clock calls).
+
+type ClaimError =
+  | EmptyIssuer
+  | EmptySubject
+  | EmptyAudience
+  | EmptyJwtId
+  | NegativeSkew
+  | InvalidWindow
+  | TokenExpired
+  | TokenNotYetValid
+  | IssuedInFuture
+
+type ProblemDetail(
+  problem_type: Text,
+  title: Text,
+  status: Int,
+  detail: Text,
+  instance: Text,
+) {
+  always status >= 400 && status <= 599
+  never status < 400 || status > 599
+}
+
+type JwtClaims(
+  iss: Text,
+  sub: Text,
+  aud: Text,
+  exp_unix_s: Int,
+  nbf_unix_s: Int,
+  iat_unix_s: Int,
+  jti: Text,
+) {
+  always exp_unix_s > nbf_unix_s
+  never exp_unix_s <= nbf_unix_s
+}
+
+fn is_valid_problem_status(status: Int) -> Bool {
+  status >= 400 && status <= 599
+}
+
+fn validate_jwt_claims_at(
+  claims: JwtClaims,
+  now_unix_s: Int,
+  max_skew_s: Int,
+) -> Outcome<Int, ClaimError> {
+  check max_skew_s >= 0 else .NegativeSkew
+  check claims.iss != "" else .EmptyIssuer
+  check claims.sub != "" else .EmptySubject
+  check claims.aud != "" else .EmptyAudience
+  check claims.jti != "" else .EmptyJwtId
+  check claims.exp_unix_s > claims.nbf_unix_s else .InvalidWindow
+  check now_unix_s >= claims.nbf_unix_s - max_skew_s else .TokenNotYetValid
+  check now_unix_s < claims.exp_unix_s + max_skew_s else .TokenExpired
+  check claims.iat_unix_s <= now_unix_s + max_skew_s else .IssuedInFuture
+  Ok(now_unix_s)
+}

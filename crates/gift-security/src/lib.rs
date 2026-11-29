@@ -22,6 +22,7 @@
 //! - AI `Untrusted<AgentProposal>` taint isolation and mandatory HITL policy gate (`VerifiedAction`).
 
 pub mod merkle_slsa;
+pub mod standards_rfc;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
