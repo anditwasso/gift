@@ -18,6 +18,9 @@ pub const ERR_W2_EXTERNAL_MOD: &str = "E-W2-EXTERNAL-MOD";
 /// Generated crate module paths must resolve entirely within the verified source tree.
 pub const ERR_W2_MODULE_TREE: &str = "E-W2-MODULE-TREE";
 
+/// Cross-module or cross-crate call/type reference violates `pub` / `pub(crate)` visibility.
+pub const ERR_W2_VISIBILITY: &str = "E-W2-VISIBILITY";
+
 /// `unsafe` block, fn, trait, impl, union, extern ABI, static mut, or forbidden attribute.
 pub const ERR_W2_UNSAFE: &str = "E-W2-UNSAFE";
 
@@ -81,7 +84,7 @@ pub const ERR_W2_STACK_OVERFLOW: &str = "E-W2-STACK-OVERFLOW";
 /// Unknown external type size in fail-closed stack estimator (Wall 2 C-16).
 pub const ERR_W2_UNKNOWN_TYPE_SIZE: &str = "E-W2-UNKNOWN-TYPE-SIZE";
 
-/// Recursive call cycle detected in local call graph.
+/// Recursive call cycle detected in local or cross-crate call graph.
 pub const ERR_W2_RECURSION: &str = "E-W2-RECURSION";
 
 /// Canonical alias for recursive call-cycle rejection in Wall 2 Rust-0.

@@ -13,6 +13,11 @@
 //!   **EB-2 Hybrid Bootstrap Three-Zone Boundary (ADR-073)**: Spans the boundary between Zone A (`core_m0`, ~60% pure LL(1) parsing and syntax-contract checks) and
 //!   Zone B (`dist_m2`, ~30% managed CST construction), with zero `unsafe`, zero OS/FFI dependencies, and zero reverse coupling to Zone C (`app_host`, ~10%).
 //!
+//!   **Contextual Prefix-Infix `||` Disambiguation (`LL1_PIPE_DISAMBIGUATION_TABLE`)**:
+//!   - Prefix expression start (`Primary`): `||` starts a zero-argument non-capturing lambda (`|| expr`), and `|` starts a parameterized non-capturing lambda (`|params| expr`).
+//!   - Infix operator slot: `||` is logical OR (`LogicOr`), strictly orthogonal to infix pipeline `|>` (`TokenKind::Pipe` + adjacent `TokenKind::Gt`).
+//!   - Statically verified conflict-free by `verify_ll1_pipe_disambiguation_table`.
+//!
 //!   **Downstream Compatibility Freeze**: Preserves all 42 runtime productions (<= 44) and all public CST types and `parse` signatures for zero-breakage evolution.
 //!
 //! Strict single-token lookahead (`peek()` only, zero backtracking, zero `peek2()`), 42 productions total (<= 44):
@@ -73,7 +78,7 @@
 //!
 //!   PatternField        -> Ident (':' Pattern)?
 //!
-//!   Expr                -> LogicOr
+//!   Expr                -> LogicOr ('|>' LogicOr)*
 //!
 //!   LogicOr             -> LogicAnd ('||' LogicAnd)*
 //!
@@ -93,7 +98,9 @@
 //!
 //!   Postfix             -> Primary ('.' Ident? ('(' ArgList ')')? | '[' Expr (',' Expr)* ','? ']')*
 //!
-//!   Primary             -> Literal | '_' | '.' Ident? ('(' ArgList ')')? | Ident ('(' ArgList ')')? | '(' Expr ')' | BracketLit | WhenStmt | MatchStmt
+//!   Primary             -> Literal | '_' | '.' Ident? ('(' ArgList ')')? | Ident ('(' ArgList ')')? | '(' Expr ')' | BracketLit | WhenStmt | MatchStmt | LambdaExpr
+//!
+//!   LambdaExpr          -> ('||' | '|' LambdaParamList? '|') Expr
 //!
 //!   BracketLit          -> '[' (']' | ':' ']' | Expr (':' Expr MapTail | ListTail) ']')
 //!
@@ -113,7 +120,11 @@ mod tests;
 use crate::unified_lexer::Token;
 
 pub use ast::*;
-pub use static_checks::validate_p1_zero_overload_surface;
+pub use static_checks::{
+    GrammarPosition, LL1_PIPE_DISAMBIGUATION_TABLE, Ll1PipeDisambiguationRule, PipeTokenRole,
+    resolve_ll1_pipe_role, validate_p1_zero_overload_surface,
+    verify_ll1_pipe_disambiguation_table,
+};
 
 /// Total strict LL(1) production count (capped at <= 44 by ADR-063 / ADR-064).
 pub const GRAMMAR_PRODUCTION_COUNT: usize = 42;

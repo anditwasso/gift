@@ -1562,3 +1562,435 @@ fn apply(f: Fn(Int) -> Int, x: Int) -> Int { (f)(x) }
         ));
     }
 }
+
+#[cfg(test)]
+mod phase_f_ll1_pipe_disambiguation_and_logfmt_tests {
+    use super::{
+        BinaryOp, CallArg, CstItem, CstType, Expr, GrammarPosition, InvariantKind,
+        LL1_PIPE_DISAMBIGUATION_TABLE, PipeTokenRole, Stmt, parse, resolve_ll1_pipe_role,
+        validate_p1_zero_overload_surface, verify_ll1_pipe_disambiguation_table,
+    };
+    use crate::unified_lexer::{TokenKind, lex};
+
+    #[test]
+    fn ll1_pipe_disambiguation_table_is_conflict_free_and_orthogonal() {
+        assert_eq!(verify_ll1_pipe_disambiguation_table(), Ok(()));
+        assert_eq!(LL1_PIPE_DISAMBIGUATION_TABLE.len(), 4);
+
+        assert_eq!(
+            resolve_ll1_pipe_role(GrammarPosition::PrefixExprStart, TokenKind::OrOr, None),
+            Some(PipeTokenRole::ZeroArgLambdaPrefix)
+        );
+        assert_eq!(
+            resolve_ll1_pipe_role(GrammarPosition::PrefixExprStart, TokenKind::Pipe, None),
+            Some(PipeTokenRole::ParameterizedLambdaPrefix)
+        );
+        assert_eq!(
+            resolve_ll1_pipe_role(GrammarPosition::InfixExprOp, TokenKind::OrOr, None),
+            Some(PipeTokenRole::LogicalOrInfix)
+        );
+        assert_eq!(
+            resolve_ll1_pipe_role(
+                GrammarPosition::InfixExprOp,
+                TokenKind::Pipe,
+                Some(TokenKind::Gt),
+            ),
+            Some(PipeTokenRole::PipelineInfix)
+        );
+        assert_eq!(
+            resolve_ll1_pipe_role(GrammarPosition::InfixExprOp, TokenKind::Pipe, None),
+            None
+        );
+        assert_eq!(
+            resolve_ll1_pipe_role(
+                GrammarPosition::InfixExprOp,
+                TokenKind::Pipe,
+                Some(TokenKind::Ident),
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_positive_prefix_lambdas_infix_or_and_pipeline() {
+        let src = r#"
+fn zero_arg() -> Fn() -> Int { || 42 }
+fn typed_inc() -> Fn(Int) -> Int { |x: Int| x + 1 }
+fn logical_or(a: Bool, b: Bool) -> Bool { a || b }
+fn pipe_lambda() -> Fn(Int) -> Int { |x| x |> f }
+"#;
+        assert_eq!(validate_p1_zero_overload_surface(src), Ok(()));
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        assert_eq!(cst.items.len(), 4);
+
+        // 1. `|| 42` -> zero-argument non-capturing lambda
+        let CstItem::Fn(zero_arg) = &cst.items[0] else {
+            panic!("expected `zero_arg` fn");
+        };
+        assert!(matches!(
+            zero_arg.body.stmts.last(),
+            Some(Stmt::Expr(Expr::Lambda { params, .. })) if params.is_empty()
+        ));
+
+        // 2. `|x: Int| x + 1` -> typed lambda
+        let CstItem::Fn(typed_inc) = &cst.items[1] else {
+            panic!("expected `typed_inc` fn");
+        };
+        let Some(Stmt::Expr(Expr::Lambda { params, body, .. })) = typed_inc.body.stmts.last() else {
+            panic!("expected typed lambda in `typed_inc`");
+        };
+        assert_eq!(params.len(), 1);
+        assert_eq!(params[0].name, "x");
+        assert!(matches!(
+            &params[0].ty,
+            Some(CstType::Named { name, args, .. }) if name == "Int" && args.is_empty()
+        ));
+        assert!(matches!(
+            body.as_ref(),
+            Expr::Binary { op: BinaryOp::Add, .. }
+        ));
+
+        // 3. `a || b` -> infix logical OR
+        let CstItem::Fn(logical_or) = &cst.items[2] else {
+            panic!("expected `logical_or` fn");
+        };
+        assert!(matches!(
+            logical_or.body.stmts.last(),
+            Some(Stmt::Expr(Expr::Binary {
+                op: BinaryOp::Or,
+                ..
+            }))
+        ));
+
+        // 4. `|x| x |> f` -> untyped lambda with infix pipeline body
+        let CstItem::Fn(pipe_lambda) = &cst.items[3] else {
+            panic!("expected `pipe_lambda` fn");
+        };
+        let Some(Stmt::Expr(Expr::Lambda { params, body, .. })) = pipe_lambda.body.stmts.last()
+        else {
+            panic!("expected untyped pipeline lambda in `pipe_lambda`");
+        };
+        assert_eq!(params.len(), 1);
+        assert_eq!(params[0].name, "x");
+        assert!(params[0].ty.is_none());
+        match body.as_ref() {
+            Expr::Call { callee, args, .. } => {
+                assert_eq!(callee, "f");
+                assert_eq!(args.len(), 1);
+                assert!(matches!(
+                    &args[0],
+                    CallArg::Positional(Expr::Ident { name, .. }) if name == "x"
+                ));
+            }
+            other => panic!("expected `f(x)` pipeline call body, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_boundary_combinations_of_prefix_lambda_infix_or_and_pipeline() {
+        let src = r#"
+fn lambda_with_or_body(a: Bool, b: Bool) -> Fn() -> Bool { || a || b }
+fn or_with_lambda_rhs(a: Bool) -> Bool { a || || true }
+fn spaced_empty_lambda() -> Fn() -> Int { | | 7 }
+fn mixed_param_types() -> Fn(Int, Int) -> Int { |x: Int, y| x + y }
+fn pipe_into_lambda(x: Int) -> Int { x |> |y| y + 1 }
+fn or_then_pipe(a: Bool, b: Bool) -> Bool { a || b |> finalize }
+"#;
+        assert_eq!(validate_p1_zero_overload_surface(src), Ok(()));
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        assert_eq!(cst.items.len(), 6);
+
+        // `|| a || b`: prefix `||` starts lambda whose body is infix `a || b`.
+        let CstItem::Fn(f0) = &cst.items[0] else {
+            panic!("expected fn 0");
+        };
+        assert!(matches!(
+            f0.body.stmts.last(),
+            Some(Stmt::Expr(Expr::Lambda { params, body, .. }))
+                if params.is_empty()
+                    && matches!(body.as_ref(), Expr::Binary { op: BinaryOp::Or, .. })
+        ));
+
+        // `a || || true`: first `||` is infix OR, second `||` is prefix zero-arg lambda.
+        let CstItem::Fn(f1) = &cst.items[1] else {
+            panic!("expected fn 1");
+        };
+        assert!(matches!(
+            f1.body.stmts.last(),
+            Some(Stmt::Expr(Expr::Binary {
+                op: BinaryOp::Or,
+                rhs,
+                ..
+            })) if matches!(rhs.as_ref(), Expr::Lambda { params, .. } if params.is_empty())
+        ));
+
+        // `| | 7`: space-separated empty parameter list parses as zero-arg lambda.
+        let CstItem::Fn(f2) = &cst.items[2] else {
+            panic!("expected fn 2");
+        };
+        assert!(matches!(
+            f2.body.stmts.last(),
+            Some(Stmt::Expr(Expr::Lambda { params, .. })) if params.is_empty()
+        ));
+
+        // `|x: Int, y| x + y`: mixed typed and untyped parameters.
+        let CstItem::Fn(f3) = &cst.items[3] else {
+            panic!("expected fn 3");
+        };
+        let Some(Stmt::Expr(Expr::Lambda { params, .. })) = f3.body.stmts.last() else {
+            panic!("expected lambda in fn 3");
+        };
+        assert_eq!(params.len(), 2);
+        assert!(params[0].ty.is_some());
+        assert!(params[1].ty.is_none());
+
+        // `x |> |y| y + 1`: pipeline into lambda produces IndirectCall with `x` argument.
+        let CstItem::Fn(f4) = &cst.items[4] else {
+            panic!("expected fn 4");
+        };
+        assert!(matches!(
+            f4.body.stmts.last(),
+            Some(Stmt::Expr(Expr::IndirectCall { callee, args, .. }))
+                if matches!(callee.as_ref(), Expr::Lambda { .. }) && args.len() == 1
+        ));
+
+        // `a || b |> finalize`: infix `||` and infix `|>` compose without ambiguity.
+        let CstItem::Fn(f5) = &cst.items[5] else {
+            panic!("expected fn 5");
+        };
+        assert!(matches!(
+            f5.body.stmts.last(),
+            Some(Stmt::Expr(Expr::Call { callee, args, .. }))
+                if callee == "finalize"
+                    && matches!(
+                        args.first(),
+                        Some(CallArg::Positional(Expr::Binary { op: BinaryOp::Or, .. }))
+                    )
+        ));
+    }
+
+    #[test]
+    fn rejects_negative_malformed_pipe_and_lambda_forms() {
+        let cases = [
+            ("prefix `||` missing body", "fn bad() -> Int { || }"),
+            (
+                "parameterized lambda missing closing `|`",
+                "fn bad() -> Int { |x: Int x + 1 }",
+            ),
+            ("infix `||` missing rhs", "fn bad(a: Bool) -> Bool { a || }"),
+            (
+                "bare infix `|` without `>`",
+                "fn bad(a: Int, b: Int) -> Int { a | b }",
+            ),
+            (
+                "whitespace-split pipeline `| >`",
+                "fn bad(x: Int) -> Int { x | > f }",
+            ),
+            (
+                "lambda parameter colon missing type",
+                "fn bad() -> Int { |x:| x }",
+            ),
+        ];
+
+        for (label, src) in cases {
+            let lex_out = lex(src);
+            let cst = parse(&lex_out.tokens);
+            assert!(
+                !cst.diagnostics.is_empty(),
+                "expected syntax diagnostic for negative case `{label}`, got clean CST: {:?}",
+                cst.items
+            );
+        }
+    }
+
+    #[test]
+    fn preserves_inline_invariant_by_path_span() {
+        let src = r#"
+type Positive(v: Int) {
+    always v >= 0 by proofs.nonneg
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        let Some(CstItem::Type(decl)) = cst.items.first() else {
+            panic!("expected Positive type");
+        };
+        assert_eq!(decl.invariants.len(), 1);
+        let inv = &decl.invariants[0];
+        assert_eq!(inv.kind, InvariantKind::Always);
+        assert_eq!(inv.proof_by.as_deref(), Some("proofs.nonneg"));
+        let slice = &src[inv.span.start as usize..inv.span.end as usize];
+        assert_eq!(slice, "always v >= 0 by proofs.nonneg");
+    }
+
+    #[test]
+    fn parses_showcase_01_logfmt_cli_losslessly_with_all_payloads_invariants_and_spans() {
+        let src = include_str!("../../../../../examples/showcase/01_logfmt_cli/src/main.gift");
+        assert_eq!(validate_p1_zero_overload_surface(src), Ok(()));
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+
+        let find_type = |name: &str| {
+            cst.items
+                .iter()
+                .find_map(|item| match item {
+                    CstItem::Type(t) if t.name == name => Some(t),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing type `{name}` in 01_logfmt_cli"))
+        };
+
+        // Lines 26-30: enum `LogCliError` with all 4 named-payload variants.
+        let cli_err = find_type("LogCliError");
+        assert_eq!(cli_err.span.line, 26);
+        assert!(cli_err.span.end > cli_err.span.start);
+        assert_eq!(
+            cli_err.variants,
+            vec![
+                "InvalidSourcePath".to_string(),
+                "MalformedJsonLine".to_string(),
+                "CsvColumnMismatch".to_string(),
+                "ConsoleIoFailed".to_string(),
+            ]
+        );
+        assert_eq!(
+            cli_err.variant_payloads,
+            vec![
+                ("InvalidSourcePath".to_string(), vec!["detail: Text".to_string()]),
+                (
+                    "MalformedJsonLine".to_string(),
+                    vec!["line_no: Int".to_string(), "depth: Int".to_string()],
+                ),
+                (
+                    "CsvColumnMismatch".to_string(),
+                    vec!["expected: Int".to_string(), "actual: Int".to_string()],
+                ),
+                ("ConsoleIoFailed".to_string(), vec!["detail: Text".to_string()]),
+            ]
+        );
+
+        // Lines 32-43: record `LogRecord` with 5 fields and 4 `always`/`never` invariants.
+        let log_record = find_type("LogRecord");
+        assert_eq!(log_record.span.line, 32);
+        assert_eq!(
+            log_record.fields,
+            vec![
+                ("timestamp_ms".to_string(), "Int".to_string()),
+                ("level".to_string(), "LogLevel".to_string()),
+                ("service".to_string(), "Text".to_string()),
+                ("status_code".to_string(), "Int".to_string()),
+                ("latency_ms".to_string(), "Int".to_string()),
+            ]
+        );
+        assert_eq!(log_record.invariants.len(), 4);
+        assert_eq!(log_record.invariants[0].kind, InvariantKind::Always);
+        assert_eq!(log_record.invariants[0].span.line, 39);
+        assert_eq!(log_record.invariants[1].kind, InvariantKind::Always);
+        assert_eq!(log_record.invariants[1].span.line, 40);
+        assert_eq!(log_record.invariants[2].kind, InvariantKind::Always);
+        assert_eq!(log_record.invariants[2].span.line, 41);
+        assert_eq!(log_record.invariants[3].kind, InvariantKind::Never);
+        assert_eq!(log_record.invariants[3].span.line, 42);
+        assert!(matches!(
+            log_record.invariants[3].predicate,
+            Expr::Binary {
+                op: BinaryOp::Or,
+                ..
+            }
+        ));
+        for inv in &log_record.invariants {
+            assert!(inv.span.end > inv.span.start);
+        }
+
+        // Lines 45-56: record `CsvExportSummary` with 5 fields and 4 `always`/`never` invariants.
+        let summary = find_type("CsvExportSummary");
+        assert_eq!(summary.span.line, 45);
+        assert_eq!(
+            summary.fields,
+            vec![
+                ("source_path".to_string(), "Text".to_string()),
+                ("rows_read".to_string(), "Int".to_string()),
+                ("rows_emitted".to_string(), "Int".to_string()),
+                ("error_rows".to_string(), "Int".to_string()),
+                ("csv_columns".to_string(), "Int".to_string()),
+            ]
+        );
+        assert_eq!(summary.invariants.len(), 4);
+        assert_eq!(summary.invariants[0].kind, InvariantKind::Always);
+        assert_eq!(summary.invariants[0].span.line, 52);
+        assert_eq!(summary.invariants[1].kind, InvariantKind::Always);
+        assert_eq!(summary.invariants[1].span.line, 53);
+        assert_eq!(summary.invariants[2].kind, InvariantKind::Always);
+        assert_eq!(summary.invariants[2].span.line, 54);
+        assert_eq!(summary.invariants[3].kind, InvariantKind::Never);
+        assert_eq!(summary.invariants[3].span.line, 55);
+        assert!(matches!(
+            summary.invariants[3].predicate,
+            Expr::Binary {
+                op: BinaryOp::Or,
+                ..
+            }
+        ));
+        for inv in &summary.invariants {
+            assert!(inv.span.end > inv.span.start);
+        }
+
+        // Verify construction sites in `run_log_pipeline` preserve all 5 named args and spans.
+        let pipeline = cst
+            .items
+            .iter()
+            .find_map(|item| match item {
+                CstItem::Fn(f) if f.name == "run_log_pipeline" => Some(f),
+                _ => None,
+            })
+            .expect("missing `run_log_pipeline` fn in 01_logfmt_cli");
+        let log_record_constructs = pipeline
+            .body
+            .stmts
+            .iter()
+            .filter(|stmt| {
+                matches!(
+                    stmt,
+                    Stmt::Bind(b)
+                        if matches!(
+                            &b.value,
+                            Expr::Construct { type_name, args, span }
+                                if type_name == "LogRecord"
+                                    && args.len() == 5
+                                    && span.end > span.start
+                        )
+                )
+            })
+            .count();
+        assert_eq!(log_record_constructs, 2);
+
+        assert!(matches!(
+            pipeline.body.stmts.last(),
+            Some(Stmt::Expr(Expr::Construct {
+                type_name,
+                args,
+                ..
+            })) if type_name == "Ok"
+                && matches!(
+                    args.first(),
+                    Some(CallArg::Positional(Expr::Construct {
+                        type_name: inner_name,
+                        args: inner_args,
+                        span: inner_span,
+                    })) if inner_name == "CsvExportSummary"
+                        && inner_args.len() == 5
+                        && inner_span.end > inner_span.start
+                )
+        ));
+    }
+}

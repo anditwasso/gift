@@ -1005,3 +1005,5 @@ pub mod schema_lens;
 // E-09 / SPEC-M5 1,000-seed deterministic simulation testing (DST) harness
 #[path = "distributed/dst_1000_harness.rs"]
 pub mod dst_1000_harness;
+#[path = "distributed/wal_recovery.rs"]
+pub mod wal_recovery;

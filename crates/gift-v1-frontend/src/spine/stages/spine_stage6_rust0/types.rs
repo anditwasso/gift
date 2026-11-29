@@ -5,7 +5,7 @@
 
 use super::LowerState;
 use super::analysis::validate_ident;
-use crate::{BinOp, EnumDecl, Expr, Program, RecordDecl, Type};
+use crate::{BinOp, Block, EnumDecl, Expr, Program, RecordDecl, Stmt, Type};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -411,11 +411,19 @@ pub(super) fn lower_type(ty: &Type) -> Result<String, String> {
                 ))
             }
             "Outcome" | "Result" => {
-                if args.is_empty() {
-                    return Err(format!("generic type `{name}` requires type arguments"));
+                if args.len() != 2 {
+                    return Err(format!(
+                        "generic type `{name}` requires 2 type arguments, got {}",
+                        args.len()
+                    ));
                 }
-                let lowered = lower_type_args(args)?;
-                Ok(format!("Result<{}>", lowered.join(", ")))
+                let ok_ty = lower_type(&args[0])?;
+                let err_ty = lower_type(&args[1])?;
+                if err_ty.starts_with("GiftFailure<") && err_ty.ends_with('>') {
+                    Ok(format!("Result<{ok_ty}, {err_ty}>"))
+                } else {
+                    Ok(format!("Result<{ok_ty}, GiftFailure<{err_ty}>>"))
+                }
             }
             other => {
                 validate_ident(other, "generic type")?;
@@ -435,6 +443,135 @@ fn lower_type_args(args: &[Type]) -> Result<Vec<String>, String> {
         out.push(lower_type(arg)?);
     }
     Ok(out)
+}
+
+/// Returns `true` if `ty` references `Outcome<T, E>` or `Result<T, E>`, which lower to
+/// `Result<T, GiftFailure<E>>` and therefore require `GiftFault` / `GiftFailure<E>` in scope.
+pub(super) fn type_uses_gift_failure(ty: &Type) -> bool {
+    match ty {
+        Type::Int | Type::Bool => false,
+        Type::Named(name) => name == "GiftFailure" || name == "GiftFault",
+        Type::Generic { name, args } => {
+            matches!(name.as_str(), "Outcome" | "Result" | "GiftFailure")
+                || args.iter().any(type_uses_gift_failure)
+        }
+    }
+}
+
+fn block_types_use_gift_failure(block: &Block) -> bool {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let { ty, value, .. } | Stmt::Var { ty, value, .. } => {
+                if ty.as_ref().is_some_and(type_uses_gift_failure)
+                    || expr_types_use_gift_failure(value)
+                {
+                    return true;
+                }
+            }
+            Stmt::Assign { value, .. } | Stmt::Return { value, .. } => {
+                if expr_types_use_gift_failure(value) {
+                    return true;
+                }
+            }
+            Stmt::For {
+                start, end, body, ..
+            } => {
+                if expr_types_use_gift_failure(start)
+                    || expr_types_use_gift_failure(end)
+                    || block_types_use_gift_failure(body)
+                {
+                    return true;
+                }
+            }
+            Stmt::Expr { expr, .. } => {
+                if expr_types_use_gift_failure(expr) {
+                    return true;
+                }
+            }
+        }
+    }
+    block
+        .tail
+        .as_deref()
+        .is_some_and(expr_types_use_gift_failure)
+}
+
+fn expr_types_use_gift_failure(expr: &Expr) -> bool {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => false,
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
+            expr_types_use_gift_failure(inner)
+        }
+        Expr::BinOp { lhs, rhs, .. } => {
+            expr_types_use_gift_failure(lhs) || expr_types_use_gift_failure(rhs)
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            expr_types_use_gift_failure(cond)
+                || expr_types_use_gift_failure(then_expr)
+                || expr_types_use_gift_failure(else_expr)
+        }
+        Expr::Call { args, .. } | Expr::Perform { args, .. } => {
+            args.iter().any(expr_types_use_gift_failure)
+        }
+        Expr::RecordLit { fields, .. } => fields
+            .iter()
+            .any(|(_, fexpr)| expr_types_use_gift_failure(fexpr)),
+        Expr::Match { scrutinee, arms } => {
+            expr_types_use_gift_failure(scrutinee)
+                || arms
+                    .iter()
+                    .any(|arm| expr_types_use_gift_failure(&arm.body))
+        }
+        Expr::Block(block) => block_types_use_gift_failure(block),
+    }
+}
+
+/// Returns `true` if any declaration or annotation in `program` references `Outcome<T, E>` /
+/// `Result<T, E>` so `GiftFault` and `GiftFailure<E>` are emitted on demand in the crate preamble.
+pub(super) fn program_uses_gift_failure(program: &Program) -> bool {
+    for rec in &program.records {
+        if rec.fields.iter().any(|f| type_uses_gift_failure(&f.ty)) {
+            return true;
+        }
+    }
+    for eff in &program.effects {
+        for op in &eff.ops {
+            if type_uses_gift_failure(&op.ret_ty)
+                || op.params.iter().any(|p| type_uses_gift_failure(&p.ty))
+            {
+                return true;
+            }
+        }
+    }
+    for func in &program.functions {
+        if type_uses_gift_failure(&func.ret_ty)
+            || func.params.iter().any(|p| type_uses_gift_failure(&p.ty))
+            || block_types_use_gift_failure(&func.body)
+        {
+            return true;
+        }
+    }
+    for design in &program.designs {
+        if design.states.iter().any(|s| type_uses_gift_failure(&s.ty))
+            || design
+                .transitions
+                .iter()
+                .any(|t| !t.param_name.is_empty() && type_uses_gift_failure(&t.param_ty))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 pub(super) fn infer_expr_decimal_scale(expr: &Expr, state: &LowerState) -> Option<u8> {

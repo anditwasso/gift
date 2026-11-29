@@ -696,9 +696,11 @@ pub(super) fn lower_p1_type_str(raw: &str) -> Result<String, String> {
                 }
                 Ok("i128".to_owned())
             }
-            "Outcome" | "Result" if lowered_args.len() == 2 => {
-                Ok(format!("Result<{}, {}>", lowered_args[0], lowered_args[1]))
-            }
+            "Outcome" | "Result" if lowered_args.len() == 2 => Ok(format!(
+                "Result<{}, {}>",
+                lowered_args[0],
+                wrap_gift_failure_ty(&lowered_args[1])
+            )),
             "Option" | "Maybe" if lowered_args.len() == 1 => {
                 Ok(format!("Option<{}>", lowered_args[0]))
             }

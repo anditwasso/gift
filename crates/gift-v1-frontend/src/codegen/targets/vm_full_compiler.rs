@@ -1092,6 +1092,11 @@ pub(crate) fn exec_vm_with_effects_counted(
                     }
                 }
                 args.reverse();
+                let var_fuel = std_intrinsic_var_fuel(module, func, &args);
+                match fuel_used.checked_add(var_fuel) {
+                    Some(next) if next <= fuel_limit => fuel_used = next,
+                    _ => return VmExecResult::OutOfFuel,
+                }
                 match execute_std_intrinsic(module, func, &args) {
                     Ok(res) => {
                         stack.push(res);
@@ -1252,6 +1257,47 @@ fn is_rfc9839_assignable_scalar_pure(cp: i128) -> bool {
 /// Executes a pure, deterministic `std.<mod>.<fn>` intrinsic in the Gift VM.
 ///
 /// Fuel is accounted for by the VM loop via [`op_fuel_cost`] before invocation.
+fn vm_val_to_std_val(val: &VmVal) -> gift_vm::stdlib::StdVal {
+    match val {
+        VmVal::Int(v) => gift_vm::stdlib::StdVal::Int(*v),
+        VmVal::Bool(b) => gift_vm::stdlib::StdVal::Bool(*b),
+        VmVal::Str(s) => gift_vm::stdlib::StdVal::Str(s.clone()),
+        VmVal::Record(map) => gift_vm::stdlib::StdVal::Record(
+            map.iter()
+                .map(|(k, v)| (k.clone(), vm_val_to_std_val(v)))
+                .collect(),
+        ),
+        VmVal::Enum { tag, payload } => gift_vm::stdlib::StdVal::Enum {
+            tag: *tag,
+            payload: *payload,
+        },
+    }
+}
+
+fn std_val_to_vm_val(val: gift_vm::stdlib::StdVal) -> VmVal {
+    match val {
+        gift_vm::stdlib::StdVal::Int(v) => VmVal::Int(v),
+        gift_vm::stdlib::StdVal::Bool(b) => VmVal::Bool(b),
+        gift_vm::stdlib::StdVal::Str(s) => VmVal::Str(s),
+        gift_vm::stdlib::StdVal::Record(map) => VmVal::Record(
+            map.into_iter()
+                .map(|(k, v)| (k, std_val_to_vm_val(v)))
+                .collect(),
+        ),
+        gift_vm::stdlib::StdVal::Enum { tag, payload } => VmVal::Enum { tag, payload },
+    }
+}
+
+/// Computes variable-length fuel (`var_fuel`) for a `std.<module>.<func>` call,
+/// complementing the fixed `base_fuel = 2 + arity` charged by [`op_fuel_cost`].
+pub fn std_intrinsic_var_fuel(module: &str, func: &str, args: &[VmVal]) -> u64 {
+    if !gift_vm::stdlib::is_implemented_std_module(module) {
+        return 0;
+    }
+    let std_args: Vec<gift_vm::stdlib::StdVal> = args.iter().map(vm_val_to_std_val).collect();
+    gift_vm::stdlib::std_var_fuel(module, func, &std_args)
+}
+
 pub fn execute_std_intrinsic(module: &str, func: &str, args: &[VmVal]) -> Result<VmVal, String> {
     match (module, func) {
         // ---- std.datetime ----
@@ -1697,8 +1743,22 @@ pub fn execute_std_intrinsic(module: &str, func: &str, args: &[VmVal]) -> Result
             Ok(VmVal::Record(rec))
         }
 
-        // ---- Registered RustCrateIntrinsic without a verified VM implementation ----
+        // ---- Unified gift_vm::stdlib StdBinding table (19 RustCrateIntrinsic modules) ----
         _ => {
+            if gift_vm::stdlib::is_implemented_std_module(module) {
+                let std_args: Vec<gift_vm::stdlib::StdVal> =
+                    args.iter().map(vm_val_to_std_val).collect();
+                match gift_vm::stdlib::execute_std_binding(module, func, &std_args) {
+                    Ok((val, _fuel)) => return Ok(std_val_to_vm_val(val)),
+                    Err(gift_vm::stdlib::StdError::Unimplemented { .. }) => {
+                        return Err(format!(
+                            "{}: `{module}.{func}` is registered as a RustCrateIntrinsic but has no verified Gift VM implementation",
+                            crate::diagnostic_catalog_ssot::ERR_E_VM_STD_UNIMPLEMENTED
+                        ));
+                    }
+                    Err(err) => return Err(err.to_string()),
+                }
+            }
             if let Some(binding) =
                 crate::std_prelude_registry::std_bindings::lookup_std_binding(module)
                 && binding.kind
@@ -2292,5 +2352,57 @@ mod tests {
             unimplemented.starts_with(crate::diagnostic_catalog_ssot::ERR_E_VM_STD_UNIMPLEMENTED)
         );
         assert!(execute_std_intrinsic("std.nonexistent", "foo", &[]).is_err());
+    }
+
+    #[test]
+    fn test_vm_full_compiler_delegates_19_std_modules_with_var_fuel() {
+        let payload = r#"{"b":2,"a":1}"#;
+        let mut b = ProgramBuilder::new();
+        b.emit(VmOp::LoadStr(payload.to_string()));
+        b.emit(VmOp::CallStdIntrinsic {
+            module: "std.json".to_string(),
+            func: "canonicalize".to_string(),
+            arity: 1,
+        });
+        b.emit(VmOp::Halt);
+        let prog = b.build();
+        let var_fuel = std_intrinsic_var_fuel(
+            "std.json",
+            "canonicalize",
+            &[VmVal::Str(payload.to_string())],
+        );
+        assert!(var_fuel >= 1);
+        assert_eq!(exec_vm(&prog, prog.wcf_upper), VmExecResult::OutOfFuel);
+        assert_eq!(
+            exec_vm(&prog, prog.wcf_upper + var_fuel),
+            VmExecResult::Ok {
+                value: VmVal::Str(r#"{"a":1,"b":2}"#.to_string()),
+                fuel_used: prog.wcf_upper + var_fuel,
+            }
+        );
+
+        assert_eq!(
+            execute_std_intrinsic(
+                "std.float",
+                "canonicalize_bits",
+                &[VmVal::Int(i128::from(0xfff8_0000_0000_0042_u64))]
+            ),
+            Ok(VmVal::Int(i128::from(gift_vm::stdlib::CANONICAL_NAN_BITS)))
+        );
+        assert_eq!(
+            execute_std_intrinsic("std.decimal", "_pow10", &[VmVal::Int(4)]),
+            Ok(VmVal::Int(10_000))
+        );
+        assert!(
+            execute_std_intrinsic(
+                "std.path",
+                "normalize_path",
+                &[VmVal::Str("a/../secret".to_string())]
+            )
+            .is_err()
+        );
+        let host_err = execute_std_intrinsic("std.cps", "persist_verified_cps", &[])
+            .expect_err("host capability must fail closed");
+        assert!(host_err.starts_with(gift_vm::stdlib::ERR_E_VM_STD_HOST_CAPABILITY_DENIED));
     }
 }

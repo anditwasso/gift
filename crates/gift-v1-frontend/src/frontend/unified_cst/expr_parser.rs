@@ -21,8 +21,16 @@ impl<'a> Parser<'a> {
         }
         let mut lhs = self.parse_logic_or();
         while let Some(cur) = lhs {
-            if self.peek_kind() == TokenKind::Pipe
-                && self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(TokenKind::Gt)
+            let adjacent_next_kind = self
+                .tokens
+                .get(self.pos + 1)
+                .filter(|next| next.span.start == self.peek().span.end)
+                .map(|next| next.kind);
+            if resolve_ll1_pipe_role(
+                GrammarPosition::InfixExprOp,
+                self.peek_kind(),
+                adjacent_next_kind,
+            ) == Some(PipeTokenRole::PipelineInfix)
             {
                 self.bump();
                 self.bump();
@@ -41,6 +49,11 @@ impl<'a> Parser<'a> {
                             args.insert(0, CallArg::Positional(cur));
                             Some(Expr::Call { callee, args, span })
                         }
+                        Expr::Lambda { .. } => Some(Expr::IndirectCall {
+                            callee: Box::new(rhs),
+                            args: vec![CallArg::Positional(cur)],
+                            span,
+                        }),
                         other => Some(other),
                     };
                 } else {
@@ -58,7 +71,9 @@ impl<'a> Parser<'a> {
 
     pub(super) fn parse_logic_or(&mut self) -> Option<Expr> {
         let mut lhs = self.parse_logic_and()?;
-        while self.peek_kind() == TokenKind::OrOr {
+        while resolve_ll1_pipe_role(GrammarPosition::InfixExprOp, self.peek_kind(), None)
+            == Some(PipeTokenRole::LogicalOrInfix)
+        {
             self.bump();
             let rhs = self.parse_logic_and()?;
             let span = lhs.span().merge(rhs.span());
@@ -477,7 +492,15 @@ impl<'a> Parser<'a> {
             }
             TokenKind::KwWhen => self.parse_when_expr().map(Expr::When),
             TokenKind::KwMatch => self.parse_match_expr().map(Expr::Match),
-            TokenKind::Pipe | TokenKind::OrOr => self.parse_lambda_expr(),
+            kind if matches!(
+                resolve_ll1_pipe_role(GrammarPosition::PrefixExprStart, kind, None),
+                Some(
+                    PipeTokenRole::ZeroArgLambdaPrefix | PipeTokenRole::ParameterizedLambdaPrefix
+                )
+            ) =>
+            {
+                self.parse_lambda_expr()
+            }
             TokenKind::KwDecide => {
                 let tok = self.bump();
                 if self.peek_kind() == TokenKind::LParen && self.peek().span.line == tok.span.line {
@@ -616,32 +639,39 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parses the LL(1) prefix forms `|x: T| expr` and `|| expr`.
-    /// A leading pipe cannot start any other expression in P-1, so lambda
-    /// recognition does not conflict with infix pipeline or boolean operators.
+    /// Parses the LL(1) prefix forms `|x: T| expr`, `|x| expr`, and `|| expr`.
+    /// Contextual prefix-infix disambiguation (`LL1_PIPE_DISAMBIGUATION_TABLE`)
+    /// guarantees zero conflict with infix `||` (logical OR) and infix `|>` (pipeline).
     pub(super) fn parse_lambda_expr(&mut self) -> Option<Expr> {
         let open = self.bump();
         let mut params = Vec::new();
-        let close_span = if open.kind == TokenKind::OrOr {
-            open.span
-        } else {
-            while self.peek_kind() != TokenKind::Pipe && self.peek_kind() != TokenKind::Eof {
-                let (name, name_span) = self.expect_ident("lambda parameter")?;
-                self.expect_token(TokenKind::Colon, "`:`")?;
-                let ty = self.parse_type()?;
-                let span = name_span.merge(ty.span());
-                params.push(LambdaParam {
-                    name,
-                    ty: Some(ty),
-                    span,
-                });
-                if self.peek_kind() == TokenKind::Comma {
-                    self.bump();
-                } else {
-                    break;
+        let close_span = match resolve_ll1_pipe_role(
+            GrammarPosition::PrefixExprStart,
+            open.kind,
+            None,
+        ) {
+            Some(PipeTokenRole::ZeroArgLambdaPrefix) => open.span,
+            Some(PipeTokenRole::ParameterizedLambdaPrefix) => {
+                while self.peek_kind() != TokenKind::Pipe && self.peek_kind() != TokenKind::Eof {
+                    let (name, name_span) = self.expect_ident("lambda parameter")?;
+                    let (ty, span) = if self.peek_kind() == TokenKind::Colon {
+                        self.bump();
+                        let ty = self.parse_type()?;
+                        let span = name_span.merge(ty.span());
+                        (Some(ty), span)
+                    } else {
+                        (None, name_span)
+                    };
+                    params.push(LambdaParam { name, ty, span });
+                    if self.peek_kind() == TokenKind::Comma {
+                        self.bump();
+                    } else {
+                        break;
+                    }
                 }
+                self.expect_token(TokenKind::Pipe, "closing `|`")?.span
             }
-            self.expect_token(TokenKind::Pipe, "closing `|`")?.span
+            _ => return None,
         };
         let body = self.parse_expr()?;
         Some(Expr::Lambda {

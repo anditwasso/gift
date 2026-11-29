@@ -9,11 +9,32 @@ use super::stmt_emit::{
     emit_block_contents, emit_branch_body, emit_indent, emit_owned_return_expr, emit_scaled_operand,
 };
 use super::types::{infer_expr_decimal_scale, lower_type};
-use super::{LowerCtx, LowerState};
+use super::{ERR_E_CGN_ARITH_UNPROVEN, LowerCtx, LowerState};
 use crate::std_prelude_registry::extract_std_exports;
 use crate::std_prelude_registry::std_bindings::{StdBindingKind, lookup_std_binding};
 use crate::{BinOp, Expr};
 use std::fmt::Write as _;
+
+fn emit_checked_arith_suffix(
+    op_label: &str,
+    fault_variant: &str,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    if !ctx.fn_returns_result {
+        return Err(format!(
+            "{ERR_E_CGN_ARITH_UNPROVEN}: unproven `{op_label}` in non-fallible function `{}` requires either a proven range or an `Outcome<T, E>` / `Result<T, E>` failure channel",
+            ctx.fn_name
+        ));
+    }
+    state.needs_gift_failure = true;
+    let _ = write!(
+        out,
+        ".ok_or(GiftFailure::Numeric(GiftFault::{fault_variant}))?"
+    );
+    Ok(())
+}
 
 fn is_none_sentinel(expr: &Expr) -> bool {
     match expr {
@@ -229,7 +250,8 @@ pub(super) fn emit_expr(
         }
         Expr::UnaryNeg(inner) => {
             emit_operand(inner, indent, ctx, state, out)?;
-            out.push_str(".checked_neg().expect(\"gift checked_neg overflow\")");
+            out.push_str(".checked_neg()");
+            emit_checked_arith_suffix("checked_neg", "Overflow", ctx, state, out)?;
         }
         Expr::UnaryNot(inner) => {
             out.push('!');
@@ -280,7 +302,8 @@ pub(super) fn emit_expr(
                         state,
                         out,
                     )?;
-                    out.push_str(").expect(\"gift checked_add overflow\")");
+                    out.push(')');
+                    emit_checked_arith_suffix("checked_add", "Overflow", ctx, state, out)?;
                 }
                 BinOp::CheckedSub => {
                     emit_scaled_operand(
@@ -304,25 +327,29 @@ pub(super) fn emit_expr(
                         state,
                         out,
                     )?;
-                    out.push_str(").expect(\"gift checked_sub overflow\")");
+                    out.push(')');
+                    emit_checked_arith_suffix("checked_sub", "Overflow", ctx, state, out)?;
                 }
                 BinOp::CheckedMul => {
                     emit_operand(lhs, indent, ctx, state, out)?;
                     out.push_str(".checked_mul(");
                     emit_expr(rhs, indent, ctx, state, out)?;
-                    out.push_str(").expect(\"gift checked_mul overflow\")");
+                    out.push(')');
+                    emit_checked_arith_suffix("checked_mul", "Overflow", ctx, state, out)?;
                 }
                 BinOp::CheckedDiv => {
                     emit_operand(lhs, indent, ctx, state, out)?;
                     out.push_str(".checked_div(");
                     emit_expr(rhs, indent, ctx, state, out)?;
-                    out.push_str(").expect(\"gift checked_div overflow\")");
+                    out.push(')');
+                    emit_checked_arith_suffix("checked_div", "DivisionByZero", ctx, state, out)?;
                 }
                 BinOp::CheckedMod => {
                     emit_operand(lhs, indent, ctx, state, out)?;
                     out.push_str(".checked_rem(");
                     emit_expr(rhs, indent, ctx, state, out)?;
-                    out.push_str(").expect(\"gift checked_mod overflow\")");
+                    out.push(')');
+                    emit_checked_arith_suffix("checked_mod", "DivisionByZero", ctx, state, out)?;
                 }
                 BinOp::Add => {
                     emit_scaled_operand(
@@ -346,7 +373,8 @@ pub(super) fn emit_expr(
                         state,
                         out,
                     )?;
-                    out.push_str(").expect(\"gift add overflow\")");
+                    out.push(')');
+                    emit_checked_arith_suffix("add", "Overflow", ctx, state, out)?;
                 }
                 BinOp::Sub => {
                     emit_scaled_operand(
@@ -370,13 +398,15 @@ pub(super) fn emit_expr(
                         state,
                         out,
                     )?;
-                    out.push_str(").expect(\"gift sub overflow\")");
+                    out.push(')');
+                    emit_checked_arith_suffix("sub", "Overflow", ctx, state, out)?;
                 }
                 BinOp::Mul => {
                     emit_operand(lhs, indent, ctx, state, out)?;
                     out.push_str(".checked_mul(");
                     emit_expr(rhs, indent, ctx, state, out)?;
-                    out.push_str(").expect(\"gift mul overflow\")");
+                    out.push(')');
+                    emit_checked_arith_suffix("mul", "Overflow", ctx, state, out)?;
                 }
                 BinOp::Eq => emit_cmp_binop(
                     " == ",
@@ -508,16 +538,17 @@ pub(super) fn emit_expr(
                 out.push(')');
                 return Ok(());
             }
-            if name == "Outcome::Fail" || name == "Fail" {
+            if name == "Outcome::Fail" || name == "Fail" || name == "Err" {
                 if args.len() != 1 {
                     return Err(format!(
                         "Outcome::Fail expects one argument, got {}",
                         args.len()
                     ));
                 }
-                out.push_str("Err(");
+                state.needs_gift_failure = true;
+                out.push_str("Err(GiftFailure::Domain(");
                 emit_outcome_error_value(&args[0], indent, ctx, state, out)?;
-                out.push(')');
+                out.push_str("))");
                 return Ok(());
             }
             // HIR-07 / D4 LOCK (EXPLICIT_HUMAN_CHOICE):
@@ -623,16 +654,17 @@ pub(super) fn emit_expr(
                 out.push(')');
                 return Ok(());
             }
-            if type_name == "Outcome::Fail" || type_name == "Fail" {
+            if type_name == "Outcome::Fail" || type_name == "Fail" || type_name == "Err" {
                 if fields.len() != 1 {
                     return Err(format!(
                         "Outcome::Fail expects one field, got {}",
                         fields.len()
                     ));
                 }
-                out.push_str("Err(");
+                state.needs_gift_failure = true;
+                out.push_str("Err(GiftFailure::Domain(");
                 emit_outcome_error_value(&fields[0].1, indent, ctx, state, out)?;
-                out.push(')');
+                out.push_str("))");
                 return Ok(());
             }
             validate_ident(type_name, "record literal")?;

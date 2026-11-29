@@ -8,24 +8,28 @@ use super::expr_emit::{
     emit_expr, emit_operand, extract_option_none_guard_var, extract_option_some_guard_var,
 };
 use super::types::{infer_expr_decimal_scale, lower_type};
-use super::{LowerCtx, LowerState};
+use super::{ERR_E_CGN_ARITH_UNPROVEN, LowerCtx, LowerState};
 use crate::{Block, Expr, Stmt};
 use std::fmt::Write as _;
 
 /// Returns `true` when `expr` already evaluates to a `Result` constructor (`Ok(...)` / `Err(...)`)
-/// so D4 implicit tail/return `Ok(...)` wrapping never double-wraps a `Result`.
-fn is_already_result_expr(expr: &Expr) -> bool {
+/// or calls a fallible function returning `Result<T, GiftFailure<E>>` so D4 implicit tail/return
+/// `Ok(...)` wrapping never double-wraps a `Result`.
+fn is_already_result_expr(expr: &Expr, ctx: &LowerCtx<'_>) -> bool {
     match expr {
         Expr::Call { name, .. } => {
             matches!(
                 name.as_str(),
-                "Ok" | "Err" | "Outcome::Ok" | "Outcome::Fail"
-            )
+                "Ok" | "Err" | "Fail" | "Outcome::Ok" | "Outcome::Fail"
+            ) || ctx
+                .fn_sigs
+                .get(name.as_str())
+                .is_some_and(|sig| sig.returns_result)
         }
         Expr::RecordLit { type_name, .. } => {
             matches!(
                 type_name.as_str(),
-                "Ok" | "Err" | "Outcome::Ok" | "Outcome::Fail"
+                "Ok" | "Err" | "Fail" | "Outcome::Ok" | "Outcome::Fail"
             )
         }
         Expr::EnumVariant { enum_name, variant } => {
@@ -38,11 +42,17 @@ fn is_already_result_expr(expr: &Expr) -> bool {
             then_expr,
             else_expr,
             ..
-        } => is_already_result_expr(then_expr) && is_already_result_expr(else_expr),
+        } => is_already_result_expr(then_expr, ctx) && is_already_result_expr(else_expr, ctx),
         Expr::Match { arms, .. } => {
-            !arms.is_empty() && arms.iter().all(|arm| is_already_result_expr(&arm.body))
+            !arms.is_empty()
+                && arms
+                    .iter()
+                    .all(|arm| is_already_result_expr(&arm.body, ctx))
         }
-        Expr::Block(block) => block.tail.as_deref().is_some_and(is_already_result_expr),
+        Expr::Block(block) => block
+            .tail
+            .as_deref()
+            .is_some_and(|tail| is_already_result_expr(tail, ctx)),
         _ => false,
     }
 }
@@ -58,7 +68,7 @@ fn emit_result_wrapped_return_expr(
     state: &mut LowerState,
     out: &mut String,
 ) -> Result<(), String> {
-    if ctx.fn_returns_result && !is_already_result_expr(expr) {
+    if ctx.fn_returns_result && !is_already_result_expr(expr, ctx) {
         out.push_str("Ok(");
         emit_owned_return_expr(expr, indent, expect_string, ctx, state, out)?;
         out.push(')');
@@ -455,8 +465,9 @@ pub(super) fn emit_owned_return_expr(
     }
 }
 
-/// Emits a binary arithmetic operand, applying `gift_decimal_rescale` if its decimal scale
-/// is smaller than `target_scale`.
+/// Emits a binary arithmetic operand, applying panic-free `gift_decimal_rescale` if its
+/// decimal scale is smaller than `target_scale`, propagating rescale faults through
+/// `GiftFailure::Numeric(...)` or rejecting non-fallible callers with `E-CGN-ARITH-UNPROVEN`.
 pub(super) fn emit_scaled_operand(
     expr: &Expr,
     expr_scale: Option<u8>,
@@ -470,10 +481,20 @@ pub(super) fn emit_scaled_operand(
     if let (Some(from_s), Some(to_s)) = (expr_scale, target_scale)
         && from_s < to_s
     {
+        if !ctx.fn_returns_result {
+            return Err(format!(
+                "{ERR_E_CGN_ARITH_UNPROVEN}: unproven decimal rescale in non-fallible function `{}` requires an `Outcome<T, E>` / `Result<T, E>` failure channel",
+                ctx.fn_name
+            ));
+        }
         state.needs_decimal_rescale = true;
+        state.needs_gift_failure = true;
         out.push_str("gift_decimal_rescale(");
         emit_expr(expr, indent, ctx, state, out)?;
-        let _ = write!(out, ", {from_s}_u8, {to_s}_u8)");
+        let _ = write!(
+            out,
+            ", {from_s}_u8, {to_s}_u8).map_err(|err| match err {{ DecimalError::ScaleOverflow => GiftFailure::Numeric(GiftFault::Overflow), DecimalError::ArithmeticOverflow => GiftFailure::Numeric(GiftFault::Overflow) }})?"
+        );
         return Ok(());
     }
     if as_receiver {

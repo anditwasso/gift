@@ -6,23 +6,42 @@
 //!
 //! Deterministic, little-endian binary codecs protected by domain-separated SHA-256 digests for:
 //!
-//!   **GFTSPAN1** (`target/gift_spans.bin`): source span table with 32-byte SHA-256 integrity digest.
+//!   **GFTSPAN2** (`target/gift_spans.bin`): canonical source span table with Domain 18 SHA-256 integrity digest
+//!   (plus explicit legacy `GFTSPAN1` inbound compatibility with observable deprecation diagnostics).
 //!
 //!   **GFI1** (`.gift_iface`): 4-hash module interface tuple for incremental early-cutoff decisions.
 //!
 //!   **GFC1**: FlexCert proof envelope framing and header/digest verification.
 
-use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
-/// Magic header for `target/gift_spans.bin` (`GFTSPAN1`).
-pub const GFTSPAN1_MAGIC: &[u8; 8] = b"GFTSPAN1";
+pub use gift_kernel_checker::wire_codecs::{
+    DOMAIN_TAG_GFTSPAN2, GFTSPAN2_FLAG_HAS_DEFSYM, GFTSPAN2_HEADER_LEN, GFTSPAN2_MAGIC,
+    GFTSPAN2_VERSION, GftSpanTable, SpanFileEntry, SpanWireEntry,
+};
+use gift_kernel_checker::wire_codecs::{
+    WireError as KernelWireError, domain_sha256 as kernel_domain_sha256,
+};
+use sha2::{Digest, Sha256};
 
-/// Supported format version for `GFTSPAN1`.
+/// Canonical Domain 18 SHA-256 domain separation tag for `GFTSPAN2` (`GIFT:GFTSPAN2:FILE:V1\0`).
+pub const GFTSPAN2_DIGEST_DOMAIN: &[u8] = DOMAIN_TAG_GFTSPAN2;
+
+/// Diagnostic code emitted when inbound decoding falls back to deprecated legacy `GFTSPAN1`.
+pub const WARN_WIRE_GFTSPAN1_LEGACY: &str = "W-WIRE-GFTSPAN1-LEGACY";
+
+/// Legacy magic header for deprecated `GFTSPAN1` inbound compatibility (`GFTSPAN1`).
+pub const GFTSPAN1_LEGACY_MAGIC: &[u8; 8] = b"GFTSPAN1";
+
+/// Magic header for legacy `GFTSPAN1` (`GFTSPAN1`; retained for inbound compatibility).
+pub const GFTSPAN1_MAGIC: &[u8; 8] = GFTSPAN1_LEGACY_MAGIC;
+
+/// Supported format version for legacy `GFTSPAN1`.
 pub const GFTSPAN1_VERSION: u16 = 1;
 
-/// Fixed serialized byte size of a single [`SpanRecord`] (5 x `u32`).
+/// Fixed serialized byte size of a single legacy `GFTSPAN1` [`SpanRecord`] (5 x `u32`).
 pub const GFTSPAN1_RECORD_SIZE: usize = 20;
 
 /// Magic header for `.gift_iface` (`GFI1`).
@@ -141,10 +160,99 @@ fn read_digest_32(bytes: &[u8], offset: &mut usize) -> Result<[u8; WIRE_DIGEST_S
 }
 
 // ============================================================================
-// GFTSPAN1 (target/gift_spans.bin)
+// GFTSPAN2 (target/gift_spans.bin) + Explicit Legacy GFTSPAN1 Inbound Compat
 // ============================================================================
 
-/// A single source-span entry stored in a `GFTSPAN1` table.
+/// Wire format actually decoded from an inbound span payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpanWireFormat {
+    /// Canonical production `GFTSPAN2` wire contract (Domain 18 SHA-256).
+    GftSpan2,
+    /// Deprecated legacy `GFTSPAN1` wire contract (inbound compatibility only).
+    LegacyGftSpan1,
+}
+
+/// Observable deprecation/legacy diagnostic emitted when an inbound span
+/// payload is decoded via the deprecated `GFTSPAN1` compatibility path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpanWireDiagnostic {
+    pub code: &'static str,
+    pub severity: &'static str,
+    pub message: String,
+}
+
+/// Decoded span payload carrying the detected wire format, normalized [`SpanTable`],
+/// optional full canonical [`GftSpanTable`], and any deprecation diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedSpanPayload {
+    pub format: SpanWireFormat,
+    pub table: SpanTable,
+    pub gftspan2: Option<GftSpanTable>,
+    pub diagnostics: Vec<SpanWireDiagnostic>,
+}
+
+fn map_kernel_wire_error(err: KernelWireError) -> WireError {
+    match err {
+        KernelWireError::InvalidMagic => WireError::BadMagic,
+        KernelWireError::UnsupportedVersion(_) => WireError::UnsupportedVersion,
+        KernelWireError::UnexpectedEof => WireError::TruncatedPayload,
+        KernelWireError::LimitExceeded(_) | KernelWireError::MaxDepthExceeded(_) => {
+            WireError::LengthOverflow
+        }
+        KernelWireError::DigestMismatch
+        | KernelWireError::TrailingBytes(_)
+        | KernelWireError::NonZeroReserved
+        | KernelWireError::LengthMismatch { .. }
+        | KernelWireError::NonCanonicalOrder(_)
+        | KernelWireError::NonCanonicalVarint
+        | KernelWireError::NonContiguousSection
+        | KernelWireError::DuplicateKey
+        | KernelWireError::InvalidUtf8OrNul
+        | KernelWireError::InvalidOpcode(_)
+        | KernelWireError::DevHoleForbiddenInStrictMode
+        | KernelWireError::InvalidDagTopology { .. }
+        | KernelWireError::MissingMandatorySection(_)
+        | KernelWireError::IndexOutOfBounds(_)
+        | KernelWireError::UnsupportedCborFeature(_) => WireError::ChecksumMismatch,
+    }
+}
+
+/// Computes the canonical Domain 18 framed SHA-256 digest used by `GFTSPAN2`
+/// (byte-exact with `gift-kernel-checker` and `lean_rust_golden_vectors.json`).
+pub fn gftspan2_domain18_sha256(payload: &[u8]) -> Result<[u8; WIRE_DIGEST_SIZE], WireError> {
+    kernel_domain_sha256(DOMAIN_TAG_GFTSPAN2, &[(1, payload)]).map_err(map_kernel_wire_error)
+}
+
+/// Encodes a canonical [`GftSpanTable`] into standard `GFTSPAN2` wire bytes
+/// (byte-exact with `gift_kernel_checker::wire_codecs::GftSpanTable::encode`).
+pub fn encode_gftspan2_table(table: &GftSpanTable) -> Result<Vec<u8>, WireError> {
+    table.encode().map_err(map_kernel_wire_error)
+}
+
+/// Strictly decodes and verifies a canonical `GFTSPAN2` binary payload into a [`GftSpanTable`].
+pub fn decode_gftspan2(bytes: &[u8]) -> Result<GftSpanTable, WireError> {
+    GftSpanTable::decode(bytes).map_err(map_kernel_wire_error)
+}
+
+fn span_table_from_gftspan2(gft2: &GftSpanTable) -> SpanTable {
+    let entries = gft2
+        .entries
+        .iter()
+        .map(|entry| SpanRecord {
+            file_id: entry.file_id,
+            start_byte: entry.byte_start,
+            end_byte: entry.byte_end,
+            line: entry.sugar_origin,
+            col: entry.pass_origin,
+        })
+        .collect();
+    SpanTable {
+        version: GFTSPAN2_VERSION,
+        entries,
+    }
+}
+
+/// A single source-span entry stored in a `SpanTable`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SpanRecord {
     pub file_id: u32,
@@ -162,31 +270,92 @@ pub struct SpanTable {
 }
 
 impl SpanTable {
-    /// Creates a new `SpanTable` using the current canonical [`GFTSPAN1_VERSION`].
+    /// Creates a new `SpanTable` using the current canonical [`GFTSPAN2_VERSION`].
     pub fn new(entries: Vec<SpanRecord>) -> Self {
         Self {
-            version: GFTSPAN1_VERSION,
+            version: GFTSPAN2_VERSION,
             entries,
         }
     }
 
-    /// Encodes this span table into the `GFTSPAN1` little-endian binary wire format:
-    /// `magic (8B) || version (u16 LE) || count (u32 LE) || records (20B * count) || sha256 (32B)`.
+    /// Projects this [`SpanTable`] into a canonical [`GftSpanTable`] ready for `GFTSPAN2` encoding.
+    pub fn to_gftspan2_table(&self) -> Result<GftSpanTable, WireError> {
+        let mut unique_file_ids = BTreeSet::new();
+        for record in &self.entries {
+            unique_file_ids.insert(record.file_id);
+        }
+        let files: Vec<SpanFileEntry> = unique_file_ids
+            .into_iter()
+            .map(|file_id| SpanFileEntry {
+                file_id,
+                kind: 0,
+                path: format!("file_{file_id}.gift"),
+            })
+            .collect();
+
+        let mut entries = Vec::with_capacity(self.entries.len());
+        for (idx, record) in self.entries.iter().enumerate() {
+            if record.start_byte > record.end_byte {
+                return Err(WireError::ChecksumMismatch);
+            }
+            let ir_node_id =
+                u64::try_from(idx.saturating_add(1)).map_err(|_| WireError::LengthOverflow)?;
+            entries.push(SpanWireEntry {
+                ir_node_id,
+                file_id: record.file_id,
+                byte_start: record.start_byte,
+                byte_end: record.end_byte,
+                sugar_origin: record.line,
+                pass_origin: record.col,
+                zone: 0,
+                kind: 0,
+                reserved: 0,
+                def_sym_id: 0,
+            });
+        }
+
+        Ok(GftSpanTable {
+            flags: 0,
+            build_hash: [0u8; WIRE_DIGEST_SIZE],
+            files,
+            entries,
+            def_syms: Vec::new(),
+        })
+    }
+
+    /// Encodes this span table into the canonical `GFTSPAN2` binary wire format
+    /// (52B header + file table + 36B span entries + optional `def_syms` + Domain 18 SHA-256).
+    pub fn encode_gftspan2(&self) -> Result<Vec<u8>, WireError> {
+        if self.version != GFTSPAN2_VERSION && self.version != GFTSPAN1_VERSION {
+            return Err(WireError::UnsupportedVersion);
+        }
+        let gft2 = self.to_gftspan2_table()?;
+        encode_gftspan2_table(&gft2)
+    }
+
+    /// Production encoder entrypoint: emits canonical `GFTSPAN2` wire bytes
+    /// (retained under the legacy method name for cross-crate call compatibility).
     pub fn encode_gftspan1(&self) -> Result<Vec<u8>, WireError> {
+        self.encode_gftspan2()
+    }
+
+    /// Explicitly encodes the deprecated legacy `GFTSPAN1` binary wire format
+    /// (for inbound legacy compatibility testing only; production emitters must use `GFTSPAN2`).
+    pub fn encode_gftspan1_legacy(&self) -> Result<Vec<u8>, WireError> {
         let count = u32::try_from(self.entries.len()).map_err(|_| WireError::LengthOverflow)?;
         let records_bytes = self
             .entries
             .len()
             .checked_mul(GFTSPAN1_RECORD_SIZE)
             .ok_or(WireError::LengthOverflow)?;
-        let capacity = GFTSPAN1_MAGIC
+        let capacity = GFTSPAN1_LEGACY_MAGIC
             .len()
             .checked_add(2 + 4 + WIRE_DIGEST_SIZE)
             .and_then(|base| base.checked_add(records_bytes))
             .ok_or(WireError::LengthOverflow)?;
         let mut out = Vec::with_capacity(capacity);
 
-        out.extend_from_slice(GFTSPAN1_MAGIC);
+        out.extend_from_slice(GFTSPAN1_LEGACY_MAGIC);
         out.extend_from_slice(&self.version.to_le_bytes());
         out.extend_from_slice(&count.to_le_bytes());
 
@@ -203,18 +372,71 @@ impl SpanTable {
         Ok(out)
     }
 
-    /// Decodes and verifies a `GFTSPAN1` binary payload into a [`SpanTable`].
+    /// Decodes an inbound span payload (`GFTSPAN2` primary path or explicit legacy `GFTSPAN1`
+    /// compatibility path) along with observable deprecation diagnostics.
+    pub fn decode_gftspan(bytes: &[u8]) -> Result<DecodedSpanPayload, WireError> {
+        decode_gftspan(bytes)
+    }
+
+    /// Strictly decodes a canonical `GFTSPAN2` binary payload into a [`GftSpanTable`].
+    pub fn decode_gftspan2(bytes: &[u8]) -> Result<GftSpanTable, WireError> {
+        decode_gftspan2(bytes)
+    }
+
+    /// Decodes and verifies a `GFTSPAN2` (primary) or legacy `GFTSPAN1` (compatibility)
+    /// binary payload into a [`SpanTable`].
     pub fn decode_gftspan1(bytes: &[u8]) -> Result<SpanTable, WireError> {
         decode_gftspan1(bytes)
     }
 }
 
-/// Decodes and verifies a `GFTSPAN1` binary payload into a [`SpanTable`].
+/// Decodes and verifies an inbound span payload, prioritizing canonical `GFTSPAN2`
+/// and supporting explicit legacy `GFTSPAN1` compatibility with an observable
+/// [`WARN_WIRE_GFTSPAN1_LEGACY`] deprecation diagnostic.
+pub fn decode_gftspan(bytes: &[u8]) -> Result<DecodedSpanPayload, WireError> {
+    let Some(magic) = bytes.get(..GFTSPAN2_MAGIC.len()) else {
+        return Err(WireError::TruncatedPayload);
+    };
+    if magic == GFTSPAN2_MAGIC {
+        let gft2 = decode_gftspan2(bytes)?;
+        let table = span_table_from_gftspan2(&gft2);
+        return Ok(DecodedSpanPayload {
+            format: SpanWireFormat::GftSpan2,
+            table,
+            gftspan2: Some(gft2),
+            diagnostics: Vec::new(),
+        });
+    }
+    if magic == GFTSPAN1_LEGACY_MAGIC {
+        let table = decode_gftspan1_legacy(bytes)?;
+        return Ok(DecodedSpanPayload {
+            format: SpanWireFormat::LegacyGftSpan1,
+            table,
+            gftspan2: None,
+            diagnostics: vec![SpanWireDiagnostic {
+                code: WARN_WIRE_GFTSPAN1_LEGACY,
+                severity: "warning",
+                message: String::from(
+                    "decoded deprecated legacy GFTSPAN1 span payload; producers must emit canonical GFTSPAN2",
+                ),
+            }],
+        });
+    }
+    Err(WireError::BadMagic)
+}
+
+/// Decodes and verifies a `GFTSPAN2` (primary) or legacy `GFTSPAN1` (compatibility)
+/// binary payload into a [`SpanTable`].
 pub fn decode_gftspan1(bytes: &[u8]) -> Result<SpanTable, WireError> {
+    decode_gftspan(bytes).map(|decoded| decoded.table)
+}
+
+/// Decodes and verifies a deprecated legacy `GFTSPAN1` binary payload into a [`SpanTable`].
+pub fn decode_gftspan1_legacy(bytes: &[u8]) -> Result<SpanTable, WireError> {
     let mut offset = 0usize;
 
-    let magic = read_bytes(bytes, &mut offset, GFTSPAN1_MAGIC.len())?;
-    if magic != GFTSPAN1_MAGIC {
+    let magic = read_bytes(bytes, &mut offset, GFTSPAN1_LEGACY_MAGIC.len())?;
+    if magic != GFTSPAN1_LEGACY_MAGIC {
         return Err(WireError::BadMagic);
     }
 
@@ -478,7 +700,7 @@ mod tests {
     }
 
     #[test]
-    fn gftspan1_roundtrip_multiple_records() {
+    fn gftspan2_roundtrip_multiple_records_matches_kernel_checker() {
         let table = SpanTable::new(vec![
             SpanRecord {
                 file_id: 0,
@@ -496,26 +718,77 @@ mod tests {
             },
         ]);
 
-        let encoded = table.encode_gftspan1().expect("GFTSPAN1 should encode");
-        assert_eq!(&encoded[..8], GFTSPAN1_MAGIC);
+        let encoded = table.encode_gftspan2().expect("GFTSPAN2 should encode");
+        assert_eq!(&encoded[..8], GFTSPAN2_MAGIC);
+        assert_eq!(
+            table.encode_gftspan1().expect("production encode_gftspan1 emits GFTSPAN2"),
+            encoded
+        );
 
-        let decoded = decode_gftspan1(&encoded).expect("valid GFTSPAN1 payload should decode");
-        assert_eq!(decoded, table);
+        // Byte-exact parity with gift-kernel-checker's independent GFTSPAN2 decoder.
+        let kernel_decoded =
+            GftSpanTable::decode(&encoded).expect("kernel-checker must decode GFTSPAN2");
+        assert_eq!(kernel_decoded.files.len(), 2);
+        assert_eq!(kernel_decoded.entries.len(), 2);
+
+        let decoded_payload = decode_gftspan(&encoded).expect("GFTSPAN2 should decode");
+        assert_eq!(decoded_payload.format, SpanWireFormat::GftSpan2);
+        assert!(decoded_payload.diagnostics.is_empty());
+        assert_eq!(decoded_payload.gftspan2, Some(kernel_decoded));
+        assert_eq!(decoded_payload.table, table);
         assert_eq!(SpanTable::decode_gftspan1(&encoded), Ok(table));
     }
 
     #[test]
-    fn gftspan1_roundtrip_empty_table() {
+    fn gftspan2_domain18_matches_lean_rust_golden_vector() {
+        let digest = gftspan2_domain18_sha256(b"gift-gftspan2-golden-v1")
+            .expect("Domain 18 digest should succeed");
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            hex,
+            "29b98e1040808aeccdd7d78603105b85098f02ce4acd72edc534d5b35a19380d"
+        );
+    }
+
+    #[test]
+    fn gftspan1_legacy_inbound_decodes_with_observable_deprecation_diagnostic() {
+        let legacy_table = SpanTable {
+            version: GFTSPAN1_VERSION,
+            entries: vec![SpanRecord {
+                file_id: 2,
+                start_byte: 10,
+                end_byte: 45,
+                line: 3,
+                col: 4,
+            }],
+        };
+        let legacy_bytes = legacy_table
+            .encode_gftspan1_legacy()
+            .expect("legacy GFTSPAN1 should encode");
+        assert_eq!(&legacy_bytes[..8], GFTSPAN1_LEGACY_MAGIC);
+
+        let decoded = decode_gftspan(&legacy_bytes).expect("legacy GFTSPAN1 should decode");
+        assert_eq!(decoded.format, SpanWireFormat::LegacyGftSpan1);
+        assert!(decoded.gftspan2.is_none());
+        assert_eq!(decoded.table, legacy_table);
+        assert_eq!(decoded.diagnostics.len(), 1);
+        assert_eq!(decoded.diagnostics[0].code, WARN_WIRE_GFTSPAN1_LEGACY);
+        assert_eq!(decoded.diagnostics[0].severity, "warning");
+    }
+
+    #[test]
+    fn gftspan2_roundtrip_empty_table() {
         let table = SpanTable::new(Vec::new());
         let encoded = table
-            .encode_gftspan1()
-            .expect("empty GFTSPAN1 should encode");
-        let decoded = decode_gftspan1(&encoded).expect("empty GFTSPAN1 table should decode");
+            .encode_gftspan2()
+            .expect("empty GFTSPAN2 should encode");
+        assert_eq!(&encoded[..8], GFTSPAN2_MAGIC);
+        let decoded = decode_gftspan1(&encoded).expect("empty GFTSPAN2 table should decode");
         assert_eq!(decoded, table);
     }
 
     #[test]
-    fn gftspan1_rejects_bad_magic() {
+    fn gftspan2_rejects_bad_magic() {
         let table = SpanTable::new(vec![SpanRecord {
             file_id: 1,
             start_byte: 10,
@@ -523,26 +796,32 @@ mod tests {
             line: 2,
             col: 3,
         }]);
-        let mut encoded = table.encode_gftspan1().expect("GFTSPAN1 should encode");
+        let mut encoded = table.encode_gftspan2().expect("GFTSPAN2 should encode");
         encoded[0] = b'X';
         assert_eq!(decode_gftspan1(&encoded), Err(WireError::BadMagic));
     }
 
     #[test]
-    fn gftspan1_rejects_unsupported_version() {
+    fn gftspan2_rejects_unsupported_version() {
         let table = SpanTable {
             version: 99,
             entries: Vec::new(),
         };
-        let encoded = table.encode_gftspan1().expect("GFTSPAN1 should encode");
         assert_eq!(
-            decode_gftspan1(&encoded),
+            table.encode_gftspan2(),
+            Err(WireError::UnsupportedVersion)
+        );
+        let legacy_bad_ver = table
+            .encode_gftspan1_legacy()
+            .expect("legacy bad-version frame should encode");
+        assert_eq!(
+            decode_gftspan1(&legacy_bad_ver),
             Err(WireError::UnsupportedVersion)
         );
     }
 
     #[test]
-    fn gftspan1_rejects_truncated_and_corrupted_payloads() {
+    fn gftspan2_rejects_truncated_and_corrupted_payloads() {
         let table = SpanTable::new(vec![SpanRecord {
             file_id: 3,
             start_byte: 50,
@@ -550,12 +829,12 @@ mod tests {
             line: 4,
             col: 9,
         }]);
-        let encoded = table.encode_gftspan1().expect("GFTSPAN1 should encode");
+        let encoded = table.encode_gftspan2().expect("GFTSPAN2 should encode");
 
         assert_eq!(decode_gftspan1(&[]), Err(WireError::TruncatedPayload));
         assert_eq!(
             decode_gftspan1(&encoded[..encoded.len() - 1]),
-            Err(WireError::TruncatedPayload)
+            Err(WireError::ChecksumMismatch)
         );
 
         let mut flipped_body = encoded.clone();

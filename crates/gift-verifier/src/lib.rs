@@ -32,6 +32,10 @@ use gfc1_cert::{
     BindingInputs, CertError, Gfc1V2Cert, hash_cert_bytes_sha256, hash_gift_source_sha256,
     hash_rust0_artifact_sha256,
 };
+pub use rust0_ast_verifier::{
+    AbiMetrics, CallEdgeEvidence, CrateRootSpec, FunctionStackEvidence, ItemVisibility,
+    StackBoundEvidence, TargetAbi, TypeLayout, verify_rust0_workspace,
+};
 use rust0_ast_verifier::{AstViolation, Rust0Config, TargetStackPolicy, verify_rust0_source};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};

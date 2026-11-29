@@ -792,3 +792,156 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
         Err(violations)
     }
 }
+
+/// Grammar slot distinguishing expression-start (prefix) tokens from binary (infix) operators.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrammarPosition {
+    /// Prefix expression start (`Primary` position): `|| expr` or `|params| expr`.
+    PrefixExprStart,
+    /// Infix operator slot following a parsed operand: `lhs || rhs` or `lhs |> rhs`.
+    InfixExprOp,
+}
+
+/// Disambiguated syntactic role for `|` (`TokenKind::Pipe`) and `||` (`TokenKind::OrOr`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PipeTokenRole {
+    /// Prefix `||` opening a zero-parameter non-capturing lambda (`|| expr`).
+    ZeroArgLambdaPrefix,
+    /// Prefix `|` opening a parameterized non-capturing lambda (`|params| expr`).
+    ParameterizedLambdaPrefix,
+    /// Infix `||` logical disjunction (`lhs || rhs`).
+    LogicalOrInfix,
+    /// Infix `|>` pipeline application (`lhs |> rhs`), orthogonal to infix `||`.
+    PipelineInfix,
+}
+
+/// Static LL(1) contextual disambiguation table entry for `||`, `|`, and `|>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ll1PipeDisambiguationRule {
+    pub position: GrammarPosition,
+    pub leading_token: crate::unified_lexer::TokenKind,
+    pub second_token: Option<crate::unified_lexer::TokenKind>,
+    pub role: PipeTokenRole,
+    pub production: &'static str,
+}
+
+/// Canonical static LL(1) verification table resolving the `||` zero-arg lambda vs. logical-OR
+/// homograph and proving orthogonality with infix `|>`.
+pub const LL1_PIPE_DISAMBIGUATION_TABLE: [Ll1PipeDisambiguationRule; 4] = [
+    Ll1PipeDisambiguationRule {
+        position: GrammarPosition::PrefixExprStart,
+        leading_token: crate::unified_lexer::TokenKind::OrOr,
+        second_token: None,
+        role: PipeTokenRole::ZeroArgLambdaPrefix,
+        production: "Primary -> '||' Expr",
+    },
+    Ll1PipeDisambiguationRule {
+        position: GrammarPosition::PrefixExprStart,
+        leading_token: crate::unified_lexer::TokenKind::Pipe,
+        second_token: None,
+        role: PipeTokenRole::ParameterizedLambdaPrefix,
+        production: "Primary -> '|' LambdaParamList? '|' Expr",
+    },
+    Ll1PipeDisambiguationRule {
+        position: GrammarPosition::InfixExprOp,
+        leading_token: crate::unified_lexer::TokenKind::OrOr,
+        second_token: None,
+        role: PipeTokenRole::LogicalOrInfix,
+        production: "LogicOr -> LogicAnd ('||' LogicAnd)*",
+    },
+    Ll1PipeDisambiguationRule {
+        position: GrammarPosition::InfixExprOp,
+        leading_token: crate::unified_lexer::TokenKind::Pipe,
+        second_token: Some(crate::unified_lexer::TokenKind::Gt),
+        role: PipeTokenRole::PipelineInfix,
+        production: "Expr -> LogicOr ('|>' LogicOr)*",
+    },
+];
+
+/// Resolves the LL(1) contextual role of `||` / `|` / `|>` at a given grammar position.
+pub fn resolve_ll1_pipe_role(
+    position: GrammarPosition,
+    leading_token: crate::unified_lexer::TokenKind,
+    second_token: Option<crate::unified_lexer::TokenKind>,
+) -> Option<PipeTokenRole> {
+    for rule in LL1_PIPE_DISAMBIGUATION_TABLE {
+        if rule.position == position && rule.leading_token == leading_token {
+            match rule.second_token {
+                None => return Some(rule.role),
+                Some(req) if second_token == Some(req) => return Some(rule.role),
+                Some(_) => {}
+            }
+        }
+    }
+    None
+}
+
+/// Statically verifies that `LL1_PIPE_DISAMBIGUATION_TABLE` has zero FIRST/FIRST conflicts,
+/// covers both prefix lambda forms and infix operators, and keeps infix `||` strictly
+/// orthogonal to infix `|>`.
+pub fn verify_ll1_pipe_disambiguation_table() -> Result<(), Vec<String>> {
+    use crate::unified_lexer::TokenKind;
+
+    let mut violations = Vec::new();
+    for (i, lhs) in LL1_PIPE_DISAMBIGUATION_TABLE.iter().enumerate() {
+        for rhs in LL1_PIPE_DISAMBIGUATION_TABLE.iter().skip(i + 1) {
+            if lhs.position == rhs.position && lhs.leading_token == rhs.leading_token {
+                let overlaps = match (lhs.second_token, rhs.second_token) {
+                    (None, _) | (_, None) => true,
+                    (Some(a), Some(b)) => a == b,
+                };
+                if overlaps {
+                    violations.push(format!(
+                        "LL(1) FIRST/FIRST conflict at {:?} on {:?}: `{}` vs `{}`",
+                        lhs.position, lhs.leading_token, lhs.production, rhs.production
+                    ));
+                }
+            }
+        }
+    }
+
+    if resolve_ll1_pipe_role(GrammarPosition::PrefixExprStart, TokenKind::OrOr, None)
+        != Some(PipeTokenRole::ZeroArgLambdaPrefix)
+    {
+        violations.push(
+            "missing prefix `||` zero-arg lambda rule in LL1_PIPE_DISAMBIGUATION_TABLE".to_string(),
+        );
+    }
+    if resolve_ll1_pipe_role(GrammarPosition::PrefixExprStart, TokenKind::Pipe, None)
+        != Some(PipeTokenRole::ParameterizedLambdaPrefix)
+    {
+        violations.push(
+            "missing prefix `|` parameterized lambda rule in LL1_PIPE_DISAMBIGUATION_TABLE"
+                .to_string(),
+        );
+    }
+    if resolve_ll1_pipe_role(GrammarPosition::InfixExprOp, TokenKind::OrOr, None)
+        != Some(PipeTokenRole::LogicalOrInfix)
+    {
+        violations.push(
+            "missing infix `||` logical-OR rule in LL1_PIPE_DISAMBIGUATION_TABLE".to_string(),
+        );
+    }
+    if resolve_ll1_pipe_role(
+        GrammarPosition::InfixExprOp,
+        TokenKind::Pipe,
+        Some(TokenKind::Gt),
+    ) != Some(PipeTokenRole::PipelineInfix)
+    {
+        violations.push(
+            "missing infix `|>` pipeline rule in LL1_PIPE_DISAMBIGUATION_TABLE".to_string(),
+        );
+    }
+    if resolve_ll1_pipe_role(GrammarPosition::InfixExprOp, TokenKind::Pipe, None).is_some() {
+        violations.push(
+            "bare infix `|` without `>` must remain rejected to keep `||` and `|>` orthogonal"
+                .to_string(),
+        );
+    }
+
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(violations)
+    }
+}

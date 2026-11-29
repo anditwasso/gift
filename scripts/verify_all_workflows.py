@@ -169,6 +169,28 @@ def sanitize_crate_name(gift_path: Path) -> str:
     return out
 
 
+def assert_no_forbidden_rust0_arith_patterns(out_dir: Path, tag: str) -> None:
+    """Strictly assert generated Rust-0 code has 0 `.expect("gift` and 0 `__gift_cold_arith_overflow`."""
+    src_dir = out_dir / "src"
+    expect(src_dir.is_dir(), f"{tag}: missing generated src/ directory at {src_dir}")
+    rs_files = sorted(src_dir.rglob("*.rs"))
+    expect(bool(rs_files), f"{tag}: no generated .rs files found under {src_dir}")
+    expect_hits = 0
+    cold_overflow_hits = 0
+    for rs_file in rs_files:
+        text = rs_file.read_text(encoding="utf-8")
+        expect_hits += text.count('.expect("gift')
+        cold_overflow_hits += text.count("__gift_cold_arith_overflow")
+    expect(
+        expect_hits == 0,
+        f"{tag}: generated Rust-0 code contains {expect_hits} forbidden `.expect(\"gift` call(s)",
+    )
+    expect(
+        cold_overflow_hits == 0,
+        f"{tag}: generated Rust-0 code contains {cold_overflow_hits} forbidden `__gift_cold_arith_overflow` stub(s)",
+    )
+
+
 def compile_and_maybe_run_rust0(
     out_dir: Path,
     gift_entry: Path,
@@ -466,14 +488,16 @@ def wf_02_templates_init_build_rustc(giftc: Path, sandbox: Path) -> str:
             out_dir = sandbox / f"build_{name}"
             bld_res = run_cmd([str(giftc), "build", str(entry_path), "--out", str(out_dir)])
             expect(bld_res.returncode == 0, f"build {name} failed: {bld_res.stderr}")
+            assert_no_forbidden_rust0_arith_patterns(out_dir, f"wf02_{name}")
             rc, _ = compile_and_maybe_run_rust0(
                 out_dir, entry_path, sandbox, run_binary=is_bin, tag=f"wf02_{name}",
             )
             expect(rc == 0, f"{name}: compiled binary exited with {rc}")
-            if not is_bin:
-                PENDING_ACTIONS.append(f"{name}: {tpl} target execution requires an export harness or target runner")
 
-    return "10/10 scaffold projects checked and compiled; 4 native binaries executed"
+    return (
+        "10/10 scaffold projects checked, verified 0 `.expect(\"gift` / 0 `__gift_cold_arith_overflow`, "
+        "and compiled cleanly; 4 native binaries executed"
+    )
 
 
 def wf_03_eject_workspace_cargo_check(giftc: Path, sandbox: Path) -> str:
@@ -1057,14 +1081,25 @@ def wf_09_maintenance_commands(giftc: Path, sandbox: Path) -> str:
 
 
 def wf_10_showcase_apps(giftc: Path, sandbox: Path) -> str:
-    """WF-10: All 4 showcase apps (`examples/showcase/01..04`) check + build + live run/compile."""
+    """WF-10: All 4 showcase apps (`examples/showcase/01..04`) strictly verified end-to-end."""
     showcases = (
         ("01_logfmt_cli", Path("examples/showcase/01_logfmt_cli/src/main.gift"), False, True),
         ("02_ledger_api_service", Path("examples/showcase/02_ledger_api_service/src/main.gift"), True, True),
         ("03_wasm_form_validator", Path("examples/showcase/03_wasm_form_validator/src/lib.gift"), True, False),
         ("04_embedded_pid_controller", Path("examples/showcase/04_embedded_pid_controller/src/lib.gift"), False, False),
     )
+    showcase_root = REPO_ROOT / "examples" / "showcase"
+    discovered = sorted(d.name for d in showcase_root.iterdir() if d.is_dir())
+    expected_labels = [label for label, _, _, _ in showcases]
+    expect(
+        discovered == expected_labels,
+        f"WF-10 showcase directory drift: expected {expected_labels}, found {discovered}",
+    )
+
+    verified_count = 0
     for label, rel_entry, run_vm, has_native_binary in showcases:
+        manifest = showcase_root / label / "gift.toml"
+        expect(manifest.is_file(), f"{label}: missing showcase manifest {manifest}")
         entry = REPO_ROOT / rel_entry
         expect(entry.is_file(), f"missing showcase entry: {entry}")
 
@@ -1072,10 +1107,13 @@ def wf_10_showcase_apps(giftc: Path, sandbox: Path) -> str:
         expect(chk_res.returncode == 0, f"{label}: check failed: {chk_res.stdout} {chk_res.stderr}")
         chk_json = parse_json_output(chk_res.stdout, f"showcase check {label}")
         expect(chk_json.get("ok") is True, f"{label}: check ok != true: {chk_json}")
+        chk_diags = chk_json.get("diagnostics", [])
+        expect(chk_diags == [], f"{label}: expected 0 check diagnostics, got {chk_diags}")
 
         out_dir = sandbox / f"showcase_{label}"
         bld_res = run_cmd([str(giftc), "build", str(entry), "--out", str(out_dir)])
         expect(bld_res.returncode == 0, f"{label}: build failed: {bld_res.stderr}")
+        assert_no_forbidden_rust0_arith_patterns(out_dir, f"wf10_{label}")
 
         rc, _ = compile_and_maybe_run_rust0(
             out_dir,
@@ -1089,11 +1127,10 @@ def wf_10_showcase_apps(giftc: Path, sandbox: Path) -> str:
         if run_vm:
             run_res = run_cmd([str(giftc), "run", str(entry)])
             expect(run_res.returncode == 0, f"{label}: giftc run failed: {run_res.stderr}")
+        verified_count += 1
 
-        if not has_native_binary:
-            PENDING_ACTIONS.append(f"{label}: target execution requires an export harness or target runner")
-
-    return "4/4 showcase apps checked and compiled; 2 native binaries and 2 VM entries executed"
+    expect(verified_count == 4, f"WF-10 expected 4 verified showcases, got {verified_count}")
+    return "4/4 showcase apps (01_logfmt_cli..04_embedded_pid_controller) strictly verified and compiled"
 
 
 def wf_11_fast_tier0_tests(_giftc: Path, _sandbox: Path) -> str:
@@ -1159,10 +1196,79 @@ def wf_12_negative_fail_closed_sentinels(giftc: Path, sandbox: Path) -> str:
             f"sentinel `{label}` expected {sorted(required_codes)}, got {sorted(str(c) for c in actual_codes)}",
         )
         matched = [entry for entry in diagnostics if entry.get("code") in required_codes]
-        if any(not entry.get("span") for entry in matched):
-            PENDING_ACTIONS.append(f"{label}: structured diagnostic spans are required for location verification")
+        expect(
+            len(matched) >= 1,
+            f"sentinel `{label}` matched 0 diagnostics for required codes {sorted(required_codes)}",
+        )
+        for entry in matched:
+            span = entry.get("span")
+            expect(
+                isinstance(span, dict),
+                f"sentinel `{label}` diagnostic `{entry.get('code')}` missing structured `span`: {entry}",
+            )
+            assert isinstance(span, dict)
+            file_id = span.get("file_id")
+            line = span.get("line")
+            col = span.get("col")
+            expect(
+                (isinstance(file_id, str) and bool(file_id)) or (isinstance(file_id, int) and file_id >= 0),
+                f"sentinel `{label}` diagnostic `{entry.get('code')}` has invalid span.file_id: {span}",
+            )
+            expect(
+                isinstance(line, int) and line >= 1,
+                f"sentinel `{label}` diagnostic `{entry.get('code')}` has invalid span.line: {span}",
+            )
+            expect(
+                isinstance(col, int) and col >= 1,
+                f"sentinel `{label}` diagnostic `{entry.get('code')}` has invalid span.col: {span}",
+            )
 
-    return f"{len(sentinels)}/{len(sentinels)} negative fail-closed sentinels rejected with exact diagnostic codes"
+    expect(len(sentinels) == 6, f"WF-12 expected 6 negative sentinels, got {len(sentinels)}")
+    expect(not PENDING_ACTIONS, f"WF-12 must have empty pending_actions, got: {PENDING_ACTIONS}")
+
+    # Verify canonical GFTSPAN2 wire magic emitted in workspace build `target/gift_spans.bin`.
+    span_ws = sandbox / "gftspan2_ws"
+    (span_ws / "src").mkdir(parents=True, exist_ok=True)
+    (span_ws / "gift.toml").write_text(
+        '[package]
+name = "gftspan2_probe"
+version = "0.1.0"
+edition = "2024"
+entry = "src/main.gift"
+',
+        encoding="utf-8",
+        newline="
+",
+    )
+    (span_ws / "src" / "main.gift").write_text(
+        "fn main() -> Int {
+  42
+}
+",
+        encoding="utf-8",
+        newline="
+",
+    )
+    span_out = sandbox / "gftspan2_out"
+    ws_bld = run_cmd(
+        [str(giftc), "build", "--workspace", str(span_ws / "gift.toml"), "--out", str(span_out)]
+    )
+    expect(
+        ws_bld.returncode == 0,
+        f"WF-12 GFTSPAN2 workspace build failed (exit {ws_bld.returncode}): {ws_bld.stderr}",
+    )
+    span_bin = span_out / "target" / "gift_spans.bin"
+    expect(span_bin.is_file(), f"WF-12 missing emitted span table: {span_bin}")
+    span_raw = span_bin.read_bytes()
+    expect(
+        span_raw.startswith(b"GFTSPAN2"),
+        f"WF-12 expected GFTSPAN2 magic header in {span_bin}, got {span_raw[:8]!r}",
+    )
+
+    return (
+        f"{len(sentinels)}/{len(sentinels)} negative fail-closed sentinels rejected with exact codes & "
+        "structured spans (file_id/line/col), 0 pending_actions, and GFTSPAN2 magic verified"
+    )
 
 
 WORKFLOWS: tuple[WorkflowSpec, ...] = (

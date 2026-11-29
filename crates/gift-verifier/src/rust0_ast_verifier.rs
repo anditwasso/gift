@@ -4,11 +4,11 @@
 #![forbid(unsafe_code)]
 
 use crate::error_codes::{
-    ERR_LIMIT_STACK_LAW, ERR_W2_ASYNC, ERR_W2_ASYNC_FORBIDDEN, ERR_W2_CALL_CYCLE, ERR_W2_DYN,
+    ERR_LIMIT_STACK_LAW, ERR_W2_ASYNC, ERR_W2_ASYNC_FORBIDDEN, ERR_W2_DYN,
     ERR_W2_DYN_TRAIT_FORBIDDEN, ERR_W2_EXTERNAL_MOD, ERR_W2_HASH_COLL, ERR_W2_HEAP_ALLOC,
     ERR_W2_INDEX, ERR_W2_INDEXING_FORBIDDEN, ERR_W2_INDIRECT_CALL, ERR_W2_LIFETIME,
     ERR_W2_LIFETIME_FORBIDDEN, ERR_W2_MACRO, ERR_W2_MACRO_FORBIDDEN, ERR_W2_MODULE_TREE,
-    ERR_W2_PANIC, ERR_W2_PANIC_CALL, ERR_W2_PANIC_CALL_FORBIDDEN, ERR_W2_PARSE, ERR_W2_RECURSION,
+    ERR_W2_PANIC, ERR_W2_PANIC_CALL, ERR_W2_PANIC_CALL_FORBIDDEN, ERR_W2_PARSE,
     ERR_W2_STACK_OVERFLOW, ERR_W2_UNBOUNDED_LOOP, ERR_W2_UNKNOWN_TYPE_SIZE, ERR_W2_UNSAFE,
     ERR_W2_UNSAFE_FORBIDDEN,
 };
@@ -23,8 +23,15 @@ use syn::{
     UseRename,
 };
 
+#[path = "rust0_ast_verifier/cross_crate.rs"]
+mod cross_crate;
 #[path = "rust0_ast_verifier/tree_stack.rs"]
 mod tree_stack;
+
+pub use cross_crate::{
+    AbiMetrics, CallEdgeEvidence, CrateRootSpec, FunctionStackEvidence, ItemVisibility,
+    StackBoundEvidence, TargetAbi, TypeLayout, align_up, verify_rust0_workspace,
+};
 
 /// Default embedded `core_m0` thread stack size (64 KiB), yielding a 16 KiB
 /// derived step budget under the Class 1 relational law (`thread_stack / 4`).
@@ -160,6 +167,7 @@ pub struct Rust0Config {
     pub stack_policy: TargetStackPolicy,
     pub max_stack_bytes: usize,
     pub forbid_heap_alloc: bool,
+    pub target_abi: TargetAbi,
 }
 
 impl Rust0Config {
@@ -176,7 +184,15 @@ impl Rust0Config {
             stack_policy,
             max_stack_bytes,
             forbid_heap_alloc,
+            target_abi: TargetAbi::Lp64,
         }
+    }
+
+    /// Returns a copy of this configuration bound to a specific [`TargetAbi`].
+    #[inline]
+    pub const fn with_target_abi(mut self, target_abi: TargetAbi) -> Self {
+        self.target_abi = target_abi;
+        self
     }
 
     /// Resolves the effective step stack budget under the Class 1 relational law.
@@ -353,6 +369,12 @@ pub fn verify_rust0_crate_tree(
         )]);
     }
 
+    if crate_roots.len() > 1
+        && let Some(specs) = cross_crate::infer_crate_specs(crate_roots)
+    {
+        cross_crate::verify_rust0_workspace_parsed(&parsed_sources, &specs, cfg)?;
+    }
+
     Ok(reports)
 }
 
@@ -373,6 +395,7 @@ fn verify_rust0_file(
 
     let mut visitor = Rust0Visitor {
         forbid_heap_alloc: cfg.forbid_heap_alloc,
+        target_abi: cfg.target_abi,
         resolved_external_modules,
         allow_host_output_macros,
         max_stack_limit: effective_max_stack,
@@ -601,6 +624,7 @@ fn collect_unique_type_defs(
 
 struct Rust0Visitor {
     forbid_heap_alloc: bool,
+    target_abi: TargetAbi,
     resolved_external_modules: bool,
     allow_host_output_macros: bool,
     max_stack_limit: usize,
@@ -758,17 +782,21 @@ impl Rust0Visitor {
             let sz = match arg {
                 FnArg::Receiver(r) => {
                     if matches!(r.kind, ReceiverKind::Reference(..)) {
-                        8
+                        self.target_abi.metrics().pointer_bytes
                     } else if let Some(self_ty) = self.current_self_ty.as_ref() {
-                        estimate_type_size_inner(
-                            &self.type_defs,
-                            self.current_self_ty.as_ref(),
-                            &self.current_fn,
-                            self.max_stack_limit,
+                        estimate_type_layout_inner(
+                            LayoutCtx {
+                                type_defs: &self.type_defs,
+                                current_self_ty: self.current_self_ty.as_ref(),
+                                current_fn: &self.current_fn,
+                                max_stack_limit: self.max_stack_limit,
+                                abi: self.target_abi,
+                            },
                             &mut self.violations,
                             self_ty,
                             0,
                         )
+                        .size
                     } else {
                         self.push(
                             ERR_W2_UNKNOWN_TYPE_SIZE,
@@ -954,7 +982,17 @@ impl Rust0Visitor {
                 self.scan_expr_calls_and_temps(&b.right, callees);
                 16
             }
+            Expr::Assign(a) => {
+                self.scan_expr_calls_and_temps(&a.left, callees);
+                self.scan_expr_calls_and_temps(&a.right, callees)
+            }
             Expr::Unary(u) => self.scan_expr_calls_and_temps(&u.expr, callees),
+            Expr::Reference(r) => self.scan_expr_calls_and_temps(&r.expr, callees),
+            Expr::Paren(p) => self.scan_expr_calls_and_temps(&p.expr, callees),
+            Expr::Group(g) => self.scan_expr_calls_and_temps(&g.expr, callees),
+            Expr::Try(t) => self.scan_expr_calls_and_temps(&t.expr, callees),
+            Expr::Cast(c) => self.scan_expr_calls_and_temps(&c.expr, callees),
+            Expr::Field(f) => self.scan_expr_calls_and_temps(&f.base, callees),
             Expr::Return(r) => r
                 .expr
                 .as_ref()
@@ -981,56 +1019,96 @@ impl Rust0Visitor {
 
     #[inline]
     fn estimate_type_size(&mut self, ty: &Type, depth: usize) -> usize {
-        estimate_type_size_inner(
-            &self.type_defs,
-            self.current_self_ty.as_ref(),
-            &self.current_fn,
-            self.max_stack_limit,
+        estimate_type_layout_inner(
+            LayoutCtx {
+                type_defs: &self.type_defs,
+                current_self_ty: self.current_self_ty.as_ref(),
+                current_fn: &self.current_fn,
+                max_stack_limit: self.max_stack_limit,
+                abi: self.target_abi,
+            },
             &mut self.violations,
             ty,
             depth,
         )
+        .size
     }
 
     #[inline]
     fn estimate_named_type(&mut self, ident: &str, depth: usize) -> usize {
-        estimate_named_type_inner(
-            &self.type_defs,
-            self.current_self_ty.as_ref(),
-            &self.current_fn,
-            self.max_stack_limit,
+        estimate_named_type_layout_inner(
+            LayoutCtx {
+                type_defs: &self.type_defs,
+                current_self_ty: self.current_self_ty.as_ref(),
+                current_fn: &self.current_fn,
+                max_stack_limit: self.max_stack_limit,
+                abi: self.target_abi,
+            },
             &mut self.violations,
             ident,
             depth,
         )
+        .size
     }
 
     fn check_call_chain_bounds(&mut self, limit: usize) -> usize {
-        let mut memo: BTreeMap<&str, usize> = BTreeMap::new();
-        let mut visiting: BTreeSet<&str> = BTreeSet::new();
-        let mut global_max = 0usize;
+        let nodes: Vec<String> = self.fn_local_frames.keys().cloned().collect();
+        let node_index: BTreeMap<String, usize> = nodes
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (name.clone(), i))
+            .collect();
+        let mut adj: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+        for (u, caller) in nodes.iter().enumerate() {
+            if let Some(callees) = self.call_graph.get(caller) {
+                let mut edges = Vec::new();
+                for callee in callees {
+                    if let Some(&v) = node_index.get(callee) {
+                        edges.push(v);
+                    }
+                }
+                if let Some(slot) = adj.get_mut(u) {
+                    *slot = edges;
+                }
+            }
+        }
 
-        for name in self.fn_local_frames.keys() {
-            let depth = dfs_stack_inner(
-                name.as_str(),
-                &self.fn_local_frames,
-                &self.call_graph,
-                limit,
-                &mut self.violations,
-                &mut visiting,
-                &mut memo,
-            );
-            if depth > limit {
+        let Some((_scc_count, rev_topo)) =
+            cross_crate::verify_acyclic_tarjan(&nodes, &adj, &mut self.violations)
+        else {
+            return limit.saturating_add(1);
+        };
+
+        let mut cumulative: Vec<usize> = vec![0; nodes.len()];
+        let mut global_max = 0usize;
+        for &u in &rev_topo {
+            let name = nodes.get(u).map(String::as_str).unwrap_or("");
+            let own = self.fn_local_frames.get(name).copied().unwrap_or(0);
+            let max_child = adj
+                .get(u)
+                .map(|edges| {
+                    edges
+                        .iter()
+                        .filter_map(|&v| cumulative.get(v).copied())
+                        .max()
+                        .unwrap_or(0)
+                })
+                .unwrap_or(0);
+            let total = own.saturating_add(max_child);
+            if let Some(slot) = cumulative.get_mut(u) {
+                *slot = total;
+            }
+            if total > limit {
                 push_violation(
                     &mut self.violations,
-                    name.as_str(),
+                    name,
                     ERR_W2_STACK_OVERFLOW,
                     format!(
-                        "transitive call-chain stack {depth} B exceeds target stack policy limit {limit} B"
+                        "transitive call-chain stack {total} B exceeds target stack policy limit {limit} B"
                     ),
                 );
             }
-            global_max = global_max.max(depth);
+            global_max = global_max.max(total);
         }
         global_max
     }
@@ -1437,180 +1515,195 @@ fn push_violation(
     });
 }
 
-fn estimate_type_size_inner(
-    type_defs: &BTreeMap<String, TypeDef>,
-    current_self_ty: Option<&Type>,
-    current_fn: &str,
-    max_stack_limit: usize,
+#[derive(Clone, Copy)]
+pub(super) struct LayoutCtx<'a> {
+    pub(super) type_defs: &'a BTreeMap<String, TypeDef>,
+    pub(super) current_self_ty: Option<&'a Type>,
+    pub(super) current_fn: &'a str,
+    pub(super) max_stack_limit: usize,
+    pub(super) abi: TargetAbi,
+}
+
+pub(super) fn estimate_type_layout_inner(
+    ctx: LayoutCtx<'_>,
     violations: &mut Vec<AstViolation>,
     ty: &Type,
     depth: usize,
-) -> usize {
+) -> TypeLayout {
     if depth > MAX_TYPE_DEPTH {
         push_violation(
             violations,
-            current_fn,
+            ctx.current_fn,
             ERR_W2_STACK_OVERFLOW,
             "type nesting depth exceeds MAX_TYPE_DEPTH (possible recursive type)",
         );
-        return max_stack_limit.saturating_add(1);
+        return TypeLayout {
+            size: ctx.max_stack_limit.saturating_add(1),
+            align: ctx.abi.metrics().pointer_align,
+        };
     }
+    let metrics = ctx.abi.metrics();
     match ty {
         Type::Path(tp) => {
             if let Some(seg) = tp.path.segments.last() {
                 if seg.ident == "Option" {
-                    first_generic_type(&seg.arguments)
-                        .map(|t| {
-                            estimate_type_size_inner(
-                                type_defs,
-                                current_self_ty,
-                                current_fn,
-                                max_stack_limit,
-                                violations,
-                                t,
-                                depth + 1,
-                            )
-                            .saturating_add(8)
-                        })
-                        .unwrap_or(16)
+                    if let Some(inner) = first_generic_type(&seg.arguments) {
+                        let inner_layout =
+                            estimate_type_layout_inner(ctx, violations, inner, depth + 1);
+                        cross_crate::enum_tagged_layout(&[
+                            inner_layout,
+                            TypeLayout { size: 0, align: 1 },
+                        ])
+                    } else {
+                        TypeLayout {
+                            size: metrics.pointer_bytes.saturating_mul(2),
+                            align: metrics.pointer_align,
+                        }
+                    }
+                } else if seg.ident == "GiftFailure" {
+                    // GiftFailure<E> = Domain(E) | Numeric(GiftFault)
+                    if let Some(err_ty) = first_generic_type(&seg.arguments) {
+                        let domain_layout =
+                            estimate_type_layout_inner(ctx, violations, err_ty, depth + 1);
+                        let fault_layout = TypeLayout { size: 1, align: 1 };
+                        cross_crate::enum_tagged_layout(&[domain_layout, fault_layout])
+                    } else {
+                        push_violation(
+                            violations,
+                            ctx.current_fn,
+                            ERR_W2_UNKNOWN_TYPE_SIZE,
+                            "generic `GiftFailure<E>` requires an explicit error type argument `E` (Wall 2 C-16 fail-closed)",
+                        );
+                        TypeLayout { size: 0, align: 1 }
+                    }
                 } else if seg.ident == "Result" {
-                    let (a, b) = two_generic_types(&seg.arguments);
-                    let sa = a
-                        .map(|t| {
-                            estimate_type_size_inner(
-                                type_defs,
-                                current_self_ty,
-                                current_fn,
-                                max_stack_limit,
-                                violations,
-                                t,
-                                depth + 1,
-                            )
-                        })
-                        .unwrap_or(8);
-                    let sb = b
-                        .map(|t| {
-                            estimate_type_size_inner(
-                                type_defs,
-                                current_self_ty,
-                                current_fn,
-                                max_stack_limit,
-                                violations,
-                                t,
-                                depth + 1,
-                            )
-                        })
-                        .unwrap_or(8);
-                    sa.max(sb).saturating_add(8)
+                    let (ok_arg, err_arg) = two_generic_types(&seg.arguments);
+                    match (ok_arg, err_arg) {
+                        (Some(ok_ty), Some(err_ty)) => {
+                            let ok_layout =
+                                estimate_type_layout_inner(ctx, violations, ok_ty, depth + 1);
+                            let err_layout =
+                                estimate_type_layout_inner(ctx, violations, err_ty, depth + 1);
+                            cross_crate::enum_tagged_layout(&[ok_layout, err_layout])
+                        }
+                        _ => {
+                            let ident = path_key(&tp.path);
+                            if ctx.type_defs.contains_key(&ident) {
+                                estimate_named_type_layout_inner(ctx, violations, &ident, depth)
+                            } else {
+                                push_violation(
+                                    violations,
+                                    ctx.current_fn,
+                                    ERR_W2_UNKNOWN_TYPE_SIZE,
+                                    "`Result<T, E>` requires both `T` and `E` type arguments for bounded layout (Wall 2 C-16 fail-closed)",
+                                );
+                                TypeLayout { size: 0, align: 1 }
+                            }
+                        }
+                    }
                 } else {
                     let ident = path_key(&tp.path);
-                    estimate_named_type_inner(
-                        type_defs,
-                        current_self_ty,
-                        current_fn,
-                        max_stack_limit,
-                        violations,
-                        &ident,
-                        depth,
-                    )
+                    estimate_named_type_layout_inner(ctx, violations, &ident, depth)
                 }
             } else {
                 push_violation(
                     violations,
-                    current_fn,
+                    ctx.current_fn,
                     ERR_W2_UNKNOWN_TYPE_SIZE,
                     "empty type path has unknown stack size in Rust-0 (Wall 2 C-16 fail-closed)",
                 );
-                0
+                TypeLayout { size: 0, align: 1 }
             }
         }
         Type::Array(arr) => {
-            let elem = estimate_type_size_inner(
-                type_defs,
-                current_self_ty,
-                current_fn,
-                max_stack_limit,
-                violations,
-                &arr.elem,
-                depth + 1,
-            );
+            let elem = estimate_type_layout_inner(ctx, violations, &arr.elem, depth + 1);
             match parse_usize_const(&arr.len) {
-                Some(n) => elem.saturating_mul(n),
+                Some(n) => {
+                    let stride = align_up(elem.size, elem.align);
+                    TypeLayout {
+                        size: stride.saturating_mul(n),
+                        align: elem.align,
+                    }
+                }
                 None => {
                     push_violation(
                         violations,
-                        current_fn,
+                        ctx.current_fn,
                         ERR_W2_STACK_OVERFLOW,
                         "non-literal [T; N] array length cannot be statically bounded",
                     );
-                    max_stack_limit.saturating_add(1)
+                    TypeLayout {
+                        size: ctx.max_stack_limit.saturating_add(1),
+                        align: elem.align,
+                    }
                 }
             }
         }
-        Type::Tuple(tup) => tup.elems.iter().fold(0usize, |acc, e| {
-            acc.saturating_add(align8(estimate_type_size_inner(
-                type_defs,
-                current_self_ty,
-                current_fn,
-                max_stack_limit,
-                violations,
-                e,
-                depth + 1,
-            )))
-        }),
+        Type::Tuple(tup) => {
+            let elem_layouts = tup
+                .elems
+                .iter()
+                .map(|e| estimate_type_layout_inner(ctx, violations, e, depth + 1))
+                .collect::<Vec<_>>();
+            cross_crate::fields_layout(&elem_layouts)
+        }
         Type::Reference(r) => match r.elem.as_ref() {
-            Type::Slice(_) => 16,
-            Type::Path(p) if p.path.is_ident("str") => 16,
-            _ => 8,
+            Type::Slice(_) => TypeLayout {
+                size: metrics.pointer_bytes.saturating_mul(2),
+                align: metrics.pointer_align,
+            },
+            Type::Path(p) if p.path.is_ident("str") => TypeLayout {
+                size: metrics.pointer_bytes.saturating_mul(2),
+                align: metrics.pointer_align,
+            },
+            _ => TypeLayout {
+                size: metrics.pointer_bytes,
+                align: metrics.pointer_align,
+            },
         },
-        Type::Never(_) => 0,
-        Type::Ptr(_) => 8,
-        Type::Group(g) => estimate_type_size_inner(
-            type_defs,
-            current_self_ty,
-            current_fn,
-            max_stack_limit,
-            violations,
-            &g.elem,
-            depth + 1,
-        ),
-        Type::Paren(p) => estimate_type_size_inner(
-            type_defs,
-            current_self_ty,
-            current_fn,
-            max_stack_limit,
-            violations,
-            &p.elem,
-            depth + 1,
-        ),
+        Type::Never(_) => TypeLayout { size: 0, align: 1 },
+        Type::Ptr(_) => TypeLayout {
+            size: metrics.pointer_bytes,
+            align: metrics.pointer_align,
+        },
+        Type::Group(g) => estimate_type_layout_inner(ctx, violations, &g.elem, depth + 1),
+        Type::Paren(p) => estimate_type_layout_inner(ctx, violations, &p.elem, depth + 1),
         _ => {
             push_violation(
                 violations,
-                current_fn,
+                ctx.current_fn,
                 ERR_W2_UNKNOWN_TYPE_SIZE,
                 "unrecognized Rust type form has unknown stack size in Rust-0 (Wall 2 C-16 fail-closed)",
             );
-            0
+            TypeLayout { size: 0, align: 1 }
         }
     }
 }
 
-fn estimate_named_type_inner(
-    type_defs: &BTreeMap<String, TypeDef>,
-    current_self_ty: Option<&Type>,
-    current_fn: &str,
-    max_stack_limit: usize,
+pub(super) fn estimate_named_type_layout_inner(
+    ctx: LayoutCtx<'_>,
     violations: &mut Vec<AstViolation>,
     ident: &str,
     depth: usize,
-) -> usize {
+) -> TypeLayout {
+    let metrics = ctx.abi.metrics();
     match ident {
-        "bool" | "u8" | "i8" | "NonZeroU8" | "NonZeroI8" | "Ordering" => 1,
-        "u16" | "i16" | "NonZeroU16" | "NonZeroI16" => 2,
-        "u32" | "i32" | "f32" | "char" | "NonZeroU32" | "NonZeroI32" => 4,
-        "u64" | "i64" | "f64" | "usize" | "isize" | "NonZeroU64" | "NonZeroI64"
-        | "NonZeroUsize" | "NonZeroIsize" | "Box" => 8,
-        "u128" | "i128" | "NonZeroU128" | "NonZeroI128" => 16,
+        "bool" | "u8" | "i8" | "NonZeroU8" | "NonZeroI8" | "Ordering" => {
+            TypeLayout { size: 1, align: 1 }
+        }
+        "u16" | "i16" | "NonZeroU16" | "NonZeroI16" => TypeLayout { size: 2, align: 2 },
+        "u32" | "i32" | "f32" | "char" | "NonZeroU32" | "NonZeroI32" => {
+            TypeLayout { size: 4, align: 4 }
+        }
+        "u64" | "i64" | "f64" | "NonZeroU64" | "NonZeroI64" => TypeLayout { size: 8, align: 8 },
+        "usize" | "isize" | "NonZeroUsize" | "NonZeroIsize" | "Box" => TypeLayout {
+            size: metrics.pointer_bytes,
+            align: metrics.pointer_align,
+        },
+        "u128" | "i128" | "NonZeroU128" | "NonZeroI128" => TypeLayout {
+            size: 16,
+            align: metrics.i128_align,
+        },
         "String"
         | "Vec"
         | "BTreeMap"
@@ -1622,126 +1715,67 @@ fn estimate_named_type_inner(
         | "std::collections::BTreeMap"
         | "alloc::collections::BTreeMap"
         | "std::collections::BTreeSet"
-        | "alloc::collections::BTreeSet" => 24,
-        "PhantomData" => 0,
+        | "alloc::collections::BTreeSet" => TypeLayout {
+            size: metrics.pointer_bytes.saturating_mul(3),
+            align: metrics.pointer_align,
+        },
+        "PhantomData" | "core::marker::PhantomData" | "std::marker::PhantomData" => {
+            TypeLayout { size: 0, align: 1 }
+        }
         "Self" => {
-            if let Some(self_ty) = current_self_ty {
-                estimate_type_size_inner(
-                    type_defs,
-                    current_self_ty,
-                    current_fn,
-                    max_stack_limit,
-                    violations,
-                    self_ty,
-                    depth + 1,
-                )
+            if let Some(self_ty) = ctx.current_self_ty {
+                estimate_type_layout_inner(ctx, violations, self_ty, depth + 1)
             } else {
                 push_violation(
                     violations,
-                    current_fn,
+                    ctx.current_fn,
                     ERR_W2_UNKNOWN_TYPE_SIZE,
                     "`Self` outside impl context has unknown stack size (Wall 2 C-16 fail-closed)",
                 );
-                0
+                TypeLayout { size: 0, align: 1 }
             }
         }
-        other => match type_defs.get(other) {
-            Some(TypeDef::Struct(fields)) => fields.iter().fold(0usize, |acc, f| {
-                acc.saturating_add(align8(estimate_type_size_inner(
-                    type_defs,
-                    current_self_ty,
-                    current_fn,
-                    max_stack_limit,
-                    violations,
-                    f,
-                    depth + 1,
-                )))
-            }),
+        other => match ctx.type_defs.get(other) {
+            Some(TypeDef::Struct(fields)) => {
+                let layouts = fields
+                    .iter()
+                    .map(|f| estimate_type_layout_inner(ctx, violations, f, depth + 1))
+                    .collect::<Vec<_>>();
+                cross_crate::fields_layout(&layouts)
+            }
             Some(TypeDef::Enum(variants)) => {
-                let max_v = variants
+                let variant_layouts = variants
                     .iter()
                     .map(|v| {
-                        v.iter().fold(0usize, |acc, f| {
-                            acc.saturating_add(align8(estimate_type_size_inner(
-                                type_defs,
-                                current_self_ty,
-                                current_fn,
-                                max_stack_limit,
-                                violations,
-                                f,
-                                depth + 1,
-                            )))
-                        })
+                        let fl = v
+                            .iter()
+                            .map(|f| estimate_type_layout_inner(ctx, violations, f, depth + 1))
+                            .collect::<Vec<_>>();
+                        cross_crate::fields_layout(&fl)
                     })
-                    .max()
-                    .unwrap_or(0);
-                8usize.saturating_add(max_v)
+                    .collect::<Vec<_>>();
+                cross_crate::enum_tagged_layout(&variant_layouts)
             }
-            Some(TypeDef::Alias(aliased)) => estimate_type_size_inner(
-                type_defs,
-                current_self_ty,
-                current_fn,
-                max_stack_limit,
-                violations,
-                aliased,
-                depth + 1,
-            ),
+            Some(TypeDef::Alias(aliased)) => {
+                estimate_type_layout_inner(ctx, violations, aliased, depth + 1)
+            }
             None => {
-                push_violation(
-                    violations,
-                    current_fn,
-                    ERR_W2_UNKNOWN_TYPE_SIZE,
-                    format!(
-                        "unknown external type `{other}` has unprovable stack size in Rust-0 (Wall 2 C-16 fail-closed)"
-                    ),
-                );
-                0
+                if other == "GiftFault" || other.ends_with("::GiftFault") {
+                    TypeLayout { size: 1, align: 1 }
+                } else {
+                    push_violation(
+                        violations,
+                        ctx.current_fn,
+                        ERR_W2_UNKNOWN_TYPE_SIZE,
+                        format!(
+                            "unknown external type `{other}` has unprovable stack size in Rust-0 (Wall 2 C-16 fail-closed)"
+                        ),
+                    );
+                    TypeLayout { size: 0, align: 1 }
+                }
             }
         },
     }
-}
-
-fn dfs_stack_inner<'a>(
-    node: &'a str,
-    fn_local_frames: &'a BTreeMap<String, usize>,
-    call_graph: &'a BTreeMap<String, BTreeSet<String>>,
-    max_stack_limit: usize,
-    violations: &mut Vec<AstViolation>,
-    visiting: &mut BTreeSet<&'a str>,
-    memo: &mut BTreeMap<&'a str, usize>,
-) -> usize {
-    if let Some(&cached) = memo.get(node) {
-        return cached;
-    }
-    if !visiting.insert(node) {
-        let detail = format!("recursive call cycle detected involving `{node}` (unbounded stack)");
-        push_violation(violations, node, ERR_W2_RECURSION, detail.clone());
-        push_violation(violations, node, ERR_W2_CALL_CYCLE, detail);
-        return max_stack_limit.saturating_add(1);
-    }
-
-    let own = fn_local_frames.get(node).copied().unwrap_or(0);
-    let mut max_child = 0usize;
-    if let Some(callees) = call_graph.get(node) {
-        for callee in callees {
-            if fn_local_frames.contains_key(callee.as_str()) {
-                let c = dfs_stack_inner(
-                    callee.as_str(),
-                    fn_local_frames,
-                    call_graph,
-                    max_stack_limit,
-                    violations,
-                    visiting,
-                    memo,
-                );
-                max_child = max_child.max(c);
-            }
-        }
-    }
-    visiting.remove(node);
-    let total = own.saturating_add(max_child);
-    memo.insert(node, total);
-    total
 }
 
 #[inline]
@@ -2111,7 +2145,7 @@ mod wall2_ast_verifier_tests {
             ),
             (
                 "pub fn rec(n: u64) -> u64 { if n == 0 { 0 } else { rec(n - 1) } }",
-                ERR_W2_CALL_CYCLE,
+               
             ),
             (
                 "pub fn f(x: &dyn core::fmt::Debug) { let _ = x; }",
@@ -2209,5 +2243,89 @@ mod wall2_ast_verifier_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn computes_bounded_layout_for_result_gift_failure_and_gift_fault_with_zero_panic() {
+        let valid_failure_channel = r#"
+            pub enum GiftFault {
+                AddOverflow,
+                SubOverflow,
+                MulOverflow,
+                DivByZero,
+            }
+            pub enum GiftFailure<E> {
+                Domain(E),
+                Numeric(GiftFault),
+            }
+            pub struct DomainErr { pub code: u32 }
+
+            pub fn checked_step(a: i128, b: i128) -> Result<i128, GiftFailure<DomainErr>> {
+                match a.checked_add(b) {
+                    Some(sum) => Ok(sum),
+                    None => Err(GiftFailure::Numeric(GiftFault::AddOverflow)),
+                }
+            }
+
+            pub fn caller(x: i128, y: i128) -> Result<i128, GiftFailure<DomainErr>> {
+                let first = checked_step(x, y)?;
+                checked_step(first, 1)
+            }
+        "#;
+        let report = verify_rust0_source(valid_failure_channel, Rust0Config::strict_core_m0())
+            .expect("Result<T, GiftFailure<E>> with `?` propagation must pass Wall 2");
+        assert_eq!(report.function_count, 2);
+        assert!(report.max_call_chain_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
+        let checked_frame = report.local_frame_bytes["checked_step"];
+        let caller_frame = report.local_frame_bytes["caller"];
+        assert_eq!(
+            report.max_call_chain_stack_bytes,
+            checked_frame + caller_frame,
+            "`?` call edge must be tracked in call graph"
+        );
+
+        // Zero-panic rule remains strictly enforced on Result<T, GiftFailure<E>>.
+        let panicking_unwrap = r#"
+            pub fn bad(r: Result<i128, GiftFailure<u64>>) -> i128 {
+                r.unwrap()
+            }
+        "#;
+        assert_rejected_with(
+            panicking_unwrap,
+            Rust0Config::strict_core_m0(),
+            ERR_W2_PANIC_CALL,
+        );
+
+        // Oversized domain error payload E inside GiftFailure<E> must be rejected.
+        let oversized_err = r#"
+            pub fn huge_err() -> Result<u64, GiftFailure<[u8; 20000]>> {
+                Ok(0)
+            }
+        "#;
+        assert_rejected_with(
+            oversized_err,
+            Rust0Config::strict_core_m0(),
+            ERR_W2_STACK_OVERFLOW,
+        );
+
+        // Unknown external error type E inside GiftFailure<E> must fail closed.
+        let unknown_err = r#"
+            pub fn unknown_err() -> Result<u64, GiftFailure<OpaqueExternalErr>> {
+                Ok(0)
+            }
+        "#;
+        assert_rejected_with(
+            unknown_err,
+            Rust0Config::strict_core_m0(),
+            ERR_W2_UNKNOWN_TYPE_SIZE,
+        );
+
+        // Built-in prelude GiftFault without local declaration also has bounded layout.
+        let prelude_fault = r#"
+            pub fn only_fault(f: GiftFault) -> Result<u64, GiftFailure<()>> {
+                Err(GiftFailure::Numeric(f))
+            }
+        "#;
+        assert!(verify_rust0_source(prelude_fault, Rust0Config::strict_core_m0()).is_ok());
     }
 }

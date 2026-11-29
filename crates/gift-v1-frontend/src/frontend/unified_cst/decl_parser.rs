@@ -522,9 +522,10 @@ impl<'a> Parser<'a> {
         let mut end_span = predicate.span();
         if self.is_contextual("by") {
             self.bump();
-            proof_by = self
-                .parse_dotted_path("evidence path")
-                .map(|(path, _span)| path);
+            if let Some((path, path_span)) = self.parse_dotted_path("evidence path") {
+                proof_by = Some(path);
+                end_span = path_span;
+            }
         }
         if self.peek_kind() == TokenKind::LBrace {
             proof_body = self.parse_block();
@@ -534,9 +535,10 @@ impl<'a> Parser<'a> {
         }
         if self.is_contextual("by") {
             self.bump();
-            proof_by = self
-                .parse_dotted_path("evidence path")
-                .map(|(path, _span)| path);
+            if let Some((path, path_span)) = self.parse_dotted_path("evidence path") {
+                proof_by = Some(path);
+                end_span = path_span;
+            }
         }
         if self.peek_kind() == TokenKind::Semicolon {
             end_span = self.bump().span;

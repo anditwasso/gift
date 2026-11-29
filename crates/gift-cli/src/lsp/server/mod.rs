@@ -34,7 +34,13 @@ pub use protocol::{
 pub use protocol::{run_sota_stdio_loop, run_sota_stdio_loop_with_server};
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
+
+use gift_v1_frontend::wire_contracts::{
+    GftSpanTable, SpanWireDiagnostic, SpanWireFormat, WireError as SpanWireError, decode_gftspan,
+};
 
 use lsp_types::{
     CodeActionProviderCapability, CompletionItem, CompletionItemKind, CompletionOptions,
@@ -262,6 +268,9 @@ pub struct LspServer {
     documents: BTreeMap<String, String>,
     db: IncrementalLspDb,
     config: LspServerConfig,
+    span_table: Option<GftSpanTable>,
+    span_wire_format: Option<SpanWireFormat>,
+    span_wire_diagnostics: Vec<SpanWireDiagnostic>,
     initialized: bool,
     shutdown_requested: bool,
     should_exit: bool,
@@ -290,6 +299,9 @@ impl LspServer {
             documents: BTreeMap::new(),
             db: IncrementalLspDb::with_config(check_fn, config),
             config,
+            span_table: None,
+            span_wire_format: None,
+            span_wire_diagnostics: Vec::new(),
             initialized: false,
             shutdown_requested: false,
             should_exit: false,
@@ -334,6 +346,78 @@ impl LspServer {
     /// Returns a reference to the currently tracked documents keyed by URI.
     pub fn documents(&self) -> &BTreeMap<String, String> {
         &self.documents
+    }
+
+    /// Loads a `GFTSPAN2` (primary) or legacy `GFTSPAN1` (compatibility) binary span table
+    /// into this LSP server for cross-module definition and source-map queries.
+    pub fn load_gftspan_bytes(&mut self, bytes: &[u8]) -> Result<SpanWireFormat, SpanWireError> {
+        let decoded = decode_gftspan(bytes)?;
+        self.span_wire_format = Some(decoded.format);
+        self.span_wire_diagnostics = decoded.diagnostics;
+        self.span_table = decoded.gftspan2;
+        Ok(decoded.format)
+    }
+
+    /// Loads `target/gift_spans.bin` from an explicit filesystem path into this LSP server.
+    pub fn load_spans_bin(&mut self, path: &Path) -> Result<SpanWireFormat, String> {
+        let bytes = fs::read(path).map_err(|err| {
+            format!(
+                "failed to read GFTSPAN2 source map '{}': {err}",
+                path.display()
+            )
+        })?;
+        self.load_gftspan_bytes(&bytes).map_err(|err| {
+            format!(
+                "failed to decode GFTSPAN2 source map '{}': {err}",
+                path.display()
+            )
+        })
+    }
+
+    /// Prefers `workspace_root/target/gift_spans.bin` (`GFTSPAN2`) when present on disk,
+    /// safely degrading (returning `false`) when the artifact is absent or unreadable.
+    pub fn try_load_workspace_spans(&mut self, workspace_root: &Path) -> bool {
+        let candidate = workspace_root.join("target").join("gift_spans.bin");
+        candidate.is_file() && self.load_spans_bin(&candidate).is_ok()
+    }
+
+    /// Returns the loaded canonical `GFTSPAN2` span table, if available.
+    pub fn span_table(&self) -> Option<&GftSpanTable> {
+        self.span_table.as_ref()
+    }
+
+    /// Returns the wire format decoded from the active `gift_spans.bin` contract, if loaded.
+    pub fn span_wire_format(&self) -> Option<SpanWireFormat> {
+        self.span_wire_format
+    }
+
+    /// Returns any observable deprecation diagnostics emitted when decoding a legacy `GFTSPAN1` contract.
+    pub fn span_wire_diagnostics(&self) -> &[SpanWireDiagnostic] {
+        &self.span_wire_diagnostics
+    }
+
+    /// Looks up a workspace definition `(file_path, line_0based, col_0based)` by symbol name
+    /// in the loaded canonical `GFTSPAN2` table.
+    pub fn lookup_gftspan2_definition(&self, symbol: &str) -> Option<(String, u32, u32)> {
+        let table = self.span_table.as_ref()?;
+        let suffix = format!("::{symbol}");
+        let sym_id = table
+            .def_syms
+            .iter()
+            .position(|s| s == symbol || s.ends_with(&suffix))
+            .and_then(|idx| u32::try_from(idx).ok())?;
+
+        let entry = table
+            .entries
+            .iter()
+            .find(|e| e.kind == 1 && e.def_sym_id == sym_id)
+            .or_else(|| table.entries.iter().find(|e| e.def_sym_id == sym_id))?;
+        let file = table
+            .files
+            .binary_search_by_key(&entry.file_id, |f| f.file_id)
+            .ok()
+            .and_then(|idx| table.files.get(idx))?;
+        Some((file.path.clone(), entry.sugar_origin.saturating_sub(1), 0))
     }
 
     /// Processes a single JSON-RPC 2.0 payload string and returns zero or more
@@ -403,6 +487,9 @@ impl LspServer {
         match method {
             "initialize" => {
                 self.initialized = true;
+                if let Some(root_path) = extract_workspace_root_path(params) {
+                    let _ = self.try_load_workspace_spans(&root_path);
+                }
                 let result = InitializeResult {
                     capabilities: ServerCapabilities {
                         text_document_sync: Some(TextDocumentSyncCapability::Kind(
@@ -654,6 +741,23 @@ impl LspServer {
             return format_result(id, &Value::Null);
         };
         let Some((def_line, def_col)) = find_local_definition(src, &word) else {
+            if let Some((file_path, gft_line, gft_col)) = self.lookup_gftspan2_definition(&word) {
+                let target_uri = if file_path.starts_with("file://") {
+                    file_path
+                } else {
+                    format!("file:///{}", file_path.trim_start_matches('/'))
+                };
+                let end_utf16 =
+                    gft_col.saturating_add(u32::try_from(word.encode_utf16().count()).unwrap_or(0));
+                let range = Range::new(
+                    Position::new(gft_line, gft_col),
+                    Position::new(gft_line, end_utf16),
+                );
+                if let Ok(parsed_uri) = Uri::from_str(&target_uri) {
+                    return format_result(id, &Location::new(parsed_uri, range));
+                }
+                return format_result(id, &json!({ "uri": target_uri, "range": range }));
+            }
             return format_result(id, &Value::Null);
         };
 
@@ -837,4 +941,17 @@ impl LspServer {
         }
         Vec::new()
     }
+}
+
+fn extract_workspace_root_path(params: Option<&Value>) -> Option<PathBuf> {
+    let params = params?;
+    if let Some(root_uri) = params.get("rootUri").and_then(Value::as_str)
+        && let Some(stripped) = root_uri.strip_prefix("file://")
+    {
+        return Some(PathBuf::from(stripped));
+    }
+    params
+        .get("rootPath")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
 }

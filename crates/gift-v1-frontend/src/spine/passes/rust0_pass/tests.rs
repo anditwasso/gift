@@ -117,9 +117,11 @@ fn audit_then_increment(x: Int) -> Outcome<Int, AuditError> ! AuditLog {
             .contains("pub fn verify_keep_invariants(&self, prev: &Self) -> bool {")
     );
     assert!(out.rust_source.contains("(self.balance >= prev.balance)"));
+    assert!(out.rust_source.contains("pub enum GiftFault {"));
+    assert!(out.rust_source.contains("pub enum GiftFailure<E> {"));
     assert!(
         out.rust_source
-            .contains("pub fn deposit(&mut self, amt: i128) -> Result<(), AuditError> {")
+            .contains("pub fn deposit(&mut self, amt: i128) -> Result<(), GiftFailure<AuditError>> {")
     );
 
     // Port trait & effectful function
@@ -127,11 +129,11 @@ fn audit_then_increment(x: Int) -> Outcome<Int, AuditError> ! AuditLog {
     assert!(out.rust_source.contains("/// Budget: within 100ms"));
     assert!(
         out.rust_source
-            .contains("fn write(&mut self, x: i128) -> Result<i128, AuditError>;")
+            .contains("fn write(&mut self, x: i128) -> Result<i128, GiftFailure<AuditError>>;")
     );
     assert!(
         out.rust_source.contains(
-            "pub fn audit_then_increment<E: AuditLog>(x: i128, _eff: &mut E) -> Result<i128, AuditError> {"
+            "pub fn audit_then_increment<E: AuditLog>(x: i128, _eff: &mut E) -> Result<i128, GiftFailure<AuditError>> {"
         )
     );
 
@@ -150,7 +152,7 @@ fn audit_then_increment(x: Int) -> Outcome<Int, AuditError> ! AuditLog {
     assert!(out.rust_source.contains("if !(amt > 0) {"));
     assert!(
         out.rust_source
-            .contains("return Err(AuditError::LimitExceeded);")
+            .contains("return Err(GiftFailure::Domain(AuditError::LimitExceeded));")
     );
     assert!(out.rust_source.contains("self.balance += amt;"));
     assert!(out.rust_source.contains("let written = _eff.write(x)?;"));
@@ -362,11 +364,12 @@ fn empty_generic<T>(x: T) -> T {
     // Deterministic panic-free fallbacks by return type
     assert!(
         out.rust_source
-            .contains("Result::Err(ContractErr::Missing)")
+            .contains("Result::Err(GiftFailure::Domain(ContractErr::Missing))")
     );
     assert!(
-        out.rust_source
-            .contains("Result::Err(String::from(\"unimplemented_p1_contract\"))")
+        out.rust_source.contains(
+            "Result::Err(GiftFailure::Domain(String::from(\"unimplemented_p1_contract\")))"
+        )
     );
     assert!(
         out.rust_source
@@ -607,14 +610,20 @@ fn emits_proof_erased_wrapping_and_checked_fallback_with_erasure_plan() {
                         span: crate::Span::zero(),
                     },
                 ],
-                ret_ty: Type::Int,
+                ret_ty: Type::Generic {
+                    name: "Outcome".to_owned(),
+                    args: vec![Type::Int, Type::Named("Text".to_owned())],
+                },
                 effects: BTreeSet::new(),
                 body: Block {
                     stmts: Vec::new(),
-                    tail: Some(Box::new(Expr::BinOp {
-                        op: BinOp::CheckedMul,
-                        lhs: Box::new(Expr::Var("u".to_owned())),
-                        rhs: Box::new(Expr::Var("v".to_owned())),
+                    tail: Some(Box::new(Expr::Call {
+                        name: "Outcome::Ok".to_owned(),
+                        args: vec![Expr::BinOp {
+                            op: BinOp::CheckedMul,
+                            lhs: Box::new(Expr::Var("u".to_owned())),
+                            rhs: Box::new(Expr::Var("v".to_owned())),
+                        }],
                     })),
                     span: crate::Span::zero(),
                 },
@@ -732,14 +741,19 @@ fn emits_proof_erased_wrapping_and_checked_fallback_with_erasure_plan() {
             .contains("fn contract_guard_violation() -> bool")
     );
 
-    // Proof-erased wrapping_add with Wall 2 comment vs retained checked_mul.
+    // Proof-erased wrapping_add with Wall 2 comment vs retained checked_mul routed via GiftFailure.
     assert!(out.rust_source.contains(".wrapping_add("));
     assert!(out.rust_source.contains("// proof-erased by Wall 2"));
     assert!(out.rust_source.contains(".checked_mul("));
     assert!(
         out.rust_source
-            .contains("fn __gift_cold_arith_overflow() -> i128")
+            .contains(".ok_or(GiftFailure::Numeric(GiftFault::Overflow))?")
     );
+    assert!(out.rust_source.contains("pub enum GiftFault {"));
+    assert!(out.rust_source.contains("pub enum GiftFailure<E> {"));
+    assert!(!out.rust_source.contains("__gift_cold_arith_overflow"));
+    assert!(!out.rust_source.contains(".unwrap_or_else("));
+    assert!(!out.rust_source.contains(".expect("));
 }
 
 #[test]
@@ -1542,5 +1556,209 @@ fn d3_no_blind_align_64_unless_explicitly_in_cache_aligned_designs() {
     assert!(
         aligned_out.rust_source.contains("#[repr(C, align(64))]"),
         "explicitly listed cache_aligned_designs entry must emit #[repr(C, align(64))]"
+    );
+}
+
+#[test]
+fn unproven_arith_with_outcome_routes_overflow_and_divzero_through_gift_failure_without_zero_or_panic()
+{
+    let outcome_ty = Type::Generic {
+        name: "Outcome".to_owned(),
+        args: vec![Type::Int, Type::Named("MathErr".to_owned())],
+    };
+    let ir_program = crate::Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: vec![crate::EnumDecl {
+            name: "MathErr".to_owned(),
+            variants: vec!["InvalidInput".to_owned()],
+            span: crate::Span::zero(),
+        }],
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        functions: vec![
+            crate::FnDecl {
+                name: "checked_add_outcome".to_owned(),
+                type_params: Vec::new(),
+                params: vec![
+                    crate::Param {
+                        name: "a".to_owned(),
+                        ty: Type::Int,
+                        span: crate::Span::zero(),
+                    },
+                    crate::Param {
+                        name: "b".to_owned(),
+                        ty: Type::Int,
+                        span: crate::Span::zero(),
+                    },
+                ],
+                ret_ty: outcome_ty.clone(),
+                effects: BTreeSet::new(),
+                body: Block {
+                    stmts: Vec::new(),
+                    tail: Some(Box::new(Expr::If {
+                        cond: Box::new(Expr::BinOp {
+                            op: BinOp::Lt,
+                            lhs: Box::new(Expr::Var("a".to_owned())),
+                            rhs: Box::new(Expr::IntLit(0)),
+                        }),
+                        then_expr: Box::new(Expr::Call {
+                            name: "Outcome::Fail".to_owned(),
+                            args: vec![Expr::EnumVariant {
+                                enum_name: "_".to_owned(),
+                                variant: "InvalidInput".to_owned(),
+                            }],
+                        }),
+                        else_expr: Box::new(Expr::Call {
+                            name: "Outcome::Ok".to_owned(),
+                            args: vec![Expr::BinOp {
+                                op: BinOp::CheckedAdd,
+                                lhs: Box::new(Expr::Var("a".to_owned())),
+                                rhs: Box::new(Expr::Var("b".to_owned())),
+                            }],
+                        }),
+                    })),
+                    span: crate::Span::zero(),
+                },
+                span: crate::Span::zero(),
+            },
+            crate::FnDecl {
+                name: "checked_div_and_propagate".to_owned(),
+                type_params: Vec::new(),
+                params: vec![
+                    crate::Param {
+                        name: "x".to_owned(),
+                        ty: Type::Int,
+                        span: crate::Span::zero(),
+                    },
+                    crate::Param {
+                        name: "y".to_owned(),
+                        ty: Type::Int,
+                        span: crate::Span::zero(),
+                    },
+                ],
+                ret_ty: outcome_ty,
+                effects: BTreeSet::new(),
+                body: Block {
+                    stmts: vec![Stmt::Let {
+                        name: "sum".to_owned(),
+                        ty: None,
+                        value: Expr::Call {
+                            name: "__try".to_owned(),
+                            args: vec![Expr::Call {
+                                name: "checked_add_outcome".to_owned(),
+                                args: vec![
+                                    Expr::Var("x".to_owned()),
+                                    Expr::Var("y".to_owned()),
+                                ],
+                            }],
+                        },
+                        span: crate::Span::zero(),
+                    }],
+                    tail: Some(Box::new(Expr::Call {
+                        name: "Outcome::Ok".to_owned(),
+                        args: vec![Expr::BinOp {
+                            op: BinOp::CheckedDiv,
+                            lhs: Box::new(Expr::Var("sum".to_owned())),
+                            rhs: Box::new(Expr::Var("y".to_owned())),
+                        }],
+                    })),
+                    span: crate::Span::zero(),
+                },
+                span: crate::Span::zero(),
+            },
+        ],
+    };
+
+    let plan = P1ProofErasurePlan::with_verified_ranges(BTreeMap::new());
+    let out = emit_p1_program_to_rust0_with_ranges("arith_failure_channel", &ir_program, "", &plan)
+        .expect("unproven arithmetic inside Outcome<T, E> must emit GiftFailure channel");
+
+    assert!(out.forbid_unsafe);
+    assert!(out.rust_source.contains("pub enum GiftFault {"));
+    assert!(out.rust_source.contains("Overflow,"));
+    assert!(out.rust_source.contains("DivisionByZero,"));
+    assert!(out.rust_source.contains("pub enum GiftFailure<E> {"));
+    assert!(out.rust_source.contains("Domain(E),"));
+    assert!(out.rust_source.contains("Numeric(GiftFault),"));
+    assert!(
+        out.rust_source
+            .contains("-> Result<i128, GiftFailure<MathErr>> {")
+    );
+    assert!(
+        out.rust_source
+            .contains("Err(GiftFailure::Domain(MathErr::InvalidInput))")
+    );
+    assert!(
+        out.rust_source
+            .contains(".checked_add(b).ok_or(GiftFailure::Numeric(GiftFault::Overflow))?")
+    );
+    assert!(
+        out.rust_source
+            .contains(".checked_div(y).ok_or(GiftFailure::Numeric(GiftFault::DivisionByZero))?")
+    );
+    assert!(
+        out.rust_source
+            .contains("let sum = checked_add_outcome(x, y)?;")
+    );
+    // Must never return silent 0, panic, or emit From glue / #[allow(...)].
+    assert!(!out.rust_source.contains("__gift_cold_arith_overflow"));
+    assert!(!out.rust_source.contains("unwrap_or_else"));
+    assert!(!out.rust_source.contains(".expect("));
+    assert!(!out.rust_source.contains("panic!("));
+    assert!(!out.rust_source.contains("impl From"));
+    assert!(!out.rust_source.contains("#[allow("));
+}
+
+#[test]
+fn unproven_arith_without_failure_channel_fails_closed_with_e_cgn_arith_unproven() {
+    let ir_program = crate::Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        functions: vec![crate::FnDecl {
+            name: "unproven_plain_add".to_owned(),
+            type_params: Vec::new(),
+            params: vec![
+                crate::Param {
+                    name: "a".to_owned(),
+                    ty: Type::Int,
+                    span: crate::Span::zero(),
+                },
+                crate::Param {
+                    name: "b".to_owned(),
+                    ty: Type::Int,
+                    span: crate::Span::zero(),
+                },
+            ],
+            ret_ty: Type::Int,
+            effects: BTreeSet::new(),
+            body: Block {
+                stmts: Vec::new(),
+                tail: Some(Box::new(Expr::BinOp {
+                    op: BinOp::CheckedAdd,
+                    lhs: Box::new(Expr::Var("a".to_owned())),
+                    rhs: Box::new(Expr::Var("b".to_owned())),
+                })),
+                span: crate::Span::zero(),
+            },
+            span: crate::Span::new(0, 24, 3, 1),
+        }],
+    };
+
+    let plan = P1ProofErasurePlan::with_verified_ranges(BTreeMap::new());
+    let errs = emit_p1_program_to_rust0_with_ranges("unproven_no_channel", &ir_program, "", &plan)
+        .expect_err("unproven arithmetic without Outcome<T, E> must fail with E-CGN-ARITH-UNPROVEN");
+
+    assert!(
+        errs.iter()
+            .any(|e| e.contains(ERR_E_CGN_ARITH_UNPROVEN) && e.contains("unproven_plain_add")),
+        "expected E-CGN-ARITH-UNPROVEN diagnostic, got: {errs:?}"
     );
 }

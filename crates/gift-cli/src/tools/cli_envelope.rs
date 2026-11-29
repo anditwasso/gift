@@ -50,12 +50,76 @@ impl From<GiftExitCode> for ExitCode {
     }
 }
 
+/// Structured source location span attached to CLI diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticSpan {
+    pub file_id: String,
+    pub byte_start: usize,
+    pub byte_end: usize,
+    pub line: usize,
+    pub col: usize,
+}
+
+impl DiagnosticSpan {
+    /// Creates a `DiagnosticSpan` with explicit file identifier, byte range, and 1-based `(line, col)`.
+    pub fn new(
+        file_id: impl Into<String>,
+        byte_start: usize,
+        byte_end: usize,
+        line: usize,
+        col: usize,
+    ) -> Self {
+        let end = byte_end.max(byte_start);
+        Self {
+            file_id: file_id.into(),
+            byte_start,
+            byte_end: end,
+            line: line.max(1),
+            col: col.max(1),
+        }
+    }
+
+    /// Computes a `DiagnosticSpan` from half-open byte offsets `[byte_start, byte_end)` in `source`,
+    /// deriving exact 1-based `(line, col)` coordinates.
+    pub fn from_byte_range(
+        file_id: impl Into<String>,
+        source: &str,
+        byte_start: usize,
+        byte_end: usize,
+    ) -> Self {
+        let start = byte_start.min(source.len());
+        let end = byte_end.min(source.len()).max(start);
+        let mut line: usize = 1;
+        let mut col: usize = 1;
+        for (idx, ch) in source.char_indices() {
+            if idx >= start {
+                break;
+            }
+            if ch == '\n' {
+                line += 1;
+                col = 1;
+            } else {
+                col += 1;
+            }
+        }
+        Self {
+            file_id: file_id.into(),
+            byte_start: start,
+            byte_end: end,
+            line,
+            col,
+        }
+    }
+}
+
 /// Structured diagnostic entry embedded inside `GiftCliJsonEnvelope`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliDiagnosticEntry {
     pub code: String,
     pub severity: String,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<DiagnosticSpan>,
 }
 
 impl CliDiagnosticEntry {
@@ -69,7 +133,14 @@ impl CliDiagnosticEntry {
             code: code.into(),
             severity: severity.into(),
             message: message.into(),
+            span: None,
         }
+    }
+
+    /// Attaches a structured source span to this diagnostic entry.
+    pub fn with_span(mut self, span: DiagnosticSpan) -> Self {
+        self.span = Some(span);
+        self
     }
 }
 
@@ -212,5 +283,36 @@ mod tests {
             .expect("err envelope must serialize to pretty JSON");
         assert!(pretty.contains("\"schema\": \"gift.cli.envelope.v1\""));
         assert!(pretty.contains("\"ok\": false"));
+    }
+
+    #[test]
+    fn err_json_envelope_serializes_structured_span_canonically() {
+        let src = "fn bad(flag: Bool) -> Int {\n    flag\n}\n";
+        let start = src.find("    flag").expect("flag line") + 4;
+        let span = DiagnosticSpan::from_byte_range("bad.gift", src, start, start + 4);
+        assert_eq!(span.file_id, "bad.gift");
+        assert_eq!(span.byte_start, start);
+        assert_eq!(span.byte_end, start + 4);
+        assert_eq!(span.line, 2);
+        assert_eq!(span.col, 5);
+
+        let entry = CliDiagnosticEntry::new("E-TYP-RET-MISMATCH", "error", "type mismatch")
+            .with_span(span);
+        let payload = SamplePayload {
+            items: 1,
+            status: "failed".to_string(),
+        };
+        let env = GiftCliJsonEnvelope::err_json("check", payload, vec![entry]);
+        let json = env
+            .to_canonical_json()
+            .expect("span envelope must serialize");
+        assert!(json.contains("\"span\":{"));
+        assert!(json.contains("\"file_id\":\"bad.gift\""));
+        assert!(json.contains("\"line\":2"));
+        assert!(json.contains("\"col\":5"));
+
+        let decoded: GiftCliJsonEnvelope<SamplePayload> =
+            serde_json::from_str(&json).expect("span envelope JSON must roundtrip");
+        assert_eq!(decoded, env);
     }
 }

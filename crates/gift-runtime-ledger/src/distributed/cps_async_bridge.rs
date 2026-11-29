@@ -47,11 +47,126 @@ pub struct CpsSnapshot {
     pub cancel_requested: bool,
 }
 
+/// Canonical 4-byte wire magic for persisted `GSP2` CPS snapshots.
+pub const GSP2_SNAPSHOT_MAGIC: [u8; 4] = *b"GSP2";
+/// Canonical `GSP2` snapshot wire version.
+pub const GSP2_SNAPSHOT_VERSION: u16 = 2;
+const GSP2_SNAPSHOT_CONTEXT: &str = "gift.gsp2.cps.snapshot.v2";
+/// Wire payload length before 32-byte BLAKE3 trailer:
+/// magic(4) + version(2) + schema_hash(8) + state_tag(4) + acc(8) + step_index(8) + stream_cursor(8) + drained_losers(4) + cancel(1) = 47 bytes.
+const GSP2_PAYLOAD_LEN: usize = 47;
+const GSP2_TOTAL_LEN: usize = GSP2_PAYLOAD_LEN + 32;
+
 /// State-machine restore or scheduling error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CpsError {
     SchemaHashMismatch { expected: u64, actual: u64 },
     InvalidStateTag(u32),
+    CorruptGsp2Snapshot,
+}
+
+impl CpsSnapshot {
+    /// Encodes this checkpoint into canonical `GSP2` binary wire bytes with a 32-byte keyed BLAKE3 trailer.
+    #[must_use]
+    pub fn encode_gsp2_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(GSP2_TOTAL_LEN);
+        out.extend_from_slice(&GSP2_SNAPSHOT_MAGIC);
+        out.extend_from_slice(&GSP2_SNAPSHOT_VERSION.to_le_bytes());
+        out.extend_from_slice(&self.schema_hash.to_le_bytes());
+        out.extend_from_slice(&self.state_tag.to_le_bytes());
+        out.extend_from_slice(&self.acc.to_le_bytes());
+        out.extend_from_slice(&self.step_index.to_le_bytes());
+        out.extend_from_slice(&self.stream_cursor.to_le_bytes());
+        out.extend_from_slice(&self.drained_losers.to_le_bytes());
+        out.push(u8::from(self.cancel_requested));
+
+        let mut hasher = blake3::Hasher::new_derive_key(GSP2_SNAPSHOT_CONTEXT);
+        hasher.update(&out);
+        out.extend_from_slice(hasher.finalize().as_bytes());
+        out
+    }
+
+    /// Decodes and verifies a canonical `GSP2` binary snapshot, rejecting any truncation,
+    /// magic/version mismatch, or BLAKE3 integrity tamper.
+    pub fn decode_gsp2_bytes(bytes: &[u8]) -> Result<Self, CpsError> {
+        if bytes.len() != GSP2_TOTAL_LEN {
+            return Err(CpsError::CorruptGsp2Snapshot);
+        }
+        let payload = bytes
+            .get(..GSP2_PAYLOAD_LEN)
+            .ok_or(CpsError::CorruptGsp2Snapshot)?;
+        let trailer = bytes
+            .get(GSP2_PAYLOAD_LEN..GSP2_TOTAL_LEN)
+            .ok_or(CpsError::CorruptGsp2Snapshot)?;
+        let magic = payload.get(0..4).ok_or(CpsError::CorruptGsp2Snapshot)?;
+        if magic != GSP2_SNAPSHOT_MAGIC {
+            return Err(CpsError::CorruptGsp2Snapshot);
+        }
+        let ver_bytes: [u8; 2] = payload
+            .get(4..6)
+            .and_then(|s| s.try_into().ok())
+            .ok_or(CpsError::CorruptGsp2Snapshot)?;
+        if u16::from_le_bytes(ver_bytes) != GSP2_SNAPSHOT_VERSION {
+            return Err(CpsError::CorruptGsp2Snapshot);
+        }
+
+        let mut hasher = blake3::Hasher::new_derive_key(GSP2_SNAPSHOT_CONTEXT);
+        hasher.update(payload);
+        if hasher.finalize().as_bytes().as_slice() != trailer {
+            return Err(CpsError::CorruptGsp2Snapshot);
+        }
+
+        let schema_hash = u64::from_le_bytes(
+            payload
+                .get(6..14)
+                .and_then(|s| s.try_into().ok())
+                .ok_or(CpsError::CorruptGsp2Snapshot)?,
+        );
+        let state_tag = u32::from_le_bytes(
+            payload
+                .get(14..18)
+                .and_then(|s| s.try_into().ok())
+                .ok_or(CpsError::CorruptGsp2Snapshot)?,
+        );
+        let acc = i64::from_le_bytes(
+            payload
+                .get(18..26)
+                .and_then(|s| s.try_into().ok())
+                .ok_or(CpsError::CorruptGsp2Snapshot)?,
+        );
+        let step_index = u64::from_le_bytes(
+            payload
+                .get(26..34)
+                .and_then(|s| s.try_into().ok())
+                .ok_or(CpsError::CorruptGsp2Snapshot)?,
+        );
+        let stream_cursor = u64::from_le_bytes(
+            payload
+                .get(34..42)
+                .and_then(|s| s.try_into().ok())
+                .ok_or(CpsError::CorruptGsp2Snapshot)?,
+        );
+        let drained_losers = u32::from_le_bytes(
+            payload
+                .get(42..46)
+                .and_then(|s| s.try_into().ok())
+                .ok_or(CpsError::CorruptGsp2Snapshot)?,
+        );
+        let cancel_byte = *payload.get(46).ok_or(CpsError::CorruptGsp2Snapshot)?;
+        if cancel_byte > 1 {
+            return Err(CpsError::CorruptGsp2Snapshot);
+        }
+
+        Ok(Self {
+            schema_hash,
+            state_tag,
+            acc,
+            step_index,
+            stream_cursor,
+            drained_losers,
+            cancel_requested: cancel_byte == 1,
+        })
+    }
 }
 
 /// Unified contract for persisted CPS state machines.
@@ -1263,6 +1378,101 @@ impl<H: HostBridge> DstScheduler<H> {
     pub fn crash_restarts(&self) -> usize {
         self.crash_restarts
     }
+
+    /// Runs `expr` until `crash_at_yield`, persists the checkpoint in canonical `GSP2` wire bytes,
+    /// decodes & verifies the `GSP2` bytes into a fresh machine, and runs to completion.
+    pub fn run_with_gsp2_crash_recovery(
+        &mut self,
+        expr: &StraightLineExpr,
+        crash_at_yield: Option<usize>,
+    ) -> Result<(StepResult<i64>, LoweredCpsMachine, Option<Vec<u8>>), CpsError> {
+        let mut machine = CpsLoweringEngine::lower(expr);
+        let mut persisted_gsp2: Option<Vec<u8>> = None;
+        self.enqueue(0, EventPriority::PSpawn, None);
+
+        while let Some(Reverse(ev)) = self.pq.pop() {
+            self.now_ms = self.now_ms.max(ev.at_ms);
+            match machine.step(ev.reply, self.now_ms) {
+                StepResult::Yielded(call) => {
+                    self.yield_count += 1;
+                    let priority = match call {
+                        HostCall::SleepUntil { .. } => EventPriority::PTimer,
+                        HostCall::YieldValue(_) | HostCall::StreamNext { .. } => {
+                            EventPriority::PCompletion
+                        }
+                    };
+                    let (reply, next_ms) = self.host.dispatch(call, self.now_ms);
+
+                    if crash_at_yield == Some(self.yield_count) {
+                        let gsp2_bytes = machine.checkpoint().encode_gsp2_bytes();
+                        let decoded_snap = CpsSnapshot::decode_gsp2_bytes(&gsp2_bytes)?;
+                        let mut fresh = CpsLoweringEngine::lower(expr);
+                        fresh.restore(&decoded_snap)?;
+                        machine = fresh;
+                        persisted_gsp2 = Some(gsp2_bytes);
+                        self.crash_restarts += 1;
+                    }
+
+                    self.enqueue(next_ms, priority, Some(reply));
+                }
+                terminal => return Ok((terminal, machine, persisted_gsp2)),
+            }
+        }
+        Ok((StepResult::Cancelled, machine, persisted_gsp2))
+    }
+
+    /// Gracefully drains an active CPS machine under `EventPriority::PCancel` priority order
+    /// and emits a verified `GSP2` quiescent checkpoint.
+    pub fn drain_gsp2_and_checkpoint(
+        &mut self,
+        machine: &mut LoweredCpsMachine,
+        max_drain_steps: usize,
+    ) -> Gsp2DrainReport {
+        machine.request_cancel();
+        self.enqueue(self.now_ms, EventPriority::PCancel, None);
+
+        let mut drained_events: usize = 0;
+        let mut terminal = StepResult::Cancelled;
+        while drained_events < max_drain_steps {
+            let Some(Reverse(ev)) = self.pq.pop() else {
+                break;
+            };
+            self.now_ms = self.now_ms.max(ev.at_ms);
+            drained_events = drained_events.saturating_add(1);
+            match machine.step(ev.reply, self.now_ms) {
+                StepResult::Yielded(call) => {
+                    let (reply, next_ms) = self.host.dispatch(call, self.now_ms);
+                    self.enqueue(next_ms, EventPriority::PCancel, Some(reply));
+                }
+                done => {
+                    terminal = done;
+                    break;
+                }
+            }
+        }
+
+        // Discard any residual queued events after terminal quiescence.
+        self.pq.clear();
+        let snapshot = machine.checkpoint();
+        let gsp2_bytes = snapshot.encode_gsp2_bytes();
+        Gsp2DrainReport {
+            terminal,
+            drained_losers: machine.drained_losers(),
+            drained_events,
+            snapshot,
+            gsp2_bytes,
+        }
+    }
+}
+
+/// Deterministic report emitted by [`DstScheduler::drain_gsp2_and_checkpoint`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gsp2DrainReport {
+    pub terminal: StepResult<i64>,
+    pub drained_losers: u32,
+    pub drained_events: usize,
+    pub snapshot: CpsSnapshot,
+    pub gsp2_bytes: Vec<u8>,
 }
 
 /// Summary of 3-backend equivalence execution results.
@@ -1439,5 +1649,84 @@ mod tests {
             machine_b.restore(&snap),
             Err(CpsError::SchemaHashMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn test_gsp2_snapshot_wire_roundtrip_and_tamper_rejection() {
+        let expr = StraightLineExpr::ForInStream {
+            stream_id: 9,
+            yield_each: true,
+            multiplier: 5,
+        };
+        let machine = CpsLoweringEngine::lower(&expr);
+        let snap = machine.checkpoint();
+        let bytes = snap.encode_gsp2_bytes();
+        assert_eq!(&bytes[..4], &GSP2_SNAPSHOT_MAGIC);
+        let decoded = CpsSnapshot::decode_gsp2_bytes(&bytes).expect("valid GSP2 snapshot");
+        assert_eq!(decoded, snap);
+
+        // Single-bit tamper must be rejected.
+        let mut tampered = bytes.clone();
+        tampered[10] ^= 0x01;
+        assert_eq!(
+            CpsSnapshot::decode_gsp2_bytes(&tampered),
+            Err(CpsError::CorruptGsp2Snapshot)
+        );
+
+        // Truncated bytes must be rejected.
+        assert_eq!(
+            CpsSnapshot::decode_gsp2_bytes(&bytes[..16]),
+            Err(CpsError::CorruptGsp2Snapshot)
+        );
+    }
+
+    #[test]
+    fn test_persisted_cps_multi_yield_crash_recovery_every_boundary() {
+        let expr = StraightLineExpr::Seq(vec![
+            StraightLineExpr::Yield { value: 11 },
+            StraightLineExpr::Yield { value: 22 },
+            StraightLineExpr::Yield { value: 33 },
+        ]);
+        let host = DeterministicHost::new(1);
+        let baseline = assert_tri_backend_equivalence(&expr, &host);
+        assert_eq!(baseline.dst_result, StepResult::Ready(66));
+
+        for crash_yield in 1..=3 {
+            let mut dst = DstScheduler::new(host.clone());
+            let (res, _machine, gsp2) = dst
+                .run_with_gsp2_crash_recovery(&expr, Some(crash_yield))
+                .expect("GSP2 crash recovery must succeed");
+            assert_eq!(dst.crash_restarts(), 1);
+            assert_eq!(res, StepResult::Ready(66));
+            let raw = gsp2.expect("must have emitted GSP2 bytes");
+            assert_eq!(&raw[..4], &GSP2_SNAPSHOT_MAGIC);
+            assert!(CpsSnapshot::decode_gsp2_bytes(&raw).is_ok());
+        }
+    }
+
+    #[test]
+    fn test_gsp2_graceful_drain_quiesces_race_and_parallel_losers() {
+        let expr = StraightLineExpr::Parallel {
+            left: Box::new(StraightLineExpr::Seq(vec![
+                StraightLineExpr::Yield { value: 1 },
+                StraightLineExpr::Yield { value: 2 },
+            ])),
+            right: Box::new(StraightLineExpr::Seq(vec![
+                StraightLineExpr::Yield { value: 3 },
+                StraightLineExpr::Yield { value: 4 },
+            ])),
+        };
+        let mut machine = CpsLoweringEngine::lower(&expr);
+        let first = machine.step(None, 0);
+        assert!(matches!(first, StepResult::Yielded(_)));
+
+        let mut dst = DstScheduler::new(DeterministicHost::new(1));
+        let report = dst.drain_gsp2_and_checkpoint(&mut machine, 32);
+        assert_eq!(report.terminal, StepResult::Cancelled);
+        assert!(report.snapshot.cancel_requested);
+        assert_eq!(&report.gsp2_bytes[..4], &GSP2_SNAPSHOT_MAGIC);
+        let decoded = CpsSnapshot::decode_gsp2_bytes(&report.gsp2_bytes)
+            .expect("drained GSP2 snapshot must decode cleanly");
+        assert_eq!(decoded, report.snapshot);
     }
 }

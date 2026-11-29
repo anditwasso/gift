@@ -59,6 +59,57 @@ pub const DEFAULT_INLINE_VEC_MAX_BYTES: usize = 512;
 /// Certified Wall 2 C-17 bounds-checked indexing primitive path emitted by Stage 6A Rust-0.
 pub const CORE_M0_VERIFIED_INDEX_PATH: &str = "core_m0::verified_index";
 
+/// Structured diagnostic code for unproven arithmetic in functions without an `Outcome<T, E>` failure channel.
+pub(super) const ERR_E_CGN_ARITH_UNPROVEN: &str = "E-CGN-ARITH-UNPROVEN";
+
+/// Wraps a lowered Rust domain error type `E` in `GiftFailure<E>` unless already wrapped.
+pub(super) fn wrap_gift_failure_ty(err_ty: &str) -> String {
+    let trimmed = err_ty.trim();
+    if trimmed.starts_with("GiftFailure<") && trimmed.ends_with('>') {
+        trimmed.to_owned()
+    } else {
+        format!("GiftFailure<{trimmed}>")
+    }
+}
+
+/// Returns `Some(E)` when `ty` is `GiftFailure<E>`.
+pub(super) fn strip_gift_failure_type(ty: &str) -> Option<&str> {
+    ty.trim()
+        .strip_prefix("GiftFailure<")
+        .and_then(|s| s.strip_suffix('>'))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+/// Unwraps `GiftFailure<E>` to `E`, or returns `err_ty` trimmed when unwrapped.
+pub(super) fn unwrap_gift_failure_ty(err_ty: &str) -> &str {
+    strip_gift_failure_type(err_ty).unwrap_or_else(|| err_ty.trim())
+}
+
+/// Emits the canonical `GiftFault` and `GiftFailure<E>` preamble definitions.
+pub(super) fn emit_gift_failure_preamble(out: &mut String) {
+    use std::fmt::Write as _;
+    let _ = writeln!(out);
+    let _ = writeln!(out, "#[repr(u8)]");
+    let _ = writeln!(
+        out,
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
+    );
+    let _ = writeln!(out, "pub enum GiftFault {{");
+    let _ = writeln!(out, "    Overflow,");
+    let _ = writeln!(out, "    DivisionByZero,");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
+    );
+    let _ = writeln!(out, "pub enum GiftFailure<E> {{");
+    let _ = writeln!(out, "    Domain(E),");
+    let _ = writeln!(out, "    Numeric(GiftFault),");
+    let _ = writeln!(out, "}}");
+}
+
 /// Optimal physical representation classes selected by Stage 6A Rust-0 codegen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptimalPhysicalRepr {

@@ -18,6 +18,7 @@
 //! 1:1 aligned with Lean 4 `Gift23_GiftVmBytecodeIsaAndFuel.lean` and Vol. 6 `GFVM1`.
 
 pub mod debug;
+pub mod stdlib;
 
 use serde::{Deserialize, Serialize};
 use std::error::Error;

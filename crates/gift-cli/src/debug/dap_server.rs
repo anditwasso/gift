@@ -26,6 +26,7 @@ use gift_vm::{DEFAULT_VM_MEM_CELLS, Instr};
 use serde_json::{Value, json};
 
 use super::dap_protocol::{DapEvent, DapRequest, DapResponse, read_dap_frame, write_dap_frame};
+use super::native_dap_proxy::NativeDapProxy;
 
 /// Time-travel checkpoint stride (`256` steps), aligned with `gift_vm::debug::CHECKPOINT_INTERVAL`.
 pub const CHECKPOINT_STRIDE: u64 = CHECKPOINT_INTERVAL;
@@ -2001,6 +2002,7 @@ pub struct DapServer {
     next_goto_target_id: u64,
     dynamic_var_refs: BTreeMap<u64, Vec<DebugVariable>>,
     next_dynamic_var_ref: u64,
+    native_span_proxy: Option<NativeDapProxy>,
     backend: DebugBackend,
 }
 
@@ -2025,6 +2027,7 @@ impl DapServer {
             next_goto_target_id: 1,
             dynamic_var_refs: BTreeMap::new(),
             next_dynamic_var_ref: RECORD_REF_BASE,
+            native_span_proxy: None,
             backend: DebugBackend::None,
         }
     }
@@ -2041,15 +2044,31 @@ impl DapServer {
     }
 
     /// Creates a DAP 1.68 server pre-loaded with a `.gift` source file for live VM stepping.
+    /// Automatically loads `target/gift_spans.bin` (`GFTSPAN2`) when present near `source_path`,
+    /// safely degrading when the artifact is absent.
     /// If VM lowering fails, stores an explicit `ERR_DAP_LAUNCH` error instead of falling back.
     #[must_use]
     pub fn with_live_source(source_path: impl Into<String>, source_text: &str) -> Self {
         let mut server = Self::new();
-        match VmDebugSession::try_from_source(source_path, source_text) {
+        let path_str = source_path.into();
+        server.native_span_proxy = discover_spans_bin_for_source(&path_str);
+        match VmDebugSession::try_from_source(path_str, source_text) {
             Ok(session) => server.backend = DebugBackend::LiveVm(session),
             Err(err) => server.backend = DebugBackend::LaunchFailed(err),
         }
         server
+    }
+
+    /// Attaches a `GFTSPAN2` source-map proxy loaded from `spans_bin_path` (`target/gift_spans.bin`).
+    pub fn with_spans_bin(mut self, spans_bin_path: &Path) -> Result<Self, String> {
+        self.native_span_proxy = Some(NativeDapProxy::from_spans_bin_file(spans_bin_path)?);
+        Ok(self)
+    }
+
+    /// Returns the loaded `GFTSPAN2` source-map proxy, if `target/gift_spans.bin` was available.
+    #[must_use]
+    pub fn native_span_proxy(&self) -> Option<&NativeDapProxy> {
+        self.native_span_proxy.as_ref()
     }
 
     /// Returns `true` once `disconnect` has been processed.
@@ -2264,6 +2283,9 @@ impl DapServer {
                 DebugBackend::None => match fs::read_to_string(path) {
                     Ok(src) => match VmDebugSession::try_from_source(path, &src) {
                         Ok(session) => {
+                            if self.native_span_proxy.is_none() {
+                                self.native_span_proxy = discover_spans_bin_for_source(path);
+                            }
                             self.backend = DebugBackend::LiveVm(session);
                         }
                         Err(msg) => {
@@ -2392,6 +2414,40 @@ impl DapServer {
                         self.breakpoints.insert(source_path, verified_lines.clone());
                     }
                     session.sync_pc_breakpoints(&verified_lines);
+                } else if let Some(proxy) = &self.native_span_proxy {
+                    let mut verified_lines = BTreeSet::new();
+                    let mut any_translated = false;
+                    for line in requested_lines {
+                        if let Some((gift_file, gift_line)) =
+                            proxy.translate_rust_frame_to_gift(&source_path, line)
+                            && paths_match(&gift_file, &session.source_path)
+                        {
+                            any_translated = true;
+                            let pc = session.real_vm.as_ref().and_then(|r| {
+                                r.debug_table
+                                    .first_pc_for_line(&session.source_path, gift_line)
+                            });
+                            if pc.is_some() {
+                                verified_lines.insert(gift_line);
+                            }
+                            bp_responses.push(json!({
+                                "verified": pc.is_some(),
+                                "line": gift_line
+                            }));
+                        } else {
+                            bp_responses.push(json!({
+                                "verified": false,
+                                "line": line
+                            }));
+                        }
+                    }
+                    if any_translated {
+                        self.breakpoints
+                            .insert(session.source_path.clone(), verified_lines.clone());
+                        session.sync_pc_breakpoints(&verified_lines);
+                    } else {
+                        self.pending_breakpoints.insert(source_path, requested_set);
+                    }
                 } else {
                     self.pending_breakpoints.insert(source_path, requested_set);
                     for line in requested_lines {
@@ -3440,4 +3496,19 @@ pub fn run_dap_stdio_loop<R: BufRead, W: Write>(
         writer.flush()?;
     }
     Ok(())
+}
+
+fn discover_spans_bin_for_source(source_path: &str) -> Option<NativeDapProxy> {
+    let mut current = Path::new(source_path).parent();
+    for _ in 0..4 {
+        let dir = current?;
+        let candidate = dir.join("target").join("gift_spans.bin");
+        if candidate.is_file()
+            && let Ok(proxy) = NativeDapProxy::from_spans_bin_file(&candidate)
+        {
+            return Some(proxy);
+        }
+        current = dir.parent();
+    }
+    None
 }

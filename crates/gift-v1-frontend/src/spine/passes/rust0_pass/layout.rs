@@ -449,7 +449,11 @@ pub(super) fn format_p1_ir_type(ty: &Type) -> String {
                     "i128".to_owned()
                 }
                 "Outcome" | "Result" if lowered_args.len() == 2 => {
-                    format!("Result<{}, {}>", lowered_args[0], lowered_args[1])
+                    format!(
+                        "Result<{}, {}>",
+                        lowered_args[0],
+                        wrap_gift_failure_ty(&lowered_args[1])
+                    )
                 }
                 "Option" if lowered_args.len() == 1 => format!("Option<{}>", lowered_args[0]),
                 "Box" if lowered_args.len() == 1 => format!("Box<{}>", lowered_args[0]),
@@ -1078,6 +1082,7 @@ pub(super) fn is_copy_rust_type(ty: &str, copy_types: &BTreeSet<String>) -> bool
             | "SmallBitSet256"
             | "[u64; 4]"
             | "&'static str"
+            | "GiftFault"
     ) {
         return true;
     }
@@ -1099,6 +1104,9 @@ pub(super) fn is_copy_rust_type(ty: &str, copy_types: &BTreeSet<String>) -> bool
     {
         return is_copy_rust_type(inner, copy_types);
     }
+    if let Some(inner) = strip_gift_failure_type(trimmed) {
+        return is_copy_rust_type(inner, copy_types);
+    }
     if let Some((ok_ty, err_ty)) = split_result_type(trimmed) {
         return is_copy_rust_type(ok_ty, copy_types) && is_copy_rust_type(err_ty, copy_types);
     }
@@ -1112,7 +1120,7 @@ pub(super) fn estimate_rust_type_align_size(
     let trimmed = ty.trim();
     match trimmed {
         "()" => return (1, 0),
-        "bool" | "i8" | "u8" => return (1, 1),
+        "bool" | "i8" | "u8" | "GiftFault" => return (1, 1),
         "i16" | "u16" => return (2, 2),
         "i32" | "u32" | "f32" | "char" => return (4, 4),
         "i64" | "u64" | "f64" | "isize" | "usize" | "ScaledI64" | "SmallBitSet64" => {
@@ -1197,6 +1205,11 @@ pub(super) fn estimate_rust_type_align_size(
         }
         let (a, s) = estimate_rust_type_align_size(inner_trimmed, type_layouts);
         return (a, align_up(s, a).saturating_add(a));
+    }
+    if let Some(inner) = strip_gift_failure_type(trimmed) {
+        let (a_e, s_e) = estimate_rust_type_align_size(inner, type_layouts);
+        let a = a_e.max(1);
+        return (a, align_up(s_e.max(1), a).saturating_add(a));
     }
     if let Some((ok_ty, err_ty)) = split_result_type(trimmed) {
         let (a1, s1) = estimate_rust_type_align_size(ok_ty, type_layouts);
@@ -1868,9 +1881,21 @@ mod wave19_layout_tests {
             (8, 24)
         );
 
-        // Result<T, E> must preserve align | size.
+        // Result<T, E> and GiftFailure<E> must preserve align | size.
         let (ra, rs) = estimate_rust_type_align_size("Result<u8, u64>", &layouts);
         assert_eq!(ra, 8);
-        assert_eq!(rs % ra, 0);
+        assert!(rs.is_multiple_of(ra));
+
+        assert!(is_copy_rust_type("GiftFault", &copy_types));
+        assert!(is_copy_rust_type("Result<i128, GiftFailure<u8>>", &copy_types));
+        assert!(!is_copy_rust_type(
+            "Result<i128, GiftFailure<String>>",
+            &copy_types
+        ));
+        assert_eq!(estimate_rust_type_align_size("GiftFault", &layouts), (1, 1));
+        let (gfa, gfs) =
+            estimate_rust_type_align_size("Result<i128, GiftFailure<u8>>", &layouts);
+        assert_eq!(gfa, 16);
+        assert!(gfs.is_multiple_of(gfa));
     }
 }

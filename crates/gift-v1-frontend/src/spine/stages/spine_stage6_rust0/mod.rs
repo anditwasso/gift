@@ -12,7 +12,8 @@
 //!   and `EnumDecl` enums (`#[derive(Debug, Clone, Copy, PartialEq, Eq)]`).
 //!
 //!   Lowers all `FnDecl` functions with borrow-first `&str` / `&[T]` / `&T` ABI,
-//!   static evidence-passing effect traits, and checked `i128` arithmetic.
+//!   static evidence-passing effect traits, and checked `i128` arithmetic routed through
+//!   `Result<T, GiftFailure<E>>` with zero panics.
 //!
 //!   Lowers all `DesignDecl` state machines into zero-allocation, single-writer `#[repr(C)]`
 //!   state structs and `step_in_place` engines (explicit-opt-in alignment only; no blind `#[repr(align(64))]`).
@@ -47,8 +48,11 @@ use std::fmt::Write as _;
 pub(in crate::spine_stage6_rust0) use types::validate_program_types;
 use types::{
     build_record_field_type_map, compute_copy_record_names, emit_records_and_enums, lower_type,
-    merge_type_defs_into_lib_rs,
+    merge_type_defs_into_lib_rs, program_uses_gift_failure,
 };
+
+/// Canonical diagnostic code emitted when unproven checked arithmetic appears in a non-fallible function.
+pub const ERR_E_CGN_ARITH_UNPROVEN: &str = "E-CGN-ARITH-UNPROVEN";
 
 /// Emitted Stage 5->6 Rust-0 crate artifact ready for `rustc --edition 2024 -C opt-level=3 -D warnings`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +74,8 @@ struct FnCallSig {
     param_is_owned_string: Vec<bool>,
     /// Whether the function takes a trailing `eff: &mut E` evidence parameter.
     has_effects: bool,
+    /// Whether the function returns `Result<T, GiftFailure<E>>`.
+    returns_result: bool,
 }
 
 /// Lowered signature for an effect operation method on a static `<Eff>Effect` trait.
@@ -79,13 +85,28 @@ struct EffectOpSig {
     ret_ty: String,
 }
 
+/// On-demand preamble helper requirements collected while lowering functions and designs.
+#[derive(Debug, Clone, Copy, Default)]
+struct LowerFlags {
+    needs_decimal_rescale: bool,
+    needs_gift_failure: bool,
+}
+
+impl LowerFlags {
+    fn merge(&mut self, other: Self) {
+        self.needs_decimal_rescale |= other.needs_decimal_rescale;
+        self.needs_gift_failure |= other.needs_gift_failure;
+    }
+}
+
 /// Mutable per-function lowering state (local `String` tracking, decimal scale alignment,
-/// and flow-sensitive `T? -> T` narrowed `Option` bindings).
+/// on-demand failure-channel preamble tracking, and flow-sensitive `T? -> T` narrowed bindings).
 #[derive(Default)]
 struct LowerState {
     local_string_vars: BTreeSet<String>,
     decimal_scales: BTreeMap<String, u8>,
     needs_decimal_rescale: bool,
+    needs_gift_failure: bool,
     narrowed_opt_vars: BTreeSet<String>,
 }
 
@@ -104,7 +125,7 @@ struct LowerCtx<'a> {
     borrowed_str_params: BTreeSet<String>,
     borrowed_vec_params: BTreeSet<String>,
     fn_returns_string: bool,
-    /// D4 AUTO_MECHANIZE: whether the enclosing function returns `Result<T, E>` (defaults to `false`).
+    /// D4 AUTO_MECHANIZE: whether the enclosing function returns `Result<T, GiftFailure<E>>` (defaults to `false`).
     fn_returns_result: bool,
     fn_effects: BTreeSet<String>,
     has_eff: bool,
@@ -283,6 +304,65 @@ fn synthesize_internal_error_union(
     let _ = writeln!(out);
     out.push_str(&emitted_union);
     Ok(Some(out))
+}
+
+/// Numeric fault enum emitted on demand into the crate preamble for zero-panic arithmetic.
+const GIFT_FAULT_SRC: &str = r#"
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GiftFault {
+    Overflow,
+    DivisionByZero,
+}
+
+impl core::fmt::Display for GiftFault {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Overflow => f.write_str("GiftFault::Overflow"),
+            Self::DivisionByZero => f.write_str("GiftFault::DivisionByZero"),
+        }
+    }
+}
+
+impl core::error::Error for GiftFault {}
+"#;
+
+/// Unified failure channel enum emitted on demand into the crate preamble.
+const GIFT_FAILURE_SRC: &str = r#"
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GiftFailure<E> {
+    Domain(E),
+    Numeric(GiftFault),
+}
+
+impl<E: core::fmt::Display> core::fmt::Display for GiftFailure<E> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Domain(err) => core::fmt::Display::fmt(err, f),
+            Self::Numeric(fault) => core::fmt::Display::fmt(fault, f),
+        }
+    }
+}
+
+impl<E: core::fmt::Debug + core::fmt::Display> core::error::Error for GiftFailure<E> {}
+"#;
+
+/// Renders on-demand `GiftFault` and `GiftFailure<E>` preamble definitions, skipping any
+/// type already declared by the user program.
+#[must_use]
+pub(crate) fn render_gift_failure_types(program: &Program) -> String {
+    let has_fault = program.enums.iter().any(|e| e.name == "GiftFault")
+        || program.records.iter().any(|r| r.name == "GiftFault");
+    let has_failure = program.enums.iter().any(|e| e.name == "GiftFailure")
+        || program.records.iter().any(|r| r.name == "GiftFailure");
+    let mut out = String::new();
+    if !has_fault {
+        out.push_str(GIFT_FAULT_SRC);
+    }
+    if !has_failure {
+        out.push_str(GIFT_FAILURE_SRC);
+    }
+    out
 }
 
 /// Static powers of ten (`10^0..=10^38`) fitting in signed `i128` for panic-free decimal rescaling.
@@ -571,7 +651,10 @@ pub fn emit_partitioned_rust0_items(
     let record_field_types = build_record_field_type_map(&program.records);
     let effect_ops = collect_effect_op_sigs(program)?;
     let fn_sigs = collect_fn_call_sigs(program)?;
-    let mut needs_decimal_rescale = false;
+    let mut flags = LowerFlags {
+        needs_decimal_rescale: false,
+        needs_gift_failure: program_uses_gift_failure(program),
+    };
 
     let mut error_enums = Vec::new();
     let mut non_error_enums = Vec::new();
@@ -632,7 +715,7 @@ pub fn emit_partitioned_rust0_items(
     let mut pure_fns = Vec::new();
     let mut effectful_fns = Vec::new();
     for func in &program.functions {
-        let (spec_fn, fn_needs_rescale) = lower_fn_decl(
+        let (spec_fn, fn_flags) = lower_fn_decl(
             func,
             &enum_names,
             &enum_variant_names,
@@ -641,7 +724,7 @@ pub fn emit_partitioned_rust0_items(
             &effect_ops,
             &fn_sigs,
         )?;
-        needs_decimal_rescale |= fn_needs_rescale;
+        flags.merge(fn_flags);
         let is_pure = spec_fn.is_pure;
         let emitted_fn = emit_master_rust0_crate(&MasterCrateSpec {
             crate_name: crate_name.to_owned(),
@@ -659,7 +742,7 @@ pub fn emit_partitioned_rust0_items(
     let mut step_scratch = None;
     let mut design_items = Vec::new();
     for design in &program.designs {
-        let (spec_design, design_needs_rescale) = lower_design_decl(
+        let (spec_design, design_flags) = lower_design_decl(
             design,
             &enum_names,
             &enum_variant_names,
@@ -667,7 +750,7 @@ pub fn emit_partitioned_rust0_items(
             &effect_ops,
             &fn_sigs,
         )?;
-        needs_decimal_rescale |= design_needs_rescale;
+        flags.merge(design_flags);
         let emitted_design = emit_master_rust0_crate(&MasterCrateSpec {
             crate_name: crate_name.to_owned(),
             fns: Vec::new(),
@@ -680,7 +763,20 @@ pub fn emit_partitioned_rust0_items(
         design_items.push((design.name.clone(), design_src));
     }
 
-    let decimal_rescale_helper = if needs_decimal_rescale {
+    if flags.needs_gift_failure {
+        let has_fault = program.enums.iter().any(|e| e.name == "GiftFault")
+            || program.records.iter().any(|r| r.name == "GiftFault");
+        if !has_fault {
+            error_enums.push(("GiftFault".to_owned(), GIFT_FAULT_SRC.trim().to_owned()));
+        }
+        let has_failure = program.enums.iter().any(|e| e.name == "GiftFailure")
+            || program.records.iter().any(|r| r.name == "GiftFailure");
+        if !has_failure {
+            error_enums.push(("GiftFailure".to_owned(), GIFT_FAILURE_SRC.trim().to_owned()));
+        }
+    }
+
+    let decimal_rescale_helper = if flags.needs_decimal_rescale {
         Some(render_gift_decimal_rescale_helper(program))
     } else {
         None
@@ -700,7 +796,7 @@ pub fn emit_partitioned_rust0_items(
         pure_fns,
         effectful_fns,
         active_effects,
-        needs_decimal_rescale,
+        needs_decimal_rescale: flags.needs_decimal_rescale,
     })
 }
 
@@ -779,8 +875,8 @@ fn extract_after_step_scratch(lib_rs: &str) -> String {
 }
 
 /// Lowers a parsed [`crate::Program`] into a complete Rust 2024 crate artifact via
-/// [`crate::rust0_master_backend::emit_master_rust0_crate`], applying 3-layer DCE
-/// and panic-free `gift_decimal_rescale`.
+/// [`crate::rust0_master_backend::emit_master_rust0_crate`], applying 3-layer DCE,
+/// unified `GiftFailure<E>` error propagation, and panic-free `gift_decimal_rescale`.
 pub fn emit_program_rust0(
     crate_name: &str,
     program: &Program,
@@ -800,11 +896,14 @@ pub fn emit_program_rust0(
     let record_field_types = build_record_field_type_map(&program.records);
     let effect_ops = collect_effect_op_sigs(program)?;
     let fn_sigs = collect_fn_call_sigs(program)?;
-    let mut needs_decimal_rescale = false;
+    let mut flags = LowerFlags {
+        needs_decimal_rescale: false,
+        needs_gift_failure: program_uses_gift_failure(program),
+    };
 
     let mut backend_fns = Vec::with_capacity(program.functions.len());
     for func in &program.functions {
-        let (spec_fn, fn_needs_rescale) = lower_fn_decl(
+        let (spec_fn, fn_flags) = lower_fn_decl(
             func,
             &enum_names,
             &enum_variant_names,
@@ -813,13 +912,13 @@ pub fn emit_program_rust0(
             &effect_ops,
             &fn_sigs,
         )?;
-        needs_decimal_rescale |= fn_needs_rescale;
+        flags.merge(fn_flags);
         backend_fns.push(spec_fn);
     }
 
     let mut backend_designs = Vec::with_capacity(program.designs.len());
     for design in &program.designs {
-        let (spec_design, design_needs_rescale) = lower_design_decl(
+        let (spec_design, design_flags) = lower_design_decl(
             design,
             &enum_names,
             &enum_variant_names,
@@ -827,7 +926,7 @@ pub fn emit_program_rust0(
             &effect_ops,
             &fn_sigs,
         )?;
-        needs_decimal_rescale |= design_needs_rescale;
+        flags.merge(design_flags);
         backend_designs.push(spec_design);
     }
 
@@ -845,7 +944,10 @@ pub fn emit_program_rust0(
     {
         type_defs.push_str(&error_union_src);
     }
-    if needs_decimal_rescale {
+    if flags.needs_gift_failure {
+        type_defs.push_str(&render_gift_failure_types(program));
+    }
+    if flags.needs_decimal_rescale {
         type_defs.push_str(&render_gift_decimal_rescale_helper(program));
     }
     let with_effect_methods = inject_effect_trait_methods(&emitted.lib_rs, &effect_ops);
@@ -871,13 +973,20 @@ mod decimal_rescale_and_dce_tests {
     #[test]
     fn decimal_rescale_uses_pow10_table_and_result_without_expect() {
         let prog = crate::parse(
-            "fn add_mixed() -> Int { let a: Decimal = 10.5d; let b: Decimal = 2.25d; a +? b }",
+            "type MathError = Overflow; fn add_mixed() -> Outcome<Int, MathError> { let a: Decimal = 10.5d; let b: Decimal = 2.25d; a +? b }",
         )
         .expect("parse mixed scale decimal");
         let art = emit_program_rust0("dec_no_panic", &prog).expect("emit");
         assert!(art.lib_rs.contains("const POW10_I128: [i128; 39]"));
         assert!(art.lib_rs.contains("pub enum DecimalError"));
+        assert!(art.lib_rs.contains("pub enum GiftFault"));
+        assert!(art.lib_rs.contains("pub enum GiftFailure<E>"));
         assert!(art.lib_rs.contains("-> Result<i128, DecimalError>"));
+        assert!(
+            art.lib_rs
+                .contains("-> Result<i128, GiftFailure<MathError>>")
+        );
+        assert_eq!(art.lib_rs.matches(".expect(\"gift").count(), 0);
         let rescale_idx = art
             .lib_rs
             .find("fn gift_decimal_rescale(")
@@ -895,17 +1004,18 @@ mod decimal_rescale_and_dce_tests {
         let src = r#"
             type DeadRecord = { dead_x: Int };
             type LiveRecord = { val: Int };
+            type MathError = Overflow;
             spec conserves ledger_sum(a: Int, b: Int);
 
             fn __proof_helper_only() -> Int {
                 99
             }
 
-            fn helper(r: LiveRecord) -> Int {
+            fn helper(r: LiveRecord) -> Outcome<Int, MathError> {
                 r.val +? 1
             }
 
-            fn main() -> Int {
+            fn main() -> Outcome<Int, MathError> {
                 let r: LiveRecord = LiveRecord { val: 41 };
                 helper(r)
             }
@@ -932,5 +1042,7 @@ mod decimal_rescale_and_dce_tests {
                 .contains("#[cfg(any(test, feature = \"gift-verify-proofs\"))]")
         );
         assert!(art.cargo_toml.contains("gift-verify-proofs = []"));
+        assert_eq!(art.lib_rs.matches(".expect(\"gift").count(), 0);
+        assert!(!art.lib_rs.contains("Ok(helper("));
     }
 }

@@ -5,7 +5,53 @@
 //! P-1 surface-level linear conservation and semantic invariant checks.
 
 const BUF_CAP_64K: u128 = 65_536;
-pub(super) fn check_p1_linear_conservation_breach(source: &str) -> Vec<String> {
+
+/// Computes exact byte offsets and 1-based `(line, col)` for 0-based `line_idx` in `source`,
+/// optionally anchoring to the first occurrence of `needle` on that line.
+fn span_for_line(source: &str, line_idx: usize, needle: Option<&str>) -> crate::Span {
+    let mut line_start_byte: usize = 0;
+    let mut current_line: usize = 0;
+    let mut line_text: &str = "";
+    let mut found = false;
+    for raw_line in source.split_inclusive('\n') {
+        if current_line == line_idx {
+            line_text = raw_line.trim_end_matches(['\r', '\n']);
+            found = true;
+            break;
+        }
+        line_start_byte += raw_line.len();
+        current_line += 1;
+    }
+    if !found {
+        return crate::Span::new(0, 0, line_idx.saturating_add(1), 1);
+    }
+
+    let (rel_start, rel_end) = if let Some(tok) = needle.filter(|t| !t.is_empty())
+        && let Some(pos) = line_text.find(tok)
+    {
+        (pos, pos + tok.len())
+    } else {
+        let trimmed_start = line_text.len() - line_text.trim_start().len();
+        let trimmed_end = line_text.trim_end().len();
+        if trimmed_end > trimmed_start {
+            (trimmed_start, trimmed_end)
+        } else {
+            (0, line_text.len())
+        }
+    };
+
+    let col = line_text
+        .get(..rel_start)
+        .map_or(1, |prefix| prefix.chars().count() + 1);
+    crate::Span::new(
+        line_start_byte + rel_start,
+        line_start_byte + rel_end,
+        line_idx + 1,
+        col,
+    )
+}
+
+pub(super) fn check_p1_linear_conservation_breach(source: &str) -> Vec<crate::FrontendDiag> {
     let mut diags = Vec::new();
     let mut conserved_pairs: Vec<(String, String)> = Vec::new();
     for line in source.lines() {
@@ -46,8 +92,12 @@ pub(super) fn check_p1_linear_conservation_breach(source: &str) -> Vec<String> {
                 let a_mut = body.contains(&format!("{a} +=")) || body.contains(&format!("{a} -="));
                 let b_mut = body.contains(&format!("{b} +=")) || body.contains(&format!("{b} -="));
                 if a_mut ^ b_mut {
-                    diags.push(format!(
-                        "E-INV-CONSERVATION-VIOLATED: unilateral mutation violates `always {a} + {b} == ...` conservation invariant"
+                    diags.push(crate::FrontendDiag::new(
+                        "E-INV-CONSERVATION-VIOLATED",
+                        format!(
+                            "unilateral mutation violates `always {a} + {b} == ...` conservation invariant"
+                        ),
+                        span_for_line(source, start, Some("fn ")),
                     ));
                 }
             }
@@ -211,9 +261,9 @@ fn register_embedded_std_types(
     }
 }
 
-pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> {
+pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<crate::FrontendDiag> {
     use std::collections::{BTreeMap, BTreeSet};
-    let mut diags = Vec::new();
+    let mut diags: Vec<crate::FrontendDiag> = Vec::new();
     let lines: Vec<&str> = source.lines().collect();
 
     // 1. Collect declared types, units, ports, and record fields.
@@ -225,7 +275,6 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
     let mut i = 0usize;
     while i < lines.len() {
         let code = strip_p1_line_comment(lines[i]).trim();
-        let line_no = i + 1;
 
         // Nondeterministic collection check (`HashMap` / `HashSet`).
         if !code.is_empty()
@@ -235,8 +284,15 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                     .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                     .any(|w| w == "HashMap" || w == "HashSet"))
         {
-            diags.push(format!(
-                "E-COL-NONDETERMINISTIC:{line_no}:1: nondeterministic HashMap/HashSet is forbidden; use BTreeMap/BTreeSet"
+            let needle = if code.contains("HashMap") {
+                Some("HashMap")
+            } else {
+                Some("HashSet")
+            };
+            diags.push(crate::FrontendDiag::new(
+                "E-COL-NONDETERMINISTIC",
+                "nondeterministic HashMap/HashSet is forbidden; use BTreeMap/BTreeSet",
+                span_for_line(source, i, needle),
             ));
         }
 
@@ -266,9 +322,12 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                                 .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                                 .any(|w| w == name)
                         {
-                            let vline = j + 1;
-                            diags.push(format!(
-                                "E-ZONEA-RECURSIVE-ADT:{vline}:1: recursive ADT `{name}` has unbounded size and is forbidden in Zone A"
+                            diags.push(crate::FrontendDiag::new(
+                                "E-ZONEA-RECURSIVE-ADT",
+                                format!(
+                                    "recursive ADT `{name}` has unbounded size and is forbidden in Zone A"
+                                ),
+                                span_for_line(source, j, Some(name.as_str())),
                             ));
                         }
                         j += 1;
@@ -353,7 +412,6 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
     let mut fn_idx = 0usize;
     while fn_idx < lines.len() {
         let raw = strip_p1_line_comment(lines[fn_idx]).trim();
-        let fn_line_no = fn_idx + 1;
         // Join signature continuation lines. Without this, a `fn` whose parameter list
         // spans several lines never satisfies `contains('{')` on its first line and its
         // whole body silently escapes every check below.
@@ -447,9 +505,11 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                                 && !fn_generics.contains(base_ty)
                                 && !source.contains("use ")
                             {
-                                diags.push(format!(
-                                        "E-TYP-UNKNOWN-IDENT:{fn_line_no}:1: unknown parameter type `{base_ty}`"
-                                    ));
+                                diags.push(crate::FrontendDiag::new(
+                                    "E-TYP-UNKNOWN-IDENT",
+                                    format!("unknown parameter type `{base_ty}`"),
+                                    span_for_line(source, fn_idx, Some(base_ty)),
+                                ));
                             }
                         }
                     }
@@ -478,19 +538,22 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
 
             for bi in body_start..body_end.saturating_sub(1) {
                 let bline = strip_p1_line_comment(lines[bi]).trim();
-                let bno = bi + 1;
                 if bline.is_empty() {
                     continue;
                 }
-                last_non_empty_line = Some((bno, bline));
+                last_non_empty_line = Some((bi, bline));
 
                 // Secret<T> interpolated inside string literal.
                 if bline.contains('"') && !secret_vars.is_empty() {
                     for sv in &secret_vars {
                         let needle = format!("{{{sv}}}");
                         if bline.contains(&needle) {
-                            diags.push(format!(
-                                "E-SEC-SECRET-IN-INTERP:{bno}:1: Secret<T> variable `{sv}` cannot be interpolated into string literal"
+                            diags.push(crate::FrontendDiag::new(
+                                "E-SEC-SECRET-IN-INTERP",
+                                format!(
+                                    "Secret<T> variable `{sv}` cannot be interpolated into string literal"
+                                ),
+                                span_for_line(source, bi, Some(&needle)),
                             ));
                         }
                     }
@@ -502,8 +565,12 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                         let pat1 = format!(", {tp},");
                         let pat2 = format!(", {tp})");
                         if bline.contains(&pat1) || bline.contains(&pat2) {
-                            diags.push(format!(
-                                "E-RANGE-PORT-OVERFLOW:{bno}:1: unbounded Text `{tp}` passed as metric label causes unbounded cardinality"
+                            diags.push(crate::FrontendDiag::new(
+                                "E-RANGE-PORT-OVERFLOW",
+                                format!(
+                                    "unbounded Text `{tp}` passed as metric label causes unbounded cardinality"
+                                ),
+                                span_for_line(source, bi, Some("Metrics.increment(")),
                             ));
                         }
                     }
@@ -515,8 +582,12 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                         let call_pat = format!("{pname}.");
                         if bline.contains(&call_pat) {
                             if bline.starts_with(".Fail(") && bline.contains("=>") {
-                                diags.push(format!(
-                                    "E-REC-RETRY-NON-IDEMPOTENT:{bno}:1: retrying non-idempotent port `{pty}` inside `.Fail` arm requires idempotency proof"
+                                diags.push(crate::FrontendDiag::new(
+                                    "E-REC-RETRY-NON-IDEMPOTENT",
+                                    format!(
+                                        "retrying non-idempotent port `{pty}` inside `.Fail` arm requires idempotency proof"
+                                    ),
+                                    span_for_line(source, bi, Some(&call_pat)),
                                 ));
                             } else if !has_effects
                                 && !bline.starts_with("match ")
@@ -528,8 +599,12 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                                     || bline.contains(".publish(")
                                     || bline.contains(".charge("))
                             {
-                                diags.push(format!(
-                                    "E-EFF-CAPABILITY-MISSING:{bno}:1: pure function invokes side-effecting port `{pty}` via `{pname}` without declaring `! {pty}`"
+                                diags.push(crate::FrontendDiag::new(
+                                    "E-EFF-CAPABILITY-MISSING",
+                                    format!(
+                                        "pure function invokes side-effecting port `{pty}` via `{pname}` without declaring `! {pty}`"
+                                    ),
+                                    span_for_line(source, bi, Some(&call_pat)),
                                 ));
                             }
                         }
@@ -550,9 +625,13 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                     if let Ok(bound_val) = bound_str.parse::<u128>()
                         && bound_val > BUF_CAP_64K
                     {
-                        diags.push(format!(
-                                    "E-W2-UNBOUNDED-LOOP:{bno}:1: loop bound {bound_val} exceeds Zone A bounded loop ceiling 65536"
-                                ));
+                        diags.push(crate::FrontendDiag::new(
+                            "E-W2-UNBOUNDED-LOOP",
+                            format!(
+                                "loop bound {bound_val} exceeds Zone A bounded loop ceiling 65536"
+                            ),
+                            span_for_line(source, bi, Some("for ")),
+                        ));
                     }
                 }
 
@@ -567,8 +646,12 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                                 for rf in rfields {
                                     let field_pat = format!("{rf}:");
                                     if !inside.contains(&field_pat) {
-                                        diags.push(format!(
-                                            "E-TYP-MISSING-FIELD:{bno}:1: missing required field `{rf}` in `{rname}(...)` constructor"
+                                        diags.push(crate::FrontendDiag::new(
+                                            "E-TYP-MISSING-FIELD",
+                                            format!(
+                                                "missing required field `{rf}` in `{rname}(...)` constructor"
+                                            ),
+                                            span_for_line(source, bi, Some(&call_prefix)),
                                         ));
                                     }
                                 }
@@ -589,9 +672,13 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                         && !inner.is_empty()
                         && inner.chars().all(|c| c.is_ascii_digit())
                     {
-                        diags.push(format!(
-                                "E-TYP-GUARD-MUST-BE-NEVER:{bno}:1: `check ... else {{ ... }}` branch must diverge to Never, found value `{inner}`"
-                            ));
+                        diags.push(crate::FrontendDiag::new(
+                            "E-TYP-GUARD-MUST-BE-NEVER",
+                            format!(
+                                "`check ... else {{ ... }}` branch must diverge to Never, found value `{inner}`"
+                            ),
+                            span_for_line(source, bi, Some("check ")),
+                        ));
                     }
                 }
 
@@ -607,15 +694,19 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                         && !inner.is_empty()
                         && inner.chars().all(|c| c.is_ascii_digit())
                     {
-                        diags.push(format!(
-                                "E-TYP-WHEN-MISSING-ELSE:{bno}:1: `when` without `else` must produce Unit/Never, found value `{inner}`"
-                            ));
+                        diags.push(crate::FrontendDiag::new(
+                            "E-TYP-WHEN-MISSING-ELSE",
+                            format!(
+                                "`when` without `else` must produce Unit/Never, found value `{inner}`"
+                            ),
+                            span_for_line(source, bi, Some("when ")),
+                        ));
                     }
                 }
             }
 
             // Return type mismatch for direct parameter return (e.g., `fn f(flag: Bool) -> Int { flag }`).
-            if let Some((ret_line, ret_expr)) = last_non_empty_line
+            if let Some((ret_idx, ret_expr)) = last_non_empty_line
                 && let Some(pty) = param_types.get(ret_expr)
                 && !ret_type.is_empty()
                 && ((ret_type == "Int" && pty == "Bool")
@@ -623,9 +714,13 @@ pub(super) fn check_p1_surface_semantic_invariants(source: &str) -> Vec<String> 
                     || (ret_type == "Int" && pty == "Text")
                     || (ret_type == "Text" && pty == "Int"))
             {
-                diags.push(format!(
-                            "E-TYP-RET-MISMATCH:{ret_line}:1: return expression `{ret_expr}` has type `{pty}`, expected `{ret_type}`"
-                        ));
+                diags.push(crate::FrontendDiag::new(
+                    "E-TYP-RET-MISMATCH",
+                    format!(
+                        "return expression `{ret_expr}` has type `{pty}`, expected `{ret_type}`"
+                    ),
+                    span_for_line(source, ret_idx, Some(ret_expr)),
+                ));
             }
 
             fn_idx = body_end;

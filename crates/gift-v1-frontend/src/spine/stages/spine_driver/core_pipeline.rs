@@ -342,262 +342,472 @@ fn emit_p1_rust0_with_plan(
     Ok(polished)
 }
 
+/// Resolves 1-based `(line, col)` coordinates into a canonical [`crate::Span`] with exact byte offsets.
+fn span_from_line_col(source: &str, line: usize, col: usize) -> crate::Span {
+    let target_line = line.max(1);
+    let target_col = col.max(1);
+    let mut line_start_byte: usize = 0;
+    for (idx, raw_line) in source.split_inclusive('\n').enumerate() {
+        if idx + 1 == target_line {
+            let trimmed = raw_line.trim_end_matches(['\r', '\n']);
+            let mut rel_start = trimmed.len();
+            let mut seen_chars: usize = 0;
+            for (byte_pos, _) in trimmed.char_indices() {
+                seen_chars += 1;
+                if seen_chars == target_col {
+                    rel_start = byte_pos;
+                    break;
+                }
+            }
+            let rel_end = trimmed.trim_end().len().max(rel_start);
+            return crate::Span::new(
+                line_start_byte + rel_start,
+                line_start_byte + rel_end,
+                target_line,
+                target_col,
+            );
+        }
+        line_start_byte += raw_line.len();
+    }
+    crate::Span::new(0, 0, target_line, target_col)
+}
+
+/// Locates a `type <name>` or `unit <name>` declaration in `source` as a fallback span anchor.
+fn find_type_decl_span_in_source(source: &str, type_name: &str) -> Option<crate::Span> {
+    let mut line_start_byte: usize = 0;
+    for (idx, raw_line) in source.split_inclusive('\n').enumerate() {
+        let trimmed = raw_line.trim_end_matches(['\r', '\n']);
+        let code = trimmed.trim_start();
+        if (code.starts_with("type ")
+            || code.starts_with("pub type ")
+            || code.starts_with("unit ")
+            || code.starts_with("pub unit "))
+            && let Some(pos) = trimmed.find(type_name)
+        {
+            let col = trimmed
+                .get(..pos)
+                .map_or(1, |prefix| prefix.chars().count() + 1);
+            return Some(crate::Span::new(
+                line_start_byte + pos,
+                line_start_byte + pos + type_name.len(),
+                idx + 1,
+                col,
+            ));
+        }
+        line_start_byte += raw_line.len();
+    }
+    None
+}
+
+/// Converts a legacy stage diagnostic string into a structured [`crate::FrontendDiag`].
+fn diag_from_str(raw: &str, source: &str, default_code: &str) -> crate::FrontendDiag {
+    if let Some(after_open) = raw.strip_prefix('[')
+        && let Some((code, rest)) = after_open.split_once("] ")
+    {
+        if let Some((msg_part, loc_suffix)) = rest.rsplit_once(" (")
+            && let Some(inner) = loc_suffix.strip_suffix(')')
+            && let Some((l_str, c_str)) = inner.split_once(':')
+            && let (Ok(line), Ok(col)) = (l_str.parse::<usize>(), c_str.parse::<usize>())
+        {
+            return crate::FrontendDiag::new(
+                code.trim(),
+                msg_part.trim(),
+                span_from_line_col(source, line, col),
+            );
+        }
+        return crate::FrontendDiag::new(code.trim(), rest.trim(), crate::Span::zero());
+    }
+
+    let mut parts = raw.splitn(4, ':');
+    if let (Some(code), Some(l_str), Some(c_str), Some(msg)) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+        && let (Ok(line), Ok(col)) = (l_str.trim().parse::<usize>(), c_str.trim().parse::<usize>())
+    {
+        return crate::FrontendDiag::new(
+            code.trim(),
+            msg.trim(),
+            span_from_line_col(source, line, col),
+        );
+    }
+
+    if let Some((code, msg)) = raw.split_once(':') {
+        let code_trimmed = code.trim();
+        if code_trimmed.starts_with("E-") || code_trimmed.starts_with("W-") {
+            return crate::FrontendDiag::new(code_trimmed, msg.trim(), crate::Span::zero());
+        }
+    }
+
+    crate::FrontendDiag::new(default_code, raw.trim(), crate::Span::zero())
+}
+
+impl SpineP1CheckedProgram {
+    /// Runs Stages 1 through 5 and returns structured [`crate::FrontendDiag`] entries
+    /// preserving exact error codes and source spans without flattening to strings.
+    pub fn compile_source_structured(
+        module_name: &str,
+        source: &str,
+        config: &SpinePipelineConfig,
+    ) -> Result<SpineP1CheckedProgram, Vec<crate::FrontendDiag>> {
+        config
+            .validate()
+            .map_err(|err| vec![diag_from_str(&err, source, "E-LIMIT-STACK-LAW")])?;
+
+        // Stage 0B: Default Unicode 16 NFC & Trojan Source Bidi Lexer Pre-Gate (#49)
+        if let Err(violations) = crate::evolution_doctest_unicode::check_unicode_nfc_and_bidi(source)
+        {
+            let errs = violations
+                .into_iter()
+                .map(|v| {
+                    let dbg = format!("{v:?}");
+                    let code = if dbg.starts_with("BidiControl") {
+                        "E-SYN-BIDI-TROJAN"
+                    } else {
+                        "E-LEX-UNICODE-GUARD"
+                    };
+                    crate::FrontendDiag::new(code, dbg, crate::Span::zero())
+                })
+                .collect();
+            return Err(errs);
+        }
+
+        let conservation_diags = check_p1_linear_conservation_breach(source);
+        if !conservation_diags.is_empty() {
+            return Err(conservation_diags);
+        }
+
+        let surface_sem_diags = check_p1_surface_semantic_invariants(source);
+        if !surface_sem_diags.is_empty() {
+            return Err(surface_sem_diags);
+        }
+
+        // Stage 1-2: P-1 Lexer/CST -> Stage 1 HIR (+ strongly-typed Program IR)
+        let hir = crate::spine_stage1_cst_hir::P1Stage1HirOutput::lower_p1_source_to_stage1_hir_structured(
+            module_name,
+            source,
+        )?;
+        let program_ir = hir.lowered_program.ok_or_else(|| {
+            vec![crate::FrontendDiag::new(
+                "E-THIR-P1-MISSING-PROGRAM-IR",
+                "P-1 Stage 3 requires lowered Program IR",
+                crate::Span::zero(),
+            )]
+        })?;
+        let program = &program_ir;
+
+        // Stage 3: P-1 THIR (zone, loop control, decide holes, effect ports)
+        let thir = crate::spine_stage3_thir::check_p1_program_to_thir(program, source).map_err(
+            |errs| {
+                errs.into_iter()
+                    .map(|e| diag_from_str(&e, source, "E-THIR-P1-CHECK"))
+                    .collect::<Vec<_>>()
+            },
+        )?;
+        if !thir.loop_control_valid {
+            return Err(if thir.diagnostics.is_empty() {
+                vec![crate::FrontendDiag::new(
+                    "E-THIR-P1-LOOP-CTRL",
+                    "P-1 Stage 3 loop control validation failed",
+                    crate::Span::zero(),
+                )]
+            } else {
+                thir.diagnostics
+                    .into_iter()
+                    .map(|e| diag_from_str(&e, source, "E-THIR-P1-LOOP-CTRL"))
+                    .collect()
+            });
+        }
+
+        // Stage 3B: P-1 Maranget (2008) Exhaustiveness & MVS-2A NLL Borrow/Move Analysis
+        let maranget_nll = crate::maranget_nll::analyze_p1_maranget_and_nll(program);
+        let (maranget_exhaustive, nll_borrow_clean) = (
+            maranget_nll.maranget_exhaustive,
+            maranget_nll.nll_borrow_clean,
+        );
+        if !maranget_exhaustive || !nll_borrow_clean {
+            let mut errs: Vec<crate::FrontendDiag> = maranget_nll
+                .diagnostics
+                .into_iter()
+                .map(|e| diag_from_str(&e, source, "E-PAT-P1-NON-EXHAUSTIVE"))
+                .collect();
+            if errs.is_empty() {
+                if !maranget_exhaustive {
+                    errs.push(crate::FrontendDiag::new(
+                        "E-PAT-P1-NON-EXHAUSTIVE",
+                        "P-1 Stage 3B Maranget pattern exhaustiveness check failed",
+                        crate::Span::zero(),
+                    ));
+                }
+                if !nll_borrow_clean {
+                    errs.push(crate::FrontendDiag::new(
+                        "E-OWN-P1-NLL-BORROW",
+                        "P-1 Stage 3B MVS-2A NLL borrow/move check failed",
+                        crate::Span::zero(),
+                    ));
+                }
+            }
+            return Err(errs);
+        }
+
+        // Stage 4: P-1 MIR/M0-ANF (bounded loops, target-derived stack bound, Zone A zero-alloc)
+        let mir = crate::spine_stage4_mir::lower_p1_program_to_mir(program, source).map_err(
+            |errs| {
+                errs.into_iter()
+                    .map(|e| diag_from_str(&e, source, "E-MIR-P1-LOWER"))
+                    .collect::<Vec<_>>()
+            },
+        )?;
+        if !mir.zero_alloc_zone_a_ok {
+            return Err(vec![crate::FrontendDiag::new(
+                "E-MIR-P1-ZONE-A-ALLOC",
+                "P-1 Stage 4 Zone A zero-alloc check failed",
+                crate::Span::zero(),
+            )]);
+        }
+        check_target_stack_budget(mir.estimated_stack_bytes, config)
+            .map_err(|err| vec![diag_from_str(&err, source, "E-MEM-STACK-EXCEEDED")])?;
+
+        // Stage 4B: P-1 MIR Middle-End Optimizer (SCCP, GVN, LICM, DCE, Escape Analysis)
+        let (
+            mir_opt_folded_constants,
+            mir_opt_gvn_eliminated,
+            mir_opt_hoisted_invariants,
+            mir_opt_dce_removed,
+        ) = if config.enable_mir_opt {
+            let mir_opt = crate::mir_optimizer::optimize_p1_program_mir(program, &mir);
+            (
+                mir_opt.folded_constants,
+                mir_opt.gvn_eliminated,
+                mir_opt.hoisted_invariants,
+                mir_opt.dce_removed_stmts,
+            )
+        } else {
+            (0, 0, 0, 0)
+        };
+
+        // Stage 5: P-1 Verification with cross-module Assume-Guarantee cache + 3-tier SMT Portfolio
+        let cert = {
+            let portfolio = {
+                let mut ag_cache = p1_ag_cache()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                crate::spine_stage5_verify::verify_p1_program_with_portfolio(
+                    program,
+                    source,
+                    &mut ag_cache,
+                )
+                .map_err(|errs| {
+                    errs.into_iter()
+                        .map(|e| diag_from_str(&e, source, "E-VER-P1-VERIFY"))
+                        .collect::<Vec<_>>()
+                })?
+            };
+            let hard_conflicts: Vec<crate::FrontendDiag> = portfolio
+                .tier3_rescues
+                .iter()
+                .filter(|r| {
+                    !r.mus_cores.is_empty()
+                        || r.trigger_reason.contains("conflicting")
+                        || r.trigger_reason.contains("contradicts")
+                        || r.trigger_reason.contains("conflicts")
+                })
+                .map(|r| {
+                    crate::FrontendDiag::new(
+                        "E-VER-P1-PORTFOLIO-CONFLICT",
+                        format!(
+                            "obligation `{}` failed 3-tier SMT portfolio verification: {}",
+                            r.obligation_id, r.trigger_reason
+                        ),
+                        crate::Span::zero(),
+                    )
+                })
+                .collect();
+            if !hard_conflicts.is_empty() {
+                return Err(hard_conflicts);
+            }
+            portfolio.base_certificate
+        };
+        if !cert.verified {
+            return Err(vec![crate::FrontendDiag::new(
+                "E-VER-P1-UNVERIFIED",
+                "P-1 Stage 5 Wall 2 verification failed",
+                crate::Span::zero(),
+            )]);
+        }
+
+        // Stage 5B: Wall 2 Proof-Erasure & Zero-Padding Struct Memory Layout Plan
+        let erasure_layout_plan = if config.enable_proof_erasure || config.enable_layout_opt {
+            Some(crate::proof_erasure_layout::build_p1_proof_erasure_and_layout(program, &cert))
+        } else {
+            None
+        };
+        let (proof_erased_checks, layout_padding_bytes_saved) =
+            erasure_layout_plan.as_ref().map_or((0, 0), |plan| {
+                let erased = if config.enable_proof_erasure {
+                    plan.erasure_plan.total_erased_checks
+                } else {
+                    0
+                };
+                let saved = if config.enable_layout_opt {
+                    plan.total_padding_bytes_saved
+                } else {
+                    0
+                };
+                (erased, saved)
+            });
+
+        // Stage 5C: Wave Y Full 8-Family Type Representation Synthesis & Closure/Iterator Fusion
+        let repr_plan =
+            crate::type_representation_synth::synthesize_p1_type_representations(program);
+        let fusion_report =
+            crate::closure_and_iter_fusion::analyze_p1_closures_and_iter_fusion(program);
+        let (
+            sso_strings_inlined,
+            scaled_i64_decimals,
+            auto_boxed_enum_variants,
+            small_stack_maps,
+            fused_iter_pipelines,
+        ) = (
+            repr_plan.sso_strings_inlined,
+            repr_plan.scaled_i64_decimals,
+            repr_plan.auto_boxed_enum_variants,
+            repr_plan.small_stack_maps,
+            fusion_report.fused_iter_pipelines,
+        );
+
+        // Stage 5D: Wave Z Default Static Safety & Memory Layout Pass (#15/#18/#20)
+        let adt_plan = plan_program_recursive_adt_boxing(program);
+        if !adt_plan.is_ok() {
+            let errs = adt_plan
+                .diagnostics
+                .into_iter()
+                .map(|d| {
+                    let span = d
+                        .adt_cycle
+                        .first()
+                        .and_then(|adt_name| {
+                            program
+                                .records
+                                .iter()
+                                .find(|r| r.name == *adt_name)
+                                .map(|r| r.span)
+                                .filter(|s| s.line > 0 && s.col > 0)
+                                .or_else(|| {
+                                    program
+                                        .enums
+                                        .iter()
+                                        .find(|e| e.name == *adt_name)
+                                        .map(|e| e.span)
+                                        .filter(|s| s.line > 0 && s.col > 0)
+                                })
+                                .or_else(|| find_type_decl_span_in_source(source, adt_name))
+                        })
+                        .unwrap_or_else(crate::Span::zero);
+                    crate::FrontendDiag::new(d.code, d.message, span)
+                })
+                .collect();
+            return Err(errs);
+        }
+        if let Some(plan) = erasure_layout_plan.as_ref() {
+            let _zone_b_boxing = crate::cache_soa_dma_layout::plan_zone_b_struct_boxing(
+                &plan.struct_layouts,
+                config.zone_b_box_threshold_bytes,
+            );
+            let empty_profiles = std::collections::BTreeMap::new();
+            for layout in &plan.struct_layouts {
+                let _cache_plan =
+                    crate::cache_soa_dma_layout::plan_cache_line_isolation(layout, &empty_profiles);
+            }
+        }
+
+        // Stage 5E: Unified Single-Source SystemSpecIR Control Plane Gates (Wave 4 Track 1)
+        let system_ir = crate::system_spec_ir::compile_system_spec_ir(module_name, source, None)
+            .map_err(|errs| {
+                errs.into_iter()
+                    .map(|e| diag_from_str(&e, source, "E-SPEC-SYSTEM-IR"))
+                    .collect::<Vec<_>>()
+            })?;
+        let single_source_report =
+            crate::system_spec_ir::verify_single_source_engineering_gates(&system_ir);
+        if !single_source_report.passed {
+            let errs = single_source_report
+                .diagnostics
+                .into_iter()
+                .map(|d| {
+                    crate::FrontendDiag::new(
+                        d.code,
+                        format!("({}): {}", d.subsystem, d.message),
+                        crate::Span::zero(),
+                    )
+                })
+                .collect();
+            return Err(errs);
+        }
+        let system_spec_summary = SystemSpecIrSummary {
+            service_name: system_ir.service_name,
+            source_sha256: system_ir.zone_a.source_sha256,
+            zone_a_pure_core: system_ir.zone_a.has_zone_a_pure_core,
+            zone_b_port_count: system_ir.zone_b_ports.len(),
+            schema_epoch: system_ir.persistence.current_epoch,
+            gates_evaluated: single_source_report.gates_evaluated,
+            gates_passed: single_source_report.gates_passed,
+            build_isolation_compliant: single_source_report
+                .supply_chain_policy_check
+                .build_isolation_compliant,
+            report_digest_sha256: single_source_report.report_digest_sha256,
+        };
+
+        let report = SpineP1FullReport {
+            hir_types: hir.type_count,
+            hir_fns: hir.fn_count,
+            hir_units: hir.unit_count,
+            mir_stack_bytes: mir.estimated_stack_bytes,
+            wall2_tag: cert.wall2_gfc1_tag,
+            rust0_bytes: 0,
+            vm_steps: 0,
+            mir_opt_folded_constants,
+            mir_opt_gvn_eliminated,
+            mir_opt_hoisted_invariants,
+            mir_opt_dce_removed,
+            maranget_exhaustive,
+            nll_borrow_clean,
+            proof_erased_checks,
+            layout_padding_bytes_saved,
+            sso_strings_inlined,
+            scaled_i64_decimals,
+            auto_boxed_enum_variants,
+            small_stack_maps,
+            fused_iter_pipelines,
+            system_spec_summary,
+        };
+        Ok(SpineP1CheckedProgram {
+            program: program_ir,
+            report,
+            erasure_layout_plan,
+        })
+    }
+
+    /// Runs Stages 1 through 5 with the default spine configuration, returning structured
+    /// [`crate::FrontendDiag`] entries on failure.
+    pub fn check_source_structured(
+        module_name: &str,
+        source: &str,
+    ) -> Result<SpineP1FullReport, Vec<crate::FrontendDiag>> {
+        Self::compile_source_structured(module_name, source, &SpinePipelineConfig::default())
+            .map(|checked| checked.report)
+    }
+}
+
 /// Runs Stages 1 through 5 and retains the accepted program for downstream consumers.
 pub fn spine_p1_compile_source_with_config(
     module_name: &str,
     source: &str,
     config: &SpinePipelineConfig,
 ) -> Result<SpineP1CheckedProgram, Vec<String>> {
-    config.validate().map_err(|err| vec![err])?;
-
-    // Stage 0B: Default Unicode 16 NFC & Trojan Source Bidi Lexer Pre-Gate (#49)
-    if let Err(violations) = crate::evolution_doctest_unicode::check_unicode_nfc_and_bidi(source) {
-        let errs = violations
+    SpineP1CheckedProgram::compile_source_structured(module_name, source, config).map_err(|diags| {
+        diags
             .into_iter()
-            .map(|v| {
-                let dbg = format!("{v:?}");
-                if dbg.starts_with("BidiControl") {
-                    format!("E-SYN-BIDI-TROJAN: {dbg}")
-                } else {
-                    format!("E-LEX-UNICODE-GUARD: {dbg}")
-                }
-            })
-            .collect();
-        return Err(errs);
-    }
-
-    let conservation_diags = check_p1_linear_conservation_breach(source);
-    if !conservation_diags.is_empty() {
-        return Err(conservation_diags);
-    }
-
-    let surface_sem_diags = check_p1_surface_semantic_invariants(source);
-    if !surface_sem_diags.is_empty() {
-        return Err(surface_sem_diags);
-    }
-
-    // Stage 1-2: P-1 Lexer/CST -> Stage 1 HIR (+ strongly-typed Program IR)
-    let hir = crate::spine_stage1_cst_hir::lower_p1_source_to_stage1_hir(module_name, source)?;
-    let program_ir = hir.lowered_program.ok_or_else(|| {
-        vec!["E-THIR-P1-MISSING-PROGRAM-IR: P-1 Stage 3 requires lowered Program IR".to_string()]
-    })?;
-    let program = &program_ir;
-
-    // Stage 3: P-1 THIR (zone, loop control, decide holes, effect ports)
-    let thir = crate::spine_stage3_thir::check_p1_program_to_thir(program, source)?;
-    if !thir.loop_control_valid {
-        return Err(if thir.diagnostics.is_empty() {
-            vec!["E-THIR-P1-LOOP-CTRL: P-1 Stage 3 loop control validation failed".to_string()]
-        } else {
-            thir.diagnostics
-        });
-    }
-
-    // Stage 3B: P-1 Maranget (2008) Exhaustiveness & MVS-2A NLL Borrow/Move Analysis
-    let maranget_nll = crate::maranget_nll::analyze_p1_maranget_and_nll(program);
-    let (maranget_exhaustive, nll_borrow_clean) = (
-        maranget_nll.maranget_exhaustive,
-        maranget_nll.nll_borrow_clean,
-    );
-    if !maranget_exhaustive || !nll_borrow_clean {
-        let mut errs = maranget_nll.diagnostics;
-        if errs.is_empty() {
-            if !maranget_exhaustive {
-                errs.push(
-                    "E-PAT-P1-NON-EXHAUSTIVE: P-1 Stage 3B Maranget pattern exhaustiveness check failed"
-                        .to_string(),
-                );
-            }
-            if !nll_borrow_clean {
-                errs.push(
-                    "E-OWN-P1-NLL-BORROW: P-1 Stage 3B MVS-2A NLL borrow/move check failed"
-                        .to_string(),
-                );
-            }
-        }
-        return Err(errs);
-    }
-
-    // Stage 4: P-1 MIR/M0-ANF (bounded loops, target-derived stack bound, Zone A zero-alloc)
-    let mir = crate::spine_stage4_mir::lower_p1_program_to_mir(program, source)?;
-    if !mir.zero_alloc_zone_a_ok {
-        return Err(vec![
-            "E-MIR-P1-ZONE-A-ALLOC: P-1 Stage 4 Zone A zero-alloc check failed".to_string(),
-        ]);
-    }
-    check_target_stack_budget(mir.estimated_stack_bytes, config).map_err(|err| vec![err])?;
-
-    // Stage 4B: P-1 MIR Middle-End Optimizer (SCCP, GVN, LICM, DCE, Escape Analysis)
-    let (
-        mir_opt_folded_constants,
-        mir_opt_gvn_eliminated,
-        mir_opt_hoisted_invariants,
-        mir_opt_dce_removed,
-    ) = if config.enable_mir_opt {
-        let mir_opt = crate::mir_optimizer::optimize_p1_program_mir(program, &mir);
-        (
-            mir_opt.folded_constants,
-            mir_opt.gvn_eliminated,
-            mir_opt.hoisted_invariants,
-            mir_opt.dce_removed_stmts,
-        )
-    } else {
-        (0, 0, 0, 0)
-    };
-
-    // Stage 5: P-1 Verification with cross-module Assume-Guarantee cache + 3-tier SMT Portfolio
-    let cert = {
-        let portfolio = {
-            let mut ag_cache = p1_ag_cache()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            crate::spine_stage5_verify::verify_p1_program_with_portfolio(
-                program,
-                source,
-                &mut ag_cache,
-            )?
-        };
-        let hard_conflicts: Vec<String> = portfolio
-            .tier3_rescues
-            .iter()
-            .filter(|r| {
-                !r.mus_cores.is_empty()
-                    || r.trigger_reason.contains("conflicting")
-                    || r.trigger_reason.contains("contradicts")
-                    || r.trigger_reason.contains("conflicts")
-            })
-            .map(|r| {
-                format!(
-                    "E-VER-P1-PORTFOLIO-CONFLICT: obligation `{}` failed 3-tier SMT portfolio verification: {}",
-                    r.obligation_id, r.trigger_reason
-                )
-            })
-            .collect();
-        if !hard_conflicts.is_empty() {
-            return Err(hard_conflicts);
-        }
-        portfolio.base_certificate
-    };
-    if !cert.verified {
-        return Err(vec![
-            "E-VER-P1-UNVERIFIED: P-1 Stage 5 Wall 2 verification failed".to_string(),
-        ]);
-    }
-
-    // Stage 5B: Wall 2 Proof-Erasure & Zero-Padding Struct Memory Layout Plan
-    let erasure_layout_plan = if config.enable_proof_erasure || config.enable_layout_opt {
-        Some(crate::proof_erasure_layout::build_p1_proof_erasure_and_layout(program, &cert))
-    } else {
-        None
-    };
-    let (proof_erased_checks, layout_padding_bytes_saved) =
-        erasure_layout_plan.as_ref().map_or((0, 0), |plan| {
-            let erased = if config.enable_proof_erasure {
-                plan.erasure_plan.total_erased_checks
-            } else {
-                0
-            };
-            let saved = if config.enable_layout_opt {
-                plan.total_padding_bytes_saved
-            } else {
-                0
-            };
-            (erased, saved)
-        });
-
-    // Stage 5C: Wave Y Full 8-Family Type Representation Synthesis & Closure/Iterator Fusion
-    let repr_plan = crate::type_representation_synth::synthesize_p1_type_representations(program);
-    let fusion_report =
-        crate::closure_and_iter_fusion::analyze_p1_closures_and_iter_fusion(program);
-    let (
-        sso_strings_inlined,
-        scaled_i64_decimals,
-        auto_boxed_enum_variants,
-        small_stack_maps,
-        fused_iter_pipelines,
-    ) = (
-        repr_plan.sso_strings_inlined,
-        repr_plan.scaled_i64_decimals,
-        repr_plan.auto_boxed_enum_variants,
-        repr_plan.small_stack_maps,
-        fusion_report.fused_iter_pipelines,
-    );
-
-    // Stage 5D: Wave Z Default Static Safety & Memory Layout Pass (#15/#18/#20)
-    let adt_plan = plan_program_recursive_adt_boxing(program);
-    if !adt_plan.is_ok() {
-        let errs = adt_plan
-            .diagnostics
-            .into_iter()
-            .map(|d| format!("{}: {}", d.code, d.message))
-            .collect();
-        return Err(errs);
-    }
-    if let Some(plan) = erasure_layout_plan.as_ref() {
-        let _zone_b_boxing = crate::cache_soa_dma_layout::plan_zone_b_struct_boxing(
-            &plan.struct_layouts,
-            config.zone_b_box_threshold_bytes,
-        );
-        let empty_profiles = std::collections::BTreeMap::new();
-        for layout in &plan.struct_layouts {
-            let _cache_plan =
-                crate::cache_soa_dma_layout::plan_cache_line_isolation(layout, &empty_profiles);
-        }
-    }
-
-    // Stage 5E: Unified Single-Source SystemSpecIR Control Plane Gates (Wave 4 Track 1)
-    let system_ir = crate::system_spec_ir::compile_system_spec_ir(module_name, source, None)?;
-    let single_source_report =
-        crate::system_spec_ir::verify_single_source_engineering_gates(&system_ir);
-    if !single_source_report.passed {
-        let errs = single_source_report
-            .diagnostics
-            .into_iter()
-            .map(|d| format!("[{}] ({}): {}", d.code, d.subsystem, d.message))
-            .collect();
-        return Err(errs);
-    }
-    let system_spec_summary = SystemSpecIrSummary {
-        service_name: system_ir.service_name,
-        source_sha256: system_ir.zone_a.source_sha256,
-        zone_a_pure_core: system_ir.zone_a.has_zone_a_pure_core,
-        zone_b_port_count: system_ir.zone_b_ports.len(),
-        schema_epoch: system_ir.persistence.current_epoch,
-        gates_evaluated: single_source_report.gates_evaluated,
-        gates_passed: single_source_report.gates_passed,
-        build_isolation_compliant: single_source_report
-            .supply_chain_policy_check
-            .build_isolation_compliant,
-        report_digest_sha256: single_source_report.report_digest_sha256,
-    };
-
-    let report = SpineP1FullReport {
-        hir_types: hir.type_count,
-        hir_fns: hir.fn_count,
-        hir_units: hir.unit_count,
-        mir_stack_bytes: mir.estimated_stack_bytes,
-        wall2_tag: cert.wall2_gfc1_tag,
-        rust0_bytes: 0,
-        vm_steps: 0,
-        mir_opt_folded_constants,
-        mir_opt_gvn_eliminated,
-        mir_opt_hoisted_invariants,
-        mir_opt_dce_removed,
-        maranget_exhaustive,
-        nll_borrow_clean,
-        proof_erased_checks,
-        layout_padding_bytes_saved,
-        sso_strings_inlined,
-        scaled_i64_decimals,
-        auto_boxed_enum_variants,
-        small_stack_maps,
-        fused_iter_pipelines,
-        system_spec_summary,
-    };
-    Ok(SpineP1CheckedProgram {
-        program: program_ir,
-        report,
-        erasure_layout_plan,
+            .map(|d| format!("[{}] {} ({}:{})", d.code, d.message, d.span.line, d.span.col))
+            .collect()
     })
 }
 

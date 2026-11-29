@@ -3,13 +3,17 @@
 #![forbid(unsafe_code)]
 
 //! Mode B Native Rust-0 Debugger Proxy (`lldb-dap` / `gdb -i=dap`) with
-//! deterministic `GFTSPAN1` bidirectional `.gift` <-> `.rs` source-map
+//! deterministic `GFTSPAN2` bidirectional `.gift` <-> `.rs` source-map
 //! translation for DAP 1.68 `setBreakpoints` requests and `stackTrace`
-//! responses.
+//! responses (consuming `target/gift_spans.bin` with safe fallback).
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::Path;
 
+use gift_v1_frontend::wire_contracts::{
+    GftSpanTable, SpanFileEntry, SpanWireDiagnostic, SpanWireFormat, WireError, decode_gftspan,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -42,7 +46,7 @@ impl NativeDebuggerBackend {
     }
 }
 
-/// Single `GFTSPAN1` line mapping linking a `.gift` source coordinate to its
+/// Single `GFTSPAN2` line mapping linking a `.gift` source coordinate to its
 /// emitted Rust-0 `.rs` coordinate.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct NativeSpanEntry {
@@ -52,13 +56,15 @@ pub struct NativeSpanEntry {
     pub rust_line: u32,
 }
 
-/// Bidirectional `GFTSPAN1` DAP proxy translating `.gift` breakpoints into
+/// Bidirectional `GFTSPAN2` DAP proxy translating `.gift` breakpoints into
 /// emitted Rust-0 `.rs` coordinates and reverse-mapping native `stackTrace`
 /// frames back to original `.gift` files and lines.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NativeDapProxy {
     gift_to_rust: BTreeMap<(String, u32), (String, u32)>,
     rust_to_gift: BTreeMap<(String, u32), (String, u32)>,
+    span_format: Option<SpanWireFormat>,
+    legacy_diagnostics: Vec<SpanWireDiagnostic>,
 }
 
 impl NativeDapProxy {
@@ -68,7 +74,7 @@ impl NativeDapProxy {
         Self::default()
     }
 
-    /// Builds a deterministic [`NativeDapProxy`] from a slice of `GFTSPAN1` entries.
+    /// Builds a deterministic [`NativeDapProxy`] from a slice of [`NativeSpanEntry`] items.
     #[must_use]
     pub fn from_entries(entries: &[NativeSpanEntry]) -> Self {
         let mut proxy = Self::new();
@@ -78,7 +84,116 @@ impl NativeDapProxy {
         proxy
     }
 
-    /// Inserts a single bidirectional `GFTSPAN1` mapping entry.
+    /// Builds a deterministic [`NativeDapProxy`] directly from a decoded canonical
+    /// `GFTSPAN2` [`GftSpanTable`].
+    #[must_use]
+    pub fn from_gftspan2_table(table: &GftSpanTable) -> Self {
+        let mut proxy = Self::new();
+        proxy.span_format = Some(SpanWireFormat::GftSpan2);
+
+        let files_by_id: BTreeMap<u32, &SpanFileEntry> =
+            table.files.iter().map(|f| (f.file_id, f)).collect();
+
+        // First pass: generic source spans (kind == 0).
+        // Second pass: explicit bidirectional `.gift` <-> `.rs` declaration mappings (kind == 1)
+        // take precedence over generic spans on the same line.
+        for target_kind in [0u8, 1u8] {
+            for entry in &table.entries {
+                if entry.kind != target_kind {
+                    continue;
+                }
+                let Some(gift_file_entry) = files_by_id.get(&entry.file_id) else {
+                    continue;
+                };
+                if gift_file_entry.kind != 0 {
+                    continue;
+                }
+                let rust_file = resolve_paired_rust_file(&files_by_id, gift_file_entry);
+                let gift_line = entry.sugar_origin.max(1);
+                let rust_line = if entry.kind == 1 && entry.pass_origin > 0 {
+                    entry.pass_origin
+                } else {
+                    gift_line
+                };
+                proxy.insert(NativeSpanEntry {
+                    gift_file: gift_file_entry.path.clone(),
+                    gift_line,
+                    rust_file,
+                    rust_line,
+                });
+            }
+        }
+
+        proxy
+    }
+
+    /// Decodes a `target/gift_spans.bin` wire payload (`GFTSPAN2` primary path or explicit
+    /// legacy `GFTSPAN1` compatibility path with observable diagnostics) into a [`NativeDapProxy`].
+    pub fn from_wire_bytes(bytes: &[u8]) -> Result<Self, WireError> {
+        let decoded = decode_gftspan(bytes)?;
+        if let Some(gft2) = &decoded.gftspan2 {
+            return Ok(Self::from_gftspan2_table(gft2));
+        }
+
+        let mut proxy = Self::new();
+        proxy.span_format = Some(decoded.format);
+        proxy.legacy_diagnostics = decoded.diagnostics;
+        for record in &decoded.table.entries {
+            let gift_file = format!("file_{}.gift", record.file_id);
+            let rust_file = format!("src/file_{}.rs", record.file_id);
+            let line = record.line.max(1);
+            proxy.insert(NativeSpanEntry {
+                gift_file,
+                gift_line: line,
+                rust_file,
+                rust_line: line,
+            });
+        }
+        Ok(proxy)
+    }
+
+    /// Loads a [`NativeDapProxy`] directly from a `gift_spans.bin` file on disk.
+    pub fn from_spans_bin_file(path: &Path) -> Result<Self, String> {
+        let bytes = fs::read(path).map_err(|err| {
+            format!(
+                "failed to read GFTSPAN2 source map '{}': {err}",
+                path.display()
+            )
+        })?;
+        Self::from_wire_bytes(&bytes).map_err(|err| {
+            format!(
+                "failed to decode GFTSPAN2 source map '{}': {err}",
+                path.display()
+            )
+        })
+    }
+
+    /// Prefers `workspace_root/target/gift_spans.bin` (canonical `GFTSPAN2` byte contract),
+    /// safely degrading to `fallback_entries` when the artifact is absent or unreadable.
+    #[must_use]
+    pub fn load_or_fallback(workspace_root: &Path, fallback_entries: &[NativeSpanEntry]) -> Self {
+        let spans_path = workspace_root.join("target").join("gift_spans.bin");
+        if spans_path.is_file()
+            && let Ok(proxy) = Self::from_spans_bin_file(&spans_path)
+        {
+            return proxy;
+        }
+        Self::from_entries(fallback_entries)
+    }
+
+    /// Returns the wire format decoded when loaded from a binary span contract, if any.
+    #[must_use]
+    pub const fn span_format(&self) -> Option<SpanWireFormat> {
+        self.span_format
+    }
+
+    /// Returns any observable deprecation diagnostics emitted while decoding a legacy `GFTSPAN1` file.
+    #[must_use]
+    pub fn legacy_diagnostics(&self) -> &[SpanWireDiagnostic] {
+        &self.legacy_diagnostics
+    }
+
+    /// Inserts a single bidirectional `GFTSPAN2` mapping entry.
     pub fn insert(&mut self, entry: NativeSpanEntry) {
         self.gift_to_rust.insert(
             (entry.gift_file.clone(), entry.gift_line),
@@ -96,7 +211,7 @@ impl NativeDapProxy {
         self.gift_to_rust.len()
     }
 
-    /// Returns `true` when no `GFTSPAN1` mappings are loaded.
+    /// Returns `true` when no `GFTSPAN2` mappings are loaded.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.gift_to_rust.is_empty()
@@ -183,7 +298,7 @@ impl NativeDapProxy {
             "args": args,
             "protocol": "dap-1.68",
             "transport": "stdio",
-            "sourcemap_format": concat!("GFT", "SPAN1"),
+            "sourcemap_format": "GFTSPAN2",
             "binary_path": binary_path,
             "launch_arguments": launch_arguments
         })
@@ -285,6 +400,32 @@ impl NativeDapProxy {
             }
         }
     }
+}
+
+fn resolve_paired_rust_file(
+    files_by_id: &BTreeMap<u32, &SpanFileEntry>,
+    gift_file: &SpanFileEntry,
+) -> String {
+    if let Some(next_entry) = files_by_id.get(&gift_file.file_id.saturating_add(1))
+        && next_entry.kind == 2
+    {
+        return next_entry.path.clone();
+    }
+    let gift_stem = Path::new(&gift_file.path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("module");
+    for candidate in files_by_id.values() {
+        if candidate.kind == 2
+            && Path::new(&candidate.path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                == Some(gift_stem)
+        {
+            return candidate.path.clone();
+        }
+    }
+    format!("src/{gift_stem}.rs")
 }
 
 fn file_basename(path: &str) -> Option<String> {
@@ -459,7 +600,7 @@ mod tests {
         assert_eq!(lldb["backend"], json!("lldb-dap"));
         assert_eq!(lldb["command"], json!("lldb-dap"));
         assert_eq!(lldb["args"], json!([]));
-        assert_eq!(lldb["sourcemap_format"], json!("GFTSPAN1"));
+        assert_eq!(lldb["sourcemap_format"], json!("GFTSPAN2"));
         assert_eq!(
             lldb["launch_arguments"]["program"],
             json!("target/debug/ledger_app")
@@ -475,6 +616,118 @@ mod tests {
         assert_eq!(
             gdb["launch_arguments"]["stopAtBeginningOfMainSubprogram"],
             json!(true)
+        );
+    }
+
+    #[test]
+    fn consumes_gftspan2_wire_bytes_and_supports_file_load_with_safe_fallback() {
+        use gift_v1_frontend::wire_contracts::{
+            GFTSPAN1_VERSION, GFTSPAN2_FLAG_HAS_DEFSYM, GftSpanTable, SpanFileEntry, SpanRecord,
+            SpanTable, SpanWireEntry, SpanWireFormat, WARN_WIRE_GFTSPAN1_LEGACY,
+            encode_gftspan2_table,
+        };
+        use std::fs;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+        let table = GftSpanTable {
+            flags: GFTSPAN2_FLAG_HAS_DEFSYM,
+            build_hash: [0xAB; 32],
+            files: vec![
+                SpanFileEntry {
+                    file_id: 0,
+                    kind: 0,
+                    path: String::from("src/ledger.gift"),
+                },
+                SpanFileEntry {
+                    file_id: 1,
+                    kind: 2,
+                    path: String::from("src/ledger.rs"),
+                },
+            ],
+            entries: vec![SpanWireEntry {
+                ir_node_id: 1,
+                file_id: 0,
+                byte_start: 10,
+                byte_end: 48,
+                sugar_origin: 14,
+                pass_origin: 82,
+                zone: 0,
+                kind: 1,
+                reserved: 0,
+                def_sym_id: 0,
+            }],
+            def_syms: vec![String::from("ledger::settle_transfer")],
+        };
+
+        let wire_bytes = encode_gftspan2_table(&table).expect("GFTSPAN2 should encode");
+        let proxy =
+            NativeDapProxy::from_wire_bytes(&wire_bytes).expect("proxy must decode GFTSPAN2");
+        assert_eq!(proxy.span_format(), Some(SpanWireFormat::GftSpan2));
+        assert!(proxy.legacy_diagnostics().is_empty());
+        assert_eq!(
+            proxy.translate_gift_breakpoint_to_rust("src/ledger.gift", 14),
+            Some((String::from("src/ledger.rs"), 82))
+        );
+        assert_eq!(
+            proxy.translate_rust_frame_to_gift("src/ledger.rs", 82),
+            Some((String::from("src/ledger.gift"), 14))
+        );
+
+        // Disk loading prefers target/gift_spans.bin and safely degrades when absent.
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "gift_dap_proxy_gftspan2_{}_{seq}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let fallback = vec![NativeSpanEntry {
+            gift_file: String::from("src/fallback.gift"),
+            gift_line: 7,
+            rust_file: String::from("src/fallback.rs"),
+            rust_line: 33,
+        }];
+        let degraded = NativeDapProxy::load_or_fallback(&root, &fallback);
+        assert_eq!(degraded.span_format(), None);
+        assert_eq!(
+            degraded.translate_gift_breakpoint_to_rust("src/fallback.gift", 7),
+            Some((String::from("src/fallback.rs"), 33))
+        );
+
+        fs::create_dir_all(root.join("target")).expect("create temp target dir");
+        fs::write(root.join("target/gift_spans.bin"), &wire_bytes).expect("write gift_spans.bin");
+        let loaded = NativeDapProxy::load_or_fallback(&root, &fallback);
+        assert_eq!(loaded.span_format(), Some(SpanWireFormat::GftSpan2));
+        assert_eq!(
+            loaded.translate_gift_breakpoint_to_rust("src/ledger.gift", 14),
+            Some((String::from("src/ledger.rs"), 82))
+        );
+        let _ = fs::remove_dir_all(&root);
+
+        // Legacy GFTSPAN1 inbound compatibility emits observable deprecation diagnostic.
+        let legacy_bytes = SpanTable {
+            version: GFTSPAN1_VERSION,
+            entries: vec![SpanRecord {
+                file_id: 0,
+                start_byte: 0,
+                end_byte: 12,
+                line: 5,
+                col: 1,
+            }],
+        }
+        .encode_gftspan1_legacy()
+        .expect("legacy GFTSPAN1 should encode");
+        let legacy_proxy = NativeDapProxy::from_wire_bytes(&legacy_bytes)
+            .expect("proxy must decode legacy GFTSPAN1");
+        assert_eq!(
+            legacy_proxy.span_format(),
+            Some(SpanWireFormat::LegacyGftSpan1)
+        );
+        assert_eq!(legacy_proxy.legacy_diagnostics().len(), 1);
+        assert_eq!(
+            legacy_proxy.legacy_diagnostics()[0].code,
+            WARN_WIRE_GFTSPAN1_LEGACY
         );
     }
 }

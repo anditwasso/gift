@@ -29,8 +29,14 @@ pub const MAGIC_GFC1: &[u8; 4] = b"GFC1";
 /// Wire magic for Salsa incremental module interface summaries (`GFI1 v2`).
 pub const MAGIC_GFI1: &[u8; 4] = b"GFI1";
 
-/// Wire magic for bidirectional source-map span tables (`GFTSPAN2`; symbol alias `MAGIC_GFTSPAN1` retained for compatibility).
-pub const MAGIC_GFTSPAN1: &[u8; 8] = b"GFTSPAN2";
+/// Wire magic for bidirectional source-map span tables (`GFTSPAN2`).
+pub const MAGIC_GFTSPAN2: &[u8; 8] = b"GFTSPAN2";
+
+/// Legacy wire magic for deprecated `GFTSPAN1` source-map span tables (inbound compatibility only).
+pub const MAGIC_GFTSPAN1_LEGACY: &[u8; 8] = b"GFTSPAN1";
+
+/// Compatibility alias pointing to [`MAGIC_GFTSPAN2`] for downstream callers not yet migrated.
+pub const MAGIC_GFTSPAN1: &[u8; 8] = MAGIC_GFTSPAN2;
 
 /// Wire magic for deterministic canonical CBOR envelopes (`GFCBOR1\0`).
 pub const MAGIC_GFCBOR1: &[u8; 8] = b"GFCBOR1\0";
@@ -54,7 +60,7 @@ pub const MAGIC_GFCAS2: &[u8; 6] = b"GFCAS2";
 pub const ALL_WIRE_MAGICS: [&[u8]; 9] = [
     MAGIC_GFC1,
     MAGIC_GFI1,
-    MAGIC_GFTSPAN1,
+    MAGIC_GFTSPAN2,
     MAGIC_GFCBOR1,
     MAGIC_GFTREC01,
     MAGIC_GFCP,
@@ -106,7 +112,7 @@ impl WireFormatKind {
         match self {
             Self::Gfc1 => MAGIC_GFC1,
             Self::Gfi1 => MAGIC_GFI1,
-            Self::GftSpan1 => MAGIC_GFTSPAN1,
+            Self::GftSpan1 => MAGIC_GFTSPAN2,
             Self::Gfcbor1 => MAGIC_GFCBOR1,
             Self::GftRec01 => MAGIC_GFTREC01,
             Self::Gfcp => MAGIC_GFCP,
@@ -720,7 +726,7 @@ mod wire_types_unit_tests {
         let magics: [&[u8]; 9] = [
             MAGIC_GFC1,
             MAGIC_GFI1,
-            MAGIC_GFTSPAN1,
+            MAGIC_GFTSPAN2,
             MAGIC_GFCBOR1,
             MAGIC_GFTREC01,
             MAGIC_GFCP,
@@ -756,6 +762,10 @@ mod wire_types_unit_tests {
         assert_eq!(unique.len(), 9);
         assert_eq!(WireFormatKind::detect_magic(b"UNKNOWN!"), None);
         assert_eq!(WireFormatKind::detect_magic(b""), None);
+        assert_eq!(MAGIC_GFTSPAN2, b"GFTSPAN2");
+        assert_eq!(MAGIC_GFTSPAN1_LEGACY, b"GFTSPAN1");
+        assert_ne!(MAGIC_GFTSPAN2, MAGIC_GFTSPAN1_LEGACY);
+        assert_eq!(MAGIC_GFTSPAN1, MAGIC_GFTSPAN2);
     }
 
     #[test]

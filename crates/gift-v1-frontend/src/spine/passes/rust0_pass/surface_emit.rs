@@ -82,29 +82,35 @@ pub(super) fn emit_p1_surface_source_to_rust0_with_plan(
     let mut emitted_types: usize = 0;
     let mut emitted_fns: usize = 0;
     let mut emitted_units: usize = 0;
+    let mut body = String::with_capacity(source.len().saturating_mul(2).max(256));
 
     for port_decl in &module.ports {
-        let _ = writeln!(out);
-        emit_p1_port_decl(port_decl, &mut out);
+        let _ = writeln!(body);
+        emit_p1_port_decl(port_decl, &mut body);
     }
 
     for type_decl in &module.types {
-        let _ = writeln!(out);
-        emitted_fns += emit_p1_type_decl(type_decl, &index, erasure_plan, layout_plan, &mut out);
+        let _ = writeln!(body);
+        emitted_fns += emit_p1_type_decl(type_decl, &index, erasure_plan, layout_plan, &mut body);
         emitted_types += 1;
     }
 
     for unit_decl in &module.units {
-        let _ = writeln!(out);
-        emitted_fns += emit_p1_unit_decl(unit_decl, &index, erasure_plan, layout_plan, &mut out);
+        let _ = writeln!(body);
+        emitted_fns += emit_p1_unit_decl(unit_decl, &index, erasure_plan, layout_plan, &mut body);
         emitted_units += 1;
     }
 
     for fn_decl in &module.fns {
-        let _ = writeln!(out);
-        emit_p1_top_fn(fn_decl, &index, erasure_plan, layout_plan, &mut out);
+        let _ = writeln!(body);
+        emit_p1_top_fn(fn_decl, &index, erasure_plan, layout_plan, &mut body);
         emitted_fns += 1;
     }
+
+    if body.contains("GiftFailure") {
+        emit_gift_failure_preamble(&mut out);
+    }
+    out.push_str(&body);
 
     let emitted_body = out.clone();
     emit_p1_optimal_repr_helpers(&emitted_body, &mut out);
@@ -1444,9 +1450,11 @@ fn lower_p1_stmt_expr(
         return Some(format!("Ok({lowered})"));
     }
 
-    if let Some(inner) = strip_outer_call(trimmed, "Err") {
+    if let Some(inner) = strip_outer_call(trimmed, "Err")
+        .or_else(|| strip_outer_call(trimmed, "Fail"))
+    {
         let inner_t = inner.trim();
-        let err_hint = split_result_type(ret_ty).map(|(_, err)| err);
+        let err_hint = split_result_type(ret_ty).map(|(_, err)| unwrap_gift_failure_ty(err));
         let lowered = lower_p1_stmt_expr(
             inner_t,
             param_names,
@@ -1457,7 +1465,7 @@ fn lower_p1_stmt_expr(
             err_hint,
             used_params,
         )?;
-        return Some(format!("Err({lowered})"));
+        return Some(format!("Err(GiftFailure::Domain({lowered}))"));
     }
 
     if let Some(inner) = strip_outer_call(trimmed, "Some") {
@@ -1688,23 +1696,34 @@ fn synthesize_p1_default_expr(ty: &str, index: &P1ModuleIndex<'_>, depth: usize)
     }
 
     if let Some((ok_ty, err_ty)) = split_result_type(trimmed) {
-        if matches!(err_ty, "&'static str" | "&str") {
-            return Some("Result::Err(\"unimplemented_p1_contract\")".to_owned());
+        let domain_err_ty = unwrap_gift_failure_ty(err_ty);
+        let is_wrapped = strip_gift_failure_type(err_ty).is_some();
+        let wrap_err = |expr: String| {
+            if is_wrapped {
+                format!("Result::Err(GiftFailure::Domain({expr}))")
+            } else {
+                format!("Result::Err({expr})")
+            }
+        };
+        if matches!(domain_err_ty, "&'static str" | "&str") {
+            return Some(wrap_err("\"unimplemented_p1_contract\"".to_owned()));
         }
-        if err_ty == "String" {
-            return Some("Result::Err(String::from(\"unimplemented_p1_contract\"))".to_owned());
+        if domain_err_ty == "String" {
+            return Some(wrap_err(
+                "String::from(\"unimplemented_p1_contract\")".to_owned(),
+            ));
         }
-        if let Some(err_decl) = index.types_by_name.get(err_ty)
+        if let Some(err_decl) = index.types_by_name.get(domain_err_ty)
             && matches!(err_decl.kind, P1TypeKind::Enum { .. })
-            && let Some(err_expr) = synthesize_p1_default_expr(err_ty, index, depth + 1)
+            && let Some(err_expr) = synthesize_p1_default_expr(domain_err_ty, index, depth + 1)
         {
-            return Some(format!("Result::Err({err_expr})"));
+            return Some(wrap_err(err_expr));
         }
         if let Some(ok_expr) = synthesize_p1_default_expr(ok_ty, index, depth + 1) {
             return Some(format!("Result::Ok({ok_expr})"));
         }
-        if let Some(err_expr) = synthesize_p1_default_expr(err_ty, index, depth + 1) {
-            return Some(format!("Result::Err({err_expr})"));
+        if let Some(err_expr) = synthesize_p1_default_expr(domain_err_ty, index, depth + 1) {
+            return Some(wrap_err(err_expr));
         }
         return None;
     }

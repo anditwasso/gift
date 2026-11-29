@@ -807,6 +807,124 @@ pub fn run_dst_1000_suite(seeds: u64, steps_per_seed: usize) -> DstSuiteReport {
     run_dst_suite_with_schedule(seeds, steps_per_seed, FaultSchedule::default())
 }
 
+
+/// Result produced by the deterministic Zeller `ddmin` counterexample shrinker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DdminReport<T> {
+    pub original_len: usize,
+    pub minimized: Vec<T>,
+    pub predicate_evals: usize,
+}
+
+/// Deterministic Zeller `ddmin` delta-debugging shrinker.
+///
+/// Reduces `trace` to a 1-minimal failing subsequence (removing any single element causes
+/// `fails` to return `false`) using strictly safe slicing and deterministic traversal order.
+pub fn ddmin_shrink_trace<T: Clone, F: FnMut(&[T]) -> bool>(
+    trace: &[T],
+    mut fails: F,
+) -> DdminReport<T> {
+    let original_len = trace.len();
+    let mut predicate_evals: usize = 0;
+
+    if trace.is_empty() {
+        return DdminReport {
+            original_len: 0,
+            minimized: Vec::new(),
+            predicate_evals: 0,
+        };
+    }
+
+    predicate_evals = predicate_evals.saturating_add(1);
+    if !fails(trace) {
+        return DdminReport {
+            original_len,
+            minimized: trace.to_vec(),
+            predicate_evals,
+        };
+    }
+
+    let mut current: Vec<T> = trace.to_vec();
+    let mut granularity: usize = 2;
+
+    while current.len() >= 2 {
+        let n = granularity.min(current.len());
+        let base_chunk = current.len() / n;
+        let remainder = current.len() % n;
+
+        let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(n);
+        let mut cursor: usize = 0;
+        for idx in 0..n {
+            let chunk_len = base_chunk + usize::from(idx < remainder);
+            let next_cursor = cursor.saturating_add(chunk_len);
+            ranges.push((cursor, next_cursor));
+            cursor = next_cursor;
+        }
+
+        let mut reduced = false;
+
+        // 1. Try reducing to a single chunk subset.
+        for &(start, end) in &ranges {
+            if let Some(sub) = current.get(start..end) {
+                predicate_evals = predicate_evals.saturating_add(1);
+                if fails(sub) {
+                    current = sub.to_vec();
+                    granularity = 2;
+                    reduced = true;
+                    break;
+                }
+            }
+        }
+        if reduced {
+            continue;
+        }
+
+        // 2. Try removing one chunk (complement).
+        for &(start, end) in &ranges {
+            let mut complement = Vec::with_capacity(current.len().saturating_sub(end - start));
+            if let Some(prefix) = current.get(..start) {
+                complement.extend_from_slice(prefix);
+            }
+            if let Some(suffix) = current.get(end..) {
+                complement.extend_from_slice(suffix);
+            }
+            if complement.is_empty() {
+                continue;
+            }
+            predicate_evals = predicate_evals.saturating_add(1);
+            if fails(&complement) {
+                current = complement;
+                granularity = granularity.saturating_sub(1).max(2);
+                reduced = true;
+                break;
+            }
+        }
+        if reduced {
+            continue;
+        }
+
+        // 3. Increase granularity until 1-minimal fixpoint is reached.
+        if granularity >= current.len() {
+            break;
+        }
+        granularity = granularity.saturating_mul(2).min(current.len());
+    }
+
+    DdminReport {
+        original_len,
+        minimized: current,
+        predicate_evals,
+    }
+}
+
+/// Convenience `ddmin` shrinker specialized for DST [`FaultEvent`] traces.
+pub fn shrink_fault_events<F: FnMut(&[FaultEvent]) -> bool>(
+    faults: &[FaultEvent],
+    fails: F,
+) -> DdminReport<FaultEvent> {
+    ddmin_shrink_trace(faults, fails)
+}
+
 fn verify_unknown_safety(
     ledger: &mut VoucherLedger,
     voucher_id: u128,
@@ -998,5 +1116,83 @@ mod tests {
                 balance: -1,
             })
         );
+    }
+
+    #[test]
+    fn ddmin_shrinks_fault_trace_to_1_minimal_subset() {
+        let mut trace = Vec::new();
+        for step in 0..32_usize {
+            let kind = match step {
+                5 => FaultKind::NetworkPartition,
+                19 => FaultKind::NodeCrash,
+                s if s % 3 == 0 => FaultKind::ClockSkew,
+                s if s % 2 == 0 => FaultKind::MessageReorder,
+                _ => FaultKind::MessageDrop,
+            };
+            trace.push(FaultEvent {
+                step,
+                kind,
+                node_id: (step % 3) as u8,
+                peer_node_id: if kind == FaultKind::NetworkPartition {
+                    Some(1)
+                } else {
+                    None
+                },
+                skew_delta_ms: if kind == FaultKind::ClockSkew { 25 } else { 0 },
+                delay_steps: if kind == FaultKind::MessageReorder { 2 } else { 0 },
+            });
+        }
+
+        let predicate = |events: &[FaultEvent]| -> bool {
+            let mut saw_partition_5 = false;
+            for ev in events {
+                if ev.step == 5 && ev.kind == FaultKind::NetworkPartition {
+                    saw_partition_5 = true;
+                } else if saw_partition_5 && ev.step == 19 && ev.kind == FaultKind::NodeCrash {
+                    return true;
+                }
+            }
+            false
+        };
+
+        let rep_a = shrink_fault_events(&trace, predicate);
+        let rep_b = shrink_fault_events(&trace, predicate);
+        assert_eq!(rep_a, rep_b, "ddmin must be 100% deterministic");
+        assert_eq!(rep_a.original_len, 32);
+        assert_eq!(rep_a.minimized.len(), 2);
+        assert_eq!(rep_a.minimized[0].step, 5);
+        assert_eq!(rep_a.minimized[0].kind, FaultKind::NetworkPartition);
+        assert_eq!(rep_a.minimized[1].step, 19);
+        assert_eq!(rep_a.minimized[1].kind, FaultKind::NodeCrash);
+        assert!(predicate(&rep_a.minimized));
+
+        // Verify strict 1-minimality: dropping any single element clears the failure.
+        for drop_idx in 0..rep_a.minimized.len() {
+            let mut sub = rep_a.minimized.clone();
+            sub.remove(drop_idx);
+            assert!(
+                !predicate(&sub),
+                "1-minimal trace must not fail after removing element {drop_idx}"
+            );
+        }
+    }
+
+    #[test]
+    fn ddmin_handles_empty_and_non_failing_traces_without_panic() {
+        let empty: Vec<FaultEvent> = Vec::new();
+        let rep_empty = shrink_fault_events(&empty, |_| true);
+        assert_eq!(rep_empty.original_len, 0);
+        assert!(rep_empty.minimized.is_empty());
+
+        let single = vec![FaultEvent {
+            step: 0,
+            kind: FaultKind::NodeCrash,
+            node_id: 0,
+            peer_node_id: None,
+            skew_delta_ms: 0,
+            delay_steps: 0,
+        }];
+        let rep_pass = shrink_fault_events(&single, |_| false);
+        assert_eq!(rep_pass.minimized, single);
     }
 }

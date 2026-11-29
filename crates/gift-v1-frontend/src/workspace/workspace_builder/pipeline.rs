@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-//! End-to-end multi-file workspace build orchestration and GFI1/GFTSPAN1 emission.
+//! End-to-end multi-file workspace build orchestration and GFI1/GFTSPAN2 emission.
 
 const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 const MANIFEST_GIFT_LOCK: &str = "gift.lock";
@@ -12,7 +12,10 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::wire_contracts::{GiftInterfaceTuple, SpanRecord, SpanTable, sha256_u64};
+use crate::wire_contracts::{
+    GFTSPAN2_DIGEST_DOMAIN, GFTSPAN2_FLAG_HAS_DEFSYM, GftSpanTable, GiftInterfaceTuple,
+    SpanFileEntry, SpanWireEntry, encode_gftspan2_table, sha256_domain_digest, sha256_u64,
+};
 use crate::workspace_manifest::{
     ERR_PKG_CYCLE, GiftLockfile, GiftManifest, WorkspaceGraph, parse_gift_toml,
 };
@@ -30,7 +33,7 @@ use super::{DiscoveredModule, GiftParam, WorkspaceBuildOutput};
 
 /// Builds a multi-file Gift v1.0 workspace from `manifest_path` (`gift.toml`)
 /// and emits a compilable Rust 2024 Cargo crate and canonical binary wire
-/// artifacts (`GFTSPAN1` + `GFI1`) into `out_dir`.
+/// artifacts (`GFTSPAN2` + `GFI1`) into `out_dir`.
 pub fn build_multi_file_workspace(
     manifest_path: &Path,
     out_dir: &Path,
@@ -267,8 +270,11 @@ pub fn build_multi_file_workspace(
         &mut generated_files,
     )?;
 
-    // 3. Emit src/<mod_name>.rs for every discovered .gift module + collect spans & GFI1 ifaces.
-    let mut all_spans: Vec<SpanRecord> = Vec::new();
+    // 3. Emit src/<mod_name>.rs for every discovered .gift module + collect GFTSPAN2 & GFI1 ifaces.
+    let mut span_files: Vec<SpanFileEntry> = Vec::new();
+    let mut span_entries: Vec<SpanWireEntry> = Vec::new();
+    let mut def_syms: Vec<String> = Vec::new();
+    let mut next_ir_node_id: u64 = 1;
     let mut iface_count: usize = 0;
 
     for (file_idx, mod_name) in build_order.iter().enumerate() {
@@ -285,15 +291,78 @@ pub fn build_multi_file_workspace(
             &mut generated_files,
         )?;
 
-        let file_id = u32::try_from(file_idx).unwrap_or(u32::MAX);
+        let gift_file_id = u32::try_from(file_idx.saturating_mul(2)).unwrap_or(u32::MAX);
+        let rust_file_id = gift_file_id.saturating_add(1);
+        span_files.push(SpanFileEntry {
+            file_id: gift_file_id,
+            kind: 0,
+            path: module.rel_path.clone(),
+        });
+        span_files.push(SpanFileEntry {
+            file_id: rust_file_id,
+            kind: 2,
+            path: rel_rs.clone(),
+        });
+
         for local in &module.parsed.spans {
-            all_spans.push(SpanRecord {
-                file_id,
-                start_byte: local.start_byte,
-                end_byte: local.end_byte,
-                line: local.line,
-                col: local.col,
+            span_entries.push(SpanWireEntry {
+                ir_node_id: next_ir_node_id,
+                file_id: gift_file_id,
+                byte_start: local.start_byte,
+                byte_end: local.end_byte.max(local.start_byte),
+                sugar_origin: local.line,
+                pass_origin: local.col,
+                zone: 0,
+                kind: 0,
+                reserved: 0,
+                def_sym_id: 0,
             });
+            next_ir_node_id = next_ir_node_id.saturating_add(1);
+        }
+
+        for func in &module.parsed.functions {
+            let sym_id = u32::try_from(def_syms.len()).unwrap_or(u32::MAX);
+            def_syms.push(format!("{mod_name}::{}", func.name));
+            let (gift_line, byte_start, byte_end) =
+                find_gift_decl_span(&module.source, "fn ", &func.name);
+            let rust_ident = sanitize_rust_ident(&func.name);
+            let rust_line = find_rust_decl_line(&rust_source, "pub fn ", &rust_ident)
+                .unwrap_or(gift_line);
+            span_entries.push(SpanWireEntry {
+                ir_node_id: next_ir_node_id,
+                file_id: gift_file_id,
+                byte_start,
+                byte_end: byte_end.max(byte_start),
+                sugar_origin: gift_line,
+                pass_origin: rust_line,
+                zone: 0,
+                kind: 1,
+                reserved: 0,
+                def_sym_id: sym_id,
+            });
+            next_ir_node_id = next_ir_node_id.saturating_add(1);
+        }
+
+        for design in &module.parsed.designs {
+            let sym_id = u32::try_from(def_syms.len()).unwrap_or(u32::MAX);
+            def_syms.push(format!("{mod_name}::{}", design.name));
+            let (gift_line, byte_start, byte_end) =
+                find_gift_decl_span(&module.source, "design ", &design.name);
+            let rust_line = find_rust_decl_line(&rust_source, "pub struct ", &design.name)
+                .unwrap_or(gift_line);
+            span_entries.push(SpanWireEntry {
+                ir_node_id: next_ir_node_id,
+                file_id: gift_file_id,
+                byte_start,
+                byte_end: byte_end.max(byte_start),
+                sugar_origin: gift_line,
+                pass_origin: rust_line,
+                zone: 0,
+                kind: 1,
+                reserved: 0,
+                def_sym_id: sym_id,
+            });
+            next_ir_node_id = next_ir_node_id.saturating_add(1);
         }
 
         let iface = build_interface_tuple(module);
@@ -330,11 +399,22 @@ pub fn build_multi_file_workspace(
         &mut generated_files,
     )?;
 
-    // 6. Emit target/gift_spans.bin (GFTSPAN1 binary wire file).
-    let span_table = SpanTable::new(all_spans);
-    let span_bytes = span_table
-        .encode_gftspan1()
-        .map_err(|err| format!("failed to encode GFTSPAN1: {err}"))?;
+    // 6. Emit target/gift_spans.bin (canonical GFTSPAN2 binary wire file).
+    let build_hash = parse_lock_digest_bytes(&lock_digest);
+    let flags = if def_syms.is_empty() {
+        0
+    } else {
+        GFTSPAN2_FLAG_HAS_DEFSYM
+    };
+    let span_table = GftSpanTable {
+        flags,
+        build_hash,
+        files: span_files,
+        entries: span_entries,
+        def_syms,
+    };
+    let span_bytes = encode_gftspan2_table(&span_table)
+        .map_err(|err| format!("failed to encode GFTSPAN2: {err}"))?;
     let span_table_bytes = span_bytes.len();
     write_output_file(
         out_dir,
@@ -423,4 +503,80 @@ fn format_param_sig(params: &[GiftParam]) -> String {
         .map(|p| format!("{}:{}", p.name, p.ty))
         .collect::<Vec<_>>()
         .join(",")
+}
+
+fn parse_lock_digest_bytes(lock_digest: &str) -> [u8; 32] {
+    let hex_str = lock_digest.strip_prefix("sha256:").unwrap_or(lock_digest);
+    let hex_bytes = hex_str.as_bytes();
+    if hex_bytes.len() == 64 {
+        let mut out = [0u8; 32];
+        let mut ok = true;
+        for (idx, slot) in out.iter_mut().enumerate() {
+            let hi = hex_bytes.get(idx * 2).copied().and_then(hex_nibble);
+            let lo = hex_bytes.get(idx * 2 + 1).copied().and_then(hex_nibble);
+            match (hi, lo) {
+                (Some(h), Some(l)) => *slot = (h << 4) | l,
+                _ => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if ok {
+            return out;
+        }
+    }
+    sha256_domain_digest(GFTSPAN2_DIGEST_DOMAIN, lock_digest.as_bytes())
+}
+
+const fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn find_gift_decl_span(source: &str, keyword_prefix: &str, name: &str) -> (u32, u32, u32) {
+    let mut byte_offset: usize = 0;
+    for (idx, raw_line) in source.split_inclusive('
+').enumerate() {
+        let trimmed = raw_line.trim_start();
+        let after_pub = trimmed.strip_prefix("pub ").unwrap_or(trimmed);
+        if let Some(after_kw) = after_pub.strip_prefix(keyword_prefix) {
+            let ident_len = after_kw
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                .count();
+            if after_kw.get(..ident_len) == Some(name) {
+                let line_num = u32::try_from(idx.saturating_add(1)).unwrap_or(u32::MAX);
+                let start = u32::try_from(byte_offset).unwrap_or(u32::MAX);
+                let end = u32::try_from(
+                    byte_offset.saturating_add(raw_line.trim_end_matches(['', '
+']).len()),
+                )
+                .unwrap_or(u32::MAX);
+                return (line_num, start, end.max(start));
+            }
+        }
+        byte_offset = byte_offset.saturating_add(raw_line.len());
+    }
+    (1, 0, 0)
+}
+
+fn find_rust_decl_line(rust_source: &str, decl_prefix: &str, ident: &str) -> Option<u32> {
+    for (idx, raw_line) in rust_source.lines().enumerate() {
+        let trimmed = raw_line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix(decl_prefix) {
+            let ident_len = rest
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                .count();
+            if rest.get(..ident_len) == Some(ident) {
+                return Some(u32::try_from(idx.saturating_add(1)).unwrap_or(u32::MAX));
+            }
+        }
+    }
+    None
 }

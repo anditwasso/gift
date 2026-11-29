@@ -24,6 +24,7 @@ pub(super) fn rule_visitor(
     })?;
     Ok(Rust0Visitor {
         forbid_heap_alloc: cfg.forbid_heap_alloc,
+        target_abi: cfg.target_abi,
         resolved_external_modules: true,
         allow_host_output_macros,
         max_stack_limit: limit,

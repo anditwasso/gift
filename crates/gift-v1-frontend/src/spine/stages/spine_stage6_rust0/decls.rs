@@ -12,7 +12,7 @@ use super::types::{
     is_bytes_rust_ty, is_type_copy_resolved, lower_cow_str_return_ty, lower_type,
     will_backend_borrow_first,
 };
-use super::{EffectOpSig, FnCallSig, LowerCtx, LowerState};
+use super::{EffectOpSig, FnCallSig, LowerCtx, LowerFlags, LowerState};
 use crate::rust0_borrow_elision::{
     CowGatePolicy, CowSynthesisDecision, analyze_cow_str_eligibility,
 };
@@ -52,6 +52,9 @@ pub(super) fn collect_fn_call_sigs(
             param_is_owned_string.push(is_owned_str);
         }
 
+        let ret_ty = lower_type(&func.ret_ty)?;
+        let returns_result = ret_ty.starts_with("Result<") && ret_ty.ends_with('>');
+
         sigs.insert(
             func.name.clone(),
             FnCallSig {
@@ -59,6 +62,7 @@ pub(super) fn collect_fn_call_sigs(
                 param_is_str_slice,
                 param_is_owned_string,
                 has_effects: !func.effects.is_empty(),
+                returns_result,
             },
         );
     }
@@ -74,7 +78,7 @@ pub(super) fn lower_fn_decl(
     record_field_types: &BTreeMap<String, BTreeMap<String, Type>>,
     effect_ops: &BTreeMap<(String, String), EffectOpSig>,
     fn_sigs: &BTreeMap<String, FnCallSig>,
-) -> Result<(BackendFnSpec, bool), String> {
+) -> Result<(BackendFnSpec, LowerFlags), String> {
     validate_ident(&func.name, "function")?;
 
     let mut params = Vec::with_capacity(func.params.len());
@@ -224,7 +228,10 @@ pub(super) fn lower_fn_decl(
             is_pure: !has_eff,
             proof_erased_body: body_src,
         },
-        state.needs_decimal_rescale,
+        LowerFlags {
+            needs_decimal_rescale: state.needs_decimal_rescale,
+            needs_gift_failure: state.needs_gift_failure || fn_returns_result,
+        },
     ))
 }
 
@@ -278,7 +285,7 @@ pub(super) fn lower_design_decl(
     record_field_types: &BTreeMap<String, BTreeMap<String, Type>>,
     effect_ops: &BTreeMap<(String, String), EffectOpSig>,
     fn_sigs: &BTreeMap<String, FnCallSig>,
-) -> Result<(BackendDesignSpec, bool), String> {
+) -> Result<(BackendDesignSpec, LowerFlags), String> {
     validate_ident(&design.name, "design")?;
 
     let mut fields = Vec::with_capacity(design.states.len());
@@ -301,7 +308,7 @@ pub(super) fn lower_design_decl(
 
     let mut events = Vec::with_capacity(design.transitions.len());
     let mut seen_events: BTreeSet<&str> = BTreeSet::new();
-    let mut needs_rescale = false;
+    let mut flags = LowerFlags::default();
     for tr in &design.transitions {
         if !seen_events.insert(tr.cmd_name.as_str()) {
             return Err(format!(
@@ -309,7 +316,7 @@ pub(super) fn lower_design_decl(
                 tr.cmd_name, design.name
             ));
         }
-        let (ev, tr_rescale) = lower_design_transition(
+        let (ev, tr_flags) = lower_design_transition(
             tr,
             &design_fields,
             &design_string_fields,
@@ -319,7 +326,7 @@ pub(super) fn lower_design_decl(
             effect_ops,
             fn_sigs,
         )?;
-        needs_rescale |= tr_rescale;
+        flags.merge(tr_flags);
         events.push(ev);
     }
 
@@ -329,7 +336,7 @@ pub(super) fn lower_design_decl(
             fields,
             events,
         },
-        needs_rescale,
+        flags,
     ))
 }
 
@@ -343,7 +350,7 @@ fn lower_design_transition(
     record_field_types: &BTreeMap<String, BTreeMap<String, Type>>,
     effect_ops: &BTreeMap<(String, String), EffectOpSig>,
     fn_sigs: &BTreeMap<String, FnCallSig>,
-) -> Result<((String, String, String), bool), String> {
+) -> Result<((String, String, String), LowerFlags), String> {
     validate_ident(&tr.cmd_name, "design event")?;
 
     let (param_ty, design_param) = if tr.param_name.is_empty() {
@@ -407,6 +414,9 @@ fn lower_design_transition(
 
     Ok((
         (tr.cmd_name.clone(), param_ty, body),
-        state.needs_decimal_rescale,
+        LowerFlags {
+            needs_decimal_rescale: state.needs_decimal_rescale,
+            needs_gift_failure: state.needs_gift_failure,
+        },
     ))
 }

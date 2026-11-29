@@ -461,3 +461,73 @@ fn binary_frame_codec_roundtrip_preserves_prio_node_and_detects_blake3_tampering
         Err(ReplayError::BinaryDecodeError { .. })
     ));
 }
+
+#[test]
+fn same_seed_deterministic_replay_produces_bit_identical_trace_and_states() {
+    let build_trace = |seed: u64| -> GftRec01Trace {
+        let mut recorder = GftRec01Recorder::new(seed);
+        let mut state = seed ^ 0x9E37_79B9_7F4A_7C15;
+        for step in 0_u64..8_u64 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let clock = (step + 1) * 10;
+            let corr = format!("seed-{seed:016x}-step-{step}");
+            let amount_s = (state % 10_000).to_string();
+            let payload = sample_payload(&[("amount", &amount_s), ("token", "secret_val")]);
+            recorder.record_outbound(
+                clock,
+                HostPortKind::Http,
+                "POST /v1/settle",
+                &corr,
+                &payload,
+                PortOutcome::Ok,
+            );
+            let outcome = if state % 3 == 0 {
+                PortOutcome::Fault(PortFaultKind::Timeout)
+            } else {
+                PortOutcome::Ok
+            };
+            recorder.record_inbound(
+                clock + 5,
+                HostPortKind::Http,
+                "POST /v1/settle",
+                &corr,
+                &sample_payload(&[("status", "done")]),
+                outcome,
+            );
+        }
+        recorder.into_trace()
+    };
+
+    let seed_a: u64 = 0x61F7_2026_0000_0042;
+    let seed_b: u64 = 0x61F7_2026_0000_0043;
+
+    let trace_a1 = build_trace(seed_a);
+    let trace_a2 = build_trace(seed_a);
+    let trace_b = build_trace(seed_b);
+
+    assert_eq!(trace_a1, trace_a2, "same seed must yield identical GFTREC01 trace");
+    assert_eq!(trace_a1.to_deterministic_json(), trace_a2.to_deterministic_json());
+    assert_eq!(trace_a1.to_binary_bytes(), trace_a2.to_binary_bytes());
+    assert_ne!(trace_a1.chain_sha256, trace_b.chain_sha256);
+
+    let bin_a1 = trace_a1.to_binary_bytes();
+    let decoded_a1 = GftRec01Trace::from_binary_bytes_verified(&bin_a1)
+        .expect("verified binary decode must succeed");
+    let mut rep_1 = TimeTravelReplayer::new(trace_a1).expect("replayer 1 init");
+    let mut rep_2 = TimeTravelReplayer::new(decoded_a1).expect("replayer 2 init");
+
+    assert_eq!(rep_1.total_frames(), rep_2.total_frames());
+    for seq in 0..rep_1.total_frames() {
+        let f1 = rep_1.step_forward().expect("rep_1 step_forward");
+        let f2 = rep_2.step_forward().expect("rep_2 step_forward");
+        assert_eq!(f1, f2, "frame {seq} diverged on same-seed replay");
+        assert_eq!(
+            rep_1.current_state(),
+            rep_2.current_state(),
+            "replay state diverged at cursor {}",
+            seq + 1
+        );
+    }
+}

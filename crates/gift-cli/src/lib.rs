@@ -33,9 +33,7 @@ const ERR_E_IO_OPEN: &str = "E-IO-OPEN";
 const ERR_E_IO_UTF8: &str = "E-IO-UTF8";
 const ERR_E_IO_WRITE: &str = "E-IO-WRITE";
 const ERR_E_MIG_LEGACY_SURFACE_REMOVED: &str = "E-MIG-LEGACY-SURFACE-REMOVED";
-const ERR_E_P1_CHECK: &str = "E-P1-CHECK";
 const ERR_E_TOML_SYNTAX: &str = "E-TOML-SYNTAX";
-const ERR_E_V24_UNCATEGORIZED: &str = "E-V24-UNCATEGORIZED";
 const ERR_E_VER_INVARIANT_BROKEN: &str = "E-VER-INVARIANT-BROKEN";
 const ERR_E_VM_FUEL: &str = "E-VM-FUEL";
 const ERR_E_VM_NON_INT: &str = "E-VM-NON-INT";
@@ -103,11 +101,55 @@ pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum input source or certificate size (alias for `MAX_FILE_BYTES`).
 pub const MAX_INPUT_BYTES: usize = MAX_FILE_BYTES;
 
+pub use cli_envelope::DiagnosticSpan;
+
 /// Single diagnostic entry emitted by `cmd_check`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckDiagnostic {
     pub code: String,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<DiagnosticSpan>,
+}
+
+/// Converts a frontend [`gift_v1_frontend::Span`] into a CLI [`DiagnosticSpan`],
+/// guaranteeing exact byte offsets and 1-based `(line, col)` coordinates in `src`.
+fn diagnostic_span_from_frontend(
+    file_label: &str,
+    src: &str,
+    span: gift_v1_frontend::Span,
+) -> DiagnosticSpan {
+    if span.end > span.start {
+        return DiagnosticSpan::from_byte_range(file_label, src, span.start, span.end);
+    }
+    if span.line > 0 && span.col > 0 {
+        let mut line_start_byte: usize = 0;
+        for (idx, raw_line) in src.split_inclusive('\n').enumerate() {
+            if idx + 1 == span.line {
+                let trimmed = raw_line.trim_end_matches(['\r', '\n']);
+                let mut rel_start = trimmed.len();
+                let mut seen_chars: usize = 0;
+                for (byte_pos, _) in trimmed.char_indices() {
+                    seen_chars += 1;
+                    if seen_chars == span.col {
+                        rel_start = byte_pos;
+                        break;
+                    }
+                }
+                let rel_end = trimmed.trim_end().len().max(rel_start);
+                return DiagnosticSpan::new(
+                    file_label,
+                    line_start_byte + rel_start,
+                    line_start_byte + rel_end,
+                    span.line,
+                    span.col,
+                );
+            }
+            line_start_byte += raw_line.len();
+        }
+        return DiagnosticSpan::new(file_label, 0, 0, span.line, span.col);
+    }
+    DiagnosticSpan::from_byte_range(file_label, src, 0, 0)
 }
 
 /// Structured result report emitted by `cmd_check`.
@@ -308,7 +350,14 @@ fn format_check_report(report: &CheckReport, json: bool) -> Result<String, Strin
             report.file, report.diagnostic_count
         ));
         for diag in &report.diagnostics {
-            lines.push(format!("  [{}] {}", diag.code, diag.message));
+            if let Some(span) = &diag.span {
+                lines.push(format!(
+                    "  [{}] {} ({}:{}:{})",
+                    diag.code, diag.message, span.file_id, span.line, span.col
+                ));
+            } else {
+                lines.push(format!("  [{}] {}", diag.code, diag.message));
+            }
         }
         Ok(lines.join("\n"))
     }
@@ -398,7 +447,7 @@ pub fn detect_surface(src: &str) -> Surface {
 ///
 /// Emits `E-MIG-LEGACY-SURFACE-REMOVED` rather than a generic syntax error so migrators get a deterministic diagnosis:
 /// this is not a typo; legacy surface keywords/operators (`module` / `let` / `use` / `var` / `handle` / `+?` / `-?` / `*?`) have been removed.
-fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String> {
+fn legacy_surface_removed(file_label: &str, src: &str, json: bool) -> Result<String, String> {
     let report = CheckReport {
         ok: false,
         file: file_label.to_string(),
@@ -407,9 +456,68 @@ fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String
             code: ERR_E_MIG_LEGACY_SURFACE_REMOVED.to_string(),
             message: "legacy surface keywords/operators (module / let / use / var / handle / +? / -? / *?) were removed per ADR-068; migrate to the P-1 canonical 22-keyword surface (fn / type / port / unit / bind)"
                 .to_string(),
+            span: Some(DiagnosticSpan::from_byte_range(file_label, src, 0, 0)),
         }],
     };
     Err(format_check_report(&report, json)?)
+}
+
+fn compile_v24_structured(
+    file_label: &str,
+    src: &str,
+) -> Result<gift_v1_frontend::unified_direct_lower::HirModule, Vec<CheckDiagnostic>> {
+    let mut found: Vec<CheckDiagnostic> = Vec::new();
+    let lex_out = gift_v1_frontend::unified_lexer::lex(src);
+    for d in &lex_out.diagnostics {
+        found.push(CheckDiagnostic {
+            code: d.code.to_string(),
+            message: d.message.clone(),
+            span: Some(DiagnosticSpan::from_byte_range(
+                file_label,
+                src,
+                d.span.start as usize,
+                d.span.end as usize,
+            )),
+        });
+    }
+    let mut module = None;
+    if found.is_empty() {
+        let cst = gift_v1_frontend::unified_cst::parse(&lex_out.tokens);
+        for d in &cst.diagnostics {
+            found.push(CheckDiagnostic {
+                code: d.code.to_string(),
+                message: d.message.clone(),
+                span: Some(DiagnosticSpan::from_byte_range(
+                    file_label,
+                    src,
+                    d.span.start as usize,
+                    d.span.end as usize,
+                )),
+            });
+        }
+        if found.is_empty() {
+            let hir = gift_v1_frontend::unified_direct_lower::lower_program(&cst);
+            for d in &hir.diagnostics {
+                found.push(CheckDiagnostic {
+                    code: d.code.to_string(),
+                    message: d.message.clone(),
+                    span: Some(DiagnosticSpan::from_byte_range(
+                        file_label,
+                        src,
+                        d.span.start as usize,
+                        d.span.end as usize,
+                    )),
+                });
+            }
+            if found.is_empty() {
+                module = Some(hir);
+            }
+        }
+    }
+    match module {
+        Some(m) => Ok(m),
+        None => Err(found),
+    }
 }
 
 /// Compiles source on the native pipeline (lex -> parse -> lower), returning rendered errors on any diagnostic.
@@ -419,39 +527,13 @@ pub fn compile_v24(
     file_label: &str,
     src: &str,
 ) -> Result<gift_v1_frontend::unified_direct_lower::HirModule, String> {
-    let mut found: Vec<(String, String)> = Vec::new();
-    let lex_out = gift_v1_frontend::unified_lexer::lex(src);
-    for d in &lex_out.diagnostics {
-        found.push((d.code.to_string(), d.message.clone()));
-    }
-    let mut module = None;
-    if found.is_empty() {
-        let cst = gift_v1_frontend::unified_cst::parse(&lex_out.tokens);
-        for d in &cst.diagnostics {
-            found.push((d.code.to_string(), d.message.clone()));
-        }
-        if found.is_empty() {
-            let hir = gift_v1_frontend::unified_direct_lower::lower_program(&cst);
-            for d in &hir.diagnostics {
-                found.push((d.code.to_string(), d.message.clone()));
-            }
-            if found.is_empty() {
-                module = Some(hir);
-            }
-        }
-    }
-    let _ = file_label;
-    match module {
-        Some(m) => Ok(m),
-        None => Err(found
+    compile_v24_structured(file_label, src).map_err(|diags| {
+        diags
             .into_iter()
-            .map(|(code, message)| format!("[{code}] {message}"))
+            .map(|d| format!("[{}] {}", d.code, d.message))
             .collect::<Vec<_>>()
-            .join(
-                "
-",
-            )),
-    }
+            .join("\n")
+    })
 }
 
 /// Checks source on the native pipeline: `v27_unified_lexer` -> `v27_unified_cst` -> `v27_unified_direct_lower`.
@@ -462,7 +544,7 @@ pub fn cmd_check_v24(path: &Path, json: bool) -> Result<String, String> {
 
 fn check_v24_source(path: &Path, src: &str, json: bool) -> Result<String, String> {
     let file_label = path.display().to_string();
-    match compile_v24(&file_label, src) {
+    match compile_v24_structured(&file_label, src) {
         Ok(_) => {
             let report = CheckReport {
                 ok: true,
@@ -472,44 +554,23 @@ fn check_v24_source(path: &Path, src: &str, json: bool) -> Result<String, String
             };
             format_check_report(&report, json)
         }
-        Err(rendered) => Err(render_v24_failure(&file_label, &rendered, json)?),
-    }
-}
-
-/// Reconstructs a structured report from `[CODE] message` lines and renders it.
-fn render_v24_failure(file_label: &str, rendered: &str, json: bool) -> Result<String, String> {
-    let mut found: Vec<CheckDiagnostic> = Vec::new();
-    for line in rendered.lines() {
-        if let Some(rest) = line.strip_prefix('[')
-            && let Some((code, message)) = rest.split_once("] ")
-        {
-            found.push(CheckDiagnostic {
-                code: code.to_string(),
-                message: message.to_string(),
-            });
-            continue;
-        }
-        if !line.is_empty() {
-            found.push(CheckDiagnostic {
-                code: ERR_E_V24_UNCATEGORIZED.to_string(),
-                message: line.to_string(),
-            });
+        Err(diagnostics) => {
+            let report = CheckReport {
+                ok: false,
+                file: file_label,
+                diagnostic_count: diagnostics.len(),
+                diagnostics,
+            };
+            Err(format_check_report(&report, json)?)
         }
     }
-    let report = CheckReport {
-        ok: false,
-        file: file_label.to_string(),
-        diagnostic_count: found.len(),
-        diagnostics: found,
-    };
-    format_check_report(&report, json)
 }
 
 /// Check entrypoint: dispatches to the active pipeline via [`detect_surface`]; legacy surface emits the single rejection code.
 pub fn cmd_check(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
-        Surface::Legacy => legacy_surface_removed(&path.display().to_string(), json),
+        Surface::Legacy => legacy_surface_removed(&path.display().to_string(), &src, json),
         Surface::Unified => check_unified_source(path, &src, json),
         Surface::V24 => check_v24_source(path, &src, json),
     }
@@ -918,8 +979,10 @@ pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
 
 fn check_unified_source(path: &Path, src: &str, json: bool) -> Result<String, String> {
     let file_label = path.display().to_string();
-    let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
-    match frontend.check_p1_end_to_end(&file_label, src) {
+    match gift_v1_frontend::spine_driver::SpineP1CheckedProgram::check_source_structured(
+        &file_label,
+        src,
+    ) {
         Ok(_) => {
             let report = CheckReport {
                 ok: true,
@@ -929,33 +992,13 @@ fn check_unified_source(path: &Path, src: &str, json: bool) -> Result<String, St
             };
             format_check_report(&report, json)
         }
-        Err(errs) => {
-            let diagnostics: Vec<CheckDiagnostic> = errs
+        Err(diags) => {
+            let diagnostics: Vec<CheckDiagnostic> = diags
                 .into_iter()
-                .map(|line| {
-                    if let Some(rest) = line.strip_prefix('[')
-                        && let Some((code, msg)) = rest.split_once("] ")
-                    {
-                        return CheckDiagnostic {
-                            code: code.to_string(),
-                            message: msg.to_string(),
-                        };
-                    }
-                    if let Some((code, message)) = line.split_once(':')
-                        && gift_v1_frontend::diagnostic_catalog_ssot::lookup_diagnostic_template(
-                            code,
-                        )
-                        .is_some()
-                    {
-                        return CheckDiagnostic {
-                            code: code.to_owned(),
-                            message: message.trim().to_owned(),
-                        };
-                    }
-                    CheckDiagnostic {
-                        code: ERR_E_P1_CHECK.to_string(),
-                        message: line,
-                    }
+                .map(|d| CheckDiagnostic {
+                    code: d.code,
+                    message: d.message,
+                    span: Some(diagnostic_span_from_frontend(&file_label, src, d.span)),
                 })
                 .collect();
             let report = CheckReport {
@@ -2017,6 +2060,13 @@ fn main() -> Int {
             report.diagnostics[0].code,
             gift_v1_frontend::diagnostic_catalog_ssot::ERR_E_TYP_RET_MISMATCH
         );
+        let span = report.diagnostics[0]
+            .span
+            .as_ref()
+            .expect("structured diagnostic must carry a source span");
+        assert_eq!(span.line, 2);
+        assert_eq!(span.col, 5);
+        assert!(span.byte_end > span.byte_start);
         let _ = fs::remove_dir_all(&dir);
     }
 
