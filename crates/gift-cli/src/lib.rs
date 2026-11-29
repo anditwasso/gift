@@ -1509,9 +1509,9 @@ pub fn cmd_fmt_unified(path: &Path, check_only: bool) -> Result<String, String> 
 /// Generate deterministic Markdown and HTML API documentation (`giftc doc <file.gift> [--out <dir>]`).
 pub fn cmd_doc(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
-    let doc = gift_v1_frontend::doc_generator::extract_docs(&src);
-    let md = gift_v1_frontend::doc_generator::render_markdown(&doc);
-    let html = gift_v1_frontend::doc_generator::render_html(&doc);
+    let doc = gift_diagrams::doc_generator::extract_docs(&src);
+    let md = gift_diagrams::doc_generator::render_markdown(&doc);
+    let html = gift_diagrams::doc_generator::render_html(&doc);
     let md_rel = format!("{}.md", doc.module_name);
     let html_rel = format!("{}.html", doc.module_name);
     let md_path = write_safe_output_file(out_dir, &md_rel, md)?;
@@ -1668,7 +1668,7 @@ pub fn cmd_project(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
         return Err(format!("path `{}` does not exist", target.display()));
     }
 
-    let proj = gift_v1_frontend::graph_projector::project_all_engineering_graphs(
+    let proj = gift_diagrams::graph_projector::project_all_engineering_graphs(
         &project_name,
         &gift_files,
         gift_toml.as_deref(),
@@ -1813,7 +1813,7 @@ pub fn cmd_bindgen(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
             }
         }
     }
-    let bundle = gift_v1_frontend::polyglot_sdk_bindgen::generate_polyglot_contracts(
+    let bundle = gift_interop::polyglot_sdk_bindgen::generate_polyglot_contracts(
         &project_name,
         &gift_files,
     );
@@ -1856,7 +1856,7 @@ pub fn cmd_docs_sync(target: &Path, docs_root: &Path) -> Result<String, String> 
         }
     }
 
-    let polyglot = gift_v1_frontend::polyglot_sdk_bindgen::generate_polyglot_contracts(
+    let polyglot = gift_interop::polyglot_sdk_bindgen::generate_polyglot_contracts(
         &project_name,
         &gift_files,
     );
@@ -1867,7 +1867,7 @@ pub fn cmd_docs_sync(target: &Path, docs_root: &Path) -> Result<String, String> 
     let trace = gift_v1_frontend::source_map_traceability::TraceabilityIndex::build_from_sources(
         &gift_files,
     );
-    let perf = gift_v1_frontend::perf_benchmark_suite::run_in_process_parity_benchmark(100_000);
+    let perf = gift_fuzzers::perf_benchmark_suite::run_in_process_parity_benchmark(100_000);
 
     let mut extra_docs = BTreeMap::new();
     extra_docs.insert("openapi_3_1.json".to_string(), polyglot.openapi_3_1_json);

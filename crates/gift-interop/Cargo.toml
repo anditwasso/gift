@@ -1,0 +1,25 @@
+[package]
+name = "gift-interop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+categories.workspace = true
+keywords.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "Semantic AST lifter, interop shadow verifier, repo scanner, lift-sync triage, and polyglot SDK bindgen for Gift v1.0"
+publish = false
+
+[lib]
+name = "gift_interop"
+path = "src/lib.rs"
+
+[dependencies]
+gift-v1-frontend = { version = "0.1.0", path = "../gift-v1-frontend" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true

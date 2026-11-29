@@ -8,10 +8,10 @@
 //! Real `design` Wall 2 + 5,000-Step DST Verification, `GFI1` Early-Cutoff Incremental Session,
 //! `GFTSPAN1`/`GFI1`/`GFC1` Wire Bundle Roundtrip, and 65/65 Diagnostic Constitution Audit.
 
-use gift_v1_frontend::combinatorial_fuzzer::{
+use gift_fuzzers::combinatorial_fuzzer::{
     run_combinatorial_oracle, run_ergonomic_combinatorial_oracle, run_live_rustc_differential_batch,
 };
-use gift_v1_frontend::diagnostic_mutation_suite::{
+use gift_fuzzers::diagnostic_mutation_suite::{
     run_8prefix_diagnostic_mutation_suite, verify_all_65_diagnostic_codes_proof_grade,
 };
 use gift_v1_frontend::parse;

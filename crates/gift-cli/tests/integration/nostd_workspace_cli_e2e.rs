@@ -12,19 +12,19 @@
 //! - Flagship `examples/blueprints/` self-host verification suite
 //! - Live `giftc` CLI execution of `audit`, `multitarget`, `dst`, and `workspace` subcommands
 
-use gift_v1_frontend::adversarial_lexer_parser_fuzzer::run_adversarial_syntax_fuzzer;
-use gift_v1_frontend::combinatorial_fuzzer::{
+use gift_fuzzers::adversarial_lexer_parser_fuzzer::run_adversarial_syntax_fuzzer;
+use gift_fuzzers::combinatorial_fuzzer::{
     run_design_and_borrow_oracle, run_phase_d_plus_2000_case_oracle,
 };
 use gift_v1_frontend::spine_deadcode_hygiene_pass::{
     audit_zero_warning_suppression, compile_hygienic_workspace_binary_rust0,
 };
 use gift_v1_frontend::spine_driver::spine_check_source;
-use gift_v1_frontend::spine_effect_evidence_verifier::run_effect_row_soundness_suite;
-use gift_v1_frontend::spine_nostd_live_verifier::verify_live_rustc_nostd_and_rust0_source;
-use gift_v1_frontend::spine_self_host_suite::run_spine_flagship_self_host_suite;
+use gift_fuzzers::spine_effect_evidence_verifier::run_effect_row_soundness_suite;
+use gift_fuzzers::spine_nostd_live_verifier::verify_live_rustc_nostd_and_rust0_source;
+use gift_fuzzers::spine_self_host_suite::run_spine_flagship_self_host_suite;
 use gift_v1_frontend::spine_stage1_cst_hir::SourceFile;
-use gift_v1_frontend::spine_workspace_fuzzer::{
+use gift_fuzzers::spine_workspace_fuzzer::{
     run_workspace_combinatorial_oracle, run_workspace_live_rustc_differential_batch,
 };
 use std::process::Command;

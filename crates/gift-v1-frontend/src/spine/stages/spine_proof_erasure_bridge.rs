@@ -104,6 +104,14 @@ fn type_to_rust_i64(ty: &Type) -> String {
             let rendered_args: Vec<String> = args.iter().map(type_to_rust_i64).collect();
             format!("{}<{}>", sanitize_ident(name), rendered_args.join(", "))
         }
+        Type::Fn { params, ret } => {
+            let rendered_params: Vec<String> = params.iter().map(type_to_rust_i64).collect();
+            format!(
+                "fn({}) -> {}",
+                rendered_params.join(", "),
+                type_to_rust_i64(ret)
+            )
+        }
     }
 }
 

@@ -142,6 +142,12 @@ impl<'a> ReachabilityState<'a> {
                     self.visit_type(arg);
                 }
             }
+            Type::Fn { params, ret } => {
+                for param in params {
+                    self.visit_type(param);
+                }
+                self.visit_type(ret);
+            }
         }
     }
 

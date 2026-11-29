@@ -18,7 +18,7 @@
     "verify_script": "scripts/verify_all.sh",
     "sync_command": "giftc docs-sync --verify-ssot .",
     "information_architecture": {
-      "model": "Dual-Core Truth (Rust + Lean4) + Thin 3-View (Spec/ADR/Status) + In-Repo Deterministic Projections (llms.txt, MASTER_STATUS_TABLE, docs/generated/) + Anti-Entropy Mechanical Ratchets (scripts/check_ssot.py, 26/26 checks)",
+      "model": "Dual-Core Truth (Rust + Lean4) + Thin 3-View (Spec/ADR/Status) + In-Repo Deterministic Projections (llms.txt, MASTER_STATUS_TABLE, docs/generated/) + Anti-Entropy Mechanical Ratchets (scripts/check_ssot.py, 45/45 checks)",
       "domain_ownership_registry": "docs/DOMAIN_OWNERSHIP.toml",
       "trust_boundary_handbook": "TRUST_BOUNDARY.md",
       "open_gaps_ledger": "OPEN_GAPS.md",
@@ -28,7 +28,7 @@
   "active_compiler_workspace": {
     "workspace_entry": "Cargo.toml",
     "status": "ACTIVE_SINGLE_SOURCE_OF_TRUTH",
-    "crate_count": 11,
+    "crate_count": 14,
     "active_crates": [
       "crates/gift-numerics",
       "crates/gift-codec",
@@ -40,7 +40,18 @@
       "crates/gift-verifier",
       "crates/gift-ops",
       "crates/gift-client-wasm",
-      "crates/gift-cli"
+      "crates/gift-cli",
+      "crates/gift-diagrams",
+      "crates/gift-fuzzers",
+      "crates/gift-interop"
+    ],
+    "leaf_extension_crates": [
+      "crates/gift-diagrams",
+      "crates/gift-fuzzers",
+      "crates/gift-interop"
+    ],
+    "default_members_excluded_crates": [
+      "crates/gift-fuzzers"
     ],
     "core_deterministic_crates": [
       "crates/gift-numerics",
@@ -51,13 +62,25 @@
       "crates/gift-runtime-ledger",
       "crates/gift-verifier"
     ],
+    "tier0_wall2_lock": {
+      "verifier_crate": "crates/gift-verifier",
+      "allowed_direct_deps": [
+        "sha2",
+        "syn"
+      ],
+      "forbid_blake3": true,
+      "wasm_client_crate": "crates/gift-client-wasm",
+      "wasm_client_profile": "gift-wasm-client",
+      "wasm_client_max_bytes": 16384
+    },
     "invariants": [
-      "#![forbid(unsafe_code)] across all 11 active workspace crates on non-wasm32 targets (narrow single-thread wasm32 C-ABI shim in crates/gift-client-wasm/src/wasm_abi.rs)",
-      "#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))] across all 7 core deterministic crates, plus root deny.toml and [workspace.lints.clippy] baseline (Check 25)",
-      "diagnostics.json 220 entries: 216 implemented / 0 pending / 4 deprecated (enforced by Check 26)",
+      "#![forbid(unsafe_code)] across all 14 active workspace crates on non-wasm32 targets (narrow single-thread wasm32 C-ABI shim in crates/gift-client-wasm/src/wasm_abi.rs)",
+      "#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))] across all 10 core/product crates plus 3-lint zero-panic deny across gift-v1-frontend and extracted leaf crates, plus root deny.toml and [workspace.lints.clippy] baseline (Check 25)",
+      "Physical 14-crate topology extracts leaf crates (crates/gift-diagrams, crates/gift-fuzzers, crates/gift-interop) over the read-only ir_view boundary while excluding crates/gift-fuzzers from workspace default-members",
+      "Tier 0 Wall 2 lock: independent 2-dependency verifier (crates/gift-verifier: syn, sha2, SHA-256 ONLY, zero blake3, zero LOC cap) and crates/gift-client-wasm < 16 KiB (--profile gift-wasm-client)",
+      "diagnostics.json 220+ entries with 0 pending (enforced by Check 26)",
       "100% active Rust src @spec(...) traceability",
       "deterministic BTreeMap/BTreeSet serialization",
-      "independent 2-dependency Wall 2 verifier (crates/gift-verifier: syn, sha2, SHA-256 ONLY, zero LOC cap)",
       "target-derived stack bound <= target.thread_stack_bytes / 4 + gift.toml [limits.core_m0]",
       "GFC1 v2 complete 22 opcodes (0x00 fail-closed), GFTSPAN2 debug/span vs GSP2 PersistedCps<S>",
       "zero non-ASCII paths in entire repository working tree",

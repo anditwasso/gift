@@ -137,6 +137,7 @@ fn is_type_copy_rust0<'a>(
             }
             _ => false,
         },
+        Type::Fn { .. } => true,
     }
 }
 
@@ -165,6 +166,7 @@ pub(super) fn is_type_copy_resolved(
             }
             _ => false,
         },
+        Type::Fn { .. } => true,
     }
 }
 
@@ -434,6 +436,11 @@ pub(super) fn lower_type(ty: &Type) -> Result<String, String> {
                 Ok(format!("{other}<{}>", lowered.join(", ")))
             }
         },
+        Type::Fn { params, ret } => {
+            let lowered_params = lower_type_args(params)?;
+            let lowered_ret = lower_type(ret)?;
+            Ok(format!("fn({}) -> {lowered_ret}", lowered_params.join(", ")))
+        }
     }
 }
 
@@ -454,6 +461,9 @@ pub(super) fn type_uses_gift_failure(ty: &Type) -> bool {
         Type::Generic { name, args } => {
             matches!(name.as_str(), "Outcome" | "Result" | "GiftFailure")
                 || args.iter().any(type_uses_gift_failure)
+        }
+        Type::Fn { params, ret } => {
+            params.iter().any(type_uses_gift_failure) || type_uses_gift_failure(ret)
         }
     }
 }
@@ -658,8 +668,11 @@ mod tests {
                 fields: vec![RecordField {
                     name: "balance".to_owned(),
                     ty: Type::Int,
+                    default: None,
                     span: sp,
                 }],
+                methods: Vec::new(),
+                invariants: Vec::new(),
                 is_unit: false,
                 span: sp,
             },
@@ -668,8 +681,11 @@ mod tests {
                 fields: vec![RecordField {
                     name: "ticks".to_owned(),
                     ty: Type::Named("u64".to_owned()),
+                    default: None,
                     span: sp,
                 }],
+                methods: Vec::new(),
+                invariants: Vec::new(),
                 is_unit: false,
                 span: sp,
             },

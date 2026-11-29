@@ -1369,7 +1369,7 @@ struct SelfHostSummary {
 }
 
 fn execute_self_host() -> Result<(String, bool), (u8, String)> {
-    let report = gift_v1_frontend::spine_self_host_suite::run_spine_flagship_self_host_suite()
+    let report = gift_fuzzers::spine_self_host_suite::run_spine_flagship_self_host_suite()
         .map_err(|err| (1u8, err))?;
 
     let programs: Vec<SelfHostProgramSummary> = report
@@ -1496,7 +1496,7 @@ fn parse_perf_args(args: &[String]) -> Result<Option<PerfArgs>, String> {
 
 fn execute_perf(parsed: &PerfArgs) -> Result<(String, bool), (u8, String)> {
     let report =
-        gift_v1_frontend::spine_live_perf_verifier::run_live_1m_zero_alloc_step_benchmark(
+        gift_fuzzers::spine_live_perf_verifier::run_live_1m_zero_alloc_step_benchmark(
             parsed.iterations,
         )
         .map_err(|err| (1u8, err))?;
@@ -1638,7 +1638,7 @@ fn execute_nostd_check_with_config(
                 },
             )?;
         let file_name = single_path.display().to_string();
-        gift_v1_frontend::spine_nostd_live_verifier::verify_live_rustc_nostd_and_rust0_source(
+        gift_fuzzers::spine_nostd_live_verifier::verify_live_rustc_nostd_and_rust0_source(
             "gift_nostd_check",
             &file_name,
             &source,
@@ -1649,7 +1649,7 @@ fn execute_nostd_check_with_config(
         })?
     } else {
         let files = collect_gift_source_files(&parsed.inputs).map_err(|e| (1u8, e))?;
-        gift_v1_frontend::spine_nostd_live_verifier::verify_live_rustc_nostd_and_rust0_workspace(
+        gift_fuzzers::spine_nostd_live_verifier::verify_live_rustc_nostd_and_rust0_workspace(
             "gift_nostd_ws",
             &files,
         )

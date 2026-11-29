@@ -53,6 +53,9 @@ pub(super) fn contains_inferred_type(ty: &Type) -> bool {
         Type::Generic { name, args } => {
             is_inferred_type_name(name) || args.iter().any(contains_inferred_type)
         }
+        Type::Fn { params, ret } => {
+            params.iter().any(contains_inferred_type) || contains_inferred_type(ret)
+        }
     }
 }
 
@@ -71,6 +74,12 @@ fn normalize_inferred_type_in_place(ty: &mut Type) {
             for arg in args {
                 normalize_inferred_type_in_place(arg);
             }
+        }
+        Type::Fn { params, ret } => {
+            for param in params {
+                normalize_inferred_type_in_place(param);
+            }
+            normalize_inferred_type_in_place(ret);
         }
     }
 }
@@ -113,6 +122,14 @@ pub(super) fn format_type_for_signature(ty: &Type) -> String {
             };
             let inner: Vec<String> = args.iter().map(format_type_for_signature).collect();
             format!("{base}<{}>", inner.join(", "))
+        }
+        Type::Fn { params, ret } => {
+            let rendered: Vec<String> = params.iter().map(format_type_for_signature).collect();
+            format!(
+                "fn({}) -> {}",
+                rendered.join(", "),
+                format_type_for_signature(ret)
+            )
         }
     }
 }

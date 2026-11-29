@@ -10,10 +10,10 @@
 //! 4. End-to-end ergonomic surface sugar (`|>`, `|x|`, `A | B`, `.Variant`,
 //!    `{ ..old, field: v }`) compiled and executed through `spine_driver`.
 
-use gift_v1_frontend::combinatorial_fuzzer::{
+use gift_fuzzers::combinatorial_fuzzer::{
     run_combinatorial_oracle, run_live_rustc_differential_batch,
 };
-use gift_v1_frontend::diagnostic_mutation_suite::run_8prefix_diagnostic_mutation_suite;
+use gift_fuzzers::diagnostic_mutation_suite::run_8prefix_diagnostic_mutation_suite;
 use gift_v1_frontend::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
 use gift_v1_frontend::vm_full_compiler::VmVal;
 

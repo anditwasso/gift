@@ -494,6 +494,10 @@ pub(super) fn format_p1_ir_type(ty: &Type) -> String {
                 _ => format!("{name}<{}>", lowered_args.join(", ")),
             }
         }
+        Type::Fn { params, ret } => {
+            let rendered: Vec<String> = params.iter().map(format_p1_ir_type).collect();
+            format!("fn({}) -> {}", rendered.join(", "), format_p1_ir_type(ret))
+        }
     }
 }
 
@@ -1057,6 +1061,11 @@ pub(super) fn compute_fields_copy_and_layout(
     (all_copy, struct_align, total_size)
 }
 
+fn is_fn_ptr_rust_type(ty: &str) -> bool {
+    let trimmed = ty.trim();
+    trimmed.starts_with("fn(") && trimmed.contains(')')
+}
+
 pub(super) fn is_copy_rust_type(ty: &str, copy_types: &BTreeSet<String>) -> bool {
     let trimmed = ty.trim();
     if matches!(
@@ -1086,7 +1095,8 @@ pub(super) fn is_copy_rust_type(ty: &str, copy_types: &BTreeSet<String>) -> bool
     ) {
         return true;
     }
-    if parse_bounded_str_cap(trimmed).is_some()
+    if is_fn_ptr_rust_type(trimmed)
+        || parse_bounded_str_cap(trimmed).is_some()
         || parse_arena_idx_inner(trimmed).is_some()
         || parse_nonzero_align_size(trimmed).is_some()
     {
@@ -1131,6 +1141,9 @@ pub(super) fn estimate_rust_type_align_size(
         "i128" | "u128" => return (16, 16),
         "String" => return (8, 24),
         _ => {}
+    }
+    if is_fn_ptr_rust_type(trimmed) {
+        return (8, 8);
     }
     if let Some(nz_layout) = parse_nonzero_align_size(trimmed) {
         return nz_layout;
@@ -1191,7 +1204,7 @@ pub(super) fn estimate_rust_type_align_size(
         if inner_trimmed == "&'static str" || inner_trimmed == "&str" {
             return (8, 16);
         }
-        if inner_trimmed.starts_with('&') {
+        if inner_trimmed.starts_with('&') || is_fn_ptr_rust_type(inner_trimmed) {
             return (8, 8);
         }
         if inner_trimmed == "String" || inner_trimmed.starts_with("Vec<") {
@@ -1897,5 +1910,21 @@ mod wave19_layout_tests {
             estimate_rust_type_align_size("Result<i128, GiftFailure<u8>>", &layouts);
         assert_eq!(gfa, 16);
         assert!(gfs.is_multiple_of(gfa));
+
+        let fn_ty = Type::Fn {
+            params: vec![Type::Int, Type::Bool],
+            ret: Box::new(Type::Int),
+        };
+        let rendered_fn = format_p1_ir_type(&fn_ty);
+        assert_eq!(rendered_fn, "fn(i128, bool) -> i128");
+        assert!(is_copy_rust_type(&rendered_fn, &copy_types));
+        assert_eq!(
+            estimate_rust_type_align_size(&rendered_fn, &layouts),
+            (8, 8)
+        );
+        assert_eq!(
+            estimate_rust_type_align_size("Option<fn(i128, bool) -> i128>", &layouts),
+            (8, 8)
+        );
     }
 }

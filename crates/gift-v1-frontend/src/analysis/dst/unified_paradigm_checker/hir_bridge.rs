@@ -695,6 +695,16 @@ fn lower_hir_type(
             "Decimal" => TypeSig::Int,
             _ => TypeSig::Struct(name.clone()),
         },
+        crate::Type::Fn { params, ret } => {
+            let rendered: Vec<String> = params
+                .iter()
+                .map(|p| {
+                    lower_hir_type(p, enum_names, unit_names, record_names, type_params).to_string()
+                })
+                .collect();
+            let ret_sig = lower_hir_type(ret, enum_names, unit_names, record_names, type_params);
+            TypeSig::Struct(format!("Fn({}) -> {ret_sig}", rendered.join(", ")))
+        }
     }
 }
 

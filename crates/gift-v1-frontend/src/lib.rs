@@ -188,37 +188,27 @@ pub mod system_spec_ir;
 pub mod type_representation_synth;
 
 // ============================================================================
-// Code Generation, Multi-Target Emission & Lifter
+// Code Generation & Multi-Target Emission
 // ============================================================================
 
-#[path = "codegen/lifter/ast_semantic_lifter/mod.rs"]
-pub mod ast_semantic_lifter;
 #[path = "codegen/opt/bidirectional_sourcemap.rs"]
 pub mod bidirectional_sourcemap;
 #[path = "codegen/opt/bitwidth_synth.rs"]
 pub mod bitwidth_synth;
 #[path = "codegen/opt/differential_shadow_oracle.rs"]
 pub mod differential_shadow_oracle;
-#[path = "codegen/lifter/interop_lifter_shadow.rs"]
-pub mod interop_lifter_shadow;
 #[path = "codegen/targets/interp.rs"]
 pub mod interp;
 #[path = "codegen/targets/lean_exporter.rs"]
 pub mod lean_exporter;
-#[path = "codegen/lifter/lift_sync_triage.rs"]
-pub mod lift_sync_triage;
 #[path = "codegen/opt/middleware_trait_codegen.rs"]
 pub mod middleware_trait_codegen;
 #[path = "codegen/opt/mir_ssa_optimizer.rs"]
 pub mod mir_ssa_optimizer;
 #[path = "codegen/opt/perf_zero_alloc_codegen.rs"]
 pub mod perf_zero_alloc_codegen;
-#[path = "codegen/targets/polyglot_sdk_bindgen/mod.rs"]
-pub mod polyglot_sdk_bindgen;
 #[path = "codegen/opt/proof_erased_codegen.rs"]
 pub mod proof_erased_codegen;
-#[path = "codegen/lifter/repo_lifter_scanner.rs"]
-pub mod repo_lifter_scanner;
 #[path = "codegen/arch/mod.rs"]
 pub mod rust0_arch_synth;
 #[path = "codegen/rust0/rust0_borrow_elision.rs"]
@@ -245,6 +235,8 @@ pub mod rust0_workspace_emitter;
 pub mod rust_codegen_quality_auditor;
 #[path = "codegen/opt/stage6_bitwidth_bridge.rs"]
 pub mod stage6_bitwidth_bridge;
+#[path = "codegen/rust0/std_shims.rs"]
+pub mod std_shims;
 #[path = "codegen/rust0/three_zone/mod.rs"]
 pub mod three_zone_rust0;
 #[path = "codegen/targets/vm_full_compiler.rs"]
@@ -278,52 +270,11 @@ pub mod workspace_manifest;
 pub mod zero_ops_deploy_gen;
 
 // ============================================================================
-// ============================================================================
-// Engineering Diagrams & Documentation Projection
-// ============================================================================
-
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/ast_graph_extract.rs"]
-pub mod ast_graph_extract;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/atlas_composer.rs"]
-pub mod atlas_composer;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/diagram_bridge.rs"]
-pub mod diagram_bridge;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/arch_c4.rs"]
-pub mod diagrams_arch_c4;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/behavior_flow/mod.rs"]
-pub mod diagrams_behavior_flow;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/data_security/mod.rs"]
-pub mod diagrams_data_security;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/enterprise_extra.rs"]
-pub mod diagrams_enterprise_extra;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/industrial_ops/mod.rs"]
-pub mod diagrams_industrial_ops;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/doc_generator.rs"]
-pub mod doc_generator;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/graph_projector.rs"]
-pub mod graph_projector;
-#[cfg(feature = "diagrams")]
-#[path = "diagrams/svg_layout_engine.rs"]
-pub mod svg_layout_engine;
-
-// ============================================================================
-// Conformance Fuzzers & Verification Harnesses
+// Deterministic Simulation Testing (DST) & Paradigm Verification
 // ============================================================================
 // Core spine modules (`spine_driver`, `spine_workspace_compiler`) consume
 // `final_paradigm_checker`, `real_design_dst`, `spine_design_dst_verifier`,
-// and `test_dst_runner` unconditionally; those four stay un-gated so
-// `--no-default-features` compiles cleanly. All remaining 21 conformance
-// fuzzer & verification harnesses are gated behind `conformance-fuzzers`.
+// and `test_dst_runner` unconditionally.
 
 #[path = "analysis/dst/final_paradigm_checker.rs"]
 pub mod final_paradigm_checker;
@@ -333,70 +284,6 @@ pub mod real_design_dst;
 pub mod spine_design_dst_verifier;
 #[path = "analysis/dst/test_dst_runner.rs"]
 pub mod test_dst_runner;
-
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/harness/adversarial_lexer_parser_fuzzer.rs"]
-pub mod adversarial_lexer_parser_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/harness/combinatorial_fuzzer/mod.rs"]
-pub mod combinatorial_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/harness/diagnostic_mutation_suite.rs"]
-pub mod diagnostic_mutation_suite;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/harness/mutation_diff_jepsen.rs"]
-pub mod mutation_diff_jepsen;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/harness/perf_benchmark_suite.rs"]
-pub mod perf_benchmark_suite;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_collection_std_fuzzer.rs"]
-pub mod spine_collection_std_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_decimal_duration_fuzzer.rs"]
-pub mod spine_decimal_duration_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_diagnostic_mus_minimizer_verifier.rs"]
-pub mod spine_diagnostic_mus_minimizer_verifier;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_effect_evidence_verifier.rs"]
-pub mod spine_effect_evidence_verifier;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_everything_master_fuzzer.rs"]
-pub mod spine_everything_master_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_fmt_idempotence_fuzzer.rs"]
-pub mod spine_fmt_idempotence_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_generics_fuzzer.rs"]
-pub mod spine_generics_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_live_perf_verifier.rs"]
-pub mod spine_live_perf_verifier;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_lsp_trace_fuzzer.rs"]
-pub mod spine_lsp_trace_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_nostd_live_verifier.rs"]
-pub mod spine_nostd_live_verifier;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_ownership_pattern_fuzzer.rs"]
-pub mod spine_ownership_pattern_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_repro_determinism_verifier.rs"]
-pub mod spine_repro_determinism_verifier;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_security_ifc_fuzzer.rs"]
-pub mod spine_security_ifc_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_self_host_suite.rs"]
-pub mod spine_self_host_suite;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_totality_loop_fuzzer.rs"]
-pub mod spine_totality_loop_fuzzer;
-#[cfg(feature = "conformance-fuzzers")]
-#[path = "fuzzers/spine/spine_workspace_fuzzer.rs"]
-pub mod spine_workspace_fuzzer;
 #[path = "analysis/dst/unified_paradigm_checker/mod.rs"]
 pub mod unified_paradigm_checker;
 

@@ -680,12 +680,16 @@ fn p1_normalization_unifies_outcome_units_generics_and_loop_bind_accumulators() 
     let usd_unit = crate::RecordDecl {
         name: "USD".to_string(),
         fields: Vec::new(),
+        methods: Vec::new(),
+        invariants: Vec::new(),
         is_unit: true,
         span: sp,
     };
     let bps_unit = crate::RecordDecl {
         name: "Bps".to_string(),
         fields: Vec::new(),
+        methods: Vec::new(),
+        invariants: Vec::new(),
         is_unit: true,
         span: sp,
     };
@@ -826,6 +830,7 @@ fn p1_normalization_unifies_outcome_units_generics_and_loop_bind_accumulators() 
         records: vec![usd_unit, bps_unit],
         enums: Vec::new(),
         specs: Vec::new(),
+        spec_decls: Vec::new(),
         effects: Vec::new(),
         designs: Vec::new(),
         functions: vec![outcome_fn, unit_fn, generic_fn, accum_fn],
@@ -896,6 +901,7 @@ fn p1_normalization_still_rejects_param_mutation_and_non_loop_bind_rebind() {
         records: Vec::new(),
         enums: Vec::new(),
         specs: Vec::new(),
+        spec_decls: Vec::new(),
         effects: Vec::new(),
         designs: Vec::new(),
         functions: vec![bad_param_fn, bad_outer_rebind_fn],

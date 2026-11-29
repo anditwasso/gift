@@ -198,7 +198,7 @@ const fn align_up(offset: usize, align: usize) -> usize {
 pub fn p1_primitive_layout(ty: &Type) -> Option<(usize, usize, bool)> {
     match ty {
         Type::Bool => Some((1, 1, true)),
-        Type::Int => Some((8, 8, true)),
+        Type::Int | Type::Fn { .. } => Some((8, 8, true)),
         Type::Named(name) => match name.as_str() {
             "Unit" | "()" => Some((0, 1, true)),
             "Bool" | "bool" | "U8" | "u8" | "I8" | "i8" => Some((1, 1, true)),
@@ -235,7 +235,7 @@ fn resolve_type_layout(
 
     match ty {
         Type::Bool => (1, 1, true),
-        Type::Int => (8, 8, true),
+        Type::Int | Type::Fn { .. } => (8, 8, true),
         Type::Named(name) => {
             if let Some(enum_decl) = enums.get(name) {
                 let size = if enum_decl.variants.len() <= 256 {
@@ -1376,6 +1376,7 @@ mod tests {
         RecordField {
             name: name.to_string(),
             ty,
+            default: None,
             span: Span::zero(),
         }
     }
@@ -1439,6 +1440,8 @@ mod tests {
                 field("amount", Type::Named("I64".to_string())),
                 field("tag_b", Type::Named("U8".to_string())),
             ],
+            methods: Vec::new(),
+            invariants: Vec::new(),
             is_unit: false,
             span: Span::zero(),
         });
@@ -1477,6 +1480,8 @@ mod tests {
         prog.records.push(RecordDecl {
             name: "Labelled".to_string(),
             fields: vec![field("label", Type::Named("String".to_string()))],
+            methods: Vec::new(),
+            invariants: Vec::new(),
             is_unit: false,
             span: Span::zero(),
         });
@@ -1487,6 +1492,8 @@ mod tests {
                 field("hi", Type::Named("U128".to_string())),
                 field("lo", Type::Named("U128".to_string())),
             ],
+            methods: Vec::new(),
+            invariants: Vec::new(),
             is_unit: false,
             span: Span::zero(),
         });
@@ -1498,6 +1505,8 @@ mod tests {
                 field("mid", Type::Named("I32".to_string())),
                 field("alpha", Type::Named("U8".to_string())),
             ],
+            methods: Vec::new(),
+            invariants: Vec::new(),
             is_unit: false,
             span: Span::zero(),
         });

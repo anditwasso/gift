@@ -338,6 +338,12 @@ pub(super) fn classify_and_record_type(
             plan,
             seen_symbols,
         ),
+        Type::Fn { .. } => ResolvedTypeInfo {
+            rust_type: ty.to_rust_string(),
+            size: 8,
+            align: 8,
+            is_copy: true,
+        },
     }
 }
 

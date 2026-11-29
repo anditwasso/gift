@@ -20,7 +20,10 @@ path = "src/main.rs"
 
 [dependencies]
 blake3 = { workspace = true, features = ["pure"] }
-gift-v1-frontend = { version = "0.1.0", path = "../gift-v1-frontend", features = ["diagrams", "conformance-fuzzers"] }
+gift-v1-frontend = { version = "0.1.0", path = "../gift-v1-frontend" }
+gift-diagrams = { version = "0.1.0", path = "../gift-diagrams" }
+gift-fuzzers = { version = "0.1.0", path = "../gift-fuzzers" }
+gift-interop = { version = "0.1.0", path = "../gift-interop" }
 gift-vm = { version = "0.1.0", path = "../gift-vm" }
 gift-kernel-checker = { version = "0.1.0", path = "../gift-kernel-checker" }
 gift-codec = { version = "0.1.0", path = "../gift-codec" }

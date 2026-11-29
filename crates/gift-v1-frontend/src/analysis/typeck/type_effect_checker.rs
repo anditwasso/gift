@@ -191,6 +191,21 @@ fn unify_type_params(
                 .zip(a2.iter())
                 .all(|(p, a)| unify_type_params(p, a, tp_set, subst))
         }
+        (
+            Type::Fn {
+                params: p1,
+                ret: r1,
+            },
+            Type::Fn {
+                params: p2,
+                ret: r2,
+            },
+        ) if p1.len() == p2.len() => {
+            p1.iter()
+                .zip(p2.iter())
+                .all(|(p, a)| unify_type_params(p, a, tp_set, subst))
+                && unify_type_params(r1, r2, tp_set, subst)
+        }
         _ => param_ty == actual_ty,
     }
 }
@@ -204,6 +219,13 @@ fn substitute_type_params(ty: &Type, subst: &BTreeMap<String, Type>) -> Type {
                 .iter()
                 .map(|a| substitute_type_params(a, subst))
                 .collect(),
+        },
+        Type::Fn { params, ret } => Type::Fn {
+            params: params
+                .iter()
+                .map(|p| substitute_type_params(p, subst))
+                .collect(),
+            ret: Box::new(substitute_type_params(ret, subst)),
         },
         _ => ty.clone(),
     }
@@ -314,6 +336,12 @@ fn validate_type_exists(
             for arg in args {
                 validate_type_exists(arg, span, record_table, enum_table, type_params, diags);
             }
+        }
+        Type::Fn { params, ret } => {
+            for param in params {
+                validate_type_exists(param, span, record_table, enum_table, type_params, diags);
+            }
+            validate_type_exists(ret, span, record_table, enum_table, type_params, diags);
         }
     }
 }

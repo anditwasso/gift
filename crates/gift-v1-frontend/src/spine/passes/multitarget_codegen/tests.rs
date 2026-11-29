@@ -33,6 +33,7 @@ fn sample_program() -> Program {
         enums: vec![EnumDecl {
             name: "TxKind".to_owned(),
             variants: vec!["Transfer".to_owned(), "Fee".to_owned(), "Refund".to_owned()],
+            variant_payloads: Vec::new(),
             span: Span::zero(),
         }],
         records: vec![RecordDecl {
@@ -41,24 +42,30 @@ fn sample_program() -> Program {
                 RecordField {
                     name: "active".to_owned(),
                     ty: Type::Bool,
+                    default: None,
                     span: Span::zero(),
                 },
                 RecordField {
                     name: "amount".to_owned(),
                     ty: Type::Int,
+                    default: None,
                     span: Span::zero(),
                 },
                 RecordField {
                     name: "kind".to_owned(),
                     ty: Type::Named("TxKind".to_owned()),
+                    default: None,
                     span: Span::zero(),
                 },
                 RecordField {
                     name: "memo".to_owned(),
                     ty: Type::Named("String".to_owned()),
+                    default: None,
                     span: Span::zero(),
                 },
             ],
+            methods: Vec::new(),
+            invariants: Vec::new(),
             is_unit: false,
             span: Span::zero(),
         }],
@@ -435,11 +442,13 @@ fn test_keyword_sanitization_handles_rust2024_gen_and_polyglot_keywords() {
                 RecordField {
                     name: "gen".to_owned(),
                     ty: Type::Int,
+                    default: None,
                     span: Span::zero(),
                 },
                 RecordField {
                     name: "class".to_owned(),
                     ty: Type::Bool,
+                    default: None,
                     span: Span::zero(),
                 },
                 RecordField {
@@ -448,9 +457,12 @@ fn test_keyword_sanitization_handles_rust2024_gen_and_polyglot_keywords() {
                         name: "Option".to_owned(),
                         args: vec![Type::Named("String".to_owned())],
                     },
+                    default: None,
                     span: Span::zero(),
                 },
             ],
+            methods: Vec::new(),
+            invariants: Vec::new(),
             is_unit: false,
             span: Span::zero(),
         }],

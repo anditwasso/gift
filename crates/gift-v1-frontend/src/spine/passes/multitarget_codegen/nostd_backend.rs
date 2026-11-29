@@ -1348,6 +1348,14 @@ fn map_type_to_nostd_rust(ty: &Type) -> String {
             ("Decimal", _) => "i64".to_owned(),
             _ => "i64".to_owned(),
         },
+        Type::Fn { params, ret } => {
+            let rendered: Vec<String> = params.iter().map(map_type_to_nostd_rust).collect();
+            format!(
+                "fn({}) -> {}",
+                rendered.join(", "),
+                map_type_to_nostd_rust(ret)
+            )
+        }
     }
 }
 

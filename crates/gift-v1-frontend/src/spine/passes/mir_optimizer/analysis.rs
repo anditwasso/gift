@@ -75,7 +75,7 @@ pub(super) fn is_heap_allocator_call(name: &str) -> bool {
 
 pub(super) fn is_dynamic_heap_type(ty: &Type) -> bool {
     match ty {
-        Type::Int | Type::Bool => false,
+        Type::Int | Type::Bool | Type::Fn { .. } => false,
         Type::Named(name) => matches!(
             name.as_str(),
             "Box" | "Vec" | "Rc" | "Arc" | "BTreeMap" | "BTreeSet" | "LinkedList" | "VecDeque"
@@ -91,7 +91,7 @@ pub(super) fn is_dynamic_heap_type(ty: &Type) -> bool {
 
 pub(super) fn is_scalar_type(ty: &Type, enum_names: &BTreeSet<&str>) -> bool {
     match ty {
-        Type::Int | Type::Bool => true,
+        Type::Int | Type::Bool | Type::Fn { .. } => true,
         Type::Named(name) => {
             enum_names.contains(name.as_str())
                 || matches!(

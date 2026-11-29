@@ -497,6 +497,12 @@ fn inspect_p1_ir_type(ty: &Type, state: &mut P1ProgramScanState) {
                 inspect_p1_ir_type(arg, state);
             }
         }
+        Type::Fn { params, ret } => {
+            for param in params {
+                inspect_p1_ir_type(param, state);
+            }
+            inspect_p1_ir_type(ret, state);
+        }
     }
 }
 

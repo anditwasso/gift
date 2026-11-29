@@ -487,6 +487,7 @@ fn map_type_to_wit(ty: &Type, known: &BTreeMap<String, String>) -> String {
             ("Decimal", _) => "s64".to_owned(),
             _ => "string".to_owned(),
         },
+        Type::Fn { .. } => "u64".to_owned(),
     }
 }
 
@@ -514,5 +515,13 @@ fn map_type_to_host_rust(ty: &Type) -> String {
             ("Vec", [inner]) => format!("Vec<{}>", map_type_to_host_rust(inner)),
             _ => "String".to_owned(),
         },
+        Type::Fn { params, ret } => {
+            let rendered: Vec<String> = params.iter().map(map_type_to_host_rust).collect();
+            format!(
+                "fn({}) -> {}",
+                rendered.join(", "),
+                map_type_to_host_rust(ret)
+            )
+        }
     }
 }

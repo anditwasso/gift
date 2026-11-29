@@ -485,6 +485,7 @@ impl Parser {
             records,
             enums,
             specs,
+            spec_decls: Vec::new(),
             effects,
             designs,
             functions,
@@ -512,6 +513,7 @@ impl Parser {
             fields.push(RecordField {
                 name: field_name,
                 ty: field_ty,
+                default: None,
                 span: field_span,
             });
             if self.check_kind(&TokenKind::Comma) {
@@ -532,6 +534,8 @@ impl Parser {
         Ok(RecordDecl {
             name,
             fields,
+            methods: Vec::new(),
+            invariants: Vec::new(),
             is_unit: false,
             span: Span::new(kw_tok.span.start, end, kw_tok.span.line, kw_tok.span.col),
         })
@@ -574,6 +578,7 @@ impl Parser {
         Ok(EnumDecl {
             name,
             variants,
+            variant_payloads: Vec::new(),
             span: Span::new(kw_tok.span.start, end, kw_tok.span.line, kw_tok.span.col),
         })
     }
@@ -595,6 +600,7 @@ impl Parser {
                 fields.push(RecordField {
                     name: field_name,
                     ty: field_ty,
+                    default: None,
                     span: field_span,
                 });
                 if self.check_kind(&TokenKind::Comma) {
@@ -625,6 +631,8 @@ impl Parser {
             records.push(RecordDecl {
                 name,
                 fields,
+                methods: Vec::new(),
+                invariants: Vec::new(),
                 is_unit: false,
                 span: Span::new(kw_tok.span.start, end, kw_tok.span.line, kw_tok.span.col),
             });

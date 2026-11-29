@@ -717,16 +717,18 @@ fn materialize_outlined_program(
                 span: h.span_record.origin_span,
             })
             .collect();
-        let ret_ty = match &h.ret_spec.abi {
+        let inner_ty = h
+            .ret_spec
+            .live_out_vars
+            .first()
+            .map(|(_, ty)| ty.clone())
+            .unwrap_or_else(|| Type::Named("Unit".to_owned()));
+        let ret_ty = match h.ret_spec.abi {
             ReturnAbi::Unit => Type::Named("Unit".to_owned()),
-            ReturnAbi::SingleValue(ty) => ty.clone(),
-            ReturnAbi::Tuple(tys) => tys
-                .first()
-                .cloned()
-                .unwrap_or_else(|| Type::Named("Unit".to_owned())),
-            ReturnAbi::Fallible { ok_ty, err_ty } => Type::Generic {
+            ReturnAbi::SingleValue | ReturnAbi::Tuple => inner_ty,
+            ReturnAbi::Fallible => Type::Generic {
                 name: "Outcome".to_owned(),
-                args: vec![ok_ty.clone(), err_ty.clone()],
+                args: vec![inner_ty, Type::Int],
             },
         };
         let body = Block {
@@ -811,21 +813,13 @@ fn collect_stmt_callees<'a>(
         Stmt::Let { value, .. }
         | Stmt::Var { value, .. }
         | Stmt::Assign { value, .. }
+        | Stmt::Return { value, .. }
         | Stmt::Expr { expr: value, .. } => collect_expr_callees(value, known, out),
-        Stmt::Return { value, .. } => {
-            if let Some(v) = value {
-                collect_expr_callees(v, known, out);
-            }
-        }
-        Stmt::ForRange {
+        Stmt::For {
             start, end, body, ..
         } => {
             collect_expr_callees(start, known, out);
             collect_expr_callees(end, known, out);
-            collect_block_callees(body, known, out);
-        }
-        Stmt::WhileBounded { cond, body, .. } => {
-            collect_expr_callees(cond, known, out);
             collect_block_callees(body, known, out);
         }
     }
@@ -837,49 +831,55 @@ fn collect_expr_callees<'a>(
     out: &mut BTreeSet<&'a str>,
 ) {
     match expr {
-        Expr::Call { callee, args, .. } => {
-            if known.contains(callee.as_str()) {
-                out.insert(callee.as_str());
+        Expr::Call { name, args } => {
+            if known.contains(name.as_str()) {
+                out.insert(name.as_str());
             }
             for arg in args {
                 collect_expr_callees(arg, known, out);
             }
         }
-        Expr::Binary { left, right, .. } => {
-            collect_expr_callees(left, known, out);
-            collect_expr_callees(right, known, out);
+        Expr::Perform { args, .. } => {
+            for arg in args {
+                collect_expr_callees(arg, known, out);
+            }
         }
-        Expr::Unary { expr, .. } | Expr::Try { expr, .. } => {
-            collect_expr_callees(expr, known, out);
+        Expr::BinOp { lhs, rhs, .. } => {
+            collect_expr_callees(lhs, known, out);
+            collect_expr_callees(rhs, known, out);
+        }
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            collect_expr_callees(inner, known, out);
         }
         Expr::If {
             cond,
-            then_branch,
-            else_branch,
-            ..
+            then_expr,
+            else_expr,
         } => {
             collect_expr_callees(cond, known, out);
-            collect_block_callees(then_branch, known, out);
-            if let Some(eb) = else_branch {
-                collect_block_callees(eb, known, out);
-            }
+            collect_expr_callees(then_expr, known, out);
+            collect_expr_callees(else_expr, known, out);
         }
-        Expr::Match {
-            scrutinee, arms, ..
-        } => {
+        Expr::Match { scrutinee, arms } => {
             collect_expr_callees(scrutinee, known, out);
             for arm in arms {
                 collect_expr_callees(&arm.body, known, out);
             }
         }
         Expr::Block(b) => collect_block_callees(b, known, out),
-        Expr::FieldAccess { base, .. } => collect_expr_callees(base, known, out),
+        Expr::FieldAccess { target, .. } => collect_expr_callees(target, known, out),
         Expr::RecordLit { fields, .. } => {
             for (_, v) in fields {
                 collect_expr_callees(v, known, out);
             }
         }
-        _ => {}
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => {}
     }
 }
 
@@ -1682,6 +1682,7 @@ fn is_copy_gift_type(ty: &Type, copy_types: &BTreeSet<String>) -> bool {
             args.iter().all(|a| is_copy_gift_type(a, copy_types))
         }
         Type::Generic { .. } => false,
+        Type::Fn { .. } => true,
     }
 }
 
@@ -2602,5 +2603,20 @@ mod tests {
             live_out_vars: vec![("ok".to_string(), Type::Int)],
         };
         assert_eq!(fallible_spec.format_rust_ret_ty(), "Result<i128, i128>");
+    }
+
+    #[test]
+    fn fn_type_is_copy_and_formats_as_rust_fn_pointer() {
+        let fn_ty = Type::fn_type(vec![Type::Int, Type::Bool], Type::Int);
+        assert!(is_copy_gift_type(&fn_ty, &BTreeSet::new()));
+        assert_eq!(
+            ParamPassMode::ByValueCopy.format_rust_param_ty(&fn_ty),
+            "fn(i128, bool) -> i128"
+        );
+        let ret_spec = OutlinedReturnSpec {
+            abi: ReturnAbi::SingleValue,
+            live_out_vars: vec![("cb".to_string(), fn_ty)],
+        };
+        assert_eq!(ret_spec.format_rust_ret_ty(), "fn(i128, bool) -> i128");
     }
 }

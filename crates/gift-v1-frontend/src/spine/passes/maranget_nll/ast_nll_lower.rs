@@ -49,7 +49,7 @@ impl CopyTypeOracle {
 
     fn is_copy_inner(&self, ty: &Type, visiting: &mut BTreeSet<String>) -> bool {
         match ty {
-            Type::Int | Type::Bool => true,
+            Type::Int | Type::Bool | Type::Fn { .. } => true,
             Type::Named(name) => {
                 if self.enum_names.contains(name)
                     || matches!(

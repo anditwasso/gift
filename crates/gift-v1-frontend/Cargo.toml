@@ -2,7 +2,7 @@
 name = "gift-v1-frontend"
 version.workspace = true
 edition.workspace = true
-description = "Core P-1 22-keyword frontend, single-spine IR, verification, Rust-0 codegen, and semantic lifter"
+description = "Core P-1 22-keyword frontend, single-spine IR, verification, and Rust-0 codegen"
 rust-version.workspace = true
 license.workspace = true
 categories.workspace = true
@@ -35,16 +35,9 @@ harness = false
 name = "rust0_parity"
 harness = false
 
-[[test]]
-name = "handle_gen_enum_tamper_e2e"
-required-features = ["conformance-fuzzers"]
-
 [features]
 default = []
-conformance-fuzzers = []
-diagrams = []
 experimental-passes = []
-fuzz-harness = []
 legacy-ir = []
 sota-wheels = ["dep:logos", "dep:rowan", "dep:salsa", "dep:miette", "dep:proptest"]
 

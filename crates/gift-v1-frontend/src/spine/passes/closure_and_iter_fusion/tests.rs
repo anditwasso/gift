@@ -422,14 +422,18 @@ fn escaping_closure_upgrades_non_copy_local_to_by_move_and_preserves_small_copy_
             RecordField {
                 name: "x".to_string(),
                 ty: Type::Int,
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
                 name: "y".to_string(),
                 ty: Type::Int,
+                default: None,
                 span: Span::zero(),
             },
         ],
+        methods: Vec::new(),
+        invariants: Vec::new(),
         is_unit: false,
         span: Span::zero(),
     });

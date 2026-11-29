@@ -233,49 +233,49 @@ struct FuzzMasterSummary {
 
 fn run_fuzz_master(seed: u64, per_suite_cases: usize) -> FuzzMasterSummary {
     let comb =
-        gift_v1_frontend::combinatorial_fuzzer::run_combinatorial_oracle(seed, per_suite_cases);
-    let ergo = gift_v1_frontend::combinatorial_fuzzer::run_ergonomic_combinatorial_oracle(
+        gift_fuzzers::combinatorial_fuzzer::run_combinatorial_oracle(seed, per_suite_cases);
+    let ergo = gift_fuzzers::combinatorial_fuzzer::run_ergonomic_combinatorial_oracle(
         seed.wrapping_add(1),
         per_suite_cases,
     );
-    let generics = gift_v1_frontend::spine_generics_fuzzer::run_generics_combinatorial_oracle(
+    let generics = gift_fuzzers::spine_generics_fuzzer::run_generics_combinatorial_oracle(
         seed.wrapping_add(2),
         per_suite_cases,
     );
     let nested_generics =
-        gift_v1_frontend::spine_generics_fuzzer::run_nested_generics_and_records_oracle(
+        gift_fuzzers::spine_generics_fuzzer::run_nested_generics_and_records_oracle(
             seed.wrapping_add(3),
             per_suite_cases,
         );
     let ownership =
-        gift_v1_frontend::spine_ownership_pattern_fuzzer::run_ownership_pattern_oracle(
+        gift_fuzzers::spine_ownership_pattern_fuzzer::run_ownership_pattern_oracle(
             seed.wrapping_add(4),
             per_suite_cases,
         );
     let totality =
-        gift_v1_frontend::spine_totality_loop_fuzzer::run_totality_loop_and_wcf_oracle(
+        gift_fuzzers::spine_totality_loop_fuzzer::run_totality_loop_and_wcf_oracle(
             seed.wrapping_add(5),
             per_suite_cases,
         );
-    let decimal = gift_v1_frontend::spine_decimal_duration_fuzzer::run_decimal_duration_oracle(
+    let decimal = gift_fuzzers::spine_decimal_duration_fuzzer::run_decimal_duration_oracle(
         seed.wrapping_add(6),
         per_suite_cases,
     );
-    let collection = gift_v1_frontend::spine_collection_std_fuzzer::run_collection_std_oracle(
+    let collection = gift_fuzzers::spine_collection_std_fuzzer::run_collection_std_oracle(
         seed.wrapping_add(7),
         per_suite_cases,
     );
     let security =
-        gift_v1_frontend::spine_security_ifc_fuzzer::run_security_ifc_coherence_fuzzer(
+        gift_fuzzers::spine_security_ifc_fuzzer::run_security_ifc_coherence_fuzzer(
             seed.wrapping_add(8),
             per_suite_cases,
         );
     let adversarial =
-        gift_v1_frontend::adversarial_lexer_parser_fuzzer::run_adversarial_syntax_fuzzer(
+        gift_fuzzers::adversarial_lexer_parser_fuzzer::run_adversarial_syntax_fuzzer(
             seed.wrapping_add(9),
             per_suite_cases,
         );
-    let workspace = gift_v1_frontend::spine_workspace_fuzzer::run_workspace_combinatorial_oracle(
+    let workspace = gift_fuzzers::spine_workspace_fuzzer::run_workspace_combinatorial_oracle(
         seed.wrapping_add(10),
         per_suite_cases,
     );
@@ -489,11 +489,11 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
     if repro {
         let target_seed = repro_seed.unwrap_or(seed);
         let repro_cases = if cases_explicit { cases.max(1) } else { 1 };
-        let corpus = gift_v1_frontend::combinatorial_fuzzer::generate_combinatorial_corpus(
+        let corpus = gift_fuzzers::combinatorial_fuzzer::generate_combinatorial_corpus(
             target_seed,
             repro_cases,
         );
-        let rep = gift_v1_frontend::combinatorial_fuzzer::run_combinatorial_oracle(
+        let rep = gift_fuzzers::combinatorial_fuzzer::run_combinatorial_oracle(
             target_seed,
             repro_cases,
         );
@@ -536,7 +536,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
 
     if constitution {
         let rep =
-            gift_v1_frontend::diagnostic_mutation_suite::verify_all_65_diagnostic_codes_proof_grade(
+            gift_fuzzers::diagnostic_mutation_suite::verify_all_65_diagnostic_codes_proof_grade(
             );
         let ok = rep.verified_proof_grade_codes == rep.total_catalog_codes
             && rep.zero_jargon_violations == 0
@@ -574,7 +574,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
 
     if ergonomic {
         let rep =
-            gift_v1_frontend::combinatorial_fuzzer::run_ergonomic_combinatorial_oracle(seed, cases);
+            gift_fuzzers::combinatorial_fuzzer::run_ergonomic_combinatorial_oracle(seed, cases);
         let ok = rep.panics_caught == 0 && rep.failures.is_empty();
         let payload = serde_json::json!({
             "mode": "ergonomic",
@@ -605,7 +605,7 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
         return emit_spine_fuzz_envelope("fuzz", ok, payload, diagnostics, exit_code);
     }
 
-    let rep = gift_v1_frontend::combinatorial_fuzzer::run_combinatorial_oracle(seed, cases);
+    let rep = gift_fuzzers::combinatorial_fuzzer::run_combinatorial_oracle(seed, cases);
     let ok = rep.panics_caught == 0 && rep.failures.is_empty();
     let payload = serde_json::json!({
         "total_cases": rep.total_cases,

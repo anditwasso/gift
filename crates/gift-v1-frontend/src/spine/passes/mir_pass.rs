@@ -656,6 +656,18 @@ fn check_p1_ast_type_zone_a(ty: &Type, errors: &mut Vec<String>) -> bool {
             }
             ok
         }
+        Type::Fn { params, ret } => {
+            let mut ok = true;
+            for param in params {
+                if !check_p1_ast_type_zone_a(param, errors) {
+                    ok = false;
+                }
+            }
+            if !check_p1_ast_type_zone_a(ret, errors) {
+                ok = false;
+            }
+            ok
+        }
     }
 }
 
@@ -665,7 +677,7 @@ fn p1_ast_type_stack_bytes(
     enum_names: &BTreeSet<String>,
 ) -> usize {
     match ty {
-        Type::Int => 8,
+        Type::Int | Type::Fn { .. } => 8,
         Type::Bool => 1,
         Type::Named(name) => {
             if let Some(&sz) = unit_sizes.get(name) {

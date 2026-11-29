@@ -30,6 +30,7 @@ pub fn emit_p1_source_to_rust0(
         records: Vec::new(),
         enums: Vec::new(),
         specs: Vec::new(),
+        spec_decls: Vec::new(),
         effects: Vec::new(),
         designs: Vec::new(),
         functions: Vec::new(),

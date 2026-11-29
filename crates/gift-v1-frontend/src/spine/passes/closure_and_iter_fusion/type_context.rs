@@ -75,7 +75,7 @@ impl ProgramTypeContext {
 
     fn is_copy_type_inner(&self, ty: &Type, visited: &mut BTreeSet<String>) -> bool {
         match ty {
-            Type::Int | Type::Bool => true,
+            Type::Int | Type::Bool | Type::Fn { .. } => true,
             Type::Named(name) => {
                 if is_copy_scalar_name(name) || self.enum_names.contains(name) {
                     return true;
@@ -105,7 +105,7 @@ impl ProgramTypeContext {
     pub(super) fn estimate_type_size(&self, ty: &Type, visited: &mut BTreeSet<String>) -> usize {
         match ty {
             Type::Bool => 1,
-            Type::Int => 8,
+            Type::Int | Type::Fn { .. } => 8,
             Type::Named(name) => match name.as_str() {
                 "Bool" | "U8" | "I8" | "Unit" | "()" => 1,
                 "U16" | "I16" => 2,
@@ -265,7 +265,7 @@ pub(super) fn is_dyn_fn_type(ty: &Type) -> bool {
                 name.contains("DynFn")
             }
         }
-        Type::Int | Type::Bool => false,
+        Type::Int | Type::Bool | Type::Fn { .. } => false,
     }
 }
 

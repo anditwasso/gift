@@ -9,18 +9,18 @@
 //! - 10-case 3-engine cross-crate closure (`gift-v1-frontend` × `gift-kernel-checker` Wall 2 `GFC1` × `gift-vm` register VM × live `rustc -O3 -D warnings`)
 //! - Live `giftc` CLI execution of `perf` and `nostd-check` (24 CLI subcommands total)
 
-use gift_v1_frontend::spine_collection_std_fuzzer::{
+use gift_fuzzers::spine_collection_std_fuzzer::{
     run_collection_std_live_rustc_batch, run_collection_std_oracle,
 };
 use gift_v1_frontend::spine_cross_crate_kernel_bridge::run_cross_crate_differential_batch;
-use gift_v1_frontend::spine_effect_evidence_verifier::run_effectful_live_rustc_differential_batch;
-use gift_v1_frontend::spine_generics_fuzzer::{
+use gift_fuzzers::spine_effect_evidence_verifier::run_effectful_live_rustc_differential_batch;
+use gift_fuzzers::spine_generics_fuzzer::{
     run_nested_generics_and_records_oracle, run_nested_generics_live_rustc_batch,
 };
-use gift_v1_frontend::spine_security_ifc_fuzzer::run_security_ifc_coherence_fuzzer;
+use gift_fuzzers::spine_security_ifc_fuzzer::run_security_ifc_coherence_fuzzer;
 use gift_v1_frontend::spine_stage1_cst_hir::SourceFile;
 use gift_v1_frontend::spine_workspace_compiler::verify_and_simulate_workspace_designs;
-use gift_v1_frontend::spine_workspace_fuzzer::run_stateful_design_workspace_oracle;
+use gift_fuzzers::spine_workspace_fuzzer::run_stateful_design_workspace_oracle;
 use gift_v1_frontend::vm_full_compiler::VmVal;
 use std::process::Command;
 

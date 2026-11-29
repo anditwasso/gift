@@ -85,6 +85,7 @@ RE_LEAN_COMMENT_OUTSIDE = re.compile(r"/-|--")
 RE_LEAN_COMMENT_BLOCK = re.compile(r"/-|-/|\n")
 
 RE_CARGO_MEMBERS_FALLBACK = re.compile(r"members\s*=\s*\[(.*?)\]", re.S)
+RE_CARGO_DEFAULT_MEMBERS_FALLBACK = re.compile(r"default-members\s*=\s*\[(.*?)\]", re.S)
 RE_QUOTED_STR = re.compile(r'"([^"]+)"')
 RE_MSRV_FALLBACK = re.compile(r'^\s*rust-version\s*=\s*"([^"]+)"', re.M)
 RE_PROFILE_DEBUG_FALLBACK = re.compile(r'^\s*debug\s*=\s*(0|false|"none")\b', re.M)
@@ -177,6 +178,9 @@ FORBIDDEN_CORE_LAYER_DEPS: Tuple[str, ...] = (
     "gift-cli",
     "gift-ops",
     "gift-runtime-ledger",
+    "gift-diagrams",
+    "gift-fuzzers",
+    "gift-interop",
 )
 FRONTEND_FUZZERS_MAX_RS = 32
 FRONTEND_DIAGRAMS_MAX_RS = 12
@@ -268,6 +272,8 @@ class RepoCache:
         self._cargo_toml_loaded: bool = False
         self._cargo_toml_parsed: Optional[dict] = None
         self._cargo_members: Optional[List[str]] = None
+        self._cargo_default_members: Optional[List[str]] = None
+        self._boundary_manifest: Optional[dict] = None
 
         root_str = str(root)
         sep = os.sep
@@ -362,6 +368,42 @@ class RepoCache:
                 m = RE_CARGO_MEMBERS_FALLBACK.search(text)
                 self._cargo_members = RE_QUOTED_STR.findall(m.group(1)) if m else []
         return self._cargo_members
+
+    def cargo_default_members(self) -> List[str]:
+        if self._cargo_default_members is None:
+            parsed = self.cargo_toml_parsed()
+            if parsed is not None:
+                ws = parsed.get("workspace", {})
+                raw = ws.get("default-members")
+                if raw is None:
+                    self._cargo_default_members = list(self.cargo_workspace_members())
+                else:
+                    self._cargo_default_members = [str(m) for m in raw]
+            else:
+                text = self.read_text(self.root / "Cargo.toml")
+                m = RE_CARGO_DEFAULT_MEMBERS_FALLBACK.search(text)
+                if m:
+                    self._cargo_default_members = RE_QUOTED_STR.findall(m.group(1))
+                else:
+                    self._cargo_default_members = list(self.cargo_workspace_members())
+        return self._cargo_default_members
+
+    def boundary_manifest(self) -> dict:
+        if self._boundary_manifest is None:
+            bm_path = self.root / "BOUNDARY_MANIFEST.json"
+            self._boundary_manifest = json.loads(self.read_text(bm_path))
+        return self._boundary_manifest
+
+    def manifest_crates(self) -> List[str]:
+        return extract_manifest_crates(self.boundary_manifest())
+
+    def manifest_excluded_default_members(self) -> Set[str]:
+        ws = self.boundary_manifest().get("active_compiler_workspace", {})
+        if isinstance(ws, dict):
+            raw = ws.get("default_members_excluded_crates", [])
+            if isinstance(raw, list):
+                return {str(item).rsplit("/", 1)[-1] for item in raw if isinstance(item, str) and item.strip()}
+        return set()
 
 
 def _get_cache(root: Path, cache: Optional[RepoCache]) -> RepoCache:
@@ -472,22 +514,56 @@ def check_1_workspace_crate_ssot(root: Path, cache: Optional[RepoCache] = None) 
     rc = _get_cache(root, cache)
     name = "Workspace Crate SSOT Match"
     cargo_members = [m.rsplit("/", 1)[-1] for m in rc.cargo_workspace_members()]
-    manifest_data = json.loads(rc.read_text(root / "BOUNDARY_MANIFEST.json"))
-    manifest_crates = extract_manifest_crates(manifest_data)
+    manifest_data = rc.boundary_manifest()
+    manifest_crates = rc.manifest_crates()
     cset, mset = set(cargo_members), set(manifest_crates)
     violations = []
     for x in sorted(cset - mset):
         violations.append(f"In Cargo.toml but missing in BOUNDARY_MANIFEST.json: {x}")
     for x in sorted(mset - cset):
         violations.append(f"In BOUNDARY_MANIFEST.json but missing in Cargo.toml: {x}")
+    ws_meta = manifest_data.get("active_compiler_workspace", {})
+    declared_count = ws_meta.get("crate_count") if isinstance(ws_meta, dict) else None
+    if declared_count is not None and declared_count != len(mset):
+        violations.append(
+            f"BOUNDARY_MANIFEST.json crate_count={declared_count} does not match len(active_crates)={len(mset)}"
+        )
+    excluded = set(rc.manifest_excluded_default_members())
+    if "gift-fuzzers" in mset:
+        excluded.add("gift-fuzzers")
+    cargo_defaults = {m.rsplit("/", 1)[-1] for m in rc.cargo_default_members()}
+    expected_defaults = mset - excluded
+    for x in sorted(cargo_defaults & excluded):
+        violations.append(f"Excluded crate present in Cargo.toml default-members: {x}")
+    for x in sorted(expected_defaults - cargo_defaults):
+        violations.append(f"Active workspace crate missing from Cargo.toml default-members: {x}")
+    for x in sorted(cargo_defaults - mset):
+        violations.append(f"Unknown crate in Cargo.toml default-members: {x}")
     passed = not violations and len(cset) > 0
-    return CheckResult(1, name, passed, f"{len(cset)} Cargo crates == {len(mset)} manifest crates", violations)
+    summary = (
+        f"{len(cset)} Cargo crates == {len(mset)} manifest crates "
+        f"(default-members={len(cargo_defaults)}, excluded={sorted(excluded)})"
+    )
+    return CheckResult(1, name, passed, summary, violations)
 
 
 def check_2_stale_crate_count_and_retired(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
     rc = _get_cache(root, cache)
     name = "Zero Stale Crate Count or Retired Crate Active Claims"
     violations: List[str] = []
+    manifest_data = rc.boundary_manifest()
+    active_count = len(rc.manifest_crates())
+    retired_paths = manifest_data.get("retired_legacy_assets", {}).get("retired_paths", [])
+    retired_crate_names = [
+        p.rstrip("/").rsplit("/", 1)[-1]
+        for p in retired_paths
+        if isinstance(p, str) and p.startswith("crates/")
+    ]
+    retired_pat = (
+        re.compile("|".join(re.escape(c) for c in retired_crate_names), re.IGNORECASE)
+        if retired_crate_names
+        else RE_RETIRED_CRATE
+    )
     scanned = 0
     for rel, md in rc.files_by_ext.get(".md", ()):
         if not is_non_adr_archive_md(rel):
@@ -495,17 +571,24 @@ def check_2_stale_crate_count_and_retired(root: Path, cache: Optional[RepoCache]
         scanned += 1
         text = rc.read_text(md)
         has_stale = "12" in text and RE_STALE_CRATE_COUNT.search(text) is not None
-        has_retired = RE_RETIRED_CRATE.search(text) is not None
+        has_retired = retired_pat.search(text) is not None
         if not has_stale and not has_retired:
             continue
         for ln, line in enumerate(text.splitlines(), 1):
-            if has_stale and RE_STALE_CRATE_COUNT.search(line):
+            if active_count != 12 and has_stale and RE_STALE_CRATE_COUNT.search(line):
                 violations.append(f"{rel}:{ln}: stale 12-crate -> {line.strip()[:100]}")
-            if has_retired and RE_RETIRED_CRATE.search(line) and not RE_RETIRED_ALLOW.search(line):
-                violations.append(f"{rel}:{ln}: active gift-author-kernel -> {line.strip()[:100]}")
+            m_ret = retired_pat.search(line) if has_retired else None
+            if m_ret and not RE_RETIRED_ALLOW.search(line):
+                violations.append(f"{rel}:{ln}: active retired crate '{m_ret.group(0)}' -> {line.strip()[:100]}")
     if scanned == 0:
         violations.append("no active .md files scanned (non-empty scan guard)")
-    return CheckResult(2, name, not violations, f"{len(violations)} issues across {scanned} active .md files", violations)
+    return CheckResult(
+        2,
+        name,
+        not violations,
+        f"{len(violations)} issues across {scanned} active .md files (manifest={active_count} crates)",
+        violations,
+    )
 
 
 def check_3_spec_h2_contract(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
@@ -1225,13 +1308,38 @@ def check_18_boundary_manifest_integrity(root: Path, cache: Optional[RepoCache] 
     rc = _get_cache(root, cache)
     name = "Boundary Manifest Mutual Exclusion & Governing ADR Integrity"
     violations: List[str] = []
-    bm_path = root / "BOUNDARY_MANIFEST.json"
-    bm = json.loads(rc.read_text(bm_path))
-    active = set(p.rstrip("/") for p in bm.get("active_compiler_workspace", {}).get("active_crates", []))
+    bm = rc.boundary_manifest()
+    ws_meta = bm.get("active_compiler_workspace", {})
+    active = set(p.rstrip("/") for p in ws_meta.get("active_crates", []))
     retired = set(p.rstrip("/") for p in bm.get("retired_legacy_assets", {}).get("retired_paths", []))
+    if not active:
+        violations.append("active_compiler_workspace.active_crates must be non-empty")
+    declared_count = ws_meta.get("crate_count")
+    if declared_count != len(active):
+        violations.append(
+            f"active_compiler_workspace.crate_count ({declared_count}) != len(active_crates) ({len(active)})"
+        )
     overlap = sorted(active & retired)
     if overlap:
         violations.append(f"active_crates and retired_paths overlap: {overlap}")
+    excluded = set(p.rstrip("/") for p in ws_meta.get("default_members_excluded_crates", []))
+    unknown_excluded = sorted(excluded - active)
+    if unknown_excluded:
+        violations.append(f"default_members_excluded_crates not in active_crates: {unknown_excluded}")
+    if "crates/gift-fuzzers" in active and "crates/gift-fuzzers" not in excluded:
+        violations.append("crates/gift-fuzzers must be listed in default_members_excluded_crates")
+    tier0_lock = ws_meta.get("tier0_wall2_lock")
+    if isinstance(tier0_lock, dict):
+        allowed_deps = set(tier0_lock.get("allowed_direct_deps", []))
+        if allowed_deps != {"sha2", "syn"}:
+            violations.append(
+                f"tier0_wall2_lock.allowed_direct_deps must be ['sha2', 'syn'], got {sorted(allowed_deps)}"
+            )
+        wasm_max = tier0_lock.get("wasm_client_max_bytes")
+        if not isinstance(wasm_max, int) or wasm_max <= 0 or wasm_max > 16384:
+            violations.append(
+                f"tier0_wall2_lock.wasm_client_max_bytes must be <= 16384, got {wasm_max!r}"
+            )
     gov_adr = bm.get("single_surface_convergence", {}).get("governing_adr", "")
     if not gov_adr or not (root / gov_adr).is_file():
         violations.append(f"governing_adr missing on disk: {gov_adr!r}")
@@ -1241,7 +1349,7 @@ def check_18_boundary_manifest_integrity(root: Path, cache: Optional[RepoCache] 
         18,
         name,
         not violations,
-        f"active={len(active)}, retired={len(retired)}, overlap={len(overlap)} ({len(violations)} issues)",
+        f"active={len(active)}, crate_count={declared_count}, retired={len(retired)}, overlap={len(overlap)} ({len(violations)} issues)",
         violations,
     )
 
@@ -1591,13 +1699,21 @@ def check_25_world_standard_code_and_supply_chain_ratchet(
     name = "World-Standard Code & Supply-Chain Ratchet"
     violations: List[str] = []
 
-    # 25a. Verify all 11/11 workspace crates enforce zero-panic deny lints:
-    # 10 crates on full 4-lint (unwrap_used, expect_used, panic, indexing_slicing)
-    # plus gift-v1-frontend on 3-lint (unwrap_used, expect_used, panic).
+    # 25a. Dynamically verify all workspace crates from BOUNDARY_MANIFEST.json enforce
+    # zero-panic deny lints: core/product crates on full 4-lint (unwrap_used, expect_used,
+    # panic, indexing_slicing) plus frontend/leaf crates on 3-lint (unwrap_used, expect_used, panic).
+    manifest_crates = rc.manifest_crates()
+    if not manifest_crates:
+        violations.append("[25a] BOUNDARY_MANIFEST.json returned 0 active crates")
+    four_lint_set = set(ZERO_PANIC_DENY_CRATES)
+    four_lint_crates = [c for c in manifest_crates if c in four_lint_set]
+    three_lint_crates = [c for c in manifest_crates if c not in four_lint_set]
+    for missing_core in sorted(four_lint_set - set(manifest_crates)):
+        violations.append(f"[25a] core 4-lint crate missing from BOUNDARY_MANIFEST.json: {missing_core}")
     crate_lint_specs: List[Tuple[str, Tuple[str, ...]]] = [
-        (crate, REQUIRED_CORE_DENY_LINTS) for crate in ZERO_PANIC_DENY_CRATES
+        (crate, REQUIRED_CORE_DENY_LINTS) for crate in four_lint_crates
     ] + [
-        (crate, REQUIRED_FRONTEND_DENY_LINTS) for crate in ZERO_PANIC_3LINT_CRATES
+        (crate, REQUIRED_FRONTEND_DENY_LINTS) for crate in three_lint_crates
     ]
     for crate, required_lints in crate_lint_specs:
         lib_rel = f"crates/{crate}/src/lib.rs"
@@ -1686,9 +1802,10 @@ def check_25_world_standard_code_and_supply_chain_ratchet(
             f"(ceiling {FRONTEND_DIAGRAMS_MAX_RS})"
         )
 
-    total_zp_crates = len(ZERO_PANIC_DENY_CRATES) + len(ZERO_PANIC_3LINT_CRATES)
+    total_zp_crates = len(crate_lint_specs)
     summary = (
-        f"{total_zp_crates}/11 zero-panic crates lints ({len(ZERO_PANIC_DENY_CRATES)}x4+{len(ZERO_PANIC_3LINT_CRATES)}x3), "
+        f"{total_zp_crates}/{len(manifest_crates)} zero-panic crates lints "
+        f"({len(four_lint_crates)}x4+{len(three_lint_crates)}x3), "
         f"{len(CORE_DETERMINISTIC_CRATES)} core crates layering, deny.toml, "
         f"fuzzers={fuzzer_rs_count}/{FRONTEND_FUZZERS_MAX_RS}, "
         f"diagrams={diagram_rs_count}/{FRONTEND_DIAGRAMS_MAX_RS} "
@@ -2118,7 +2235,7 @@ def check_28_ws43_zero_junk_test_hygiene_and_conformance_ratchet(
         # 28e. Zero non-test println!/eprintln!/dbg! in non-CLI library .rs files
         crate_name = parts[1]
         is_excluded_stdio = (
-            crate_name == "gift-cli"
+            crate_name in ("gift-cli", "gift-fuzzers")
             or fname in ("main.rs", "tests.rs")
             or fname.endswith("_tests.rs")
             or "/tests/" in rel
@@ -2694,6 +2811,7 @@ def _is_prod_src_rs(rel: str, fname: str) -> bool:
         or "/tests/" in rel
         or "/tests_internal/" in rel
         or "/fuzzers/" in rel
+        or rel.startswith("crates/gift-fuzzers/")
     ):
         return False
     return True
@@ -2881,15 +2999,26 @@ def check_34_lint_suppression_and_api_hygiene_contract(
 
 def check_35_structural_complexity_and_god_file_ratchet(
     root: Path,
-    rc: Optional[_RepoCache] = None,
+    cache: Optional[RepoCache] = None,
 ) -> CheckResult:
     """Check 35/40: Workspace lint/edition inheritance & MSRV tri-file parity (Zero-LOC-Cap compliant)."""
-    rc = rc or _RepoCache()
+    rc = _get_cache(root, cache)
     violations: List[str] = []
 
+    expected_crates = rc.manifest_crates()
+    expected_count = len(expected_crates)
     crate_manifests = sorted((root / "crates").glob("*/Cargo.toml"))
-    if len(crate_manifests) != 11:
-        violations.append(f"[35a] expected 11 crates/*/Cargo.toml manifests, found {len(crate_manifests)}")
+    if len(crate_manifests) != expected_count:
+        violations.append(
+            f"[35a] expected {expected_count} crates/*/Cargo.toml manifests (per BOUNDARY_MANIFEST.json), "
+            f"found {len(crate_manifests)}"
+        )
+    found_crate_names = {m.parent.name for m in crate_manifests}
+    expected_crate_set = set(expected_crates)
+    for missing_crate in sorted(expected_crate_set - found_crate_names):
+        violations.append(f"[35a] missing Cargo.toml for manifest crate: crates/{missing_crate}/Cargo.toml")
+    for extra_crate in sorted(found_crate_names - expected_crate_set):
+        violations.append(f"[35a] unregistered crate manifest under crates/: crates/{extra_crate}/Cargo.toml")
     inherited_ok = 0
     for manifest in crate_manifests:
         rel = manifest.relative_to(root).as_posix()
@@ -3011,7 +3140,7 @@ def check_35_structural_complexity_and_god_file_ratchet(
         violations.append("[35f] Rust-0 crate emitter must derive CANONICAL_MSRV from Cargo package metadata")
 
     summary = (
-        f"member_lints+edition+msrv={inherited_ok}/11, msrv={workspace_msrv or 'missing'}, "
+        f"member_lints+edition+msrv={inherited_ok}/{expected_count}, msrv={workspace_msrv or 'missing'}, "
         f"toolchain={rust_toolchain or 'missing'}, ci_pins={rust_ci_pins} "
         f"({len(violations)} issues)"
     )

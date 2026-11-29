@@ -357,19 +357,24 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
             RecordField {
                 name: "ok".to_string(),
                 ty: Type::Bool,
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
                 name: "seq".to_string(),
                 ty: Type::Named("U64".to_string()),
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
                 name: "ver".to_string(),
                 ty: Type::Named("U8".to_string()),
+                default: None,
                 span: Span::zero(),
             },
         ],
+        methods: Vec::new(),
+        invariants: Vec::new(),
         is_unit: false,
         span: Span::zero(),
     });
@@ -380,6 +385,7 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
             RecordField {
                 name: "amount_usd".to_string(),
                 ty: Type::Named("Usd".to_string()),
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
@@ -388,6 +394,7 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
                     name: "Decimal".to_string(),
                     args: vec![Type::Named("2".to_string())],
                 },
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
@@ -396,6 +403,7 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
                     name: "BoundedStr".to_string(),
                     args: vec![Type::Named("12".to_string())],
                 },
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
@@ -404,6 +412,7 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
                     name: "Bytes".to_string(),
                     args: vec![Type::Named("32".to_string())],
                 },
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
@@ -416,6 +425,7 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
                         Type::Named("8".to_string()),
                     ],
                 },
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
@@ -428,19 +438,24 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
                         Type::Named("64".to_string()),
                     ],
                 },
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
                 name: "ttl".to_string(),
                 ty: Type::Named("Duration".to_string()),
+                default: None,
                 span: Span::zero(),
             },
             RecordField {
                 name: "settle_date".to_string(),
                 ty: Type::Named("CivilDate".to_string()),
+                default: None,
                 span: Span::zero(),
             },
         ],
+        methods: Vec::new(),
+        invariants: Vec::new(),
         is_unit: false,
         span: Span::zero(),
     });
@@ -453,6 +468,7 @@ fn end_to_end_program_synthesizes_all_8_families_and_counters() {
             "Heartbeat(U64)".to_string(),
             "Bulk([u8; 128])".to_string(),
         ],
+        variant_payloads: Vec::new(),
         span: Span::zero(),
     });
 

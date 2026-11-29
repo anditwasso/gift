@@ -11,14 +11,14 @@
 //! - Live `giftc` CLI execution of `cross-crate` (25 CLI subcommands total)
 
 use gift_v1_frontend::spine_cross_crate_kernel_bridge::run_workspace_cross_crate_differential_batch;
-use gift_v1_frontend::spine_diagnostic_mus_minimizer_verifier::run_mus_and_fix_it_convergence_suite;
-use gift_v1_frontend::spine_everything_master_fuzzer::{
+use gift_fuzzers::spine_diagnostic_mus_minimizer_verifier::run_mus_and_fix_it_convergence_suite;
+use gift_fuzzers::spine_everything_master_fuzzer::{
     run_everything_at_once_500_oracle, run_everything_at_once_live_rustc_batch,
 };
-use gift_v1_frontend::spine_fmt_idempotence_fuzzer::run_fmt_idempotence_and_semantic_fuzzer;
-use gift_v1_frontend::spine_lsp_trace_fuzzer::run_lsp_and_gftspan1_trace_fuzzer;
-use gift_v1_frontend::spine_repro_determinism_verifier::verify_workspace_permutation_reproducibility;
-use gift_v1_frontend::spine_workspace_fuzzer::{
+use gift_fuzzers::spine_fmt_idempotence_fuzzer::run_fmt_idempotence_and_semantic_fuzzer;
+use gift_fuzzers::spine_lsp_trace_fuzzer::run_lsp_and_gftspan1_trace_fuzzer;
+use gift_fuzzers::spine_repro_determinism_verifier::verify_workspace_permutation_reproducibility;
+use gift_fuzzers::spine_workspace_fuzzer::{
     run_cross_module_generics_workspace_live_rustc_batch,
     run_cross_module_generics_workspace_oracle,
 };

@@ -1736,6 +1736,7 @@ fn ast_type_to_kind(
                 }
             }
         },
+        Type::Fn { .. } => DebugType::Int,
         Type::Generic { name, args } => match name.as_str() {
             "Secret" => {
                 let inner = args

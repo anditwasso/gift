@@ -389,6 +389,7 @@ fn program_entry_point_clean_exhaustive_and_nll_clean() {
     prog.enums.push(EnumDecl {
         name: "TxKind".to_string(),
         variants: vec!["Transfer".to_string(), "Fee".to_string()],
+        variant_payloads: Vec::new(),
         span: Span::zero(),
     });
     prog.functions.push(FnDecl {
@@ -439,6 +440,7 @@ fn program_entry_point_detects_pattern_and_nll_violations() {
     prog.enums.push(EnumDecl {
         name: "State".to_string(),
         variants: vec!["Open".to_string(), "Closed".to_string()],
+        variant_payloads: Vec::new(),
         span: Span::zero(),
     });
     prog.records.push(RecordDecl {
@@ -449,8 +451,11 @@ fn program_entry_point_detects_pattern_and_nll_violations() {
                 name: "Vec".to_string(),
                 args: vec![Type::Int],
             },
+            default: None,
             span: Span::zero(),
         }],
+        methods: Vec::new(),
+        invariants: Vec::new(),
         is_unit: false,
         span: Span::zero(),
     });

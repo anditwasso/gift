@@ -578,10 +578,6 @@ fn append_wasm32_boundary_shim(target: &str, ret_ty: &str, out: &mut String) -> 
         out,
         "// SAFETY: Single-threaded Wasm32 C-ABI boundary export delegates strictly to safe Zone A Rust-0 logic without raw pointer dereferences."
     );
-    let _ = writeln!(
-        out,
-        "#[allow(unsafe_code, reason = \"Wasm32 C-ABI cdylib boundary export\")]"
-    );
     let _ = writeln!(out, "#[unsafe(no_mangle)]");
     let _ = writeln!(out, "pub extern \"C\" fn gift_wasm_entry() -> i64 {{");
     let _ = writeln!(out, "    let res = {target}();");

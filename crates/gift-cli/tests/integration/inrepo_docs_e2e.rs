@@ -137,7 +137,7 @@ fn gate51_deep_water_compiler_subsystems_all_verified() {
     assert!(mt.ptr4_stack_bytes <= 16_384);
 
     // 7. Quantitative Performance Parity Benchmark (Gift Zero-Alloc vs Hand-Written Expert Rust)
-    let perf = gift_v1_frontend::perf_benchmark_suite::run_in_process_parity_benchmark(100_000);
+    let perf = gift_fuzzers::perf_benchmark_suite::run_in_process_parity_benchmark(100_000);
     assert_eq!(perf.hot_path_allocs, 0);
     assert!(perf.state_size_bytes <= 128);
     assert!(perf.gift_ops_per_sec > 0);

@@ -278,6 +278,23 @@ fn map_type_to_ts(
             ("Decimal", _) => "string".to_owned(),
             _ => "unknown".to_owned(),
         },
+        Type::Fn { params, ret } => {
+            let rendered: Vec<String> = params
+                .iter()
+                .enumerate()
+                .map(|(idx, p)| {
+                    format!(
+                        "arg{idx}: {}",
+                        map_type_to_ts(p, known_enums, known_records)
+                    )
+                })
+                .collect();
+            format!(
+                "({}) => {}",
+                rendered.join(", "),
+                map_type_to_ts(ret, known_enums, known_records)
+            )
+        }
     }
 }
 
@@ -321,6 +338,7 @@ fn ts_field_validator(
             }
             _ => format!("{expr} !== undefined"),
         },
+        Type::Fn { .. } => format!("typeof {expr} === \"function\""),
     }
 }
 
@@ -522,6 +540,17 @@ fn map_type_to_py(
             ("Decimal", _) => "str".to_owned(),
             _ => "object".to_owned(),
         },
+        Type::Fn { params, ret } => {
+            let rendered: Vec<String> = params
+                .iter()
+                .map(|p| map_type_to_py(p, known_enums, known_records))
+                .collect();
+            format!(
+                "Callable[[{}], {}]",
+                rendered.join(", "),
+                map_type_to_py(ret, known_enums, known_records)
+            )
+        }
     }
 }
 
@@ -563,6 +592,7 @@ fn py_field_guard(
             }
             _ => "True".to_owned(),
         },
+        Type::Fn { .. } => format!("callable({expr})"),
     }
 }
 
@@ -796,5 +826,16 @@ fn map_type_to_go(
             ("Decimal", _) => "string".to_owned(),
             _ => "any".to_owned(),
         },
+        Type::Fn { params, ret } => {
+            let rendered: Vec<String> = params
+                .iter()
+                .map(|p| map_type_to_go(p, known_enums, known_records))
+                .collect();
+            format!(
+                "func({}) {}",
+                rendered.join(", "),
+                map_type_to_go(ret, known_enums, known_records)
+            )
+        }
     }
 }

@@ -14,7 +14,7 @@
 //! 4. Live `giftc` CLI binary invocation of `giftc spine check`, `giftc spine run`,
 //!    and `giftc fuzz --cases 100`.
 
-use gift_v1_frontend::combinatorial_fuzzer::run_combinatorial_oracle;
+use gift_fuzzers::combinatorial_fuzzer::run_combinatorial_oracle;
 use gift_v1_frontend::spine_driver::{spine_build_source, spine_check_source, spine_run_source};
 use gift_v1_frontend::vm_full_compiler::VmVal;
 use std::fs;

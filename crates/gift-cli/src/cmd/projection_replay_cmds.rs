@@ -7,7 +7,7 @@
 //! - [`cmd_compose_root`][]: `gift_ops::composition_root_gen` (`gift.toml` -> `.gift-build/Cargo.toml` + `src/host_bind.rs`)
 //! - [`cmd_emit_targets`][]: `gift_v1_frontend::multitarget_codegen` (`#![no_std]`, Wasm `.wit`, TS/Py/Go SDK)
 //! - [`cmd_replay`][]: `gift_runtime_ledger::gftrec01_replay` (deterministic `GFTREC01` trace rewind & replay)
-//! - [`cmd_p1_atlas`][]: `gift_v1_frontend::diagram_bridge::project_p1_source_to_engineering_atlas` (24 diagrams + HTML Atlas)
+//! - [`cmd_p1_atlas`][]: `gift_diagrams::diagram_bridge::project_p1_source_to_engineering_atlas` (24 diagrams + HTML Atlas)
 
 const MANIFEST_CARGO_TOML: &str = "Cargo.toml";
 use std::collections::BTreeMap;
@@ -40,7 +40,7 @@ use gift_ops::composition_root_gen::{
 };
 use gift_runtime_ledger::gftrec01_replay::{GftRec01Trace, TimeTravelReplayer};
 use gift_v1_frontend::canonical_ir::P1CanonicalFrontend;
-use gift_v1_frontend::diagram_bridge::project_p1_source_to_engineering_atlas;
+use gift_diagrams::diagram_bridge::project_p1_source_to_engineering_atlas;
 use gift_v1_frontend::multitarget_codegen::{
     emit_p1_nostd_embedded, emit_p1_polyglot_sdks, emit_p1_wasm_wit_component,
 };

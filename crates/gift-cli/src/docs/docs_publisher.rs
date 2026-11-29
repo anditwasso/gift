@@ -13,7 +13,7 @@
 //!
 //! Guarantees:
 //! - `#![forbid(unsafe_code)]`
-//! - Pure `std` + `serde`/`serde_json` + `gift_v1_frontend::graph_projector`
+//! - Pure `std` + `serde`/`serde_json` + `gift_diagrams::graph_projector`
 //! - Strictly deterministic ordering via `BTreeMap` / `BTreeSet` (zero `HashMap`/`HashSet`)
 //! - Strict path-containment validation (rejects `..`, absolute paths, and backslashes)
 
@@ -29,8 +29,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use gift_v1_frontend::atlas_composer::AtlasDiagramCard;
-use gift_v1_frontend::graph_projector::{ProjectedArtifacts, project_all_engineering_graphs};
+use gift_diagrams::atlas_composer::AtlasDiagramCard;
+use gift_diagrams::graph_projector::{ProjectedArtifacts, project_all_engineering_graphs};
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 

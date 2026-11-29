@@ -36,18 +36,18 @@ const ERR_E_SMT_CHECK_ARGS: &str = "E-SMT-CHECK-ARGS";
 const ERR_E_SMT_CHECK_BACKEND: &str = "E-SMT-CHECK-BACKEND";
 const ERR_E_SMT_CHECK_JSON: &str = "E-SMT-CHECK-JSON";
 const ERR_E_SYNC_UPSTREAM_JSON: &str = "E-SYNC-UPSTREAM-JSON";
-use gift_v1_frontend::ast_semantic_lifter::{SourceDialect, lift_source_to_gift};
+use gift_interop::ast_semantic_lifter::{SourceDialect, lift_source_to_gift};
 use gift_v1_frontend::bidirectional_sourcemap::{
     BidirectionalSourceMap, remap_folded_flamegraph, remap_panic_backtrace,
 };
 use gift_v1_frontend::differential_shadow_oracle::{
     CodeMetricComparison, ShadowCase, evaluate_shadow_corpus, render_shadow_scorecard_markdown,
 };
-use gift_v1_frontend::lift_sync_triage::{
+use gift_interop::lift_sync_triage::{
     GiftLiftLockfile, HoleTriageInput, HumanSymbolSnapshot, UpstreamSymbolSnapshot,
     rank_holes_for_triage, render_sync_markdown, render_triage_markdown, sync_upstream_lockfile,
 };
-use gift_v1_frontend::repo_lifter_scanner::{
+use gift_interop::repo_lifter_scanner::{
     ForeignLang, LiftZone, is_safe_rel_path, render_scan_markdown, scan_directory_on_disk,
 };
 use gift_v1_frontend::smtlib2_solver_bridge::{

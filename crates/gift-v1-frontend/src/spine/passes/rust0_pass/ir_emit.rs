@@ -1008,6 +1008,7 @@ fn extract_base_type_name(ty: &Type) -> &str {
             .split_once('<')
             .map_or(name.as_str(), |(head, _)| head.trim()),
         Type::Generic { name, .. } => name.as_str(),
+        Type::Fn { .. } => "Fn",
     }
 }
 
@@ -2360,9 +2361,11 @@ mod match_arm_resolution_tests {
             enums: vec![EnumDecl {
                 name: "Color".to_owned(),
                 variants: vec!["Red".to_owned(), "Blue".to_owned()],
+                variant_payloads: Vec::new(),
                 span: Span::zero(),
             }],
             specs: Vec::new(),
+            spec_decls: Vec::new(),
             effects: Vec::new(),
             designs: Vec::new(),
             functions: vec![

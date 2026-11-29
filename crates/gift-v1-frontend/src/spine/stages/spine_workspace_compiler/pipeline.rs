@@ -46,6 +46,12 @@ fn collect_type_refs(ty: &Type, out: &mut BTreeSet<String>) {
                 collect_type_refs(a, out);
             }
         }
+        Type::Fn { params, ret } => {
+            for p in params {
+                collect_type_refs(p, out);
+            }
+            collect_type_refs(ret, out);
+        }
     }
 }
 

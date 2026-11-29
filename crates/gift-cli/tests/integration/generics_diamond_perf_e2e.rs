@@ -10,21 +10,21 @@
 //! - 250-case bounded loop totality & static `wcf_upper` fuel-bound fuzzer + 25-case live `rustc -O3 -D warnings` differential batch
 //! - Live `giftc` CLI execution of `hygiene` and `self-host` subcommands (22 CLI subcommands total)
 
-use gift_v1_frontend::adversarial_lexer_parser_fuzzer::run_1000_case_adversarial_and_sarif_fuzzer;
-use gift_v1_frontend::spine_decimal_duration_fuzzer::{
+use gift_fuzzers::adversarial_lexer_parser_fuzzer::run_1000_case_adversarial_and_sarif_fuzzer;
+use gift_fuzzers::spine_decimal_duration_fuzzer::{
     run_decimal_duration_live_rustc_batch, run_decimal_duration_oracle,
 };
-use gift_v1_frontend::spine_generics_fuzzer::{
+use gift_fuzzers::spine_generics_fuzzer::{
     run_generics_combinatorial_oracle, run_generics_live_rustc_differential_batch,
 };
-use gift_v1_frontend::spine_live_perf_verifier::run_live_1m_zero_alloc_step_benchmark;
-use gift_v1_frontend::spine_ownership_pattern_fuzzer::{
+use gift_fuzzers::spine_live_perf_verifier::run_live_1m_zero_alloc_step_benchmark;
+use gift_fuzzers::spine_ownership_pattern_fuzzer::{
     run_ownership_pattern_live_rustc_batch, run_ownership_pattern_oracle,
 };
-use gift_v1_frontend::spine_totality_loop_fuzzer::{
+use gift_fuzzers::spine_totality_loop_fuzzer::{
     run_totality_loop_and_wcf_oracle, run_totality_loop_live_rustc_batch,
 };
-use gift_v1_frontend::spine_workspace_fuzzer::run_incremental_diamond_workspace_fuzzer;
+use gift_fuzzers::spine_workspace_fuzzer::run_incremental_diamond_workspace_fuzzer;
 use std::process::Command;
 
 #[test]
